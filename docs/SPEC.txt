@@ -2066,9 +2066,12 @@ templates/prompts/tester.txt
   karkas expand <block> [--all]           раскрыть блок или все блоки
   karkas approve <C-NNNN | L0 | api>      утвердить изменение, уровень или интерфейсы
   karkas check                            проверка KSL и дрейфа
+  karkas check --base <ref>               что изменение принесло по сравнению с коммитом:
+    [--format markdown] [--fail-on new]   новые и исправленные проблемы, блоки, строки
+                                          карточек, связи (ADR 0054; GitHub Action)
   karkas index [--watch]                  индексация
   karkas view [<block>] [--level 0|1|2]   вид для модели
-  karkas query <запрос> <аргументы>       neighbors, dependents, path, writers …
+  karkas query <запрос> <аргументы>       neighbors, dependents, path, removal_impact, writers …
   karkas gen cmake|mocks|probe|skel       генерация
   karkas implement <block | all>          тестировщики и исполнители листьев
   karkas test [<block>]                   сборка и тесты (без модели)
