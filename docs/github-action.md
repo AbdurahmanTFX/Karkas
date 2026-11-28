@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AbdurahmanTFX/Karkas@vX.Y.Z   # a release with `karkas check --base`
+      - uses: AbdurahmanTFX/Karkas@v0.2.0   # 0.2.0 and later have `karkas check --base`
         # with:
         #   path: .          # the project's folder (with project.ksl)
         #   fail-on: new     # new | any | none
@@ -28,8 +28,8 @@ jobs:
         #   drift: true      # false: only the cards
 ```
 
-Until a release has `karkas check --base`, use the branch and build the command line on the runner
-(several minutes): `uses: AbdurahmanTFX/Karkas@nightly` with `version: source`.
+To try a branch, build its command line on the runner (several minutes): `uses: AbdurahmanTFX/Karkas@nightly`
+with `version: source`.
 
 The comment:
 

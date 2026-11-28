@@ -944,3 +944,12 @@
 - `action.yml`: a composite action that installs the release's CLI (or builds it, `version: source`), runs the
   check against the pull request's base, writes the job summary, creates or updates one comment and fails by
   `fail-on` (default `new`). docs/github-action.md.
+
+## Release v0.2.0 (2026-11-28)
+
+- Version 0.2.0 without a pre-release label: the beta (ADR 0049, 0050) and ADR 0051–0054. README links and the
+  Action's example point to v0.2.0; the demo video stays attached to v0.1.1.
+- Packages rebuilt and checked: Linux (`--version`, glibc 2.38+, libcurl and SQLite as before; `check --base` and
+  `query removal_impact` on wavkit), Windows under wine (`--version`, `check`, `query removal_impact`). Tests 514.
+- The earlier releases (v0.1.0, v0.1.1, v0.2.0-beta.1) are kept as they are on GitHub.
+
