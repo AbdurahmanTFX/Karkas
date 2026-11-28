@@ -32,6 +32,8 @@ struct SchemaCallbacks {
   std::function<std::string(const std::string& diff)> check_change;
   // A feature's orchestrator may plan: dispatch / propose_change take `next` (ADR 0026).
   bool plans = false;
+  // The orchestrator's removal_impact checks the code with it (nullptr: only the cards; ADR 0053).
+  index::ICodeAnalyzer* analyzer = nullptr;
 };
 
 class SchemaToolHost final : public IToolHost {

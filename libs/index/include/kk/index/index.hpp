@@ -172,6 +172,14 @@ class Index {
   // Every issue of the last analysis — KSL checks and drift — in the order `karkas check` prints
   // them; with update() first, the answer of `karkas check` and kk_check (ADR 0029).
   std::vector<core::Issue> issues();
+  // What breaks when a block (with everything inside it) or the links between two blocks are removed
+  // (ADR 0053): `target` is a block id, or "a->b" for the links from a's subtree to b's subtree, `kind`
+  // limits those to one kind. A dry run: the schema of the update() before is checked as it would be
+  // after the change — the KSL checks and, with an analyzer, D01–D09 — and only the new issues are
+  // shown, with the links that are cut, the code outside that still uses a removed block and the
+  // change diff that removes it. Nothing is written.
+  kk::Result<std::string> removal_impact(std::string_view target, std::string_view kind = "",
+                                         ICodeAnalyzer* analyzer = nullptr);
 
   // Structured helpers used by agents and the GUI.
   std::vector<std::string> dependent_blocks(std::string_view block);  // leaves depending on its api
@@ -181,6 +189,10 @@ class Index {
  private:
   Index(fs::path root, Db db) : root_(std::move(root)), db_(std::move(db)) {}
   kk::VoidResult create_schema();
+  void load_facts_cache();
+  // Facts of `files` for a check that is not stored (removal_impact): from the cache, a file it lacks
+  // is analyzed here and not cached, so update() stays the only writer of the facts table.
+  IndexFacts cached_facts(const std::vector<CodeFile>& files, ICodeAnalyzer* analyzer);
   fs::path root_;
   Db db_;
   std::unique_ptr<core::Schema> schema_;

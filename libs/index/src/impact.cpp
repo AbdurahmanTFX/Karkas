@@ -1,0 +1,280 @@
+// What breaks when a block or a link is removed (ADR 0053): a dry run of the checks on the schema
+// without it. Nothing is written: the cards, the code and the index stay as they are.
+#include <fmt/format.h>
+
+#include <algorithm>
+#include <map>
+#include <set>
+
+#include "kk/core/text.hpp"
+#include "kk/core/validate.hpp"
+#include "kk/index/index.hpp"
+
+namespace kk::index {
+
+namespace {
+
+struct Checked {
+  std::vector<core::Issue> issues;
+  std::vector<ResolvedRef> refs;
+};
+
+std::string link_str(const core::LinkInfo& l) {
+  auto end = [](const std::string& b, const std::string& p) { return p.empty() ? b : b + ":" + p; };
+  return fmt::format("{} {} -> {}", core::to_string(l.kind), end(l.src_block, l.src_port), end(l.dst_block, l.dst_port));
+}
+
+// The issues of `after` that `before` does not have (each issue counted, so one more of the same is new).
+std::vector<core::Issue> new_issues(const std::vector<core::Issue>& before, const std::vector<core::Issue>& after) {
+  std::map<std::string, int> had;
+  for (const auto& i : before) ++had[i.str()];
+  std::vector<core::Issue> out;
+  for (const auto& i : after) {
+    if (auto it = had.find(i.str()); it != had.end() && it->second > 0) {
+      --it->second;
+    } else {
+      out.push_back(i);
+    }
+  }
+  return out;
+}
+
+// Removes the card line that declares `l` from its block in `s` (a data/event link keeps its in port,
+// without the source).
+void drop_declaration(core::Schema& s, const core::LinkInfo& l) {
+  auto* b = s.find_mut(l.declared_in);
+  if (b == nullptr) return;
+  switch (l.kind) {
+    case core::LinkKind::Data:
+    case core::LinkKind::Event:
+      for (auto& p : b->ports) {
+        if (p.dir == core::PortDir::In && p.line == l.line && p.from) p.from.reset();
+      }
+      break;
+    case core::LinkKind::Call:
+      std::erase_if(b->calls, [&](const core::CallDecl& c) { return c.line == l.line; });
+      break;
+    case core::LinkKind::Use:
+      std::erase_if(b->uses, [&](const core::UseDecl& u) { return u.line == l.line; });
+      break;
+    case core::LinkKind::State:
+      std::erase_if(b->states, [&](const core::StateDecl& x) { return x.line == l.line; });
+      break;
+    case core::LinkKind::Ref:
+      std::erase_if(b->refs, [&](const core::NoteRef& r) { return r.target == l.dst_block; });
+      break;
+  }
+}
+
+// "~ @block x" with the lines its card loses and gains.
+std::string card_diff(const core::Block& before, const core::Block& after) {
+  auto lines = [](const core::Block& b) {
+    auto v = core::split(card_text_without_comments(b), '\n');
+    std::erase_if(v, [](const std::string& l) { return core::trim(l).empty(); });
+    return v;
+  };
+  auto old_lines = lines(before);
+  auto new_lines = lines(after);
+  std::string out;
+  for (const auto& l : old_lines) {
+    if (std::find(new_lines.begin(), new_lines.end(), l) == new_lines.end()) out += "  - " + l + "\n";
+  }
+  for (const auto& l : new_lines) {
+    if (std::find(old_lines.begin(), old_lines.end(), l) == old_lines.end()) out += "  + " + l + "\n";
+  }
+  return out.empty() ? out : fmt::format("  ~ @block {}\n", before.id) + out;
+}
+
+// "title N:" (or "title:" when the title counts itself) and the rows, at most `max` of them.
+void list(std::string& out, const std::string& title, const std::vector<std::string>& rows, bool count = true,
+          std::size_t max = 20) {
+  if (rows.empty()) return;
+  out += count ? fmt::format("{} {}:\n", title, rows.size()) : title + ":\n";
+  for (std::size_t i = 0; i < rows.size() && i < max; ++i) out += "  " + rows[i] + "\n";
+  if (rows.size() > max) out += fmt::format("  ... {} more\n", rows.size() - max);
+}
+
+std::string issue_counts(const std::vector<core::Issue>& v) {
+  auto errors = std::count_if(v.begin(), v.end(), [](const core::Issue& i) { return i.severity == 'E'; });
+  auto warnings = static_cast<std::ptrdiff_t>(v.size()) - errors;
+  std::vector<std::string> parts;
+  if (errors > 0) parts.push_back(fmt::format("{} new error{}", errors, errors == 1 ? "" : "s"));
+  if (warnings > 0) parts.push_back(fmt::format("{} new warning{}", warnings, warnings == 1 ? "" : "s"));
+  return core::join(parts, ", ");
+}
+
+}  // namespace
+
+kk::Result<std::string> Index::removal_impact(std::string_view target_in, std::string_view kind, ICodeAnalyzer* analyzer) {
+  std::unique_ptr<core::Schema> loaded;
+  if (schema_ == nullptr) {
+    auto s = core::load_schema(root_);
+    if (!s) return std::unexpected(s.error());
+    loaded = std::make_unique<core::Schema>(std::move(*s));
+  }
+  const core::Schema& before = schema_ != nullptr ? *schema_ : *loaded;
+  const std::string target(core::trim(target_in));
+  if (target.empty() || target == "root") return kk::fail("impact", "name a block, or a link as a->b");
+  if (!kind.empty() && !core::parse_link_kind(kind)) return kk::fail("impact", fmt::format("unknown link kind '{}'", kind));
+
+  const auto files = collect_code_files(before);
+  auto state = StateStore(root_).load();
+  // Facts once for every file; the check after the change sees the files that are left.
+  const IndexFacts all = cached_facts(files, analyzer);
+  auto check = [&](const core::Schema& s, const std::vector<CodeFile>& fl) {
+    Checked c{core::check_schema(s), {}};
+    if (analyzer == nullptr) return c;
+    IndexFacts f;
+    f.files = fl;
+    for (const auto& x : fl) {
+      if (auto it = all.facts.find(x.path); it != all.facts.end()) f.facts[x.path] = it->second;
+    }
+    for (const auto& b : s.blocks) {
+      if (b.has_code()) f.api_hash[b.id] = block_api_hash(fl, b.id);
+    }
+    f.state = state ? &*state : nullptr;
+    auto out = analyzer->check(s, f);
+    c.issues.insert(c.issues.end(), out.issues.begin(), out.issues.end());
+    c.refs = std::move(out.refs);
+    return c;
+  };
+  const Checked was = check(before, files);
+  core::Schema after = before;
+  const auto links = before.links();
+  std::string out;
+  std::string diff;
+  std::vector<core::Issue> added;
+  std::vector<std::string> breaks;  // the verdict's parts
+  std::set<std::string> touched;    // other cards the change edits
+  std::vector<std::string> gone_dirs;
+
+  if (auto arrow = target.find("->"); arrow != std::string::npos) {
+    // --- the links from a's subtree to b's subtree ----------------------------------------------
+    const std::string a(core::trim(target.substr(0, arrow)));
+    const std::string b(core::trim(target.substr(arrow + 2)));
+    for (const auto& id : {a, b}) {
+      if (id.empty() || before.find(id) == nullptr) return kk::fail("impact", fmt::format("unknown block '{}'", id));
+    }
+    std::vector<const core::LinkInfo*> cut;
+    bool reverse = false;
+    for (const auto& l : links) {
+      if (!kind.empty() && core::to_string(l.kind) != kind) continue;
+      if (core::Schema::is_under(a, l.src_block) && core::Schema::is_under(b, l.dst_block)) cut.push_back(&l);
+      if (core::Schema::is_under(b, l.src_block) && core::Schema::is_under(a, l.dst_block)) reverse = true;
+    }
+    if (cut.empty()) {
+      return kk::fail("impact", fmt::format("no {}link {} -> {}{}", kind.empty() ? "" : std::string(kind) + " ", a, b,
+                                            reverse ? fmt::format(" (there is {} -> {})", b, a) : ""));
+    }
+    out = fmt::format("@impact remove links {} -> {}{} (dry run: nothing is changed)\n", a, b,
+                      kind.empty() ? "" : " kind=" + std::string(kind));
+    std::vector<std::string> rows;
+    for (const auto* l : cut) {
+      const auto* decl = before.find(l->declared_in);
+      rows.push_back(fmt::format("{}  declared {}:{}", link_str(*l), decl != nullptr ? decl->file : l->declared_in, l->line));
+      drop_declaration(after, *l);
+      touched.insert(l->declared_in);
+    }
+    list(out, "links removed", rows);
+    for (const auto& id : touched) diff += card_diff(*before.find(id), *after.find(id));
+    added = new_issues(was.issues, check(after, files).issues);
+    // The code of a's subtree that uses b's: it needs one of the links (the new issues say which).
+    int uses = 0;
+    for (const auto& r : was.refs) {
+      if (core::Schema::is_under(a, r.from_block) && core::Schema::is_under(b, r.to_block)) ++uses;
+    }
+    if (uses > 0) out += fmt::format("code of {} that uses {}: {} reference{}\n", a, b, uses, uses == 1 ? "" : "s");
+  } else {
+    // --- a block and everything inside it ---------------------------------------------------------
+    const auto* blk = before.find(target);
+    if (blk == nullptr) return kk::fail("impact", fmt::format("unknown block '{}'", target));
+    auto inside = [&](const std::string& id) { return core::Schema::is_under(target, id); };
+    std::vector<std::string> gone;
+    for (const auto& x : before.blocks) {
+      if (!inside(x.id)) continue;
+      gone.push_back(x.id);
+      if (!x.dir.empty()) gone_dirs.push_back(x.dir + "/");
+    }
+    std::vector<CodeFile> left;
+    int lines = 0;
+    int own_files = 0;
+    for (const auto& f : files) {
+      if (!f.block.empty() && inside(f.block)) {
+        ++own_files;
+        lines += f.lines;
+      } else {
+        left.push_back(f);
+      }
+    }
+    out = fmt::format("@impact remove {} (dry run: nothing is changed)\n", target);
+    out += fmt::format("removes {} block{}{}, {} code file{} ({} lines)\n", gone.size(), gone.size() == 1 ? "" : "s",
+                       gone.size() > 1 ? " (" + core::join(std::vector<std::string>(gone.begin() + 1, gone.end()), ", ") + " inside)" : "",
+                       own_files, own_files == 1 ? "" : "s", lines);
+    // Links with one end inside: those declared outside are card lines of other blocks that go too
+    // (listed first), those declared inside go with the block.
+    std::vector<std::string> rows;
+    std::vector<std::string> with_it;
+    for (const auto& l : links) {
+      if (inside(l.src_block) == inside(l.dst_block)) continue;
+      if (inside(l.declared_in)) {
+        with_it.push_back(link_str(l) + "  goes with it");
+        continue;
+      }
+      const auto* decl = before.find(l.declared_in);
+      rows.push_back(fmt::format("{}  declared in {} {}:{}", link_str(l), l.declared_in, decl != nullptr ? decl->file : "", l.line));
+      drop_declaration(after, l);
+      touched.insert(l.declared_in);
+    }
+    rows.insert(rows.end(), with_it.begin(), with_it.end());
+    list(out, "links cut", rows);
+    // The code outside that includes, imports or calls the removed blocks: it no longer builds.
+    std::map<std::string, std::vector<std::string>> by_file;
+    int refs = 0;
+    for (const auto& r : was.refs) {
+      if (!inside(r.to_block) || inside(r.from_block)) continue;
+      by_file[r.from_file].push_back(fmt::format("{} {}", r.line, r.kind));
+      ++refs;
+    }
+    std::vector<std::string> code_rows;
+    for (const auto& [file, at] : by_file) code_rows.push_back(file + ": " + core::join(at, ", "));
+    list(out,
+         fmt::format("code outside that uses it, it no longer builds ({} reference{} in {} file{})", refs, refs == 1 ? "" : "s",
+                     code_rows.size(), code_rows.size() == 1 ? "" : "s"),
+         code_rows, false);
+    if (refs > 0) breaks.push_back(fmt::format("{} code reference{} outside", refs, refs == 1 ? "" : "s"));
+    std::vector<std::string> open;
+    for (const auto& t : snapshot().tickets) {
+      if (t.status != "closed" && !t.current_block.empty() && inside(t.current_block)) open.push_back(t.id);
+    }
+    if (!open.empty()) out += "open tickets on it: " + core::join(open, ", ") + "\n";
+    // The schema without it: its cards, the issues found when they were loaded and its place in its parent.
+    std::erase_if(after.blocks, [&](const core::Block& x) { return inside(x.id); });
+    std::erase_if(after.issues, [&](const core::Issue& i) { return !i.block.empty() && inside(i.block); });
+    if (auto* parent = after.find_mut(blk->parent); parent != nullptr) std::erase(parent->children, target);
+    for (const auto& id : gone) diff += "  - @block " + id + "\n";
+    for (const auto& id : touched) diff += card_diff(*before.find(id), *after.find(id));
+    added = new_issues(was.issues, check(after, left).issues);
+  }
+
+  // Not news of the change: the program writes CMakeLists.txt again after an approval, and the files in
+  // the folders of removed blocks go with them.
+  std::erase_if(added, [&](const core::Issue& i) {
+    if (i.code == "D07" && i.severity == 'W') return true;
+    return i.code == "D06" && std::any_of(gone_dirs.begin(), gone_dirs.end(), [&](const std::string& d) { return i.loc.file.starts_with(d); });
+  });
+  if (analyzer == nullptr) out += "code not checked (no analyzer): only the cards\n";
+  std::vector<std::string> issue_rows;
+  for (const auto& i : added) issue_rows.push_back(i.str());
+  list(out, "new issues", issue_rows);
+  if (!added.empty()) breaks.insert(breaks.begin(), issue_counts(added));
+  if (!diff.empty()) out += "change that removes it (kk_propose_change checks it):\n" + diff;
+  std::string edits;
+  if (!touched.empty()) {
+    edits = fmt::format("; the change edits the card{} of {}", touched.size() == 1 ? "" : "s",
+                        core::join(std::vector<std::string>(touched.begin(), touched.end()), ", "));
+  }
+  out += breaks.empty() ? "verdict: safe, nothing else breaks" + edits + "\n" : "verdict: breaks: " + core::join(breaks, "; ") + edits + "\n";
+  return out;
+}
+
+}  // namespace kk::index

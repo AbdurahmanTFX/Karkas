@@ -95,14 +95,16 @@ AutoRegister reg_view([](CLI::App& cli, App& app) {
 
 AutoRegister reg_query([](CLI::App& cli, App& app) {
   auto* cmd = cli.add_subcommand(
-      "query", "schema queries: children neighbors dependents path writers readers by_thread search locate history status probes drift");
+      "query",
+      "schema queries: children neighbors dependents path removal_impact writers readers by_thread search locate history status "
+      "probes drift");
   static std::string name;
   static std::vector<std::string> args;
   static std::string kind;
   static std::string dir = "both";
   cmd->add_option("query", name, "query name")->required();
   cmd->add_option("args", args, "query arguments");
-  cmd->add_option("--kind", kind, "neighbors: data|event|call|state|use");
+  cmd->add_option("--kind", kind, "neighbors, removal_impact of a link: data|event|call|state|use");
   cmd->add_option("--dir", dir, "neighbors: in|out|both");
   cmd->callback([&app] {
     auto root = app.root();
@@ -117,6 +119,10 @@ AutoRegister reg_query([](CLI::App& cli, App& app) {
     if (name == "neighbors") return print(idx->neighbors(arg(0), kind, dir));
     if (name == "dependents") return print(idx->dependents(arg(0)));
     if (name == "path") return print(idx->path(arg(0), arg(1)));
+    // removal_impact <block> | <a->b> | <a> <b>: what breaks without it (ADR 0053).
+    if (name == "removal_impact") {
+      return print(idx->removal_impact(args.size() > 1 ? arg(0) + "->" + arg(1) : arg(0), kind, analyzer()));
+    }
     if (name == "writers") return print(idx->writers(arg(0)));
     if (name == "readers") return print(idx->readers(arg(0)));
     if (name == "by_thread") return print(idx->by_thread(arg(0)));

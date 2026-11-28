@@ -1311,7 +1311,8 @@
 
 15.3 Инструменты MCP
   kk_overview · kk_view(block, level) · kk_children · kk_neighbors ·
-  kk_dependents · kk_path · kk_search · kk_history · kk_status ·
+  kk_dependents · kk_path · kk_removal_impact(target, kind) ·
+  kk_search · kk_history · kk_status ·
   kk_probes · kk_drift · kk_ticket_view(id) · kk_ticket_append(id, line)
   · kk_run_tests(block)
   У каждого — inputSchema (JSON Schema) и короткое описание на

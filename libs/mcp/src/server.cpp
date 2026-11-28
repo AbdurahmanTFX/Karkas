@@ -71,6 +71,15 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
        {{"type", "object"},
         {"properties", {{"from", str_prop("start block")}, {"to", str_prop("end block")}}},
         {"required", {"from", "to"}}}},
+      {"kk_removal_impact",
+       "What breaks if a block (with everything inside it) or the links a->b are removed: a dry run of the checks without "
+       "it — the links cut, the code outside that still uses it, the new KSL/drift issues — and the change diff that "
+       "removes it. Nothing is changed. Call it before you propose a change that removes a block or a link.",
+       {{"type", "object"},
+        {"properties",
+         {{"target", str_prop("block id, or a link 'a->b' (the links from a's subtree to b's)")},
+          {"kind", {{"type", "string"}, {"enum", {"data", "event", "call", "state", "use"}}, {"description", "a link: only this kind"}}}}},
+        {"required", {"target"}}}},
       {"kk_locate",
        "Where is it? Give the words of a symptom or a feature (\"ball passes through the net top\"): the blocks that "
        "probably hold it, ranked, with their files and the matching functions at file:line. Start a bug or a small change "
@@ -427,6 +436,7 @@ std::optional<std::string> Server::handle(std::string_view line) {
         }
         if (name == "kk_dependents") return out(idx_.dependents(sarg(args, "block")));
         if (name == "kk_path") return out(idx_.path(sarg(args, "from"), sarg(args, "to")));
+        if (name == "kk_removal_impact") return out(idx_.removal_impact(sarg(args, "target"), sarg(args, "kind"), opts_.analyzer));
         if (name == "kk_search") return out(idx_.search(sarg(args, "text")));
         if (name == "kk_locate") return out(idx_.locate(sarg(args, "text")));
         if (name == "kk_history") return out(idx_.history(sarg(args, "block"), args.value("n", 10)));

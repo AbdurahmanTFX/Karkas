@@ -2692,6 +2692,7 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       auto cbs = m.callbacks(id, &answered);
       cbs.plans = orch && !bug;
       if (orch) cbs.limit = limit;
+      cbs.analyzer = m.analyzer;
       SchemaToolHost host(*m.idx, spec.role, current, std::move(cbs));
       auto res = m.runner().run(spec, host);
       total += res.tokens;
