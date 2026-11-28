@@ -1,0 +1,128 @@
+// removal_impact (ADR 0053): what breaks when a block or a link is removed, as a dry run.
+#include <doctest/doctest.h>
+
+#include "kk/agents/changes.hpp"
+#include "kk/agents/tools.hpp"
+#include "kk/code/analyzer.hpp"
+#include "kk/core/text.hpp"
+#include "kk/index/index.hpp"
+#include "kk/test/support.hpp"
+
+using namespace kk;
+
+namespace {
+
+struct Wavkit : test::FixtureCopy {
+  code::CppAnalyzer an;
+  std::unique_ptr<index::Index> idx;
+  Wavkit() : FixtureCopy("wavkit") {
+    auto i = index::Index::open(path());
+    REQUIRE(i);
+    idx = std::move(*i);
+    REQUIRE(idx->update({false, &an}));
+  }
+  std::string impact(std::string_view target, std::string_view kind = "") {
+    auto r = idx->removal_impact(target, kind, &an);
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+    return *r;
+  }
+};
+
+// The diff lines of the answer, as kk_propose_change takes them.
+std::string diff_of(const std::string& answer) {
+  auto from = answer.find("change that removes it");
+  REQUIRE(from != std::string::npos);
+  std::string out;
+  for (const auto& l : core::split(answer.substr(answer.find('\n', from) + 1), '\n')) {
+    if (l.starts_with("verdict:")) break;
+    out += std::string(core::trim(l)) + "\n";
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("removal_impact: a block names the links cut, the code outside that uses it and the change that removes it") {
+  Wavkit p;
+  const auto card = test::read(p / "blocks/dsp/chain/block.ksl");
+  auto out = p.impact("dsp.gain");
+  MESSAGE(out);
+  CHECK(out.starts_with("@impact remove dsp.gain (dry run: nothing is changed)\n"));
+  CHECK(core::contains(out, "call dsp.chain -> dsp.gain:process  declared in dsp.chain blocks/dsp/chain/block.ksl:"));
+  CHECK(core::contains(out, "use dsp.gain -> shared.types  goes with it"));
+  CHECK(core::contains(out, "blocks/dsp/chain/impl/chain.cpp: 4 include"));
+  CHECK(core::contains(out, "blocks/app/impl/compose.cpp: "));
+  CHECK(core::contains(out, "  - @block dsp.gain\n  ~ @block dsp.chain\n  - call    dsp.gain:process\n"));
+  CHECK(core::contains(out, "verdict: breaks: 6 code references outside; the change edits the card of dsp.chain\n"));
+  // Not news of the change: CMakeLists.txt is written again on approval, the block's own files go with it.
+  CHECK_FALSE(core::contains(out, "D07"));
+  CHECK_FALSE(core::contains(out, "D06"));
+  // A dry run: the card is as it was, and the diff is one kk_propose_change takes.
+  CHECK(test::read(p / "blocks/dsp/chain/block.ksl") == card);
+  CHECK(agents::check_proposal(p.path(), diff_of(out)));
+}
+
+TEST_CASE("removal_impact: a link shows the drift its removal makes") {
+  Wavkit p;
+  auto out = p.impact("dsp.chain->dsp.gain");
+  MESSAGE(out);
+  CHECK(out.starts_with("@impact remove links dsp.chain -> dsp.gain (dry run: nothing is changed)\n"));
+  CHECK(core::contains(out, "links removed 1:\n  call dsp.chain -> dsp.gain:process  declared blocks/dsp/chain/block.ksl:"));
+  CHECK(core::contains(out, "blocks/dsp/chain/impl/chain.cpp:4: E D02 dsp.chain: includes dsp.gain api without link"));
+  CHECK(core::contains(out, "verdict: breaks: 2 new errors; the change edits the card of dsp.chain\n"));
+  CHECK(agents::check_proposal(p.path(), diff_of(out)));
+
+  // A data link keeps the consumer's in port, without its source.
+  auto data = p.impact("io.reader->stream.pump", "data");
+  CHECK(core::contains(data, "data io.reader:frames -> stream.pump:src"));
+  CHECK(core::contains(data, "  - in      src Frame[] from=io.reader:frames link=data via=direct\n  + in      src Frame[] link=data via=direct\n"));
+  CHECK(core::contains(data, "E D02 stream.pump: includes io.reader api without link"));
+}
+
+TEST_CASE("removal_impact: a block nothing uses is safe") {
+  Wavkit p;
+  test::write(p / "blocks/extra/block.ksl", "@block extra\npurpose a leaf nobody uses yet\nkind    leaf\nthread  main\nuse     shared.types\n"
+                                            "inv     it does nothing\n");
+  REQUIRE(p.idx->update({false, &p.an}));
+  auto out = p.impact("extra");
+  MESSAGE(out);
+  CHECK(core::contains(out, "removes 1 block, 0 code files (0 lines)\n"));
+  CHECK_FALSE(core::contains(out, "new issues"));
+  CHECK(core::contains(out, "  - @block extra\n"));
+  CHECK(core::contains(out, "verdict: safe, nothing else breaks\n"));
+}
+
+TEST_CASE("removal_impact: unknown targets and missing links are errors that say why") {
+  Wavkit p;
+  auto unknown = p.idx->removal_impact("nope", "", &p.an);
+  REQUIRE_FALSE(unknown);
+  CHECK(unknown.error().message == "unknown block 'nope'");
+  auto reverse = p.idx->removal_impact("dsp.gain->dsp.chain", "", &p.an);
+  REQUIRE_FALSE(reverse);
+  CHECK(reverse.error().message == "no link dsp.gain -> dsp.chain (there is dsp.chain -> dsp.gain)");
+  auto kind = p.idx->removal_impact("dsp.chain->dsp.gain", "use", &p.an);
+  REQUIRE_FALSE(kind);
+  CHECK(kind.error().message == "no use link dsp.chain -> dsp.gain");
+  CHECK_FALSE(p.idx->removal_impact("root", "", &p.an));
+  CHECK_FALSE(p.idx->removal_impact("dsp.gain", "wire", &p.an));
+  // Without an analyzer only the cards are checked, and the answer says so.
+  auto cards = p.idx->removal_impact("dsp.gain");
+  REQUIRE(cards);
+  CHECK(core::contains(*cards, "code not checked (no analyzer): only the cards\n"));
+}
+
+TEST_CASE("removal_impact: the orchestrator has the tool, a navigator does not") {
+  Wavkit p;
+  agents::SchemaCallbacks cb;
+  cb.analyzer = &p.an;
+  agents::SchemaToolHost orch(*p.idx, agents::Role::Orchestrator, "root", cb);
+  auto has = [](const std::vector<agents::Tool>& tools) {
+    return std::any_of(tools.begin(), tools.end(), [](const agents::Tool& t) { return t.name == "removal_impact"; });
+  };
+  CHECK(has(orch.tools()));
+  auto r = orch.call({"1", "removal_impact", R"({"target":"dsp.gain"})"});
+  CHECK_FALSE(r.is_error);
+  CHECK(core::contains(r.content, "blocks/dsp/chain/impl/chain.cpp: 4 include"));
+  agents::SchemaToolHost nav(*p.idx, agents::Role::Navigator, "dsp", {});
+  CHECK_FALSE(has(nav.tools()));
+}

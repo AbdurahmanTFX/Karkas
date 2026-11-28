@@ -1,0 +1,164 @@
+name: Karkas check
+description: >-
+  Checks a Karkas project's schema against its code (KSL checks and drift D01-D09, no model involved) and
+  comments on the pull request with what the change brought: new and fixed issues and the schema changes.
+author: Karkas
+branding:
+  icon: layers
+  color: gray-dark
+
+inputs:
+  path:
+    description: The project's folder in the repository (the one with project.ksl).
+    default: .
+  base:
+    description: >-
+      The commit to compare with. Default: the base of the pull request, or the commit before a push;
+      none for other events (then only the issues of the tree are reported).
+    default: ""
+  fail-on:
+    description: "Fail the job on: new (errors this change brought, the default), any (any error), none."
+    default: new
+  comment:
+    description: On a pull request, post the report as a comment and update it on every run.
+    default: "true"
+  drift:
+    description: Run the drift checks D01-D09 (false = only the KSL checks of the cards).
+    default: "true"
+  version:
+    description: >-
+      The Karkas release whose command line is used: a tag such as v0.3.0, "latest", or "source" to build
+      it from the action's own commit (several minutes). Default: the tag the action is used at, else latest.
+    default: ""
+  token:
+    description: Token for downloading the release and writing the comment.
+    default: ${{ github.token }}
+
+outputs:
+  report:
+    description: Path of the report (Markdown).
+    value: ${{ steps.check.outputs.report }}
+  exit-code:
+    description: "Exit code of karkas check: 0 passed, 1 failed by fail-on."
+    value: ${{ steps.check.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Karkas
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        INPUT_VERSION: ${{ inputs.version }}
+        ACTION_REF: ${{ github.action_ref }}
+        ACTION_REPO: ${{ github.action_repository }}
+      run: |
+        set -euo pipefail
+        if [ "$(uname -s)-$(uname -m)" != "Linux-x86_64" ]; then
+          echo "::error::Karkas check runs on Linux x86_64 runners (this one is $(uname -s) $(uname -m))"
+          exit 1
+        fi
+        version="$INPUT_VERSION"
+        if [ -z "$version" ]; then
+          case "$ACTION_REF" in v[0-9]*) version="$ACTION_REF" ;; *) version=latest ;; esac
+        fi
+        dir="$RUNNER_TEMP/karkas"
+        rm -rf "$dir" && mkdir -p "$dir"
+        if [ "$version" = source ]; then
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake ninja-build pkg-config g++-14 libsqlite3-dev libcurl4-openssl-dev >/dev/null
+          CXX=g++-14 cmake -S "$GITHUB_ACTION_PATH" -B "$dir/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DKARKAS_GUI=OFF -DKARKAS_TESTS=OFF -DKARKAS_CCACHE=OFF -DKARKAS_MOLD=OFF -DKARKAS_GRAPHVIZ=OFF
+          cmake --build "$dir/build" --target karkas
+          bin="$dir/build/apps/cli"
+        else
+          repo="${ACTION_REPO:-AbdurahmanTFX/Karkas}"
+          tag=()
+          [ "$version" = latest ] || tag=("$version")
+          gh release download "${tag[@]}" --repo "$repo" --dir "$dir" \
+            --pattern 'karkas-cli-*-linux-x86_64.tar.gz' --pattern SHA256SUMS.txt
+          (cd "$dir" && grep -E ' karkas-cli-.*-linux-x86_64\.tar\.gz$' SHA256SUMS.txt | sha256sum -c --quiet -)
+          tar -xzf "$dir"/karkas-cli-*-linux-x86_64.tar.gz -C "$dir"
+          bin="$(dirname "$(find "$dir" -path '*/bin/karkas' -type f | head -n 1)")"
+        fi
+        if ! "$bin/karkas" --version >/dev/null 2>&1; then
+          # The release needs libcurl and SQLite 3; most runner images have them.
+          sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-0 libcurl4t64 >/dev/null || \
+            sudo apt-get install -y -qq libsqlite3-0 libcurl4 >/dev/null
+        fi
+        if ! "$bin/karkas" check --help | grep -q -- '--base'; then
+          echo "::error::Karkas $version has no 'karkas check --base': use a newer release, or version: source"
+          exit 1
+        fi
+        echo "$bin" >> "$GITHUB_PATH"
+        "$bin/karkas" --version
+
+    - name: Check
+      id: check
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_DRIFT: ${{ inputs.drift }}
+        EVENT: ${{ github.event_name }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+        PUSH_BEFORE: ${{ github.event.before }}
+      run: |
+        set -euo pipefail
+        base="$INPUT_BASE"
+        if [ -z "$base" ]; then
+          case "$EVENT" in
+            pull_request | pull_request_target) base="$PR_BASE" ;;
+            push) base="$PUSH_BEFORE" ;;
+          esac
+        fi
+        [ "$base" = 0000000000000000000000000000000000000000 ] && base=""   # the first push of a branch
+        # A shallow checkout lacks the base: fetch that one commit (gone after a force push: no base then).
+        if [ -n "$base" ] && ! git -C "$INPUT_PATH" cat-file -e "$base^{commit}" 2>/dev/null; then
+          if ! git -C "$INPUT_PATH" fetch --no-tags --depth=1 origin "$base"; then
+            echo "::warning::base $base cannot be fetched: the report has no comparison"
+            base=""
+          fi
+        fi
+        args=(check --format markdown --fail-on "$INPUT_FAIL_ON")
+        [ -n "$base" ] && args+=(--base "$base")
+        [ "$INPUT_DRIFT" = false ] && args+=(--no-drift)
+        report="$RUNNER_TEMP/karkas-check.md"
+        set +e
+        karkas --project "$INPUT_PATH" "${args[@]}" > "$report"
+        code=$?
+        set -e
+        if [ ! -s "$report" ]; then
+          echo "::error::karkas check gave no report (exit $code)"
+          exit 1
+        fi
+        cat "$report" >> "$GITHUB_STEP_SUMMARY"
+        echo "report=$report" >> "$GITHUB_OUTPUT"
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+
+    - name: Comment on the pull request
+      if: inputs.comment == 'true' && github.event.pull_request
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: ${{ github.repository }}
+        PR: ${{ github.event.pull_request.number }}
+        REPORT: ${{ steps.check.outputs.report }}
+      run: |
+        set -uo pipefail
+        # The comment starts with this marker line; a later run updates it instead of adding another.
+        marker='<!-- karkas-check -->'
+        id="$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+          --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | tail -n 1)"
+        if [ -n "$id" ]; then
+          gh api -X PATCH "repos/$REPO/issues/comments/$id" -F "body=@$REPORT" >/dev/null
+        else
+          gh api -X POST "repos/$REPO/issues/$PR/comments" -F "body=@$REPORT" >/dev/null
+        fi || echo "::warning::could not comment on the pull request (it needs 'pull-requests: write'; a fork's token is read-only)"
+
+    - name: Result
+      shell: bash
+      env:
+        CODE: ${{ steps.check.outputs.exit-code }}
+      run: exit "${CODE:-1}"

@@ -4,6 +4,9 @@ kind    shared
 thread  any
 fn      load_schema(path) -> Result<Schema>
 fn      check_schema(Schema) -> Issue[]
+fn      compare_schemas(Schema, Schema) -> SchemaDelta
+fn      compare_issues(Issue[], Issue[]) -> IssueDelta
+fn      check_markdown(CheckReport) -> string
 fn      parse_records(text, file) -> Result<Record[]>
 fn      load_config(path) -> Result<Config>
 fn      request_cancel() -> void

@@ -139,6 +139,9 @@ kk_model_for <block> explains it.
   silently.
 - Run kk_dependents <block> before touching an api/: a changed contract marks every dependent
   block for review.
+- Before removing a block or a link, kk_removal_impact <block> (or a->b): a dry run that lists
+  the links cut, the code outside that still uses it and the new issues, and gives the change
+  diff that removes it, to start your kk_propose_change with.
 - Code calling a block that its card does not link to is drift (D02): fix the schema (change)
   or the code. kk_drift lists all drift.
 

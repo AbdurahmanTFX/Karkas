@@ -1,5 +1,5 @@
 kk_add_library(index
-  SOURCES src/db.cpp src/hash.cpp src/state.cpp src/index.cpp src/views.cpp src/watch.cpp
+  SOURCES src/db.cpp src/hash.cpp src/state.cpp src/index.cpp src/impact.cpp src/views.cpp src/watch.cpp
   PUBLIC_DEPS kk_core
   PRIVATE_DEPS ${KK_SQLITE_TARGET} kk_xxhash nlohmann_json::nlohmann_json spdlog::spdlog)
 

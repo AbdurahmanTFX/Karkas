@@ -76,6 +76,10 @@ inv     a single track with gain 1.0 passes through unchanged
 **Детерминированное ядро**
 - Индекс на SQLite (FTS5) с отслеживанием файлов, запросы к схеме (`children`, `path`, `dependents`, `drift`…).
 - Контроль дрейфа: анализ tree-sitter находит, где код разошёлся со схемой.
+- **Pull request**: `karkas check --base origin/main` показывает, что принесло изменение (новые и исправленные
+  проблемы, блоки, строки карточек и связи); GitHub Action пишет это комментарием ([docs/github-action.md](docs/github-action.md)).
+- `kk_removal_impact` / `karkas query removal_impact <блок>`: пробное удаление блока или связи — разорванные
+  связи, код снаружи, который им ещё пользуется, новые проблемы и diff изменения.
 - Генерация CMake, моков и проб; сборка и тесты через CMake/CTest со сжатыми журналами.
 
 **Окно** (Dear ImGui + imgui-node-editor)
@@ -108,19 +112,19 @@ inv     a single track with gain 1.0 passes through unchanged
 
 ## Скачать
 
-Релиз **[v0.1.1](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.1.1)**:
+Релиз **[v0.2.0](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.2.0)**:
 
 | Пакет | Linux x86-64 | Windows x86-64 |
 |---|---|---|
-| **Karkas** — приложение (окно и CLI, который оно запускает) | [karkas-gui-0.1.1-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.1.1/karkas-gui-0.1.1-linux-x86_64.tar.gz) | [karkas-gui-0.1.1-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.1.1/karkas-gui-0.1.1-windows-x86_64.zip) |
-| **karkas** — только командная строка | [karkas-cli-0.1.1-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.1.1/karkas-cli-0.1.1-linux-x86_64.tar.gz) | [karkas-cli-0.1.1-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.1.1/karkas-cli-0.1.1-windows-x86_64.zip) |
+| **Karkas** — приложение (окно и CLI, который оно запускает) | [karkas-gui-0.2.0-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.0/karkas-gui-0.2.0-linux-x86_64.tar.gz) | [karkas-gui-0.2.0-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.0/karkas-gui-0.2.0-windows-x86_64.zip) |
+| **karkas** — только командная строка | [karkas-cli-0.2.0-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.0/karkas-cli-0.2.0-linux-x86_64.tar.gz) | [karkas-cli-0.2.0-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.0/karkas-cli-0.2.0-windows-x86_64.zip) |
 
 **Linux** — glibc 2.38 и новее (Ubuntu 24.04, Fedora 39, Debian 13, Arch…), в системе нужны libcurl,
 SQLite 3 и OpenGL 3.3. Распакуйте и запустите `./bin/karkas-gui` или установите для себя с пунктом меню и иконкой:
 
 ```sh
-tar xf karkas-gui-0.1.1-linux-x86_64.tar.gz
-cd karkas-gui-0.1.1-linux-x86_64
+tar xf karkas-gui-0.2.0-linux-x86_64.tar.gz
+cd karkas-gui-0.2.0-linux-x86_64
 ./install.sh            # в ~/.local;  sudo PREFIX=/usr/local ./install.sh — для всех
 ```
 
@@ -185,6 +189,8 @@ karkas debug "звук трещит" --fact "contract stream.ring FAIL"
 karkas ticket list | show T-0001 --path
 karkas change list | show C-0001 ; karkas approve C-0001
 karkas check | index --watch | view stream | query path io.reader mix
+karkas check --base origin/main    # что принесла ветка: новые и исправленные проблемы, изменения схемы
+karkas query removal_impact dsp.gain   # что сломается без блока (или связи a->b), и diff, который его удаляет
 karkas cost --by role
 karkas mcp --project .             # для Claude Code: claude mcp add karkas -- karkas mcp --project <dir>
 karkas bench run --scenario s3 --method C --reps 3 ; karkas bench report
@@ -278,7 +284,7 @@ docs/           SPEC.txt (спецификация), adr/ (записи реше
 
 ## Состояние
 
-Версия 0.1.1 — ранний рабочий релиз. Основная платформа — Linux, порт на Windows новый. Спецификация и
+Версия 0.2.0 — ранний рабочий релиз. Основная платформа — Linux, порт на Windows новый. Спецификация и
 записи решений лежат в репозитории.
 
 ## Как это сделано

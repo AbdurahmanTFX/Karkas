@@ -49,6 +49,12 @@ const std::map<std::string, std::pair<std::string, json>>& defs() {
                          {"block"})}},
       {"dependents", {"Blocks that depend on the interface of a block.", obj({{"block", str("block id")}}, {"block"})}},
       {"path", {"Chain of links between two blocks.", obj({{"from", str("block id")}, {"to", str("block id")}}, {"from", "to"})}},
+      {"removal_impact",
+       {"Dry run before removing a block or the links a->b: the links cut, the code outside that still uses it, the new "
+        "issues and the diff that removes it.",
+        obj({{"target", str("block id, or a->b")},
+             {"kind", {{"type", "string"}, {"enum", {"data", "event", "call", "state", "use"}}}}},
+            {"target"})}},
       {"search", {"Full-text search over purposes, invariants and history.", obj({{"text", str("words")}}, {"text"})}},
       {"history", {"Recent bug/fix history of a block.",
                    obj({{"block", str("block id")}, {"n", {{"type", "integer"}, {"minimum", 1}, {"maximum", 30}}}}, {"block"})}},
@@ -206,6 +212,7 @@ std::vector<Tool> SchemaToolHost::tools() const {
   if (cb_.ask) names.push_back("ask");
   if (cb_.run_tests) names.push_back("run_tests");
   if (role_ == Role::Orchestrator) {
+    names.push_back("removal_impact");
     names.push_back("propose_change");
     names.push_back("ksl_reference");
     names.push_back("close");
@@ -252,6 +259,9 @@ ToolOutcome SchemaToolHost::call(const ToolCall& c) {
   auto in = parse_input(c, bad);
   if (bad) return err("invalid JSON input");
   if (auto q = query_tool(idx_, c.name, in, scope_)) return *q;
+  if (c.name == "removal_impact" && role_ == Role::Orchestrator) {
+    return from(idx_.removal_impact(sget(in, "target"), sget(in, "kind"), cb_.analyzer));
+  }
   if (c.name == "ksl_reference" && role_ == Role::Orchestrator) {
     return ok(std::string(templates::get("prompts/ksl_reference.txt").value_or("")) + "\n" +
               std::string(templates::get("prompts/ksl_change_example.txt").value_or("")));

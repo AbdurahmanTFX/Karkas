@@ -708,16 +708,7 @@ kk::Result<UpdateStats> Index::update(const UpdateOptions& opts) {
   stats.changed = true;
 
   // Code facts, cached by content hash.
-  if (!facts_loaded_) {
-    auto s = db_.q("SELECT hash, json FROM facts");
-    while (s.step()) {
-      try {
-        facts_cache_[s.text(0)] = facts_from_json(json::parse(s.text(1)));
-      } catch (const json::exception&) {
-      }
-    }
-    facts_loaded_ = true;
-  }
+  load_facts_cache();
   IndexFacts facts;
   facts.state = &*state;
   std::vector<std::pair<std::string, FileFacts>> new_facts;
@@ -923,6 +914,34 @@ kk::Result<UpdateStats> Index::update(const UpdateOptions& opts) {
   stats.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   spdlog::debug("index: {} blocks, {} files, {} analyzed, {:.1f} ms", stats.blocks, stats.files, stats.analyzed, stats.ms);
   return stats;
+}
+
+void Index::load_facts_cache() {
+  if (facts_loaded_) return;
+  auto s = db_.q("SELECT hash, json FROM facts");
+  while (s.step()) {
+    try {
+      facts_cache_[s.text(0)] = facts_from_json(json::parse(s.text(1)));
+    } catch (const json::exception&) {
+    }
+  }
+  facts_loaded_ = true;
+}
+
+IndexFacts Index::cached_facts(const std::vector<CodeFile>& files, ICodeAnalyzer* analyzer) {
+  IndexFacts facts;
+  facts.files = files;
+  if (analyzer == nullptr) return facts;
+  load_facts_cache();
+  const std::string version = analyzer->version();
+  for (const auto& f : files) {
+    if (auto it = facts_cache_.find(f.hash + "@" + version); it != facts_cache_.end()) {
+      facts.facts[f.path] = it->second;
+    } else if (auto text = core::read_file(root_ / f.path)) {
+      facts.facts[f.path] = analyzer->analyze(f, *text);
+    }
+  }
+  return facts;
 }
 
 kk::VoidResult Index::insert_run(const RunRow& r) {

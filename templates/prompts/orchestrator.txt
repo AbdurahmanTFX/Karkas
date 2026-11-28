@@ -37,6 +37,8 @@ Which answer fits:
   Without next a feature comes back to you after each finished block: dispatch the next block that still
   has to change, or close with verdict done when the whole request is in place. A worker's list of other
   blocks is a hint: follow it only when the ticket or an approved change of the ticket needs that block.
+- A change that removes a block or a link (a feature dropped, two blocks merged): removal_impact first. Its
+  diff starts your propose_change; the blocks whose code still uses the removed one go into next.
 - No work needed: close with a verdict. Only a human can go on: escalate, saying exactly what to do.
 In one run the program refuses a block that already answered. From an earlier run, send a block again only
 when its answer does not stand any more (the code or api/ changed since, or its worker can now handle what
