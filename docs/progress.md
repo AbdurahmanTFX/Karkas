@@ -929,3 +929,18 @@
   the context is built again for every retry.
 - bugs.txt 12: apps.gui calls libs.llm:waiting; `karkas check` in this repository has no error.
 - bugs.txt 2: a test shows a worker's proposal changing a neighbour's card in the same @change.
+
+## ADR 0053, 0054 — removal_impact; karkas check against a base, a GitHub Action (2026-11-28)
+
+- `Index::removal_impact(target, kind, analyzer)`: a dry run of removing a block (with its subtree and files)
+  or the links a->b — the schema of the last update is checked with and without it (KSL checks, D01–D09 on the
+  cached facts), only the new issues are shown, with the links cut, the code outside that still includes or
+  calls the block, open tickets on it and the change diff that removes it. kk_removal_impact (MCP),
+  `karkas query removal_impact`, the orchestrator's `removal_impact` (its prompt names it for removals).
+- `karkas check --base <ref> [--format markdown] [--fail-on any|new|none]`: `core::compare_issues` (matched
+  without lines), `core::compare_schemas` (blocks, card lines, links), `core::check_markdown` (the pull request
+  comment with the marker `<!-- karkas-check -->`), `core::check_delta_text`. The base goes into a temporary
+  folder through its own GIT_INDEX_FILE.
+- `action.yml`: a composite action that installs the release's CLI (or builds it, `version: source`), runs the
+  check against the pull request's base, writes the job summary, creates or updates one comment and fails by
+  `fail-on` (default `new`). docs/github-action.md.

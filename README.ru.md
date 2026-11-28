@@ -76,6 +76,10 @@ inv     a single track with gain 1.0 passes through unchanged
 **Детерминированное ядро**
 - Индекс на SQLite (FTS5) с отслеживанием файлов, запросы к схеме (`children`, `path`, `dependents`, `drift`…).
 - Контроль дрейфа: анализ tree-sitter находит, где код разошёлся со схемой.
+- **Pull request**: `karkas check --base origin/main` показывает, что принесло изменение (новые и исправленные
+  проблемы, блоки, строки карточек и связи); GitHub Action пишет это комментарием ([docs/github-action.md](docs/github-action.md)).
+- `kk_removal_impact` / `karkas query removal_impact <блок>`: пробное удаление блока или связи — разорванные
+  связи, код снаружи, который им ещё пользуется, новые проблемы и diff изменения.
 - Генерация CMake, моков и проб; сборка и тесты через CMake/CTest со сжатыми журналами.
 
 **Окно** (Dear ImGui + imgui-node-editor)
@@ -185,6 +189,8 @@ karkas debug "звук трещит" --fact "contract stream.ring FAIL"
 karkas ticket list | show T-0001 --path
 karkas change list | show C-0001 ; karkas approve C-0001
 karkas check | index --watch | view stream | query path io.reader mix
+karkas check --base origin/main    # что принесла ветка: новые и исправленные проблемы, изменения схемы
+karkas query removal_impact dsp.gain   # что сломается без блока (или связи a->b), и diff, который его удаляет
 karkas cost --by role
 karkas mcp --project .             # для Claude Code: claude mcp add karkas -- karkas mcp --project <dir>
 karkas bench run --scenario s3 --method C --reps 3 ; karkas bench report

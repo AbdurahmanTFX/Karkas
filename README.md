@@ -77,6 +77,10 @@ inv     a single track with gain 1.0 passes through unchanged
 **Deterministic core**
 - SQLite (FTS5) index with live file watching, schema queries (`children`, `path`, `dependents`, `drift`…).
 - Drift control: tree-sitter analysis finds where the code no longer matches the schema.
+- **Pull requests**: `karkas check --base origin/main` shows what a change brought (new and fixed issues, blocks,
+  card lines and links); a GitHub Action posts it as a comment ([docs/github-action.md](docs/github-action.md)).
+- `kk_removal_impact` / `karkas query removal_impact <block>`: a dry run of removing a block or a link — the links
+  cut, the code outside that still uses it, the new issues and the change diff.
 - Generated CMake, mocks and probes; builds and tests through CMake/CTest with compressed logs.
 
 **GUI** (Dear ImGui + imgui-node-editor)
