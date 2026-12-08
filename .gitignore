@@ -3,6 +3,8 @@
 /build/
 /build-*/
 /out/
+/dist/
+/packages/
 /Testing/
 /compile_commands.json
 CMakeUserPresets.json
@@ -11,6 +13,12 @@ CMakeUserPresets.json
 # --- editors and systems --------------------------------------------------------------------------
 .idea/
 .vscode/
+.claude/
+.gemini/
+.agent/
+.agents/
+.cursor/
+.superpowers/
 *.swp
 *~
 *.orig
@@ -32,4 +40,6 @@ imgui.ini
 # local notes and benchmark output
 /bugs.txt
 /deepseek_changes.txt
+/token-cost-notes.md
+/docs/superpowers/
 /bench/results/

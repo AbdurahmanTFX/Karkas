@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cwchar>
 #include <mutex>
 #include <utility>
 
@@ -145,9 +146,22 @@ kk::Result<Child> Child::spawn(const SpawnSpec& spec) {
     app = widen(program);
     cmdline = widen(spec.command_line);
   } else if (batch) {
+    if (cmdline.find_first_of(L"\r\n") != std::wstring::npos) {
+      return kk::fail("spawn", "refusing newline in batch command arguments");
+    }
+    // Track cmd.exe's own quote toggle (cmd.exe does not treat \" as an escaped quote) and escape
+    // shell metacharacters whenever cmd.exe is outside quotes so arguments cannot inject commands.
+    std::wstring safe_cmd;
+    safe_cmd.reserve(cmdline.size() + 16);
+    bool in_cmd_quotes = false;
+    for (wchar_t ch : cmdline) {
+      if (ch == L'"') in_cmd_quotes = !in_cmd_quotes;
+      if (!in_cmd_quotes && std::wcschr(L"&|<>()^!", ch) != nullptr) safe_cmd.push_back(L'^');
+      safe_cmd.push_back(ch);
+    }
     const char* comspec = std::getenv("COMSPEC");
     app = widen(comspec != nullptr ? comspec : "C:\\Windows\\System32\\cmd.exe");
-    cmdline = L"cmd.exe /d /s /c \"" + cmdline + L"\"";
+    cmdline = L"cmd.exe /d /s /c \"" + safe_cmd + L"\"";
   }
 
   HANDLE child_in = nullptr, child_out = nullptr, child_err = nullptr;

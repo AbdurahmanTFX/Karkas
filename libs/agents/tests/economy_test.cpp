@@ -306,3 +306,26 @@ TEST_CASE("economy: a change of an orchestrator below the strongest tier is revi
   REQUIRE(rig.model.calls.size() >= 2);
   CHECK(core::contains(test::ScriptedModel::request_text(rig.model.calls[1].req), "Is this card enough for your block's part of the ticket"));
 }
+
+TEST_CASE("economy: a feature worker skips a reflexive pre-write build() and accepts a fenced card proposal without ~ @block (bugs.txt 4, 6)") {
+  Rig rig(auto_config());
+  rig.model.tool("dispatch", step("stream.ring", "S", "add reset to the ring"));
+  rig.model.tool("build", json::object());  // reflexive build before any write: skipped
+  // Markdown code fences and no '~ @block stream.ring' header, as weaker models often write.
+  rig.model.tool("report", {{"status", "needs_contract_change"}, {"cause", "the card lacks reset()"},
+                            {"proposal", "```ksl\n+ fn reset() -> void\n```"}});
+  rig.model.tool("report", {{"status", "done"}, {"fix", "declared and implemented reset()"}, {"api", "changed"}});
+  rig.model.tool("close", {{"verdict", "done"}});
+  auto r = rig.engine->task("the ring can be reset");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  REQUIRE(rig.model.calls.size() == 5);
+  auto after_build = test::ScriptedModel::request_text(rig.model.calls[2].req);
+  CHECK(core::contains(after_build, "unchanged: no files were written in this run yet"));
+  // Only the post-report verification ran build_and_test, not the pre-write reflexive build().
+  CHECK(rig.tests.calls.size() == 2);  // run_worker verify + run_ticket verify
+  agents::ChangeStore changes(rig.p.path());
+  auto c = changes.load("C-0001");
+  REQUIRE(c);
+  CHECK(c->status.value == "approved");
+  CHECK(core::contains(rig.ticket(), "status  closed"));
+}

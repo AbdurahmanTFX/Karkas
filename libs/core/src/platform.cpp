@@ -17,6 +17,7 @@
 #include <spawn.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -24,6 +25,52 @@ extern char** environ;
 #endif
 
 namespace kk::core {
+
+std::vector<std::string> expand_editor_argv(std::string_view editor_cmd, const std::string& file, int line) {
+  std::vector<std::string> tokens;
+  std::string cur;
+  bool in_token = false;
+  char quote = '\0';
+  for (std::size_t i = 0; i < editor_cmd.size(); ++i) {
+    char c = editor_cmd[i];
+    if (quote != '\0') {
+      if (c == '\\' && quote == '"' && i + 1 < editor_cmd.size() && editor_cmd[i + 1] == '"') {
+        cur.push_back('"');
+        ++i;
+      } else if (c == quote) {
+        quote = '\0';
+      } else {
+        cur.push_back(c);
+      }
+      in_token = true;
+      continue;
+    }
+    if (c == '\'' || c == '"') {
+      quote = c;
+      in_token = true;
+      continue;
+    }
+    if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+      if (in_token) {
+        tokens.push_back(std::move(cur));
+        cur.clear();
+        in_token = false;
+      }
+      continue;
+    }
+    cur.push_back(c);
+    in_token = true;
+  }
+  if (in_token) tokens.push_back(std::move(cur));
+  const std::string line_str = std::to_string(line > 1 ? line : 1);
+  bool had_file = false;
+  for (auto& tok : tokens) {
+    if (tok.find("{file}") != std::string::npos) had_file = true;
+    tok = replace_all(replace_all(tok, "{file}", file), "{line}", line_str);
+  }
+  if (!tokens.empty() && !had_file) tokens.push_back(file);
+  return tokens;
+}
 
 namespace {
 std::string env_or(const char* name, const std::string& fallback = {}) {
@@ -187,6 +234,18 @@ FileLock::~FileLock() {
   ::CloseHandle(h);
 }
 
+bool spawn_detached(const std::vector<std::string>& argv) {
+  if (argv.empty() || argv[0].empty()) return false;
+  win::SpawnSpec sp;
+  sp.argv = argv;
+  sp.in = sp.out = sp.err = win::SpawnSpec::Io::Null;
+  sp.own_job = false;
+  auto child = win::Child::spawn(sp);
+  if (!child) return false;
+  child->detach();
+  return true;
+}
+
 bool open_with_desktop(const std::string& target) {
   auto r = reinterpret_cast<std::intptr_t>(::ShellExecuteW(nullptr, L"open", win::widen(target).c_str(), nullptr, nullptr, SW_SHOWNORMAL));
   return r > 32;
@@ -283,10 +342,66 @@ FileLock::~FileLock() {
   ::close(static_cast<int>(handle_));
 }
 
+bool spawn_detached(const std::vector<std::string>& argv) {
+  if (argv.empty() || argv[0].empty()) return false;
+  // Prepare argv pointers before fork() so the forked child calls only async-signal-safe syscalls.
+  std::vector<char*> cargv;
+  cargv.reserve(argv.size() + 1);
+  for (const auto& a : argv) cargv.push_back(const_cast<char*>(a.c_str()));
+  cargv.push_back(nullptr);
+
+  int err_pipe[2] = {-1, -1};
+  if (::pipe(err_pipe) != 0) return false;
+  (void)::fcntl(err_pipe[0], F_SETFD, FD_CLOEXEC);
+  (void)::fcntl(err_pipe[1], F_SETFD, FD_CLOEXEC);
+
+  pid_t pid = ::fork();
+  if (pid < 0) {
+    ::close(err_pipe[0]);
+    ::close(err_pipe[1]);
+    return false;
+  }
+  if (pid == 0) {
+    ::close(err_pipe[0]);
+    (void)::setsid();
+    pid_t gpid = ::fork();
+    if (gpid < 0) {
+      int e = errno;
+      (void)!::write(err_pipe[1], &e, sizeof(e));
+      ::_exit(127);
+    }
+    if (gpid > 0) {
+      // Intermediate child exits at once so the grandchild is reparented to init/subreaper (no zombies).
+      ::_exit(0);
+    }
+    int null_fd = ::open("/dev/null", O_RDWR);
+    if (null_fd >= 0) {
+      (void)::dup2(null_fd, STDIN_FILENO);
+      (void)::dup2(null_fd, STDOUT_FILENO);
+      (void)::dup2(null_fd, STDERR_FILENO);
+      if (null_fd > STDERR_FILENO) ::close(null_fd);
+    }
+    ::execvp(cargv[0], cargv.data());
+    int e = errno;
+    (void)!::write(err_pipe[1], &e, sizeof(e));
+    ::_exit(127);
+  }
+
+  ::close(err_pipe[1]);
+  int status = 0;
+  while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+  }
+  int child_err = 0;
+  ssize_t n = 0;
+  do {
+    n = ::read(err_pipe[0], &child_err, sizeof(child_err));
+  } while (n < 0 && errno == EINTR);
+  ::close(err_pipe[0]);
+  return n == 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
 bool open_with_desktop(const std::string& target) {
-  const char* argv[] = {"xdg-open", target.c_str(), nullptr};
-  pid_t pid = 0;
-  return ::posix_spawnp(&pid, "xdg-open", nullptr, nullptr, const_cast<char* const*>(argv), environ) == 0;
+  return spawn_detached({"xdg-open", target});
 }
 
 #endif

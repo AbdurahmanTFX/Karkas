@@ -4,6 +4,7 @@
 // the queue (llm::McpQueue); the client — Claude Code or its karkas-<tier> subagent — is the
 // model of that run: it reads the turn (the same system prompt, tools and messages an API would
 // get) and answers with calls of the agent's own tools, which Karkas runs in the agent's sandbox.
+#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -44,8 +45,10 @@ class McpTurns {
   // What follows the end of `run` of `ticket`: its next run that waits (to serve only by the subagent it
   // names), or that the ticket has ended — never the ticket's result, which is the main session's to report.
   [[nodiscard]] std::string after_run(const std::string& ticket, const std::string& run, int wait_s) const;
+  void stop() { stopping_.store(true, std::memory_order_relaxed); }
 
  private:
+  [[nodiscard]] bool stopped() const { return stopping_.load(std::memory_order_relaxed); }
   [[nodiscard]] std::string run_end(const std::string& run) const;  // "" while the run goes on
   // The record (JSON text) of the newest seen run of the same role, preferably of the same block.
   [[nodiscard]] std::optional<std::string> seen_like(const llm::McpTurn& t, const std::vector<std::string>& seen) const;
@@ -53,6 +56,7 @@ class McpTurns {
   [[nodiscard]] std::string ticket_of_run(const std::string& run) const;  // from its journal
   std::filesystem::path root_;
   llm::McpQueue queue_;
+  std::atomic<bool> stopping_{false};
 };
 
 // The status of a ticket this server started that has ended (ADR 0029). The first time (reported is

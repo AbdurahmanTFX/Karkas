@@ -485,11 +485,97 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
     return ok(out);
   }
   if (c.name == "grep") {
+    constexpr std::size_t kMaxPatternBytes = 512;
+    constexpr std::size_t kMaxRegexLineBytes = 4096;
+    const std::string pat = sget(in, "pattern");
+    if (pat.size() > kMaxPatternBytes) return err("bad regex: pattern is too long (limit 512 bytes)");
+    const bool literal = pat.find_first_of(".^$*+?()[]{}|\\") == std::string::npos;
+    auto check_safe_regex = [](std::string_view p) -> std::string {
+      struct Group {
+        bool has_quant = false;
+        bool has_alt = false;
+      };
+      std::vector<Group> stack;
+      bool in_class = false;
+      std::size_t class_start = 0;
+      int quant_count = 0;
+      for (std::size_t i = 0; i < p.size(); ++i) {
+        char ch = p[i];
+        if (in_class) {
+          if (ch == '\\' && i + 1 < p.size()) {
+            ++i;
+            continue;
+          }
+          if (ch == ']' && !(i == class_start || (i == class_start + 1 && p[class_start] == '^'))) {
+            in_class = false;
+          }
+          continue;
+        }
+        if (ch == '\\') {
+          if (i + 1 < p.size() && p[i + 1] >= '1' && p[i + 1] <= '9') {
+            return "backreferences are not allowed in grep (catastrophic backtracking risk)";
+          }
+          if (i + 1 < p.size()) ++i;
+          continue;
+        }
+        if (ch == '[') {
+          in_class = true;
+          class_start = i + 1;
+          continue;
+        }
+        if (ch == '(') {
+          if (stack.size() >= 6) return "regex group nesting exceeds limit (6)";
+          stack.push_back({});
+          continue;
+        }
+        if (ch == '|') {
+          if (!stack.empty()) stack.back().has_alt = true;
+          continue;
+        }
+        if (ch == ')') {
+          if (stack.empty()) break;
+          Group g = stack.back();
+          stack.pop_back();
+          char next = (i + 1 < p.size()) ? p[i + 1] : '\0';
+          if ((next == '*' || next == '+' || next == '{') && (g.has_quant || g.has_alt)) {
+            return "nested quantifiers or repeated alternation are refused (ReDoS risk); simplify the pattern";
+          }
+          if (!stack.empty() && (g.has_quant || next == '*' || next == '+' || next == '?' || next == '{')) {
+            stack.back().has_quant = true;
+          }
+          continue;
+        }
+        if (ch == '*' || ch == '+' || ch == '?' || ch == '{') {
+          if (ch == '{') {
+            auto close = p.find('}', i + 1);
+            if (close != std::string_view::npos) {
+              int cur_num = 0;
+              for (std::size_t k = i + 1; k < close; ++k) {
+                if (p[k] >= '0' && p[k] <= '9') {
+                  cur_num = cur_num * 10 + (p[k] - '0');
+                  if (cur_num > 256) return "regex quantifier bound exceeds 256";
+                } else {
+                  cur_num = 0;
+                }
+              }
+              i = close;
+            }
+          }
+          if (i + 1 < p.size() && p[i + 1] == '?') ++i;  // non-greedy suffix
+          if (++quant_count > 16) return "too many quantifiers in regex (limit 16)";
+          if (!stack.empty()) stack.back().has_quant = true;
+        }
+      }
+      return {};
+    };
     std::regex re;
-    try {
-      re = std::regex(sget(in, "pattern"));
-    } catch (const std::regex_error& e) {
-      return err(std::string("bad regex: ") + e.what());
+    if (!literal) {
+      if (auto unsafe = check_safe_regex(pat); !unsafe.empty()) return err("bad regex: " + unsafe);
+      try {
+        re = std::regex(pat);
+      } catch (const std::regex_error& e) {
+        return err(std::string("bad regex: ") + e.what());
+      }
     }
     std::string path = sget(in, "path");
     auto p = sb_.resolve_read(path.empty() ? "." : path);
@@ -507,7 +593,16 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
       for (const auto& line : core::split(*text, '\n', false)) {
         ++n;
         if (hits.size() >= 100) return;
-        if (std::regex_search(line, re)) hits.push_back(fmt::format("{}:{}: {}", sb_.display(f), n, core::trim(line)));
+        bool matched = false;
+        if (literal) {
+          matched = line.find(pat) != std::string::npos;
+        } else if (line.size() <= kMaxRegexLineBytes) {
+          matched = std::regex_search(line, re);
+        } else {
+          auto slice = core::truncate_utf8(line, kMaxRegexLineBytes);
+          matched = std::regex_search(slice, re);
+        }
+        if (matched) hits.push_back(fmt::format("{}:{}: {}", sb_.display(f), n, core::truncate_utf8(core::trim(line), 512)));
       }
       reads_.push_back(sb_.display(f));
     };
@@ -576,6 +671,12 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
     return ok(fmt::format("wrote {} ({} bytes)", sb_.display(*p), content.size()));
   }
   if (c.name == "build" || c.name == "test") {
+    if (prewrite_green_ && role_ == Role::Worker && written_.empty() && !approved_in_run_) {
+      prewrite_green_ = false;
+      return ok("unchanged: no files were written in this run yet (see 'last build/test' in your task). "
+                "Write your changes before running build() or test(), or report status=needs_contract_change "
+                "at once if the contract must change.\n");
+    }
     // build() of an imported block compiles the sources of its card (seconds); test() is the project's
     // full build and tests (minutes), which the ticket runs after its last block anyway (ADR 0028).
     std::vector<std::string> sources;
@@ -602,7 +703,14 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
                             "file) at the next build() or test(): write the test first.\n",
                             sb_.block()));
     }
-    return ok(r->text + warn);
+    std::string hint;
+    if (!r->ok && role_ == Role::Worker && sb_.imported()) {
+      hint = "Note: project tests outside your block's files cannot be edited by a worker. If your change is right "
+             "and a failing project test checks old behaviour that this task changes on purpose (or has a flaw), "
+             "report status=needs_tester (or status=done when your change is complete) and name the failing test "
+             "and why in cause.\n";
+    }
+    return ok(r->text + warn + hint);
   }
   if (c.name == "report") {
     std::string st = sget(in, "status");
@@ -618,7 +726,7 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
     // A proposal that cannot become a @change (a unified diff of api/, a '~ line' edit, a diff that
     // changes no card or breaks the schema) is refused here so the model fixes it in the same run.
     if (st == "needs_contract_change") {
-      auto prop = sget(in, "proposal");
+      auto prop = normalize_block_proposal(sget(in, "proposal"), sb_.block());
       if (!prop.empty()) {
         if (auto ok = check_proposal(sb_.project(), prop); !ok) {
           return err("proposal cannot become a @change (" + ok.error().message +
@@ -693,10 +801,31 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
     if (frozen_.contains(id)) return err(fmt::format("api/ of {} is frozen; propose a change instead", id));
     std::string file = sget(in, "file");
     fs::path fp(file);
-    bool safe = !file.empty() && fp.is_relative() && std::none_of(fp.begin(), fp.end(), [](const fs::path& p) { return p == ".."; });
+    bool safe = !file.empty() && file.find('\\') == std::string::npos && file.find('\0') == std::string::npos &&
+                fp.is_relative() && !fp.has_root_name() && !fp.has_root_directory() &&
+                std::none_of(fp.begin(), fp.end(), [](const fs::path& p) { return p.empty() || p == "." || p == ".."; });
     auto ext = fp.extension().string();
     if (!safe || (ext != ".hpp" && ext != ".h")) return err("file must be a relative .hpp or .h name");
-    auto path = schema->block_dir(id) / schema->project.dirs.api / fp;
+    const fs::path root_norm = core::normalize(root_);
+    const fs::path block_dir = core::normalize(schema->block_dir(id));
+    const fs::path api_dir = core::normalize(block_dir / schema->project.dirs.api);
+    const fs::path lex_path = (api_dir / fp).lexically_normal();
+    std::error_code ec;
+    auto has_symlink_on_path = [&](const fs::path& base, const fs::path& full) {
+      if (fs::is_symlink(base, ec)) return true;
+      fs::path cur = base;
+      for (const auto& part : full.lexically_relative(base)) {
+        if (part.empty() || part == ".") continue;
+        cur /= part;
+        if (fs::is_symlink(cur, ec)) return true;
+      }
+      return false;
+    };
+    if (has_symlink_on_path(root_norm, lex_path)) return err("refusing to write api/ through a symlink");
+    const fs::path path = core::normalize(lex_path);
+    if (!core::is_within(root_norm, api_dir) || !core::is_within(api_dir, path) || path == api_dir) {
+      return err("file resolves outside the block's api/ folder");
+    }
     if (auto r = core::write_file(path, sget(in, "code")); !r) return err(r.error().message);
     written_.push_back(core::rel_str(root_, path));
     return ok("wrote " + core::rel_str(root_, path));

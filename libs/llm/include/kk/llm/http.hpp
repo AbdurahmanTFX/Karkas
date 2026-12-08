@@ -2,11 +2,13 @@
 // HTTP transport and record/replay (16.4). Providers talk to an IHttpTransport, so
 // tests replay recorded exchanges without network or money.
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -19,6 +21,7 @@ struct HttpRequest {
   std::vector<std::pair<std::string, std::string>> headers;
   std::string body;
   int timeout_s = 300;
+  std::size_t max_response_bytes = 32ull * 1024 * 1024;  // 32 MiB cap against OOM
 };
 
 struct HttpResponse {
@@ -35,11 +38,19 @@ class IHttpTransport {
   virtual kk::Result<HttpResponse> post(const HttpRequest& req) = 0;
 };
 
-// libcurl, one handle per thread with keep-alive (9.8).
+// libcurl with a bounded pool of keep-alive handles owned by the transport (9.8).
 class CurlTransport final : public IHttpTransport {
  public:
   CurlTransport();
+  ~CurlTransport() override;
+  CurlTransport(const CurlTransport&) = delete;
+  CurlTransport& operator=(const CurlTransport&) = delete;
   kk::Result<HttpResponse> post(const HttpRequest& req) override;
+  static bool append_body_chunk(std::string& dst, std::string_view chunk, std::size_t max_bytes);
+
+ private:
+  std::mutex mu_;
+  std::vector<void*> idle_;
 };
 
 // Appends every exchange to a JSONL cassette. Secret headers (x-api-key,

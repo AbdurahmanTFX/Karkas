@@ -1,7 +1,10 @@
 #include <doctest/doctest.h>
 
+#include <atomic>
+#include <chrono>
 #include <nlohmann/json.hpp>
 #include <sstream>
+#include <thread>
 
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
@@ -285,4 +288,59 @@ TEST_CASE("mcp: a request limited to a block, a message about a ticket, the prot
   CHECK(sent["blocks"][0]["name"] == "io");
   CHECK_FALSE(sent.contains("action"));
   CHECK(call("kk_prototype", {{"action", "send"}})["isError"] == true);
+}
+
+TEST_CASE("mcp: serve joins in-flight kk_agent_next on EOF via on_stop and only parses true async agent calls") {
+  McpFixture f;
+  std::atomic<bool> stop_flag{false};
+  std::atomic<bool> next_started{false};
+  std::atomic<bool> next_finished{false};
+  std::thread::id check_tid;
+  const auto main_tid = std::this_thread::get_id();
+
+  mcp::ServerOptions o;
+  o.on_stop = [&] { stop_flag.store(true, std::memory_order_release); };
+  o.check = [&] {
+    check_tid = std::this_thread::get_id();
+    return std::string("ok\n");
+  };
+  o.agent_next = [&](const std::string&, int, bool, const std::string&, const std::vector<std::string>&) {
+    next_started.store(true, std::memory_order_release);
+    while (!stop_flag.load(std::memory_order_acquire)) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(15));
+    next_finished.store(true, std::memory_order_release);
+    return std::string("no waiting turn\n");
+  };
+
+  std::string output;
+  {
+    // Include a non-async calls whose strings mention "kk_agent_next" to verify JSON method/name check.
+    std::istringstream in(
+        R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kk_agent_next","arguments":{"wait_s":30}}})" "\n"
+        R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"kk_check","arguments":{"note":"kk_agent_next"}}})" "\n");
+    std::ostringstream out;
+    mcp::Server server(*f.idx, o);
+    CHECK(server.serve(in, out) == 0);
+    // By the time serve() returns, on_stop must have fired and the async worker must have finished & joined.
+    CHECK(stop_flag.load());
+    CHECK(next_started.load());
+    CHECK(next_finished.load());
+    CHECK(check_tid == main_tid);
+    output = out.str();
+  }
+  std::vector<std::string> lines;
+  for (const auto& l : core::split(output, '\n')) {
+    if (!core::trim(l).empty()) lines.push_back(l);
+  }
+  REQUIRE(lines.size() == 2);
+  bool saw_1 = false, saw_2 = false;
+  for (const auto& l : lines) {
+    auto j = json::parse(l);
+    if (j["id"] == 1) saw_1 = (j["result"]["content"][0]["text"] == "no waiting turn\n");
+    if (j["id"] == 2) saw_2 = (j["result"]["content"][0]["text"] == "ok\n");
+  }
+  CHECK(saw_1);
+  CHECK(saw_2);
 }

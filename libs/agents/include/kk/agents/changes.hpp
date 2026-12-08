@@ -26,6 +26,10 @@ class ChangeStore {
 // Parses "+ ..."/"- ..."/"~ ..." lines (as written by agents) into diff lines.
 kk::Result<std::vector<core::DiffLine>> parse_diff(std::string_view text);
 
+// Strips surrounding Markdown code fences and prepends "~ @block <own_block>" when a worker proposes
+// "+ <card line>" / "- <card line>" lines for its own block without selecting @block first (bugs.txt 6).
+std::string normalize_block_proposal(std::string_view prop, std::string_view own_block);
+
 // Applies a diff to the cards on disk: "+ @block X" creates a card from the following
 // "+" lines, "~ @block X" selects a card, then "+ line" appends and "- line" removes
 // a matching line. Writes canonical cards and returns the files written. Nothing is

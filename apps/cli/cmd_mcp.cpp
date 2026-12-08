@@ -342,6 +342,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     o.agent_act = [turns](const std::string& turn, const std::string& text, const std::string& calls, int wait_s) {
       return turns->act(turn, text, calls, wait_s);
     };
+    o.on_stop = [turns] { turns->stop(); };
     o.instructions = [mode_of]() -> std::string {
       std::string_view file = mode_of() == "mcp" ? "prompts/mcp_instructions_agents.txt" : "prompts/mcp_instructions.txt";
       return std::string(core::trim(templates::get(file).value_or("")));

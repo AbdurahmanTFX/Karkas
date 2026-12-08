@@ -154,16 +154,20 @@ std::vector<std::string> tests_of_no_block(const core::Schema& s, const std::str
     while (!w.empty() && chars.find(w.back()) != std::string_view::npos) w.pop_back();
     return w;
   };
-  const std::string prefix = strip(test_dir, "/") + "/";
+  auto add_unique = [&](const std::string& rel) {
+    if (!rel.empty() && !listed.contains(rel) && std::find(out.begin(), out.end(), rel) == out.end()) out.push_back(rel);
+  };
+  const std::string clean_dir = strip(test_dir, "/");
+  const std::string prefix = clean_dir + "/";
   std::string word;
   auto take = [&] {
     auto w = strip(word, "\"'`()[]{}<>:;,");
     word.clear();
     if (w.starts_with("./")) w = w.substr(2);
     w = strip(w, ".:;,");
-    if (!w.starts_with(prefix) || listed.contains(w) || std::find(out.begin(), out.end(), w) != out.end()) return;
+    if (!w.starts_with(prefix)) return;
     std::error_code ec;
-    if (fs::is_regular_file(s.root / w, ec)) out.push_back(w);
+    if (fs::is_regular_file(s.root / w, ec)) add_unique(w);
   };
   for (char c : text) {
     if (std::isspace(static_cast<unsigned char>(c)) != 0) {
@@ -173,6 +177,45 @@ std::vector<std::string> tests_of_no_block(const core::Schema& s, const std::str
     }
   }
   take();
+
+  // Test runners often print only the filename ("FAIL: ws_anim_test.sh") or stem ("--- FAIL: ws_anim_test")
+  // without the test_dir prefix (bugs.txt 26, T-0006).
+  auto has_token = [&](std::string_view needle, bool allow_dot) {
+    if (needle.empty()) return false;
+    auto is_name_char = [allow_dot](char ch) {
+      auto u = static_cast<unsigned char>(ch);
+      return std::isalnum(u) != 0 || ch == '_' || ch == '-' || (allow_dot && ch == '.');
+    };
+    std::size_t pos = 0;
+    while ((pos = text.find(needle, pos)) != std::string::npos) {
+      bool left_ok = pos == 0 || !is_name_char(text[pos - 1]);
+      std::size_t end = pos + needle.size();
+      bool right_ok = end >= text.size() || !is_name_char(text[end]);
+      if (left_ok && right_ok) return true;
+      pos += 1;
+    }
+    return false;
+  };
+  std::error_code ec;
+  const fs::path abs_dir = s.root / clean_dir;
+  if (fs::is_directory(abs_dir, ec)) {
+    std::vector<fs::path> candidates;
+    for (auto it = fs::recursive_directory_iterator(abs_dir, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+      if (ec) break;
+      if (it->is_regular_file(ec)) candidates.push_back(it->path());
+    }
+    std::sort(candidates.begin(), candidates.end());
+    for (const auto& f : candidates) {
+      auto rel = core::rel_str(s.root, f);
+      if (listed.contains(rel)) continue;
+      auto fname = f.filename().string();
+      auto stem = f.stem().string();
+      if (core::contains(text, rel) || has_token(fname, true) ||
+          (stem.size() >= 5 && stem.find_first_of("_-") != std::string::npos && has_token(stem, false))) {
+        add_unique(rel);
+      }
+    }
+  }
   return out;
 }
 
@@ -1134,9 +1177,13 @@ struct Engine::Impl {
       // before it (bugs.txt 27: the retry of workspaces.profiles was shown the old notify_profile).
       if (attempt > 1) context = context_for(Role::Worker, block, focus_task);
       std::string task_text;
+      bool feature_ticket = false;
       if (!tid.empty()) {
         auto t = tickets.load(tid);
-        if (t) task_text += core::path_view(*t, block) + "\n";
+        if (t) {
+          task_text += core::path_view(*t, block) + "\n";
+          feature_ticket = t->kind.value == "feature";
+        }
       }
       task_text += api_note + users_note + "--- task\n" + task + "\n--- last build/test\n" + last_tests(block);
       if (!history.empty()) task_text += "--- previous attempts (do not repeat them)\n" + history;
@@ -1158,6 +1205,9 @@ struct Engine::Impl {
       Sandbox sandbox(now ? *now : *s, block, Role::Worker);
       sandbox.set_api_access(api_access);
       LeafToolHost host(std::move(sandbox), Role::Worker, *tests, {block});
+      if (feature_ticket && attempt == 1 && !core::contains(task, "fails after") && !core::contains(task, "fail:")) {
+        host.set_prewrite_green(true);
+      }
       if (approve_now) host.set_approve_now(approve_now);
       auto res = runner().run(spec, host);
       if (host.approved_in_run()) {
@@ -1228,7 +1278,7 @@ struct Engine::Impl {
           out.files = sget(rep, "files");
           out.tests = sget(rep, "tests");
           out.api = sget(rep, "api");
-          auto prop = sget(rep, "proposal");
+          auto prop = normalize_block_proposal(sget(rep, "proposal"), block);
           if (!prop.empty()) {
             auto d = parse_diff(prop);
             if (d) {
@@ -2529,6 +2579,7 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
     m.say(fmt::format("{}: scoped to {}", id, limit));
     current = limit;
   }
+  std::set<std::string> stale_project_tests_checked;
   for (int guard = 0; guard < 30; ++guard) {
     if (core::cancel_requested()) return stopped("", current);
     auto s = m.schema();
@@ -2898,6 +2949,64 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
         }
       }
     }
+    // An imported worker that reports needs_tester before this ticket's behaviour test ran is blocked by an
+    // existing project test in [test] dir (no card lists it, and Karkas has no contract tester for imported blocks;
+    // bugs.txt 26 / T-0006). Let the behaviour tester inspect and update the stale test if it checked old behaviour.
+    if (lo.status == "needs_tester" && !behavior_tested && b->external() && !cfg_.test_dir.empty()) {
+      auto card_now = core::load_block_file(s->block_dir(current) / "block.ksl", current);
+      const bool worker_wrote = !cfg_.done_needs_change || !lo.api_note.empty() ||
+                                block_files_state(root_, *s, card_now ? *card_now : *b) != files_before;
+      auto stale = tests_of_no_block(*s, cfg_.test_dir, lo.cause + "\n" + lo.fix + "\n" + lo.test_text);
+      const std::string ticket_req = ticket ? (ticket->task.set ? ticket->task.value : ticket->symptom.value) : std::string();
+      std::string what = fmt::format(
+          "Ticket {}: {}\nThe worker of {} reported needs_tester because an existing test of the project fails:\n{}{}\n"
+          "Failing test(s): {}\nRead the failing test(s) in {} and the changed code. If a test checks old behaviour that "
+          "this ticket changes on purpose (for example, grepping an old source line) or has the flaw the worker describes, "
+          "update that test to check the new behaviour (check behaviour where possible, not exact source lines) and keep "
+          "everything else it checks. If the worker's code broke behaviour that should still hold, leave the test unchanged "
+          "and report failed with the cause. Run test() and report done when it passes.",
+          id, shorten(ticket_req, 600), current, shorten(lo.cause, 1000),
+          lo.fix.empty() ? "" : "\nWorker note: " + shorten(lo.fix, 600),
+          stale.empty() ? "(see " + cfg_.test_dir + ")" : core::join(stale, " "), cfg_.test_dir);
+      auto bt = m.run_behavior_tester(current, id, what);
+      total += bt.tokens;
+      cost += bt.cost;
+      if (bt.status == "cancelled") return stopped("tester", current);
+      m.trail(id, level_entry(core::trail_level(current), "tester",
+                              {{"at", current}, {"model", bt.tier}, {"attempt", "1"}, {"outcome", bt.status}}));
+      auto tr_bt = m.tests->build_and_test({current});
+      stale_project_tests_checked.insert(current);
+      if (tr_bt && tr_bt->ok) {
+        m.note(id, fmt::format("the tester updated the project's test(s) after {} reported needs_tester ({})", current,
+                               shorten(bt.fix.empty() ? bt.cause : bt.fix, 200)));
+        if (worker_wrote) {
+          lo.status = bug ? "fixed" : "done";
+          if (lo.fix.empty()) lo.fix = lo.cause;
+        } else {
+          retask[current] = "The tester updated the failing project test (" +
+                            shorten(bt.fix.empty() ? bt.cause : bt.fix, 240) +
+                            "); it passes now. Implement this block's part of the ticket.";
+          continue;
+        }
+      } else {
+        answer_fact(current, "needs_tester",
+                    lo.cause + " (tester " + bt.status + ": " +
+                        shorten(!bt.cause.empty() ? bt.cause : (tr_bt ? tr_bt->text : tr_bt.error().message), 240) + ")");
+        answered[current] = "needs_tester: " + shorten(lo.cause, 160);
+        m.note(id, fmt::format("the project's test still fails after {} reported needs_tester: back to the orchestrator", current));
+        if (!bug) {
+          current = "root";
+          continue;
+        }
+        return finish(core::TicketStatus::Escalated,
+                      {{"status", "escalated", {}, 0},
+                       {"cause", lo.cause, {}, 0},
+                       {"note", "tester could not resolve the failing project test: " +
+                                    shorten(!bt.cause.empty() ? bt.cause : (tr_bt ? tr_bt->text : tr_bt.error().message), 300),
+                        {},
+                        0}});
+      }
+    }
     if (lo.status == "fixed" || lo.status == "done") {
       m.set_status(id, core::TicketStatus::Verifying);
       // A new source file of an imported block reaches the project's own build: Karkas adds it to the
@@ -2922,6 +3031,39 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
                            : m.tests->build_and_test(regression.labels);
       std::string verify = tr ? shorten(tr->text, 300) : tr.error().message;
       bool green = tr && tr->ok;
+      // For imported C++ blocks run_worker only ran compile_check; the project's test suite runs here. If an
+      // existing unowned test in [test] dir fails because it checked old behaviour changed by this ticket, let
+      // the behaviour tester inspect it once before failing (bugs.txt 26 / T-0006).
+      if (!green && tr && tr->build_ok && b->external() && !behavior_tested && !cfg_.test_dir.empty() &&
+          !stale_project_tests_checked.contains(current)) {
+        if (auto stale = tests_of_no_block(*s, cfg_.test_dir, tr->text); !stale.empty()) {
+          stale_project_tests_checked.insert(current);
+          m.say(fmt::format("ticket {}: the project's tests {} fail after {}; they belong to no block: the tester looks at them",
+                            id, core::join(stale, " "), current));
+          const std::string ticket_req = ticket ? (ticket->task.set ? ticket->task.value : ticket->symptom.value) : std::string();
+          std::string what = fmt::format(
+              "Ticket {}: {}\nThe worker of {} made this change:\n{}\nAfter it the project's tests {} fail. They belong to no "
+              "block, so no worker may change them:\n{}\nRead the tests and the changed code. If a test checks old behaviour "
+              "that this ticket changes on purpose, update it to the new behaviour (check behaviour where possible, not exact "
+              "source lines) and keep everything else it checks. If the change broke behaviour that should still hold, leave "
+              "the test as it is and report failed with the cause. Run test() and report done when it passes.",
+              id, shorten(ticket_req, 600), current, shorten(lo.fix.empty() ? lo.cause : lo.fix, 600),
+              core::join(stale, " "), shorten(tr->text, 1500));
+          auto bt = m.run_behavior_tester(current, id, what);
+          total += bt.tokens;
+          cost += bt.cost;
+          if (bt.status == "cancelled") return stopped("tester", current);
+          m.trail(id, level_entry(core::trail_level(current), "tester",
+                                  {{"at", current}, {"model", bt.tier}, {"attempt", "1"}, {"outcome", bt.status}}));
+          tr = m.tests->build_and_test(regression.labels);
+          verify = tr ? shorten(tr->text, 300) : tr.error().message;
+          green = tr && tr->ok;
+          if (green) {
+            m.note(id, fmt::format("the project's tests {} checked old behaviour; the tester updated them ({})",
+                                   core::join(stale, " "), shorten(bt.fix.empty() ? bt.cause : bt.fix, 200)));
+          }
+        }
+      }
       // The full build of an imported project fails: the block whose file an error names gets the errors
       // as its task (twice at most) instead of the human at once (ADR 0028).
       if (!green && tr && !tr->build_ok && b->external() && build_repairs < 2) {

@@ -74,13 +74,36 @@ kk::VoidResult ChangeStore::set_status(std::string_view id, std::string_view sta
   return core::write_file(file(id), core::write_change(*c));
 }
 
+std::string normalize_block_proposal(std::string_view prop, std::string_view own_block) {
+  std::vector<std::string> kept;
+  for (const auto& raw : core::split(prop, '\n', false)) {
+    auto line = core::trim(raw);
+    if (line.starts_with("```")) continue;
+    kept.emplace_back(raw);
+  }
+  std::string cleaned = core::join(kept, "\n");
+  if (core::trim(cleaned).empty()) return {};
+  if (!own_block.empty()) {
+    for (const auto& raw : kept) {
+      auto line = core::trim(raw);
+      if (line.empty()) continue;
+      if ((line.starts_with("+ ") || line.starts_with("- ") || line.starts_with("+\t") || line.starts_with("-\t")) &&
+          !core::trim(line.substr(1)).starts_with("@block ")) {
+        return "~ @block " + std::string(own_block) + "\n" + cleaned;
+      }
+      break;
+    }
+  }
+  return cleaned;
+}
+
 kk::Result<std::vector<core::DiffLine>> parse_diff(std::string_view text) {
   std::vector<core::DiffLine> out;
   int n = 0;
   for (const auto& raw : core::split(text, '\n', false)) {
     ++n;
     auto line = core::trim(raw);
-    if (line.empty()) continue;
+    if (line.empty() || line.starts_with("```")) continue;
     char op = line[0];
     if ((op != '+' && op != '-' && op != '~') || (line.size() > 1 && line[1] != ' ' && line[1] != '\t')) {
       return kk::fail("diff", fmt::format("diff line {} must start with '+ ', '- ' or '~ ': {}", n, line));

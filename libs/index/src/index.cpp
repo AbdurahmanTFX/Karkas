@@ -433,10 +433,27 @@ kk::Result<std::unique_ptr<Index>> Index::open(const fs::path& project_root) {
 }
 
 kk::Result<std::unique_ptr<Index>> Index::open_at(const fs::path& project_root, const fs::path& db_file) {
-  auto db = Db::open(db_file);
-  if (!db) return std::unexpected(db.error());
-  std::unique_ptr<Index> idx(new Index(core::normalize(project_root), std::move(*db)));
-  if (auto r = idx->create_schema(); !r) return std::unexpected(r.error());
+  auto try_open = [&]() -> kk::Result<std::unique_ptr<Index>> {
+    auto db = Db::open(db_file);
+    if (!db) return std::unexpected(db.error());
+    std::unique_ptr<Index> idx(new Index(core::normalize(project_root), std::move(*db)));
+    if (auto r = idx->create_schema(); !r) return std::unexpected(r.error());
+    return idx;
+  };
+  std::error_code ec;
+  const bool existed = fs::exists(db_file, ec);
+  auto idx = try_open();
+  if (!idx && existed) {
+    // Derived index cache is corrupted or unreadable (inv: deleting index.db loses no information):
+    // remove it and rebuild from scratch rather than failing or aborting.
+    spdlog::warn("index: {} is unreadable ({}), recreating from scratch", db_file.string(), idx.error().message);
+    for (const char* suffix : {"", "-wal", "-shm"}) {
+      fs::path f = db_file;
+      f += suffix;
+      fs::remove(f, ec);
+    }
+    if (!fs::exists(db_file, ec)) return try_open();
+  }
   return idx;
 }
 
@@ -445,21 +462,27 @@ kk::VoidResult Index::create_schema() {
   // Recreate the derived database when its layout version changed.
   bool has_meta = false;
   {
-    auto s = db_.q("SELECT name FROM sqlite_master WHERE type='table' AND name='meta'");
-    has_meta = s.step();
+    auto s = db_.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='meta'");
+    if (!s) return std::unexpected(s.error());
+    has_meta = s->step();
+    if (!s->error().empty()) return kk::fail("sqlite", s->error());
   }
   if (has_meta) {
     std::string v;
     {
-      auto s = db_.q("SELECT value FROM meta WHERE key='schema_version'");
-      v = s.step() ? s.text(0) : "";
+      auto s = db_.prepare("SELECT value FROM meta WHERE key='schema_version'");
+      if (!s) return std::unexpected(s.error());
+      v = s->step() ? s->text(0) : "";
+      if (!s->error().empty()) return kk::fail("sqlite", s->error());
     }  // finished here: a statement still open keeps its tables locked against DROP
     if (v != kDbSchemaVersion) {
       spdlog::info("index: schema version {} -> {}, rebuilding", v, kDbSchemaVersion);
       std::vector<std::string> tables;
       {
-        auto t = db_.q("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'search_%'");
-        while (t.step()) tables.push_back(t.text(0));
+        auto t = db_.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'search_%'");
+        if (!t) return std::unexpected(t.error());
+        while (t->step()) tables.push_back(t->text(0));
+        if (!t->error().empty()) return kk::fail("sqlite", t->error());
       }
       for (const auto& name : tables) {
         if (auto r = db_.exec("DROP TABLE IF EXISTS \"" + name + "\""); !r) return r;
@@ -467,9 +490,10 @@ kk::VoidResult Index::create_schema() {
     }
   }
   if (auto r = db_.exec(kDdl); !r) return r;
-  auto s = db_.q("INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)");
-  s.bind(1, kDbSchemaVersion);
-  return s.run();
+  auto s = db_.prepare("INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)");
+  if (!s) return std::unexpected(s.error());
+  s->bind(1, kDbSchemaVersion);
+  return s->run();
 }
 
 kk::Result<UpdateStats> Index::update(const UpdateOptions& opts) {

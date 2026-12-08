@@ -330,3 +330,20 @@ TEST_CASE("index: a run served by a launched Claude Code session gets that sessi
   CHECK(idx2->runs()[0].session_cost);
   CHECK(idx2->runs()[0].cost_usd == doctest::Approx(0.6449));
 }
+
+TEST_CASE("index: corrupted index.db is recreated automatically and Db::q never aborts on bad SQL") {
+  test::FixtureCopy p("wavkit");
+  {
+    auto idx = open_index(p.path());
+    update(*idx);
+    auto bad = idx->db().q("SELECT * FROM missing_table_xyz");
+    CHECK_FALSE(bad.error().empty());
+    CHECK_FALSE(bad.step());
+    CHECK_FALSE(bad.run());
+  }
+  test::write(p / ".karkas/index.db", std::string("corrupted-not-a-sqlite-header\0\xff\xfe", 32));
+  auto reopened = open_index(p.path());
+  auto st = update(*reopened);
+  CHECK(st.changed);
+  CHECK(st.blocks == 17);
+}

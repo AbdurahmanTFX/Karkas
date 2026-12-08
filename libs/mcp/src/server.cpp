@@ -294,6 +294,17 @@ std::string sarg(const json& args, const char* key) {
   return args[key].dump();
 }
 
+// Strict JSON check: only direct tools/call requests for kk_agent_next / kk_agent_act run
+// asynchronously; arbitrary messages mentioning those names in string arguments stay serialized.
+bool is_async_agent_call(std::string_view line) {
+  auto msg = json::parse(line, nullptr, false);
+  if (!msg.is_object() || msg.value("jsonrpc", "") != "2.0" || msg.value("method", "") != "tools/call") return false;
+  auto it = msg.find("params");
+  if (it == msg.end() || !it->is_object()) return false;
+  std::string name = it->value("name", "");
+  return name == "kk_agent_next" || name == "kk_agent_act";
+}
+
 }  // namespace
 
 const std::vector<std::string>& Server::supported_versions() {
@@ -409,6 +420,7 @@ std::optional<std::string> Server::handle(std::string_view line) {
           std::string calls = args.contains("calls") ? args["calls"].dump() : "[]";
           return result(opts_.agent_act(sarg(args, "turn"), sarg(args, "text"), calls, wait));
         }
+        std::lock_guard idx_lock(idx_mu_);
         if (auto st = idx_.update({false, opts_.analyzer}); !st) {
           return response(id, text_result("index update failed: " + st.error().str(), true));
         }
@@ -525,27 +537,49 @@ std::optional<std::string> Server::handle(std::string_view line) {
 }
 
 int Server::serve(std::istream& in, std::ostream& out) {
-  auto mu = std::make_shared<std::mutex>();
-  auto write = [&out, mu](const std::string& s) {
-    std::lock_guard lock(*mu);
+  std::mutex write_mu;
+  std::atomic<bool> closing{false};
+  auto write = [&out, &write_mu, &closing](const std::string& s) {
+    std::lock_guard lock(write_mu);
+    if (closing.load(std::memory_order_relaxed)) return;
     out << s << '\n';
     out.flush();
+  };
+  struct WorkerSlot {
+    std::thread thread;
+    std::atomic<bool> done{false};
+  };
+  std::vector<std::unique_ptr<WorkerSlot>> workers;
+  auto reap_finished = [&] {
+    std::erase_if(workers, [](std::unique_ptr<WorkerSlot>& w) {
+      if (!w->done.load(std::memory_order_acquire)) return false;
+      if (w->thread.joinable()) w->thread.join();
+      return true;
+    });
   };
   std::string line;
   while (std::getline(in, line)) {
     if (line.empty() || line == "\r") continue;
+    reap_finished();
     // A turn of an agent waits for its model or its engine for up to minutes: it is answered on
     // its own thread, so other calls — another subagent's turns — go on meanwhile (ADR 0024).
-    bool slow = line.find("\"tools/call\"") != std::string::npos &&
-                (line.find("\"kk_agent_next\"") != std::string::npos || line.find("\"kk_agent_act\"") != std::string::npos);
-    if (slow) {
-      std::thread([this, line, write] {
-        if (auto r = handle(line)) write(*r);
-      }).detach();
+    if (is_async_agent_call(line)) {
+      auto slot = std::make_unique<WorkerSlot>();
+      WorkerSlot* raw = slot.get();
+      slot->thread = std::thread([this, msg = line, &write, raw] {
+        if (auto r = handle(msg)) write(*r);
+        raw->done.store(true, std::memory_order_release);
+      });
+      workers.push_back(std::move(slot));
       continue;
     }
     if (auto r = handle(line)) write(*r);
   }
+  if (opts_.on_stop) opts_.on_stop();
+  for (auto& w : workers) {
+    if (w->thread.joinable()) w->thread.join();
+  }
+  closing.store(true, std::memory_order_relaxed);
   return 0;
 }
 
