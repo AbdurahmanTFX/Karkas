@@ -374,7 +374,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
         for (auto& [id, s] : *started) {
           if (s.done) continue;
 #ifdef _WIN32
-          if (s.pid) s.pid->terminate();
+          if (s.pid) s.pid->kill_tree();
 #else
           if (s.pid > 0) ::kill(s.pid, SIGTERM);
 #endif

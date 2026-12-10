@@ -953,3 +953,17 @@
   `query removal_impact` on wavkit), Windows under wine (`--version`, `check`, `query removal_impact`). Tests 514.
 - The earlier releases (v0.1.0, v0.1.1, v0.2.0-beta.1) are kept as they are on GitHub.
 
+## Release v0.2.1 (2026-12-10)
+
+- Bug-fix and polish release after field testing v0.2.0:
+  - Wayland GLFW popup UAF crash fix, imported tester routing, MCP/DB/HTTP hardening, gitignore cleanup.
+  - BUG-01..06: canonicalized relative `#include` paths for D01/D02 isolation checks; `KARKAS_DOCTEST_DIR`
+    passed in `karkas test` for offline builds; `karkas edit rename` allowed with empty groups; FTS5 search
+    over note file contents in `--notes` mode and `karkas_notes_guide.md`; MCP stdio cleanup of `.lock`,
+    `active`, and `turns` on EOF; actual entry block name in `karkas import` warnings.
+  - MLANG-01..04: `--lang` option in `karkas init`, multi-language guidance and non-C++ support in `gen skel`,
+    `import`, and agent prompts.
+  - UX-01..05: automatic `KARKAS_PROBE_DIR` in `run`/`test`, fixed false cycle in `hsgm views`, safe link
+    syntax in `query removal_impact`, fixed unified diff direction in `edit`, filtered generated noise in `review`.
+- README links and the Action's example point to v0.2.1; Linux and Windows packages rebuilt and checked.
+

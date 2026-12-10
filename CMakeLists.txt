@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.29)
-project(karkas VERSION 0.2.0 LANGUAGES C CXX)
+project(karkas VERSION 0.2.1 LANGUAGES C CXX)
 # The version shown by --version and in package names: PROJECT_VERSION plus a pre-release label
 # ("-beta.1"); the label is empty for a release.
 set(KARKAS_VERSION_LABEL "")
