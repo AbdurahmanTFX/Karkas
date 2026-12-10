@@ -476,6 +476,13 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
     const auto* ob = f.block.empty() ? nullptr : schema.find(f.block);
     if (ob != nullptr && ob->external()) imported_by_name[fs::path(f.path).filename().string()].push_back(&f);
   }
+  // The block and role of a file are those of the file itself, never those of the root it was reached
+  // through: "../../other/api/x.hpp" from one block's api/ root lands in another block's api/.
+  auto target_of = [&](const std::string& p, const std::string& root_block, const std::string& root_role) {
+    const auto* f = by_path[p];
+    if (f != nullptr && !f->block.empty()) return Target{f->block, f->role.empty() ? root_role : f->role, p};
+    return Target{root_block, root_role, p};
+  };
   auto resolve = [&](const index::CodeFile& from, const std::string& inc, bool system) -> std::vector<Target> {
     std::vector<Target> cands;
     auto rel = (fs::path(from.path).parent_path() / inc).lexically_normal().generic_string();
@@ -483,13 +490,39 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
       const auto* f = by_path[rel];
       return {Target{f->block, f->role, rel}};
     }
+    auto add = [&](Target t) {
+      if (std::none_of(cands.begin(), cands.end(), [&](const Target& c) { return c.path == t.path; })) cands.push_back(std::move(t));
+    };
     for (const auto& [blk, root] : live_api_roots) {
       auto p = (fs::path(root) / inc).lexically_normal().generic_string();
-      if (known.contains(p)) cands.push_back({blk, "api", p});
+      if (known.contains(p)) add(target_of(p, blk, "api"));
     }
     for (const auto& [blk, root] : live_impl_roots) {
       auto p = (fs::path(root) / inc).lexically_normal().generic_string();
-      if (known.contains(p)) cands.push_back({blk, "impl", p});
+      if (known.contains(p)) add(target_of(p, blk, "impl"));
+    }
+    // A path that climbs out with "../" (BUG-01): the compiler finds it from some folder on its search
+    // path, Karkas may not know which. Without the leading "../" segments it is a path suffix: a single
+    // file of the project ending in it is the file the include means.
+    if (cands.empty() && !system && inc.starts_with("../")) {
+      std::string_view tail(inc);
+      while (tail.starts_with("../")) tail.remove_prefix(3);
+      while (tail.starts_with("./")) tail.remove_prefix(2);
+      if (!tail.empty() && tail.find("../") == std::string_view::npos) {
+        const std::string suffix = "/" + std::string(tail);
+        const std::string* hit = nullptr;
+        int n = 0;
+        for (const auto& p : known) {
+          if (p == tail || p.ends_with(suffix)) {
+            hit = &p;
+            ++n;
+          }
+        }
+        if (n == 1) {
+          const auto* f = by_path[*hit];
+          if (f != nullptr && !f->block.empty()) add(Target{f->block, f->role, *hit});
+        }
+      }
     }
     // Imported code: include paths come from the project's own build; match a unique
     // file of an imported block by its path suffix.
@@ -522,8 +555,7 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
       const auto* f = by_path[p];
       if (f == nullptr) continue;
       std::string role = f->role;
-      const auto* ob = f->block.empty() ? nullptr : schema.find(f->block);
-      if (ob != nullptr && ob->external() && core::is_contract_file(p)) role = "api";
+      if (core::is_contract_file(p) && f->role != "test" && f->role != "mock") role = "api";
       cands.push_back({f->block, role, p});
     }
     return cands;

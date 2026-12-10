@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 #include <thread>
 
+#include "kk/core/notes.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
 #include "kk/index/index.hpp"
@@ -375,7 +376,12 @@ std::optional<std::string> Server::handle(std::string_view line) {
         if (std::none_of(tools.begin(), tools.end(), [&](const Tool& t) { return t.name == name; })) {
           return error(id, kInvalidParams, "unknown tool: " + name);
         }
-        if (name == "kk_guide") return response(id, text_result(template_text("target/karkas_guide_full.md"), false));
+        if (name == "kk_guide") {
+          const auto* s = idx_.schema();
+          std::string_view tpl =
+              (s != nullptr && core::is_notes_project(s->project)) ? "target/karkas_notes_guide.md" : "target/karkas_guide_full.md";
+          return response(id, text_result(template_text(tpl), false));
+        }
         if (name == "kk_ksl_reference") {
           return response(id, text_result(template_text("prompts/ksl_reference.txt") + "\n" +
                                               template_text("prompts/ksl_change_example.txt"),

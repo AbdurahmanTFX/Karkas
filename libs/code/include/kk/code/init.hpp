@@ -54,8 +54,13 @@ kk::Result<std::string> claude_agents_json(const core::Config& cfg);
 
 // Creates the frame in `root` (the folder is created when missing). Fails when the folder
 // already holds a project.ksl or its name gives no project id.
+// `lang` (MLANG-01/02): explicit language(s), e.g. "cpp", "python", "javascript html css", "rust",
+// "go", or "auto". When omitted on an empty folder, `lang auto` is written so the architect/orchestrator
+// chooses the best stack for the idea; when omitted on a folder with existing code, the code's
+// languages are detected automatically.
 // A notes project gets project.ksl (lang notes), blocks/ and .karkas/, and cards for the notes already in
 // the folder (code::import_notes); nothing of a build, no guide or subagents.
-kk::Result<InitResult> init_project(const std::filesystem::path& root, std::string_view idea = "", ProjectKind kind = ProjectKind::Auto);
+kk::Result<InitResult> init_project(const std::filesystem::path& root, std::string_view idea = "",
+                                    ProjectKind kind = ProjectKind::Auto, std::string_view lang = "");
 
 }  // namespace kk::code

@@ -48,17 +48,22 @@ class TestService final : public ITestService {
   // generated first when it is Karkas's). Its output goes to `on_output` as it comes; `on_wait` is
   // called when another build of the project holds the build lock. Not recorded as test results.
   kk::Result<runner::BuildResult> build_program(const runner::OutputSink& on_output, const std::function<void()>& on_wait = {});
+  void set_probes(bool enabled) { probes_ = enabled; }
   // The folder that holds doctest/doctest.h for target builds (-DKARKAS_DOCTEST_DIR), docs/adr/0047: the
   // build tree's doctest of a developer build when it is still there, else the copy embedded in Karkas,
-  // written once under data_home()/karkas. "" when neither works: the generated CMake finds doctest itself.
-  static std::string doctest_include();
+  // written once under data_home()/karkas (or <project_root>/.karkas/cache when data_home() is not
+  // writable, BUG-02). "" when none works: the generated CMake finds doctest itself.
+  static std::string doctest_include(const std::filesystem::path& project_root = {});
   // The same with its inputs given: `built_with` = the build tree's folder ("" = none), `data_dir` = where
-  // the embedded copy goes (<data_dir>/doctest-<version>/doctest/doctest.h).
-  static std::string doctest_include(const std::string& built_with, const std::filesystem::path& data_dir);
+  // the embedded copy goes (<data_dir>/doctest-<version>/doctest/doctest.h), `fallback_dir` = project-local
+  // cache (<fallback_dir>/doctest/doctest.h) used when `data_dir` cannot be written.
+  static std::string doctest_include(const std::string& built_with, const std::filesystem::path& data_dir,
+                                     const std::filesystem::path& fallback_dir = {});
 
  private:
   std::filesystem::path root_;
   const core::Config& cfg_;
+  bool probes_ = true;
 };
 
 // What to re-test after a change (12.4), computed from the schema.

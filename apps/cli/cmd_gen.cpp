@@ -62,8 +62,10 @@ AutoRegister reg_init([](CLI::App& cli, App& app) {
   auto* cmd = cli.add_subcommand("init", "create a target project");
   static std::string dir;
   static std::string idea;
+  static std::string lang;
   cmd->add_option("dir", dir, "project directory (its name becomes the project id)")->required();
   cmd->add_option("--idea", idea, "one-line idea (can be set later by karkas design)");
+  cmd->add_option("--lang", lang, "language(s) of the project, e.g. cpp, python, \"javascript html css\", rust, go, or auto");
   static bool notes = false;
   static bool code_project = false;
   cmd->add_flag("--notes", notes, "a notes project: text notes linked by [[name]] (default: when the folder holds .txt notes and no code)");
@@ -71,7 +73,7 @@ AutoRegister reg_init([](CLI::App& cli, App& app) {
   cmd->callback([&app] {
     fs::path root = core::normalize(dir);
     auto kind = notes ? code::ProjectKind::Notes : code_project ? code::ProjectKind::Code : code::ProjectKind::Auto;
-    auto r = code::init_project(root, idea, kind);
+    auto r = code::init_project(root, idea, kind, lang);
     if (!r) die(r.error().message);
     for (const auto& f : r->written) std::cout << "wrote " << f << "\n";
     setup_logging(app, root, false);

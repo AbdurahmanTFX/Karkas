@@ -190,6 +190,17 @@ kk::Result<std::string> make_review(const fs::path& root, const core::Schema& sc
       auto slash = path.find('/');
       bool in_build = slash != std::string::npos && core::is_build_dir(root / path.substr(0, slash));
       if (in_build || path.starts_with(".karkas/") || path.ends_with(".tmp")) continue;
+      // Karkas's own deterministic generated files are not unauthorized edits by a worker (UX-05).
+      auto is_karkas_gen = [&] {
+        if (path == "CMakeLists.txt") {
+          auto t = core::read_file(root / path);
+          return t && t->starts_with("# karkas-hash: ");
+        }
+        if (path.starts_with(".claude/agents/karkas-") && path.ends_with(".md")) return true;
+        if (path.starts_with("blocks/shared/probe/")) return true;
+        return false;
+      };
+      if (is_karkas_gen()) continue;
       bool own = mine.contains(path) || (!b->external() && path.starts_with(b->dir + "/"));
       changed.push_back(fmt::format("{:<2} {}", code, path));
       if (!own) outside.push_back(path);

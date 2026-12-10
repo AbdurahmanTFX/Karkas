@@ -36,7 +36,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   auto* cmd = cli.add_subcommand("edit", "schema edits: add-group | move | rename | purpose | remove (checked, applied at once)");
   cmd->require_subcommand(1);
   static bool dry_run = false;
-  static std::string id, target, text;
+  static std::string id, target;
   cmd->add_flag("--dry-run", dry_run, "show the card diff without writing");
   auto root = [&app] {
     auto r = app.root();
@@ -45,14 +45,18 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   };
 
   auto* add = cmd->add_subcommand("add-group", "new group <parent>.<name> (or <name> at the top level)");
+  static std::string add_pos, add_flag;
   add->add_option("id", id, "id of the new group")->required();
-  add->add_option("--purpose", text, "one English sentence")->required();
+  add->add_option("text", add_pos, "one English sentence");
+  add->add_option("--purpose", add_flag, "one English sentence");
   add->callback([root] {
+    std::string p = !add_flag.empty() ? add_flag : add_pos;
+    if (core::trim(p).empty()) die("add-group requires a purpose (positional or --purpose)");
     auto r = root();
     auto pos = id.rfind('.');
     std::string parent = pos == std::string::npos ? "root" : id.substr(0, pos);
     std::string name = pos == std::string::npos ? id : id.substr(pos + 1);
-    run_edit(r, agents::op_add_block(load(r), parent, name, core::BlockKind::Group, text, ""), dry_run);
+    run_edit(r, agents::op_add_block(load(r), parent, name, core::BlockKind::Group, p, ""), dry_run);
   });
 
   auto* move = cmd->add_subcommand("move", "move a block (and its subtree) under a group; root = top level");
@@ -72,11 +76,15 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   });
 
   auto* purpose = cmd->add_subcommand("purpose", "replace the purpose of a block");
+  static std::string set_pos, set_flag;
   purpose->add_option("id", id, "block")->required();
-  purpose->add_option("text", text, "one English sentence")->required();
+  purpose->add_option("text", set_pos, "one English sentence");
+  purpose->add_option("--purpose", set_flag, "one English sentence");
   purpose->callback([root] {
+    std::string p = !set_flag.empty() ? set_flag : set_pos;
+    if (core::trim(p).empty()) die("purpose requires text (positional or --purpose)");
     auto r = root();
-    run_edit(r, agents::op_set_purpose(load(r), id, text), dry_run);
+    run_edit(r, agents::op_set_purpose(load(r), id, p), dry_run);
   });
 
   static std::string script;

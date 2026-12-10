@@ -19,10 +19,10 @@ TEST_CASE("init: project ids from folder names") {
   CHECK(code::project_id_from("") == "");
 }
 
-TEST_CASE("init: a new folder gets the project frame") {
+TEST_CASE("init: a new folder gets the project frame (lang auto by default, --lang cpp for C++)") {
   test::TempDir tmp;
   auto root = tmp.path() / "My Game";
-  auto r = code::init_project(root, "a tiny arcade game");
+  auto r = code::init_project(root, "a tiny arcade game", code::ProjectKind::Auto, "cpp");
   REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
   CHECK(r->name == "my_game");
   CHECK_FALSE(r->existing_code);
@@ -41,9 +41,30 @@ TEST_CASE("init: a new folder gets the project frame") {
   REQUIRE_MESSAGE(s, (s ? "" : s.error().str()));
   CHECK(s->project.name == "my_game");
   CHECK(s->project.idea.value == "a tiny arcade game");
+  CHECK(s->project.lang.value == "cpp");
   CHECK(core::load_config(root));
   // A second init in the same folder is refused.
   CHECK_FALSE(code::init_project(root));
+
+  // Empty folder without --lang defaults to `lang auto` with no C++ boilerplate (MLANG-02).
+  auto auto_root = tmp.path() / "web_site";
+  auto ar = code::init_project(auto_root, "math portal");
+  REQUIRE_MESSAGE(ar, (ar ? "" : ar.error().str()));
+  CHECK(core::contains(test::read(auto_root / "project.ksl"), "lang    auto\n"));
+  CHECK_FALSE(core::contains(test::read(auto_root / "project.ksl"), "cmake-ninja"));
+  CHECK_FALSE(fs::exists(auto_root / "cmake" / "user.cmake"));
+  CHECK(core::contains(test::read(auto_root / "karkas.toml"), "lang = \"auto\""));
+  CHECK(core::load_config(auto_root));
+
+  // Explicit --lang "javascript html css" sets JS test template and skips C++ rules (MLANG-01).
+  auto js_root = tmp.path() / "portal";
+  auto jr = code::init_project(js_root, "math portal", code::ProjectKind::Auto, "javascript html css");
+  REQUIRE_MESSAGE(jr, (jr ? "" : jr.error().str()));
+  CHECK(core::contains(test::read(js_root / "project.ksl"), "lang    javascript html css\n"));
+  CHECK_FALSE(core::contains(test::read(js_root / "project.ksl"), "Result<T>"));
+  CHECK_FALSE(fs::exists(js_root / "cmake" / "user.cmake"));
+  CHECK(core::contains(test::read(js_root / "karkas.toml"), "command = \"node --test\""));
+  CHECK(core::load_config(js_root));
 }
 
 TEST_CASE("init: a folder with code keeps its standard and gets no rules") {

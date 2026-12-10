@@ -482,10 +482,10 @@ std::string preview_diff(const fs::path& root, const std::vector<core::DiffLine>
         out += " " + before[i] + "\n";
         ++i;
         ++j;
-      } else if (j < m && (i == n || lcs[i][j + 1] >= lcs[i + 1][j])) {
-        out += "+" + after[j++] + "\n";
-      } else {
+      } else if (i < n && (j == m || lcs[i + 1][j] >= lcs[i][j + 1])) {
         out += "-" + before[i++] + "\n";
+      } else {
+        out += "+" + after[j++] + "\n";
       }
     }
   }

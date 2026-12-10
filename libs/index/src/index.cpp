@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, ticket TEXT, role TEXT,
   cache_write_1h_tokens INTEGER, session_cost INTEGER);
 CREATE TABLE IF NOT EXISTS probes(link_id INTEGER, metric TEXT, n INTEGER,
   min REAL, max REAL, avg REAL, last REAL, run TEXT, ts INTEGER, link TEXT);
-CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(block, purpose, inv, hist);
+CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(block, purpose, inv, hist, body);
 CREATE TABLE IF NOT EXISTS test_results(block TEXT PRIMARY KEY,
   contract_pass INTEGER, contract_total INTEGER, unit_pass INTEGER, unit_total INTEGER,
   integration_pass INTEGER, integration_total INTEGER, build_failed INTEGER,
@@ -152,6 +152,10 @@ std::string role_of(const core::Dirs& dirs, const fs::path& rel_in_block) {
   if (first == dirs.impl) return "impl";
   if (first == dirs.tests) return "test";
   if (first == dirs.mocks) return "mock";
+  // Greenfield blocks in languages without C/C++ headers (JS/TS, Python, Go, Rust, ...) keep their
+  // files directly under blocks/<id>/ (MLANG-03).
+  if (core::is_interface_file(rel_in_block)) return "api";
+  if (core::is_contract_file(rel_in_block)) return "impl";
   return "other";
 }
 
@@ -792,7 +796,7 @@ kk::Result<UpdateStats> Index::update(const UpdateOptions& opts) {
   auto ins_port = db_.q("INSERT OR IGNORE INTO ports(block, name, dir, type, signature, line) VALUES(?,?,?,?,?,?)");
   auto ins_inv = db_.q("INSERT OR REPLACE INTO invariants(block, idx, text) VALUES(?,?,?)");
   auto ins_hist = db_.q("INSERT INTO history(block, ticket, summary, ts) VALUES(?,?,?,?)");
-  auto ins_search = db_.q("INSERT INTO search(block, purpose, inv, hist) VALUES(?,?,?,?)");
+  auto ins_search = db_.q("INSERT INTO search(block, purpose, inv, hist, body) VALUES(?,?,?,?,?)");
   std::map<std::string, std::vector<const CodeFile*>> by_block;
   for (const auto& f : files) by_block[f.block].push_back(&f);
   const auto links = schema->links();  // once for every block below (ADR 0028)
@@ -847,7 +851,11 @@ kk::Result<UpdateStats> Index::update(const UpdateOptions& opts) {
       if (auto r = ins_hist.run(); !r) return fail_tx(r.error());
       hist.push_back(b.hist[i].ticket + " " + b.hist[i].text);
     }
-    ins_search.bind(1, b.id).bind(2, b.purpose.value).bind(3, core::join(invs, "; ")).bind(4, core::join(hist, "; "));
+    std::string body;
+    if (core::is_notes_project(schema->project)) {
+      if (auto nf = core::note_file(b); !nf.empty()) body = core::read_file(root_ / nf).value_or("");
+    }
+    ins_search.bind(1, b.id).bind(2, b.purpose.value).bind(3, core::join(invs, "; ")).bind(4, core::join(hist, "; ")).bind(5, body);
     if (auto r = ins_search.run(); !r) return fail_tx(r.error());
   }
 

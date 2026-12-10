@@ -181,3 +181,51 @@ TEST_CASE("polyglot: init writes the languages it finds, the C++ build lines onl
   CHECK_FALSE(core::contains(project, "cmake-ninja"));
   CHECK_FALSE(std::filesystem::exists(root / "cmake" / "user.cmake"));
 }
+
+TEST_CASE("polyglot: the warning about an added entry names the block it added (BUG-06)") {
+  Polyglot p;  // the group app/ takes the id 'app'
+  auto plan = code::plan_import(p.path());
+  REQUIRE(plan);
+  const core::Block* entry = nullptr;
+  for (const auto& b : plan->blocks) {
+    if (b.kind == core::BlockKind::Entry) entry = &b;
+  }
+  REQUIRE(entry != nullptr);
+  CHECK(entry->id == "app_2");
+  CHECK(std::any_of(plan->warnings.begin(), plan->warnings.end(),
+                    [](const std::string& w) { return core::contains(w, "empty entry block 'app_2'"); }));
+  CHECK(std::none_of(plan->warnings.begin(), plan->warnings.end(),
+                     [](const std::string& w) { return core::contains(w, "block 'app'"); }));
+}
+
+TEST_CASE("polyglot: import finds the entry of a language without main() (MLANG-04)") {
+  SUBCASE("JavaScript: app.js") {
+    test::TempDir d;
+    test::write(d.path() / "project.ksl", "@project site\nlang    javascript\n");
+    test::write(d.path() / "src" / "app.js", "import { add } from './math.js';\nconsole.log(add(1, 2));\n");
+    test::write(d.path() / "src" / "math.js", "// Arithmetic helpers.\nexport function add(a, b) { return a + b; }\n");
+    auto plan = code::plan_import(d.path());
+    REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
+    for (const auto& w : plan->warnings) MESSAGE(w);
+    const auto* app = find(*plan, "app");
+    REQUIRE(app != nullptr);
+    CHECK(app->kind == core::BlockKind::Entry);
+    CHECK(find(*plan, "app_2") == nullptr);
+    CHECK(std::none_of(plan->warnings.begin(), plan->warnings.end(),
+                       [](const std::string& w) { return core::contains(w, "entry block"); }));
+  }
+  SUBCASE("Python: the __main__ guard beats an index.py") {
+    test::TempDir d;
+    test::write(d.path() / "project.ksl", "@project tool\nlang    python\n");
+    test::write(d.path() / "pkg" / "index.py", "def lookup(k):\n    return k\n");
+    test::write(d.path() / "pkg" / "cli.py", "from .index import lookup\n\nif __name__ == \"__main__\":\n    lookup(1)\n");
+    auto plan = code::plan_import(d.path());
+    REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
+    const core::Block* entry = nullptr;
+    for (const auto& b : plan->blocks) {
+      if (b.kind == core::BlockKind::Entry) entry = &b;
+    }
+    REQUIRE(entry != nullptr);
+    CHECK(entry->file_list() == std::vector<std::string>{"pkg/cli.py"});
+  }
+}

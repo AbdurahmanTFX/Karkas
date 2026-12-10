@@ -480,6 +480,16 @@ kk::Result<AppliedEdit> apply_edit(const fs::path& root, const EditOp& op) {
   AppliedEdit a;
   a.title = op.title;
   if (!op.rename_from.empty()) {
+    // Record pre-existing schema errors (mapped through the rename) so renaming or moving a block
+    // does not fail on unrelated pre-existing errors such as an empty group (BUG-03).
+    std::set<std::pair<std::string, std::string>> before_errors;
+    for (const auto& i : core::check_schema(*s)) {
+      if (i.severity != 'E') continue;
+      std::string blk = core::Schema::is_under(op.rename_from, i.block)
+                            ? op.rename_to + i.block.substr(op.rename_from.size())
+                            : i.block;
+      before_errors.emplace(i.code, std::move(blk));
+    }
     // Snapshot every card, move the folder, rewrite ids and references, check.
     for (const auto& b : s->blocks) {
       auto p = s->block_dir(b.id) / "block.ksl";
@@ -517,7 +527,10 @@ kk::Result<AppliedEdit> apply_edit(const fs::path& root, const EditOp& op) {
     std::string why = after ? "" : after.error().message;
     if (after) {
       for (const auto& i : core::check_schema(*after)) {
-        if (i.severity == 'E' && std::ranges::find(op.tolerate, i.code) == op.tolerate.end()) why += i.str() + "\n";
+        if (i.severity != 'E') continue;
+        if (std::ranges::find(op.tolerate, i.code) != op.tolerate.end()) continue;
+        if (before_errors.contains({i.code, i.block})) continue;
+        why += i.str() + "\n";
       }
     }
     if (!why.empty()) {

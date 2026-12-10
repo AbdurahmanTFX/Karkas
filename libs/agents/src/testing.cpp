@@ -74,32 +74,41 @@ using FileLock = core::FileLock;
 
 TestService::TestService(fs::path root, const core::Config& cfg) : root_(std::move(root)), cfg_(cfg) {}
 
-std::string TestService::doctest_include() {
+std::string TestService::doctest_include(const fs::path& project_root) {
 #ifdef KK_DOCTEST_INCLUDE_DIR
   const std::string built_with = KK_DOCTEST_INCLUDE_DIR;
 #else
   const std::string built_with;
 #endif
-  return doctest_include(built_with, core::data_home() / "karkas");
+  fs::path fallback = project_root.empty() ? fs::path{} : project_root / ".karkas" / "cache";
+  return doctest_include(built_with, core::data_home() / "karkas", fallback);
 }
 
-std::string TestService::doctest_include(const std::string& built_with, const fs::path& data_dir) {
+std::string TestService::doctest_include(const std::string& built_with, const fs::path& data_dir, const fs::path& fallback_dir) {
   std::error_code ec;
   if (!built_with.empty() && fs::is_regular_file(fs::path(built_with) / "doctest" / "doctest.h", ec)) return built_with;
   auto text = templates::get("vendor/doctest/doctest.h");
-  if (!text || data_dir.empty()) return {};
-  // One folder per doctest version: an older Karkas next to a newer one keeps its own copy.
-  static const std::regex version_re(
-      R"(#define DOCTEST_VERSION_MAJOR (\d+)\s+#define DOCTEST_VERSION_MINOR (\d+)\s+#define DOCTEST_VERSION_PATCH (\d+))");
-  std::string head(text->substr(0, std::min<std::size_t>(text->size(), 16 * 1024)));
-  std::smatch m;
-  auto dir = data_dir / (std::regex_search(head, m, version_re) ? fmt::format("doctest-{}.{}.{}", m[1].str(), m[2].str(), m[3].str())
-                                                                 : std::string("doctest"));
-  auto file = dir / "doctest" / "doctest.h";
-  if (auto have = core::read_file(file); !have || *have != *text) {
-    if (auto w = core::write_file(file, *text); !w) return {};
+  if (!text) return {};
+  auto write_to = [&](const fs::path& dir) -> std::string {
+    if (dir.empty()) return {};
+    auto file = dir / "doctest" / "doctest.h";
+    if (auto have = core::read_file(file); !have || *have != *text) {
+      if (auto w = core::write_file(file, *text); !w) return {};
+    }
+    return dir.generic_string();
+  };
+  if (!data_dir.empty()) {
+    // One folder per doctest version: an older Karkas next to a newer one keeps its own copy.
+    static const std::regex version_re(
+        R"(#define DOCTEST_VERSION_MAJOR (\d+)\s+#define DOCTEST_VERSION_MINOR (\d+)\s+#define DOCTEST_VERSION_PATCH (\d+))");
+    std::string head(text->substr(0, std::min<std::size_t>(text->size(), 16 * 1024)));
+    std::smatch m;
+    auto dir = data_dir / (std::regex_search(head, m, version_re) ? fmt::format("doctest-{}.{}.{}", m[1].str(), m[2].str(), m[3].str())
+                                                                   : std::string("doctest"));
+    if (auto got = write_to(dir); !got.empty()) return got;
   }
-  return dir.generic_string();
+  // Sandbox / read-only $HOME fallback (BUG-02): unpack into <project>/.karkas/cache/doctest/doctest.h.
+  return write_to(fallback_dir);
 }
 
 namespace {
@@ -287,7 +296,7 @@ kk::Result<runner::BuildResult> TestService::build_program(const runner::OutputS
   runner::BuildOptions bo;
   bo.source = root_;
   bo.build_dir = root_ / cfg_.build_dir;
-  bo.doctest_include = doctest_include();
+  bo.doctest_include = doctest_include(root_);
   bo.timeout = timeout;
   for (const auto& a : core::split(cfg_.cmake_args, ' ')) {
     if (!core::trim(a).empty()) bo.cmake_args.emplace_back(core::trim(a));
@@ -316,7 +325,7 @@ kk::Result<TestRun> TestService::build_and_test(const std::vector<std::string>& 
   runner::BuildOptions bo;
   bo.source = root_;
   bo.build_dir = build_dir;
-  bo.doctest_include = doctest_include();
+  bo.doctest_include = doctest_include(root_);
   bo.timeout = std::chrono::seconds(cfg_.build_timeout_s);
   for (const auto& a : core::split(cfg_.cmake_args, ' ')) {
     if (!core::trim(a).empty()) bo.cmake_args.emplace_back(core::trim(a));
@@ -372,6 +381,13 @@ kk::Result<TestRun> TestService::build_and_test(const std::vector<std::string>& 
                   : runner::shell_argv(with_ticket_tests(root_, cfg_.test_dir, cfg_.test_command));
     ro.cwd = root_;
     ro.timeout = std::chrono::seconds(cfg_.test_timeout_s);
+    if (probes_) {
+      std::error_code ec;
+      auto pdir = root_ / ".karkas" / "probes";
+      fs::create_directories(pdir, ec);
+      ro.env["KARKAS_PROBE_DIR"] = pdir.string();
+      ro.env["KARKAS_PROBE_RUN"] = fmt::format("test-{}", core::unix_now());
+    }
     auto r = runner::run(ro);
     if (!r) return std::unexpected(r.error());
     if (cfg_.test_command.empty() && core::contains(r->output, "No tests were found")) {
@@ -391,8 +407,10 @@ kk::Result<TestRun> TestService::build_and_test(const std::vector<std::string>& 
   to.build_dir = build_dir;
   to.blocks = blocks;
   to.timeout = std::chrono::seconds(cfg_.test_timeout_s);
-  to.probe_dir = root_ / ".karkas" / "probes";
-  to.probe_run = fmt::format("test-{}", core::unix_now());
+  if (probes_) {
+    to.probe_dir = root_ / ".karkas" / "probes";
+    to.probe_run = fmt::format("test-{}", core::unix_now());
+  }
   auto t = runner::test(to);
   if (!t) return std::unexpected(t.error());
   out.blocks = t->blocks;

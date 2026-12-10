@@ -134,7 +134,7 @@ int approvals_between(const ApprovalMark& a, const ApprovalMark& b) {
 // Method B: the Karkas frame, the guide, the subagents of the tiers and the MCP config.
 kk::VoidResult prepare_method_b(const fs::path& dir, const BenchOptions& o) {
   if (o.scenario == "s1") {
-    auto init = code::init_project(dir, "CLI audio pipeline wavkit exactly as specified in spec.md");
+    auto init = code::init_project(dir, "CLI audio pipeline wavkit exactly as specified in spec.md", code::ProjectKind::Code, "cpp");
     if (!init) return std::unexpected(init.error());
   } else if (auto g = code::write_agent_guide(dir); !g) {
     return std::unexpected(g.error());

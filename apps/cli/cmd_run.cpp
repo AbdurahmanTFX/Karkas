@@ -19,6 +19,7 @@ extern char** environ;
 #include "kk/core/config.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/platform.hpp"
+#include "kk/core/text.hpp"
 #include "kk/runner/runner.hpp"
 #ifdef _WIN32
 #include "kk/core/win_process.hpp"
@@ -32,17 +33,31 @@ void progress(const std::string& m) { std::cerr << "· " << m << "\n" << std::fl
 
 // The program's environment: this one without the variables that look like secrets (API keys stay with
 // Karkas, as in the agents' builds); everything else — the display, the desktop session — is kept.
-std::vector<std::string> program_environment() {
+// Unless --no-probes is set, KARKAS_PROBE_DIR defaults to <project_root>/.karkas/probes (UX-01).
+std::vector<std::string> program_environment(const fs::path& root, bool enable_probes) {
   std::vector<std::string> env;
+  bool has_probe_dir = false;
+  bool has_probe_run = false;
   for (const auto& kv : core::environment()) {
     auto eq = kv.find('=');
-    if (eq == std::string::npos || runner::is_secret_name(std::string_view(kv).substr(0, eq))) continue;
+    if (eq == std::string::npos) continue;
+    auto name = std::string_view(kv).substr(0, eq);
+    if (runner::is_secret_name(name)) continue;
+    if (name == "KARKAS_PROBE_DIR") has_probe_dir = true;
+    if (name == "KARKAS_PROBE_RUN") has_probe_run = true;
     env.push_back(kv);
+  }
+  if (enable_probes && !has_probe_dir) {
+    std::error_code ec;
+    auto pdir = root / ".karkas" / "probes";
+    fs::create_directories(pdir, ec);
+    env.push_back("KARKAS_PROBE_DIR=" + pdir.string());
+    if (!has_probe_run) env.push_back(fmt::format("KARKAS_PROBE_RUN=run-{}", core::unix_now()));
   }
   return env;
 }
 
-[[noreturn]] void exec_program(const fs::path& root, const agents::RunTarget& t) {
+[[noreturn]] void exec_program(const fs::path& root, const agents::RunTarget& t, bool enable_probes) {
 #ifdef _WIN32
   // No exec on Windows: the program runs as a child on this console, its exit code becomes this one's
   // (docs/adr/0046).
@@ -52,7 +67,7 @@ std::vector<std::string> program_environment() {
     sp.command_line = "cmd.exe /d /s /c \"" + (t.argv.size() > 4 ? t.argv[4] : std::string()) + "\"";
   }
   sp.cwd = root;
-  sp.env = program_environment();
+  sp.env = program_environment(root, enable_probes);
   sp.in = sp.out = sp.err = core::win::SpawnSpec::Io::Inherit;
   std::cout.flush();
   std::cerr.flush();
@@ -62,7 +77,7 @@ std::vector<std::string> program_environment() {
   std::exit(code.value_or(1));
 #else
   if (::chdir(root.c_str()) != 0) die(fmt::format("cannot enter {}: {}", root.string(), std::strerror(errno)));
-  auto env_s = program_environment();
+  auto env_s = program_environment(root, enable_probes);
   std::vector<char*> env;
   for (auto& e : env_s) env.push_back(e.data());
   env.push_back(nullptr);
@@ -80,9 +95,11 @@ std::vector<std::string> program_environment() {
 AutoRegister reg([](CLI::App& cli, App& app) {
   auto* cmd = cli.add_subcommand("run", "build the project and run its program ([project] run_command, or the entry block's program)");
   static bool no_build = false;
+  static bool no_probes = false;
   static bool show = false;
   static std::vector<std::string> args;
   cmd->add_flag("--no-build", no_build, "run the program as it was built last");
+  cmd->add_flag("--no-probes", no_probes, "do not set KARKAS_PROBE_DIR for the program");
   cmd->add_flag("--show", show, "print what would run and the programs of the build folder, run nothing");
   cmd->add_option("args", args, "arguments of the program (after --)");
   cmd->callback([&app] {
@@ -125,7 +142,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       die(fmt::format("there is no program {} (the build made none: is the entry block's main() there?)", target.shown));
     }
     progress("running: " + target.shown);
-    exec_program(root, target);
+    exec_program(root, target, !no_probes);
   });
 });
 

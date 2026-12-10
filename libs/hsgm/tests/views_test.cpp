@@ -73,3 +73,14 @@ TEST_CASE("views: a real cycle away from the first node of the lifted cycle stay
   CHECK(v.levels[0].real_cycles == Cycles{{"p", "q", "r"}});
   CHECK(v.levels[0].false_cycles.empty());
 }
+
+TEST_CASE("views: a call and a data port read back are one dependency, not a cycle (UX-02)") {
+  Make m;
+  m.block("applied", "group").block("applied.num", "leaf").block("pure", "group").block("pure.calc", "leaf");
+  // applied.num calls pure.calc and reads its output port: both say applied depends on pure.
+  m.link("call", "applied.num", "pure.calc", "", "f").link("data", "pure.calc", "applied.num", "out", "in");
+  auto v = views(m.in);
+  REQUIRE(v.levels.size() == 1);
+  CHECK(v.levels[0].real_cycles.empty());
+  CHECK(v.levels[0].false_cycles.empty());
+}

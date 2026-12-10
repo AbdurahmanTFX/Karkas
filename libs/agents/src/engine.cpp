@@ -404,6 +404,22 @@ struct Engine::Impl {
       text = std::string(templates::get("prompts/" + name + ".txt").value_or(""));
     }
     vars.emplace_back("ksl_reference", std::string(templates::get("prompts/ksl_reference.txt").value_or("")));
+    // Language-aware test instructions for worker and tester (MLANG-04).
+    auto s = schema();
+    const bool is_cpp = !s || core::project_has_cpp(s->project) || core::is_auto_lang(s->project);
+    if (is_cpp) {
+      vars.emplace_back("worker_test_hint",
+                        "doctest: #include <doctest/doctest.h>, TEST_CASE, CHECK; no main(): Karkas builds every "
+                        "tests/**/*.cpp of the block into one test program with doctest's main, so a new file runs at "
+                        "the next test(); never write CMake files");
+      vars.emplace_back("tester_test_hint", "doctest: #include <doctest/doctest.h>");
+    } else {
+      const std::string lang_str = s->project.lang.value.empty() ? "the project's language" : s->project.lang.value;
+      const std::string test_cmd = cfg.test_command.empty() ? "[test] command in karkas.toml" : cfg.test_command;
+      const std::string hint = fmt::format("in {}, run via {}", lang_str, test_cmd);
+      vars.emplace_back("worker_test_hint", hint);
+      vars.emplace_back("tester_test_hint", hint);
+    }
     return core::render_template(text, vars);
   }
 

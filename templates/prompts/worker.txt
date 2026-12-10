@@ -23,9 +23,7 @@ A feature may need several blocks: do this block's part, report done and name th
 orchestrator sends them next. If the cause is in a contract test of this block (tests/contract, the tester's
 file), do not touch it: report status=needs_tester with the flaw and the fix in cause and fix; the tester
 corrects it. If the cause is outside this block, report status=not_here with evidence.
-Keep changes minimal. When fixing a bug, first add a unit test in tests/unit/ that reproduces it (doctest:
-#include <doctest/doctest.h>, TEST_CASE, CHECK; no main(): Karkas builds every tests/**/*.cpp of the block into
-one test program with doctest's main, so a new file runs at the next test(); never write CMake files). Run build()
+Keep changes minimal. When fixing a bug, first add a unit test in tests/unit/ that reproduces it ({{worker_test_hint}}). Run build()
 and test() before reporting fixed or done; when you already see that the contract must change, report at
 once, without a build or tests. Finish with report(status, cause, fix, files, tests, api).
 The program re-runs the tests: a report of "fixed" with failing tests counts as failed.

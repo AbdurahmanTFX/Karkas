@@ -2,15 +2,18 @@
 #include <fmt/format.h>
 #ifndef _WIN32
 #include <fcntl.h>
+#include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
 
+#include <chrono>
 #include <iostream>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <thread>
 
 #include "app.hpp"
 #include "kk/agents/brief.hpp"
@@ -342,7 +345,46 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     o.agent_act = [turns](const std::string& turn, const std::string& text, const std::string& calls, int wait_s) {
       return turns->act(turn, text, calls, wait_s);
     };
-    o.on_stop = [turns] { turns->stop(); };
+    o.on_stop = [root, turns, started, started_mu, reap] {
+      turns->stop();
+      // Gracefully wait for any background engine processes started by this MCP session (BUG-05):
+      // first give them a short window to finish naturally (e.g. flushing report/stats after the last turn),
+      // then in pure MCP mode (where this server was the only thing serving turns) send SIGTERM so they
+      // clean up .lock, runs/active, and mcp/turns files cleanly instead of stranding them on disk.
+      auto any_running = [&] {
+        std::lock_guard lock(*started_mu);
+        reap();
+        for (const auto& [id, s] : *started) {
+          if (!s.done) return true;
+        }
+        return false;
+      };
+      if (!any_running()) return;
+      auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+      while (any_running() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      }
+      if (!any_running()) return;
+      auto cfg = core::load_config(root);
+      bool self_served = cfg && cfg->mcp() && cfg->mcp_launch != "claude";
+      if (!self_served) return;
+      {
+        std::lock_guard lock(*started_mu);
+        reap();
+        for (auto& [id, s] : *started) {
+          if (s.done) continue;
+#ifdef _WIN32
+          if (s.pid) s.pid->terminate();
+#else
+          if (s.pid > 0) ::kill(s.pid, SIGTERM);
+#endif
+        }
+      }
+      auto stop_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+      while (any_running() && std::chrono::steady_clock::now() < stop_deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      }
+    };
     o.instructions = [mode_of]() -> std::string {
       std::string_view file = mode_of() == "mcp" ? "prompts/mcp_instructions_agents.txt" : "prompts/mcp_instructions.txt";
       return std::string(core::trim(templates::get(file).value_or("")));

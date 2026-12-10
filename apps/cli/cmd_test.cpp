@@ -18,10 +18,11 @@ bool have_test_pipeline() { return true; }
 namespace {
 
 // Builds and runs the tests of `block` ("" / "all" / "root": every test); the text of an error on failure.
-std::expected<agents::TestRun, std::string> run_block_tests(const fs::path& root, const std::string& block) {
+std::expected<agents::TestRun, std::string> run_block_tests(const fs::path& root, const std::string& block, bool probes = true) {
   auto cfg = core::load_config(root);
   if (!cfg) return std::unexpected(cfg.error().str() + "\n");
   agents::TestService svc(root, *cfg);
+  svc.set_probes(probes);
   std::vector<std::string> labels;
   if (!block.empty() && block != "all" && block != "root") labels.push_back(block);
   auto r = svc.build_and_test(labels);
@@ -32,7 +33,7 @@ std::expected<agents::TestRun, std::string> run_block_tests(const fs::path& root
 }  // namespace
 
 std::string run_tests_text(const fs::path& root, const std::string& block) {
-  auto r = run_block_tests(root, block);
+  auto r = run_block_tests(root, block, true);
   if (!r) return r.error();
   return r->build_ok ? r->text : "build failed\n" + r->build_summary + "\n";
 }
@@ -63,11 +64,14 @@ namespace {
 AutoRegister reg([](CLI::App& cli, App& app) {
   auto* cmd = cli.add_subcommand("test", "build and run the tests of the project or of a block subtree (no model)");
   static std::string block;
+  static bool no_probes = false;
   cmd->add_option("block", block, "block id (ctest label); default: all tests");
+  cmd->add_flag("--no-probes", no_probes, "do not set KARKAS_PROBE_DIR for the test run");
   cmd->callback([&app] {
     auto root = app.root();
     setup_logging(app, root, false);
-    auto text = run_tests_text(root, block);
+    auto r = run_block_tests(root, block, !no_probes);
+    std::string text = !r ? r.error() : (r->build_ok ? r->text : "build failed\n" + r->build_summary + "\n");
     std::cout << text;
     auto idx = open_index(root);
     auto st = idx->status(block);
