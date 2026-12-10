@@ -237,3 +237,28 @@ TEST_CASE("edit: the guarantees of a leaf edited one by one (ADR 0033)") {
   apply(p, none);
   CHECK(load(p).find("stream.ring")->invs.empty());
 }
+
+TEST_CASE("edit: rename succeeds while an empty group exists (BUG-03)") {
+  test::FixtureCopy p("wavkit");
+  apply(p, agents::op_add_block(load(p), "root", "extras", core::BlockKind::Group, "temporary container", ""));
+  apply(p, agents::op_add_block(load(p), "extras", "sub", core::BlockKind::Group, "nested group", ""));
+  apply(p, agents::op_move(load(p), "extras.sub", "root"));
+  // Both extras and sub are now empty groups (E06); renaming sub or an unrelated block must still work.
+  apply(p, agents::op_rename(load(p), "sub", "sub_renamed"));
+  CHECK(load(p).find("sub_renamed") != nullptr);
+  CHECK(load(p).find("sub") == nullptr);
+  apply(p, agents::op_rename(load(p), "stream.ring", "fifo"));
+  CHECK(load(p).find("stream.fifo") != nullptr);
+}
+
+TEST_CASE("edit: preview_edit prints removed lines before added lines (UX-04)") {
+  test::FixtureCopy p("wavkit");
+  auto op = agents::op_set_purpose(load(p), "stream.ring", "new ring buffer purpose");
+  REQUIRE(op);
+  auto preview = agents::preview_edit(p.path(), *op);
+  auto minus = preview.find("\n-purpose ");
+  auto plus = preview.find("\n+purpose ");
+  REQUIRE(minus != std::string::npos);
+  REQUIRE(plus != std::string::npos);
+  CHECK(minus < plus);
+}

@@ -22,7 +22,7 @@ namespace kk::index {
 namespace fs = std::filesystem;
 
 // Bump when a table or the KSL checks change (ADR 0029: drift.col, meta service_fingerprint).
-inline constexpr std::string_view kDbSchemaVersion = "3";
+inline constexpr std::string_view kDbSchemaVersion = "4";
 
 // --- structured rows ------------------------------------------------------------------
 struct PortRow {

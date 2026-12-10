@@ -489,8 +489,61 @@ kk::Result<GenResult> write_probe(const core::Schema& s) {
 // --- skeletons --------------------------------------------------------------------------------
 
 kk::Result<GenResult> write_skel(const core::Schema& s, std::string_view block) {
-  if (!generates_cpp(s)) return GenResult{};
   GenResult g;
+  if (!generates_cpp(s)) {
+    // Non-C++ greenfield blocks (MLANG-04): generate one idiomatic starter file per block directly in
+    // blocks/<id>/ with stub exports for its fn ports (no api/*.hpp or impl/*.cpp).
+    const auto langs = core::project_languages(s.project);
+    if (langs.empty()) return g;
+    const auto* lang = langs.front();
+    std::string ext;
+    for (const auto& e : lang->exts) {
+      if (std::find(lang->interface_exts.begin(), lang->interface_exts.end(), e) == lang->interface_exts.end()) {
+        ext = e;
+        break;
+      }
+    }
+    if (ext.empty()) return g;
+    const std::string cmt = lang->line_comments.empty() ? "//" : lang->line_comments.front();
+    for (const auto& b : s.blocks) {
+      if (!b.has_code() || b.external()) continue;
+      if (!block.empty() && block != "all" && !core::Schema::is_under(block, b.id)) continue;
+      auto root = s.root / b.dir;
+      std::error_code ec;
+      bool has_any = false;
+      for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
+           !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        if (it->is_regular_file(ec) && core::is_code_file(it->path())) {
+          has_any = true;
+          break;
+        }
+      }
+      if (has_any) continue;
+      std::string stem = b.kind == core::BlockKind::Entry ? (lang->id == "javascript" || lang->id == "typescript" ? "index" : "main")
+                                                          : core::last_segment(b.id);
+      std::string body = fmt::format("{} karkas:skeleton\n{} block: {}\n", cmt, cmt, b.id);
+      if (b.purpose.set) body += fmt::format("{} {}\n", cmt, b.purpose.value);
+      body += "\n";
+      for (const auto& p : b.ports) {
+        if (p.dir != core::PortDir::Fn) continue;
+        if (lang->id == "python") {
+          body += fmt::format("def {}():\n    raise NotImplementedError\n\n", p.name);
+        } else if (lang->id == "javascript" || lang->id == "typescript") {
+          body += fmt::format("export function {}() {{\n  throw new Error('not implemented');\n}}\n\n", p.name);
+        } else if (lang->id == "rust") {
+          body += fmt::format("pub fn {}() {{\n    todo!();\n}}\n\n", p.name);
+        } else if (lang->id == "go") {
+          std::string nm = p.name;
+          if (!nm.empty()) nm[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(nm[0])));
+          body += fmt::format("func {}() {{\n\tpanic(\"not implemented\")\n}}\n\n", nm);
+        }
+      }
+      auto path = root / (stem + ext);
+      if (auto r = core::write_file(path, body); !r) return std::unexpected(r.error());
+      g.written.push_back(core::rel_str(s.root, path));
+    }
+    return g;
+  }
   const auto& dirs = s.project.dirs;
   auto touch = [&](const fs::path& p) -> kk::VoidResult {
     if (fs::exists(p)) return {};

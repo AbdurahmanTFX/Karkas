@@ -1,8 +1,10 @@
 #pragma once
 // MCP server over stdio (15): JSON-RPC 2.0, one message per line. stdout carries
 // protocol messages only; logs go to stderr / .karkas/karkas.log (6.6).
+#include <atomic>
 #include <functional>
 #include <iosfwd>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -65,6 +67,8 @@ struct ServerOptions {
       agent_act;
   // The instructions of initialize (they depend on the mode); unset = the default text.
   std::function<std::string()> instructions;
+  // Called on EOF before joining in-flight background tool calls so long waits exit promptly.
+  std::function<void()> on_stop;
 };
 
 class Server {
@@ -83,7 +87,8 @@ class Server {
  private:
   index::Index& idx_;
   ServerOptions opts_;
-  bool initialized_ = false;
+  std::atomic<bool> initialized_{false};
+  mutable std::mutex idx_mu_;
 };
 
 }  // namespace kk::mcp

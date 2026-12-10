@@ -926,3 +926,49 @@ TEST_CASE("imported blocks: a file of a language without headers keeps its publi
   CHECK_FALSE(contract_kept("run.sh", sh, core::replace_all(sh, "  stop) echo t ;;\n", ""), &why));
   CHECK(contract_kept("conf/idle.conf", "a = 1\n", "b = 2\n", &why));
 }
+
+TEST_CASE("imported ticket: an unowned test named only by filename or reported via needs_tester goes to the behaviour tester (bugs.txt 26, T-0006)") {
+  Legacy p;
+  p.card("game.scripts", "purpose scripts\nkind leaf\nthread main\nfiles scripts/start.sh\n");
+  test::write(p / "scripts/start.sh", "#!/bin/bash\necho old_line\n");
+  test::write(p / "tests/behaviour/start_test.sh", "#!/bin/bash\ngrep -q old_line scripts/start.sh\n");
+  test::ScriptedModel model;
+  test::FakeTests tests;
+  int runs = 0;
+  tests.fn = [&](const std::vector<std::string>&) {
+    // Runner prints only the bare filename "start_test.sh", without "tests/behaviour/".
+    if (++runs == 1) return agents::TestRun{true, false, "", {}, "build ok\nFAIL: start_test.sh (expected old_line)\n"};
+    return agents::TestRun{true, true, "", {}, "build ok; tests ok\n"};
+  };
+  auto cfg = test::test_config();
+  cfg.test_dir = "tests/behaviour";
+  cfg.test_command = "true";
+  agents::EngineOptions o;
+  o.providers = model.factory();
+  o.tests = &tests;
+  auto e = agents::Engine::create(p.path(), cfg, o);
+  REQUIRE_MESSAGE(e, (e ? "" : e.error().str()));
+
+  model.tool("dispatch", {{"block", "game.scripts"}, {"difficulty", "S"}, {"why", "print new_line"}});
+  model.tool("write_file", {{"path", "scripts/start.sh"}, {"content", "#!/bin/bash\necho new_line\n"}});
+  // Worker runs test() inside its run, sees start_test.sh fail + hint, and reports needs_tester.
+  model.tool("test", json::object());
+  model.tool("report", {{"status", "needs_tester"}, {"cause", "start_test.sh greps exact old_line"}, {"fix", "check output new_line"}});
+  // Behaviour tester updates start_test.sh (instead of failing with kImportedNoTester).
+  model.tool("write_file", {{"path", "tests/behaviour/start_test.sh"}, {"content", "#!/bin/bash\n[ \"$(scripts/start.sh)\" = new_line ]\n"}});
+  model.tool("report", {{"status", "done"}, {"files", "tests/behaviour/start_test.sh"}, {"fix", "checks script output new_line"}});
+  // End-of-feature behaviour test.
+  model.tool("write_file", {{"path", "tests/behaviour/new_line_test.sh"}, {"content", "#!/bin/bash\n[ \"$(scripts/start.sh)\" = new_line ]\n"}});
+  model.tool("report", {{"status", "done"}, {"files", "tests/behaviour/new_line_test.sh"}, {"fix", "new_line works"}});
+  model.tool("close", {{"verdict", "done"}});
+
+  auto r = (*e)->task("Make start.sh print new_line");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  // Verify the worker received the hint on test() failure.
+  auto after_test = test::ScriptedModel::request_text(model.calls[3].req);
+  CHECK(core::contains(after_test, "project tests outside your block's files cannot be edited by a worker"));
+  CHECK(core::contains(test::read(p / "tests/behaviour/start_test.sh"), "new_line"));
+  auto t = test::read(p / ".karkas/tickets/T-0001.ksl");
+  CHECK_MESSAGE(core::contains(t, "status  closed"), t);
+  CHECK(core::contains(t, "the tester updated the project's test(s) after game.scripts reported needs_tester"));
+}

@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AbdurahmanTFX/Karkas@v0.2.0   # 0.2.0 and later have `karkas check --base`
+      - uses: AbdurahmanTFX/Karkas@v0.2.1   # 0.2.0 and later have `karkas check --base`
         # with:
         #   path: .          # the project's folder (with project.ksl)
         #   fail-on: new     # new | any | none

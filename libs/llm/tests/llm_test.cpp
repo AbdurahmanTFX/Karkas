@@ -427,3 +427,41 @@ TEST_CASE("mcp bridge: a request waits in the queue until the client answers it"
   CHECK(resp->tool_uses()[0]->name == "report");
   CHECK(llm::McpQueue(d.path() / "mcp").waiting().empty());  // the turn's files are gone
 }
+
+TEST_CASE("llm: CurlTransport bounds HTTP response body size and cleans up handles across threads") {
+  std::string body;
+  CHECK(llm::CurlTransport::append_body_chunk(body, "hello", 8));
+  CHECK(llm::CurlTransport::append_body_chunk(body, "!", 8));
+  CHECK(body == "hello!");
+  CHECK_FALSE(llm::CurlTransport::append_body_chunk(body, "toolong", 8));
+  CHECK(body == "hello!");
+  CHECK(llm::CurlTransport::append_body_chunk(body, "12", 8));
+  CHECK(body == "hello!12");
+  CHECK_FALSE(llm::CurlTransport::append_body_chunk(body, "3", 8));
+
+  // Verify end-to-end libcurl write callback cap on a local file:// URL and thread-safe handle cleanup.
+  test::TempDir d{"curl_cap"};
+  test::write(d / "big.txt", std::string(1024, 'A'));
+  auto transport = std::make_unique<llm::CurlTransport>();
+  {
+    llm::HttpRequest req;
+    req.url = "file://" + (d / "big.txt").string();
+    req.max_response_bytes = 64;
+    auto r = transport->post(req);
+    REQUIRE_FALSE(r);
+    CHECK(core::contains(r.error().message, "exceeds maximum size"));
+  }
+  std::vector<std::thread> workers;
+  for (int i = 0; i < 4; ++i) {
+    workers.emplace_back([&] {
+      llm::HttpRequest req;
+      req.url = "file://" + (d / "big.txt").string();
+      req.max_response_bytes = 2048;
+      auto r = transport->post(req);
+      CHECK(r.has_value());
+      if (r) CHECK(r->body.size() == 1024);
+    });
+  }
+  for (auto& w : workers) w.join();
+  transport.reset();
+}

@@ -1,4 +1,4 @@
-// karkas import — existing C/C++ code becomes blocks without moving files (stage 11,
+// karkas import — existing code (C/C++, Python, JS/TS, Go, Rust, shell, …) becomes blocks without moving files (stage 11,
 // docs/adr/0009). By default the new cards go to a @change for approval.
 #include <fmt/format.h>
 
@@ -13,7 +13,7 @@ namespace kk::cli {
 namespace {
 
 AutoRegister reg_import([](CLI::App& cli, App& app) {
-  auto* cmd = cli.add_subcommand("import", "cut existing C/C++ code into blocks (files stay in place)");
+  auto* cmd = cli.add_subcommand("import", "cut existing code into blocks: C/C++, Python, JavaScript/TypeScript, Go, Rust, shell and the other known languages (files stay in place)");
   static bool apply = false;
   static bool dry_run = false;
   static std::vector<std::string> exclude;

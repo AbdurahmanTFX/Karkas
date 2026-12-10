@@ -16,7 +16,7 @@ namespace kk::index {
 class Stmt {
  public:
   Stmt() = default;
-  Stmt(sqlite3* db, sqlite3_stmt* s) : db_(db), s_(s) {}
+  Stmt(sqlite3* db, sqlite3_stmt* s, std::string err = {}) : db_(db), s_(s), err_(std::move(err)) {}
   Stmt(Stmt&& o) noexcept;
   Stmt& operator=(Stmt&& o) noexcept;
   Stmt(const Stmt&) = delete;
@@ -61,7 +61,7 @@ class Db {
 
   kk::VoidResult exec(std::string_view sql);
   kk::Result<Stmt> prepare(std::string_view sql);
-  // Prepares or fails hard (programming errors in fixed SQL).
+  // Prepares a statement; on failure logs the error and returns an inert Stmt with error() set.
   Stmt q(std::string_view sql);
   kk::VoidResult begin();
   kk::VoidResult commit();

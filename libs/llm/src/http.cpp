@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <limits>
+#include <mutex>
 #include <nlohmann/json.hpp>
 
 #include "kk/core/cancel.hpp"
@@ -19,24 +21,33 @@ using json = nlohmann::json;
 
 namespace {
 
-struct CurlGlobal {
-  CurlGlobal() { curl_global_init(CURL_GLOBAL_DEFAULT); }
-  ~CurlGlobal() { curl_global_cleanup(); }
-};
+constexpr std::size_t kMaxPooledHandles = 8;
 
-struct Handle {
-  CURL* h = nullptr;
-  Handle() : h(curl_easy_init()) {}
-  ~Handle() {
-    if (h != nullptr) curl_easy_cleanup(h);
-  }
-  Handle(const Handle&) = delete;
-  Handle& operator=(const Handle&) = delete;
+void ensure_curl_initialized() {
+  static std::once_flag once;
+  // Initialize libcurl once for the process lifetime; easy handles are cleaned up
+  // deterministically by ~CurlTransport() without racing static/thread_local exit order.
+  std::call_once(once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
+}
+
+struct BodySink {
+  std::string* body = nullptr;
+  std::size_t max_bytes = 0;
+  bool overflow = false;
 };
 
 std::size_t on_body(char* data, std::size_t size, std::size_t n, void* user) {
-  static_cast<std::string*>(user)->append(data, size * n);
-  return size * n;
+  auto* sink = static_cast<BodySink*>(user);
+  if (size != 0 && n > std::numeric_limits<std::size_t>::max() / size) {
+    sink->overflow = true;
+    return 0;
+  }
+  const std::size_t total = size * n;
+  if (!CurlTransport::append_body_chunk(*sink->body, std::string_view(data, total), sink->max_bytes)) {
+    sink->overflow = true;
+    return 0;
+  }
+  return total;
 }
 
 std::size_t on_header(char* data, std::size_t size, std::size_t n, void* user) {
@@ -69,15 +80,59 @@ json body_as_json(const std::string& body) {
 
 }  // namespace
 
-CurlTransport::CurlTransport() { static CurlGlobal global; }
+CurlTransport::CurlTransport() { ensure_curl_initialized(); }
+
+CurlTransport::~CurlTransport() {
+  std::vector<void*> handles;
+  {
+    std::lock_guard lk(mu_);
+    handles.swap(idle_);
+  }
+  for (void* h : handles) {
+    if (h != nullptr) curl_easy_cleanup(static_cast<CURL*>(h));
+  }
+}
+
+bool CurlTransport::append_body_chunk(std::string& dst, std::string_view chunk, std::size_t max_bytes) {
+  if (max_bytes > 0) {
+    if (dst.size() > max_bytes || chunk.size() > max_bytes - dst.size()) return false;
+  }
+  dst.append(chunk.data(), chunk.size());
+  return true;
+}
 
 kk::Result<HttpResponse> CurlTransport::post(const HttpRequest& req) {
-  thread_local Handle handle;  // one connection per thread, reused (keep-alive)
-  if (handle.h == nullptr) return kk::fail("http", "curl_easy_init failed");
   if (core::cancelled()) return kk::fail("cancelled", "stopped by the user");
-  CURL* h = handle.h;
+  CURL* h = nullptr;
+  {
+    std::lock_guard lk(mu_);
+    if (!idle_.empty()) {
+      h = static_cast<CURL*>(idle_.back());
+      idle_.pop_back();
+    }
+  }
+  if (h == nullptr) h = curl_easy_init();
+  if (h == nullptr) return kk::fail("http", "curl_easy_init failed");
+  bool recycle = false;
+  struct ReturnHandle {
+    CurlTransport* self;
+    CURL* h;
+    bool* recycle;
+    ~ReturnHandle() {
+      if (*recycle) {
+        std::lock_guard lk(self->mu_);
+        if (self->idle_.size() < kMaxPooledHandles) {
+          self->idle_.push_back(h);
+          return;
+        }
+      }
+      curl_easy_cleanup(h);
+    }
+  } guard{this, h, &recycle};
+
   curl_easy_reset(h);
   HttpResponse resp;
+  BodySink sink{&resp.body, req.max_response_bytes, false};
   curl_slist* headers = nullptr;
   for (const auto& [k, v] : req.headers) headers = curl_slist_append(headers, (k + ": " + v).c_str());
   curl_easy_setopt(h, CURLOPT_URL, req.url.c_str());
@@ -89,16 +144,23 @@ kk::Result<HttpResponse> CurlTransport::post(const HttpRequest& req) {
   curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT, 30L);
   curl_easy_setopt(h, CURLOPT_TCP_KEEPALIVE, 1L);
   curl_easy_setopt(h, CURLOPT_NOSIGNAL, 1L);
+  if (req.max_response_bytes > 0) {
+    curl_easy_setopt(h, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(req.max_response_bytes));
+  }
   curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, on_body);
-  curl_easy_setopt(h, CURLOPT_WRITEDATA, &resp.body);
+  curl_easy_setopt(h, CURLOPT_WRITEDATA, &sink);
   curl_easy_setopt(h, CURLOPT_HEADERFUNCTION, on_header);
   curl_easy_setopt(h, CURLOPT_HEADERDATA, &resp.headers);
   curl_easy_setopt(h, CURLOPT_XFERINFOFUNCTION, on_progress);
   curl_easy_setopt(h, CURLOPT_NOPROGRESS, 0L);
   CURLcode rc = curl_easy_perform(h);
   curl_slist_free_all(headers);
+  if (sink.overflow || rc == CURLE_FILESIZE_EXCEEDED) {
+    return kk::fail("http", fmt::format("response body exceeds maximum size ({} bytes)", req.max_response_bytes));
+  }
   if (rc == CURLE_ABORTED_BY_CALLBACK) return kk::fail("cancelled", "stopped by the user");
   if (rc != CURLE_OK) return kk::fail("http", fmt::format("request failed: {}", curl_easy_strerror(rc)));
+  recycle = true;
   long status = 0;
   curl_easy_getinfo(h, CURLINFO_RESPONSE_CODE, &status);
   resp.status = static_cast<int>(status);

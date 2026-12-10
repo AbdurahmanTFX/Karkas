@@ -379,35 +379,30 @@ void Worker::save_positions(const std::string& view, std::map<std::string, layou
 void Worker::open_in_editor(const std::string& rel_file, int line) {
   post([this, rel_file, line] {
     auto abs = (root_ / rel_file).string();
+    const int ln = std::max(line, 1);
+    auto argv = core::expand_editor_argv(cfg_.editor_command, abs, ln);
+    std::string display = core::replace_all(core::replace_all(cfg_.editor_command, "{file}", abs), "{line}", std::to_string(ln));
 #ifdef _WIN32
-    std::string quoted = "\"" + abs + "\"";  // cmd.exe quotes (docs/adr/0046)
-#else
-    std::string quoted = "'" + core::replace_all(abs, "'", "'\\''") + "'";
-#endif
-    std::string cmd = core::replace_all(core::replace_all(cfg_.editor_command, "{file}", quoted), "{line}",
-                                        std::to_string(std::max(line, 1)));
-#ifdef _WIN32
-    const char* comspec = std::getenv("COMSPEC");
-    core::win::SpawnSpec sp;
-    sp.argv = {comspec != nullptr ? comspec : "C:\\Windows\\System32\\cmd.exe"};
-    sp.command_line = "cmd.exe /d /s /c \"" + cmd + "\"";
-    sp.out = sp.err = core::win::SpawnSpec::Io::Null;
-    sp.own_job = false;
-    if (auto child = core::win::Child::spawn(sp)) {
-      child->detach();
-      message_ = tr("editor: ") + cmd;
+    bool ok = false;
+    if (!argv.empty() && argv[0] == "xdg-open") {
+      ok = core::open_with_desktop(abs);
     } else {
-      message_ = tr("cannot start the editor: ") + cmd;
+      // Spawn directly via CreateProcessW argv quoting (never concatenate untrusted paths into cmd.exe /c).
+      ok = core::spawn_detached(argv);
     }
+    message_ = (ok ? tr("editor: ") : tr("cannot start the editor: ")) + display;
 #else
-    // Detached: the GUI never waits for the editor (14.7).
-    pid_t pid = 0;
-    const char* argv[] = {"/bin/sh", "-c", cmd.c_str(), nullptr};
-    if (posix_spawn(&pid, "/bin/sh", nullptr, nullptr, const_cast<char* const*>(argv), environ) != 0) {
-      message_ = tr("cannot start the editor: ") + cmd;
+    // Detached via double-fork so the GUI never waits and never accumulates zombie processes (14.7).
+    bool ok = false;
+    if (cfg_.editor_command.find_first_of("|&;<>()$`\\\n") == std::string::npos) {
+      ok = core::spawn_detached(argv);
     } else {
-      message_ = tr("editor: ") + cmd;
+      std::string quoted = "'" + core::replace_all(abs, "'", "'\\''") + "'";
+      std::string cmd = core::replace_all(core::replace_all(cfg_.editor_command, "{file}", quoted), "{line}", std::to_string(ln));
+      display = cmd;
+      ok = core::spawn_detached({"/bin/sh", "-c", cmd});
     }
+    message_ = (ok ? tr("editor: ") : tr("cannot start the editor: ")) + display;
 #endif
   });
 }

@@ -103,7 +103,7 @@ AutoRegister reg_query([](CLI::App& cli, App& app) {
   static std::string kind;
   static std::string dir = "both";
   cmd->add_option("query", name, "query name")->required();
-  cmd->add_option("args", args, "query arguments");
+  cmd->add_option("args", args, "query arguments (for removal_impact of a link: <a> <b>, a..b, or quoted \"a->b\")");
   cmd->add_option("--kind", kind, "neighbors, removal_impact of a link: data|event|call|state|use");
   cmd->add_option("--dir", dir, "neighbors: in|out|both");
   cmd->callback([&app] {

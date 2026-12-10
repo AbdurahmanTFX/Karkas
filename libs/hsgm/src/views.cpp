@@ -20,7 +20,11 @@ Views views(const Input& in) {
     if (const auto* b = in.snap.block(id)) max_depth = std::max(max_depth, b->depth);
   }
   const auto leaf_reach = detail::reach(leaf, false);
-  const auto leaf_sccs = detail::sccs(leaf);
+  // Cycles follow the dependencies of contracts (consumer -> provider), not the drawn arrows: a call
+  // `applied -> pure` and a data port `pure -> applied` that applied reads are one dependency, of
+  // applied on pure, not a cycle (UX-02).
+  const auto dep = detail::dependency_graph(in);
+  const auto leaf_sccs = detail::sccs(dep);
 
   for (int level = 0; level <= max_depth - 2; ++level) {
     std::vector<std::string> up(n);  // a_level of every block
@@ -57,18 +61,25 @@ Views views(const Input& in) {
     std::sort(lv.false_pairs.begin(), lv.false_pairs.end());
 
     // A lifted cycle is real when a cycle between blocks spans at least two of its nodes.
-    std::set<int> real_nodes;
+    std::vector<std::string> dep_up(dep.nodes.size());
+    for (std::size_t i = 0; i < dep.nodes.size(); ++i) dep_up[i] = ancestor_on(dep.nodes[i], level);
+    std::vector<std::pair<std::string, std::string>> dep_edges;
+    for (std::size_t i = 0; i < dep.nodes.size(); ++i) {
+      for (int j : dep.out[i]) dep_edges.emplace_back(dep_up[i], dep_up[static_cast<std::size_t>(j)]);
+    }
+    const auto lifted_dep = detail::make_graph(dep_up, dep_edges);
+    std::set<std::string> real_nodes;
     for (const auto& c : leaf_sccs) {
-      std::set<int> image;
-      for (int v : c) image.insert(lifted.at.at(up[static_cast<std::size_t>(v)]));
+      std::set<std::string> image;
+      for (int v : c) image.insert(dep_up[static_cast<std::size_t>(v)]);
       if (image.size() >= 2) real_nodes.insert(image.begin(), image.end());
     }
-    for (const auto& c : detail::sccs(lifted)) {
+    for (const auto& c : detail::sccs(lifted_dep)) {
       if (c.size() < 2) continue;
       std::vector<std::string> ids;
-      for (int v : c) ids.push_back(lifted.nodes[static_cast<std::size_t>(v)]);
+      for (int v : c) ids.push_back(lifted_dep.nodes[static_cast<std::size_t>(v)]);
       // The image of a leaf cycle that spans two nodes lies inside one lifted cycle: any of its nodes decides.
-      bool real = std::any_of(c.begin(), c.end(), [&](int v) { return real_nodes.contains(v); });
+      bool real = std::any_of(ids.begin(), ids.end(), [&](const std::string& v) { return real_nodes.contains(v); });
       (real ? lv.real_cycles : lv.false_cycles).push_back(std::move(ids));
     }
     std::sort(lv.real_cycles.begin(), lv.real_cycles.end());

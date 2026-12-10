@@ -201,6 +201,10 @@ if(KARKAS_GUI)
   set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
   set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
   FetchContent_MakeAvailable(glfw3)
+  if(glfw3_SOURCE_DIR)
+    include("${CMAKE_CURRENT_LIST_DIR}/PatchGlfwWayland.cmake")
+    kk_patch_glfw_wayland("${glfw3_SOURCE_DIR}")
+  endif()
 
   # Pinned compatible trio (14.1): ImGui docking 1.91.9b + imgui-node-editor
   # develop@27bcace + ImGuiColorTextEdit master@ca2f9f1.

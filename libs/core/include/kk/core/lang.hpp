@@ -41,9 +41,13 @@ bool is_interface_file(const std::filesystem::path& p);
 // language that keeps no separate interface (its public names are the api).
 bool is_contract_file(const std::filesystem::path& p);
 
+// True when project.ksl leaves the language undecided (`lang auto`, chosen on L0 design).
+bool is_auto_lang(const Project& p);
 // The languages of the project: the words of `lang` in project.ksl ("lang cpp python lua"), each
-// resolved through its aliases. An empty or unknown `lang` means C/C++ (Karkas's first language).
+// resolved through its aliases. Empty for `lang auto`; an empty/unset `lang` means C/C++.
 std::vector<const Language*> project_languages(const Project& p);
+// True when C/C++ is one of the project's languages (false for `lang auto` and `lang notes`).
+bool project_has_cpp(const Project& p);
 // A code file of one of the project's languages (orphan check, import, init).
 bool is_project_code(const Project& p, const std::filesystem::path& file);
 

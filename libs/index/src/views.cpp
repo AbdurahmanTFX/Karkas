@@ -682,7 +682,7 @@ std::string Index::search(std::string_view text, int limit) {
         "LIMIT ?");
     q.bind(1, core::join(terms, op)).bind(2, limit);
     while (q.step()) {
-      std::string snip = q.text(2);
+      std::string snip = core::replace_all(core::replace_all(q.text(2), "\r", " "), "\n", " ");
       std::string purpose = q.text(1);
       rows.push_back({q.text(0), purpose, snip == purpose ? "" : snip});
     }
@@ -790,13 +790,22 @@ const std::set<std::string>& stop_words() {
 }  // namespace
 
 std::string Index::locate(std::string_view text, int limit) {
+  auto raw_words = words_of(text);
   std::vector<std::string> query;
-  for (auto& w : words_of(text)) {
+  for (auto& w : raw_words) {
     auto s = stem(w);
     if (s.size() < 3 || stop_words().contains(w) || stop_words().contains(s)) continue;
     if (std::find(query.begin(), query.end(), s) == query.end()) query.push_back(s);
   }
-  if (query.empty()) return "(no words to look for)\n";
+  if (query.empty()) {
+    // Non-ASCII queries (e.g. Cyrillic in notes projects, BUG-04) have no ASCII tokens for words_of:
+    // fall back to FTS5 search, which tokenizes Unicode natively.
+    if (raw_words.empty()) {
+      auto fts = search(text, limit);
+      if (fts != "(no matches)\n" && fts != "(empty query)\n") return fts;
+    }
+    return "(no words to look for)\n";
+  }
   // Each query word with its synonyms.
   std::vector<std::vector<std::string>> forms;
   for (const auto& q : query) {
@@ -879,7 +888,11 @@ std::string Index::locate(std::string_view text, int limit) {
     for (std::size_t k = 0; k < parts.size() && k < 3; ++k) c.score += parts[k];
     ranked.push_back(&c);
   }
-  if (ranked.empty()) return fmt::format("(no block matches: {})\n", core::join(query, " "));
+  if (ranked.empty()) {
+    auto fts = search(text, limit);
+    if (fts != "(no matches)\n" && fts != "(empty query)\n") return fts;
+    return fmt::format("(no block matches: {})\n", core::join(query, " "));
+  }
   std::stable_sort(ranked.begin(), ranked.end(), [](const Cand* a, const Cand* b) { return a->score > b->score; });
   std::string out = fmt::format("@locate {}\n", core::join(query, " "));
   for (int i = 0; i < limit && i < static_cast<int>(ranked.size()); ++i) {

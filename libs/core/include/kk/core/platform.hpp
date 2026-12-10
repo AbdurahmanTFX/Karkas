@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace kk::core {
@@ -61,6 +62,13 @@ class FileLock {
   std::intptr_t handle_ = -1;
   bool locked_ = false;
 };
+
+// Starts a background program detached from this process (never leaves a zombie on POSIX; never runs cmd.exe
+// unless argv[0] is a .cmd/.bat on Windows). False when it cannot start.
+bool spawn_detached(const std::vector<std::string>& argv);
+// Splits an editor_command template ("code -g {file}:{line}") into argv tokens and substitutes {file} and {line}
+// inside each token without shell interpretation.
+std::vector<std::string> expand_editor_argv(std::string_view editor_cmd, const std::string& file, int line);
 
 // Opens a file, a folder or a web address with the desktop's program (xdg-open; Windows: ShellExecute).
 // The caller never waits. False when it cannot start.

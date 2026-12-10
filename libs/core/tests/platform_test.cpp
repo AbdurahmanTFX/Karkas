@@ -11,6 +11,9 @@
 #include "kk/test/support.hpp"
 #ifdef _WIN32
 #include "kk/core/win_process.hpp"
+#else
+#include <sys/wait.h>
+#include <cerrno>
 #endif
 
 using namespace kk;
@@ -56,6 +59,30 @@ TEST_CASE("platform: the environment, a variable set and unset, a program found 
 #endif
   CHECK(core::find_in_path("kk-no-such-program") == "kk-no-such-program");
   CHECK_FALSE(core::config_home().empty());
+}
+
+TEST_CASE("platform: expand_editor_argv preserves special characters without shell expansion and spawn_detached leaves no zombies") {
+  auto v1 = core::expand_editor_argv("code -g {file}:{line}", "C:\\repo\\a\"&calc.cpp", 42);
+  REQUIRE(v1.size() == 3);
+  CHECK(v1[0] == "code");
+  CHECK(v1[1] == "-g");
+  CHECK(v1[2] == "C:\\repo\\a\"&calc.cpp:42");
+
+  auto v2 = core::expand_editor_argv("\"C:\\Program Files\\VS Code\\Code.exe\" -g \"{file}:{line}\"", "C:\\dir with space\\f%PATH%.hpp", 0);
+  REQUIRE(v2.size() == 3);
+  CHECK(v2[0] == "C:\\Program Files\\VS Code\\Code.exe");
+  CHECK(v2[1] == "-g");
+  CHECK(v2[2] == "C:\\dir with space\\f%PATH%.hpp:1");
+
+  CHECK_FALSE(core::spawn_detached({"kk-definitely-nonexistent-program-xyz"}));
+#ifndef _WIN32
+  CHECK(core::spawn_detached({"/bin/sh", "-c", "exit 0"}));
+  std::this_thread::sleep_for(std::chrono::milliseconds(30));
+  int st = 0;
+  pid_t reaped = ::waitpid(-1, &st, WNOHANG);
+  CHECK(reaped == -1);
+  CHECK(errno == ECHILD);
+#endif
 }
 
 #ifdef _WIN32

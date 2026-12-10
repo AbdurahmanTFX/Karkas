@@ -195,6 +195,11 @@ TEST_CASE("testing: doctest for target builds is the build tree's when it is the
   test::write(std::filesystem::path(dir) / "doctest/doctest.h", "broken");
   CHECK(agents::TestService::doctest_include("", d / "data") == dir);
   CHECK(test::read(std::filesystem::path(dir) / "doctest/doctest.h") == *embedded);
+  // Fallback to project-local .karkas/cache when data_dir is unavailable (BUG-02).
+  auto fb = agents::TestService::doctest_include("", {}, d / ".karkas/cache");
+  REQUIRE_FALSE(fb.empty());
+  CHECK(fb == (d / ".karkas/cache").generic_string());
+  CHECK(test::read(d / ".karkas/cache/doctest/doctest.h") == *embedded);
   // Nowhere to write it: nothing is passed, the generated CMake looks for doctest itself.
   CHECK(agents::TestService::doctest_include("", {}).empty());
 }

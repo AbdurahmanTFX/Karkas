@@ -68,6 +68,28 @@ TEST_CASE("drift D02: include of an api/ without a link") {
   CHECK(std::none_of(d.begin(), d.end(), [](const core::Issue& i) { return i.block == "app"; }));
 }
 
+TEST_CASE("drift D02: a relative path into another block's api/ is no way around the link (BUG-01)") {
+  for (const char* inc : {"../../../dsp/chain/api/chain.hpp", "../../dsp/chain/api/chain.hpp", "../../../../blocks/dsp/chain/api/chain.hpp"}) {
+    CAPTURE(inc);
+    Broken p;
+    p.edit("blocks/stream/pump/impl/pump.cpp", "#include \"reader.hpp\"",
+           std::string("#include \"reader.hpp\"\n#include \"") + inc + "\"");
+    auto d = p.with("D02");
+    REQUIRE(d.size() == 1);
+    CHECK(d[0].str() == "blocks/stream/pump/impl/pump.cpp:10: E D02 stream.pump: includes dsp.chain api without link");
+  }
+}
+
+TEST_CASE("drift D01: a relative path into another block's impl/ is caught") {
+  Broken p;
+  test::write(p / "blocks/stream/ring/impl/ring_internal.hpp", "#pragma once\n");
+  p.edit("blocks/stream/pump/impl/pump.cpp", "#include \"reader.hpp\"",
+         "#include \"reader.hpp\"\n#include \"../../ring/impl/ring_internal.hpp\"");
+  auto d = p.with("D01");
+  REQUIRE(d.size() == 1);
+  CHECK(d[0].block == "stream.pump");
+}
+
 TEST_CASE("drift D03: port type missing from the api/") {
   Broken p;
   p.edit("blocks/stream/ring/block.ksl", "out     pop Frame[]", "out     pop Chunk[]");

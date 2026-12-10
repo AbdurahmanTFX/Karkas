@@ -172,3 +172,19 @@ TEST_CASE("views: status marks stale results and old failures, and tells the sta
   CHECK_FALSE(core::contains(st, "behind its card"));
   CHECK(core::contains(st, "api/ and its card differ (fn push takes 1 parameter(s) in the card but 2 in api/)"));
 }
+
+TEST_CASE("search and locate index note file contents in notes projects (BUG-04)") {
+  test::TempDir dir("notes_fts");
+  test::write(dir / "project.ksl", "@project kb\nlang    notes\n");
+  test::write(dir / "probability_stats.txt", "Условная вероятность и формула Байеса для апостериорного распределения.\n");
+  test::write(dir / "blocks/probability_stats/block.ksl",
+              "@block probability_stats\npurpose probability_stats\nkind    leaf\nfiles   probability_stats.txt\n");
+  auto idx = index::Index::open(dir.path());
+  REQUIRE(idx);
+  REQUIRE((*idx)->update({true}));
+  auto s = (*idx)->search("Байеса");
+  CHECK(core::contains(s, "probability_stats"));
+  CHECK(core::contains(s, "[Байеса]"));
+  auto loc = (*idx)->locate("Байеса");
+  CHECK(core::contains(loc, "probability_stats"));
+}

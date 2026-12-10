@@ -104,16 +104,27 @@ bool is_contract_file(const std::filesystem::path& p) {
   return !l->split_interface || is_interface_file(p);
 }
 
+bool is_auto_lang(const Project& p) { return to_lower(trim(p.lang.value)) == "auto"; }
+
 std::vector<const Language*> project_languages(const Project& p) {
+  if (is_auto_lang(p)) return {};
   std::vector<const Language*> out;
+  bool any_token = false;
   for (const auto& w : split(p.lang.value, ' ')) {
     auto word = std::string(trim(w));
     if (word.empty()) continue;
+    any_token = true;
     const auto* l = language_by_id(word);
     if (l != nullptr && std::find(out.begin(), out.end(), l) == out.end()) out.push_back(l);
   }
-  if (out.empty()) out.push_back(language_by_id("cpp"));
+  if (out.empty() && !any_token) out.push_back(language_by_id("cpp"));
   return out;
+}
+
+bool project_has_cpp(const Project& p) {
+  if (is_auto_lang(p) || to_lower(trim(p.lang.value)) == "notes") return false;
+  auto langs = project_languages(p);
+  return std::any_of(langs.begin(), langs.end(), [](const Language* l) { return l->id == "cpp"; });
 }
 
 bool is_project_code(const Project& p, const std::filesystem::path& file) {

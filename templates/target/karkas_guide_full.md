@@ -13,26 +13,39 @@ not read or grep the whole code base.
 ## Find your way
 - MCP server "karkas": kk_overview, then kk_view <block>, kk_neighbors, kk_dependents,
   kk_path, kk_status. Without MCP: `karkas view [block]`.
-- Block `a.b` is the folder blocks/a/b/: block.ksl (card), api/ (contract headers), impl/,
-  tests/contract/. Imported blocks name their existing files with `files` instead.
-- Open the code of the blocks you work on and the api/ of their linked neighbors, nothing else.
+- Block `a.b` is the folder blocks/a/b/: block.ksl (card) plus its code and tests.
+  - In C/C++: `api/` (contract headers), `impl/`, `tests/contract/`.
+  - In languages without separate headers (Python, JS/TS, Go, Rust, shell, Lua, etc.): put the block's
+    files directly in `blocks/a/b/` (no `api/*.hpp` needed). A file is its own api: its public names
+    (`export`, `pub`, a capital in Go, no leading `_`, shell `case "$1"` subcommands) are the contract.
+  - Imported blocks name their existing files with `files` instead.
+- Open the code of the blocks you work on and the api/ (or exported interface) of their linked neighbors, nothing else.
 - Card syntax: kk_ksl_reference. The `rule` lines of project.ksl bind every block.
 
 ## Order of work (a new project or a new feature)
-1. Schema first, no code. Top level: 3-9 blocks; each group: 2-9 children; down to leaves (one
-   job, one thread, up to ~400 lines and 6 ports, testable through its ports). Ids are short
-   lowercase English words that say what the block is for (menu, game, render); purpose is one
-   English sentence. Links (call, use, in ... from=) are written in the consumer's card.
+1. Schema first (and language when `lang auto`), no code.
+   - If `project.ksl` has `lang auto`, choose the most fitting language(s) for the idea (e.g.
+     `html css javascript` for a web app/site, `python` for ML/data/scripts, `cpp` or `rust` for
+     a systems/high-performance engine, `go` for a CLI/network service) and set `lang`, rules, and
+     `karkas.toml` `[project]`/`[test]` commands accordingly.
+   - Top level: 3-9 blocks; each group: 2-9 children; down to leaves (one job, one thread, up to
+     ~400 lines and 6 ports, testable through its ports). Ids are short lowercase English words that
+     say what the block is for (menu, game, render); purpose is one English sentence. Links
+     (`call`, `use`, `in ... from=`) are written in the consumer's card.
 2. Write the cards as one change: kk_propose_change with "+ @block <id>" records. It is checked
    before it is stored. Then STOP: the user reviews and approves it (GUI tab Changes, or
    `karkas approve C-NNNN`). Approve yourself only when the user told you to.
-3. Contracts: api/ headers of the leaves (the functions and types their cards list) and `inv`
-   lines (one checkable guarantee each). The user freezes them: `karkas approve api`, which
-   generates CMake, skeletons, mocks and the probe.
-4. Tests before code: tests/contract/ of a leaf, one doctest case per `inv`; they fail first.
-5. Implement one leaf at a time in impl/. A leaf includes only its own api/ and the api/ of the
-   blocks its card links to. Make its contract tests pass (kk_run_tests <block>).
-6. After every step: kk_check shows 0 errors and the tests pass. Name the warnings you leave.
+3. Contracts: `inv` lines (one checkable guarantee each) and public interfaces of the leaves —
+   `api/` headers in C/C++, or exported symbols of `blocks/<id>/` files in Python/JS/TS/Go/Rust/etc.
+   The user freezes them: `karkas approve api` (for C++ this also generates CMake, skeletons, mocks
+   and the probe; for other languages `karkas gen skel` creates starter files).
+4. Tests before code: contract tests of a leaf, one test case per `inv` (doctest in `tests/contract/`
+   for C++; the project's `[test] command` suite such as `pytest`, `node --test`, `cargo test`,
+   `go test` for other languages); they fail first.
+5. Implement one leaf at a time (`impl/` for C/C++, or `blocks/<id>/` for other languages). A leaf
+   imports/includes only its own files and the public interface of the blocks its card links to.
+   Make its contract tests pass (`kk_run_tests <block>`).
+6. After every step: `kk_check` shows 0 errors and the tests pass. Name the warnings you leave.
 
 ## Agents through MCP (mode mcp)
 `[agents] mode = "mcp"` in karkas.toml (the switch in karkas-gui, `karkas mode mcp`): the work is
@@ -106,18 +119,13 @@ kk_model_for <block> explains it.
 - You keep the design, the schema changes, the review and the integration.
 - Not a Claude model: do the work here and tell the user. Missing subagents: `karkas gen agents`.
 
-## Imported projects (own CMakeLists.txt)
-- Any language (C/C++, Python, JS/TS, Go, Rust, Java, Kotlin, C#, shell, Lua, Ruby, PHP and more):
-  `lang` of project.ksl names the languages of the project (`lang cpp bash lua python`); import,
-  the orphan check and kk_locate take their code. In C/C++ the headers are a block's api; in every
-  other language a file is its own api: its public names (`export`, `pub`, a capital in Go, no
-  leading `_` ...; a shell script's subcommands, the labels of its `case "$1" in`) are the
-  contract, a new or changed one is a card change. Karkas generates builds and tests for C++ only:
-  another language builds and tests with `[project] build_command` and `[test] command`.
+## Imported projects (existing code and own build)
 - Blocks name their existing files (`files`). A new block may name files that do not exist
   yet (warning W07): propose the card first, then write the files.
-- Karkas never writes the project's CMakeLists.txt: add new source files to it yourself.
-- Contract tests go into the project's own test suite. kk_run_tests builds the project and runs
+- Karkas never overwrites a project's own CMakeLists.txt or build files: add new source files to
+  them yourself.
+- Contract tests go into the project's own test suite. kk_run_tests builds with `[project]
+  build_command` (when set) and runs `[test] command` of karkas.toml.
   `[test] command` of karkas.toml (set it once, e.g. `command = "build/test/run_all"`;
   extra configure flags go to `[project] cmake_args`). A project with its own presets or build
   tree sets `[project] build_command` (e.g. `"cmake --build --preset linux-release"`): Karkas

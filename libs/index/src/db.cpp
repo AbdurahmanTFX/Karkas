@@ -1,10 +1,8 @@
 #include "kk/index/db.hpp"
 
 #include <fmt/format.h>
+#include <spdlog/spdlog.h>
 #include <sqlite3.h>
-
-#include <cstdlib>
-#include <iostream>
 
 namespace kk::index {
 
@@ -24,24 +22,25 @@ Stmt::~Stmt() {
 }
 
 Stmt& Stmt::bind(int i, std::string_view v) {
-  sqlite3_bind_text(s_, i, v.data(), static_cast<int>(v.size()), SQLITE_TRANSIENT);
+  if (s_ != nullptr) sqlite3_bind_text(s_, i, v.data(), static_cast<int>(v.size()), SQLITE_TRANSIENT);
   return *this;
 }
 Stmt& Stmt::bind(int i, std::int64_t v) {
-  sqlite3_bind_int64(s_, i, v);
+  if (s_ != nullptr) sqlite3_bind_int64(s_, i, v);
   return *this;
 }
 Stmt& Stmt::bind(int i, double v) {
-  sqlite3_bind_double(s_, i, v);
+  if (s_ != nullptr) sqlite3_bind_double(s_, i, v);
   return *this;
 }
 Stmt& Stmt::bind_null(int i) {
-  sqlite3_bind_null(s_, i);
+  if (s_ != nullptr) sqlite3_bind_null(s_, i);
   return *this;
 }
 Stmt& Stmt::bind_opt(int i, std::string_view v) { return v.empty() ? bind_null(i) : bind(i, v); }
 
 bool Stmt::step() {
+  if (s_ == nullptr) return false;
   int rc = sqlite3_step(s_);
   if (rc == SQLITE_ROW) return true;
   if (rc != SQLITE_DONE) err_ = sqlite3_errmsg(db_);
@@ -49,6 +48,7 @@ bool Stmt::step() {
 }
 
 kk::VoidResult Stmt::run() {
+  if (s_ == nullptr) return kk::fail("sqlite", err_.empty() ? "statement not prepared" : err_);
   while (step()) {
   }
   reset();
@@ -61,23 +61,25 @@ kk::VoidResult Stmt::run() {
 }
 
 void Stmt::reset() {
+  if (s_ == nullptr) return;
   sqlite3_reset(s_);
   sqlite3_clear_bindings(s_);
 }
 
 std::string Stmt::text(int col) const {
+  if (s_ == nullptr) return {};
   const auto* p = sqlite3_column_text(s_, col);
   if (p == nullptr) return {};
   return std::string(reinterpret_cast<const char*>(p), static_cast<std::size_t>(sqlite3_column_bytes(s_, col)));
 }
-std::int64_t Stmt::i64(int col) const { return sqlite3_column_int64(s_, col); }
-double Stmt::f64(int col) const { return sqlite3_column_double(s_, col); }
-bool Stmt::is_null(int col) const { return sqlite3_column_type(s_, col) == SQLITE_NULL; }
+std::int64_t Stmt::i64(int col) const { return s_ != nullptr ? sqlite3_column_int64(s_, col) : 0; }
+double Stmt::f64(int col) const { return s_ != nullptr ? sqlite3_column_double(s_, col) : 0.0; }
+bool Stmt::is_null(int col) const { return s_ == nullptr || sqlite3_column_type(s_, col) == SQLITE_NULL; }
 
 kk::Result<Db> Db::open(const std::filesystem::path& file, bool read_only) {
   Db db;
   int flags = read_only ? SQLITE_OPEN_READONLY : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
-  flags |= SQLITE_OPEN_NOMUTEX;
+  flags |= SQLITE_OPEN_FULLMUTEX;
   if (sqlite3_open_v2(file.string().c_str(), &db.db_, flags, nullptr) != SQLITE_OK) {
     std::string msg = db.db_ != nullptr ? sqlite3_errmsg(db.db_) : "out of memory";
     return kk::fail("sqlite", fmt::format("cannot open {}: {}", file.string(), msg));
@@ -121,8 +123,8 @@ kk::Result<Stmt> Db::prepare(std::string_view sql) {
 Stmt Db::q(std::string_view sql) {
   auto s = prepare(sql);
   if (!s) {
-    std::cerr << "karkas: internal SQL error: " << s.error().message << "\n";
-    std::abort();
+    spdlog::error("sqlite: {}", s.error().message);
+    return Stmt(db_, nullptr, s.error().message);
   }
   return std::move(*s);
 }

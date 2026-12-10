@@ -221,5 +221,5 @@ TEST_CASE("import: a library without main() gets an empty entry, --exclude skips
   CHECK(find(*plan, "app")->kind == core::BlockKind::Entry);
   CHECK(plan->skipped == std::vector<std::string>{"tools"});
   CHECK(std::any_of(plan->warnings.begin(), plan->warnings.end(),
-                    [](const std::string& w) { return core::contains(w, "no main() found"); }));
+                    [](const std::string& w) { return core::contains(w, "no main()") && core::contains(w, "'app'"); }));
 }

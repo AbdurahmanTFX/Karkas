@@ -473,6 +473,7 @@ kk::Result<ImportPlan> plan_import(const fs::path& root_in, const ImportOptions&
   std::size_t entry = SIZE_MAX;
   bool schema_has_entry = std::any_of(schema->blocks.begin(), schema->blocks.end(),
                                       [](const core::Block& b) { return b.kind == core::BlockKind::Entry; });
+  std::string entry_why = "main()";
   for (auto m : live) {
     if (!defines_main(mods[m])) continue;
     if (schema_has_entry) {
@@ -486,6 +487,57 @@ kk::Result<ImportPlan> plan_import(const fs::path& root_in, const ImportOptions&
       entry = m;
     } else {
       plan.warnings.push_back(fmt::format("several main(): {} imported as a leaf", mods[m].stem));
+    }
+  }
+  // Languages without main() start elsewhere (MLANG-04): a Python file with `if __name__ == "__main__":`,
+  // a __main__.py, then a main.* / index.* / app.* of a language without headers — the shallowest one,
+  // in that order. C and C++ start only in main().
+  if (entry == SIZE_MAX && !schema_has_entry) {
+    static const std::regex py_main(R"(if\s+__name__\s*==\s*['"]__main__['"]\s*:)");
+    auto rank_of = [&](const Module& m) -> std::pair<int, std::string> {
+      int best = INT_MAX;
+      std::string why;
+      for (auto i : m.files) {
+        const auto& f = files[i];
+        if (f.split || f.header) continue;
+        auto p = fs::path(f.path);
+        auto stem = core::to_lower(p.stem().string());
+        auto ext = core::to_lower(p.extension().string());
+        int r = INT_MAX;
+        std::string w;
+        if (ext == ".py" && std::regex_search(f.text, py_main)) {
+          r = 0;
+          w = "if __name__ == \"__main__\"";
+        } else if (stem == "__main__") {
+          r = 0;
+          w = "__main__";
+        } else if (stem == "main") {
+          r = 1;
+          w = p.filename().string();
+        } else if (stem == "index") {
+          r = 2;
+          w = p.filename().string();
+        } else if (stem == "app") {
+          r = 3;
+          w = p.filename().string();
+        }
+        if (r < best) {
+          best = r;
+          why = w;
+        }
+      }
+      return {best, why};
+    };
+    int best = INT_MAX;
+    for (auto m : live) {
+      auto [r, why] = rank_of(mods[m]);
+      if (r == INT_MAX) continue;
+      auto depth = [&](std::size_t x) { return std::count(mods[x].area.begin(), mods[x].area.end(), '/'); };
+      if (entry == SIZE_MAX || r < best || (r == best && depth(m) < depth(entry))) {
+        entry = m;
+        best = r;
+        entry_why = why;
+      }
     }
   }
 
@@ -645,7 +697,9 @@ kk::Result<ImportPlan> plan_import(const fs::path& root_in, const ImportOptions&
     if (placeholder) {
       std::string main_file = files[mod.files.front()].path;
       if (mod.kind == core::BlockKind::Entry) {
-        purpose = fmt::format("entry point: main() in {}", main_file);
+        purpose = entry_why == "main()" || entry_why.starts_with("if ")
+                      ? fmt::format("entry point: {} in {}", entry_why, main_file)
+                      : fmt::format("entry point: {}", main_file);
       } else if (!mod.types.empty()) {
         std::vector<std::string> t(mod.types.begin(), mod.types.begin() + static_cast<long>(std::min<std::size_t>(mod.types.size(), 3)));
         purpose = fmt::format("{} ({})", core::join(t, ", "), main_file);
@@ -751,9 +805,10 @@ kk::Result<ImportPlan> plan_import(const fs::path& root_in, const ImportOptions&
     b.kind = core::BlockKind::Entry;
     b.kind_text = scalar("entry");
     b.thread = scalar("main");
-    b.purpose = scalar("composition root: no main() was found in the imported code");
+    b.purpose = scalar("composition root: no entry point (main(), __main__, index.*) found in the imported code");
+    plan.warnings.push_back(fmt::format(
+        "no main() or other entry point found: added an empty entry block '{}' (the schema needs exactly one)", b.id));
     plan.blocks.push_back(std::move(b));
-    plan.warnings.push_back("no main() found: added an empty entry block 'app' (the schema needs exactly one)");
   }
   std::stable_sort(plan.blocks.begin(), plan.blocks.end(), [](const core::Block& a, const core::Block& b) { return a.id < b.id; });
   for (const auto& b : plan.blocks) {

@@ -6,6 +6,7 @@
 #include "kk/agents/sandbox.hpp"
 #include "kk/agents/tools.hpp"
 #include "kk/core/text.hpp"
+#include "kk/index/index.hpp"
 #include "kk/test/support.hpp"
 #include "scripted.hpp"
 
@@ -281,4 +282,63 @@ TEST_CASE("leaf tools: a build broken only in others' files says so, and no test
   auto none = host.call({"5", "test", "{}"});
   CHECK(core::contains(none.content, "No test of stream.ring exists yet"));
   CHECK(core::contains(none.content, "doctest"));
+}
+
+TEST_CASE("leaf tools: grep refuses ReDoS patterns and safely scans huge single-line files without stack overflow") {
+  test::FixtureCopy p("wavkit");
+  test::FakeTests tests;
+  // Write a 200 KiB single-line file that would overflow libstdc++ std::regex stack on .* patterns.
+  test::write(p / "blocks/stream/ring/impl/minified.cpp", "// prefix_marker " + std::string(200 * 1024, 'x') + "\n");
+  agents::LeafToolHost host(agents::Sandbox(wav(p), "stream.ring", agents::Role::Worker), agents::Role::Worker, tests, {"stream.ring"});
+
+  auto redos1 = host.call({"1", "grep", R"({"pattern":"(a+)+$","path":"impl"})"});
+  CHECK(redos1.is_error);
+  CHECK(core::contains(redos1.content, "ReDoS"));
+
+  auto redos2 = host.call({"2", "grep", R"({"pattern":"(a|aa)+b","path":"impl"})"});
+  CHECK(redos2.is_error);
+
+  auto backref = host.call({"3", "grep", R"({"pattern":"([a-z]+)\\1","path":"impl"})"});
+  CHECK(backref.is_error);
+
+  auto too_long = host.call({"4", "grep", fmt::format(R"({{"pattern":"{}","path":"impl"}})", std::string(600, 'a'))});
+  CHECK(too_long.is_error);
+
+  // Huge single-line file with wildcard regex completes quickly without crashing.
+  auto wildcard = host.call({"5", "grep", R"({"pattern":"prefix_marker.*x","path":"impl/minified.cpp"})"});
+  CHECK_FALSE(wildcard.is_error);
+  CHECK(core::contains(wildcard.content, "impl/minified.cpp:1:"));
+}
+
+TEST_CASE("architect tools: write_api refuses symlinks, backslashes and traversal outside api/") {
+  test::FixtureCopy p("wavkit");
+  auto idx = index::Index::open(p.path());
+  REQUIRE(idx);
+  REQUIRE((*idx)->update());
+  agents::ArchitectToolHost host(p.path(), **idx, "stream", {});
+
+  // Normal write succeeds.
+  auto ok = host.call({"1", "write_api", R"({"block":"stream.ring","file":"extra.hpp","code":"#pragma once\n"})"});
+  CHECK_FALSE(ok.is_error);
+  CHECK(std::filesystem::exists(p / "blocks/stream/ring/api/extra.hpp"));
+
+  // Backslashes and '..' are refused.
+  CHECK(host.call({"2", "write_api", R"({"block":"stream.ring","file":"..\\evil.hpp","code":"x"})"}).is_error);
+  CHECK(host.call({"3", "write_api", R"({"block":"stream.ring","file":"sub\\evil.hpp","code":"x"})"}).is_error);
+  CHECK(host.call({"4", "write_api", R"({"block":"stream.ring","file":"../evil.hpp","code":"x"})"}).is_error);
+
+  // Symlinked file and symlinked subdirectory inside api/ are refused.
+  test::TempDir outside{"outside_api"};
+  test::write(outside / "victim.hpp", "original");
+  std::filesystem::create_symlink(outside / "victim.hpp", p / "blocks/stream/ring/api/link.hpp");
+  std::filesystem::create_directory_symlink(outside.path(), p / "blocks/stream/ring/api/out_dir");
+
+  auto sym_file = host.call({"5", "write_api", R"({"block":"stream.ring","file":"link.hpp","code":"overwritten"})"});
+  CHECK(sym_file.is_error);
+  CHECK(core::contains(sym_file.content, "symlink"));
+  CHECK(test::read(outside / "victim.hpp") == "original");
+
+  auto sym_dir = host.call({"6", "write_api", R"({"block":"stream.ring","file":"out_dir/pwned.hpp","code":"pwned"})"});
+  CHECK(sym_dir.is_error);
+  CHECK_FALSE(std::filesystem::exists(outside / "pwned.hpp"));
 }

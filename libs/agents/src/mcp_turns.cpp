@@ -371,7 +371,7 @@ std::string McpTurns::first_run(const std::string& ticket, int wait_s) const {
     for (const auto& t : queue_.waiting()) {
       if (t.ticket == ticket && !t.taken && !fs::exists(RunLauncher::marker(root_, t.run))) return run_line(t);
     }
-    if (!ticket_end(root_, ticket).empty() || std::chrono::steady_clock::now() - t0 >= std::chrono::seconds(wait_s)) return {};
+    if (stopped() || !ticket_end(root_, ticket).empty() || std::chrono::steady_clock::now() - t0 >= std::chrono::seconds(wait_s)) return {};
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
 }
@@ -389,7 +389,7 @@ std::string McpTurns::after_run(const std::string& ticket, const std::string& ru
     if (auto end = ticket_end(root_, ticket); !end.empty()) {
       return fmt::format("{} has ended ({}): nothing is left to serve. Stop and say so in one line.", ticket, end);
     }
-    if (std::chrono::steady_clock::now() - t0 >= std::chrono::seconds(wait_s)) break;
+    if (stopped() || std::chrono::steady_clock::now() - t0 >= std::chrono::seconds(wait_s)) break;
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
   return fmt::format("No next run of {} waits yet (a build or the tests run). Stop and say in one line that run {} ended.",
@@ -412,7 +412,7 @@ std::string McpTurns::next(const std::string& run, int wait_s, bool list, const 
                "below; report from it)." +
                status_text();
       }
-      if (!turns.empty() || std::chrono::steady_clock::now() - t0 >= std::chrono::seconds(wait_s)) {
+      if (!turns.empty() || stopped() || std::chrono::steady_clock::now() - t0 >= std::chrono::seconds(wait_s)) {
         if (turns.empty()) return "No agent turn waits." + status_text();
         std::string out = "Turns waiting for their model:\n";
         for (const auto& t : turns) {
@@ -465,7 +465,7 @@ std::string McpTurns::next(const std::string& run, int wait_s, bool list, const 
           }
         }
       }
-      if (std::chrono::steady_clock::now() - t0 >= std::chrono::seconds(wait_s)) {
+      if (stopped() || std::chrono::steady_clock::now() - t0 >= std::chrono::seconds(wait_s)) {
         if (!run.empty()) {
           if (auto end = run_end(run); !end.empty()) {
             return fmt::format("Run {} ended: {}. ", run, end) + after_run(ticket_of_run(run), run, 0);
@@ -506,7 +506,7 @@ kk::Result<std::string> McpTurns::act(const std::string& turn, const std::string
   if (auto r = queue_.answer(turn, answer_text); !r) return std::unexpected(r.error());
   // The engine runs the calls and asks again — or the run ends.
   auto t0 = std::chrono::steady_clock::now();
-  while (std::chrono::steady_clock::now() - t0 < std::chrono::seconds(wait_s)) {
+  while (!stopped() && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(wait_s)) {
     auto waiting = queue_.waiting();
     for (const auto& w : waiting) {
       if (w.run != t->run || w.id == turn) continue;

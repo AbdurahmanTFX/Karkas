@@ -114,7 +114,7 @@ kk::Result<std::string> Index::removal_impact(std::string_view target_in, std::s
   }
   const core::Schema& before = schema_ != nullptr ? *schema_ : *loaded;
   const std::string target(core::trim(target_in));
-  if (target.empty() || target == "root") return kk::fail("impact", "name a block, or a link as a->b");
+  if (target.empty() || target == "root") return kk::fail("impact", "name a block, or a link as <a> <b>, a..b, or \"a->b\"");
   if (!kind.empty() && !core::parse_link_kind(kind)) return kk::fail("impact", fmt::format("unknown link kind '{}'", kind));
 
   const auto files = collect_code_files(before);
@@ -148,10 +148,12 @@ kk::Result<std::string> Index::removal_impact(std::string_view target_in, std::s
   std::set<std::string> touched;    // other cards the change edits
   std::vector<std::string> gone_dirs;
 
-  if (auto arrow = target.find("->"); arrow != std::string::npos) {
+  auto sep = target.find("->");
+  if (sep == std::string::npos) sep = target.find("..");
+  if (sep != std::string::npos) {
     // --- the links from a's subtree to b's subtree ----------------------------------------------
-    const std::string a(core::trim(target.substr(0, arrow)));
-    const std::string b(core::trim(target.substr(arrow + 2)));
+    const std::string a(core::trim(target.substr(0, sep)));
+    const std::string b(core::trim(target.substr(sep + 2)));
     for (const auto& id : {a, b}) {
       if (id.empty() || before.find(id) == nullptr) return kk::fail("impact", fmt::format("unknown block '{}'", id));
     }
