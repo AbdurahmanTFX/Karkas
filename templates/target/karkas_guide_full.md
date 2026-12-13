@@ -48,9 +48,11 @@ not read or grep the whole code base.
 6. After every step: `kk_check` shows 0 errors and the tests pass. Name the warnings you leave.
 
 ## Agents through MCP (mode mcp)
-`[agents] mode = "mcp"` in karkas.toml (the switch in karkas-gui, `karkas mode mcp`): the work is
-done by Karkas's own agents — orchestrator, navigators, workers, testers — exactly as with an API,
-and Claude models answer their turns. The MCP server's instructions say so when it starts.
+`[agents] mode = "mcp"` in karkas.toml (the switch in karkas-gui, `karkas mode mcp`, or
+`karkas ai connect <client>`): the work is done by Karkas's own agents — orchestrator, navigators,
+workers, testers — exactly as with an API, and any connected MCP client (Antigravity, Cursor,
+VS Code, Codex CLI, Gemini CLI, Claude Code...) answers their turns. The MCP server's instructions
+say so when it starts.
 - A feature goes to kk_task, a bug to kk_debug (a ticket, as `karkas task` / `karkas debug`).
   Do not change the project with your own tools: the agents do it in their sandboxes.
 - A request the user limits to one block (or group) passes it as `block`: the descent starts there

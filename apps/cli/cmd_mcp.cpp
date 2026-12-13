@@ -104,10 +104,10 @@ kk::Result<EngineProcess> spawn_engine(const fs::path& root, const std::vector<s
 }
 
 AutoRegister reg([](CLI::App& cli, App& app) {
-  auto* cmd = cli.add_subcommand("mcp", "MCP server over stdio for external agents (Claude Code and others)");
+  auto* cmd = cli.add_subcommand("mcp", "MCP server over stdio for external AI clients (Antigravity, Cursor, VS Code, Codex, Gemini CLI, Claude Code...)");
   static bool only_agent = false;
   cmd->add_flag("--only-agent", only_agent,
-                "only kk_agent_next and kk_agent_act: the server of a Claude Code that Karkas starts for one run (ADR 0029)");
+                "only kk_agent_next and kk_agent_act: the server of a headless session Karkas starts for one run (ADR 0029, ADR 0055)");
   cmd->callback([&app] {
     auto root = app.root();
     setup_logging(app, root, true);
@@ -185,22 +185,28 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       return std::string();
     };
     auto next_steps = [root, mode_of, turns](const std::string& id) {
-      if (auto cfg = core::load_config(root); cfg && cfg->mcp() && cfg->mcp_launch == "claude") {
-        return fmt::format("Karkas serves its agents' turns itself ([agents] launch = \"claude\": a headless Claude Code per run "
-                           "on the claude.ai login), so do not serve them. Wait for the end with kk_agent_next(list=true, "
-                           "wait_s=300) until {} has ended, then report its result.",
-                           id);
+      auto cfg = core::load_config(root);
+      if (cfg && cfg->mcp() && !cfg->mcp_launch.empty()) {
+        return fmt::format("Karkas serves its agents' turns itself ([agents] launch = \"{}\"), so do not serve them. "
+                           "Wait for the end with kk_agent_next(list=true, wait_s=300) until {} has ended, then report its result.",
+                           cfg->mcp_launch, id);
       }
       if (mode_of() == "mcp") {
+        bool claude_subagents = cfg && cfg->mcp_claude_only();
         // The first run is named here: no list call is needed to hand it on (token-cost-notes 3).
         if (auto first = turns->first_run(id, 20); !first.empty()) {
-          return fmt::format("Its first {}. Hand it to a new subagent of that name with the task \"serve karkas run <run>\"; do not "
-                             "serve it yourself. Each subagent names the run that follows; kk_agent_next(list=true, wait_s=300) when "
-                             "none is named.",
+          if (claude_subagents) {
+            return fmt::format("Its first {}. Hand it to a new subagent of that name with the task \"serve karkas run <run>\"; do not "
+                               "serve it yourself. Each subagent names the run that follows; kk_agent_next(list=true, wait_s=300) when "
+                               "none is named.",
+                               first);
+          }
+          return fmt::format("Its first {}. Serve it with kk_agent_next(run=\"<run>\") and kk_agent_act until it ends "
+                             "(or hand it to a subagent if your client supports subagents).",
                              first);
         }
         return fmt::format("Its agents start now and wait for their model (mode mcp). kk_agent_next(list=true, wait_s=300) names the "
-                           "run that waits and its subagent; hand each run to a new subagent of that name, until {} ended.",
+                           "run that waits; serve each run with kk_agent_next / kk_agent_act until {} ended.",
                            id);
       }
       return fmt::format("Its agents work through the API (mode api). Follow it with kk_ticket_view(id=\"{}\") or kk_agent_next(list=true).", id);
@@ -366,7 +372,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       }
       if (!any_running()) return;
       auto cfg = core::load_config(root);
-      bool self_served = cfg && cfg->mcp() && cfg->mcp_launch != "claude";
+      bool self_served = cfg && cfg->mcp() && cfg->mcp_launch.empty();
       if (!self_served) return;
       {
         std::lock_guard lock(*started_mu);

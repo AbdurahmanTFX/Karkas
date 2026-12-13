@@ -39,10 +39,19 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
   AgentResult res;
   auto t0 = std::chrono::steady_clock::now();
   const auto* tier = tier_config(cfg_, spec.tier);
+  core::ModelTier mcp_fallback;
   if (tier == nullptr) {
-    res.outcome = "error";
-    res.error = fmt::format("no [models.{}] in the config", spec.tier);
-    return res;
+    // In MCP mode with client = "any" (ADR 0055), an external MCP client supplies the model
+    // even when karkas.toml has no [models.<tier>] entries configured.
+    if (cfg_.mcp() && !cfg_.mcp_claude_only()) {
+      mcp_fallback.provider = "mcp";
+      mcp_fallback.model = spec.tier.empty() ? "mcp" : spec.tier;
+      tier = &mcp_fallback;
+    } else {
+      res.outcome = "error";
+      res.error = fmt::format("no [models.{}] in the config", spec.tier);
+      return res;
+    }
   }
   res.model = tier->model;
   // Mode "mcp" (ADR 0024): an MCP client answers the turns — no API, no price.
@@ -108,12 +117,15 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
   first.content.push_back(llm::ContentBlock::make_text(spec.task_text.empty() ? "Begin." : spec.task_text));
   req.messages.push_back(std::move(first));
   // Which run the turns belong to (the MCP bridge shows it to the client; APIs ignore it).
+  // Subagent name is attached when the tier is a Claude model (or client = "claude").
+  const std::string subagent =
+      (!tier->claude_model().empty() || cfg_.mcp_claude_only()) ? core::subagent_name(spec.tier) : std::string();
   req.meta_json = json{{"journal", res.journal},
                        {"ticket", spec.ticket},
                        {"role", role_name},
                        {"block", spec.block.empty() ? "root" : spec.block},
                        {"tier", spec.tier},
-                       {"subagent", core::subagent_name(spec.tier)},
+                       {"subagent", subagent},
                        {"attempt", spec.attempt}}
                       .dump(-1, ' ', false, kUtf8Replace);
   (void)journal->step("start", json{{"role", to_string(spec.role)},

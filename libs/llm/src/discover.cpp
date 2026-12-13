@@ -1006,20 +1006,35 @@ kk::Result<McpConnectResult> connect_mcp_client(const fs::path& project_root, st
 AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
   AiHealth h;
   if (cfg.mcp()) {
-    if (cfg.mcp_launch == "claude") {
-      auto bin = exe_find(opts, cfg.mcp_launch_command.empty() ? "claude" : cfg.mcp_launch_command);
-      if (bin.empty()) {
+    if (cfg.mcp_launch == "custom") {
+      if (core::trim(cfg.mcp_launch_template).empty()) {
         h.state = AiHealth::State::McpNoClient;
-        h.summary = "MCP launcher not found";
-        h.detail = fmt::format("[agents] launch = \"claude\" needs '{}' on PATH", cfg.mcp_launch_command);
+        h.summary = "MCP launch template empty";
+        h.detail = "[agents] launch = \"custom\" needs [agents] launch_template";
         return h;
       }
       h.state = AiHealth::State::Ready;
-      h.summary = "MCP (auto-launch)";
+      h.summary = "MCP (custom launcher)";
+      return h;
+    }
+    if (!cfg.mcp_launch.empty()) {
+      std::string def_bin = cfg.mcp_launch;
+      std::string cmd = (cfg.mcp_launch_command.empty() || (cfg.mcp_launch != "claude" && cfg.mcp_launch_command == "claude"))
+                            ? def_bin
+                            : cfg.mcp_launch_command;
+      auto bin = exe_find(opts, cmd);
+      if (bin.empty()) {
+        h.state = AiHealth::State::McpNoClient;
+        h.summary = "MCP launcher not found";
+        h.detail = fmt::format("[agents] launch = \"{}\" needs '{}' on PATH", cfg.mcp_launch, cmd);
+        return h;
+      }
+      h.state = AiHealth::State::Ready;
+      h.summary = fmt::format("MCP (launch: {})", cfg.mcp_launch);
       return h;
     }
     h.state = AiHealth::State::Ready;
-    h.summary = "MCP";
+    h.summary = cfg.mcp_claude_only() ? "MCP (Claude Code)" : "MCP";
     return h;
   }
 

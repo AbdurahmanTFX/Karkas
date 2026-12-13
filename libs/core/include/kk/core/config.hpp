@@ -132,23 +132,28 @@ struct Config {
   // its run is no part done: the orchestrator hears it (Endless Sky: a Haiku worker of flight.combat.ship_event
   // reported done in one step, the plan went on without it; bugs.txt 14). On by default.
   bool done_needs_change = true;
-  // [agents] mode (ADR 0024): where the answers of the agents' model come from. "api": Karkas
-  // calls the models of [models.*] itself. "mcp": an MCP client (Claude Code) answers every
-  // turn through kk_agent_next / kk_agent_act. The engine, its prompts, tools, sandbox and the
-  // protocol of a ticket are the same in both.
+  // [agents] mode (ADR 0024, ADR 0055): where the answers of the agents' model come from. "api": Karkas
+  // calls the models of [models.*] itself. "mcp": an MCP client (Antigravity, Cursor, VS Code, Codex,
+  // Gemini CLI, Claude Code...) answers every turn through kk_agent_next / kk_agent_act. The engine,
+  // its prompts, tools, sandbox and the protocol of a ticket are the same in both.
   std::string agents_mode = "api";
+  // [agents] client (mode mcp, ADR 0055): "any" (default) = any MCP client serves turns (any tier or
+  // none works; tier names are hints). "claude" = Claude Code subagents karkas-<tier> (Anthropic tiers only).
+  std::string mcp_client = "any";
   int mcp_wait_s = 1800;  // [agents] mcp_wait_s: how long one turn waits for the MCP client
-  // [agents] launch (mode mcp, ADR 0029): "claude" = Karkas serves its agents' turns itself, one headless
-  // Claude Code per run (`claude -p` on the claude.ai login, the model of the run's tier, only the two turn
-  // tools); no client session has to serve them. "" = an MCP client serves them.
+  // [agents] launch (mode mcp, ADR 0029, ADR 0055): "" = an external MCP client serves turns;
+  // "claude" = headless Claude Code (`claude -p`); "codex" / "gemini" = experimental headless CLI;
+  // "custom" = command built from launch_template ({prompt} {model} {tier} {run} {mcp_config} {project}).
   std::string mcp_launch;
   std::string mcp_launch_command = "claude";  // [agents] launch_command
+  std::string mcp_launch_template;            // [agents] launch_template (for launch = "custom")
   double mcp_launch_budget_usd = 0;           // [agents] launch_budget_usd: --max-budget-usd of a run, 0 = none
   // The maps of both modes as written: [roles] [levels] [blocks] [routing] escalate for "api",
   // [mcp.roles] [mcp.levels] [mcp.blocks] [mcp.routing] escalate for "mcp". roles, levels,
   // block_tiers and escalate above are the maps of the active mode.
   ModelMaps api_maps, mcp_maps;
   [[nodiscard]] bool mcp() const { return agents_mode == "mcp"; }
+  [[nodiscard]] bool mcp_claude_only() const { return mcp_client == "claude"; }
   // The section a map of the active mode is written to: "levels" → "levels" or "mcp.levels"
   // (also "roles", "blocks").
   [[nodiscard]] std::string map_section(std::string_view map) const;

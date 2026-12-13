@@ -63,6 +63,46 @@ std::string system_prompt() {
          "agent's tool calls, as its instructions ask, until the run ends; do nothing else.";
 }
 
+// Splits a command template into argv tokens without shell interpretation (respecting '...' and "...").
+std::vector<std::string> split_command_template(std::string_view cmd) {
+  std::vector<std::string> tokens;
+  std::string cur;
+  bool in_token = false;
+  char quote = '\0';
+  for (std::size_t i = 0; i < cmd.size(); ++i) {
+    char c = cmd[i];
+    if (quote != '\0') {
+      if (c == '\\' && quote == '"' && i + 1 < cmd.size() && cmd[i + 1] == '"') {
+        cur.push_back('"');
+        ++i;
+      } else if (c == quote) {
+        quote = '\0';
+      } else {
+        cur.push_back(c);
+      }
+      in_token = true;
+      continue;
+    }
+    if (c == '\'' || c == '"') {
+      quote = c;
+      in_token = true;
+      continue;
+    }
+    if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+      if (in_token) {
+        tokens.push_back(std::move(cur));
+        cur.clear();
+        in_token = false;
+      }
+      continue;
+    }
+    cur.push_back(c);
+    in_token = true;
+  }
+  if (in_token) tokens.push_back(std::move(cur));
+  return tokens;
+}
+
 }  // namespace
 
 fs::path RunLauncher::marker(const fs::path& root, const std::string& run) {
@@ -85,19 +125,60 @@ RunLauncher::RunLauncher(fs::path root, core::Config cfg)
 RunLauncher::~RunLauncher() { stop(); }
 
 std::vector<std::string> RunLauncher::command_for(const llm::McpTurn& t, const std::string& model) const {
+  const std::string prompt = fmt::format(
+      "Serve Karkas run {} to its end: call kk_agent_next(run=\"{}\"), then answer each turn with kk_agent_act until an "
+      "answer says the run ended; then stop.",
+      t.run, t.run);
+  const std::string mdl = model.empty() ? t.model : model;
+  const std::string mcp_cfg = (dir_ / "mcp.json").string();
+
+  if (cfg_.mcp_launch == "custom") {
+    auto tokens = split_command_template(cfg_.mcp_launch_template);
+    for (auto& tok : tokens) {
+      tok = core::replace_all(tok, "{prompt}", prompt);
+      tok = core::replace_all(tok, "{model}", mdl);
+      tok = core::replace_all(tok, "{tier}", t.tier);
+      tok = core::replace_all(tok, "{run}", t.run);
+      tok = core::replace_all(tok, "{mcp_config}", mcp_cfg);
+      tok = core::replace_all(tok, "{project}", root_.string());
+    }
+    return tokens;
+  }
+
+  if (cfg_.mcp_launch == "codex") {
+    // Experimental headless Codex CLI launcher (docs/adr/0055).
+    std::string bin = (cfg_.mcp_launch_command.empty() || cfg_.mcp_launch_command == "claude") ? "codex" : cfg_.mcp_launch_command;
+    std::vector<std::string> a = {bin, "exec", "--full-auto"};
+    if (!mdl.empty() && mdl != t.tier) {
+      a.emplace_back("-m");
+      a.push_back(mdl);
+    }
+    a.push_back(prompt);
+    return a;
+  }
+
+  if (cfg_.mcp_launch == "gemini") {
+    // Experimental headless Gemini CLI launcher (docs/adr/0055).
+    std::string bin = (cfg_.mcp_launch_command.empty() || cfg_.mcp_launch_command == "claude") ? "gemini" : cfg_.mcp_launch_command;
+    std::vector<std::string> a = {bin, "-p", prompt, "--yolo"};
+    if (!mdl.empty() && mdl != t.tier) {
+      a.emplace_back("-m");
+      a.push_back(mdl);
+    }
+    return a;
+  }
+
   std::vector<std::string> a = {
       cfg_.mcp_launch_command,
       "-p",
-      fmt::format("Serve Karkas run {} to its end: call kk_agent_next(run=\"{}\"), then answer each turn with kk_agent_act until an "
-                  "answer says the run ended; then stop.",
-                  t.run, t.run),
+      prompt,
       "--model",
-      model.empty() ? t.model : model,
+      mdl,
       "--output-format",
       "stream-json",
       "--verbose",
       "--mcp-config",
-      (dir_ / "mcp.json").string(),
+      mcp_cfg,
       "--strict-mcp-config",
       "--setting-sources",
       "local",
@@ -227,6 +308,13 @@ void RunLauncher::launch(const llm::McpTurn& t) {
     return it != sessions_.end() && !it->second.model_override.empty() ? it->second.model_override : t.model;
   }();
   auto args = command_for(t, model);
+  if (args.empty() || args[0].empty()) {
+    spdlog::warn("launch: empty command for run {} (check [agents] launch / launch_template)", t.run);
+    auto& s = sessions_[t.run];
+    ++s.launches;
+    s.running = false;
+    return;
+  }
   auto env = session_environment();
 #ifdef _WIN32
   {
@@ -362,7 +450,8 @@ std::string RunLauncher::refusal(const std::string& result_line) {
 }
 
 std::string RunLauncher::stronger_model(const std::string& model) const {
-  static const std::vector<std::string> order = {"cheap", "medium", "strong"};
+  static const std::vector<std::string> kDefaultOrder = {"cheap", "medium", "strong"};
+  const auto& order = cfg_.escalate.empty() ? kDefaultOrder : cfg_.escalate;
   for (std::size_t i = 0; i + 1 < order.size(); ++i) {
     auto it = cfg_.models.find(order[i]);
     if (it == cfg_.models.end() || it->second.model != model) continue;

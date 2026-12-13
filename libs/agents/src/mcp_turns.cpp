@@ -68,8 +68,13 @@ std::string who(const llm::McpTurn& t) {
 }
 
 std::string model_line(const llm::McpTurn& t) {
-  return fmt::format("model: tier {} → {} (Claude Code subagent {})", t.tier.empty() ? "?" : t.tier, t.model.empty() ? "?" : t.model,
-                     t.subagent.empty() ? "?" : t.subagent);
+  std::string tier = t.tier.empty() ? "?" : t.tier;
+  std::string mdl = t.model.empty() ? "?" : t.model;
+  if (!t.subagent.empty()) {
+    return fmt::format("model: tier {} → {} (Claude Code subagent {})", tier, mdl, t.subagent);
+  }
+  if (mdl == tier) return fmt::format("model: tier {} (any MCP client)", tier);
+  return fmt::format("model: tier {} → {} (any MCP client)", tier, mdl);
 }
 
 // The text of one message block for the model.
@@ -183,10 +188,12 @@ json shown_record(const llm::McpTurn& t, const json& req) {
           {"sections", sec}};
 }
 
-// "run X — tester at desktop, tier cheap → subagent karkas-cheap".
+// "run X — tester at desktop, tier cheap → subagent karkas-cheap" (or without subagent for non-Claude clients).
 std::string run_line(const llm::McpTurn& t) {
-  return fmt::format("run {} — {}, tier {} → subagent {}", t.run, who(t), t.tier.empty() ? "?" : t.tier,
-                     t.subagent.empty() ? "?" : t.subagent);
+  if (!t.subagent.empty()) {
+    return fmt::format("run {} — {}, tier {} → subagent {}", t.run, who(t), t.tier.empty() ? "?" : t.tier, t.subagent);
+  }
+  return fmt::format("run {} — {}, tier {}", t.run, who(t), t.tier.empty() ? "?" : t.tier);
 }
 
 // A ticket whose engine has stopped: closed or escalated ("" while it goes on).
@@ -382,9 +389,13 @@ std::string McpTurns::after_run(const std::string& ticket, const std::string& ru
   while (!ticket.empty()) {
     for (const auto& t : queue_.waiting()) {
       if (t.ticket != ticket || t.run == run || t.taken || fs::exists(RunLauncher::marker(root_, t.run))) continue;
+      if (t.subagent.empty()) {
+        return fmt::format("Next of {}: {}. Serve it with kk_agent_next(run=\"{}\", seen=[the runs you served]).",
+                           ticket, run_line(t), t.run);
+      }
       return fmt::format("Next of {}: {}. Serve it only if you are {}: kk_agent_next(run=\"{}\", seen=[the runs you served]). "
                          "Otherwise stop and name it in one line.",
-                         ticket, run_line(t), t.subagent.empty() ? "that subagent" : t.subagent, t.run);
+                         ticket, run_line(t), t.subagent, t.run);
     }
     if (auto end = ticket_end(root_, ticket); !end.empty()) {
       return fmt::format("{} has ended ({}): nothing is left to serve. Stop and say so in one line.", ticket, end);
@@ -417,12 +428,13 @@ std::string McpTurns::next(const std::string& run, int wait_s, bool list, const 
         std::string out = "Turns waiting for their model:\n";
         for (const auto& t : turns) {
           bool launched = fs::exists(RunLauncher::marker(root_, t.run));
-          out += fmt::format("- run {} (turn {}): {} · tier {} → {}, subagent {} · waiting {} s{}\n", t.run, t.seq, who(t), t.tier, t.model,
-                             t.subagent, std::max<std::int64_t>(0, now - t.ts),
+          std::string sub = t.subagent.empty() ? std::string() : fmt::format(", subagent {}", t.subagent);
+          out += fmt::format("- run {} (turn {}): {} · tier {} → {}{} · waiting {} s{}\n", t.run, t.seq, who(t), t.tier, t.model, sub,
+                             std::max<std::int64_t>(0, now - t.ts),
                              launched ? " · served by Karkas's own session (launch), leave it" : (t.taken ? " · taken" : ""));
         }
-        out += "Serve a run with kk_agent_next(run=\"<run>\") and kk_agent_act until it ends — yourself when you run its model, "
-               "otherwise through its subagent.";
+        out += "Serve a run with kk_agent_next(run=\"<run>\") and kk_agent_act until it ends — directly in this MCP client, or "
+               "through its subagent when one is named.";
         return out + status_text();
       }
     } else {

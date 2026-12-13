@@ -305,9 +305,9 @@ kk::Result<Response> McpBridgeProvider::send(const Request& req) {
     }
     if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(wait_s_)) {
       queue_.remove(t.id);
-      return kk::fail("mcp", fmt::format("no MCP client answered turn {} in {} s. Agents run in mode \"mcp\": connect Claude Code "
-                                         "to `karkas mcp` and let it serve the turns (kk_agent_next / kk_agent_act), or switch "
-                                         "[agents] mode to \"api\"",
+      return kk::fail("mcp", fmt::format("no MCP client answered turn {} in {} s. Agents run in mode \"mcp\": connect an MCP client "
+                                         "(Antigravity, Cursor, VS Code, Codex, Gemini CLI, Claude Code...) to `karkas mcp` and let it "
+                                         "serve the turns (kk_agent_next / kk_agent_act), or switch [agents] mode to \"api\"",
                                          t.id, wait_s_));
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(60));

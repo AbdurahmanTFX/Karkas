@@ -28,9 +28,9 @@ source of truth and the code follows them. MCP server "karkas" (without it: `kar
   lines you do yourself (kk_guide: Models and delegation).
 - Any language: `lang` of project.ksl names the project's languages (`lang python`, `lang javascript html css`, `lang cpp`, or `lang auto` — pick the best stack on L0 design). Outside C/C++ a file is its own api: put block files directly in `blocks/<id>/` (no `api/*.hpp` needed), and its public names (`export`, `pub`, ...) are the contract.
 - Build & tests: for C++ Karkas generates CMake/doctest; for other languages or own builds, `kk_run_tests` runs `[project] build_command` (if set) and `[test] command` of karkas.toml.
-- Mode mcp (`[agents] mode = "mcp"`): Karkas's own agents do the work, you only coordinate — a
-  task goes to kk_task, a bug to kk_debug, and each run that waits goes to a new subagent of the
-  tier it names ("serve karkas run <run>"), never to you; then report the ticket's result and stop
-  (kk_guide: Agents through MCP).
+- Mode mcp (`[agents] mode = "mcp"`): Karkas's own agents do the work, your MCP client answers their
+  turns — a task goes to kk_task, a bug to kk_debug, and each run that waits is served via
+  kk_agent_next / kk_agent_act (or handed to the named subagent karkas-<tier> in Claude Code);
+  then report the ticket's result and stop (kk_guide: Agents through MCP).
 
 Answer the user in the language they write in.

@@ -1694,15 +1694,21 @@ Engine::Engine(fs::path root, core::Config cfg, EngineOptions opts) : root_(core
   } else {
     m.http = llm::make_transport_from_env();
     m.providers = [this](const std::string& tier) -> kk::Result<std::unique_ptr<llm::IProvider>> {
+      // Mode "mcp" (ADR 0024, ADR 0055): every turn goes to the MCP client; the engine stays the same.
+      // With client = "any", an MCP client can serve runs even with no [models.<tier>] in karkas.toml.
+      if (cfg_.mcp()) {
+        if (cfg_.mcp_claude_only() && cfg_.tier(tier) == nullptr) {
+          return kk::fail("config", fmt::format("no [models.{}] in karkas.toml", tier));
+        }
+        return std::unique_ptr<llm::IProvider>(std::make_unique<llm::McpBridgeProvider>(root_ / ".karkas" / "mcp", cfg_.mcp_wait_s));
+      }
       const auto* t = cfg_.tier(tier);
       if (t == nullptr) return kk::fail("config", fmt::format("no [models.{}] in karkas.toml", tier));
-      // Mode "mcp" (ADR 0024): every turn goes to the MCP client; the engine stays the same.
-      if (cfg_.mcp()) return std::unique_ptr<llm::IProvider>(std::make_unique<llm::McpBridgeProvider>(root_ / ".karkas" / "mcp", cfg_.mcp_wait_s));
       return llm::make_provider(*t, cfg_, *impl_->http);
     };
   }
-  // Karkas serves its agents' turns itself, without a client session (ADR 0029).
-  if (cfg_.mcp() && cfg_.mcp_launch == "claude" && !m.opts.providers) {
+  // Karkas serves its agents' turns itself, without a client session (ADR 0029, ADR 0055).
+  if (cfg_.mcp() && !cfg_.mcp_launch.empty() && !m.opts.providers) {
     m.launcher = std::make_unique<RunLauncher>(root_, cfg_);
     m.launcher->start();
   }

@@ -143,7 +143,7 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
   if (o.model_for) {
     t.push_back({"kk_model_for",
                  "Which model works on a block, as set in karkas.toml ([blocks], [levels], [roles], routing by size), and "
-                 "the Claude Code subagent to delegate that work to. Call it before you implement, test or design a block.",
+                 "(when using Claude Code) the subagent to delegate that work to. Call it before you implement, test or design a block.",
                  {{"type", "object"},
                   {"properties",
                    {{"block", str_prop("block id; empty = the project")},

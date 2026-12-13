@@ -564,3 +564,77 @@ mv "$turns/$stem-001.tmp" "$turns/$stem-001.resp.json"
   // The refused try's cost is a row of costs.jsonl (a refusal is billed).
   CHECK(core::contains(core::read_file(p / ".karkas/mcp/launch/costs.jsonl").value_or(""), "\"model\":\"m-medium\""));
 }
+
+TEST_CASE("mcp mode: any MCP client works with zero [models.*] configured (ADR 0055)") {
+  test::FixtureCopy p{"wavkit"};
+  test::FakeTests tests;
+  core::Config cfg;  // intentionally empty cfg.models!
+  cfg.agents_mode = "mcp";
+  cfg.mcp_client = "any";
+  cfg.mcp_wait_s = 30;
+  agents::EngineOptions o;
+  o.tests = &tests;
+  auto e = agents::Engine::create(p.path(), cfg, o);
+  REQUIRE_MESSAGE(e, (e ? "" : e.error().str()));
+
+  std::string seen_turn;
+  std::thread client([&] {
+    agents::McpTurns turns(p.path());
+    seen_turn = turns.next("", 20, false);
+    auto sp = seen_turn.find(' ');
+    auto sp2 = seen_turn.find(' ', sp + 1);
+    std::string id = seen_turn.substr(sp + 1, sp2 - sp - 1);
+    (void)turns.act(id, "done", R"([{"name":"escalate","input":{"note":"answered by generic MCP client"}}])", 10);
+  });
+  auto r = (*e)->task("add a gain knob");
+  client.join();
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(core::contains(seen_turn, "(any MCP client)"));
+  CHECK_FALSE(core::contains(seen_turn, "Claude Code subagent"));
+  CHECK(core::contains(test::read(p / ".karkas/tickets/T-0001.ksl"), "answered by generic MCP client"));
+}
+
+TEST_CASE("mcp mode: generalized RunLauncher supports custom template, codex and gemini (ADR 0055)") {
+  test::TempDir d{"launch_gen"};
+  llm::McpTurn turn;
+  turn.run = "20261213-orchestrator.jsonl";
+  turn.tier = "strong";
+  turn.model = "o3";
+
+  core::Config custom_cfg;
+  custom_cfg.mcp_launch = "custom";
+  custom_cfg.mcp_launch_template = "my-agent --cfg \"{mcp_config}\" --model {model} --tier {tier} --run {run} --prompt \"{prompt}\"";
+  agents::RunLauncher l_custom(d.path(), custom_cfg);
+  auto ca = l_custom.command_for(turn);
+  REQUIRE(ca.size() == 11);
+  CHECK(ca[0] == "my-agent");
+  CHECK(ca[1] == "--cfg");
+  CHECK(core::contains(ca[2], "mcp.json"));
+  CHECK(ca[4] == "o3");
+  CHECK(ca[6] == "strong");
+  CHECK(ca[8] == "20261213-orchestrator.jsonl");
+  CHECK(core::contains(ca[10], "Serve Karkas run 20261213-orchestrator.jsonl"));
+
+  core::Config codex_cfg;
+  codex_cfg.mcp_launch = "codex";
+  agents::RunLauncher l_codex(d.path(), codex_cfg);
+  auto cx = l_codex.command_for(turn);
+  REQUIRE(cx.size() == 6);
+  CHECK(cx[0] == "codex");
+  CHECK(cx[1] == "exec");
+  CHECK(cx[2] == "--full-auto");
+  CHECK(cx[3] == "-m");
+  CHECK(cx[4] == "o3");
+
+  core::Config gemini_cfg;
+  gemini_cfg.mcp_launch = "gemini";
+  turn.model = "gemini-2.5-pro";
+  agents::RunLauncher l_gemini(d.path(), gemini_cfg);
+  auto gm = l_gemini.command_for(turn);
+  REQUIRE(gm.size() == 6);
+  CHECK(gm[0] == "gemini");
+  CHECK(gm[1] == "-p");
+  CHECK(gm[3] == "--yolo");
+  CHECK(gm[4] == "-m");
+  CHECK(gm[5] == "gemini-2.5-pro");
+}

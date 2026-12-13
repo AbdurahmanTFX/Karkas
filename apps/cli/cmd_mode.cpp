@@ -1,5 +1,5 @@
-// karkas mode [api|mcp] [--fit] — where the answers of the agents' model come from (ADR 0024):
-// "api", Karkas calls the models of [models.*]; "mcp", an MCP client (Claude Code) is their model
+// karkas mode [api|mcp] [--client any|claude] [--fit] — where the answers of the agents' model come from (ADR 0024, ADR 0055):
+// "api", Karkas calls the models of [models.*]; "mcp", any connected MCP client is their model
 // and serves their turns. The same engine and protocol in both; each mode has its own model maps.
 #include <fmt/format.h>
 
@@ -18,14 +18,24 @@ void print_maps(const core::Config& cfg) {
   auto tier_text = [&](const std::string& tier) {
     if (tier == "auto") return std::string("auto (routing by the size of the task)");
     const auto* t = cfg.tier(tier);
-    if (t == nullptr) return tier + " (not in [models])";
+    if (t == nullptr) return cfg.mcp() && !cfg.mcp_claude_only() ? tier + " (client chooses model)" : tier + " (not in [models])";
     std::string s = tier + " = " + t->model;
-    if (cfg.mcp()) s += t->claude_model().empty() ? "  (not a Claude model: no Claude Code subagent)" : "  → subagent " + core::subagent_name(tier);
+    if (cfg.mcp()) {
+      if (!t->claude_model().empty()) {
+        s += "  → subagent " + core::subagent_name(tier);
+      } else if (cfg.mcp_claude_only()) {
+        s += "  (not a Claude model: no Claude Code subagent)";
+      } else {
+        s += "  (MCP client hint)";
+      }
+    }
     return s;
   };
-  std::cout << fmt::format("mode {} — {}\n", cfg.agents_mode,
-                           cfg.mcp() ? "an MCP client (Claude Code) is the agents' model: kk_task / kk_debug, then kk_agent_next / kk_agent_act"
-                                     : "Karkas calls the models itself (keys from the environment)");
+  std::string mcp_desc = cfg.mcp_claude_only()
+                             ? "MCP client (Claude Code subagents): kk_task / kk_debug, then kk_agent_next / kk_agent_act"
+                             : "any MCP client (Antigravity, Cursor, VS Code, Codex, Gemini CLI, Claude Code...): kk_agent_next / kk_agent_act";
+  std::cout << fmt::format("mode {}{} — {}\n", cfg.agents_mode, cfg.mcp() ? " (client=" + cfg.mcp_client + ")" : "",
+                           cfg.mcp() ? mcp_desc : "Karkas calls the models itself (keys from the environment)");
   std::string prefix = cfg.mcp() ? "mcp." : "";
   std::cout << "[" << prefix << "levels]\n";
   if (cfg.levels.empty()) std::cout << "  (none: roles and routing decide)\n";
@@ -40,16 +50,22 @@ void print_maps(const core::Config& cfg) {
 }
 
 AutoRegister reg([](CLI::App& cli, App& app) {
-  auto* cmd = cli.add_subcommand("mode", "where the agents' model answers come from: api (Karkas calls the models) | mcp (an MCP client "
-                                         "such as Claude Code answers their turns)");
+  auto* cmd = cli.add_subcommand("mode", "where the agents' model answers come from: api (Karkas calls the models) | mcp (any connected MCP client "
+                                         "answers their turns)");
   static std::string mode;
+  static std::string client;
   static bool fit = false;
   cmd->add_option("mode", mode, "api | mcp (none: show the mode and its models)")->check(CLI::IsMember({"api", "mcp"}));
-  cmd->add_flag("--fit", fit, "fit the models of mode mcp to those of mode api: Claude tiers of the same strength per level, role and block");
+  cmd->add_option("--client", client, "MCP client policy: any (default, any MCP client) | claude (Claude Code subagents per tier)")
+      ->check(CLI::IsMember({"any", "claude"}));
+  cmd->add_flag("--fit", fit, "fit the models of mode mcp to those of mode api");
   cmd->callback([&app] {
     auto root = app.root();
     if (!mode.empty()) {
       if (auto r = core::write_config_value(root, "agents", "mode", mode); !r) die(r.error().str());
+    }
+    if (!client.empty()) {
+      if (auto r = core::write_config_value(root, "agents", "client", client); !r) die(r.error().str());
     }
     if (fit) {
       auto cfg = core::load_config(root);
@@ -64,9 +80,8 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     auto cfg = core::load_config(root);
     if (!cfg) die(cfg.error().str());
     print_maps(*cfg);
-    // The subagents follow the tiers ([models.*]) and the mode: in mode mcp they only serve turns. Written when
-    // missing, rewritten when the mode changes (a file without the generated mark is kept).
-    if (cfg->mcp() || (!mode.empty() && std::filesystem::exists(root / ".claude" / "agents"))) {
+    // Claude Code subagents are synced only when client = "claude" or .claude/agents/ already exists.
+    if (cfg->mcp_claude_only() || std::filesystem::exists(root / ".claude" / "agents")) {
       if (auto g = code::write_claude_agents(root, *cfg); g && !g->written.empty()) {
         std::cout << "wrote the Claude Code subagents of the tiers (.claude/agents/): " << core::join(g->written, ", ") << "\n";
       }

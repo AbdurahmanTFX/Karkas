@@ -29,7 +29,7 @@ Tokens& Tokens::operator+=(const Tokens& o) {
   return *this;
 }
 
-bool is_local_provider(std::string_view provider) { return provider == "openai_compat"; }
+bool is_local_provider(std::string_view provider) { return provider == "openai_compat" || provider == "mcp"; }
 
 kk::VoidResult check_price(const core::Config& cfg, std::string_view provider, std::string_view model) {
   if (cfg.prices.contains(std::string(model)) || is_local_provider(provider)) return {};

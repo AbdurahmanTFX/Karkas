@@ -145,7 +145,11 @@ ModelMaps mcp_maps_from_api(const Config& cfg) {
     if (!t.claude_model().empty() && std::find(claude.begin(), claude.end(), name) == claude.end()) claude.push_back(name);
   }
   ModelMaps out;
-  if (claude.empty()) return out;
+  if (claude.empty()) {
+    // Non-Claude project (ADR 0055): keep the API maps as-is so mode mcp mirrors them.
+    if (!cfg.mcp_claude_only()) return cfg.api_maps;
+    return out;
+  }
   std::vector<std::string> chain = cfg.api_maps.escalate;
   if (chain.empty()) {
     for (const char* n : {"local", "cheap", "medium", "strong"}) {
@@ -247,12 +251,24 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   get(t, "cache", "ttl", cfg.cache_ttl);
   get(t, "agents", "auto_approve", cfg.auto_approve);
   get(t, "agents", "mode", cfg.agents_mode);
+  get(t, "agents", "client", cfg.mcp_client);
   get(t, "agents", "mcp_wait_s", cfg.mcp_wait_s);
   get(t, "agents", "launch", cfg.mcp_launch);
   get(t, "agents", "launch_command", cfg.mcp_launch_command);
+  get(t, "agents", "launch_template", cfg.mcp_launch_template);
   get(t, "agents", "launch_budget_usd", cfg.mcp_launch_budget_usd);
   if (cfg.agents_mode != "api" && cfg.agents_mode != "mcp") {
     return fail("config", fmt::format("[agents] mode must be \"api\" or \"mcp\", got \"{}\"", cfg.agents_mode),
+                SourceLoc{std::string(file), 0, 0});
+  }
+  if (cfg.mcp_client != "any" && cfg.mcp_client != "claude") {
+    return fail("config", fmt::format("[agents] client must be \"any\" or \"claude\", got \"{}\"", cfg.mcp_client),
+                SourceLoc{std::string(file), 0, 0});
+  }
+  if (!cfg.mcp_launch.empty() && cfg.mcp_launch != "claude" && cfg.mcp_launch != "codex" && cfg.mcp_launch != "gemini" &&
+      cfg.mcp_launch != "custom") {
+    return fail("config",
+                fmt::format("[agents] launch must be \"\", \"claude\", \"codex\", \"gemini\" or \"custom\", got \"{}\"", cfg.mcp_launch),
                 SourceLoc{std::string(file), 0, 0});
   }
   // The GUI writes string values ("true"): accept them as well.
@@ -460,7 +476,7 @@ Result<std::string> write_mcp_maps(std::string_view text, const ModelMaps& maps)
   for (const char* sec : {"mcp.roles", "mcp.levels", "mcp.blocks", "mcp.routing"}) out = remove_config_section(out, sec);
   while (out.size() >= 2 && out.ends_with("\n\n")) out.pop_back();
   auto key = [](std::string_view k) { return bare_key(k) ? std::string(k) : toml_string(k); };
-  out += "\n# Models of mode \"mcp\" (ADR 0024): Claude Code subagents karkas-<tier>.\n[mcp.roles]\n";
+  out += "\n# Models of mode \"mcp\" (ADR 0024, ADR 0055).\n[mcp.roles]\n";
   for (const auto& [role, tier] : maps.roles) out += key(role) + " = " + toml_string(tier) + "\n";
   if (!maps.levels.empty()) {
     out += "\n[mcp.levels]\n";

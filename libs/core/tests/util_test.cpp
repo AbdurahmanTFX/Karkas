@@ -381,3 +381,40 @@ escalate = ["cheap", "medium", "strong"]
   REQUIRE(text);
   CHECK(contains(*text, "[mcp.levels]\n2 = \"cheap\""));
 }
+
+TEST_CASE("config: [agents] client and generalized launch modes (ADR 0055)") {
+  Config c;
+  CHECK(c.mcp_client == "any");
+  CHECK_FALSE(c.mcp_claude_only());
+  REQUIRE(apply_config_text(c, R"(
+[models.ds]
+provider = "openai_compat"
+model = "deepseek-reasoner"
+base_url = "https://api.deepseek.com/v1"
+[roles]
+orchestrator = "ds"
+[levels]
+0 = "ds"
+[agents]
+mode = "mcp"
+client = "any"
+launch = "custom"
+launch_template = "my-cli --mcp {mcp_config} --model {model} {prompt}"
+)",
+                            "karkas.toml"));
+  CHECK(c.mcp_client == "any");
+  CHECK(c.mcp_launch == "custom");
+  CHECK(c.mcp_launch_template == "my-cli --mcp {mcp_config} --model {model} {prompt}");
+  // Non-Claude project with client = "any": mcp_maps_from_api mirrors the API maps.
+  auto fitted = mcp_maps_from_api(c);
+  CHECK(fitted.roles.at("orchestrator") == "ds");
+  CHECK(fitted.levels.at(0) == "ds");
+
+  // client = "claude" restricts to Claude tiers.
+  REQUIRE(apply_config_text(c, "[agents]\nclient = \"claude\"\n", "karkas.toml"));
+  CHECK(c.mcp_claude_only());
+
+  Config bad;
+  CHECK_FALSE(apply_config_text(bad, "[agents]\nclient = \"unknown\"\n", "karkas.toml"));
+  CHECK_FALSE(apply_config_text(bad, "[agents]\nlaunch = \"bogus\"\n", "karkas.toml"));
+}
