@@ -1,0 +1,159 @@
+#pragma once
+// Automatic discovery of AI providers (API keys, local LLM servers, MCP clients)
+// and one-step connection to a Karkas project (docs/adr/0055).
+// API keys are never read into configs or logs: only environment variable names are stored (ADR 0011).
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "kk/core/config.hpp"
+#include "kk/core/error.hpp"
+#include "kk/llm/http.hpp"
+
+namespace kk::llm {
+
+struct PresetTier {
+  std::string model;
+  double input_price = 0.0;   // USD per 1M tokens (0 = local or unknown)
+  double output_price = 0.0;
+  double cache_read = -1.0;   // < 0 = default multiplier
+};
+
+struct ProviderPreset {
+  std::string id;          // "anthropic", "openai", "deepseek", "openrouter", "gemini", "groq", "mistral", "xai", "ollama", ...
+  std::string name;        // Display name: "DeepSeek", "Ollama (local)", ...
+  std::string provider;    // "anthropic" | "openai_compat"
+  std::string base_url;    // "" for anthropic default
+  std::string api_key_env; // primary env var name ("" for local servers)
+  std::vector<std::string> alt_key_envs;  // alternative env vars (e.g. GOOGLE_API_KEY for gemini)
+  bool local = false;
+  std::string probe_url;   // local health/models URL (e.g. "http://127.0.0.1:11434/api/tags")
+  std::string probe_kind;  // "ollama" | "openai"
+  std::string binary;      // optional local binary name (e.g. "ollama", "lms", "llama-server")
+  PresetTier strong;
+  PresetTier medium;
+  PresetTier cheap;
+  std::vector<std::string> suggested_models;
+};
+
+struct DiscoveredApi {
+  std::string preset_id;
+  std::string name;
+  std::string provider;     // "anthropic" | "openai_compat"
+  std::string base_url;
+  std::string api_key_env;  // env var name actually found (or preset default), "" for local
+  bool local = false;
+  bool ready = false;       // cloud: key set; local: server responded
+  bool installed = false;   // local: binary or data dir found even if server is stopped
+  std::string status;       // concise status text
+  std::vector<std::string> models;  // live models from local server, or preset suggestions
+  std::string default_strong;
+  std::string default_medium;
+  std::string default_cheap;
+};
+
+struct DiscoveredClient {
+  std::string id;                   // "claude", "agy", "codex", "gemini", "cursor", "windsurf", "vscode", "opencode", "qwen", "goose", "generic"
+  std::string name;
+  std::string binary;               // full executable path if found on PATH
+  std::filesystem::path config_path;
+  bool found = false;
+  bool connected = false;           // "karkas" MCP entry already present in config_path
+  bool can_launch = false;          // supports headless launch in [agents] launch
+  bool launch_experimental = false;
+  std::string launch_mode;          // "claude", "codex", "gemini", ""
+  std::string status;
+  std::string manual_hint;
+};
+
+struct DiscoveryResult {
+  std::vector<DiscoveredApi> apis;
+  std::vector<DiscoveredClient> clients;
+
+  // Best ready API provider for auto-configuration (cloud keys first, then running local server).
+  [[nodiscard]] const DiscoveredApi* best_api() const;
+  [[nodiscard]] const DiscoveredApi* find_api(std::string_view preset_id) const;
+  [[nodiscard]] const DiscoveredClient* find_client(std::string_view client_id) const;
+  [[nodiscard]] bool has_claude_code() const;
+  [[nodiscard]] bool any_ready() const;
+};
+
+struct DiscoverOptions {
+  std::filesystem::path project_root;  // optional: check which MCP clients are already connected
+  bool probe_local = true;             // probe local HTTP ports
+  int probe_timeout_ms = 350;          // fast localhost probe timeout
+  // Test hooks (nullptr / nullopt = use real OS & CurlTransport):
+  IHttpTransport* http = nullptr;
+  std::function<std::optional<std::string>(std::string_view)> get_env;
+  std::function<std::string(const std::string&)> find_exe;
+  std::optional<std::filesystem::path> home;
+  std::optional<std::filesystem::path> config_home;
+};
+
+// Built-in catalog of supported API providers (cloud and local).
+const std::vector<ProviderPreset>& provider_presets();
+const ProviderPreset* find_provider_preset(std::string_view id);
+
+// Scans environment variables, local LLM servers, and installed MCP clients.
+DiscoveryResult discover(const DiscoverOptions& opts = {});
+
+// True when `base_url` points to localhost / loopback (no API key required).
+bool is_local_url(std::string_view base_url);
+
+// Queries live models from a server (Ollama /api/tags or OpenAI-compatible /v1/models).
+kk::Result<std::vector<std::string>> fetch_models(std::string_view base_url, std::string_view api_key_env,
+                                                  IHttpTransport& http, int timeout_ms = 1500,
+                                                  const std::function<std::optional<std::string>(std::string_view)>& get_env = {});
+
+// Picks strong/medium/cheap models from a live local model list (prefers coding/chat over embedding models).
+struct TierPick {
+  std::string strong;
+  std::string medium;
+  std::string cheap;
+};
+TierPick pick_local_tiers(const std::vector<std::string>& models, const std::string& fallback = {});
+
+// Writes [models.strong/medium/cheap], known [prices], and [agents] mode = "api" into <project_root>/karkas.toml.
+// Also resets stale base_url/api_key_env keys when switching providers.
+kk::Result<std::string> apply_api_preset(const std::filesystem::path& project_root, const DiscoveredApi& api,
+                                         const std::string& strong_model = {}, const std::string& medium_model = {},
+                                         const std::string& cheap_model = {});
+
+// Builds an API preset entry from the catalog (for manual `karkas ai use <id>` even when env key is not yet set).
+std::optional<DiscoveredApi> api_from_preset(std::string_view preset_id);
+
+struct McpConnectResult {
+  std::filesystem::path config_file;
+  std::string summary;
+  std::string next_step;
+};
+
+// Registers `karkas mcp --project <project_root>` in `client_id`'s configuration file (merging existing entries)
+// and sets [agents] mode = "mcp" and [agents] client in <project_root>/karkas.toml.
+kk::Result<McpConnectResult> connect_mcp_client(const std::filesystem::path& project_root, std::string_view client_id,
+                                                const DiscoverOptions& env = {});
+
+// Returns a ready-to-paste generic MCP JSON snippet for <project_root>.
+std::string generic_mcp_snippet(const std::filesystem::path& project_root,
+                                const std::function<std::string(const std::string&)>& find_exe = {});
+
+// Health summary of a project's configured AI setup (for status bar, CLI, and first-run wizard).
+struct AiHealth {
+  enum class State { Ready, NoModels, MissingKey, LocalUnreachable, McpNoClient };
+  State state = State::Ready;
+  std::string summary;
+  std::string detail;
+  std::string missing_env;
+  std::string unreachable_url;
+};
+
+AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts = {});
+
+// Serializes discovery + optional project status to pretty JSON (for `karkas ai --json`).
+std::string discovery_to_json(const DiscoveryResult& res, const std::filesystem::path& project_root = {},
+                              const core::Config* cfg = nullptr, const AiHealth* health = nullptr);
+
+}  // namespace kk::llm

@@ -1,0 +1,177 @@
+// karkas ai — discover available AI providers (API keys, local servers, MCP clients)
+// and connect them to the current project (docs/adr/0055).
+#include <fmt/format.h>
+
+#include <iostream>
+
+#include "app.hpp"
+#include "kk/code/init.hpp"
+#include "kk/core/config.hpp"
+#include "kk/core/paths.hpp"
+#include "kk/core/text.hpp"
+#include "kk/llm/discover.hpp"
+
+namespace kk::cli {
+namespace {
+
+fs::path try_root(const App& app) {
+  if (!app.project_opt.empty()) {
+    fs::path p = core::normalize(app.project_opt);
+    return fs::exists(p / "project.ksl") ? p : fs::path();
+  }
+  auto r = core::find_project_root(fs::current_path());
+  return r ? *r : fs::path();
+}
+
+void print_scan_text(const llm::DiscoveryResult& res, const fs::path& root, const core::Config* cfg,
+                     const llm::AiHealth* health, bool show_all) {
+  if (!root.empty() && cfg != nullptr && health != nullptr) {
+    std::cout << fmt::format("Project: {}  (mode: {}, status: {})\n", root.string(), cfg->agents_mode, health->summary);
+    if (!health->detail.empty()) std::cout << "  " << health->detail << "\n";
+    std::cout << "\n";
+  }
+
+  std::cout << "API providers:\n";
+  int shown_apis = 0;
+  for (const auto& a : res.apis) {
+    if (!show_all && !a.ready && !a.installed) continue;
+    ++shown_apis;
+    const char* mark = a.ready ? "[READY]" : (a.installed ? "[FOUND]" : "[  -  ]");
+    std::cout << fmt::format("  {} {:<12} {:<24} {}\n", mark, a.preset_id, a.name, a.status);
+    if (a.ready && !a.default_strong.empty()) {
+      std::cout << fmt::format("                       models: strong={}, medium={}, cheap={}\n", a.default_strong, a.default_medium,
+                               a.default_cheap);
+    }
+  }
+  if (shown_apis == 0) {
+    std::cout << "  (none detected — set an API key env var like DEEPSEEK_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY,\n"
+                 "   or start Ollama / LM Studio; run `karkas ai --all` to list all supported providers)\n";
+  }
+
+  std::cout << "\nMCP clients:\n";
+  int shown_clients = 0;
+  for (const auto& c : res.clients) {
+    if (!show_all && !c.found && !c.connected) continue;
+    ++shown_clients;
+    const char* mark = c.connected ? "[CONN ]" : (c.found ? "[FOUND]" : "[  -  ]");
+    std::cout << fmt::format("  {} {:<12} {:<24} {}\n", mark, c.id, c.name, c.status);
+  }
+  if (shown_clients == 0) {
+    std::cout << "  (no known MCP client found — you can still use `karkas ai connect generic` to write .mcp.json)\n";
+  }
+
+  std::cout << "\nConnect to this project:\n";
+  if (const auto* best = res.best_api()) {
+    std::cout << fmt::format("  API: karkas ai use {}\n", best->preset_id);
+  } else {
+    std::cout << "  API: karkas ai use <deepseek|openai|gemini|openrouter|anthropic|ollama|lmstudio>\n";
+  }
+  const llm::DiscoveredClient* first_client = nullptr;
+  for (const auto& c : res.clients) {
+    if (c.found && c.id != "generic") {
+      first_client = &c;
+      break;
+    }
+  }
+  if (first_client != nullptr) {
+    std::cout << fmt::format("  MCP: karkas ai connect {}\n", first_client->id);
+  } else {
+    std::cout << "  MCP: karkas ai connect <agy|cursor|vscode|codex|gemini|claude|generic>\n";
+  }
+}
+
+AutoRegister reg_ai([](CLI::App& cli, App& app) {
+  auto* cmd = cli.add_subcommand("ai", "discover available AI providers (API keys, local servers, MCP clients) and connect them");
+  static bool show_all = false;
+  static bool as_json = false;
+  static bool no_probe = false;
+  cmd->add_flag("--all", show_all, "list all supported providers and clients, not only detected ones");
+  cmd->add_flag("--json", as_json, "output machine-readable JSON");
+  cmd->add_flag("--no-probe", no_probe, "skip probing local HTTP servers (Ollama, LM Studio, ...)");
+
+  cmd->callback([&app] {
+    fs::path root = try_root(app);
+    llm::DiscoverOptions opts;
+    opts.project_root = root;
+    opts.probe_local = !no_probe;
+    auto res = llm::discover(opts);
+    std::optional<core::Config> cfg;
+    std::optional<llm::AiHealth> health;
+    if (!root.empty()) {
+      if (auto c = core::load_config(root)) {
+        cfg = std::move(*c);
+        health = llm::check_ai_health(*cfg, opts);
+      }
+    }
+    if (as_json) {
+      std::cout << llm::discovery_to_json(res, root, cfg ? &*cfg : nullptr, health ? &*health : nullptr);
+    } else {
+      print_scan_text(res, root, cfg ? &*cfg : nullptr, health ? &*health : nullptr, show_all);
+    }
+  });
+
+  // karkas ai use <preset>
+  auto* use = cmd->add_subcommand("use", "configure project models ([models.*]) from a provider preset or discovered server");
+  static std::string preset_id;
+  static std::string single_model, strong_model, medium_model, cheap_model;
+  static bool use_no_probe = false;
+  use->add_option("provider", preset_id, "provider id (deepseek, openai, gemini, openrouter, anthropic, groq, mistral, xai, ollama, lmstudio, llamacpp, vllm, jan)")
+      ->required();
+  use->add_option("--model", single_model, "use this model for all three tiers (strong/medium/cheap)");
+  use->add_option("--strong", strong_model, "model for the strong tier");
+  use->add_option("--medium", medium_model, "model for the medium tier");
+  use->add_option("--cheap", cheap_model, "model for the cheap tier");
+  use->add_flag("--no-probe", use_no_probe, "do not probe local server for live model list");
+  use->callback([&app] {
+    fs::path root = app.root();
+    llm::DiscoverOptions opts;
+    opts.project_root = root;
+    opts.probe_local = !use_no_probe;
+    auto res = llm::discover(opts);
+    const llm::DiscoveredApi* found = res.find_api(preset_id);
+    std::optional<llm::DiscoveredApi> fallback;
+    if (found == nullptr) {
+      fallback = llm::api_from_preset(preset_id);
+      if (!fallback) {
+        std::vector<std::string> ids;
+        for (const auto& p : llm::provider_presets()) ids.push_back(p.id);
+        die(fmt::format("unknown provider '{}' (known: {})", preset_id, core::join(ids, ", ")));
+      }
+      found = &*fallback;
+    }
+    std::string ms = !strong_model.empty() ? strong_model : single_model;
+    std::string mm = !medium_model.empty() ? medium_model : single_model;
+    std::string mc = !cheap_model.empty() ? cheap_model : single_model;
+    auto r = llm::apply_api_preset(root, *found, ms, mm, mc);
+    if (!r) die(r.error().str());
+    std::cout << *r << "\n";
+    if (!found->local && !found->ready && !found->api_key_env.empty()) {
+      std::cout << fmt::format("note: {} is not set in this shell yet; export it before running agents\n", found->api_key_env);
+    } else if (found->local && !found->ready) {
+      std::cout << fmt::format("note: local server {} did not respond; start it before running agents\n", found->base_url);
+    }
+  });
+
+  // karkas ai connect <client>
+  auto* connect = cmd->add_subcommand("connect", "register `karkas mcp` in an AI client and switch the project to MCP mode");
+  static std::string client_id;
+  connect->add_option("client", client_id, "client id (claude, agy, codex, gemini, cursor, windsurf, vscode, opencode, qwen, goose, generic)")
+      ->required();
+  connect->callback([&app] {
+    fs::path root = app.root();
+    auto r = llm::connect_mcp_client(root, client_id);
+    if (!r) die(r.error().str());
+    std::cout << r->summary << "\n";
+    if (client_id == "claude") {
+      if (auto cfg = core::load_config(root)) {
+        if (auto g = code::write_claude_agents(root, *cfg); g && !g->written.empty()) {
+          std::cout << "wrote Claude Code subagents: " << core::join(g->written, ", ") << "\n";
+        }
+      }
+    }
+    std::cout << "next: " << r->next_step << "\n";
+  });
+});
+
+}  // namespace
+}  // namespace kk::cli

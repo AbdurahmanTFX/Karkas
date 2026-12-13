@@ -5,6 +5,7 @@
 
 #include "kk/core/cancel.hpp"
 #include "kk/core/text.hpp"
+#include "kk/llm/discover.hpp"
 #include "kk/llm/mcp_bridge.hpp"
 #include "kk/llm/provider.hpp"
 #include "kk/test/support.hpp"
@@ -464,4 +465,195 @@ TEST_CASE("llm: CurlTransport bounds HTTP response body size and cleans up handl
   }
   for (auto& w : workers) w.join();
   transport.reset();
+}
+
+namespace {
+struct FakeGetTransport final : llm::IHttpTransport {
+  std::map<std::string, llm::HttpResponse> responses;
+  std::vector<std::string> requested_urls;
+  kk::Result<llm::HttpResponse> post(const llm::HttpRequest&) override { return kk::fail("http", "unexpected POST"); }
+  kk::Result<llm::HttpResponse> get(const llm::HttpRequest& req) override {
+    requested_urls.push_back(req.url);
+    auto it = responses.find(req.url);
+    if (it == responses.end()) return kk::fail("http", "connection refused");
+    return it->second;
+  }
+};
+}  // namespace
+
+TEST_CASE("discover: detects API keys, local servers and MCP clients without network") {
+  test::TempDir tmp{"disc"};
+  auto home = tmp.path() / "home";
+  auto cfg_home = tmp.path() / "cfg";
+  auto proj = tmp.path() / "proj";
+  std::filesystem::create_directories(home / ".cursor");
+  std::filesystem::create_directories(proj);
+
+  FakeGetTransport http;
+  http.responses["http://127.0.0.1:11434/api/tags"] = {
+      200, {}, R"({"models":[{"name":"nomic-embed-text"},{"name":"qwen2.5-coder:7b"},{"name":"qwen2.5-coder:32b"}]})"};
+  http.responses["http://127.0.0.1:1234/v1/models"] = {
+      200, {}, R"({"data":[{"id":"deepseek-r1-distill-qwen-14b"}]})"};
+
+  std::map<std::string, std::string> env = {{"DEEPSEEK_API_KEY", "sk-fake"}, {"GOOGLE_API_KEY", "gk-fake"}};
+  std::map<std::string, std::string> exes = {{"ollama", "/usr/bin/ollama"}, {"agy", "/usr/bin/agy"}};
+
+  llm::DiscoverOptions opts;
+  opts.project_root = proj;
+  opts.http = &http;
+  opts.home = home;
+  opts.config_home = cfg_home;
+  opts.get_env = [&](std::string_view k) -> std::optional<std::string> {
+    auto it = env.find(std::string(k));
+    return it == env.end() ? std::nullopt : std::optional<std::string>(it->second);
+  };
+  opts.find_exe = [&](const std::string& name) -> std::string {
+    auto it = exes.find(name);
+    return it == exes.end() ? "" : it->second;
+  };
+
+  auto res = llm::discover(opts);
+  CHECK_FALSE(res.has_claude_code());
+  REQUIRE(res.best_api() != nullptr);
+  CHECK(res.best_api()->preset_id == "deepseek");  // cloud key takes priority over local
+  CHECK(res.best_api()->ready);
+  CHECK(res.best_api()->api_key_env == "DEEPSEEK_API_KEY");
+
+  const auto* gemini = res.find_api("gemini");
+  REQUIRE(gemini != nullptr);
+  CHECK(gemini->ready);
+  CHECK(gemini->api_key_env == "GOOGLE_API_KEY");  // alternate env var matched
+
+  const auto* ollama = res.find_api("ollama");
+  REQUIRE(ollama != nullptr);
+  CHECK(ollama->ready);
+  CHECK(ollama->models.size() == 3);
+  CHECK(ollama->default_strong == "qwen2.5-coder:32b");  // ignores nomic-embed-text, picks largest coder
+  CHECK(ollama->default_cheap == "qwen2.5-coder:7b");
+
+  const auto* lms = res.find_api("lmstudio");
+  REQUIRE(lms != nullptr);
+  CHECK(lms->ready);
+  CHECK(lms->default_strong == "deepseek-r1-distill-qwen-14b");
+
+  const auto* agy = res.find_client("agy");
+  REQUIRE(agy != nullptr);
+  CHECK(agy->found);
+  CHECK(agy->binary == "/usr/bin/agy");
+
+  const auto* cursor = res.find_client("cursor");
+  REQUIRE(cursor != nullptr);
+  CHECK(cursor->found);  // found via ~/.cursor directory
+  CHECK_FALSE(cursor->connected);
+
+  const auto* claude = res.find_client("claude");
+  REQUIRE(claude != nullptr);
+  CHECK_FALSE(claude->found);
+}
+
+TEST_CASE("discover: apply_api_preset writes tiers, prices, resets stale fields, and passes load_config") {
+  test::TempDir tmp{"apply_preset"};
+  test::write(tmp.path() / "karkas.toml", "[project]\nlang = \"cpp\"\n[agents]\nmode = \"mcp\"\n");
+
+  auto ds = llm::api_from_preset("deepseek");
+  REQUIRE(ds);
+  auto msg = llm::apply_api_preset(tmp.path(), *ds);
+  REQUIRE_MESSAGE(msg, (msg ? "" : msg.error().str()));
+
+  auto cfg = core::load_config(tmp.path());
+  REQUIRE_MESSAGE(cfg, (cfg ? "" : cfg.error().str()));
+  CHECK(cfg->agents_mode == "api");
+  REQUIRE(cfg->tier("strong") != nullptr);
+  CHECK(cfg->tier("strong")->provider == "openai_compat");
+  CHECK(cfg->tier("strong")->model == "deepseek-reasoner");
+  CHECK(cfg->tier("strong")->base_url == "https://api.deepseek.com/v1");
+  CHECK(cfg->tier("strong")->api_key_env == "DEEPSEEK_API_KEY");
+  CHECK(cfg->prices.contains("deepseek-reasoner"));
+  CHECK(cfg->prices.contains("deepseek-chat"));
+
+  // Switching to Anthropic clears base_url and api_key_env cleanly.
+  auto anth = llm::api_from_preset("anthropic");
+  REQUIRE(anth);
+  REQUIRE(llm::apply_api_preset(tmp.path(), *anth));
+  auto cfg2 = core::load_config(tmp.path());
+  REQUIRE(cfg2);
+  REQUIRE(cfg2->tier("strong") != nullptr);
+  CHECK(cfg2->tier("strong")->provider == "anthropic");
+  CHECK(cfg2->tier("strong")->base_url.empty());
+  CHECK(cfg2->tier("strong")->api_key_env.empty());
+  CHECK(cfg2->prices.contains("claude-opus-5-5"));
+}
+
+TEST_CASE("discover: connect_mcp_client merges client configs safely and sets mode mcp") {
+  test::TempDir tmp{"connect_mcp"};
+  auto home = tmp.path() / "home";
+  auto proj = tmp.path() / "proj";
+  std::filesystem::create_directories(proj / ".cursor");
+  test::write(proj / "karkas.toml", "[project]\nlang = \"cpp\"\n");
+  // Existing unrelated server in .cursor/mcp.json must be preserved.
+  test::write(proj / ".cursor" / "mcp.json", R"({"mcpServers":{"other":{"command":"foo"}}})");
+
+  llm::DiscoverOptions env;
+  env.home = home;
+  env.find_exe = [](const std::string& n) { return n == "karkas" ? "/usr/local/bin/karkas" : ""; };
+
+  auto r = llm::connect_mcp_client(proj, "cursor", env);
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(r->config_file == proj / ".cursor" / "mcp.json");
+  auto j = json::parse(test::read(r->config_file));
+  CHECK(j["mcpServers"].contains("other"));
+  CHECK(j["mcpServers"]["karkas"]["command"] == "/usr/local/bin/karkas");
+  CHECK(j["mcpServers"]["karkas"]["args"] == json::array({"--project", proj.string(), "mcp"}));
+
+  auto cfg = core::load_config(proj);
+  REQUIRE(cfg);
+  CHECK(cfg->agents_mode == "mcp");
+
+  // VS Code uses top-level "servers" key.
+  auto rv = llm::connect_mcp_client(proj, "vscode", env);
+  REQUIRE(rv);
+  auto jv = json::parse(test::read(proj / ".vscode" / "mcp.json"));
+  CHECK(jv["servers"]["karkas"]["type"] == "stdio");
+
+  // Codex uses TOML [mcp_servers.karkas].
+  auto rc = llm::connect_mcp_client(proj, "codex", env);
+  REQUIRE(rc);
+  auto ct = test::read(proj / ".codex" / "config.toml");
+  CHECK(core::contains(ct, "[mcp_servers.karkas]"));
+  CHECK(core::contains(ct, "/usr/local/bin/karkas"));
+
+  // Antigravity writes ~/.gemini/config/mcp_config.json.
+  auto ra = llm::connect_mcp_client(proj, "agy", env);
+  REQUIRE(ra);
+  CHECK(ra->config_file == home / ".gemini" / "config" / "mcp_config.json");
+  auto ja = json::parse(test::read(ra->config_file));
+  CHECK(ja["mcpServers"]["karkas"]["command"] == "/usr/local/bin/karkas");
+}
+
+TEST_CASE("discover: check_ai_health reports NoModels, MissingKey, LocalUnreachable and Ready") {
+  FakeGetTransport http;
+  llm::DiscoverOptions opts;
+  opts.http = &http;
+  opts.get_env = [](std::string_view) -> std::optional<std::string> { return std::nullopt; };
+
+  core::Config empty;
+  CHECK(llm::check_ai_health(empty, opts).state == llm::AiHealth::State::NoModels);
+
+  core::Config cloud;
+  cloud.models["strong"] = {"openai_compat", "deepseek-reasoner", "https://api.deepseek.com/v1", "", "auto", "DEEPSEEK_API_KEY"};
+  auto h_miss = llm::check_ai_health(cloud, opts);
+  CHECK(h_miss.state == llm::AiHealth::State::MissingKey);
+  CHECK(h_miss.missing_env == "DEEPSEEK_API_KEY");
+
+  opts.get_env = [](std::string_view k) -> std::optional<std::string> {
+    return k == "DEEPSEEK_API_KEY" ? std::optional<std::string>("sk-ok") : std::nullopt;
+  };
+  CHECK(llm::check_ai_health(cloud, opts).state == llm::AiHealth::State::Ready);
+
+  core::Config local;
+  local.models["strong"] = {"openai_compat", "qwen3-coder", "http://127.0.0.1:11434/v1", "", "auto", ""};
+  CHECK(llm::check_ai_health(local, opts).state == llm::AiHealth::State::LocalUnreachable);
+
+  http.responses["http://127.0.0.1:11434/api/tags"] = {200, {}, R"({"models":[{"name":"qwen3-coder"}]})"};
+  CHECK(llm::check_ai_health(local, opts).state == llm::AiHealth::State::Ready);
 }
