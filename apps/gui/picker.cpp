@@ -271,8 +271,9 @@ std::optional<fs::path> ProjectPicker::draw_create(bool* open, bool welcome) {
     if (!r) {
       create_error_ = r.error().message;
     } else {
-      // Populate [models.*] automatically from any ready API key or local server (docs/adr/0055).
-      auto disc = llm::discover({.project_root = target, .probe_local = true, .probe_timeout_ms = 200});
+      // Populate [models.*] from any ready API key in env (instant, no network on the UI thread;
+      // local servers and MCP clients are offered by the async scan / setup wizard on open, ADR 0055).
+      auto disc = llm::discover({.project_root = target, .probe_local = false});
       if (const auto* best = disc.best_api()) {
         (void)llm::apply_api_preset(target, *best);
         if (!r->notes && disc.has_claude_code()) {

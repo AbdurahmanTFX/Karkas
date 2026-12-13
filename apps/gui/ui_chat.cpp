@@ -92,9 +92,10 @@ void Ui::set_mode(const std::string& mode) {
   auto r = core::write_config_value(root_, "agents", "mode", std::optional<std::string>(mode));
   reload_models();
   w_.reload_config();
-  // In mode mcp the subagents only serve turns, in mode api they work on blocks: rewritten with the mode.
-  if (r && (cfg_.mcp() || std::filesystem::exists(root_ / ".claude" / "agents"))) (void)code::write_claude_agents(root_, cfg_);
+  // Sync Claude Code subagents only when client = "claude" or .claude/agents/ already exists (ADR 0055).
+  if (r && (cfg_.mcp_claude_only() || std::filesystem::exists(root_ / ".claude" / "agents"))) (void)code::write_claude_agents(root_, cfg_);
   models_msg_ = r ? fmt::format(fmt::runtime(tr("saved to {}")), (root_ / "karkas.toml").string()) : r.error().message;
+  start_ai_scan(false);
 }
 
 void Ui::fit_mcp_models() {
@@ -129,8 +130,8 @@ void Ui::mode_switch(const char* id) {
   ImGui::SameLine(0, 2);
   bool mcp = cfg_.mcp();
   if (ui::toggle("mcp", Icon::Agent, "MCP", &mcp,
-                 tr("Agents' model through MCP: Claude Code connected to `karkas mcp` answers every turn of the same agents "
-                    "(its subagents per level); nothing is billed by the API"))) {
+                 tr("Agents' model through MCP: a connected MCP client (Antigravity, Cursor, VS Code, Codex, Gemini CLI, Claude Code...) "
+                    "answers every turn of the same agents; nothing is billed by the API"))) {
     set_mode("mcp");
   }
   ImGui::PopID();
@@ -759,8 +760,15 @@ void Ui::draw_chat_window(const Model* m) {
                                                             waiting.size(), waiting.front().role + " · " + waiting.front().block))
                              .c_str());
       if (untaken && core::unix_now() - oldest >= 3) {
-        ui::muted("%s", tr("Nobody serves them yet. In Claude Code of this project say: \"serve the karkas agents\" — it takes the "
-                           "turns with kk_agent_next and hands each run to the subagent of its level (karkas-<tier>)."));
+        std::string client_hint = cfg_.mcp_claude_only()
+                                      ? tr("Nobody serves them yet. In Claude Code of this project say: \"serve the karkas agents\" — it takes the "
+                                           "turns with kk_agent_next and hands each run to the subagent of its level (karkas-<tier>).")
+                                      : tr("Nobody serves them yet. Ask your connected MCP client (Antigravity, Cursor, VS Code, Codex, Gemini CLI, "
+                                           "Claude Code...) to serve the Karkas agents via kk_agent_next / kk_agent_act.");
+        ui::muted("%s", client_hint.c_str());
+        if (ui::icon_button("chat_connect_ai", Icon::Bolt, tr("Open AI settings to connect an MCP client or API"), false, tr("Connect AI..."))) {
+          open_ai_settings();
+        }
       }
       ImGui::PopTextWrapPos();
     }

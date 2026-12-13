@@ -107,7 +107,9 @@ constexpr float kGrip = 11.0f;
 }  // namespace
 
 Ui::Ui(Worker& w, GuiSettings& settings, bool persist, std::function<void()> wake)
-    : w_(w), settings_(settings), persist_(persist), wake_(std::move(wake)) {
+    : w_(w), settings_(settings), persist_(persist), wake_(std::move(wake)),
+      alive_(std::make_shared<std::atomic<bool>>(true)),
+      ai_disc_(std::make_shared<AiDiscoveryState>()) {
   ed::Config cfg;
   cfg.SettingsName = nullptr;  // positions and sizes live in .karkas/layout (14.2), not imgui.ini
   ed_ = ed::CreateEditor(&cfg);
@@ -132,6 +134,7 @@ Ui::Ui(Worker& w, GuiSettings& settings, bool persist, std::function<void()> wak
 }
 
 Ui::~Ui() {
+  if (alive_) alive_->store(false);
   set_schema_only(false);  // the next project opens with the panels as they were
   // Notes typed but not saved yet (the pause before the autosave had not passed): written now, here —
   // the worker may stop before it would take a job (ADR 0038).

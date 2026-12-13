@@ -4,10 +4,12 @@
 // code files), inspector, bottom panel (tickets, agents, build & tests, costs, drift) and a
 // status bar; plus the edit dialogs (14.6). ui_shell.cpp holds the shell, ui.cpp the schema.
 #include <array>
+#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
@@ -21,6 +23,7 @@
 #include "cleared.hpp"
 #include "kk/agents/prototype.hpp"
 #include "kk/core/config.hpp"
+#include "kk/llm/discover.hpp"
 #include "kk/llm/mcp_bridge.hpp"
 #include "markdown_view.hpp"
 #include "picker.hpp"
@@ -141,8 +144,18 @@ class Ui {
   float chrome_h_ = 0.0f;  // the editor's tab bar and toolbar over the schema (last frame)
   ImVec2 canvas_min_{0, 0}, canvas_max_{0, 0};
   std::string editor_tab_ = "#schema";  // "#schema" or the open file shown
-  // models and APIs per level / block (ui_models.cpp, ADR 0011)
+  // models, AI discovery and APIs per level / block (ui_models.cpp, ADR 0011, ADR 0055)
+  void settings_ai(const Model* m);
   void settings_models(const Model* m);
+  void draw_ai_wizard();
+  void open_ai_settings();
+  void start_ai_scan(bool open_wizard_if_unconfigured = false);
+  void poll_ai_scan();
+  void connect_discovered_api(const llm::DiscoveredApi& api);
+  void connect_discovered_mcp(const std::string& client_id);
+  void set_mcp_client(const std::string& client);
+  void set_mcp_launch(const std::string& launch, const std::string& tmpl = {});
+  void fetch_form_models();
   void reload_models();
   void draw_model_chip(const Model& m);
   void inspector_model(const Model& m, const std::string& block);
@@ -371,6 +384,41 @@ class Ui {
   char api_url_[160] = {};
   char api_env_[64] = {};
   int api_provider_ = 0;
+  int api_preset_idx_ = 0;  // 0 = Custom, 1..N = llm::provider_presets()
+  std::vector<std::string> api_live_models_;
+  std::string api_fetch_msg_;
+  bool api_fetching_ = false;
+  struct ModelFetchState {
+    std::mutex mu;
+    bool done = false;
+    std::vector<std::string> models;
+    std::string error;
+  };
+  std::shared_ptr<ModelFetchState> api_fetch_;
+  // Async AI discovery + health check + first-run wizard (ADR 0055).
+  struct AiDiscoveryState {
+    std::mutex mu;
+    bool scanning = false;
+    bool has_result = false;
+    bool want_wizard = false;
+    llm::DiscoveryResult result;
+    llm::AiHealth health;
+    std::uint64_t serial = 0;
+  };
+  std::shared_ptr<std::atomic<bool>> alive_;
+  std::shared_ptr<AiDiscoveryState> ai_disc_;
+  std::uint64_t ai_disc_seen_ = 0;
+  llm::DiscoveryResult ai_res_;
+  llm::AiHealth ai_health_;
+  bool ai_scanning_ = false;
+  bool ai_scanned_once_ = false;
+  bool ai_wizard_open_ = false;
+  bool ai_wizard_dismissed_ = false;
+  bool ai_show_all_ = false;
+  bool ai_show_snippet_ = false;
+  std::string ai_msg_;
+  std::string ai_next_step_;
+  char mcp_launch_tmpl_buf_[256] = {};
   bool side_visible_ = true;
   char filter_[128] = {};
   char search_[128] = {};

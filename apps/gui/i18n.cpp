@@ -27,6 +27,14 @@ const std::unordered_map<std::string_view, const char*>& ru_tiles() {
   return m;
 }
 
+// Texts added with ADR 0055 (AI auto-discovery, setup wizard, provider-neutral MCP).
+const std::unordered_map<std::string_view, const char*>& ru_ai() {
+  static const std::unordered_map<std::string_view, const char*> m = {
+#include "i18n_ai.inc"
+  };
+  return m;
+}
+
 const std::unordered_map<std::string_view, const char*>& ru() {
   static const std::unordered_map<std::string_view, const char*> m = {
       // windows and menus
@@ -456,8 +464,9 @@ const char* tr(const char* en) {
   auto it = ru().find(en);
   if (it != ru().end()) return it->second;
   if (auto jt = ru_more().find(en); jt != ru_more().end()) return jt->second;
-  auto kt = ru_tiles().find(en);
-  return kt == ru_tiles().end() ? en : kt->second;
+  if (auto kt = ru_tiles().find(en); kt != ru_tiles().end()) return kt->second;
+  auto lt = ru_ai().find(en);
+  return lt == ru_ai().end() ? en : lt->second;
 }
 
 std::string title(const char* en) { return std::string(tr(en)) + "###" + en; }

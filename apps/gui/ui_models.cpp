@@ -1,16 +1,19 @@
-// Models and APIs per level of the block tree and per block (ADR 0011): the settings page,
-// the model chip of the schema toolbar and the model section of the inspector. Everything is
-// written to <project>/karkas.toml ([models.*], [levels], [blocks], [roles]).
+// AI discovery, connection (API & MCP), first-run setup wizard, and models per level/block
+// (ADR 0011, ADR 0024, ADR 0055). Everything is written to <project>/karkas.toml
+// ([models.*], [levels], [blocks], [roles], [agents]).
 #include <fmt/format.h>
 #include <imgui.h>
 
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <thread>
 
 #include "i18n.hpp"
 #include "kk/code/init.hpp"
 #include "kk/core/text.hpp"
+#include "kk/llm/discover.hpp"
+#include "kk/llm/http.hpp"
 #include "theme.hpp"
 #include "ui.hpp"
 #include "widgets.hpp"
@@ -19,11 +22,11 @@ namespace kk::gui {
 namespace {
 
 const char* const kProviders[] = {"anthropic", "openai_compat"};
-const char* const kClaudeModels[] = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1"};
 const char* const kRoles[] = {"orchestrator", "architect", "navigator", "worker", "tester", "composer", "ask"};
 
 const char* provider_name(const std::string& p) {
-  return p == "openai_compat" ? tr("OpenAI-compatible (OpenRouter, DeepSeek, Ollama, LM Studio...)") : tr("Anthropic (Claude)");
+  return p == "openai_compat" ? tr("OpenAI-compatible (DeepSeek, OpenAI, Gemini, OpenRouter, Ollama, LM Studio...)")
+                              : tr("Anthropic (Claude)");
 }
 
 bool valid_tier_name(const std::string& n) {
@@ -43,11 +46,39 @@ std::string by_text(const std::string& by) {
   return by;
 }
 
-// The Claude Code subagents of the tiers follow the APIs (ADR 0013), in projects that have them.
+// The Claude Code subagents of the tiers follow the APIs (ADR 0013), only in projects that use Claude Code.
 void sync_claude_agents(const std::filesystem::path& root, const core::Config& cfg) {
   std::error_code ec;
-  if (!std::filesystem::is_directory(root / ".claude" / "agents", ec)) return;
+  if (!cfg.mcp_claude_only() && !std::filesystem::is_directory(root / ".claude" / "agents", ec)) return;
   (void)code::write_claude_agents(root, cfg);
+}
+
+std::string localized_api_status(const llm::DiscoveredApi& a) {
+  if (a.local) {
+    if (a.ready) {
+      return a.models.empty() ? std::string(tr("running (no models loaded yet)"))
+                              : fmt::format(fmt::runtime(tr("running ({} models)")), a.models.size());
+    }
+    return a.installed ? std::string(tr("installed (server not running)")) : std::string(tr("not running"));
+  }
+  if (a.ready) return fmt::format(fmt::runtime(tr("{} is set")), a.api_key_env);
+  return fmt::format(fmt::runtime(tr("{} is not set")), a.api_key_env);
+}
+
+std::string localized_health_text(const llm::AiHealth& h) {
+  switch (h.state) {
+    case llm::AiHealth::State::Ready:
+      return h.summary;
+    case llm::AiHealth::State::NoModels:
+      return tr("No AI models configured in karkas.toml yet.");
+    case llm::AiHealth::State::MissingKey:
+      return fmt::format(fmt::runtime(tr("{} is not set in this environment.")), h.missing_env);
+    case llm::AiHealth::State::LocalUnreachable:
+      return fmt::format(fmt::runtime(tr("Local server at {} did not respond.")), h.unreachable_url);
+    case llm::AiHealth::State::McpNoClient:
+      return h.detail.empty() ? std::string(tr("Configured MCP launcher was not found on PATH.")) : h.detail;
+  }
+  return h.summary;
 }
 
 }  // namespace
@@ -57,9 +88,185 @@ void Ui::reload_models() {
   if (c) {
     cfg_ = std::move(*c);
     cfg_error_.clear();
+    copy_to(mcp_launch_tmpl_buf_, sizeof mcp_launch_tmpl_buf_, cfg_.mcp_launch_template);
   } else {
     cfg_error_ = c.error().str();
   }
+}
+
+void Ui::open_ai_settings() {
+  show_settings_ = true;
+  settings_page_ = 2;  // "AI"
+  start_ai_scan(false);
+}
+
+void Ui::start_ai_scan(bool open_wizard_if_unconfigured) {
+  if (!ai_disc_) return;
+  {
+    std::lock_guard lk(ai_disc_->mu);
+    if (ai_disc_->scanning) {
+      if (open_wizard_if_unconfigured) ai_disc_->want_wizard = true;
+      return;
+    }
+    ai_disc_->scanning = true;
+    ai_disc_->want_wizard = open_wizard_if_unconfigured;
+  }
+  ai_scanning_ = true;
+  auto state = ai_disc_;
+  auto alive = alive_;
+  auto wake = wake_;
+  auto root = root_;
+  auto cfg = cfg_;
+  std::thread([state, alive, wake, root, cfg]() {
+    llm::DiscoverOptions opts;
+    opts.project_root = root;
+    opts.probe_local = true;
+    opts.probe_timeout_ms = 350;
+    auto res = llm::discover(opts);
+    auto health = root.empty() ? llm::AiHealth{} : llm::check_ai_health(cfg, opts);
+    {
+      std::lock_guard lk(state->mu);
+      state->result = std::move(res);
+      state->health = std::move(health);
+      state->has_result = true;
+      state->scanning = false;
+      ++state->serial;
+    }
+    if (alive && alive->load() && wake) wake();
+  }).detach();
+}
+
+void Ui::poll_ai_scan() {
+  if (ai_disc_) {
+    std::lock_guard lk(ai_disc_->mu);
+    ai_scanning_ = ai_disc_->scanning;
+    if (ai_disc_->has_result && ai_disc_->serial != ai_disc_seen_) {
+      ai_disc_seen_ = ai_disc_->serial;
+      ai_res_ = ai_disc_->result;
+      ai_health_ = ai_disc_->health;
+      ai_scanned_once_ = true;
+      bool want_wiz = ai_disc_->want_wizard;
+      ai_disc_->want_wizard = false;
+      if (want_wiz && persist_ && !root_.empty() && !ai_wizard_dismissed_ &&
+          ai_health_.state != llm::AiHealth::State::Ready) {
+        ai_wizard_open_ = true;
+      }
+    }
+  }
+  if (api_fetch_) {
+    std::lock_guard lk(api_fetch_->mu);
+    if (api_fetch_->done) {
+      api_fetching_ = false;
+      if (!api_fetch_->error.empty()) {
+        api_fetch_msg_ = api_fetch_->error;
+      } else if (api_fetch_->models.empty()) {
+        api_fetch_msg_ = tr("Server responded, but returned no models.");
+      } else {
+        api_live_models_ = api_fetch_->models;
+        api_fetch_msg_ = fmt::format(fmt::runtime(tr("Loaded {} models from server")), api_live_models_.size());
+        if (api_model_[0] == '\0') copy_to(api_model_, sizeof api_model_, api_live_models_.front());
+      }
+      api_fetch_.reset();
+    }
+  }
+}
+
+void Ui::connect_discovered_api(const llm::DiscoveredApi& api) {
+  if (root_.empty()) return;
+  auto r = llm::apply_api_preset(root_, api);
+  if (!r) {
+    ai_msg_ = r.error().message;
+    ai_next_step_.clear();
+    return;
+  }
+  ai_msg_ = fmt::format(fmt::runtime(tr("Connected {} ({} / {} / {})")), api.name, api.default_strong, api.default_medium,
+                        api.default_cheap);
+  if (!api.local && !api.ready && !api.api_key_env.empty()) {
+    ai_next_step_ = fmt::format(fmt::runtime(tr("Export {} in your environment before running agents.")), api.api_key_env);
+  } else if (api.local && !api.ready) {
+    ai_next_step_ = fmt::format(fmt::runtime(tr("Start the local server at {} before running agents.")), api.base_url);
+  } else {
+    ai_next_step_.clear();
+  }
+  reload_models();
+  sync_claude_agents(root_, cfg_);
+  w_.reload_config();
+  ai_wizard_open_ = false;
+  ai_wizard_dismissed_ = true;
+  start_ai_scan(false);
+}
+
+void Ui::connect_discovered_mcp(const std::string& client_id) {
+  if (root_.empty()) return;
+  auto r = llm::connect_mcp_client(root_, client_id);
+  if (!r) {
+    ai_msg_ = r.error().message;
+    ai_next_step_.clear();
+    return;
+  }
+  (void)code::write_agent_guide(root_, "AGENTS.md");
+  reload_models();
+  if (client_id == "claude") {
+    (void)code::write_agent_guide(root_, "CLAUDE.md");
+    (void)code::write_claude_agents(root_, cfg_);
+  }
+  w_.reload_config();
+  ai_msg_ = fmt::format(fmt::runtime(tr("MCP server registered in {}")), r->config_file.string());
+  ai_next_step_ = r->next_step;
+  ai_wizard_open_ = false;
+  ai_wizard_dismissed_ = true;
+  start_ai_scan(false);
+}
+
+void Ui::set_mcp_client(const std::string& client) {
+  if (root_.empty()) return;
+  auto r = core::write_config_value(root_, "agents", "client", std::optional<std::string>(client));
+  reload_models();
+  if (r && client == "claude") (void)code::write_claude_agents(root_, cfg_);
+  w_.reload_config();
+  models_msg_ = r ? fmt::format(fmt::runtime(tr("saved to {}")), (root_ / "karkas.toml").string()) : r.error().message;
+  start_ai_scan(false);
+}
+
+void Ui::set_mcp_launch(const std::string& launch, const std::string& tmpl) {
+  if (root_.empty()) return;
+  auto r = core::write_config_value(root_, "agents", "launch",
+                                    launch.empty() ? std::nullopt : std::optional<std::string>(launch));
+  if (r && launch == "custom") {
+    r = core::write_config_value(root_, "agents", "launch_template",
+                                 tmpl.empty() ? std::nullopt : std::optional<std::string>(tmpl));
+  }
+  reload_models();
+  w_.reload_config();
+  models_msg_ = r ? fmt::format(fmt::runtime(tr("saved to {}")), (root_ / "karkas.toml").string()) : r.error().message;
+  start_ai_scan(false);
+}
+
+void Ui::fetch_form_models() {
+  std::string url = api_url_;
+  if (url.empty()) {
+    api_fetch_msg_ = tr("Enter a server address first.");
+    return;
+  }
+  std::string env = api_env_[0] != '\0' ? std::string(api_env_) : std::string(api_provider_ == 0 ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY");
+  if (llm::is_local_url(url)) env.clear();
+  auto st = std::make_shared<ModelFetchState>();
+  api_fetch_ = st;
+  api_fetching_ = true;
+  api_fetch_msg_ = tr("Querying server...");
+  auto alive = alive_;
+  auto wake = wake_;
+  std::thread([st, url, env, alive, wake]() {
+    llm::CurlTransport http;
+    auto r = llm::fetch_models(url, env, http, 2000);
+    {
+      std::lock_guard lk(st->mu);
+      if (r) st->models = std::move(*r);
+      else st->error = r.error().message;
+      st->done = true;
+    }
+    if (alive && alive->load() && wake) wake();
+  }).detach();
 }
 
 std::string Ui::tier_label(const std::string& tier) const {
@@ -85,9 +292,10 @@ bool Ui::tier_combo(const char* id, const std::string& current, const char* none
     }
     ImGui::Separator();
     for (const auto& [name, t] : cfg_.models) {
-      // Mode MCP: only tiers a Claude Code subagent can run.
-      bool usable = !cfg_.mcp() || !t.claude_model().empty();
-      std::string label = tier_label(name) + (usable ? "" : std::string("  — ") + tr("not a Claude model: not in mode MCP"));
+      // Only Claude Code subagent mode restricts to Anthropic tiers (ADR 0055).
+      bool usable = !cfg_.mcp() || !cfg_.mcp_claude_only() || !t.claude_model().empty();
+      std::string label =
+          tier_label(name) + (usable ? "" : std::string("  — ") + tr("not a Claude model: switch MCP client to \"Any\""));
       ImGui::BeginDisabled(!usable);
       if (ImGui::Selectable(label.c_str(), current == name)) {
         *out = name;
@@ -170,9 +378,10 @@ void Ui::draw_model_chip(const Model& m) {
   }
   ImGui::Spacing();
   ImGui::Separator();
+  if (ImGui::Selectable(with_icon(Icon::Bolt, tr("Connect AI (auto-detect)...")).c_str())) open_ai_settings();
   if (ImGui::Selectable(with_icon(Icon::Gear, tr("All model settings...")).c_str())) {
     show_settings_ = true;
-    settings_page_ = 2;
+    settings_page_ = 3;
   }
   ImGui::PopItemWidth();
   ImGui::EndPopup();
@@ -191,20 +400,277 @@ void Ui::inspector_model(const Model& m, const std::string& block) {
   ui::muted("%s", fmt::format(fmt::runtime(tr("now: {}")), effective_model(m, block)).c_str());
 }
 
-// --- settings page -----------------------------------------------------------------------------
+// --- Settings page 2: AI auto-discovery & one-click connection (ADR 0055) -----------------------
+
+void Ui::settings_ai(const Model* /*m*/) {
+  if (root_.empty()) {
+    ui::muted("%s", tr("Open a project to connect AI."));
+    return;
+  }
+  if (!ai_scanned_once_ && !ai_scanning_) start_ai_scan(false);
+
+  ImGui::PushTextWrapPos(0);
+  ui::muted("%s", tr("Karkas works with any AI — via API (DeepSeek, OpenAI, Gemini, OpenRouter, Ollama, LM Studio, Anthropic...) "
+                     "or via MCP (Antigravity, Cursor, VS Code, Codex CLI, Gemini CLI, Claude Code...). "
+                     "API keys stay in environment variables and are never written to files."));
+  ImGui::PopTextWrapPos();
+  ImGui::Spacing();
+
+  // Project AI status + refresh button.
+  {
+    ImVec4 col = ai_health_.state == llm::AiHealth::State::Ready ? rgb(115, 201, 145) : rgb(240, 190, 60);
+    Icon ic = ai_health_.state == llm::AiHealth::State::Ready ? Icon::Check : Icon::Warning;
+    std::string st = ai_scanning_ ? std::string(tr("Scanning this computer for AI..."))
+                                  : fmt::format("{}: {}", cfg_.mcp() ? "MCP" : "API", localized_health_text(ai_health_));
+    ImGui::TextColored(col, "%s", with_icon(ic, st).c_str());
+    ImGui::SameLine();
+    ImGui::BeginDisabled(ai_scanning_);
+    if (ui::icon_button("ai_rescan", Icon::Search, tr("Scan API keys, local LLM servers and installed MCP clients"), false, tr("Refresh"))) {
+      start_ai_scan(false);
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::Checkbox(tr("Show all"), &ai_show_all_);
+  }
+
+  if (!ai_msg_.empty()) {
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextColored(rgb(115, 201, 145), "%s", with_icon(Icon::Check, ai_msg_).c_str());
+    if (!ai_next_step_.empty()) ui::muted("%s", ai_next_step_.c_str());
+    ImGui::PopTextWrapPos();
+  }
+  ImGui::Spacing();
+
+  // 1. Discovered APIs (cloud keys + local servers).
+  ImGui::SeparatorText(tr("Found on this computer — API"));
+  int shown_apis = 0;
+  if (ImGui::BeginTable("ai_apis", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH)) {
+    ImGui::TableSetupColumn(tr("Provider"), ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 11);
+    ImGui::TableSetupColumn(tr("Status"), ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn(tr("Models"), ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("##act", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 10);
+    for (const auto& a : ai_res_.apis) {
+      if (!ai_show_all_ && !a.ready && !a.installed) continue;
+      ++shown_apis;
+      ImGui::PushID(a.preset_id.c_str());
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted(a.name.c_str());
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      ImVec4 c = a.ready ? rgb(115, 201, 145) : (a.installed ? rgb(240, 190, 60) : rgb(140, 140, 140));
+      ImGui::TextColored(c, "%s", with_icon(a.ready ? Icon::Check : (a.installed ? Icon::Warning : Icon::Dot), localized_api_status(a)).c_str());
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      std::string mdls = a.default_strong == a.default_cheap
+                             ? a.default_strong
+                             : fmt::format("{} / {}", a.default_strong, a.default_cheap);
+      ui::muted("%s", mdls.c_str());
+      ImGui::TableNextColumn();
+      if (a.ready) ImGui::PushStyleColor(ImGuiCol_Button, theme::col(theme::kAccent));
+      if (ImGui::Button(with_icon(Icon::Coins, tr("Connect API")).c_str(), ImVec2(-1, 0))) {
+        connect_discovered_api(a);
+      }
+      if (a.ready) ImGui::PopStyleColor();
+      ImGui::PopID();
+    }
+    ImGui::EndTable();
+  }
+  if (shown_apis == 0) {
+    ImGui::PushTextWrapPos(0);
+    ui::muted("%s", tr("No API keys or running local servers detected. Check \"Show all\" to pick a provider manually, or add a custom endpoint in Models and API."));
+    ImGui::PopTextWrapPos();
+  }
+  ImGui::Spacing();
+
+  // 2. Discovered MCP clients.
+  ImGui::SeparatorText(tr("Found on this computer — MCP clients"));
+  int shown_clients = 0;
+  if (ImGui::BeginTable("ai_clients", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH)) {
+    ImGui::TableSetupColumn(tr("Client"), ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 13);
+    ImGui::TableSetupColumn(tr("Status"), ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("##cact", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 10);
+    for (const auto& c : ai_res_.clients) {
+      bool always = c.id == "generic";
+      if (!ai_show_all_ && !c.found && !c.connected && !always) continue;
+      ++shown_clients;
+      ImGui::PushID(c.id.c_str());
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted(c.id == "generic" ? tr("Any MCP client (.mcp.json)") : c.name.c_str());
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      if (c.connected) {
+        ImGui::TextColored(rgb(115, 201, 145), "%s", with_icon(Icon::Check, tr("connected")).c_str());
+      } else if (c.found) {
+        ImGui::TextColored(rgb(130, 190, 255), "%s", c.status.c_str());
+      } else {
+        ui::muted("%s", c.id == "generic" ? tr("standard .mcp.json") : tr("not found"));
+      }
+      ImGui::TableNextColumn();
+      if (c.found && !c.connected) ImGui::PushStyleColor(ImGuiCol_Button, theme::col(theme::kAccent));
+      const char* btn_label = c.connected ? tr("Reconnect MCP") : tr("Connect MCP");
+      if (ImGui::Button(with_icon(Icon::Agent, btn_label).c_str(), ImVec2(-1, 0))) {
+        connect_discovered_mcp(c.id);
+      }
+      if (c.found && !c.connected) ImGui::PopStyleColor();
+      ImGui::PopID();
+    }
+    ImGui::EndTable();
+  }
+  (void)shown_clients;
+  ImGui::Spacing();
+
+  // Manual MCP snippet + jump to fine-grained Models and API page.
+  if (ui::icon_button("ai_snippet_btn", Icon::Code, tr("Show standard JSON snippet for any MCP client"), ai_show_snippet_,
+                      tr("Manual MCP config"))) {
+    ai_show_snippet_ = !ai_show_snippet_;
+  }
+  ImGui::SameLine();
+  if (ui::icon_button("ai_goto_models", Icon::Sliders, tr("Configure individual tiers, custom endpoints, and per-block models"), false,
+                      tr("Advanced model settings..."))) {
+    settings_page_ = 3;
+  }
+  if (ai_show_snippet_) {
+    std::string snip = llm::generic_mcp_snippet(root_);
+    ImGui::Spacing();
+    ui::copy_button("ai_copy_snip", snip);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::col(theme::kEditorBg));
+    ImGui::BeginChild("mcp_snip", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 8), ImGuiChildFlags_Borders);
+    ImGui::TextUnformatted(snip.c_str());
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+  }
+}
+
+// --- First-run AI Setup Wizard (ADR 0055) -------------------------------------------------------
+
+void Ui::draw_ai_wizard() {
+  if (!ai_wizard_open_ || root_.empty()) return;
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f), ImGuiCond_Appearing,
+                          ImVec2(0.5f, 0.5f));
+  ImGui::SetNextWindowSize(ImVec2(std::min(vp->WorkSize.x * 0.85f, ImGui::GetFontSize() * 44), 0), ImGuiCond_Appearing);
+  ImGui::PushStyleColor(ImGuiCol_WindowBg, theme::col(theme::kSideBg));
+  ImGui::PushStyleColor(ImGuiCol_Border, theme::col(theme::kAccent));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+  bool open = ImGui::Begin((with_icon(Icon::Bolt, tr("Connect AI to this project")) + "###ai_wizard").c_str(), &ai_wizard_open_,
+                           ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize);
+  ImGui::PopStyleVar(2);
+  ImGui::PopStyleColor(2);
+  if (!ai_wizard_open_) ai_wizard_dismissed_ = true;
+  if (!open) {
+    ImGui::End();
+    return;
+  }
+  if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    ai_wizard_open_ = false;
+    ai_wizard_dismissed_ = true;
+  }
+
+  ImGui::PushTextWrapPos(0);
+  ImGui::TextColored(rgb(240, 190, 60), "%s", with_icon(Icon::Warning, localized_health_text(ai_health_)).c_str());
+  ImGui::Spacing();
+  ui::muted("%s", tr("Pick an AI detected on this computer to connect it in one click, or choose any provider/MCP client."));
+  ImGui::PopTextWrapPos();
+  ImGui::Spacing();
+
+  bool any_found = false;
+  for (const auto& a : ai_res_.apis) {
+    if (!a.ready && !a.installed) continue;
+    any_found = true;
+    ImGui::PushID(("wiz_api_" + a.preset_id).c_str());
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(a.ready ? rgb(115, 201, 145) : rgb(240, 190, 60), "%s",
+                       with_icon(a.ready ? Icon::Check : Icon::Warning, a.name).c_str());
+    ImGui::SameLine();
+    ui::muted("(%s)", localized_api_status(a).c_str());
+    ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::GetFontSize() * 10);
+    if (a.ready) ImGui::PushStyleColor(ImGuiCol_Button, theme::col(theme::kAccent));
+    if (ImGui::Button(tr("Connect API"), ImVec2(-1, 0))) connect_discovered_api(a);
+    if (a.ready) ImGui::PopStyleColor();
+    ImGui::PopID();
+  }
+  for (const auto& c : ai_res_.clients) {
+    if (!c.found || c.id == "generic") continue;
+    any_found = true;
+    ImGui::PushID(("wiz_mcp_" + c.id).c_str());
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(rgb(130, 190, 255), "%s", with_icon(Icon::Agent, c.name).c_str());
+    ImGui::SameLine();
+    ui::muted("(MCP)");
+    ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::GetFontSize() * 10);
+    if (ImGui::Button(tr("Connect MCP"), ImVec2(-1, 0))) connect_discovered_mcp(c.id);
+    ImGui::PopID();
+  }
+
+  if (!any_found) {
+    ImGui::PushTextWrapPos(0);
+    ui::muted("%s", tr("Nothing was detected automatically. Choose a provider below or generate .mcp.json for your IDE/CLI:"));
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    for (const char* pid : {"deepseek", "openai", "gemini", "openrouter", "ollama", "anthropic"}) {
+      if (auto api = llm::api_from_preset(pid)) {
+        if (ImGui::Button(api->name.c_str())) connect_discovered_api(*api);
+        ImGui::SameLine();
+      }
+    }
+    ImGui::NewLine();
+    if (ImGui::Button(with_icon(Icon::Agent, tr("Create .mcp.json (any MCP client)")).c_str())) {
+      connect_discovered_mcp("generic");
+    }
+  }
+
+  ImGui::Spacing();
+  ImGui::Separator();
+  ImGui::Spacing();
+  if (ImGui::Button(with_icon(Icon::Gear, tr("Open full AI settings")).c_str())) {
+    ai_wizard_open_ = false;
+    ai_wizard_dismissed_ = true;
+    open_ai_settings();
+  }
+  ImGui::SameLine();
+  if (ImGui::Button(tr("Later"))) {
+    ai_wizard_open_ = false;
+    ai_wizard_dismissed_ = true;
+  }
+  ImGui::End();
+}
+
+// --- Settings page 3: Models and API ------------------------------------------------------------
 
 void Ui::start_api_edit(const std::string& tier) {
   api_edit_ = tier;
+  api_live_models_.clear();
+  api_fetch_msg_.clear();
+  api_fetching_ = false;
+  api_fetch_.reset();
   const core::ModelTier* t = tier == "+" ? nullptr : cfg_.tier(tier);
   copy_to(api_name_, sizeof api_name_, tier == "+" ? "" : tier);
   copy_to(api_model_, sizeof api_model_, t ? t->model : "");
   copy_to(api_url_, sizeof api_url_, t ? t->base_url : "");
   copy_to(api_env_, sizeof api_env_, t ? t->api_key_env : "");
-  api_provider_ = t != nullptr && t->provider == "openai_compat" ? 1 : 0;
+  // Default new API to OpenAI-compatible (provider-neutral, ADR 0055).
+  api_provider_ = (t == nullptr || t->provider == "openai_compat") ? 1 : 0;
+  api_preset_idx_ = 0;
+  if (t != nullptr) {
+    const auto& presets = llm::provider_presets();
+    for (std::size_t i = 0; i < presets.size(); ++i) {
+      if (presets[i].provider == t->provider && presets[i].base_url == t->base_url) {
+        api_preset_idx_ = static_cast<int>(i + 1);
+        break;
+      }
+    }
+  }
 }
 
 void Ui::draw_api_form() {
   bool is_new = api_edit_ == "+";
+  const auto& presets = llm::provider_presets();
   ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::col(theme::kEditorBg));
   ImGui::BeginChild("api_form", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding);
   ImGui::TextUnformatted(is_new ? tr("New API") : fmt::format(fmt::runtime(tr("API \"{}\"")), api_edit_).c_str());
@@ -220,10 +686,37 @@ void Ui::draw_api_form() {
       ImGui::TableNextColumn();
       ImGui::SetNextItemWidth(-1);
     };
+
+    // Provider preset quick-fill (ADR 0055).
+    row(tr("Preset"));
+    const char* preset_preview = api_preset_idx_ == 0 ? tr("Custom") : presets[static_cast<std::size_t>(api_preset_idx_ - 1)].name.c_str();
+    if (ImGui::BeginCombo("##api_preset", preset_preview)) {
+      if (ImGui::Selectable(tr("Custom"), api_preset_idx_ == 0)) api_preset_idx_ = 0;
+      ImGui::Separator();
+      for (std::size_t i = 0; i < presets.size(); ++i) {
+        int idx = static_cast<int>(i + 1);
+        if (ImGui::Selectable(presets[i].name.c_str(), api_preset_idx_ == idx)) {
+          api_preset_idx_ = idx;
+          api_provider_ = presets[i].provider == "openai_compat" ? 1 : 0;
+          copy_to(api_url_, sizeof api_url_, presets[i].base_url);
+          copy_to(api_env_, sizeof api_env_, presets[i].api_key_env);
+          // Prefer discovered live model if available for this preset.
+          const auto* disc = ai_res_.find_api(presets[i].id);
+          std::string mdl = (disc != nullptr && !disc->default_strong.empty()) ? disc->default_strong : presets[i].strong.model;
+          copy_to(api_model_, sizeof api_model_, mdl);
+          api_live_models_ = (disc != nullptr && disc->ready && !disc->models.empty()) ? disc->models : std::vector<std::string>{};
+          api_fetch_msg_.clear();
+          if (is_new && api_name_[0] == '\0') copy_to(api_name_, sizeof api_name_, presets[i].id);
+        }
+      }
+      ImGui::EndCombo();
+    }
+
     row(tr("Name"));
     ImGui::BeginDisabled(!is_new);
-    ImGui::InputTextWithHint("##api_name", "local, deepseek, openrouter...", api_name_, sizeof api_name_);
+    ImGui::InputTextWithHint("##api_name", "strong, medium, cheap, local, deepseek...", api_name_, sizeof api_name_);
     ImGui::EndDisabled();
+
     row(tr("Provider"));
     if (ImGui::BeginCombo("##api_prov", provider_name(kProviders[api_provider_]))) {
       for (int i = 0; i < 2; i++) {
@@ -231,36 +724,73 @@ void Ui::draw_api_form() {
       }
       ImGui::EndCombo();
     }
+
+    // Collect model suggestions: live fetched > discovered > selected preset > fallback.
+    std::vector<std::string> suggestions = api_live_models_;
+    if (suggestions.empty() && api_preset_idx_ > 0) {
+      const auto& p = presets[static_cast<std::size_t>(api_preset_idx_ - 1)];
+      if (const auto* disc = ai_res_.find_api(p.id); disc != nullptr && !disc->models.empty()) {
+        suggestions = disc->models;
+      } else {
+        suggestions = p.suggested_models;
+      }
+    } else if (suggestions.empty() && api_provider_ == 0) {
+      if (const auto* anth = llm::find_provider_preset("anthropic")) suggestions = anth->suggested_models;
+    }
+
     row(tr("Model"));
-    if (api_provider_ == 0) {
+    if (!suggestions.empty()) {
       ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - 4);
-      ImGui::InputTextWithHint("##api_model", "claude-sonnet-5-5", api_model_, sizeof api_model_);
+      ImGui::InputTextWithHint("##api_model", suggestions.front().c_str(), api_model_, sizeof api_model_);
       ImGui::SameLine(0, 4);
       if (ImGui::BeginCombo("##api_models", "", ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft)) {
-        for (const char* mdl : kClaudeModels) {
-          if (ImGui::Selectable(mdl)) copy_to(api_model_, sizeof api_model_, mdl);
+        for (const auto& mdl : suggestions) {
+          if (ImGui::Selectable(mdl.c_str(), mdl == api_model_)) copy_to(api_model_, sizeof api_model_, mdl);
         }
         ImGui::EndCombo();
       }
     } else {
-      ImGui::InputTextWithHint("##api_model", "deepseek-chat, qwen3-coder...", api_model_, sizeof api_model_);
+      ImGui::InputTextWithHint("##api_model", "deepseek-chat, gpt-5, qwen3-coder...", api_model_, sizeof api_model_);
     }
+
     row(tr("Address"));
-    ImGui::InputTextWithHint("##api_url", api_provider_ == 0 ? tr("empty = https://api.anthropic.com") : "http://localhost:11434/v1",
-                             api_url_, sizeof api_url_);
+    if (api_provider_ == 1) {
+      float btn_w = ImGui::GetFontSize() * 7.5f;
+      ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - btn_w - 4);
+      ImGui::InputTextWithHint("##api_url", "http://127.0.0.1:11434/v1", api_url_, sizeof api_url_);
+      ImGui::SameLine(0, 4);
+      ImGui::BeginDisabled(api_fetching_ || api_url_[0] == '\0');
+      if (ImGui::Button(tr("Fetch models"), ImVec2(btn_w, 0))) fetch_form_models();
+      ImGui::EndDisabled();
+    } else {
+      ImGui::InputTextWithHint("##api_url", tr("empty = https://api.anthropic.com"), api_url_, sizeof api_url_);
+    }
+    if (!api_fetch_msg_.empty()) {
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::TableNextColumn();
+      ui::muted("%s", api_fetch_msg_.c_str());
+    }
+
+    bool local_srv = api_provider_ == 1 && llm::is_local_url(api_url_);
     row(tr("Key variable"));
     std::string def = api_provider_ == 0 ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
-    ImGui::InputTextWithHint("##api_env", (tr("empty = ") + def).c_str(), api_env_, sizeof api_env_);
-    std::string env = api_env_[0] != '\0' ? api_env_ : def;
-    const char* v = std::getenv(env.c_str());
+    ImGui::InputTextWithHint("##api_env", local_srv ? tr("not needed for local server") : (tr("empty = ") + def).c_str(),
+                             api_env_, sizeof api_env_);
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
     ImGui::TableNextColumn();
-    if (v != nullptr && *v != '\0') {
-      ImGui::TextColored(rgb(115, 201, 145), "%s", with_icon(Icon::Check, fmt::format(fmt::runtime(tr("{} is set")), env)).c_str());
+    if (local_srv) {
+      ImGui::TextColored(rgb(115, 201, 145), "%s", with_icon(Icon::Check, tr("Local server — no API key needed")).c_str());
     } else {
-      ImGui::TextColored(rgb(204, 167, 0), "%s",
-                         with_icon(Icon::Warning, fmt::format(fmt::runtime(tr("{} is not set in this environment")), env)).c_str());
+      std::string env = api_env_[0] != '\0' ? api_env_ : def;
+      const char* v = std::getenv(env.c_str());
+      if (v != nullptr && *v != '\0') {
+        ImGui::TextColored(rgb(115, 201, 145), "%s", with_icon(Icon::Check, fmt::format(fmt::runtime(tr("{} is set")), env)).c_str());
+      } else {
+        ImGui::TextColored(rgb(204, 167, 0), "%s",
+                           with_icon(Icon::Warning, fmt::format(fmt::runtime(tr("{} is not set in this environment")), env)).c_str());
+      }
     }
     ImGui::EndTable();
   }
@@ -285,6 +815,7 @@ void Ui::draw_api_form() {
     reload_models();
     sync_claude_agents(root_, cfg_);
     w_.reload_config();
+    start_ai_scan(false);
   }
   ImGui::PopStyleColor();
   ImGui::EndDisabled();
@@ -314,6 +845,7 @@ void Ui::draw_api_form() {
       else models_msg_ = fmt::format(fmt::runtime(tr("saved to {}")), (root_ / "karkas.toml").string());
       api_edit_.clear();
       w_.reload_config();
+      start_ai_scan(false);
     }
     ImGui::PopStyleColor();
     ImGui::EndDisabled();
@@ -338,6 +870,11 @@ void Ui::settings_models(const Model* m) {
     ImGui::TextColored(rgb(241, 76, 76), "%s", cfg_error_.c_str());
     return;
   }
+  if (ui::icon_button("goto_ai_disc", Icon::Bolt, tr("Scan this computer for API keys, local servers and MCP clients"), false,
+                      tr("Auto-detect and connect AI..."))) {
+    open_ai_settings();
+  }
+  ImGui::Spacing();
   ImGui::PushTextWrapPos(0);
   ui::muted("%s", tr("Each part of the block tree can work with its own model and API. A block's own choice beats its "
                      "level; a level beats the role. Karkas never stores keys: an API reads its key from an environment "
@@ -346,15 +883,57 @@ void Ui::settings_models(const Model* m) {
   ImGui::Spacing();
   float combo_w = ImGui::GetFontSize() * 20;
 
-  // Where the agents' model answers come from (ADR 0024).
+  // Where the agents' model answers come from (ADR 0024, ADR 0055).
   ImGui::SeparatorText(tr("Agents' model: API or MCP"));
   mode_switch("set_mode");
   ImGui::PushTextWrapPos(0);
   if (cfg_.mcp()) {
     ui::muted("%s", tr("MCP: the same agents (orchestrator, navigators, workers, testers) with the same prompts, tools and checks; "
-                       "Claude Code connected to `karkas mcp` is their model and answers every turn — its subagent karkas-<tier> for "
-                       "the tier of each level. The maps below are those of mode MCP ([mcp.levels], [mcp.blocks], [mcp.roles])."));
-    if (ui::icon_button("fit_mcp", Icon::Sliders, tr("Set the MCP models from the API ones: per level, role and block the Claude tier of the "
+                       "any connected MCP client answers their turns through kk_agent_next / kk_agent_act. "
+                       "The maps below are those of mode MCP ([mcp.levels], [mcp.blocks], [mcp.roles])."));
+    ImGui::Spacing();
+    // MCP client policy: Any vs Claude Code subagents.
+    ui::muted("%s", tr("MCP client:"));
+    ImGui::SameLine();
+    if (ImGui::RadioButton(tr("Any MCP client"), !cfg_.mcp_claude_only())) set_mcp_client("any");
+    ImGui::SameLine();
+    if (ImGui::RadioButton(tr("Claude Code (subagents)"), cfg_.mcp_claude_only())) set_mcp_client("claude");
+
+    // Optional headless auto-launcher (ADR 0029, ADR 0055).
+    ImGui::Spacing();
+    ui::muted("%s", tr("Headless auto-launch:"));
+    ImGui::SameLine();
+    const char* launch_modes[] = {"", "claude", "codex", "gemini", "custom"};
+    const char* launch_labels[] = {
+        tr("Off (external MCP client serves turns)"),
+        tr("Claude Code (claude -p)"),
+        tr("Codex CLI (experimental)"),
+        tr("Gemini CLI (experimental)"),
+        tr("Custom command template"),
+    };
+    int cur_l = 0;
+    for (int i = 0; i < 5; ++i) {
+      if (cfg_.mcp_launch == launch_modes[i]) cur_l = i;
+    }
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 20);
+    if (ImGui::BeginCombo("##mcp_launch", launch_labels[cur_l])) {
+      for (int i = 0; i < 5; ++i) {
+        if (ImGui::Selectable(launch_labels[i], cur_l == i)) {
+          set_mcp_launch(launch_modes[i], mcp_launch_tmpl_buf_);
+        }
+      }
+      ImGui::EndCombo();
+    }
+    if (cfg_.mcp_launch == "custom") {
+      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 24);
+      ImGui::InputTextWithHint("##launch_tmpl", "my-cli --mcp {mcp_config} --model {model} {prompt}", mcp_launch_tmpl_buf_,
+                               sizeof mcp_launch_tmpl_buf_);
+      ImGui::SameLine();
+      if (ImGui::Button(tr("Apply"))) set_mcp_launch("custom", mcp_launch_tmpl_buf_);
+    }
+
+    if (cfg_.mcp_claude_only() &&
+        ui::icon_button("fit_mcp", Icon::Sliders, tr("Set the MCP models from the API ones: per level, role and block the Claude tier of the "
                                                      "same strength (the weakest API tier → cheap, the strongest → strong)"),
                         false, tr("Fit to the API models"))) {
       fit_mcp_models();
@@ -368,7 +947,9 @@ void Ui::settings_models(const Model* m) {
 
   // APIs ([models.*])
   ImGui::SeparatorText(tr("APIs and models"));
-  if (ImGui::BeginTable("apis", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH)) {
+  if (cfg_.models.empty()) {
+    ui::muted("%s", tr("No model tiers configured yet. Use \"Auto-detect and connect AI...\" above or click \"Add API\" below."));
+  } else if (ImGui::BeginTable("apis", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH)) {
     ImGui::TableSetupColumn(tr("Name"));
     ImGui::TableSetupColumn(tr("Provider"));
     ImGui::TableSetupColumn(tr("Model"));
@@ -389,9 +970,13 @@ void Ui::settings_models(const Model* m) {
         ui::muted("@ %s", t.base_url.c_str());
       }
       ImGui::TableNextColumn();
-      const char* v = std::getenv(t.key_env().c_str());
-      bool set = v != nullptr && *v != '\0';
-      ImGui::TextColored(set ? rgb(115, 201, 145) : rgb(204, 167, 0), "%s", with_icon(set ? Icon::Check : Icon::Warning, t.key_env()).c_str());
+      if (t.provider == "openai_compat" && llm::is_local_url(t.base_url)) {
+        ImGui::TextColored(rgb(115, 201, 145), "%s", with_icon(Icon::Check, tr("local (no key)")).c_str());
+      } else {
+        const char* v = std::getenv(t.key_env().c_str());
+        bool set = v != nullptr && *v != '\0';
+        ImGui::TextColored(set ? rgb(115, 201, 145) : rgb(204, 167, 0), "%s", with_icon(set ? Icon::Check : Icon::Warning, t.key_env()).c_str());
+      }
     }
     ImGui::EndTable();
   }
