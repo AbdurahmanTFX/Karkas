@@ -19,22 +19,21 @@ TEST_CASE("init: project ids from folder names") {
   CHECK(code::project_id_from("") == "");
 }
 
-TEST_CASE("init: a new folder gets the project frame (lang auto by default, --lang cpp for C++)") {
+TEST_CASE("init: a new folder gets the project frame (lang auto by default, --lang cpp for C++, provider-neutral)") {
   test::TempDir tmp;
   auto root = tmp.path() / "My Game";
-  auto r = code::init_project(root, "a tiny arcade game", code::ProjectKind::Auto, "cpp");
+  auto r = code::init_project(root, "a tiny arcade game", code::ProjectKind::Auto, "cpp", code::InitOptions{.write_claude = false});
   REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
   CHECK(r->name == "my_game");
   CHECK_FALSE(r->existing_code);
-  REQUIRE(r->written.size() >= 5);
-  CHECK(std::vector<std::string>(r->written.begin(), r->written.begin() + 5) ==
-        std::vector<std::string>{"project.ksl", "karkas.toml", "cmake/user.cmake", ".gitignore", "CLAUDE.md"});
-  // Subagents of the default tiers (more if the user's config adds Claude tiers).
-  for (const char* tier : {"strong", "medium", "cheap"}) {
-    auto f = std::string(".claude/agents/karkas-") + tier + ".md";
-    CHECK_MESSAGE(std::ranges::find(r->written, f) != r->written.end(), f);
-  }
-  CHECK(core::contains(test::read(root / "CLAUDE.md"), "kk_propose_change"));
+  CHECK(r->written == std::vector<std::string>{"project.ksl", "karkas.toml", "cmake/user.cmake", ".gitignore", "AGENTS.md"});
+  CHECK(core::contains(test::read(root / "AGENTS.md"), "kk_propose_change"));
+  // Without Claude Code, CLAUDE.md and .claude/agents/ are not created, and karkas.toml has no hardcoded Claude tiers.
+  CHECK_FALSE(fs::exists(root / "CLAUDE.md"));
+  CHECK_FALSE(fs::exists(root / ".claude"));
+  auto toml_text = test::read(root / "karkas.toml");
+  CHECK_FALSE(core::contains(toml_text, "\n[models.strong]"));
+  CHECK(core::contains(toml_text, "# --- Models"));
   CHECK(fs::is_directory(root / "blocks"));
   CHECK(fs::is_directory(root / ".karkas"));
   auto s = core::load_schema(root);
@@ -45,6 +44,14 @@ TEST_CASE("init: a new folder gets the project frame (lang auto by default, --la
   CHECK(core::load_config(root));
   // A second init in the same folder is refused.
   CHECK_FALSE(code::init_project(root));
+
+  // When Claude Code is explicitly requested, both AGENTS.md and CLAUDE.md are written.
+  auto cl_root = tmp.path() / "claude_proj";
+  auto clr = code::init_project(cl_root, "demo", code::ProjectKind::Auto, "cpp", code::InitOptions{.write_claude = true});
+  REQUIRE_MESSAGE(clr, (clr ? "" : clr.error().str()));
+  CHECK(fs::exists(cl_root / "AGENTS.md"));
+  CHECK(fs::exists(cl_root / "CLAUDE.md"));
+  CHECK(core::contains(test::read(cl_root / "CLAUDE.md"), "kk_propose_change"));
 
   // Empty folder without --lang defaults to `lang auto` with no C++ boilerplate (MLANG-02).
   auto auto_root = tmp.path() / "web_site";
@@ -82,24 +89,29 @@ TEST_CASE("init: a folder with code keeps its standard and gets no rules") {
   CHECK(test::read(root / "src/main.cpp") == "int main() { return 0; }\n");
 }
 
-TEST_CASE("init: the agent guide is a managed block of CLAUDE.md") {
+TEST_CASE("init: the agent guide is a managed block of AGENTS.md (and CLAUDE.md when requested)") {
   test::TempDir tmp;
   auto root = tmp.path();
-  test::write(root / "CLAUDE.md", "# My notes\nbuild with make\n");
+  test::write(root / "AGENTS.md", "# My notes\nbuild with make\n");
   auto a = code::write_agent_guide(root);
   REQUIRE(a);
   CHECK(*a == "updated");
-  auto text = test::read(root / "CLAUDE.md");
+  auto text = test::read(root / "AGENTS.md");
   CHECK(text.starts_with("# My notes\nbuild with make\n\n<!-- karkas:begin"));
   CHECK(core::contains(text, "Schema first"));
   CHECK(text.ends_with("<!-- karkas:end -->\n"));
   // Again: nothing changes; an edited block is replaced, the user's text stays.
   CHECK(*code::write_agent_guide(root) == "unchanged");
   auto edited = core::replace_all(text, "Schema first", "old text");
-  test::write(root / "CLAUDE.md", edited + "## After\nmore notes\n");
+  test::write(root / "AGENTS.md", edited + "## After\nmore notes\n");
   CHECK(*code::write_agent_guide(root) == "updated");
-  auto again = test::read(root / "CLAUDE.md");
+  auto again = test::read(root / "AGENTS.md");
   CHECK(again == text + "## After\nmore notes\n");
+  // Explicit CLAUDE.md target works identically.
+  auto ca = code::write_agent_guide(root, "CLAUDE.md");
+  REQUIRE(ca);
+  CHECK(*ca == "created");
+  CHECK(core::contains(test::read(root / "CLAUDE.md"), "Schema first"));
 }
 
 TEST_CASE("init: Claude Code subagents follow the model tiers (ADR 0013)") {

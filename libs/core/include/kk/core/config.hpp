@@ -1,7 +1,7 @@
 #pragma once
 // karkas.toml (appendix E). Search order: <project>/karkas.toml, then
 // ~/.config/karkas/config.toml; values from the project file take precedence.
-// The API key is never read from files: only ANTHROPIC_API_KEY (6.5).
+// API keys are never stored in files: only environment variable names (ADR 0011, ADR 0055).
 #include <filesystem>
 #include <map>
 #include <optional>

@@ -162,7 +162,9 @@ AutoRegister reg_ai([](CLI::App& cli, App& app) {
     auto r = llm::connect_mcp_client(root, client_id);
     if (!r) die(r.error().str());
     std::cout << r->summary << "\n";
+    (void)code::write_agent_guide(root, "AGENTS.md");
     if (client_id == "claude") {
+      (void)code::write_agent_guide(root, "CLAUDE.md");
       if (auto cfg = core::load_config(root)) {
         if (auto g = code::write_claude_agents(root, *cfg); g && !g->written.empty()) {
           std::cout << "wrote Claude Code subagents: " << core::join(g->written, ", ") << "\n";

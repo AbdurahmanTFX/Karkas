@@ -14,6 +14,7 @@
 #include "kk/agents/changes.hpp"
 #include "kk/agents/engine.hpp"
 #include "kk/code/init.hpp"
+#include "kk/llm/discover.hpp"
 #include "kk/index/state.hpp"
 #include "kk/agents/testing.hpp"
 #include "kk/core/paths.hpp"
@@ -134,13 +135,18 @@ int approvals_between(const ApprovalMark& a, const ApprovalMark& b) {
 // Method B: the Karkas frame, the guide, the subagents of the tiers and the MCP config.
 kk::VoidResult prepare_method_b(const fs::path& dir, const BenchOptions& o) {
   if (o.scenario == "s1") {
-    auto init = code::init_project(dir, "CLI audio pipeline wavkit exactly as specified in spec.md", code::ProjectKind::Code, "cpp");
+    auto init = code::init_project(dir, "CLI audio pipeline wavkit exactly as specified in spec.md", code::ProjectKind::Code, "cpp",
+                                   code::InitOptions{.write_claude = true});
     if (!init) return std::unexpected(init.error());
-  } else if (auto g = code::write_agent_guide(dir); !g) {
+    if (auto anth = llm::api_from_preset("anthropic")) {
+      if (auto r = llm::apply_api_preset(dir, *anth); !r) return std::unexpected(r.error());
+    }
+  } else if (auto g = code::write_agent_guide(dir, "CLAUDE.md"); !g) {
     return std::unexpected(g.error());
   }
   auto pcfg = core::load_config(dir);
   if (!pcfg) return std::unexpected(pcfg.error());
+  if (auto wa = code::write_claude_agents(dir, *pcfg); !wa) return std::unexpected(wa.error());
   auto agents = code::claude_agents_json(*pcfg);
   if (!agents) return std::unexpected(agents.error());
   if (auto w = core::write_file(dir / ".bench-agents.json", *agents); !w) return w;

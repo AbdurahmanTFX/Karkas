@@ -17,6 +17,7 @@
 #include "kk/code/notes.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
+#include "kk/llm/discover.hpp"
 
 namespace fs = std::filesystem;
 
@@ -270,6 +271,14 @@ std::optional<fs::path> ProjectPicker::draw_create(bool* open, bool welcome) {
     if (!r) {
       create_error_ = r.error().message;
     } else {
+      // Populate [models.*] automatically from any ready API key or local server (docs/adr/0055).
+      auto disc = llm::discover({.project_root = target, .probe_local = true, .probe_timeout_ms = 200});
+      if (const auto* best = disc.best_api()) {
+        (void)llm::apply_api_preset(target, *best);
+        if (!r->notes && disc.has_claude_code()) {
+          if (auto cfg = core::load_config(target)) (void)code::write_claude_agents(target, *cfg);
+        }
+      }
       if (r->existing_code && code_here && import_code_) {
         // Same as `karkas import`: a change to review, files stay in place.
         auto plan = code::plan_import(target, {});
