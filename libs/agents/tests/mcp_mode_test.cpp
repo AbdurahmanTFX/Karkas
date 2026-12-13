@@ -638,3 +638,33 @@ TEST_CASE("mcp mode: generalized RunLauncher supports custom template, codex and
   CHECK(gm[4] == "-m");
   CHECK(gm[5] == "gemini-2.5-pro");
 }
+
+TEST_CASE("mcp mode: a level pinned to a provider=mcp tier runs through MCP even when [agents] mode is api (ADR 0055)") {
+  test::FixtureCopy p{"wavkit"};
+  test::FakeTests tests;
+  core::Config cfg;
+  cfg.agents_mode = "api";
+  cfg.models["mcp_agy"] = {"mcp", "Antigravity", "", "", "auto", "", "agy"};
+  cfg.api_maps.levels[0] = "mcp_agy";
+  core::activate_mode(cfg);
+  cfg.mcp_wait_s = 30;
+  agents::EngineOptions o;
+  o.tests = &tests;
+  auto e = agents::Engine::create(p.path(), cfg, o);
+  REQUIRE_MESSAGE(e, (e ? "" : e.error().str()));
+
+  std::string seen_turn;
+  std::thread client([&] {
+    agents::McpTurns turns(p.path());
+    seen_turn = turns.next("", 20, false);
+    auto sp = seen_turn.find(' ');
+    auto sp2 = seen_turn.find(' ', sp + 1);
+    std::string id = seen_turn.substr(sp + 1, sp2 - sp - 1);
+    (void)turns.act(id, "done", R"([{"name":"escalate","input":{"note":"level 0 served via per-tier MCP"}}])", 10);
+  });
+  auto r = (*e)->task("add a compressor");
+  client.join();
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(core::contains(seen_turn, "tier mcp_agy → Antigravity (any MCP client)"));
+  CHECK(core::contains(test::read(p / ".karkas/tickets/T-0001.ksl"), "level 0 served via per-tier MCP"));
+}

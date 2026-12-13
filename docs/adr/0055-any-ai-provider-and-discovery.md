@@ -46,7 +46,10 @@ only Claude defaults and had to edit `karkas.toml` and MCP client configs by han
     `karkas init` auto-populates `[models.*]` from the best detected API (or honours `--ai <id|mcp:client|none>`).
   - `karkas mode [api|mcp] [--client any|claude] [--fit]` exposes the MCP client policy.
 
-- **MCP mode open to any client & generalized launcher:**
+- **MCP mode open to any client, per-level API + MCP mixing, & generalized launcher:**
+  - `[models.<tier>]` supports `provider = "mcp"` (with optional `client = "<id>"`), allowing users to
+    assign MCP clients (Antigravity, Cursor, VS Code, Codex, Claude Code...) to specific levels, blocks,
+    or roles alongside API tiers (`anthropic` / `openai_compat`) in the same project.
   - `[agents] client = "any" | "claude"` (default `"any"`). Under `"any"`, MCP turns are served by any
     connected client without requiring Claude tiers or even `[models.*]` entries in `karkas.toml`; tier names
     act as hints and `metrics::is_local_provider` treats unpriced `mcp` runs as `$0.00` while preserving
@@ -56,14 +59,20 @@ only Claude defaults and had to edit `karkas.toml` and MCP client configs by han
     (tokenized without shell interpretation).
 
 - **GUI (`apps/gui`):**
-  - New **Settings -> AI** page (and **Karkas -> Connect AI...**) runs discovery on a background thread
-    (preserving the invariant that the UI thread never blocks on network), displays detected APIs and MCP
-    clients with one-click **Connect API** / **Connect MCP** buttons, and offers a copyable `.mcp.json` snippet.
-  - A **First-Run AI Setup Wizard** opens automatically when a project has no usable AI configuration.
-  - The API form adds a **Preset** selector, live **Fetch models** querying on a background thread, model
-    dropdowns for all providers, and recognizes localhost URLs as needing no API key.
-  - The status bar displays AI health warnings (`AI: not configured`, missing key, local offline) and links
-    directly to AI setup. All new strings have Russian translations (`i18n_ai.inc`).
+  - All AI configuration is consolidated exclusively inside **Settings -> AI** (4 clean Settings categories:
+    Appearance, Schema, AI, Help; no floating setup popups or duplicate AI controls on the schema toolbar,
+    inspector, main menu, or chat header).
+  - **Settings -> AI** is organized into three tabs:
+    1. **Connections**: background auto-discovery of API keys, local LLM servers, and MCP clients (the UI
+       thread never blocks on network), with one-click default setup and `+ Add` to keep multiple API/MCP
+       entries side-by-side, plus a unified Connected AIs table and editor supporting Anthropic,
+       OpenAI-compatible presets with live **Fetch models**, and MCP clients.
+    2. **By levels & blocks**: assign any connected AI (`[API]` or `[MCP]`) per tree level, block (with
+       inline block picker), or agent role — mixing API and MCP across levels freely.
+    3. **MCP & launch**: per-tier vs global MCP routing mode, MCP client policy, headless auto-launch, and
+       copyable `.mcp.json` snippet.
+  - The status bar shows a read-only AI status chip (`API`, `API + MCP`, `MCP`, or health warning) that
+    opens **Settings -> AI** on click. All new strings have Russian translations (`i18n_ai.inc`).
 
 ## Consequences
 

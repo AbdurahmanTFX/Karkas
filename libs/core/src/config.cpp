@@ -20,8 +20,17 @@ const ModelTier* Config::tier(std::string_view name) const {
 }
 
 std::string ModelTier::key_env() const {
+  if (provider == "mcp") return {};
   if (!api_key_env.empty()) return api_key_env;
   return provider == "openai_compat" ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY";
+}
+
+bool Config::has_mcp_tier() const {
+  if (mcp()) return true;
+  for (const auto& [_, t] : models) {
+    if (t.is_mcp()) return true;
+  }
+  return false;
 }
 
 std::string ModelTier::claude_model() const { return provider == "anthropic" ? model : std::string(); }
@@ -207,6 +216,7 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
       if (auto v = (*m)["effort"].value<std::string>()) tier.effort = *v;
       if (auto v = (*m)["fallbacks"].value<std::string>()) tier.fallbacks = *v;
       if (auto v = (*m)["api_key_env"].value<std::string>()) tier.api_key_env = *v;
+      if (auto v = (*m)["client"].value<std::string>()) tier.mcp_client = *v;
     }
   }
   // The model maps: [roles] [levels] [blocks] [routing] escalate for the "api" mode, the same

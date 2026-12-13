@@ -656,4 +656,40 @@ TEST_CASE("discover: check_ai_health reports NoModels, MissingKey, LocalUnreacha
 
   http.responses["http://127.0.0.1:11434/api/tags"] = {200, {}, R"({"models":[{"name":"qwen3-coder"}]})"};
   CHECK(llm::check_ai_health(local, opts).state == llm::AiHealth::State::Ready);
+
+  // Per-tier MCP entry (provider = "mcp") is selectable alongside API tiers and requires no API key.
+  core::Config mixed;
+  mixed.models["mcp_agy"] = {"mcp", "Antigravity", "", "", "auto", "", "agy"};
+  mixed.levels[0] = "mcp_agy";
+  CHECK(mixed.has_mcp_tier());
+  CHECK(mixed.tier("mcp_agy")->key_env().empty());
+  CHECK(llm::check_ai_health(mixed, opts).state == llm::AiHealth::State::Ready);
+}
+
+TEST_CASE("discover: add_api_tier and connect_mcp_client(switch_mode=false) allow mixing API and MCP per level") {
+  test::TempDir tmp{"mix_levels"};
+  auto home = tmp.path() / "home";
+  auto proj = tmp.path() / "proj";
+  std::filesystem::create_directories(proj);
+  test::write(proj / "karkas.toml", "[project]\nlang = \"cpp\"\n[agents]\nmode = \"api\"\n");
+
+  auto ds = llm::api_from_preset("deepseek");
+  REQUIRE(ds);
+  REQUIRE(llm::add_api_tier(proj, "deepseek", *ds));
+
+  llm::DiscoverOptions env;
+  env.home = home;
+  env.find_exe = [](const std::string& n) { return n == "karkas" ? "/usr/local/bin/karkas" : ""; };
+  auto mc = llm::connect_mcp_client(proj, "agy", env, false);
+  REQUIRE_MESSAGE(mc, (mc ? "" : mc.error().str()));
+  CHECK(mc->tier_name == "mcp_agy");
+
+  auto cfg = core::load_config(proj);
+  REQUIRE(cfg);
+  CHECK(cfg->agents_mode == "api");  // kept per-tier mode
+  REQUIRE(cfg->tier("deepseek") != nullptr);
+  CHECK(cfg->tier("deepseek")->provider == "openai_compat");
+  REQUIRE(cfg->tier("mcp_agy") != nullptr);
+  CHECK(cfg->tier("mcp_agy")->is_mcp());
+  CHECK(cfg->tier("mcp_agy")->mcp_client == "agy");
 }

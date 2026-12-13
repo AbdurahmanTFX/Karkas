@@ -107,7 +107,6 @@ bool Ui::draw(const std::shared_ptr<const Model>& mp, bool first_frame) {
       }
     }
     draw_settings_window(m);
-    draw_ai_wizard();
     draw_chat_window(m);
     order_windows();
     return true;
@@ -140,7 +139,6 @@ bool Ui::draw(const std::shared_ptr<const Model>& mp, bool first_frame) {
   if (settings_.show_inspector) draw_inspector(*m);
   draw_bottom(*m);
   draw_settings_window(m);
-  draw_ai_wizard();
   draw_chat_window(m);
   draw_dialogs(*m);
   if (notes_) draw_note_dialogs(*m);
@@ -496,12 +494,11 @@ void Ui::set_project_root(std::filesystem::path root) {
   notes_ = is_notes_project_dir(root_);
   set_notes_kinds(notes_);
   reload_models();
-  ai_wizard_dismissed_ = false;
-  ai_wizard_open_ = false;
   ai_scanned_once_ = false;
+  ai_extra_levels_ = 0;
   ai_msg_.clear();
   ai_next_step_.clear();
-  start_ai_scan(true);
+  start_ai_scan();
   cleared_ = load_cleared(root_);
   chat_ = std::make_unique<Chat>(root_, find_karkas_cli(), wake_);
   chat_->set_notes(notes_);  // a message is a request to the notes assistant (ADR 0039)
@@ -577,7 +574,6 @@ void Ui::draw_menu(const Model* m) {
     }
     if (ImGui::MenuItem(with_icon(Icon::Folder, tr("Show project folder")).c_str())) w_.open_folder("");
     ImGui::Separator();
-    if (ImGui::MenuItem(with_icon(Icon::Bolt, tr("Connect AI...")).c_str())) open_ai_settings();
     if (ImGui::MenuItem(with_icon(Icon::Gear, tr("Settings...")).c_str(), "Ctrl+,")) show_settings_ = true;
     ImGui::Separator();
     if (ImGui::MenuItem(with_icon(Icon::Close, tr("Quit")).c_str())) quit_ = true;
@@ -729,7 +725,7 @@ void Ui::draw_status_bar(const Model* m) {
       if (status_item("st_problems", probs, errors > 0 ? rgb(241, 120, 120) : text, tr("Drift: errors and warnings"))) {
         bottom_select_ = "drift";
       }
-      // AI mode and health indicator (ADR 0024, ADR 0055).
+      // Read-only AI status indicator (all AI configuration lives inside Settings -> AI, ADR 0055).
       {
         bool unhealthy = ai_scanned_once_ && ai_health_.state != llm::AiHealth::State::Ready;
         if (unhealthy) {
@@ -744,22 +740,20 @@ void Ui::draw_status_bar(const Model* m) {
             label = tr("MCP: launcher not found");
           }
           if (status_item("st_mode", with_icon(Icon::Warning, label), rgb(240, 190, 60),
-                          tr("AI is not ready for this project. Click to open AI setup."))) {
+                          tr("AI is not ready for this project. Click to open Settings -> AI."))) {
             open_ai_settings();
           }
         } else {
-          std::string mode = cfg_.mcp() ? "MCP" : "API";
-          std::size_t waiting = cfg_.mcp() ? mcp_waiting().size() : 0;
+          bool uses_mcp = cfg_.has_mcp_tier();
+          std::string mode = cfg_.mcp() ? "MCP" : (uses_mcp ? "API + MCP" : "API");
+          std::size_t waiting = uses_mcp ? mcp_waiting().size() : 0;
           std::string label = waiting > 0 ? fmt::format("{} · {} {}", mode, waiting, tr("waiting")) : mode;
           float a = static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0));
-          if (status_item("st_mode", with_icon(cfg_.mcp() ? Icon::Agent : Icon::Coins, label),
+          if (status_item("st_mode", with_icon(uses_mcp ? Icon::Agent : Icon::Coins, label),
                           waiting > 0 ? rgb(240, 200, 30, a) : text,
-                          cfg_.mcp() ? tr("Agents' model: a connected MCP client answers their turns. Click: chat; right-click: AI setup")
-                                     : tr("Agents' model: the APIs of karkas.toml. Click: chat; right-click: AI setup"))) {
-            show_chat_ = true;
-            chat_window_focus_ = true;
+                          tr("AI status (click to open Settings -> AI)"))) {
+            open_ai_settings();
           }
-          if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) open_ai_settings();
         }
       }
       if (!m->active.empty()) {
@@ -1340,8 +1334,7 @@ void Ui::draw_settings_window(const Model* m) {
     Icon icon;
     const char* name;
   };
-  const Page pages[] = {{Icon::Eye, "Appearance"}, {Icon::Schema, "Schema"}, {Icon::Bolt, "AI"},
-                        {Icon::Agent, "Models and API"}, {Icon::Info, "Help"}};
+  const Page pages[] = {{Icon::Eye, "Appearance"}, {Icon::Schema, "Schema"}, {Icon::Agent, "AI"}, {Icon::Info, "Help"}};
   if (settings_page_ < 0 || settings_page_ >= static_cast<int>(std::size(pages))) settings_page_ = 0;
   float list_w = ImGui::GetFontSize() * 13;
   ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::col(theme::kActivityBg));
@@ -1418,11 +1411,8 @@ void Ui::draw_settings_window(const Model* m) {
       }
       break;
     }
-    case 2:  // AI (auto-discovery and one-click API / MCP connection, ADR 0055)
+    case 2:  // AI (all AI connections, per-level/block/role selection, and MCP settings, ADR 0055)
       settings_ai(m);
-      break;
-    case 3:  // Models and API
-      settings_models(m);
       break;
     default: {  // Help
       ImGui::PushTextWrapPos(0);
@@ -1612,11 +1602,6 @@ void Ui::draw_schema_toolbar(const Model& m) {
     ImGui::SameLine(0, 4);
     if (ui::icon_button("tb_clear", Icon::Close, tr("Clear"))) pinned_.clear();
   }
-  ImGui::SameLine(0, 4);
-  ui::tool_fit(8);
-  ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
-  ImGui::SameLine(0, 4);
-  draw_model_chip(m);
   if (!path_error_.empty()) {
     ImGui::SameLine(0, 12);
     ui::tool_fit(ImGui::CalcTextSize(path_error_.c_str()).x);
@@ -2095,7 +2080,6 @@ void Ui::draw_inspector(const Model& m) {
   }
   ImGui::Spacing();
   ImGui::BeginChild("insp", ImVec2(0, 0), ImGuiChildFlags_None);
-  inspector_model(m, b->id);
   if (ui::section((std::string(tr("CARD (KSL)")) + "###card").c_str())) inspector_card(m, *b);
   auto ports = m.snap->ports_of(b->id);
   if (!ports.empty() && ui::section(fmt::format("{} ({})###ports", tr("PORTS"), ports.size()).c_str())) {

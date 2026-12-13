@@ -122,19 +122,27 @@ kk::Result<std::string> apply_api_preset(const std::filesystem::path& project_ro
                                          const std::string& strong_model = {}, const std::string& medium_model = {},
                                          const std::string& cheap_model = {});
 
+// Adds or updates a single named API tier [models.<tier_name>] in <project_root>/karkas.toml without
+// touching other tiers or [agents] mode (so multiple API and MCP providers can be combined per level).
+kk::Result<std::string> add_api_tier(const std::filesystem::path& project_root, const std::string& tier_name,
+                                     const DiscoveredApi& api, const std::string& model = {});
+
 // Builds an API preset entry from the catalog (for manual `karkas ai use <id>` even when env key is not yet set).
 std::optional<DiscoveredApi> api_from_preset(std::string_view preset_id);
 
 struct McpConnectResult {
   std::filesystem::path config_file;
+  std::string tier_name;  // [models.<tier_name>] created (e.g. "mcp_agy")
   std::string summary;
   std::string next_step;
 };
 
 // Registers `karkas mcp --project <project_root>` in `client_id`'s configuration file (merging existing entries)
-// and sets [agents] mode = "mcp" and [agents] client in <project_root>/karkas.toml.
+// and creates a selectable [models.mcp_<client_id>] tier (provider = "mcp").
+// When `switch_mode` is true, also switches [agents] mode = "mcp" and [agents] client; when false, leaves
+// [agents] mode as-is so the MCP tier can be assigned to specific levels/blocks alongside API tiers.
 kk::Result<McpConnectResult> connect_mcp_client(const std::filesystem::path& project_root, std::string_view client_id,
-                                                const DiscoverOptions& env = {});
+                                                const DiscoverOptions& env = {}, bool switch_mode = true);
 
 // Returns a ready-to-paste generic MCP JSON snippet for <project_root>.
 std::string generic_mcp_snippet(const std::filesystem::path& project_root,

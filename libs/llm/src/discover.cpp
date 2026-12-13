@@ -916,74 +916,132 @@ kk::Result<std::string> apply_api_preset(const fs::path& project_root, const Dis
   return fmt::format("configured {} ({} / {} / {}) in {}", api.name, m_strong, m_medium, m_cheap, toml_path.string());
 }
 
+kk::Result<std::string> add_api_tier(const fs::path& project_root, const std::string& tier_name, const DiscoveredApi& api,
+                                     const std::string& model) {
+  if (tier_name.empty()) return kk::fail("config", "tier name is required");
+  std::string mdl = !model.empty() ? model : api.default_strong;
+  if (mdl.empty()) return kk::fail("config", fmt::format("preset '{}' has no model name; specify a model", api.preset_id));
+
+  fs::path toml_path = project_root / "karkas.toml";
+  std::string text;
+  if (fs::exists(toml_path)) {
+    auto r = core::read_file(toml_path);
+    if (!r) return std::unexpected(r.error());
+    text = *r;
+  }
+  auto set_val = [&](std::string_view sec, std::string_view key, const std::optional<std::string>& val) -> kk::VoidResult {
+    auto r = core::set_config_value(text, sec, key, val);
+    if (!r) return std::unexpected(r.error());
+    text = std::move(*r);
+    return {};
+  };
+  auto opt_nonempty = [](const std::string& s) -> std::optional<std::string> {
+    return s.empty() ? std::nullopt : std::optional<std::string>(s);
+  };
+  std::string sec = "models." + tier_name;
+  if (auto r = set_val(sec, "provider", api.provider); !r) return std::unexpected(r.error());
+  if (auto r = set_val(sec, "model", mdl); !r) return std::unexpected(r.error());
+  if (auto r = set_val(sec, "base_url", opt_nonempty(api.base_url)); !r) return std::unexpected(r.error());
+  std::string def_env = api.provider == "openai_compat" ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY";
+  std::optional<std::string> env_opt =
+      (!api.api_key_env.empty() && api.api_key_env != def_env) ? std::optional<std::string>(api.api_key_env) : std::nullopt;
+  if (auto r = set_val(sec, "api_key_env", env_opt); !r) return std::unexpected(r.error());
+  if (auto r = set_val(sec, "client", std::nullopt); !r) return std::unexpected(r.error());
+
+  if (const auto* preset = find_provider_preset(api.preset_id); preset != nullptr && !preset->local) {
+    for (const auto& pt : {preset->strong, preset->medium, preset->cheap}) {
+      if (pt.model == mdl) {
+        text = upsert_price(text, pt.model, pt);
+        break;
+      }
+    }
+  }
+  core::Config probe;
+  if (auto r = core::apply_config_text(probe, text, toml_path.string()); !r) return std::unexpected(r.error());
+  if (auto r = core::write_file(toml_path, text); !r) return std::unexpected(r.error());
+  return fmt::format("added [models.{}] ({}: {}) in {}", tier_name, api.name, mdl, toml_path.string());
+}
+
 std::string generic_mcp_snippet(const fs::path& project_root, const std::function<std::string(const std::string&)>& find_exe) {
   std::string kbin = karkas_cli_path(find_exe);
   json j = {{"mcpServers", {{"karkas", {{"command", kbin}, {"args", {"--project", project_root.string(), "mcp"}}}}}}};
   return j.dump(2) + "\n";
 }
 
-kk::Result<McpConnectResult> connect_mcp_client(const fs::path& project_root, std::string_view client_id, const DiscoverOptions& env) {
+kk::Result<McpConnectResult> connect_mcp_client(const fs::path& project_root, std::string_view client_id, const DiscoverOptions& env,
+                                                bool switch_mode) {
   if (project_root.empty()) return kk::fail("mcp", "no project directory specified");
   const fs::path root = core::normalize(project_root);
   const fs::path home = home_of(env);
   const std::string kbin = karkas_cli_path(env.find_exe);
 
   McpConnectResult out;
+  std::string client_label;
   json stdio_entry = {{"type", "stdio"}, {"command", kbin}, {"args", {"--project", root.string(), "mcp"}}};
   json simple_entry = {{"command", kbin}, {"args", {"--project", root.string(), "mcp"}}};
 
   if (client_id == "claude") {
+    client_label = "Claude Code";
     out.config_file = root / ".mcp.json";
     if (auto r = merge_json_mcp_entry(out.config_file, "mcpServers", stdio_entry); !r) return std::unexpected(r.error());
     out.summary = fmt::format("Registered Karkas MCP server for Claude Code in {}", out.config_file.string());
     out.next_step = "Open Claude Code in this project and approve the karkas MCP server, then say: \"serve the karkas agents\" "
                     "(or set [agents] launch = \"claude\" for automatic headless sessions).";
   } else if (client_id == "agy") {
+    client_label = "Antigravity";
     out.config_file = home / ".gemini" / "config" / "mcp_config.json";
     if (auto r = merge_json_mcp_entry(out.config_file, "mcpServers", simple_entry); !r) return std::unexpected(r.error());
     out.summary = fmt::format("Registered Karkas MCP server for Antigravity in {}", out.config_file.string());
     out.next_step = "Restart or reload Antigravity so it picks up the karkas MCP server, then ask it to serve Karkas agents "
                     "(kk_agent_next / kk_agent_act).";
   } else if (client_id == "cursor") {
+    client_label = "Cursor";
     out.config_file = root / ".cursor" / "mcp.json";
     if (auto r = merge_json_mcp_entry(out.config_file, "mcpServers", simple_entry); !r) return std::unexpected(r.error());
     out.summary = fmt::format("Registered Karkas MCP server for Cursor in {}", out.config_file.string());
     out.next_step = "Open this project in Cursor, enable the karkas MCP server in Cursor Settings -> MCP, then ask the agent to "
                     "serve Karkas turns (kk_agent_next / kk_agent_act).";
   } else if (client_id == "windsurf") {
+    client_label = "Windsurf";
     out.config_file = home / ".codeium" / "windsurf" / "mcp_config.json";
     if (auto r = merge_json_mcp_entry(out.config_file, "mcpServers", simple_entry); !r) return std::unexpected(r.error());
     out.summary = fmt::format("Registered Karkas MCP server for Windsurf in {}", out.config_file.string());
     out.next_step = "Refresh MCP servers in Windsurf, then ask Cascade to serve Karkas turns (kk_agent_next / kk_agent_act).";
   } else if (client_id == "vscode") {
+    client_label = "VS Code";
     out.config_file = root / ".vscode" / "mcp.json";
     if (auto r = merge_json_mcp_entry(out.config_file, "servers", stdio_entry); !r) return std::unexpected(r.error());
     out.summary = fmt::format("Registered Karkas MCP server for VS Code in {}", out.config_file.string());
     out.next_step = "Open this project in VS Code (Agent mode), start the karkas server from .vscode/mcp.json, then ask Copilot "
                     "to serve Karkas turns (kk_agent_next / kk_agent_act).";
   } else if (client_id == "gemini") {
+    client_label = "Gemini CLI";
     out.config_file = root / ".gemini" / "settings.json";
     if (auto r = merge_json_mcp_entry(out.config_file, "mcpServers", simple_entry); !r) return std::unexpected(r.error());
     out.summary = fmt::format("Registered Karkas MCP server for Gemini CLI in {}", out.config_file.string());
     out.next_step = "Start `gemini` in this project and ask it to serve Karkas turns (kk_agent_next / kk_agent_act).";
   } else if (client_id == "codex") {
+    client_label = "Codex CLI";
     out.config_file = root / ".codex" / "config.toml";
     if (auto r = merge_codex_toml_mcp(out.config_file, kbin, root); !r) return std::unexpected(r.error());
     out.summary = fmt::format("Registered Karkas MCP server for Codex CLI in {}", out.config_file.string());
     out.next_step = "Start `codex` in this project (or run `codex mcp add karkas -- karkas --project . mcp`) and ask it to serve "
                     "Karkas turns (kk_agent_next / kk_agent_act).";
   } else if (client_id == "opencode") {
+    client_label = "OpenCode";
     out.config_file = root / "opencode.json";
     json oc_entry = {{"type", "local"}, {"command", {kbin, "--project", root.string(), "mcp"}}, {"enabled", true}};
     if (auto r = merge_json_mcp_entry(out.config_file, "mcp", oc_entry); !r) return std::unexpected(r.error());
     out.summary = fmt::format("Registered Karkas MCP server for OpenCode in {}", out.config_file.string());
     out.next_step = "Start `opencode` in this project and ask it to serve Karkas turns (kk_agent_next / kk_agent_act).";
   } else if (client_id == "qwen") {
+    client_label = "Qwen Code";
     out.config_file = root / ".qwen" / "settings.json";
     if (auto r = merge_json_mcp_entry(out.config_file, "mcpServers", simple_entry); !r) return std::unexpected(r.error());
     out.summary = fmt::format("Registered Karkas MCP server for Qwen Code in {}", out.config_file.string());
     out.next_step = "Start `qwen` in this project and ask it to serve Karkas turns (kk_agent_next / kk_agent_act).";
   } else if (client_id == "goose" || client_id == "generic") {
+    client_label = client_id == "goose" ? "Goose" : "MCP client";
     out.config_file = root / ".mcp.json";
     if (auto r = merge_json_mcp_entry(out.config_file, "mcpServers", stdio_entry); !r) return std::unexpected(r.error());
     out.summary = fmt::format("Wrote standard MCP config to {}", out.config_file.string());
@@ -995,10 +1053,18 @@ kk::Result<McpConnectResult> connect_mcp_client(const fs::path& project_root, st
                                        client_id));
   }
 
-  // Switch karkas.toml to MCP mode and set [agents] client = "claude" | "any".
-  if (auto r = core::write_config_value(root, "agents", "mode", std::string("mcp")); !r) return std::unexpected(r.error());
-  if (auto r = core::write_config_value(root, "agents", "client", std::string(client_id == "claude" ? "claude" : "any")); !r) {
-    return std::unexpected(r.error());
+  // Register a selectable MCP tier [models.mcp_<client>] so users can assign it to any level, block, or role (ADR 0055).
+  out.tier_name = "mcp_" + std::string(client_id);
+  std::string sec = "models." + out.tier_name;
+  if (auto r = core::write_config_value(root, sec, "provider", std::string("mcp")); !r) return std::unexpected(r.error());
+  if (auto r = core::write_config_value(root, sec, "model", client_label); !r) return std::unexpected(r.error());
+  if (auto r = core::write_config_value(root, sec, "client", std::string(client_id)); !r) return std::unexpected(r.error());
+
+  if (switch_mode) {
+    if (auto r = core::write_config_value(root, "agents", "mode", std::string("mcp")); !r) return std::unexpected(r.error());
+    if (auto r = core::write_config_value(root, "agents", "client", std::string(client_id == "claude" ? "claude" : "any")); !r) {
+      return std::unexpected(r.error());
+    }
   }
   return out;
 }
@@ -1067,6 +1133,10 @@ AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
   for (const auto& name : active_tiers) {
     const auto* t = cfg.tier(name);
     if (t == nullptr || t->model.empty()) continue;
+    if (t->is_mcp()) {
+      ++ready_count;
+      continue;
+    }
     if (t->provider == "openai_compat" && is_local_url(t->base_url)) {
       if (!opts.probe_local) {
         ++ready_count;

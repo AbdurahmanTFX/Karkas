@@ -981,8 +981,9 @@
 - MCP mode for any client: `[agents] client = "any" | "claude"` (default `"any"`), works with non-Claude
   tiers and even empty `[models.*]`; generalized `RunLauncher` with `custom` (`launch_template`) and
   experimental `codex` / `gemini` presets; `karkas mode --client`.
-- `karkas-gui`: new **Settings -> AI** page with async discovery and one-click Connect API / Connect MCP,
-  first-run AI setup wizard, provider presets & live model fetching in the API form, AI health indicator in
-  the status bar, neutral MCP UI, and full Russian translations (`apps/gui/i18n_ai.inc`).
+- `karkas-gui`: consolidated all AI settings exclusively inside **Settings -> AI** with 3 tabs
+  (Connections with async discovery & unified API/MCP editor, By levels & blocks supporting `[API]` and `[MCP]`
+  tiers per level/block/role, and MCP & launch), removed scattered AI controls outside Settings, read-only AI
+  status chip in the status bar, and full Russian translations (`apps/gui/i18n_ai.inc`).
 
 

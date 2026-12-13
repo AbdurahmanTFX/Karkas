@@ -54,9 +54,10 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
     }
   }
   res.model = tier->model;
-  // Mode "mcp" (ADR 0024): an MCP client answers the turns — no API, no price.
-  res.provider = cfg_.mcp() ? "mcp" : tier->provider;
-  if (auto p = metrics::check_price(cfg_, tier->provider, tier->model); !p && !cfg_.mcp()) {
+  // Mode "mcp" (ADR 0024) or per-tier provider = "mcp" (ADR 0055): an MCP client answers the turns.
+  const bool via_mcp = cfg_.mcp() || tier->is_mcp();
+  res.provider = via_mcp ? "mcp" : tier->provider;
+  if (auto p = metrics::check_price(cfg_, tier->provider, tier->model); !p && !via_mcp) {
     res.outcome = "error";
     res.error = p.error().message;
     return res;
@@ -119,7 +120,9 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
   // Which run the turns belong to (the MCP bridge shows it to the client; APIs ignore it).
   // Subagent name is attached when the tier is a Claude model (or client = "claude").
   const std::string subagent =
-      (!tier->claude_model().empty() || cfg_.mcp_claude_only()) ? core::subagent_name(spec.tier) : std::string();
+      (!tier->claude_model().empty() || (tier->is_mcp() && tier->mcp_client == "claude") || (!tier->is_mcp() && cfg_.mcp_claude_only()))
+          ? core::subagent_name(spec.tier)
+          : std::string();
   req.meta_json = json{{"journal", res.journal},
                        {"ticket", spec.ticket},
                        {"role", role_name},

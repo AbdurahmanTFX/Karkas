@@ -144,27 +144,26 @@ class Ui {
   float chrome_h_ = 0.0f;  // the editor's tab bar and toolbar over the schema (last frame)
   ImVec2 canvas_min_{0, 0}, canvas_max_{0, 0};
   std::string editor_tab_ = "#schema";  // "#schema" or the open file shown
-  // models, AI discovery and APIs per level / block (ui_models.cpp, ADR 0011, ADR 0055)
+  // Unified AI settings (Settings -> AI: Connections, Levels & blocks, MCP & launch; ADR 0011, 0024, 0055).
   void settings_ai(const Model* m);
-  void settings_models(const Model* m);
-  void draw_ai_wizard();
+  void settings_ai_connections();
+  void settings_ai_levels(const Model* m);
+  void settings_ai_mcp();
   void open_ai_settings();
-  void start_ai_scan(bool open_wizard_if_unconfigured = false);
+  void start_ai_scan();
   void poll_ai_scan();
   void connect_discovered_api(const llm::DiscoveredApi& api);
-  void connect_discovered_mcp(const std::string& client_id);
+  void add_discovered_api(const llm::DiscoveredApi& api);
+  void connect_discovered_mcp(const std::string& client_id, bool switch_mode);
   void set_mcp_client(const std::string& client);
   void set_mcp_launch(const std::string& launch, const std::string& tmpl = {});
   void fetch_form_models();
   void reload_models();
-  void draw_model_chip(const Model& m);
-  void inspector_model(const Model& m, const std::string& block);
-  void start_api_edit(const std::string& tier);  // "+" = a new API
+  void start_api_edit(const std::string& tier);  // "+" = a new AI (API or MCP)
   void draw_api_form();
   bool tier_combo(const char* id, const std::string& current, const char* none_label, std::string* out);
   void set_pin(const std::string& section, const std::string& key, const std::string& tier);  // "" = unpin
   [[nodiscard]] std::string tier_label(const std::string& tier) const;
-  [[nodiscard]] std::string effective_model(const Model& m, const std::string& block) const;
   void draw_editor(const Model& m);
   void draw_schema_toolbar(const Model& m);
   void draw_file_header(const Model& m, const std::string& file);  // path and "open in the editor"
@@ -295,7 +294,6 @@ class Ui {
   const std::vector<llm::McpTurn>& mcp_waiting();
   std::vector<llm::McpTurn> mcp_waiting_;
   double mcp_polled_ = -10.0;
-  void mode_switch(const char* id);  // "API | MCP" toggles
  public:
   // Opens the chat window on the live feed of one run (journal file name; "" = follow the active run).
   void open_live(const std::string& journal);
@@ -383,7 +381,8 @@ class Ui {
   char api_model_[96] = {};
   char api_url_[160] = {};
   char api_env_[64] = {};
-  int api_provider_ = 0;
+  char api_mcp_client_[32] = {};
+  int api_provider_ = 1;  // 0 = anthropic, 1 = openai_compat, 2 = mcp
   int api_preset_idx_ = 0;  // 0 = Custom, 1..N = llm::provider_presets()
   std::vector<std::string> api_live_models_;
   std::string api_fetch_msg_;
@@ -395,12 +394,11 @@ class Ui {
     std::string error;
   };
   std::shared_ptr<ModelFetchState> api_fetch_;
-  // Async AI discovery + health check + first-run wizard (ADR 0055).
+  // Async AI discovery + health check (ADR 0055).
   struct AiDiscoveryState {
     std::mutex mu;
     bool scanning = false;
     bool has_result = false;
-    bool want_wizard = false;
     llm::DiscoveryResult result;
     llm::AiHealth health;
     std::uint64_t serial = 0;
@@ -412,10 +410,8 @@ class Ui {
   llm::AiHealth ai_health_;
   bool ai_scanning_ = false;
   bool ai_scanned_once_ = false;
-  bool ai_wizard_open_ = false;
-  bool ai_wizard_dismissed_ = false;
   bool ai_show_all_ = false;
-  bool ai_show_snippet_ = false;
+  int ai_extra_levels_ = 0;
   std::string ai_msg_;
   std::string ai_next_step_;
   char mcp_launch_tmpl_buf_[256] = {};

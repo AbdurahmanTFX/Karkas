@@ -13,14 +13,17 @@
 namespace kk::core {
 
 struct ModelTier {
-  std::string provider = "anthropic";  // anthropic | openai_compat
+  std::string provider = "anthropic";  // anthropic | openai_compat | mcp
   std::string model;
   std::string base_url;  // openai_compat; anthropic default https://api.anthropic.com
   std::string effort;    // output_config.effort ("" = model default)
   std::string fallbacks = "auto";  // "default" | "off" | "auto" (on where the model supports it)
   // Environment variable holding this API's key ("" = ANTHROPIC_API_KEY or OPENAI_API_KEY by
-  // provider). Only the variable's name is stored, never the key (ADR 0011).
+  // provider; unused for provider = "mcp"). Only the variable's name is stored, never the key (ADR 0011).
   std::string api_key_env;
+  // For provider = "mcp": optional target MCP client id ("agy", "cursor", "claude", "any"...).
+  std::string mcp_client;
+  [[nodiscard]] bool is_mcp() const { return provider == "mcp"; }
   [[nodiscard]] std::string key_env() const;
   // Model id an external Claude Code session can run for this tier: the model of an Anthropic
   // tier, "" otherwise (ADR 0013).
@@ -154,6 +157,8 @@ struct Config {
   ModelMaps api_maps, mcp_maps;
   [[nodiscard]] bool mcp() const { return agents_mode == "mcp"; }
   [[nodiscard]] bool mcp_claude_only() const { return mcp_client == "claude"; }
+  // True when mode is "mcp" or any configured [models.*] tier uses provider = "mcp" (ADR 0055).
+  [[nodiscard]] bool has_mcp_tier() const;
   // The section a map of the active mode is written to: "levels" → "levels" or "mcp.levels"
   // (also "roles", "blocks").
   [[nodiscard]] std::string map_section(std::string_view map) const;

@@ -135,8 +135,8 @@ cd karkas-gui-0.2.1-linux-x86_64
 Агенты работают с **любым ИИ** — по API (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
 `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, локальные Ollama / LM Studio / llama.cpp или любой
 OpenAI-совместимый адрес) либо по MCP (Antigravity, Cursor, VS Code, Codex CLI, Gemini CLI, Claude Code
-или любой клиент с `.mcp.json`). Karkas сам находит доступные ИИ на компьютере: в GUI (**Настройки → ИИ**
-или мастер первого запуска) и в CLI (`karkas ai`).
+или любой клиент с `.mcp.json`). Karkas сам находит доступные ИИ на компьютере: в GUI (**Настройки → ИИ**,
+где можно назначать разные API и MCP-клиенты по уровням дерева и блокам) и в CLI (`karkas ai`).
 
 ## Как пользоваться
 
@@ -180,7 +180,8 @@ karkas ai use deepseek             # или openai, gemini, openrouter, ollama, 
 karkas ai connect agy              # или cursor, vscode, codex, gemini, claude, generic (.mcp.json)
 ```
 
-В GUI всё это доступно в один клик через **Karkas → Подключить ИИ…** (или **Настройки → ИИ**).
+В GUI все настройки ИИ собраны в одном месте — **Настройки → ИИ** (`Ctrl+,`): вкладки *Подключения*,
+*По уровням и блокам* (можно выбирать и API, и MCP-клиенты для любого уровня) и *MCP и автозапуск*.
 
 `karkas init` пишет общее руководство `AGENTS.md` (`CLAUDE.md` и `.claude/agents/` создаются только если
 установлен Claude Code), а MCP-сервер даёт подключённому клиенту схему (`kk_overview`, `kk_view`…), метод
