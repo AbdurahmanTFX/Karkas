@@ -89,7 +89,8 @@ AutoRegister reg_ai([](CLI::App& cli, App& app) {
   cmd->add_flag("--json", as_json, "output machine-readable JSON");
   cmd->add_flag("--no-probe", no_probe, "skip probing local HTTP servers (Ollama, LM Studio, ...)");
 
-  cmd->callback([&app] {
+  cmd->callback([&app, cmd] {
+    if (!cmd->get_subcommands().empty()) return;
     fs::path root = try_root(app);
     llm::DiscoverOptions opts;
     opts.project_root = root;

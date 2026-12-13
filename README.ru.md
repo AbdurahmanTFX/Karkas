@@ -132,8 +132,11 @@ cd karkas-gui-0.2.1-linux-x86_64
 один статический файл. Порт на Windows новый: он собран кросс-компилятором MinGW-w64 и проверен под wine,
 на настоящей Windows ещё не запускался — сообщения о проблемах приветствуются.
 
-Агентам нужен [Claude Code](https://claude.com/claude-code) (команда `claude`, по подписке) или ключ API
-(`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` или любой совместимый с OpenAI адрес в настройках).
+Агенты работают с **любым ИИ** — по API (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
+`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, локальные Ollama / LM Studio / llama.cpp или любой
+OpenAI-совместимый адрес) либо по MCP (Antigravity, Cursor, VS Code, Codex CLI, Gemini CLI, Claude Code
+или любой клиент с `.mcp.json`). Karkas сам находит доступные ИИ на компьютере: в GUI (**Настройки → ИИ**
+или мастер первого запуска) и в CLI (`karkas ai`).
 
 ## Как пользоваться
 
@@ -169,17 +172,21 @@ karkas import                      # предложение C-NNNN → утве�
 Код не переносится: карточки лежат в blocks/, а в них строка `files` указывает на
 существующие файлы (docs/adr/0009). Свой CMakeLists.txt остаётся как был.
 
-### Claude Code по подписке (MCP)
+### Подключение ИИ (API или MCP)
 
 ```sh
-karkas gen guide                   # CLAUDE.md с методом Karkas (init делает это сам)
-claude mcp add karkas -- karkas mcp --project "$PWD"
+karkas ai                          # автопоиск ключей API, локальных серверов (Ollama, LM Studio...) и MCP-клиентов
+karkas ai use deepseek             # или openai, gemini, openrouter, ollama, lmstudio, anthropic...
+karkas ai connect agy              # или cursor, vscode, codex, gemini, claude, generic (.mcp.json)
 ```
 
-Claude Code при старте читает CLAUDE.md, а MCP-сервер даёт ему схему (kk_overview, kk_view…),
-метод (kk_guide), синтаксис карточек (kk_ksl_reference), проверки (kk_check, kk_run_tests) и
-предложения изменений схемы (kk_propose_change → C-NNNN). Утверждает изменения всегда
-человек: вкладка «Изменения» в GUI или `karkas approve C-NNNN` (docs/adr/0012).
+В GUI всё это доступно в один клик через **Karkas → Подключить ИИ…** (или **Настройки → ИИ**).
+
+`karkas init` пишет общее руководство `AGENTS.md` (`CLAUDE.md` и `.claude/agents/` создаются только если
+установлен Claude Code), а MCP-сервер даёт подключённому клиенту схему (`kk_overview`, `kk_view`…), метод
+(`kk_guide`), синтаксис карточек (`kk_ksl_reference`), проверки (`kk_check`, `kk_run_tests`) и предложения
+изменений схемы (`kk_propose_change` → `C-NNNN`). Утверждает изменения всегда человек: вкладка «Изменения»
+в GUI или `karkas approve C-NNNN` (docs/adr/0012, docs/adr/0055).
 
 ### Работа с проектом
 

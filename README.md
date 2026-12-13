@@ -133,8 +133,11 @@ cd karkas-gui-0.2.1-linux-x86_64
 static file. The Windows port is new: it is cross-compiled with MinGW-w64 and was tested under wine, not yet
 on a real Windows machine — reports are welcome.
 
-Agents need [Claude Code](https://claude.com/claude-code) (the `claude` command, on a subscription) or an API
-key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or any OpenAI-compatible endpoint set in the settings).
+Agents work with **any AI** — via API (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
+`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, local Ollama / LM Studio / llama.cpp, or any OpenAI-compatible
+endpoint) or via MCP (Antigravity, Cursor, VS Code, Codex CLI, Gemini CLI, Claude Code, or any `.mcp.json`
+client). Karkas discovers installed AI tools, local servers and API keys automatically (`karkas ai` or
+**Settings → AI** in the GUI).
 
 ## Quick start
 
@@ -153,11 +156,16 @@ karkas test
 An existing project: `karkas init .`, then `karkas import --dry-run` and `karkas import` — the code is cut
 into blocks by folders and file pairs, your own CMakeLists.txt stays as it is.
 
-With Claude Code on a subscription:
+Connect any API provider or MCP client automatically:
 
 ```sh
-claude mcp add karkas -- karkas mcp --project "$PWD"
+karkas ai                           # list detected API keys, local servers (Ollama, LM Studio...) and MCP clients
+karkas ai use deepseek              # or openai, gemini, openrouter, ollama, lmstudio, anthropic...
+karkas ai connect agy               # or cursor, vscode, codex, gemini, claude, generic (.mcp.json)
 ```
+
+`karkas init` writes `AGENTS.md` for all coding agents (`CLAUDE.md` and `.claude/agents/` are added only when
+Claude Code is installed) and configures models from any detected provider automatically.
 
 Everyday commands: `karkas task "add a reverb effect"`, `karkas debug "the sound crackles"`,
 `karkas ticket list`, `karkas change list`, `karkas check`, `karkas query path io.reader mix`,

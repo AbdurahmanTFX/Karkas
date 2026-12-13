@@ -967,3 +967,22 @@
     syntax in `query removal_impact`, fixed unified diff direction in `edit`, filtered generated noise in `review`.
 - README links and the Action's example point to v0.2.1; Linux and Windows packages rebuilt and checked.
 
+## ADR 0055 — Provider-neutral AI, auto-discovery and one-click API/MCP setup (2026-12-13)
+
+- `libs/llm`: added `IHttpTransport::get()` + `timeout_ms` and `discover.{hpp,cpp}` (provider preset catalog,
+  env key detection without reading/storing keys, fast localhost probing for Ollama / LM Studio / llama.cpp /
+  vLLM / Jan with live model listing, MCP client detection for Claude Code / Antigravity / Codex / Gemini CLI /
+  Cursor / Windsurf / VS Code / OpenCode / Qwen / Goose / generic `.mcp.json`, one-step `apply_api_preset` and
+  `connect_mcp_client`, and `check_ai_health`).
+- `karkas ai` (`use`, `connect`, `--all`, `--json`, `--no-probe`): discover and connect AI from the CLI.
+- `karkas init` & templates: provider-neutral `karkas.toml` / `karkas_notes.toml`, `AGENTS.md` written by
+  default, `CLAUDE.md` and `.claude/agents/` only when Claude Code is detected or requested, automatic AI
+  configuration from detected providers (or `--ai <id|mcp:client|none>`).
+- MCP mode for any client: `[agents] client = "any" | "claude"` (default `"any"`), works with non-Claude
+  tiers and even empty `[models.*]`; generalized `RunLauncher` with `custom` (`launch_template`) and
+  experimental `codex` / `gemini` presets; `karkas mode --client`.
+- `karkas-gui`: new **Settings -> AI** page with async discovery and one-click Connect API / Connect MCP,
+  first-run AI setup wizard, provider presets & live model fetching in the API form, AI health indicator in
+  the status bar, neutral MCP UI, and full Russian translations (`apps/gui/i18n_ai.inc`).
+
+
