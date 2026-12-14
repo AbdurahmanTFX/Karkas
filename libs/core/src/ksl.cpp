@@ -2,6 +2,7 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <array>
 #include <optional>
 
@@ -11,8 +12,9 @@ namespace kk::core {
 
 namespace {
 
-constexpr std::array<std::string_view, 6> kRecordKinds = {"project", "block", "ticket",
-                                                          "report",  "change", "view"};
+// pin (docs/adr/0059); remark and request are messages on blocks for people.
+constexpr std::array<std::string_view, 9> kRecordKinds = {"project", "block", "ticket", "report", "change",
+                                                          "view",    "pin",   "remark", "request"};
 
 bool is_space(char c) { return c == ' ' || c == '\t' || c == '\r'; }
 
@@ -247,6 +249,10 @@ Result<std::vector<Record>> parse_records(std::string_view text, std::string_vie
       if (kind == "view") id_ok = is_block_path(id) || id == "root";
       if (kind == "ticket" || kind == "report") id_ok = is_record_id(id) && id[0] == 'T';
       if (kind == "change") id_ok = is_record_id(id) && id[0] == 'C';
+      // P<n> inside its pins file; R-NNNN and Q-NNNN like tickets (docs/adr/0059).
+      if (kind == "pin") id_ok = id.size() >= 2 && id[0] == 'P' && std::all_of(id.begin() + 1, id.end(), [](char c) { return c >= '0' && c <= '9'; });
+      if (kind == "remark") id_ok = is_record_id(id) && id[0] == 'R';
+      if (kind == "request") id_ok = is_record_id(id) && id[0] == 'Q';
       if (!id_ok) {
         return fail("S06", fmt::format("invalid id '{}' for @{}", id, kind),
                     at(file, lineno, id_col));
