@@ -1,0 +1,21 @@
+@hsgm structure blocks=13 links=8
+--- transitive links (0 of 8: a longer path already says it)
+none
+--- dominators from app (every dependency path to the blocks on the right goes through the left)
+none
+--- cut points (removing one splits the schema)
+blocks  shared.types
+links   none
+--- rank (depended upon most)
+shared.types  0.362
+shared.probe  0.069
+dsp.chain     0.064
+mix           0.057
+shared.log    0.057
+io.reader     0.055
+stream.pump   0.054
+dsp.echo      0.051
+dsp.gain      0.051
+dsp.lowpass   0.051
+assume transitive links use the links as drawn (data, event, call, state); the rest uses dependencies as propagation does
+assume dominators start at the entry block; cut points ignore direction; rank flows from a block to what it depends on

@@ -6,6 +6,7 @@
 #include "kk/hsgm/consistency.hpp"
 #include "kk/hsgm/diag.hpp"
 #include "kk/hsgm/propagation.hpp"
+#include "kk/hsgm/structure.hpp"
 #include "kk/hsgm/summary.hpp"
 #include "kk/hsgm/views.hpp"
 #include "kk/hsgm/width.hpp"
@@ -15,9 +16,9 @@ namespace kk::cli {
 namespace {
 
 AutoRegister reg([](CLI::App& cli, App& app) {
-  auto* cmd = cli.add_subcommand("hsgm", "experimental HSGM measurements (ADR 0049): diag views propagation consistency width");
+  auto* cmd = cli.add_subcommand("hsgm", "experimental HSGM measurements (ADR 0049, 0058): diag views propagation consistency width structure");
   static std::string what;
-  cmd->add_option("measurement", what, "diag | views | propagation | consistency | width (none: a summary)");
+  cmd->add_option("measurement", what, "diag | views | propagation | consistency | width | structure (none: a summary)");
   cmd->callback([&app] {
     auto root = app.root();
     setup_logging(app, root, false);
@@ -52,7 +53,11 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       std::cout << hsgm::to_text(hsgm::width(*in));
       return;
     }
-    die("unknown measurement '" + what + "': diag views propagation consistency width");
+    if (what == "structure") {
+      std::cout << hsgm::to_text(hsgm::structure(*in));
+      return;
+    }
+    die("unknown measurement '" + what + "': diag views propagation consistency width structure");
   });
 });
 
