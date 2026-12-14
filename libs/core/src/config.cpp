@@ -3,6 +3,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstdlib>
 #include <functional>
@@ -17,6 +18,58 @@ namespace kk::core {
 const ModelTier* Config::tier(std::string_view name) const {
   auto it = models.find(std::string(name));
   return it == models.end() ? nullptr : &it->second;
+}
+
+bool looks_like_secret(std::string_view s) {
+  s = trim(s);
+  if (s.empty()) return false;
+  // Prefixes of the keys of the common providers (OpenAI / DeepSeek / OpenRouter / Anthropic "sk-", Groq, xAI,
+  // Google, GitHub, Hugging Face, Slack, AWS, NVIDIA, Perplexity, Replicate, Stripe-like "pk_" / "rk_").
+  static constexpr std::array<std::string_view, 16> kPrefixes = {"sk-",  "sk_",         "gsk_", "xai-",   "AIza",  "ghp_",
+                                                                 "gho_", "github_pat_", "hf_",  "xox",    "nvapi-", "pplx-",
+                                                                 "r8_",  "pk_",         "rk_",  "Bearer "};
+  for (auto p : kPrefixes) {
+    if (s.starts_with(p)) return true;
+  }
+  // An AWS access key id: AKIA / ASIA and 16 more capitals or digits.
+  if (s.size() == 20 && (s.starts_with("AKIA") || s.starts_with("ASIA")) && s.find('_') == std::string_view::npos) return true;
+  bool digit = false;
+  bool lower = false;
+  bool underscore = false;
+  bool other = false;
+  for (char c : s) {
+    if (c >= '0' && c <= '9') {
+      digit = true;
+    } else if (c >= 'a' && c <= 'z') {
+      lower = true;
+    } else if (c == '_') {
+      underscore = true;
+    } else if (!(c >= 'A' && c <= 'Z')) {
+      other = true;
+    }
+  }
+  // A variable name is short words in capitals; a key is a long run of mixed letters and digits.
+  if (s.size() >= 20 && digit && lower) return true;
+  if (s.size() >= 24 && digit && !underscore) return true;
+  return s.size() >= 32 && (lower || other);
+}
+
+bool is_env_var_name(std::string_view s) {
+  if (s.empty() || s.size() > 64 || (s[0] >= '0' && s[0] <= '9')) return false;
+  for (char c : s) {
+    if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) return false;
+  }
+  return !looks_like_secret(s);
+}
+
+std::string key_env_problem(std::string_view s) {
+  if (s.empty() || is_env_var_name(s)) return {};
+  if (looks_like_secret(s)) {
+    return "api_key_env holds what looks like the API key itself, not the name of an environment variable: delete it from "
+           "karkas.toml, revoke that key at the provider, put a new one into an environment variable and name the variable "
+           "here (like DEEPSEEK_API_KEY)";
+  }
+  return "api_key_env must be the name of an environment variable: A-Z, 0-9 and _, not a digit first (like DEEPSEEK_API_KEY)";
 }
 
 std::string ModelTier::key_env() const {
@@ -220,7 +273,11 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
       if (auto v = (*m)["base_url"].value<std::string>()) tier.base_url = *v;
       if (auto v = (*m)["effort"].value<std::string>()) tier.effort = *v;
       if (auto v = (*m)["fallbacks"].value<std::string>()) tier.fallbacks = *v;
-      if (auto v = (*m)["api_key_env"].value<std::string>()) tier.api_key_env = *v;
+      if (auto v = (*m)["api_key_env"].value<std::string>()) {
+        // A key pasted where its variable's name belongs is not kept, not even in memory (ADR 0057).
+        tier.key_env_error = key_env_problem(*v);
+        tier.api_key_env = tier.key_env_error.empty() ? *v : std::string();
+      }
       if (auto v = (*m)["client"].value<std::string>()) tier.mcp_client = *v;
     }
   }
@@ -410,6 +467,10 @@ std::string key_of(std::string_view line) {
 
 Result<std::string> set_config_value(std::string_view text, std::string_view section, std::string_view key,
                                      const std::optional<std::string>& value) {
+  // A key is never written to a file (ADR 0011, ADR 0057); the message does not repeat it.
+  if (key == "api_key_env" && value) {
+    if (auto why = key_env_problem(*value); !why.empty()) return fail("config", why);
+  }
   auto lines = split_lines(text);
   std::string line = value ? fmt::format("{} = {}", bare_key(key) ? std::string(key) : toml_string(key), toml_string(*value)) : "";
   std::size_t start = lines.size();  // first line after the header

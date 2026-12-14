@@ -1280,6 +1280,16 @@ AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
     return std::nullopt;  // a client Karkas does not know: it cannot tell
   };
 
+  // An api_key_env that was not taken, used or not: a key pasted there sits in the file (ADR 0057).
+  for (const auto& [name, t] : cfg.models) {
+    if (t.key_env_error.empty()) continue;
+    issues.push_back({AiHealth::State::BadKeyVariable, fmt::format("[models.{}] {}", name, t.key_env_error)});
+    if (h.bad_key_tier.empty()) {
+      h.bad_key_tier = name;
+      h.key_in_file = core::contains(t.key_env_error, "API key itself");
+    }
+  }
+
   std::unique_ptr<CurlTransport> owned_http;
   IHttpTransport* http = opts.http;
   std::set<std::string> missing_envs;
@@ -1314,6 +1324,7 @@ AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
     }
     if (cfg.mcp()) continue;  // mode mcp: an API tier only names a strength, no key or server is used
     uses_api_tier = true;
+    if (!t->key_env_error.empty()) continue;  // reported above
     if (t->model.empty()) {
       issues.push_back({AiHealth::State::UndefinedTier, fmt::format("[models.{}] has no model", name)});
       if (h.undefined_tier.empty()) h.undefined_tier = name;
@@ -1374,6 +1385,9 @@ AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
     h.state = worst->state;
     h.detail = worst->text;
     switch (h.state) {
+      case AiHealth::State::BadKeyVariable:
+        h.summary = h.key_in_file ? "API key in karkas.toml" : fmt::format("bad api_key_env in [models.{}]", h.bad_key_tier);
+        break;
       case AiHealth::State::MissingKey:
         h.summary = h.missing_env + " not set";
         break;

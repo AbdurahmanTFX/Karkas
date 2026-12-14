@@ -732,6 +732,8 @@ void Ui::draw_status_bar(const Model* m) {
           std::string label;
           if (ai_health_.state == llm::AiHealth::State::NoModels) {
             label = tr("AI: not configured");
+          } else if (ai_health_.state == llm::AiHealth::State::BadKeyVariable) {
+            label = ai_health_.key_in_file ? tr("AI: API key in karkas.toml!") : tr("AI: bad key variable");
           } else if (ai_health_.state == llm::AiHealth::State::MissingKey) {
             label = fmt::format(fmt::runtime(tr("AI: {} not set")), ai_health_.missing_env);
           } else if (ai_health_.state == llm::AiHealth::State::LocalUnreachable) {

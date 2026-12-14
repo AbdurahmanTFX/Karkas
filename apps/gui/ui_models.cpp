@@ -77,6 +77,11 @@ std::string localized_health_text(const llm::AiHealth& h) {
       return h.summary;
     case llm::AiHealth::State::NoModels:
       return tr("No AI models configured in karkas.toml yet.");
+    case llm::AiHealth::State::BadKeyVariable:
+      return h.key_in_file ? fmt::format(fmt::runtime(tr("An API key is written in karkas.toml ([models.{}]): it was ignored. "
+                                                           "Delete it, revoke it, and enter the variable's name.")),
+                                         h.bad_key_tier)
+                           : fmt::format(fmt::runtime(tr("api_key_env of [models.{}] is not a variable name.")), h.bad_key_tier);
     case llm::AiHealth::State::MissingKey:
       return fmt::format(fmt::runtime(tr("{} is not set in this environment.")), h.missing_env);
     case llm::AiHealth::State::LocalUnreachable:
@@ -268,7 +273,12 @@ void Ui::fetch_form_models() {
     api_fetch_msg_ = tr("Enter a server address first.");
     return;
   }
-  std::string env = api_env_[0] != '\0' ? std::string(api_env_) : std::string(api_provider_ == 0 ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY");
+  const std::string typed(core::trim(api_env_));
+  if (!typed.empty() && !core::is_env_var_name(typed)) {
+    api_fetch_msg_ = tr("Enter the name of the key's environment variable first, not the key.");
+    return;
+  }
+  std::string env = !typed.empty() ? typed : std::string(api_provider_ == 0 ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY");
   if (llm::is_local_url(url)) env.clear();
   auto st = std::make_shared<ModelFetchState>();
   api_fetch_ = st;
@@ -643,6 +653,9 @@ void Ui::settings_ai_connections() {
         }
       } else if (t.provider == "openai_compat" && llm::is_local_url(t.base_url)) {
         ImGui::TextColored(rgb(115, 201, 145), "%s", with_icon(Icon::Check, tr("local (no key)")).c_str());
+      } else if (!t.key_env_error.empty()) {
+        ImGui::TextColored(rgb(241, 76, 76), "%s", with_icon(Icon::Error, tr("bad key variable")).c_str());
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", t.key_env_error.c_str());
       } else {
         const char* v = std::getenv(t.key_env().c_str());
         bool set = v != nullptr && *v != '\0';
@@ -684,6 +697,8 @@ void Ui::start_api_edit(const std::string& tier) {
     for (std::size_t i = 0; i < presets.size(); ++i) {
       if (presets[i].provider == t->provider && presets[i].base_url == t->base_url) {
         api_preset_idx_ = static_cast<int>(i + 1);
+        // The file's value was not taken (a key pasted there, ADR 0057): offer the preset's variable, Save fixes the file.
+        if (!t->key_env_error.empty()) copy_to(api_env_, sizeof api_env_, presets[i].api_key_env);
         break;
       }
     }
@@ -696,6 +711,16 @@ void Ui::draw_api_form() {
   ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::col(theme::kEditorBg));
   ImGui::BeginChild("api_form", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding);
   ImGui::TextUnformatted(is_new ? tr("New AI") : fmt::format(fmt::runtime(tr("AI \"{}\"")), api_edit_).c_str());
+  if (const auto* t = is_new ? nullptr : cfg_.tier(api_edit_); t != nullptr && !t->key_env_error.empty()) {
+    // The file's api_key_env was not taken (ADR 0057): Save writes the variable's name over it.
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextColored(rgb(241, 76, 76), "%s",
+                       with_icon(Icon::Error, tr("karkas.toml has no valid key variable for this AI (it looked like the key "
+                                                 "itself and was ignored). Enter the variable's name below and Save: the line in "
+                                                 "the file is replaced. Revoke that key at the provider."))
+                           .c_str());
+    ImGui::PopTextWrapPos();
+  }
   ImGui::Spacing();
   if (ImGui::BeginTable("api_fields", 2, ImGuiTableFlags_SizingStretchProp)) {
     ImGui::TableSetupColumn("k", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 9);
@@ -830,15 +855,31 @@ void Ui::draw_api_form() {
       bool local_srv = api_provider_ == 1 && llm::is_local_url(api_url_);
       row(tr("Key variable"));
       std::string def = api_provider_ == 0 ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
+      // The NAME of the variable that holds the key, never the key itself (ADR 0011, ADR 0057): a pasted key is
+      // masked at once, refused, and never written or shown.
+      const std::string env_in(core::trim(api_env_));
+      const bool env_secret = core::looks_like_secret(env_in);
+      const bool env_bad = !env_in.empty() && !core::is_env_var_name(env_in);
       ImGui::InputTextWithHint("##api_env", local_srv ? tr("not needed for local server") : (tr("empty = ") + def).c_str(),
-                               api_env_, sizeof api_env_);
+                               api_env_, sizeof api_env_, env_secret ? ImGuiInputTextFlags_Password : ImGuiInputTextFlags_None);
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
       ImGui::TableNextColumn();
-      if (local_srv) {
+      if (env_bad) {
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextColored(rgb(241, 76, 76), "%s",
+                           with_icon(Icon::Error, env_secret ? tr("This looks like the API key itself. Enter the NAME of the environment "
+                                                                  "variable that holds it (e.g. DEEPSEEK_API_KEY): the key stays in "
+                                                                  "your environment and is never written to karkas.toml.")
+                                                             : tr("A variable name: A-Z, 0-9 and _, not starting with a digit "
+                                                                  "(e.g. MY_API_KEY)."))
+                               .c_str());
+        ImGui::PopTextWrapPos();
+        if (env_secret && ImGui::SmallButton(tr("Clear"))) api_env_[0] = '\0';
+      } else if (local_srv) {
         ImGui::TextColored(rgb(115, 201, 145), "%s", with_icon(Icon::Check, tr("Local server — no API key needed")).c_str());
       } else {
-        std::string env = api_env_[0] != '\0' ? api_env_ : def;
+        std::string env = !env_in.empty() ? env_in : def;
         const char* v = std::getenv(env.c_str());
         if (v != nullptr && *v != '\0') {
           ImGui::TextColored(rgb(115, 201, 145), "%s", with_icon(Icon::Check, fmt::format(fmt::runtime(tr("{} is set")), env)).c_str());
@@ -853,7 +894,9 @@ void Ui::draw_api_form() {
   ImGui::Spacing();
   std::string name = api_name_;
   bool name_ok = valid_tier_name(name) && (!is_new || cfg_.tier(name) == nullptr);
-  bool ok = name_ok && (api_provider_ == 2 || api_model_[0] != '\0');  // an MCP tier needs no model (ADR 0056)
+  const std::string key_env(core::trim(api_env_));
+  const bool key_env_ok = api_provider_ == 2 || key_env.empty() || core::is_env_var_name(key_env);  // ADR 0057
+  bool ok = name_ok && key_env_ok && (api_provider_ == 2 || api_model_[0] != '\0');  // an MCP tier needs no model (ADR 0056)
   ImGui::BeginDisabled(!ok);
   ImGui::PushStyleColor(ImGuiCol_Button, theme::col(theme::kAccent));
   if (ImGui::Button(with_icon(Icon::Check, tr("Save")).c_str())) {
@@ -869,7 +912,7 @@ void Ui::draw_api_form() {
               put("api_key_env", "");
     } else {
       saved = put("provider", kProviders[api_provider_]) && put("model", api_model_) && put("base_url", api_url_) &&
-              put("api_key_env", api_env_) && put("client", "");
+              put("api_key_env", key_env) && put("client", "");
     }
     if (saved) {
       models_msg_ = fmt::format(fmt::runtime(tr("saved to {}")), (root_ / "karkas.toml").string());

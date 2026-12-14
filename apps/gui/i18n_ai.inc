@@ -147,3 +147,22 @@
  "просить у клиента (пишется в [mcp.levels] / [mcp.blocks] / [mcp.roles]). MCP-уровень по-прежнему идёт "
  "только своему клиенту."},
 {"Added MCP [{}]: add the karkas extension to Goose by hand", "Добавлен MCP [{}]: добавьте расширение karkas в Goose вручную"},
+// The key variable holds a name, never the key (ADR 0057).
+{"This looks like the API key itself. Enter the NAME of the environment variable that holds it (e.g. DEEPSEEK_API_KEY): "
+ "the key stays in your environment and is never written to karkas.toml.",
+ "Похоже, это сам API-ключ. Введите ИМЯ переменной окружения, в которой он лежит (например DEEPSEEK_API_KEY): "
+ "ключ остаётся в окружении и никогда не пишется в karkas.toml."},
+{"A variable name: A-Z, 0-9 and _, not starting with a digit (e.g. MY_API_KEY).",
+ "Имя переменной: A-Z, 0-9 и _, не с цифры (например MY_API_KEY)."},
+{"karkas.toml has no valid key variable for this AI (it looked like the key itself and was ignored). Enter the variable's "
+ "name below and Save: the line in the file is replaced. Revoke that key at the provider.",
+ "В karkas.toml для этого ИИ нет правильной переменной ключа (там было похоже на сам ключ, и оно проигнорировано). Введите "
+ "ниже имя переменной и нажмите «Сохранить»: строка в файле будет заменена. Отзовите этот ключ у провайдера."},
+{"bad key variable", "неверная переменная ключа"},
+{"Enter the name of the key's environment variable first, not the key.",
+ "Сначала введите имя переменной окружения с ключом, а не сам ключ."},
+{"An API key is written in karkas.toml ([models.{}]): it was ignored. Delete it, revoke it, and enter the variable's name.",
+ "В karkas.toml записан API-ключ ([models.{}]): он проигнорирован. Удалите его, отзовите и введите имя переменной."},
+{"api_key_env of [models.{}] is not a variable name.", "api_key_env в [models.{}] — не имя переменной."},
+{"AI: API key in karkas.toml!", "ИИ: API-ключ в karkas.toml!"},
+{"AI: bad key variable", "ИИ: неверная переменная ключа"},

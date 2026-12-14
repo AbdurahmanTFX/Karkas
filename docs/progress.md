@@ -1007,3 +1007,11 @@
 - GUI: MCP form with client + optional model, "not connected" marks, `[API→MCP]` in mode mcp, the schema toolbar
   chip for the AI of the level / selected block is back. CLI: `karkas ai` lists problems and connected AIs,
   `karkas ai connect --keep-mode`.
+
+## ADR 0057 — api_key_env holds a variable's name, never the key (2026-12-14)
+
+- `core::is_env_var_name` / `core::looks_like_secret` / `core::key_env_problem`; `set_config_value` refuses a key as
+  `api_key_env`; on load an invalid value is dropped and `ModelTier::key_env_error` set; `make_provider` fails with
+  it; `check_ai_health` reports `BadKeyVariable` ("API key in karkas.toml"); no message repeats the value.
+- GUI: the key variable field masks a pasted key, refuses it with a hint and a Clear button; a tier whose value was
+  dropped is marked "bad key variable", its form offers the preset's variable and Save fixes the file.

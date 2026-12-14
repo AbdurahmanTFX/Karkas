@@ -173,7 +173,8 @@ std::string generic_mcp_snippet(const std::filesystem::path& project_root,
 // routing of the workers (cheap / medium / strong), not every [models.*] entry (ADR 0056).
 struct AiHealth {
   // Most serious first: of several problems the first in this order sets the state.
-  enum class State { Ready, NoModels, MissingKey, LocalUnreachable, UndefinedTier, McpNoClient };
+  // BadKeyVariable: an api_key_env of karkas.toml is no variable name, often the key itself (ADR 0057).
+  enum class State { Ready, NoModels, BadKeyVariable, MissingKey, LocalUnreachable, UndefinedTier, McpNoClient };
   State state = State::Ready;
   std::string summary;
   std::string detail;
@@ -181,6 +182,8 @@ struct AiHealth {
   std::string unreachable_url;
   std::string undefined_tier;      // UndefinedTier: a tier that is used but has no [models.<tier>]
   std::string unconnected_client;  // McpNoClient: the client of a used MCP tier that has no karkas entry
+  std::string bad_key_tier;        // BadKeyVariable: the tier whose api_key_env was not taken
+  bool key_in_file = false;        // BadKeyVariable: it looked like the API key itself
   std::vector<std::string> issues;  // every problem found, one line each (the first is `detail`)
 };
 

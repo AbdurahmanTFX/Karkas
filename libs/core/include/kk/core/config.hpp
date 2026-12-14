@@ -24,6 +24,9 @@ struct ModelTier {
   // For provider = "mcp": optional target MCP client id ("agy", "cursor", "claude", "any"...).
   // model of an MCP tier is optional: the model that client should run (headless launch passes it).
   std::string mcp_client;
+  // Why api_key_env of the file was not taken ("" = it was fine): not a variable name, or the API key itself
+  // pasted there. The value is dropped on load and never shown; runs of this tier fail with this text (ADR 0057).
+  std::string key_env_error;
   [[nodiscard]] bool is_mcp() const { return provider == "mcp"; }
   // The MCP client this tier's turns are meant for: client of a provider = "mcp" tier other than
   // "", "any" or "generic". Only that client's `karkas mcp` takes them (ADR 0056); "" = any client.
@@ -33,6 +36,15 @@ struct ModelTier {
   // tier, "" otherwise (ADR 0013).
   [[nodiscard]] std::string claude_model() const;
 };
+
+// The name of an environment variable as api_key_env holds it (ADR 0011, ADR 0057): A-Z, 0-9 and _, not a
+// digit first, at most 64 characters, and nothing that looks like a key ("DEEPSEEK_API_KEY").
+bool is_env_var_name(std::string_view s);
+// A value that looks like an API key itself rather than a variable name ("sk-...", "AIza...", a long string of
+// letters and digits): it must never be stored, shown or logged.
+bool looks_like_secret(std::string_view s);
+// Why `s` cannot be an api_key_env ("" = it can); never contains `s`.
+std::string key_env_problem(std::string_view s);
 
 // Name of the generated Claude Code subagent of a tier (.claude/agents/<name>.md):
 // "karkas-<tier>" in lowercase letters, digits and hyphens (ADR 0013).

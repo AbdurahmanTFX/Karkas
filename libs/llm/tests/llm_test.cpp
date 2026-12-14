@@ -753,6 +753,30 @@ TEST_CASE("discover: an MCP tier whose client has no karkas entry for the projec
   CHECK(llm::check_ai_health(mcp, opts).state == llm::AiHealth::State::Ready);
 }
 
+TEST_CASE("discover: a key pasted as api_key_env is reported and stops its tier, without being repeated (ADR 0057)") {
+  core::Config cfg;
+  auto r = core::apply_config_text(cfg,
+                                   "[models.strong]\nprovider = \"openai_compat\"\nmodel = \"deepseek-chat\"\n"
+                                   "base_url = \"https://api.deepseek.com/v1\"\napi_key_env = \"sk-live0123456789abcdef\"\n",
+                                   "karkas.toml");
+  REQUIRE(r);
+  llm::DiscoverOptions opts;
+  opts.probe_local = false;
+  opts.get_env = [](std::string_view) -> std::optional<std::string> { return std::string("set"); };
+  auto h = llm::check_ai_health(cfg, opts);
+  CHECK(h.state == llm::AiHealth::State::BadKeyVariable);
+  CHECK(h.key_in_file);
+  CHECK(h.bad_key_tier == "strong");
+  CHECK(h.summary == "API key in karkas.toml");
+  for (const auto& i : h.issues) CHECK_FALSE(core::contains(i, "live0123"));
+
+  FakeGetTransport http;
+  auto p = llm::make_provider(*cfg.tier("strong"), cfg, http);
+  REQUIRE_FALSE(p);
+  CHECK(core::contains(p.error().message, "API key itself"));
+  CHECK_FALSE(core::contains(p.error().message, "live0123"));
+}
+
 TEST_CASE("discover: MCP client ids from clientInfo, display names and the model of an MCP tier (ADR 0056)") {
   CHECK(llm::mcp_client_from_info("claude-code") == "claude");
   CHECK(llm::mcp_client_from_info("cursor-vscode") == "cursor");

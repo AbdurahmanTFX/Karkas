@@ -106,6 +106,8 @@ bool supports_default_fallback(std::string_view model) {
 kk::Result<std::unique_ptr<IProvider>> make_provider(const core::ModelTier& tier, const core::Config& cfg,
                                                      IHttpTransport& http) {
   if (tier.model.empty()) return kk::fail("config", "model tier has no model name (set [models.<tier>] model)");
+  // An api_key_env that was not taken (the key itself pasted there, ADR 0057): no silent fallback to another variable.
+  if (!tier.key_env_error.empty()) return kk::fail("config", tier.key_env_error);
   if (tier.provider == "anthropic") {
     AnthropicOptions o;
     o.key_env = tier.key_env();
