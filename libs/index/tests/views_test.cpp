@@ -173,6 +173,16 @@ TEST_CASE("views: status marks stale results and old failures, and tells the sta
   CHECK(core::contains(st, "api/ and its card differ (fn push takes 1 parameter(s) in the card but 2 in api/)"));
 }
 
+TEST_CASE("views: locate orders equally scored blocks by how much the schema depends on them (ADR 0058)") {
+  ViewFixture f;
+  auto text = f.idx->locate("frames");
+  INFO(text);
+  // io.reader, shared.types, stream.pump and stream.ring score the same; every code block uses shared.types.
+  auto first = text.find("1. ");
+  REQUIRE(first != std::string::npos);
+  CHECK(text.substr(first, 16) == "1. shared.types ");
+}
+
 TEST_CASE("search and locate index note file contents in notes projects (BUG-04)") {
   test::TempDir dir("notes_fts");
   test::write(dir / "project.ksl", "@project kb\nlang    notes\n");

@@ -1015,3 +1015,16 @@
   it; `check_ai_health` reports `BadKeyVariable` ("API key in karkas.toml"); no message repeats the value.
 - GUI: the key variable field masks a pasted key, refuses it with a hint and a Clear button; a tier whose value was
   dropped is marked "bad key variable", its form offers the preset's variable and Save fixes the file.
+
+## ADR 0058 — graph algorithms (2026-12-14)
+
+- `kk/core/graph.hpp`: `Digraph`, strong components, transitive edges on the condensation (every reachability
+  kept), immediate dominators (Cooper–Harvey–Kennedy), articulation points and bridges, PageRank.
+- `kk/core/partition.hpp`: TurboMQ, MoJo (optimal algorithm), MoJoFM, adjusted Rand index; MoJo and the
+  MoJoFM normalizer are checked against an exhaustive search over every partition of up to 6 items.
+- `karkas hsgm structure`: transitive links, dominators from the entry block, cut points, rank; one line in
+  the `karkas hsgm` summary. On Karkas itself: 6 of 17 drawn links are transitive (apps.gui → libs.code via
+  libs.agents, ...), no articulation point, libs.core and libs.index rank first.
+- GUI: toggle "fewer links" (schema toolbar, View menu) hides the transitive links of the current view.
+- `kk_locate`: equally scored blocks are ordered by rank (wavkit "frames": shared.types first).
+- Pending the user's approval: C-0001 adds `fn structure(Input) -> Structure` to the card of libs.hsgm.
