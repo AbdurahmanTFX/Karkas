@@ -193,6 +193,46 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       for (const auto& ref : core::release_pins(*schema, id)) std::cout << "unpinned " << ref << "\n";
     }
   });
+  // The graph of tickets (docs/adr/0063).
+  auto* ready = ticket->add_subcommand("ready", "tickets ready to run (their needs closed), which can run together, who waits for whom");
+  ready->callback([&app] {
+    core::TicketStore store(app.root());
+    auto all = store.list();
+    if (!all) die(all.error().str());
+    auto schema = core::load_schema(app.root());
+    std::cout << core::ticket_graph_text(core::ticket_graph(*all, schema ? &*schema : nullptr));
+  });
+  auto* add = ticket->add_subcommand("add", "create a ticket without running it (to plan the order with --needs)");
+  static std::string add_kind = "feature", add_text, add_scope, add_parent;
+  static std::vector<std::string> add_needs;
+  add->add_option("kind", add_kind, "feature | bug")->required();
+  add->add_option("text", add_text, "the task, or the symptom of a bug")->required();
+  add->add_option("--scope", add_scope, "limit it to this block and its subtree");
+  add->add_option("--needs", add_needs, "a ticket that must be closed first (repeatable)");
+  add->add_option("--parent", add_parent, "the bigger ticket this one is part of");
+  add->callback([&app] {
+    if (add_kind != "feature" && add_kind != "bug") die("kind is feature or bug");
+    core::TicketStore store(app.root());
+    auto t = store.create(add_kind == "bug" ? core::TicketKind::Bug : core::TicketKind::Feature, "human", add_text, {}, add_scope);
+    if (!t) die(t.error().str());
+    if (!add_needs.empty() || !add_parent.empty()) {
+      if (auto r = store.set_links(t->id, add_needs, add_parent); !r) die(r.error().str());
+    }
+    std::cout << "created " << t->id << " (run it with karkas ticket run " << t->id << ")\n";
+  });
+  auto* link = ticket->add_subcommand("link", "what a ticket waits for (--needs, repeatable) and the ticket it is part of (--parent)");
+  static std::string link_id, link_parent;
+  static std::vector<std::string> link_needs;
+  link->add_option("id", link_id, "T-NNNN")->required();
+  link->add_option("--needs", link_needs, "a ticket that must be closed first (replaces the list)");
+  link->add_option("--parent", link_parent, "the bigger ticket this one is part of");
+  link->callback([&app] {
+    core::TicketStore store(app.root());
+    if (auto r = store.set_links(link_id, link_needs, link_parent); !r) die(r.error().str());
+    std::cout << link_id << ": needs " << (link_needs.empty() ? std::string("nothing") : core::join(link_needs, ", "))
+              << (link_parent.empty() ? std::string() : ", part of " + link_parent) << "\n";
+  });
+
   auto* run = ticket->add_subcommand("run", "continue an open ticket");
   run->add_option("id", id, "T-NNNN")->required();
   static bool force = false;

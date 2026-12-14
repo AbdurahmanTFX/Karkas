@@ -193,6 +193,13 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       // The block's pins come first: whoever works there follows them (docs/adr/0059).
       return core::pinned_section(block, core::pins_for(*schema, block)) + (c ? agents::model_choice_line(*c) : std::string());
     };
+    o.ready = [root]() -> std::string {
+      core::TicketStore store(root);
+      auto all = store.list();
+      if (!all) return all.error().str();
+      auto schema = core::load_schema(root);
+      return core::ticket_graph_text(core::ticket_graph(*all, schema ? &*schema : nullptr));
+    };
     o.pins = [root](const std::string& block) -> std::string {
       auto schema = core::load_schema(root);
       if (!schema) return schema.error().str();

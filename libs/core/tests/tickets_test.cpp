@@ -3,6 +3,7 @@
 
 #include <algorithm>
 
+#include "kk/core/paths.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
@@ -343,4 +344,43 @@ TEST_CASE("tickets: a file listed by an imported block names that block") {
   it->files.push_back(FilesDecl{{"src/wav/writer.cpp", "include/wav/writer.hpp"}});
   CHECK(block_named_in("src/wav/writer.cpp:40", *s) == "io.writer");
   CHECK(block_named_in("/home/u/proj/include/wav/writer.hpp", *s) == "io.writer");
+}
+
+TEST_CASE("tickets: needs and parent are written back, links refuse cycles, the graph orders the work (ADR 0063)") {
+  kk::test::FixtureCopy p{"wavkit"};
+  TicketStore store(p.path());
+  auto a = store.create(TicketKind::Feature, "human", "add a limiter", {}, "dsp");
+  auto b = store.create(TicketKind::Feature, "human", "use the limiter in the chain", {}, "dsp.chain");
+  auto c = store.create(TicketKind::Feature, "human", "read flac files", {}, "io");
+  auto d = store.create(TicketKind::Feature, "human", "document the limiter", {});
+  REQUIRE((a && b && c && d));
+  REQUIRE(store.set_links(b->id, {a->id}, ""));
+  REQUIRE(store.set_links(d->id, {b->id}, a->id));
+  auto text = kk::core::read_file(store.file(d->id));
+  REQUIRE(text);
+  CHECK(contains(*text, "parent  " + a->id));
+  CHECK(contains(*text, "needs   " + b->id));
+  auto back = store.load(d->id);
+  REQUIRE(back);
+  REQUIRE(back->needs.size() == 1);
+  CHECK(back->parent.value == a->id);
+  CHECK_FALSE(store.set_links(a->id, {d->id}, ""));  // a -> d -> b -> a
+  CHECK_FALSE(store.set_links(a->id, {"T-0999"}, ""));
+
+  auto schema = load_schema(p.path());
+  REQUIRE(schema);
+  auto all = store.list();
+  REQUIRE(all);
+  auto g = ticket_graph(*all, &*schema);
+  CHECK(g.ready == std::vector<std::string>{a->id, c->id});
+  CHECK(g.batches.size() == 1);  // dsp and io share no block: one batch
+  REQUIRE(g.waiting.size() == 2);
+  CHECK(g.critical == std::vector<std::string>{a->id, b->id, d->id});
+  CHECK(contains(ticket_graph_text(g), b->id + " waits for " + a->id));
+  CHECK(open_needs(*store.load(b->id), store) == std::vector<std::string>{a->id});
+  REQUIRE(store.set_status(a->id, TicketStatus::Closed));
+  CHECK(open_needs(*store.load(b->id), store).empty());
+  auto all2 = store.list();
+  auto g2 = ticket_graph(*all2, &*schema);
+  CHECK(std::find(g2.ready.begin(), g2.ready.end(), b->id) != g2.ready.end());
 }

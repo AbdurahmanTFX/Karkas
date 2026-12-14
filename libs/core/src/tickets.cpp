@@ -1,4 +1,7 @@
 #include "kk/core/tickets.hpp"
+#include "kk/core/graph.hpp"
+
+#include <functional>
 
 #include <fmt/format.h>
 
@@ -178,6 +181,36 @@ VoidResult TicketStore::set_status(std::string_view id, TicketStatus status) con
   if (!t) return std::unexpected(t.error());
   t->status.value = std::string(to_string(status));
   t->status.set = true;
+  return save(*t);
+}
+
+VoidResult TicketStore::set_links(std::string_view id, const std::vector<std::string>& needs, std::string_view parent) const {
+  auto t = load(id);
+  if (!t) return std::unexpected(t.error());
+  for (const auto& n : needs) {
+    if (n == id) return fail("ticket", std::string(id) + " cannot need itself");
+    if (!load(n)) return fail("ticket", "no ticket " + n);
+  }
+  if (!parent.empty()) {
+    if (parent == id) return fail("ticket", std::string(id) + " cannot be its own parent");
+    if (!load(parent)) return fail("ticket", "no ticket " + std::string(parent));
+  }
+  t->needs.clear();
+  for (const auto& n : needs) t->needs.push_back(TextItem{n, {}, 0, 0});
+  t->parent.value = std::string(parent);
+  t->parent.set = !parent.empty();
+  // No cycle: walk what the needs need.
+  std::vector<std::string> stack(needs.begin(), needs.end());
+  std::set<std::string> seen;
+  while (!stack.empty()) {
+    auto n = stack.back();
+    stack.pop_back();
+    if (n == id) return fail("ticket", "these needs would make " + std::string(id) + " wait for itself");
+    if (!seen.insert(n).second) continue;
+    if (auto other = load(n)) {
+      for (const auto& x : other->needs) stack.push_back(x.text);
+    }
+  }
   return save(*t);
 }
 
@@ -566,6 +599,135 @@ std::string known_failures_text(const std::vector<std::string>& failing,
   if (!none.empty()) out += "--- no ticket: investigate them only if they are your task\n" + none;
   if (!known.empty()) out += "If one of the known failures is the bug of your task, fix it; otherwise leave it.\n";
   if (!out.empty()) out += "Any of them that started failing after your change is yours to fix.\n";
+  return out;
+}
+
+}  // namespace kk::core
+
+namespace kk::core {
+
+namespace {
+
+bool closed(const Ticket& t) { return t.status.value == "closed"; }
+
+// The block a ticket works in: its scope, else the block it is about; "" = anywhere (conflicts with all).
+std::string ticket_area(const Ticket& t, const Schema* schema) {
+  if (!t.scope.value.empty()) return t.scope.value;
+  return schema != nullptr ? ticket_block(t, *schema) : std::string();
+}
+
+bool overlap(const std::string& a, const std::string& b) {
+  if (a.empty() || b.empty()) return true;
+  return a == b || Schema::is_under(a, b) || Schema::is_under(b, a);
+}
+
+}  // namespace
+
+std::vector<std::string> open_needs(const Ticket& t, const TicketStore& store) {
+  std::vector<std::string> out;
+  for (const auto& n : t.needs) {
+    auto other = store.load(n.text);
+    if (!other || !closed(*other)) out.push_back(n.text);
+  }
+  return out;
+}
+
+TicketGraph ticket_graph(const std::vector<Ticket>& tickets, const Schema* schema) {
+  TicketGraph g;
+  std::map<std::string, const Ticket*> by_id;
+  for (const auto& t : tickets) by_id[t.id] = &t;
+  // Tickets not closed and the needs between them.
+  std::vector<std::string> open;
+  for (const auto& t : tickets) {
+    if (!closed(t)) open.push_back(t.id);
+  }
+  std::sort(open.begin(), open.end());
+  std::map<std::string, int> at;
+  for (std::size_t i = 0; i < open.size(); ++i) at[open[i]] = static_cast<int>(i);
+  std::vector<std::pair<int, int>> edges;  // i -> j: i needs j
+  for (const auto& id : open) {
+    const auto& t = *by_id[id];
+    std::vector<std::string> pending;
+    for (const auto& n : t.needs) {
+      auto it = by_id.find(n.text);
+      if (it != by_id.end() && closed(*it->second)) continue;
+      pending.push_back(n.text);
+      if (auto j = at.find(n.text); j != at.end()) edges.emplace_back(at[id], j->second);
+    }
+    if (!pending.empty()) {
+      g.waiting.emplace_back(id, pending);
+    } else if (t.status.value == "open" || t.status.value.empty()) {
+      g.ready.push_back(id);
+    }
+  }
+  const auto graph = make_digraph(static_cast<int>(open.size()), edges);
+  for (const auto& comp : strong_components(graph)) {
+    if (comp.size() < 2) continue;
+    std::vector<std::string> ids;
+    for (int v : comp) ids.push_back(open[static_cast<std::size_t>(v)]);
+    g.cycles.push_back(ids);
+  }
+  // The longest chain (cycles left out): longest path in the DAG by memoised search.
+  std::set<int> in_cycle;
+  for (const auto& comp : strong_components(graph)) {
+    if (comp.size() > 1) in_cycle.insert(comp.begin(), comp.end());
+  }
+  std::vector<int> length(open.size(), -1), next(open.size(), -1);
+  std::function<int(int)> longest = [&](int v) {
+    auto& len = length[static_cast<std::size_t>(v)];
+    if (len >= 0) return len;
+    len = 1;
+    for (int w : graph.out[static_cast<std::size_t>(v)]) {
+      if (in_cycle.contains(w)) continue;
+      int l = 1 + longest(w);
+      if (l > len) {
+        len = l;
+        next[static_cast<std::size_t>(v)] = w;
+      }
+    }
+    return len;
+  };
+  int best = -1;
+  for (int v = 0; v < static_cast<int>(open.size()); ++v) {
+    if (in_cycle.contains(v)) continue;
+    if (best < 0 || longest(v) > longest(best)) best = v;
+  }
+  if (best >= 0 && longest(best) > 1) {
+    // A chain runs from the ticket that waits longest down to what it needs first; shown first to last.
+    for (int v = best; v >= 0; v = next[static_cast<std::size_t>(v)]) g.critical.push_back(open[static_cast<std::size_t>(v)]);
+    std::reverse(g.critical.begin(), g.critical.end());
+  }
+  // Ready tickets that touch no common block go in one batch (greedy, in id order).
+  std::vector<std::vector<std::pair<std::string, std::string>>> batches;  // (ticket, area)
+  for (const auto& id : g.ready) {
+    const auto area = ticket_area(*by_id[id], schema);
+    bool placed = false;
+    for (auto& b : batches) {
+      bool clash = false;
+      for (const auto& [_, a] : b) clash = clash || overlap(a, area);
+      if (!clash) {
+        b.emplace_back(id, area);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) batches.push_back({{id, area}});
+  }
+  for (const auto& b : batches) {
+    std::vector<std::string> ids;
+    for (const auto& [id, _] : b) ids.push_back(id);
+    g.batches.push_back(ids);
+  }
+  return g;
+}
+
+std::string ticket_graph_text(const TicketGraph& g) {
+  std::string out = "@tickets ready=" + std::to_string(g.ready.size()) + " waiting=" + std::to_string(g.waiting.size()) + "\n";
+  out += "ready: " + (g.ready.empty() ? std::string("none") : join(g.ready, ", ")) + "\n";
+  for (std::size_t i = 0; i < g.batches.size(); ++i) out += "  together " + std::to_string(i + 1) + ": " + join(g.batches[i], ", ") + "\n";
+  for (const auto& [id, needs] : g.waiting) out += id + " waits for " + join(needs, ", ") + "\n";
+  for (const auto& c : g.cycles) out += "cycle: " + join(c, " -> ") + " (they wait on each other: fix their needs)\n";
+  if (!g.critical.empty()) out += "longest chain: " + join(g.critical, " -> ") + "\n";
   return out;
 }
 

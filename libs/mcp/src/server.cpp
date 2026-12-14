@@ -161,6 +161,12 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                   {"properties", {{"block", str_prop("leaf to hand over")}, {"task", str_prop("optional: the task, as a start")}}},
                   {"required", {"block"}}}});
   }
+  if (o.ready) {
+    t.push_back({"kk_ready",
+                 "The graph of tickets: the tickets ready to run (all they need is closed), which of them can run at the same "
+                 "time (no shared block), who waits for whom, and the longest chain. Start ready ones with kk_ticket_run.",
+                 {{"type", "object"}, {"properties", json::object()}}});
+  }
   if (o.pins) {
     t.push_back({"kk_pins",
                  "The pinned instructions of a block (and the nested ones of the groups above it): standing orders of the "
@@ -450,6 +456,7 @@ std::optional<std::string> Server::handle(std::string_view line) {
         index::ViewOptions vo{args.value("use", false)};
         if (name == "kk_overview") return out(idx_.overview(vo));
         if (name == "kk_pins") return response(id, text_result(opts_.pins(sarg(args, "block")), false));
+        if (name == "kk_ready") return response(id, text_result(opts_.ready(), false));
         if (name == "kk_view") {
           std::string b = sarg(args, "block");
           int level = args.value("level", 0);

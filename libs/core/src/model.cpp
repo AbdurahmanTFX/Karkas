@@ -267,6 +267,8 @@ const std::vector<DirectiveSpec>& directive_table() {
       {"ticket", "symptom", 1, "<text>", ""},
       {"ticket", "task", 1, "<text>", ""},
       {"ticket", "scope", 1, "<block>", ""},
+      {"ticket", "parent", 1, "<T-NNNN>", ""},
+      {"ticket", "needs", -1, "<T-NNNN>", ""},
       {"ticket", "fact", -1, "<text>", ""},
       // @report (10.6)
       {"report", "status", 1, "fixed|done|failed|needs_contract_change|needs_info|not_here", ""},
@@ -852,6 +854,12 @@ Result<Ticket> parse_ticket(const Record& rec) {
       r = assign(scalar_text(rec, l), t.task);
     } else if (d == "scope") {
       r = assign(scalar_block(rec, l), t.scope);
+    } else if (d == "parent") {
+      r = assign(scalar_text(rec, l), t.parent);
+      if (r && !t.parent.value.starts_with("T-")) r = fail("S05", "parent is a ticket T-NNNN", loc_of(rec, l));
+    } else if (d == "needs") {
+      r = push(text_item(rec, l), t.needs);
+      if (r && !t.needs.back().text.starts_with("T-")) r = fail("S05", "needs names a ticket T-NNNN", loc_of(rec, l));
     } else if (d == "fact") {
       r = push(text_item(rec, l), t.facts);
     }
@@ -1127,6 +1135,8 @@ std::string write_ticket(const Ticket& t) {
   emit_scalar(out, "origin", t.origin, false);
   emit_scalar(out, "status", t.status, false);
   emit_scalar(out, "scope", t.scope, false);
+  emit_scalar(out, "parent", t.parent, false);
+  for (const auto& n : t.needs) emit(out, n.trivia, format_line("needs", n.text));
   emit_scalar(out, "symptom", t.symptom, true);
   emit_scalar(out, "task", t.task, true);
   for (const auto& f : t.facts) emit(out, f.trivia, format_line("fact", format_free_text(f.text)));

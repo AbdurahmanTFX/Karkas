@@ -44,6 +44,9 @@ class TicketStore {
   // Parses `line` as a trail line ("L1 navigator at=... ", "fact ...", "answer ...").
   VoidResult append_line(std::string_view id, std::string_view line) const;
   VoidResult set_status(std::string_view id, TicketStatus status) const;
+  // The graph of tickets (docs/adr/0063): what `id` waits for and the ticket it is part of; every ticket
+  // named must exist and the needs may not make a cycle.
+  VoidResult set_links(std::string_view id, const std::vector<std::string>& needs, std::string_view parent) const;
   VoidResult add_result(std::string_view id, const std::vector<ResultLine>& lines) const;
 
   // Exclusive lock .karkas/tickets/T-NNNN.lock (6.4).
@@ -95,5 +98,24 @@ Result<std::map<std::string, std::vector<Ticket>>> open_bugs(const TicketStore& 
 // group uses the tickets of the blocks under it) and those without; "" when nothing fails.
 std::string known_failures_text(const std::vector<std::string>& failing,
                                 const std::map<std::string, std::vector<Ticket>>& bugs, const Schema& schema);
+
+}  // namespace kk::core
+
+namespace kk::core {
+
+// --- the graph of tickets (docs/adr/0063) ----------------------------------------------------------
+
+struct TicketGraph {
+  std::vector<std::string> ready;    // open tickets (not started) whose needs are all closed, by id
+  std::vector<std::pair<std::string, std::vector<std::string>>> waiting;  // ticket → the needs not closed yet
+  std::vector<std::vector<std::string>> cycles;  // tickets that wait on each other
+  std::vector<std::string> critical;  // the longest chain of tickets not closed, first to last
+  std::vector<std::vector<std::string>> batches;  // ready tickets that can run at the same time (no shared block)
+};
+// `schema` (optional) finds the block a ticket without scope is about; a ticket about no block conflicts with all.
+TicketGraph ticket_graph(const std::vector<Ticket>& tickets, const Schema* schema);
+std::string ticket_graph_text(const TicketGraph& g);
+// The needs of `t` that are not closed yet ("" ids skipped).
+std::vector<std::string> open_needs(const Ticket& t, const TicketStore& store);
 
 }  // namespace kk::core

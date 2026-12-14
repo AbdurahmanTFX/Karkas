@@ -2501,6 +2501,11 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
   }
   auto t = m.tickets.load(id);
   if (!t) return std::unexpected(t.error());
+  // The graph of tickets (docs/adr/0063): a ticket waits until every ticket it needs is closed.
+  if (auto waits = core::open_needs(*t, m.tickets); !waits.empty() && !force) {
+    return kk::fail("ticket", fmt::format("{} waits for {} (needs); run those first, or run it anyway with --force", id,
+                                          core::join(waits, ", ")));
+  }
   // A closed ticket runs again only on purpose (--force): its result did not convince the human, or
   // it closed too early (flappy T-0014 before its fix of the engine closed with its HUD part undone).
   if (t->status.value == "closed" && !force) return id + " is closed (karkas ticket run " + id + " --force reopens it)\n";
