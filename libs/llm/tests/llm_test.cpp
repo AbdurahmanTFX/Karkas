@@ -893,3 +893,138 @@ TEST_CASE("discover: add_api_tier and connect_mcp_client(switch_mode=false) allo
   CHECK(cfg->tier("mcp_agy")->mcp_client == "agy");
   CHECK(cfg->tier("mcp_agy")->model.empty());  // the client runs its own model; no display name as a model (ADR 0056)
 }
+
+// --- Karkas Hub client (docs/adr/0062) --------------------------------------------------------
+
+#include <sys/stat.h>
+
+#include "kk/llm/hub.hpp"
+
+namespace {
+
+// A Hub in memory: each path answers from a queue (the last answer repeats); requests are recorded.
+struct FakeHub final : llm::IHttpTransport {
+  std::map<std::string, std::vector<llm::HttpResponse>> answers;
+  std::vector<llm::HttpRequest> seen;
+  kk::Result<llm::HttpResponse> reply(const llm::HttpRequest& req) {
+    seen.push_back(req);
+    auto path = req.url.substr(req.url.find("/v1/"));
+    auto it = answers.find(path);
+    if (it == answers.end() || it->second.empty()) return llm::HttpResponse{404, {}, R"({"message":"no such path"})"};
+    auto r = it->second.front();
+    if (it->second.size() > 1) it->second.erase(it->second.begin());
+    return r;
+  }
+  kk::Result<llm::HttpResponse> post(const llm::HttpRequest& req) override { return reply(req); }
+  kk::Result<llm::HttpResponse> get(const llm::HttpRequest& req) override { return reply(req); }
+  [[nodiscard]] std::string header(std::size_t i, const std::string& name) const {
+    for (const auto& [k, v] : seen[i].headers) {
+      if (k == name) return v;
+    }
+    return {};
+  }
+};
+
+}  // namespace
+
+TEST_CASE("hub: login by device code, pending first, then the token saved for the owner only") {
+  FakeHub hub;
+  hub.answers["/v1/auth/device"] = {{200, {}, R"({"device_code":"dc1","user_code":"ABCD-1234","verify_url":"https://hub.test/d","interval_s":1,"expires_s":60})"}};
+  hub.answers["/v1/auth/token"] = {{400, {}, R"({"error":"authorization_pending"})"},
+                                   {200, {}, R"({"access_token":"tok","refresh_token":"ref","expires_s":3600,"user":"ann"})"}};
+  auto d = llm::start_device_login(hub, "https://hub.test/", "laptop");
+  REQUIRE_MESSAGE(d, (d ? "" : d.error().str()));
+  CHECK(d->user_code == "ABCD-1234");
+  CHECK(hub.seen[0].url == "https://hub.test/v1/auth/device");
+  CHECK(hub.header(0, "x-karkas-protocol") == "1");
+  auto first = llm::poll_device_login(hub, "https://hub.test", d->device_code);
+  REQUIRE(first);
+  CHECK_FALSE(first->has_value());
+  auto second = llm::poll_device_login(hub, "https://hub.test", d->device_code);
+  REQUIRE(second);
+  REQUIRE(second->has_value());
+  CHECK((*second)->access_token == "tok");
+  CHECK((*second)->user == "ann");
+
+  test::TempDir tmp{"creds"};
+  auto path = tmp.path() / "karkas" / "credentials.json";
+  REQUIRE(llm::save_credentials(**second, path));
+  struct stat st {};
+  REQUIRE(::stat(path.c_str(), &st) == 0);
+  CHECK((st.st_mode & 0777) == 0600);
+  auto back = llm::load_credentials(path);
+  REQUIRE(back);
+  CHECK(back->access_token == "tok");
+  CHECK(llm::hub_token(path) == "tok");
+  REQUIRE(llm::delete_credentials(path));
+  CHECK_FALSE(std::filesystem::exists(path));
+}
+
+TEST_CASE("hub: a schema role's turn goes to the Hub with its role and comes back as tool calls") {
+  FakeHub hub;
+  hub.answers["/v1/ai/turn"] = {{200, {}, R"({"content":[{"type":"text","text":"routing"},{"type":"tool_use","id":"tu_1","name":"dispatch","input":{"block":"dsp"}}],
+                                             "stop_reason":"tool_use","usage":{"input":900,"output":40,"cache_read":700}})"}};
+  llm::HubOptions o;
+  o.hub = "https://hub.test";
+  o.token = "tok";
+  o.retry.sleep = [](std::chrono::milliseconds) {};
+  llm::HubProvider p(hub, o);
+  llm::Request req;
+  req.model = "schema";
+  req.system = {llm::ContentBlock::make_text("You are the ORCHESTRATOR.")};
+  req.tools = {{"dispatch", "send the ticket down", R"({"type":"object"})", false}};
+  req.messages = {{"user", {llm::ContentBlock::make_text("a bug")}}};
+  req.meta_json = R"({"journal":"r1.jsonl","ticket":"T-0001","role":"orchestrator","block":"root"})";
+  auto r = p.send(req);
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  REQUIRE(r->tool_uses().size() == 1);
+  CHECK(r->tool_uses()[0]->name == "dispatch");
+  CHECK(r->usage.cache_read_tokens == 700);
+  REQUIRE(hub.seen.size() == 1);
+  CHECK(hub.header(0, "authorization") == "Bearer tok");
+  auto body = json::parse(hub.seen[0].body);
+  CHECK(body["role"] == "orchestrator");
+  CHECK(body["ticket"] == "T-0001");
+  CHECK(body["system"] == "You are the ORCHESTRATOR.");
+  CHECK(body["tools"][0]["name"] == "dispatch");
+}
+
+TEST_CASE("hub: errors say what to do, and fair use waits are retried") {
+  CHECK(core::contains(llm::HubProvider::error_text(401, "{}"), "karkas login"));
+  CHECK(core::contains(llm::HubProvider::error_text(402, "{}"), "subscription"));
+  CHECK(core::contains(llm::HubProvider::error_text(403, R"({"message":"role not allowed"})"), "role not allowed"));
+  CHECK(core::contains(llm::HubProvider::error_text(409, "{}"), "update Karkas"));
+  FakeHub hub;
+  hub.answers["/v1/ai/turn"] = {{429, {{"retry-after", "1"}}, R"({"error":"fair_use"})"}, {200, {}, R"({"content":[{"type":"text","text":"ok"}]})"}};
+  llm::HubOptions o;
+  o.hub = "https://hub.test";
+  o.token = "tok";
+  o.retry.sleep = [](std::chrono::milliseconds) {};
+  llm::HubProvider p(hub, o);
+  llm::Request req;
+  req.messages = {{"user", {llm::ContentBlock::make_text("x")}}};
+  auto r = p.send(req);
+  REQUIRE(r);
+  CHECK(r->text() == "ok");
+  CHECK(hub.seen.size() == 2);
+  llm::HubOptions none = o;
+  none.token.clear();
+  CHECK_FALSE(llm::HubProvider(hub, none).send(req));
+}
+
+TEST_CASE("hub: a tier on Karkas AI without a login is a health problem, never a missing key") {
+  test::TempDir tmp{"hub_health"};
+  llm::DiscoverOptions opts;
+  opts.probe_local = false;
+  opts.config_home = tmp.path();
+  opts.get_env = [](std::string_view) -> std::optional<std::string> { return std::nullopt; };
+  core::Config cfg;
+  for (const char* t : {"strong", "medium", "cheap"}) cfg.models[t] = {"karkas_ai", "schema"};
+  cfg.hub_url = "https://hub.test";
+  auto h = llm::check_ai_health(cfg, opts);
+  CHECK(h.state == llm::AiHealth::State::HubLogin);
+  CHECK(h.summary == "Karkas AI: not logged in");
+  REQUIRE(llm::save_credentials({"https://hub.test", "tok", "", 0, "ann"}, tmp.path() / "karkas" / "credentials.json"));
+  CHECK(llm::check_ai_health(cfg, opts).state == llm::AiHealth::State::Ready);
+  CHECK(core::ModelTier{"karkas_ai", "schema"}.key_env().empty());
+}

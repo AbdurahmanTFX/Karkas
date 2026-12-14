@@ -3,13 +3,18 @@
 #include <fmt/format.h>
 
 #include <iostream>
+#include <cstdlib>
+#include <thread>
+#include <chrono>
 
 #include "app.hpp"
 #include "kk/code/init.hpp"
 #include "kk/core/config.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
 #include "kk/llm/discover.hpp"
+#include "kk/llm/hub.hpp"
 
 namespace kk::cli {
 namespace {
@@ -96,6 +101,68 @@ std::string client_ids() {
   for (const auto& k : llm::mcp_client_kinds()) ids.push_back(k.id);
   return core::join(ids, ", ");
 }
+
+// The Hub of login and account (docs/adr/0062): --hub, KARKAS_HUB, or [hub] url of the configuration.
+std::string hub_address(const std::string& opt) {
+  if (!opt.empty()) return opt;
+  if (const char* h = std::getenv("KARKAS_HUB"); h != nullptr && *h != '\0') return h;
+  auto cfg = core::load_config(fs::current_path());
+  return cfg ? cfg->hub_url : std::string();
+}
+
+AutoRegister reg_hub([](CLI::App& cli, App& /*app*/) {
+  static std::string hub;
+  auto* login = cli.add_subcommand("login", "log in to Karkas Hub for Karkas AI: a code you confirm in the browser (ADR 0062)");
+  login->add_option("--hub", hub, "the Hub's address (saved as [hub] url in ~/.config/karkas/config.toml)");
+  login->callback([] {
+    const auto address = hub_address(hub);
+    if (address.empty()) die("no Hub address: karkas login --hub <url>, or [hub] url in ~/.config/karkas/config.toml");
+    llm::CurlTransport http;
+    const char* host = std::getenv("HOSTNAME");
+    auto d = llm::start_device_login(http, address, host != nullptr ? host : "karkas");
+    if (!d) die(d.error().str());
+    std::cout << fmt::format("Open {} and enter the code {} (it waits up to {} minutes)\n", d->verify_url, d->user_code, d->expires_s / 60);
+    const auto until = core::unix_now() + d->expires_s;
+    while (core::unix_now() < until) {
+      std::this_thread::sleep_for(std::chrono::seconds(d->interval_s));
+      auto r = llm::poll_device_login(http, address, d->device_code);
+      if (!r) die(r.error().str());
+      if (!*r) continue;
+      if (auto w = llm::save_credentials(**r); !w) die(w.error().str());
+      // Remember the Hub for the next commands.
+      const auto user_cfg = core::config_home() / "karkas" / "config.toml";
+      auto text = core::read_file(user_cfg).value_or("");
+      if (auto t = core::set_config_value(text, "hub", "url", address)) (void)core::write_file(user_cfg, *t);
+      std::cout << "logged in" << ((*r)->user.empty() ? std::string() : " as " + (*r)->user) << "; the token is in "
+                << llm::credentials_path().string() << " (owner only)\n";
+      return;
+    }
+    die("the code expired: run karkas login again");
+  });
+  auto* logout = cli.add_subcommand("logout", "log out of Karkas Hub and forget the token");
+  logout->callback([] {
+    auto c = llm::load_credentials();
+    if (c && !c->hub.empty() && !c->access_token.empty()) {
+      llm::CurlTransport http;
+      (void)llm::logout(http, c->hub, c->access_token);
+    }
+    if (auto r = llm::delete_credentials(); !r) die(r.error().str());
+    std::cout << "logged out\n";
+  });
+  auto* account = cli.add_subcommand("account", "Karkas Hub account: user, plan, subscription, usage today");
+  account->add_option("--hub", hub, "the Hub's address");
+  account->callback([] {
+    const auto address = hub_address(hub);
+    const auto token = llm::hub_token();
+    if (token.empty()) die("not logged in: karkas login");
+    if (address.empty()) die("no Hub address: [hub] url in ~/.config/karkas/config.toml");
+    llm::CurlTransport http;
+    auto a = llm::fetch_account(http, address, token);
+    if (!a) die(a.error().str());
+    std::cout << fmt::format("user {}\nplan {}\nstatus {}\n", a->user, a->plan, a->status);
+    if (!a->usage_today.empty()) std::cout << "today " << a->usage_today << "\n";
+  });
+});
 
 AutoRegister reg_ai([](CLI::App& cli, App& app) {
   auto* cmd = cli.add_subcommand("ai", "discover available AI providers (API keys, local servers, MCP clients) and connect them");

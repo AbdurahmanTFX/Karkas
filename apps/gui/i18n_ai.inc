@@ -166,3 +166,20 @@
 {"api_key_env of [models.{}] is not a variable name.", "api_key_env в [models.{}] — не имя переменной."},
 {"AI: API key in karkas.toml!", "ИИ: API-ключ в karkas.toml!"},
 {"AI: bad key variable", "ИИ: неверная переменная ключа"},
+// Karkas AI (ADR 0062).
+{"Karkas AI is not logged in: log in below or run karkas login.", "Karkas AI: вход не выполнен — войдите ниже или выполните karkas login."},
+{"Karkas AI: log in", "Karkas AI: войдите"},
+{"Karkas AI does the schema work (architect, orchestrator, navigators, adapt) on the Karkas Hub, so your own AI "
+ "and its limits go to the code only. Optional: everything works with your own AI too.",
+ "Karkas AI ведёт работу со схемой (архитектор, оркестратор, навигаторы, adapt) на Karkas Hub, а ваш ИИ и его лимиты "
+ "уходят только на код. Необязательно: всё работает и с вашим ИИ."},
+{"Open {} and enter the code {}", "Откройте {} и введите код {}"},
+{"Logged in{} at {}", "Вход выполнен{} на {}"},
+{"Log out", "Выйти"},
+{"Logged out.", "Вы вышли."},
+{"No Hub address yet: set [hub] url in ~/.config/karkas/config.toml (or karkas login --hub <url>).",
+ "Адрес Hub ещё не задан: укажите [hub] url в ~/.config/karkas/config.toml (или karkas login --hub <url>)."},
+{"Log in to Karkas AI", "Войти в Karkas AI"},
+{"Logged in.", "Вход выполнен."},
+{"The code expired: log in again.", "Код истёк: войдите снова."},
+{"Schema by Karkas AI, code by my AI", "Схему ведёт Karkas AI, код — мой ИИ"},

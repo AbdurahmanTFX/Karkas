@@ -9,6 +9,7 @@
 
 #include "kk/core/cancel.hpp"
 #include "kk/core/text.hpp"
+#include "kk/llm/hub.hpp"
 #include "kk/llm/provider.hpp"
 
 namespace kk::llm {
@@ -123,7 +124,16 @@ kk::Result<std::unique_ptr<IProvider>> make_provider(const core::ModelTier& tier
     o.timeout_s = cfg.request_timeout_s;
     return std::unique_ptr<IProvider>(std::make_unique<OpenAICompatProvider>(http, o));
   }
-  return kk::fail("config", fmt::format("unknown provider '{}' (anthropic | openai_compat)", tier.provider));
+  if (tier.provider == "karkas_ai") {  // docs/adr/0062: the login's token, never a key in a file
+    HubOptions o;
+    o.hub = cfg.hub_url;
+    o.token = hub_token();
+    o.timeout_s = cfg.request_timeout_s;
+    if (o.token.empty()) return kk::fail("hub", "Karkas AI: not logged in — run karkas login");
+    if (o.hub.empty()) return kk::fail("config", "Karkas AI: no Hub address — set [hub] url in ~/.config/karkas/config.toml");
+    return std::unique_ptr<IProvider>(std::make_unique<HubProvider>(http, o));
+  }
+  return kk::fail("config", fmt::format("unknown provider '{}' (anthropic | openai_compat | karkas_ai)", tier.provider));
 }
 
 }  // namespace kk::llm

@@ -13,12 +13,15 @@
 #include <cstdlib>
 #include <cstring>
 #include <thread>
+#include <mutex>
+#include <chrono>
 
 #include "i18n.hpp"
 #include "kk/code/init.hpp"
 #include "kk/core/text.hpp"
 #include "kk/llm/discover.hpp"
 #include "kk/llm/http.hpp"
+#include "kk/llm/hub.hpp"
 #include "theme.hpp"
 #include "ui.hpp"
 #include "widgets.hpp"
@@ -84,6 +87,8 @@ std::string localized_health_text(const llm::AiHealth& h) {
                            : fmt::format(fmt::runtime(tr("api_key_env of [models.{}] is not a variable name.")), h.bad_key_tier);
     case llm::AiHealth::State::MissingKey:
       return fmt::format(fmt::runtime(tr("{} is not set in this environment.")), h.missing_env);
+    case llm::AiHealth::State::HubLogin:
+      return tr("Karkas AI is not logged in: log in below or run karkas login.");
     case llm::AiHealth::State::LocalUnreachable:
       return fmt::format(fmt::runtime(tr("Local server at {} did not respond.")), h.unreachable_url);
     case llm::AiHealth::State::UndefinedTier:
@@ -521,7 +526,106 @@ void Ui::settings_ai(const Model* m) {
 
 // --- Tab 1: Connections (auto-discovery + connected API & MCP list + Add/Edit form) -------------
 
+void Ui::settings_karkas_ai() {
+  ImGui::SeparatorText("Karkas AI");
+  ImGui::PushTextWrapPos(0);
+  ui::muted("%s", tr("Karkas AI does the schema work (architect, orchestrator, navigators, adapt) on the Karkas Hub, so your own AI "
+                     "and its limits go to the code only. Optional: everything works with your own AI too."));
+  auto creds = llm::load_credentials();
+  const bool logged_in = creds && !creds->access_token.empty();
+  const std::string hub = cfg_.hub_url.empty() && logged_in ? creds->hub : cfg_.hub_url;
+  {
+    std::lock_guard lk(hub_login_->mu);
+    if (hub_login_->waiting) {
+      ImGui::TextColored(rgb(240, 200, 110), "%s", fmt::format(fmt::runtime(tr("Open {} and enter the code {}")), hub_login_->verify_url,
+                                                               hub_login_->user_code).c_str());
+    } else if (!hub_login_->message.empty()) {
+      ui::muted("%s", hub_login_->message.c_str());
+    }
+  }
+  if (logged_in) {
+    ImGui::TextColored(rgb(115, 201, 145), "%s",
+                       with_icon(Icon::Check, fmt::format(fmt::runtime(tr("Logged in{} at {}")), creds->user.empty() ? "" : " as " + creds->user, creds->hub)).c_str());
+    ImGui::SameLine();
+    if (ImGui::SmallButton(tr("Log out"))) {
+      (void)llm::delete_credentials();
+      std::lock_guard lk(hub_login_->mu);
+      hub_login_->message = tr("Logged out.");
+    }
+  } else if (hub.empty()) {
+    ui::muted("%s", tr("No Hub address yet: set [hub] url in ~/.config/karkas/config.toml (or karkas login --hub <url>)."));
+  } else {
+    bool waiting = false;
+    {
+      std::lock_guard lk(hub_login_->mu);
+      waiting = hub_login_->waiting;
+    }
+    ImGui::BeginDisabled(waiting);
+    if (ImGui::Button(with_icon(Icon::Bolt, tr("Log in to Karkas AI")).c_str())) {
+      auto st = hub_login_;
+      auto alive = alive_;
+      auto wake = wake_;
+      {
+        std::lock_guard lk(st->mu);
+        st->waiting = true;
+        st->message.clear();
+      }
+      std::thread([st, alive, wake, hub]() {
+        llm::CurlTransport http;
+        auto finish = [&](std::string msg) {
+          std::lock_guard lk(st->mu);
+          st->waiting = false;
+          st->message = std::move(msg);
+        };
+        auto d = llm::start_device_login(http, hub, "karkas-gui");
+        if (!d) return finish(d.error().message);
+        {
+          std::lock_guard lk(st->mu);
+          st->user_code = d->user_code;
+          st->verify_url = d->verify_url;
+        }
+        if (alive && alive->load() && wake) wake();
+        const auto until = core::unix_now() + d->expires_s;
+        while (core::unix_now() < until && alive && alive->load()) {
+          std::this_thread::sleep_for(std::chrono::seconds(d->interval_s));
+          auto r = llm::poll_device_login(http, hub, d->device_code);
+          if (!r) return finish(r.error().message);
+          if (!*r) continue;
+          auto w = llm::save_credentials(**r);
+          finish(w ? std::string(tr("Logged in.")) : w.error().message);
+          if (alive && alive->load() && wake) wake();
+          return;
+        }
+        finish(tr("The code expired: log in again."));
+      }).detach();
+    }
+    ImGui::EndDisabled();
+  }
+  // Schema roles on Karkas AI: [models.karkas] and the roles that decide the schema.
+  const auto* t = cfg_.tier("karkas");
+  const bool on = t != nullptr && t->provider == "karkas_ai" && cfg_.roles.contains("orchestrator") && cfg_.roles.at("orchestrator") == "karkas";
+  bool want = on;
+  if (ImGui::Checkbox(tr("Schema by Karkas AI, code by my AI"), &want) && want != on) {
+    if (want) {
+      (void)core::write_config_value(root_, "models.karkas", "provider", std::string("karkas_ai"));
+      (void)core::write_config_value(root_, "models.karkas", "model", std::string("schema"));
+      for (const char* role : {"architect", "orchestrator", "navigator", "adapt"}) set_pin("roles", role, "karkas");
+    } else {
+      set_pin("roles", "architect", "strong");
+      set_pin("roles", "orchestrator", "strong");
+      set_pin("roles", "navigator", "medium");
+      set_pin("roles", "adapt", "auto");
+    }
+    reload_models();
+    w_.reload_config();
+    start_ai_scan();
+  }
+  ImGui::PopTextWrapPos();
+  ImGui::Spacing();
+}
+
 void Ui::settings_ai_connections() {
+  settings_karkas_ai();
   ImGui::PushTextWrapPos(0);
   ui::muted("%s", tr("Connect one or more AIs (API or MCP). Use \"+ Add\" to add several providers so you can assign "
                      "different AIs to different levels of the tree on the next tab. Keys are never stored in files."));

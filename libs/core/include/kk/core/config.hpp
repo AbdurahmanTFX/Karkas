@@ -13,7 +13,7 @@
 namespace kk::core {
 
 struct ModelTier {
-  std::string provider = "anthropic";  // anthropic | openai_compat | mcp
+  std::string provider = "anthropic";  // anthropic | openai_compat | mcp | karkas_ai (docs/adr/0062)
   std::string model;
   std::string base_url;  // openai_compat; anthropic default https://api.anthropic.com
   std::string effort;    // output_config.effort ("" = model default)
@@ -203,6 +203,9 @@ struct Config {
   double cache_write_5m = 1.25;
   double cache_write_1h = 2.0;
   double cache_read = 0.1;
+  // [hub] url (docs/adr/0062): the Karkas Hub for login and Karkas AI ("" = none); usually in the user's
+  // ~/.config/karkas/config.toml, not in a project.
+  std::string hub_url;
   // [gui]
   std::string editor_command = "xdg-open {file}";
   std::string font;

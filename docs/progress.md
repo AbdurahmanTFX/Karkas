@@ -1056,3 +1056,12 @@
 - `karkas adapt [group|all] [--direct] [--apply] [--dry-run]`: estimate first; edits of a group's own children
   kept (the rest named as dropped), scripts in `.karkas/adapt/` for `karkas edit batch` or applied at once,
   guarantees proposed as a `C-NNNN`.
+
+## ADR 0062 — Karkas Hub client and the Karkas AI provider (2026-12-15)
+
+- `kk/llm/hub.hpp`: device-code login, credentials (0600, never in a project; `KARKAS_TOKEN`), account,
+  `HubProvider` for `provider = "karkas_ai"` (turns of schema roles to `/v1/ai/turn`, retries on 429/5xx,
+  errors that say what to do), `[hub] url`; health state `HubLogin`; Karkas AI runs cost 0 in `karkas cost`.
+- `karkas login|logout|account`; GUI card in Settings -> AI; `docs/hub-protocol.md`.
+- Tests with an in-memory Hub: login (pending, then token, file 0600), a turn and its tool calls, retry on
+  429, error texts, health.

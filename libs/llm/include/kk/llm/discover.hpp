@@ -174,7 +174,8 @@ std::string generic_mcp_snippet(const std::filesystem::path& project_root,
 struct AiHealth {
   // Most serious first: of several problems the first in this order sets the state.
   // BadKeyVariable: an api_key_env of karkas.toml is no variable name, often the key itself (ADR 0057).
-  enum class State { Ready, NoModels, BadKeyVariable, MissingKey, LocalUnreachable, UndefinedTier, McpNoClient };
+  // HubLogin: a tier on Karkas AI without a login or without a Hub address (docs/adr/0062).
+  enum class State { Ready, NoModels, BadKeyVariable, MissingKey, HubLogin, LocalUnreachable, UndefinedTier, McpNoClient };
   State state = State::Ready;
   std::string summary;
   std::string detail;

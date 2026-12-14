@@ -741,6 +741,8 @@ void Ui::draw_status_bar(const Model* m) {
             label = fmt::format(fmt::runtime(tr("AI: {} not set")), ai_health_.missing_env);
           } else if (ai_health_.state == llm::AiHealth::State::LocalUnreachable) {
             label = tr("AI: local offline");
+          } else if (ai_health_.state == llm::AiHealth::State::HubLogin) {
+            label = tr("Karkas AI: log in");
           } else if (ai_health_.state == llm::AiHealth::State::UndefinedTier) {
             label = fmt::format(fmt::runtime(tr("AI: no [models.{}]")), ai_health_.undefined_tier);
           } else if (!ai_health_.unconnected_client.empty()) {

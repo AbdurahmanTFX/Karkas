@@ -73,7 +73,7 @@ std::string key_env_problem(std::string_view s) {
 }
 
 std::string ModelTier::key_env() const {
-  if (provider == "mcp") return {};
+  if (provider == "mcp" || provider == "karkas_ai") return {};  // MCP needs no key; Karkas AI uses the login
   if (!api_key_env.empty()) return api_key_env;
   return provider == "openai_compat" ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY";
 }
@@ -370,6 +370,7 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
       }
     }
   }
+  get(t, "hub", "url", cfg.hub_url);
   get(t, "gui", "editor_command", cfg.editor_command);
   get(t, "gui", "font", cfg.font);
   get(t, "bench", "hidden_tests", cfg.bench_hidden_tests);

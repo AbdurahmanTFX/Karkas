@@ -148,6 +148,7 @@ class Ui {
   // Unified AI settings (Settings -> AI: Connections, Levels & blocks, MCP & launch; ADR 0011, 0024, 0055).
   void settings_ai(const Model* m);
   void settings_ai_connections();
+  void settings_karkas_ai();  // login, account and "schema by Karkas AI" (docs/adr/0062)
   void settings_ai_levels(const Model* m);
   void settings_ai_mcp();
   void open_ai_settings();
@@ -414,6 +415,13 @@ class Ui {
     std::string error;
   };
   std::shared_ptr<ModelFetchState> api_fetch_;
+  // Karkas Hub login by device code, run on a thread (docs/adr/0062).
+  struct HubLoginState {
+    std::mutex mu;
+    bool waiting = false;
+    std::string user_code, verify_url, message;
+  };
+  std::shared_ptr<HubLoginState> hub_login_ = std::make_shared<HubLoginState>();
   // Async AI discovery + health check (ADR 0055).
   struct AiDiscoveryState {
     std::mutex mu;

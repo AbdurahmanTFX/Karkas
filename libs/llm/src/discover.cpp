@@ -14,6 +14,7 @@
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
+#include "kk/llm/hub.hpp"
 
 namespace kk::llm {
 
@@ -1290,6 +1291,12 @@ AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
     }
   }
 
+  // Logged in to the Hub: KARKAS_TOKEN or a saved token (the test hooks of opts apply).
+  auto hub_logged_in = [&] {
+    if (env_get(opts, "KARKAS_TOKEN")) return true;
+    auto c = load_credentials(config_home_of(opts) / "karkas" / "credentials.json");
+    return c && !c->access_token.empty();
+  };
   std::unique_ptr<CurlTransport> owned_http;
   IHttpTransport* http = opts.http;
   std::set<std::string> missing_envs;
@@ -1325,6 +1332,14 @@ AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
     if (cfg.mcp()) continue;  // mode mcp: an API tier only names a strength, no key or server is used
     uses_api_tier = true;
     if (!t->key_env_error.empty()) continue;  // reported above
+    if (t->provider == "karkas_ai") {  // docs/adr/0062: a login, not a key
+      if (!hub_logged_in()) {
+        issues.push_back({AiHealth::State::HubLogin, fmt::format("Karkas AI is not logged in (tier {}): karkas login", name)});
+      } else if (cfg.hub_url.empty()) {
+        issues.push_back({AiHealth::State::HubLogin, "Karkas AI has no Hub address: set [hub] url in ~/.config/karkas/config.toml"});
+      }
+      continue;
+    }
     if (t->model.empty()) {
       issues.push_back({AiHealth::State::UndefinedTier, fmt::format("[models.{}] has no model", name)});
       if (h.undefined_tier.empty()) h.undefined_tier = name;
@@ -1390,6 +1405,9 @@ AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
         break;
       case AiHealth::State::MissingKey:
         h.summary = h.missing_env + " not set";
+        break;
+      case AiHealth::State::HubLogin:
+        h.summary = "Karkas AI: not logged in";
         break;
       case AiHealth::State::LocalUnreachable:
         h.summary = "Local AI offline";
