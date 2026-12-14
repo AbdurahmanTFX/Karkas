@@ -1,7 +1,7 @@
 @change C-0001
 from    mcp
 reason  ADR 0058: hsgm structure measurement (transitive links, dominators, cut points, rank)
-status  pending
+status  approved
 --- diff
 ~ @block libs.hsgm
 + fn      structure(Input) -> Structure
