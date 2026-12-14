@@ -63,6 +63,15 @@ class Engine {
   kk::Result<std::string> reject(const std::string& change_id);
   kk::Result<std::string> implement(const std::string& target);
 
+  // karkas adapt (docs/adr/0061): the architect makes an imported schema meaningful, group by group, top down —
+  // purposes, names, sub-groups and moves as an edit script, guarantees as proposed changes. scope: a group,
+  // or "root" / "all" for the whole project. direct: one answer per group from its context, no reading of code.
+  // apply: each group's edit script is applied before the groups inside it are adapted; otherwise the scripts are
+  // written to .karkas/adapt/ for `karkas edit batch`.
+  kk::Result<std::string> adapt(const std::string& scope, bool direct, bool apply);
+  // The groups adapt would visit and the estimated input tokens of their first requests.
+  kk::Result<std::string> adapt_estimate(const std::string& scope, bool direct);
+
   // --- 13.2 / 13.3 tickets -------------------------------------------------------------------
   // scope: a block the human limited the request to (docs/adr/0034): the descent starts at it
   // (no orchestrator decision for the first step) and the orchestrator picks only inside it.

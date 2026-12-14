@@ -40,6 +40,14 @@ json obj(json props, std::vector<std::string> required = {}) {
 
 const std::map<std::string, std::pair<std::string, json>>& defs() {
   static const std::map<std::string, std::pair<std::string, json>> d = {
+      {"submit_adaptation",
+       {"Submit the adaptation of the group; ends the run. script: one edit per line — purpose <id> <text> | rename <id> "
+        "<new_name> | add-group <id> <purpose> | move <id> <group|root>. guarantees: one per line — inv <block> <text> "
+        "(a behaviour a test can check). report: two or three sentences on what you changed and why.",
+        obj({{"script", str("edit lines, one per line")},
+             {"guarantees", str("inv lines, one per line (may be empty)")},
+             {"report", str("short summary")}},
+            {"script"})}},
       {"view", {"KSL view of a block: L1 for a group, L2 for a leaf (card + neighbor ports).",
                 obj({{"block", str("block id")}, {"level", {{"type", "integer"}, {"enum", {1, 2}}}}}, {"block"})}},
       {"neighbors", {"Links crossing the boundary of a block.",
@@ -898,6 +906,61 @@ ToolOutcome AskToolHost::call(const ToolCall& c) {
     } none;
     LeafToolHost h(*sb_, Role::Worker, none, {});
     return h.call(c);
+  }
+  return err("unknown tool " + c.name);
+}
+
+}  // namespace kk::agents
+
+namespace kk::agents {
+
+AdaptToolHost::AdaptToolHost(index::Index& idx, const core::Schema& schema, std::string group, bool direct)
+    : idx_(idx), root_(schema.root), group_(group == "root" ? std::string() : std::move(group)), direct_(direct) {
+  for (const auto& b : schema.blocks) {
+    if (!group_.empty() && !core::Schema::is_under(group_, b.id)) continue;
+    for (const auto& f : b.file_list()) files_.insert(f);
+  }
+}
+
+std::vector<Tool> AdaptToolHost::tools() const {
+  std::vector<Tool> out;
+  if (!direct_) {
+    out.push_back(tool_def("view"));
+    auto rf = tool_def("read_file");
+    rf.description = "Read a code file of a block inside the group (project-relative path as the cards list it).";
+    out.push_back(rf);
+  }
+  out.push_back(tool_def("submit_adaptation"));
+  return out;
+}
+
+ToolOutcome AdaptToolHost::call(const ToolCall& c) {
+  bool bad = false;
+  auto in = parse_input(c, bad);
+  if (bad) return err("invalid JSON input");
+  if (c.name == "submit_adaptation") {
+    script_ = sget(in, "script");
+    guarantees_ = sget(in, "guarantees");
+    report_ = sget(in, "report");
+    return done("submitted");
+  }
+  if (direct_) return err("only submit_adaptation is available");
+  if (c.name == "view") {
+    if (auto q = query_tool(idx_, c.name, in, group_)) return *q;
+  }
+  if (c.name == "read_file") {
+    std::string path = sget(in, "path");
+    if (!files_.contains(path)) return err("not a file of a block in this group: " + path);
+    auto text = core::read_file(root_ / path);
+    if (!text) return err(text.error().message);
+    reads_.push_back(path);
+    auto lines = core::split(*text, '\n', false);
+    int offset = std::max(1, in.value("offset", 1));
+    int limit = std::clamp(in.value("limit", 300), 1, 400);
+    std::string out;
+    for (int i = offset; i < offset + limit && i <= static_cast<int>(lines.size()); ++i) out += lines[static_cast<std::size_t>(i - 1)] + "\n";
+    if (offset + limit <= static_cast<int>(lines.size())) out += fmt::format("... ({} lines in all)\n", lines.size());
+    return ok(out);
   }
   return err("unknown tool " + c.name);
 }

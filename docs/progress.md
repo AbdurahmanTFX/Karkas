@@ -1048,3 +1048,11 @@
   first name word 0.5); `--no-cluster` keeps folders whole; the plan lists what it cut.
 - `karkas hsgm cluster <group>`: the same cut for an existing group as an edit script for `karkas edit batch`
   (on Karkas itself `libs` splits into the agents side and the index side).
+
+## ADR 0061 — karkas adapt (2026-12-15)
+
+- `Engine::adapt` / `adapt_estimate`, `AdaptToolHost` (agent mode: view, read-only read_file; direct mode:
+  only `submit_adaptation`), prompt `templates/prompts/adapt.txt`.
+- `karkas adapt [group|all] [--direct] [--apply] [--dry-run]`: estimate first; edits of a group's own children
+  kept (the rest named as dropped), scripts in `.karkas/adapt/` for `karkas edit batch` or applied at once,
+  guarantees proposed as a `C-NNNN`.

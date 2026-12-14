@@ -77,6 +77,23 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     out(e->design(idea, &*sk));
   });
 
+  // karkas adapt (docs/adr/0061): the architect makes an imported schema meaningful.
+  auto* adapt = cli.add_subcommand("adapt", "architect: make an imported schema meaningful — purposes, names, sub-groups, guarantees (ADR 0061)");
+  static std::string adapt_scope = "all";
+  static bool adapt_direct = false, adapt_apply = false, adapt_dry = false;
+  adapt->add_option("group", adapt_scope, "a group, or all (default) for the whole project, top down");
+  adapt->add_flag("--direct", adapt_direct, "one answer per group from its context, without reading code (cheaper)");
+  adapt->add_flag("--apply", adapt_apply, "apply each group's edit script at once (otherwise written to .karkas/adapt/ for karkas edit batch)");
+  adapt->add_flag("--dry-run", adapt_dry, "only show which groups would be adapted and the estimated tokens");
+  adapt->callback([&app] {
+    auto e = engine(app);
+    auto est = e->adapt_estimate(adapt_scope, adapt_direct);
+    if (!est) die(est.error().str());
+    std::cout << *est;
+    if (adapt_dry) return;
+    out(e->adapt(adapt_scope, adapt_direct, adapt_apply));
+  });
+
   auto* expand = cli.add_subcommand("expand", "architect: expand a group into children, or write the api/ of a leaf");
   expand->add_option("block", block, "block id");
   expand->add_flag("--all", all, "expand every group without children and every leaf without api/");
