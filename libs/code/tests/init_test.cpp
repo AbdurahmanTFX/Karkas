@@ -4,6 +4,7 @@
 #include <nlohmann/json.hpp>
 
 #include "kk/code/init.hpp"
+#include "kk/core/pins.hpp"
 #include "kk/core/config.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
@@ -197,4 +198,34 @@ TEST_CASE("init: the subagents as JSON for claude --agents") {
   CHECK(prompt.starts_with("You are a Karkas agent"));
   CHECK_FALSE(core::contains(prompt, "karkas:generated"));
   CHECK_FALSE(core::contains(prompt, "---"));
+}
+
+TEST_CASE("init: the pins of a block are written next to its code for agents that read files (ADR 0059)") {
+  test::FixtureCopy p{"wavkit"};
+  auto schema = core::load_schema(p.path());
+  REQUIRE(schema);
+  core::PinEntry pin;
+  pin.text = "keep the delay line a power of two";
+  pin.by = "organizer";
+  REQUIRE(core::add_pin(*schema, "dsp.echo", pin));
+  auto r = code::write_block_guides(*schema);
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(r->written == std::vector<std::string>{"blocks/dsp/echo/AGENTS.md"});
+  auto text = test::read(p.path() / "blocks/dsp/echo/AGENTS.md");
+  CHECK(core::contains(text, "# Pinned for dsp.echo"));
+  CHECK(core::contains(text, "- keep the delay line a power of two (P1 by organizer)"));
+  // The user's own text in the file stays; only the section follows the pins.
+  test::write(p.path() / "blocks/dsp/echo/AGENTS.md", "My notes.\n\n" + text);
+  REQUIRE(core::remove_pin(*schema, "dsp.echo", 1));
+  auto r2 = code::write_block_guide(*schema, "dsp.echo");
+  REQUIRE(r2);
+  CHECK(test::read(p.path() / "blocks/dsp/echo/AGENTS.md") == "My notes.\n\n");
+  // A file that held only the section is removed with the last pin.
+  REQUIRE(core::add_pin(*schema, "io.reader", pin));
+  REQUIRE(code::write_block_guide(*schema, "io.reader"));
+  REQUIRE(core::remove_pin(*schema, "io.reader", 1));
+  auto r3 = code::write_block_guide(*schema, "io.reader");
+  REQUIRE(r3);
+  CHECK(r3->removed == std::vector<std::string>{"blocks/io/reader/AGENTS.md"});
+  CHECK_FALSE(std::filesystem::exists(p.path() / "blocks/io/reader/AGENTS.md"));
 }

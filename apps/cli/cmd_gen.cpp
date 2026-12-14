@@ -58,6 +58,8 @@ AutoRegister reg_gen([](CLI::App& cli, App& app) {
         if (!cg) die(cg.error().str());
         std::cout << "CLAUDE.md: " << *cg << "\n";
       }
+      // The pins of every block next to its code (docs/adr/0059).
+      report(code::write_block_guides(load()));
     }
     if (what == "agents") {
       auto cfg = core::load_config(root);
