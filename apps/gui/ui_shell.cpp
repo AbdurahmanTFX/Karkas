@@ -605,6 +605,7 @@ void Ui::draw_menu(const Model* m) {
       fit_on_apply_ = true;
     }
     if (!notes_) ImGui::MenuItem(with_icon(Icon::Link, tr("use links")).c_str(), nullptr, &req_.show_use);
+    if (!notes_) ImGui::MenuItem(with_icon(Icon::Eye, tr("Hide transitive links")).c_str(), nullptr, &hide_transitive_);
     if (ImGui::MenuItem(with_icon(Icon::Fit, tr("Fit to view")).c_str())) {
       navigate_ = 1;
       select_tab_ = "#schema";
@@ -1573,6 +1574,9 @@ void Ui::draw_schema_toolbar(const Model& m) {
   if (ui::toggle("tb_all", Icon::Layers, tr("All levels"), &all, tr("Open every group in place (wheel zooms)"))) set_all_levels(m, all);
   ImGui::SameLine(0, 4);
   ui::toggle("tb_use", Icon::Link, tr("use links"), &req_.show_use, tr("Show links to shared blocks"));
+  ImGui::SameLine(0, 4);
+  ui::toggle("tb_transitive", Icon::Eye, tr("fewer links"), &hide_transitive_,
+             tr("Hide transitive links: a link that a longer path of links already shows"));
   ImGui::SameLine(0, 4);
   ui::tool_fit(8);
   ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);

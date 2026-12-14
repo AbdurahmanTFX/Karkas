@@ -32,6 +32,7 @@
 #include "metrics.hpp"
 #include "kk/agents/edit.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/graph.hpp"
 #include "kk/core/text.hpp"
 #include "kk/layout/layout.hpp"
 
@@ -441,7 +442,14 @@ struct ModelCache {
   std::uint64_t used_serial = ~0ULL;
   const void* used_snap = nullptr;
   bool used_show_use = false;
+  bool used_hide = false;
   std::unordered_set<std::string> port_used;  // "block:port"
+  // Pairs of units whose link a longer path of links of the view already shows (ADR 0058).
+  std::uint64_t tr_serial = ~0ULL;
+  const void* tr_snap = nullptr;
+  bool tr_show_use = false;
+  std::size_t tr_units = 0;
+  std::set<std::pair<std::string, std::string>> transitive;
 };
 ModelCache g_model;
 
@@ -533,29 +541,57 @@ void Ui::draw_graph(const Model& m) {
       if (u.starts_with(hover_frame_ + ".")) focus.insert(u);
     }
   }
+  // Hidden transitive links (ADR 0058): the unit pairs of this view that a longer path already connects.
+  auto& transitive = g_model.transitive;
+  if (hide_transitive_ && (g_model.tr_serial != m.serial || g_model.tr_snap != m.snap.get() || g_model.tr_show_use != req_.show_use ||
+                           g_model.tr_units != units.size())) {
+    g_model.tr_serial = m.serial;
+    g_model.tr_snap = m.snap.get();
+    g_model.tr_show_use = req_.show_use;
+    g_model.tr_units = units.size();
+    transitive.clear();
+    std::vector<std::string> names(units.begin(), units.end());
+    std::sort(names.begin(), names.end());
+    std::map<std::string, int> at;
+    for (std::size_t i = 0; i < names.size(); ++i) at[names[i]] = static_cast<int>(i);
+    std::vector<std::pair<int, int>> edges;
+    for (const auto& l : snap.links) {
+      if (l.kind == "use" && !req_.show_use) continue;
+      const auto& a = unit_of(l.src_block);
+      const auto& b = unit_of(l.dst_block);
+      if (a.empty() || b.empty() || a == b) continue;
+      edges.emplace_back(at[a], at[b]);
+    }
+    for (const auto& [a, b] : core::transitive_edges(core::make_digraph(static_cast<int>(names.size()), edges))) {
+      transitive.emplace(names[static_cast<std::size_t>(a)], names[static_cast<std::size_t>(b)]);
+    }
+  }
+  auto hidden = [&](const std::string& a, const std::string& b) { return hide_transitive_ && transitive.contains({a, b}); };
   std::set<std::string> lit_nodes = focus;
   auto lit_pair = [&](const std::string& a, const std::string& b) { return focus.contains(a) || focus.contains(b); };
   for (const auto& l : snap.links) {
     if (l.kind == "use" && !req_.show_use) continue;
     const auto& a = unit_of(l.src_block);
     const auto& b = unit_of(l.dst_block);
-    if (a.empty() || b.empty() || a == b || !lit_pair(a, b)) continue;
+    if (a.empty() || b.empty() || a == b || !lit_pair(a, b) || hidden(a, b)) continue;
     lit_nodes.insert(a);
     lit_nodes.insert(b);
   }
   bool dimming = !focus.empty();
   // Ports with links (drawn filled; free ones are hollow): per model and "use links".
   auto& port_used = g_model.port_used;
-  if (g_model.used_serial != m.serial || g_model.used_snap != m.snap.get() || g_model.used_show_use != req_.show_use) {
+  if (g_model.used_serial != m.serial || g_model.used_snap != m.snap.get() || g_model.used_show_use != req_.show_use ||
+      g_model.used_hide != hide_transitive_) {
     g_model.used_serial = m.serial;
     g_model.used_snap = m.snap.get();
     g_model.used_show_use = req_.show_use;
+    g_model.used_hide = hide_transitive_;
     port_used.clear();
     for (const auto& l : snap.links) {
       if (l.kind == "use" && !req_.show_use) continue;
       const auto& a = unit_of(l.src_block);
       const auto& b = unit_of(l.dst_block);
-      if (a.empty() || b.empty() || a == b) continue;
+      if (a.empty() || b.empty() || a == b || hidden(a, b)) continue;
       if (l.kind == "data" || l.kind == "event") {
         if (a == l.src_block) port_used.insert(a + ":" + l.src_port);
         if (b == l.dst_block) port_used.insert(b + ":" + l.dst_port);
@@ -789,6 +825,7 @@ void Ui::draw_graph(const Model& m) {
   std::size_t sig = std::hash<std::uint64_t>{}(m.serial) ^ std::hash<const void*>{}(m.snap.get());
   auto mix = [&](std::size_t v) { sig ^= v + 0x9e3779b97f4a7c15ULL + (sig << 6) + (sig >> 2); };
   mix(req_.show_use ? 1 : 2);
+  mix(hide_transitive_ ? 5 : 6);
   mix(ghost ? 3 : 4);
   mix(std::hash<std::string>{}(m.ghost.id));
   mix(static_cast<std::size_t>(bends_version_));
@@ -868,7 +905,7 @@ void Ui::draw_graph(const Model& m) {
     if (l.kind == "use" && !req_.show_use) continue;
     const auto& a = unit_of(l.src_block);
     const auto& b = unit_of(l.dst_block);
-    if (a.empty() || b.empty() || a == b) continue;
+    if (a.empty() || b.empty() || a == b || hidden(a, b)) continue;
     const auto* ba = snap.block(a);
     const auto* bb = snap.block(b);
     if (ba == nullptr || bb == nullptr) continue;

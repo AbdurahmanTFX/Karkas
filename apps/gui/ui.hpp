@@ -207,6 +207,8 @@ class Ui {
   // notes projects (ui_notes.cpp, ADR 0038): "Programming | Notes" in the Karkas menu, two workspaces;
   // in a notes project topics and notes, their texts edited here, [[links]] drawn as lines.
   bool notes_ = false;
+  // Links a longer path of links in the same view already shows are not drawn (ADR 0058); nothing changes in the schema.
+  bool hide_transitive_ = false;
   void draw_mode_items();
   void switch_mode(bool notes);
   void notes_toolbar(const Model& m);

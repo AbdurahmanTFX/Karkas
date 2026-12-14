@@ -90,3 +90,8 @@
 {"API: Karkas calls the models of the APIs below itself (keys from the environment). The maps below are those of mode API ([levels], [blocks], [roles]); mode MCP keeps its own.", "API: karkas сам вызывает модели из списка ниже (ключи — из переменных окружения). Ниже — карты режима API ([levels], [blocks], [roles]); у режима MCP свои."},
 {"not a Claude model: not in mode MCP", "не модель Claude: недоступна в режиме MCP"},
 {"Model:", "Модель:"},
+// Transitive links hidden on the schema (ADR 0058).
+{"Hide transitive links", "Скрыть транзитивные связи"},
+{"fewer links", "меньше связей"},
+{"Hide transitive links: a link that a longer path of links already shows",
+ "Скрыть транзитивные связи: те, что уже видны через путь из других связей"},
