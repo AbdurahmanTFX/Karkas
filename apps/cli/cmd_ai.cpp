@@ -121,7 +121,9 @@ AutoRegister reg_hub([](CLI::App& cli, App& /*app*/) {
     const char* host = std::getenv("HOSTNAME");
     auto d = llm::start_device_login(http, address, host != nullptr ? host : "karkas");
     if (!d) die(d.error().str());
-    std::cout << fmt::format("Open {} and enter the code {} (it waits up to {} minutes)\n", d->verify_url, d->user_code, d->expires_s / 60);
+    // Flushed: a script or the GUI reading a pipe must see the code while the command waits.
+    std::cout << fmt::format("Open {} and enter the code {} (it waits up to {} minutes)\n", d->verify_url, d->user_code, d->expires_s / 60)
+              << std::flush;
     const auto until = core::unix_now() + d->expires_s;
     while (core::unix_now() < until) {
       std::this_thread::sleep_for(std::chrono::seconds(d->interval_s));
