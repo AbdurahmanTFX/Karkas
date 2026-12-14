@@ -159,11 +159,13 @@ class Ui {
   void set_mcp_launch(const std::string& launch, const std::string& tmpl = {});
   void fetch_form_models();
   void reload_models();
+  void draw_model_chip(const Model& m);
   void start_api_edit(const std::string& tier);  // "+" = a new AI (API or MCP)
   void draw_api_form();
   bool tier_combo(const char* id, const std::string& current, const char* none_label, std::string* out);
   void set_pin(const std::string& section, const std::string& key, const std::string& tier);  // "" = unpin
   [[nodiscard]] std::string tier_label(const std::string& tier) const;
+  [[nodiscard]] std::string effective_model(const Model& m, const std::string& block) const;
   void draw_editor(const Model& m);
   void draw_schema_toolbar(const Model& m);
   void draw_file_header(const Model& m, const std::string& file);  // path and "open in the editor"

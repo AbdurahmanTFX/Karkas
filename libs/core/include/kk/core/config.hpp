@@ -22,8 +22,12 @@ struct ModelTier {
   // provider; unused for provider = "mcp"). Only the variable's name is stored, never the key (ADR 0011).
   std::string api_key_env;
   // For provider = "mcp": optional target MCP client id ("agy", "cursor", "claude", "any"...).
+  // model of an MCP tier is optional: the model that client should run (headless launch passes it).
   std::string mcp_client;
   [[nodiscard]] bool is_mcp() const { return provider == "mcp"; }
+  // The MCP client this tier's turns are meant for: client of a provider = "mcp" tier other than
+  // "", "any" or "generic". Only that client's `karkas mcp` takes them (ADR 0056); "" = any client.
+  [[nodiscard]] std::string bound_client() const;
   [[nodiscard]] std::string key_env() const;
   // Model id an external Claude Code session can run for this tier: the model of an Anthropic
   // tier, "" otherwise (ADR 0013).

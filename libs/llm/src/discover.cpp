@@ -6,6 +6,8 @@
 #include <array>
 #include <cctype>
 #include <cstdlib>
+#include <map>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <set>
 
@@ -207,6 +209,47 @@ bool toml_has_karkas_mcp(const fs::path& file) {
   return core::contains(*text, "[mcp_servers.karkas]");
 }
 
+// The project a config file's karkas server serves ("" when it has none): the value after "--project" in its
+// args (or in its command array, OpenCode).
+std::string json_karkas_project(const fs::path& file, std::string_view top_key) {
+  std::error_code ec;
+  if (!fs::is_regular_file(file, ec)) return {};
+  auto text = core::read_file(file);
+  if (!text) return {};
+  auto j = json::parse(*text, nullptr, false);
+  const std::string key(top_key);
+  if (!j.is_object() || !j.contains(key) || !j[key].is_object() || !j[key].contains("karkas")) return {};
+  const auto& e = j[key]["karkas"];
+  for (const char* list : {"args", "command"}) {
+    if (!e.is_object() || !e.contains(list) || !e[list].is_array()) continue;
+    const auto& a = e[list];
+    for (std::size_t i = 0; i + 1 < a.size(); ++i) {
+      if (a[i] == "--project" && a[i + 1].is_string()) return a[i + 1].get<std::string>();
+    }
+  }
+  return {};
+}
+
+// Claude Code's own registry (~/.claude.json): `claude mcp add` stores a server for the user ("mcpServers") or for one
+// project ("projects" -> "<path>" -> "mcpServers").
+bool claude_json_has_karkas(const fs::path& file, const fs::path& proj) {
+  std::error_code ec;
+  if (!fs::is_regular_file(file, ec)) return false;
+  auto text = core::read_file(file);
+  if (!text) return false;
+  auto j = json::parse(*text, nullptr, false);
+  if (!j.is_object()) return false;
+  auto lists_karkas = [](const json& o) {
+    return o.is_object() && o.contains("mcpServers") && o["mcpServers"].is_object() && o["mcpServers"].contains("karkas");
+  };
+  if (lists_karkas(j)) return true;
+  if (proj.empty() || !j.contains("projects") || !j["projects"].is_object()) return false;
+  for (const auto& [path, p] : j["projects"].items()) {
+    if (fs::path(path) == proj && lists_karkas(p)) return true;
+  }
+  return false;
+}
+
 kk::VoidResult merge_json_mcp_entry(const fs::path& file, std::string_view top_key, const json& server_obj) {
   std::error_code ec;
   fs::create_directories(file.parent_path(), ec);
@@ -228,7 +271,8 @@ kk::VoidResult merge_json_mcp_entry(const fs::path& file, std::string_view top_k
   return core::write_file(file, root.dump(2) + "\n");
 }
 
-kk::VoidResult merge_codex_toml_mcp(const fs::path& file, const std::string& karkas_bin, const fs::path& project_root) {
+kk::VoidResult merge_codex_toml_mcp(const fs::path& file, const std::string& karkas_bin, const fs::path& project_root,
+                                    const std::string& client_id) {
   std::error_code ec;
   fs::create_directories(file.parent_path(), ec);
   std::string text;
@@ -244,7 +288,8 @@ kk::VoidResult merge_codex_toml_mcp(const fs::path& file, const std::string& kar
   if (!text.empty()) text += '\n';
   text += "[mcp_servers.karkas]\n";
   text += "command = " + toml_quote(karkas_bin) + "\n";
-  text += fmt::format("args = [\"--project\", {}, \"mcp\"]\n", toml_quote(project_root.string()));
+  text += fmt::format("args = [\"--project\", {}, \"mcp\", \"--client\", {}]\n", toml_quote(project_root.string()),
+                      toml_quote(client_id));
   return core::write_file(file, text);
 }
 
@@ -474,6 +519,63 @@ const ProviderPreset* find_provider_preset(std::string_view id) {
   return nullptr;
 }
 
+const std::vector<McpClientKind>& mcp_client_kinds() {
+  static const std::vector<McpClientKind> kKinds = {
+      {"agy", "Antigravity"}, {"cursor", "Cursor"},     {"vscode", "VS Code"},    {"codex", "Codex CLI"},
+      {"gemini", "Gemini CLI"}, {"claude", "Claude Code"}, {"windsurf", "Windsurf"}, {"opencode", "OpenCode"},
+      {"qwen", "Qwen Code"},  {"goose", "Goose"},       {"generic", "Any MCP client"},
+  };
+  return kKinds;
+}
+
+std::string mcp_client_name(std::string_view id) {
+  for (const auto& k : mcp_client_kinds()) {
+    if (k.id == id) return k.name;
+  }
+  return std::string(id);
+}
+
+std::string mcp_client_from_info(std::string_view client_info_name) {
+  const auto low = core::to_lower(std::string(client_info_name));
+  // Most specific first: Cursor reports "cursor-vscode", Qwen Code is a fork of Gemini CLI.
+  static const std::array<std::pair<const char*, const char*>, 13> kWords = {{{"cursor", "cursor"},
+                                                                              {"windsurf", "windsurf"},
+                                                                              {"cascade", "windsurf"},
+                                                                              {"antigravity", "agy"},
+                                                                              {"jetski", "agy"},
+                                                                              {"qwen", "qwen"},
+                                                                              {"gemini", "gemini"},
+                                                                              {"codex", "codex"},
+                                                                              {"claude", "claude"},
+                                                                              {"opencode", "opencode"},
+                                                                              {"goose", "goose"},
+                                                                              {"visual studio code", "vscode"},
+                                                                              {"vscode", "vscode"}}};
+  for (const auto& [word, id] : kWords) {
+    if (core::contains(low, word)) return id;
+  }
+  return {};
+}
+
+std::string mcp_tier_model(const core::ModelTier& tier) {
+  if (!tier.is_mcp()) return tier.model;
+  if (tier.model.empty()) return {};
+  // Display names written as the model by earlier versions (ADR 0055) are not models.
+  static const std::set<std::string, std::less<>> kLegacy = {"MCP client", "OpenAI Codex CLI", "VS Code (MCP / Copilot)",
+                                                             "Any MCP client (.mcp.json)", "mcp"};
+  if (kLegacy.contains(tier.model)) return {};
+  for (const auto& k : mcp_client_kinds()) {
+    if (k.name == tier.model) return {};
+  }
+  return tier.model;
+}
+
+std::string tier_display_model(const core::ModelTier& tier) {
+  if (!tier.is_mcp()) return tier.model;
+  if (auto m = mcp_tier_model(tier); !m.empty()) return m;
+  return tier.mcp_client.empty() ? std::string("MCP client") : mcp_client_name(tier.mcp_client);
+}
+
 bool is_local_url(std::string_view base_url) {
   if (base_url.empty()) return false;
   auto low = core::to_lower(std::string(base_url));
@@ -593,6 +695,188 @@ bool DiscoveryResult::any_ready() const {
   return false;
 }
 
+std::vector<DiscoveredClient> discover_clients(const DiscoverOptions& opts) {
+  struct {
+    std::vector<DiscoveredClient> clients;
+  } res;
+  const fs::path home = home_of(opts);
+  const fs::path cfg_home = config_home_of(opts);
+  std::error_code ec;
+  const fs::path proj = opts.project_root.empty() ? fs::path() : core::normalize(opts.project_root);
+  const std::string kbin = karkas_cli_path(opts.find_exe);
+  const std::string proj_arg = proj.empty() ? "$PWD" : proj.string();
+
+  auto add_client = [&](DiscoveredClient c, const std::vector<std::string>& bins, const std::vector<fs::path>& dirs,
+                        std::string_view json_top_key, bool is_toml = false) {
+    for (const auto& b : bins) {
+      auto resolved = exe_find(opts, b);
+      if (!resolved.empty()) {
+        c.binary = resolved;
+        c.found = true;
+        break;
+      }
+    }
+    if (!c.found) {
+      for (const auto& dir : dirs) {
+        if (fs::exists(dir, ec)) {
+          c.found = true;
+          c.status = dir.string();
+          break;
+        }
+      }
+    }
+    if (c.found && !c.binary.empty()) c.status = c.binary;
+    if (!c.found && c.status.empty()) c.status = "not found";
+    if (!c.config_path.empty()) {
+      if (is_toml) {
+        c.connected = toml_has_karkas_mcp(c.config_path);
+        // `codex mcp add` writes the user's ~/.codex/config.toml.
+        if (!c.connected) {
+          auto user = home / ".codex" / "config.toml";
+          auto text = core::read_file(user);
+          c.connected = toml_has_karkas_mcp(user) && text &&
+                        (proj.empty() || !core::contains(*text, "--project") || core::contains(*text, proj.string()));
+        }
+      } else if (json_top_key.empty()) {
+        // Goose's YAML: an extension that runs karkas for this project.
+        auto text = core::read_file(c.config_path);
+        c.connected = text && core::contains(*text, "karkas") && (proj.empty() || core::contains(*text, proj.string()));
+      } else if (json_has_karkas_server(c.config_path, json_top_key)) {
+        // A global config (Antigravity, Windsurf) holds one karkas entry: connected only when it serves this project.
+        auto served = json_karkas_project(c.config_path, json_top_key);
+        c.connected = proj.empty() || served.empty() || fs::path(served) == proj;
+        if (!c.connected) c.status += fmt::format(" (karkas serves {})", served);
+      }
+      // The client's own registration command writes a user-level file: `claude mcp add` (~/.claude.json, per project
+      // or for the user), `gemini mcp add -s user`, Cursor's and Qwen's global mcp.json / settings.json.
+      if (!c.connected) {
+        if (c.id == "claude") {
+          c.connected = claude_json_has_karkas(home / ".claude.json", proj);
+        } else if (c.id == "gemini" || c.id == "qwen" || c.id == "cursor") {
+          auto user = c.id == "cursor" ? home / ".cursor" / "mcp.json" : home / ("." + c.id) / "settings.json";
+          if (json_has_karkas_server(user, "mcpServers")) {
+            auto served = json_karkas_project(user, "mcpServers");
+            c.connected = proj.empty() || served.empty() || fs::path(served) == proj;
+          }
+        }
+      }
+    }
+    res.clients.push_back(std::move(c));
+  };
+
+  {
+    DiscoveredClient c;
+    c.id = "claude";
+    c.name = "Claude Code";
+    c.config_path = proj.empty() ? fs::path(".mcp.json") : proj / ".mcp.json";
+    c.can_launch = true;
+    c.launch_mode = "claude";
+    c.manual_hint = fmt::format("claude mcp add karkas -- {} --project \"{}\" mcp", kbin, proj_arg);
+    add_client(std::move(c), {"claude"}, {home / ".claude"}, "mcpServers");
+  }
+  {
+    DiscoveredClient c;
+    c.id = "agy";
+    c.name = "Antigravity";
+    c.config_path = home / ".gemini" / "config" / "mcp_config.json";
+    c.manual_hint = "Add karkas to ~/.gemini/config/mcp_config.json";
+    add_client(std::move(c), {"agy"}, {home / ".gemini" / "antigravity", home / ".gemini" / "antigravity-cli"}, "mcpServers");
+  }
+  {
+    DiscoveredClient c;
+    c.id = "codex";
+    c.name = "OpenAI Codex CLI";
+    c.config_path = proj.empty() ? fs::path(".codex/config.toml") : proj / ".codex" / "config.toml";
+    c.can_launch = true;
+    c.launch_experimental = true;
+    c.launch_mode = "codex";
+    c.manual_hint = fmt::format("codex mcp add karkas -- {} --project \"{}\" mcp", kbin, proj_arg);
+    add_client(std::move(c), {"codex"}, {home / ".codex"}, "", true);
+  }
+  {
+    DiscoveredClient c;
+    c.id = "gemini";
+    c.name = "Gemini CLI";
+    c.config_path = proj.empty() ? fs::path(".gemini/settings.json") : proj / ".gemini" / "settings.json";
+    c.can_launch = true;
+    c.launch_experimental = true;
+    c.launch_mode = "gemini";
+    c.manual_hint = fmt::format("gemini mcp add karkas {} --project \"{}\" mcp", kbin, proj_arg);
+    add_client(std::move(c), {"gemini"}, {home / ".gemini" / "settings.json"}, "mcpServers");
+  }
+  {
+    DiscoveredClient c;
+    c.id = "cursor";
+    c.name = "Cursor";
+    c.config_path = proj.empty() ? fs::path(".cursor/mcp.json") : proj / ".cursor" / "mcp.json";
+    c.manual_hint = "Write .cursor/mcp.json in the project root";
+    add_client(std::move(c), {"cursor", "cursor-agent"}, {home / ".cursor"}, "mcpServers");
+  }
+  {
+    DiscoveredClient c;
+    c.id = "windsurf";
+    c.name = "Windsurf";
+    c.config_path = home / ".codeium" / "windsurf" / "mcp_config.json";
+    c.manual_hint = "Add karkas to ~/.codeium/windsurf/mcp_config.json";
+    add_client(std::move(c), {"windsurf"}, {home / ".codeium" / "windsurf"}, "mcpServers");
+  }
+  {
+    DiscoveredClient c;
+    c.id = "vscode";
+    c.name = "VS Code (MCP / Copilot)";
+    c.config_path = proj.empty() ? fs::path(".vscode/mcp.json") : proj / ".vscode" / "mcp.json";
+    c.manual_hint = "Write .vscode/mcp.json in the project root";
+    add_client(std::move(c), {"code", "code-insiders", "codium"}, {cfg_home / "Code", cfg_home / "VSCodium"}, "servers");
+  }
+  {
+    DiscoveredClient c;
+    c.id = "opencode";
+    c.name = "OpenCode";
+    c.config_path = proj.empty() ? fs::path("opencode.json") : proj / "opencode.json";
+    c.manual_hint = "Write opencode.json in the project root";
+    add_client(std::move(c), {"opencode"}, {cfg_home / "opencode"}, "mcp");
+  }
+  {
+    DiscoveredClient c;
+    c.id = "qwen";
+    c.name = "Qwen Code";
+    c.config_path = proj.empty() ? fs::path(".qwen/settings.json") : proj / ".qwen" / "settings.json";
+    c.manual_hint = "Write .qwen/settings.json in the project root";
+    add_client(std::move(c), {"qwen"}, {home / ".qwen"}, "mcpServers");
+  }
+  {
+    DiscoveredClient c;
+    c.id = "goose";
+    c.name = "Goose";
+    c.config_path = cfg_home / "goose" / "config.yaml";
+    c.manual_hint = fmt::format("Run `goose configure` -> Add Extension -> Command-line Extension: {} --project \"{}\" mcp --client goose",
+                                kbin, proj_arg);
+    add_client(std::move(c), {"goose"}, {cfg_home / "goose"}, "");
+  }
+  {
+    DiscoveredClient c;
+    c.id = "generic";
+    c.name = "Any MCP client (.mcp.json)";
+    c.config_path = proj.empty() ? fs::path(".mcp.json") : proj / ".mcp.json";
+    c.found = false;
+    c.connected = !proj.empty() && json_has_karkas_server(c.config_path, "mcpServers");
+    c.status = "standard .mcp.json";
+    c.manual_hint = fmt::format("{} --project \"{}\" mcp", kbin, proj_arg);
+    res.clients.push_back(std::move(c));
+  }
+
+  // Sort clients: found first, keeping generic last.
+  std::stable_sort(res.clients.begin(), res.clients.end(), [](const DiscoveredClient& a, const DiscoveredClient& b) {
+    auto rank = [](const DiscoveredClient& x) {
+      if (x.id == "generic") return 2;
+      return x.found ? 0 : 1;
+    };
+    return rank(a) < rank(b);
+  });
+
+  return std::move(res.clients);
+}
+
 DiscoveryResult discover(const DiscoverOptions& opts) {
   DiscoveryResult res;
   std::unique_ptr<CurlTransport> owned_http;
@@ -700,145 +984,7 @@ DiscoveryResult discover(const DiscoverOptions& opts) {
   });
 
   // 2. MCP clients.
-  const fs::path proj = opts.project_root;
-  const std::string kbin = karkas_cli_path(opts.find_exe);
-  const std::string proj_arg = proj.empty() ? "$PWD" : proj.string();
-
-  auto add_client = [&](DiscoveredClient c, const std::vector<std::string>& bins, const std::vector<fs::path>& dirs,
-                        std::string_view json_top_key, bool is_toml = false) {
-    for (const auto& b : bins) {
-      auto resolved = exe_find(opts, b);
-      if (!resolved.empty()) {
-        c.binary = resolved;
-        c.found = true;
-        break;
-      }
-    }
-    if (!c.found) {
-      for (const auto& dir : dirs) {
-        if (fs::exists(dir, ec)) {
-          c.found = true;
-          c.status = dir.string();
-          break;
-        }
-      }
-    }
-    if (c.found && !c.binary.empty()) c.status = c.binary;
-    if (!c.found && c.status.empty()) c.status = "not found";
-    if (!c.config_path.empty()) {
-      c.connected = is_toml ? toml_has_karkas_mcp(c.config_path) : json_has_karkas_server(c.config_path, json_top_key);
-    }
-    res.clients.push_back(std::move(c));
-  };
-
-  {
-    DiscoveredClient c;
-    c.id = "claude";
-    c.name = "Claude Code";
-    c.config_path = proj.empty() ? fs::path(".mcp.json") : proj / ".mcp.json";
-    c.can_launch = true;
-    c.launch_mode = "claude";
-    c.manual_hint = fmt::format("claude mcp add karkas -- {} --project \"{}\" mcp", kbin, proj_arg);
-    add_client(std::move(c), {"claude"}, {home / ".claude"}, "mcpServers");
-  }
-  {
-    DiscoveredClient c;
-    c.id = "agy";
-    c.name = "Antigravity";
-    c.config_path = home / ".gemini" / "config" / "mcp_config.json";
-    c.manual_hint = "Add karkas to ~/.gemini/config/mcp_config.json";
-    add_client(std::move(c), {"agy"}, {home / ".gemini" / "antigravity", home / ".gemini" / "antigravity-cli"}, "mcpServers");
-  }
-  {
-    DiscoveredClient c;
-    c.id = "codex";
-    c.name = "OpenAI Codex CLI";
-    c.config_path = proj.empty() ? fs::path(".codex/config.toml") : proj / ".codex" / "config.toml";
-    c.can_launch = true;
-    c.launch_experimental = true;
-    c.launch_mode = "codex";
-    c.manual_hint = fmt::format("codex mcp add karkas -- {} --project \"{}\" mcp", kbin, proj_arg);
-    add_client(std::move(c), {"codex"}, {home / ".codex"}, "", true);
-  }
-  {
-    DiscoveredClient c;
-    c.id = "gemini";
-    c.name = "Gemini CLI";
-    c.config_path = proj.empty() ? fs::path(".gemini/settings.json") : proj / ".gemini" / "settings.json";
-    c.can_launch = true;
-    c.launch_experimental = true;
-    c.launch_mode = "gemini";
-    c.manual_hint = fmt::format("gemini mcp add karkas {} --project \"{}\" mcp", kbin, proj_arg);
-    add_client(std::move(c), {"gemini"}, {home / ".gemini" / "settings.json"}, "mcpServers");
-  }
-  {
-    DiscoveredClient c;
-    c.id = "cursor";
-    c.name = "Cursor";
-    c.config_path = proj.empty() ? fs::path(".cursor/mcp.json") : proj / ".cursor" / "mcp.json";
-    c.manual_hint = "Write .cursor/mcp.json in the project root";
-    add_client(std::move(c), {"cursor", "cursor-agent"}, {home / ".cursor"}, "mcpServers");
-  }
-  {
-    DiscoveredClient c;
-    c.id = "windsurf";
-    c.name = "Windsurf";
-    c.config_path = home / ".codeium" / "windsurf" / "mcp_config.json";
-    c.manual_hint = "Add karkas to ~/.codeium/windsurf/mcp_config.json";
-    add_client(std::move(c), {"windsurf"}, {home / ".codeium" / "windsurf"}, "mcpServers");
-  }
-  {
-    DiscoveredClient c;
-    c.id = "vscode";
-    c.name = "VS Code (MCP / Copilot)";
-    c.config_path = proj.empty() ? fs::path(".vscode/mcp.json") : proj / ".vscode" / "mcp.json";
-    c.manual_hint = "Write .vscode/mcp.json in the project root";
-    add_client(std::move(c), {"code", "code-insiders", "codium"}, {cfg_home / "Code", cfg_home / "VSCodium"}, "servers");
-  }
-  {
-    DiscoveredClient c;
-    c.id = "opencode";
-    c.name = "OpenCode";
-    c.config_path = proj.empty() ? fs::path("opencode.json") : proj / "opencode.json";
-    c.manual_hint = "Write opencode.json in the project root";
-    add_client(std::move(c), {"opencode"}, {cfg_home / "opencode"}, "mcp");
-  }
-  {
-    DiscoveredClient c;
-    c.id = "qwen";
-    c.name = "Qwen Code";
-    c.config_path = proj.empty() ? fs::path(".qwen/settings.json") : proj / ".qwen" / "settings.json";
-    c.manual_hint = "Write .qwen/settings.json in the project root";
-    add_client(std::move(c), {"qwen"}, {home / ".qwen"}, "mcpServers");
-  }
-  {
-    DiscoveredClient c;
-    c.id = "goose";
-    c.name = "Goose";
-    c.config_path = proj.empty() ? fs::path(".mcp.json") : proj / ".mcp.json";
-    c.manual_hint = fmt::format("Run `goose configure` and add stdio server: {} --project \"{}\" mcp", kbin, proj_arg);
-    add_client(std::move(c), {"goose"}, {cfg_home / "goose"}, "mcpServers");
-  }
-  {
-    DiscoveredClient c;
-    c.id = "generic";
-    c.name = "Any MCP client (.mcp.json)";
-    c.config_path = proj.empty() ? fs::path(".mcp.json") : proj / ".mcp.json";
-    c.found = false;
-    c.connected = !proj.empty() && json_has_karkas_server(c.config_path, "mcpServers");
-    c.status = "standard .mcp.json";
-    c.manual_hint = fmt::format("{} --project \"{}\" mcp", kbin, proj_arg);
-    res.clients.push_back(std::move(c));
-  }
-
-  // Sort clients: found first, keeping generic last.
-  std::stable_sort(res.clients.begin(), res.clients.end(), [](const DiscoveredClient& a, const DiscoveredClient& b) {
-    auto rank = [](const DiscoveredClient& x) {
-      if (x.id == "generic") return 2;
-      return x.found ? 0 : 1;
-    };
-    return rank(a) < rank(b);
-  });
+  res.clients = discover_clients(opts);
 
   return res;
 }
@@ -973,96 +1119,97 @@ kk::Result<McpConnectResult> connect_mcp_client(const fs::path& project_root, st
   if (project_root.empty()) return kk::fail("mcp", "no project directory specified");
   const fs::path root = core::normalize(project_root);
   const fs::path home = home_of(env);
+  const fs::path cfg_home = config_home_of(env);
   const std::string kbin = karkas_cli_path(env.find_exe);
+  const std::string id(client_id);
 
   McpConnectResult out;
-  std::string client_label;
-  json stdio_entry = {{"type", "stdio"}, {"command", kbin}, {"args", {"--project", root.string(), "mcp"}}};
-  json simple_entry = {{"command", kbin}, {"args", {"--project", root.string(), "mcp"}}};
+  const std::string client_label = mcp_client_name(id);
+  // A config file read by one client only names that client (`mcp --client <id>`): the server then takes only the
+  // turns meant for it (ADR 0056). The shared .mcp.json does not: its readers say who they are in initialize.
+  json args_shared = {"--project", root.string(), "mcp"};
+  json args_own = {"--project", root.string(), "mcp", "--client", id};
+  json stdio_shared = {{"type", "stdio"}, {"command", kbin}, {"args", args_shared}};
+  json stdio_own = {{"type", "stdio"}, {"command", kbin}, {"args", args_own}};
+  json simple_own = {{"command", kbin}, {"args", args_own}};
+  std::string replaced;  // a global config's karkas entry that served another project
 
-  if (client_id == "claude") {
-    client_label = "Claude Code";
-    out.config_file = root / ".mcp.json";
-    if (auto r = merge_json_mcp_entry(out.config_file, "mcpServers", stdio_entry); !r) return std::unexpected(r.error());
-    out.summary = fmt::format("Registered Karkas MCP server for Claude Code in {}", out.config_file.string());
+  auto merge = [&](const fs::path& file, std::string_view key, const json& entry) -> kk::VoidResult {
+    out.config_file = file;
+    replaced = json_karkas_project(file, key);
+    if (replaced == root.string()) replaced.clear();
+    return merge_json_mcp_entry(file, key, entry);
+  };
+
+  if (id == "claude") {
+    if (auto r = merge(root / ".mcp.json", "mcpServers", stdio_shared); !r) return std::unexpected(r.error());
     out.next_step = "Open Claude Code in this project and approve the karkas MCP server, then say: \"serve the karkas agents\" "
                     "(or set [agents] launch = \"claude\" for automatic headless sessions).";
-  } else if (client_id == "agy") {
-    client_label = "Antigravity";
-    out.config_file = home / ".gemini" / "config" / "mcp_config.json";
-    if (auto r = merge_json_mcp_entry(out.config_file, "mcpServers", simple_entry); !r) return std::unexpected(r.error());
-    out.summary = fmt::format("Registered Karkas MCP server for Antigravity in {}", out.config_file.string());
+  } else if (id == "agy") {
+    if (auto r = merge(home / ".gemini" / "config" / "mcp_config.json", "mcpServers", simple_own); !r) return std::unexpected(r.error());
     out.next_step = "Restart or reload Antigravity so it picks up the karkas MCP server, then ask it to serve Karkas agents "
                     "(kk_agent_next / kk_agent_act).";
-  } else if (client_id == "cursor") {
-    client_label = "Cursor";
-    out.config_file = root / ".cursor" / "mcp.json";
-    if (auto r = merge_json_mcp_entry(out.config_file, "mcpServers", simple_entry); !r) return std::unexpected(r.error());
-    out.summary = fmt::format("Registered Karkas MCP server for Cursor in {}", out.config_file.string());
+  } else if (id == "cursor") {
+    if (auto r = merge(root / ".cursor" / "mcp.json", "mcpServers", simple_own); !r) return std::unexpected(r.error());
     out.next_step = "Open this project in Cursor, enable the karkas MCP server in Cursor Settings -> MCP, then ask the agent to "
                     "serve Karkas turns (kk_agent_next / kk_agent_act).";
-  } else if (client_id == "windsurf") {
-    client_label = "Windsurf";
-    out.config_file = home / ".codeium" / "windsurf" / "mcp_config.json";
-    if (auto r = merge_json_mcp_entry(out.config_file, "mcpServers", simple_entry); !r) return std::unexpected(r.error());
-    out.summary = fmt::format("Registered Karkas MCP server for Windsurf in {}", out.config_file.string());
+  } else if (id == "windsurf") {
+    if (auto r = merge(home / ".codeium" / "windsurf" / "mcp_config.json", "mcpServers", simple_own); !r) {
+      return std::unexpected(r.error());
+    }
     out.next_step = "Refresh MCP servers in Windsurf, then ask Cascade to serve Karkas turns (kk_agent_next / kk_agent_act).";
-  } else if (client_id == "vscode") {
-    client_label = "VS Code";
-    out.config_file = root / ".vscode" / "mcp.json";
-    if (auto r = merge_json_mcp_entry(out.config_file, "servers", stdio_entry); !r) return std::unexpected(r.error());
-    out.summary = fmt::format("Registered Karkas MCP server for VS Code in {}", out.config_file.string());
+  } else if (id == "vscode") {
+    if (auto r = merge(root / ".vscode" / "mcp.json", "servers", stdio_own); !r) return std::unexpected(r.error());
     out.next_step = "Open this project in VS Code (Agent mode), start the karkas server from .vscode/mcp.json, then ask Copilot "
                     "to serve Karkas turns (kk_agent_next / kk_agent_act).";
-  } else if (client_id == "gemini") {
-    client_label = "Gemini CLI";
-    out.config_file = root / ".gemini" / "settings.json";
-    if (auto r = merge_json_mcp_entry(out.config_file, "mcpServers", simple_entry); !r) return std::unexpected(r.error());
-    out.summary = fmt::format("Registered Karkas MCP server for Gemini CLI in {}", out.config_file.string());
+  } else if (id == "gemini") {
+    if (auto r = merge(root / ".gemini" / "settings.json", "mcpServers", simple_own); !r) return std::unexpected(r.error());
     out.next_step = "Start `gemini` in this project and ask it to serve Karkas turns (kk_agent_next / kk_agent_act).";
-  } else if (client_id == "codex") {
-    client_label = "Codex CLI";
+  } else if (id == "codex") {
     out.config_file = root / ".codex" / "config.toml";
-    if (auto r = merge_codex_toml_mcp(out.config_file, kbin, root); !r) return std::unexpected(r.error());
-    out.summary = fmt::format("Registered Karkas MCP server for Codex CLI in {}", out.config_file.string());
-    out.next_step = "Start `codex` in this project (or run `codex mcp add karkas -- karkas --project . mcp`) and ask it to serve "
-                    "Karkas turns (kk_agent_next / kk_agent_act).";
-  } else if (client_id == "opencode") {
-    client_label = "OpenCode";
-    out.config_file = root / "opencode.json";
-    json oc_entry = {{"type", "local"}, {"command", {kbin, "--project", root.string(), "mcp"}}, {"enabled", true}};
-    if (auto r = merge_json_mcp_entry(out.config_file, "mcp", oc_entry); !r) return std::unexpected(r.error());
-    out.summary = fmt::format("Registered Karkas MCP server for OpenCode in {}", out.config_file.string());
+    if (auto r = merge_codex_toml_mcp(out.config_file, kbin, root, id); !r) return std::unexpected(r.error());
+    out.next_step = "Start `codex` in this project and ask it to serve Karkas turns (kk_agent_next / kk_agent_act).";
+  } else if (id == "opencode") {
+    json oc_entry = {{"type", "local"}, {"command", {kbin, "--project", root.string(), "mcp", "--client", id}}, {"enabled", true}};
+    if (auto r = merge(root / "opencode.json", "mcp", oc_entry); !r) return std::unexpected(r.error());
     out.next_step = "Start `opencode` in this project and ask it to serve Karkas turns (kk_agent_next / kk_agent_act).";
-  } else if (client_id == "qwen") {
-    client_label = "Qwen Code";
-    out.config_file = root / ".qwen" / "settings.json";
-    if (auto r = merge_json_mcp_entry(out.config_file, "mcpServers", simple_entry); !r) return std::unexpected(r.error());
-    out.summary = fmt::format("Registered Karkas MCP server for Qwen Code in {}", out.config_file.string());
+  } else if (id == "qwen") {
+    if (auto r = merge(root / ".qwen" / "settings.json", "mcpServers", simple_own); !r) return std::unexpected(r.error());
     out.next_step = "Start `qwen` in this project and ask it to serve Karkas turns (kk_agent_next / kk_agent_act).";
-  } else if (client_id == "goose" || client_id == "generic") {
-    client_label = client_id == "goose" ? "Goose" : "MCP client";
-    out.config_file = root / ".mcp.json";
-    if (auto r = merge_json_mcp_entry(out.config_file, "mcpServers", stdio_entry); !r) return std::unexpected(r.error());
-    out.summary = fmt::format("Wrote standard MCP config to {}", out.config_file.string());
+  } else if (id == "goose") {
+    // Goose keeps its extensions in its own YAML (~/.config/goose/config.yaml), not in .mcp.json: Karkas does not
+    // edit that file, the user adds the extension once.
+    out.config_file = cfg_home / "goose" / "config.yaml";
+    out.next_step = fmt::format("Run `goose configure` -> Add Extension -> Command-line Extension, name karkas, command: "
+                                "{} --project {} mcp --client goose; then ask Goose to serve Karkas turns (kk_agent_next / "
+                                "kk_agent_act).",
+                                kbin, root.string());
+  } else if (id == "generic") {
+    if (auto r = merge(root / ".mcp.json", "mcpServers", stdio_shared); !r) return std::unexpected(r.error());
     out.next_step = "Point your MCP client at .mcp.json (or configure command `" + kbin + " --project " + root.string() +
                     " mcp`), then ask it to serve Karkas turns (kk_agent_next / kk_agent_act).";
   } else {
-    return kk::fail("mcp", fmt::format("unknown MCP client '{}' (supported: claude, agy, codex, gemini, cursor, windsurf, "
-                                       "vscode, opencode, qwen, goose, generic)",
-                                       client_id));
+    std::vector<std::string> ids;
+    for (const auto& k : mcp_client_kinds()) ids.push_back(k.id);
+    return kk::fail("mcp", fmt::format("unknown MCP client '{}' (supported: {})", id, core::join(ids, ", ")));
+  }
+  out.summary = id == "goose" ? std::string("Goose: add the karkas extension by hand (see next)")
+                              : fmt::format("Registered Karkas MCP server for {} in {}", client_label, out.config_file.string());
+  if (!replaced.empty()) {
+    // One karkas entry per global config: it now serves this project, not the other one.
+    out.summary += fmt::format(" (it replaced the entry of {}: {} keeps one karkas server for all projects)", replaced, client_label);
   }
 
-  // Register a selectable MCP tier [models.mcp_<client>] so users can assign it to any level, block, or role (ADR 0055).
-  out.tier_name = "mcp_" + std::string(client_id);
+  // A selectable MCP tier [models.mcp_<client>] for any level, block or role (ADR 0055). Its model stays the user's:
+  // an MCP tier needs none (the client runs its own), so a model set by hand is kept.
+  out.tier_name = "mcp_" + id;
   std::string sec = "models." + out.tier_name;
   if (auto r = core::write_config_value(root, sec, "provider", std::string("mcp")); !r) return std::unexpected(r.error());
-  if (auto r = core::write_config_value(root, sec, "model", client_label); !r) return std::unexpected(r.error());
-  if (auto r = core::write_config_value(root, sec, "client", std::string(client_id)); !r) return std::unexpected(r.error());
+  if (auto r = core::write_config_value(root, sec, "client", id); !r) return std::unexpected(r.error());
 
   if (switch_mode) {
     if (auto r = core::write_config_value(root, "agents", "mode", std::string("mcp")); !r) return std::unexpected(r.error());
-    if (auto r = core::write_config_value(root, "agents", "client", std::string(client_id == "claude" ? "claude" : "any")); !r) {
+    if (auto r = core::write_config_value(root, "agents", "client", std::string(id == "claude" ? "claude" : "any")); !r) {
       return std::unexpected(r.error());
     }
   }
@@ -1071,119 +1218,190 @@ kk::Result<McpConnectResult> connect_mcp_client(const fs::path& project_root, st
 
 AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
   AiHealth h;
-  if (cfg.mcp()) {
-    if (cfg.mcp_launch == "custom") {
-      if (core::trim(cfg.mcp_launch_template).empty()) {
-        h.state = AiHealth::State::McpNoClient;
-        h.summary = "MCP launch template empty";
-        h.detail = "[agents] launch = \"custom\" needs [agents] launch_template";
-        return h;
-      }
-      h.state = AiHealth::State::Ready;
-      h.summary = "MCP (custom launcher)";
-      return h;
-    }
-    if (!cfg.mcp_launch.empty()) {
-      std::string def_bin = cfg.mcp_launch;
-      std::string cmd = (cfg.mcp_launch_command.empty() || (cfg.mcp_launch != "claude" && cfg.mcp_launch_command == "claude"))
-                            ? def_bin
-                            : cfg.mcp_launch_command;
-      auto bin = exe_find(opts, cmd);
-      if (bin.empty()) {
-        h.state = AiHealth::State::McpNoClient;
-        h.summary = "MCP launcher not found";
-        h.detail = fmt::format("[agents] launch = \"{}\" needs '{}' on PATH", cfg.mcp_launch, cmd);
-        return h;
-      }
-      h.state = AiHealth::State::Ready;
-      h.summary = fmt::format("MCP (launch: {})", cfg.mcp_launch);
-      return h;
-    }
-    h.state = AiHealth::State::Ready;
-    h.summary = cfg.mcp_claude_only() ? "MCP (Claude Code)" : "MCP";
-    return h;
-  }
-
-  // API mode.
-  if (cfg.models.empty()) {
+  // Mode mcp with client "any": any MCP client answers every turn, the tiers are only hints (ADR 0055).
+  const bool tiers_are_hints = cfg.mcp() && !cfg.mcp_claude_only();
+  if (!cfg.mcp() && cfg.models.empty()) {
     h.state = AiHealth::State::NoModels;
     h.summary = "AI not configured";
     h.detail = "No [models.*] tiers in karkas.toml. Connect an API or MCP client in Settings -> AI.";
+    h.issues = {h.detail};
     return h;
   }
 
-  // Check active tiers (prefer those referenced by roles/levels, else all configured tiers).
-  std::set<std::string> active_tiers;
-  for (const auto& [_, t] : cfg.roles) {
-    if (!t.empty() && t != "auto") active_tiers.insert(t);
+  // The tiers the agents will use and where: [roles] (a worker on "auto" goes by the size of its task:
+  // cheap, medium or strong), the roles' defaults, [levels], [blocks] and the escalation chain.
+  std::map<std::string, std::vector<std::string>> used;
+  static const std::map<std::string, std::string, std::less<>> kRoleDefaults = {
+      {"architect", "strong"}, {"orchestrator", "strong"}, {"navigator", "medium"}, {"tester", "cheap"},
+      {"integration_tester", "medium"}, {"composer", "medium"}, {"ask", "cheap"}};
+  auto use = [&](const std::string& tier, std::string where) {
+    if (!tier.empty()) used[tier].push_back(std::move(where));
+  };
+  auto by_role = [&](const std::string& role, const std::string& tier) {
+    if (tier.empty()) return;
+    if (tier != "auto") return use(tier, "role " + role);
+    if (role == "worker") {
+      for (const char* t : {"cheap", "medium", "strong"}) use(t, "worker routing");
+    } else if (auto d = kRoleDefaults.find(role); d != kRoleDefaults.end()) {
+      use(d->second, "role " + role);
+    }
+  };
+  for (const auto& [role, tier] : cfg.roles) by_role(role, tier);
+  for (const auto& [role, tier] : kRoleDefaults) {
+    if (!cfg.roles.contains(role)) by_role(role, "auto");
   }
-  for (const auto& [_, t] : cfg.levels) {
-    if (!t.empty()) active_tiers.insert(t);
-  }
-  if (active_tiers.empty()) {
-    for (const auto& [name, _] : cfg.models) active_tiers.insert(name);
-  }
+  if (!cfg.roles.contains("worker")) by_role("worker", "auto");
+  for (const auto& [lv, tier] : cfg.levels) use(tier, fmt::format("level {}", lv));
+  for (const auto& [block, tier] : cfg.block_tiers) use(tier, "block " + block);
+  for (const auto& tier : cfg.escalate) use(tier, "escalation");
+
+  struct Issue {
+    AiHealth::State state;
+    std::string text;
+  };
+  std::vector<Issue> issues;
+  auto where = [&](const std::string& tier) {
+    auto w = used[tier];
+    if (w.size() > 3) {
+      w.resize(3);
+      w.emplace_back("...");
+    }
+    return core::join(w, ", ");
+  };
+
+  // MCP clients connected to this project (only known with a project root; no network).
+  std::optional<std::vector<DiscoveredClient>> clients;
+  auto client_connected = [&](const std::string& id) -> std::optional<bool> {
+    if (opts.project_root.empty()) return std::nullopt;
+    if (!clients) clients = discover_clients(opts);
+    for (const auto& c : *clients) {
+      if (c.id == id) return c.connected;
+    }
+    return std::nullopt;  // a client Karkas does not know: it cannot tell
+  };
 
   std::unique_ptr<CurlTransport> owned_http;
   IHttpTransport* http = opts.http;
-  int ready_count = 0;
-  std::string first_missing_env;
-  std::string first_unreachable_url;
-
-  for (const auto& name : active_tiers) {
+  std::set<std::string> missing_envs;
+  std::set<std::string> unreachable;
+  std::set<std::string> unconnected;
+  bool uses_mcp_tier = false;
+  bool uses_api_tier = false;
+  for (const auto& [name, _] : used) {
     const auto* t = cfg.tier(name);
-    if (t == nullptr || t->model.empty()) continue;
+    if (t == nullptr) {
+      if (!tiers_are_hints) {
+        issues.push_back({AiHealth::State::UndefinedTier,
+                          fmt::format("tier {} has no [models.{}] (used by {})", name, name, where(name))});
+        if (h.undefined_tier.empty()) h.undefined_tier = name;
+      }
+      continue;
+    }
     if (t->is_mcp()) {
-      ++ready_count;
+      uses_mcp_tier = true;
+      const auto client = t->bound_client();
+      if (!client.empty() && !unconnected.contains(client)) {
+        if (auto ok = client_connected(client); ok && !*ok) {
+          unconnected.insert(client);
+          issues.push_back({AiHealth::State::McpNoClient,
+                            fmt::format("{} is not connected to this project (tier {}, used by {}): connect it in Settings -> "
+                                        "AI or `karkas ai connect {}`",
+                                        mcp_client_name(client), name, where(name), client)});
+          if (h.unconnected_client.empty()) h.unconnected_client = client;
+        }
+      }
+      continue;
+    }
+    if (cfg.mcp()) continue;  // mode mcp: an API tier only names a strength, no key or server is used
+    uses_api_tier = true;
+    if (t->model.empty()) {
+      issues.push_back({AiHealth::State::UndefinedTier, fmt::format("[models.{}] has no model", name)});
+      if (h.undefined_tier.empty()) h.undefined_tier = name;
       continue;
     }
     if (t->provider == "openai_compat" && is_local_url(t->base_url)) {
-      if (!opts.probe_local) {
-        ++ready_count;
-        continue;
-      }
+      if (!opts.probe_local || unreachable.contains(t->base_url)) continue;
       if (http == nullptr) {
         owned_http = std::make_unique<CurlTransport>();
         http = owned_http.get();
       }
-      auto m = fetch_models(t->base_url, t->api_key_env, *http, opts.probe_timeout_ms, opts.get_env);
-      if (m) {
-        ++ready_count;
-      } else if (first_unreachable_url.empty()) {
-        first_unreachable_url = t->base_url;
+      if (!fetch_models(t->base_url, t->api_key_env, *http, opts.probe_timeout_ms, opts.get_env)) {
+        unreachable.insert(t->base_url);
+        issues.push_back({AiHealth::State::LocalUnreachable, fmt::format("Cannot reach local server at {} (tier {})", t->base_url, name)});
+        if (h.unreachable_url.empty()) h.unreachable_url = t->base_url;
       }
-    } else {
-      std::string env_name = t->key_env();
-      if (env_get(opts, env_name)) {
-        ++ready_count;
-      } else if (first_missing_env.empty()) {
-        first_missing_env = env_name;
+      continue;
+    }
+    const std::string env_name = t->key_env();
+    if (!env_get(opts, env_name) && !missing_envs.contains(env_name)) {
+      missing_envs.insert(env_name);
+      issues.push_back({AiHealth::State::MissingKey,
+                        fmt::format("Set {} in the environment (tier {}), or switch AI in Settings -> AI.", env_name, name)});
+      if (h.missing_env.empty()) h.missing_env = env_name;
+    }
+  }
+
+  if (cfg.mcp()) {
+    if (cfg.mcp_launch == "custom") {
+      if (core::trim(cfg.mcp_launch_template).empty()) {
+        issues.push_back({AiHealth::State::McpNoClient, "[agents] launch = \"custom\" needs [agents] launch_template"});
+      }
+    } else if (!cfg.mcp_launch.empty()) {
+      std::string cmd = (cfg.mcp_launch_command.empty() || (cfg.mcp_launch != "claude" && cfg.mcp_launch_command == "claude"))
+                            ? cfg.mcp_launch
+                            : cfg.mcp_launch_command;
+      if (exe_find(opts, cmd).empty()) {
+        issues.push_back({AiHealth::State::McpNoClient,
+                          fmt::format("[agents] launch = \"{}\" needs '{}' on PATH", cfg.mcp_launch, cmd)});
+      }
+    } else if (!opts.project_root.empty()) {
+      // Every turn waits for a client: at least one must have karkas registered for this project.
+      if (!clients) clients = discover_clients(opts);
+      bool any = std::any_of(clients->begin(), clients->end(), [](const DiscoveredClient& c) { return c.connected; });
+      if (!any) {
+        issues.push_back({AiHealth::State::McpNoClient,
+                          "No MCP client has karkas registered for this project: connect one in Settings -> AI or `karkas ai "
+                          "connect <client>`"});
       }
     }
   }
 
-  if (ready_count > 0) {
-    h.state = AiHealth::State::Ready;
-    h.summary = "API";
+  for (const auto& i : issues) h.issues.push_back(i.text);
+  if (!issues.empty()) {
+    const auto worst = std::min_element(issues.begin(), issues.end(), [](const Issue& a, const Issue& b) {
+      return static_cast<int>(a.state) < static_cast<int>(b.state);
+    });
+    h.state = worst->state;
+    h.detail = worst->text;
+    switch (h.state) {
+      case AiHealth::State::MissingKey:
+        h.summary = h.missing_env + " not set";
+        break;
+      case AiHealth::State::LocalUnreachable:
+        h.summary = "Local AI offline";
+        break;
+      case AiHealth::State::UndefinedTier:
+        h.summary = fmt::format("no [models.{}]", h.undefined_tier);
+        break;
+      case AiHealth::State::McpNoClient:
+        h.summary = h.unconnected_client.empty() ? std::string("MCP client missing")
+                                                 : mcp_client_name(h.unconnected_client) + " not connected";
+        break;
+      default:
+        h.summary = "AI not configured";
+        break;
+    }
     return h;
   }
-  if (!first_unreachable_url.empty()) {
-    h.state = AiHealth::State::LocalUnreachable;
-    h.summary = "Local AI offline";
-    h.unreachable_url = first_unreachable_url;
-    h.detail = fmt::format("Cannot reach local server at {}", first_unreachable_url);
-    return h;
+  h.state = AiHealth::State::Ready;
+  if (cfg.mcp()) {
+    h.summary = cfg.mcp_launch == "custom" ? "MCP (custom launcher)"
+                : !cfg.mcp_launch.empty()  ? fmt::format("MCP (launch: {})", cfg.mcp_launch)
+                : cfg.mcp_claude_only()    ? "MCP (Claude Code)"
+                                           : "MCP";
+  } else {
+    h.summary = uses_mcp_tier && uses_api_tier ? "API + MCP" : uses_mcp_tier ? "MCP" : "API";
   }
-  if (!first_missing_env.empty()) {
-    h.state = AiHealth::State::MissingKey;
-    h.summary = first_missing_env + " not set";
-    h.missing_env = first_missing_env;
-    h.detail = fmt::format("Set {} in the environment, or switch AI in Settings -> AI.", first_missing_env);
-    return h;
-  }
-  h.state = AiHealth::State::NoModels;
-  h.summary = "AI not configured";
-  h.detail = "No usable model tier in karkas.toml.";
   return h;
 }
 
@@ -1222,7 +1440,8 @@ std::string discovery_to_json(const DiscoveryResult& res, const fs::path& projec
     j["project"] = {{"root", project_root.string()},
                     {"mode", cfg->agents_mode},
                     {"health", health->summary},
-                    {"detail", health->detail}};
+                    {"detail", health->detail},
+                    {"issues", health->issues}};
   }
   return j.dump(2) + "\n";
 }

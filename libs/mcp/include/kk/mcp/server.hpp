@@ -65,6 +65,9 @@ struct ServerOptions {
       agent_next;
   std::function<kk::Result<std::string>(const std::string& turn, const std::string& text, const std::string& calls_json, int wait_s)>
       agent_act;
+  // Called on initialize with the client's clientInfo.name ("claude-code", "cursor-vscode", ...; "" when it sent
+  // none), before the instructions are made: `karkas mcp` learns which client it serves (ADR 0056).
+  std::function<void(const std::string& client_name)> on_initialize;
   // The instructions of initialize (they depend on the mode); unset = the default text.
   std::function<std::string()> instructions;
   // Called on EOF before joining in-flight background tool calls so long waits exit promptly.

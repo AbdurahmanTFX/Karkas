@@ -24,6 +24,9 @@ struct McpTurn {
   std::string id;   // <run>-<seq>
   std::string run;  // journal file name of the agent run (".jsonl" included)
   std::string ticket, role, block, tier, model, subagent;
+  // The MCP client the turn is meant for (ModelTier::bound_client, ADR 0056): only a server of that
+  // client takes it. "" = any client.
+  std::string client;
   int seq = 0;           // turn of the run, 1 = the first
   std::int64_t ts = 0;   // unix seconds it was written
   bool taken = false;    // a client took it

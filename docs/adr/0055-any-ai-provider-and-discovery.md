@@ -61,7 +61,8 @@ only Claude defaults and had to edit `karkas.toml` and MCP client configs by han
 - **GUI (`apps/gui`):**
   - All AI configuration is consolidated exclusively inside **Settings -> AI** (4 clean Settings categories:
     Appearance, Schema, AI, Help; no floating setup popups or duplicate AI controls on the schema toolbar,
-    inspector, main menu, or chat header).
+    inspector, main menu, or chat header). ADR 0056 brings back one compact chip on the schema toolbar for the AI
+    of the current level or the selected block.
   - **Settings -> AI** is organized into three tabs:
     1. **Connections**: background auto-discovery of API keys, local LLM servers, and MCP clients (the UI
        thread never blocks on network), with one-click default setup and `+ Add` to keep multiple API/MCP

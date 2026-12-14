@@ -736,16 +736,25 @@ void Ui::draw_status_bar(const Model* m) {
             label = fmt::format(fmt::runtime(tr("AI: {} not set")), ai_health_.missing_env);
           } else if (ai_health_.state == llm::AiHealth::State::LocalUnreachable) {
             label = tr("AI: local offline");
+          } else if (ai_health_.state == llm::AiHealth::State::UndefinedTier) {
+            label = fmt::format(fmt::runtime(tr("AI: no [models.{}]")), ai_health_.undefined_tier);
+          } else if (!ai_health_.unconnected_client.empty()) {
+            label = fmt::format(fmt::runtime(tr("MCP: {} not connected")), llm::mcp_client_name(ai_health_.unconnected_client));
           } else {
-            label = tr("MCP: launcher not found");
+            label = tr("MCP: no client connected");
           }
-          if (status_item("st_mode", with_icon(Icon::Warning, label), rgb(240, 190, 60),
-                          tr("AI is not ready for this project. Click to open Settings -> AI."))) {
+          std::string tip = ai_health_.detail.empty() ? std::string(tr("AI is not ready for this project. Click to open Settings -> AI."))
+                                                      : ai_health_.detail + "\n" + tr("Click to open Settings -> AI.");
+          if (status_item("st_mode", with_icon(Icon::Warning, label), rgb(240, 190, 60), tip.c_str())) {
             open_ai_settings();
           }
         } else {
           bool uses_mcp = cfg_.has_mcp_tier();
-          std::string mode = cfg_.mcp() ? "MCP" : (uses_mcp ? "API + MCP" : "API");
+          // What the agents use (the health check looks at the tiers in [roles] / [levels] / [blocks]), not every entry.
+          std::string mode = ai_scanned_once_ && !ai_health_.summary.empty() ? ai_health_.summary
+                             : cfg_.mcp()                                   ? "MCP"
+                             : uses_mcp                                     ? "API + MCP"
+                                                                            : "API";
           std::size_t waiting = uses_mcp ? mcp_waiting().size() : 0;
           std::string label = waiting > 0 ? fmt::format("{} · {} {}", mode, waiting, tr("waiting")) : mode;
           float a = static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0));
@@ -1602,6 +1611,11 @@ void Ui::draw_schema_toolbar(const Model& m) {
     ImGui::SameLine(0, 4);
     if (ui::icon_button("tb_clear", Icon::Close, tr("Clear"))) pinned_.clear();
   }
+  ImGui::SameLine(0, 4);
+  ui::tool_fit(8);
+  ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
+  ImGui::SameLine(0, 4);
+  draw_model_chip(m);
   if (!path_error_.empty()) {
     ImGui::SameLine(0, 12);
     ui::tool_fit(ImGui::CalcTextSize(path_error_.c_str()).x);

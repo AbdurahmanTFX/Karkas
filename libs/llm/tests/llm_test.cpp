@@ -1,9 +1,12 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
+
 #include <nlohmann/json.hpp>
 #include <thread>
 
 #include "kk/core/cancel.hpp"
+#include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 #include "kk/llm/discover.hpp"
 #include "kk/llm/mcp_bridge.hpp"
@@ -603,7 +606,8 @@ TEST_CASE("discover: connect_mcp_client merges client configs safely and sets mo
   auto j = json::parse(test::read(r->config_file));
   CHECK(j["mcpServers"].contains("other"));
   CHECK(j["mcpServers"]["karkas"]["command"] == "/usr/local/bin/karkas");
-  CHECK(j["mcpServers"]["karkas"]["args"] == json::array({"--project", proj.string(), "mcp"}));
+  // A config read by one client names it: that server takes only the turns meant for Cursor or for any client (ADR 0056).
+  CHECK(j["mcpServers"]["karkas"]["args"] == json::array({"--project", proj.string(), "mcp", "--client", "cursor"}));
 
   auto cfg = core::load_config(proj);
   REQUIRE(cfg);
@@ -621,6 +625,7 @@ TEST_CASE("discover: connect_mcp_client merges client configs safely and sets mo
   auto ct = test::read(proj / ".codex" / "config.toml");
   CHECK(core::contains(ct, "[mcp_servers.karkas]"));
   CHECK(core::contains(ct, "/usr/local/bin/karkas"));
+  CHECK(core::contains(ct, R"("--client", "codex")"));
 
   // Antigravity writes ~/.gemini/config/mcp_config.json.
   auto ra = llm::connect_mcp_client(proj, "agy", env);
@@ -640,30 +645,200 @@ TEST_CASE("discover: check_ai_health reports NoModels, MissingKey, LocalUnreacha
   CHECK(llm::check_ai_health(empty, opts).state == llm::AiHealth::State::NoModels);
 
   core::Config cloud;
-  cloud.models["strong"] = {"openai_compat", "deepseek-reasoner", "https://api.deepseek.com/v1", "", "auto", "DEEPSEEK_API_KEY"};
+  for (const char* t : {"strong", "medium", "cheap"}) {
+    cloud.models[t] = {"openai_compat", "deepseek-chat", "https://api.deepseek.com/v1", "", "auto", "DEEPSEEK_API_KEY"};
+  }
   auto h_miss = llm::check_ai_health(cloud, opts);
   CHECK(h_miss.state == llm::AiHealth::State::MissingKey);
   CHECK(h_miss.missing_env == "DEEPSEEK_API_KEY");
+  CHECK(h_miss.issues.size() == 1);  // one line per variable, not per tier
 
   opts.get_env = [](std::string_view k) -> std::optional<std::string> {
     return k == "DEEPSEEK_API_KEY" ? std::optional<std::string>("sk-ok") : std::nullopt;
   };
-  CHECK(llm::check_ai_health(cloud, opts).state == llm::AiHealth::State::Ready);
+  auto ready = llm::check_ai_health(cloud, opts);
+  CHECK(ready.state == llm::AiHealth::State::Ready);
+  CHECK(ready.summary == "API");
 
   core::Config local;
-  local.models["strong"] = {"openai_compat", "qwen3-coder", "http://127.0.0.1:11434/v1", "", "auto", ""};
+  for (const char* t : {"strong", "medium", "cheap"}) {
+    local.models[t] = {"openai_compat", "qwen3-coder", "http://127.0.0.1:11434/v1", "", "auto", ""};
+  }
   CHECK(llm::check_ai_health(local, opts).state == llm::AiHealth::State::LocalUnreachable);
 
   http.responses["http://127.0.0.1:11434/api/tags"] = {200, {}, R"({"models":[{"name":"qwen3-coder"}]})"};
   CHECK(llm::check_ai_health(local, opts).state == llm::AiHealth::State::Ready);
 
   // Per-tier MCP entry (provider = "mcp") is selectable alongside API tiers and requires no API key.
-  core::Config mixed;
+  core::Config mixed = cloud;
   mixed.models["mcp_agy"] = {"mcp", "Antigravity", "", "", "auto", "", "agy"};
   mixed.levels[0] = "mcp_agy";
   CHECK(mixed.has_mcp_tier());
   CHECK(mixed.tier("mcp_agy")->key_env().empty());
-  CHECK(llm::check_ai_health(mixed, opts).state == llm::AiHealth::State::Ready);
+  auto h_mixed = llm::check_ai_health(mixed, opts);
+  CHECK(h_mixed.state == llm::AiHealth::State::Ready);
+  CHECK(h_mixed.summary == "API + MCP");
+}
+
+TEST_CASE("discover: check_ai_health names the tiers the agents use but karkas.toml lacks (ADR 0056)") {
+  llm::DiscoverOptions opts;
+  opts.probe_local = false;
+  opts.get_env = [](std::string_view) -> std::optional<std::string> { return std::string("set"); };
+
+  // Only a named tier was added ("+ Add"): the roles and the workers' routing still use strong / medium / cheap.
+  core::Config cfg;
+  cfg.models["deepseek"] = {"openai_compat", "deepseek-chat", "https://api.deepseek.com/v1", "", "auto", "DEEPSEEK_API_KEY"};
+  auto h = llm::check_ai_health(cfg, opts);
+  CHECK(h.state == llm::AiHealth::State::UndefinedTier);
+  CHECK(h.summary == "no [models.cheap]");
+  CHECK(core::contains(h.detail, "worker routing"));
+  CHECK(h.issues.size() == 3);
+
+  // Every role and the workers pinned to it: nothing else is needed.
+  for (auto& [role, tier] : cfg.roles) tier = "deepseek";
+  for (const char* role : {"integration_tester", "composer", "ask"}) cfg.roles[role] = "deepseek";
+  CHECK(llm::check_ai_health(cfg, opts).state == llm::AiHealth::State::Ready);
+  cfg.levels[1] = "missing";
+  auto h2 = llm::check_ai_health(cfg, opts);
+  CHECK(h2.state == llm::AiHealth::State::UndefinedTier);
+  CHECK(core::contains(h2.detail, "level 1"));
+
+  // Mode mcp with any client: tiers are hints, an undefined one is no problem.
+  core::Config mcp;
+  mcp.agents_mode = "mcp";
+  CHECK(llm::check_ai_health(mcp, opts).state == llm::AiHealth::State::Ready);
+}
+
+TEST_CASE("discover: an MCP tier whose client has no karkas entry for the project is reported (ADR 0056)") {
+  test::TempDir tmp{"health_mcp"};
+  auto home = tmp.path() / "home";
+  auto proj = tmp.path() / "proj";
+  std::filesystem::create_directories(proj);
+  test::write(proj / "karkas.toml", "[project]\nlang = \"cpp\"\n");
+
+  llm::DiscoverOptions opts;
+  opts.project_root = proj;
+  opts.home = home;
+  opts.config_home = tmp.path() / "cfg";
+  opts.probe_local = false;
+  opts.find_exe = [](const std::string& n) { return n == "karkas" ? "/usr/local/bin/karkas" : ""; };
+  opts.get_env = [](std::string_view) -> std::optional<std::string> { return std::string("set"); };
+
+  core::Config cfg;
+  for (const char* t : {"strong", "medium", "cheap"}) cfg.models[t] = {"anthropic", "claude-sonnet-5-5"};
+  cfg.models["mcp_agy"] = {"mcp", "", "", "", "auto", "", "agy"};
+  cfg.levels[1] = "mcp_agy";
+  auto h = llm::check_ai_health(cfg, opts);
+  CHECK(h.state == llm::AiHealth::State::McpNoClient);
+  CHECK(h.unconnected_client == "agy");
+  CHECK(h.summary == "Antigravity not connected");
+
+  REQUIRE(llm::connect_mcp_client(proj, "agy", opts, false));
+  CHECK(llm::check_ai_health(cfg, opts).state == llm::AiHealth::State::Ready);
+
+  // Antigravity's config is global: once it serves another project, this one is not connected any more.
+  auto other = tmp.path() / "other";
+  std::filesystem::create_directories(other);
+  auto r = llm::connect_mcp_client(other, "agy", opts, false);
+  REQUIRE(r);
+  CHECK(core::contains(r->summary, "replaced the entry of " + core::normalize(proj).string()));
+  CHECK(llm::check_ai_health(cfg, opts).state == llm::AiHealth::State::McpNoClient);
+
+  // Mode mcp without a launcher: some client must have karkas registered for the project.
+  core::Config mcp;
+  mcp.agents_mode = "mcp";
+  auto h_none = llm::check_ai_health(mcp, opts);
+  CHECK(h_none.state == llm::AiHealth::State::McpNoClient);
+  REQUIRE(llm::connect_mcp_client(proj, "cursor", opts, false));
+  CHECK(llm::check_ai_health(mcp, opts).state == llm::AiHealth::State::Ready);
+}
+
+TEST_CASE("discover: MCP client ids from clientInfo, display names and the model of an MCP tier (ADR 0056)") {
+  CHECK(llm::mcp_client_from_info("claude-code") == "claude");
+  CHECK(llm::mcp_client_from_info("cursor-vscode") == "cursor");
+  CHECK(llm::mcp_client_from_info("Visual Studio Code") == "vscode");
+  CHECK(llm::mcp_client_from_info("codex-mcp-client") == "codex");
+  CHECK(llm::mcp_client_from_info("gemini-cli-mcp-client") == "gemini");
+  CHECK(llm::mcp_client_from_info("qwen-code-mcp-client") == "qwen");
+  CHECK(llm::mcp_client_from_info("Antigravity") == "agy");
+  CHECK(llm::mcp_client_from_info("some-inspector").empty());
+  CHECK(llm::mcp_client_name("agy") == "Antigravity");
+  CHECK(llm::mcp_client_name("my-client") == "my-client");
+
+  core::ModelTier legacy{"mcp", "Antigravity", "", "", "auto", "", "agy"};
+  CHECK(llm::mcp_tier_model(legacy).empty());  // a display name written by ADR 0055, not a model
+  CHECK(llm::tier_display_model(legacy) == "Antigravity");
+  CHECK(legacy.bound_client() == "agy");
+  core::ModelTier with_model{"mcp", "claude-sonnet-5-5", "", "", "auto", "", "claude"};
+  CHECK(llm::mcp_tier_model(with_model) == "claude-sonnet-5-5");
+  core::ModelTier any{"mcp", "", "", "", "auto", "", "generic"};
+  CHECK(any.bound_client().empty());
+  CHECK(llm::tier_display_model(any) == "Any MCP client");
+  core::ModelTier api{"openai_compat", "deepseek-chat"};
+  CHECK(api.bound_client().empty());
+  CHECK(llm::mcp_tier_model(api) == "deepseek-chat");
+}
+
+TEST_CASE("discover: a registration by the client's own command counts as connected (claude mcp add, codex mcp add)") {
+  test::TempDir tmp{"own_cmd"};
+  auto home = tmp.path() / "home";
+  auto proj = tmp.path() / "proj";
+  std::filesystem::create_directories(proj);
+  llm::DiscoverOptions opts;
+  opts.project_root = proj;
+  opts.home = home;
+  opts.config_home = tmp.path() / "cfg";
+  opts.find_exe = [](const std::string&) { return std::string(); };
+  auto connected = [&](const char* id) {
+    for (const auto& c : llm::discover_clients(opts)) {
+      if (c.id == id) return c.connected;
+    }
+    return false;
+  };
+  CHECK_FALSE(connected("claude"));
+  CHECK_FALSE(connected("codex"));
+  json claude = {{"projects", {{core::normalize(proj).string(), {{"mcpServers", {{"karkas", {{"command", "karkas"}}}}}}}}}};
+  test::write(home / ".claude.json", claude.dump());
+  CHECK(connected("claude"));
+  test::write(home / ".codex" / "config.toml",
+              "[mcp_servers.karkas]\ncommand = \"karkas\"\nargs = [\"--project\", \"/elsewhere\", \"mcp\"]\n");
+  CHECK_FALSE(connected("codex"));  // it serves another project
+  test::write(home / ".codex" / "config.toml",
+              "[mcp_servers.karkas]\ncommand = \"karkas\"\nargs = [\"--project\", \"" + core::normalize(proj).string() + "\", \"mcp\"]\n");
+  CHECK(connected("codex"));
+}
+
+TEST_CASE("discover: Goose is not written into .mcp.json, and its YAML tells whether it is connected") {
+  test::TempDir tmp{"goose"};
+  auto proj = tmp.path() / "proj";
+  auto cfg_home = tmp.path() / "cfg";
+  std::filesystem::create_directories(proj);
+  test::write(proj / "karkas.toml", "[project]\nlang = \"cpp\"\n");
+  llm::DiscoverOptions opts;
+  opts.project_root = proj;
+  opts.home = tmp.path() / "home";
+  opts.config_home = cfg_home;
+  opts.find_exe = [](const std::string& n) { return n == "goose" ? "/usr/bin/goose" : ""; };
+
+  auto r = llm::connect_mcp_client(proj, "goose", opts, false);
+  REQUIRE(r);
+  CHECK_FALSE(std::filesystem::exists(proj / ".mcp.json"));
+  CHECK(core::contains(r->next_step, "goose configure"));
+  CHECK(r->tier_name == "mcp_goose");
+
+  // Claude Code's .mcp.json does not make Goose look connected.
+  REQUIRE(llm::connect_mcp_client(proj, "claude", opts, false));
+  auto clients = llm::discover_clients(opts);
+  auto goose = std::find_if(clients.begin(), clients.end(), [](const llm::DiscoveredClient& c) { return c.id == "goose"; });
+  REQUIRE(goose != clients.end());
+  CHECK(goose->found);
+  CHECK_FALSE(goose->connected);
+
+  test::write(cfg_home / "goose" / "config.yaml",
+              "extensions:\n  karkas:\n    cmd: karkas\n    args: [\"--project\", \"" + core::normalize(proj).string() + "\", \"mcp\"]\n");
+  clients = llm::discover_clients(opts);
+  goose = std::find_if(clients.begin(), clients.end(), [](const llm::DiscoveredClient& c) { return c.id == "goose"; });
+  CHECK(goose->connected);
 }
 
 TEST_CASE("discover: add_api_tier and connect_mcp_client(switch_mode=false) allow mixing API and MCP per level") {
@@ -692,4 +867,5 @@ TEST_CASE("discover: add_api_tier and connect_mcp_client(switch_mode=false) allo
   REQUIRE(cfg->tier("mcp_agy") != nullptr);
   CHECK(cfg->tier("mcp_agy")->is_mcp());
   CHECK(cfg->tier("mcp_agy")->mcp_client == "agy");
+  CHECK(cfg->tier("mcp_agy")->model.empty());  // the client runs its own model; no display name as a model (ADR 0056)
 }

@@ -57,6 +57,12 @@ std::string karkas_cli() {
 #endif
 }
 
+// The MCP client a launcher's sessions are ([agents] launch claude / codex / gemini); "" for a custom command.
+std::string launch_client(const core::Config& cfg) {
+  if (cfg.mcp_launch == "claude" || cfg.mcp_launch == "codex" || cfg.mcp_launch == "gemini") return cfg.mcp_launch;
+  return {};
+}
+
 std::string system_prompt() {
   return "You are the model of one agent of Karkas, a program that develops this project with its own agents. Each turn "
          "shows the agent's system prompt, its tools and its messages. Answer every turn by calling kk_agent_act with the "
@@ -117,8 +123,13 @@ RunLauncher::RunLauncher(fs::path root, core::Config cfg)
   work_ = fs::temp_directory_path(ec) / "karkas-launch" / tag;
   fs::create_directories(dir_, ec);
   fs::create_directories(work_, ec);
-  json servers = {{"mcpServers",
-                   {{"karkas", {{"type", "stdio"}, {"command", karkas_cli()}, {"args", {"--project", root_.string(), "mcp", "--only-agent"}}}}}}};
+  // The session's server says which client it serves (ADR 0056): it takes only the runs meant for that client.
+  json args = {"--project", root_.string(), "mcp", "--only-agent"};
+  if (auto c = launch_client(cfg_); !c.empty()) {
+    args.push_back("--client");
+    args.push_back(c);
+  }
+  json servers = {{"mcpServers", {{"karkas", {{"type", "stdio"}, {"command", karkas_cli()}, {"args", args}}}}}};
   if (auto r = core::write_file(dir_ / "mcp.json", servers.dump(2) + "\n"); !r) spdlog::warn("launch: {}", r.error().message);
 }
 
@@ -172,8 +183,6 @@ std::vector<std::string> RunLauncher::command_for(const llm::McpTurn& t, const s
       cfg_.mcp_launch_command,
       "-p",
       prompt,
-      "--model",
-      mdl,
       "--output-format",
       "stream-json",
       "--verbose",
@@ -190,6 +199,8 @@ std::vector<std::string> RunLauncher::command_for(const llm::McpTurn& t, const s
       "--system-prompt",
       system_prompt(),
       "--disable-slash-commands"};
+  // An MCP tier without a model (its client's own choice, ADR 0056): the session runs Claude Code's default model.
+  if (!mdl.empty()) a.insert(a.begin() + 3, {"--model", mdl});
   if (cfg_.mcp_launch_budget_usd > 0) {
     a.emplace_back("--max-budget-usd");
     a.push_back(fmt::format("{}", cfg_.mcp_launch_budget_usd));
@@ -286,8 +297,11 @@ void RunLauncher::watch() {
         queue_.pause_until(0);
         paused = 0;
       }
+      const std::string own = launch_client(cfg_);
       for (const auto& t : paused != 0 ? std::vector<llm::McpTurn>{} : queue_.waiting()) {
         if (t.taken || now - t.ts < kGraceS) continue;
+        // A run meant for another client is left to it (ADR 0056); a custom launcher has no client and serves all.
+        if (!t.client.empty() && !own.empty() && t.client != own) continue;
         if (auto it = sessions_.find(t.run); it != sessions_.end()) {
           if (it->second.running || it->second.launches >= 2) continue;  // a session that died early starts once more
         } else {

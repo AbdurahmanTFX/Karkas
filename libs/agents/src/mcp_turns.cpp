@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <iterator>
 #include <cstdio>
 #include <map>
 #include <optional>
@@ -16,6 +17,7 @@
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
+#include "kk/llm/discover.hpp"
 
 namespace kk::agents {
 
@@ -67,14 +69,17 @@ std::string who(const llm::McpTurn& t) {
   return s;
 }
 
+// Who serves the turn: the Claude Code subagent of its tier, the MCP client its tier is bound to (ADR 0056), or any.
+std::string served_by(const llm::McpTurn& t) {
+  if (!t.subagent.empty()) return "Claude Code subagent " + t.subagent;
+  if (!t.client.empty()) return "MCP client " + llm::mcp_client_name(t.client);
+  return "any MCP client";
+}
+
 std::string model_line(const llm::McpTurn& t) {
   std::string tier = t.tier.empty() ? "?" : t.tier;
-  std::string mdl = t.model.empty() ? "?" : t.model;
-  if (!t.subagent.empty()) {
-    return fmt::format("model: tier {} → {} (Claude Code subagent {})", tier, mdl, t.subagent);
-  }
-  if (mdl == tier) return fmt::format("model: tier {} (any MCP client)", tier);
-  return fmt::format("model: tier {} → {} (any MCP client)", tier, mdl);
+  if (t.model.empty() || t.model == tier) return fmt::format("model: tier {} ({})", tier, served_by(t));
+  return fmt::format("model: tier {} → {} ({})", tier, t.model, served_by(t));
 }
 
 // The text of one message block for the model.
@@ -193,6 +198,9 @@ std::string run_line(const llm::McpTurn& t) {
   if (!t.subagent.empty()) {
     return fmt::format("run {} — {}, tier {} → subagent {}", t.run, who(t), t.tier.empty() ? "?" : t.tier, t.subagent);
   }
+  if (!t.client.empty()) {
+    return fmt::format("run {} — {}, tier {} → for {}", t.run, who(t), t.tier.empty() ? "?" : t.tier, llm::mcp_client_name(t.client));
+  }
   return fmt::format("run {} — {}, tier {}", t.run, who(t), t.tier.empty() ? "?" : t.tier);
 }
 
@@ -310,6 +318,22 @@ std::string format_turn(const llm::McpTurn& t, const std::string& request_json, 
 
 McpTurns::McpTurns(fs::path project_root) : root_(std::move(project_root)), queue_(root_ / ".karkas" / "mcp") {}
 
+void McpTurns::set_client(std::string id) {
+  std::lock_guard lk(client_mu_);
+  client_ = std::move(id);
+}
+
+std::string McpTurns::client() const {
+  std::lock_guard lk(client_mu_);
+  return client_;
+}
+
+bool McpTurns::mine(const llm::McpTurn& t) const {
+  if (t.client.empty()) return true;
+  std::lock_guard lk(client_mu_);
+  return client_.empty() || client_ == t.client;
+}
+
 std::string McpTurns::ticket_of_run(const std::string& run) const {
   auto text = core::read_file(root_ / ".karkas" / "runs" / run);
   if (!text) return {};
@@ -376,7 +400,9 @@ std::string McpTurns::first_run(const std::string& ticket, int wait_s) const {
   auto t0 = std::chrono::steady_clock::now();
   while (true) {
     for (const auto& t : queue_.waiting()) {
-      if (t.ticket == ticket && !t.taken && !fs::exists(RunLauncher::marker(root_, t.run))) return run_line(t);
+      if (t.ticket != ticket || t.taken || fs::exists(RunLauncher::marker(root_, t.run))) continue;
+      if (!mine(t)) return run_line(t) + " (not yours: leave it to that client)";
+      return run_line(t);
     }
     if (stopped() || !ticket_end(root_, ticket).empty() || std::chrono::steady_clock::now() - t0 >= std::chrono::seconds(wait_s)) return {};
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -389,6 +415,10 @@ std::string McpTurns::after_run(const std::string& ticket, const std::string& ru
   while (!ticket.empty()) {
     for (const auto& t : queue_.waiting()) {
       if (t.ticket != ticket || t.run == run || t.taken || fs::exists(RunLauncher::marker(root_, t.run))) continue;
+      if (!mine(t)) {
+        return fmt::format("Next of {}: {}. It is for {}: leave it to that client; stop and name it in one line.", ticket,
+                           run_line(t), llm::mcp_client_name(t.client));
+      }
       if (t.subagent.empty()) {
         return fmt::format("Next of {}: {}. Serve it with kk_agent_next(run=\"{}\", seen=[the runs you served]).",
                            ticket, run_line(t), t.run);
@@ -429,9 +459,14 @@ std::string McpTurns::next(const std::string& run, int wait_s, bool list, const 
         for (const auto& t : turns) {
           bool launched = fs::exists(RunLauncher::marker(root_, t.run));
           std::string sub = t.subagent.empty() ? std::string() : fmt::format(", subagent {}", t.subagent);
-          out += fmt::format("- run {} (turn {}): {} · tier {} → {}{} · waiting {} s{}\n", t.run, t.seq, who(t), t.tier, t.model, sub,
+          if (!t.client.empty()) sub += fmt::format(", for {}", llm::mcp_client_name(t.client));
+          std::string model = t.model.empty() || t.model == t.tier ? std::string() : " → " + t.model;
+          out += fmt::format("- run {} (turn {}): {} · tier {}{}{} · waiting {} s{}\n", t.run, t.seq, who(t), t.tier, model, sub,
                              std::max<std::int64_t>(0, now - t.ts),
-                             launched ? " · served by Karkas's own session (launch), leave it" : (t.taken ? " · taken" : ""));
+                             launched     ? " · served by Karkas's own session (launch), leave it"
+                             : !mine(t)   ? " · not yours, leave it to that client"
+                             : t.taken    ? " · taken"
+                                          : "");
         }
         out += "Serve a run with kk_agent_next(run=\"<run>\") and kk_agent_act until it ends — directly in this MCP client, or "
                "through its subagent when one is named.";
@@ -441,6 +476,13 @@ std::string McpTurns::next(const std::string& run, int wait_s, bool list, const 
       const llm::McpTurn* pick = nullptr;
       for (const auto& t : turns) {
         if (!run.empty() && t.run != run) continue;
+        // A turn of a tier bound to another client is that client's, also when asked for by run (ADR 0056).
+        if (!mine(t)) {
+          if (run.empty()) continue;
+          return fmt::format("Run {} is for {} (tier {}): leave it to that client. kk_agent_next(list=true) shows the runs that "
+                             "wait.",
+                             run, llm::mcp_client_name(t.client), t.tier);
+        }
         // A turn another client took is left to it, unless it was abandoned (2 min) or asked by run; so is
         // a run Karkas serves with its own session (ADR 0029).
         if (run.empty() && t.taken && now - t.taken_ts < 120) continue;
@@ -470,7 +512,9 @@ std::string McpTurns::next(const std::string& run, int wait_s, bool list, const 
         // asks of a cheap leaf were served at the price of the Opus orchestrator (Endless Sky C3, ADR 0029).
         if (auto ticket = ticket_of_run(run); !ticket.empty() && !fs::exists(RunLauncher::marker(root_, run))) {
           own.ticket = ticket;
-          if (const auto* n = nested_turn(turns, own)) {
+          std::vector<llm::McpTurn> servable;
+          std::copy_if(turns.begin(), turns.end(), std::back_inserter(servable), [&](const llm::McpTurn& w) { return mine(w); });
+          if (const auto* n = nested_turn(servable, own)) {
             queue_.take(n->id);
             auto req = queue_.request(n->id);
             if (req) return nested_note(*n, run, after) + show(*n, *req, true, seen);
@@ -485,6 +529,15 @@ std::string McpTurns::next(const std::string& run, int wait_s, bool list, const 
           return fmt::format("No turn of run {} waits yet (its agent is busy: tool calls, a build or tests). Call kk_agent_next(run=\"{}\"{}) "
                              "again.",
                              run, run, after.empty() ? "" : fmt::format(", after=\"{}\"", after));
+        }
+        std::set<std::string> others;
+        for (const auto& t : turns) {
+          if (!mine(t)) others.insert(llm::mcp_client_name(t.client));
+        }
+        if (!others.empty()) {
+          return fmt::format("No agent turn for you waits; others wait for {} (their tiers are bound to those clients).",
+                             core::join({others.begin(), others.end()}, ", ")) +
+                 status_text();
         }
         return "No agent turn waits." + status_text();
       }

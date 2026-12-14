@@ -356,6 +356,13 @@ std::optional<std::string> Server::handle(std::string_view line) {
 
   try {
     if (method == "initialize") {
+      if (opts_.on_initialize) {
+        std::string client_name;
+        if (auto ci = params.find("clientInfo"); ci != params.end() && ci->is_object()) {
+          if (auto n = ci->find("name"); n != ci->end() && n->is_string()) client_name = n->get<std::string>();
+        }
+        opts_.on_initialize(client_name);
+      }
       std::string requested = params.value("protocolVersion", "");
       const auto& sv = supported_versions();
       std::string version = std::find(sv.begin(), sv.end(), requested) != sv.end() ? requested : sv.front();

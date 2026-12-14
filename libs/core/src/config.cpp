@@ -25,6 +25,11 @@ std::string ModelTier::key_env() const {
   return provider == "openai_compat" ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY";
 }
 
+std::string ModelTier::bound_client() const {
+  if (!is_mcp() || mcp_client == "any" || mcp_client == "generic") return {};
+  return mcp_client;
+}
+
 bool Config::has_mcp_tier() const {
   if (mcp()) return true;
   for (const auto& [_, t] : models) {

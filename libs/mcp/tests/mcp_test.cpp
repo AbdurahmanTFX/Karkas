@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <thread>
+#include <vector>
 
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
@@ -73,6 +74,23 @@ TEST_CASE("mcp: protocol details") {
   // Invalid request.
   auto bad = json::parse(*server.handle(R"({"id":3,"method":"ping"})"));
   CHECK(bad["error"]["code"] == -32600);
+}
+
+TEST_CASE("mcp: initialize tells the server which client it serves, before the instructions are made (ADR 0056)") {
+  McpFixture f;
+  mcp::ServerOptions o;
+  std::vector<std::string> seen;
+  o.on_initialize = [&](const std::string& name) { seen.push_back(name); };
+  o.instructions = [&] { return seen.empty() ? std::string("none") : "client " + seen.back(); };
+  mcp::Server server(*f.idx, o);
+  auto init = server.handle(
+      R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"cursor-vscode","version":"1.0.0"}}})");
+  REQUIRE(init);
+  CHECK(json::parse(*init)["result"]["instructions"] == "client cursor-vscode");
+  // No clientInfo, or a name that is not text: the client is unknown ("").
+  REQUIRE(server.handle(R"({"jsonrpc":"2.0","id":2,"method":"initialize","params":{"clientInfo":{"name":7}}})"));
+  REQUIRE(server.handle(R"({"jsonrpc":"2.0","id":3,"method":"initialize","params":{}})"));
+  CHECK(seen == std::vector<std::string>{"cursor-vscode", "", ""});
 }
 
 TEST_CASE("mcp: kk_run_tests is offered only with a runner") {

@@ -119,3 +119,31 @@
 {"Custom command template", "Свой шаблон команды"},
 {"Apply", "Применить"},
 {"Manual MCP config (.mcp.json)", "Конфиг MCP вручную (.mcp.json)"},
+{"AI and method (API / MCP) for this level or the selected block",
+ "ИИ и метод (API / MCP) для этого уровня или выбранного блока"},
+{"AI AND METHOD", "ИИ И МЕТОД"},
+{"No AIs connected yet. Open AI settings below to connect an API or MCP client.",
+ "ИИ ещё не подключены. Откройте «Настройки ИИ» ниже, чтобы подключить API или MCP-клиент."},
+{"AI settings...", "Настройки ИИ..."},
+// Turns of an MCP tier go only to its client; health of the tiers in use (ADR 0056).
+{"AI: no [models.{}]", "ИИ: нет [models.{}]"},
+{"MCP: {} not connected", "MCP: {} не подключён"},
+{"MCP: no client connected", "MCP: нет подключённого клиента"},
+{"Click to open Settings -> AI.", "Нажмите, чтобы открыть Настройки -> ИИ."},
+{"Tier {} is used but has no [models.{}].", "Уровень модели {} используется, но [models.{}] не задан."},
+{"{} is not connected to this project.", "{} не подключён к этому проекту."},
+{"any MCP client", "любой MCP-клиент"},
+{"not connected", "не подключён"},
+{"Its turns wait for this client: click \"+ Add\" in its row above to register karkas there",
+ "Его ходы ждут этот клиент: нажмите «+ Добавить» в его строке выше, чтобы зарегистрировать там karkas"},
+{"Its turns go to whichever MCP client asks first.", "Его ходы получает тот MCP-клиент, который спросит первым."},
+{"Its turns go only to {}.", "Его ходы получает только {}."},
+{"Model (optional)", "Модель (необязательно)"},
+{"empty = the client's own model", "пусто = своя модель клиента"},
+{"Global MCP mode: every turn goes through an MCP client; an API tier here only names the strength the client "
+ "is asked for (written to [mcp.levels] / [mcp.blocks] / [mcp.roles]). An MCP tier still goes only to its own "
+ "client.",
+ "Глобальный режим MCP: каждый ход идёт через MCP-клиент; API-уровень здесь лишь задаёт, модель какой силы "
+ "просить у клиента (пишется в [mcp.levels] / [mcp.blocks] / [mcp.roles]). MCP-уровень по-прежнему идёт "
+ "только своему клиенту."},
+{"Added MCP [{}]: add the karkas extension to Goose by hand", "Добавлен MCP [{}]: добавьте расширение karkas в Goose вручную"},

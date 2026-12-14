@@ -665,6 +665,81 @@ TEST_CASE("mcp mode: a level pinned to a provider=mcp tier runs through MCP even
   auto r = (*e)->task("add a compressor");
   client.join();
   REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
-  CHECK(core::contains(seen_turn, "tier mcp_agy → Antigravity (any MCP client)"));
+  // The tier's display name is no model; its turns are meant for Antigravity (ADR 0056).
+  CHECK(core::contains(seen_turn, "model: tier mcp_agy (MCP client Antigravity)"));
   CHECK(core::contains(test::read(p / ".karkas/tickets/T-0001.ksl"), "level 0 served via per-tier MCP"));
+}
+
+TEST_CASE("mcp mode: the turns of a tier bound to a client go only to that client's server (ADR 0056)") {
+  test::FixtureCopy p{"wavkit"};
+  test::FakeTests tests;
+  core::Config cfg;
+  cfg.agents_mode = "api";
+  cfg.models["mcp_agy"] = {"mcp", "", "", "", "auto", "", "agy"};
+  cfg.api_maps.levels[0] = "mcp_agy";
+  core::activate_mode(cfg);
+  cfg.mcp_wait_s = 30;
+  agents::EngineOptions o;
+  o.tests = &tests;
+  auto e = agents::Engine::create(p.path(), cfg, o);
+  REQUIRE_MESSAGE(e, (e ? "" : e.error().str()));
+
+  std::string cursor_list;
+  std::string cursor_next;
+  std::string cursor_by_run;
+  std::string agy_turn;
+  std::thread clients([&] {
+    agents::McpTurns cursor(p.path());
+    cursor.set_client("cursor");
+    agents::McpTurns agy(p.path());
+    agy.set_client("agy");
+    // Wait until the orchestrator's turn is in the queue.
+    cursor_list = cursor.next("", 20, true);
+    cursor_next = cursor.next("", 0, false);
+    auto run = llm::McpQueue(p.path() / ".karkas" / "mcp").waiting().front().run;
+    cursor_by_run = cursor.next(run, 0, false);
+    agy_turn = agy.next("", 5, false);
+    auto id = turn_id(agy_turn);
+    (void)agy.act(id, "done", R"([{"name":"escalate","input":{"note":"served by Antigravity"}}])", 10);
+  });
+  auto r = (*e)->task("add a limiter");
+  clients.join();
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(core::contains(cursor_list, "for Antigravity"));
+  CHECK(core::contains(cursor_list, "not yours, leave it to that client"));
+  CHECK(core::contains(cursor_next, "No agent turn for you waits; others wait for Antigravity"));
+  CHECK(core::contains(cursor_by_run, "is for Antigravity (tier mcp_agy): leave it to that client"));
+  CHECK(agy_turn.starts_with("TURN "));
+  CHECK(core::contains(test::read(p / ".karkas/tickets/T-0001.ksl"), "served by Antigravity"));
+}
+
+TEST_CASE("mcp mode: a launcher names its client, and runs an MCP tier without a model on the client's own (ADR 0056)") {
+  test::TempDir d{"launch_client"};
+  core::Config cfg;
+  cfg.mcp_launch = "claude";
+  agents::RunLauncher l(d.path(), cfg);
+  auto mcp = json::parse(test::read(d.path() / ".karkas" / "mcp" / "launch" / "mcp.json"));
+  auto args = mcp["mcpServers"]["karkas"]["args"];
+  REQUIRE(args.size() == 6);
+  CHECK(args[4] == "--client");
+  CHECK(args[5] == "claude");
+
+  llm::McpTurn turn;
+  turn.run = "20261214-worker.jsonl";
+  turn.tier = "mcp_claude";
+  turn.client = "claude";
+  auto a = l.command_for(turn);
+  CHECK(std::find(a.begin(), a.end(), "--model") == a.end());
+  turn.model = "claude-haiku-5-5";
+  a = l.command_for(turn);
+  auto m = std::find(a.begin(), a.end(), "--model");
+  REQUIRE(m != a.end());
+  CHECK(*(m + 1) == "claude-haiku-5-5");
+
+  core::Config custom;
+  custom.mcp_launch = "custom";
+  custom.mcp_launch_template = "x {prompt}";
+  agents::RunLauncher lc(d.path(), custom);
+  auto mc = json::parse(test::read(d.path() / ".karkas" / "mcp" / "launch" / "mcp.json"));
+  CHECK(mc["mcpServers"]["karkas"]["args"].size() == 4);  // no client: a custom command serves every turn
 }

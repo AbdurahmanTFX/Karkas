@@ -9,6 +9,7 @@
 
 #include "kk/core/cancel.hpp"
 #include "kk/core/text.hpp"
+#include "kk/llm/discover.hpp"
 #include "kk/llm/provider.hpp"
 
 namespace kk::agents {
@@ -53,7 +54,8 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
       return res;
     }
   }
-  res.model = tier->model;
+  // An MCP tier needs no model (its client runs its own): the run is journaled under the client's name (ADR 0056).
+  res.model = llm::tier_display_model(*tier);
   // Mode "mcp" (ADR 0024) or per-tier provider = "mcp" (ADR 0055): an MCP client answers the turns.
   const bool via_mcp = cfg_.mcp() || tier->is_mcp();
   res.provider = via_mcp ? "mcp" : tier->provider;
@@ -69,7 +71,7 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
     return res;
   }
   auto journal = metrics::RunJournal::open(root_, {spec.ticket, spec.role_name.empty() ? std::string(to_string(spec.role)) : spec.role_name,
-                                                   spec.block.empty() ? "root" : spec.block, res.provider, tier->model,
+                                                   spec.block.empty() ? "root" : spec.block, res.provider, res.model,
                                                    spec.tier, spec.attempt});
   if (!journal) {
     res.outcome = "error";
@@ -94,7 +96,8 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
   // Prefix order for the cache (9.6): tools → system (marker) → stable context
   // (marker) → task; the last marker moves forward with every step.
   llm::Request req;
-  req.model = tier->model;
+  // The model the client of an MCP tier is asked to run ("" = its own choice; a display name is no model).
+  req.model = tier->is_mcp() ? llm::mcp_tier_model(*tier) : tier->model;
   req.max_tokens = cfg_.max_output_tokens;
   if ((spec.role == Role::Orchestrator || spec.role == Role::Navigator) && cfg_.max_output_tokens_routing > 0) {
     req.max_tokens = req.max_tokens > 0 ? std::min(req.max_tokens, cfg_.max_output_tokens_routing) : cfg_.max_output_tokens_routing;
@@ -118,17 +121,19 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
   first.content.push_back(llm::ContentBlock::make_text(spec.task_text.empty() ? "Begin." : spec.task_text));
   req.messages.push_back(std::move(first));
   // Which run the turns belong to (the MCP bridge shows it to the client; APIs ignore it).
-  // Subagent name is attached when the tier is a Claude model (or client = "claude").
-  const std::string subagent =
-      (!tier->claude_model().empty() || (tier->is_mcp() && tier->mcp_client == "claude") || (!tier->is_mcp() && cfg_.mcp_claude_only()))
-          ? core::subagent_name(spec.tier)
-          : std::string();
+  // Subagent name is attached when the tier is a Claude model (or [agents] client = "claude"): only those
+  // tiers have a generated karkas-<tier> subagent. An MCP tier names its client instead (ADR 0056).
+  const std::string subagent = (!tier->claude_model().empty() || (!tier->is_mcp() && cfg_.mcp_claude_only()))
+                                   ? core::subagent_name(spec.tier)
+                                   : std::string();
   req.meta_json = json{{"journal", res.journal},
                        {"ticket", spec.ticket},
                        {"role", role_name},
                        {"block", spec.block.empty() ? "root" : spec.block},
                        {"tier", spec.tier},
                        {"subagent", subagent},
+                       // Only that client's `karkas mcp` takes the turns of a tier bound to it (ADR 0056).
+                       {"client", tier->bound_client()},
                        {"attempt", spec.attempt}}
                       .dump(-1, ' ', false, kUtf8Replace);
   (void)journal->step("start", json{{"role", to_string(spec.role)},

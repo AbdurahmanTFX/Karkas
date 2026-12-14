@@ -987,3 +987,23 @@
   status chip in the status bar, and full Russian translations (`apps/gui/i18n_ai.inc`).
 
 
+
+## ADR 0056 — an MCP tier's turns go to its own client; health of the tiers in use (2026-12-14)
+
+- Review of the API / MCP connections and their choice per level, block and role (ADR 0055). The tier's `client` now
+  binds its turns: `McpTurn::client` from `ModelTier::bound_client()`; `karkas mcp --client <id>` (written by
+  `connect_mcp_client` into every single-client config) or the client's `initialize` (`llm::mcp_client_from_info`)
+  says which client a server serves; `McpTurns` and the launcher leave other clients' turns alone; a server whose
+  client is unknown serves every turn as before.
+- An MCP tier's `model` is optional (the client's own model); the display names written before are no models
+  (`llm::mcp_tier_model`), so `launch = "claude"` no longer passes `--model "Claude Code"`; MCP tiers get no subagent.
+- Mode api with MCP tiers: the MCP instructions and the answers of kk_task / kk_implement / kk_prototype say which
+  runs wait for an MCP client.
+- `check_ai_health` checks the tiers in use (roles incl. the workers' routing, levels, blocks, escalation): undefined
+  tiers, missing keys, offline local servers, MCP tiers whose client is not connected; all problems in
+  `AiHealth::issues` (GUI levels tab and status bar, `karkas ai`).
+- Discovery: one MCP client catalog; Goose by its own YAML (no `.mcp.json`); a global config's entry is connected
+  only for the project it serves, and replacing another project's entry is reported.
+- GUI: MCP form with client + optional model, "not connected" marks, `[API→MCP]` in mode mcp, the schema toolbar
+  chip for the AI of the level / selected block is back. CLI: `karkas ai` lists problems and connected AIs,
+  `karkas ai connect --keep-mode`.

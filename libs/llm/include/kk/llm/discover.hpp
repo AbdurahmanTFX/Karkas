@@ -97,8 +97,28 @@ struct DiscoverOptions {
 const std::vector<ProviderPreset>& provider_presets();
 const ProviderPreset* find_provider_preset(std::string_view id);
 
+// The MCP clients Karkas can connect, in the order the GUI offers them (one list for discovery,
+// connection, the GUI and the CLI).
+struct McpClientKind {
+  std::string id;    // "agy", "cursor", "vscode", "codex", "gemini", "claude", ...
+  std::string name;  // "Antigravity", "Cursor", ...
+};
+const std::vector<McpClientKind>& mcp_client_kinds();
+// Display name of a client id ("agy" -> "Antigravity"); the id itself when unknown.
+std::string mcp_client_name(std::string_view id);
+// The client id of an MCP initialize clientInfo.name ("claude-code" -> "claude", "cursor-vscode" -> "cursor",
+// "Visual Studio Code" -> "vscode", "codex-mcp-client" -> "codex"); "" when unknown (ADR 0056).
+std::string mcp_client_from_info(std::string_view client_info_name);
+// The model an MCP tier asks its client to run: its model, or "" when that is only a display name
+// ("Antigravity", "Claude Code": what connect_mcp_client and the GUI wrote there before ADR 0056).
+std::string mcp_tier_model(const core::ModelTier& tier);
+// What a tier's runs are journaled and shown as: the model, or for an MCP tier without one the client's name.
+std::string tier_display_model(const core::ModelTier& tier);
+
 // Scans environment variables, local LLM servers, and installed MCP clients.
 DiscoveryResult discover(const DiscoverOptions& opts = {});
+// Only the MCP clients of discover() (no network): which are installed and connected to opts.project_root.
+std::vector<DiscoveredClient> discover_clients(const DiscoverOptions& opts = {});
 
 // True when `base_url` points to localhost / loopback (no API key required).
 bool is_local_url(std::string_view base_url);
@@ -149,13 +169,19 @@ std::string generic_mcp_snippet(const std::filesystem::path& project_root,
                                 const std::function<std::string(const std::string&)>& find_exe = {});
 
 // Health summary of a project's configured AI setup (for status bar, CLI, and first-run wizard).
+// It checks what the agents will actually use: the tiers named by [roles], [levels], [blocks] and the
+// routing of the workers (cheap / medium / strong), not every [models.*] entry (ADR 0056).
 struct AiHealth {
-  enum class State { Ready, NoModels, MissingKey, LocalUnreachable, McpNoClient };
+  // Most serious first: of several problems the first in this order sets the state.
+  enum class State { Ready, NoModels, MissingKey, LocalUnreachable, UndefinedTier, McpNoClient };
   State state = State::Ready;
   std::string summary;
   std::string detail;
   std::string missing_env;
   std::string unreachable_url;
+  std::string undefined_tier;      // UndefinedTier: a tier that is used but has no [models.<tier>]
+  std::string unconnected_client;  // McpNoClient: the client of a used MCP tier that has no karkas entry
+  std::vector<std::string> issues;  // every problem found, one line each (the first is `detail`)
 };
 
 AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts = {});

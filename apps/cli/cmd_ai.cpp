@@ -27,7 +27,7 @@ void print_scan_text(const llm::DiscoveryResult& res, const fs::path& root, cons
                      const llm::AiHealth* health, bool show_all) {
   if (!root.empty() && cfg != nullptr && health != nullptr) {
     std::cout << fmt::format("Project: {}  (mode: {}, status: {})\n", root.string(), cfg->agents_mode, health->summary);
-    if (!health->detail.empty()) std::cout << "  " << health->detail << "\n";
+    for (const auto& issue : health->issues) std::cout << "  ! " << issue << "\n";
     std::cout << "\n";
   }
 
@@ -67,17 +67,34 @@ void print_scan_text(const llm::DiscoveryResult& res, const fs::path& root, cons
     std::cout << "  API: karkas ai use <deepseek|openai|gemini|openrouter|anthropic|ollama|lmstudio>\n";
   }
   const llm::DiscoveredClient* first_client = nullptr;
+  bool any_connected = false;
   for (const auto& c : res.clients) {
-    if (c.found && c.id != "generic") {
-      first_client = &c;
-      break;
-    }
+    any_connected = any_connected || c.connected;
+    if (first_client == nullptr && c.found && !c.connected && c.id != "generic") first_client = &c;
   }
   if (first_client != nullptr) {
     std::cout << fmt::format("  MCP: karkas ai connect {}\n", first_client->id);
-  } else {
+  } else if (!any_connected) {
     std::cout << "  MCP: karkas ai connect <agy|cursor|vscode|codex|gemini|claude|generic>\n";
+  } else {
+    std::cout << "  MCP: every MCP client found here is connected\n";
   }
+  if (cfg != nullptr && !cfg->models.empty()) {
+    std::cout << "\nConnected AIs ([models.*], assign them per level or block: karkas-gui Settings -> AI, or [levels] / [blocks]):\n";
+    for (const auto& [name, t] : cfg->models) {
+      std::string what = t.is_mcp() ? fmt::format("MCP  {}", t.bound_client().empty() ? std::string("any client")
+                                                                                       : llm::mcp_client_name(t.bound_client()))
+                                    : fmt::format("API  {}", t.provider);
+      std::string model = llm::mcp_tier_model(t);
+      std::cout << fmt::format("  {:<14} {:<26} {}\n", name, what, model.empty() ? std::string("(client's own model)") : model);
+    }
+  }
+}
+
+std::string client_ids() {
+  std::vector<std::string> ids;
+  for (const auto& k : llm::mcp_client_kinds()) ids.push_back(k.id);
+  return core::join(ids, ", ");
 }
 
 AutoRegister reg_ai([](CLI::App& cli, App& app) {
@@ -154,15 +171,21 @@ AutoRegister reg_ai([](CLI::App& cli, App& app) {
   });
 
   // karkas ai connect <client>
-  auto* connect = cmd->add_subcommand("connect", "register `karkas mcp` in an AI client and switch the project to MCP mode");
+  auto* connect = cmd->add_subcommand("connect", "register `karkas mcp` in an AI client, add its MCP tier, and switch the project to MCP "
+                                                 "mode (--keep-mode: only add the tier)");
   static std::string client_id;
-  connect->add_option("client", client_id, "client id (claude, agy, codex, gemini, cursor, windsurf, vscode, opencode, qwen, goose, generic)")
-      ->required();
+  static bool connect_keep_mode = false;
+  connect->add_option("client", client_id, "client id (" + client_ids() + ")")->required();
+  connect->add_flag("--keep-mode", connect_keep_mode,
+                    "only add the MCP tier [models.mcp_<client>] for chosen levels or blocks; keep [agents] mode (e.g. api)");
   connect->callback([&app] {
     fs::path root = app.root();
-    auto r = llm::connect_mcp_client(root, client_id);
+    auto r = llm::connect_mcp_client(root, client_id, {}, !connect_keep_mode);
     if (!r) die(r.error().str());
     std::cout << r->summary << "\n";
+    std::cout << fmt::format("added [models.{}]: assign it to a level or block (karkas-gui Settings -> AI, or [levels] 1 = \"{}\"); "
+                             "its turns go only to {}\n",
+                             r->tier_name, r->tier_name, llm::mcp_client_name(client_id));
     (void)code::write_agent_guide(root, "AGENTS.md");
     if (client_id == "claude") {
       (void)code::write_agent_guide(root, "CLAUDE.md");
