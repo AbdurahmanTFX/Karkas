@@ -13,6 +13,8 @@ source of truth and the code follows them. MCP server "karkas" (without it: `kar
 
 ## Always
 - Open only the code of the blocks you work on and the api of their linked neighbours.
+- A block may have pins (kk_view and kk_pins show them, its folder's AGENTS.md too): standing
+  instructions of its people. Follow them while you work there.
 - A new block, link, port or function is a schema change: kk_propose_change, then the user
   approves it (`karkas approve C-NNNN`; approve yourself only when the user said so). Never edit
   block.ksl or a frozen api silently.

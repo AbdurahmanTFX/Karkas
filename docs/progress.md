@@ -1028,3 +1028,14 @@
 - GUI: toggle "fewer links" (schema toolbar, View menu) hides the transitive links of the current view.
 - `kk_locate`: equally scored blocks are ordered by rank (wavkit "frames": shared.types first).
 - Pending the user's approval: C-0001 adds `fn structure(Input) -> Structure` to the card of libs.hsgm.
+
+## ADR 0059 — pins (2026-12-14)
+
+- `kk/core/pins.hpp`: `pins.ksl` next to a block's card (or `project.ksl`), `@pin P<n>` with by, since, nested,
+  until, text; limits 5 pins and 400 characters; checks E11, W10, W11 in `karkas check`.
+- Agents: the stable context ends with the pins of the block an agent works on plus the nested pins above it;
+  a closed ticket removes the pins kept `until` it ("note unpinned <ref>" in its result).
+- MCP: pins in `kk_view`, `kk_brief`, `kk_review`, `kk_locate`; read-only `kk_pins`.
+- `karkas gen guide` and every pin change write a `karkas:pins` section into `AGENTS.md` / `CLAUDE.md` in the
+  block's folder; `karkas pin add|list|edit|rm`; GUI: pin marks on blocks, a "Pinned" section in the inspector
+  (block and project).
