@@ -161,6 +161,13 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                   {"properties", {{"block", str_prop("leaf to hand over")}, {"task", str_prop("optional: the task, as a start")}}},
                   {"required", {"block"}}}});
   }
+  if (o.pins) {
+    t.push_back({"kk_pins",
+                 "The pinned instructions of a block (and the nested ones of the groups above it): standing orders of the "
+                 "people responsible for it that anyone working there follows. Read-only: people set pins; propose one in "
+                 "your report if you think it is needed.",
+                 {{"type", "object"}, {"properties", {{"block", str_prop("block id; empty = the project")}}}}});
+  }
   if (o.review) {
     t.push_back({"kk_review",
                  "Before accepting a subagent's work on a block: its guarantees as a checklist, the changed files (outside the "
@@ -442,6 +449,7 @@ std::optional<std::string> Server::handle(std::string_view line) {
         };
         index::ViewOptions vo{args.value("use", false)};
         if (name == "kk_overview") return out(idx_.overview(vo));
+        if (name == "kk_pins") return response(id, text_result(opts_.pins(sarg(args, "block")), false));
         if (name == "kk_view") {
           std::string b = sarg(args, "block");
           int level = args.value("level", 0);

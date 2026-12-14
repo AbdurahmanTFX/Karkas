@@ -93,6 +93,18 @@ TEST_CASE("mcp: initialize tells the server which client it serves, before the i
   CHECK(seen == std::vector<std::string>{"cursor-vscode", "", ""});
 }
 
+TEST_CASE("mcp: kk_pins is offered when wired and reads the pins of a block (ADR 0059)") {
+  McpFixture f;
+  mcp::Server plain(*f.idx, {});
+  CHECK(plain.tools_json().find("kk_pins") == std::string::npos);
+  mcp::ServerOptions o;
+  o.pins = [](const std::string& block) { return "pins of " + block; };
+  mcp::Server server(*f.idx, o);
+  CHECK(server.tools_json().find("kk_pins") != std::string::npos);
+  auto r = json::parse(*server.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kk_pins","arguments":{"block":"dsp.echo"}}})"));
+  CHECK(r["result"]["content"][0]["text"] == "pins of dsp.echo");
+}
+
 TEST_CASE("mcp: kk_run_tests is offered only with a runner") {
   McpFixture f;
   mcp::ServerOptions o;

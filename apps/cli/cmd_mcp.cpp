@@ -25,6 +25,7 @@
 #include "kk/agents/router.hpp"
 #include "kk/core/config.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/pins.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 #include "kk/index/index.hpp"
@@ -189,7 +190,14 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       auto schema = core::load_schema(root);
       if (!cfg || !schema) return {};
       auto c = agents::model_for(*cfg, *schema, ix->snapshot(), ix->runs(), block);
-      return c ? agents::model_choice_line(*c) : std::string();
+      // The block's pins come first: whoever works there follows them (docs/adr/0059).
+      return core::pinned_section(block, core::pins_for(*schema, block)) + (c ? agents::model_choice_line(*c) : std::string());
+    };
+    o.pins = [root](const std::string& block) -> std::string {
+      auto schema = core::load_schema(root);
+      if (!schema) return schema.error().str();
+      auto text = core::pinned_section(block, core::pins_for(*schema, block));
+      return text.empty() ? std::string("(no pins for ") + (block.empty() || block == "root" ? std::string("the project") : block) + ")\n" : text;
     };
     o.brief = [root, ix = idx.get()](const std::string& block, const std::string& task) -> kk::Result<std::string> {
       auto cfg = core::load_config(root);

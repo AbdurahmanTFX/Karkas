@@ -42,6 +42,8 @@ struct ServerOptions {
   std::function<kk::Result<std::string>(const std::string& block)> review;
   // One line appended to kk_view: the model of the block and its subagent ("" = nothing).
   std::function<std::string(const std::string& block)> model_hint;
+  // kk_pins: the pinned instructions of a block and the nested ones above it (docs/adr/0059); read-only.
+  std::function<std::string(const std::string& block)> pins;
   // Agents of the program, started and served from the client (docs/adr/0024).
   // kk_task / kk_debug: a ticket for the same agents as `karkas task` / `karkas debug`; kind
   // "feature" or "bug"; block: limited to that block and its subtree ("" = the whole project,

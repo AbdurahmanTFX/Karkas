@@ -13,6 +13,7 @@
 
 #include "kk/core/graph.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/pins.hpp"
 #include "kk/core/text.hpp"
 #include "kk/index/index.hpp"
 
@@ -939,6 +940,16 @@ std::string Index::locate(std::string_view text, int limit) {
     std::vector<std::string> sy;
     for (std::size_t k = 0; k < c.symbols.size() && k < 5; ++k) sy.push_back(c.symbols[k].second);
     if (!sy.empty()) out += "   symbols " + core::join(sy, ", ") + "\n";
+    // Pinned instructions of the block (docs/adr/0059): whoever works there must follow them.
+    if (const auto* sch = schema()) {
+      if (auto pins = core::load_pins(*sch, c.id); pins && !pins->empty()) {
+        std::vector<std::string> texts;
+        for (const auto& p : *pins) texts.push_back(p.text);
+        auto joined = core::join(texts, " | ");
+        if (joined.size() > 200) joined = core::truncate_utf8(joined, 200) + "...";
+        out += fmt::format("   pinned {}: {}\n", pins->size(), joined);
+      }
+    }
   }
   return out;
 }

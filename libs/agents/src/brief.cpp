@@ -1,4 +1,5 @@
 #include "kk/agents/brief.hpp"
+#include "kk/core/pins.hpp"
 #include "kk/core/lang.hpp"
 
 #include <fmt/format.h>
@@ -104,6 +105,14 @@ kk::Result<std::string> make_brief(const fs::path& root, const core::Schema& sch
   } else {
     out += "Guarantees: none in the card yet — the checks of \"Done when\" are the contract.\n";
   }
+  // Pins (docs/adr/0059): the standing instructions of the people responsible for this block.
+  if (auto pins = core::pins_for(schema, b->id); !pins.empty()) {
+    std::vector<std::string> lines;
+    for (const auto& p : pins) {
+      lines.push_back(fmt::format("- {}{}", p.pin.text, p.block == b->id ? std::string() : " (pinned on " + (p.block.empty() ? std::string("the project") : p.block) + ")"));
+    }
+    out += "Pinned — follow always (they win over your own taste, not over the contract):\n" + list_lines(lines, 12);
+  }
 
   // What it may use: the api of the blocks its card links to.
   std::vector<std::string> order;
@@ -167,6 +176,11 @@ kk::Result<std::string> make_review(const fs::path& root, const core::Schema& sc
     std::vector<std::string> inv;
     for (const auto& i : b->invs) inv.push_back("[ ] " + i.text);
     out += "Guarantees — find each in the code and the tests:\n" + list_lines(inv, 12);
+  }
+  if (auto pins = core::pins_for(schema, b->id); !pins.empty()) {
+    std::vector<std::string> lines;
+    for (const auto& p : pins) lines.push_back("[ ] " + p.pin.text);
+    out += "Pinned — was each followed:\n" + list_lines(lines, 12);
   }
   auto files = files_of(root, *b);
   std::set<std::string> mine(files.begin(), files.end());
