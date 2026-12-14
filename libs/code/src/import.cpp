@@ -12,6 +12,7 @@
 
 #include "kk/code/analyzer.hpp"
 #include "kk/code/lexical.hpp"
+#include "kk/core/cluster.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/schema.hpp"
@@ -636,6 +637,91 @@ kk::Result<ImportPlan> plan_import(const fs::path& root_in, const ImportOptions&
     tree = std::move(inner);
   }
 
+  // 6b. Clustering (docs/adr/0060): a big folder is cut into sub-groups of modules that use each other much
+  // and the rest little — Leiden over includes (1), calls (2) and a shared first name word (0.5).
+  if (opts.cluster) {
+    auto lines_of = [&](std::size_t m) {
+      std::size_t n = 0;
+      for (auto i : mods[m].files) n += static_cast<std::size_t>(std::count(files[i].text.begin(), files[i].text.end(), '\n'));
+      return n;
+    };
+    auto first_word = [](const std::string& name) {
+      auto w = name.substr(0, name.find('_'));
+      return w.size() >= 3 ? w : std::string();
+    };
+    std::function<void(Node&, const std::string&)> cut = [&](Node& n, const std::string& where) {
+      for (auto& [key, g] : n.groups) cut(g, where.empty() ? key : where + "/" + key);
+      std::size_t lines = 0;
+      for (auto m : n.modules) lines += lines_of(m);
+      if (n.modules.size() < 4 || (n.modules.size() < opts.cluster_min_modules && lines < opts.cluster_min_lines)) return;
+      std::map<std::size_t, int> local;
+      for (std::size_t i = 0; i < n.modules.size(); ++i) local[n.modules[i]] = static_cast<int>(i);
+      std::map<std::pair<int, int>, double> weight;
+      auto add = [&](int a, int b, double w) {
+        if (a != b) weight[{std::min(a, b), std::max(a, b)}] += w;
+      };
+      for (auto m : n.modules) {
+        for (auto t : mods[m].includes) {
+          if (auto it = local.find(t); it != local.end()) add(local[m], it->second, 1.0);
+        }
+        for (const auto& [t, port] : mods[m].calls) {
+          if (auto it = local.find(t); it != local.end()) add(local[m], it->second, 2.0);
+        }
+      }
+      for (std::size_t i = 0; i < n.modules.size(); ++i) {
+        auto wi = first_word(mods[n.modules[i]].name);
+        for (std::size_t j = i + 1; j < n.modules.size() && !wi.empty(); ++j) {
+          if (first_word(mods[n.modules[j]].name) == wi) add(static_cast<int>(i), static_cast<int>(j), 0.5);
+        }
+      }
+      std::vector<core::WeightedEdge> edges;
+      for (const auto& [ab, w] : weight) edges.push_back({ab.first, ab.second, w});
+      auto community = core::leiden(static_cast<int>(n.modules.size()), edges);
+      std::map<int, std::vector<std::size_t>> members;
+      for (std::size_t i = 0; i < n.modules.size(); ++i) members[community[i]].push_back(n.modules[i]);
+      int groups = 0;
+      for (const auto& [c, ms] : members) groups += ms.size() >= 2 ? 1 : 0;
+      if (groups == 0 || (groups == 1 && members.size() == 1)) return;  // nothing to cut
+      std::vector<std::size_t> alone;
+      int made = 0;
+      for (const auto& [c, ms] : members) {
+        if (ms.size() < 2) {
+          alone.push_back(ms.front());
+          continue;
+        }
+        // The sub-group is named by the first word its modules share, else by its most connected module.
+        std::string name = first_word(mods[ms.front()].name);
+        for (auto m : ms) {
+          if (first_word(mods[m].name) != name) name.clear();
+        }
+        if (name.empty()) {
+          double best = -1;
+          for (auto m : ms) {
+            double deg = 0;
+            for (const auto& [ab, w] : weight) {
+              if (ab.first == local[m] || ab.second == local[m]) deg += w;
+            }
+            if (deg > best) {
+              best = deg;
+              name = mods[m].name;
+            }
+          }
+        }
+        std::string key = core::to_ident(name);
+        if (key.empty()) key = "part";
+        for (int k = 2; n.groups.contains(key); ++k) key = fmt::format("{}_{}", core::to_ident(name), k);
+        Node sub;
+        sub.modules = ms;
+        n.groups.emplace(key, std::move(sub));
+        ++made;
+      }
+      plan.clustered.push_back(fmt::format("{}: {} modules -> {} groups{}", where.empty() ? std::string("(top)") : where,
+                                           n.modules.size(), made, alone.empty() ? std::string() : fmt::format(" (+ {} alone)", alone.size())));
+      n.modules = alone;
+    };
+    cut(tree, "");
+  }
+
   // 7. Ids (existing groups are reused, clashes get a suffix) and cards.
   std::set<std::string> taken;
   for (const auto& b : schema->blocks) taken.insert(b.id);
@@ -859,6 +945,10 @@ std::string describe_plan(const ImportPlan& plan) {
     std::vector<std::string> shown(plan.tests.begin(), plan.tests.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(plan.tests.size(), 4)));
     out += fmt::format("\ntest programs left to the project's own suite: {} ({}{})\n", plan.tests.size(), core::join(shown, ", "),
                        plan.tests.size() > shown.size() ? ", ..." : "");
+  }
+  if (!plan.clustered.empty()) {
+    out += "\nbig folders cut into groups by how their modules use each other (karkas import --no-cluster keeps them whole):\n";
+    for (const auto& c : plan.clustered) out += "  " + c + "\n";
   }
   if (!plan.warnings.empty()) {
     out += "\nwarnings:\n";

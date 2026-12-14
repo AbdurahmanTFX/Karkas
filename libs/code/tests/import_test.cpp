@@ -7,6 +7,7 @@
 #include "kk/code/analyzer.hpp"
 #include "kk/code/drift.hpp"
 #include "kk/code/import.hpp"
+#include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/validate.hpp"
 #include "kk/index/index.hpp"
@@ -222,4 +223,65 @@ TEST_CASE("import: a library without main() gets an empty entry, --exclude skips
   CHECK(plan->skipped == std::vector<std::string>{"tools"});
   CHECK(std::any_of(plan->warnings.begin(), plan->warnings.end(),
                     [](const std::string& w) { return core::contains(w, "no main()") && core::contains(w, "'app'"); }));
+}
+
+namespace {
+
+// A flat folder of 12 modules in two rings that call each other (graphics and sound), one call across.
+void write_big_folder(const std::filesystem::path& root) {
+  const std::vector<std::vector<std::string>> rings = {{"mesh", "shader", "texture", "camera", "light", "scene"},
+                                                       {"mixer", "voice", "reverb", "sampler", "bus", "codec"}};
+  for (const auto& ring : rings) {
+    for (std::size_t i = 0; i < ring.size(); ++i) {
+      const auto& m = ring[i];
+      const auto& next = ring[(i + 1) % ring.size()];
+      const auto& skip = ring[(i + 2) % ring.size()];
+      test::write(root / "src/big" / (m + ".hpp"), "// " + m + " of the demo\n#pragma once\nint " + m + "_run(int x);\n");
+      std::string cross = m == "mesh" ? "#include \"mixer.hpp\"\n" : "";
+      std::string cross_call = m == "mesh" ? " + mixer_run(x)" : "";
+      test::write(root / "src/big" / (m + ".cpp"), "#include \"" + m + ".hpp\"\n#include \"" + next + ".hpp\"\n#include \"" + skip +
+                                                       ".hpp\"\n" + cross + "int " + m + "_run(int x) { return " + next + "_run(x) + " +
+                                                       skip + "_run(x)" + cross_call + "; }\n");
+    }
+  }
+}
+
+}  // namespace
+
+TEST_CASE("import: a big folder is cut into groups of modules that use each other (ADR 0060)") {
+  test::FixtureCopy p("legacy");
+  write_big_folder(p.path());
+  auto plan = code::plan_import(p.path());
+  REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
+  INFO(code::describe_plan(*plan));
+  REQUIRE(plan->clustered.size() == 1);
+  CHECK(core::contains(plan->clustered[0], "big: 12 modules -> 2 groups"));
+  std::string mesh_group, mixer_group;
+  for (const auto& b : plan->blocks) {
+    if (b.id.ends_with(".mesh")) mesh_group = core::parent_id(b.id);
+    if (b.id.ends_with(".mixer")) mixer_group = core::parent_id(b.id);
+  }
+  CHECK(mesh_group.starts_with("big."));
+  CHECK(mixer_group.starts_with("big."));
+  CHECK(mesh_group != mixer_group);
+  for (const auto& m : {"shader", "texture", "camera", "light", "scene"}) CHECK(find(*plan, mesh_group + "." + m) != nullptr);
+  for (const auto& m : {"voice", "reverb", "sampler", "bus", "codec"}) CHECK(find(*plan, mixer_group + "." + m) != nullptr);
+  CHECK(core::contains(code::describe_plan(*plan), "big folders cut into groups"));
+
+  // The imported schema with the new groups passes the checks.
+  write_cards(p.path(), *plan);
+  auto schema = core::load_schema(p.path());
+  REQUIRE(schema);
+  auto issues = core::check_schema(*schema);
+  CHECK_FALSE(core::has_errors(issues));
+
+  // Off: the folder stays whole.
+  test::FixtureCopy q("legacy");
+  write_big_folder(q.path());
+  code::ImportOptions opts;
+  opts.cluster = false;
+  auto whole = code::plan_import(q.path(), opts);
+  REQUIRE(whole);
+  CHECK(whole->clustered.empty());
+  CHECK(find(*whole, "big.mesh") != nullptr);
 }

@@ -1039,3 +1039,12 @@
 - `karkas gen guide` and every pin change write a `karkas:pins` section into `AGENTS.md` / `CLAUDE.md` in the
   block's folder; `karkas pin add|list|edit|rm`; GUI: pin marks on blocks, a "Pinned" section in the inspector
   (block and project).
+
+## ADR 0060 — clustering of imports (2026-12-14)
+
+- `kk/core/cluster.hpp`: deterministic Leiden (local moving, refinement, aggregation) with connected
+  communities and `modularity()`; tests on cliques, rings of triangles and random graphs.
+- `karkas import` cuts a folder of 12+ modules or 3000+ lines into sub-groups (includes 1, calls 2, shared
+  first name word 0.5); `--no-cluster` keeps folders whole; the plan lists what it cut.
+- `karkas hsgm cluster <group>`: the same cut for an existing group as an edit script for `karkas edit batch`
+  (on Karkas itself `libs` splits into the agents side and the index side).

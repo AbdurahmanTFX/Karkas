@@ -20,10 +20,13 @@ AutoRegister reg_import([](CLI::App& cli, App& app) {
   cmd->add_flag("--apply", apply, "write the cards at once instead of proposing a change");
   cmd->add_flag("--dry-run", dry_run, "only show what would be created");
   cmd->add_option("--exclude", exclude, "folder to skip (project-relative), can be repeated");
+  static bool no_cluster = false;
+  cmd->add_flag("--no-cluster", no_cluster, "keep big folders whole instead of cutting them into groups of related modules (ADR 0060)");
   cmd->callback([&app] {
     auto root = app.root();
     setup_logging(app, root, false);
     code::ImportOptions opts;
+    opts.cluster = !no_cluster;
     opts.exclude = exclude;
     auto plan = code::plan_import(root, opts);
     if (!plan) die(plan.error().str());
