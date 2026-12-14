@@ -177,9 +177,13 @@
 {"Logged in{} at {}", "Вход выполнен{} на {}"},
 {"Log out", "Выйти"},
 {"Logged out.", "Вы вышли."},
-{"No Hub address yet: set [hub] url in ~/.config/karkas/config.toml (or karkas login --hub <url>).",
- "Адрес Hub ещё не задан: укажите [hub] url в ~/.config/karkas/config.toml (или karkas login --hub <url>)."},
 {"Log in to Karkas AI", "Войти в Karkas AI"},
 {"Logged in.", "Вход выполнен."},
 {"The code expired: log in again.", "Код истёк: войдите снова."},
 {"Schema by Karkas AI, code by my AI", "Схему ведёт Karkas AI, код — мой ИИ"},
+{"Not available yet", "Пока недоступен"},
+{"Until Karkas AI opens, your own AI does the schema work: choose it for the roles architect, orchestrator and "
+ "navigator below. A test Hub: karkas login --hub <url>.",
+ "Пока Karkas AI не открыт, схемой занимается ваш ИИ: выберите его для ролей architect, orchestrator и navigator "
+ "ниже. Тестовый Hub: karkas login --hub <url>."},
+{"(test Hub {})", "(тестовый Hub {})"},

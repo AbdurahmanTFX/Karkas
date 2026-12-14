@@ -553,7 +553,10 @@ void Ui::settings_karkas_ai() {
       hub_login_->message = tr("Logged out.");
     }
   } else if (hub.empty()) {
-    ui::muted("%s", tr("No Hub address yet: set [hub] url in ~/.config/karkas/config.toml (or karkas login --hub <url>)."));
+    // Not open to everyone yet: the schema roles stay with the user's AI (the roles below).
+    ImGui::TextColored(rgb(240, 200, 110), "%s", with_icon(Icon::Lock, tr("Not available yet")).c_str());
+    ui::muted("%s", tr("Until Karkas AI opens, your own AI does the schema work: choose it for the roles architect, orchestrator and "
+                       "navigator below. A test Hub: karkas login --hub <url>."));
   } else {
     bool waiting = false;
     {
@@ -605,7 +608,14 @@ void Ui::settings_karkas_ai() {
   const auto* t = cfg_.tier("karkas");
   const bool on = t != nullptr && t->provider == "karkas_ai" && cfg_.roles.contains("orchestrator") && cfg_.roles.at("orchestrator") == "karkas";
   bool want = on;
-  if (ImGui::Checkbox(tr("Schema by Karkas AI, code by my AI"), &want) && want != on) {
+  ImGui::BeginDisabled(hub.empty() && !on);
+  const bool toggled = ImGui::Checkbox(tr("Schema by Karkas AI, code by my AI"), &want) && want != on;
+  ImGui::EndDisabled();
+  if (!hub.empty()) {
+    ImGui::SameLine();
+    ui::muted("%s", fmt::format(fmt::runtime(tr("(test Hub {})")), hub).c_str());
+  }
+  if (toggled) {
     if (want) {
       (void)core::write_config_value(root_, "models.karkas", "provider", std::string("karkas_ai"));
       (void)core::write_config_value(root_, "models.karkas", "model", std::string("schema"));

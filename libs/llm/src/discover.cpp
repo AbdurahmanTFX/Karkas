@@ -1333,10 +1333,10 @@ AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
     uses_api_tier = true;
     if (!t->key_env_error.empty()) continue;  // reported above
     if (t->provider == "karkas_ai") {  // docs/adr/0062: a login, not a key
-      if (!hub_logged_in()) {
+      if (cfg.hub_url.empty()) {
+        issues.push_back({AiHealth::State::HubLogin, std::string(kKarkasAiUnavailable)});
+      } else if (!hub_logged_in()) {
         issues.push_back({AiHealth::State::HubLogin, fmt::format("Karkas AI is not logged in (tier {}): karkas login", name)});
-      } else if (cfg.hub_url.empty()) {
-        issues.push_back({AiHealth::State::HubLogin, "Karkas AI has no Hub address: set [hub] url in ~/.config/karkas/config.toml"});
       }
       continue;
     }

@@ -129,8 +129,9 @@ kk::Result<std::unique_ptr<IProvider>> make_provider(const core::ModelTier& tier
     o.hub = cfg.hub_url;
     o.token = hub_token();
     o.timeout_s = cfg.request_timeout_s;
+    if (const char* env = std::getenv("KARKAS_TOKEN"); env == nullptr || *env == '\0') o.credentials = credentials_path();
+    if (o.hub.empty()) return kk::fail("config", kKarkasAiUnavailable);
     if (o.token.empty()) return kk::fail("hub", "Karkas AI: not logged in — run karkas login");
-    if (o.hub.empty()) return kk::fail("config", "Karkas AI: no Hub address — set [hub] url in ~/.config/karkas/config.toml");
     return std::unique_ptr<IProvider>(std::make_unique<HubProvider>(http, o));
   }
   return kk::fail("config", fmt::format("unknown provider '{}' (anthropic | openai_compat | karkas_ai)", tier.provider));

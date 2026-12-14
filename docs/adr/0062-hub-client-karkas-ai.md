@@ -29,6 +29,14 @@ keep working without any Hub.
 - No new module: the client lives in `libs/llm` next to the other model clients; the team features will need
   their own block (a schema change for the user to approve).
 
+## Update (2026-12-15): not available yet, test Hub
+
+- Until the Hub opens to everyone, Karkas AI is shown as **not available yet**: without `[hub] url` the
+  Settings card says so and the switch is off, `make_provider`, `karkas login` and the health check name the
+  way out (the schema roles stay with the user's own AI; a test Hub: `karkas login --hub <url>`).
+- The client keeps blocks it does not know (thinking) and sends them back unchanged; a long turn may start
+  with keep-alive spaces and carry a late error in a 200 body; an ended access token is refreshed once.
+
 ## Consequences
 
 - Without a Hub nothing changes. With one, a project moves its schema roles to Karkas AI with one switch.

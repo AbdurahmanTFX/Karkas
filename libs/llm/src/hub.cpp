@@ -125,6 +125,21 @@ kk::VoidResult logout(IHttpTransport& http, std::string_view hub, std::string_vi
   return {};
 }
 
+kk::Result<HubCredentials> refresh_login(IHttpTransport& http, std::string_view hub, std::string_view refresh_token) {
+  auto r = http.post(request(hub, "/v1/auth/refresh", json{{"refresh_token", refresh_token}}));
+  if (!r) return std::unexpected(r.error());
+  if (r->status != 200) return kk::fail("hub", HubProvider::error_text(r->status == 400 ? 401 : r->status, r->body));
+  auto j = json::parse(r->body, nullptr, false);
+  HubCredentials c;
+  c.hub = std::string(hub);
+  c.access_token = str(j, "access_token");
+  c.refresh_token = str(j, "refresh_token");
+  c.user = str(j, "user");
+  if (j.is_object() && j.contains("expires_s") && j["expires_s"].is_number_integer()) c.expires_at = core::unix_now() + j["expires_s"].get<int>();
+  if (c.access_token.empty()) return kk::fail("hub", "the Hub sent no token");
+  return c;
+}
+
 kk::Result<HubAccount> fetch_account(IHttpTransport& http, std::string_view hub, std::string_view token) {
   auto req = request(hub, "/v1/me", nullptr, token);
   auto r = http.get(req);
@@ -141,11 +156,57 @@ kk::Result<HubAccount> fetch_account(IHttpTransport& http, std::string_view hub,
 
 HubProvider::HubProvider(IHttpTransport& http, HubOptions opts) : http_(http), opts_(std::move(opts)) {}
 
+namespace {
+
+// A block of a turn for the Hub: the known kinds as the MCP bridge writes them, and a block the API returned
+// verbatim (thinking blocks must reach the model unchanged).
+json hub_block(const ContentBlock& b) {
+  if (!b.raw_json.empty()) {
+    auto raw = json::parse(b.raw_json, nullptr, false);
+    if (raw.is_object()) return raw;
+  }
+  switch (b.type) {
+    case ContentBlock::Type::Text:
+      return {{"type", "text"}, {"text", b.text}};
+    case ContentBlock::Type::ToolUse: {
+      auto input = json::parse(b.input_json, nullptr, false);
+      return {{"type", "tool_use"}, {"id", b.id}, {"name", b.name}, {"input", input.is_object() ? input : json::object()}};
+    }
+    case ContentBlock::Type::ToolResult:
+      return {{"type", "tool_result"}, {"tool_use_id", b.tool_use_id}, {"content", b.text}, {"is_error", b.is_error}};
+    case ContentBlock::Type::Other:
+      break;
+  }
+  return nullptr;
+}
+
+// An answer of 200 whose body is an error (sent after keep-alive spaces) takes the status it names, so the
+// retries treat it like that status.
+void late_error(HttpResponse& r) {
+  if (r.status != 200) return;
+  auto j = json::parse(r.body, nullptr, false);
+  if (!j.is_object() || !j.contains("error") || j.contains("content")) return;
+  r.status = j.contains("status") && j["status"].is_number_integer() ? j["status"].get<int>() : 503;
+  if (j.contains("retry_after") && j["retry_after"].is_number_integer()) r.headers["retry-after"] = std::to_string(j["retry_after"].get<int>());
+}
+
+}  // namespace
+
 std::string HubProvider::request_json(const Request& req) {
-  // The turn as the MCP bridge writes it (system, tools, messages), plus who asks: role, block, ticket, run.
+  // The turn as the MCP bridge writes it (system, tools), its messages with every block the API returned, plus
+  // who asks: role, block, ticket, run.
   auto j = json::parse(turn_request_json(req, ""), nullptr, false);
   if (!j.is_object()) j = json::object();
   j.erase("id");
+  json messages = json::array();
+  for (const auto& m : req.messages) {
+    json content = json::array();
+    for (const auto& b : m.content) {
+      if (auto x = hub_block(b); !x.is_null()) content.push_back(std::move(x));
+    }
+    messages.push_back({{"role", m.role}, {"content", std::move(content)}});
+  }
+  j["messages"] = std::move(messages);
   auto meta = json::parse(req.meta_json.empty() ? "{}" : req.meta_json, nullptr, false);
   j["role"] = str(meta, "role");
   j["block"] = str(meta, "block");
@@ -174,6 +235,11 @@ kk::Result<Response> HubProvider::parse_response(const std::string& body) {
       c.id = str(b, "id");
       c.name = str(b, "name");
       c.input_json = b.contains("input") ? b["input"].dump() : "{}";
+      r.content.push_back(std::move(c));
+    } else if (!type.empty()) {  // thinking and the like: kept and sent back unchanged
+      ContentBlock c;
+      c.type = ContentBlock::Type::Other;
+      c.raw_json = b.dump(-1, ' ', false, json::error_handler_t::replace);
       r.content.push_back(std::move(c));
     }
   }
@@ -210,15 +276,30 @@ std::string HubProvider::error_text(int status, const std::string& body) {
 }
 
 kk::Result<Response> HubProvider::send(const Request& req) {
+  if (opts_.hub.empty()) return kk::fail("config", kKarkasAiUnavailable);
   if (opts_.token.empty()) return kk::fail("hub", "Karkas AI: not logged in — run karkas login");
-  if (opts_.hub.empty()) return kk::fail("config", "Karkas AI: no Hub address — set [hub] url in ~/.config/karkas/config.toml");
   auto body = request_json(req);
-  auto r = with_retries(opts_.retry, [&]() -> kk::Result<HttpResponse> {
-    auto h = request(opts_.hub, "/v1/ai/turn", nullptr, opts_.token);
-    h.body = body;
-    h.timeout_s = opts_.timeout_s;
-    return http_.post(h);
-  });
+  auto turn = [&] {
+    return with_retries(opts_.retry, [&]() -> kk::Result<HttpResponse> {
+      auto h = request(opts_.hub, "/v1/ai/turn", nullptr, opts_.token);
+      h.body = body;
+      h.timeout_s = opts_.timeout_s;
+      auto resp = http_.post(h);
+      if (resp) late_error(*resp);
+      return resp;
+    });
+  };
+  auto r = turn();
+  // The access token ended: the saved refresh token gets a new one, once.
+  if (r && r->status == 401 && !opts_.credentials.empty()) {
+    if (auto saved = load_credentials(opts_.credentials); saved && !saved->refresh_token.empty()) {
+      if (auto fresh = refresh_login(http_, opts_.hub, saved->refresh_token)) {
+        (void)save_credentials(*fresh, opts_.credentials);
+        opts_.token = fresh->access_token;
+        r = turn();
+      }
+    }
+  }
   if (!r) return std::unexpected(r.error());
   if (r->status != 200) return kk::fail(r->status == 401 || r->status == 402 ? "hub" : "http", error_text(r->status, r->body));
   return parse_response(r->body);

@@ -1020,6 +1020,10 @@ TEST_CASE("hub: a tier on Karkas AI without a login is a health problem, never a
   opts.get_env = [](std::string_view) -> std::optional<std::string> { return std::nullopt; };
   core::Config cfg;
   for (const char* t : {"strong", "medium", "cheap"}) cfg.models[t] = {"karkas_ai", "schema"};
+  auto unavailable = llm::check_ai_health(cfg, opts);
+  CHECK(unavailable.state == llm::AiHealth::State::HubLogin);
+  REQUIRE_FALSE(unavailable.issues.empty());
+  CHECK(core::contains(unavailable.issues[0], "not available yet"));
   cfg.hub_url = "https://hub.test";
   auto h = llm::check_ai_health(cfg, opts);
   CHECK(h.state == llm::AiHealth::State::HubLogin);
@@ -1027,4 +1031,69 @@ TEST_CASE("hub: a tier on Karkas AI without a login is a health problem, never a
   REQUIRE(llm::save_credentials({"https://hub.test", "tok", "", 0, "ann"}, tmp.path() / "karkas" / "credentials.json"));
   CHECK(llm::check_ai_health(cfg, opts).state == llm::AiHealth::State::Ready);
   CHECK(core::ModelTier{"karkas_ai", "schema"}.key_env().empty());
+}
+
+TEST_CASE("hub: thinking blocks go to the Hub and back unchanged, a late error after keep-alive spaces is retried") {
+  FakeHub hub;
+  hub.answers["/v1/ai/turn"] = {
+      {200, {}, R"(     {"error":"model_busy","message":"busy","status":503,"retry_after":1})"},
+      {200, {}, R"(   {"content":[{"type":"thinking","thinking":"","signature":"sig-2"},{"type":"tool_use","id":"tu_2","name":"dispatch","input":{}}],"stop_reason":"tool_use"})"}};
+  llm::HubOptions o;
+  o.hub = "https://hub.test";
+  o.token = "tok";
+  o.retry.sleep = [](std::chrono::milliseconds) {};
+  llm::HubProvider p(hub, o);
+  llm::Request req;
+  req.tools = {{"dispatch", "send the ticket down", R"({"type":"object"})", false}};
+  llm::ContentBlock thinking;
+  thinking.type = llm::ContentBlock::Type::Other;
+  thinking.raw_json = R"({"type":"thinking","thinking":"","signature":"sig-1"})";
+  llm::ContentBlock call;
+  call.type = llm::ContentBlock::Type::ToolUse;
+  call.id = "tu_1";
+  call.name = "dispatch";
+  req.messages = {{"user", {llm::ContentBlock::make_text("a bug")}},
+                  {"assistant", {thinking, call}},
+                  {"user", {llm::ContentBlock::make_tool_result("tu_1", "no such block", true)}}};
+  auto r = p.send(req);
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  REQUIRE(hub.seen.size() == 2);
+  auto body = json::parse(hub.seen[1].body);
+  CHECK(body["messages"][1]["content"][0]["signature"] == "sig-1");
+  CHECK(body["messages"][1]["content"][1]["name"] == "dispatch");
+  REQUIRE(r->content.size() == 2);
+  CHECK(r->content[0].type == llm::ContentBlock::Type::Other);
+  CHECK(core::contains(r->content[0].raw_json, "sig-2"));
+  CHECK(r->tool_uses().size() == 1);
+}
+
+TEST_CASE("hub: an ended access token is refreshed once with the saved refresh token") {
+  test::TempDir tmp{"hub_refresh"};
+  auto creds = tmp.path() / "karkas" / "credentials.json";
+  REQUIRE(llm::save_credentials({"https://hub.test", "old", "ref-1", 0, "ann"}, creds));
+  FakeHub hub;
+  hub.answers["/v1/ai/turn"] = {{401, {}, R"({"error":"unauthorized"})"}, {200, {}, R"({"content":[{"type":"text","text":"ok"}]})"}};
+  hub.answers["/v1/auth/refresh"] = {{200, {}, R"({"access_token":"new","refresh_token":"ref-2","expires_s":3600,"user":"ann"})"}};
+  llm::HubOptions o;
+  o.hub = "https://hub.test";
+  o.token = "old";
+  o.credentials = creds;
+  o.retry.sleep = [](std::chrono::milliseconds) {};
+  llm::HubProvider p(hub, o);
+  llm::Request req;
+  req.messages = {{"user", {llm::ContentBlock::make_text("x")}}};
+  auto r = p.send(req);
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(r->text() == "ok");
+  REQUIRE(hub.seen.size() == 3);
+  CHECK(hub.header(2, "authorization") == "Bearer new");
+  auto saved = llm::load_credentials(creds);
+  REQUIRE(saved);
+  CHECK(saved->refresh_token == "ref-2");
+  // Without a Hub address Karkas AI is "not available yet", whatever the login.
+  llm::HubOptions none;
+  none.token = "tok";
+  auto n = llm::HubProvider(hub, none).send(req);
+  REQUIRE_FALSE(n);
+  CHECK(core::contains(n.error().message, "not available yet"));
 }

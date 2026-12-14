@@ -43,6 +43,13 @@ kk::Result<DeviceCode> start_device_login(IHttpTransport& http, std::string_view
 // The credentials once the user confirmed; nullopt while it is still pending; an error when refused or expired.
 kk::Result<std::optional<HubCredentials>> poll_device_login(IHttpTransport& http, std::string_view hub, std::string_view device_code);
 kk::VoidResult logout(IHttpTransport& http, std::string_view hub, std::string_view token);
+// A new access token for a refresh token (the old pair stops working).
+kk::Result<HubCredentials> refresh_login(IHttpTransport& http, std::string_view hub, std::string_view refresh_token);
+
+// Karkas AI is not open to everyone yet (docs/adr/0062): without a Hub address it is "not available yet",
+// and the schema roles stay with the user's own AI. A test Hub: karkas login --hub <url>.
+inline constexpr const char* kKarkasAiUnavailable =
+    "Karkas AI is not available yet: give the schema roles to your own AI (Settings -> AI -> Roles); a test Hub: karkas login --hub <url>";
 
 struct HubAccount {
   std::string user, plan, status;  // status: active | trial | inactive | ...
@@ -56,10 +63,14 @@ struct HubOptions {
   std::string client = "karkas";  // X-Karkas-Client
   int timeout_s = 300;
   RetryPolicy retry;
+  // The saved login: on 401 its refresh token gets a new access token once (empty: no refresh, e.g. KARKAS_TOKEN).
+  std::filesystem::path credentials;
 };
 
 // The turns of a schema role answered by Karkas AI (POST <hub>/v1/ai/turn): the agent loop and its tools stay
-// here, the Hub answers like a model API. 429 (fair use) and 5xx are retried with retry-after.
+// here, the Hub answers like a model API. 429 (fair use) and 5xx are retried with retry-after. Blocks the client
+// does not know (thinking) come back as opaque blocks and go to the Hub again verbatim. A long turn's answer may
+// start with spaces (keep-alive); an error after them is a 200 whose body names the real status.
 class HubProvider final : public IProvider {
  public:
   HubProvider(IHttpTransport& http, HubOptions opts);

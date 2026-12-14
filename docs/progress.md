@@ -1072,3 +1072,10 @@
   open needs is refused by `ticket run` unless `--force`.
 - `core::ticket_graph`: ready, batches without shared blocks, waiting, cycles, longest chain.
 - `karkas ticket add|link|ready`, MCP `kk_ready`.
+
+## ADR 0062 update — Karkas AI not available yet; thinking blocks, keep-alive, refresh (2026-12-15)
+
+- Without a Hub address Karkas AI is "not available yet" (GUI card with the switch off, CLI, health); the
+  schema roles stay with the user's AI; a test Hub through `karkas login --hub <url>`.
+- Hub turns keep opaque blocks (thinking) verbatim both ways; leading keep-alive spaces and a late error in a
+  200 body are handled (retried like their status); a 401 refreshes the saved login once.

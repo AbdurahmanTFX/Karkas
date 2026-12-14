@@ -116,7 +116,7 @@ AutoRegister reg_hub([](CLI::App& cli, App& /*app*/) {
   login->add_option("--hub", hub, "the Hub's address (saved as [hub] url in ~/.config/karkas/config.toml)");
   login->callback([] {
     const auto address = hub_address(hub);
-    if (address.empty()) die("no Hub address: karkas login --hub <url>, or [hub] url in ~/.config/karkas/config.toml");
+    if (address.empty()) die(llm::kKarkasAiUnavailable);
     llm::CurlTransport http;
     const char* host = std::getenv("HOSTNAME");
     auto d = llm::start_device_login(http, address, host != nullptr ? host : "karkas");
@@ -157,7 +157,7 @@ AutoRegister reg_hub([](CLI::App& cli, App& /*app*/) {
     const auto address = hub_address(hub);
     const auto token = llm::hub_token();
     if (token.empty()) die("not logged in: karkas login");
-    if (address.empty()) die("no Hub address: [hub] url in ~/.config/karkas/config.toml");
+    if (address.empty()) die(llm::kKarkasAiUnavailable);
     llm::CurlTransport http;
     auto a = llm::fetch_account(http, address, token);
     if (!a) die(a.error().str());
