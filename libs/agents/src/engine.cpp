@@ -26,6 +26,7 @@
 #include "kk/core/notes.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/pins.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/validate.hpp"
 #include "kk/index/state.hpp"
@@ -884,8 +885,22 @@ struct Engine::Impl {
     }
   }
 
-  // task: what the agent is asked (a worker of an imported block gets the headers its functions use).
+  // The stable context of an agent ends with the pins of the block it works on (docs/adr/0059): its own and the
+  // nested ones above it; the orchestrator gets the project's.
   std::string context_for(Role role, const std::string& block, const std::string& task = {}) {
+    std::string out = context_body(role, block, task);
+    std::lock_guard lk(mu);
+    auto s = schema();
+    if (!s) return out;
+    const std::string at = role == Role::Orchestrator ? std::string() : block;
+    auto section = core::pinned_section(at, core::pins_for(*s, at));
+    if (section.empty()) return out;
+    if (!out.empty() && !out.ends_with('\n')) out += '\n';
+    return out + section;
+  }
+
+  // task: what the agent is asked (a worker of an imported block gets the headers its functions use).
+  std::string context_body(Role role, const std::string& block, const std::string& task = {}) {
     std::lock_guard lk(mu);
     auto s = schema();
     if (!s) return s.error().str();
@@ -2405,6 +2420,12 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
     if (!done_lines.empty()) lines.insert(lines.begin() + (lines.empty() ? 0 : 1), done_lines.begin(), done_lines.end());
     lines.push_back({"state", m.state_hash(), {}, 0});
     lines.push_back({"cost", cost_line(), {}, 0});
+    // Pins kept only while this ticket ran come off now (docs/adr/0059).
+    if (st == core::TicketStatus::Closed) {
+      if (auto s = m.schema()) {
+        for (const auto& ref : core::release_pins(*s, id)) lines.push_back({"note", "unpinned " + ref, {}, 0});
+      }
+    }
     (void)m.tickets.add_result(id, lines);
     m.set_status(id, st);
     m.reindex();

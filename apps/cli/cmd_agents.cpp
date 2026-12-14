@@ -7,6 +7,7 @@
 #include <iostream>
 
 #include "app.hpp"
+#include "kk/core/pins.hpp"
 #include "kk/agents/changes.hpp"
 #include "kk/agents/engine.hpp"
 #include "kk/core/cancel.hpp"
@@ -170,6 +171,10 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     }
     if (auto r = store.set_status(id, core::TicketStatus::Closed); !r) die(r.error().str());
     std::cout << id << " closed\n";
+    // Pins kept only while this ticket ran come off (docs/adr/0059).
+    if (auto schema = core::load_schema(app.root())) {
+      for (const auto& ref : core::release_pins(*schema, id)) std::cout << "unpinned " << ref << "\n";
+    }
   });
   auto* run = ticket->add_subcommand("run", "continue an open ticket");
   run->add_option("id", id, "T-NNNN")->required();
