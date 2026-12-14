@@ -23,6 +23,7 @@
 #include "cleared.hpp"
 #include "kk/agents/prototype.hpp"
 #include "kk/core/config.hpp"
+#include "kk/core/pins.hpp"
 #include "kk/llm/discover.hpp"
 #include "kk/llm/mcp_bridge.hpp"
 #include "markdown_view.hpp"
@@ -176,10 +177,25 @@ class Ui {
   // Cards go through the KSL diff preview (checked, undoable); tickets are checked and written.
   void inspector_card(const Model& m, const index::BlockRow& b);
   void inspector_guarantees(const Model& m, const index::BlockRow& b);
+  // Pins (docs/adr/0059): the inspector's list and editor of a block's pins ("" = the project's), and the
+  // counts behind the pin marks on the schema (per model and per change of a pin).
+  void inspector_pins(const std::string& block, const std::string& dir, bool group);
+  void refresh_pin_counts(const Model& m);
+  [[nodiscard]] int pin_count(const std::string& block) const;
   void ticket_editor(const Model& m, const std::string& id);
   std::string card_edit_block_, card_edit_buf_, card_edit_base_;
   bool card_saved_ = false;  // sent to the preview; the editor closes when the card on disk changes
   std::string inv_edit_block_;
+  std::map<std::string, int> pin_counts_;
+  std::uint64_t pin_counts_serial_ = ~0ULL;
+  int pins_version_ = 0;  // bumped by every change of a pin made here
+  int pin_counts_version_ = -1;
+  std::string pins_key_;  // block|version of pins_shown_
+  std::vector<core::PinEntry> pins_shown_;
+  std::string pin_new_, pin_new_until_, pin_edit_text_, pins_msg_;
+  bool pin_new_nested_ = false;
+  int pin_edit_ = 0;  // P<n> being edited, 0 = none
+  std::string pin_edit_block_;
   std::vector<std::string> inv_edit_, inv_edit_base_;
   bool inv_saved_ = false;
   std::string ticket_edit_id_, ticket_edit_buf_;

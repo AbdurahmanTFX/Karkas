@@ -541,6 +541,7 @@ void Ui::draw_graph(const Model& m) {
       if (u.starts_with(hover_frame_ + ".")) focus.insert(u);
     }
   }
+  refresh_pin_counts(m);  // the pin marks on the blocks (docs/adr/0059)
   // Hidden transitive links (ADR 0058): the unit pairs of this view that a longer path already connects.
   auto& transitive = g_model.transitive;
   if (hide_transitive_ && (g_model.tr_serial != m.serial || g_model.tr_snap != m.snap.get() || g_model.tr_show_use != req_.show_use ||
@@ -1218,6 +1219,12 @@ void Ui::draw_graph(const Model& m) {
       if (!notes_) {  // notes have no status
         ImGui::SetCursorScreenPos(ImVec2(o.x + inner_w - dot_w - sock_r * 0.8f, y));
         ImGui::TextColored(with_alpha(active ? rgb(240, 200, 30) : status_color(status), dim ? 0.3f : 1.0f), "%s", icon(Icon::Dot));
+        // A pinned block (docs/adr/0059): the pin mark left of the status dot.
+        if (pin_count(unit) > 0) {
+          const float pin_w = ImGui::CalcTextSize(icon(Icon::Pin)).x;
+          ImGui::SetCursorScreenPos(ImVec2(o.x + inner_w - dot_w - pin_w - sock_r * 1.2f, y));
+          ImGui::TextColored(with_alpha(rgb(240, 200, 110), dim ? 0.3f : 1.0f), "%s", icon(Icon::Pin));
+        }
       }
     }
     const ImVec4 in_col = rgb(205, 205, 205);

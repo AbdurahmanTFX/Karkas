@@ -20,6 +20,8 @@
 #include "kk/core/markdown.hpp"
 #include "kk/core/notes.hpp"
 #include "kk/core/schema.hpp"
+#include "kk/code/init.hpp"
+#include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 #include "markdown_lang.hpp"
 #include "theme.hpp"
@@ -1990,6 +1992,130 @@ void Ui::inspector_guarantees(const Model& m, const index::BlockRow& b) {
   if (ImGui::Button((tr("Cancel") + std::string("##inv")).c_str())) inv_edit_block_.clear();
 }
 
+void Ui::refresh_pin_counts(const Model& m) {
+  if (pin_counts_serial_ == m.serial && pin_counts_version_ == pins_version_) return;
+  pin_counts_serial_ = m.serial;
+  pin_counts_version_ = pins_version_;
+  pin_counts_.clear();
+  auto count = [&](const std::string& id, const fs::path& file) {
+    auto text = core::read_file(file);
+    if (!text) return;
+    if (auto pins = core::parse_pins(*text, file.string()); pins && !pins->empty()) pin_counts_[id] = static_cast<int>(pins->size());
+  };
+  std::error_code ec;
+  if (fs::exists(root_ / "pins.ksl", ec)) count("", root_ / "pins.ksl");
+  for (const auto& b : m.snap->blocks) {
+    if (!b.dir.empty() && fs::exists(root_ / b.dir / "pins.ksl", ec)) count(b.id, root_ / b.dir / "pins.ksl");
+  }
+}
+
+int Ui::pin_count(const std::string& block) const {
+  auto it = pin_counts_.find(block);
+  return it == pin_counts_.end() ? 0 : it->second;
+}
+
+void Ui::inspector_pins(const std::string& block, const std::string& dir, bool group) {
+  const fs::path file = block.empty() ? root_ / "pins.ksl" : root_ / dir / "pins.ksl";
+  const std::string key = block + "|" + std::to_string(pins_version_);
+  if (pins_key_ != key) {
+    pins_key_ = key;
+    pins_shown_.clear();
+    if (auto text = core::read_file(file)) {
+      if (auto pins = core::parse_pins(*text, file.string())) pins_shown_ = *pins;
+    }
+  }
+  // Every change goes through the schema (checks, limits) and refreshes the pins next to the code.
+  auto change = [&](const std::function<kk::VoidResult(const core::Schema&)>& op) {
+    auto schema = core::load_schema(root_);
+    if (!schema) {
+      pins_msg_ = schema.error().str();
+      return;
+    }
+    if (auto r = op(*schema); !r) {
+      pins_msg_ = r.error().message;
+      return;
+    }
+    (void)code::write_block_guides(*schema);
+    pins_msg_.clear();
+    ++pins_version_;
+  };
+  ImGui::PushTextWrapPos(0);
+  if (pins_shown_.empty()) {
+    ui::muted("%s", tr("No pins: standing instructions that every agent working in this block reads (for example, which API to use)."));
+  }
+  int remove = 0;
+  for (const auto& p : pins_shown_) {
+    ImGui::PushID(p.n);
+    if (pin_edit_ == p.n && pin_edit_block_ == block) {
+      ImGui::SetNextItemWidth(-1);
+      ImGui::InputText("##pin_edit", &pin_edit_text_);
+      if (ImGui::Button(with_icon(Icon::Check, tr("Save")).c_str())) {
+        int n = p.n;
+        std::string text = pin_edit_text_;
+        change([&](const core::Schema& sc) -> kk::VoidResult {
+          auto r = core::edit_pin(sc, block, n, text);
+          if (!r) return std::unexpected(r.error());
+          return {};
+        });
+        if (pins_msg_.empty()) pin_edit_ = 0;
+      }
+      ImGui::SameLine();
+      if (ImGui::Button(tr("Cancel"))) pin_edit_ = 0;
+    } else {
+      ImGui::TextColored(rgb(240, 200, 110), "%s", icon(Icon::Pin));
+      ImGui::SameLine();
+      ImGui::TextUnformatted(p.text.c_str());
+      std::string meta = fmt::format("P{} · {} · {}", p.n, p.by, p.since);
+      if (p.nested) meta += std::string(" · ") + tr("also inside");
+      if (!p.until.empty()) meta += " · " + fmt::format(fmt::runtime(tr("until {}")), p.until);
+      ui::muted("%s", meta.c_str());
+      ImGui::SameLine();
+      if (ui::icon_button("pin_edit", Icon::Pencil, tr("Change the text of this pin"))) {
+        pin_edit_ = p.n;
+        pin_edit_block_ = block;
+        pin_edit_text_ = p.text;
+      }
+      ImGui::SameLine(0, 2);
+      if (ui::icon_button("pin_rm", Icon::Close, tr("Unpin"))) remove = p.n;
+    }
+    ImGui::PopID();
+  }
+  if (remove > 0) {
+    change([&](const core::Schema& sc) { return core::remove_pin(sc, block, remove); });
+  }
+  if (pins_shown_.size() < core::kMaxPins) {
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##pin_new", tr("Pin an instruction: use the MeshForge API for models, never generate them in code..."), &pin_new_);
+    if (group) {
+      ImGui::Checkbox(tr("also for the blocks inside"), &pin_new_nested_);
+      ImGui::SameLine();
+    }
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7);
+    ImGui::InputTextWithHint("##pin_until", tr("until T-NNNN"), &pin_new_until_);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(core::trim(pin_new_).empty());
+    if (ui::icon_button("pin_add", Icon::Pin, tr("Pin it: every agent working here reads it"), false, tr("Pin"))) {
+      core::PinEntry p;
+      p.text = pin_new_;
+      p.nested = group && pin_new_nested_;
+      p.until = std::string(core::trim(pin_new_until_));
+      change([&](const core::Schema& sc) -> kk::VoidResult {
+        auto r = core::add_pin(sc, block, p);
+        if (!r) return std::unexpected(r.error());
+        return {};
+      });
+      if (pins_msg_.empty()) {
+        pin_new_.clear();
+        pin_new_until_.clear();
+        pin_new_nested_ = false;
+      }
+    }
+    ImGui::EndDisabled();
+  }
+  if (!pins_msg_.empty()) ImGui::TextColored(rgb(241, 110, 110), "%s", pins_msg_.c_str());
+  ImGui::PopTextWrapPos();
+}
+
 void Ui::draw_inspector(const Model& m) {
   bool open = true;
   bool visible = begin_tile(Tile::Inspector, tr("Inspector"), &open, theme::kSideBg, ImVec2(10, 8));
@@ -2037,6 +2163,11 @@ void Ui::draw_inspector(const Model& m) {
         }
         ImGui::EndTable();
       }
+    }
+    if (!notes_) {
+      refresh_pin_counts(m);
+      const int pins = pin_count("");
+      if (ui::section(fmt::format("{} ({})###proj_pins", tr("PINNED FOR THE PROJECT"), pins).c_str(), pins > 0)) inspector_pins("", "", true);
     }
     if (!notes_ && !statuses.empty() && ui::section((std::string(tr("STATUSES")) + "###proj_st").c_str())) {
       for (const auto& [st, n] : statuses) {
@@ -2125,6 +2256,11 @@ void Ui::draw_inspector(const Model& m) {
     // Guarantees belong to leaves and shared blocks (3.8): shown (and editable) for them even when none is written yet.
     bool can_have = b->kind == "leaf" || b->kind == "shared";
     if ((n > 0 || can_have) && ui::section(fmt::format("{} ({})###inv", tr("INVARIANTS"), n).c_str())) inspector_guarantees(m, *b);
+  }
+  if (!notes_) {
+    refresh_pin_counts(m);
+    const int pins = pin_count(b->id);
+    if (ui::section(fmt::format("{} ({})###pins", tr("PINNED"), pins).c_str(), pins > 0)) inspector_pins(b->id, b->dir, b->kind == "group");
   }
   if (auto it = m.snap->history.find(b->id);
       it != m.snap->history.end() && ui::section(fmt::format("{} ({})###hist", tr("HISTORY"), it->second.size()).c_str(), false)) {
