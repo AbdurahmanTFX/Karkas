@@ -8,6 +8,8 @@
 #include <random>
 
 #include "app.hpp"
+#include "kk/core/pins.hpp"
+#include "kk/core/tickets.hpp"
 #include "kk/core/compare.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/validate.hpp"
@@ -24,7 +26,23 @@ namespace {
 // KSL checks and, with drift, the code checks. These come from the index, updated first: only files
 // that changed are analyzed, and nothing is when nothing changed (ADR 0029; `karkas check` on
 // Endless Sky 4.9 s -> 0.3 s). Without an index the code is analyzed here as before.
+std::vector<core::Issue> schema_issues(const fs::path& root, const core::Schema& schema, bool drift);
+
+// The checks of the pins (docs/adr/0059): E11, W10, W11 with the tickets of the project.
+std::vector<core::Issue> pin_issues(const fs::path& root, const core::Schema& schema) {
+  core::TicketStore store(root);
+  return core::check_pins(
+      schema, [&](std::string_view id) { auto t = store.load(id); return t && t->status.value == "closed"; }, core::today_date());
+}
+
 std::vector<core::Issue> current_issues(const fs::path& root, const core::Schema& schema, bool drift) {
+  auto issues = schema_issues(root, schema, drift);
+  auto pins = pin_issues(root, schema);
+  issues.insert(issues.end(), pins.begin(), pins.end());
+  return issues;
+}
+
+std::vector<core::Issue> schema_issues(const fs::path& root, const core::Schema& schema, bool drift) {
 #ifdef KK_HAVE_CODE
   if (drift) {
     if (auto idx = index::Index::open(root)) {
