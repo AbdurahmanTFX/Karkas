@@ -1079,3 +1079,11 @@
   schema roles stay with the user's AI; a test Hub through `karkas login --hub <url>`.
 - Hub turns keep opaque blocks (thinking) verbatim both ways; leading keep-alive spaces and a late error in a
   200 body are handled (retried like their status); a 401 refreshes the saved login once.
+
+## ADR 0064 — remarks and requests (2026-12-15)
+
+- `kk/core/remarks.hpp`: remarks (R-NNNN) and requests (Q-NNNN) as KSL records with threads; remark → pin or
+  ticket; E12/W12 in `karkas check`.
+- `kk/agents/requests.hpp`: accepting a request makes a ticket (behaviour) or a change (contract); accepted
+  requests become done when their ticket closes and change is approved.
+- `karkas remark …`, `karkas request …`; GUI marks and an inspector section; never in an agent's context.

@@ -1,4 +1,5 @@
 #include "kk/agents/engine.hpp"
+#include "kk/agents/requests.hpp"
 
 #include "kk/agents/api_edit.hpp"
 #include "kk/agents/build_files.hpp"
@@ -2608,6 +2609,7 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
     }
     (void)m.tickets.add_result(id, lines);
     m.set_status(id, st);
+    if (st == core::TicketStatus::Closed) (void)finish_requests(root_);  // docs/adr/0064
     m.reindex();
     auto fin = m.tickets.load(id);
     return fin ? core::write_ticket(*fin) : id + "\n";

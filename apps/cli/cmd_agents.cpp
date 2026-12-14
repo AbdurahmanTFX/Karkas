@@ -13,6 +13,7 @@
 #include "kk/core/cancel.hpp"
 #include "kk/core/config.hpp"
 #include "kk/core/text.hpp"
+#include "kk/agents/requests.hpp"
 #include "kk/core/tickets.hpp"
 
 namespace kk::cli {
@@ -192,6 +193,8 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     if (auto schema = core::load_schema(app.root())) {
       for (const auto& ref : core::release_pins(*schema, id)) std::cout << "unpinned " << ref << "\n";
     }
+    // A request whose ticket this was is done now (docs/adr/0064).
+    for (const auto& q : agents::finish_requests(app.root())) std::cout << q << ": done\n";
   });
   // The graph of tickets (docs/adr/0063).
   auto* ready = ticket->add_subcommand("ready", "tickets ready to run (their needs closed), which can run together, who waits for whom");

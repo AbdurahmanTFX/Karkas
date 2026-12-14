@@ -9,6 +9,7 @@
 
 #include "app.hpp"
 #include "kk/core/pins.hpp"
+#include "kk/core/remarks.hpp"
 #include "kk/core/tickets.hpp"
 #include "kk/core/compare.hpp"
 #include "kk/core/text.hpp"
@@ -39,6 +40,8 @@ std::vector<core::Issue> current_issues(const fs::path& root, const core::Schema
   auto issues = schema_issues(root, schema, drift);
   auto pins = pin_issues(root, schema);
   issues.insert(issues.end(), pins.begin(), pins.end());
+  auto remarks = core::check_remarks(root, schema);  // E12, W12 (docs/adr/0064)
+  issues.insert(issues.end(), remarks.begin(), remarks.end());
   return issues;
 }
 

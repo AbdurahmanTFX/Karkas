@@ -21,6 +21,7 @@
 #include "kk/core/notes.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/code/init.hpp"
+#include "kk/agents/requests.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 #include "markdown_lang.hpp"
@@ -2118,6 +2119,165 @@ void Ui::inspector_pins(const std::string& block, const std::string& dir, bool g
   ImGui::PopTextWrapPos();
 }
 
+void Ui::refresh_remark_counts(const Model& m) {
+  if (remark_counts_serial_ == m.serial && remark_counts_version_ == remarks_version_) return;
+  remark_counts_serial_ = m.serial;
+  remark_counts_version_ = remarks_version_;
+  remark_counts_.clear();
+  if (auto rs = core::load_remarks(root_)) {
+    for (const auto& [b, n] : core::open_remarks_by_block(*rs)) remark_counts_[b] += n;
+  }
+  if (auto qs = core::load_requests(root_)) {
+    for (const auto& [b, n] : core::pending_requests_by_block(*qs)) remark_counts_[b] += n;
+  }
+}
+
+int Ui::remark_count(const std::string& block) const {
+  auto it = remark_counts_.find(block);
+  return it == remark_counts_.end() ? 0 : it->second;
+}
+
+void Ui::inspector_remarks(const std::string& block) {
+  const std::string key = block + "|" + std::to_string(remarks_version_);
+  if (remarks_key_ != key) {
+    remarks_key_ = key;
+    remarks_shown_.clear();
+    requests_shown_.clear();
+    if (auto rs = core::load_remarks(root_)) {
+      for (auto& r : *rs) {
+        if (r.block == block && r.status == "open") remarks_shown_.push_back(std::move(r));
+      }
+    }
+    if (auto qs = core::load_requests(root_)) {
+      for (auto& q : *qs) {
+        if ((q.to == block || q.from == block) && (q.status == "pending" || q.status == "accepted")) requests_shown_.push_back(std::move(q));
+      }
+    }
+  }
+  auto done = [&](const kk::VoidResult& r) {
+    remarks_msg_ = r ? std::string() : r.error().message;
+    ++remarks_version_;
+  };
+  ImGui::PushTextWrapPos(0);
+  ui::muted("%s", tr("Notes between people about this block. They never reach the AI: turn a remark into a pin or a ticket, "
+                     "accept a request as a ticket or a change."));
+  for (const auto& r : remarks_shown_) {
+    ImGui::PushID(r.id.c_str());
+    ImGui::TextColored(rgb(130, 180, 240), "%s", icon(Icon::Chat));
+    ImGui::SameLine();
+    ImGui::TextUnformatted(r.text.c_str());
+    ui::muted("%s", fmt::format("{} · {} · {}{}", r.id, r.by, r.created, r.at.empty() ? std::string() : " · " + r.at).c_str());
+    for (const auto& t : r.thread) ui::muted("%s", fmt::format("  {} {}: {}", t.date, t.who, t.text).c_str());
+    if (remark_reply_id_ == r.id) {
+      ImGui::SetNextItemWidth(-1);
+      ImGui::InputTextWithHint("##reply", tr("Answer"), &remark_reply_);
+      if (ImGui::SmallButton(tr("Send"))) {
+        done(core::reply_remark(root_, r.id, "me", remark_reply_));
+        remark_reply_.clear();
+        remark_reply_id_.clear();
+      }
+      ImGui::SameLine();
+      if (ImGui::SmallButton(tr("Cancel"))) remark_reply_id_.clear();
+    } else {
+      if (ImGui::SmallButton(tr("Answer"))) remark_reply_id_ = r.id;
+      ImGui::SameLine();
+      if (ImGui::SmallButton(tr("Resolve"))) done(core::reply_remark(root_, r.id, "me", "", "resolved"));
+      ImGui::SameLine();
+      if (ImGui::SmallButton(tr("Dismiss"))) done(core::reply_remark(root_, r.id, "me", "", "dismissed"));
+      // The conversions on their own line: the inspector is narrow.
+      if (ImGui::SmallButton(tr("To pin"))) {
+        if (auto schema = core::load_schema(root_)) {
+          auto ref = core::remark_to_pin(root_, *schema, r.id, "me");
+          done(ref ? kk::VoidResult{} : kk::VoidResult(std::unexpected(ref.error())));
+          if (ref) {
+            (void)code::write_block_guides(*schema);
+            ++pins_version_;
+          }
+        }
+      }
+      ImGui::SameLine();
+      if (ImGui::SmallButton(tr("To ticket"))) {
+        auto t = core::remark_to_ticket(root_, r.id, "me", false);
+        done(t ? kk::VoidResult{} : kk::VoidResult(std::unexpected(t.error())));
+      }
+    }
+    ImGui::PopID();
+    ImGui::Spacing();
+  }
+  for (const auto& q : requests_shown_) {
+    ImGui::PushID(q.id.c_str());
+    const bool incoming = q.to == block;
+    ImGui::TextColored(incoming ? rgb(240, 200, 110) : rgb(150, 150, 150), "%s", icon(incoming ? Icon::Send : Icon::ArrowUp));
+    ImGui::SameLine();
+    ImGui::TextUnformatted(q.text.c_str());
+    ui::muted("%s", fmt::format("{} · {} · {} → {} · {} · {}", q.id, tr(q.kind.c_str()), q.from, q.to, q.by, tr(q.status.c_str())).c_str());
+    for (const auto& l : q.sketch) ui::muted("  %s", l.c_str());
+    for (const auto& t : q.thread) ui::muted("%s", fmt::format("  {} {}: {}", t.date, t.who, t.text).c_str());
+    if (incoming && q.status == "pending") {
+      if (q.kind != "question" && ImGui::SmallButton(tr("Accept"))) {
+        auto a = agents::accept_request(root_, q.id, "me");
+        done(a ? kk::VoidResult{} : kk::VoidResult(std::unexpected(a.error())));
+      }
+      if (q.kind != "question") ImGui::SameLine();
+      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12);
+      ImGui::InputTextWithHint("##reason", q.kind == "question" ? tr("Answer") : tr("Reason to refuse"), &request_reason_);
+      ImGui::SameLine();
+      ImGui::BeginDisabled(core::trim(request_reason_).empty());
+      if (ImGui::SmallButton(q.kind == "question" ? tr("Answer") : tr("Refuse"))) {
+        done(core::reply_request(root_, q.id, "me", request_reason_, q.kind == "question" ? "done" : "rejected"));
+        request_reason_.clear();
+      }
+      ImGui::EndDisabled();
+    }
+    ImGui::PopID();
+    ImGui::Spacing();
+  }
+  // A new remark on this block.
+  ImGui::SetNextItemWidth(-1);
+  ImGui::InputTextWithHint("##remark_new", tr("Leave a remark for the owner of this block..."), &remark_new_);
+  ImGui::BeginDisabled(core::trim(remark_new_).empty());
+  if (ui::icon_button("remark_add", Icon::Chat, tr("Leave the remark (the AI does not see it)"), false, tr("Remark"))) {
+    auto r = core::add_remark(root_, core::Remark{.block = block, .text = remark_new_});
+    done(r ? kk::VoidResult{} : kk::VoidResult(std::unexpected(r.error())));
+    if (r) remark_new_.clear();
+  }
+  ImGui::EndDisabled();
+  // A new request from this block to another.
+  ImGui::Spacing();
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
+  ImGui::InputTextWithHint("##req_to", tr("to block"), &request_to_);
+  ImGui::SameLine();
+  const char* kinds[] = {tr("behaviour"), tr("contract"), tr("question")};
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8);
+  ImGui::Combo("##req_kind", &request_kind_, kinds, 3);
+  ImGui::SetNextItemWidth(-1);
+  ImGui::InputTextWithHint("##req_text", tr("What this block needs from it..."), &request_text_);
+  if (request_kind_ == 1) {
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##req_sketch", tr("+ fn wanted_function(Arg) -> Result"), &request_sketch_);
+  }
+  ImGui::BeginDisabled(core::trim(request_text_).empty() || core::trim(request_to_).empty());
+  if (ui::icon_button("request_add", Icon::Send, tr("Send the request to the owner of that block"), false, tr("Request"))) {
+    core::BlockRequest q{.from = block, .to = std::string(core::trim(request_to_)), .kind = std::array{"behaviour", "contract", "question"}[request_kind_],
+                         .text = request_text_};
+    if (request_kind_ == 1 && !core::trim(request_sketch_).empty()) q.sketch = {std::string(core::trim(request_sketch_))};
+    auto schema = core::load_schema(root_);
+    if (schema && schema->find(q.to) == nullptr && q.to != "root") {
+      remarks_msg_ = fmt::format(fmt::runtime(tr("No block {} in the schema")), q.to);
+    } else {
+      auto a = core::add_request(root_, q);
+      done(a ? kk::VoidResult{} : kk::VoidResult(std::unexpected(a.error())));
+      if (a) {
+        request_text_.clear();
+        request_sketch_.clear();
+      }
+    }
+  }
+  ImGui::EndDisabled();
+  if (!remarks_msg_.empty()) ImGui::TextColored(rgb(241, 110, 110), "%s", remarks_msg_.c_str());
+  ImGui::PopTextWrapPos();
+}
+
 void Ui::draw_inspector(const Model& m) {
   bool open = true;
   bool visible = begin_tile(Tile::Inspector, tr("Inspector"), &open, theme::kSideBg, ImVec2(10, 8));
@@ -2263,6 +2423,9 @@ void Ui::draw_inspector(const Model& m) {
     refresh_pin_counts(m);
     const int pins = pin_count(b->id);
     if (ui::section(fmt::format("{} ({})###pins", tr("PINNED"), pins).c_str(), pins > 0)) inspector_pins(b->id, b->dir, b->kind == "group");
+    refresh_remark_counts(m);
+    const int notes = remark_count(b->id);
+    if (ui::section(fmt::format("{} ({})###remarks", tr("REMARKS AND REQUESTS"), notes).c_str(), notes > 0)) inspector_remarks(b->id);
   }
   if (auto it = m.snap->history.find(b->id);
       it != m.snap->history.end() && ui::section(fmt::format("{} ({})###hist", tr("HISTORY"), it->second.size()).c_str(), false)) {

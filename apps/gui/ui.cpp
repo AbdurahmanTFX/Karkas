@@ -542,6 +542,7 @@ void Ui::draw_graph(const Model& m) {
     }
   }
   refresh_pin_counts(m);  // the pin marks on the blocks (docs/adr/0059)
+  refresh_remark_counts(m);  // the marks of remarks and requests (docs/adr/0064)
   // Hidden transitive links (ADR 0058): the unit pairs of this view that a longer path already connects.
   auto& transitive = g_model.transitive;
   if (hide_transitive_ && (g_model.tr_serial != m.serial || g_model.tr_snap != m.snap.get() || g_model.tr_show_use != req_.show_use ||
@@ -1220,10 +1221,17 @@ void Ui::draw_graph(const Model& m) {
         ImGui::SetCursorScreenPos(ImVec2(o.x + inner_w - dot_w - sock_r * 0.8f, y));
         ImGui::TextColored(with_alpha(active ? rgb(240, 200, 30) : status_color(status), dim ? 0.3f : 1.0f), "%s", icon(Icon::Dot));
         // A pinned block (docs/adr/0059): the pin mark left of the status dot.
+        float mark_x = o.x + inner_w - dot_w - sock_r * 1.2f;
         if (pin_count(unit) > 0) {
-          const float pin_w = ImGui::CalcTextSize(icon(Icon::Pin)).x;
-          ImGui::SetCursorScreenPos(ImVec2(o.x + inner_w - dot_w - pin_w - sock_r * 1.2f, y));
+          mark_x -= ImGui::CalcTextSize(icon(Icon::Pin)).x;
+          ImGui::SetCursorScreenPos(ImVec2(mark_x, y));
           ImGui::TextColored(with_alpha(rgb(240, 200, 110), dim ? 0.3f : 1.0f), "%s", icon(Icon::Pin));
+        }
+        // Open remarks or pending requests for the owner (docs/adr/0064).
+        if (remark_count(unit) > 0) {
+          mark_x -= ImGui::CalcTextSize(icon(Icon::Chat)).x + 2;
+          ImGui::SetCursorScreenPos(ImVec2(mark_x, y));
+          ImGui::TextColored(with_alpha(rgb(130, 180, 240), dim ? 0.3f : 1.0f), "%s", icon(Icon::Chat));
         }
       }
     }

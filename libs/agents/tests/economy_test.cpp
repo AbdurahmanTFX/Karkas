@@ -8,6 +8,7 @@
 #include "kk/agents/changes.hpp"
 #include "kk/agents/engine.hpp"
 #include "kk/core/pins.hpp"
+#include "kk/core/remarks.hpp"
 #include "kk/core/text.hpp"
 #include "kk/index/hash.hpp"
 #include "kk/index/index.hpp"
@@ -357,6 +358,11 @@ TEST_CASE("pins: an agent's context ends with the pins of its block, a group's p
   auto orch = rig.engine->context_for(agents::Role::Orchestrator, "root");
   CHECK(core::contains(orch, "--- pinned for the project"));
   CHECK(core::contains(rig.engine->context_for(agents::Role::Worker, "io.reader"), "pinned") == false);
+  // Remarks and requests are for people: they never reach an agent (docs/adr/0064).
+  REQUIRE(core::add_remark(rig.p.path(), core::Remark{.block = "dsp.echo", .text = "remark for the owner only"}));
+  REQUIRE(core::add_request(rig.p.path(), core::BlockRequest{.from = "mix", .to = "dsp.echo", .text = "request waiting for its owner"}));
+  CHECK_FALSE(core::contains(rig.engine->context_for(agents::Role::Worker, "dsp.echo"), "remark for the owner only"));
+  CHECK_FALSE(core::contains(rig.engine->context_for(agents::Role::Worker, "dsp.echo"), "request waiting for its owner"));
 
   // Nested: now the children of dsp get it too.
   REQUIRE(core::remove_pin(*schema, "dsp", 1));

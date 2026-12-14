@@ -24,6 +24,7 @@
 #include "kk/agents/prototype.hpp"
 #include "kk/core/config.hpp"
 #include "kk/core/pins.hpp"
+#include "kk/core/remarks.hpp"
 #include "kk/llm/discover.hpp"
 #include "kk/llm/mcp_bridge.hpp"
 #include "markdown_view.hpp"
@@ -183,6 +184,11 @@ class Ui {
   void inspector_pins(const std::string& block, const std::string& dir, bool group);
   void refresh_pin_counts(const Model& m);
   [[nodiscard]] int pin_count(const std::string& block) const;
+  // Remarks and requests (docs/adr/0064): the inspector's section of a block and the counts behind the
+  // marks on the schema (open remarks + pending requests to the block).
+  void inspector_remarks(const std::string& block);
+  void refresh_remark_counts(const Model& m);
+  [[nodiscard]] int remark_count(const std::string& block) const;
   void ticket_editor(const Model& m, const std::string& id);
   std::string card_edit_block_, card_edit_buf_, card_edit_base_;
   bool card_saved_ = false;  // sent to the preview; the editor closes when the card on disk changes
@@ -197,6 +203,15 @@ class Ui {
   bool pin_new_nested_ = false;
   int pin_edit_ = 0;  // P<n> being edited, 0 = none
   std::string pin_edit_block_;
+  std::map<std::string, int> remark_counts_;
+  std::uint64_t remark_counts_serial_ = ~0ULL;
+  int remarks_version_ = 0;  // bumped by every change made here
+  int remark_counts_version_ = -1;
+  std::string remarks_key_;  // block|version of the lists shown
+  std::vector<core::Remark> remarks_shown_;
+  std::vector<core::BlockRequest> requests_shown_;
+  std::string remark_new_, remark_reply_, remark_reply_id_, request_to_, request_text_, request_sketch_, request_reason_, remarks_msg_;
+  int request_kind_ = 0;  // behaviour | contract | question
   std::vector<std::string> inv_edit_, inv_edit_base_;
   bool inv_saved_ = false;
   std::string ticket_edit_id_, ticket_edit_buf_;

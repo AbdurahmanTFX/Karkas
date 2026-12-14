@@ -251,8 +251,12 @@ Result<std::vector<Record>> parse_records(std::string_view text, std::string_vie
       if (kind == "change") id_ok = is_record_id(id) && id[0] == 'C';
       // P<n> inside its pins file; R-NNNN and Q-NNNN like tickets (docs/adr/0059).
       if (kind == "pin") id_ok = id.size() >= 2 && id[0] == 'P' && std::all_of(id.begin() + 1, id.end(), [](char c) { return c >= '0' && c <= '9'; });
-      if (kind == "remark") id_ok = is_record_id(id) && id[0] == 'R';
-      if (kind == "request") id_ok = is_record_id(id) && id[0] == 'Q';
+      auto numbered = [&](char letter) {  // <letter>-<digits>, like T-0001
+        return id.size() >= 3 && id[0] == letter && id[1] == '-' &&
+               std::all_of(id.begin() + 2, id.end(), [](char c) { return c >= '0' && c <= '9'; });
+      };
+      if (kind == "remark") id_ok = numbered('R');
+      if (kind == "request") id_ok = numbered('Q');
       if (!id_ok) {
         return fail("S06", fmt::format("invalid id '{}' for @{}", id, kind),
                     at(file, lineno, id_col));
