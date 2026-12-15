@@ -34,7 +34,7 @@ const char* const kRoles[] = {"orchestrator", "architect", "navigator", "worker"
 
 const char* provider_name(const std::string& p) {
   if (p == "mcp") return tr("MCP client (external IDE / CLI)");
-  return p == "openai_compat" ? tr("OpenAI-compatible API (DeepSeek, OpenAI, Gemini, Ollama, LM Studio...)")
+  return p == "openai_compat" ? tr("API like OpenAI")
                               : tr("Anthropic API (Claude)");
 }
 
@@ -65,30 +65,29 @@ void sync_claude_agents(const std::filesystem::path& root, const core::Config& c
 std::string localized_api_status(const llm::DiscoveredApi& a) {
   if (a.local) {
     if (a.ready) {
-      return a.models.empty() ? std::string(tr("running (no models loaded yet)"))
-                              : fmt::format(fmt::runtime(tr("running ({} models)")), a.models.size());
+      return a.models.empty() ? std::string(tr("no models loaded"))
+                              : fmt::format(fmt::runtime(tr("models: {}")), a.models.size());
     }
-    return a.installed ? std::string(tr("installed (server not running)")) : std::string(tr("not running"));
+    return a.installed ? std::string(tr("the server is not running")) : std::string(tr("not running"));
   }
   if (a.ready) return fmt::format(fmt::runtime(tr("{} is set")), a.api_key_env);
   return fmt::format(fmt::runtime(tr("{} is not set")), a.api_key_env);
 }
 
-std::string localized_health_text(const llm::AiHealth& h) {
+std::string localized_health_text(const llm::AiHealth& h, bool launcher) {
   switch (h.state) {
     case llm::AiHealth::State::Ready:
       return h.summary;
     case llm::AiHealth::State::NoModels:
       return tr("No AI models configured in karkas.toml yet.");
     case llm::AiHealth::State::BadKeyVariable:
-      return h.key_in_file ? fmt::format(fmt::runtime(tr("An API key is written in karkas.toml ([models.{}]): it was ignored. "
-                                                           "Delete it, revoke it, and enter the variable's name.")),
+      return h.key_in_file ? fmt::format(fmt::runtime(tr("karkas.toml holds a key in [models.{}]: delete it and enter the name of the variable")),
                                          h.bad_key_tier)
                            : fmt::format(fmt::runtime(tr("api_key_env of [models.{}] is not a variable name.")), h.bad_key_tier);
     case llm::AiHealth::State::MissingKey:
       return fmt::format(fmt::runtime(tr("{} is not set in this environment.")), h.missing_env);
     case llm::AiHealth::State::HubLogin:
-      return tr("Karkas AI is not logged in: log in below or run karkas login.");
+      return tr("Log in to Karkas AI");
     case llm::AiHealth::State::LocalUnreachable:
       return fmt::format(fmt::runtime(tr("Local server at {} did not respond.")), h.unreachable_url);
     case llm::AiHealth::State::UndefinedTier:
@@ -97,7 +96,8 @@ std::string localized_health_text(const llm::AiHealth& h) {
       if (!h.unconnected_client.empty()) {
         return fmt::format(fmt::runtime(tr("{} is not connected to this project.")), llm::mcp_client_name(h.unconnected_client));
       }
-      return h.detail.empty() ? std::string(tr("Configured MCP launcher was not found on PATH.")) : h.detail;
+      // With a launcher the detail says what it lacks; without one no client knows this project.
+      return launcher ? h.detail : std::string(tr("no client is connected to this project"));
   }
   return h.summary;
 }
@@ -218,9 +218,9 @@ void Ui::connect_discovered_api(const llm::DiscoveredApi& api) {
   ai_msg_ = fmt::format(fmt::runtime(tr("Connected {} ({} / {} / {})")), api.name, api.default_strong, api.default_medium,
                         api.default_cheap);
   if (!api.local && !api.ready && !api.api_key_env.empty()) {
-    ai_next_step_ = fmt::format(fmt::runtime(tr("Export {} in your environment before running agents.")), api.api_key_env);
+    ai_next_step_ = fmt::format(fmt::runtime(tr("Set {} and start Karkas again")), api.api_key_env);
   } else if (api.local && !api.ready) {
-    ai_next_step_ = fmt::format(fmt::runtime(tr("Start the local server at {} before running agents.")), api.base_url);
+    ai_next_step_ = fmt::format(fmt::runtime(tr("Start the server at {}")), api.base_url);
   } else {
     ai_next_step_.clear();
   }
@@ -239,7 +239,7 @@ void Ui::add_discovered_api(const llm::DiscoveredApi& api) {
     ai_next_step_.clear();
     return;
   }
-  ai_msg_ = fmt::format(fmt::runtime(tr("Added [{}] ({}) — now selectable on any level or block")), tier_name, api.default_strong);
+  ai_msg_ = fmt::format(fmt::runtime(tr("Added: {}, {}")), tier_name, api.default_strong);
   ai_next_step_.clear();
   reload_models();
   sync_claude_agents(root_, cfg_);
@@ -262,10 +262,10 @@ void Ui::connect_discovered_mcp(const std::string& client_id, bool switch_mode) 
     (void)code::write_claude_agents(root_, cfg_);
   }
   w_.reload_config();
-  ai_msg_ = client_id == "goose" ? fmt::format(fmt::runtime(tr("Added MCP [{}]: add the karkas extension to Goose by hand")), r->tier_name)
+  ai_msg_ = client_id == "goose" ? fmt::format(fmt::runtime(tr("Added: {}. Add the karkas extension to Goose by hand")), r->tier_name)
             : switch_mode
                 ? fmt::format(fmt::runtime(tr("MCP server registered in {} and added as [{}]")), r->config_file.string(), r->tier_name)
-                : fmt::format(fmt::runtime(tr("Added MCP [{}] ({}) — now selectable on any level or block")), r->tier_name,
+                : fmt::format(fmt::runtime(tr("Added: {}, {}")), r->tier_name,
                               r->config_file.string());
   ai_next_step_ = r->next_step;
   // A global config (Antigravity, Windsurf) holds one karkas entry: say which project lost it.
@@ -305,7 +305,7 @@ void Ui::fetch_form_models() {
   }
   const std::string typed(core::trim(api_env_));
   if (!typed.empty() && !core::is_env_var_name(typed)) {
-    api_fetch_msg_ = tr("Enter the name of the key's environment variable first, not the key.");
+    api_fetch_msg_ = tr("Enter the name of the variable, not the key");
     return;
   }
   std::string env = !typed.empty() ? typed : std::string(api_provider_ == 0 ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY");
@@ -375,7 +375,7 @@ bool Ui::tier_combo(const char* id, const std::string& current, const char* none
         // Both MCP tiers and API tiers are selectable; only Claude Code subagent mode restricts to Claude models.
         bool usable = !cfg_.mcp() || !cfg_.mcp_claude_only() || t.is_mcp() || !t.claude_model().empty();
         std::string label =
-            tier_label(name) + (usable ? "" : std::string("  — ") + tr("not a Claude model: switch MCP client to \"Any\""));
+            tier_label(name) + (usable ? "" : std::string("  — ") + tr("not a Claude model"));
         ImGui::BeginDisabled(!usable);
         if (ImGui::Selectable(label.c_str(), current == name)) {
           *out = name;
@@ -429,21 +429,22 @@ void Ui::draw_model_chip(const Model& m) {
   std::string cur;
   if (sel) {
     auto p = cfg_.pin(req_.selected);
-    cur = fmt::format("{}: {}", core::last_segment(req_.selected), p.tier.empty() ? std::string(tr("auto")) : short_tier(p.tier));
+    cur = fmt::format(fmt::runtime(tr("AI: {}")), p.tier.empty() ? std::string(tr("auto")) : short_tier(p.tier));
   } else {
     auto it = cfg_.levels.find(level);
-    cur = fmt::format(fmt::runtime(tr("level {}: {}")), level, it == cfg_.levels.end() ? std::string(tr("by role")) : short_tier(it->second));
+    cur = fmt::format(fmt::runtime(tr("AI: {}")), it == cfg_.levels.end() ? std::string(tr("auto")) : short_tier(it->second));
   }
-  if (ui::icon_button("tb_model", Icon::Agent, tr("AI and method (API / MCP) for this level or the selected block"), false, cur.c_str())) {
+  if (ui::icon_button("tb_model", Icon::Agent, tr("Which AI works here"), false, cur.c_str())) {
     ImGui::OpenPopup("model_popup");
   }
+  ui::menu_under(true);
   if (!ImGui::BeginPopup("model_popup")) return;
   ImGui::PushItemWidth(ImGui::GetFontSize() * 24);
-  ui::panel_title(tr("AI AND METHOD"));
+  ui::panel_title(tr("Who works here"));
   ImGui::Spacing();
   if (cfg_.models.empty()) {
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetFontSize() * 24);
-    ui::muted("%s", tr("No AIs connected yet. Open AI settings below to connect an API or MCP client."));
+    ui::muted("%s", tr("No AI connected yet"));
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
   }
@@ -507,12 +508,14 @@ void Ui::settings_ai(const Model* m) {
     ImVec4 col = ai_health_.state == llm::AiHealth::State::Ready ? theme::col(theme::kGreen) : theme::col(theme::kOrange);
     Icon ic = ai_health_.state == llm::AiHealth::State::Ready ? Icon::Check : Icon::Warning;
     std::string mode_tag = cfg_.mcp() ? "MCP" : (cfg_.has_mcp_tier() ? "API + MCP" : "API");
-    std::string st = ai_scanning_ ? std::string(tr("Scanning this computer for AI..."))
-                                  : fmt::format("{}: {}", mode_tag, localized_health_text(ai_health_));
-    ImGui::TextColored(col, "%s", with_icon(ic, st).c_str());
+    std::string st = ai_scanning_ ? std::string(tr("Searching..."))
+                                  : fmt::format("{}: {}", mode_tag, localized_health_text(ai_health_, !cfg_.mcp_launch.empty()));
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(col, "%s", ui::ellipsize(with_icon(ic, st), ImGui::GetContentRegionAvail().x - ui::icon_button_width(Icon::Search, tr("Refresh")) - 12).c_str());
+    if (!ai_scanning_) ImGui::SetItemTooltip("%s", st.c_str());
     ImGui::SameLine();
     ImGui::BeginDisabled(ai_scanning_);
-    if (ui::icon_button("ai_rescan", Icon::Search, tr("Scan API keys, local LLM servers and installed MCP clients"), false, tr("Refresh"))) {
+    if (ui::icon_button("ai_rescan", Icon::Search, nullptr, false, tr("Refresh"))) {
       start_ai_scan();
     }
     ImGui::EndDisabled();
@@ -531,12 +534,12 @@ void Ui::settings_ai(const Model* m) {
       settings_ai_connections();
       ImGui::EndTabItem();
     }
-    if (ImGui::BeginTabItem((with_icon(Icon::Layers, tr("By levels & blocks")) + "###ai_tab_levels").c_str())) {
+    if (ImGui::BeginTabItem((with_icon(Icon::Layers, tr("Who works where")) + "###ai_tab_levels").c_str())) {
       ImGui::Spacing();
       settings_ai_levels(m);
       ImGui::EndTabItem();
     }
-    if (ImGui::BeginTabItem((with_icon(Icon::Agent, tr("MCP & launch")) + "###ai_tab_mcp").c_str())) {
+    if (ImGui::BeginTabItem((with_icon(Icon::Agent, "MCP") + "###ai_tab_mcp").c_str())) {
       ImGui::Spacing();
       settings_ai_mcp();
       ImGui::EndTabItem();
@@ -554,8 +557,6 @@ void Ui::settings_ai(const Model* m) {
 void Ui::settings_karkas_ai() {
   ImGui::SeparatorText("Karkas AI");
   ImGui::PushTextWrapPos(0);
-  ui::muted("%s", tr("Karkas AI does the schema work (architect, orchestrator, navigators, adapt) on the Karkas Hub, so your own AI "
-                     "and its limits go to the code only. Optional: everything works with your own AI too."));
   auto creds = llm::load_credentials();
   const bool logged_in = creds && !creds->access_token.empty();
   const std::string hub = cfg_.hub_url.empty() && logged_in ? creds->hub : cfg_.hub_url;
@@ -579,9 +580,7 @@ void Ui::settings_karkas_ai() {
     }
   } else if (hub.empty()) {
     // Not open to everyone yet: the schema roles stay with the user's AI (the roles below).
-    ImGui::TextColored(theme::col(theme::kYellow), "%s", with_icon(Icon::Lock, tr("Not available yet")).c_str());
-    ui::muted("%s", tr("Until Karkas AI opens, your own AI does the schema work: choose it for the roles architect, orchestrator and "
-                       "navigator below. A test Hub: karkas login --hub <url>."));
+    ImGui::TextColored(theme::col(theme::kYellow), "%s", with_icon(Icon::Lock, tr("Karkas AI is not open yet")).c_str());
   } else {
     bool waiting = false;
     {
@@ -634,7 +633,7 @@ void Ui::settings_karkas_ai() {
   const bool on = t != nullptr && t->provider == "karkas_ai" && cfg_.roles.contains("orchestrator") && cfg_.roles.at("orchestrator") == "karkas";
   bool want = on;
   ImGui::BeginDisabled(hub.empty() && !on);
-  const bool toggled = ImGui::Checkbox(tr("Schema by Karkas AI, code by my AI"), &want) && want != on;
+  const bool toggled = ImGui::Checkbox(tr("Karkas AI for the schema, mine for the code"), &want) && want != on;
   ImGui::EndDisabled();
   if (!hub.empty()) {
     ImGui::SameLine();
@@ -659,102 +658,11 @@ void Ui::settings_karkas_ai() {
   ImGui::Spacing();
 }
 
-void Ui::settings_ai_connections() {
-  settings_karkas_ai();
-  ImGui::PushTextWrapPos(0);
-  ui::muted("%s", tr("Connect one or more AIs (API or MCP). Use \"+ Add\" to add several providers so you can assign "
-                     "different AIs to different levels of the tree on the next tab. Keys are never stored in files."));
-  ImGui::PopTextWrapPos();
-  ImGui::Spacing();
-  ImGui::Checkbox(tr("Show all supported providers and clients"), &ai_show_all_);
-  ImGui::Spacing();
-
-  // 1. Detected API providers.
-  ImGui::SeparatorText(tr("Found on this computer — API"));
-  int shown_apis = 0;
-  if (ImGui::BeginTable("ai_apis", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH)) {
-    ImGui::TableSetupColumn(tr("Provider"), ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 10);
-    ImGui::TableSetupColumn(tr("Status"), ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn(tr("Models"), ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn("##act", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 14);
-    for (const auto& a : ai_res_.apis) {
-      if (!ai_show_all_ && !a.ready && !a.installed) continue;
-      ++shown_apis;
-      ImGui::PushID(a.preset_id.c_str());
-      ImGui::TableNextRow();
-      ImGui::TableNextColumn();
-      ImGui::AlignTextToFramePadding();
-      ImGui::TextUnformatted(a.name.c_str());
-      ImGui::TableNextColumn();
-      ImGui::AlignTextToFramePadding();
-      ImVec4 c = a.ready ? theme::col(theme::kGreen) : (a.installed ? theme::col(theme::kOrange) : theme::col(theme::kTextMuted));
-      ImGui::TextColored(c, "%s", with_icon(a.ready ? Icon::Check : (a.installed ? Icon::Warning : Icon::Dot), localized_api_status(a)).c_str());
-      ImGui::TableNextColumn();
-      ImGui::AlignTextToFramePadding();
-      std::string mdls = a.default_strong == a.default_cheap
-                             ? a.default_strong
-                             : fmt::format("{} / {}", a.default_strong, a.default_cheap);
-      ui::muted("%s", mdls.c_str());
-      ImGui::TableNextColumn();
-      if (a.ready) ImGui::PushStyleColor(ImGuiCol_Button, theme::col(theme::kAccent));
-      if (ImGui::Button(tr("Use default"))) connect_discovered_api(a);
-      if (a.ready) ImGui::PopStyleColor();
-      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Set strong / medium / cheap to this API"));
-      ImGui::SameLine(0, 4);
-      if (ImGui::Button(tr("+ Add"))) add_discovered_api(a);
-      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Add as a named AI for per-level selection"));
-      ImGui::PopID();
-    }
-    ImGui::EndTable();
-  }
-  if (shown_apis == 0) {
-    ImGui::PushTextWrapPos(0);
-    ui::muted("%s", tr("No API keys or running local servers detected. Check \"Show all supported providers and clients\" or click \"Add AI\" below."));
-    ImGui::PopTextWrapPos();
-  }
-  ImGui::Spacing();
-
-  // 2. Detected MCP clients.
-  ImGui::SeparatorText(tr("Found on this computer — MCP clients"));
-  if (ImGui::BeginTable("ai_clients", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH)) {
-    ImGui::TableSetupColumn(tr("Client"), ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 12);
-    ImGui::TableSetupColumn(tr("Status"), ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn("##cact", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 14);
-    for (const auto& c : ai_res_.clients) {
-      bool always = c.id == "generic";
-      if (!ai_show_all_ && !c.found && !c.connected && !always) continue;
-      ImGui::PushID(c.id.c_str());
-      ImGui::TableNextRow();
-      ImGui::TableNextColumn();
-      ImGui::AlignTextToFramePadding();
-      ImGui::TextUnformatted(c.id == "generic" ? tr("Any MCP client (.mcp.json)") : c.name.c_str());
-      ImGui::TableNextColumn();
-      ImGui::AlignTextToFramePadding();
-      if (c.connected) {
-        ImGui::TextColored(theme::col(theme::kGreen), "%s", with_icon(Icon::Check, tr("connected")).c_str());
-      } else if (c.found) {
-        ImGui::TextColored(theme::col(theme::kAccentSoft), "%s", c.status.c_str());
-      } else {
-        ui::muted("%s", c.id == "generic" ? tr("standard .mcp.json") : tr("not found"));
-      }
-      ImGui::TableNextColumn();
-      if (c.found && !c.connected) ImGui::PushStyleColor(ImGuiCol_Button, theme::col(theme::kAccent));
-      if (ImGui::Button(tr("Use MCP"))) connect_discovered_mcp(c.id, true);
-      if (c.found && !c.connected) ImGui::PopStyleColor();
-      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Register karkas MCP in this client, add as selectable AI, and switch project to MCP mode"));
-      ImGui::SameLine(0, 4);
-      if (ImGui::Button(tr("+ Add"))) connect_discovered_mcp(c.id, false);
-      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Register karkas MCP and add as selectable AI for specific levels (keeps current API tiers)"));
-      ImGui::PopID();
-    }
-    ImGui::EndTable();
-  }
-  ImGui::Spacing();
-
-  // 3. Connected AIs in this project ([models.*], both API and MCP).
-  ImGui::SeparatorText(tr("Connected AIs in this project (API & MCP)"));
+// The AIs of this project ([models.*], API and MCP), and the form of the one chosen or a new one.
+void Ui::ai_project_list() {
+  ImGui::SeparatorText(tr("In this project"));
   if (cfg_.models.empty()) {
-    ui::muted("%s", tr("No AI entries in karkas.toml yet. Connect one above or click \"Add AI\" below."));
+    ui::muted("%s", tr("Nothing connected yet"));
   } else if (ImGui::BeginTable("apis", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH)) {
     ImGui::TableSetupColumn(tr("Name"));
     ImGui::TableSetupColumn(tr("Type"));
@@ -786,7 +694,7 @@ void Ui::settings_ai_connections() {
         const llm::DiscoveredClient* dc = client.empty() ? nullptr : ai_res_.find_client(client);
         if (dc != nullptr && !dc->connected) {
           ImGui::TextColored(theme::col(theme::kOrange), "%s", with_icon(Icon::Warning, tr("not connected")).c_str());
-          if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Its turns wait for this client: click \"+ Add\" in its row above to register karkas there"));
+          if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Press Add in its row"));
         } else {
           ImGui::TextColored(theme::col(theme::kGreen), "%s", with_icon(Icon::Check, client.empty() ? tr("any MCP client") : tr("connected")).c_str());
         }
@@ -803,10 +711,94 @@ void Ui::settings_ai_connections() {
     }
     ImGui::EndTable();
   }
-  if (api_edit_.empty() && ui::icon_button("api_add", Icon::Plus, tr("Add a custom API or MCP entry"), false, tr("Add AI"))) {
+  if (api_edit_.empty() && ui::icon_button("api_add", Icon::Plus, nullptr, false, tr("Another AI"))) {
     start_api_edit("+");
   }
   if (!api_edit_.empty()) draw_api_form();
+}
+
+void Ui::settings_ai_connections() {
+  ai_project_list();
+  ImGui::Spacing();
+  ImGui::Checkbox(tr("Show all"), &ai_show_all_);
+  ImGui::Spacing();
+
+  // Found on this computer: the API providers.
+  ImGui::SeparatorText("API");
+  int shown_apis = 0;
+  if (ImGui::BeginTable("ai_apis", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH)) {
+    ImGui::TableSetupColumn(tr("Provider"), ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 10);
+    ImGui::TableSetupColumn(tr("Status"), ImGuiTableColumnFlags_WidthStretch, 1.3f);
+    ImGui::TableSetupColumn(tr("Models"), ImGuiTableColumnFlags_WidthStretch, 1.0f);
+    ImGui::TableSetupColumn("##act", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 14);
+    for (const auto& a : ai_res_.apis) {
+      if (!ai_show_all_ && !a.ready && !a.installed) continue;
+      ++shown_apis;
+      ImGui::PushID(a.preset_id.c_str());
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted(a.name.c_str());
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      ImVec4 c = a.ready ? theme::col(theme::kGreen) : (a.installed ? theme::col(theme::kOrange) : theme::col(theme::kTextMuted));
+      const std::string status = with_icon(a.ready ? Icon::Check : (a.installed ? Icon::Warning : Icon::Dot), localized_api_status(a));
+      ImGui::TextColored(c, "%s", ui::ellipsize(status, ImGui::GetContentRegionAvail().x).c_str());
+      ImGui::SetItemTooltip("%s", status.c_str());
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      const std::string mdls = a.default_strong == a.default_cheap ? a.default_strong : fmt::format("{}, {}", a.default_strong, a.default_cheap);
+      ui::muted("%s", ui::ellipsize(mdls, ImGui::GetContentRegionAvail().x).c_str());
+      ImGui::SetItemTooltip("%s", mdls.c_str());
+      ImGui::TableNextColumn();
+      if (ImGui::Button(tr("For everything"))) connect_discovered_api(a);
+      ImGui::SameLine(0, 4);
+      if (ImGui::Button(tr("Add"))) add_discovered_api(a);
+      ImGui::PopID();
+    }
+    ImGui::EndTable();
+  }
+  if (shown_apis == 0) {
+    ImGui::PushTextWrapPos(0);
+    ui::muted("%s", tr("No keys found in the environment"));
+    ImGui::PopTextWrapPos();
+  }
+  ImGui::Spacing();
+
+  // ... and the MCP clients.
+  ImGui::SeparatorText(tr("MCP clients"));
+  if (ImGui::BeginTable("ai_clients", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH)) {
+    ImGui::TableSetupColumn(tr("Client"), ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 12);
+    ImGui::TableSetupColumn(tr("Status"), ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("##cact", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 14);
+    for (const auto& c : ai_res_.clients) {
+      bool always = c.id == "generic";
+      if (!ai_show_all_ && !c.found && !c.connected && !always) continue;
+      ImGui::PushID(c.id.c_str());
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted(c.id == "generic" ? tr("Any MCP client (.mcp.json)") : c.name.c_str());
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      if (c.connected) {
+        ImGui::TextColored(theme::col(theme::kGreen), "%s", with_icon(Icon::Check, tr("connected")).c_str());
+      } else if (c.found) {
+        ImGui::TextColored(theme::col(theme::kAccentSoft), "%s", c.status.c_str());
+      } else {
+        ui::muted("%s", c.id == "generic" ? tr("standard .mcp.json") : tr("not found"));
+      }
+      ImGui::TableNextColumn();
+      if (ImGui::Button(tr("For everything"))) connect_discovered_mcp(c.id, true);
+      ImGui::SameLine(0, 4);
+      if (ImGui::Button(tr("Add"))) connect_discovered_mcp(c.id, false);
+      ImGui::PopID();
+    }
+    ImGui::EndTable();
+  }
+  ImGui::Spacing();
+
+  settings_karkas_ai();
 }
 
 // --- Add / Edit AI form (supports Anthropic API, OpenAI-compatible API, and MCP client) ---------
@@ -854,9 +846,7 @@ void Ui::draw_api_form() {
     // The file's api_key_env was not taken (ADR 0057): Save writes the variable's name over it.
     ImGui::PushTextWrapPos(0);
     ImGui::TextColored(theme::col(theme::kRed), "%s",
-                       with_icon(Icon::Error, tr("karkas.toml has no valid key variable for this AI (it looked like the key "
-                                                 "itself and was ignored). Enter the variable's name below and Save: the line in "
-                                                 "the file is replaced. Revoke that key at the provider."))
+                       with_icon(Icon::Error, tr("The file holds a key instead of the name of its variable. Enter the name and revoke that key."))
                            .c_str());
     ImGui::PopTextWrapPos();
   }
@@ -907,8 +897,8 @@ void Ui::draw_api_form() {
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
       ImGui::TableNextColumn();
-      ui::muted("%s", cur_id == "generic" ? tr("Its turns go to whichever MCP client asks first.")
-                                          : fmt::format(fmt::runtime(tr("Its turns go only to {}.")), cur_label).c_str());
+      ui::muted("%s", cur_id == "generic" ? tr("The first client that asks takes the turn")
+                                          : fmt::format(fmt::runtime(tr("Only {}")), cur_label).c_str());
       row(tr("Name"));
       ImGui::BeginDisabled(!is_new);
       ImGui::InputTextWithHint("##api_name", "mcp_agy, mcp_cursor, mcp_claude...", api_name_, sizeof api_name_);
@@ -999,7 +989,7 @@ void Ui::draw_api_form() {
       const std::string env_in(core::trim(api_env_));
       const bool env_secret = core::looks_like_secret(env_in);
       const bool env_bad = !env_in.empty() && !core::is_env_var_name(env_in);
-      ImGui::InputTextWithHint("##api_env", local_srv ? tr("not needed for local server") : (tr("empty = ") + def).c_str(),
+      ImGui::InputTextWithHint("##api_env", local_srv ? tr("not needed") : (tr("empty = ") + def).c_str(),
                                api_env_, sizeof api_env_, env_secret ? ImGuiInputTextFlags_Password : ImGuiInputTextFlags_None);
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
@@ -1007,16 +997,13 @@ void Ui::draw_api_form() {
       if (env_bad) {
         ImGui::PushTextWrapPos(0);
         ImGui::TextColored(theme::col(theme::kRed), "%s",
-                           with_icon(Icon::Error, env_secret ? tr("This looks like the API key itself. Enter the NAME of the environment "
-                                                                  "variable that holds it (e.g. DEEPSEEK_API_KEY): the key stays in "
-                                                                  "your environment and is never written to karkas.toml.")
-                                                             : tr("A variable name: A-Z, 0-9 and _, not starting with a digit "
-                                                                  "(e.g. MY_API_KEY)."))
+                           with_icon(Icon::Error, env_secret ? tr("This is the key itself. Enter the name of its variable, for example DEEPSEEK_API_KEY.")
+                                                             : tr("A-Z, digits and _, for example MY_API_KEY"))
                                .c_str());
         ImGui::PopTextWrapPos();
         if (env_secret && ImGui::SmallButton(tr("Clear"))) api_env_[0] = '\0';
       } else if (local_srv) {
-        ImGui::TextColored(theme::col(theme::kGreen), "%s", with_icon(Icon::Check, tr("Local server — no API key needed")).c_str());
+        ImGui::TextColored(theme::col(theme::kGreen), "%s", with_icon(Icon::Check, tr("No key needed")).c_str());
       } else {
         std::string env = !env_in.empty() ? env_in : def;
         const char* v = std::getenv(env.c_str());
@@ -1086,7 +1073,7 @@ void Ui::draw_api_form() {
       reload_models();
       sync_claude_agents(root_, cfg_);
       if (!r) models_msg_ = r.error().message;
-      else if (cfg_.tier(api_edit_) != nullptr) models_msg_ = tr("it is also defined in ~/.config/karkas/config.toml");
+      else if (cfg_.tier(api_edit_) != nullptr) models_msg_ = tr("it is also in ~/.config/karkas/config.toml");
       else models_msg_ = fmt::format(fmt::runtime(tr("saved to {}")), (root_ / "karkas.toml").string());
       api_edit_.clear();
       w_.reload_config();
@@ -1110,22 +1097,10 @@ void Ui::draw_api_form() {
 
 void Ui::settings_ai_levels(const Model* m) {
   float combo_w = ImGui::GetFontSize() * 22;
-  ImGui::PushTextWrapPos(0);
-  ui::muted("%s", tr("Assign any connected AI — API or MCP — to each level of the tree, a specific block, or an agent role. "
-                     "A block beats its level; a level beats the role. You can freely mix API and MCP across levels."));
-  ImGui::PopTextWrapPos();
   if (cfg_.models.empty()) {
     ImGui::Spacing();
     ImGui::TextColored(theme::col(theme::kOrange), "%s",
-                       with_icon(Icon::Warning, tr("No AIs connected yet. Add an API or MCP client on the Connections tab first.")).c_str());
-  }
-  if (cfg_.mcp()) {
-    ImGui::Spacing();
-    ImGui::PushTextWrapPos(0);
-    ui::muted("%s", tr("Global MCP mode: every turn goes through an MCP client; an API tier here only names the strength the client "
-                       "is asked for (written to [mcp.levels] / [mcp.blocks] / [mcp.roles]). An MCP tier still goes only to its own "
-                       "client."));
-    ImGui::PopTextWrapPos();
+                       with_icon(Icon::Warning, tr("No AI connected yet")).c_str());
   }
   // What the agents would trip over with this selection (the health check of the tiers in use, ADR 0056).
   if (ai_scanned_once_ && !ai_health_.issues.empty()) {
@@ -1137,7 +1112,7 @@ void Ui::settings_ai_levels(const Model* m) {
   ImGui::Spacing();
 
   // Levels ([levels] or [mcp.levels])
-  ImGui::SeparatorText(tr("By level of the tree"));
+  ImGui::SeparatorText(tr("Levels"));
   int max_level = 2;
   std::map<int, std::vector<std::string>> at_level;
   if (m != nullptr && m->snap) {
@@ -1160,13 +1135,13 @@ void Ui::settings_ai_levels(const Model* m) {
       ImGui::SameLine();
       std::string what;
       if (lv == 0) {
-        what = tr("the project: orchestrator, architect of the top level");
+        what = tr("the whole project");
       } else {
         auto& names = at_level[lv];
         std::sort(names.begin(), names.end());
         names.erase(std::unique(names.begin(), names.end()), names.end());
         if (names.empty()) {
-          what = lv == 1 ? tr("top-level blocks") : tr("sub-blocks at this depth");
+          what = lv == 1 ? tr("top blocks") : tr("blocks at this depth");
         } else {
           std::vector<std::string> shown(names.begin(), names.begin() + static_cast<long>(std::min<std::size_t>(names.size(), 5)));
           what = core::join(shown, ", ") + (names.size() > 5 ? fmt::format(" +{}", names.size() - 5) : "");
@@ -1183,13 +1158,13 @@ void Ui::settings_ai_levels(const Model* m) {
     }
     ImGui::EndTable();
   }
-  if (max_level < 16 && ui::icon_button("add_lvl", Icon::Plus, tr("Show another deeper tree level"), false, tr("Add level"))) {
+  if (max_level < 16 && ui::icon_button("add_lvl", Icon::Plus, nullptr, false, tr("Add level"))) {
     ++ai_extra_levels_;
   }
   ImGui::Spacing();
 
   // Blocks ([blocks] or [mcp.blocks]) — with inline "+ Pin block" picker inside Settings!
-  ImGui::SeparatorText(tr("By block (with everything inside it)"));
+  ImGui::SeparatorText(tr("Blocks with everything inside"));
   if (!cfg_.block_tiers.empty() && ImGui::BeginTable("blocks", 3, ImGuiTableFlags_SizingStretchProp)) {
     ImGui::TableSetupColumn("b", ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableSetupColumn("c", ImGuiTableColumnFlags_WidthFixed, combo_w);
@@ -1214,11 +1189,11 @@ void Ui::settings_ai_levels(const Model* m) {
     }
     ImGui::EndTable();
   } else if (cfg_.block_tiers.empty()) {
-    ui::muted("%s", tr("No block has its own AI override yet."));
+    ui::muted("%s", tr("None"));
   }
   if (m != nullptr && m->snap && !m->snap->blocks.empty() && !cfg_.models.empty()) {
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 18);
-    if (ImGui::BeginCombo("##pin_block", tr("+ Assign AI to a block..."))) {
+    if (ImGui::BeginCombo("##pin_block", tr("Choose a block"))) {
       std::string def_tier = cfg_.models.begin()->first;
       for (const auto& b : m->snap->blocks) {
         if (cfg_.block_tiers.contains(b.id)) continue;
@@ -1230,7 +1205,7 @@ void Ui::settings_ai_levels(const Model* m) {
   ImGui::Spacing();
 
   // Roles ([roles] or [mcp.roles])
-  ImGui::SeparatorText(tr("By role (where nothing is pinned)"));
+  ImGui::SeparatorText(tr("Roles, for the rest"));
   if (ImGui::BeginTable("roles", 2, ImGuiTableFlags_SizingStretchProp)) {
     ImGui::TableSetupColumn("r", ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableSetupColumn("c", ImGuiTableColumnFlags_WidthFixed, combo_w);
@@ -1255,42 +1230,36 @@ void Ui::settings_ai_levels(const Model* m) {
 // --- Tab 3: MCP & Launch settings ---------------------------------------------------------------
 
 void Ui::settings_ai_mcp() {
-  ImGui::SeparatorText(tr("Agent routing mode"));
+  ImGui::SeparatorText(tr("Who answers the agents"));
   ImGui::PushTextWrapPos(0);
-  if (ImGui::RadioButton(tr("Per-tier: each level / block / role uses its own AI (API or MCP)"), !cfg_.mcp())) set_mode("api");
-  ui::muted("%s", tr("Recommended: lets you use API models, MCP clients, or mix both across different levels of the tree."));
+  if (ImGui::RadioButton(tr("The AI chosen for each level, block and role"), !cfg_.mcp())) set_mode("api");
   ImGui::Spacing();
-  if (ImGui::RadioButton(tr("Global MCP: send every agent turn through MCP"), cfg_.mcp())) set_mode("mcp");
-  ui::muted("%s", tr("All turns go to the connected MCP client using the [mcp.*] maps; nothing is billed via API keys."));
+  if (ImGui::RadioButton(tr("Always the MCP client"), cfg_.mcp())) set_mode("mcp");
   ImGui::PopTextWrapPos();
   ImGui::Spacing();
 
-  ImGui::SeparatorText(tr("MCP client policy"));
-  if (ImGui::RadioButton(tr("Any MCP client (Antigravity, Cursor, VS Code, Codex, Gemini CLI...)"), !cfg_.mcp_claude_only())) {
+  ImGui::SeparatorText(tr("MCP client"));
+  if (ImGui::RadioButton(tr("Any"), !cfg_.mcp_claude_only())) {
     set_mcp_client("any");
   }
-  if (ImGui::RadioButton(tr("Claude Code (subagents karkas-<tier>)"), cfg_.mcp_claude_only())) {
+  if (ImGui::RadioButton("Claude Code", cfg_.mcp_claude_only())) {
     set_mcp_client("claude");
   }
   if (cfg_.mcp_claude_only() &&
-      ui::icon_button("fit_mcp", Icon::Sliders, tr("Set the MCP models from the API ones: per level, role and block the Claude tier of the "
-                                                   "same strength (the weakest API tier → cheap, the strongest → strong)"),
+      ui::icon_button("fit_mcp", Icon::Sliders, tr("Claude of the same strength for each level, block and role"),
                       false, tr("Fit to the API models"))) {
     fit_mcp_models();
   }
   ImGui::Spacing();
 
-  ImGui::SeparatorText(tr("Headless auto-launch"));
-  ImGui::PushTextWrapPos(0);
-  ui::muted("%s", tr("Optional: Karkas can start a headless CLI session automatically whenever an MCP turn is waiting."));
-  ImGui::PopTextWrapPos();
+  ImGui::SeparatorText(tr("Start the client by itself"));
   const char* launch_modes[] = {"", "claude", "codex", "gemini", "custom"};
   const char* launch_labels[] = {
-      tr("Off (external MCP client serves turns)"),
-      tr("Claude Code (claude -p)"),
-      tr("Codex CLI (experimental)"),
-      tr("Gemini CLI (experimental)"),
-      tr("Custom command template"),
+      tr("No"),
+      "Claude Code",
+      tr("Codex (experimental)"),
+      tr("Gemini (experimental)"),
+      tr("Own command"),
   };
   int cur_l = 0;
   for (int i = 0; i < 5; ++i) {
@@ -1314,7 +1283,7 @@ void Ui::settings_ai_mcp() {
   }
   ImGui::Spacing();
 
-  ImGui::SeparatorText(tr("Manual MCP config (.mcp.json)"));
+  ImGui::SeparatorText(".mcp.json");
   std::string snip = llm::generic_mcp_snippet(root_);
   ui::copy_button("ai_copy_snip", snip);
   ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::col(theme::kEditorBg));

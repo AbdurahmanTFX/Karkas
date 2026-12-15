@@ -17,8 +17,8 @@ bool icon_button(const char* id, Icon icon, const char* tooltip = nullptr, bool 
 // text when the bar with all its texts would be wider than the panel (the text goes to the tooltip),
 // and an item that does not fit on the row starts a new row. `*full` keeps the width the bar needs with
 // its texts (measured when it was drawn with them).
-void tool_row_begin(float* full);
-void tool_row_end(float* full);
+void tool_row_begin(float* full, int compact = -1);  // compact: 0 with words, 1 icons only, -1 as it fits
+float tool_row_end(float* full, float small = 0);  // returns the width of the bar as icons (last known: `small`)
 // Before an item of the bar that is not an icon button (a separator, a text): a new row when it does
 // not fit on this one.
 void tool_fit(float width);
@@ -51,9 +51,14 @@ struct TextTab {
   int count = 0;
 };
 bool text_tabs(const char* id, const std::vector<TextTab>& tabs, int* sel);
+// A panel with nothing to show: an icon, one line and, when there is something to do about it, a button.
+// True when it is pressed.
+bool empty_state(Icon icon, const char* text, const char* button = nullptr);
+// Before BeginPopup of a button's menu: it opens under the last item, not over it (`right`: the right edges meet).
+void menu_under(bool right = false);
 // A field to search in: a magnifier, the text, the key that leads here while it is empty and not in use.
 // True when the text changed; Esc empties it.
-bool search_box(const char* id, std::string* text, const char* hint, const char* key, float width, bool focus = false);
+bool search_box(const char* id, std::string* text, const char* hint, const char* key, float width, bool focus = false, bool large = true);
 // A round button with an icon; `fill` 0: no background until the mouse is over it.
 bool round_button(const char* id, Icon icon, float diameter, ImU32 fill, ImU32 color, const char* tooltip = nullptr);
 // A soft light around a box (the focused input, the chosen block): `strength` 0..1.

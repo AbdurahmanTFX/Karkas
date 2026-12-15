@@ -293,9 +293,15 @@ void Ui::save_view(const Model& m, bool reset_sizes, const std::string& reset_on
 
 // Address bar like in a file manager: "project / group / group". A click on a part goes
 // there; a click on the empty space turns the bar into a text field for a typed path.
-void Ui::draw_address(const Model& m) {
+float Ui::address_width(const Model& m) const {
+  float w = ImGui::CalcTextSize((m.snap->project.empty() ? "root" : m.snap->project).c_str()).x + ImGui::GetStyle().FramePadding.x * 2;
+  for (const auto& part : core::split(req_.scope, '.')) w += ImGui::CalcTextSize((" / " + part).c_str()).x;
+  if (!path_error_.empty()) w += ImGui::CalcTextSize(path_error_.c_str()).x + ImGui::GetFontSize();
+  return w;
+}
+
+void Ui::draw_address(const Model& m, float w) {
   std::string project = m.snap->project.empty() ? "root" : m.snap->project;
-  float w = ImGui::GetContentRegionAvail().x;
   if (editing_path_) {
     ImGui::SetNextItemWidth(w);
     if (focus_path_) {
@@ -319,7 +325,7 @@ void Ui::draw_address(const Model& m) {
   bool bar_hovered = ImGui::IsItemHovered();
   auto* dl = ImGui::GetWindowDrawList();
   const auto& st = ImGui::GetStyle();
-  dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), ImGui::GetColorU32(bar_hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg),
+  dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), ImGui::GetColorU32(theme::col(theme::kInputBg, 0.8f * anim::on(ImGui::GetItemID(), bar_hovered, 0.12f))),
                     st.FrameRounding);
   std::vector<std::pair<std::string, std::string>> parts = {{project, ""}};  // label, scope
   std::string acc;
@@ -338,7 +344,7 @@ void Ui::draw_address(const Model& m) {
     bool hot = ImGui::IsMouseHoveringRect(a, b);
     bool last = i + 1 == parts.size();
     if (hot) dl->AddRectFilled(a, b, ImGui::GetColorU32(ImGuiCol_HeaderHovered), st.FrameRounding);
-    dl->AddText(ImVec2(x, ty), ImGui::GetColorU32(ImGuiCol_Text, last ? 1.0f : 0.8f), label.c_str());
+    dl->AddText(ImVec2(x, ty), ImGui::GetColorU32(theme::col(last || hot ? theme::kText : theme::kTextMuted)), label.c_str());
     if (hot && clicked) {
       enter(target);
       consumed = true;
@@ -350,7 +356,7 @@ void Ui::draw_address(const Model& m) {
       x += ImGui::CalcTextSize(sep).x;
     }
   }
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && !consumed) ImGui::SetTooltip("%s", tr("Click a part of the path to go there, or the empty space to type a path (Enter to go)."));
+  if (!path_error_.empty()) dl->AddText(ImVec2(x + ImGui::GetFontSize(), ty), ImGui::GetColorU32(theme::col(theme::kRed)), path_error_.c_str());
   if (clicked && !consumed) {
     std::string text = project;
     for (std::size_t i = 1; i < parts.size(); ++i) text += "/" + parts[i].first;
@@ -1389,7 +1395,8 @@ void Ui::draw_graph(const Model& m) {
       float base = f->FontSize;
       ImVec2 one = f->CalcTextSizeA(base, FLT_MAX, 0.0f, card.c_str());
       float k = std::min((inner_w + 2 * kPadX) * 0.86f / std::max(1.0f, one.x), (inner_h + 2 * kPadY) * 0.78f / std::max(1.0f, one.y));
-      k = std::max(k, 0.5f);
+      // ... but the names of one view about alike: no larger on screen than a title.
+      k = std::max(std::min(k, 1.35f * ImGui::GetFontSize() / (ImGui::GetCurrentWindow()->FontWindowScale * base * std::max(ed::GetCurrentZoom(), 0.05f))), 0.5f);
       ImVec2 ts(one.x * k, one.y * k);
       ImVec2 c(o.x + inner_w * 0.5f, o.y + inner_h * 0.5f);
       ImVec4 col = is_ghost ? theme::col(theme::kGreen) : ImVec4(1, 1, 1, 1);
@@ -1981,7 +1988,7 @@ void Ui::draw_graph(const Model& m) {
             bool hot = ImGui::IsItemHovered();
             if (hot) {
               ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
-              handle_tip = tr("Drag to move the bend; a double click removes it");
+              handle_tip = tr("Double click: remove the bend");
             }
             if (ImGui::IsItemActivated()) {
               if (ortho_.erase(key) > 0) ++bends_version_;  // moved by hand: a free line from now on
@@ -2143,7 +2150,7 @@ void Ui::draw_graph(const Model& m) {
       ok = ok && sb != nullptr && sb->kind != "group";
       if (!ok) {
         ed::Suspend();
-        ImGui::SetTooltip("%s", tr("A link starts in a note and goes to another note or topic"));
+        ImGui::SetTooltip("%s", tr("From a note to another note or a topic"));
         ed::Resume();
         ed::RejectNewItem(theme::col(theme::kRed), 2.0f);
       } else if (ed::AcceptNewItem(theme::col(theme::kGreen), 3.0f)) {
@@ -2163,7 +2170,7 @@ void Ui::draw_graph(const Model& m) {
       if (!ok) {
         bool block_to_block = pa.size() == 3 && pb.size() == 3 && pa[1].empty() && pb[1].empty();
         ed::Suspend();
-        ImGui::SetTooltip("%s", block_to_block ? tr("Drop it on a function of the other block to add a call")
+        ImGui::SetTooltip("%s", block_to_block ? tr("Drop it on a function")
                                                : tr("These two points cannot be linked"));
         ed::Resume();
       }
@@ -2273,19 +2280,19 @@ void Ui::draw_graph(const Model& m) {
     auto parts = core::split(pin_of[hp.Get()], ':', false);
     if (parts.size() == 3 && !ImGui::IsMouseDragging(0) && !menu_open && !card_units.contains(parts[0]) && locked) {
       if (parts[1].empty() && parts[2] == "in") {  // what the point is, not how to draw from it
-        ImGui::SetTooltip("%s", tr("In: links from blocks that call or use this one."));
+        ImGui::SetTooltip("%s", tr("Who uses it"));
       } else if (parts[1].empty() && parts[2] == "out") {
-        ImGui::SetTooltip("%s", tr("Out: what this block calls or uses."));
+        ImGui::SetTooltip("%s", tr("What it uses"));
       } else if (parts[2] == "fn") {
         ImGui::SetTooltip("%s", fmt::format(fmt::runtime(tr("Function {}()")), parts[1]).c_str());
       }
     } else if (parts.size() == 3 && !ImGui::IsMouseDragging(0) && !menu_open && !card_units.contains(parts[0])) {
       if (parts[1].empty() && parts[2] == "in") {
-        ImGui::SetTooltip("%s", tr("In: links from blocks that call or use this one. Drop a data output here to add an input."));
+        ImGui::SetTooltip("%s", tr("Who uses it"));
       } else if (parts[1].empty() && parts[2] == "out") {
-        ImGui::SetTooltip("%s", tr("Out: what this block calls or uses. Drag from here to a function of another block to add a call."));
+        ImGui::SetTooltip("%s", tr("What it uses"));
       } else if (parts[2] == "fn") {
-        ImGui::SetTooltip("%s", fmt::format(fmt::runtime(tr("Function {}(): drop a block's out point here to add a call")), parts[1]).c_str());
+        ImGui::SetTooltip("%s", fmt::format(fmt::runtime(tr("Function {}()")), parts[1]).c_str());
       }
     }
   }
@@ -2533,7 +2540,7 @@ void Ui::draw_graph(const Model& m) {
   g_prof.mark(7);
   if (locked && locked_press_ && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {  // a block or a point dragged in vain
     ImGui::SetMouseCursor(ImGuiMouseCursor_NotAllowed);
-    ImGui::SetTooltip("%s", with_icon(Icon::Lock, tr("The schema is locked: blocks stay and lines are not drawn (Ctrl+L frees it)")).c_str());
+    ImGui::SetTooltip("%s", with_icon(Icon::Lock, tr("The schema is locked (Ctrl+L)")).c_str());
   }
   // The highlight is cleared only by a plain left click on the background. The editor reports
   // a background "click" on the release of any button, also after a drag, and only in End():
@@ -3062,23 +3069,20 @@ void Ui::draw_dialogs(const Model& m) {
       }
     } else if (dialog_ == "pin") {  // a standing instruction for the agents of the block (docs/adr/0059)
       heading(Icon::Pin, fmt::format(fmt::runtime(tr("Pin an instruction to {}")), target_));
-      ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28);
-      ui::muted("%s", tr("Every agent working in this block reads it, at every step, until you unpin it."));
-      ImGui::PopTextWrapPos();
       field(tr("instruction"));
       if (ImGui::IsWindowAppearing()) {
         pin_dialog_msg_.clear();
         ImGui::SetKeyboardFocusHere();
       }
       ImGui::SetNextItemWidth(-1);
-      go |= ImGui::InputTextWithHint("##pin_text", tr("for example: models only through the MeshForge API, never generated in code"),
+      go |= ImGui::InputTextWithHint("##pin_text", tr("models only through the MeshForge API"),
                                      &pin_dialog_text_, ImGuiInputTextFlags_EnterReturnsTrue);
       if (pin_dialog_group_) ImGui::Checkbox(tr("also for the blocks inside"), &pin_dialog_nested_);
       field(tr("until (optional)"));
       ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8);
       ImGui::InputTextWithHint("##pin_until", tr("until T-NNNN"), &pin_dialog_until_);
       if (const int n = pin_count(target_); n > 0) {
-        ui::muted("%s", fmt::format(fmt::runtime(tr("This block has {} pins already: the inspector shows them (PINNED).")), n).c_str());
+        ui::muted("%s", fmt::format(fmt::runtime(tr("Pinned already: {}")), n).c_str());
       }
       if (!pin_dialog_msg_.empty()) ImGui::TextColored(theme::col(theme::kRed), "%s", pin_dialog_msg_.c_str());
       ImGui::Spacing();

@@ -790,8 +790,8 @@ void Worker::paste_image(const std::string& note_file) {
                                  : std::vector<std::string>{"xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"},
                          3000);
     if (!types.started) {
-      message_ = wayland ? tr("cannot read the clipboard: wl-paste (wl-clipboard) is not installed")
-                         : tr("cannot read the clipboard: xclip is not installed");
+      message_ = wayland ? tr("install wl-clipboard to paste")
+                         : tr("install xclip to paste");
       return;
     }
     auto lines = core::split(types.out, '\n');

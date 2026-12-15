@@ -22,6 +22,7 @@ namespace {
 struct Row {
   bool on = false;
   bool compact = false;  // icons only
+  bool wrapped = false;  // it took a second row
   float start = 0;       // the left edge of the bar
   float limit = 0;       // the right edge of the panel's content
   float needed = 0;      // the width of the bar on one row with its texts
@@ -29,24 +30,30 @@ struct Row {
 
 }  // namespace
 
-void tool_row_begin(float* full) {
+void tool_row_begin(float* full, int compact) {
   g_row.on = true;
   g_row.start = ImGui::GetCursorScreenPos().x;
   g_row.limit = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
-  g_row.compact = *full > g_row.limit - g_row.start + 0.5f;
+  g_row.compact = compact < 0 ? *full > g_row.limit - g_row.start + 0.5f : compact == 1;
   g_row.needed = 0;
+  g_row.wrapped = false;
 }
 
-void tool_row_end(float* full) {
-  if (!g_row.compact) *full = g_row.needed;
+float tool_row_end(float* full, float small) {
+  const float w = g_row.wrapped ? g_row.needed : ImGui::GetItemRectMax().x - g_row.start;
+  if (!g_row.compact) *full = w;
   g_row.on = false;
+  return g_row.compact ? w : small;
 }
 
 void tool_fit(float width) {
   if (!g_row.on) return;
   g_row.needed += width + ImGui::GetStyle().ItemSpacing.x;
   float x = ImGui::GetCursorScreenPos().x;
-  if (x > g_row.start + 1 && x + width > g_row.limit) ImGui::NewLine();
+  if (x > g_row.start + 1 && x + width > g_row.limit) {
+    ImGui::NewLine();
+    g_row.wrapped = true;
+  }
 }
 
 bool tool_compact() { return g_row.on && g_row.compact; }
@@ -280,10 +287,45 @@ bool text_tabs(const char* id, const std::vector<TextTab>& tabs, int* sel) {
   return changed;
 }
 
-bool search_box(const char* id, std::string* text, const char* hint, const char* key, float width, bool focus) {
+void menu_under(bool right) {
+  const ImVec2 a = ImGui::GetItemRectMin();
+  const ImVec2 b = ImGui::GetItemRectMax();
+  ImGui::SetNextWindowPos(ImVec2(right ? b.x : a.x, b.y + 4), ImGuiCond_Appearing, ImVec2(right ? 1.0f : 0.0f, 0.0f));
+}
+
+bool empty_state(Icon icon_id, const char* text, const char* button) {
+  const float fs = ImGui::GetFontSize();
+  const ImVec2 o = ImGui::GetCursorScreenPos();
+  const ImVec2 room = ImGui::GetContentRegionAvail();
+  const float is = std::round(fs * 1.9f);
+  const float bh = button != nullptr ? ImGui::GetFrameHeight() + fs * 0.9f : 0.0f;
+  const float h = is + fs * 1.6f + bh;
+  const float x = o.x + room.x * 0.5f;
+  float y = o.y + std::max(0.0f, std::round((room.y - h) * 0.45f));
+  auto* dl = ImGui::GetWindowDrawList();
+  ImFont* big = theme::icon_font_huge();
+  const float iw = big->CalcTextSizeA(is, FLT_MAX, 0.0f, icon(icon_id)).x;
+  dl->AddText(big, is, ImVec2(std::round(x - iw * 0.5f), y), ImGui::GetColorU32(theme::col(theme::kTextFaint)), icon(icon_id));
+  y += is + fs * 0.6f;
+  const std::string shown = ellipsize(text, room.x);
+  dl->AddText(ImVec2(std::round(x - ImGui::CalcTextSize(shown.c_str()).x * 0.5f), y), ImGui::GetColorU32(theme::col(theme::kTextMuted)), shown.c_str());
+  y += fs;
+  bool pressed = false;
+  if (button != nullptr) {
+    const float bw = ImGui::CalcTextSize(button).x + ImGui::GetStyle().FramePadding.x * 2 + fs;
+    ImGui::SetCursorScreenPos(ImVec2(std::round(x - bw * 0.5f), y + fs * 0.9f));
+    pressed = ImGui::Button(button, ImVec2(bw, 0));
+  } else {
+    ImGui::SetCursorScreenPos(ImVec2(o.x, y));
+    ImGui::Dummy(ImVec2(1, 1));
+  }
+  return pressed;
+}
+
+bool search_box(const char* id, std::string* text, const char* hint, const char* key, float width, bool focus, bool large) {
   const float fs = ImGui::GetFontSize();
   const ImVec2 a = ImGui::GetCursorScreenPos();
-  const ImVec2 pad(std::round(fs * 2.5f), std::round(fs * 0.8f));
+  const ImVec2 pad(std::round(fs * (large ? 2.5f : 2.1f)), std::round(fs * (large ? 0.8f : 0.45f)));
   const ImVec2 b(a.x + width, a.y + fs + pad.y * 2);
   auto* dl = ImGui::GetWindowDrawList();
   const float on = anim::on(ImGui::GetID((std::string(id) + "_on").c_str()), ImGui::GetActiveID() == ImGui::GetID(id), 0.18f);
@@ -297,7 +339,7 @@ bool search_box(const char* id, std::string* text, const char* hint, const char*
   ImGui::PopStyleColor();
   ImGui::PopStyleVar(2);
   const ImU32 ic = ImGui::GetColorU32(theme::col(theme::mix(theme::kTextMuted, theme::kAccentSoft, on)));
-  dl->AddText(ImVec2(a.x + fs * 0.9f, a.y + pad.y), ic, icon(Icon::Search));
+  dl->AddText(ImVec2(a.x + fs * (large ? 0.9f : 0.6f), a.y + pad.y), ic, icon(Icon::Search));
   if (key != nullptr && text->empty() && on < 0.5f) keycap(dl, ImVec2(b.x - fs * 0.7f, (a.y + b.y) * 0.5f), key);
   return changed;
 }

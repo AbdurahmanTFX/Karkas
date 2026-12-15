@@ -13,6 +13,7 @@
 #include <map>
 #include <set>
 
+#include "anim.hpp"
 #include "i18n.hpp"
 #include "icons.hpp"
 #include "kk/core/paths.hpp"
@@ -43,7 +44,7 @@ void stretch_column(const char* label, float weight) { ImGui::TableSetupColumn(l
 void remove_column() { ImGui::TableSetupColumn("##rm", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight() * 1.2f); }
 
 bool remove_button(const std::string& id) {
-  return ui::icon_button(("rm" + id).c_str(), Icon::Close, tr("Remove from this list (the files and logs are kept)"));
+  return ui::icon_button(("rm" + id).c_str(), Icon::Close, tr("Remove from this list"));
 }
 
 std::string elapsed(std::int64_t since) {
@@ -66,42 +67,17 @@ void Ui::interrupt_process(int pid) {
 void Ui::panel_actions(const char* key, int shown, int hidden, const std::function<void()>& clear_all,
                        const std::function<void()>& restore) {
   if (shown <= 0 && hidden <= 0) return;  // no buttons: what follows starts on a line of its own
-  std::string clear_label = with_icon(Icon::Trash, tr("Clear list"));
-  std::string restore_label = with_icon(Icon::Undo, fmt::format(fmt::runtime(tr("Restore ({})")), hidden));
-  auto bw = [](const std::string& l) { return ImGui::CalcTextSize(l.c_str()).x + 16 + 6; };
-  float w = (shown > 0 ? bw(clear_label) : 0) + (hidden > 0 ? bw(restore_label) : 0);
+  // Only the view is cleared, and it can be brought back: nothing to ask about.
+  const std::string back = fmt::format(fmt::runtime(tr("Restore ({})")), hidden);
+  const float w = (shown > 0 ? ui::icon_button_width(Icon::Trash, nullptr) : 0) + (hidden > 0 ? ui::icon_button_width(Icon::Undo, back.c_str()) + 6 : 0);
   // At the right end of the line, or on a line of their own when the text before them reaches that far.
   const float used = ImGui::GetItemRectMax().x - ImGui::GetCursorScreenPos().x + ImGui::GetCursorPosX();
   if (const float at = ImGui::GetContentRegionMax().x - w; at >= used + 12) ImGui::SameLine(at);
-  std::string popup = std::string("confirm_") + key;
-  if (shown > 0) {
-    if (ui::icon_button((std::string("clear_") + key).c_str(), Icon::Trash, tr("Remove every row of this panel from the view"), false,
-                        tr("Clear list"))) {
-      ImGui::OpenPopup(popup.c_str());
-    }
-    if (hidden > 0) ImGui::SameLine(0, 6);
+  if (hidden > 0) {
+    if (ui::icon_button((std::string("restore_") + key).c_str(), Icon::Undo, nullptr, false, back.c_str())) restore();
+    if (shown > 0) ImGui::SameLine(0, 6);
   }
-  if (hidden > 0 && ui::icon_button((std::string("restore_") + key).c_str(), Icon::Undo, tr("Show the cleared rows again"), false,
-                                    fmt::format(fmt::runtime(tr("Restore ({})")), hidden).c_str())) {
-    restore();
-  }
-  if (ImGui::BeginPopup(popup.c_str())) {
-    ImGui::Text(tr("Remove %d rows from this panel?"), shown);
-    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26);
-    ui::muted("%s", tr("Only the view is cleared: tickets, run journals, test results and karkas.log stay; new "
-                       "activity shows again, Restore brings everything back."));
-    ImGui::PopTextWrapPos();
-    ImGui::Spacing();
-    ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));
-    if (ImGui::Button(tr("Clear list"))) {
-      clear_all();
-      ImGui::CloseCurrentPopup();
-    }
-    ImGui::PopStyleColor();
-    ImGui::SameLine();
-    if (ImGui::Button(tr("Cancel"))) ImGui::CloseCurrentPopup();
-    ImGui::EndPopup();
-  }
+  if (shown > 0 && ui::icon_button((std::string("clear_") + key).c_str(), Icon::Trash, tr("Clear the list"))) clear_all();
 }
 
 void Ui::draw_bottom(const Model& m) {
@@ -114,8 +90,8 @@ void Ui::draw_bottom(const Model& m) {
   std::size_t tickets = 0;
   for (const auto& t : m.snap->tickets) tickets += cleared_.hides(t) ? 0 : 1;
   // Notes (ADR 0038): broken [[links]] are their problems; no tickets, builds or runs.
-  const char* drift_name = notes_ ? tr("Problems") : tr("Drift");
-  std::string drift_label = m.snap->drift.empty() ? std::string(drift_name) : fmt::format("{} {}·{}", drift_name, errors, warnings);
+  std::string drift_label = tr("Problems");
+  if (errors + warnings > 0) drift_label += fmt::format(" {}", errors + warnings);
   struct Tab {
     Tile tile;
     const char* key;
@@ -124,9 +100,9 @@ void Ui::draw_bottom(const Model& m) {
     void (Ui::*body)(const Model&);
   };
   std::string run_label = tr("Run");
-  if (run_ && run_->busy()) run_label += run_->phase() == RunPhase::Building ? std::string(" · ") + tr("building") : std::string(" ●");
+  if (run_ && run_->busy()) run_label += run_->phase() == RunPhase::Building ? std::string(" ●") : std::string(" ●");
   const std::array<Tab, 6> tabs = {{
-      {Tile::Tickets, "tickets", Icon::Ticket, fmt::format("{} {}", tr("Tickets"), tickets), &Ui::bottom_tickets},
+      {Tile::Tickets, "tickets", Icon::Ticket, tickets == 0 ? std::string(tr("Tickets")) : fmt::format("{} {}", tr("Tickets"), tickets), &Ui::bottom_tickets},
       {Tile::Agents, "agents", Icon::Agent, m.active.empty() ? std::string(tr("Agents")) : fmt::format("{} {}", tr("Agents"), m.active.size()),
        &Ui::bottom_agents},
       {Tile::Build, "build", Icon::Hammer, tr("Build & tests"), &Ui::bottom_tests},
@@ -183,6 +159,23 @@ void Ui::draw_bottom(const Model& m) {
     if (!open) set_tab_visible(tab.key, false);  // closed by its tab: the Windows menu shows it again
   }
   if (!keep_select) bottom_select_.clear();
+  // The line under the chosen tab glides to it.
+  std::set<const ImGuiDockNode*> rows;
+  for (const auto& tab : tabs) {
+    const ImGuiDockNode* node = row_of(tab);
+    if (node == nullptr || node->TabBar == nullptr || node->HostWindow == nullptr || node->IsNoTabBar() || !rows.insert(node).second) continue;
+    const ImGuiTabBar* bar = node->TabBar;
+    for (const ImGuiTabItem& t : bar->Tabs) {
+      if (t.ID != bar->VisibleTabId || t.Width <= 0) continue;
+      const ImGuiID id = ImHashStr("underline", 0, node->ID);
+      const float l = anim::to(id, t.Offset - bar->ScrollingAnim, 0.18f);
+      const float r = anim::to(id + 1, t.Offset - bar->ScrollingAnim + t.Width, 0.18f);
+      auto* dl = node->HostWindow->DrawList;
+      dl->PushClipRect(bar->BarRect.Min, bar->BarRect.Max);
+      dl->AddRectFilled(ImVec2(bar->BarRect.Min.x + l + 8, bar->BarRect.Max.y - 2), ImVec2(bar->BarRect.Min.x + r - 8, bar->BarRect.Max.y), theme::kAccentSoft, 1.0f);
+      dl->PopClipRect();
+    }
+  }
 }
 
 // --- tickets ---------------------------------------------------------------------------------
@@ -225,10 +218,14 @@ void Ui::bottom_tickets(const Model& m) {
     if (!r.ticket.empty()) ticket_cost[r.ticket] += r.cost_usd;
   }
   for (const auto* t : rows) cost_total += ticket_cost[t->id];
-  ui::muted("%s", fmt::format(fmt::runtime(tr("{} tickets · ${:.4f}")), rows.size(), cost_total).c_str());
+  if (rows.empty() && hidden == 0) {
+    if (ui::empty_state(Icon::Ticket, tr("No tickets yet"), tr("Give a task")) && chat_) show_chat_ = chat_focus_ = chat_window_focus_ = true;
+    return;
+  }
+  ui::muted("%s", fmt::format(fmt::runtime(tr("Tickets: {}, ${:.4f}")), rows.size(), cost_total).c_str());
   if (ready_count_ > 0) {
     ImGui::SameLine();
-    if (ui::icon_button("run_ready", Icon::Play, tr("Run the ready tickets: the ones that share no block at the same time (karkas ticket run-ready)"), false,
+    if (ui::icon_button("run_ready", Icon::Play, nullptr, false,
                         fmt::format(fmt::runtime(tr("Run ready ({})")), ready_count_).c_str())) {
       chat_command_now("/ticket run-ready");
     }
@@ -244,11 +241,7 @@ void Ui::bottom_tickets(const Model& m) {
         cleared_.restore_tickets();
         cleared_changed();
       });
-  if (rows.empty()) {
-    ui::muted("%s", hidden > 0 ? tr("the list is cleared; new tickets show here")
-                               : tr("no tickets yet: write to the orchestrator (chat), or karkas task / karkas debug"));
-    return;
-  }
+  if (rows.empty()) return;
   // The list and the selected ticket side by side; the splitter between them is dragged.
   float avail_w = ImGui::GetContentRegionAvail().x;
   float avail_h = ImGui::GetContentRegionAvail().y;
@@ -380,13 +373,13 @@ void Ui::bottom_tickets(const Model& m) {
     if (t->id == req_.ticket) cur = t;
   }
   if (m.ticket_text.empty() || cur == nullptr) {
-    ui::muted("%s", tr("(select a ticket)"));
+    ui::muted("%s", tr("Choose a ticket"));
   } else {
     // Actions first (always in reach), then id, kind, status, the title and the ticket.
     bool editing = ticket_edit_id_ == cur->id;
     ui::copy_button("tcopy", m.ticket_text);
     ImGui::SameLine(0, 4);
-    if (!editing && ui::icon_button("tedit", Icon::Pencil, tr("Edit the ticket by hand: the task or symptom, facts, status, trail (checked before it is written)"),
+    if (!editing && ui::icon_button("tedit", Icon::Pencil, nullptr,
                                     false, tr("Edit"))) {
       ticket_edit_id_ = cur->id;
       ticket_edit_buf_ = m.ticket_text;
@@ -396,12 +389,12 @@ void Ui::bottom_tickets(const Model& m) {
     }
     if (cur->status != "closed" && chat_) {
       ImGui::SameLine(0, 4);
-      if (ui::icon_button("trun", Icon::Play, tr("Run the ticket again (karkas ticket run)"), false, tr("Run again"))) {
+      if (ui::icon_button("trun", Icon::Play, nullptr, false, tr("Run again"))) {
         show_chat_ = true;
         chat_->send(ChatMode::Task, "/ticket run " + cur->id);
       }
       ImGui::SameLine(0, 4);
-      if (ui::icon_button("tclose", Icon::Check, tr("Close the ticket by hand (karkas ticket close)"), false, tr("Close ticket"))) {
+      if (ui::icon_button("tclose", Icon::Check, nullptr, false, tr("Close ticket"))) {
         chat_->send(ChatMode::Task, "/ticket close " + cur->id);
       }
     }
@@ -443,8 +436,6 @@ void Ui::ticket_editor(const Model& m, const std::string& id) {
   }
   ImGui::PopStyleColor();
   ImGui::EndDisabled();
-  ImGui::SetItemTooltip("%s", tr("The agents read the ticket as it is written here at their next run. Its id stays; a ticket an agent works on "
-                                 "cannot be saved (stop it first)."));
   ImGui::SameLine();
   if (ImGui::Button(tr("Cancel"))) {
     ticket_edit_id_.clear();
@@ -469,7 +460,10 @@ void Ui::ticket_editor(const Model& m, const std::string& id) {
 
 void Ui::bottom_agents(const Model& m) {
   std::set<int> live;
-  if (m.active.empty()) ui::muted("%s", tr("no agent is working now"));
+  if (m.active.empty() && m.runs.empty()) {
+    (void)ui::empty_state(Icon::Agent, tr("No agent has run yet"));
+    return;
+  }
   for (std::size_t i = 0; i < m.active.size(); ++i) {
     const auto& a = m.active[i];
     live.insert(a.pid);
@@ -482,16 +476,14 @@ void Ui::bottom_agents(const Model& m) {
       open_live(a.journal.filename().string());
     }
     ui::hand_on_hover();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Watch every step of this agent"));
     ImGui::SameLine();
     ui::muted("%s", fmt::format("{} · {}", when(a.started), elapsed(a.started)).c_str());
     ImGui::SameLine(0, 16);
-    if (ui::icon_button("watch", Icon::Eye, tr("Watch every step of this agent"), false, tr("Watch"))) open_live(a.journal.filename().string());
+    if (ui::icon_button("watch", Icon::Eye, nullptr, false, tr("Watch"))) open_live(a.journal.filename().string());
     ImGui::SameLine(0, 6);
     if (a.stopping) {
-      ImGui::TextColored(theme::col(theme::kYellow), "%s", tr("stopping after the current step..."));
-    } else if (ui::icon_button("stop", Icon::Stop, tr("Stop this agent: it ends after its current step, its journal is finished, "
-                                                       "the ticket stays open"),
+      ImGui::TextColored(theme::col(theme::kYellow), "%s", tr("stopping..."));
+    } else if (ui::icon_button("stop", Icon::Stop, tr("After its current step"),
                                false, tr("Stop"))) {
       w_.stop_run(a.journal);
     }
@@ -499,12 +491,12 @@ void Ui::bottom_agents(const Model& m) {
       ImGui::SameLine(0, 6);
       auto it = interrupted_.find(a.pid);
       if (it == interrupted_.end()) {
-        if (ui::icon_button("int", Icon::Stop, fmt::format(fmt::runtime(tr("Stop the whole command (pid {}) like Ctrl+C: all its agents")), a.pid).c_str(),
+        if (ui::icon_button("int", Icon::Stop, fmt::format(fmt::runtime(tr("All agents of the command {}")), a.pid).c_str(),
                             false, tr("Stop command"))) {
           interrupt_process(a.pid);
         }
       } else if (ImGui::GetTime() - it->second > kKillAfterS) {
-        if (ui::icon_button("kill", Icon::Error, tr("The command does not stop: end it at once (SIGKILL); its current step is lost"), false,
+        if (ui::icon_button("kill", Icon::Error, tr("At once, the current step is lost"), false,
                             tr("Kill"))) {
           core::pid_kill(a.pid);
         }
@@ -515,8 +507,10 @@ void Ui::bottom_agents(const Model& m) {
     ImGui::PopID();
   }
   std::erase_if(interrupted_, [&](const auto& kv) { return !live.contains(kv.first); });
-  ImGui::Spacing();
-  ImGui::Separator();
+  if (!m.active.empty()) {
+    ImGui::Spacing();
+    ImGui::Separator();
+  }
   std::vector<const index::RunRow*> rows;
   int hidden = 0;
   for (auto it = m.runs.rbegin(); it != m.runs.rend(); ++it) {
@@ -528,7 +522,7 @@ void Ui::bottom_agents(const Model& m) {
   }
   double runs_cost = 0;
   for (const auto* r : rows) runs_cost += r->cost_usd;
-  ui::muted("%s", fmt::format(fmt::runtime(tr("recent runs: {} · ${:.4f}")), rows.size(), runs_cost).c_str());
+  ui::muted("%s", fmt::format(fmt::runtime(tr("Runs: {}, ${:.4f}")), rows.size(), runs_cost).c_str());
   panel_actions(
       "runs", static_cast<int>(rows.size()), hidden,
       [&] {
@@ -587,7 +581,11 @@ void Ui::bottom_tests(const Model& m) {
       rows.push_back(&t);
     }
   }
-  ui::muted("%s", fmt::format(fmt::runtime(tr("{} blocks with test results")), rows.size()).c_str());
+  if (rows.empty() && hidden == 0) {
+    if (ui::empty_state(Icon::Flask, tr("The tests have not been run"), tr("Run the tests"))) chat_command_now("/test");
+    return;
+  }
+  ui::muted("%s", fmt::format(fmt::runtime(tr("Blocks: {}")), rows.size()).c_str());
   panel_actions(
       "tests", static_cast<int>(rows.size()), hidden,
       [&] {
@@ -598,10 +596,7 @@ void Ui::bottom_tests(const Model& m) {
         cleared_.restore_tests();
         cleared_changed();
       });
-  if (rows.empty()) {
-    ui::muted("%s", hidden > 0 ? tr("the list is cleared; the next test run shows here") : tr("no test results yet: karkas test"));
-    return;
-  }
+  if (rows.empty()) return;
   if (ImGui::BeginTable("tests", 7, table_flags())) {
     ImGui::TableSetupScrollFreeze(0, 1);
     for (const auto& [h, w] : {std::pair{"block", 1.6f}, {"time", 1.0f}, {"contract", 0.8f}, {"unit", 0.8f}, {"integration", 0.9f}, {"failures", 2.4f}}) {
@@ -659,12 +654,13 @@ void Ui::bottom_costs(const Model& m) {
     by_model[r.model] += r.cost_usd;
     if (!r.ticket.empty()) by_ticket[r.ticket] += r.cost_usd;
   }
+  if (n == 0 && hidden == 0) {
+    (void)ui::empty_state(Icon::Coins, tr("Nothing spent yet"));
+    return;
+  }
   double share = in + cr + cw > 0 ? 100.0 * static_cast<double>(cr) / static_cast<double>(in + cr + cw) : 0.0;
   ImGui::AlignTextToFramePadding();
-  ImGui::Text(tr("total $%.4f · %zu runs · cache read share %.1f%%"), total, n, share);
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && hidden > 0) {
-    ImGui::SetTooltip("%s", tr("Cleared runs are not counted here; karkas cost still counts every run."));
-  }
+  ImGui::Text(tr("$%.4f, runs: %zu, from the cache: %.1f%%"), total, n, share);
   panel_actions(
       "costs", static_cast<int>(n), hidden,
       [&] {
@@ -696,7 +692,7 @@ void Ui::bottom_costs(const Model& m) {
 void Ui::bottom_drift(const Model& m) {
   // Drift is the state of the code now (recomputed on every change): it cannot be cleared,
   // only fixed.
-  if (m.snap->drift.empty()) ui::muted("%s", (notes_ ? tr("no problems") : tr("no drift")));
+  if (m.snap->drift.empty()) (void)ui::empty_state(Icon::CheckCircle, notes_ ? tr("Every link leads somewhere") : tr("The schema and the code agree"));
   for (std::size_t i = 0; i < m.snap->drift.size(); ++i) {
     const auto& d = m.snap->drift[i];
     bool err = d.severity == "E";

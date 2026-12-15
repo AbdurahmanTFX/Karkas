@@ -122,23 +122,23 @@ std::string Ui::run_status_text() const {
       return run_->stopping() ? std::string(tr("Stopping...")) : fmt::format(fmt::runtime(tr("Building... {}")), t);
     case RunPhase::Running:
       return run_->stopping() ? std::string(tr("Stopping..."))
-                              : fmt::format(fmt::runtime(tr("Running: {} · {}")), run_->program(), t);
+                              : fmt::format(fmt::runtime(tr("Running: {}, {}")), run_->program(), t);
     case RunPhase::Idle:
       break;
   }
   auto e = run_->last_end();
-  if (!e.ended) return tr("Not run yet: F5 builds the project and runs its program");
-  if (e.nothing_to_run) return tr("Nothing to run: name the program below");
-  if (e.build_failed) return fmt::format(fmt::runtime(tr("Build failed · {}")), t);
-  if (e.stopped) return fmt::format(fmt::runtime(tr("Stopped · {}")), t);
-  if (e.signal != 0) return fmt::format(fmt::runtime(tr("Ended by signal {} · {}")), e.signal, t);
-  return fmt::format(fmt::runtime(tr("Finished with exit code {} · {}")), e.exit_code, t);
+  if (!e.ended) return tr("Not run yet");
+  if (e.nothing_to_run) return tr("Name the program to run");
+  if (e.build_failed) return fmt::format(fmt::runtime(tr("Build failed, {}")), t);
+  if (e.stopped) return fmt::format(fmt::runtime(tr("Stopped, {}")), t);
+  if (e.signal != 0) return fmt::format(fmt::runtime(tr("Ended by signal {}, {}")), e.signal, t);
+  return fmt::format(fmt::runtime(tr("Exit code {}, {}")), e.exit_code, t);
 }
 
 // --- menu bar and status bar -------------------------------------------------------------------
 
 void Ui::run_menu(const Model* m) {
-  if (notes_ || !ImGui::BeginMenu(tr("Run"))) return;
+  if (notes_ || !ImGui::BeginMenu(with_icon(Icon::Play, tr("Run")).c_str())) return;
   bool can = m != nullptr && run_ != nullptr;
   bool busy = can && run_->busy();
   if (ImGui::MenuItem(with_icon(Icon::Play, busy ? tr("Build and run again") : tr("Build and run")).c_str(), "F5", false, can)) start_run(true);
@@ -159,7 +159,7 @@ void Ui::run_menu(const Model* m) {
   // Agents on the whole project, through the chat (their output shows there).
   ImGui::Separator();
   if (ImGui::MenuItem(with_icon(Icon::Ticket, tr("Run the ready tickets")).c_str())) chat_command_now("/ticket run-ready");
-  if (ImGui::MenuItem(with_icon(Icon::Agent, tr("Make an imported schema meaningful (adapt, estimate first)")).c_str())) {
+  if (ImGui::MenuItem(with_icon(Icon::Agent, tr("Improve the imported schema (estimate first)")).c_str())) {
     chat_command_now("/adapt all --dry-run");
   }
   // Karkas Hub (docs/adr/0066): only with a Hub address (a test Hub: karkas login --hub <url>).
@@ -170,50 +170,43 @@ void Ui::run_menu(const Model* m) {
   ImGui::EndMenu();
 }
 
-void Ui::draw_run_buttons(const Model* m) {
-  if (m == nullptr || !run_ || notes_) return;
+float Ui::draw_run_buttons(const Model* m, float right, float y) {
+  if (m == nullptr || !run_ || notes_) return right;
   if (!run_info_asked_) {
     run_info_asked_ = true;
     w_.refresh_run();
   }
-  bool busy = run_->busy();
-  // At the right end of the menu bar: the program, then the triangle and the square.
-  const auto& info = m->run;
-  std::string label = !info.known ? "" : info.error.empty() ? info.shown : std::string(tr("no program to run"));
-  float h = ImGui::GetFrameHeight();
-  float label_w = label.empty() ? 0.0f : std::min(ImGui::CalcTextSize(label.c_str()).x, ImGui::GetFontSize() * 16.0f);
-  float right = label_w + h * 2.0f + ImGui::GetStyle().ItemSpacing.x * 3.0f + 8.0f;
-  float x = ImGui::GetWindowWidth() - right;
-  if (x <= ImGui::GetCursorPosX()) return;  // no room left on a narrow window
-  // Centered in the height of the menu bar (its frame padding is larger than the buttons').
-  const float y = std::max(0.0f, std::round((ImGui::GetWindowHeight() - h) * 0.5f));
-  ImGui::SetCursorPos(ImVec2(x, y));
-  if (!label.empty()) {
-    auto shown = ui::ellipsize(label, label_w);
-    ImVec2 p = ImGui::GetCursorScreenPos();
-    ImGui::InvisibleButton("##run_program", ImVec2(label_w, h));
-    bool hot = ImGui::IsItemHovered();
-    ImGui::GetWindowDrawList()->AddText(ImVec2(p.x, p.y + (h - ImGui::GetTextLineHeight()) * 0.5f),
-                                        ImGui::GetColorU32(info.error.empty() ? (hot ? theme::col(theme::kText) : theme::col(theme::kTextMuted)) : theme::col(theme::kOrange)),
-                                        shown.c_str());
-    if (hot) {
-      ImGui::SetTooltip("%s", info.error.empty() ? fmt::format(fmt::runtime(tr("Runs: {}. Click: the Run tab")), info.shown).c_str()
-                                                 : info.error.c_str());
-      ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    }
-    if (ImGui::IsItemClicked()) show_run_tab();
-    ImGui::SameLine();
-    ImGui::SetCursorPosY(y);
-  }
+  const bool busy = run_->busy();
+  const float h = ImGui::GetFrameHeight();
+  const float gap = 4;
   ImGui::PushID("run_buttons");
+  if (busy) {  // there is something to stop
+    right -= h;
+    ImGui::SetCursorScreenPos(ImVec2(right, y));
+    if (glyph_button("##stop", Glyph::Stop, kStopRed, true, tr("Stop (Shift+F5)"))) {
+      run_restart_ = false;
+      run_->stop();
+    }
+    right -= gap;
+  }
+  right -= h;
+  ImGui::SetCursorScreenPos(ImVec2(right, y));
   if (glyph_button("##run", Glyph::Play, kRunGreen, true, busy ? tr("Build and run again (F5)") : tr("Build and run (F5)"))) start_run(true);
-  ImGui::SameLine();
-  ImGui::SetCursorPosY(y);
-  if (glyph_button("##stop", Glyph::Stop, kStopRed, busy, tr("Stop (Shift+F5)"))) {
-    run_restart_ = false;
-    run_->stop();
+  // The program, when the window has room for its name.
+  const auto& info = m->run;
+  if (info.known && info.error.empty() && !info.shown.empty() && ImGui::GetWindowWidth() > ImGui::GetFontSize() * 70) {
+    const std::string shown = ui::ellipsize(info.shown, ImGui::GetFontSize() * 14);
+    const float w = ImGui::CalcTextSize(shown.c_str()).x;
+    right -= w + gap * 2;
+    ImGui::SetCursorScreenPos(ImVec2(right, y));
+    if (ImGui::InvisibleButton("##run_program", ImVec2(w, h))) show_run_tab();
+    const bool hot = ImGui::IsItemHovered();
+    ImGui::GetWindowDrawList()->AddText(ImVec2(right, y + (h - ImGui::GetTextLineHeight()) * 0.5f),
+                                        ImGui::GetColorU32(theme::col(hot ? theme::kText : theme::kTextMuted)), shown.c_str());
+    if (hot) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
   }
   ImGui::PopID();
+  return right;
 }
 
 void Ui::run_status_item(const Model* m) {
@@ -233,7 +226,6 @@ void Ui::run_status_item(const Model* m) {
   if (hot) dl->AddRectFilled(a, ImVec2(a.x + size.x, a.y + size.y), IM_COL32(255, 255, 255, 22));
   dl->AddText(ImVec2(a.x + 6, a.y + (h - ts.y) * 0.5f), ImGui::GetColorU32(run_->phase() == RunPhase::Running ? kRunGreen : theme::col(theme::kYellow)),
               text.c_str());
-  if (hot) ImGui::SetTooltip("%s", tr("The program of the project (the Run tab)"));
   if (ImGui::IsItemClicked()) show_run_tab();
   ImGui::SameLine(0, 2);
 }
@@ -256,8 +248,7 @@ void Ui::run_program_line(const Model& m) {
     }
     if (!info.error.empty()) {
       ImGui::PushTextWrapPos(beside ? ImGui::GetCursorPosX() + room : 0.0f);
-      ImGui::TextColored(theme::col(theme::kOrange), "%s", tr("Karkas does not know which program to run: the project has its own build, or no "
-                                                     "code of the entry block yet. Name the program."));
+      ImGui::TextColored(theme::col(theme::kOrange), "%s", tr("No program to run"));
       ImGui::PopTextWrapPos();
     } else {
       const float x0 = ImGui::GetCursorPosX();
@@ -269,12 +260,12 @@ void Ui::run_program_line(const Model& m) {
       ImGui::PopFont();
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
         ImGui::SetTooltip("%s\n%s", info.shown.c_str(),
-                          info.run_command.empty() ? tr("The program of the entry block that Karkas's CMake builds")
-                                                   : tr("[project] run_command of karkas.toml, run by sh from the project root"));
+                          info.run_command.empty() ? tr("The program of the entry block")
+                                                   : tr("run_command of karkas.toml"));
       }
     }
     if (beside) ImGui::SameLine();
-    if (ui::icon_button("run_edit", Icon::Pencil, tr("Choose the program and its arguments ([project] run_command in karkas.toml)"), false,
+    if (ui::icon_button("run_edit", Icon::Pencil, nullptr, false,
                         change)) {
       run_edit_ = true;
       run_edit_focus_ = true;
@@ -284,7 +275,7 @@ void Ui::run_program_line(const Model& m) {
     return;
   }
   // The editor: one command line, run by sh from the project root after the build.
-  ui::muted("%s", tr("Command, run by sh from the project root after the build (arguments may follow):"));
+  ui::muted("%s", tr("Command"));
   ImGui::PushFont(theme::mono_font());
   ImGui::SetNextItemWidth(-1);
   if (run_edit_focus_) {
@@ -316,13 +307,11 @@ void Ui::run_program_line(const Model& m) {
   }
   if (!run_msg_.empty()) ImGui::TextColored(theme::col(theme::kRed), "%s", run_msg_.c_str());
   if (!info.candidates.empty()) {
-    ui::muted("%s", tr("Programs in the build folder:"));
+    ui::muted("%s", tr("Built:"));
     for (const auto& c : info.candidates) {
       ImGui::SameLine();
       if (ImGui::SmallButton(c.c_str())) run_edit_buf_ = c;
     }
-  } else if (!info.error.empty()) {
-    ui::muted("%s", tr("No program in the build folder yet: Run builds the project first, then offers what it made."));
   }
 }
 
@@ -330,12 +319,12 @@ void Ui::bottom_run(const Model& m) {
   if (!run_) return;
   bool busy = run_->busy();
   // First line: run, stop, the state; clear and copy on the right.
-  if (ui::icon_button("run_go", Icon::Play, tr("Build the project and run its program (F5)"), false, busy ? tr("Run again") : tr("Run"))) {
+  if (ui::icon_button("run_go", Icon::Play, "F5", false, busy ? tr("Run again") : tr("Run"))) {
     start_run(true);
   }
   ImGui::SameLine(0, 4);
   ImGui::BeginDisabled(!busy);
-  if (ui::icon_button("run_stop", Icon::Stop, tr("Stop the build or the program (Shift+F5)"), false, tr("Stop"))) {
+  if (ui::icon_button("run_stop", Icon::Stop, "Shift+F5", false, tr("Stop"))) {
     run_restart_ = false;
     run_->stop();
   }
@@ -420,11 +409,6 @@ void Ui::bottom_run(const Model& m) {
       }
     }
   }
-  if (run_cache_.empty() && partial.empty() && !busy) {
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x);
-    ui::muted("%s", tr("F5 or the green triangle builds the project and runs its program; its output shows here."));
-    ImGui::PopTextWrapPos();
-  }
   // Follow the newest lines while the view is at the bottom; scrolling up (wheel or scroll bar)
   // stops following, scrolling back to the bottom follows again.
   float scroll = ImGui::GetScrollY();
@@ -445,7 +429,7 @@ void Ui::bottom_run(const Model& m) {
   if (run_->phase() == RunPhase::Running) {
     ImGui::PushFont(theme::mono_font());
     ImGui::SetNextItemWidth(-1);
-    if (ImGui::InputTextWithHint("##run_input", tr("input for the program: Enter sends the line"), &run_input_,
+    if (ImGui::InputTextWithHint("##run_input", tr("Input for the program"), &run_input_,
                                  ImGuiInputTextFlags_EnterReturnsTrue)) {
       if (run_->send_input(run_input_)) run_input_.clear();
       run_follow_ = true;

@@ -30,6 +30,7 @@
 #include "kk/llm/discover.hpp"
 #include "kk/llm/mcp_bridge.hpp"
 #include "markdown_view.hpp"
+#include "palette.hpp"
 #include "picker.hpp"
 #include "run.hpp"
 #include "selectable.hpp"
@@ -99,7 +100,20 @@ class Ui {
   enum class SideView { Explorer, Search, Changes, Settings, Chat };
 
   // shell (ui_shell.cpp)
+  // The header (ui_header.cpp, ADR 0071): the project with the main menu, the search, the run buttons, the panels.
   void draw_menu(const Model* m);
+  void main_menu(const Model* m);
+  void view_menu_items();  // what the schema shows and how: the main menu and the toolbar
+  void window_keys();
+  // Ctrl+K: blocks, functions, notes, commands and projects in one field.
+  void open_palette();
+  void collect_palette(const Model* m);
+  void run_palette_item(const Model* m, const PaletteItem& it);
+  void draw_palette(const Model* m);
+  bool palette_open_ = false;
+  std::string palette_text_;
+  std::vector<PaletteItem> palette_items_;
+  int palette_at_ = 0;
   void draw_activity_bar(const Model* m);
   void draw_status_bar(const Model* m);
   void draw_side_bar(const Model* m);
@@ -134,7 +148,10 @@ class Ui {
   // Begins the window of a tile (End() always follows); false when it is collapsed or hidden.
   bool begin_tile(Tile t, const std::string& title, bool* open, ImU32 bg, ImVec2 padding, ImGuiWindowFlags extra = 0);
   void tile_menu_items(Tile t);  // dock / float / own window (context menu of the tab and the header button)
-  void tile_button(Tile t);      // a header button with that menu
+  // Alone in its part of the layout a panel has no tab: its first row is the title, the handle to drag it by and
+  // the cross (true when pressed). Beside others or floating the tab or the title bar does that.
+  [[nodiscard]] bool tile_alone() const;
+  bool tile_header(Tile t, const char* title);
   bool begin_editor_window();
   void order_windows();  // the schema at the back, the dockspace over it, floating windows on top
   void fit_view();       // fit the blocks into the part of the schema that no panel covers
@@ -152,6 +169,7 @@ class Ui {
   // Unified AI settings (Settings -> AI: Connections, Levels & blocks, MCP & launch; ADR 0011, 0024, 0055).
   void settings_ai(const Model* m);
   void settings_ai_connections();
+  void ai_project_list();
   void settings_karkas_ai();  // login, account and "schema by Karkas AI" (docs/adr/0062)
   void settings_ai_levels(const Model* m);
   void settings_ai_mcp();
@@ -257,7 +275,7 @@ class Ui {
   // build and run (ui_run.cpp, ADR 0037): the green triangle and the stop square at the right of the
   // menu bar, the Run menu, the Run tab with the output and the program's input.
   void bottom_run(const Model& m);
-  void draw_run_buttons(const Model* m);
+  float draw_run_buttons(const Model* m, float right, float y);  // ends at `right`; returns where it starts
   void run_menu(const Model* m);
   void run_shortcuts();
   void run_status_item(const Model* m);  // in the status bar while a run goes on
@@ -273,7 +291,7 @@ class Ui {
   bool hide_transitive_ = false;
   void draw_mode_items();
   void switch_mode(bool notes);
-  void notes_toolbar(const Model& m);
+  void notes_tools(const Model& m);
   void inspector_note(const Model& m, const index::BlockRow& b);
   void draw_note_dialogs(const Model& m);
   void side_proposals(const Model& m);                               // the notes assistant's proposals (ADR 0039)
@@ -410,7 +428,8 @@ class Ui {
   void place_realized(const Model& m);  // realized blocks take the places the human drew them at
   std::map<std::uintptr_t, std::string> sketch_pin_of_;  // pin id → sketch block id (this frame)
   // schema (ui.cpp)
-  void draw_address(const Model& m);
+  void draw_address(const Model& m, float width);
+  [[nodiscard]] float address_width(const Model& m) const;
   void navigate_path(const Model& m, const std::string& text);
   void draw_graph(const Model& m);
   void draw_empty(const Model& m);  // an empty level: its first block; an empty project: the chat
@@ -502,7 +521,8 @@ class Ui {
   std::string ai_next_step_;
   char mcp_launch_tmpl_buf_[256] = {};
   bool side_visible_ = true;
-  char filter_[128] = {};
+  std::string filter_;       // of the tree
+  std::string tree_scope_;   // the level the tree was opened to
   char search_[128] = {};
   bool focus_search_ = false;
   std::vector<std::string> open_files_;                         // code tabs of the editor
@@ -606,8 +626,10 @@ class Ui {
   void arrange_buttons(const Model& m);  // the toolbar's "Arrange" and its way back
   // ADR 0043: the schema's tool bar fits its panel (texts go, rows wrap); lines with right angles; the
   // schema alone over the window (the panels come back as they were).
-  float toolbar_full_w_ = 0;
-  void view_buttons();  // right angles, the schema alone
+  float toolbar_full_w_ = 0;   // with words, as icons (last frame)
+  float toolbar_small_w_ = 0;
+  void schema_tools(const Model& m);
+  void view_button();  // the menu of what the schema shows
   struct SchemaOnly {
     bool side, inspector, bottom, activity, status, chat;
   };

@@ -69,7 +69,7 @@ void Ui::set_prototype(bool on) {
     sketch_.map.clear();
   } else if (sketch_.scope != req_.scope) {
     enter(sketch_.scope);
-    sketch_msg_ = fmt::format(fmt::runtime(tr("The prototype is drawn on {}: opened it.")), sketch_.scope.empty() ? std::string("/") : sketch_.scope);
+    sketch_msg_ = fmt::format(fmt::runtime(tr("The sketch is on {}")), sketch_.scope.empty() ? std::string("/") : sketch_.scope);
   }
   select_tab_ = "#schema";
 }
@@ -77,11 +77,11 @@ void Ui::set_prototype(bool on) {
 void Ui::draw_prototype_bar(const Model& m) {
   if (!proto_on_) return;
   if (sketch_.scope != req_.scope) {
-    ImGui::TextColored(kSketchCol, "%s", with_icon(Icon::Sketch, tr("PROTOTYPE")).c_str());
+    ImGui::TextColored(kSketchCol, "%s", with_icon(Icon::Sketch, tr("Sketch")).c_str());
     ImGui::SameLine();
     ui::muted("%s", fmt::format(fmt::runtime(tr("drawn on {}")), sketch_.scope.empty() ? std::string("/") : sketch_.scope).c_str());
     ImGui::SameLine();
-    if (ui::icon_button("pr_go", Icon::ArrowUp, tr("Open the level of the prototype"), false, tr("Open"))) enter(sketch_.scope);
+    if (ui::icon_button("pr_go", Icon::ArrowUp, nullptr, false, tr("Open"))) enter(sketch_.scope);
     return;
   }
   // The architect's run writes the sketch too (its renames, "sent"): read it again when it changed.
@@ -93,26 +93,21 @@ void Ui::draw_prototype_bar(const Model& m) {
   }
   place_realized(m);
   ImGui::AlignTextToFramePadding();
-  ImGui::TextColored(kSketchCol, "%s", with_icon(Icon::Sketch, tr("PROTOTYPE")).c_str());
+  ImGui::TextColored(kSketchCol, "%s", with_icon(Icon::Sketch, tr("Sketch")).c_str());
   ImGui::SameLine(0, 10);
   // The idea: what is built (the architect reads it with the sketch).
   ImGui::SetNextItemWidth(std::max(160.0f, ImGui::GetContentRegionAvail().x * 0.42f));
-  if (ImGui::InputTextWithHint("##idea", tr("the idea: what the project does..."), &sketch_.idea)) save_prototype();
+  if (ImGui::InputTextWithHint("##idea", tr("Idea"), &sketch_.idea)) save_prototype();
   ImGui::SameLine(0, 6);
-  if (ui::icon_button("pr_add", Icon::Plus, tr("Add a ghost block (or right click on the schema)"), false, tr("Block"))) sketch_add_center_ = true;
+  if (ui::icon_button("pr_add", Icon::Plus, nullptr, false, tr("Block"))) sketch_add_center_ = true;
   ImGui::SameLine(0, 4);
   ImGui::PushStyleColor(ImGuiCol_Button, with_alpha(kSketchCol, 0.55f));
   ImGui::PushStyleColor(ImGuiCol_ButtonHovered, with_alpha(kSketchCol, 0.75f));
-  std::string send_label = with_icon(Icon::Check, sketch_.sent.empty() ? tr("Approve: to the architect") : tr("Send again"));
+  std::string send_label = with_icon(Icon::Check, sketch_.sent.empty() ? tr("Give to the architect") : tr("Send again"));
   if (ImGui::Button(send_label.c_str())) send_prototype(m);
   ImGui::PopStyleColor(2);
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-    ImGui::SetTooltip("%s", tr("The architect builds the level from the idea and this sketch: it keeps the blocks and dependencies "
-                               "you drew (the program checks it), develops the rest, and offers better variants of critical places "
-                               "as changes you approve or reject."));
-  }
   ImGui::SameLine(0, 4);
-  if (ui::icon_button("pr_clear", Icon::Trash, tr("Start a new prototype (the sketch is removed)"))) {
+  if (ui::icon_button("pr_clear", Icon::Trash, tr("Clear the sketch"))) {
     (void)agents::clear_sketch(root_);
     sketch_ = agents::Sketch{};
     sketch_.scope = req_.scope;
@@ -121,17 +116,14 @@ void Ui::draw_prototype_bar(const Model& m) {
     sketch_msg_.clear();
   }
   ImGui::SameLine(0, 4);
-  if (ui::icon_button("pr_done", Icon::Close, tr("Leave the prototype mode (the sketch is kept)"))) proto_on_ = false;
+  if (ui::icon_button("pr_done", Icon::Close, tr("Close, the sketch stays"))) proto_on_ = false;
   // Counts and, once given to the agents, what the schema keeps.
-  std::string info = fmt::format(fmt::runtime(tr("{} blocks, {} dependencies")), sketch_.blocks.size(), sketch_.links.size());
   if (!sketch_.sent.empty()) {
     auto c = agents::check_sketch(sketch_, snapshot_shape(*m.snap));
-    info += " · " + fmt::format(fmt::runtime(tr("kept: {}/{} blocks, {}/{} dependencies")), c.kept_blocks(), sketch_.blocks.size(),
+    const std::string info = fmt::format(fmt::runtime(tr("kept: {}/{} blocks, {}/{} dependencies")), c.kept_blocks(), sketch_.blocks.size(),
                                 c.kept_links(), sketch_.links.size());
+    ui::muted("%s", info.c_str());
   }
-  ImGui::PushTextWrapPos(0);
-  ui::muted("%s", (info + "  ·  " + tr("Drag from a ghost's right point to a block to draw a dependency; double click: edit; Delete removes.")).c_str());
-  ImGui::PopTextWrapPos();
   if (!sketch_msg_.empty()) {
     ImGui::PushTextWrapPos(0);
     ImGui::TextColored(theme::col(theme::kOrange), "%s", sketch_msg_.c_str());
@@ -149,7 +141,7 @@ void Ui::draw_prototype_bar(const Model& m) {
       ImGui::PushStyleColor(ImGuiCol_Button, with_alpha(kSketchCol, 0.18f));
       if (ImGui::SmallButton((chip + "  " + icon(Icon::Close)).c_str())) remove = static_cast<int>(i);
       ImGui::PopStyleColor();
-      ImGui::SetItemTooltip("%s", tr("Remove this dependency"));
+      ImGui::SetItemTooltip("%s", tr("Remove"));
       ImGui::PopID();
     }
     if (remove >= 0) {
@@ -170,7 +162,7 @@ void Ui::sketch_popups(const Model& m) {
       save_prototype();
     }
     ImGui::PushStyleColor(ImGuiCol_Text, theme::col(theme::kRed));
-    if (ImGui::MenuItem(with_icon(Icon::Close, tr("Remove from the prototype")).c_str())) {
+    if (ImGui::MenuItem(with_icon(Icon::Close, tr("Remove")).c_str())) {
       auto id = sketch_target_;
       std::erase_if(sketch_.blocks, [&](const agents::SketchBlock& b) { return sketch_.id_of(b) == id; });
       std::erase_if(sketch_.links, [&](const agents::SketchLink& l) { return l.from == id || l.to == id; });
@@ -192,14 +184,14 @@ void Ui::sketch_popups(const Model& m) {
     ImGui::OpenPopup("###sketch_block");
   }
   ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 30, 0), ImGuiCond_Appearing);
-  if (ImGui::BeginPopupModal((with_icon(Icon::Sketch, tr("Prototype block")) + "###sketch_block").c_str(), nullptr,
+  if (ImGui::BeginPopupModal((with_icon(Icon::Sketch, tr("Block of the sketch")) + "###sketch_block").c_str(), nullptr,
                              ImGuiWindowFlags_AlwaysAutoResize)) {
     bool editing = !sketch_target_.empty();
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     ImGui::SetNextItemWidth(-1);
-    bool enter = ImGui::InputTextWithHint("##sk_name", tr("name: audio, ui, storage..."), &sk_name_, ImGuiInputTextFlags_EnterReturnsTrue);
+    bool enter = ImGui::InputTextWithHint("##sk_name", tr("Name: audio, ui, storage"), &sk_name_, ImGuiInputTextFlags_EnterReturnsTrue);
     ImGui::SetNextItemWidth(-1);
-    enter |= ImGui::InputTextWithHint("##sk_purpose", tr("what it does (optional: the architect writes it)"), &sk_purpose_,
+    enter |= ImGui::InputTextWithHint("##sk_purpose", tr("What it does (optional)"), &sk_purpose_,
                                       ImGuiInputTextFlags_EnterReturnsTrue);
     std::array<std::string, 5> labels = {tr("the architect decides"), tr_kind("group"), tr_kind("leaf"), tr_kind("entry"), tr_kind("shared")};
     ImGui::SetNextItemWidth(-1);
@@ -212,9 +204,9 @@ void Ui::sketch_popups(const Model& m) {
     std::string name(core::trim(sk_name_));
     std::string id = sketch_.scope.empty() ? name : sketch_.scope + "." + name;
     std::string problem;
-    if (!name.empty() && !core::is_ident(name)) problem = tr("a name is a-z, 0-9 and _, starting with a letter");
-    if (problem.empty() && id != sketch_target_ && sketch_.find(id) != nullptr) problem = tr("the prototype has a block of this name");
-    if (problem.empty() && m.snap->block(id) != nullptr) problem = tr("a block of this name exists: link to it instead");
+    if (!name.empty() && !core::is_ident(name)) problem = tr("Letters a-z, digits and _, a letter first");
+    if (problem.empty() && id != sketch_target_ && sketch_.find(id) != nullptr) problem = tr("There is such a block already");
+    if (problem.empty() && m.snap->block(id) != nullptr) problem = tr("There is such a block already");
     if (!problem.empty()) ImGui::TextColored(theme::col(theme::kRed), "%s", problem.c_str());
     ImGui::Spacing();
     ImGui::BeginDisabled(name.empty() || !problem.empty());
@@ -257,7 +249,7 @@ void Ui::send_prototype(const Model& m) {
     return;
   }
   if (!chat_ || chat_->busy()) {
-    sketch_msg_ = tr("The chat runs a command now: wait for it, then approve again.");
+    sketch_msg_ = tr("The chat is busy, try again when it is done");
     return;
   }
   bool again = !sketch_.sent.empty();
@@ -272,15 +264,15 @@ void Ui::send_prototype(const Model& m) {
     sent = chat_->send(ChatMode::Task, "/" + core::join(plan.args, " "));  // design --sketch | expand <group> --sketch
   }
   if (!sent) {
-    sketch_msg_ = tr("The chat could not start the command (see the chat).");
+    sketch_msg_ = tr("It did not start, see the chat");
   } else {
     // A design or expansion marks the sketch itself when it ends (with the architect's renames);
     // a task is marked here (the orchestrator never reads the sketch).
     if (!again && plan.sent == "task") sketch_.sent = plan.sent;
     sketch_.sent_at = core::unix_now();
     save_prototype();
-    sketch_msg_ = again ? tr("What the schema lacks of the prototype went to the orchestrator: follow it in the chat.")
-                        : tr("Given to the agents: follow it in the chat. Blocks the schema gets take the places you drew them at.");
+    sketch_msg_ = again ? tr("Given to the orchestrator, see the chat")
+                        : tr("Given to the architect, see the chat");
   }
   show_chat_ = true;
   chat_window_focus_ = true;

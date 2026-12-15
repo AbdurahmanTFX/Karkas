@@ -10,6 +10,7 @@
 #include <string>
 
 #include "i18n.hpp"
+#include "icons.hpp"
 #include "kk/core/platform.hpp"
 #include "theme.hpp"
 #include "kk/core/schema.hpp"
@@ -142,6 +143,14 @@ inline std::string duration_text(std::int64_t s) {
 inline ImVec4 with_alpha(ImVec4 c, float a) {
   c.w = a;
   return c;
+}
+
+// The icon of a block in lists.
+inline Icon kind_icon(const std::string& kind, bool open = false) {
+  if (kind == "group") return open ? Icon::FolderOpen : Icon::Folder;
+  if (kind == "entry") return Icon::Play;
+  if (kind == "shared") return Icon::Library;
+  return Icon::Cube;
 }
 
 }  // namespace kk::gui

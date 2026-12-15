@@ -89,7 +89,7 @@ void Ui::fit_mcp_models() {
   kk::Result<std::string> out = text ? core::write_mcp_maps(*text, core::mcp_maps_from_api(cfg_)) : kk::Result<std::string>(std::unexpected(text.error()));
   if (out) {
     auto w = core::write_file(root_ / "karkas.toml", *out);
-    models_msg_ = w ? std::string(tr("The MCP models now follow the API ones: Claude tiers of the same strength per level, role and block."))
+    models_msg_ = w ? std::string(tr("The MCP models follow the API ones now"))
                     : w.error().message;
   } else {
     models_msg_ = out.error().message;
@@ -1098,12 +1098,23 @@ void Ui::draw_chat(const Model* m, bool inside_editor) {
   // Agents have run: their steps are one click away.
   if (m != nullptr && (!m->runs.empty() || !m->active.empty())) {
     ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + ImGui::GetFontSize() * 0.4f, ImGui::GetCursorPosY() + 2));
+    const ImVec2 at = ImGui::GetCursorScreenPos();
     ui::text_tabs("chat_tabs", {{tr("Dialog"), 0}, {tr("Agents"), static_cast<int>(m->active.size())}}, &chat_tab_);
     const ImVec2 p = ImGui::GetWindowPos();
     const float y = ImGui::GetItemRectMax().y;
+    if (!inside_editor && tile_alone()) {
+      const ImVec2 after = ImGui::GetCursorScreenPos();
+      ImGui::SetCursorScreenPos(ImVec2(ImGui::GetItemRectMax().x + 4, at.y + (y - at.y - ImGui::GetFrameHeight()) * 0.5f));
+      if (tile_header(Tile::Chat, "")) show_chat_ = false;
+      ImGui::SetCursorScreenPos(after);
+    }
     ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x, y), ImVec2(p.x + ImGui::GetWindowWidth(), y), ImGui::GetColorU32(theme::col(theme::kBorder)));
   } else {
     chat_tab_ = 0;
+    if (!inside_editor && tile_alone()) {
+      ImGui::SetCursorPos(ImVec2(ImGui::GetFontSize() * 0.9f, 8));
+      if (tile_header(Tile::Chat, tr("Chat"))) show_chat_ = false;
+    }
   }
   if (chat_tab_ == 0) {
     chat_dialog(m, inside_editor);
@@ -1128,7 +1139,7 @@ void Ui::draw_chat_window(const Model* m) {
     chat_window_focus_ = false;
   }
   // A tile like the panels (ADR 0032): a column of its own at the right by default.
-  if (begin_tile(Tile::Chat, with_icon(Icon::Chat, tr("Chat")), &show_chat_, theme::kSideBg, ImVec2(0, 0), ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+  if (begin_tile(Tile::Chat, tr("Chat"), &show_chat_, theme::kSideBg, ImVec2(0, 0), ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
     draw_chat(m, false);
   }
   ImGui::End();

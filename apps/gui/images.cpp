@@ -180,7 +180,7 @@ void ImageCache::load(const std::string& key) {
   auto ext = core::to_lower(fs::path(*found).extension().string());
   auto size = fs::file_size(root / *found, ec);
   if (ext == ".webp" || ext == ".svg" || ext == ".avif") {
-    px.error = tr("this format is not shown: PNG, JPEG, GIF and BMP are");
+    px.error = tr("PNG, JPEG, GIF and BMP only");
   } else if (ec || size > kMaxFileBytes) {
     px.error = tr("the file is larger than 64 MB");
   } else {
