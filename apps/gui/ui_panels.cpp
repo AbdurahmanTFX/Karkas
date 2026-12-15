@@ -47,12 +47,12 @@ bool remove_button(const std::string& id) {
 }
 
 ImVec4 ticket_status_color(const std::string& s) {
-  if (s == "closed") return rgb(115, 201, 145);
-  if (s == "escalated") return rgb(241, 120, 90);
-  if (s == "delegated") return rgb(130, 180, 240);  // with a member of the team (docs/adr/0065)
-  if (s == "waiting") return rgb(230, 180, 60);
-  if (s == "open") return rgb(160, 160, 160);
-  return rgb(90, 170, 255);  // descending, fixing, verifying: agents at work
+  if (s == "closed") return theme::col(theme::kGreen);
+  if (s == "escalated") return theme::col(theme::mix(theme::kRed, theme::kOrange, 0.35f));
+  if (s == "delegated") return theme::col(theme::kAccentSoft);  // with a member of the team (docs/adr/0065)
+  if (s == "waiting") return theme::col(theme::kOrange);
+  if (s == "open") return theme::col(theme::kTextMuted);
+  return theme::col(theme::kAccentSoft);  // descending, fixing, verifying: agents at work
 }
 
 std::string elapsed(std::int64_t since) {
@@ -315,7 +315,7 @@ void Ui::bottom_tickets(const Model& m) {
       ui::status_pill(tr_ticket_status(t->status), ticket_status_color(t->status));
       ImGui::TableNextColumn();
       if (auto w = waits_for_.find(t->id); w != waits_for_.end()) {  // needs not closed yet (docs/adr/0063)
-        ImGui::TextColored(rgb(230, 180, 60), "%s", fmt::format(fmt::runtime(tr("waits for {}")), w->second).c_str());
+        ImGui::TextColored(theme::col(theme::kOrange), "%s", fmt::format(fmt::runtime(tr("waits for {}")), w->second).c_str());
         ImGui::SameLine();
       }
       if (sel) {
@@ -437,7 +437,7 @@ void Ui::ticket_editor(const Model& m, const std::string& id) {
   }
   if (ticket_edit_wait_ && !m.ticket_edit_error.empty()) {
     ImGui::PushTextWrapPos(0);
-    ImGui::TextColored(rgb(241, 96, 96), "%s", m.ticket_edit_error.c_str());
+    ImGui::TextColored(theme::col(theme::kRed), "%s", m.ticket_edit_error.c_str());
     ImGui::PopTextWrapPos();
   }
   ImGui::PushFont(theme::mono_font());
@@ -474,7 +474,7 @@ void Ui::bottom_agents(const Model& m) {
     if (ui::icon_button("watch", Icon::Eye, tr("Watch every step of this agent"), false, tr("Watch"))) open_live(a.journal.filename().string());
     ImGui::SameLine(0, 6);
     if (a.stopping) {
-      ImGui::TextColored(rgb(240, 200, 30), "%s", tr("stopping after the current step..."));
+      ImGui::TextColored(theme::col(theme::kYellow), "%s", tr("stopping after the current step..."));
     } else if (ui::icon_button("stop", Icon::Stop, tr("Stop this agent: it ends after its current step, its journal is finished, "
                                                        "the ticket stays open"),
                                false, tr("Stop"))) {
@@ -598,14 +598,14 @@ void Ui::bottom_tests(const Model& m) {
       ImGui::PushID(t->block.c_str());
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
-      ImGui::TextColored(t->fresh ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : rgb(140, 140, 140), "%s%s%s", t->block.c_str(),
+      ImGui::TextColored(t->fresh ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : theme::col(theme::kTextMuted), "%s%s%s", t->block.c_str(),
                          t->fresh ? "" : " ", t->fresh ? "" : tr("(stale)"));
       ImGui::TableNextColumn();
       ImGui::TextDisabled("%s", when(t->ts).c_str());
       for (const auto& c : {t->contract, t->unit, t->integration}) {
         ImGui::TableNextColumn();
         if (c.total > 0) {
-          ImGui::TextColored(c.pass == c.total ? rgb(115, 201, 145) : rgb(241, 76, 76), "%s %d/%d", icon(c.pass == c.total ? Icon::Check : Icon::Close),
+          ImGui::TextColored(c.pass == c.total ? theme::col(theme::kGreen) : theme::col(theme::kRed), "%s %d/%d", icon(c.pass == c.total ? Icon::Check : Icon::Close),
                              c.pass, c.total);
         }
       }
@@ -686,7 +686,7 @@ void Ui::bottom_drift(const Model& m) {
     const auto& d = m.snap->drift[i];
     bool err = d.severity == "E";
     ImGui::PushID(static_cast<int>(i));
-    ImGui::TextColored(err ? rgb(241, 76, 76) : rgb(230, 180, 60), "%s", icon(err ? Icon::Error : Icon::Warning));
+    ImGui::TextColored(err ? theme::col(theme::kRed) : theme::col(theme::kOrange), "%s", icon(err ? Icon::Error : Icon::Warning));
     ImGui::SameLine();
     ImGui::TextDisabled("%s", d.code.c_str());
     ImGui::SameLine();

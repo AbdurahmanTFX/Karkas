@@ -48,9 +48,9 @@ Icon kind_icon(const std::string& kind, bool open = false) {
   return Icon::Cube;
 }
 
-const ImVec4 kFolderColor = rgb(220, 182, 122);
-const ImVec4 kEntryColor = rgb(137, 209, 133);
-const ImVec4 kSharedColor = rgb(197, 134, 192);
+const ImVec4 kFolderColor = theme::col(theme::kTextMuted);
+const ImVec4 kEntryColor = theme::col(theme::kGreen);
+const ImVec4 kSharedColor = theme::col(theme::kPurple);
 
 // A flat clickable item of the status bar.
 bool status_item(const std::string& id, const std::string& text, ImVec4 color, const char* tooltip = nullptr) {
@@ -675,7 +675,7 @@ void Ui::draw_activity_bar(const Model* m) {
       ImFont* f = theme::icon_font_big();
       float fs = f->FontSize;
       dl->AddText(f, fs, ImVec2(p.x + (size.x - fs) * 0.5f, p.y + (size.y - fs) * 0.5f),
-                  on || hot ? IM_COL32(230, 230, 230, 255) : IM_COL32(133, 133, 133, 255), icon(ic));
+                  on || hot ? theme::kText : theme::kTextMuted, icon(ic));
       if (badge > 0) {
         std::string n = badge > 99 ? "99+" : std::to_string(badge);
         float r = ImGui::GetFontSize() * 0.48f;
@@ -716,8 +716,8 @@ void Ui::draw_status_bar(const Model* m) {
     auto* dl = ImGui::GetWindowDrawList();
     ImVec2 wp = ImGui::GetWindowPos();
     dl->AddLine(wp, ImVec2(wp.x + ImGui::GetWindowWidth(), wp.y), theme::kBorder);
-    ImVec4 text = rgb(204, 204, 204);
-    ImVec4 muted = rgb(140, 140, 140);
+    ImVec4 text = theme::col(theme::kText);
+    ImVec4 muted = theme::col(theme::kTextMuted);
     std::string project = root_.empty() ? "Karkas" : root_.filename().string();
     if (status_item("st_project", with_icon(Icon::Home, project), text, tr("Open project..."))) show_picker();
     if (m != nullptr) {
@@ -726,7 +726,7 @@ void Ui::draw_status_bar(const Model* m) {
       for (const auto& d : m->snap->drift) (d.severity == "E" ? errors : warnings)++;
       std::string probs = std::string(icon(Icon::Error)) + " " + std::to_string(errors) + "   " + icon(Icon::Warning) + " " +
                           std::to_string(warnings);
-      if (status_item("st_problems", probs, errors > 0 ? rgb(241, 120, 120) : text, tr("Drift: errors and warnings"))) {
+      if (status_item("st_problems", probs, errors > 0 ? theme::col(theme::kRed) : text, tr("Drift: errors and warnings"))) {
         bottom_select_ = "drift";
       }
       // Read-only AI status indicator (all AI configuration lives inside Settings -> AI, ADR 0055).
@@ -753,7 +753,7 @@ void Ui::draw_status_bar(const Model* m) {
           }
           std::string tip = ai_health_.detail.empty() ? std::string(tr("AI is not ready for this project. Click to open Settings -> AI."))
                                                       : ai_health_.detail + "\n" + tr("Click to open Settings -> AI.");
-          if (status_item("st_mode", with_icon(Icon::Warning, label), rgb(240, 190, 60), tip.c_str())) {
+          if (status_item("st_mode", with_icon(Icon::Warning, label), theme::col(theme::kOrange), tip.c_str())) {
             open_ai_settings();
           }
         } else {
@@ -767,7 +767,7 @@ void Ui::draw_status_bar(const Model* m) {
           std::string label = waiting > 0 ? fmt::format("{} · {} {}", mode, waiting, tr("waiting")) : mode;
           float a = static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0));
           if (status_item("st_mode", with_icon(uses_mcp ? Icon::Agent : Icon::Coins, label),
-                          waiting > 0 ? rgb(240, 200, 30, a) : text,
+                          waiting > 0 ? theme::col(theme::kYellow, a) : text,
                           tr("AI status (click to open Settings -> AI)"))) {
             open_ai_settings();
           }
@@ -776,7 +776,7 @@ void Ui::draw_status_bar(const Model* m) {
       if (!m->active.empty()) {
         float a = static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0));
         if (status_item("st_agents", with_icon(Icon::Agent, fmt::format(fmt::runtime(tr("agents working: {}")), m->active.size())),
-                        rgb(240, 200, 30, a), tr("Watch the agents step by step"))) {
+                        theme::col(theme::kYellow, a), tr("Watch the agents step by step"))) {
           open_live("");  // follow the agent that works now
         }
       }
@@ -793,7 +793,7 @@ void Ui::draw_status_bar(const Model* m) {
         float a = static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0));
         std::string t = chat_->current_ticket();
         std::string label = t.empty() ? std::string(tr("orchestrator: working")) : fmt::format(fmt::runtime(tr("orchestrator: {}")), t);
-        if (status_item("st_chat", with_icon(Icon::Chat, label), rgb(240, 200, 30, a), tr("Open the orchestrator chat"))) show_chat_ = true;
+        if (status_item("st_chat", with_icon(Icon::Chat, label), theme::col(theme::kYellow, a), tr("Open the orchestrator chat"))) show_chat_ = true;
       }
       status_item("st_engine", m->engine + " · " + fmt::format(fmt::runtime(tr("index {:.0f} ms")), m->index_ms), muted,
                   tr("Layout engine and the time of the last index update"));
@@ -805,8 +805,8 @@ void Ui::draw_status_bar(const Model* m) {
       float right = status_item_width(lang_text) + (pins.empty() ? 0 : status_item_width(pins)) +
                     (opened.empty() ? 0 : status_item_width(opened)) + 10;
       ImGui::SameLine(ImGui::GetWindowWidth() - right);
-      if (!opened.empty()) status_item("st_open", opened, rgb(120, 180, 255), tr("groups opened in place: positions are not saved"));
-      if (!pins.empty() && status_item("st_pins", pins, rgb(255, 230, 120), tr("Highlighted blocks (click to clear)"))) pinned_.clear();
+      if (!opened.empty()) status_item("st_open", opened, theme::col(theme::kAccentSoft), tr("groups opened in place: positions are not saved"));
+      if (!pins.empty() && status_item("st_pins", pins, theme::col(theme::kYellow), tr("Highlighted blocks (click to clear)"))) pinned_.clear();
       if (status_item("st_lang", lang_text, text, tr("Interface language (click to switch)"))) {
         settings_.lang = settings_.lang == Lang::Ru ? Lang::En : Lang::Ru;
         settings_changed();
@@ -939,7 +939,7 @@ void Ui::side_explorer(const Model& m) {
     if (!notes_) {  // notes have no status
       float r = ImGui::GetFontSize() * 0.22f;
       bool active = active_blocks_.contains(id);
-      ImVec4 sc = active ? rgb(240, 200, 30, static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0))) : status_color(b->status);
+      ImVec4 sc = active ? theme::col(theme::kYellow, static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0))) : status_color(b->status);
       dl->AddCircleFilled(ImVec2(mx.x - r * 3, (mn.y + mx.y) * 0.5f), r, ImGui::GetColorU32(sc));
     }
     if (open && group) {
@@ -1001,7 +1001,7 @@ void Ui::side_search(const Model& m) {
       float w = ImGui::GetItemRectSize().x;
       auto* dl = ImGui::GetWindowDrawList();
       bool topic = b != nullptr && b->kind == "group";
-      dl->AddText(ImVec2(mn.x + 2, mn.y), ImGui::GetColorU32(topic ? kFolderColor : rgb(120, 170, 240)), icon(topic ? Icon::Folder : Icon::File));
+      dl->AddText(ImVec2(mn.x + 2, mn.y), ImGui::GetColorU32(topic ? kFolderColor : theme::col(theme::kAccentSoft)), icon(topic ? Icon::Folder : Icon::File));
       float tx = mn.x + ImGui::CalcTextSize(icon(Icon::Folder)).x + 8;
       dl->AddText(ImVec2(tx, mn.y), ImGui::GetColorU32(ImGuiCol_Text), ui::ellipsize(block_title(m, f.id), w - (tx - mn.x)).c_str());
       dl->AddText(ImVec2(tx, mn.y + ImGui::GetTextLineHeight()), ImGui::GetColorU32(ImGuiCol_TextDisabled),
@@ -1157,7 +1157,7 @@ void Ui::side_changes(const Model& m) {
     if (!hide_hot && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && !c.reason.value.empty()) ImGui::SetTooltip("%s", c.reason.value.c_str());
     auto* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(mn, ImVec2(mx.x - hide_w, mx.y), true);
-    ImVec4 sc = c.status.value == "pending" ? rgb(230, 180, 60) : c.status.value == "approved" ? rgb(115, 201, 145) : rgb(140, 140, 140);
+    ImVec4 sc = c.status.value == "pending" ? theme::col(theme::kOrange) : c.status.value == "approved" ? theme::col(theme::kGreen) : theme::col(theme::kTextMuted);
     dl->AddText(ImVec2(mn.x + 2, mn.y + 1), ImGui::GetColorU32(sc), icon(Icon::Changes));
     float tx = mn.x + ImGui::CalcTextSize(icon(Icon::Changes)).x + 8;
     dl->AddText(ImVec2(tx, mn.y + 1), ImGui::GetColorU32(ImGuiCol_Text), c.id.c_str());
@@ -1284,7 +1284,7 @@ void Ui::side_changes(const Model& m) {
   }
   if (!m.ghost.error.empty() && m.ghost.id == c.id) {
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextColored(rgb(241, 120, 120), "%s", m.ghost.error.c_str());
+    ImGui::TextColored(theme::col(theme::kRed), "%s", m.ghost.error.c_str());
     ImGui::PopTextWrapPos();
   }
   if (m.ghost.id == c.id && (!m.ghost.touched.empty() || !m.ghost.blocks.empty())) {
@@ -1292,7 +1292,7 @@ void Ui::side_changes(const Model& m) {
     auto chip = [&](const std::string& id, bool fresh) {
       ImGui::SameLine(0, 6);
       if (ImGui::GetCursorPosX() + ImGui::CalcTextSize(id.c_str()).x + 20 > ImGui::GetContentRegionMax().x) ImGui::NewLine();
-      ImGui::PushStyleColor(ImGuiCol_Button, fresh ? rgb(60, 140, 80, 0.5f) : rgb(255, 255, 255, 0.08f));
+      ImGui::PushStyleColor(ImGuiCol_Button, fresh ? theme::col(theme::kGreen, 0.5f) : rgb(255, 255, 255, 0.08f));
       if (ImGui::SmallButton(((fresh ? "+ " : "") + id).c_str()) && m.snap->block(id) != nullptr) go_to(m, id);
       ImGui::PopStyleColor();
       ui::hand_on_hover();
@@ -1320,9 +1320,9 @@ void Ui::draw_settings_window(const Model* m) {
   ImGui::SetNextWindowSize(ImVec2(std::min(vp->WorkSize.x * 0.9f, ImGui::GetFontSize() * 64), std::min(vp->WorkSize.y * 0.9f, ImGui::GetFontSize() * 44)), ImGuiCond_Appearing);
   // A window of its own: a visible frame and title bar over the IDE.
   ImGui::PushStyleColor(ImGuiCol_WindowBg, theme::col(theme::kSideBg));
-  ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(80, 80, 86, 255));
-  ImGui::PushStyleColor(ImGuiCol_TitleBg, IM_COL32(44, 44, 48, 255));
-  ImGui::PushStyleColor(ImGuiCol_TitleBgActive, IM_COL32(44, 44, 48, 255));
+  ImGui::PushStyleColor(ImGuiCol_Border, theme::kBorderStrong);
+  ImGui::PushStyleColor(ImGuiCol_TitleBg, theme::kTitleBg);
+  ImGui::PushStyleColor(ImGuiCol_TitleBgActive, theme::kTitleBg);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
@@ -1391,6 +1391,8 @@ void Ui::draw_settings_window(const Model* m) {
       ImGui::Spacing();
       ui::muted("%s", tr("Interface text size"));
       changed |= ImGui::SliderFloat("##ui_scale", &settings_.ui_scale, 0.8f, 1.6f, "%.2f");
+      ImGui::Spacing();
+      changed |= ImGui::Checkbox(tr("Smooth animations"), &settings_.animations);
       break;
     }
     case 1: {  // Schema
@@ -1618,7 +1620,7 @@ void Ui::draw_schema_toolbar(const Model& m) {
     ImGui::SameLine(0, 12);
     std::string pinned = with_icon(Icon::Pin, fmt::format(fmt::runtime(tr("Highlighted: {}")), pinned_.size()));
     ui::tool_fit(ImGui::CalcTextSize(pinned.c_str()).x);
-    ImGui::TextColored(rgb(255, 230, 120), "%s", pinned.c_str());
+    ImGui::TextColored(theme::col(theme::kYellow), "%s", pinned.c_str());
     ImGui::SameLine(0, 4);
     if (ui::icon_button("tb_clear", Icon::Close, tr("Clear"))) pinned_.clear();
   }
@@ -1630,7 +1632,7 @@ void Ui::draw_schema_toolbar(const Model& m) {
   if (!path_error_.empty()) {
     ImGui::SameLine(0, 12);
     ui::tool_fit(ImGui::CalcTextSize(path_error_.c_str()).x);
-    ImGui::TextColored(rgb(241, 76, 76), "%s", path_error_.c_str());
+    ImGui::TextColored(theme::col(theme::kRed), "%s", path_error_.c_str());
   }
   ui::tool_row_end(&toolbar_full_w_);
   draw_prototype_bar(m);
@@ -1755,7 +1757,7 @@ void Ui::draw_file_header(const Model& m, const std::string& file) {
     ui::muted("%s", file.c_str());
     ImGui::SameLine();
     bool dirty = note_dirty(file);
-    ImGui::TextColored(dirty ? rgb(230, 190, 90) : rgb(115, 201, 145), "%s", dirty ? tr("● edited") : tr("saved"));
+    ImGui::TextColored(dirty ? theme::col(theme::kOrange) : theme::col(theme::kGreen), "%s", dirty ? tr("● edited") : tr("saved"));
     ImGui::SameLine();
     ImGui::BeginDisabled(!dirty);
     if (ui::icon_button("note_save", Icon::Check, tr("Save now (Ctrl+S); a note saves itself after a pause"), false, tr("Save"))) autosave_notes(true);
@@ -1790,11 +1792,26 @@ void Ui::draw_file_body(const Model& m, const std::string& file) {
     ed->SetReadOnly(!note);
     ed->SetShowWhitespaces(false);
     auto pal = TextEditor::GetDarkPalette();
-    pal[static_cast<int>(TextEditor::PaletteIndex::Background)] = IM_COL32(31, 31, 31, 255);
-    pal[static_cast<int>(TextEditor::PaletteIndex::LineNumber)] = IM_COL32(110, 118, 129, 255);
-    pal[static_cast<int>(TextEditor::PaletteIndex::CurrentLineFill)] = IM_COL32(255, 255, 255, 10);
-    pal[static_cast<int>(TextEditor::PaletteIndex::CurrentLineEdge)] = IM_COL32(255, 255, 255, 20);
-    if (note) pal[static_cast<int>(TextEditor::PaletteIndex::Default)] = IM_COL32(215, 215, 215, 255);  // prose, not code
+    auto set = [&](TextEditor::PaletteIndex i, ImU32 c) { pal[static_cast<int>(i)] = c; };
+    using PI = TextEditor::PaletteIndex;
+    set(PI::Default, theme::kText);
+    set(PI::Keyword, theme::kAccentSoft);
+    set(PI::Number, theme::mix(theme::kGreen, theme::kText, 0.4f));
+    set(PI::String, theme::kOrange);
+    set(PI::CharLiteral, theme::kOrange);
+    set(PI::Punctuation, theme::mix(theme::kText, theme::kTextMuted, 0.5f));
+    set(PI::Preprocessor, theme::kPurple);
+    set(PI::PreprocIdentifier, theme::kPurple);
+    set(PI::Identifier, theme::kText);
+    set(PI::KnownIdentifier, theme::kTeal);
+    set(PI::Comment, theme::kTextMuted);
+    set(PI::MultiLineComment, theme::kTextMuted);
+    set(PI::Background, theme::kEditorBg);
+    set(PI::LineNumber, theme::kTextFaint);
+    set(PI::Selection, theme::with_alpha(theme::kAccent, 0.35f));
+    set(PI::CurrentLineFill, IM_COL32(255, 255, 255, 10));
+    set(PI::CurrentLineEdge, IM_COL32(255, 255, 255, 14));
+    if (note) pal[static_cast<int>(TextEditor::PaletteIndex::Default)] = theme::kText;  // prose, not code
     if (md) pal = markdown_palette(pal);
     ed->SetPalette(pal);
   }
@@ -1884,7 +1901,7 @@ void Ui::inspector_card(const Model& m, const index::BlockRow& b) {
         card_edit_block_.clear();  // applied: the card on disk is the edited one now
       } else {
         ImGui::PushTextWrapPos(0);
-        ImGui::TextColored(rgb(230, 160, 60), "%s", tr("The card changed on disk while you edit it."));
+        ImGui::TextColored(theme::col(theme::kOrange), "%s", tr("The card changed on disk while you edit it."));
         ImGui::PopTextWrapPos();
         if (ui::icon_button("card_reload", Icon::Undo, tr("Drop your edits and edit the card as it is on disk now"), false, tr("Reload"))) {
           card_edit_buf_ = card_edit_base_ = m.card_text;
@@ -2065,7 +2082,7 @@ void Ui::inspector_pins(const std::string& block, const std::string& dir, bool g
       ImGui::SameLine();
       if (ImGui::Button(tr("Cancel"))) pin_edit_ = 0;
     } else {
-      ImGui::TextColored(rgb(240, 200, 110), "%s", icon(Icon::Pin));
+      ImGui::TextColored(theme::col(theme::kYellow), "%s", icon(Icon::Pin));
       ImGui::SameLine();
       ImGui::TextUnformatted(p.text.c_str());
       std::string meta = fmt::format("P{} · {} · {}", p.n, p.by, p.since);
@@ -2115,7 +2132,7 @@ void Ui::inspector_pins(const std::string& block, const std::string& dir, bool g
     }
     ImGui::EndDisabled();
   }
-  if (!pins_msg_.empty()) ImGui::TextColored(rgb(241, 110, 110), "%s", pins_msg_.c_str());
+  if (!pins_msg_.empty()) ImGui::TextColored(theme::col(theme::kRed), "%s", pins_msg_.c_str());
   ImGui::PopTextWrapPos();
 }
 
@@ -2174,7 +2191,7 @@ void Ui::inspector_remarks(const std::string& block) {
                      "accept a request as a ticket or a change."));
   for (const auto& r : remarks_shown_) {
     ImGui::PushID(r.id.c_str());
-    ImGui::TextColored(rgb(130, 180, 240), "%s", icon(Icon::Chat));
+    ImGui::TextColored(theme::col(theme::kAccentSoft), "%s", icon(Icon::Chat));
     ImGui::SameLine();
     ImGui::TextUnformatted(r.text.c_str());
     ui::muted("%s", fmt::format("{} · {} · {}{}", r.id, r.by, r.created, r.at.empty() ? std::string() : " · " + r.at).c_str());
@@ -2218,7 +2235,7 @@ void Ui::inspector_remarks(const std::string& block) {
   for (const auto& q : requests_shown_) {
     ImGui::PushID(q.id.c_str());
     const bool incoming = q.to == block;
-    ImGui::TextColored(incoming ? rgb(240, 200, 110) : rgb(150, 150, 150), "%s", icon(incoming ? Icon::Send : Icon::ArrowUp));
+    ImGui::TextColored(incoming ? theme::col(theme::kYellow) : theme::col(theme::kTextMuted), "%s", icon(incoming ? Icon::Send : Icon::ArrowUp));
     ImGui::SameLine();
     ImGui::TextUnformatted(q.text.c_str());
     ui::muted("%s", fmt::format("{} · {} · {} → {} · {} · {}", q.id, tr(q.kind.c_str()), q.from, q.to, q.by, tr(q.status.c_str())).c_str());
@@ -2285,7 +2302,7 @@ void Ui::inspector_remarks(const std::string& block) {
     }
   }
   ImGui::EndDisabled();
-  if (!remarks_msg_.empty()) ImGui::TextColored(rgb(241, 110, 110), "%s", remarks_msg_.c_str());
+  if (!remarks_msg_.empty()) ImGui::TextColored(theme::col(theme::kRed), "%s", remarks_msg_.c_str());
   ImGui::PopTextWrapPos();
 }
 
@@ -2293,7 +2310,7 @@ void Ui::inspector_team_project() {
   ImGui::PushTextWrapPos(0);
   auto team = core::load_team(root_);
   if (!team) {
-    ImGui::TextColored(rgb(241, 110, 110), "%s", team.error().message.c_str());
+    ImGui::TextColored(theme::col(theme::kRed), "%s", team.error().message.c_str());
   } else if (!team->has_value()) {
     ui::muted("%s", tr("One person works alone. A team: an organizer gives subtrees to members, each works in a workspace of their own "
                        "and sends the work back (karkas team, or Karkas Hub)."));
@@ -2339,7 +2356,7 @@ void Ui::inspector_team_project() {
     ImGui::EndDisabled();
     ui::muted("%s", tr("Workspaces: karkas team export <member> --to <folder>; the work comes back with karkas team accept."));
   }
-  if (!team_msg_.empty()) ImGui::TextColored(rgb(241, 110, 110), "%s", team_msg_.c_str());
+  if (!team_msg_.empty()) ImGui::TextColored(theme::col(theme::kRed), "%s", team_msg_.c_str());
   ImGui::PopTextWrapPos();
 }
 
@@ -2353,7 +2370,7 @@ void Ui::inspector_team_block(const std::string& block) {
   ImGui::PushID("team_block");
   ImGui::PushTextWrapPos(0);
   if (const auto* a = t.assignment_of(block)) {
-    ImGui::TextColored(rgb(130, 180, 240), "%s", with_icon(Icon::Agent, fmt::format(fmt::runtime(tr("Assigned to {} (team.ksl)")), a->member)).c_str());
+    ImGui::TextColored(theme::col(theme::kAccentSoft), "%s", with_icon(Icon::Agent, fmt::format(fmt::runtime(tr("Assigned to {} (team.ksl)")), a->member)).c_str());
     if (a->block == block) {
       ImGui::SameLine();
       if (ImGui::SmallButton(tr("Take back"))) {
@@ -2370,7 +2387,7 @@ void Ui::inspector_team_block(const std::string& block) {
                                     bnd.exported.empty() ? "-" : core::join(bnd.exported, ", "), bnd.foreign.empty() ? "-" : core::join(bnd.foreign, ", "))
                             .c_str());
         for (const auto& w : p.write) ImGui::TextUnformatted((std::string(tr("writes")) + "  " + w + "/").c_str());
-        for (const auto& f : p.frozen) ImGui::TextColored(rgb(240, 200, 110), "%s", (std::string(tr("frozen")) + "  " + f + "/").c_str());
+        for (const auto& f : p.frozen) ImGui::TextColored(theme::col(theme::kYellow), "%s", (std::string(tr("frozen")) + "  " + f + "/").c_str());
         for (const auto& r : p.read) ui::muted("%s", (std::string(tr("reads")) + "  " + r).c_str());
         ImGui::TreePop();
       }
@@ -2403,7 +2420,7 @@ void Ui::inspector_team_block(const std::string& block) {
       }
     }
   }
-  if (!team_msg_.empty()) ImGui::TextColored(rgb(241, 110, 110), "%s", team_msg_.c_str());
+  if (!team_msg_.empty()) ImGui::TextColored(theme::col(theme::kRed), "%s", team_msg_.c_str());
   ImGui::PopTextWrapPos();
   ImGui::PopID();
 }
@@ -2446,7 +2463,7 @@ void Ui::draw_inspector(const Model& m) {
         for (const auto& [k, n] : kinds) {
           ImGui::TableNextRow();
           ImGui::TableNextColumn();
-          ImVec4 ic = k == "group" ? kFolderColor : k == "entry" ? kEntryColor : k == "shared" ? kSharedColor : rgb(120, 170, 240);
+          ImVec4 ic = k == "group" ? kFolderColor : k == "entry" ? kEntryColor : k == "shared" ? kSharedColor : theme::col(theme::kAccentSoft);
           ImGui::TextColored(ic, "%s", icon(notes_ && k == "leaf" ? Icon::File : kind_icon(k)));
           ImGui::SameLine();
           ImGui::TextUnformatted(tr_kind(k));
@@ -2497,7 +2514,7 @@ void Ui::draw_inspector(const Model& m) {
   ImGui::Spacing();
   ui::badge(tr_kind(b->kind), with_alpha(ic, 0.25f), ic);
   ImGui::SameLine(0, 6);
-  ui::status_pill(tr_status(b->status), active_blocks_.contains(b->id) ? rgb(240, 200, 30) : status_color(b->status));
+  ui::status_pill(tr_status(b->status), active_blocks_.contains(b->id) ? theme::col(theme::kYellow) : status_color(b->status));
   if (!b->thread.empty()) {
     ImGui::SameLine(0, 10);
     ui::muted("%s %s", tr("thread"), b->thread.c_str());
@@ -2532,7 +2549,7 @@ void Ui::draw_inspector(const Model& m) {
       for (const auto* pr : ports) {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
-        ImVec4 dc = pr->dir == "in" ? rgb(78, 201, 176) : pr->dir == "out" ? rgb(220, 182, 122) : rgb(197, 134, 192);
+        ImVec4 dc = pr->dir == "in" ? theme::col(theme::kTeal) : pr->dir == "out" ? theme::col(theme::kTextMuted) : theme::col(theme::kPurple);
         ImGui::TextColored(dc, "%s", icon(pr->dir == "fn" ? Icon::Play : Icon::Dot));
         ImGui::SameLine(0, 4);
         ImGui::TextUnformatted(pr->name.c_str());
@@ -2563,7 +2580,7 @@ void Ui::draw_inspector(const Model& m) {
   if (auto it = m.snap->history.find(b->id);
       it != m.snap->history.end() && ui::section(fmt::format("{} ({})###hist", tr("HISTORY"), it->second.size()).c_str(), false)) {
     for (const auto& [t, text] : it->second) {
-      ImGui::TextColored(rgb(55, 148, 255), "%s", t.c_str());
+      ImGui::TextColored(theme::col(theme::kAccentSoft), "%s", t.c_str());
       ImGui::SameLine();
       ImGui::TextWrapped("%s", text.c_str());
     }

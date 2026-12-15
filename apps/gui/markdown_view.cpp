@@ -16,17 +16,17 @@ namespace md = core::md;
 
 namespace {
 
-const ImU32 kDim = IM_COL32(150, 150, 150, 255);
-const ImU32 kHeading = IM_COL32(236, 236, 236, 255);
-const ImU32 kLinkNote = IM_COL32(120, 170, 240, 255);
-const ImU32 kLinkOut = IM_COL32(55, 148, 255, 255);
-const ImU32 kLinkNowhere = IM_COL32(150, 150, 175, 255);
-const ImU32 kCodeFg = IM_COL32(206, 145, 120, 255);
+const ImU32 kDim = theme::kTextMuted;
+const ImU32 kHeading = theme::kText;
+const ImU32 kLinkNote = theme::kAccentSoft;
+const ImU32 kLinkOut = theme::kAccentSoft;
+const ImU32 kLinkNowhere = theme::kTextMuted;
+const ImU32 kCodeFg = theme::kOrange;
 const ImU32 kCodeBg = IM_COL32(255, 255, 255, 16);
-const ImU32 kBlockBg = IM_COL32(24, 24, 24, 255);
-const ImU32 kBorder = IM_COL32(62, 62, 62, 255);
-const ImU32 kHeaderBg = IM_COL32(40, 40, 42, 255);
-const ImU32 kQuoteBar = IM_COL32(85, 85, 85, 255);
+const ImU32 kBlockBg = theme::kEditorBg;
+const ImU32 kBorder = theme::kBorder;
+const ImU32 kHeaderBg = theme::kTitleBg;
+const ImU32 kQuoteBar = theme::kBorderStrong;
 
 int utf8_len(char c) {
   auto u = static_cast<unsigned char>(c);
@@ -365,7 +365,7 @@ std::optional<MdClick> markdown_view(const char* id, const std::vector<md::Block
     float top = y + gap;
     float x0 = origin.x + static_cast<float>(b.quote) * quote_step + static_cast<float>(b.depth) * em * 1.4f;
     float bw = std::max(em * 4, origin.x + w - x0);
-    ImU32 text = b.quote > 0 ? IM_COL32(180, 180, 180, 255) : v.text;
+    ImU32 text = b.quote > 0 ? theme::kTextMuted : v.text;
     float bottom = top;
     switch (b.kind) {
       case md::Kind::Paragraph: bottom = flow(v, b.runs, body, text, x0, bw, top, false, true).bottom; break;
@@ -400,7 +400,7 @@ std::optional<MdClick> markdown_view(const char* id, const std::vector<md::Block
         bottom = flow(v, b.runs, body, b.task == 1 ? kDim : text, x0 + mw, bw - mw, top, false, true).bottom;
         break;
       }
-      case md::Kind::Code: bottom = code_box(v, b, x0, bw, top, IM_COL32(212, 212, 212, 255)); break;
+      case md::Kind::Code: bottom = code_box(v, b, x0, bw, top, theme::kText); break;
       case md::Kind::Meta: bottom = code_box(v, b, x0, bw, top, kDim); break;
       case md::Kind::Rule:
         if (v.visible(top, top + em)) v.dl->AddLine(ImVec2(x0, top + em * 0.5f), ImVec2(x0 + bw, top + em * 0.5f), kBorder, 1.5f);

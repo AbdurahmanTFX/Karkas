@@ -36,8 +36,8 @@ namespace {
 
 constexpr double kAutosaveAfter = 1.5;  // seconds without typing
 
-const ImVec4 kNoteColor = rgb(120, 170, 240);
-const ImVec4 kTopicColor = rgb(220, 182, 122);
+const ImVec4 kNoteColor = theme::col(theme::kAccentSoft);
+const ImVec4 kTopicColor = theme::col(theme::kTextMuted);
 
 }  // namespace
 
@@ -352,7 +352,7 @@ void Ui::notes_toolbar(const Model& m) {
   if (!path_error_.empty()) {
     ImGui::SameLine(0, 12);
     ui::tool_fit(ImGui::CalcTextSize(path_error_.c_str()).x);
-    ImGui::TextColored(rgb(241, 76, 76), "%s", path_error_.c_str());
+    ImGui::TextColored(theme::col(theme::kRed), "%s", path_error_.c_str());
   }
   ui::tool_row_end(&toolbar_full_w_);
 }
@@ -394,7 +394,7 @@ void Ui::draw_note_dialogs(const Model& m) {
                                      : tr("Its file stays where it is: only the note leaves the schema; Undo brings it back."));
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
-    ImGui::PushStyleColor(ImGuiCol_Button, rgb(180, 60, 60));
+    ImGui::PushStyleColor(ImGuiCol_Button, theme::col(theme::kRed));
     if (ImGui::Button(with_icon(Icon::Trash, tr("Remove")).c_str())) {
       auto id = note_target_;
       w_.apply_now([id](const core::Schema& s) { return agents::op_remove_block(s, id); });
@@ -414,7 +414,7 @@ void Ui::draw_note_dialogs(const Model& m) {
     bool enter = ImGui::InputTextWithHint("##note_title", tr("title"), &note_title_buf_, ImGuiInputTextFlags_EnterReturnsTrue);
     std::string title(core::trim(note_title_buf_));
     bool bad = title.find_first_of("[]|\n") != std::string::npos;
-    if (bad) ImGui::TextColored(rgb(230, 160, 60), "%s", tr("A title cannot hold [ ] or |: [[links]] are written with them."));
+    if (bad) ImGui::TextColored(theme::col(theme::kOrange), "%s", tr("A title cannot hold [ ] or |: [[links]] are written with them."));
     ImGui::Spacing();
     ImGui::BeginDisabled(title.empty() || bad);
     ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));
@@ -493,7 +493,7 @@ void Ui::side_proposals(const Model& m) {
     ImVec2 mn = ImGui::GetItemRectMin();
     float w = ImGui::GetItemRectSize().x;
     auto* dl = ImGui::GetWindowDrawList();
-    ImVec4 sc = p.status == "pending" ? rgb(240, 200, 30) : p.status == "approved" ? rgb(115, 201, 145) : rgb(150, 150, 150);
+    ImVec4 sc = p.status == "pending" ? theme::col(theme::kYellow) : p.status == "approved" ? theme::col(theme::kGreen) : theme::col(theme::kTextMuted);
     const char* st = p.status == "pending" ? tr("waits") : p.status == "approved" ? tr("approved") : tr("rejected");
     std::string head = fmt::format("{}  {}", p.id, st);
     dl->AddText(ImVec2(mn.x + 4, mn.y), ImGui::GetColorU32(sc), head.c_str());
@@ -639,7 +639,7 @@ void Ui::inspector_note(const Model& m, const index::BlockRow& b) {
     for (const auto& id : out) link_row(id, "out");
     for (const auto& msg : broken) {
       ImGui::PushTextWrapPos(0);
-      ImGui::TextColored(rgb(230, 160, 60), "%s %s", icon(Icon::Warning), msg.c_str());
+      ImGui::TextColored(theme::col(theme::kOrange), "%s %s", icon(Icon::Warning), msg.c_str());
       ImGui::PopTextWrapPos();
     }
     if (out.empty() && broken.empty()) ui::muted("%s", tr("none: write [[title of a note]] in the text, or draw a line on the schema"));

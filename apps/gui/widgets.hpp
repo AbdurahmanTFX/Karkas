@@ -31,6 +31,24 @@ void panel_title(const char* text, float reserve = -1.0f);
 bool section(const char* label, bool default_open = true);
 // Rounded pill with text.
 void badge(const std::string& text, ImVec4 bg, ImVec4 fg = ImVec4(1, 1, 1, 1));
+// A chip (ADR 0071): a tinted box with a thin edge, its text in the color. As a button with `id`: true when
+// clicked; `height` 0 = a line of text with a little room.
+bool chip(const char* id, const std::string& text, ImU32 color, const char* tooltip = nullptr, float height = 0.0f);
+[[nodiscard]] float chip_width(const std::string& text);
+// A key of the keyboard ("Ctrl+K"), right-aligned at `right` when given, drawn over the current line.
+void keycap(ImDrawList* dl, ImVec2 right_center, const char* text);
+// A filling bar: the part done glides to `fraction`.
+void progress(const char* id, float fraction, ImU32 color, float width = -1.0f);
+// The main action of a place: filled with the accent color.
+bool primary_button(const std::string& label, ImVec2 size = ImVec2(0, 0));
+// A soft light around a box (the focused input, the chosen block): `strength` 0..1.
+void glow(ImDrawList* dl, ImVec2 a, ImVec2 b, float rounding, ImU32 color, float strength, float reach = 10.0f);
+// A dot grid over [a, b] (the schema, the start page); `offset` moves it, `step` px between dots.
+void dot_grid(ImDrawList* dl, ImVec2 a, ImVec2 b, ImVec2 offset, float step, float alpha = 1.0f);
+// Background and text of a row the mouse is over or that is chosen; the color glides.
+void row_highlight(ImDrawList* dl, ImGuiID id, ImVec2 a, ImVec2 b, bool hovered, bool selected);
+// A chevron that turns from "closed" (right) to "open" (down); `open` 0..1.
+void chevron(ImDrawList* dl, ImVec2 center, float size, float open, ImU32 color);
 // Status as a colored dot + text.
 void status_pill(const char* text, ImVec4 color);
 // Text with + / - lines colored like a diff, in the monospace font.

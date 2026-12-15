@@ -181,3 +181,4 @@
  "например: модели — только через API MeshForge, не генерировать их кодом"},
 {"until (optional)", "до (необязательно)"},
 {"This block has {} pins already: the inspector shows them (PINNED).", "У блока уже есть закрепления ({}): они в инспекторе (ЗАКРЕПЛЕНО)."},
+{"Smooth animations", "Плавные анимации"},

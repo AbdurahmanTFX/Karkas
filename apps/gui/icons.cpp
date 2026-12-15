@@ -54,287 +54,280 @@ float I(float a, float b) { return std::max(a, b); }
 
 using Sdf = std::function<float(V)>;
 
-constexpr float T = 0.055f;  // stroke half-width
+// Outline icons on a grid of 24 (after the usual line icon sets), one stroke for all of them (ADR 0071).
+constexpr float T = 0.046f;  // stroke half-width
+
+using Pts = std::vector<V>;
+V g24(V v) { return {v.x / 24.0f, v.y / 24.0f}; }
+// An open line through the points; `closed`: back to the first one.
+float line(V p, const Pts& v, bool closed = false, float t = T) {
+  float d = 1e9f;
+  for (std::size_t i = 0; i + 1 < v.size(); ++i) d = U(d, seg(p, g24(v[i]), g24(v[i + 1]), t));
+  if (closed && v.size() > 2) d = U(d, seg(p, g24(v.back()), g24(v.front()), t));
+  return d;
+}
+float shape(V p, const Pts& v) { return line(p, v, true); }
+float edge(float solid, float t = T) { return std::fabs(solid) - t; }  // the outline of a solid shape
+float rect(V p, float x0, float y0, float x1, float y1, float r = 2.0f) {
+  return edge(box(p, g24({x0, y0}), g24({x1, y1}), r / 24.0f));
+}
+float round(V p, float x, float y, float r) { return ring(p, g24({x, y}), r / 24.0f, T); }
+float spot(V p, float x, float y, float r = 1.35f) { return circle(p, g24({x, y}), r / 24.0f); }
+// The part of a shape right of, above or below a coordinate.
+float below(V p, float y) { return y / 24.0f - p.y; }
+float above(V p, float y) { return p.y - y / 24.0f; }
+float right_of(V p, float x) { return x / 24.0f - p.x; }
+
+float sheet(V p) {  // a page with a folded corner
+  return U(shape(p, {{14, 2.2f}, {5.4f, 2.2f}, {4.2f, 3.4f}, {4.2f, 20.6f}, {5.4f, 21.8f}, {18.6f, 21.8f}, {19.8f, 20.6f}, {19.8f, 8}}),
+           line(p, {{14, 2.2f}, {14, 8}, {19.8f, 8}}));
+}
+float padlock(V p) { return U(rect(p, 3.5f, 11, 20.5f, 21.8f), spot(p, 12, 16.4f, 1.5f)); }
 
 const std::array<Sdf, static_cast<std::size_t>(Icon::Count)>& shapes() {
   static const std::array<Sdf, static_cast<std::size_t>(Icon::Count)> s = {
       // Folder
-      [](V p) { return U(box(p, {0.08f, 0.30f}, {0.92f, 0.84f}, 0.07f), box(p, {0.08f, 0.18f}, {0.46f, 0.36f}, 0.06f)); },
+      [](V p) {
+        return shape(p, {{3.2f, 20}, {2, 18.8f}, {2, 4.8f}, {3.2f, 3.6f}, {8.4f, 3.6f}, {11, 6.4f}, {20.8f, 6.4f}, {22, 7.6f}, {22, 18.8f}, {20.8f, 20}});
+      },
       // FolderOpen
       [](V p) {
-        float back = U(box(p, {0.08f, 0.18f}, {0.44f, 0.34f}, 0.05f), box(p, {0.08f, 0.26f}, {0.80f, 0.80f}, 0.06f));
-        float front = poly(p, {{0.22f, 0.44f}, {0.98f, 0.44f}, {0.84f, 0.84f}, {0.06f, 0.84f}});
-        return U(S(back, box(p, {0.14f, 0.38f}, {0.86f, 0.90f}, 0.0f)), front);
+        return U(line(p, {{3.4f, 20}, {2, 18.8f}, {2, 4.8f}, {3.2f, 3.6f}, {8.4f, 3.6f}, {11, 6.4f}, {18.4f, 6.4f}, {19.6f, 7.6f}, {19.6f, 10.4f}}),
+                 shape(p, {{6.6f, 10.4f}, {22.4f, 10.4f}, {19.2f, 20}, {3.4f, 20}}));
       },
       // File
-      [](V p) {
-        float page = S(box(p, {0.20f, 0.08f}, {0.80f, 0.92f}, 0.07f), poly(p, {{0.58f, 0.0f}, {0.9f, 0.0f}, {0.9f, 0.32f}}));
-        float lines = U(U(seg(p, {0.32f, 0.48f}, {0.68f, 0.48f}, 0.035f), seg(p, {0.32f, 0.62f}, {0.68f, 0.62f}, 0.035f)),
-                        seg(p, {0.32f, 0.76f}, {0.56f, 0.76f}, 0.035f));
-        return S(page, lines);
-      },
+      [](V p) { return U(sheet(p), U(line(p, {{8.4f, 12.8f}, {15.6f, 12.8f}}), line(p, {{8.4f, 16.8f}, {13.4f, 16.8f}}))); },
       // Cube (a leaf block)
       [](V p) {
-        float hex = poly(p, {{0.5f, 0.06f}, {0.90f, 0.28f}, {0.90f, 0.72f}, {0.5f, 0.94f}, {0.10f, 0.72f}, {0.10f, 0.28f}});
-        float y = U(U(seg(p, {0.5f, 0.5f}, {0.5f, 0.94f}, 0.04f), seg(p, {0.5f, 0.5f}, {0.10f, 0.28f}, 0.04f)),
-                    seg(p, {0.5f, 0.5f}, {0.90f, 0.28f}, 0.04f));
-        return S(hex, y);
+        return U(shape(p, {{12, 2}, {21, 7}, {21, 17}, {12, 22}, {3, 17}, {3, 7}}), U(line(p, {{3, 7}, {12, 12}, {21, 7}}), line(p, {{12, 12}, {12, 22}})));
       },
       // Play (entry)
-      [](V p) { return poly(p, {{0.26f, 0.14f}, {0.86f, 0.5f}, {0.26f, 0.86f}}) - 0.02f; },
+      [](V p) { return shape(p, {{6, 3.4f}, {20, 12}, {6, 20.6f}}); },
       // Library (shared)
-      [](V p) {
-        return U(U(box(p, {0.10f, 0.16f}, {0.30f, 0.88f}, 0.04f), box(p, {0.36f, 0.24f}, {0.56f, 0.88f}, 0.04f)),
-                 poly(p, {{0.62f, 0.30f}, {0.78f, 0.24f}, {0.94f, 0.84f}, {0.78f, 0.90f}}));
-      },
+      [](V p) { return U(U(line(p, {{4, 4}, {4, 20}}), line(p, {{8.6f, 8}, {8.6f, 20}})), U(line(p, {{13.2f, 6}, {13.2f, 20}}), line(p, {{17, 6}, {20.6f, 20}}))); },
       // Gear
       [](V p) {
-        float d = circle(p, {0.5f, 0.5f}, 0.30f);
+        V c{0.5f, 0.5f};
+        float d = circle(p, c, 0.285f);
         for (int i = 0; i < 8; ++i) {
-          float a = static_cast<float>(i) * 3.14159265f / 4.0f;
+          float a = static_cast<float>(i) * 3.14159265f / 4.0f + 0.3927f;
           V dir{std::cos(a), std::sin(a)};
-          d = U(d, seg(p, V{0.5f, 0.5f} + dir * 0.28f, V{0.5f, 0.5f} + dir * 0.40f, 0.075f));
+          d = U(d, seg(p, c + dir * 0.26f, c + dir * 0.36f, 0.068f));
         }
-        return S(d, circle(p, {0.5f, 0.5f}, 0.12f));
+        return U(edge(d), ring(p, c, 0.125f, T));
       },
       // Search
-      [](V p) { return U(ring(p, {0.42f, 0.42f}, 0.25f, T + 0.01f), seg(p, {0.62f, 0.62f}, {0.86f, 0.86f}, 0.085f)); },
+      [](V p) { return U(round(p, 10.6f, 10.6f, 7.2f), line(p, {{15.9f, 15.9f}, {21, 21}})); },
       // Layers (all levels)
       [](V p) {
-        float top = poly(p, {{0.5f, 0.10f}, {0.92f, 0.32f}, {0.5f, 0.54f}, {0.08f, 0.32f}});
-        float mid = U(seg(p, {0.10f, 0.52f}, {0.5f, 0.72f}, T), seg(p, {0.5f, 0.72f}, {0.90f, 0.52f}, T));
-        float low = U(seg(p, {0.10f, 0.70f}, {0.5f, 0.90f}, T), seg(p, {0.5f, 0.90f}, {0.90f, 0.70f}, T));
-        return U(top, U(mid, low));
+        return U(shape(p, {{12, 2.6f}, {21.6f, 7.5f}, {12, 12.4f}, {2.4f, 7.5f}}),
+                 U(line(p, {{2.4f, 12}, {12, 16.9f}, {21.6f, 12}}), line(p, {{2.4f, 16.5f}, {12, 21.4f}, {21.6f, 16.5f}})));
       },
       // Link
       [](V p) {
-        auto chain = [&](V a, V b) { return std::fabs(seg(p, a, b, 0.0f) - 0.14f) - T; };
-        return U(chain({0.24f, 0.62f}, {0.42f, 0.44f}), chain({0.58f, 0.56f}, {0.76f, 0.38f}));
+        auto chain = [&](V a, V b) { return std::fabs(seg(p, g24(a), g24(b), 0.0f) - 0.145f) - T; };
+        return U(chain({5.8f, 14.6f}, {9.8f, 10.6f}), chain({14.2f, 13.4f}, {18.2f, 9.4f}));
       },
-      // Undo: an arc over the top with the arrow head at its left end
+      // Undo
       [](V p) {
-        V c{0.56f, 0.56f};
-        float r = 0.28f;
-        float arc = I(ring(p, c, r, T), U(p.y - c.y, c.x - p.x));
-        float head = poly(p, {{c.x - r - 0.16f, c.y - 0.04f}, {c.x - r + 0.16f, c.y - 0.04f}, {c.x - r, c.y + 0.20f}});
-        return U(arc, head);
+        return U(U(line(p, {{9, 14}, {4, 9}, {9, 4}}), line(p, {{4, 9}, {14.5f, 9}})),
+                 U(I(round(p, 14.5f, 14.5f, 5.5f), right_of(p, 14.5f)), line(p, {{14.5f, 20}, {11, 20}})));
       },
       // Plus
-      [](V p) { return U(seg(p, {0.5f, 0.16f}, {0.5f, 0.84f}, 0.07f), seg(p, {0.16f, 0.5f}, {0.84f, 0.5f}, 0.07f)); },
+      [](V p) { return U(line(p, {{12, 5}, {12, 19}}), line(p, {{5, 12}, {19, 12}})); },
       // Close
-      [](V p) { return U(seg(p, {0.22f, 0.22f}, {0.78f, 0.78f}, 0.065f), seg(p, {0.78f, 0.22f}, {0.22f, 0.78f}, 0.065f)); },
+      [](V p) { return U(line(p, {{6, 6}, {18, 18}}), line(p, {{18, 6}, {6, 18}})); },
       // Check
-      [](V p) { return U(seg(p, {0.16f, 0.52f}, {0.40f, 0.76f}, 0.07f), seg(p, {0.40f, 0.76f}, {0.86f, 0.26f}, 0.07f)); },
+      [](V p) { return line(p, {{4, 12.6f}, {9.4f, 18}, {20, 6.6f}}, false, 0.055f); },
       // Warning
       [](V p) {
-        float tri = poly(p, {{0.5f, 0.08f}, {0.95f, 0.88f}, {0.05f, 0.88f}}) - 0.02f;
-        return S(tri, U(seg(p, {0.5f, 0.36f}, {0.5f, 0.60f}, 0.05f), circle(p, {0.5f, 0.74f}, 0.055f)));
+        return U(shape(p, {{12, 3.2f}, {22, 20.6f}, {2, 20.6f}}), U(line(p, {{12, 9.4f}, {12, 13.6f}}), spot(p, 12, 17.2f)));
       },
       // Error
-      [](V p) {
-        return S(circle(p, {0.5f, 0.5f}, 0.42f),
-                 U(seg(p, {0.34f, 0.34f}, {0.66f, 0.66f}, 0.055f), seg(p, {0.66f, 0.34f}, {0.34f, 0.66f}, 0.055f)));
-      },
+      [](V p) { return U(round(p, 12, 12, 9.6f), U(line(p, {{15, 9}, {9, 15}}), line(p, {{9, 9}, {15, 15}}))); },
       // Info
-      [](V p) {
-        return S(circle(p, {0.5f, 0.5f}, 0.42f), U(seg(p, {0.5f, 0.46f}, {0.5f, 0.72f}, 0.055f), circle(p, {0.5f, 0.31f}, 0.06f)));
-      },
+      [](V p) { return U(round(p, 12, 12, 9.6f), U(line(p, {{12, 11.6f}, {12, 16.4f}}), spot(p, 12, 7.8f))); },
       // Ticket
       [](V p) {
-        float t = box(p, {0.06f, 0.24f}, {0.94f, 0.76f}, 0.06f);
-        t = S(t, U(circle(p, {0.06f, 0.5f}, 0.11f), circle(p, {0.94f, 0.5f}, 0.11f)));
-        return S(t, seg(p, {0.64f, 0.30f}, {0.64f, 0.70f}, 0.025f));
+        float t = box(p, g24({2, 5.4f}), g24({22, 18.6f}), 0.07f);
+        t = S(t, U(circle(p, g24({1.6f, 12}), 0.10f), circle(p, g24({22.4f, 12}), 0.10f)));
+        return U(edge(t), U(U(line(p, {{14.6f, 8.2f}, {14.6f, 8.8f}}), line(p, {{14.6f, 11.7f}, {14.6f, 12.3f}})), line(p, {{14.6f, 15.2f}, {14.6f, 15.8f}})));
       },
       // Agent
       [](V p) {
-        float head = box(p, {0.16f, 0.30f}, {0.84f, 0.86f}, 0.12f);
-        head = S(head, U(circle(p, {0.36f, 0.54f}, 0.075f), circle(p, {0.64f, 0.54f}, 0.075f)));
-        head = S(head, seg(p, {0.38f, 0.72f}, {0.62f, 0.72f}, 0.03f));
-        return U(head, U(seg(p, {0.5f, 0.12f}, {0.5f, 0.30f}, 0.04f), circle(p, {0.5f, 0.12f}, 0.07f)));
+        float head = U(rect(p, 4, 8.4f, 20, 20.4f, 2.6f), line(p, {{12, 8.4f}, {12, 4.2f}, {8.6f, 4.2f}}));
+        float ears = U(line(p, {{1.8f, 13.6f}, {1.8f, 15.6f}}), line(p, {{22.2f, 13.6f}, {22.2f, 15.6f}}));
+        return U(U(head, ears), U(line(p, {{9, 13}, {9, 15.4f}}), line(p, {{15, 13}, {15, 15.4f}})));
       },
       // Hammer
-      [](V p) {
-        return U(seg(p, {0.22f, 0.84f}, {0.60f, 0.46f}, 0.07f),
-                 poly(p, {{0.44f, 0.22f}, {0.64f, 0.08f}, {0.92f, 0.36f}, {0.78f, 0.56f}}));
-      },
+      [](V p) { return U(line(p, {{3.6f, 20.4f}, {13.2f, 10.8f}}, false, 0.06f), shape(p, {{9.6f, 7}, {14, 3}, {21, 10}, {17, 14.4f}})); },
       // Coins
+      [](V p) { return U(round(p, 8.4f, 8.4f, 6), S(round(p, 15.4f, 15.4f, 6), circle(p, g24({8.4f, 8.4f}), 8.4f / 24.0f))); },
+      // Changes (a branch)
       [](V p) {
-        return U(S(circle(p, {0.38f, 0.42f}, 0.30f), circle(p, {0.38f, 0.42f}, 0.17f)), S(circle(p, {0.64f, 0.64f}, 0.28f), circle(p, {0.64f, 0.64f}, 0.15f)));
-      },
-      // Changes (compare)
-      [](V p) {
-        float a = U(ring(p, {0.28f, 0.24f}, 0.12f, T), ring(p, {0.72f, 0.76f}, 0.12f, T));
-        float l1 = U(seg(p, {0.28f, 0.36f}, {0.28f, 0.70f}, T), seg(p, {0.28f, 0.70f}, {0.58f, 0.70f}, T));
-        float l2 = U(seg(p, {0.72f, 0.64f}, {0.72f, 0.30f}, T), seg(p, {0.72f, 0.30f}, {0.42f, 0.30f}, T));
-        return U(a, U(l1, l2));
+        return U(U(round(p, 6, 18, 3), round(p, 18, 6, 3)), U(line(p, {{6, 3}, {6, 15}}), I(I(round(p, 9, 9, 9), right_of(p, 9)), below(p, 9))));
       },
       // Eye
       [](V p) {
-        float almond = I(circle(p, {0.5f, 0.92f}, 0.62f), circle(p, {0.5f, 0.08f}, 0.62f));
-        return U(S(almond, circle(p, {0.5f, 0.5f}, 0.22f)), circle(p, {0.5f, 0.5f}, 0.12f));
+        float lens = I(circle(p, g24({12, 19.6f}), 12.5f / 24.0f), circle(p, g24({12, 4.4f}), 12.5f / 24.0f));
+        return U(edge(lens), round(p, 12, 12, 2.8f));
       },
       // Fit (corners)
       [](V p) {
         float d = 1e9f;
-        for (V c : {V{0.14f, 0.14f}, V{0.86f, 0.14f}, V{0.14f, 0.86f}, V{0.86f, 0.86f}}) {
-          float sx = c.x < 0.5f ? 1.0f : -1.0f, sy = c.y < 0.5f ? 1.0f : -1.0f;
-          d = U(d, U(seg(p, c, c + V{0.26f * sx, 0}, T), seg(p, c, c + V{0, 0.26f * sy}, T)));
+        for (V c : {V{3.4f, 3.4f}, V{20.6f, 3.4f}, V{3.4f, 20.6f}, V{20.6f, 20.6f}}) {
+          float sx = c.x < 12 ? 5.4f : -5.4f, sy = c.y < 12 ? 5.4f : -5.4f;
+          d = U(d, line(p, {{c.x + sx, c.y}, c, {c.x, c.y + sy}}));
         }
         return d;
       },
       // Home
-      [](V p) { return U(poly(p, {{0.5f, 0.10f}, {0.92f, 0.50f}, {0.08f, 0.50f}}), S(box(p, {0.20f, 0.46f}, {0.80f, 0.90f}, 0.03f), box(p, {0.42f, 0.62f}, {0.58f, 0.92f}))); },
-      // ArrowUp
-      [](V p) { return U(poly(p, {{0.5f, 0.10f}, {0.86f, 0.48f}, {0.14f, 0.48f}}), seg(p, {0.5f, 0.40f}, {0.5f, 0.88f}, 0.08f)); },
-      // Schema (connected nodes)
       [](V p) {
-        float n = U(U(box(p, {0.06f, 0.10f}, {0.40f, 0.38f}, 0.05f), box(p, {0.60f, 0.36f}, {0.94f, 0.64f}, 0.05f)),
-                    box(p, {0.06f, 0.62f}, {0.40f, 0.90f}, 0.05f));
-        return U(n, U(seg(p, {0.40f, 0.24f}, {0.60f, 0.50f}, 0.035f), seg(p, {0.40f, 0.76f}, {0.60f, 0.50f}, 0.035f)));
+        return U(shape(p, {{3, 10}, {12, 2.8f}, {21, 10}, {21, 19.8f}, {19.8f, 21}, {4.2f, 21}, {3, 19.8f}}), line(p, {{9, 21}, {9, 13}, {15, 13}, {15, 21}}));
+      },
+      // ArrowUp
+      [](V p) { return U(line(p, {{12, 19.4f}, {12, 5}}), line(p, {{5, 12}, {12, 5}, {19, 12}})); },
+      // Schema (a block leading to another)
+      [](V p) {
+        return U(U(rect(p, 2.8f, 2.8f, 10.8f, 10.8f), rect(p, 13.2f, 13.2f, 21.2f, 21.2f)), line(p, {{6.8f, 10.8f}, {6.8f, 16.2f}, {7.8f, 17.2f}, {13.2f, 17.2f}}));
       },
       // Code
       [](V p) {
-        return U(U(U(seg(p, {0.30f, 0.26f}, {0.08f, 0.5f}, T), seg(p, {0.08f, 0.5f}, {0.30f, 0.74f}, T)),
-                   U(seg(p, {0.70f, 0.26f}, {0.92f, 0.5f}, T), seg(p, {0.92f, 0.5f}, {0.70f, 0.74f}, T))),
-                 seg(p, {0.58f, 0.16f}, {0.42f, 0.84f}, T));
+        return U(U(line(p, {{16.6f, 17.6f}, {22.2f, 12}, {16.6f, 6.4f}}), line(p, {{7.4f, 6.4f}, {1.8f, 12}, {7.4f, 17.6f}})), line(p, {{13.8f, 4.4f}, {10.2f, 19.6f}}));
       },
       // Sliders (inspector)
       [](V p) {
-        float l = U(U(seg(p, {0.10f, 0.24f}, {0.90f, 0.24f}, 0.035f), seg(p, {0.10f, 0.5f}, {0.90f, 0.5f}, 0.035f)),
-                    seg(p, {0.10f, 0.76f}, {0.90f, 0.76f}, 0.035f));
-        return U(l, U(U(circle(p, {0.66f, 0.24f}, 0.10f), circle(p, {0.34f, 0.5f}, 0.10f)), circle(p, {0.58f, 0.76f}, 0.10f)));
+        auto knob = [&](float y, float x) {
+          return U(round(p, x, y, 2.2f), U(line(p, {{2.6f, y}, {x - 2.2f, y}}), line(p, {{x + 2.2f, y}, {21.4f, y}})));
+        };
+        return U(U(knob(5.4f, 15.5f), knob(12, 8.5f)), knob(18.6f, 14));
       },
       // Files (explorer)
       [](V p) {
-        float back = box(p, {0.30f, 0.06f}, {0.86f, 0.72f}, 0.06f);
-        float front = box(p, {0.14f, 0.26f}, {0.70f, 0.94f}, 0.06f);
-        return U(S(back, box(p, {0.08f, 0.20f}, {0.76f, 1.0f}, 0.08f)), front);
+        float front = box(p, g24({3, 7}), g24({15, 21.8f}), 2.0f / 24.0f);
+        return U(S(rect(p, 8.4f, 2.2f, 20.8f, 17), front - 0.06f), edge(front));
       },
       // Wave (drift)
-      [](V p) {
-        float d = 1e9f;
-        for (float y0 : {0.34f, 0.66f}) {
-          V a{0.08f, y0}, b{0.30f, y0 - 0.12f}, c{0.52f, y0}, e{0.74f, y0 - 0.12f}, f{0.92f, y0 - 0.02f};
-          d = U(d, U(U(seg(p, a, b, T), seg(p, b, c, T)), U(seg(p, c, e, T), seg(p, e, f, T))));
-        }
-        return d;
-      },
+      [](V p) { return line(p, {{1.8f, 12}, {6, 12}, {9, 4}, {15, 20}, {18, 12}, {22.2f, 12}}); },
       // Dot
-      [](V p) { return circle(p, {0.5f, 0.5f}, 0.22f); },
-      // Pin (highlight kept)
+      [](V p) { return circle(p, {0.5f, 0.5f}, 0.21f); },
+      // Pin (highlight kept, an instruction pinned)
       [](V p) {
-        float head = U(circle(p, {0.5f, 0.32f}, 0.22f), poly(p, {{0.28f, 0.40f}, {0.72f, 0.40f}, {0.5f, 0.70f}}));
-        return U(S(head, circle(p, {0.5f, 0.32f}, 0.08f)), seg(p, {0.5f, 0.62f}, {0.5f, 0.92f}, 0.035f));
+        return U(shape(p, {{5, 16.6f}, {19, 16.6f}, {18.4f, 14.4f}, {15.4f, 12.2f}, {15, 6.2f}, {16.8f, 4.2f}, {16.8f, 2.4f}, {7.2f, 2.4f}, {7.2f, 4.2f}, {9, 6.2f}, {8.6f, 12.2f}, {5.6f, 14.4f}}),
+                 line(p, {{12, 16.6f}, {12, 22}}));
       },
       // Card (KSL card)
       [](V p) {
-        float c = box(p, {0.08f, 0.16f}, {0.92f, 0.84f}, 0.08f);
-        float lines = U(U(seg(p, {0.22f, 0.36f}, {0.40f, 0.36f}, 0.035f), seg(p, {0.50f, 0.36f}, {0.78f, 0.36f}, 0.035f)),
-                        U(seg(p, {0.22f, 0.52f}, {0.40f, 0.52f}, 0.035f), seg(p, {0.50f, 0.52f}, {0.70f, 0.52f}, 0.035f)));
-        return S(c, U(lines, U(seg(p, {0.22f, 0.68f}, {0.40f, 0.68f}, 0.035f), seg(p, {0.50f, 0.68f}, {0.74f, 0.68f}, 0.035f))));
+        return U(rect(p, 2.6f, 3.8f, 21.4f, 20.2f), U(line(p, {{6.8f, 9}, {17.2f, 9}}), U(line(p, {{6.8f, 12.6f}, {14.4f, 12.6f}}), line(p, {{6.8f, 16.2f}, {11.2f, 16.2f}}))));
       },
       // Stop (a square)
-      [](V p) { return box(p, {0.22f, 0.22f}, {0.78f, 0.78f}, 0.06f); },
+      [](V p) { return rect(p, 5, 5, 19, 19); },
       // Trash
       [](V p) {
-        float can = S(box(p, {0.22f, 0.30f}, {0.78f, 0.92f}, 0.06f), U(seg(p, {0.40f, 0.44f}, {0.40f, 0.80f}, 0.035f),
-                                                                       seg(p, {0.60f, 0.44f}, {0.60f, 0.80f}, 0.035f)));
-        float lid = U(seg(p, {0.12f, 0.20f}, {0.88f, 0.20f}, 0.05f), box(p, {0.38f, 0.06f}, {0.62f, 0.18f}, 0.03f));
-        return U(can, lid);
+        float can = U(line(p, {{3, 6}, {21, 6}}), line(p, {{5, 6}, {6, 20.6f}, {7.2f, 21.8f}, {16.8f, 21.8f}, {18, 20.6f}, {19, 6}}));
+        return U(U(can, line(p, {{8.4f, 6}, {8.4f, 2.8f}, {15.6f, 2.8f}, {15.6f, 6}})), U(line(p, {{10, 11}, {10, 17}}), line(p, {{14, 11}, {14, 17}})));
       },
       // Send (paper plane)
-      [](V p) {
-        float plane = poly(p, {{0.06f, 0.46f}, {0.94f, 0.10f}, {0.62f, 0.92f}, {0.46f, 0.58f}});
-        return S(plane, seg(p, {0.46f, 0.58f}, {0.94f, 0.10f}, 0.03f));
-      },
+      [](V p) { return U(shape(p, {{3, 3.4f}, {21.6f, 12}, {3, 20.6f}, {6.2f, 12}}), line(p, {{6.2f, 12}, {14, 12}})); },
       // Chat (speech bubble with lines)
       [](V p) {
-        float bubble = U(box(p, {0.06f, 0.12f}, {0.94f, 0.70f}, 0.12f), poly(p, {{0.22f, 0.62f}, {0.44f, 0.62f}, {0.20f, 0.90f}}));
-        return S(bubble, U(seg(p, {0.24f, 0.32f}, {0.76f, 0.32f}, 0.04f), seg(p, {0.24f, 0.50f}, {0.60f, 0.50f}, 0.04f)));
+        float b = U(box(p, g24({2.6f, 3}), g24({21.4f, 17.4f}), 2.2f / 24.0f), poly(p, {g24({3.2f, 14}), g24({10, 16}), g24({3.2f, 21.8f})}));
+        return U(edge(b), U(line(p, {{7.4f, 8.4f}, {16.6f, 8.4f}}), line(p, {{7.4f, 12.2f}, {13, 12.2f}})));
       },
       // Copy (two sheets)
       [](V p) {
-        float back = S(box(p, {0.10f, 0.08f}, {0.62f, 0.66f}, 0.07f), box(p, {0.10f + 2 * T, 0.08f + 2 * T}, {0.62f - 2 * T, 0.66f - 2 * T}, 0.03f));
-        float front = box(p, {0.36f, 0.32f}, {0.90f, 0.92f}, 0.07f);
-        float hole = box(p, {0.36f + 2 * T, 0.32f + 2 * T}, {0.90f - 2 * T, 0.92f - 2 * T}, 0.03f);
-        return U(S(back, box(p, {0.30f, 0.26f}, {0.96f, 0.98f}, 0.08f)), S(front, hole));
+        float front = box(p, g24({8.4f, 8.4f}), g24({21.6f, 21.6f}), 2.0f / 24.0f);
+        return U(S(rect(p, 2.4f, 2.4f, 15.6f, 15.6f), front - 0.06f), edge(front));
       },
       // Windows (a window with panes)
-      [](V p) {
-        float frame = S(box(p, {0.08f, 0.12f}, {0.92f, 0.88f}, 0.08f), box(p, {0.08f + 2 * T, 0.30f}, {0.92f - 2 * T, 0.88f - 2 * T}, 0.02f));
-        return U(frame, seg(p, {0.42f, 0.30f}, {0.42f, 0.84f}, T));
-      },
+      [](V p) { return U(rect(p, 2.4f, 3.6f, 21.6f, 20.4f), U(line(p, {{2.4f, 8.8f}, {21.6f, 8.8f}}), line(p, {{10, 8.8f}, {10, 20.4f}}))); },
       // Pencil
-      [](V p) {
-        float body = poly(p, {{0.70f, 0.10f}, {0.90f, 0.30f}, {0.36f, 0.84f}, {0.16f, 0.64f}});
-        float tip = poly(p, {{0.16f, 0.64f}, {0.36f, 0.84f}, {0.08f, 0.92f}});
-        return U(body, tip);
-      },
+      [](V p) { return U(shape(p, {{17, 2.6f}, {21.4f, 7}, {7.6f, 20.8f}, {2.4f, 21.6f}, {3.2f, 16.4f}}), line(p, {{14.2f, 5.4f}, {18.6f, 9.8f}})); },
       // Bolt (Auto)
-      [](V p) { return poly(p, {{0.58f, 0.04f}, {0.20f, 0.56f}, {0.46f, 0.56f}, {0.38f, 0.96f}, {0.80f, 0.40f}, {0.54f, 0.40f}}); },
+      [](V p) { return shape(p, {{13.2f, 2}, {3.8f, 13.8f}, {11.4f, 13.8f}, {10.8f, 22}, {20.2f, 10.2f}, {12.6f, 10.2f}}); },
       // ChevronRight
-      [](V p) { return U(seg(p, {0.36f, 0.20f}, {0.66f, 0.50f}, 0.07f), seg(p, {0.66f, 0.50f}, {0.36f, 0.80f}, 0.07f)); },
+      [](V p) { return line(p, {{9, 5.4f}, {15.6f, 12}, {9, 18.6f}}); },
       // ChevronDown
-      [](V p) { return U(seg(p, {0.20f, 0.36f}, {0.50f, 0.66f}, 0.07f), seg(p, {0.50f, 0.66f}, {0.80f, 0.36f}, 0.07f)); },
+      [](V p) { return line(p, {{5.4f, 9}, {12, 15.6f}, {18.6f, 9}}); },
       // Ghost (a dashed block: preview of a change)
       [](V p) {
-        float outline = S(box(p, {0.08f, 0.18f}, {0.92f, 0.82f}, 0.10f), box(p, {0.08f + 2 * T, 0.18f + 2 * T}, {0.92f - 2 * T, 0.82f - 2 * T}, 0.06f));
         float gaps = U(U(box(p, {0.30f, 0.0f}, {0.40f, 1.0f}), box(p, {0.60f, 0.0f}, {0.70f, 1.0f})), box(p, {0.0f, 0.45f}, {1.0f, 0.55f}));
-        return S(outline, gaps);
+        return S(rect(p, 2.4f, 4.4f, 21.6f, 19.6f, 2.4f), gaps);
       },
       // Float (a window over another one: a floating tile)
       [](V p) {
-        float back = S(box(p, {0.06f, 0.10f}, {0.62f, 0.58f}, 0.06f), box(p, {0.06f + 2 * T, 0.24f}, {0.62f - 2 * T, 0.58f - 2 * T}, 0.02f));
-        float front = S(box(p, {0.34f, 0.40f}, {0.94f, 0.90f}, 0.06f), box(p, {0.34f + 2 * T, 0.54f}, {0.94f - 2 * T, 0.90f - 2 * T}, 0.02f));
-        return U(S(back, box(p, {0.28f, 0.34f}, {1.0f, 0.96f}, 0.06f)), front);
+        float front = box(p, g24({8.4f, 10}), g24({22, 21.6f}), 2.0f / 24.0f);
+        return U(S(rect(p, 2, 2.6f, 15.6f, 14.4f), front - 0.06f), U(edge(front), line(p, {{8.4f, 14}, {22, 14}})));
       },
       // PopOut (an arrow leaving a box: a window of its own on the desktop)
       [](V p) {
-        float frame = S(box(p, {0.08f, 0.20f}, {0.80f, 0.92f}, 0.07f), box(p, {0.08f + 2 * T, 0.20f + 2 * T}, {0.80f - 2 * T, 0.92f - 2 * T}, 0.02f));
-        frame = S(frame, box(p, {0.40f, 0.0f}, {1.0f, 0.60f}));
-        float arrow = U(seg(p, {0.42f, 0.58f}, {0.88f, 0.12f}, T), U(seg(p, {0.56f, 0.12f}, {0.88f, 0.12f}, T), seg(p, {0.88f, 0.12f}, {0.88f, 0.44f}, T)));
-        return U(frame, arrow);
+        return U(line(p, {{18, 13}, {18, 19.6f}, {16.6f, 21}, {4.4f, 21}, {3, 19.6f}, {3, 7.4f}, {4.4f, 6}, {11, 6}}),
+                 U(line(p, {{15, 3}, {21, 3}, {21, 9}}), line(p, {{10.4f, 13.6f}, {21, 3}})));
       },
-      // Dock (a window with a filled pane at its right edge: a tile in the layout)
-      [](V p) {
-        float frame = S(box(p, {0.08f, 0.14f}, {0.92f, 0.86f}, 0.07f), box(p, {0.08f + 2 * T, 0.14f + 2 * T}, {0.92f - 2 * T, 0.86f - 2 * T}, 0.02f));
-        return U(frame, box(p, {0.58f, 0.14f}, {0.92f, 0.86f}, 0.03f));
-      },
+      // Dock (a window with a pane at its right edge: a tile in the layout)
+      [](V p) { return U(rect(p, 2.8f, 3.6f, 21.2f, 20.4f), U(line(p, {{14.6f, 3.6f}, {14.6f, 20.4f}}), line(p, {{17.4f, 8}, {18.4f, 8}}))); },
       // Sketch (a pencil line over dashed blocks: the prototype)
       [](V p) {
-        float a = S(box(p, {0.06f, 0.10f}, {0.42f, 0.38f}, 0.06f), box(p, {0.06f + 2 * T, 0.10f + 2 * T}, {0.42f - 2 * T, 0.38f - 2 * T}, 0.02f));
-        float b = S(box(p, {0.56f, 0.60f}, {0.94f, 0.90f}, 0.06f), box(p, {0.56f + 2 * T, 0.60f + 2 * T}, {0.94f - 2 * T, 0.90f - 2 * T}, 0.02f));
-        float gaps = U(box(p, {0.20f, 0.0f}, {0.28f, 1.0f}), box(p, {0.71f, 0.0f}, {0.79f, 1.0f}));
-        float line = seg(p, {0.30f, 0.38f}, {0.62f, 0.60f}, 0.04f);
-        return U(S(U(a, b), gaps), line);
+        float gaps = U(box(p, {0.20f, 0.0f}, {0.27f, 1.0f}), box(p, {0.72f, 0.0f}, {0.79f, 1.0f}));
+        return U(S(U(rect(p, 1.8f, 2.6f, 10, 9.4f), rect(p, 13.6f, 14.4f, 22.2f, 21.4f)), gaps), line(p, {{7.2f, 9.6f}, {15, 14.2f}}));
       },
       // Corner (two blocks joined by a line with right angles)
       [](V p) {
-        float a = S(box(p, {0.04f, 0.12f}, {0.36f, 0.40f}, 0.05f), box(p, {0.04f + 2 * T, 0.12f + 2 * T}, {0.36f - 2 * T, 0.40f - 2 * T}, 0.02f));
-        float b = S(box(p, {0.64f, 0.60f}, {0.96f, 0.88f}, 0.05f), box(p, {0.64f + 2 * T, 0.60f + 2 * T}, {0.96f - 2 * T, 0.88f - 2 * T}, 0.02f));
-        float line = U(seg(p, {0.36f, 0.26f}, {0.52f, 0.26f}, T), U(seg(p, {0.52f, 0.26f}, {0.52f, 0.74f}, T), seg(p, {0.52f, 0.74f}, {0.64f, 0.74f}, T)));
-        return U(U(a, b), line);
+        return U(U(rect(p, 1.6f, 3, 8.6f, 9.6f), rect(p, 15.4f, 14.4f, 22.4f, 21)), line(p, {{8.6f, 6.2f}, {12, 6.2f}, {12, 17.8f}, {15.4f, 17.8f}}));
       },
       // Focus (arrows to two corners: the schema over the whole window)
       [](V p) {
-        float tr = U(seg(p, {0.60f, 0.12f}, {0.88f, 0.12f}, T), U(seg(p, {0.88f, 0.12f}, {0.88f, 0.40f}, T), seg(p, {0.88f, 0.12f}, {0.58f, 0.42f}, T)));
-        float bl = U(seg(p, {0.12f, 0.60f}, {0.12f, 0.88f}, T), U(seg(p, {0.12f, 0.88f}, {0.40f, 0.88f}, T), seg(p, {0.12f, 0.88f}, {0.42f, 0.58f}, T)));
-        return U(tr, bl);
+        return U(U(line(p, {{14.6f, 3}, {21, 3}, {21, 9.4f}}), line(p, {{21, 3}, {14, 10}})), U(line(p, {{9.4f, 21}, {3, 21}, {3, 14.6f}}), line(p, {{3, 21}, {10, 14}})));
       },
       // Lock (a padlock, its shackle closed)
-      [](V p) {
-        float body = S(box(p, {0.16f, 0.46f}, {0.84f, 0.94f}, 0.08f), U(circle(p, {0.5f, 0.64f}, 0.075f), box(p, {0.465f, 0.64f}, {0.535f, 0.82f})));
-        float arc = I(ring(p, {0.5f, 0.36f}, 0.20f, T), box(p, {0.0f, 0.0f}, {1.0f, 0.36f}));
-        float legs = U(seg(p, {0.30f, 0.36f}, {0.30f, 0.48f}, T), seg(p, {0.70f, 0.36f}, {0.70f, 0.48f}, T));
-        return U(body, U(arc, legs));
-      },
+      [](V p) { return U(padlock(p), U(I(round(p, 12, 7.2f, 4.8f), above(p, 7.2f)), U(line(p, {{7.2f, 7.2f}, {7.2f, 11}}), line(p, {{16.8f, 7.2f}, {16.8f, 11}})))); },
       // Unlock (the shackle raised, open on the right)
+      [](V p) { return U(padlock(p), U(I(round(p, 12, 6.8f, 4.8f), above(p, 6.8f)), line(p, {{7.2f, 6.8f}, {7.2f, 11}}))); },
+      // Terminal
+      [](V p) { return U(rect(p, 2.4f, 3.6f, 21.6f, 20.4f), U(line(p, {{6.6f, 8.6f}, {10, 12}, {6.6f, 15.4f}}), line(p, {{12.4f, 15.6f}, {17, 15.6f}}))); },
+      // Refresh
       [](V p) {
-        float body = S(box(p, {0.16f, 0.46f}, {0.84f, 0.94f}, 0.08f), U(circle(p, {0.5f, 0.64f}, 0.075f), box(p, {0.465f, 0.64f}, {0.535f, 0.82f})));
-        float arc = I(ring(p, {0.5f, 0.26f}, 0.20f, T), box(p, {0.0f, 0.0f}, {1.0f, 0.26f}));
-        float legs = U(seg(p, {0.30f, 0.26f}, {0.30f, 0.48f}, T), seg(p, {0.70f, 0.26f}, {0.70f, 0.32f}, T));
-        return U(body, U(arc, legs));
+        float upper = I(round(p, 12, 12, 8.8f), above(p, 9.4f));
+        float lower = I(round(p, 12, 12, 8.8f), below(p, 14.6f));
+        return U(U(upper, lower), U(line(p, {{21, 3.2f}, {21, 9.2f}, {15, 9.2f}}), line(p, {{3, 20.8f}, {3, 14.8f}, {9, 14.8f}})));
       },
+      // PanelLeft
+      [](V p) { return U(rect(p, 2.8f, 3.6f, 21.2f, 20.4f), line(p, {{9.2f, 3.6f}, {9.2f, 20.4f}})); },
+      // PanelBottom
+      [](V p) { return U(rect(p, 2.8f, 3.6f, 21.2f, 20.4f), line(p, {{2.8f, 14.6f}, {21.2f, 14.6f}})); },
+      // PanelRight
+      [](V p) { return U(rect(p, 2.8f, 3.6f, 21.2f, 20.4f), line(p, {{14.8f, 3.6f}, {14.8f, 20.4f}})); },
+      // User
+      [](V p) { return U(round(p, 12, 7.4f, 4.2f), U(I(round(p, 12, 21.6f, 7.8f), above(p, 20.4f)), line(p, {{4.4f, 20.4f}, {4.4f, 20.8f}}))); },
+      // Minus
+      [](V p) { return line(p, {{5, 12}, {19, 12}}); },
+      // Flask (tests)
+      [](V p) {
+        return U(line(p, {{8.4f, 2.8f}, {15.6f, 2.8f}}),
+                 U(line(p, {{9.8f, 2.8f}, {9.8f, 9.4f}, {4, 19.4f}, {5.4f, 21.4f}, {18.6f, 21.4f}, {20, 19.4f}, {14.2f, 9.4f}, {14.2f, 2.8f}}), line(p, {{7.2f, 15}, {16.8f, 15}})));
+      },
+      // Chip
+      [](V p) {
+        float d = U(rect(p, 5.2f, 5.2f, 18.8f, 18.8f), rect(p, 9.4f, 9.4f, 14.6f, 14.6f, 1));
+        for (float x : {9.2f, 14.8f}) {
+          d = U(d, U(U(line(p, {{x, 1.8f}, {x, 5}}), line(p, {{x, 19}, {x, 22.2f}})), U(line(p, {{1.8f, x}, {5, x}}), line(p, {{19, x}, {22.2f, x}}))));
+        }
+        return d;
+      },
+      // FilePlus
+      [](V p) { return U(sheet(p), U(line(p, {{12, 11}, {12, 17.4f}}), line(p, {{8.8f, 14.2f}, {15.2f, 14.2f}}))); },
+      // CheckCircle (filled)
+      [](V p) { return S(circle(p, {0.5f, 0.5f}, 0.43f), line(p, {{7.4f, 12.4f}, {10.8f, 15.8f}, {16.8f, 8.8f}}, false, 0.055f)); },
+      // Clock
+      [](V p) { return U(round(p, 12, 12, 9.6f), line(p, {{12, 6.6f}, {12, 12}, {15.8f, 14.2f}})); },
+      // Keyboard
+      [](V p) {
+        float d = U(rect(p, 1.8f, 5, 22.2f, 19), line(p, {{8, 15}, {16, 15}}));
+        for (float x : {6.2f, 10.1f, 13.9f, 17.8f}) d = U(d, spot(p, x, 9.6f, 1.1f));
+        return d;
+      },
+      // Book
+      [](V p) { return U(rect(p, 4.2f, 2.4f, 19.8f, 21.6f), line(p, {{4.2f, 17.2f}, {19.8f, 17.2f}})); },
   };
   return s;
 }

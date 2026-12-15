@@ -22,7 +22,7 @@ namespace kk::gui {
 
 namespace {
 
-const ImVec4 kSketchCol = rgb(186, 126, 255);
+const ImVec4 kSketchCol = theme::col(theme::kPurple);
 constexpr std::array<const char*, 5> kKinds = {"", "group", "leaf", "entry", "shared"};
 
 }  // namespace
@@ -134,7 +134,7 @@ void Ui::draw_prototype_bar(const Model& m) {
   ImGui::PopTextWrapPos();
   if (!sketch_msg_.empty()) {
     ImGui::PushTextWrapPos(0);
-    ImGui::TextColored(rgb(230, 170, 90), "%s", sketch_msg_.c_str());
+    ImGui::TextColored(theme::col(theme::kOrange), "%s", sketch_msg_.c_str());
     ImGui::PopTextWrapPos();
   }
   // The dependencies, each removable (they are lines, not items of the canvas).
@@ -169,7 +169,7 @@ void Ui::sketch_popups(const Model& m) {
       std::erase_if(sketch_.links, [&](const agents::SketchLink& l) { return l.from == sketch_target_ || l.to == sketch_target_; });
       save_prototype();
     }
-    ImGui::PushStyleColor(ImGuiCol_Text, rgb(241, 110, 110));
+    ImGui::PushStyleColor(ImGuiCol_Text, theme::col(theme::kRed));
     if (ImGui::MenuItem(with_icon(Icon::Close, tr("Remove from the prototype")).c_str())) {
       auto id = sketch_target_;
       std::erase_if(sketch_.blocks, [&](const agents::SketchBlock& b) { return sketch_.id_of(b) == id; });
@@ -215,7 +215,7 @@ void Ui::sketch_popups(const Model& m) {
     if (!name.empty() && !core::is_ident(name)) problem = tr("a name is a-z, 0-9 and _, starting with a letter");
     if (problem.empty() && id != sketch_target_ && sketch_.find(id) != nullptr) problem = tr("the prototype has a block of this name");
     if (problem.empty() && m.snap->block(id) != nullptr) problem = tr("a block of this name exists: link to it instead");
-    if (!problem.empty()) ImGui::TextColored(rgb(241, 120, 120), "%s", problem.c_str());
+    if (!problem.empty()) ImGui::TextColored(theme::col(theme::kRed), "%s", problem.c_str());
     ImGui::Spacing();
     ImGui::BeginDisabled(name.empty() || !problem.empty());
     ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));

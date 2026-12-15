@@ -472,14 +472,14 @@ void Ui::settings_ai(const Model* m) {
     return;
   }
   if (!cfg_error_.empty()) {
-    ImGui::TextColored(rgb(241, 76, 76), "%s", cfg_error_.c_str());
+    ImGui::TextColored(theme::col(theme::kRed), "%s", cfg_error_.c_str());
     return;
   }
   if (!ai_scanned_once_ && !ai_scanning_) start_ai_scan();
 
   // Compact status bar at the top of Settings -> AI.
   {
-    ImVec4 col = ai_health_.state == llm::AiHealth::State::Ready ? rgb(115, 201, 145) : rgb(240, 190, 60);
+    ImVec4 col = ai_health_.state == llm::AiHealth::State::Ready ? theme::col(theme::kGreen) : theme::col(theme::kOrange);
     Icon ic = ai_health_.state == llm::AiHealth::State::Ready ? Icon::Check : Icon::Warning;
     std::string mode_tag = cfg_.mcp() ? "MCP" : (cfg_.has_mcp_tier() ? "API + MCP" : "API");
     std::string st = ai_scanning_ ? std::string(tr("Scanning this computer for AI..."))
@@ -494,7 +494,7 @@ void Ui::settings_ai(const Model* m) {
   }
   if (!ai_msg_.empty()) {
     ImGui::PushTextWrapPos(0);
-    ImGui::TextColored(rgb(115, 201, 145), "%s", with_icon(Icon::Check, ai_msg_).c_str());
+    ImGui::TextColored(theme::col(theme::kGreen), "%s", with_icon(Icon::Check, ai_msg_).c_str());
     if (!ai_next_step_.empty()) ui::muted("%s", ai_next_step_.c_str());
     ImGui::PopTextWrapPos();
   }
@@ -537,14 +537,14 @@ void Ui::settings_karkas_ai() {
   {
     std::lock_guard lk(hub_login_->mu);
     if (hub_login_->waiting) {
-      ImGui::TextColored(rgb(240, 200, 110), "%s", fmt::format(fmt::runtime(tr("Open {} and enter the code {}")), hub_login_->verify_url,
+      ImGui::TextColored(theme::col(theme::kYellow), "%s", fmt::format(fmt::runtime(tr("Open {} and enter the code {}")), hub_login_->verify_url,
                                                                hub_login_->user_code).c_str());
     } else if (!hub_login_->message.empty()) {
       ui::muted("%s", hub_login_->message.c_str());
     }
   }
   if (logged_in) {
-    ImGui::TextColored(rgb(115, 201, 145), "%s",
+    ImGui::TextColored(theme::col(theme::kGreen), "%s",
                        with_icon(Icon::Check, fmt::format(fmt::runtime(tr("Logged in{} at {}")), creds->user.empty() ? "" : " as " + creds->user, creds->hub)).c_str());
     ImGui::SameLine();
     if (ImGui::SmallButton(tr("Log out"))) {
@@ -554,7 +554,7 @@ void Ui::settings_karkas_ai() {
     }
   } else if (hub.empty()) {
     // Not open to everyone yet: the schema roles stay with the user's AI (the roles below).
-    ImGui::TextColored(rgb(240, 200, 110), "%s", with_icon(Icon::Lock, tr("Not available yet")).c_str());
+    ImGui::TextColored(theme::col(theme::kYellow), "%s", with_icon(Icon::Lock, tr("Not available yet")).c_str());
     ui::muted("%s", tr("Until Karkas AI opens, your own AI does the schema work: choose it for the roles architect, orchestrator and "
                        "navigator below. A test Hub: karkas login --hub <url>."));
   } else {
@@ -662,7 +662,7 @@ void Ui::settings_ai_connections() {
       ImGui::TextUnformatted(a.name.c_str());
       ImGui::TableNextColumn();
       ImGui::AlignTextToFramePadding();
-      ImVec4 c = a.ready ? rgb(115, 201, 145) : (a.installed ? rgb(240, 190, 60) : rgb(140, 140, 140));
+      ImVec4 c = a.ready ? theme::col(theme::kGreen) : (a.installed ? theme::col(theme::kOrange) : theme::col(theme::kTextMuted));
       ImGui::TextColored(c, "%s", with_icon(a.ready ? Icon::Check : (a.installed ? Icon::Warning : Icon::Dot), localized_api_status(a)).c_str());
       ImGui::TableNextColumn();
       ImGui::AlignTextToFramePadding();
@@ -706,9 +706,9 @@ void Ui::settings_ai_connections() {
       ImGui::TableNextColumn();
       ImGui::AlignTextToFramePadding();
       if (c.connected) {
-        ImGui::TextColored(rgb(115, 201, 145), "%s", with_icon(Icon::Check, tr("connected")).c_str());
+        ImGui::TextColored(theme::col(theme::kGreen), "%s", with_icon(Icon::Check, tr("connected")).c_str());
       } else if (c.found) {
-        ImGui::TextColored(rgb(130, 190, 255), "%s", c.status.c_str());
+        ImGui::TextColored(theme::col(theme::kAccentSoft), "%s", c.status.c_str());
       } else {
         ui::muted("%s", c.id == "generic" ? tr("standard .mcp.json") : tr("not found"));
       }
@@ -744,7 +744,7 @@ void Ui::settings_ai_connections() {
       }
       ImGui::TableNextColumn();
       if (t.is_mcp()) {
-        ImGui::TextColored(rgb(130, 190, 255), "MCP");
+        ImGui::TextColored(theme::col(theme::kAccentSoft), "MCP");
       } else {
         ui::muted("%s", t.provider == "openai_compat" ? "API (OpenAI)" : "API (Anthropic)");
       }
@@ -760,20 +760,20 @@ void Ui::settings_ai_connections() {
         const auto client = t.bound_client();
         const llm::DiscoveredClient* dc = client.empty() ? nullptr : ai_res_.find_client(client);
         if (dc != nullptr && !dc->connected) {
-          ImGui::TextColored(rgb(204, 167, 0), "%s", with_icon(Icon::Warning, tr("not connected")).c_str());
+          ImGui::TextColored(theme::col(theme::kOrange), "%s", with_icon(Icon::Warning, tr("not connected")).c_str());
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Its turns wait for this client: click \"+ Add\" in its row above to register karkas there"));
         } else {
-          ImGui::TextColored(rgb(115, 201, 145), "%s", with_icon(Icon::Check, client.empty() ? tr("any MCP client") : tr("connected")).c_str());
+          ImGui::TextColored(theme::col(theme::kGreen), "%s", with_icon(Icon::Check, client.empty() ? tr("any MCP client") : tr("connected")).c_str());
         }
       } else if (t.provider == "openai_compat" && llm::is_local_url(t.base_url)) {
-        ImGui::TextColored(rgb(115, 201, 145), "%s", with_icon(Icon::Check, tr("local (no key)")).c_str());
+        ImGui::TextColored(theme::col(theme::kGreen), "%s", with_icon(Icon::Check, tr("local (no key)")).c_str());
       } else if (!t.key_env_error.empty()) {
-        ImGui::TextColored(rgb(241, 76, 76), "%s", with_icon(Icon::Error, tr("bad key variable")).c_str());
+        ImGui::TextColored(theme::col(theme::kRed), "%s", with_icon(Icon::Error, tr("bad key variable")).c_str());
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", t.key_env_error.c_str());
       } else {
         const char* v = std::getenv(t.key_env().c_str());
         bool set = v != nullptr && *v != '\0';
-        ImGui::TextColored(set ? rgb(115, 201, 145) : rgb(204, 167, 0), "%s", with_icon(set ? Icon::Check : Icon::Warning, t.key_env()).c_str());
+        ImGui::TextColored(set ? theme::col(theme::kGreen) : theme::col(theme::kOrange), "%s", with_icon(set ? Icon::Check : Icon::Warning, t.key_env()).c_str());
       }
     }
     ImGui::EndTable();
@@ -828,7 +828,7 @@ void Ui::draw_api_form() {
   if (const auto* t = is_new ? nullptr : cfg_.tier(api_edit_); t != nullptr && !t->key_env_error.empty()) {
     // The file's api_key_env was not taken (ADR 0057): Save writes the variable's name over it.
     ImGui::PushTextWrapPos(0);
-    ImGui::TextColored(rgb(241, 76, 76), "%s",
+    ImGui::TextColored(theme::col(theme::kRed), "%s",
                        with_icon(Icon::Error, tr("karkas.toml has no valid key variable for this AI (it looked like the key "
                                                  "itself and was ignored). Enter the variable's name below and Save: the line in "
                                                  "the file is replaced. Revoke that key at the provider."))
@@ -981,7 +981,7 @@ void Ui::draw_api_form() {
       ImGui::TableNextColumn();
       if (env_bad) {
         ImGui::PushTextWrapPos(0);
-        ImGui::TextColored(rgb(241, 76, 76), "%s",
+        ImGui::TextColored(theme::col(theme::kRed), "%s",
                            with_icon(Icon::Error, env_secret ? tr("This looks like the API key itself. Enter the NAME of the environment "
                                                                   "variable that holds it (e.g. DEEPSEEK_API_KEY): the key stays in "
                                                                   "your environment and is never written to karkas.toml.")
@@ -991,14 +991,14 @@ void Ui::draw_api_form() {
         ImGui::PopTextWrapPos();
         if (env_secret && ImGui::SmallButton(tr("Clear"))) api_env_[0] = '\0';
       } else if (local_srv) {
-        ImGui::TextColored(rgb(115, 201, 145), "%s", with_icon(Icon::Check, tr("Local server — no API key needed")).c_str());
+        ImGui::TextColored(theme::col(theme::kGreen), "%s", with_icon(Icon::Check, tr("Local server — no API key needed")).c_str());
       } else {
         std::string env = !env_in.empty() ? env_in : def;
         const char* v = std::getenv(env.c_str());
         if (v != nullptr && *v != '\0') {
-          ImGui::TextColored(rgb(115, 201, 145), "%s", with_icon(Icon::Check, fmt::format(fmt::runtime(tr("{} is set")), env)).c_str());
+          ImGui::TextColored(theme::col(theme::kGreen), "%s", with_icon(Icon::Check, fmt::format(fmt::runtime(tr("{} is set")), env)).c_str());
         } else {
-          ImGui::TextColored(rgb(204, 167, 0), "%s",
+          ImGui::TextColored(theme::col(theme::kOrange), "%s",
                              with_icon(Icon::Warning, fmt::format(fmt::runtime(tr("{} is not set in this environment")), env)).c_str());
         }
       }
@@ -1055,7 +1055,7 @@ void Ui::draw_api_form() {
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(!users.empty());
-    ImGui::PushStyleColor(ImGuiCol_Text, rgb(241, 110, 110));
+    ImGui::PushStyleColor(ImGuiCol_Text, theme::col(theme::kRed));
     if (ImGui::Button(with_icon(Icon::Close, tr("Delete")).c_str())) {
       auto r = core::erase_config_section(root_, "models." + api_edit_);
       reload_models();
@@ -1075,7 +1075,7 @@ void Ui::draw_api_form() {
     }
   }
   if (!name.empty() && !name_ok) {
-    ImGui::TextColored(rgb(241, 76, 76), "%s", tr("name: a-z, 0-9, _ or -, not taken"));
+    ImGui::TextColored(theme::col(theme::kRed), "%s", tr("name: a-z, 0-9, _ or -, not taken"));
   }
   ImGui::EndChild();
   ImGui::PopStyleColor();
@@ -1091,7 +1091,7 @@ void Ui::settings_ai_levels(const Model* m) {
   ImGui::PopTextWrapPos();
   if (cfg_.models.empty()) {
     ImGui::Spacing();
-    ImGui::TextColored(rgb(240, 190, 60), "%s",
+    ImGui::TextColored(theme::col(theme::kOrange), "%s",
                        with_icon(Icon::Warning, tr("No AIs connected yet. Add an API or MCP client on the Connections tab first.")).c_str());
   }
   if (cfg_.mcp()) {
@@ -1106,7 +1106,7 @@ void Ui::settings_ai_levels(const Model* m) {
   if (ai_scanned_once_ && !ai_health_.issues.empty()) {
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
-    for (const auto& issue : ai_health_.issues) ImGui::TextColored(rgb(240, 190, 60), "%s", with_icon(Icon::Warning, issue).c_str());
+    for (const auto& issue : ai_health_.issues) ImGui::TextColored(theme::col(theme::kOrange), "%s", with_icon(Icon::Warning, issue).c_str());
     ImGui::PopTextWrapPos();
   }
   ImGui::Spacing();
@@ -1178,7 +1178,7 @@ void Ui::settings_ai_levels(const Model* m) {
       ImGui::TextUnformatted(b.c_str());
       if (!known) {
         ImGui::SameLine();
-        ImGui::TextColored(rgb(204, 167, 0), "%s", tr("(no such block)"));
+        ImGui::TextColored(theme::col(theme::kOrange), "%s", tr("(no such block)"));
       }
       ImGui::TableNextColumn();
       ImGui::SetNextItemWidth(-1);

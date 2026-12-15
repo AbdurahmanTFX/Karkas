@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include "kk/core/paths.hpp"
+#include "kk/core/text.hpp"
 
 namespace kk::gui {
 
@@ -79,6 +80,12 @@ GuiSettings load_settings() {
     s.show_status = j.value("show_status", true);
     s.square_lines = j.value("square_lines", false);
     s.schema_locked = j.value("schema_locked", false);
+    s.animations = j.value("animations", true);
+    if (j.contains("opened_at") && j["opened_at"].is_object()) {
+      for (const auto& [root, at] : j["opened_at"].items()) {
+        if (at.is_number_integer()) s.opened_at[root] = at.get<std::int64_t>();
+      }
+    }
     // 0.08 was the floor of a size read while the layout was being rebuilt: not a user's size.
     auto frac = [&](const char* key, float def, float lo, float hi) {
       float v = j.value(key, def);
@@ -114,6 +121,8 @@ void add_recent(GuiSettings& s, const std::filesystem::path& root) {
   std::erase(s.recent, r);
   s.recent.insert(s.recent.begin(), r);
   if (s.recent.size() > 16) s.recent.resize(16);
+  s.opened_at[r] = core::unix_now();
+  std::erase_if(s.opened_at, [&](const auto& e) { return std::find(s.recent.begin(), s.recent.end(), e.first) == s.recent.end(); });
   (is_notes_project_dir(root) ? s.last_notes : s.last_code) = r;
 }
 
@@ -150,6 +159,8 @@ bool save_settings(const GuiSettings& s) {
             {"show_status", s.show_status},
             {"square_lines", s.square_lines},
             {"schema_locked", s.schema_locked},
+            {"animations", s.animations},
+            {"opened_at", s.opened_at},
             {"side_frac", s.side_frac},
             {"inspector_frac", s.inspector_frac},
             {"bottom_frac", s.bottom_frac},

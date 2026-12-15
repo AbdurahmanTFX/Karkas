@@ -1137,3 +1137,11 @@
 
 - `.github/workflows/karkas.yml`: the karkas release checked by hash; pull requests get `karkas check --base`
   as a comment and in the summary, failing on new errors only; pushes to main get `karkas check`.
+
+## ADR 0071 — the look of karkas-gui (in progress, 2026-12-15)
+
+- Done: a quiet blue-grey palette held by tests (`theme_colors.hpp`, `palette_test.cpp`), Inter and JetBrains
+  Mono in the binary, outline icons, the new logo, motion (`anim.hpp`: hover, sections, the chosen block, popups
+  and dialogs; Settings → "Smooth animations"), a dot grid and neutral cards on the schema.
+- Open: the header with search and Ctrl+K, one title row per panel, the inspector and the tree, the chat, the
+  start page.

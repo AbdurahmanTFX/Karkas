@@ -5,11 +5,13 @@
 
 #include <cstdarg>
 
+#include "anim.hpp"
 #include "i18n.hpp"
 #include "kk/core/text.hpp"
 #include "theme.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 
 namespace kk::gui::ui {
@@ -49,25 +51,59 @@ void tool_fit(float width) {
 
 bool tool_compact() { return g_row.on && g_row.compact; }
 
+namespace {
+
+// A button whose colors glide. `edge`: a thin border (buttons with a text), else flat (icons alone).
+bool flat_button(const char* label, ImVec2 pad, bool on, bool edge) {
+  ImGuiWindow* w = ImGui::GetCurrentWindow();
+  if (w->SkipItems) return false;
+  const ImGuiID id = w->GetID(label);
+  const ImVec2 ts = ImGui::CalcTextSize(label, nullptr, true);
+  const ImVec2 pos = w->DC.CursorPos;
+  const ImVec2 size(ts.x + pad.x * 2, ts.y + pad.y * 2);
+  const ImRect bb(pos, ImVec2(pos.x + size.x, pos.y + size.y));
+  ImGui::ItemSize(size, pad.y);
+  if (!ImGui::ItemAdd(bb, id)) return false;
+  bool hovered = false;
+  bool held = false;
+  const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
+  const float h = anim::on(id, hovered, 0.12f);
+  const float sel = anim::on(ImHashStr("on", 0, id), on, 0.16f);
+  const float press = anim::on(ImHashStr("held", 0, id), held, 0.08f);
+  ImVec4 bg = edge ? theme::col(theme::kCardBg) : ImVec4(1, 1, 1, 0);
+  auto lerp = [](ImVec4 a, ImVec4 b, float t) { return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t); };
+  bg = edge ? lerp(bg, theme::col(theme::mix(theme::kCardBg, IM_COL32_WHITE, 0.09f)), h) : ImVec4(1, 1, 1, 0.09f * h);
+  bg = lerp(bg, theme::col(theme::kAccentSoft, 0.13f + 0.06f * h), sel);
+  bg = lerp(bg, theme::col(theme::kAccentSoft, 0.28f), press);
+  const float rounding = ImGui::GetStyle().FrameRounding;
+  ImGui::RenderNavCursor(bb, id);
+  w->DrawList->AddRectFilled(bb.Min, bb.Max, ImGui::GetColorU32(bg), rounding);
+  const ImVec4 line = lerp(theme::col(theme::mix(theme::kBorder, theme::kBorderStrong, edge ? 0.5f + 0.5f * h : 0.0f)), theme::col(theme::kAccentSoft, 0.45f), sel);
+  if (edge || sel > 0.01f) w->DrawList->AddRect(bb.Min, bb.Max, ImGui::GetColorU32(ImVec4(line.x, line.y, line.z, edge ? line.w : line.w * sel)), rounding);
+  const ImU32 idle = edge ? theme::kText : theme::mix(theme::kTextMuted, theme::kText, 0.35f);
+  const ImU32 text = theme::mix(theme::mix(idle, IM_COL32_WHITE, h), theme::kAccentSoft, sel);
+  ImGui::PushStyleColor(ImGuiCol_Text, text);
+  ImGui::RenderTextClipped(ImVec2(bb.Min.x + pad.x, bb.Min.y + pad.y), ImVec2(bb.Max.x - pad.x + 1, bb.Max.y), label, nullptr, &ts);
+  ImGui::PopStyleColor();
+  return pressed;
+}
+
+}  // namespace
+
 bool icon_button(const char* id, Icon icon_id, const char* tooltip, bool on, const char* text) {
   const bool has_text = text != nullptr && *text != '\0';
   const bool show_text = has_text && !tool_compact();
   std::string label = show_text ? with_icon(icon_id, text) : std::string(icon(icon_id));
+  const ImVec2 pad(show_text ? 8.0f : 6.0f, 4.0f);
   if (g_row.on) {
     if (has_text && !show_text) {  // the width it needs with its text, for when there is room again
-      g_row.needed += ImGui::CalcTextSize(with_icon(icon_id, text).c_str()).x - ImGui::CalcTextSize(label.c_str()).x;
+      g_row.needed += ImGui::CalcTextSize(with_icon(icon_id, text).c_str()).x + 4 - ImGui::CalcTextSize(label.c_str()).x;
     }
-    tool_fit(ImGui::CalcTextSize(label.c_str()).x + 12);
+    tool_fit(ImGui::CalcTextSize(label.c_str()).x + pad.x * 2);
   }
   label += "##";
   label += id;
-  ImGui::PushStyleColor(ImGuiCol_Button, on ? theme::accent(0.35f) : ImVec4(0, 0, 0, 0));
-  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, on ? theme::accent(0.5f) : ImVec4(1, 1, 1, 0.08f));
-  ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::accent(0.6f));
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6, 3));
-  bool r = ImGui::Button(label.c_str());
-  ImGui::PopStyleVar();
-  ImGui::PopStyleColor(3);
+  bool r = flat_button(label.c_str(), pad, on, show_text);
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
     if (has_text && !show_text) {  // the text it lost goes to the tooltip
       ImGui::SetTooltip("%s", tooltip != nullptr ? (std::string(text) + "\n" + tooltip).c_str() : text);
@@ -102,14 +138,34 @@ void panel_title(const char* text, float reserve) {
 }
 
 bool section(const char* label, bool default_open) {
+  // The text and the triangle of the header are drawn here: a thin chevron that turns, a quiet title.
   ImGui::PushFont(theme::heading_font());
-  ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(1, 1, 1, 0.03f));
-  ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(1, 1, 1, 0.06f));
-  ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(1, 1, 1, 0.08f));
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6, 4));
+  ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
+  ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
+  ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0, 0, 0, 0));
+  ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 0));
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4, 6));
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+  const ImVec2 top = ImGui::GetCursorScreenPos();
   bool open = ImGui::CollapsingHeader(label, default_open ? ImGuiTreeNodeFlags_DefaultOpen : 0);
-  ImGui::PopStyleVar();
-  ImGui::PopStyleColor(3);
+  ImGui::PopStyleVar(2);
+  ImGui::PopStyleColor(4);
+  const ImGuiID id = ImGui::GetItemID();
+  const ImVec2 b = ImGui::GetItemRectMax();
+  const ImVec2 a(top.x, ImGui::GetItemRectMin().y);
+  const float h = anim::on(id, ImGui::IsItemHovered(), 0.12f);
+  const float o = anim::on(ImHashStr("open", 0, id), open, 0.16f);
+  auto* dl = ImGui::GetWindowDrawList();
+  const float right = a.x + ImGui::GetContentRegionAvail().x;
+  dl->AddLine(ImVec2(a.x, a.y), ImVec2(right, a.y), ImGui::GetColorU32(theme::col(theme::kBorder)));
+  if (h > 0.01f) dl->AddRectFilled(ImVec2(a.x, a.y + 2), ImVec2(right, b.y - 1), ImGui::GetColorU32(ImVec4(1, 1, 1, 0.04f * h)), 4.0f);
+  const float fs = ImGui::GetFontSize();
+  const ImU32 col = ImGui::GetColorU32(theme::col(theme::mix(theme::kTextMuted, theme::kText, h)));
+  chevron(dl, ImVec2(a.x + fs * 0.55f, (a.y + b.y) * 0.5f), fs * 0.75f, o, col);
+  const char* end = ImGui::FindRenderedTextEnd(label);
+  dl->PushClipRect(a, ImVec2(right, b.y), true);
+  dl->AddText(ImVec2(a.x + fs * 1.35f, a.y + (b.y - a.y - fs) * 0.5f), col, label, end);
+  dl->PopClipRect();
   ImGui::PopFont();
   return open;
 }
@@ -118,11 +174,108 @@ void badge(const std::string& text, ImVec4 bg, ImVec4 fg) {
   ImVec2 ts = ImGui::CalcTextSize(text.c_str());
   float h = ImGui::GetTextLineHeight();
   ImVec2 p = ImGui::GetCursorScreenPos();
-  ImVec2 size(ts.x + h * 0.8f, h);
+  ImVec2 size(ts.x + h * 0.9f, h + 4);
+  p.y -= 2;
   auto* dl = ImGui::GetWindowDrawList();
-  dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), ImGui::GetColorU32(bg), h * 0.5f);
-  dl->AddText(ImVec2(p.x + h * 0.4f, p.y), ImGui::GetColorU32(fg), text.c_str());
-  ImGui::Dummy(size);
+  dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), ImGui::GetColorU32(bg), 5.0f);
+  dl->AddRect(p, ImVec2(p.x + size.x, p.y + size.y), ImGui::GetColorU32(ImVec4(fg.x, fg.y, fg.z, fg.w * 0.28f)), 5.0f);
+  dl->AddText(ImVec2(p.x + h * 0.45f, p.y + 2), ImGui::GetColorU32(fg), text.c_str());
+  ImGui::Dummy(ImVec2(size.x, h));
+}
+
+float chip_width(const std::string& text) { return ImGui::CalcTextSize(text.c_str()).x + std::round(ImGui::GetFontSize() * 1.2f); }
+
+bool chip(const char* id, const std::string& text, ImU32 color, const char* tooltip, float height) {
+  const float fs = ImGui::GetFontSize();
+  const ImVec2 size(chip_width(text), height > 0 ? height : std::round(fs * 1.6f));
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  ImGui::InvisibleButton(id, size);
+  const bool clicked = ImGui::IsItemClicked();
+  const float h = anim::on(ImGui::GetItemID(), ImGui::IsItemHovered(), 0.12f);
+  const ImVec4 c = theme::col(color);
+  auto* dl = ImGui::GetWindowDrawList();
+  const ImVec2 b(p.x + size.x, p.y + size.y);
+  dl->AddRectFilled(p, b, ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, 0.13f + 0.10f * h)), 6.0f);
+  dl->AddRect(p, b, ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, 0.42f + 0.3f * h)), 6.0f);
+  dl->AddText(ImVec2(p.x + (size.x - ImGui::CalcTextSize(text.c_str()).x) * 0.5f, p.y + (size.y - fs) * 0.5f), ImGui::GetColorU32(c), text.c_str());
+  if (tooltip != nullptr && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tooltip);
+  return clicked;
+}
+
+void keycap(ImDrawList* dl, ImVec2 rc, const char* text) {
+  ImFont* f = theme::heading_font();
+  const float fs = f->FontSize * ImGui::GetIO().FontGlobalScale * 0.95f;
+  const ImVec2 ts = f->CalcTextSizeA(fs, FLT_MAX, 0.0f, text);
+  const ImVec2 a(std::round(rc.x - ts.x - 12), std::round(rc.y - fs * 0.5f - 3));
+  const ImVec2 b(rc.x, a.y + fs + 6);
+  dl->AddRectFilled(a, b, ImGui::GetColorU32(theme::col(theme::kCardHead)), 4.0f);
+  dl->AddRect(a, b, ImGui::GetColorU32(theme::col(theme::kBorderStrong)), 4.0f);
+  dl->AddText(f, fs, ImVec2(a.x + 6, a.y + 3), ImGui::GetColorU32(theme::col(theme::kTextMuted)), text);
+}
+
+void progress(const char* id, float fraction, ImU32 color, float width) {
+  const float h = std::max(5.0f, std::round(ImGui::GetFontSize() * 0.38f));
+  const float w = width > 0 ? width : ImGui::GetContentRegionAvail().x;
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  ImGui::Dummy(ImVec2(w, h));
+  const float f = anim::to(ImGui::GetID(id), std::clamp(fraction, 0.0f, 1.0f), 0.35f, 0.0f);
+  auto* dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), ImGui::GetColorU32(theme::col(theme::mix(theme::kEditorBg, theme::kBorderStrong, 0.5f))), h * 0.5f);
+  if (f > 0.005f) dl->AddRectFilled(p, ImVec2(p.x + std::max(h, w * f), p.y + h), ImGui::GetColorU32(theme::col(color)), h * 0.5f);
+}
+
+bool primary_button(const std::string& label, ImVec2 size) {
+  const ImGuiID id = ImGui::GetID(label.c_str());
+  const float h = anim::to(ImHashStr("primary", 0, id), ImGui::GetCurrentContext()->HoveredIdPreviousFrame == id ? 1.0f : 0.0f, 0.12f, 0.0f);
+  const ImVec4 base = theme::col(theme::mix(theme::kAccent, IM_COL32_WHITE, 0.14f * h));
+  ImGui::PushStyleColor(ImGuiCol_Button, base);
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, base);
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::col(theme::mix(theme::kAccent, IM_COL32_BLACK, 0.18f)));
+  ImGui::PushStyleColor(ImGuiCol_Border, theme::col(theme::mix(theme::kAccent, IM_COL32_WHITE, 0.2f)));
+  ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32_WHITE);
+  const bool r = ImGui::Button(label.c_str(), size);
+  ImGui::PopStyleColor(5);
+  return r;
+}
+
+void glow(ImDrawList* dl, ImVec2 a, ImVec2 b, float rounding, ImU32 color, float strength, float reach) {
+  if (strength <= 0.01f) return;
+  constexpr int kRings = 7;
+  const float step = reach / static_cast<float>(kRings);
+  for (int i = 0; i < kRings; ++i) {
+    const float d = step * (static_cast<float>(i) + 0.5f);
+    const float f = 1.0f - static_cast<float>(i) / static_cast<float>(kRings);
+    dl->AddRect(ImVec2(a.x - d, a.y - d), ImVec2(b.x + d, b.y + d), theme::with_alpha(color, 0.20f * f * f * strength), rounding + d, 0, step + 0.5f);
+  }
+}
+
+void dot_grid(ImDrawList* dl, ImVec2 a, ImVec2 b, ImVec2 offset, float step, float alpha) {
+  if (step < 6.0f || alpha <= 0.01f) return;
+  const float r = std::clamp(step * 0.036f, 0.7f, 1.6f);
+  const ImU32 col = theme::with_alpha(theme::kBorderStrong, 0.75f * alpha);
+  float x0 = a.x + std::fmod(offset.x, step);
+  float y0 = a.y + std::fmod(offset.y, step);
+  if (x0 < a.x) x0 += step;
+  if (y0 < a.y) y0 += step;
+  for (float y = y0; y < b.y; y += step) {
+    for (float x = x0; x < b.x; x += step) dl->AddRectFilled(ImVec2(x - r, y - r), ImVec2(x + r, y + r), col);
+  }
+}
+
+void row_highlight(ImDrawList* dl, ImGuiID id, ImVec2 a, ImVec2 b, bool hovered, bool selected) {
+  const float h = anim::on(ImHashStr("row", 0, id), hovered, 0.10f);
+  const float s = anim::on(ImHashStr("sel", 0, id), selected, 0.16f);
+  if (h > 0.01f) dl->AddRectFilled(a, b, ImGui::GetColorU32(theme::col(theme::with_alpha(theme::kHover, h * 0.9f))), 5.0f);
+  if (s > 0.01f) dl->AddRectFilled(a, b, ImGui::GetColorU32(theme::col(theme::with_alpha(theme::kSelected, s))), 5.0f);
+}
+
+void chevron(ImDrawList* dl, ImVec2 c, float size, float open, ImU32 color) {
+  const float a = open * IM_PI * 0.5f;
+  const float cs = std::cos(a), sn = std::sin(a);
+  const float k = size * 0.30f;
+  auto turn = [&](float x, float y) { return ImVec2(c.x + x * cs - y * sn, c.y + x * sn + y * cs); };
+  const ImVec2 pts[3] = {turn(-k * 0.55f, -k), turn(k * 0.55f, 0), turn(-k * 0.55f, k)};
+  dl->AddPolyline(pts, 3, color, 0, std::max(1.2f, size * 0.11f));
 }
 
 void status_pill(const char* text, ImVec4 color) {
@@ -140,11 +293,11 @@ void diff_text(const std::string& text) {
     if (line.starts_with("+++") || line.starts_with("---")) {
       c = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
     } else if (line.starts_with("+")) {
-      c = ImVec4(0.45f, 0.80f, 0.45f, 1.0f);
+      c = theme::col(theme::kGreen);
     } else if (line.starts_with("-")) {
-      c = ImVec4(0.95f, 0.45f, 0.45f, 1.0f);
+      c = theme::col(theme::kRed);
     } else if (line.starts_with("~")) {
-      c = ImVec4(0.55f, 0.70f, 0.95f, 1.0f);
+      c = theme::col(theme::kAccentSoft);
     }
     ImGui::PushStyleColor(ImGuiCol_Text, c);
     ImGui::PushTextWrapPos(0.0f);
@@ -157,7 +310,7 @@ void diff_text(const std::string& text) {
 
 void ksl_text(const std::string& text) {
   ImGui::PushFont(theme::mono_font());
-  const ImVec4 comment(106 / 255.0f, 153 / 255.0f, 85 / 255.0f, 1.0f);
+  const ImVec4 comment = theme::col(theme::kTextMuted);
   const ImVec4 record(197 / 255.0f, 134 / 255.0f, 192 / 255.0f, 1.0f);
   const ImVec4 directive(86 / 255.0f, 156 / 255.0f, 214 / 255.0f, 1.0f);
   for (const auto& line : core::split(text, '\n', false)) {
@@ -249,7 +402,7 @@ void update_cursor(bool skip) {
 
 void ksl_wrapped(const std::string& text) {
   ImGui::PushFont(theme::mono_font());
-  const ImVec4 comment(106 / 255.0f, 153 / 255.0f, 85 / 255.0f, 1.0f);
+  const ImVec4 comment = theme::col(theme::kTextMuted);
   const ImVec4 record(197 / 255.0f, 134 / 255.0f, 192 / 255.0f, 1.0f);
   const ImVec4 directive(86 / 255.0f, 156 / 255.0f, 214 / 255.0f, 1.0f);
   const ImVec4 level(220 / 255.0f, 180 / 255.0f, 100 / 255.0f, 1.0f);

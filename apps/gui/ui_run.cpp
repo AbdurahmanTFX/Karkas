@@ -21,8 +21,8 @@ namespace kk::gui {
 
 namespace {
 
-const ImVec4 kRunGreen = rgb(89, 196, 99);
-const ImVec4 kStopRed = rgb(232, 80, 80);
+const ImVec4 kRunGreen = theme::col(theme::kGreen);
+const ImVec4 kStopRed = theme::col(theme::kRed);
 
 std::string duration_text(double s) {
   if (s < 60) return fmt::format("{:.1f} s", s);
@@ -44,7 +44,7 @@ bool glyph_button(const char* id, Glyph g, ImVec4 color, bool enabled, const cha
   if (hot && enabled) {
     dl->AddRectFilled(p, ImVec2(p.x + h, p.y + h), ImGui::IsItemActive() ? IM_COL32(255, 255, 255, 40) : IM_COL32(255, 255, 255, 22), 4.0f);
   }
-  ImVec4 c = enabled ? color : rgb(110, 110, 110);
+  ImVec4 c = enabled ? color : theme::col(theme::kTextFaint);
   ImU32 col = ImGui::GetColorU32(c);
   ImVec2 m(p.x + h * 0.5f, p.y + h * 0.5f);
   float r = std::round(h * 0.27f);
@@ -194,7 +194,7 @@ void Ui::draw_run_buttons(const Model* m) {
     ImGui::InvisibleButton("##run_program", ImVec2(label_w, h));
     bool hot = ImGui::IsItemHovered();
     ImGui::GetWindowDrawList()->AddText(ImVec2(p.x, p.y + (h - ImGui::GetTextLineHeight()) * 0.5f),
-                                        ImGui::GetColorU32(info.error.empty() ? (hot ? rgb(230, 230, 230) : rgb(160, 160, 160)) : rgb(230, 160, 60)),
+                                        ImGui::GetColorU32(info.error.empty() ? (hot ? theme::col(theme::kText) : theme::col(theme::kTextMuted)) : theme::col(theme::kOrange)),
                                         shown.c_str());
     if (hot) {
       ImGui::SetTooltip("%s", info.error.empty() ? fmt::format(fmt::runtime(tr("Runs: {}. Click: the Run tab")), info.shown).c_str()
@@ -231,7 +231,7 @@ void Ui::run_status_item(const Model* m) {
   auto* dl = ImGui::GetWindowDrawList();
   ImVec2 a = ImGui::GetItemRectMin();
   if (hot) dl->AddRectFilled(a, ImVec2(a.x + size.x, a.y + size.y), IM_COL32(255, 255, 255, 22));
-  dl->AddText(ImVec2(a.x + 6, a.y + (h - ts.y) * 0.5f), ImGui::GetColorU32(run_->phase() == RunPhase::Running ? kRunGreen : rgb(240, 200, 30)),
+  dl->AddText(ImVec2(a.x + 6, a.y + (h - ts.y) * 0.5f), ImGui::GetColorU32(run_->phase() == RunPhase::Running ? kRunGreen : theme::col(theme::kYellow)),
               text.c_str());
   if (hot) ImGui::SetTooltip("%s", tr("The program of the project (the Run tab)"));
   if (ImGui::IsItemClicked()) show_run_tab();
@@ -250,7 +250,7 @@ void Ui::run_program_line(const Model& m) {
     }
     if (!info.error.empty()) {
       ImGui::PushTextWrapPos(0);
-      ImGui::TextColored(rgb(230, 160, 60), "%s", tr("Karkas does not know which program to run: the project has its own build, or no "
+      ImGui::TextColored(theme::col(theme::kOrange), "%s", tr("Karkas does not know which program to run: the project has its own build, or no "
                                                      "code of the entry block yet. Name the program."));
       ImGui::PopTextWrapPos();
     } else {
@@ -305,7 +305,7 @@ void Ui::run_program_line(const Model& m) {
     std::string cmd(core::trim(run_edit_buf_));
     save_run_command(cmd == info.generated ? std::string() : cmd);
   }
-  if (!run_msg_.empty()) ImGui::TextColored(rgb(241, 76, 76), "%s", run_msg_.c_str());
+  if (!run_msg_.empty()) ImGui::TextColored(theme::col(theme::kRed), "%s", run_msg_.c_str());
   if (!info.candidates.empty()) {
     ui::muted("%s", tr("Programs in the build folder:"));
     for (const auto& c : info.candidates) {
@@ -334,12 +334,12 @@ void Ui::bottom_run(const Model& m) {
   ImGui::SameLine(0, 12);
   ImGui::AlignTextToFramePadding();
   auto e = run_->last_end();
-  ImVec4 sc = rgb(204, 204, 204);
+  ImVec4 sc = theme::col(theme::kText);
   if (busy) {
-    sc = run_->phase() == RunPhase::Running ? kRunGreen : rgb(240, 200, 30);
+    sc = run_->phase() == RunPhase::Running ? kRunGreen : theme::col(theme::kYellow);
   } else if (e.ended) {
     bool good = e.started && !e.stopped && e.signal == 0 && e.exit_code == 0;
-    sc = good ? kRunGreen : (e.stopped ? rgb(204, 204, 204) : kStopRed);
+    sc = good ? kRunGreen : (e.stopped ? theme::col(theme::kText) : kStopRed);
   }
   ImGui::TextColored(sc, "%s", run_status_text().c_str());
   if (run_serial_ != run_->serial()) {
@@ -374,15 +374,15 @@ void Ui::bottom_run(const Model& m) {
   ImGui::PushFont(theme::mono_font());
   auto color = [](RunLine::Kind k) {
     switch (k) {
-      case RunLine::Kind::Info: return rgb(120, 180, 255);
-      case RunLine::Kind::Warning: return rgb(230, 190, 90);
-      case RunLine::Kind::Error: return rgb(241, 100, 100);
+      case RunLine::Kind::Info: return theme::col(theme::kAccentSoft);
+      case RunLine::Kind::Warning: return theme::col(theme::kOrange);
+      case RunLine::Kind::Error: return theme::col(theme::kRed);
       case RunLine::Kind::Out: break;
     }
-    return rgb(212, 212, 212);
+    return theme::col(theme::kText);
   };
   std::string end_line;
-  ImVec4 end_color = rgb(160, 160, 160);
+  ImVec4 end_color = theme::col(theme::kTextMuted);
   if (!busy && e.ended && !run_cache_.empty()) {
     end_line = run_status_text();
     end_color = sc;

@@ -1,17 +1,26 @@
 #include "theme.hpp"
 
+#include <cmath>
+#include <algorithm>
 #include <filesystem>
+#include <span>
 #include <vector>
 
 #include "icons.hpp"
+
+namespace kk::gui {
+std::vector<std::span<const unsigned char>> ui_fonts();  // generated: assets/fonts (ADR 0071)
+}
 
 namespace kk::gui::theme {
 
 namespace {
 ImFont* g_ui = nullptr;
 ImFont* g_heading = nullptr;
+ImFont* g_title = nullptr;
 ImFont* g_mono = nullptr;
 ImFont* g_icons_big = nullptr;
+ImFont* g_icons_huge = nullptr;
 ImFont* g_display = nullptr;
 ImFont* g_md[4] = {};  // Markdown: [bold + 2 * italic], [0] unused (the UI font)
 ImFont* g_md_h[3] = {};  // Markdown headings of levels 1..3
@@ -26,38 +35,65 @@ std::string first_existing(const std::vector<std::string>& candidates) {
 }  // namespace
 
 ImVec4 col(ImU32 c) { return ImGui::ColorConvertU32ToFloat4(c); }
+ImVec4 col(ImU32 c, float alpha) {
+  ImVec4 v = col(c);
+  v.w = alpha;
+  return v;
+}
+ImVec4 oklch(float lightness, float chroma, float hue, float alpha) {
+  const float a = chroma * std::cos(hue * 3.14159265f / 180.0f), b = chroma * std::sin(hue * 3.14159265f / 180.0f);
+  auto cube = [](float v) { return v * v * v; };
+  const float l = cube(lightness + 0.3963377774f * a + 0.2158037573f * b);
+  const float m = cube(lightness - 0.1055613458f * a - 0.0638541728f * b);
+  const float s = cube(lightness - 0.0894841775f * a - 1.2914855480f * b);
+  auto gamma = [](float v) {
+    v = std::clamp(v, 0.0f, 1.0f);
+    return v <= 0.0031308f ? 12.92f * v : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+  };
+  return ImVec4(gamma(4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s), gamma(-1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s),
+                gamma(-0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s), alpha);
+}
 ImVec4 accent(float alpha) {
   ImVec4 a = col(kAccent);
   a.w = alpha;
   return a;
+}
+ImU32 with_alpha(ImU32 c, float alpha) {
+  ImVec4 v = col(c);
+  v.w *= alpha;
+  return ImGui::ColorConvertFloat4ToU32(v);
+}
+ImU32 mix(ImU32 a, ImU32 b, float t) {
+  ImVec4 x = col(a), y = col(b);
+  return ImGui::ColorConvertFloat4ToU32(ImVec4(x.x + (y.x - x.x) * t, x.y + (y.y - x.y) * t, x.z + (y.z - x.z) * t, x.w + (y.w - x.w) * t));
 }
 
 void apply(float scale) {
   ImGuiStyle& s = ImGui::GetStyle();
   s = ImGuiStyle();
   ImGui::StyleColorsDark(&s);
-  s.WindowPadding = ImVec2(10, 8);
-  s.FramePadding = ImVec2(8, 4);
-  s.CellPadding = ImVec2(6, 3);
-  s.ItemSpacing = ImVec2(8, 5);
+  s.WindowPadding = ImVec2(12, 10);
+  s.FramePadding = ImVec2(10, 5);
+  s.CellPadding = ImVec2(8, 5);
+  s.ItemSpacing = ImVec2(8, 6);
   s.ItemInnerSpacing = ImVec2(6, 4);
-  s.IndentSpacing = 14;
-  s.ScrollbarSize = 11;
+  s.IndentSpacing = 16;
+  s.ScrollbarSize = 10;
   s.GrabMinSize = 10;
   s.WindowBorderSize = 0;
   s.ChildBorderSize = 1;
   s.PopupBorderSize = 1;
-  s.FrameBorderSize = 0;
+  s.FrameBorderSize = 1;  // inputs and buttons with a hairline, as cards are
   s.TabBorderSize = 0;
   s.TabBarBorderSize = 1;
-  s.TabBarOverlineSize = 2;
-  s.WindowRounding = 6;
-  s.ChildRounding = 4;
-  s.FrameRounding = 4;
-  s.PopupRounding = 6;
+  s.TabBarOverlineSize = 0;
+  s.WindowRounding = 10;
+  s.ChildRounding = 8;
+  s.FrameRounding = 6;
+  s.PopupRounding = 8;
   s.ScrollbarRounding = 8;
-  s.GrabRounding = 4;
-  s.TabRounding = 4;
+  s.GrabRounding = 6;
+  s.TabRounding = 6;
   s.WindowTitleAlign = ImVec2(0.0f, 0.5f);
   s.SeparatorTextBorderSize = 1;
   s.DockingSeparatorSize = 1;
@@ -66,71 +102,68 @@ void apply(float scale) {
   auto rgb = [](int r, int g, int b, float a = 1.0f) {
     return ImVec4(static_cast<float>(r) / 255.0f, static_cast<float>(g) / 255.0f, static_cast<float>(b) / 255.0f, a);
   };
-  c[ImGuiCol_Text] = rgb(204, 204, 204);
-  c[ImGuiCol_TextDisabled] = rgb(133, 133, 133);
-  c[ImGuiCol_WindowBg] = rgb(31, 31, 31);
-  c[ImGuiCol_ChildBg] = rgb(31, 31, 31, 0.0f);
-  c[ImGuiCol_PopupBg] = rgb(37, 37, 38);
-  c[ImGuiCol_Border] = rgb(48, 48, 48);
+  c[ImGuiCol_Text] = col(kText);
+  c[ImGuiCol_TextDisabled] = col(kTextMuted);
+  c[ImGuiCol_WindowBg] = col(kSideBg);
+  c[ImGuiCol_ChildBg] = rgb(0, 0, 0, 0.0f);
+  c[ImGuiCol_PopupBg] = col(kCardBg);
+  c[ImGuiCol_Border] = col(kBorder);
   c[ImGuiCol_BorderShadow] = rgb(0, 0, 0, 0.0f);
-  c[ImGuiCol_FrameBg] = rgb(49, 49, 49);
-  c[ImGuiCol_FrameBgHovered] = rgb(60, 60, 60);
-  c[ImGuiCol_FrameBgActive] = rgb(64, 64, 64);
-  c[ImGuiCol_TitleBg] = rgb(24, 24, 24);
-  c[ImGuiCol_TitleBgActive] = rgb(24, 24, 24);
-  c[ImGuiCol_TitleBgCollapsed] = rgb(24, 24, 24);
-  c[ImGuiCol_MenuBarBg] = rgb(24, 24, 24);
+  c[ImGuiCol_FrameBg] = col(kInputBg);
+  c[ImGuiCol_FrameBgHovered] = col(mix(kInputBg, kCardBg, 0.4f));
+  c[ImGuiCol_FrameBgActive] = col(mix(kInputBg, kCardBg, 0.6f));
+  c[ImGuiCol_TitleBg] = col(kTitleBg);
+  c[ImGuiCol_TitleBgActive] = col(kTitleBg);
+  c[ImGuiCol_TitleBgCollapsed] = col(kTitleBg);
+  c[ImGuiCol_MenuBarBg] = col(kMenuBg);
   c[ImGuiCol_ScrollbarBg] = rgb(0, 0, 0, 0.0f);
-  c[ImGuiCol_ScrollbarGrab] = rgb(80, 80, 80, 0.6f);
-  c[ImGuiCol_ScrollbarGrabHovered] = rgb(100, 100, 100, 0.8f);
-  c[ImGuiCol_ScrollbarGrabActive] = rgb(120, 120, 120, 0.9f);
-  c[ImGuiCol_CheckMark] = col(kAccent);
-  c[ImGuiCol_SliderGrab] = col(kAccent);
-  c[ImGuiCol_SliderGrabActive] = rgb(30, 140, 230);
-  c[ImGuiCol_Button] = rgb(49, 49, 49);
-  c[ImGuiCol_ButtonHovered] = rgb(62, 62, 62);
-  c[ImGuiCol_ButtonActive] = rgb(0, 95, 170);
-  c[ImGuiCol_Header] = rgb(4, 57, 94);          // list selection
-  c[ImGuiCol_HeaderHovered] = rgb(42, 45, 46);  // list hover
-  c[ImGuiCol_HeaderActive] = rgb(9, 71, 113);
-  c[ImGuiCol_Separator] = rgb(48, 48, 48);
-  c[ImGuiCol_SeparatorHovered] = col(kAccent);
-  c[ImGuiCol_SeparatorActive] = col(kAccent);
+  c[ImGuiCol_ScrollbarGrab] = col(kBorderStrong, 0.6f);
+  c[ImGuiCol_ScrollbarGrabHovered] = col(kBorderStrong);
+  c[ImGuiCol_ScrollbarGrabActive] = col(kTextFaint);
+  c[ImGuiCol_CheckMark] = col(kAccentSoft);
+  c[ImGuiCol_SliderGrab] = col(kAccentSoft);
+  c[ImGuiCol_SliderGrabActive] = col(kText);
+  c[ImGuiCol_Button] = col(kCardHead);
+  c[ImGuiCol_ButtonHovered] = col(mix(kCardHead, kBorderStrong, 0.45f));
+  c[ImGuiCol_ButtonActive] = col(kSelected);
+  c[ImGuiCol_Header] = col(kSelected);          // list selection
+  c[ImGuiCol_HeaderHovered] = col(kHover);      // list hover
+  c[ImGuiCol_HeaderActive] = col(mix(kSelected, kAccent, 0.3f));
+  c[ImGuiCol_Separator] = col(kBorder);
+  c[ImGuiCol_SeparatorHovered] = col(kAccentSoft, 0.7f);
+  c[ImGuiCol_SeparatorActive] = col(kAccentSoft);
   c[ImGuiCol_ResizeGrip] = rgb(0, 0, 0, 0.0f);
-  c[ImGuiCol_ResizeGripHovered] = accent(0.6f);
-  c[ImGuiCol_ResizeGripActive] = accent(0.9f);
-  c[ImGuiCol_Tab] = rgb(24, 24, 24);
-  c[ImGuiCol_TabHovered] = rgb(31, 31, 31);
-  c[ImGuiCol_TabSelected] = rgb(31, 31, 31);
-  c[ImGuiCol_TabSelectedOverline] = col(kAccent);
-  c[ImGuiCol_TabDimmed] = rgb(24, 24, 24);
-  c[ImGuiCol_TabDimmedSelected] = rgb(31, 31, 31);
-  c[ImGuiCol_TabDimmedSelectedOverline] = rgb(70, 70, 70);
-  c[ImGuiCol_DockingPreview] = accent(0.5f);
-  c[ImGuiCol_DockingEmptyBg] = rgb(31, 31, 31);
-  c[ImGuiCol_TableHeaderBg] = rgb(37, 37, 38);
-  c[ImGuiCol_TableBorderStrong] = rgb(48, 48, 48);
-  c[ImGuiCol_TableBorderLight] = rgb(40, 40, 40);
+  c[ImGuiCol_ResizeGripHovered] = col(kAccentSoft, 0.5f);
+  c[ImGuiCol_ResizeGripActive] = col(kAccentSoft, 0.9f);
+  c[ImGuiCol_Tab] = rgb(0, 0, 0, 0.0f);
+  c[ImGuiCol_TabHovered] = rgb(255, 255, 255, 0.05f);
+  c[ImGuiCol_TabSelected] = rgb(0, 0, 0, 0.0f);  // the line under it says which one is chosen
+  c[ImGuiCol_TabSelectedOverline] = col(kAccentSoft);
+  c[ImGuiCol_TabDimmed] = rgb(0, 0, 0, 0.0f);
+  c[ImGuiCol_TabDimmedSelected] = rgb(0, 0, 0, 0.0f);
+  c[ImGuiCol_TabDimmedSelectedOverline] = col(kBorderStrong);
+  c[ImGuiCol_DockingPreview] = col(kAccentSoft, 0.35f);
+  c[ImGuiCol_DockingEmptyBg] = col(kEditorBg);
+  c[ImGuiCol_TableHeaderBg] = col(kTitleBg);
+  c[ImGuiCol_TableBorderStrong] = col(kBorder);
+  c[ImGuiCol_TableBorderLight] = col(kBorder, 0.7f);
   c[ImGuiCol_TableRowBg] = rgb(0, 0, 0, 0.0f);
-  c[ImGuiCol_TableRowBgAlt] = rgb(255, 255, 255, 0.025f);
-  c[ImGuiCol_TextSelectedBg] = rgb(38, 79, 120);
-  c[ImGuiCol_NavCursor] = col(kAccent);
-  c[ImGuiCol_ModalWindowDimBg] = rgb(0, 0, 0, 0.45f);
-  c[ImGuiCol_TextLink] = rgb(55, 148, 255);
+  c[ImGuiCol_TableRowBgAlt] = rgb(255, 255, 255, 0.018f);
+  c[ImGuiCol_TextSelectedBg] = col(kAccent, 0.45f);
+  c[ImGuiCol_NavCursor] = col(kAccentSoft);
+  c[ImGuiCol_ModalWindowDimBg] = rgb(10, 12, 16, 0.5f);
+  c[ImGuiCol_TextLink] = col(kAccentSoft);
+  c[ImGuiCol_PlotHistogram] = col(kGreen);
   s.ScaleAllSizes(scale);
 }
 
 void load_fonts(float scale, const std::string& configured_ui_font) {
   ImGuiIO& io = ImGui::GetIO();
   float size = 15.0f * scale;
-  auto ui = first_existing({configured_ui_font, "/usr/share/fonts/noto/NotoSans-Regular.ttf",
-                            "/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
-                            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
+  // Inter and JetBrains Mono, embedded (ADR 0071): regular, medium, semibold, mono.
+  const auto embedded = ui_fonts();
+  auto ui = first_existing({configured_ui_font});
   auto symbols = first_existing({"/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
-  auto medium = first_existing({"/usr/share/fonts/noto/NotoSans-Medium.ttf", "/usr/share/fonts/noto/NotoSans-SemiBold.ttf",
-                                "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", ui});
-  auto mono = first_existing({"/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf", "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
-                              "/usr/share/fonts/TTF/DejaVuSansMono.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"});
   const ImWchar* cyr = io.Fonts->GetGlyphRangesCyrillic();
   // Greek, punctuation, letterlike symbols, arrows, math operators (≤ ≥ ≠ ≈ ∞), technical
   // signs, shapes and dingbats come from DejaVu when the UI font lacks them (agents write them).
@@ -144,44 +177,59 @@ void load_fonts(float scale, const std::string& configured_ui_font) {
     cfg.PixelSnapH = false;
     return io.Fonts->AddFontFromFileTTF(file.c_str(), px, &cfg, ranges);
   };
-  g_ui = add(ui, size, cyr, false);
+  // An embedded font (0 Inter Regular, 1 Medium, 2 SemiBold, 3 JetBrains Mono); the atlas never frees it.
+  auto add_embedded = [&](std::size_t i, float px, const ImWchar* ranges, bool merge) -> ImFont* {
+    if (i >= embedded.size()) return nullptr;
+    ImFontConfig cfg;
+    cfg.MergeMode = merge;
+    cfg.OversampleH = 2;
+    cfg.PixelSnapH = false;
+    cfg.FontDataOwnedByAtlas = false;
+    return io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(embedded[i].data()), static_cast<int>(embedded[i].size()), px, &cfg,
+                                          ranges);
+  };
+  static const ImWchar ui_ranges[] = {0x0020, 0x024F, 0x0300, 0x036F, 0x0400, 0x052F, 0x2000, 0x206F, 0x20A0, 0x20CF, 0x2100, 0x214F,
+                                      0x2190, 0x21FF, 0x2200, 0x22FF, 0};
+  g_ui = ui.empty() ? add_embedded(0, size, ui_ranges, false) : add(ui, size, cyr, false);
   if (g_ui == nullptr) g_ui = io.Fonts->AddFontDefault();
   add(symbols, size, extra, true);
   add_icon_glyphs(g_ui, size);
-  g_heading = add(medium, 12.5f * scale, cyr, false);
+  g_heading = add_embedded(2, 12.0f * scale, ui_ranges, false);
   if (g_heading == nullptr) {
     g_heading = g_ui;
   } else {
-    add(symbols, 12.5f * scale, extra, true);
+    add(symbols, 12.0f * scale, extra, true);
+    add_icon_glyphs(g_heading, 12.0f * scale);
   }
+  g_title = add_embedded(2, 18.0f * scale, ui_ranges, false);
+  if (g_title == nullptr) g_title = g_heading;
   // Large names of blocks drawn as cards when the schema is zoomed out (ADR 0023): the same
-  // medium font rasterized big, so a name shown large stays sharp.
-  g_display = add(medium, 28.0f * scale, cyr, false);
+  // semibold font rasterized big, so a name shown large stays sharp.
+  g_display = add_embedded(2, 28.0f * scale, ui_ranges, false);
   if (g_display == nullptr) g_display = g_heading;
   // Big icons (activity bar): a font with only the icon glyphs, rasterized at that size.
   static const ImWchar space[] = {0x20, 0x20, 0};
-  g_icons_big = add(ui, 24.0f * scale, space, false);
-  if (g_icons_big != nullptr) add_icon_glyphs(g_icons_big, 24.0f * scale);
-  g_mono = add(mono, 14.0f * scale, cyr, false);
+  g_icons_big = add_embedded(0, 22.0f * scale, space, false);
+  if (g_icons_big != nullptr) add_icon_glyphs(g_icons_big, 22.0f * scale);
+  g_icons_huge = add_embedded(0, 46.0f * scale, space, false);  // cards of the schema and of the start page
+  if (g_icons_huge != nullptr) add_icon_glyphs(g_icons_huge, 46.0f * scale);
+  g_mono = add_embedded(3, 13.5f * scale, ui_ranges, false);
   if (g_mono == nullptr) g_mono = g_ui;
-  add(symbols, 14.0f * scale, extra, true);
-  // Markdown of notes (ADR 0040): bold, italic and larger bold headings of the same family, with the
-  // punctuation, arrows and math signs notes use.
+  add(symbols, 13.5f * scale, extra, true);
+  // Markdown of notes (ADR 0040): bold (Inter SemiBold), italic (the system's) and larger bold headings.
   static const ImWchar md_ranges[] = {0x0020, 0x024F, 0x0370, 0x03FF, 0x0400, 0x052F, 0x2000, 0x206F, 0x20A0, 0x20CF,
                                       0x2100, 0x214F, 0x2190, 0x21FF, 0x2200, 0x22FF, 0};
-  auto bold = first_existing({"/usr/share/fonts/noto/NotoSans-Bold.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
-                              "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/liberation/LiberationSans-Bold.ttf"});
   auto italic = first_existing({"/usr/share/fonts/noto/NotoSans-Italic.ttf", "/usr/share/fonts/TTF/DejaVuSans-Oblique.ttf",
                                 "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf",
                                 "/usr/share/fonts/liberation/LiberationSans-Italic.ttf"});
   auto bold_italic = first_existing({"/usr/share/fonts/noto/NotoSans-BoldItalic.ttf", "/usr/share/fonts/TTF/DejaVuSans-BoldOblique.ttf",
                                      "/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf",
                                      "/usr/share/fonts/liberation/LiberationSans-BoldItalic.ttf"});
-  g_md[1] = add(bold, size, md_ranges, false);
+  g_md[1] = add_embedded(2, size, md_ranges, false);
   g_md[2] = add(italic, size, md_ranges, false);
-  g_md[3] = add(bold_italic.empty() ? bold : bold_italic, size, md_ranges, false);
+  g_md[3] = bold_italic.empty() ? g_md[1] : add(bold_italic, size, md_ranges, false);
   const float heading_scale[3] = {1.55f, 1.3f, 1.12f};
-  for (int i = 0; i < 3; ++i) g_md_h[i] = add(bold, size * heading_scale[i], md_ranges, false);
+  for (int i = 0; i < 3; ++i) g_md_h[i] = add_embedded(2, size * heading_scale[i], md_ranges, false);
   io.FontDefault = g_ui;
   io.Fonts->Build();
   rasterize_icon_glyphs();
@@ -189,9 +237,11 @@ void load_fonts(float scale, const std::string& configured_ui_font) {
 
 ImFont* ui_font() { return g_ui; }
 ImFont* heading_font() { return g_heading; }
+ImFont* title_font() { return g_title != nullptr ? g_title : g_heading; }
 ImFont* display_font() { return g_display != nullptr ? g_display : g_heading; }
 ImFont* mono_font() { return g_mono; }
 ImFont* icon_font_big() { return g_icons_big != nullptr ? g_icons_big : g_ui; }
+ImFont* icon_font_huge() { return g_icons_huge != nullptr ? g_icons_huge : icon_font_big(); }
 
 ImFont* md_font(bool bold, bool italic) {
   ImFont* f = g_md[(bold ? 1 : 0) + (italic ? 2 : 0)];

@@ -9,6 +9,7 @@
 #include <string>
 
 #include "kk/core/platform.hpp"
+#include "theme.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 #include "kk/index/index.hpp"
@@ -21,30 +22,29 @@ inline ImVec4 rgb(int r, int g, int b, float a = 1.0f) {
 
 // Status colors (14.5), bright enough for a dark theme.
 inline ImVec4 status_color(const std::string& s) {
-  if (s == "passing") return rgb(115, 201, 145);
-  if (s == "failing") return rgb(241, 76, 76);
-  if (s == "drift") return rgb(180, 128, 215);
-  if (s == "api_frozen" || s == "tests_ready") return rgb(55, 148, 255);
-  if (s == "implemented") return rgb(78, 201, 176);
-  if (s == "needs_review") return rgb(230, 150, 40);
-  return rgb(139, 139, 139);  // design
+  if (s == "passing") return theme::col(theme::kGreen);
+  if (s == "failing") return theme::col(theme::kRed);
+  if (s == "drift") return theme::col(theme::kPurple);
+  if (s == "api_frozen" || s == "tests_ready") return theme::col(theme::kAccentSoft);
+  if (s == "implemented") return theme::col(theme::kTeal);
+  if (s == "needs_review") return theme::col(theme::kOrange);
+  return theme::col(theme::kTextMuted);  // design
 }
 
 inline ImVec4 link_color(const std::string& kind) {
-  if (kind == "data") return rgb(66, 135, 245);
-  if (kind == "event") return rgb(245, 145, 40);
-  if (kind == "call") return rgb(170, 170, 170);
-  if (kind == "state") return rgb(220, 50, 50);
-  return rgb(120, 120, 120, 0.6f);  // use
+  if (kind == "data") return theme::col(theme::kAccentSoft);
+  if (kind == "event") return theme::col(theme::kOrange);
+  if (kind == "call") return theme::col(theme::kTextMuted);
+  if (kind == "state") return theme::col(theme::kRed);
+  return theme::col(theme::kTextFaint, 0.6f);  // use
 }
 
-// The i-th color of a sequence of well-separated hues (golden ratio steps).
+// The i-th color of a sequence of well-separated hues (golden ratio steps): all equally light and equally
+// quiet (OKLCH), so no block shouts over the others (docs/adr/0071).
 inline ImVec4 palette_color(std::size_t i, float alpha = 1.0f) {
-  double h = 0.08 + static_cast<double>(i) * 0.6180339887;
+  double h = 0.69 + static_cast<double>(i) * 0.6180339887;
   h -= static_cast<double>(static_cast<long>(h));
-  float r = 0, g = 0, b = 0;
-  ImGui::ColorConvertHSVtoRGB(static_cast<float>(h), i % 2 == 0 ? 0.62f : 0.48f, 0.98f, r, g, b);
-  return ImVec4(r, g, b, alpha);
+  return theme::oklch(i % 2 == 0 ? 0.74f : 0.78f, 0.085f, static_cast<float>(h) * 360.0f, alpha);
 }
 
 // A color per block: siblings get well-separated hues (shifted per parent), the same in the
@@ -80,7 +80,7 @@ inline void status_dot(const std::string& status, bool active, double pulse) {
   auto* dl = ImGui::GetWindowDrawList();
   ImVec2 p = ImGui::GetCursorScreenPos();
   float r = ImGui::GetTextLineHeight() * 0.30f;
-  ImVec4 c = active ? rgb(240, 200, 30, static_cast<float>(0.6 + 0.4 * std::sin(pulse * 5.0))) : status_color(status);
+  ImVec4 c = active ? theme::col(theme::kYellow, static_cast<float>(0.6 + 0.4 * std::sin(pulse * 5.0))) : status_color(status);
   dl->AddCircleFilled(ImVec2(p.x + r + 1, p.y + ImGui::GetTextLineHeight() * 0.5f), r, ImGui::GetColorU32(c));
   ImGui::Dummy(ImVec2(r * 2 + 4, ImGui::GetTextLineHeight()));
   ImGui::SameLine();

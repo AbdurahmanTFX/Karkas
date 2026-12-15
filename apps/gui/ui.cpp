@@ -1,5 +1,7 @@
 #include "ui.hpp"
 
+#include "anim.hpp"
+
 #include <cstdint>
 #include <TextEditor.h>
 
@@ -125,14 +127,14 @@ Ui::Ui(Worker& w, GuiSettings& settings, bool persist, std::function<void()> wak
   st.SelectedNodeBorderWidth = 2.0f;
   st.PinRounding = 4.0f;
   st.LinkStrength = 120.0f;
-  st.Colors[ed::StyleColor_Bg] = ImColor(30, 30, 30);
-  st.Colors[ed::StyleColor_Grid] = ImColor(255, 255, 255, 12);
-  st.Colors[ed::StyleColor_HovNodeBorder] = theme::accent(0.75f);
-  st.Colors[ed::StyleColor_SelNodeBorder] = theme::accent(1.0f);
-  st.Colors[ed::StyleColor_HovLinkBorder] = theme::accent(0.6f);
-  st.Colors[ed::StyleColor_SelLinkBorder] = theme::accent(1.0f);
-  st.Colors[ed::StyleColor_NodeSelRect] = theme::accent(0.15f);
-  st.Colors[ed::StyleColor_NodeSelRectBorder] = theme::accent(0.6f);
+  st.Colors[ed::StyleColor_Bg] = theme::col(theme::kEditorBg);
+  st.Colors[ed::StyleColor_Grid] = ImColor(0, 0, 0, 0);  // dots instead of lines: draw_graph
+  st.Colors[ed::StyleColor_HovNodeBorder] = theme::col(theme::kAccentSoft, 0.55f);
+  st.Colors[ed::StyleColor_SelNodeBorder] = theme::col(theme::kAccentSoft);
+  st.Colors[ed::StyleColor_HovLinkBorder] = theme::col(theme::kAccentSoft, 0.5f);
+  st.Colors[ed::StyleColor_SelLinkBorder] = theme::col(theme::kAccentSoft);
+  st.Colors[ed::StyleColor_NodeSelRect] = theme::col(theme::kAccentSoft, 0.12f);
+  st.Colors[ed::StyleColor_NodeSelRectBorder] = theme::col(theme::kAccentSoft, 0.5f);
   ed::SetCurrentEditor(nullptr);
   req_.block_scale = settings_.block_scale;
 }
@@ -625,6 +627,20 @@ void Ui::draw_graph(const Model& m) {
       fit_on_apply_ = false;
     }
   }
+  {  // The dot grid, in canvas units: it moves and zooms with the blocks, and thins out when zoomed out.
+    const float zoom = std::max(0.02f, ed::GetCurrentZoom());
+    float step = 24.0f;
+    while (step * zoom < 15.0f) step *= 2.0f;
+    const ImVec2 a = ed::ScreenToCanvas(canvas_min_), b = ed::ScreenToCanvas(canvas_max_);
+    const float r = std::clamp(step * zoom * 0.032f, 0.6f, 1.2f) / zoom;
+    const ImU32 dot = theme::with_alpha(theme::kBorderStrong, 0.75f);
+    auto* dl = ImGui::GetWindowDrawList();
+    if (b.x > a.x && (b.x - a.x) / step < 400.0f && (b.y - a.y) / step < 400.0f) {
+      for (float y = std::ceil(a.y / step) * step; y < b.y; y += step) {
+        for (float x = std::ceil(a.x / step) * step; x < b.x; x += step) dl->AddRectFilled(ImVec2(x - r, y - r), ImVec2(x + r, y + r), dot);
+      }
+    }
+  }
   // Frames of opened groups: around the current rectangles of their blocks (so they follow
   // when blocks are moved); the top edge is a path bar, a click on a part closes that group.
   std::string header_hit;    // group to close if the mouse is pressed now
@@ -682,11 +698,13 @@ void Ui::draw_graph(const Model& m) {
       bool lit = !dimming;
       for (const auto& u : lit_nodes) lit = lit || u.starts_with(f->id + ".");
       ImVec4 fill = c, edge = c, head = c;
-      fill.w = lit ? 0.10f : 0.03f;
-      edge.w = lit ? 0.85f : 0.25f;
-      head.w = lit ? 0.55f : 0.15f;
+      // A quiet tray: the state of the group only touches its title row.
+      const ImU32 c32 = ImGui::ColorConvertFloat4ToU32(with_alpha(c, 1.0f));
+      fill = theme::col(theme::kSideBg, lit ? 0.65f : 0.25f);
+      edge = theme::col(theme::kBorderStrong, lit ? 1.0f : 0.35f);
+      head = theme::col(theme::mix(theme::kCardHead, c32, 0.10f), lit ? 1.0f : 0.35f);
       dl->AddRectFilled(r.Min, r.Max, ImGui::GetColorU32(fill), 8.0f);
-      dl->AddRect(r.Min, r.Max, ImGui::GetColorU32(edge), 8.0f, 0, 2.0f);
+      dl->AddRect(r.Min, r.Max, ImGui::GetColorU32(edge), 8.0f, 0, 1.0f);
       ImVec2 ha = r.Min;
       ImVec2 hb(r.Max.x, r.Min.y + kHead);
       dl->AddRectFilled(ha, hb, ImGui::GetColorU32(head), 8.0f, ImDrawFlags_RoundCornersTop);
@@ -1025,29 +1043,37 @@ void Ui::draw_graph(const Model& m) {
     float inner_h = h - 2 * kPadY;
     bool is_ghost = gb != nullptr;
     bool active = b != nullptr && active_blocks_.contains(unit);
-    ImVec4 tint = is_ghost ? rgb(110, 220, 140) : settings_.blocks_by_block ? color_of(m, unit) : status_color(status);
-    ImVec4 fill = ImVec4(0.12f + tint.x * 0.16f, 0.12f + tint.y * 0.16f, 0.12f + tint.z * 0.16f, is_ghost ? 0.55f : 0.96f);
-    ImVec4 border = with_alpha(tint, 0.55f);
+    ImVec4 tint = is_ghost ? theme::col(theme::kGreen) : settings_.blocks_by_block ? color_of(m, unit) : status_color(status);
+    // The same card for every block; its own color only touches it (the icon, the points and the edge carry it).
+    const ImU32 tint32 = ImGui::ColorConvertFloat4ToU32(with_alpha(tint, 1.0f));
+    ImVec4 fill = theme::col(theme::mix(theme::kCardBg, tint32, 0.05f), is_ghost ? 0.55f : 1.0f);
+    ImVec4 border = theme::col(theme::mix(theme::kBorderStrong, tint32, 0.35f));
     float border_w = 1.0f;
     if (status == "failing" || status == "drift") {
       border = status_color(status);
       border_w = 2.5f;
     }
     if (status == "needs_review") {
-      border = rgb(255, 140, 0);
+      border = theme::col(theme::kOrange);
       border_w = 3.0f;
     }
     if (active) {
-      border = rgb(240, 200, 30, static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0)));
+      border = theme::col(theme::kYellow, static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0)));
       border_w = 3.0f;
     }
     bool dim = dimming && !lit_nodes.contains(unit) && !is_ghost;
     if (pinned_.contains(unit)) {
-      border = rgb(255, 230, 120);
+      border = theme::col(theme::kYellow);
       border_w = 3.0f;
     } else if (dimming && focus.contains(unit)) {
       border = rgb(255, 255, 255, 0.9f);
       border_w = 2.5f;
+    }
+    // The block chosen in the tree or here: its edge and a soft light around it glide in (ADR 0071).
+    const float chosen = anim::on(static_cast<ImGuiID>(nid), b != nullptr && req_.selected == unit, 0.18f);
+    if (chosen > 0.01f && border_w < 2.5f) {
+      border = theme::col(theme::mix(ImGui::ColorConvertFloat4ToU32(border), theme::kAccentSoft, chosen));
+      border_w = 1.0f + 0.6f * chosen;
     }
     if (dim) {
       fill.w = 0.35f;
@@ -1067,7 +1093,7 @@ void Ui::draw_graph(const Model& m) {
       text_col.w = 0.25f;
       text_dis.w = 0.18f;
     }
-    if (is_ghost) text_col = rgb(170, 240, 190);
+    if (is_ghost) text_col = theme::col(theme::kGreen);
     ImGui::PushStyleColor(ImGuiCol_Text, text_col);
     ImGui::PushStyleColor(ImGuiCol_TextDisabled, text_dis);
     // Text, line spacing and gaps all follow the block size.
@@ -1099,7 +1125,7 @@ void Ui::draw_graph(const Model& m) {
       float r = hot ? sock_r * 1.45f : sock_r;
       if (dim) col.w *= 0.35f;
       ImU32 c32 = ImGui::GetColorU32(col);
-      ImU32 halo = ImGui::GetColorU32(ImVec4(0.09f, 0.09f, 0.09f, dim ? 0.4f : 1.0f));
+      ImU32 halo = ImGui::GetColorU32(theme::col(theme::kEditorBg, dim ? 0.4f : 1.0f));
       auto fill_or_line = [&](const std::vector<ImVec2>& pts) {
         dl->AddConvexPolyFilled(pts.data(), static_cast<int>(pts.size()), halo);
         std::vector<ImVec2> in = pts;
@@ -1160,7 +1186,7 @@ void Ui::draw_graph(const Model& m) {
       shown_pins.insert(pid);
       bool left = side == 'L';
       ImVec2 c(left ? left_x : right_x, py + text_h * 0.5f);
-      ImVec4 tc = added ? rgb(140, 235, 160) : removed ? rgb(241, 110, 110) : ImGui::GetStyleColorVec4(ImGuiCol_Text);
+      ImVec4 tc = added ? theme::col(theme::kGreen) : removed ? theme::col(theme::kRed) : ImGui::GetStyleColorVec4(ImGuiCol_Text);
       std::string text;
       float tw = width * 0.6f;
       float tx = left ? o.x + sock_r * 0.9f : o.x + inner_w - tw - sock_r * 0.9f;
@@ -1178,7 +1204,7 @@ void Ui::draw_graph(const Model& m) {
       ImVec2 a = left ? ImVec2(c.x - sock_r * 2, py) : ImVec2(tx, py);
       ImVec2 z = left ? ImVec2(tx + tw, py + text_h) : ImVec2(c.x + sock_r * 2, py + text_h);
       make_pin(pid, input, c, side, a, z);
-      socket(pid, c, side, input, used, added ? rgb(110, 220, 140) : col, shape);
+      socket(pid, c, side, input, used, added ? theme::col(theme::kGreen) : col, shape);
       return pid;
     };
     // The block's own in/out points: one per side its lines use.
@@ -1222,30 +1248,30 @@ void Ui::draw_graph(const Model& m) {
       text_at(title_x + icon_w, y, (is_ghost ? "+ " : "") + name, inner_w - icon_w - dot_w - sock_r * 2.5f);
       if (!notes_) {  // notes have no status
         ImGui::SetCursorScreenPos(ImVec2(o.x + inner_w - dot_w - sock_r * 0.8f, y));
-        ImGui::TextColored(with_alpha(active ? rgb(240, 200, 30) : status_color(status), dim ? 0.3f : 1.0f), "%s", icon(Icon::Dot));
+        ImGui::TextColored(with_alpha(active ? theme::col(theme::kYellow) : status_color(status), dim ? 0.3f : 1.0f), "%s", icon(Icon::Dot));
         // A pinned block (docs/adr/0059): the pin mark left of the status dot.
         float mark_x = o.x + inner_w - dot_w - sock_r * 1.2f;
         if (pin_count(unit) > 0) {
           mark_x -= ImGui::CalcTextSize(icon(Icon::Pin)).x;
           ImGui::SetCursorScreenPos(ImVec2(mark_x, y));
-          ImGui::TextColored(with_alpha(rgb(240, 200, 110), dim ? 0.3f : 1.0f), "%s", icon(Icon::Pin));
+          ImGui::TextColored(with_alpha(theme::col(theme::kYellow), dim ? 0.3f : 1.0f), "%s", icon(Icon::Pin));
         }
         // The member the block is assigned to (docs/adr/0065): their initial.
         if (auto owner = owner_of(unit); !owner.empty()) {
           const std::string initial(1, static_cast<char>(std::toupper(static_cast<unsigned char>(owner[0]))));
           mark_x -= ImGui::CalcTextSize(initial.c_str()).x + 4;
           ImGui::SetCursorScreenPos(ImVec2(mark_x, y));
-          ImGui::TextColored(with_alpha(rgb(130, 180, 240), dim ? 0.3f : 1.0f), "%s", initial.c_str());
+          ImGui::TextColored(with_alpha(theme::col(theme::kAccentSoft), dim ? 0.3f : 1.0f), "%s", initial.c_str());
         }
         // Open remarks or pending requests for the owner (docs/adr/0064).
         if (remark_count(unit) > 0) {
           mark_x -= ImGui::CalcTextSize(icon(Icon::Chat)).x + 2;
           ImGui::SetCursorScreenPos(ImVec2(mark_x, y));
-          ImGui::TextColored(with_alpha(rgb(130, 180, 240), dim ? 0.3f : 1.0f), "%s", icon(Icon::Chat));
+          ImGui::TextColored(with_alpha(theme::col(theme::kAccentSoft), dim ? 0.3f : 1.0f), "%s", icon(Icon::Chat));
         }
       }
     }
-    const ImVec4 in_col = rgb(205, 205, 205);
+    const ImVec4 in_col = theme::col(theme::kText);
     auto ip = in_points.find(unit);
     auto op = out_points.find(unit);
     static const std::map<char, std::set<std::string>> kNone;
@@ -1318,7 +1344,7 @@ void Ui::draw_graph(const Model& m) {
       }
       const auto& left = cached.first;
       const auto& right = cached.second;
-      const ImVec4 fn_col = rgb(197, 134, 192);
+      const ImVec4 fn_col = theme::col(theme::kPurple);
       auto row_col = [&](const PortRow& r) { return r.col == 2 ? fn_col : r.col == 1 ? with_alpha(tint, 1.0f) : in_col; };
       int need = static_cast<int>(std::max(left.size(), right.size()));
       int shown = need <= rows_fit ? need : std::max(0, rows_fit - 1);
@@ -1366,7 +1392,7 @@ void Ui::draw_graph(const Model& m) {
       k = std::max(k, 0.5f);
       ImVec2 ts(one.x * k, one.y * k);
       ImVec2 c(o.x + inner_w * 0.5f, o.y + inner_h * 0.5f);
-      ImVec4 col = is_ghost ? rgb(170, 240, 190) : ImVec4(1, 1, 1, 1);
+      ImVec4 col = is_ghost ? theme::col(theme::kGreen) : ImVec4(1, 1, 1, 1);
       // Shown larger than the small font was rasterized: the large one keeps it sharp.
       if (base * k * ed::GetCurrentZoom() > base * 1.3f) f = theme::display_font();
       ImGui::GetWindowDrawList()->AddText(f, base * k, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f),
@@ -1422,10 +1448,13 @@ void Ui::draw_graph(const Model& m) {
       // (A card is the band over the whole block.)
       float band_bottom = overview ? np.y + ns.y - 1 : np.y + kPadY + band_h;
       bg->AddRectFilled(ImVec2(np.x + 1, np.y + 1), ImVec2(np.x + ns.x - 1, band_bottom),
-                        ImGui::GetColorU32(with_alpha(tint, dim ? 0.10f : overview ? 0.55f : 0.42f)), r,
+                        ImGui::GetColorU32(with_alpha(tint, dim ? 0.05f : overview ? 0.16f : 0.13f)), r,
                         overview ? ImDrawFlags_RoundCornersAll : ImDrawFlags_RoundCornersTop);
+      if (chosen > 0.01f) {
+        ui::glow(bg, np, ImVec2(np.x + ns.x, np.y + ns.y), r, theme::kAccentSoft, (dim ? 0.3f : 0.7f) * chosen, 12.0f / std::max(0.2f, ed::GetCurrentZoom()));
+      }
       if (dashed) {
-        ImU32 dc = ImGui::GetColorU32(is_ghost ? rgb(110, 220, 140, 0.95f) : theme::accent(1.0f));
+        ImU32 dc = ImGui::GetColorU32(is_ghost ? theme::col(theme::kGreen, 0.95f) : theme::col(theme::kAccentSoft));
         float t = static_cast<float>(std::fmod(pulse_ * 18.0, 16.0));
         auto dash = [&](ImVec2 a, ImVec2 z) {
           float len = std::hypot(z.x - a.x, z.y - a.y);
@@ -1528,7 +1557,7 @@ void Ui::draw_graph(const Model& m) {
     if (from == 0 || to == 0) continue;
     if (p.ghost_link != nullptr) {
       // A line the change adds (green, dashed) or removes (red): drawn over, not selectable.
-      ImVec4 c = p.ghost_link->added ? rgb(110, 220, 140, 0.95f) : rgb(241, 90, 90, 0.95f);
+      ImVec4 c = p.ghost_link->added ? theme::col(theme::kGreen, 0.95f) : theme::col(theme::kRed, 0.95f);
       ghost_lines.push_back({from, to, c, p.ghost_link->added});
       continue;
     }
@@ -1548,7 +1577,7 @@ void Ui::draw_graph(const Model& m) {
         for (const auto* l : p.rows) {
           if (l->kind == gl.kind && l->src_block == gl.src_block && l->dst_block == gl.dst_block &&
               (gl.dst_port.empty() || l->dst_port == gl.dst_port)) {
-            c = rgb(241, 90, 90, 0.95f);
+            c = theme::col(theme::kRed, 0.95f);
           }
         }
       }
@@ -1920,7 +1949,7 @@ void Ui::draw_graph(const Model& m) {
       };
       auto draw_bend = [&](ImVec2 c, bool hot) {
         float r = hot ? hr * 1.25f : hr;
-        dl->AddCircleFilled(c, r + 1.5f * px, IM_COL32(20, 20, 20, 230));
+        dl->AddCircleFilled(c, r + 1.5f * px, IM_COL32(12, 17, 24, 230));
         dl->AddCircleFilled(c, r, line_col);
         dl->AddCircle(c, r, IM_COL32(255, 255, 255, 230), 0, 1.5f * px);
       };
@@ -1991,7 +2020,7 @@ void Ui::draw_graph(const Model& m) {
               bend_drag_label_ = label;
             }
             float r = hot ? hr * 1.15f : hr * 0.8f;
-            dl->AddCircleFilled(c, r, IM_COL32(30, 30, 30, hot ? 240 : 190));
+            dl->AddCircleFilled(c, r, IM_COL32(12, 17, 24, hot ? 240 : 190));
             dl->AddCircle(c, r, line_col, 0, 1.5f * px);
             dl->AddLine(ImVec2(c.x - r * 0.55f, c.y), ImVec2(c.x + r * 0.55f, c.y), line_col, 1.4f * px);
             dl->AddLine(ImVec2(c.x, c.y - r * 0.55f), ImVec2(c.x, c.y + r * 0.55f), line_col, 1.4f * px);
@@ -2116,8 +2145,8 @@ void Ui::draw_graph(const Model& m) {
         ed::Suspend();
         ImGui::SetTooltip("%s", tr("A link starts in a note and goes to another note or topic"));
         ed::Resume();
-        ed::RejectNewItem(rgb(255, 80, 80), 2.0f);
-      } else if (ed::AcceptNewItem(rgb(120, 255, 120), 3.0f)) {
+        ed::RejectNewItem(theme::col(theme::kRed), 2.0f);
+      } else if (ed::AcceptNewItem(theme::col(theme::kGreen), 3.0f)) {
         w_.link_notes(src, dst);
       }
     } else if (queried) {
@@ -2138,12 +2167,12 @@ void Ui::draw_graph(const Model& m) {
                                                : tr("These two points cannot be linked"));
         ed::Resume();
       }
-      if (ok && ed::AcceptNewItem(rgb(120, 255, 120), 3.0f)) {
+      if (ok && ed::AcceptNewItem(theme::col(theme::kGreen), 3.0f)) {
         std::string fa = pa[0], fp = pa[1], tb = pb[0], tp = pb[2] == "in" ? pb[1] : "";
         w_.propose([=](const core::Schema& s) { return agents::op_connect(s, fa, fp, tb, tp); });
         preview_open_ = true;
       } else if (!ok) {
-        ed::RejectNewItem(rgb(255, 80, 80), 2.0f);
+        ed::RejectNewItem(theme::col(theme::kRed), 2.0f);
       }
     }
     ed::EndCreate();
@@ -2309,7 +2338,7 @@ void Ui::draw_graph(const Model& m) {
         ++bends_version_;
         save_bends();
       }
-      ImGui::PushStyleColor(ImGuiCol_Text, rgb(241, 110, 110));
+      ImGui::PushStyleColor(ImGuiCol_Text, theme::col(theme::kRed));
       if (locked) {
       } else if (menu_links_.size() == 1) {
         if (ImGui::MenuItem(with_icon(Icon::Close, tr("Remove the link")).c_str())) propose_unlink(menu_links_);
@@ -2359,7 +2388,7 @@ void Ui::draw_graph(const Model& m) {
       if (ImGui::MenuItem(with_icon(Icon::Fit, tr("Reset size")).c_str())) reset_one = true;
       if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Folder, tr("Open folder")).c_str())) w_.open_block_folder(b->id);
       ImGui::Separator();
-      ImGui::PushStyleColor(ImGuiCol_Text, rgb(241, 110, 110));
+      ImGui::PushStyleColor(ImGuiCol_Text, theme::col(theme::kRed));
       if (ImGui::MenuItem(with_icon(Icon::Trash, tr("Remove...")).c_str())) {
         note_dialog_ = "remove";
         note_target_ = target_;
@@ -2401,7 +2430,7 @@ void Ui::draw_graph(const Model& m) {
       dialog_ = "pin";
     }
     ImGui::Separator();
-    ImGui::PushStyleColor(ImGuiCol_Text, rgb(241, 110, 110));
+    ImGui::PushStyleColor(ImGuiCol_Text, theme::col(theme::kRed));
     if (ImGui::MenuItem(with_icon(Icon::Close, tr("Remove")).c_str())) {
       auto id = target_;
       w_.propose([=](const core::Schema& s) { return agents::op_remove_block(s, id); });
@@ -2697,8 +2726,8 @@ void Ui::save_bends() {
 
 namespace {
 
-const ImVec4 kSketch = rgb(186, 126, 255);   // a block or dependency of the prototype
-const ImVec4 kSketchKept = rgb(110, 220, 140);  // ... that the schema keeps
+const ImVec4 kSketch = theme::col(theme::kPurple);   // a block or dependency of the prototype
+const ImVec4 kSketchKept = theme::col(theme::kGreen);  // ... that the schema keeps
 
 // A dashed curve from `a` (leaving to the right) to `b` (entering from the left), with an arrow.
 void dashed_curve(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 col, float thick, bool dotted) {
@@ -2773,12 +2802,12 @@ void Ui::draw_sketch(const Model& m, int underlay_channel) {
     }
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
     if (!sb.purpose.empty()) {
-      ImGui::TextColored(rgb(200, 190, 215), "%s", sb.purpose.c_str());
+      ImGui::TextColored(theme::col(theme::kTextMuted), "%s", sb.purpose.c_str());
     } else {
       ImGui::TextDisabled("%s", tr("(the architect writes its purpose)"));
     }
     ImGui::PopTextWrapPos();
-    if (checked) ImGui::TextColored(rgb(241, 120, 120), "%s", tr("not in the schema"));
+    if (checked) ImGui::TextColored(theme::col(theme::kRed), "%s", tr("not in the schema"));
     ImGui::Dummy(ImVec2(inner, 1));
     // Pins: in on the left, out on the right of the title line.
     float cy = o.y + lh * 0.5f;
@@ -2902,7 +2931,7 @@ void Ui::sketch_new_link(std::uintptr_t a, std::uintptr_t b, const std::map<std:
     ed::Suspend();
     ImGui::SetTooltip("%s", dup ? tr("This dependency is drawn already") : tr("These two points cannot be linked"));
     ed::Resume();
-    ed::RejectNewItem(rgb(255, 80, 80), 2.0f);
+    ed::RejectNewItem(theme::col(theme::kRed), 2.0f);
     return;
   }
   if (ed::AcceptNewItem(kSketch, 3.0f)) {
@@ -2962,7 +2991,7 @@ void Ui::draw_empty(const Model& m) {
                                 "them here (\"Add block\")."));
     if (!orphans.empty()) {
       ImGui::Spacing();
-      ImGui::TextColored(rgb(230, 180, 60), tr("%zu code files of this project are outside blocks (D06):"), orphans.size());
+      ImGui::TextColored(theme::col(theme::kOrange), tr("%zu code files of this project are outside blocks (D06):"), orphans.size());
       std::size_t shown = std::min<std::size_t>(orphans.size(), 8);
       for (std::size_t i = 0; i < shown; ++i) ImGui::BulletText("%s", orphans[i].c_str());
       if (orphans.size() > shown) ImGui::TextDisabled(tr("... and %zu more"), orphans.size() - shown);
@@ -3085,7 +3114,7 @@ void Ui::draw_dialogs(const Model& m) {
       if (const int n = pin_count(target_); n > 0) {
         ui::muted("%s", fmt::format(fmt::runtime(tr("This block has {} pins already: the inspector shows them (PINNED).")), n).c_str());
       }
-      if (!pin_dialog_msg_.empty()) ImGui::TextColored(rgb(241, 110, 110), "%s", pin_dialog_msg_.c_str());
+      if (!pin_dialog_msg_.empty()) ImGui::TextColored(theme::col(theme::kRed), "%s", pin_dialog_msg_.c_str());
       ImGui::Spacing();
       const bool empty = core::trim(pin_dialog_text_).empty();
       ImGui::BeginDisabled(empty);
@@ -3154,7 +3183,7 @@ void Ui::draw_dialogs(const Model& m) {
   if (ImGui::BeginPopupModal(title("KSL diff").c_str(), nullptr, failed ? ImGuiWindowFlags_AlwaysAutoResize : 0)) {
     float footer = ImGui::GetFrameHeightWithSpacing() + 8;
     if (!m.pending_error.empty()) {
-      ImGui::TextColored(rgb(241, 76, 76), "%s", icon(Icon::Error));
+      ImGui::TextColored(theme::col(theme::kRed), "%s", icon(Icon::Error));
       ImGui::SameLine();
       ImGui::PushTextWrapPos(0);
       ImGui::TextUnformatted(m.pending_error.c_str());

@@ -30,11 +30,11 @@ namespace {
 
 constexpr double kKillAfterS = 5.0;
 
-const ImVec4 kUser = rgb(55, 148, 255);
-const ImVec4 kAgent = rgb(78, 201, 176);
-const ImVec4 kThink = rgb(150, 150, 165);
-const ImVec4 kCall = rgb(120, 180, 255);
-const ImVec4 kResult = rgb(170, 170, 170);
+const ImVec4 kUser = theme::col(theme::kAccentSoft);
+const ImVec4 kAgent = theme::col(theme::kTeal);
+const ImVec4 kThink = theme::col(theme::kTextMuted);
+const ImVec4 kCall = theme::col(theme::kAccentSoft);
+const ImVec4 kResult = theme::col(theme::kTextMuted);
 
 // A rounded background behind the group drawn by `body`.
 void bubble(ImVec4 bg, float wrap, const std::function<void()>& body) {
@@ -203,7 +203,7 @@ void Ui::chat_scope_bar(const Model* m) {
                                          b->purpose)
                            : std::string(tr("About all notes: the assistant reads the overview, searches and reads what it needs."));
     ImGui::PushTextWrapPos(0);
-    ImGui::TextColored(chat_scope_.kind == ChatScope::Kind::Block ? rgb(110, 190, 250) : rgb(150, 150, 150), "%s", what.c_str());
+    ImGui::TextColored(chat_scope_.kind == ChatScope::Kind::Block ? theme::col(theme::kAccentSoft) : theme::col(theme::kTextMuted), "%s", what.c_str());
     ImGui::PopTextWrapPos();
     return;
   }
@@ -233,14 +233,14 @@ void Ui::chat_scope_bar(const Model* m) {
   }
   // What happens to the message, in words, colored by the scope.
   std::string what;
-  ImVec4 col = rgb(150, 150, 150);
+  ImVec4 col = theme::col(theme::kTextMuted);
   if (chat_scope_.kind == ChatScope::Kind::Project) {
     what = tr("To the whole project: the global orchestrator decides which blocks change.");
   } else if (chat_scope_.kind == ChatScope::Kind::Block) {
     const auto* b = m != nullptr ? m->snap->block(chat_scope_.id) : nullptr;
     what = fmt::format(fmt::runtime(tr("Within block {}: the request starts there and the changes are made in it{}.")), chat_scope_.id,
                        b != nullptr && b->kind == "group" ? tr(" and the blocks inside it") : "");
-    col = rgb(110, 190, 250);
+    col = theme::col(theme::kAccentSoft);
   } else {
     std::string title;
     if (m != nullptr) {
@@ -250,7 +250,7 @@ void Ui::chat_scope_bar(const Model* m) {
     }
     what = fmt::format(fmt::runtime(tr("About ticket {}{}: the message is added to the ticket and the ticket goes on.")), chat_scope_.id,
                        title.empty() ? "" : " (" + ui::ellipsize(title, ImGui::GetFontSize() * 18) + ")");
-    col = rgb(230, 180, 90);
+    col = theme::col(theme::kOrange);
   }
   ImGui::PushTextWrapPos(0);
   ImGui::TextColored(col, "%s", what.c_str());
@@ -286,12 +286,12 @@ void Ui::chat_entry(const Model* m, const ChatEntry& e, std::size_t i) {
       break;
     }
     case ChatEntry::Kind::Progress: {
-      chat_sel_.text("prog", "· " + e.text, rgb(150, 150, 150), theme::mono_font());
+      chat_sel_.text("prog", "· " + e.text, theme::col(theme::kTextMuted), theme::mono_font());
       break;
     }
     case ChatEntry::Kind::Log: {
       bool warn = core::contains(e.text, " warn") || core::contains(e.text, " error");
-      chat_sel_.text("log", e.text, warn ? rgb(230, 160, 60) : rgb(120, 120, 120), theme::mono_font());
+      chat_sel_.text("log", e.text, warn ? theme::col(theme::kOrange) : theme::col(theme::kTextFaint), theme::mono_font());
       break;
     }
     case ChatEntry::Kind::Result: {
@@ -338,15 +338,15 @@ void Ui::chat_entry(const Model* m, const ChatEntry& e, std::size_t i) {
       break;
     }
     case ChatEntry::Kind::Error: {
-      ImGui::TextColored(rgb(241, 96, 96), "%s", icon(Icon::Error));
+      ImGui::TextColored(theme::col(theme::kRed), "%s", icon(Icon::Error));
       ImGui::SameLine();
-      chat_sel_.text("err", e.text, rgb(241, 96, 96));
+      chat_sel_.text("err", e.text, theme::col(theme::kRed));
       break;
     }
     case ChatEntry::Kind::Info: {
-      ImGui::TextColored(rgb(200, 180, 110), "%s", icon(Icon::Info));
+      ImGui::TextColored(theme::col(theme::kOrange), "%s", icon(Icon::Info));
       ImGui::SameLine();
-      chat_sel_.text("info", tr(e.text.c_str()), rgb(200, 180, 110));
+      chat_sel_.text("info", tr(e.text.c_str()), theme::col(theme::kOrange));
       break;
     }
   }
@@ -385,7 +385,7 @@ void Ui::chat_dialog(const Model* m) {
     for (const auto& r : m->active) {
       ImGui::PushID(r.journal.filename().string().c_str());
       ImGui::AlignTextToFramePadding();
-      ImGui::TextColored(rgb(240, 200, 30, a), "%s", with_icon(Icon::Agent, role_label(r.role) + " · " + r.block).c_str());
+      ImGui::TextColored(theme::col(theme::kYellow, a), "%s", with_icon(Icon::Agent, role_label(r.role) + " · " + r.block).c_str());
       ImGui::SameLine();
       ui::muted("%s", duration_text(core::unix_now() - r.started).c_str());
       ImGui::SameLine();
@@ -479,7 +479,7 @@ void Ui::live_step(const FeedRun& run, const FeedStep& s, std::size_t i) {
       break;
     }
     case FeedStep::Kind::Result: {
-      ImVec4 c = s.error ? rgb(241, 110, 110) : kResult;
+      ImVec4 c = s.error ? theme::col(theme::kRed) : kResult;
       ImGui::TextColored(c, "%s", (std::string("← ") + s.title + (s.error ? "  " + std::string(tr("error")) : "")).c_str());
       auto [head, more] = head_lines(s.text, open ? 100000 : (s.error ? 6 : 2));
       ImGui::Indent();
@@ -492,12 +492,12 @@ void Ui::live_step(const FeedRun& run, const FeedStep& s, std::size_t i) {
       ImGui::TextColored(kAgent, "%s", with_icon(Icon::Check, fmt::format("{} {}", tr("end"), s.text.empty() ? s.title : s.text)).c_str());
       break;
     case FeedStep::Kind::Error:
-      ImGui::TextColored(rgb(241, 96, 96), "%s", icon(Icon::Error));
+      ImGui::TextColored(theme::col(theme::kRed), "%s", icon(Icon::Error));
       ImGui::SameLine();
-      chat_sel_.text("err", s.text, rgb(241, 96, 96));
+      chat_sel_.text("err", s.text, theme::col(theme::kRed));
       break;
     case FeedStep::Kind::Cancelled:
-      ImGui::TextColored(rgb(240, 200, 30), "%s", with_icon(Icon::Stop, tr("stopped by the user")).c_str());
+      ImGui::TextColored(theme::col(theme::kYellow), "%s", with_icon(Icon::Stop, tr("stopped by the user")).c_str());
       break;
   }
   ImGui::PopID();
@@ -544,7 +544,7 @@ void Ui::chat_live(const Model* m) {
     ImVec2 mx = ImGui::GetItemRectMax();
     auto* dl = ImGui::GetWindowDrawList();
     float a = is_active ? static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0)) : 1.0f;
-    ImVec4 dot = is_active ? rgb(240, 200, 30, a) : rgb(120, 120, 120);
+    ImVec4 dot = is_active ? theme::col(theme::kYellow, a) : theme::col(theme::kTextFaint);
     dl->AddCircleFilled(ImVec2(mn.x + 6, mn.y + line * 0.55f), 3.5f, ImGui::GetColorU32(dot));
     dl->PushClipRect(mn, mx, true);
     dl->AddText(ImVec2(mn.x + 14, mn.y + 1), ImGui::GetColorU32(ImGuiCol_Text), title.c_str());
@@ -590,7 +590,7 @@ void Ui::chat_live(const Model* m) {
   ui::muted("%s", fmt::format("{}{} · {}", run.model, run.attempt > 1 ? fmt::format(" #{}", run.attempt) : "", run.ticket).c_str());
   std::string state = is_active ? fmt::format(fmt::runtime(tr("working {}")), duration_text(core::unix_now() - run.start))
                                 : fmt::format("{} · {} · ${:.4f}", run.outcome, duration_text(run.end - run.start), run.cost);
-  ImGui::TextColored(is_active ? rgb(240, 200, 30) : rgb(150, 150, 150), "%s", state.c_str());
+  ImGui::TextColored(is_active ? theme::col(theme::kYellow) : theme::col(theme::kTextMuted), "%s", state.c_str());
   ImGui::SameLine();
   ui::muted("%s", fmt::format("{} {}", when(run.start), run.end > 0 ? "→ " + when(run.end) : "").c_str());
   ImGui::SameLine();
@@ -628,7 +628,7 @@ void Ui::chat_live(const Model* m) {
   }
   if (is_active) {
     float a = static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0));
-    ImGui::TextColored(rgb(240, 200, 30, a), "%s", with_icon(Icon::Agent, tr("waiting for the model...")).c_str());
+    ImGui::TextColored(theme::col(theme::kYellow, a), "%s", with_icon(Icon::Agent, tr("waiting for the model...")).c_str());
   }
   // New steps scroll into view while the reader is at the bottom (or just opened the run).
   if (run.steps.size() != live_seen_ && (at_bottom || live_seen_ == 0)) ImGui::SetScrollHereY(1.0f);
@@ -651,8 +651,8 @@ void Ui::draw_chat_window(const Model* m) {
     ImGui::SetNextWindowFocus();
     chat_window_focus_ = false;
   }
-  ImGui::PushStyleColor(ImGuiCol_TitleBg, IM_COL32(44, 44, 48, 255));
-  ImGui::PushStyleColor(ImGuiCol_TitleBgActive, IM_COL32(52, 52, 58, 255));
+  ImGui::PushStyleColor(ImGuiCol_TitleBg, theme::kTitleBg);
+  ImGui::PushStyleColor(ImGuiCol_TitleBgActive, theme::kCardHead);
   // A tile like the panels (ADR 0032): floating by default, docked as a tile, or a window of the desktop.
   bool open = begin_tile(Tile::Chat, with_icon(Icon::Chat, notes_ ? tr("Notes assistant") : tr("Orchestrator")), &show_chat_, theme::kSideBg,
                          ImGui::GetStyle().WindowPadding);
@@ -707,7 +707,7 @@ void Ui::draw_chat_window(const Model* m) {
     float a = static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0));
     std::string t = chat_->current_ticket();
     ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(rgb(240, 200, 30, a), "%s", with_icon(Icon::Agent, t.empty() ? std::string(tr("working...")) : fmt::format(fmt::runtime(tr("working on {}...")), t)).c_str());
+    ImGui::TextColored(theme::col(theme::kYellow, a), "%s", with_icon(Icon::Agent, t.empty() ? std::string(tr("working...")) : fmt::format(fmt::runtime(tr("working on {}...")), t)).c_str());
     ImGui::SameLine();
     auto stopping = chat_->stopping_for();
     if (!stopping) {
@@ -736,7 +736,7 @@ void Ui::draw_chat_window(const Model* m) {
       }
       float a = static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0));
       ImGui::PushTextWrapPos(0);
-      ImGui::TextColored(rgb(240, 200, 30, a), "%s",
+      ImGui::TextColored(theme::col(theme::kYellow, a), "%s",
                          with_icon(Icon::Agent, fmt::format(fmt::runtime(tr("{} turns of the agents wait for their model (MCP): {}")),
                                                             waiting.size(), waiting.front().role + " · " + waiting.front().block))
                              .c_str());

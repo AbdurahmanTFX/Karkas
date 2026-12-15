@@ -25,6 +25,7 @@
 #include <string>
 #include <vector>
 
+#include "anim.hpp"
 #include "drop.hpp"
 #include "image_decode.hpp"
 #include "cursors.hpp"
@@ -58,11 +59,13 @@ void usage() {
 
 void render(GLFWwindow* window) {
   ImGui::Render();
+  kk::gui::anim::windows();
   int w = 0;
   int h = 0;
   glfwGetFramebufferSize(window, &w, &h);
   glViewport(0, 0, w, h);
-  glClearColor(0.10f, 0.11f, 0.13f, 1.0f);
+  const ImVec4 bg = kk::gui::theme::col(kk::gui::theme::kEditorBg);
+  glClearColor(bg.x, bg.y, bg.z, 1.0f);
   glClear(GL_COLOR_BUFFER_BIT);
   ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 }
@@ -294,16 +297,21 @@ int main(int argc, char** argv) {
     cursors.windows = windows;
   };
 
-  // Redraw on events only (14.8): near 0% CPU while idle; ~20 fps while agents work
-  // (pulsing blocks). One extra frame after every event lets ImGui settle hovers/popups.
+  // Redraw on events only (14.8): near 0% CPU while idle; ~30 fps while agents work (pulsing blocks), the
+  // display's rate while something moves (anim.hpp, ADR 0071). One extra frame after every event lets ImGui settle hovers/popups.
   int settle = 3;
   std::FILE* rec = nullptr;
   if (!record.empty()) rec = record == "-" ? stdout : std::fopen(record.c_str(), "wb");
   auto wait = [&](bool animate) {
     if (rec != nullptr) {
       glfwPollEvents();  // frame by frame, as fast as they are drawn: the clock is the frame count
-    } else if (frames > 0 || animate) {
+    } else if (frames > 0) {
       glfwWaitEventsTimeout(0.05);
+    } else if (kk::gui::anim::running()) {
+      glfwWaitEventsTimeout(0.004);  // something moves: the next frame at the display's rate (vsync)
+      settle = 2;
+    } else if (animate) {
+      glfwWaitEventsTimeout(0.033);
     } else if (settle > 0) {
       --settle;
       glfwPollEvents();
@@ -326,6 +334,7 @@ int main(int argc, char** argv) {
         kk::gui::viewports::before_new_frame();
         if (frames > 0 && picker_frames >= frames) script->step(io);
         ImGui::NewFrame();
+        kk::gui::anim::begin_frame(settings.animations);
         kk::gui::viewports::keep_floating_inside();
         bool open = true;
         if (auto chosen = picker.draw(&open, true)) root = *chosen;
@@ -388,6 +397,7 @@ int main(int argc, char** argv) {
         kk::gui::viewports::before_new_frame();
         if (phase == 1) script->step(io);
         ImGui::NewFrame();
+        kk::gui::anim::begin_frame(settings.animations);
         kk::gui::viewports::keep_floating_inside();
         ui.request().char_w = ImGui::CalcTextSize("abcdefghijklmnopqrstuvwxyz").x / 26.0f;
         ui.request().line_h = ImGui::GetTextLineHeightWithSpacing();
@@ -496,6 +506,7 @@ int main(int argc, char** argv) {
     }
   }
   if (frames == 0) save_layout(true);  // changes of the last seconds (ImGui saves a few seconds after a change)
+  kk::gui::anim::shutdown();
   ImGui_ImplOpenGL3_Shutdown();
   ImGui_ImplGlfw_Shutdown();
   for (auto* c : cursors.c) {
