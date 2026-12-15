@@ -20,7 +20,8 @@ enum class BlockStatus {
   Design, ApiFrozen, TestsReady, Implemented, Passing, Failing, Drift, NeedsReview
 };
 enum class TicketKind { Bug, Feature, Change, Question };
-enum class TicketStatus { Open, Descending, Fixing, Verifying, Closed, Escalated };
+// Delegated: the descent reached a block a member owns (docs/adr/0065); the ticket waits for their work.
+enum class TicketStatus { Open, Descending, Fixing, Verifying, Closed, Escalated, Delegated };
 enum class ReportStatus { Fixed, Done, Failed, NeedsContractChange, NeedsInfo, NotHere };
 
 std::string_view to_string(BlockKind k);

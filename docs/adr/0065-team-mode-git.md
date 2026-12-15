@@ -1,6 +1,6 @@
 # 0065 — Team mode through git: assignments, boundaries, workspaces, bundles
 
-Status: accepted (branch nightly); the GUI and delegated tickets come later
+Status: accepted (branch nightly)
 
 ## Context
 
@@ -38,9 +38,16 @@ same mechanics must work with plain git between people, without a server (plan D
 - Git runs with the user's environment (not the cleaned one of agents: it drops names with "auth", and
   `GIT_AUTHOR_*` must reach git).
 
-Later: delegated tickets (a descent that reaches a member's block stops with `delegated`), the GUI (owner
-marks, "view as member", the Team panel), building a workspace against generated stubs of its neighbours,
-and blocks whose files live outside their folders (imported projects).
+- **Delegated tickets**: a descent that reaches a block a member owns stops there: the trail gets
+  `L<n> delegate at=<assigned block> to=<member>`, the ticket the new status `delegated`, and no worker runs.
+  The ticket goes with the member's workspace (export and update), and the member's answers to it, to
+  remarks on their blocks and to requests to or from them come back in the bundle (verify allows exactly
+  those files besides the member's folders).
+- **GUI**: the member's initial on assigned blocks, "Assigned to <member>" in the inspector, the delegated
+  status in the ticket list.
+
+Later: "view as member" and the Team panel in the GUI, building a workspace against generated stubs of its
+neighbours, and blocks whose files live outside their folders (imported projects).
 
 ## Consequences
 

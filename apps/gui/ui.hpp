@@ -25,6 +25,7 @@
 #include "kk/core/config.hpp"
 #include "kk/core/pins.hpp"
 #include "kk/core/remarks.hpp"
+#include "kk/core/team.hpp"
 #include "kk/llm/discover.hpp"
 #include "kk/llm/mcp_bridge.hpp"
 #include "markdown_view.hpp"
@@ -189,6 +190,8 @@ class Ui {
   void inspector_remarks(const std::string& block);
   void refresh_remark_counts(const Model& m);
   [[nodiscard]] int remark_count(const std::string& block) const;
+  // Team mode (docs/adr/0065): the member a block is assigned to ("" = the organizer's), from team.ksl.
+  [[nodiscard]] std::string owner_of(const std::string& block) const;
   void ticket_editor(const Model& m, const std::string& id);
   std::string card_edit_block_, card_edit_buf_, card_edit_base_;
   bool card_saved_ = false;  // sent to the preview; the editor closes when the card on disk changes
@@ -204,6 +207,7 @@ class Ui {
   int pin_edit_ = 0;  // P<n> being edited, 0 = none
   std::string pin_edit_block_;
   std::map<std::string, int> remark_counts_;
+  std::vector<std::pair<std::string, std::string>> owners_;  // assigned block → member (team.ksl), with the remark counts
   std::uint64_t remark_counts_serial_ = ~0ULL;
   int remarks_version_ = 0;  // bumped by every change made here
   int remark_counts_version_ = -1;

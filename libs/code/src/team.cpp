@@ -14,6 +14,7 @@
 #include "kk/core/remarks.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
+#include "kk/core/tickets.hpp"
 #include "kk/core/validate.hpp"
 #include "kk/index/state.hpp"
 #include "kk/runner/runner.hpp"
@@ -104,9 +105,25 @@ kk::Result<Given> given_to(const fs::path& root, const std::string& member) {
   return g;
 }
 
-// Remarks and requests about the member's blocks, the project's pins and .gitignore go read-only too.
+// The member a ticket was delegated to ("" = none): the last delegate line of its trail.
+std::string delegated_to(const core::Ticket& t) {
+  std::string who;
+  for (const auto& e : t.trail) {
+    if (e.type == core::TrailEntry::Type::Level && e.role == "delegate") who = e.get("to");
+  }
+  return who;
+}
+
+// The tickets delegated to the member, the remarks and requests about their blocks, the project's pins and
+// .gitignore go with the workspace.
 std::vector<std::string> messages_for(const fs::path& root, const core::Workspace& w) {
   std::vector<std::string> out;
+  core::TicketStore store(root);
+  if (auto ts = store.list()) {
+    for (const auto& t : *ts) {
+      if (delegated_to(t) == w.member) out.push_back(core::rel_str(root, store.file(t.id)));
+    }
+  }
   if (auto rs = core::load_remarks(root)) {
     for (const auto& r : *rs) {
       if (w.owns(r.block)) out.push_back(".karkas/remarks/" + r.id + ".ksl");
@@ -226,9 +243,32 @@ kk::Result<Verdict> verify_bundle(const fs::path& root, const fs::path& bundle, 
     mine.push_back(core::projection_of(*schema, bounds.back()));
   }
   if (mine.empty()) v.violations.push_back(fmt::format("{} has no blocks in team.ksl", v.member));
+  core::Workspace owner;  // the member's blocks, to judge their messages
+  owner.member = v.member;
+  for (const auto& b : bounds) owner.own.push_back(b.root);
+  // A ticket delegated to the member, a remark on their blocks, a request to or from them: theirs to answer.
+  auto message_allowed = [&](char op, const std::string& path) {
+    if (op == 'D') return false;
+    const auto id = fs::path(path).stem().string();
+    if (path.starts_with(".karkas/remarks/")) {
+      auto r = core::load_remark(v.clone, id);
+      return r && owner.owns(r->block);
+    }
+    if (path.starts_with(".karkas/requests/")) {
+      auto q = core::load_request(v.clone, id);
+      return q && (owner.owns(q->to) || owner.owns(q->from));
+    }
+    if (path.starts_with(".karkas/tickets/")) {
+      auto t = core::TicketStore(v.clone).load(id);
+      auto was = core::TicketStore(root).load(id);  // delegated by the organizer, not by the member
+      return t && was && delegated_to(*was) == v.member;
+    }
+    return false;
+  };
   std::set<std::string> secrets;
   for (const auto& [op, path] : v.changed) {
-    const bool allowed = std::any_of(mine.begin(), mine.end(), [&](const core::Projection& p) { return core::may_write(p, path); });
+    const bool allowed = std::any_of(mine.begin(), mine.end(), [&](const core::Projection& p) { return core::may_write(p, path); }) ||
+                         message_allowed(op, path);
     if (!allowed) {
       const bool frozen = std::any_of(mine.begin(), mine.end(), [&](const core::Projection& p) {
         return std::any_of(p.frozen.begin(), p.frozen.end(), [&](const std::string& f) { return path == f || path.starts_with(f + "/"); });

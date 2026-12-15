@@ -4,6 +4,8 @@
 
 #include "kk/code/team.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/remarks.hpp"
+#include "kk/core/tickets.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/team.hpp"
 #include "kk/core/text.hpp"
@@ -51,6 +53,17 @@ TEST_CASE("team: a workspace goes out, the member's work comes back to integrati
   git(root, {"add", "-A"});
   git(root, {"commit", "-q", "-m", "start"});
 
+  // A ticket the descent delegated to alice, and a remark on her block.
+  core::TicketStore store(root);
+  auto ticket = store.create(core::TicketKind::Feature, "human", "make the gain smoother", {});
+  REQUIRE(ticket);
+  REQUIRE(store.append(ticket->id, core::TrailEntry{.level = 2, .role = "delegate", .attrs = {{"at", "dsp"}, {"to", "alice"}}}));
+  REQUIRE(store.set_status(ticket->id, core::TicketStatus::Delegated));
+  auto remark = core::add_remark(root, core::Remark{.block = "dsp.gain", .by = "host", .text = "check the ramp"});
+  REQUIRE(remark);
+  git(root, {"add", "-A"});
+  git(root, {"commit", "-q", "-m", "a delegated ticket"});
+
   const fs::path ws = out.path() / "alice";
   auto e = code::export_workspace(root, "alice", ws);
   REQUIRE_MESSAGE(e, (e ? "" : e.error().str()));
@@ -63,9 +76,15 @@ TEST_CASE("team: a workspace goes out, the member's work comes back to integrati
   CHECK_FALSE(code::export_workspace(root, "alice", ws));  // not empty any more
   CHECK_FALSE(code::submit_workspace(ws, {}));             // nothing committed yet
 
-  // Good work: a change inside the member's blocks.
+  CHECK(fs::exists(core::TicketStore(ws).file(ticket->id)));  // the delegated ticket went with it
+  CHECK(fs::exists(ws / ".karkas/remarks" / (remark->id + ".ksl")));
+
+  // Good work: a change inside the member's blocks, the answer to the remark, the ticket closed.
   append(ws / "blocks/dsp/gain/impl/gain.cpp", "// faster\n");
-  git(ws, {"commit", "-q", "-a", "-m", "gain: faster"}, "alice");
+  REQUIRE(core::reply_remark(ws, remark->id, "alice", "done in the ramp", "resolved"));
+  REQUIRE(core::TicketStore(ws).set_status(ticket->id, core::TicketStatus::Closed));
+  git(ws, {"add", "-A"}, "alice");
+  git(ws, {"commit", "-q", "-m", "gain: faster"}, "alice");
   auto good = code::submit_workspace(ws, out.path() / "good.kkbundle");
   REQUIRE_MESSAGE(good, (good ? "" : good.error().str()));
   CHECK(good->second == 1);
@@ -74,13 +93,13 @@ TEST_CASE("team: a workspace goes out, the member's work comes back to integrati
     auto v = code::verify_bundle(root, good->first, scratch.path());
     REQUIRE_MESSAGE(v, (v ? "" : v.error().str()));
     CHECK_MESSAGE(v->ok(), code::verdict_text(*v));
-    REQUIRE(v->changed.size() == 1);
-    CHECK(v->changed[0].second == "blocks/dsp/gain/impl/gain.cpp");
+    CHECK(v->changed.size() == 3);
     auto commit = code::accept_bundle(root, *v, scratch.path());
     REQUIRE_MESSAGE(commit, (commit ? "" : commit.error().str()));
   }
   CHECK(git(root, {"log", "-1", "--format=%an", "integration"}) == "alice");
   CHECK(core::contains(git(root, {"show", "integration:blocks/dsp/gain/impl/gain.cpp"}), "// faster"));
+  CHECK(core::contains(git(root, {"show", "integration:.karkas/remarks/" + remark->id + ".ksl"}), "done in the ramp"));
   CHECK(git(root, {"status", "--porcelain"}).empty());  // the organizer's files and index untouched
   CHECK_FALSE(core::contains(core::read_file(root / "blocks/dsp/gain/impl/gain.cpp").value_or(""), "// faster"));
 

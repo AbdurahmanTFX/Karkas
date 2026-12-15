@@ -1096,3 +1096,6 @@
   verify (paths, frozen files, boundary, checks in a scratch worktree, keys), accept into `integration`
   through a temporary index.
 - `karkas team …`; test of the whole round trip with git on wavkit.
+- Delegated tickets: the descent stops at a member's block with status `delegated` and a `delegate` trail
+  line; the ticket travels with the workspace and the member's answers (ticket, remarks, requests) come back
+  in the bundle. GUI: the member's initial on assigned blocks and a line in the inspector.

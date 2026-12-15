@@ -12,6 +12,7 @@
 #include <imgui_node_editor.h>
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <fstream>
 #include <cmath>
@@ -1226,6 +1227,13 @@ void Ui::draw_graph(const Model& m) {
           mark_x -= ImGui::CalcTextSize(icon(Icon::Pin)).x;
           ImGui::SetCursorScreenPos(ImVec2(mark_x, y));
           ImGui::TextColored(with_alpha(rgb(240, 200, 110), dim ? 0.3f : 1.0f), "%s", icon(Icon::Pin));
+        }
+        // The member the block is assigned to (docs/adr/0065): their initial.
+        if (auto owner = owner_of(unit); !owner.empty()) {
+          const std::string initial(1, static_cast<char>(std::toupper(static_cast<unsigned char>(owner[0]))));
+          mark_x -= ImGui::CalcTextSize(initial.c_str()).x + 4;
+          ImGui::SetCursorScreenPos(ImVec2(mark_x, y));
+          ImGui::TextColored(with_alpha(rgb(130, 180, 240), dim ? 0.3f : 1.0f), "%s", initial.c_str());
         }
         // Open remarks or pending requests for the owner (docs/adr/0064).
         if (remark_count(unit) > 0) {

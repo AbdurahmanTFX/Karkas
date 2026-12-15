@@ -139,3 +139,5 @@
 {"No block {} in the schema", "В схеме нет блока {}"},
 {"pending", "ждёт"},
 {"accepted", "принят"},
+// Team mode (ADR 0065).
+{"Assigned to {} (team.ksl)", "Назначен участнику {} (team.ksl)"},

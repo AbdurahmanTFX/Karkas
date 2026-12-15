@@ -29,6 +29,7 @@
 #include "kk/core/lang.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/pins.hpp"
+#include "kk/core/team.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/validate.hpp"
 #include "kk/index/state.hpp"
@@ -3001,6 +3002,19 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
         }
         m.trail(id, level_entry(level, role, attrs), sarr(in, "new_facts"));
         m.say(fmt::format("{} {} -> {}", role, current, pick));
+        // Team mode (docs/adr/0065): a block a member owns is theirs to change; the ticket goes to them with its
+        // path and facts, and waits as delegated.
+        if (auto team = core::load_team(root_); team && team->has_value()) {
+          if (const auto* a = (*team)->assignment_of(pick)) {
+            m.trail(id, level_entry(level + 1, "delegate", {{"at", a->block}, {"to", a->member}, {"pick", pick}}));
+            m.say(fmt::format("{}: delegated to {} ({})", id, a->member, a->block));
+            return finish(core::TicketStatus::Delegated,
+                          {{"status", "delegated", {}, 0},
+                           {"note", fmt::format("{} belongs to {}: karkas team update {} --to <their workspace> gives them the ticket", a->block,
+                                                a->member, a->member),
+                            {}, 0}});
+          }
+        }
         difficulty = sget(in, "difficulty");
         current = pick;
         continue;

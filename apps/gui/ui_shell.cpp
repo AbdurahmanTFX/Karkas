@@ -2130,6 +2130,17 @@ void Ui::refresh_remark_counts(const Model& m) {
   if (auto qs = core::load_requests(root_)) {
     for (const auto& [b, n] : core::pending_requests_by_block(*qs)) remark_counts_[b] += n;
   }
+  owners_.clear();
+  if (auto team = core::load_team(root_); team && team->has_value()) {
+    for (const auto& a : (*team)->assignments) owners_.emplace_back(a.block, a.member);
+  }
+}
+
+std::string Ui::owner_of(const std::string& block) const {
+  for (const auto& [root, member] : owners_) {
+    if (block == root || core::Schema::is_under(root, block)) return member;
+  }
+  return {};
 }
 
 int Ui::remark_count(const std::string& block) const {
@@ -2424,6 +2435,9 @@ void Ui::draw_inspector(const Model& m) {
     const int pins = pin_count(b->id);
     if (ui::section(fmt::format("{} ({})###pins", tr("PINNED"), pins).c_str(), pins > 0)) inspector_pins(b->id, b->dir, b->kind == "group");
     refresh_remark_counts(m);
+    if (auto owner = owner_of(b->id); !owner.empty()) {
+      ImGui::TextColored(rgb(130, 180, 240), "%s", with_icon(Icon::Agent, fmt::format(fmt::runtime(tr("Assigned to {} (team.ksl)")), owner)).c_str());
+    }
     const int notes = remark_count(b->id);
     if (ui::section(fmt::format("{} ({})###remarks", tr("REMARKS AND REQUESTS"), notes).c_str(), notes > 0)) inspector_remarks(b->id);
   }

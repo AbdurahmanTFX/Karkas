@@ -47,6 +47,7 @@ bool remove_button(const std::string& id) {
 ImVec4 ticket_status_color(const std::string& s) {
   if (s == "closed") return rgb(115, 201, 145);
   if (s == "escalated") return rgb(241, 120, 90);
+  if (s == "delegated") return rgb(130, 180, 240);  // with a member of the team (docs/adr/0065)
   if (s == "waiting") return rgb(230, 180, 60);
   if (s == "open") return rgb(160, 160, 160);
   return rgb(90, 170, 255);  // descending, fixing, verifying: agents at work

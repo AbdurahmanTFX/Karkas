@@ -499,6 +499,7 @@ const char* tr_ticket_status(const std::string& s) {
   if (s == "verifying") return "проверка";
   if (s == "closed") return "закрыт";
   if (s == "escalated") return "у человека";
+  if (s == "delegated") return "передан участнику";
   if (s == "waiting") return "ждёт решения";
   return s.c_str();
 }

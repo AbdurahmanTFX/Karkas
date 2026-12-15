@@ -65,13 +65,14 @@ constexpr std::array<std::pair<TicketKind, std::string_view>, 4> kTicketKinds = 
     {TicketKind::Change, "change"},
     {TicketKind::Question, "question"},
 }};
-constexpr std::array<std::pair<TicketStatus, std::string_view>, 6> kTicketStatuses = {{
+constexpr std::array<std::pair<TicketStatus, std::string_view>, 7> kTicketStatuses = {{
     {TicketStatus::Open, "open"},
     {TicketStatus::Descending, "descending"},
     {TicketStatus::Fixing, "fixing"},
     {TicketStatus::Verifying, "verifying"},
     {TicketStatus::Closed, "closed"},
     {TicketStatus::Escalated, "escalated"},
+    {TicketStatus::Delegated, "delegated"},
 }};
 constexpr std::array<std::pair<ReportStatus, std::string_view>, 6> kReportStatuses = {{
     {ReportStatus::Fixed, "fixed"},
@@ -263,7 +264,7 @@ const std::vector<DirectiveSpec>& directive_table() {
       // @ticket (10.2)
       {"ticket", "kind", 1, "bug|feature|change|question", ""},
       {"ticket", "origin", 1, "human|tester|orchestrator", ""},
-      {"ticket", "status", 1, "open|descending|fixing|verifying|closed|escalated", ""},
+      {"ticket", "status", 1, "open|descending|fixing|verifying|closed|escalated|delegated", ""},
       {"ticket", "symptom", 1, "<text>", ""},
       {"ticket", "task", 1, "<text>", ""},
       {"ticket", "scope", 1, "<block>", ""},
@@ -846,7 +847,7 @@ Result<Ticket> parse_ticket(const Record& rec) {
     } else if (d == "origin") {
       r = assign(scalar_word(rec, l, {}, true), t.origin);
     } else if (d == "status") {
-      r = assign(scalar_word(rec, l, {"open", "descending", "fixing", "verifying", "closed", "escalated"}),
+      r = assign(scalar_word(rec, l, {"open", "descending", "fixing", "verifying", "closed", "escalated", "delegated"}),
                  t.status);
     } else if (d == "symptom") {
       r = assign(scalar_text(rec, l), t.symptom);

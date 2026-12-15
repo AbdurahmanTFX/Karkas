@@ -4,6 +4,7 @@
 #include "kk/agents/engine.hpp"
 #include "kk/code/import.hpp"
 #include "kk/core/cancel.hpp"
+#include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
 #include "kk/core/validate.hpp"
@@ -960,4 +961,18 @@ TEST_CASE("engine: Auto (auto_approve) approves a proposed change and the orches
   CHECK(core::contains(t, "C-0001 approved automatically (auto_approve)"));
   CHECK(core::contains(t, "status  closed"));
   CHECK(core::contains(t, "fix     stream.ring: reset() implemented"));
+}
+
+TEST_CASE("engine: a descent that reaches a member's block delegates the ticket to them (ADR 0065)") {
+  Rig rig;
+  REQUIRE(core::write_file(rig.p.path() / "team.ksl", "@team wavkit\norganizer host\nmember alice\nassign stream.ring alice\n"));
+  rig.model.tool("dispatch", dispatch("stream", "S", "frames dropped"));
+  rig.model.tool("dispatch", dispatch("stream.ring", "S", "ring drops"));
+  auto r = rig.engine->debug("crackle", {});
+  REQUIRE(r);
+  auto t = rig.ticket_text("T-0001");
+  CHECK(core::contains(t, "status  delegated"));
+  CHECK(core::contains(t, "delegate"));
+  CHECK(core::contains(t, "at=stream.ring to=alice"));
+  CHECK(rig.model.calls.size() == 2);  // no worker ran in alice's block
 }
