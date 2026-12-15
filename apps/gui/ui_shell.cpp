@@ -2289,6 +2289,120 @@ void Ui::inspector_remarks(const std::string& block) {
   ImGui::PopTextWrapPos();
 }
 
+void Ui::inspector_team_project() {
+  ImGui::PushTextWrapPos(0);
+  auto team = core::load_team(root_);
+  if (!team) {
+    ImGui::TextColored(rgb(241, 110, 110), "%s", team.error().message.c_str());
+  } else if (!team->has_value()) {
+    ui::muted("%s", tr("One person works alone. A team: an organizer gives subtrees to members, each works in a workspace of their own "
+                       "and sends the work back (karkas team, or Karkas Hub)."));
+    if (ImGui::Button(with_icon(Icon::Agent, tr("Start a team (team.ksl)")).c_str())) {
+      core::Team t;
+      auto schema = core::load_schema(root_);
+      t.project = schema && !schema->project.name.empty() ? schema->project.name : root_.filename().string();
+      auto r = core::save_team(root_, t);
+      team_msg_ = r ? std::string() : r.error().message;
+      ++remarks_version_;
+    }
+  } else {
+    const auto& t = **team;
+    ui::muted("%s", fmt::format(fmt::runtime(tr("organizer {}")), t.organizer).c_str());
+    for (const auto& m : t.members) {
+      std::string blocks;
+      for (const auto& a : t.assignments) {
+        if (a.member == m.name) blocks += (blocks.empty() ? "" : ", ") + a.block;
+      }
+      ImGui::TextUnformatted(fmt::format("{} {}{}", icon(Icon::Agent), m.name, m.role == "owner" ? "" : std::string(" · ") + tr("observer")).c_str());
+      if (!blocks.empty()) {
+        ImGui::SameLine();
+        ui::muted("%s", blocks.c_str());
+      }
+    }
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
+    ImGui::InputTextWithHint("##member_new", tr("member's name"), &team_member_new_);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(core::trim(team_member_new_).empty());
+    if (ImGui::SmallButton(tr("Add member"))) {
+      auto copy = t;
+      const std::string name(core::trim(team_member_new_));
+      if (copy.member(name) != nullptr) {
+        team_msg_ = name + ": " + tr("a member already");
+      } else {
+        copy.members.push_back({name, "owner"});
+        auto r = core::save_team(root_, copy);
+        team_msg_ = r ? std::string() : r.error().message;
+        if (r) team_member_new_.clear();
+      }
+      ++remarks_version_;
+    }
+    ImGui::EndDisabled();
+    ui::muted("%s", tr("Workspaces: karkas team export <member> --to <folder>; the work comes back with karkas team accept."));
+  }
+  if (!team_msg_.empty()) ImGui::TextColored(rgb(241, 110, 110), "%s", team_msg_.c_str());
+  ImGui::PopTextWrapPos();
+}
+
+void Ui::inspector_team_block(const std::string& block) {
+  if (owners_.empty() && !core::load_team(root_).value_or(std::nullopt)) return;  // no team: nothing to show
+  auto team = core::load_team(root_);
+  if (!team || !team->has_value()) return;
+  auto t = **team;
+  auto schema = core::load_schema(root_);
+  if (!schema) return;
+  ImGui::PushID("team_block");
+  ImGui::PushTextWrapPos(0);
+  if (const auto* a = t.assignment_of(block)) {
+    ImGui::TextColored(rgb(130, 180, 240), "%s", with_icon(Icon::Agent, fmt::format(fmt::runtime(tr("Assigned to {} (team.ksl)")), a->member)).c_str());
+    if (a->block == block) {
+      ImGui::SameLine();
+      if (ImGui::SmallButton(tr("Take back"))) {
+        std::erase_if(t.assignments, [&](const core::Assignment& x) { return x.block == block; });
+        auto r = core::save_team(root_, t);
+        team_msg_ = r ? std::string() : r.error().message;
+        ++remarks_version_;
+      }
+      // What the member gets: their workspace, as karkas team export makes it.
+      if (ImGui::TreeNode(fmt::format(fmt::runtime(tr("What {} gets")), a->member).c_str())) {
+        auto bnd = core::boundary_of(*schema, block);
+        auto p = core::projection_of(*schema, bnd);
+        ui::muted("%s", fmt::format(fmt::runtime(tr("boundary {}: exported {}; relies on {}")), bnd.hash,
+                                    bnd.exported.empty() ? "-" : core::join(bnd.exported, ", "), bnd.foreign.empty() ? "-" : core::join(bnd.foreign, ", "))
+                            .c_str());
+        for (const auto& w : p.write) ImGui::TextUnformatted((std::string(tr("writes")) + "  " + w + "/").c_str());
+        for (const auto& f : p.frozen) ImGui::TextColored(rgb(240, 200, 110), "%s", (std::string(tr("frozen")) + "  " + f + "/").c_str());
+        for (const auto& r : p.read) ui::muted("%s", (std::string(tr("reads")) + "  " + r).c_str());
+        ImGui::TreePop();
+      }
+    }
+  } else {
+    std::vector<std::string> owners;
+    for (const auto& m : t.members) {
+      if (m.role == "owner") owners.push_back(m.name);
+    }
+    if (!owners.empty()) {
+      team_pick_ = std::clamp(team_pick_, 0, static_cast<int>(owners.size()) - 1);
+      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9);
+      if (ImGui::BeginCombo("##assign_to", owners[static_cast<std::size_t>(team_pick_)].c_str())) {
+        for (int i = 0; i < static_cast<int>(owners.size()); ++i) {
+          if (ImGui::Selectable(owners[static_cast<std::size_t>(i)].c_str(), i == team_pick_)) team_pick_ = i;
+        }
+        ImGui::EndCombo();
+      }
+      ImGui::SameLine();
+      if (ImGui::SmallButton(tr("Assign"))) {
+        auto r = core::assign_block(t, *schema, block, owners[static_cast<std::size_t>(team_pick_)]);
+        if (r) r = core::save_team(root_, t);
+        team_msg_ = r ? std::string() : r.error().message;
+        ++remarks_version_;
+      }
+    }
+  }
+  if (!team_msg_.empty()) ImGui::TextColored(rgb(241, 110, 110), "%s", team_msg_.c_str());
+  ImGui::PopTextWrapPos();
+  ImGui::PopID();
+}
+
 void Ui::draw_inspector(const Model& m) {
   bool open = true;
   bool visible = begin_tile(Tile::Inspector, tr("Inspector"), &open, theme::kSideBg, ImVec2(10, 8));
@@ -2341,6 +2455,8 @@ void Ui::draw_inspector(const Model& m) {
       refresh_pin_counts(m);
       const int pins = pin_count("");
       if (ui::section(fmt::format("{} ({})###proj_pins", tr("PINNED FOR THE PROJECT"), pins).c_str(), pins > 0)) inspector_pins("", "", true);
+      refresh_remark_counts(m);
+      if (ui::section((std::string(tr("TEAM")) + "###proj_team").c_str(), !owners_.empty())) inspector_team_project();
     }
     if (!notes_ && !statuses.empty() && ui::section((std::string(tr("STATUSES")) + "###proj_st").c_str())) {
       for (const auto& [st, n] : statuses) {
@@ -2435,9 +2551,7 @@ void Ui::draw_inspector(const Model& m) {
     const int pins = pin_count(b->id);
     if (ui::section(fmt::format("{} ({})###pins", tr("PINNED"), pins).c_str(), pins > 0)) inspector_pins(b->id, b->dir, b->kind == "group");
     refresh_remark_counts(m);
-    if (auto owner = owner_of(b->id); !owner.empty()) {
-      ImGui::TextColored(rgb(130, 180, 240), "%s", with_icon(Icon::Agent, fmt::format(fmt::runtime(tr("Assigned to {} (team.ksl)")), owner)).c_str());
-    }
+    inspector_team_block(b->id);
     const int notes = remark_count(b->id);
     if (ui::section(fmt::format("{} ({})###remarks", tr("REMARKS AND REQUESTS"), notes).c_str(), notes > 0)) inspector_remarks(b->id);
   }

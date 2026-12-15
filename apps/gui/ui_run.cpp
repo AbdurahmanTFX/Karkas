@@ -162,6 +162,11 @@ void Ui::run_menu(const Model* m) {
   if (ImGui::MenuItem(with_icon(Icon::Agent, tr("Make an imported schema meaningful (adapt, estimate first)")).c_str())) {
     chat_command_now("/adapt all --dry-run");
   }
+  // Karkas Hub (docs/adr/0066): only with a Hub address (a test Hub: karkas login --hub <url>).
+  const bool hub = !cfg_.hub_url.empty();
+  if (ImGui::MenuItem(with_icon(Icon::Send, tr("Publish to Karkas Hub")).c_str(), nullptr, false, hub)) chat_command_now("/hub publish");
+  if (ImGui::MenuItem(with_icon(Icon::Files, tr("My projects on Karkas Hub")).c_str(), nullptr, false, hub)) chat_command_now("/hub projects");
+  if (!hub) ImGui::SetItemTooltip("%s", tr("Karkas Hub is not available yet"));
   ImGui::EndMenu();
 }
 

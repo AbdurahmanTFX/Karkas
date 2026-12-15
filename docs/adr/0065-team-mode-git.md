@@ -46,8 +46,13 @@ same mechanics must work with plain git between people, without a server (plan D
 - **GUI**: the member's initial on assigned blocks, "Assigned to <member>" in the inspector, the delegated
   status in the ticket list.
 
-Later: "view as member" and the Team panel in the GUI, building a workspace against generated stubs of its
-neighbours, and blocks whose files live outside their folders (imported projects).
+- **GUI, team in the inspector**: the project's TEAM section (start a team, members and their blocks, add
+  a member); on a block: assign it to a member, take it back, and "What <member> gets" — the boundary
+  (exported, relied on, hash) and the files they write, find frozen and read: the member's view, computed
+  as `karkas team export` computes it.
+
+Later: building a workspace against generated stubs of its neighbours, and blocks whose files live outside
+their folders (imported projects).
 
 ## Consequences
 

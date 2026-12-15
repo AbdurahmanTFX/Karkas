@@ -1118,3 +1118,6 @@
   after).
 - GUI: "waits for T-…" in the ticket list, "Run ready (n)", and in the Run menu: run the ready tickets,
   adapt an imported schema (estimate first); the chat runs adapt, pin, remark, request, team and hub.
+- GUI team mode: TEAM section of the project (start a team, members, add a member), assign / take back on a
+  block, "What <member> gets" (boundary, written, frozen and read files); Run menu: publish to Karkas Hub,
+  my Hub projects (with a Hub address only).

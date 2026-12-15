@@ -192,6 +192,10 @@ class Ui {
   [[nodiscard]] int remark_count(const std::string& block) const;
   // Team mode (docs/adr/0065): the member a block is assigned to ("" = the organizer's), from team.ksl.
   [[nodiscard]] std::string owner_of(const std::string& block) const;
+  // Team mode in the inspector: the team of the project (members, start a team) and a block's assignment
+  // with what the member gets (their workspace, the frozen boundary).
+  void inspector_team_project();
+  void inspector_team_block(const std::string& block);
   void ticket_editor(const Model& m, const std::string& id);
   std::string card_edit_block_, card_edit_buf_, card_edit_base_;
   bool card_saved_ = false;  // sent to the preview; the editor closes when the card on disk changes
@@ -210,7 +214,9 @@ class Ui {
   std::uint64_t graph_serial_ = ~0ULL;
   int ready_count_ = 0;
   std::map<std::string, std::string> waits_for_;  // ticket → "T-0001, T-0002"
-  std::vector<std::pair<std::string, std::string>> owners_;  // assigned block → member (team.ksl), with the remark counts
+  std::vector<std::pair<std::string, std::string>> owners_;
+  std::string team_member_new_, team_msg_;
+  int team_pick_ = 0;  // assigned block → member (team.ksl), with the remark counts
   std::uint64_t remark_counts_serial_ = ~0ULL;
   int remarks_version_ = 0;  // bumped by every change made here
   int remark_counts_version_ = -1;

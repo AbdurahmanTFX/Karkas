@@ -23,5 +23,8 @@ git must reach the Hub without a token written into any repository.
 - The server side (projects, projections, verification of pushes by `karkas team verify` / `accept`,
   notifications) is in the Hub; the protocol is in `docs/hub-protocol.md`, "Team projects".
 
-Later: "Publish to Karkas Hub" and "Open from Hub" in the GUI, notifications in the GUI, messages synced
-without a git round trip.
+- GUI: the Run menu publishes the project and lists the Hub projects through the chat (with a Hub address
+  only; without one the entries say the Hub is not available yet).
+
+Later: opening a member's workspace from the GUI, notifications in the GUI, messages synced without a git
+round trip.
