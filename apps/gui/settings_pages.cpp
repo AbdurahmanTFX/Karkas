@@ -58,11 +58,11 @@ bool appearance_page(GuiSettings& s, float width) {
   return changed;
 }
 
-bool schema_page(GuiSettings& s, float width) {
+bool schema_page(GuiSettings& s) {
   bool changed = false;
   const std::array<const char*, 2> blocks = {tr("by block"), tr("by status")};
   const std::array<const char*, 2> links = {tr("by block"), tr("by link kind")};
-  ui::group_begin("", width);
+  ui::group_begin("");
   int at = s.blocks_by_block ? 0 : 1;
   ui::row({.name = tr("Block colors"), .control = ui::segmented_width(blocks)});
   if (ui::segmented("blocks", blocks, &at)) s.blocks_by_block = at == 0, changed = true;

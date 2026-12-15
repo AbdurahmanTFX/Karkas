@@ -7,8 +7,8 @@ namespace kk::gui {
 
 // Language, text size, motion; `width` 0 = the space left. True when something changed.
 bool appearance_page(GuiSettings& s, float width = 0);
-// Colors and sizes of the blocks on the schema. True when something changed.
-bool schema_page(GuiSettings& s, float width = 0);
+// Colors and sizes of the blocks on the schema, for an open project. True when something changed.
+bool schema_page(GuiSettings& s);
 // How to work with the window, in the language of the interface; as wide as the space left, at most `width`.
 void guide_page(float width);
 

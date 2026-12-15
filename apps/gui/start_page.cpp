@@ -441,13 +441,9 @@ std::optional<fs::path> StartPage::draw() {
   switch (page_) {
     case Page::Code:
     case Page::Notes: out = projects(w); break;
-    case Page::Settings: {
-      const float pw = std::min(w, fs_ * 52);
-      bool c = appearance_page(settings_, pw);
-      c |= schema_page(settings_, pw);
-      if (c) changed_();
+    case Page::Settings:  // the colors of the schema are in the settings of an open project
+      if (appearance_page(settings_, std::min(w, fs_ * 52))) changed_();
       break;
-    }
     case Page::Guide: guide_page(std::min(w, fs_ * 56)); break;
   }
   ImGui::EndGroup();
