@@ -1105,3 +1105,8 @@
 - `karkas hub publish|invite|join|members|assign|unassign|open|submissions|projects` and the git credential
   helper `karkas hub git-credential`; `llm::hub_api`; PUT/DELETE in the curl transport.
 - Tested against the Hub (closed repository): the whole scenario with two people, git through the helper.
+
+## ADR 0067 — tree-sitter grammars for TypeScript, Rust and Java (2026-12-15)
+
+- Three grammars pinned by hash (`kk_ts_more`), our own tag queries, `code::analyze_tags` → `FileFacts`;
+  the analyzer prefers them for .ts/.tsx/.rs/.java, the lexical analysis stays the fallback.

@@ -178,6 +178,21 @@ FetchContent_Declare(tree_sitter_cpp
     SOURCE_SUBDIR kk-populate-only)
 FetchContent_MakeAvailable(tree_sitter_cpp)
 
+# Grammars of TypeScript (and TSX), Rust and Java for their facts (docs/adr/0067): MIT, pinned by hash.
+FetchContent_Declare(tree_sitter_typescript
+  URL https://github.com/tree-sitter/tree-sitter-typescript/archive/refs/tags/v0.23.2.tar.gz
+  URL_HASH SHA256=2c4ce711ae8d1218a3b2f899189298159d672870b5b34dff5d937bed2f3e8983
+  SOURCE_SUBDIR kk-populate-only)
+FetchContent_Declare(tree_sitter_rust
+  URL https://github.com/tree-sitter/tree-sitter-rust/archive/refs/tags/v0.24.2.tar.gz
+  URL_HASH SHA256=061e90a539a55a6aa65dceb0ad6425c50ab1a6e3e6d4ba430e2795ed4550f10e
+  SOURCE_SUBDIR kk-populate-only)
+FetchContent_Declare(tree_sitter_java
+  URL https://github.com/tree-sitter/tree-sitter-java/archive/refs/tags/v0.23.5.tar.gz
+  URL_HASH SHA256=cb199e0faae4b2c08425f88cbb51c1a9319612e7b96315a174a624db9bf3d9f0
+  SOURCE_SUBDIR kk-populate-only)
+FetchContent_MakeAvailable(tree_sitter_typescript tree_sitter_rust tree_sitter_java)
+
 # Graphviz (cgraph, gvc) via pkg-config: optional. Without it kk_layout uses
 # its built-in Sugiyama engine (see docs/adr/0002-layout-engine-fallback.md).
 if(KARKAS_GRAPHVIZ)
