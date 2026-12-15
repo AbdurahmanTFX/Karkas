@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <filesystem>
 
 #include <nlohmann/json.hpp>
 #include <thread>
@@ -896,7 +897,6 @@ TEST_CASE("discover: add_api_tier and connect_mcp_client(switch_mode=false) allo
 
 // --- Karkas Hub client (docs/adr/0062) --------------------------------------------------------
 
-#include <sys/stat.h>
 
 #include "kk/llm/hub.hpp"
 
@@ -949,9 +949,10 @@ TEST_CASE("hub: login by device code, pending first, then the token saved for th
   test::TempDir tmp{"creds"};
   auto path = tmp.path() / "karkas" / "credentials.json";
   REQUIRE(llm::save_credentials(**second, path));
-  struct stat st {};
-  REQUIRE(::stat(path.c_str(), &st) == 0);
-  CHECK((st.st_mode & 0777) == 0600);
+#ifndef _WIN32  // owner only; Windows keeps the rights of the user's own folder
+  CHECK((std::filesystem::status(path).permissions() & std::filesystem::perms::all) ==
+        (std::filesystem::perms::owner_read | std::filesystem::perms::owner_write));
+#endif
   auto back = llm::load_credentials(path);
   REQUIRE(back);
   CHECK(back->access_token == "tok");
