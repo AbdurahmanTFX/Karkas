@@ -274,7 +274,9 @@ int main(int argc, char** argv) {
     make(ImGuiMouseCursor_Hand, {"pointer", "hand2", "pointing_hand", "hand1", "hand"}, GLFW_POINTING_HAND_CURSOR);
     make(ImGuiMouseCursor_Wait, {"wait", "watch"}, 0);
     make(ImGuiMouseCursor_Progress, {"progress", "left_ptr_watch", "half-busy"}, 0);
-    make(ImGuiMouseCursor_NotAllowed, {"not-allowed", "crossed_circle", "forbidden", "no-drop"}, GLFW_NOT_ALLOWED_CURSOR);
+    // Over a button that is off: the arrow with a small sign at its side. The theme's "not-allowed" is a disc with
+    // its middle at the mouse: it covers the whole icon of a tool, and the arrow is gone.
+    make(ImGuiMouseCursor_NotAllowed, {"no-drop", "not-allowed", "crossed_circle", "forbidden"}, GLFW_NOT_ALLOWED_CURSOR);
     // The theme's cursors replace the backend's (which would set its own every frame).
     if (cursors.any) io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
   }

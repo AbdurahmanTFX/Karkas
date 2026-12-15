@@ -110,8 +110,8 @@ void Ui::draw_bottom(const Model& m) {
   }};
   if (!bottom_select_.empty() && !tab_visible(bottom_select_.c_str())) set_tab_visible(bottom_select_.c_str(), true);
   bool keep_select = false;
-  // Tabs that share a row: when their names do not fit, the icons go first, then the names of those behind
-  // (the icon stays, the name is in the tooltip).
+  // Tabs that share a row: when their names do not fit, the icons go first, then the names of all of them: every
+  // tab is its icon, as wide as the icon, the name is in the tooltip and the line shows the chosen one.
   auto row_of = [](const Tab& tab) -> ImGuiDockNode* {
     const ImGuiWindow* w = ImGui::FindWindowByName((std::string("###tile_") + tab.key).c_str());
     return w != nullptr && w->DockIsActive ? w->DockNode : nullptr;
@@ -143,10 +143,11 @@ void Ui::draw_bottom(const Model& m) {
     std::string name = with_icon(tab.ic, tab.label);
     bool name_hidden = false;
     if (const auto* node = row_of(tab); node != nullptr && !names_fit(node, true)) {
-      name_hidden = !names_fit(node, false) && node->VisibleWindow != nullptr && node->VisibleWindow != ImGui::FindWindowByName(window.c_str());
+      name_hidden = !names_fit(node, false);
       name = name_hidden ? std::string(icon(tab.ic)) : tab.label;
     }
-    bool visible = begin_tile(tab.tile, name, &open, theme::kSideBg, ImVec2(10, 6));
+    // An icon has no cross, so no room is kept for one: "Hide" is in its menu.
+    bool visible = begin_tile(tab.tile, name, name_hidden ? nullptr : &open, theme::kSideBg, ImVec2(10, 6));
     if (name_hidden && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tab.label.c_str());
     if (visible) {
       ImGui::PushID(tab.key);
@@ -170,6 +171,10 @@ void Ui::draw_bottom(const Model& m) {
       const float r = anim::to(id + 1, t.Offset - bar->ScrollingAnim + t.Width, 0.18f);
       auto* dl = node->HostWindow->DrawList;
       dl->PushClipRect(bar->BarRect.Min, bar->BarRect.Max);
+      if (!names_fit(node, true) && !names_fit(node, false)) {  // icons alone: the chosen one also has a ground of its own
+        dl->AddRectFilled(ImVec2(bar->BarRect.Min.x + l, bar->BarRect.Min.y + 1), ImVec2(bar->BarRect.Min.x + r, bar->BarRect.Max.y - 1),
+                          theme::with_alpha(theme::kAccentSoft, 0.14f), ImGui::GetStyle().TabRounding, ImDrawFlags_RoundCornersTop);
+      }
       dl->AddRectFilled(ImVec2(bar->BarRect.Min.x + l + 8, bar->BarRect.Max.y - 2), ImVec2(bar->BarRect.Min.x + r - 8, bar->BarRect.Max.y), theme::kAccentSoft, 1.0f);
       dl->PopClipRect();
     }

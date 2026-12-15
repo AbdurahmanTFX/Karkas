@@ -390,6 +390,10 @@ bool Ui::begin_tile(Tile t, const std::string& title, bool* open, ImU32 bg, ImVe
   // Right click on the tab or the title bar: where the tile goes.
   if (ImGui::BeginPopupContextItem("##tile_menu")) {
     tile_menu_items(t);
+    if (t >= Tile::Tickets && t <= Tile::Run) {  // a tab of the bottom panel; as an icon it has no cross
+      ImGui::Separator();
+      if (ImGui::MenuItem(with_icon(Icon::Close, tr("Hide")).c_str())) set_tab_visible(ti.key, false);
+    }
     ImGui::EndPopup();
   }
   return visible;
