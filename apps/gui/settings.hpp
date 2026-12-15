@@ -37,6 +37,7 @@ struct GuiSettings {
   bool animations = true;       // popups fade, highlights glide, the schema moves smoothly (ADR 0071)
   std::string palette;          // colors of the window: the key of a theme::Palette, "" = the first one (ADR 0071)
   bool light = false;           // the light variant of the palette (ADR 0071)
+  std::map<std::string, std::string> keys;  // the keys the human chose: keys.hpp, changes()
   bool schema_locked = false;   // mouse on the schema locked: look, move around, select only (ADR 0045)
   // Sizes of the docked panels as parts of the window: the default layout (ADR 0032).
   float side_frac = 0.19f, inspector_frac = 0.26f, bottom_frac = 0.28f;

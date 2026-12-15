@@ -124,7 +124,7 @@ void Ui::draw_settings_window(const Model* m) {
     const float d = static_cast<float>(i) * 2.0f;
     under->AddRect(ImVec2(a.x - d, a.y - d + 4), ImVec2(b.x + d, b.y + d + 4), theme::shade(40 - i * 4), 10 + d, 0, 2.0f);
   }
-  if (api_edit_.empty() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape) &&
+  if (api_edit_.empty() && !keys::listening() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape) &&
       !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
     show_settings_ = false;
   }
@@ -138,6 +138,7 @@ void Ui::draw_settings_window(const Model* m) {
   };
   const Page pages[] = {{SettingsPage::Look, Icon::Eye, "Appearance", nullptr},
                         {SettingsPage::Schema, Icon::Schema, "Schema", nullptr},
+                        {SettingsPage::Keys, Icon::Keyboard, "Keys", nullptr},
                         {SettingsPage::AiConnect, Icon::Link, "Connections", "AI"},
                         {SettingsPage::AiWho, Icon::Layers, "Who works where", nullptr},
                         {SettingsPage::AiMcp, Icon::Agent, "MCP", nullptr},
@@ -220,6 +221,7 @@ void Ui::draw_settings_window(const Model* m) {
       changed |= schema_page(settings_);
       if (m != nullptr && m->snap && ui::icon_button("sizes", Icon::Undo, nullptr, false, tr("Reset block sizes in this view"))) save_view(*m, true);
       break;
+    case SettingsPage::Keys: changed |= keys_page(settings_); break;
     case SettingsPage::Guide: guide_page(0); break;
     default: settings_ai(m); break;
   }

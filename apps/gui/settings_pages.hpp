@@ -9,6 +9,8 @@ namespace kk::gui {
 bool appearance_page(GuiSettings& s, float width = 0);
 // Colors and sizes of the blocks on the schema, for an open project. True when something changed.
 bool schema_page(GuiSettings& s);
+// The keys of every tool, panel and command: a click on the keys, then the new ones. True when something changed.
+bool keys_page(GuiSettings& s);
 // How to work with the window, in the language of the interface; as wide as the space left, at most `width`.
 void guide_page(float width);
 

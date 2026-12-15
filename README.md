@@ -154,7 +154,8 @@ karkas test
 ```
 
 An existing project: `karkas init .`, then `karkas import --dry-run` and `karkas import` — the code is cut
-into blocks by folders and file pairs, your own CMakeLists.txt stays as it is.
+into blocks by folders and file pairs, your own CMakeLists.txt stays as it is. In the window: New project →
+Import project.
 
 Connect any API provider or MCP client automatically:
 

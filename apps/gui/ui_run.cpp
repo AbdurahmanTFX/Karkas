@@ -1,5 +1,5 @@
 // Build and run in karkas-gui (docs/adr/0037): the green triangle and the stop square at the right of
-// the menu bar, the Run menu (F5, Ctrl+F5, Shift+F5), the Run tab — the program to run and its editor,
+// the menu bar, the Run menu, the Run tab — the program to run and its editor,
 // the output of the build and of the program, a line of input for the program — and the run's state in
 // the status bar. The run itself is `karkas run` in a terminal of its own (run.cpp).
 #include <fmt/format.h>
@@ -87,7 +87,13 @@ void Ui::start_run(bool build) {
   run_->start(build);
 }
 
-void Ui::run_shortcuts() {
+void Ui::stop_run() {
+  if (!run_) return;
+  run_restart_ = false;
+  run_->stop();
+}
+
+void Ui::follow_run() {
   if (!run_ || notes_) return;  // notes are not built or run (ADR 0038)
   if (run_restart_ && !run_->busy()) {
     run_restart_ = false;
@@ -97,12 +103,6 @@ void Ui::run_shortcuts() {
   bool busy = run_->busy();
   if (run_was_busy_ && !busy) w_.refresh_run();
   run_was_busy_ = busy;
-  if (ImGui::IsKeyChordPressed(ImGuiKey_F5)) start_run(true);
-  if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F5)) start_run(false);
-  if (ImGui::IsKeyChordPressed(ImGuiMod_Shift | ImGuiKey_F5)) {
-    run_restart_ = false;
-    run_->stop();
-  }
 }
 
 void Ui::save_run_command(const std::string& command) {
@@ -141,12 +141,9 @@ void Ui::run_menu(const Model* m) {
   if (notes_ || !ImGui::BeginMenu(tr("Run"))) return;
   bool can = m != nullptr && run_ != nullptr;
   bool busy = can && run_->busy();
-  if (ImGui::MenuItem(with_icon(Icon::Play, busy ? tr("Build and run again") : tr("Build and run")).c_str(), "F5", false, can)) start_run(true);
-  if (ImGui::MenuItem(with_icon(Icon::Play, tr("Run without building")).c_str(), "Ctrl+F5", false, can)) start_run(false);
-  if (ImGui::MenuItem(with_icon(Icon::Stop, tr("Stop")).c_str(), "Shift+F5", false, busy)) {
-    run_restart_ = false;
-    run_->stop();
-  }
+  if (ImGui::MenuItem(with_icon(Icon::Play, busy ? tr("Build and run again") : tr("Build and run")).c_str(), nullptr, false, can)) start_run(true);
+  if (ImGui::MenuItem(with_icon(Icon::Play, tr("Run without building")).c_str(), nullptr, false, can)) start_run(false);
+  if (ImGui::MenuItem(with_icon(Icon::Stop, tr("Stop")).c_str(), nullptr, false, busy)) stop_run();
   ImGui::Separator();
   if (ImGui::MenuItem(with_icon(Icon::Pencil, tr("Program to run...")).c_str(), nullptr, false, can)) {
     show_run_tab();
@@ -183,15 +180,12 @@ float Ui::draw_run_buttons(const Model* m, float right, float y) {
   if (busy) {  // there is something to stop
     right -= h;
     ImGui::SetCursorScreenPos(ImVec2(right, y));
-    if (glyph_button("##stop", Glyph::Stop, kStopRed, true, tr("Stop (Shift+F5)"))) {
-      run_restart_ = false;
-      run_->stop();
-    }
+    if (glyph_button("##stop", Glyph::Stop, kStopRed, true, tr("Stop"))) stop_run();
     right -= gap;
   }
   right -= h;
   ImGui::SetCursorScreenPos(ImVec2(right, y));
-  std::string tip = busy ? tr("Build and run again (F5)") : tr("Build and run (F5)");
+  std::string tip = busy ? tr("Build and run again") : tr("Build and run");
   if (m->run.known && m->run.error.empty() && !m->run.shown.empty()) tip += "\n" + m->run.shown;
   if (glyph_button("##run", Glyph::Play, kRunGreen, true, tip.c_str())) start_run(true);
   ImGui::PopID();
@@ -305,15 +299,12 @@ void Ui::bottom_run(const Model& m) {
   if (!run_) return;
   bool busy = run_->busy();
   // First line: run, stop, the state; clear and copy on the right.
-  if (ui::icon_button("run_go", Icon::Play, ui::tip(busy ? tr("Run again") : tr("Run"), "F5").c_str())) {
+  if (ui::icon_button("run_go", Icon::Play, busy ? tr("Run again") : tr("Run"))) {
     start_run(true);
   }
   ImGui::SameLine(0, 4);
   ImGui::BeginDisabled(!busy);
-  if (ui::icon_button("run_stop", Icon::Stop, ui::tip(tr("Stop"), "Shift+F5").c_str())) {
-    run_restart_ = false;
-    run_->stop();
-  }
+  if (ui::icon_button("run_stop", Icon::Stop, tr("Stop"))) stop_run();
   ImGui::EndDisabled();
   ImGui::SameLine(0, 12);
   ImGui::AlignTextToFramePadding();

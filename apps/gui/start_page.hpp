@@ -49,7 +49,7 @@ class StartPage {
   void load();  // the list, and the thread that reads the facts
   void nav(float w, float h);
   std::optional<std::filesystem::path> projects(float w);
-  bool card(const char* id, int icon, const char* title, const char* key, float w, float h);
+  bool card(const char* id, int icon, const char* title, float w, float h);
   std::optional<std::filesystem::path> row(const Project& p, float w, bool chosen);
   void forget(const std::string& root);
 

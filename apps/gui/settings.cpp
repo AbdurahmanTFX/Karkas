@@ -83,6 +83,11 @@ GuiSettings load_settings() {
     s.animations = j.value("animations", true);
     s.palette = j.value("palette", std::string());
     s.light = j.value("light", false);
+    if (j.contains("keys") && j["keys"].is_object()) {
+      for (const auto& [id, keys] : j["keys"].items()) {
+        if (keys.is_string()) s.keys[id] = keys.get<std::string>();
+      }
+    }
     if (j.contains("opened_at") && j["opened_at"].is_object()) {
       for (const auto& [root, at] : j["opened_at"].items()) {
         if (at.is_number_integer()) s.opened_at[root] = at.get<std::int64_t>();
@@ -168,6 +173,7 @@ bool save_settings(const GuiSettings& s) {
             {"animations", s.animations},
             {"palette", s.palette},
             {"light", s.light},
+            {"keys", s.keys},
             {"opened_at", s.opened_at},
             {"side_frac", s.side_frac},
             {"inspector_frac", s.inspector_frac},

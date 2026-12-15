@@ -8,6 +8,7 @@
 #include <cmath>
 #include <thread>
 
+#include "anim.hpp"
 #include "brand.hpp"
 #include "i18n.hpp"
 #include "icons.hpp"
@@ -159,7 +160,7 @@ std::optional<fs::path> ProjectPicker::draw(bool* open) {
   std::optional<fs::path> chosen;
   const float fs_ = ImGui::GetFontSize();
   const char* head = mode_ == PickerMode::Create  ? (kind_ == PickerKind::Notes ? tr("New notes") : tr("New project"))
-                     : mode_ == PickerMode::Adopt ? tr("Blocks from existing code")
+                     : mode_ == PickerMode::Import ? tr("Import project")
                                                   : tr("Open folder");
   const std::string title = std::string(head) + "###project_picker";
   if (!std::exchange(appeared_, true)) ImGui::OpenPopup(title.c_str());
@@ -194,13 +195,31 @@ std::optional<fs::path> ProjectPicker::draw(bool* open) {
     }
   }
   const bool create_new = mode_ == PickerMode::Create;
-  if (create_new) {
+  if (create_new || mode_ == PickerMode::Import) {
+    // The other way to make a project: of the code there is, and back to an empty one.
+    const Icon other_icon = create_new ? Icon::Import : Icon::Plus;
+    const char* other = create_new ? tr("Import project") : tr("New project");
+    const float iw = kind_ == PickerKind::Code ? ui::icon_button_width(other_icon, other) : 0.0f;
+    const float end = ImGui::GetContentRegionMax().x;
     ImGui::AlignTextToFramePadding();
-    ui::muted("%s", tr("Name"));
-    ImGui::SameLine(0, fs_);
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-    ImGui::InputText("##new_name", &name_);
+    if (create_new) {
+      ui::muted("%s", tr("Name"));
+      ImGui::SameLine(0, fs_);
+      ImGui::SetNextItemWidth(end - ImGui::GetCursorPosX() - (iw > 0 ? iw + fs_ * 0.6f : 0.0f));
+      if (std::exchange(focus_name_, false)) ImGui::SetKeyboardFocusHere();
+      ImGui::InputText("##new_name", &name_);
+    } else {
+      ui::muted("%s", tr("Choose the folder with the code"));
+    }
+    if (iw > 0) {
+      ImGui::SameLine(end - iw);
+      if (ui::icon_button("other", other_icon, nullptr, false, other)) {
+        mode_ = create_new ? PickerMode::Import : PickerMode::Create;
+        focus_name_ = mode_ == PickerMode::Create;
+        selected_ = -1;
+        error_.clear();
+      }
+    }
     ImGui::Spacing();
   }
   std::optional<fs::path> opened;
@@ -222,7 +241,7 @@ std::optional<fs::path> ProjectPicker::draw(bool* open) {
   bool ready = !target.empty();
   const bool project = !create_new && ready && fs::exists(target / "project.ksl", ec);
   bool has_code = false, has_notes = false;
-  std::string label = create_new ? tr("Create") : tr("Open");
+  std::string label = create_new ? tr("Create") : mode_ == PickerMode::Import && !project ? tr("Import") : tr("Open");
   if (ready && !project && code::project_id_from(target.filename().string()).empty()) {
     say = tr("The name must start with a letter");
     color = theme::kOrange;
@@ -236,7 +255,17 @@ std::optional<fs::path> ProjectPicker::draw(bool* open) {
     std::lock_guard lk(look_->mu);
     has_code = look_->code;
     has_notes = look_->notes;
-    label = has_code ? tr("Make blocks of the code") : tr("Create a project here");
+    if (mode_ != PickerMode::Import) {
+      label = has_code ? tr("Import project") : tr("Create a project here");
+    } else {
+      ready = has_code;
+      if (!look_->done) {
+        anim::keep_moving();  // the answer comes from another thread
+      } else if (!has_code) {
+        say = tr("No code in this folder");
+        color = theme::kOrange;
+      }
+    }
   }
   if (!error_.empty()) {
     say = error_;

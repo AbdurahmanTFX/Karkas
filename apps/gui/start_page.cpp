@@ -12,6 +12,7 @@
 #include "brand.hpp"
 #include "i18n.hpp"
 #include "icons.hpp"
+#include "keys.hpp"
 #include "kk/code/drift.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
@@ -159,7 +160,7 @@ void StartPage::nav(float w, float h) {
       dl->AddText(ImVec2(a.x + fs_ * 2.4f, iy), c, text);
       if (count > 0) {
         const std::string n = std::to_string(count);
-        ui::keycap(dl, ImVec2(b.x - fs_ * 0.6f, (a.y + b.y) * 0.5f), n.c_str());
+        ui::count_badge(dl, ImVec2(b.x - fs_ * 0.6f, (a.y + b.y) * 0.5f), n.c_str());
       }
     }
     ImGui::PopID();
@@ -177,7 +178,7 @@ void StartPage::nav(float w, float h) {
 
 // --- projects --------------------------------------------------------------------------------------
 
-bool StartPage::card(const char* id, int icon_id, const char* title, const char* key, float w, float h) {
+bool StartPage::card(const char* id, int icon_id, const char* title, float w, float h) {
   const float fs_ = ImGui::GetFontSize();
   const ImVec2 a = ImGui::GetCursorScreenPos();
   const ImVec2 b(a.x + w, a.y + h);
@@ -197,7 +198,6 @@ bool StartPage::card(const char* id, int icon_id, const char* title, const char*
   const float ts = std::round(fs_ * 1.12f);
   const float ty = flat ? (a.y + b.y - ts) * 0.5f : b.y - pad - ts;
   dl->AddText(theme::heading_font(), ts, ImVec2(tx, ty), ImGui::GetColorU32(theme::col(theme::kText)), title);
-  if (!flat || w > fs_ * 15) ui::keycap(dl, ImVec2(b.x - pad, flat ? (a.y + b.y) * 0.5f : a.y + pad + is * 0.5f), key);
   return clicked;
 }
 
@@ -297,7 +297,7 @@ std::optional<fs::path> StartPage::projects(float w) {
   // What to start with.
   const float gap = std::round(fs_ * 1.1f);
   const bool row_of_cards = w > fs_ * 40;
-  const int n = notes ? 2 : 3;
+  const int n = 2;
   const float cw = row_of_cards ? std::min((w - gap * static_cast<float>(n - 1)) / static_cast<float>(n), fs_ * 30) : w;
   const float ch = std::round(row_of_cards ? fs_ * 7.6f : fs_ * 3.6f);
   const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -312,19 +312,14 @@ std::optional<fs::path> StartPage::projects(float w) {
   };
   const bool idle = !picker_open_;
   const PickerKind kind = notes ? PickerKind::Notes : PickerKind::Code;
-  const bool key_n = idle && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_N);
-  const bool key_o = idle && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O);
-  const bool key_i = idle && !notes && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_I);
+  const bool key_n = idle && keys::pressed(keys::Action::NewProject);
+  const bool key_o = idle && keys::pressed(keys::Action::OpenFolder);
   place(0);
-  if (card("new", static_cast<int>(notes ? Icon::Pencil : Icon::FilePlus), notes ? tr("New notes") : tr("New project"), "Ctrl+N", cw, ch) || key_n) {
+  if (card("new", static_cast<int>(notes ? Icon::Pencil : Icon::FilePlus), notes ? tr("New notes") : tr("New project"), cw, ch) || key_n) {
     open_picker(PickerMode::Create, kind);
   }
   place(1);
-  if (card("open", static_cast<int>(Icon::FolderOpen), tr("Open folder"), "Ctrl+O", cw, ch) || key_o) open_picker(PickerMode::Open, kind);
-  if (!notes) {
-    place(2);
-    if (card("adopt", static_cast<int>(Icon::Schema), tr("Blocks from existing code"), "Ctrl+I", cw, ch) || key_i) open_picker(PickerMode::Adopt, kind);
-  }
+  if (card("open", static_cast<int>(Icon::FolderOpen), tr("Open folder"), cw, ch) || key_o) open_picker(PickerMode::Open, kind);
   ImGui::SetCursorScreenPos(ImVec2(left, at.y + (row_of_cards ? ch : (ch + gap * 0.6f) * static_cast<float>(n)) + fs_ * 2.0f));
   // The ones opened before.
   std::vector<const Project*> shown;
@@ -415,8 +410,8 @@ std::optional<fs::path> StartPage::draw() {
   const float right = std::round(fs_ * 2.0f);
   const float sw = std::min(fs_ * 40, size.x - nav_w - fs_ * (narrow ? 12.0f : 4.0f) - right);
   ImGui::SetCursorScreenPos(ImVec2(o.x + size.x - right - sw, o.y + (head - std::round(fs_ * 2.6f)) * 0.5f));
-  if (!picker_open_ && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_K)) focus_filter_ = true;
-  if (ui::search_box("##find", &filter_, tr("Find a project"), "Ctrl+K", sw, std::exchange(focus_filter_, false))) {
+  if (!picker_open_ && keys::pressed(keys::Action::FindAnything)) focus_filter_ = true;
+  if (ui::search_box("##find", &filter_, tr("Find a project"), sw, std::exchange(focus_filter_, false))) {
     at_ = filter_.empty() ? -1 : 0;
     if (page_ != Page::Code && page_ != Page::Notes) page_ = Page::Code;
   }

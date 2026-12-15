@@ -207,7 +207,7 @@ bool chip(const char* id, const std::string& text, ImU32 color, const char* tool
   return clicked;
 }
 
-void keycap(ImDrawList* dl, ImVec2 rc, const char* text) {
+void count_badge(ImDrawList* dl, ImVec2 rc, const char* text) {
   ImFont* f = theme::heading_font();
   const float fs = f->FontSize * ImGui::GetIO().FontGlobalScale * 0.95f;
   const ImVec2 ts = f->CalcTextSizeA(fs, FLT_MAX, 0.0f, text);
@@ -319,7 +319,7 @@ bool empty_state(Icon icon_id, const char* text, const char* button) {
   return pressed;
 }
 
-bool search_box(const char* id, std::string* text, const char* hint, const char* key, float width, bool focus, bool large) {
+bool search_box(const char* id, std::string* text, const char* hint, float width, bool focus, bool large) {
   const float fs = ImGui::GetFontSize();
   const ImVec2 a = ImGui::GetCursorScreenPos();
   const ImVec2 pad(std::round(fs * (large ? 2.5f : 2.1f)), std::round(fs * (large ? 0.8f : 0.45f)));
@@ -337,7 +337,6 @@ bool search_box(const char* id, std::string* text, const char* hint, const char*
   ImGui::PopStyleVar(2);
   const ImU32 ic = ImGui::GetColorU32(theme::col(theme::mix(theme::kTextMuted, theme::kAccentSoft, on)));
   dl->AddText(ImVec2(a.x + fs * (large ? 0.9f : 0.6f), a.y + pad.y), ic, icon(Icon::Search));
-  if (key != nullptr && text->empty() && on < 0.5f) keycap(dl, ImVec2(b.x - fs * 0.7f, (a.y + b.y) * 0.5f), key);
   return changed;
 }
 

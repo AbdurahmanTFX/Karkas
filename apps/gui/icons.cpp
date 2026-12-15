@@ -342,6 +342,8 @@ const std::array<Sdf, static_cast<std::size_t>(Icon::Count)>& shapes() {
         }
         return d;
       },
+      // Import (into a tray)
+      [](V p) { return U(U(line(p, {{12, 3}, {12, 14.6f}}), line(p, {{7, 9.8f}, {12, 14.8f}, {17, 9.8f}})), line(p, {{3, 14}, {3, 20.6f}, {21, 20.6f}, {21, 14}})); },
   };
   return s;
 }

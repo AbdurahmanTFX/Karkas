@@ -30,6 +30,7 @@
 #include "drop.hpp"
 #include "image_decode.hpp"
 #include "cursors.hpp"
+#include "keys.hpp"
 #include "kk/core/config.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
@@ -220,6 +221,7 @@ int main(int argc, char** argv) {
   if (block_scale > 0) settings.block_scale = std::clamp(block_scale, kk::gui::kMinBlockScale, kk::gui::kMaxBlockScale);
   kk::gui::set_lang(settings.lang);
   kk::gui::theme::use(settings.palette, settings.light, false);
+  kk::gui::keys::load(settings.keys);
   io.FontGlobalScale = settings.ui_scale;
   // Narrower than this the panels have no room even for their tool bars' icons (ADR 0043).
   {
@@ -351,6 +353,7 @@ int main(int argc, char** argv) {
         kk::gui::viewports::keep_floating_inside();
         kk::gui::corners::begin_frame(!kk::gui::viewports::enabled() || kk::gui::viewports::virtual_positions());
         if (auto chosen = start.draw()) root = *chosen;
+        kk::gui::keys::end_frame();
         render(window);
         kk::gui::viewports::render_other_windows(window);
         apply_cursor();
@@ -446,6 +449,7 @@ int main(int argc, char** argv) {
         first = false;
         if (ui.quit_requested()) glfwSetWindowShouldClose(window, GLFW_TRUE);
         worker.set_request(ui.request());
+        kk::gui::keys::end_frame();
         render(window);
         if (rec != nullptr && frames > 0 && (phase == 1 || phase == 2)) {  // the script and the model following it
           int fw = 0;

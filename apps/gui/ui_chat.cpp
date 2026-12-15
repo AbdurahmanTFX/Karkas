@@ -808,8 +808,15 @@ void Ui::chat_start(const Model* m, ImVec2 area, ImVec2 avail, float x, float co
   } else if (idea) {
     std::size_t n = 0;
     for (const auto& d : m->snap->drift) n += d.code == "D06" && d.block.empty() ? 1U : 0U;
-    const bool proposed = std::any_of(m->changes.begin(), m->changes.end(), [](const core::Change& c) { return c.status.value == "pending"; });
-    if (n > 0 && !proposed) {
+    const auto proposed = std::find_if(m->changes.begin(), m->changes.end(), [](const core::Change& c) { return c.status.value == "pending"; });
+    if (proposed != m->changes.end()) {  // after an import: the blocks of the code wait for a yes
+      starts = {{Icon::Changes, tr("Look at the proposed schema"), "", [this, id = proposed->id] {
+                   side_ = SideView::Changes;
+                   settings_.show_side = true;
+                   req_.change = id;
+                   settings_changed();
+                 }}};
+    } else if (n > 0) {
       outside = fmt::format(fmt::runtime(tr("Code files without blocks: {}")), n);
       starts = {{Icon::Schema, tr("Make blocks of this code"), "/import"}};
     }

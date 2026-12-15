@@ -30,6 +30,7 @@
 #include "kk/llm/discover.hpp"
 #include "kk/llm/mcp_bridge.hpp"
 #include "markdown_view.hpp"
+#include "keys.hpp"
 #include "palette.hpp"
 #include "picker.hpp"
 #include "run.hpp"
@@ -97,7 +98,7 @@ class Ui {
   void set_project_root(std::filesystem::path root);
 
  private:
-  enum class SettingsPage { Look, Schema, AiConnect, AiWho, AiMcp, Guide };
+  enum class SettingsPage { Look, Schema, Keys, AiConnect, AiWho, AiMcp, Guide };
   enum class SideView { Explorer, Search, Changes, Settings, Chat };
 
   // shell (ui_shell.cpp)
@@ -107,8 +108,9 @@ class Ui {
   void view_menu(const Model* m);
   void show_guide();  // the reference, in the settings window
   void view_menu_items();  // what the schema shows and how: the menu "View" and the toolbar
-  void window_keys();
-  // Ctrl+K: blocks, functions, notes, commands and projects in one field.
+  void window_keys(const Model* m);
+  void act(const Model* m, keys::Action a);  // what a key or a command of the search does
+  // The search of everything: blocks, functions, notes, commands and projects in one field.
   void open_palette();
   void collect_palette(const Model* m);
   void run_palette_item(const Model* m, const PaletteItem& it);
@@ -118,6 +120,7 @@ class Ui {
   std::vector<PaletteItem> palette_items_;
   int palette_at_ = 0;
   void draw_activity_bar(const Model* m);
+  void side_view(SideView v);  // shows it in the side bar; what is there already hides it
   void draw_status_bar(const Model* m);
   void draw_side_bar(const Model* m);
   void side_explorer(const Model& m);
@@ -285,7 +288,8 @@ class Ui {
   void bottom_run(const Model& m);
   float draw_run_buttons(const Model* m, float right, float y);  // ends at `right`; returns where it starts
   void run_menu(const Model* m);
-  void run_shortcuts();
+  void follow_run();  // starts again what was asked to, notices the end
+  void stop_run();
   void run_status_item(const Model* m);  // in the status bar while a run goes on
   void run_program_line(const Model& m);  // the program and its editor
   void start_run(bool build);             // a run going on is stopped and started again

@@ -1,6 +1,6 @@
 #pragma once
 // The dialogs of karkas-gui that choose a folder (docs/adr/0071): open one (a project, or a folder that becomes
-// one), create a project in a new folder, make blocks of existing code. A small folder browser of its own:
+// one), create a project in a new folder or of code there is already. A small folder browser of its own:
 // nothing of the desktop is needed.
 #include <filesystem>
 #include <future>
@@ -14,7 +14,7 @@
 
 namespace kk::gui {
 
-enum class PickerMode { Open, Create, Adopt };
+enum class PickerMode { Open, Create, Import };  // Import: a choice of Create, blocks of the code in a folder
 // The workspace the picker serves (ADR 0038): the kind a new project gets.
 enum class PickerKind { Code, Notes };
 
@@ -50,6 +50,7 @@ class ProjectPicker {
   PickerMode mode_;
   PickerKind kind_;
   bool appeared_ = false;
+  bool focus_name_ = true;
   std::shared_ptr<Look> look_;
   // The project being made, on another thread: reading the code of a big one takes a while.
   std::future<kk::Result<std::filesystem::path>> making_;

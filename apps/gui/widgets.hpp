@@ -40,8 +40,8 @@ void badge(const std::string& text, ImVec4 bg, ImVec4 fg);
 // clicked; `height` 0 = a line of text with a little room.
 bool chip(const char* id, const std::string& text, ImU32 color, const char* tooltip = nullptr, float height = 0.0f);
 [[nodiscard]] float chip_width(const std::string& text);
-// A key of the keyboard ("Ctrl+K"), right-aligned at `right` when given, drawn over the current line.
-void keycap(ImDrawList* dl, ImVec2 right_center, const char* text);
+// A number in a small box; `right_center` is the middle of its right side.
+void count_badge(ImDrawList* dl, ImVec2 right_center, const char* text);
 // A filling bar: the part done glides to `fraction`.
 void progress(const char* id, float fraction, ImU32 color, float width = -1.0f);
 // The main action of a place: filled with the accent color.
@@ -63,7 +63,7 @@ bool empty_state(Icon icon, const char* text, const char* button = nullptr);
 void menu_under(bool right = false);
 // A field to search in: a magnifier, the text, the key that leads here while it is empty and not in use.
 // True when the text changed; Esc empties it.
-bool search_box(const char* id, std::string* text, const char* hint, const char* key, float width, bool focus = false, bool large = true);
+bool search_box(const char* id, std::string* text, const char* hint, float width, bool focus = false, bool large = true);
 // A round button with an icon; `fill` 0: no background until the mouse is over it.
 bool round_button(const char* id, Icon icon, float diameter, ImU32 fill, ImU32 color, const char* tooltip = nullptr);
 // A soft light around a box (the focused input, the chosen block): `strength` 0..1.

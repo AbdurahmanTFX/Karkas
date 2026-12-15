@@ -8,8 +8,8 @@ into the program: Start page → Reference, or Settings → Reference.
 | Button | What opens |
 |---|---|
 | New project | an empty folder becomes a project; the first message of its chat is your idea |
+| New project → Import project | Karkas reads the code of a folder and proposes blocks over it; the files stay where they are |
 | Open folder | a project opens at once; any other folder becomes a project |
-| Blocks from existing code | Karkas reads the code and proposes blocks over it; the files stay where they are |
 | New notes | a folder of Markdown notes linked by `[[name]]` |
 
 An empty project opens with the chat. Describe the program in your own words: the architect answers with blocks,
@@ -21,7 +21,7 @@ you approve them, and only then is anything written.
 |---|---|
 | Wheel, right button drag | zoom, move around |
 | Click a block | its card opens in the inspector |
-| Double click a group | go inside; Alt+↑ goes back |
+| Double click a group | go inside |
 | Shift+double click a group | open it in place |
 | Shift+click a block | keep its links lit, several blocks can be lit; Esc clears |
 | Ctrl+Shift+click a block | select the block itself: any number, of any level, in the tree too |
@@ -31,7 +31,7 @@ you approve them, and only then is anything written.
 | Right click a line, or Delete | remove its links |
 
 **Arrange** lays the level out in ranks with few crossings; the arrow beside it takes that back.
-**Lock** (Ctrl+L) leaves only looking: nothing is moved, linked or changed.
+**Lock** leaves only looking: nothing is moved, linked or changed.
 **Sketch** lets you draw the blocks you want as ghosts. The architect builds the level from the idea and the
 sketch, keeps what you drew, and offers better variants as changes.
 
@@ -86,7 +86,7 @@ Clearing a list changes only the view. Tickets, journals and test results stay o
 
 ## Run
 
-F5 builds and runs, Ctrl+F5 runs without building, Shift+F5 stops. Karkas runs the program of the entry block.
+The green triangle builds and runs, the Run menu can also run without building. Karkas runs the program of the entry block.
 For a project with its own build, name the command in `karkas.toml`:
 
 ```
@@ -129,18 +129,18 @@ and the sun); a click changes the window at once.
 ## Notes
 
 `[[title]]` links a note to another one. Drop images on a note or paste them with Ctrl+V. A note saves itself after a
-pause, Ctrl+S at once. Removing a note takes it off the schema, its file stays.
+pause. Removing a note takes it off the schema, its file stays.
 
 ## Keys
 
+Settings → Keys shows the keys of every command and tool. Click the keys and press the new ones; Esc leaves them as
+they were, the cross takes them away. Keys another command had move to this one, and the row says whose they were. A
+letter without Ctrl or Alt works while no text is being written.
+
+These stay as they are:
+
 | Keys | What they do |
 |---|---|
-| Ctrl+K | find a project, a block, a file or a command |
-| Ctrl+N, Ctrl+O | new project, open a folder |
-| Ctrl+Shift+O, Ctrl+Shift+F | chat, search |
-| Alt+↑ | one level up |
-| Ctrl+Shift+click, Esc | select a block, clear the selection |
-| Ctrl+L | lock the schema |
-| F11 | only the schema |
-| F5, Ctrl+F5, Shift+F5 | build and run, run, stop |
-| Ctrl+, | settings |
+| Shift+click, Ctrl+Shift+click | keep a block's links lit, select a block |
+| Esc | clear the selection, close a window |
+| Ctrl+C, Ctrl+A, Ctrl+V | copy, select all, paste |

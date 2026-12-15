@@ -501,7 +501,7 @@ void Ui::draw_windows_menu() {
   }
   item(Icon::Changes, tr("Activity bar"), &settings_.show_activity);
   item(Icon::Dot, tr("Status bar"), &settings_.show_status);
-  if (ImGui::MenuItem(with_icon(Icon::Chat, tr("Chat")).c_str(), "Ctrl+Shift+O", show_chat_)) {
+  if (ImGui::MenuItem(with_icon(Icon::Chat, tr("Chat")).c_str(), nullptr, show_chat_)) {
     show_chat_ = !show_chat_;
     chat_focus_ = show_chat_;
   }
@@ -578,6 +578,20 @@ void Ui::go_to(const Model& m, const std::string& id) {
 
 // --- activity bar ----------------------------------------------------------------------------
 
+void Ui::side_view(SideView v) {
+  if (v == SideView::Search && side_ != v) focus_search_ = true;
+  if (side_ == v && settings_.show_side) {
+    settings_.show_side = false;  // a second time hides the side bar, like an IDE
+    settings_changed();
+    return;
+  }
+  side_ = v;
+  if (!settings_.show_side) {
+    settings_.show_side = true;
+    settings_changed();
+  }
+}
+
 void Ui::draw_activity_bar(const Model* m) {
   ImGuiViewport* vp = ImGui::GetMainViewport();
   float w = std::round(ImGui::GetFontSize() * 3.0f);
@@ -599,21 +613,13 @@ void Ui::draw_activity_bar(const Model* m) {
       if (v == SideView::Settings) on = show_settings_;
       if (v == SideView::Chat) on = show_chat_ || talk;
       if (ImGui::IsItemClicked()) {
-        if (v == SideView::Search && side_ != v) focus_search_ = true;
         if (v == SideView::Settings) {
           show_settings_ = !show_settings_;  // a separate window, not a side bar view
         } else if (v == SideView::Chat) {
           show_chat_ = !show_chat_ || talk;  // a separate window too
           chat_focus_ = show_chat_;
-        } else if (side_ == v && settings_.show_side) {
-          settings_.show_side = false;  // a second click hides the side bar, like an IDE
-          settings_changed();
         } else {
-          side_ = v;
-          if (!settings_.show_side) {
-            settings_.show_side = true;
-            settings_changed();
-          }
+          side_view(v);
         }
       }
       if (hot) ImGui::SetTooltip("%s", tip);
@@ -714,13 +720,13 @@ void Ui::draw_status_bar(const Model* m) {
       if (!m->message.empty()) status_item("st_msg", m->message, muted);
       // Right side.
       std::string pins = pinned_.empty() ? "" : with_icon(Icon::Pin, std::to_string(pinned_.size()));
-      std::string picks = picked_.empty() ? "" : with_icon(Icon::CheckCircle, fmt::format(fmt::runtime(tr("{} selected, Esc clears")), picked_.size()));
+      std::string picks = picked_.empty() ? "" : with_icon(Icon::CheckCircle, fmt::format(fmt::runtime(tr("{} selected")), picked_.size()));
       std::string opened = m->nested.empty() ? "" : with_icon(Icon::Layers, tr("opened in place"));
       float right = (pins.empty() ? 0 : status_item_width(pins)) + (picks.empty() ? 0 : status_item_width(picks)) +
                     (opened.empty() ? 0 : status_item_width(opened)) + 10;
       ImGui::SameLine(ImGui::GetWindowWidth() - right);
       if (!opened.empty()) status_item("st_open", opened, theme::col(theme::kAccentSoft), nullptr);
-      if (!picks.empty()) status_item("st_picks", picks, theme::col(theme::kAccentSoft), core::join(picked_, "\n").c_str());
+      if (!picks.empty() && status_item("st_picks", picks, theme::col(theme::kAccentSoft), (std::string(tr("Click to clear")) + "\n" + core::join(picked_, "\n")).c_str())) clear_picks();
       if (!pins.empty() && status_item("st_pins", pins, theme::col(theme::kYellow), tr("Highlighted blocks (click to clear)"))) pinned_.clear();
     }
   }
@@ -768,7 +774,7 @@ void Ui::draw_side_bar(const Model* m) {
 void Ui::side_explorer(const Model& m) {
   const auto& snap = *m.snap;
   const float em = ImGui::GetFontSize();
-  ui::search_box("##filter", &filter_, tr("Filter"), nullptr, ImGui::GetContentRegionAvail().x, false, false);
+  ui::search_box("##filter", &filter_, tr("Filter"), ImGui::GetContentRegionAvail().x, false, false);
   ImGui::Spacing();
   if (snap.blocks.empty()) {
     ui::muted("%s", notes_ ? tr("No notes yet") : tr("No blocks yet"));
@@ -829,7 +835,7 @@ void Ui::side_explorer(const Model& m) {
     }
     if (ImGui::BeginPopupContextItem("ctx")) {
       if (ImGui::MenuItem(with_icon(Icon::Schema, tr("Show on the schema")).c_str())) go_to(m, id);
-      if (ImGui::MenuItem(with_icon(Icon::CheckCircle, tr("Add to the selection")).c_str(), "Ctrl+Shift", false, !is_picked(id))) pick(id);
+      if (ImGui::MenuItem(with_icon(Icon::CheckCircle, tr("Add to the selection")).c_str(), nullptr, false, !is_picked(id))) pick(id);
       if (group && ImGui::MenuItem(with_icon(Icon::Layers, tr("Open")).c_str())) enter(id);
       if (ImGui::MenuItem(with_icon(Icon::Card, tr("Open card in editor")).c_str())) w_.open_in_editor(b->dir + "/block.ksl", 1);
       if (ImGui::MenuItem(with_icon(Icon::Folder, tr("Open folder")).c_str())) w_.open_block_folder(id);
@@ -1420,7 +1426,7 @@ void Ui::view_button() {
     view_menu_items();
     ImGui::PopItemFlag();
     ImGui::Separator();
-    if (ImGui::MenuItem(with_icon(Icon::Focus, tr("Schema only")).c_str(), "F11", schema_only_.has_value())) set_schema_only(!schema_only_);
+    if (ImGui::MenuItem(with_icon(Icon::Focus, tr("Schema only")).c_str(), nullptr, schema_only_.has_value())) set_schema_only(!schema_only_);
     ImGui::EndPopup();
   }
 }
@@ -1495,7 +1501,7 @@ void Ui::arrange_buttons(const Model& m) {
 
 void Ui::lock_button() {
   bool locked = settings_.schema_locked;
-  if (ui::icon_button("tb_lock", locked ? Icon::Lock : Icon::Unlock, locked ? tr("Unlock the schema (Ctrl+L)") : tr("Lock the schema (Ctrl+L)"), locked)) {
+  if (ui::icon_button("tb_lock", locked ? Icon::Lock : Icon::Unlock, locked ? tr("Unlock the schema") : tr("Lock the schema"), locked)) {
     locked = !locked;
     set_schema_locked(locked);
   }
@@ -1524,7 +1530,7 @@ void Ui::draw_file_header(const Model& m, const std::string& file) {
     ImGui::TextColored(dirty ? theme::col(theme::kOrange) : theme::col(theme::kGreen), "%s", dirty ? tr("● edited") : tr("saved"));
     ImGui::SameLine();
     ImGui::BeginDisabled(!dirty);
-    if (ui::icon_button("note_save", Icon::Check, ui::tip(tr("Save"), "Ctrl+S").c_str())) autosave_notes(true);
+    if (ui::icon_button("note_save", Icon::Check, tr("Save"))) autosave_notes(true);
     ImGui::EndDisabled();
     if (core::md::is_markdown_file(file)) note_view_buttons(file);
     ImGui::Dummy(ImVec2(1, 2));

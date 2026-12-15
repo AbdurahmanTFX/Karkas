@@ -24,7 +24,7 @@ void mouse_at(ImGuiIO& io, float x, float y) {
 
 struct KeyPress {
   ImGuiKey key = ImGuiKey_None;
-  bool ctrl = false, shift = false;
+  bool ctrl = false, shift = false, alt = false;
 };
 
 std::optional<KeyPress> key_named(std::string name) {
@@ -33,15 +33,18 @@ std::optional<KeyPress> key_named(std::string name) {
     more = false;
     if (name.starts_with("ctrl+")) k.ctrl = more = true;
     if (name.starts_with("shift+")) k.shift = more = true;
+    if (name.starts_with("alt+")) k.alt = more = true;
     if (more) name = name.substr(name.find('+') + 1);
   }
   static const std::pair<const char*, ImGuiKey> names[] = {
       {"esc", ImGuiKey_Escape},    {"enter", ImGuiKey_Enter}, {"tab", ImGuiKey_Tab},     {"backspace", ImGuiKey_Backspace},
       {"delete", ImGuiKey_Delete}, {"home", ImGuiKey_Home},   {"end", ImGuiKey_End},     {"left", ImGuiKey_LeftArrow},
-      {"right", ImGuiKey_RightArrow}, {"up", ImGuiKey_UpArrow}, {"down", ImGuiKey_DownArrow}, {"f5", ImGuiKey_F5},
-      {"f11", ImGuiKey_F11},       {",", ImGuiKey_Comma}};
+      {"right", ImGuiKey_RightArrow}, {"up", ImGuiKey_UpArrow}, {"down", ImGuiKey_DownArrow}, {",", ImGuiKey_Comma}};
   for (const auto& [n, key] : names) {
     if (name == n) k.key = key;
+  }
+  for (int i = 1; i <= 12; ++i) {
+    if (name == "f" + std::to_string(i)) k.key = static_cast<ImGuiKey>(ImGuiKey_F1 + (i - 1));
   }
   if (name.size() == 1 && name[0] >= 'a' && name[0] <= 'z') k.key = static_cast<ImGuiKey>(ImGuiKey_A + (name[0] - 'a'));
   if (k.key == ImGuiKey_None) return std::nullopt;
@@ -136,10 +139,14 @@ std::optional<InputScript> InputScript::parse(std::string_view text, std::string
         if (k.ctrl) io.AddKeyEvent(ImGuiKey_LeftCtrl, true);
         if (k.shift) io.AddKeyEvent(ImGuiMod_Shift, true);
         if (k.shift) io.AddKeyEvent(ImGuiKey_LeftShift, true);
+        if (k.alt) io.AddKeyEvent(ImGuiMod_Alt, true);
+        if (k.alt) io.AddKeyEvent(ImGuiKey_LeftAlt, true);
       });
       f.emplace_back([k](ImGuiIO& io) { io.AddKeyEvent(k.key, true); });
       f.emplace_back([k](ImGuiIO& io) { io.AddKeyEvent(k.key, false); });
       f.emplace_back([k](ImGuiIO& io) {
+        if (k.alt) io.AddKeyEvent(ImGuiKey_LeftAlt, false);
+        if (k.alt) io.AddKeyEvent(ImGuiMod_Alt, false);
         if (k.shift) io.AddKeyEvent(ImGuiKey_LeftShift, false);
         if (k.shift) io.AddKeyEvent(ImGuiMod_Shift, false);
         if (k.ctrl) io.AddKeyEvent(ImGuiKey_LeftCtrl, false);

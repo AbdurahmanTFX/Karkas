@@ -1,5 +1,5 @@
 #pragma once
-// Ctrl+K (docs/adr/0071): one field that finds blocks, functions, notes, commands and projects. Here the
+// The search of everything (docs/adr/0071): one field that finds blocks, functions, notes, commands and projects. Here the
 // choice of what fits the words typed, without a window; ui_header.cpp draws it.
 #include <cstddef>
 #include <string>
@@ -12,9 +12,8 @@ struct PaletteItem {
   enum class Kind { Command, Block, Function, Note, Project } kind = Kind::Command;
   std::string text;    // what is shown and searched first
   std::string detail;  // after it, quieter; searched too, for less
-  std::string key;     // a command's shortcut
   int icon = 0;        // Icon
-  std::string target;  // the block, the project's folder, the command
+  std::string target;  // the block, the project's folder, the id of the command (keys.hpp)
 };
 
 // How well `text` fits the words: 0 = not at all. The start of a name is worth more than the start of a word in

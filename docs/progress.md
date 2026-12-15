@@ -1143,13 +1143,15 @@
 - Done: a quiet blue-grey palette held by tests (`theme_colors.hpp`, `palette_test.cpp`), Inter and JetBrains
   Mono in the binary, outline icons, the new logo, motion (`anim.hpp`: hover, sections, the chosen block, popups
   and dialogs; Settings → "Smooth animations"), a dot grid and neutral cards on the schema.
-- Done later: the menus and the search (Ctrl+K), one title row per panel, the tree and the inspector, the chat as
+- Done later: the menus and the search, one title row per panel, the tree and the inspector, the chat as
   a conversation, the start page, the reference in the binary, the settings in rows, panels that never cover each
   other.
 - Then: seven palettes to choose from, the first grey one among them (`theme::kPalettes`, `palette` in gui.json);
   icon tabs of the bottom panel stay icons; names never run into their numbers (`ui::name_value`).
 - Then: a light variant of every palette and its switch, a moon and a sun (`light` in gui.json, `theme::kLift`).
 - Then: windows are resized by any corner, docked panels where their borders meet (`corners.hpp`, `corners_test.cpp`).
+- Then: import of code is a button of the New project dialog; keys are chosen in Settings → Keys and named nowhere
+  else (`keys.hpp`, `keys_test.cpp`, `keys` in gui.json).
 - Open: new screenshots of the manual.
 
 ## ADR 0072 — several selected blocks, agents by name (2026-12-15)

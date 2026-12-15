@@ -13,11 +13,11 @@ std::vector<std::string> find(std::string_view q, const std::vector<PaletteItem>
   return out;
 }
 const std::vector<PaletteItem> kItems = {
-    {Kind::Command, "Run the tests", "", "", 0, "test"},
-    {Kind::Command, "Настройки", "", "Ctrl+,", 0, "settings"},
-    {Kind::Block, "dsp.mix", "mix tracks with a gain", "", 0, "dsp.mix"},
-    {Kind::Block, "dsp.mixer_state", "state of the mixer", "", 0, "dsp.mixer_state"},
-    {Kind::Block, "io.remix", "reads a file", "", 0, "io.remix"},
+    {Kind::Command, "Run the tests", "", 0, "test"},
+    {Kind::Command, "Настройки", "", 0, "settings"},
+    {Kind::Block, "dsp.mix", "mix tracks with a gain", 0, "dsp.mix"},
+    {Kind::Block, "dsp.mixer_state", "state of the mixer", 0, "dsp.mixer_state"},
+    {Kind::Block, "io.remix", "reads a file", 0, "io.remix"},
 };
 }  // namespace
 

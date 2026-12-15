@@ -354,11 +354,11 @@ void TextSelect::end() {
     open_menu_ = false;
   }
   if (ImGui::BeginPopup("##text_menu")) {
-    if (ImGui::MenuItem(with_icon(Icon::Copy, tr("Copy")).c_str(), "Ctrl+C", false, !selected_.empty())) {
+    if (ImGui::MenuItem(with_icon(Icon::Copy, tr("Copy")).c_str(), nullptr, false, !selected_.empty())) {
       ImGui::SetClipboardText(selected_.c_str());
     }
     if (ImGui::MenuItem(tr("Copy the whole message"))) ImGui::SetClipboardText(menu_piece_.c_str());
-    if (ImGui::MenuItem(tr("Select all"), "Ctrl+A") && first_piece_ != 0) {
+    if (ImGui::MenuItem(tr("Select all")) && first_piece_ != 0) {
       anchor_ = {first_piece_, 0};
       focus_ = {last_piece_, last_size_};
     }

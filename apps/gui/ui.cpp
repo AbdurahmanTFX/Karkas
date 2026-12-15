@@ -2393,7 +2393,7 @@ void Ui::draw_graph(const Model& m) {
       if (locked) {  // what the line carries, nothing to change
         for (std::size_t i = 0; i < menu_links_.size() && i < 30; ++i) ImGui::TextUnformatted(label(menu_links_[i]).c_str());
         ImGui::Separator();
-        ImGui::TextDisabled("%s", with_icon(Icon::Lock, tr("The schema is locked (Ctrl+L frees it)")).c_str());
+        ImGui::TextDisabled("%s", with_icon(Icon::Lock, tr("The schema is locked")).c_str());
       }
       if (!locked && bends_.contains(menu_line_key_) && ImGui::MenuItem(with_icon(Icon::Undo, tr("Straighten the line")).c_str())) {
         bends_.erase(menu_line_key_);
@@ -2426,7 +2426,7 @@ void Ui::draw_graph(const Model& m) {
     bool topic = b != nullptr && b->kind == "group";
     ImGui::TextDisabled("%s", block_title(m, target_).c_str());
     ImGui::Separator();
-    if (!is_picked(target_) && ImGui::MenuItem(with_icon(Icon::CheckCircle, tr("Add to the selection")).c_str(), "Ctrl+Shift")) pick(target_);
+    if (!is_picked(target_) && ImGui::MenuItem(with_icon(Icon::CheckCircle, tr("Add to the selection")).c_str())) pick(target_);
     if (topic && ImGui::MenuItem(with_icon(Icon::Layers, tr("Open")).c_str())) go_into = target_;
     if (!topic && b != nullptr && ImGui::MenuItem(locked ? with_icon(Icon::Eye, tr("Open the text")).c_str() : with_icon(Icon::Pencil, tr("Edit the text")).c_str())) {
       select(target_);
@@ -2435,7 +2435,7 @@ void Ui::draw_graph(const Model& m) {
     if (locked) {  // looking only (ADR 0045)
       if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Folder, tr("Open folder")).c_str())) w_.open_block_folder(b->id);
       ImGui::Separator();
-      ImGui::TextDisabled("%s", with_icon(Icon::Lock, tr("The schema is locked (Ctrl+L frees it)")).c_str());
+      ImGui::TextDisabled("%s", with_icon(Icon::Lock, tr("The schema is locked")).c_str());
     } else {
       if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Card, tr("Rename...")).c_str())) {
         note_dialog_ = "retitle";
@@ -2465,7 +2465,7 @@ void Ui::draw_graph(const Model& m) {
     ImGui::TextDisabled("%s", target_.c_str());
     ImGui::Separator();
     if (b != nullptr && b->kind == "group" && ImGui::MenuItem(with_icon(Icon::Layers, tr("Open")).c_str())) go_into = target_;
-    if (!is_picked(target_) && ImGui::MenuItem(with_icon(Icon::CheckCircle, tr("Add to the selection")).c_str(), "Ctrl+Shift")) pick(target_);
+    if (!is_picked(target_) && ImGui::MenuItem(with_icon(Icon::CheckCircle, tr("Add to the selection")).c_str())) pick(target_);
     if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Card, tr("Open card in editor")).c_str())) w_.open_in_editor(b->dir + "/block.ksl", 1);
     if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Folder, tr("Open folder")).c_str())) w_.open_block_folder(b->id);
     if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Pin, tr("Pin an instruction...")).c_str())) {  // not a schema change
@@ -2473,14 +2473,14 @@ void Ui::draw_graph(const Model& m) {
       dialog_ = "pin";
     }
     ImGui::Separator();
-    ImGui::TextDisabled("%s", with_icon(Icon::Lock, tr("The schema is locked (Ctrl+L frees it)")).c_str());
+    ImGui::TextDisabled("%s", with_icon(Icon::Lock, tr("The schema is locked")).c_str());
     ImGui::EndPopup();
   } else if (ImGui::BeginPopup("node_menu")) {
     const auto* b = snap.block(target_);
     ImGui::TextDisabled("%s", target_.c_str());
     ImGui::Separator();
     if (b != nullptr && b->kind == "group" && ImGui::MenuItem(with_icon(Icon::Layers, tr("Open")).c_str())) go_into = target_;
-    if (!is_picked(target_) && ImGui::MenuItem(with_icon(Icon::CheckCircle, tr("Add to the selection")).c_str(), "Ctrl+Shift")) pick(target_);
+    if (!is_picked(target_) && ImGui::MenuItem(with_icon(Icon::CheckCircle, tr("Add to the selection")).c_str())) pick(target_);
     if (b != nullptr && b->kind != "group" && ImGui::MenuItem(with_icon(Icon::Plus, tr("Add port...")).c_str())) dialog_ = "add_port";
     if (ImGui::MenuItem(with_icon(Icon::Card, tr("Rename...")).c_str())) dialog_ = "rename";
     if (b != nullptr && b->kind != "group" && ImGui::MenuItem(with_icon(Icon::Changes, tr("Split...")).c_str())) dialog_ = "split";
@@ -2512,7 +2512,7 @@ void Ui::draw_graph(const Model& m) {
     }
     if (ImGui::MenuItem(with_icon(Icon::Folder, tr("Show project folder")).c_str())) w_.open_folder("");
     ImGui::Separator();
-    if (ImGui::MenuItem(with_icon(Icon::Unlock, tr("Free the schema")).c_str(), "Ctrl+L")) set_schema_locked(false);
+    if (ImGui::MenuItem(with_icon(Icon::Unlock, tr("Free the schema")).c_str())) set_schema_locked(false);
     ImGui::EndPopup();
   } else if (ImGui::BeginPopup("bg_menu")) {
     if (proto_on_ && ImGui::MenuItem(with_icon(Icon::Sketch, tr("Add a prototype block here")).c_str())) {
@@ -2556,7 +2556,7 @@ void Ui::draw_graph(const Model& m) {
     }
     if (ImGui::MenuItem(with_icon(Icon::Folder, tr("Show project folder")).c_str())) w_.open_folder("");
     ImGui::Separator();
-    if (ImGui::MenuItem(with_icon(Icon::Lock, tr("Lock the schema")).c_str(), "Ctrl+L")) set_schema_locked(true);
+    if (ImGui::MenuItem(with_icon(Icon::Lock, tr("Lock the schema")).c_str())) set_schema_locked(true);
     ImGui::EndPopup();
   }
   sketch_popups(m);
@@ -2599,7 +2599,7 @@ void Ui::draw_graph(const Model& m) {
   g_prof.mark(7);
   if (locked && locked_press_ && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {  // a block or a point dragged in vain
     ImGui::SetMouseCursor(ImGuiMouseCursor_NotAllowed);
-    ImGui::SetTooltip("%s", with_icon(Icon::Lock, tr("The schema is locked (Ctrl+L)")).c_str());
+    ImGui::SetTooltip("%s", with_icon(Icon::Lock, tr("The schema is locked")).c_str());
   }
   // The highlight is cleared only by a plain left click on the background. The editor reports
   // a background "click" on the release of any button, also after a drag, and only in End():
