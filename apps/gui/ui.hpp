@@ -210,6 +210,10 @@ class Ui {
   bool pin_new_nested_ = false;
   int pin_edit_ = 0;  // P<n> being edited, 0 = none
   std::string pin_edit_block_;
+  // The "Pin an instruction..." dialog of a block's context menu.
+  std::string pin_dialog_text_, pin_dialog_until_, pin_dialog_msg_;
+  bool pin_dialog_nested_ = false;
+  bool pin_dialog_group_ = false;
   std::map<std::string, int> remark_counts_;
   std::uint64_t graph_serial_ = ~0ULL;
   int ready_count_ = 0;

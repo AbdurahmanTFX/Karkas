@@ -171,3 +171,13 @@
 {"Publish to Karkas Hub", "Опубликовать в Karkas Hub"},
 {"My projects on Karkas Hub", "Мои проекты в Karkas Hub"},
 {"Karkas Hub is not available yet", "Karkas Hub пока недоступен"},
+// Pins from the block's context menu (ADR 0059).
+{"Pin an instruction...", "Закрепить указание..."},
+{"Pin an instruction to {}", "Закрепить указание для {}"},
+{"Every agent working in this block reads it, at every step, until you unpin it.",
+ "Его читает каждый агент, работающий в этом блоке, на каждом шаге — пока вы не открепите."},
+{"instruction", "указание"},
+{"for example: models only through the MeshForge API, never generated in code",
+ "например: модели — только через API MeshForge, не генерировать их кодом"},
+{"until (optional)", "до (необязательно)"},
+{"This block has {} pins already: the inspector shows them (PINNED).", "У блока уже есть закрепления ({}): они в инспекторе (ЗАКРЕПЛЕНО)."},

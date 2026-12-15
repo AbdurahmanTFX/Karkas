@@ -5,6 +5,7 @@
 
 #include <fmt/format.h>
 #include <imgui.h>
+#include <misc/cpp/imgui_stdlib.h>
 #include <nlohmann/json.hpp>
 #include <imgui_internal.h>
 
@@ -32,6 +33,7 @@
 #include "widgets.hpp"
 #include "metrics.hpp"
 #include "kk/agents/edit.hpp"
+#include "kk/code/init.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/graph.hpp"
 #include "kk/core/text.hpp"
@@ -2372,6 +2374,10 @@ void Ui::draw_graph(const Model& m) {
     if (b != nullptr && b->kind == "group" && ImGui::MenuItem(with_icon(Icon::Layers, tr("Open")).c_str())) go_into = target_;
     if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Card, tr("Open card in editor")).c_str())) w_.open_in_editor(b->dir + "/block.ksl", 1);
     if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Folder, tr("Open folder")).c_str())) w_.open_block_folder(b->id);
+    if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Pin, tr("Pin an instruction...")).c_str())) {  // not a schema change
+      pin_dialog_group_ = b->kind == "group";
+      dialog_ = "pin";
+    }
     ImGui::Separator();
     ImGui::TextDisabled("%s", with_icon(Icon::Lock, tr("The schema is locked (Ctrl+L frees it)")).c_str());
     ImGui::EndPopup();
@@ -2388,6 +2394,12 @@ void Ui::draw_graph(const Model& m) {
     ImGui::Separator();
     if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Card, tr("Open card in editor")).c_str())) w_.open_in_editor(b->dir + "/block.ksl", 1);
     if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Folder, tr("Open folder")).c_str())) w_.open_block_folder(b->id);
+    ImGui::Separator();
+    // A standing instruction for the agents of the block (docs/adr/0059); the inspector's PINNED does the same.
+    if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Pin, tr("Pin an instruction...")).c_str())) {
+      pin_dialog_group_ = b->kind == "group";
+      dialog_ = "pin";
+    }
     ImGui::Separator();
     ImGui::PushStyleColor(ImGuiCol_Text, rgb(241, 110, 110));
     if (ImGui::MenuItem(with_icon(Icon::Close, tr("Remove")).c_str())) {
@@ -3052,6 +3064,56 @@ void Ui::draw_dialogs(const Model& m) {
         w_.propose([=](const core::Schema& s) { return agents::op_add_port(s, id, dir, name, spec); });
         preview_open_ = true;
         close();
+      }
+    } else if (dialog_ == "pin") {  // a standing instruction for the agents of the block (docs/adr/0059)
+      heading(Icon::Pin, fmt::format(fmt::runtime(tr("Pin an instruction to {}")), target_));
+      ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28);
+      ui::muted("%s", tr("Every agent working in this block reads it, at every step, until you unpin it."));
+      ImGui::PopTextWrapPos();
+      field(tr("instruction"));
+      if (ImGui::IsWindowAppearing()) {
+        pin_dialog_msg_.clear();
+        ImGui::SetKeyboardFocusHere();
+      }
+      ImGui::SetNextItemWidth(-1);
+      go |= ImGui::InputTextWithHint("##pin_text", tr("for example: models only through the MeshForge API, never generated in code"),
+                                     &pin_dialog_text_, ImGuiInputTextFlags_EnterReturnsTrue);
+      if (pin_dialog_group_) ImGui::Checkbox(tr("also for the blocks inside"), &pin_dialog_nested_);
+      field(tr("until (optional)"));
+      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8);
+      ImGui::InputTextWithHint("##pin_until", tr("until T-NNNN"), &pin_dialog_until_);
+      if (const int n = pin_count(target_); n > 0) {
+        ui::muted("%s", fmt::format(fmt::runtime(tr("This block has {} pins already: the inspector shows them (PINNED).")), n).c_str());
+      }
+      if (!pin_dialog_msg_.empty()) ImGui::TextColored(rgb(241, 110, 110), "%s", pin_dialog_msg_.c_str());
+      ImGui::Spacing();
+      const bool empty = core::trim(pin_dialog_text_).empty();
+      ImGui::BeginDisabled(empty);
+      const bool pin_now = primary(with_icon(Icon::Pin, tr("Pin"))) || (go && !empty);
+      ImGui::EndDisabled();
+      if (pin_now) {
+        core::PinEntry p;
+        p.text = std::string(core::trim(pin_dialog_text_));
+        p.nested = pin_dialog_group_ && pin_dialog_nested_;
+        p.until = std::string(core::trim(pin_dialog_until_));
+        auto schema = core::load_schema(root_);
+        kk::VoidResult r;
+        if (!schema) {
+          r = std::unexpected(schema.error());
+        } else if (auto added = core::add_pin(*schema, target_, p); !added) {
+          r = std::unexpected(added.error());
+        } else {
+          (void)code::write_block_guides(*schema);  // the pins next to the code too, for agents that read files
+          ++pins_version_;
+        }
+        if (r) {
+          pin_dialog_text_.clear();
+          pin_dialog_until_.clear();
+          pin_dialog_nested_ = false;
+          close();
+        } else {
+          pin_dialog_msg_ = r.error().message;
+        }
       }
     } else if (dialog_ == "rename" || dialog_ == "merge" || dialog_ == "split") {
       const char* head = dialog_ == "rename" ? "Rename %s" : dialog_ == "merge" ? "Merge %s into" : "Split %s";
