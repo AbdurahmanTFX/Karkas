@@ -22,7 +22,12 @@ graph of tasks with statuses saves tokens and time; Karkas already has Kahn and 
   ticket without running it; `karkas ticket link <T> [--needs T]... [--parent T]`; `karkas ticket ready`.
   MCP `kk_ready` returns the same text, so a coordinating client starts each batch with `kk_ticket_run`.
 
-Later: the GUI's ticket panel shows the needs; the organizer hands ready tickets to block owners (team mode).
+- **Side by side** (`karkas ticket run-ready [--parallel N]`, `core::run_ready_tickets`): the ready
+  tickets of a batch run at the same time, each in a karkas process of its own (its engine, index connection
+  and sandbox), up to N; then the graph again, so the tickets they unblock run next. A ticket runs at most
+  once per call.
+- **GUI**: the ticket panel names what a waiting ticket waits for and offers "Run ready (n)"; the Run menu
+  runs the ready tickets or `adapt` (estimate first) through the chat.
 
 ## Consequences
 

@@ -2,6 +2,8 @@
 #include "kk/core/graph.hpp"
 
 #include <functional>
+#include <mutex>
+#include <thread>
 
 #include <fmt/format.h>
 
@@ -728,6 +730,44 @@ std::string ticket_graph_text(const TicketGraph& g) {
   for (const auto& [id, needs] : g.waiting) out += id + " waits for " + join(needs, ", ") + "\n";
   for (const auto& c : g.cycles) out += "cycle: " + join(c, " -> ") + " (they wait on each other: fix their needs)\n";
   if (!g.critical.empty()) out += "longest chain: " + join(g.critical, " -> ") + "\n";
+  return out;
+}
+
+}  // namespace kk::core
+
+namespace kk::core {
+
+std::vector<ReadyRun> run_ready_tickets(const std::filesystem::path& root, const Schema* schema, int parallel,
+                                        const std::function<void(const std::string& id)>& run) {
+  std::vector<ReadyRun> out;
+  std::set<std::string> tried;
+  TicketStore store(root);
+  for (;;) {
+    auto all = store.list();
+    if (!all) break;
+    auto g = ticket_graph(*all, schema);
+    // The first batch of tickets not tried yet (a batch shares no block).
+    std::vector<std::string> next;
+    for (const auto& batch : g.batches) {
+      for (const auto& id : batch) {
+        if (!tried.contains(id) && static_cast<int>(next.size()) < std::max(1, parallel)) next.push_back(id);
+      }
+      if (!next.empty()) break;
+    }
+    if (next.empty()) break;
+    std::vector<std::thread> threads;
+    std::mutex mu;
+    for (const auto& id : next) {
+      tried.insert(id);
+      threads.emplace_back([&, id] {
+        run(id);
+        auto t = store.load(id);
+        std::lock_guard lk(mu);
+        out.push_back({id, t ? t->status.value : std::string("?")});
+      });
+    }
+    for (auto& th : threads) th.join();
+  }
   return out;
 }
 

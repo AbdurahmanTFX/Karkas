@@ -1110,3 +1110,11 @@
 
 - Three grammars pinned by hash (`kk_ts_more`), our own tag queries, `code::analyze_tags` → `FileFacts`;
   the analyzer prefers them for .ts/.tsx/.rs/.java, the lexical analysis stays the fallback.
+
+## ADR 0063 update — ready tickets side by side; GUI (2026-12-15)
+
+- `karkas ticket run-ready [--parallel N]`: batches of ready tickets without shared blocks run at the same
+  time in processes of their own; the tickets they unblock follow (test: two together, the dependent one
+  after).
+- GUI: "waits for T-…" in the ticket list, "Run ready (n)", and in the Run menu: run the ready tickets,
+  adapt an imported schema (estimate first); the chat runs adapt, pin, remark, request, team and hub.

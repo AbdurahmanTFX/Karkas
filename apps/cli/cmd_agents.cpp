@@ -5,6 +5,7 @@
 
 #include <csignal>
 #include <iostream>
+#include <mutex>
 
 #include "app.hpp"
 #include "kk/core/pins.hpp"
@@ -14,7 +15,9 @@
 #include "kk/core/config.hpp"
 #include "kk/core/text.hpp"
 #include "kk/agents/requests.hpp"
+#include "kk/core/paths.hpp"
 #include "kk/core/tickets.hpp"
+#include "kk/runner/runner.hpp"
 
 namespace kk::cli {
 namespace {
@@ -205,6 +208,35 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     auto schema = core::load_schema(app.root());
     std::cout << core::ticket_graph_text(core::ticket_graph(*all, schema ? &*schema : nullptr));
   });
+  // Ready tickets side by side (docs/adr/0063): each in a karkas process of its own (an engine, an index
+  // connection, a sandbox per ticket); a batch shares no block.
+  auto* run_ready = ticket->add_subcommand("run-ready", "run the ready tickets: the ones that share no block at the same time, then the ones they unblock");
+  static int parallel = 2;
+  run_ready->add_option("--parallel", parallel, "tickets at the same time (default 2)")->check(CLI::Range(1, 16));
+  run_ready->callback([&app] {
+    auto schema = core::load_schema(app.root());
+    std::mutex out_mu;
+    auto runs = core::run_ready_tickets(app.root(), schema ? &*schema : nullptr, parallel, [&](const std::string& id) {
+      {
+        std::lock_guard lk(out_mu);
+        std::cout << id << ": started\n" << std::flush;
+      }
+      runner::RunOptions o;
+      o.argv = {core::self_executable().string(), "ticket", "run", id};
+      o.cwd = app.root();
+      o.clean_env = false;  // the agents need the user's keys and settings, as in karkas ticket run
+      o.timeout = std::chrono::hours(6);
+      auto r = runner::run(o);
+      std::lock_guard lk(out_mu);
+      for (const auto& line : core::split(r ? r->output : r.error().message, '\n')) std::cout << "  " << id << " | " << line << "\n";
+    });
+    if (runs.empty()) {
+      std::cout << "no ready tickets (karkas ticket ready shows who waits for whom)\n";
+      return;
+    }
+    for (const auto& r : runs) std::cout << r.id << ": " << r.status << "\n";
+  });
+
   auto* add = ticket->add_subcommand("add", "create a ticket without running it (to plan the order with --needs)");
   static std::string add_kind = "feature", add_text, add_scope, add_parent;
   static std::vector<std::string> add_needs;

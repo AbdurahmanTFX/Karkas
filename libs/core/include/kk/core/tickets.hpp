@@ -2,6 +2,7 @@
 // Ticket files .karkas/tickets/T-NNNN.ksl (10): append-only except the status line,
 // one agent per ticket (lock file), and the "path view" handed to agents (10.1, app. D).
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <string>
 #include <string_view>
@@ -117,5 +118,16 @@ TicketGraph ticket_graph(const std::vector<Ticket>& tickets, const Schema* schem
 std::string ticket_graph_text(const TicketGraph& g);
 // The needs of `t` that are not closed yet ("" ids skipped).
 std::vector<std::string> open_needs(const Ticket& t, const TicketStore& store);
+
+// Runs the ready tickets (docs/adr/0063): the tickets of a batch (no shared block) at the same time, up to
+// `parallel`, by `run` (it runs one ticket and returns when it ended); then the graph again, so a ticket
+// whose needs just closed runs next. A ticket runs at most once here. Returns each ticket run with its status
+// after the run, in the order they ended.
+struct ReadyRun {
+  std::string id;
+  std::string status;
+};
+std::vector<ReadyRun> run_ready_tickets(const std::filesystem::path& root, const Schema* schema, int parallel,
+                                        const std::function<void(const std::string& id)>& run);
 
 }  // namespace kk::core

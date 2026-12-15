@@ -118,7 +118,8 @@ std::vector<std::string> chat_command(ChatMode mode, const std::string& text, st
   // Commands of the agents and the ones that look at their results; nothing that starts
   // servers, rewrites the schema by itself or runs benchmarks.
   static const std::set<std::string> allowed = {"task",   "debug", "ticket", "ask",  "approve", "change", "implement", "expand",
-                                                "design", "test",  "check",  "cost", "view",    "notes",  "proposal"};
+                                                "design", "test",  "check",  "cost", "view",    "notes",  "proposal", "adapt",
+                                                "pin",    "remark", "request", "team", "hub"};
   if (!allowed.contains(w[0])) {
     std::string list;
     for (const auto& a : allowed) list += (list.empty() ? "" : ", ") + a;

@@ -141,3 +141,10 @@
 {"accepted", "принят"},
 // Team mode (ADR 0065).
 {"Assigned to {} (team.ksl)", "Назначен участнику {} (team.ksl)"},
+// The graph of tickets and agents from the menu (ADR 0063, 0061).
+{"Run the ready tickets: the ones that share no block at the same time (karkas ticket run-ready)",
+ "Запустить готовые тикеты: не делящие блоков — одновременно (karkas ticket run-ready)"},
+{"Run ready ({})", "Запустить готовые ({})"},
+{"waits for {}", "ждёт {}"},
+{"Run the ready tickets", "Запустить готовые тикеты"},
+{"Make an imported schema meaningful (adapt, estimate first)", "Осмыслить импортированную схему (adapt, сначала оценка)"},

@@ -207,6 +207,9 @@ class Ui {
   int pin_edit_ = 0;  // P<n> being edited, 0 = none
   std::string pin_edit_block_;
   std::map<std::string, int> remark_counts_;
+  std::uint64_t graph_serial_ = ~0ULL;
+  int ready_count_ = 0;
+  std::map<std::string, std::string> waits_for_;  // ticket → "T-0001, T-0002"
   std::vector<std::pair<std::string, std::string>> owners_;  // assigned block → member (team.ksl), with the remark counts
   std::uint64_t remark_counts_serial_ = ~0ULL;
   int remarks_version_ = 0;  // bumped by every change made here
@@ -224,6 +227,10 @@ class Ui {
   // bottom panel and stopping agents (ui_panels.cpp, ADR 0019)
   void draw_bottom(const Model& m);
   void bottom_tickets(const Model& m);
+  // The graph of tickets (docs/adr/0063): how many are ready, and what each waiting one waits for.
+  void refresh_ticket_graph(const Model& m);
+  // A command of the CLI through the chat (its output shows there), e.g. "/ticket run-ready".
+  void chat_command_now(const std::string& command);
   void bottom_agents(const Model& m);
   void bottom_tests(const Model& m);
   void bottom_costs(const Model& m);

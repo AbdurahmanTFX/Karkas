@@ -2,6 +2,10 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <chrono>
+#include <mutex>
+#include <thread>
+#include <atomic>
 
 #include "kk/core/paths.hpp"
 #include "kk/core/schema.hpp"
@@ -383,4 +387,38 @@ TEST_CASE("tickets: needs and parent are written back, links refuse cycles, the 
   auto all2 = store.list();
   auto g2 = ticket_graph(*all2, &*schema);
   CHECK(std::find(g2.ready.begin(), g2.ready.end(), b->id) != g2.ready.end());
+}
+
+TEST_CASE("tickets: ready tickets run side by side, a ticket whose needs close runs after (ADR 0063)") {
+  kk::test::FixtureCopy p{"wavkit"};
+  TicketStore store(p.path());
+  auto a = store.create(TicketKind::Feature, "human", "limiter in dsp", {}, "dsp");
+  auto b = store.create(TicketKind::Feature, "human", "flac in io", {}, "io");
+  auto c = store.create(TicketKind::Feature, "human", "use the limiter", {}, "dsp.chain");
+  REQUIRE((a && b && c));
+  REQUIRE(store.set_links(c->id, {a->id}, ""));
+  auto schema = load_schema(p.path());
+  REQUIRE(schema);
+  std::atomic<int> running{0};
+  std::atomic<int> most{0};
+  std::mutex mu;
+  std::vector<std::string> order;
+  auto runs = run_ready_tickets(p.path(), &*schema, 4, [&](const std::string& id) {
+    const int now = ++running;
+    int m = most.load();
+    while (now > m && !most.compare_exchange_weak(m, now)) {
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    {
+      std::lock_guard lk(mu);
+      order.push_back(id);
+    }
+    REQUIRE(store.set_status(id, TicketStatus::Closed));
+    --running;
+  });
+  CHECK(most.load() == 2);      // a and b together: they share no block
+  REQUIRE(order.size() == 3);
+  CHECK(order.back() == c->id);  // c waited for a
+  CHECK(runs.size() == 3);
+  for (const auto& r : runs) CHECK(r.status == "closed");
 }

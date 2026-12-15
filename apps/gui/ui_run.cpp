@@ -156,6 +156,12 @@ void Ui::run_menu(const Model* m) {
     w_.refresh_run();
   }
   if (ImGui::MenuItem(with_icon(Icon::Play, tr("Show the Run tab")).c_str(), nullptr, false, can)) show_run_tab();
+  // Agents on the whole project, through the chat (their output shows there).
+  ImGui::Separator();
+  if (ImGui::MenuItem(with_icon(Icon::Ticket, tr("Run the ready tickets")).c_str())) chat_command_now("/ticket run-ready");
+  if (ImGui::MenuItem(with_icon(Icon::Agent, tr("Make an imported schema meaningful (adapt, estimate first)")).c_str())) {
+    chat_command_now("/adapt all --dry-run");
+  }
   ImGui::EndMenu();
 }
 

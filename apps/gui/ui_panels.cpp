@@ -17,6 +17,8 @@
 #include "icons.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
+#include "kk/core/text.hpp"
+#include "kk/core/tickets.hpp"
 #include "theme.hpp"
 #include "ui.hpp"
 #include "widgets.hpp"
@@ -170,7 +172,29 @@ void Ui::draw_bottom(const Model& m) {
 
 // --- tickets ---------------------------------------------------------------------------------
 
+void Ui::refresh_ticket_graph(const Model& m) {
+  if (graph_serial_ == m.serial) return;
+  graph_serial_ = m.serial;
+  ready_count_ = 0;
+  waits_for_.clear();
+  core::TicketStore store(root_);
+  auto all = store.list();
+  if (!all) return;
+  auto schema = core::load_schema(root_);
+  auto g = core::ticket_graph(*all, schema ? &*schema : nullptr);
+  ready_count_ = static_cast<int>(g.ready.size());
+  for (const auto& [id, needs] : g.waiting) waits_for_[id] = core::join(needs, ", ");
+}
+
+void Ui::chat_command_now(const std::string& command) {
+  if (!chat_) return;
+  show_chat_ = true;
+  chat_window_focus_ = true;
+  (void)chat_->send(ChatMode::Task, command, ChatScope{});
+}
+
 void Ui::bottom_tickets(const Model& m) {
+  refresh_ticket_graph(m);
   std::vector<const index::TicketRow*> rows;
   int hidden = 0;
   for (const auto& t : m.snap->tickets) {
@@ -187,6 +211,13 @@ void Ui::bottom_tickets(const Model& m) {
   }
   for (const auto* t : rows) cost_total += ticket_cost[t->id];
   ui::muted("%s", fmt::format(fmt::runtime(tr("{} tickets · ${:.4f}")), rows.size(), cost_total).c_str());
+  if (ready_count_ > 0) {
+    ImGui::SameLine();
+    if (ui::icon_button("run_ready", Icon::Play, tr("Run the ready tickets: the ones that share no block at the same time (karkas ticket run-ready)"), false,
+                        fmt::format(fmt::runtime(tr("Run ready ({})")), ready_count_).c_str())) {
+      chat_command_now("/ticket run-ready");
+    }
+  }
   panel_actions(
       "tickets", static_cast<int>(rows.size()), hidden,
       [&] {
@@ -283,6 +314,10 @@ void Ui::bottom_tickets(const Model& m) {
       ImGui::TableNextColumn();
       ui::status_pill(tr_ticket_status(t->status), ticket_status_color(t->status));
       ImGui::TableNextColumn();
+      if (auto w = waits_for_.find(t->id); w != waits_for_.end()) {  // needs not closed yet (docs/adr/0063)
+        ImGui::TextColored(rgb(230, 180, 60), "%s", fmt::format(fmt::runtime(tr("waits for {}")), w->second).c_str());
+        ImGui::SameLine();
+      }
       if (sel) {
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + title_w);
         ImGui::TextUnformatted(t->title.c_str());
