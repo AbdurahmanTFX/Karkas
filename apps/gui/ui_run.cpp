@@ -138,7 +138,7 @@ std::string Ui::run_status_text() const {
 // --- menu bar and status bar -------------------------------------------------------------------
 
 void Ui::run_menu(const Model* m) {
-  if (notes_ || !ImGui::BeginMenu(with_icon(Icon::Play, tr("Run")).c_str())) return;
+  if (notes_ || !ImGui::BeginMenu(tr("Run"))) return;
   bool can = m != nullptr && run_ != nullptr;
   bool busy = can && run_->busy();
   if (ImGui::MenuItem(with_icon(Icon::Play, busy ? tr("Build and run again") : tr("Build and run")).c_str(), "F5", false, can)) start_run(true);
@@ -191,20 +191,9 @@ float Ui::draw_run_buttons(const Model* m, float right, float y) {
   }
   right -= h;
   ImGui::SetCursorScreenPos(ImVec2(right, y));
-  if (glyph_button("##run", Glyph::Play, kRunGreen, true, busy ? tr("Build and run again (F5)") : tr("Build and run (F5)"))) start_run(true);
-  // The program, when the window has room for its name.
-  const auto& info = m->run;
-  if (info.known && info.error.empty() && !info.shown.empty() && ImGui::GetWindowWidth() > ImGui::GetFontSize() * 70) {
-    const std::string shown = ui::ellipsize(info.shown, ImGui::GetFontSize() * 14);
-    const float w = ImGui::CalcTextSize(shown.c_str()).x;
-    right -= w + gap * 2;
-    ImGui::SetCursorScreenPos(ImVec2(right, y));
-    if (ImGui::InvisibleButton("##run_program", ImVec2(w, h))) show_run_tab();
-    const bool hot = ImGui::IsItemHovered();
-    ImGui::GetWindowDrawList()->AddText(ImVec2(right, y + (h - ImGui::GetTextLineHeight()) * 0.5f),
-                                        ImGui::GetColorU32(theme::col(hot ? theme::kText : theme::kTextMuted)), shown.c_str());
-    if (hot) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-  }
+  std::string tip = busy ? tr("Build and run again (F5)") : tr("Build and run (F5)");
+  if (m->run.known && m->run.error.empty() && !m->run.shown.empty()) tip += "\n" + m->run.shown;
+  if (glyph_button("##run", Glyph::Play, kRunGreen, true, tip.c_str())) start_run(true);
   ImGui::PopID();
   return right;
 }

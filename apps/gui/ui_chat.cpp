@@ -42,16 +42,6 @@ const ImVec4 kThink = theme::col(theme::kTextMuted);
 const ImVec4 kCall = theme::col(theme::kAccentSoft);
 const ImVec4 kResult = theme::col(theme::kTextMuted);
 
-std::string role_label(const std::string& role) {
-  if (role == "orchestrator") return tr("orchestrator");
-  if (role == "navigator") return tr("navigator");
-  if (role == "worker") return tr("worker");
-  if (role == "tester") return tr("tester");
-  if (role == "architect") return tr("architect");
-  if (role == "ask") return tr("question");
-  return role;
-}
-
 // The first `n` lines of a text (and whether there is more).
 std::pair<std::string, bool> head_lines(const std::string& s, int n) {
   std::size_t pos = 0;
@@ -80,7 +70,7 @@ void Ui::set_mode(const std::string& mode) {
   w_.reload_config();
   // Sync Claude Code subagents only when client = "claude" or .claude/agents/ already exists (ADR 0055).
   if (r && (cfg_.mcp_claude_only() || std::filesystem::exists(root_ / ".claude" / "agents"))) (void)code::write_claude_agents(root_, cfg_);
-  models_msg_ = r ? fmt::format(fmt::runtime(tr("saved to {}")), (root_ / "karkas.toml").string()) : r.error().message;
+  ai_result(r);
   start_ai_scan();
 }
 
@@ -89,10 +79,13 @@ void Ui::fit_mcp_models() {
   kk::Result<std::string> out = text ? core::write_mcp_maps(*text, core::mcp_maps_from_api(cfg_)) : kk::Result<std::string>(std::unexpected(text.error()));
   if (out) {
     auto w = core::write_file(root_ / "karkas.toml", *out);
-    models_msg_ = w ? std::string(tr("The MCP models follow the API ones now"))
-                    : w.error().message;
+    if (w) {
+      ai_say(tr("The MCP models follow the API ones now"));
+    } else {
+      ai_result(w);
+    }
   } else {
-    models_msg_ = out.error().message;
+    ai_result(std::unexpected(out.error()));
   }
   reload_models();
   w_.reload_config();
@@ -697,12 +690,7 @@ void Ui::chat_start(const Model* m, ImVec2 area, ImVec2 avail, float x, float co
     if (n > 0 && !proposed) {
       outside = fmt::format(fmt::runtime(tr("Code files without blocks: {}")), n);
       starts = {{Icon::Schema, tr("Make blocks of this code"), "/import"}};
-    } else if (!proposed) {
-      starts = {{Icon::Terminal, tr("A console tool for backups"), ""},
-                {Icon::Chat, tr("A Telegram bot with reminders"), ""},
-                {Icon::Library, tr("A REST API for a warehouse"), ""}};
     }
-    // Without the agents: by hand.
     starts.push_back({Icon::Plus, tr("Add block"), "", [this] {
                         dialog_ = "add_block";
                         target_.clear();
@@ -831,7 +819,7 @@ void Ui::chat_dialog(const Model* m, bool inside_editor) {
       ImGui::Dummy(ImVec2(1, fs * 0.3f));
       for (const auto& r : m->active) {
         ImGui::PushID(r.journal.filename().string().c_str());
-        const std::string label = role_label(r.role) + " " + r.block + "  " + duration_text(core::unix_now() - r.started);
+        const std::string label = tr_role(r.role) + " " + r.block + "  " + duration_text(core::unix_now() - r.started);
         if (ui::icon_button("watch", Icon::Agent, tr("Every step"), false, ui::ellipsize(label, col - fs * 3).c_str())) open_live(r.journal.filename().string());
         ImGui::PopID();
       }
@@ -878,7 +866,7 @@ void Ui::live_step(const FeedRun& run, const FeedStep& s, std::size_t i) {
   };
   switch (s.kind) {
     case FeedStep::Kind::Start: {
-      ImGui::TextColored(kAgent, "%s", with_icon(Icon::Play, fmt::format("{} {} · {}", tr("start"), when(s.ts), role_label(s.title))).c_str());
+      ImGui::TextColored(kAgent, "%s", with_icon(Icon::Play, fmt::format("{} {} · {}", tr("start"), when(s.ts), tr_role(s.title))).c_str());
       auto [head, more] = head_lines(s.text, open ? 100000 : 4);
       ImGui::Indent();
       chat_sel_.text("task", head, kResult, theme::mono_font());
@@ -989,14 +977,14 @@ void Ui::chat_live(const Model* m) {
   auto list = [&] {
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8, 2));
     for (const auto& a : m->active) {
-      row(a.journal.filename().string(), role_label(a.role) + " " + a.block,
+      row(a.journal.filename().string(), tr_role(a.role) + " " + a.block,
           (a.ticket.empty() ? std::string() : a.ticket + "  ") + duration_text(core::unix_now() - a.started), true);
     }
     int shown = 0;
     for (auto it = m->runs.rbegin(); it != m->runs.rend() && shown < 60; ++it) {
       if (it->journal.empty() || active.contains(it->journal)) continue;
       ++shown;
-      row(it->journal, role_label(it->role) + " " + it->block, fmt::format("{}  {}  ${:.2f}", when(it->ts), it->ticket, it->cost_usd), false);
+      row(it->journal, tr_role(it->role) + " " + it->block, fmt::format("{}  {}  ${:.2f}", when(it->ts), it->ticket, it->cost_usd), false);
     }
     ImGui::PopStyleVar();
   };
@@ -1014,7 +1002,7 @@ void Ui::chat_live(const Model* m) {
     std::string label = tr("Run of an agent");
     if (!live_journal_.empty()) {
       const FeedRun& r = feed_->load(live_journal_);
-      label = role_label(r.role) + " " + r.block;
+      label = tr_role(r.role) + " " + r.block;
     }
     ImGui::SetNextItemWidth(avail_w);
     ImGui::SetNextWindowSizeConstraints(ImVec2(avail_w, 0), ImVec2(avail_w, avail_h * 0.7f));

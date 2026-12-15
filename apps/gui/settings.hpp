@@ -39,9 +39,15 @@ struct GuiSettings {
   // Sizes of the docked panels as parts of the window: the default layout (ADR 0032).
   float side_frac = 0.19f, inspector_frac = 0.26f, bottom_frac = 0.28f;
   // Tiles that are windows of the desktop (side, inspector, tickets, agents, build, costs,
-  // drift, chat); where the others are docked or float is kept in gui_layout.ini.
+  // drift, chat), and those the human let lie over the others; where the rest is docked is in gui_layout.ini.
   std::vector<std::string> os_windows;
+  std::vector<std::string> floating;
+  int layout = 0;  // version of the default layout the saved one was made with
 };
+
+// A saved layout older than this gives way once to the default one: the side bar, the inspector and the chat have
+// the whole height, the bottom panels stand between them, nothing lies over anything (ADR 0071).
+inline constexpr int kLayoutVersion = 2;
 
 // The dock layout of the tiles (ImGui's ini text), next to gui.json.
 std::filesystem::path layout_path();

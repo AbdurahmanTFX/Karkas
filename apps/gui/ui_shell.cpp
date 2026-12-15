@@ -213,6 +213,8 @@ void Ui::set_tile_mode(Tile t, TileMode mode) {
   auto i = static_cast<std::size_t>(t);
   std::erase(settings_.os_windows, std::string(info(t).key));
   if (mode == TileMode::Window && viewports::enabled()) settings_.os_windows.emplace_back(info(t).key);
+  std::erase(settings_.floating, std::string(info(t).key));
+  if (mode == TileMode::Floating) settings_.floating.emplace_back(info(t).key);
   tile_request_[i] = mode == TileMode::Docked ? 1 : mode == TileMode::Floating ? 2 : 3;
   settings_changed();
 }
@@ -253,28 +255,29 @@ void Ui::apply_dock_requests() {
     ImGuiDockNode* node = ImGui::DockBuilderGetNode(last_dock_[i]);
     if (node == nullptr || !in_dockspace(node) || node->IsCentralNode() || node->IsSplitNode()) {
       node = nullptr;
-      // The chat gets a tile of its own under the inspector (both are read side by side).
-      if (i == static_cast<std::size_t>(Tile::Chat)) {
-        ImGuiWindow* insp = ImGui::FindWindowByName(info(Tile::Inspector).window);
-        if (insp != nullptr && insp->DockNode != nullptr && in_dockspace(insp->DockNode) && !insp->DockNode->IsCentralNode()) {
-          ImGuiID below = 0;
-          ImGuiID above = 0;
-          ImGui::DockBuilderSplitNode(insp->DockNode->ID, ImGuiDir_Down, 0.6f, &below, &above);
-          node = ImGui::DockBuilderGetNode(below);
-        }
-      }
       for (std::size_t k = 0; k < kTiles.size() && node == nullptr; ++k) {
-        if (k == static_cast<std::size_t>(Tile::Chat) && i != k) continue;
-        if (k == i || kTiles[k].edge != ti.edge) continue;
+        if (k == i || kTiles[k].edge != ti.edge || ti.edge != ImGuiDir_Down) continue;  // the bottom panels are tabs of one place
         ImGuiWindow* w = ImGui::FindWindowByName(kTiles[k].window);
         if (w != nullptr && w->DockNode != nullptr && in_dockspace(w->DockNode) && !w->DockNode->IsCentralNode()) node = w->DockNode;
       }
     }
+    ImGuiWindow* self = ImGui::FindWindowByName(ti.window);
+    if (node == nullptr && ti.edge != ImGuiDir_Down && self != nullptr && central != nullptr) {
+      // A side panel takes the whole height: beside the schema with its bottom panels (the chat: at the right edge of
+      // everything), never over them.
+      const bool chat = i == static_cast<std::size_t>(Tile::Chat);
+      ImGuiDockNode* column = central;
+      while (column->ParentNode != nullptr && (chat || column->ParentNode->SplitAxis == ImGuiAxis_Y)) column = column->ParentNode;
+      const float frac = chat ? 0.27f : i == static_cast<std::size_t>(Tile::Side) ? settings_.side_frac : settings_.inspector_frac;
+      const float part = std::clamp(frac * work_.w() / std::max(1.0f, column->Size.x), 0.12f, 0.5f);
+      ImGui::DockContextQueueDock(ImGui::GetCurrentContext(), nullptr, column, self, ti.edge, ti.edge == ImGuiDir_Right ? 1.0f - part : part, true);
+      if (wake_) wake_();  // docked at the start of the next frame
+      continue;
+    }
     ImGuiID target = node != nullptr ? node->ID : 0;
     if (target == 0 && central != nullptr) {
-      float ratio = ti.edge == ImGuiDir_Down ? 0.3f : 0.25f;
       ImGuiID rest = 0;
-      target = ImGui::DockBuilderSplitNode(central->ID, ti.edge, ratio, nullptr, &rest);
+      target = ImGui::DockBuilderSplitNode(central->ID, ti.edge, ti.edge == ImGuiDir_Down ? 0.3f : 0.25f, nullptr, &rest);
       central = ImGui::DockBuilderGetCentralNode(kDockSpace);
     }
     if (target != 0) {
@@ -361,6 +364,17 @@ bool Ui::begin_tile(Tile t, const std::string& title, bool* open, ImU32 bg, ImVe
   if (ImGui::IsWindowDocked()) {
     ImGuiID id = ImGui::GetWindowDockID();
     if (in_dockspace(ImGui::DockBuilderGetNode(id))) last_dock_[i] = id;
+    loose_[i] = 0;
+  } else if (!out && std::find(settings_.floating.begin(), settings_.floating.end(), ti.key) == settings_.floating.end()) {
+    // A panel lies over the others only when the human chose it (the menu of its title). One dropped beside every
+    // place, or loose for any other reason, goes back to its own (after a few frames: a drop docks in the next one).
+    if (ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::GetCurrentContext()->MovingWindow != nullptr) {
+      loose_[i] = 0;
+    } else if (++loose_[i] > 3) {
+      loose_[i] = 0;
+      req = 1;
+    }
+    if (wake_) wake_();
   }
   // Right click on the tab or the title bar: where the tile goes.
   if (ImGui::BeginPopupContextItem("##tile_menu")) {
@@ -477,6 +491,7 @@ void Ui::draw_windows_menu() {
   ImGui::Separator();
   if (ImGui::MenuItem(with_icon(Icon::Undo, tr("Panels as at first")).c_str())) {
     settings_.os_windows.clear();
+    settings_.floating.clear();
     settings_.show_side = settings_.show_inspector = settings_.show_bottom = true;
     settings_.show_activity = settings_.show_status = true;
     settings_.hidden_tabs.clear();
@@ -1161,86 +1176,6 @@ void Ui::side_changes(const Model& m) {
 
 // --- settings window ----------------------------------------------------------------------
 
-void Ui::draw_settings_window(const Model* m) {
-  if (!show_settings_) return;
-  const ImGuiViewport* vp = ImGui::GetMainViewport();
-  ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f), ImGuiCond_Appearing,
-                          ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(std::min(vp->WorkSize.x * 0.9f, ImGui::GetFontSize() * 64), std::min(vp->WorkSize.y * 0.9f, ImGui::GetFontSize() * 44)), ImGuiCond_Appearing);
-  // A window of its own: a visible frame and title bar over the IDE.
-  ImGui::PushStyleColor(ImGuiCol_WindowBg, theme::col(theme::kSideBg));
-  ImGui::PushStyleColor(ImGuiCol_Border, theme::kBorderStrong);
-  ImGui::PushStyleColor(ImGuiCol_TitleBg, theme::kTitleBg);
-  ImGui::PushStyleColor(ImGuiCol_TitleBgActive, theme::kTitleBg);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10, 8));
-  bool open = ImGui::Begin((with_icon(Icon::Gear, tr("Settings")) + "###settings_window").c_str(), &show_settings_,
-                           ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse);
-  ImGui::PopStyleVar(4);
-  ImGui::PopStyleColor(4);
-  if (open) {
-    // Soft shadow around the window.
-    auto* fg = ImGui::GetBackgroundDrawList(ImGui::GetWindowViewport());
-    ImVec2 a = ImGui::GetWindowPos();
-    ImVec2 b(a.x + ImGui::GetWindowWidth(), a.y + ImGui::GetWindowHeight());
-    for (int i = 1; i <= 8; ++i) {
-      float d = static_cast<float>(i) * 2.0f;
-      fg->AddRect(ImVec2(a.x - d, a.y - d + 4), ImVec2(b.x + d, b.y + d + 4), IM_COL32(0, 0, 0, 40 - i * 4), 6 + d, 0, 2.0f);
-    }
-  }
-  if (!open) {
-    ImGui::End();
-    return;
-  }
-  if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape)) show_settings_ = false;
-  // Categories on the left, the page on the right (as in an IDE).
-  struct Page {
-    Icon icon;
-    const char* name;
-  };
-  const Page pages[] = {{Icon::Eye, "Appearance"}, {Icon::Schema, "Schema"}, {Icon::Agent, "AI"}, {Icon::Book, "Reference"}};
-  if (settings_page_ < 0 || settings_page_ >= static_cast<int>(std::size(pages))) settings_page_ = 0;
-  float list_w = ImGui::GetFontSize() * 13;
-  ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::col(theme::kActivityBg));
-  ImGui::BeginChild("pages", ImVec2(list_w, 0), ImGuiChildFlags_AlwaysUseWindowPadding);
-  ImGui::Spacing();
-  for (int i = 0; i < static_cast<int>(std::size(pages)); i++) {
-    ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0, 0.5f));
-    if (ImGui::Selectable((with_icon(pages[i].icon, tr(pages[i].name)) + "##page" + std::to_string(i)).c_str(), settings_page_ == i, 0,
-                          ImVec2(0, ImGui::GetFrameHeight() * 1.2f))) {
-      settings_page_ = i;
-    }
-    ImGui::PopStyleVar();
-  }
-  ImGui::EndChild();
-  ImGui::PopStyleColor();
-  ImGui::SameLine(0, 0);
-  ImGui::BeginChild("page", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding);
-  ImGui::SetWindowFontScale(1.4f);
-  ImGui::TextUnformatted(tr(pages[settings_page_].name));
-  ImGui::SetWindowFontScale(1.0f);
-  ImGui::Separator();
-  ImGui::Spacing();
-  bool changed = false;
-  ImGui::PushItemWidth(ImGui::GetFontSize() * 18);
-  switch (settings_page_) {
-    case 0: changed |= appearance_page(settings_); break;
-    case 1:
-      changed |= schema_page(settings_);
-      if (m != nullptr && m->snap && ImGui::Button(with_icon(Icon::Fit, tr("Reset block sizes in this view")).c_str())) save_view(*m, true);
-      break;
-    case 2:  // AI (all AI connections, per-level/block/role selection, and MCP settings, ADR 0055)
-      settings_ai(m);
-      break;
-    default: guide_page(0); break;
-  }
-  ImGui::PopItemWidth();
-  ImGui::EndChild();
-  if (changed) settings_changed();
-  ImGui::End();
-}
 
 // --- editor -----------------------------------------------------------------------------------
 

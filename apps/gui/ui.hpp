@@ -97,13 +97,16 @@ class Ui {
   void set_project_root(std::filesystem::path root);
 
  private:
+  enum class SettingsPage { Look, Schema, AiConnect, AiWho, AiMcp, Guide };
   enum class SideView { Explorer, Search, Changes, Settings, Chat };
 
   // shell (ui_shell.cpp)
-  // The header (ui_header.cpp, ADR 0071): the project with the main menu, the search, the run buttons, the panels.
+  // The top of the window (ui_header.cpp, ADR 0071): the menus, the search, the run button.
   void draw_menu(const Model* m);
-  void main_menu(const Model* m);
-  void view_menu_items();  // what the schema shows and how: the main menu and the toolbar
+  void file_menu();
+  void view_menu(const Model* m);
+  void show_guide();  // the reference, in the settings window
+  void view_menu_items();  // what the schema shows and how: the menu "View" and the toolbar
   void window_keys();
   // Ctrl+K: blocks, functions, notes, commands and projects in one field.
   void open_palette();
@@ -162,6 +165,7 @@ class Ui {
   std::uint32_t dock_id_ = 0;
   bool reset_layout_ = false;
   std::array<std::uint32_t, static_cast<std::size_t>(Tile::Count)> last_dock_{};  // node a tile was docked in
+  std::array<int, static_cast<std::size_t>(Tile::Count)> loose_{};                // frames it lies over the others unasked
   std::array<int, static_cast<std::size_t>(Tile::Count)> tile_request_{};         // 0 none, 1 dock, 2 float, 3 window
   float chrome_h_ = 0.0f;  // the editor's tab bar and toolbar over the schema (last frame)
   ImVec2 canvas_min_{0, 0}, canvas_max_{0, 0};
@@ -169,8 +173,8 @@ class Ui {
   // Unified AI settings (Settings -> AI: Connections, Levels & blocks, MCP & launch; ADR 0011, 0024, 0055).
   void settings_ai(const Model* m);
   void settings_ai_connections();
-  void ai_project_list();
   void settings_karkas_ai();  // login, account and "schema by Karkas AI" (docs/adr/0062)
+  void start_hub_login(const std::string& hub);
   void settings_ai_levels(const Model* m);
   void settings_ai_mcp();
   void open_ai_settings();
@@ -193,6 +197,10 @@ class Ui {
   void draw_model_chip(const Model& m);
   void start_api_edit(const std::string& tier);  // "+" = a new AI (API or MCP)
   void draw_api_form();
+  static void sync_claude_agents(const std::filesystem::path& root, const core::Config& cfg);
+  // What the AI pages say over their rows: what was done (and what is left to do by hand), or what failed.
+  void ai_say(std::string text, std::string next = {});
+  void ai_result(const kk::VoidResult& r);
   bool tier_combo(const char* id, const std::string& current, const char* none_label, std::string* out);
   void set_pin(const std::string& section, const std::string& key, const std::string& tier);  // "" = unpin
   [[nodiscard]] std::string tier_label(const std::string& tier) const;
@@ -470,10 +478,9 @@ class Ui {
   // shell
   SideView side_ = SideView::Explorer;
   bool show_settings_ = false;  // the settings window
-  int settings_page_ = 0;
+  SettingsPage settings_page_ = SettingsPage::Look;
   core::Config cfg_;  // karkas.toml of the project (models, levels, blocks, roles)
   std::string cfg_error_;
-  std::string models_msg_;
   std::string api_edit_;  // API being edited ("" none, "+" new)
   char api_name_[32] = {};
   char api_model_[96] = {};
@@ -518,6 +525,7 @@ class Ui {
   bool ai_show_all_ = false;
   int ai_extra_levels_ = 0;
   std::string ai_msg_;
+  bool ai_failed_ = false;
   std::string ai_next_step_;
   char mcp_launch_tmpl_buf_[256] = {};
   bool side_visible_ = true;

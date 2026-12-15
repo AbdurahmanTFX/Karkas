@@ -23,6 +23,17 @@ inline ImVec4 rgb(int r, int g, int b, float a = 1.0f) {
   return ImVec4(static_cast<float>(r) / 255.0f, static_cast<float>(g) / 255.0f, static_cast<float>(b) / 255.0f, a);
 }
 
+// An agent's role in the language of the interface.
+inline std::string tr_role(const std::string& role) {
+  if (role == "orchestrator") return tr("orchestrator");
+  if (role == "navigator") return tr("navigator");
+  if (role == "worker") return tr("worker");
+  if (role == "tester") return tr("tester");
+  if (role == "architect") return tr("architect");
+  if (role == "ask") return tr("question");
+  return role;
+}
+
 // Status colors (14.5), bright enough for a dark theme.
 inline ImVec4 status_color(const std::string& s) {
   if (s == "passing") return theme::col(theme::kGreen);

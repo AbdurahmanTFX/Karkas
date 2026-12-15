@@ -1,5 +1,5 @@
-// The header of the window (docs/adr/0071): the project with the main menu, the search of everything (Ctrl+K),
-// the program to run and the panels to show. The keys of the window are here too.
+// The top of the window (docs/adr/0071): the menus, the search of everything (Ctrl+K) and the program to run.
+// The keys of the window are here too.
 #include <fmt/format.h>
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -45,9 +45,10 @@ void Ui::window_keys() {
   if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_L)) set_schema_locked(!settings_.schema_locked);  // ADR 0045
 }
 
-// --- the main menu -----------------------------------------------------------------------------------
+// --- the menus and the header ------------------------------------------------------------------------
 
-void Ui::main_menu(const Model* m) {
+void Ui::file_menu() {
+  if (!ImGui::BeginMenu(tr("File"))) return;
   if (ImGui::MenuItem(with_icon(Icon::Plus, tr("New project")).c_str(), "Ctrl+N")) show_picker(true);
   if (ImGui::MenuItem(with_icon(Icon::FolderOpen, tr("Open folder")).c_str(), "Ctrl+O")) show_picker();
   if (ImGui::BeginMenu(with_icon(Icon::Clock, tr("Recent projects")).c_str(), settings_.recent.size() > 1)) {
@@ -63,34 +64,29 @@ void Ui::main_menu(const Model* m) {
   ImGui::Separator();
   draw_mode_items();
   ImGui::Separator();
-  if (ImGui::BeginMenu(with_icon(Icon::Eye, tr("View")).c_str())) {
-    if (ImGui::MenuItem(with_icon(Icon::Focus, tr("Schema only")).c_str(), "F11", schema_only_.has_value())) set_schema_only(!schema_only_);
-    if (ImGui::MenuItem(with_icon(Icon::ArrowUp, tr("Up one level")).c_str(), "Alt+Up", false, !req_.scope.empty())) enter(core::parent_id(req_.scope));
-    if (ImGui::MenuItem(with_icon(Icon::Fit, tr("Fit to view")).c_str())) {
-      navigate_ = 1;
-      select_tab_ = "#schema";
-    }
-    ImGui::Separator();
-    view_menu_items();
-    ImGui::EndMenu();
-  }
-  if (ImGui::BeginMenu(with_icon(Icon::Windows, tr("Panels")).c_str())) {
-    draw_windows_menu();
-    ImGui::EndMenu();
-  }
-  run_menu(m);
-  ImGui::Separator();
   if (ImGui::MenuItem(with_icon(Icon::Folder, tr("Show project folder")).c_str())) w_.open_folder("");
   if (ImGui::MenuItem(with_icon(Icon::Gear, tr("Settings")).c_str(), "Ctrl+,")) show_settings_ = true;
-  if (ImGui::MenuItem(with_icon(Icon::Book, tr("Reference")).c_str())) {
-    show_settings_ = true;
-    settings_page_ = 3;
-  }
   ImGui::Separator();
   if (ImGui::MenuItem(with_icon(Icon::Close, tr("Quit")).c_str())) quit_ = true;
+  ImGui::EndMenu();
 }
 
-// --- the header ----------------------------------------------------------------------------------------
+void Ui::view_menu(const Model* m) {
+  if (!ImGui::BeginMenu(tr("View"))) return;
+  if (ImGui::MenuItem(with_icon(Icon::Focus, tr("Schema only")).c_str(), "F11", schema_only_.has_value())) set_schema_only(!schema_only_);
+  if (ImGui::MenuItem(with_icon(Icon::Fit, tr("Fit to view")).c_str())) {
+    navigate_ = 1;
+    select_tab_ = "#schema";
+  }
+  if (ImGui::MenuItem(with_icon(Icon::ArrowUp, tr("Up one level")).c_str(), "Alt+Up", false, !req_.scope.empty())) enter(core::parent_id(req_.scope));
+  if (ImGui::MenuItem(with_icon(Icon::Home, tr("Project root")).c_str(), nullptr, false, !req_.scope.empty())) enter("");
+  ImGui::Separator();
+  if (ImGui::MenuItem(with_icon(Icon::Layers, tr("All levels")).c_str(), nullptr, req_.all_levels, m != nullptr)) set_all_levels(*m, !req_.all_levels);
+  view_menu_items();
+  ImGui::Separator();
+  if (ImGui::MenuItem(with_icon(Icon::Lock, tr("Lock the schema")).c_str(), "Ctrl+L", settings_.schema_locked)) set_schema_locked(!settings_.schema_locked);
+  ImGui::EndMenu();
+}
 
 void Ui::draw_menu(const Model* m) {
   window_keys();
@@ -102,110 +98,43 @@ void Ui::draw_menu(const Model* m) {
     if (!picker_open_) picker_.reset();
   }
   const float em = ImGui::GetFontSize();
-  const float h = std::round(em * 3.2f);
-  ImGui::PushStyleColor(ImGuiCol_WindowBg, theme::col(theme::kHeaderBg));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+  ImGui::PushStyleColor(ImGuiCol_MenuBarBg, theme::col(theme::kHeaderBg));
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(std::round(em * 0.6f), std::round(em * 0.55f)));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-  const ImGuiWindowFlags fl = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoNav |
-                              ImGuiWindowFlags_NoScrollWithMouse;
-  const bool shown = ImGui::BeginViewportSideBar("##header", ImGui::GetMainViewport(), ImGuiDir_Up, h, fl);
+  const bool shown = ImGui::BeginMainMenuBar();
   ImGui::PopStyleVar(2);
   ImGui::PopStyleColor();
-  if (!shown) {
-    ImGui::End();
-    return;
-  }
-  auto* dl = ImGui::GetWindowDrawList();
-  const ImVec2 o = ImGui::GetWindowPos();
-  const float w = ImGui::GetWindowWidth();
-  dl->AddLine(ImVec2(o.x, o.y + h - 1), ImVec2(o.x + w, o.y + h - 1), ImGui::GetColorU32(theme::col(theme::kBorder)));
-  // The project: its menu holds everything else.
-  const float logo = std::round(em * 2.0f);
-  const std::string name = root_.empty() ? "Karkas" : root_.filename().string();
-  const float ts = em * 1.06f;
-  const std::string shown_name = ui::ellipsize(name, em * 15);
-  const float name_w = theme::title_font()->CalcTextSizeA(ts, FLT_MAX, 0.0f, shown_name.c_str()).x;
-  const float rail = std::round(em * 3.0f);  // the logo stands over the icons of the bar at the left
-  const float bw = rail + name_w + em * 2.2f;
-  ImGui::SetCursorScreenPos(ImVec2(o.x, o.y));
-  const bool clicked = ImGui::InvisibleButton("project", ImVec2(bw, h - 1));
-  const bool open = ImGui::IsPopupOpen("main_menu");
-  const float hot = anim::on(ImGui::GetItemID(), ImGui::IsItemHovered() || open, 0.12f);
-  if (hot > 0.01f) {
-    dl->AddRectFilled(ImVec2(o.x + rail - em * 0.1f, o.y + em * 0.55f), ImVec2(o.x + bw, o.y + h - em * 0.55f),
-                      ImGui::GetColorU32(theme::col(theme::kHover, hot)), 6.0f);
-  }
-  draw_logo(dl, ImVec2(o.x + rail * 0.5f, o.y + h * 0.5f), logo);
-  dl->AddText(theme::title_font(), ts, ImVec2(o.x + rail + em * 0.5f, o.y + (h - ts) * 0.5f), ImGui::GetColorU32(theme::col(theme::kText)),
-              shown_name.c_str());
-  ui::chevron(dl, ImVec2(o.x + bw - em * 0.9f, o.y + h * 0.5f), em * 0.5f, 1.0f, ImGui::GetColorU32(theme::col(theme::kTextMuted)));
-  if (clicked) ImGui::OpenPopup("main_menu");
-  ImGui::SetNextWindowPos(ImVec2(o.x + em * 0.6f, o.y + h + 2));
-  if (ImGui::BeginPopup("main_menu")) {
-    main_menu(m);
-    ImGui::EndPopup();
-  }
-  // At the right: the panels, then the program to run.
-  const bool talk = chat_in_editor(m) && open_files_.empty();  // a project without blocks: there is nothing to show beside the chat
-  const float fh = ImGui::GetFrameHeight();
-  const float y = o.y + std::round((h - fh) * 0.5f);
-  float right = o.x + w - em * 0.6f;
-  if (!talk) {
-    auto panel = [&](const char* id, Icon ic, const char* tip, bool on) {
-      right -= ImGui::CalcTextSize(icon(ic)).x + ImGui::GetStyle().FramePadding.x * 2;
-      ImGui::SetCursorScreenPos(ImVec2(right, y));
-      const bool r = ImGui::InvisibleButton(id, ImVec2(ImGui::CalcTextSize(icon(ic)).x + ImGui::GetStyle().FramePadding.x * 2, fh));
-      const float over = anim::on(ImGui::GetItemID(), ImGui::IsItemHovered(), 0.12f);
-      const ImVec2 a = ImGui::GetItemRectMin();
-      const ImVec2 b = ImGui::GetItemRectMax();
-      if (over > 0.01f) dl->AddRectFilled(a, b, ImGui::GetColorU32(theme::col(theme::kHover, over)), 5.0f);
-      const float lit = anim::on(ImGui::GetID((std::string(id) + "_on").c_str()), on, 0.16f);
-      dl->AddText(ImVec2(a.x + ImGui::GetStyle().FramePadding.x, a.y + (fh - em) * 0.5f),
-                  ImGui::GetColorU32(theme::col(theme::mix(theme::kTextFaint, theme::kAccentSoft, lit))), icon(ic));
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip);
-      right -= 2;
-      return r;
-    };
-    if (panel("p_chat", Icon::Chat, (std::string(tr("Chat")) + "  Ctrl+Shift+O").c_str(), show_chat_)) {
-      show_chat_ = !show_chat_;
-      chat_focus_ = show_chat_;
+  if (shown) {
+    file_menu();
+    view_menu(m);
+    if (ImGui::BeginMenu(tr("Windows"))) {
+      draw_windows_menu();
+      ImGui::EndMenu();
     }
-    bool changed = false;
-    if (panel("p_right", Icon::PanelRight, tr("Inspector"), settings_.show_inspector)) changed = true, settings_.show_inspector = !settings_.show_inspector;
-    if (panel("p_bottom", Icon::PanelBottom, tr("Bottom panel"), settings_.show_bottom)) changed = true, settings_.show_bottom = !settings_.show_bottom;
-    if (panel("p_left", Icon::PanelLeft, tr("Side bar"), settings_.show_side)) changed = true, settings_.show_side = !settings_.show_side;
-    if (changed) {
-      schema_only_.reset();
-      settings_changed();
+    run_menu(m);
+    if (ImGui::BeginMenu(tr("Help"))) {
+      if (ImGui::MenuItem(with_icon(Icon::Book, tr("Reference")).c_str())) show_guide();
+      ImGui::EndMenu();
     }
-    right -= em * 0.5f;
-    dl->AddLine(ImVec2(right, o.y + em * 0.9f), ImVec2(right, o.y + h - em * 0.9f), ImGui::GetColorU32(theme::col(theme::kBorderStrong)));
-    right -= em * 0.5f;
-    right = draw_run_buttons(m, right, y);
+    // At the right: the search and the program.
+    const ImVec2 o = ImGui::GetWindowPos();
+    const ImVec2 size = ImGui::GetWindowSize();
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(o.x, o.y + size.y - 1), ImVec2(o.x + size.x, o.y + size.y - 1), ImGui::GetColorU32(theme::col(theme::kBorder)));
+    const float y = o.y + std::round((size.y - ImGui::GetFrameHeight()) * 0.5f);
+    float right = o.x + size.x - em * 0.5f;
+    // A project without blocks: there is nothing to run beside the chat.
+    if (!chat_in_editor(m) || !open_files_.empty()) right = draw_run_buttons(m, right, y) - 4;
+    right -= ui::icon_button_width(Icon::Search, nullptr);
+    ImGui::SetCursorScreenPos(ImVec2(right, y));
+    if (ui::icon_button("find", Icon::Search, (std::string(tr("Search")) + "  Ctrl+K").c_str())) open_palette();
+    ImGui::EndMainMenuBar();
   }
-  // In the middle: what is searched for. The field of the palette opens in the same place.
-  const float left = o.x + bw + em;
-  const float sw = std::min(em * 42, right - left - em);
-  if (sw > em * 4) {
-    const float sx = std::clamp(o.x + (w - sw) * 0.5f, left, right - em - sw);
-    const float sh = std::round(em * 2.2f);
-    const ImVec2 a(std::round(sx), o.y + std::round((h - sh) * 0.5f));
-    const ImVec2 b(a.x + sw, a.y + sh);
-    ImGui::SetCursorScreenPos(a);
-    if (ImGui::InvisibleButton("find", ImVec2(sw, sh))) open_palette();
-    const float over = anim::on(ImGui::GetItemID(), ImGui::IsItemHovered(), 0.14f);
-    if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_TextInput);
-    dl->AddRectFilled(a, b, ImGui::GetColorU32(theme::col(theme::kInputBg)), 7.0f);
-    dl->AddRect(a, b, ImGui::GetColorU32(theme::col(theme::mix(theme::kBorderStrong, theme::kAccentSoft, over * 0.7f))), 7.0f);
-    const ImU32 c = ImGui::GetColorU32(theme::col(theme::kTextMuted));
-    const float ty = a.y + (sh - em) * 0.5f;
-    dl->AddText(ImVec2(a.x + em * 0.8f, ty), c, icon(Icon::Search));
-    const float room = sw - em * 7.2f;
-    if (room > em * 3) dl->AddText(ImVec2(a.x + em * 2.2f, ty), c, ui::ellipsize(notes_ ? tr("Notes and commands") : tr("Blocks, functions, commands"), room).c_str());
-    if (sw > em * 8) ui::keycap(dl, ImVec2(b.x - em * 0.6f, (a.y + b.y) * 0.5f), "Ctrl+K");
-  }
-  ImGui::End();
   draw_palette(m);
+}
+
+void Ui::show_guide() {
+  show_settings_ = true;
+  settings_page_ = SettingsPage::Guide;
 }
 
 // --- Ctrl+K ----------------------------------------------------------------------------------------------
@@ -325,8 +254,7 @@ void Ui::run_palette_item(const Model* m, const PaletteItem& it) {
   } else if (id == "ai") {
     open_ai_settings();
   } else if (id == "guide") {
-    show_settings_ = true;
-    settings_page_ = 3;
+    show_guide();
   }
 }
 

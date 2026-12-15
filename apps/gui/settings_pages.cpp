@@ -13,29 +13,18 @@
 #include "kk/core/markdown.hpp"
 #include "kk/core/platform.hpp"
 #include "markdown_view.hpp"
+#include "settings_ui.hpp"
 #include "widgets.hpp"
 
 namespace kk::gui {
 
 std::vector<std::span<const unsigned char>> gui_guides();  // docs/gui.md, docs/gui.ru.md (CMakeLists.txt)
 
-namespace {
-
-// A name at the left, its control at the right; under each other when there is no room.
-void setting(const char* name) {
-  const float left = ImGui::GetFontSize() * 13;
-  ImGui::AlignTextToFramePadding();
-  ui::muted("%s", name);
-  if (ImGui::GetWindowWidth() > ImGui::GetFontSize() * 28) ImGui::SameLine(left);
-}
-
-}  // namespace
-
-bool appearance_page(GuiSettings& s) {
+bool appearance_page(GuiSettings& s, float width) {
   bool changed = false;
   const float w = ImGui::GetFontSize() * 14;
-  setting(tr("Language"));
-  ImGui::SetNextItemWidth(w);
+  ui::group_begin("", width);
+  ImGui::SetNextItemWidth(ui::row({.name = tr("Language"), .control = w}));
   if (ImGui::BeginCombo("##lang", lang_name(s.lang))) {
     for (auto l : {Lang::En, Lang::Ru}) {
       if (ImGui::Selectable(lang_name(l), s.lang == l)) {
@@ -45,37 +34,36 @@ bool appearance_page(GuiSettings& s) {
     }
     ImGui::EndCombo();
   }
-  ImGui::Spacing();
-  setting(tr("Interface text size"));
-  ImGui::SetNextItemWidth(w);
-  ImGui::SliderFloat("##ui_scale", &s.ui_scale, 0.8f, 1.6f, "%.2f");
+  ImGui::SetNextItemWidth(ui::row({.name = tr("Interface text size"), .control = w}));
+  float percent = s.ui_scale * 100;
+  if (ImGui::SliderFloat("##ui_scale", &percent, 80, 160, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) s.ui_scale = percent / 100;
   changed |= ImGui::IsItemDeactivatedAfterEdit();  // the slider does not move under the mouse while it is dragged
-  ImGui::Spacing();
-  setting(tr("Smooth animations"));
-  changed |= ImGui::Checkbox("##anim", &s.animations);
+  ui::row({.name = tr("Smooth animations"), .control = ui::switch_width()});
+  changed |= ui::switch_button("##anim", &s.animations);
+  ui::group_end();
   return changed;
 }
 
-bool schema_page(GuiSettings& s) {
+bool schema_page(GuiSettings& s, float width) {
   bool changed = false;
-  setting(tr("Default block size"));
-  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14);
-  changed |= ImGui::SliderFloat("##block_scale", &s.block_scale, kMinBlockScale, kMaxBlockScale, "%.2f");
-  ImGui::Spacing();
-  auto choice = [&](const char* id, const char* name, bool* by_block, const char* other) {
-    ImGui::PushID(id);
-    setting(name);
-    if (ImGui::RadioButton(tr("by block"), *by_block)) changed = *by_block = true;
-    ImGui::SameLine(0, 16);
-    if (ImGui::RadioButton(other, !*by_block)) {
-      *by_block = false;
-      changed = true;
-    }
-    ImGui::PopID();
-    ImGui::Spacing();
-  };
-  choice("blocks", tr("Block colors"), &s.blocks_by_block, tr("by status"));
-  choice("links", tr("Link colors"), &s.links_by_block, tr("by link kind"));
+  const std::array<const char*, 2> blocks = {tr("by block"), tr("by status")};
+  const std::array<const char*, 2> links = {tr("by block"), tr("by link kind")};
+  ui::group_begin("", width);
+  int at = s.blocks_by_block ? 0 : 1;
+  ui::row({.name = tr("Block colors"), .control = ui::segmented_width(blocks)});
+  if (ui::segmented("blocks", blocks, &at)) s.blocks_by_block = at == 0, changed = true;
+  at = s.links_by_block ? 0 : 1;
+  ui::row({.name = tr("Link colors"), .control = ui::segmented_width(links)});
+  if (ui::segmented("links", links, &at)) s.links_by_block = at == 0, changed = true;
+  ui::row({.name = tr("Lines with right angles"), .control = ui::switch_width()});
+  changed |= ui::switch_button("##square", &s.square_lines);
+  ImGui::SetNextItemWidth(ui::row({.name = tr("Block size"), .control = ImGui::GetFontSize() * 14}));
+  float percent = s.block_scale * 100;
+  if (ImGui::SliderFloat("##block_scale", &percent, kMinBlockScale * 100, kMaxBlockScale * 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) {
+    s.block_scale = percent / 100;
+    changed = true;
+  }
+  ui::group_end();
   return changed;
 }
 

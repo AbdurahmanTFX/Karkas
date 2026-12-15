@@ -442,9 +442,9 @@ std::optional<fs::path> StartPage::draw() {
     case Page::Code:
     case Page::Notes: out = projects(w); break;
     case Page::Settings: {
-      bool c = appearance_page(settings_);
-      ImGui::Dummy(ImVec2(1, fs_));
-      c |= schema_page(settings_);
+      const float pw = std::min(w, fs_ * 52);
+      bool c = appearance_page(settings_, pw);
+      c |= schema_page(settings_, pw);
       if (c) changed_();
       break;
     }

@@ -99,11 +99,15 @@ GuiSettings load_settings() {
         if (t.is_string()) s.hidden_tabs.push_back(t.get<std::string>());
       }
     }
-    if (j.contains("os_windows") && j["os_windows"].is_array()) {
-      for (const auto& t : j["os_windows"]) {
-        if (t.is_string()) s.os_windows.push_back(t.get<std::string>());
+    auto words = [&](const char* key, std::vector<std::string>& out) {
+      if (!j.contains(key) || !j[key].is_array()) return;
+      for (const auto& t : j[key]) {
+        if (t.is_string()) out.push_back(t.get<std::string>());
       }
-    }
+    };
+    words("os_windows", s.os_windows);
+    words("floating", s.floating);
+    s.layout = j.value("layout", 0);
     s.last_code = j.value("last_code", std::string());
     s.last_notes = j.value("last_notes", std::string());
     if (j.contains("recent") && j["recent"].is_array()) {
@@ -164,7 +168,9 @@ bool save_settings(const GuiSettings& s) {
             {"side_frac", s.side_frac},
             {"inspector_frac", s.inspector_frac},
             {"bottom_frac", s.bottom_frac},
-            {"os_windows", s.os_windows}};
+            {"os_windows", s.os_windows},
+            {"floating", s.floating},
+            {"layout", s.layout}};
   return core::write_file(settings_path(), j.dump(2) + "\n").has_value();
 }
 

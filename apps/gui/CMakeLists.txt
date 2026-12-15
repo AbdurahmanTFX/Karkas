@@ -3,7 +3,8 @@ add_executable(karkas-gui main.cpp worker.cpp ui.cpp png.cpp i18n.cpp settings.c
                           ui_panels.cpp ui_chat.cpp feed.cpp cursors.cpp selectable.cpp canvas_fit.cpp
                           viewports.cpp ui_prototype.cpp run.cpp ui_run.cpp ui_notes.cpp markdown_view.cpp
                           markdown_lang.cpp images.cpp image_decode.cpp drop.cpp anim.cpp brand.cpp chat_view.cpp wrapped_text.cpp wrap_input.cpp
-                          settings_pages.cpp start_page.cpp palette.cpp ui_header.cpp)
+                          settings_pages.cpp start_page.cpp palette.cpp ui_header.cpp
+                          settings_ui.cpp ui_settings.cpp)
 target_link_libraries(karkas-gui PRIVATE kk_core kk_index kk_code kk_agents kk_layout kk_metrics
                       kk_imgui kk_imgui_node_editor kk_imgui_text_edit kk_stb_image spdlog::spdlog Threads::Threads
                       nlohmann_json::nlohmann_json)

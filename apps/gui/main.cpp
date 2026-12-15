@@ -373,6 +373,11 @@ int main(int argc, char** argv) {
     {
       kk::gui::Worker worker(*root, *cfg, [] { glfwPostEmptyEvent(); });
       kk::gui::Ui ui(worker, settings, persist, [] { glfwPostEmptyEvent(); });
+      if (std::exchange(settings.layout, kk::gui::kLayoutVersion) < kk::gui::kLayoutVersion && layout_file.empty()) {
+        settings.side_frac = std::max(settings.side_frac, 0.17f);
+        ui.reset_layout();
+        if (persist) kk::gui::save_settings(settings);
+      }
       ui.set_project_root(*root);
       if (first_project) {
         if (open_settings) ui.open_settings();
