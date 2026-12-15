@@ -25,6 +25,7 @@
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 #include "markdown_lang.hpp"
+#include "settings_pages.hpp"
 #include "theme.hpp"
 #include "ui.hpp"
 #include "viewports.hpp"
@@ -552,7 +553,7 @@ void Ui::draw_menu(const Model* m) {
   if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) set_schema_only(!schema_only_);  // ADR 0043
   if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_L)) set_schema_locked(!settings_.schema_locked);  // ADR 0045
   if (picker_) {
-    if (auto chosen = picker_->draw(&picker_open_, false)) {
+    if (auto chosen = picker_->draw(&picker_open_)) {
       open_request_ = *chosen;
       picker_open_ = false;
     }
@@ -581,6 +582,7 @@ void Ui::draw_menu(const Model* m) {
     ImGui::Separator();
     if (ImGui::MenuItem(with_icon(Icon::Gear, tr("Settings...")).c_str(), "Ctrl+,")) show_settings_ = true;
     ImGui::Separator();
+    if (ImGui::MenuItem(with_icon(Icon::Home, tr("Start page")).c_str())) open_request_ = std::filesystem::path();
     if (ImGui::MenuItem(with_icon(Icon::Close, tr("Quit")).c_str())) quit_ = true;
     ImGui::EndMenu();
   }
@@ -1326,7 +1328,7 @@ void Ui::draw_settings_window(const Model* m) {
     Icon icon;
     const char* name;
   };
-  const Page pages[] = {{Icon::Eye, "Appearance"}, {Icon::Schema, "Schema"}, {Icon::Agent, "AI"}, {Icon::Info, "Help"}};
+  const Page pages[] = {{Icon::Eye, "Appearance"}, {Icon::Schema, "Schema"}, {Icon::Agent, "AI"}, {Icon::Book, "Reference"}};
   if (settings_page_ < 0 || settings_page_ >= static_cast<int>(std::size(pages))) settings_page_ = 0;
   float list_w = ImGui::GetFontSize() * 13;
   ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::col(theme::kActivityBg));
@@ -1352,82 +1354,17 @@ void Ui::draw_settings_window(const Model* m) {
   bool changed = false;
   ImGui::PushItemWidth(ImGui::GetFontSize() * 18);
   switch (settings_page_) {
-    case 0: {  // Appearance
-      ui::muted("%s", tr("Language"));
-      if (ImGui::BeginCombo("##lang", lang_name(settings_.lang))) {
-        for (auto l : {Lang::En, Lang::Ru}) {
-          if (ImGui::Selectable(lang_name(l), settings_.lang == l)) {
-            settings_.lang = l;
-            changed = true;
-          }
-        }
-        ImGui::EndCombo();
-      }
-      ImGui::Spacing();
-      ui::muted("%s", tr("Interface text size"));
-      changed |= ImGui::SliderFloat("##ui_scale", &settings_.ui_scale, 0.8f, 1.6f, "%.2f");
-      ImGui::Spacing();
-      changed |= ImGui::Checkbox(tr("Smooth animations"), &settings_.animations);
-      break;
-    }
-    case 1: {  // Schema
-      ui::muted("%s", tr("Default block size"));
-      changed |= ImGui::SliderFloat("##block_scale", &settings_.block_scale, kMinBlockScale, kMaxBlockScale, "%.2f");
-      ImGui::Spacing();
-      ui::muted("%s", tr("Block colors"));
-      if (ImGui::RadioButton(tr("by block"), settings_.blocks_by_block)) {
-        settings_.blocks_by_block = true;
-        changed = true;
-      }
-      ImGui::SameLine();
-      if (ImGui::RadioButton(tr("by status"), !settings_.blocks_by_block)) {
-        settings_.blocks_by_block = false;
-        changed = true;
-      }
-      ImGui::Spacing();
-      ui::muted("%s", tr("Link colors"));
-      ImGui::PushID("links");
-      if (ImGui::RadioButton(tr("by block"), settings_.links_by_block)) {
-        settings_.links_by_block = true;
-        changed = true;
-      }
-      ImGui::SameLine();
-      if (ImGui::RadioButton(tr("by link kind"), !settings_.links_by_block)) {
-        settings_.links_by_block = false;
-        changed = true;
-      }
-      ImGui::PopID();
-      ImGui::Spacing();
+    case 0: changed |= appearance_page(settings_); break;
+    case 1:
+      changed |= schema_page(settings_);
       if (m != nullptr && m->snap && ImGui::Button(with_icon(Icon::Fit, tr("Reset block sizes in this view")).c_str())) save_view(*m, true);
-      if (m != nullptr) {
-        ImGui::Spacing();
-        ui::muted(tr("Layout engine: %s"), m->engine.c_str());
-      }
       break;
-    }
     case 2:  // AI (all AI connections, per-level/block/role selection, and MCP settings, ADR 0055)
       settings_ai(m);
       break;
-    default: {  // Help
-      ImGui::PushTextWrapPos(0);
-      ImGui::TextUnformatted(tr("Drag the corner of a block to resize it; the text follows the size."));
-      ImGui::Spacing();
-      ImGui::TextUnformatted(tr("Hover a block to see only its links. Shift+click keeps a block's links lit (several "
-                                "blocks can be lit); Shift+double-click opens a group in place."));
-      ImGui::Spacing();
-      ImGui::TextUnformatted(tr("Mouse wheel zooms the schema, the right button drags it."));
-      ImGui::Spacing();
-      ImGui::TextUnformatted(tr("Right click on a line removes its links; Delete removes the selected line."));
-      ImGui::PopTextWrapPos();
-      break;
-    }
+    default: guide_page(0); break;
   }
   ImGui::PopItemWidth();
-  ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY(), ImGui::GetWindowHeight() - ImGui::GetTextLineHeightWithSpacing() * 2.5f));
-  ImGui::Separator();
-  ImGui::PushTextWrapPos(0);
-  ui::muted(tr("Settings are saved to %s"), settings_path().string().c_str());
-  ImGui::PopTextWrapPos();
   ImGui::EndChild();
   if (changed) settings_changed();
   ImGui::End();

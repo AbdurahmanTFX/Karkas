@@ -57,7 +57,7 @@ void Ui::draw_mode_items() {
 }
 
 void Ui::show_picker_for(bool create, bool notes) {
-  picker_ = std::make_unique<ProjectPicker>(root_.empty() ? std::filesystem::path() : root_.parent_path(), settings_.recent,
+  picker_ = std::make_unique<ProjectPicker>(root_.empty() ? std::filesystem::path() : root_.parent_path(),
                                             create ? PickerMode::Create : PickerMode::Open, notes ? PickerKind::Notes : PickerKind::Code);
   picker_open_ = true;
 }

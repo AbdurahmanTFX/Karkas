@@ -51,6 +51,9 @@ struct TextTab {
   int count = 0;
 };
 bool text_tabs(const char* id, const std::vector<TextTab>& tabs, int* sel);
+// A field to search in: a magnifier, the text, the key that leads here while it is empty and not in use.
+// True when the text changed; Esc empties it.
+bool search_box(const char* id, std::string* text, const char* hint, const char* key, float width, bool focus = false);
 // A round button with an icon; `fill` 0: no background until the mouse is over it.
 bool round_button(const char* id, Icon icon, float diameter, ImU32 fill, ImU32 color, const char* tooltip = nullptr);
 // A soft light around a box (the focused input, the chosen block): `strength` 0..1.

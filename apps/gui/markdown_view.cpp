@@ -264,7 +264,7 @@ float table(View& v, const md::Block& b, float x0, float w, float y) {
   for (std::size_t r = 0; r < b.rows.size(); ++r) {
     for (std::size_t c = 0; c < cols && c < b.rows[r].size(); ++c) {
       auto f = flow(v, b.rows[r][c], r == 0 ? head : body, v.text, 0, 1e9f, 0, false, false);
-      nat[c] = std::max(nat[c], f.right);
+      nat[c] = std::max(nat[c], std::ceil(f.right) + 1);  // a pixel more: rounding must not wrap the widest cell
     }
   }
   float total = 0;

@@ -2,7 +2,8 @@ add_executable(karkas-gui main.cpp worker.cpp ui.cpp png.cpp i18n.cpp settings.c
                           theme.cpp icons.cpp widgets.cpp ui_shell.cpp ui_models.cpp cleared.cpp chat.cpp
                           ui_panels.cpp ui_chat.cpp feed.cpp cursors.cpp selectable.cpp canvas_fit.cpp
                           viewports.cpp ui_prototype.cpp run.cpp ui_run.cpp ui_notes.cpp markdown_view.cpp
-                          markdown_lang.cpp images.cpp image_decode.cpp drop.cpp anim.cpp brand.cpp chat_view.cpp wrapped_text.cpp wrap_input.cpp)
+                          markdown_lang.cpp images.cpp image_decode.cpp drop.cpp anim.cpp brand.cpp chat_view.cpp wrapped_text.cpp wrap_input.cpp
+                          settings_pages.cpp start_page.cpp)
 target_link_libraries(karkas-gui PRIVATE kk_core kk_index kk_code kk_agents kk_layout kk_metrics
                       kk_imgui kk_imgui_node_editor kk_imgui_text_edit kk_stb_image spdlog::spdlog Threads::Threads
                       nlohmann_json::nlohmann_json)
@@ -38,6 +39,19 @@ add_custom_command(OUTPUT "${_kk_font_src}"
   DEPENDS ${_kk_fonts} "${_kk_font_list}" "${PROJECT_SOURCE_DIR}/cmake/EmbedBinary.cmake"
   COMMENT "Embedding the fonts of the interface")
 target_sources(karkas-gui PRIVATE "${_kk_font_src}")
+
+# The reference of the window (docs/gui.md, ADR 0071): what the interface does not explain by itself.
+set(_kk_guides "${PROJECT_SOURCE_DIR}/docs/gui.md" "${PROJECT_SOURCE_DIR}/docs/gui.ru.md")
+set(_kk_guide_src "${CMAKE_CURRENT_BINARY_DIR}/gui_guide_data.cpp")
+set(_kk_guide_list "${CMAKE_CURRENT_BINARY_DIR}/gui_guides.list")
+string(REPLACE ";" "\n" _kk_guides_text "${_kk_guides}")
+file(CONFIGURE OUTPUT "${_kk_guide_list}" CONTENT "${_kk_guides_text}\n")
+add_custom_command(OUTPUT "${_kk_guide_src}"
+  COMMAND "${CMAKE_COMMAND}" "-DOUT=${_kk_guide_src}" -DNAME=gui_guides "-DLIST=${_kk_guide_list}"
+          -P "${PROJECT_SOURCE_DIR}/cmake/EmbedBinary.cmake"
+  DEPENDS ${_kk_guides} "${_kk_guide_list}" "${PROJECT_SOURCE_DIR}/cmake/EmbedBinary.cmake"
+  COMMENT "Embedding the reference of the interface")
+target_sources(karkas-gui PRIVATE "${_kk_guide_src}")
 
 # Translations and settings (no window needed).
 if(KARKAS_TESTS)

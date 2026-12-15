@@ -1,0 +1,15 @@
+#pragma once
+// Pages of the settings that need no open project, and the reference (docs/gui.md, in the binary): drawn in
+// the settings window of a project (ui_shell.cpp) and on the start page (docs/adr/0071).
+#include "settings.hpp"
+
+namespace kk::gui {
+
+// Language, text size, motion. True when something changed.
+bool appearance_page(GuiSettings& s);
+// Colors and sizes of the blocks on the schema. True when something changed.
+bool schema_page(GuiSettings& s);
+// How to work with the window, in the language of the interface; as wide as the space left, at most `width`.
+void guide_page(float width);
+
+}  // namespace kk::gui

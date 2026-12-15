@@ -280,6 +280,28 @@ bool text_tabs(const char* id, const std::vector<TextTab>& tabs, int* sel) {
   return changed;
 }
 
+bool search_box(const char* id, std::string* text, const char* hint, const char* key, float width, bool focus) {
+  const float fs = ImGui::GetFontSize();
+  const ImVec2 a = ImGui::GetCursorScreenPos();
+  const ImVec2 pad(std::round(fs * 2.5f), std::round(fs * 0.8f));
+  const ImVec2 b(a.x + width, a.y + fs + pad.y * 2);
+  auto* dl = ImGui::GetWindowDrawList();
+  const float on = anim::on(ImGui::GetID((std::string(id) + "_on").c_str()), ImGui::GetActiveID() == ImGui::GetID(id), 0.18f);
+  glow(dl, a, b, 8.0f, theme::kAccentSoft, on * 0.5f, 7.0f);
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, pad);
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f);
+  ImGui::PushStyleColor(ImGuiCol_Border, theme::col(theme::mix(theme::kBorderStrong, theme::kAccentSoft, on)));
+  ImGui::SetNextItemWidth(width);
+  if (focus) ImGui::SetKeyboardFocusHere();
+  bool changed = ImGui::InputTextWithHint(id, hint, text, ImGuiInputTextFlags_EscapeClearsAll);
+  ImGui::PopStyleColor();
+  ImGui::PopStyleVar(2);
+  const ImU32 ic = ImGui::GetColorU32(theme::col(theme::mix(theme::kTextMuted, theme::kAccentSoft, on)));
+  dl->AddText(ImVec2(a.x + fs * 0.9f, a.y + pad.y), ic, icon(Icon::Search));
+  if (key != nullptr && text->empty() && on < 0.5f) keycap(dl, ImVec2(b.x - fs * 0.7f, (a.y + b.y) * 0.5f), key);
+  return changed;
+}
+
 bool round_button(const char* id, Icon icon_id, float d, ImU32 fill, ImU32 color, const char* tooltip) {
   const ImVec2 p = ImGui::GetCursorScreenPos();
   const bool clicked = ImGui::InvisibleButton(id, ImVec2(d, d));

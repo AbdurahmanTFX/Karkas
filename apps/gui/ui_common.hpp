@@ -115,6 +115,22 @@ inline std::string when(std::int64_t unix_s) {
   return buf;
 }
 
+// "just now", "5 min ago", "3 h ago", "yesterday", "4 days ago", then the date; "" for 0.
+inline std::string ago(std::int64_t unix_s) {
+  if (unix_s <= 0) return {};
+  const std::int64_t now = core::unix_now();
+  const std::int64_t s = std::max<std::int64_t>(0, now - unix_s);
+  if (s < 60) return tr("just now");
+  if (s < 3600) return fmt::format(fmt::runtime(tr("{} min ago")), s / 60);
+  const std::tm a = core::local_tm(static_cast<std::time_t>(unix_s));
+  const std::tm b = core::local_tm(static_cast<std::time_t>(now));
+  if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) return fmt::format(fmt::runtime(tr("{} h ago")), s / 3600);
+  const std::int64_t days = std::max<std::int64_t>(1, (s + b.tm_hour * 3600 + b.tm_min * 60) / 86400);
+  if (s < 2 * 86400 && (b.tm_yday - a.tm_yday == 1 || (a.tm_year != b.tm_year && days <= 1))) return tr("yesterday");
+  if (days < 7) return fmt::format(fmt::runtime(tr("{} d ago")), days);
+  return when(unix_s).substr(0, a.tm_year == b.tm_year ? 5 : std::string::npos);
+}
+
 // "45 s", "3 min 12 s", "1 h 05 min".
 inline std::string duration_text(std::int64_t s) {
   if (s < 0) s = 0;

@@ -32,7 +32,7 @@
 #include "kk/core/config.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
-#include "picker.hpp"
+#include "start_page.hpp"
 #include "theme.hpp"
 #include "png.hpp"
 #include "script.hpp"
@@ -325,8 +325,16 @@ int main(int argc, char** argv) {
   bool first_project = true;  // command-line --scope/--select/... apply to the first project only
   while (!quit && glfwWindowShouldClose(window) == 0) {
     if (!root) {
-      // No project yet: the window is the "Open project" picker.
-      kk::gui::ProjectPicker picker(fs::current_path(), settings.recent);
+      // No project yet: the start page over the whole window (ADR 0071).
+      glfwSetWindowTitle(window, "Karkas");
+      kk::gui::StartPage start(
+          settings,
+          [&] {
+            kk::gui::set_lang(settings.lang);
+            io.FontGlobalScale = settings.ui_scale;
+            if (persist) kk::gui::save_settings(settings);
+          },
+          [] { glfwPostEmptyEvent(); });
       int picker_frames = 0;
       while (!root && glfwWindowShouldClose(window) == 0) {
         ImGui_ImplOpenGL3_NewFrame();
@@ -336,8 +344,7 @@ int main(int argc, char** argv) {
         ImGui::NewFrame();
         kk::gui::anim::begin_frame(settings.animations);
         kk::gui::viewports::keep_floating_inside();
-        bool open = true;
-        if (auto chosen = picker.draw(&open, true)) root = *chosen;
+        if (auto chosen = start.draw()) root = *chosen;
         render(window);
         kk::gui::viewports::render_other_windows(window);
         apply_cursor();
@@ -348,7 +355,7 @@ int main(int argc, char** argv) {
           break;
         }
         glfwSwapBuffers(window);
-        wait(false);
+        wait(start.busy());
       }
       continue;
     }
@@ -501,6 +508,7 @@ int main(int argc, char** argv) {
     }
     if (next_project) {
       root = *next_project;
+      if (root->empty()) root.reset();  // the start page
     } else {
       quit = true;
     }
