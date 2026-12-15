@@ -27,6 +27,10 @@ the start page, the main window, the chat) and asked for it, with smooth motion 
   signal colors keep the hue and are darkened in OKLCH until they read on every surface. What was white at a low
   alpha (a hover, a row, a code background) is `kLift` now: white on dark, black on light. Shadows are weaker on
   light, blocks get darker hues, and words on a filled button are white in both (`ui::primary_button`).
+- **Two sizes in one drag** (`corners.hpp`). Dear ImGui resizes a free window by its sides and two lower corners,
+  and docked panels one border at a time. Every corner of a free window can be pulled now, and so can the place
+  where the borders of docked panels meet: both move, the panels that do not touch them keep their size. It is
+  done from outside, on ImGui's own sizes before the dock space is drawn; the library is not patched.
 - **Fonts in the binary.** Inter (interface) and JetBrains Mono (code), both under the SIL Open Font License,
   their licenses next to them in `assets/fonts`. The interface looks the same on every system; glyphs they do
   not have come from the system's fonts as before. No library is added.

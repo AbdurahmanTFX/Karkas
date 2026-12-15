@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "anim.hpp"
+#include "corners.hpp"
 #include "drop.hpp"
 #include "image_decode.hpp"
 #include "cursors.hpp"
@@ -348,6 +349,7 @@ int main(int argc, char** argv) {
         kk::gui::anim::begin_frame(settings.animations);
         kk::gui::theme::begin_frame();
         kk::gui::viewports::keep_floating_inside();
+        kk::gui::corners::begin_frame(!kk::gui::viewports::enabled() || kk::gui::viewports::virtual_positions());
         if (auto chosen = start.draw()) root = *chosen;
         render(window);
         kk::gui::viewports::render_other_windows(window);
@@ -416,6 +418,7 @@ int main(int argc, char** argv) {
         kk::gui::anim::begin_frame(settings.animations);
         kk::gui::theme::begin_frame();
         kk::gui::viewports::keep_floating_inside();
+        kk::gui::corners::begin_frame(!kk::gui::viewports::enabled() || kk::gui::viewports::virtual_positions());
         ui.request().char_w = ImGui::CalcTextSize("abcdefghijklmnopqrstuvwxyz").x / 26.0f;
         ui.request().line_h = ImGui::GetTextLineHeightWithSpacing();
         bool animate = ui.draw(model, first);
