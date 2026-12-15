@@ -10,6 +10,7 @@
 #include "app.hpp"
 #include "kk/core/pins.hpp"
 #include "kk/core/remarks.hpp"
+#include "kk/core/team.hpp"
 #include "kk/core/tickets.hpp"
 #include "kk/core/compare.hpp"
 #include "kk/core/text.hpp"
@@ -42,6 +43,25 @@ std::vector<core::Issue> current_issues(const fs::path& root, const core::Schema
   issues.insert(issues.end(), pins.begin(), pins.end());
   auto remarks = core::check_remarks(root, schema);  // E12, W12 (docs/adr/0064)
   issues.insert(issues.end(), remarks.begin(), remarks.end());
+  if (auto team = core::load_team(root); team && team->has_value()) {  // E13 (docs/adr/0065)
+    auto t = core::check_team(**team, schema);
+    issues.insert(issues.end(), t.begin(), t.end());
+  } else if (!team) {
+    issues.push_back(core::Issue{"E13", 'E', "", team.error().message, team.error().loc});
+  }
+  // A member's workspace (docs/adr/0065): only the member's blocks are theirs to fix; the neighbours there
+  // are cards and api without the rest of the project.
+  if (auto ws = core::load_workspace(root); ws && ws->has_value()) {
+    const auto& w = **ws;
+    std::vector<std::string> dirs;
+    for (const auto& o : w.own) {
+      if (const auto* b = schema.find(o)) dirs.push_back(b->dir);
+    }
+    std::erase_if(issues, [&](const core::Issue& i) {
+      if (!i.block.empty()) return !w.owns(i.block);
+      return std::none_of(dirs.begin(), dirs.end(), [&](const std::string& d) { return !d.empty() && i.loc.file.starts_with(d + "/"); });
+    });
+  }
   return issues;
 }
 

@@ -1087,3 +1087,12 @@
 - `kk/agents/requests.hpp`: accepting a request makes a ticket (behaviour) or a change (contract); accepted
   requests become done when their ticket closes and change is approved.
 - `karkas remark …`, `karkas request …`; GUI marks and an inspector section; never in an agent's context.
+
+## ADR 0065 — team mode through git (2026-12-15)
+
+- `kk/core/team.hpp`: team.ksl (E13), boundary of a subtree (exported / foreign / context, hash), projection
+  (write, frozen, read), workspace manifest; checks in a workspace limited to the member's blocks.
+- `kk/code/team.hpp`: export / update a workspace (own git repository, tag karkas-base), submit a bundle,
+  verify (paths, frozen files, boundary, checks in a scratch worktree, keys), accept into `integration`
+  through a temporary index.
+- `karkas team …`; test of the whole round trip with git on wavkit.

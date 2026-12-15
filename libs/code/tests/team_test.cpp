@@ -1,0 +1,103 @@
+#include <doctest/doctest.h>
+
+#include <chrono>
+
+#include "kk/code/team.hpp"
+#include "kk/core/paths.hpp"
+#include "kk/core/schema.hpp"
+#include "kk/core/team.hpp"
+#include "kk/core/text.hpp"
+#include "kk/runner/runner.hpp"
+#include "kk/test/support.hpp"
+
+using namespace kk;
+namespace fs = std::filesystem;
+
+namespace {
+
+std::string git(const fs::path& dir, std::vector<std::string> args, const std::string& who = "o") {
+  std::vector<std::string> argv = {"git", "-C", dir.string(), "-c", "user.name=" + who, "-c", "user.email=" + who + "@t"};
+  argv.insert(argv.end(), args.begin(), args.end());
+  runner::RunOptions o;
+  o.argv = std::move(argv);
+  o.cwd = dir;
+  o.timeout = std::chrono::seconds(60);
+  auto r = runner::run(o);
+  REQUIRE(r);
+  REQUIRE_MESSAGE(r->ok(), r->output);
+  return std::string(core::trim(r->output));
+}
+
+void append(const fs::path& file, const std::string& text) {
+  auto old = core::read_file(file).value_or("");
+  REQUIRE(core::write_file(file, old + text));
+}
+
+}  // namespace
+
+TEST_CASE("team: a workspace goes out, the member's work comes back to integration, a bad bundle is refused (ADR 0065)") {
+  test::FixtureCopy p{"wavkit"};
+  test::TempDir out{"team_ws"};
+  const fs::path root = p.path();
+  auto schema = core::load_schema(root);
+  REQUIRE(schema);
+  core::Team t;
+  t.project = "wavkit";
+  t.organizer = "host";
+  t.members = {{"alice", "owner"}};
+  REQUIRE(core::assign_block(t, *schema, "dsp", "alice"));
+  REQUIRE(core::save_team(root, t));
+  git(root, {"init", "-q"});
+  git(root, {"add", "-A"});
+  git(root, {"commit", "-q", "-m", "start"});
+
+  const fs::path ws = out.path() / "alice";
+  auto e = code::export_workspace(root, "alice", ws);
+  REQUIRE_MESSAGE(e, (e ? "" : e.error().str()));
+  CHECK(e->own_files > 0);
+  CHECK(fs::exists(ws / "blocks/dsp/gain/block.ksl"));
+  CHECK(fs::exists(ws / "blocks/stream/ring/api/ring.hpp"));  // read-only neighbour
+  CHECK_FALSE(fs::exists(ws / "blocks/mix"));                 // not given
+  CHECK_FALSE(fs::exists(ws / "blocks/stream/ring/impl"));    // a neighbour's code is not given
+  CHECK(fs::exists(ws / ".karkas/workspace.ksl"));
+  CHECK_FALSE(code::export_workspace(root, "alice", ws));  // not empty any more
+  CHECK_FALSE(code::submit_workspace(ws, {}));             // nothing committed yet
+
+  // Good work: a change inside the member's blocks.
+  append(ws / "blocks/dsp/gain/impl/gain.cpp", "// faster\n");
+  git(ws, {"commit", "-q", "-a", "-m", "gain: faster"}, "alice");
+  auto good = code::submit_workspace(ws, out.path() / "good.kkbundle");
+  REQUIRE_MESSAGE(good, (good ? "" : good.error().str()));
+  CHECK(good->second == 1);
+  {
+    test::TempDir scratch{"team_verify"};
+    auto v = code::verify_bundle(root, good->first, scratch.path());
+    REQUIRE_MESSAGE(v, (v ? "" : v.error().str()));
+    CHECK_MESSAGE(v->ok(), code::verdict_text(*v));
+    REQUIRE(v->changed.size() == 1);
+    CHECK(v->changed[0].second == "blocks/dsp/gain/impl/gain.cpp");
+    auto commit = code::accept_bundle(root, *v, scratch.path());
+    REQUIRE_MESSAGE(commit, (commit ? "" : commit.error().str()));
+  }
+  CHECK(git(root, {"log", "-1", "--format=%an", "integration"}) == "alice");
+  CHECK(core::contains(git(root, {"show", "integration:blocks/dsp/gain/impl/gain.cpp"}), "// faster"));
+  CHECK(git(root, {"status", "--porcelain"}).empty());  // the organizer's files and index untouched
+  CHECK_FALSE(core::contains(core::read_file(root / "blocks/dsp/gain/impl/gain.cpp").value_or(""), "// faster"));
+
+  // Bad work: a frozen api of the boundary and a file outside the member's blocks.
+  append(ws / "blocks/dsp/chain/api/chain.hpp", "// changed\n");
+  REQUIRE(core::write_file(ws / "blocks/mix/hack.cpp", "x\n"));
+  git(ws, {"add", "-A"}, "alice");
+  git(ws, {"commit", "-q", "-m", "bad"}, "alice");
+  auto bad = code::submit_workspace(ws, out.path() / "bad.kkbundle");
+  REQUIRE(bad);
+  test::TempDir scratch{"team_verify_bad"};
+  auto v = code::verify_bundle(root, bad->first, scratch.path());
+  REQUIRE(v);
+  CHECK_FALSE(v->ok());
+  const auto json = code::verdict_json(*v);
+  CHECK(core::contains(json, "frozen (the boundary): blocks/dsp/chain/api/chain.hpp"));
+  CHECK(core::contains(json, "outside the member's blocks: blocks/mix/hack.cpp"));
+  CHECK(core::contains(json, "the boundary of dsp changed"));
+  CHECK_FALSE(code::accept_bundle(root, *v, scratch.path()));
+}

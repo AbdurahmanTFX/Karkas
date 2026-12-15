@@ -3,6 +3,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <optional>
 
@@ -12,9 +13,10 @@ namespace kk::core {
 
 namespace {
 
-// pin (docs/adr/0059); remark and request are messages on blocks for people.
-constexpr std::array<std::string_view, 9> kRecordKinds = {"project", "block", "ticket", "report", "change",
-                                                          "view",    "pin",   "remark", "request"};
+// pin (docs/adr/0059); remark and request are messages on blocks for people (docs/adr/0064); team and
+// workspace describe team mode (docs/adr/0065).
+constexpr std::array<std::string_view, 11> kRecordKinds = {"project", "block",   "ticket", "report", "change",   "view",
+                                                           "pin",     "remark",  "request", "team",  "workspace"};
 
 bool is_space(char c) { return c == ' ' || c == '\t' || c == '\r'; }
 
@@ -255,6 +257,9 @@ Result<std::vector<Record>> parse_records(std::string_view text, std::string_vie
         return id.size() >= 3 && id[0] == letter && id[1] == '-' &&
                std::all_of(id.begin() + 2, id.end(), [](char c) { return c >= '0' && c <= '9'; });
       };
+      if (kind == "team" || kind == "workspace") {  // the project's name
+        id_ok = std::all_of(id.begin(), id.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '-' || c == '.'; });
+      }
       if (kind == "remark") id_ok = numbered('R');
       if (kind == "request") id_ok = numbered('Q');
       if (!id_ok) {
