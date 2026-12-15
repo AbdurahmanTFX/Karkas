@@ -1,0 +1,6 @@
+@ticket T-0001
+kind    bug
+origin  human
+status  open
+scope   apps.gui
+symptom With the interface text at 150% (Settings, ui_scale 1.5) the blocks of a level overlap: their sizes grow with the text, their saved positions do not. Seen on a 4-block level arranged at 100%.
