@@ -338,10 +338,12 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
     return fail("config", fmt::format("[agents] client must be \"any\" or \"claude\", got \"{}\"", cfg.mcp_client),
                 SourceLoc{std::string(file), 0, 0});
   }
-  if (!cfg.mcp_launch.empty() && cfg.mcp_launch != "claude" && cfg.mcp_launch != "codex" && cfg.mcp_launch != "gemini" &&
-      cfg.mcp_launch != "custom") {
+  if (cfg.mcp_launch == "off") cfg.mcp_launch.clear();
+  if (!cfg.mcp_launch.empty() && cfg.mcp_launch != "auto" && cfg.mcp_launch != "claude" && cfg.mcp_launch != "codex" &&
+      cfg.mcp_launch != "gemini" && cfg.mcp_launch != "custom") {
     return fail("config",
-                fmt::format("[agents] launch must be \"\", \"claude\", \"codex\", \"gemini\" or \"custom\", got \"{}\"", cfg.mcp_launch),
+                fmt::format("[agents] launch must be \"auto\", \"off\", \"claude\", \"codex\", \"gemini\" or \"custom\", got \"{}\"",
+                            cfg.mcp_launch),
                 SourceLoc{std::string(file), 0, 0});
   }
   // The GUI writes string values ("true"): accept them as well.
@@ -386,6 +388,7 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
 
 Result<Config> load_config(const std::filesystem::path& project_root) {
   Config cfg;
+  cfg.mcp_launch = "auto";  // the client of the agents' turns starts by itself unless a file says otherwise (ADR 0075)
   std::vector<std::filesystem::path> files;
   std::filesystem::path user_dir;
 #ifdef _WIN32

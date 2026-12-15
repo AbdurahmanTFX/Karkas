@@ -131,6 +131,17 @@ std::int64_t McpQueue::paused_until() const {
   return t ? std::atoll(t->c_str()) : 0;
 }
 
+void McpQueue::allow_client() const {
+  std::error_code ec;
+  fs::create_directories(dir_, ec);
+  (void)write_atomic(dir_ / "client_allowed", std::to_string(now_s()));
+}
+
+std::int64_t McpQueue::client_allowed_at() const {
+  auto t = core::read_file(dir_ / "client_allowed");
+  return t ? std::atoll(t->c_str()) : 0;
+}
+
 kk::VoidResult McpQueue::answer(const std::string& id, const std::string& answer_json) const {
   std::error_code ec;
   if (!fs::exists(turns_dir() / (id + ".req.json"), ec)) return kk::fail("mcp", "no turn " + id + " waits (answered already, or its run ended)");

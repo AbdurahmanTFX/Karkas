@@ -433,6 +433,48 @@ mv "$turns/$stem-001.tmp" "$turns/$stem-001.resp.json"
 }
 #endif
 
+#ifndef _WIN32  // the stand-in for claude is a shell script (docs/adr/0046)
+TEST_CASE("mcp mode: with launch off a client starts only after the user allowed it (ADR 0075)") {
+  test::FixtureCopy p{"wavkit"};
+  test::FakeTests tests;
+  auto cfg = test::test_config();
+  cfg.agents_mode = "mcp";
+  cfg.mcp_wait_s = 60;
+  cfg.mcp_launch = "";
+  auto fake = p / "fake-claude.sh";
+  test::write(fake, R"SH(#!/bin/sh
+touch "$KK_FAKE_OUT/started"
+run=$(printf '%s' "$2" | sed -n 's/^Serve Karkas run \([^ ]*\) to its end.*/\1/p')
+stem=${run%.jsonl}
+while [ $# -gt 0 ]; do [ "$1" = "--mcp-config" ] && cfg="$2"; shift; done
+turns="$(dirname "$(dirname "$cfg")")/turns"
+printf '%s' '{"text":"","calls":[{"name":"escalate","input":{"note":"served after the yes"}}]}' > "$turns/$stem-001.tmp"
+mv "$turns/$stem-001.tmp" "$turns/$stem-001.resp.json"
+)SH");
+  std::filesystem::permissions(fake, std::filesystem::perms::owner_all);
+  cfg.mcp_launch_command = fake.string();
+  ::setenv("KK_FAKE_OUT", p.path().string().c_str(), 1);
+  const llm::McpQueue queue(p.path() / ".karkas" / "mcp");
+  test::write(p / ".karkas/mcp/client_allowed", std::to_string(core::unix_now() - 60));  // a yes to an earlier command
+  bool early = false;
+  std::thread user([&] {
+    // Past the 3 s a client has to take the turn itself: nothing was started. Then the user says yes.
+    for (int i = 0; i < 100 && queue.waiting().empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    std::this_thread::sleep_for(std::chrono::seconds(5));
+    early = std::filesystem::exists(p / "started");
+    queue.allow_client();
+  });
+  agents::EngineOptions o;
+  o.tests = &tests;
+  auto e = agents::Engine::create(p.path(), cfg, o);
+  auto r = e ? (*e)->task("the ring can be reset") : kk::Result<std::string>(std::unexpected(e.error()));
+  user.join();
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK_FALSE(early);
+  CHECK(core::contains(test::read(p / ".karkas/tickets/T-0001.ksl"), "served after the yes"));
+}
+#endif
+
 TEST_CASE("mcp mode: a run Karkas serves itself leaves a nested run to a session of that run's tier (ADR 0029)") {
   test::TempDir d;
   std::filesystem::create_directories(d.path() / ".karkas" / "runs");

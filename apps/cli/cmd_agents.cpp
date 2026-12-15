@@ -17,6 +17,7 @@
 #include "kk/agents/requests.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/tickets.hpp"
+#include "kk/llm/discover.hpp"
 #include "kk/runner/runner.hpp"
 
 namespace kk::cli {
@@ -42,7 +43,11 @@ std::unique_ptr<agents::Engine> engine(App& app) {
   setup_logging(app, root, false);
   auto cfg = core::load_config(root);
   if (!cfg) die(cfg.error().str());
-  if (cfg->mcp()) {
+  llm::DiscoverOptions found;
+  found.project_root = root;
+  if (cfg->mcp() && !llm::resolve_launch(*cfg, found).empty()) {
+    std::cerr << "· mode mcp: the client of the agents' turns starts by itself ([agents] launch)\n";
+  } else if (cfg->mcp()) {
     // An MCP client that runs this command in its own foreground waits on itself: the agents'
     // turns wait for that very client (free-AI log: `karkas approve` in OpenCode's shell, the
     // architects cancelled after its 60 s timeout, twice).

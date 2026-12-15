@@ -22,7 +22,9 @@ namespace kk::agents {
 
 class RunLauncher {
  public:
-  RunLauncher(std::filesystem::path root, core::Config cfg);
+  // `ask`: no client starts by itself here; one starts once the user allowed it after this launcher was made
+  // (McpQueue::allow_client, docs/adr/0075).
+  RunLauncher(std::filesystem::path root, core::Config cfg, bool ask = false);
   ~RunLauncher();
   RunLauncher(const RunLauncher&) = delete;
   RunLauncher& operator=(const RunLauncher&) = delete;
@@ -81,6 +83,8 @@ class RunLauncher {
   std::filesystem::path root_;
   core::Config cfg_;
   llm::McpQueue queue_;
+  bool ask_ = false;
+  std::int64_t made_at_ = 0;
   std::filesystem::path dir_;   // <project>/.karkas/mcp/launch
   std::filesystem::path work_;  // the sessions' working folder, outside the project
   std::atomic<bool> stop_{false};

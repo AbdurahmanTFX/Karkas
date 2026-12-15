@@ -115,8 +115,8 @@ fs::path RunLauncher::marker(const fs::path& root, const std::string& run) {
   return root / ".karkas" / "mcp" / "launch" / (run + ".served");
 }
 
-RunLauncher::RunLauncher(fs::path root, core::Config cfg)
-    : root_(std::move(root)), cfg_(std::move(cfg)), queue_(root_ / ".karkas" / "mcp"), dir_(root_ / ".karkas" / "mcp" / "launch") {
+RunLauncher::RunLauncher(fs::path root, core::Config cfg, bool ask)
+    : root_(std::move(root)), cfg_(std::move(cfg)), queue_(root_ / ".karkas" / "mcp"), ask_(ask), made_at_(now_s()), dir_(root_ / ".karkas" / "mcp" / "launch") {
   std::error_code ec;
   // A folder outside the project: Claude Code finds no CLAUDE.md and no memory of other sessions there.
   auto tag = fmt::format("{}-{:x}", root_.filename().string(), std::hash<std::string>{}(root_.string()) & 0xffffffU);
@@ -298,7 +298,8 @@ void RunLauncher::watch() {
         paused = 0;
       }
       const std::string own = launch_client(cfg_);
-      for (const auto& t : paused != 0 ? std::vector<llm::McpTurn>{} : queue_.waiting()) {
+      const bool held = paused != 0 || (ask_ && queue_.client_allowed_at() < made_at_);
+      for (const auto& t : held ? std::vector<llm::McpTurn>{} : queue_.waiting()) {
         if (t.taken || now - t.ts < kGraceS) continue;
         // A run meant for another client is left to it (ADR 0056); a custom launcher has no client and serves all.
         if (!t.client.empty() && !own.empty() && t.client != own) continue;

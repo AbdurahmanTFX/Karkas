@@ -160,9 +160,10 @@ struct Config {
   // none works; tier names are hints). "claude" = Claude Code subagents karkas-<tier> (Anthropic tiers only).
   std::string mcp_client = "any";
   int mcp_wait_s = 1800;  // [agents] mcp_wait_s: how long one turn waits for the MCP client
-  // [agents] launch (mode mcp, ADR 0029, ADR 0055): "" = an external MCP client serves turns;
-  // "claude" = headless Claude Code (`claude -p`); "codex" / "gemini" = experimental headless CLI;
-  // "custom" = command built from launch_template ({prompt} {model} {tier} {run} {mcp_config} {project}).
+  // [agents] launch (mode mcp, ADR 0029, ADR 0055, ADR 0075): "auto" = what a project without the line gets
+  // (load_config): Claude Code when it is installed, see llm::resolve_launch; "" (written "off") = an external MCP
+  // client serves turns; "claude" = headless Claude Code (`claude -p`); "codex" / "gemini" = experimental headless
+  // CLI; "custom" = command built from launch_template ({prompt} {model} {tier} {run} {mcp_config} {project}).
   std::string mcp_launch;
   std::string mcp_launch_command = "claude";  // [agents] launch_command
   std::string mcp_launch_template;            // [agents] launch_template (for launch = "custom")

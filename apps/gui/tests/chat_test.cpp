@@ -7,6 +7,7 @@
 #include "chat.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
+#include "kk/llm/mcp_bridge.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -97,7 +98,50 @@ TEST_CASE("chat: a message is the karkas command a user would type (ADR 0019)") 
         std::vector<std::string>{"C-0002", "C-0003"});
 }
 
+TEST_CASE("chat: the words that let a client serve the agents (ADR 0075)") {
+  CHECK(gui::is_serve_request("serve the karkas agents"));
+  CHECK(gui::is_serve_request("  Serve the Karkas agents.\n"));
+  CHECK(gui::is_serve_request("\"serve the karkas agents\""));
+  CHECK_FALSE(gui::is_serve_request("serve the karkas agents in the docs"));
+  CHECK_FALSE(gui::is_serve_request(""));
+}
+
 #ifndef _WIN32
+TEST_CASE("chat: the yes to a client goes out while the command that waits for it runs (ADR 0075)") {
+  test::TempDir d{"chat_serve"};
+  auto root = d.path() / "proj";
+  std::filesystem::create_directories(root / ".karkas");
+  test::write(d / "claude", "#!/bin/sh\n");
+  std::filesystem::permissions(d / "claude", std::filesystem::perms::owner_all);
+  test::write(root / "karkas.toml", "[agents]\nmode = \"mcp\"\nlaunch = \"off\"\nlaunch_command = \"" + (d / "claude").string() + "\"\n");
+  auto cli = fake_cli(d, "while [ ! -f \"$(dirname \"$0\")/proj/.karkas/mcp/client_allowed\" ]; do sleep 0.05; done\necho served\n");
+  const llm::McpQueue queue(root / ".karkas" / "mcp");
+  gui::Chat chat(root, cli, {});
+  CHECK_FALSE(chat.send(ChatMode::Task, gui::kServeRequest));  // nothing waits: said so, and no task is made of it
+  CHECK(of_kind(chat.entries(), ChatEntry::Kind::Info).size() == 1);
+  CHECK(of_kind(chat.entries(), ChatEntry::Kind::User).empty());
+  REQUIRE(chat.send(ChatMode::Task, "add a volume knob"));
+  CHECK_FALSE(chat.send(ChatMode::Task, "another task"));  // one command at a time, as before
+  // A turn of another client is not Claude Code's to answer.
+  llm::McpTurn t;
+  t.id = "A-001";
+  t.run = "A.jsonl";
+  t.role = "orchestrator";
+  t.client = "cursor";
+  t.ts = core::unix_now();
+  REQUIRE(queue.put(t, "{}"));
+  CHECK_FALSE(chat.send(ChatMode::Task, gui::kServeRequest));
+  CHECK(core::contains(of_kind(chat.entries(), ChatEntry::Kind::Error).back().text, "Cursor"));
+  t.client.clear();
+  REQUIRE(queue.put(t, "{}"));
+  CHECK(chat.busy());
+  CHECK(chat.send(ChatMode::Task, gui::kServeRequest));
+  REQUIRE(chat.wait(std::chrono::seconds(10)));
+  auto results = of_kind(chat.entries(), ChatEntry::Kind::Result);
+  REQUIRE(results.size() == 1);
+  CHECK(core::trim(results[0].text) == "served");
+}
+
 TEST_CASE("chat: progress streams in, the result ends the command, the conversation is kept") {
   test::TempDir d{"chat"};
   auto root = d.path() / "proj";

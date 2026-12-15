@@ -756,6 +756,47 @@ TEST_CASE("discover: an MCP tier whose client has no karkas entry for the projec
   CHECK(llm::check_ai_health(mcp, opts).state == llm::AiHealth::State::Ready);
 }
 
+TEST_CASE("discover: which client starts by itself - Claude Code when it is there and no other client is connected (ADR 0075)") {
+  test::TempDir tmp{"launch"};
+  auto proj = tmp.path() / "proj";
+  std::filesystem::create_directories(proj);
+  test::write(proj / "karkas.toml", "[project]\nlang = \"cpp\"\n");
+  bool installed = true;
+  bool served = false;
+  llm::DiscoverOptions opts;
+  opts.project_root = proj;
+  opts.home = tmp.path() / "home";
+  opts.config_home = tmp.path() / "cfg";
+  opts.probe_local = false;
+  opts.find_exe = [&](const std::string& n) { return n == "karkas" || (installed && n == "claude") ? "/usr/local/bin/" + n : std::string(); };
+  opts.get_env = [&](std::string_view n) -> std::optional<std::string> {
+    return served && n == llm::kServedByClient ? std::optional<std::string>("1") : std::nullopt;
+  };
+  core::Config cfg;
+  cfg.agents_mode = "mcp";
+  cfg.mcp_launch = "auto";
+  CHECK(llm::resolve_launch(cfg, opts) == "claude");
+  CHECK(llm::check_ai_health(cfg, opts).state == llm::AiHealth::State::Ready);
+  CHECK(llm::check_ai_health(cfg, opts).summary == "MCP (launch: claude)");
+  served = true;  // started by a client's kk_task: that client serves the turns
+  CHECK(llm::resolve_launch(cfg, opts).empty());
+  served = false;
+  installed = false;
+  CHECK(llm::resolve_launch(cfg, opts).empty());
+  CHECK(llm::check_ai_health(cfg, opts).state == llm::AiHealth::State::McpNoClient);
+  installed = true;
+  // The user works with Cursor in this project: the turns are Cursor's, until Claude Code is chosen or connected too.
+  REQUIRE(llm::connect_mcp_client(proj, "cursor", opts, false));
+  CHECK(llm::resolve_launch(cfg, opts).empty());
+  cfg.mcp_client = "claude";
+  CHECK(llm::resolve_launch(cfg, opts) == "claude");
+  // What the config names is taken as it is.
+  cfg.mcp_launch = "codex";
+  CHECK(llm::resolve_launch(cfg, opts) == "codex");
+  cfg.mcp_launch.clear();
+  CHECK(llm::resolve_launch(cfg, opts).empty());
+}
+
 TEST_CASE("discover: a key pasted as api_key_env is reported and stops its tier, without being repeated (ADR 0057)") {
   core::Config cfg;
   auto r = core::apply_config_text(cfg,

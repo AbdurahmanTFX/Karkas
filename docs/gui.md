@@ -118,7 +118,9 @@ Settings → Connections. One is enough; several can share the work.
   the key, never the key. `export DEEPSEEK_API_KEY=...` before starting Karkas.
 - **Local server**: Ollama or LM Studio, found when it runs.
 - **MCP client**: Claude Code, Cursor, Codex and others on your subscription. Connect registers Karkas in the client;
-  the client then takes the turns of the agents.
+  the client then takes the turns of the agents. Claude Code starts by itself when it is installed (Settings → MCP);
+  with "No" there, let it answer the waiting agents once: the button "Claude Code" over the chat, or the message
+  `serve the karkas agents`, also while the task runs.
 - **Karkas AI**: does the schema work on the Karkas Hub. Optional.
 
 Settings → Who works where: a block beats its level, a level beats the role. The rest takes the default of its role.

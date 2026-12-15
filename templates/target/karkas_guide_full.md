@@ -85,7 +85,9 @@ say so when it starts.
 - `[agents] launch = "claude"`: Karkas serves the turns itself, one headless Claude Code per run
   (`claude -p` on the claude.ai login, the model of the run's tier, only kk_agent_next / kk_agent_act,
   started outside the project); then nobody serves turns: kk_task (or `karkas task` in a terminal)
-  and wait for the end. The sessions' streams and costs are in .karkas/mcp/launch/.
+  and wait for the end. The sessions' streams and costs are in .karkas/mcp/launch/. Without the line a
+  task from karkas-gui or a terminal does the same when Claude Code is installed ("auto"), and the runs
+  of a kk_task of yours are still yours to serve; "off" starts nobody.
 - Commands that run agents (karkas approve, expand, implement, ticket run) wait for their turns to
   be served: never run one in the foreground of your own shell; use kk_implement /
   kk_ticket_run or the background, or the command waits on you while you wait on it.

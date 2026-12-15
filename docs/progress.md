@@ -1183,3 +1183,10 @@
   Windows. Open: T-0004 (quotes in a command for cmd.exe), T-0005 (a pin's tool outside the project).
 - Verified with the Windows tools under wine only: 641 of 646 tests pass. The other five need git
   (3) or python3 (1), which wine did not have, or are about speed (1). A real Windows has not been tried yet.
+
+## ADR 0075 — the MCP client starts by itself (2026-12-16)
+
+- `[agents] launch` is "auto" when no file says otherwise: Claude Code, when installed, takes the waiting turns; "off"
+  turns it off. A `kk_task` of an MCP client stays with that client (T-0003).
+- Where nothing starts by itself, a button over the chat or the words `serve the karkas agents` start it once; the
+  words go out while the waiting command runs (they could not: the chat was busy with that very command).

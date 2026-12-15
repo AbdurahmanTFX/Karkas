@@ -105,5 +105,6 @@ cache_read     = 0.1
 # [agents]
 # mode   = "mcp"
 # client = "any"       # "any" (any MCP client) | "claude" (Claude Code subagents per tier)
-# launch = "claude"    # optional headless auto-launcher: "claude" | "codex" | "gemini" | "custom"
+# launch = "auto"      # who starts by itself for a waiting turn: "auto" (Claude Code when it is installed) | "off" |
+#                      # "claude" | "codex" | "gemini" | "custom"
 # launch_budget_usd = 2

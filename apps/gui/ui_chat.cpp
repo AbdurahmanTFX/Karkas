@@ -743,7 +743,9 @@ void Ui::chat_box(const Model* m, ImVec2 a, float w, float h, bool inside_editor
   }
   ImGui::SetCursorScreenPos(ImVec2(b.x - edge - row, y));
   bool send = false;
-  if (busy) {
+  // The yes to a client for the agents that wait goes out while a command runs: that command is what waits (ADR 0075).
+  const bool serve = is_serve_request(chat_field_.text());
+  if (busy && !serve) {
     // Send is Stop while a command runs, and ends it at once when it does not listen.
     const auto stopping = chat_->stopping_for();
     const bool kill = stopping && *stopping > kKillAfterS;
@@ -761,7 +763,7 @@ void Ui::chat_box(const Model* m, ImVec2 a, float w, float h, bool inside_editor
     send = ui::round_button("send", Icon::ArrowUp, row, empty ? theme::kCardHead : theme::kAccent, empty ? theme::kTextFaint : IM_COL32_WHITE, tr("Send"));
     ImGui::EndDisabled();
   }
-  if ((send || (enter && !chosen)) && !busy && !empty) {
+  if ((send || (enter && !chosen)) && (!busy || serve) && !empty) {
     const ChatMode mode = idea ? ChatMode::Idea : chat_mode_ == 1 ? ChatMode::Bug : ChatMode::Task;
     if (chat_->send(mode, chat_field_.text(), chat_scope_)) chat_field_.set("");
     chat_focus_ = true;
@@ -879,21 +881,30 @@ float Ui::chat_waiting(float x, float y, float col, bool draw) {
   for (const auto& t : waiting) {
     if (!t.taken) oldest = std::min(oldest, t.ts);
   }
-  const bool nobody = core::unix_now() - oldest >= 3;
+  // A client that starts by itself (ADR 0075) needs a moment; where none does, the user lets it or tells theirs.
+  const bool by_itself = !launch_now_.empty();
+  const bool nobody = core::unix_now() - oldest >= (by_itself ? 30 : 3);
   auto* dl = ImGui::GetWindowDrawList();
   dl->AddRectFilled(ImVec2(x, y), ImVec2(x + col, y + h), ImGui::GetColorU32(theme::col(theme::kYellow, 0.09f)), 8.0f);
-  const std::string say = "serve the karkas agents";
+  const std::string say = kServeRequest;
+  const bool start = nobody && !by_itself && claude_here_;
+  const float start_w = start ? ui::icon_button_width(Icon::Play, "Claude Code") + fs * 0.4f : 0;
   std::string text = fmt::format(fmt::runtime(tr("Waiting for the MCP client: {}")), waiting.size());
-  if (nobody) text += ". " + fmt::format(fmt::runtime(tr("Tell it: {}")), say);
+  const std::string hint = fmt::format(fmt::runtime(tr("Tell it: {}")), say);
+  if (nobody && !start) text += ". " + hint;  // next to the button there is no room for it: it is in the tooltip
   text = with_icon(Icon::Clock, text);
-  const float room = col - fs * 1.4f - (nobody ? ui::icon_button_width(Icon::Copy, "") + fs * 0.6f : 0);
+  const float room = col - fs * 1.4f - start_w - (nobody ? ui::icon_button_width(Icon::Copy, "") + fs * 0.6f : 0);
   dl->AddText(ImVec2(x + fs * 0.7f, y + (h - fs) * 0.5f), ImGui::GetColorU32(theme::col(theme::kYellow)), ui::ellipsize(text, room).c_str());
   ImGui::SetCursorScreenPos(ImVec2(x, y));
   ImGui::Dummy(ImVec2(room, h));
-  ImGui::SetItemTooltip("%s", (waiting.front().role + " " + waiting.front().block).c_str());
+  ImGui::SetItemTooltip("%s", (waiting.front().role + " " + waiting.front().block + (nobody ? "\n" + hint : "")).c_str());
   if (nobody) {
     ImGui::SetCursorScreenPos(ImVec2(x + col - fs * 0.6f - ui::icon_button_width(Icon::Copy, ""), y + (h - fs - 8) * 0.5f));
     ui::copy_button("copy_serve", say);
+  }
+  if (start) {
+    ImGui::SetCursorScreenPos(ImVec2(x + col - fs * 0.6f - ui::icon_button_width(Icon::Copy, "") - start_w, y + (h - fs - 8) * 0.5f));
+    if (ui::icon_button("start_client", Icon::Play, tr("Let it answer these agents"), false, "Claude Code")) (void)chat_->serve_agents();
   }
   return h + 6;
 }

@@ -13,6 +13,7 @@
 
 #include "i18n.hpp"
 #include "kk/code/init.hpp"
+#include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
 #include "kk/llm/discover.hpp"
 #include "kk/llm/http.hpp"
@@ -65,6 +66,10 @@ void Ui::reload_models() {
   } else {
     cfg_error_ = c.error().str();
   }
+  llm::DiscoverOptions d;
+  d.project_root = root_;
+  launch_now_ = cfg_.has_mcp_tier() ? llm::resolve_launch(cfg_, d) : std::string();
+  claude_here_ = core::is_executable(core::find_in_path(cfg_.mcp_launch_command.empty() ? "claude" : cfg_.mcp_launch_command));
 }
 
 Ui::AiStatus Ui::ai_status() const {
@@ -224,8 +229,9 @@ void Ui::set_mcp_client(const std::string& client) {
 
 void Ui::set_mcp_launch(const std::string& launch, const std::string& tmpl) {
   if (root_.empty()) return;
+  // "auto" is what a project without the line does (ADR 0075); "no" is a choice and is written down.
   auto r = core::write_config_value(root_, "agents", "launch",
-                                    launch.empty() ? std::nullopt : std::optional<std::string>(launch));
+                                    launch == "auto" ? std::nullopt : std::optional<std::string>(launch.empty() ? "off" : launch));
   if (r && launch == "custom") {
     r = core::write_config_value(root_, "agents", "launch_template",
                                  tmpl.empty() ? std::nullopt : std::optional<std::string>(tmpl));

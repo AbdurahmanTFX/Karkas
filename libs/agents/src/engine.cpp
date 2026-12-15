@@ -33,6 +33,7 @@
 #include "kk/core/text.hpp"
 #include "kk/core/validate.hpp"
 #include "kk/index/state.hpp"
+#include "kk/llm/discover.hpp"
 #include "kk/llm/mcp_bridge.hpp"
 #include "kk/llm/provider.hpp"
 #include "kk/templates.hpp"
@@ -1802,9 +1803,16 @@ Engine::Engine(fs::path root, core::Config cfg, EngineOptions opts) : root_(core
       return llm::make_provider(*t, cfg_, *impl_->http);
     };
   }
-  // Karkas serves its agents' turns itself, without a client session (ADR 0029, ADR 0055).
-  if (cfg_.has_mcp_tier() && !cfg_.mcp_launch.empty() && !m.opts.providers) {
-    m.launcher = std::make_unique<RunLauncher>(root_, cfg_);
+  // Karkas serves its agents' turns itself, without a client session (ADR 0029, ADR 0055). Where no client starts by
+  // itself, Claude Code starts once the user allows it for the turns that wait (ADR 0075).
+  if (cfg_.has_mcp_tier() && !m.opts.providers) {
+    llm::DiscoverOptions d;
+    d.project_root = root_;
+    auto cfg = cfg_;
+    cfg.mcp_launch = llm::resolve_launch(cfg_, d);
+    const bool ask = cfg.mcp_launch.empty();
+    if (ask) cfg.mcp_launch = "claude";
+    m.launcher = std::make_unique<RunLauncher>(root_, std::move(cfg), ask);
     m.launcher->start();
   }
 }

@@ -30,6 +30,7 @@
 #include "kk/core/text.hpp"
 #include "kk/index/index.hpp"
 #include "kk/core/tickets.hpp"
+#include "kk/core/platform.hpp"
 #include "kk/llm/discover.hpp"
 #include "kk/mcp/server.hpp"
 #include "kk/templates.hpp"
@@ -147,6 +148,8 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   cmd->callback([&app] {
     auto root = app.root();
     setup_logging(app, root, true);
+    // The engines this server starts have a client that serves their turns: this one (ADR 0075).
+    core::set_env(llm::kServedByClient, "1");
     auto idx = open_index(root);
     mcp::ServerOptions o;
     o.version = KARKAS_VERSION;
@@ -244,7 +247,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     };
     auto next_steps = [root, mode_of, turns](const std::string& id) {
       auto cfg = core::load_config(root);
-      if (cfg && !cfg->mcp_launch.empty() && (cfg->mcp() || !mcp_tiers_used(*cfg).empty())) {
+      if (cfg && !cfg->mcp_launch.empty() && cfg->mcp_launch != "auto" && (cfg->mcp() || !mcp_tiers_used(*cfg).empty())) {
         return fmt::format("Karkas serves its agents' turns itself ([agents] launch = \"{}\"), so do not serve them. "
                            "Wait for the end with kk_agent_next(list=true, wait_s=300) until {} has ended, then report its result.",
                            cfg->mcp_launch, id);

@@ -421,6 +421,26 @@ escalate = ["cheap", "medium", "strong"]
   CHECK(contains(*text, "[mcp.levels]\n2 = \"cheap\""));
 }
 
+TEST_CASE("config: the client of the agents' turns starts by itself unless a file says otherwise (ADR 0075)") {
+  kk::test::TempDir d{"launch_default"};
+  setenv("XDG_CONFIG_HOME", (d.path() / "user").string().c_str(), 1);
+  auto with = [&](const std::string& line) {
+    kk::test::write(d / "karkas.toml", "[agents]\nmode = \"mcp\"\n" + line);
+    auto c = load_config(d.path());
+    REQUIRE(c);
+    return c->mcp_launch;
+  };
+  CHECK(with("") == "auto");
+  CHECK(with("launch = \"off\"\n").empty());
+  CHECK(with("launch = \"\"\n").empty());  // how the choice "no" was written before
+  CHECK(with("launch = \"claude\"\n") == "claude");
+  // The user's own file counts for every project.
+  kk::test::write(d / "user/karkas/config.toml", "[agents]\nlaunch = \"off\"\n");
+  CHECK(with("").empty());
+  CHECK(with("launch = \"auto\"\n") == "auto");
+  unsetenv("XDG_CONFIG_HOME");
+}
+
 TEST_CASE("config: [agents] client and generalized launch modes (ADR 0055)") {
   Config c;
   CHECK(c.mcp_client == "any");

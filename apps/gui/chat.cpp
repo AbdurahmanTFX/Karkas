@@ -17,9 +17,14 @@
 #include <regex>
 #include <set>
 
+#include <fmt/format.h>
+
+#include "kk/core/config.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
+#include "kk/llm/discover.hpp"
+#include "kk/llm/mcp_bridge.hpp"
 
 #ifdef _WIN32
 #include "kk/core/win_process.hpp"
@@ -297,7 +302,41 @@ void Chat::clear() {
   ++serial_;
 }
 
+bool is_serve_request(std::string_view text) {
+  auto words = core::trim(text);
+  while (!words.empty() && std::string_view(".!\"'`").find(words.back()) != std::string_view::npos) words.remove_suffix(1);
+  while (!words.empty() && std::string_view("\"'`").find(words.front()) != std::string_view::npos) words.remove_prefix(1);
+  return core::to_lower(words) == kServeRequest;
+}
+
+bool Chat::serve_agents() {
+  const llm::McpQueue queue(root_ / ".karkas" / "mcp");
+  const auto cfg = core::load_config(root_);
+  const std::string command = cfg && !cfg->mcp_launch_command.empty() ? cfg->mcp_launch_command : "claude";
+  const auto turns = queue.waiting();
+  const bool ours = std::any_of(turns.begin(), turns.end(), [](const llm::McpTurn& t) { return t.client.empty() || t.client == "claude"; });
+  ChatEntry e{ChatEntry::Kind::Info, "", "", current_ticket(), 0};
+  bool ok = false;
+  if (!turns.empty() && !ours) {
+    e.kind = ChatEntry::Kind::Error;
+    e.text = fmt::format("the agents wait for {}: tell it there: {}", llm::mcp_client_name(turns.front().client), kServeRequest);
+  } else if (turns.empty() && !busy()) {
+    e.text = "no agent waits for an answer now";
+  } else if (auto found = core::find_in_path(command); !core::is_executable(found)) {
+    e.kind = ChatEntry::Kind::Error;
+    e.text = fmt::format("{} is not installed here: install Claude Code, or connect another client in the settings", command);
+  } else {
+    queue.allow_client();
+    e.text = "Claude Code starts and answers the waiting agents";
+    ok = true;
+  }
+  add(std::move(e));
+  if (wake_) wake_();
+  return ok;
+}
+
 bool Chat::send(ChatMode mode, const std::string& text, const ChatScope& scope) {
+  if (is_serve_request(text)) return serve_agents();
   std::string error;
   auto args = chat_command(mode, text, &error, scope, notes_);
   std::unique_lock lk(mu_);

@@ -16,6 +16,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -53,6 +54,11 @@ struct NamedAgent {
 };
 NamedAgent named_agent(const std::string& text);
 
+// "serve the karkas agents": what an MCP client is told so that it answers the agents. Written in this chat it is the
+// user's yes to a client started for them (Chat::serve_agents), never a task.
+inline constexpr const char* kServeRequest = "serve the karkas agents";
+bool is_serve_request(std::string_view text);
+
 // What "/" offers while its first word is typed: the agents, then commands that are used by hand.
 struct SlashItem {
   std::string word;   // without the slash
@@ -87,6 +93,10 @@ class Chat {
 
   // Runs the command of a message; false (with an Error entry) when busy or it cannot start.
   bool send(ChatMode mode, const std::string& text, const ChatScope& scope = {});
+  // The user's yes to Claude Code answering the agents that wait for an MCP client, where none starts by itself
+  // (docs/adr/0075): also while a command runs, since that command is what waits. False (with an Error or Info entry)
+  // when there is nobody to start or nothing waits. send() does it for a message that is_serve_request().
+  bool serve_agents();
   // A notes project: messages go to the notes assistant (docs/adr/0039).
   void set_notes(bool on) { notes_ = on; }
   void stop();  // SIGINT: like Ctrl+C in a terminal

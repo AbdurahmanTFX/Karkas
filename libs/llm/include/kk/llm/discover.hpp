@@ -190,6 +190,14 @@ struct AiHealth {
 
 AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts = {});
 
+// The client Karkas starts by itself for the waiting turns of its agents ([agents] launch, docs/adr/0075): what the
+// config names; for "auto" Claude Code when it is installed. "" = none is started: the user wrote "off", no Claude Code
+// is there, this process was started by an MCP client (kServedByClient in its environment: that client serves the
+// turns), or a client other than Claude Code is connected to the project and Claude Code is not.
+std::string resolve_launch(const core::Config& cfg, const DiscoverOptions& opts = {});
+// The variable `karkas mcp` sets for the engines it starts.
+inline constexpr const char* kServedByClient = "KARKAS_SERVED_BY_CLIENT";
+
 // Serializes discovery + optional project status to pretty JSON (for `karkas ai --json`).
 std::string discovery_to_json(const DiscoveryResult& res, const std::filesystem::path& project_root = {},
                               const core::Config* cfg = nullptr, const AiHealth* health = nullptr);

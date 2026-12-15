@@ -536,6 +536,8 @@ class Ui {
   bool ai_failed_ = false;
   std::string ai_next_step_;
   char mcp_launch_tmpl_buf_[256] = {};
+  std::string launch_now_;    // the client that starts by itself here ("" = none): llm::resolve_launch, ADR 0075
+  bool claude_here_ = false;  // Claude Code is installed
   bool side_visible_ = true;
   std::string filter_;       // of the tree
   std::string tree_scope_;   // the level the tree was opened to

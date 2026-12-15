@@ -1217,6 +1217,21 @@ kk::Result<McpConnectResult> connect_mcp_client(const fs::path& project_root, st
   return out;
 }
 
+std::string resolve_launch(const core::Config& cfg, const DiscoverOptions& opts) {
+  if (cfg.mcp_launch != "auto") return cfg.mcp_launch;
+  if (env_get(opts, kServedByClient)) return {};
+  if (exe_find(opts, cfg.mcp_launch_command.empty() ? "claude" : cfg.mcp_launch_command).empty()) return {};
+  if (!cfg.mcp_claude_only() && !opts.project_root.empty()) {
+    bool claude = false;
+    bool other = false;
+    for (const auto& c : discover_clients(opts)) {
+      if (c.connected) (c.id == "claude" ? claude : other) = true;
+    }
+    if (other && !claude) return {};  // the user works with that client: it serves the turns
+  }
+  return "claude";
+}
+
 AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
   AiHealth h;
   // Mode mcp with client "any": any MCP client answers every turn, the tiers are only hints (ADR 0055).
@@ -1367,18 +1382,19 @@ AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
     }
   }
 
+  const std::string launch = cfg.mcp() ? resolve_launch(cfg, opts) : std::string();
   if (cfg.mcp()) {
-    if (cfg.mcp_launch == "custom") {
+    if (launch == "custom") {
       if (core::trim(cfg.mcp_launch_template).empty()) {
         issues.push_back({AiHealth::State::McpNoClient, "[agents] launch = \"custom\" needs [agents] launch_template"});
       }
-    } else if (!cfg.mcp_launch.empty()) {
-      std::string cmd = (cfg.mcp_launch_command.empty() || (cfg.mcp_launch != "claude" && cfg.mcp_launch_command == "claude"))
-                            ? cfg.mcp_launch
+    } else if (!launch.empty()) {
+      std::string cmd = (cfg.mcp_launch_command.empty() || (launch != "claude" && cfg.mcp_launch_command == "claude"))
+                            ? launch
                             : cfg.mcp_launch_command;
       if (exe_find(opts, cmd).empty()) {
         issues.push_back({AiHealth::State::McpNoClient,
-                          fmt::format("[agents] launch = \"{}\" needs '{}' on PATH", cfg.mcp_launch, cmd)});
+                          fmt::format("[agents] launch = \"{}\" needs '{}' on PATH", launch, cmd)});
       }
     } else if (!opts.project_root.empty()) {
       // Every turn waits for a client: at least one must have karkas registered for this project.
@@ -1427,10 +1443,10 @@ AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
   }
   h.state = AiHealth::State::Ready;
   if (cfg.mcp()) {
-    h.summary = cfg.mcp_launch == "custom" ? "MCP (custom launcher)"
-                : !cfg.mcp_launch.empty()  ? fmt::format("MCP (launch: {})", cfg.mcp_launch)
-                : cfg.mcp_claude_only()    ? "MCP (Claude Code)"
-                                           : "MCP";
+    h.summary = launch == "custom"      ? "MCP (custom launcher)"
+                : !launch.empty()       ? fmt::format("MCP (launch: {})", launch)
+                : cfg.mcp_claude_only() ? "MCP (Claude Code)"
+                                        : "MCP";
   } else {
     h.summary = uses_mcp_tier && uses_api_tier ? "API + MCP" : uses_mcp_tier ? "MCP" : "API";
   }

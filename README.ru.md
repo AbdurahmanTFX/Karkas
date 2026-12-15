@@ -265,7 +265,7 @@ nlohmann/json, doctest…) берутся из системы или скачи�
 
 ```sh
 cmake --preset dev && cmake --build --preset dev     # отладочная сборка с тестами
-ctest --preset dev                                   # 653 теста
+ctest --preset dev                                   # 658 тестов
 cmake --preset headless && cmake --build --preset headless     # без GUI
 cmake --workflow --preset package-linux              # пакеты: build/package-linux/packages
 cmake --workflow --preset package-windows            # пакеты Windows, кросс-компилятор MinGW-w64

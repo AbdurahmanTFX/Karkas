@@ -251,7 +251,7 @@ void Ui::settings_ai(const Model* m) {
   // One line: is it ready, else what is missing. The last thing done here is said in the same place.
   const bool ready = ai_health_.state == llm::AiHealth::State::Ready;
   const bool said = !ai_msg_.empty();
-  std::string line = ai_scanning_ ? std::string(tr("Searching...")) : said ? ai_msg_ : health_text(ai_health_, !cfg_.mcp_launch.empty());
+  std::string line = ai_scanning_ ? std::string(tr("Searching...")) : said ? ai_msg_ : health_text(ai_health_, !launch_now_.empty());
   if (said && !ai_scanning_ && !ai_next_step_.empty()) line += "\n" + ai_next_step_;
   const ImU32 color = ai_scanning_ ? theme::kTextMuted : said ? (ai_failed_ ? theme::kRed : theme::kGreen) : ready ? theme::kGreen : theme::kOrange;
   ImGui::PushTextWrapPos(0);
@@ -551,15 +551,16 @@ void Ui::settings_ai_mcp() {
     ui::row({.name = tr("Claude of the same strength as the chosen AIs"), .control = ui::icon_button_width(Icon::Sliders, tr("Set"))});
     if (ui::icon_button("fit_mcp", Icon::Sliders, nullptr, false, tr("Set"))) fit_mcp_models();
   }
-  const char* modes[] = {"", "claude", "codex", "gemini", "custom"};
-  const char* labels[] = {tr("No"), "Claude Code", tr("Codex (experimental)"), tr("Gemini (experimental)"), tr("Own command")};
-  int cur = 0;
-  for (int i = 0; i < 5; ++i) {
+  const std::string yes = launch_now_ == "claude" ? fmt::format("{}: Claude Code", tr("Yes")) : claude_here_ ? std::string(tr("Yes, when no other client is connected")) : std::string(tr("Yes, when Claude Code is installed"));
+  const std::array<const char*, 6> modes = {"auto", "", "claude", "codex", "gemini", "custom"};
+  const std::array<const char*, 6> labels = {yes.c_str(), tr("No"), "Claude Code", tr("Codex (experimental)"), tr("Gemini (experimental)"), tr("Own command")};
+  std::size_t cur = 0;
+  for (std::size_t i = 0; i < modes.size(); ++i) {
     if (cfg_.mcp_launch == modes[i]) cur = i;
   }
   ImGui::SetNextItemWidth(ui::row({.name = tr("Start the client by itself"), .control = ImGui::GetFontSize() * 16}));
   if (ImGui::BeginCombo("##mcp_launch", labels[cur])) {
-    for (int i = 0; i < 5; ++i) {
+    for (std::size_t i = 0; i < modes.size(); ++i) {
       if (ImGui::Selectable(labels[i], cur == i)) set_mcp_launch(modes[i], mcp_launch_tmpl_buf_);
     }
     ImGui::EndCombo();
