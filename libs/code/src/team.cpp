@@ -228,7 +228,9 @@ kk::Result<Verdict> verify_bundle(const fs::path& root, const fs::path& bundle, 
   for (const auto& line : core::split(*diff, '\n')) {
     auto tab = line.find('\t');
     if (tab == std::string::npos || line.empty()) continue;
-    if (line.substr(tab + 1) == ".karkas/workspace.ksl") continue;  // the manifest is the organizer's to write
+    // The manifest is the organizer's to write; a member's own team.ksl (nested delegation, docs/adr/0069) is
+    // their business and never changes the organizer's.
+    if (line.substr(tab + 1) == ".karkas/workspace.ksl" || line.substr(tab + 1) == "team.ksl") continue;
     v.changed.emplace_back(line[0], line.substr(tab + 1));
   }
   // What the member may change, by the project as it is now.
@@ -302,7 +304,8 @@ kk::Result<Verdict> verify_bundle(const fs::path& root, const fs::path& bundle, 
     }
   }
   if (auto s = core::load_schema(tree)) {
-    for (const auto& i : core::check_schema(*s)) v.errors += i.severity == 'E' ? 1 : 0;
+    // In a workspace (a member who gives work on) only their own blocks count.
+    for (const auto& i : core::workspace_issues(tree, *s, core::check_schema(*s))) v.errors += i.severity == 'E' ? 1 : 0;
     for (const auto& b : bounds) {
       if (core::boundary_hash(*s, b.exported) != b.hash) {
         v.violations.push_back(fmt::format("the boundary of {} changed: a change of its ports, inv or api needs an approved @change first", b.root));

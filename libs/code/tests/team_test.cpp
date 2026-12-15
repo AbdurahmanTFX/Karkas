@@ -120,3 +120,72 @@ TEST_CASE("team: a workspace goes out, the member's work comes back to integrati
   CHECK(core::contains(json, "the boundary of dsp changed"));
   CHECK_FALSE(code::accept_bundle(root, *v, scratch.path()));
 }
+
+TEST_CASE("team: a member gives part of their blocks on, and the work climbs back to the organizer (ADR 0069)") {
+  test::FixtureCopy p{"wavkit"};
+  test::TempDir out{"team_nested"};
+  const fs::path root = p.path();
+  auto schema = core::load_schema(root);
+  REQUIRE(schema);
+  core::Team t;
+  t.project = "wavkit";
+  t.members = {{"alice", "owner"}};
+  REQUIRE(core::assign_block(t, *schema, "dsp", "alice"));
+  REQUIRE(core::save_team(root, t));
+  git(root, {"init", "-q"});
+  git(root, {"add", "-A"});
+  git(root, {"commit", "-q", "-m", "start"});
+  const fs::path alice = out.path() / "alice";
+  REQUIRE(code::export_workspace(root, "alice", alice));
+
+  // Alice, in her workspace: bob gets dsp.echo; mix is not hers to give.
+  CHECK_FALSE(core::nested_assign_problem(alice, "mix").empty());
+  CHECK(core::nested_assign_problem(alice, "dsp.echo").empty());
+  auto ws_schema = core::load_schema(alice);
+  REQUIRE(ws_schema);
+  core::Team sub;
+  sub.project = "wavkit";
+  sub.organizer = "alice";
+  sub.members = {{"bob", "owner"}};
+  REQUIRE(core::assign_block(sub, *ws_schema, "dsp.echo", "bob"));
+  REQUIRE(core::save_team(alice, sub));
+  git(alice, {"add", "-A"}, "alice");
+  git(alice, {"commit", "-q", "-m", "bob gets dsp.echo"}, "alice");
+  const fs::path bob = out.path() / "bob";
+  auto be = code::export_workspace(alice, "bob", bob);
+  REQUIRE_MESSAGE(be, (be ? "" : be.error().str()));
+  CHECK(fs::exists(bob / "blocks/dsp/echo/impl"));
+  CHECK_FALSE(fs::exists(bob / "blocks/dsp/gain/impl"));  // alice's other blocks are not bob's
+
+  // Bob's work goes to alice ...
+  append(bob / "blocks/dsp/echo/impl/echo.cpp", "// from bob\n");
+  git(bob, {"commit", "-q", "-a", "-m", "echo: smoother"}, "bob");
+  auto bb = code::submit_workspace(bob, out.path() / "bob.kkbundle");
+  REQUIRE(bb);
+  {
+    test::TempDir scratch{"nested_verify_bob"};
+    auto v = code::verify_bundle(alice, bb->first, scratch.path());
+    REQUIRE_MESSAGE(v, (v ? "" : v.error().str()));
+    CHECK_MESSAGE(v->ok(), code::verdict_text(*v));  // the checks count alice's blocks only
+    REQUIRE(code::accept_bundle(alice, *v, scratch.path()));
+  }
+  git(alice, {"merge", "-q", "--no-edit", "integration"}, "alice");
+  // ... and alice's (with bob's inside) to the organizer; her team.ksl stays hers.
+  auto ab = code::submit_workspace(alice, out.path() / "alice.kkbundle");
+  REQUIRE(ab);
+  test::TempDir scratch{"nested_verify_alice"};
+  auto v = code::verify_bundle(root, ab->first, scratch.path());
+  REQUIRE(v);
+  CHECK_MESSAGE(v->ok(), code::verdict_text(*v));
+  bool echo = false;
+  for (const auto& [op, path] : v->changed) {
+    CHECK(path != "team.ksl");
+    echo = echo || path == "blocks/dsp/echo/impl/echo.cpp";
+  }
+  CHECK(echo);
+  REQUIRE(code::accept_bundle(root, *v, scratch.path()));
+  CHECK(core::contains(git(root, {"show", "integration:blocks/dsp/echo/impl/echo.cpp"}), "// from bob"));
+  const auto org_team = git(root, {"show", "integration:team.ksl"});
+  CHECK(core::contains(org_team, "dsp alice"));  // the organizer's own team.ksl, not alice's
+  CHECK_FALSE(core::contains(org_team, "bob"));
+}

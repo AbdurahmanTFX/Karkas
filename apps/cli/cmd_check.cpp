@@ -49,19 +49,8 @@ std::vector<core::Issue> current_issues(const fs::path& root, const core::Schema
   } else if (!team) {
     issues.push_back(core::Issue{"E13", 'E', "", team.error().message, team.error().loc});
   }
-  // A member's workspace (docs/adr/0065): only the member's blocks are theirs to fix; the neighbours there
-  // are cards and api without the rest of the project.
-  if (auto ws = core::load_workspace(root); ws && ws->has_value()) {
-    const auto& w = **ws;
-    std::vector<std::string> dirs;
-    for (const auto& o : w.own) {
-      if (const auto* b = schema.find(o)) dirs.push_back(b->dir);
-    }
-    std::erase_if(issues, [&](const core::Issue& i) {
-      if (!i.block.empty()) return !w.owns(i.block);
-      return std::none_of(dirs.begin(), dirs.end(), [&](const std::string& d) { return !d.empty() && i.loc.file.starts_with(d + "/"); });
-    });
-  }
+  // A member's workspace (docs/adr/0065): only the member's blocks are theirs to fix.
+  issues = core::workspace_issues(root, schema, std::move(issues));
   return issues;
 }
 

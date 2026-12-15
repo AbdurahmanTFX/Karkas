@@ -110,6 +110,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   assign->add_option("block", block, "a leaf or a group")->required();
   assign->add_option("member", member, "the member")->required();
   assign->callback([&app] {
+    if (auto why = core::nested_assign_problem(app.root(), block); !why.empty()) die(why);
     auto schema = schema_of(app.root());
     auto t = team_of(app.root());
     if (auto r = core::assign_block(t, schema, block, member); !r) die(r.error().message);

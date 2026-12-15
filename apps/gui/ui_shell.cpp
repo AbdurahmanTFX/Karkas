@@ -2391,7 +2391,12 @@ void Ui::inspector_team_block(const std::string& block) {
       }
       ImGui::SameLine();
       if (ImGui::SmallButton(tr("Assign"))) {
-        auto r = core::assign_block(t, *schema, block, owners[static_cast<std::size_t>(team_pick_)]);
+        kk::VoidResult r;
+        if (auto why = core::nested_assign_problem(root_, block); !why.empty()) {
+          r = std::unexpected(kk::Error{"E13", why, {}});
+        } else {
+          r = core::assign_block(t, *schema, block, owners[static_cast<std::size_t>(team_pick_)]);
+        }
         if (r) r = core::save_team(root_, t);
         team_msg_ = r ? std::string() : r.error().message;
         ++remarks_version_;

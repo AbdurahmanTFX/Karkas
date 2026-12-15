@@ -100,4 +100,12 @@ std::string write_workspace(const Workspace& w);
 // nullopt: not a workspace (a full project).
 Result<std::optional<Workspace>> load_workspace(const std::filesystem::path& root);
 
+// In a workspace only the member's blocks are theirs to fix: the issues of the other blocks there (cards and
+// api without the rest of the project) are dropped; a full project keeps them all.
+std::vector<Issue> workspace_issues(const std::filesystem::path& root, const Schema& schema, std::vector<Issue> issues);
+
+// Nested delegation (docs/adr/0069): in a member's workspace the member is the organizer of their own blocks
+// and may give parts of them on; "" when `block` may be assigned here, else why not.
+std::string nested_assign_problem(const std::filesystem::path& root, std::string_view block);
+
 }  // namespace kk::core

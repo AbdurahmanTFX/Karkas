@@ -339,4 +339,26 @@ Result<std::optional<Workspace>> load_workspace(const fs::path& root) {
   return std::optional<Workspace>(std::move(*w));
 }
 
+std::vector<Issue> workspace_issues(const fs::path& root, const Schema& schema, std::vector<Issue> issues) {
+  auto ws = load_workspace(root);
+  if (!ws || !ws->has_value()) return issues;
+  const auto& w = **ws;
+  std::vector<std::string> dirs;
+  for (const auto& o : w.own) {
+    if (const auto* b = schema.find(o)) dirs.push_back(b->dir);
+  }
+  std::erase_if(issues, [&](const Issue& i) {
+    if (!i.block.empty()) return !w.owns(i.block);
+    return std::none_of(dirs.begin(), dirs.end(), [&](const std::string& d) { return !d.empty() && i.loc.file.starts_with(d + "/"); });
+  });
+  return issues;
+}
+
+std::string nested_assign_problem(const fs::path& root, std::string_view block) {
+  auto ws = load_workspace(root);
+  if (!ws || !ws->has_value()) return {};  // the organizer's project: the team.ksl rules alone
+  if (!(*ws)->owns(block)) return fmt::format("{} is not one of your blocks: in a workspace you give on only your own blocks", block);
+  return {};
+}
+
 }  // namespace kk::core
