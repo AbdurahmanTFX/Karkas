@@ -24,12 +24,12 @@ namespace kk::gui {
 // Idea: the first message of a project without blocks, for the architect (karkas design).
 enum class ChatMode { Task, Bug, Idea };
 
-// What a message is about (docs/adr/0034): the whole project (the orchestrator decides where),
-// one block (the request stays inside it), or one ticket (the message is added to it).
+// What a message is about (docs/adr/0034): the whole project (the orchestrator decides where), one block or
+// several (the request stays inside them, docs/adr/0072), or one ticket (the message is added to it).
 struct ChatScope {
   enum class Kind { Project, Block, Ticket };
   Kind kind = Kind::Project;
-  std::string id;  // block id or ticket id
+  std::string id;  // block ids separated by ", ", or the ticket id
   [[nodiscard]] std::string str() const;  // "" | "block <id>" | "ticket <id>" (kept with the message)
   bool operator==(const ChatScope&) const = default;
 };
@@ -42,10 +42,28 @@ struct ChatEntry {
   std::string ticket;  // the ticket the command worked on (when known)
   std::int64_t ts = 0;
   std::string scope;   // user messages: ChatScope::str() of the message
+  std::string agent;   // user messages: the agent named with /worker, /tester, /architect ("" = none)
 };
 
+// "/tester cover the overrun": the agent a message names and what it is asked (docs/adr/0072); `agent` is empty when
+// it names none. The words work in Russian too.
+struct NamedAgent {
+  std::string agent;  // worker | tester | architect
+  std::string text;
+};
+NamedAgent named_agent(const std::string& text);
+
+// What "/" offers while its first word is typed: the agents, then commands that are used by hand.
+struct SlashItem {
+  std::string word;   // without the slash
+  std::string about;  // English; the window translates it
+  bool agent = false;
+};
+std::vector<SlashItem> slash_items(const std::string& text, bool notes = false);
+
 // The karkas arguments of a message: Task → task "<text>", Bug → debug "<text>" (with
-// `--block <id>` for a block scope); Idea → design "<text>"; a ticket scope → ticket run <id> --note "<text>";
+// `--block <ids>` for a block scope); Idea → design "<text>"; a ticket scope → ticket run <id> --note "<text>";
+// "/tester <text>" → the same with `--agent tester`;
 // "/<command> args..." → that agent command whatever the scope (quotes keep spaces). Empty
 // with `error` set for an empty message or a command the chat does not run.
 // In a notes project (`notes`, docs/adr/0039) a message is a request to the notes assistant:

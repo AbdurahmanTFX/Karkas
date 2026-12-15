@@ -52,6 +52,32 @@ TEST_CASE("chat: a message in block or ticket mode stays inside its block or goe
   CHECK(gui::ChatScope{}.str().empty());
 }
 
+TEST_CASE("chat: several selected blocks and an agent called by name (ADR 0072)") {
+  std::string err;
+  using Args = std::vector<std::string>;
+  gui::ChatScope blocks{gui::ChatScope::Kind::Block, "stream.ring, dsp"};
+  gui::ChatScope ticket{gui::ChatScope::Kind::Ticket, "T-0003"};
+  CHECK(gui::chat_command(ChatMode::Task, "add reset", &err, blocks) == Args{"task", "--block", "stream.ring, dsp", "add reset"});
+  CHECK(gui::chat_command(ChatMode::Task, "/tester cover the \"overrun\"", &err, blocks) ==
+        Args{"task", "--agent", "tester", "--block", "stream.ring, dsp", "cover the \"overrun\""});
+  CHECK(gui::chat_command(ChatMode::Bug, "/worker drops frames", &err) == Args{"debug", "--agent", "worker", "drops frames"});
+  CHECK(gui::chat_command(ChatMode::Task, "/архитектор раздели dsp", &err) == Args{"task", "--agent", "architect", "раздели dsp"});
+  CHECK(gui::chat_command(ChatMode::Task, "/tester also on seek", &err, ticket) ==
+        Args{"ticket", "run", "T-0003", "--agent", "tester", "--note", "also on seek"});
+  CHECK(gui::chat_command(ChatMode::Task, "/tester", &err).empty());
+  CHECK(core::contains(err, "say what the tester should do"));
+  CHECK(gui::chat_command(ChatMode::Task, "/tester x", &err, {}, true).empty());
+  CHECK(gui::named_agent("/test").agent.empty());  // a command of its own
+  CHECK(gui::named_agent("tester").agent.empty());
+  // What "/" offers: the agents first, nothing once the word is written.
+  REQUIRE(gui::slash_items("/").size() > 3);
+  CHECK(gui::slash_items("/")[0].word == "worker");
+  REQUIRE(gui::slash_items("/te").size() == 2);
+  CHECK(gui::slash_items("/te")[0].agent);
+  CHECK(gui::slash_items("/tester cover").empty());
+  CHECK(gui::slash_items("text").empty());
+}
+
 TEST_CASE("chat: a message is the karkas command a user would type (ADR 0019)") {
   std::string err;
   CHECK(gui::chat_command(ChatMode::Task, "  add a volume knob ", &err) == std::vector<std::string>{"task", "add a volume knob"});

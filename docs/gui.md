@@ -24,6 +24,7 @@ you approve them, and only then is anything written.
 | Double click a group | go inside; Alt+↑ goes back |
 | Shift+double click a group | open it in place |
 | Shift+click a block | keep its links lit, several blocks can be lit; Esc clears |
+| Ctrl+Shift+click a block | select the block itself: any number, of any level, in the tree too |
 | Drag a block, drag its corner | move it, resize it |
 | Drag from the right point of a block to another block | add a link: drop it on a function to call that function |
 | Drag a line | bend it; a double click on the bend removes it |
@@ -33,6 +34,9 @@ you approve them, and only then is anything written.
 **Lock** (Ctrl+L) leaves only looking: nothing is moved, linked or changed.
 **Sketch** lets you draw the blocks you want as ghosts. The architect builds the level from the idea and the
 sketch, keeps what you drew, and offers better variants as changes.
+
+**The selection** (Ctrl+Shift) lights only the chosen blocks and the links between them. It stays when you open
+another level or click elsewhere; only Esc clears it. While it is there, messages of the chat stay inside these blocks.
 
 The left point of a block shows who uses it, the right one what it uses. The shape of a point tells the kind of link:
 a circle is data, a diamond an event, an arrow a call, a square a function others call, an open diamond `use`.
@@ -45,7 +49,18 @@ as lines `+` and `-`, and approve or reject it. You can edit the text of a chang
 
 ## Chat
 
-Write in plain words. Without a block chosen the orchestrator answers; with one, the change stays inside that block.
+Write in plain words. Under the text stands what the message is about: the whole project, a block, the selected
+blocks or a ticket. Agents may change only that. When something outside has to change, they leave it and say what
+and where.
+
+| For | What happens |
+|---|---|
+| `/worker <text>` | the worker writes code |
+| `/tester <text>` | the tester writes or corrects tests, never the code |
+| `/architect <text>` | the architect changes cards and api, writes no code |
+
+The orchestrator gets the request first and picks the block; there the named agent takes it. The list opens when
+the text starts with `/`.
 
 | Command | What it does |
 |---|---|
@@ -54,9 +69,10 @@ Write in plain words. Without a block chosen the orchestrator answers; with one,
 | `/task <text>`, `/debug <text>` | a ticket for a piece of work, or for a bug |
 | `/ticket run <id>` | gives a ticket to the agents |
 | `/approve <id>`, `/change reject <id>` | decides a change |
+| `/ask <block> <question>` | a question to the agent of a block, changes nothing |
 | `/check`, `/test` | compares the schema with the code, runs the tests |
 
-Enter sends, Shift+Enter starts a new line. Ask for a question that changes nothing in the options of the box.
+Enter sends, Shift+Enter starts a new line.
 
 ## Tickets and agents
 
@@ -83,16 +99,21 @@ Commands are run by `sh` from the folder of the project.
 
 ## Connecting an AI
 
-Settings → AI. One is enough; several can share the work.
+Settings → Connections. One is enough; several can share the work.
 
 - **API**: Anthropic or anything compatible with OpenAI. Karkas keeps the *name* of the environment variable with
   the key, never the key. `export DEEPSEEK_API_KEY=...` before starting Karkas.
 - **Local server**: Ollama or LM Studio, found when it runs.
-- **MCP client**: Claude Code, Cursor, Codex and others on your subscription. Add registers Karkas in the client;
+- **MCP client**: Claude Code, Cursor, Codex and others on your subscription. Connect registers Karkas in the client;
   the client then takes the turns of the agents.
 - **Karkas AI**: does the schema work on the Karkas Hub. Optional.
 
-Which AI works where: a block beats its level, a level beats the role. The rest takes the default of its role.
+Settings → Who works where: a block beats its level, a level beats the role. The rest takes the default of its role.
+
+## Panels
+
+Drag a panel by its title to any edge or onto another panel. The menu Windows shows and hides them. A panel lies
+over the others only when you choose that in the menu of its title; otherwise it goes back to its place.
 
 ## Pins, guarantees, comments
 
@@ -113,6 +134,7 @@ pause, Ctrl+S at once. Removing a note takes it off the schema, its file stays.
 | Ctrl+N, Ctrl+O | new project, open a folder |
 | Ctrl+Shift+O, Ctrl+Shift+F | chat, search |
 | Alt+↑ | one level up |
+| Ctrl+Shift+click, Esc | select a block, clear the selection |
 | Ctrl+L | lock the schema |
 | F11 | only the schema |
 | F5, Ctrl+F5, Shift+F5 | build and run, run, stop |

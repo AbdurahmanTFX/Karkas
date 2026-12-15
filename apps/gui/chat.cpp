@@ -12,6 +12,7 @@
 #include <cerrno>
 #include <csignal>
 #include <cstring>
+#include <map>
 #include <nlohmann/json.hpp>
 #include <regex>
 #include <set>
@@ -97,6 +98,40 @@ std::string ChatScope::str() const {
   return "";
 }
 
+NamedAgent named_agent(const std::string& text) {
+  static const std::map<std::string, std::string> names = {
+      {"worker", "worker"},       {"tester", "tester"},          {"architect", "architect"}, {"воркер", "worker"},
+      {"работник", "worker"},     {"тестер", "tester"},          {"тестировщик", "tester"},  {"архитектор", "architect"}};
+  auto t = std::string(core::trim(text));
+  if (t.empty() || t[0] != '/') return {};
+  const auto end = std::min(t.find_first_of(" \t\n"), t.size());
+  auto it = names.find(t.substr(1, end - 1));
+  if (it == names.end()) return {};
+  return {it->second, std::string(core::trim(std::string_view(t).substr(end)))};
+}
+
+std::vector<SlashItem> slash_items(const std::string& text, bool notes) {
+  if (text.empty() || text[0] != '/' || text.find_first_of(" \t\n") != std::string::npos) return {};
+  static const std::vector<SlashItem> all = {
+      {"worker", "writes the code of a block", true},
+      {"tester", "writes the tests of a block", true},
+      {"architect", "designs the schema", true},
+      {"ask", "asks the agent of a block", false},
+      {"test", "builds and runs the tests", false},
+      {"check", "checks the schema and the code", false},
+      {"approve", "approves a change", false},
+      {"ticket", "shows or runs a ticket", false},
+      {"cost", "shows what the agents cost", false},
+  };
+  std::vector<SlashItem> out;
+  if (notes) return out;  // a notes project has one assistant
+  const auto word = std::string_view(text).substr(1);
+  for (const auto& i : all) {
+    if (std::string_view(i.word).starts_with(word)) out.push_back(i);
+  }
+  return out;
+}
+
 std::vector<std::string> chat_command(ChatMode mode, const std::string& text, std::string* error, const ChatScope& scope, bool notes) {
   auto t = std::string(core::trim(text));
   auto fail = [&](const std::string& e) {
@@ -113,6 +148,19 @@ std::vector<std::string> chat_command(ChatMode mode, const std::string& text, st
     if (scope.kind == ChatScope::Kind::Ticket && !scope.id.empty()) return {"ticket", "run", scope.id, "--note", t};
     if (scope.kind == ChatScope::Kind::Block && !scope.id.empty()) return {mode == ChatMode::Bug ? "debug" : "task", "--block", scope.id, t};
     return {mode == ChatMode::Bug ? "debug" : "task", t};
+  }
+  if (const auto named = named_agent(t); !named.agent.empty()) {
+    // The same request, for one agent: the orchestrator picks its block (docs/adr/0072).
+    if (notes) return fail("notes have one assistant: write to it without a name");
+    if (mode == ChatMode::Idea) return fail("the project has no blocks yet: describe the idea first");
+    if (named.text.empty()) return fail("say what the " + named.agent + " should do: /" + named.agent + " ...");
+    if (scope.kind == ChatScope::Kind::Ticket && !scope.id.empty()) {
+      return {"ticket", "run", scope.id, "--agent", named.agent, "--note", named.text};
+    }
+    std::vector<std::string> out = {mode == ChatMode::Bug ? "debug" : "task", "--agent", named.agent};
+    if (scope.kind == ChatScope::Kind::Block && !scope.id.empty()) out.insert(out.end(), {"--block", scope.id});
+    out.push_back(named.text);
+    return out;
   }
   auto w = words(std::string_view(t).substr(1));
   if (w.empty()) return fail("a command after '/', for example /ticket run T-0001");
@@ -171,7 +219,7 @@ Chat::Chat(fs::path root, fs::path cli, std::function<void()> wake)
     try {
       auto j = json::parse(line);
       entries_.push_back({kind_from(j.value("kind", "")), j.value("text", ""), j.value("mode", ""), j.value("ticket", ""),
-                          j.value("ts", std::int64_t{0}), j.value("scope", "")});
+                          j.value("ts", std::int64_t{0}), j.value("scope", ""), j.value("agent", "")});
     } catch (const json::exception&) {
     }
   }
@@ -200,6 +248,7 @@ void Chat::add_locked(ChatEntry e) {
   if (!e.mode.empty()) j["mode"] = e.mode;
   if (!e.ticket.empty()) j["ticket"] = e.ticket;
   if (!e.scope.empty()) j["scope"] = e.scope;
+  if (!e.agent.empty()) j["agent"] = e.agent;
   (void)core::append_file(file_, j.dump() + "\n");
   entries_.push_back(std::move(e));
   if (entries_.size() > kMaxEntries) entries_.erase(entries_.begin());
@@ -257,9 +306,11 @@ bool Chat::send(ChatMode mode, const std::string& text, const ChatScope& scope) 
     add({ChatEntry::Kind::Error, "the previous command is still running", "", "", 0});
     return false;
   }
-  bool command = !core::trim(text).empty() && core::trim(text)[0] == '/';
-  add_locked({ChatEntry::Kind::User, std::string(core::trim(text)), command ? "command" : notes_ ? "notes" : mode == ChatMode::Bug ? "bug" : mode == ChatMode::Idea ? "idea" : "task",
-              scope.kind == ChatScope::Kind::Ticket ? scope.id : "", 0, command ? "" : scope.str()});
+  // A request for a named agent reads as a request with the agent's name over it, not as a command.
+  const auto named = args.empty() ? NamedAgent{} : named_agent(text);
+  bool command = named.agent.empty() && !core::trim(text).empty() && core::trim(text)[0] == '/';
+  add_locked({ChatEntry::Kind::User, named.agent.empty() ? std::string(core::trim(text)) : named.text, command ? "command" : notes_ ? "notes" : mode == ChatMode::Bug ? "bug" : mode == ChatMode::Idea ? "idea" : "task",
+              scope.kind == ChatScope::Kind::Ticket ? scope.id : "", 0, command ? "" : scope.str(), named.agent});
   if (args.empty()) {
     add_locked({ChatEntry::Kind::Error, error, "", "", 0});
     lk.unlock();

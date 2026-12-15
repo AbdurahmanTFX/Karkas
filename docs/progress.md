@@ -1143,12 +1143,16 @@
 - Done: a quiet blue-grey palette held by tests (`theme_colors.hpp`, `palette_test.cpp`), Inter and JetBrains
   Mono in the binary, outline icons, the new logo, motion (`anim.hpp`: hover, sections, the chosen block, popups
   and dialogs; Settings → "Smooth animations"), a dot grid and neutral cards on the schema.
-- Open: the header with search and Ctrl+K, one title row per panel, the inspector and the tree, the chat, the
-  start page.
+- Done later: the menus and the search (Ctrl+K), one title row per panel, the tree and the inspector, the chat as
+  a conversation, the start page, the reference in the binary, the settings in rows, panels that never cover each
+  other.
+- Open: new screenshots of the manual, a light theme.
 
 ## ADR 0072 — several selected blocks, agents by name (2026-12-15)
 
 - `scope a.b, c` in tickets; `--block` repeatable; changes of cards outside the scope are refused; every agent sees
   the scope. One block starts at that block, several start at the orchestrator with the blocks and their links.
+- GUI: Ctrl+Shift+click selects blocks of any level (schema and tree), lit with the links between them until Esc;
+  the chat's scope is the selection; `/worker`, `/tester`, `/architect` with a list after "/".
 - `agent worker|tester|architect` in tickets; `--agent`; MCP `agent`. The orchestrator picks the block, the named
   agent takes the request there.

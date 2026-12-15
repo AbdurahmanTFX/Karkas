@@ -25,6 +25,7 @@
 #include "kk/core/paths.hpp"
 #include "kk/core/config.hpp"
 #include "kk/core/text.hpp"
+#include "kk/core/tickets.hpp"
 #include "theme.hpp"
 #include "kk/agents/notes_agent.hpp"
 #include "ui.hpp"
@@ -113,9 +114,17 @@ void Ui::open_live(const std::string& journal) {
 void Ui::update_chat_scope(const Model& m) {
   // The last block or ticket the user selected is what a message is about; the whole project when
   // the project itself is selected (an empty place of the top level, the top level entered).
-  if (req_.selected != scope_seen_block_) {
+  // Blocks selected with Ctrl+Shift come first: a message stays inside them until Esc (docs/adr/0072).
+  std::erase_if(picked_, [&](const std::string& id) { return m.snap->block(id) == nullptr; });
+  const bool picks_changed = picked_ != scope_seen_picks_;
+  if (picks_changed || req_.selected != scope_seen_block_) {
+    scope_seen_picks_ = picked_;
     scope_seen_block_ = req_.selected;
-    chat_scope_ = req_.selected.empty() ? ChatScope{} : ChatScope{ChatScope::Kind::Block, req_.selected};
+    if (picks_changed && !picked_.empty()) {
+      chat_scope_ = {ChatScope::Kind::Block, core::join(picked_, ", ")};
+    } else if (picked_.empty()) {
+      chat_scope_ = req_.selected.empty() ? ChatScope{} : ChatScope{ChatScope::Kind::Block, req_.selected};
+    }
   }
   if (req_.ticket != scope_seen_ticket_) {
     scope_seen_ticket_ = req_.ticket;
@@ -123,7 +132,9 @@ void Ui::update_chat_scope(const Model& m) {
   }
   // Gone (removed block, cleared ticket): the whole project.
   bool known = true;
-  if (chat_scope_.kind == ChatScope::Kind::Block) known = m.snap->block(chat_scope_.id) != nullptr;
+  if (chat_scope_.kind == ChatScope::Kind::Block) {
+    for (const auto& id : core::scope_blocks(chat_scope_.id)) known = known && m.snap->block(id) != nullptr;
+  }
   if (chat_scope_.kind == ChatScope::Kind::Ticket) {
     known = std::any_of(m.snap->tickets.begin(), m.snap->tickets.end(), [&](const index::TicketRow& t) { return t.id == chat_scope_.id; });
   }
@@ -204,10 +215,9 @@ void Ui::chat_user(const Model* m, const ChatEntry& e, float x, float col) {
   // What it was about, over the message: only when it is not the whole project.
   std::string about;
   if (e.mode == "bug") about = with_icon(Icon::Warning, tr("Bug"));
+  if (!e.agent.empty()) about += (about.empty() ? "" : "   ") + with_icon(Icon::Agent, agent_title(e.agent));
   if (e.scope.starts_with("block ")) {
-    const auto id = e.scope.substr(6);
-    const auto* b = notes_ && m != nullptr ? m->snap->block(id) : nullptr;  // a note by its title (ADR 0039)
-    about += (about.empty() ? "" : "   ") + with_icon(b != nullptr ? Icon::File : Icon::Cube, b != nullptr ? b->purpose : id);
+    about += (about.empty() ? "" : "   ") + with_icon(notes_ ? Icon::File : Icon::Cube, blocks_title(m, e.scope.substr(6), true));
   } else if (e.scope.starts_with("ticket ")) {
     about += (about.empty() ? "" : "   ") + with_icon(Icon::Ticket, e.scope.substr(7));
   }
@@ -482,8 +492,16 @@ void Ui::chat_answer(const Model* m, std::size_t i, float col, bool last) {
 std::string Ui::chat_scope_name(const Model* m) const {
   if (chat_scope_.kind == ChatScope::Kind::Ticket) return chat_scope_.id;
   if (chat_scope_.kind == ChatScope::Kind::Project) return notes_ ? tr("All notes") : tr("Whole project");
-  const auto* b = notes_ && m != nullptr ? m->snap->block(chat_scope_.id) : nullptr;
-  return b != nullptr ? b->purpose : std::string(core::last_segment(chat_scope_.id));
+  return blocks_title(m, chat_scope_.id, false);
+}
+
+std::string Ui::blocks_title(const Model* m, const std::string& ids, bool full) const {
+  std::vector<std::string> names;
+  for (const auto& id : core::scope_blocks(ids)) {
+    const auto* b = notes_ && m != nullptr ? m->snap->block(id) : nullptr;  // a note by its title (ADR 0039)
+    names.push_back(b != nullptr ? b->purpose : full ? id : std::string(core::last_segment(id)));
+  }
+  return core::join(names, ", ");
 }
 
 void Ui::chat_scope_menu(const Model* m) {
@@ -494,8 +512,12 @@ void Ui::chat_scope_menu(const Model* m) {
     }
   };
   item(Icon::Home, notes_ ? tr("All notes") : tr("Whole project"), {});
-  // The block selected on the schema (or the one the scope names), and the selected ticket.
-  const std::string block = chat_scope_.kind == ChatScope::Kind::Block ? chat_scope_.id : req_.selected;
+  // The blocks selected with Ctrl+Shift, the block selected on the schema (or the one the scope names), the ticket.
+  if (!picked_.empty()) {
+    const auto ids = core::join(picked_, ", ");
+    item(Icon::CheckCircle, blocks_title(m, ids, true), {ChatScope::Kind::Block, ids});
+  }
+  const std::string block = chat_scope_.kind == ChatScope::Kind::Block && core::scope_blocks(chat_scope_.id).size() == 1 ? chat_scope_.id : req_.selected;
   const auto* b = m != nullptr && !block.empty() ? m->snap->block(block) : nullptr;
   if (b != nullptr) {
     item(notes_ ? (b->kind == "group" ? Icon::Folder : Icon::File) : Icon::Cube, notes_ ? b->purpose : block, {ChatScope::Kind::Block, block});
@@ -519,6 +541,17 @@ void Ui::chat_options_menu(bool inside_editor) {
     if (ImGui::MenuItem(with_icon(Icon::Plus, tr("Feature or change")).c_str(), nullptr, chat_mode_ == 0, !fixed)) chat_mode_ = 0;
     if (ImGui::MenuItem(with_icon(Icon::Warning, tr("Bug")).c_str(), nullptr, chat_mode_ == 1, !fixed)) chat_mode_ = 1;
     ImGui::Separator();
+    if (ImGui::BeginMenu(with_icon(Icon::Agent, tr("Give it to")).c_str())) {
+      const auto now = named_agent(chat_field_.text());
+      for (const char* a : {"worker", "tester", "architect"}) {
+        if (ImGui::MenuItem(agent_title(a).c_str(), fmt::format("/{}", a).c_str(), now.agent == a)) {
+          chat_field_.set(fmt::format("/{} {}", a, now.agent.empty() ? std::string(core::trim(chat_field_.text())) : now.text));
+          chat_focus_ = true;
+        }
+      }
+      ImGui::EndMenu();
+    }
+    ImGui::Separator();
   }
   if (ImGui::MenuItem(with_icon(Icon::Bolt, tr("Approve changes by itself")).c_str(), nullptr, cfg_.auto_approve)) set_auto(!cfg_.auto_approve);
   if (ImGui::MenuItem(with_icon(Icon::Chip, tr("AI settings...")).c_str())) open_ai_settings();
@@ -528,6 +561,77 @@ void Ui::chat_options_menu(bool inside_editor) {
     ImGui::EndMenu();
   }
   if (ImGui::MenuItem(with_icon(Icon::Trash, tr("Clear the conversation")).c_str(), nullptr, false, !chat_cache_.empty() && !chat_->busy())) chat_->clear();
+}
+
+bool Ui::chat_slash_menu(ImVec2 box, float w, bool enter) {
+  const std::string typed = chat_field_.text();
+  const auto items = slash_items(typed, notes_);
+  if (items.empty() || (!chat_field_.active() && !enter && !slash_open_)) {
+    slash_at_ = 0;
+    slash_open_ = false;
+    return false;
+  }
+  const int n = static_cast<int>(items.size());
+  if (chat_field_.active()) {
+    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) ++slash_at_;
+    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) --slash_at_;
+  }
+  slash_at_ = (slash_at_ % n + n) % n;
+  auto take = [&](const SlashItem& i) {
+    chat_field_.set("/" + i.word + " ");
+    chat_focus_ = true;
+    slash_at_ = 0;
+    slash_open_ = false;
+  };
+  const auto& at = items[static_cast<std::size_t>(slash_at_)];
+  if (enter) {
+    if (!at.agent && typed == "/" + at.word) return false;  // a whole command: it runs
+    take(at);
+    return true;
+  }
+  if (chat_field_.active() && ImGui::IsKeyPressed(ImGuiKey_Tab, false)) {
+    take(at);
+    return false;
+  }
+  // Over the box, without the focus: the typing goes on.
+  const float fs = ImGui::GetFontSize();
+  const float rh = std::round(fs * 2.0f);
+  const float pad = std::round(fs * 0.4f);
+  const float width = std::min(w, fs * 30);
+  const float height = rh * static_cast<float>(n) + pad * 2;
+  ImGui::SetNextWindowPos(ImVec2(box.x, box.y - 6 - height));
+  ImGui::SetNextWindowSize(ImVec2(width, height));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
+  ImGui::PushStyleColor(ImGuiCol_WindowBg, theme::col(theme::kCardBg));
+  ImGui::Begin("##slash", nullptr,
+               ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                   ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDocking);
+  ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+  slash_open_ = ImGui::IsWindowHovered();  // a click on a line takes the focus from the field first
+  auto* dl = ImGui::GetWindowDrawList();
+  for (int k = 0; k < n; ++k) {
+    const auto& i = items[static_cast<std::size_t>(k)];
+    ImGui::PushID(k);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float rw = ImGui::GetContentRegionAvail().x;
+    const bool pressed = ImGui::InvisibleButton("item", ImVec2(rw, rh));
+    if (ImGui::IsItemHovered() && (ImGui::GetIO().MouseDelta.x != 0 || ImGui::GetIO().MouseDelta.y != 0)) slash_at_ = k;
+    ui::hand_on_hover();
+    ui::row_highlight(dl, ImGui::GetItemID(), p, ImVec2(p.x + rw, p.y + rh), false, k == slash_at_);
+    const float ty = std::round(p.y + (rh - fs) * 0.5f);
+    const std::string word = "/" + i.word;
+    dl->AddText(ImVec2(p.x + fs * 0.5f, ty), ImGui::GetColorU32(theme::col(i.agent ? theme::kAccentSoft : theme::kText)), word.c_str());
+    const float x = p.x + fs * 6.5f;
+    dl->AddText(ImVec2(x, ty), ImGui::GetColorU32(theme::col(theme::kTextMuted)), ui::ellipsize(tr(i.about.c_str()), rw - (x - p.x) - fs * 0.5f).c_str());
+    ImGui::PopID();
+    if (pressed) take(i);
+  }
+  ImGui::End();
+  ImGui::PopStyleColor();
+  ImGui::PopStyleVar(3);
+  return false;
 }
 
 void Ui::chat_box(const Model* m, ImVec2 a, float w, float h, bool inside_editor) {
@@ -561,7 +665,9 @@ void Ui::chat_box(const Model* m, ImVec2 a, float w, float h, bool inside_editor
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(std::round(fs * 0.4f), std::round(fs * 0.5f)));
   const bool enter = chat_field_.draw("##msg", w - edge * 2, 9, hint.c_str());
   ImGui::PopStyleVar();
-  const bool empty = core::trim(chat_field_.text()).empty();
+  const bool chosen = !notes_ && !idea && chat_slash_menu(a, w, enter);
+  const NamedAgent named = notes_ || idea ? NamedAgent{} : named_agent(chat_field_.text());
+  const bool empty = core::trim(chat_field_.text()).empty() || (!named.agent.empty() && named.text.empty());
 
   // Under the text: the settings in one menu, what the message is about, and Send.
   const float y = b.y - edge * 0.8f - row;
@@ -596,6 +702,16 @@ void Ui::chat_box(const Model* m, ImVec2 a, float w, float h, bool inside_editor
     if (left() > ui::chip_width(t)) {
       ImGui::SameLine(0, 6);
       if (ui::chip("bug_on", t, theme::kOrange, nullptr, ImGui::GetTextLineHeight() + 8)) chat_mode_ = 0;
+    }
+  }
+  if (!named.agent.empty()) {
+    const std::string t = with_icon(Icon::Agent, agent_title(named.agent));
+    if (left() > ui::chip_width(t)) {
+      ImGui::SameLine(0, 6);
+      if (ui::chip("agent_on", t, theme::kAccentSoft, tr("The orchestrator picks the block"), ImGui::GetTextLineHeight() + 8)) {
+        chat_field_.set(named.text);
+        chat_focus_ = true;
+      }
     }
   }
   if (cfg_.auto_approve) {
@@ -639,7 +755,7 @@ void Ui::chat_box(const Model* m, ImVec2 a, float w, float h, bool inside_editor
     send = ui::round_button("send", Icon::ArrowUp, row, empty ? theme::kCardHead : theme::kAccent, empty ? theme::kTextFaint : IM_COL32_WHITE, tr("Send"));
     ImGui::EndDisabled();
   }
-  if ((send || enter) && !busy && !empty) {
+  if ((send || (enter && !chosen)) && !busy && !empty) {
     const ChatMode mode = idea ? ChatMode::Idea : chat_mode_ == 1 ? ChatMode::Bug : ChatMode::Task;
     if (chat_->send(mode, chat_field_.text(), chat_scope_)) chat_field_.set("");
     chat_focus_ = true;

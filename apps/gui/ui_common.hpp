@@ -34,6 +34,14 @@ inline std::string tr_role(const std::string& role) {
   return role;
 }
 
+// An agent a message may be given to, as a name (docs/adr/0072).
+inline std::string agent_title(const std::string& agent) {
+  if (agent == "worker") return tr("Worker");
+  if (agent == "tester") return tr("Tester");
+  if (agent == "architect") return tr("Architect");
+  return agent;
+}
+
 // Status colors (14.5), bright enough for a dark theme.
 inline ImVec4 status_color(const std::string& s) {
   if (s == "passing") return theme::col(theme::kGreen);

@@ -257,8 +257,13 @@ void Ui::send_prototype(const Model& m) {
   bool sent = false;
   if (plan.sent == "task") {
     // A level that has blocks (or what the schema lacks of a sketch sent before): the
-    // orchestrator adds it as a change, limited to the group (ADR 0034).
-    ChatScope where = sketch_.scope.empty() ? ChatScope{} : ChatScope{ChatScope::Kind::Block, sketch_.scope};
+    // orchestrator adds it as a change, limited to the group and the blocks outside it that use the new ones
+    // (ADR 0034, 0072).
+    std::vector<std::string> in;
+    for (std::size_t i = 0; i + 1 < plan.args.size(); ++i) {
+      if (plan.args[i] == "--block") in.push_back(plan.args[i + 1]);
+    }
+    ChatScope where = in.empty() ? ChatScope{} : ChatScope{ChatScope::Kind::Block, core::join(in, ", ")};
     sent = chat_->send(ChatMode::Task, plan.text, where);
   } else {
     sent = chat_->send(ChatMode::Task, "/" + core::join(plan.args, " "));  // design --sketch | expand <group> --sketch

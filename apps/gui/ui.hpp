@@ -588,6 +588,17 @@ class Ui {
   std::string path_error_;
   // highlighting (hover, Shift+click)
   std::set<std::string> pinned_;  // blocks whose links stay lit
+  // Blocks selected with Ctrl+Shift+click, in order (docs/adr/0072): of any level, lit with the links between them
+  // until Esc; a message of the chat stays inside them.
+  std::vector<std::string> picked_;
+  [[nodiscard]] bool is_picked(const std::string& id) const { return std::find(picked_.begin(), picked_.end(), id) != picked_.end(); }
+  void pick(const std::string& id);
+  void clear_picks();
+  std::vector<std::string> scope_seen_picks_;
+  int slash_at_ = 0;  // the line chosen in what "/" offers
+  bool slash_open_ = false;  // the mouse is on it
+  std::string blocks_title(const Model* m, const std::string& ids, bool full) const;  // "ring, dsp" for a message's scope
+  bool chat_slash_menu(ImVec2 box, float w, bool enter);
   std::vector<LinkDesc> menu_links_;  // links of the line whose menu is open
   std::string menu_line_key_;          // its key (for "Straighten the line")
   int suppress_bg_menu_ = 0;           // frames in which the editor's background menu is ignored

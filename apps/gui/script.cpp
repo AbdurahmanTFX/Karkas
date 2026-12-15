@@ -63,9 +63,11 @@ std::optional<InputScript> InputScript::parse(std::string_view text, std::string
     auto w = core::split_ws(raw);
     if (w.empty()) continue;
     const auto& cmd = w[0];
-    bool shift = w.back() == "shift";
+    const bool ctrl = w.back() == "ctrl+shift";
+    const bool shift = ctrl || w.back() == "shift";
     auto key_shift = [&](bool down) {
       if (shift) f.emplace_back([down](ImGuiIO& io) { io.AddKeyEvent(ImGuiMod_Shift, down); });
+      if (ctrl) f.emplace_back([down](ImGuiIO& io) { io.AddKeyEvent(ImGuiMod_Ctrl, down); });
     };
     if (w.size() >= 3 && cmd != "key" && cmd != "type" && cmd != "drop") {
       bool two_points = (cmd == "drag" || cmd == "rdrag") && w.size() == 5;

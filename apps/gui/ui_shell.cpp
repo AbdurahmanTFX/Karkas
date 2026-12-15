@@ -139,6 +139,11 @@ bool Ui::draw(const std::shared_ptr<const Model>& mp, bool first_frame) {
   if (!talk) draw_bottom(*m);
   draw_settings_window(m);
   draw_chat_window(m);
+  // Esc clears the selection, from any panel; a text field, a menu or a dialog takes it first (docs/adr/0072).
+  if (!picked_.empty() && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::GetIO().WantTextInput && !palette_open_ && !show_settings_ &&
+      !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+    clear_picks();
+  }
   draw_dialogs(*m);
   if (notes_) draw_note_dialogs(*m);
   order_windows();
@@ -678,11 +683,13 @@ void Ui::draw_status_bar(const Model* m) {
       if (!m->message.empty()) status_item("st_msg", m->message, muted);
       // Right side.
       std::string pins = pinned_.empty() ? "" : with_icon(Icon::Pin, std::to_string(pinned_.size()));
+      std::string picks = picked_.empty() ? "" : with_icon(Icon::CheckCircle, fmt::format(fmt::runtime(tr("{} selected, Esc clears")), picked_.size()));
       std::string opened = m->nested.empty() ? "" : with_icon(Icon::Layers, tr("opened in place"));
-      float right = (pins.empty() ? 0 : status_item_width(pins)) +
+      float right = (pins.empty() ? 0 : status_item_width(pins)) + (picks.empty() ? 0 : status_item_width(picks)) +
                     (opened.empty() ? 0 : status_item_width(opened)) + 10;
       ImGui::SameLine(ImGui::GetWindowWidth() - right);
       if (!opened.empty()) status_item("st_open", opened, theme::col(theme::kAccentSoft), nullptr);
+      if (!picks.empty()) status_item("st_picks", picks, theme::col(theme::kAccentSoft), core::join(picked_, "\n").c_str());
       if (!pins.empty() && status_item("st_pins", pins, theme::col(theme::kYellow), tr("Highlighted blocks (click to clear)"))) pinned_.clear();
     }
   }
@@ -772,6 +779,8 @@ void Ui::side_explorer(const Model& m) {
     const bool on_chevron = group && ImGui::GetIO().MousePos.x < x + em * 1.1f;
     if (pressed && on_chevron) {
       *kept = !*kept;
+    } else if (pressed && ImGui::GetIO().KeyCtrl && ImGui::GetIO().KeyShift) {
+      pick(id);  // as on the schema (docs/adr/0072)
     } else if (pressed) {
       select(id);
     }
@@ -789,6 +798,7 @@ void Ui::side_explorer(const Model& m) {
     }
     if (ImGui::BeginPopupContextItem("ctx")) {
       if (ImGui::MenuItem(with_icon(Icon::Schema, tr("Show on the schema")).c_str())) go_to(m, id);
+      if (ImGui::MenuItem(with_icon(Icon::CheckCircle, tr("Add to the selection")).c_str(), "Ctrl+Shift", false, !is_picked(id))) pick(id);
       if (group && ImGui::MenuItem(with_icon(Icon::Layers, tr("Open")).c_str())) enter(id);
       if (ImGui::MenuItem(with_icon(Icon::Card, tr("Open card in editor")).c_str())) w_.open_in_editor(b->dir + "/block.ksl", 1);
       if (ImGui::MenuItem(with_icon(Icon::Folder, tr("Open folder")).c_str())) w_.open_block_folder(id);
@@ -796,7 +806,8 @@ void Ui::side_explorer(const Model& m) {
     }
     const bool open = group && (*kept || !f.empty());
     if (ImGui::IsRectVisible(a, b2)) {
-      ui::row_highlight(dl, row, a, b2, hovered, req_.selected == id);
+      const bool picked = is_picked(id);
+      ui::row_highlight(dl, row, a, b2, hovered, picked || req_.selected == id);
       for (int d = 0; d < depth; ++d) {  // the groups it is in
         const float gx = std::round(a.x + em * 0.2f + static_cast<float>(d) * step + em * 0.55f);
         dl->AddLine(ImVec2(gx, a.y), ImVec2(gx, b2.y + 1), ImGui::GetColorU32(theme::col(theme::kBorder)));
@@ -812,7 +823,8 @@ void Ui::side_explorer(const Model& m) {
       const float tx = ix + em * 1.45f;
       const bool here = req_.scope == id;  // the level on the schema
       dl->AddText(ImVec2(tx, ty), ImGui::GetColorU32(theme::col(here ? theme::kAccentSoft : theme::kText)),
-                  ui::ellipsize(block_title(m, id), b2.x - tx - em * 1.2f).c_str());
+                  ui::ellipsize(block_title(m, id), b2.x - tx - em * (picked ? 2.4f : 1.2f)).c_str());
+      if (picked) dl->AddText(ImVec2(b2.x - em * 2.1f, ty), ImGui::GetColorU32(theme::col(theme::kAccentSoft)), icon(Icon::Check));
       if (!notes_) {  // notes have no status
         const bool active = active_blocks_.contains(id);
         const ImVec4 sc = active ? theme::col(theme::kYellow, static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0))) : status_color(b->status);

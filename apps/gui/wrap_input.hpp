@@ -17,7 +17,7 @@ class WrapInput {
   // Its height when drawn `width` wide.
   float height(float width, int max_lines);
   [[nodiscard]] const std::string& text() const { return t_.text(); }
-  void set(std::string text);
+  void set(std::string text);  // the cursor goes to its end when the field gets the focus again
   [[nodiscard]] bool active() const { return active_; }
 
  private:
@@ -29,6 +29,7 @@ class WrapInput {
   std::string buf_;
   float width_ = 0;  // the lines are wrapped for
   bool active_ = false;
+  bool to_end_ = false;
   std::size_t sel_a_ = 0, sel_b_ = 0;
 };
 

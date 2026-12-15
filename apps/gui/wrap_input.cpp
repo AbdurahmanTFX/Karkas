@@ -38,6 +38,7 @@ float WrapInput::height(float width, int max_lines) {
 void WrapInput::set(std::string text) {
   t_.set(std::move(text), breaks(width_));
   buf_ = t_.shown();
+  to_end_ = !buf_.empty();
 }
 
 int WrapInput::callback(ImGuiInputTextCallbackData* d) {
@@ -47,6 +48,7 @@ int WrapInput::callback(ImGuiInputTextCallbackData* d) {
     d->Buf = self.buf_.data();
     return 0;
   }
+  if (std::exchange(self.to_end_, false)) d->CursorPos = d->SelectionStart = d->SelectionEnd = d->BufTextLen;
   auto at = [](int i) { return static_cast<std::size_t>(std::max(0, i)); };
   WrappedText::Cursor c{at(d->CursorPos), at(d->SelectionStart), at(d->SelectionEnd)};
   if (self.t_.update(std::string_view(d->Buf, at(d->BufTextLen)), c, self.breaks(self.width_))) {

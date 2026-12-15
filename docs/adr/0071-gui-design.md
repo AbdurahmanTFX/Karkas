@@ -27,6 +27,16 @@ the start page, the main window, the chat) and asked for it, with smooth motion 
   - Nothing waits for an animation: a click acts at once, the picture follows.
   - What is there when the program opens does not move. Settings → Appearance → "Smooth animations" turns all
     of it off.
+- **The first row is the menus** File, View, Windows, Run, Help, then a small search button (Ctrl+K) and the run
+  button. The name of the project and the switches of the panels are not repeated there.
+- **Settings are rows**: a name, if needed one quiet line, the control at the right, in groups with a title. The
+  AI has three pages (connections, who works where, MCP) and one dialog for a single AI.
+- **A panel lies over the others only when the human chose it.** One dropped beside every place goes back to its
+  own. The side bar, the inspector and the chat take the whole height, the bottom panels stand between them.
+  Layouts saved before version 2 give way once to this one.
+- **An empty project is its chat**, with two other ways to start: add a block, draw a prototype.
+- **The selection** (Ctrl+Shift+click) has the accent color and a light fill, unlike the yellow of blocks kept lit.
+  What is not selected steps back but stays readable, since the selection lasts while the human works (ADR 0072).
 - **Only real data.** The pictures show percentages and counters Karkas does not measure. The window shows
   what the model knows (drift findings, tickets and their steps, results of tests) and leaves the rest out.
 
