@@ -59,9 +59,11 @@ if(KARKAS_TESTS)
   add_executable(kk_gui_tests tests/i18n_test.cpp tests/cleared_test.cpp tests/chat_test.cpp tests/feed_test.cpp tests/cursors_test.cpp tests/run_test.cpp tests/image_test.cpp tests/anim_test.cpp tests/palette_test.cpp tests/chat_view_test.cpp tests/palette_search_test.cpp tests/corners_test.cpp tests/keys_test.cpp i18n.cpp settings.cpp anim.cpp corners.cpp keys.cpp
                             cleared.cpp chat.cpp chat_view.cpp wrapped_text.cpp palette.cpp feed.cpp cursors.cpp run.cpp image_decode.cpp png.cpp)
   target_include_directories(kk_gui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-  target_link_libraries(kk_gui_tests PRIVATE kk_core kk_index kk_test_support nlohmann_json::nlohmann_json
+  target_link_libraries(kk_gui_tests PRIVATE kk_core kk_index kk_llm kk_test_support nlohmann_json::nlohmann_json
                       kk_imgui kk_stb_image Threads::Threads)
   target_compile_definitions(kk_gui_tests PRIVATE KK_GUI_SRC="${CMAKE_CURRENT_SOURCE_DIR}")
   kk_set_warnings(kk_gui_tests)
-  doctest_discover_tests(kk_gui_tests TEST_PREFIX "gui/" PROPERTIES LABELS gui WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+  kk_test_manifest(kk_gui_tests)
+  doctest_discover_tests(kk_gui_tests TEST_PREFIX "gui/"
+    PROPERTIES LABELS gui FAIL_REGULAR_EXPRESSION "test cases: *0 " WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 endif()

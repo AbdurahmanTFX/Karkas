@@ -19,6 +19,15 @@ core::Schema load(const test::TempDir& d) {
 
 }  // namespace
 
+namespace {
+#ifdef _WIN32
+const std::string kExe = ".exe";
+std::vector<std::string> shell(const std::string& line) { return {"cmd.exe", "/d", "/s", "/c", line}; }
+#else
+const std::string kExe;
+#endif
+}  // namespace
+
 TEST_CASE("run: the program of a generated project is its entry block's executable, run_command wins") {
   test::TempDir d{"run_gen"};
   test::write(d / "project.ksl", "@project tone\nlang cpp\nbuild cmake-ninja\nstd c++20\ntest doctest\n");
@@ -34,21 +43,29 @@ TEST_CASE("run: the program of a generated project is its entry block's executab
   t = agents::run_target(load(d), cfg, {"--freq", "440 Hz"});
   REQUIRE(t.ok());
   CHECK_FALSE(t.command);
-  CHECK(t.generated == "build/tone");
-  CHECK(t.argv == std::vector<std::string>{(d.path() / "build/tone").string(), "--freq", "440 Hz"});
-  CHECK(t.shown == "build/tone --freq '440 Hz'");
+  CHECK(t.generated == "build/tone" + kExe);
+  CHECK(t.argv == std::vector<std::string>{(d.path() / ("build/tone" + kExe)).string(), "--freq", "440 Hz"});
+  CHECK(t.shown == "build/tone" + kExe + " --freq '440 Hz'");
 
   cfg.build_dir = "out";
-  CHECK(agents::run_target(load(d), cfg).shown == "out/tone");
+  CHECK(agents::run_target(load(d), cfg).shown == "out/tone" + kExe);
 
   cfg.run_command = "out/tone --loud";
   t = agents::run_target(load(d), cfg);
   REQUIRE(t.ok());
   CHECK(t.command);
+#ifdef _WIN32
+  CHECK(t.argv == shell("out/tone --loud"));
+#else
   CHECK(t.argv == std::vector<std::string>{"/bin/sh", "-c", "out/tone --loud", "sh"});
-  CHECK(t.generated == "out/tone");  // what the command replaced
+#endif
+  CHECK(t.generated == "out/tone" + kExe);  // what the command replaced
   t = agents::run_target(load(d), cfg, {"a b"});
+#ifdef _WIN32
+  CHECK(t.argv == shell("out/tone --loud \"a b\""));
+#else
   CHECK(t.argv == std::vector<std::string>{"/bin/sh", "-c", "out/tone --loud \"$@\"", "sh", "a b"});
+#endif
   CHECK(t.shown == "out/tone --loud 'a b'");
 }
 
@@ -77,10 +94,10 @@ TEST_CASE("run: a project with its own build names its program, the build folder
   CHECK(test::read(d / "CMakeLists.txt") == cmake);  // never written
 
   auto c = agents::program_candidates(d.path(), cfg);
-  CHECK(c == std::vector<std::string>{"build/bin/game"});  // no library, no CMake compiler checks
+  CHECK(c == std::vector<std::string>{"build/bin/game" + kExe});  // no library, no CMake compiler checks
   auto help = agents::run_target_help(t, c);
-  CHECK(core::contains(help, "  build/bin/game\n"));
-  CHECK(core::contains(help, "run_command = \"build/bin/game\""));
+  CHECK(core::contains(help, "  build/bin/game" + kExe + "\n"));
+  CHECK(core::contains(help, "run_command = \"build/bin/game" + kExe + "\""));
 
   cfg.run_command = "build/bin/game";
   t = agents::run_target(load(d), cfg);
@@ -92,7 +109,11 @@ TEST_CASE("run: the build of a project with a build command streams its output a
   test::TempDir d{"run_cmd"};
   test::write(d / "project.ksl", "@project own\nlang cpp\nbuild cmake-ninja\nstd c++20\ntest doctest\n");
   core::Config cfg;
+#ifdef _WIN32
+  cfg.build_command = "echo compiling&echo src/a.cpp:3:1: error: expected ;1>&2&exit 2";
+#else
   cfg.build_command = "echo compiling; echo 'src/a.cpp:3:1: error: expected ;' 1>&2; exit 2";
+#endif
   agents::TestService svc(d.path(), cfg);
   std::string streamed;
   int waited = 0;

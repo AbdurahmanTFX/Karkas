@@ -9,7 +9,10 @@ if(NOT KARKAS_SYSTEM_DEPS)
 endif()
 cmake_policy(SET CMP0135 NEW)
 
-find_package(PkgConfig REQUIRED)
+# pkg-config only finds system packages: a build of pinned sources does without it (ADR 0074).
+if(KARKAS_SYSTEM_DEPS OR KARKAS_GRAPHVIZ)
+  find_package(PkgConfig REQUIRED)
+endif()
 
 # --- header-only / small libraries ------------------------------------------
 FetchContent_Declare(nlohmann_json
@@ -139,7 +142,9 @@ find_package(Threads REQUIRED)
 
 # xxHash (xxh3) ---------------------------------------------------------------
 add_library(kk_xxhash INTERFACE)
-pkg_check_modules(XXHASH IMPORTED_TARGET libxxhash)
+if(KARKAS_SYSTEM_DEPS)
+  pkg_check_modules(XXHASH IMPORTED_TARGET libxxhash)
+endif()
 if(XXHASH_FOUND AND KARKAS_SYSTEM_DEPS)
   target_link_libraries(kk_xxhash INTERFACE PkgConfig::XXHASH)
 else()
@@ -154,7 +159,9 @@ endif()
 
 # tree-sitter runtime -----------------------------------------------------------
 add_library(kk_tree_sitter INTERFACE)
-pkg_check_modules(TREE_SITTER IMPORTED_TARGET tree-sitter)
+if(KARKAS_SYSTEM_DEPS)
+  pkg_check_modules(TREE_SITTER IMPORTED_TARGET tree-sitter)
+endif()
 if(TREE_SITTER_FOUND AND KARKAS_SYSTEM_DEPS)
   target_link_libraries(kk_tree_sitter INTERFACE PkgConfig::TREE_SITTER)
 else()

@@ -211,7 +211,7 @@ TEST_CASE("prototype: a group drawn at the top level gets the prototype's depend
   CHECK(core::contains(task, "app -> core (expressions)"));
 }
 
-TEST_CASE("prototype: where a sketch goes — design, expand, a task, or only what the schema lacks") {
+TEST_CASE("prototype: where a sketch goes - design, expand, a task, or only what the schema lacks") {
   agents::Sketch s = player();
   agents::SchemaShape none;
   auto p = agents::plan_prototype_send(s, none, false);

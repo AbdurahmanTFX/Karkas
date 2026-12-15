@@ -975,20 +975,26 @@ TEST_CASE("imported ticket: an unowned test named only by filename or reported v
 
 TEST_CASE("pinned tools: a worker runs only the commands pinned for its block, without secrets (ADR 0068)") {
   Legacy p;
-  test::write(p / "tools/tone.sh", "#!/bin/sh\necho \"tone $1 key=${ANTHROPIC_API_KEY:-none}\"\n");
-  std::filesystem::permissions(p / "tools/tone.sh", std::filesystem::perms::owner_all);
+#ifdef _WIN32
+  const std::string tool = "tools/tone.cmd";
+  test::write(p / tool, "@if not defined ANTHROPIC_API_KEY set ANTHROPIC_API_KEY=none\r\n@echo tone %~1 key=%ANTHROPIC_API_KEY%\r\n");
+#else
+  const std::string tool = "tools/tone.sh";
+  test::write(p / tool, "#!/bin/sh\necho \"tone $1 key=${ANTHROPIC_API_KEY:-none}\"\n");
+  std::filesystem::permissions(p / tool, std::filesystem::perms::owner_all);
+#endif
   test::FakeTests tests;
   agents::LeafToolHost plain(agents::Sandbox(p.schema(), "game.player", agents::Role::Worker), agents::Role::Worker, tests, {"game.player"});
   bool listed = false;
   for (const auto& t : plain.tools()) listed = listed || t.name == "run_tool";
   CHECK_FALSE(listed);  // nothing pinned: no run_tool
   agents::LeafToolHost host(agents::Sandbox(p.schema(), "game.player", agents::Role::Worker), agents::Role::Worker, tests, {"game.player"});
-  host.set_pinned_tools(p.path(), {"tools/tone.sh"});
+  host.set_pinned_tools(p.path(), {tool});
   bool offered = false;
-  for (const auto& t : host.tools()) offered = offered || (t.name == "run_tool" && core::contains(t.description, "tools/tone.sh"));
+  for (const auto& t : host.tools()) offered = offered || (t.name == "run_tool" && core::contains(t.description, tool));
   CHECK(offered);
   ::setenv("ANTHROPIC_API_KEY", "sk-ant-secret", 1);
-  auto r = host.call({"1", "run_tool", json{{"tool", "tools/tone.sh"}, {"args", {"A4"}}}.dump()});
+  auto r = host.call({"1", "run_tool", json{{"tool", tool}, {"args", {"A4"}}}.dump()});
   ::unsetenv("ANTHROPIC_API_KEY");
   CHECK_MESSAGE(!r.is_error, r.content);
   CHECK(core::contains(r.content, "tone A4 key=none"));  // the key did not reach it

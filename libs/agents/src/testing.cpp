@@ -26,9 +26,9 @@ namespace {
 
 // The behaviour tests a tester wrote in this ticket (ADR 0029), for the project's test command: it gets
 // them in KK_TEST_FILES and may run only those, not its whole suite.
-std::string with_ticket_tests(const std::filesystem::path& root, const std::string& test_dir, const std::string& command) {
+std::string ticket_tests(const std::filesystem::path& root, const std::string& test_dir) {
   auto list = core::read_file(root / ".karkas" / "cache" / "ticket_tests.txt");
-  if (!list) return command;
+  if (!list) return {};
   std::vector<std::string> files;
   std::int64_t since = -1;
   for (const auto& l : core::split(*list, '\n')) {
@@ -52,8 +52,7 @@ std::string with_ticket_tests(const std::filesystem::path& root, const std::stri
       }
     }
   }
-  if (files.empty()) return command;
-  return "export KK_TEST_FILES='" + core::join(files, " ") + "'; " + command;
+  return core::join(files, " ");
 }
 
 }  // namespace
@@ -158,15 +157,21 @@ std::optional<fs::path> find_compile_commands(const fs::path& root, const core::
   return std::nullopt;
 }
 
-// A shell-like split of a "command" entry: blanks separate, quotes group, a backslash escapes.
+// A shell-like split of a "command" entry: blanks separate, quotes group, a backslash escapes (on Windows only a
+// quote: there it separates folders, C:\msys64\ucrt64\bin\g++.exe).
 std::vector<std::string> split_command(const std::string& cmd) {
   std::vector<std::string> out;
   std::string cur;
   bool any = false;
   char quote = 0;
+#ifdef _WIN32
+  const std::string_view escaped = "\"";
+#else
+  const std::string_view escaped;  // any
+#endif
   for (std::size_t i = 0; i < cmd.size(); ++i) {
     char c = cmd[i];
-    if (c == '\\' && i + 1 < cmd.size() && quote != '\'') {
+    if (c == '\\' && i + 1 < cmd.size() && quote != '\'' && (escaped.empty() || escaped.find(cmd[i + 1]) != std::string_view::npos)) {
       cur += cmd[++i];
       any = true;
     } else if (quote != 0) {
@@ -378,7 +383,9 @@ kk::Result<TestRun> TestService::build_and_test(const std::vector<std::string>& 
     const std::string what = cfg_.test_command.empty() ? "ctest" : cfg_.test_command;
     ro.argv = cfg_.test_command.empty()
                   ? std::vector<std::string>{"ctest", "--test-dir", build_dir.string(), "--output-on-failure"}
-                  : runner::shell_argv(with_ticket_tests(root_, cfg_.test_dir, cfg_.test_command));
+                  : runner::shell_argv(cfg_.test_command);
+    // In the environment and not in the command: cmd.exe has no export (ADR 0074).
+    if (auto list = ticket_tests(root_, cfg_.test_dir); !cfg_.test_command.empty() && !list.empty()) ro.env["KK_TEST_FILES"] = list;
     ro.cwd = root_;
     ro.timeout = std::chrono::seconds(cfg_.test_timeout_s);
     if (probes_) {

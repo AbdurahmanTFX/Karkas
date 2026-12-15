@@ -152,7 +152,7 @@ TEST_CASE("llm: persistent 529 gives up after 5 attempts") {
   CHECK(t.remaining() == 1);
 }
 
-TEST_CASE("llm: request shape — headers, cache markers, no sampling parameters") {
+TEST_CASE("llm: request shape - headers, cache markers, no sampling parameters") {
   Sleeps s;
   Capture cap;
   llm::AnthropicProvider p(cap, opts(s));
@@ -444,6 +444,7 @@ TEST_CASE("llm: CurlTransport bounds HTTP response body size and cleans up handl
   CHECK(body == "hello!12");
   CHECK_FALSE(llm::CurlTransport::append_body_chunk(body, "3", 8));
 
+#ifndef _WIN32  // the libcurl built for Windows speaks HTTP(S) only: no file:// (docs/adr/0046)
   // Verify end-to-end libcurl write callback cap on a local file:// URL and thread-safe handle cleanup.
   test::TempDir d{"curl_cap"};
   test::write(d / "big.txt", std::string(1024, 'A'));
@@ -469,6 +470,7 @@ TEST_CASE("llm: CurlTransport bounds HTTP response body size and cleans up handl
   }
   for (auto& w : workers) w.join();
   transport.reset();
+#endif
 }
 
 namespace {

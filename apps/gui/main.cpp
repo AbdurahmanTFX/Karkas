@@ -1,7 +1,8 @@
 // karkas-gui (14): Dear ImGui (docking) + GLFW + OpenGL 3.3 + imgui-node-editor.
 //   karkas-gui [--project <dir>] [--scope <block>] [--select <block>] [--all-levels]
 //              [--lang en|ru] [--block-scale F] [--settings] [--chat] [--script "..."] [--drag x1,y1,x2,y2]
-//              [--frames N --screenshot out.png] [--size WxH]   (headless checks)
+//              [--frames N --screenshot out.png] [--size WxH] [--scale F]   (headless checks; --scale: the display's
+//                scale, so the picture is the same on every screen)
 //              [--show] [--max-seconds S] [--record out.rgb|-]   (a demo: the window shown, the scripted
 //                pointer drawn; --record writes every frame of the script as raw RGB, the clock of the
 //                interface going 1/25 s per frame, for ffmpeg -f rawvideo -r 25)
@@ -55,7 +56,7 @@ void usage() {
                "                  [--lang en|ru] [--block-scale F] [--settings] [--chat] [--script \"...\"]\n"
                "                  [--drag x1,y1,x2,y2] [--layout file.ini] [--prototype]\n"
                "                  [--frames N] [--screenshot out.png] [--size WxH] [--show] [--max-seconds S]\n"
-               "                  [--record out.rgb|-]\n"
+               "                  [--record out.rgb|-] [--scale F]\n"
                "                  [--version]\n";
 }
 
@@ -116,6 +117,7 @@ int main(int argc, char** argv) {
   int frames = 0;
   bool show = false;     // the check's window shown, the scripted pointer drawn (a recorded demo)
   int max_seconds = 30;  // a check ends after this at the latest
+  float forced_scale = 0;  // a check's own display scale, so its picture is the same on every screen (ADR 0074)
   std::string record;    // raw RGB frames of the script: a file, or "-" for stdout (a recorded demo)
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
@@ -136,6 +138,7 @@ int main(int argc, char** argv) {
     else if (a == "--screenshot") screenshot = next();
     else if (a == "--show") show = true;
     else if (a == "--record") record = next();
+    else if (a == "--scale") forced_scale = std::clamp(std::strtof(next().c_str(), nullptr), 0.0f, 4.0f);
     else if (a == "--max-seconds") max_seconds = std::max(1, std::atoi(next().c_str()));
     else if (a == "--size") {  // the window's size at the start (a narrow window in a headless check)
       auto v = next();
@@ -209,7 +212,7 @@ int main(int argc, char** argv) {
   float xs = 1.0f;
   float ys = 1.0f;
   glfwGetWindowContentScale(window, &xs, &ys);
-  float scale = std::max(1.0f, xs);
+  float scale = std::max(1.0f, forced_scale > 0 ? forced_scale : xs);
   // IDE look (theme.hpp): dark theme, UI/heading/monospace fonts with Cyrillic, icon glyphs.
   kk::gui::theme::apply(scale);
   kk::gui::theme::load_fonts(scale, font_cfg);

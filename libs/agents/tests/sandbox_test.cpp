@@ -53,6 +53,7 @@ TEST_CASE("sandbox: absolute paths are refused") {
   CHECK_FALSE(sb.resolve_read("~/.ssh/id_rsa"));
 }
 
+#ifndef _WIN32  // a symlink needs a privilege on Windows (docs/adr/0046)
 TEST_CASE("sandbox: symlinks pointing outside are refused") {
   test::FixtureCopy p("wavkit");
   std::filesystem::create_directory_symlink("/etc", p / "blocks/stream/ring/impl/etc");
@@ -64,6 +65,7 @@ TEST_CASE("sandbox: symlinks pointing outside are refused") {
   CHECK_FALSE(sb.resolve_read("impl/peek.cpp"));
   CHECK_FALSE(sb.resolve_write("impl/peek.cpp"));
 }
+#endif
 
 TEST_CASE("sandbox: writing api/ is refused with a hint to report needs_contract_change") {
   test::FixtureCopy p("wavkit");
@@ -327,6 +329,7 @@ TEST_CASE("architect tools: write_api refuses symlinks, backslashes and traversa
   CHECK(host.call({"3", "write_api", R"({"block":"stream.ring","file":"sub\\evil.hpp","code":"x"})"}).is_error);
   CHECK(host.call({"4", "write_api", R"({"block":"stream.ring","file":"../evil.hpp","code":"x"})"}).is_error);
 
+#ifndef _WIN32  // a symlink needs a privilege on Windows (docs/adr/0046)
   // Symlinked file and symlinked subdirectory inside api/ are refused.
   test::TempDir outside{"outside_api"};
   test::write(outside / "victim.hpp", "original");
@@ -341,4 +344,5 @@ TEST_CASE("architect tools: write_api refuses symlinks, backslashes and traversa
   auto sym_dir = host.call({"6", "write_api", R"({"block":"stream.ring","file":"out_dir/pwned.hpp","code":"pwned"})"});
   CHECK(sym_dir.is_error);
   CHECK_FALSE(std::filesystem::exists(outside / "pwned.hpp"));
+#endif
 }

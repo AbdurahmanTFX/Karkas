@@ -1,0 +1,8 @@
+@ticket T-0005
+kind    bug
+origin  agent
+status  open
+symptom on Windows a pin's tool /x or C:x outside the project is not refused as a path outside the project
+fact    found at libs/core/src/pins.cpp:283
+fact    evidence fs::path::is_absolute() is false there for a path without a drive or without a root; root / rel then leaves the project
+fact    block libs.core

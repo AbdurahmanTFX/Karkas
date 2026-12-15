@@ -124,7 +124,7 @@ TEST_CASE("notes: links added and removed from the schema, titles changed with t
   CHECK_FALSE(code::add_note_link(load(), "game", "nothing"));
 }
 
-TEST_CASE("notes: a note made in Karkas is no leaf of code — no drift checks (contract tests, api)") {
+TEST_CASE("notes: a note made in Karkas is no leaf of code - no drift checks (contract tests, api)") {
   test::TempDir d{"vault_drift"};
   test::write(d / "project.ksl", "@project vault\nlang notes\n");
   test::write(d / "blocks/idea/block.ksl", "@block idea\npurpose Идея\nkind leaf\n");

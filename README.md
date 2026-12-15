@@ -199,6 +199,18 @@ Arch Linux: `sudo pacman -S cmake ninja gcc sqlite curl glfw` (and `mingw-w64-gc
 build). The Windows build can be tested on Linux: `cmake --preset windows && cmake --build --preset windows`,
 then `wine build/windows/libs/core/kk_core_tests.exe`.
 
+On Windows itself: Git for Windows and [MSYS2](https://www.msys2.org) with
+`pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,python}`. Then in a command prompt:
+
+```bat
+set PATH=C:\msys64\ucrt64\bin;%PATH%
+cmake --preset windows-native && cmake --build --preset windows-native          # debug build with tests
+ctest --preset windows-native
+cmake --preset package-windows-native && cmake --build --preset package-windows-native   # zip packages
+```
+
+MSVC is not supported. See [ADR 0074](docs/adr/0074-building-on-windows.md).
+
 ## Repository
 
 ```text

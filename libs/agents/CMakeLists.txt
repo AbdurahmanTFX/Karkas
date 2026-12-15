@@ -11,6 +11,6 @@ endif()
 kk_add_tests(agents
   SOURCES tests/scripted.cpp tests/router_test.cpp tests/testing_test.cpp tests/brief_test.cpp tests/sandbox_test.cpp tests/imported_test.cpp tests/loop_test.cpp tests/engine_test.cpp tests/changes_test.cpp tests/edit_test.cpp tests/bench_test.cpp tests/mcp_mode_test.cpp tests/economy_test.cpp tests/build_files_test.cpp tests/scope_test.cpp tests/prototype_test.cpp tests/run_test.cpp tests/notes_agent_test.cpp tests/impact_test.cpp tests/adapt_test.cpp tests/requests_test.cpp
   DEPS nlohmann_json::nlohmann_json kk_templates
-  SLOW "engine: real build — the ring wraparound bug is found by descent and fixed (stage 6/7 acceptance)"
+  SLOW "engine: real build - the ring wraparound bug is found by descent and fixed (stage 6/7 acceptance)"
        "bench: method C on S3 runs the pipeline, builds and runs the hidden tests (scripted model)"
        "bench: method B on S3 with a subscription prepares Karkas and hides the API key (fake claude)")

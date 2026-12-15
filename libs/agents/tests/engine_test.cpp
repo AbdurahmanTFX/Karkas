@@ -385,7 +385,7 @@ TEST_CASE("engine: design top-down with stops for approval (13.1)") {
   CHECK_FALSE(core::contains(test::read(d / "blocks/core/calc/api/calc.hpp"), "changed"));
 }
 
-TEST_CASE("engine: real build — the ring wraparound bug is found by descent and fixed (stage 6/7 acceptance)") {
+TEST_CASE("engine: real build - the ring wraparound bug is found by descent and fixed (stage 6/7 acceptance)") {
   Rig rig(false);
   auto ring = rig.p / "blocks/stream/ring/impl/ring.cpp";
   auto text = test::read(ring);

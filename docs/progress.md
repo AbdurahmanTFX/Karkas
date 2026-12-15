@@ -1174,3 +1174,12 @@
 - Fixed: a code file opened in a browser and a card in a word processor (`xdg-open` by file type). Files, cards and
   places of problems open as tabs; one button of the tab starts a text editor found by `core::editor_command`
   (`editor_test.cpp`), never the desktop's choice.
+
+## ADR 0074 — built and tested on Windows itself (2026-12-16)
+
+- Presets `windows-native` and `package-windows-native` (MSYS2 UCRT64 GCC), LF everywhere (`.gitattributes`), ASCII
+  names of test cases, a UTF-8 manifest for the test programs, `karkas-gui --scale`.
+- Fixed on the way: the ticket's test files and the paths of `compile_commands.json` did not reach their programs on
+  Windows. Open: T-0004 (quotes in a command for cmd.exe), T-0005 (a pin's tool outside the project).
+- Verified with the Windows tools under wine only: 641 of 646 tests pass. The other five need git
+  (3) or python3 (1), which wine did not have, or are about speed (1). A real Windows has not been tried yet.

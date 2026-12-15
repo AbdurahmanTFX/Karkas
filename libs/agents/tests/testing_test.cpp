@@ -24,6 +24,17 @@ void own_project(const test::TempDir& d) {
               "if(WITH_TESTS)\n  add_executable(pass src/pass.cpp)\n  add_executable(fail src/fail.cpp)\nendif()\n");
 }
 
+// The same command in the words of the system's shell (cmd.exe keeps the quotes of echo, has no true and no touch).
+std::string shell(const char* unix_words, const char* windows_words) {
+#ifdef _WIN32
+  (void)unix_words;
+  return windows_words;
+#else
+  (void)windows_words;
+  return unix_words;
+#endif
+}
+
 }  // namespace
 
 TEST_CASE("testing: a project with its own CMakeLists.txt is built as it is and runs its own tests") {
@@ -67,8 +78,9 @@ TEST_CASE("testing: a project's own build command builds it, Karkas configures n
   test::TempDir d{"owncmd"};
   own_project(d);
   core::Config cfg;
-  cfg.build_command = "echo 'src/main.cpp:1:5: warning: unused variable [-Wunused-variable]' && echo '[1/1] Linking app'";
-  cfg.test_command = "true";
+  cfg.build_command = shell("echo 'src/main.cpp:1:5: warning: unused variable [-Wunused-variable]' && echo '[1/1] Linking app'",
+                            "echo src/main.cpp:1:5: warning: unused variable [-Wunused-variable]&& echo [1/1] Linking app");
+  cfg.test_command = shell("true", "exit 0");
   {
     agents::TestService svc(d.path(), cfg);
     auto r = svc.build_and_test({"app"});
@@ -78,7 +90,7 @@ TEST_CASE("testing: a project's own build command builds it, Karkas configures n
     CHECK(r->build_warnings == "src/main.cpp:1:5: warning: unused variable [-Wunused-variable]");
   }
   CHECK_FALSE(std::filesystem::exists(d / "build/CMakeCache.txt"));  // no configure by Karkas
-  cfg.build_command = "echo 'src/main.cpp:2:1: error: expected ;' && exit 1";
+  cfg.build_command = shell("echo 'src/main.cpp:2:1: error: expected ;' && exit 1", "echo src/main.cpp:2:1: error: expected ;&& exit 1");
   {
     agents::TestService svc(d.path(), cfg);
     auto r = svc.build_and_test({});
@@ -107,7 +119,7 @@ TEST_CASE("testing: the compile check compiles the given files by compile_comman
   for (const char* f : {"ok", "warn", "bad"}) {
     for (const char* cfg : {"Debug", "Release"}) {
       cc += fmt::format(R"(  {{"directory": "{0}", "command": "c++ -Wall -DCFG_{2} -o obj/{2}/{1}.o -c {0}/src/{1}.cpp", "file": "{0}/src/{1}.cpp", "output": "obj/{2}/{1}.o"}},)",
-                        d.path().string(), f, cfg) + "\n";
+                        core::replace_all(d.path().string(), "\\", "\\\\"), f, cfg) + "\n";
     }
   }
   cc.pop_back();
@@ -134,9 +146,11 @@ TEST_CASE("testing: a verify_command checks the agents' work instead of the rele
   test::TempDir d{"verifycmd"};
   own_project(d);
   core::Config cfg;
-  cfg.build_command = "touch release-was-built && echo '[1/1] Linking app (release, LTO)'";
-  cfg.verify_command = "touch debug-was-built && echo '[1/1] Linking app (debug)'";
-  cfg.test_command = "true";
+  cfg.build_command = shell("touch release-was-built && echo '[1/1] Linking app (release, LTO)'",
+                            "type nul > release-was-built && echo [1/1] Linking app");
+  cfg.verify_command = shell("touch debug-was-built && echo '[1/1] Linking app (debug)'",
+                             "type nul > debug-was-built && echo [1/1] Linking app");
+  cfg.test_command = shell("true", "exit 0");
   agents::TestService svc(d.path(), cfg);
   auto r = svc.build_and_test({"app"});
   REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
@@ -155,8 +169,8 @@ TEST_CASE("testing: the test command gets the ticket's behaviour test files, and
   own_project(d);
   test::write(d / "tests/behaviour/old_test.txt", "old\n");
   core::Config cfg;
-  cfg.build_command = "true";
-  cfg.test_command = "printf '%s' \"$KK_TEST_FILES\" > seen.txt";
+  cfg.build_command = shell("true", "exit 0");
+  cfg.test_command = shell("printf '%s' \"$KK_TEST_FILES\" > seen.txt", "echo %KK_TEST_FILES%> seen.txt");
   cfg.test_dir = "tests/behaviour";
   auto since = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count() + 1;
   test::write(d / ".karkas/cache/ticket_tests.txt", fmt::format("# T-0001 since={}\ntests/behaviour/listed.txt\n", since));

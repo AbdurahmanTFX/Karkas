@@ -148,16 +148,21 @@ TEST_CASE("pins: check reports broken files, limits and expired pins") {
 
 TEST_CASE("pins: a pinned tool is written back, named to the agents and checked (ADR 0068)") {
   kk::test::FixtureCopy p{"wavkit"};
+#ifdef _WIN32
+  const std::string tool = "tools/tone.cmd";  // Windows runs a file by its extension: there is no mode to set
+#else
+  const std::string tool = "tools/tone.sh";
+#endif
   auto schema = load_schema(p.path());
   REQUIRE(schema);
   PinEntry pin;
-  pin.text = "make the test tones only with tools/tone.sh";
-  pin.tool = "tools/tone.sh";
+  pin.text = "make the test tones only with " + tool;
+  pin.tool = tool;
   REQUIRE(add_pin(*schema, "dsp.echo", pin));
   auto back = load_pins(*schema, "dsp.echo");
   REQUIRE(back);
-  CHECK(back->at(0).tool == "tools/tone.sh");
-  CHECK(contains(pinned_section("dsp.echo", pins_for(*schema, "dsp.echo")), "run_tool: tools/tone.sh"));
+  CHECK(back->at(0).tool == tool);
+  CHECK(contains(pinned_section("dsp.echo", pins_for(*schema, "dsp.echo")), "run_tool: " + tool));
   auto has_w13 = [&] {
     for (const auto& i : check_pins(*schema, {}, "2026-12-15")) {
       if (i.code == "W13") return true;
@@ -165,9 +170,13 @@ TEST_CASE("pins: a pinned tool is written back, named to the agents and checked 
     return false;
   };
   CHECK(has_w13());  // missing
-  REQUIRE(write_file(p.path() / "tools/tone.sh", "#!/bin/sh\necho tone \"$1\"\n"));
+#ifdef _WIN32
+  REQUIRE(write_file(p.path() / tool, "@echo tone %1\r\n"));
+#else
+  REQUIRE(write_file(p.path() / tool, "#!/bin/sh\necho tone \"$1\"\n"));
   CHECK(has_w13());  // not executable
-  std::filesystem::permissions(p.path() / "tools/tone.sh", std::filesystem::perms::owner_all);
+  std::filesystem::permissions(p.path() / tool, std::filesystem::perms::owner_all);
+#endif
   CHECK_FALSE(has_w13());
   CHECK_FALSE(pin_tool_problem(p.path(), "../outside.sh").empty());
   CHECK_FALSE(pin_tool_problem(p.path(), "/bin/sh").empty());

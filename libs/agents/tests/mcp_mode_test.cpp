@@ -382,6 +382,7 @@ TEST_CASE("mcp mode: the end of a run names the next run of its ticket and its s
   CHECK_FALSE(core::contains(ended, "the whole result"));
 }
 
+#ifndef _WIN32  // the stand-in for claude is a shell script (docs/adr/0046)
 TEST_CASE("mcp mode: with launch = claude Karkas serves a run itself, with a session on the login and never an API key (ADR 0029)") {
   test::FixtureCopy p{"wavkit"};
   test::FakeTests tests;
@@ -430,6 +431,7 @@ mv "$turns/$stem-001.tmp" "$turns/$stem-001.resp.json"
   auto mcp_json = test::read(p / ".karkas/mcp/launch/mcp.json");
   CHECK(core::contains(mcp_json, "--only-agent"));
 }
+#endif
 
 TEST_CASE("mcp mode: a run Karkas serves itself leaves a nested run to a session of that run's tier (ADR 0029)") {
   test::TempDir d;
@@ -460,6 +462,7 @@ TEST_CASE("mcp mode: a run Karkas serves itself leaves a nested run to a session
   CHECK(core::contains(launched, "No turn of run A.jsonl waits yet"));
 }
 
+#ifndef _WIN32  // the stand-in for claude is a shell script (docs/adr/0046)
 TEST_CASE("mcp mode: a session that hits the claude.ai usage limit pauses the launches, the turn waits and the try does not count (ADR 0029)") {
   CHECK(agents::RunLauncher::usage_limit(
             R"J({"type":"result","subtype":"success","is_error":true,"api_error_status":429,"api_error":"usage_limit_reached","result":"You've hit your 5-hour limit · resets 11:50pm (Asia/Bishkek)"})J") ==
@@ -510,7 +513,9 @@ mv "$turns/$stem-001.tmp" "$turns/$stem-001.resp.json"
   // The failed start costs nothing and is no row of costs.jsonl.
   CHECK_FALSE(core::contains(core::read_file(p / ".karkas/mcp/launch/costs.jsonl").value_or(""), "\"is_error\":true"));
 }
+#endif
 
+#ifndef _WIN32  // the stand-in for claude is a shell script (docs/adr/0046)
 TEST_CASE("mcp mode: a run whose model's safeguards refuse it goes on at once with the next tier's model (ADR 0029)") {
   CHECK_FALSE(agents::RunLauncher::refusal(
                   R"J({"type":"result","is_error":true,"stop_reason":"refusal","result":"API Error: Sonnet 5.5's safeguards flagged this message (https://www.anthropic.com/legal/aup)."})J")
@@ -564,6 +569,7 @@ mv "$turns/$stem-001.tmp" "$turns/$stem-001.resp.json"
   // The refused try's cost is a row of costs.jsonl (a refusal is billed).
   CHECK(core::contains(core::read_file(p / ".karkas/mcp/launch/costs.jsonl").value_or(""), "\"model\":\"m-medium\""));
 }
+#endif
 
 TEST_CASE("mcp mode: any MCP client works with zero [models.*] configured (ADR 0055)") {
   test::FixtureCopy p{"wavkit"};

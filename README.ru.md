@@ -276,6 +276,18 @@ Arch Linux: `sudo pacman -S cmake ninja gcc sqlite curl glfw` (и `mingw-w64-gcc
 для Windows можно проверить на Linux: `cmake --preset windows && cmake --build --preset windows`, затем
 `wine build/windows/libs/core/kk_core_tests.exe`.
 
+На самой Windows нужны Git for Windows и [MSYS2](https://www.msys2.org) с пакетами
+`pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,python}`. Затем в командной строке:
+
+```bat
+set PATH=C:\msys64\ucrt64\bin;%PATH%
+cmake --preset windows-native && cmake --build --preset windows-native          # отладочная сборка с тестами
+ctest --preset windows-native
+cmake --preset package-windows-native && cmake --build --preset package-windows-native   # zip-пакеты
+```
+
+MSVC не поддерживается. Подробнее — [ADR 0074](docs/adr/0074-building-on-windows.md).
+
 ## Устройство репозитория
 
 ```text
