@@ -46,6 +46,15 @@ kk::VoidResult logout(IHttpTransport& http, std::string_view hub, std::string_vi
 // A new access token for a refresh token (the old pair stops working).
 kk::Result<HubCredentials> refresh_login(IHttpTransport& http, std::string_view hub, std::string_view refresh_token);
 
+// A call of the Hub's API with the login (team projects, docs/adr/0066): the body of a 2xx answer, or an
+// error that says what to do. method: GET, POST, PUT or DELETE; body_json "" sends no body.
+kk::Result<std::string> hub_api(IHttpTransport& http, std::string_view hub, std::string_view method, std::string_view path,
+                                const std::string& body_json, std::string_view token);
+
+// The answer of `karkas hub git-credential get` (git's credential helper protocol): the login's token as the
+// password when the request names the Hub's host, "" otherwise (git then asks the next helper).
+std::string git_credential_answer(std::string_view request, std::string_view hub, std::string_view token);
+
 // Karkas AI is not open to everyone yet (docs/adr/0062): without a Hub address it is "not available yet",
 // and the schema roles stay with the user's own AI. A test Hub: karkas login --hub <url>.
 inline constexpr const char* kKarkasAiUnavailable =

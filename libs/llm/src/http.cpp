@@ -144,6 +144,7 @@ kk::Result<HttpResponse> CurlTransport::perform(const HttpRequest& req, bool is_
     curl_easy_setopt(h, CURLOPT_POST, 1L);
     curl_easy_setopt(h, CURLOPT_POSTFIELDS, req.body.c_str());
     curl_easy_setopt(h, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(req.body.size()));
+    if (!req.method.empty()) curl_easy_setopt(h, CURLOPT_CUSTOMREQUEST, req.method.c_str());
   } else {
     curl_easy_setopt(h, CURLOPT_HTTPGET, 1L);
   }

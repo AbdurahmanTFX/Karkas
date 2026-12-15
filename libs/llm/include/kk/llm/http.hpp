@@ -17,6 +17,7 @@
 namespace kk::llm {
 
 struct HttpRequest {
+  std::string method;  // "" = POST for post(), GET for get(); "PUT", "DELETE", ... with post() (Karkas Hub API)
   std::string url;
   std::vector<std::pair<std::string, std::string>> headers;
   std::string body;

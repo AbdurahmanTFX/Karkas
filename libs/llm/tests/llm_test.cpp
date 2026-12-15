@@ -1097,3 +1097,27 @@ TEST_CASE("hub: an ended access token is refreshed once with the saved refresh t
   REQUIRE_FALSE(n);
   CHECK(core::contains(n.error().message, "not available yet"));
 }
+
+TEST_CASE("hub: team project calls carry the method and the login, errors carry the Hub's words (ADR 0066)") {
+  FakeHub hub;
+  hub.answers["/v1/projects/game-x/assignments/dsp"] = {{422, {}, R"({"error":"not_assignable","message":"dsp holds the shared block x"})"}};
+  hub.answers["/v1/projects"] = {{201, {}, R"({"name":"game-x","git":"https://hub.test/git/game-x.git"})"}};
+  auto made = llm::hub_api(hub, "https://hub.test", "POST", "/v1/projects", R"({"name":"game-x"})", "tok");
+  REQUIRE(made);
+  CHECK(core::contains(*made, "game-x.git"));
+  CHECK(hub.seen[0].method.empty());  // POST
+  auto refused = llm::hub_api(hub, "https://hub.test", "PUT", "/v1/projects/game-x/assignments/dsp", R"({"member":"alice"})", "tok");
+  REQUIRE_FALSE(refused);
+  CHECK(core::contains(refused.error().message, "holds the shared block"));
+  CHECK(hub.seen[1].method == "PUT");
+  CHECK(hub.header(1, "authorization") == "Bearer tok");
+  CHECK_FALSE(llm::hub_api(hub, "", "GET", "/v1/projects", "", "tok"));     // no Hub: not available yet
+  CHECK_FALSE(llm::hub_api(hub, "https://hub.test", "GET", "/v1/projects", "", ""));  // not logged in
+}
+
+TEST_CASE("hub: git's credential helper answers only for the Hub's host") {
+  const std::string req = "protocol=https\nhost=hub.test:8443\npath=git/game-x.git\n\n";
+  CHECK(llm::git_credential_answer(req, "https://hub.test:8443", "kha_1") == "username=karkas\npassword=kha_1\n");
+  CHECK(llm::git_credential_answer("protocol=https\nhost=github.com\n\n", "https://hub.test:8443", "kha_1").empty());
+  CHECK(llm::git_credential_answer(req, "https://hub.test:8443", "").empty());
+}

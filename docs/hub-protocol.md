@@ -77,3 +77,27 @@ the body as `{"error", "message", "status", "retry_after"?}`: the client treats 
 | 422 | the model could not answer this turn (not retried) |
 | 503 | the model is busy or the Hub has none yet (retried) |
 | 429 | fair use: waits `retry-after`, then tries again |
+
+## Team projects (docs/adr/0066)
+
+```
+POST   /v1/projects                         {"name"}            → 201 {"name", "role": "organizer", "git"}
+GET    /v1/projects                                             → {"projects": [{"name", "role", "git"?, "member"?, "blocks"?}]}
+GET    /v1/projects/{p}/members                                 → {"members": [{"name", "role", "blocks", "email" (organizer only)}]}
+POST   /v1/projects/{p}/invites             {"email", "role"}   → 201 {"code", "join"}          organizer only
+POST   /v1/invites/{code}/accept                                → {"project", "member", "role", "git"}
+PUT    /v1/projects/{p}/assignments/{block} {"member"}          → {"block", "member", "git"}    organizer only; 422 when
+                                                                   karkas team assign refuses it
+DELETE /v1/projects/{p}/assignments/{block}                     → 204                           organizer only
+GET    /v1/projects/{p}/submissions                             → {"submissions": [{"member", "status", "head", "commit",
+                                                                   "verdict" | "error"}]}  (a member sees their own)
+GET    /v1/events                                               Server-Sent Events: member, assignment, projection,
+                                                                   projection_error, submission
+```
+
+A project is invisible (404) to people outside it. Git over HTTPS, HTTP Basic with the access token as the
+password (`karkas hub git-credential` answers git): `/git/<p>.git` is the organizer's repository (only the
+organizer), `/git/<p>/<member>.git` the member's workspace (the member writes, the organizer reads). After
+the organizer pushes, the Hub refreshes the workspaces (`karkas team export` / `update`); after a member
+pushes, it runs `karkas team verify` against the last commit it published or accepted and, when it passes,
+`karkas team accept` into the organizer's branch `integration`.

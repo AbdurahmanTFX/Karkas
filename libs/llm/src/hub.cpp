@@ -140,6 +140,42 @@ kk::Result<HubCredentials> refresh_login(IHttpTransport& http, std::string_view 
   return c;
 }
 
+kk::Result<std::string> hub_api(IHttpTransport& http, std::string_view hub, std::string_view method, std::string_view path,
+                                const std::string& body_json, std::string_view token) {
+  if (hub.empty()) return kk::fail("config", kKarkasAiUnavailable);
+  if (token.empty()) return kk::fail("hub", "not logged in: karkas login");
+  auto req = request(hub, path, nullptr, token);
+  req.body = body_json;
+  kk::Result<HttpResponse> r;
+  if (method == "GET") {
+    r = http.get(req);
+  } else {
+    req.method = method == "POST" ? std::string() : std::string(method);
+    r = http.post(req);
+  }
+  if (!r) return std::unexpected(r.error());
+  if (r->status < 200 || r->status >= 300) {
+    auto j = json::parse(r->body, nullptr, false);
+    auto message = str(j, "message");
+    if (r->status == 401 || r->status == 402 || r->status == 409) return kk::fail("hub", HubProvider::error_text(r->status, r->body));
+    return kk::fail("hub", message.empty() ? fmt::format("the Hub answered HTTP {}", r->status) : message);
+  }
+  return r->body;
+}
+
+std::string git_credential_answer(std::string_view request, std::string_view hub, std::string_view token) {
+  std::string host;
+  for (const auto& line : core::split(request, '\n')) {
+    if (line.starts_with("host=")) host = core::trim(line.substr(5));
+  }
+  // The Hub's host[:port] from its address.
+  std::string_view h = hub;
+  if (auto p = h.find("://"); p != std::string_view::npos) h = h.substr(p + 3);
+  if (auto p = h.find('/'); p != std::string_view::npos) h = h.substr(0, p);
+  if (host.empty() || token.empty() || host != h) return {};
+  return fmt::format("username=karkas\npassword={}\n", token);
+}
+
 kk::Result<HubAccount> fetch_account(IHttpTransport& http, std::string_view hub, std::string_view token) {
   auto req = request(hub, "/v1/me", nullptr, token);
   auto r = http.get(req);

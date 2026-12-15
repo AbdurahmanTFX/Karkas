@@ -1099,3 +1099,9 @@
 - Delegated tickets: the descent stops at a member's block with status `delegated` and a `delegate` trail
   line; the ticket travels with the workspace and the member's answers (ticket, remarks, requests) come back
   in the bundle. GUI: the member's initial on assigned blocks and a line in the inspector.
+
+## ADR 0066 — team projects on Karkas Hub, the client (2026-12-15)
+
+- `karkas hub publish|invite|join|members|assign|unassign|open|submissions|projects` and the git credential
+  helper `karkas hub git-credential`; `llm::hub_api`; PUT/DELETE in the curl transport.
+- Tested against the Hub (closed repository): the whole scenario with two people, git through the helper.
