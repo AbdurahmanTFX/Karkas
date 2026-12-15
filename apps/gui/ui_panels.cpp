@@ -675,15 +675,14 @@ void Ui::bottom_costs(const Model& m) {
         cleared_changed();
       });
   ImGui::Spacing();
-  if (ImGui::BeginTable("costs", 3, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_BordersInnerV)) {
-    ImGui::TableNextRow();
+  // Side by side, or one under another where the names of the models would not fit beside their sums.
+  const bool beside = ImGui::GetContentRegionAvail().x >= ImGui::GetFontSize() * 38;
+  if (ImGui::BeginTable("costs", beside ? 3 : 1, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_BordersInnerV)) {
     for (const auto& [name, v] : {std::pair{"by block", &by_block}, std::pair{"by model", &by_model}, std::pair{"by ticket", &by_ticket}}) {
       ImGui::TableNextColumn();
       ui::panel_title(tr(name));
       for (const auto& [k, c] : *v) {
-        ImGui::TextUnformatted(k.c_str());
-        ImGui::SameLine(ImGui::GetColumnWidth() - ImGui::CalcTextSize("$0.0000").x - 4);
-        ImGui::Text("$%.4f", c);
+        ui::name_value(k, fmt::format("${:.4f}", c));
       }
     }
     ImGui::EndTable();

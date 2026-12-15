@@ -105,5 +105,8 @@ std::string ellipsize_path(const std::string& s, float width);
 void same_line_if_fits(float width, float spacing = -1.0f);
 // What follows goes to the right end of this line, or on a line of its own when the last item reaches that far.
 void same_line_right(float width);
+// A name and its number or sum over the whole width left (of the window or the table cell): the value at the right
+// end, the name cut before it (whole in a tooltip). An icon or a dot may stand before, on the same line.
+void name_value(const std::string& name, const std::string& value);
 
 }  // namespace kk::gui::ui

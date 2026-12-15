@@ -617,6 +617,18 @@ void same_line_right(float width) {
   if (const float at = ImGui::GetContentRegionMax().x - width; at >= used + 12) ImGui::SameLine(at);
 }
 
+void name_value(const std::string& name, const std::string& value) {
+  const float left = ImGui::GetCursorScreenPos().x;
+  const float room = ImGui::GetContentRegionAvail().x;
+  const float value_w = ImGui::CalcTextSize(value.c_str()).x;
+  const std::string shown = ellipsize(name, std::max(0.0f, room - value_w - ImGui::GetFontSize() * 0.8f));
+  ImGui::TextUnformatted(shown.c_str());
+  if (shown != name && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", name.c_str());
+  ImGui::SameLine(0, 0);  // a place given to SameLine counts from the window here and from the cell in a table
+  ImGui::SetCursorScreenPos(ImVec2(left + std::max(0.0f, room - value_w), ImGui::GetCursorScreenPos().y));
+  ImGui::TextUnformatted(value.c_str());
+}
+
 void prop(const char* key, const std::string& value) {
   ImGui::TableNextRow();
   ImGui::TableNextColumn();

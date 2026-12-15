@@ -2222,19 +2222,13 @@ void Ui::draw_inspector(const Model& m) {
       if (x.kind != "group") statuses[x.status]++;
     }
     if (ui::section((std::string(tr("PROJECT")) + "###proj_over").c_str())) {
-      if (ImGui::BeginTable("over", 2, ImGuiTableFlags_SizingStretchProp)) {
-        for (const auto& [k, n] : kinds) {
-          ImGui::TableNextRow();
-          ImGui::TableNextColumn();
-          ImVec4 ic = k == "group" ? kFolderColor : k == "entry" ? kEntryColor : k == "shared" ? kSharedColor : theme::col(theme::kAccentSoft);
-          ImGui::TextColored(ic, "%s", icon(notes_ && k == "leaf" ? Icon::File : kind_icon(k)));
-          ImGui::SameLine();
-          ImGui::TextUnformatted(tr_kind(k));
-          ImGui::TableNextColumn();
-          ImGui::Text("%d", n);
-        }
-        ImGui::EndTable();
+      for (const auto& [k, n] : kinds) {
+        ImVec4 ic = k == "group" ? kFolderColor : k == "entry" ? kEntryColor : k == "shared" ? kSharedColor : theme::col(theme::kAccentSoft);
+        ImGui::TextColored(ic, "%s", icon(notes_ && k == "leaf" ? Icon::File : kind_icon(k)));
+        ImGui::SameLine();
+        ui::name_value(tr_kind(k), std::to_string(n));
       }
+      ImGui::Spacing();
     }
     if (!notes_) {
       refresh_pin_counts(m);
@@ -2245,9 +2239,9 @@ void Ui::draw_inspector(const Model& m) {
     }
     if (!notes_ && !statuses.empty() && ui::section((std::string(tr("STATUSES")) + "###proj_st").c_str())) {
       for (const auto& [st, n] : statuses) {
-        ui::status_pill(tr_status(st), status_color(st));
-        ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::CalcTextSize("000").x);
-        ImGui::Text("%d", n);
+        ImGui::TextColored(status_color(st), "%s", icon(Icon::Dot));
+        ImGui::SameLine(0, 2);
+        ui::name_value(tr_status(st), std::to_string(n));
       }
     }
     ImGui::End();
@@ -2309,18 +2303,28 @@ void Ui::draw_inspector(const Model& m) {
   if (ui::section((std::string(tr("CARD")) + "###card").c_str())) inspector_card(m, *b);
   auto ports = m.snap->ports_of(b->id);
   if (!ports.empty() && ui::section(counted(tr("PORTS"), ports.size(), "###ports").c_str())) {
-    if (ImGui::BeginTable("ports", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+    // Names whole, up to half of the width; what is cut is in the tooltip.
+    const float half = ImGui::GetContentRegionAvail().x * 0.5f - ImGui::GetFontSize() * 1.6f;
+    auto cut = [](const std::string& text, float width, ImU32 color) {
+      const std::string shown = ui::ellipsize(text, width);
+      ImGui::TextColored(theme::col(color), "%s", shown.c_str());
+      return shown != text && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort);
+    };
+    if (ImGui::BeginTable("ports", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_NoSavedSettings)) {
+      ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed);
+      ImGui::TableSetupColumn("signature", ImGuiTableColumnFlags_WidthStretch);
       for (const auto* pr : ports) {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImVec4 dc = pr->dir == "in" ? theme::col(theme::kTeal) : pr->dir == "out" ? theme::col(theme::kTextMuted) : theme::col(theme::kPurple);
         ImGui::TextColored(dc, "%s", icon(pr->dir == "fn" ? Icon::Play : Icon::Dot));
         ImGui::SameLine(0, 4);
-        ImGui::TextUnformatted(pr->name.c_str());
+        if (cut(pr->name, half, theme::kText)) ImGui::SetTooltip("%s", pr->name.c_str());
         ImGui::TableNextColumn();
         ImGui::PushFont(theme::mono_font());
-        ImGui::TextDisabled("%s", pr->signature.c_str());
+        const bool tip = cut(pr->signature, ImGui::GetContentRegionAvail().x, theme::kTextMuted);
         ImGui::PopFont();
+        if (tip) ImGui::SetTooltip("%s", pr->signature.c_str());
       }
       ImGui::EndTable();
     }
@@ -2351,8 +2355,10 @@ void Ui::draw_inspector(const Model& m) {
   }
   if (!m.files.empty() && ui::section(counted(tr("FILES"), m.files.size(), "###files").c_str())) {
     for (const auto& f : m.files) {
-      std::string label = with_icon(f.ends_with(".ksl") ? Icon::Card : Icon::Code, f);
+      const std::string shown = ui::ellipsize_path(f, ImGui::GetContentRegionAvail().x - ImGui::GetFontSize() * 2.0f);
+      std::string label = with_icon(f.ends_with(".ksl") ? Icon::Card : Icon::Code, shown);
       if (ImGui::Selectable((label + "##" + f).c_str(), req_.open_file == f)) open_file_tab(f);
+      if (shown != f && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", f.c_str());
       if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) w_.open_in_editor(f, 1);
     }
   }
