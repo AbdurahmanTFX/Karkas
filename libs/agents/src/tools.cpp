@@ -10,7 +10,9 @@
 #include "kk/agents/changes.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/pins.hpp"
 #include "kk/core/text.hpp"
+#include "kk/runner/runner.hpp"
 #include "kk/templates.hpp"
 
 namespace kk::agents {
@@ -144,6 +146,11 @@ const std::map<std::string, std::pair<std::string, json>>& defs() {
       {"build", {"Configure and build the project; returns compressed compiler errors.", obj(json::object())}},
       {"test", {"Build and run the tests of your block; returns pass counts and failing cases.",
                 obj({{"filter", str("optional test case name filter")}})}},
+      {"run_tool", {"Run a project command the people responsible for this block pinned for you (see the pinned section); "
+                    "it runs in the project folder, without secrets in its environment, for at most 2 minutes.",
+                    obj({{"tool", str("the command as pinned, e.g. tools/gen_model.sh")},
+                         {"args", {{"type", "array"}, {"items", {{"type", "string"}}}, {"maxItems", 20}}}},
+                        {"tool"})}},
       {"write_card", {"Write the KSL card of a block (creates its folder).",
                       obj({{"block", str("block id")}, {"ksl", str("full @block record")}}, {"block", "ksl"})}},
       {"write_api", {"Write a C++ api/ header of a leaf (interfaces and plain types only).",
@@ -423,6 +430,11 @@ std::vector<Tool> LeafToolHost::tools() const {
   for (const char* n : {"read_file", "list_dir", "grep", "write_file", "edit_file", "build", "test", "report_leaf"}) {
     out.push_back(tool_def(n));
   }
+  if (!pinned_tools_.empty()) {
+    auto t = tool_def("run_tool");
+    t.description += " Pinned here: " + core::join(pinned_tools_, ", ") + ".";
+    out.insert(out.end() - 1, t);  // before report_leaf
+  }
   return out;
 }
 
@@ -430,6 +442,27 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
   bool bad = false;
   auto in = parse_input(c, bad);
   if (bad) return err("invalid JSON input");
+  if (c.name == "run_tool") {  // docs/adr/0068
+    const auto tool = sget(in, "tool");
+    if (std::find(pinned_tools_.begin(), pinned_tools_.end(), tool) == pinned_tools_.end()) {
+      return err(pinned_tools_.empty() ? std::string("no tool is pinned for this block")
+                                       : "only the pinned tools run here: " + core::join(pinned_tools_, ", "));
+    }
+    if (auto why = core::pin_tool_problem(tool_root_, tool); !why.empty()) return err(why);
+    runner::RunOptions o;
+    o.argv = {(tool_root_ / tool).string()};
+    if (in.contains("args") && in["args"].is_array()) {
+      for (const auto& a : in["args"]) {
+        if (a.is_string()) o.argv.push_back(a.get<std::string>());
+      }
+    }
+    o.cwd = tool_root_;
+    o.timeout = std::chrono::minutes(2);  // the clean environment: no keys, tokens or passwords reach it
+    o.max_output = 64u << 10;
+    auto r = runner::run(o);
+    if (!r) return err(r.error().message);
+    return ok(fmt::format("exit {}{}\n{}", r->exit_code, r->timed_out ? " (stopped after 2 minutes)" : "", r->output));
+  }
   if (c.name == "read_file") {
     auto p = sb_.resolve_read(sget(in, "path"));
     if (!p) return err(p.error().message);

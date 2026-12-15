@@ -65,12 +65,20 @@ class LeafToolHost final : public IToolHost {
   using ApproveNow = std::function<kk::Result<std::string>(const std::string& reason, const std::string& diff)>;
   void set_approve_now(ApproveNow fn) { approve_now_ = std::move(fn); }
   [[nodiscard]] bool approved_in_run() const { return approved_in_run_; }
+  // Pinned tools (docs/adr/0068): project commands the people responsible for the block let its agents run
+  // (relative paths); run_tool appears only with at least one. `root` is where they run.
+  void set_pinned_tools(std::filesystem::path root, std::vector<std::string> tools) {
+    tool_root_ = std::move(root);
+    pinned_tools_ = std::move(tools);
+  }
   // Feature tickets skip a reflexive build()/test() before the worker's first write (bugs.txt 4).
   void set_prewrite_green(bool v) { prewrite_green_ = v; }
 
  private:
   ApproveNow approve_now_;
   bool approved_in_run_ = false;
+  std::filesystem::path tool_root_;
+  std::vector<std::string> pinned_tools_;
   bool prewrite_green_ = false;
   Sandbox sb_;
   Role role_;

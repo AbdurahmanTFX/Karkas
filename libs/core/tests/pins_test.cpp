@@ -3,6 +3,7 @@
 
 #include <filesystem>
 
+#include "kk/core/paths.hpp"
 #include "kk/core/pins.hpp"
 #include "kk/core/text.hpp"
 #include "kk/test/support.hpp"
@@ -143,4 +144,31 @@ TEST_CASE("pins: check reports broken files, limits and expired pins") {
   CHECK(has("E11", "io.writer"));
   CHECK(has("W10", "mix"));
   CHECK(std::count_if(issues.begin(), issues.end(), [](const Issue& i) { return i.code == "W11"; }) == 2);
+}
+
+TEST_CASE("pins: a pinned tool is written back, named to the agents and checked (ADR 0068)") {
+  kk::test::FixtureCopy p{"wavkit"};
+  auto schema = load_schema(p.path());
+  REQUIRE(schema);
+  PinEntry pin;
+  pin.text = "make the test tones only with tools/tone.sh";
+  pin.tool = "tools/tone.sh";
+  REQUIRE(add_pin(*schema, "dsp.echo", pin));
+  auto back = load_pins(*schema, "dsp.echo");
+  REQUIRE(back);
+  CHECK(back->at(0).tool == "tools/tone.sh");
+  CHECK(contains(pinned_section("dsp.echo", pins_for(*schema, "dsp.echo")), "run_tool: tools/tone.sh"));
+  auto has_w13 = [&] {
+    for (const auto& i : check_pins(*schema, {}, "2026-12-15")) {
+      if (i.code == "W13") return true;
+    }
+    return false;
+  };
+  CHECK(has_w13());  // missing
+  REQUIRE(write_file(p.path() / "tools/tone.sh", "#!/bin/sh\necho tone \"$1\"\n"));
+  CHECK(has_w13());  // not executable
+  std::filesystem::permissions(p.path() / "tools/tone.sh", std::filesystem::perms::owner_all);
+  CHECK_FALSE(has_w13());
+  CHECK_FALSE(pin_tool_problem(p.path(), "../outside.sh").empty());
+  CHECK_FALSE(pin_tool_problem(p.path(), "/bin/sh").empty());
 }

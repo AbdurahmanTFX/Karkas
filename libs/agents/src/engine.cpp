@@ -1239,6 +1239,13 @@ struct Engine::Impl {
       Sandbox sandbox(now ? *now : *s, block, Role::Worker);
       sandbox.set_api_access(api_access);
       LeafToolHost host(std::move(sandbox), Role::Worker, *tests, {block});
+      {  // the project commands pinned for this block (docs/adr/0068)
+        std::vector<std::string> tools;
+        for (const auto& sp : core::pins_for(now ? *now : *s, block)) {
+          if (!sp.pin.tool.empty()) tools.push_back(sp.pin.tool);
+        }
+        if (!tools.empty()) host.set_pinned_tools((now ? *now : *s).root, std::move(tools));
+      }
       if (feature_ticket && attempt == 1 && !core::contains(task, "fails after") && !core::contains(task, "fail:")) {
         host.set_prewrite_green(true);
       }

@@ -80,8 +80,10 @@ Result<std::vector<PinEntry>> parse_pins(std::string_view text, std::string_view
       } else if (l.directive == "text") {
         p.text = *value;
         has_text = true;
+      } else if (l.directive == "tool") {
+        p.tool = *value;
       } else {
-        return fail("E11", fmt::format("unknown pin directive '{}' (by, since, nested, until, text)", l.directive), at);
+        return fail("E11", fmt::format("unknown pin directive '{}' (by, since, nested, until, tool, text)", l.directive), at);
       }
     }
     if (!has_text || trim(p.text).empty()) return fail("E11", fmt::format("pin P{} has no text", p.n), loc);
@@ -101,6 +103,7 @@ std::string write_pins(const std::vector<PinEntry>& pins) {
     if (!p.since.empty()) out += format_line("since", p.since) + "\n";
     out += format_line("nested", p.nested ? "yes" : "no") + "\n";
     if (!p.until.empty()) out += format_line("until", p.until) + "\n";
+    if (!p.tool.empty()) out += format_line("tool", format_free_text(p.tool)) + "\n";
     out += format_line("text", format_free_text(p.text)) + "\n";
   }
   return out;
@@ -209,6 +212,7 @@ std::string pinned_section(std::string_view block, const std::vector<ScopedPin>&
   for (const auto& sp : pins) {
     std::string where = sp.block == id ? std::string() : fmt::format(" (on {})", sp.block.empty() ? std::string("the project") : sp.block);
     out += fmt::format("P{} by {}{}: {}\n", sp.pin.n, sp.pin.by.empty() ? std::string("someone") : sp.pin.by, where, sp.pin.text);
+    if (!sp.pin.tool.empty()) out += fmt::format("  (run it with the tool run_tool: {})\n", sp.pin.tool);
   }
   out += "If a pinned instruction contradicts the card, the contract or the task, do not guess: report needs_info and name the pin.\n";
   return out;
@@ -262,9 +266,26 @@ std::vector<Issue> check_pins(const Schema& schema, const std::function<bool(std
       } else if (is_ticket(p.until) && ticket_closed && ticket_closed(p.until)) {
         out.push_back(Issue{"W11", 'W', b, fmt::format("pin P{} was pinned until {}, which is closed", p.n, p.until), loc});
       }
+      if (!p.tool.empty()) {  // W13 (docs/adr/0068): the agents could not run it
+        if (auto why = pin_tool_problem(schema.root, p.tool); !why.empty()) {
+          out.push_back(Issue{"W13", 'W', b, fmt::format("pin P{}: the tool {}", p.n, why), loc});
+        }
+      }
     }
   }
   return out;
+}
+
+std::string pin_tool_problem(const std::filesystem::path& root, std::string_view tool) {
+  namespace fs = std::filesystem;
+  if (tool.empty()) return "no tool named";
+  const fs::path rel(tool);
+  if (rel.is_absolute() || tool.find("..") != std::string_view::npos) return fmt::format("{} is not a path inside the project", tool);
+  std::error_code ec;
+  const auto st = fs::status(root / rel, ec);
+  if (ec || !fs::is_regular_file(st)) return fmt::format("{} does not exist", tool);
+  if ((st.permissions() & fs::perms::owner_exec) == fs::perms::none) return fmt::format("{} is not executable (chmod +x)", tool);
+  return {};
 }
 
 std::string today_date() {

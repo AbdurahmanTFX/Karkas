@@ -22,6 +22,7 @@ struct PinEntry {
   bool nested = false;  // also for the blocks inside a group
   std::string until;    // "T-NNNN" (unpinned when it closes), "YYYY-MM-DD" or ""
   std::string text;     // one line
+  std::string tool;     // a project command (relative path) the agents of the block may run (docs/adr/0068), or ""
   int line = 0;         // where the record starts in its file
 };
 
@@ -64,9 +65,13 @@ std::string pinned_section(std::string_view block, const std::vector<ScopedPin>&
 std::vector<std::string> release_pins(const Schema& schema, std::string_view ticket);
 
 // E11 (a pins file that does not parse), W10 (over kMaxPins or kMaxPinText), W11 (until names a closed
-// ticket or a date before `today`). `ticket_closed` may be empty (then tickets are not looked at).
+// ticket or a date before `today`), W13 (a pinned tool that is not an executable file inside the project).
+// `ticket_closed` may be empty (then tickets are not looked at).
 std::vector<Issue> check_pins(const Schema& schema, const std::function<bool(std::string_view)>& ticket_closed,
                               std::string_view today);
+
+// Why a pinned tool cannot be run ("" = it can): not a relative path inside the project, missing, not executable.
+std::string pin_tool_problem(const std::filesystem::path& root, std::string_view tool);
 
 // Today as YYYY-MM-DD (UTC).
 std::string today_date();

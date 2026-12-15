@@ -1121,3 +1121,8 @@
 - GUI team mode: TEAM section of the project (start a team, members, add a member), assign / take back on a
   block, "What <member> gets" (boundary, written, frozen and read files); Run menu: publish to Karkas Hub,
   my Hub projects (with a Hub address only).
+
+## ADR 0068 — pinned tools (2026-12-15)
+
+- `tool` line in pins, `karkas pin add --tool`; workers of the block get `run_tool` for exactly those
+  commands (clean environment, 2 minutes, 64 KiB); W13 for a tool that cannot run.

@@ -31,6 +31,7 @@ void print_pins(const core::Schema& s, const std::string& block) {
     std::string flags;
     if (p.nested) flags += " nested";
     if (!p.until.empty()) flags += " until " + p.until;
+    if (!p.tool.empty()) flags += " tool " + p.tool;
     std::cout << fmt::format("{}{}  by {}  {}: {}\n", core::pin_ref(block, p.n), flags, p.by, p.since, p.text);
   }
 }
@@ -40,12 +41,13 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   cmd->require_subcommand(1);
 
   auto* add = cmd->add_subcommand("add", "pin an instruction to a block (root = the project)");
-  static std::string block, text, until, by, ref;
+  static std::string block, text, until, by, ref, tool;
   static bool nested = false;
   add->add_option("block", block, "block id, or root for the project")->required();
   add->add_option("text", text, "the instruction, one line (at most 400 characters)")->required();
   add->add_flag("--nested", nested, "also for the blocks inside a group");
   add->add_option("--until", until, "unpin when this ticket closes (T-NNNN) or warn after this date (YYYY-MM-DD)");
+  add->add_option("--tool", tool, "a project command the block's agents may run (e.g. tools/gen_model.sh; ADR 0068)");
   add->add_option("--by", by, "who pins it (default: me)");
   add->callback([&app] {
     auto s = schema_of(app);
@@ -53,6 +55,10 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     p.text = text;
     p.nested = nested;
     p.until = until;
+    p.tool = tool;
+    if (!tool.empty()) {
+      if (auto why = core::pin_tool_problem(app.root(), tool); !why.empty()) die("the tool " + why);
+    }
     p.by = by;
     auto r = core::add_pin(s, where(block), p);
     if (!r) die(r.error().str());
