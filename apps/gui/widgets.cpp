@@ -242,6 +242,65 @@ bool primary_button(const std::string& label, ImVec2 size) {
   return r;
 }
 
+bool text_tabs(const char* id, const std::vector<TextTab>& tabs, int* sel) {
+  ImGui::PushID(id);
+  const float fs = ImGui::GetFontSize();
+  const float h = std::round(fs * 2.0f);
+  const ImVec2 start = ImGui::GetCursorScreenPos();
+  auto* dl = ImGui::GetWindowDrawList();
+  bool changed = false;
+  float x = start.x;
+  ImVec2 under(start.x, start.x);  // the chosen word, left and right
+  for (std::size_t i = 0; i < tabs.size(); ++i) {
+    const auto& t = tabs[i];
+    const std::string n = t.count > 0 ? std::to_string(t.count) : std::string();
+    const float tw = ImGui::CalcTextSize(t.text.c_str()).x;
+    const float w = tw + (n.empty() ? 0.0f : ImGui::CalcTextSize(n.c_str()).x + fs * 0.45f);
+    ImGui::SetCursorScreenPos(ImVec2(x, start.y));
+    ImGui::PushID(static_cast<int>(i));
+    if (ImGui::InvisibleButton("tab", ImVec2(w + fs * 1.2f, h)) && *sel != static_cast<int>(i)) {
+      *sel = static_cast<int>(i);
+      changed = true;
+    }
+    const bool on = *sel == static_cast<int>(i);
+    const float hot = anim::on(ImGui::GetItemID(), ImGui::IsItemHovered() || on, 0.12f);
+    ImGui::PopID();
+    const ImVec2 tp(x + fs * 0.6f, start.y + (h - fs) * 0.5f);
+    dl->AddText(tp, ImGui::GetColorU32(theme::col(theme::mix(theme::kTextMuted, theme::kText, hot))), t.text.c_str());
+    if (!n.empty()) dl->AddText(ImVec2(tp.x + tw + fs * 0.45f, tp.y), ImGui::GetColorU32(theme::col(theme::kYellow)), n.c_str());
+    if (on) under = ImVec2(tp.x, tp.x + w);
+    x += w + fs * 1.2f;
+  }
+  const float l = anim::to(ImGui::GetID("l"), under.x - start.x, 0.18f);
+  const float r = anim::to(ImGui::GetID("r"), under.y - start.x, 0.18f);
+  dl->AddRectFilled(ImVec2(start.x + l, start.y + h - 2), ImVec2(start.x + r, start.y + h), ImGui::GetColorU32(theme::col(theme::kAccentSoft)), 1.0f);
+  ImGui::SetCursorScreenPos(start);
+  ImGui::Dummy(ImVec2(x - start.x, h));
+  ImGui::PopID();
+  return changed;
+}
+
+bool round_button(const char* id, Icon icon_id, float d, ImU32 fill, ImU32 color, const char* tooltip) {
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const bool clicked = ImGui::InvisibleButton(id, ImVec2(d, d));
+  const float h = anim::on(ImGui::GetItemID(), ImGui::IsItemHovered(), 0.12f);
+  const float press = anim::on(ImHashStr("held", 0, ImGui::GetItemID()), ImGui::IsItemActive(), 0.08f);
+  auto* dl = ImGui::GetWindowDrawList();
+  const ImVec2 c(p.x + d * 0.5f, p.y + d * 0.5f);
+  ImVec4 bg = fill != 0 ? theme::col(theme::mix(fill, IM_COL32_WHITE, 0.14f * h)) : ImVec4(1, 1, 1, 0.09f * h);
+  dl->AddCircleFilled(c, d * 0.5f * (1.0f - 0.06f * press), ImGui::GetColorU32(bg), 32);
+  const float fs = ImGui::GetFontSize();
+  const ImVec2 ts = ImGui::CalcTextSize(icon(icon_id));
+  if (icon_id == Icon::Stop) {  // solid: "stop what runs"
+    const float k = std::round(fs * 0.34f);
+    dl->AddRectFilled(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), ImGui::GetColorU32(theme::col(color)), 2.5f);
+  } else {
+    dl->AddText(ImVec2(std::round(c.x - ts.x * 0.5f), std::round(c.y - fs * 0.5f)), ImGui::GetColorU32(theme::col(color)), icon(icon_id));
+  }
+  if (tooltip != nullptr && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tooltip);
+  return clicked;
+}
+
 void glow(ImDrawList* dl, ImVec2 a, ImVec2 b, float rounding, ImU32 color, float strength, float reach) {
   if (strength <= 0.01f) return;
   constexpr int kRings = 7;
@@ -451,13 +510,14 @@ void ksl_wrapped(const std::string& text) {
 }
 
 bool copy_button(const char* id, const std::string& text) {
-  static std::map<std::string, double> copied;  // id → time of the last copy
-  auto it = copied.find(id);
+  static std::map<ImGuiID, double> copied;  // button → time of the last copy
+  const ImGuiID key = ImGui::GetID(id);
+  auto it = copied.find(key);
   bool recent = it != copied.end() && ImGui::GetTime() - it->second < 1.5;
-  bool r = icon_button(id, recent ? Icon::Check : Icon::Copy, tr("Copy the whole text"), false, recent ? tr("Copied") : tr("Copy"));
+  bool r = icon_button(id, recent ? Icon::Check : Icon::Copy, recent ? tr("Copied") : tr("Copy"));
   if (r) {
     ImGui::SetClipboardText(text.c_str());
-    copied[id] = ImGui::GetTime();
+    copied[key] = ImGui::GetTime();
   }
   return r;
 }

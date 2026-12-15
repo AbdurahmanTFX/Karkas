@@ -115,6 +115,31 @@ void Ui::reload_models() {
   }
 }
 
+Ui::AiStatus Ui::ai_status() const {
+  AiStatus s;
+  const auto& h = ai_health_;
+  using State = llm::AiHealth::State;
+  if (!ai_scanned_once_ || h.state == State::Ready) {
+    // What the agents use (the health check looks at the tiers in [roles] / [levels] / [blocks]), not every entry.
+    s.ready = true;
+    s.text = ai_scanned_once_ && !h.summary.empty() ? h.summary : cfg_.mcp() ? "MCP" : cfg_.has_mcp_tier() ? "API + MCP" : "API";
+    return s;
+  }
+  s.detail = h.detail;
+  switch (h.state) {
+    case State::NoModels: s.text = tr("AI: not configured"); break;
+    case State::BadKeyVariable: s.text = h.key_in_file ? tr("AI: API key in karkas.toml!") : tr("AI: bad key variable"); break;
+    case State::MissingKey: s.text = fmt::format(fmt::runtime(tr("AI: {} not set")), h.missing_env); break;
+    case State::LocalUnreachable: s.text = tr("AI: local offline"); break;
+    case State::HubLogin: s.text = tr("Karkas AI: log in"); break;
+    case State::UndefinedTier: s.text = fmt::format(fmt::runtime(tr("AI: no [models.{}]")), h.undefined_tier); break;
+    default:
+      s.text = h.unconnected_client.empty() ? std::string(tr("MCP: no client connected"))
+                                            : fmt::format(fmt::runtime(tr("MCP: {} not connected")), llm::mcp_client_name(h.unconnected_client));
+  }
+  return s;
+}
+
 void Ui::open_ai_settings() {
   show_settings_ = true;
   settings_page_ = 2;  // "AI"

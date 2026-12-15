@@ -4,6 +4,7 @@
 #include <imgui.h>
 
 #include <string>
+#include <vector>
 
 #include "icons.hpp"
 
@@ -43,6 +44,15 @@ void keycap(ImDrawList* dl, ImVec2 right_center, const char* text);
 void progress(const char* id, float fraction, ImU32 color, float width = -1.0f);
 // The main action of a place: filled with the accent color.
 bool primary_button(const std::string& label, ImVec2 size = ImVec2(0, 0));
+// Words with a line under the chosen one that glides to it; a number after a word when it is not 0. True
+// when `*sel` changed.
+struct TextTab {
+  std::string text;
+  int count = 0;
+};
+bool text_tabs(const char* id, const std::vector<TextTab>& tabs, int* sel);
+// A round button with an icon; `fill` 0: no background until the mouse is over it.
+bool round_button(const char* id, Icon icon, float diameter, ImU32 fill, ImU32 color, const char* tooltip = nullptr);
 // A soft light around a box (the focused input, the chosen block): `strength` 0..1.
 void glow(ImDrawList* dl, ImVec2 a, ImVec2 b, float rounding, ImU32 color, float strength, float reach = 10.0f);
 // A dot grid over [a, b] (the schema, the start page); `offset` moves it, `step` px between dots.
@@ -75,7 +85,7 @@ void update_cursor(bool skip);
 // KSL text (ticket, card, change) wrapped to the available width: directive words colored,
 // continuation lines aligned after them, "--- section" lines as headers.
 void ksl_wrapped(const std::string& text);
-// A small "Copy" button: puts `text` on the clipboard and says "Copied" for a moment.
+// A small copy icon: puts `text` on the clipboard and shows a check mark for a moment.
 bool copy_button(const char* id, const std::string& text);
 // The longest prefix of `s` (whole UTF-8 characters) that fits `width`, with "…" when cut.
 std::string ellipsize(const std::string& s, float width);

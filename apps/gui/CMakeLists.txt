@@ -2,7 +2,7 @@ add_executable(karkas-gui main.cpp worker.cpp ui.cpp png.cpp i18n.cpp settings.c
                           theme.cpp icons.cpp widgets.cpp ui_shell.cpp ui_models.cpp cleared.cpp chat.cpp
                           ui_panels.cpp ui_chat.cpp feed.cpp cursors.cpp selectable.cpp canvas_fit.cpp
                           viewports.cpp ui_prototype.cpp run.cpp ui_run.cpp ui_notes.cpp markdown_view.cpp
-                          markdown_lang.cpp images.cpp image_decode.cpp drop.cpp anim.cpp brand.cpp)
+                          markdown_lang.cpp images.cpp image_decode.cpp drop.cpp anim.cpp brand.cpp chat_view.cpp wrapped_text.cpp wrap_input.cpp)
 target_link_libraries(karkas-gui PRIVATE kk_core kk_index kk_code kk_agents kk_layout kk_metrics
                       kk_imgui kk_imgui_node_editor kk_imgui_text_edit kk_stb_image spdlog::spdlog Threads::Threads
                       nlohmann_json::nlohmann_json)
@@ -41,8 +41,8 @@ target_sources(karkas-gui PRIVATE "${_kk_font_src}")
 
 # Translations and settings (no window needed).
 if(KARKAS_TESTS)
-  add_executable(kk_gui_tests tests/i18n_test.cpp tests/cleared_test.cpp tests/chat_test.cpp tests/feed_test.cpp tests/cursors_test.cpp tests/run_test.cpp tests/image_test.cpp tests/anim_test.cpp tests/palette_test.cpp i18n.cpp settings.cpp anim.cpp
-                            cleared.cpp chat.cpp feed.cpp cursors.cpp run.cpp image_decode.cpp png.cpp)
+  add_executable(kk_gui_tests tests/i18n_test.cpp tests/cleared_test.cpp tests/chat_test.cpp tests/feed_test.cpp tests/cursors_test.cpp tests/run_test.cpp tests/image_test.cpp tests/anim_test.cpp tests/palette_test.cpp tests/chat_view_test.cpp i18n.cpp settings.cpp anim.cpp
+                            cleared.cpp chat.cpp chat_view.cpp wrapped_text.cpp feed.cpp cursors.cpp run.cpp image_decode.cpp png.cpp)
   target_include_directories(kk_gui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(kk_gui_tests PRIVATE kk_core kk_index kk_test_support nlohmann_json::nlohmann_json
                       kk_imgui kk_stb_image Threads::Threads)

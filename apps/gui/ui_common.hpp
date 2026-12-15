@@ -1,5 +1,6 @@
 #pragma once
 // Colors shared by the panels of karkas-gui.
+#include <fmt/format.h>
 #include <imgui.h>
 
 #include <cmath>
@@ -8,6 +9,7 @@
 #include <map>
 #include <string>
 
+#include "i18n.hpp"
 #include "kk/core/platform.hpp"
 #include "theme.hpp"
 #include "kk/core/schema.hpp"
@@ -29,6 +31,15 @@ inline ImVec4 status_color(const std::string& s) {
   if (s == "implemented") return theme::col(theme::kTeal);
   if (s == "needs_review") return theme::col(theme::kOrange);
   return theme::col(theme::kTextMuted);  // design
+}
+
+inline ImVec4 ticket_status_color(const std::string& s) {
+  if (s == "closed") return theme::col(theme::kGreen);
+  if (s == "escalated") return theme::col(theme::mix(theme::kRed, theme::kOrange, 0.35f));
+  if (s == "delegated") return theme::col(theme::kAccentSoft);  // with a member of the team (docs/adr/0065)
+  if (s == "waiting") return theme::col(theme::kOrange);
+  if (s == "open") return theme::col(theme::kTextMuted);
+  return theme::col(theme::kAccentSoft);  // descending, fixing, verifying: agents at work
 }
 
 inline ImVec4 link_color(const std::string& kind) {
@@ -107,15 +118,9 @@ inline std::string when(std::int64_t unix_s) {
 // "45 s", "3 min 12 s", "1 h 05 min".
 inline std::string duration_text(std::int64_t s) {
   if (s < 0) s = 0;
-  char buf[32];
-  if (s < 60) {
-    std::snprintf(buf, sizeof buf, "%lld s", static_cast<long long>(s));
-  } else if (s < 3600) {
-    std::snprintf(buf, sizeof buf, "%lld min %02lld s", static_cast<long long>(s / 60), static_cast<long long>(s % 60));
-  } else {
-    std::snprintf(buf, sizeof buf, "%lld h %02lld min", static_cast<long long>(s / 3600), static_cast<long long>(s % 3600 / 60));
-  }
-  return buf;
+  if (s < 60) return fmt::format(fmt::runtime(tr("{} s")), s);
+  if (s < 3600) return fmt::format(fmt::runtime(tr("{} min {:02} s")), s / 60, s % 60);
+  return fmt::format(fmt::runtime(tr("{} h {:02} min")), s / 3600, s % 3600 / 60);
 }
 
 inline ImVec4 with_alpha(ImVec4 c, float a) {

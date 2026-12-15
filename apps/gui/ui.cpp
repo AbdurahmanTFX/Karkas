@@ -2951,70 +2951,36 @@ void Ui::fit_view() {
 }
 
 void Ui::draw_empty(const Model& m) {
-  std::vector<std::string> orphans;
-  for (const auto& d : m.snap->drift) {
-    if (d.code == "D06" && d.block.empty()) orphans.push_back(d.file);
+  // A project without blocks starts as a conversation (ADR 0071); an empty level asks for its first block.
+  if (chat_in_editor(&m)) {
+    if (!std::exchange(chat_greeted_, true)) chat_focus_ = true;
+    draw_chat(&m, true);
+    return;
   }
-  ImVec2 avail = ImGui::GetContentRegionAvail();
-  float width = std::min(avail.x - 40.0f, 640.0f);
-  ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + (avail.x - width) / 2, ImGui::GetCursorPosY() + avail.y * 0.15f));
-  ImGui::BeginGroup();
-  {
-    ImFont* big = theme::icon_font_big();
-    ImVec2 p = ImGui::GetCursorScreenPos();
-    ImGui::GetWindowDrawList()->AddText(big, big->FontSize * 2.0f, ImVec2(p.x + width * 0.5f - big->FontSize, p.y),
-                                        ImGui::GetColorU32(ImGuiCol_TextDisabled), icon(Icon::Schema));
-    ImGui::Dummy(ImVec2(width, big->FontSize * 2.4f));
-  }
-  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
-  if (notes_) {  // ADR 0038
-    ImGui::TextUnformatted(m.snap->blocks.empty() ? tr("No notes yet.") : tr("No notes in this topic yet."));
-    ImGui::TextDisabled("%s", tr("\"+ Note\" above (or right click) writes a note; \"+ Topic\" groups notes. In a text, [[title]] "
-                                 "links it to another note."));
-    ImGui::Spacing();
-    ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));
-    if (ImGui::Button(with_icon(Icon::Plus, tr("New note")).c_str())) {
+  const ImVec2 avail = ImGui::GetContentRegionAvail();
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const float fs = ImGui::GetFontSize();
+  const char* text = notes_ ? tr("No notes in this topic yet.") : tr("No blocks on this level.");
+  const std::string button = with_icon(Icon::Plus, notes_ ? tr("New note") : tr("Add block"));
+  const float y = p.y + avail.y * 0.36f;
+  ImFont* big = theme::icon_font_big();
+  const float size = big->FontSize * 1.6f;
+  ImGui::GetWindowDrawList()->AddText(big, size, ImVec2(p.x + (avail.x - size) * 0.5f, y), ImGui::GetColorU32(theme::col(theme::kTextFaint)), icon(notes_ ? Icon::Files : Icon::Cube));
+  ImGui::SetCursorScreenPos(ImVec2(p.x + (avail.x - ImGui::CalcTextSize(text).x) * 0.5f, y + size + fs * 0.6f));
+  ui::muted("%s", text);
+  const float bw = ImGui::CalcTextSize(button.c_str()).x + fs * 2;
+  ImGui::SetCursorScreenPos(ImVec2(p.x + (avail.x - bw) * 0.5f, ImGui::GetCursorScreenPos().y + fs * 0.4f));
+  if (ui::primary_button(button, ImVec2(bw, 0))) {
+    if (notes_) {
       note_dialog_ = "add_note";
       note_target_ = req_.scope;
       note_title_buf_.clear();
       note_dialog_focus_ = true;
-    }
-    ImGui::PopStyleColor();
-  } else if (!m.snap->blocks.empty()) {
-    ImGui::TextUnformatted(tr("No blocks on this level."));
-    ImGui::TextDisabled("%s", tr("Right click → Add block, or the \"Add block\" button above."));
-  } else {
-    ImGui::TextUnformatted(tr("The schema has no blocks yet."));
-    ImGui::Spacing();
-    ImGui::TextWrapped("%s", tr("karkas init only creates the project frame (project.ksl, karkas.toml, .karkas/). "
-                                "Blocks appear when the architect designs the project (karkas design) or when you add "
-                                "them here (\"Add block\")."));
-    if (!orphans.empty()) {
-      ImGui::Spacing();
-      ImGui::TextColored(theme::col(theme::kOrange), tr("%zu code files of this project are outside blocks (D06):"), orphans.size());
-      std::size_t shown = std::min<std::size_t>(orphans.size(), 8);
-      for (std::size_t i = 0; i < shown; ++i) ImGui::BulletText("%s", orphans[i].c_str());
-      if (orphans.size() > shown) ImGui::TextDisabled(tr("... and %zu more"), orphans.size() - shown);
-      ImGui::Spacing();
-      // A proposed import (karkas import, "New project" with import): point at it.
-      const core::Change* pending = nullptr;
-      for (const auto& c : m.changes) {
-        if (c.status.value == "pending" && c.from.value == "import") pending = &c;
-      }
-      if (pending != nullptr) {
-        ImGui::TextWrapped(tr("The import is proposed as %s: review the blocks and approve it."), pending->id.c_str());
-        ImGui::Spacing();
-        ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));
-        if (ImGui::Button(with_icon(Icon::Changes, tr("Open schema changes")).c_str())) side_ = SideView::Changes;
-        ImGui::PopStyleColor();
-      } else {
-        ImGui::TextWrapped("%s", tr("Existing code becomes blocks without moving files: run karkas import, then "
-                                    "approve the proposed change in the Changes tab."));
-      }
+    } else {
+      dialog_ = "add_block";
+      target_ = req_.scope;
     }
   }
-  ImGui::PopTextWrapPos();
-  ImGui::EndGroup();
 }
 
 // --- edit dialogs: form → KSL diff preview → apply (14.6) -------------------------------------------

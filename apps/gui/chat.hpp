@@ -21,7 +21,8 @@
 
 namespace kk::gui {
 
-enum class ChatMode { Task, Bug };
+// Idea: the first message of a project without blocks, for the architect (karkas design).
+enum class ChatMode { Task, Bug, Idea };
 
 // What a message is about (docs/adr/0034): the whole project (the orchestrator decides where),
 // one block (the request stays inside it), or one ticket (the message is added to it).
@@ -37,14 +38,14 @@ struct ChatEntry {
   enum class Kind { User, Progress, Log, Result, Error, Info };
   Kind kind = Kind::Info;
   std::string text;
-  std::string mode;    // user messages: "task" | "bug" | "command"
+  std::string mode;    // user messages: "task" | "bug" | "idea" | "notes" | "command"
   std::string ticket;  // the ticket the command worked on (when known)
   std::int64_t ts = 0;
   std::string scope;   // user messages: ChatScope::str() of the message
 };
 
 // The karkas arguments of a message: Task → task "<text>", Bug → debug "<text>" (with
-// `--block <id>` for a block scope); a ticket scope → ticket run <id> --note "<text>";
+// `--block <id>` for a block scope); Idea → design "<text>"; a ticket scope → ticket run <id> --note "<text>";
 // "/<command> args..." → that agent command whatever the scope (quotes keep spaces). Empty
 // with `error` set for an empty message or a command the chat does not run.
 // In a notes project (`notes`, docs/adr/0039) a message is a request to the notes assistant:

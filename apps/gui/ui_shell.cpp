@@ -138,9 +138,11 @@ bool Ui::draw(const std::shared_ptr<const Model>& mp, bool first_frame) {
   note_texts_ = m->note_texts;
   if (notes_) autosave_notes(false);
   draw_editor(*m);
-  draw_side_bar(m);
-  if (settings_.show_inspector) draw_inspector(*m);
-  draw_bottom(*m);
+  // A project without blocks is a conversation (ADR 0071): the panels would have nothing to show yet.
+  const bool talk = chat_in_editor(m) && open_files_.empty();
+  if (!talk || side_ != SideView::Explorer) draw_side_bar(m);
+  if (!talk && settings_.show_inspector) draw_inspector(*m);
+  if (!talk) draw_bottom(*m);
   draw_settings_window(m);
   draw_chat_window(m);
   draw_dialogs(*m);
@@ -209,7 +211,7 @@ Ui::TileMode Ui::tile_mode(Tile t) const {
   const auto& keys = settings_.os_windows;
   if (std::find(keys.begin(), keys.end(), info(t).key) != keys.end() && viewports::enabled()) return TileMode::Window;
   ImGuiWindow* w = ImGui::FindWindowByName(info(t).window);
-  if (w == nullptr) return t == Tile::Chat ? TileMode::Floating : TileMode::Docked;  // not drawn yet: the default layout
+  if (w == nullptr) return TileMode::Docked;  // not drawn yet: the default layout
   return w->DockId != 0 ? TileMode::Docked : TileMode::Floating;
 }
 
@@ -222,8 +224,8 @@ void Ui::set_tile_mode(Tile t, TileMode mode) {
 }
 
 void Ui::build_default_layout() {
-  // The layout of ADR 0021: the side bar on the left, the inspector on the right, the bottom
-  // tabs between them under the schema; the chat floats. The central part stays empty.
+  // The layout of ADR 0021 and 0071: the side bar on the left, the inspector on the right, the bottom tabs
+  // between them under the schema; the chat, when it is open, has the whole right edge. The central part stays empty.
   ImGui::DockBuilderRemoveNode(kDockSpace);
   ImGui::DockBuilderAddNode(kDockSpace, ImGuiDockNodeFlags_DockSpace);
   ImGui::DockBuilderSetNodeSize(kDockSpace, ImVec2(std::max(200.0f, work_.w()), std::max(200.0f, work_.h())));
@@ -231,14 +233,14 @@ void Ui::build_default_layout() {
   float side = std::clamp(settings_.side_frac, 0.08f, 0.5f);
   float insp = std::clamp(settings_.inspector_frac, 0.08f, 0.5f);
   float bottom = std::clamp(settings_.bottom_frac, 0.08f, 0.8f);
+  ImGuiID chat = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.27f, nullptr, &center);
   ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, side, nullptr, &center);
   ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, insp / std::max(0.2f, 1.0f - side), nullptr, &center);
   ImGuiID down = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, bottom, nullptr, &center);
   for (std::size_t i = 0; i < kTiles.size(); ++i) {
     const auto& ti = kTiles[i];
-    if (i == static_cast<std::size_t>(Tile::Chat)) continue;
     if (std::find(settings_.os_windows.begin(), settings_.os_windows.end(), ti.key) != settings_.os_windows.end()) continue;
-    ImGuiID node = ti.edge == ImGuiDir_Left ? left : ti.edge == ImGuiDir_Right ? right : down;
+    ImGuiID node = i == static_cast<std::size_t>(Tile::Chat) ? chat : ti.edge == ImGuiDir_Left ? left : ti.edge == ImGuiDir_Right ? right : down;
     ImGui::DockBuilderDockWindow(ti.window, node);
     last_dock_[i] = node;
   }
@@ -644,20 +646,21 @@ void Ui::draw_activity_bar(const Model* m) {
                         ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoScrollWithMouse;
   if (ImGui::BeginViewportSideBar("##activity", vp, ImGuiDir_Left, w, fl)) {
     auto* dl = ImGui::GetWindowDrawList();
+    const bool talk = chat_in_editor(m);  // the chat is the whole window: there is no block to explore
     auto button = [&](SideView v, Icon ic, const char* tip, int badge) {
       ImVec2 p = ImGui::GetCursorScreenPos();
       ImVec2 size(w, w * 0.92f);
       ImGui::InvisibleButton(tip, size);
       bool hot = ImGui::IsItemHovered();
-      bool on = side_ == v && settings_.show_side;
+      bool on = side_ == v && settings_.show_side && !(talk && v == SideView::Explorer);
       if (v == SideView::Settings) on = show_settings_;
-      if (v == SideView::Chat) on = show_chat_;
+      if (v == SideView::Chat) on = show_chat_ || talk;
       if (ImGui::IsItemClicked()) {
         if (v == SideView::Search && side_ != v) focus_search_ = true;
         if (v == SideView::Settings) {
           show_settings_ = !show_settings_;  // a separate window, not a side bar view
         } else if (v == SideView::Chat) {
-          show_chat_ = !show_chat_;  // a separate window too
+          show_chat_ = !show_chat_ || talk;  // a separate window too
           chat_focus_ = show_chat_;
         } else if (side_ == v && settings_.show_side) {
           settings_.show_side = false;  // a second click hides the side bar, like an IDE
@@ -731,44 +734,16 @@ void Ui::draw_status_bar(const Model* m) {
       }
       // Read-only AI status indicator (all AI configuration lives inside Settings -> AI, ADR 0055).
       {
-        bool unhealthy = ai_scanned_once_ && ai_health_.state != llm::AiHealth::State::Ready;
-        if (unhealthy) {
-          std::string label;
-          if (ai_health_.state == llm::AiHealth::State::NoModels) {
-            label = tr("AI: not configured");
-          } else if (ai_health_.state == llm::AiHealth::State::BadKeyVariable) {
-            label = ai_health_.key_in_file ? tr("AI: API key in karkas.toml!") : tr("AI: bad key variable");
-          } else if (ai_health_.state == llm::AiHealth::State::MissingKey) {
-            label = fmt::format(fmt::runtime(tr("AI: {} not set")), ai_health_.missing_env);
-          } else if (ai_health_.state == llm::AiHealth::State::LocalUnreachable) {
-            label = tr("AI: local offline");
-          } else if (ai_health_.state == llm::AiHealth::State::HubLogin) {
-            label = tr("Karkas AI: log in");
-          } else if (ai_health_.state == llm::AiHealth::State::UndefinedTier) {
-            label = fmt::format(fmt::runtime(tr("AI: no [models.{}]")), ai_health_.undefined_tier);
-          } else if (!ai_health_.unconnected_client.empty()) {
-            label = fmt::format(fmt::runtime(tr("MCP: {} not connected")), llm::mcp_client_name(ai_health_.unconnected_client));
-          } else {
-            label = tr("MCP: no client connected");
-          }
-          std::string tip = ai_health_.detail.empty() ? std::string(tr("AI is not ready for this project. Click to open Settings -> AI."))
-                                                      : ai_health_.detail + "\n" + tr("Click to open Settings -> AI.");
-          if (status_item("st_mode", with_icon(Icon::Warning, label), theme::col(theme::kOrange), tip.c_str())) {
+        const AiStatus ai = ai_status();
+        if (!ai.ready) {
+          if (status_item("st_mode", with_icon(Icon::Warning, ai.text), theme::col(theme::kOrange), ai.detail.empty() ? nullptr : ai.detail.c_str())) {
             open_ai_settings();
           }
         } else {
-          bool uses_mcp = cfg_.has_mcp_tier();
-          // What the agents use (the health check looks at the tiers in [roles] / [levels] / [blocks]), not every entry.
-          std::string mode = ai_scanned_once_ && !ai_health_.summary.empty() ? ai_health_.summary
-                             : cfg_.mcp()                                   ? "MCP"
-                             : uses_mcp                                     ? "API + MCP"
-                                                                            : "API";
-          std::size_t waiting = uses_mcp ? mcp_waiting().size() : 0;
-          std::string label = waiting > 0 ? fmt::format("{} · {} {}", mode, waiting, tr("waiting")) : mode;
-          float a = static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0));
-          if (status_item("st_mode", with_icon(uses_mcp ? Icon::Agent : Icon::Coins, label),
-                          waiting > 0 ? theme::col(theme::kYellow, a) : text,
-                          tr("AI status (click to open Settings -> AI)"))) {
+          const std::size_t waiting = cfg_.has_mcp_tier() ? mcp_waiting().size() : 0;
+          const std::string label = waiting > 0 ? fmt::format("{} ({} {})", ai.text, waiting, tr("waiting")) : ai.text;
+          const float a = static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0));
+          if (status_item("st_mode", with_icon(Icon::Chip, label), waiting > 0 ? theme::col(theme::kYellow, a) : text, tr("AI settings"))) {
             open_ai_settings();
           }
         }
@@ -1493,6 +1468,12 @@ void Ui::draw_editor(const Model& m) {
     ImGui::BeginChild("##file", body_size, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     draw_file_body(m, editor_tab_);
     ImGui::EndChild();
+  }
+  if (chat_in_editor(&m) && open_files_.empty()) {  // nothing to choose from and nothing to edit yet
+    chrome_h_ = 0;
+    select_tab_.clear();
+    ImGui::End();
+    return;
   }
   // The tab bar and the toolbar of the tab, over the schema.
   ImGui::SetCursorScreenPos(free_area_.min);

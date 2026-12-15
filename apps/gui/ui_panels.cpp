@@ -46,15 +46,6 @@ bool remove_button(const std::string& id) {
   return ui::icon_button(("rm" + id).c_str(), Icon::Close, tr("Remove from this list (the files and logs are kept)"));
 }
 
-ImVec4 ticket_status_color(const std::string& s) {
-  if (s == "closed") return theme::col(theme::kGreen);
-  if (s == "escalated") return theme::col(theme::mix(theme::kRed, theme::kOrange, 0.35f));
-  if (s == "delegated") return theme::col(theme::kAccentSoft);  // with a member of the team (docs/adr/0065)
-  if (s == "waiting") return theme::col(theme::kOrange);
-  if (s == "open") return theme::col(theme::kTextMuted);
-  return theme::col(theme::kAccentSoft);  // descending, fixing, verifying: agents at work
-}
-
 std::string elapsed(std::int64_t since) {
   auto s = std::max<std::int64_t>(0, core::unix_now() - since);
   return s < 120 ? fmt::format("{} s", s) : fmt::format("{} min", s / 60);

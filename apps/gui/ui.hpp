@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "chat.hpp"
+#include "chat_view.hpp"
 #include "feed.hpp"
 #include "images.hpp"
 #include "cleared.hpp"
@@ -35,6 +36,7 @@
 #include "settings.hpp"
 #include "ui_common.hpp"
 #include "worker.hpp"
+#include "wrap_input.hpp"
 
 namespace ax::NodeEditor {
 struct EditorContext;
@@ -154,6 +156,13 @@ class Ui {
   void settings_ai_levels(const Model* m);
   void settings_ai_mcp();
   void open_ai_settings();
+  // The AI the agents use, in a few words, or what it lacks (status bar, chat, start of the settings).
+  struct AiStatus {
+    std::string text;
+    bool ready = false;
+    std::string detail;
+  };
+  [[nodiscard]] AiStatus ai_status() const;
   void start_ai_scan();
   void poll_ai_scan();
   void connect_discovered_api(const llm::DiscoveredApi& api);
@@ -338,11 +347,24 @@ class Ui {
   void interrupt_process(int pid);  // SIGINT, like Ctrl+C in the terminal of the command
   // the orchestrator chat (ui_chat.cpp, ADR 0019) and the live feed of agent runs (ADR 0021)
   void draw_chat_window(const Model* m);
-  void chat_entry(const Model* m, const ChatEntry& e, std::size_t i);
-  void chat_dialog(const Model* m);
+  // The chat itself (ADR 0071): in its tile, or in the middle of the window while the project has no blocks.
+  void draw_chat(const Model* m, bool inside_editor);
+  [[nodiscard]] bool chat_in_editor(const Model* m) const;
+  void sync_chat();  // chat_cache_ and what is read from it, when the conversation changed
+  void chat_dialog(const Model* m, bool inside_editor);
+  void chat_user(const Model* m, const ChatEntry& e, float x, float col);
+  void chat_steps(const ChatTurn& t, float col, bool running);
+  void chat_answer(const Model* m, std::size_t i, float col, bool last);
+  void chat_output(const std::string& text, const std::vector<ui::TextSpan>& spans, float col, bool whole);
+  void chat_change(const Model* m, const std::string& id, float col);  // what it is for; approve, reject, show, edit
+  void chat_box(const Model* m, ImVec2 at, float w, float h, bool inside_editor);
+  void chat_options_menu(bool inside_editor);
+  void chat_scope_menu(const Model* m);
+  [[nodiscard]] std::string chat_scope_name(const Model* m) const;
+  void chat_start(const Model* m, ImVec2 area, ImVec2 avail, float x, float col, float box_y, float box_h, float alpha);
+  float chat_waiting(float x, float y, float col, bool draw);  // the height of the notice about MCP turns (0 = none)
   void chat_live(const Model* m);
   void live_step(const FeedRun& run, const FeedStep& s, std::size_t i);
-  void change_buttons(const Model* m, const std::string& change);  // show on schema, edit, approve, reject
   void set_auto(bool on);  // [agents] auto_approve in karkas.toml
   // [agents] mode (ADR 0024): "api" or "mcp"; mode mcp writes the Claude Code subagents if missing.
   void set_mode(const std::string& mode);
@@ -391,7 +413,7 @@ class Ui {
   void draw_address(const Model& m);
   void navigate_path(const Model& m, const std::string& text);
   void draw_graph(const Model& m);
-  void draw_empty(const Model& m);  // explains an empty level instead of a blank canvas
+  void draw_empty(const Model& m);  // an empty level: its first block; an empty project: the chat
   void draw_dialogs(const Model& m);
   void enter(const std::string& scope);
   void select(const std::string& id);
@@ -500,11 +522,20 @@ class Ui {
   ChatScope chat_scope_;
   std::string scope_seen_block_, scope_seen_ticket_;
   void update_chat_scope(const Model& m);
-  void chat_scope_bar(const Model* m);
-  char chat_input_[4096] = {};
+  ui::WrapInput chat_field_;
   std::uint64_t chat_serial_ = ~0ULL;
   std::vector<ChatEntry> chat_cache_;
-  bool chat_scroll_ = false;
+  std::vector<ChatTurn> chat_turns_;  // of chat_cache_
+  struct ChatShown {                  // what is read from a result, once
+    ChatAnswer answer;
+    std::vector<std::string> next, changes, proposals;
+    bool prose = false;  // an answer in words (the notes assistant), not the output of a command
+    std::vector<ui::TextSpan> spans;
+  };
+  std::vector<ChatShown> chat_shown_;  // per entry of chat_cache_
+  bool chat_was_inside_ = false;       // the chat was in the middle of the window
+  bool chat_greeted_ = false;          // its box got the keyboard when the empty project was opened
+  int chat_scroll_ = 0;            // frames in which the end of the conversation comes into view
   int chat_tab_ = 0;               // 0 dialog, 1 live feed of the agents
   int chat_tab_select_ = -1;       // tab to bring forward next frame
   bool chat_window_focus_ = false;

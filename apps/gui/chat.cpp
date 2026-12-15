@@ -109,6 +109,7 @@ std::vector<std::string> chat_command(ChatMode mode, const std::string& text, st
     return {"notes", t};
   }
   if (t[0] != '/') {
+    if (mode == ChatMode::Idea) return {"design", t};
     if (scope.kind == ChatScope::Kind::Ticket && !scope.id.empty()) return {"ticket", "run", scope.id, "--note", t};
     if (scope.kind == ChatScope::Kind::Block && !scope.id.empty()) return {mode == ChatMode::Bug ? "debug" : "task", "--block", scope.id, t};
     return {mode == ChatMode::Bug ? "debug" : "task", t};
@@ -119,7 +120,7 @@ std::vector<std::string> chat_command(ChatMode mode, const std::string& text, st
   // servers, rewrites the schema by itself or runs benchmarks.
   static const std::set<std::string> allowed = {"task",   "debug", "ticket", "ask",  "approve", "change", "implement", "expand",
                                                 "design", "test",  "check",  "cost", "view",    "notes",  "proposal", "adapt",
-                                                "pin",    "remark", "request", "team", "hub"};
+                                                "pin",    "remark", "request", "team", "hub",  "import"};
   if (!allowed.contains(w[0])) {
     std::string list;
     for (const auto& a : allowed) list += (list.empty() ? "" : ", ") + a;
@@ -257,7 +258,7 @@ bool Chat::send(ChatMode mode, const std::string& text, const ChatScope& scope) 
     return false;
   }
   bool command = !core::trim(text).empty() && core::trim(text)[0] == '/';
-  add_locked({ChatEntry::Kind::User, std::string(core::trim(text)), command ? "command" : notes_ ? "notes" : (mode == ChatMode::Bug ? "bug" : "task"),
+  add_locked({ChatEntry::Kind::User, std::string(core::trim(text)), command ? "command" : notes_ ? "notes" : mode == ChatMode::Bug ? "bug" : mode == ChatMode::Idea ? "idea" : "task",
               scope.kind == ChatScope::Kind::Ticket ? scope.id : "", 0, command ? "" : scope.str()});
   if (args.empty()) {
     add_locked({ChatEntry::Kind::Error, error, "", "", 0});
