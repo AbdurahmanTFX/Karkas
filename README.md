@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="packaging/icons/karkas-256.png" width="120" alt="Karkas icon">
+  <img src="docs/media/logo.png" width="140" alt="Karkas icon">
 </p>
 
 <h1 align="center">Karkas</h1>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AbdurahmanTFX/Karkas/releases/latest"><img src="https://img.shields.io/github/v/release/AbdurahmanTFX/Karkas?label=release" alt="Release"></a>
+  <a href="https://github.com/AbdurahmanTFX/Karkas/releases/latest"><img src="https://img.shields.io/github/v/release/AbdurahmanTFX/Karkas?label=alpha" alt="Alpha version"></a>
   <img src="https://img.shields.io/badge/C%2B%2B-23-blue" alt="C++23">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-lightgrey" alt="Linux | Windows">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-green" alt="AGPL-3.0"></a>
@@ -25,7 +25,7 @@
 
 ![Karkas demo](docs/media/karkas-demo.gif)
 
-<p align="center"><i>Full video (1080p, 80 s): <a href="https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.1.1/karkas-demo.mp4">karkas-demo.mp4</a></i></p>
+<p align="center"><i>Full video (1080p, 99 s): <a href="https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.1/karkas-demo.mp4">karkas-demo.mp4</a></i></p>
 
 <!-- **Security and trust:**[![M8ven Score](https://m8ven.ai/badge/mcp/abdurahmantfx-karkas-wvxva9?v=b5c516e707dda52992478b88c06f6bca)](https://m8ven.ai/mcp/abdurahmantfx-karkas-wvxva9?s=readme) -->
 
@@ -87,33 +87,43 @@ inv     a single track with gain 1.0 passes through unchanged
 - Navigate levels like folders; hover a block to see only its links; open every group in place ("All levels")
   with lines routed around the blocks.
 - **Arrange**: a layered layout with few crossings and orthogonal line routes; lines with right angles.
-- Inspector with the card, ports, guarantees and files; orchestrator chat; panels for tickets, agents,
-  builds, costs and drift; a Run tab for the project's program.
-- Locked mouse mode (look and select only) and "Schema only" (F11).
+- Inspector with the card, ports, guarantees and files; panels for tickets, agents, builds, costs and
+  problems; a Run tab for the project's program.
+- **Schema changes on the schema**: what an AI proposes is drawn over the blocks, and nothing is written until
+  you approve it.
+- **Chat about what you selected**: select one or several blocks, and the request stays inside them.
+- One search for blocks, functions, notes and commands; a start page with your projects and notes.
+- Seven themes, each dark and light; windows and panels resized by a corner; your own keys for any tool.
+- Locked mouse mode (look and select only) and "Schema only", the schema on the whole window.
 - **Notes mode**: a knowledge base as a graph of Markdown notes — `[[links]]`, rendering with tables and code,
   images by drag-and-drop or Ctrl+V, an AI assistant that proposes edits for you to approve.
-- English and Russian interface.
+- English and Russian interface. The manual of the window: [docs/gui.md](docs/gui.md).
 
 ## Screenshots
 
+The video and the pictures show the `nightly` branch. The v0.2.1 packages below still have the earlier look; to
+get the new one now, [build it from source](#build-from-source).
+
 | | |
 |---|---|
-| ![Schema and inspector](docs/media/01-schema.png) | ![A group's level](docs/media/02-level.png) |
+| ![Schema and inspector](docs/media/02-schema.png) | ![A group's level](docs/media/03-level.png) |
 | The schema of a project and a block's card | The level of a group |
-| ![All levels](docs/media/03-all-levels.png) | ![Notes](docs/media/04-notes.png) |
-| All levels: groups opened in place, routed lines | Notes mode: Markdown rendered in the inspector |
-| ![Notes editor](docs/media/05-notes-editor.png) | ![Notes, all levels](docs/media/06-notes-all-levels.png) |
-| A note's text and its rendering side by side | A notes project with every topic opened |
+| ![A proposed change](docs/media/05-change.png) | ![All levels](docs/media/04-all-levels.png) |
+| A change proposed by an AI, waiting for approval | All levels: groups opened in place, routed lines |
+| ![Light theme and the chat](docs/media/06-light.png) | ![Start page](docs/media/01-start.png) |
+| A light theme, the chat about the selected block | The start page |
+| ![Notes](docs/media/07-notes.png) | ![Notes editor](docs/media/08-notes-editor.png) |
+| Notes mode: every topic opened, a note in the inspector | A note's text and its rendering side by side |
 
 <details>
 <summary>The Windows build, running under wine</summary>
 
-![Windows build under wine](docs/media/07-windows-wine.png)
+![Windows build under wine](docs/media/09-windows-wine.png)
 </details>
 
 ## Download
 
-Release **[v0.2.1](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.2.1)**:
+Alpha version **[v0.2.1](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.2.1)**:
 
 | Package | Linux x86-64 | Windows x86-64 |
 |---|---|---|
@@ -170,7 +180,7 @@ Claude Code is installed) and configures models from any detected provider autom
 
 Everyday commands: `karkas task "add a reverb effect"`, `karkas debug "the sound crackles"`,
 `karkas ticket list`, `karkas change list`, `karkas check`, `karkas query path io.reader mix`,
-`karkas cost --by role`. A notes project is created from the GUI: "Karkas → New project…", notes mode.
+`karkas cost --by role`. A notes project is created in the window: the start page → Notes → New notes.
 
 ## Build from source
 
@@ -180,8 +190,8 @@ toml++, nlohmann/json, doctest…) come from the system or are fetched at pinned
 
 ```sh
 cmake --preset dev && cmake --build --preset dev     # debug build with tests
-ctest --preset dev                                   # 428 tests
-cmake --workflow --preset package-linux              # release packages in build/package-linux/packages
+ctest --preset dev                                   # 648 tests
+cmake --workflow --preset package-linux              # packages in build/package-linux/packages
 cmake --workflow --preset package-windows            # Windows packages, cross-compiled with MinGW-w64
 ```
 
@@ -209,8 +219,9 @@ docs/           SPEC.txt (the specification, in Russian), adr/ (decision records
 
 ## Status
 
-Version 0.2.1 — an early, working release. Linux is the main platform; the Windows port is new. The
-specification and the decision records are in the repository; parts of the docs are in Russian.
+Version 0.2.1 is an **alpha**: it works, but the formats and the window still change between
+versions. Linux is the main platform; the Windows port is new. The specification and the decision records are in
+the repository; parts of the docs are in Russian.
 
 ## How it was made
 

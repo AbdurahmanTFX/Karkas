@@ -1152,7 +1152,13 @@
 - Then: windows are resized by any corner, docked panels where their borders meet (`corners.hpp`, `corners_test.cpp`).
 - Then: import of code is a button of the New project dialog; keys are chosen in Settings → Keys and named nowhere
   else (`keys.hpp`, `keys_test.cpp`, `keys` in gui.json).
-- Open: new screenshots of the manual.
+- Then: the demo video, the GIF and the pictures of the README are taken again in the new look (`docs/media`);
+  `--record` records the start page too.
+
+## Versions are called alpha (2026-12-16)
+
+- The GitHub releases and the README say "alpha version"; tags, files and the Latest mark stay, because the
+  GitHub Action, `karkas gen ci` and the download links use them.
 
 ## ADR 0072 — several selected blocks, agents by name (2026-12-15)
 

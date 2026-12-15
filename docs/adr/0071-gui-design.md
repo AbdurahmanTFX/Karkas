@@ -110,4 +110,3 @@ tests (`tests/palette_test.cpp`).
 - The binary grows by about 1.6 MB of fonts.
 - Window fading edits the vertices ImGui made for the frame (`anim::windows()` between `ImGui::Render()` and
   drawing); it needs `imgui_internal.h` and is checked again when ImGui is updated.
-- The screenshots of the manual are out of date until they are taken again.
