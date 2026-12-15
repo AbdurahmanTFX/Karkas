@@ -22,7 +22,7 @@ void draw_logo(ImDrawList* dl, ImVec2 c, float size, float work, float alpha) {
   auto at = [&](ImVec2 v) { return ImVec2(c.x + v.x * r, c.y + v.y * r); };
   auto col = [&](ImU32 k, float a) { return theme::with_alpha(k, a * alpha); };
   const ImU32 blue = IM_COL32(86, 138, 206, 255);
-  const ImU32 cyan = theme::kAccentSoft;
+  const ImU32 cyan = IM_COL32(117, 184, 230, 255);  // the logo keeps its own colors in every palette
   const ImU32 steel = IM_COL32(104, 126, 155, 255);
   const float edge = std::max(1.0f, r * 0.028f);
   const float letter = std::max(1.3f, r * 0.062f);

@@ -389,3 +389,6 @@
 {"Edit the ticket", "Править тикет"},
 {"Chat about this block", "Чат об этом блоке"},
 {"Ask about this note", "Спросить об этой заметке"},
+{"Colors", "Цвета"},
+{"Blue-grey", "Серо-синяя"},
+{"Grey (the first one)", "Серая (первая)"},

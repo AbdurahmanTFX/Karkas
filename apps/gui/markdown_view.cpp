@@ -16,17 +16,17 @@ namespace md = core::md;
 
 namespace {
 
-const ImU32 kDim = theme::kTextMuted;
-const ImU32 kHeading = theme::kText;
-const ImU32 kLinkNote = theme::kAccentSoft;
-const ImU32 kLinkOut = theme::kAccentSoft;
-const ImU32 kLinkNowhere = theme::kTextMuted;
-const ImU32 kCodeFg = theme::kOrange;
+const ImU32& kDim = theme::kTextMuted;
+const ImU32& kHeading = theme::kText;
+const ImU32& kLinkNote = theme::kAccentSoft;
+const ImU32& kLinkOut = theme::kAccentSoft;
+const ImU32& kLinkNowhere = theme::kTextMuted;
+const ImU32& kCodeFg = theme::kOrange;
 const ImU32 kCodeBg = IM_COL32(255, 255, 255, 16);
-const ImU32 kBlockBg = theme::kEditorBg;
-const ImU32 kBorder = theme::kBorder;
-const ImU32 kHeaderBg = theme::kTitleBg;
-const ImU32 kQuoteBar = theme::kBorderStrong;
+const ImU32& kBlockBg = theme::kEditorBg;
+const ImU32& kBorder = theme::kBorder;
+const ImU32& kHeaderBg = theme::kTitleBg;
+const ImU32& kQuoteBar = theme::kBorderStrong;
 
 int utf8_len(char c) {
   auto u = static_cast<unsigned char>(c);

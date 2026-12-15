@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "anim.hpp"
+#include "i18n.hpp"
 #include "theme.hpp"
 #include "widgets.hpp"
 
@@ -192,6 +193,93 @@ bool segmented(const char* id, std::span<const char* const> words, int* at) {
     ImGui::PopID();
   }
   ImGui::PopID();
+  return changed;
+}
+
+namespace {
+
+// The window in small: the bar, the panel with its rows, two blocks with their link, the signal colors.
+void palette_preview(ImDrawList* dl, ImVec2 a, ImVec2 b, const theme::Palette& p, float round) {
+  const auto& c = p.c;
+  const float w = b.x - a.x, h = b.y - a.y;
+  auto at = [&](float x, float y) { return ImVec2(std::round(a.x + w * x), std::round(a.y + h * y)); };
+  auto ink = [](ImU32 k) { return ImGui::GetColorU32(theme::col(k)); };
+  dl->AddRectFilled(a, b, ink(c.editor_bg), round);
+  dl->AddRectFilled(a, at(1, 0.16f), ink(c.header_bg), round, ImDrawFlags_RoundCornersTop);
+  dl->AddRectFilled(at(0, 0.16f), at(0.27f, 1), ink(c.side_bg), round, ImDrawFlags_RoundCornersBottomLeft);
+  dl->AddLine(at(0, 0.16f), at(1, 0.16f), ink(c.border));
+  dl->AddLine(at(0.27f, 0.16f), at(0.27f, 1), ink(c.border));
+  const float line = std::max(2.0f, std::round(h * 0.045f));
+  auto text = [&](float x, float y, float len, ImU32 k) {
+    const ImVec2 q = at(x, y);
+    dl->AddRectFilled(q, ImVec2(q.x + std::round(w * len), q.y + line), ink(k), line * 0.5f);
+  };
+  dl->AddRectFilled(at(0.02f, 0.34f), at(0.25f, 0.46f), ink(c.selected), 2.0f);
+  text(0.045f, 0.26f, 0.13f, c.text_muted);
+  text(0.045f, 0.38f, 0.16f, c.text);
+  text(0.045f, 0.52f, 0.11f, c.text_muted);
+  text(0.045f, 0.64f, 0.14f, c.text_muted);
+  // Blocks: the same hues as on the schema.
+  auto block = [&](float x, float y, ImU32 hue) {
+    const ImVec2 q = at(x, y), r = at(x + 0.24f, y + 0.30f);
+    dl->AddRectFilled(q, r, ink(theme::mix(c.card_bg, hue, 0.12f)), 3.0f);
+    dl->AddRectFilled(q, ImVec2(r.x, at(0, y + 0.12f).y), ink(theme::mix(c.card_head, hue, 0.22f)), 3.0f, ImDrawFlags_RoundCornersTop);
+    dl->AddRect(q, r, ink(theme::mix(c.card_bg, hue, 0.7f)), 3.0f);
+    text(x + 0.03f, y + 0.18f, 0.14f, c.text);
+  };
+  const ImVec2 from = at(0.58f, 0.40f), to = at(0.68f, 0.55f);
+  dl->AddBezierCubic(from, ImVec2((from.x + to.x) * 0.5f + 3, from.y), ImVec2((from.x + to.x) * 0.5f - 3, to.y), to, ink(c.accent_soft), std::max(1.5f, h * 0.022f));
+  block(0.34f, 0.27f, c.accent_soft);
+  block(0.68f, 0.42f, c.purple);
+  float x = at(0.35f, 0).x;
+  const float r = std::max(2.0f, std::round(h * 0.04f));
+  for (ImU32 k : {c.accent, c.green, c.yellow, c.orange, c.red}) {
+    dl->AddCircleFilled(ImVec2(x + r, at(0, 0.86f).y), r, ink(k));
+    x += r * 3.4f;
+  }
+}
+
+}  // namespace
+
+bool palette_cards(const char* id, float width, std::string* key) {
+  const float em = ImGui::GetFontSize();
+  const float gap = std::round(em * 0.9f);
+  const int cols = std::max(1, static_cast<int>((width + gap) / (em * 11 + gap)));
+  const float w = std::floor((width - gap * static_cast<float>(cols - 1)) / static_cast<float>(cols));
+  const float shown = std::round(std::min(w * 0.58f, em * 8));
+  const float h = shown + std::round(em * 2.0f);
+  const ImVec2 o = ImGui::GetCursorScreenPos();
+  auto* dl = ImGui::GetWindowDrawList();
+  bool changed = false;
+  ImGui::PushID(id);
+  int n = 0;
+  for (const auto& p : theme::kPalettes) {
+    const ImVec2 a(o.x + static_cast<float>(n % cols) * (w + gap), o.y + static_cast<float>(n / cols) * (h + std::round(em * 0.5f)));
+    const ImVec2 b(a.x + w, a.y + shown);
+    ImGui::SetCursorScreenPos(a);
+    const bool chosen = &p == &theme::used();
+    if (ImGui::InvisibleButton(p.key, ImVec2(w, h)) && !chosen) {
+      *key = p.key;
+      changed = true;
+    }
+    hand_on_hover();
+    const float hot = anim::on(ImGui::GetItemID(), ImGui::IsItemHovered(), 0.12f);
+    const float on = anim::on(ImGui::GetItemID() + 1, chosen, 0.18f);
+    constexpr float kRound = 7.0f;
+    palette_preview(dl, a, b, p, kRound);
+    dl->AddRect(a, b, ImGui::GetColorU32(theme::col(theme::mix(theme::kBorder, theme::kBorderStrong, hot))), kRound);
+    if (on > 0.01f) dl->AddRect(ImVec2(a.x - 1, a.y - 1), ImVec2(b.x + 1, b.y + 1), ImGui::GetColorU32(theme::col(theme::kAccentSoft, on)), kRound + 1, 0, 2.0f);
+    const float ty = b.y + std::round(em * 0.45f);
+    const ImU32 name = ImGui::GetColorU32(theme::col(theme::mix(theme::kTextMuted, theme::kText, std::max(hot, on))));
+    const float tick = chosen ? std::round(em * 1.5f) : 0.0f;
+    if (chosen) dl->AddText(ImVec2(a.x, ty), ImGui::GetColorU32(theme::col(theme::kAccentSoft)), icon(Icon::Check));
+    dl->AddText(ImVec2(a.x + tick, ty), name, ellipsize(tr(p.name), w - tick).c_str());
+    ++n;
+  }
+  ImGui::PopID();
+  const int rows = (n + cols - 1) / cols;
+  ImGui::SetCursorScreenPos(o);
+  ImGui::Dummy(ImVec2(width, static_cast<float>(rows) * h + static_cast<float>(rows - 1) * std::round(em * 0.5f)));
   return changed;
 }
 

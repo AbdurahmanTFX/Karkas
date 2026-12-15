@@ -14,6 +14,7 @@
 #include "kk/core/platform.hpp"
 #include "markdown_view.hpp"
 #include "settings_ui.hpp"
+#include "theme.hpp"
 #include "widgets.hpp"
 
 namespace kk::gui {
@@ -40,6 +41,14 @@ bool appearance_page(GuiSettings& s, float width) {
   changed |= ImGui::IsItemDeactivatedAfterEdit();  // the slider does not move under the mouse while it is dragged
   ui::row({.name = tr("Smooth animations"), .control = ui::switch_width()});
   changed |= ui::switch_button("##anim", &s.animations);
+  ui::group_end();
+  ui::group_begin(tr("Colors"), width);
+  const float room = ui::row_free_begin();
+  if (ui::palette_cards("palettes", room, &s.palette)) {
+    theme::use(s.palette);
+    changed = true;
+  }
+  ui::row_free_end();
   ui::group_end();
   return changed;
 }

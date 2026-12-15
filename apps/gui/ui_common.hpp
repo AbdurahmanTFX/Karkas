@@ -73,6 +73,13 @@ inline ImVec4 link_color(const std::string& kind) {
 // The i-th color of a sequence of well-separated hues (golden ratio steps): all equally light and equally
 // quiet (OKLCH), so no block shouts over the others (docs/adr/0071).
 inline ImVec4 palette_color(std::size_t i, float alpha = 1.0f) {
+  if (theme::used().vivid_blocks) {  // as they were first
+    double v = 0.08 + static_cast<double>(i) * 0.6180339887;
+    v -= static_cast<double>(static_cast<long>(v));
+    ImVec4 c(0, 0, 0, alpha);
+    ImGui::ColorConvertHSVtoRGB(static_cast<float>(v), i % 2 == 0 ? 0.62f : 0.48f, 0.98f, c.x, c.y, c.z);
+    return c;
+  }
   double h = 0.69 + static_cast<double>(i) * 0.6180339887;
   h -= static_cast<double>(static_cast<long>(h));
   return theme::oklch(i % 2 == 0 ? 0.74f : 0.78f, 0.085f, static_cast<float>(h) * 360.0f, alpha);
@@ -83,9 +90,10 @@ inline ImVec4 palette_color(std::size_t i, float alpha = 1.0f) {
 class BlockColors {
  public:
   ImVec4 get(const index::Snapshot& s, std::uint64_t serial, const std::string& id) {
-    if (serial != serial_) {
+    if (serial != serial_ || colors_ != theme::version()) {
       cache_.clear();
       serial_ = serial;
+      colors_ = theme::version();
     }
     auto it = cache_.find(id);
     if (it != cache_.end()) return it->second;
@@ -104,6 +112,7 @@ class BlockColors {
  private:
   std::map<std::string, ImVec4> cache_;
   std::uint64_t serial_ = ~0ULL;
+  unsigned colors_ = 0;
 };
 
 // A status dot at the cursor (pulsing yellow while an agent works on the block).

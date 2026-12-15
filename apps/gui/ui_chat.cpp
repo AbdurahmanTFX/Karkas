@@ -38,10 +38,10 @@ namespace {
 
 constexpr double kKillAfterS = 5.0;
 
-const ImVec4 kAgent = theme::col(theme::kTeal);
-const ImVec4 kThink = theme::col(theme::kTextMuted);
-const ImVec4 kCall = theme::col(theme::kAccentSoft);
-const ImVec4 kResult = theme::col(theme::kTextMuted);
+const theme::Ink kAgent{theme::kTeal};
+const theme::Ink kThink{theme::kTextMuted};
+const theme::Ink kCall{theme::kAccentSoft};
+const theme::Ink kResult{theme::kTextMuted};
 
 // The first `n` lines of a text (and whether there is more).
 std::pair<std::string, bool> head_lines(const std::string& s, int n) {
@@ -188,6 +188,12 @@ constexpr std::size_t kLongOutput = 14;  // lines of a command's output shown be
 }  // namespace
 
 void Ui::sync_chat() {
+  if (chat_colors_ != theme::version()) {  // another palette: the colored outputs take its colors
+    chat_colors_ = theme::version();
+    for (std::size_t i = 0; i < chat_shown_.size() && i < chat_cache_.size(); ++i) {
+      if (!chat_shown_[i].spans.empty()) chat_shown_[i].spans = ui::ksl_spans(chat_cache_[i].text);
+    }
+  }
   if (chat_->serial() == chat_serial_) return;
   chat_serial_ = chat_->serial();
   chat_cache_ = chat_->entries();

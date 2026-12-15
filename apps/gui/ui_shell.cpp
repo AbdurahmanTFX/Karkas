@@ -43,9 +43,9 @@ std::string counted(const char* name, N n, const char* id) {
   return (n > 0 ? fmt::format("{} ({})", name, n) : std::string(name)) + id;
 }
 
-const ImVec4 kFolderColor = theme::col(theme::kTextMuted);
-const ImVec4 kEntryColor = theme::col(theme::kGreen);
-const ImVec4 kSharedColor = theme::col(theme::kPurple);
+const theme::Ink kFolderColor{theme::kTextMuted};
+const theme::Ink kEntryColor{theme::kGreen};
+const theme::Ink kSharedColor{theme::kPurple};
 
 // A flat clickable item of the status bar.
 bool status_item(const std::string& id, const std::string& text, ImVec4 color, const char* tooltip = nullptr) {
@@ -1558,6 +1558,9 @@ void Ui::draw_file_body(const Model& m, const std::string& file) {
     }
     ed->SetReadOnly(!note);
     ed->SetShowWhitespaces(false);
+  }
+  if (auto& colored = editor_colors_[file]; colored != theme::version()) {
+    colored = theme::version();
     auto pal = TextEditor::GetDarkPalette();
     auto set = [&](TextEditor::PaletteIndex i, ImU32 c) { pal[static_cast<int>(i)] = c; };
     using PI = TextEditor::PaletteIndex;

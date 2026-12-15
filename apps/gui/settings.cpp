@@ -81,6 +81,7 @@ GuiSettings load_settings() {
     s.square_lines = j.value("square_lines", false);
     s.schema_locked = j.value("schema_locked", false);
     s.animations = j.value("animations", true);
+    s.palette = j.value("palette", std::string());
     if (j.contains("opened_at") && j["opened_at"].is_object()) {
       for (const auto& [root, at] : j["opened_at"].items()) {
         if (at.is_number_integer()) s.opened_at[root] = at.get<std::int64_t>();
@@ -164,6 +165,7 @@ bool save_settings(const GuiSettings& s) {
             {"square_lines", s.square_lines},
             {"schema_locked", s.schema_locked},
             {"animations", s.animations},
+            {"palette", s.palette},
             {"opened_at", s.opened_at},
             {"side_frac", s.side_frac},
             {"inspector_frac", s.inspector_frac},

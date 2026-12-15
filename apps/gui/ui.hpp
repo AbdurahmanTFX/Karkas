@@ -538,6 +538,9 @@ class Ui {
   std::vector<std::string> open_files_;                         // code tabs of the editor
   std::map<std::string, std::unique_ptr<TextEditor>> editors_;  // per open file
   std::map<std::string, std::string> editor_loaded_;            // text shown per file
+  std::map<std::string, unsigned> editor_colors_;               // theme::version() each one was colored with
+  unsigned schema_colors_ = 0;                                  // the same of the schema
+  void schema_colors();
   std::string select_tab_;     // tab to bring forward next frame ("#schema" or a file)
   std::string bottom_select_;  // bottom panel tab to bring forward next frame
   Cleared cleared_;            // rows removed from the bottom panels (display only)
@@ -554,6 +557,7 @@ class Ui {
   void update_chat_scope(const Model& m);
   ui::WrapInput chat_field_;
   std::uint64_t chat_serial_ = ~0ULL;
+  unsigned chat_colors_ = 0;  // theme::version() the outputs were colored with
   std::vector<ChatEntry> chat_cache_;
   std::vector<ChatTurn> chat_turns_;  // of chat_cache_
   struct ChatShown {                  // what is read from a result, once

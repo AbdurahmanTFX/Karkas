@@ -35,6 +35,7 @@ struct GuiSettings {
   bool show_status = true;      // the status bar at the bottom
   bool square_lines = false;    // lines of the schema drawn with right angles (ADR 0043)
   bool animations = true;       // popups fade, highlights glide, the schema moves smoothly (ADR 0071)
+  std::string palette;          // colors of the window: the key of a theme::Palette, "" = the first one (ADR 0071)
   bool schema_locked = false;   // mouse on the schema locked: look, move around, select only (ADR 0045)
   // Sizes of the docked panels as parts of the window: the default layout (ADR 0032).
   float side_frac = 0.19f, inspector_frac = 0.26f, bottom_frac = 0.28f;

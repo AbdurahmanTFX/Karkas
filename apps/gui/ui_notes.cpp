@@ -36,8 +36,8 @@ namespace {
 
 constexpr double kAutosaveAfter = 1.5;  // seconds without typing
 
-const ImVec4 kNoteColor = theme::col(theme::kAccentSoft);
-const ImVec4 kTopicColor = theme::col(theme::kTextMuted);
+const theme::Ink kNoteColor{theme::kAccentSoft};
+const theme::Ink kTopicColor{theme::kTextMuted};
 
 }  // namespace
 

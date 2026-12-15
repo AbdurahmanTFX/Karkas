@@ -218,6 +218,7 @@ int main(int argc, char** argv) {
   if (!lang.empty()) settings.lang = kk::gui::lang_from_code(lang);
   if (block_scale > 0) settings.block_scale = std::clamp(block_scale, kk::gui::kMinBlockScale, kk::gui::kMaxBlockScale);
   kk::gui::set_lang(settings.lang);
+  kk::gui::theme::use(settings.palette, false);
   io.FontGlobalScale = settings.ui_scale;
   // Narrower than this the panels have no room even for their tool bars' icons (ADR 0043).
   {
@@ -345,6 +346,7 @@ int main(int argc, char** argv) {
         if (frames > 0 && picker_frames >= frames) script->step(io);
         ImGui::NewFrame();
         kk::gui::anim::begin_frame(settings.animations);
+        kk::gui::theme::begin_frame();
         kk::gui::viewports::keep_floating_inside();
         if (auto chosen = start.draw()) root = *chosen;
         render(window);
@@ -412,6 +414,7 @@ int main(int argc, char** argv) {
         if (phase == 1) script->step(io);
         ImGui::NewFrame();
         kk::gui::anim::begin_frame(settings.animations);
+        kk::gui::theme::begin_frame();
         kk::gui::viewports::keep_floating_inside();
         ui.request().char_w = ImGui::CalcTextSize("abcdefghijklmnopqrstuvwxyz").x / 26.0f;
         ui.request().line_h = ImGui::GetTextLineHeightWithSpacing();

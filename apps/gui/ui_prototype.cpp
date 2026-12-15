@@ -22,7 +22,7 @@ namespace kk::gui {
 
 namespace {
 
-const ImVec4 kSketchCol = theme::col(theme::kPurple);
+const theme::Ink kSketchCol{theme::kPurple};
 constexpr std::array<const char*, 5> kKinds = {"", "group", "leaf", "entry", "shared"};
 
 }  // namespace

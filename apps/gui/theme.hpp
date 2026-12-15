@@ -1,10 +1,10 @@
 #pragma once
-// Look of karkas-gui (docs/adr/0071): quiet blue-grey surfaces with one soft blue for what is chosen,
-// rounded cards, Inter for the interface and JetBrains Mono for code (both embedded, so it looks the same
+// Look of karkas-gui (docs/adr/0071): the colors of the chosen palette (theme_colors.hpp), rounded cards, Inter for the interface and JetBrains Mono for code (both embedded, so it looks the same
 // everywhere), and the icon glyphs.
 #include <imgui.h>
 
 #include <string>
+#include <string_view>
 
 #include "theme_colors.hpp"
 
@@ -19,6 +19,14 @@ ImU32 mix(ImU32 a, ImU32 b, float t);  // a → b
 ImVec4 oklch(float l, float c, float h, float alpha = 1.0f);
 
 void apply(float scale);  // ImGui style and colors
+
+// The palette with this key (kPalettes; the first one when there is none). `glide`: its colors come in softly, else
+// they are there at once.
+void use(std::string_view key, bool glide = true);
+const Palette& used();
+// Once per frame, before anything is drawn: moves the colors on while one palette gives way to another.
+void begin_frame();
+[[nodiscard]] unsigned version();  // another number whenever the colors have changed
 
 // Fonts: call once before the backend creates the font texture. `configured_ui_font` (a file) replaces the
 // embedded Inter when it exists.

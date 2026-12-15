@@ -1,11 +1,14 @@
 #include "theme.hpp"
 
-#include <cmath>
 #include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
 #include <filesystem>
 #include <span>
 #include <vector>
 
+#include "anim.hpp"
 #include "icons.hpp"
 
 namespace kk::gui {
@@ -68,6 +71,10 @@ ImU32 mix(ImU32 a, ImU32 b, float t) {
   return ImGui::ColorConvertFloat4ToU32(ImVec4(x.x + (y.x - x.x) * t, x.y + (y.y - x.y) * t, x.z + (y.z - x.z) * t, x.w + (y.w - x.w) * t));
 }
 
+namespace {
+void apply_colors();
+}
+
 void apply(float scale) {
   ImGuiStyle& s = ImGui::GetStyle();
   s = ImGuiStyle();
@@ -99,7 +106,33 @@ void apply(float scale) {
   s.SeparatorTextBorderSize = 1;
   s.DockingSeparatorSize = 1;
   s.WindowMenuButtonPosition = ImGuiDir_None;  // no collapse triangle on docked panels
-  ImVec4* c = s.Colors;
+  apply_colors();
+  s.ScaleAllSizes(scale);
+}
+
+namespace {
+
+const Palette* g_used = &kPalettes[0];
+Colors g_from = kPalettes[0].c;
+float g_way = 1.0f;  // 0..1 from g_from to the used palette
+unsigned g_version = 1;
+
+Colors between(const Colors& a, const Colors& b, float t) {
+  using All = std::array<ImU32, sizeof(Colors) / sizeof(ImU32)>;
+  auto x = std::bit_cast<All>(a);
+  const auto y = std::bit_cast<All>(b);
+  for (std::size_t i = 0; i < x.size(); ++i) x[i] = mix(x[i], y[i], t);
+  return std::bit_cast<Colors>(x);
+}
+
+void show(const Colors& c) {
+  g_colors = c;
+  ++g_version;
+  if (ImGui::GetCurrentContext() != nullptr) apply_colors();
+}
+
+void apply_colors() {
+  ImVec4* c = ImGui::GetStyle().Colors;
   auto rgb = [](int r, int g, int b, float a = 1.0f) {
     return ImVec4(static_cast<float>(r) / 255.0f, static_cast<float>(g) / 255.0f, static_cast<float>(b) / 255.0f, a);
   };
@@ -155,7 +188,28 @@ void apply(float scale) {
   c[ImGuiCol_ModalWindowDimBg] = rgb(10, 12, 16, 0.5f);
   c[ImGuiCol_TextLink] = col(kAccentSoft);
   c[ImGuiCol_PlotHistogram] = col(kGreen);
-  s.ScaleAllSizes(scale);
+}
+
+}  // namespace
+
+const Palette& used() { return *g_used; }
+unsigned version() { return g_version; }
+
+void use(std::string_view key, bool glide) {
+  const auto* at = std::ranges::find_if(kPalettes, [&](const Palette& p) { return key == p.key; });
+  const Palette* next = at != kPalettes.end() ? at : &kPalettes[0];
+  if (next == g_used && g_way >= 1.0f) return;
+  g_used = next;
+  g_from = g_colors;
+  g_way = glide && anim::enabled() ? 0.0f : 1.0f;
+  if (g_way >= 1.0f) show(g_used->c);
+}
+
+void begin_frame() {
+  if (g_way >= 1.0f) return;
+  g_way = std::min(1.0f, g_way + ImGui::GetIO().DeltaTime / 0.28f);
+  show(g_way >= 1.0f ? g_used->c : between(g_from, g_used->c, anim::ease_out(g_way)));
+  if (g_way < 1.0f) anim::keep_moving();
 }
 
 void load_fonts(float scale, const std::string& configured_ui_font) {

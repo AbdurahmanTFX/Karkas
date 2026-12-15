@@ -428,8 +428,8 @@ void diff_text(const std::string& text) {
 void ksl_text(const std::string& text) {
   ImGui::PushFont(theme::mono_font());
   const ImVec4 comment = theme::col(theme::kTextMuted);
-  const ImVec4 record(197 / 255.0f, 134 / 255.0f, 192 / 255.0f, 1.0f);
-  const ImVec4 directive(86 / 255.0f, 156 / 255.0f, 214 / 255.0f, 1.0f);
+  const ImVec4 record = theme::col(theme::kPurple);
+  const ImVec4 directive = theme::col(theme::kAccentSoft);
   for (const auto& line : core::split(text, '\n', false)) {
     if (line.empty()) {
       ImGui::NewLine();
@@ -520,9 +520,9 @@ void update_cursor(bool skip) {
 void ksl_wrapped(const std::string& text) {
   ImGui::PushFont(theme::mono_font());
   const ImVec4 comment = theme::col(theme::kTextMuted);
-  const ImVec4 record(197 / 255.0f, 134 / 255.0f, 192 / 255.0f, 1.0f);
-  const ImVec4 directive(86 / 255.0f, 156 / 255.0f, 214 / 255.0f, 1.0f);
-  const ImVec4 level(220 / 255.0f, 180 / 255.0f, 100 / 255.0f, 1.0f);
+  const ImVec4 record = theme::col(theme::kPurple);
+  const ImVec4 directive = theme::col(theme::kAccentSoft);
+  const ImVec4 level = theme::col(theme::kOrange);
   ImGui::PushTextWrapPos(0.0f);
   for (const auto& line : core::split(text, '\n', false)) {
     if (line.empty()) {

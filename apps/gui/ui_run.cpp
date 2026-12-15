@@ -21,8 +21,8 @@ namespace kk::gui {
 
 namespace {
 
-const ImVec4 kRunGreen = theme::col(theme::kGreen);
-const ImVec4 kStopRed = theme::col(theme::kRed);
+const theme::Ink kRunGreen{theme::kGreen};
+const theme::Ink kStopRed{theme::kRed};
 
 std::string duration_text(double s) {
   if (s < 60) return fmt::format("{:.1f} s", s);

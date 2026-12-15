@@ -36,5 +36,8 @@ bool switch_button(const char* id, bool* on);
 // One of a few words in one box: the chosen one is filled, the fill glides. True when `*at` changed.
 bool segmented(const char* id, std::span<const char* const> words, int* at);
 [[nodiscard]] float segmented_width(std::span<const char* const> words);
+// Cards with a small window in the colors of each palette, as many in a row as fit in `width`; the chosen one has
+// an edge and a tick. True when another one was clicked: `*key` is its key.
+bool palette_cards(const char* id, float width, std::string* key);
 
 }  // namespace kk::gui::ui

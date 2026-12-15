@@ -10,10 +10,17 @@ the start page, the main window, the chat) and asked for it, with smooth motion 
 
 ## Decision
 
-- **One palette** (`theme_colors.hpp`), from the back to the front: schema and code, bars, panels, cards.
+- **Colors by their role** (`theme_colors.hpp`), from the back to the front: schema and code, bars, panels, cards.
   `kAccent` fills main buttons, `kAccentSoft` marks what is chosen. Green, orange and red mean good, waiting
   and wrong everywhere. Colors are named there, not written in the panels. The shapes follow the pictures, the
   colors do not: see "Why not the colors of the pictures".
+- **Palettes to choose from** (Settings → Appearance → Colors, and on the start page): the quiet blue-grey one
+  Karkas opens with, the grey one it had first (also with the bright hues of its blocks), and Nord, One Dark,
+  GitHub Dimmed, Catppuccin Macchiato and Everforest after their published colors. Their text and signal colors
+  are a little lighter where they could not be read on a card. A click changes the whole window at once, the
+  colors glide; the choice is `palette` in `gui.json`. The colors are variables read while drawing: what keeps
+  one (the schema's editor, open files, outputs in the chat) takes it again when `theme::version()` changes.
+  The logo keeps its own colors. All are dark; a light one needs the white overlays and shadows gone over first.
 - **Fonts in the binary.** Inter (interface) and JetBrains Mono (code), both under the SIL Open Font License,
   their licenses next to them in `assets/fonts`. The interface looks the same on every system; glyphs they do
   not have come from the system's fonts as before. No library is added.
@@ -34,6 +41,11 @@ the start page, the main window, the chat) and asked for it, with smooth motion 
 - **Tools are icons**, what they do is in the tooltip, also while they are disabled. Words stay on decisions
   (Approve, Reject, Save), on the next step of an answer in the chat, in the settings and dialogs, and where the
   text is a value (a ticket, a block). Two tools side by side never share a look: Sketch is a pencil, Arrange a grid.
+- **Nothing runs into anything.** A name with its number is one row (`ui::name_value`): the number at the right
+  end, the name cut before it and whole in the tooltip. Tabs of the bottom panel whose names do not fit are icons,
+  each as wide as its icon; the chosen one has a ground and the line.
+- **Over a button that is off** the mouse is the theme's arrow with a small sign ("no-drop"), not its disc
+  ("not-allowed"), which covered the button.
 - **While a project is read** the cube of the logo turns in the middle of the window: a quarter of a turn in
   0.7 s, half a second of rest, the next quarter the same way. At each rest it is the frame of the logo. Without
   animations a word stands there; an error is always in words.
@@ -69,6 +81,9 @@ Lc, lightness L and chroma C in OKLCH; the values of the other themes are from t
 - The research on eye strain itself is not settled: NN/g finds no significant difference in fatigue between
   light and dark, and light is read better by most (nngroup.com/articles/dark-mode). So a light theme remains
   worth having; it is not part of this decision.
+
+Other palettes are the human's choice, so they are held only to what can be read: text at least 6 and quiet text
+at least 4.5 on every surface, signal colors at least 4, white on a main button at least 4.5.
 
 Blocks get hues of equal lightness and chroma (OKLCH), so none stands out by its color alone. The limits are
 tests (`tests/palette_test.cpp`).

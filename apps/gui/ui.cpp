@@ -128,6 +128,14 @@ Ui::Ui(Worker& w, GuiSettings& settings, bool persist, std::function<void()> wak
   st.SelectedNodeBorderWidth = 2.0f;
   st.PinRounding = 4.0f;
   st.LinkStrength = 120.0f;
+  schema_colors();
+  ed::SetCurrentEditor(nullptr);
+  req_.block_scale = settings_.block_scale;
+}
+
+void Ui::schema_colors() {
+  schema_colors_ = theme::version();
+  auto& st = ed::GetStyle();
   st.Colors[ed::StyleColor_Bg] = theme::col(theme::kEditorBg);
   st.Colors[ed::StyleColor_Grid] = ImColor(0, 0, 0, 0);  // dots instead of lines: draw_graph
   st.Colors[ed::StyleColor_HovNodeBorder] = theme::col(theme::kAccentSoft, 0.55f);
@@ -136,8 +144,6 @@ Ui::Ui(Worker& w, GuiSettings& settings, bool persist, std::function<void()> wak
   st.Colors[ed::StyleColor_SelLinkBorder] = theme::col(theme::kAccentSoft);
   st.Colors[ed::StyleColor_NodeSelRect] = theme::col(theme::kAccentSoft, 0.12f);
   st.Colors[ed::StyleColor_NodeSelRectBorder] = theme::col(theme::kAccentSoft, 0.5f);
-  ed::SetCurrentEditor(nullptr);
-  req_.block_scale = settings_.block_scale;
 }
 
 Ui::~Ui() {
@@ -513,6 +519,7 @@ void Ui::draw_graph(const Model& m) {
     canvas_hovered_ = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(a, canvas_max_);
   }
   ed::SetCurrentEditor(ed_);
+  if (schema_colors_ != theme::version()) schema_colors();  // another palette was chosen
   // Mouse locked (ADR 0045): the view moves, levels open, blocks are selected and looked at; nothing
   // on the schema is moved, resized, linked, bent or changed through its menus.
   const bool locked = settings_.schema_locked;
@@ -2788,8 +2795,8 @@ void Ui::save_bends() {
 
 namespace {
 
-const ImVec4 kSketch = theme::col(theme::kPurple);   // a block or dependency of the prototype
-const ImVec4 kSketchKept = theme::col(theme::kGreen);  // ... that the schema keeps
+const theme::Ink kSketch{theme::kPurple};   // a block or dependency of the prototype
+const theme::Ink kSketchKept{theme::kGreen};  // ... that the schema keeps
 
 // A dashed curve from `a` (leaving to the right) to `b` (entering from the left), with an arrow.
 void dashed_curve(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 col, float thick, bool dotted) {

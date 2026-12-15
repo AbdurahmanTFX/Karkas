@@ -1146,6 +1146,8 @@
 - Done later: the menus and the search (Ctrl+K), one title row per panel, the tree and the inspector, the chat as
   a conversation, the start page, the reference in the binary, the settings in rows, panels that never cover each
   other.
+- Then: seven palettes to choose from, the first grey one among them (`theme::kPalettes`, `palette` in gui.json);
+  icon tabs of the bottom panel stay icons; names never run into their numbers (`ui::name_value`).
 - Open: new screenshots of the manual, a light theme.
 
 ## ADR 0072 — several selected blocks, agents by name (2026-12-15)

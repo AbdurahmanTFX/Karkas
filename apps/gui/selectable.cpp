@@ -101,10 +101,10 @@ std::pair<std::size_t, std::size_t> word_at(std::string_view s, std::size_t off)
 }
 
 std::vector<TextSpan> ksl_spans(std::string_view text) {
-  const ImU32 comment = IM_COL32(106, 153, 85, 255);
-  const ImU32 record = IM_COL32(197, 134, 192, 255);
-  const ImU32 directive = IM_COL32(86, 156, 214, 255);
-  const ImU32 level = IM_COL32(220, 180, 100, 255);
+  const ImU32 comment = theme::kTextMuted;
+  const ImU32 record = theme::kPurple;
+  const ImU32 directive = theme::kAccentSoft;
+  const ImU32 level = theme::kOrange;
   const ImU32 section = theme::kTextMuted;
   std::vector<TextSpan> out;
   std::size_t pos = 0;
