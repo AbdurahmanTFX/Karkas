@@ -718,7 +718,7 @@ void Ui::bottom_drift(const Model& m) {
     if (!where.empty()) {
       ImGui::SameLine();
       const std::string shown = ui::ellipsize_path(where, link_w - gap);
-      if (ImGui::TextLink((shown + "###where").c_str())) w_.open_in_editor(d.file, d.line);
+      if (ImGui::TextLink((shown + "###where").c_str())) open_file_tab(d.file, d.line);
       if (shown != where && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", where.c_str());
     }
     ImGui::PopID();

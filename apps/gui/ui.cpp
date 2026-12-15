@@ -2466,7 +2466,7 @@ void Ui::draw_graph(const Model& m) {
     ImGui::Separator();
     if (b != nullptr && b->kind == "group" && ImGui::MenuItem(with_icon(Icon::Layers, tr("Open")).c_str())) go_into = target_;
     if (!is_picked(target_) && ImGui::MenuItem(with_icon(Icon::CheckCircle, tr("Add to the selection")).c_str())) pick(target_);
-    if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Card, tr("Open card in editor")).c_str())) w_.open_in_editor(b->dir + "/block.ksl", 1);
+    if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Card, tr("Open card in editor")).c_str())) open_file_tab(b->dir + "/block.ksl");
     if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Folder, tr("Open folder")).c_str())) w_.open_block_folder(b->id);
     if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Pin, tr("Pin an instruction...")).c_str())) {  // not a schema change
       pin_dialog_group_ = b->kind == "group";
@@ -2487,7 +2487,7 @@ void Ui::draw_graph(const Model& m) {
     if (b != nullptr && b->kind != "group" && ImGui::MenuItem(with_icon(Icon::Link, tr("Merge into...")).c_str())) dialog_ = "merge";
     if (ImGui::MenuItem(with_icon(Icon::Fit, tr("Reset size")).c_str())) reset_one = true;
     ImGui::Separator();
-    if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Card, tr("Open card in editor")).c_str())) w_.open_in_editor(b->dir + "/block.ksl", 1);
+    if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Card, tr("Open card in editor")).c_str())) open_file_tab(b->dir + "/block.ksl");
     if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Folder, tr("Open folder")).c_str())) w_.open_block_folder(b->id);
     ImGui::Separator();
     // A standing instruction for the agents of the block (docs/adr/0059); the inspector's PINNED does the same.

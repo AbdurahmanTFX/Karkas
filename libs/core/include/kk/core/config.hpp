@@ -207,7 +207,7 @@ struct Config {
   // ~/.config/karkas/config.toml, not in a project.
   std::string hub_url;
   // [gui]
-  std::string editor_command = "xdg-open {file}";
+  std::string editor_command;  // "code -g {file}:{line}"; "" = found on this computer (kk/core/editor.hpp, ADR 0073)
   std::string font;
   // [bench]
   std::string bench_hidden_tests;  // directory outside the repository (17.6)

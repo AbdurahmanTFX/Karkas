@@ -9,6 +9,7 @@
 #include <functional>
 #include <toml++/toml.hpp>
 
+#include "kk/core/editor.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
@@ -371,7 +372,9 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
     }
   }
   get(t, "hub", "url", cfg.hub_url);
-  get(t, "gui", "editor_command", cfg.editor_command);
+  std::string editor;
+  get(t, "gui", "editor_command", editor);
+  if (!editor.empty() && editor != kOldEditorCommand) cfg.editor_command = editor;  // ADR 0073
   get(t, "gui", "font", cfg.font);
   get(t, "bench", "hidden_tests", cfg.bench_hidden_tests);
   get(t, "bench", "claude_command", cfg.claude_command);

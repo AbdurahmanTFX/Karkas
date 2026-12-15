@@ -212,7 +212,7 @@ class Ui {
   void draw_schema_toolbar(const Model& m);
   void draw_file_header(const Model& m, const std::string& file);  // path and "open in the editor"
   void draw_file_body(const Model& m, const std::string& file);    // the code
-  void open_file_tab(const std::string& file);
+  void open_file_tab(const std::string& file, int line = 0);  // a tab of Karkas, at the line when there is one (ADR 0073)
   void draw_inspector(const Model& m);
   // Editing in place (ADR 0033): the card as KSL text, the guarantees one by one, a ticket.
   // Cards go through the KSL diff preview (checked, undoable); tickets are checked and written.
@@ -336,6 +336,8 @@ class Ui {
   std::map<std::string, NotePreview> note_preview_;  // note file → its editor's text, parsed
   std::string note_jump_file_;  // a double click on a rendered note: its editor goes to that line
   int note_jump_line_ = 0;
+  std::string code_jump_file_;  // a file opened at a line: its tab goes there once the text is loaded
+  int code_jump_line_ = 0;
   NoteView note_view_of(const std::string& file);
   void set_note_view(const std::string& file, NoteView v);
   void note_view_buttons(const std::string& file);

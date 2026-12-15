@@ -200,6 +200,8 @@ const std::unordered_map<std::string_view, const char*>& ru() {
       {"undo failed: ", "отмена не удалась: "},
       {"rejected", "отклонено"},
       {"editor: ", "редактор: "},
+      {"no text editor found: set editor_command in karkas.toml, [gui]",
+       "текстовый редактор не найден: укажите editor_command в karkas.toml, [gui]"},
       {"cannot start the editor: ", "не удалось запустить редактор: "},
       {"stop requested: ", "запрошена остановка: "},
       // bottom panels: clearing (ADR 0019)

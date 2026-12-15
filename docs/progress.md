@@ -1168,3 +1168,9 @@
   the chat's scope is the selection; `/worker`, `/tester`, `/architect` with a list after "/".
 - `agent worker|tester|architect` in tickets; `--agent`; MCP `agent`. The orchestrator picks the block, the named
   agent takes the request there.
+
+## ADR 0073 — files open in Karkas (2026-12-16)
+
+- Fixed: a code file opened in a browser and a card in a word processor (`xdg-open` by file type). Files, cards and
+  places of problems open as tabs; one button of the tab starts a text editor found by `core::editor_command`
+  (`editor_test.cpp`), never the desktop's choice.

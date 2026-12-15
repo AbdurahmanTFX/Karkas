@@ -30,6 +30,7 @@
 #include "kk/core/notes.hpp"
 #include "kk/code/analyzer.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/editor.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
 #include "kk/index/watch.hpp"
@@ -378,32 +379,27 @@ void Worker::save_positions(const std::string& view, std::map<std::string, layou
 
 void Worker::open_in_editor(const std::string& rel_file, int line) {
   post([this, rel_file, line] {
-    auto abs = (root_ / rel_file).string();
+    auto path = root_ / rel_file;
+    const auto abs = path.make_preferred().string();
     const int ln = std::max(line, 1);
-    auto argv = core::expand_editor_argv(cfg_.editor_command, abs, ln);
-    std::string display = core::replace_all(core::replace_all(cfg_.editor_command, "{file}", abs), "{line}", std::to_string(ln));
-#ifdef _WIN32
-    bool ok = false;
-    if (!argv.empty() && argv[0] == "xdg-open") {
-      ok = core::open_with_desktop(abs);
-    } else {
-      // Spawn directly via CreateProcessW argv quoting (never concatenate untrusted paths into cmd.exe /c).
-      ok = core::spawn_detached(argv);
+    const auto command = core::editor_command(cfg_.editor_command);
+    if (command.empty()) {
+      message_ = tr("no text editor found: set editor_command in karkas.toml, [gui]");
+      return;
     }
-    message_ = (ok ? tr("editor: ") : tr("cannot start the editor: ")) + display;
-#else
-    // Detached via double-fork so the GUI never waits and never accumulates zombie processes (14.7).
+    std::string display = core::replace_all(core::replace_all(command, "{file}", abs), "{line}", std::to_string(ln));
+    // Detached: the GUI never waits and leaves no zombie (14.7); the path never goes through a shell unless the
+    // command itself is written for one.
     bool ok = false;
-    if (cfg_.editor_command.find_first_of("|&;<>()$`\\\n") == std::string::npos) {
-      ok = core::spawn_detached(argv);
-    } else {
+#ifndef _WIN32
+    if (command.find_first_of("|&;<>()$`\\\n") != std::string::npos) {
       std::string quoted = "'" + core::replace_all(abs, "'", "'\\''") + "'";
-      std::string cmd = core::replace_all(core::replace_all(cfg_.editor_command, "{file}", quoted), "{line}", std::to_string(ln));
-      display = cmd;
-      ok = core::spawn_detached({"/bin/sh", "-c", cmd});
-    }
-    message_ = (ok ? tr("editor: ") : tr("cannot start the editor: ")) + display;
+      display = core::replace_all(core::replace_all(command, "{file}", quoted), "{line}", std::to_string(ln));
+      ok = core::spawn_detached({"/bin/sh", "-c", display});
+    } else
 #endif
+      ok = core::spawn_detached(core::expand_editor_argv(command, abs, ln));
+    message_ = (ok ? tr("editor: ") : tr("cannot start the editor: ")) + display;
   });
 }
 

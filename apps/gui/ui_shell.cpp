@@ -26,6 +26,7 @@
 #include "kk/agents/requests.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
+#include "ksl_lang.hpp"
 #include "markdown_lang.hpp"
 #include "settings_pages.hpp"
 #include "theme.hpp"
@@ -837,7 +838,7 @@ void Ui::side_explorer(const Model& m) {
       if (ImGui::MenuItem(with_icon(Icon::Schema, tr("Show on the schema")).c_str())) go_to(m, id);
       if (ImGui::MenuItem(with_icon(Icon::CheckCircle, tr("Add to the selection")).c_str(), nullptr, false, !is_picked(id))) pick(id);
       if (group && ImGui::MenuItem(with_icon(Icon::Layers, tr("Open")).c_str())) enter(id);
-      if (ImGui::MenuItem(with_icon(Icon::Card, tr("Open card in editor")).c_str())) w_.open_in_editor(b->dir + "/block.ksl", 1);
+      if (ImGui::MenuItem(with_icon(Icon::Card, tr("Open card in editor")).c_str())) open_file_tab(b->dir + "/block.ksl");
       if (ImGui::MenuItem(with_icon(Icon::Folder, tr("Open folder")).c_str())) w_.open_block_folder(id);
       ImGui::EndPopup();
     }
@@ -1232,10 +1233,14 @@ void Ui::side_changes(const Model& m) {
 
 // --- editor -----------------------------------------------------------------------------------
 
-void Ui::open_file_tab(const std::string& file) {
+void Ui::open_file_tab(const std::string& file, int line) {
   if (std::find(open_files_.begin(), open_files_.end(), file) == open_files_.end()) open_files_.push_back(file);
   select_tab_ = file;
   req_.open_file = file;
+  if (line > 0) {
+    code_jump_file_ = file;
+    code_jump_line_ = line;
+  }
 }
 
 void Ui::draw_editor(const Model& m) {
@@ -1540,7 +1545,7 @@ void Ui::draw_file_header(const Model& m, const std::string& file) {
   ImGui::AlignTextToFramePadding();
   ui::muted("%s", crumbs.c_str());
   ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::GetFrameHeight() * 1.6f);
-  if (ui::icon_button("ext_edit", Icon::FolderOpen, tr("Open in the external editor"))) {
+  if (ui::icon_button("ext_edit", Icon::PopOut, tr("Open in the external editor"))) {
     auto it = editors_.find(file);
     int line = it != editors_.end() && it->second ? it->second->GetCursorPosition().mLine + 1 : 1;
     w_.open_in_editor(file, line);
@@ -1556,7 +1561,9 @@ void Ui::draw_file_body(const Model& m, const std::string& file) {
     ed = std::make_unique<TextEditor>();
     if (md) {
       ed->SetLanguageDefinition(markdown_language());
-    } else if (!file.ends_with(".ksl") && !note) {
+    } else if (file.ends_with(".ksl")) {
+      ed->SetLanguageDefinition(ksl_language());
+    } else if (!note) {
       ed->SetLanguageDefinition(TextEditor::LanguageDefinition::CPlusPlus());
     }
     ed->SetReadOnly(!note);
@@ -1602,6 +1609,10 @@ void Ui::draw_file_body(const Model& m, const std::string& file) {
     ed->SetText(m.code_text);
     editor_loaded_[file] = m.code_text;
     note_preview_[file].stale = true;
+  }
+  if (code_jump_file_ == file && m.req.open_file == file && editor_loaded_[file] == m.code_text) {
+    ed->SetCursorPosition(TextEditor::Coordinates(code_jump_line_ - 1, 0));
+    code_jump_file_.clear();
   }
   // A double click on the rendered text (or in the inspector) asked to edit at a line.
   if (md && note_jump_file_ == file && m.req.open_file == file && editor_loaded_[file] == m.code_text) {
@@ -1690,7 +1701,7 @@ void Ui::inspector_card(const Model& m, const index::BlockRow& b) {
       card_saved_ = false;
     }
     ImGui::SameLine(0, 4);
-    if (ui::icon_button("in_card2", Icon::Card, tr("Open card in editor"))) w_.open_in_editor(b.dir + "/block.ksl", 1);
+    if (ui::icon_button("in_card2", Icon::Card, tr("Open card in editor"))) open_file_tab(b.dir + "/block.ksl");
     ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::col(theme::kEditorBg));
     ImGui::BeginChild("cardtext", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
     ui::ksl_text(m.card_text);
@@ -2298,7 +2309,7 @@ void Ui::draw_inspector(const Model& m) {
   ImGui::SameLine(0, 2);
   if (ui::icon_button("in_schema", Icon::Schema, tr("Show on the schema"))) go_to(m, b->id);
   ImGui::SameLine(0, 2);
-  if (ui::icon_button("in_card", Icon::Card, tr("Open card in editor"))) w_.open_in_editor(b->dir + "/block.ksl", 1);
+  if (ui::icon_button("in_card", Icon::Card, tr("Open card in editor"))) open_file_tab(b->dir + "/block.ksl");
   ImGui::SameLine(0, 2);
   if (ui::icon_button("in_folder", Icon::Folder, tr("Open folder"))) w_.open_block_folder(b->id);
   ImGui::Spacing();
@@ -2362,7 +2373,6 @@ void Ui::draw_inspector(const Model& m) {
       std::string label = with_icon(f.ends_with(".ksl") ? Icon::Card : Icon::Code, shown);
       if (ImGui::Selectable((label + "##" + f).c_str(), req_.open_file == f)) open_file_tab(f);
       if (shown != f && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", f.c_str());
-      if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) w_.open_in_editor(f, 1);
     }
   }
   if (ui::section((std::string(tr("WHAT THE AGENTS SEE")) + "###view").c_str(), false)) {

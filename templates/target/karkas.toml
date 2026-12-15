@@ -98,7 +98,7 @@ cache_write_1h = 2.0
 cache_read     = 0.1
 
 [gui]
-editor_command = "xdg-open {file}"
+# editor_command = "code -g {file}:{line}"   # the editor outside Karkas; without this line it is found by itself
 
 # Mode mcp (`karkas ai connect <client>` or `karkas mode mcp`): any MCP client (Antigravity, Cursor,
 # VS Code, Codex CLI, Gemini CLI, Claude Code...) answers the agents' turns instead of API keys.

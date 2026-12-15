@@ -41,6 +41,19 @@ another level or click elsewhere; only Esc clears it. While it is there, message
 The left point of a block shows who uses it, the right one what it uses. The shape of a point tells the kind of link:
 a circle is data, a diamond an event, an arrow a call, a square a function others call, an open diamond `use`.
 
+## Files
+
+Code, `block.ksl` cards and the place of a problem open as a tab next to the schema. A tab only shows: a card is changed
+with the pencil in the inspector, code is written by the agents. The button on the right of the tab opens the file in
+your editor at the same line. Karkas finds the editor by itself: `$VISUAL`, `$EDITOR`, then VS Code, Cursor, Zed, Kate,
+Notepad++, nvim and others. To choose your own, write it in the project's `karkas.toml`, or for every project in
+`~/.config/karkas/config.toml` (Windows: `%APPDATA%\karkas\config.toml`):
+
+```
+[gui]
+editor_command = "code -g {file}:{line}"
+```
+
 ## Changes
 
 Agents never edit the schema themselves. They propose a change (`C-0012`), you see it as ghosts on the schema and
