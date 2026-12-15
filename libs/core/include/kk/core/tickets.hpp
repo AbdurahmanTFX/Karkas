@@ -12,6 +12,18 @@
 
 namespace kk::core {
 
+struct Schema;
+
+// The scope of a ticket (docs/adr/0034, 0072): "a.b, c" = these blocks with everything inside them.
+std::vector<std::string> scope_blocks(std::string_view scope);
+// `block` is one of `blocks` or lies inside one; no blocks = the whole project.
+bool in_scope(const std::vector<std::string>& blocks, std::string_view block);
+// The scope of a new ticket: known blocks, each once, none that lies inside another one ("" or "root" = the whole
+// project = ""); an unknown block is an error.
+Result<std::string> checked_scope(std::string_view scope, const Schema& schema);
+// The agents a human may name for a request (docs/adr/0072): "worker", "tester", "architect".
+bool is_ticket_agent(std::string_view agent);
+
 class TicketStore {
  public:
   explicit TicketStore(std::filesystem::path project_root);
@@ -21,9 +33,10 @@ class TicketStore {
 
   Result<std::string> next_id() const;
   // kind bug: `text` is the symptom; other kinds: the task. `scope`: a block the human limited
-  // the ticket to (docs/adr/0034), "" for the whole project.
+  // the ticket to, or several separated by commas (docs/adr/0034, 0072), "" for the whole project. `agent`: the
+  // agent the human named for it ("" = the orchestrator decides).
   Result<Ticket> create(TicketKind kind, std::string_view origin, std::string_view text,
-                        const std::vector<std::string>& facts, std::string_view scope = {});
+                        const std::vector<std::string>& facts, std::string_view scope = {}, std::string_view agent = {});
   Result<Ticket> load(std::string_view id) const;
   Result<std::vector<Ticket>> list() const;
 
@@ -45,6 +58,8 @@ class TicketStore {
   // Parses `line` as a trail line ("L1 navigator at=... ", "fact ...", "answer ...").
   VoidResult append_line(std::string_view id, std::string_view line) const;
   VoidResult set_status(std::string_view id, TicketStatus status) const;
+  // The agent the human names in a message about the ticket; "" = the orchestrator decides again (docs/adr/0072).
+  VoidResult set_agent(std::string_view id, std::string_view agent) const;
   // The graph of tickets (docs/adr/0063): what `id` waits for and the ticket it is part of; every ticket
   // named must exist and the needs may not make a cycle.
   VoidResult set_links(std::string_view id, const std::vector<std::string>& needs, std::string_view parent) const;
@@ -81,8 +96,6 @@ std::string path_view(const Ticket& t, std::string_view at, std::size_t token_bu
 int trail_level(std::string_view at);
 
 // --- known failures (docs/adr/0050) -------------------------------------------------------
-
-struct Schema;
 
 // The block a free text names: the block whose folder (Block::dir) or listed file (an imported block,
 // docs/adr/0009) occurs as a path in the text, also inside a longer one (absolute, "./"), the longest

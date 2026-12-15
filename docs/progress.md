@@ -1145,3 +1145,10 @@
   and dialogs; Settings → "Smooth animations"), a dot grid and neutral cards on the schema.
 - Open: the header with search and Ctrl+K, one title row per panel, the inspector and the tree, the chat, the
   start page.
+
+## ADR 0072 — several selected blocks, agents by name (2026-12-15)
+
+- `scope a.b, c` in tickets; `--block` repeatable; changes of cards outside the scope are refused; every agent sees
+  the scope. One block starts at that block, several start at the orchestrator with the blocks and their links.
+- `agent worker|tester|architect` in tickets; `--agent`; MCP `agent`. The orchestrator picks the block, the named
+  agent takes the request there.

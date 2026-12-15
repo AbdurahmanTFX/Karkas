@@ -422,3 +422,40 @@ TEST_CASE("tickets: ready tickets run side by side, a ticket whose needs close r
   CHECK(runs.size() == 3);
   for (const auto& r : runs) CHECK(r.status == "closed");
 }
+
+TEST_CASE("tickets: a scope of several blocks and the named agent (ADR 0072)") {
+  kk::test::FixtureCopy p{"wavkit"};
+  auto s = load_schema(p.path());
+  REQUIRE(s);
+  // Each block once, none inside another selected one.
+  CHECK(checked_scope(" stream.ring,dsp , dsp.gain,stream.ring", *s).value() == "stream.ring, dsp");
+  CHECK(checked_scope("root", *s).value().empty());
+  CHECK(checked_scope("", *s).value().empty());
+  REQUIRE_FALSE(checked_scope("dsp, nowhere", *s));
+  CHECK(checked_scope("dsp, nowhere", *s).error().message.find("nowhere") != std::string::npos);
+  CHECK(in_scope({"dsp", "stream.ring"}, "dsp.gain"));
+  CHECK_FALSE(in_scope({"dsp", "stream.ring"}, "stream"));
+  CHECK(in_scope({}, "io"));
+
+  TicketStore store(p.path());
+  auto t = store.create(TicketKind::Feature, "human", "reset on stop", {}, "stream.ring, dsp", "tester");
+  REQUIRE(t);
+  auto back = store.load(t->id);
+  REQUIRE(back);
+  CHECK(scope_blocks(back->scope.value) == std::vector<std::string>{"stream.ring", "dsp"});
+  CHECK(back->agent.value == "tester");
+  REQUIRE(store.set_agent(t->id, ""));
+  CHECK_FALSE(store.load(t->id)->agent.set);
+  CHECK_FALSE(store.set_agent(t->id, "painter"));
+  // Tickets that share a block of their scopes do not run together.
+  auto a = store.create(TicketKind::Feature, "human", "louder", {}, "io, dsp.gain");
+  auto b = store.create(TicketKind::Feature, "human", "mixes", {}, "mix, io.reader");
+  auto c = store.create(TicketKind::Feature, "human", "pump", {}, "stream.pump");
+  REQUIRE(a);
+  REQUIRE(b);
+  REQUIRE(c);
+  auto g = ticket_graph(*store.list(), &*s);
+  REQUIRE(g.batches.size() == 2);
+  CHECK(g.batches[0] == std::vector<std::string>{t->id, b->id, c->id});
+  CHECK(g.batches[1] == std::vector<std::string>{a->id});
+}

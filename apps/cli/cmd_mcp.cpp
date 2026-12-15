@@ -271,22 +271,24 @@ AutoRegister reg([](CLI::App& cli, App& app) {
                          id, mixed_note(root));
     };
     o.start_ticket = [root, launch, next_steps](const std::string& kind, const std::string& text, const std::vector<std::string>& facts,
-                                                const std::string& block) -> kk::Result<std::string> {
+                                                const std::string& block, const std::string& agent) -> kk::Result<std::string> {
       if (core::trim(text).empty()) return kk::fail("mcp", "text is required");
-      // A request limited to a block (docs/adr/0034): the block must exist now, not fail in the background.
-      std::string scope = block == "root" ? std::string() : block;
-      if (!scope.empty()) {
-        auto schema = core::load_schema(root);
-        if (!schema) return std::unexpected(schema.error());
-        if (schema->find(scope) == nullptr) return kk::fail("mcp", "unknown block " + scope);
-      }
+      // A request limited to blocks (docs/adr/0034): they must exist now, not fail in the background.
+      auto schema = core::load_schema(root);
+      if (!schema) return std::unexpected(schema.error());
+      auto checked = core::checked_scope(block, *schema);
+      if (!checked) return kk::fail("mcp", checked.error().message);
+      const std::string scope = *checked;
+      if (!agent.empty() && !core::is_ticket_agent(agent)) return kk::fail("mcp", "agent is worker, tester or architect");
       core::TicketStore store(root);
-      auto t = store.create(kind == "bug" ? core::TicketKind::Bug : core::TicketKind::Feature, "human", text, facts, scope);
+      auto t = store.create(kind == "bug" ? core::TicketKind::Bug : core::TicketKind::Feature, "human", text, facts, scope, agent);
       if (!t) return std::unexpected(t.error());
       if (auto r = launch(t->id, {"ticket", "run", t->id}); !r) return std::unexpected(r.error());
       return fmt::format("created {} ({}{}). {}", t->id, kind, scope.empty() ? "" : ", limited to " + scope, next_steps(t->id));
     };
-    o.run_ticket = [root, launch, next_steps](const std::string& id, bool force, const std::string& note) -> kk::Result<std::string> {
+    o.run_ticket = [root, launch, next_steps](const std::string& id, bool force, const std::string& note,
+                                              const std::string& agent) -> kk::Result<std::string> {
+      if (!agent.empty() && !core::is_ticket_agent(agent)) return kk::fail("mcp", "agent is worker, tester or architect");
       bool message = !core::trim(note).empty();
       // Said now, not after a start that ends at once with nobody told why.
       if (auto t = core::TicketStore(root).load(id); !t) {
@@ -296,6 +298,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       }
       std::vector<std::string> args = {"ticket", "run", id};
       if (force) args.emplace_back("--force");
+      if (!agent.empty()) args.insert(args.end(), {"--agent", agent});
       if (message) args.insert(args.end(), {"--note", note});  // the user's message: a fact of the ticket, the run forced
       if (auto r = launch(id, args); !r) return std::unexpected(r.error());
       return fmt::format("{} runs again{}. {}", id, message ? " with the user's message as its fact" : "", next_steps(id));

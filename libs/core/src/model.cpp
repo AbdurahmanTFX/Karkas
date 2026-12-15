@@ -267,7 +267,8 @@ const std::vector<DirectiveSpec>& directive_table() {
       {"ticket", "status", 1, "open|descending|fixing|verifying|closed|escalated|delegated", ""},
       {"ticket", "symptom", 1, "<text>", ""},
       {"ticket", "task", 1, "<text>", ""},
-      {"ticket", "scope", 1, "<block>", ""},
+      {"ticket", "scope", 1, "<block>[, <block>]", ""},
+      {"ticket", "agent", 1, "worker|tester|architect", ""},
       {"ticket", "parent", 1, "<T-NNNN>", ""},
       {"ticket", "needs", -1, "<T-NNNN>", ""},
       {"ticket", "fact", -1, "<text>", ""},
@@ -384,13 +385,20 @@ Result<Scalar> scalar_words(const Record& rec, const Line& l) {
   return Scalar{join(words, " "), l.trivia, l.line, l.col, true};
 }
 
-// One block id (ident(.ident)*): the scope of a ticket (docs/adr/0034).
-Result<Scalar> scalar_block(const Record& rec, const Line& l) {
-  auto s = scalar_word(rec, l);
+// Block ids (ident(.ident)*) separated by commas: the scope of a ticket (docs/adr/0034, 0072).
+Result<Scalar> scalar_blocks(const Record& rec, const Line& l) {
+  auto s = scalar_text(rec, l);
   if (!s) return s;
-  if (!is_block_path(s->value)) {
-    return fail("S04", fmt::format("'{}' must be a block id (a.b.c), got '{}'", l.directive, s->value), loc_of(rec, l, l.text_col));
+  std::vector<std::string> ids;
+  for (const auto& part : split(s->value, ',')) {
+    auto id = std::string(trim(part));
+    if (!is_block_path(id)) {
+      return fail("S04", fmt::format("'{}' must be block ids (a.b.c) separated by commas, got '{}'", l.directive, s->value),
+                  loc_of(rec, l, l.text_col));
+    }
+    ids.push_back(std::move(id));
   }
+  s->value = join(ids, ", ");
   return s;
 }
 
@@ -854,7 +862,9 @@ Result<Ticket> parse_ticket(const Record& rec) {
     } else if (d == "task") {
       r = assign(scalar_text(rec, l), t.task);
     } else if (d == "scope") {
-      r = assign(scalar_block(rec, l), t.scope);
+      r = assign(scalar_blocks(rec, l), t.scope);
+    } else if (d == "agent") {
+      r = assign(scalar_word(rec, l, {"worker", "tester", "architect"}), t.agent);
     } else if (d == "parent") {
       r = assign(scalar_text(rec, l), t.parent);
       if (r && !t.parent.value.starts_with("T-")) r = fail("S05", "parent is a ticket T-NNNN", loc_of(rec, l));
@@ -1136,6 +1146,7 @@ std::string write_ticket(const Ticket& t) {
   emit_scalar(out, "origin", t.origin, false);
   emit_scalar(out, "status", t.status, false);
   emit_scalar(out, "scope", t.scope, false);
+  emit_scalar(out, "agent", t.agent, false);
   emit_scalar(out, "parent", t.parent, false);
   for (const auto& n : t.needs) emit(out, n.trivia, format_line("needs", n.text));
   emit_scalar(out, "symptom", t.symptom, true);

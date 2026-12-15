@@ -123,16 +123,21 @@ AutoRegister reg([](CLI::App& cli, App& app) {
 
   auto* task = cli.add_subcommand("task", "a feature or change request through the orchestrator");
   task->add_option("description", text, "what to do")->required();
-  static std::string scope;
-  task->add_option("--block", scope, "limit the request to this block and its subtree (the descent starts there)");
-  task->callback([&app] { out(engine(app)->task(text, scope)); });
+  static std::vector<std::string> scopes;
+  static std::string agent;
+  auto limits = [](CLI::App* c) {
+    c->add_option("--block", scopes, "only this block and the blocks inside it may change; repeat it for several blocks (or a,b)");
+    c->add_option("--agent", agent, "the agent that takes the request at the block the orchestrator picks: worker | tester | architect");
+  };
+  limits(task);
+  task->callback([&app] { out(engine(app)->task(text, core::join(scopes, ", "), agent)); });
 
   auto* debug = cli.add_subcommand("debug", "debug by descending the schema: symptom + facts");
   debug->add_option("symptom", text, "symptom in the user's words")->required();
   debug->add_option("--fact", facts, "observed fact (failing test, probe value); repeatable");
   debug->add_option("--origin", origin, "human | tester | orchestrator");
-  debug->add_option("--block", scope, "limit the search to this block and its subtree (the descent starts there)");
-  debug->callback([&app] { out(engine(app)->debug(text, facts, origin, scope)); });
+  limits(debug);
+  debug->callback([&app] { out(engine(app)->debug(text, facts, origin, core::join(scopes, ", "), agent)); });
 
   auto* ask = cli.add_subcommand("ask", "ask one short question to the agent of a block");
   ask->add_option("block", block, "block id")->required();
@@ -238,17 +243,17 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   });
 
   auto* add = ticket->add_subcommand("add", "create a ticket without running it (to plan the order with --needs)");
-  static std::string add_kind = "feature", add_text, add_scope, add_parent;
-  static std::vector<std::string> add_needs;
+  static std::string add_kind = "feature", add_text, add_parent;
+  static std::vector<std::string> add_needs, add_scope;
   add->add_option("kind", add_kind, "feature | bug")->required();
   add->add_option("text", add_text, "the task, or the symptom of a bug")->required();
-  add->add_option("--scope", add_scope, "limit it to this block and its subtree");
+  add->add_option("--scope", add_scope, "only this block and the blocks inside it may change (repeatable)");
   add->add_option("--needs", add_needs, "a ticket that must be closed first (repeatable)");
   add->add_option("--parent", add_parent, "the bigger ticket this one is part of");
   add->callback([&app] {
     if (add_kind != "feature" && add_kind != "bug") die("kind is feature or bug");
     core::TicketStore store(app.root());
-    auto t = store.create(add_kind == "bug" ? core::TicketKind::Bug : core::TicketKind::Feature, "human", add_text, {}, add_scope);
+    auto t = store.create(add_kind == "bug" ? core::TicketKind::Bug : core::TicketKind::Feature, "human", add_text, {}, core::join(add_scope, ", "));
     if (!t) die(t.error().str());
     if (!add_needs.empty() || !add_parent.empty()) {
       if (auto r = store.set_links(t->id, add_needs, add_parent); !r) die(r.error().str());
@@ -274,7 +279,8 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   run->add_flag("--force", force, "run even if the last run is blocked on a human and nothing changed since");
   static std::string note;
   run->add_option("--note", note, "a message about the ticket: added as a fact \"human: ...\", then the ticket runs (forced)");
-  run->callback([&app] { out(engine(app)->run_ticket(id, force, note)); });
+  run->add_option("--agent", agent, "the agent that takes it at the block the orchestrator picks: worker | tester | architect");
+  run->callback([&app] { out(engine(app)->run_ticket(id, force, note, agent)); });
 
   auto* change = cli.add_subcommand("change", "schema changes: list | show <id> | reject <id>");
   change->require_subcommand(1);

@@ -73,16 +73,21 @@ class Engine {
   kk::Result<std::string> adapt_estimate(const std::string& scope, bool direct);
 
   // --- 13.2 / 13.3 tickets -------------------------------------------------------------------
-  // scope: a block the human limited the request to (docs/adr/0034): the descent starts at it
-  // (no orchestrator decision for the first step) and the orchestrator picks only inside it.
-  kk::Result<std::string> task(const std::string& description, const std::string& scope = "");
+  // scope: the block the human limited the request to, or several separated by commas (docs/adr/0034, 0072):
+  // the descent starts at a single one (no orchestrator decision for the first step), the orchestrator picks
+  // only among them and inside them, and no change may touch another card.
+  // agent: the one the human named ("worker", "tester", "architect"): the orchestrator picks the block, that
+  // agent takes the request there (docs/adr/0072).
+  kk::Result<std::string> task(const std::string& description, const std::string& scope = "", const std::string& agent = "");
   kk::Result<std::string> debug(const std::string& symptom, const std::vector<std::string>& facts,
-                                const std::string& origin = "human", const std::string& scope = "");
+                                const std::string& origin = "human", const std::string& scope = "", const std::string& agent = "");
   // force: run even when the last run stopped on something only a human resolves and
   // nothing changed since (otherwise refused without starting a model, ADR 0020).
   // note: a message of the human about the ticket, added as a fact "human: ..." before the run;
   // the run is then forced (the human gave something new) and a closed ticket reopens.
-  kk::Result<std::string> run_ticket(const std::string& id, bool force = false, const std::string& note = "");
+  // agent: the one this message is for; a message without one goes the usual way again.
+  kk::Result<std::string> run_ticket(const std::string& id, bool force = false, const std::string& note = "",
+                                     const std::string& agent = "");
   // Notes projects (docs/adr/0039): the assistant reads the notes, answers the request and proposes
   // edits as N-NNNN (applied at once with auto_approve). `scope`: the note or topic it is about.
   kk::Result<std::string> notes(const std::string& request, const std::string& scope = "");

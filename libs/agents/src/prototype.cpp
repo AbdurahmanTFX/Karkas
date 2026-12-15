@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <nlohmann/json.hpp>
+#include <set>
 
 #include "kk/core/paths.hpp"
+#include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 
 namespace kk::agents {
@@ -212,7 +214,15 @@ PrototypeSend plan_prototype_send(const Sketch& s, const SchemaShape& shape, boo
   auto as_task = [&](const Sketch& what) {
     p.text = sketch_task(what);
     p.args = {"task"};
-    if (!s.scope.empty()) p.args.insert(p.args.end(), {"--block", s.scope});
+    if (!s.scope.empty()) {
+      p.args.insert(p.args.end(), {"--block", s.scope});
+      // A dependency drawn from a block outside the level changes that block's card too (docs/adr/0072).
+      std::set<std::string> outside;
+      for (const auto& l : what.links) {
+        if (shape.blocks.contains(l.from) && !core::Schema::is_under(s.scope, l.from)) outside.insert(l.from);
+      }
+      for (const auto& id : outside) p.args.insert(p.args.end(), {"--block", id});
+    }
     p.args.push_back(p.text);
     p.sent = "task";
   };

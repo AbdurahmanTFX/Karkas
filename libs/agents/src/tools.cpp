@@ -12,6 +12,7 @@
 #include "kk/core/paths.hpp"
 #include "kk/core/pins.hpp"
 #include "kk/core/text.hpp"
+#include "kk/core/tickets.hpp"
 #include "kk/runner/runner.hpp"
 #include "kk/templates.hpp"
 
@@ -255,8 +256,11 @@ std::string plan_error(index::Index& idx, const SchemaCallbacks& cb, const json&
     if (!step.is_object()) return "each step of next is {block, difficulty, why}";
     std::string b = sget(step, "block");
     if (snap.block(b) == nullptr) return fmt::format("next: unknown block '{}'", b);
-    if (!cb.limit.empty() && b != cb.limit && !index::Snapshot::under(cb.limit, b)) {
-      return fmt::format("next: the human limited this ticket to {}; {} is outside it", cb.limit, b);
+    if (!core::in_scope(cb.limit, b)) {
+      return fmt::format("next: the human limited this ticket to {}; {} is outside", core::join(cb.limit, ", "), b);
+    }
+    if (cb.unfit) {
+      if (auto why = cb.unfit(b); !why.empty()) return "next: " + why;
     }
     if (!seen.insert(b).second) return fmt::format("next: {} is planned twice", b);
     auto d = sget(step, "difficulty");
@@ -289,10 +293,13 @@ ToolOutcome SchemaToolHost::call(const ToolCall& c) {
     if (b == scope || !index::Snapshot::under(scope, b)) {
       return err(fmt::format("dispatch must name a block inside {}", scope.empty() ? "the project" : scope));
     }
-    if (!cb_.limit.empty() && b != cb_.limit && !index::Snapshot::under(cb_.limit, b)) {
-      return err(fmt::format("the human limited this ticket to {} (and the blocks inside it): dispatch {} or a block inside it, "
-                             "or escalate when the request needs a block outside it",
-                             cb_.limit, cb_.limit));
+    if (!core::in_scope(cb_.limit, b)) {
+      return err(fmt::format("the human limited this ticket to {} (and the blocks inside): dispatch one of them, or escalate "
+                             "when the request needs a block outside",
+                             core::join(cb_.limit, ", ")));
+    }
+    if (cb_.unfit) {
+      if (auto why = cb_.unfit(b); !why.empty()) return err(why);
     }
     if (cb_.excluded) {
       if (auto why = cb_.excluded(b); !why.empty()) {

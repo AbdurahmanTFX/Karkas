@@ -223,6 +223,16 @@ std::vector<std::string> tests_of_no_block(const core::Schema& s, const std::str
   return out;
 }
 
+// The blocks whose api/ is frozen.
+std::set<std::string> frozen_set(const fs::path& root) {
+  std::set<std::string> out;
+  auto st = index::StateStore(root).load();
+  if (st) {
+    for (const auto& [k, _] : st->frozen_api) out.insert(k);
+  }
+  return out;
+}
+
 // The inv lines a block gains by the approved changes of a ticket ("+ inv" under its "@block").
 std::vector<std::string> ticket_invariants(const ChangeStore& changes, const std::string& tid, const std::string& block) {
   std::vector<std::string> out;
@@ -1567,6 +1577,61 @@ struct Engine::Impl {
     return out;
   }
 
+  // --- the architect with a request of the human (docs/adr/0072) ----------------------------
+
+  LeafOutcome run_architect(const std::string& block, const std::string& tid) {
+    LeafOutcome out;
+    out.status = "failed";
+    auto s = schema();
+    const auto* b = s ? s->find(block) : nullptr;
+    if (b == nullptr) {
+      out.cause = s ? "unknown block " + block : s.error().message;
+      return out;
+    }
+    const std::string job =
+        b->kind == core::BlockKind::Group
+            ? fmt::format("change the design inside group {} as the ticket asks: its card, the cards of its children (ids {}.<child>) and "
+                          "the api/ headers of its leaves; keep what the ticket does not touch as it is",
+                          block, block)
+            : fmt::format("change the card and the api/ headers of {} as the ticket asks; keep every other declaration", block);
+    AgentSpec spec;
+    spec.role = Role::Architect;
+    spec.role_name = "architect";
+    spec.block = block;
+    spec.ticket = tid;
+    spec.tier = tier_for("architect", "strong", block);
+    spec.system_text = prompt("architect", {{"job", job}, {"target", block}});
+    spec.context_text = context_for(Role::Architect, block);
+    if (auto t = tickets.load(tid)) spec.task_text = core::path_view(*t, block) + "\n";
+    spec.task_text += "Do it now: " + job + ". Keep links consistent with the neighbors shown above.";
+    spec.max_steps = cfg.max_steps_architect;
+    spec.max_tokens = cfg.max_tokens_per_run * 2;
+    spec.timeout = std::chrono::seconds(cfg.run_timeout_s);
+    ArchitectToolHost host(root, *idx, block, frozen_set(root));
+    auto res = runner().run(spec, host);
+    out.tokens = res.tokens;
+    out.cost = res.cost;
+    out.tier = spec.tier;
+    out.attempts = 1;
+    out.files = core::join(host.written(), ", ");
+    auto in = json::parse(res.terminal_input.empty() ? "{}" : res.terminal_input, nullptr, false);
+    if (res.outcome == "cancelled") {
+      out.status = "cancelled";
+    } else if (res.terminal_tool == "report" && in.is_object()) {
+      out.status = sget(in, "status");
+      out.fix = sget(in, "summary");
+      if (out.fix.empty()) out.fix = sget(in, "fix");
+      out.cause = sget(in, "cause");
+    } else if (res.terminal_tool == "propose_change" && in.is_object()) {
+      out.status = "needs_contract_change";
+      out.cause = sget(in, "reason");
+      for (const auto& l : core::split(sget(in, "diff"), '\n')) out.proposal.push_back(l);
+    } else {
+      out.cause = "the architect stopped: " + res.outcome + (res.error.empty() ? "" : " " + res.error);
+    }
+    return out;
+  }
+
   // --- ask (10.5) -------------------------------------------------------------------------
 
   std::string ask(const std::string& block, const std::string& question, const std::string& tid) {
@@ -1616,16 +1681,21 @@ struct Engine::Impl {
     if (!s) return std::unexpected(s.error());
     if (!core::is_notes_project(s->project)) return kk::fail("notes", "not a notes project (project.ksl: lang notes)");
     if (core::trim(request).empty()) return kk::fail("notes", "an empty request");
-    if (!scope.empty() && s->find(scope) == nullptr) return kk::fail("notes", "no note or topic " + scope);
+    const auto about = core::scope_blocks(scope);
+    for (const auto& id : about) {
+      if (s->find(id) == nullptr) return kk::fail("notes", "no note or topic " + id);
+    }
     AgentSpec spec;
     spec.role = Role::Worker;
     spec.role_name = "notes";
-    spec.block = scope;
-    spec.tier = tier_for("notes", "medium", scope);
+    spec.block = about.empty() ? std::string() : about.front();
+    spec.tier = tier_for("notes", "medium", spec.block);
     spec.system_text = prompt("notes", {});
     spec.context_text = notes_overview(*s, "");
     std::string task = "Request of the human: " + std::string(core::trim(request)) + "\n";
-    if (const auto* b = scope.empty() ? nullptr : s->find(scope)) {
+    if (about.size() > 1) task += "The human selected these notes and topics: change only them and the notes inside them.\n";
+    for (const auto& id : about) {
+      const auto* b = s->find(id);
       task += fmt::format("The request is about the {} {} \"{}\"{}.\n", b->kind == core::BlockKind::Group ? "topic" : "note", b->id,
                           b->purpose.value, b->kind == core::BlockKind::Group ? "" : " (read_note shows its text)");
     }
@@ -1771,14 +1841,6 @@ kk::Result<std::string> Engine::ask(const std::string& block, const std::string&
 // --- 13.1 -----------------------------------------------------------------------------------
 
 namespace {
-std::set<std::string> frozen_set(const fs::path& root) {
-  std::set<std::string> out;
-  auto st = index::StateStore(root).load();
-  if (st) {
-    for (const auto& [k, _] : st->frozen_api) out.insert(k);
-  }
-  return out;
-}
 
 std::string issues_text(const std::vector<core::Issue>& issues) {
   std::string out;
@@ -2463,50 +2525,81 @@ kk::Result<std::string> Engine::implement(const std::string& target) {
 // --- tickets (13.2, 13.3) --------------------------------------------------------------------
 
 namespace {
-// The scope of a new ticket: a known block; "" / "root" = the whole project.
-kk::Result<std::string> checked_scope(index::Index& idx, const std::string& scope) {
-  if (scope.empty() || scope == "root") return std::string();
-  if (idx.snapshot().block(scope) == nullptr) return kk::fail("ticket", "unknown block " + scope + " (the scope of the request)");
-  return scope;
+kk::VoidResult checked_agent(const std::string& agent) {
+  if (agent.empty() || core::is_ticket_agent(agent)) return {};
+  return kk::fail("ticket", "no agent " + agent + " to name for a request: worker, tester or architect");
+}
+
+// The blocks the human selected and the links between them: what the orchestrator decides over.
+std::string selection_text(const core::Schema& s, const std::vector<std::string>& blocks) {
+  std::string out = "\n--- the blocks the human selected\n";
+  for (const auto& id : blocks) {
+    const auto* b = s.find(id);
+    if (b != nullptr) out += fmt::format("{} ({}): {}\n", id, b->kind ? core::to_string(*b->kind) : "block", b->purpose.value);
+  }
+  std::set<std::string> links;
+  auto owner = [&](const std::string& id) -> std::string {
+    for (const auto& b : blocks) {
+      if (core::Schema::is_under(b, id)) return b;
+    }
+    return {};
+  };
+  for (const auto& l : s.links()) {
+    auto from = owner(l.src_block), to = owner(l.dst_block);
+    if (!from.empty() && !to.empty() && from != to) links.insert(from + " -> " + to);
+  }
+  if (!links.empty()) out += "links between them: " + core::join(std::vector<std::string>(links.begin(), links.end()), ", ") + "\n";
+  return out;
 }
 }  // namespace
 
 kk::Result<std::string> Engine::notes(const std::string& request, const std::string& scope) { return impl_->notes(request, scope); }
 
-kk::Result<std::string> Engine::task(const std::string& description, const std::string& scope) {
+kk::Result<std::string> Engine::task(const std::string& description, const std::string& scope, const std::string& agent) {
   // A notes project has no tickets of code: its requests go to the notes assistant (docs/adr/0039).
   if (auto s = impl_->schema(); s && core::is_notes_project(s->project)) return impl_->notes(description, scope);
-  auto sc = checked_scope(*impl_->idx, scope);
+  auto s = impl_->schema();
+  if (!s) return std::unexpected(s.error());
+  auto sc = core::checked_scope(scope, *s);
   if (!sc) return std::unexpected(sc.error());
-  auto t = impl_->tickets.create(core::TicketKind::Feature, "human", description, {}, *sc);
+  if (auto a = checked_agent(agent); !a) return std::unexpected(a.error());
+  auto t = impl_->tickets.create(core::TicketKind::Feature, "human", description, {}, *sc, agent);
   if (!t) return std::unexpected(t.error());
   impl_->say("created " + t->id);
   return run_ticket(t->id);
 }
 
 kk::Result<std::string> Engine::debug(const std::string& symptom, const std::vector<std::string>& facts,
-                                      const std::string& origin, const std::string& scope) {
+                                      const std::string& origin, const std::string& scope, const std::string& agent) {
   if (auto s = impl_->schema(); s && core::is_notes_project(s->project)) {
     return kk::fail("notes", "notes have no code to debug: write a request to the notes assistant (karkas notes \"...\")");
   }
-  auto sc = checked_scope(*impl_->idx, scope);
+  auto s = impl_->schema();
+  if (!s) return std::unexpected(s.error());
+  auto sc = core::checked_scope(scope, *s);
   if (!sc) return std::unexpected(sc.error());
-  auto t = impl_->tickets.create(core::TicketKind::Bug, origin, symptom, facts, *sc);
+  if (auto a = checked_agent(agent); !a) return std::unexpected(a.error());
+  auto t = impl_->tickets.create(core::TicketKind::Bug, origin, symptom, facts, *sc, agent);
   if (!t) return std::unexpected(t.error());
   impl_->say("created " + t->id);
   return run_ticket(t->id);
 }
 
-kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, const std::string& note) {
+kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, const std::string& note, const std::string& named) {
   auto& m = *impl_;
+  if (auto a = checked_agent(named); !a) return std::unexpected(a.error());
   auto lock = m.tickets.lock(id, "karkas run_ticket");
   if (!lock) return std::unexpected(lock.error());
   // The human's message about the ticket (the chat in ticket mode): a fact every agent sees, and
   // a reason to run again whatever the last run ended with.
   if (!core::trim(note).empty()) {
     if (auto r = m.tickets.add_human_fact(id, note); !r) return std::unexpected(r.error());
+    // Each message names its agent or none; a run without a message (after a stop, an approval) keeps it.
+    if (auto r = m.tickets.set_agent(id, named); !r) return std::unexpected(r.error());
     force = true;
     m.say(id + ": the human's message added as a fact");
+  } else if (!named.empty()) {
+    if (auto r = m.tickets.set_agent(id, named); !r) return std::unexpected(r.error());
   }
   auto t = m.tickets.load(id);
   if (!t) return std::unexpected(t.error());
@@ -2532,11 +2625,48 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
     if (auto why = m.blocked_reason(*t); !why.empty()) return kk::fail("ticket", why);
   }
   bool bug = t->kind_enum() == core::TicketKind::Bug;
-  // The block the human limited the ticket to (docs/adr/0034): the descent stays inside it.
-  const std::string limit = t->scope.set ? t->scope.value : std::string();
-  if (!limit.empty() && s0->find(limit) == nullptr) {
-    return kk::fail("ticket", fmt::format("{}: its scope {} is not a block any more (edit the ticket's scope line)", id, limit));
+  // The blocks the human limited the ticket to (docs/adr/0034, 0072): the descent stays inside them.
+  const std::vector<std::string> limit = t->scope.set ? core::scope_blocks(t->scope.value) : std::vector<std::string>{};
+  const std::string limit_text = core::join(limit, ", ");
+  for (const auto& b : limit) {
+    if (s0->find(b) == nullptr) {
+      return kk::fail("ticket", fmt::format("{}: its scope {} is not a block any more (edit the ticket's scope line)", id, b));
+    }
   }
+  // A change of cards outside them is refused: the blocks of a diff that lie outside ("" when none).
+  auto outside_limit = [&limit](const std::string& diff) -> std::string {
+    std::vector<std::string> out;
+    for (const auto& line : core::split(diff, '\n')) {
+      auto at = line.find("@block ");
+      if (limit.empty() || at == std::string::npos) continue;
+      auto words = core::split_ws(std::string_view(line).substr(at + 7));
+      if (!words.empty() && !core::in_scope(limit, words.front()) && std::find(out.begin(), out.end(), words.front()) == out.end()) {
+        out.push_back(words.front());
+      }
+    }
+    return core::join(out, ", ");
+  };
+  // The agent the human named (docs/adr/0072): the orchestrator picks the block, the agent takes the request there.
+  const std::string agent = t->agent.set ? t->agent.value : std::string();
+  auto unfit = [&m, &agent, this](const std::string& block) -> std::string {
+    auto s = m.schema();
+    const auto* b = s ? s->find(block) : nullptr;
+    if (b == nullptr) return {};
+    const bool group = b->kind == core::BlockKind::Group;
+    if (agent == "worker" && group) return fmt::format("the human asked for the worker: {} is a group, name a block with code inside it", block);
+    if (agent == "architect" && (b->external() || b->kind == core::BlockKind::Entry)) {
+      return fmt::format("the human asked for the architect: {} is {}, its card is changed with propose_change", block,
+                         b->external() ? "imported" : "the entry block");
+    }
+    if (agent == "tester" && b->kind == core::BlockKind::Entry && !b->external()) {
+      return fmt::format("the human asked for the tester: the entry block {} has no contract tests, name a leaf or a group", block);
+    }
+    if (agent == "tester" && b->external() && (group || cfg_.test_dir.empty())) {
+      return fmt::format("the human asked for the tester: {} is imported, {}", block,
+                         group ? "name a block with code inside it" : "and [test] dir of karkas.toml names no folder for its tests");
+    }
+    return {};
+  };
   m.set_status(id, core::TicketStatus::Descending);
   std::string current = "root";
   std::string difficulty;
@@ -2671,6 +2801,9 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
     if (!cfg_.auto_approve) return {};
     return [&, block](const std::string& reason, const std::string& diff) -> kk::Result<std::string> {
       if (auto_approved >= 3) return kk::fail("auto", "three changes were approved automatically in this run already");
+      if (auto out = outside_limit(diff); !out.empty()) {
+        return kk::fail("scope", fmt::format("the human limited this ticket to {}: the cards of {} may not change", limit_text, out));
+      }
       auto c = propose_change(root_, "worker " + id, shorten(reason.empty() ? "contract change requested by the worker" : reason, 200), diff);
       if (!c) return std::unexpected(c.error());
       auto a = approve(c->id);
@@ -2767,7 +2900,8 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
   // After a finished leaf of a feature: the next block of the plan, the end of the plan, or the
   // orchestrator. Returns the finished ticket when the plan closes it.
   auto after_done = [&]() -> std::optional<std::string> {
-    if (!planned) {
+    // The named agent did the request: its ticket is over without one more decision (docs/adr/0072).
+    if (!planned && agent.empty()) {
       current = "root";
       return std::nullopt;
     }
@@ -2782,9 +2916,10 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       current = "root";
       return std::nullopt;
     }
-    m.trail(id, level_entry(0, "orchestrator", {{"at", "root"}, {"outcome", "closed"}, {"why", "the planned blocks are done"}}));
+    const std::string why = agent.empty() ? std::string("the planned blocks are done") : "the " + agent + " did the request";
+    m.trail(id, level_entry(0, "orchestrator", {{"at", "root"}, {"outcome", "closed"}, {"why", why}}));
     return finish(core::TicketStatus::Closed,
-                  {{"status", "done", {}, 0}, {"note", "the planned blocks are done: " + core::join(done_blocks, ", "), {}, 0}});
+                  {{"status", "done", {}, 0}, {"note", why + ": " + core::join(done_blocks, ", "), {}, 0}});
   };
   // A plan that waited for a human's approval goes on after it (the orchestrator is not asked again).
   auto plan_file = m.root / ".karkas" / "tickets" / (id + ".plan.json");
@@ -2805,12 +2940,13 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
   }
   // A scoped ticket's first run starts at its block: no orchestrator decision is needed to pick it
   // (deterministic first, 0.2); later runs and anything that comes back up go to the orchestrator,
-  // which may pick only inside the scope.
-  if (!limit.empty() && !planned &&
+  // which may pick only inside the scope. Several blocks, or an agent the human named, are the orchestrator's
+  // to place first (docs/adr/0072).
+  if (limit.size() == 1 && agent.empty() && !planned &&
       std::none_of(t->trail.begin(), t->trail.end(), [](const core::TrailEntry& e) { return e.type == core::TrailEntry::Type::Level; })) {
-    m.trail(id, level_entry(0, "human", {{"at", "root"}, {"pick", limit}, {"why", "the human limited the request to this block"}}));
-    m.say(fmt::format("{}: scoped to {}", id, limit));
-    current = limit;
+    m.trail(id, level_entry(0, "human", {{"at", "root"}, {"pick", limit.front()}, {"why", "the human limited the request to this block"}}));
+    m.say(fmt::format("{}: scoped to {}", id, limit_text));
+    current = limit.front();
   }
   std::set<std::string> stale_project_tests_checked;
   for (int guard = 0; guard < 30; ++guard) {
@@ -2819,13 +2955,86 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
     if (!s) return std::unexpected(s.error());
     auto ticket = m.tickets.load(id);
     if (!ticket) return std::unexpected(ticket.error());
-    if (!limit.empty() && current != "root" && !core::Schema::is_under(limit, current)) {
+    if (current != "root" && !core::in_scope(limit, current)) {
       // Going up past the scope (not_here twice on its level): the orchestrator decides, inside the scope.
-      m.note(id, fmt::format("{} is outside the scope {} the human gave: back to the orchestrator", current, limit));
+      m.note(id, fmt::format("{} is outside the scope {} the human gave: back to the orchestrator", current, limit_text));
       current = "root";
     }
     const core::Block* b = current == "root" ? nullptr : s->find(current);
     if (current != "root" && b == nullptr) return kk::fail("ticket", "unknown block " + current);
+
+    if (b != nullptr && (agent == "tester" || agent == "architect")) {
+      // The agent the human named takes the request at the block the orchestrator picked (docs/adr/0072).
+      m.set_status(id, core::TicketStatus::Fixing);
+      const bool group = b->kind == core::BlockKind::Group;
+      m.say(fmt::format("{}: the {} of {} takes the request", id, agent, current));
+      LeafOutcome lo;
+      if (agent == "architect") {
+        lo = m.run_architect(current, id);
+      } else {
+        const std::string job =
+            "The human gave the request of the ticket to you, the tester of this block. Write or correct the tests it asks for; keep "
+            "every other test and never weaken what one checks. Run test() and report done when the tests pass. When a test is right "
+            "and fails because the code breaks what it checks, keep the test and report done with the failure in cause: you do not "
+            "change code.";
+        lo = b->external() ? m.run_behavior_tester(current, id, fmt::format("Ticket {}: {}\n{}", id, ticket->task.set ? ticket->task.value : ticket->symptom.value, job))
+                           : m.run_tester(current, id, group, job);
+      }
+      total += lo.tokens;
+      cost += lo.cost;
+      if (lo.status == "cancelled") return stopped(agent, current);
+      m.trail(id, level_entry(core::trail_level(current), agent,
+                              {{"at", current}, {"model", lo.tier}, {"attempt", "1"}, {"outcome", lo.status}}));
+      m.reindex();
+      if (!lo.proposal.empty()) {
+        // The architect met a frozen api/: its change goes the way of every other one.
+        const auto diff = core::join(lo.proposal, "\n");
+        auto out = outside_limit(diff);
+        auto c = out.empty() ? propose_change(root_, "architect " + id, shorten(lo.cause.empty() ? "asked by the architect" : lo.cause, 200), diff)
+                             : kk::Result<core::Change>(kk::fail("scope", fmt::format("the cards of {} are outside the scope {} the human gave", out, limit_text)));
+        if (c && auto_approve(c->id)) continue;
+        return finish(core::TicketStatus::Escalated,
+                      {{"status", c ? "waiting" : "escalated", {}, 0},
+                       {"cause", lo.cause, {}, 0},
+                       {"note", c ? c->id + " needs human approval (karkas approve " + c->id + ")" : "the architect's change is not applicable: " + c.error().message, {}, 0}});
+      }
+      const std::string what = shorten(lo.fix.empty() ? lo.cause : lo.fix, 300);
+      bool good = lo.status == "done" || lo.status == "fixed";
+      std::string verify, next;
+      if (agent == "architect") {
+        auto now = m.schema();
+        auto issues = now ? core::check_schema(*now) : std::vector<core::Issue>{};
+        good = good && now && !core::has_errors(issues);
+        verify = !now ? now.error().message : core::has_errors(issues) ? shorten(issues_text(issues), 300) : "the schema has no errors";
+        next = good ? "review the cards and api/, then karkas approve api " + current : "correct the cards, then karkas approve api " + current;
+      } else {
+        auto tr = m.tests->build_and_test({current});
+        verify = tr ? shorten(tr->text, 300) : tr.error().message;
+        if (good && !(tr && tr->ok)) {
+          good = false;
+          next = "the new tests fail: give the ticket to the worker when the code is wrong (karkas ticket run " + id +
+                 " --agent worker --note \"...\"), or correct the test";
+        }
+      }
+      if (good) {
+        done_lines.push_back({"fix", current + ": " + what, {}, 0});
+        if (!lo.files.empty()) done_lines.push_back({"files", current + ": " + lo.files, {}, 0});
+        done_lines.push_back({"verify", current + ": " + verify, {}, 0});
+        if (!next.empty()) done_lines.push_back({"note", next, {}, 0});
+        done_blocks.push_back(current);
+        answered[current] = "done: " + shorten(what, 160);
+        answer_fact(current, lo.status, what);
+        if (auto fin = after_done()) return *fin;
+        continue;
+      }
+      std::vector<core::ResultLine> lines = {{"status", "escalated", {}, 0}};
+      if (!lo.cause.empty()) lines.push_back({"cause", lo.cause, {}, 0});
+      if (!lo.fix.empty()) lines.push_back({"fix", lo.fix, {}, 0});
+      if (!lo.files.empty()) lines.push_back({"files", lo.files, {}, 0});
+      lines.push_back({"verify", verify, {}, 0});
+      lines.push_back({"note", next.empty() ? fmt::format("the {} of {} did not finish the request", agent, current) : next, {}, 0});
+      return finish(core::TicketStatus::Escalated, lines);
+    }
 
     if (current == "root" || b->kind == core::BlockKind::Group) {
       bool orch = current == "root";
@@ -2965,9 +3174,21 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
         }
       }
       if (orch && !limit.empty()) {
-        decide += fmt::format("\nThe human limited this ticket to {} and the blocks inside it: dispatch only those (a change may add "
-                              "blocks inside {}); escalate when the request needs a block outside it.",
-                              limit, limit);
+        if (root_visits == 1 && done_blocks.empty()) likely = selection_text(*s, limit);
+        decide += fmt::format("\nThe human limited this ticket to {} and the blocks inside: dispatch only those, and a change may touch "
+                              "only their cards (and add blocks inside them); escalate when the request needs a block outside, and name it.",
+                              limit_text);
+      }
+      if (orch && !agent.empty()) {
+        decide += agent == "worker"
+                      ? "\nThe human asked for the worker by name: dispatch the block with code (never a group) whose worker takes the request."
+                  : agent == "tester"
+                      ? "\nThe human asked for the tester by name: dispatch the leaf whose tests the request is about (a group for the "
+                        "integration tests of its blocks). Its tester takes the request and changes tests only."
+                      : "\nThe human asked for the architect by name: dispatch the group (or the leaf) whose design the request is about. "
+                        "Its architect changes the cards and the api/ inside it and writes no code.";
+        decide += fmt::format(" Put into why what the request means there{}. The ticket ends when the {} is done.",
+                              bug ? "" : "; more blocks go into next", agent);
       }
       spec.task_text = core::path_view(*ticket, current) + likely + decide;
       spec.max_steps = orch ? cfg_.max_steps_orchestrator : cfg_.max_steps_navigator;
@@ -2975,7 +3196,18 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       spec.timeout = std::chrono::seconds(cfg_.run_timeout_s);
       auto cbs = m.callbacks(id, &answered);
       cbs.plans = orch && !bug;
-      if (orch) cbs.limit = limit;
+      cbs.limit = limit;
+      if (orch && !agent.empty()) cbs.unfit = unfit;
+      if (orch && !limit.empty()) {
+        cbs.check_change = [&, base = cbs.check_change](const std::string& diff) -> std::string {
+          if (auto out = outside_limit(diff); !out.empty()) {
+            return fmt::format("the human limited this ticket to {}, the cards of {} are outside; do it inside, or escalate and name what "
+                               "must change there",
+                               limit_text, out);
+          }
+          return base ? base(diff) : std::string();
+        };
+      }
       cbs.analyzer = m.analyzer;
       SchemaToolHost host(*m.idx, spec.role, current, std::move(cbs));
       auto res = m.runner().run(spec, host);
@@ -3624,14 +3856,14 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       current = "root";
       continue;
     }
-    if ((lo.status == "not_here" || lo.status == "needs_info") && (planned || !plan.empty())) {
+    if ((lo.status == "not_here" || lo.status == "needs_info") && (planned || !plan.empty() || !agent.empty())) {
       // A block of the orchestrator's plan: its answer goes back to the orchestrator, who planned the feature with
       // the whole ticket in view, not up the tree to a navigator that sees one group (Endless Sky round 3: the
       // needs_info of flight.engine went up to flight, down to flight.combat.ship_event, whose worker did nothing;
       // bugs.txt 13, docs/adr/0031). The plan's remaining blocks are in its next decision.
       answer_fact(current, lo.status, lo.cause);
       answered[current] = lo.status + ": " + shorten(lo.cause, 160);
-      m.note(id, fmt::format("{} of the plan answered {}: back to the orchestrator", current, lo.status));
+      m.note(id, fmt::format("{}{} answered {}: back to the orchestrator", current, agent.empty() ? " of the plan" : "", lo.status));
       current = "root";
       continue;
     }
@@ -3647,7 +3879,9 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
     if (lo.status == "needs_contract_change") {
       // Only a KSL card diff that passes the same checks as propose_change becomes a @change.
       std::string rejected = lo.proposal_error;
-      if (!lo.proposal.empty()) {
+      if (auto out = outside_limit(core::join(lo.proposal, "\n")); !out.empty()) {
+        rejected = fmt::format("the cards of {} are outside the scope {} the human gave", out, limit_text);
+      } else if (!lo.proposal.empty()) {
         auto reason = shorten(lo.cause.empty() ? "contract change requested by the worker" : lo.cause, 200);
         auto c = propose_change(root_, "worker " + id, reason, core::join(lo.proposal, "\n"));
         if (c && auto_approve(c->id)) {

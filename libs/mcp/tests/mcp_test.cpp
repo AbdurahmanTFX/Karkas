@@ -280,12 +280,12 @@ TEST_CASE("mcp: a request limited to a block, a message about a ticket, the prot
   mcp::ServerOptions o;
   std::string got;
   o.start_ticket = [&](const std::string& kind, const std::string& text, const std::vector<std::string>& facts,
-                       const std::string& block) -> kk::Result<std::string> {
-    got = kind + "|" + text + "|" + std::to_string(facts.size()) + "|" + block;
+                       const std::string& block, const std::string& agent) -> kk::Result<std::string> {
+    got = kind + "|" + text + "|" + std::to_string(facts.size()) + "|" + block + "|" + agent;
     return std::string("created T-0002");
   };
-  o.run_ticket = [&](const std::string& id, bool force, const std::string& note) -> kk::Result<std::string> {
-    got = id + "|" + (force ? "force" : "") + "|" + note;
+  o.run_ticket = [&](const std::string& id, bool force, const std::string& note, const std::string& agent) -> kk::Result<std::string> {
+    got = id + "|" + (force ? "force" : "") + "|" + note + "|" + agent;
     return std::string("runs again");
   };
   o.prototype = [&](const std::string& action, const std::string& sketch) -> kk::Result<std::string> {
@@ -305,11 +305,13 @@ TEST_CASE("mcp: a request limited to a block, a message about a ticket, the prot
     return json::parse(*server.handle(req.dump()))["result"];
   };
   CHECK(call("kk_task", {{"text", "add reset"}, {"block", "stream.ring"}})["isError"] == false);
-  CHECK(got == "feature|add reset|0|stream.ring");
+  CHECK(got == "feature|add reset|0|stream.ring|");
+  CHECK(call("kk_task", {{"text", "cover the overrun"}, {"block", "stream.ring, dsp"}, {"agent", "tester"}})["isError"] == false);
+  CHECK(got == "feature|cover the overrun|0|stream.ring, dsp|tester");
   CHECK(call("kk_debug", {{"text", "drops"}, {"facts", {"fill=0"}}})["isError"] == false);
-  CHECK(got == "bug|drops|1|");
+  CHECK(got == "bug|drops|1||");
   CHECK(call("kk_ticket_run", {{"id", "T-0001"}, {"note", "also on seek"}})["isError"] == false);
-  CHECK(got == "T-0001||also on seek");
+  CHECK(got == "T-0001||also on seek|");
   auto set = call("kk_prototype", {{"action", "set"}, {"idea", "player"}, {"blocks", {{{"name", "io"}}}}});
   CHECK(set["isError"] == false);
   auto sent = json::parse(got.substr(got.find('|') + 1));

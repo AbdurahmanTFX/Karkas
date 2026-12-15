@@ -242,6 +242,13 @@ TEST_CASE("prototype: where a sketch goes — design, expand, a task, or only wh
   CHECK(p.args[2] == "dsp");
   CHECK(core::contains(p.args[3], "dsp.echo"));
   CHECK(p.sent == "task");
+  // A dependency drawn from a block outside the group: that block's card may change too (ADR 0072).
+  g.links = {{"app", "dsp.echo"}};
+  p = agents::plan_prototype_send(g, shape, true);
+  REQUIRE(p.args.size() == 6);
+  CHECK(p.args[3] == "--block");
+  CHECK(p.args[4] == "app");
+  g.links.clear();
   // Not a group / gone.
   g.scope = "app";
   CHECK(core::contains(agents::plan_prototype_send(g, shape, true).error, "not a group"));

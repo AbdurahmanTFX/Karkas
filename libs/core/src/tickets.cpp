@@ -43,7 +43,7 @@ Result<std::string> TicketStore::next_id() const {
 }
 
 Result<Ticket> TicketStore::create(TicketKind kind, std::string_view origin, std::string_view text,
-                                   const std::vector<std::string>& facts, std::string_view scope) {
+                                   const std::vector<std::string>& facts, std::string_view scope, std::string_view agent) {
   std::error_code ec;
   fs::create_directories(dir(), ec);
   // Retry on races: O_EXCL creation of the file reserves the id.
@@ -56,6 +56,7 @@ Result<Ticket> TicketStore::create(TicketKind kind, std::string_view origin, std
     t.origin = Scalar{std::string(origin), {}, 0, 0, true};
     t.status = Scalar{"open", {}, 0, 0, true};
     if (!scope.empty() && scope != "root") t.scope = Scalar{std::string(scope), {}, 0, 0, true};
+    if (!agent.empty()) t.agent = Scalar{std::string(agent), {}, 0, 0, true};
     if (kind == TicketKind::Bug) {
       t.symptom = Scalar{std::string(text), {}, 0, 0, true};
     } else {
@@ -178,11 +179,46 @@ VoidResult TicketStore::append_line(std::string_view id, std::string_view line) 
   return append(id, parsed->trail.front());
 }
 
+std::vector<std::string> scope_blocks(std::string_view scope) {
+  std::vector<std::string> out;
+  for (const auto& part : split(scope, ',')) {
+    if (auto id = std::string(trim(part)); !id.empty() && id != "root") out.push_back(std::move(id));
+  }
+  return out;
+}
+
+bool in_scope(const std::vector<std::string>& blocks, std::string_view block) {
+  return blocks.empty() || std::any_of(blocks.begin(), blocks.end(), [&](const std::string& b) { return Schema::is_under(b, block); });
+}
+
+Result<std::string> checked_scope(std::string_view scope, const Schema& schema) {
+  const auto given = scope_blocks(scope);
+  std::vector<std::string> out;
+  for (const auto& id : given) {
+    if (schema.find(id) == nullptr) return fail("ticket", "unknown block " + id + " (the scope of the request)");
+    const bool inside = std::any_of(given.begin(), given.end(), [&](const std::string& o) { return o != id && Schema::is_under(o, id); });
+    if (!inside && std::find(out.begin(), out.end(), id) == out.end()) out.push_back(id);
+  }
+  return join(out, ", ");
+}
+
+bool is_ticket_agent(std::string_view agent) { return agent == "worker" || agent == "tester" || agent == "architect"; }
+
 VoidResult TicketStore::set_status(std::string_view id, TicketStatus status) const {
   auto t = load(id);
   if (!t) return std::unexpected(t.error());
   t->status.value = std::string(to_string(status));
   t->status.set = true;
+  return save(*t);
+}
+
+VoidResult TicketStore::set_agent(std::string_view id, std::string_view agent) const {
+  auto t = load(id);
+  if (!t) return std::unexpected(t.error());
+  if (!agent.empty() && !is_ticket_agent(agent)) return fail("ticket", fmt::format("no agent {}: worker, tester or architect", agent));
+  if (t->agent.value == agent) return {};
+  t->agent.value = std::string(agent);
+  t->agent.set = !agent.empty();
   return save(*t);
 }
 
@@ -467,6 +503,12 @@ std::string path_view(const Ticket& t, std::string_view at, std::size_t token_bu
     if (t.symptom.set) out += format_line("symptom", format_free_text(t.symptom.value)) + "\n";
     if (t.task.set) out += format_line("task", format_free_text(t.task.value)) + "\n";
     for (const auto& f : t.facts) out += format_line("fact", format_free_text(f.text)) + "\n";
+    if (t.scope.set) {
+      // Every agent of the ticket knows its bounds (docs/adr/0072).
+      out += format_line("scope", t.scope.value) + "\n";
+      out += format_line("note", "the human limited this ticket to the blocks of scope and those inside them: no other block may change; "
+                                 "name in your report what the request needs outside them") + "\n";
+    }
     if (!entries.empty() || folded > 0) {
       out += "--- trail\n";
       for (const auto& e : entries) out += format_trail_entry(e) + "\n";
@@ -612,15 +654,16 @@ namespace {
 
 bool closed(const Ticket& t) { return t.status.value == "closed"; }
 
-// The block a ticket works in: its scope, else the block it is about; "" = anywhere (conflicts with all).
-std::string ticket_area(const Ticket& t, const Schema* schema) {
-  if (!t.scope.value.empty()) return t.scope.value;
-  return schema != nullptr ? ticket_block(t, *schema) : std::string();
+// The blocks a ticket works in: its scope, else the block it is about; none = anywhere (conflicts with all).
+std::vector<std::string> ticket_area(const Ticket& t, const Schema* schema) {
+  if (!t.scope.value.empty()) return scope_blocks(t.scope.value);
+  auto b = schema != nullptr ? ticket_block(t, *schema) : std::string();
+  return b.empty() ? std::vector<std::string>{} : std::vector<std::string>{b};
 }
 
-bool overlap(const std::string& a, const std::string& b) {
-  if (a.empty() || b.empty()) return true;
-  return a == b || Schema::is_under(a, b) || Schema::is_under(b, a);
+bool overlap(const std::vector<std::string>& a, const std::vector<std::string>& b) {
+  return std::any_of(a.begin(), a.end(), [&](const std::string& x) { return in_scope(b, x); }) ||
+         std::any_of(b.begin(), b.end(), [&](const std::string& x) { return in_scope(a, x); }) || a.empty() || b.empty();
 }
 
 }  // namespace
@@ -700,7 +743,7 @@ TicketGraph ticket_graph(const std::vector<Ticket>& tickets, const Schema* schem
     std::reverse(g.critical.begin(), g.critical.end());
   }
   // Ready tickets that touch no common block go in one batch (greedy, in id order).
-  std::vector<std::vector<std::pair<std::string, std::string>>> batches;  // (ticket, area)
+  std::vector<std::vector<std::pair<std::string, std::vector<std::string>>>> batches;  // (ticket, area)
   for (const auto& id : g.ready) {
     const auto area = ticket_area(*by_id[id], schema);
     bool placed = false;

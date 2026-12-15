@@ -36,6 +36,12 @@ struct Tool {
 };
 
 json str_prop(const char* desc) { return json{{"type", "string"}, {"description", desc}}; }
+// The agent the user named for a request (docs/adr/0072).
+json agent_prop() {
+  return json{{"type", "string"},
+              {"enum", {"worker", "tester", "architect"}},
+              {"description", "only when the user named one: the orchestrator picks the block, this agent takes the request there"}};
+}
 
 std::string template_text(std::string_view path) { return std::string(templates::get(path).value_or("")); }
 
@@ -196,7 +202,8 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                   {"properties",
                    {{"text", str_prop("what to do, in the user's words")},
                     {"block", str_prop("only inside this block and its subtree (the user chose it): the descent starts there; "
-                                       "empty = the whole project, the orchestrator decides")}}},
+                                       "several blocks: a comma list; empty = the whole project, the orchestrator decides")},
+                    {"agent", agent_prop()}}},
                   {"required", {"text"}}}});
     t.push_back({"kk_debug",
                  "Give a bug to Karkas's agents, exactly like `karkas debug`: a bug ticket goes down the schema to the block "
@@ -205,7 +212,8 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                   {"properties",
                    {{"text", str_prop("the symptom")},
                     {"facts", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "facts you already have"}}},
-                    {"block", str_prop("only inside this block and its subtree (the user chose it); empty = the whole project")}}},
+                    {"block", str_prop("only inside this block and its subtree, or a comma list (the user chose it); empty = the whole project")},
+                    {"agent", agent_prop()}}},
                   {"required", {"text"}}}});
   }
   if (o.run_ticket) {
@@ -216,6 +224,7 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                   {"properties",
                    {{"id", str_prop("ticket id, e.g. T-0012")},
                     {"note", str_prop("the user's message about the ticket (what to add or correct)")},
+                    {"agent", agent_prop()},
                     {"force", {{"type", "boolean"}, {"description", "run even if nothing changed since its last result"}}}}},
                   {"required", {"id"}}}});
   }
@@ -419,9 +428,9 @@ std::optional<std::string> Server::handle(std::string_view line) {
               if (f.is_string()) facts.push_back(f.get<std::string>());
             }
           }
-          return result(opts_.start_ticket(name == "kk_task" ? "feature" : "bug", sarg(args, "text"), facts, sarg(args, "block")));
+          return result(opts_.start_ticket(name == "kk_task" ? "feature" : "bug", sarg(args, "text"), facts, sarg(args, "block"), sarg(args, "agent")));
         }
-        if (name == "kk_ticket_run") return result(opts_.run_ticket(sarg(args, "id"), args.value("force", false), sarg(args, "note")));
+        if (name == "kk_ticket_run") return result(opts_.run_ticket(sarg(args, "id"), args.value("force", false), sarg(args, "note"), sarg(args, "agent")));
         if (name == "kk_prototype") {
           json sketch = args.is_object() ? args : json::object();
           sketch.erase("action");

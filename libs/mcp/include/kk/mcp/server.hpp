@@ -48,12 +48,13 @@ struct ServerOptions {
   std::function<std::string(const std::string& block)> pins;
   // Agents of the program, started and served from the client (docs/adr/0024).
   // kk_task / kk_debug: a ticket for the same agents as `karkas task` / `karkas debug`; kind
-  // "feature" or "bug"; block: limited to that block and its subtree ("" = the whole project,
-  // docs/adr/0034). kk_ticket_run: run (or continue) a ticket; note: the user's message about it.
+  // "feature" or "bug"; block: limited to that block, or several separated by commas, with what is inside
+  // ("" = the whole project, docs/adr/0034); agent: worker | tester | architect, the one the user named
+  // (docs/adr/0072). kk_ticket_run: run (or continue) a ticket; note: the user's message about it.
   std::function<kk::Result<std::string>(const std::string& kind, const std::string& text, const std::vector<std::string>& facts,
-                                        const std::string& block)>
+                                        const std::string& block, const std::string& agent)>
       start_ticket;
-  std::function<kk::Result<std::string>(const std::string& id, bool force, const std::string& note)> run_ticket;
+  std::function<kk::Result<std::string>(const std::string& id, bool force, const std::string& note, const std::string& agent)> run_ticket;
   // kk_prototype (docs/adr/0035): action "view" | "set" | "send"; for "set" the sketch as JSON
   // {level, idea, blocks: [{name, purpose, kind}], dependencies: [{from, to, note}]}.
   std::function<kk::Result<std::string>(const std::string& action, const std::string& sketch_json)> prototype;
