@@ -15,6 +15,7 @@
 #include <tuple>
 
 #include "anim.hpp"
+#include "brand.hpp"
 #include "i18n.hpp"
 #include "icons.hpp"
 #include "kk/agents/edit.hpp"
@@ -87,16 +88,21 @@ bool Ui::draw(const std::shared_ptr<const Model>& mp, bool first_frame) {
   if (settings_.show_status) draw_status_bar(m);
   if (settings_.show_activity) draw_activity_bar(m);
   dock_space();
+  if (m != nullptr) loading_since_ = -1;
   if (m == nullptr) {
     if (begin_editor_window()) {
-      ImGui::SetCursorScreenPos(ImVec2(free_area_.min.x + 16, free_area_.min.y + 16));
-      ui::muted("%s", mp ? mp->message.c_str() : tr("indexing..."));
+      if (mp && !mp->message.empty()) {  // what went wrong, in words
+        ImGui::SetCursorScreenPos(ImVec2(free_area_.min.x + 16, free_area_.min.y + 16));
+        ui::muted("%s", mp->message.c_str());
+      } else {
+        draw_loading(free_area_);
+      }
     }
     ImGui::End();
     draw_side_bar(m);
     bool insp = settings_.show_inspector;
     if (insp) {
-      if (begin_tile(Tile::Inspector, tr("Inspector"), &insp, theme::kSideBg, ImVec2(10, 8))) ui::muted("%s", tr("indexing..."));
+      if (begin_tile(Tile::Inspector, tr("Inspector"), &insp, theme::kSideBg, ImVec2(12, 8)) && tile_alone() && tile_header(Tile::Inspector, tr("Inspector"))) insp = false;
       ImGui::End();
       if (!insp) {
         settings_.show_inspector = false;
@@ -444,6 +450,27 @@ bool Ui::begin_editor_window() {
   return open;
 }
 
+void Ui::draw_loading(const Area& area) {
+  const float fs = ImGui::GetFontSize();
+  const ImVec2 c((area.min.x + area.max.x) * 0.5f, (area.min.y + area.max.y) * 0.5f);
+  if (!anim::enabled()) {
+    const char* text = tr("indexing...");
+    const ImVec2 s = ImGui::CalcTextSize(text);
+    ImGui::SetCursorScreenPos(ImVec2(c.x - s.x * 0.5f, c.y - s.y * 0.5f));
+    ui::muted("%s", text);
+    return;
+  }
+  // A quarter of a turn, half a second of rest, the next quarter the same way. It comes up softly: a small
+  // project is there before it is seen.
+  if (loading_since_ < 0) loading_since_ = pulse_;
+  const double t = pulse_ - loading_since_;
+  const float size = std::min(fs * 7, std::min(area.w(), area.h()) * 0.5f);
+  if (size < fs) return;
+  const float alpha = std::clamp(static_cast<float>(t - 0.15) / 0.3f, 0.0f, 1.0f);
+  draw_cube(ImGui::GetWindowDrawList(), c, size, anim::steps(t, 0.7f, 0.5f), alpha);
+  anim::keep_moving();
+}
+
 void Ui::order_windows() {
   // Back to front: the schema, the dockspace with its tiles; floating tiles, the settings and
   // dialogs stay above them whichever was clicked last.
@@ -721,7 +748,7 @@ void Ui::draw_side_bar(const Model* m) {
     return;
   }
   if (m == nullptr) {
-    ui::muted("%s", tr("indexing..."));
+    // Empty until the project is read: the cube in the middle says it is on its way.
   } else if (side_ == SideView::Explorer) {
     side_explorer(*m);
   } else if (side_ == SideView::Search) {

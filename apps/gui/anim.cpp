@@ -82,6 +82,20 @@ void begin_frame(bool on) {
 
 bool running() { return g_running; }
 
+bool enabled() { return g_on; }
+
+void keep_moving() { g_running = g_running || g_on; }
+
+float steps(double t, float step_seconds, float rest_seconds) {
+  const double cycle = static_cast<double>(step_seconds) + static_cast<double>(rest_seconds);
+  if (t <= 0 || cycle <= 0) return 0;
+  const double done = std::floor(t / cycle);
+  const auto into = static_cast<float>(t - done * cycle) - rest_seconds;
+  const float x = std::clamp(into / std::max(0.01f, step_seconds), 0.0f, 1.0f);
+  // Only the place within a full turn matters: the number stays small however long the work takes.
+  return static_cast<float>(std::fmod(done, 4.0)) + x * x * x * (x * (x * 6.0f - 15.0f) + 10.0f);
+}
+
 float to(ImGuiID id, float target, float seconds) { return to(id, target, seconds, target); }
 
 float to(ImGuiID id, float target, float seconds, float from) {

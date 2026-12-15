@@ -23,6 +23,13 @@ float since_change(ImGuiID id, ImGuiID key, float seconds = 0.2f);
 // The eased course of a move: fast at the start, soft at the end.
 inline float ease_out(float t) { return 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t); }
 
+// Steps of something that goes on while there is work: a rest, one step, a rest... `t` in seconds since it
+// began; 2.5 = halfway through the third step. Soft at both ends of a step.
+[[nodiscard]] float steps(double t, float step_seconds, float rest_seconds);
+// What is drawn by the clock and not by a value above moves now: the next frame without waiting for an event.
+void keep_moving();
+[[nodiscard]] bool enabled();  // "Smooth animations" of the settings
+
 // After ImGui::Render(), before its data is drawn: windows that just appeared fade in (popups and dialogs
 // slide a little), popups that just closed fade out.
 void windows();

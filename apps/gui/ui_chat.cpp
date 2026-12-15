@@ -1042,10 +1042,7 @@ void Ui::live_step(const FeedRun& run, const FeedStep& s, std::size_t i) {
 }
 
 void Ui::chat_live(const Model* m) {
-  if (m == nullptr || !feed_) {
-    ui::muted("%s", tr("indexing..."));
-    return;
-  }
+  if (m == nullptr || !feed_) return;
   // The run to show: the chosen one, or (following) the newest active run.
   if (live_follow_ && !m->active.empty()) {
     const auto* newest = &m->active.front();

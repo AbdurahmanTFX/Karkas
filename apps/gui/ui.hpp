@@ -469,6 +469,8 @@ class Ui {
   std::map<std::string, std::pair<float, float>> placed_;  // node positions we set
   std::set<std::string> active_blocks_;
   double pulse_ = 0;
+  double loading_since_ = -1;  // no model of the project yet: the cube of the logo turns
+  void draw_loading(const Area& area);
   bool quit_ = false;
   std::function<void()> wake_;
   std::filesystem::path root_;  // the open project

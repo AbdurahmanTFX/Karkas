@@ -116,3 +116,21 @@ TEST_CASE("a popup fades in and out, its last picture is added and then gone") {
   CHECK(ImGui::GetDrawData()->CmdListsCount == lists);
   CHECK_FALSE(anim::running());
 }
+
+TEST_CASE("steps: a rest, a step, a rest, always the same way") {
+  const float turn = 0.7f, rest = 0.5f;
+  CHECK(anim::steps(0, turn, rest) == 0.0f);
+  CHECK(anim::steps(0.49, turn, rest) == 0.0f);
+  CHECK(anim::steps(0.5 + 0.35, turn, rest) == doctest::Approx(0.5f));
+  // Half a second at each quarter, and it never goes back.
+  CHECK(anim::steps(1.21, turn, rest) == doctest::Approx(1.0f));
+  CHECK(anim::steps(1.69, turn, rest) == doctest::Approx(1.0f));
+  float last = 0;
+  for (double t = 0; t < 4.79; t += 0.01) {
+    const float now = anim::steps(t, turn, rest);
+    CHECK(now >= last - 0.0001f);
+    last = now;
+  }
+  // A full turn later the same place again.
+  CHECK(anim::steps(4.8 + 0.85, turn, rest) == doctest::Approx(0.5f));
+}

@@ -8,4 +8,9 @@ namespace kk::gui {
 // below 0: none. `alpha` fades the whole logo.
 void draw_logo(ImDrawList* dl, ImVec2 c, float size, float work = -1.0f, float alpha = 1.0f);
 
+
+// The cube of the logo in space, turned by `quarters` of a full turn around its upright axis; at every whole
+// number it looks like the frame of the logo again. `size` px high, centered at `c`.
+void draw_cube(ImDrawList* dl, ImVec2 c, float size, float quarters, float alpha = 1.0f);
+
 }  // namespace kk::gui

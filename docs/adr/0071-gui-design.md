@@ -34,6 +34,9 @@ the start page, the main window, the chat) and asked for it, with smooth motion 
 - **Tools are icons**, what they do is in the tooltip, also while they are disabled. Words stay on decisions
   (Approve, Reject, Save), on the next step of an answer in the chat, in the settings and dialogs, and where the
   text is a value (a ticket, a block). Two tools side by side never share a look: Sketch is a pencil, Arrange a grid.
+- **While a project is read** the cube of the logo turns in the middle of the window: a quarter of a turn in
+  0.7 s, half a second of rest, the next quarter the same way. At each rest it is the frame of the logo. Without
+  animations a word stands there; an error is always in words.
 - **A panel lies over the others only when the human chose it.** One dropped beside every place goes back to its
   own. The side bar, the inspector and the chat take the whole height, the bottom panels stand between them.
   Layouts saved before version 2 give way once to this one.
