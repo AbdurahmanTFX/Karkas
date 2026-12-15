@@ -117,8 +117,8 @@ over the others only when you choose that in the menu of its title; otherwise it
 
 Sizes: drag a border, or the point where two borders meet to move both. A window is pulled by its sides and corners.
 
-Themes: Settings → Appearance. Seven palettes, the first grey one among them, each dark or light (the switch "Light
-theme"); a click changes the window at once.
+Themes: Settings → Appearance. Seven palettes, the first grey one among them, each dark or light (the moon
+and the sun); a click changes the window at once.
 
 ## Pins, guarantees, comments
 

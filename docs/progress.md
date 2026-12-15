@@ -1148,7 +1148,7 @@
   other.
 - Then: seven palettes to choose from, the first grey one among them (`theme::kPalettes`, `palette` in gui.json);
   icon tabs of the bottom panel stay icons; names never run into their numbers (`ui::name_value`).
-- Then: a light variant of every palette and the switch "Light theme" (`light` in gui.json, `theme::kLift`).
+- Then: a light variant of every palette and its switch, a moon and a sun (`light` in gui.json, `theme::kLift`).
 - Then: windows are resized by any corner, docked panels where their borders meet (`corners.hpp`, `corners_test.cpp`).
 - Open: new screenshots of the manual.
 

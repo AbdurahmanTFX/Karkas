@@ -54,7 +54,7 @@ inline constexpr std::array<Palette, 7> kPalettes = {{
       hex(0xD3DAE3), hex(0xA9B4C1), hex(0xE3E8EF), hex(0xCFE0F2), hex(0x2B333D), hex(0x566170), hex(0x8793A1),
       hex(0x3B71B7), hex(0x216CA7), hex(0x16783B), hex(0x985800), hex(0x806500), hex(0xB93B3A), hex(0x8353A8), hex(0x017570), hex(0x000000)}},
     // the colors Karkas had first (until 1a5a29f); the light ones after VS Code Light Modern
-    {"grey", "Grey (the first one)", "Grey (the first one)", true,
+    {"grey", "Grey", "Grey", true,
      {hex(0x1F1F1F), hex(0x181818), hex(0x181818), hex(0x1F1F1F), hex(0x252526), hex(0x313131), hex(0x313131),
       hex(0x303030), hex(0x505050), hex(0x2A2D2E), hex(0x04395E), hex(0xCCCCCC), hex(0x9D9D9D), hex(0x858585),
       hex(0x0078D4), hex(0x3794FF), hex(0x73C991), hex(0xE69628), hex(0xF0C81E), hex(0xF14C4C), hex(0xB480D7), hex(0x4EC9B0), hex(0xFFFFFF)},

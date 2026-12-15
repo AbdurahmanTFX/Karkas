@@ -50,6 +50,15 @@ void group_begin(const char* title, float width) {
   g_group.first = true;
 }
 
+void group_title(const char* title, float width, float control) {
+  const float em = ImGui::GetFontSize();
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  if (width <= 0) width = ImGui::GetContentRegionAvail().x;
+  ImGui::GetWindowDrawList()->AddText(theme::title_font(), em, ImVec2(p.x, p.y + std::round((ImGui::GetFrameHeight() - em) * 0.5f)),
+                                      ImGui::GetColorU32(theme::col(theme::kText)), title);
+  ImGui::SetCursorScreenPos(ImVec2(p.x + width - control, p.y));
+}
+
 void group_end() {
   const float em = ImGui::GetFontSize();
   auto* dl = ImGui::GetWindowDrawList();
@@ -156,7 +165,7 @@ float segmented_width(std::span<const char* const> words) {
   return w;
 }
 
-bool segmented(const char* id, std::span<const char* const> words, int* at) {
+bool segmented(const char* id, std::span<const char* const> words, int* at, std::span<const char* const> tips) {
   const float em = ImGui::GetFontSize();
   const float fh = ImGui::GetFrameHeight();
   const ImVec2 a = ImGui::GetCursorScreenPos();
@@ -187,6 +196,7 @@ bool segmented(const char* id, std::span<const char* const> words, int* at) {
       changed = true;
     }
     hand_on_hover();
+    if (i < tips.size()) ImGui::SetItemTooltip("%s", tips[i]);
     const bool lit = i == cur || ImGui::IsItemHovered();
     dl->AddText(ImVec2(xs[i] + std::round(em * 0.8f), a.y + std::round((fh - em) * 0.5f)), ImGui::GetColorU32(theme::col(lit ? theme::kText : theme::kTextMuted)),
                 words[i]);

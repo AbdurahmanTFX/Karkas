@@ -42,9 +42,13 @@ bool appearance_page(GuiSettings& s, float width) {
   ui::row({.name = tr("Smooth animations"), .control = ui::switch_width()});
   changed |= ui::switch_button("##anim", &s.animations);
   ui::group_end();
-  ui::group_begin(tr("Themes"), width);
-  ui::row({.name = tr("Light theme"), .control = ui::switch_width()});
-  bool other = ui::switch_button("##light", &s.light);
+  const std::array<const char*, 2> day = {icon(Icon::Moon), icon(Icon::Sun)};
+  const std::array<const char*, 2> day_tips = {tr("Dark theme"), tr("Light theme")};
+  ui::group_title(tr("Themes"), width, ui::segmented_width(day));
+  int at = s.light ? 1 : 0;
+  bool other = ui::segmented("light", day, &at, day_tips);
+  s.light = at == 1;
+  ui::group_begin("", width);
   const float room = ui::row_free_begin();
   other |= ui::palette_cards("palettes", room, &s.palette);
   if (other) theme::use(s.palette, s.light);

@@ -331,6 +331,17 @@ const std::array<Sdf, static_cast<std::size_t>(Icon::Count)>& shapes() {
       [](V p) {
         return U(U(rect(p, 2.8f, 2.8f, 10, 10), rect(p, 14, 2.8f, 21.2f, 10)), U(rect(p, 2.8f, 14, 10, 21.2f), rect(p, 14, 14, 21.2f, 21.2f)));
       },
+      // Moon (the dark theme)
+      [](V p) { return edge(S(circle(p, g24({11.4f, 12.6f}), 9.2f / 24.0f), circle(p, g24({16.4f, 7.6f}), 7.6f / 24.0f))); },
+      // Sun (the light theme)
+      [](V p) {
+        float d = round(p, 12, 12, 4.4f);
+        for (int i = 0; i < 8; ++i) {
+          const float a = static_cast<float>(i) * 0.78539816f, x = std::cos(a), y = std::sin(a);
+          d = U(d, line(p, {{12 + x * 8.2f, 12 + y * 8.2f}, {12 + x * 10.4f, 12 + y * 10.4f}}));
+        }
+        return d;
+      },
   };
   return s;
 }

@@ -391,5 +391,6 @@
 {"Ask about this note", "Спросить об этой заметке"},
 {"Themes", "Темы"},
 {"Light theme", "Светлая тема"},
+{"Dark theme", "Тёмная тема"},
 {"Blue-grey", "Серо-синяя"},
-{"Grey (the first one)", "Серая (первая)"},
+{"Grey", "Серая"},

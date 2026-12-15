@@ -12,6 +12,8 @@ namespace kk::gui::ui {
 
 // A group: its title over the box ("" = none), rows, the end; `width` 0 = the space left.
 void group_begin(const char* title, float width = 0);
+// A title with a control at its right end, before group_begin(""): leaves the cursor where the control goes.
+void group_title(const char* title, float width, float control);
 void group_end();
 struct Row {
   std::string name;
@@ -34,7 +36,8 @@ void row_free_end();
 bool switch_button(const char* id, bool* on);
 [[nodiscard]] float switch_width();
 // One of a few words in one box: the chosen one is filled, the fill glides. True when `*at` changed.
-bool segmented(const char* id, std::span<const char* const> words, int* at);
+// `tips`: what is said about each under the mouse, for icons in place of words.
+bool segmented(const char* id, std::span<const char* const> words, int* at, std::span<const char* const> tips = {});
 [[nodiscard]] float segmented_width(std::span<const char* const> words);
 // Cards with a small window in the colors of each palette, as many in a row as fit in `width`; the chosen one has
 // an edge and a tick. True when another one was clicked: `*key` is its key.

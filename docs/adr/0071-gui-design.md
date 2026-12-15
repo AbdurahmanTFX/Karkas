@@ -21,7 +21,7 @@ the start page, the main window, the chat) and asked for it, with smooth motion 
   colors glide; the choice is `palette` in `gui.json`. The colors are variables read while drawing: what keeps
   one (the schema's editor, open files, outputs in the chat) takes it again when `theme::version()` changes.
   The logo keeps its own colors.
-- **Every palette is dark and light.** The switch "Light theme" above the cards changes the window and the cards
+- **Every palette is dark and light.** A moon and a sun above the cards change the window and the cards
   (`light` in `gui.json`). The light variants follow the light versions their authors published (VS Code Light
   Modern for the grey one, Nord's Snow Storm, One Light, GitHub Light, Catppuccin Latte, Everforest light); their
   signal colors keep the hue and are darkened in OKLCH until they read on every surface. What was white at a low
