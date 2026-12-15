@@ -327,6 +327,39 @@ int main(int argc, char** argv) {
     }
   };
 
+  // A recorded demo: the scripted mouse has no cursor of the system, so an arrow where it is.
+  auto draw_pointer = [&] {
+    if ((!show && rec == nullptr) || frames <= 0) return;
+    const ImVec2 m = io.MousePos;
+    if (m.x <= -1e5f) return;
+    auto* fg = ImGui::GetForegroundDrawList(ImGui::GetMainViewport());
+    const float s = 1.4f;
+    ImVec2 pts[7] = {{m.x, m.y},
+                     {m.x, m.y + 17 * s},
+                     {m.x + 4.2f * s, m.y + 13 * s},
+                     {m.x + 7.2f * s, m.y + 19.5f * s},
+                     {m.x + 9.6f * s, m.y + 18.4f * s},
+                     {m.x + 6.8f * s, m.y + 12.2f * s},
+                     {m.x + 12 * s, m.y + 12 * s}};
+    fg->AddConcavePolyFilled(pts, 7, IM_COL32(255, 255, 255, 255));
+    fg->AddPolyline(pts, 7, IM_COL32(20, 20, 20, 255), ImDrawFlags_Closed, 1.5f);
+    if (ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
+      fg->AddCircle(m, 14, IM_COL32(120, 170, 255, 220), 0, 3.0f);
+    }
+  };
+  // ... and every frame as raw RGB, from the top row down.
+  auto record_frame = [&] {
+    if (rec == nullptr || frames <= 0) return;
+    int fw = 0;
+    int fh = 0;
+    glfwGetFramebufferSize(window, &fw, &fh);
+    std::vector<std::uint8_t> px(static_cast<std::size_t>(fw) * static_cast<std::size_t>(fh) * 3);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, fw, fh, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+    const auto row = static_cast<std::size_t>(fw) * 3;
+    for (int y = fh - 1; y >= 0; --y) std::fwrite(px.data() + static_cast<std::size_t>(y) * row, 1, row, rec);
+  };
+
   bool quit = false;
   bool first_project = true;  // command-line --scope/--select/... apply to the first project only
   while (!quit && glfwWindowShouldClose(window) == 0) {
@@ -345,16 +378,20 @@ int main(int argc, char** argv) {
       while (!root && glfwWindowShouldClose(window) == 0) {
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
+        if (rec != nullptr) io.DeltaTime = 1.0f / 25.0f;
         kk::gui::viewports::before_new_frame();
-        if (frames > 0 && picker_frames >= frames) script->step(io);
+        const bool playing = frames > 0 && picker_frames >= frames;
+        if (playing) script->step(io);
         ImGui::NewFrame();
         kk::gui::anim::begin_frame(settings.animations);
         kk::gui::theme::begin_frame();
         kk::gui::viewports::keep_floating_inside();
         kk::gui::corners::begin_frame(!kk::gui::viewports::enabled() || kk::gui::viewports::virtual_positions());
         if (auto chosen = start.draw()) root = *chosen;
+        draw_pointer();
         kk::gui::keys::end_frame();
         render(window);
+        if (playing) record_frame();
         kk::gui::viewports::render_other_windows(window);
         apply_cursor();
         // Headless check of the welcome screen: capture once the script is done.
@@ -425,42 +462,14 @@ int main(int argc, char** argv) {
         ui.request().char_w = ImGui::CalcTextSize("abcdefghijklmnopqrstuvwxyz").x / 26.0f;
         ui.request().line_h = ImGui::GetTextLineHeightWithSpacing();
         bool animate = ui.draw(model, first);
-        if ((show || rec != nullptr) && frames > 0) {
-          // The scripted mouse has no cursor of the system: an arrow where it is (a recorded demo).
-          ImVec2 m = io.MousePos;
-          if (m.x > -1e5f) {
-            auto* fg = ImGui::GetForegroundDrawList(ImGui::GetMainViewport());
-            const float s = 1.4f;
-            ImVec2 pts[7] = {{m.x, m.y},
-                             {m.x, m.y + 17 * s},
-                             {m.x + 4.2f * s, m.y + 13 * s},
-                             {m.x + 7.2f * s, m.y + 19.5f * s},
-                             {m.x + 9.6f * s, m.y + 18.4f * s},
-                             {m.x + 6.8f * s, m.y + 12.2f * s},
-                             {m.x + 12 * s, m.y + 12 * s}};
-            fg->AddConcavePolyFilled(pts, 7, IM_COL32(255, 255, 255, 255));
-            fg->AddPolyline(pts, 7, IM_COL32(20, 20, 20, 255), ImDrawFlags_Closed, 1.5f);
-            if (ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
-              fg->AddCircle(m, 14, IM_COL32(120, 170, 255, 220), 0, 3.0f);
-            }
-          }
-        }
+        draw_pointer();
         double draw_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         first = false;
         if (ui.quit_requested()) glfwSetWindowShouldClose(window, GLFW_TRUE);
         worker.set_request(ui.request());
         kk::gui::keys::end_frame();
         render(window);
-        if (rec != nullptr && frames > 0 && (phase == 1 || phase == 2)) {  // the script and the model following it
-          int fw = 0;
-          int fh = 0;
-          glfwGetFramebufferSize(window, &fw, &fh);
-          std::vector<std::uint8_t> px(static_cast<std::size_t>(fw) * static_cast<std::size_t>(fh) * 3);
-          glPixelStorei(GL_PACK_ALIGNMENT, 1);
-          glReadPixels(0, 0, fw, fh, GL_RGB, GL_UNSIGNED_BYTE, px.data());
-          const auto row = static_cast<std::size_t>(fw) * 3;
-          for (int y = fh - 1; y >= 0; --y) std::fwrite(px.data() + static_cast<std::size_t>(y) * row, 1, row, rec);
-        }
+        if (phase == 1 || phase == 2) record_frame();  // the script and the model following it
         kk::gui::viewports::render_other_windows(window);
         apply_cursor();
         save_layout(false);
