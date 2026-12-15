@@ -126,6 +126,10 @@ float icon_button_width(Icon icon_id, const char* text) {
          (text != nullptr && *text != '\0' ? 16.0f : 12.0f);
 }
 
+float button_width(const char* text) { return ImGui::CalcTextSize(text, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2; }
+
+float pill_width(const char* text) { return ImGui::CalcTextSize(icon(Icon::Dot)).x + 2 + ImGui::CalcTextSize(text).x; }
+
 bool toggle(const char* id, Icon icon_id, const char* text, bool* v, const char* tooltip) {
   bool clicked = icon_button(id, icon_id, tooltip, *v, text);
   if (clicked) *v = !*v;
@@ -620,6 +624,11 @@ std::string ellipsize_path(const std::string& s, float width) {
 void same_line_if_fits(float width, float spacing) {
   const float gap = spacing < 0 ? ImGui::GetStyle().ItemSpacing.x : spacing;
   if (ImGui::GetItemRectMax().x + gap + width <= ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x) ImGui::SameLine(0, gap);
+}
+
+void same_line_right(float width) {
+  const float used = ImGui::GetItemRectMax().x - ImGui::GetCursorScreenPos().x + ImGui::GetCursorPosX();
+  if (const float at = ImGui::GetContentRegionMax().x - width; at >= used + 12) ImGui::SameLine(at);
 }
 
 void prop(const char* key, const std::string& value) {

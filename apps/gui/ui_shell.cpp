@@ -955,7 +955,7 @@ void Ui::side_changes(const Model& m) {
   ui::muted("%s", fmt::format(fmt::runtime(tr("{} pending, {} decided")), pending, static_cast<int>(m.changes.size()) - pending).c_str());
   int decided_shown = static_cast<int>(rows.size()) - pending;
   float right = (decided_shown > 0 ? ImGui::GetFrameHeight() * 1.4f : 0) + (hidden > 0 ? ImGui::GetFrameHeight() * 1.4f : 0);
-  ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 8, ImGui::GetContentRegionMax().x - right));
+  if (right > 0) ui::same_line_right(right);
   if (decided_shown > 0 && ui::icon_button("ch_hide", Icon::Trash, tr("Hide the decided ones"))) {
     for (const auto* c : rows) {
       if (c->status.value != "pending") cleared_.changes.insert(c->id);
@@ -1031,7 +1031,12 @@ void Ui::side_changes(const Model& m) {
       change_editing_ = false;
     }
     ui::hand_on_hover();
-    if (!hide_hot && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && !c.reason.value.empty()) ImGui::SetTooltip("%s", c.reason.value.c_str());
+    if (!hide_hot && !c.reason.value.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && ImGui::BeginTooltip()) {
+      ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28);
+      ImGui::TextUnformatted(c.reason.value.c_str());
+      ImGui::PopTextWrapPos();
+      ImGui::EndTooltip();
+    }
     auto* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(mn, ImVec2(mx.x - hide_w, mx.y), true);
     ImVec4 sc = c.status.value == "pending" ? theme::col(theme::kOrange) : c.status.value == "approved" ? theme::col(theme::kGreen) : theme::col(theme::kTextMuted);
@@ -1099,10 +1104,11 @@ void Ui::side_changes(const Model& m) {
     if (ImGui::Button(with_icon(Icon::Check, tr("Approve")).c_str())) w_.approve_change(c.id);
     ui::hand_on_hover();
     ImGui::PopStyleColor(2);
-    ImGui::SameLine();
+    ui::same_line_if_fits(ui::button_width(with_icon(Icon::Close, tr("Reject")).c_str()));
     if (ImGui::Button(with_icon(Icon::Close, tr("Reject")).c_str())) w_.reject_change(c.id);
     ui::hand_on_hover();
-    ImGui::SameLine();
+    // The three icons stay together.
+    ui::same_line_if_fits(ui::icon_button_width(Icon::Ghost, nullptr) + ui::icon_button_width(Icon::Pencil, nullptr) + ui::icon_button_width(Icon::Copy, nullptr) + 4);
   }
   if (ui::icon_button("ghost", Icon::Ghost, tr("Show on the schema"), ghost_on_)) {
     ghost_on_ = !ghost_on_;
@@ -1132,7 +1138,7 @@ void Ui::side_changes(const Model& m) {
       change_editing_ = false;
     }
     ui::hand_on_hover();
-    ImGui::SameLine();
+    ui::same_line_if_fits(ui::button_width(tr("Cancel")));
     if (ImGui::Button(tr("Cancel"))) change_editing_ = false;
     ui::hand_on_hover();
     ImGui::EndChild();
@@ -1146,7 +1152,7 @@ void Ui::side_changes(const Model& m) {
   if (!from.empty()) {
     ui::muted("%s", tr("from"));
     for (const auto& part : from) {
-      ImGui::SameLine(0, 6);
+      ui::same_line_if_fits(ui::button_width(part.c_str()), 6);
       if (core::is_record_id(part) && part[0] == 'T') {
         if (ImGui::SmallButton(part.c_str())) {
           req_.ticket = part;
@@ -1677,7 +1683,7 @@ void Ui::inspector_card(const Model& m, const index::BlockRow& b) {
   }
   ImGui::PopStyleColor();
   ImGui::EndDisabled();
-  ImGui::SameLine();
+  ui::same_line_if_fits(ui::button_width(tr("Cancel")));
   if (ImGui::Button(tr("Cancel"))) card_edit_block_.clear();
 }
 
@@ -1735,7 +1741,7 @@ void Ui::inspector_guarantees(const Model& m, const index::BlockRow& b) {
   }
   ImGui::PopStyleColor();
   ImGui::EndDisabled();
-  ImGui::SameLine();
+  ui::same_line_if_fits(ui::button_width(tr("Cancel")));
   if (ImGui::Button((tr("Cancel") + std::string("##inv")).c_str())) inv_edit_block_.clear();
 }
 
@@ -1806,7 +1812,7 @@ void Ui::inspector_pins(const std::string& block, const std::string& dir, bool g
         });
         if (pins_msg_.empty()) pin_edit_ = 0;
       }
-      ImGui::SameLine();
+      ui::same_line_if_fits(ui::button_width(tr("Cancel")));
       if (ImGui::Button(tr("Cancel"))) pin_edit_ = 0;
     } else {
       ImGui::TextColored(theme::col(theme::kYellow), "%s", icon(Icon::Pin));
@@ -1816,7 +1822,7 @@ void Ui::inspector_pins(const std::string& block, const std::string& dir, bool g
       if (p.nested) meta += std::string(" · ") + tr("also inside");
       if (!p.until.empty()) meta += " · " + fmt::format(fmt::runtime(tr("until {}")), p.until);
       ui::muted("%s", meta.c_str());
-      ImGui::SameLine();
+      ui::same_line_if_fits(ui::icon_button_width(Icon::Pencil, nullptr) + ui::icon_button_width(Icon::Close, nullptr) + 2);
       if (ui::icon_button("pin_edit", Icon::Pencil, tr("Change the text of this pin"))) {
         pin_edit_ = p.n;
         pin_edit_block_ = block;
@@ -1833,13 +1839,15 @@ void Ui::inspector_pins(const std::string& block, const std::string& dir, bool g
   if (pins_shown_.size() < core::kMaxPins) {
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##pin_new", tr("An instruction for the agents"), &pin_new_);
+    const float until_w = std::min(ImGui::GetFontSize() * 7, ImGui::GetContentRegionAvail().x);
     if (group) {
       ImGui::Checkbox(tr("also for the blocks inside"), &pin_new_nested_);
-      ImGui::SameLine();
+      // The field and the button go to the next line together.
+      ui::same_line_if_fits(until_w + ImGui::GetStyle().ItemSpacing.x + ui::icon_button_width(Icon::Pin, tr("Pin")));
     }
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7);
+    ImGui::SetNextItemWidth(until_w);
     ImGui::InputTextWithHint("##pin_until", tr("until T-NNNN"), &pin_new_until_);
-    ImGui::SameLine();
+    ui::same_line_if_fits(ui::icon_button_width(Icon::Pin, tr("Pin")));
     ImGui::BeginDisabled(core::trim(pin_new_).empty());
     if (ui::icon_button("pin_add", Icon::Pin, tr("Pin it: every agent working here reads it"), false, tr("Pin"))) {
       core::PinEntry p;
@@ -1930,13 +1938,13 @@ void Ui::inspector_remarks(const std::string& block) {
         remark_reply_.clear();
         remark_reply_id_.clear();
       }
-      ImGui::SameLine();
+      ui::same_line_if_fits(ui::button_width(tr("Cancel")));
       if (ImGui::SmallButton(tr("Cancel"))) remark_reply_id_.clear();
     } else {
       if (ImGui::SmallButton(tr("Answer"))) remark_reply_id_ = r.id;
-      ImGui::SameLine();
+      ui::same_line_if_fits(ui::button_width(tr("Resolve")));
       if (ImGui::SmallButton(tr("Resolve"))) done(core::reply_remark(root_, r.id, "me", "", "resolved"));
-      ImGui::SameLine();
+      ui::same_line_if_fits(ui::button_width(tr("Dismiss")));
       if (ImGui::SmallButton(tr("Dismiss"))) done(core::reply_remark(root_, r.id, "me", "", "dismissed"));
       // The conversions on their own line: the inspector is narrow.
       if (ImGui::SmallButton(tr("To pin"))) {
@@ -1949,7 +1957,7 @@ void Ui::inspector_remarks(const std::string& block) {
           }
         }
       }
-      ImGui::SameLine();
+      ui::same_line_if_fits(ui::button_width(tr("To ticket")));
       if (ImGui::SmallButton(tr("To ticket"))) {
         auto t = core::remark_to_ticket(root_, r.id, "me", false);
         done(t ? kk::VoidResult{} : kk::VoidResult(std::unexpected(t.error())));
@@ -1972,10 +1980,11 @@ void Ui::inspector_remarks(const std::string& block) {
         auto a = agents::accept_request(root_, q.id, "me");
         done(a ? kk::VoidResult{} : kk::VoidResult(std::unexpected(a.error())));
       }
-      if (q.kind != "question") ImGui::SameLine();
-      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12);
+      const float reason_w = std::min(ImGui::GetFontSize() * 12, ImGui::GetContentRegionAvail().x);
+      if (q.kind != "question") ui::same_line_if_fits(reason_w);
+      ImGui::SetNextItemWidth(reason_w);
       ImGui::InputTextWithHint("##reason", q.kind == "question" ? tr("Answer") : tr("Reason to refuse"), &request_reason_);
-      ImGui::SameLine();
+      ui::same_line_if_fits(ui::button_width(q.kind == "question" ? tr("Answer") : tr("Refuse")));
       ImGui::BeginDisabled(core::trim(request_reason_).empty());
       if (ImGui::SmallButton(q.kind == "question" ? tr("Answer") : tr("Refuse"))) {
         done(core::reply_request(root_, q.id, "me", request_reason_, q.kind == "question" ? "done" : "rejected"));
@@ -1998,11 +2007,12 @@ void Ui::inspector_remarks(const std::string& block) {
   ImGui::EndDisabled();
   // A new request from this block to another.
   ImGui::Spacing();
-  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
+  const float kind_w = std::min(ImGui::GetFontSize() * 8, ImGui::GetContentRegionAvail().x);
+  ImGui::SetNextItemWidth(std::min(ImGui::GetFontSize() * 10, ImGui::GetContentRegionAvail().x));
   ImGui::InputTextWithHint("##req_to", tr("to block"), &request_to_);
-  ImGui::SameLine();
+  ui::same_line_if_fits(kind_w);
   const char* kinds[] = {tr("behaviour"), tr("contract"), tr("question")};
-  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8);
+  ImGui::SetNextItemWidth(kind_w);
   ImGui::Combo("##req_kind", &request_kind_, kinds, 3);
   ImGui::SetNextItemWidth(-1);
   ImGui::InputTextWithHint("##req_text", tr("What this block needs from it..."), &request_text_);
@@ -2061,9 +2071,9 @@ void Ui::inspector_team_project() {
         ui::muted("%s", blocks.c_str());
       }
     }
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
+    ImGui::SetNextItemWidth(std::min(ImGui::GetFontSize() * 10, ImGui::GetContentRegionAvail().x));
     ImGui::InputTextWithHint("##member_new", tr("member's name"), &team_member_new_);
-    ImGui::SameLine();
+    ui::same_line_if_fits(ui::button_width(tr("Add member")));
     ImGui::BeginDisabled(core::trim(team_member_new_).empty());
     if (ImGui::SmallButton(tr("Add member"))) {
       auto copy = t;
@@ -2096,7 +2106,7 @@ void Ui::inspector_team_block(const std::string& block) {
   if (const auto* a = t.assignment_of(block)) {
     ImGui::TextColored(theme::col(theme::kAccentSoft), "%s", with_icon(Icon::Agent, fmt::format(fmt::runtime(tr("Assigned to {} (team.ksl)")), a->member)).c_str());
     if (a->block == block) {
-      ImGui::SameLine();
+      ui::same_line_if_fits(ui::button_width(tr("Take back")));
       if (ImGui::SmallButton(tr("Take back"))) {
         std::erase_if(t.assignments, [&](const core::Assignment& x) { return x.block == block; });
         auto r = core::save_team(root_, t);
@@ -2130,7 +2140,7 @@ void Ui::inspector_team_block(const std::string& block) {
         }
         ImGui::EndCombo();
       }
-      ImGui::SameLine();
+      ui::same_line_if_fits(ui::button_width(tr("Assign")));
       if (ImGui::SmallButton(tr("Assign"))) {
         kk::VoidResult r;
         if (auto why = core::nested_assign_problem(root_, block); !why.empty()) {
@@ -2238,11 +2248,12 @@ void Ui::draw_inspector(const Model& m) {
   ImGui::EndGroup();
   ImGui::Spacing();
   ui::badge(tr_kind(b->kind), with_alpha(ic, 0.25f), ic);
-  ImGui::SameLine(0, 6);
+  ui::same_line_if_fits(ui::pill_width(tr_status(b->status)), 6);
   ui::status_pill(tr_status(b->status), active_blocks_.contains(b->id) ? theme::col(theme::kYellow) : status_color(b->status));
   if (!b->thread.empty()) {
-    ImGui::SameLine(0, 10);
-    ui::muted("%s %s", tr("thread"), b->thread.c_str());
+    const std::string thread = std::string(tr("thread")) + " " + b->thread;
+    ui::same_line_if_fits(ImGui::CalcTextSize(thread.c_str()).x, 10);
+    ui::muted("%s", ui::ellipsize(thread, ImGui::GetContentRegionAvail().x).c_str());
   }
   ImGui::Spacing();
   ImGui::PushTextWrapPos(0);
@@ -2256,7 +2267,7 @@ void Ui::draw_inspector(const Model& m) {
     chat_window_focus_ = true;
   }
   if (b->kind == "group") {
-    ImGui::SameLine(0, 4);
+    ui::same_line_if_fits(ui::icon_button_width(Icon::Layers, tr("Enter")), 4);
     if (ui::icon_button("in_enter", Icon::Layers, nullptr, false, tr("Enter"))) enter(b->id);
   }
   ui::same_line_if_fits(ui::icon_button_width(Icon::Schema, nullptr) * 3, 6);

@@ -98,15 +98,15 @@ void Ui::draw_prototype_bar(const Model& m) {
   // The idea: what is built (the architect reads it with the sketch).
   ImGui::SetNextItemWidth(std::max(160.0f, ImGui::GetContentRegionAvail().x * 0.42f));
   if (ImGui::InputTextWithHint("##idea", tr("Idea"), &sketch_.idea)) save_prototype();
-  ImGui::SameLine(0, 6);
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Plus, tr("Block")), 6);
   if (ui::icon_button("pr_add", Icon::Plus, nullptr, false, tr("Block"))) sketch_add_center_ = true;
-  ImGui::SameLine(0, 4);
+  const std::string send_label = with_icon(Icon::Check, sketch_.sent.empty() ? tr("Give to the architect") : tr("Send again"));
+  ui::same_line_if_fits(ui::button_width(send_label.c_str()), 4);
   ImGui::PushStyleColor(ImGuiCol_Button, with_alpha(kSketchCol, 0.55f));
   ImGui::PushStyleColor(ImGuiCol_ButtonHovered, with_alpha(kSketchCol, 0.75f));
-  std::string send_label = with_icon(Icon::Check, sketch_.sent.empty() ? tr("Give to the architect") : tr("Send again"));
   if (ImGui::Button(send_label.c_str())) send_prototype(m);
   ImGui::PopStyleColor(2);
-  ImGui::SameLine(0, 4);
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Trash, nullptr) + ui::icon_button_width(Icon::Close, nullptr) + 4, 4);
   if (ui::icon_button("pr_clear", Icon::Trash, tr("Clear the sketch"))) {
     (void)agents::clear_sketch(root_);
     sketch_ = agents::Sketch{};

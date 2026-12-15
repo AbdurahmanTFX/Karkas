@@ -32,6 +32,8 @@ void panel_title(const char* text, float reserve = -1.0f);
 bool section(const char* label, bool default_open = true);
 // The width of an icon_button with a text, to keep room for it beside other things.
 [[nodiscard]] float icon_button_width(Icon icon, const char* text);
+[[nodiscard]] float button_width(const char* text);  // of ImGui::Button and SmallButton
+[[nodiscard]] float pill_width(const char* text);    // of status_pill
 // Rounded pill with text.
 void badge(const std::string& text, ImVec4 bg, ImVec4 fg = ImVec4(1, 1, 1, 1));
 // A chip (ADR 0071): a tinted box with a thin edge, its text in the color. As a button with `id`: true when
@@ -101,5 +103,7 @@ std::string ellipsize(const std::string& s, float width);
 std::string ellipsize_path(const std::string& s, float width);
 // SameLine when `width` more still fits into the line, else the next item starts a new line.
 void same_line_if_fits(float width, float spacing = -1.0f);
+// What follows goes to the right end of this line, or on a line of its own when the last item reaches that far.
+void same_line_right(float width);
 
 }  // namespace kk::gui::ui

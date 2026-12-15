@@ -449,9 +449,9 @@ void Ui::proposal_buttons(const Model* m, const std::string& id) {
     req_.change = id;
   }
   if (pending) {
-    ImGui::SameLine(0, 4);
+    ui::same_line_if_fits(ui::icon_button_width(Icon::Check, tr("Approve")), 4);
     if (ui::icon_button("approve_p", Icon::Check, tr("Approve: the notes are written"), false, tr("Approve"))) w_.approve_proposal(id);
-    ImGui::SameLine(0, 4);
+    ui::same_line_if_fits(ui::icon_button_width(Icon::Close, tr("Reject")), 4);
     if (ui::icon_button("reject_p", Icon::Close, tr("Reject"), false, tr("Reject"))) w_.reject_proposal(id);
   }
   ImGui::PopID();
@@ -534,21 +534,21 @@ void Ui::inspector_note(const Model& m, const index::BlockRow& b) {
   const auto* n = note_of(m, b.id);
   if (!topic && ui::icon_button("nt_open", Icon::Pencil, tr("Edit the text in a tab"), false, tr("Open"))) open_note(m, b.id);
   if (topic && ui::icon_button("nt_enter", Icon::Layers, tr("Open this topic"), false, tr("Enter"))) enter(b.id);
-  ImGui::SameLine(0, 2);
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Card, tr("Rename")), 2);
   if (ui::icon_button("nt_rename", Icon::Card, tr("Change the title (links that name it follow)"), false, tr("Rename"))) {
     note_dialog_ = "retitle";
     note_target_ = b.id;
     note_title_buf_ = b.purpose;
     note_dialog_focus_ = true;
   }
-  ImGui::SameLine(0, 2);
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Folder, nullptr), 2);
   if (ui::icon_button("nt_folder", Icon::Folder, tr("Open folder"))) w_.open_block_folder(b.id);
-  ImGui::SameLine(0, 2);
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Trash, nullptr), 2);
   if (ui::icon_button("nt_remove", Icon::Trash, tr("Remove"))) {
     note_dialog_ = "remove";
     note_target_ = b.id;
   }
-  ImGui::SameLine(0, 2);
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Chat, tr("Ask")), 2);
   if (ui::icon_button("nt_ask", Icon::Chat, nullptr, false, tr("Ask"))) {
     chat_scope_ = {ChatScope::Kind::Block, b.id};
     scope_seen_block_ = req_.selected;
