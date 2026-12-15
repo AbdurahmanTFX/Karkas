@@ -114,6 +114,11 @@ bool icon_button(const char* id, Icon icon_id, const char* tooltip, bool on, con
   return r;
 }
 
+float icon_button_width(Icon icon_id, const char* text) {
+  return ImGui::CalcTextSize(text != nullptr && *text != '\0' ? with_icon(icon_id, text).c_str() : icon(icon_id)).x +
+         (text != nullptr && *text != '\0' ? 16.0f : 12.0f);
+}
+
 bool toggle(const char* id, Icon icon_id, const char* text, bool* v, const char* tooltip) {
   bool clicked = icon_button(id, icon_id, tooltip, *v, text);
   if (clicked) *v = !*v;
@@ -163,9 +168,8 @@ bool section(const char* label, bool default_open) {
   const ImU32 col = ImGui::GetColorU32(theme::col(theme::mix(theme::kTextMuted, theme::kText, h)));
   chevron(dl, ImVec2(a.x + fs * 0.55f, (a.y + b.y) * 0.5f), fs * 0.75f, o, col);
   const char* end = ImGui::FindRenderedTextEnd(label);
-  dl->PushClipRect(a, ImVec2(right, b.y), true);
-  dl->AddText(ImVec2(a.x + fs * 1.35f, a.y + (b.y - a.y - fs) * 0.5f), col, label, end);
-  dl->PopClipRect();
+  const std::string shown = ellipsize(std::string(label, end), right - a.x - fs * 1.35f);
+  dl->AddText(ImVec2(a.x + fs * 1.35f, a.y + (b.y - a.y - fs) * 0.5f), col, shown.c_str());
   ImGui::PopFont();
   return open;
 }
@@ -476,6 +480,22 @@ std::string ellipsize(const std::string& s, float width) {
     }
   }
   return s.substr(0, lo) + ell;
+}
+
+std::string ellipsize_path(const std::string& s, float width) {
+  if (ImGui::CalcTextSize(s.c_str()).x <= width) return s;
+  // Whole folders go first; a last name too long on its own loses its end.
+  for (std::size_t at = s.find_first_of("/\\", 1); at != std::string::npos; at = s.find_first_of("/\\", at + 1)) {
+    std::string tail = "…" + s.substr(at);
+    if (ImGui::CalcTextSize(tail.c_str()).x <= width) return tail;
+  }
+  const auto last = s.find_last_of("/\\");
+  return ellipsize(last == std::string::npos ? s : s.substr(last + 1), width);
+}
+
+void same_line_if_fits(float width, float spacing) {
+  const float gap = spacing < 0 ? ImGui::GetStyle().ItemSpacing.x : spacing;
+  if (ImGui::GetItemRectMax().x + gap + width <= ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x) ImGui::SameLine(0, gap);
 }
 
 void prop(const char* key, const std::string& value) {

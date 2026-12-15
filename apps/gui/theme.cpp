@@ -85,6 +85,7 @@ void apply(float scale) {
   s.PopupBorderSize = 1;
   s.FrameBorderSize = 1;  // inputs and buttons with a hairline, as cards are
   s.TabBorderSize = 0;
+  s.TabCloseButtonMinWidthUnselected = 72;  // no cross right beside the icon of a tab that shows nothing else
   s.TabBarBorderSize = 1;
   s.TabBarOverlineSize = 0;
   s.WindowRounding = 10;

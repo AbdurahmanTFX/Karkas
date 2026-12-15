@@ -74,11 +74,14 @@ void Ui::interrupt_process(int pid) {
 
 void Ui::panel_actions(const char* key, int shown, int hidden, const std::function<void()>& clear_all,
                        const std::function<void()>& restore) {
+  if (shown <= 0 && hidden <= 0) return;  // no buttons: what follows starts on a line of its own
   std::string clear_label = with_icon(Icon::Trash, tr("Clear list"));
   std::string restore_label = with_icon(Icon::Undo, fmt::format(fmt::runtime(tr("Restore ({})")), hidden));
-  auto bw = [](const std::string& l) { return ImGui::CalcTextSize(l.c_str()).x + 12 + 6; };
+  auto bw = [](const std::string& l) { return ImGui::CalcTextSize(l.c_str()).x + 16 + 6; };
   float w = (shown > 0 ? bw(clear_label) : 0) + (hidden > 0 ? bw(restore_label) : 0);
-  ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 12, ImGui::GetContentRegionMax().x - w));
+  // At the right end of the line, or on a line of their own when the text before them reaches that far.
+  const float used = ImGui::GetItemRectMax().x - ImGui::GetCursorScreenPos().x + ImGui::GetCursorPosX();
+  if (const float at = ImGui::GetContentRegionMax().x - w; at >= used + 12) ImGui::SameLine(at);
   std::string popup = std::string("confirm_") + key;
   if (shown > 0) {
     if (ui::icon_button((std::string("clear_") + key).c_str(), Icon::Trash, tr("Remove every row of this panel from the view"), false,
@@ -142,6 +145,20 @@ void Ui::draw_bottom(const Model& m) {
   }};
   if (!bottom_select_.empty() && !tab_visible(bottom_select_.c_str())) set_tab_visible(bottom_select_.c_str(), true);
   bool keep_select = false;
+  // Tabs that share a row: when their names do not fit, the icons go first, then the names of those behind
+  // (the icon stays, the name is in the tooltip).
+  auto row_of = [](const Tab& tab) -> ImGuiDockNode* {
+    const ImGuiWindow* w = ImGui::FindWindowByName((std::string("###tile_") + tab.key).c_str());
+    return w != nullptr && w->DockIsActive ? w->DockNode : nullptr;
+  };
+  auto names_fit = [&](const ImGuiDockNode* node, bool icons) {
+    float w = ImGui::GetStyle().WindowPadding.x * 2;
+    for (const auto& tab : tabs) {
+      if (!tab_visible(tab.key) || row_of(tab) != node) continue;
+      w += ImGui::TabItemCalcSize((icons ? with_icon(tab.ic, tab.label) : tab.label).c_str(), true).x + ImGui::GetStyle().ItemInnerSpacing.x;
+    }
+    return w <= node->Size.x;
+  };
   for (const auto& tab : tabs) {
     if (!tab_visible(tab.key)) continue;
     // Notes (ADR 0038, 0039): problems, and the assistant's runs and costs.
@@ -158,7 +175,14 @@ void Ui::draw_bottom(const Model& m) {
       tile_request_[static_cast<std::size_t>(tab.tile)] = 1;
     }
     bool open = true;
-    bool visible = begin_tile(tab.tile, with_icon(tab.ic, tab.label), &open, theme::kSideBg, ImVec2(10, 6));
+    std::string name = with_icon(tab.ic, tab.label);
+    bool name_hidden = false;
+    if (const auto* node = row_of(tab); node != nullptr && !names_fit(node, true)) {
+      name_hidden = !names_fit(node, false) && node->VisibleWindow != nullptr && node->VisibleWindow != ImGui::FindWindowByName(window.c_str());
+      name = name_hidden ? std::string(icon(tab.ic)) : tab.label;
+    }
+    bool visible = begin_tile(tab.tile, name, &open, theme::kSideBg, ImVec2(10, 6));
+    if (name_hidden && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tab.label.c_str());
     if (visible) {
       ImGui::PushID(tab.key);
       (this->*tab.body)(m);
@@ -690,15 +714,25 @@ void Ui::bottom_drift(const Model& m) {
     ImGui::SameLine();
     ImGui::TextDisabled("%s", d.code.c_str());
     ImGui::SameLine();
-    ImGui::TextUnformatted(d.message.c_str());
+    // Where it is stays readable: the message gives way first, then the folders of the file.
+    const std::string where = d.file.empty() ? std::string() : d.line > 0 ? fmt::format("{}:{}", d.file, d.line) : d.file;
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const float room = ImGui::GetContentRegionAvail().x;
+    auto width = [](const std::string& t) { return ImGui::CalcTextSize(t.c_str()).x; };
+    const float link_w = where.empty() ? 0.0f : std::min(width(where), std::max(room * 0.45f, room - width(d.message) - gap * 2 - width(d.block))) + gap;
+    const float block_w = d.block.empty() ? 0.0f : std::min(width(d.block), room * 0.25f) + gap;
+    const std::string message = ui::ellipsize(d.message, room - link_w - block_w);
+    ImGui::TextUnformatted(message.c_str());
+    if (message != d.message && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", d.message.c_str());
     if (!d.block.empty()) {
       ImGui::SameLine();
-      ImGui::TextDisabled("%s", d.block.c_str());
+      ImGui::TextDisabled("%s", ui::ellipsize(d.block, block_w - gap).c_str());
     }
-    if (!d.file.empty()) {
+    if (!where.empty()) {
       ImGui::SameLine();
-      std::string where = d.line > 0 ? fmt::format("{}:{}", d.file, d.line) : d.file;
-      if (ImGui::TextLink(where.c_str())) w_.open_in_editor(d.file, d.line);
+      const std::string shown = ui::ellipsize_path(where, link_w - gap);
+      if (ImGui::TextLink((shown + "###where").c_str())) w_.open_in_editor(d.file, d.line);
+      if (shown != where && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", where.c_str());
     }
     ImGui::PopID();
   }

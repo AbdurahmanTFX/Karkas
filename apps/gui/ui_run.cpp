@@ -243,30 +243,39 @@ void Ui::run_status_item(const Model* m) {
 void Ui::run_program_line(const Model& m) {
   const auto& info = m.run;
   if (!run_edit_) {
+    // The button stays inside the panel: the text before it gets the rest of the line, and when that is too
+    // little the button goes to a line of its own.
+    const char* change = info.error.empty() ? tr("Change") : tr("Name the program");
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const float room = ImGui::GetContentRegionAvail().x - ui::icon_button_width(Icon::Pencil, change) - gap;
+    const bool beside = room > ImGui::GetFontSize() * 14;
     ImGui::AlignTextToFramePadding();
     if (!info.known) {
       ui::muted("%s", tr("looking for the program..."));
       return;
     }
     if (!info.error.empty()) {
-      ImGui::PushTextWrapPos(0);
+      ImGui::PushTextWrapPos(beside ? ImGui::GetCursorPosX() + room : 0.0f);
       ImGui::TextColored(theme::col(theme::kOrange), "%s", tr("Karkas does not know which program to run: the project has its own build, or no "
                                                      "code of the entry block yet. Name the program."));
       ImGui::PopTextWrapPos();
     } else {
+      const float x0 = ImGui::GetCursorPosX();
       ui::muted("%s", tr("Program:"));
       ImGui::SameLine();
       ImGui::PushFont(theme::mono_font());
-      ImGui::TextUnformatted(info.shown.c_str());
+      const float left = (beside ? room : ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - x0) - (ImGui::GetCursorPosX() - x0);
+      ImGui::TextUnformatted(ui::ellipsize(info.shown, std::max(left, ImGui::GetFontSize() * 4)).c_str());
       ImGui::PopFont();
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-        ImGui::SetTooltip("%s", info.run_command.empty() ? tr("The program of the entry block that Karkas's CMake builds")
-                                                         : tr("[project] run_command of karkas.toml, run by sh from the project root"));
+        ImGui::SetTooltip("%s\n%s", info.shown.c_str(),
+                          info.run_command.empty() ? tr("The program of the entry block that Karkas's CMake builds")
+                                                   : tr("[project] run_command of karkas.toml, run by sh from the project root"));
       }
     }
-    ImGui::SameLine();
+    if (beside) ImGui::SameLine();
     if (ui::icon_button("run_edit", Icon::Pencil, tr("Choose the program and its arguments ([project] run_command in karkas.toml)"), false,
-                        info.error.empty() ? tr("Change") : tr("Name the program"))) {
+                        change)) {
       run_edit_ = true;
       run_edit_focus_ = true;
       run_edit_buf_ = info.run_command.empty() ? info.shown : info.run_command;
@@ -341,7 +350,12 @@ void Ui::bottom_run(const Model& m) {
     bool good = e.started && !e.stopped && e.signal == 0 && e.exit_code == 0;
     sc = good ? kRunGreen : (e.stopped ? theme::col(theme::kText) : kStopRed);
   }
-  ImGui::TextColored(sc, "%s", run_status_text().c_str());
+  {  // Cut before the two buttons at the right end; the whole text is in the tooltip.
+    const std::string status = run_status_text();
+    const std::string shown = ui::ellipsize(status, ImGui::GetContentRegionAvail().x - (ui::icon_button_width(Icon::Copy, nullptr) * 2 + 16));
+    ImGui::TextColored(sc, "%s", shown.c_str());
+    if (shown != status && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", status.c_str());
+  }
   if (run_serial_ != run_->serial()) {
     run_serial_ = run_->serial();
     auto before = run_cache_.size();
@@ -353,8 +367,7 @@ void Ui::bottom_run(const Model& m) {
   }
   std::string partial = run_->partial_line();
   {
-    float bw = ImGui::GetFrameHeight() * 1.2f;
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 8, ImGui::GetContentRegionMax().x - bw * 2 - 8));
+    ImGui::SameLine(ImGui::GetContentRegionMax().x - ui::icon_button_width(Icon::Copy, nullptr) * 2 - 4);
     if (ui::icon_button("run_copy", Icon::Copy, tr("Copy the output"))) {
       std::string all;
       for (const auto& l : run_cache_) all += l.text + "\n";
@@ -370,7 +383,9 @@ void Ui::bottom_run(const Model& m) {
   // The output; with a line of input under it while the program runs.
   float input_h = run_->phase() == RunPhase::Running ? ImGui::GetFrameHeightWithSpacing() : 0.0f;
   ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::col(theme::kEditorBg));
-  ImGui::BeginChild("run_out", ImVec2(0, -input_h), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8, 6));
+  ImGui::BeginChild("run_out", ImVec2(0, -input_h), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_HorizontalScrollbar);
+  ImGui::PopStyleVar();
   ImGui::PushFont(theme::mono_font());
   auto color = [](RunLine::Kind k) {
     switch (k) {
@@ -406,7 +421,9 @@ void Ui::bottom_run(const Model& m) {
     }
   }
   if (run_cache_.empty() && partial.empty() && !busy) {
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x);
     ui::muted("%s", tr("F5 or the green triangle builds the project and runs its program; its output shows here."));
+    ImGui::PopTextWrapPos();
   }
   // Follow the newest lines while the view is at the bottom; scrolling up (wheel or scroll bar)
   // stops following, scrolling back to the bottom follows again.

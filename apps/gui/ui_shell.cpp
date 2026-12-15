@@ -2450,7 +2450,8 @@ void Ui::draw_inspector(const Model& m) {
     ImGui::SetCursorScreenPos(ImVec2(p0.x + big->FontSize + 10, p0.y - 2));
     ImGui::BeginGroup();
     ImGui::TextUnformatted(snap.project.c_str());
-    ui::muted("%s", root_.string().c_str());
+    ui::muted("%s", ui::ellipsize_path(root_.string(), ImGui::GetContentRegionAvail().x).c_str());
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", root_.string().c_str());
     ImGui::EndGroup();
     ImGui::Spacing();
     std::map<std::string, int> kinds, statuses;
@@ -2508,8 +2509,9 @@ void Ui::draw_inspector(const Model& m) {
   dl->AddText(big, big->FontSize, p, ImGui::GetColorU32(ic), icon(kind_icon(b->kind)));
   ImGui::SetCursorScreenPos(ImVec2(p.x + big->FontSize + 10, p.y - 2));
   ImGui::BeginGroup();
-  ImGui::TextUnformatted(core::last_segment(b->id).c_str());
-  ui::muted("%s", b->id.c_str());
+  ImGui::TextUnformatted(ui::ellipsize(core::last_segment(b->id), ImGui::GetContentRegionAvail().x).c_str());
+  ui::muted("%s", ui::ellipsize(b->id, ImGui::GetContentRegionAvail().x).c_str());
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", b->id.c_str());
   ImGui::EndGroup();
   ImGui::Spacing();
   ui::badge(tr_kind(b->kind), with_alpha(ic, 0.25f), ic);
@@ -2525,11 +2527,11 @@ void Ui::draw_inspector(const Model& m) {
   ImGui::PopTextWrapPos();
   ImGui::Spacing();
   if (ui::icon_button("in_schema", Icon::Schema, tr("Show on the schema"), false, tr("Schema"))) go_to(m, b->id);
-  ImGui::SameLine(0, 2);
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Card, tr("Card")), 4);
   if (ui::icon_button("in_card", Icon::Card, tr("Open card in editor"), false, tr("Card"))) w_.open_in_editor(b->dir + "/block.ksl", 1);
-  ImGui::SameLine(0, 2);
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Folder, tr("Folder")), 4);
   if (ui::icon_button("in_folder", Icon::Folder, tr("Open folder"), false, tr("Folder"))) w_.open_block_folder(b->id);
-  ImGui::SameLine(0, 2);
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Chat, tr("Chat")), 4);
   if (ui::icon_button("in_chat", Icon::Chat, tr("Write a request for this block in the chat: the changes stay inside it"), false, tr("Chat"))) {
     chat_scope_ = {ChatScope::Kind::Block, b->id};
     show_chat_ = true;
@@ -2537,7 +2539,7 @@ void Ui::draw_inspector(const Model& m) {
     chat_window_focus_ = true;
   }
   if (b->kind == "group") {
-    ImGui::SameLine(0, 2);
+    ui::same_line_if_fits(ui::icon_button_width(Icon::Layers, tr("Enter")), 4);
     if (ui::icon_button("in_enter", Icon::Layers, tr("Open this group"), false, tr("Enter"))) enter(b->id);
   }
   ImGui::Spacing();

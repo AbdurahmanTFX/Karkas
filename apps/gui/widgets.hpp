@@ -29,6 +29,8 @@ bool toggle(const char* id, Icon icon, const char* text, bool* v, const char* to
 void panel_title(const char* text, float reserve = -1.0f);
 // Collapsible section header like the side bar of an IDE.
 bool section(const char* label, bool default_open = true);
+// The width of an icon_button with a text, to keep room for it beside other things.
+[[nodiscard]] float icon_button_width(Icon icon, const char* text);
 // Rounded pill with text.
 void badge(const std::string& text, ImVec4 bg, ImVec4 fg = ImVec4(1, 1, 1, 1));
 // A chip (ADR 0071): a tinted box with a thin edge, its text in the color. As a button with `id`: true when
@@ -77,5 +79,9 @@ void ksl_wrapped(const std::string& text);
 bool copy_button(const char* id, const std::string& text);
 // The longest prefix of `s` (whole UTF-8 characters) that fits `width`, with "…" when cut.
 std::string ellipsize(const std::string& s, float width);
+// The same for a path: its end stays, "…/src/main.cpp".
+std::string ellipsize_path(const std::string& s, float width);
+// SameLine when `width` more still fits into the line, else the next item starts a new line.
+void same_line_if_fits(float width, float spacing = -1.0f);
 
 }  // namespace kk::gui::ui
