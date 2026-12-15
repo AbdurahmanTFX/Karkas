@@ -2354,6 +2354,9 @@ void Ui::draw_graph(const Model& m) {
   if (suppress_bg_menu_ > 0) {
     --suppress_bg_menu_;
     (void)ed::ShowBackgroundContextMenu();
+  } else if (!canvas_hovered_) {
+    // The editor takes every right click of the window for one on its background: over a panel or a tab the menu
+    // is theirs.
   } else if (ed::ShowNodeContextMenu(&ctx) && (node_of.contains(ctx.Get()) || (!locked && sketch_nodes_.contains(ctx.Get())))) {
     if (sketch_nodes_.contains(ctx.Get())) {
       sketch_target_ = sketch_nodes_[ctx.Get()];
