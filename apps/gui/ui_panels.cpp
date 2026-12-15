@@ -69,11 +69,11 @@ void Ui::panel_actions(const char* key, int shown, int hidden, const std::functi
   if (shown <= 0 && hidden <= 0) return;  // no buttons: what follows starts on a line of its own
   // Only the view is cleared, and it can be brought back: nothing to ask about.
   const std::string back = fmt::format(fmt::runtime(tr("Restore ({})")), hidden);
-  const float w = (shown > 0 ? ui::icon_button_width(Icon::Trash, nullptr) : 0) + (hidden > 0 ? ui::icon_button_width(Icon::Undo, back.c_str()) + 6 : 0);
+  const float w = (shown > 0 ? ui::icon_button_width(Icon::Trash, nullptr) : 0) + (hidden > 0 ? ui::icon_button_width(Icon::Undo, nullptr) + 2 : 0);
   ui::same_line_right(w);
   if (hidden > 0) {
-    if (ui::icon_button((std::string("restore_") + key).c_str(), Icon::Undo, nullptr, false, back.c_str())) restore();
-    if (shown > 0) ImGui::SameLine(0, 6);
+    if (ui::icon_button((std::string("restore_") + key).c_str(), Icon::Undo, back.c_str())) restore();
+    if (shown > 0) ImGui::SameLine(0, 2);
   }
   if (shown > 0 && ui::icon_button((std::string("clear_") + key).c_str(), Icon::Trash, tr("Clear the list"))) clear_all();
 }
@@ -220,11 +220,12 @@ void Ui::bottom_tickets(const Model& m) {
     if (ui::empty_state(Icon::Ticket, tr("No tickets yet"), tr("Give a task")) && chat_) show_chat_ = chat_focus_ = chat_window_focus_ = true;
     return;
   }
+  ImGui::AlignTextToFramePadding();
   ui::muted("%s", fmt::format(fmt::runtime(tr("Tickets: {}, ${:.4f}")), rows.size(), cost_total).c_str());
   if (ready_count_ > 0) {
     const std::string label = fmt::format(fmt::runtime(tr("Run ready ({})")), ready_count_);
-    ui::same_line_if_fits(ui::icon_button_width(Icon::Play, label.c_str()));
-    if (ui::icon_button("run_ready", Icon::Play, nullptr, false, label.c_str())) {
+    ui::same_line_if_fits(ui::icon_button_width(Icon::Play, nullptr));
+    if (ui::icon_button("run_ready", Icon::Play, label.c_str())) {
       chat_command_now("/ticket run-ready");
     }
   }
@@ -371,14 +372,15 @@ void Ui::bottom_tickets(const Model& m) {
     if (t->id == req_.ticket) cur = t;
   }
   if (m.ticket_text.empty() || cur == nullptr) {
+    ImGui::PushTextWrapPos(0.0f);
     ui::muted("%s", tr("Choose a ticket"));
+    ImGui::PopTextWrapPos();
   } else {
     // Actions first (always in reach), then id, kind, status, the title and the ticket.
     bool editing = ticket_edit_id_ == cur->id;
     ui::copy_button("tcopy", m.ticket_text);
-    if (!editing) ui::same_line_if_fits(ui::icon_button_width(Icon::Pencil, tr("Edit")), 4);
-    if (!editing && ui::icon_button("tedit", Icon::Pencil, nullptr,
-                                    false, tr("Edit"))) {
+    if (!editing) ImGui::SameLine(0, 2);
+    if (!editing && ui::icon_button("tedit", Icon::Pencil, tr("Edit the ticket"))) {
       ticket_edit_id_ = cur->id;
       ticket_edit_buf_ = m.ticket_text;
       ticket_edit_seen_ = m.ticket_edit_saved;
@@ -386,13 +388,13 @@ void Ui::bottom_tickets(const Model& m) {
       editing = true;
     }
     if (cur->status != "closed" && chat_) {
-      ui::same_line_if_fits(ui::icon_button_width(Icon::Play, tr("Run again")), 4);
-      if (ui::icon_button("trun", Icon::Play, nullptr, false, tr("Run again"))) {
+      ImGui::SameLine(0, 2);
+      if (ui::icon_button("trun", Icon::Play, tr("Run again"))) {
         show_chat_ = true;
         chat_->send(ChatMode::Task, "/ticket run " + cur->id);
       }
-      ui::same_line_if_fits(ui::icon_button_width(Icon::Check, tr("Close ticket")), 4);
-      if (ui::icon_button("tclose", Icon::Check, nullptr, false, tr("Close ticket"))) {
+      ImGui::SameLine(0, 2);
+      if (ui::icon_button("tclose", Icon::Check, tr("Close ticket"))) {
         chat_->send(ChatMode::Task, "/ticket close " + cur->id);
       }
     }
@@ -477,26 +479,23 @@ void Ui::bottom_agents(const Model& m) {
     const std::string since = fmt::format("{} · {}", when(a.started), elapsed(a.started));
     ui::same_line_if_fits(ImGui::CalcTextSize(since.c_str()).x);
     ui::muted("%s", since.c_str());
-    ui::same_line_if_fits(ui::icon_button_width(Icon::Eye, tr("Watch")), 16);
-    if (ui::icon_button("watch", Icon::Eye, nullptr, false, tr("Watch"))) open_live(a.journal.filename().string());
-    ui::same_line_if_fits(a.stopping ? ImGui::CalcTextSize(tr("stopping...")).x : ui::icon_button_width(Icon::Stop, tr("Stop")), 6);
+    ui::same_line_if_fits(ui::icon_button_width(Icon::Eye, nullptr), 16);
+    if (ui::icon_button("watch", Icon::Eye, tr("Watch"))) open_live(a.journal.filename().string());
+    ui::same_line_if_fits(a.stopping ? ImGui::CalcTextSize(tr("stopping...")).x : ui::icon_button_width(Icon::Stop, nullptr), 6);
     if (a.stopping) {
       ImGui::TextColored(theme::col(theme::kYellow), "%s", tr("stopping..."));
-    } else if (ui::icon_button("stop", Icon::Stop, tr("After its current step"),
-                               false, tr("Stop"))) {
+    } else if (ui::icon_button("stop", Icon::Stop, ui::tip(tr("Stop"), tr("After its current step")).c_str())) {
       w_.stop_run(a.journal);
     }
     if (a.pid > 0 && a.pid != core::current_pid()) {
-      ui::same_line_if_fits(ui::icon_button_width(Icon::Stop, tr("Stop command")), 6);
+      ui::same_line_if_fits(ui::icon_button_width(Icon::Close, nullptr), 2);
       auto it = interrupted_.find(a.pid);
       if (it == interrupted_.end()) {
-        if (ui::icon_button("int", Icon::Stop, fmt::format(fmt::runtime(tr("All agents of the command {}")), a.pid).c_str(),
-                            false, tr("Stop command"))) {
+        if (ui::icon_button("int", Icon::Close, ui::tip(tr("Stop command"), fmt::format(fmt::runtime(tr("All agents of the command {}")), a.pid).c_str()).c_str())) {
           interrupt_process(a.pid);
         }
       } else if (ImGui::GetTime() - it->second > kKillAfterS) {
-        if (ui::icon_button("kill", Icon::Error, tr("At once, the current step is lost"), false,
-                            tr("Kill"))) {
+        if (ui::icon_button("kill", Icon::Error, ui::tip(tr("Kill"), tr("At once, the current step is lost")).c_str())) {
           core::pid_kill(a.pid);
         }
       } else {

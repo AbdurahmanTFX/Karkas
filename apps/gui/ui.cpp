@@ -2528,7 +2528,7 @@ void Ui::draw_graph(const Model& m) {
       target_ = scope;
     }
     if (ImGui::MenuItem(with_icon(Icon::Fit, tr("Fit to view")).c_str())) navigate_ = 1;
-    if (!nested && ImGui::MenuItem(with_icon(Icon::Schema, tr("Arrange blocks and lines")).c_str())) arrange_request_ = true;
+    if (!nested && ImGui::MenuItem(with_icon(Icon::Arrange, tr("Arrange blocks and lines")).c_str())) arrange_request_ = true;
     if (ImGui::MenuItem(with_icon(Icon::Corner, tr("Lines with right angles")).c_str(), nullptr, settings_.square_lines)) {
       square_lines(!settings_.square_lines);
     }

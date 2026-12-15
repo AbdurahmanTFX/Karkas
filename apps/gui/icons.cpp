@@ -266,10 +266,9 @@ const std::array<Sdf, static_cast<std::size_t>(Icon::Count)>& shapes() {
       },
       // Dock (a window with a pane at its right edge: a tile in the layout)
       [](V p) { return U(rect(p, 2.8f, 3.6f, 21.2f, 20.4f), U(line(p, {{14.6f, 3.6f}, {14.6f, 20.4f}}), line(p, {{17.4f, 8}, {18.4f, 8}}))); },
-      // Sketch (a pencil line over dashed blocks: the prototype)
+      // Sketch (a pencil and the line it draws: the prototype)
       [](V p) {
-        float gaps = U(box(p, {0.20f, 0.0f}, {0.27f, 1.0f}), box(p, {0.72f, 0.0f}, {0.79f, 1.0f}));
-        return U(S(U(rect(p, 1.8f, 2.6f, 10, 9.4f), rect(p, 13.6f, 14.4f, 22.2f, 21.4f)), gaps), line(p, {{7.2f, 9.6f}, {15, 14.2f}}));
+        return U(shape(p, {{8.2f, 12.2f}, {17.4f, 3}, {21, 6.6f}, {11.8f, 15.8f}, {7.2f, 16.8f}}), line(p, {{2.4f, 20.8f}, {7, 20.8f}, {10.4f, 19.2f}, {14, 21.2f}, {21.4f, 20.8f}}));
       },
       // Corner (two blocks joined by a line with right angles)
       [](V p) {
@@ -328,6 +327,10 @@ const std::array<Sdf, static_cast<std::size_t>(Icon::Count)>& shapes() {
       },
       // Book
       [](V p) { return U(rect(p, 4.2f, 2.4f, 19.8f, 21.6f), line(p, {{4.2f, 17.2f}, {19.8f, 17.2f}})); },
+      // Arrange (blocks in even rows)
+      [](V p) {
+        return U(U(rect(p, 2.8f, 2.8f, 10, 10), rect(p, 14, 2.8f, 21.2f, 10)), U(rect(p, 2.8f, 14, 10, 21.2f), rect(p, 14, 14, 21.2f, 21.2f)));
+      },
   };
   return s;
 }

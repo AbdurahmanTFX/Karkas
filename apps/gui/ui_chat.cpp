@@ -361,11 +361,11 @@ void Ui::chat_change(const Model* m, const std::string& id, float col) {
     if (ui::primary_button(with_icon(Icon::Check, tr("Approve")))) w_.approve_change(id);
     ui::same_line_if_fits(ui::icon_button_width(Icon::Close, tr("Reject")), 6);
     if (ui::icon_button("reject_c", Icon::Close, nullptr, false, tr("Reject"))) w_.reject_change(id);
-    ui::same_line_if_fits(ui::icon_button_width(Icon::Schema, tr("On the schema")), 6);
+    ui::same_line_if_fits(ui::icon_button_width(Icon::Schema, nullptr) + ui::icon_button_width(Icon::Pencil, nullptr) + 2, 6);
   }
-  if (ui::icon_button("show_c", Icon::Schema, nullptr, false, tr("On the schema"))) show();
+  if (ui::icon_button("show_c", Icon::Schema, tr("Show on the schema"))) show();
   if (pending) {
-    ui::same_line_if_fits(ui::icon_button_width(Icon::Pencil, ""), 6);
+    ImGui::SameLine(0, 2);
     if (ui::icon_button("edit_c", Icon::Pencil, tr("Edit"))) {
       show();
       edit_change_next_ = id;
@@ -1154,17 +1154,17 @@ void Ui::chat_live(const Model* m) {
   if (is_active) {
     for (const auto& a : m->active) {
       if (a.journal.filename().string() != live_journal_) continue;
-      ui::same_line_if_fits(ui::icon_button_width(Icon::Stop, tr("Stop")), 4);
+      ui::same_line_if_fits(a.stopping ? ImGui::CalcTextSize(tr("Stopping...")).x : ui::icon_button_width(Icon::Stop, nullptr), 4);
       if (a.stopping) {
         ui::muted("%s", tr("Stopping..."));
-      } else if (ui::icon_button("stop_run", Icon::Stop, nullptr, false, tr("Stop"))) {
+      } else if (ui::icon_button("stop_run", Icon::Stop, ui::tip(tr("Stop"), tr("After its current step")).c_str())) {
         w_.stop_run(a.journal);
       }
     }
   }
   if (!live_follow_ && !m->active.empty() && !is_active) {
-    ui::same_line_if_fits(ui::icon_button_width(Icon::Eye, tr("Who works now")), 4);
-    if (ui::icon_button("follow", Icon::Eye, nullptr, false, tr("Who works now"))) live_follow_ = true;
+    ui::same_line_if_fits(ui::icon_button_width(Icon::Eye, nullptr), 4);
+    if (ui::icon_button("follow", Icon::Eye, tr("Who works now"))) live_follow_ = true;
   }
   ui::same_line_if_fits(ui::icon_button_width(Icon::Copy, ""), 4);
   std::string all;

@@ -228,7 +228,7 @@ void Ui::run_program_line(const Model& m) {
     // little the button goes to a line of its own.
     const char* change = info.error.empty() ? tr("Change") : tr("Name the program");
     const float gap = ImGui::GetStyle().ItemSpacing.x;
-    const float room = ImGui::GetContentRegionAvail().x - ui::icon_button_width(Icon::Pencil, change) - gap;
+    const float room = ImGui::GetContentRegionAvail().x - ui::icon_button_width(Icon::Pencil, nullptr) - gap;
     const bool beside = room > ImGui::GetFontSize() * 14;
     ImGui::AlignTextToFramePadding();
     if (!info.known) {
@@ -254,8 +254,7 @@ void Ui::run_program_line(const Model& m) {
       }
     }
     if (beside) ImGui::SameLine();
-    if (ui::icon_button("run_edit", Icon::Pencil, nullptr, false,
-                        change)) {
+    if (ui::icon_button("run_edit", Icon::Pencil, change)) {
       run_edit_ = true;
       run_edit_focus_ = true;
       run_edit_buf_ = info.run_command.empty() ? info.shown : info.run_command;
@@ -308,12 +307,12 @@ void Ui::bottom_run(const Model& m) {
   if (!run_) return;
   bool busy = run_->busy();
   // First line: run, stop, the state; clear and copy on the right.
-  if (ui::icon_button("run_go", Icon::Play, "F5", false, busy ? tr("Run again") : tr("Run"))) {
+  if (ui::icon_button("run_go", Icon::Play, ui::tip(busy ? tr("Run again") : tr("Run"), "F5").c_str())) {
     start_run(true);
   }
   ImGui::SameLine(0, 4);
   ImGui::BeginDisabled(!busy);
-  if (ui::icon_button("run_stop", Icon::Stop, "Shift+F5", false, tr("Stop"))) {
+  if (ui::icon_button("run_stop", Icon::Stop, ui::tip(tr("Stop"), "Shift+F5").c_str())) {
     run_restart_ = false;
     run_->stop();
   }

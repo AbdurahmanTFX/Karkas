@@ -81,7 +81,7 @@ void Ui::draw_prototype_bar(const Model& m) {
     ImGui::SameLine();
     ui::muted("%s", fmt::format(fmt::runtime(tr("drawn on {}")), sketch_.scope.empty() ? std::string("/") : sketch_.scope).c_str());
     ImGui::SameLine();
-    if (ui::icon_button("pr_go", Icon::ArrowUp, nullptr, false, tr("Open"))) enter(sketch_.scope);
+    if (ui::icon_button("pr_go", Icon::ArrowUp, tr("Open"))) enter(sketch_.scope);
     return;
   }
   // The architect's run writes the sketch too (its renames, "sent"): read it again when it changed.
@@ -98,8 +98,8 @@ void Ui::draw_prototype_bar(const Model& m) {
   // The idea: what is built (the architect reads it with the sketch).
   ImGui::SetNextItemWidth(std::max(160.0f, ImGui::GetContentRegionAvail().x * 0.42f));
   if (ImGui::InputTextWithHint("##idea", tr("Idea"), &sketch_.idea)) save_prototype();
-  ui::same_line_if_fits(ui::icon_button_width(Icon::Plus, tr("Block")), 6);
-  if (ui::icon_button("pr_add", Icon::Plus, nullptr, false, tr("Block"))) sketch_add_center_ = true;
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Plus, nullptr), 6);
+  if (ui::icon_button("pr_add", Icon::Plus, tr("Add a block"))) sketch_add_center_ = true;
   const std::string send_label = with_icon(Icon::Check, sketch_.sent.empty() ? tr("Give to the architect") : tr("Send again"));
   ui::same_line_if_fits(ui::button_width(send_label.c_str()), 4);
   ImGui::PushStyleColor(ImGuiCol_Button, with_alpha(kSketchCol, 0.55f));

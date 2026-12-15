@@ -128,7 +128,7 @@
 {"Edit the text", "Править текст"},
 {"Edit the text in a tab", "Править текст во вкладке"},
 {"(empty)", "(пусто)"},
-{"(empty: Open writes it)", "(пусто: «Открыть» — и пишите)"},
+{"Nothing written yet", "Пока пусто"},
 {"found: {}", "найдено: {}"},
 {"in {}", "в: {}"},
 {"IN THIS TOPIC", "В ЭТОЙ ТЕМЕ"},

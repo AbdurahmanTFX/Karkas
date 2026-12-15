@@ -151,17 +151,15 @@ void Ui::set_note_view(const std::string& file, NoteView v) {
 void Ui::note_view_buttons(const std::string& file) {
   NoteView v = note_view_of(file);
   ImGui::SameLine(0, 14);
-  if (ui::icon_button("nv_edit", Icon::Pencil, tr("The text as written (Markdown)"), v == NoteView::Edit, tr("Text"))) {
+  if (ui::icon_button("nv_edit", Icon::Pencil, tr("The text as written (Markdown)"), v == NoteView::Edit)) {
     set_note_view(file, NoteView::Edit);
   }
   ImGui::SameLine(0, 2);
-  if (ui::icon_button("nv_split", Icon::Windows, nullptr, v == NoteView::Split,
-                      tr("Both"))) {
+  if (ui::icon_button("nv_split", Icon::Windows, tr("Both"), v == NoteView::Split)) {
     set_note_view(file, NoteView::Split);
   }
   ImGui::SameLine(0, 2);
-  if (ui::icon_button("nv_view", Icon::Eye, nullptr, v == NoteView::Preview,
-                      tr("Rendered"))) {
+  if (ui::icon_button("nv_view", Icon::Eye, tr("Rendered"), v == NoteView::Preview)) {
     set_note_view(file, NoteView::Preview);
   }
 }
@@ -321,15 +319,15 @@ void Ui::notes_tools(const Model& m) {
     note_dialog_focus_ = true;
   };
   ImGui::BeginDisabled(locked);
-  if (ui::icon_button("tb_note", Icon::Plus, nullptr, false, tr("Note"))) make("add_note");
+  if (ui::icon_button("tb_note", Icon::FilePlus, tr("New note"))) make("add_note");
   ImGui::SameLine(0, 4);
-  if (ui::icon_button("tb_topic", Icon::Folder, nullptr, false, tr("Topic"))) make("add_topic");
+  if (ui::icon_button("tb_topic", Icon::Folder, tr("New topic"))) make("add_topic");
   ImGui::EndDisabled();
   ImGui::SameLine(0, 4);
   arrange_buttons(m);
   line();
   bool all = req_.all_levels;
-  if (ui::toggle("tb_all", Icon::Layers, tr("All levels"), &all, nullptr)) set_all_levels(m, all);
+  if (ui::toggle("tb_all", Icon::Layers, tr("All levels"), &all)) set_all_levels(m, all);
   ImGui::SameLine(0, 4);
   view_button();
   line();
@@ -532,10 +530,10 @@ void Ui::inspector_note(const Model& m, const index::BlockRow& b) {
   ImGui::EndGroup();
   ImGui::Spacing();
   const auto* n = note_of(m, b.id);
-  if (!topic && ui::icon_button("nt_open", Icon::Pencil, tr("Edit the text in a tab"), false, tr("Open"))) open_note(m, b.id);
-  if (topic && ui::icon_button("nt_enter", Icon::Layers, tr("Open this topic"), false, tr("Enter"))) enter(b.id);
-  ui::same_line_if_fits(ui::icon_button_width(Icon::Card, tr("Rename")), 2);
-  if (ui::icon_button("nt_rename", Icon::Card, tr("Change the title (links that name it follow)"), false, tr("Rename"))) {
+  if (!topic && ui::icon_button("nt_open", Icon::Pencil, tr("Edit the text in a tab"))) open_note(m, b.id);
+  if (topic && ui::icon_button("nt_enter", Icon::Layers, tr("Open this topic"))) enter(b.id);
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Card, nullptr), 2);
+  if (ui::icon_button("nt_rename", Icon::Card, tr("Change the title (links that name it follow)"))) {
     note_dialog_ = "retitle";
     note_target_ = b.id;
     note_title_buf_ = b.purpose;
@@ -548,8 +546,8 @@ void Ui::inspector_note(const Model& m, const index::BlockRow& b) {
     note_dialog_ = "remove";
     note_target_ = b.id;
   }
-  ui::same_line_if_fits(ui::icon_button_width(Icon::Chat, tr("Ask")), 2);
-  if (ui::icon_button("nt_ask", Icon::Chat, nullptr, false, tr("Ask"))) {
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Chat, nullptr), 2);
+  if (ui::icon_button("nt_ask", Icon::Chat, tr("Ask about this note"))) {
     chat_scope_ = {ChatScope::Kind::Block, b.id};
     scope_seen_block_ = req_.selected;
     show_chat_ = true;
@@ -585,7 +583,7 @@ void Ui::inspector_note(const Model& m, const index::BlockRow& b) {
     ImGui::BeginChild("nt_text", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders);
     std::string text = n != nullptr ? n->text : "";
     if (core::trim(text).empty()) {
-      ui::muted("%s", tr("(empty: Open writes it)"));
+      ui::muted("%s", tr("Nothing written yet"));
     } else if (n->markdown && n->doc) {
       // Markdown rendered (ADR 0040): links go to their notes, a double click edits that place.
       constexpr std::size_t kShownBlocks = 80;
@@ -639,7 +637,7 @@ void Ui::inspector_note(const Model& m, const index::BlockRow& b) {
       const auto& mn = m.mentions[i];
       ImGui::PushID(static_cast<int>(i));
       bool here = mn.src == b.id;  // this note names another one, or another note names this one
-      if (ui::icon_button("ment_link", Icon::Link, tr("Make these words a [[link]]"), false, tr("Link"))) w_.link_mention(mn.src, mn.dst);
+      if (ui::icon_button("ment_link", Icon::Link, tr("Make these words a [[link]]"))) w_.link_mention(mn.src, mn.dst);
       ImGui::SameLine();
       ImGui::PushTextWrapPos(0);
       ImGui::TextUnformatted(here ? fmt::format(fmt::runtime(tr("names \"{}\": {}")), block_title(m, mn.dst), mn.text).c_str()

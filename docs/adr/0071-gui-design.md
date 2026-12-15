@@ -31,6 +31,9 @@ the start page, the main window, the chat) and asked for it, with smooth motion 
   button. The name of the project and the switches of the panels are not repeated there.
 - **Settings are rows**: a name, if needed one quiet line, the control at the right, in groups with a title. The
   AI has three pages (connections, who works where, MCP) and one dialog for a single AI.
+- **Tools are icons**, what they do is in the tooltip, also while they are disabled. Words stay on decisions
+  (Approve, Reject, Save), on the next step of an answer in the chat, in the settings and dialogs, and where the
+  text is a value (a ticket, a block). Two tools side by side never share a look: Sketch is a pencil, Arrange a grid.
 - **A panel lies over the others only when the human chose it.** One dropped beside every place goes back to its
   own. The side bar, the inspector and the chat take the whole height, the bottom panels stand between them.
   Layouts saved before version 2 give way once to this one.

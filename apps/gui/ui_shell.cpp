@@ -952,6 +952,7 @@ void Ui::side_changes(const Model& m) {
     }
     rows.push_back(&c);
   }
+  ImGui::AlignTextToFramePadding();
   ui::muted("%s", fmt::format(fmt::runtime(tr("{} pending, {} decided")), pending, static_cast<int>(m.changes.size()) - pending).c_str());
   int decided_shown = static_cast<int>(rows.size()) - pending;
   float right = (decided_shown > 0 ? ImGui::GetFrameHeight() * 1.4f : 0) + (hidden > 0 ? ImGui::GetFrameHeight() * 1.4f : 0);
@@ -1312,25 +1313,23 @@ void Ui::draw_editor(const Model& m) {
 }
 
 void Ui::draw_schema_toolbar(const Model& m) {
-  // One row: where we are at the left, what can be done at the right. The tools lose their words, then go to a
-  // row of their own when the panel is narrow.
+  // One row: where we are at the left, what can be done at the right. The tools go to a row of their own when
+  // the panel is narrow.
   const float x0 = ImGui::GetCursorScreenPos().x;
   const float avail = ImGui::GetContentRegionAvail().x - 8;
   const float crumbs = std::min(address_width(m), avail * 0.6f);
   const float gap = ImGui::GetFontSize();
-  const bool words = toolbar_full_w_ + crumbs + gap <= avail;
-  const float tools = words ? toolbar_full_w_ : toolbar_small_w_;
-  const bool beside = tools + crumbs + gap <= avail;
-  draw_address(m, beside ? avail - tools - gap : avail);
+  const bool beside = toolbar_w_ + crumbs + gap <= avail;
+  draw_address(m, beside ? avail - toolbar_w_ - gap : avail);
   if (beside) ImGui::SameLine(0, 0);
-  if (beside) ImGui::SetCursorScreenPos(ImVec2(x0 + avail - tools, ImGui::GetCursorScreenPos().y));
-  ui::tool_row_begin(&toolbar_full_w_, words ? 0 : 1);
+  if (beside) ImGui::SetCursorScreenPos(ImVec2(x0 + avail - toolbar_w_, ImGui::GetCursorScreenPos().y));
+  ui::tool_row_begin();
   if (notes_) {
     notes_tools(m);
   } else {
     schema_tools(m);
   }
-  toolbar_small_w_ = ui::tool_row_end(&toolbar_full_w_, toolbar_small_w_);
+  toolbar_w_ = ui::tool_row_end();
   if (!notes_) draw_prototype_bar(m);
 }
 
@@ -1343,19 +1342,19 @@ void Ui::schema_tools(const Model& m) {
     ImGui::SameLine(0, 6);
   };
   ImGui::BeginDisabled(locked);
-  if (ui::icon_button("tb_add", Icon::Plus, nullptr, false, tr("Block"))) {
+  if (ui::icon_button("tb_add", Icon::Plus, tr("Add a block"))) {
     dialog_ = "add_block";
     target_ = req_.scope;
   }
   ImGui::SameLine(0, 4);
   bool proto = proto_on_;  // ghost blocks and dependencies for the architect (ADR 0035)
-  if (ui::toggle("tb_proto", Icon::Sketch, tr("Sketch"), &proto, nullptr)) set_prototype(proto);
+  if (ui::toggle("tb_proto", Icon::Sketch, tr("Sketch"), &proto)) set_prototype(proto);
   ImGui::EndDisabled();
   ImGui::SameLine(0, 4);
   arrange_buttons(m);
   line();
   bool all = req_.all_levels;
-  if (ui::toggle("tb_all", Icon::Layers, tr("All levels"), &all, nullptr)) set_all_levels(m, all);
+  if (ui::toggle("tb_all", Icon::Layers, tr("All levels"), &all)) set_all_levels(m, all);
   ImGui::SameLine(0, 4);
   view_button();
   line();
@@ -1386,7 +1385,7 @@ void Ui::view_menu_items() {
 }
 
 void Ui::view_button() {
-  if (ui::icon_button("tb_view", Icon::Sliders, nullptr, false, tr("View"))) ImGui::OpenPopup("view_popup");
+  if (ui::icon_button("tb_view", Icon::Sliders, tr("View"))) ImGui::OpenPopup("view_popup");
   ui::menu_under();
   if (ImGui::BeginPopup("view_popup")) {
     ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);  // several of them at once
@@ -1434,7 +1433,8 @@ void Ui::arrange_buttons(const Model& m) {
   if (arrange_undo_ && arrange_undo_->view != view) arrange_undo_.reset();  // another level: no way back
   const bool nested = !m.nested.empty() || !req_.expanded.empty() || req_.all_levels;
   ImGui::BeginDisabled(nested || m.graph.nodes.empty() || settings_.schema_locked);
-  if (ui::icon_button("tb_arrange", Icon::Schema, nested ? tr("Works on one level: close the opened groups first") : nullptr, false, tr("Arrange"))) {
+  const std::string arrange = nested ? ui::tip(tr("Arrange"), tr("Works on one level: close the opened groups first")) : std::string(tr("Arrange"));
+  if (ui::icon_button("tb_arrange", Icon::Arrange, arrange.c_str())) {
     arrange_request_ = true;
   }
   ImGui::EndDisabled();
@@ -1496,7 +1496,7 @@ void Ui::draw_file_header(const Model& m, const std::string& file) {
     ImGui::TextColored(dirty ? theme::col(theme::kOrange) : theme::col(theme::kGreen), "%s", dirty ? tr("● edited") : tr("saved"));
     ImGui::SameLine();
     ImGui::BeginDisabled(!dirty);
-    if (ui::icon_button("note_save", Icon::Check, "Ctrl+S", false, tr("Save"))) autosave_notes(true);
+    if (ui::icon_button("note_save", Icon::Check, ui::tip(tr("Save"), "Ctrl+S").c_str())) autosave_notes(true);
     ImGui::EndDisabled();
     if (core::md::is_markdown_file(file)) note_view_buttons(file);
     ImGui::Dummy(ImVec2(1, 2));
@@ -1639,16 +1639,14 @@ void Ui::inspector_card(const Model& m, const index::BlockRow& b) {
         ImGui::PushTextWrapPos(0);
         ImGui::TextColored(theme::col(theme::kOrange), "%s", tr("The card changed on disk while you edit it."));
         ImGui::PopTextWrapPos();
-        if (ui::icon_button("card_reload", Icon::Undo, tr("Drop the edits"), false, tr("Reload"))) {
+        if (ui::icon_button("card_reload", Icon::Undo, ui::tip(tr("Reload"), tr("Drop the edits")).c_str())) {
           card_edit_buf_ = card_edit_base_ = m.card_text;
         }
       }
     }
   }
   if (card_edit_block_ != b.id) {
-    if (ui::icon_button("card_edit", Icon::Pencil, nullptr,
-                        false, tr("Edit")) &&
-        current) {
+    if (ui::icon_button("card_edit", Icon::Pencil, tr("Edit the card")) && current) {
       card_edit_block_ = b.id;
       card_edit_buf_ = card_edit_base_ = m.card_text;
       card_saved_ = false;
@@ -1707,8 +1705,7 @@ void Ui::inspector_guarantees(const Model& m, const index::BlockRow& b) {
       ImGui::TextUnformatted(i.c_str());
       ImGui::PopTextWrapPos();
     }
-    if (can_edit && ui::icon_button("inv_edit", Icon::Pencil, nullptr,
-                                    false, tr("Edit guarantees"))) {
+    if (can_edit && ui::icon_button("inv_edit", Icon::Pencil, tr("Edit guarantees"))) {
       inv_edit_block_ = b.id;
       inv_edit_ = inv_edit_base_ = now;
       if (inv_edit_.empty()) inv_edit_.emplace_back();
@@ -1726,7 +1723,7 @@ void Ui::inspector_guarantees(const Model& m, const index::BlockRow& b) {
     ImGui::PopID();
   }
   if (remove >= 0) inv_edit_.erase(inv_edit_.begin() + remove);
-  if (ui::icon_button("inv_add", Icon::Plus, tr("Add a guarantee"), false, tr("Add"))) inv_edit_.emplace_back();
+  if (ui::icon_button("inv_add", Icon::Plus, tr("Add a guarantee"))) inv_edit_.emplace_back();
   std::vector<std::string> cleaned;
   for (const auto& i : inv_edit_) {
     if (!core::trim(i).empty()) cleaned.emplace_back(core::trim(i));
@@ -1843,13 +1840,13 @@ void Ui::inspector_pins(const std::string& block, const std::string& dir, bool g
     if (group) {
       ImGui::Checkbox(tr("also for the blocks inside"), &pin_new_nested_);
       // The field and the button go to the next line together.
-      ui::same_line_if_fits(until_w + ImGui::GetStyle().ItemSpacing.x + ui::icon_button_width(Icon::Pin, tr("Pin")));
+      ui::same_line_if_fits(until_w + ImGui::GetStyle().ItemSpacing.x + ui::icon_button_width(Icon::Pin, nullptr));
     }
     ImGui::SetNextItemWidth(until_w);
     ImGui::InputTextWithHint("##pin_until", tr("until T-NNNN"), &pin_new_until_);
-    ui::same_line_if_fits(ui::icon_button_width(Icon::Pin, tr("Pin")));
+    ui::same_line_if_fits(ui::icon_button_width(Icon::Pin, nullptr));
     ImGui::BeginDisabled(core::trim(pin_new_).empty());
-    if (ui::icon_button("pin_add", Icon::Pin, tr("Pin it: every agent working here reads it"), false, tr("Pin"))) {
+    if (ui::icon_button("pin_add", Icon::Pin, tr("Pin it: every agent working here reads it"))) {
       core::PinEntry p;
       p.text = pin_new_;
       p.nested = group && pin_new_nested_;
@@ -1999,7 +1996,7 @@ void Ui::inspector_remarks(const std::string& block) {
   ImGui::SetNextItemWidth(-1);
   ImGui::InputTextWithHint("##remark_new", tr("Leave a remark for the owner of this block..."), &remark_new_);
   ImGui::BeginDisabled(core::trim(remark_new_).empty());
-  if (ui::icon_button("remark_add", Icon::Chat, tr("Leave the remark (the AI does not see it)"), false, tr("Remark"))) {
+  if (ui::icon_button("remark_add", Icon::Chat, tr("Leave the remark (the AI does not see it)"))) {
     auto r = core::add_remark(root_, core::Remark{.block = block, .text = remark_new_});
     done(r ? kk::VoidResult{} : kk::VoidResult(std::unexpected(r.error())));
     if (r) remark_new_.clear();
@@ -2021,7 +2018,7 @@ void Ui::inspector_remarks(const std::string& block) {
     ImGui::InputTextWithHint("##req_sketch", tr("+ fn wanted_function(Arg) -> Result"), &request_sketch_);
   }
   ImGui::BeginDisabled(core::trim(request_text_).empty() || core::trim(request_to_).empty());
-  if (ui::icon_button("request_add", Icon::Send, tr("Send the request to the owner of that block"), false, tr("Request"))) {
+  if (ui::icon_button("request_add", Icon::Send, tr("Send the request to the owner of that block"))) {
     core::BlockRequest q{.from = block, .to = std::string(core::trim(request_to_)), .kind = std::array{"behaviour", "contract", "question"}[request_kind_],
                          .text = request_text_};
     if (request_kind_ == 1 && !core::trim(request_sketch_).empty()) q.sketch = {std::string(core::trim(request_sketch_))};
@@ -2260,17 +2257,17 @@ void Ui::draw_inspector(const Model& m) {
   ImGui::TextUnformatted(b->purpose.c_str());
   ImGui::PopTextWrapPos();
   ImGui::Spacing();
-  if (ui::icon_button("in_chat", Icon::Chat, nullptr, false, tr("Chat"))) {  // the changes stay inside this block
+  if (ui::icon_button("in_chat", Icon::Chat, tr("Chat about this block"))) {  // the changes stay inside this block
     chat_scope_ = {ChatScope::Kind::Block, b->id};
     show_chat_ = true;
     chat_focus_ = true;
     chat_window_focus_ = true;
   }
   if (b->kind == "group") {
-    ui::same_line_if_fits(ui::icon_button_width(Icon::Layers, tr("Enter")), 4);
-    if (ui::icon_button("in_enter", Icon::Layers, nullptr, false, tr("Enter"))) enter(b->id);
+    ImGui::SameLine(0, 2);
+    if (ui::icon_button("in_enter", Icon::Layers, tr("Enter"))) enter(b->id);
   }
-  ui::same_line_if_fits(ui::icon_button_width(Icon::Schema, nullptr) * 3, 6);
+  ImGui::SameLine(0, 2);
   if (ui::icon_button("in_schema", Icon::Schema, tr("Show on the schema"))) go_to(m, b->id);
   ImGui::SameLine(0, 2);
   if (ui::icon_button("in_card", Icon::Card, tr("Open card in editor"))) w_.open_in_editor(b->dir + "/block.ksl", 1);

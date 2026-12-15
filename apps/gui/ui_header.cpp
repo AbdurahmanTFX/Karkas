@@ -162,7 +162,7 @@ void Ui::collect_palette(const Model* m) {
   }
   command(Icon::Chat, tr("Write in the chat"), "chat", "Ctrl+Shift+O");
   if (m != nullptr && m->can_undo) command(Icon::Undo, tr("Undo the last edit"), "undo");
-  command(Icon::Schema, tr("Arrange the blocks"), "arrange");
+  command(Icon::Arrange, tr("Arrange the blocks"), "arrange");
   command(Icon::Layers, tr("All levels"), "levels");
   command(Icon::Fit, tr("Fit to view"), "fit");
   command(Icon::Focus, tr("Schema only"), "only", "F11");

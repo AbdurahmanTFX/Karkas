@@ -362,7 +362,7 @@ void Ui::draw_model_chip(const Model& m) {
     auto it = cfg_.levels.find(level);
     cur = fmt::format(fmt::runtime(tr("AI: {}")), it == cfg_.levels.end() ? std::string(tr("auto")) : short_tier(it->second));
   }
-  if (ui::icon_button("tb_model", Icon::Agent, tr("Which AI works here"), false, cur.c_str())) {
+  if (ui::icon_button("tb_model", Icon::Agent, ui::tip(cur.c_str(), tr("Which AI works here")).c_str())) {
     ImGui::OpenPopup("model_popup");
   }
   ui::menu_under(true);

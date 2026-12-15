@@ -643,10 +643,9 @@ class Ui {
   };
   std::optional<ArrangeUndo> arrange_undo_;
   void arrange_buttons(const Model& m);  // the toolbar's "Arrange" and its way back
-  // ADR 0043: the schema's tool bar fits its panel (texts go, rows wrap); lines with right angles; the
+  // ADR 0043: the schema's tool bar fits its panel (rows wrap); lines with right angles; the
   // schema alone over the window (the panels come back as they were).
-  float toolbar_full_w_ = 0;   // with words, as icons (last frame)
-  float toolbar_small_w_ = 0;
+  float toolbar_w_ = 0;  // last frame
   void schema_tools(const Model& m);
   void view_button();  // the menu of what the schema shows
   struct SchemaOnly {

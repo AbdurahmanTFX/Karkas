@@ -21,29 +21,24 @@ namespace {
 // The tool bar being drawn (tool_row_begin .. tool_row_end).
 struct Row {
   bool on = false;
-  bool compact = false;  // icons only
   bool wrapped = false;  // it took a second row
   float start = 0;       // the left edge of the bar
   float limit = 0;       // the right edge of the panel's content
-  float needed = 0;      // the width of the bar on one row with its texts
+  float needed = 0;      // the width of the bar on one row
 } g_row;
 
 }  // namespace
 
-void tool_row_begin(float* full, int compact) {
+void tool_row_begin() {
+  g_row = {};
   g_row.on = true;
   g_row.start = ImGui::GetCursorScreenPos().x;
   g_row.limit = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
-  g_row.compact = compact < 0 ? *full > g_row.limit - g_row.start + 0.5f : compact == 1;
-  g_row.needed = 0;
-  g_row.wrapped = false;
 }
 
-float tool_row_end(float* full, float small) {
-  const float w = g_row.wrapped ? g_row.needed : ImGui::GetItemRectMax().x - g_row.start;
-  if (!g_row.compact) *full = w;
+float tool_row_end() {
   g_row.on = false;
-  return g_row.compact ? w : small;
+  return g_row.wrapped ? g_row.needed : ImGui::GetItemRectMax().x - g_row.start;
 }
 
 void tool_fit(float width) {
@@ -55,8 +50,6 @@ void tool_fit(float width) {
     g_row.wrapped = true;
   }
 }
-
-bool tool_compact() { return g_row.on && g_row.compact; }
 
 namespace {
 
@@ -99,27 +92,20 @@ bool flat_button(const char* label, ImVec2 pad, bool on, bool edge) {
 
 bool icon_button(const char* id, Icon icon_id, const char* tooltip, bool on, const char* text) {
   const bool has_text = text != nullptr && *text != '\0';
-  const bool show_text = has_text && !tool_compact();
-  std::string label = show_text ? with_icon(icon_id, text) : std::string(icon(icon_id));
-  const ImVec2 pad(show_text ? 8.0f : 6.0f, 4.0f);
-  if (g_row.on) {
-    if (has_text && !show_text) {  // the width it needs with its text, for when there is room again
-      g_row.needed += ImGui::CalcTextSize(with_icon(icon_id, text).c_str()).x + 4 - ImGui::CalcTextSize(label.c_str()).x;
-    }
-    tool_fit(ImGui::CalcTextSize(label.c_str()).x + pad.x * 2);
-  }
+  std::string label = has_text ? with_icon(icon_id, text) : std::string(icon(icon_id));
+  const ImVec2 pad(has_text ? 8.0f : 6.0f, 4.0f);
+  tool_fit(ImGui::CalcTextSize(label.c_str()).x + pad.x * 2);
   label += "##";
   label += id;
-  bool r = flat_button(label.c_str(), pad, on, show_text);
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-    if (has_text && !show_text) {  // the text it lost goes to the tooltip
-      ImGui::SetTooltip("%s", tooltip != nullptr ? (std::string(text) + "\n" + tooltip).c_str() : text);
-    } else if (tooltip != nullptr) {
-      ImGui::SetTooltip("%s", tooltip);
-    }
+  bool r = flat_button(label.c_str(), pad, on, has_text);
+  // Also while it is disabled: an icon alone must always say what it is.
+  if (tooltip != nullptr && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) {
+    ImGui::SetTooltip("%s", tooltip);
   }
   return r;
 }
+
+std::string tip(const char* what, const char* more) { return std::string(what) + "\n" + more; }
 
 float icon_button_width(Icon icon_id, const char* text) {
   return ImGui::CalcTextSize(text != nullptr && *text != '\0' ? with_icon(icon_id, text).c_str() : icon(icon_id)).x +
@@ -130,8 +116,8 @@ float button_width(const char* text) { return ImGui::CalcTextSize(text, nullptr,
 
 float pill_width(const char* text) { return ImGui::CalcTextSize(icon(Icon::Dot)).x + 2 + ImGui::CalcTextSize(text).x; }
 
-bool toggle(const char* id, Icon icon_id, const char* text, bool* v, const char* tooltip) {
-  bool clicked = icon_button(id, icon_id, tooltip, *v, text);
+bool toggle(const char* id, Icon icon_id, const char* tooltip, bool* v) {
+  bool clicked = icon_button(id, icon_id, tooltip, *v);
   if (clicked) *v = !*v;
   return clicked;
 }
