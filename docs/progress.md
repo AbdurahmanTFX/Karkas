@@ -1126,3 +1126,14 @@
 
 - `tool` line in pins, `karkas pin add --tool`; workers of the block get `run_tool` for exactly those
   commands (clean environment, 2 minutes, 64 KiB); W13 for a tool that cannot run.
+
+## ADR 0069 — nested delegation (2026-12-15)
+
+- A member gives part of their blocks on from their workspace (team.ksl of the workspace, only their own
+  blocks); verification there counts their blocks only; the work climbs back level by level; a member's
+  team.ksl never reaches the organizer (test: organizer → alice → bob and back).
+
+## ADR 0070 — karkas gen ci (2026-12-15)
+
+- `.github/workflows/karkas.yml`: the karkas release checked by hash; pull requests get `karkas check --base`
+  as a comment and in the summary, failing on new errors only; pushes to main get `karkas check`.

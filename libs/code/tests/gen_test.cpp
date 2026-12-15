@@ -183,3 +183,19 @@ TEST_CASE("build: the reference project builds with the generated CMake, tests p
   CHECK(core::contains(bad->summary, "ring.hpp"));
   CHECK(core::contains(bad->summary, "blocks/mix/impl/mix.cpp"));
 }
+
+TEST_CASE("gen: ci writes a GitHub workflow with the release checked by its hash, keeps an existing one (ADR 0070)") {
+  test::FixtureCopy p{"wavkit"};
+  auto r = code::write_ci(p.path(), "0.2.1", false);
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  auto wf = test::read(p / ".github/workflows/karkas.yml");
+  CHECK(core::contains(wf, "KARKAS_VERSION: \"0.2.1\""));
+  CHECK(core::contains(wf, "sha256sum -c"));
+  CHECK(core::contains(wf, "karkas check --base \"origin/${BASE}\" --format markdown --fail-on new"));
+  CHECK(core::contains(wf, "${{ github.event.pull_request.number }}"));  // the workflow's own expressions survive
+  CHECK(core::contains(*code::write_ci(p.path(), "0.3.0", false), "kept"));
+  CHECK(core::contains(test::read(p / ".github/workflows/karkas.yml"), "0.2.1"));
+  REQUIRE(code::write_ci(p.path(), "0.3.0", true));
+  CHECK(core::contains(test::read(p / ".github/workflows/karkas.yml"), "0.3.0"));
+  CHECK_FALSE(code::write_ci(p.path(), "dev", true));
+}

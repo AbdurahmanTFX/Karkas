@@ -28,13 +28,17 @@ void report(const kk::Result<code::GenResult>& r) {
 }
 
 AutoRegister reg_gen([](CLI::App& cli, App& app) {
-  auto* cmd = cli.add_subcommand("gen", "deterministic generation: cmake | mocks | probe | skel | guide | agents");
+  auto* cmd = cli.add_subcommand("gen", "deterministic generation: cmake | mocks | probe | skel | guide | agents | ci");
   static std::string what;
   static std::string block = "all";
-  cmd->add_option("what", what, "cmake | mocks | probe | skel | all | guide (Karkas block of AGENTS.md / CLAUDE.md) | agents (Claude Code subagents of the model tiers)")
+  static std::string version;
+  static bool force = false;
+  cmd->add_option("what", what, "cmake | mocks | probe | skel | all | guide (Karkas block of AGENTS.md / CLAUDE.md) | agents (Claude Code subagents of the model tiers) | ci (a GitHub workflow with karkas check)")
       ->required()
-      ->check(CLI::IsMember({"cmake", "mocks", "probe", "skel", "all", "guide", "agents"}));
+      ->check(CLI::IsMember({"cmake", "mocks", "probe", "skel", "all", "guide", "agents", "ci"}));
   cmd->add_option("block", block, "block for mocks/skel (default: all)");
+  cmd->add_option("--version", version, "ci: the karkas release the workflow installs (default: this karkas)");
+  cmd->add_flag("--force", force, "ci: write the workflow again over an existing one");
   cmd->callback([&app] {
     auto root = app.root();
     setup_logging(app, root, false);
@@ -60,6 +64,11 @@ AutoRegister reg_gen([](CLI::App& cli, App& app) {
       }
       // The pins of every block next to its code (docs/adr/0059).
       report(code::write_block_guides(load()));
+    }
+    if (what == "ci") {
+      auto r = code::write_ci(root, version.empty() ? std::string(KARKAS_VERSION) : version, force);
+      if (!r) die(r.error().str());
+      std::cout << *r << "\n";
     }
     if (what == "agents") {
       auto cfg = core::load_config(root);

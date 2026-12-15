@@ -135,6 +135,18 @@ kk::Result<std::string> target_template(std::string_view name, const std::vector
   return core::render_template(*t, vars);
 }
 
+kk::Result<std::string> write_ci(const std::filesystem::path& root, std::string_view version, bool force) {
+  const auto path = root / ".github" / "workflows" / "karkas.yml";
+  std::error_code ec;
+  if (std::filesystem::exists(path, ec) && !force) return std::string(".github/workflows/karkas.yml exists: kept (--force writes it again)");
+  if (version.empty() || version == "dev") return kk::fail("gen", "this karkas has no release version: name one with --version");
+  auto body = target_template("github_karkas.yml", {{"version", std::string(version)}});
+  if (!body) return std::unexpected(body.error());
+  std::filesystem::create_directories(path.parent_path(), ec);
+  if (auto w = core::write_file(path, *body); !w) return std::unexpected(w.error());
+  return fmt::format(".github/workflows/karkas.yml written (karkas {}): pull requests get karkas check against their base", version);
+}
+
 // --- CMake (5.5) --------------------------------------------------------------------------
 
 std::string gen_cmake(const core::Schema& s) {
