@@ -14,13 +14,19 @@ the start page, the main window, the chat) and asked for it, with smooth motion 
   `kAccent` fills main buttons, `kAccentSoft` marks what is chosen. Green, orange and red mean good, waiting
   and wrong everywhere. Colors are named there, not written in the panels. The shapes follow the pictures, the
   colors do not: see "Why not the colors of the pictures".
-- **Palettes to choose from** (Settings → Appearance → Colors, and on the start page): the quiet blue-grey one
+- **Palettes to choose from** (Settings → Appearance → Themes, and on the start page): the quiet blue-grey one
   Karkas opens with, the grey one it had first (also with the bright hues of its blocks), and Nord, One Dark,
   GitHub Dimmed, Catppuccin Macchiato and Everforest after their published colors. Their text and signal colors
   are a little lighter where they could not be read on a card. A click changes the whole window at once, the
   colors glide; the choice is `palette` in `gui.json`. The colors are variables read while drawing: what keeps
   one (the schema's editor, open files, outputs in the chat) takes it again when `theme::version()` changes.
-  The logo keeps its own colors. All are dark; a light one needs the white overlays and shadows gone over first.
+  The logo keeps its own colors.
+- **Every palette is dark and light.** The switch "Light theme" above the cards changes the window and the cards
+  (`light` in `gui.json`). The light variants follow the light versions their authors published (VS Code Light
+  Modern for the grey one, Nord's Snow Storm, One Light, GitHub Light, Catppuccin Latte, Everforest light); their
+  signal colors keep the hue and are darkened in OKLCH until they read on every surface. What was white at a low
+  alpha (a hover, a row, a code background) is `kLift` now: white on dark, black on light. Shadows are weaker on
+  light, blocks get darker hues, and words on a filled button are white in both (`ui::primary_button`).
 - **Fonts in the binary.** Inter (interface) and JetBrains Mono (code), both under the SIL Open Font License,
   their licenses next to them in `assets/fonts`. The interface looks the same on every system; glyphs they do
   not have come from the system's fonts as before. No library is added.
@@ -79,11 +85,11 @@ Lc, lightness L and chroma C in OKLCH; the values of the other themes are from t
 - Google's Material guidance: dark grey surfaces instead of black, and desaturated accents, because saturated
   colors "visually vibrate" on dark ones (codelabs.developers.google.com/codelabs/design-material-darktheme).
 - The research on eye strain itself is not settled: NN/g finds no significant difference in fatigue between
-  light and dark, and light is read better by most (nngroup.com/articles/dark-mode). So a light theme remains
-  worth having; it is not part of this decision.
+  light and dark, and light is read better by most (nngroup.com/articles/dark-mode). So each palette has a light
+  variant too.
 
 Other palettes are the human's choice, so they are held only to what can be read: text at least 6 and quiet text
-at least 4.5 on every surface, signal colors at least 4, white on a main button at least 4.5.
+at least 4.5 on every surface, signal colors at least 4 (4.5 on light), white on a main button at least 4.5.
 
 Blocks get hues of equal lightness and chroma (OKLCH), so none stands out by its color alone. The limits are
 tests (`tests/palette_test.cpp`).

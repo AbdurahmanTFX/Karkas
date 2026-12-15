@@ -42,12 +42,13 @@ bool appearance_page(GuiSettings& s, float width) {
   ui::row({.name = tr("Smooth animations"), .control = ui::switch_width()});
   changed |= ui::switch_button("##anim", &s.animations);
   ui::group_end();
-  ui::group_begin(tr("Colors"), width);
+  ui::group_begin(tr("Themes"), width);
+  ui::row({.name = tr("Light theme"), .control = ui::switch_width()});
+  bool other = ui::switch_button("##light", &s.light);
   const float room = ui::row_free_begin();
-  if (ui::palette_cards("palettes", room, &s.palette)) {
-    theme::use(s.palette);
-    changed = true;
-  }
+  other |= ui::palette_cards("palettes", room, &s.palette);
+  if (other) theme::use(s.palette, s.light);
+  changed |= other;
   ui::row_free_end();
   ui::group_end();
   return changed;

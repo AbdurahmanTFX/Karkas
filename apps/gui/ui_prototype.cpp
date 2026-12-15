@@ -102,10 +102,7 @@ void Ui::draw_prototype_bar(const Model& m) {
   if (ui::icon_button("pr_add", Icon::Plus, tr("Add a block"))) sketch_add_center_ = true;
   const std::string send_label = with_icon(Icon::Check, sketch_.sent.empty() ? tr("Give to the architect") : tr("Send again"));
   ui::same_line_if_fits(ui::button_width(send_label.c_str()), 4);
-  ImGui::PushStyleColor(ImGuiCol_Button, with_alpha(kSketchCol, 0.55f));
-  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, with_alpha(kSketchCol, 0.75f));
-  if (ImGui::Button(send_label.c_str())) send_prototype(m);
-  ImGui::PopStyleColor(2);
+  if (ui::primary_button(send_label, ImVec2(0, 0), ui::filled(theme::kPurple))) send_prototype(m);
   ui::same_line_if_fits(ui::icon_button_width(Icon::Trash, nullptr) + ui::icon_button_width(Icon::Close, nullptr) + 4, 4);
   if (ui::icon_button("pr_clear", Icon::Trash, tr("Clear the sketch"))) {
     (void)agents::clear_sketch(root_);
@@ -210,9 +207,7 @@ void Ui::sketch_popups(const Model& m) {
     if (!problem.empty()) ImGui::TextColored(theme::col(theme::kRed), "%s", problem.c_str());
     ImGui::Spacing();
     ImGui::BeginDisabled(name.empty() || !problem.empty());
-    ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));
-    bool ok = ImGui::Button(editing ? tr("Save") : tr("Add")) || (enter && !name.empty() && problem.empty());
-    ImGui::PopStyleColor();
+    bool ok = ui::primary_button(editing ? tr("Save") : tr("Add")) || (enter && !name.empty() && problem.empty());
     ImGui::EndDisabled();
     if (ok && !name.empty() && problem.empty()) {
       std::string kind = kKinds[static_cast<std::size_t>(sk_kind_)];

@@ -77,11 +77,12 @@ inline ImVec4 palette_color(std::size_t i, float alpha = 1.0f) {
     double v = 0.08 + static_cast<double>(i) * 0.6180339887;
     v -= static_cast<double>(static_cast<long>(v));
     ImVec4 c(0, 0, 0, alpha);
-    ImGui::ColorConvertHSVtoRGB(static_cast<float>(v), i % 2 == 0 ? 0.62f : 0.48f, 0.98f, c.x, c.y, c.z);
+    ImGui::ColorConvertHSVtoRGB(static_cast<float>(v), i % 2 == 0 ? (theme::light() ? 0.85f : 0.62f) : (theme::light() ? 0.70f : 0.48f), theme::light() ? 0.72f : 0.98f, c.x, c.y, c.z);
     return c;
   }
   double h = 0.69 + static_cast<double>(i) * 0.6180339887;
   h -= static_cast<double>(static_cast<long>(h));
+  if (theme::light()) return theme::oklch(i % 2 == 0 ? 0.55f : 0.60f, 0.10f, static_cast<float>(h) * 360.0f, alpha);
   return theme::oklch(i % 2 == 0 ? 0.74f : 0.78f, 0.085f, static_cast<float>(h) * 360.0f, alpha);
 }
 

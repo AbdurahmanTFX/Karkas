@@ -70,9 +70,9 @@ bool flat_button(const char* label, ImVec2 pad, bool on, bool edge) {
   const float h = anim::on(id, hovered, 0.12f);
   const float sel = anim::on(ImHashStr("on", 0, id), on, 0.16f);
   const float press = anim::on(ImHashStr("held", 0, id), held, 0.08f);
-  ImVec4 bg = edge ? theme::col(theme::kCardBg) : ImVec4(1, 1, 1, 0);
+  ImVec4 bg = edge ? theme::col(theme::kCardBg) : theme::col(theme::kLift, 0.0f);
   auto lerp = [](ImVec4 a, ImVec4 b, float t) { return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t); };
-  bg = edge ? lerp(bg, theme::col(theme::mix(theme::kCardBg, IM_COL32_WHITE, 0.09f)), h) : ImVec4(1, 1, 1, 0.09f * h);
+  bg = edge ? lerp(bg, theme::col(theme::mix(theme::kCardBg, theme::kLift, 0.09f)), h) : theme::col(theme::kLift, 0.09f * h);
   bg = lerp(bg, theme::col(theme::kAccentSoft, 0.13f + 0.06f * h), sel);
   bg = lerp(bg, theme::col(theme::kAccentSoft, 0.28f), press);
   const float rounding = ImGui::GetStyle().FrameRounding;
@@ -81,7 +81,7 @@ bool flat_button(const char* label, ImVec2 pad, bool on, bool edge) {
   const ImVec4 line = lerp(theme::col(theme::mix(theme::kBorder, theme::kBorderStrong, edge ? 0.5f + 0.5f * h : 0.0f)), theme::col(theme::kAccentSoft, 0.45f), sel);
   if (edge || sel > 0.01f) w->DrawList->AddRect(bb.Min, bb.Max, ImGui::GetColorU32(ImVec4(line.x, line.y, line.z, edge ? line.w : line.w * sel)), rounding);
   const ImU32 idle = edge ? theme::kText : theme::mix(theme::kTextMuted, theme::kText, 0.35f);
-  const ImU32 text = theme::mix(theme::mix(idle, IM_COL32_WHITE, h), theme::kAccentSoft, sel);
+  const ImU32 text = theme::mix(theme::mix(idle, theme::kLift, h), theme::kAccentSoft, sel);
   ImGui::PushStyleColor(ImGuiCol_Text, text);
   ImGui::RenderTextClipped(ImVec2(bb.Min.x + pad.x, bb.Min.y + pad.y), ImVec2(bb.Max.x - pad.x + 1, bb.Max.y), label, nullptr, &ts);
   ImGui::PopStyleColor();
@@ -160,7 +160,7 @@ bool section(const char* label, bool default_open) {
   auto* dl = ImGui::GetWindowDrawList();
   const float right = a.x + ImGui::GetContentRegionAvail().x;
   dl->AddLine(ImVec2(a.x, a.y), ImVec2(right, a.y), ImGui::GetColorU32(theme::col(theme::kBorder)));
-  if (h > 0.01f) dl->AddRectFilled(ImVec2(a.x, a.y + 2), ImVec2(right, b.y - 1), ImGui::GetColorU32(ImVec4(1, 1, 1, 0.04f * h)), 4.0f);
+  if (h > 0.01f) dl->AddRectFilled(ImVec2(a.x, a.y + 2), ImVec2(right, b.y - 1), ImGui::GetColorU32(theme::col(theme::kLift, 0.04f * h)), 4.0f);
   const float fs = ImGui::GetFontSize();
   const ImU32 col = ImGui::GetColorU32(theme::col(theme::mix(theme::kTextMuted, theme::kText, h)));
   chevron(dl, ImVec2(a.x + fs * 0.55f, (a.y + b.y) * 0.5f), fs * 0.75f, o, col);
@@ -172,6 +172,10 @@ bool section(const char* label, bool default_open) {
 }
 
 void badge(const std::string& text, ImVec4 bg, ImVec4 fg) {
+  if (theme::light()) {  // a word in the color of its own ground is hard to read there
+    bg.w *= 0.6f;
+    fg = theme::col(theme::mix(ImGui::ColorConvertFloat4ToU32(fg), theme::kText, 0.35f));
+  }
   ImVec2 ts = ImGui::CalcTextSize(text.c_str());
   float h = ImGui::GetTextLineHeight();
   ImVec2 p = ImGui::GetCursorScreenPos();
@@ -225,14 +229,17 @@ void progress(const char* id, float fraction, ImU32 color, float width) {
   if (f > 0.005f) dl->AddRectFilled(p, ImVec2(p.x + std::max(h, w * f), p.y + h), ImGui::GetColorU32(theme::col(color)), h * 0.5f);
 }
 
-bool primary_button(const std::string& label, ImVec2 size) {
+ImU32 filled(ImU32 color) { return theme::light() ? color : theme::mix(color, IM_COL32_BLACK, 0.4f); }
+
+bool primary_button(const std::string& label, ImVec2 size, ImU32 fill) {
+  if (fill == 0) fill = theme::kAccent;
   const ImGuiID id = ImGui::GetID(label.c_str());
   const float h = anim::to(ImHashStr("primary", 0, id), ImGui::GetCurrentContext()->HoveredIdPreviousFrame == id ? 1.0f : 0.0f, 0.12f, 0.0f);
-  const ImVec4 base = theme::col(theme::mix(theme::kAccent, IM_COL32_WHITE, 0.14f * h));
+  const ImVec4 base = theme::col(theme::mix(fill, IM_COL32_WHITE, 0.14f * h));
   ImGui::PushStyleColor(ImGuiCol_Button, base);
   ImGui::PushStyleColor(ImGuiCol_ButtonHovered, base);
-  ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::col(theme::mix(theme::kAccent, IM_COL32_BLACK, 0.18f)));
-  ImGui::PushStyleColor(ImGuiCol_Border, theme::col(theme::mix(theme::kAccent, IM_COL32_WHITE, 0.2f)));
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::col(theme::mix(fill, IM_COL32_BLACK, 0.18f)));
+  ImGui::PushStyleColor(ImGuiCol_Border, theme::col(theme::mix(fill, IM_COL32_WHITE, 0.2f)));
   ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32_WHITE);
   const bool r = ImGui::Button(label.c_str(), size);
   ImGui::PopStyleColor(5);
@@ -341,7 +348,7 @@ bool round_button(const char* id, Icon icon_id, float d, ImU32 fill, ImU32 color
   const float press = anim::on(ImHashStr("held", 0, ImGui::GetItemID()), ImGui::IsItemActive(), 0.08f);
   auto* dl = ImGui::GetWindowDrawList();
   const ImVec2 c(p.x + d * 0.5f, p.y + d * 0.5f);
-  ImVec4 bg = fill != 0 ? theme::col(theme::mix(fill, IM_COL32_WHITE, 0.14f * h)) : ImVec4(1, 1, 1, 0.09f * h);
+  ImVec4 bg = fill != 0 ? theme::col(theme::mix(fill, theme::kLift, 0.14f * h)) : theme::col(theme::kLift, 0.09f * h);
   dl->AddCircleFilled(c, d * 0.5f * (1.0f - 0.06f * press), ImGui::GetColorU32(bg), 32);
   const float fs = ImGui::GetFontSize();
   const ImVec2 ts = ImGui::CalcTextSize(icon(icon_id));
@@ -471,7 +478,7 @@ bool splitter(const char* id, bool vertical, float* size, float min_a, float min
   if (hot || active) ImGui::SetMouseCursor(vertical ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
   if (hot && !active) ImGui::SetItemTooltip("%s", tr("Drag to resize"));
   auto* dl = ImGui::GetWindowDrawList();
-  ImU32 c = active ? ImGui::GetColorU32(theme::accent(0.9f)) : hot ? ImGui::GetColorU32(theme::accent(0.5f)) : IM_COL32(255, 255, 255, 18);
+  ImU32 c = active ? ImGui::GetColorU32(theme::accent(0.9f)) : hot ? ImGui::GetColorU32(theme::accent(0.5f)) : theme::with_alpha(theme::kLift, 0.07f);
   if (vertical) {
     float x = p.x + kThick * 0.5f;
     dl->AddLine(ImVec2(x, p.y), ImVec2(x, p.y + length), c, active || hot ? 2.0f : 1.0f);

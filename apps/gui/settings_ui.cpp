@@ -107,7 +107,7 @@ bool row_button(const char* id, Icon ic, const char* text) {
   auto* dl = ImGui::GetWindowDrawList();
   const float hot = anim::on(ImGui::GetItemID(), ImGui::IsItemHovered(), 0.12f);
   if (hot > 0.01f) dl->AddRectFilled(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), ImGui::GetColorU32(theme::col(theme::kHover, hot)), 7.0f);
-  const ImU32 c = ImGui::GetColorU32(theme::col(theme::mix(theme::kAccentSoft, IM_COL32_WHITE, hot * 0.35f)));
+  const ImU32 c = ImGui::GetColorU32(theme::col(theme::mix(theme::kAccentSoft, theme::kLift, hot * 0.35f)));
   const float ty = a.y + std::round((h - em) * 0.5f);
   dl->AddText(ImVec2(a.x + pad(), ty), c, icon(ic));
   dl->AddText(ImVec2(a.x + pad() + std::round(em * 2.0f), ty), c, text);
@@ -144,9 +144,9 @@ bool switch_button(const char* id, bool* on) {
   auto* dl = ImGui::GetWindowDrawList();
   const ImVec2 a(p.x, p.y + std::round((fh - h) * 0.5f));
   const ImVec2 b(a.x + w, a.y + h);
-  dl->AddRectFilled(a, b, ImGui::GetColorU32(theme::col(theme::mix(theme::mix(theme::kBorderStrong, theme::kAccent, t), IM_COL32_WHITE, hot * 0.08f))), h * 0.5f);
+  dl->AddRectFilled(a, b, ImGui::GetColorU32(theme::col(theme::mix(theme::mix(theme::kBorderStrong, theme::kAccent, t), theme::kLift, hot * 0.08f))), h * 0.5f);
   const float r = h * 0.5f - 3.0f;
-  dl->AddCircleFilled(ImVec2(a.x + h * 0.5f + (w - h) * t, a.y + h * 0.5f), r, ImGui::GetColorU32(theme::col(theme::mix(theme::kText, IM_COL32_WHITE, t))));
+  dl->AddCircleFilled(ImVec2(a.x + h * 0.5f + (w - h) * t, a.y + h * 0.5f), r, ImGui::GetColorU32(theme::col(theme::mix(theme::light() ? IM_COL32_WHITE : theme::kText, IM_COL32_WHITE, t))));
   return pressed;
 }
 
@@ -199,8 +199,7 @@ bool segmented(const char* id, std::span<const char* const> words, int* at) {
 namespace {
 
 // The window in small: the bar, the panel with its rows, two blocks with their link, the signal colors.
-void palette_preview(ImDrawList* dl, ImVec2 a, ImVec2 b, const theme::Palette& p, float round) {
-  const auto& c = p.c;
+void palette_preview(ImDrawList* dl, ImVec2 a, ImVec2 b, const theme::Colors& c, float round) {
   const float w = b.x - a.x, h = b.y - a.y;
   auto at = [&](float x, float y) { return ImVec2(std::round(a.x + w * x), std::round(a.y + h * y)); };
   auto ink = [](ImU32 k) { return ImGui::GetColorU32(theme::col(k)); };
@@ -266,14 +265,14 @@ bool palette_cards(const char* id, float width, std::string* key) {
     const float hot = anim::on(ImGui::GetItemID(), ImGui::IsItemHovered(), 0.12f);
     const float on = anim::on(ImGui::GetItemID() + 1, chosen, 0.18f);
     constexpr float kRound = 7.0f;
-    palette_preview(dl, a, b, p, kRound);
+    palette_preview(dl, a, b, theme::colors_of(p), kRound);
     dl->AddRect(a, b, ImGui::GetColorU32(theme::col(theme::mix(theme::kBorder, theme::kBorderStrong, hot))), kRound);
     if (on > 0.01f) dl->AddRect(ImVec2(a.x - 1, a.y - 1), ImVec2(b.x + 1, b.y + 1), ImGui::GetColorU32(theme::col(theme::kAccentSoft, on)), kRound + 1, 0, 2.0f);
     const float ty = b.y + std::round(em * 0.45f);
     const ImU32 name = ImGui::GetColorU32(theme::col(theme::mix(theme::kTextMuted, theme::kText, std::max(hot, on))));
     const float tick = chosen ? std::round(em * 1.5f) : 0.0f;
     if (chosen) dl->AddText(ImVec2(a.x, ty), ImGui::GetColorU32(theme::col(theme::kAccentSoft)), icon(Icon::Check));
-    dl->AddText(ImVec2(a.x + tick, ty), name, ellipsize(tr(p.name), w - tick).c_str());
+    dl->AddText(ImVec2(a.x + tick, ty), name, ellipsize(tr(theme::light() ? p.name_light : p.name), w - tick).c_str());
     ++n;
   }
   ImGui::PopID();

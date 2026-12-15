@@ -42,7 +42,7 @@ bool glyph_button(const char* id, Glyph g, ImVec4 color, bool enabled, const cha
   bool hot = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
   auto* dl = ImGui::GetWindowDrawList();
   if (hot && enabled) {
-    dl->AddRectFilled(p, ImVec2(p.x + h, p.y + h), ImGui::IsItemActive() ? IM_COL32(255, 255, 255, 40) : IM_COL32(255, 255, 255, 22), 4.0f);
+    dl->AddRectFilled(p, ImVec2(p.x + h, p.y + h), ImGui::IsItemActive() ? theme::with_alpha(theme::kLift, 0.16f) : theme::with_alpha(theme::kLift, 0.09f), 4.0f);
   }
   ImVec4 c = enabled ? color : theme::col(theme::kTextFaint);
   ImU32 col = ImGui::GetColorU32(c);
@@ -212,7 +212,7 @@ void Ui::run_status_item(const Model* m) {
   bool hot = ImGui::IsItemHovered();
   auto* dl = ImGui::GetWindowDrawList();
   ImVec2 a = ImGui::GetItemRectMin();
-  if (hot) dl->AddRectFilled(a, ImVec2(a.x + size.x, a.y + size.y), IM_COL32(255, 255, 255, 22));
+  if (hot) dl->AddRectFilled(a, ImVec2(a.x + size.x, a.y + size.y), theme::with_alpha(theme::kLift, 0.09f));
   dl->AddText(ImVec2(a.x + 6, a.y + (h - ts.y) * 0.5f), ImGui::GetColorU32(run_->phase() == RunPhase::Running ? kRunGreen : theme::col(theme::kYellow)),
               text.c_str());
   if (ImGui::IsItemClicked()) show_run_tab();
@@ -273,9 +273,7 @@ void Ui::run_program_line(const Model& m) {
   bool enter = ImGui::InputTextWithHint("##run_cmd", "build/<program> --argument", &run_edit_buf_, ImGuiInputTextFlags_EnterReturnsTrue);
   bool escape = ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Escape);
   ImGui::PopFont();
-  ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));
-  bool save = ImGui::Button(with_icon(Icon::Check, tr("Save")).c_str()) || enter;
-  ImGui::PopStyleColor();
+  bool save = ui::primary_button(with_icon(Icon::Check, tr("Save"))) || enter;
   ImGui::SameLine();
   if (ImGui::Button(tr("Cancel")) || escape) {
     run_edit_ = false;

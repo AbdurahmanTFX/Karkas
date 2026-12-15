@@ -377,14 +377,12 @@ void Ui::draw_note_dialogs(const Model& m) {
                                      : tr("The file stays, Undo brings the note back"));
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
-    ImGui::PushStyleColor(ImGuiCol_Button, theme::col(theme::kRed));
-    if (ImGui::Button(with_icon(Icon::Trash, tr("Remove")).c_str())) {
+    if (ui::primary_button(with_icon(Icon::Trash, tr("Remove")), ImVec2(0, 0), ui::filled(theme::kRed))) {
       auto id = note_target_;
       w_.apply_now([id](const core::Schema& s) { return agents::op_remove_block(s, id); });
       if (req_.selected == id) select(core::parent_id(id));
       close();
     }
-    ImGui::PopStyleColor();
   } else {
     if (note_dialog_ == "add_note" || note_dialog_ == "add_topic") {
       ui::muted("%s", fmt::format(fmt::runtime(tr("in {}")), note_target_.empty() ? tr("the top level") : block_title(m, note_target_)).c_str());
@@ -400,9 +398,7 @@ void Ui::draw_note_dialogs(const Model& m) {
     if (bad) ImGui::TextColored(theme::col(theme::kOrange), "%s", tr("Without [ ] and |"));
     ImGui::Spacing();
     ImGui::BeginDisabled(title.empty() || bad);
-    ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));
-    bool go = ImGui::Button(with_icon(Icon::Check, note_dialog_ == "retitle" ? tr("Save") : tr("Create")).c_str()) || (enter && !title.empty() && !bad);
-    ImGui::PopStyleColor();
+    bool go = ui::primary_button(with_icon(Icon::Check, note_dialog_ == "retitle" ? tr("Save") : tr("Create"))) || (enter && !title.empty() && !bad);
     ImGui::EndDisabled();
     if (go) {
       if (note_dialog_ == "retitle") {

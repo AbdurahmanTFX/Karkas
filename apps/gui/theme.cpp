@@ -113,8 +113,10 @@ void apply(float scale) {
 namespace {
 
 const Palette* g_used = &kPalettes[0];
-Colors g_from = kPalettes[0].c;
+bool g_light = false;
+Colors g_from = kPalettes[0].dark;
 float g_way = 1.0f;  // 0..1 from g_from to the used palette
+float g_day = 0.0f, g_day_from = 0.0f;  // 0 = dark, 1 = light
 unsigned g_version = 1;
 
 Colors between(const Colors& a, const Colors& b, float t) {
@@ -129,6 +131,11 @@ void show(const Colors& c) {
   g_colors = c;
   ++g_version;
   if (ImGui::GetCurrentContext() != nullptr) apply_colors();
+}
+
+void arrive() {
+  g_day = g_light ? 1.0f : 0.0f;
+  show(g_light ? g_used->light : g_used->dark);
 }
 
 void apply_colors() {
@@ -170,7 +177,7 @@ void apply_colors() {
   c[ImGuiCol_ResizeGripHovered] = col(kAccentSoft, 0.5f);
   c[ImGuiCol_ResizeGripActive] = col(kAccentSoft, 0.9f);
   c[ImGuiCol_Tab] = rgb(0, 0, 0, 0.0f);
-  c[ImGuiCol_TabHovered] = rgb(255, 255, 255, 0.05f);
+  c[ImGuiCol_TabHovered] = col(kLift, 0.05f);
   c[ImGuiCol_TabSelected] = rgb(0, 0, 0, 0.0f);  // the line under it says which one is chosen
   c[ImGuiCol_TabSelectedOverline] = col(kAccentSoft);
   c[ImGuiCol_TabDimmed] = rgb(0, 0, 0, 0.0f);
@@ -182,10 +189,10 @@ void apply_colors() {
   c[ImGuiCol_TableBorderStrong] = col(kBorder);
   c[ImGuiCol_TableBorderLight] = col(kBorder, 0.7f);
   c[ImGuiCol_TableRowBg] = rgb(0, 0, 0, 0.0f);
-  c[ImGuiCol_TableRowBgAlt] = rgb(255, 255, 255, 0.018f);
+  c[ImGuiCol_TableRowBgAlt] = col(kLift, 0.018f);
   c[ImGuiCol_TextSelectedBg] = col(kAccent, 0.45f);
   c[ImGuiCol_NavCursor] = col(kAccentSoft);
-  c[ImGuiCol_ModalWindowDimBg] = rgb(10, 12, 16, 0.5f);
+  c[ImGuiCol_ModalWindowDimBg] = rgb(10, 12, 16, g_light ? 0.28f : 0.5f);
   c[ImGuiCol_TextLink] = col(kAccentSoft);
   c[ImGuiCol_PlotHistogram] = col(kGreen);
 }
@@ -193,23 +200,34 @@ void apply_colors() {
 }  // namespace
 
 const Palette& used() { return *g_used; }
+bool light() { return g_light; }
+Colors colors_of(const Palette& p) { return between(p.dark, p.light, g_day); }
+ImU32 shade(int alpha) { return IM_COL32(0, 0, 0, g_light ? alpha * 3 / 10 : alpha); }
 unsigned version() { return g_version; }
 
-void use(std::string_view key, bool glide) {
+void use(std::string_view key, bool light, bool glide) {
   const auto* at = std::ranges::find_if(kPalettes, [&](const Palette& p) { return key == p.key; });
   const Palette* next = at != kPalettes.end() ? at : &kPalettes[0];
-  if (next == g_used && g_way >= 1.0f) return;
+  if (next == g_used && light == g_light && g_way >= 1.0f) return;
   g_used = next;
+  g_light = light;
   g_from = g_colors;
+  g_day_from = g_day;
   g_way = glide && anim::enabled() ? 0.0f : 1.0f;
-  if (g_way >= 1.0f) show(g_used->c);
+  if (g_way >= 1.0f) arrive();
 }
 
 void begin_frame() {
   if (g_way >= 1.0f) return;
   g_way = std::min(1.0f, g_way + ImGui::GetIO().DeltaTime / 0.28f);
-  show(g_way >= 1.0f ? g_used->c : between(g_from, g_used->c, anim::ease_out(g_way)));
-  if (g_way < 1.0f) anim::keep_moving();
+  if (g_way >= 1.0f) {
+    arrive();
+    return;
+  }
+  const float t = anim::ease_out(g_way);
+  g_day = g_day_from + ((g_light ? 1.0f : 0.0f) - g_day_from) * t;
+  show(between(g_from, g_light ? g_used->light : g_used->dark, t));
+  anim::keep_moving();
 }
 
 void load_fonts(float scale, const std::string& configured_ui_font) {

@@ -122,7 +122,7 @@ void Ui::draw_settings_window(const Model* m) {
   auto* under = ImGui::GetBackgroundDrawList(ImGui::GetWindowViewport());
   for (int i = 1; i <= 8; ++i) {
     const float d = static_cast<float>(i) * 2.0f;
-    under->AddRect(ImVec2(a.x - d, a.y - d + 4), ImVec2(b.x + d, b.y + d + 4), IM_COL32(0, 0, 0, 40 - i * 4), 10 + d, 0, 2.0f);
+    under->AddRect(ImVec2(a.x - d, a.y - d + 4), ImVec2(b.x + d, b.y + d + 4), theme::shade(40 - i * 4), 10 + d, 0, 2.0f);
   }
   if (api_edit_.empty() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape) &&
       !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {

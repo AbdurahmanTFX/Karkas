@@ -407,7 +407,7 @@ void Ui::bottom_tickets(const Model& m) {
     ImGui::TextUnformatted(cur->id.c_str());
     ImGui::PopFont();
     ImGui::SameLine();
-    ui::badge(tr(cur->kind.c_str()), with_alpha(theme::accent(1.0f), 0.25f));
+    ui::badge(tr(cur->kind.c_str()), with_alpha(theme::accent(1.0f), 0.25f), theme::col(theme::kText));
     ui::same_line_if_fits(ui::pill_width(tr_ticket_status(cur->status)));
     ui::status_pill(tr_ticket_status(cur->status), ticket_status_color(cur->status));
     ImGui::PushTextWrapPos(0.0f);
@@ -433,13 +433,11 @@ void Ui::ticket_editor(const Model& m, const std::string& id) {
   }
   // The buttons first: always in reach in a small panel.
   ImGui::BeginDisabled(ticket_edit_buf_ == m.ticket_text);
-  ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));
-  if (ImGui::Button(with_icon(Icon::Check, tr("Check and save")).c_str())) {
+  if (ui::primary_button(with_icon(Icon::Check, tr("Check and save")))) {
     w_.save_ticket(id, ticket_edit_buf_);
     ticket_edit_seen_ = m.ticket_edit_saved;
     ticket_edit_wait_ = true;
   }
-  ImGui::PopStyleColor();
   ImGui::EndDisabled();
   ui::same_line_if_fits(ui::button_width(tr("Cancel")));
   if (ImGui::Button(tr("Cancel"))) {

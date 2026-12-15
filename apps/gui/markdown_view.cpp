@@ -22,11 +22,12 @@ const ImU32& kLinkNote = theme::kAccentSoft;
 const ImU32& kLinkOut = theme::kAccentSoft;
 const ImU32& kLinkNowhere = theme::kTextMuted;
 const ImU32& kCodeFg = theme::kOrange;
-const ImU32 kCodeBg = IM_COL32(255, 255, 255, 16);
 const ImU32& kBlockBg = theme::kEditorBg;
 const ImU32& kBorder = theme::kBorder;
 const ImU32& kHeaderBg = theme::kTitleBg;
 const ImU32& kQuoteBar = theme::kBorderStrong;
+
+ImU32 code_bg() { return theme::with_alpha(theme::kLift, 0.063f); }
 
 int utf8_len(char c) {
   auto u = static_cast<unsigned char>(c);
@@ -96,7 +97,7 @@ void put(View& v, const Look& lk, const md::Run& r, const char* b, const char* e
   float ty = y + (lh - fs) * 0.5f;
   if (lk.link) v.hits.push_back({ImVec2(x, y), ImVec2(x + full, y + lh), &r});
   if (!v.visible(y, y + lh)) return;
-  if (lk.code) v.dl->AddRectFilled(ImVec2(x - 2, ty - 1), ImVec2(x + deco + 2, ty + fs + 1), kCodeBg, 3.0f);
+  if (lk.code) v.dl->AddRectFilled(ImVec2(x - 2, ty - 1), ImVec2(x + deco + 2, ty + fs + 1), code_bg(), 3.0f);
   v.dl->AddText(lk.font, fs, ImVec2(x, ty), lk.color, b, e);
   if (lk.strike) v.dl->AddLine(ImVec2(x, ty + fs * 0.55f), ImVec2(x + deco, ty + fs * 0.55f), lk.color);
   if (lk.link && v.hot == &r) v.dl->AddLine(ImVec2(x, ty + fs + 1), ImVec2(x + full, ty + fs + 1), lk.color);
@@ -147,7 +148,7 @@ Flow flow(View& v, const std::vector<md::Run>& runs, ImFont* base, ImU32 color, 
             if (ready) {
               v.dl->AddImageRounded(im.tex, ImVec2(x0, top), ImVec2(x0 + dw, top + dh), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 3.0f);
             } else {
-              v.dl->AddRectFilled(ImVec2(x0, top), ImVec2(x0 + dw, top + dh), kCodeBg, 3.0f);
+              v.dl->AddRectFilled(ImVec2(x0, top), ImVec2(x0 + dw, top + dh), code_bg(), 3.0f);
               v.dl->AddText(theme::ui_font(), v.size(theme::ui_font()), ImVec2(x0 + 8, top + 6), kDim, "…");
             }
           }

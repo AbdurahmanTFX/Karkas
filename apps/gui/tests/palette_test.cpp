@@ -55,38 +55,51 @@ TEST_CASE("every palette has a key of its own, and the first one is the quiet on
   }
   CHECK(std::string(kPalettes[0].key) == "quiet");
   CHECK(keys.contains("grey"));  // the colors Karkas had first
-  CHECK(kEditorBg == kPalettes[0].c.editor_bg);  // what is drawn before one is chosen
+  CHECK(kEditorBg == kPalettes[0].dark.editor_bg);  // what is drawn before one is chosen
 }
 
-TEST_CASE("text can be read on every surface of every palette") {
+TEST_CASE("text can be read on every surface of every palette, dark and light") {
   for (const auto& p : kPalettes) {
-    CAPTURE(p.key);
-    for (ImU32 s : surfaces(p.c)) {
-      CHECK(contrast(p.c.text, s) >= 6.0);
-      CHECK(contrast(p.c.text, s) <= 12.0);
-      CHECK(contrast(p.c.text_muted, s) >= 4.5);
-      for (ImU32 c : signals(p.c)) CHECK(contrast(c, s) >= 4.0);
+    for (const Colors* v : {&p.dark, &p.light}) {
+      const bool light = v == &p.light;
+      const Colors& c = *v;
+      CAPTURE(p.key);
+      CAPTURE(light);
+      for (ImU32 s : surfaces(c)) {
+        CHECK(contrast(c.text, s) >= 6.0);
+        CHECK(contrast(c.text, s) <= (light ? 16.0 : 12.0));
+        CHECK(contrast(c.text_muted, s) >= 4.5);
+        for (ImU32 k : signals(c)) CHECK(contrast(k, s) >= (light ? 4.5 : 4.0));
+      }
+      CHECK(contrast(c.text, c.card_head) >= 5.0);
+      CHECK(contrast(c.text, c.selected) >= 4.5);
+      CHECK(contrast(IM_COL32_WHITE, c.accent) >= 4.5);
+      CHECK(c.lift == (light ? IM_COL32_BLACK : IM_COL32_WHITE));
     }
-    CHECK(contrast(p.c.text, p.c.card_head) >= 5.0);
-    CHECK(contrast(p.c.text, p.c.selected) >= 4.5);
-    CHECK(contrast(IM_COL32_WHITE, p.c.accent) >= 4.5);
   }
 }
 
-TEST_CASE("the surfaces of a palette are dark and can be told apart") {
+TEST_CASE("the surfaces of a palette are dark or light, and can be told apart") {
   for (const auto& p : kPalettes) {
     CAPTURE(p.key);
-    for (ImU32 s : surfaces(p.c)) CHECK(oklch_of(s).l <= 0.41);
-    CHECK(oklch_of(p.c.card_bg).l > oklch_of(p.c.editor_bg).l);
-    CHECK(oklch_of(p.c.card_head).l > oklch_of(p.c.card_bg).l);
-    CHECK(oklch_of(p.c.border_strong).l > oklch_of(p.c.border).l);
-    CHECK(p.c.side_bg != p.c.editor_bg);
-    CHECK(p.c.hover != p.c.side_bg);
+    for (ImU32 s : surfaces(p.dark)) CHECK(oklch_of(s).l <= 0.41);
+    for (ImU32 s : surfaces(p.light)) CHECK(oklch_of(s).l >= 0.90);
+    // A card is nearer to the light than what it lies on; its title row and the strong edge stand out from it.
+    CHECK(oklch_of(p.dark.card_bg).l > oklch_of(p.dark.editor_bg).l);
+    CHECK(oklch_of(p.dark.card_head).l > oklch_of(p.dark.card_bg).l);
+    CHECK(oklch_of(p.dark.border_strong).l > oklch_of(p.dark.border).l);
+    CHECK(oklch_of(p.light.card_bg).l >= oklch_of(p.light.editor_bg).l);
+    CHECK(oklch_of(p.light.card_head).l < oklch_of(p.light.card_bg).l);
+    CHECK(oklch_of(p.light.border_strong).l < oklch_of(p.light.border).l);
+    for (const Colors* c : {&p.dark, &p.light}) {
+      CHECK(c->side_bg != c->editor_bg);
+      CHECK(c->hover != c->side_bg);
+    }
   }
 }
 
 TEST_CASE("the palette Karkas opens with stays easy on the eyes") {
-  const Colors& c = kPalettes[0].c;
+  const Colors& c = kPalettes[0].dark;
   for (ImU32 s : surfaces(c)) {  // dark grey, not black, nearly neutral
     CHECK(oklch_of(s).l >= 0.24);
     CHECK(oklch_of(s).l <= 0.34);

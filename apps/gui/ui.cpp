@@ -1125,7 +1125,7 @@ void Ui::draw_graph(const Model& m) {
       border = theme::col(theme::kYellow);
       border_w = 3.0f;
     } else if (dimming && focus.contains(unit)) {
-      border = rgb(255, 255, 255, 0.9f);
+      border = theme::col(theme::kLift, 0.9f);
       border_w = 2.5f;
     }
     // The block chosen in the tree or here: its edge and a soft light around it glide in (ADR 0071).
@@ -1303,7 +1303,7 @@ void Ui::draw_graph(const Model& m) {
     float title_x = o.x + sock_r * 0.8f;
     if (!overview) {
       ImGui::SetCursorScreenPos(ImVec2(title_x, y));
-      ImGui::TextColored(with_alpha(ImVec4(1, 1, 1, 1), dim ? (soft_dim ? 0.55f : 0.3f) : 0.9f), "%s", icon(kind_icon));
+      ImGui::TextColored(with_alpha(theme::col(theme::kLift), dim ? (soft_dim ? 0.55f : 0.3f) : 0.9f), "%s", icon(kind_icon));
       text_at(title_x + icon_w, y, (is_ghost ? "+ " : "") + name, inner_w - icon_w - dot_w - sock_r * 2.5f);
       if (!notes_) {  // notes have no status
         ImGui::SetCursorScreenPos(ImVec2(o.x + inner_w - dot_w - sock_r * 0.8f, y));
@@ -1452,7 +1452,7 @@ void Ui::draw_graph(const Model& m) {
       k = std::max(std::min(k, 1.35f * ImGui::GetFontSize() / (ImGui::GetCurrentWindow()->FontWindowScale * base * std::max(ed::GetCurrentZoom(), 0.05f))), 0.5f);
       ImVec2 ts(one.x * k, one.y * k);
       ImVec2 c(o.x + inner_w * 0.5f, o.y + inner_h * 0.5f);
-      ImVec4 col = is_ghost ? theme::col(theme::kGreen) : ImVec4(1, 1, 1, 1);
+      ImVec4 col = is_ghost ? theme::col(theme::kGreen) : theme::col(theme::light() ? theme::kText : theme::kLift);
       // Shown larger than the small font was rasterized: the large one keeps it sharp.
       if (base * k * ed::GetCurrentZoom() > base * 1.3f) f = theme::display_font();
       ImGui::GetWindowDrawList()->AddText(f, base * k, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f),
@@ -1489,7 +1489,7 @@ void Ui::draw_graph(const Model& m) {
       if (grip_hot) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNWSE);
       auto* dl = ImGui::GetWindowDrawList();
       ImVec2 c(o.x + inner_w, o.y + inner_h);
-      ImU32 gc = ImGui::GetColorU32(grip_hot ? rgb(255, 255, 255, 0.9f) : rgb(255, 255, 255, 0.35f));
+      ImU32 gc = ImGui::GetColorU32(theme::col(theme::kLift, grip_hot ? 0.9f : 0.35f));
       for (int k = 1; k <= 3; ++k) {
         float d = grip * 0.27f * static_cast<float>(k);
         dl->AddLine(ImVec2(c.x - d, c.y), ImVec2(c.x, c.y - d), gc, 1.2f * grip / kGrip);
@@ -2009,9 +2009,9 @@ void Ui::draw_graph(const Model& m) {
       };
       auto draw_bend = [&](ImVec2 c, bool hot) {
         float r = hot ? hr * 1.25f : hr;
-        dl->AddCircleFilled(c, r + 1.5f * px, IM_COL32(12, 17, 24, 230));
+        dl->AddCircleFilled(c, r + 1.5f * px, theme::with_alpha(theme::kEditorBg, 0.9f));
         dl->AddCircleFilled(c, r, line_col);
-        dl->AddCircle(c, r, IM_COL32(255, 255, 255, 230), 0, 1.5f * px);
+        dl->AddCircle(c, r, theme::with_alpha(theme::kLift, 0.9f), 0, 1.5f * px);
       };
       if (!bend_drag_key_.empty()) {
         auto& pts = bends_[key];
@@ -2080,7 +2080,7 @@ void Ui::draw_graph(const Model& m) {
               bend_drag_label_ = label;
             }
             float r = hot ? hr * 1.15f : hr * 0.8f;
-            dl->AddCircleFilled(c, r, IM_COL32(12, 17, 24, hot ? 240 : 190));
+            dl->AddCircleFilled(c, r, theme::with_alpha(theme::kEditorBg, hot ? 0.94f : 0.75f));
             dl->AddCircle(c, r, line_col, 0, 1.5f * px);
             dl->AddLine(ImVec2(c.x - r * 0.55f, c.y), ImVec2(c.x + r * 0.55f, c.y), line_col, 1.4f * px);
             dl->AddLine(ImVec2(c.x, c.y - r * 0.55f), ImVec2(c.x, c.y + r * 0.55f), line_col, 1.4f * px);
@@ -2185,7 +2185,7 @@ void Ui::draw_graph(const Model& m) {
   }
 
   // Draw a link from an out port or fn to a consumer (14.6).
-  if (!locked && ed::BeginCreate(rgb(255, 255, 255), 2.0f)) {
+  if (!locked && ed::BeginCreate(theme::col(theme::kLift), 2.0f)) {
     ed::PinId a;
     ed::PinId b;
     bool queried = ed::QueryNewLink(&a, &b) && a && b;
@@ -2862,7 +2862,7 @@ void Ui::draw_sketch(const Model& m, int underlay_channel) {
     float inner = w - 24;
     float lh = ImGui::GetTextLineHeight();
     // Title: the sketch icon, the name, the kind.
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.93f, 0.86f, 1.0f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, theme::mix(theme::kText, theme::kPurple, 0.25f));
     ImGui::TextUnformatted(with_icon(Icon::Sketch, sb.name).c_str());
     ImGui::PopStyleColor();
     if (!sb.kind.empty()) {
@@ -2892,7 +2892,7 @@ void Ui::draw_sketch(const Model& m, int underlay_channel) {
       ed::EndPin();
       ed::PopStyleVar();
       ImGui::GetWindowDrawList()->AddCircleFilled(c, 5.0f, ImGui::GetColorU32(kSketch));
-      ImGui::GetWindowDrawList()->AddCircle(c, 5.0f, IM_COL32(30, 20, 40, 255), 0, 1.5f);
+      ImGui::GetWindowDrawList()->AddCircle(c, 5.0f, theme::kEditorBg, 0, 1.5f);
     };
     pin("in", in_c, true);
     pin("out", out_c, false);
@@ -3060,13 +3060,6 @@ void Ui::draw_dialogs(const Model& m) {
     ui::muted("%s", label);
     ImGui::SetNextItemWidth(-1);
   };
-  auto primary = [](const std::string& label) {
-    ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme::accent(1.0f));
-    bool r = ImGui::Button(label.c_str());
-    ImGui::PopStyleColor(2);
-    return r;
-  };
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   ImVec2 center(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f);
   if (!dialog_.empty() && !ImGui::IsPopupOpen(title("Edit").c_str())) {
@@ -3104,7 +3097,7 @@ void Ui::draw_dialogs(const Model& m) {
       field(tr("thread"));
       ImGui::InputText("##thread", buf_thread_, sizeof buf_thread_);
       ImGui::Spacing();
-      if (primary(with_icon(Icon::Eye, tr("Preview"))) || go) {
+      if (ui::primary_button(with_icon(Icon::Eye, tr("Preview"))) || go) {
         std::string parent = target_, name = buf_name_, purpose = buf_purpose_, thread = buf_thread_;
         auto kind = static_cast<core::BlockKind>(kind_);
         w_.propose([=](const core::Schema& s) { return agents::op_add_block(s, parent, name, kind, purpose, thread); });
@@ -3122,7 +3115,7 @@ void Ui::draw_dialogs(const Model& m) {
       field(dir_ == 2 ? tr("signature: name(params) -> R") : tr("type"));
       go |= ImGui::InputText("##spec", buf_spec_, sizeof buf_spec_, ImGuiInputTextFlags_EnterReturnsTrue);
       ImGui::Spacing();
-      if (primary(with_icon(Icon::Eye, tr("Preview"))) || go) {
+      if (ui::primary_button(with_icon(Icon::Eye, tr("Preview"))) || go) {
         std::string id = target_, name = buf_name_, spec = buf_spec_;
         auto dir = static_cast<core::PortDir>(dir_);
         w_.propose([=](const core::Schema& s) { return agents::op_add_port(s, id, dir, name, spec); });
@@ -3150,7 +3143,7 @@ void Ui::draw_dialogs(const Model& m) {
       ImGui::Spacing();
       const bool empty = core::trim(pin_dialog_text_).empty();
       ImGui::BeginDisabled(empty);
-      const bool pin_now = primary(with_icon(Icon::Pin, tr("Pin"))) || (go && !empty);
+      const bool pin_now = ui::primary_button(with_icon(Icon::Pin, tr("Pin"))) || (go && !empty);
       ImGui::EndDisabled();
       if (pin_now) {
         core::PinEntry p;
@@ -3188,7 +3181,7 @@ void Ui::draw_dialogs(const Model& m) {
         ImGui::InputText("##spec", buf_spec_, sizeof buf_spec_);
       }
       ImGui::Spacing();
-      if (primary(with_icon(Icon::Eye, tr("Preview"))) || go) {
+      if (ui::primary_button(with_icon(Icon::Eye, tr("Preview"))) || go) {
         std::string id = target_, name = buf_name_, spec = buf_spec_, what = dialog_;
         w_.propose([=](const core::Schema& s) -> kk::Result<agents::EditOp> {
           if (what == "rename") return agents::op_rename(s, id, name);
@@ -3233,7 +3226,7 @@ void Ui::draw_dialogs(const Model& m) {
     }
     bool can_apply = m.has_pending && m.pending_error.empty();
     if (!can_apply) ImGui::Spacing();
-    if (can_apply && primary(with_icon(Icon::Check, tr("Apply")))) {
+    if (can_apply && ui::primary_button(with_icon(Icon::Check, tr("Apply")))) {
       w_.confirm();
       preview_open_ = false;
       ImGui::CloseCurrentPopup();

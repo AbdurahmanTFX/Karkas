@@ -58,7 +58,7 @@ bool status_item(const std::string& id, const std::string& text, ImVec4 color, c
   bool hot = ImGui::IsItemHovered();
   auto* dl = ImGui::GetWindowDrawList();
   ImVec2 a = ImGui::GetItemRectMin();
-  if (hot) dl->AddRectFilled(a, ImVec2(a.x + size.x, a.y + size.y), IM_COL32(255, 255, 255, 22));
+  if (hot) dl->AddRectFilled(a, ImVec2(a.x + size.x, a.y + size.y), theme::with_alpha(theme::kLift, 0.09f));
   dl->AddText(ImVec2(a.x + 6, a.y + (h - ts.y) * 0.5f), ImGui::GetColorU32(color), text.c_str());
   if (hot && tooltip != nullptr) ImGui::SetTooltip("%s", tooltip);
   ImGui::SameLine(0, 2);
@@ -1131,11 +1131,8 @@ void Ui::side_changes(const Model& m) {
   ImGui::BeginChild("cdetail", ImVec2(0, 0));
   // Actions.
   if (c.status.value == "pending") {
-    ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme::accent(1.0f));
-    if (ImGui::Button(with_icon(Icon::Check, tr("Approve")).c_str())) w_.approve_change(c.id);
+    if (ui::primary_button(with_icon(Icon::Check, tr("Approve")))) w_.approve_change(c.id);
     ui::hand_on_hover();
-    ImGui::PopStyleColor(2);
     ui::same_line_if_fits(ui::button_width(with_icon(Icon::Close, tr("Reject")).c_str()));
     if (ImGui::Button(with_icon(Icon::Close, tr("Reject")).c_str())) w_.reject_change(c.id);
     ui::hand_on_hover();
@@ -1206,7 +1203,7 @@ void Ui::side_changes(const Model& m) {
     auto chip = [&](const std::string& id, bool fresh) {
       ImGui::SameLine(0, 6);
       if (ImGui::GetCursorPosX() + ImGui::CalcTextSize(id.c_str()).x + 20 > ImGui::GetContentRegionMax().x) ImGui::NewLine();
-      ImGui::PushStyleColor(ImGuiCol_Button, fresh ? theme::col(theme::kGreen, 0.5f) : rgb(255, 255, 255, 0.08f));
+      ImGui::PushStyleColor(ImGuiCol_Button, fresh ? theme::col(theme::kGreen, 0.5f) : theme::col(theme::kLift, 0.08f));
       if (ImGui::SmallButton(((fresh ? "+ " : "") + id).c_str()) && m.snap->block(id) != nullptr) go_to(m, id);
       ImGui::PopStyleColor();
       ui::hand_on_hover();
@@ -1337,7 +1334,7 @@ void Ui::draw_editor(const Model& m) {
   // A thin shadow under the toolbar: the schema goes on beneath it.
   auto* dl = ImGui::GetWindowDrawList();
   float y = free_area_.min.y + chrome_h_;
-  dl->AddRectFilledMultiColor(ImVec2(free_area_.min.x, y), ImVec2(free_area_.max.x, y + 6), IM_COL32(0, 0, 0, 70), IM_COL32(0, 0, 0, 70),
+  dl->AddRectFilledMultiColor(ImVec2(free_area_.min.x, y), ImVec2(free_area_.max.x, y + 6), theme::shade(70), theme::shade(70),
                               IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0));
   select_tab_.clear();
   ImGui::End();
@@ -1579,8 +1576,9 @@ void Ui::draw_file_body(const Model& m, const std::string& file) {
     set(PI::Background, theme::kEditorBg);
     set(PI::LineNumber, theme::kTextFaint);
     set(PI::Selection, theme::with_alpha(theme::kAccent, 0.35f));
-    set(PI::CurrentLineFill, IM_COL32(255, 255, 255, 10));
-    set(PI::CurrentLineEdge, IM_COL32(255, 255, 255, 14));
+    set(PI::CurrentLineFill, theme::with_alpha(theme::kLift, 0.04f));
+    set(PI::CurrentLineEdge, theme::with_alpha(theme::kLift, 0.055f));
+    set(PI::Cursor, theme::kText);
     if (note) pal[static_cast<int>(TextEditor::PaletteIndex::Default)] = theme::kText;  // prose, not code
     if (md) pal = markdown_palette(pal);
     ed->SetPalette(pal);
@@ -1705,15 +1703,13 @@ void Ui::inspector_card(const Model& m, const index::BlockRow& b) {
   ImGui::PopFont();
   bool changed = card_edit_buf_ != card_edit_base_;
   ImGui::BeginDisabled(!changed);
-  ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));
-  if (ImGui::Button(with_icon(Icon::Check, tr("Check and save")).c_str())) {
+  if (ui::primary_button(with_icon(Icon::Check, tr("Check and save")))) {
     std::string id = b.id;
     std::string text = card_edit_buf_;
     w_.propose([id, text](const core::Schema& s) { return agents::op_replace_card(s, id, text); });
     preview_open_ = true;
     card_saved_ = true;
   }
-  ImGui::PopStyleColor();
   ImGui::EndDisabled();
   ui::same_line_if_fits(ui::button_width(tr("Cancel")));
   if (ImGui::Button(tr("Cancel"))) card_edit_block_.clear();
@@ -1763,14 +1759,12 @@ void Ui::inspector_guarantees(const Model& m, const index::BlockRow& b) {
     if (!core::trim(i).empty()) cleaned.emplace_back(core::trim(i));
   }
   ImGui::BeginDisabled(cleaned == inv_edit_base_);
-  ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));
-  if (ImGui::Button(with_icon(Icon::Check, tr("Check and save")).c_str())) {
+  if (ui::primary_button(with_icon(Icon::Check, tr("Check and save")))) {
     std::string id = b.id;
     w_.propose([id, cleaned](const core::Schema& s) { return agents::op_set_invariants(s, id, cleaned); });
     preview_open_ = true;
     inv_saved_ = true;
   }
-  ImGui::PopStyleColor();
   ImGui::EndDisabled();
   ui::same_line_if_fits(ui::button_width(tr("Cancel")));
   if (ImGui::Button((tr("Cancel") + std::string("##inv")).c_str())) inv_edit_block_.clear();

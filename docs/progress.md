@@ -1148,7 +1148,8 @@
   other.
 - Then: seven palettes to choose from, the first grey one among them (`theme::kPalettes`, `palette` in gui.json);
   icon tabs of the bottom panel stay icons; names never run into their numbers (`ui::name_value`).
-- Open: new screenshots of the manual, a light theme.
+- Then: a light variant of every palette and the switch "Light theme" (`light` in gui.json, `theme::kLift`).
+- Open: new screenshots of the manual.
 
 ## ADR 0072 — several selected blocks, agents by name (2026-12-15)
 

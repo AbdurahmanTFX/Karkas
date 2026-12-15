@@ -20,10 +20,15 @@ ImVec4 oklch(float l, float c, float h, float alpha = 1.0f);
 
 void apply(float scale);  // ImGui style and colors
 
-// The palette with this key (kPalettes; the first one when there is none). `glide`: its colors come in softly, else
-// they are there at once.
-void use(std::string_view key, bool glide = true);
+// The palette with this key (kPalettes; the first one when there is none), dark or light. `glide`: its colors come
+// in softly, else they are there at once.
+void use(std::string_view key, bool light, bool glide = true);
 const Palette& used();
+[[nodiscard]] bool light();
+// Another palette as it would look now: dark or light, or on the way between.
+Colors colors_of(const Palette& p);
+// Black of a shadow, 0..255: on a light ground much less is enough.
+ImU32 shade(int alpha);
 // Once per frame, before anything is drawn: moves the colors on while one palette gives way to another.
 void begin_frame();
 [[nodiscard]] unsigned version();  // another number whenever the colors have changed

@@ -218,7 +218,7 @@ int main(int argc, char** argv) {
   if (!lang.empty()) settings.lang = kk::gui::lang_from_code(lang);
   if (block_scale > 0) settings.block_scale = std::clamp(block_scale, kk::gui::kMinBlockScale, kk::gui::kMaxBlockScale);
   kk::gui::set_lang(settings.lang);
-  kk::gui::theme::use(settings.palette, false);
+  kk::gui::theme::use(settings.palette, settings.light, false);
   io.FontGlobalScale = settings.ui_scale;
   // Narrower than this the panels have no room even for their tool bars' icons (ADR 0043).
   {

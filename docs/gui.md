@@ -115,7 +115,8 @@ Settings → Who works where: a block beats its level, a level beats the role. T
 Drag a panel by its title to any edge or onto another panel. The menu Windows shows and hides them. A panel lies
 over the others only when you choose that in the menu of its title; otherwise it goes back to its place.
 
-Colors: Settings → Appearance. Seven palettes, the first grey one among them; a click changes the window at once.
+Themes: Settings → Appearance. Seven palettes, the first grey one among them, each dark or light (the switch "Light
+theme"); a click changes the window at once.
 
 ## Pins, guarantees, comments
 

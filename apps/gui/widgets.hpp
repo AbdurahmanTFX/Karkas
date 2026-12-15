@@ -35,7 +35,7 @@ bool section(const char* label, bool default_open = true);
 [[nodiscard]] float button_width(const char* text);  // of ImGui::Button and SmallButton
 [[nodiscard]] float pill_width(const char* text);    // of status_pill
 // Rounded pill with text.
-void badge(const std::string& text, ImVec4 bg, ImVec4 fg = ImVec4(1, 1, 1, 1));
+void badge(const std::string& text, ImVec4 bg, ImVec4 fg);
 // A chip (ADR 0071): a tinted box with a thin edge, its text in the color. As a button with `id`: true when
 // clicked; `height` 0 = a line of text with a little room.
 bool chip(const char* id, const std::string& text, ImU32 color, const char* tooltip = nullptr, float height = 0.0f);
@@ -45,7 +45,10 @@ void keycap(ImDrawList* dl, ImVec2 right_center, const char* text);
 // A filling bar: the part done glides to `fraction`.
 void progress(const char* id, float fraction, ImU32 color, float width = -1.0f);
 // The main action of a place: filled with the accent color.
-bool primary_button(const std::string& label, ImVec2 size = ImVec2(0, 0));
+// A signal color as a ground for white words: on a dark theme these colors are too bright for it.
+ImU32 filled(ImU32 color);
+// The main action of a place: white words on a filled button. `fill` 0 = the accent of the palette.
+bool primary_button(const std::string& label, ImVec2 size = ImVec2(0, 0), ImU32 fill = 0);
 // Words with a line under the chosen one that glides to it; a number after a word when it is not 0. True
 // when `*sel` changed.
 struct TextTab {
