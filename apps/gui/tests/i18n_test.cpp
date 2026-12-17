@@ -5,6 +5,7 @@
 #include <regex>
 #include <string>
 
+#include "chat.hpp"
 #include "i18n.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/test/support.hpp"
@@ -26,7 +27,7 @@ TEST_CASE("every tr()/title() text in the GUI sources has a Russian translation"
     return out;
   };
   int checked = 0;
-  for (const char* f : {"ui.cpp", "ui_shell.cpp", "ui_models.cpp", "ui_panels.cpp", "ui_chat.cpp", "ui_prototype.cpp", "ui_run.cpp", "ui_notes.cpp", "worker.cpp", "picker.cpp", "images.cpp", "image_decode.cpp"}) {
+  for (const char* f : {"ui.cpp", "ui_shell.cpp", "ui_header.cpp", "ui_settings.cpp", "ui_models.cpp", "ui_panels.cpp", "ui_chat.cpp", "ui_common.hpp", "widgets.cpp", "ui_prototype.cpp", "ui_run.cpp", "ui_terminal.cpp", "ui_notes.cpp", "worker.cpp", "picker.cpp", "start_page.cpp", "settings_pages.cpp", "images.cpp", "image_decode.cpp"}) {
     auto text = kk::core::read_file(std::string(KK_GUI_SRC) + "/" + f);
     REQUIRE(text);
     for (std::sregex_iterator it(text->begin(), text->end(), call), end; it != end; ++it) {
@@ -41,6 +42,27 @@ TEST_CASE("every tr()/title() text in the GUI sources has a Russian translation"
   CHECK(checked > 60);
   set_lang(Lang::En);
   CHECK(std::string(tr("Settings")) == "Settings");
+}
+
+TEST_CASE("a chat message with a part filled in is translated, the part kept (ADR 0076)") {
+  set_lang(Lang::Ru);
+  for (const char* f : kFilledMessages) {
+    INFO(f);
+    CHECK(std::string(tr(f)) != f);
+  }
+  CHECK(tr_filled("Antigravity starts and answers the waiting agents", kStartsMsg) ==
+        "Antigravity запускается и отвечает ждущим агентам");
+  CHECK(tr_filled("Claude Code, OpenCode start and answer the waiting agents", kStartMsg) ==
+        "Claude Code, OpenCode запускаются и отвечают ждущим агентам");
+  CHECK(tr_filled("the agents wait for Cursor: tell it there: serve the karkas agents", kWaitForMsg) ==
+        "Агенты ждут Cursor: скажите ему там: serve the karkas agents");
+  // A part with braces stays as it is; a text of another message is not this one.
+  CHECK(tr_filled("{x} starts and answers the waiting agents", kStartsMsg) == "{x} запускается и отвечает ждущим агентам");
+  CHECK(tr_filled("no agent waits for an answer now", kStartsMsg).empty());
+  CHECK(tr_filled(" starts and answers the waiting agents", kStartsMsg).empty());  // nothing filled in
+  set_lang(Lang::En);
+  CHECK(tr_filled("Antigravity starts and answers the waiting agents", kStartsMsg) ==
+        "Antigravity starts and answers the waiting agents");
 }
 
 TEST_CASE("window titles keep a language-independent id") {
@@ -65,15 +87,21 @@ TEST_CASE("settings are saved and loaded, sizes clamped") {
   s.lang = Lang::Ru;
   s.block_scale = 1.75f;
   s.schema_locked = true;
+  s.palette = "nord";
+  s.light = true;
   REQUIRE(save_settings(s));
   CHECK(settings_path() == dir.path() / "karkas" / "gui.json");
   auto l = load_settings();
   CHECK(l.lang == Lang::Ru);
   CHECK(l.block_scale == doctest::Approx(1.75f));
   CHECK(l.schema_locked);
+  CHECK(l.palette == "nord");
+  CHECK(l.light);
   REQUIRE(kk::core::write_file(settings_path(), R"({"language":"en","block_scale":0.01})"));
   l = load_settings();
   CHECK(l.lang == Lang::En);
+  CHECK(l.palette.empty());  // the first one
+  CHECK_FALSE(l.light);
   CHECK_FALSE(l.schema_locked);  // free unless locked on purpose
   CHECK(l.block_scale == doctest::Approx(kMinBlockScale));  // never shrinks to a dot
   unsetenv("XDG_CONFIG_HOME");

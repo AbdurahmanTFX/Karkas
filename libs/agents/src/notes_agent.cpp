@@ -12,6 +12,7 @@
 #include "kk/core/notes.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
+#include "kk/core/tickets.hpp"
 
 namespace kk::agents {
 
@@ -429,7 +430,7 @@ ToolOutcome NotesToolHost::call(const ToolCall& c) {
     } else {
       for (const auto& b : s_.blocks) {
         if (b.kind == core::BlockKind::Group) continue;
-        if (!scope_.empty() && b.id != scope_ && !core::Schema::is_under(scope_, b.id)) continue;
+        if (!core::in_scope(core::scope_blocks(scope_), b.id)) continue;
         auto m = code::unlinked_mentions(s_, b.id);
         found.insert(found.end(), m.begin(), m.end());
         if (found.size() >= 40) break;

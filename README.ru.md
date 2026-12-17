@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="packaging/icons/karkas-256.png" width="120" alt="Иконка Karkas">
+  <img src="docs/media/logo.png" width="140" alt="Иконка Karkas">
 </p>
 
 <h1 align="center">Karkas</h1>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AbdurahmanTFX/Karkas/releases/latest"><img src="https://img.shields.io/github/v/release/AbdurahmanTFX/Karkas?label=release" alt="Релиз"></a>
+  <a href="https://github.com/AbdurahmanTFX/Karkas/releases/latest"><img src="https://img.shields.io/github/v/release/AbdurahmanTFX/Karkas?label=alpha" alt="Альфа-версия"></a>
   <img src="https://img.shields.io/badge/C%2B%2B-23-blue" alt="C++23">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-lightgrey" alt="Linux | Windows">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-green" alt="AGPL-3.0"></a>
@@ -24,7 +24,7 @@
 
 ![Демонстрация Karkas](docs/media/karkas-demo.gif)
 
-<p align="center"><i>Полное видео (1080p, 80 с): <a href="https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.1.1/karkas-demo.mp4">karkas-demo.mp4</a></i></p>
+<p align="center"><i>Полное видео (1080p, 99 с): <a href="https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.1/karkas-demo.mp4">karkas-demo.mp4</a></i></p>
 
 ## Зачем
 
@@ -86,33 +86,43 @@ inv     a single track with gain 1.0 passes through unchanged
 - Уровни схемы открываются как папки; при наведении на блок видны только его связи; «Все уровни» раскрывают
   каждую группу на месте, линии идут в обход блоков.
 - **Упорядочить**: послойная раскладка с минимумом пересечений и ортогональными трассами; линии с прямыми углами.
-- Инспектор с карточкой, портами, гарантиями и файлами; чат с оркестратором; панели тикетов, агентов,
-  сборки, затрат и дрейфа; вкладка «Запуск» для программы проекта.
-- Заблокированный режим мыши (только смотреть и выделять) и «Только схема» (F11).
+- Инспектор с карточкой, портами, гарантиями и файлами; панели тикетов, агентов, сборки, затрат и проблем;
+  вкладка «Запуск» для программы проекта.
+- **Изменения схемы видны на схеме**: предложенное ИИ рисуется поверх блоков, и ничего не записывается, пока
+  вы не утвердите.
+- **Чат о выделенном**: выделите один или несколько блоков, и запрос останется внутри них.
+- Один поиск по блокам, функциям, заметкам и командам; стартовая страница с вашими проектами и заметками.
+- Семь тем, каждая тёмная и светлая; окна и панели тянутся за угол; свои клавиши для любого инструмента.
+- Заблокированный режим мыши (только смотреть и выделять) и «Только схема» — схема на всё окно.
 - **Режим заметок**: база знаний как граф Markdown-заметок — ссылки `[[…]]`, отображение с таблицами и кодом,
   картинки перетаскиванием или Ctrl+V, ИИ-ассистент, который предлагает правки на утверждение.
-- Интерфейс на русском и английском.
+- Интерфейс на русском и английском. Руководство по окну: [docs/gui.ru.md](docs/gui.ru.md).
 
 ## Скриншоты
 
+Видео и снимки показывают ветку `nightly`. В пакетах v0.2.1 ниже вид ещё прежний; чтобы получить новый уже
+сейчас, [соберите из исходников](#сборка-из-исходников).
+
 | | |
 |---|---|
-| ![Схема и инспектор](docs/media/01-schema.png) | ![Уровень группы](docs/media/02-level.png) |
+| ![Схема и инспектор](docs/media/02-schema.png) | ![Уровень группы](docs/media/03-level.png) |
 | Схема проекта и карточка блока | Уровень группы |
-| ![Все уровни](docs/media/03-all-levels.png) | ![Заметки](docs/media/04-notes.png) |
-| «Все уровни»: группы раскрыты на месте, линии в обход блоков | Режим заметок: Markdown в инспекторе |
-| ![Редактор заметки](docs/media/05-notes-editor.png) | ![Заметки, все уровни](docs/media/06-notes-all-levels.png) |
-| Текст заметки и результат рядом | Проект заметок со всеми раскрытыми темами |
+| ![Предложенное изменение](docs/media/05-change.png) | ![Все уровни](docs/media/04-all-levels.png) |
+| Изменение, которое предложил ИИ, ждёт утверждения | «Все уровни»: группы раскрыты на месте, линии в обход блоков |
+| ![Светлая тема и чат](docs/media/06-light.png) | ![Стартовая страница](docs/media/01-start.png) |
+| Светлая тема, чат о выделенном блоке | Стартовая страница |
+| ![Заметки](docs/media/07-notes.png) | ![Редактор заметки](docs/media/08-notes-editor.png) |
+| Режим заметок: все темы раскрыты, заметка в инспекторе | Текст заметки и результат рядом |
 
 <details>
 <summary>Сборка для Windows под wine</summary>
 
-![Сборка для Windows под wine](docs/media/07-windows-wine.png)
+![Сборка для Windows под wine](docs/media/09-windows-wine.png)
 </details>
 
 ## Скачать
 
-Релиз **[v0.2.1](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.2.1)**:
+Альфа-версия **[v0.2.1](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.2.1)**:
 
 | Пакет | Linux x86-64 | Windows x86-64 |
 |---|---|---|
@@ -132,8 +142,11 @@ cd karkas-gui-0.2.1-linux-x86_64
 один статический файл. Порт на Windows новый: он собран кросс-компилятором MinGW-w64 и проверен под wine,
 на настоящей Windows ещё не запускался — сообщения о проблемах приветствуются.
 
-Агентам нужен [Claude Code](https://claude.com/claude-code) (команда `claude`, по подписке) или ключ API
-(`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` или любой совместимый с OpenAI адрес в настройках).
+Агенты работают с **любым ИИ** — по API (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
+`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, локальные Ollama / LM Studio / llama.cpp или любой
+OpenAI-совместимый адрес) либо по MCP (Antigravity, Cursor, VS Code, Codex CLI, Gemini CLI, Claude Code
+или любой клиент с `.mcp.json`). Karkas сам находит доступные ИИ на компьютере: в GUI (**Настройки → ИИ**,
+где можно назначать разные API и MCP-клиенты по уровням дерева и блокам) и в CLI (`karkas ai`).
 
 ## Как пользоваться
 
@@ -151,7 +164,7 @@ karkas implement all               # тестировщики, исполнит�
 karkas test
 ```
 
-Из GUI: «Karkas → Новый проект…» (Ctrl+N) — в новой папке или в существующей.
+Из GUI: «Файл» → «Новый проект».
 
 ### Существующий проект
 
@@ -163,23 +176,29 @@ karkas import                      # предложение C-NNNN → утве�
                                    # GUI или karkas approve C-NNNN
 ```
 
-Из GUI: «Новый проект → В существующей папке» с галочкой «Разрезать код на блоки» делает
-то же самое за один шаг.
+Из GUI то же самое делает «Новый проект» → «Импорт проекта».
 
 Код не переносится: карточки лежат в blocks/, а в них строка `files` указывает на
 существующие файлы (docs/adr/0009). Свой CMakeLists.txt остаётся как был.
 
-### Claude Code по подписке (MCP)
+### Подключение ИИ (API или MCP)
 
 ```sh
-karkas gen guide                   # CLAUDE.md с методом Karkas (init делает это сам)
-claude mcp add karkas -- karkas mcp --project "$PWD"
+karkas ai                          # автопоиск ключей API, локальных серверов (Ollama, LM Studio...) и MCP-клиентов
+karkas ai use deepseek             # или openai, gemini, openrouter, ollama, lmstudio, anthropic...
+karkas ai connect agy              # или cursor, vscode, codex, gemini, claude, generic (.mcp.json)
+karkas ai disconnect agy           # отключает его и убирает его [models.mcp_agy]
+karkas ai disconnect deepseek      # и API: его [models.*] уходят из проекта
 ```
 
-Claude Code при старте читает CLAUDE.md, а MCP-сервер даёт ему схему (kk_overview, kk_view…),
-метод (kk_guide), синтаксис карточек (kk_ksl_reference), проверки (kk_check, kk_run_tests) и
-предложения изменений схемы (kk_propose_change → C-NNNN). Утверждает изменения всегда
-человек: вкладка «Изменения» в GUI или `karkas approve C-NNNN` (docs/adr/0012).
+В окне всё это лежит в настройках, раздел **ИИ**: *Подключения*, *Кто где работает* (API или MCP-клиент для
+любого уровня и блока) и *MCP*.
+
+`karkas init` пишет общее руководство `AGENTS.md` (`CLAUDE.md` и `.claude/agents/` создаются только если
+установлен Claude Code), а MCP-сервер даёт подключённому клиенту схему (`kk_overview`, `kk_view`…), метод
+(`kk_guide`), синтаксис карточек (`kk_ksl_reference`), проверки (`kk_check`, `kk_run_tests`) и предложения
+изменений схемы (`kk_propose_change` → `C-NNNN`). Утверждает изменения всегда человек: вкладка «Изменения»
+в GUI или `karkas approve C-NNNN` (docs/adr/0012, docs/adr/0055).
 
 ### Работа с проектом
 
@@ -202,29 +221,24 @@ karkas bench run --scenario s3 --method C --reps 3 ; karkas bench report
 karkas gui                         # или karkas-gui --project <dir>
 ```
 
-Окно устроено как IDE (по образцу VSCode/Godot): слева полоса активности — проводник блоков,
-поиск, изменения схемы, настройки; в центре редактор с вкладками (схема и открытые файлы
-кода); справа инспектор; снизу тикеты, агенты, сборка, затраты, дрейф; внизу строка состояния.
+Окно открывается стартовой страницей: слева «Проекты» и «Заметки», в центре новый проект, открытие папки и
+недавние. В проекте слева полоса значков (проводник, поиск, изменения схемы, чат, настройки), в центре схема и
+вкладки файлов, справа инспектор, снизу тикеты, агенты, сборка и тесты, затраты, проблемы и запуск.
 
-Навигация: адресная строка сверху (щелчок по части пути или ввод пути); наведение на блок
-оставляет видимыми только его связи, Shift+щелчок закрепляет подсветку (можно несколько
-блоков), Shift+двойной щелчок раскрывает группу на месте (закрыть — щелчок по полосе пути
-на рамке). Проекты: «Karkas → Открыть проект…» (Ctrl+O), недавние, «Открыть папку».
+- Двойной щелчок по группе открывает её уровень. Наведение на блок оставляет только его связи.
+- Ctrl+Shift+щелчок выделяет несколько блоков, и чат работает только внутри них.
+- Предложенные изменения открываются значком «Изменения схемы»: их видно на схеме, там же «Утвердить».
+- Настройки: язык, размер текста, темы (луна и солнце переключают тёмную и светлую), схема, клавиши, ИИ. Они
+  хранятся в `~/.config/karkas/gui.json` (Windows: `%APPDATA%\karkas\gui.json`), а расположение блоков — в
+  `.karkas/layout/` проекта.
 
-Связи удаляются правым щелчком по линии (одна связь или все связи линии) или клавишей Delete
-по выделенной линии; перед удалением показывается изменение KSL.
-
-Настройки открываются отдельным окном (шестерёнка или Ctrl+,): внешний вид, схема, модели и
-API, справка. Язык интерфейса (English / Русский), размер блоков по умолчанию и размер текста
-сохраняются в ~/.config/karkas/gui.json (Windows: %APPDATA%\karkas\gui.json). Размер блока
-меняется перетаскиванием его правого нижнего угла (минимум 120 × 56), текст масштабируется
-под размер; позиции и размеры хранятся в .karkas/layout/.
+Подробно: [docs/gui.ru.md](docs/gui.ru.md), тот же текст открывается в самой программе (Справочник).
 
 ### Модели и API по уровням
 
 Каждому уровню дерева блоков и каждому блоку можно дать свою модель и свой API
-(docs/adr/0011). В GUI — кнопка модели на панели схемы (уровень и выбранный блок), раздел
-«Модель» в инспекторе и страница «Модели и API» в настройках. В karkas.toml:
+(docs/adr/0011). В окне — значок агента на панели схемы и страница «Кто где работает» в настройках.
+В karkas.toml:
 
 ```toml
 [models.local]                     # ещё один API рядом с strong/medium/cheap
@@ -253,7 +267,7 @@ nlohmann/json, doctest…) берутся из системы или скачи�
 
 ```sh
 cmake --preset dev && cmake --build --preset dev     # отладочная сборка с тестами
-ctest --preset dev                                   # 428 тестов
+ctest --preset dev                                   # 658 тестов
 cmake --preset headless && cmake --build --preset headless     # без GUI
 cmake --workflow --preset package-linux              # пакеты: build/package-linux/packages
 cmake --workflow --preset package-windows            # пакеты Windows, кросс-компилятор MinGW-w64
@@ -263,6 +277,18 @@ Arch Linux: `sudo pacman -S cmake ninja gcc sqlite curl glfw` (и `mingw-w64-gcc
 Для Graphviz-раскладки — `sudo pacman -S graphviz` и пересборка (иначе встроенный алгоритм Сугиямы). Сборку
 для Windows можно проверить на Linux: `cmake --preset windows && cmake --build --preset windows`, затем
 `wine build/windows/libs/core/kk_core_tests.exe`.
+
+На самой Windows нужны Git for Windows и [MSYS2](https://www.msys2.org) с пакетами
+`pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,python}`. Затем в командной строке:
+
+```bat
+set PATH=C:\msys64\ucrt64\bin;%PATH%
+cmake --preset windows-native && cmake --build --preset windows-native          # отладочная сборка с тестами
+ctest --preset windows-native
+cmake --preset package-windows-native && cmake --build --preset package-windows-native   # zip-пакеты
+```
+
+MSVC не поддерживается. Подробнее — [ADR 0074](docs/adr/0074-building-on-windows.md).
 
 ## Устройство репозитория
 
@@ -284,8 +310,8 @@ docs/           SPEC.txt (спецификация), adr/ (записи реше
 
 ## Состояние
 
-Версия 0.2.1 — ранний рабочий релиз. Основная платформа — Linux, порт на Windows новый. Спецификация и
-записи решений лежат в репозитории.
+Версия 0.2.1 — это **альфа**: программа работает, но форматы и окно ещё меняются от версии к версии.
+Основная платформа — Linux, порт на Windows новый. Спецификация и записи решений лежат в репозитории.
 
 ## Как это сделано
 

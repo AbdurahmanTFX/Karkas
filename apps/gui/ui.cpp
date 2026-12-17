@@ -1,10 +1,13 @@
 #include "ui.hpp"
 
+#include "anim.hpp"
+
 #include <cstdint>
 #include <TextEditor.h>
 
 #include <fmt/format.h>
 #include <imgui.h>
+#include <misc/cpp/imgui_stdlib.h>
 #include <nlohmann/json.hpp>
 #include <imgui_internal.h>
 
@@ -12,6 +15,7 @@
 #include <imgui_node_editor.h>
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <fstream>
 #include <cmath>
@@ -29,10 +33,15 @@
 #include "theme.hpp"
 #include "ui_common.hpp"
 #include "widgets.hpp"
+#include "dashes.hpp"
+#include "free_spot.hpp"
 #include "metrics.hpp"
 #include "kk/agents/edit.hpp"
+#include "kk/code/init.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/graph.hpp"
 #include "kk/core/text.hpp"
+#include "kk/core/tickets.hpp"
 #include "kk/layout/layout.hpp"
 
 namespace ed = ax::NodeEditor;
@@ -107,7 +116,9 @@ constexpr float kGrip = 11.0f;
 }  // namespace
 
 Ui::Ui(Worker& w, GuiSettings& settings, bool persist, std::function<void()> wake)
-    : w_(w), settings_(settings), persist_(persist), wake_(std::move(wake)) {
+    : w_(w), settings_(settings), persist_(persist), wake_(std::move(wake)),
+      alive_(std::make_shared<std::atomic<bool>>(true)),
+      ai_disc_(std::make_shared<AiDiscoveryState>()) {
   ed::Config cfg;
   cfg.SettingsName = nullptr;  // positions and sizes live in .karkas/layout (14.2), not imgui.ini
   ed_ = ed::CreateEditor(&cfg);
@@ -119,19 +130,26 @@ Ui::Ui(Worker& w, GuiSettings& settings, bool persist, std::function<void()> wak
   st.SelectedNodeBorderWidth = 2.0f;
   st.PinRounding = 4.0f;
   st.LinkStrength = 120.0f;
-  st.Colors[ed::StyleColor_Bg] = ImColor(30, 30, 30);
-  st.Colors[ed::StyleColor_Grid] = ImColor(255, 255, 255, 12);
-  st.Colors[ed::StyleColor_HovNodeBorder] = theme::accent(0.75f);
-  st.Colors[ed::StyleColor_SelNodeBorder] = theme::accent(1.0f);
-  st.Colors[ed::StyleColor_HovLinkBorder] = theme::accent(0.6f);
-  st.Colors[ed::StyleColor_SelLinkBorder] = theme::accent(1.0f);
-  st.Colors[ed::StyleColor_NodeSelRect] = theme::accent(0.15f);
-  st.Colors[ed::StyleColor_NodeSelRectBorder] = theme::accent(0.6f);
+  schema_colors();
   ed::SetCurrentEditor(nullptr);
   req_.block_scale = settings_.block_scale;
 }
 
+void Ui::schema_colors() {
+  schema_colors_ = theme::version();
+  auto& st = ed::GetStyle();
+  st.Colors[ed::StyleColor_Bg] = theme::col(theme::kEditorBg);
+  st.Colors[ed::StyleColor_Grid] = ImColor(0, 0, 0, 0);  // dots instead of lines: draw_graph
+  st.Colors[ed::StyleColor_HovNodeBorder] = theme::col(theme::kAccentSoft, 0.55f);
+  st.Colors[ed::StyleColor_SelNodeBorder] = theme::col(theme::kAccentSoft);
+  st.Colors[ed::StyleColor_HovLinkBorder] = theme::col(theme::kAccentSoft, 0.5f);
+  st.Colors[ed::StyleColor_SelLinkBorder] = theme::col(theme::kAccentSoft);
+  st.Colors[ed::StyleColor_NodeSelRect] = theme::col(theme::kAccentSoft, 0.12f);
+  st.Colors[ed::StyleColor_NodeSelRectBorder] = theme::col(theme::kAccentSoft, 0.5f);
+}
+
 Ui::~Ui() {
+  if (alive_) alive_->store(false);
   set_schema_only(false);  // the next project opens with the panels as they were
   // Notes typed but not saved yet (the pause before the autosave had not passed): written now, here —
   // the worker may stop before it would take a job (ADR 0038).
@@ -156,6 +174,14 @@ void Ui::enter(const std::string& scope) {
 }
 
 void Ui::select(const std::string& id) { req_.selected = id; }
+
+void Ui::pick(const std::string& id) {
+  if (id.empty() || is_picked(id)) return;
+  picked_.push_back(id);
+  select(id);
+}
+
+void Ui::clear_picks() { picked_.clear(); }
 
 void Ui::propose_unlink(std::vector<LinkDesc> links) {
   if (links.empty()) return;
@@ -284,9 +310,15 @@ void Ui::save_view(const Model& m, bool reset_sizes, const std::string& reset_on
 
 // Address bar like in a file manager: "project / group / group". A click on a part goes
 // there; a click on the empty space turns the bar into a text field for a typed path.
-void Ui::draw_address(const Model& m) {
+float Ui::address_width(const Model& m) const {
+  float w = ImGui::CalcTextSize((m.snap->project.empty() ? "root" : m.snap->project).c_str()).x + ImGui::GetStyle().FramePadding.x * 2;
+  for (const auto& part : core::split(req_.scope, '.')) w += ImGui::CalcTextSize((" / " + part).c_str()).x;
+  if (!path_error_.empty()) w += ImGui::CalcTextSize(path_error_.c_str()).x + ImGui::GetFontSize();
+  return w;
+}
+
+void Ui::draw_address(const Model& m, float w) {
   std::string project = m.snap->project.empty() ? "root" : m.snap->project;
-  float w = ImGui::GetContentRegionAvail().x;
   if (editing_path_) {
     ImGui::SetNextItemWidth(w);
     if (focus_path_) {
@@ -310,7 +342,7 @@ void Ui::draw_address(const Model& m) {
   bool bar_hovered = ImGui::IsItemHovered();
   auto* dl = ImGui::GetWindowDrawList();
   const auto& st = ImGui::GetStyle();
-  dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), ImGui::GetColorU32(bar_hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg),
+  dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), ImGui::GetColorU32(theme::col(theme::kInputBg, 0.8f * anim::on(ImGui::GetItemID(), bar_hovered, 0.12f))),
                     st.FrameRounding);
   std::vector<std::pair<std::string, std::string>> parts = {{project, ""}};  // label, scope
   std::string acc;
@@ -329,7 +361,7 @@ void Ui::draw_address(const Model& m) {
     bool hot = ImGui::IsMouseHoveringRect(a, b);
     bool last = i + 1 == parts.size();
     if (hot) dl->AddRectFilled(a, b, ImGui::GetColorU32(ImGuiCol_HeaderHovered), st.FrameRounding);
-    dl->AddText(ImVec2(x, ty), ImGui::GetColorU32(ImGuiCol_Text, last ? 1.0f : 0.8f), label.c_str());
+    dl->AddText(ImVec2(x, ty), ImGui::GetColorU32(theme::col(last || hot ? theme::kText : theme::kTextMuted)), label.c_str());
     if (hot && clicked) {
       enter(target);
       consumed = true;
@@ -341,7 +373,7 @@ void Ui::draw_address(const Model& m) {
       x += ImGui::CalcTextSize(sep).x;
     }
   }
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && !consumed) ImGui::SetTooltip("%s", tr("Click a part of the path to go there, or the empty space to type a path (Enter to go)."));
+  if (!path_error_.empty()) dl->AddText(ImVec2(x + ImGui::GetFontSize(), ty), ImGui::GetColorU32(theme::col(theme::kRed)), path_error_.c_str());
   if (clicked && !consumed) {
     std::string text = project;
     for (std::size_t i = 1; i < parts.size(); ++i) text += "/" + parts[i].first;
@@ -438,7 +470,14 @@ struct ModelCache {
   std::uint64_t used_serial = ~0ULL;
   const void* used_snap = nullptr;
   bool used_show_use = false;
+  bool used_hide = false;
   std::unordered_set<std::string> port_used;  // "block:port"
+  // Pairs of units whose link a longer path of links of the view already shows (ADR 0058).
+  std::uint64_t tr_serial = ~0ULL;
+  const void* tr_snap = nullptr;
+  bool tr_show_use = false;
+  std::size_t tr_units = 0;
+  std::set<std::pair<std::string, std::string>> transitive;
 };
 ModelCache g_model;
 
@@ -482,6 +521,7 @@ void Ui::draw_graph(const Model& m) {
     canvas_hovered_ = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(a, canvas_max_);
   }
   ed::SetCurrentEditor(ed_);
+  if (schema_colors_ != theme::version()) schema_colors();  // another palette was chosen
   // Mouse locked (ADR 0045): the view moves, levels open, blocks are selected and looked at; nothing
   // on the schema is moved, resized, linked, bent or changed through its menus.
   const bool locked = settings_.schema_locked;
@@ -530,29 +570,86 @@ void Ui::draw_graph(const Model& m) {
       if (u.starts_with(hover_frame_ + ".")) focus.insert(u);
     }
   }
-  std::set<std::string> lit_nodes = focus;
-  auto lit_pair = [&](const std::string& a, const std::string& b) { return focus.contains(a) || focus.contains(b); };
-  for (const auto& l : snap.links) {
-    if (l.kind == "use" && !req_.show_use) continue;
-    const auto& a = unit_of(l.src_block);
-    const auto& b = unit_of(l.dst_block);
-    if (a.empty() || b.empty() || a == b || !lit_pair(a, b)) continue;
-    lit_nodes.insert(a);
-    lit_nodes.insert(b);
+  // The blocks selected with Ctrl+Shift (docs/adr/0072): each shows on the unit that holds it, or on everything
+  // inside it when it is opened in place; the lines between two of them are lit.
+  std::set<std::string> pick_units;
+  std::set<std::pair<std::string, std::string>> pick_pairs;
+  if (!picked_.empty()) {
+    for (const auto& id : picked_) {
+      if (const auto& u = unit_of(id); !u.empty()) {
+        pick_units.insert(u);
+        continue;
+      }
+      for (const auto& u : units) {
+        if (u.starts_with(id + ".")) pick_units.insert(u);
+      }
+    }
+    for (const auto& l : snap.links) {
+      if (l.kind == "use" && !req_.show_use) continue;
+      if (!core::in_scope(picked_, l.src_block) || !core::in_scope(picked_, l.dst_block)) continue;
+      const auto& a = unit_of(l.src_block);
+      const auto& b = unit_of(l.dst_block);
+      if (!a.empty() && !b.empty() && a != b) pick_pairs.emplace(a, b);
+    }
   }
-  bool dimming = !focus.empty();
-  // Ports with links (drawn filled; free ones are hollow): per model and "use links".
-  auto& port_used = g_model.port_used;
-  if (g_model.used_serial != m.serial || g_model.used_snap != m.snap.get() || g_model.used_show_use != req_.show_use) {
-    g_model.used_serial = m.serial;
-    g_model.used_snap = m.snap.get();
-    g_model.used_show_use = req_.show_use;
-    port_used.clear();
+  refresh_pin_counts(m);  // the pin marks on the blocks (docs/adr/0059)
+  refresh_remark_counts(m);  // the marks of remarks and requests (docs/adr/0064)
+  // Hidden transitive links (ADR 0058): the unit pairs of this view that a longer path already connects.
+  auto& transitive = g_model.transitive;
+  if (hide_transitive_ && (g_model.tr_serial != m.serial || g_model.tr_snap != m.snap.get() || g_model.tr_show_use != req_.show_use ||
+                           g_model.tr_units != units.size())) {
+    g_model.tr_serial = m.serial;
+    g_model.tr_snap = m.snap.get();
+    g_model.tr_show_use = req_.show_use;
+    g_model.tr_units = units.size();
+    transitive.clear();
+    std::vector<std::string> names(units.begin(), units.end());
+    std::sort(names.begin(), names.end());
+    std::map<std::string, int> at;
+    for (std::size_t i = 0; i < names.size(); ++i) at[names[i]] = static_cast<int>(i);
+    std::vector<std::pair<int, int>> edges;
     for (const auto& l : snap.links) {
       if (l.kind == "use" && !req_.show_use) continue;
       const auto& a = unit_of(l.src_block);
       const auto& b = unit_of(l.dst_block);
       if (a.empty() || b.empty() || a == b) continue;
+      edges.emplace_back(at[a], at[b]);
+    }
+    for (const auto& [a, b] : core::transitive_edges(core::make_digraph(static_cast<int>(names.size()), edges))) {
+      transitive.emplace(names[static_cast<std::size_t>(a)], names[static_cast<std::size_t>(b)]);
+    }
+  }
+  auto hidden = [&](const std::string& a, const std::string& b) { return hide_transitive_ && transitive.contains({a, b}); };
+  std::set<std::string> lit_nodes = focus;
+  lit_nodes.insert(pick_units.begin(), pick_units.end());
+  auto lit_pair = [&](const std::string& a, const std::string& b) {
+    return focus.contains(a) || focus.contains(b) || pick_pairs.contains({a, b}) || pick_pairs.contains({b, a});
+  };
+  for (const auto& l : snap.links) {
+    if (l.kind == "use" && !req_.show_use) continue;
+    const auto& a = unit_of(l.src_block);
+    const auto& b = unit_of(l.dst_block);
+    if (a.empty() || b.empty() || a == b || !lit_pair(a, b) || hidden(a, b)) continue;
+    lit_nodes.insert(a);
+    lit_nodes.insert(b);
+  }
+  bool dimming = !focus.empty() || !pick_units.empty();
+  // The selection stays while the human works: the rest steps back, but can still be read.
+  const bool soft_dim = focus.empty();
+  // Ports with links (drawn filled; free ones are hollow): per model and "use links".
+  auto& port_used = g_model.port_used;
+  if (g_model.used_serial != m.serial || g_model.used_snap != m.snap.get() || g_model.used_show_use != req_.show_use ||
+      g_model.used_hide != hide_transitive_) {
+    g_model.used_serial = m.serial;
+    g_model.used_snap = m.snap.get();
+    g_model.used_show_use = req_.show_use;
+    g_model.used_hide = hide_transitive_;
+    port_used.clear();
+    for (const auto& l : snap.links) {
+      if (l.kind == "use" && !req_.show_use) continue;
+      const auto& a = unit_of(l.src_block);
+      const auto& b = unit_of(l.dst_block);
+      if (a.empty() || b.empty() || a == b || hidden(a, b)) continue;
       if (l.kind == "data" || l.kind == "event") {
         if (a == l.src_block) port_used.insert(a + ":" + l.src_port);
         if (b == l.dst_block) port_used.insert(b + ":" + l.dst_port);
@@ -579,6 +676,20 @@ void Ui::draw_graph(const Model& m) {
     if (fit_on_apply_) {
       navigate_ = 3;
       fit_on_apply_ = false;
+    }
+  }
+  {  // The dot grid, in canvas units: it moves and zooms with the blocks, and thins out when zoomed out.
+    const float zoom = std::max(0.02f, ed::GetCurrentZoom());
+    float step = 24.0f;
+    while (step * zoom < 15.0f) step *= 2.0f;
+    const ImVec2 a = ed::ScreenToCanvas(canvas_min_), b = ed::ScreenToCanvas(canvas_max_);
+    const float r = std::clamp(step * zoom * 0.032f, 0.6f, 1.2f) / zoom;
+    const ImU32 dot = theme::with_alpha(theme::kBorderStrong, 0.75f);
+    auto* dl = ImGui::GetWindowDrawList();
+    if (b.x > a.x && (b.x - a.x) / step < 400.0f && (b.y - a.y) / step < 400.0f) {
+      for (float y = std::ceil(a.y / step) * step; y < b.y; y += step) {
+        for (float x = std::ceil(a.x / step) * step; x < b.x; x += step) dl->AddRectFilled(ImVec2(x - r, y - r), ImVec2(x + r, y + r), dot);
+      }
     }
   }
   // Frames of opened groups: around the current rectangles of their blocks (so they follow
@@ -638,11 +749,15 @@ void Ui::draw_graph(const Model& m) {
       bool lit = !dimming;
       for (const auto& u : lit_nodes) lit = lit || u.starts_with(f->id + ".");
       ImVec4 fill = c, edge = c, head = c;
-      fill.w = lit ? 0.10f : 0.03f;
-      edge.w = lit ? 0.85f : 0.25f;
-      head.w = lit ? 0.55f : 0.15f;
+      // A quiet tray: the state of the group only touches its title row.
+      const ImU32 c32 = ImGui::ColorConvertFloat4ToU32(with_alpha(c, 1.0f));
+      fill = theme::col(theme::kSideBg, lit ? 0.65f : 0.25f);
+      edge = theme::col(theme::kBorderStrong, lit ? 1.0f : 0.35f);
+      head = theme::col(theme::mix(theme::kCardHead, c32, 0.10f), lit ? 1.0f : 0.35f);
       dl->AddRectFilled(r.Min, r.Max, ImGui::GetColorU32(fill), 8.0f);
-      dl->AddRect(r.Min, r.Max, ImGui::GetColorU32(edge), 8.0f, 0, 2.0f);
+      const bool frame_picked = is_picked(f->id);
+      if (frame_picked) edge = theme::col(theme::kAccentSoft);
+      dl->AddRect(r.Min, r.Max, ImGui::GetColorU32(edge), 8.0f, 0, frame_picked ? 2.5f : 1.0f);
       ImVec2 ha = r.Min;
       ImVec2 hb(r.Max.x, r.Min.y + kHead);
       dl->AddRectFilled(ha, hb, ImGui::GetColorU32(head), 8.0f, ImDrawFlags_RoundCornersTop);
@@ -786,6 +901,7 @@ void Ui::draw_graph(const Model& m) {
   std::size_t sig = std::hash<std::uint64_t>{}(m.serial) ^ std::hash<const void*>{}(m.snap.get());
   auto mix = [&](std::size_t v) { sig ^= v + 0x9e3779b97f4a7c15ULL + (sig << 6) + (sig >> 2); };
   mix(req_.show_use ? 1 : 2);
+  mix(hide_transitive_ ? 5 : 6);
   mix(ghost ? 3 : 4);
   mix(std::hash<std::string>{}(m.ghost.id));
   mix(static_cast<std::size_t>(bends_version_));
@@ -865,7 +981,7 @@ void Ui::draw_graph(const Model& m) {
     if (l.kind == "use" && !req_.show_use) continue;
     const auto& a = unit_of(l.src_block);
     const auto& b = unit_of(l.dst_block);
-    if (a.empty() || b.empty() || a == b) continue;
+    if (a.empty() || b.empty() || a == b || hidden(a, b)) continue;
     const auto* ba = snap.block(a);
     const auto* bb = snap.block(b);
     if (ba == nullptr || bb == nullptr) continue;
@@ -980,33 +1096,49 @@ void Ui::draw_graph(const Model& m) {
     float inner_h = h - 2 * kPadY;
     bool is_ghost = gb != nullptr;
     bool active = b != nullptr && active_blocks_.contains(unit);
-    ImVec4 tint = is_ghost ? rgb(110, 220, 140) : settings_.blocks_by_block ? color_of(m, unit) : status_color(status);
-    ImVec4 fill = ImVec4(0.12f + tint.x * 0.16f, 0.12f + tint.y * 0.16f, 0.12f + tint.z * 0.16f, is_ghost ? 0.55f : 0.96f);
-    ImVec4 border = with_alpha(tint, 0.55f);
+    ImVec4 tint = is_ghost ? theme::col(theme::kGreen) : settings_.blocks_by_block ? color_of(m, unit) : status_color(status);
+    // The same card for every block; its own color only touches it (the icon, the points and the edge carry it).
+    const ImU32 tint32 = ImGui::ColorConvertFloat4ToU32(with_alpha(tint, 1.0f));
+    ImVec4 fill = theme::col(theme::mix(theme::kCardBg, tint32, 0.05f), is_ghost ? 0.55f : 1.0f);
+    ImVec4 border = theme::col(theme::mix(theme::kBorderStrong, tint32, 0.35f));
     float border_w = 1.0f;
     if (status == "failing" || status == "drift") {
       border = status_color(status);
       border_w = 2.5f;
     }
     if (status == "needs_review") {
-      border = rgb(255, 140, 0);
+      border = theme::col(theme::kOrange);
       border_w = 3.0f;
     }
     if (active) {
-      border = rgb(240, 200, 30, static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0)));
+      border = theme::col(theme::kYellow, static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0)));
       border_w = 3.0f;
     }
     bool dim = dimming && !lit_nodes.contains(unit) && !is_ghost;
-    if (pinned_.contains(unit)) {
-      border = rgb(255, 230, 120);
+    const bool picked = b != nullptr && is_picked(unit);
+    if (picked) {
+      border = theme::col(theme::kAccentSoft);
+      border_w = 3.0f;
+      fill = theme::col(theme::mix(theme::kCardBg, theme::kAccent, 0.22f));
+    } else if (b != nullptr && b->kind == "group" && pick_units.contains(unit)) {  // a selected block is inside
+      border = theme::col(theme::kAccentSoft, 0.65f);
+      border_w = 2.5f;
+    } else if (pinned_.contains(unit)) {
+      border = theme::col(theme::kYellow);
       border_w = 3.0f;
     } else if (dimming && focus.contains(unit)) {
-      border = rgb(255, 255, 255, 0.9f);
+      border = theme::col(theme::kLift, 0.9f);
       border_w = 2.5f;
     }
+    // The block chosen in the tree or here: its edge and a soft light around it glide in (ADR 0071).
+    const float chosen = anim::on(static_cast<ImGuiID>(nid), b != nullptr && req_.selected == unit, 0.18f);
+    if (chosen > 0.01f && border_w < 2.5f) {
+      border = theme::col(theme::mix(ImGui::ColorConvertFloat4ToU32(border), theme::kAccentSoft, chosen));
+      border_w = 1.0f + 0.6f * chosen;
+    }
     if (dim) {
-      fill.w = 0.35f;
-      border.w = 0.15f;
+      fill.w = soft_dim ? 0.6f : 0.35f;
+      border.w = soft_dim ? 0.4f : 0.15f;
     }
     bool dashed = is_ghost || (ghost && touched.contains(unit));
     if (dashed) border.w = 0.0f;  // drawn dashed below
@@ -1019,10 +1151,10 @@ void Ui::draw_graph(const Model& m) {
     ImVec4 text_col = ImGui::GetStyleColorVec4(ImGuiCol_Text);
     ImVec4 text_dis = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
     if (dim) {
-      text_col.w = 0.25f;
-      text_dis.w = 0.18f;
+      text_col.w = soft_dim ? 0.55f : 0.25f;
+      text_dis.w = soft_dim ? 0.4f : 0.18f;
     }
-    if (is_ghost) text_col = rgb(170, 240, 190);
+    if (is_ghost) text_col = theme::col(theme::kGreen);
     ImGui::PushStyleColor(ImGuiCol_Text, text_col);
     ImGui::PushStyleColor(ImGuiCol_TextDisabled, text_dis);
     // Text, line spacing and gaps all follow the block size.
@@ -1054,7 +1186,7 @@ void Ui::draw_graph(const Model& m) {
       float r = hot ? sock_r * 1.45f : sock_r;
       if (dim) col.w *= 0.35f;
       ImU32 c32 = ImGui::GetColorU32(col);
-      ImU32 halo = ImGui::GetColorU32(ImVec4(0.09f, 0.09f, 0.09f, dim ? 0.4f : 1.0f));
+      ImU32 halo = ImGui::GetColorU32(theme::col(theme::kEditorBg, dim ? 0.4f : 1.0f));
       auto fill_or_line = [&](const std::vector<ImVec2>& pts) {
         dl->AddConvexPolyFilled(pts.data(), static_cast<int>(pts.size()), halo);
         std::vector<ImVec2> in = pts;
@@ -1115,7 +1247,7 @@ void Ui::draw_graph(const Model& m) {
       shown_pins.insert(pid);
       bool left = side == 'L';
       ImVec2 c(left ? left_x : right_x, py + text_h * 0.5f);
-      ImVec4 tc = added ? rgb(140, 235, 160) : removed ? rgb(241, 110, 110) : ImGui::GetStyleColorVec4(ImGuiCol_Text);
+      ImVec4 tc = added ? theme::col(theme::kGreen) : removed ? theme::col(theme::kRed) : ImGui::GetStyleColorVec4(ImGuiCol_Text);
       std::string text;
       float tw = width * 0.6f;
       float tx = left ? o.x + sock_r * 0.9f : o.x + inner_w - tw - sock_r * 0.9f;
@@ -1133,7 +1265,7 @@ void Ui::draw_graph(const Model& m) {
       ImVec2 a = left ? ImVec2(c.x - sock_r * 2, py) : ImVec2(tx, py);
       ImVec2 z = left ? ImVec2(tx + tw, py + text_h) : ImVec2(c.x + sock_r * 2, py + text_h);
       make_pin(pid, input, c, side, a, z);
-      socket(pid, c, side, input, used, added ? rgb(110, 220, 140) : col, shape);
+      socket(pid, c, side, input, used, added ? theme::col(theme::kGreen) : col, shape);
       return pid;
     };
     // The block's own in/out points: one per side its lines use.
@@ -1173,14 +1305,34 @@ void Ui::draw_graph(const Model& m) {
     float title_x = o.x + sock_r * 0.8f;
     if (!overview) {
       ImGui::SetCursorScreenPos(ImVec2(title_x, y));
-      ImGui::TextColored(with_alpha(ImVec4(1, 1, 1, 1), dim ? 0.3f : 0.9f), "%s", icon(kind_icon));
+      ImGui::TextColored(with_alpha(theme::col(theme::kLift), dim ? (soft_dim ? 0.55f : 0.3f) : 0.9f), "%s", icon(kind_icon));
       text_at(title_x + icon_w, y, (is_ghost ? "+ " : "") + name, inner_w - icon_w - dot_w - sock_r * 2.5f);
       if (!notes_) {  // notes have no status
         ImGui::SetCursorScreenPos(ImVec2(o.x + inner_w - dot_w - sock_r * 0.8f, y));
-        ImGui::TextColored(with_alpha(active ? rgb(240, 200, 30) : status_color(status), dim ? 0.3f : 1.0f), "%s", icon(Icon::Dot));
+        ImGui::TextColored(with_alpha(active ? theme::col(theme::kYellow) : status_color(status), dim ? (soft_dim ? 0.55f : 0.3f) : 1.0f), "%s", icon(Icon::Dot));
+        // A pinned block (docs/adr/0059): the pin mark left of the status dot.
+        float mark_x = o.x + inner_w - dot_w - sock_r * 1.2f;
+        if (pin_count(unit) > 0) {
+          mark_x -= ImGui::CalcTextSize(icon(Icon::Pin)).x;
+          ImGui::SetCursorScreenPos(ImVec2(mark_x, y));
+          ImGui::TextColored(with_alpha(theme::col(theme::kYellow), dim ? (soft_dim ? 0.55f : 0.3f) : 1.0f), "%s", icon(Icon::Pin));
+        }
+        // The member the block is assigned to (docs/adr/0065): their initial.
+        if (auto owner = owner_of(unit); !owner.empty()) {
+          const std::string initial(1, static_cast<char>(std::toupper(static_cast<unsigned char>(owner[0]))));
+          mark_x -= ImGui::CalcTextSize(initial.c_str()).x + 4;
+          ImGui::SetCursorScreenPos(ImVec2(mark_x, y));
+          ImGui::TextColored(with_alpha(theme::col(theme::kAccentSoft), dim ? (soft_dim ? 0.55f : 0.3f) : 1.0f), "%s", initial.c_str());
+        }
+        // Open remarks or pending requests for the owner (docs/adr/0064).
+        if (remark_count(unit) > 0) {
+          mark_x -= ImGui::CalcTextSize(icon(Icon::Chat)).x + 2;
+          ImGui::SetCursorScreenPos(ImVec2(mark_x, y));
+          ImGui::TextColored(with_alpha(theme::col(theme::kAccentSoft), dim ? (soft_dim ? 0.55f : 0.3f) : 1.0f), "%s", icon(Icon::Chat));
+        }
       }
     }
-    const ImVec4 in_col = rgb(205, 205, 205);
+    const ImVec4 in_col = theme::col(theme::kText);
     auto ip = in_points.find(unit);
     auto op = out_points.find(unit);
     static const std::map<char, std::set<std::string>> kNone;
@@ -1253,7 +1405,7 @@ void Ui::draw_graph(const Model& m) {
       }
       const auto& left = cached.first;
       const auto& right = cached.second;
-      const ImVec4 fn_col = rgb(197, 134, 192);
+      const ImVec4 fn_col = theme::col(theme::kPurple);
       auto row_col = [&](const PortRow& r) { return r.col == 2 ? fn_col : r.col == 1 ? with_alpha(tint, 1.0f) : in_col; };
       int need = static_cast<int>(std::max(left.size(), right.size()));
       int shown = need <= rows_fit ? need : std::max(0, rows_fit - 1);
@@ -1298,14 +1450,15 @@ void Ui::draw_graph(const Model& m) {
       float base = f->FontSize;
       ImVec2 one = f->CalcTextSizeA(base, FLT_MAX, 0.0f, card.c_str());
       float k = std::min((inner_w + 2 * kPadX) * 0.86f / std::max(1.0f, one.x), (inner_h + 2 * kPadY) * 0.78f / std::max(1.0f, one.y));
-      k = std::max(k, 0.5f);
+      // ... but the names of one view about alike: no larger on screen than a title.
+      k = std::max(std::min(k, 1.35f * ImGui::GetFontSize() / (ImGui::GetCurrentWindow()->FontWindowScale * base * std::max(ed::GetCurrentZoom(), 0.05f))), 0.5f);
       ImVec2 ts(one.x * k, one.y * k);
       ImVec2 c(o.x + inner_w * 0.5f, o.y + inner_h * 0.5f);
-      ImVec4 col = is_ghost ? rgb(170, 240, 190) : ImVec4(1, 1, 1, 1);
+      ImVec4 col = is_ghost ? theme::col(theme::kGreen) : theme::col(theme::light() ? theme::kText : theme::kLift);
       // Shown larger than the small font was rasterized: the large one keeps it sharp.
       if (base * k * ed::GetCurrentZoom() > base * 1.3f) f = theme::display_font();
       ImGui::GetWindowDrawList()->AddText(f, base * k, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f),
-                                          ImGui::GetColorU32(with_alpha(col, dim ? 0.3f : 0.95f)), card.c_str());
+                                          ImGui::GetColorU32(with_alpha(col, dim ? (soft_dim ? 0.55f : 0.3f) : 0.95f)), card.c_str());
     }
     // The block keeps exactly its size.
     ImGui::SetCursorScreenPos(o);
@@ -1338,7 +1491,7 @@ void Ui::draw_graph(const Model& m) {
       if (grip_hot) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNWSE);
       auto* dl = ImGui::GetWindowDrawList();
       ImVec2 c(o.x + inner_w, o.y + inner_h);
-      ImU32 gc = ImGui::GetColorU32(grip_hot ? rgb(255, 255, 255, 0.9f) : rgb(255, 255, 255, 0.35f));
+      ImU32 gc = ImGui::GetColorU32(theme::col(theme::kLift, grip_hot ? 0.9f : 0.35f));
       for (int k = 1; k <= 3; ++k) {
         float d = grip * 0.27f * static_cast<float>(k);
         dl->AddLine(ImVec2(c.x - d, c.y), ImVec2(c.x, c.y - d), gc, 1.2f * grip / kGrip);
@@ -1357,10 +1510,13 @@ void Ui::draw_graph(const Model& m) {
       // (A card is the band over the whole block.)
       float band_bottom = overview ? np.y + ns.y - 1 : np.y + kPadY + band_h;
       bg->AddRectFilled(ImVec2(np.x + 1, np.y + 1), ImVec2(np.x + ns.x - 1, band_bottom),
-                        ImGui::GetColorU32(with_alpha(tint, dim ? 0.10f : overview ? 0.55f : 0.42f)), r,
+                        ImGui::GetColorU32(with_alpha(tint, dim ? 0.05f : overview ? 0.16f : 0.13f)), r,
                         overview ? ImDrawFlags_RoundCornersAll : ImDrawFlags_RoundCornersTop);
+      if (chosen > 0.01f) {
+        ui::glow(bg, np, ImVec2(np.x + ns.x, np.y + ns.y), r, theme::kAccentSoft, (dim ? (soft_dim ? 0.55f : 0.3f) : 0.7f) * chosen, 12.0f / std::max(0.2f, ed::GetCurrentZoom()));
+      }
       if (dashed) {
-        ImU32 dc = ImGui::GetColorU32(is_ghost ? rgb(110, 220, 140, 0.95f) : theme::accent(1.0f));
+        ImU32 dc = ImGui::GetColorU32(is_ghost ? theme::col(theme::kGreen, 0.95f) : theme::col(theme::kAccentSoft));
         float t = static_cast<float>(std::fmod(pulse_ * 18.0, 16.0));
         auto dash = [&](ImVec2 a, ImVec2 z) {
           float len = std::hypot(z.x - a.x, z.y - a.y);
@@ -1433,7 +1589,7 @@ void Ui::draw_graph(const Model& m) {
         c.w = 1.0f;
         thick += 1.0f;
       } else {
-        c.w = 0.07f;
+        c.w = soft_dim ? 0.2f : 0.07f;
       }
     }
     return std::make_pair(c, thick);
@@ -1463,7 +1619,7 @@ void Ui::draw_graph(const Model& m) {
     if (from == 0 || to == 0) continue;
     if (p.ghost_link != nullptr) {
       // A line the change adds (green, dashed) or removes (red): drawn over, not selectable.
-      ImVec4 c = p.ghost_link->added ? rgb(110, 220, 140, 0.95f) : rgb(241, 90, 90, 0.95f);
+      ImVec4 c = p.ghost_link->added ? theme::col(theme::kGreen, 0.95f) : theme::col(theme::kRed, 0.95f);
       ghost_lines.push_back({from, to, c, p.ghost_link->added});
       continue;
     }
@@ -1483,7 +1639,7 @@ void Ui::draw_graph(const Model& m) {
         for (const auto* l : p.rows) {
           if (l->kind == gl.kind && l->src_block == gl.src_block && l->dst_block == gl.dst_block &&
               (gl.dst_port.empty() || l->dst_port == gl.dst_port)) {
-            c = rgb(241, 90, 90, 0.95f);
+            c = theme::col(theme::kRed, 0.95f);
           }
         }
       }
@@ -1855,9 +2011,9 @@ void Ui::draw_graph(const Model& m) {
       };
       auto draw_bend = [&](ImVec2 c, bool hot) {
         float r = hot ? hr * 1.25f : hr;
-        dl->AddCircleFilled(c, r + 1.5f * px, IM_COL32(20, 20, 20, 230));
+        dl->AddCircleFilled(c, r + 1.5f * px, theme::with_alpha(theme::kEditorBg, 0.9f));
         dl->AddCircleFilled(c, r, line_col);
-        dl->AddCircle(c, r, IM_COL32(255, 255, 255, 230), 0, 1.5f * px);
+        dl->AddCircle(c, r, theme::with_alpha(theme::kLift, 0.9f), 0, 1.5f * px);
       };
       if (!bend_drag_key_.empty()) {
         auto& pts = bends_[key];
@@ -1887,7 +2043,7 @@ void Ui::draw_graph(const Model& m) {
             bool hot = ImGui::IsItemHovered();
             if (hot) {
               ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
-              handle_tip = tr("Drag to move the bend; a double click removes it");
+              handle_tip = tr("Double click: remove the bend");
             }
             if (ImGui::IsItemActivated()) {
               if (ortho_.erase(key) > 0) ++bends_version_;  // moved by hand: a free line from now on
@@ -1926,7 +2082,7 @@ void Ui::draw_graph(const Model& m) {
               bend_drag_label_ = label;
             }
             float r = hot ? hr * 1.15f : hr * 0.8f;
-            dl->AddCircleFilled(c, r, IM_COL32(30, 30, 30, hot ? 240 : 190));
+            dl->AddCircleFilled(c, r, theme::with_alpha(theme::kEditorBg, hot ? 0.94f : 0.75f));
             dl->AddCircle(c, r, line_col, 0, 1.5f * px);
             dl->AddLine(ImVec2(c.x - r * 0.55f, c.y), ImVec2(c.x + r * 0.55f, c.y), line_col, 1.4f * px);
             dl->AddLine(ImVec2(c.x, c.y - r * 0.55f), ImVec2(c.x, c.y + r * 0.55f), line_col, 1.4f * px);
@@ -2031,12 +2187,12 @@ void Ui::draw_graph(const Model& m) {
   }
 
   // Draw a link from an out port or fn to a consumer (14.6).
-  if (!locked && ed::BeginCreate(rgb(255, 255, 255), 2.0f)) {
+  if (!locked && ed::BeginCreate(theme::col(theme::kLift), 2.0f)) {
     ed::PinId a;
     ed::PinId b;
     bool queried = ed::QueryNewLink(&a, &b) && a && b;
-    if (queried && (sketch_pin_of_.contains(a.Get()) || sketch_pin_of_.contains(b.Get()))) {
-      sketch_new_link(a.Get(), b.Get(), pin_of);  // a dependency of the prototype
+    if (queried && (design_here() || sketch_pin_of_.contains(a.Get()) || sketch_pin_of_.contains(b.Get()))) {
+      sketch_new_link(a.Get(), b.Get(), pin_of);  // a dependency of the prototype (design mode: every drag)
     } else if (queried && notes_) {
       // Notes (ADR 0038): from a note's point to another note or topic — a [[link]] in the first note's
       // text. From an "in" point backwards: the other note links to this one.
@@ -2049,10 +2205,10 @@ void Ui::draw_graph(const Model& m) {
       ok = ok && sb != nullptr && sb->kind != "group";
       if (!ok) {
         ed::Suspend();
-        ImGui::SetTooltip("%s", tr("A link starts in a note and goes to another note or topic"));
+        ImGui::SetTooltip("%s", tr("From a note to another note or a topic"));
         ed::Resume();
-        ed::RejectNewItem(rgb(255, 80, 80), 2.0f);
-      } else if (ed::AcceptNewItem(rgb(120, 255, 120), 3.0f)) {
+        ed::RejectNewItem(theme::col(theme::kRed), 2.0f);
+      } else if (ed::AcceptNewItem(theme::col(theme::kGreen), 3.0f)) {
         w_.link_notes(src, dst);
       }
     } else if (queried) {
@@ -2069,16 +2225,16 @@ void Ui::draw_graph(const Model& m) {
       if (!ok) {
         bool block_to_block = pa.size() == 3 && pb.size() == 3 && pa[1].empty() && pb[1].empty();
         ed::Suspend();
-        ImGui::SetTooltip("%s", block_to_block ? tr("Drop it on a function of the other block to add a call")
+        ImGui::SetTooltip("%s", block_to_block ? tr("Drop it on a function")
                                                : tr("These two points cannot be linked"));
         ed::Resume();
       }
-      if (ok && ed::AcceptNewItem(rgb(120, 255, 120), 3.0f)) {
+      if (ok && ed::AcceptNewItem(theme::col(theme::kGreen), 3.0f)) {
         std::string fa = pa[0], fp = pa[1], tb = pb[0], tp = pb[2] == "in" ? pb[1] : "";
         w_.propose([=](const core::Schema& s) { return agents::op_connect(s, fa, fp, tb, tp); });
         preview_open_ = true;
       } else if (!ok) {
-        ed::RejectNewItem(rgb(255, 80, 80), 2.0f);
+        ed::RejectNewItem(theme::col(theme::kRed), 2.0f);
       }
     }
     ed::EndCreate();
@@ -2090,21 +2246,33 @@ void Ui::draw_graph(const Model& m) {
     while (ed::QueryDeletedNode(&nid)) ed::RejectDeletedItem();
     ed::EndDelete();
   } else if (!locked && ed::BeginDelete()) {
+    const bool design = designing();
     ed::LinkId lid;
     while (ed::QueryDeletedLink(&lid)) {
-      // Delete on a selected line removes every link it shows (after the KSL preview).
+      // Delete on a selected line removes every link it shows (after the KSL preview); not in design mode.
+      if (design) {
+        ed::RejectDeletedItem();
+        if (line_of.contains(lid.Get())) sketch_msg_ = tr("Design mode changes only the sketch: leave it to edit the schema");
+        continue;
+      }
       if (ed::AcceptDeletedItem(false) && line_of.contains(lid.Get())) propose_unlink(links_of(lid.Get()));
     }
     ed::NodeId nid;
     while (ed::QueryDeletedNode(&nid)) {
       if (auto sk = sketch_nodes_.find(nid.Get()); sk != sketch_nodes_.end()) {
         if (ed::AcceptDeletedItem(true)) {  // a block of the prototype goes with its dependencies
+          sketch_remember();
           auto id = sk->second;
           std::erase_if(sketch_.blocks, [&](const agents::SketchBlock& b) { return sketch_.id_of(b) == id; });
           std::erase_if(sketch_.links, [&](const agents::SketchLink& l) { return l.from == id || l.to == id; });
           sketch_placed_.erase(id);
           save_prototype();
         }
+        continue;
+      }
+      if (design) {
+        ed::RejectDeletedItem();
+        if (node_of.contains(nid.Get())) sketch_msg_ = tr("Design mode changes only the sketch: leave it to edit the schema");
         continue;
       }
       if (ed::AcceptDeletedItem(false) && node_of.contains(nid.Get())) {
@@ -2179,19 +2347,26 @@ void Ui::draw_graph(const Model& m) {
     auto parts = core::split(pin_of[hp.Get()], ':', false);
     if (parts.size() == 3 && !ImGui::IsMouseDragging(0) && !menu_open && !card_units.contains(parts[0]) && locked) {
       if (parts[1].empty() && parts[2] == "in") {  // what the point is, not how to draw from it
-        ImGui::SetTooltip("%s", tr("In: links from blocks that call or use this one."));
+        ImGui::SetTooltip("%s", tr("Who uses it"));
       } else if (parts[1].empty() && parts[2] == "out") {
-        ImGui::SetTooltip("%s", tr("Out: what this block calls or uses."));
+        ImGui::SetTooltip("%s", tr("What it uses"));
       } else if (parts[2] == "fn") {
         ImGui::SetTooltip("%s", fmt::format(fmt::runtime(tr("Function {}()")), parts[1]).c_str());
       }
     } else if (parts.size() == 3 && !ImGui::IsMouseDragging(0) && !menu_open && !card_units.contains(parts[0])) {
       if (parts[1].empty() && parts[2] == "in") {
-        ImGui::SetTooltip("%s", tr("In: links from blocks that call or use this one. Drop a data output here to add an input."));
+        ImGui::SetTooltip("%s", tr("Who uses it"));
       } else if (parts[1].empty() && parts[2] == "out") {
-        ImGui::SetTooltip("%s", tr("Out: what this block calls or uses. Drag from here to a function of another block to add a call."));
+        ImGui::SetTooltip("%s", tr("What it uses"));
       } else if (parts[2] == "fn") {
-        ImGui::SetTooltip("%s", fmt::format(fmt::runtime(tr("Function {}(): drop a block's out point here to add a call")), parts[1]).c_str());
+        ImGui::SetTooltip("%s", fmt::format(fmt::runtime(tr("Function {}()")), parts[1]).c_str());
+      }
+    }
+  } else if (auto sp = ed::GetHoveredPin(); sp && sketch_pin_port_.contains(sp.Get()) && !ImGui::IsMouseDragging(0) && !menu_open) {
+    // A function or port of a sketch block: the whole line, with its type.
+    if (const auto* b = sketch_.find(sketch_pin_of_[sp.Get()])) {
+      for (const auto& p : b->ports) {
+        if (p.dir + " " + p.name == sketch_pin_port_[sp.Get()]) ImGui::SetTooltip("%s", agents::port_line(p).c_str());
       }
     }
   }
@@ -2207,6 +2382,9 @@ void Ui::draw_graph(const Model& m) {
   if (suppress_bg_menu_ > 0) {
     --suppress_bg_menu_;
     (void)ed::ShowBackgroundContextMenu();
+  } else if (!canvas_hovered_) {
+    // The editor takes every right click of the window for one on its background: over a panel or a tab the menu
+    // is theirs.
   } else if (ed::ShowNodeContextMenu(&ctx) && (node_of.contains(ctx.Get()) || (!locked && sketch_nodes_.contains(ctx.Get())))) {
     if (sketch_nodes_.contains(ctx.Get())) {
       sketch_target_ = sketch_nodes_[ctx.Get()];
@@ -2220,6 +2398,7 @@ void Ui::draw_graph(const Model& m) {
     menu_line_key_ = planned[line_of[link_ctx.Get()]].key;
     ImGui::OpenPopup("link_menu");
   } else if (ed::ShowBackgroundContextMenu()) {
+    bg_menu_at_ = ed::ScreenToCanvas(ImGui::GetMousePos());  // the popup's own record of it is gone once an item closes it
     ImGui::OpenPopup("bg_menu");
   }
   if (ImGui::BeginPopup("link_menu")) {
@@ -2236,7 +2415,7 @@ void Ui::draw_graph(const Model& m) {
       if (locked) {  // what the line carries, nothing to change
         for (std::size_t i = 0; i < menu_links_.size() && i < 30; ++i) ImGui::TextUnformatted(label(menu_links_[i]).c_str());
         ImGui::Separator();
-        ImGui::TextDisabled("%s", with_icon(Icon::Lock, tr("The schema is locked (Ctrl+L frees it)")).c_str());
+        ImGui::TextDisabled("%s", with_icon(Icon::Lock, tr("The schema is locked")).c_str());
       }
       if (!locked && bends_.contains(menu_line_key_) && ImGui::MenuItem(with_icon(Icon::Undo, tr("Straighten the line")).c_str())) {
         bends_.erase(menu_line_key_);
@@ -2244,8 +2423,12 @@ void Ui::draw_graph(const Model& m) {
         ++bends_version_;
         save_bends();
       }
-      ImGui::PushStyleColor(ImGuiCol_Text, rgb(241, 110, 110));
+      ImGui::PushStyleColor(ImGuiCol_Text, theme::col(theme::kRed));
       if (locked) {
+      } else if (designing()) {
+        ImGui::PopStyleColor();
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextUnformatted(with_icon(Icon::Sketch, tr("Design mode: only the sketch changes")).c_str());
       } else if (menu_links_.size() == 1) {
         if (ImGui::MenuItem(with_icon(Icon::Close, tr("Remove the link")).c_str())) propose_unlink(menu_links_);
       } else {
@@ -2269,6 +2452,7 @@ void Ui::draw_graph(const Model& m) {
     bool topic = b != nullptr && b->kind == "group";
     ImGui::TextDisabled("%s", block_title(m, target_).c_str());
     ImGui::Separator();
+    if (!is_picked(target_) && ImGui::MenuItem(with_icon(Icon::CheckCircle, tr("Add to the selection")).c_str())) pick(target_);
     if (topic && ImGui::MenuItem(with_icon(Icon::Layers, tr("Open")).c_str())) go_into = target_;
     if (!topic && b != nullptr && ImGui::MenuItem(locked ? with_icon(Icon::Eye, tr("Open the text")).c_str() : with_icon(Icon::Pencil, tr("Edit the text")).c_str())) {
       select(target_);
@@ -2277,7 +2461,7 @@ void Ui::draw_graph(const Model& m) {
     if (locked) {  // looking only (ADR 0045)
       if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Folder, tr("Open folder")).c_str())) w_.open_block_folder(b->id);
       ImGui::Separator();
-      ImGui::TextDisabled("%s", with_icon(Icon::Lock, tr("The schema is locked (Ctrl+L frees it)")).c_str());
+      ImGui::TextDisabled("%s", with_icon(Icon::Lock, tr("The schema is locked")).c_str());
     } else {
       if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Card, tr("Rename...")).c_str())) {
         note_dialog_ = "retitle";
@@ -2294,7 +2478,7 @@ void Ui::draw_graph(const Model& m) {
       if (ImGui::MenuItem(with_icon(Icon::Fit, tr("Reset size")).c_str())) reset_one = true;
       if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Folder, tr("Open folder")).c_str())) w_.open_block_folder(b->id);
       ImGui::Separator();
-      ImGui::PushStyleColor(ImGuiCol_Text, rgb(241, 110, 110));
+      ImGui::PushStyleColor(ImGuiCol_Text, theme::col(theme::kRed));
       if (ImGui::MenuItem(with_icon(Icon::Trash, tr("Remove...")).c_str())) {
         note_dialog_ = "remove";
         note_target_ = target_;
@@ -2307,32 +2491,52 @@ void Ui::draw_graph(const Model& m) {
     ImGui::TextDisabled("%s", target_.c_str());
     ImGui::Separator();
     if (b != nullptr && b->kind == "group" && ImGui::MenuItem(with_icon(Icon::Layers, tr("Open")).c_str())) go_into = target_;
-    if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Card, tr("Open card in editor")).c_str())) w_.open_in_editor(b->dir + "/block.ksl", 1);
+    if (!is_picked(target_) && ImGui::MenuItem(with_icon(Icon::CheckCircle, tr("Add to the selection")).c_str())) pick(target_);
+    if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Card, tr("Open card in editor")).c_str())) open_file_tab(b->dir + "/block.ksl");
     if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Folder, tr("Open folder")).c_str())) w_.open_block_folder(b->id);
+    if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Pin, tr("Pin an instruction...")).c_str())) {  // not a schema change
+      pin_dialog_group_ = b->kind == "group";
+      dialog_ = "pin";
+    }
     ImGui::Separator();
-    ImGui::TextDisabled("%s", with_icon(Icon::Lock, tr("The schema is locked (Ctrl+L frees it)")).c_str());
+    ImGui::TextDisabled("%s", with_icon(Icon::Lock, tr("The schema is locked")).c_str());
     ImGui::EndPopup();
   } else if (ImGui::BeginPopup("node_menu")) {
     const auto* b = snap.block(target_);
     ImGui::TextDisabled("%s", target_.c_str());
     ImGui::Separator();
     if (b != nullptr && b->kind == "group" && ImGui::MenuItem(with_icon(Icon::Layers, tr("Open")).c_str())) go_into = target_;
+    if (!is_picked(target_) && ImGui::MenuItem(with_icon(Icon::CheckCircle, tr("Add to the selection")).c_str())) pick(target_);
+    // Design mode changes only the sketch: the edits of the schema itself wait until it is left.
+    const bool design = designing();
+    ImGui::BeginDisabled(design);
     if (b != nullptr && b->kind != "group" && ImGui::MenuItem(with_icon(Icon::Plus, tr("Add port...")).c_str())) dialog_ = "add_port";
     if (ImGui::MenuItem(with_icon(Icon::Card, tr("Rename...")).c_str())) dialog_ = "rename";
     if (b != nullptr && b->kind != "group" && ImGui::MenuItem(with_icon(Icon::Changes, tr("Split...")).c_str())) dialog_ = "split";
     if (b != nullptr && b->kind != "group" && ImGui::MenuItem(with_icon(Icon::Link, tr("Merge into...")).c_str())) dialog_ = "merge";
+    ImGui::EndDisabled();
     if (ImGui::MenuItem(with_icon(Icon::Fit, tr("Reset size")).c_str())) reset_one = true;
     ImGui::Separator();
-    if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Card, tr("Open card in editor")).c_str())) w_.open_in_editor(b->dir + "/block.ksl", 1);
+    if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Card, tr("Open card in editor")).c_str())) open_file_tab(b->dir + "/block.ksl");
     if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Folder, tr("Open folder")).c_str())) w_.open_block_folder(b->id);
     ImGui::Separator();
-    ImGui::PushStyleColor(ImGuiCol_Text, rgb(241, 110, 110));
-    if (ImGui::MenuItem(with_icon(Icon::Close, tr("Remove")).c_str())) {
-      auto id = target_;
-      w_.propose([=](const core::Schema& s) { return agents::op_remove_block(s, id); });
-      preview_open_ = true;
+    // A standing instruction for the agents of the block (docs/adr/0059); the inspector's PINNED does the same.
+    if (b != nullptr && ImGui::MenuItem(with_icon(Icon::Pin, tr("Pin an instruction...")).c_str())) {
+      pin_dialog_group_ = b->kind == "group";
+      dialog_ = "pin";
     }
-    ImGui::PopStyleColor();
+    ImGui::Separator();
+    if (design) {
+      ImGui::TextDisabled("%s", with_icon(Icon::Sketch, tr("Design mode: only the sketch changes")).c_str());
+    } else {
+      ImGui::PushStyleColor(ImGuiCol_Text, theme::col(theme::kRed));
+      if (ImGui::MenuItem(with_icon(Icon::Close, tr("Remove")).c_str())) {
+        auto id = target_;
+        w_.propose([=](const core::Schema& s) { return agents::op_remove_block(s, id); });
+        preview_open_ = true;
+      }
+      ImGui::PopStyleColor();
+    }
     ImGui::EndPopup();
   }
   if (locked && ImGui::BeginPopup("bg_menu")) {  // looking only (ADR 0045)
@@ -2342,15 +2546,16 @@ void Ui::draw_graph(const Model& m) {
     }
     if (ImGui::MenuItem(with_icon(Icon::Folder, tr("Show project folder")).c_str())) w_.open_folder("");
     ImGui::Separator();
-    if (ImGui::MenuItem(with_icon(Icon::Unlock, tr("Free the schema")).c_str(), "Ctrl+L")) set_schema_locked(false);
+    if (ImGui::MenuItem(with_icon(Icon::Unlock, tr("Free the schema")).c_str())) set_schema_locked(false);
     ImGui::EndPopup();
   } else if (ImGui::BeginPopup("bg_menu")) {
-    if (proto_on_ && ImGui::MenuItem(with_icon(Icon::Sketch, tr("Add a prototype block here")).c_str())) {
-      sketch_new_pos_ = ed::ScreenToCanvas(ImGui::GetMousePosOnOpeningCurrentPopup());
-      sketch_target_.clear();
-      sketch_dialog_ = true;
-    }
-    if (notes_) {
+    if (design_here()) {  // design mode: the block is the sketch's, where the menu was opened
+      if (ImGui::MenuItem(with_icon(Icon::Sketch, tr("Add block...")).c_str())) {
+        sketch_new_pos_ = bg_menu_at_;
+        sketch_target_.clear();
+        sketch_dialog_ = true;
+      }
+    } else if (notes_) {
       if (ImGui::MenuItem(with_icon(Icon::Plus, tr("New note...")).c_str())) {
         note_dialog_ = "add_note";
         note_target_ = scope;
@@ -2364,11 +2569,15 @@ void Ui::draw_graph(const Model& m) {
         note_dialog_focus_ = true;
       }
     } else if (ImGui::MenuItem(with_icon(Icon::Plus, tr("Add block...")).c_str())) {
-      dialog_ = "add_block";
-      target_ = scope;
+      if (designing()) {
+        add_block_here();  // the sketch is on another level: added there
+      } else {
+        dialog_ = "add_block";
+        target_ = scope;
+      }
     }
     if (ImGui::MenuItem(with_icon(Icon::Fit, tr("Fit to view")).c_str())) navigate_ = 1;
-    if (!nested && ImGui::MenuItem(with_icon(Icon::Schema, tr("Arrange blocks and lines")).c_str())) arrange_request_ = true;
+    if (!nested && ImGui::MenuItem(with_icon(Icon::Arrange, tr("Arrange blocks and lines")).c_str())) arrange_request_ = true;
     if (ImGui::MenuItem(with_icon(Icon::Corner, tr("Lines with right angles")).c_str(), nullptr, settings_.square_lines)) {
       square_lines(!settings_.square_lines);
     }
@@ -2386,7 +2595,7 @@ void Ui::draw_graph(const Model& m) {
     }
     if (ImGui::MenuItem(with_icon(Icon::Folder, tr("Show project folder")).c_str())) w_.open_folder("");
     ImGui::Separator();
-    if (ImGui::MenuItem(with_icon(Icon::Lock, tr("Lock the schema")).c_str(), "Ctrl+L")) set_schema_locked(true);
+    if (ImGui::MenuItem(with_icon(Icon::Lock, tr("Lock the schema")).c_str())) set_schema_locked(true);
     ImGui::EndPopup();
   }
   sketch_popups(m);
@@ -2429,7 +2638,7 @@ void Ui::draw_graph(const Model& m) {
   g_prof.mark(7);
   if (locked && locked_press_ && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {  // a block or a point dragged in vain
     ImGui::SetMouseCursor(ImGuiMouseCursor_NotAllowed);
-    ImGui::SetTooltip("%s", with_icon(Icon::Lock, tr("The schema is locked: blocks stay and lines are not drawn (Ctrl+L frees it)")).c_str());
+    ImGui::SetTooltip("%s", with_icon(Icon::Lock, tr("The schema is locked")).c_str());
   }
   // The highlight is cleared only by a plain left click on the background. The editor reports
   // a background "click" on the release of any button, also after a drag, and only in End():
@@ -2445,9 +2654,12 @@ void Ui::draw_graph(const Model& m) {
     }
   }
   ed::SetCurrentEditor(nullptr);
+  // Ctrl+Shift+click selects a block, or an opened group by its title row, until Esc (docs/adr/0072).
   // Shift+click keeps a block's links lit (again: off); Shift+double-click opens a group in place.
   std::string expand_now;
-  if (shift && ImGui::IsMouseClicked(0) && !hovered_now.empty() && resizing_.empty()) {
+  if (shift && ImGui::GetIO().KeyCtrl) {
+    if (ImGui::IsMouseClicked(0) && canvas_hovered_ && resizing_.empty()) pick(!hovered_now.empty() ? hovered_now : !header_hit.empty() ? header_hit : header_frame);
+  } else if (shift && ImGui::IsMouseClicked(0) && !hovered_now.empty() && resizing_.empty()) {
     if (!pinned_.erase(hovered_now)) pinned_.insert(hovered_now);
     if (ImGui::IsMouseDoubleClicked(0)) expand_now = hovered_now;
   }
@@ -2622,8 +2834,8 @@ void Ui::save_bends() {
 
 namespace {
 
-const ImVec4 kSketch = rgb(186, 126, 255);   // a block or dependency of the prototype
-const ImVec4 kSketchKept = rgb(110, 220, 140);  // ... that the schema keeps
+const theme::Ink kSketch{theme::kPurple};   // a block or dependency of the prototype
+const theme::Ink kSketchKept{theme::kGreen};  // ... that the schema keeps
 
 // A dashed curve from `a` (leaving to the right) to `b` (entering from the left), with an arrow.
 void dashed_curve(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 col, float thick, bool dotted) {
@@ -2635,13 +2847,14 @@ void dashed_curve(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 col, float thick, bo
     return ImVec2(u * u * u * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * b.x,
                   u * u * u * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * b.y);
   };
-  constexpr int kSeg = 48;
-  ImVec2 prev = a;
-  for (int k = 1; k <= kSeg; ++k) {
-    ImVec2 q = at(static_cast<float>(k) / kSeg);
-    bool on = dotted ? (k % 3 == 0) : (k % 4 != 3);
-    if (on) dl->AddLine(prev, q, col, thick);
-    prev = q;
+  // Sampled about every 3 units, then dashes of a fixed length along it: they no longer stretch with the distance.
+  const float approx = std::hypot(c1.x - a.x, c1.y - a.y) + std::hypot(c2.x - c1.x, c2.y - c1.y) + std::hypot(b.x - c2.x, b.y - c2.y);
+  const int seg = std::clamp(static_cast<int>(approx / 3.0f), 16, 4000);
+  std::vector<ImVec2> pts;
+  pts.reserve(static_cast<std::size_t>(seg) + 1);
+  for (int k = 0; k <= seg; ++k) pts.push_back(at(static_cast<float>(k) / static_cast<float>(seg)));
+  for (const auto& run : dash_runs(pts, dotted ? 2.5f : 9.0f, 6.0f)) {
+    dl->AddPolyline(run.data(), static_cast<int>(run.size()), col, ImDrawFlags_None, thick);
   }
   ImVec2 t0 = at(0.96f);
   ImVec2 d(b.x - t0.x, b.y - t0.y);
@@ -2663,7 +2876,9 @@ void Ui::draw_sketch(const Model& m, int underlay_channel) {
   sketch_apply_.clear();
   sketch_nodes_.clear();
   sketch_pin_of_.clear();
+  sketch_pin_port_.clear();
   sketch_socks_.clear();
+  sketch_port_socks_.clear();
   const auto& snap = *m.snap;
   // What the schema keeps of the prototype, once it was given to the agents.
   agents::SketchCheck check;
@@ -2689,7 +2904,7 @@ void Ui::draw_sketch(const Model& m, int underlay_channel) {
     float inner = w - 24;
     float lh = ImGui::GetTextLineHeight();
     // Title: the sketch icon, the name, the kind.
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.93f, 0.86f, 1.0f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, theme::mix(theme::kText, theme::kPurple, 0.25f));
     ImGui::TextUnformatted(with_icon(Icon::Sketch, sb.name).c_str());
     ImGui::PopStyleColor();
     if (!sb.kind.empty()) {
@@ -2698,19 +2913,51 @@ void Ui::draw_sketch(const Model& m, int underlay_channel) {
     }
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
     if (!sb.purpose.empty()) {
-      ImGui::TextColored(rgb(200, 190, 215), "%s", sb.purpose.c_str());
+      ImGui::TextColored(theme::col(theme::kTextMuted), "%s", sb.purpose.c_str());
     } else {
       ImGui::TextDisabled("%s", tr("(the architect writes its purpose)"));
     }
     ImGui::PopTextWrapPos();
-    if (checked) ImGui::TextColored(rgb(241, 120, 120), "%s", tr("not in the schema"));
+    if (checked) ImGui::TextColored(theme::col(theme::kRed), "%s", tr("not in the schema"));
+    // Its functions and ports, as on a block of the schema: functions and inputs on the left, outputs on the right.
+    struct Row {
+      const agents::SketchPort* port;
+      float y;
+      bool left;
+    };
+    std::vector<Row> rows;
+    {
+      std::vector<const agents::SketchPort*> left, right;
+      for (const auto& p : sb.ports) (p.dir == "out" ? right : left).push_back(&p);
+      const std::size_t n = std::max(left.size(), right.size());
+      if (n > 0) {
+        ImGui::Dummy(ImVec2(inner, lh * 0.2f));
+        const float y0 = ImGui::GetCursorScreenPos().y;
+        const float half = inner * 0.5f - 4.0f;
+        for (std::size_t i = 0; i < n; ++i) {
+          const float y = y0 + static_cast<float>(i) * lh;
+          for (const bool on_left : {true, false}) {
+            const auto& col = on_left ? left : right;
+            if (i >= col.size()) continue;
+            const auto* p = col[i];
+            const std::string label = fit(p->dir == "fn" ? p->name + "()" : p->name, half);
+            const float tw = ImGui::CalcTextSize(label.c_str()).x;
+            ImGui::SetCursorScreenPos(ImVec2(on_left ? o.x : o.x + inner - tw, y));
+            ImGui::TextColored(p->dir == "fn" ? theme::col(theme::kPurple) : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s", label.c_str());
+            rows.push_back({p, y + lh * 0.5f, on_left});
+          }
+        }
+        ImGui::SetCursorScreenPos(ImVec2(o.x, y0 + static_cast<float>(n) * lh));
+      }
+    }
     ImGui::Dummy(ImVec2(inner, 1));
-    // Pins: in on the left, out on the right of the title line.
+    // Pins: in on the left, out on the right of the title line; one more on each row.
     float cy = o.y + lh * 0.5f;
     ImVec2 in_c(o.x - 12, cy);
     ImVec2 out_c(o.x + inner + 12, cy);
-    auto pin = [&](const std::string& side, ImVec2 c, bool input) {
-      auto pid = hid("sketchpin:" + id + ":" + side);
+    auto make_pin = [&](std::uintptr_t pid, ImVec2 c, bool input, bool square) {
+      // A pin is an empty group of ImGui: at the top of the node it adds no height (each one below the content did).
+      ImGui::SetCursorScreenPos(o);
       sketch_pin_of_[pid] = id;
       ed::PushStyleVar(input ? ed::StyleVar_TargetDirection : ed::StyleVar_SourceDirection, ImVec2(input ? -1.0f : 1.0f, 0.0f));
       ed::BeginPin(pid, input ? ed::PinKind::Input : ed::PinKind::Output);
@@ -2718,11 +2965,25 @@ void Ui::draw_sketch(const Model& m, int underlay_channel) {
       ed::PinPivotRect(c, c);
       ed::EndPin();
       ed::PopStyleVar();
-      ImGui::GetWindowDrawList()->AddCircleFilled(c, 5.0f, ImGui::GetColorU32(kSketch));
-      ImGui::GetWindowDrawList()->AddCircle(c, 5.0f, IM_COL32(30, 20, 40, 255), 0, 1.5f);
+      auto* pdl = ImGui::GetWindowDrawList();
+      if (square) {  // a function others call, as on a block of the schema
+        pdl->AddRectFilled(ImVec2(c.x - 6, c.y - 6), ImVec2(c.x + 6, c.y + 6), theme::kEditorBg);
+        pdl->AddRectFilled(ImVec2(c.x - 4.5f, c.y - 4.5f), ImVec2(c.x + 4.5f, c.y + 4.5f), ImGui::GetColorU32(kSketch));
+      } else {
+        pdl->AddCircleFilled(c, 5.0f, ImGui::GetColorU32(kSketch));
+        pdl->AddCircle(c, 5.0f, theme::kEditorBg, 0, 1.5f);
+      }
     };
-    pin("in", in_c, true);
-    pin("out", out_c, false);
+    make_pin(hid("sketchpin:" + id + ":in"), in_c, true, false);
+    make_pin(hid("sketchpin:" + id + ":out"), out_c, false, false);
+    for (const auto& r : rows) {
+      const std::string key = r.port->dir + " " + r.port->name;
+      const ImVec2 c(r.left ? in_c.x : out_c.x, r.y);
+      const auto pid = hid("sketchpin:" + id + ":" + key);
+      make_pin(pid, c, r.left, r.port->dir == "fn");
+      sketch_pin_port_[pid] = key;
+      sketch_port_socks_[id + "|" + key] = c;
+    }
     sketch_socks_[id] = {in_c, out_c};
     ed::EndNode();
     ed::PopStyleVar();
@@ -2733,19 +2994,10 @@ void Ui::draw_sketch(const Model& m, int underlay_channel) {
       ImVec2 sz = ed::GetNodeSize(nid);
       ImVec2 b(a.x + sz.x, a.y + sz.y);
       ImU32 c = ImGui::GetColorU32(kSketch);
-      auto dash = [&](ImVec2 p, ImVec2 q) {
-        float len = std::max(std::fabs(q.x - p.x), std::fabs(q.y - p.y));
-        int n = std::max(1, static_cast<int>(len / 7.0f));
-        for (int i = 0; i < n; i += 2) {
-          float t0 = static_cast<float>(i) / n;
-          float t1 = std::min(1.0f, static_cast<float>(i + 1) / n);
-          bg->AddLine(ImVec2(p.x + (q.x - p.x) * t0, p.y + (q.y - p.y) * t0), ImVec2(p.x + (q.x - p.x) * t1, p.y + (q.y - p.y) * t1), c, 2.0f);
-        }
-      };
-      dash(a, ImVec2(b.x, a.y));
-      dash(ImVec2(b.x, a.y), b);
-      dash(b, ImVec2(a.x, b.y));
-      dash(ImVec2(a.x, b.y), a);
+      // Around the block in one go: the dashes keep their length across the corners and on a side of any length.
+      for (const auto& run : dash_runs({a, ImVec2(b.x, a.y), b, ImVec2(a.x, b.y), a}, 7.0f, 7.0f)) {
+        bg->AddPolyline(run.data(), static_cast<int>(run.size()), c, ImDrawFlags_None, 2.0f);
+      }
     }
     // The place the human gives it, kept when the drag ends.
     ImVec2 np = ed::GetNodePosition(nid);
@@ -2763,7 +3015,8 @@ void Ui::draw_sketch(const Model& m, int underlay_channel) {
   // block is reached at its border (or the border of the block that shows it on this level).
   std::set<std::string> shown;
   for (const auto& n : m.graph.nodes) shown.insert(n.id);
-  auto end_point = [&](const std::string& id, bool out) -> std::optional<ImVec2> {
+  auto end_point = [&](const std::string& id, bool out, const std::string& port) -> std::optional<ImVec2> {
+    if (auto it = sketch_port_socks_.find(id + "|" + port); !port.empty() && it != sketch_port_socks_.end()) return it->second;
     if (auto it = sketch_socks_.find(id); it != sketch_socks_.end()) return out ? it->second.second : it->second.first;
     std::string target = id;
     if (checked) {
@@ -2784,8 +3037,8 @@ void Ui::draw_sketch(const Model& m, int underlay_channel) {
   dl->_Splitter.SetCurrentChannel(dl, underlay_channel);
   for (std::size_t i = 0; i < sketch_.links.size(); ++i) {
     const auto& l = sketch_.links[i];
-    auto a = end_point(l.from, true);
-    auto b = end_point(l.to, false);
+    auto a = end_point(l.from, true, l.from_port);
+    auto b = end_point(l.to, false, l.to_port);
     if (!a || !b) continue;
     int state = checked && i < check.links.size() ? check.links[i] : 0;
     ImVec4 col = checked && state == 1 ? kSketchKept : kSketch;
@@ -2794,10 +3047,19 @@ void Ui::draw_sketch(const Model& m, int underlay_channel) {
   dl->_Splitter.SetCurrentChannel(dl, prev);
   // "+ block" in the bar: the dialog opens with the block at the middle of the free part.
   if (sketch_add_center_) {
+    // Near the middle of the free part of the view, where it covers no block.
     sketch_add_center_ = false;
     ImVec2 c((free_area_.min.x + free_area_.max.x) * 0.5f, (free_area_.min.y + free_area_.max.y) * 0.5f);
-    sketch_new_pos_ = ed::ScreenToCanvas(c);
-    sketch_new_pos_.x -= 115 * scale;
+    std::vector<CanvasBox> taken;
+    auto take = [&](ed::NodeId nid) {
+      const ImVec2 p = ed::GetNodePosition(nid);
+      const ImVec2 sz = ed::GetNodeSize(nid);
+      if (sz.x > 0) taken.push_back({p, ImVec2(p.x + sz.x, p.y + sz.y)});
+    };
+    for (const auto& n : m.graph.nodes) take(hid("node:" + n.id));
+    for (const auto& [nid, sid] : sketch_nodes_) take(nid);
+    const CanvasBox view{ed::ScreenToCanvas(ImVec2(free_area_.min.x, free_area_.min.y + chrome_h_)), ed::ScreenToCanvas(free_area_.max)};
+    sketch_new_pos_ = free_spot(ed::ScreenToCanvas(c), ImVec2(w, 110.0f * scale), taken, view, 30.0f * scale);
     sketch_target_.clear();
     sketch_dialog_ = true;
   }
@@ -2813,25 +3075,50 @@ void Ui::sketch_new_link(std::uintptr_t a, std::uintptr_t b, const std::map<std:
     }
     return {};
   };
-  // Dragged from an in point: the dependency goes the other way.
-  bool reverse = false;
-  for (const auto& [pid, sid] : sketch_pin_of_) {
-    if (pid == a && hid("sketchpin:" + sid + ":in") == a) reverse = true;
-  }
+  // Which way the dependency goes, from the kinds of the two points, whichever was dragged first: a function is
+  // called (its block is `to`), an in point or port receives (`to`), an out point or port uses or sends (`from`).
+  auto role = [&](std::uintptr_t p) {
+    if (auto it = sketch_pin_port_.find(p); it != sketch_pin_port_.end()) return it->second.starts_with("fn ") ? 2 : it->second.starts_with("in ") ? 1 : -1;
+    if (auto it = sketch_pin_of_.find(p); it != sketch_pin_of_.end()) return hid("sketchpin:" + it->second + ":in") == p ? 1 : -1;
+    if (auto it = pin_of.find(p); it != pin_of.end()) {
+      if (it->second.ends_with(":fn")) return 2;
+      if (it->second.ends_with(":in")) return 1;
+      if (it->second.ends_with(":out")) return -1;
+    }
+    return 0;
+  };
+  // The function or port a point is ("fn update", "out level"); "" for the point of a block.
+  auto port = [&](std::uintptr_t p) -> std::string {
+    if (auto it = sketch_pin_port_.find(p); it != sketch_pin_port_.end()) return it->second;
+    if (auto it = pin_of.find(p); it != pin_of.end()) {
+      auto parts = core::split(it->second, ':', false);
+      if (parts.size() == 3 && !parts[1].empty() && parts[1] != "+") return parts[2] + " " + parts[1];
+    }
+    return {};
+  };
+  const bool reverse = role(a) > role(b);
   std::string from = owner(a);
   std::string to = owner(b);
-  if (reverse) std::swap(from, to);
-  bool dup = std::any_of(sketch_.links.begin(), sketch_.links.end(), [&](const agents::SketchLink& l) { return l.from == from && l.to == to; });
+  std::string from_port = port(a);
+  std::string to_port = port(b);
+  if (reverse) {
+    std::swap(from, to);
+    std::swap(from_port, to_port);
+  }
+  bool dup = std::any_of(sketch_.links.begin(), sketch_.links.end(), [&](const agents::SketchLink& l) {
+    return l.from == from && l.to == to && l.from_port == from_port && l.to_port == to_port;
+  });
   bool ok = !from.empty() && !to.empty() && from != to && !dup;
   if (!ok) {
     ed::Suspend();
     ImGui::SetTooltip("%s", dup ? tr("This dependency is drawn already") : tr("These two points cannot be linked"));
     ed::Resume();
-    ed::RejectNewItem(rgb(255, 80, 80), 2.0f);
+    ed::RejectNewItem(theme::col(theme::kRed), 2.0f);
     return;
   }
   if (ed::AcceptNewItem(kSketch, 3.0f)) {
-    sketch_.links.push_back({from, to, ""});
+    sketch_remember();
+    sketch_.links.push_back({from, to, "", from_port, to_port});
     save_prototype();
   }
 }
@@ -2847,70 +3134,36 @@ void Ui::fit_view() {
 }
 
 void Ui::draw_empty(const Model& m) {
-  std::vector<std::string> orphans;
-  for (const auto& d : m.snap->drift) {
-    if (d.code == "D06" && d.block.empty()) orphans.push_back(d.file);
+  // A project without blocks starts as a conversation (ADR 0071); an empty level asks for its first block.
+  if (chat_in_editor(&m)) {
+    if (!std::exchange(chat_greeted_, true)) chat_focus_ = true;
+    draw_chat(&m, true);
+    return;
   }
-  ImVec2 avail = ImGui::GetContentRegionAvail();
-  float width = std::min(avail.x - 40.0f, 640.0f);
-  ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + (avail.x - width) / 2, ImGui::GetCursorPosY() + avail.y * 0.15f));
-  ImGui::BeginGroup();
-  {
-    ImFont* big = theme::icon_font_big();
-    ImVec2 p = ImGui::GetCursorScreenPos();
-    ImGui::GetWindowDrawList()->AddText(big, big->FontSize * 2.0f, ImVec2(p.x + width * 0.5f - big->FontSize, p.y),
-                                        ImGui::GetColorU32(ImGuiCol_TextDisabled), icon(Icon::Schema));
-    ImGui::Dummy(ImVec2(width, big->FontSize * 2.4f));
-  }
-  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
-  if (notes_) {  // ADR 0038
-    ImGui::TextUnformatted(m.snap->blocks.empty() ? tr("No notes yet.") : tr("No notes in this topic yet."));
-    ImGui::TextDisabled("%s", tr("\"+ Note\" above (or right click) writes a note; \"+ Topic\" groups notes. In a text, [[title]] "
-                                 "links it to another note."));
-    ImGui::Spacing();
-    ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));
-    if (ImGui::Button(with_icon(Icon::Plus, tr("New note")).c_str())) {
+  const ImVec2 avail = ImGui::GetContentRegionAvail();
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const float fs = ImGui::GetFontSize();
+  const char* text = notes_ ? tr("No notes in this topic yet.") : tr("No blocks on this level.");
+  const std::string button = with_icon(Icon::Plus, notes_ ? tr("New note") : tr("Add block"));
+  const float y = p.y + avail.y * 0.36f;
+  ImFont* big = theme::icon_font_big();
+  const float size = big->FontSize * 1.6f;
+  ImGui::GetWindowDrawList()->AddText(big, size, ImVec2(p.x + (avail.x - size) * 0.5f, y), ImGui::GetColorU32(theme::col(theme::kTextFaint)), icon(notes_ ? Icon::Files : Icon::Cube));
+  ImGui::SetCursorScreenPos(ImVec2(p.x + (avail.x - ImGui::CalcTextSize(text).x) * 0.5f, y + size + fs * 0.6f));
+  ui::muted("%s", text);
+  const float bw = ImGui::CalcTextSize(button.c_str()).x + fs * 2;
+  ImGui::SetCursorScreenPos(ImVec2(p.x + (avail.x - bw) * 0.5f, ImGui::GetCursorScreenPos().y + fs * 0.4f));
+  if (ui::primary_button(button, ImVec2(bw, 0))) {
+    if (notes_) {
       note_dialog_ = "add_note";
       note_target_ = req_.scope;
       note_title_buf_.clear();
       note_dialog_focus_ = true;
-    }
-    ImGui::PopStyleColor();
-  } else if (!m.snap->blocks.empty()) {
-    ImGui::TextUnformatted(tr("No blocks on this level."));
-    ImGui::TextDisabled("%s", tr("Right click → Add block, or the \"Add block\" button above."));
-  } else {
-    ImGui::TextUnformatted(tr("The schema has no blocks yet."));
-    ImGui::Spacing();
-    ImGui::TextWrapped("%s", tr("karkas init only creates the project frame (project.ksl, karkas.toml, .karkas/). "
-                                "Blocks appear when the architect designs the project (karkas design) or when you add "
-                                "them here (\"Add block\")."));
-    if (!orphans.empty()) {
-      ImGui::Spacing();
-      ImGui::TextColored(rgb(230, 180, 60), tr("%zu code files of this project are outside blocks (D06):"), orphans.size());
-      std::size_t shown = std::min<std::size_t>(orphans.size(), 8);
-      for (std::size_t i = 0; i < shown; ++i) ImGui::BulletText("%s", orphans[i].c_str());
-      if (orphans.size() > shown) ImGui::TextDisabled(tr("... and %zu more"), orphans.size() - shown);
-      ImGui::Spacing();
-      // A proposed import (karkas import, "New project" with import): point at it.
-      const core::Change* pending = nullptr;
-      for (const auto& c : m.changes) {
-        if (c.status.value == "pending" && c.from.value == "import") pending = &c;
-      }
-      if (pending != nullptr) {
-        ImGui::TextWrapped(tr("The import is proposed as %s: review the blocks and approve it."), pending->id.c_str());
-        ImGui::Spacing();
-        ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));
-        if (ImGui::Button(with_icon(Icon::Changes, tr("Open schema changes")).c_str())) side_ = SideView::Changes;
-        ImGui::PopStyleColor();
-      } else {
-        ImGui::TextWrapped("%s", tr("Existing code becomes blocks without moving files: run karkas import, then "
-                                    "approve the proposed change in the Changes tab."));
-      }
+    } else {
+      dialog_ = "add_block";
+      target_ = req_.scope;
     }
   }
-  ImGui::PopTextWrapPos();
-  ImGui::EndGroup();
 }
 
 // --- edit dialogs: form → KSL diff preview → apply (14.6) -------------------------------------------
@@ -2921,23 +3174,14 @@ void Ui::draw_dialogs(const Model& m) {
     ui::muted("%s", label);
     ImGui::SetNextItemWidth(-1);
   };
-  auto primary = [](const std::string& label) {
-    ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme::accent(1.0f));
-    bool r = ImGui::Button(label.c_str());
-    ImGui::PopStyleColor(2);
-    return r;
-  };
-  const ImGuiViewport* vp = ImGui::GetMainViewport();
-  ImVec2 center(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f);
   if (!dialog_.empty() && !ImGui::IsPopupOpen(title("Edit").c_str())) {
     ImGui::OpenPopup(title("Edit").c_str());
     preview_open_ = false;
   }
-  ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 30, 0), ImGuiCond_Appearing);
+  ui::dialog_size(ImVec2(30, 0), ImVec2(20, 0));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18, 14));
-  if (ImGui::BeginPopupModal(title("Edit").c_str(), nullptr, ImGuiWindowFlags_NoResize)) {
+  if (ImGui::BeginPopupModal(title("Edit").c_str(), nullptr)) {
+    ui::dialog_keep_inside();
     auto close = [&] {
       dialog_.clear();
       ImGui::CloseCurrentPopup();
@@ -2961,15 +3205,16 @@ void Ui::draw_dialogs(const Model& m) {
       field(tr("kind"));
       ImGui::Combo("##kind", &kind_, kinds.c_str());
       field(tr("purpose"));
-      ImGui::InputText("##purpose", buf_purpose_, sizeof buf_purpose_);
+      go |= ImGui::InputText("##purpose", buf_purpose_, sizeof buf_purpose_, ImGuiInputTextFlags_EnterReturnsTrue);
       field(tr("thread"));
-      ImGui::InputText("##thread", buf_thread_, sizeof buf_thread_);
+      go |= ImGui::InputText("##thread", buf_thread_, sizeof buf_thread_, ImGuiInputTextFlags_EnterReturnsTrue);
       ImGui::Spacing();
-      if (primary(with_icon(Icon::Eye, tr("Preview"))) || go) {
+      if (ui::primary_button(with_icon(Icon::Eye, tr("Preview"))) || go) {
         std::string parent = target_, name = buf_name_, purpose = buf_purpose_, thread = buf_thread_;
         auto kind = static_cast<core::BlockKind>(kind_);
         w_.propose([=](const core::Schema& s) { return agents::op_add_block(s, parent, name, kind, purpose, thread); });
         preview_open_ = true;
+        back_to_ = dialog_;
         close();
       }
     } else if (dialog_ == "add_port") {
@@ -2983,12 +3228,60 @@ void Ui::draw_dialogs(const Model& m) {
       field(dir_ == 2 ? tr("signature: name(params) -> R") : tr("type"));
       go |= ImGui::InputText("##spec", buf_spec_, sizeof buf_spec_, ImGuiInputTextFlags_EnterReturnsTrue);
       ImGui::Spacing();
-      if (primary(with_icon(Icon::Eye, tr("Preview"))) || go) {
+      if (ui::primary_button(with_icon(Icon::Eye, tr("Preview"))) || go) {
         std::string id = target_, name = buf_name_, spec = buf_spec_;
         auto dir = static_cast<core::PortDir>(dir_);
         w_.propose([=](const core::Schema& s) { return agents::op_add_port(s, id, dir, name, spec); });
         preview_open_ = true;
+        back_to_ = dialog_;
         close();
+      }
+    } else if (dialog_ == "pin") {  // a standing instruction for the agents of the block (docs/adr/0059)
+      heading(Icon::Pin, fmt::format(fmt::runtime(tr("Pin an instruction to {}")), target_));
+      field(tr("instruction"));
+      if (ImGui::IsWindowAppearing()) {
+        pin_dialog_msg_.clear();
+        ImGui::SetKeyboardFocusHere();
+      }
+      ImGui::SetNextItemWidth(-1);
+      go |= ImGui::InputTextWithHint("##pin_text", tr("models only through the MeshForge API"),
+                                     &pin_dialog_text_, ImGuiInputTextFlags_EnterReturnsTrue);
+      if (pin_dialog_group_) ImGui::Checkbox(tr("also for the blocks inside"), &pin_dialog_nested_);
+      field(tr("until (optional)"));
+      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8);
+      ImGui::InputTextWithHint("##pin_until", tr("until T-NNNN"), &pin_dialog_until_);
+      if (const int n = pin_count(target_); n > 0) {
+        ui::muted("%s", fmt::format(fmt::runtime(tr("Pinned already: {}")), n).c_str());
+      }
+      if (!pin_dialog_msg_.empty()) ImGui::TextColored(theme::col(theme::kRed), "%s", pin_dialog_msg_.c_str());
+      ImGui::Spacing();
+      const bool empty = core::trim(pin_dialog_text_).empty();
+      ImGui::BeginDisabled(empty);
+      const bool pin_now = ui::primary_button(with_icon(Icon::Pin, tr("Pin"))) || (go && !empty);
+      ImGui::EndDisabled();
+      if (pin_now) {
+        core::PinEntry p;
+        p.text = std::string(core::trim(pin_dialog_text_));
+        p.nested = pin_dialog_group_ && pin_dialog_nested_;
+        p.until = std::string(core::trim(pin_dialog_until_));
+        auto schema = core::load_schema(root_);
+        kk::VoidResult r;
+        if (!schema) {
+          r = std::unexpected(schema.error());
+        } else if (auto added = core::add_pin(*schema, target_, p); !added) {
+          r = std::unexpected(added.error());
+        } else {
+          (void)code::write_block_guides(*schema);  // the pins next to the code too, for agents that read files
+          ++pins_version_;
+        }
+        if (r) {
+          pin_dialog_text_.clear();
+          pin_dialog_until_.clear();
+          pin_dialog_nested_ = false;
+          close();
+        } else {
+          pin_dialog_msg_ = r.error().message;
+        }
       }
     } else if (dialog_ == "rename" || dialog_ == "merge" || dialog_ == "split") {
       const char* head = dialog_ == "rename" ? "Rename %s" : dialog_ == "merge" ? "Merge %s into" : "Split %s";
@@ -3002,7 +3295,7 @@ void Ui::draw_dialogs(const Model& m) {
         ImGui::InputText("##spec", buf_spec_, sizeof buf_spec_);
       }
       ImGui::Spacing();
-      if (primary(with_icon(Icon::Eye, tr("Preview"))) || go) {
+      if (ui::primary_button(with_icon(Icon::Eye, tr("Preview"))) || go) {
         std::string id = target_, name = buf_name_, spec = buf_spec_, what = dialog_;
         w_.propose([=](const core::Schema& s) -> kk::Result<agents::EditOp> {
           if (what == "rename") return agents::op_rename(s, id, name);
@@ -3010,6 +3303,7 @@ void Ui::draw_dialogs(const Model& m) {
           return agents::op_split(s, id, name, core::split(spec, ','));
         });
         preview_open_ = true;
+        back_to_ = dialog_;
         close();
       }
     }
@@ -3021,15 +3315,14 @@ void Ui::draw_dialogs(const Model& m) {
   if (preview_open_ && (m.has_pending || !m.pending_error.empty()) && !ImGui::IsPopupOpen(title("KSL diff").c_str())) {
     ImGui::OpenPopup(title("KSL diff").c_str());
   }
-  ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
   bool failed = !m.pending_error.empty();
-  ImGui::SetNextWindowSize(failed ? ImVec2(ImGui::GetFontSize() * 30, 0) : ImVec2(ImGui::GetFontSize() * 42, ImGui::GetFontSize() * 30),
-                           ImGuiCond_Appearing);
+  ui::dialog_size(failed ? ImVec2(30, 0) : ImVec2(42, 30), failed ? ImVec2(20, 0) : ImVec2(20, 8));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18, 14));
-  if (ImGui::BeginPopupModal(title("KSL diff").c_str(), nullptr, failed ? ImGuiWindowFlags_AlwaysAutoResize : 0)) {
+  if (ImGui::BeginPopupModal(title("KSL diff").c_str(), nullptr)) {
+    ui::dialog_keep_inside();
     float footer = ImGui::GetFrameHeightWithSpacing() + 8;
     if (!m.pending_error.empty()) {
-      ImGui::TextColored(rgb(241, 76, 76), "%s", icon(Icon::Error));
+      ImGui::TextColored(theme::col(theme::kRed), "%s", icon(Icon::Error));
       ImGui::SameLine();
       ImGui::PushTextWrapPos(0);
       ImGui::TextUnformatted(m.pending_error.c_str());
@@ -3047,15 +3340,27 @@ void Ui::draw_dialogs(const Model& m) {
     }
     bool can_apply = m.has_pending && m.pending_error.empty();
     if (!can_apply) ImGui::Spacing();
-    if (can_apply && primary(with_icon(Icon::Check, tr("Apply")))) {
+    if (can_apply && ui::primary_button(with_icon(Icon::Check, tr("Apply")))) {
       w_.confirm();
       preview_open_ = false;
+      back_to_.clear();
       ImGui::CloseCurrentPopup();
     }
-    if (can_apply) ImGui::SameLine();
+    // Back to the form it came from, filled as it was: a mistake (no purpose) is fixed there, not typed again.
+    if (!back_to_.empty()) {
+      if (can_apply) ImGui::SameLine();
+      if (ImGui::Button(with_icon(Icon::Undo, tr("Back")).c_str())) {
+        w_.cancel();
+        preview_open_ = false;
+        dialog_ = std::exchange(back_to_, std::string());
+        ImGui::CloseCurrentPopup();
+      }
+    }
+    if (can_apply || !back_to_.empty()) ImGui::SameLine();
     if (ImGui::Button(tr("Close")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
       w_.cancel();
       preview_open_ = false;
+      back_to_.clear();
       ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();

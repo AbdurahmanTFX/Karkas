@@ -48,9 +48,11 @@ not read or grep the whole code base.
 6. After every step: `kk_check` shows 0 errors and the tests pass. Name the warnings you leave.
 
 ## Agents through MCP (mode mcp)
-`[agents] mode = "mcp"` in karkas.toml (the switch in karkas-gui, `karkas mode mcp`): the work is
-done by Karkas's own agents — orchestrator, navigators, workers, testers — exactly as with an API,
-and Claude models answer their turns. The MCP server's instructions say so when it starts.
+`[agents] mode = "mcp"` in karkas.toml (the switch in karkas-gui, `karkas mode mcp`, or
+`karkas ai connect <client>`): the work is done by Karkas's own agents — orchestrator, navigators,
+workers, testers — exactly as with an API, and any connected MCP client (Antigravity, Cursor,
+VS Code, Codex CLI, Gemini CLI, Claude Code...) answers their turns. The MCP server's instructions
+say so when it starts.
 - A feature goes to kk_task, a bug to kk_debug (a ticket, as `karkas task` / `karkas debug`).
   Do not change the project with your own tools: the agents do it in their sandboxes.
 - A request the user limits to one block (or group) passes it as `block`: the descent starts there
@@ -83,7 +85,10 @@ and Claude models answer their turns. The MCP server's instructions say so when 
 - `[agents] launch = "claude"`: Karkas serves the turns itself, one headless Claude Code per run
   (`claude -p` on the claude.ai login, the model of the run's tier, only kk_agent_next / kk_agent_act,
   started outside the project); then nobody serves turns: kk_task (or `karkas task` in a terminal)
-  and wait for the end. The sessions' streams and costs are in .karkas/mcp/launch/.
+  and wait for the end. The sessions' streams and costs are in .karkas/mcp/launch/. Without the line
+  ("auto") a task from karkas-gui or a terminal starts the headless clients connected to the project
+  (Antigravity, Codex, Gemini CLI, Qwen Code, OpenCode), each for its own turns, else Claude Code when it
+  is installed; the runs of a kk_task of yours are still yours to serve; "off" starts nobody.
 - Commands that run agents (karkas approve, expand, implement, ticket run) wait for their turns to
   be served: never run one in the foreground of your own shell; use kk_implement /
   kk_ticket_run or the background, or the command waits on you while you wait on it.

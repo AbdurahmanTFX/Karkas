@@ -3,15 +3,54 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <cctype>
 #include <nlohmann/json.hpp>
+#include <set>
 
 #include "kk/core/paths.hpp"
+#include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 
 namespace kk::agents {
 
 namespace fs = std::filesystem;
 using json = nlohmann::json;
+
+namespace {
+
+std::vector<SketchPort> ports_of(const json& b) {
+  std::vector<SketchPort> out;
+  if (!b.contains("ports") || !b["ports"].is_array()) return out;
+  auto str = [](const json& o, const char* k) { return o.contains(k) && o[k].is_string() ? o[k].get<std::string>() : std::string(); };
+  for (const auto& p : b["ports"]) {
+    if (p.is_object()) out.push_back({str(p, "dir"), str(p, "name"), str(p, "type")});
+  }
+  return out;
+}
+
+}  // namespace
+
+std::string port_line(const SketchPort& p) {
+  if (p.type.empty()) return p.dir + " " + p.name;
+  // A function's signature follows its name; the type of data stands apart.
+  return p.dir == "fn" && p.type.starts_with('(') ? p.dir + " " + p.name + p.type : p.dir + " " + p.name + " " + p.type;
+}
+
+SketchPort sketch_port(std::string dir, std::string_view text) {
+  SketchPort p;
+  p.dir = std::move(dir);
+  const auto t = core::trim(text);
+  std::size_t e = 0;
+  while (e < t.size() && (std::isalnum(static_cast<unsigned char>(t[e])) != 0 || t[e] == '_')) ++e;
+  p.name = std::string(t.substr(0, e));
+  auto rest = core::trim(t.substr(e));
+  if (p.dir != "fn" && rest.starts_with(':')) rest = core::trim(rest.substr(1));
+  p.type = std::string(rest);
+  return p;
+}
+
+// " (fn update)" after an end of a dependency that reaches a port.
+static std::string at_port(const std::string& port) { return port.empty() ? std::string() : " (" + port + ")"; }
 
 const SketchBlock* Sketch::find(std::string_view id) const {
   for (const auto& b : blocks) {
@@ -39,12 +78,12 @@ kk::Result<Sketch> load_sketch(const fs::path& root) {
   if (j.contains("blocks") && j["blocks"].is_array()) {
     for (const auto& b : j["blocks"]) {
       if (!b.is_object()) continue;
-      s.blocks.push_back({str(b, "name"), str(b, "purpose"), str(b, "kind"), num(b, "x"), num(b, "y")});
+      s.blocks.push_back({str(b, "name"), str(b, "purpose"), str(b, "kind"), num(b, "x"), num(b, "y"), ports_of(b)});
     }
   }
   if (j.contains("links") && j["links"].is_array()) {
     for (const auto& l : j["links"]) {
-      if (l.is_object()) s.links.push_back({str(l, "from"), str(l, "to"), str(l, "note")});
+      if (l.is_object()) s.links.push_back({str(l, "from"), str(l, "to"), str(l, "note"), str(l, "from_port"), str(l, "to_port")});
     }
   }
   if (j.contains("map") && j["map"].is_object()) {
@@ -61,11 +100,18 @@ kk::VoidResult save_sketch(const fs::path& root, const Sketch& s) {
     json o = {{"name", b.name}, {"x", b.x}, {"y", b.y}};
     if (!b.purpose.empty()) o["purpose"] = b.purpose;
     if (!b.kind.empty()) o["kind"] = b.kind;
+    for (const auto& p : b.ports) {
+      json po = {{"dir", p.dir}, {"name", p.name}};
+      if (!p.type.empty()) po["type"] = p.type;
+      o["ports"].push_back(po);
+    }
     j["blocks"].push_back(o);
   }
   for (const auto& l : s.links) {
     json o = {{"from", l.from}, {"to", l.to}};
     if (!l.note.empty()) o["note"] = l.note;
+    if (!l.from_port.empty()) o["from_port"] = l.from_port;
+    if (!l.to_port.empty()) o["to_port"] = l.to_port;
     j["links"].push_back(o);
   }
   if (!s.map.empty()) j["map"] = s.map;
@@ -94,14 +140,23 @@ std::string sketch_problems(const Sketch& s, const std::set<std::string>& existi
     if (!b.kind.empty() && b.kind != "group" && b.kind != "leaf" && b.kind != "entry" && b.kind != "shared") {
       return fmt::format("{}: kind is group, leaf, entry or shared, not '{}'", id, b.kind);
     }
+    std::set<std::string> ports;
+    for (const auto& p : b.ports) {
+      if (p.dir != "fn" && p.dir != "in" && p.dir != "out") return fmt::format("{}: a port is fn, in or out, not '{}'", id, p.dir);
+      if (!core::is_ident(p.name)) return fmt::format("{}: '{}' is not a name of a function or port (a-z, 0-9, _; starts with a letter)", id, p.name);
+      if (!ports.insert(p.dir + " " + p.name).second) return fmt::format("{}: {} {} is there twice", id, p.dir, p.name);
+    }
   }
-  std::set<std::pair<std::string, std::string>> seen;
+  std::set<std::string> seen;
   for (const auto& l : s.links) {
     for (const auto& end : {l.from, l.to}) {
       if (!ids.contains(end) && !existing.contains(end)) return fmt::format("the dependency {} -> {} names {}, which is neither drawn nor a block", l.from, l.to, end);
     }
     if (l.from == l.to) return fmt::format("{} depends on itself", l.from);
-    if (!seen.insert({l.from, l.to}).second) return fmt::format("the dependency {} -> {} is drawn twice", l.from, l.to);
+    // The same two blocks may be linked again between other functions or ports.
+    if (!seen.insert(l.from + "\x1f" + l.from_port + "\x1f" + l.to + "\x1f" + l.to_port).second) {
+      return fmt::format("the dependency {} -> {} is drawn twice", l.from, l.to);
+    }
   }
   return {};
 }
@@ -112,20 +167,36 @@ std::string sketch_text(const Sketch& s) {
   if (!s.idea.empty()) out += "idea  " + s.idea + "\n";
   for (const auto& b : s.blocks) {
     out += fmt::format("block {}{}{}\n", s.id_of(b), b.kind.empty() ? "" : " kind=" + b.kind, b.purpose.empty() ? "" : " \"" + b.purpose + "\"");
+    for (const auto& p : b.ports) {
+      const auto line = port_line(p);
+      const auto sp = line.find(' ');
+      out += fmt::format("  {:<5} {}\n", line.substr(0, sp), line.substr(sp + 1));
+    }
   }
-  for (const auto& l : s.links) out += fmt::format("dep   {} -> {}{}\n", l.from, l.to, l.note.empty() ? "" : " \"" + l.note + "\"");
+  for (const auto& l : s.links) {
+    out += fmt::format("dep   {}{} -> {}{}{}\n", l.from, at_port(l.from_port), l.to, at_port(l.to_port), l.note.empty() ? "" : " \"" + l.note + "\"");
+  }
   return out;
 }
 
 std::string sketch_task(const Sketch& s) {
   std::vector<std::string> blocks;
-  for (const auto& b : s.blocks) blocks.push_back(s.id_of(b) + (b.purpose.empty() ? "" : " (" + b.purpose + ")"));
+  for (const auto& b : s.blocks) {
+    std::vector<std::string> what;
+    if (!b.purpose.empty()) what.push_back(b.purpose);
+    for (const auto& p : b.ports) what.push_back(port_line(p));
+    blocks.push_back(s.id_of(b) + (what.empty() ? "" : " (" + core::join(what, ", ") + ")"));
+  }
   std::vector<std::string> deps;
-  for (const auto& l : s.links) deps.push_back(l.from + " -> " + l.to + (l.note.empty() ? "" : " (" + l.note + ")"));
+  for (const auto& l : s.links) {
+    deps.push_back(l.from + at_port(l.from_port) + " -> " + l.to + at_port(l.to_port) + (l.note.empty() ? "" : " (" + l.note + ")"));
+  }
   std::string out = s.idea.empty() ? std::string("Add what the human's prototype shows") : s.idea;
-  out += fmt::format(". The human's prototype of {}: new blocks {}", s.scope.empty() ? "the top level" : s.scope, core::join(blocks, "; "));
-  if (!deps.empty()) out += "; dependencies " + core::join(deps, "; ");
-  out += ". Keep these blocks and dependencies in the change (rename or add blocks only for a stated reason).";
+  out += fmt::format(". The human's prototype of {}:", s.scope.empty() ? "the top level" : s.scope);
+  if (!blocks.empty()) out += " new blocks " + core::join(blocks, "; ");
+  if (!deps.empty()) out += (blocks.empty() ? " dependencies " : "; dependencies ") + core::join(deps, "; ");
+  out += ". Keep these blocks, their functions and ports, and the dependencies in the change (rename or add blocks only for a stated "
+         "reason).";
   return out;
 }
 
@@ -135,6 +206,7 @@ SchemaShape shape_of(const core::Schema& s) {
     out.blocks.insert(b.id);
     if (b.kind == core::BlockKind::Group) out.groups.insert(b.id);
     if (b.kind == core::BlockKind::Group && b.children.empty()) out.childless_groups.insert(b.id);
+    for (const auto& p : b.ports) out.ports[b.id].insert(std::string(core::to_string(p.dir)) + " " + p.name);
   }
   for (const auto& l : s.links()) out.links.emplace_back(l.src_block, l.dst_block);
   return out;
@@ -153,7 +225,22 @@ SketchCheck check_sketch(const Sketch& s, const SchemaShape& shape) {
     auto it = s.map.find(id);
     std::string target = it != s.map.end() ? it->second : id;
     c.found[id] = shape.blocks.contains(target) ? target : std::string();
-    if (c.found[id].empty()) c.gaps.push_back(fmt::format("block {} is not in the schema", id));
+    if (c.found[id].empty()) {
+      c.gaps.push_back(fmt::format("block {} is not in the schema", id));
+      continue;  // its functions go with it: not gaps of their own
+    }
+    // Its functions and ports: on the block, or (it became a group) on a block inside it.
+    for (const auto& p : b.ports) {
+      ++c.ports_total;
+      const std::string want = p.dir + " " + p.name;
+      const bool kept = std::any_of(shape.ports.begin(), shape.ports.end(),
+                                    [&](const auto& bp) { return core::Schema::is_under(target, bp.first) && bp.second.contains(want); });
+      if (kept) {
+        ++c.ports_kept;
+      } else {
+        c.gaps.push_back(fmt::format("{} {}.{} is not kept", p.dir, id, p.name));
+      }
+    }
   }
   auto realized = [&](const std::string& end) -> std::string {
     if (auto it = c.found.find(end); it != c.found.end()) return it->second;
@@ -198,6 +285,10 @@ std::vector<std::string> unexplained_gaps(const Sketch& s, const SketchCheck& c,
   for (const auto& b : s.blocks) {
     auto id = s.id_of(b);
     if (c.found.at(id).empty() && !names(id) && !names(b.name)) out.push_back(fmt::format("block {} is not in the schema", id));
+    for (const auto& p : b.ports) {
+      const auto gap = fmt::format("{} {}.{} is not kept", p.dir, id, p.name);
+      if (std::find(c.gaps.begin(), c.gaps.end(), gap) != c.gaps.end() && !names(p.name) && !names(id + "." + p.name)) out.push_back(gap);
+    }
   }
   for (std::size_t i = 0; i < s.links.size() && i < c.links.size(); ++i) {
     const auto& l = s.links[i];
@@ -212,7 +303,15 @@ PrototypeSend plan_prototype_send(const Sketch& s, const SchemaShape& shape, boo
   auto as_task = [&](const Sketch& what) {
     p.text = sketch_task(what);
     p.args = {"task"};
-    if (!s.scope.empty()) p.args.insert(p.args.end(), {"--block", s.scope});
+    if (!s.scope.empty()) {
+      p.args.insert(p.args.end(), {"--block", s.scope});
+      // A dependency drawn from a block outside the level changes that block's card too (docs/adr/0072).
+      std::set<std::string> outside;
+      for (const auto& l : what.links) {
+        if (shape.blocks.contains(l.from) && !core::Schema::is_under(s.scope, l.from)) outside.insert(l.from);
+      }
+      for (const auto& id : outside) p.args.insert(p.args.end(), {"--block", id});
+    }
     p.args.push_back(p.text);
     p.sent = "task";
   };
@@ -227,17 +326,34 @@ PrototypeSend plan_prototype_send(const Sketch& s, const SchemaShape& shape, boo
     Sketch rest = s;
     rest.blocks.clear();
     rest.links.clear();
+    std::vector<std::string> more;  // functions and ports drawn for blocks that are there
     for (const auto& b : s.blocks) {
-      if (c.found[s.id_of(b)].empty()) rest.blocks.push_back(b);
+      const auto id = s.id_of(b);
+      const auto& f = c.found[id];
+      if (f.empty()) {
+        rest.blocks.push_back(b);
+        continue;
+      }
+      std::vector<std::string> missing;
+      for (const auto& port : b.ports) {
+        if (std::find(c.gaps.begin(), c.gaps.end(), fmt::format("{} {}.{} is not kept", port.dir, id, port.name)) != c.gaps.end()) {
+          missing.push_back(port_line(port));
+        }
+      }
+      if (!missing.empty()) more.push_back(f + ": " + core::join(missing, ", "));
     }
     for (std::size_t i = 0; i < s.links.size() && i < c.links.size(); ++i) {
       if (c.links[i] == 0) rest.links.push_back(s.links[i]);
     }
-    if (rest.empty()) {
+    if (rest.empty() && more.empty()) {
       p.error = "everything of the prototype is in the schema (dependencies through groups come when they are expanded)";
       return p;
     }
     as_task(rest);
+    if (!more.empty()) {
+      p.text += " Give the blocks that are there the functions and ports drawn for them: " + core::join(more, "; ") + ".";
+      p.args.back() = p.text;
+    }
     return p;
   }
   if (auto why = sketch_problems(s, shape.blocks); !why.empty()) {
@@ -265,8 +381,10 @@ std::string sketch_report(const Sketch& s, const SchemaShape& shape) {
   std::string out = sketch_text(s);
   if (s.sent.empty()) return out + "state  a draft: not given to the agents yet\n";
   auto c = check_sketch(s, shape);
-  out += fmt::format("state  given to the agents ({}); kept {}/{} blocks, {}/{} dependencies\n", s.sent, c.kept_blocks(), s.blocks.size(),
-                     c.kept_links(), s.links.size());
+  std::size_t ports = 0;
+  for (const auto& b : s.blocks) ports += b.ports.size();
+  out += fmt::format("state  given to the agents ({}); kept {}/{} blocks, {}/{} dependencies{}\n", s.sent, c.kept_blocks(), s.blocks.size(),
+                     c.kept_links(), s.links.size(), ports == 0 ? std::string() : fmt::format(", {}/{} functions and ports", c.ports_kept, ports));
   for (const auto& b : s.blocks) {
     auto id = s.id_of(b);
     const auto& f = c.found[id];
@@ -288,7 +406,7 @@ kk::Result<Sketch> sketch_from_json(std::string_view text) {
   s.idea = str(j, "idea");
   if (j.contains("blocks") && j["blocks"].is_array()) {
     for (const auto& b : j["blocks"]) {
-      if (b.is_object()) s.blocks.push_back({str(b, "name"), str(b, "purpose"), str(b, "kind"), 0, 0});
+      if (b.is_object()) s.blocks.push_back({str(b, "name"), str(b, "purpose"), str(b, "kind"), 0, 0, ports_of(b)});
     }
   }
   auto full = [&](const std::string& n) {
@@ -299,7 +417,7 @@ kk::Result<Sketch> sketch_from_json(std::string_view text) {
   };
   if (j.contains("dependencies") && j["dependencies"].is_array()) {
     for (const auto& d : j["dependencies"]) {
-      if (d.is_object()) s.links.push_back({full(str(d, "from")), full(str(d, "to")), str(d, "note")});
+      if (d.is_object()) s.links.push_back({full(str(d, "from")), full(str(d, "to")), str(d, "note"), str(d, "from_port"), str(d, "to_port")});
     }
   }
   return s;

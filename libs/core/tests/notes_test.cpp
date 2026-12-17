@@ -75,7 +75,7 @@ TEST_CASE("notes: the loader reads the links of each note, the schema draws them
   CHECK(note_link_name(*s, "music") == "Музыка");
 }
 
-TEST_CASE("notes: checks of a notes project — kinds, broken and ambiguous links, no checks of code") {
+TEST_CASE("notes: checks of a notes project - kinds, broken and ambiguous links, no checks of code") {
   test::TempDir d{"notes_check"};
   notes_project(d);
   test::write(d / "blocks/ideas/twin/block.ksl", "@block ideas.twin\npurpose Сюжет\nkind leaf\n");  // a second "Сюжет"
@@ -190,7 +190,7 @@ TEST_CASE("notes: words inside a Markdown link are no mention") {
 
 // --- images (docs/adr/0041) ---------------------------------------------------------------------------------
 
-TEST_CASE("notes: the file an image shows — relative, from the root, by name nearest to the note, URLs never") {
+TEST_CASE("notes: the file an image shows - relative, from the root, by name nearest to the note, URLs never") {
   test::TempDir d{"notes_media"};
   test::write(d / "blocks/a/note.md", "x");
   test::write(d / "blocks/a/pic.png", "png");

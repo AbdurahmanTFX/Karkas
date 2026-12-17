@@ -12,13 +12,19 @@
 #include <cerrno>
 #include <csignal>
 #include <cstring>
+#include <map>
 #include <nlohmann/json.hpp>
 #include <regex>
 #include <set>
 
+#include <fmt/format.h>
+
+#include "kk/core/config.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
+#include "kk/llm/discover.hpp"
+#include "kk/llm/mcp_bridge.hpp"
 
 #ifdef _WIN32
 #include "kk/core/win_process.hpp"
@@ -97,6 +103,40 @@ std::string ChatScope::str() const {
   return "";
 }
 
+NamedAgent named_agent(const std::string& text) {
+  static const std::map<std::string, std::string> names = {
+      {"worker", "worker"},       {"tester", "tester"},          {"architect", "architect"}, {"воркер", "worker"},
+      {"работник", "worker"},     {"тестер", "tester"},          {"тестировщик", "tester"},  {"архитектор", "architect"}};
+  auto t = std::string(core::trim(text));
+  if (t.empty() || t[0] != '/') return {};
+  const auto end = std::min(t.find_first_of(" \t\n"), t.size());
+  auto it = names.find(t.substr(1, end - 1));
+  if (it == names.end()) return {};
+  return {it->second, std::string(core::trim(std::string_view(t).substr(end)))};
+}
+
+std::vector<SlashItem> slash_items(const std::string& text, bool notes) {
+  if (text.empty() || text[0] != '/' || text.find_first_of(" \t\n") != std::string::npos) return {};
+  static const std::vector<SlashItem> all = {
+      {"worker", "writes the code of a block", true},
+      {"tester", "writes the tests of a block", true},
+      {"architect", "designs the schema", true},
+      {"ask", "asks the agent of a block", false},
+      {"test", "builds and runs the tests", false},
+      {"check", "checks the schema and the code", false},
+      {"approve", "approves a change", false},
+      {"ticket", "shows or runs a ticket", false},
+      {"cost", "shows what the agents cost", false},
+  };
+  std::vector<SlashItem> out;
+  if (notes) return out;  // a notes project has one assistant
+  const auto word = std::string_view(text).substr(1);
+  for (const auto& i : all) {
+    if (std::string_view(i.word).starts_with(word)) out.push_back(i);
+  }
+  return out;
+}
+
 std::vector<std::string> chat_command(ChatMode mode, const std::string& text, std::string* error, const ChatScope& scope, bool notes) {
   auto t = std::string(core::trim(text));
   auto fail = [&](const std::string& e) {
@@ -109,16 +149,31 @@ std::vector<std::string> chat_command(ChatMode mode, const std::string& text, st
     return {"notes", t};
   }
   if (t[0] != '/') {
+    if (mode == ChatMode::Idea) return {"design", t};
     if (scope.kind == ChatScope::Kind::Ticket && !scope.id.empty()) return {"ticket", "run", scope.id, "--note", t};
     if (scope.kind == ChatScope::Kind::Block && !scope.id.empty()) return {mode == ChatMode::Bug ? "debug" : "task", "--block", scope.id, t};
     return {mode == ChatMode::Bug ? "debug" : "task", t};
+  }
+  if (const auto named = named_agent(t); !named.agent.empty()) {
+    // The same request, for one agent: the orchestrator picks its block (docs/adr/0072).
+    if (notes) return fail("notes have one assistant: write to it without a name");
+    if (mode == ChatMode::Idea) return fail("the project has no blocks yet: describe the idea first");
+    if (named.text.empty()) return fail("say what the " + named.agent + " should do: /" + named.agent + " ...");
+    if (scope.kind == ChatScope::Kind::Ticket && !scope.id.empty()) {
+      return {"ticket", "run", scope.id, "--agent", named.agent, "--note", named.text};
+    }
+    std::vector<std::string> out = {mode == ChatMode::Bug ? "debug" : "task", "--agent", named.agent};
+    if (scope.kind == ChatScope::Kind::Block && !scope.id.empty()) out.insert(out.end(), {"--block", scope.id});
+    out.push_back(named.text);
+    return out;
   }
   auto w = words(std::string_view(t).substr(1));
   if (w.empty()) return fail("a command after '/', for example /ticket run T-0001");
   // Commands of the agents and the ones that look at their results; nothing that starts
   // servers, rewrites the schema by itself or runs benchmarks.
   static const std::set<std::string> allowed = {"task",   "debug", "ticket", "ask",  "approve", "change", "implement", "expand",
-                                                "design", "test",  "check",  "cost", "view",    "notes",  "proposal"};
+                                                "design", "test",  "check",  "cost", "view",    "notes",  "proposal", "adapt",
+                                                "pin",    "remark", "request", "team", "hub",  "import"};
   if (!allowed.contains(w[0])) {
     std::string list;
     for (const auto& a : allowed) list += (list.empty() ? "" : ", ") + a;
@@ -169,7 +224,7 @@ Chat::Chat(fs::path root, fs::path cli, std::function<void()> wake)
     try {
       auto j = json::parse(line);
       entries_.push_back({kind_from(j.value("kind", "")), j.value("text", ""), j.value("mode", ""), j.value("ticket", ""),
-                          j.value("ts", std::int64_t{0}), j.value("scope", "")});
+                          j.value("ts", std::int64_t{0}), j.value("scope", ""), j.value("agent", "")});
     } catch (const json::exception&) {
     }
   }
@@ -198,6 +253,7 @@ void Chat::add_locked(ChatEntry e) {
   if (!e.mode.empty()) j["mode"] = e.mode;
   if (!e.ticket.empty()) j["ticket"] = e.ticket;
   if (!e.scope.empty()) j["scope"] = e.scope;
+  if (!e.agent.empty()) j["agent"] = e.agent;
   (void)core::append_file(file_, j.dump() + "\n");
   entries_.push_back(std::move(e));
   if (entries_.size() > kMaxEntries) entries_.erase(entries_.begin());
@@ -246,7 +302,54 @@ void Chat::clear() {
   ++serial_;
 }
 
+bool is_serve_request(std::string_view text) {
+  auto words = core::trim(text);
+  while (!words.empty() && std::string_view(".!\"'`").find(words.back()) != std::string_view::npos) words.remove_suffix(1);
+  while (!words.empty() && std::string_view("\"'`").find(words.front()) != std::string_view::npos) words.remove_prefix(1);
+  const auto low = core::to_lower(words);
+  return low == kServeRequest || low == "serve karkas agents" || low == "serve the karkas turns" || low == "serve karkas turns" ||
+         low == "kk_agent_next" || low == "/serve";
+}
+
+void Chat::set_discover(const llm::DiscoverOptions& d) { discover_ = std::make_shared<const llm::DiscoverOptions>(d); }
+
+bool Chat::serve_agents() {
+  const llm::McpQueue queue(root_ / ".karkas" / "mcp");
+  const auto cfg = core::load_config(root_).value_or(core::Config{});
+  llm::DiscoverOptions d = discover_ ? *discover_ : llm::DiscoverOptions{};
+  d.project_root = root_;
+  const auto ready = llm::launch_clients(cfg, d);
+  const auto turns = queue.waiting();
+  std::vector<std::string> started;
+  for (const auto& t : turns) {
+    auto id = llm::launch_client_for(t.client, ready);
+    if (id.empty()) continue;
+    auto name = llm::mcp_client_name(id);
+    if (std::find(started.begin(), started.end(), name) == started.end()) started.push_back(std::move(name));
+  }
+  ChatEntry e{ChatEntry::Kind::Info, "", "", current_ticket(), 0};
+  bool ok = false;
+  if (turns.empty() && !busy()) {
+    e.text = "no agent waits for an answer now";
+  } else if (!started.empty() || (turns.empty() && !ready.empty())) {
+    if (started.empty()) started.push_back(llm::mcp_client_name(ready.front()));
+    queue.allow_client();
+    e.text = fmt::format(fmt::runtime(started.size() == 1 ? kStartsMsg : kStartMsg), core::join(started, ", "));
+    ok = true;
+  } else if (!turns.empty() && !turns.front().client.empty()) {
+    e.kind = ChatEntry::Kind::Error;
+    e.text = fmt::format(fmt::runtime(kWaitForMsg), llm::mcp_client_name(turns.front().client), kServeRequest);
+  } else {
+    e.kind = ChatEntry::Kind::Error;
+    e.text = "no AI client that Karkas can start is connected to this project: connect one in Settings -> AI";
+  }
+  add(std::move(e));
+  if (wake_) wake_();
+  return ok;
+}
+
 bool Chat::send(ChatMode mode, const std::string& text, const ChatScope& scope) {
+  if (is_serve_request(text)) return serve_agents();
   std::string error;
   auto args = chat_command(mode, text, &error, scope, notes_);
   std::unique_lock lk(mu_);
@@ -255,9 +358,11 @@ bool Chat::send(ChatMode mode, const std::string& text, const ChatScope& scope) 
     add({ChatEntry::Kind::Error, "the previous command is still running", "", "", 0});
     return false;
   }
-  bool command = !core::trim(text).empty() && core::trim(text)[0] == '/';
-  add_locked({ChatEntry::Kind::User, std::string(core::trim(text)), command ? "command" : notes_ ? "notes" : (mode == ChatMode::Bug ? "bug" : "task"),
-              scope.kind == ChatScope::Kind::Ticket ? scope.id : "", 0, command ? "" : scope.str()});
+  // A request for a named agent reads as a request with the agent's name over it, not as a command.
+  const auto named = args.empty() ? NamedAgent{} : named_agent(text);
+  bool command = named.agent.empty() && !core::trim(text).empty() && core::trim(text)[0] == '/';
+  add_locked({ChatEntry::Kind::User, named.agent.empty() ? std::string(core::trim(text)) : named.text, command ? "command" : notes_ ? "notes" : mode == ChatMode::Bug ? "bug" : mode == ChatMode::Idea ? "idea" : "task",
+              scope.kind == ChatScope::Kind::Ticket ? scope.id : "", 0, command ? "" : scope.str(), named.agent});
   if (args.empty()) {
     add_locked({ChatEntry::Kind::Error, error, "", "", 0});
     lk.unlock();
@@ -407,20 +512,28 @@ bool Chat::wait(std::chrono::milliseconds timeout) {
 void Chat::reader(int out_fd, int err_fd, pid_t pid) {
   std::string out, err_buf;
   std::vector<std::string> errors;
+  bool error_open = false;  // the last line began an error: the lines after it are the error's
+  // Log lines of the CLI: the time stamp says nothing in a chat that is happening now.
+  static const std::regex stamp(R"(^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)? )");
   auto stderr_line = [&](std::string line) {
     if (!line.empty() && line.back() == '\r') line.pop_back();
     if (core::trim(line).empty()) return;
     if (line.starts_with("karkas: ")) {
       errors.push_back(line.substr(8));
+      error_open = true;
       return;
     }
+    // An error of several lines (the schema errors that block a ticket): one error; a log or progress line ends it.
+    if (error_open && !line.starts_with("· ") && !std::regex_search(line, stamp)) {
+      errors.back() += "\n" + line;
+      return;
+    }
+    error_open = false;
     ChatEntry e;
     if (line.starts_with("· ")) {
       e.kind = ChatEntry::Kind::Progress;
       e.text = line.substr(std::string("· ").size());
     } else {
-      // Log lines of the CLI: the time stamp says nothing in a chat that is happening now.
-      static const std::regex stamp(R"(^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)? )");
       e.kind = ChatEntry::Kind::Log;
       e.text = std::regex_replace(line, stamp, "");
     }

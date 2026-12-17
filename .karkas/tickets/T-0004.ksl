@@ -1,0 +1,8 @@
+@ticket T-0004
+kind    bug
+origin  agent
+status  open
+symptom on Windows a shell command with quotes reaches cmd.exe with \" (build_command or [test] command that starts a program in C:\Program Files fails)
+fact    found at libs/runner/src/runner.cpp:191
+fact    evidence shell_argv gives {cmd.exe,/d,/s,/c,command}; spawn quotes the last argument by the rules of MSVC programs, cmd.exe has others; apps/cli/cmd_run.cpp passes command_line and is right
+fact    block libs.runner

@@ -7,6 +7,8 @@
 #include "kk/agents/api_edit.hpp"
 #include "kk/agents/changes.hpp"
 #include "kk/agents/engine.hpp"
+#include "kk/core/pins.hpp"
+#include "kk/core/remarks.hpp"
 #include "kk/core/text.hpp"
 #include "kk/index/hash.hpp"
 #include "kk/index/index.hpp"
@@ -328,4 +330,44 @@ TEST_CASE("economy: a feature worker skips a reflexive pre-write build() and acc
   REQUIRE(c);
   CHECK(c->status.value == "approved");
   CHECK(core::contains(rig.ticket(), "status  closed"));
+}
+
+TEST_CASE("pins: an agent's context ends with the pins of its block, a group's pin reaches its children only when nested") {
+  Rig rig;
+  auto schema = core::load_schema(rig.p.path());
+  REQUIRE(schema);
+  core::PinEntry group;
+  group.text = "the dsp group as a whole: keep one chain";
+  group.by = "organizer";
+  REQUIRE(core::add_pin(*schema, "dsp", group));
+  core::PinEntry leaf;
+  leaf.text = "echo: the delay line stays a power of two";
+  REQUIRE(core::add_pin(*schema, "dsp.echo", leaf));
+  core::PinEntry project;
+  project.text = "the whole project: English identifiers";
+  REQUIRE(core::add_pin(*schema, "", project));
+
+  auto echo = rig.engine->context_for(agents::Role::Worker, "dsp.echo");
+  CHECK(core::contains(echo, "--- pinned for dsp.echo"));
+  CHECK(core::contains(echo, "echo: the delay line stays a power of two"));
+  CHECK_FALSE(core::contains(echo, "keep one chain"));       // the group's pin is not nested
+  CHECK_FALSE(core::contains(echo, "English identifiers"));  // nor the project's
+  auto nav = rig.engine->context_for(agents::Role::Navigator, "dsp");
+  CHECK(core::contains(nav, "P1 by organizer: the dsp group as a whole: keep one chain"));
+  CHECK_FALSE(core::contains(nav, "the delay line stays a power of two"));  // a child's pin
+  auto orch = rig.engine->context_for(agents::Role::Orchestrator, "root");
+  CHECK(core::contains(orch, "--- pinned for the project"));
+  CHECK(core::contains(rig.engine->context_for(agents::Role::Worker, "io.reader"), "pinned") == false);
+  // Remarks and requests are for people: they never reach an agent (docs/adr/0064).
+  REQUIRE(core::add_remark(rig.p.path(), core::Remark{.block = "dsp.echo", .text = "remark for the owner only"}));
+  REQUIRE(core::add_request(rig.p.path(), core::BlockRequest{.from = "mix", .to = "dsp.echo", .text = "request waiting for its owner"}));
+  CHECK_FALSE(core::contains(rig.engine->context_for(agents::Role::Worker, "dsp.echo"), "remark for the owner only"));
+  CHECK_FALSE(core::contains(rig.engine->context_for(agents::Role::Worker, "dsp.echo"), "request waiting for its owner"));
+
+  // Nested: now the children of dsp get it too.
+  REQUIRE(core::remove_pin(*schema, "dsp", 1));
+  group.nested = true;
+  REQUIRE(core::add_pin(*schema, "dsp", group));
+  CHECK(core::contains(rig.engine->context_for(agents::Role::Worker, "dsp.echo"), "keep one chain (on dsp)") == false);
+  CHECK(core::contains(rig.engine->context_for(agents::Role::Worker, "dsp.echo"), "(on dsp): the dsp group as a whole: keep one chain"));
 }

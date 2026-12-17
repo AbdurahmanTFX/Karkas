@@ -39,6 +39,9 @@ class TextSelect {
   void text(const char* id, std::string_view text, ImVec4 color, ImFont* font = nullptr, const std::vector<TextSpan>* spans = nullptr);
   void end();
   void clear();
+  // Height of a line in font sizes, for the texts drawn after it (1: set solid, as code; a running text reads
+  // better with more).
+  void set_leading(float f) { leading_ = f; }
   [[nodiscard]] bool has_selection() const {
     return anchor_.piece != 0 && (anchor_.piece != focus_.piece || anchor_.off != focus_.off);
   }
@@ -61,6 +64,7 @@ class TextSelect {
 
   Pos anchor_, focus_;
   bool dragging_ = false;
+  float leading_ = 1.0f;
   // This frame.
   bool inside_ = false;  // between the two ends while the pieces are drawn
   int ends_seen_ = 0;

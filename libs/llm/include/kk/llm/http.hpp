@@ -17,10 +17,12 @@
 namespace kk::llm {
 
 struct HttpRequest {
+  std::string method;  // "" = POST for post(), GET for get(); "PUT", "DELETE", ... with post() (Karkas Hub API)
   std::string url;
   std::vector<std::pair<std::string, std::string>> headers;
   std::string body;
   int timeout_s = 300;
+  int timeout_ms = 0;  // when > 0, overrides timeout_s and connect timeout (for fast local probes)
   std::size_t max_response_bytes = 32ull * 1024 * 1024;  // 32 MiB cap against OOM
 };
 
@@ -36,6 +38,11 @@ class IHttpTransport {
   // Returns an error only for transport failures (DNS, TLS, timeout); HTTP error
   // statuses come back as responses.
   virtual kk::Result<HttpResponse> post(const HttpRequest& req) = 0;
+  // GET request (local server discovery, model listing). Default returns unsupported so
+  // mock/replay transports that only implement post() keep working.
+  virtual kk::Result<HttpResponse> get(const HttpRequest& /*req*/) {
+    return kk::fail("http", "GET not supported by this transport");
+  }
 };
 
 // libcurl with a bounded pool of keep-alive handles owned by the transport (9.8).
@@ -46,9 +53,11 @@ class CurlTransport final : public IHttpTransport {
   CurlTransport(const CurlTransport&) = delete;
   CurlTransport& operator=(const CurlTransport&) = delete;
   kk::Result<HttpResponse> post(const HttpRequest& req) override;
+  kk::Result<HttpResponse> get(const HttpRequest& req) override;
   static bool append_body_chunk(std::string& dst, std::string_view chunk, std::size_t max_bytes);
 
  private:
+  kk::Result<HttpResponse> perform(const HttpRequest& req, bool is_post);
   std::mutex mu_;
   std::vector<void*> idle_;
 };
@@ -59,6 +68,7 @@ class RecordingTransport final : public IHttpTransport {
  public:
   RecordingTransport(IHttpTransport& inner, std::filesystem::path cassette);
   kk::Result<HttpResponse> post(const HttpRequest& req) override;
+  kk::Result<HttpResponse> get(const HttpRequest& req) override;
 
  private:
   IHttpTransport& inner_;
@@ -72,6 +82,7 @@ class ReplayTransport final : public IHttpTransport {
  public:
   explicit ReplayTransport(std::filesystem::path cassette, bool strict = false);
   kk::Result<HttpResponse> post(const HttpRequest& req) override;
+  kk::Result<HttpResponse> get(const HttpRequest& req) override;
   [[nodiscard]] std::size_t remaining() const;
   [[nodiscard]] const std::vector<std::string>& requests() const { return seen_; }  // bodies sent
 

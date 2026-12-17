@@ -3,11 +3,13 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstdlib>
 #include <functional>
 #include <toml++/toml.hpp>
 
+#include "kk/core/editor.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
@@ -19,9 +21,75 @@ const ModelTier* Config::tier(std::string_view name) const {
   return it == models.end() ? nullptr : &it->second;
 }
 
+bool looks_like_secret(std::string_view s) {
+  s = trim(s);
+  if (s.empty()) return false;
+  // Prefixes of the keys of the common providers (OpenAI / DeepSeek / OpenRouter / Anthropic "sk-", Groq, xAI,
+  // Google, GitHub, Hugging Face, Slack, AWS, NVIDIA, Perplexity, Replicate, Stripe-like "pk_" / "rk_").
+  static constexpr std::array<std::string_view, 16> kPrefixes = {"sk-",  "sk_",         "gsk_", "xai-",   "AIza",  "ghp_",
+                                                                 "gho_", "github_pat_", "hf_",  "xox",    "nvapi-", "pplx-",
+                                                                 "r8_",  "pk_",         "rk_",  "Bearer "};
+  for (auto p : kPrefixes) {
+    if (s.starts_with(p)) return true;
+  }
+  // An AWS access key id: AKIA / ASIA and 16 more capitals or digits.
+  if (s.size() == 20 && (s.starts_with("AKIA") || s.starts_with("ASIA")) && s.find('_') == std::string_view::npos) return true;
+  bool digit = false;
+  bool lower = false;
+  bool underscore = false;
+  bool other = false;
+  for (char c : s) {
+    if (c >= '0' && c <= '9') {
+      digit = true;
+    } else if (c >= 'a' && c <= 'z') {
+      lower = true;
+    } else if (c == '_') {
+      underscore = true;
+    } else if (!(c >= 'A' && c <= 'Z')) {
+      other = true;
+    }
+  }
+  // A variable name is short words in capitals; a key is a long run of mixed letters and digits.
+  if (s.size() >= 20 && digit && lower) return true;
+  if (s.size() >= 24 && digit && !underscore) return true;
+  return s.size() >= 32 && (lower || other);
+}
+
+bool is_env_var_name(std::string_view s) {
+  if (s.empty() || s.size() > 64 || (s[0] >= '0' && s[0] <= '9')) return false;
+  for (char c : s) {
+    if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) return false;
+  }
+  return !looks_like_secret(s);
+}
+
+std::string key_env_problem(std::string_view s) {
+  if (s.empty() || is_env_var_name(s)) return {};
+  if (looks_like_secret(s)) {
+    return "api_key_env holds what looks like the API key itself, not the name of an environment variable: delete it from "
+           "karkas.toml, revoke that key at the provider, put a new one into an environment variable and name the variable "
+           "here (like DEEPSEEK_API_KEY)";
+  }
+  return "api_key_env must be the name of an environment variable: A-Z, 0-9 and _, not a digit first (like DEEPSEEK_API_KEY)";
+}
+
 std::string ModelTier::key_env() const {
+  if (provider == "mcp" || provider == "karkas_ai") return {};  // MCP needs no key; Karkas AI uses the login
   if (!api_key_env.empty()) return api_key_env;
   return provider == "openai_compat" ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY";
+}
+
+std::string ModelTier::bound_client() const {
+  if (!is_mcp() || mcp_client == "any" || mcp_client == "generic") return {};
+  return mcp_client;
+}
+
+bool Config::has_mcp_tier() const {
+  if (mcp()) return true;
+  for (const auto& [_, t] : models) {
+    if (t.is_mcp()) return true;
+  }
+  return false;
 }
 
 std::string ModelTier::claude_model() const { return provider == "anthropic" ? model : std::string(); }
@@ -145,7 +213,11 @@ ModelMaps mcp_maps_from_api(const Config& cfg) {
     if (!t.claude_model().empty() && std::find(claude.begin(), claude.end(), name) == claude.end()) claude.push_back(name);
   }
   ModelMaps out;
-  if (claude.empty()) return out;
+  if (claude.empty()) {
+    // Non-Claude project (ADR 0055): keep the API maps as-is so mode mcp mirrors them.
+    if (!cfg.mcp_claude_only()) return cfg.api_maps;
+    return out;
+  }
   std::vector<std::string> chain = cfg.api_maps.escalate;
   if (chain.empty()) {
     for (const char* n : {"local", "cheap", "medium", "strong"}) {
@@ -202,7 +274,12 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
       if (auto v = (*m)["base_url"].value<std::string>()) tier.base_url = *v;
       if (auto v = (*m)["effort"].value<std::string>()) tier.effort = *v;
       if (auto v = (*m)["fallbacks"].value<std::string>()) tier.fallbacks = *v;
-      if (auto v = (*m)["api_key_env"].value<std::string>()) tier.api_key_env = *v;
+      if (auto v = (*m)["api_key_env"].value<std::string>()) {
+        // A key pasted where its variable's name belongs is not kept, not even in memory (ADR 0057).
+        tier.key_env_error = key_env_problem(*v);
+        tier.api_key_env = tier.key_env_error.empty() ? *v : std::string();
+      }
+      if (auto v = (*m)["client"].value<std::string>()) tier.mcp_client = *v;
     }
   }
   // The model maps: [roles] [levels] [blocks] [routing] escalate for the "api" mode, the same
@@ -247,12 +324,30 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   get(t, "cache", "ttl", cfg.cache_ttl);
   get(t, "agents", "auto_approve", cfg.auto_approve);
   get(t, "agents", "mode", cfg.agents_mode);
+  get(t, "agents", "client", cfg.mcp_client);
   get(t, "agents", "mcp_wait_s", cfg.mcp_wait_s);
+  if (auto b = t["agents"]["launch"].value<bool>()) cfg.mcp_launch = *b ? "auto" : "off";
   get(t, "agents", "launch", cfg.mcp_launch);
   get(t, "agents", "launch_command", cfg.mcp_launch_command);
+  get(t, "agents", "launch_template", cfg.mcp_launch_template);
   get(t, "agents", "launch_budget_usd", cfg.mcp_launch_budget_usd);
   if (cfg.agents_mode != "api" && cfg.agents_mode != "mcp") {
     return fail("config", fmt::format("[agents] mode must be \"api\" or \"mcp\", got \"{}\"", cfg.agents_mode),
+                SourceLoc{std::string(file), 0, 0});
+  }
+  if (cfg.mcp_client != "any" && cfg.mcp_client != "claude") {
+    return fail("config", fmt::format("[agents] client must be \"any\" or \"claude\", got \"{}\"", cfg.mcp_client),
+                SourceLoc{std::string(file), 0, 0});
+  }
+  if (cfg.mcp_launch == "on" || cfg.mcp_launch == "true") cfg.mcp_launch = "auto";
+  if (cfg.mcp_launch == "off" || cfg.mcp_launch == "false") cfg.mcp_launch.clear();
+  if (!cfg.mcp_launch.empty() && cfg.mcp_launch != "auto" && cfg.mcp_launch != "claude" && cfg.mcp_launch != "agy" &&
+      cfg.mcp_launch != "codex" && cfg.mcp_launch != "gemini" && cfg.mcp_launch != "qwen" && cfg.mcp_launch != "opencode" &&
+      cfg.mcp_launch != "custom") {
+    return fail("config",
+                fmt::format("[agents] launch must be \"auto\" (true), \"off\" (false), \"claude\", \"agy\", \"codex\", "
+                            "\"gemini\", \"qwen\", \"opencode\" or \"custom\", got \"{}\"",
+                            cfg.mcp_launch),
                 SourceLoc{std::string(file), 0, 0});
   }
   // The GUI writes string values ("true"): accept them as well.
@@ -282,7 +377,10 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
       }
     }
   }
-  get(t, "gui", "editor_command", cfg.editor_command);
+  get(t, "hub", "url", cfg.hub_url);
+  std::string editor;
+  get(t, "gui", "editor_command", editor);
+  if (!editor.empty() && editor != kOldEditorCommand) cfg.editor_command = editor;  // ADR 0073
   get(t, "gui", "font", cfg.font);
   get(t, "bench", "hidden_tests", cfg.bench_hidden_tests);
   get(t, "bench", "claude_command", cfg.claude_command);
@@ -294,6 +392,7 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
 
 Result<Config> load_config(const std::filesystem::path& project_root) {
   Config cfg;
+  cfg.mcp_launch = "auto";  // the client of the agents' turns starts by itself unless a file says otherwise (ADR 0075)
   std::vector<std::filesystem::path> files;
   std::filesystem::path user_dir;
 #ifdef _WIN32
@@ -379,6 +478,10 @@ std::string key_of(std::string_view line) {
 
 Result<std::string> set_config_value(std::string_view text, std::string_view section, std::string_view key,
                                      const std::optional<std::string>& value) {
+  // A key is never written to a file (ADR 0011, ADR 0057); the message does not repeat it.
+  if (key == "api_key_env" && value) {
+    if (auto why = key_env_problem(*value); !why.empty()) return fail("config", why);
+  }
   auto lines = split_lines(text);
   std::string line = value ? fmt::format("{} = {}", bare_key(key) ? std::string(key) : toml_string(key), toml_string(*value)) : "";
   std::size_t start = lines.size();  // first line after the header
@@ -460,7 +563,7 @@ Result<std::string> write_mcp_maps(std::string_view text, const ModelMaps& maps)
   for (const char* sec : {"mcp.roles", "mcp.levels", "mcp.blocks", "mcp.routing"}) out = remove_config_section(out, sec);
   while (out.size() >= 2 && out.ends_with("\n\n")) out.pop_back();
   auto key = [](std::string_view k) { return bare_key(k) ? std::string(k) : toml_string(k); };
-  out += "\n# Models of mode \"mcp\" (ADR 0024): Claude Code subagents karkas-<tier>.\n[mcp.roles]\n";
+  out += "\n# Models of mode \"mcp\" (ADR 0024, ADR 0055).\n[mcp.roles]\n";
   for (const auto& [role, tier] : maps.roles) out += key(role) + " = " + toml_string(tier) + "\n";
   if (!maps.levels.empty()) {
     out += "\n[mcp.levels]\n";

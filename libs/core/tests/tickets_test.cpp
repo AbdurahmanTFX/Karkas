@@ -2,7 +2,12 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <chrono>
+#include <mutex>
+#include <thread>
+#include <atomic>
 
+#include "kk/core/paths.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
@@ -343,4 +348,114 @@ TEST_CASE("tickets: a file listed by an imported block names that block") {
   it->files.push_back(FilesDecl{{"src/wav/writer.cpp", "include/wav/writer.hpp"}});
   CHECK(block_named_in("src/wav/writer.cpp:40", *s) == "io.writer");
   CHECK(block_named_in("/home/u/proj/include/wav/writer.hpp", *s) == "io.writer");
+}
+
+TEST_CASE("tickets: needs and parent are written back, links refuse cycles, the graph orders the work (ADR 0063)") {
+  kk::test::FixtureCopy p{"wavkit"};
+  TicketStore store(p.path());
+  auto a = store.create(TicketKind::Feature, "human", "add a limiter", {}, "dsp");
+  auto b = store.create(TicketKind::Feature, "human", "use the limiter in the chain", {}, "dsp.chain");
+  auto c = store.create(TicketKind::Feature, "human", "read flac files", {}, "io");
+  auto d = store.create(TicketKind::Feature, "human", "document the limiter", {});
+  REQUIRE((a && b && c && d));
+  REQUIRE(store.set_links(b->id, {a->id}, ""));
+  REQUIRE(store.set_links(d->id, {b->id}, a->id));
+  auto text = kk::core::read_file(store.file(d->id));
+  REQUIRE(text);
+  CHECK(contains(*text, "parent  " + a->id));
+  CHECK(contains(*text, "needs   " + b->id));
+  auto back = store.load(d->id);
+  REQUIRE(back);
+  REQUIRE(back->needs.size() == 1);
+  CHECK(back->parent.value == a->id);
+  CHECK_FALSE(store.set_links(a->id, {d->id}, ""));  // a -> d -> b -> a
+  CHECK_FALSE(store.set_links(a->id, {"T-0999"}, ""));
+
+  auto schema = load_schema(p.path());
+  REQUIRE(schema);
+  auto all = store.list();
+  REQUIRE(all);
+  auto g = ticket_graph(*all, &*schema);
+  CHECK(g.ready == std::vector<std::string>{a->id, c->id});
+  CHECK(g.batches.size() == 1);  // dsp and io share no block: one batch
+  REQUIRE(g.waiting.size() == 2);
+  CHECK(g.critical == std::vector<std::string>{a->id, b->id, d->id});
+  CHECK(contains(ticket_graph_text(g), b->id + " waits for " + a->id));
+  CHECK(open_needs(*store.load(b->id), store) == std::vector<std::string>{a->id});
+  REQUIRE(store.set_status(a->id, TicketStatus::Closed));
+  CHECK(open_needs(*store.load(b->id), store).empty());
+  auto all2 = store.list();
+  auto g2 = ticket_graph(*all2, &*schema);
+  CHECK(std::find(g2.ready.begin(), g2.ready.end(), b->id) != g2.ready.end());
+}
+
+TEST_CASE("tickets: ready tickets run side by side, a ticket whose needs close runs after (ADR 0063)") {
+  kk::test::FixtureCopy p{"wavkit"};
+  TicketStore store(p.path());
+  auto a = store.create(TicketKind::Feature, "human", "limiter in dsp", {}, "dsp");
+  auto b = store.create(TicketKind::Feature, "human", "flac in io", {}, "io");
+  auto c = store.create(TicketKind::Feature, "human", "use the limiter", {}, "dsp.chain");
+  REQUIRE((a && b && c));
+  REQUIRE(store.set_links(c->id, {a->id}, ""));
+  auto schema = load_schema(p.path());
+  REQUIRE(schema);
+  std::atomic<int> running{0};
+  std::atomic<int> most{0};
+  std::mutex mu;
+  std::vector<std::string> order;
+  auto runs = run_ready_tickets(p.path(), &*schema, 4, [&](const std::string& id) {
+    const int now = ++running;
+    int m = most.load();
+    while (now > m && !most.compare_exchange_weak(m, now)) {
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    {
+      std::lock_guard lk(mu);
+      order.push_back(id);
+    }
+    REQUIRE(store.set_status(id, TicketStatus::Closed));
+    --running;
+  });
+  CHECK(most.load() == 2);      // a and b together: they share no block
+  REQUIRE(order.size() == 3);
+  CHECK(order.back() == c->id);  // c waited for a
+  CHECK(runs.size() == 3);
+  for (const auto& r : runs) CHECK(r.status == "closed");
+}
+
+TEST_CASE("tickets: a scope of several blocks and the named agent (ADR 0072)") {
+  kk::test::FixtureCopy p{"wavkit"};
+  auto s = load_schema(p.path());
+  REQUIRE(s);
+  // Each block once, none inside another selected one.
+  CHECK(checked_scope(" stream.ring,dsp , dsp.gain,stream.ring", *s).value() == "stream.ring, dsp");
+  CHECK(checked_scope("root", *s).value().empty());
+  CHECK(checked_scope("", *s).value().empty());
+  REQUIRE_FALSE(checked_scope("dsp, nowhere", *s));
+  CHECK(checked_scope("dsp, nowhere", *s).error().message.find("nowhere") != std::string::npos);
+  CHECK(in_scope({"dsp", "stream.ring"}, "dsp.gain"));
+  CHECK_FALSE(in_scope({"dsp", "stream.ring"}, "stream"));
+  CHECK(in_scope({}, "io"));
+
+  TicketStore store(p.path());
+  auto t = store.create(TicketKind::Feature, "human", "reset on stop", {}, "stream.ring, dsp", "tester");
+  REQUIRE(t);
+  auto back = store.load(t->id);
+  REQUIRE(back);
+  CHECK(scope_blocks(back->scope.value) == std::vector<std::string>{"stream.ring", "dsp"});
+  CHECK(back->agent.value == "tester");
+  REQUIRE(store.set_agent(t->id, ""));
+  CHECK_FALSE(store.load(t->id)->agent.set);
+  CHECK_FALSE(store.set_agent(t->id, "painter"));
+  // Tickets that share a block of their scopes do not run together.
+  auto a = store.create(TicketKind::Feature, "human", "louder", {}, "io, dsp.gain");
+  auto b = store.create(TicketKind::Feature, "human", "mixes", {}, "mix, io.reader");
+  auto c = store.create(TicketKind::Feature, "human", "pump", {}, "stream.pump");
+  REQUIRE(a);
+  REQUIRE(b);
+  REQUIRE(c);
+  auto g = ticket_graph(*store.list(), &*s);
+  REQUIRE(g.batches.size() == 2);
+  CHECK(g.batches[0] == std::vector<std::string>{t->id, b->id, c->id});
+  CHECK(g.batches[1] == std::vector<std::string>{a->id});
 }

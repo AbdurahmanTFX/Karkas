@@ -24,6 +24,9 @@ struct McpTurn {
   std::string id;   // <run>-<seq>
   std::string run;  // journal file name of the agent run (".jsonl" included)
   std::string ticket, role, block, tier, model, subagent;
+  // The MCP client the turn is meant for (ModelTier::bound_client, ADR 0056): only a server of that
+  // client takes it. "" = any client.
+  std::string client;
   int seq = 0;           // turn of the run, 1 = the first
   std::int64_t ts = 0;   // unix seconds it was written
   bool taken = false;    // a client took it
@@ -44,6 +47,10 @@ class McpQueue {
   // without timing out: until a unix time, 0 = no pause.
   void pause_until(std::int64_t ts) const;
   [[nodiscard]] std::int64_t paused_until() const;
+  // The user's yes to a client started for the turns waiting now, where none starts by itself (docs/adr/0075): the
+  // time it was given, 0 = never. It counts for the engines running at that moment, not for later commands.
+  void allow_client() const;
+  [[nodiscard]] std::int64_t client_allowed_at() const;
   [[nodiscard]] kk::VoidResult answer(const std::string& id, const std::string& answer_json) const;
   // Provider side.
   [[nodiscard]] kk::VoidResult put(const McpTurn& meta, const std::string& request_json) const;

@@ -44,7 +44,7 @@ struct Attr {
 };
 
 struct Record {
-  std::string kind;         // project | block | ticket | report | change | view
+  std::string kind;         // project | block | ticket | report | change | view | pin | remark | request
   std::string id;           // path or record id
   std::vector<Attr> attrs;  // header attributes
   Trivia trivia;            // comments before / on the header line

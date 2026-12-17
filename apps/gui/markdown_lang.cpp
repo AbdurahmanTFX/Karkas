@@ -1,4 +1,5 @@
 #include "markdown_lang.hpp"
+#include "theme.hpp"
 
 #include <imgui.h>
 
@@ -244,15 +245,15 @@ const TextEditor::LanguageDefinition& markdown_language() {
 
 TextEditor::Palette markdown_palette(TextEditor::Palette p) {
   auto set = [&](Pal i, ImU32 c) { p[static_cast<std::size_t>(i)] = c; };
-  set(kHeading, IM_COL32(86, 156, 214, 255));
-  set(kMarker, IM_COL32(215, 186, 125, 255));
-  set(kCode, IM_COL32(206, 145, 120, 255));
-  set(kLink, IM_COL32(78, 201, 176, 255));
-  set(kWiki, IM_COL32(120, 170, 240, 255));
-  set(kBold, IM_COL32(245, 245, 245, 255));
-  set(kItalic, IM_COL32(197, 192, 230, 255));
-  set(kMuted, IM_COL32(125, 132, 142, 255));
-  set(kRule, IM_COL32(110, 118, 129, 255));
+  set(kHeading, theme::kAccentSoft);
+  set(kMarker, theme::kYellow);
+  set(kCode, theme::kOrange);
+  set(kLink, theme::kTeal);
+  set(kWiki, theme::kAccentSoft);
+  set(kBold, theme::kText);
+  set(kItalic, theme::mix(theme::kText, theme::kPurple, 0.35f));
+  set(kMuted, theme::kTextMuted);
+  set(kRule, theme::kTextFaint);
   return p;
 }
 

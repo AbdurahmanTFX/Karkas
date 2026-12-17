@@ -1,4 +1,4 @@
-// Requests the human limits to a block, and messages about a ticket (docs/adr/0034): the chat of
+// Requests the human limits to blocks or gives to a named agent, and messages about a ticket (docs/adr/0034, 0072): the chat of
 // karkas-gui in block mode runs `karkas task --block <id>`, in ticket mode `karkas ticket run <id>
 // --note "..."`.
 #include <doctest/doctest.h>
@@ -91,4 +91,86 @@ TEST_CASE("scope: a message about a ticket becomes a fact of the human and runs 
   REQUIRE(again);
   CHECK(core::contains(*again, "is closed"));
   CHECK(rig.model.calls.size() == 2);
+}
+
+TEST_CASE("scope: several selected blocks go to the orchestrator first, which sees them and stays among them") {
+  Rig rig;
+  rig.model.tool("dispatch", {{"block", "io"}, {"difficulty", "S"}, {"why", "the reader too"}});  // refused: not selected
+  rig.model.tool("propose_change", {{"reason", "io reports it"}, {"diff", "~ @block io\n+ note reports the drop"}});  // refused: its card too
+  rig.model.tool("dispatch", {{"block", "stream.ring"}, {"difficulty", "S"}, {"why", "the ring keeps the frames"}});
+  rig.model.tool("report", {{"status", "done"}, {"fix", "the ring can be reset"}});
+  rig.model.tool("close", {{"verdict", "done"}});
+  // Repeats and blocks inside a selected one are dropped.
+  auto r = rig.engine->task("reset everything on stop", "stream.ring, dsp, stream.ring, dsp.gain");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  REQUIRE(rig.model.calls.size() == 5);
+  CHECK(core::contains(rig.request(0), "--- the blocks the human selected"));
+  CHECK(core::contains(rig.request(0), "The human limited this ticket to stream.ring, dsp and the blocks inside"));
+  CHECK(core::contains(rig.request(1), "the human limited this ticket to stream.ring, dsp"));
+  CHECK(core::contains(rig.request(2), "the cards of io are outside"));
+  // The worker knows the bounds as well.
+  CHECK(core::contains(rig.request(3), "no other block may change"));
+  auto t = rig.ticket();
+  CHECK(core::contains(t, "scope   stream.ring, dsp\n"));
+  CHECK_FALSE(core::contains(t, "pick=io"));
+  CHECK(core::contains(t, "status  closed"));
+}
+
+TEST_CASE("agent: the tester the human named takes the request at the block the orchestrator picks") {
+  Rig rig;
+  rig.model.tool("dispatch", {{"block", "stream.ring"}, {"difficulty", "S"}, {"why", "its overrun test"}});
+  rig.model.tool("report", {{"status", "done"}, {"fix", "a test of the overrun"}, {"files", "tests/contract/ring_test.cpp"}});
+  auto r = rig.engine->task("cover the overrun of the ring", "stream.ring", "tester");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  REQUIRE(rig.model.calls.size() == 2);  // the orchestrator also with one block selected; no closing decision
+  CHECK(core::contains(rig.request(0), "The human asked for the tester by name"));
+  CHECK(core::contains(rig.request(1), "You are the TESTER"));
+  CHECK(core::contains(rig.request(1), "cover the overrun of the ring"));
+  auto t = rig.ticket();
+  CHECK(core::contains(t, "agent   tester"));
+  CHECK(core::contains(t, "L2 tester       at=stream.ring"));
+  CHECK_FALSE(core::contains(t, " worker "));
+  CHECK(core::contains(t, "status  closed"));
+}
+
+TEST_CASE("agent: the named tester's failing tests go to the human, not to a worker") {
+  Rig rig;
+  rig.tests.fn = [](const std::vector<std::string>&) { return agents::TestRun{true, false, "", {}, "fail: overrun"}; };
+  rig.model.tool("dispatch", {{"block", "stream.ring"}, {"difficulty", "S"}, {"why", "its overrun test"}});
+  rig.model.tool("report", {{"status", "done"}, {"fix", "a test of the overrun"}, {"cause", "the ring loses a frame"}});
+  REQUIRE(rig.engine->task("cover the overrun of the ring", "", "tester"));
+  CHECK(rig.model.calls.size() == 2);
+  CHECK(core::contains(rig.ticket(), "status  escalated"));
+  CHECK(core::contains(rig.ticket(), "--agent worker"));
+}
+
+TEST_CASE("agent: the worker the human named is picked by the orchestrator, never through a group") {
+  Rig rig;
+  rig.model.tool("dispatch", {{"block", "stream"}, {"difficulty", "S"}, {"why", "somewhere there"}});  // refused: a group
+  rig.model.tool("dispatch", {{"block", "stream.ring"}, {"difficulty", "S"}, {"why", "the ring"}});
+  rig.model.tool("report", {{"status", "done"}, {"fix", "reset() implemented"}});
+  REQUIRE(rig.engine->task("the ring can be reset", "", "worker"));
+  REQUIRE(rig.model.calls.size() == 3);
+  CHECK(core::contains(rig.request(1), "the human asked for the worker: stream is a group"));
+  CHECK(core::contains(rig.ticket(), "status  closed"));
+  // The next message without a name goes the usual way again.
+  rig.model.tool("close", {{"verdict", "done"}});
+  REQUIRE(rig.engine->run_ticket("T-0001", false, "also on seek"));
+  CHECK_FALSE(core::contains(rig.ticket(), "agent   worker"));
+  CHECK_FALSE(core::contains(rig.request(3), "asked for the worker by name"));
+}
+
+TEST_CASE("agent: the architect the human named works inside the group, an unknown agent is refused before a ticket exists") {
+  Rig rig;
+  auto bad = rig.engine->task("anything", "", "painter");
+  REQUIRE_FALSE(bad);
+  CHECK(core::contains(bad.error().message, "no agent painter"));
+  CHECK_FALSE(std::filesystem::exists(rig.p / ".karkas/tickets/T-0001.ksl"));
+  rig.model.tool("dispatch", {{"block", "stream"}, {"difficulty", "M"}, {"why", "its design"}});
+  rig.model.tool("report", {{"status", "done"}, {"summary", "the purpose of stream names the reset"}});
+  REQUIRE(rig.engine->task("split the stream", "", "architect"));
+  REQUIRE(rig.model.calls.size() == 2);
+  CHECK(core::contains(rig.request(1), "change the design inside group stream"));
+  CHECK(core::contains(rig.request(1), "split the stream"));
+  CHECK(core::contains(rig.ticket(), "L1 architect    at=stream"));
 }

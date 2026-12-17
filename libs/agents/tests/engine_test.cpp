@@ -4,6 +4,7 @@
 #include "kk/agents/engine.hpp"
 #include "kk/code/import.hpp"
 #include "kk/core/cancel.hpp"
+#include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
 #include "kk/core/validate.hpp"
@@ -384,7 +385,36 @@ TEST_CASE("engine: design top-down with stops for approval (13.1)") {
   CHECK_FALSE(core::contains(test::read(d / "blocks/core/calc/api/calc.hpp"), "changed"));
 }
 
-TEST_CASE("engine: real build — the ring wraparound bug is found by descent and fixed (stage 6/7 acceptance)") {
+TEST_CASE("engine: a card with a line its kind does not allow is refused at once, so the architect fixes it in its run") {
+  // Test_game: the architect gave the entry block fn and inv lines and the shared block an est; write_card took them,
+  // the design ended with 6 errors (E08) and every ticket was blocked by them.
+  test::TempDir d{"design_e08"};
+  test::write(d / "project.ksl", "@project calc\nlang    cpp\nstd     c++20\ntest    doctest\n");
+  test::ScriptedModel model;
+  agents::EngineOptions o;
+  o.providers = model.factory();
+  auto e = agents::Engine::create(d.path(), test::test_config(), o);
+  REQUIRE(e);
+  model.tool("write_card", {{"block", "app"},
+                            {"ksl", "@block app\npurpose command line\nkind    entry\nthread  main\nfn      main() -> int\n"
+                                    "inv     main returns 0 on success\n"}});
+  model.tool("write_card", {{"block", "app"}, {"ksl", "@block app\npurpose command line\nkind    entry\nthread  main\n"
+                                                      "note    main returns 0 on success\n"}});
+  model.tool("report", {{"status", "done"}, {"summary", "one block"}});
+  auto r = (*e)->design("calculator on the command line");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  const auto& results = model.calls[1].req.messages.back().content;
+  REQUIRE_FALSE(results.empty());
+  CHECK(results.back().is_error);
+  CHECK_MESSAGE(core::contains(results.back().text, "'fn' is not allowed in a entry block"), results.back().text);
+  CHECK(core::contains(results.back().text, "'inv' is not allowed in a entry block"));
+  CHECK(core::contains(results.back().text, "nothing written"));
+  CHECK(core::contains(results.back().text, "An entry block takes only: purpose, kind, thread, est, files, in, out, call, use, note, hist."));
+  CHECK_FALSE(core::contains(*r, "E08"));
+  CHECK(core::contains(test::read(d / "blocks/app/block.ksl"), "note    main returns 0 on success"));
+}
+
+TEST_CASE("engine: real build - the ring wraparound bug is found by descent and fixed (stage 6/7 acceptance)") {
   Rig rig(false);
   auto ring = rig.p / "blocks/stream/ring/impl/ring.cpp";
   auto text = test::read(ring);
@@ -593,6 +623,20 @@ TEST_CASE("engine: in a feature, a leaf done after its tester fixed a contract t
   CHECK(core::contains(t, "fix     stream.ring: the test resets the ring first"));
   CHECK(core::contains(t, "files   stream.ring: impl/ring.cpp, tests/contract/ring_contract.cpp"));
   CHECK(core::contains(t, "fix     stream.pump: pump calls reset on stop"));
+}
+
+TEST_CASE("engine: schema errors that block a ticket are named, not left to a terminal") {
+  // karkas-gui showed "schema errors (E) block the agents; run karkas check": its user has no terminal to run it in.
+  Rig rig;
+  rig.model.tool("close", {{"verdict", "done"}, {"note", "nothing to do"}});
+  REQUIRE(rig.engine->task("tidy the ring"));
+  auto card = rig.p / "blocks/app/block.ksl";
+  test::write(card, test::read(card) + "inv     main returns 0 on success\n");
+  auto r = rig.engine->run_ticket("T-0001", true);
+  REQUIRE_FALSE(r);
+  CHECK_MESSAGE(core::contains(r.error().message, "E08 app: 'inv' is not allowed in a entry block"), r.error().message);
+  CHECK(core::contains(r.error().message, "blocks/app/block.ksl:"));
+  CHECK(rig.model.calls.size() == 1);
 }
 
 TEST_CASE("engine: a closed ticket runs again only with force, which reopens it") {
@@ -960,4 +1004,18 @@ TEST_CASE("engine: Auto (auto_approve) approves a proposed change and the orches
   CHECK(core::contains(t, "C-0001 approved automatically (auto_approve)"));
   CHECK(core::contains(t, "status  closed"));
   CHECK(core::contains(t, "fix     stream.ring: reset() implemented"));
+}
+
+TEST_CASE("engine: a descent that reaches a member's block delegates the ticket to them (ADR 0065)") {
+  Rig rig;
+  REQUIRE(core::write_file(rig.p.path() / "team.ksl", "@team wavkit\norganizer host\nmember alice\nassign stream.ring alice\n"));
+  rig.model.tool("dispatch", dispatch("stream", "S", "frames dropped"));
+  rig.model.tool("dispatch", dispatch("stream.ring", "S", "ring drops"));
+  auto r = rig.engine->debug("crackle", {});
+  REQUIRE(r);
+  auto t = rig.ticket_text("T-0001");
+  CHECK(core::contains(t, "status  delegated"));
+  CHECK(core::contains(t, "delegate"));
+  CHECK(core::contains(t, "at=stream.ring to=alice"));
+  CHECK(rig.model.calls.size() == 2);  // no worker ran in alice's block
 }

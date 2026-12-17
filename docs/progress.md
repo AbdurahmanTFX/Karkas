@@ -967,3 +967,276 @@
     syntax in `query removal_impact`, fixed unified diff direction in `edit`, filtered generated noise in `review`.
 - README links and the Action's example point to v0.2.1; Linux and Windows packages rebuilt and checked.
 
+## ADR 0055 — Provider-neutral AI, auto-discovery and one-click API/MCP setup (2026-12-13)
+
+- `libs/llm`: added `IHttpTransport::get()` + `timeout_ms` and `discover.{hpp,cpp}` (provider preset catalog,
+  env key detection without reading/storing keys, fast localhost probing for Ollama / LM Studio / llama.cpp /
+  vLLM / Jan with live model listing, MCP client detection for Claude Code / Antigravity / Codex / Gemini CLI /
+  Cursor / Windsurf / VS Code / OpenCode / Qwen / Goose / generic `.mcp.json`, one-step `apply_api_preset` and
+  `connect_mcp_client`, and `check_ai_health`).
+- `karkas ai` (`use`, `connect`, `--all`, `--json`, `--no-probe`): discover and connect AI from the CLI.
+- `karkas init` & templates: provider-neutral `karkas.toml` / `karkas_notes.toml`, `AGENTS.md` written by
+  default, `CLAUDE.md` and `.claude/agents/` only when Claude Code is detected or requested, automatic AI
+  configuration from detected providers (or `--ai <id|mcp:client|none>`).
+- MCP mode for any client: `[agents] client = "any" | "claude"` (default `"any"`), works with non-Claude
+  tiers and even empty `[models.*]`; generalized `RunLauncher` with `custom` (`launch_template`) and
+  experimental `codex` / `gemini` presets; `karkas mode --client`.
+- `karkas-gui`: consolidated all AI settings exclusively inside **Settings -> AI** with 3 tabs
+  (Connections with async discovery & unified API/MCP editor, By levels & blocks supporting `[API]` and `[MCP]`
+  tiers per level/block/role, and MCP & launch), removed scattered AI controls outside Settings, read-only AI
+  status chip in the status bar, and full Russian translations (`apps/gui/i18n_ai.inc`).
+
+
+
+## ADR 0056 — an MCP tier's turns go to its own client; health of the tiers in use (2026-12-14)
+
+- Review of the API / MCP connections and their choice per level, block and role (ADR 0055). The tier's `client` now
+  binds its turns: `McpTurn::client` from `ModelTier::bound_client()`; `karkas mcp --client <id>` (written by
+  `connect_mcp_client` into every single-client config) or the client's `initialize` (`llm::mcp_client_from_info`)
+  says which client a server serves; `McpTurns` and the launcher leave other clients' turns alone; a server whose
+  client is unknown serves every turn as before.
+- An MCP tier's `model` is optional (the client's own model); the display names written before are no models
+  (`llm::mcp_tier_model`), so `launch = "claude"` no longer passes `--model "Claude Code"`; MCP tiers get no subagent.
+- Mode api with MCP tiers: the MCP instructions and the answers of kk_task / kk_implement / kk_prototype say which
+  runs wait for an MCP client.
+- `check_ai_health` checks the tiers in use (roles incl. the workers' routing, levels, blocks, escalation): undefined
+  tiers, missing keys, offline local servers, MCP tiers whose client is not connected; all problems in
+  `AiHealth::issues` (GUI levels tab and status bar, `karkas ai`).
+- Discovery: one MCP client catalog; Goose by its own YAML (no `.mcp.json`); a global config's entry is connected
+  only for the project it serves, and replacing another project's entry is reported.
+- GUI: MCP form with client + optional model, "not connected" marks, `[API→MCP]` in mode mcp, the schema toolbar
+  chip for the AI of the level / selected block is back. CLI: `karkas ai` lists problems and connected AIs,
+  `karkas ai connect --keep-mode`.
+
+## ADR 0057 — api_key_env holds a variable's name, never the key (2026-12-14)
+
+- `core::is_env_var_name` / `core::looks_like_secret` / `core::key_env_problem`; `set_config_value` refuses a key as
+  `api_key_env`; on load an invalid value is dropped and `ModelTier::key_env_error` set; `make_provider` fails with
+  it; `check_ai_health` reports `BadKeyVariable` ("API key in karkas.toml"); no message repeats the value.
+- GUI: the key variable field masks a pasted key, refuses it with a hint and a Clear button; a tier whose value was
+  dropped is marked "bad key variable", its form offers the preset's variable and Save fixes the file.
+
+## ADR 0058 — graph algorithms (2026-12-14)
+
+- `kk/core/graph.hpp`: `Digraph`, strong components, transitive edges on the condensation (every reachability
+  kept), immediate dominators (Cooper–Harvey–Kennedy), articulation points and bridges, PageRank.
+- `kk/core/partition.hpp`: TurboMQ, MoJo (optimal algorithm), MoJoFM, adjusted Rand index; MoJo and the
+  MoJoFM normalizer are checked against an exhaustive search over every partition of up to 6 items.
+- `karkas hsgm structure`: transitive links, dominators from the entry block, cut points, rank; one line in
+  the `karkas hsgm` summary. On Karkas itself: 6 of 17 drawn links are transitive (apps.gui → libs.code via
+  libs.agents, ...), no articulation point, libs.core and libs.index rank first.
+- GUI: toggle "fewer links" (schema toolbar, View menu) hides the transitive links of the current view.
+- `kk_locate`: equally scored blocks are ordered by rank (wavkit "frames": shared.types first).
+- Pending the user's approval: C-0001 adds `fn structure(Input) -> Structure` to the card of libs.hsgm.
+
+## ADR 0059 — pins (2026-12-14)
+
+- `kk/core/pins.hpp`: `pins.ksl` next to a block's card (or `project.ksl`), `@pin P<n>` with by, since, nested,
+  until, text; limits 5 pins and 400 characters; checks E11, W10, W11 in `karkas check`.
+- Agents: the stable context ends with the pins of the block an agent works on plus the nested pins above it;
+  a closed ticket removes the pins kept `until` it ("note unpinned <ref>" in its result).
+- MCP: pins in `kk_view`, `kk_brief`, `kk_review`, `kk_locate`; read-only `kk_pins`.
+- `karkas gen guide` and every pin change write a `karkas:pins` section into `AGENTS.md` / `CLAUDE.md` in the
+  block's folder; `karkas pin add|list|edit|rm`; GUI: pin marks on blocks, a "Pinned" section in the inspector
+  (block and project).
+
+## ADR 0060 — clustering of imports (2026-12-14)
+
+- `kk/core/cluster.hpp`: deterministic Leiden (local moving, refinement, aggregation) with connected
+  communities and `modularity()`; tests on cliques, rings of triangles and random graphs.
+- `karkas import` cuts a folder of 12+ modules or 3000+ lines into sub-groups (includes 1, calls 2, shared
+  first name word 0.5); `--no-cluster` keeps folders whole; the plan lists what it cut.
+- `karkas hsgm cluster <group>`: the same cut for an existing group as an edit script for `karkas edit batch`
+  (on Karkas itself `libs` splits into the agents side and the index side).
+
+## ADR 0061 — karkas adapt (2026-12-15)
+
+- `Engine::adapt` / `adapt_estimate`, `AdaptToolHost` (agent mode: view, read-only read_file; direct mode:
+  only `submit_adaptation`), prompt `templates/prompts/adapt.txt`.
+- `karkas adapt [group|all] [--direct] [--apply] [--dry-run]`: estimate first; edits of a group's own children
+  kept (the rest named as dropped), scripts in `.karkas/adapt/` for `karkas edit batch` or applied at once,
+  guarantees proposed as a `C-NNNN`.
+
+## ADR 0062 — Karkas Hub client and the Karkas AI provider (2026-12-15)
+
+- `kk/llm/hub.hpp`: device-code login, credentials (0600, never in a project; `KARKAS_TOKEN`), account,
+  `HubProvider` for `provider = "karkas_ai"` (turns of schema roles to `/v1/ai/turn`, retries on 429/5xx,
+  errors that say what to do), `[hub] url`; health state `HubLogin`; Karkas AI runs cost 0 in `karkas cost`.
+- `karkas login|logout|account`; GUI card in Settings -> AI; `docs/hub-protocol.md`.
+- Tests with an in-memory Hub: login (pending, then token, file 0600), a turn and its tool calls, retry on
+  429, error texts, health.
+
+## ADR 0063 — the graph of tickets (2026-12-15)
+
+- Ticket lines `needs` and `parent`; `TicketStore::set_links` (existing tickets, no cycle); a ticket waiting for
+  open needs is refused by `ticket run` unless `--force`.
+- `core::ticket_graph`: ready, batches without shared blocks, waiting, cycles, longest chain.
+- `karkas ticket add|link|ready`, MCP `kk_ready`.
+
+## ADR 0062 update — Karkas AI not available yet; thinking blocks, keep-alive, refresh (2026-12-15)
+
+- Without a Hub address Karkas AI is "not available yet" (GUI card with the switch off, CLI, health); the
+  schema roles stay with the user's AI; a test Hub through `karkas login --hub <url>`.
+- Hub turns keep opaque blocks (thinking) verbatim both ways; leading keep-alive spaces and a late error in a
+  200 body are handled (retried like their status); a 401 refreshes the saved login once.
+
+## ADR 0064 — remarks and requests (2026-12-15)
+
+- `kk/core/remarks.hpp`: remarks (R-NNNN) and requests (Q-NNNN) as KSL records with threads; remark → pin or
+  ticket; E12/W12 in `karkas check`.
+- `kk/agents/requests.hpp`: accepting a request makes a ticket (behaviour) or a change (contract); accepted
+  requests become done when their ticket closes and change is approved.
+- `karkas remark …`, `karkas request …`; GUI marks and an inspector section; never in an agent's context.
+
+## ADR 0065 — team mode through git (2026-12-15)
+
+- `kk/core/team.hpp`: team.ksl (E13), boundary of a subtree (exported / foreign / context, hash), projection
+  (write, frozen, read), workspace manifest; checks in a workspace limited to the member's blocks.
+- `kk/code/team.hpp`: export / update a workspace (own git repository, tag karkas-base), submit a bundle,
+  verify (paths, frozen files, boundary, checks in a scratch worktree, keys), accept into `integration`
+  through a temporary index.
+- `karkas team …`; test of the whole round trip with git on wavkit.
+- Delegated tickets: the descent stops at a member's block with status `delegated` and a `delegate` trail
+  line; the ticket travels with the workspace and the member's answers (ticket, remarks, requests) come back
+  in the bundle. GUI: the member's initial on assigned blocks and a line in the inspector.
+
+## ADR 0066 — team projects on Karkas Hub, the client (2026-12-15)
+
+- `karkas hub publish|invite|join|members|assign|unassign|open|submissions|projects` and the git credential
+  helper `karkas hub git-credential`; `llm::hub_api`; PUT/DELETE in the curl transport.
+- Tested against the Hub (closed repository): the whole scenario with two people, git through the helper.
+
+## ADR 0067 — tree-sitter grammars for TypeScript, Rust and Java (2026-12-15)
+
+- Three grammars pinned by hash (`kk_ts_more`), our own tag queries, `code::analyze_tags` → `FileFacts`;
+  the analyzer prefers them for .ts/.tsx/.rs/.java, the lexical analysis stays the fallback.
+
+## ADR 0063 update — ready tickets side by side; GUI (2026-12-15)
+
+- `karkas ticket run-ready [--parallel N]`: batches of ready tickets without shared blocks run at the same
+  time in processes of their own; the tickets they unblock follow (test: two together, the dependent one
+  after).
+- GUI: "waits for T-…" in the ticket list, "Run ready (n)", and in the Run menu: run the ready tickets,
+  adapt an imported schema (estimate first); the chat runs adapt, pin, remark, request, team and hub.
+- GUI team mode: TEAM section of the project (start a team, members, add a member), assign / take back on a
+  block, "What <member> gets" (boundary, written, frozen and read files); Run menu: publish to Karkas Hub,
+  my Hub projects (with a Hub address only).
+
+## ADR 0068 — pinned tools (2026-12-15)
+
+- `tool` line in pins, `karkas pin add --tool`; workers of the block get `run_tool` for exactly those
+  commands (clean environment, 2 minutes, 64 KiB); W13 for a tool that cannot run.
+
+## ADR 0069 — nested delegation (2026-12-15)
+
+- A member gives part of their blocks on from their workspace (team.ksl of the workspace, only their own
+  blocks); verification there counts their blocks only; the work climbs back level by level; a member's
+  team.ksl never reaches the organizer (test: organizer → alice → bob and back).
+
+## ADR 0070 — karkas gen ci (2026-12-15)
+
+- `.github/workflows/karkas.yml`: the karkas release checked by hash; pull requests get `karkas check --base`
+  as a comment and in the summary, failing on new errors only; pushes to main get `karkas check`.
+
+## ADR 0071 — the look of karkas-gui (in progress, 2026-12-15)
+
+- Done: a quiet blue-grey palette held by tests (`theme_colors.hpp`, `palette_test.cpp`), Inter and JetBrains
+  Mono in the binary, outline icons, the new logo, motion (`anim.hpp`: hover, sections, the chosen block, popups
+  and dialogs; Settings → "Smooth animations"), a dot grid and neutral cards on the schema.
+- Done later: the menus and the search, one title row per panel, the tree and the inspector, the chat as
+  a conversation, the start page, the reference in the binary, the settings in rows, panels that never cover each
+  other.
+- Then: seven palettes to choose from, the first grey one among them (`theme::kPalettes`, `palette` in gui.json);
+  icon tabs of the bottom panel stay icons; names never run into their numbers (`ui::name_value`).
+- Then: a light variant of every palette and its switch, a moon and a sun (`light` in gui.json, `theme::kLift`).
+- Then: windows are resized by any corner, docked panels where their borders meet (`corners.hpp`, `corners_test.cpp`).
+- Then: import of code is a button of the New project dialog; keys are chosen in Settings → Keys and named nowhere
+  else (`keys.hpp`, `keys_test.cpp`, `keys` in gui.json).
+- Then: the demo video, the GIF and the pictures of the README are taken again in the new look (`docs/media`);
+  `--record` records the start page too.
+
+## Versions are called alpha (2026-12-16)
+
+- The GitHub releases and the README say "alpha version"; tags, files and the Latest mark stay, because the
+  GitHub Action, `karkas gen ci` and the download links use them.
+
+## ADR 0072 — several selected blocks, agents by name (2026-12-15)
+
+- `scope a.b, c` in tickets; `--block` repeatable; changes of cards outside the scope are refused; every agent sees
+  the scope. One block starts at that block, several start at the orchestrator with the blocks and their links.
+- GUI: Ctrl+Shift+click selects blocks of any level (schema and tree), lit with the links between them until Esc;
+  the chat's scope is the selection; `/worker`, `/tester`, `/architect` with a list after "/".
+- `agent worker|tester|architect` in tickets; `--agent`; MCP `agent`. The orchestrator picks the block, the named
+  agent takes the request there.
+
+## ADR 0073 — files open in Karkas (2026-12-16)
+
+- Fixed: a code file opened in a browser and a card in a word processor (`xdg-open` by file type). Files, cards and
+  places of problems open as tabs; one button of the tab starts a text editor found by `core::editor_command`
+  (`editor_test.cpp`), never the desktop's choice.
+
+## ADR 0074 — built and tested on Windows itself (2026-12-16)
+
+- Presets `windows-native` and `package-windows-native` (MSYS2 UCRT64 GCC), LF everywhere (`.gitattributes`), ASCII
+  names of test cases, a UTF-8 manifest for the test programs, `karkas-gui --scale`.
+- Fixed on the way: the ticket's test files and the paths of `compile_commands.json` did not reach their programs on
+  Windows. Open: T-0004 (quotes in a command for cmd.exe), T-0005 (a pin's tool outside the project).
+- Verified with the Windows tools under wine only: 641 of 646 tests pass. The other five need git
+  (3) or python3 (1), which wine did not have, or are about speed (1). A real Windows has not been tried yet.
+
+## ADR 0075 — the MCP client starts by itself (2026-12-16)
+
+- `[agents] launch` is "auto" when no file says otherwise: Claude Code, when installed, takes the waiting turns; "off"
+  turns it off. A `kk_task` of an MCP client stays with that client (T-0003).
+- Where nothing starts by itself, a button over the chat or the words `serve the karkas agents` start it once; the
+  words go out while the waiting command runs (they could not: the chat was busy with that very command).
+
+## ADR 0076 — the clients of the project start by themselves (2026-12-17)
+
+- Settings → MCP: "Start the client by itself" is a switch. In "auto" `llm::launch_clients` names the headless clients
+  connected to the project (Antigravity `agy -p`, Codex, Gemini CLI, Qwen Code, OpenCode), else Claude Code; each turn
+  goes to its own client. The chat's yes (`serve the karkas agents`, `/serve`, the button) starts any of them.
+- Sessions start outside the project with a karkas server `--only-agent --client <id>` of their own (per-client config
+  in the folder, `-c` for Codex); clients other than Claude Code are told to use only the two tools. An API tier's
+  model goes only to its vendor's client. A failed session is a warning with its stderr's last line.
+- Tests look for clients in their own home (`EngineOptions::discover`, `Chat::set_discover`). Not tried with real
+  Codex, Gemini CLI or Qwen Code; Antigravity's flags were checked against `agy --help` and its log.
+- A session's PWD is its own folder (OpenCode took its project from karkas-gui's PWD and served another project's
+  karkas: "Thinking..." for ever). `kk_agent_next` says at once that a run is not of this project; the run view says
+  "Waits for <client> (<time>)" while no client took the turn.
+- Disconnect: the menu of a connected MCP client in Settings → Connections, `karkas ai disconnect <client>`
+  (`llm::disconnect_mcp_client`): the client's karkas entry, its tier and the pins that named it go. Later the same
+  day: a connected AI shows Disconnect in place of "Connected", for keys and local servers too
+  (`llm::disconnect_api`, `karkas ai disconnect <provider>`); the dashes of the sketch's lines and borders have a fixed
+  length (`dash_runs`), they stretched with the distance between the blocks.
+- write_card refuses a card's own errors (E02, E07, E08) and names the lines its kind takes: Test_game's design ended
+  with an entry holding fn and inv and a shared block with est, and those 6 errors blocked every ticket. A ticket
+  blocked by schema errors names them (up to 10), and the chat keeps the lines of a command's error in the error.
+
+## ADR 0077, 0078 — the terminal, design mode, dialogs (2026-12-17)
+
+- The bottom panel has a tab Terminal (ADR 0077): the user's shell in the project's folder through a PTY of our own
+  (`apps/gui/pty.cpp`: posix_openpt; ConPTY on Windows, compiled with MinGW, not run on Windows), its screen kept by
+  libvterm 0.3.3 (new dependency: the system's, else the pinned tarball). Colors (16, 256, 24-bit), full-screen programs,
+  mouse reports, bracketed paste, scrollback of 5000 lines, selection, copy and paste; box drawing and block elements
+  are drawn into the cells. While it has the keyboard only Ctrl+Shift chords and Ctrl+` stay commands. One I/O thread
+  per terminal; the GUI thread feeds at most 256 KiB a frame. Tried in the window: zsh, bash, vim (edit and save),
+  top, Ctrl+C, Ctrl+L. Not done: several terminals, CJK glyphs (the font has none).
+- Design mode (ADR 0078): "+", Add block, a dragged link, Delete and Undo work on the sketch while the mode is on; the
+  real schema's edits wait until it is left. Blocks of the sketch have functions and ports (the dialog, "Add function or
+  port...", rows with points on the canvas, links to them); `check_sketch` counts them and the architect keeps or
+  explains each. "Add block..." of the canvas menu in the mode crashed (ImGui assertion), fixed; a new sketch block goes
+  where it covers no other block.
+- Dialogs are sized to the window (`fit_dialog`, `ui::dialog_size`): the preview of a change (42 x 30 em) did not fit a
+  1024 x 600 window at scale 1.5 and held the whole window with its buttons outside it. They can be resized, come back
+  onto the window, and the preview of a form has Back, which opens the form filled as it was (an empty purpose no longer
+  loses what was typed). Enter in any field of the new block's form opens the preview.
+
+## Beta 0.3.0-beta.1 (pre-release, 2026-12-17)
+
+- Version 0.3.0 with the pre-release label `-beta.1`; nightly merged into main first (the same tree the packages
+  were built from).
+- Packages for Linux and Windows rebuilt (libvterm from the pinned tarball, static: `KARKAS_SYSTEM_DEPS=OFF`) and
+  checked as before: Linux needs libcurl, libsqlite3 and glibc 2.38+ (the GUI also libGLX and libOpenGL), C++ runtime
+  static; `karkas check` and `hsgm` of the packaged CLI on a wavkit copy; Windows `--version` and `hsgm` under wine.
+- Pre-release v0.3.0-beta.1 on GitHub ("early alpha"); v0.2.1 stays the latest release.

@@ -101,7 +101,11 @@ bool CurlTransport::append_body_chunk(std::string& dst, std::string_view chunk, 
   return true;
 }
 
-kk::Result<HttpResponse> CurlTransport::post(const HttpRequest& req) {
+kk::Result<HttpResponse> CurlTransport::post(const HttpRequest& req) { return perform(req, true); }
+
+kk::Result<HttpResponse> CurlTransport::get(const HttpRequest& req) { return perform(req, false); }
+
+kk::Result<HttpResponse> CurlTransport::perform(const HttpRequest& req, bool is_post) {
   if (core::cancelled()) return kk::fail("cancelled", "stopped by the user");
   CURL* h = nullptr;
   {
@@ -136,12 +140,22 @@ kk::Result<HttpResponse> CurlTransport::post(const HttpRequest& req) {
   curl_slist* headers = nullptr;
   for (const auto& [k, v] : req.headers) headers = curl_slist_append(headers, (k + ": " + v).c_str());
   curl_easy_setopt(h, CURLOPT_URL, req.url.c_str());
-  curl_easy_setopt(h, CURLOPT_POST, 1L);
-  curl_easy_setopt(h, CURLOPT_POSTFIELDS, req.body.c_str());
-  curl_easy_setopt(h, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(req.body.size()));
-  curl_easy_setopt(h, CURLOPT_HTTPHEADER, headers);
-  curl_easy_setopt(h, CURLOPT_TIMEOUT, static_cast<long>(req.timeout_s));
-  curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT, 30L);
+  if (is_post) {
+    curl_easy_setopt(h, CURLOPT_POST, 1L);
+    curl_easy_setopt(h, CURLOPT_POSTFIELDS, req.body.c_str());
+    curl_easy_setopt(h, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(req.body.size()));
+    if (!req.method.empty()) curl_easy_setopt(h, CURLOPT_CUSTOMREQUEST, req.method.c_str());
+  } else {
+    curl_easy_setopt(h, CURLOPT_HTTPGET, 1L);
+  }
+  if (headers != nullptr) curl_easy_setopt(h, CURLOPT_HTTPHEADER, headers);
+  if (req.timeout_ms > 0) {
+    curl_easy_setopt(h, CURLOPT_TIMEOUT_MS, static_cast<long>(req.timeout_ms));
+    curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(req.timeout_ms));
+  } else {
+    curl_easy_setopt(h, CURLOPT_TIMEOUT, static_cast<long>(req.timeout_s));
+    curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT, 30L);
+  }
   curl_easy_setopt(h, CURLOPT_TCP_KEEPALIVE, 1L);
   curl_easy_setopt(h, CURLOPT_NOSIGNAL, 1L);
   if (req.max_response_bytes > 0) {
@@ -192,6 +206,8 @@ kk::Result<HttpResponse> RecordingTransport::post(const HttpRequest& req) {
   (void)core::append_file(cassette_, entry.dump() + "\n");
   return r;
 }
+
+kk::Result<HttpResponse> RecordingTransport::get(const HttpRequest& req) { return inner_.get(req); }
 
 ReplayTransport::ReplayTransport(std::filesystem::path cassette, bool strict) : strict_(strict) {
   auto text = core::read_file(cassette);
@@ -246,11 +262,14 @@ kk::Result<HttpResponse> ReplayTransport::post(const HttpRequest& req) {
   return e.response;
 }
 
+kk::Result<HttpResponse> ReplayTransport::get(const HttpRequest& req) { return post(req); }
+
 std::unique_ptr<IHttpTransport> make_transport_from_env() {
   struct Owning final : IHttpTransport {
     std::unique_ptr<IHttpTransport> inner;
     std::unique_ptr<IHttpTransport> outer;
     kk::Result<HttpResponse> post(const HttpRequest& r) override { return outer ? outer->post(r) : inner->post(r); }
+    kk::Result<HttpResponse> get(const HttpRequest& r) override { return outer ? outer->get(r) : inner->get(r); }
   };
   auto t = std::make_unique<Owning>();
   if (const char* replay = std::getenv("KARKAS_LLM_REPLAY"); replay != nullptr && *replay != '\0') {

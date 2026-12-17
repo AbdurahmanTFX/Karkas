@@ -1,56 +1,59 @@
 #pragma once
-// "Open project" window of karkas-gui: a small folder browser. Folders that hold a
-// project.ksl are marked; recent projects are listed on top.
+// The dialogs of karkas-gui that choose a folder (docs/adr/0071): open one (a project, or a folder that becomes
+// one), create a project in a new folder or of code there is already. A small folder browser of its own:
+// nothing of the desktop is needed.
 #include <filesystem>
+#include <future>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "kk/core/error.hpp"
+
 namespace kk::gui {
 
-enum class PickerMode { Open, Create };
-// The workspace the picker serves (ADR 0038): its recent projects, the kind a new project gets.
-enum class PickerKind { Any, Code, Notes };
+enum class PickerMode { Open, Create, Import };  // Import: a choice of Create, blocks of the code in a folder
+// The workspace the picker serves (ADR 0038): the kind a new project gets.
+enum class PickerKind { Code, Notes };
 
 class ProjectPicker {
  public:
-  ProjectPicker(const std::filesystem::path& start, std::vector<std::string> recent, PickerMode mode = PickerMode::Open,
-                PickerKind kind = PickerKind::Any);
-  // Draws the window; returns the chosen project root once. `open` is cleared on Cancel.
-  // `welcome`: no project is open yet (karkas-gui started outside a project).
-  std::optional<std::filesystem::path> draw(bool* open, bool welcome);
+  ProjectPicker(const std::filesystem::path& start, PickerMode mode, PickerKind kind);
+  // Draws the dialog over the window; returns the chosen project root once. `open` is cleared when it is closed.
+  std::optional<std::filesystem::path> draw(bool* open);
+  [[nodiscard]] bool busy() const { return making_.valid(); }
 
  private:
   struct Entry {
     std::string name;
     bool project = false;
   };
+  // What a folder without a project holds; looked at on another thread (a home folder is big).
+  struct Look {
+    std::filesystem::path dir;
+    std::mutex mu;
+    bool done = false, code = false, notes = false;
+  };
   void go(const std::filesystem::path& dir);
-  void draw_browser(float footer, std::optional<std::filesystem::path>* chosen);
-  // "Create": a new folder here, or Karkas in an existing folder (optionally importing its code).
-  std::optional<std::filesystem::path> draw_create(bool* open, bool welcome);
-  std::filesystem::path create_target() const;
+  void browser(float footer, std::optional<std::filesystem::path>* opened);
+  void look_at(const std::filesystem::path& dir);
+  void create(const std::filesystem::path& target, bool notes, bool import_code);
 
   std::filesystem::path dir_;
   std::vector<Entry> entries_;
   int selected_ = -1;
   bool show_hidden_ = false;
   bool here_is_project_ = false;
-  char path_buf_[1024] = {};
-  std::vector<std::string> recent_;
-  std::string error_;
-  PickerMode mode_ = PickerMode::Open;
-  bool switch_tab_ = true;     // select the tab of mode_ on the next frame
-  bool in_new_folder_ = true;  // create: a new folder vs an existing one
-  bool import_code_ = true;    // create in a folder with code: propose `karkas import`
-  bool target_has_code_ = false;
-  bool target_has_notes_ = false;
-  PickerKind kind_ = PickerKind::Any;
-  bool create_notes_ = false;  // the new project is a notes project
-  std::filesystem::path code_checked_;  // folder target_has_code_ is about
-  char name_buf_[128] = {};
-  char idea_buf_[256] = {};
-  std::string create_error_;
+  std::string path_, name_, error_;
+  PickerMode mode_;
+  PickerKind kind_;
+  bool appeared_ = false;
+  bool focus_name_ = true;
+  std::shared_ptr<Look> look_;
+  // The project being made, on another thread: reading the code of a big one takes a while.
+  std::future<kk::Result<std::filesystem::path>> making_;
 };
 
 }  // namespace kk::gui

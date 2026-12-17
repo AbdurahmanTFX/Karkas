@@ -1,7 +1,8 @@
 // karkas-gui (14): Dear ImGui (docking) + GLFW + OpenGL 3.3 + imgui-node-editor.
 //   karkas-gui [--project <dir>] [--scope <block>] [--select <block>] [--all-levels]
 //              [--lang en|ru] [--block-scale F] [--settings] [--chat] [--script "..."] [--drag x1,y1,x2,y2]
-//              [--frames N --screenshot out.png] [--size WxH]   (headless checks)
+//              [--frames N --screenshot out.png] [--size WxH] [--scale F]   (headless checks; --scale: the display's
+//                scale, so the picture is the same on every screen)
 //              [--show] [--max-seconds S] [--record out.rgb|-]   (a demo: the window shown, the scripted
 //                pointer drawn; --record writes every frame of the script as raw RGB, the clock of the
 //                interface going 1/25 s per frame, for ffmpeg -f rawvideo -r 25)
@@ -25,13 +26,16 @@
 #include <string>
 #include <vector>
 
+#include "anim.hpp"
+#include "corners.hpp"
 #include "drop.hpp"
 #include "image_decode.hpp"
 #include "cursors.hpp"
+#include "keys.hpp"
 #include "kk/core/config.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
-#include "picker.hpp"
+#include "start_page.hpp"
 #include "theme.hpp"
 #include "png.hpp"
 #include "script.hpp"
@@ -52,17 +56,19 @@ void usage() {
                "                  [--lang en|ru] [--block-scale F] [--settings] [--chat] [--script \"...\"]\n"
                "                  [--drag x1,y1,x2,y2] [--layout file.ini] [--prototype]\n"
                "                  [--frames N] [--screenshot out.png] [--size WxH] [--show] [--max-seconds S]\n"
-               "                  [--record out.rgb|-]\n"
+               "                  [--record out.rgb|-] [--scale F]\n"
                "                  [--version]\n";
 }
 
 void render(GLFWwindow* window) {
   ImGui::Render();
+  kk::gui::anim::windows();
   int w = 0;
   int h = 0;
   glfwGetFramebufferSize(window, &w, &h);
   glViewport(0, 0, w, h);
-  glClearColor(0.10f, 0.11f, 0.13f, 1.0f);
+  const ImVec4 bg = kk::gui::theme::col(kk::gui::theme::kEditorBg);
+  glClearColor(bg.x, bg.y, bg.z, 1.0f);
   glClear(GL_COLOR_BUFFER_BIT);
   ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 }
@@ -111,6 +117,7 @@ int main(int argc, char** argv) {
   int frames = 0;
   bool show = false;     // the check's window shown, the scripted pointer drawn (a recorded demo)
   int max_seconds = 30;  // a check ends after this at the latest
+  float forced_scale = 0;  // a check's own display scale, so its picture is the same on every screen (ADR 0074)
   std::string record;    // raw RGB frames of the script: a file, or "-" for stdout (a recorded demo)
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
@@ -131,6 +138,7 @@ int main(int argc, char** argv) {
     else if (a == "--screenshot") screenshot = next();
     else if (a == "--show") show = true;
     else if (a == "--record") record = next();
+    else if (a == "--scale") forced_scale = std::clamp(std::strtof(next().c_str(), nullptr), 0.0f, 4.0f);
     else if (a == "--max-seconds") max_seconds = std::max(1, std::atoi(next().c_str()));
     else if (a == "--size") {  // the window's size at the start (a narrow window in a headless check)
       auto v = next();
@@ -204,7 +212,7 @@ int main(int argc, char** argv) {
   float xs = 1.0f;
   float ys = 1.0f;
   glfwGetWindowContentScale(window, &xs, &ys);
-  float scale = std::max(1.0f, xs);
+  float scale = std::max(1.0f, forced_scale > 0 ? forced_scale : xs);
   // IDE look (theme.hpp): dark theme, UI/heading/monospace fonts with Cyrillic, icon glyphs.
   kk::gui::theme::apply(scale);
   kk::gui::theme::load_fonts(scale, font_cfg);
@@ -215,6 +223,8 @@ int main(int argc, char** argv) {
   if (!lang.empty()) settings.lang = kk::gui::lang_from_code(lang);
   if (block_scale > 0) settings.block_scale = std::clamp(block_scale, kk::gui::kMinBlockScale, kk::gui::kMaxBlockScale);
   kk::gui::set_lang(settings.lang);
+  kk::gui::theme::use(settings.palette, settings.light, false);
+  kk::gui::keys::load(settings.keys);
   io.FontGlobalScale = settings.ui_scale;
   // Narrower than this the panels have no room even for their tool bars' icons (ADR 0043).
   {
@@ -271,7 +281,9 @@ int main(int argc, char** argv) {
     make(ImGuiMouseCursor_Hand, {"pointer", "hand2", "pointing_hand", "hand1", "hand"}, GLFW_POINTING_HAND_CURSOR);
     make(ImGuiMouseCursor_Wait, {"wait", "watch"}, 0);
     make(ImGuiMouseCursor_Progress, {"progress", "left_ptr_watch", "half-busy"}, 0);
-    make(ImGuiMouseCursor_NotAllowed, {"not-allowed", "crossed_circle", "forbidden", "no-drop"}, GLFW_NOT_ALLOWED_CURSOR);
+    // Over a button that is off: the arrow with a small sign at its side. The theme's "not-allowed" is a disc with
+    // its middle at the mouse: it covers the whole icon of a tool, and the arrow is gone.
+    make(ImGuiMouseCursor_NotAllowed, {"no-drop", "not-allowed", "crossed_circle", "forbidden"}, GLFW_NOT_ALLOWED_CURSOR);
     // The theme's cursors replace the backend's (which would set its own every frame).
     if (cursors.any) io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
   }
@@ -294,16 +306,21 @@ int main(int argc, char** argv) {
     cursors.windows = windows;
   };
 
-  // Redraw on events only (14.8): near 0% CPU while idle; ~20 fps while agents work
-  // (pulsing blocks). One extra frame after every event lets ImGui settle hovers/popups.
+  // Redraw on events only (14.8): near 0% CPU while idle; ~30 fps while agents work (pulsing blocks), the
+  // display's rate while something moves (anim.hpp, ADR 0071). One extra frame after every event lets ImGui settle hovers/popups.
   int settle = 3;
   std::FILE* rec = nullptr;
   if (!record.empty()) rec = record == "-" ? stdout : std::fopen(record.c_str(), "wb");
   auto wait = [&](bool animate) {
     if (rec != nullptr) {
       glfwPollEvents();  // frame by frame, as fast as they are drawn: the clock is the frame count
-    } else if (frames > 0 || animate) {
+    } else if (frames > 0) {
       glfwWaitEventsTimeout(0.05);
+    } else if (kk::gui::anim::running()) {
+      glfwWaitEventsTimeout(0.004);  // something moves: the next frame at the display's rate (vsync)
+      settle = 2;
+    } else if (animate) {
+      glfwWaitEventsTimeout(0.033);
     } else if (settle > 0) {
       --settle;
       glfwPollEvents();
@@ -313,23 +330,71 @@ int main(int argc, char** argv) {
     }
   };
 
+  // A recorded demo: the scripted mouse has no cursor of the system, so an arrow where it is.
+  auto draw_pointer = [&] {
+    if ((!show && rec == nullptr) || frames <= 0) return;
+    const ImVec2 m = io.MousePos;
+    if (m.x <= -1e5f) return;
+    auto* fg = ImGui::GetForegroundDrawList(ImGui::GetMainViewport());
+    const float s = 1.4f;
+    ImVec2 pts[7] = {{m.x, m.y},
+                     {m.x, m.y + 17 * s},
+                     {m.x + 4.2f * s, m.y + 13 * s},
+                     {m.x + 7.2f * s, m.y + 19.5f * s},
+                     {m.x + 9.6f * s, m.y + 18.4f * s},
+                     {m.x + 6.8f * s, m.y + 12.2f * s},
+                     {m.x + 12 * s, m.y + 12 * s}};
+    fg->AddConcavePolyFilled(pts, 7, IM_COL32(255, 255, 255, 255));
+    fg->AddPolyline(pts, 7, IM_COL32(20, 20, 20, 255), ImDrawFlags_Closed, 1.5f);
+    if (ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
+      fg->AddCircle(m, 14, IM_COL32(120, 170, 255, 220), 0, 3.0f);
+    }
+  };
+  // ... and every frame as raw RGB, from the top row down.
+  auto record_frame = [&] {
+    if (rec == nullptr || frames <= 0) return;
+    int fw = 0;
+    int fh = 0;
+    glfwGetFramebufferSize(window, &fw, &fh);
+    std::vector<std::uint8_t> px(static_cast<std::size_t>(fw) * static_cast<std::size_t>(fh) * 3);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, fw, fh, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+    const auto row = static_cast<std::size_t>(fw) * 3;
+    for (int y = fh - 1; y >= 0; --y) std::fwrite(px.data() + static_cast<std::size_t>(y) * row, 1, row, rec);
+  };
+
   bool quit = false;
   bool first_project = true;  // command-line --scope/--select/... apply to the first project only
   while (!quit && glfwWindowShouldClose(window) == 0) {
     if (!root) {
-      // No project yet: the window is the "Open project" picker.
-      kk::gui::ProjectPicker picker(fs::current_path(), settings.recent);
+      // No project yet: the start page over the whole window (ADR 0071).
+      glfwSetWindowTitle(window, "Karkas");
+      kk::gui::StartPage start(
+          settings,
+          [&] {
+            kk::gui::set_lang(settings.lang);
+            io.FontGlobalScale = settings.ui_scale;
+            if (persist) kk::gui::save_settings(settings);
+          },
+          [] { glfwPostEmptyEvent(); });
       int picker_frames = 0;
       while (!root && glfwWindowShouldClose(window) == 0) {
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
+        if (rec != nullptr) io.DeltaTime = 1.0f / 25.0f;
         kk::gui::viewports::before_new_frame();
-        if (frames > 0 && picker_frames >= frames) script->step(io);
+        const bool playing = frames > 0 && picker_frames >= frames;
+        if (playing) script->step(io);
         ImGui::NewFrame();
+        kk::gui::anim::begin_frame(settings.animations);
+        kk::gui::theme::begin_frame();
         kk::gui::viewports::keep_floating_inside();
-        bool open = true;
-        if (auto chosen = picker.draw(&open, true)) root = *chosen;
+        kk::gui::corners::begin_frame(!kk::gui::viewports::enabled() || kk::gui::viewports::virtual_positions());
+        if (auto chosen = start.draw()) root = *chosen;
+        draw_pointer();
+        kk::gui::keys::end_frame();
         render(window);
+        if (playing) record_frame();
         kk::gui::viewports::render_other_windows(window);
         apply_cursor();
         // Headless check of the welcome screen: capture once the script is done.
@@ -339,7 +404,7 @@ int main(int argc, char** argv) {
           break;
         }
         glfwSwapBuffers(window);
-        wait(false);
+        wait(start.busy());
       }
       continue;
     }
@@ -357,6 +422,11 @@ int main(int argc, char** argv) {
     {
       kk::gui::Worker worker(*root, *cfg, [] { glfwPostEmptyEvent(); });
       kk::gui::Ui ui(worker, settings, persist, [] { glfwPostEmptyEvent(); });
+      if (std::exchange(settings.layout, kk::gui::kLayoutVersion) < kk::gui::kLayoutVersion && layout_file.empty()) {
+        settings.side_frac = std::max(settings.side_frac, 0.17f);
+        ui.reset_layout();
+        if (persist) kk::gui::save_settings(settings);
+      }
       ui.set_project_root(*root);
       if (first_project) {
         if (open_settings) ui.open_settings();
@@ -388,45 +458,21 @@ int main(int argc, char** argv) {
         kk::gui::viewports::before_new_frame();
         if (phase == 1) script->step(io);
         ImGui::NewFrame();
+        kk::gui::anim::begin_frame(settings.animations);
+        kk::gui::theme::begin_frame();
         kk::gui::viewports::keep_floating_inside();
+        kk::gui::corners::begin_frame(!kk::gui::viewports::enabled() || kk::gui::viewports::virtual_positions());
         ui.request().char_w = ImGui::CalcTextSize("abcdefghijklmnopqrstuvwxyz").x / 26.0f;
         ui.request().line_h = ImGui::GetTextLineHeightWithSpacing();
         bool animate = ui.draw(model, first);
-        if ((show || rec != nullptr) && frames > 0) {
-          // The scripted mouse has no cursor of the system: an arrow where it is (a recorded demo).
-          ImVec2 m = io.MousePos;
-          if (m.x > -1e5f) {
-            auto* fg = ImGui::GetForegroundDrawList(ImGui::GetMainViewport());
-            const float s = 1.4f;
-            ImVec2 pts[7] = {{m.x, m.y},
-                             {m.x, m.y + 17 * s},
-                             {m.x + 4.2f * s, m.y + 13 * s},
-                             {m.x + 7.2f * s, m.y + 19.5f * s},
-                             {m.x + 9.6f * s, m.y + 18.4f * s},
-                             {m.x + 6.8f * s, m.y + 12.2f * s},
-                             {m.x + 12 * s, m.y + 12 * s}};
-            fg->AddConcavePolyFilled(pts, 7, IM_COL32(255, 255, 255, 255));
-            fg->AddPolyline(pts, 7, IM_COL32(20, 20, 20, 255), ImDrawFlags_Closed, 1.5f);
-            if (ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
-              fg->AddCircle(m, 14, IM_COL32(120, 170, 255, 220), 0, 3.0f);
-            }
-          }
-        }
+        draw_pointer();
         double draw_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         first = false;
         if (ui.quit_requested()) glfwSetWindowShouldClose(window, GLFW_TRUE);
         worker.set_request(ui.request());
+        kk::gui::keys::end_frame();
         render(window);
-        if (rec != nullptr && frames > 0 && (phase == 1 || phase == 2)) {  // the script and the model following it
-          int fw = 0;
-          int fh = 0;
-          glfwGetFramebufferSize(window, &fw, &fh);
-          std::vector<std::uint8_t> px(static_cast<std::size_t>(fw) * static_cast<std::size_t>(fh) * 3);
-          glPixelStorei(GL_PACK_ALIGNMENT, 1);
-          glReadPixels(0, 0, fw, fh, GL_RGB, GL_UNSIGNED_BYTE, px.data());
-          const auto row = static_cast<std::size_t>(fw) * 3;
-          for (int y = fh - 1; y >= 0; --y) std::fwrite(px.data() + static_cast<std::size_t>(y) * row, 1, row, rec);
-        }
+        if (phase == 1 || phase == 2) record_frame();  // the script and the model following it
         kk::gui::viewports::render_other_windows(window);
         apply_cursor();
         save_layout(false);
@@ -491,11 +537,13 @@ int main(int argc, char** argv) {
     }
     if (next_project) {
       root = *next_project;
+      if (root->empty()) root.reset();  // the start page
     } else {
       quit = true;
     }
   }
   if (frames == 0) save_layout(true);  // changes of the last seconds (ImGui saves a few seconds after a change)
+  kk::gui::anim::shutdown();
   ImGui_ImplOpenGL3_Shutdown();
   ImGui_ImplGlfw_Shutdown();
   for (auto* c : cursors.c) {

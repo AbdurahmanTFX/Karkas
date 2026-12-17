@@ -3,6 +3,8 @@
 #include <fstream>
 #include <nlohmann/json.hpp>
 
+#include "kk/llm/mcp_bridge.hpp"
+
 namespace kk::gui {
 
 namespace {
@@ -167,6 +169,13 @@ const FeedRun& JournalFeed::load(const std::string& journal) {
     pos = nl + 1;
   }
   return e.run;
+}
+
+const llm::McpTurn* waiting_turn(const std::vector<llm::McpTurn>& waiting, std::string_view journal) {
+  for (const auto& t : waiting) {
+    if (t.run == journal && !t.taken) return &t;
+  }
+  return nullptr;
 }
 
 }  // namespace kk::gui

@@ -16,17 +16,18 @@ namespace md = core::md;
 
 namespace {
 
-const ImU32 kDim = IM_COL32(150, 150, 150, 255);
-const ImU32 kHeading = IM_COL32(236, 236, 236, 255);
-const ImU32 kLinkNote = IM_COL32(120, 170, 240, 255);
-const ImU32 kLinkOut = IM_COL32(55, 148, 255, 255);
-const ImU32 kLinkNowhere = IM_COL32(150, 150, 175, 255);
-const ImU32 kCodeFg = IM_COL32(206, 145, 120, 255);
-const ImU32 kCodeBg = IM_COL32(255, 255, 255, 16);
-const ImU32 kBlockBg = IM_COL32(24, 24, 24, 255);
-const ImU32 kBorder = IM_COL32(62, 62, 62, 255);
-const ImU32 kHeaderBg = IM_COL32(40, 40, 42, 255);
-const ImU32 kQuoteBar = IM_COL32(85, 85, 85, 255);
+const ImU32& kDim = theme::kTextMuted;
+const ImU32& kHeading = theme::kText;
+const ImU32& kLinkNote = theme::kAccentSoft;
+const ImU32& kLinkOut = theme::kAccentSoft;
+const ImU32& kLinkNowhere = theme::kTextMuted;
+const ImU32& kCodeFg = theme::kOrange;
+const ImU32& kBlockBg = theme::kEditorBg;
+const ImU32& kBorder = theme::kBorder;
+const ImU32& kHeaderBg = theme::kTitleBg;
+const ImU32& kQuoteBar = theme::kBorderStrong;
+
+ImU32 code_bg() { return theme::with_alpha(theme::kLift, 0.063f); }
 
 int utf8_len(char c) {
   auto u = static_cast<unsigned char>(c);
@@ -96,7 +97,7 @@ void put(View& v, const Look& lk, const md::Run& r, const char* b, const char* e
   float ty = y + (lh - fs) * 0.5f;
   if (lk.link) v.hits.push_back({ImVec2(x, y), ImVec2(x + full, y + lh), &r});
   if (!v.visible(y, y + lh)) return;
-  if (lk.code) v.dl->AddRectFilled(ImVec2(x - 2, ty - 1), ImVec2(x + deco + 2, ty + fs + 1), kCodeBg, 3.0f);
+  if (lk.code) v.dl->AddRectFilled(ImVec2(x - 2, ty - 1), ImVec2(x + deco + 2, ty + fs + 1), code_bg(), 3.0f);
   v.dl->AddText(lk.font, fs, ImVec2(x, ty), lk.color, b, e);
   if (lk.strike) v.dl->AddLine(ImVec2(x, ty + fs * 0.55f), ImVec2(x + deco, ty + fs * 0.55f), lk.color);
   if (lk.link && v.hot == &r) v.dl->AddLine(ImVec2(x, ty + fs + 1), ImVec2(x + full, ty + fs + 1), lk.color);
@@ -147,7 +148,7 @@ Flow flow(View& v, const std::vector<md::Run>& runs, ImFont* base, ImU32 color, 
             if (ready) {
               v.dl->AddImageRounded(im.tex, ImVec2(x0, top), ImVec2(x0 + dw, top + dh), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 3.0f);
             } else {
-              v.dl->AddRectFilled(ImVec2(x0, top), ImVec2(x0 + dw, top + dh), kCodeBg, 3.0f);
+              v.dl->AddRectFilled(ImVec2(x0, top), ImVec2(x0 + dw, top + dh), code_bg(), 3.0f);
               v.dl->AddText(theme::ui_font(), v.size(theme::ui_font()), ImVec2(x0 + 8, top + 6), kDim, "…");
             }
           }
@@ -264,7 +265,7 @@ float table(View& v, const md::Block& b, float x0, float w, float y) {
   for (std::size_t r = 0; r < b.rows.size(); ++r) {
     for (std::size_t c = 0; c < cols && c < b.rows[r].size(); ++c) {
       auto f = flow(v, b.rows[r][c], r == 0 ? head : body, v.text, 0, 1e9f, 0, false, false);
-      nat[c] = std::max(nat[c], f.right);
+      nat[c] = std::max(nat[c], std::ceil(f.right) + 1);  // a pixel more: rounding must not wrap the widest cell
     }
   }
   float total = 0;
@@ -365,7 +366,7 @@ std::optional<MdClick> markdown_view(const char* id, const std::vector<md::Block
     float top = y + gap;
     float x0 = origin.x + static_cast<float>(b.quote) * quote_step + static_cast<float>(b.depth) * em * 1.4f;
     float bw = std::max(em * 4, origin.x + w - x0);
-    ImU32 text = b.quote > 0 ? IM_COL32(180, 180, 180, 255) : v.text;
+    ImU32 text = b.quote > 0 ? theme::kTextMuted : v.text;
     float bottom = top;
     switch (b.kind) {
       case md::Kind::Paragraph: bottom = flow(v, b.runs, body, text, x0, bw, top, false, true).bottom; break;
@@ -400,7 +401,7 @@ std::optional<MdClick> markdown_view(const char* id, const std::vector<md::Block
         bottom = flow(v, b.runs, body, b.task == 1 ? kDim : text, x0 + mw, bw - mw, top, false, true).bottom;
         break;
       }
-      case md::Kind::Code: bottom = code_box(v, b, x0, bw, top, IM_COL32(212, 212, 212, 255)); break;
+      case md::Kind::Code: bottom = code_box(v, b, x0, bw, top, theme::kText); break;
       case md::Kind::Meta: bottom = code_box(v, b, x0, bw, top, kDim); break;
       case md::Kind::Rule:
         if (v.visible(top, top + em)) v.dl->AddLine(ImVec2(x0, top + em * 0.5f), ImVec2(x0 + bw, top + em * 0.5f), kBorder, 1.5f);

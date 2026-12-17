@@ -10,6 +10,27 @@ set_target_properties(kk_ts_cpp PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CO
 target_compile_options(kk_ts_cpp PRIVATE -w -O2)
 target_link_libraries(kk_ts_cpp PUBLIC kk_tree_sitter)
 
+# The grammars of TypeScript, TSX, Rust and Java (docs/adr/0067), one library for the four.
+add_library(kk_ts_more STATIC
+  "${tree_sitter_typescript_SOURCE_DIR}/typescript/src/parser.c"
+  "${tree_sitter_typescript_SOURCE_DIR}/typescript/src/scanner.c"
+  "${tree_sitter_typescript_SOURCE_DIR}/tsx/src/parser.c"
+  "${tree_sitter_typescript_SOURCE_DIR}/tsx/src/scanner.c"
+  "${tree_sitter_rust_SOURCE_DIR}/src/parser.c"
+  "${tree_sitter_rust_SOURCE_DIR}/src/scanner.c"
+  "${tree_sitter_java_SOURCE_DIR}/src/parser.c")
+# Each parser.c includes "tree_sitter/parser.h" from its own src folder: per file include paths.
+foreach(_g typescript/src tsx/src)
+  set_source_files_properties("${tree_sitter_typescript_SOURCE_DIR}/${_g}/parser.c" "${tree_sitter_typescript_SOURCE_DIR}/${_g}/scanner.c"
+    PROPERTIES INCLUDE_DIRECTORIES "${tree_sitter_typescript_SOURCE_DIR}/${_g}")
+endforeach()
+set_source_files_properties("${tree_sitter_rust_SOURCE_DIR}/src/parser.c" "${tree_sitter_rust_SOURCE_DIR}/src/scanner.c"
+  PROPERTIES INCLUDE_DIRECTORIES "${tree_sitter_rust_SOURCE_DIR}/src")
+set_source_files_properties("${tree_sitter_java_SOURCE_DIR}/src/parser.c" PROPERTIES INCLUDE_DIRECTORIES "${tree_sitter_java_SOURCE_DIR}/src")
+set_target_properties(kk_ts_more PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CODE ON)
+target_compile_options(kk_ts_more PRIVATE -w -O2)
+target_link_libraries(kk_ts_more PUBLIC kk_tree_sitter)
+
 if(KARKAS_GUI)
   set(_imgui "${imgui_SOURCE_DIR}")
   add_library(kk_imgui STATIC

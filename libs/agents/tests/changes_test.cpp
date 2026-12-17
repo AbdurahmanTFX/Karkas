@@ -120,7 +120,7 @@ TEST_CASE("changes: karkas import goes through a change and applies cleanly") {
   CHECK(test::read(p / "src/game/player.cpp").find("Player::Update") != std::string::npos);  // code untouched
 }
 
-TEST_CASE("changes: schema first in an imported project — a new block names files it will be written in") {
+TEST_CASE("changes: schema first in an imported project - a new block names files it will be written in") {
   test::FixtureCopy p("wavkit");
   // Like a new module of an imported project: code beside the others, not under blocks/.
   auto c = agents::propose_change(p.path(), "mcp", "hit effects",

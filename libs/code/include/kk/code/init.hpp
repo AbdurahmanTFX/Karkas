@@ -1,9 +1,10 @@
 #pragma once
 // The frame of a new target project (`karkas init`, the GUI "New project"): project.ksl,
-// karkas.toml, cmake/user.cmake, .gitignore, CLAUDE.md (guide), .claude/agents/ (subagents of
-// the model tiers), blocks/, tests/integration/, .karkas/.
+// karkas.toml, cmake/user.cmake, .gitignore, AGENTS.md (cross-client guide), plus CLAUDE.md and
+// .claude/agents/ only when Claude Code is detected (docs/adr/0055), blocks/, tests/integration/, .karkas/.
 // Works in an empty folder and in a folder that already holds code (then `karkas import`).
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -37,10 +38,25 @@ bool has_code(const std::filesystem::path& dir);
 // and package caches do not count (ADR 0051).
 std::vector<std::string> code_languages(const std::filesystem::path& dir);
 
-// Writes the Karkas guide for coding agents into <root>/CLAUDE.md (Claude Code reads it at
-// start): a block between "<!-- karkas:begin -->" and "<!-- karkas:end -->", created, replaced
-// or appended; the rest of the file is kept. Returns "created", "updated" or "unchanged".
-kk::Result<std::string> write_agent_guide(const std::filesystem::path& root);
+// Writes the Karkas guide for coding agents into <root>/<filename> (default: "AGENTS.md", the
+// cross-client standard read by Codex, Cursor, Gemini CLI, Antigravity, etc.; pass "CLAUDE.md"
+// for Claude Code): a block between "<!-- karkas:begin -->" and "<!-- karkas:end -->", created,
+// replaced or appended; the rest of the file is kept. Returns "created", "updated" or "unchanged".
+kk::Result<std::string> write_agent_guide(const std::filesystem::path& root, std::string_view filename = "AGENTS.md");
+
+// The pins of a block for coding agents that read files directly (docs/adr/0059): <block folder>/AGENTS.md,
+// and CLAUDE.md when the project has one at its root, get a section between "<!-- karkas:pins:begin" and
+// "<!-- karkas:pins:end -->" with the block's pins and the nested ones above it; without pins the section
+// goes, and a file left empty is removed. Imported blocks (their code lives elsewhere) are skipped.
+kk::Result<GenResult> write_block_guide(const core::Schema& schema, std::string_view block);
+// The same for every block of the schema.
+kk::Result<GenResult> write_block_guides(const core::Schema& schema);
+
+struct InitOptions {
+  // Whether to also write Claude Code files (CLAUDE.md and .claude/agents/).
+  // nullopt = auto: only when `claude` is found on PATH or those files already exist in the folder.
+  std::optional<bool> write_claude;
+};
 
 // Claude Code subagents of the model tiers (ADR 0013): .claude/agents/karkas-<tier>.md with
 // `model:` from [models.<tier>], one per Anthropic tier, so that an external Claude Code
@@ -61,6 +77,7 @@ kk::Result<std::string> claude_agents_json(const core::Config& cfg);
 // A notes project gets project.ksl (lang notes), blocks/ and .karkas/, and cards for the notes already in
 // the folder (code::import_notes); nothing of a build, no guide or subagents.
 kk::Result<InitResult> init_project(const std::filesystem::path& root, std::string_view idea = "",
-                                    ProjectKind kind = ProjectKind::Auto, std::string_view lang = "");
+                                    ProjectKind kind = ProjectKind::Auto, std::string_view lang = "",
+                                    InitOptions opts = {});
 
 }  // namespace kk::code

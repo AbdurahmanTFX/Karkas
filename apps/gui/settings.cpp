@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include "kk/core/paths.hpp"
+#include "kk/core/text.hpp"
 
 namespace kk::gui {
 
@@ -79,6 +80,19 @@ GuiSettings load_settings() {
     s.show_status = j.value("show_status", true);
     s.square_lines = j.value("square_lines", false);
     s.schema_locked = j.value("schema_locked", false);
+    s.animations = j.value("animations", true);
+    s.palette = j.value("palette", std::string());
+    s.light = j.value("light", false);
+    if (j.contains("keys") && j["keys"].is_object()) {
+      for (const auto& [id, keys] : j["keys"].items()) {
+        if (keys.is_string()) s.keys[id] = keys.get<std::string>();
+      }
+    }
+    if (j.contains("opened_at") && j["opened_at"].is_object()) {
+      for (const auto& [root, at] : j["opened_at"].items()) {
+        if (at.is_number_integer()) s.opened_at[root] = at.get<std::int64_t>();
+      }
+    }
     // 0.08 was the floor of a size read while the layout was being rebuilt: not a user's size.
     auto frac = [&](const char* key, float def, float lo, float hi) {
       float v = j.value(key, def);
@@ -92,11 +106,15 @@ GuiSettings load_settings() {
         if (t.is_string()) s.hidden_tabs.push_back(t.get<std::string>());
       }
     }
-    if (j.contains("os_windows") && j["os_windows"].is_array()) {
-      for (const auto& t : j["os_windows"]) {
-        if (t.is_string()) s.os_windows.push_back(t.get<std::string>());
+    auto words = [&](const char* key, std::vector<std::string>& out) {
+      if (!j.contains(key) || !j[key].is_array()) return;
+      for (const auto& t : j[key]) {
+        if (t.is_string()) out.push_back(t.get<std::string>());
       }
-    }
+    };
+    words("os_windows", s.os_windows);
+    words("floating", s.floating);
+    s.layout = j.value("layout", 0);
     s.last_code = j.value("last_code", std::string());
     s.last_notes = j.value("last_notes", std::string());
     if (j.contains("recent") && j["recent"].is_array()) {
@@ -114,6 +132,8 @@ void add_recent(GuiSettings& s, const std::filesystem::path& root) {
   std::erase(s.recent, r);
   s.recent.insert(s.recent.begin(), r);
   if (s.recent.size() > 16) s.recent.resize(16);
+  s.opened_at[r] = core::unix_now();
+  std::erase_if(s.opened_at, [&](const auto& e) { return std::find(s.recent.begin(), s.recent.end(), e.first) == s.recent.end(); });
   (is_notes_project_dir(root) ? s.last_notes : s.last_code) = r;
 }
 
@@ -150,10 +170,17 @@ bool save_settings(const GuiSettings& s) {
             {"show_status", s.show_status},
             {"square_lines", s.square_lines},
             {"schema_locked", s.schema_locked},
+            {"animations", s.animations},
+            {"palette", s.palette},
+            {"light", s.light},
+            {"keys", s.keys},
+            {"opened_at", s.opened_at},
             {"side_frac", s.side_frac},
             {"inspector_frac", s.inspector_frac},
             {"bottom_frac", s.bottom_frac},
-            {"os_windows", s.os_windows}};
+            {"os_windows", s.os_windows},
+            {"floating", s.floating},
+            {"layout", s.layout}};
   return core::write_file(settings_path(), j.dump(2) + "\n").has_value();
 }
 

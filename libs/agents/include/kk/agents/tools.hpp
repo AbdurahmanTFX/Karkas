@@ -25,9 +25,11 @@ struct SchemaCallbacks {
   // Why a block may not be picked again in this run ("not_here: ..."), empty if it may: a
   // child that already answered is not sent the same ticket twice in one descent.
   std::function<std::string(const std::string& block)> excluded;
-  // The block the human limited the ticket to (docs/adr/0034): dispatch and `next` name it or a
-  // block inside it; "" = the whole project.
-  std::string limit;
+  // The blocks the human limited the ticket to (docs/adr/0034, 0072): dispatch and `next` name one of them
+  // or a block inside one; none = the whole project.
+  std::vector<std::string> limit;
+  // Why the agent the human named for the request cannot take it at a block (docs/adr/0072), empty if it can.
+  std::function<std::string(const std::string& block)> unfit;
   // Full check of a proposed KSL diff (the same as a worker's proposal); empty if it is fine.
   std::function<std::string(const std::string& diff)> check_change;
   // A feature's orchestrator may plan: dispatch / propose_change take `next` (ADR 0026).
@@ -65,12 +67,20 @@ class LeafToolHost final : public IToolHost {
   using ApproveNow = std::function<kk::Result<std::string>(const std::string& reason, const std::string& diff)>;
   void set_approve_now(ApproveNow fn) { approve_now_ = std::move(fn); }
   [[nodiscard]] bool approved_in_run() const { return approved_in_run_; }
+  // Pinned tools (docs/adr/0068): project commands the people responsible for the block let its agents run
+  // (relative paths); run_tool appears only with at least one. `root` is where they run.
+  void set_pinned_tools(std::filesystem::path root, std::vector<std::string> tools) {
+    tool_root_ = std::move(root);
+    pinned_tools_ = std::move(tools);
+  }
   // Feature tickets skip a reflexive build()/test() before the worker's first write (bugs.txt 4).
   void set_prewrite_green(bool v) { prewrite_green_ = v; }
 
  private:
   ApproveNow approve_now_;
   bool approved_in_run_ = false;
+  std::filesystem::path tool_root_;
+  std::vector<std::string> pinned_tools_;
   bool prewrite_green_ = false;
   Sandbox sb_;
   Role role_;
@@ -121,6 +131,29 @@ class AskToolHost final : public IToolHost {
   std::string block_;
   bool leaf_ = false;
   std::optional<Sandbox> sb_;
+};
+
+// karkas adapt (docs/adr/0061): the architect makes an imported group meaningful. Agent mode: view, the
+// block cards and read_file of the code of the blocks inside the group (read-only); direct mode: nothing but the
+// terminal submit_adaptation (the context has what it needs).
+class AdaptToolHost final : public IToolHost {
+ public:
+  AdaptToolHost(index::Index& idx, const core::Schema& schema, std::string group, bool direct);
+  [[nodiscard]] std::vector<Tool> tools() const override;
+  ToolOutcome call(const ToolCall& c) override;
+  [[nodiscard]] std::vector<std::string> reads() const override { return reads_; }
+  [[nodiscard]] const std::string& script() const { return script_; }
+  [[nodiscard]] const std::string& guarantees() const { return guarantees_; }
+  [[nodiscard]] const std::string& report() const { return report_; }
+
+ private:
+  index::Index& idx_;
+  std::filesystem::path root_;
+  std::string group_;  // "" = the top level
+  bool direct_ = false;
+  std::set<std::string> files_;  // project-relative files of the blocks inside the group
+  std::vector<std::string> reads_;
+  std::string script_, guarantees_, report_;
 };
 
 }  // namespace kk::agents

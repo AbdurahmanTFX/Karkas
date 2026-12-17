@@ -1,0 +1,52 @@
+# Karkas checks on GitHub (docs/adr/0070), written by `karkas gen ci`; edit it freely.
+# A pull request: the schema checks of the change against its base, as a comment and in the run summary;
+# it fails on new errors only. A push to the main branch: every check of the project.
+name: karkas
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    env:
+      KARKAS_VERSION: "{{version}}"
+      KARKAS_RELEASES: "https://github.com/AbdurahmanTFX/Karkas/releases/download"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # --base needs the history
+
+      - name: Install karkas
+        run: |
+          pkg="karkas-cli-${KARKAS_VERSION}-linux-x86_64"
+          curl -fsSLO "${KARKAS_RELEASES}/v${KARKAS_VERSION}/${pkg}.tar.gz"
+          curl -fsSLO "${KARKAS_RELEASES}/v${KARKAS_VERSION}/SHA256SUMS.txt"
+          grep " ${pkg}.tar.gz\$" SHA256SUMS.txt | sha256sum -c -
+          tar -xzf "${pkg}.tar.gz"
+          echo "${PWD}/${pkg}/bin" >> "${GITHUB_PATH}"
+
+      - name: Check the project
+        if: github.event_name == 'push'
+        run: karkas check
+
+      - name: Check the change against its base
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          status=0
+          karkas check --base "origin/${BASE}" --format markdown --fail-on new > karkas-check.md || status=$?
+          cat karkas-check.md >> "${GITHUB_STEP_SUMMARY}"
+          # A comment on the pull request (not possible from a fork's read-only token: the summary stays).
+          gh pr comment "${PR}" --body-file karkas-check.md --edit-last 2>/dev/null \
+            || gh pr comment "${PR}" --body-file karkas-check.md || true
+          exit "${status}"

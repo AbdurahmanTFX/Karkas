@@ -1,0 +1,8 @@
+@ticket T-0002
+kind    bug
+origin  agent
+status  open
+symptom Three tests fail in the Windows build under wine: a pinned .sh tool stays W13, the HTTP body limit test, the path of a connected MCP client
+fact    found at libs/core/tests/pins_test.cpp:171
+fact    evidence wine build/windows/libs/core/kk_core_tests.exe: pins_test.cpp:171 CHECK_FALSE(has_w13()); kk_llm_tests.exe: llm_test.cpp:457 and 466 (CurlTransport), llm_test.cpp:606 and 611 (Z:\\... against /home/... paths). On Linux all 648 pass.
+fact    block libs.core

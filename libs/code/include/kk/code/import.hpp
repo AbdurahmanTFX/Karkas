@@ -24,6 +24,12 @@ namespace kk::code {
 struct ImportOptions {
   std::vector<std::string> exclude;  // extra folders to skip, project-relative
   std::size_t max_ports = 24;        // fn ports per block; the rest are named in a note
+  // Clustering (docs/adr/0060): a folder with at least cluster_min_modules modules or cluster_min_lines lines
+  // of code is cut into sub-groups of modules that use each other much (Leiden over includes, calls and
+  // similar names). Everything is still one @change the human approves.
+  bool cluster = true;
+  std::size_t cluster_min_modules = 12;
+  std::size_t cluster_min_lines = 3000;
 };
 
 struct ImportPlan {
@@ -33,6 +39,7 @@ struct ImportPlan {
   std::vector<std::string> skipped;  // folders skipped on purpose (tests, third_party, ...)
   std::vector<std::string> tests;    // test programs left out (foo_test.cc ...), docs/adr/0048
   std::vector<std::string> warnings;
+  std::vector<std::string> clustered;  // "engine: 40 modules -> 5 groups (+ 3 alone)"
   int groups = 0;
   int leaves = 0;  // leaf + entry + shared
   int links = 0;   // call + use lines

@@ -1,0 +1,11 @@
+@ticket T-0003
+kind    bug
+origin  agent
+status  closed
+symptom Settings, MCP: with "MCP client: Claude Code" and automatic start "No" the settings look complete, but an agent waits with no hint that nobody will answer it; the waiting bar of the chat only says "Tell it: serve the karkas agents"
+fact    found at apps.gui
+fact    evidence apps/gui/ui_chat.cpp chat_waiting: no button that turns the automatic start on; seen by the user on a project without .mcp.json and with launch unset
+fact    block apps.gui
+--- result
+status  closed
+note    closed by a human

@@ -42,14 +42,19 @@ struct ServerOptions {
   std::function<kk::Result<std::string>(const std::string& block)> review;
   // One line appended to kk_view: the model of the block and its subagent ("" = nothing).
   std::function<std::string(const std::string& block)> model_hint;
+  // kk_ready: the graph of tickets (docs/adr/0063) — ready tickets, which can run together, who waits for whom.
+  std::function<std::string()> ready;
+  // kk_pins: the pinned instructions of a block and the nested ones above it (docs/adr/0059); read-only.
+  std::function<std::string(const std::string& block)> pins;
   // Agents of the program, started and served from the client (docs/adr/0024).
   // kk_task / kk_debug: a ticket for the same agents as `karkas task` / `karkas debug`; kind
-  // "feature" or "bug"; block: limited to that block and its subtree ("" = the whole project,
-  // docs/adr/0034). kk_ticket_run: run (or continue) a ticket; note: the user's message about it.
+  // "feature" or "bug"; block: limited to that block, or several separated by commas, with what is inside
+  // ("" = the whole project, docs/adr/0034); agent: worker | tester | architect, the one the user named
+  // (docs/adr/0072). kk_ticket_run: run (or continue) a ticket; note: the user's message about it.
   std::function<kk::Result<std::string>(const std::string& kind, const std::string& text, const std::vector<std::string>& facts,
-                                        const std::string& block)>
+                                        const std::string& block, const std::string& agent)>
       start_ticket;
-  std::function<kk::Result<std::string>(const std::string& id, bool force, const std::string& note)> run_ticket;
+  std::function<kk::Result<std::string>(const std::string& id, bool force, const std::string& note, const std::string& agent)> run_ticket;
   // kk_prototype (docs/adr/0035): action "view" | "set" | "send"; for "set" the sketch as JSON
   // {level, idea, blocks: [{name, purpose, kind}], dependencies: [{from, to, note}]}.
   std::function<kk::Result<std::string>(const std::string& action, const std::string& sketch_json)> prototype;
@@ -65,6 +70,9 @@ struct ServerOptions {
       agent_next;
   std::function<kk::Result<std::string>(const std::string& turn, const std::string& text, const std::string& calls_json, int wait_s)>
       agent_act;
+  // Called on initialize with the client's clientInfo.name ("claude-code", "cursor-vscode", ...; "" when it sent
+  // none), before the instructions are made: `karkas mcp` learns which client it serves (ADR 0056).
+  std::function<void(const std::string& client_name)> on_initialize;
   // The instructions of initialize (they depend on the mode); unset = the default text.
   std::function<std::string()> instructions;
   // Called on EOF before joining in-flight background tool calls so long waits exit promptly.

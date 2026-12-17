@@ -5,6 +5,7 @@
 #include "kk/hsgm/consistency.hpp"
 #include "kk/hsgm/diag.hpp"
 #include "kk/hsgm/propagation.hpp"
+#include "kk/hsgm/structure.hpp"
 #include "kk/hsgm/views.hpp"
 #include "kk/hsgm/width.hpp"
 
@@ -61,6 +62,10 @@ std::string summary(const Input& in) {
   auto first = w.find('\n');
   auto second = first == std::string::npos ? std::string::npos : w.find('\n', first + 1);
   out += line("width", second == std::string::npos ? std::string() : w.substr(first + 1, second - first - 1));
+  auto st = structure(in);
+  int dominating = static_cast<int>(st.dominators.size());
+  out += line("structure", fmt::format("transitive {}/{}, bottlenecks {}, articulation {}", st.transitive.size(), st.links, dominating,
+                                       st.articulation.size()));
   out += "assume every line rests on the assumptions of its measurement: karkas hsgm <measurement> prints them\n";
   return out;
 }

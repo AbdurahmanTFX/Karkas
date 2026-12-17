@@ -186,6 +186,45 @@ TEST_CASE("config: syntax errors carry file and line") {
   CHECK_FALSE(bad);
 }
 
+TEST_CASE("config: api_key_env takes a variable's name, never the key itself (ADR 0057)") {
+  for (const char* name : {"DEEPSEEK_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "MY_LLM_KEY2", "_X",
+                           "OPENAI_COMPATIBLE_PROVIDER_API_KEY"}) {
+    CHECK_MESSAGE(is_env_var_name(name), name);
+    CHECK_FALSE(looks_like_secret(name));
+  }
+  for (const char* key : {"sk-abc123", "sk-ant-api03-AbCdEf0123456789", "sk-or-v1-0123456789abcdef", "gsk_0123456789abcdefXYZ",
+                          "xai-ABCDEF0123", "AIzaSyD0123456789abcdefghijklmnopqrstu", "AKIAIOSFODNN7EXAMPLE",
+                          "hf_abcdefABCDEF0123456789", "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6", "A1B2C3D4E5F6A7B8C9D0E1F2"}) {
+    CHECK_MESSAGE(looks_like_secret(key), key);
+    CHECK_FALSE(is_env_var_name(key));
+  }
+  CHECK_FALSE(is_env_var_name("my_key"));  // not a secret, but not a name of capitals either
+  CHECK_FALSE(looks_like_secret("my_key"));
+  CHECK_FALSE(is_env_var_name("2KEY"));
+  CHECK_FALSE(is_env_var_name(""));
+
+  // Loaded: the value is dropped (not kept even in memory), the tier says why, without the value.
+  const std::string secret = "sk-0123456789abcdefSECRET";
+  Config cfg;
+  auto r = apply_config_text(cfg, "[models.strong]\nprovider = \"openai_compat\"\nmodel = \"deepseek-chat\"\napi_key_env = \"" +
+                                      secret + "\"\n[models.cheap]\nmodel = \"m\"\napi_key_env = \"lower_name\"\n",
+                             "karkas.toml");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  const auto* t = cfg.tier("strong");
+  REQUIRE(t != nullptr);
+  CHECK(t->api_key_env.empty());
+  CHECK(contains(t->key_env_error, "API key itself"));
+  CHECK_FALSE(contains(t->key_env_error, "0123456789"));
+  CHECK(contains(cfg.tier("cheap")->key_env_error, "A-Z, 0-9 and _"));
+
+  // Written: refused, and the message does not repeat it.
+  auto w = set_config_value("[models.strong]\nmodel = \"m\"\n", "models.strong", "api_key_env", secret);
+  REQUIRE_FALSE(w);
+  CHECK_FALSE(contains(w.error().str(), "0123456789"));
+  CHECK(set_config_value("", "models.strong", "api_key_env", std::string("DEEPSEEK_API_KEY")));
+  CHECK(set_config_value("[models.strong]\napi_key_env = \"X\"\n", "models.strong", "api_key_env", std::nullopt));
+}
+
 TEST_CASE("config: models pinned per level and per block (ADR 0011)") {
   Config cfg;
   auto r = apply_config_text(cfg, R"([models.local]
@@ -380,4 +419,65 @@ escalate = ["cheap", "medium", "strong"]
   auto text = set_config_value("[agents]\nmode = \"mcp\"\n", "mcp.levels", "2", std::string("cheap"));
   REQUIRE(text);
   CHECK(contains(*text, "[mcp.levels]\n2 = \"cheap\""));
+}
+
+TEST_CASE("config: the client of the agents' turns starts by itself unless a file says otherwise (ADR 0075)") {
+  kk::test::TempDir d{"launch_default"};
+  setenv("XDG_CONFIG_HOME", (d.path() / "user").string().c_str(), 1);
+  auto with = [&](const std::string& line) {
+    kk::test::write(d / "karkas.toml", "[agents]\nmode = \"mcp\"\n" + line);
+    auto c = load_config(d.path());
+    REQUIRE(c);
+    return c->mcp_launch;
+  };
+  CHECK(with("") == "auto");
+  CHECK(with("launch = true\n") == "auto");
+  CHECK(with("launch = false\n").empty());
+  CHECK(with("launch = \"on\"\n") == "auto");
+  CHECK(with("launch = \"off\"\n").empty());
+  CHECK(with("launch = \"\"\n").empty());  // how the choice "no" was written before
+  CHECK(with("launch = \"claude\"\n") == "claude");
+  CHECK(with("launch = \"agy\"\n") == "agy");
+  // The user's own file counts for every project.
+  kk::test::write(d / "user/karkas/config.toml", "[agents]\nlaunch = \"off\"\n");
+  CHECK(with("").empty());
+  CHECK(with("launch = \"auto\"\n") == "auto");
+  unsetenv("XDG_CONFIG_HOME");
+}
+
+TEST_CASE("config: [agents] client and generalized launch modes (ADR 0055)") {
+  Config c;
+  CHECK(c.mcp_client == "any");
+  CHECK_FALSE(c.mcp_claude_only());
+  REQUIRE(apply_config_text(c, R"(
+[models.ds]
+provider = "openai_compat"
+model = "deepseek-reasoner"
+base_url = "https://api.deepseek.com/v1"
+[roles]
+orchestrator = "ds"
+[levels]
+0 = "ds"
+[agents]
+mode = "mcp"
+client = "any"
+launch = "custom"
+launch_template = "my-cli --mcp {mcp_config} --model {model} {prompt}"
+)",
+                            "karkas.toml"));
+  CHECK(c.mcp_client == "any");
+  CHECK(c.mcp_launch == "custom");
+  CHECK(c.mcp_launch_template == "my-cli --mcp {mcp_config} --model {model} {prompt}");
+  // Non-Claude project with client = "any": mcp_maps_from_api mirrors the API maps.
+  auto fitted = mcp_maps_from_api(c);
+  CHECK(fitted.roles.at("orchestrator") == "ds");
+  CHECK(fitted.levels.at(0) == "ds");
+
+  // client = "claude" restricts to Claude tiers.
+  REQUIRE(apply_config_text(c, "[agents]\nclient = \"claude\"\n", "karkas.toml"));
+  CHECK(c.mcp_claude_only());
+
+  Config bad;
+  CHECK_FALSE(apply_config_text(bad, "[agents]\nclient = \"unknown\"\n", "karkas.toml"));
+  CHECK_FALSE(apply_config_text(bad, "[agents]\nlaunch = \"bogus\"\n", "karkas.toml"));
 }

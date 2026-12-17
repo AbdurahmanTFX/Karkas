@@ -1,7 +1,7 @@
 #pragma once
 // karkas.toml (appendix E). Search order: <project>/karkas.toml, then
 // ~/.config/karkas/config.toml; values from the project file take precedence.
-// The API key is never read from files: only ANTHROPIC_API_KEY (6.5).
+// API keys are never stored in files: only environment variable names (ADR 0011, ADR 0055).
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -13,19 +13,38 @@
 namespace kk::core {
 
 struct ModelTier {
-  std::string provider = "anthropic";  // anthropic | openai_compat
+  std::string provider = "anthropic";  // anthropic | openai_compat | mcp | karkas_ai (docs/adr/0062)
   std::string model;
   std::string base_url;  // openai_compat; anthropic default https://api.anthropic.com
   std::string effort;    // output_config.effort ("" = model default)
   std::string fallbacks = "auto";  // "default" | "off" | "auto" (on where the model supports it)
   // Environment variable holding this API's key ("" = ANTHROPIC_API_KEY or OPENAI_API_KEY by
-  // provider). Only the variable's name is stored, never the key (ADR 0011).
+  // provider; unused for provider = "mcp"). Only the variable's name is stored, never the key (ADR 0011).
   std::string api_key_env;
+  // For provider = "mcp": optional target MCP client id ("agy", "cursor", "claude", "any"...).
+  // model of an MCP tier is optional: the model that client should run (headless launch passes it).
+  std::string mcp_client;
+  // Why api_key_env of the file was not taken ("" = it was fine): not a variable name, or the API key itself
+  // pasted there. The value is dropped on load and never shown; runs of this tier fail with this text (ADR 0057).
+  std::string key_env_error;
+  [[nodiscard]] bool is_mcp() const { return provider == "mcp"; }
+  // The MCP client this tier's turns are meant for: client of a provider = "mcp" tier other than
+  // "", "any" or "generic". Only that client's `karkas mcp` takes them (ADR 0056); "" = any client.
+  [[nodiscard]] std::string bound_client() const;
   [[nodiscard]] std::string key_env() const;
   // Model id an external Claude Code session can run for this tier: the model of an Anthropic
   // tier, "" otherwise (ADR 0013).
   [[nodiscard]] std::string claude_model() const;
 };
+
+// The name of an environment variable as api_key_env holds it (ADR 0011, ADR 0057): A-Z, 0-9 and _, not a
+// digit first, at most 64 characters, and nothing that looks like a key ("DEEPSEEK_API_KEY").
+bool is_env_var_name(std::string_view s);
+// A value that looks like an API key itself rather than a variable name ("sk-...", "AIza...", a long string of
+// letters and digits): it must never be stored, shown or logged.
+bool looks_like_secret(std::string_view s);
+// Why `s` cannot be an api_key_env ("" = it can); never contains `s`.
+std::string key_env_problem(std::string_view s);
 
 // Name of the generated Claude Code subagent of a tier (.claude/agents/<name>.md):
 // "karkas-<tier>" in lowercase letters, digits and hyphens (ADR 0013).
@@ -132,23 +151,32 @@ struct Config {
   // its run is no part done: the orchestrator hears it (Endless Sky: a Haiku worker of flight.combat.ship_event
   // reported done in one step, the plan went on without it; bugs.txt 14). On by default.
   bool done_needs_change = true;
-  // [agents] mode (ADR 0024): where the answers of the agents' model come from. "api": Karkas
-  // calls the models of [models.*] itself. "mcp": an MCP client (Claude Code) answers every
-  // turn through kk_agent_next / kk_agent_act. The engine, its prompts, tools, sandbox and the
-  // protocol of a ticket are the same in both.
+  // [agents] mode (ADR 0024, ADR 0055): where the answers of the agents' model come from. "api": Karkas
+  // calls the models of [models.*] itself. "mcp": an MCP client (Antigravity, Cursor, VS Code, Codex,
+  // Gemini CLI, Claude Code...) answers every turn through kk_agent_next / kk_agent_act. The engine,
+  // its prompts, tools, sandbox and the protocol of a ticket are the same in both.
   std::string agents_mode = "api";
+  // [agents] client (mode mcp, ADR 0055): "any" (default) = any MCP client serves turns (any tier or
+  // none works; tier names are hints). "claude" = Claude Code subagents karkas-<tier> (Anthropic tiers only).
+  std::string mcp_client = "any";
   int mcp_wait_s = 1800;  // [agents] mcp_wait_s: how long one turn waits for the MCP client
-  // [agents] launch (mode mcp, ADR 0029): "claude" = Karkas serves its agents' turns itself, one headless
-  // Claude Code per run (`claude -p` on the claude.ai login, the model of the run's tier, only the two turn
-  // tools); no client session has to serve them. "" = an MCP client serves them.
+  // [agents] launch (mode mcp, ADR 0029, 0055, 0075, 0076): "auto" (also written true / "on") = what a project without
+  // the line gets (load_config): the headless clients of the project start, each for the turns meant for it, see
+  // llm::launch_clients; "" (written "off" / false) = an external MCP client serves turns; "claude" = headless Claude
+  // Code (`claude -p`); "agy" = Antigravity (`agy -p`); "codex" / "gemini" / "qwen" / "opencode" = experimental
+  // headless CLIs; "custom" = command built from launch_template ({prompt} {model} {tier} {run} {mcp_config} {project}).
   std::string mcp_launch;
   std::string mcp_launch_command = "claude";  // [agents] launch_command
+  std::string mcp_launch_template;            // [agents] launch_template (for launch = "custom")
   double mcp_launch_budget_usd = 0;           // [agents] launch_budget_usd: --max-budget-usd of a run, 0 = none
   // The maps of both modes as written: [roles] [levels] [blocks] [routing] escalate for "api",
   // [mcp.roles] [mcp.levels] [mcp.blocks] [mcp.routing] escalate for "mcp". roles, levels,
   // block_tiers and escalate above are the maps of the active mode.
   ModelMaps api_maps, mcp_maps;
   [[nodiscard]] bool mcp() const { return agents_mode == "mcp"; }
+  [[nodiscard]] bool mcp_claude_only() const { return mcp_client == "claude"; }
+  // True when mode is "mcp" or any configured [models.*] tier uses provider = "mcp" (ADR 0055).
+  [[nodiscard]] bool has_mcp_tier() const;
   // The section a map of the active mode is written to: "levels" → "levels" or "mcp.levels"
   // (also "roles", "blocks").
   [[nodiscard]] std::string map_section(std::string_view map) const;
@@ -177,8 +205,11 @@ struct Config {
   double cache_write_5m = 1.25;
   double cache_write_1h = 2.0;
   double cache_read = 0.1;
+  // [hub] url (docs/adr/0062): the Karkas Hub for login and Karkas AI ("" = none); usually in the user's
+  // ~/.config/karkas/config.toml, not in a project.
+  std::string hub_url;
   // [gui]
-  std::string editor_command = "xdg-open {file}";
+  std::string editor_command;  // "code -g {file}:{line}"; "" = found on this computer (kk/core/editor.hpp, ADR 0073)
   std::string font;
   // [bench]
   std::string bench_hidden_tests;  // directory outside the repository (17.6)

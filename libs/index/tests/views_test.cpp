@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "kk/core/pins.hpp"
 #include "kk/core/text.hpp"
 #include "kk/index/analyzer.hpp"
 #include "kk/index/index.hpp"
@@ -171,6 +172,28 @@ TEST_CASE("views: status marks stale results and old failures, and tells the sta
   auto st = *f.idx->status("stream.ring");
   CHECK_FALSE(core::contains(st, "behind its card"));
   CHECK(core::contains(st, "api/ and its card differ (fn push takes 1 parameter(s) in the card but 2 in api/)"));
+}
+
+TEST_CASE("views: locate orders equally scored blocks by how much the schema depends on them (ADR 0058)") {
+  ViewFixture f;
+  auto text = f.idx->locate("frames");
+  INFO(text);
+  // io.reader, shared.types, stream.pump and stream.ring score the same; every code block uses shared.types.
+  auto first = text.find("1. ");
+  REQUIRE(first != std::string::npos);
+  CHECK(text.substr(first, 16) == "1. shared.types ");
+}
+
+TEST_CASE("views: locate shows the pins of a block it finds (ADR 0059)") {
+  ViewFixture f;
+  const auto* schema = f.idx->schema();
+  REQUIRE(schema != nullptr);
+  core::PinEntry pin;
+  pin.text = "ring: never allocate after start";
+  REQUIRE(core::add_pin(*schema, "stream.ring", pin));
+  auto text = f.idx->locate("crackle after a few seconds: the ring buffer wraps around badly");
+  INFO(text);
+  CHECK(core::contains(text, "   pinned 1: ring: never allocate after start"));
 }
 
 TEST_CASE("search and locate index note file contents in notes projects (BUG-04)") {

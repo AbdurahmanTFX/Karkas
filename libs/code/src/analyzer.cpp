@@ -16,6 +16,7 @@
 #include "kk/code/gen.hpp"
 #include "kk/code/import.hpp"
 #include "kk/code/lexical.hpp"
+#include "kk/code/tags.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
@@ -339,7 +340,10 @@ bool is_contract_test(std::string_view path) { return core::contains(path, "/tes
 index::FileFacts CppAnalyzer::analyze(const index::CodeFile& file, std::string_view content) {
   // Other languages: the lexical analysis (ADR 0051); C and C++ (and a file without a path): tree-sitter.
   if (const auto* lang = core::language_of(file.path); lang != nullptr && lang->id != "cpp") {
-    return analyze_lexical(*lang, content, file.role == "api" || core::is_interface_file(file.path), file.path);
+    const bool interface = file.role == "api" || core::is_interface_file(file.path);
+    // TypeScript, Rust and Java: their grammars (docs/adr/0067); the lexical analysis for the rest.
+    if (auto f = analyze_tags(*lang, content, interface, file.path)) return std::move(*f);
+    return analyze_lexical(*lang, content, interface, file.path);
   }
   TSParser* parser = ts_parser_new();
   ts_parser_set_language(parser, tree_sitter_cpp());
@@ -370,7 +374,7 @@ std::string card_type(std::string t) {
   return std::string(core::trim(t));
 }
 
-std::string CppAnalyzer::version() const { return "cpp " __DATE__ " " __TIME__ " " + lexical_version(); }
+std::string CppAnalyzer::version() const { return "cpp " __DATE__ " " __TIME__ " " + lexical_version() + " " + tags_version(); }
 
 Signature decode_signature(std::string_view json_text) {
   Signature s;

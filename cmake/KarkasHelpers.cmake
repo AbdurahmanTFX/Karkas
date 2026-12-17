@@ -18,6 +18,19 @@ function(kk_add_library name)
   kk_set_warnings(kk_${name})
 endfunction()
 
+# On Windows a test program gets the manifest of Karkas's own programs (UTF-8 as the code page of narrow
+# functions, long paths): the tests see names as karkas sees them, and CTest can name a test case with a letter
+# outside the system's code page (ADR 0074).
+function(kk_test_manifest target)
+  if(WIN32)
+    set(rc "${PROJECT_BINARY_DIR}/rc/tests.rc")
+    if(NOT EXISTS "${rc}")
+      file(WRITE "${rc}" "1 24 \"${PROJECT_SOURCE_DIR}/packaging/windows/karkas.manifest\"\n")
+    endif()
+    target_sources(${target} PRIVATE "${rc}")
+  endif()
+endfunction()
+
 function(kk_add_tests name)
   if(NOT KARKAS_TESTS)
     return()
@@ -26,11 +39,13 @@ function(kk_add_tests name)
   add_executable(kk_${name}_tests ${ARG_SOURCES})
   target_link_libraries(kk_${name}_tests PRIVATE kk_${name} kk_test_support ${ARG_DEPS})
   kk_set_warnings(kk_${name}_tests)
+  kk_test_manifest(kk_${name}_tests)
   # A test that ran no case failed to run (a ';' in a TEST_CASE name cuts the name CTest passes
-  # back, and such tests "passed" with 0 cases): FAIL_REGULAR_EXPRESSION makes it visible.
+  # back, and such tests "passed" with 0 cases): FAIL_REGULAR_EXPRESSION makes it visible. No '|' in it: the
+  # command that finds the tests goes through cmd.exe on Windows, which takes it for a pipe (ADR 0074).
   doctest_discover_tests(kk_${name}_tests
     TEST_PREFIX "${name}/"
-    PROPERTIES LABELS ${name} FAIL_REGULAR_EXPRESSION "test cases: *0 *[|]"
+    PROPERTIES LABELS ${name} FAIL_REGULAR_EXPRESSION "test cases: *0 "
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
   # SERIAL: timing tests (a perf budget in ms) run alone; next to parallel builds they measure the load.
   if(ARG_SERIAL)

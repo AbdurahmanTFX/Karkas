@@ -1,0 +1,7 @@
+# The same bytes on every system (docs/adr/0074): git on Windows would write CRLF, and the golden files, the
+# fixtures and the templates embedded into the program are compared and hashed byte by byte.
+* text=auto eol=lf
+*.png binary
+*.gif binary
+*.ico binary
+*.ttf binary

@@ -1,4 +1,4 @@
-# Karkas settings (appendix E). The API key comes only from ANTHROPIC_API_KEY.
+# Karkas settings (appendix E). API keys come only from environment variables (never stored in files).
 [project]
 lang      = "cpp"
 build     = "cmake-ninja"
@@ -24,17 +24,39 @@ build_dir = "build"
 # dir     = "tests/behaviour"
 # guide   = "tests/HOWTO.md"
 
-[models.strong]
-provider = "anthropic"
-model    = "claude-opus-5-5"
-
-[models.medium]
-provider = "anthropic"
-model    = "claude-sonnet-5-5"
-
-[models.cheap]
-provider = "anthropic"
-model    = "claude-haiku-5-5"
+# --- Models (run `karkas ai` or open Settings -> AI in karkas-gui to configure automatically) ---
+# Any Anthropic or OpenAI-compatible API works (DeepSeek, OpenAI, Gemini, OpenRouter, Ollama, LM Studio...).
+# API keys are read only from environment variables named by api_key_env (never stored in this file).
+#
+# Example — DeepSeek:
+# [models.strong]
+# provider    = "openai_compat"
+# model       = "deepseek-reasoner"
+# base_url    = "https://api.deepseek.com/v1"
+# api_key_env = "DEEPSEEK_API_KEY"
+#
+# [models.medium]
+# provider    = "openai_compat"
+# model       = "deepseek-chat"
+# base_url    = "https://api.deepseek.com/v1"
+# api_key_env = "DEEPSEEK_API_KEY"
+#
+# [models.cheap]
+# provider    = "openai_compat"
+# model       = "deepseek-chat"
+# base_url    = "https://api.deepseek.com/v1"
+# api_key_env = "DEEPSEEK_API_KEY"
+#
+# Example — local Ollama (no API key needed):
+# [models.strong]
+# provider = "openai_compat"
+# model    = "qwen3-coder"
+# base_url = "http://127.0.0.1:11434/v1"
+#
+# Example — Anthropic (Claude):
+# [models.strong]
+# provider = "anthropic"
+# model    = "claude-opus-5-5"
 
 [roles]
 architect    = "strong"
@@ -44,19 +66,13 @@ worker       = "auto"
 tester       = "cheap"
 
 # Models per part of the block tree (ADR 0011). A block's own choice beats its level, a level
-# beats [roles]. Any [models.<name>] fits, also another API:
-# [models.local]
-# provider    = "openai_compat"
-# model       = "qwen3-coder"
-# base_url    = "http://localhost:11434/v1"
-# api_key_env = "OLLAMA_API_KEY"   # the variable's name only; keys never go into files
-#
+# beats [roles].
 # [levels]
 # 0 = "strong"   # the project: orchestrator, architect of the top level
 # 2 = "cheap"    # blocks two levels down
 #
 # [blocks]
-# "world.pickups" = "local"   # this block and everything inside it
+# "world.pickups" = "cheap"   # this block and everything inside it
 
 [routing]
 cheap_max                  = 3
@@ -77,21 +93,19 @@ request_timeout_s   = 300
 ttl = "5m"
 
 [prices]   # USD per 1M tokens; check the official pricing page before relying on these
-"claude-opus-5-5"   = { input = 4.0, output = 20.0, cache_read = 0.20 }
-"claude-sonnet-5-5" = { input = 2.0, output = 10.0, cache_read = 0.10 }
-"claude-haiku-5-5"  = { input = 0.10, output = 0.50 }
 cache_write_5m = 1.25
 cache_write_1h = 2.0
 cache_read     = 0.1
 
 [gui]
-editor_command = "kitty -e nvim +{line} {file}"
+# editor_command = "code -g {file}:{line}"   # the editor outside Karkas; without this line it is found by itself
 
-# Mode mcp (karkas mode mcp): Claude models through Claude Code instead of an API key. With launch =
-# "claude" Karkas serves its agents' turns itself: one headless Claude Code per run (`claude -p` on your
-# claude.ai login, the model of the run's tier, only the two turn tools); no session has to serve them
-# and kk_task / `karkas task` just run (ADR 0029).
+# Mode mcp (`karkas ai connect <client>` or `karkas mode mcp`): any MCP client (Antigravity, Cursor,
+# VS Code, Codex CLI, Gemini CLI, Qwen Code, OpenCode, Claude Code...) answers the agents' turns instead of API keys.
 # [agents]
 # mode   = "mcp"
-# launch = "claude"
-# launch_budget_usd = 2   # --max-budget-usd of each run (0 = none)
+# client = "any"       # "any" (any MCP client) | "claude" (Claude Code subagents per tier)
+# launch = "auto"      # who starts by itself for a waiting turn: "auto" (the headless clients connected to the
+#                      # project, else Claude Code when it is installed) | "off" | "claude" | "agy" | "codex" |
+#                      # "gemini" | "qwen" | "opencode" | "custom"
+# launch_budget_usd = 2

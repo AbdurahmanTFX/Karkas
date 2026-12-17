@@ -1,5 +1,6 @@
 // karkas mcp — MCP server over stdio (15). stdout carries protocol messages only.
 #include <fmt/format.h>
+#include <spdlog/spdlog.h>
 #ifndef _WIN32
 #include <fcntl.h>
 #include <signal.h>
@@ -13,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <thread>
 
 #include "app.hpp"
@@ -23,10 +25,13 @@
 #include "kk/agents/router.hpp"
 #include "kk/core/config.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/pins.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 #include "kk/index/index.hpp"
 #include "kk/core/tickets.hpp"
+#include "kk/core/platform.hpp"
+#include "kk/llm/discover.hpp"
 #include "kk/mcp/server.hpp"
 #include "kk/templates.hpp"
 
@@ -103,14 +108,48 @@ kk::Result<EngineProcess> spawn_engine(const fs::path& root, const std::vector<s
 #endif
 }
 
+// The MCP tiers the maps of mode api use ([roles], [levels], [blocks]): their runs wait for an MCP client even
+// though the other agents go through the API (ADR 0055), each named with the client it is bound to (ADR 0056).
+std::vector<std::string> mcp_tiers_used(const core::Config& cfg) {
+  std::set<std::string> out;
+  auto add = [&](const std::string& name) {
+    const auto* t = cfg.tier(name);
+    if (t == nullptr || !t->is_mcp()) return;
+    auto client = t->bound_client();
+    out.insert(client.empty() ? name : fmt::format("{} for {}", name, llm::mcp_client_name(client)));
+  };
+  for (const auto& [_, t] : cfg.roles) add(t);
+  for (const auto& [_, t] : cfg.levels) add(t);
+  for (const auto& [_, t] : cfg.block_tiers) add(t);
+  return {out.begin(), out.end()};
+}
+
+// Mode api with MCP tiers in use: the sentence that tells the client that some runs wait for it ("" otherwise).
+std::string mixed_note(const fs::path& root) {
+  auto cfg = core::load_config(root);
+  if (!cfg || cfg->mcp()) return {};
+  auto used = mcp_tiers_used(*cfg);
+  if (used.empty()) return {};
+  return fmt::format(" Karkas's own agents call their APIs, except on the levels and blocks with MCP tiers ({}): those runs wait "
+                     "for an MCP client; kk_agent_next(list=true, wait_s=300) names each, serve the ones meant for you with "
+                     "kk_agent_next / kk_agent_act.",
+                     core::join(used, ", "));
+}
+
 AutoRegister reg([](CLI::App& cli, App& app) {
-  auto* cmd = cli.add_subcommand("mcp", "MCP server over stdio for external agents (Claude Code and others)");
+  auto* cmd = cli.add_subcommand("mcp", "MCP server over stdio for external AI clients (Antigravity, Cursor, VS Code, Codex, Gemini CLI, Claude Code...)");
   static bool only_agent = false;
+  static std::string client_id;
   cmd->add_flag("--only-agent", only_agent,
-                "only kk_agent_next and kk_agent_act: the server of a Claude Code that Karkas starts for one run (ADR 0029)");
+                "only kk_agent_next and kk_agent_act: the server of a headless session Karkas starts for one run (ADR 0029, ADR 0055)");
+  cmd->add_option("--client", client_id,
+                  "the MCP client this server serves (claude, agy, cursor, ...): it takes only the agent turns meant for it "
+                  "(tiers with client = <id>) or for any client; default: from the client's initialize (ADR 0056)");
   cmd->callback([&app] {
     auto root = app.root();
     setup_logging(app, root, true);
+    // The engines this server starts have a client that serves their turns: this one (ADR 0075).
+    core::set_env(llm::kServedByClient, "1");
     auto idx = open_index(root);
     mcp::ServerOptions o;
     o.version = KARKAS_VERSION;
@@ -154,7 +193,21 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       auto schema = core::load_schema(root);
       if (!cfg || !schema) return {};
       auto c = agents::model_for(*cfg, *schema, ix->snapshot(), ix->runs(), block);
-      return c ? agents::model_choice_line(*c) : std::string();
+      // The block's pins come first: whoever works there follows them (docs/adr/0059).
+      return core::pinned_section(block, core::pins_for(*schema, block)) + (c ? agents::model_choice_line(*c) : std::string());
+    };
+    o.ready = [root]() -> std::string {
+      core::TicketStore store(root);
+      auto all = store.list();
+      if (!all) return all.error().str();
+      auto schema = core::load_schema(root);
+      return core::ticket_graph_text(core::ticket_graph(*all, schema ? &*schema : nullptr));
+    };
+    o.pins = [root](const std::string& block) -> std::string {
+      auto schema = core::load_schema(root);
+      if (!schema) return schema.error().str();
+      auto text = core::pinned_section(block, core::pins_for(*schema, block));
+      return text.empty() ? std::string("(no pins for ") + (block.empty() || block == "root" ? std::string("the project") : block) + ")\n" : text;
     };
     o.brief = [root, ix = idx.get()](const std::string& block, const std::string& task) -> kk::Result<std::string> {
       auto cfg = core::load_config(root);
@@ -172,6 +225,14 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     auto started = std::make_shared<std::map<std::string, Started>>();
     auto started_mu = std::make_shared<std::mutex>();
     auto turns = std::make_shared<agents::McpTurns>(root);
+    // Which client this server serves (ADR 0056): named by its registration (--client), else by its initialize.
+    if (!client_id.empty()) turns->set_client(client_id);
+    o.on_initialize = [turns](const std::string& client_name) {
+      if (!client_id.empty()) return;
+      auto id = llm::mcp_client_from_info(client_name);
+      turns->set_client(id);
+      spdlog::info("mcp: client \"{}\" -> {}", client_name, id.empty() ? std::string("unknown (serves every turn)") : id);
+    };
     auto mode_of = [root] {
       auto cfg = core::load_config(root);
       return cfg && cfg->mcp() ? std::string("mcp") : std::string("api");
@@ -185,43 +246,52 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       return std::string();
     };
     auto next_steps = [root, mode_of, turns](const std::string& id) {
-      if (auto cfg = core::load_config(root); cfg && cfg->mcp() && cfg->mcp_launch == "claude") {
-        return fmt::format("Karkas serves its agents' turns itself ([agents] launch = \"claude\": a headless Claude Code per run "
-                           "on the claude.ai login), so do not serve them. Wait for the end with kk_agent_next(list=true, "
-                           "wait_s=300) until {} has ended, then report its result.",
-                           id);
+      auto cfg = core::load_config(root);
+      if (cfg && !cfg->mcp_launch.empty() && cfg->mcp_launch != "auto" && (cfg->mcp() || !mcp_tiers_used(*cfg).empty())) {
+        return fmt::format("Karkas serves its agents' turns itself ([agents] launch = \"{}\"), so do not serve them. "
+                           "Wait for the end with kk_agent_next(list=true, wait_s=300) until {} has ended, then report its result.",
+                           cfg->mcp_launch, id);
       }
       if (mode_of() == "mcp") {
+        bool claude_subagents = cfg && cfg->mcp_claude_only();
         // The first run is named here: no list call is needed to hand it on (token-cost-notes 3).
         if (auto first = turns->first_run(id, 20); !first.empty()) {
-          return fmt::format("Its first {}. Hand it to a new subagent of that name with the task \"serve karkas run <run>\"; do not "
-                             "serve it yourself. Each subagent names the run that follows; kk_agent_next(list=true, wait_s=300) when "
-                             "none is named.",
+          if (claude_subagents) {
+            return fmt::format("Its first {}. Hand it to a new subagent of that name with the task \"serve karkas run <run>\"; do not "
+                               "serve it yourself. Each subagent names the run that follows; kk_agent_next(list=true, wait_s=300) when "
+                               "none is named.",
+                               first);
+          }
+          return fmt::format("Its first {}. Serve it with kk_agent_next(run=\"<run>\") and kk_agent_act until it ends "
+                             "(or hand it to a subagent if your client supports subagents).",
                              first);
         }
         return fmt::format("Its agents start now and wait for their model (mode mcp). kk_agent_next(list=true, wait_s=300) names the "
-                           "run that waits and its subagent; hand each run to a new subagent of that name, until {} ended.",
+                           "run that waits; serve each run with kk_agent_next / kk_agent_act until {} ended.",
                            id);
       }
-      return fmt::format("Its agents work through the API (mode api). Follow it with kk_ticket_view(id=\"{}\") or kk_agent_next(list=true).", id);
+      return fmt::format("Its agents work through the API (mode api). Follow it with kk_ticket_view(id=\"{}\") or kk_agent_next(list=true).{}",
+                         id, mixed_note(root));
     };
     o.start_ticket = [root, launch, next_steps](const std::string& kind, const std::string& text, const std::vector<std::string>& facts,
-                                                const std::string& block) -> kk::Result<std::string> {
+                                                const std::string& block, const std::string& agent) -> kk::Result<std::string> {
       if (core::trim(text).empty()) return kk::fail("mcp", "text is required");
-      // A request limited to a block (docs/adr/0034): the block must exist now, not fail in the background.
-      std::string scope = block == "root" ? std::string() : block;
-      if (!scope.empty()) {
-        auto schema = core::load_schema(root);
-        if (!schema) return std::unexpected(schema.error());
-        if (schema->find(scope) == nullptr) return kk::fail("mcp", "unknown block " + scope);
-      }
+      // A request limited to blocks (docs/adr/0034): they must exist now, not fail in the background.
+      auto schema = core::load_schema(root);
+      if (!schema) return std::unexpected(schema.error());
+      auto checked = core::checked_scope(block, *schema);
+      if (!checked) return kk::fail("mcp", checked.error().message);
+      const std::string scope = *checked;
+      if (!agent.empty() && !core::is_ticket_agent(agent)) return kk::fail("mcp", "agent is worker, tester or architect");
       core::TicketStore store(root);
-      auto t = store.create(kind == "bug" ? core::TicketKind::Bug : core::TicketKind::Feature, "human", text, facts, scope);
+      auto t = store.create(kind == "bug" ? core::TicketKind::Bug : core::TicketKind::Feature, "human", text, facts, scope, agent);
       if (!t) return std::unexpected(t.error());
       if (auto r = launch(t->id, {"ticket", "run", t->id}); !r) return std::unexpected(r.error());
       return fmt::format("created {} ({}{}). {}", t->id, kind, scope.empty() ? "" : ", limited to " + scope, next_steps(t->id));
     };
-    o.run_ticket = [root, launch, next_steps](const std::string& id, bool force, const std::string& note) -> kk::Result<std::string> {
+    o.run_ticket = [root, launch, next_steps](const std::string& id, bool force, const std::string& note,
+                                              const std::string& agent) -> kk::Result<std::string> {
+      if (!agent.empty() && !core::is_ticket_agent(agent)) return kk::fail("mcp", "agent is worker, tester or architect");
       bool message = !core::trim(note).empty();
       // Said now, not after a start that ends at once with nobody told why.
       if (auto t = core::TicketStore(root).load(id); !t) {
@@ -231,6 +301,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       }
       std::vector<std::string> args = {"ticket", "run", id};
       if (force) args.emplace_back("--force");
+      if (!agent.empty()) args.insert(args.end(), {"--agent", agent});
       if (message) args.insert(args.end(), {"--note", note});  // the user's message: a fact of the ticket, the run forced
       if (auto r = launch(id, args); !r) return std::unexpected(r.error());
       return fmt::format("{} runs again{}. {}", id, message ? " with the user's message as its fact" : "", next_steps(id));
@@ -276,7 +347,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
                            : plan.sent == "expand" ? "the architect expands " + s->scope + " from the prototype (karkas expand --sketch)"
                                                    : "the orchestrator adds what the prototype shows as a change (a ticket" +
                                                          (s->scope.empty() ? std::string(")") : ", limited to " + s->scope + ")");
-        std::string serve = mode_of() == "mcp" ? " Its agents wait for their model (mode mcp): kk_agent_next(list=true) names each run and the subagent to hand it to." : "";
+        std::string serve = mode_of() == "mcp" ? " Its agents wait for their model (mode mcp): kk_agent_next(list=true) names each run and the subagent to hand it to." : mixed_note(root);
         return fmt::format("started in the background: {}.{} The result names what is kept, renamed or left out and the "
                            "architect's variants (C-NNNN) for the user to approve or reject; kk_prototype(action=view) shows the "
                            "check afterwards.",
@@ -284,7 +355,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       }
       return kk::fail("mcp", "action is view, set or send");
     };
-    o.implement = [launch, mode_of](const std::string& target) -> kk::Result<std::string> {
+    o.implement = [root, launch, mode_of](const std::string& target) -> kk::Result<std::string> {
       auto id = "implement-" + target;
       if (auto r = launch(id, {"implement", target}); !r) return std::unexpected(r.error());
       if (mode_of() == "mcp") {
@@ -293,7 +364,8 @@ AutoRegister reg([](CLI::App& cli, App& app) {
                            "subagent of that name, until {} ended.",
                            target, id);
       }
-      return fmt::format("implement {} started in the background (mode api); kk_agent_next(list=true) says when it ended.", target);
+      return fmt::format("implement {} started in the background (mode api); kk_agent_next(list=true) says when it ended.{}", target,
+                         mixed_note(root));
     };
     // Notes which started processes have exited (caller holds started_mu).
     auto reap = [started] {
@@ -366,7 +438,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       }
       if (!any_running()) return;
       auto cfg = core::load_config(root);
-      bool self_served = cfg && cfg->mcp() && cfg->mcp_launch != "claude";
+      bool self_served = cfg && cfg->mcp() && cfg->mcp_launch.empty();
       if (!self_served) return;
       {
         std::lock_guard lock(*started_mu);
@@ -385,9 +457,12 @@ AutoRegister reg([](CLI::App& cli, App& app) {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
       }
     };
-    o.instructions = [mode_of]() -> std::string {
+    o.instructions = [root, mode_of]() -> std::string {
       std::string_view file = mode_of() == "mcp" ? "prompts/mcp_instructions_agents.txt" : "prompts/mcp_instructions.txt";
-      return std::string(core::trim(templates::get(file).value_or("")));
+      std::string text(core::trim(templates::get(file).value_or("")));
+      // Mode api with MCP tiers on some levels or blocks: their runs need this client too (ADR 0055, ADR 0056).
+      if (auto note = mixed_note(root); !note.empty()) text += note;
+      return text;
     };
     if (only_agent) {
       o.only_agent_tools = true;

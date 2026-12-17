@@ -5,14 +5,20 @@
 
 #include <csignal>
 #include <iostream>
+#include <mutex>
 
 #include "app.hpp"
+#include "kk/core/pins.hpp"
 #include "kk/agents/changes.hpp"
 #include "kk/agents/engine.hpp"
 #include "kk/core/cancel.hpp"
 #include "kk/core/config.hpp"
 #include "kk/core/text.hpp"
+#include "kk/agents/requests.hpp"
+#include "kk/core/paths.hpp"
 #include "kk/core/tickets.hpp"
+#include "kk/llm/discover.hpp"
+#include "kk/runner/runner.hpp"
 
 namespace kk::cli {
 namespace {
@@ -37,7 +43,11 @@ std::unique_ptr<agents::Engine> engine(App& app) {
   setup_logging(app, root, false);
   auto cfg = core::load_config(root);
   if (!cfg) die(cfg.error().str());
-  if (cfg->mcp()) {
+  llm::DiscoverOptions found;
+  found.project_root = root;
+  if (cfg->mcp() && !llm::resolve_launch(*cfg, found).empty()) {
+    std::cerr << "· mode mcp: the client of the agents' turns starts by itself ([agents] launch)\n";
+  } else if (cfg->mcp()) {
     // An MCP client that runs this command in its own foreground waits on itself: the agents'
     // turns wait for that very client (free-AI log: `karkas approve` in OpenCode's shell, the
     // architects cancelled after its 60 s timeout, twice).
@@ -76,6 +86,23 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     out(e->design(idea, &*sk));
   });
 
+  // karkas adapt (docs/adr/0061): the architect makes an imported schema meaningful.
+  auto* adapt = cli.add_subcommand("adapt", "architect: make an imported schema meaningful — purposes, names, sub-groups, guarantees (ADR 0061)");
+  static std::string adapt_scope = "all";
+  static bool adapt_direct = false, adapt_apply = false, adapt_dry = false;
+  adapt->add_option("group", adapt_scope, "a group, or all (default) for the whole project, top down");
+  adapt->add_flag("--direct", adapt_direct, "one answer per group from its context, without reading code (cheaper)");
+  adapt->add_flag("--apply", adapt_apply, "apply each group's edit script at once (otherwise written to .karkas/adapt/ for karkas edit batch)");
+  adapt->add_flag("--dry-run", adapt_dry, "only show which groups would be adapted and the estimated tokens");
+  adapt->callback([&app] {
+    auto e = engine(app);
+    auto est = e->adapt_estimate(adapt_scope, adapt_direct);
+    if (!est) die(est.error().str());
+    std::cout << *est;
+    if (adapt_dry) return;
+    out(e->adapt(adapt_scope, adapt_direct, adapt_apply));
+  });
+
   auto* expand = cli.add_subcommand("expand", "architect: expand a group into children, or write the api/ of a leaf");
   expand->add_option("block", block, "block id");
   expand->add_flag("--all", all, "expand every group without children and every leaf without api/");
@@ -101,16 +128,21 @@ AutoRegister reg([](CLI::App& cli, App& app) {
 
   auto* task = cli.add_subcommand("task", "a feature or change request through the orchestrator");
   task->add_option("description", text, "what to do")->required();
-  static std::string scope;
-  task->add_option("--block", scope, "limit the request to this block and its subtree (the descent starts there)");
-  task->callback([&app] { out(engine(app)->task(text, scope)); });
+  static std::vector<std::string> scopes;
+  static std::string agent;
+  auto limits = [](CLI::App* c) {
+    c->add_option("--block", scopes, "only this block and the blocks inside it may change; repeat it for several blocks (or a,b)");
+    c->add_option("--agent", agent, "the agent that takes the request at the block the orchestrator picks: worker | tester | architect");
+  };
+  limits(task);
+  task->callback([&app] { out(engine(app)->task(text, core::join(scopes, ", "), agent)); });
 
   auto* debug = cli.add_subcommand("debug", "debug by descending the schema: symptom + facts");
   debug->add_option("symptom", text, "symptom in the user's words")->required();
   debug->add_option("--fact", facts, "observed fact (failing test, probe value); repeatable");
   debug->add_option("--origin", origin, "human | tester | orchestrator");
-  debug->add_option("--block", scope, "limit the search to this block and its subtree (the descent starts there)");
-  debug->callback([&app] { out(engine(app)->debug(text, facts, origin, scope)); });
+  limits(debug);
+  debug->callback([&app] { out(engine(app)->debug(text, facts, origin, core::join(scopes, ", "), agent)); });
 
   auto* ask = cli.add_subcommand("ask", "ask one short question to the agent of a block");
   ask->add_option("block", block, "block id")->required();
@@ -170,14 +202,90 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     }
     if (auto r = store.set_status(id, core::TicketStatus::Closed); !r) die(r.error().str());
     std::cout << id << " closed\n";
+    // Pins kept only while this ticket ran come off (docs/adr/0059).
+    if (auto schema = core::load_schema(app.root())) {
+      for (const auto& ref : core::release_pins(*schema, id)) std::cout << "unpinned " << ref << "\n";
+    }
+    // A request whose ticket this was is done now (docs/adr/0064).
+    for (const auto& q : agents::finish_requests(app.root())) std::cout << q << ": done\n";
   });
+  // The graph of tickets (docs/adr/0063).
+  auto* ready = ticket->add_subcommand("ready", "tickets ready to run (their needs closed), which can run together, who waits for whom");
+  ready->callback([&app] {
+    core::TicketStore store(app.root());
+    auto all = store.list();
+    if (!all) die(all.error().str());
+    auto schema = core::load_schema(app.root());
+    std::cout << core::ticket_graph_text(core::ticket_graph(*all, schema ? &*schema : nullptr));
+  });
+  // Ready tickets side by side (docs/adr/0063): each in a karkas process of its own (an engine, an index
+  // connection, a sandbox per ticket); a batch shares no block.
+  auto* run_ready = ticket->add_subcommand("run-ready", "run the ready tickets: the ones that share no block at the same time, then the ones they unblock");
+  static int parallel = 2;
+  run_ready->add_option("--parallel", parallel, "tickets at the same time (default 2)")->check(CLI::Range(1, 16));
+  run_ready->callback([&app] {
+    auto schema = core::load_schema(app.root());
+    std::mutex out_mu;
+    auto runs = core::run_ready_tickets(app.root(), schema ? &*schema : nullptr, parallel, [&](const std::string& id) {
+      {
+        std::lock_guard lk(out_mu);
+        std::cout << id << ": started\n" << std::flush;
+      }
+      runner::RunOptions o;
+      o.argv = {core::self_executable().string(), "ticket", "run", id};
+      o.cwd = app.root();
+      o.clean_env = false;  // the agents need the user's keys and settings, as in karkas ticket run
+      o.timeout = std::chrono::hours(6);
+      auto r = runner::run(o);
+      std::lock_guard lk(out_mu);
+      for (const auto& line : core::split(r ? r->output : r.error().message, '\n')) std::cout << "  " << id << " | " << line << "\n";
+    });
+    if (runs.empty()) {
+      std::cout << "no ready tickets (karkas ticket ready shows who waits for whom)\n";
+      return;
+    }
+    for (const auto& r : runs) std::cout << r.id << ": " << r.status << "\n";
+  });
+
+  auto* add = ticket->add_subcommand("add", "create a ticket without running it (to plan the order with --needs)");
+  static std::string add_kind = "feature", add_text, add_parent;
+  static std::vector<std::string> add_needs, add_scope;
+  add->add_option("kind", add_kind, "feature | bug")->required();
+  add->add_option("text", add_text, "the task, or the symptom of a bug")->required();
+  add->add_option("--scope", add_scope, "only this block and the blocks inside it may change (repeatable)");
+  add->add_option("--needs", add_needs, "a ticket that must be closed first (repeatable)");
+  add->add_option("--parent", add_parent, "the bigger ticket this one is part of");
+  add->callback([&app] {
+    if (add_kind != "feature" && add_kind != "bug") die("kind is feature or bug");
+    core::TicketStore store(app.root());
+    auto t = store.create(add_kind == "bug" ? core::TicketKind::Bug : core::TicketKind::Feature, "human", add_text, {}, core::join(add_scope, ", "));
+    if (!t) die(t.error().str());
+    if (!add_needs.empty() || !add_parent.empty()) {
+      if (auto r = store.set_links(t->id, add_needs, add_parent); !r) die(r.error().str());
+    }
+    std::cout << "created " << t->id << " (run it with karkas ticket run " << t->id << ")\n";
+  });
+  auto* link = ticket->add_subcommand("link", "what a ticket waits for (--needs, repeatable) and the ticket it is part of (--parent)");
+  static std::string link_id, link_parent;
+  static std::vector<std::string> link_needs;
+  link->add_option("id", link_id, "T-NNNN")->required();
+  link->add_option("--needs", link_needs, "a ticket that must be closed first (replaces the list)");
+  link->add_option("--parent", link_parent, "the bigger ticket this one is part of");
+  link->callback([&app] {
+    core::TicketStore store(app.root());
+    if (auto r = store.set_links(link_id, link_needs, link_parent); !r) die(r.error().str());
+    std::cout << link_id << ": needs " << (link_needs.empty() ? std::string("nothing") : core::join(link_needs, ", "))
+              << (link_parent.empty() ? std::string() : ", part of " + link_parent) << "\n";
+  });
+
   auto* run = ticket->add_subcommand("run", "continue an open ticket");
   run->add_option("id", id, "T-NNNN")->required();
   static bool force = false;
   run->add_flag("--force", force, "run even if the last run is blocked on a human and nothing changed since");
   static std::string note;
   run->add_option("--note", note, "a message about the ticket: added as a fact \"human: ...\", then the ticket runs (forced)");
-  run->callback([&app] { out(engine(app)->run_ticket(id, force, note)); });
+  run->add_option("--agent", agent, "the agent that takes it at the block the orchestrator picks: worker | tester | architect");
+  run->callback([&app] { out(engine(app)->run_ticket(id, force, note, agent)); });
 
   auto* change = cli.add_subcommand("change", "schema changes: list | show <id> | reject <id>");
   change->require_subcommand(1);

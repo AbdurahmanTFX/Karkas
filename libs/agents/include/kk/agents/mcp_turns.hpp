@@ -7,6 +7,7 @@
 #include <atomic>
 #include <filesystem>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <vector>
 #include <string>
@@ -47,7 +48,15 @@ class McpTurns {
   [[nodiscard]] std::string after_run(const std::string& ticket, const std::string& run, int wait_s) const;
   void stop() { stopping_.store(true, std::memory_order_relaxed); }
 
+  // The MCP client this server serves ("claude", "agy", ...: `karkas mcp --client`, else the clientInfo of
+  // initialize; ADR 0056). A turn meant for another client (a tier bound to it) is left to that client, also when
+  // asked for by run. "" = unknown: every turn is served, as before.
+  void set_client(std::string id);
+  [[nodiscard]] std::string client() const;
+
  private:
+  // The turn may be served by this server: meant for any client, for this one, or this one is unknown.
+  [[nodiscard]] bool mine(const llm::McpTurn& t) const;
   [[nodiscard]] bool stopped() const { return stopping_.load(std::memory_order_relaxed); }
   [[nodiscard]] std::string run_end(const std::string& run) const;  // "" while the run goes on
   // The record (JSON text) of the newest seen run of the same role, preferably of the same block.
@@ -57,6 +66,8 @@ class McpTurns {
   std::filesystem::path root_;
   llm::McpQueue queue_;
   std::atomic<bool> stopping_{false};
+  mutable std::mutex client_mu_;
+  std::string client_;
 };
 
 // The status of a ticket this server started that has ended (ADR 0029). The first time (reported is

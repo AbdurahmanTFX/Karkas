@@ -36,8 +36,8 @@ namespace {
 
 constexpr double kAutosaveAfter = 1.5;  // seconds without typing
 
-const ImVec4 kNoteColor = rgb(120, 170, 240);
-const ImVec4 kTopicColor = rgb(220, 182, 122);
+const theme::Ink kNoteColor{theme::kAccentSoft};
+const theme::Ink kTopicColor{theme::kTextMuted};
 
 }  // namespace
 
@@ -51,13 +51,11 @@ std::string editor_text(const TextEditor& ed) {
 
 void Ui::draw_mode_items() {
   if (ImGui::MenuItem(with_icon(Icon::Code, tr("Programming")).c_str(), nullptr, !notes_ && !root_.empty())) switch_mode(false);
-  ImGui::SetItemTooltip("%s", tr("Code projects: the schema of blocks, agents, build and run"));
   if (ImGui::MenuItem(with_icon(Icon::Pencil, tr("Notes")).c_str(), nullptr, notes_)) switch_mode(true);
-  ImGui::SetItemTooltip("%s", tr("Notes: text files in topics, linked by [[name]] in their text"));
 }
 
 void Ui::show_picker_for(bool create, bool notes) {
-  picker_ = std::make_unique<ProjectPicker>(root_.empty() ? std::filesystem::path() : root_.parent_path(), settings_.recent,
+  picker_ = std::make_unique<ProjectPicker>(root_.empty() ? std::filesystem::path() : root_.parent_path(),
                                             create ? PickerMode::Create : PickerMode::Open, notes ? PickerKind::Notes : PickerKind::Code);
   picker_open_ = true;
 }
@@ -153,17 +151,15 @@ void Ui::set_note_view(const std::string& file, NoteView v) {
 void Ui::note_view_buttons(const std::string& file) {
   NoteView v = note_view_of(file);
   ImGui::SameLine(0, 14);
-  if (ui::icon_button("nv_edit", Icon::Pencil, tr("The text as written (Markdown)"), v == NoteView::Edit, tr("Text"))) {
+  if (ui::icon_button("nv_edit", Icon::Pencil, tr("The text as written (Markdown)"), v == NoteView::Edit)) {
     set_note_view(file, NoteView::Edit);
   }
   ImGui::SameLine(0, 2);
-  if (ui::icon_button("nv_split", Icon::Windows, tr("The text and the view side by side: the view follows the typing"), v == NoteView::Split,
-                      tr("Both"))) {
+  if (ui::icon_button("nv_split", Icon::Windows, tr("Both"), v == NoteView::Split)) {
     set_note_view(file, NoteView::Split);
   }
   ImGui::SameLine(0, 2);
-  if (ui::icon_button("nv_view", Icon::Eye, tr("The note rendered: links open, a double click edits that place"), v == NoteView::Preview,
-                      tr("Rendered"))) {
+  if (ui::icon_button("nv_view", Icon::Eye, tr("Rendered"), v == NoteView::Preview)) {
     set_note_view(file, NoteView::Preview);
   }
 }
@@ -292,7 +288,7 @@ void Ui::note_files_frame(const Model& m) {
       target = n->file;
     }
     if (target.empty()) {
-      w_.say(tr("drop files on a Markdown note: its open tab or the note selected"));
+      w_.say(tr("Drop files on a note"));
     } else {
       w_.attach_files(target, std::move(dropped));
     }
@@ -308,53 +304,40 @@ void Ui::note_files_frame(const Model& m) {
 
 // --- toolbar and dialogs ------------------------------------------------------------------------------
 
-void Ui::notes_toolbar(const Model& m) {
-  (void)m;
-  draw_address(m);
-  ImGui::Spacing();
-  ui::tool_row_begin(&toolbar_full_w_);
+void Ui::notes_tools(const Model& m) {
   const bool locked = settings_.schema_locked;
-  lock_button();
+  auto line = [] {
+    ImGui::SameLine(0, 6);
+    ui::tool_fit(8);
+    ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
+    ImGui::SameLine(0, 6);
+  };
+  auto make = [&](const char* dialog) {
+    note_dialog_ = dialog;
+    note_target_ = req_.scope;
+    note_title_buf_.clear();
+    note_dialog_focus_ = true;
+  };
+  ImGui::BeginDisabled(locked);
+  if (ui::icon_button("tb_note", Icon::FilePlus, tr("New note"))) make("add_note");
   ImGui::SameLine(0, 4);
+  if (ui::icon_button("tb_topic", Icon::Folder, tr("New topic"))) make("add_topic");
+  ImGui::EndDisabled();
+  ImGui::SameLine(0, 4);
+  arrange_buttons(m);
+  line();
   bool all = req_.all_levels;
-  if (ui::toggle("tb_all", Icon::Layers, tr("All levels"), &all, tr("Open every topic in place (wheel zooms)"))) set_all_levels(m, all);
+  if (ui::toggle("tb_all", Icon::Layers, tr("All levels"), &all)) set_all_levels(m, all);
   ImGui::SameLine(0, 4);
-  ui::tool_fit(8);
-  ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
-  ImGui::SameLine(0, 4);
+  view_button();
+  line();
   ImGui::BeginDisabled(!m.can_undo || locked);
   if (ui::icon_button("tb_undo", Icon::Undo, tr("Undo the last edit"))) w_.undo();
   ImGui::EndDisabled();
   ImGui::SameLine(0, 4);
-  ImGui::BeginDisabled(locked);
-  if (ui::icon_button("tb_note", Icon::Plus, tr("A new note on this level"), false, tr("Note"))) {
-    note_dialog_ = "add_note";
-    note_target_ = req_.scope;
-    note_title_buf_.clear();
-    note_dialog_focus_ = true;
-  }
-  ImGui::SameLine(0, 4);
-  if (ui::icon_button("tb_topic", Icon::Folder, tr("A new topic on this level: notes go into it"), false, tr("Topic"))) {
-    note_dialog_ = "add_topic";
-    note_target_ = req_.scope;
-    note_title_buf_.clear();
-    note_dialog_focus_ = true;
-  }
-  ImGui::EndDisabled();
-  ImGui::SameLine(0, 4);
   if (ui::icon_button("tb_fit", Icon::Fit, tr("Fit to view"))) navigate_ = 1;
   ImGui::SameLine(0, 4);
-  arrange_buttons(m);
-  ImGui::SameLine(0, 4);
-  view_buttons();
-  ImGui::SameLine(0, 4);
-  if (ui::icon_button("tb_up", Icon::ArrowUp, tr("Up one level"), false) && !req_.scope.empty()) enter(core::parent_id(req_.scope));
-  if (!path_error_.empty()) {
-    ImGui::SameLine(0, 12);
-    ui::tool_fit(ImGui::CalcTextSize(path_error_.c_str()).x);
-    ImGui::TextColored(rgb(241, 76, 76), "%s", path_error_.c_str());
-  }
-  ui::tool_row_end(&toolbar_full_w_);
+  lock_button();
 }
 
 void Ui::draw_note_dialogs(const Model& m) {
@@ -370,12 +353,13 @@ void Ui::draw_note_dialogs(const Model& m) {
                      : note_dialog_ == "add_topic" ? tr("New topic")
                      : note_dialog_ == "retitle"   ? tr("Rename")
                                                    : tr("Remove");
-  ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 30, 0), ImGuiCond_Appearing);
+  ui::dialog_size(ImVec2(30, 0), ImVec2(18, 0));
   bool open = true;
-  if (!ImGui::BeginPopupModal((std::string(head) + "###note_dialog").c_str(), &open, ImGuiWindowFlags_AlwaysAutoResize)) {
+  if (!ImGui::BeginPopupModal((std::string(head) + "###note_dialog").c_str(), &open)) {
     note_dialog_.clear();
     return;
   }
+  ui::dialog_keep_inside();
   auto close = [&] {
     note_dialog_.clear();
     ImGui::CloseCurrentPopup();
@@ -390,18 +374,16 @@ void Ui::draw_note_dialogs(const Model& m) {
     const auto* n = note_of(m, note_target_);
     bool own_file = n != nullptr && b != nullptr && n->file.starts_with(b->dir + "/");
     ui::muted("%s", topic ? tr("A topic is removed when it holds no notes.")
-                          : own_file ? tr("It leaves the schema; Undo brings it back with its text.")
-                                     : tr("Its file stays where it is: only the note leaves the schema; Undo brings it back."));
+                          : own_file ? tr("Undo brings it back")
+                                     : tr("The file stays, Undo brings the note back"));
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
-    ImGui::PushStyleColor(ImGuiCol_Button, rgb(180, 60, 60));
-    if (ImGui::Button(with_icon(Icon::Trash, tr("Remove")).c_str())) {
+    if (ui::primary_button(with_icon(Icon::Trash, tr("Remove")), ImVec2(0, 0), ui::filled(theme::kRed))) {
       auto id = note_target_;
       w_.apply_now([id](const core::Schema& s) { return agents::op_remove_block(s, id); });
       if (req_.selected == id) select(core::parent_id(id));
       close();
     }
-    ImGui::PopStyleColor();
   } else {
     if (note_dialog_ == "add_note" || note_dialog_ == "add_topic") {
       ui::muted("%s", fmt::format(fmt::runtime(tr("in {}")), note_target_.empty() ? tr("the top level") : block_title(m, note_target_)).c_str());
@@ -414,12 +396,10 @@ void Ui::draw_note_dialogs(const Model& m) {
     bool enter = ImGui::InputTextWithHint("##note_title", tr("title"), &note_title_buf_, ImGuiInputTextFlags_EnterReturnsTrue);
     std::string title(core::trim(note_title_buf_));
     bool bad = title.find_first_of("[]|\n") != std::string::npos;
-    if (bad) ImGui::TextColored(rgb(230, 160, 60), "%s", tr("A title cannot hold [ ] or |: [[links]] are written with them."));
+    if (bad) ImGui::TextColored(theme::col(theme::kOrange), "%s", tr("Without [ ] and |"));
     ImGui::Spacing();
     ImGui::BeginDisabled(title.empty() || bad);
-    ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));
-    bool go = ImGui::Button(with_icon(Icon::Check, note_dialog_ == "retitle" ? tr("Save") : tr("Create")).c_str()) || (enter && !title.empty() && !bad);
-    ImGui::PopStyleColor();
+    bool go = ui::primary_button(with_icon(Icon::Check, note_dialog_ == "retitle" ? tr("Save") : tr("Create"))) || (enter && !title.empty() && !bad);
     ImGui::EndDisabled();
     if (go) {
       if (note_dialog_ == "retitle") {
@@ -464,9 +444,9 @@ void Ui::proposal_buttons(const Model* m, const std::string& id) {
     req_.change = id;
   }
   if (pending) {
-    ImGui::SameLine(0, 4);
+    ui::same_line_if_fits(ui::icon_button_width(Icon::Check, tr("Approve")), 4);
     if (ui::icon_button("approve_p", Icon::Check, tr("Approve: the notes are written"), false, tr("Approve"))) w_.approve_proposal(id);
-    ImGui::SameLine(0, 4);
+    ui::same_line_if_fits(ui::icon_button_width(Icon::Close, tr("Reject")), 4);
     if (ui::icon_button("reject_p", Icon::Close, tr("Reject"), false, tr("Reject"))) w_.reject_proposal(id);
   }
   ImGui::PopID();
@@ -477,8 +457,7 @@ void Ui::side_proposals(const Model& m) {
     ui::muted("%s", tr("no proposals yet"));
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
-    ui::muted("%s", tr("Ask the notes assistant in the chat: what it would write or link comes here as a proposal; nothing is "
-                       "written before you approve it."));
+    ui::muted("%s", tr("No proposals yet"));
     ImGui::PopTextWrapPos();
     return;
   }
@@ -493,7 +472,7 @@ void Ui::side_proposals(const Model& m) {
     ImVec2 mn = ImGui::GetItemRectMin();
     float w = ImGui::GetItemRectSize().x;
     auto* dl = ImGui::GetWindowDrawList();
-    ImVec4 sc = p.status == "pending" ? rgb(240, 200, 30) : p.status == "approved" ? rgb(115, 201, 145) : rgb(150, 150, 150);
+    ImVec4 sc = p.status == "pending" ? theme::col(theme::kYellow) : p.status == "approved" ? theme::col(theme::kGreen) : theme::col(theme::kTextMuted);
     const char* st = p.status == "pending" ? tr("waits") : p.status == "approved" ? tr("approved") : tr("rejected");
     std::string head = fmt::format("{}  {}", p.id, st);
     dl->AddText(ImVec2(mn.x + 4, mn.y), ImGui::GetColorU32(sc), head.c_str());
@@ -548,24 +527,24 @@ void Ui::inspector_note(const Model& m, const index::BlockRow& b) {
   ImGui::EndGroup();
   ImGui::Spacing();
   const auto* n = note_of(m, b.id);
-  if (!topic && ui::icon_button("nt_open", Icon::Pencil, tr("Edit the text in a tab"), false, tr("Open"))) open_note(m, b.id);
-  if (topic && ui::icon_button("nt_enter", Icon::Layers, tr("Open this topic"), false, tr("Enter"))) enter(b.id);
-  ImGui::SameLine(0, 2);
-  if (ui::icon_button("nt_rename", Icon::Card, tr("Change the title (links that name it follow)"), false, tr("Rename"))) {
+  if (!topic && ui::icon_button("nt_open", Icon::Pencil, tr("Edit the text in a tab"))) open_note(m, b.id);
+  if (topic && ui::icon_button("nt_enter", Icon::Layers, tr("Open this topic"))) enter(b.id);
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Card, nullptr), 2);
+  if (ui::icon_button("nt_rename", Icon::Card, tr("Change the title (links that name it follow)"))) {
     note_dialog_ = "retitle";
     note_target_ = b.id;
     note_title_buf_ = b.purpose;
     note_dialog_focus_ = true;
   }
-  ImGui::SameLine(0, 2);
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Folder, nullptr), 2);
   if (ui::icon_button("nt_folder", Icon::Folder, tr("Open folder"))) w_.open_block_folder(b.id);
-  ImGui::SameLine(0, 2);
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Trash, nullptr), 2);
   if (ui::icon_button("nt_remove", Icon::Trash, tr("Remove"))) {
     note_dialog_ = "remove";
     note_target_ = b.id;
   }
-  ImGui::SameLine(0, 2);
-  if (ui::icon_button("nt_ask", Icon::Chat, tr("Ask the notes assistant about this (the chat, limited to it)"), false, tr("Ask"))) {
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Chat, nullptr), 2);
+  if (ui::icon_button("nt_ask", Icon::Chat, tr("Ask about this note"))) {
     chat_scope_ = {ChatScope::Kind::Block, b.id};
     scope_seen_block_ = req_.selected;
     show_chat_ = true;
@@ -601,7 +580,7 @@ void Ui::inspector_note(const Model& m, const index::BlockRow& b) {
     ImGui::BeginChild("nt_text", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders);
     std::string text = n != nullptr ? n->text : "";
     if (core::trim(text).empty()) {
-      ui::muted("%s", tr("(empty: Open writes it)"));
+      ui::muted("%s", tr("Nothing written yet"));
     } else if (n->markdown && n->doc) {
       // Markdown rendered (ADR 0040): links go to their notes, a double click edits that place.
       constexpr std::size_t kShownBlocks = 80;
@@ -639,10 +618,10 @@ void Ui::inspector_note(const Model& m, const index::BlockRow& b) {
     for (const auto& id : out) link_row(id, "out");
     for (const auto& msg : broken) {
       ImGui::PushTextWrapPos(0);
-      ImGui::TextColored(rgb(230, 160, 60), "%s %s", icon(Icon::Warning), msg.c_str());
+      ImGui::TextColored(theme::col(theme::kOrange), "%s %s", icon(Icon::Warning), msg.c_str());
       ImGui::PopTextWrapPos();
     }
-    if (out.empty() && broken.empty()) ui::muted("%s", tr("none: write [[title of a note]] in the text, or draw a line on the schema"));
+    if (out.empty() && broken.empty()) ui::muted("%s", tr("None yet"));
   }
   if (ui::section(fmt::format("{} ({})###nt_in", tr("LINKED FROM"), in.size()).c_str())) {
     for (const auto& id : in) link_row(id, "in");
@@ -655,7 +634,7 @@ void Ui::inspector_note(const Model& m, const index::BlockRow& b) {
       const auto& mn = m.mentions[i];
       ImGui::PushID(static_cast<int>(i));
       bool here = mn.src == b.id;  // this note names another one, or another note names this one
-      if (ui::icon_button("ment_link", Icon::Link, tr("Make these words a [[link]]"), false, tr("Link"))) w_.link_mention(mn.src, mn.dst);
+      if (ui::icon_button("ment_link", Icon::Link, tr("Make these words a [[link]]"))) w_.link_mention(mn.src, mn.dst);
       ImGui::SameLine();
       ImGui::PushTextWrapPos(0);
       ImGui::TextUnformatted(here ? fmt::format(fmt::runtime(tr("names \"{}\": {}")), block_title(m, mn.dst), mn.text).c_str()

@@ -18,18 +18,35 @@
 
 namespace kk::agents {
 
+// A function or a port the human gives a block of the sketch, as the lines of a card say it.
+struct SketchPort {
+  std::string dir;   // fn | in | out
+  std::string name;  // identifier
+  std::string type;  // optional: "(dt: float) -> void" of a fn, the type of data of in / out
+};
+
 struct SketchBlock {
   std::string name;     // identifier; the block id is <scope>.<name> (or <name> at the top level)
   std::string purpose;  // optional, the human's words
   std::string kind;     // "" (the architect decides) | group | leaf | entry | shared
   float x = 0, y = 0;   // place on the canvas
+  std::vector<SketchPort> ports = {};  // the functions and ports the human wants (the architect may add more)
 };
+
+// "fn update(dt: float) -> void", "in frames Frame[]", "out level": a port as a line of a card.
+std::string port_line(const SketchPort& p);
+
+// A port of `dir` from what the human typed after it: "update(dt: float) -> void" of a fn,
+// "frames Frame[]" (or "frames: Frame[]") of in / out. The name is the word it starts with.
+SketchPort sketch_port(std::string dir, std::string_view text);
 
 // A dependency the human drew: `from` uses / sends to / calls `to` (block ids: blocks of the
 // sketch or blocks that exist).
 struct SketchLink {
   std::string from, to;
-  std::string note;  // optional: what goes along it
+  std::string note;          // optional: what goes along it
+  std::string from_port = {};  // optional: the port it leaves, "out level" ("" = the block)
+  std::string to_port = {};    // optional: the port or function it reaches, "fn update", "in frames"
 };
 
 struct Sketch {
@@ -68,22 +85,26 @@ struct SchemaShape {
   std::set<std::string> groups;            // every group
   std::set<std::string> childless_groups;  // groups not expanded yet: links through them come later
   std::vector<std::pair<std::string, std::string>> links;  // block → block, any kind
+  std::map<std::string, std::set<std::string>> ports;      // block → "fn update", "in frames", "out level"
 };
 SchemaShape shape_of(const core::Schema& s);
 
 struct SketchCheck {
   std::map<std::string, std::string> found;  // sketch block id → the block that realizes it ("" = missing)
   std::vector<int> links;                    // per sketch link: 1 kept, 0 missing, -1 pending (an end not expanded yet)
-  std::vector<std::string> gaps;             // "block a is not in the schema", "dependency a -> b is not kept"
+  std::vector<std::string> gaps;             // "block a is not in the schema", "dependency a -> b is not kept", "fn a.f is not kept"
+  std::size_t ports_total = 0;               // functions and ports of the sketch's blocks that are in the schema
+  std::size_t ports_kept = 0;                // ... that their block (or a block inside it) has
   [[nodiscard]] std::size_t kept_blocks() const;
   [[nodiscard]] std::size_t kept_links() const;
 };
 // A sketch block is kept by the block of the same id or the one `map` names; a dependency
-// a -> b by a link (either direction) between a block of a's subtree and one of b's.
+// a -> b by a link (either direction) between a block of a's subtree and one of b's; a function or port of a block by
+// the same port (direction and name) on that block or a block inside it.
 SketchCheck check_sketch(const Sketch& s, const SchemaShape& shape);
 
 // The gaps that `deviations` does not explain: a block's gap is explained when the text names
-// the block, a dependency's when it names both ends.
+// the block, a dependency's when it names both ends, a function's when it names the function.
 std::vector<std::string> unexplained_gaps(const Sketch& s, const SketchCheck& c, std::string_view deviations);
 
 // "a -> b" lines (also "a: b", "a = b"), one per line or separated by ';' or ','.
@@ -105,8 +126,8 @@ PrototypeSend plan_prototype_send(const Sketch& s, const SchemaShape& shape, boo
 // What the schema keeps of the sketch, as text for an agent or the user.
 std::string sketch_report(const Sketch& s, const SchemaShape& shape);
 
-// A sketch an agent writes (kk_prototype action=set): {level, idea, blocks: [{name, purpose, kind}],
-// dependencies: [{from, to, note}]}; a bare name of a block of the sketch in a dependency is its
+// A sketch an agent writes (kk_prototype action=set): {level, idea, blocks: [{name, purpose, kind,
+// ports: [{dir, name, type}]}], dependencies: [{from, to, note}]}; a bare name of a block of the sketch in a dependency is its
 // id on the level. Places are not set (lay_out_sketch).
 kk::Result<Sketch> sketch_from_json(std::string_view text);
 

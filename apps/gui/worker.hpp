@@ -155,6 +155,7 @@ class Worker {
   // Writes a ticket edited by hand (parsed, refused while an agent holds it; ADR 0033).
   void save_ticket(const std::string& id, const std::string& text);
   void save_positions(const std::string& view, std::map<std::string, layout::Pos> pos);
+  // Starts the text editor of this computer (ADR 0073), never the desktop's choice for the file.
   void open_in_editor(const std::string& rel_file, int line);
   // Opens a folder of the project in the system file manager (xdg-open): "" = the root.
   void open_folder(const std::string& rel_dir);

@@ -11,7 +11,9 @@
 #include <map>
 #include <set>
 
+#include "kk/core/graph.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/pins.hpp"
 #include "kk/core/text.hpp"
 #include "kk/index/index.hpp"
 
@@ -893,7 +895,35 @@ std::string Index::locate(std::string_view text, int limit) {
     if (fts != "(no matches)\n" && fts != "(empty query)\n") return fts;
     return fmt::format("(no block matches: {})\n", core::join(query, " "));
   }
-  std::stable_sort(ranked.begin(), ranked.end(), [](const Cand* a, const Cand* b) { return a->score > b->score; });
+  // Equal scores: the block more is depended upon first (rank over who depends on whom, ADR 0058).
+  std::map<std::string, double> rank;
+  {
+    auto snap = snapshot();
+    std::map<std::string, int> at;
+    for (const auto& b : snap.blocks) at.emplace(b.id, static_cast<int>(at.size()));
+    std::vector<std::pair<int, int>> deps;  // i -> j: i depends on j
+    auto add = [&](const std::string& a, const std::string& b) {
+      auto ia = at.find(a);
+      auto ib = at.find(b);
+      if (ia != at.end() && ib != at.end()) deps.emplace_back(ia->second, ib->second);
+    };
+    for (const auto& l : snap.links) {
+      if (l.kind == "data" || l.kind == "event") {
+        add(l.dst_block, l.src_block);
+      } else if (l.kind == "call" || l.kind == "use") {
+        add(l.src_block, l.dst_block);
+      } else if (l.kind == "state") {
+        add(l.src_block, l.dst_block);
+        add(l.dst_block, l.src_block);
+      }
+    }
+    auto pr = core::pagerank(core::make_digraph(static_cast<int>(at.size()), deps));
+    for (const auto& [id, i] : at) rank[id] = pr.empty() ? 0.0 : pr[static_cast<std::size_t>(i)];
+  }
+  std::stable_sort(ranked.begin(), ranked.end(), [&](const Cand* a, const Cand* b) {
+    if (std::abs(a->score - b->score) > 1e-9) return a->score > b->score;
+    return rank[a->id] > rank[b->id] + 1e-12;
+  });
   std::string out = fmt::format("@locate {}\n", core::join(query, " "));
   for (int i = 0; i < limit && i < static_cast<int>(ranked.size()); ++i) {
     auto& c = *ranked[static_cast<std::size_t>(i)];
@@ -910,6 +940,16 @@ std::string Index::locate(std::string_view text, int limit) {
     std::vector<std::string> sy;
     for (std::size_t k = 0; k < c.symbols.size() && k < 5; ++k) sy.push_back(c.symbols[k].second);
     if (!sy.empty()) out += "   symbols " + core::join(sy, ", ") + "\n";
+    // Pinned instructions of the block (docs/adr/0059): whoever works there must follow them.
+    if (const auto* sch = schema()) {
+      if (auto pins = core::load_pins(*sch, c.id); pins && !pins->empty()) {
+        std::vector<std::string> texts;
+        for (const auto& p : *pins) texts.push_back(p.text);
+        auto joined = core::join(texts, " | ");
+        if (joined.size() > 200) joined = core::truncate_utf8(joined, 200) + "...";
+        out += fmt::format("   pinned {}: {}\n", pins->size(), joined);
+      }
+    }
   }
   return out;
 }

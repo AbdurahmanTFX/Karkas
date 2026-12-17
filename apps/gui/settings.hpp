@@ -1,6 +1,8 @@
 #pragma once
 // User settings of karkas-gui: ~/.config/karkas/gui.json (language, sizes).
+#include <cstdint>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -19,6 +21,7 @@ struct GuiSettings {
   // The two workspaces (ADR 0038): the last project opened of each kind; the mode switch of the Karkas
   // menu opens it.
   std::string last_code, last_notes;
+  std::map<std::string, std::int64_t> opened_at;  // project root → unix time it was last opened (the start page)
   int note_view = 0;  // how a Markdown note's tab opens (ADR 0040): 0 its text, 1 text and view side by side, 2 the view
   // Layout of the panels (ADR 0021): sizes of the split areas, windows and tabs shown.
   float tickets_list_w = 0.0f;  // width of the ticket list in the bottom panel (0 = half)
@@ -31,13 +34,23 @@ struct GuiSettings {
   bool show_activity = true;    // the activity bar on the left
   bool show_status = true;      // the status bar at the bottom
   bool square_lines = false;    // lines of the schema drawn with right angles (ADR 0043)
+  bool animations = true;       // popups fade, highlights glide, the schema moves smoothly (ADR 0071)
+  std::string palette;          // colors of the window: the key of a theme::Palette, "" = the first one (ADR 0071)
+  bool light = false;           // the light variant of the palette (ADR 0071)
+  std::map<std::string, std::string> keys;  // the keys the human chose: keys.hpp, changes()
   bool schema_locked = false;   // mouse on the schema locked: look, move around, select only (ADR 0045)
   // Sizes of the docked panels as parts of the window: the default layout (ADR 0032).
   float side_frac = 0.19f, inspector_frac = 0.26f, bottom_frac = 0.28f;
   // Tiles that are windows of the desktop (side, inspector, tickets, agents, build, costs,
-  // drift, chat); where the others are docked or float is kept in gui_layout.ini.
+  // drift, chat), and those the human let lie over the others; where the rest is docked is in gui_layout.ini.
   std::vector<std::string> os_windows;
+  std::vector<std::string> floating;
+  int layout = 0;  // version of the default layout the saved one was made with
 };
+
+// A saved layout older than this gives way once to the default one: the side bar, the inspector and the chat have
+// the whole height, the bottom panels stand between them, nothing lies over anything (ADR 0071).
+inline constexpr int kLayoutVersion = 2;
 
 // The dock layout of the tiles (ImGui's ini text), next to gui.json.
 std::filesystem::path layout_path();

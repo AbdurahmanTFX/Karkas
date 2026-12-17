@@ -3,9 +3,11 @@
 #include <iostream>
 
 #include "app.hpp"
+#include "kk/hsgm/cluster.hpp"
 #include "kk/hsgm/consistency.hpp"
 #include "kk/hsgm/diag.hpp"
 #include "kk/hsgm/propagation.hpp"
+#include "kk/hsgm/structure.hpp"
 #include "kk/hsgm/summary.hpp"
 #include "kk/hsgm/views.hpp"
 #include "kk/hsgm/width.hpp"
@@ -15,9 +17,11 @@ namespace kk::cli {
 namespace {
 
 AutoRegister reg([](CLI::App& cli, App& app) {
-  auto* cmd = cli.add_subcommand("hsgm", "experimental HSGM measurements (ADR 0049): diag views propagation consistency width");
+  auto* cmd = cli.add_subcommand("hsgm", "experimental HSGM measurements (ADR 0049, 0058, 0060): diag views propagation consistency width structure cluster");
   static std::string what;
-  cmd->add_option("measurement", what, "diag | views | propagation | consistency | width (none: a summary)");
+  cmd->add_option("measurement", what, "diag | views | propagation | consistency | width | structure | cluster (none: a summary)");
+  static std::string target;
+  cmd->add_option("target", target, "cluster: the group whose children to cut into sub-groups (root = the top level)");
   cmd->callback([&app] {
     auto root = app.root();
     setup_logging(app, root, false);
@@ -52,7 +56,15 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       std::cout << hsgm::to_text(hsgm::width(*in));
       return;
     }
-    die("unknown measurement '" + what + "': diag views propagation consistency width");
+    if (what == "cluster") {
+      std::cout << hsgm::edit_script(hsgm::propose_clusters(*in, target.empty() ? std::string("root") : target));
+      return;
+    }
+    if (what == "structure") {
+      std::cout << hsgm::to_text(hsgm::structure(*in));
+      return;
+    }
+    die("unknown measurement '" + what + "': diag views propagation consistency width structure cluster");
   });
 });
 

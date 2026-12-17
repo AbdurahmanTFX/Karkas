@@ -22,6 +22,35 @@ void mouse_at(ImGuiIO& io, float x, float y) {
   if (windows) io.AddMouseViewportEvent(ImGui::GetMainViewport()->ID);
 }
 
+struct KeyPress {
+  ImGuiKey key = ImGuiKey_None;
+  bool ctrl = false, shift = false, alt = false;
+};
+
+std::optional<KeyPress> key_named(std::string name) {
+  KeyPress k;
+  for (bool more = true; more;) {
+    more = false;
+    if (name.starts_with("ctrl+")) k.ctrl = more = true;
+    if (name.starts_with("shift+")) k.shift = more = true;
+    if (name.starts_with("alt+")) k.alt = more = true;
+    if (more) name = name.substr(name.find('+') + 1);
+  }
+  static const std::pair<const char*, ImGuiKey> names[] = {
+      {"esc", ImGuiKey_Escape},    {"enter", ImGuiKey_Enter}, {"tab", ImGuiKey_Tab},     {"backspace", ImGuiKey_Backspace},
+      {"delete", ImGuiKey_Delete}, {"home", ImGuiKey_Home},   {"end", ImGuiKey_End},     {"left", ImGuiKey_LeftArrow},
+      {"right", ImGuiKey_RightArrow}, {"up", ImGuiKey_UpArrow}, {"down", ImGuiKey_DownArrow}, {",", ImGuiKey_Comma}};
+  for (const auto& [n, key] : names) {
+    if (name == n) k.key = key;
+  }
+  for (int i = 1; i <= 12; ++i) {
+    if (name == "f" + std::to_string(i)) k.key = static_cast<ImGuiKey>(ImGuiKey_F1 + (i - 1));
+  }
+  if (name.size() == 1 && name[0] >= 'a' && name[0] <= 'z') k.key = static_cast<ImGuiKey>(ImGuiKey_A + (name[0] - 'a'));
+  if (k.key == ImGuiKey_None) return std::nullopt;
+  return k;
+}
+
 }  // namespace
 
 std::optional<InputScript> InputScript::parse(std::string_view text, std::string* error) {
@@ -37,9 +66,11 @@ std::optional<InputScript> InputScript::parse(std::string_view text, std::string
     auto w = core::split_ws(raw);
     if (w.empty()) continue;
     const auto& cmd = w[0];
-    bool shift = w.back() == "shift";
+    const bool ctrl = w.back() == "ctrl+shift";
+    const bool shift = ctrl || w.back() == "shift";
     auto key_shift = [&](bool down) {
       if (shift) f.emplace_back([down](ImGuiIO& io) { io.AddKeyEvent(ImGuiMod_Shift, down); });
+      if (ctrl) f.emplace_back([down](ImGuiIO& io) { io.AddKeyEvent(ImGuiMod_Ctrl, down); });
     };
     if (w.size() >= 3 && cmd != "key" && cmd != "type" && cmd != "drop") {
       bool two_points = (cmd == "drag" || cmd == "rdrag") && w.size() == 5;
@@ -101,40 +132,25 @@ std::optional<InputScript> InputScript::parse(std::string_view text, std::string
       f.emplace_back([](ImGuiIO& io) { io.AddMouseButtonEvent(1, false); });
     } else if (cmd == "wait" && w.size() == 2) {
       for (int i = 0; i < std::atoi(w[1].c_str()); ++i) f.emplace_back([](ImGuiIO&) {});
-    } else if (cmd == "key" && w.size() == 2 && w[1] == "ctrl+o") {
-      f.emplace_back([](ImGuiIO& io) {
-        io.AddKeyEvent(ImGuiMod_Ctrl, true);
-        io.AddKeyEvent(ImGuiKey_LeftCtrl, true);
+    } else if (cmd == "key" && w.size() == 2 && key_named(w[1])) {  // "enter", "f5", "ctrl+k", "ctrl+shift+f"
+      const KeyPress k = *key_named(w[1]);
+      f.emplace_back([k](ImGuiIO& io) {
+        if (k.ctrl) io.AddKeyEvent(ImGuiMod_Ctrl, true);
+        if (k.ctrl) io.AddKeyEvent(ImGuiKey_LeftCtrl, true);
+        if (k.shift) io.AddKeyEvent(ImGuiMod_Shift, true);
+        if (k.shift) io.AddKeyEvent(ImGuiKey_LeftShift, true);
+        if (k.alt) io.AddKeyEvent(ImGuiMod_Alt, true);
+        if (k.alt) io.AddKeyEvent(ImGuiKey_LeftAlt, true);
       });
-      f.emplace_back([](ImGuiIO& io) { io.AddKeyEvent(ImGuiKey_O, true); });
-      f.emplace_back([](ImGuiIO& io) { io.AddKeyEvent(ImGuiKey_O, false); });
-      f.emplace_back([](ImGuiIO& io) {
-        io.AddKeyEvent(ImGuiKey_LeftCtrl, false);
-        io.AddKeyEvent(ImGuiMod_Ctrl, false);
-      });
-    } else if (cmd == "key" && w.size() == 2 &&
-               (w[1] == "esc" || w[1] == "enter" || w[1] == "end" || w[1] == "home" || w[1] == "backspace" || w[1] == "down" ||
-                w[1] == "f5" || w[1] == "f11")) {
-      ImGuiKey k = w[1] == "esc"       ? ImGuiKey_Escape
-                   : w[1] == "f5"      ? ImGuiKey_F5
-                   : w[1] == "f11"     ? ImGuiKey_F11
-                   : w[1] == "enter"   ? ImGuiKey_Enter
-                   : w[1] == "end"     ? ImGuiKey_End
-                   : w[1] == "home"    ? ImGuiKey_Home
-                   : w[1] == "down"    ? ImGuiKey_DownArrow
-                                       : ImGuiKey_Backspace;
-      f.emplace_back([k](ImGuiIO& io) { io.AddKeyEvent(k, true); });
-      f.emplace_back([k](ImGuiIO& io) { io.AddKeyEvent(k, false); });
-    } else if (cmd == "key" && w.size() == 2 && w[1] == "ctrl+v") {
-      f.emplace_back([](ImGuiIO& io) {
-        io.AddKeyEvent(ImGuiMod_Ctrl, true);
-        io.AddKeyEvent(ImGuiKey_LeftCtrl, true);
-      });
-      f.emplace_back([](ImGuiIO& io) { io.AddKeyEvent(ImGuiKey_V, true); });
-      f.emplace_back([](ImGuiIO& io) { io.AddKeyEvent(ImGuiKey_V, false); });
-      f.emplace_back([](ImGuiIO& io) {
-        io.AddKeyEvent(ImGuiKey_LeftCtrl, false);
-        io.AddKeyEvent(ImGuiMod_Ctrl, false);
+      f.emplace_back([k](ImGuiIO& io) { io.AddKeyEvent(k.key, true); });
+      f.emplace_back([k](ImGuiIO& io) { io.AddKeyEvent(k.key, false); });
+      f.emplace_back([k](ImGuiIO& io) {
+        if (k.alt) io.AddKeyEvent(ImGuiKey_LeftAlt, false);
+        if (k.alt) io.AddKeyEvent(ImGuiMod_Alt, false);
+        if (k.shift) io.AddKeyEvent(ImGuiKey_LeftShift, false);
+        if (k.shift) io.AddKeyEvent(ImGuiMod_Shift, false);
+        if (k.ctrl) io.AddKeyEvent(ImGuiKey_LeftCtrl, false);
+        if (k.ctrl) io.AddKeyEvent(ImGuiMod_Ctrl, false);
       });
     } else if (cmd == "drop" && w.size() >= 2) {  // a file dropped on the window (ADR 0041)
       std::string path(core::trim(std::string_view(raw).substr(raw.find("drop") + 4)));

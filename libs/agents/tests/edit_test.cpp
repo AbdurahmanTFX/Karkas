@@ -45,7 +45,7 @@ TEST_CASE("edit: add a leaf and a group, undo restores the files (stage 9)") {
   CHECK_FALSE(agents::op_add_block(load(p), "dsp", "gain", core::BlockKind::Leaf, "p"));    // exists
 }
 
-TEST_CASE("edit: ports — add, remove (links to it are cut), undo") {
+TEST_CASE("edit: ports - add, remove (links to it are cut), undo") {
   test::FixtureCopy p("wavkit");
   auto before = test::read(p / "blocks/stream/ring/block.ksl");
   auto a = apply(p, agents::op_add_port(load(p), "dsp.gain", core::PortDir::Out, "level", "float"));
@@ -61,7 +61,7 @@ TEST_CASE("edit: ports — add, remove (links to it are cut), undo") {
   CHECK_FALSE(agents::op_add_port(load(p), "dsp", core::PortDir::In, "x", "T"));  // group
 }
 
-TEST_CASE("edit: connect out → in and fn → call on the picture") {
+TEST_CASE("edit: connect out -> in and fn -> call on the picture") {
   test::FixtureCopy p("wavkit");
   apply(p, agents::op_connect(load(p), "stream.ring", "pop", "mix"));
   CHECK(core::contains(test::read(p / "blocks/mix/block.ksl"), "in      pop Frame[] from=stream.ring:pop"));

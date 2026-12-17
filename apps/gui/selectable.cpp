@@ -101,10 +101,10 @@ std::pair<std::size_t, std::size_t> word_at(std::string_view s, std::size_t off)
 }
 
 std::vector<TextSpan> ksl_spans(std::string_view text) {
-  const ImU32 comment = IM_COL32(106, 153, 85, 255);
-  const ImU32 record = IM_COL32(197, 134, 192, 255);
-  const ImU32 directive = IM_COL32(86, 156, 214, 255);
-  const ImU32 level = IM_COL32(220, 180, 100, 255);
+  const ImU32 comment = theme::kTextMuted;
+  const ImU32 record = theme::kPurple;
+  const ImU32 directive = theme::kAccentSoft;
+  const ImU32 level = theme::kOrange;
   const ImU32 section = theme::kTextMuted;
   std::vector<TextSpan> out;
   std::size_t pos = 0;
@@ -186,7 +186,7 @@ void TextSelect::text(const char* id, std::string_view s, ImVec4 color, ImFont* 
   float width = wrap_pos >= 0.0f ? ImGui::CalcWrapWidthForPos(pos, wrap_pos) : ImGui::GetContentRegionAvail().x;
   width = std::max(width, fs * 2);
   const Layout& l = layout(pid, s, f, fs, width);
-  float lh = fs;
+  float lh = std::round(fs * leading_);
   auto n_lines = static_cast<int>(std::max<std::size_t>(1, l.lines.size()));
   float h = lh * static_cast<float>(n_lines);
   // An item of its own: a press holds the mouse until it is released (the drag selects, the
@@ -290,6 +290,7 @@ void TextSelect::text(const char* id, std::string_view s, ImVec4 color, ImFont* 
     for (int i = first; i <= last; ++i) {
       const auto& [lb, le] = l.lines[static_cast<std::size_t>(i)];
       float y = pos.y + lh * static_cast<float>(i);
+      float ty = y + std::floor((lh - fs) * 0.5f);
       if (se > sb && se > lb && sb <= le) {
         std::size_t a = std::max(sb, lb);
         std::size_t b = std::min(se, le);
@@ -299,7 +300,7 @@ void TextSelect::text(const char* id, std::string_view s, ImVec4 color, ImFont* 
         if (x1 > x0) dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, y + lh), sel_col);
       }
       if (spans == nullptr || spans->empty()) {
-        dl->AddText(f, fs, ImVec2(pos.x, y), col, s.data() + lb, s.data() + le);
+        dl->AddText(f, fs, ImVec2(pos.x, ty), col, s.data() + lb, s.data() + le);
         continue;
       }
       auto it = std::upper_bound(spans->begin(), spans->end(), lb, [](std::size_t v, const TextSpan& t) { return v < t.at; });
@@ -309,7 +310,7 @@ void TextSelect::text(const char* id, std::string_view s, ImVec4 color, ImFont* 
       while (p < le) {
         std::size_t next = it == spans->end() ? le : std::min(le, std::max(p, it->at));
         if (next > p) {
-          dl->AddText(f, fs, ImVec2(x, y), c, s.data() + p, s.data() + next);
+          dl->AddText(f, fs, ImVec2(x, ty), c, s.data() + p, s.data() + next);
           x += width_of(f, fs, s, p, next);
           p = next;
         }
@@ -353,11 +354,11 @@ void TextSelect::end() {
     open_menu_ = false;
   }
   if (ImGui::BeginPopup("##text_menu")) {
-    if (ImGui::MenuItem(with_icon(Icon::Copy, tr("Copy")).c_str(), "Ctrl+C", false, !selected_.empty())) {
+    if (ImGui::MenuItem(with_icon(Icon::Copy, tr("Copy")).c_str(), nullptr, false, !selected_.empty())) {
       ImGui::SetClipboardText(selected_.c_str());
     }
     if (ImGui::MenuItem(tr("Copy the whole message"))) ImGui::SetClipboardText(menu_piece_.c_str());
-    if (ImGui::MenuItem(tr("Select all"), "Ctrl+A") && first_piece_ != 0) {
+    if (ImGui::MenuItem(tr("Select all")) && first_piece_ != 0) {
       anchor_ = {first_piece_, 0};
       focus_ = {last_piece_, last_size_};
     }

@@ -14,6 +14,7 @@
 #include "kk/core/cancel.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
+#include "kk/llm/discover.hpp"
 
 namespace kk::llm {
 
@@ -94,6 +95,7 @@ std::optional<McpTurn> McpQueue::turn(const std::string& id) const {
   t.tier = str(j, "tier");
   t.model = str(j, "model");
   t.subagent = str(j, "subagent");
+  t.client = str(j, "client");
   t.seq = j.value("seq", 0);
   t.ts = j.value("ts", static_cast<std::int64_t>(0));
   std::error_code ec;
@@ -129,6 +131,17 @@ std::int64_t McpQueue::paused_until() const {
   return t ? std::atoll(t->c_str()) : 0;
 }
 
+void McpQueue::allow_client() const {
+  std::error_code ec;
+  fs::create_directories(dir_, ec);
+  (void)write_atomic(dir_ / "client_allowed", std::to_string(now_s()));
+}
+
+std::int64_t McpQueue::client_allowed_at() const {
+  auto t = core::read_file(dir_ / "client_allowed");
+  return t ? std::atoll(t->c_str()) : 0;
+}
+
 kk::VoidResult McpQueue::answer(const std::string& id, const std::string& answer_json) const {
   std::error_code ec;
   if (!fs::exists(turns_dir() / (id + ".req.json"), ec)) return kk::fail("mcp", "no turn " + id + " waits (answered already, or its run ended)");
@@ -141,6 +154,7 @@ kk::VoidResult McpQueue::put(const McpTurn& meta, const std::string& request_jso
   json m = {{"run", meta.run},     {"ticket", meta.ticket}, {"role", meta.role},         {"block", meta.block},
             {"tier", meta.tier},   {"model", meta.model},   {"subagent", meta.subagent}, {"seq", meta.seq},
             {"ts", meta.ts}};
+  if (!meta.client.empty()) m["client"] = meta.client;
   if (auto r = write_atomic(turns_dir() / (meta.id + ".req.json"), request_json); !r) return r;
   return write_atomic(turns_dir() / (meta.id + ".meta.json"), m.dump(-1, ' ', false, kReplace));
 }
@@ -284,10 +298,12 @@ kk::Result<Response> McpBridgeProvider::send(const Request& req) {
   t.tier = str(meta, "tier");
   t.model = req.model;
   t.subagent = str(meta, "subagent");
+  t.client = str(meta, "client");
   t.seq = seq_;
   t.ts = now_s();
   if (auto r = queue_.put(t, turn_request_json(req, t.id)); !r) return std::unexpected(r.error());
-  spdlog::info("mcp: turn {} waits for the MCP client ({} {} {})", t.id, t.role, t.block, t.tier);
+  spdlog::info("mcp: turn {} waits for the MCP client{} ({} {} {})", t.id, t.client.empty() ? "" : " " + t.client, t.role, t.block,
+               t.tier);
   auto t0 = std::chrono::steady_clock::now();
   int polls = 0;
   while (true) {
@@ -305,9 +321,16 @@ kk::Result<Response> McpBridgeProvider::send(const Request& req) {
     }
     if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(wait_s_)) {
       queue_.remove(t.id);
-      return kk::fail("mcp", fmt::format("no MCP client answered turn {} in {} s. Agents run in mode \"mcp\": connect Claude Code "
-                                         "to `karkas mcp` and let it serve the turns (kk_agent_next / kk_agent_act), or switch "
-                                         "[agents] mode to \"api\"",
+      if (!t.client.empty()) {
+        // A turn of a tier bound to one client (ADR 0056): only that client could take it.
+        return kk::fail("mcp", fmt::format("{} did not answer turn {} (tier {}) in {} s: open it on this project and let it serve "
+                                           "the turns (kk_agent_next / kk_agent_act), or give this level or block another AI "
+                                           "(karkas-gui: Settings -> AI)",
+                                           mcp_client_name(t.client), t.id, t.tier, wait_s_));
+      }
+      return kk::fail("mcp", fmt::format("no MCP client answered turn {} in {} s. Agents run in mode \"mcp\": connect an MCP client "
+                                         "(Antigravity, Cursor, VS Code, Codex, Gemini CLI, Claude Code...) to `karkas mcp` and let it "
+                                         "serve the turns (kk_agent_next / kk_agent_act), or switch [agents] mode to \"api\"",
                                          t.id, wait_s_));
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(60));

@@ -12,7 +12,8 @@ enum class Icon {
   Folder, FolderOpen, File, Cube, Play, Library, Gear, Search, Layers, Link, Undo, Plus, Close, Check,
   Warning, Error, Info, Ticket, Agent, Hammer, Coins, Changes, Eye, Fit, Home, ArrowUp, Schema, Code,
   Sliders, Files, Wave, Dot, Pin, Card, Stop, Trash, Send, Chat,
-  Copy, Windows, Pencil, Bolt, ChevronRight, ChevronDown, Ghost, Float, PopOut, Dock, Sketch, Corner, Focus, Lock, Unlock, Count
+  Copy, Windows, Pencil, Bolt, ChevronRight, ChevronDown, Ghost, Float, PopOut, Dock, Sketch, Corner, Focus, Lock, Unlock,
+  Terminal, Refresh, PanelLeft, PanelBottom, PanelRight, User, Minus, Flask, Chip, FilePlus, CheckCircle, Clock, Keyboard, Book, Arrange, Moon, Sun, Import, Count
 };
 
 // UTF-8 text of the icon glyph (U+E000 + index).

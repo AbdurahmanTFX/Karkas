@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.29)
-project(karkas VERSION 0.2.1 LANGUAGES C CXX)
+project(karkas VERSION 0.3.0 LANGUAGES C CXX)
 # The version shown by --version and in package names: PROJECT_VERSION plus a pre-release label
 # ("-beta.1"); the label is empty for a release.
-set(KARKAS_VERSION_LABEL "")
+set(KARKAS_VERSION_LABEL "-beta.1")
 set(KARKAS_VERSION "${PROJECT_VERSION}${KARKAS_VERSION_LABEL}")
 if(WIN32)
   enable_language(RC)  # icons, version and manifest of the .exe files (docs/adr/0046)
@@ -11,6 +11,7 @@ endif()
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)  # no C++ modules here: one process less per source file (ADR 0074)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(KARKAS_GUI "Build GUI" ON)

@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <thread>
+#include <vector>
 
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
@@ -73,6 +74,35 @@ TEST_CASE("mcp: protocol details") {
   // Invalid request.
   auto bad = json::parse(*server.handle(R"({"id":3,"method":"ping"})"));
   CHECK(bad["error"]["code"] == -32600);
+}
+
+TEST_CASE("mcp: initialize tells the server which client it serves, before the instructions are made (ADR 0056)") {
+  McpFixture f;
+  mcp::ServerOptions o;
+  std::vector<std::string> seen;
+  o.on_initialize = [&](const std::string& name) { seen.push_back(name); };
+  o.instructions = [&] { return seen.empty() ? std::string("none") : "client " + seen.back(); };
+  mcp::Server server(*f.idx, o);
+  auto init = server.handle(
+      R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"cursor-vscode","version":"1.0.0"}}})");
+  REQUIRE(init);
+  CHECK(json::parse(*init)["result"]["instructions"] == "client cursor-vscode");
+  // No clientInfo, or a name that is not text: the client is unknown ("").
+  REQUIRE(server.handle(R"({"jsonrpc":"2.0","id":2,"method":"initialize","params":{"clientInfo":{"name":7}}})"));
+  REQUIRE(server.handle(R"({"jsonrpc":"2.0","id":3,"method":"initialize","params":{}})"));
+  CHECK(seen == std::vector<std::string>{"cursor-vscode", "", ""});
+}
+
+TEST_CASE("mcp: kk_pins is offered when wired and reads the pins of a block (ADR 0059)") {
+  McpFixture f;
+  mcp::Server plain(*f.idx, {});
+  CHECK(plain.tools_json().find("kk_pins") == std::string::npos);
+  mcp::ServerOptions o;
+  o.pins = [](const std::string& block) { return "pins of " + block; };
+  mcp::Server server(*f.idx, o);
+  CHECK(server.tools_json().find("kk_pins") != std::string::npos);
+  auto r = json::parse(*server.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kk_pins","arguments":{"block":"dsp.echo"}}})"));
+  CHECK(r["result"]["content"][0]["text"] == "pins of dsp.echo");
 }
 
 TEST_CASE("mcp: kk_run_tests is offered only with a runner") {
@@ -250,12 +280,12 @@ TEST_CASE("mcp: a request limited to a block, a message about a ticket, the prot
   mcp::ServerOptions o;
   std::string got;
   o.start_ticket = [&](const std::string& kind, const std::string& text, const std::vector<std::string>& facts,
-                       const std::string& block) -> kk::Result<std::string> {
-    got = kind + "|" + text + "|" + std::to_string(facts.size()) + "|" + block;
+                       const std::string& block, const std::string& agent) -> kk::Result<std::string> {
+    got = kind + "|" + text + "|" + std::to_string(facts.size()) + "|" + block + "|" + agent;
     return std::string("created T-0002");
   };
-  o.run_ticket = [&](const std::string& id, bool force, const std::string& note) -> kk::Result<std::string> {
-    got = id + "|" + (force ? "force" : "") + "|" + note;
+  o.run_ticket = [&](const std::string& id, bool force, const std::string& note, const std::string& agent) -> kk::Result<std::string> {
+    got = id + "|" + (force ? "force" : "") + "|" + note + "|" + agent;
     return std::string("runs again");
   };
   o.prototype = [&](const std::string& action, const std::string& sketch) -> kk::Result<std::string> {
@@ -275,11 +305,13 @@ TEST_CASE("mcp: a request limited to a block, a message about a ticket, the prot
     return json::parse(*server.handle(req.dump()))["result"];
   };
   CHECK(call("kk_task", {{"text", "add reset"}, {"block", "stream.ring"}})["isError"] == false);
-  CHECK(got == "feature|add reset|0|stream.ring");
+  CHECK(got == "feature|add reset|0|stream.ring|");
+  CHECK(call("kk_task", {{"text", "cover the overrun"}, {"block", "stream.ring, dsp"}, {"agent", "tester"}})["isError"] == false);
+  CHECK(got == "feature|cover the overrun|0|stream.ring, dsp|tester");
   CHECK(call("kk_debug", {{"text", "drops"}, {"facts", {"fill=0"}}})["isError"] == false);
-  CHECK(got == "bug|drops|1|");
+  CHECK(got == "bug|drops|1||");
   CHECK(call("kk_ticket_run", {{"id", "T-0001"}, {"note", "also on seek"}})["isError"] == false);
-  CHECK(got == "T-0001||also on seek");
+  CHECK(got == "T-0001||also on seek|");
   auto set = call("kk_prototype", {{"action", "set"}, {"idea", "player"}, {"blocks", {{{"name", "io"}}}}});
   CHECK(set["isError"] == false);
   auto sent = json::parse(got.substr(got.find('|') + 1));

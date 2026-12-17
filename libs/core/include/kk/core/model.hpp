@@ -20,7 +20,8 @@ enum class BlockStatus {
   Design, ApiFrozen, TestsReady, Implemented, Passing, Failing, Drift, NeedsReview
 };
 enum class TicketKind { Bug, Feature, Change, Question };
-enum class TicketStatus { Open, Descending, Fixing, Verifying, Closed, Escalated };
+// Delegated: the descent reached a block a member owns (docs/adr/0065); the ticket waits for their work.
+enum class TicketStatus { Open, Descending, Fixing, Verifying, Closed, Escalated, Delegated };
 enum class ReportStatus { Fixed, Done, Failed, NeedsContractChange, NeedsInfo, NotHere };
 
 std::string_view to_string(BlockKind k);
@@ -231,7 +232,14 @@ struct Ticket {
   std::string id;
   std::vector<Attr> header_attrs;  // e.g. view=path at=stream (path views)
   Scalar kind, origin, status, symptom, task;
-  Scalar scope;  // the block (and its subtree) the human limited the ticket to; unset = the whole project (docs/adr/0034)
+  // The blocks (each with everything inside it) the human limited the ticket to: "a.b" or "a.b, c"; unset = the
+  // whole project (docs/adr/0034, 0072; scope_blocks in tickets.hpp).
+  Scalar scope;
+  Scalar agent;  // the agent the human named for the request: worker | tester | architect (docs/adr/0072)
+  // The graph of tickets (docs/adr/0063): this ticket waits until every ticket it needs is closed; parent groups
+  // sub-tickets under a bigger one.
+  std::vector<TextItem> needs;
+  Scalar parent;
   std::vector<TextItem> facts;  // original facts (immutable, 10.1)
   std::vector<TrailEntry> trail;
   std::vector<ResultLine> result;

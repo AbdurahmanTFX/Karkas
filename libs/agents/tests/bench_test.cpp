@@ -106,10 +106,10 @@ TEST_CASE("bench: Claude Code command lines of methods A and B, API key or subsc
   CHECK_FALSE(has(a, "--agents"));
   o.method = "B";
   auto b = agents::bench_claude_argv(o, cfg, dir, "fix it");
-  CHECK(has(b, "/w/run/.bench-mcp.json"));
-  CHECK(has(b, "/w/run/.bench-agents.json"));
+  CHECK(has(b, (dir / ".bench-mcp.json").string()));
+  CHECK(has(b, (dir / ".bench-agents.json").string()));
   CHECK(has(b, "--append-system-prompt-file"));  // --bare reads no CLAUDE.md
-  CHECK(has(b, "/w/run/CLAUDE.md"));
+  CHECK(has(b, (dir / "CLAUDE.md").string()));
   CHECK(core::contains(b[2], "/opt/karkas approve C-NNNN"));
   o.auth = "subscription";
   auto s = agents::bench_claude_argv(o, cfg, dir, "fix it");
@@ -121,6 +121,7 @@ TEST_CASE("bench: Claude Code command lines of methods A and B, API key or subsc
   CHECK(has(s, "--agents"));
 }
 
+#ifndef _WIN32  // the stand-in for claude is a shell script (docs/adr/0046)
 TEST_CASE("bench: method B on S3 with a subscription prepares Karkas and hides the API key (fake claude)") {
   test::TempDir work{"benchb"};
   auto fake = work / "claude";
@@ -169,8 +170,9 @@ TEST_CASE("bench: method B on S3 with a subscription prepares Karkas and hides t
   CHECK(test::read(dir / ".fake-key") == "0\n0\n0\n0\n0\n");
   CHECK(core::contains(test::read(work / "results" / res.date / "s3-B-1.json"), "\"auth\": \"subscription\""));
 }
+#endif
 
-TEST_CASE("bench: stream-json — tool calls, tokens per model (subagents included), report of what was used") {
+TEST_CASE("bench: stream-json - tool calls, tokens per model (subagents included), report of what was used") {
   agents::BenchResult r;
   std::string stream =
       R"({"type":"system","subtype":"init","session_id":"s"})" "\n"

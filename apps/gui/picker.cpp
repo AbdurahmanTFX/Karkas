@@ -2,32 +2,34 @@
 
 #include <fmt/format.h>
 #include <imgui.h>
+#include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
-#include <cstdio>
-#include <cstdlib>
+#include <cmath>
+#include <thread>
 
+#include "anim.hpp"
+#include "brand.hpp"
 #include "i18n.hpp"
 #include "icons.hpp"
-#include "settings.hpp"
-#include "theme.hpp"
 #include "kk/agents/changes.hpp"
 #include "kk/code/import.hpp"
 #include "kk/code/init.hpp"
 #include "kk/code/notes.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
+#include "kk/llm/discover.hpp"
+#include "theme.hpp"
+#include "widgets.hpp"
 
 namespace fs = std::filesystem;
 
 namespace kk::gui {
 
-std::string fmt_path_error(const std::string& p);
-
-ProjectPicker::ProjectPicker(const fs::path& start, std::vector<std::string> recent, PickerMode mode, PickerKind kind)
-    : recent_(std::move(recent)), mode_(mode), kind_(kind), create_notes_(kind == PickerKind::Notes) {
+ProjectPicker::ProjectPicker(const fs::path& start, PickerMode mode, PickerKind kind) : mode_(mode), kind_(kind) {
   std::error_code ec;
   fs::path dir = start;
+  if (dir.empty() || !fs::is_directory(dir, ec)) dir = core::home_dir();
   if (dir.empty() || !fs::is_directory(dir, ec)) dir = fs::current_path(ec);
   go(dir);
 }
@@ -36,7 +38,7 @@ void ProjectPicker::go(const fs::path& dir_in) {
   std::error_code ec;
   fs::path dir = fs::weakly_canonical(dir_in, ec);
   if (ec || !fs::is_directory(dir, ec)) {
-    error_ = fmt_path_error(dir_in.string());
+    error_ = std::string(tr("not a folder: ")) + dir_in.string();
     return;
   }
   dir_ = dir;
@@ -58,240 +60,245 @@ void ProjectPicker::go(const fs::path& dir_in) {
     if (a.project != b.project) return a.project;
     return core::to_lower(a.name) < core::to_lower(b.name);
   });
-  std::snprintf(path_buf_, sizeof path_buf_, "%s", dir_.string().c_str());
+  path_ = dir_.string();
 }
 
-void ProjectPicker::draw_browser(float footer, std::optional<fs::path>* chosen) {
-  // Path line, up, home.
-  if (ImGui::Button(icon(Icon::ArrowUp))) go(dir_.parent_path());
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Parent folder"));
-  ImGui::SameLine();
-  if (ImGui::Button(with_icon(Icon::Home, tr("Home")).c_str())) {
-    go(core::home_dir());
+void ProjectPicker::look_at(const fs::path& dir) {
+  if (look_ && look_->dir == dir) return;
+  look_ = std::make_shared<Look>();
+  look_->dir = dir;
+  std::thread([look = look_] {
+    const bool c = code::has_code(look->dir);
+    const bool n = !c && code::has_notes(look->dir);
+    std::lock_guard lk(look->mu);
+    look->code = c;
+    look->notes = n;
+    look->done = true;
+  }).detach();
+}
+
+void ProjectPicker::create(const fs::path& target, bool notes, bool import_code) {
+  making_ = std::async(std::launch::async, [target, notes, import_code]() -> kk::Result<fs::path> {
+    auto r = code::init_project(target, "", notes ? code::ProjectKind::Notes : code::ProjectKind::Code);
+    if (!r) return std::unexpected(r.error());
+    // Populate [models.*] from any ready API key in env (no network; local servers and MCP clients are offered
+    // by the scan when the project opens, ADR 0055).
+    auto disc = llm::discover({.project_root = target, .probe_local = false});
+    if (const auto* best = disc.best_api()) {
+      (void)llm::apply_api_preset(target, *best);
+      if (!r->notes && disc.has_claude_code()) {
+        if (auto cfg = core::load_config(target)) (void)code::write_claude_agents(target, *cfg);
+      }
+    }
+    if (r->existing_code && import_code) {
+      // Same as `karkas import`: a change to review, files stay in place.
+      auto plan = code::plan_import(target, {});
+      if (plan && !plan->blocks.empty()) {
+        agents::ChangeStore store(target);
+        (void)store.create("import", fmt::format("karkas import: {} blocks over {} existing files", plan->blocks.size(), plan->files.size()),
+                           plan->diff);
+      }
+    }
+    return target;
+  });
+}
+
+void ProjectPicker::browser(float footer, std::optional<fs::path>* opened) {
+  if (ui::icon_button("up", Icon::ArrowUp, tr("Parent folder"))) go(dir_.parent_path());
+  ImGui::SameLine(0, 2);
+  if (ui::icon_button("home", Icon::Home, tr("Home"))) go(core::home_dir());
+  ImGui::SameLine(0, 2);
+  bool hidden = show_hidden_;
+  if (ui::icon_button("hidden", Icon::Eye, tr("Show hidden folders"), hidden)) {
+    show_hidden_ = !show_hidden_;
+    go(dir_);
   }
-  ImGui::SameLine();
+  ImGui::SameLine(0, 8);
   ImGui::SetNextItemWidth(-1);
-  if (ImGui::InputText("##dir", path_buf_, sizeof path_buf_, ImGuiInputTextFlags_EnterReturnsTrue)) go(path_buf_);
-  if (ImGui::Checkbox(tr("Show hidden folders"), &show_hidden_)) go(dir_);
-  if (!error_.empty()) ImGui::TextColored(ImVec4(0.9f, 0.3f, 0.3f, 1), "%s", error_.c_str());
-  // Folders.
+  if (ImGui::InputText("##dir", &path_, ImGuiInputTextFlags_EnterReturnsTrue)) go(path_);
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::col(theme::kEditorBg));
   ImGui::BeginChild("dirs", ImVec2(0, -footer), ImGuiChildFlags_Borders);
+  ImGui::PopStyleColor();
+  const float fs_ = ImGui::GetFontSize();
+  const float h = std::round(fs_ * 2.0f);
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 1));
+  std::string enter;
   for (int i = 0; i < static_cast<int>(entries_.size()); ++i) {
     const auto& e = entries_[static_cast<std::size_t>(i)];
-    std::string label = std::string(icon(e.project ? Icon::Schema : Icon::Folder)) + "  " + e.name +
-                        (e.project ? std::string("   ") + tr("(Karkas project)") : "");
-    ImGui::PushStyleColor(ImGuiCol_Text, e.project ? ImVec4(0.45f, 0.85f, 0.5f, 1.0f) : ImVec4(0.86f, 0.71f, 0.48f, 1.0f));
-    if (ImGui::Selectable(label.c_str(), selected_ == i, ImGuiSelectableFlags_AllowDoubleClick)) {
-      selected_ = i;
-      if (ImGui::IsMouseDoubleClicked(0)) {
-        if (e.project && mode_ == PickerMode::Open) {
-          *chosen = dir_ / e.name;
-        } else {
-          auto next = dir_ / e.name;
-          ImGui::PopStyleColor();
-          go(next);
-          break;
-        }
+    ImGui::PushID(i);
+    const ImVec2 a = ImGui::GetCursorScreenPos();
+    const ImVec2 size(ImGui::GetContentRegionAvail().x, h);
+    if (ImGui::InvisibleButton("dir", size)) selected_ = i;
+    const bool twice = ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+    if (ImGui::IsItemVisible()) {
+      auto* dl = ImGui::GetWindowDrawList();
+      ui::row_highlight(dl, ImGui::GetItemID(), a, ImVec2(a.x + size.x, a.y + h), ImGui::IsItemHovered(), selected_ == i);
+      const float y = a.y + (h - fs_) * 0.5f;
+      if (e.project) {
+        draw_logo(dl, ImVec2(a.x + fs_ * 1.2f, a.y + h * 0.5f), fs_ * 1.4f);
+      } else {
+        dl->AddText(ImVec2(a.x + fs_ * 0.7f, y), ImGui::GetColorU32(theme::col(theme::kTextMuted)), icon(Icon::Folder));
+      }
+      dl->AddText(ImVec2(a.x + fs_ * 2.4f, y), ImGui::GetColorU32(theme::col(theme::kText)), e.name.c_str());
+    }
+    if (twice) {
+      if (e.project && mode_ != PickerMode::Create) {
+        *opened = dir_ / e.name;
+      } else {
+        enter = e.name;
       }
     }
-    ImGui::PopStyleColor();
+    ImGui::PopID();
   }
-  if (entries_.empty()) ImGui::TextDisabled("%s", tr("(no folders)"));
+  ImGui::PopStyleVar();
+  if (entries_.empty()) ui::muted("%s", tr("(no folders)"));
   ImGui::EndChild();
+  if (!enter.empty()) go(dir_ / enter);
 }
 
-std::optional<fs::path> ProjectPicker::draw(bool* open, bool welcome) {
+std::optional<fs::path> ProjectPicker::draw(bool* open) {
   std::optional<fs::path> chosen;
+  const float fs_ = ImGui::GetFontSize();
+  const char* head = mode_ == PickerMode::Create  ? (kind_ == PickerKind::Notes ? tr("New notes") : tr("New project"))
+                     : mode_ == PickerMode::Import ? tr("Import project")
+                                                  : tr("Open folder");
+  const std::string title = std::string(head) + "###project_picker";
+  if (!std::exchange(appeared_, true)) ImGui::OpenPopup(title.c_str());
   const ImGuiViewport* vp = ImGui::GetMainViewport();
-  ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f), ImGuiCond_Appearing,
-                          ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(780, 620), ImGuiCond_Appearing);
-  ImGuiWindowFlags fl = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse;
-  const char* head = kind_ == PickerKind::Notes ? (mode_ == PickerMode::Open ? tr("Open notes") : tr("New notes"))
-                                                : (mode_ == PickerMode::Open ? tr("Open project") : tr("New project"));
-  std::string name = std::string(head) + "###project_picker";
-  if (!ImGui::Begin(name.c_str(), welcome ? nullptr : open, fl)) {
-    ImGui::End();
+  ImGui::SetNextWindowViewport(vp->ID);
+  ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.48f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+  ImGui::SetNextWindowSize(ImVec2(std::min(vp->WorkSize.x * 0.92f, fs_ * 48), std::min(vp->WorkSize.y * 0.86f, fs_ * 38)), ImGuiCond_Appearing);
+  bool shown = true;
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(std::round(fs_ * 1.2f), std::round(fs_ * 1.0f)));
+  ImGui::PushStyleColor(ImGuiCol_PopupBg, theme::col(theme::kSideBg));
+  const bool visible = ImGui::BeginPopupModal(title.c_str(), making_.valid() ? nullptr : &shown, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking);
+  ImGui::PopStyleColor();
+  ImGui::PopStyleVar();
+  if (!visible) {
+    *open = false;
     return chosen;
   }
-  if (welcome) {
-    ImGui::TextWrapped("%s", tr("No Karkas project is open. Open a folder with project.ksl or create a project: in a new "
-                                "folder or in a folder that already holds code."));
+  if (making_.valid()) {
+    if (making_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+      auto r = making_.get();
+      if (r) {
+        chosen = *r;
+      } else {
+        error_ = r.error().message;
+      }
+    } else {
+      const ImVec2 p = ImGui::GetWindowPos();
+      const ImVec2 s = ImGui::GetWindowSize();
+      draw_logo(ImGui::GetWindowDrawList(), ImVec2(p.x + s.x * 0.5f, p.y + s.y * 0.45f), fs_ * 4, static_cast<float>(std::fmod(ImGui::GetTime() * 0.45, 1.0)));
+      ImGui::EndPopup();
+      return chosen;
+    }
+  }
+  const bool create_new = mode_ == PickerMode::Create;
+  if (create_new || mode_ == PickerMode::Import) {
+    // The other way to make a project: of the code there is, and back to an empty one.
+    const Icon other_icon = create_new ? Icon::Import : Icon::Plus;
+    const char* other = create_new ? tr("Import project") : tr("New project");
+    const float iw = kind_ == PickerKind::Code ? ui::icon_button_width(other_icon, other) : 0.0f;
+    const float end = ImGui::GetContentRegionMax().x;
+    ImGui::AlignTextToFramePadding();
+    if (create_new) {
+      ui::muted("%s", tr("Name"));
+      ImGui::SameLine(0, fs_);
+      ImGui::SetNextItemWidth(end - ImGui::GetCursorPosX() - (iw > 0 ? iw + fs_ * 0.6f : 0.0f));
+      if (std::exchange(focus_name_, false)) ImGui::SetKeyboardFocusHere();
+      ImGui::InputText("##new_name", &name_);
+    } else {
+      ui::muted("%s", tr("Choose the folder with the code"));
+    }
+    if (iw > 0) {
+      ImGui::SameLine(end - iw);
+      if (ui::icon_button("other", other_icon, nullptr, false, other)) {
+        mode_ = create_new ? PickerMode::Import : PickerMode::Create;
+        focus_name_ = mode_ == PickerMode::Create;
+        selected_ = -1;
+        error_.clear();
+      }
+    }
     ImGui::Spacing();
   }
-  if (ImGui::BeginTabBar("picker_tabs")) {
-    ImGuiTabItemFlags open_fl = switch_tab_ && mode_ == PickerMode::Open ? ImGuiTabItemFlags_SetSelected : 0;
-    ImGuiTabItemFlags new_fl = switch_tab_ && mode_ == PickerMode::Create ? ImGuiTabItemFlags_SetSelected : 0;
-    switch_tab_ = false;
-    if (ImGui::BeginTabItem(with_icon(Icon::FolderOpen, tr("Open")).c_str(), nullptr, open_fl)) {
-      mode_ = PickerMode::Open;
-      ImGui::EndTabItem();
-    }
-    if (ImGui::BeginTabItem(with_icon(Icon::Plus, tr("Create")).c_str(), nullptr, new_fl)) {
-      mode_ = PickerMode::Create;
-      ImGui::EndTabItem();
-    }
-    ImGui::EndTabBar();
-  }
-  if (mode_ == PickerMode::Create) {
-    chosen = draw_create(open, welcome);
-    ImGui::End();
-    return chosen;
-  }
-  // Recent projects of this workspace (ADR 0038): notes or code.
-  std::vector<std::pair<std::string, bool>> recent;
-  for (const auto& r : recent_) {
-    if (!is_project_dir(r)) continue;
-    bool notes = is_notes_project_dir(r);
-    if (kind_ == PickerKind::Any || notes == (kind_ == PickerKind::Notes)) recent.emplace_back(r, notes);
-  }
-  if (!recent.empty()) {
-    ImGui::TextDisabled("%s", kind_ == PickerKind::Notes ? tr("Recent notes") : tr("Recent projects"));
-    for (const auto& [r, notes] : recent) {
-      std::string label = with_icon(notes ? Icon::Pencil : Icon::Code, fs::path(r).filename().string()) + "   " + r;
-      if (ImGui::Selectable(label.c_str())) chosen = fs::path(r);
-    }
-    ImGui::Separator();
-  }
-  draw_browser(ImGui::GetFrameHeightWithSpacing() * 2.2f, &chosen);
-  // What "Open" opens: the selected project folder, or this folder when it is a project.
+  std::optional<fs::path> opened;
+  const float footer = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y * 2 + 2;
+  browser(footer, &opened);
+  if (opened) chosen = opened;
+  // What the button does, and with which folder.
   fs::path target;
-  if (selected_ >= 0 && entries_[static_cast<std::size_t>(selected_)].project) {
+  if (create_new) {
+    if (!core::trim(name_).empty()) target = dir_ / std::string(core::trim(name_));
+  } else if (selected_ >= 0) {
     target = dir_ / entries_[static_cast<std::size_t>(selected_)].name;
-  } else if (here_is_project_) {
-    target = dir_;
+  } else if (here_is_project_ || (dir_ != core::home_dir() && std::none_of(entries_.begin(), entries_.end(), [](const Entry& e) { return e.project; }))) {
+    target = dir_;  // a folder of projects does not become one by a click on the button
   }
-  if (target.empty()) {
-    ImGui::TextDisabled("%s", tr("Pick a green folder (it holds project.ksl); double click enters a folder."));
-  } else {
-    ImGui::Text(tr("Project: %s"), target.string().c_str());
-  }
-  ImGui::BeginDisabled(target.empty());
-  ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));
-  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme::accent(1.0f));
-  if (ImGui::Button(with_icon(Icon::FolderOpen, tr("Open")).c_str())) chosen = target;
-  ImGui::PopStyleColor(2);
-  ImGui::EndDisabled();
-  if (!welcome) {
-    ImGui::SameLine();
-    if (ImGui::Button(tr("Cancel"))) *open = false;
-  }
-  ImGui::End();
-  return chosen;
-}
-
-fs::path ProjectPicker::create_target() const {
-  if (in_new_folder_) return name_buf_[0] == '\0' ? fs::path() : dir_ / name_buf_;
-  // Existing folder: the selected one, else the folder shown.
-  if (selected_ >= 0) return dir_ / entries_[static_cast<std::size_t>(selected_)].name;
-  return dir_;
-}
-
-std::optional<fs::path> ProjectPicker::draw_create(bool* open, bool welcome) {
-  std::optional<fs::path> chosen;
-  // What the project is (ADR 0038): code, or notes (text files linked by [[name]]).
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextDisabled("%s", tr("Project:"));
-  ImGui::SameLine();
-  if (ImGui::RadioButton(with_icon(Icon::Code, tr("Programming")).c_str(), !create_notes_)) create_notes_ = false;
-  ImGui::SameLine(0, 20);
-  if (ImGui::RadioButton(with_icon(Icon::Pencil, tr("Notes")).c_str(), create_notes_)) create_notes_ = true;
-  if (ImGui::RadioButton(tr("In a new folder"), in_new_folder_)) {
-    in_new_folder_ = true;
-    create_error_.clear();
-  }
-  ImGui::SameLine(0, 20);
-  if (ImGui::RadioButton(create_notes_ ? tr("In an existing folder (with notes or empty)") : tr("In an existing folder (with code or empty)"),
-                         !in_new_folder_)) {
-    in_new_folder_ = false;
-    create_error_.clear();
-  }
-  ImGui::TextDisabled("%s", in_new_folder_ ? tr("Choose where the new folder goes:") : tr("Choose the folder of the project:"));
-  float line = ImGui::GetFrameHeightWithSpacing();
-  draw_browser(line * (in_new_folder_ ? 5.6f : 6.0f), &chosen);
-  chosen.reset();  // double click only browses here
-  // Fields.
-  float label_w = ImGui::GetFontSize() * 9;
-  auto label = [&](const char* text) {
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("%s", text);
-    ImGui::SameLine(label_w);
-    ImGui::SetNextItemWidth(-1);
-  };
-  if (in_new_folder_) {
-    label(tr("Folder name"));
-    if (ImGui::InputTextWithHint("##new_name", create_notes_ ? "my_notes" : "my_game", name_buf_, sizeof name_buf_)) create_error_.clear();
-  }
-  label(tr("Idea (optional)"));
-  ImGui::InputTextWithHint("##idea", create_notes_ ? tr("one line: what the notes are about") : tr("one line: what the program does"), idea_buf_,
-                           sizeof idea_buf_);
-  fs::path target = create_target();
   std::error_code ec;
-  std::string id = target.empty() ? "" : code::project_id_from(target.filename().string());
-  std::string problem;
-  if (target.empty()) {
-    problem = tr("Enter the name of the new folder.");
-  } else if (id.empty()) {
-    problem = tr("The folder name must start with a letter.");
-  } else if (fs::exists(target / "project.ksl", ec)) {
-    problem = tr("This folder already holds a Karkas project: open it instead.");
-  } else if (in_new_folder_ && fs::exists(target, ec) && !fs::is_empty(target, ec)) {
-    problem = tr("A folder with this name exists and is not empty: choose \"In an existing folder\".");
-  }
-  if (!in_new_folder_ && problem.empty() && code_checked_ != target) {
-    code_checked_ = target;
-    target_has_code_ = code::has_code(target);
-    target_has_notes_ = !target_has_code_ && code::has_notes(target);
-    // A folder of notes is a notes project, a folder of code a code project (the user may still choose).
-    if (target_has_code_) create_notes_ = false;
-    if (target_has_notes_) create_notes_ = true;
-  }
-  if (!problem.empty()) {
-    ImGui::TextColored(ImVec4(0.9f, 0.6f, 0.2f, 1), "%s", problem.c_str());
-  } else {
-    ImGui::Text(tr("Project %s in %s"), id.c_str(), target.string().c_str());
-  }
-  bool code_here = !in_new_folder_ && problem.empty() && target_has_code_ && !create_notes_;
-  if (create_notes_) {
-    ImGui::TextDisabled("%s", !in_new_folder_ && problem.empty() && target_has_notes_
-                                  ? tr("The .txt notes of this folder get topics and cards; the files stay where they are.")
-                                  : tr("Write notes; [[name]] in a text links it to another note."));
-  } else if (code_here) {
-    ImGui::Checkbox(tr("Cut the existing code into blocks (karkas import): the proposal appears in Changes"), &import_code_);
-  } else {
-    ImGui::TextDisabled("%s", tr("Next: describe the idea to the architect (karkas design) or add blocks by hand."));
-  }
-  if (!create_error_.empty()) ImGui::TextColored(ImVec4(0.9f, 0.3f, 0.3f, 1), "%s", create_error_.c_str());
-  ImGui::BeginDisabled(!problem.empty());
-  ImGui::PushStyleColor(ImGuiCol_Button, theme::accent(0.9f));
-  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme::accent(1.0f));
-  if (ImGui::Button(with_icon(Icon::Plus, tr("Create project")).c_str())) {
-    auto r = code::init_project(target, idea_buf_, create_notes_ ? code::ProjectKind::Notes : code::ProjectKind::Code);
-    if (!r) {
-      create_error_ = r.error().message;
+  std::string say = target.empty() ? std::string() : target.string();
+  ImU32 color = theme::kTextMuted;
+  bool ready = !target.empty();
+  const bool project = !create_new && ready && fs::exists(target / "project.ksl", ec);
+  bool has_code = false, has_notes = false;
+  std::string label = create_new ? tr("Create") : mode_ == PickerMode::Import && !project ? tr("Import") : tr("Open");
+  if (ready && !project && code::project_id_from(target.filename().string()).empty()) {
+    say = tr("The name must start with a letter");
+    color = theme::kOrange;
+    ready = false;
+  } else if (create_new && ready && fs::exists(target, ec) && !fs::is_empty(target, ec)) {
+    say = tr("This folder exists and is not empty");
+    color = theme::kOrange;
+    ready = false;
+  } else if (!create_new && ready && !project) {
+    look_at(target);
+    std::lock_guard lk(look_->mu);
+    has_code = look_->code;
+    has_notes = look_->notes;
+    if (mode_ != PickerMode::Import) {
+      label = has_code ? tr("Import project") : tr("Create a project here");
     } else {
-      if (r->existing_code && code_here && import_code_) {
-        // Same as `karkas import`: a change to review, files stay in place.
-        auto plan = code::plan_import(target, {});
-        if (plan && !plan->blocks.empty()) {
-          agents::ChangeStore store(target);
-          (void)store.create("import",
-                             fmt::format("karkas import: {} blocks over {} existing files", plan->blocks.size(), plan->files.size()),
-                             plan->diff);
-        }
+      ready = has_code;
+      if (!look_->done) {
+        anim::keep_moving();  // the answer comes from another thread
+      } else if (!has_code) {
+        say = tr("No code in this folder");
+        color = theme::kOrange;
       }
-      chosen = target;
     }
   }
-  ImGui::PopStyleColor(2);
-  ImGui::EndDisabled();
-  if (!welcome) {
-    ImGui::SameLine();
-    if (ImGui::Button(tr("Cancel"))) *open = false;
+  if (!error_.empty()) {
+    say = error_;
+    color = theme::kRed;
   }
+  ImGui::Spacing();
+  const std::string cancel = tr("Cancel");
+  const float bw = ImGui::CalcTextSize(label.c_str()).x + fs_ * 2.4f;
+  const float cw = ImGui::CalcTextSize(cancel.c_str()).x + fs_ * 2.0f;
+  const float right = ImGui::GetContentRegionMax().x;
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextColored(theme::col(color), "%s", ui::ellipsize_path(say, right - ImGui::GetCursorPosX() - bw - cw - fs_ * 1.5f).c_str());
+  ImGui::SameLine(right - bw - cw - 8);
+  if (ImGui::Button(cancel.c_str(), ImVec2(cw, 0))) shown = false;
+  ImGui::SameLine(right - bw);
+  ImGui::BeginDisabled(!ready);
+  const bool enter = ready && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Enter) &&
+                     !ImGui::IsWindowAppearing() && (create_new || !ImGui::IsAnyItemActive());
+  if (ui::primary_button(label, ImVec2(bw, 0)) || enter) {
+    error_.clear();
+    if (project) {
+      chosen = target;
+    } else {
+      create(target, create_new ? kind_ == PickerKind::Notes : has_notes || (!has_code && kind_ == PickerKind::Notes), has_code);
+    }
+  }
+  ImGui::EndDisabled();
+  if (chosen || !shown) {
+    *open = false;
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::EndPopup();
   return chosen;
 }
-
-std::string fmt_path_error(const std::string& p) { return std::string(tr("not a folder: ")) + p; }
 
 }  // namespace kk::gui

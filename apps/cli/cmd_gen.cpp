@@ -10,9 +10,11 @@
 #include "kk/code/init.hpp"
 #include "kk/core/config.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/platform.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 #include "kk/index/state.hpp"
+#include "kk/llm/discover.hpp"
 
 namespace kk::cli {
 namespace {
@@ -26,13 +28,17 @@ void report(const kk::Result<code::GenResult>& r) {
 }
 
 AutoRegister reg_gen([](CLI::App& cli, App& app) {
-  auto* cmd = cli.add_subcommand("gen", "deterministic generation: cmake | mocks | probe | skel | guide | agents");
+  auto* cmd = cli.add_subcommand("gen", "deterministic generation: cmake | mocks | probe | skel | guide | agents | ci");
   static std::string what;
   static std::string block = "all";
-  cmd->add_option("what", what, "cmake | mocks | probe | skel | all | guide (Karkas block of CLAUDE.md) | agents (Claude Code subagents of the model tiers)")
+  static std::string version;
+  static bool force = false;
+  cmd->add_option("what", what, "cmake | mocks | probe | skel | all | guide (Karkas block of AGENTS.md / CLAUDE.md) | agents (Claude Code subagents of the model tiers) | ci (a GitHub workflow with karkas check)")
       ->required()
-      ->check(CLI::IsMember({"cmake", "mocks", "probe", "skel", "all", "guide", "agents"}));
+      ->check(CLI::IsMember({"cmake", "mocks", "probe", "skel", "all", "guide", "agents", "ci"}));
   cmd->add_option("block", block, "block for mocks/skel (default: all)");
+  cmd->add_option("--version", version, "ci: the karkas release the workflow installs (default: this karkas)");
+  cmd->add_flag("--force", force, "ci: write the workflow again over an existing one");
   cmd->callback([&app] {
     auto root = app.root();
     setup_logging(app, root, false);
@@ -46,9 +52,23 @@ AutoRegister reg_gen([](CLI::App& cli, App& app) {
     if (what == "mocks" || what == "all") report(code::write_mocks(load(), block));
     if (what == "cmake" || what == "all") report(code::write_cmake(load()));
     if (what == "guide") {
-      auto g = code::write_agent_guide(root);
+      auto g = code::write_agent_guide(root, "AGENTS.md");
       if (!g) die(g.error().str());
-      std::cout << "CLAUDE.md: " << *g << "\n";
+      std::cout << "AGENTS.md: " << *g << "\n";
+      auto claude_bin = core::find_in_path("claude");
+      bool has_claude = (claude_bin != "claude" && core::is_executable(claude_bin)) || fs::exists(root / "CLAUDE.md");
+      if (has_claude) {
+        auto cg = code::write_agent_guide(root, "CLAUDE.md");
+        if (!cg) die(cg.error().str());
+        std::cout << "CLAUDE.md: " << *cg << "\n";
+      }
+      // The pins of every block next to its code (docs/adr/0059).
+      report(code::write_block_guides(load()));
+    }
+    if (what == "ci") {
+      auto r = code::write_ci(root, version.empty() ? std::string(KARKAS_VERSION) : version, force);
+      if (!r) die(r.error().str());
+      std::cout << *r << "\n";
     }
     if (what == "agents") {
       auto cfg = core::load_config(root);
@@ -63,9 +83,11 @@ AutoRegister reg_init([](CLI::App& cli, App& app) {
   static std::string dir;
   static std::string idea;
   static std::string lang;
+  static std::string ai_opt;
   cmd->add_option("dir", dir, "project directory (its name becomes the project id)")->required();
   cmd->add_option("--idea", idea, "one-line idea (can be set later by karkas design)");
   cmd->add_option("--lang", lang, "language(s) of the project, e.g. cpp, python, \"javascript html css\", rust, go, or auto");
+  cmd->add_option("--ai", ai_opt, "AI setup: auto (default) | none | <provider> (deepseek, openai, gemini, ollama...) | mcp:<client>");
   static bool notes = false;
   static bool code_project = false;
   cmd->add_flag("--notes", notes, "a notes project: text notes linked by [[name]] (default: when the folder holds .txt notes and no code)");
@@ -73,10 +95,63 @@ AutoRegister reg_init([](CLI::App& cli, App& app) {
   cmd->callback([&app] {
     fs::path root = core::normalize(dir);
     auto kind = notes ? code::ProjectKind::Notes : code_project ? code::ProjectKind::Code : code::ProjectKind::Auto;
-    auto r = code::init_project(root, idea, kind, lang);
+    code::InitOptions init_opts;
+    if (ai_opt == "mcp:claude") init_opts.write_claude = true;
+    auto r = code::init_project(root, idea, kind, lang, init_opts);
     if (!r) die(r.error().message);
     for (const auto& f : r->written) std::cout << "wrote " << f << "\n";
     setup_logging(app, root, false);
+
+    // Auto-configure or apply explicit --ai selection (docs/adr/0055).
+    if (ai_opt != "none") {
+      if (ai_opt.starts_with("mcp:")) {
+        std::string client = ai_opt.substr(4);
+        auto cr = llm::connect_mcp_client(root, client);
+        if (!cr) die(cr.error().str());
+        std::cout << "AI (MCP): " << cr->summary << "\n";
+        if (client == "claude" && !r->notes) {
+          (void)code::write_agent_guide(root, "CLAUDE.md");
+          if (auto cfg = core::load_config(root)) (void)code::write_claude_agents(root, *cfg);
+        }
+      } else if (!ai_opt.empty() && ai_opt != "auto") {
+        auto disc = llm::discover({.project_root = root, .probe_local = true});
+        const llm::DiscoveredApi* found = disc.find_api(ai_opt);
+        auto fallback = found == nullptr ? llm::api_from_preset(ai_opt) : std::nullopt;
+        if (found == nullptr && !fallback) die(fmt::format("unknown --ai provider '{}'", ai_opt));
+        const llm::DiscoveredApi& picked = found != nullptr ? *found : *fallback;
+        auto ar = llm::apply_api_preset(root, picked);
+        if (!ar) die(ar.error().str());
+        std::cout << "AI: " << *ar << "\n";
+        if (!r->notes && disc.has_claude_code()) {
+          if (auto cfg = core::load_config(root)) (void)code::write_claude_agents(root, *cfg);
+        }
+      } else {
+        auto disc = llm::discover({.project_root = root, .probe_local = true});
+        if (const auto* best = disc.best_api()) {
+          if (auto ar = llm::apply_api_preset(root, *best)) {
+            std::cout << "AI: " << *ar << "\n";
+            if (!r->notes && disc.has_claude_code()) {
+              if (auto cfg = core::load_config(root)) (void)code::write_claude_agents(root, *cfg);
+            }
+          }
+        } else {
+          const llm::DiscoveredClient* first_client = nullptr;
+          for (const auto& c : disc.clients) {
+            if (c.found && c.id != "generic") {
+              first_client = &c;
+              break;
+            }
+          }
+          if (first_client != nullptr) {
+            std::cout << fmt::format("AI: found {} ({}) — run `karkas ai connect {}` or `karkas ai use <provider>`\n",
+                                     first_client->name, first_client->id, first_client->id);
+          } else {
+            std::cout << "AI: none detected — run `karkas ai` or open Settings -> AI in karkas-gui\n";
+          }
+        }
+      }
+    }
+
     std::cout << "initialized " << r->name << (r->notes ? " (notes)" : "") << " in " << root.string() << "\n";
     if (r->notes) {
       if (!r->imported.empty()) std::cout << "cards for the notes already there: " << r->imported.size() << " (the files stay in place)\n";

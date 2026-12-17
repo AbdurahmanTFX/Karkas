@@ -9,7 +9,10 @@ if(NOT KARKAS_SYSTEM_DEPS)
 endif()
 cmake_policy(SET CMP0135 NEW)
 
-find_package(PkgConfig REQUIRED)
+# pkg-config only finds system packages: a build of pinned sources does without it (ADR 0074).
+if(KARKAS_SYSTEM_DEPS OR KARKAS_GRAPHVIZ)
+  find_package(PkgConfig REQUIRED)
+endif()
 
 # --- header-only / small libraries ------------------------------------------
 FetchContent_Declare(nlohmann_json
@@ -139,7 +142,9 @@ find_package(Threads REQUIRED)
 
 # xxHash (xxh3) ---------------------------------------------------------------
 add_library(kk_xxhash INTERFACE)
-pkg_check_modules(XXHASH IMPORTED_TARGET libxxhash)
+if(KARKAS_SYSTEM_DEPS)
+  pkg_check_modules(XXHASH IMPORTED_TARGET libxxhash)
+endif()
 if(XXHASH_FOUND AND KARKAS_SYSTEM_DEPS)
   target_link_libraries(kk_xxhash INTERFACE PkgConfig::XXHASH)
 else()
@@ -154,7 +159,9 @@ endif()
 
 # tree-sitter runtime -----------------------------------------------------------
 add_library(kk_tree_sitter INTERFACE)
-pkg_check_modules(TREE_SITTER IMPORTED_TARGET tree-sitter)
+if(KARKAS_SYSTEM_DEPS)
+  pkg_check_modules(TREE_SITTER IMPORTED_TARGET tree-sitter)
+endif()
 if(TREE_SITTER_FOUND AND KARKAS_SYSTEM_DEPS)
   target_link_libraries(kk_tree_sitter INTERFACE PkgConfig::TREE_SITTER)
 else()
@@ -177,6 +184,21 @@ FetchContent_Declare(tree_sitter_cpp
   URL_HASH SHA256=7a2c55afe3028f4105f25762ea58cc16537d1f5a1dcd9cca90410b3cd5d46051
     SOURCE_SUBDIR kk-populate-only)
 FetchContent_MakeAvailable(tree_sitter_cpp)
+
+# Grammars of TypeScript (and TSX), Rust and Java for their facts (docs/adr/0067): MIT, pinned by hash.
+FetchContent_Declare(tree_sitter_typescript
+  URL https://github.com/tree-sitter/tree-sitter-typescript/archive/refs/tags/v0.23.2.tar.gz
+  URL_HASH SHA256=2c4ce711ae8d1218a3b2f899189298159d672870b5b34dff5d937bed2f3e8983
+  SOURCE_SUBDIR kk-populate-only)
+FetchContent_Declare(tree_sitter_rust
+  URL https://github.com/tree-sitter/tree-sitter-rust/archive/refs/tags/v0.24.2.tar.gz
+  URL_HASH SHA256=061e90a539a55a6aa65dceb0ad6425c50ab1a6e3e6d4ba430e2795ed4550f10e
+  SOURCE_SUBDIR kk-populate-only)
+FetchContent_Declare(tree_sitter_java
+  URL https://github.com/tree-sitter/tree-sitter-java/archive/refs/tags/v0.23.5.tar.gz
+  URL_HASH SHA256=cb199e0faae4b2c08425f88cbb51c1a9319612e7b96315a174a624db9bf3d9f0
+  SOURCE_SUBDIR kk-populate-only)
+FetchContent_MakeAvailable(tree_sitter_typescript tree_sitter_rust tree_sitter_java)
 
 # Graphviz (cgraph, gvc) via pkg-config: optional. Without it kk_layout uses
 # its built-in Sugiyama engine (see docs/adr/0002-layout-engine-fallback.md).
@@ -234,5 +256,29 @@ if(KARKAS_GUI)
       SOURCE_SUBDIR kk-populate-only)
     FetchContent_MakeAvailable(stb)
     set(KK_STB_INCLUDE_DIR "${stb_SOURCE_DIR}" CACHE PATH "stb headers" FORCE)
+  endif()
+
+  # The terminal of the bottom panel (docs/adr/0077): libvterm emulates the VT terminal. The system's when it is
+  # there, else the pinned release built from its C files (the tarball has the generated encoding tables).
+  add_library(kk_vterm INTERFACE)
+  if(KARKAS_SYSTEM_DEPS)
+    pkg_check_modules(VTERM IMPORTED_TARGET vterm>=0.3)
+  endif()
+  if(VTERM_FOUND AND KARKAS_SYSTEM_DEPS)
+    target_link_libraries(kk_vterm INTERFACE PkgConfig::VTERM)
+  else()
+    FetchContent_Declare(libvterm
+      URL https://launchpad.net/libvterm/trunk/v0.3/+download/libvterm-0.3.3.tar.gz
+      URL_HASH SHA256=09156f43dd2128bd347cbeebe50d9a571d32c64e0cf18d211197946aff7226e0
+      SOURCE_SUBDIR kk-populate-only)
+    FetchContent_MakeAvailable(libvterm)
+    add_library(kk_vterm_lib STATIC
+      "${libvterm_SOURCE_DIR}/src/encoding.c" "${libvterm_SOURCE_DIR}/src/keyboard.c" "${libvterm_SOURCE_DIR}/src/mouse.c"
+      "${libvterm_SOURCE_DIR}/src/parser.c" "${libvterm_SOURCE_DIR}/src/pen.c" "${libvterm_SOURCE_DIR}/src/screen.c"
+      "${libvterm_SOURCE_DIR}/src/state.c" "${libvterm_SOURCE_DIR}/src/unicode.c" "${libvterm_SOURCE_DIR}/src/vterm.c")
+    target_include_directories(kk_vterm_lib SYSTEM PUBLIC "${libvterm_SOURCE_DIR}/include")
+    set_target_properties(kk_vterm_lib PROPERTIES C_STANDARD 99 POSITION_INDEPENDENT_CODE ON)
+    target_compile_options(kk_vterm_lib PRIVATE -w)
+    target_link_libraries(kk_vterm INTERFACE kk_vterm_lib)
   endif()
 endif()
