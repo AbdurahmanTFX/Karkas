@@ -1804,15 +1804,17 @@ Engine::Engine(fs::path root, core::Config cfg, EngineOptions opts) : root_(core
     };
   }
   // Karkas serves its agents' turns itself, without a client session (ADR 0029, ADR 0055). Where no client starts by
-  // itself, Claude Code starts once the user allows it for the turns that wait (ADR 0075).
+  // itself, the clients of the project start once the user allows it for the turns that wait (ADR 0075, 0076).
   if (cfg_.has_mcp_tier() && !m.opts.providers) {
-    llm::DiscoverOptions d;
+    llm::DiscoverOptions d = m.opts.discover ? *m.opts.discover : llm::DiscoverOptions{};
     d.project_root = root_;
-    auto cfg = cfg_;
-    cfg.mcp_launch = llm::resolve_launch(cfg_, d);
-    const bool ask = cfg.mcp_launch.empty();
-    if (ask) cfg.mcp_launch = "claude";
-    m.launcher = std::make_unique<RunLauncher>(root_, std::move(cfg), ask);
+    auto launch = cfg_;
+    launch.mcp_launch = llm::resolve_launch(cfg_, d);
+    const bool ask = launch.mcp_launch.empty();
+    if (ask) launch.mcp_launch = "auto";
+    std::optional<std::vector<std::string>> ready;
+    if (launch.mcp_launch == "auto") ready = llm::launch_clients(launch, d);
+    m.launcher = std::make_unique<RunLauncher>(root_, std::move(launch), ask, std::move(ready));
     m.launcher->start();
   }
 }
@@ -1862,11 +1864,13 @@ namespace {
 // What the architect is told about the human's prototype (docs/adr/0035).
 std::string prototype_rules(const Sketch& s) {
   return "\n\nThe human drew a PROTOTYPE of this level (below). Build the schema from the idea AND the prototype. Keep its "
-         "blocks (the same ids; a block may become a group, get a better purpose, kind or ports) and its dependencies (each "
-         "'dep a -> b' stays a link between a and b, or between blocks inside them; a dependency of a group expanded later is "
-         "kept by its expansion). Develop the rest freely: shared types, the entry, ports, blocks the idea needs. A renamed "
-         "block goes into report.map ('prototype_id -> block_id'); a block or dependency of the prototype that is wrong for the "
-         "idea is left out only with its reason in report.deviations, naming it. If the prototype is really bad in a critical "
+         "blocks (the same ids; a block may become a group, get a better purpose, kind or more ports), the functions and ports "
+         "drawn under a block (the same direction and name, on that block or a block inside it; the type may be refined) and "
+         "its dependencies (each 'dep a -> b' stays a link between a and b, or between blocks inside them, through the "
+         "function or port it names; a dependency of a group expanded later is kept by its expansion). Develop the rest "
+         "freely: shared types, the entry, ports, blocks the idea needs. A renamed block goes into report.map "
+         "('prototype_id -> block_id'); a block, function or dependency of the prototype that is wrong for the idea is left out "
+         "only with its reason in report.deviations, naming it. If the prototype is really bad in a critical "
          "place (a cycle of dependencies, a block with two jobs, a piece the idea cannot work without), write the cards as "
          "drawn and, after all cards are written, offer your variant of only those places with propose_alternative (title, "
          "reason, a KSL diff over your cards): the human chooses. Not a new design.\n" +
@@ -2624,8 +2628,16 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
   m.reindex();
   auto s0 = m.schema();
   if (!s0) return std::unexpected(s0.error());
-  if (core::has_errors(core::check_schema(*s0))) {
-    return kk::fail("ticket", "schema errors (E) block the agents; run karkas check");
+  // Named here: karkas-gui shows this text, and its user has no terminal for `karkas check`.
+  if (auto issues = core::check_schema(*s0); core::has_errors(issues)) {
+    std::string text = "schema errors (E) block the agents; fix the cards:\n";
+    std::size_t errors = 0;
+    for (const auto& i : issues) {
+      if (i.severity != 'E') continue;
+      if (++errors <= 10) text += i.str() + "\n";
+    }
+    if (errors > 10) text += fmt::format("... and {} more (karkas check lists all)\n", errors - 10);
+    return kk::fail("ticket", text);
   }
   // The same run twice gives the same answer: when the last run stopped on something only a
   // human resolves and nothing changed since, no model is started (ADR 0020).

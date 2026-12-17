@@ -8,6 +8,7 @@
 // .karkas/chat.jsonl (not in git); tickets, journals and karkas.log are never touched.
 #include <sys/types.h>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -19,6 +20,10 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+
+namespace kk::llm {
+struct DiscoverOptions;
+}  // namespace kk::llm
 
 namespace kk::gui {
 
@@ -57,6 +62,11 @@ NamedAgent named_agent(const std::string& text);
 // "serve the karkas agents": what an MCP client is told so that it answers the agents. Written in this chat it is the
 // user's yes to a client started for them (Chat::serve_agents), never a task.
 inline constexpr const char* kServeRequest = "serve the karkas agents";
+// Messages of the chat with parts filled in ({}): kept in English in chat.jsonl, translated when shown (tr_filled).
+inline constexpr const char* kStartsMsg = "{} starts and answers the waiting agents";
+inline constexpr const char* kStartMsg = "{} start and answer the waiting agents";
+inline constexpr const char* kWaitForMsg = "the agents wait for {}: tell it there: {}";
+inline constexpr std::array<const char*, 3> kFilledMessages = {kStartsMsg, kStartMsg, kWaitForMsg};
 bool is_serve_request(std::string_view text);
 
 // What "/" offers while its first word is typed: the agents, then commands that are used by hand.
@@ -93,12 +103,15 @@ class Chat {
 
   // Runs the command of a message; false (with an Error entry) when busy or it cannot start.
   bool send(ChatMode mode, const std::string& text, const ChatScope& scope = {});
-  // The user's yes to Claude Code answering the agents that wait for an MCP client, where none starts by itself
-  // (docs/adr/0075): also while a command runs, since that command is what waits. False (with an Error or Info entry)
-  // when there is nobody to start or nothing waits. send() does it for a message that is_serve_request().
+  // The user's yes to a headless client answering the agents that wait for an MCP client, where none starts by itself
+  // (docs/adr/0075, 0076): also while a command runs, since that command is what waits. False (with an Error or Info
+  // entry) when there is nobody to start or nothing waits. send() does it for a message that is_serve_request().
   bool serve_agents();
   // A notes project: messages go to the notes assistant (docs/adr/0039).
   void set_notes(bool on) { notes_ = on; }
+  // Where serve_agents() looks for the clients it may start (docs/adr/0076); default: this machine. Tests give a home
+  // of their own.
+  void set_discover(const llm::DiscoverOptions& d);
   void stop();  // SIGINT: like Ctrl+C in a terminal
   void kill();  // SIGKILL to the whole process group of the command
   [[nodiscard]] bool busy() const;
@@ -127,6 +140,7 @@ class Chat {
   std::string ticket_;
   bool quit_ = false;  // the GUI is closing: the reader stops waiting
   bool notes_ = false;
+  std::shared_ptr<const llm::DiscoverOptions> discover_;
   std::thread thread_;
 };
 

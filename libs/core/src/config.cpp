@@ -326,6 +326,7 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   get(t, "agents", "mode", cfg.agents_mode);
   get(t, "agents", "client", cfg.mcp_client);
   get(t, "agents", "mcp_wait_s", cfg.mcp_wait_s);
+  if (auto b = t["agents"]["launch"].value<bool>()) cfg.mcp_launch = *b ? "auto" : "off";
   get(t, "agents", "launch", cfg.mcp_launch);
   get(t, "agents", "launch_command", cfg.mcp_launch_command);
   get(t, "agents", "launch_template", cfg.mcp_launch_template);
@@ -338,11 +339,14 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
     return fail("config", fmt::format("[agents] client must be \"any\" or \"claude\", got \"{}\"", cfg.mcp_client),
                 SourceLoc{std::string(file), 0, 0});
   }
-  if (cfg.mcp_launch == "off") cfg.mcp_launch.clear();
-  if (!cfg.mcp_launch.empty() && cfg.mcp_launch != "auto" && cfg.mcp_launch != "claude" && cfg.mcp_launch != "codex" &&
-      cfg.mcp_launch != "gemini" && cfg.mcp_launch != "custom") {
+  if (cfg.mcp_launch == "on" || cfg.mcp_launch == "true") cfg.mcp_launch = "auto";
+  if (cfg.mcp_launch == "off" || cfg.mcp_launch == "false") cfg.mcp_launch.clear();
+  if (!cfg.mcp_launch.empty() && cfg.mcp_launch != "auto" && cfg.mcp_launch != "claude" && cfg.mcp_launch != "agy" &&
+      cfg.mcp_launch != "codex" && cfg.mcp_launch != "gemini" && cfg.mcp_launch != "qwen" && cfg.mcp_launch != "opencode" &&
+      cfg.mcp_launch != "custom") {
     return fail("config",
-                fmt::format("[agents] launch must be \"auto\", \"off\", \"claude\", \"codex\", \"gemini\" or \"custom\", got \"{}\"",
+                fmt::format("[agents] launch must be \"auto\" (true), \"off\" (false), \"claude\", \"agy\", \"codex\", "
+                            "\"gemini\", \"qwen\", \"opencode\" or \"custom\", got \"{}\"",
                             cfg.mcp_launch),
                 SourceLoc{std::string(file), 0, 0});
   }

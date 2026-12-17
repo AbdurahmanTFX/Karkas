@@ -390,7 +390,14 @@ void Ui::chat_answer(const Model* m, std::size_t i, float col, bool last) {
   if (e.kind != ChatEntry::Kind::Result) {  // an error or a notice: a tinted box
     const bool error = e.kind == ChatEntry::Kind::Error;
     const ImU32 c = error ? theme::kRed : theme::kOrange;
-    const std::string text = error ? e.text : std::string(tr(e.text.c_str()));
+    // Kept in English (chat.jsonl): translated here, a message with parts filled in too (ADR 0076).
+    std::string text = tr(e.text.c_str());
+    for (const char* f : kFilledMessages) {
+      if (auto t = tr_filled(e.text, f); !t.empty()) {
+        text = std::move(t);
+        break;
+      }
+    }
     const ImVec2 pad(std::round(fs * 0.8f), std::round(fs * 0.6f));
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const float wrap = col - pad.x * 2 - fs * 1.6f;
@@ -765,7 +772,7 @@ void Ui::chat_box(const Model* m, ImVec2 a, float w, float h, bool inside_editor
   }
   if ((send || (enter && !chosen)) && (!busy || serve) && !empty) {
     const ChatMode mode = idea ? ChatMode::Idea : chat_mode_ == 1 ? ChatMode::Bug : ChatMode::Task;
-    if (chat_->send(mode, chat_field_.text(), chat_scope_)) chat_field_.set("");
+    if (chat_->send(mode, chat_field_.text(), chat_scope_) || serve) chat_field_.set("");
     chat_focus_ = true;
   } else if (enter) {
     chat_focus_ = true;  // keep typing while the previous command runs
@@ -881,14 +888,21 @@ float Ui::chat_waiting(float x, float y, float col, bool draw) {
   for (const auto& t : waiting) {
     if (!t.taken) oldest = std::min(oldest, t.ts);
   }
-  // A client that starts by itself (ADR 0075) needs a moment; where none does, the user lets it or tells theirs.
-  const bool by_itself = !launch_now_.empty();
+  // A client that starts by itself (ADR 0075, 0076) needs a moment; where none does, the user lets it or tells theirs.
+  std::string starter;
+  for (const auto& t : waiting) {
+    if (auto id = llm::launch_client_for(t.client, launch_clients_); !id.empty()) {
+      starter = llm::mcp_client_name(id);
+      break;
+    }
+  }
+  const bool by_itself = !launch_now_.empty() && (!starter.empty() || launch_now_ != "auto");
   const bool nobody = core::unix_now() - oldest >= (by_itself ? 30 : 3);
   auto* dl = ImGui::GetWindowDrawList();
   dl->AddRectFilled(ImVec2(x, y), ImVec2(x + col, y + h), ImGui::GetColorU32(theme::col(theme::kYellow, 0.09f)), 8.0f);
   const std::string say = kServeRequest;
-  const bool start = nobody && !by_itself && claude_here_;
-  const float start_w = start ? ui::icon_button_width(Icon::Play, "Claude Code") + fs * 0.4f : 0;
+  const bool start = nobody && !by_itself && !starter.empty();
+  const float start_w = start ? ui::icon_button_width(Icon::Play, starter.c_str()) + fs * 0.4f : 0;
   std::string text = fmt::format(fmt::runtime(tr("Waiting for the MCP client: {}")), waiting.size());
   const std::string hint = fmt::format(fmt::runtime(tr("Tell it: {}")), say);
   if (nobody && !start) text += ". " + hint;  // next to the button there is no room for it: it is in the tooltip
@@ -904,7 +918,7 @@ float Ui::chat_waiting(float x, float y, float col, bool draw) {
   }
   if (start) {
     ImGui::SetCursorScreenPos(ImVec2(x + col - fs * 0.6f - ui::icon_button_width(Icon::Copy, "") - start_w, y + (h - fs - 8) * 0.5f));
-    if (ui::icon_button("start_client", Icon::Play, tr("Let it answer these agents"), false, "Claude Code")) (void)chat_->serve_agents();
+    if (ui::icon_button("start_client", Icon::Play, tr("Let it answer these agents"), false, starter.c_str())) (void)chat_->serve_agents();
   }
   return h + 6;
 }
@@ -1201,7 +1215,13 @@ void Ui::chat_live(const Model* m) {
   }
   if (is_active) {
     float a = static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0));
-    ImGui::TextColored(theme::col(theme::kYellow, a), "%s", with_icon(Icon::Agent, tr("Thinking...")).c_str());
+    // A turn no MCP client has taken waits for it: say for whom and how long, not that the agent thinks.
+    std::string doing = tr("Thinking...");
+    if (const auto* w = waiting_turn(mcp_waiting(), run.journal)) {
+      const std::string who = w->client.empty() ? std::string(tr("an MCP client")) : llm::mcp_client_name(w->client);
+      doing = fmt::format(fmt::runtime(tr("Waits for {} ({})")), who, duration_text(core::unix_now() - w->ts));
+    }
+    ImGui::TextColored(theme::col(theme::kYellow, a), "%s", with_icon(Icon::Agent, doing).c_str());
   }
   // New steps scroll into view while the reader is at the bottom (or just opened the run).
   if (run.steps.size() != live_seen_ && (at_bottom || live_seen_ == 0)) ImGui::SetScrollHereY(1.0f);

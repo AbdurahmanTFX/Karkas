@@ -28,7 +28,7 @@ constexpr std::array<Info, kCount> kAll = {{
     {Action::SaveNote, "save", "Save the note", Icon::Check, Group::Program, ctrl(ImGuiKey_S)},
 
     {Action::Add, "add", "Add a block", Icon::Plus, Group::Schema, 0},
-    {Action::Sketch, "sketch", "Sketch", Icon::Sketch, Group::Schema, 0},
+    {Action::Sketch, "sketch", "Design mode", Icon::Sketch, Group::Schema, 0},
     {Action::Arrange, "arrange", "Arrange the blocks", Icon::Arrange, Group::Schema, 0},
     {Action::Levels, "levels", "All levels", Icon::Layers, Group::Schema, 0},
     {Action::Undo, "undo", "Undo the last edit", Icon::Undo, Group::Schema, 0},
@@ -43,6 +43,7 @@ constexpr std::array<Info, kCount> kAll = {{
     {Action::Chat, "chat", "Chat", Icon::Chat, Group::Panels, ctrl_shift(ImGuiKey_O)},
     {Action::Inspector, "inspector", "Inspector", Icon::PanelRight, Group::Panels, 0},
     {Action::Bottom, "bottom", "Bottom panel", Icon::PanelBottom, Group::Panels, 0},
+    {Action::Terminal, "terminal", "Terminal", Icon::Terminal, Group::Panels, ctrl(ImGuiKey_GraveAccent)},
 
     {Action::Run, "run", "Build and run", Icon::Play, Group::Run, ImGuiKey_F5},
     {Action::RunOnly, "run_only", "Run without building", Icon::Play, Group::Run, ctrl(ImGuiKey_F5)},
@@ -63,6 +64,7 @@ std::array<ImGuiKeyChord, kCount> g_keys = first_keys();
 bool g_writing = false;
 bool g_nav_off = false;
 int g_listened = -10;  // the last frame in which keys were being chosen
+int g_terminal = -10;  // the last frame in which the terminal had the keyboard
 
 std::size_t at(Action a) { return static_cast<std::size_t>(a); }
 ImGuiKey key_of(ImGuiKeyChord c) { return static_cast<ImGuiKey>(c & ~ImGuiMod_Mask_); }
@@ -166,6 +168,8 @@ bool reserved(ImGuiKeyChord chord) {
 bool pressed(Action a) {
   const ImGuiKeyChord c = of(a);
   if (c == 0 || listening() || !ImGui::IsKeyChordPressed(c)) return false;
+  // The shell's keys (Ctrl+R, Ctrl+K, F5, F10 of htop...): only Ctrl+Shift chords and the terminal's own key pass.
+  if (terminal_keys() && a != Action::Terminal && ((c & ImGuiMod_Ctrl) == 0 || (c & ImGuiMod_Shift) == 0)) return false;
   if (!writes(c)) return true;
   return !g_writing && !ImGui::GetIO().WantTextInput && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 }
@@ -173,15 +177,18 @@ bool pressed(Action a) {
 void end_frame() {
   auto& io = ImGui::GetIO();
   g_writing = io.WantTextInput;
-  if (listening() && (io.ConfigFlags & ImGuiConfigFlags_NavEnableKeyboard) != 0) {
+  const bool keys_taken = listening() || terminal_keys();
+  if (keys_taken && (io.ConfigFlags & ImGuiConfigFlags_NavEnableKeyboard) != 0) {
     io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
     g_nav_off = true;
-  } else if (!listening() && std::exchange(g_nav_off, false)) {
+  } else if (!keys_taken && std::exchange(g_nav_off, false)) {
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
   }
 }
 
 void listen() { g_listened = ImGui::GetFrameCount(); }
+void terminal_has_keys() { g_terminal = ImGui::GetFrameCount(); }
+bool terminal_keys() { return ImGui::GetFrameCount() - g_terminal <= 1; }
 bool listening() { return ImGui::GetFrameCount() - g_listened <= 1; }
 
 ImGuiKeyChord pressed_now() {

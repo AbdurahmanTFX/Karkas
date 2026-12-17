@@ -17,6 +17,9 @@ const char* lang_name(Lang l);          // "English" | "Русский"
 Lang lang_from_env();                    // LANG / LC_ALL / LC_MESSAGES
 
 const char* tr(const char* en);
+// The translation of `text` when it is the English `format` with its {} filled in: the filled parts are kept
+// ("Antigravity starts..." → "Antigravity запускается..."); "" when `text` is not that format filled in.
+std::string tr_filled(std::string_view text, const char* format);
 // Window or popup title with a language-independent ImGui id: "Блоки###Blocks".
 std::string title(const char* en);
 // Display names of block kinds and statuses (data values stay English).

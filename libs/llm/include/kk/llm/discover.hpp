@@ -64,7 +64,7 @@ struct DiscoveredClient {
   bool connected = false;           // "karkas" MCP entry already present in config_path
   bool can_launch = false;          // supports headless launch in [agents] launch
   bool launch_experimental = false;
-  std::string launch_mode;          // "claude", "codex", "gemini", ""
+  std::string launch_mode;          // "claude", "agy", "codex", "gemini", "qwen", "opencode", ""
   std::string status;
   std::string manual_hint;
 };
@@ -164,6 +164,34 @@ struct McpConnectResult {
 kk::Result<McpConnectResult> connect_mcp_client(const std::filesystem::path& project_root, std::string_view client_id,
                                                 const DiscoverOptions& env = {}, bool switch_mode = true);
 
+struct McpDisconnectResult {
+  std::filesystem::path config_file;  // the client's file that lost its karkas server ("" when none did)
+  std::string tier_name;              // [models.<tier_name>] removed
+  std::vector<std::string> unpinned;  // the pins that named it, as "<section>.<key>" ("mcp.roles.architect")
+  std::string summary;
+  std::string next_step;  // what is left to the user: a karkas server the client registered itself
+};
+
+// Undoes connect_mcp_client: the karkas server leaves `client_id`'s configuration file (a global one keeps an entry
+// that serves another project), and [models.mcp_<client_id>] leaves karkas.toml together with the roles, levels and
+// blocks of both modes that named it, so no turn waits for a client that is gone; [agents] launch and client that
+// named the client go back to their defaults. A registration the client wrote itself (`claude mcp add`, ...) is left:
+// next_step names how to remove it.
+kk::Result<McpDisconnectResult> disconnect_mcp_client(const std::filesystem::path& project_root, std::string_view client_id,
+                                                      const DiscoverOptions& env = {});
+
+struct ApiDisconnectResult {
+  std::vector<std::string> tiers;     // [models.<tier>] removed, sorted
+  std::vector<std::string> unpinned;  // the pins that named them, as "<section>.<key>" ("roles.architect")
+  std::string summary;
+  std::string next_step;  // what is left to the user: a routing that still names a removed tier
+};
+
+// Undoes apply_api_preset and add_api_tier: every [models.*] of `api`'s provider and server (its host; Anthropic's
+// own API: no base_url) leaves karkas.toml together with the roles, levels and blocks of both modes that named it.
+// Fails when the project has no tier of it.
+kk::Result<ApiDisconnectResult> disconnect_api(const std::filesystem::path& project_root, const DiscoveredApi& api);
+
 // Returns a ready-to-paste generic MCP JSON snippet for <project_root>.
 std::string generic_mcp_snippet(const std::filesystem::path& project_root,
                                 const std::function<std::string(const std::string&)>& find_exe = {});
@@ -190,11 +218,20 @@ struct AiHealth {
 
 AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts = {});
 
-// The client Karkas starts by itself for the waiting turns of its agents ([agents] launch, docs/adr/0075): what the
-// config names; for "auto" Claude Code when it is installed. "" = none is started: the user wrote "off", no Claude Code
-// is there, this process was started by an MCP client (kServedByClient in its environment: that client serves the
-// turns), or a client other than Claude Code is connected to the project and Claude Code is not.
+// Who Karkas starts by itself for the waiting turns of its agents ([agents] launch, docs/adr/0075, 0076): what the
+// config names ("claude", "codex", "gemini", "custom"); for "auto" the word "auto" when a client of the project can be
+// started here (launch_clients), each turn then gets its own client. "" = none is started: the user wrote "off", no
+// client can be started here, or this process was started by an MCP client (kServedByClient in its environment: that
+// client serves the turns).
 std::string resolve_launch(const core::Config& cfg, const DiscoverOptions& opts = {});
+// The clients Karkas can start headless for its agents' turns here (ADR 0076), in the order a turn meant for any
+// client takes them: the clients connected to the project that have a headless mode and are installed (Antigravity
+// `agy -p`, Codex, Gemini CLI, Qwen Code, OpenCode), then Claude Code when it is installed and is the project's client
+// (connected, chosen, a tier bound to it) or no other client is connected. Their ids.
+std::vector<std::string> launch_clients(const core::Config& cfg, const DiscoverOptions& opts = {});
+// Who starts for a turn meant for `turn_client` ("" = any client) among `ready` (launch_clients): that client when it
+// is ready, for any client the first ready one; "" = none can be started for it here (Cursor, a client not installed).
+std::string launch_client_for(std::string_view turn_client, const std::vector<std::string>& ready);
 // The variable `karkas mcp` sets for the engines it starts.
 inline constexpr const char* kServedByClient = "KARKAS_SERVED_BY_CLIENT";
 

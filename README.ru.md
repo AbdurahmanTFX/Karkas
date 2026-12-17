@@ -187,6 +187,8 @@ karkas import                      # предложение C-NNNN → утве�
 karkas ai                          # автопоиск ключей API, локальных серверов (Ollama, LM Studio...) и MCP-клиентов
 karkas ai use deepseek             # или openai, gemini, openrouter, ollama, lmstudio, anthropic...
 karkas ai connect agy              # или cursor, vscode, codex, gemini, claude, generic (.mcp.json)
+karkas ai disconnect agy           # отключает его и убирает его [models.mcp_agy]
+karkas ai disconnect deepseek      # и API: его [models.*] уходят из проекта
 ```
 
 В окне всё это лежит в настройках, раздел **ИИ**: *Подключения*, *Кто где работает* (API или MCP-клиент для

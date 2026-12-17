@@ -101,10 +101,11 @@ cache_read     = 0.1
 # editor_command = "code -g {file}:{line}"   # the editor outside Karkas; without this line it is found by itself
 
 # Mode mcp (`karkas ai connect <client>` or `karkas mode mcp`): any MCP client (Antigravity, Cursor,
-# VS Code, Codex CLI, Gemini CLI, Claude Code...) answers the agents' turns instead of API keys.
+# VS Code, Codex CLI, Gemini CLI, Qwen Code, OpenCode, Claude Code...) answers the agents' turns instead of API keys.
 # [agents]
 # mode   = "mcp"
 # client = "any"       # "any" (any MCP client) | "claude" (Claude Code subagents per tier)
-# launch = "auto"      # who starts by itself for a waiting turn: "auto" (Claude Code when it is installed) | "off" |
-#                      # "claude" | "codex" | "gemini" | "custom"
+# launch = "auto"      # who starts by itself for a waiting turn: "auto" (the headless clients connected to the
+#                      # project, else Claude Code when it is installed) | "off" | "claude" | "agy" | "codex" |
+#                      # "gemini" | "qwen" | "opencode" | "custom"
 # launch_budget_usd = 2

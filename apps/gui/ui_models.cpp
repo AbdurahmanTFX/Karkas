@@ -62,14 +62,13 @@ void Ui::reload_models() {
   if (c) {
     cfg_ = std::move(*c);
     cfg_error_.clear();
-    copy_to(mcp_launch_tmpl_buf_, sizeof mcp_launch_tmpl_buf_, cfg_.mcp_launch_template);
   } else {
     cfg_error_ = c.error().str();
   }
   llm::DiscoverOptions d;
   d.project_root = root_;
+  launch_clients_ = llm::launch_clients(cfg_, d);
   launch_now_ = cfg_.has_mcp_tier() ? llm::resolve_launch(cfg_, d) : std::string();
-  claude_here_ = core::is_executable(core::find_in_path(cfg_.mcp_launch_command.empty() ? "claude" : cfg_.mcp_launch_command));
 }
 
 Ui::AiStatus Ui::ai_status() const {
@@ -217,6 +216,34 @@ void Ui::connect_discovered_mcp(const std::string& client_id, bool switch_mode) 
   start_ai_scan();
 }
 
+void Ui::disconnect_discovered_mcp(const std::string& client_id) {
+  if (root_.empty()) return;
+  auto r = llm::disconnect_mcp_client(root_, client_id);
+  if (!r) {
+    ai_result(std::unexpected(r.error()));
+    return;
+  }
+  reload_models();
+  sync_claude_agents(root_, cfg_);
+  w_.reload_config();
+  ai_say(fmt::format(fmt::runtime(tr("Disconnected: {}")), llm::mcp_client_name(client_id)), r->next_step);
+  start_ai_scan();
+}
+
+void Ui::disconnect_discovered_api(const llm::DiscoveredApi& api) {
+  if (root_.empty()) return;
+  auto r = llm::disconnect_api(root_, api);
+  if (!r) {
+    ai_result(std::unexpected(r.error()));
+    return;
+  }
+  reload_models();
+  sync_claude_agents(root_, cfg_);
+  w_.reload_config();
+  ai_say(fmt::format(fmt::runtime(tr("Disconnected: {}")), api.name), r->next_step);
+  start_ai_scan();
+}
+
 void Ui::set_mcp_client(const std::string& client) {
   if (root_.empty()) return;
   auto r = core::write_config_value(root_, "agents", "client", std::optional<std::string>(client));
@@ -227,16 +254,18 @@ void Ui::set_mcp_client(const std::string& client) {
   start_ai_scan();
 }
 
-void Ui::set_mcp_launch(const std::string& launch, const std::string& tmpl) {
+void Ui::set_mcp_launch(bool on) {
   if (root_.empty()) return;
-  // "auto" is what a project without the line does (ADR 0075); "no" is a choice and is written down.
+  // "auto" is what a project without the line does (ADR 0075, 0076); "off" is a choice and is written down. A client
+  // or "custom" named in the file becomes "auto" or "off"; [agents] launch_template stays for the user's own command.
   auto r = core::write_config_value(root_, "agents", "launch",
-                                    launch == "auto" ? std::nullopt : std::optional<std::string>(launch.empty() ? "off" : launch));
-  if (r && launch == "custom") {
-    r = core::write_config_value(root_, "agents", "launch_template",
-                                 tmpl.empty() ? std::nullopt : std::optional<std::string>(tmpl));
-  }
+                                    on ? std::nullopt : std::optional<std::string>("off"));
   reload_models();
+  // The user's own file may say "off" for every project: then this project says "auto" itself.
+  if (r && on && cfg_.mcp_launch.empty()) {
+    r = core::write_config_value(root_, "agents", "launch", std::optional<std::string>("auto"));
+    reload_models();
+  }
   w_.reload_config();
   ai_result(r);
   start_ai_scan();

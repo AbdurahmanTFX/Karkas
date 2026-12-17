@@ -20,6 +20,7 @@
 #include "chat.hpp"
 #include "chat_view.hpp"
 #include "feed.hpp"
+#include "history.hpp"
 #include "images.hpp"
 #include "cleared.hpp"
 #include "kk/agents/prototype.hpp"
@@ -139,7 +140,7 @@ class Ui {
     [[nodiscard]] float h() const { return max.y - min.y; }
   };
  public:
-  enum class Tile { Side, Inspector, Tickets, Agents, Build, Costs, Drift, Run, Chat, Count };
+  enum class Tile { Side, Inspector, Tickets, Agents, Build, Costs, Drift, Run, Terminal, Chat, Count };
   enum class TileMode { Docked, Floating, Window };
   // Where a tile is now (a hidden tile: where it was last).
   [[nodiscard]] TileMode tile_mode(Tile t) const;
@@ -193,8 +194,10 @@ class Ui {
   void connect_discovered_api(const llm::DiscoveredApi& api);
   void add_discovered_api(const llm::DiscoveredApi& api);
   void connect_discovered_mcp(const std::string& client_id, bool switch_mode);
+  void disconnect_discovered_mcp(const std::string& client_id);
+  void disconnect_discovered_api(const llm::DiscoveredApi& api);
   void set_mcp_client(const std::string& client);
-  void set_mcp_launch(const std::string& launch, const std::string& tmpl = {});
+  void set_mcp_launch(bool on);
   void fetch_form_models();
   void reload_models();
   void draw_model_chip(const Model& m);
@@ -286,6 +289,16 @@ class Ui {
   // build and run (ui_run.cpp, ADR 0037): the green triangle and the stop square at the right of the
   // menu bar, the Run menu, the Run tab with the output and the program's input.
   void bottom_run(const Model& m);
+  // the terminal of the project (ui_terminal.cpp, ADR 0077): its shell starts when its tab is first shown
+  struct Console;
+  struct ConsoleGone {
+    void operator()(Console* c) const;
+  };
+  std::unique_ptr<Console, ConsoleGone> console_;
+  bool terminal_focus_ = false;  // the terminal takes the keyboard in the next frame
+  void bottom_terminal(const Model& m);
+  void pump_terminal();  // every frame: what the shell wrote goes onto its screen
+  void open_terminal();  // its tab in front, with the keyboard
   float draw_run_buttons(const Model* m, float right, float y);  // ends at `right`; returns where it starts
   void run_menu(const Model* m);
   void follow_run();  // starts again what was asked to, notices the end
@@ -429,8 +442,26 @@ class Ui {
   bool sketch_dialog_ = false;
   bool sketch_add_center_ = false;          // "+ block" pressed: the dialog opens at the view's center
   ImVec2 sketch_new_pos_{0, 0};
+  ImVec2 bg_menu_at_{0, 0};                 // where the canvas menu was opened (canvas coordinates)
   std::string sk_name_, sk_purpose_;
   int sk_kind_ = 0;
+  // The functions and ports of the block in the dialog: a direction (0 fn, 1 in, 2 out), the rest of the line, and the
+  // port the row showed when the dialog opened ("fn update"; dependencies that reach it follow a rename).
+  struct SketchRow {
+    int dir = 0;
+    std::string text;
+    std::string was;
+  };
+  std::vector<SketchRow> sk_ports_;
+  int sk_port_focus_ = -1;   // the row that takes the keyboard (a new one)
+  bool sk_add_port_ = false;  // the dialog opens with a new function row
+  History<agents::Sketch> sketch_undo_;  // the sketch before its last changes (Undo in design mode)
+  // Design mode: everything the schema's tools make goes to the sketch; the schema itself is not edited.
+  [[nodiscard]] bool designing() const { return proto_on_ && !notes_; }
+  [[nodiscard]] bool design_here() const { return designing() && sketch_.scope == req_.scope; }
+  void sketch_remember();  // before a change of the sketch
+  void add_block_here();   // "+", Add block: a block of the schema, in design mode one of the sketch
+  void undo_sketch();
   void load_prototype();
   void save_prototype();
   void set_prototype(bool on);
@@ -441,6 +472,8 @@ class Ui {
   void send_prototype(const Model& m);
   void place_realized(const Model& m);  // realized blocks take the places the human drew them at
   std::map<std::uintptr_t, std::string> sketch_pin_of_;  // pin id → sketch block id (this frame)
+  std::map<std::uintptr_t, std::string> sketch_pin_port_;  // pin id → "fn update" of a function or port row of a sketch block
+  std::map<std::string, ImVec2> sketch_port_socks_;        // "<block id>|fn update" → its socket (canvas)
   // schema (ui.cpp)
   void draw_address(const Model& m, float width);
   [[nodiscard]] float address_width(const Model& m) const;
@@ -535,9 +568,8 @@ class Ui {
   std::string ai_msg_;
   bool ai_failed_ = false;
   std::string ai_next_step_;
-  char mcp_launch_tmpl_buf_[256] = {};
-  std::string launch_now_;    // the client that starts by itself here ("" = none): llm::resolve_launch, ADR 0075
-  bool claude_here_ = false;  // Claude Code is installed
+  std::string launch_now_;                 // who starts by itself here ("" = none): llm::resolve_launch, ADR 0075, 0076
+  std::vector<std::string> launch_clients_;  // the headless MCP clients ready for this project: llm::launch_clients
   bool side_visible_ = true;
   std::string filter_;       // of the tree
   std::string tree_scope_;   // the level the tree was opened to
@@ -674,6 +706,7 @@ class Ui {
   void lock_button();
   // dialogs
   std::string dialog_;  // "add_block", "add_port", "rename", "merge", "split"
+  std::string back_to_;  // the form a preview of a change came from: "Back" opens it again, filled
   std::string target_;
   char buf_name_[64] = {};
   char buf_purpose_[160] = {};

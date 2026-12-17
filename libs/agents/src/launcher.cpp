@@ -20,6 +20,7 @@
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
+#include "kk/llm/discover.hpp"
 
 #ifdef _WIN32
 #include "kk/core/win_process.hpp"
@@ -57,9 +58,37 @@ std::string karkas_cli() {
 #endif
 }
 
-// The MCP client a launcher's sessions are ([agents] launch claude / codex / gemini); "" for a custom command.
+// The MCP client a launcher's sessions are ([agents] launch claude / agy / codex / gemini / qwen / opencode, or Claude
+// Code's session of launch "auto": the only one that gets the launcher's MCP config); "" for a custom command.
 std::string launch_client(const core::Config& cfg) {
-  if (cfg.mcp_launch == "claude" || cfg.mcp_launch == "codex" || cfg.mcp_launch == "gemini") return cfg.mcp_launch;
+  if (cfg.mcp_launch == "claude" || cfg.mcp_launch == "agy" || cfg.mcp_launch == "codex" || cfg.mcp_launch == "gemini" ||
+      cfg.mcp_launch == "qwen" || cfg.mcp_launch == "opencode") {
+    return cfg.mcp_launch;
+  }
+  if (cfg.mcp_launch == "auto") return "claude";
+  return {};
+}
+
+// The arguments of a session's karkas server: only the agents' turns of the project, those meant for `client`
+// (ADR 0056).
+json server_args(const fs::path& root, const std::string& client) {
+  json a = {"--project", root.string(), "mcp", "--only-agent"};
+  if (!client.empty()) {
+    a.push_back("--client");
+    a.push_back(client);
+  }
+  return a;
+}
+
+// The client that runs the models of an API tier's vendor (ADR 0076): Anthropic's in Claude Code, OpenAI's in Codex,
+// Google's in Gemini CLI, Alibaba's (DashScope) in Qwen Code; "" for any other API (DeepSeek, a local server...).
+std::string vendor_client(const core::ModelTier& t) {
+  if (t.provider == "anthropic") return "claude";
+  if (t.provider != "openai_compat") return {};
+  const auto url = core::to_lower(t.base_url);
+  if (url.empty() || core::contains(url, "api.openai.com")) return "codex";  // an empty base_url is OpenAI's
+  if (core::contains(url, "generativelanguage.googleapis.com")) return "gemini";
+  if (core::contains(url, "dashscope")) return "qwen";
   return {};
 }
 
@@ -115,35 +144,91 @@ fs::path RunLauncher::marker(const fs::path& root, const std::string& run) {
   return root / ".karkas" / "mcp" / "launch" / (run + ".served");
 }
 
-RunLauncher::RunLauncher(fs::path root, core::Config cfg, bool ask)
+RunLauncher::RunLauncher(fs::path root, core::Config cfg, bool ask, std::optional<std::vector<std::string>> ready)
     : root_(std::move(root)), cfg_(std::move(cfg)), queue_(root_ / ".karkas" / "mcp"), ask_(ask), made_at_(now_s()), dir_(root_ / ".karkas" / "mcp" / "launch") {
   std::error_code ec;
-  // A folder outside the project: Claude Code finds no CLAUDE.md and no memory of other sessions there.
+  // A folder outside the project: a session finds no CLAUDE.md or AGENTS.md, no files of the project to edit and no
+  // memory of other sessions there (ADR 0029, 0076).
   auto tag = fmt::format("{}-{:x}", root_.filename().string(), std::hash<std::string>{}(root_.string()) & 0xffffffU);
   work_ = fs::temp_directory_path(ec) / "karkas-launch" / tag;
   fs::create_directories(dir_, ec);
   fs::create_directories(work_, ec);
+  cli_ = karkas_cli();
   // The session's server says which client it serves (ADR 0056): it takes only the runs meant for that client.
-  json args = {"--project", root_.string(), "mcp", "--only-agent"};
-  if (auto c = launch_client(cfg_); !c.empty()) {
-    args.push_back("--client");
-    args.push_back(c);
-  }
-  json servers = {{"mcpServers", {{"karkas", {{"type", "stdio"}, {"command", karkas_cli()}, {"args", args}}}}}};
+  const json own = {{"type", "stdio"}, {"command", cli_}, {"args", server_args(root_, launch_client(cfg_))}};
+  const json servers = {{"mcpServers", {{"karkas", own}}}};
   if (auto r = core::write_file(dir_ / "mcp.json", servers.dump(2) + "\n"); !r) spdlog::warn("launch: {}", r.error().message);
+  // Launch "auto" (ADR 0076): each turn gets the client it is meant for among those of the project that start here.
+  if (cfg_.mcp_launch == "auto") {
+    if (ready) {
+      ready_ = std::move(*ready);
+    } else {
+      llm::DiscoverOptions d;
+      d.project_root = root_;
+      ready_ = llm::launch_clients(cfg_, d);
+    }
+  }
+  // Gemini CLI, Qwen Code and OpenCode read the config of the folder they start in: the karkas server there serves only
+  // the agents' turns meant for that client, in place of the one in the user's or the project's own config (ADR 0076).
+  // Claude Code gets mcp.json above, Codex its server with -c (command_for), Antigravity reads only the user's config.
+  const auto clients = cfg_.mcp_launch == "auto" ? ready_ : std::vector<std::string>{cfg_.mcp_launch};
+  for (const auto& c : clients) {
+    fs::path at;
+    json file;
+    if (c == "gemini" || c == "qwen") {
+      at = work_ / ("." + c) / "settings.json";
+      file = {{"mcpServers", {{"karkas", {{"command", cli_}, {"args", server_args(root_, c)}}}}}};
+    } else if (c == "opencode") {
+      json command = json::array({cli_});
+      for (const auto& a : server_args(root_, c)) command.push_back(a);
+      at = work_ / "opencode.json";
+      file = {{"$schema", "https://opencode.ai/config.json"},
+              {"mcp", {{"karkas", {{"type", "local"}, {"command", command}, {"enabled", true}}}}}};
+    } else {
+      continue;
+    }
+    fs::create_directories(at.parent_path(), ec);
+    if (auto r = core::write_file(at, file.dump(2) + "\n"); !r) spdlog::warn("launch: {}", r.error().message);
+  }
 }
 
 RunLauncher::~RunLauncher() { stop(); }
 
+std::string RunLauncher::client_for(const llm::McpTurn& t) const {
+  if (cfg_.mcp_launch == "custom") return "custom";  // a custom launcher has no client and serves all
+  if (cfg_.mcp_launch == "auto") return llm::launch_client_for(t.client, ready_);
+  // A named launcher serves the runs meant for any client and for its own (ADR 0056).
+  const std::string own = launch_client(cfg_);
+  return own.empty() || (!t.client.empty() && t.client != own) ? std::string() : own;
+}
+
 std::vector<std::string> RunLauncher::command_for(const llm::McpTurn& t, const std::string& model) const {
-  const std::string prompt = fmt::format(
+  const std::string client = client_for(t);
+  if (client.empty()) return {};
+  std::string prompt = fmt::format(
       "Serve Karkas run {} to its end: call kk_agent_next(run=\"{}\"), then answer each turn with kk_agent_act until an "
       "answer says the run ended; then stop.",
       t.run, t.run);
-  const std::string mdl = model.empty() ? t.model : model;
+  // What Claude Code's flags enforce (only the two tools) the other clients are told (ADR 0076).
+  if (client != "claude") {
+    prompt += " Use only kk_agent_next and kk_agent_act of the karkas MCP server: no other tool, no command, no edit "
+              "of a file.";
+  }
   const std::string mcp_cfg = (dir_ / "mcp.json").string();
+  // An API tier's model (in mode mcp its turns go to a client too) is a model of its vendor: only that vendor's client
+  // runs it, another runs its own (`agy --model deepseek-chat` would not start). A command of the user's takes it as it
+  // is (ADR 0076).
+  const auto* tier = cfg_.tier(t.tier);
+  const bool foreign = client != "custom" && tier != nullptr && !tier->is_mcp() && vendor_client(*tier) != client;
+  const std::string mdl = foreign ? std::string() : (model.empty() ? t.model : model);
+  // The binary of a client: [agents] launch_command names Claude Code's, or the one of the client the config names.
+  auto bin = [&](const char* id) {
+    const bool own = cfg_.mcp_launch == id && !cfg_.mcp_launch_command.empty() && cfg_.mcp_launch_command != "claude";
+    return own ? cfg_.mcp_launch_command : std::string(id);
+  };
+  const bool own_model = !mdl.empty() && mdl != t.tier;
 
-  if (cfg_.mcp_launch == "custom") {
+  if (client == "custom") {
     auto tokens = split_command_template(cfg_.mcp_launch_template);
     for (auto& tok : tokens) {
       tok = core::replace_all(tok, "{prompt}", prompt);
@@ -156,11 +241,18 @@ std::vector<std::string> RunLauncher::command_for(const llm::McpTurn& t, const s
     return tokens;
   }
 
-  if (cfg_.mcp_launch == "codex") {
-    // Experimental headless Codex CLI launcher (docs/adr/0055).
-    std::string bin = (cfg_.mcp_launch_command.empty() || cfg_.mcp_launch_command == "claude") ? "codex" : cfg_.mcp_launch_command;
-    std::vector<std::string> a = {bin, "exec", "--full-auto"};
-    if (!mdl.empty() && mdl != t.tier) {
+  if (client == "codex") {
+    // Experimental headless Codex CLI launcher (docs/adr/0055). Outside the project it is in no git repository; its
+    // karkas server comes with -c, in place of the one of the user's ~/.codex/config.toml (ADR 0076).
+    std::vector<std::string> a = {bin("codex"),
+                                  "exec",
+                                  "--full-auto",
+                                  "--skip-git-repo-check",
+                                  "-c",
+                                  "mcp_servers.karkas.command=" + json(cli_).dump(),
+                                  "-c",
+                                  "mcp_servers.karkas.args=" + server_args(root_, "codex").dump()};
+    if (own_model) {
       a.emplace_back("-m");
       a.push_back(mdl);
     }
@@ -168,19 +260,43 @@ std::vector<std::string> RunLauncher::command_for(const llm::McpTurn& t, const s
     return a;
   }
 
-  if (cfg_.mcp_launch == "gemini") {
-    // Experimental headless Gemini CLI launcher (docs/adr/0055).
-    std::string bin = (cfg_.mcp_launch_command.empty() || cfg_.mcp_launch_command == "claude") ? "gemini" : cfg_.mcp_launch_command;
-    std::vector<std::string> a = {bin, "-p", prompt, "--yolo"};
-    if (!mdl.empty() && mdl != t.tier) {
+  if (client == "gemini" || client == "qwen") {
+    // Experimental headless Gemini CLI launcher (docs/adr/0055); Qwen Code is its fork, with the same flags (ADR 0076).
+    // Each finds its karkas server in the settings.json of the working folder (the constructor).
+    std::vector<std::string> a = {bin(client == "gemini" ? "gemini" : "qwen"), "-p", prompt, "--yolo"};
+    if (own_model) {
       a.emplace_back("-m");
       a.push_back(mdl);
     }
     return a;
   }
 
+  if (client == "agy") {
+    // Antigravity CLI in print mode (ADR 0076): the karkas server of the user's MCP config (`karkas ai connect agy`)
+    // serves it; it has every tool of karkas, the prompt limits it to the two.
+    std::vector<std::string> a = {bin("agy"), "-p", prompt, "--dangerously-skip-permissions", "--disable-slash-commands"};
+    if (own_model) {
+      a.emplace_back("--model");
+      a.push_back(mdl);
+    }
+    return a;
+  }
+
+  if (client == "opencode") {
+    // Experimental: OpenCode's non-interactive run (ADR 0076), with the karkas server of the working folder's
+    // opencode.json (the constructor).
+    std::vector<std::string> a = {bin("opencode"), "run"};
+    if (own_model) {
+      a.emplace_back("--model");
+      a.push_back(mdl);
+    }
+    a.push_back(prompt);
+    return a;
+  }
+
+  if (client != "claude") return {};
   std::vector<std::string> a = {
-      cfg_.mcp_launch_command,
+      cfg_.mcp_launch_command.empty() ? std::string("claude") : cfg_.mcp_launch_command,
       "-p",
       prompt,
       "--output-format",
@@ -208,7 +324,7 @@ std::vector<std::string> RunLauncher::command_for(const llm::McpTurn& t, const s
   return a;
 }
 
-std::vector<std::string> RunLauncher::session_environment() {
+std::vector<std::string> RunLauncher::session_environment(const fs::path& cwd) {
   std::vector<std::string> env;
   for (const auto& kv : core::environment()) {
     std::string_view v(kv);
@@ -216,8 +332,12 @@ std::vector<std::string> RunLauncher::session_environment() {
         v.starts_with("MCP_TOOL_TIMEOUT=")) {
       continue;
     }
+    // The PWD of the program that starts the session names another folder: `opencode run` would change to it and
+    // serve the karkas of the project found there (ADR 0076).
+    if (!cwd.empty() && (v.starts_with("PWD=") || v.starts_with("OLDPWD="))) continue;
     env.emplace_back(v);
   }
+  if (!cwd.empty()) env.push_back("PWD=" + cwd.string());
   env.emplace_back("MCP_TIMEOUT=300000");
   env.emplace_back("MCP_TOOL_TIMEOUT=900000");
   return env;
@@ -297,12 +417,11 @@ void RunLauncher::watch() {
         queue_.pause_until(0);
         paused = 0;
       }
-      const std::string own = launch_client(cfg_);
       const bool held = paused != 0 || (ask_ && queue_.client_allowed_at() < made_at_);
       for (const auto& t : held ? std::vector<llm::McpTurn>{} : queue_.waiting()) {
         if (t.taken || now - t.ts < kGraceS) continue;
-        // A run meant for another client is left to it (ADR 0056); a custom launcher has no client and serves all.
-        if (!t.client.empty() && !own.empty() && t.client != own) continue;
+        // A run meant for a client that does not start here is left to it (ADR 0056, 0076).
+        if (client_for(t).empty()) continue;
         if (auto it = sessions_.find(t.run); it != sessions_.end()) {
           if (it->second.running || it->second.launches >= 2) continue;  // a session that died early starts once more
         } else {
@@ -330,16 +449,22 @@ void RunLauncher::launch(const llm::McpTurn& t) {
     s.running = false;
     return;
   }
-  auto env = session_environment();
+  // Every session starts outside the project and finds its karkas server there (the constructor, ADR 0076); its PWD
+  // says so too.
+  const std::string client = client_for(t);
+  const fs::path& cwd = work_;
+  auto env = session_environment(cwd);
 #ifdef _WIN32
   {
     auto log = dir_ / t.run;
     auto err = dir_ / (t.run + ".err");
     std::error_code size_ec;
     const auto log_size = fs::file_size(log, size_ec);
+    std::error_code err_ec;
+    const auto err_size = fs::file_size(err, err_ec);
     core::win::SpawnSpec sp;
     sp.argv = args;
-    sp.cwd = work_;
+    sp.cwd = cwd;
     sp.env = env;
     sp.out = core::win::SpawnSpec::Io::File;
     sp.out_file = log;
@@ -349,6 +474,8 @@ void RunLauncher::launch(const llm::McpTurn& t) {
     auto& s = sessions_[t.run];
     ++s.launches;
     s.log_from = size_ec ? 0 : log_size;
+    s.err_from = err_ec ? 0 : err_size;
+    s.client = client;
     if (!child) {
       spdlog::warn("launch: cannot start {} for run {}: {}", args[0], t.run, child.error().message);
       s.running = false;
@@ -373,12 +500,14 @@ void RunLauncher::launch(const llm::McpTurn& t) {
   std::error_code size_ec;
   const auto log_size = fs::file_size(log, size_ec);
   const std::uintmax_t log_from = size_ec ? 0 : log_size;  // before the session writes to it
+  std::error_code err_ec;
+  const auto err_size = fs::file_size(err, err_ec);
   posix_spawn_file_actions_t fa;
   posix_spawn_file_actions_init(&fa);
   posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
   posix_spawn_file_actions_addopen(&fa, 1, log.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
   posix_spawn_file_actions_addopen(&fa, 2, err.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
-  posix_spawn_file_actions_addchdir_np(&fa, work_.c_str());
+  posix_spawn_file_actions_addchdir_np(&fa, cwd.c_str());
   posix_spawnattr_t at;
   posix_spawnattr_init(&at);
   posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSID);  // its own group: stop() ends it with its MCP server
@@ -389,6 +518,8 @@ void RunLauncher::launch(const llm::McpTurn& t) {
   auto& s = sessions_[t.run];
   ++s.launches;
   s.log_from = log_from;
+  s.err_from = err_ec ? 0 : err_size;
+  s.client = client;
   if (rc != 0) {
     spdlog::warn("launch: cannot start {} for run {}: {}", args[0], t.run, std::strerror(rc));
     s.running = false;
@@ -431,6 +562,15 @@ void RunLauncher::reap() {
       record_cost(run, s, line);
       s.model_override = next;
       if (s.launches > 0) --s.launches;  // the try does not count
+    } else if (exit_code != 0) {
+      // A session that failed says why, in the chat and the terminal of the command: its stderr's last line (a model
+      // that is gone, a login that ran out, ADR 0076). After its second try the turn waits for a client.
+      auto err = core::read_file(dir_ / (run + ".err")).value_or("");
+      auto why = error_line(s.err_from < err.size() ? std::string_view(err).substr(s.err_from) : std::string_view());
+      spdlog::warn("launch: the {} session of run {} ended with exit {}{}{}", s.client.empty() ? "client" : s.client,
+                   run, exit_code, why.empty() ? std::string() : fmt::format(": \"{}\"", why),
+                   s.launches >= 2 ? "; no session starts for it again, the turn waits for a client" : "");
+      record_cost(run, s, line);
     } else {
       spdlog::info("launch: the session of run {} ended (exit {})", run, exit_code);
       record_cost(run, s, line);
@@ -451,6 +591,35 @@ std::string RunLauncher::result_line(const std::string& run, std::uintmax_t from
     if (it->find("\"type\":\"result\"") != std::string::npos) return *it;
   }
   return {};
+}
+
+std::string RunLauncher::error_line(std::string_view text) {
+  std::string last;
+  for (const auto& line : core::split(text, '\n')) {
+    std::string clean;
+    for (std::size_t i = 0; i < line.size(); ++i) {
+      if (line[i] == '\x1b') {  // a terminal's escape: CSI (ESC [ ... final byte), OSC (ESC ] ... BEL), or ESC + one
+        if (i + 1 < line.size() && line[i + 1] == '[') {
+          for (i += 2; i < line.size() && (line[i] < '@' || line[i] > '~'); ++i) {
+          }
+        } else if (i + 1 < line.size() && line[i + 1] == ']') {
+          for (i += 2; i < line.size() && line[i] != '\a'; ++i) {
+          }
+        } else {
+          ++i;
+        }
+        continue;
+      }
+      if (line[i] != '\r') clean.push_back(line[i]);
+    }
+    if (auto t = core::trim(clean); !t.empty()) last = std::string(t);
+  }
+  if (last.size() > 200) {
+    std::size_t n = 197;
+    while (n > 0 && (static_cast<unsigned char>(last[n]) & 0xC0) == 0x80) --n;  // not inside a UTF-8 character
+    last = last.substr(0, n) + "...";
+  }
+  return last;
 }
 
 std::string RunLauncher::refusal(const std::string& result_line) {

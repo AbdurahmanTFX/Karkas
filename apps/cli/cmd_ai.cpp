@@ -266,6 +266,43 @@ AutoRegister reg_ai([](CLI::App& cli, App& app) {
     }
     std::cout << "next: " << r->next_step << "\n";
   });
+
+  // karkas ai disconnect <client | provider>
+  auto* disconnect = cmd->add_subcommand("disconnect", "take `karkas mcp` out of an AI client's config and remove its MCP tier, or remove "
+                                                       "every tier of a provider (karkas ai use), with the roles, levels and blocks that "
+                                                       "named them");
+  static std::string gone_id;
+  static bool gone_api = false;
+  disconnect->add_option("client", gone_id, "client id (" + client_ids() + ") or provider id (deepseek, openai, ollama, ...)")->required();
+  disconnect->add_flag("--api", gone_api, "the id is a provider, also where a client has the same id (gemini)");
+  disconnect->callback([&app] {
+    fs::path root = app.root();
+    const auto& kinds = llm::mcp_client_kinds();
+    const bool client = std::any_of(kinds.begin(), kinds.end(), [](const auto& k) { return k.id == gone_id; });
+    if (gone_api || !client) {
+      llm::DiscoverOptions opts;
+      opts.project_root = root;
+      opts.probe_local = false;
+      auto res = llm::discover(opts);
+      std::optional<llm::DiscoveredApi> api;
+      if (const auto* f = res.find_api(gone_id)) api = *f;
+      if (!api) api = llm::api_from_preset(gone_id);
+      if (!api) die(fmt::format("unknown client or provider '{}' (clients: {})", gone_id, client_ids()));
+      auto r = llm::disconnect_api(root, *api);
+      if (!r) die(r.error().str());
+      std::cout << r->summary << "\n";
+      if (auto cfg = core::load_config(root); cfg && fs::is_directory(root / ".claude" / "agents")) (void)code::write_claude_agents(root, *cfg);
+      if (!r->next_step.empty()) std::cout << "next: " << r->next_step << "\n";
+      return;
+    }
+    auto r = llm::disconnect_mcp_client(root, gone_id);
+    if (!r) die(r.error().str());
+    std::cout << r->summary << "\n";
+    if (auto cfg = core::load_config(root); cfg && (cfg->mcp_claude_only() || fs::is_directory(root / ".claude" / "agents"))) {
+      (void)code::write_claude_agents(root, *cfg);
+    }
+    if (!r->next_step.empty()) std::cout << "next: " << r->next_step << "\n";
+  });
 });
 
 }  // namespace

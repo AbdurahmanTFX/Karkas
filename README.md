@@ -173,6 +173,8 @@ Connect any API provider or MCP client automatically:
 karkas ai                           # list detected API keys, local servers (Ollama, LM Studio...) and MCP clients
 karkas ai use deepseek              # or openai, gemini, openrouter, ollama, lmstudio, anthropic...
 karkas ai connect agy               # or cursor, vscode, codex, gemini, claude, generic (.mcp.json)
+karkas ai disconnect agy            # takes it out again, with its [models.mcp_agy]
+karkas ai disconnect deepseek       # an API too: its [models.*] leave the project
 ```
 
 `karkas init` writes `AGENTS.md` for all coding agents (`CLAUDE.md` and `.claude/agents/` are added only when

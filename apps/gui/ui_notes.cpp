@@ -353,12 +353,13 @@ void Ui::draw_note_dialogs(const Model& m) {
                      : note_dialog_ == "add_topic" ? tr("New topic")
                      : note_dialog_ == "retitle"   ? tr("Rename")
                                                    : tr("Remove");
-  ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 30, 0), ImGuiCond_Appearing);
+  ui::dialog_size(ImVec2(30, 0), ImVec2(18, 0));
   bool open = true;
-  if (!ImGui::BeginPopupModal((std::string(head) + "###note_dialog").c_str(), &open, ImGuiWindowFlags_AlwaysAutoResize)) {
+  if (!ImGui::BeginPopupModal((std::string(head) + "###note_dialog").c_str(), &open)) {
     note_dialog_.clear();
     return;
   }
+  ui::dialog_keep_inside();
   auto close = [&] {
     note_dialog_.clear();
     ImGui::CloseCurrentPopup();

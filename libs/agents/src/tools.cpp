@@ -13,6 +13,7 @@
 #include "kk/core/pins.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
+#include "kk/core/validate.hpp"
 #include "kk/runner/runner.hpp"
 #include "kk/templates.hpp"
 
@@ -834,6 +835,31 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
     auto b = core::parse_block_text(sget(in, "ksl"), id + "/block.ksl");
     if (!b) return err(b.error().str());
     if (b->id != id) return err(fmt::format("the card says @block {}, expected {}", b->id, id));
+    // The card's own errors (a line its kind does not allow, no purpose or kind, a port named twice) are refused now,
+    // while the model can still fix them: Test_game's design ended with 6 E08 that blocked every ticket.
+    core::Schema one;
+    one.blocks.push_back(*b);
+    std::vector<std::string> own;
+    for (const auto& i : core::check_schema(one)) {
+      if (i.severity == 'E' && (i.code == "E02" || i.code == "E07" || i.code == "E08")) own.push_back(i.code + " " + i.message);
+    }
+    if (!own.empty()) {
+      // The lines its kind takes, from the table the check uses.
+      std::string takes;
+      if (b->kind) {
+        std::vector<std::string> names;
+        for (const auto& d : core::directive_table()) {
+          if (d.record != "block") continue;
+          bool ok = d.kinds.empty();
+          for (const auto& k : core::split(d.kinds, ',')) ok = ok || k == b->kind_name();
+          if (ok) names.emplace_back(d.name);
+        }
+        takes = fmt::format(" {} {} block takes only: {}.", b->kind_name().starts_with('e') ? "An" : "A", b->kind_name(),
+                            core::join(names, ", "));
+      }
+      return err("the card has errors, nothing written: " + core::join(own, "; ") + "." + takes +
+                 " Fix the card and write it again (an entry's rules go to note).");
+    }
     auto path = schema->block_dir(id) / "block.ksl";
     if (auto r = core::write_file(path, core::write_block(*b)); !r) return err(r.error().message);
     written_.push_back(core::rel_str(root_, path));

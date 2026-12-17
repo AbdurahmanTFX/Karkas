@@ -9,7 +9,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
 
+#include "dialog_fit.hpp"
 #include "i18n.hpp"
 #include "icons.hpp"
 #include "kk/core/paths.hpp"
@@ -24,6 +26,12 @@ namespace {
 
 const theme::Ink kSketchCol{theme::kPurple};
 constexpr std::array<const char*, 5> kKinds = {"", "group", "leaf", "entry", "shared"};
+constexpr std::array<const char*, 3> kDirs = {"fn", "in", "out"};  // the rows of the block dialog
+
+int dir_index(const std::string& dir) { return dir == "in" ? 1 : dir == "out" ? 2 : 0; }
+
+// What follows the direction in the row of the dialog: "update(dt: float) -> void", "frames Frame[]".
+std::string row_text(const agents::SketchPort& p) { return agents::port_line(p).substr(p.dir.size() + 1); }
 
 }  // namespace
 
@@ -39,6 +47,7 @@ agents::SchemaShape snapshot_shape(const index::Snapshot& snap) {
     if (!parents.contains(g)) s.childless_groups.insert(g);
   }
   for (const auto& l : snap.links) s.links.emplace_back(l.src_block, l.dst_block);
+  for (const auto& p : snap.ports) s.ports[p.block].insert(p.dir + " " + p.name);
   return s;
 }
 
@@ -56,6 +65,26 @@ void Ui::save_prototype() {
   if (auto r = agents::save_sketch(root_, sketch_); !r) sketch_msg_ = r.error().message;
   std::error_code ec;
   sketch_mtime_ = std::filesystem::last_write_time(agents::sketch_path(root_), ec);
+}
+
+void Ui::sketch_remember() { sketch_undo_.push(sketch_); }
+
+void Ui::add_block_here() {
+  if (!designing()) {
+    dialog_ = "add_block";
+    target_ = req_.scope;
+    return;
+  }
+  if (!design_here()) enter(sketch_.scope);  // the sketch is drawn on another level: it is added there
+  sketch_add_center_ = true;
+}
+
+void Ui::undo_sketch() {
+  auto before = sketch_undo_.undo();
+  if (!before) return;
+  sketch_ = std::move(*before);
+  sketch_placed_.clear();  // the blocks go back to their places too
+  save_prototype();
 }
 
 void Ui::set_prototype(bool on) {
@@ -76,6 +105,13 @@ void Ui::set_prototype(bool on) {
 
 void Ui::draw_prototype_bar(const Model& m) {
   if (!proto_on_) return;
+  // A sketch with nothing on it follows the level shown: design mode draws where the human is.
+  if (sketch_.empty() && sketch_.scope != req_.scope) {
+    sketch_.scope = req_.scope;
+    sketch_.sent.clear();
+    sketch_.map.clear();
+    sketch_msg_.clear();
+  }
   if (sketch_.scope != req_.scope) {
     ImGui::TextColored(kSketchCol, "%s", with_icon(Icon::Sketch, tr("Sketch")).c_str());
     ImGui::SameLine();
@@ -98,13 +134,13 @@ void Ui::draw_prototype_bar(const Model& m) {
   // The idea: what is built (the architect reads it with the sketch).
   ImGui::SetNextItemWidth(std::max(160.0f, ImGui::GetContentRegionAvail().x * 0.42f));
   if (ImGui::InputTextWithHint("##idea", tr("Idea"), &sketch_.idea)) save_prototype();
-  ui::same_line_if_fits(ui::icon_button_width(Icon::Plus, nullptr), 6);
-  if (ui::icon_button("pr_add", Icon::Plus, tr("Add a block"))) sketch_add_center_ = true;
+  // A block is added with the schema's own "+" (the toolbar, the menu of the canvas): in design mode it is the sketch's.
   const std::string send_label = with_icon(Icon::Check, sketch_.sent.empty() ? tr("Give to the architect") : tr("Send again"));
   ui::same_line_if_fits(ui::button_width(send_label.c_str()), 4);
   if (ui::primary_button(send_label, ImVec2(0, 0), ui::filled(theme::kPurple))) send_prototype(m);
   ui::same_line_if_fits(ui::icon_button_width(Icon::Trash, nullptr) + ui::icon_button_width(Icon::Close, nullptr) + 4, 4);
   if (ui::icon_button("pr_clear", Icon::Trash, tr("Clear the sketch"))) {
+    sketch_remember();
     (void)agents::clear_sketch(root_);
     sketch_ = agents::Sketch{};
     sketch_.scope = req_.scope;
@@ -131,7 +167,14 @@ void Ui::draw_prototype_bar(const Model& m) {
     int remove = -1;
     for (std::size_t i = 0; i < sketch_.links.size(); ++i) {
       const auto& l = sketch_.links[i];
-      std::string chip = fmt::format("{} → {}", core::last_segment(l.from), core::last_segment(l.to));
+      // "app → saver.load()": an end at a function or port names it.
+      auto end = [](const std::string& id, const std::string& port) {
+        std::string out(core::last_segment(id));
+        if (port.empty()) return out;
+        const auto sp = port.find(' ');
+        return out + "." + port.substr(sp + 1) + (port.starts_with("fn ") ? "()" : "");
+      };
+      std::string chip = fmt::format("{} → {}", end(l.from, l.from_port), end(l.to, l.to_port));
       if (i > 0) ImGui::SameLine(0, 4);
       if (ImGui::GetCursorPosX() + ImGui::CalcTextSize(chip.c_str()).x + 40 > ImGui::GetContentRegionMax().x) ImGui::NewLine();
       ImGui::PushID(static_cast<int>(i));
@@ -142,6 +185,7 @@ void Ui::draw_prototype_bar(const Model& m) {
       ImGui::PopID();
     }
     if (remove >= 0) {
+      sketch_remember();
       sketch_.links.erase(sketch_.links.begin() + remove);
       save_prototype();
     }
@@ -154,12 +198,18 @@ void Ui::sketch_popups(const Model& m) {
     ImGui::TextDisabled("%s", sketch_target_.c_str());
     ImGui::Separator();
     if (ImGui::MenuItem(with_icon(Icon::Pencil, tr("Edit...")).c_str())) sketch_dialog_ = true;
+    if (ImGui::MenuItem(with_icon(Icon::Plus, tr("Add function or port...")).c_str())) {
+      sketch_dialog_ = true;
+      sk_add_port_ = true;
+    }
     if (ImGui::MenuItem(with_icon(Icon::Link, tr("Remove its dependencies")).c_str())) {
+      sketch_remember();
       std::erase_if(sketch_.links, [&](const agents::SketchLink& l) { return l.from == sketch_target_ || l.to == sketch_target_; });
       save_prototype();
     }
     ImGui::PushStyleColor(ImGuiCol_Text, theme::col(theme::kRed));
     if (ImGui::MenuItem(with_icon(Icon::Close, tr("Remove")).c_str())) {
+      sketch_remember();
       auto id = sketch_target_;
       std::erase_if(sketch_.blocks, [&](const agents::SketchBlock& b) { return sketch_.id_of(b) == id; });
       std::erase_if(sketch_.links, [&](const agents::SketchLink& l) { return l.from == id || l.to == id; });
@@ -178,11 +228,20 @@ void Ui::sketch_popups(const Model& m) {
     for (std::size_t k = 0; k < kKinds.size(); ++k) {
       if (b != nullptr && b->kind == kKinds[k]) sk_kind_ = static_cast<int>(k);
     }
+    sk_ports_.clear();
+    if (b != nullptr) {
+      for (const auto& p : b->ports) sk_ports_.push_back({dir_index(p.dir), row_text(p), p.dir + " " + p.name});
+    }
+    sk_port_focus_ = -1;
+    if (std::exchange(sk_add_port_, false)) {
+      sk_ports_.push_back({0, "", ""});
+      sk_port_focus_ = static_cast<int>(sk_ports_.size()) - 1;
+    }
     ImGui::OpenPopup("###sketch_block");
   }
-  ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 30, 0), ImGuiCond_Appearing);
-  if (ImGui::BeginPopupModal((with_icon(Icon::Sketch, tr("Block of the sketch")) + "###sketch_block").c_str(), nullptr,
-                             ImGuiWindowFlags_AlwaysAutoResize)) {
+  ui::dialog_size(ImVec2(30, 0), ImVec2(18, 0));
+  if (ImGui::BeginPopupModal((with_icon(Icon::Sketch, tr("Block of the sketch")) + "###sketch_block").c_str(), nullptr)) {
+    ui::dialog_keep_inside();
     bool editing = !sketch_target_.empty();
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     ImGui::SetNextItemWidth(-1);
@@ -198,13 +257,79 @@ void Ui::sketch_popups(const Model& m) {
       }
       ImGui::EndCombo();
     }
+    // Functions and ports, as the lines of a card: a direction and the rest of the line.
+    ImGui::Spacing();
+    ui::muted("%s", tr("Functions and ports"));
+    const float fs = ImGui::GetFontSize();
+    // The rows scroll in their own part when they are many: the fields above and the buttons below stay in sight.
+    const float rows_most = std::max(ImGui::GetFrameHeightWithSpacing() * 3.0f, ImGui::GetMainViewport()->WorkSize.y * kDialogShare - fs * 17.0f);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, rows_most));
+    ImGui::BeginChild("##sk_ports", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY);
+    int drop = -1;
+    for (std::size_t i = 0; i < sk_ports_.size(); ++i) {
+      auto& [dir, text, was] = sk_ports_[i];
+      ImGui::PushID(static_cast<int>(i));
+      ImGui::SetNextItemWidth(fs * 3.6f);
+      if (ImGui::BeginCombo("##dir", kDirs[static_cast<std::size_t>(dir)])) {
+        for (std::size_t k = 0; k < kDirs.size(); ++k) {
+          if (ImGui::Selectable(kDirs[k], dir == static_cast<int>(k))) dir = static_cast<int>(k);
+        }
+        ImGui::EndCombo();
+      }
+      ImGui::SameLine();
+      const float close_w = ImGui::GetFrameHeight();
+      ImGui::SetNextItemWidth(-(close_w + ImGui::GetStyle().ItemSpacing.x));
+      if (static_cast<int>(i) == sk_port_focus_) {
+        ImGui::SetKeyboardFocusHere();
+        sk_port_focus_ = -1;
+      }
+      enter |= ImGui::InputTextWithHint("##port", dir == 0 ? "update(dt: float) -> void" : "frames Frame[]", &text,
+                                        ImGuiInputTextFlags_EnterReturnsTrue);
+      ImGui::SameLine();
+      if (ImGui::Button(icon(Icon::Close), ImVec2(close_w, close_w))) drop = static_cast<int>(i);
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Remove"));
+      ImGui::PopID();
+    }
+    ImGui::EndChild();
+    if (drop >= 0) sk_ports_.erase(sk_ports_.begin() + drop);
+    if (ImGui::Button(with_icon(Icon::Plus, tr("Function")).c_str())) {
+      sk_ports_.push_back({0, "", ""});
+      sk_port_focus_ = static_cast<int>(sk_ports_.size()) - 1;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(with_icon(Icon::Plus, tr("Port")).c_str())) {
+      sk_ports_.push_back({1, "", ""});
+      sk_port_focus_ = static_cast<int>(sk_ports_.size()) - 1;
+    }
+    // The rows as ports: empty ones are left out.
+    std::vector<agents::SketchPort> ports;
+    std::map<std::string, std::string> renamed;  // "fn update" when the dialog opened → the row's port now
+    for (const auto& row : sk_ports_) {
+      if (core::trim(row.text).empty()) continue;
+      ports.push_back(agents::sketch_port(kDirs[static_cast<std::size_t>(row.dir)], row.text));
+      if (!row.was.empty()) renamed[row.was] = ports.back().dir + " " + ports.back().name;
+    }
     std::string name(core::trim(sk_name_));
     std::string id = sketch_.scope.empty() ? name : sketch_.scope + "." + name;
     std::string problem;
     if (!name.empty() && !core::is_ident(name)) problem = tr("Letters a-z, digits and _, a letter first");
     if (problem.empty() && id != sketch_target_ && sketch_.find(id) != nullptr) problem = tr("There is such a block already");
     if (problem.empty() && m.snap->block(id) != nullptr) problem = tr("There is such a block already");
+    std::set<std::string> seen;
+    for (const auto& row : sk_ports_) {
+      if (!problem.empty()) break;
+      const auto text = std::string(core::trim(row.text));
+      if (text.empty()) continue;
+      const auto p = agents::sketch_port(kDirs[static_cast<std::size_t>(row.dir)], text);
+      if (!core::is_ident(p.name)) {
+        problem = fmt::format(fmt::runtime(tr("{} {}: a name of letters a-z, digits and _, a letter first")), p.dir, text);
+      } else if (!seen.insert(p.dir + " " + p.name).second) {
+        problem = fmt::format(fmt::runtime(tr("{} {} is there twice")), p.dir, p.name);
+      }
+    }
     if (!problem.empty()) ImGui::TextColored(theme::col(theme::kRed), "%s", problem.c_str());
+    // Its height follows the rows and the message (up to the window's); the width is the human's.
+    if (!ImGui::IsWindowAppearing()) ImGui::SetWindowSize(ImVec2(ImGui::GetWindowWidth(), 0));
     ImGui::Spacing();
     ImGui::BeginDisabled(name.empty() || !problem.empty());
     bool ok = ui::primary_button(editing ? tr("Save") : tr("Add")) || (enter && !name.empty() && problem.empty());
@@ -212,20 +337,35 @@ void Ui::sketch_popups(const Model& m) {
     if (ok && !name.empty() && problem.empty()) {
       std::string kind = kKinds[static_cast<std::size_t>(sk_kind_)];
       std::string purpose(core::trim(sk_purpose_));
+      sketch_remember();
       if (editing) {
         for (auto& sb : sketch_.blocks) {
           if (sketch_.id_of(sb) != sketch_target_) continue;
           sb.name = name;
           sb.purpose = purpose;
           sb.kind = kind;
+          sb.ports = ports;
         }
-        for (auto& l : sketch_.links) {  // a renamed block keeps its dependencies
-          if (l.from == sketch_target_) l.from = id;
-          if (l.to == sketch_target_) l.to = id;
+        // A renamed block keeps its dependencies; one that reached a function or port renamed in its row follows it,
+        // one whose function or port is gone reaches the block.
+        auto follow = [&](std::string& port) {
+          if (port.empty()) return;
+          auto it = renamed.find(port);
+          port = it != renamed.end() ? it->second : std::string();
+        };
+        for (auto& l : sketch_.links) {
+          if (l.from == sketch_target_) {
+            l.from = id;
+            follow(l.from_port);
+          }
+          if (l.to == sketch_target_) {
+            l.to = id;
+            follow(l.to_port);
+          }
         }
         sketch_placed_.erase(sketch_target_);
       } else {
-        sketch_.blocks.push_back({name, purpose, kind, sketch_new_pos_.x, sketch_new_pos_.y});
+        sketch_.blocks.push_back({name, purpose, kind, sketch_new_pos_.x, sketch_new_pos_.y, ports});
       }
       save_prototype();
       ImGui::CloseCurrentPopup();

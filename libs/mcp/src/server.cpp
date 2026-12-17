@@ -229,14 +229,27 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                   {"required", {"id"}}}});
   }
   if (o.prototype) {
-    json block = {{"type", "object"},
+    json port = {{"type", "object"},
+                 {"properties",
+                  {{"dir", {{"type", "string"}, {"enum", {"fn", "in", "out"}}}},
+                   {"name", str_prop("identifier: a-z, 0-9, _")},
+                   {"type", str_prop("optional: '(dt: float) -> void' of a fn, the type of data of in / out")}}},
+                 {"required", {"dir", "name"}}};
+    json sketch_block = {{"type", "object"},
                   {"properties",
                    {{"name", str_prop("identifier: a-z, 0-9, _")},
                     {"purpose", str_prop("optional, the user's words")},
-                    {"kind", str_prop("optional: group | leaf | entry | shared (else the architect decides)")}}},
+                    {"kind", str_prop("optional: group | leaf | entry | shared (else the architect decides)")},
+                    {"ports",
+                     {{"type", "array"}, {"items", port}, {"description", "optional: functions and ports the user wants the block to have"}}}}},
                   {"required", {"name"}}};
     json dep = {{"type", "object"},
-                {"properties", {{"from", str_prop("block id")}, {"to", str_prop("block id")}, {"note", str_prop("optional")}}},
+                {"properties",
+                 {{"from", str_prop("block id")},
+                  {"to", str_prop("block id")},
+                  {"note", str_prop("optional")},
+                  {"from_port", str_prop("optional: the port it leaves, 'out level'")},
+                  {"to_port", str_prop("optional: the function or port it reaches, 'fn update', 'in frames'")}}},
                 {"required", {"from", "to"}}};
     t.push_back({"kk_prototype",
                  "The user's prototype: rough blocks and dependencies of a level that the architect builds the schema from, "
@@ -248,7 +261,7 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                    {{"action", {{"type", "string"}, {"enum", {"view", "set", "send"}}}},
                     {"level", str_prop("set: the group it is drawn in; empty = the top level")},
                     {"idea", str_prop("set: what the project (or the group) does, in the user's words")},
-                    {"blocks", {{"type", "array"}, {"items", block}}},
+                    {"blocks", {{"type", "array"}, {"items", sketch_block}}},
                     {"dependencies", {{"type", "array"}, {"items", dep}, {"description", "from uses / sends to / calls to"}}}}},
                   {"required", {"action"}}}});
   }

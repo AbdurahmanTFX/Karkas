@@ -7,7 +7,12 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
+
+namespace kk::llm {
+struct McpTurn;
+}
 
 namespace kk::gui {
 
@@ -52,5 +57,9 @@ class JournalFeed {
   std::filesystem::path dir_;
   std::map<std::string, Entry> cache_;
 };
+
+// The turn of the run `journal` (file name) that waits for its MCP client while no client has taken it, or nullptr:
+// then the agent thinks, or a client works on its turn.
+const llm::McpTurn* waiting_turn(const std::vector<llm::McpTurn>& waiting, std::string_view journal);
 
 }  // namespace kk::gui

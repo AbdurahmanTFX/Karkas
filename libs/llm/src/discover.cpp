@@ -294,6 +294,45 @@ kk::VoidResult merge_codex_toml_mcp(const fs::path& file, const std::string& kar
   return core::write_file(file, text);
 }
 
+// Takes the karkas server out of a client's JSON config: false when it has none, or when it serves another project
+// (a global config). A file left with nothing but an empty server list goes, and so does an empty folder of the
+// project it was in (.cursor, .vscode, ...).
+kk::Result<bool> remove_json_mcp_entry(const fs::path& file, std::string_view top_key, const fs::path& root) {
+  if (!json_has_karkas_server(file, top_key)) return false;
+  if (auto served = json_karkas_project(file, top_key); !served.empty() && fs::path(served) != root) return false;
+  auto text = core::read_file(file);
+  if (!text) return std::unexpected(text.error());
+  auto j = json::parse(*text, nullptr, false);
+  const std::string key(top_key);
+  j[key].erase("karkas");
+  if (j[key].empty()) j.erase(key);
+  if (!j.empty() && !(j.size() == 1 && j.contains("$schema"))) {
+    if (auto r = core::write_file(file, j.dump(2) + "\n"); !r) return std::unexpected(r.error());
+    return true;
+  }
+  std::error_code ec;
+  fs::remove(file, ec);
+  if (const auto dir = file.parent_path(); dir != root && dir.parent_path() == root && fs::is_empty(dir, ec)) fs::remove(dir, ec);
+  return true;
+}
+
+// The same for Codex's TOML ([mcp_servers.karkas]).
+kk::Result<bool> remove_codex_toml_mcp(const fs::path& file, const fs::path& root) {
+  if (!toml_has_karkas_mcp(file)) return false;
+  auto text = core::read_file(file);
+  if (!text) return std::unexpected(text.error());
+  std::string rest = core::remove_config_section(*text, "mcp_servers.karkas");
+  while (rest.size() >= 2 && rest.ends_with("\n\n")) rest.pop_back();
+  if (!core::trim(rest).empty()) {
+    if (auto r = core::write_file(file, rest); !r) return std::unexpected(r.error());
+    return true;
+  }
+  std::error_code ec;
+  fs::remove(file, ec);
+  if (const auto dir = file.parent_path(); dir.parent_path() == root && fs::is_empty(dir, ec)) fs::remove(dir, ec);
+  return true;
+}
+
 }  // namespace
 
 const std::vector<ProviderPreset>& provider_presets() {
@@ -780,6 +819,8 @@ std::vector<DiscoveredClient> discover_clients(const DiscoverOptions& opts) {
     c.id = "agy";
     c.name = "Antigravity";
     c.config_path = home / ".gemini" / "config" / "mcp_config.json";
+    c.can_launch = true;  // agy -p (ADR 0076): its MCP config is the user's, the session finds karkas there
+    c.launch_mode = "agy";
     c.manual_hint = "Add karkas to ~/.gemini/config/mcp_config.json";
     add_client(std::move(c), {"agy"}, {home / ".gemini" / "antigravity", home / ".gemini" / "antigravity-cli"}, "mcpServers");
   }
@@ -834,6 +875,9 @@ std::vector<DiscoveredClient> discover_clients(const DiscoverOptions& opts) {
     c.id = "opencode";
     c.name = "OpenCode";
     c.config_path = proj.empty() ? fs::path("opencode.json") : proj / "opencode.json";
+    c.can_launch = true;  // opencode run (ADR 0076)
+    c.launch_experimental = true;
+    c.launch_mode = "opencode";
     c.manual_hint = "Write opencode.json in the project root";
     add_client(std::move(c), {"opencode"}, {cfg_home / "opencode"}, "mcp");
   }
@@ -842,6 +886,9 @@ std::vector<DiscoveredClient> discover_clients(const DiscoverOptions& opts) {
     c.id = "qwen";
     c.name = "Qwen Code";
     c.config_path = proj.empty() ? fs::path(".qwen/settings.json") : proj / ".qwen" / "settings.json";
+    c.can_launch = true;  // qwen -p (ADR 0076)
+    c.launch_experimental = true;
+    c.launch_mode = "qwen";
     c.manual_hint = "Write .qwen/settings.json in the project root";
     add_client(std::move(c), {"qwen"}, {home / ".qwen"}, "mcpServers");
   }
@@ -1217,19 +1264,236 @@ kk::Result<McpConnectResult> connect_mcp_client(const fs::path& project_root, st
   return out;
 }
 
+namespace {
+
+// The roles, levels and blocks of both modes that name one of `tiers` leave `text` (they go back to their defaults);
+// `unpinned` gets each as "<section>.<key>", `escalations` the routings that still name one.
+kk::VoidResult unpin_tiers(std::string& text, const core::Config& was, const std::set<std::string>& tiers, std::vector<std::string>& unpinned,
+                           std::vector<std::string>& escalations) {
+  auto unpin = [&](const std::string& sec, const std::string& key) -> kk::VoidResult {
+    auto r = core::set_config_value(text, sec, key, std::nullopt);
+    if (!r) return std::unexpected(r.error());
+    if (*r == text) return {};  // a default, not written in the file: nothing to take back
+    text = std::move(*r);
+    unpinned.push_back(sec + "." + key);
+    return {};
+  };
+  for (const auto& [prefix, maps] : {std::pair<std::string, const core::ModelMaps*>{"", &was.api_maps}, {"mcp.", &was.mcp_maps}}) {
+    for (const auto& [role, tier] : maps->roles) {
+      if (!tiers.contains(tier)) continue;
+      if (auto r = unpin(prefix + "roles", role); !r) return r;
+    }
+    for (const auto& [level, tier] : maps->levels) {
+      if (!tiers.contains(tier)) continue;
+      if (auto r = unpin(prefix + "levels", std::to_string(level)); !r) return r;
+    }
+    for (const auto& [block, tier] : maps->block_tiers) {
+      if (!tiers.contains(tier)) continue;
+      if (auto r = unpin(prefix + "blocks", block); !r) return r;
+    }
+    if (std::any_of(maps->escalate.begin(), maps->escalate.end(), [&](const std::string& t) { return tiers.contains(t); })) {
+      escalations.push_back("[" + prefix + "routing] escalate");
+    }
+  }
+  return {};
+}
+
+// "api.deepseek.com" of "https://api.deepseek.com/v1".
+std::string url_host(std::string_view url) {
+  if (auto p = url.find("://"); p != std::string_view::npos) url.remove_prefix(p + 3);
+  url = url.substr(0, url.find('/'));
+  return core::to_lower(std::string(url));
+}
+
+}  // namespace
+
+kk::Result<ApiDisconnectResult> disconnect_api(const fs::path& project_root, const DiscoveredApi& api) {
+  if (project_root.empty()) return kk::fail("config", "no project directory specified");
+  const fs::path toml_path = core::normalize(project_root) / "karkas.toml";
+  std::string text;
+  if (fs::exists(toml_path)) {
+    auto r = core::read_file(toml_path);
+    if (!r) return std::unexpected(r.error());
+    text = *r;
+  }
+  core::Config was;
+  if (auto r = core::apply_config_text(was, text, toml_path.string()); !r) return std::unexpected(r.error());
+  // Its tiers: the same provider at the same server (the same rule karkas-gui shows "connected" by).
+  std::set<std::string> tiers;
+  for (const auto& [name, t] : was.models) {
+    if (t.provider != api.provider) continue;
+    const bool same = api.provider == "anthropic" ? t.base_url.empty() : url_host(t.base_url) == url_host(api.base_url);
+    if (same) tiers.insert(name);
+  }
+  if (tiers.empty()) return kk::fail("config", fmt::format("{} is not connected to this project", api.name));
+  ApiDisconnectResult out;
+  out.tiers.assign(tiers.begin(), tiers.end());
+  std::vector<std::string> escalations;
+  if (auto r = unpin_tiers(text, was, tiers, out.unpinned, escalations); !r) return std::unexpected(r.error());
+  for (const auto& t : tiers) text = core::remove_config_section(text, "models." + t);
+  core::Config probe;
+  if (auto r = core::apply_config_text(probe, text, toml_path.string()); !r) return std::unexpected(r.error());
+  if (auto r = core::write_file(toml_path, text); !r) return std::unexpected(r.error());
+  std::vector<std::string> sections;
+  for (const auto& t : out.tiers) sections.push_back("[models." + t + "]");
+  out.summary = fmt::format("Disconnected {}: removed {}", api.name, core::join(sections, ", "));
+  if (!out.unpinned.empty()) out.summary += fmt::format("; back to their defaults: {}", core::join(out.unpinned, ", "));
+  if (!escalations.empty()) out.next_step = fmt::format("Take {} out of {} in karkas.toml.", core::join(out.tiers, ", "), core::join(escalations, ", "));
+  return out;
+}
+
+kk::Result<McpDisconnectResult> disconnect_mcp_client(const fs::path& project_root, std::string_view client_id,
+                                                      const DiscoverOptions& env) {
+  if (project_root.empty()) return kk::fail("mcp", "no project directory specified");
+  const fs::path root = core::normalize(project_root);
+  const fs::path home = home_of(env);
+  const std::string id(client_id);
+  const auto& kinds = mcp_client_kinds();
+  if (std::none_of(kinds.begin(), kinds.end(), [&](const auto& k) { return k.id == id; })) {
+    std::vector<std::string> ids;
+    for (const auto& k : kinds) ids.push_back(k.id);
+    return kk::fail("mcp", fmt::format("unknown MCP client '{}' (supported: {})", id, core::join(ids, ", ")));
+  }
+  McpDisconnectResult out;
+  out.tier_name = "mcp_" + id;
+
+  // karkas.toml first, checked before any file changes: the tier, the pins that name it, launch and client.
+  const fs::path toml_path = root / "karkas.toml";
+  std::string text;
+  if (fs::exists(toml_path)) {
+    auto r = core::read_file(toml_path);
+    if (!r) return std::unexpected(r.error());
+    text = *r;
+  }
+  core::Config was;
+  if (auto r = core::apply_config_text(was, text, toml_path.string()); !r) return std::unexpected(r.error());
+  auto erase = [&](const std::string& sec, const std::string& key) -> kk::VoidResult {
+    auto r = core::set_config_value(text, sec, key, std::nullopt);
+    if (!r) return std::unexpected(r.error());
+    text = std::move(*r);
+    return {};
+  };
+  std::vector<std::string> escalations;
+  if (auto r = unpin_tiers(text, was, {out.tier_name}, out.unpinned, escalations); !r) return std::unexpected(r.error());
+  if (was.mcp_launch == id) {
+    if (auto r = erase("agents", "launch"); !r) return std::unexpected(r.error());
+  }
+  if (id == "claude" && was.mcp_client == "claude") {
+    if (auto r = core::set_config_value(text, "agents", "client", std::string("any")); r) {
+      text = std::move(*r);
+    } else {
+      return std::unexpected(r.error());
+    }
+  }
+  text = core::remove_config_section(text, "models." + out.tier_name);
+  core::Config probe;
+  if (auto r = core::apply_config_text(probe, text, toml_path.string()); !r) return std::unexpected(r.error());
+
+  // The file connect_mcp_client wrote for the client.
+  fs::path file;
+  std::string key = "mcpServers";
+  if (id == "claude" || id == "generic") {
+    file = root / ".mcp.json";
+  } else if (id == "agy") {
+    file = home / ".gemini" / "config" / "mcp_config.json";
+  } else if (id == "cursor") {
+    file = root / ".cursor" / "mcp.json";
+  } else if (id == "windsurf") {
+    file = home / ".codeium" / "windsurf" / "mcp_config.json";
+  } else if (id == "vscode") {
+    file = root / ".vscode" / "mcp.json";
+    key = "servers";
+  } else if (id == "gemini" || id == "qwen") {
+    file = root / ("." + id) / "settings.json";
+  } else if (id == "opencode") {
+    file = root / "opencode.json";
+    key = "mcp";
+  } else if (id == "codex") {
+    file = root / ".codex" / "config.toml";
+  }
+  if (!file.empty()) {
+    auto removed = id == "codex" ? remove_codex_toml_mcp(file, root) : remove_json_mcp_entry(file, key, root);
+    if (!removed) return std::unexpected(removed.error());
+    if (*removed) out.config_file = file;
+  }
+  if (fs::exists(toml_path) || !text.empty()) {
+    if (auto r = core::write_file(toml_path, text); !r) return std::unexpected(r.error());
+  }
+
+  const std::string name = mcp_client_name(id);
+  out.summary = out.config_file.empty() ? fmt::format("Removed [models.{}]", out.tier_name)
+                                        : fmt::format("Removed the karkas MCP server of {} from {} and [models.{}]", name,
+                                                      out.config_file.string(), out.tier_name);
+  if (!out.unpinned.empty()) out.summary += fmt::format("; back to their defaults: {}", core::join(out.unpinned, ", "));
+  // What the client registered itself, Karkas does not edit: say how it goes.
+  DiscoverOptions now = env;
+  now.project_root = root;
+  for (const auto& c : discover_clients(now)) {
+    if (c.id != id || !c.connected) continue;
+    const std::string how = id == "claude"   ? "run `claude mcp remove karkas` (with `-s user` for a server of every project)"
+                             : id == "codex" ? "run `codex mcp remove karkas`"
+                             : id == "gemini" ? "run `gemini mcp remove -s user karkas`"
+                             : id == "qwen"  ? "run `qwen mcp remove karkas`"
+                             : id == "goose" ? "remove the karkas extension with `goose configure`"
+                                             : "remove the karkas server in its MCP settings";
+    out.next_step = fmt::format("{} still has a karkas server for this project that it registered itself: {}.", name, how);
+  }
+  if (!escalations.empty()) {
+    if (!out.next_step.empty()) out.next_step += "\n";
+    out.next_step += fmt::format("Take {} out of {} in karkas.toml.", out.tier_name, core::join(escalations, ", "));
+  }
+  return out;
+}
+
+std::vector<std::string> launch_clients(const core::Config& cfg, const DiscoverOptions& opts) {
+  std::vector<std::string> out;
+  auto add = [&](const std::string& id) {
+    if (std::find(out.begin(), out.end(), id) == out.end()) out.push_back(id);
+  };
+  const auto clients = discover_clients(opts);
+  // The clients of the project: connected (their own config names karkas for this project) and installed.
+  bool connected_other = false;
+  bool connected_claude = false;
+  for (const auto& c : clients) {
+    if (!c.connected) continue;
+    if (c.id == "claude") {
+      connected_claude = true;
+    } else if (c.id != "generic") {
+      connected_other = true;
+    }
+  }
+  auto has_tier = [&](std::string_view id) {
+    return std::any_of(cfg.models.begin(), cfg.models.end(),
+                       [&](const auto& kv) { return kv.second.is_mcp() && kv.second.bound_client() == id; });
+  };
+  // Claude Code gets an MCP config of its own: it needs no registration. It starts where it is the project's client
+  // (connected, chosen, a tier bound to it) or where no other client is: not next to the user's Cursor (ADR 0075).
+  const bool claude_tier = has_tier("claude");
+  const bool claude_installed = !exe_find(opts, cfg.mcp_launch_command.empty() ? "claude" : cfg.mcp_launch_command).empty();
+  const bool claude_ready =
+      claude_installed && (connected_claude || cfg.mcp_claude_only() || claude_tier || !connected_other || opts.project_root.empty());
+
+  if (cfg.mcp_claude_only() && claude_ready) add("claude");
+  // First the MCP AIs explicitly in [models.*] of this project, then other connected clients, then Claude Code.
+  for (int pass = 0; pass < 2; ++pass) {
+    for (const auto& c : clients) {
+      if (!c.connected || c.id == "claude" || !c.can_launch || c.binary.empty()) continue;
+      if ((pass == 0) == has_tier(c.id)) add(c.id);
+    }
+    if ((pass == 0) == (claude_tier || connected_claude) && claude_ready) add("claude");
+  }
+  return out;
+}
+
+std::string launch_client_for(std::string_view turn_client, const std::vector<std::string>& ready) {
+  if (turn_client.empty()) return ready.empty() ? std::string() : ready.front();
+  return std::find(ready.begin(), ready.end(), turn_client) != ready.end() ? std::string(turn_client) : std::string();
+}
+
 std::string resolve_launch(const core::Config& cfg, const DiscoverOptions& opts) {
   if (cfg.mcp_launch != "auto") return cfg.mcp_launch;
   if (env_get(opts, kServedByClient)) return {};
-  if (exe_find(opts, cfg.mcp_launch_command.empty() ? "claude" : cfg.mcp_launch_command).empty()) return {};
-  if (!cfg.mcp_claude_only() && !opts.project_root.empty()) {
-    bool claude = false;
-    bool other = false;
-    for (const auto& c : discover_clients(opts)) {
-      if (c.connected) (c.id == "claude" ? claude : other) = true;
-    }
-    if (other && !claude) return {};  // the user works with that client: it serves the turns
-  }
-  return "claude";
+  return launch_clients(cfg, opts).empty() ? std::string() : std::string("auto");
 }
 
 AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
@@ -1384,7 +1648,9 @@ AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
 
   const std::string launch = cfg.mcp() ? resolve_launch(cfg, opts) : std::string();
   if (cfg.mcp()) {
-    if (launch == "custom") {
+    if (launch == "auto") {
+      // The clients of the project start by themselves (ADR 0076): resolve_launch found at least one.
+    } else if (launch == "custom") {
       if (core::trim(cfg.mcp_launch_template).empty()) {
         issues.push_back({AiHealth::State::McpNoClient, "[agents] launch = \"custom\" needs [agents] launch_template"});
       }
@@ -1443,8 +1709,14 @@ AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
   }
   h.state = AiHealth::State::Ready;
   if (cfg.mcp()) {
+    std::string started = launch;
+    if (launch == "auto") {
+      std::vector<std::string> names;
+      for (const auto& id : launch_clients(cfg, opts)) names.push_back(mcp_client_name(id));
+      started = core::join(names, ", ");
+    }
     h.summary = launch == "custom"      ? "MCP (custom launcher)"
-                : !launch.empty()       ? fmt::format("MCP (launch: {})", launch)
+                : !launch.empty()       ? fmt::format("MCP (launch: {})", started)
                 : cfg.mcp_claude_only() ? "MCP (Claude Code)"
                                         : "MCP";
   } else {

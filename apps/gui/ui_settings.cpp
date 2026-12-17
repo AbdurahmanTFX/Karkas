@@ -11,6 +11,7 @@
 #include <thread>
 
 #include "anim.hpp"
+#include "dialog_fit.hpp"
 #include "i18n.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
@@ -197,7 +198,10 @@ void Ui::draw_settings_window(const Model* m) {
     right -= ui::icon_button_width(Icon::Refresh, nullptr) + 4;
     ImGui::SetCursorScreenPos(ImVec2(right, o.y + std::round((head - ImGui::GetFrameHeight()) * 0.5f)));
     ImGui::BeginDisabled(ai_scanning_);
-    if (ui::icon_button("ai_rescan", Icon::Refresh, tr("Look for AIs again"))) start_ai_scan();
+    if (ui::icon_button("ai_rescan", Icon::Refresh, tr("Look for AIs again"))) {
+      reload_models();
+      start_ai_scan();
+    }
     ImGui::EndDisabled();
   }
   ImGui::SetCursorScreenPos(ImVec2(o.x, o.y));
@@ -336,9 +340,23 @@ void Ui::settings_ai_connections() {
   for (const auto& f : found) {
     if (!f.shown && !ai_show_all_) continue;
     ImGui::PushID(f.id.c_str());
-    const char* label = f.used ? tr("Connected") : tr("Connect");
-    ui::row({.name = f.name, .note = f.note, .control = ui::icon_button_width(f.used ? Icon::Check : Icon::Plus, label), .icon = f.icon, .on = f.shown});
-    if (ui::icon_button("connect", f.used ? Icon::Check : Icon::Plus, nullptr, f.used, label)) ImGui::OpenPopup("connect_menu");
+    // A connected AI has Disconnect in place of the state: its tiers leave the project with what named them (ADR 0076).
+    const char* label = f.used ? tr("Disconnect") : tr("Connect");
+    const Icon mark = f.used ? Icon::Close : Icon::Plus;
+    ui::row({.name = f.name, .note = f.note, .control = ui::icon_button_width(mark, label), .icon = f.icon, .on = f.shown});
+    if (ui::icon_button("connect", mark, nullptr, false, label)) {
+      if (!f.used) {
+        ImGui::OpenPopup("connect_menu");
+      } else if (f.api != nullptr) {
+        disconnect_discovered_api(*f.api);
+      } else if (f.client != nullptr) {
+        disconnect_discovered_mcp(f.client->id);
+      }
+    }
+    if (f.used && ImGui::IsItemHovered()) {
+      ImGui::SetTooltip("%s", f.client != nullptr ? tr("Its karkas server and its AI leave the project; levels and roles it had go back to their defaults")
+                                                  : tr("Its AIs leave the project; levels and roles they had go back to their defaults"));
+    }
     ui::menu_under(true);
     if (ImGui::BeginPopup("connect_menu")) {
       const bool all = ImGui::MenuItem(with_icon(Icon::Home, tr("For the whole project")).c_str());
@@ -551,29 +569,20 @@ void Ui::settings_ai_mcp() {
     ui::row({.name = tr("Claude of the same strength as the chosen AIs"), .control = ui::icon_button_width(Icon::Sliders, tr("Set"))});
     if (ui::icon_button("fit_mcp", Icon::Sliders, nullptr, false, tr("Set"))) fit_mcp_models();
   }
-  const std::string yes = launch_now_ == "claude" ? fmt::format("{}: Claude Code", tr("Yes")) : claude_here_ ? std::string(tr("Yes, when no other client is connected")) : std::string(tr("Yes, when Claude Code is installed"));
-  const std::array<const char*, 6> modes = {"auto", "", "claude", "codex", "gemini", "custom"};
-  const std::array<const char*, 6> labels = {yes.c_str(), tr("No"), "Claude Code", tr("Codex (experimental)"), tr("Gemini (experimental)"), tr("Own command")};
-  std::size_t cur = 0;
-  for (std::size_t i = 0; i < modes.size(); ++i) {
-    if (cfg_.mcp_launch == modes[i]) cur = i;
-  }
-  ImGui::SetNextItemWidth(ui::row({.name = tr("Start the client by itself"), .control = ImGui::GetFontSize() * 16}));
-  if (ImGui::BeginCombo("##mcp_launch", labels[cur])) {
-    for (std::size_t i = 0; i < modes.size(); ++i) {
-      if (ImGui::Selectable(labels[i], cur == i)) set_mcp_launch(modes[i], mcp_launch_tmpl_buf_);
-    }
-    ImGui::EndCombo();
-  }
+  // On: who starts (the clients of the project, or the one karkas.toml names); none here is said too (ADR 0076).
+  bool launch_on = !cfg_.mcp_launch.empty();
+  std::string launch_note;
   if (cfg_.mcp_launch == "custom") {
-    const float w = ui::row_free_begin();
-    const float apply = ImGui::CalcTextSize(tr("Apply")).x + ImGui::GetStyle().FramePadding.x * 2;
-    ImGui::SetNextItemWidth(w - apply - 8);
-    ImGui::InputTextWithHint("##launch_tmpl", "my-cli --mcp {mcp_config} --model {model} {prompt}", mcp_launch_tmpl_buf_, sizeof mcp_launch_tmpl_buf_);
-    ImGui::SameLine(0, 8);
-    if (ImGui::Button(tr("Apply"))) set_mcp_launch("custom", mcp_launch_tmpl_buf_);
-    ui::row_free_end();
+    launch_note = tr("Own command");
+  } else if (launch_on && cfg_.mcp_launch != "auto") {
+    launch_note = llm::mcp_client_name(cfg_.mcp_launch);
+  } else if (launch_on) {
+    std::vector<std::string> names;
+    for (const auto& id : launch_clients_) names.push_back(llm::mcp_client_name(id));
+    launch_note = names.empty() ? std::string(tr("no client of this project can start here")) : core::join(names, ", ");
   }
+  ui::row({.name = tr("Start the client by itself"), .note = launch_note, .control = ui::switch_width()});
+  if (ui::switch_button("mcp_launch", &launch_on)) set_mcp_launch(launch_on);
   ui::group_end();
 
   ui::group_begin(tr("For a client set up by hand"));
@@ -602,6 +611,8 @@ void Ui::draw_api_form() {
   const ImVec2 c(ImGui::GetWindowPos().x + ImGui::GetWindowWidth() * 0.5f, ImGui::GetWindowPos().y + ImGui::GetWindowHeight() * 0.45f);
   ImGui::SetNextWindowPos(c, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
   ImGui::SetNextWindowSize(ImVec2(std::min(em * 38, ImGui::GetMainViewport()->WorkSize.x * 0.92f), 0));
+  // Its height follows its fields, up to the window's: then it scrolls (on a small window its buttons were cut off).
+  ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, ImGui::GetMainViewport()->WorkSize.y * kDialogShare));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(std::round(em * 1.6f), std::round(em * 1.4f)));
   ImGui::PushStyleColor(ImGuiCol_PopupBg, theme::col(theme::kSideBg));
   const bool shown = ImGui::BeginPopupModal(popup, nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize);

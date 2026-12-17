@@ -1190,3 +1190,44 @@
   turns it off. A `kk_task` of an MCP client stays with that client (T-0003).
 - Where nothing starts by itself, a button over the chat or the words `serve the karkas agents` start it once; the
   words go out while the waiting command runs (they could not: the chat was busy with that very command).
+
+## ADR 0076 — the clients of the project start by themselves (2026-12-17)
+
+- Settings → MCP: "Start the client by itself" is a switch. In "auto" `llm::launch_clients` names the headless clients
+  connected to the project (Antigravity `agy -p`, Codex, Gemini CLI, Qwen Code, OpenCode), else Claude Code; each turn
+  goes to its own client. The chat's yes (`serve the karkas agents`, `/serve`, the button) starts any of them.
+- Sessions start outside the project with a karkas server `--only-agent --client <id>` of their own (per-client config
+  in the folder, `-c` for Codex); clients other than Claude Code are told to use only the two tools. An API tier's
+  model goes only to its vendor's client. A failed session is a warning with its stderr's last line.
+- Tests look for clients in their own home (`EngineOptions::discover`, `Chat::set_discover`). Not tried with real
+  Codex, Gemini CLI or Qwen Code; Antigravity's flags were checked against `agy --help` and its log.
+- A session's PWD is its own folder (OpenCode took its project from karkas-gui's PWD and served another project's
+  karkas: "Thinking..." for ever). `kk_agent_next` says at once that a run is not of this project; the run view says
+  "Waits for <client> (<time>)" while no client took the turn.
+- Disconnect: the menu of a connected MCP client in Settings → Connections, `karkas ai disconnect <client>`
+  (`llm::disconnect_mcp_client`): the client's karkas entry, its tier and the pins that named it go. Later the same
+  day: a connected AI shows Disconnect in place of "Connected", for keys and local servers too
+  (`llm::disconnect_api`, `karkas ai disconnect <provider>`); the dashes of the sketch's lines and borders have a fixed
+  length (`dash_runs`), they stretched with the distance between the blocks.
+- write_card refuses a card's own errors (E02, E07, E08) and names the lines its kind takes: Test_game's design ended
+  with an entry holding fn and inv and a shared block with est, and those 6 errors blocked every ticket. A ticket
+  blocked by schema errors names them (up to 10), and the chat keeps the lines of a command's error in the error.
+
+## ADR 0077, 0078 — the terminal, design mode, dialogs (2026-12-17)
+
+- The bottom panel has a tab Terminal (ADR 0077): the user's shell in the project's folder through a PTY of our own
+  (`apps/gui/pty.cpp`: posix_openpt; ConPTY on Windows, compiled with MinGW, not run on Windows), its screen kept by
+  libvterm 0.3.3 (new dependency: the system's, else the pinned tarball). Colors (16, 256, 24-bit), full-screen programs,
+  mouse reports, bracketed paste, scrollback of 5000 lines, selection, copy and paste; box drawing and block elements
+  are drawn into the cells. While it has the keyboard only Ctrl+Shift chords and Ctrl+` stay commands. One I/O thread
+  per terminal; the GUI thread feeds at most 256 KiB a frame. Tried in the window: zsh, bash, vim (edit and save),
+  top, Ctrl+C, Ctrl+L. Not done: several terminals, CJK glyphs (the font has none).
+- Design mode (ADR 0078): "+", Add block, a dragged link, Delete and Undo work on the sketch while the mode is on; the
+  real schema's edits wait until it is left. Blocks of the sketch have functions and ports (the dialog, "Add function or
+  port...", rows with points on the canvas, links to them); `check_sketch` counts them and the architect keeps or
+  explains each. "Add block..." of the canvas menu in the mode crashed (ImGui assertion), fixed; a new sketch block goes
+  where it covers no other block.
+- Dialogs are sized to the window (`fit_dialog`, `ui::dialog_size`): the preview of a change (42 x 30 em) did not fit a
+  1024 x 600 window at scale 1.5 and held the whole window with its buttons outside it. They can be resized, come back
+  onto the window, and the preview of a form has Back, which opens the form filled as it was (an empty purpose no longer
+  loses what was typed). Enter in any field of the new block's form opens the preview.

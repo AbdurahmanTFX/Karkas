@@ -19,7 +19,7 @@ enum class Action {
   // the schema
   Add, Sketch, Arrange, Levels, Undo, Fit, Up, SchemaOnly, Lock,
   // the panels
-  Explorer, Search, Changes, Chat, Inspector, Bottom,
+  Explorer, Search, Changes, Chat, Inspector, Bottom, Terminal,
   // build, run, agents
   Run, RunOnly, Stop, Tests, Check, Tickets, Live,
   Count
@@ -50,6 +50,10 @@ std::optional<Action> set(Action a, ImGuiKeyChord chord);
 // At the end of a frame: remembers whether a text field has the keyboard (some say so only while they are drawn),
 // and keeps the arrows, Enter, Esc and Alt from moving through the window while keys are being chosen.
 void end_frame();
+// The terminal has the keyboard (docs/adr/0077): said in every frame while it lasts. Its keys are the shell's then:
+// only chords with Ctrl+Shift stay commands, and the arrows, Tab and Esc do not move through the window.
+void terminal_has_keys();
+[[nodiscard]] bool terminal_keys();
 // Keys are being chosen: said in every frame while it lasts.
 void listen();
 [[nodiscard]] bool listening();

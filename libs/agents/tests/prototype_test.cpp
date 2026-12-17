@@ -296,3 +296,111 @@ TEST_CASE("prototype: a sketch written by an agent gets ids and places") {
   agents::lay_out_sketch(*top);
   CHECK(top->blocks[1].y == doctest::Approx(170));  // the same column, the next row
 }
+
+TEST_CASE("prototype: a block of the sketch has functions and ports, kept in its file and read by the architect") {
+  test::TempDir d{"proto_ports"};
+  auto s = player();
+  s.blocks[1].ports = {{"fn", "next_frame", "() -> Frame"}, {"in", "frames", "Frame[]"}, {"out", "level", ""}};
+  REQUIRE(agents::save_sketch(d.path(), s));
+  auto back = agents::load_sketch(d.path());
+  REQUIRE(back);
+  REQUIRE(back->blocks[1].ports.size() == 3);
+  CHECK(back->blocks[1].ports[0].dir == "fn");
+  CHECK(back->blocks[1].ports[0].name == "next_frame");
+  CHECK(back->blocks[1].ports[0].type == "() -> Frame");
+  CHECK(back->blocks[1].ports[2].type.empty());
+  CHECK(back->blocks[0].ports.empty());
+  // The architect reads them as the lines of a card under their block, and the task names them.
+  const auto text = agents::sketch_text(s);
+  CHECK(core::contains(text, "block stream\n  fn    next_frame() -> Frame\n  in    frames Frame[]\n  out   level\n"));
+  CHECK(core::contains(agents::sketch_task(s), "stream (fn next_frame() -> Frame, in frames Frame[], out level)"));
+  // An agent writes them too (kk_prototype).
+  auto j = agents::sketch_from_json(R"({"blocks": [{"name": "a", "ports": [{"dir": "fn", "name": "go", "type": "(n: int) -> void"}]}]})");
+  REQUIRE(j);
+  REQUIRE(j->blocks[0].ports.size() == 1);
+  CHECK(j->blocks[0].ports[0].type == "(n: int) -> void");
+}
+
+TEST_CASE("prototype: problems of the functions and ports of a sketch block") {
+  auto s = player();
+  s.blocks[1].ports = {{"fn", "next_frame", ""}};
+  CHECK(agents::sketch_problems(s, {}).empty());
+  auto bad = s;
+  bad.blocks[1].ports.push_back({"fn", "Next", ""});
+  CHECK(core::contains(agents::sketch_problems(bad, {}), "stream: 'Next' is not a name"));
+  bad = s;
+  bad.blocks[1].ports.push_back({"call", "x", ""});
+  CHECK(core::contains(agents::sketch_problems(bad, {}), "stream: a port is fn, in or out, not 'call'"));
+  bad = s;
+  bad.blocks[1].ports.push_back({"fn", "next_frame", "() -> int"});
+  CHECK(core::contains(agents::sketch_problems(bad, {}), "stream: fn next_frame is there twice"));
+  // The same name as data in and as a function is two different ports.
+  bad = s;
+  bad.blocks[1].ports.push_back({"in", "next_frame", ""});
+  CHECK(agents::sketch_problems(bad, {}).empty());
+}
+
+TEST_CASE("prototype: the functions of a sketch block are kept by its block or, when it became a group, by a block inside it") {
+  auto s = player();
+  s.blocks[1].ports = {{"fn", "next_frame", "() -> Frame"}, {"in", "frames", ""}};
+  agents::SchemaShape shape;
+  shape.blocks = {"io", "stream", "dsp", "app"};
+  shape.links = {{"app", "io"}, {"io", "stream"}, {"stream", "dsp"}};
+  shape.ports["stream"] = {"in frames"};
+  auto c = agents::check_sketch(s, shape);
+  CHECK(c.ports_total == 2);
+  CHECK(c.ports_kept == 1);
+  REQUIRE(c.gaps.size() == 1);
+  CHECK(c.gaps[0] == "fn stream.next_frame is not kept");
+  // Explained by naming the function.
+  CHECK(agents::unexplained_gaps(s, c, "").size() == 1);
+  CHECK(agents::unexplained_gaps(s, c, "next_frame is the ring's job now").empty());
+  // stream became a group: its child has the function.
+  shape.groups = {"stream"};
+  shape.blocks.insert("stream.ring");
+  shape.ports["stream.ring"] = {"fn next_frame"};
+  c = agents::check_sketch(s, shape);
+  CHECK(c.ports_kept == 2);
+  CHECK(c.gaps.empty());
+  // A block that is not there: its functions are not gaps of their own.
+  shape.blocks.erase("stream");
+  CHECK(agents::check_sketch(s, shape).gaps == std::vector<std::string>{"block stream is not in the schema"});
+  s.sent = "design";
+  CHECK(core::contains(agents::sketch_report(s, shape), "0/2 functions and ports"));
+}
+
+TEST_CASE("prototype: a function or port typed as a line of a card") {
+  auto f = agents::sketch_port("fn", "  update(dt: float) -> void ");
+  CHECK(f.dir == "fn");
+  CHECK(f.name == "update");
+  CHECK(f.type == "(dt: float) -> void");
+  CHECK(agents::port_line(f) == "fn update(dt: float) -> void");
+  CHECK(agents::sketch_port("fn", "reset").type.empty());
+  CHECK(agents::sketch_port("fn", "size -> int").type == "-> int");
+  CHECK(agents::port_line(agents::sketch_port("fn", "size -> int")) == "fn size -> int");
+  auto in = agents::sketch_port("in", "frames Frame[]");
+  CHECK(in.name == "frames");
+  CHECK(in.type == "Frame[]");
+  CHECK(agents::sketch_port("out", "level: float").type == "float");
+  CHECK(agents::sketch_port("out", "level").type.empty());
+  // A name that is not one stays as typed, for the check to name it.
+  CHECK(agents::sketch_port("fn", "Big Thing").name == "Big");
+}
+
+TEST_CASE("prototype: a dependency drawn to a function of a sketch block names it") {
+  test::TempDir d{"proto_link_ports"};
+  auto s = player();
+  s.blocks[1].ports = {{"fn", "next_frame", ""}};
+  s.links[1].to_port = "fn next_frame";
+  s.links[0].from_port = "out cmd";
+  REQUIRE(agents::save_sketch(d.path(), s));
+  auto back = agents::load_sketch(d.path());
+  REQUIRE(back);
+  CHECK(back->links[1].to_port == "fn next_frame");
+  CHECK(back->links[0].from_port == "out cmd");
+  CHECK(back->links[2].to_port.empty());
+  const auto text = agents::sketch_text(s);
+  CHECK(core::contains(text, "dep   io -> stream (fn next_frame) \"frames\"\n"));
+  CHECK(core::contains(text, "dep   app (out cmd) -> io\n"));
+  CHECK(core::contains(agents::sketch_task(s), "io -> stream (fn next_frame) (frames)"));
+}

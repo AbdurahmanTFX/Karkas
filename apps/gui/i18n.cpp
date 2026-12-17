@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace kk::gui {
 
@@ -259,6 +260,46 @@ const char* tr(const char* en) {
 }
 
 std::string title(const char* en) { return std::string(tr(en)) + "###" + en; }
+
+std::string tr_filled(std::string_view text, const char* format) {
+  // The literal pieces between the {} of the format; the text must be them with something in each gap.
+  std::vector<std::string_view> pieces;
+  std::string_view f(format);
+  for (auto at = f.find("{}"); at != std::string_view::npos; at = f.find("{}")) {
+    pieces.push_back(f.substr(0, at));
+    f.remove_prefix(at + 2);
+  }
+  if (pieces.empty()) return {};
+  pieces.push_back(f);
+  if (!text.starts_with(pieces.front()) || !text.ends_with(pieces.back()) ||
+      text.size() < pieces.front().size() + pieces.back().size()) {
+    return {};
+  }
+  std::vector<std::string_view> parts;
+  std::string_view rest = text.substr(pieces.front().size());
+  rest.remove_suffix(pieces.back().size());
+  for (std::size_t i = 1; i + 1 < pieces.size(); ++i) {
+    const auto at = rest.find(pieces[i]);
+    if (at == std::string_view::npos) return {};
+    parts.push_back(rest.substr(0, at));
+    rest.remove_prefix(at + pieces[i].size());
+  }
+  parts.push_back(rest);
+  for (auto p : parts) {
+    if (p.empty()) return {};
+  }
+  // The translated format with the parts in its {} in order; a part is never read as a format.
+  std::string out;
+  std::string_view tf(tr(format));
+  std::size_t next = 0;
+  for (auto at = tf.find("{}"); at != std::string_view::npos && next < parts.size(); at = tf.find("{}")) {
+    out.append(tf.substr(0, at));
+    out.append(parts[next++]);
+    tf.remove_prefix(at + 2);
+  }
+  out.append(tf);
+  return out;
+}
 
 namespace {
 std::atomic<bool> g_notes_kinds{false};

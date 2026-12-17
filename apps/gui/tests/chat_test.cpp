@@ -7,6 +7,7 @@
 #include "chat.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
+#include "kk/llm/discover.hpp"
 #include "kk/llm/mcp_bridge.hpp"
 #include "kk/test/support.hpp"
 
@@ -98,16 +99,20 @@ TEST_CASE("chat: a message is the karkas command a user would type (ADR 0019)") 
         std::vector<std::string>{"C-0002", "C-0003"});
 }
 
-TEST_CASE("chat: the words that let a client serve the agents (ADR 0075)") {
+TEST_CASE("chat: the words that let a client serve the agents (ADR 0075, 0076)") {
   CHECK(gui::is_serve_request("serve the karkas agents"));
   CHECK(gui::is_serve_request("  Serve the Karkas agents.\n"));
   CHECK(gui::is_serve_request("\"serve the karkas agents\""));
+  CHECK(gui::is_serve_request("serve karkas agents"));
+  CHECK(gui::is_serve_request("serve karkas turns"));
+  CHECK(gui::is_serve_request("kk_agent_next"));
+  CHECK(gui::is_serve_request("/serve"));
   CHECK_FALSE(gui::is_serve_request("serve the karkas agents in the docs"));
   CHECK_FALSE(gui::is_serve_request(""));
 }
 
 #ifndef _WIN32
-TEST_CASE("chat: the yes to a client goes out while the command that waits for it runs (ADR 0075)") {
+TEST_CASE("chat: the yes to a client goes out while the command that waits for it runs, also for Antigravity (ADR 0075, 0076)") {
   test::TempDir d{"chat_serve"};
   auto root = d.path() / "proj";
   std::filesystem::create_directories(root / ".karkas");
@@ -115,14 +120,29 @@ TEST_CASE("chat: the yes to a client goes out while the command that waits for i
   std::filesystem::permissions(d / "claude", std::filesystem::perms::owner_all);
   test::write(root / "karkas.toml", "[agents]\nmode = \"mcp\"\nlaunch = \"off\"\nlaunch_command = \"" + (d / "claude").string() + "\"\n");
   auto cli = fake_cli(d, "while [ ! -f \"$(dirname \"$0\")/proj/.karkas/mcp/client_allowed\" ]; do sleep 0.05; done\necho served\n");
+  // The clients are looked for in a home of the test, never on this machine: Claude Code is the stand-in, Antigravity
+  // is installed and holds the karkas server of this project.
+  llm::DiscoverOptions where;
+  where.home = d.path() / "home";
+  where.config_home = d.path() / "home" / ".config";
+  where.probe_local = false;
+  where.get_env = [](std::string_view) -> std::optional<std::string> { return std::nullopt; };
+  bool agy_installed = false;
+  where.find_exe = [&, claude = (d / "claude").string()](const std::string& n) {
+    if (n == claude) return claude;
+    return agy_installed && n == "agy" ? std::string("/usr/local/bin/agy") : std::string();
+  };
+  test::write(d.path() / "home" / ".gemini" / "config" / "mcp_config.json",
+              R"({"mcpServers":{"karkas":{"command":"karkas","args":["--project",")" + root.string() + R"(","mcp","--client","agy"]}}})");
   const llm::McpQueue queue(root / ".karkas" / "mcp");
   gui::Chat chat(root, cli, {});
+  chat.set_discover(where);
   CHECK_FALSE(chat.send(ChatMode::Task, gui::kServeRequest));  // nothing waits: said so, and no task is made of it
   CHECK(of_kind(chat.entries(), ChatEntry::Kind::Info).size() == 1);
   CHECK(of_kind(chat.entries(), ChatEntry::Kind::User).empty());
   REQUIRE(chat.send(ChatMode::Task, "add a volume knob"));
   CHECK_FALSE(chat.send(ChatMode::Task, "another task"));  // one command at a time, as before
-  // A turn of another client is not Claude Code's to answer.
+  // A turn of an IDE without a headless CLI (Cursor) cannot be started from here.
   llm::McpTurn t;
   t.id = "A-001";
   t.run = "A.jsonl";
@@ -132,10 +152,16 @@ TEST_CASE("chat: the yes to a client goes out while the command that waits for i
   REQUIRE(queue.put(t, "{}"));
   CHECK_FALSE(chat.send(ChatMode::Task, gui::kServeRequest));
   CHECK(core::contains(of_kind(chat.entries(), ChatEntry::Kind::Error).back().text, "Cursor"));
-  t.client.clear();
+  // A turn of Antigravity while it is not installed: nobody to start, and the chat says whom it waits for.
+  t.client = "agy";
   REQUIRE(queue.put(t, "{}"));
+  CHECK_FALSE(chat.send(ChatMode::Task, gui::kServeRequest));
+  CHECK(core::contains(of_kind(chat.entries(), ChatEntry::Kind::Error).back().text, "Antigravity"));
+  // Installed: the yes starts it.
+  agy_installed = true;
   CHECK(chat.busy());
   CHECK(chat.send(ChatMode::Task, gui::kServeRequest));
+  CHECK(of_kind(chat.entries(), ChatEntry::Kind::Info).back().text == "Antigravity starts and answers the waiting agents");
   REQUIRE(chat.wait(std::chrono::seconds(10)));
   auto results = of_kind(chat.entries(), ChatEntry::Kind::Result);
   REQUIRE(results.size() == 1);
@@ -177,6 +203,30 @@ TEST_CASE("chat: progress streams in, the result ends the command, the conversat
   again.clear();
   CHECK(again.entries().empty());
   CHECK_FALSE(std::filesystem::exists(root / ".karkas" / "chat.jsonl"));
+}
+#endif
+
+#ifndef _WIN32
+TEST_CASE("chat: the lines of an error the command prints are the error, not log lines under it") {
+  // `karkas ticket run` names the schema errors that block the agents below its first line: the chat showed only
+  // the first line in the error and hid the errors among the steps.
+  test::TempDir d{"chat"};
+  auto root = d.path() / "proj";
+  std::filesystem::create_directories(root / ".karkas");
+  auto cli = fake_cli(d, "echo '2026-12-17 20:10:01.000 info index: 10 blocks' >&2\n"
+                         "printf 'karkas: error ticket: schema errors (E) block the agents; fix the cards:\\n"
+                         "blocks/app/block.ksl:27:1: E E08 app: inv is not allowed in a entry block\\n' >&2\n"
+                         "exit 1\n");
+  gui::Chat chat(root, cli, {});
+  REQUIRE(chat.send(ChatMode::Task, "/ticket run T-0001"));
+  REQUIRE(chat.wait(std::chrono::seconds(10)));
+  auto errors = of_kind(chat.entries(), ChatEntry::Kind::Error);
+  REQUIRE(errors.size() == 1);
+  CHECK(errors[0].text == "error ticket: schema errors (E) block the agents; fix the cards:\n"
+                          "blocks/app/block.ksl:27:1: E E08 app: inv is not allowed in a entry block");
+  auto logs = of_kind(chat.entries(), ChatEntry::Kind::Log);
+  REQUIRE(logs.size() == 1);
+  CHECK(logs[0].text == "info index: 10 blocks");
 }
 #endif
 

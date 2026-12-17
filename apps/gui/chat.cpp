@@ -306,29 +306,42 @@ bool is_serve_request(std::string_view text) {
   auto words = core::trim(text);
   while (!words.empty() && std::string_view(".!\"'`").find(words.back()) != std::string_view::npos) words.remove_suffix(1);
   while (!words.empty() && std::string_view("\"'`").find(words.front()) != std::string_view::npos) words.remove_prefix(1);
-  return core::to_lower(words) == kServeRequest;
+  const auto low = core::to_lower(words);
+  return low == kServeRequest || low == "serve karkas agents" || low == "serve the karkas turns" || low == "serve karkas turns" ||
+         low == "kk_agent_next" || low == "/serve";
 }
+
+void Chat::set_discover(const llm::DiscoverOptions& d) { discover_ = std::make_shared<const llm::DiscoverOptions>(d); }
 
 bool Chat::serve_agents() {
   const llm::McpQueue queue(root_ / ".karkas" / "mcp");
-  const auto cfg = core::load_config(root_);
-  const std::string command = cfg && !cfg->mcp_launch_command.empty() ? cfg->mcp_launch_command : "claude";
+  const auto cfg = core::load_config(root_).value_or(core::Config{});
+  llm::DiscoverOptions d = discover_ ? *discover_ : llm::DiscoverOptions{};
+  d.project_root = root_;
+  const auto ready = llm::launch_clients(cfg, d);
   const auto turns = queue.waiting();
-  const bool ours = std::any_of(turns.begin(), turns.end(), [](const llm::McpTurn& t) { return t.client.empty() || t.client == "claude"; });
+  std::vector<std::string> started;
+  for (const auto& t : turns) {
+    auto id = llm::launch_client_for(t.client, ready);
+    if (id.empty()) continue;
+    auto name = llm::mcp_client_name(id);
+    if (std::find(started.begin(), started.end(), name) == started.end()) started.push_back(std::move(name));
+  }
   ChatEntry e{ChatEntry::Kind::Info, "", "", current_ticket(), 0};
   bool ok = false;
-  if (!turns.empty() && !ours) {
-    e.kind = ChatEntry::Kind::Error;
-    e.text = fmt::format("the agents wait for {}: tell it there: {}", llm::mcp_client_name(turns.front().client), kServeRequest);
-  } else if (turns.empty() && !busy()) {
+  if (turns.empty() && !busy()) {
     e.text = "no agent waits for an answer now";
-  } else if (auto found = core::find_in_path(command); !core::is_executable(found)) {
-    e.kind = ChatEntry::Kind::Error;
-    e.text = fmt::format("{} is not installed here: install Claude Code, or connect another client in the settings", command);
-  } else {
+  } else if (!started.empty() || (turns.empty() && !ready.empty())) {
+    if (started.empty()) started.push_back(llm::mcp_client_name(ready.front()));
     queue.allow_client();
-    e.text = "Claude Code starts and answers the waiting agents";
+    e.text = fmt::format(fmt::runtime(started.size() == 1 ? kStartsMsg : kStartMsg), core::join(started, ", "));
     ok = true;
+  } else if (!turns.empty() && !turns.front().client.empty()) {
+    e.kind = ChatEntry::Kind::Error;
+    e.text = fmt::format(fmt::runtime(kWaitForMsg), llm::mcp_client_name(turns.front().client), kServeRequest);
+  } else {
+    e.kind = ChatEntry::Kind::Error;
+    e.text = "no AI client that Karkas can start is connected to this project: connect one in Settings -> AI";
   }
   add(std::move(e));
   if (wake_) wake_();
@@ -499,20 +512,28 @@ bool Chat::wait(std::chrono::milliseconds timeout) {
 void Chat::reader(int out_fd, int err_fd, pid_t pid) {
   std::string out, err_buf;
   std::vector<std::string> errors;
+  bool error_open = false;  // the last line began an error: the lines after it are the error's
+  // Log lines of the CLI: the time stamp says nothing in a chat that is happening now.
+  static const std::regex stamp(R"(^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)? )");
   auto stderr_line = [&](std::string line) {
     if (!line.empty() && line.back() == '\r') line.pop_back();
     if (core::trim(line).empty()) return;
     if (line.starts_with("karkas: ")) {
       errors.push_back(line.substr(8));
+      error_open = true;
       return;
     }
+    // An error of several lines (the schema errors that block a ticket): one error; a log or progress line ends it.
+    if (error_open && !line.starts_with("· ") && !std::regex_search(line, stamp)) {
+      errors.back() += "\n" + line;
+      return;
+    }
+    error_open = false;
     ChatEntry e;
     if (line.starts_with("· ")) {
       e.kind = ChatEntry::Kind::Progress;
       e.text = line.substr(std::string("· ").size());
     } else {
-      // Log lines of the CLI: the time stamp says nothing in a chat that is happening now.
-      static const std::regex stamp(R"(^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)? )");
       e.kind = ChatEntry::Kind::Log;
       e.text = std::regex_replace(line, stamp, "");
     }

@@ -6,6 +6,7 @@
 #include <cstdarg>
 
 #include "anim.hpp"
+#include "dialog_fit.hpp"
 #include "i18n.hpp"
 #include "kk/core/text.hpp"
 #include "theme.hpp"
@@ -616,6 +617,27 @@ std::string ellipsize_path(const std::string& s, float width) {
 void same_line_if_fits(float width, float spacing) {
   const float gap = spacing < 0 ? ImGui::GetStyle().ItemSpacing.x : spacing;
   if (ImGui::GetItemRectMax().x + gap + width <= ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x) ImGui::SameLine(0, gap);
+}
+
+void dialog_size(ImVec2 want_em, ImVec2 least_em) {
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  const float fs = ImGui::GetFontSize();
+  const ImVec2 most(vp->WorkSize.x * kDialogShare, vp->WorkSize.y * kDialogShare);
+  const ImVec2 least(std::min(least_em.x * fs, most.x), std::min(least_em.y * fs, most.y));
+  ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f), ImGuiCond_Appearing,
+                          ImVec2(0.5f, 0.5f));
+  ImGui::SetNextWindowSize(fit_dialog(ImVec2(want_em.x * fs, want_em.y * fs), vp->WorkSize), ImGuiCond_Appearing);
+  ImGui::SetNextWindowSizeConstraints(least, most);
+}
+
+void dialog_keep_inside() {
+  // Not while it appears: its size is not known yet, and ImGui centers it once it is.
+  const ImGuiWindow* w = ImGui::GetCurrentWindow();
+  if (w->Appearing || w->HiddenFramesCannotSkipItems > 0 || w->HiddenFramesCanSkipItems > 0 || ImGui::GetFrameCount() - w->LastFrameJustFocused < 3) return;
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  const ImVec2 p = ImGui::GetWindowPos();
+  const ImVec2 to = keep_on(p, ImGui::GetWindowSize(), vp->WorkPos, vp->WorkSize);
+  if (to.x != p.x || to.y != p.y) ImGui::SetWindowPos(to);
 }
 
 void same_line_right(float width) {

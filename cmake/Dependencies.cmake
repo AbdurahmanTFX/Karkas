@@ -257,4 +257,28 @@ if(KARKAS_GUI)
     FetchContent_MakeAvailable(stb)
     set(KK_STB_INCLUDE_DIR "${stb_SOURCE_DIR}" CACHE PATH "stb headers" FORCE)
   endif()
+
+  # The terminal of the bottom panel (docs/adr/0077): libvterm emulates the VT terminal. The system's when it is
+  # there, else the pinned release built from its C files (the tarball has the generated encoding tables).
+  add_library(kk_vterm INTERFACE)
+  if(KARKAS_SYSTEM_DEPS)
+    pkg_check_modules(VTERM IMPORTED_TARGET vterm>=0.3)
+  endif()
+  if(VTERM_FOUND AND KARKAS_SYSTEM_DEPS)
+    target_link_libraries(kk_vterm INTERFACE PkgConfig::VTERM)
+  else()
+    FetchContent_Declare(libvterm
+      URL https://launchpad.net/libvterm/trunk/v0.3/+download/libvterm-0.3.3.tar.gz
+      URL_HASH SHA256=09156f43dd2128bd347cbeebe50d9a571d32c64e0cf18d211197946aff7226e0
+      SOURCE_SUBDIR kk-populate-only)
+    FetchContent_MakeAvailable(libvterm)
+    add_library(kk_vterm_lib STATIC
+      "${libvterm_SOURCE_DIR}/src/encoding.c" "${libvterm_SOURCE_DIR}/src/keyboard.c" "${libvterm_SOURCE_DIR}/src/mouse.c"
+      "${libvterm_SOURCE_DIR}/src/parser.c" "${libvterm_SOURCE_DIR}/src/pen.c" "${libvterm_SOURCE_DIR}/src/screen.c"
+      "${libvterm_SOURCE_DIR}/src/state.c" "${libvterm_SOURCE_DIR}/src/unicode.c" "${libvterm_SOURCE_DIR}/src/vterm.c")
+    target_include_directories(kk_vterm_lib SYSTEM PUBLIC "${libvterm_SOURCE_DIR}/include")
+    set_target_properties(kk_vterm_lib PROPERTIES C_STANDARD 99 POSITION_INDEPENDENT_CODE ON)
+    target_compile_options(kk_vterm_lib PRIVATE -w)
+    target_link_libraries(kk_vterm INTERFACE kk_vterm_lib)
+  endif()
 endif()

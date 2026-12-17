@@ -10,6 +10,12 @@
 
 namespace kk::gui::ui {
 
+// Before a dialog (BeginPopupModal): in the middle of the main window, `want_em` font units large (a zero axis fits
+// its content), never larger than the window, resizable down to `least_em`.
+void dialog_size(ImVec2 want_em, ImVec2 least_em = ImVec2(16, 0));
+// Right after a dialog began: back onto the main window when it is outside (the window got smaller).
+void dialog_keep_inside();
+
 // Flat button with an icon; highlighted when `on`. What it does is in its tooltip (also while it is disabled).
 // `text` is for values (a ticket, a block, a model) and for the next step of an answer, not for tools.
 bool icon_button(const char* id, Icon icon, const char* tooltip = nullptr, bool on = false, const char* text = nullptr);

@@ -286,7 +286,10 @@ void load_fonts(float scale, const std::string& configured_ui_font) {
   if (g_icons_big != nullptr) add_icon_glyphs(g_icons_big, 22.0f * scale);
   g_icons_huge = add_embedded(0, 46.0f * scale, space, false);  // cards of the schema and of the start page
   if (g_icons_huge != nullptr) add_icon_glyphs(g_icons_huge, 46.0f * scale);
-  g_mono = add_embedded(3, 13.5f * scale, ui_ranges, false);
+  // The terminal draws frames and bars with box drawing and block elements: JetBrains Mono's own, aligned to the cells.
+  static const ImWchar mono_ranges[] = {0x0020, 0x024F, 0x0300, 0x036F, 0x0400, 0x052F, 0x2000, 0x206F, 0x20A0, 0x20CF, 0x2100, 0x214F,
+                                        0x2190, 0x21FF, 0x2200, 0x22FF, 0x2500, 0x259F, 0};
+  g_mono = add_embedded(3, 13.5f * scale, mono_ranges, false);
   if (g_mono == nullptr) g_mono = g_ui;
   add(symbols, 13.5f * scale, extra, true);
   // Markdown of notes (ADR 0040): bold (Inter SemiBold), italic (the system's) and larger bold headings.

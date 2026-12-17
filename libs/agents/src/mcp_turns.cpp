@@ -504,6 +504,14 @@ std::string McpTurns::next(const std::string& run, int wait_s, bool list, const 
           return fmt::format("Run {} ended: {}. ", run, end) + after_run(ticket_of_run(run), run, std::min(wait_s, 20));
         }
       }
+      // A run has its journal from its start, before its first turn: without one the name is wrong, or the client
+      // reached the karkas server of another project. Waiting would never end.
+      if (!run.empty() && !fs::exists(root_ / ".karkas" / "runs" / run) &&
+          std::none_of(turns.begin(), turns.end(), [&](const llm::McpTurn& t) { return t.run == run; })) {
+        return fmt::format("No run {} in this project ({}): the name is wrong, or this karkas server is another project's. "
+                           "kk_agent_next(list=true) shows the runs that wait here.",
+                           run, root_.string());
+      }
       if (!run.empty()) {
         // The run (still going) waits on a nested run of its ticket: that one comes first.
         llm::McpTurn own;

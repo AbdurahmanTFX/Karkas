@@ -55,8 +55,7 @@ void Ui::act(const Model* m, keys::Action a) {
         note_title_buf_.clear();
         note_dialog_focus_ = true;
       } else {
-        dialog_ = "add_block";
-        target_ = req_.scope;
+        add_block_here();
       }
       break;
     case Action::Sketch:
@@ -73,7 +72,11 @@ void Ui::act(const Model* m, keys::Action a) {
       if (m != nullptr) set_all_levels(*m, !req_.all_levels);
       break;
     case Action::Undo:
-      if (!locked && m != nullptr && m->can_undo) w_.undo();
+      if (designing()) {
+        undo_sketch();
+      } else if (!locked && m != nullptr && m->can_undo) {
+        w_.undo();
+      }
       break;
     case Action::Fit:
       select_tab_ = "#schema";
@@ -102,6 +105,9 @@ void Ui::act(const Model* m, keys::Action a) {
     case Action::Bottom:
       settings_.show_bottom = !settings_.show_bottom;
       settings_changed();
+      break;
+    case Action::Terminal:
+      if (!notes_) open_terminal();
       break;
     // Notes are not built or run (ADR 0038).
     case Action::Run:
@@ -247,12 +253,13 @@ void Ui::collect_palette(const Model* m) {
     command(Action::Add, tr("New note"));
   }
   command(Action::Chat, tr("Write in the chat"));
-  if (m != nullptr && m->can_undo) command(Action::Undo);
+  if (designing() ? !sketch_undo_.empty() : (m != nullptr && m->can_undo)) command(Action::Undo);
   for (auto a : {Action::Arrange, Action::Levels, Action::Fit, Action::SchemaOnly}) command(a);
   command(Action::Lock, settings_.schema_locked ? tr("Unlock the schema") : nullptr);
   if (!notes_) {
     command(Action::Tickets);
     command(Action::Live);
+    command(Action::Terminal);
   }
   for (auto a : {Action::NewProject, Action::OpenFolder, Action::StartPage, Action::Settings}) command(a);
   palette_items_.push_back({Kind::Command, tr("AI settings"), "", static_cast<int>(Icon::Chip), "ai"});

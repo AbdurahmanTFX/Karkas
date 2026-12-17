@@ -3,6 +3,7 @@
 #include <fstream>
 
 #include "feed.hpp"
+#include "kk/llm/mcp_bridge.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -47,4 +48,20 @@ TEST_CASE("feed: a journal becomes readable steps, and only what is appended is 
   CHECK(r2.outcome == "done");
   CHECK(r2.end == 103);
   CHECK(r2.cost == doctest::Approx(0.0417));
+}
+
+TEST_CASE("feed: a run whose turn no MCP client took waits for that client, it does not think") {
+  // The run view said "Thinking..." for a turn that waited for OpenCode for minutes: none had taken it.
+  std::vector<llm::McpTurn> waiting(3);
+  waiting[0].run = "other.jsonl";
+  waiting[1].run = "r.jsonl";
+  waiting[1].taken = true;  // an earlier turn a client works on
+  CHECK(gui::waiting_turn(waiting, "r.jsonl") == nullptr);
+  waiting[2].run = "r.jsonl";
+  waiting[2].client = "opencode";
+  waiting[2].ts = 100;
+  const auto* w = gui::waiting_turn(waiting, "r.jsonl");
+  REQUIRE(w != nullptr);
+  CHECK(w->client == "opencode");
+  CHECK(gui::waiting_turn(waiting, "none.jsonl") == nullptr);
 }

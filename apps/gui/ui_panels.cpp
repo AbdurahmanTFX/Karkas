@@ -99,7 +99,7 @@ void Ui::draw_bottom(const Model& m) {
   };
   std::string run_label = tr("Run");
   if (run_ && run_->busy()) run_label += run_->phase() == RunPhase::Building ? std::string(" ●") : std::string(" ●");
-  const std::array<Tab, 6> tabs = {{
+  const std::array<Tab, 7> tabs = {{
       {Tile::Tickets, "tickets", Icon::Ticket, tickets == 0 ? std::string(tr("Tickets")) : fmt::format("{} {}", tr("Tickets"), tickets), &Ui::bottom_tickets},
       {Tile::Agents, "agents", Icon::Agent, m.active.empty() ? std::string(tr("Agents")) : fmt::format("{} {}", tr("Agents"), m.active.size()),
        &Ui::bottom_agents},
@@ -107,6 +107,7 @@ void Ui::draw_bottom(const Model& m) {
       {Tile::Costs, "costs", Icon::Coins, tr("Costs"), &Ui::bottom_costs},
       {Tile::Drift, "drift", Icon::Wave, drift_label, &Ui::bottom_drift},
       {Tile::Run, "run", Icon::Play, run_label, &Ui::bottom_run},
+      {Tile::Terminal, "terminal", Icon::Terminal, tr("Terminal"), &Ui::bottom_terminal},
   }};
   if (!bottom_select_.empty() && !tab_visible(bottom_select_.c_str())) set_tab_visible(bottom_select_.c_str(), true);
   bool keep_select = false;

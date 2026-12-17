@@ -9,11 +9,14 @@
 #include <cstdlib>
 #include <filesystem>
 #include <map>
+#include <optional>
+#include <string>
 #include <thread>
 
 #include "kk/agents/engine.hpp"
 #include "kk/agents/launcher.hpp"
 #include "kk/agents/mcp_turns.hpp"
+#include "kk/llm/discover.hpp"
 #include "kk/llm/mcp_bridge.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
@@ -337,6 +340,19 @@ TEST_CASE("mcp mode: a wait for a run that has ended returns at once, not when w
   CHECK(core::contains(text, "Run r1.jsonl ended: done."));
 }
 
+TEST_CASE("mcp mode: a wait for a run this project does not have returns at once and says so") {
+  // A session that reached the karkas server of another project (OpenCode took its project from the PWD of
+  // karkas-gui) asked for its run there: the answer was "no turn waits yet, call again", forever.
+  test::TempDir d;
+  std::filesystem::create_directories(d.path() / ".karkas" / "runs");
+  agents::McpTurns turns(d.path());
+  auto t0 = std::chrono::steady_clock::now();
+  auto text = turns.next("20261217-132121-285-architect-root.jsonl", 30, false);
+  CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5));
+  CHECK_MESSAGE(core::contains(text, "No run 20261217-132121-285-architect-root.jsonl in this project (" + d.path().string() + ")"), text);
+  CHECK(core::contains(text, "another project"));
+}
+
 TEST_CASE("mcp mode: the end of a run names the next run of its ticket and its subagent, never the ticket's result (token-cost-notes 3)") {
   test::TempDir d;
   std::filesystem::create_directories(d.path() / ".karkas" / "runs");
@@ -466,6 +482,14 @@ mv "$turns/$stem-001.tmp" "$turns/$stem-001.resp.json"
   });
   agents::EngineOptions o;
   o.tests = &tests;
+  // The clients are looked for in a home of the test: the clients of this machine never start (ADR 0076).
+  auto where = std::make_shared<llm::DiscoverOptions>();
+  where->home = p.path() / "home";
+  where->config_home = p.path() / "home" / ".config";
+  where->probe_local = false;
+  where->get_env = [](std::string_view) -> std::optional<std::string> { return std::nullopt; };
+  where->find_exe = [f = fake.string()](const std::string& n) { return n == f ? f : std::string(); };
+  o.discover = where;
   auto e = agents::Engine::create(p.path(), cfg, o);
   auto r = e ? (*e)->task("the ring can be reset") : kk::Result<std::string>(std::unexpected(e.error()));
   user.join();
@@ -667,12 +691,13 @@ TEST_CASE("mcp mode: generalized RunLauncher supports custom template, codex and
   codex_cfg.mcp_launch = "codex";
   agents::RunLauncher l_codex(d.path(), codex_cfg);
   auto cx = l_codex.command_for(turn);
-  REQUIRE(cx.size() == 6);
+  REQUIRE(cx.size() == 11);
   CHECK(cx[0] == "codex");
   CHECK(cx[1] == "exec");
   CHECK(cx[2] == "--full-auto");
-  CHECK(cx[3] == "-m");
-  CHECK(cx[4] == "o3");
+  CHECK(cx[3] == "--skip-git-repo-check");  // it starts outside the project, in no git repository (ADR 0076)
+  CHECK(cx[8] == "-m");
+  CHECK(cx[9] == "o3");
 
   core::Config gemini_cfg;
   gemini_cfg.mcp_launch = "gemini";
@@ -790,4 +815,177 @@ TEST_CASE("mcp mode: a launcher names its client, and runs an MCP tier without a
   agents::RunLauncher lc(d.path(), custom);
   auto mc = json::parse(test::read(d.path() / ".karkas" / "mcp" / "launch" / "mcp.json"));
   CHECK(mc["mcpServers"]["karkas"]["args"].size() == 4);  // no client: a custom command serves every turn
+
+  // Antigravity's headless command (ADR 0076).
+  core::Config agy_cfg;
+  agy_cfg.mcp_launch = "agy";
+  agents::RunLauncher lagy(d.path(), agy_cfg);
+  turn.client = "agy";
+  turn.tier = "mcp_agy";
+  turn.model.clear();
+  auto aa = lagy.command_for(turn);
+  REQUIRE(aa.size() == 5);
+  CHECK(aa[0] == "agy");
+  CHECK(aa[1] == "-p");
+  CHECK(aa[3] == "--dangerously-skip-permissions");
+  CHECK(aa[4] == "--disable-slash-commands");
 }
+
+TEST_CASE("mcp mode: sessions start outside the project, where each client finds a karkas server only for the agents' turns (ADR 0076)") {
+  test::TempDir d{"launch_where"};
+  core::Config cfg;
+  cfg.mcp_launch = "auto";
+  agents::RunLauncher l(d.path(), cfg, false, std::vector<std::string>{"opencode", "qwen", "gemini", "agy"});
+  const auto work = l.workdir();
+  CHECK_FALSE(work.string().starts_with(d.path().string()));  // no AGENTS.md of the project, no file of it to edit
+  // Gemini CLI and Qwen Code read .gemini/ and .qwen/settings.json of the folder they start in, OpenCode its
+  // opencode.json: there karkas serves only the agents' turns meant for that client.
+  for (const auto& [rel, client] : std::vector<std::pair<std::string, std::string>>{{".gemini/settings.json", "gemini"},
+                                                                                       {".qwen/settings.json", "qwen"}}) {
+    auto j = json::parse(test::read(work / rel));
+    auto args = j["mcpServers"]["karkas"]["args"].dump();
+    CHECK_MESSAGE(core::contains(args, "\"--only-agent\",\"--client\",\"" + client + "\""), args);
+    CHECK(core::contains(args, json(d.path().string()).dump()));
+  }
+  auto oc = json::parse(test::read(work / "opencode.json"));
+  CHECK(oc["mcp"]["karkas"]["type"] == "local");
+  CHECK(core::contains(oc["mcp"]["karkas"]["command"].dump(), "\"--only-agent\",\"--client\",\"opencode\""));
+
+  // Each turn gets its own client; a turn meant for any client the first ready one; Cursor's nobody here.
+  llm::McpTurn turn;
+  turn.run = "R.jsonl";
+  turn.client = "agy";
+  CHECK(l.client_for(turn) == "agy");
+  turn.client.clear();
+  CHECK(l.client_for(turn) == "opencode");
+  turn.client = "cursor";
+  CHECK(l.client_for(turn).empty());
+  CHECK(l.command_for(turn).empty());
+  turn.client = "claude";
+  CHECK(l.client_for(turn).empty());
+  // A session without Claude Code's tool flags is told to use only the two tools of its run.
+  turn.client = "agy";
+  auto aa = l.command_for(turn);
+  REQUIRE(aa.size() > 2);
+  CHECK(core::contains(aa[2], "Use only kk_agent_next and kk_agent_act"));
+
+  // Codex reads the server from -c: its own config may name karkas for the whole project.
+  core::Config codex_cfg;
+  codex_cfg.mcp_launch = "codex";
+  agents::RunLauncher lx(d.path(), codex_cfg);
+  turn.client.clear();
+  auto cx = lx.command_for(turn);
+  REQUIRE(cx.size() > 7);
+  CHECK(cx[4] == "-c");
+  CHECK(cx[5].starts_with("mcp_servers.karkas.command="));
+  CHECK(cx[6] == "-c");
+  CHECK(cx[7].starts_with("mcp_servers.karkas.args=["));
+  CHECK_MESSAGE(core::contains(cx[7], "\"--only-agent\",\"--client\",\"codex\""), cx[7]);
+}
+
+TEST_CASE("mcp mode: an API tier's model goes only to the client of its vendor, the others run their own (ADR 0076)") {
+  test::TempDir d{"launch_model"};
+  core::Config cfg;
+  core::ModelTier deepseek;
+  deepseek.provider = "openai_compat";
+  deepseek.model = "deepseek-chat";
+  deepseek.base_url = "https://api.deepseek.com/v1";
+  core::ModelTier openai;
+  openai.provider = "openai_compat";
+  openai.model = "gpt-5.5";
+  openai.base_url = "https://api.openai.com/v1";
+  core::ModelTier opus;
+  opus.provider = "anthropic";
+  opus.model = "claude-opus-5-5";
+  cfg.models = {{"cheap", deepseek}, {"medium", openai}, {"strong", opus}};
+  auto model_of = [&](const std::string& launch, const std::string& tier,
+                      std::optional<std::vector<std::string>> ready = std::nullopt) -> std::string {
+    auto c = cfg;
+    c.mcp_launch = launch;
+    c.mcp_launch_template = "my-agent --model {model} {prompt}";
+    agents::RunLauncher l(d.path(), c, false, std::move(ready));
+    llm::McpTurn turn;
+    turn.run = "R.jsonl";
+    turn.tier = tier;
+    turn.model = c.models[tier].model;
+    auto a = l.command_for(turn);
+    for (std::size_t i = 0; i + 1 < a.size(); ++i) {
+      if (a[i] == "--model" || a[i] == "-m") return a[i + 1];
+    }
+    return {};
+  };
+  CHECK(model_of("agy", "cheap").empty());  // `agy --model deepseek-chat` would not start
+  CHECK(model_of("codex", "cheap").empty());
+  CHECK(model_of("codex", "medium") == "gpt-5.5");
+  CHECK(model_of("claude", "medium").empty());
+  CHECK(model_of("claude", "strong") == "claude-opus-5-5");
+  CHECK(model_of("auto", "strong", std::vector<std::string>{"claude"}) == "claude-opus-5-5");
+  CHECK(model_of("auto", "strong", std::vector<std::string>{"agy"}).empty());
+  CHECK(model_of("custom", "cheap") == "deepseek-chat");  // a command of the user's takes the tier's model as it is
+}
+
+TEST_CASE("mcp mode: the last line a failed session wrote says why it failed (ADR 0076)") {
+  // OpenCode's stderr when its default model is gone: colours, a status line, then the error.
+  CHECK(agents::RunLauncher::error_line("\x1b[0m\n> build · seaglass-alpha-free\n\x1b[91m\x1b[1mError: \x1b[0mModel "
+                                        "seaglass-alpha-free has been deprecated.\n\x1b[0m\n") ==
+        "Error: Model seaglass-alpha-free has been deprecated.");
+  CHECK(agents::RunLauncher::error_line("").empty());
+  CHECK(agents::RunLauncher::error_line("\n  \n").empty());
+  CHECK(agents::RunLauncher::error_line(std::string(500, 'x')).size() <= 200);
+}
+
+#ifndef _WIN32  // the stand-in for gemini is a shell script (docs/adr/0046)
+TEST_CASE("mcp mode: a Gemini CLI session serves its run from a folder outside the project (ADR 0076)") {
+  test::FixtureCopy p{"wavkit"};
+  test::FakeTests tests;
+  auto cfg = test::test_config();
+  cfg.agents_mode = "mcp";
+  cfg.mcp_wait_s = 60;
+  cfg.mcp_launch = "gemini";
+  // A stand-in for gemini: it notes where it runs and the karkas server it finds there, then answers the turn.
+  auto fake = p / "fake-gemini.sh";
+  test::write(fake, R"SH(#!/bin/sh
+pwd > "$KK_FAKE_OUT/cwd"
+[ -r /proc/$$/environ ] && tr '\0' '\n' < /proc/$$/environ | grep '^PWD=' > "$KK_FAKE_OUT/pwd_env"
+cat .gemini/settings.json > "$KK_FAKE_OUT/settings" 2>/dev/null
+printf '%s\n' "$@" > "$KK_FAKE_OUT/args"
+run=$(printf '%s' "$2" | sed -n 's/^Serve Karkas run \([^ ]*\) to its end.*/\1/p')
+stem=${run%.jsonl}
+turns="$KK_FAKE_OUT/.karkas/mcp/turns"
+i=0
+while [ ! -f "$turns/$stem-001.req.json" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+printf '%s' '{"text":"","calls":[{"name":"escalate","input":{"note":"served by the stand-in gemini"}}]}' > "$turns/$stem-001.tmp"
+mv "$turns/$stem-001.tmp" "$turns/$stem-001.resp.json"
+)SH");
+  std::filesystem::permissions(fake, std::filesystem::perms::owner_all);
+  cfg.mcp_launch_command = fake.string();
+  ::setenv("KK_FAKE_OUT", p.path().string().c_str(), 1);
+  agents::EngineOptions o;
+  o.tests = &tests;
+  auto e = agents::Engine::create(p.path(), cfg, o);
+  REQUIRE_MESSAGE(e, (e ? "" : e.error().str()));
+  auto r = (*e)->task("the ring can be reset");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(core::contains(test::read(p / ".karkas/tickets/T-0001.ksl"), "served by the stand-in gemini"));
+  const std::string cwd(core::trim(test::read(p / "cwd")));
+  CHECK_FALSE(cwd.empty());
+  CHECK_FALSE(cwd.starts_with(std::filesystem::weakly_canonical(p.path()).string()));
+  // PWD names that folder too: OpenCode takes its project from PWD, not from the folder it was started in.
+  if (std::filesystem::exists(p / "pwd_env")) CHECK(core::trim(test::read(p / "pwd_env")) == "PWD=" + cwd);
+  CHECK(core::contains(test::read(p / "settings"), "\"--only-agent\""));
+  CHECK_FALSE(core::contains(test::read(p / "args"), "m-strong"));  // an Anthropic tier's model is not Gemini's
+}
+#endif
+
+#ifndef _WIN32  // setenv
+TEST_CASE("mcp mode: a session's PWD is the folder it starts in, not the one of the program that starts it (ADR 0076)") {
+  // `opencode run` changes to $PWD before it reads its config: with the PWD of karkas-gui (a folder inside another
+  // project) it served that project's karkas and the run's turn waited forever.
+  ::setenv("PWD", "/somewhere/else", 1);
+  ::setenv("OLDPWD", "/before", 1);
+  auto env = agents::RunLauncher::session_environment("/tmp/karkas-launch/proj-1");
+  CHECK(std::count(env.begin(), env.end(), std::string("PWD=/tmp/karkas-launch/proj-1")) == 1);
+  CHECK(std::none_of(env.begin(), env.end(), [](const std::string& v) { return v == "PWD=/somewhere/else" || v.starts_with("OLDPWD="); }));
+  CHECK(std::count_if(env.begin(), env.end(), [](const std::string& v) { return v.starts_with("PWD="); }) == 1);
+}
+#endif

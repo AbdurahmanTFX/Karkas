@@ -756,40 +756,65 @@ TEST_CASE("discover: an MCP tier whose client has no karkas entry for the projec
   CHECK(llm::check_ai_health(mcp, opts).state == llm::AiHealth::State::Ready);
 }
 
-TEST_CASE("discover: which client starts by itself - Claude Code when it is there and no other client is connected (ADR 0075)") {
+TEST_CASE("discover: which clients start by themselves - the AIs connected to the project, or Claude Code (ADR 0075, 0076)") {
   test::TempDir tmp{"launch"};
   auto proj = tmp.path() / "proj";
   std::filesystem::create_directories(proj);
   test::write(proj / "karkas.toml", "[project]\nlang = \"cpp\"\n");
-  bool installed = true;
+  bool claude_installed = true;
+  bool agy_installed = false;
   bool served = false;
   llm::DiscoverOptions opts;
   opts.project_root = proj;
   opts.home = tmp.path() / "home";
   opts.config_home = tmp.path() / "cfg";
   opts.probe_local = false;
-  opts.find_exe = [&](const std::string& n) { return n == "karkas" || (installed && n == "claude") ? "/usr/local/bin/" + n : std::string(); };
+  opts.find_exe = [&](const std::string& n) {
+    if (n == "karkas" || (claude_installed && n == "claude") || (agy_installed && n == "agy")) return "/usr/local/bin/" + n;
+    return std::string();
+  };
   opts.get_env = [&](std::string_view n) -> std::optional<std::string> {
     return served && n == llm::kServedByClient ? std::optional<std::string>("1") : std::nullopt;
   };
   core::Config cfg;
   cfg.agents_mode = "mcp";
   cfg.mcp_launch = "auto";
-  CHECK(llm::resolve_launch(cfg, opts) == "claude");
+  CHECK(llm::resolve_launch(cfg, opts) == "auto");
+  CHECK(llm::launch_clients(cfg, opts) == std::vector<std::string>{"claude"});
   CHECK(llm::check_ai_health(cfg, opts).state == llm::AiHealth::State::Ready);
-  CHECK(llm::check_ai_health(cfg, opts).summary == "MCP (launch: claude)");
+  CHECK(llm::check_ai_health(cfg, opts).summary == "MCP (launch: Claude Code)");
   served = true;  // started by a client's kk_task: that client serves the turns
   CHECK(llm::resolve_launch(cfg, opts).empty());
   served = false;
-  installed = false;
+  claude_installed = false;
   CHECK(llm::resolve_launch(cfg, opts).empty());
   CHECK(llm::check_ai_health(cfg, opts).state == llm::AiHealth::State::McpNoClient);
-  installed = true;
-  // The user works with Cursor in this project: the turns are Cursor's, until Claude Code is chosen or connected too.
+
+  // Antigravity connected to the project and installed: it starts by itself without Claude Code.
+  agy_installed = true;
+  REQUIRE(llm::connect_mcp_client(proj, "agy", opts, true));
+  auto reloaded = core::load_config(proj);
+  REQUIRE(reloaded);
+  cfg = *reloaded;
+  CHECK(llm::resolve_launch(cfg, opts) == "auto");
+  CHECK(llm::launch_clients(cfg, opts) == std::vector<std::string>{"agy"});
+  CHECK(llm::launch_client_for("agy", llm::launch_clients(cfg, opts)) == "agy");
+  CHECK(llm::launch_client_for("", llm::launch_clients(cfg, opts)) == "agy");
+  CHECK(llm::launch_client_for("cursor", llm::launch_clients(cfg, opts)).empty());
+  CHECK(llm::check_ai_health(cfg, opts).state == llm::AiHealth::State::Ready);
+  CHECK(llm::check_ai_health(cfg, opts).summary == "MCP (launch: Antigravity)");
+
+  // Cursor only (an IDE without a headless CLI): the turns wait for Cursor even when Claude Code is installed.
+  std::filesystem::remove_all(opts.home.value());
+  test::write(proj / "karkas.toml", "[agents]\nmode = \"mcp\"\n");
+  claude_installed = true;
+  agy_installed = false;
   REQUIRE(llm::connect_mcp_client(proj, "cursor", opts, false));
+  cfg = *core::load_config(proj);
   CHECK(llm::resolve_launch(cfg, opts).empty());
   cfg.mcp_client = "claude";
-  CHECK(llm::resolve_launch(cfg, opts) == "claude");
+  CHECK(llm::resolve_launch(cfg, opts) == "auto");
+  CHECK(llm::launch_clients(cfg, opts) == std::vector<std::string>{"claude"});
   // What the config names is taken as it is.
   cfg.mcp_launch = "codex";
   CHECK(llm::resolve_launch(cfg, opts) == "codex");
@@ -1164,4 +1189,126 @@ TEST_CASE("hub: git's credential helper answers only for the Hub's host") {
   CHECK(llm::git_credential_answer(req, "https://hub.test:8443", "kha_1") == "username=karkas\npassword=kha_1\n");
   CHECK(llm::git_credential_answer("protocol=https\nhost=github.com\n\n", "https://hub.test:8443", "kha_1").empty());
   CHECK(llm::git_credential_answer(req, "https://hub.test:8443", "").empty());
+}
+
+TEST_CASE("discover: disconnect_mcp_client undoes connect_mcp_client - the client's entry, its tier and the pins that named it") {
+  test::TempDir tmp{"disconnect_mcp"};
+  auto home = tmp.path() / "home";
+  auto proj = tmp.path() / "proj";
+  std::filesystem::create_directories(proj);
+  test::write(proj / "karkas.toml", "[project]\nlang = \"cpp\"\n");
+  // A server of the user's own in opencode.json stays.
+  test::write(proj / "opencode.json", R"({"$schema":"https://opencode.ai/config.json","mcp":{"other":{"type":"local","command":["foo"]}}})");
+  llm::DiscoverOptions env;
+  env.home = home;
+  env.find_exe = [](const std::string& n) { return n == "karkas" || n == "opencode" ? "/usr/local/bin/" + n : std::string(); };
+  REQUIRE(llm::connect_mcp_client(proj, "opencode", env));
+  for (auto [sec, key] : {std::pair{"mcp.roles", "architect"}, {"mcp.levels", "2"}, {"mcp.blocks", "game.flow"}, {"roles", "tester"}}) {
+    REQUIRE(core::write_config_value(proj, sec, key, std::string("mcp_opencode")));
+  }
+  REQUIRE(core::write_config_value(proj, "mcp.roles", "worker", std::string("cheap")));
+  REQUIRE(core::write_config_value(proj, "agents", "launch", std::string("opencode")));
+  // Cursor's file held karkas only: it goes, and so does the folder connect made for it.
+  REQUIRE(llm::connect_mcp_client(proj, "cursor", env, false));
+
+  auto r = llm::disconnect_mcp_client(proj, "opencode", env);
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(r->tier_name == "mcp_opencode");
+  auto j = json::parse(test::read(proj / "opencode.json"));
+  CHECK(j["mcp"].contains("other"));
+  CHECK_FALSE(j["mcp"].contains("karkas"));
+  auto cfg = core::load_config(proj);
+  REQUIRE(cfg);
+  CHECK(cfg->tier("mcp_opencode") == nullptr);
+  CHECK(cfg->mcp_maps.roles.at("architect") != "mcp_opencode");
+  CHECK(cfg->api_maps.roles.at("tester") != "mcp_opencode");
+  CHECK_FALSE(cfg->mcp_maps.levels.contains(2));
+  CHECK_FALSE(cfg->mcp_maps.block_tiers.contains("game.flow"));
+  CHECK(cfg->mcp_maps.roles.at("worker") == "cheap");
+  CHECK(cfg->mcp_launch == "auto");
+  CHECK(r->unpinned.size() == 4);
+  CHECK(cfg->tier("mcp_cursor") != nullptr);  // only the client named goes
+  llm::DiscoverOptions o = env;
+  o.project_root = proj;
+  for (const auto& c : llm::discover_clients(o)) {
+    if (c.id == "opencode") CHECK_FALSE(c.connected);
+  }
+  CHECK(r->next_step.empty());
+
+  REQUIRE(llm::disconnect_mcp_client(proj, "cursor", env));
+  CHECK_FALSE(std::filesystem::exists(proj / ".cursor"));
+  CHECK_FALSE(core::load_config(proj)->tier("mcp_cursor"));
+
+  // Codex keeps it in TOML.
+  test::write(proj / ".codex" / "config.toml", "model = \"o3\"\n");
+  REQUIRE(llm::connect_mcp_client(proj, "codex", env, false));
+  REQUIRE(llm::disconnect_mcp_client(proj, "codex", env));
+  auto ct = test::read(proj / ".codex" / "config.toml");
+  CHECK_FALSE(core::contains(ct, "karkas"));
+  CHECK(core::contains(ct, "model = \"o3\""));
+}
+
+TEST_CASE("discover: disconnect_api takes out every tier of the AI and the pins that named them, and nothing else") {
+  test::TempDir tmp{"disconnect_api"};
+  auto proj = tmp.path();
+  test::write(proj / "karkas.toml", "[project]\nlang = \"cpp\"\n");
+  auto ds = llm::api_from_preset("deepseek");
+  REQUIRE(ds);
+  REQUIRE(llm::apply_api_preset(proj, *ds));         // strong, medium, cheap
+  REQUIRE(llm::add_api_tier(proj, "deepseek", *ds));  // and one more, by name
+  auto oll = llm::api_from_preset("ollama");
+  REQUIRE(oll);
+  REQUIRE(llm::add_api_tier(proj, "local", *oll));    // another AI stays
+  REQUIRE(core::write_config_value(proj, "roles", "architect", std::string("deepseek")));
+  REQUIRE(core::write_config_value(proj, "levels", "2", std::string("strong")));
+  REQUIRE(core::write_config_value(proj, "mcp.blocks", "game.flow", std::string("cheap")));
+  REQUIRE(core::write_config_value(proj, "roles", "tester", std::string("local")));
+
+  auto r = llm::disconnect_api(proj, *ds);
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(r->tiers == std::vector<std::string>{"cheap", "deepseek", "medium", "strong"});
+  CHECK(r->unpinned.size() == 3);
+  CHECK(core::contains(r->summary, "DeepSeek"));
+  auto cfg = core::load_config(proj);
+  REQUIRE(cfg);
+  for (const char* t : {"strong", "medium", "cheap", "deepseek"}) CHECK_MESSAGE(cfg->tier(t) == nullptr, t);
+  CHECK(cfg->tier("local") != nullptr);
+  CHECK(cfg->api_maps.roles.at("tester") == "local");
+  CHECK(cfg->api_maps.roles.at("architect") != "deepseek");
+  CHECK_FALSE(cfg->api_maps.levels.contains(2));
+  CHECK_FALSE(cfg->mcp_maps.block_tiers.contains("game.flow"));
+  // Nothing of it is left: it says so.
+  CHECK_FALSE(llm::disconnect_api(proj, *ds));
+}
+
+TEST_CASE("discover: disconnect_mcp_client leaves what serves another project, and names what the client registered itself") {
+  test::TempDir tmp{"disconnect_other"};
+  auto home = tmp.path() / "home";
+  auto a = tmp.path() / "a";
+  auto b = tmp.path() / "b";
+  std::filesystem::create_directories(a);
+  std::filesystem::create_directories(b);
+  llm::DiscoverOptions env;
+  env.home = home;
+  env.find_exe = [](const std::string& n) { return n == "karkas" ? std::string("/usr/local/bin/karkas") : std::string(); };
+  // Antigravity's config is global and serves b now: a's disconnect takes a's tier only.
+  REQUIRE(llm::connect_mcp_client(a, "agy", env, false));
+  REQUIRE(llm::connect_mcp_client(b, "agy", env, false));
+  auto r = llm::disconnect_mcp_client(a, "agy", env);
+  REQUIRE(r);
+  auto ja = json::parse(test::read(home / ".gemini" / "config" / "mcp_config.json"));
+  CHECK(ja["mcpServers"]["karkas"]["args"][1] == core::normalize(b).string());
+  CHECK(core::load_config(a)->tier("mcp_agy") == nullptr);
+  CHECK(core::load_config(b)->tier("mcp_agy") != nullptr);
+
+  // `claude mcp add` wrote ~/.claude.json: Karkas does not edit that file, it says how to remove it.
+  test::write(home / ".claude.json", R"({"mcpServers":{"karkas":{"command":"karkas","args":["mcp"]}}})");
+  REQUIRE(llm::connect_mcp_client(a, "claude", env, false));
+  REQUIRE(core::write_config_value(a, "agents", "client", std::string("claude")));
+  auto rc = llm::disconnect_mcp_client(a, "claude", env);
+  REQUIRE(rc);
+  CHECK_FALSE(std::filesystem::exists(a / ".mcp.json"));
+  CHECK(core::load_config(a)->mcp_client == "any");
+  CHECK_MESSAGE(core::contains(rc->next_step, "claude mcp remove karkas"), rc->next_step);
+  CHECK_FALSE(llm::disconnect_mcp_client(a, "nope", env));
 }

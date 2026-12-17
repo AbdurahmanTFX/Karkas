@@ -18,6 +18,10 @@
 #include "kk/index/index.hpp"
 #include "kk/llm/http.hpp"
 
+namespace kk::llm {
+struct DiscoverOptions;
+}  // namespace kk::llm
+
 namespace kk::agents {
 
 struct EngineOptions {
@@ -25,6 +29,9 @@ struct EngineOptions {
   ITestService* tests = nullptr;  // default: TestService (gen cmake + cmake + ctest)
   index::ICodeAnalyzer* analyzer = nullptr;
   std::function<void(const std::string&)> progress;  // one-line status messages
+  // Where the MCP clients that start by themselves are looked for (docs/adr/0076); default: this machine. Tests give a
+  // home of their own: a client of the machine never starts in a test.
+  std::shared_ptr<const llm::DiscoverOptions> discover;
 };
 
 struct LeafOutcome {

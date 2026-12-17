@@ -32,8 +32,13 @@ you approve them, and only then is anything written.
 
 **Arrange** lays the level out in ranks with few crossings; the arrow beside it takes that back.
 **Lock** leaves only looking: nothing is moved, linked or changed.
-**Sketch** lets you draw the blocks you want as ghosts. The architect builds the level from the idea and the
-sketch, keeps what you drew, and offers better variants as changes.
+**Design mode** (the pencil) lets you draw the blocks you want as ghosts. The architect builds the level from the
+idea and the sketch, keeps what you drew, and offers better variants as changes. In the mode every tool draws on the
+sketch: "+" and Add block add a block of the sketch, a dragged link is a dependency of the sketch (also between real
+blocks), Delete removes what is the sketch's, Undo takes back its last change. The schema itself is not edited
+there: renaming, ports, merging and removing a real block wait until you leave the mode. A block of the sketch can
+have functions and ports, as a real block has: add them in its dialog (`update(dt: float) -> void`, `frames Frame[]`)
+or with "Add function or port..." of its menu; a link dragged to one of them names it, and the architect keeps them.
 
 **The selection** (Ctrl+Shift) lights only the chosen blocks and the links between them. It stays when you open
 another level or click elsewhere; only Esc clears it. While it is there, messages of the chat stay inside these blocks.
@@ -110,6 +115,22 @@ run_command = "npm start"
 
 Commands are run by `sh` from the folder of the project.
 
+## Terminal
+
+The tab Terminal of the bottom panel is your shell in the folder of the project, as in a terminal of the desktop:
+colors, vim, htop, less, the mouse for programs that ask for it. It starts when the tab is first opened; Ctrl+`
+opens it from anywhere. While it has the keyboard, the keys are the shell's (Ctrl+C, Ctrl+R, F-keys); only chords
+with Ctrl+Shift stay Karkas's.
+
+| Keys | What they do |
+|---|---|
+| Ctrl+Shift+C, Ctrl+Shift+V, Shift+Insert | copy the selection, paste |
+| Shift+PgUp, Shift+PgDn, the wheel | the last 5000 lines |
+| Drag, double click | select text, a word; with Shift also in programs that take the mouse |
+| Right click | copy, paste, select all, clear, start the shell again |
+
+When the shell ends, Enter starts it again.
+
 ## Connecting an AI
 
 Settings → Connections. One is enough; several can share the work.
@@ -117,10 +138,13 @@ Settings → Connections. One is enough; several can share the work.
 - **API**: Anthropic or anything compatible with OpenAI. Karkas keeps the *name* of the environment variable with
   the key, never the key. `export DEEPSEEK_API_KEY=...` before starting Karkas.
 - **Local server**: Ollama or LM Studio, found when it runs.
-- **MCP client**: Claude Code, Cursor, Codex and others on your subscription. Connect registers Karkas in the client;
-  the client then takes the turns of the agents. Claude Code starts by itself when it is installed (Settings → MCP);
-  with "No" there, let it answer the waiting agents once: the button "Claude Code" over the chat, or the message
-  `serve the karkas agents`, also while the task runs.
+- **MCP client**: Antigravity, Claude Code, Cursor, Codex and others on your subscription. Connect registers Karkas in
+  the client; the client then takes the turns of the agents. Headless clients connected to the project start by
+  themselves when the switch in Settings → MCP is on; when it is off, let the client answer the waiting agents once via
+  the button over the chat or the message `serve the karkas agents`, also while the task runs. A connected AI of
+  "On this computer" has Disconnect in place of its state: a client loses Karkas and its AI leaves the project; a key
+  or a local server takes its AIs (`[models.*]` of that provider) out of the project. The roles, levels and blocks
+  that used them go back to their defaults.
 - **Karkas AI**: does the schema work on the Karkas Hub. Optional.
 
 Settings → Who works where: a block beats its level, a level beats the role. The rest takes the default of its role.
@@ -131,6 +155,8 @@ Drag a panel by its title to any edge or onto another panel. The menu Windows sh
 over the others only when you choose that in the menu of its title; otherwise it goes back to its place.
 
 Sizes: drag a border, or the point where two borders meet to move both. A window is pulled by its sides and corners.
+Dialogs open in the middle of the window, never larger than it, and can be resized; a preview of a change has Back,
+which opens its form again as you filled it.
 
 Themes: Settings → Appearance. Seven palettes, the first grey one among them, each dark or light (the moon
 and the sun); a click changes the window at once.

@@ -431,9 +431,13 @@ TEST_CASE("config: the client of the agents' turns starts by itself unless a fil
     return c->mcp_launch;
   };
   CHECK(with("") == "auto");
+  CHECK(with("launch = true\n") == "auto");
+  CHECK(with("launch = false\n").empty());
+  CHECK(with("launch = \"on\"\n") == "auto");
   CHECK(with("launch = \"off\"\n").empty());
   CHECK(with("launch = \"\"\n").empty());  // how the choice "no" was written before
   CHECK(with("launch = \"claude\"\n") == "claude");
+  CHECK(with("launch = \"agy\"\n") == "agy");
   // The user's own file counts for every project.
   kk::test::write(d / "user/karkas/config.toml", "[agents]\nlaunch = \"off\"\n");
   CHECK(with("").empty());

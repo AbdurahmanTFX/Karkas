@@ -143,6 +143,7 @@ bool Ui::draw(const std::shared_ptr<const Model>& mp, bool first_frame) {
   const bool talk = chat_in_editor(m) && open_files_.empty();
   if (!talk || side_ != SideView::Explorer) draw_side_bar(m);
   if (!talk && settings_.show_inspector) draw_inspector(*m);
+  pump_terminal();
   if (!talk) draw_bottom(*m);
   draw_settings_window(m);
   draw_chat_window(m);
@@ -198,6 +199,7 @@ constexpr std::array<TileInfo, static_cast<std::size_t>(Ui::Tile::Count)> kTiles
     {"costs", "###tile_costs", ImGuiDir_Down, 60, 22},
     {"drift", "###tile_drift", ImGuiDir_Down, 60, 22},
     {"run", "###tile_run", ImGuiDir_Down, 60, 22},
+    {"terminal", "###tile_terminal", ImGuiDir_Down, 60, 22},
     {"chat", "###chat_window", ImGuiDir_Right, 52, 48},
 }};
 
@@ -391,7 +393,7 @@ bool Ui::begin_tile(Tile t, const std::string& title, bool* open, ImU32 bg, ImVe
   // Right click on the tab or the title bar: where the tile goes.
   if (ImGui::BeginPopupContextItem("##tile_menu")) {
     tile_menu_items(t);
-    if (t >= Tile::Tickets && t <= Tile::Run) {  // a tab of the bottom panel; as an icon it has no cross
+    if (t >= Tile::Tickets && t <= Tile::Terminal) {  // a tab of the bottom panel; as an icon it has no cross
       ImGui::Separator();
       if (ImGui::MenuItem(with_icon(Icon::Close, tr("Hide")).c_str())) set_tab_visible(ti.key, false);
     }
@@ -494,7 +496,8 @@ void Ui::draw_windows_menu() {
   if (ImGui::BeginMenu(with_icon(Icon::Layers, tr("Bottom panel tabs")).c_str(), settings_.show_bottom)) {
     for (const auto& [key, label, ic] : {std::tuple{"tickets", "Tickets", Icon::Ticket}, std::tuple{"agents", "Agents", Icon::Agent},
                                          std::tuple{"build", "Build & tests", Icon::Hammer}, std::tuple{"costs", "Costs", Icon::Coins},
-                                         std::tuple{"drift", "Drift", Icon::Wave}, std::tuple{"run", "Run", Icon::Play}}) {
+                                         std::tuple{"drift", "Drift", Icon::Wave}, std::tuple{"run", "Run", Icon::Play},
+                                         std::tuple{"terminal", "Terminal", Icon::Terminal}}) {
       bool on = tab_visible(key);
       if (ImGui::MenuItem(with_icon(ic, tr(label)).c_str(), nullptr, &on)) set_tab_visible(key, on);
     }
@@ -508,7 +511,7 @@ void Ui::draw_windows_menu() {
   }
   // Where each panel lives (ADR 0032): a tile of the layout, floating, or a window of the desktop.
   if (ImGui::BeginMenu(with_icon(Icon::Dock, tr("Where they stand")).c_str())) {
-    const std::array<std::pair<Tile, const char*>, 9> tiles = {{{Tile::Side, "Side bar"},
+    const std::array<std::pair<Tile, const char*>, 10> tiles = {{{Tile::Side, "Side bar"},
                                                                 {Tile::Inspector, "Inspector"},
                                                                 {Tile::Chat, "Chat"},
                                                                 {Tile::Tickets, "Tickets"},
@@ -516,7 +519,8 @@ void Ui::draw_windows_menu() {
                                                                 {Tile::Build, "Build & tests"},
                                                                 {Tile::Costs, "Costs"},
                                                                 {Tile::Drift, "Drift"},
-                                                                {Tile::Run, "Run"}}};
+                                                                {Tile::Run, "Run"},
+                                                                {Tile::Terminal, "Terminal"}}};
     for (const auto& [t, label] : tiles) {
       if (ImGui::BeginMenu(tr(label))) {
         tile_menu_items(t);
@@ -1381,13 +1385,10 @@ void Ui::schema_tools(const Model& m) {
     ImGui::SameLine(0, 6);
   };
   ImGui::BeginDisabled(locked);
-  if (ui::icon_button("tb_add", Icon::Plus, tr("Add a block"))) {
-    dialog_ = "add_block";
-    target_ = req_.scope;
-  }
+  if (ui::icon_button("tb_add", Icon::Plus, designing() ? tr("Add a block to the sketch") : tr("Add a block"))) add_block_here();
   ImGui::SameLine(0, 4);
   bool proto = proto_on_;  // ghost blocks and dependencies for the architect (ADR 0035)
-  if (ui::toggle("tb_proto", Icon::Sketch, tr("Sketch"), &proto)) set_prototype(proto);
+  if (ui::toggle("tb_proto", Icon::Sketch, tr("Design mode"), &proto)) set_prototype(proto);
   ImGui::EndDisabled();
   ImGui::SameLine(0, 4);
   arrange_buttons(m);
@@ -1397,8 +1398,15 @@ void Ui::schema_tools(const Model& m) {
   ImGui::SameLine(0, 4);
   view_button();
   line();
-  ImGui::BeginDisabled(!m.can_undo || locked);
-  if (ui::icon_button("tb_undo", Icon::Undo, tr("Undo the last edit"))) w_.undo();
+  // Design mode: Undo takes back the last change of the sketch, not one of the schema.
+  ImGui::BeginDisabled(designing() ? sketch_undo_.empty() : (!m.can_undo || locked));
+  if (ui::icon_button("tb_undo", Icon::Undo, designing() ? tr("Undo the last change of the sketch") : tr("Undo the last edit"))) {
+    if (designing()) {
+      undo_sketch();
+    } else {
+      w_.undo();
+    }
+  }
   ImGui::EndDisabled();
   ImGui::SameLine(0, 4);
   if (ui::icon_button("tb_fit", Icon::Fit, tr("Fit to view"))) navigate_ = 1;
