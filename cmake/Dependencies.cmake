@@ -243,6 +243,8 @@ if(KARKAS_GUI)
     URL_HASH SHA256=ebfef53e45a6f58ab54060b056b3b3f59ff7b5c8305b5c50f79ade94d4c4efbd
     SOURCE_SUBDIR kk-populate-only)
   FetchContent_MakeAvailable(imgui)
+  include("${CMAKE_CURRENT_LIST_DIR}/PatchImguiViewports.cmake")
+  kk_patch_imgui_viewports("${imgui_SOURCE_DIR}")
   FetchContent_MakeAvailable(imgui_node_editor)
   FetchContent_MakeAvailable(imgui_color_text_edit)
 

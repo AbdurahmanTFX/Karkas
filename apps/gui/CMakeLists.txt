@@ -56,7 +56,7 @@ target_sources(karkas-gui PRIVATE "${_kk_guide_src}")
 
 # Translations and settings (no window needed).
 if(KARKAS_TESTS)
-  add_executable(kk_gui_tests tests/i18n_test.cpp tests/dialog_fit_test.cpp tests/history_test.cpp tests/free_spot_test.cpp tests/dashes_test.cpp tests/terminal_test.cpp tests/cleared_test.cpp tests/chat_test.cpp tests/feed_test.cpp tests/cursors_test.cpp tests/run_test.cpp tests/image_test.cpp tests/anim_test.cpp tests/palette_test.cpp tests/chat_view_test.cpp tests/palette_search_test.cpp tests/corners_test.cpp tests/keys_test.cpp i18n.cpp settings.cpp anim.cpp corners.cpp keys.cpp
+  add_executable(kk_gui_tests tests/i18n_test.cpp tests/dialog_fit_test.cpp tests/history_test.cpp tests/free_spot_test.cpp tests/dashes_test.cpp tests/terminal_test.cpp tests/cleared_test.cpp tests/chat_test.cpp tests/feed_test.cpp tests/cursors_test.cpp tests/run_test.cpp tests/image_test.cpp tests/anim_test.cpp tests/palette_test.cpp tests/chat_view_test.cpp tests/palette_search_test.cpp tests/corners_test.cpp tests/keys_test.cpp tests/popups_test.cpp i18n.cpp settings.cpp anim.cpp corners.cpp keys.cpp
                             cleared.cpp chat.cpp chat_view.cpp wrapped_text.cpp palette.cpp feed.cpp cursors.cpp run.cpp image_decode.cpp png.cpp pty.cpp terminal.cpp)
   target_include_directories(kk_gui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(kk_gui_tests PRIVATE kk_core kk_index kk_llm kk_test_support nlohmann_json::nlohmann_json

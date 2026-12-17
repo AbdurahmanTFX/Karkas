@@ -1,5 +1,7 @@
 #include "viewports.hpp"
 
+#include "imgui_patch.hpp"
+
 #include <GLFW/glfw3.h>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
@@ -93,6 +95,7 @@ void init(GLFWwindow* main, bool enable_windows) {
   const char* force = std::getenv("KARKAS_GUI_VIRTUAL_WINDOWS");
   g_virtual = glfwGetPlatform() == GLFW_PLATFORM_WAYLAND || (force != nullptr && std::string(force) == "1");
   if (!g_virtual) return;
+  kk_imgui_stay_in_their_window = true;  // popups stay in the window that opened them (ADR 0080)
   g_create = pio.Platform_CreateWindow;
   g_destroy = pio.Platform_DestroyWindow;
   pio.Platform_CreateWindow = create_window;

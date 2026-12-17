@@ -1,8 +1,13 @@
 #include "script.hpp"
 
+#include <GLFW/glfw3.h>
 #include <imgui.h>
+#include <imgui_internal.h>
+
+#include <fmt/format.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 
 #include "drop.hpp"
@@ -12,14 +17,28 @@ namespace kk::gui {
 
 namespace {
 
-// Script positions are in the main window; with windows of the desktop on, ImGui's mouse is
-// in desktop coordinates.
+// The window of the desktop the mouse actions go to ("win N"): 0 the main window, N the N-th other one.
+int g_window = 0;
+
+// The N-th window of the desktop (0: the main one); the main one when there is no such window.
+ImGuiViewport* desktop_window(int n) {
+  ImGuiViewport* main = ImGui::GetMainViewport();
+  if (n <= 0) return main;
+  for (ImGuiViewport* vp : ImGui::GetPlatformIO().Viewports) {
+    if (vp != main && --n == 0) return vp;
+  }
+  return main;
+}
+
+// Script positions are in the window of the desktop chosen by "win N" (the main one by default); with
+// windows of the desktop on, ImGui's mouse is in desktop coordinates.
 void mouse_at(ImGuiIO& io, float x, float y) {
   bool windows = (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0;
-  ImVec2 o = windows ? ImGui::GetMainViewport()->Pos : ImVec2(0, 0);
+  ImGuiViewport* vp = windows ? desktop_window(g_window) : ImGui::GetMainViewport();
+  ImVec2 o = windows ? vp->Pos : ImVec2(0, 0);
   io.AddMousePosEvent(o.x + x, o.y + y);
   // The hidden window of a headless run is under no real cursor: say the mouse is over it.
-  if (windows) io.AddMouseViewportEvent(ImGui::GetMainViewport()->ID);
+  if (windows) io.AddMouseViewportEvent(vp->ID);
 }
 
 struct KeyPress {
@@ -130,6 +149,42 @@ std::optional<InputScript> InputScript::parse(std::string_view text, std::string
         f.emplace_back([=](ImGuiIO& io) { mouse_at(io, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t); });
       }
       f.emplace_back([](ImGuiIO& io) { io.AddMouseButtonEvent(1, false); });
+    } else if (cmd == "win" && w.size() == 2) {  // the mouse actions that follow go to this window of the desktop
+      int n = std::atoi(w[1].c_str());
+      f.emplace_back([n](ImGuiIO&) { g_window = n; });
+    } else if (cmd == "wclose" && w.size() == 2) {  // the window manager closes this window of the desktop
+      int n = std::atoi(w[1].c_str());
+      f.emplace_back([n](ImGuiIO&) {
+        if (ImGuiViewport* vp = desktop_window(n); vp != ImGui::GetMainViewport()) vp->PlatformRequestClose = true;
+      });
+    } else if (cmd == "press" && w.size() == 3) {  // the left button goes down here and stays down
+      float x = num(w[1]), y = num(w[2]);
+      f.emplace_back([x, y](ImGuiIO& io) { mouse_at(io, x, y); });
+      f.emplace_back([](ImGuiIO& io) { io.AddMouseButtonEvent(0, true); });
+    } else if (cmd == "release" && w.size() == 1) {
+      f.emplace_back([](ImGuiIO& io) { io.AddMouseButtonEvent(0, false); });
+    } else if (cmd == "wsize" && w.size() == 4) {  // the window manager gives this window of the desktop a new size
+      int n = std::atoi(w[1].c_str());
+      int ww = std::atoi(w[2].c_str()), wh = std::atoi(w[3].c_str());
+      f.emplace_back([n, ww, wh](ImGuiIO&) {
+        if (auto* gw = static_cast<GLFWwindow*>(desktop_window(n)->PlatformHandle); gw != nullptr) glfwSetWindowSize(gw, ww, wh);
+      });
+    } else if (cmd == "windows" && w.size() == 1) {  // the windows of the desktop now, on stderr
+      f.emplace_back([](ImGuiIO&) {
+        std::string line = "windows:";
+        for (ImGuiViewport* vp : ImGui::GetPlatformIO().Viewports) {
+          line += fmt::format(" [{:.0f},{:.0f} {:.0f}x{:.0f}]", vp->Pos.x, vp->Pos.y, vp->Size.x, vp->Size.y);
+        }
+        // The popups and tooltips open now, and the window of the desktop each is drawn in.
+        const auto& vps = ImGui::GetPlatformIO().Viewports;
+        for (ImGuiWindow* pw : GImGui->Windows) {
+          if (!pw->Active || (pw->Flags & (ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip)) == 0 || pw->Viewport == nullptr) continue;
+          auto at = std::find(vps.begin(), vps.end(), pw->Viewport) - vps.begin();
+          line += fmt::format(" | {} in {}{} at {:.0f},{:.0f} {:.0f}x{:.0f}", pw->Name, at, pw->ViewportOwned ? " (its own)" : "", pw->Pos.x, pw->Pos.y,
+                              pw->Size.x, pw->Size.y);
+        }
+        std::fprintf(stderr, "%s\n", line.c_str());
+      });
     } else if (cmd == "wait" && w.size() == 2) {
       for (int i = 0; i < std::atoi(w[1].c_str()); ++i) f.emplace_back([](ImGuiIO&) {});
     } else if (cmd == "key" && w.size() == 2 && key_named(w[1])) {  // "enter", "f5", "ctrl+k", "ctrl+shift+f"
