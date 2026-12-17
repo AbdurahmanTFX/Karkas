@@ -1231,3 +1231,12 @@
   1024 x 600 window at scale 1.5 and held the whole window with its buttons outside it. They can be resized, come back
   onto the window, and the preview of a form has Back, which opens the form filled as it was (an empty purpose no longer
   loses what was typed). Enter in any field of the new block's form opens the preview.
+
+## Beta 0.3.0-beta.1 (pre-release, 2026-12-17)
+
+- Version 0.3.0 with the pre-release label `-beta.1`; nightly merged into main first (the same tree the packages
+  were built from).
+- Packages for Linux and Windows rebuilt (libvterm from the pinned tarball, static: `KARKAS_SYSTEM_DEPS=OFF`) and
+  checked as before: Linux needs libcurl, libsqlite3 and glibc 2.38+ (the GUI also libGLX and libOpenGL), C++ runtime
+  static; `karkas check` and `hsgm` of the packaged CLI on a wavkit copy; Windows `--version` and `hsgm` under wine.
+- Pre-release v0.3.0-beta.1 on GitHub ("early alpha"); v0.2.1 stays the latest release.
