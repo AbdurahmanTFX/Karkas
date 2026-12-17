@@ -1255,3 +1255,15 @@
 - Checked: the green triangle on a new `lang auto` project with C++ code builds `build/hello` and runs it; on a copy of
   the platformer the build now shows the compiler's errors. Tests 694, all pass. Noted: T-0006 (check is silent about
   a C++ leaf with code and no api/).
+
+## ADR 0080 — tiles as windows on a tiling Wayland compositor (2026-12-18)
+
+- Found on Hyprland: menus, combo lists and tooltips opened in a panel sent out as a window became windows (tiles)
+  of their own, and a panel sent out could not be brought back from its own window.
+- A small patch of ImGui at configure time (cmake/PatchImguiViewports.cmake, switch `kk_imgui_stay_in_their_window`,
+  set on Wayland) keeps popups and tooltips inside the window that opened them.
+- A panel that is a window has a first row with its name and "Back into the main window"; a right click on the row
+  lists the places; the window manager's close docks it back. Windows of the desktop get spots far right in ImGui's
+  space, apart from each other, also when restored at the start.
+- Checked headless (virtual positions on X11): popups stay in their window, the button and the close dock back.
+  Script commands for it: `win N`, `wclose N`, `wsize N W H`, `press`/`release`, `windows`.

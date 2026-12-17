@@ -1,6 +1,9 @@
 // English → Russian, added with ADR 0032 and later (tiles, editing in place, chat scope,
 // prototype). One {"en", "ru"}, per line.
 {"Dock as a tile", "Закрепить плиткой"},
+{"Back into the main window", "Вернуть в окно Karkas"},
+{"Put this panel back into the main window of Karkas", "Вернуть эту панель в главное окно Karkas"},
+{"Right click: where this panel stands", "Правый клик: где стоит эта панель"},
 {"Drag a tab to any edge to dock it there", "Перетащите вкладку к любому краю, чтобы закрепить её там"},
 {"Float inside the window", "Плавающее окно внутри программы"},
 {"Reset the layout of the tiles", "Сбросить расположение плиток"},

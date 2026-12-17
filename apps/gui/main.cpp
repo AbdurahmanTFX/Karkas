@@ -8,6 +8,7 @@
 //                interface going 1/25 s per frame, for ffmpeg -f rawvideo -r 25)
 // Without a project (started outside one) the window opens with "Open project".
 #include <GLFW/glfw3.h>
+#include <fmt/format.h>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
@@ -512,8 +513,22 @@ int main(int argc, char** argv) {
             save_layout(true);
             // Headless check of the tiles (ADR 0032): the windows of the desktop and the tiles docked.
             if (std::getenv("KARKAS_GUI_LIST_WINDOWS") != nullptr) {
+              int n = 0;
               for (ImGuiViewport* v : ImGui::GetPlatformIO().Viewports) {
                 auto* vp = static_cast<ImGuiViewportP*>(v);
+                // The picture of each other window too (its last frame drawn again): <screenshot>-wN.png.
+                if (auto* gw = static_cast<GLFWwindow*>(vp->PlatformHandle); !screenshot.empty() && gw != nullptr && gw != window && vp->DrawData != nullptr) {
+                  glfwMakeContextCurrent(gw);
+                  int fw = 0;
+                  int fh = 0;
+                  glfwGetFramebufferSize(gw, &fw, &fh);
+                  glViewport(0, 0, fw, fh);
+                  glClearColor(0, 0, 0, 1);
+                  glClear(GL_COLOR_BUFFER_BIT);
+                  ImGui_ImplOpenGL3_RenderDrawData(vp->DrawData);
+                  screenshot_to(gw, fmt::format("{}-w{}.png", screenshot, ++n));
+                  glfwMakeContextCurrent(window);
+                }
                 std::cerr << "window " << (vp->Window != nullptr ? vp->Window->Name : "(main)") << " at " << vp->Pos.x << "," << vp->Pos.y
                           << " size " << vp->Size.x << "x" << vp->Size.y << ((vp->Flags & ImGuiViewportFlags_NoDecoration) ? "" : " decorated")
                           << "\n";

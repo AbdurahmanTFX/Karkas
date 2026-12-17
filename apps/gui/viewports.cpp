@@ -16,6 +16,8 @@ namespace kk::gui::viewports {
 
 namespace {
 
+constexpr float kFarRight = 16384.0f;  // where the windows of the desktop start in ImGui's space (virtual positions)
+float g_given_right = 0.0f;            // the right edge of the last spot spot_for_new_window gave
 bool g_enabled = false;
 bool g_virtual = false;
 float g_dpi = 1.0f;
@@ -163,9 +165,12 @@ ImVec2 spot_for_new_window(ImVec2 size) {
     // Over the right part of the main window: the window manager may move it anyway.
     return {main->Pos.x + std::max(0.0f, main->Size.x - size.x - 40), main->Pos.y + 80};
   }
-  // Virtual positions: right of every window there is, so no two windows overlap in ImGui's space.
-  float x = main->Pos.x + main->Size.x + 200;
+  // Virtual positions: right of every window there is, so no two windows overlap in ImGui's space; and far right of
+  // any size the main window may take later (a tiling compositor gives it the whole screen again, ADR 0080).
+  // Also right of the spots given before: windows placed in one frame have no viewport yet.
+  float x = std::max({kFarRight, main->Pos.x + main->Size.x + 200, g_given_right + 200});
   for (ImGuiViewport* vp : ImGui::GetPlatformIO().Viewports) x = std::max(x, vp->Pos.x + vp->Size.x + 200);
+  g_given_right = x + size.x;
   return {x, main->Pos.y};
 }
 

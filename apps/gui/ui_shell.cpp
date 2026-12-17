@@ -355,6 +355,12 @@ bool Ui::begin_tile(Tile t, const std::string& title, bool* open, ImU32 bg, ImVe
   float fs = ImGui::GetFontSize();
   ImVec2 size(std::min(ti.w * fs, std::max(200.0f, free_area_.w() * 0.9f)), std::min(ti.h * fs, std::max(160.0f, free_area_.h() * 0.9f)));
   int& req = tile_request_[i];
+  if (out && req == 0 && viewports::virtual_positions() && (w == nullptr || !w->WasActive)) {
+    // A window of the desktop shown again (at the start, or after it was hidden) gets a free spot of ImGui's space
+    // like a new one, never over the main window there (ADR 0080): else the mouse and the menus of both mix.
+    req = 3;
+    if (w != nullptr && w->SizeFull.x >= 160 && w->SizeFull.y >= 120) size = w->SizeFull;
+  }
   if (req == 2 || req == 3) {
     // Out of the layout (SetNextWindowPos undocks) to the middle of the schema, or to a free
     // spot of the desktop.
@@ -372,9 +378,20 @@ bool Ui::begin_tile(Tile t, const std::string& title, bool* open, ImU32 bg, ImVe
   ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
   ImGuiWindowFlags fl = ImGuiWindowFlags_NoCollapse | extra;
   if (out) fl |= ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoDocking;  // the window manager's title bar
+  const bool was_open = open == nullptr || *open;
   bool visible = ImGui::Begin((title + ti.window).c_str(), open, fl);
   ImGui::PopStyleVar(3);
   ImGui::PopStyleColor(2);
+  if (out) {
+    // Closed by the window manager (its close button, a key of the compositor): the panel goes back into the main
+    // window, nothing is lost (ADR 0080); to hide it, the Windows menu or the menu of its tab there.
+    ImGuiViewport* vp = ImGui::GetWindowViewport();
+    if (was_open && vp != ImGui::GetMainViewport() && vp->PlatformRequestClose) {
+      if (open != nullptr) *open = true;
+      set_tile_mode(t, TileMode::Docked);
+    }
+    if (visible) tile_out_header(t, title);
+  }
   if (ImGui::IsWindowDocked()) {
     ImGuiID id = ImGui::GetWindowDockID();
     if (in_dockspace(ImGui::DockBuilderGetNode(id))) last_dock_[i] = id;
@@ -391,7 +408,7 @@ bool Ui::begin_tile(Tile t, const std::string& title, bool* open, ImU32 bg, ImVe
     if (wake_) wake_();
   }
   // Right click on the tab or the title bar: where the tile goes.
-  if (ImGui::BeginPopupContextItem("##tile_menu")) {
+  if (!out && ImGui::BeginPopupContextItem("##tile_menu")) {
     tile_menu_items(t);
     if (t >= Tile::Tickets && t <= Tile::Terminal) {  // a tab of the bottom panel; as an icon it has no cross
       ImGui::Separator();
@@ -411,6 +428,49 @@ void Ui::tile_menu_items(Tile t) {
   if (ImGui::MenuItem(with_icon(Icon::PopOut, tr("Separate window")).c_str(), nullptr, mode == TileMode::Window, viewports::enabled())) {
     set_tile_mode(t, TileMode::Window);
   }
+}
+
+void Ui::tile_out_header(Tile t, const std::string& title) {
+  const float em = ImGui::GetFontSize();
+  const float fh = ImGui::GetFrameHeight();
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const float right = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
+  // The button says what it does; in a narrow window its icon alone, the words in its tooltip.
+  const char* back = tr("Back into the main window");
+  const bool words = right - p.x >= ui::icon_button_width(Icon::Dock, back) + em * 6;
+  const float bw = words ? ui::icon_button_width(Icon::Dock, back) : ui::icon_button_width(Icon::Dock, nullptr);
+  const float room = std::max(1.0f, right - bw - em * 0.5f - p.x);
+  ImGui::InvisibleButton("##out_title", ImVec2(room, fh));
+  if (ImGui::BeginPopupContextItem("##out_menu")) {
+    tile_menu_items(t);
+    if (t >= Tile::Tickets && t <= Tile::Terminal) {
+      ImGui::Separator();
+      if (ImGui::MenuItem(with_icon(Icon::Close, tr("Hide")).c_str())) set_tab_visible(info(t).key, false);
+    }
+    ImGui::EndPopup();
+  }
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", tr("Right click: where this panel stands"));
+  // The icon of the name in the font that has it, the words in the font of titles.
+  std::string name = title;
+  float x = p.x;
+  const auto lead = static_cast<unsigned char>(name.empty() ? 0 : name[0]);
+  if (const auto space = name.find(' '); (lead == 0xEE || lead == 0xEF) && space != std::string::npos && space <= 4) {
+    const std::string glyph = name.substr(0, space);
+    ImGui::GetWindowDrawList()->AddText(ImVec2(x, p.y + (fh - em) * 0.5f), ImGui::GetColorU32(theme::col(theme::kTextMuted)), glyph.c_str());
+    x += ImGui::CalcTextSize(glyph.c_str()).x + em * 0.45f;
+    name = name.substr(space + 1);
+  }
+  ImGui::GetWindowDrawList()->AddText(theme::title_font(), em, ImVec2(x, p.y + (fh - em) * 0.5f), ImGui::GetColorU32(theme::col(theme::kText)),
+                                      ui::ellipsize(name, std::max(1.0f, room - (x - p.x))).c_str());
+  ImGui::SetCursorScreenPos(ImVec2(right - bw, p.y));
+  if (ui::icon_button("##dock_back", Icon::Dock, tr("Put this panel back into the main window of Karkas"), false, words ? back : nullptr)) {
+    set_tile_mode(t, TileMode::Docked);
+  }
+  // A line under the row, across the window.
+  const ImVec2 wp = ImGui::GetWindowPos();
+  const float y = std::max(ImGui::GetItemRectMax().y, p.y + fh) + 4;
+  ImGui::GetWindowDrawList()->AddLine(ImVec2(wp.x, y), ImVec2(wp.x + ImGui::GetWindowWidth(), y), ImGui::GetColorU32(theme::col(theme::kBorder)));
+  ImGui::SetCursorScreenPos(ImVec2(p.x, y + 6));
 }
 
 bool Ui::tile_alone() const {

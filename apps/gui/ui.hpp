@@ -159,6 +159,9 @@ class Ui {
   // the cross (true when pressed). Beside others or floating the tab or the title bar does that.
   [[nodiscard]] bool tile_alone() const;
   bool tile_header(Tile t, const char* title);
+  // The first row of a tile that is a window of the desktop (ADR 0080): its name, a right click lists the places, and
+  // the button that brings it back into the main window. A tiling compositor draws no title bar of its own.
+  void tile_out_header(Tile t, const std::string& title);
   bool begin_editor_window();
   void order_windows();  // the schema at the back, the dockspace over it, floating windows on top
   void fit_view();       // fit the blocks into the part of the schema that no panel covers

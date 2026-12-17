@@ -156,6 +156,11 @@ Settings → Who works where: a block beats its level, a level beats the role. T
 Drag a panel by its title to any edge or onto another panel. The menu Windows shows and hides them. A panel lies
 over the others only when you choose that in the menu of its title; otherwise it goes back to its place.
 
+"Separate window" in that menu makes the panel a window of the desktop. Its first row has the button "Back into the
+main window" (in a narrow window its icon alone), and a right click on the row lists the places. Closing that window
+with the window manager also brings the panel back, nothing is lost. On Wayland its menus and tooltips stay inside it,
+also on a tiling compositor (Hyprland, sway).
+
 Sizes: drag a border, or the point where two borders meet to move both. A window is pulled by its sides and corners.
 Dialogs open in the middle of the window, never larger than it, and can be resized; a preview of a change has Back,
 which opens its form again as you filled it.
