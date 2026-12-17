@@ -524,6 +524,8 @@ class Ui {
   bool show_settings_ = false;  // the settings window
   SettingsPage settings_page_ = SettingsPage::Look;
   core::Config cfg_;  // karkas.toml of the project (models, levels, blocks, roles)
+  // "This ticket was worked on by another AI (was); the agents now go to ..." (ADR 0081).
+  [[nodiscard]] std::string other_ai_text(const std::string& was) const;
   std::string cfg_error_;
   std::string api_edit_;  // API being edited ("" none, "+" new)
   char api_name_[32] = {};

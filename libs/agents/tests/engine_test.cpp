@@ -281,6 +281,36 @@ TEST_CASE("engine: needs_contract_change with no proposal goes up to the orchest
   CHECK(core::contains(test::ScriptedModel::request_text(rig.model.calls.back().req), "changed since the last result"));
 }
 
+TEST_CASE("engine: a ticket that stopped on a human runs again once the AI is another one (ADR 0081)") {
+  Rig rig;
+  rig.model.tool("dispatch", dispatch("stream", "M", "x"));
+  rig.model.tool("dispatch", dispatch("stream.ring", "M", "y"));
+  rig.model.tool("report", {{"status", "needs_contract_change"}, {"cause", "the card is right but api/ is stale"},
+                            {"fix", "Add void reset(); to api/ring.hpp"}, {"api", "change_requested"}});
+  rig.model.tool("dispatch", dispatch("stream.ring", "S", "implement reset"));
+  rig.model.tool("escalate", {{"note", "api/ring.hpp lacks reset(); add it and approve the api"}});
+  REQUIRE(rig.engine->debug("crackle", {}));
+  REQUIRE(core::contains(rig.ticket_text("T-0001"), "status  escalated"));
+  // The same AI: refused, nothing changed.
+  auto same = rig.engine->run_ticket("T-0001");
+  REQUIRE_FALSE(same);
+  CHECK(core::contains(same.error().message, "nothing changed since"));
+  // The human connects another AI: the orchestrator's model is another one now, the ticket may run with it.
+  auto cfg = test::test_config();
+  cfg.roles["orchestrator"] = "medium";
+  agents::EngineOptions o;
+  o.providers = rig.model.factory();
+  o.tests = &rig.tests;
+  auto other = agents::Engine::create(rig.p.path(), cfg, o);
+  REQUIRE(other);
+  const auto calls = rig.model.calls.size();
+  rig.model.tool("close", {{"verdict", "done"}, {"note", "the other AI looked again"}});
+  auto after = (*other)->run_ticket("T-0001");
+  REQUIRE_MESSAGE(after, (after ? "" : after.error().str()));
+  CHECK(rig.model.calls.size() == calls + 1);
+  CHECK(rig.model.calls.back().tier == "medium");
+}
+
 TEST_CASE("engine: models pinned per level and per block override the roles (ADR 0011)") {
   auto cfg = test::test_config();
   cfg.levels = {{0, "medium"}, {2, "strong"}};

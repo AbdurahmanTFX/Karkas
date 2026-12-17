@@ -1,6 +1,11 @@
 // English → Russian, added with ADR 0032 and later (tiles, editing in place, chat scope,
 // prototype). One {"en", "ru"}, per line.
 {"Dock as a tile", "Закрепить плиткой"},
+{"This ticket was worked on by another AI ({}); the agents now go to {}.", "Этот тикет вёл другой ИИ ({}); сейчас агенты работают через {}."},
+{"Continue with the new AI", "Продолжить с новым ИИ"},
+{"The agents take the ticket up again on the AI connected now", "Агенты снова берутся за тикет на ИИ, подключённом сейчас"},
+{"Run the ticket again although nothing changed since its last run", "Запустить тикет снова, хотя с прошлого запуска ничего не изменилось"},
+{"Run anyway", "Запустить всё равно"},
 {"Back into the main window", "Вернуть в окно Karkas"},
 {"Put this panel back into the main window of Karkas", "Вернуть эту панель в главное окно Karkas"},
 {"Right click: where this panel stands", "Правый клик: где стоит эта панель"},

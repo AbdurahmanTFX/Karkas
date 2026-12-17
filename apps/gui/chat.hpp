@@ -21,6 +21,10 @@
 #include <thread>
 #include <vector>
 
+namespace kk::core {
+struct Config;
+}  // namespace kk::core
+
 namespace kk::llm {
 struct DiscoverOptions;
 }  // namespace kk::llm
@@ -88,6 +92,12 @@ std::vector<std::string> chat_command(ChatMode mode, const std::string& text, st
                                       bool notes = false);
 // "T-0004" from "created T-0004" / "@ticket T-0004 ..."; "" when the line names none.
 std::string ticket_in(const std::string& line);
+// The model of the last agent that worked on a ticket (`model=` of its trail, as its text is shown); "" = none ran.
+std::string last_ticket_model(const std::string& ticket_text);
+// The models the agents go to now ([roles] or [mcp.roles], [levels], [blocks] of the mode), sorted, without "auto".
+std::vector<std::string> current_models(const core::Config& cfg);
+// True when `model` (last_ticket_model) is no model the agents may go to now: the AI was changed since (ADR 0081).
+bool ai_changed(const std::string& model, const core::Config& cfg);
 // Change ids (C-NNNN) named in a text, in order, without repeats.
 std::vector<std::string> changes_in(const std::string& text);
 // The karkas CLI next to karkas-gui (build tree or install), else "karkas" from PATH.

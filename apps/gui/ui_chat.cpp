@@ -414,6 +414,13 @@ void Ui::chat_answer(const Model* m, std::size_t i, float col, bool last) {
     ImGui::PopTextWrapPos();
     ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + h));
     ImGui::Dummy(ImVec2(1, 1));
+    // A ticket the engine would not run again because nothing changed since (ADR 0020): the human may still want it.
+    if (error && last && !chat_->busy() && !e.ticket.empty() && core::contains(e.text, "nothing changed since")) {
+      ImGui::Dummy(ImVec2(1, fs * 0.2f));
+      if (ui::icon_button("force", Icon::Play, tr("Run the ticket again although nothing changed since its last run"), false, tr("Run anyway"))) {
+        (void)chat_->send(ChatMode::Task, "/ticket run " + e.ticket + " --force");
+      }
+    }
     return;
   }
   const auto& s = chat_shown_[i];
@@ -492,12 +499,33 @@ void Ui::chat_answer(const Model* m, std::size_t i, float col, bool last) {
       }
     }
     if (!status.empty() && status != "closed") {
-      place(ui::icon_button_width(Icon::Play, tr("Continue")));
-      if (ui::icon_button("cont", Icon::Play, nullptr, false, tr("Continue"))) (void)chat_->send(ChatMode::Task, "/ticket run " + ticket);
+      // Its last agent ran on an AI the agents no longer go to (ADR 0081): said, and the button says what it does.
+      const std::string was = last_ticket_model(e.text);
+      const bool other_ai = ai_changed(was, cfg_);
+      if (other_ai) {
+        ImGui::PushStyleColor(ImGuiCol_Text, theme::col(theme::kOrange));
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + col);
+        ImGui::TextWrapped("%s %s", icon(Icon::Info), other_ai_text(was).c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::PopStyleColor();
+        any = false;
+      }
+      const char* label = other_ai ? tr("Continue with the new AI") : tr("Continue");
+      place(ui::icon_button_width(Icon::Play, label));
+      if (ui::icon_button("cont", Icon::Play, other_ai ? tr("The agents take the ticket up again on the AI connected now") : nullptr, false,
+                          label)) {
+        (void)chat_->send(ChatMode::Task, "/ticket run " + ticket);
+      }
     }
   }
   place(ui::icon_button_width(Icon::Copy, ""));
   ui::copy_button("rcopy", e.text);
+}
+
+std::string Ui::other_ai_text(const std::string& was) const {
+  const auto now = current_models(cfg_);
+  return fmt::format(fmt::runtime(tr("This ticket was worked on by another AI ({}); the agents now go to {}.")), was,
+                     now.empty() ? std::string("auto") : core::join(now, ", "));
 }
 
 // --- the box a message is written in --------------------------------------------------------------

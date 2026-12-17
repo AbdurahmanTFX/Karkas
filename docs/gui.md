@@ -100,6 +100,10 @@ may correct it by hand. A ticket an agent works on cannot be saved: stop the age
 Tickets that share no block can run at the same time. Stop ends an agent after its current step and leaves
 the ticket open.
 
+A ticket that stopped on something only you resolve is not run again while nothing changed: its cards, api/,
+approvals and the AI the agents run on. When you connected another AI since, the ticket says so and has "Continue
+with the new AI". When nothing changed and you want another try anyway, the refusal in the chat has "Run anyway".
+
 Clearing a list changes only the view. Tickets, journals and test results stay on disk, Restore shows them again.
 
 ## Run

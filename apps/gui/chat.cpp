@@ -188,6 +188,40 @@ std::string ticket_in(const std::string& line) {
   return std::regex_search(line, m, re) ? m[1].str() : "";
 }
 
+std::string last_ticket_model(const std::string& ticket_text) {
+  static const std::regex re(R"((?:^|\s)model=([A-Za-z0-9_.:-]+))");
+  std::string out;
+  for (const auto& line : core::split(ticket_text, '\n')) {
+    if (line.empty() || line[0] != 'L') continue;  // the agents' lines of the trail: "L1 worker at=x model=y ..."
+    std::smatch m;
+    if (std::regex_search(line, m, re)) out = m[1].str();
+  }
+  return out;
+}
+
+std::vector<std::string> current_models(const core::Config& cfg) {
+  std::set<std::string> out;
+  auto add = [&out](const std::string& tier) {
+    if (!tier.empty() && tier != "auto") out.insert(tier);
+  };
+  for (const auto& [role, tier] : cfg.roles) add(tier);
+  for (const auto& [level, tier] : cfg.levels) add(tier);
+  for (const auto& [block, tier] : cfg.block_tiers) add(tier);
+  return {out.begin(), out.end()};
+}
+
+bool ai_changed(const std::string& model, const core::Config& cfg) {
+  if (model.empty()) return false;
+  const auto it = cfg.models.find(model);
+  if (!cfg.models.empty() && it == cfg.models.end()) return true;  // gone from karkas.toml
+  const auto now = current_models(cfg);
+  if (std::find(now.begin(), now.end(), model) != now.end()) return false;
+  // A role in "auto" goes to the models of the mode by the size of the task: the ticket's is one of them if it is
+  // of the mode (an MCP client in mode mcp, an API in mode api).
+  const bool any_auto = std::any_of(cfg.roles.begin(), cfg.roles.end(), [](const auto& r) { return r.second.empty() || r.second == "auto"; });
+  return !(any_auto && it != cfg.models.end() && it->second.is_mcp() == cfg.mcp());
+}
+
 std::vector<std::string> changes_in(const std::string& text) {
   static const std::regex re(R"((?:^|[^A-Za-z0-9_-])(C-[0-9]{4,})\b)");
   std::vector<std::string> out;

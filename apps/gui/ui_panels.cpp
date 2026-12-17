@@ -414,6 +414,16 @@ void Ui::bottom_tickets(const Model& m) {
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextUnformatted(cur->title.c_str());
     ImGui::PopTextWrapPos();
+    // Its last agent ran on an AI the agents no longer go to (ADR 0081): said, with the way on.
+    if (const std::string was = last_ticket_model(m.ticket_text); cur->status != "closed" && chat_ && !editing && ai_changed(was, cfg_)) {
+      ImGui::PushTextWrapPos(0.0f);
+      ImGui::TextColored(theme::col(theme::kOrange), "%s %s", icon(Icon::Info), other_ai_text(was).c_str());
+      ImGui::PopTextWrapPos();
+      if (ui::primary_button(with_icon(Icon::Play, tr("Continue with the new AI")))) {
+        show_chat_ = true;
+        chat_->send(ChatMode::Task, "/ticket run " + cur->id);
+      }
+    }
     ImGui::Separator();
     if (editing) {
       ticket_editor(m, cur->id);

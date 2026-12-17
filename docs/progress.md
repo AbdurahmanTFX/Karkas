@@ -1267,3 +1267,10 @@
   space, apart from each other, also when restored at the start.
 - Checked headless (virtual positions on X11): popups stay in their window, the button and the close dock back.
   Script commands for it: `win N`, `wclose N`, `wsize N W H`, `press`/`release`, `windows`.
+
+## ADR 0081 — another AI may run a ticket that stopped on a human (2026-12-18)
+
+- Found on the platformer: after switching the agents from opencode to Antigravity, Continue on its tickets was
+  refused with "nothing changed since". The AI of the agents is now part of what "changed" means.
+- The ticket card and the chat say when a ticket was worked on by another AI and offer "Continue with the new AI";
+  a refusal in the chat offers "Run anyway" (`--force`).
