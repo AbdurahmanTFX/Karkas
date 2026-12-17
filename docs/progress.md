@@ -1240,3 +1240,18 @@
   checked as before: Linux needs libcurl, libsqlite3 and glibc 2.38+ (the GUI also libGLX and libOpenGL), C++ runtime
   static; `karkas check` and `hsgm` of the packaged CLI on a wavkit copy; Windows `--version` and `hsgm` under wine.
 - Pre-release v0.3.0-beta.1 on GitHub ("early alpha"); v0.2.1 stays the latest release.
+
+## ADR 0079 — a project in `lang auto` settles on the language of its code (2026-12-18)
+
+- Found on a platformer made with `lang auto`: the project stayed in `auto`, so every build of the agents was "build
+  ok" with nothing compiled, no test ran, and Run asked CMake to build a folder without CMakeLists.txt. Ten blocks
+  were marked implemented without their C++ ever being compiled.
+- Now the first build after the first code settles it (`code::settle_auto_lang`, before every build of
+  `TestService`): the languages of the blocks' code become `lang` with what `karkas init` gives that language (C++:
+  build, std, test doctest and the rules); Rust, Go, Python and JavaScript get their usual commands where none is
+  set. Run then builds the generated program (`build/<project>`) and runs it.
+- Run of a project without C++ and without a build command builds nothing (it was a CMake error). The one program
+  of a project's own build becomes its `run_command` (`agents::adopt_sole_program`).
+- Checked: the green triangle on a new `lang auto` project with C++ code builds `build/hello` and runs it; on a copy of
+  the platformer the build now shows the compiler's errors. Tests 694, all pass. Noted: T-0006 (check is silent about
+  a C++ leaf with code and no api/).

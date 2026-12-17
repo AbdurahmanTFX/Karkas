@@ -263,39 +263,36 @@ std::vector<std::string> parse_lang_arg(std::string_view lang) {
   return out;
 }
 
+// The commands of karkas.toml for a project whose first language is `primary` (MLANG-01/02): the ones set,
+// and the hints left in comments. C++ has none: Karkas generates its build.
+struct LangCommands {
+  std::string build, run, test;     // set
+  std::string build_hint, run_hint;  // in comments when not set
+};
+
+LangCommands lang_commands(const std::string& primary) {
+  if (primary == "python") return {.test = "pytest", .run_hint = "python3 main.py"};
+  if (primary == "javascript" || primary == "typescript" || primary == "html" || primary == "css") {
+    return {.test = "node --test", .build_hint = "npm run build", .run_hint = "node index.js"};
+  }
+  if (primary == "rust") return {.build = "cargo build", .run = "cargo run", .test = "cargo test"};
+  if (primary == "go") return {.build = "go build ./...", .run = "go run .", .test = "go test ./..."};
+  return {};
+}
+
 // Rewrites the [project] and [test] templates of karkas.toml for non-C++ stacks (MLANG-01/02).
 std::string customize_toml(std::string toml, const std::vector<std::string>& langs, bool cpp) {
   if (cpp) return toml;
   const std::string lang_str = langs.empty() ? "auto" : core::join(langs, " ");
   const std::string primary = langs.empty() ? "auto" : langs.front();
   std::string proj = fmt::format("[project]\nlang = \"{}\"\n", lang_str);
-  std::string test_block;
-  if (primary == "auto") {
-    proj += "# Chosen by the architect/orchestrator on L0 design, or set explicitly.\n"
-            "# build_command = \"\"\n"
-            "# run_command   = \"\"\n";
-    test_block = "# [test]\n# command = \"\"\n";
-  } else if (primary == "python") {
-    proj += "# build_command = \"\"\n"
-            "# run_command   = \"python3 main.py\"\n";
-    test_block = "[test]\ncommand = \"pytest\"\n";
-  } else if (primary == "javascript" || primary == "typescript" || primary == "html" || primary == "css") {
-    proj += "# build_command = \"npm run build\"\n"
-            "# run_command   = \"node index.js\"\n";
-    test_block = "[test]\ncommand = \"node --test\"\n";
-  } else if (primary == "rust") {
-    proj += "build_command = \"cargo build\"\n"
-            "run_command   = \"cargo run\"\n";
-    test_block = "[test]\ncommand = \"cargo test\"\n";
-  } else if (primary == "go") {
-    proj += "build_command = \"go build ./...\"\n"
-            "run_command   = \"go run .\"\n";
-    test_block = "[test]\ncommand = \"go test ./...\"\n";
-  } else {
-    proj += "# build_command = \"\"\n"
-            "# run_command   = \"\"\n";
-    test_block = "# [test]\n# command = \"\"\n";
-  }
+  if (primary == "auto") proj += "# Settled by the code the blocks hold at their first build (ADR 0079), or set here.\n";
+  const auto c = lang_commands(primary);
+  auto line = [](std::string_view key, const std::string& set, const std::string& hint) {
+    return set.empty() ? fmt::format("# {:<13} = \"{}\"\n", key, hint) : fmt::format("{:<13} = \"{}\"\n", key, set);
+  };
+  proj += line("build_command", c.build, c.build_hint) + line("run_command", c.run, c.run_hint);
+  const std::string test_block = c.test.empty() ? "# [test]\n# command = \"\"\n" : fmt::format("[test]\ncommand = \"{}\"\n", c.test);
   auto p0 = toml.find("[project]\n");
   auto p1 = toml.find("\n# --- Models");
   if (p1 == std::string::npos) p1 = toml.find("\n[models.strong]");
@@ -303,6 +300,34 @@ std::string customize_toml(std::string toml, const std::vector<std::string>& lan
     toml = toml.substr(0, p0) + proj + "\n" + test_block + toml.substr(p1);
   }
   return toml;
+}
+
+// The C++ standard of the project's own CMakeLists.txt, "20" without one.
+std::string cxx_standard(const fs::path& root) {
+  if (auto cm = core::read_file(root / "CMakeLists.txt")) {
+    std::smatch m;
+    if (std::regex_search(*cm, m, std::regex(R"(CMAKE_CXX_STANDARD\s+(\d+))")) ||
+        std::regex_search(*cm, m, std::regex(R"(cxx_std_(\d+))"))) {
+      return m[1].str();
+    }
+  }
+  return "20";
+}
+
+// The lines of project.ksl for the languages (MLANG-01/02): lang, the build of C++, and with `rules` the rules
+// of a new project. No languages (or "auto") is `lang auto`, which the code of the blocks settles (ADR 0079).
+std::string lang_lines(const std::vector<std::string>& langs, const std::string& cxx, bool rules) {
+  const bool is_auto = langs.empty() || (langs.size() == 1 && langs.front() == "auto");
+  const bool cpp = !is_auto && std::find(langs.begin(), langs.end(), "cpp") != langs.end();
+  std::string out = core::format_line("lang", is_auto ? std::string("auto") : core::join(langs, " ")) + "\n";
+  if (cpp) out += fmt::format("build   cmake-ninja\nstd     c++{}\ntest    doctest\n", cxx);
+  if (rules && cpp) {
+    out += "rule    blocks talk only through api/ headers\n"
+           "rule    no exceptions across block boundaries, use Result<T>\n";
+  } else if (rules && !is_auto) {
+    out += "rule    blocks talk only through their exported interface\n";
+  }
+  return out;
 }
 
 bool claude_cli_present() {
@@ -353,30 +378,15 @@ kk::Result<InitResult> init_project(const fs::path& root_in, std::string_view id
     out.imported.insert(out.imported.end(), imported->notes.begin(), imported->notes.end());
     return out;
   }
-  std::string cxx = "20";
-  if (auto cm = core::read_file(root / "CMakeLists.txt")) {
-    std::smatch m;
-    if (std::regex_search(*cm, m, std::regex(R"(CMAKE_CXX_STANDARD\s+(\d+))")) ||
-        std::regex_search(*cm, m, std::regex(R"(cxx_std_(\d+))"))) {
-      cxx = m[1].str();
-    }
-  }
   std::string project = fmt::format("@project {}\n", out.name);
   if (!idea.empty()) project += core::format_line("idea", core::format_free_text(idea)) + "\n";
   // Explicit --lang or detected languages; on an empty folder without --lang, `lang auto` lets the
-  // architect/orchestrator choose the best stack for the idea (MLANG-01, MLANG-02).
+  // architect/orchestrator choose the best stack for the idea (MLANG-01, MLANG-02); the code its blocks
+  // hold settles it (ADR 0079).
   const bool is_auto = langs.empty() || (langs.size() == 1 && langs.front() == "auto");
   const bool cpp = !is_auto && std::find(langs.begin(), langs.end(), "cpp") != langs.end();
-  project += core::format_line("lang", is_auto ? std::string("auto") : core::join(langs, " ")) + "\n";
-  if (cpp) project += fmt::format("build   cmake-ninja\nstd     c++{}\ntest    doctest\n", cxx);
-  if (!out.existing_code) {
-    if (cpp) {
-      project += "rule    blocks talk only through api/ headers\n"
-                 "rule    no exceptions across block boundaries, use Result<T>\n";
-    } else if (!is_auto) {
-      project += "rule    blocks talk only through their exported interface\n";
-    }
-  }
+  // An existing project: keep its C++ standard and do not invent rules for its code.
+  project += lang_lines(langs, cxx_standard(root), !out.existing_code);
   auto write = [&](const fs::path& p, std::string_view text) -> kk::VoidResult {
     if (p.empty() || fs::exists(p, ec)) return {};
     if (auto r = core::write_file(p, text); !r) return r;
@@ -414,6 +424,70 @@ kk::Result<InitResult> init_project(const fs::path& root_in, std::string_view id
   fs::create_directories(root / "blocks", ec);
   fs::create_directories(root / "tests" / "integration", ec);
   if (auto r = index::ensure_karkas_dir(root); !r) return std::unexpected(r.error());
+  return out;
+}
+
+kk::Result<SettledLang> settle_auto_lang(const fs::path& root_in) {
+  const fs::path root = core::normalize(root_in);
+  SettledLang out;
+  const auto card_path = root / "project.ksl";
+  auto text = core::read_file(card_path);
+  if (!text) return out;  // no project here
+  // The line `lang auto`, and the keys the card already has.
+  std::size_t lang_begin = std::string::npos, lang_end = 0;
+  std::set<std::string> keys;
+  for (std::size_t pos = 0; pos < text->size();) {
+    auto end = text->find('\n', pos);
+    if (end == std::string::npos) end = text->size();
+    auto line = core::trim(std::string_view(*text).substr(pos, end - pos));
+    auto sp = line.find_first_of(" \t");
+    std::string key(line.substr(0, sp));
+    keys.insert(key);
+    if (key == "lang" && sp != std::string_view::npos && core::to_lower(core::trim(line.substr(sp))) == "auto") {
+      lang_begin = pos;
+      lang_end = std::min(end + 1, text->size());
+    }
+    pos = end + 1;
+  }
+  if (lang_begin == std::string::npos) return out;
+  auto schema = core::load_schema(root);
+  const std::string blocks = schema ? schema->project.dirs.blocks : std::string("blocks");
+  const auto langs = code_languages(root / blocks);
+  if (langs.empty()) return out;  // no code yet: the architect has not chosen
+
+  // The lines a new project of these languages gets; a key the card already has stays as it is.
+  std::string lines;
+  for (const auto& l : core::split(lang_lines(langs, cxx_standard(root), !keys.contains("rule")), '\n')) {
+    auto key = l.substr(0, l.find_first_of(" \t"));
+    if (key != "lang" && key != "rule" && keys.contains(key)) continue;
+    lines += l + "\n";
+  }
+  const std::string old_text = *text;
+  std::string card = old_text.substr(0, lang_begin) + lines + old_text.substr(lang_end);
+  if (auto w = core::write_file(card_path, card); !w) return std::unexpected(w.error());
+  if (auto check = core::load_schema(root); !check) {
+    (void)core::write_file(card_path, old_text);
+    return std::unexpected(check.error());
+  }
+  const std::string lang_str = core::join(langs, " ");
+  if (auto w = core::write_config_value(root, "project", "lang", lang_str); !w) return std::unexpected(w.error());
+  out.langs = langs;
+  if (std::find(langs.begin(), langs.end(), "cpp") != langs.end()) return out;  // Karkas generates the build
+
+  // Another language: its usual commands where none is set.
+  auto cfg = core::load_config(root);
+  if (!cfg) return std::unexpected(cfg.error());
+  const auto c = lang_commands(langs.front());
+  auto set_missing = [&](std::string_view section, std::string_view key, const std::string& value, const std::string& now,
+                 std::string& written) -> kk::VoidResult {
+    if (value.empty() || !now.empty()) return {};
+    if (auto w = core::write_config_value(root, section, key, value); !w) return w;
+    written = value;
+    return {};
+  };
+  if (auto w = set_missing("project", "build_command", c.build, cfg->build_command, out.build_command); !w) return std::unexpected(w.error());
+  if (auto w = set_missing("project", "run_command", c.run, cfg->run_command, out.run_command); !w) return std::unexpected(w.error());
+  if (auto w = set_missing("test", "command", c.test, cfg->test_command, out.test_command); !w) return std::unexpected(w.error());
   return out;
 }
 

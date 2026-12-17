@@ -133,6 +133,19 @@ AutoRegister reg([](CLI::App& cli, App& app) {
         die(b->timed_out ? "build timed out" : "build failed");
       }
       progress(fmt::format("built in {:.1f} s", static_cast<double>(b->duration.count()) / 1000.0));
+      // The build may have settled a project in lang auto (ADR 0079): its card and commands are read again.
+      if (auto c = core::load_config(root)) *cfg = std::move(*c);
+      if (auto s = core::load_schema(root)) *schema = std::move(*s);
+      target = agents::run_target(*schema, *cfg, args);
+    }
+    if (!target.ok()) {
+      // The one program of the project's own build is its program (ADR 0079).
+      auto adopted = agents::adopt_sole_program(*schema, *cfg);
+      if (!adopted) die(adopted.error().str());
+      if (!adopted->empty()) {
+        progress(fmt::format("the program: {} (written to karkas.toml as [project] run_command)", *adopted));
+        target = agents::run_target(*schema, *cfg, args);
+      }
     }
     if (!target.ok()) {
       std::cerr << "karkas: " << agents::run_target_help(target, agents::program_candidates(root, *cfg));

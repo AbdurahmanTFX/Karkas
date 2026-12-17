@@ -105,7 +105,9 @@ Clearing a list changes only the view. Tickets, journals and test results stay o
 ## Run
 
 The green triangle builds and runs, the Run menu can also run without building. Karkas runs the program of the entry block.
-For a project with its own build, name the command in `karkas.toml`:
+A project made with `lang auto` takes the language of its code at its first build (C++ is then built by the CMake
+Karkas generates). When a project's own build makes exactly one program, that program is written to `karkas.toml`
+as `run_command` and runs. Otherwise name the command in `karkas.toml`:
 
 ```
 [project]

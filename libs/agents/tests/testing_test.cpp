@@ -2,7 +2,10 @@
 
 #include <fmt/format.h>
 
+#include "kk/agents/run.hpp"
 #include "kk/agents/testing.hpp"
+#include "kk/core/platform.hpp"
+#include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 #include "kk/templates.hpp"
 #include "kk/test/support.hpp"
@@ -216,4 +219,45 @@ TEST_CASE("testing: doctest for target builds is the build tree's when it is the
   CHECK(test::read(d / ".karkas/cache/doctest/doctest.h") == *embedded);
   // Nowhere to write it: nothing is passed, the generated CMake looks for doctest itself.
   CHECK(agents::TestService::doctest_include("", {}).empty());
+}
+
+TEST_CASE("testing: a project in lang auto with C++ code is built for real and its program runs (ADR 0079)") {
+  test::TempDir d{"auto_cpp"};
+  test::write(d / "project.ksl", "@project game\nidea a small game\nlang    auto\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose runs the game\nkind entry\nthread main\n");
+  test::write(d / "blocks/app/impl/main.cpp", "int main() { return missing_function(); }\n");
+  core::Config cfg;
+  {
+    // Before ADR 0079 this was "build ok" with nothing compiled.
+    agents::TestService svc(d.path(), cfg);
+    auto r = svc.build_and_test({"app"});
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+    CHECK_FALSE(r->build_ok);
+    CHECK_MESSAGE(core::contains(r->text, "missing_function"), r->text);
+  }
+  CHECK(core::contains(test::read(d / "project.ksl"), "lang    cpp\n"));
+
+  test::write(d / "blocks/app/impl/main.cpp", "int main() { return 0; }\n");
+  agents::TestService svc(d.path(), cfg);
+  auto b = svc.build_program([](std::string_view) {});
+  REQUIRE_MESSAGE(b, (b ? "" : b.error().message));
+  CHECK_MESSAGE(b->ok, b->log);
+  auto schema = core::load_schema(d.path());
+  REQUIRE(schema);
+  auto t = agents::run_target(*schema, cfg);
+  CHECK_MESSAGE(t.ok(), t.error);
+  CHECK(core::is_executable(d.path() / t.generated));
+}
+
+TEST_CASE("testing: build and run of a project without C++ and without a build command builds nothing (ADR 0079)") {
+  test::TempDir d{"no_build"};
+  test::write(d / "project.ksl", "@project tool\nlang    python\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose runs the tool\nkind entry\nthread main\n");
+  test::write(d / "blocks/app/impl/main.py", "print('hi')\n");
+  core::Config cfg;
+  agents::TestService svc(d.path(), cfg);
+  auto b = svc.build_program([](std::string_view) {});
+  REQUIRE_MESSAGE(b, (b ? "" : b.error().message));
+  CHECK_MESSAGE(b->ok, b->summary);
+  CHECK_FALSE(std::filesystem::exists(d / "CMakeLists.txt"));
 }

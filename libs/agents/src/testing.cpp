@@ -10,8 +10,10 @@
 #include <optional>
 #include <regex>
 #include <set>
+#include <spdlog/spdlog.h>
 
 #include "kk/code/gen.hpp"
+#include "kk/code/init.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
@@ -72,6 +74,21 @@ using FileLock = core::FileLock;
 }  // namespace
 
 TestService::TestService(fs::path root, const core::Config& cfg) : root_(std::move(root)), cfg_(cfg) {}
+
+void TestService::settle_lang() {
+  auto s = code::settle_auto_lang(root_);
+  if (!s) {
+    spdlog::warn("lang auto: {}", s.error().str());
+    return;
+  }
+  if (s->langs.empty()) return;
+  spdlog::info("lang auto settled on the code of the blocks: lang {}", core::join(s->langs, " "));
+  if (s->build_command.empty() && s->run_command.empty() && s->test_command.empty()) return;
+  settled_ = cfg_;
+  if (settled_->build_command.empty()) settled_->build_command = s->build_command;
+  if (settled_->run_command.empty()) settled_->run_command = s->run_command;
+  if (settled_->test_command.empty()) settled_->test_command = s->test_command;
+}
 
 std::string TestService::doctest_include(const fs::path& project_root) {
 #ifdef KK_DOCTEST_INCLUDE_DIR
@@ -260,7 +277,7 @@ kk::Result<TestRun> TestService::compile_check(const std::vector<std::string>& f
     runner::RunOptions ro;
     ro.argv = syntax_only(it->second.argv);
     ro.cwd = it->second.dir;
-    ro.timeout = std::chrono::seconds(cfg_.build_timeout_s);
+    ro.timeout = std::chrono::seconds(cfg().build_timeout_s);
     auto r = runner::run(ro);
     if (!r) return std::unexpected(r.error());
     log += r->output;
@@ -290,20 +307,23 @@ kk::Result<runner::BuildResult> TestService::build_program(const runner::OutputS
     mu.lock();
   }
   FileLock lock(root_ / ".karkas" / "build.lock", on_wait);
+  settle_lang();
   // A human waits for this build and can stop it: the agents' build timeout is no limit for it.
-  auto timeout = std::chrono::seconds(std::max(cfg_.build_timeout_s, 3600));
-  if (!cfg_.build_command.empty()) return runner::build_command(cfg_.build_command, root_, timeout, on_output);
+  auto timeout = std::chrono::seconds(std::max(cfg().build_timeout_s, 3600));
+  if (!cfg().build_command.empty()) return runner::build_command(cfg().build_command, root_, timeout, on_output);
   if (!code::has_own_cmake(root_)) {
     auto schema = core::load_schema(root_);
     if (!schema) return std::unexpected(schema.error());
+    // Without C++ and without a build command there is nothing to build: the program is run_command.
+    if (!core::project_has_cpp(schema->project)) return runner::BuildResult{true, false, "", "", "nothing to build", {}};
     if (auto g = code::write_cmake(*schema); !g) return std::unexpected(g.error());
   }
   runner::BuildOptions bo;
   bo.source = root_;
-  bo.build_dir = root_ / cfg_.build_dir;
+  bo.build_dir = root_ / cfg().build_dir;
   bo.doctest_include = doctest_include(root_);
   bo.timeout = timeout;
-  for (const auto& a : core::split(cfg_.cmake_args, ' ')) {
+  for (const auto& a : core::split(cfg().cmake_args, ' ')) {
     if (!core::trim(a).empty()) bo.cmake_args.emplace_back(core::trim(a));
   }
   bo.on_output = on_output;
@@ -313,6 +333,7 @@ kk::Result<runner::BuildResult> TestService::build_program(const runner::OutputS
 kk::Result<TestRun> TestService::build_and_test(const std::vector<std::string>& blocks, bool build_only) {
   std::lock_guard lk(g_build_mu);
   FileLock lock(root_ / ".karkas" / "build.lock");
+  settle_lang();
   TestRun out;
   auto schema = core::load_schema(root_);
   if (!schema) return std::unexpected(schema.error());
@@ -322,23 +343,23 @@ kk::Result<TestRun> TestService::build_and_test(const std::vector<std::string>& 
   const bool cpp = std::any_of(langs.begin(), langs.end(), [](const core::Language* l) { return l->id == "cpp"; });
   const bool own = code::has_own_cmake(root_) || !cpp;
   // Without a build command such a project has no build step (a script language): its tests still run.
-  const bool nothing_to_build = !cpp && !code::has_own_cmake(root_) && cfg_.build_command.empty() && cfg_.verify_command.empty();
+  const bool nothing_to_build = !cpp && !code::has_own_cmake(root_) && cfg().build_command.empty() && cfg().verify_command.empty();
   if (!own) {
     if (auto g = code::write_cmake(*schema); !g) return std::unexpected(g.error());
   }
-  auto build_dir = root_ / cfg_.build_dir;
+  auto build_dir = root_ / cfg().build_dir;
   runner::BuildOptions bo;
   bo.source = root_;
   bo.build_dir = build_dir;
   bo.doctest_include = doctest_include(root_);
-  bo.timeout = std::chrono::seconds(cfg_.build_timeout_s);
-  for (const auto& a : core::split(cfg_.cmake_args, ' ')) {
+  bo.timeout = std::chrono::seconds(cfg().build_timeout_s);
+  for (const auto& a : core::split(cfg().cmake_args, ' ')) {
     if (!core::trim(a).empty()) bo.cmake_args.emplace_back(core::trim(a));
   }
   // With its own build command the project builds itself (its presets, its build tree): a configure
   // by Karkas would start a second, full build next to it (ADR 0027). The quicker verify_command, when
   // there is one, checks the agents' work instead of the release build (ADR 0029).
-  const std::string& own_command = cfg_.verify_command.empty() ? cfg_.build_command : cfg_.verify_command;
+  const std::string& own_command = cfg().verify_command.empty() ? cfg().build_command : cfg().verify_command;
   auto b = nothing_to_build                ? kk::Result<runner::BuildResult>(runner::BuildResult{true, false, "", "", "", {}})
            : own && !own_command.empty() ? runner::build_command(own_command, root_, bo.timeout)
                                          : runner::build(bo);
@@ -371,7 +392,7 @@ kk::Result<TestRun> TestService::build_and_test(const std::vector<std::string>& 
     out.text = "build ok\n";
     return out;
   }
-  if (own && !cpp && cfg_.test_command.empty()) {
+  if (own && !cpp && cfg().test_command.empty()) {
     out.ok = true;
     out.text = fmt::format("build ok; no tests: a project in {} runs its tests with [test] command in karkas.toml\n",
                            schema->project.lang.value);
@@ -380,14 +401,14 @@ kk::Result<TestRun> TestService::build_and_test(const std::vector<std::string>& 
   if (own) {
     // The project's own tests run as a whole: [test] command, or ctest.
     runner::RunOptions ro;
-    const std::string what = cfg_.test_command.empty() ? "ctest" : cfg_.test_command;
-    ro.argv = cfg_.test_command.empty()
+    const std::string what = cfg().test_command.empty() ? "ctest" : cfg().test_command;
+    ro.argv = cfg().test_command.empty()
                   ? std::vector<std::string>{"ctest", "--test-dir", build_dir.string(), "--output-on-failure"}
-                  : runner::shell_argv(cfg_.test_command);
+                  : runner::shell_argv(cfg().test_command);
     // In the environment and not in the command: cmd.exe has no export (ADR 0074).
-    if (auto list = ticket_tests(root_, cfg_.test_dir); !cfg_.test_command.empty() && !list.empty()) ro.env["KK_TEST_FILES"] = list;
+    if (auto list = ticket_tests(root_, cfg().test_dir); !cfg().test_command.empty() && !list.empty()) ro.env["KK_TEST_FILES"] = list;
     ro.cwd = root_;
-    ro.timeout = std::chrono::seconds(cfg_.test_timeout_s);
+    ro.timeout = std::chrono::seconds(cfg().test_timeout_s);
     if (probes_) {
       std::error_code ec;
       auto pdir = root_ / ".karkas" / "probes";
@@ -397,7 +418,7 @@ kk::Result<TestRun> TestService::build_and_test(const std::vector<std::string>& 
     }
     auto r = runner::run(ro);
     if (!r) return std::unexpected(r.error());
-    if (cfg_.test_command.empty() && core::contains(r->output, "No tests were found")) {
+    if (cfg().test_command.empty() && core::contains(r->output, "No tests were found")) {
       out.ok = true;
       out.text = "build ok; ctest found no tests: set [test] command in karkas.toml to the command that runs this "
                  "project's tests\n";
@@ -413,7 +434,7 @@ kk::Result<TestRun> TestService::build_and_test(const std::vector<std::string>& 
   to.source = root_;
   to.build_dir = build_dir;
   to.blocks = blocks;
-  to.timeout = std::chrono::seconds(cfg_.test_timeout_s);
+  to.timeout = std::chrono::seconds(cfg().test_timeout_s);
   if (probes_) {
     to.probe_dir = root_ / ".karkas" / "probes";
     to.probe_run = fmt::format("test-{}", core::unix_now());
