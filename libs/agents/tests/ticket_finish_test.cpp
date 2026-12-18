@@ -16,32 +16,15 @@ using json = nlohmann::json;
 
 namespace {
 
-// A small game: app opens the window and reads the input, player moves through physics.
-struct Game {
+// A project with a scripted model and a faked build.
+struct Setup {
   test::TempDir d{"finish"};
   test::ScriptedModel model;
   test::FakeTests tests;
   core::Config cfg = test::test_config();
   std::unique_ptr<agents::Engine> engine;
 
-  Game() {
-    test::write(d / "project.ksl", "@project game\nlang    cpp\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\nidea    a platformer\n");
-    block("physics", "kind leaf\nthread main\nfn move(x: int) -> int\n", "int move(int x);", "int move(int x) { return x + 1; }");
-    block("input", "kind leaf\nthread main\nfn poll() -> int\n", "int poll();", "int poll() { return 1; }");
-    block("window", "kind leaf\nthread main\nfn launch() -> bool\n", "bool launch();", "bool launch() { return true; }");
-    block("player", "kind leaf\nthread main\ncall physics:move\nfn step() -> int\n", "int step();", "int step() { return physics::move(1); }", "physics");
-    card("app", "kind entry\nthread main\ncall window:launch\ncall input:poll\ncall player:step\n");
-    test::write(d / "blocks/app/impl/main.cpp",
-                "#include \"input.hpp\"\n#include \"player.hpp\"\n#include \"window.hpp\"\nint main() {\n  if (!window::launch()) return 1;\n"
-                "  return input::poll() + player::step() > 100 ? 1 : 0;\n}\n");
-  }
   void card(const std::string& id, const std::string& lines) { test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose does " + id + "\n" + lines); }
-  void block(const std::string& id, const std::string& lines, const std::string& api, const std::string& impl, const std::string& uses = "") {
-    card(id, lines);
-    test::write(d / ("blocks/" + id + "/api/" + id + ".hpp"), "#pragma once\nnamespace " + id + " {\n" + api + "\n}\n");
-    test::write(d / ("blocks/" + id + "/impl/" + id + ".cpp"),
-                "#include \"" + id + ".hpp\"\n" + (uses.empty() ? "" : "#include \"" + uses + ".hpp\"\n") + "namespace " + id + " {\n" + impl + "\n}\n");
-  }
   agents::Engine& start(bool fake = true) {
     agents::EngineOptions o;
     o.providers = model.factory();
@@ -53,6 +36,43 @@ struct Game {
   }
   [[nodiscard]] std::string ticket(const std::string& id = "T-0001") const { return test::read(d / (".karkas/tickets/" + id + ".ksl")); }
   [[nodiscard]] std::string sent(std::size_t call) { return test::ScriptedModel::request_text(model.calls.at(call).req); }
+};
+
+// A small game: app opens the window and reads the input, player moves through physics.
+struct Game : Setup {
+  Game() {
+    test::write(d / "project.ksl", "@project game\nlang    cpp\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\nidea    a platformer\n");
+    block("physics", "kind leaf\nthread main\nfn move(x: int) -> int\n", "int move(int x);", "int move(int x) { return x + 1; }");
+    block("input", "kind leaf\nthread main\nfn poll() -> int\n", "int poll();", "int poll() { return 1; }");
+    block("window", "kind leaf\nthread main\nfn launch() -> bool\n", "bool launch();", "bool launch() { return true; }");
+    block("player", "kind leaf\nthread main\ncall physics:move\nfn step() -> int\n", "int step();", "int step() { return physics::move(1); }", "physics");
+    card("app", "kind entry\nthread main\ncall window:launch\ncall input:poll\ncall player:step\n");
+    test::write(d / "blocks/app/impl/main.cpp",
+                "#include \"input.hpp\"\n#include \"player.hpp\"\n#include \"window.hpp\"\nint main() {\n  if (!window::launch()) return 1;\n"
+                "  return input::poll() + player::step() > 100 ? 1 : 0;\n}\n");
+  }
+  void block(const std::string& id, const std::string& lines, const std::string& api, const std::string& impl, const std::string& uses = "") {
+    card(id, lines);
+    test::write(d / ("blocks/" + id + "/api/" + id + ".hpp"), "#pragma once\nnamespace " + id + " {\n" + api + "\n}\n");
+    test::write(d / ("blocks/" + id + "/impl/" + id + ".cpp"),
+                "#include \"" + id + ".hpp\"\n" + (uses.empty() ? "" : "#include \"" + uses + ".hpp\"\n") + "namespace " + id + " {\n" + impl + "\n}\n");
+  }
+};
+
+// A page of three blocks that opens from its file: app loads the stylesheet of theme and the script of gallery.
+struct Site : Setup {
+  Site() {
+    test::write(d / "project.ksl", "@project site\nlang    html css javascript\nidea    a page about pigs\n");
+    card("app", "kind entry\nthread ui\ncall gallery:render\nuse theme\n");
+    card("gallery", "kind leaf\nthread ui\nfn render(root) -> void\n");
+    card("theme", "kind shared\nthread ui\n");
+    test::write(d / "blocks/app/index.html",
+                "<!doctype html>\n<link rel=\"stylesheet\" href=\"../theme/theme.css\">\n<script src=\"../gallery/gallery.js\"></script>\n"
+                "<script src=\"app.js\"></script>\n");
+    test::write(d / "blocks/app/app.js", "gallery.render(document.body);\n");
+    test::write(d / "blocks/gallery/gallery.js", "var gallery = { render: function (root) { return root; } };\n");
+    test::write(d / "blocks/theme/theme.css", "body { margin: 0 }\n");
+  }
 };
 
 agents::TestRun whole() { return agents::TestRun{true, true, "", {}, "tests ok\n"}; }
@@ -579,7 +599,7 @@ TEST_CASE("finish: a done block whose card a later change touched is asked for t
   g.model.tool("close", {{"verdict", "done"}, {"note", "all in place"}});
   auto r = g.start().task("add a jump");
   REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
-  REQUIRE(g.model.calls.size() == 6);
+  REQUIRE_MESSAGE(g.model.calls.size() == 6, g.ticket());
   CHECK_MESSAGE(core::contains(g.sent(3), "- physics: its card changed after it was done (C-0001"), g.sent(3));
   CHECK_MESSAGE(core::contains(g.sent(4), "You are the WORKER"), g.sent(4));
   CHECK_MESSAGE(core::contains(g.ticket(), "fix     physics: 3 tiles"), g.ticket());
@@ -595,7 +615,51 @@ TEST_CASE("finish: a plan that ends on a block which uses a skeleton is not done
   g.model.tool("close", {{"verdict", "done"}, {"note", "the physics comes in another ticket"}});
   auto r = g.start().task("add a jump");
   REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
-  REQUIRE(g.model.calls.size() == 4);
+  REQUIRE_MESSAGE(g.model.calls.size() == 4, g.ticket());
   CHECK_MESSAGE(core::contains(g.sent(3), "- physics: its code is still the generated skeleton and player uses it"), g.sent(3));
   CHECK_MESSAGE(core::contains(g.ticket(), "status  closed"), g.ticket());
+}
+
+TEST_CASE("finish: a page that stopped loading its script after the ticket goes to the repair (ADR 0086)") {
+  Site g;
+  g.tests.check_fn = states({whole()});
+  g.model.tool("write_file", {{"path", "gallery.js"}, {"content", "export function render(root) { return root; }\n"}});
+  g.model.tool("report", report("fixed", "as a module"));
+  g.model.tool("write_file", {{"path", "blocks/gallery/gallery.js"}, {"content", "var gallery = { render: function (root) { return root; } };\n"}});
+  g.model.tool("report", report("fixed", "a classic script again"));
+  auto r = g.start().debug("the pictures are missing", {}, "human", "gallery");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  REQUIRE_MESSAGE(g.model.calls.size() == 4, g.ticket());
+  const auto asked = g.sent(2);
+  CHECK_MESSAGE(core::contains(asked, "You are the REPAIR agent"), asked);
+  CHECK_MESSAGE(core::contains(asked, "app: the page loads ../gallery/gallery.js as a classic script"), asked);
+  CHECK_MESSAGE(core::contains(asked, "=== blocks/app/index.html"), asked);
+  CHECK_MESSAGE(core::contains(g.ticket(), "status  closed"), g.ticket());
+}
+
+TEST_CASE("finish: a file the page of a changed block loads and nobody wrote keeps the ticket open, elsewhere it is only said (ADR 0086)") {
+  Site g;
+  std::filesystem::remove(g.d / "blocks/theme/theme.css");
+  g.tests.check_fn = states({whole()});
+  g.model.tool("write_file", {{"path", "gallery.js"}, {"content", "var gallery = { render: function (root) { root.x = 1; } };\n"}});
+  g.model.tool("report", report("fixed", "a fix of the gallery"));
+  auto r = g.start().debug("the pictures are missing", {}, "human", "gallery");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(g.model.calls.size() == 2);
+  CHECK_MESSAGE(core::contains(g.ticket(), "status  closed"), g.ticket());
+  CHECK_MESSAGE(core::contains(g.ticket(), "which does not exist (as before the ticket)"), g.ticket());
+
+  Site a;
+  std::filesystem::remove(a.d / "blocks/theme/theme.css");
+  a.tests.check_fn = states({whole()});
+  a.model.tool("dispatch", dispatch("app"));
+  a.model.tool("write_file", {{"path", "app.js"}, {"content", "gallery.render(document.querySelector('main'));\n"}});
+  a.model.tool("report", report("fixed", "the right root"));
+  a.model.tool("write_file", {{"path", "blocks/theme/theme.css"}, {"content", "body { margin: 0 }\n"}});
+  a.model.tool("report", report("fixed", "the stylesheet"));
+  auto q = a.start().debug("the pictures are missing", {});
+  REQUIRE_MESSAGE(q, (q ? "" : q.error().str()));
+  REQUIRE_MESSAGE(a.model.calls.size() == 5, a.ticket());
+  CHECK_MESSAGE(core::contains(a.sent(3), "app: the page loads ../theme/theme.css, which does not exist"), a.sent(3));
+  CHECK_MESSAGE(core::contains(a.ticket(), "status  closed"), a.ticket());
 }

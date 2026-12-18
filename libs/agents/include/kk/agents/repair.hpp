@@ -20,6 +20,7 @@ struct Baseline {
   bool ok = true;
   std::set<std::string> broken;   // blocks that did not build
   std::set<std::string> failing;  // "<block>: <kind>: <test case>" that failed
+  std::set<std::string> pages;    // what the pages of the project loaded in vain (D11, docs/adr/0086)
 };
 Baseline baseline_of(const TestRun& run);
 

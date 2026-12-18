@@ -40,6 +40,8 @@ bool contract_kept(const std::filesystem::path& file, std::string_view before, s
 class Sandbox {
  public:
   // role Worker: read own block + api/ of linked and shared blocks; write impl/, tests/unit/.
+  // Outside C/C++ (core::flat_blocks, docs/adr/0086) a block has no api/ and impl/: its files lie in its folder. A worker
+  // writes all of it but the card, tests/contract/ and mocks/, and reads the files of linked blocks as "<block id>:<file>".
   // role Tester: read own block except impl/ + the same neighbor api/; write tests/contract/, mocks/.
   // Groups (integration tester): read api/ of every block under the group; write tests/integration/<group>/.
   // An imported block (`files`, ADR 0027): paths relative to the project root; read its files, the
@@ -90,6 +92,7 @@ class Sandbox {
   kk::Result<std::filesystem::path> resolve_wide(std::string path, bool write) const;
   struct Root {
     std::string label;  // "" for the own block, block id for neighbors
+    std::string sub;    // the folder a neighbor's files are named under: "api", "" where a block keeps them in its own folder
     std::filesystem::path path;
     bool user = false;  // a block that uses this one (readable, not part of the context)
   };
@@ -103,6 +106,7 @@ class Sandbox {
   std::vector<Root> read_roots_;
   std::vector<std::filesystem::path> write_roots_;
   std::vector<std::filesystem::path> deny_read_;  // impl/ for the tester
+  std::vector<std::filesystem::path> deny_write_;  // the card and the tester's folders, where the whole folder is writable
   std::string api_dir_;
   ApiAccess api_access_ = ApiAccess::None;
   std::vector<std::string> users_;

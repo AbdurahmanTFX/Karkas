@@ -410,3 +410,76 @@ TEST_CASE("tools: the repair agent's build shows the errors by block, a frozen a
   CHECK(host.written().contains("blocks/mix/api/mix.hpp"));
   for (const auto& t : host.tools()) CHECK_MESSAGE(!core::contains(t.description, "your block"), t.name);
 }
+
+namespace {
+
+// A web page: app uses gallery, gallery reads the texts of content, theme styles all of them (docs/adr/0086).
+struct WebPage {
+  test::TempDir d{"web"};
+  WebPage() {
+    test::write(d / "project.ksl", "@project site\nlang    html css javascript\n");
+    card("app", "kind entry\nthread ui\ncall gallery:render\nuse theme\n");
+    card("gallery", "kind leaf\nthread ui\ncall content:texts\nfn render(root) -> void\n");
+    card("content", "kind leaf\nthread any\nfn texts() -> list\n");
+    card("care", "kind leaf\nthread any\nfn topics() -> list\n");
+    card("theme", "kind shared\nthread ui\nnote the stylesheet theme.css of every block\n");
+    test::write(d / "blocks/app/index.html", "<main id=\"root\"></main>\n");
+    test::write(d / "blocks/gallery/gallery.js", "var gallery = {};\n");
+    test::write(d / "blocks/content/content.js", "var content = {};\n");
+    test::write(d / "blocks/theme/theme.css", "body { margin: 0 }\n");
+  }
+  void card(const std::string& id, const std::string& lines) { test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose does " + id + "\n" + lines); }
+  core::Schema schema() {
+    auto s = core::load_schema(d.path());
+    REQUIRE(s);
+    return *s;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("sandbox: outside C/C++ the files of a block lie in its folder (ADR 0086)") {
+  WebPage w;
+  agents::Sandbox sb(w.schema(), "gallery", agents::Role::Worker);
+  for (const char* p : {"gallery.js", "img/pig.svg", "tests/unit/gallery.test.js", "impl/old.js"}) CHECK_MESSAGE(sb.resolve_write(p), p);
+  for (const char* p : {"block.ksl", "tests/contract/gallery.test.js", "mocks/x.js", "AGENTS.md", "../content/content.js", "content:content.js"}) {
+    CHECK_MESSAGE(!sb.resolve_write(p), p);
+  }
+  auto own = sb.resolve_read("gallery.js");
+  REQUIRE(own);
+  CHECK(sb.display(*own) == "gallery.js");
+  auto n = sb.resolve_read("content:content.js");
+  REQUIRE_MESSAGE(n, (n ? "" : n.error().str()));
+  CHECK(sb.display(*n) == "content:content.js");
+  CHECK(sb.resolve_read("theme:theme.css"));  // shared
+  CHECK(sb.resolve_read("app:index.html"));   // it uses this block
+  auto refused = sb.resolve_read("nowhere:x.js");
+  REQUIRE_FALSE(refused);
+  CHECK_MESSAGE(core::contains(refused.error().message, "as '<block>:<file>'"), refused.error().message);
+
+  CHECK_FALSE(sb.resolve_read("care:care.js"));  // not linked
+
+  agents::Sandbox tester(w.schema(), "gallery", agents::Role::Tester);
+  CHECK(tester.resolve_read("gallery.js"));  // its public names are the contract
+  CHECK(tester.resolve_write("tests/contract/gallery.test.js"));
+  CHECK_FALSE(tester.resolve_write("gallery.js"));
+}
+
+TEST_CASE("sandbox: the block of the stylesheet reads the pages and scripts it styles (ADR 0086)") {
+  WebPage w;
+  agents::Sandbox sb(w.schema(), "theme", agents::Role::Worker);
+  for (const char* p : {"app:index.html", "gallery:gallery.js", "content:content.js"}) CHECK_MESSAGE(sb.resolve_read(p), p);
+  CHECK_FALSE(sb.resolve_write("gallery:gallery.js"));
+  const auto n = sb.neighbor_blocks();
+  CHECK(std::find(n.begin(), n.end(), "gallery") != n.end());
+}
+
+TEST_CASE("sandbox: the repair agent writes the files of a block outside C/C++, not its card or contract tests (ADR 0086)") {
+  WebPage w;
+  auto sb = agents::Sandbox::project_wide(w.schema(), {}, {}, {}, false);
+  CHECK(sb.resolve_write("blocks/gallery/gallery.js"));
+  CHECK(sb.resolve_write("blocks/theme/theme.css"));
+  CHECK_FALSE(sb.resolve_write("blocks/gallery/block.ksl"));
+  CHECK_FALSE(sb.resolve_write("blocks/gallery/tests/contract/gallery.test.js"));
+  CHECK_FALSE(sb.resolve_write("blocks/block.ksl"));
+}

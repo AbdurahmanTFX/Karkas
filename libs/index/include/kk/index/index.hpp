@@ -175,7 +175,7 @@ class Index {
   // What breaks when a block (with everything inside it) or the links between two blocks are removed
   // (ADR 0053): `target` is a block id, or "a->b" for the links from a's subtree to b's subtree, `kind`
   // limits those to one kind. A dry run: the schema of the update() before is checked as it would be
-  // after the change — the KSL checks and, with an analyzer, D01–D10 — and only the new issues are
+  // after the change — the KSL checks and, with an analyzer, D01–D11 — and only the new issues are
   // shown, with the links that are cut, the code outside that still uses a removed block and the
   // change diff that removes it. Nothing is written.
   kk::Result<std::string> removal_impact(std::string_view target, std::string_view kind = "",

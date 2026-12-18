@@ -285,3 +285,62 @@ TEST_CASE("drift D10: a call link of the card that the code never makes (ADR 008
   std::filesystem::remove_all(d / "blocks/app/impl");  // no code yet: nothing to compare the card with
   CHECK(d10().empty());
 }
+
+namespace {
+
+// A small web page of three blocks, loaded from files (docs/adr/0086).
+struct Page {
+  test::TempDir d{"page"};
+  Page() {
+    test::write(d / "project.ksl", "@project site\nlang    html css javascript\n");
+    card("app", "kind entry\nthread ui\ncall gallery:render\nuse theme\n");
+    card("gallery", "kind leaf\nthread ui\nfn render(root) -> void\n");
+    card("theme", "kind shared\nthread ui\n");
+    html("<link rel=\"stylesheet\" href=\"../theme/theme.css\">\n<script src=\"../gallery/gallery.js\"></script>\n<script src=\"app.js\"></script>\n");
+    test::write(d / "blocks/app/app.js", "gallery.render(document.body);\n");
+    test::write(d / "blocks/gallery/gallery.js", "var gallery = { render: function (root) { return root; } };\n");
+    test::write(d / "blocks/theme/theme.css", "body { margin: 0 }\n");
+  }
+  void card(const std::string& id, const std::string& lines) { test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose does " + id + "\n" + lines); }
+  void html(const std::string& head) { test::write(d / "blocks/app/index.html", "<!doctype html>\n" + head + "<img src=\"https://x.org/a.png\">\n"); }
+  std::vector<core::Issue> d11() {
+    auto s = core::load_schema(d.path());
+    REQUIRE(s);
+    std::vector<core::Issue> out;
+    for (auto& i : code::check_drift(*s)) {
+      if (i.code == "D11") out.push_back(i);
+    }
+    return out;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("drift D11: a page that loads a file nobody wrote (ADR 0086)") {
+  Page p;
+  CHECK(p.d11().empty());
+  std::filesystem::remove(p.d / "blocks/theme/theme.css");
+  auto d = p.d11();
+  REQUIRE(d.size() == 1);
+  CHECK(d[0].severity == 'E');
+  CHECK(d[0].block == "app");
+  CHECK(d[0].loc.file == "blocks/app/index.html");
+  CHECK(d[0].loc.line == 2);
+  CHECK_MESSAGE(core::contains(d[0].message, "../theme/theme.css"), d[0].message);
+  CHECK_MESSAGE(core::contains(d[0].message, "does not exist"), d[0].message);
+}
+
+TEST_CASE("drift D11: a script with export that the page loads as a classic one (ADR 0086)") {
+  Page p;
+  test::write(p.d / "blocks/gallery/gallery.js", "// export is only a word here\nconst s = \"export function\";\nexport function render(root) { return root; }\n");
+  auto d = p.d11();
+  REQUIRE(d.size() == 1);
+  CHECK(d[0].block == "app");
+  CHECK_MESSAGE(core::contains(d[0].message, "../gallery/gallery.js"), d[0].message);
+  CHECK_MESSAGE(core::contains(d[0].message, "type=\"module\""), d[0].message);
+  p.html("<link rel=\"stylesheet\" href=\"../theme/theme.css\">\n<script type=\"module\" src=\"../gallery/gallery.js\"></script>\n");
+  CHECK(p.d11().empty());
+  test::write(p.d / "blocks/gallery/gallery.js", "// export is only a word here\nconst s = \"\\\nexport function\";\nimport('./x.js');\n");
+  p.html("<script src=\"../gallery/gallery.js\"></script>\n");
+  CHECK(p.d11().empty());  // a word in a comment, a string, and the import() call are fine in a classic script
+}

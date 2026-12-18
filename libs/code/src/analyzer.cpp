@@ -18,6 +18,7 @@
 #include "kk/code/lexical.hpp"
 #include "kk/code/tags.hpp"
 #include "kk/core/lang.hpp"
+#include "kk/core/page.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 
@@ -313,6 +314,25 @@ const std::set<std::string>& builtin_types() {
   return s;
 }
 
+// A statement only a JavaScript module may have, at the start of a line: export ..., import ... from (not the call
+// import()). `masked`: the text without comments and string contents.
+bool is_module(std::string_view masked) {
+  for (std::size_t at = 0; at < masked.size();) {
+    const auto end = std::min(masked.find('\n', at), masked.size());
+    const auto line = core::trim(masked.substr(at, end - at));
+    at = end + 1;
+    for (std::string_view word : {"export", "import"}) {
+      if (!line.starts_with(word) || line.size() == word.size()) continue;
+      const auto rest = line.substr(word.size());
+      const char next = core::trim(rest).empty() ? ' ' : core::trim(rest).front();
+      const bool spaced = rest.front() == ' ' || rest.front() == '\t';
+      if (next == '{' || next == '*' || (word == "import" && (next == '"' || next == '\''))) return true;
+      if (spaced && (std::isalnum(static_cast<unsigned char>(next)) != 0 || next == '_' || next == '$')) return true;
+    }
+  }
+  return false;
+}
+
 // Every identifier of a source text, without those of // and /* */ comments.
 std::vector<std::string> identifiers_outside_comments(std::string_view text) {
   std::vector<std::string> out;
@@ -357,6 +377,7 @@ bool is_contract_test(std::string_view path) { return core::contains(path, "/tes
 // --- public ---------------------------------------------------------------------------------
 
 index::FileFacts CppAnalyzer::analyze(const index::CodeFile& file, std::string_view content) {
+  if (core::is_page_file(file.path)) return {};  // a page has no symbols and calls; what it loads is checked by D11
   // Other languages: the lexical analysis (ADR 0051); C and C++ (and a file without a path): tree-sitter.
   if (const auto* lang = core::language_of(file.path); lang != nullptr && lang->id != "cpp") {
     const bool interface = file.role == "api" || core::is_interface_file(file.path);
@@ -429,7 +450,7 @@ std::vector<std::string> allowed_api_blocks(const core::Schema& schema, std::str
   std::set<std::string> out;
   const auto* b = schema.find(block);
   if (b == nullptr) return {};
-  if (b->kind == core::BlockKind::Entry) {
+  if (b->kind == core::BlockKind::Entry || core::is_style_block(schema.project, *b, schema.root)) {
     for (const auto& x : schema.blocks) {
       if (x.has_code() && x.id != b->id) out.insert(x.id);
     }
@@ -753,6 +774,29 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
     bool contract = std::any_of(facts.files.begin(), facts.files.end(),
                                 [&](const index::CodeFile& f) { return f.block == b.id && is_contract_test(f.path); });
     if (!contract) issue("D08", 'W', b.id, "leaf has no contract tests (tests/contract/)", b.dir, 0);
+  }
+
+  // D11: a page that loads a file nobody wrote, or a module as a classic script (docs/adr/0086): the browser shows an
+  // unstyled or dead page and no test sees it.
+  for (const auto& f : facts.files) {
+    if (!core::is_html_file(f.path) || f.block.empty()) continue;
+    for (const auto& r : core::page_refs(core::read_file(schema.root / f.path).value_or(""))) {
+      const auto to = core::page_ref_file(f.path, r.target);
+      if (to.empty()) continue;
+      std::error_code ec;
+      if (!fs::exists(schema.root / to, ec)) {
+        issue("D11", 'E', f.block, fmt::format("the page loads {}, which does not exist", r.target), f.path, r.line);
+        continue;
+      }
+      const auto* lang = core::language_of(to);
+      if (r.tag != "script" || r.module || lang == nullptr || lang->id != "javascript") continue;
+      if (is_module(mask_code(*lang, core::read_file(schema.root / to).value_or(""), true))) {
+        issue("D11", 'E', f.block,
+              fmt::format("the page loads {} as a classic script, but the file has import or export: the browser runs none of it; take them "
+                          "out, or load it with type=\"module\" (a page opened from a file cannot load modules)", r.target),
+              f.path, r.line);
+      }
+    }
   }
 
   // D10: a call link the caller's code never makes (docs/adr/0085): the card promises a connection that is not there.

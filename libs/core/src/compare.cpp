@@ -260,7 +260,7 @@ std::string check_markdown(const CheckReport& r) {
       out += "\n</details>\n";
     }
   }
-  out += "\n<sub>karkas check: the KSL checks and drift D01–D10 of the schema against the code, no model involved.</sub>\n";
+  out += "\n<sub>karkas check: the KSL checks and drift D01–D11 of the schema against the code, no model involved.</sub>\n";
   return out;
 }
 

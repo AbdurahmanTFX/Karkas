@@ -1727,12 +1727,31 @@ struct Engine::Impl {
     if (run.build_ok && !run.ok && run.blocks.empty() && news.empty()) v.before.push_back("the project's tests fail, as before the ticket");
     std::lock_guard lk(mu);
     for (const auto& d : idx->snapshot().drift) {
+      if (d.code == "D11") {  // what a page loads in vain: new = this ticket's, wherever the page is (docs/adr/0086)
+        const bool fresh = !before.pages.contains(d.block + ": " + d.message);
+        if (fresh || (scope.empty() && (build_ticket || changed.contains(d.block)))) {
+          v.open.push_back(fmt::format("{}: {} ({}:{})", d.block, d.message, d.file, d.line));
+        } else {
+          v.before.push_back(fmt::format("{}: {} (as before the ticket)", d.block, d.message));
+        }
+        continue;
+      }
       if (d.block.empty() || !mine(d.block)) continue;
       const bool dead_call = d.code == "D10" && (build_ticket || changed.contains(d.block));
       const bool behind_card = d.code == "D04" && d.severity == "E" && api_changed.contains(d.block);
       if (dead_call || behind_card) v.open.push_back(fmt::format("{} ({}:{})", d.block + ": " + d.message, d.file, d.line));
     }
     return v;
+  }
+
+  // What the pages load in vain now: a ticket answers for what it adds to it (docs/adr/0086).
+  std::set<std::string> page_faults() {
+    std::lock_guard lk(mu);
+    std::set<std::string> out;
+    for (const auto& d : idx->snapshot().drift) {
+      if (d.code == "D11") out.insert(d.block + ": " + d.message);
+    }
+    return out;
   }
 
   // The project as files for the repair agent: its blocks, then the text of the files that count, `max` bytes in all.
@@ -3096,6 +3115,7 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       before = baseline_of(*run);
       first = std::move(*run);
       m.reindex();
+      before.pages = m.page_faults();
       if (!before.ok) {
         m.note(id, before.broken.empty() ? (before.build_ok ? "before the work: the project builds, some tests fail" : "before the work: the project does not build")
                                          : fmt::format("before the work these blocks did not build: {}", core::join(first.broken, ", ")));
@@ -3456,6 +3476,7 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       const bool built = v.open.empty();
       if (built && asked == BuildAsk::Also) {
         before = baseline_of(v.run);
+        before.pages = m.page_faults();
         m.note(id, "the whole project builds now; the rest of the request goes to the orchestrator");
         current = limit.size() == 1 ? limit.front() : "root";
       } else {
@@ -3936,6 +3957,7 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
                          {"cause", fmt::format("the blocks {} uses do not build, this is left: {}", next, shorten(core::join(v.open, "; "), 1200)), {}, 0}});
         }
         before = baseline_of(v.run);
+        before.pages = m.page_faults();
         current = next;
       }
     }
