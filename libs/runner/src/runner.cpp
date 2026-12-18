@@ -239,9 +239,9 @@ kk::Result<BuildResult> build(const BuildOptions& opts) {
     return br;
   }
   std::vector<std::string> b = {"cmake", "--build", bdir.string()};
-  if (!opts.target.empty()) {
+  if (!opts.targets.empty()) {
     b.push_back("--target");
-    b.push_back(opts.target);
+    for (const auto& t : opts.targets) b.push_back(t);
   }
   auto remaining = opts.timeout - std::chrono::duration_cast<std::chrono::seconds>(c->duration);
   if (remaining.count() < 10) remaining = std::chrono::seconds(10);

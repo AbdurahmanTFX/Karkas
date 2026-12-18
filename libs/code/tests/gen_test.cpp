@@ -98,7 +98,7 @@ TEST_CASE("gen skel and probe for a new leaf") {
 TEST_CASE("build: the reference project builds with the generated CMake, tests pass, probes are recorded") {
   test::FixtureCopy p("wavkit");
   auto build_dir = p / "build";
-  runner::BuildOptions bo{p.path(), build_dir, KK_DOCTEST_INCLUDE_DIR, "", 600s, {}};
+  runner::BuildOptions bo{p.path(), build_dir, KK_DOCTEST_INCLUDE_DIR, {}, 600s, {}};
   auto b = runner::build(bo);
   REQUIRE(b);
   REQUIRE_MESSAGE(b->ok, b->summary << "\n" << b->log.substr(b->log.size() > 4000 ? b->log.size() - 4000 : 0));
@@ -198,4 +198,23 @@ TEST_CASE("gen: ci writes a GitHub workflow with the release checked by its hash
   REQUIRE(code::write_ci(p.path(), "0.3.0", true));
   CHECK(core::contains(test::read(p / ".github/workflows/karkas.yml"), "0.3.0"));
   CHECK_FALSE(code::write_ci(p.path(), "dev", true));
+}
+
+TEST_CASE("build: the targets of some blocks in the generated CMake, none for a group or a block without one (ADR 0083)") {
+  test::FixtureCopy p("wavkit");
+  auto s = core::load_schema(p.path());
+  REQUIRE(s);
+  REQUIRE(code::write_cmake(*s));
+  const auto cm = test::read(p / "CMakeLists.txt");
+  CHECK(code::cmake_targets_of(*s, cm, {"mix"}) == std::vector<std::string>{"mix", "mix_tests"});
+  CHECK(code::cmake_targets_of(*s, cm, {"dsp.chain", "mix"}) == std::vector<std::string>{"dsp_chain", "dsp_chain_tests", "mix", "mix_tests"});
+  CHECK(code::cmake_targets_of(*s, cm, {"dsp"}).empty());      // a group: its tests are its children's
+  // A header-only shared block is an INTERFACE library, no target a build can name: only its tests are built.
+  CHECK(core::contains(cm, "add_library(shared_types INTERFACE)"));
+  const auto types = code::cmake_targets_of(*s, cm, {"shared.types"});
+  CHECK(std::find(types.begin(), types.end(), "shared_types") == types.end());
+  CHECK(code::cmake_targets_of(*s, cm, {"nothing"}).empty());  // unknown
+  CHECK(code::cmake_targets_of(*s, cm, {}).empty());
+  const auto app = code::cmake_targets_of(*s, cm, {"app"});
+  CHECK(std::find(app.begin(), app.end(), "app") != app.end());
 }

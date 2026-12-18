@@ -208,6 +208,9 @@ TEST_CASE("economy: role prompts do not name the block, so one cached prefix ser
   REQUIRE_FALSE(ring.system.empty());
   CHECK(ring.system.front().text == pump.system.front().text);
   CHECK(core::contains(ring.system.front().text, "WORKER of one leaf block: the block of the @view in your context"));
+  // C++: how a header is included (ADR 0083: the platformer's agents wrote "input/api/input.hpp" and
+  // "../../shared_types/api/types.hpp", which no build of Karkas finds).
+  CHECK(core::contains(ring.system.front().text, "include a header by its file name"));
   // The orchestrator's prompt carries a short KSL legend; the whole reference is a tool.
   const auto& orch = rig.model.calls[0].req;
   CHECK_FALSE(core::contains(orch.system.front().text, "Records: @project <name>"));

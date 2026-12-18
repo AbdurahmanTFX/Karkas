@@ -34,6 +34,11 @@ struct GenResult {
 // then builds it as it is and never writes it (ADR 0016).
 bool has_own_cmake(const std::filesystem::path& root);
 
+// The targets of the CMakeLists.txt Karkas generated (`cmake_text`) that build and test `blocks`: each block's
+// library or program, its _tests and _integration programs (CMake builds what they link). None, meaning the whole
+// project, when a block is a group (its tests are its children's), is unknown or has no target (ADR 0083).
+std::vector<std::string> cmake_targets_of(const core::Schema& schema, std::string_view cmake_text, const std::vector<std::string>& blocks);
+
 // Writes CMakeLists.txt (and cmake/user.cmake when missing).
 kk::Result<GenResult> write_cmake(const core::Schema& schema);
 // Mocks of the neighbors of `block` ("" or "all" = every leaf) into <leaf>/mocks/.

@@ -6,6 +6,7 @@
 #include "kk/code/init.hpp"
 #include "kk/core/pins.hpp"
 #include "kk/core/config.hpp"
+#include "kk/core/lang.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 #include "kk/test/support.hpp"
@@ -228,4 +229,100 @@ TEST_CASE("init: the pins of a block are written next to its code for agents tha
   REQUIRE(r3);
   CHECK(r3->removed == std::vector<std::string>{"blocks/io/reader/AGENTS.md"});
   CHECK_FALSE(std::filesystem::exists(p.path() / "blocks/io/reader/AGENTS.md"));
+}
+
+TEST_CASE("init: a project in lang auto settles on the languages of the code its blocks hold (ADR 0079)") {
+  test::TempDir tmp{"settle_auto"};
+  auto root = tmp.path() / "game";
+  REQUIRE(code::init_project(root, "a platformer", code::ProjectKind::Auto, "", code::InitOptions{.write_claude = false}));
+  test::write(root / "blocks/app/block.ksl", "@block app\npurpose runs the game\nkind entry\nthread main\n");
+
+  // No code yet: nothing to settle, nothing written.
+  const auto card = test::read(root / "project.ksl");
+  auto none = code::settle_auto_lang(root);
+  REQUIRE_MESSAGE(none, (none ? "" : none.error().str()));
+  CHECK(none->langs.empty());
+  CHECK(test::read(root / "project.ksl") == card);
+
+  // The agents wrote C++: the project becomes a C++ project as karkas init --lang cpp makes it.
+  test::write(root / "blocks/app/impl/main.cpp", "int main() { return 0; }\n");
+  test::write(root / "blocks/app/impl/game.hpp", "#pragma once\n");
+  test::write(root / "blocks/app/tests/unit/app_test.cpp", "#include <doctest/doctest.h>\n");
+  test::write(root / "blocks/app/tools/gen.py", "print(1)\n");
+  auto s = code::settle_auto_lang(root);
+  REQUIRE_MESSAGE(s, (s ? "" : s.error().str()));
+  CHECK(s->langs == std::vector<std::string>{"cpp", "python"});
+  CHECK(s->build_command.empty());
+  CHECK(s->test_command.empty());
+  const auto text = test::read(root / "project.ksl");
+  CHECK(core::contains(text, "idea    a platformer\nlang    cpp python\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\n"));
+  CHECK(core::contains(text, "rule    blocks talk only through api/ headers\n"));
+  CHECK_FALSE(core::contains(text, "auto"));
+  auto schema = core::load_schema(root);
+  REQUIRE_MESSAGE(schema, (schema ? "" : schema.error().str()));
+  CHECK(core::project_has_cpp(schema->project));
+  auto cfg = core::load_config(root);
+  REQUIRE(cfg);
+  CHECK(cfg->lang == "cpp python");
+  CHECK(cfg->build_command.empty());
+
+  // Settled once: a project that is no longer in auto is never rewritten.
+  auto again = code::settle_auto_lang(root);
+  REQUIRE(again);
+  CHECK(again->langs.empty());
+  CHECK(test::read(root / "project.ksl") == text);
+}
+
+TEST_CASE("init: a project in lang auto with Rust or Python code gets the usual commands where none is set (ADR 0079)") {
+  test::TempDir tmp{"settle_other"};
+  auto rust = tmp.path() / "rusty";
+  REQUIRE(code::init_project(rust, "a tool", code::ProjectKind::Auto, "", code::InitOptions{.write_claude = false}));
+  test::write(rust / "blocks/app/impl/main.rs", "fn main() {}\n");
+  auto r = code::settle_auto_lang(rust);
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(r->langs == std::vector<std::string>{"rust"});
+  CHECK(r->build_command == "cargo build");
+  CHECK(r->run_command == "cargo run");
+  CHECK(r->test_command == "cargo test");
+  const auto rust_card = test::read(rust / "project.ksl");
+  CHECK(core::contains(rust_card, "lang    rust\n"));
+  CHECK(core::contains(rust_card, "rule    blocks talk only through their exported interface\n"));
+  CHECK_FALSE(core::contains(rust_card, "cmake-ninja"));
+  auto rc = core::load_config(rust);
+  REQUIRE(rc);
+  CHECK(rc->build_command == "cargo build");
+  CHECK(rc->run_command == "cargo run");
+  CHECK(rc->test_command == "cargo test");
+
+  // A command the human set stays; only the missing ones are written.
+  auto py = tmp.path() / "scripts";
+  REQUIRE(code::init_project(py, "a script", code::ProjectKind::Auto, "", code::InitOptions{.write_claude = false}));
+  REQUIRE(core::write_config_value(py, "test", "command", std::string("python3 -m unittest")));
+  test::write(py / "blocks/app/impl/main.py", "print('hi')\n");
+  auto p = code::settle_auto_lang(py);
+  REQUIRE_MESSAGE(p, (p ? "" : p.error().str()));
+  CHECK(p->langs == std::vector<std::string>{"python"});
+  CHECK(p->test_command.empty());
+  auto pc = core::load_config(py);
+  REQUIRE(pc);
+  CHECK(pc->lang == "python");
+  CHECK(pc->test_command == "python3 -m unittest");
+}
+
+TEST_CASE("init: the usual commands of a language, for the GUI's project page (ADR 0082)") {
+  const auto py = code::usual_commands("python");
+  CHECK(py.test == "pytest");
+  CHECK(py.build.empty());
+  CHECK(py.run_hint == "python3 main.py");
+  const auto rs = code::usual_commands("rust");
+  CHECK(rs.build == "cargo build");
+  CHECK(rs.run == "cargo run");
+  CHECK(rs.test == "cargo test");
+  CHECK(code::usual_commands("ts").test == "node --test");  // an alias is the language
+  CHECK(code::usual_commands("go").test == "go test ./...");
+  const auto cpp = code::usual_commands("cpp");  // Karkas generates the build of C++
+  CHECK(cpp.build.empty());
+  CHECK(cpp.run.empty());
+  CHECK(cpp.test.empty());
+  CHECK(code::usual_commands("auto").test.empty());
 }

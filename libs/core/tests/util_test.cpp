@@ -322,6 +322,30 @@ TEST_CASE("config: set_config_value edits one key and keeps the rest") {
   CHECK_FALSE(set_config_value(text, "levels", "top", "strong"));  // invalid result is refused
 }
 
+TEST_CASE("config: a new key stands under its header or its commented line, not after the comments that follow the section (ADR 0082)") {
+  // karkas init writes [test] with the command commented out, then the comments of the models.
+  const std::string text =
+      "[project]\nlang = \"python\"\n# run_command   = \"python3 main.py\"\n\n[test]\n# command = \"pytest\"\n\n"
+      "# --- Models ---\n# [models.strong]\n# model = \"x\"\n\n[roles]\nworker = \"auto\"\n";
+  auto a = set_config_value(text, "test", "command", "pytest");
+  REQUIRE(a);
+  CHECK(contains(*a, "[test]\n# command = \"pytest\"\ncommand = \"pytest\"\n\n# --- Models ---"));
+  auto b = set_config_value(text, "project", "run_command", "python3 game.py");
+  REQUIRE(b);
+  CHECK(contains(*b, "# run_command   = \"python3 main.py\"\nrun_command = \"python3 game.py\"\n"));
+  auto c = set_config_value(text, "project", "build_command", "make");
+  REQUIRE(c);
+  CHECK(contains(*c, "lang = \"python\"\nbuild_command = \"make\"\n# run_command"));
+  // A section of comments only: the key goes right under the header.
+  auto d = set_config_value("[agents]\n# mode = \"api\"\n# the rest\n", "agents", "launch", "auto");
+  REQUIRE(d);
+  CHECK(*d == "[agents]\nlaunch = \"auto\"\n# mode = \"api\"\n# the rest\n");
+  // An example after an empty line is about another section: the key stays with the settings.
+  auto e = set_config_value("[models.strong]\nmodel = \"m\"\n\n# Example:\n# effort = \"high\"\n", "models.strong", "effort", "low");
+  REQUIRE(e);
+  CHECK(*e == "[models.strong]\nmodel = \"m\"\neffort = \"low\"\n\n# Example:\n# effort = \"high\"\n");
+}
+
 TEST_CASE("config: [project] run_command, written with quotes and read back (ADR 0037)") {
   auto t = set_config_value("[project]\nbuild_dir = \"build\"\n", "project", "run_command", R"(build/game --name "Player 1")");
   REQUIRE(t);

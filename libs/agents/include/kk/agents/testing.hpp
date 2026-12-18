@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -61,8 +62,14 @@ class TestService final : public ITestService {
                                      const std::filesystem::path& fallback_dir = {});
 
  private:
+  // A project in lang auto settles on the languages of its code before it is built (ADR 0079); the commands
+  // that this wrote to karkas.toml are used at once.
+  void settle_lang();
+  [[nodiscard]] const core::Config& cfg() const { return settled_ ? *settled_ : cfg_; }
+
   std::filesystem::path root_;
   const core::Config& cfg_;
+  std::optional<core::Config> settled_;  // cfg_ with the commands settle_lang wrote
   bool probes_ = true;
 };
 

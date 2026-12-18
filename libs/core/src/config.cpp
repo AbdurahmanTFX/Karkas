@@ -501,16 +501,33 @@ Result<std::string> set_config_value(std::string_view text, std::string_view sec
     std::size_t end = start;
     while (end < lines.size() && header_of(lines[end]).empty()) ++end;
     std::size_t found = end;
-    std::size_t last = start;  // after the last non-empty line of the section
+    // A new key goes under the line that has it commented out ("# command = ..."), else after the last
+    // setting of the section (the closing line of a list too), else right under the header: never after the
+    // comments that follow the section, which belong to what comes next (ADR 0082).
+    // A commented line counts only in the paragraph of the header or of a setting: an example after an empty
+    // line is about something else.
+    std::size_t last = start;
+    std::optional<std::size_t> commented;
+    bool attached = true;
     for (std::size_t i = start; i < end; ++i) {
       if (key_of(lines[i]) == key) found = i;
-      if (!trim(lines[i]).empty()) last = i + 1;
+      const auto t = trim(lines[i]);
+      if (t.empty()) {
+        attached = false;
+        continue;
+      }
+      if (t.starts_with("#")) {
+        if (attached && !commented && key_of(t.substr(1)) == key) commented = i + 1;
+        continue;
+      }
+      last = i + 1;
+      attached = true;
     }
     if (found < end) {
       if (value) lines[found] = line;
       else lines.erase(lines.begin() + static_cast<long>(found));
     } else if (value) {
-      lines.insert(lines.begin() + static_cast<long>(last), line);
+      lines.insert(lines.begin() + static_cast<long>(commented.value_or(last)), line);
     }
   }
   std::string out;

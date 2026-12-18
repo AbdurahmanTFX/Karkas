@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 
 #include "chat.hpp"
+#include "kk/core/config.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 #include "kk/llm/discover.hpp"
@@ -272,4 +273,29 @@ TEST_CASE("chat: in a notes project a message is a request to the notes assistan
   CHECK(gui::chat_command(ChatMode::Task, "/proposal approve N-0001", &err, {}, true) ==
         std::vector<std::string>{"proposal", "approve", "N-0001"});
   CHECK(gui::chat_command(ChatMode::Task, "/notes \"что нового?\"", &err) == std::vector<std::string>{"notes", "что нового?"});
+}
+
+TEST_CASE("chat: a ticket worked on by an AI the agents no longer go to (ADR 0081)") {
+  const std::string ticket = "@ticket T-0005\nkind    feature\nstatus  escalated\n--- trail\n"
+                             "L1 worker       at=input model=mcp_opencode attempt=1 outcome=failed\n"
+                             "L1 worker       at=input model=mcp_agy attempt=2 outcome=failed\n--- result\nstatus  escalated\n";
+  CHECK(gui::last_ticket_model(ticket) == "mcp_agy");
+  CHECK(gui::last_ticket_model("@ticket T-0001\nstatus  open\n").empty());
+  core::Config cfg;
+  cfg.agents_mode = "mcp";
+  cfg.models["mcp_opencode"].provider = "mcp";
+  cfg.models["mcp_agy"].provider = "mcp";
+  cfg.roles = {{"orchestrator", "mcp_agy"}, {"worker", "mcp_agy"}};
+  CHECK(gui::current_models(cfg) == std::vector<std::string>{"mcp_agy"});
+  CHECK_FALSE(gui::ai_changed("mcp_agy", cfg));
+  CHECK(gui::ai_changed("mcp_opencode", cfg));  // the roles went to Antigravity since
+  CHECK_FALSE(gui::ai_changed("", cfg));         // no agent of it ran yet
+  // A role in "auto" may go to any model of the mode: the ticket's model is still one of them.
+  cfg.roles["worker"] = "auto";
+  CHECK_FALSE(gui::ai_changed("mcp_opencode", cfg));
+  cfg.agents_mode = "api";  // ...but not an MCP client when the agents call APIs
+  CHECK(gui::ai_changed("mcp_opencode", cfg));
+  // A model that is gone from karkas.toml is another AI whatever the roles say.
+  cfg.models.erase("mcp_opencode");
+  CHECK(gui::ai_changed("mcp_opencode", cfg));
 }

@@ -58,7 +58,7 @@ std::string git_credential_answer(std::string_view request, std::string_view hub
 // Karkas AI is not open to everyone yet (docs/adr/0062): without a Hub address it is "not available yet",
 // and the schema roles stay with the user's own AI. A test Hub: karkas login --hub <url>.
 inline constexpr const char* kKarkasAiUnavailable =
-    "Karkas AI is not available yet: give the schema roles to your own AI (Settings -> AI -> Roles); a test Hub: karkas login --hub <url>";
+    "Karkas AI is not available yet: give the schema roles to your own AI (Project -> Who works where); a test Hub: karkas login --hub <url>";
 
 struct HubAccount {
   std::string user, plan, status;  // status: active | trial | inactive | ...

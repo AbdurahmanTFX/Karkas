@@ -80,4 +80,26 @@ kk::Result<InitResult> init_project(const std::filesystem::path& root, std::stri
                                     ProjectKind kind = ProjectKind::Auto, std::string_view lang = "",
                                     InitOptions opts = {});
 
+// The commands of karkas.toml a project whose first language is `lang` usually has (MLANG-01/02, ADR 0079): the
+// ones `karkas init` sets, and the hints it leaves in comments. C++ has none: Karkas generates its build. An alias
+// ("ts", "py") is its language; an unknown word or "auto" has none.
+struct UsualCommands {
+  std::string build, run, test;      // set by init
+  std::string build_hint, run_hint;  // in comments when not set
+};
+UsualCommands usual_commands(std::string_view lang);
+
+// A project in `lang auto` settles on the languages of the code its blocks hold (ADR 0079), most files first:
+// they become `lang` of project.ksl with what `karkas init --lang <them>` gives a new project (C++: build
+// cmake-ninja, std, test doctest; the rules when the card has none), and `[project] lang` of karkas.toml. Without
+// C++ the usual commands of the first language are written where karkas.toml sets none. Nothing is written when
+// the project is not in auto or its blocks hold no code yet (langs is then empty).
+struct SettledLang {
+  std::vector<std::string> langs;  // the languages written, empty when nothing was settled
+  std::string build_command;       // the commands written to karkas.toml, "" for the ones not written
+  std::string run_command;
+  std::string test_command;
+};
+kk::Result<SettledLang> settle_auto_lang(const std::filesystem::path& root);
+
 }  // namespace kk::code

@@ -1240,3 +1240,68 @@
   checked as before: Linux needs libcurl, libsqlite3 and glibc 2.38+ (the GUI also libGLX and libOpenGL), C++ runtime
   static; `karkas check` and `hsgm` of the packaged CLI on a wavkit copy; Windows `--version` and `hsgm` under wine.
 - Pre-release v0.3.0-beta.1 on GitHub ("early alpha"); v0.2.1 stays the latest release.
+
+## ADR 0079 — a project in `lang auto` settles on the language of its code (2026-12-18)
+
+- Found on a platformer made with `lang auto`: the project stayed in `auto`, so every build of the agents was "build
+  ok" with nothing compiled, no test ran, and Run asked CMake to build a folder without CMakeLists.txt. Ten blocks
+  were marked implemented without their C++ ever being compiled.
+- Now the first build after the first code settles it (`code::settle_auto_lang`, before every build of
+  `TestService`): the languages of the blocks' code become `lang` with what `karkas init` gives that language (C++:
+  build, std, test doctest and the rules); Rust, Go, Python and JavaScript get their usual commands where none is
+  set. Run then builds the generated program (`build/<project>`) and runs it.
+- Run of a project without C++ and without a build command builds nothing (it was a CMake error). The one program
+  of a project's own build becomes its `run_command` (`agents::adopt_sole_program`).
+- Checked: the green triangle on a new `lang auto` project with C++ code builds `build/hello` and runs it; on a copy of
+  the platformer the build now shows the compiler's errors. Tests 694, all pass. Noted: T-0006 (check is silent about
+  a C++ leaf with code and no api/).
+
+## ADR 0080 — tiles as windows on a tiling Wayland compositor (2026-12-18)
+
+- Found on Hyprland: menus, combo lists and tooltips opened in a panel sent out as a window became windows (tiles)
+  of their own, and a panel sent out could not be brought back from its own window.
+- A small patch of ImGui at configure time (cmake/PatchImguiViewports.cmake, switch `kk_imgui_stay_in_their_window`,
+  set on Wayland) keeps popups and tooltips inside the window that opened them.
+- A panel that is a window has a first row with its name and "Back into the main window"; a right click on the row
+  lists the places; the window manager's close docks it back. Windows of the desktop get spots far right in ImGui's
+  space, apart from each other, also when restored at the start.
+- Checked headless (virtual positions on X11): popups stay in their window, the button and the close dock back.
+  Script commands for it: `win N`, `wclose N`, `wsize N W H`, `press`/`release`, `windows`.
+
+## ADR 0081 — another AI may run a ticket that stopped on a human (2026-12-18)
+
+- Found on the platformer: after switching the agents from opencode to Antigravity, Continue on its tickets was
+  refused with "nothing changed since". The AI of the agents is now part of what "changed" means.
+- The ticket card and the chat say when a ticket was worked on by another AI and offer "Continue with the new AI";
+  a refusal in the chat offers "Run anyway" (`--force`).
+
+## ADR 0082 — the project window (2026-12-18)
+
+- Asked for in bugs-karkas.md (4): a "Project" at the top with the AI and everything about the project.
+- The menu Project opens the project's pages of the settings window: About the project (card, folder, languages,
+  rules, blocks, how the agents work), Build, run and tests (the commands of karkas.toml with what an empty one does,
+  "Fill in the usual commands" for Python, JavaScript, Rust and Go), AI connections, Who works where, MCP; it also
+  opens project.ksl and karkas.toml. Settings keep appearance, schema, keys and the reference.
+- `core::set_config_value` puts a new key under its commented line or after the section's last setting, not after the
+  comments that follow the section. `code::usual_commands` is public. Texts say "Project -> AI".
+- Checked headless on wavkit and a new Python project: the pages, the menu, a command typed and saved, cleared and
+  removed, the usual commands filled in. Tests 703, all pass.
+
+## ADR 0083 — why the platformer could not get built (2026-12-18)
+
+- From the logs of Test_game (T-0004..T-0006): a worker's fix was judged by the whole project's build, which failed on
+  blocks the ticket had not reached; Antigravity's quota (429) was waited for 30 minutes and reported as "did not
+  answer"; the orchestrator read for all its 8 steps and ended with no decision.
+- The check of named blocks builds their targets only (`code::cmake_targets_of`, `runner::BuildOptions::targets`); a
+  session that ends on its client's quota fails its run's turns at once with the client's own text and what to do
+  (`RunLauncher::quota_reached`, `McpQueue::fail`); an agent's last step is said in its tool results; a C++ worker is
+  told that a header is included by its file name (the platformer's code guessed paths).
+- Checked on a copy of Test_game: `karkas test physics` builds physics alone and passes 8/8 (before: "build failed" on
+  level, entities, player, audio); level, entities, render and shared.types now show their own errors.
+
+## Beta 0.3.1-beta.1 (pre-release, 2026-12-18)
+
+- Version 0.3.1 with the pre-release label `-beta.1`: ADR 0079 to 0083 since 0.3.0-beta.1 (a `lang auto` project
+  settles on its language, popups and windows on tiling Wayland, another AI may run a stopped ticket, the project
+  window, a block checked by its own build, a client's quota said at once). nightly merged into main first.
+- Packages for Linux and Windows rebuilt and checked as for 0.3.0-beta.1.

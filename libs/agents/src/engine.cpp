@@ -428,7 +428,14 @@ struct Engine::Impl {
                         "tests/**/*.cpp of the block into one test program with doctest's main, so a new file runs at "
                         "the next test(); never write CMake files");
       vars.emplace_back("tester_test_hint", "doctest: #include <doctest/doctest.h>");
+      // The include path of the generated CMake (ADR 0083): the platformer's agents guessed paths no build finds.
+      vars.emplace_back("worker_code_hint",
+                        "C++: the build puts the api/ folder of this block and of every block it uses on the include "
+                        "path: include a header by its file name (#include \"types.hpp\"), never by a path "
+                        "(\"../../shared/types/api/types.hpp\", \"input/api/input.hpp\"). The fn lines of the card "
+                        "are declared in api/<name>.hpp and defined in impl/.\n");
     } else {
+      vars.emplace_back("worker_code_hint", "");
       const std::string lang_str = s->project.lang.value.empty() ? "the project's language" : s->project.lang.value;
       const std::string test_cmd = cfg.test_command.empty() ? "[test] command in karkas.toml" : cfg.test_command;
       const std::string hint = fmt::format("in {}, run via {}", lang_str, test_cmd);
@@ -440,8 +447,9 @@ struct Engine::Impl {
 
   AgentRunner runner() { return AgentRunner(root, cfg, providers, nullptr); }
 
-  // A fingerprint of everything a human changes to unblock a ticket: every card, every api/
-  // and the frozen set. The same fingerprint means nothing was done since the last run.
+  // A fingerprint of everything a human changes to unblock a ticket: every card, every api/,
+  // the frozen set and the AI the agents run on (ADR 0081: another AI may well answer otherwise).
+  // The same fingerprint means nothing was done since the last run.
   std::string state_hash() {
     auto s = schema();
     if (!s) return "";
@@ -453,7 +461,18 @@ struct Engine::Impl {
     if (auto st = index::StateStore(root).load()) {
       for (const auto& [id, h] : st->frozen_api) acc += "frozen " + id + " " + h + "\n";
     }
+    acc += ai_fingerprint();
     return fmt::format("{:016x}", core::fnv1a64(acc));
+  }
+
+  // The AI of the agents: the mode, which model each role, level and block goes to, and what each model is.
+  std::string ai_fingerprint() const {
+    std::string acc = "ai " + cfg.agents_mode + " " + cfg.mcp_client + "\n";
+    for (const auto& [role, tier] : cfg.roles) acc += "role " + role + " " + tier + "\n";
+    for (const auto& [level, tier] : cfg.levels) acc += fmt::format("level {} {}\n", level, tier);
+    for (const auto& [block, tier] : cfg.block_tiers) acc += "block " + block + " " + tier + "\n";
+    for (const auto& [name, t] : cfg.models) acc += "model " + name + " " + t.provider + " " + t.model + " " + t.base_url + " " + t.mcp_client + "\n";
+    return acc;
   }
 
   // Why running the ticket again would only repeat its last run (empty if it may run): a
@@ -491,8 +510,8 @@ struct Engine::Impl {
       if (core::contains(note, w)) return "";
     }
     if (state != state_hash()) return "";
-    return fmt::format("{} ended with {} and nothing changed since (cards, api/, approvals): running it again would only "
-                       "repeat that run.\n{}{}Act on it first, or run again with --force.",
+    return fmt::format("{} ended with {} and nothing changed since (cards, api/, approvals, the AI): running it again would "
+                       "only repeat that run.\n{}{}Act on it first, or run again with --force.",
                        t.id, status, cause.empty() ? "" : "cause: " + cause + "\n", note.empty() ? "" : "note: " + note + "\n");
   }
 

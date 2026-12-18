@@ -311,6 +311,37 @@ bool generates_cpp(const core::Schema& s) {
 }
 }  // namespace
 
+std::vector<std::string> cmake_targets_of(const core::Schema& schema, std::string_view cmake_text, const std::vector<std::string>& blocks) {
+  // The targets the file declares: add_library(<name> ...) and add_executable(<name> ...).
+  std::set<std::string> declared;
+  for (const auto& line : core::split(cmake_text, '\n')) {
+    const auto t = core::trim(line);
+    for (std::string_view head : {"add_library(", "add_executable("}) {
+      if (!t.starts_with(head)) continue;
+      auto rest = t.substr(head.size());
+      auto end = rest.find_first_of(" )");
+      if (end == std::string_view::npos || end == 0) continue;
+      // An INTERFACE library (a header-only shared block) has nothing to build: no build names it.
+      if (core::trim(rest.substr(end)).starts_with("INTERFACE")) continue;
+      declared.emplace(rest.substr(0, end));
+    }
+  }
+  std::vector<std::string> out;
+  for (const auto& id : blocks) {
+    const auto* b = schema.find(id);
+    if (b == nullptr || b->kind == core::BlockKind::Group) return {};
+    const auto t = core::target_name(id);
+    bool any = false;
+    for (const auto& name : {t, t + "_tests", t + "_integration"}) {
+      if (!declared.contains(name)) continue;
+      any = true;
+      if (std::find(out.begin(), out.end(), name) == out.end()) out.push_back(name);
+    }
+    if (!any) return {};
+  }
+  return out;
+}
+
 kk::Result<GenResult> write_cmake(const core::Schema& s) {
   if (!generates_cpp(s)) return GenResult{};
   GenResult g;

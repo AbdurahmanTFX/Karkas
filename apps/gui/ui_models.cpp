@@ -97,8 +97,7 @@ Ui::AiStatus Ui::ai_status() const {
 }
 
 void Ui::open_ai_settings() {
-  show_settings_ = true;
-  settings_page_ = SettingsPage::AiConnect;
+  open_settings_window(true, SettingsPage::AiConnect);
   start_ai_scan();
 }
 

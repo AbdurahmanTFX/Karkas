@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "kk/core/config.hpp"
+#include "kk/core/error.hpp"
 #include "kk/core/schema.hpp"
 
 namespace kk::agents {
@@ -32,6 +33,11 @@ RunTarget run_target(const core::Schema& schema, const core::Config& cfg, const 
 // Programs in the build folder, newest first, as paths from the project root: executable ELF files, without
 // libraries, CMake's own programs and the test programs Karkas generates. What run_command may name.
 std::vector<std::string> program_candidates(const std::filesystem::path& root, const core::Config& cfg, std::size_t max = 8);
+
+// After a build (ADR 0079): when nothing names the program (no run_command and no program of Karkas's own build)
+// and the build folder holds exactly one program, that program becomes [project] run_command of karkas.toml and
+// of `cfg`. Returns it ("" when nothing was named: no program, or more than one for the human to choose from).
+kk::Result<std::string> adopt_sole_program(const core::Schema& schema, core::Config& cfg);
 
 // What `karkas run` says when nothing can be run: the reason, the programs found, the line for karkas.toml.
 std::string run_target_help(const RunTarget& target, const std::vector<std::string>& candidates);

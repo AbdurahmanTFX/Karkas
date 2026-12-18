@@ -59,7 +59,7 @@ struct BuildOptions {
   fs::path source;                 // target project root
   fs::path build_dir;              // default <source>/build
   std::string doctest_include;     // passed as -DKARKAS_DOCTEST_DIR
-  std::string target;              // "" = all
+  std::vector<std::string> targets;  // none = all (ADR 0083: the targets of the blocks a check is about)
   std::chrono::seconds timeout{300};
   std::vector<std::string> cmake_args;
   OutputSink on_output;            // the output of configure and build as it comes

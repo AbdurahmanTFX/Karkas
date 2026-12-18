@@ -133,3 +133,50 @@ TEST_CASE("run: words for a shell") {
   CHECK(agents::shell_quote("it's") == "'it'\\''s'");
   CHECK(agents::shell_quote("") == "''");
 }
+
+TEST_CASE("run: the one program of a project's own build becomes its program to run (ADR 0079)") {
+  test::TempDir d{"run_adopt"};
+  test::write(d / "project.ksl", "@project own\nlang cpp\nbuild cmake-ninja\nstd c++20\ntest doctest\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose runs\nkind entry\nthread main\nfiles src/main.cpp\n");
+  test::write(d / "src/main.cpp", "int main() { return 0; }\n");
+  test::write(d / "CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(own CXX)\nadd_executable(game src/main.cpp)\n");
+  test::write(d / "karkas.toml", "[project]\nlang = \"cpp\"\n");
+  // A program as the build leaves it: an executable of this system.
+  auto program = [&](const std::string& rel) {
+#ifdef _WIN32
+    test::write(d / rel, std::string("MZ program"));
+#else
+    test::write(d / rel, std::string("\x7f" "ELF program"));
+    std::filesystem::permissions(d / rel, std::filesystem::perms::owner_exec, std::filesystem::perm_options::add);
+#endif
+  };
+  const std::string game = std::filesystem::path("build/bin/game" + kExe).make_preferred().string();
+  core::Config cfg;
+  auto none = agents::adopt_sole_program(load(d), cfg);
+  REQUIRE(none);
+  CHECK(none->empty());  // nothing built yet
+
+  program("build/bin/game" + kExe);
+  auto one = agents::adopt_sole_program(load(d), cfg);
+  REQUIRE_MESSAGE(one, (one ? "" : one.error().message));
+  CHECK(*one == game);
+  CHECK(cfg.run_command == game);
+  auto saved = core::load_config(d.path());
+  REQUIRE(saved);
+  CHECK(saved->run_command == game);  // the human sees it and can change it
+  CHECK(agents::run_target(load(d), cfg).ok());
+
+  // Named once: a second program does not replace it.
+  program("build/bin/tool" + kExe);
+  auto kept = agents::adopt_sole_program(load(d), cfg);
+  REQUIRE(kept);
+  CHECK(kept->empty());
+  CHECK(cfg.run_command == game);
+
+  // Two programs and nothing named: the human chooses from the list.
+  core::Config fresh;
+  auto two = agents::adopt_sole_program(load(d), fresh);
+  REQUIRE(two);
+  CHECK(two->empty());
+  CHECK(fresh.run_command.empty());
+}

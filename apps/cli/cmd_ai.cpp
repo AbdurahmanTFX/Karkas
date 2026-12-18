@@ -85,7 +85,7 @@ void print_scan_text(const llm::DiscoveryResult& res, const fs::path& root, cons
     std::cout << "  MCP: every MCP client found here is connected\n";
   }
   if (cfg != nullptr && !cfg->models.empty()) {
-    std::cout << "\nConnected AIs ([models.*], assign them per level or block: karkas-gui Settings -> AI, or [levels] / [blocks]):\n";
+    std::cout << "\nConnected AIs ([models.*], assign them per level or block: karkas-gui Project -> AI, or [levels] / [blocks]):\n";
     for (const auto& [name, t] : cfg->models) {
       std::string what = t.is_mcp() ? fmt::format("MCP  {}", t.bound_client().empty() ? std::string("any client")
                                                                                        : llm::mcp_client_name(t.bound_client()))
@@ -252,7 +252,7 @@ AutoRegister reg_ai([](CLI::App& cli, App& app) {
     auto r = llm::connect_mcp_client(root, client_id, {}, !connect_keep_mode);
     if (!r) die(r.error().str());
     std::cout << r->summary << "\n";
-    std::cout << fmt::format("added [models.{}]: assign it to a level or block (karkas-gui Settings -> AI, or [levels] 1 = \"{}\"); "
+    std::cout << fmt::format("added [models.{}]: assign it to a level or block (karkas-gui Project -> AI, or [levels] 1 = \"{}\"); "
                              "its turns go only to {}\n",
                              r->tier_name, r->tier_name, llm::mcp_client_name(client_id));
     (void)code::write_agent_guide(root, "AGENTS.md");

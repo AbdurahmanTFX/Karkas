@@ -100,12 +100,18 @@ may correct it by hand. A ticket an agent works on cannot be saved: stop the age
 Tickets that share no block can run at the same time. Stop ends an agent after its current step and leaves
 the ticket open.
 
+A ticket that stopped on something only you resolve is not run again while nothing changed: its cards, api/,
+approvals and the AI the agents run on. When you connected another AI since, the ticket says so and has "Continue
+with the new AI". When nothing changed and you want another try anyway, the refusal in the chat has "Run anyway".
+
 Clearing a list changes only the view. Tickets, journals and test results stay on disk, Restore shows them again.
 
 ## Run
 
 The green triangle builds and runs, the Run menu can also run without building. Karkas runs the program of the entry block.
-For a project with its own build, name the command in `karkas.toml`:
+A project made with `lang auto` takes the language of its code at its first build (C++ is then built by the CMake
+Karkas generates). When a project's own build makes exactly one program, that program is written to `karkas.toml`
+as `run_command` and runs. Otherwise name the command in `karkas.toml`:
 
 ```
 [project]
@@ -131,28 +137,42 @@ with Ctrl+Shift stay Karkas's.
 
 When the shell ends, Enter starts it again.
 
+## The project
+
+The menu Project opens the window of the project: About the project (its name, idea, folder, languages, the rules
+of project.ksl and how its agents work), Build, run and tests, and its AI. Build, run and tests holds the commands of
+karkas.toml (`[project] build_command`, `run_command`, `[test] command`; for C++ also the build folder and CMake
+arguments): a field is saved when it loses the focus or on Enter, an empty one is removed, and its quiet line says what
+Karkas does without it. A project in Python, JavaScript, Rust or Go has "Fill in the usual commands". The menu also
+opens project.ksl and karkas.toml in a tab. Settings keep what belongs to the program: appearance, schema, keys.
+
 ## Connecting an AI
 
-Settings → Connections. One is enough; several can share the work.
+Project → AI connections. One is enough; several can share the work.
 
 - **API**: Anthropic or anything compatible with OpenAI. Karkas keeps the *name* of the environment variable with
   the key, never the key. `export DEEPSEEK_API_KEY=...` before starting Karkas.
 - **Local server**: Ollama or LM Studio, found when it runs.
 - **MCP client**: Antigravity, Claude Code, Cursor, Codex and others on your subscription. Connect registers Karkas in
   the client; the client then takes the turns of the agents. Headless clients connected to the project start by
-  themselves when the switch in Settings → MCP is on; when it is off, let the client answer the waiting agents once via
+  themselves when the switch in Project → MCP is on; when it is off, let the client answer the waiting agents once via
   the button over the chat or the message `serve the karkas agents`, also while the task runs. A connected AI of
   "On this computer" has Disconnect in place of its state: a client loses Karkas and its AI leaves the project; a key
   or a local server takes its AIs (`[models.*]` of that provider) out of the project. The roles, levels and blocks
   that used them go back to their defaults.
 - **Karkas AI**: does the schema work on the Karkas Hub. Optional.
 
-Settings → Who works where: a block beats its level, a level beats the role. The rest takes the default of its role.
+Project → Who works where: a block beats its level, a level beats the role. The rest takes the default of its role.
 
 ## Panels
 
 Drag a panel by its title to any edge or onto another panel. The menu Windows shows and hides them. A panel lies
 over the others only when you choose that in the menu of its title; otherwise it goes back to its place.
+
+"Separate window" in that menu makes the panel a window of the desktop. Its first row has the button "Back into the
+main window" (in a narrow window its icon alone), and a right click on the row lists the places. Closing that window
+with the window manager also brings the panel back, nothing is lost. On Wayland its menus and tooltips stay inside it,
+also on a tiling compositor (Hyprland, sway).
 
 Sizes: drag a border, or the point where two borders meet to move both. A window is pulled by its sides and corners.
 Dialogs open in the middle of the window, never larger than it, and can be resized; a preview of a change has Back,

@@ -281,7 +281,7 @@
 {"no client of this project can start here", "ни один клиент проекта не может запуститься здесь"},
 {"{} start and answer the waiting agents", "{} запускаются и отвечают ждущим агентам"},
 {"no agent waits for an answer now", "Сейчас ни один агент не ждёт ответа"},
-{"no AI client that Karkas can start is connected to this project: connect one in Settings -> AI", "К проекту не подключён ИИ-клиент, который Karkas может запустить: подключите его в Настройки -> ИИ"},
+{"no AI client that Karkas can start is connected to this project: connect one in Project -> AI", "К проекту не подключён ИИ-клиент, который Karkas может запустить: подключите его в Проект -> ИИ"},
 {"the agents wait for {}: tell it there: {}", "Агенты ждут {}: скажите ему там: {}"},
 {"the previous command is still running", "Предыдущая команда ещё выполняется"},
 {"Start the server at {}", "Запустите сервер {}"},

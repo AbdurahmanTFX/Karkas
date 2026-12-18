@@ -934,6 +934,50 @@ TEST_CASE("mcp mode: the last line a failed session wrote says why it failed (AD
   CHECK(agents::RunLauncher::error_line(std::string(500, 'x')).size() <= 200);
 }
 
+TEST_CASE("mcp mode: the limit of a client's subscription is told apart from other failures (ADR 0083)") {
+  // Antigravity on the platformer (Test_game, T-0006): the quota of the plan ran out in the middle of a run.
+  CHECK(agents::RunLauncher::quota_reached(
+            R"(AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h1m39s.","status":"RESOURCE_EXHAUSTED","erro...)") ==
+        "RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h1m39s.");
+  CHECK(agents::RunLauncher::quota_reached("Error: 429 Too Many Requests") == "Error: 429 Too Many Requests");
+  CHECK_FALSE(agents::RunLauncher::quota_reached("Error: Rate limit exceeded, retry later").empty());
+  CHECK(agents::RunLauncher::quota_reached("Error: Model seaglass-alpha-free has been deprecated.").empty());
+  CHECK(agents::RunLauncher::quota_reached("").empty());
+}
+
+#ifndef _WIN32  // the stand-in for the client is a shell script (docs/adr/0046)
+TEST_CASE("mcp mode: a session that ends on its client's quota stops the run at once and says so, not after mcp_wait_s (ADR 0083)") {
+  test::FixtureCopy p{"wavkit"};
+  test::FakeTests tests;
+  auto cfg = test::test_config();
+  cfg.agents_mode = "mcp";
+  cfg.mcp_wait_s = 120;
+  cfg.mcp_launch = "claude";
+  auto fake = p / "fake-client.sh";
+  test::write(fake, R"SH(#!/bin/sh
+n=$(cat "$KK_FAKE_OUT/starts" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$KK_FAKE_OUT/starts"
+echo 'AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 2h1m39s.","status":"RESOURCE_EXHAUSTED"}' >&2
+exit 3
+)SH");
+  std::filesystem::permissions(fake, std::filesystem::perms::owner_all);
+  cfg.mcp_launch_command = fake.string();
+  ::setenv("KK_FAKE_OUT", p.path().string().c_str(), 1);
+  agents::EngineOptions o;
+  o.tests = &tests;
+  auto e = agents::Engine::create(p.path(), cfg, o);
+  REQUIRE_MESSAGE(e, (e ? "" : e.error().str()));
+  auto t0 = std::chrono::steady_clock::now();
+  auto r = (*e)->task("the ring can be reset");
+  CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(30));  // at once, not after mcp_wait_s
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(test::read(p / "starts") == "1\n");  // a quota does not come back in a second: no second start
+  auto ticket = test::read(p / ".karkas/tickets/T-0001.ksl");
+  CHECK_MESSAGE(core::contains(ticket, "Individual quota reached"), ticket);
+  CHECK_MESSAGE(core::contains(ticket, "Who works where"), ticket);
+  CHECK(llm::McpQueue(p / ".karkas/mcp").waiting().empty());  // nothing left for another client to take
+}
+#endif
+
 #ifndef _WIN32  // the stand-in for gemini is a shell script (docs/adr/0046)
 TEST_CASE("mcp mode: a Gemini CLI session serves its run from a folder outside the project (ADR 0076)") {
   test::FixtureCopy p{"wavkit"};

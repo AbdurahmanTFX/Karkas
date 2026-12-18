@@ -34,6 +34,7 @@
 #include "keys.hpp"
 #include "palette.hpp"
 #include "picker.hpp"
+#include "project_info.hpp"
 #include "run.hpp"
 #include "selectable.hpp"
 #include "settings.hpp"
@@ -88,7 +89,8 @@ class Ui {
   bool draw(const std::shared_ptr<const Model>& m, bool first_frame);
   Request& request() { return req_; }
   [[nodiscard]] bool quit_requested() const { return quit_; }
-  void open_settings() { show_settings_ = true; }
+  void open_settings() { open_settings_window(false); }
+  void open_project_settings() { open_settings_window(true); }  // the project window (headless checks: --project-settings)
   void open_prototype() { set_prototype(true); }  // prototype mode (headless checks: --prototype)
   void open_chat() {
     show_chat_ = true;
@@ -99,13 +101,19 @@ class Ui {
   void set_project_root(std::filesystem::path root);
 
  private:
-  enum class SettingsPage { Look, Schema, Keys, AiConnect, AiWho, AiMcp, Guide };
+  // One window, two sets of pages (ADR 0082): the program's (Look .. Guide) and the project's (ProjectAbout .. AiMcp).
+  enum class SettingsPage { Look, Schema, Keys, AiConnect, AiWho, AiMcp, Guide, ProjectAbout, ProjectBuild };
+  [[nodiscard]] static bool project_page(SettingsPage p) {
+    return p == SettingsPage::ProjectAbout || p == SettingsPage::ProjectBuild || p == SettingsPage::AiConnect || p == SettingsPage::AiWho ||
+           p == SettingsPage::AiMcp;
+  }
   enum class SideView { Explorer, Search, Changes, Settings, Chat };
 
   // shell (ui_shell.cpp)
   // The top of the window (ui_header.cpp, ADR 0071): the menus, the search, the run button.
   void draw_menu(const Model* m);
   void file_menu();
+  void project_menu(const Model* m);  // the menu "Project" (ADR 0082)
   void view_menu(const Model* m);
   void show_guide();  // the reference, in the settings window
   void view_menu_items();  // what the schema shows and how: the menu "View" and the toolbar
@@ -159,6 +167,9 @@ class Ui {
   // the cross (true when pressed). Beside others or floating the tab or the title bar does that.
   [[nodiscard]] bool tile_alone() const;
   bool tile_header(Tile t, const char* title);
+  // The first row of a tile that is a window of the desktop (ADR 0080): its name, a right click lists the places, and
+  // the button that brings it back into the main window. A tiling compositor draws no title bar of its own.
+  void tile_out_header(Tile t, const std::string& title);
   bool begin_editor_window();
   void order_windows();  // the schema at the back, the dockspace over it, floating windows on top
   void fit_view();       // fit the blocks into the part of the schema that no panel covers
@@ -174,7 +185,7 @@ class Ui {
   float chrome_h_ = 0.0f;  // the editor's tab bar and toolbar over the schema (last frame)
   ImVec2 canvas_min_{0, 0}, canvas_max_{0, 0};
   std::string editor_tab_ = "#schema";  // "#schema" or the open file shown
-  // Unified AI settings (Settings -> AI: Connections, Levels & blocks, MCP & launch; ADR 0011, 0024, 0055).
+  // Unified AI settings (Project -> AI: Connections, Levels & blocks, MCP & launch; ADR 0011, 0024, 0055).
   void settings_ai(const Model* m);
   void settings_ai_connections();
   void settings_karkas_ai();  // login, account and "schema by Karkas AI" (docs/adr/0062)
@@ -182,6 +193,13 @@ class Ui {
   void settings_ai_levels(const Model* m);
   void settings_ai_mcp();
   void open_ai_settings();
+  // The window with the program's pages or the project's, at the page last shown there; `page` instead of that one.
+  void open_settings_window(bool project, std::optional<SettingsPage> page = std::nullopt);
+  void toggle_settings_window();  // the key and the gear: the program's pages, shown or hidden
+  // The project's own pages (ADR 0082): what it is, and how it is built, run and tested.
+  void project_about_page(const Model* m);
+  void project_build_page();
+  void save_project_command(const std::string& section, const std::string& key, const std::string& value);
   // The AI the agents use, in a few words, or what it lacks (status bar, chat, start of the settings).
   struct AiStatus {
     std::string text;
@@ -520,7 +538,15 @@ class Ui {
   SideView side_ = SideView::Explorer;
   bool show_settings_ = false;  // the settings window
   SettingsPage settings_page_ = SettingsPage::Look;
+  SettingsPage program_page_ = SettingsPage::Look, project_page_ = SettingsPage::ProjectAbout;  // last shown of each
+  ProjectInfo project_info_;  // read when the project window opens and after a change of karkas.toml
+  bool project_info_read_ = false;
+  std::map<std::string, std::string> project_edit_;  // the command fields while they are typed in, by key
+  std::string project_msg_;  // the last save: its error, or what was written
+  bool project_msg_failed_ = false;
   core::Config cfg_;  // karkas.toml of the project (models, levels, blocks, roles)
+  // "This ticket was worked on by another AI (was); the agents now go to ..." (ADR 0081).
+  [[nodiscard]] std::string other_ai_text(const std::string& was) const;
   std::string cfg_error_;
   std::string api_edit_;  // API being edited ("" none, "+" new)
   char api_name_[32] = {};

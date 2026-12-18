@@ -2,7 +2,10 @@
 
 #include <fmt/format.h>
 
+#include "kk/agents/run.hpp"
 #include "kk/agents/testing.hpp"
+#include "kk/core/platform.hpp"
+#include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 #include "kk/templates.hpp"
 #include "kk/test/support.hpp"
@@ -216,4 +219,73 @@ TEST_CASE("testing: doctest for target builds is the build tree's when it is the
   CHECK(test::read(d / ".karkas/cache/doctest/doctest.h") == *embedded);
   // Nowhere to write it: nothing is passed, the generated CMake looks for doctest itself.
   CHECK(agents::TestService::doctest_include("", {}).empty());
+}
+
+TEST_CASE("testing: a project in lang auto with C++ code is built for real and its program runs (ADR 0079)") {
+  test::TempDir d{"auto_cpp"};
+  test::write(d / "project.ksl", "@project game\nidea a small game\nlang    auto\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose runs the game\nkind entry\nthread main\n");
+  test::write(d / "blocks/app/impl/main.cpp", "int main() { return missing_function(); }\n");
+  core::Config cfg;
+  {
+    // Before ADR 0079 this was "build ok" with nothing compiled.
+    agents::TestService svc(d.path(), cfg);
+    auto r = svc.build_and_test({"app"});
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+    CHECK_FALSE(r->build_ok);
+    CHECK_MESSAGE(core::contains(r->text, "missing_function"), r->text);
+  }
+  CHECK(core::contains(test::read(d / "project.ksl"), "lang    cpp\n"));
+
+  test::write(d / "blocks/app/impl/main.cpp", "int main() { return 0; }\n");
+  agents::TestService svc(d.path(), cfg);
+  auto b = svc.build_program([](std::string_view) {});
+  REQUIRE_MESSAGE(b, (b ? "" : b.error().message));
+  CHECK_MESSAGE(b->ok, b->log);
+  auto schema = core::load_schema(d.path());
+  REQUIRE(schema);
+  auto t = agents::run_target(*schema, cfg);
+  CHECK_MESSAGE(t.ok(), t.error);
+  CHECK(core::is_executable(d.path() / t.generated));
+}
+
+TEST_CASE("testing: build and run of a project without C++ and without a build command builds nothing (ADR 0079)") {
+  test::TempDir d{"no_build"};
+  test::write(d / "project.ksl", "@project tool\nlang    python\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose runs the tool\nkind entry\nthread main\n");
+  test::write(d / "blocks/app/impl/main.py", "print('hi')\n");
+  core::Config cfg;
+  agents::TestService svc(d.path(), cfg);
+  auto b = svc.build_program([](std::string_view) {});
+  REQUIRE_MESSAGE(b, (b ? "" : b.error().message));
+  CHECK_MESSAGE(b->ok, b->summary);
+  CHECK_FALSE(std::filesystem::exists(d / "CMakeLists.txt"));
+}
+
+TEST_CASE("testing: the build of one block's check builds that block, not the errors of another block (ADR 0083)") {
+  // The platformer (Test_game, T-0006): every worker's fix was refused because the whole project's build failed on
+  // the other blocks the ticket had not reached yet.
+  test::TempDir d{"two_leaves"};
+  test::write(d / "project.ksl", "@project two\nlang    cpp\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\n");
+  test::write(d / "blocks/good/block.ksl", "@block good\npurpose adds\nkind leaf\nthread main\nfn add(a: int, b: int) -> int\n");
+  test::write(d / "blocks/good/api/good.hpp", "#pragma once\nnamespace good { int add(int a, int b); }\n");
+  test::write(d / "blocks/good/impl/good.cpp", "#include \"good.hpp\"\nnamespace good { int add(int a, int b) { return a + b; } }\n");
+  test::write(d / "blocks/good/tests/unit/test_good.cpp",
+              "#include <doctest/doctest.h>\n#include \"good.hpp\"\nTEST_CASE(\"add\") { CHECK(good::add(2, 3) == 5); }\n");
+  test::write(d / "blocks/broken/block.ksl", "@block broken\npurpose fails\nkind leaf\nthread main\nfn f() -> int\n");
+  test::write(d / "blocks/broken/api/broken.hpp", "#pragma once\nnamespace broken { int f(); }\n");
+  test::write(d / "blocks/broken/impl/broken.cpp", "#include \"broken_missing.hpp\"\nnamespace broken { int f() { return 1; } }\n");
+  core::Config cfg;
+  agents::TestService svc(d.path(), cfg);
+  auto good = svc.build_and_test({"good"});
+  REQUIRE_MESSAGE(good, (good ? "" : good.error().message));
+  CHECK_MESSAGE(good->build_ok, good->text);
+  CHECK_MESSAGE(good->ok, good->text);
+  auto broken = svc.build_and_test({"broken"});
+  REQUIRE(broken);
+  CHECK_FALSE(broken->build_ok);
+  CHECK_MESSAGE(core::contains(broken->text, "broken_missing.hpp"), broken->text);
+  auto all = svc.build_and_test({});  // the project as a whole still shows every error
+  REQUIRE(all);
+  CHECK_FALSE(all->build_ok);
 }

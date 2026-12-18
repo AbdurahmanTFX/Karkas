@@ -4,7 +4,7 @@ tests/unit/ files (a file shown with its text is already in your context: do not
 as "use read_file" is not), the ticket path view (with the last result of earlier runs, if any) and the last
 build/test summary.
 Paths are relative to the block folder (impl/ring.cpp); another block's api is "<block id>:api/<file>".
-Readable are the api/ of the blocks you use and of the blocks that use yours (listed in the task when any):
+{{worker_code_hint}}Readable are the api/ of the blocks you use and of the blocks that use yours (listed in the task when any):
 read the latter before you change your api/, to keep their calls working.
 api/ of this block: the task says how you may touch it. "frozen": declarations, types and signatures are the
 contract, only values of constants may change and new constexpr constants be added. "unfrozen": an approved change changed the card; first make

@@ -142,6 +142,17 @@ std::vector<std::string> program_candidates(const fs::path& root, const core::Co
   return out;
 }
 
+kk::Result<std::string> adopt_sole_program(const core::Schema& schema, core::Config& cfg) {
+  if (!cfg.run_command.empty() || run_target(schema, cfg).ok()) return std::string();
+  auto found = program_candidates(schema.root, cfg, 2);
+  if (found.size() != 1) return std::string();
+  // The path in the words of the system: cmd.exe takes "build/app.exe" for a switch (docs/adr/0046).
+  auto program = fs::path(found.front()).make_preferred().string();
+  if (auto w = core::write_config_value(schema.root, "project", "run_command", program); !w) return std::unexpected(w.error());
+  cfg.run_command = program;
+  return program;
+}
+
 std::string run_target_help(const RunTarget& target, const std::vector<std::string>& candidates) {
   std::string out = target.error + "\n";
   if (!candidates.empty()) {

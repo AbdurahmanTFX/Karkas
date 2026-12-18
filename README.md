@@ -147,7 +147,7 @@ Agents work with **any AI** — via API (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `
 `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, local Ollama / LM Studio / llama.cpp, or any OpenAI-compatible
 endpoint) or via MCP (Antigravity, Cursor, VS Code, Codex CLI, Gemini CLI, Claude Code, or any `.mcp.json`
 client). Karkas discovers installed AI tools, local servers and API keys automatically (`karkas ai` or
-**Settings → AI** in the GUI).
+**Project → AI** in the GUI).
 
 ## Quick start
 

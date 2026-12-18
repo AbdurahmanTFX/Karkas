@@ -11,10 +11,12 @@
 #include <unistd.h>
 #endif
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <nlohmann/json.hpp>
 
 #include "kk/core/paths.hpp"
@@ -567,6 +569,22 @@ void RunLauncher::reap() {
       // that is gone, a login that ran out, ADR 0076). After its second try the turn waits for a client.
       auto err = core::read_file(dir_ / (run + ".err")).value_or("");
       auto why = error_line(s.err_from < err.size() ? std::string_view(err).substr(s.err_from) : std::string_view());
+      // The quota of the client's plan does not come back in a second, nor in the wait of a turn: the run stops at
+      // once and says so, instead of a try more and half an hour of waiting for "did not answer" (ADR 0083).
+      if (auto quota = quota_reached(why); !quota.empty()) {
+        const std::string name = s.client.empty() || s.client == "custom" ? std::string("the client") : llm::mcp_client_name(s.client);
+        const std::string reason = fmt::format(
+            "{} reached the limit of its subscription: \"{}\". Give the agents another AI (karkas-gui: Project -> Who works "
+            "where) and continue, or continue when the limit resets",
+            name, quota);
+        spdlog::warn("launch: the {} session of run {} ended on the limit of its subscription (\"{}\"): the run stops",
+                     s.client.empty() ? "client" : s.client, run, quota);
+        record_cost(run, s, line);
+        for (const auto& t : queue_.waiting()) {
+          if (t.run == run) queue_.fail(t.id, reason);
+        }
+        continue;
+      }
       spdlog::warn("launch: the {} session of run {} ended with exit {}{}{}", s.client.empty() ? "client" : s.client,
                    run, exit_code, why.empty() ? std::string() : fmt::format(": \"{}\"", why),
                    s.launches >= 2 ? "; no session starts for it again, the turn waits for a client" : "");
@@ -620,6 +638,26 @@ std::string RunLauncher::error_line(std::string_view text) {
     last = last.substr(0, n) + "...";
   }
   return last;
+}
+
+std::string RunLauncher::quota_reached(std::string_view error_line) {
+  const std::string low = core::to_lower(std::string(error_line));
+  static constexpr std::string_view kSigns[] = {"resource_exhausted", "quota",      "rate limit", "rate_limit", "ratelimit",
+                                                "too many requests",  "code 429",   "status 429", "error 429",  "usage limit"};
+  if (std::none_of(std::begin(kSigns), std::end(kSigns), [&](std::string_view sign) { return low.find(sign) != std::string::npos; })) {
+    return {};
+  }
+  // The client's own short text of a JSON error ("short_error":"..."), else the whole line.
+  constexpr std::string_view kShort = "\"short_error\":\"";
+  if (auto at = error_line.find(kShort); at != std::string_view::npos) {
+    std::string out;
+    for (std::size_t i = at + kShort.size(); i < error_line.size() && error_line[i] != '"'; ++i) {
+      if (error_line[i] == '\\' && i + 1 < error_line.size()) ++i;
+      out += error_line[i];
+    }
+    if (!out.empty()) return out;
+  }
+  return std::string(error_line);
 }
 
 std::string RunLauncher::refusal(const std::string& result_line) {
