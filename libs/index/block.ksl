@@ -10,6 +10,7 @@ fn      overview(options) -> string
 fn      snapshot() -> Snapshot
 fn      runs(since) -> RunRow[]
 fn      now() -> string
+fn      code_of(block, name) -> Result<string>
 use     libs.core
 inv     deleting index.db loses no information
 inv     an update without changes rewrites nothing
