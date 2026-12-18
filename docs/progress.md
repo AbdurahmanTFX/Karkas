@@ -1298,3 +1298,10 @@
   told that a header is included by its file name (the platformer's code guessed paths).
 - Checked on a copy of Test_game: `karkas test physics` builds physics alone and passes 8/8 (before: "build failed" on
   level, entities, player, audio); level, entities, render and shared.types now show their own errors.
+
+## Beta 0.3.1-beta.1 (pre-release, 2026-12-18)
+
+- Version 0.3.1 with the pre-release label `-beta.1`: ADR 0079 to 0083 since 0.3.0-beta.1 (a `lang auto` project
+  settles on its language, popups and windows on tiling Wayland, another AI may run a stopped ticket, the project
+  window, a block checked by its own build, a client's quota said at once). nightly merged into main first.
+- Packages for Linux and Windows rebuilt and checked as for 0.3.0-beta.1.
