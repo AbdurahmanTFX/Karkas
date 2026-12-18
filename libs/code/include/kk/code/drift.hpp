@@ -1,6 +1,6 @@
 #pragma once
 // Stand-alone drift check (used by `karkas check`): analyzes every code file and
-// returns D01–D09 issues.
+// returns D01–D10 issues.
 #include <vector>
 
 #include "kk/core/schema.hpp"

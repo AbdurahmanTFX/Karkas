@@ -246,3 +246,42 @@ TEST_CASE("drift: facts of another analyzer version are not reused (ADR 0029)") 
   CHECK(st->changed);
   CHECK(b.analyzed > 0);  // every file again with the new analyzer
 }
+
+TEST_CASE("drift D10: a call link of the card that the code never makes (ADR 0085)") {
+  // Test_game: the card of app said call window:launch, its code opened no window and the ticket was closed as done.
+  test::TempDir d{"dead_call"};
+  test::write(d / "project.ksl", "@project game\nlang    cpp\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\n");
+  auto leaf = [&](const std::string& id, const std::string& lines, const std::string& api, const std::string& impl) {
+    test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose p\n" + lines);
+    if (!api.empty()) test::write(d / ("blocks/" + id + "/api/" + id + ".hpp"), "#pragma once\n" + api);
+    if (!impl.empty()) test::write(d / ("blocks/" + id + "/impl/" + id + ".cpp"), impl);
+  };
+  leaf("window", "kind leaf\nthread main\nfn launch() -> void\nfn present() -> void\n", "namespace window { void launch(); void Present(); }\n",
+       "namespace window { void launch() {}\nvoid Present() {} }\n");
+  leaf("input", "kind leaf\nthread main\nfn poll() -> int\n", "namespace input { int poll(); }\n", "namespace input { int poll() { return 1; } }\n");
+  leaf("later", "kind leaf\nthread main\nfn go() -> void\n", "", "");  // designed, not written
+  leaf("audio", "kind leaf\nthread main\nfn beep() -> void\n", "", "void beep() {}\n");  // written, without its header
+  const std::string card = "kind entry\nthread main\ncall window:launch\ncall window:present\ncall input:poll\ncall later:go\ncall audio:beep\n";
+  leaf("app", card, "", "// window::launch() comes later\nint main() {\n  auto next = &input::poll;  // a call through a pointer\n  window::Present();\n  return next();\n}\n");
+  auto d10 = [&] {
+    auto s = core::load_schema(d.path());
+    REQUIRE(s);
+    std::vector<core::Issue> out;
+    for (auto& i : code::check_drift(*s)) {
+      if (i.code == "D10") out.push_back(i);
+    }
+    return out;
+  };
+  auto found = d10();
+  REQUIRE(found.size() == 2);
+  CHECK_MESSAGE(core::contains(found[1].message, "audio:beep"), found[1].message);
+  CHECK(found[0].severity == 'W');
+  CHECK(found[0].block == "app");
+  CHECK(found[0].loc.file == "blocks/app/block.ksl");
+  CHECK(found[0].loc.line == 5);
+  CHECK_MESSAGE(core::contains(found[0].message, "window:launch"), found[0].message);
+  leaf("app", card, "", "void beep();\nint main() { window::launch(); window::Present(); beep(); return input::poll(); }\n");
+  CHECK(d10().empty());
+  std::filesystem::remove_all(d / "blocks/app/impl");  // no code yet: nothing to compare the card with
+  CHECK(d10().empty());
+}

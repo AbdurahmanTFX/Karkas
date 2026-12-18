@@ -313,6 +313,25 @@ const std::set<std::string>& builtin_types() {
   return s;
 }
 
+// Every identifier of a source text, without those of // and /* */ comments.
+std::vector<std::string> identifiers_outside_comments(std::string_view text) {
+  std::vector<std::string> out;
+  std::string cur;
+  for (std::size_t i = 0; i <= text.size(); ++i) {
+    const char c = i < text.size() ? text[i] : ' ';
+    if (std::isalnum(static_cast<unsigned char>(c)) || c == '_') {
+      cur.push_back(c);
+      continue;
+    }
+    if (!cur.empty()) out.push_back(std::move(cur));
+    cur.clear();
+    if (c != '/' || i + 1 >= text.size()) continue;
+    if (text[i + 1] == '/') i = std::min(text.find('\n', i), text.size());
+    if (text.compare(i, 2, "/*") == 0) i = std::min(text.find("*/", i + 2), text.size() - 1) + 1;
+  }
+  return out;
+}
+
 std::vector<std::string> type_identifiers(std::string_view type) {
   std::vector<std::string> out;
   std::string cur;
@@ -734,6 +753,42 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
     bool contract = std::any_of(facts.files.begin(), facts.files.end(),
                                 [&](const index::CodeFile& f) { return f.block == b.id && is_contract_test(f.path); });
     if (!contract) issue("D08", 'W', b.id, "leaf has no contract tests (tests/contract/)", b.dir, 0);
+  }
+
+  // D10: a call link the caller's code never makes (docs/adr/0085): the card promises a connection that is not there.
+  // Only where both sides have code: a design has its links before its code.
+  {
+    std::map<std::string, std::set<std::string>> made;  // block -> the names its code calls
+    std::map<std::string, std::vector<std::string>> code_of;
+    for (const auto& f : facts.files) {
+      if (f.role != "impl" || f.skeleton || f.block.empty()) continue;
+      code_of[f.block].push_back(f.path);
+      auto it = facts.facts.find(f.path);
+      if (it == facts.facts.end()) continue;
+      for (const auto& r : it->second.refs) {
+        if (r.kind == "call") made[f.block].insert(core::to_ident(r.target));
+      }
+    }
+    std::map<std::string, std::set<std::string>> named;  // block -> every identifier of its code outside comments
+    for (const auto& l : links) {
+      // A link through a queue or an adapter (via=) is not made by name.
+      if (l.kind != core::LinkKind::Call || l.dst_port.empty() || !l.via.empty()) continue;
+      const auto* from = schema.find(l.src_block);
+      if (from == nullptr || from->external() || !code_of.contains(l.src_block)) continue;
+      if (!has_api(l.dst_block) && !code_of.contains(l.dst_block)) continue;
+      if (made[l.src_block].contains(l.dst_port)) continue;
+      auto [it, fresh] = named.try_emplace(l.src_block);
+      if (fresh) {  // a function passed as a pointer or a callback is named, not called
+        for (const auto& path : code_of[l.src_block]) {
+          for (const auto& id : identifiers_outside_comments(core::read_file(schema.root / path).value_or(""))) it->second.insert(core::to_ident(id));
+        }
+      }
+      if (!it->second.contains(l.dst_port)) {
+        const auto* card = schema.find(l.declared_in);
+        issue("D10", 'W', l.src_block, fmt::format("the card calls {}:{}, the code never does", l.dst_block, l.dst_port),
+              card == nullptr ? from->file : card->file, l.line);
+      }
+    }
   }
 
   // D06: code files outside block folders.

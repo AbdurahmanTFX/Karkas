@@ -1,5 +1,5 @@
 #pragma once
-// C++ code analysis with tree-sitter (8.1) and the deterministic drift checks D01–D09 (8.2).
+// C++ code analysis with tree-sitter (8.1) and the deterministic drift checks D01–D10 (8.2).
 #include <set>
 #include <string>
 #include <string_view>
@@ -14,7 +14,7 @@ class CppAnalyzer final : public index::ICodeAnalyzer {
   // aliases, functions, methods with parameter counts and signatures), function
   // definitions and called names in other files.
   index::FileFacts analyze(const index::CodeFile& file, std::string_view content) override;
-  // D01–D09 over the whole schema plus resolved include/call references.
+  // D01–D10 over the whole schema plus resolved include/call references.
   index::CheckOutput check(const core::Schema& schema, const index::IndexFacts& facts) override;
   // The build of this analyzer (ADR 0029): a change of analyze() or check() comes with a new build of
   // analyzer.cpp, so the index analyzes and checks again; karkas and karkas-gui link the same object.
