@@ -1,7 +1,7 @@
 @change C-0002
 from    mcp
 reason  ADR 0085: a build that breaks between blocks is repaired by one agent
-status  pending
+status  approved
 --- diff
 ~ @block libs.agents
 - inv a worker writes only impl/ and tests/unit/ of its own leaf, or the listed files of its imported block
