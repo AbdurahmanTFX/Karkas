@@ -1,0 +1,8 @@
+@ticket T-0008
+kind    bug
+origin  agent
+status  open
+symptom Wayland: a tile sent out that is tiled next to the main window keeps its own width and height, a black band stays at its right and top
+fact    found at apps.gui
+fact    evidence Hyprland 0.57.2, os_windows=[inspector] at the start, main window and tile on one workspace; the same in the program of 2026-12-18 and after ADR 0089; alone on a workspace the tile fills its window. See apps/gui/ui_shell.cpp: SetNextWindowSize of req 3 and the size the compositor gives
+fact    block apps.gui
