@@ -1360,6 +1360,12 @@ struct Engine::Impl {
           out.files = sget(rep, "files");
           out.tests = sget(rep, "tests");
           out.api = sget(rep, "api");
+          out.left.clear();
+          if (rep.contains("left") && rep["left"].is_array()) {
+            for (const auto& l : rep["left"]) {
+              if (l.is_object() && !sget(l, "block").empty()) out.left.emplace_back(sget(l, "block"), sget(l, "what"));
+            }
+          }
           auto prop = normalize_block_proposal(sget(rep, "proposal"), block);
           if (!prop.empty()) {
             auto d = parse_diff(prop);
@@ -2956,6 +2962,10 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
   std::vector<std::string> done_blocks;
   std::set<std::string> inv_tested;             // leaves whose new invariants went to the tester in this run
   std::map<std::string, std::string> retask;    // leaf → what its next worker run must do first
+  // What the blocks done in this run say others still need (docs/adr/0086): the ticket does not close on its plan while
+  // something is asked, the orchestrator decides with it, and the worker of the block reads it.
+  std::map<std::string, std::vector<std::string>> asked;  // block → "what (asked by whom)"
+  std::map<std::string, int> sent_again;                  // block → how often an ask made it free for one more send
   // The plan of a feature (ADR 0026): the blocks the orchestrator listed in `next`, sent one after
   // another without asking it again; it hears of the ticket only when a block does not end done.
   struct PlanStep {
@@ -3095,6 +3105,61 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
     }
   }
   auto changed_blocks = [&]() { return std::set<std::string>(done_blocks.begin(), done_blocks.end()); };
+  auto ask_block = [&](const std::string& block, const std::string& what, const std::string& by) {
+    if (!core::in_scope(limit, block)) {
+      done_lines.push_back({"note", fmt::format("{} names work outside the scope: {}: {}", by, block, shorten(what, 200)), {}, 0});
+      return;
+    }
+    auto& list = asked[block];
+    const auto text = fmt::format("{} (asked by {})", shorten(what, 300), by);
+    if (std::find(list.begin(), list.end(), text) == list.end()) list.push_back(text);
+    // It may be sent once more for it, twice in a run: two blocks that ask each other end at the orchestrator.
+    if (answered.contains(block) && ++sent_again[block] <= 2) answered.erase(block);
+  };
+  auto asked_text = [&](const std::string& sep) {
+    std::vector<std::string> out;
+    for (const auto& [blk, whats] : asked) {
+      for (const auto& w : whats) out.push_back(blk + ": " + w);
+    }
+    return core::join(out, sep);
+  };
+  // An approved change of the cards is news for its blocks: what they answered before it does not stand any more, and a
+  // block that was done is asked for the rest.
+  auto card_changed = [&](const std::string& change, const std::string& by) {
+    auto c = m.changes.load(change);
+    if (!c) return;
+    const std::set<std::string> done(done_blocks.begin(), done_blocks.end());
+    for (const auto& d : c->diff) {
+      if (!d.text.starts_with("@block ")) continue;
+      const auto blk = std::string(core::trim(std::string_view(d.text).substr(7)));
+      if (blk == by) continue;
+      if (done.contains(blk)) {
+        ask_block(blk, fmt::format("its card changed after it was done ({}: {})", change, shorten(c->reason.value, 160)), by.empty() ? "the change" : by);
+      } else {
+        answered.erase(blk);
+      }
+    }
+  };
+  // A block of this ticket that uses one whose code is only the generated skeleton does not work yet: asked once.
+  std::set<std::string> skeletons_said;
+  auto ask_skeletons = [&]() {
+    auto now = m.schema();
+    if (!now) return;
+    std::map<std::string, bool> only_skeleton;
+    for (const auto& f : index::collect_code_files(*now)) {
+      if (f.role != "impl" || f.block.empty()) continue;
+      auto [it, fresh] = only_skeleton.try_emplace(f.block, true);
+      it->second = it->second && f.skeleton;
+    }
+    const auto changed = changed_blocks();
+    for (const auto& l : now->links()) {
+      if (l.kind != core::LinkKind::Call && l.kind != core::LinkKind::Use) continue;
+      auto it = only_skeleton.find(l.dst_block);
+      if (it == only_skeleton.end() || !it->second || !changed.contains(l.src_block) || answered.contains(l.dst_block)) continue;
+      if (!core::in_scope(limit, l.dst_block) || !skeletons_said.insert(l.dst_block).second) continue;
+      ask_block(l.dst_block, fmt::format("its code is still the generated skeleton and {} uses it", l.src_block), "the program");
+    }
+  };
   // "Auto" ([agents] auto_approve): a proposed change is approved at once and the descent goes
   // back to the orchestrator, which now finds the unfrozen api/ in its scope. At most 3 per run.
   int auto_approved = 0;
@@ -3106,6 +3171,7 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       return false;
     }
     ++auto_approved;
+    card_changed(change, "");
     m.note(id, change + " approved automatically (auto_approve)");
     m.say(fmt::format("{}: {} approved automatically", id, change));
     current = "root";
@@ -3127,6 +3193,7 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
         return std::unexpected(a.error());
       }
       ++auto_approved;
+      card_changed(c->id, block);
       m.note(id, fmt::format("{} approved automatically (auto_approve); the worker of {} goes on in the same run", c->id, block));
       m.say(fmt::format("{}: {} approved automatically", id, c->id));
       m.reindex();
@@ -3339,6 +3406,12 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
     if (auto missing = scope_not_done(); !missing.empty()) {
       m.note(id, "the plan is done, but the approved changes of this ticket also change " + core::join(missing, ", ") +
                      ": back to the orchestrator");
+      current = "root";
+      return std::nullopt;
+    }
+    ask_skeletons();
+    if (!asked.empty()) {
+      m.note(id, "the plan is done, but other blocks are still asked for something: back to the orchestrator: " + shorten(asked_text("; "), 300));
       current = "root";
       return std::nullopt;
     }
@@ -3570,6 +3643,12 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
                       "not only a worker's guess):" + scope;
           }
         }
+      }
+      if (orch && !done_blocks.empty()) ask_skeletons();
+      if (orch && !asked.empty()) {
+        decide += "\nThe request does not work yet, say the blocks done in this run; still asked of other blocks:\n- " + asked_text("\n- ") +
+                  "\nDispatch them (a block done before may be sent again for this; its worker reads what is asked), or close when it is "
+                  "in place already or the request does not need it.";
       }
       if (orch && !plan.empty()) {
         decide += "\nPlanned and not sent yet: " + plan_text(plan) + " (a new dispatch replaces the plan; list them in next to keep them).";
@@ -3864,7 +3943,7 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
     m.set_status(id, core::TicketStatus::Fixing);
     std::string task = bug ? "Find and fix the cause of the bug in the ticket. Add a unit test that reproduces it first."
                            : "Implement the part of the ticket's change that belongs to this block. If other blocks must "
-                             "change too, do not wait for them: finish this block and name them in fix.";
+                             "change too, do not wait for them: finish this block and name them in left.";
     if (auto rt = retask.find(current); rt != retask.end()) {
       task = rt->second + "\n" + task;
       retask.erase(rt);
@@ -3890,11 +3969,17 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       --behavior_fixes;
       if (behavior_fixes == 0) behavior_retask.clear();
     }
+    if (auto a = asked.find(current); a != asked.end()) task += "\nOther blocks of this ticket need this from yours:\n- " + core::join(a->second, "\n- ");
     const auto files_before = cfg_.done_needs_change ? block_files_state(root_, *s, *b) : std::map<std::string, std::string>{};
     auto lo = m.run_worker(current, id, task, difficulty, "worker", fix_tier, approve_now(current), before);
     total += lo.tokens;
     cost += lo.cost;
     if (lo.status == "cancelled") return stopped("worker", current);
+    if (lo.status == "done" || lo.status == "fixed" || lo.status == "needs_tester") {
+      for (const auto& [blk, what] : lo.left) {
+        if (blk != current) ask_block(blk, what, current);
+      }
+    }
     // A done or fixed with no file of the block changed (and no change of its card) did nothing: the orchestrator
     // hears it instead of the plan going on as if the part were in place (docs/adr/0031, bugs.txt 14).
     if (cfg_.done_needs_change && (lo.status == "done" || lo.status == "fixed") && lo.api_note.empty()) {
@@ -3908,6 +3993,7 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
         continue;
       }
     }
+    if (lo.status == "done" || lo.status == "fixed") asked.erase(current);  // its worker read what was asked of it
     // A fix worker that blames the behaviour test (it names the test's file) in a not_here found a flaw in the test,
     // not a block to go to: the behaviour tester corrects it (Endless Sky C3 run 5: the target of the test was
     // disabled from the start, the worker said so in a not_here, and the ticket went up to the orchestrator).
@@ -4244,6 +4330,19 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       lines.push_back({"verify", (green ? "" : "REGRESSION ") + verify, {}, 0});
       if (!green) return finish(core::TicketStatus::Escalated, lines);
       done_blocks.push_back(current);
+      ask_skeletons();
+      if (!asked.empty()) {
+        // The bug is fixed in this block and not gone: another one still has to change (docs/adr/0086).
+        const std::string what = lo.fix.empty() ? lo.cause : lo.fix;
+        done_lines.push_back({"fix", current + ": " + what, {}, 0});
+        if (!lo.files.empty()) done_lines.push_back({"files", current + ": " + lo.files, {}, 0});
+        done_lines.push_back({"verify", current + ": " + verify, {}, 0});
+        answered[current] = lo.status + ": " + shorten(what, 160);
+        answer_fact(current, lo.status, what);
+        m.note(id, "not over yet, other blocks are still asked for something: back to the orchestrator: " + shorten(asked_text("; "), 300));
+        current = "root";
+        continue;
+      }
       return close(std::move(lines));
     }
     if (lo.status == "needs_tester" && behavior_tested) {

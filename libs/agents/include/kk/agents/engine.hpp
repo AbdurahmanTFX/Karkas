@@ -40,6 +40,7 @@ struct LeafOutcome {
   std::vector<std::string> proposal;
   std::string proposal_error;  // why the worker's proposal was not usable as a KSL diff (if any)
   std::string api_note;        // what happened to the own api/ (values re-frozen, changed to the card)
+  std::vector<std::pair<std::string, std::string>> left;  // block → what the report says it still needs (docs/adr/0086)
   std::string tier;
   int attempts = 0;
   metrics::Tokens tokens;

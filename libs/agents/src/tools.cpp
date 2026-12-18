@@ -112,7 +112,12 @@ const std::map<std::string, std::pair<std::string, json>>& defs() {
              {"files", {{"type", "array"}, {"items", {{"type", "string"}}}}},
              {"tests", {{"type", "string"}, {"maxLength", 120}}},
              {"api", {{"type", "string"}, {"enum", {"unchanged", "changed", "change_requested"}}}},
-             {"proposal", str("KSL diff if a contract change is requested")}},
+             {"proposal", str("KSL diff if a contract change is requested")},
+             {"left", {{"type", "array"},
+                       {"maxItems", 6},
+                       {"description", "what other blocks must still do before this request works; their workers get it. Leave it out when "
+                                       "nothing is missing"},
+                       {"items", obj({{"block", str("block id")}, {"what", {{"type", "string"}, {"maxLength", 200}}}}, {"block", "what"})}}}},
             {"status"})}},
       {"report_navigator", {"The cause is outside your block: send the ticket back up.",
                             obj({{"status", {{"type", "string"}, {"enum", {"not_here"}}}},
@@ -794,6 +799,20 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
       return err(fmt::format("unknown status '{}'; use one of: {}", st, core::join(worker, ", ")));
     }
     if (role_ == Role::Tester && st != "done" && st != "failed") return err("a tester reports status done or failed");
+    // Work left in other blocks keeps the ticket open (docs/adr/0086): it must name blocks that exist.
+    if (in.contains("left") && !in["left"].is_null()) {
+      if (!in["left"].is_array()) return err("left must be a list of {block, what}");
+      auto schema = core::load_schema(sb_.project());
+      for (const auto& l : in["left"]) {
+        const auto b = l.is_object() ? sget(l, "block") : std::string();
+        if (b.empty() || sget(l, "what").empty()) return err("each entry of left is {block, what}");
+        if (!schema || schema->find(b) != nullptr) continue;
+        std::vector<std::string> ids;
+        for (const auto& x : schema->blocks) ids.push_back(x.id);
+        if (ids.size() > 60) ids.resize(60);
+        return err(fmt::format("left: unknown block '{}'; the blocks: {}", b, core::join(ids, ", ")));
+      }
+    }
     // A proposal that cannot become a @change (a unified diff of api/, a '~ line' edit, a diff that
     // changes no card or breaks the schema) is refused here so the model fixes it in the same run.
     if (st == "needs_contract_change") {

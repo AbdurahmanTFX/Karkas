@@ -462,3 +462,140 @@ TEST_CASE("finish: real build - a broken game is whole after one start of one ti
   CHECK_MESSAGE(core::contains(g.ticket(), "status  closed"), g.ticket());
   CHECK(std::filesystem::exists(g.d / "blocks/window/api/window.hpp"));
 }
+
+TEST_CASE("finish: what the last block of a plan says other blocks still need keeps the ticket open (ADR 0086)") {
+  Game g;
+  g.tests.check_fn = states({whole()});
+  json last = report("done", "the player jumps");
+  last["left"] = json::array({{{"block", "input"}, {"what", "poll must report the jump key"}}, {{"block", "player"}, {"what", "itself"}}});
+  g.model.tool("dispatch", dispatch("physics", {"player"}));
+  g.model.tool("report", report("done", "gravity"));
+  g.model.tool("report", last);
+  g.model.tool("dispatch", dispatch("input"));
+  g.model.tool("report", report("done", "the jump key"));
+  g.model.tool("close", {{"verdict", "done"}, {"note", "all in place"}});
+  auto r = g.start().task("add a jump");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  REQUIRE(g.model.calls.size() == 6);
+  CHECK_MESSAGE(core::contains(g.sent(3), "- input: poll must report the jump key (asked by player)"), g.sent(3));
+  CHECK_FALSE(core::contains(g.sent(3), "- player: itself"));
+  CHECK_MESSAGE(core::contains(g.sent(4), "poll must report the jump key"), g.sent(4));  // its worker reads what was asked
+  CHECK_FALSE(core::contains(g.sent(5), "asked by player"));                             // done: not asked any more
+  const auto t = g.ticket();
+  CHECK_MESSAGE(core::contains(t, "status  closed"), t);
+  CHECK_MESSAGE(core::contains(t, "fix     input: the jump key"), t);
+}
+
+TEST_CASE("finish: a bug whose fixed block names another one goes on with it instead of closing (ADR 0086)") {
+  Game g;
+  g.tests.check_fn = states({whole()});
+  json first = report("fixed", "the window opens");
+  first["left"] = json::array({{{"block", "app"}, {"what", "call window::present"}}});
+  g.model.tool("dispatch", dispatch("window"));
+  g.model.tool("report", first);
+  g.model.tool("dispatch", dispatch("app"));
+  g.model.tool("report", report("fixed", "presents every frame"));
+  auto r = g.start().debug("the window stays black", {});
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  REQUIRE(g.model.calls.size() == 4);
+  CHECK_MESSAGE(core::contains(g.sent(2), "- app: call window::present (asked by window)"), g.sent(2));
+  const auto t = g.ticket();
+  CHECK_MESSAGE(core::contains(t, "status  closed"), t);
+  CHECK_MESSAGE(core::contains(t, "fix     window: the window opens"), t);
+  CHECK_MESSAGE(core::contains(t, "presents every frame"), t);
+}
+
+TEST_CASE("finish: a block that was done may be sent again for what another one asks of it, not for ever (ADR 0086)") {
+  Game g;
+  g.tests.check_fn = states({whole()});
+  auto asks = [](const std::string& of) {
+    json j = report("done", "its half");
+    j["left"] = json::array({{{"block", of}, {"what", "the other half"}}});
+    return j;
+  };
+  g.model.tool("dispatch", dispatch("physics", {"player"}));
+  g.model.tool("report", report("done", "gravity"));
+  for (int i = 0; i < 3; ++i) {
+    g.model.tool("report", asks("physics"));
+    g.model.tool("dispatch", dispatch("physics"));
+    g.model.tool("report", asks("player"));
+    g.model.tool("dispatch", dispatch("player"));
+  }
+  g.model.tool("close", {{"verdict", "done"}, {"note", "enough"}});
+  auto r = g.start().task("add a jump");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK_MESSAGE(core::contains(g.sent(3), "- physics: the other half (asked by player)"), g.sent(3));
+  bool refused = false;
+  for (std::size_t i = 4; i < g.model.calls.size(); ++i) refused = refused || core::contains(g.sent(i), "already answered in this run");
+  CHECK(refused);
+}
+
+TEST_CASE("finish: an unknown block in what is left is refused, one outside the scope is said to the human (ADR 0086)") {
+  Game g;
+  g.tests.check_fn = states({whole()});
+  json bad = report("fixed", "its part");
+  bad["left"] = json::array({{{"block", "nowhere"}, {"what", "x"}}});
+  json outside = report("fixed", "its part");
+  outside["left"] = json::array({{{"block", "app"}, {"what", "call it"}}});
+  g.model.tool("report", bad);
+  g.model.tool("report", outside);
+  auto r = g.start().debug("the window stays black", {}, "human", "window");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  REQUIRE(g.model.calls.size() == 2);
+  CHECK_MESSAGE(core::contains(g.sent(1), "unknown block 'nowhere'"), g.sent(1));
+  const auto t = g.ticket();
+  CHECK_MESSAGE(core::contains(t, "status  closed"), t);
+  CHECK_MESSAGE(core::contains(t, "outside the scope: app: call it"), t);
+}
+
+TEST_CASE("finish: a block whose card an approved change made right may be sent again in the same run (ADR 0086)") {
+  Game g;
+  g.cfg.auto_approve = true;
+  g.tests.check_fn = states({whole()});
+  json unclear = report("needs_info");
+  unclear["cause"] = "the card does not say how high";
+  g.model.tool("dispatch", dispatch("physics"));
+  g.model.tool("report", unclear);
+  g.model.tool("propose_change", {{"reason", "say it"}, {"diff", "~ @block physics\n+ note a jump is 3 tiles high"}});
+  g.model.tool("dispatch", dispatch("physics"));
+  g.model.tool("report", report("done", "3 tiles"));
+  g.model.tool("close", {{"verdict", "done"}, {"note", "all in place"}});
+  auto r = g.start().task("add a jump");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  REQUIRE(g.model.calls.size() == 6);
+  CHECK_MESSAGE(core::contains(g.sent(4), "You are the WORKER"), g.sent(4));
+  CHECK_MESSAGE(core::contains(g.ticket(), "fix     physics: 3 tiles"), g.ticket());
+}
+
+TEST_CASE("finish: a done block whose card a later change touched is asked for the rest (ADR 0086)") {
+  Game g;
+  g.cfg.auto_approve = true;
+  g.tests.check_fn = states({whole()});
+  g.model.tool("dispatch", dispatch("physics"));
+  g.model.tool("report", report("done", "gravity"));
+  g.model.tool("propose_change", {{"reason", "the player needs the height"}, {"diff", "~ @block physics\n+ note a jump is 3 tiles high"}});
+  g.model.tool("dispatch", dispatch("physics"));
+  g.model.tool("report", report("done", "3 tiles"));
+  g.model.tool("close", {{"verdict", "done"}, {"note", "all in place"}});
+  auto r = g.start().task("add a jump");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  REQUIRE(g.model.calls.size() == 6);
+  CHECK_MESSAGE(core::contains(g.sent(3), "- physics: its card changed after it was done (C-0001"), g.sent(3));
+  CHECK_MESSAGE(core::contains(g.sent(4), "You are the WORKER"), g.sent(4));
+  CHECK_MESSAGE(core::contains(g.ticket(), "fix     physics: 3 tiles"), g.ticket());
+}
+
+TEST_CASE("finish: a plan that ends on a block which uses a skeleton is not done (ADR 0086)") {
+  Game g;
+  g.tests.check_fn = states({whole()});
+  test::write(g.d / "blocks/physics/impl/physics.cpp", "// karkas:skeleton\n#include \"physics.hpp\"\nnamespace physics {\nint move(int) { return {}; }\n}\n");
+  g.model.tool("dispatch", dispatch("input", {"player"}));
+  g.model.tool("report", report("done", "the key"));
+  g.model.tool("report", report("done", "the jump"));
+  g.model.tool("close", {{"verdict", "done"}, {"note", "the physics comes in another ticket"}});
+  auto r = g.start().task("add a jump");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  REQUIRE(g.model.calls.size() == 4);
+  CHECK_MESSAGE(core::contains(g.sent(3), "- physics: its code is still the generated skeleton and player uses it"), g.sent(3));
+  CHECK_MESSAGE(core::contains(g.ticket(), "status  closed"), g.ticket());
+}
