@@ -4,6 +4,7 @@
 
 #include "kk/agents/run.hpp"
 #include "kk/agents/testing.hpp"
+#include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
 #include "kk/test/support.hpp"
 
@@ -179,4 +180,98 @@ TEST_CASE("run: the one program of a project's own build becomes its program to 
   REQUIRE(two);
   CHECK(two->empty());
   CHECK(fresh.run_command.empty());
+}
+
+TEST_CASE("run: a page is opened by the browser, by itself and when run_command names it (ADR 0090)") {
+  test::TempDir d{"run_page"};
+  test::write(d / "project.ksl", "@project pig\nlang html css javascript\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose the page\nkind entry\nthread main\n");
+  core::Config cfg;
+  auto t = agents::run_target(load(d), cfg);
+  CHECK_FALSE(t.ok());  // no page yet
+  CHECK(core::contains(t.error, "has none yet"));
+
+  test::write(d / "blocks/app/index.html", "<!DOCTYPE html>\n<title>pig</title>\n");
+  t = agents::run_target(load(d), cfg);
+  REQUIRE_MESSAGE(t.ok(), t.error);
+  CHECK(t.page == d.path() / "blocks/app/index.html");
+  CHECK(t.shown == "blocks/app/index.html");
+  CHECK(t.generated == "blocks/app/index.html");
+  CHECK(t.argv.empty());
+  CHECK_FALSE(t.command);
+
+  // What the human named before: sh would say "Permission denied", exit code 126.
+  cfg.run_command = " ./blocks/app/index.html ";
+  t = agents::run_target(load(d), cfg);
+  REQUIRE_MESSAGE(t.ok(), t.error);
+  CHECK(t.command);
+  CHECK(t.page == d.path() / "blocks/app/index.html");
+  CHECK(t.argv.empty());
+
+  // A command that only mentions a page stays a command.
+  cfg.run_command = "firefox blocks/app/index.html";
+  t = agents::run_target(load(d), cfg);
+  CHECK(t.page.empty());
+  CHECK_FALSE(t.argv.empty());
+}
+
+TEST_CASE("run: the entry file of a script language runs with its interpreter (ADR 0090)") {
+  test::TempDir d{"run_script"};
+  test::write(d / "project.ksl", "@project tool\nlang javascript\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose the program\nkind entry\nthread main\n");
+  core::Config cfg;
+  auto t = agents::run_target(load(d), cfg);
+  CHECK_FALSE(t.ok());
+  CHECK(core::contains(t.error, "has no code yet"));
+
+  // One file: that one. More: the one with the name of an entry. Two without such a name: the human says it.
+  CHECK(agents::entry_script({"blocks/app/start.js"}, "app") == "blocks/app/start.js");
+  CHECK(agents::entry_script({"blocks/app/a.js", "blocks/app/main.js"}, "app") == "blocks/app/main.js");
+  CHECK(agents::entry_script({"blocks/app/app.py", "blocks/app/b.py"}, "app") == "blocks/app/app.py");
+  CHECK(agents::entry_script({"blocks/app/a.js", "blocks/app/b.js"}, "app").empty());
+  CHECK(agents::entry_script({"blocks/app/style.css"}, "app").empty());
+
+  test::write(d / "blocks/app/main.js", "console.log('hi');\n");
+  test::write(d / "blocks/app/util.js", "\n");
+  t = agents::run_target(load(d), cfg, {"a b"});
+  if (core::find_installed("node").empty()) {
+    CHECK(core::contains(t.error, "node, which is not installed"));
+  } else {
+    REQUIRE_MESSAGE(t.ok(), t.error);
+    CHECK(t.generated == "blocks/app/main.js");
+    CHECK(t.shown == "node blocks/app/main.js 'a b'");
+    CHECK(t.argv == std::vector<std::string>{core::find_installed("node"), "blocks/app/main.js", "a b"});
+    cfg.run_command = "blocks/app/util.js";  // a file that is no program
+    t = agents::run_target(load(d), cfg);
+    REQUIRE_MESSAGE(t.ok(), t.error);
+    CHECK(t.argv == std::vector<std::string>{core::find_installed("node"), "blocks/app/util.js"});
+    CHECK(t.command);
+  }
+}
+
+TEST_CASE("run: of several built programs the one named like the project is its program (ADR 0090)") {
+  test::TempDir d{"run_named"};
+  test::write(d / "project.ksl", "@project my_game\nlang cpp\nbuild cmake-ninja\nstd c++20\ntest doctest\n");
+  test::write(d / "CMakeLists.txt", "project(own CXX)\n");
+  auto program = [&](const std::string& rel) {
+#ifdef _WIN32
+    test::write(d / rel, std::string("MZ program"));
+#else
+    test::write(d / rel, std::string("\x7f" "ELF program"));
+    std::filesystem::permissions(d / rel, std::filesystem::perms::owner_exec, std::filesystem::perm_options::add);
+#endif
+  };
+  program("build/bin/level-editor" + kExe);
+  program("build/bin/My-Game" + kExe);
+  core::Config cfg;
+  auto named = agents::adopt_sole_program(load(d), cfg);
+  REQUIRE_MESSAGE(named, (named ? "" : named.error().message));
+  CHECK(*named == std::filesystem::path("build/bin/My-Game" + kExe).make_preferred().string());
+
+  // Two of that name (two build folders): the human chooses.
+  program("build/release/my_game" + kExe);
+  core::Config fresh;
+  auto two = agents::adopt_sole_program(load(d), fresh);
+  REQUIRE(two);
+  CHECK(two->empty());
 }

@@ -46,7 +46,76 @@ bool is_elf_program(const fs::path& p) {
 #endif
 }
 
+// The program that runs a file of this language; "" for a language whose files are compiled.
+std::string interpreter_of(const fs::path& file) {
+  const auto* lang = core::language_of(file);
+  if (lang == nullptr) return {};
+#ifdef _WIN32
+  if (lang->id == "python") return "python";
+#else
+  if (lang->id == "python") return "python3";
+  if (lang->id == "bash") return "bash";
+#endif
+  // JSX is no JavaScript node runs.
+  if (lang->id == "javascript" && core::to_lower(file.extension().string()) != ".jsx") return "node";
+  if (lang->id == "ruby" || lang->id == "lua" || lang->id == "php" || lang->id == "perl") return lang->id;
+  return {};
+}
+
+// What the human asked to run when run_command is only the name of a file: its path from the root, else "".
+std::string named_file(const fs::path& root, const std::string& command) {
+  const std::string name(core::trim(command));
+  std::error_code ec;
+  if (name.empty() || !fs::is_regular_file(root / name, ec)) return {};
+  return name;
+}
+
+// The target that is the file `rel`, opened by the browser or run by its interpreter. False when the file is neither.
+bool take_file(RunTarget& t, const fs::path& root, const std::string& rel, const std::vector<std::string>& args) {
+  if (core::is_html_file(rel)) {
+    t.page = (root / rel).lexically_normal();
+    t.shown = rel;
+    return true;
+  }
+  const auto with = interpreter_of(rel);
+  if (with.empty()) return false;
+  const auto program = core::find_installed(with);
+  if (program.empty()) {
+    t.error = fmt::format("nothing to run: {} needs {}, which is not installed", rel, with);
+    return true;
+  }
+  t.argv = {program, rel};
+  t.argv.insert(t.argv.end(), args.begin(), args.end());
+  t.shown = with + " " + shell_quote(rel);
+  for (const auto& a : args) t.shown += " " + shell_quote(a);
+  return true;
+}
+
+// "My-Game.exe" and "my_game" are one name.
+std::string plain_name(std::string_view name) {
+  std::string out;
+  for (char c : core::to_lower(name)) {
+    if (std::isalnum(static_cast<unsigned char>(c)) != 0) out += c;
+  }
+  return out;
+}
+
 }  // namespace
+
+std::string entry_script(const std::vector<std::string>& files, std::string_view block) {
+  std::vector<std::string> scripts;
+  for (const auto& f : files) {
+    if (!interpreter_of(f).empty()) scripts.push_back(f);
+  }
+  const std::string own(block.substr(block.rfind('.') + 1));
+  for (const auto& name : {std::string("main"), std::string("app"), std::string("index"), std::string("__main__"), std::string("server"),
+                           std::string("cli"), own}) {
+    for (const auto& f : scripts) {
+      if (fs::path(f).stem().string() == name) return f;
+    }
+  }
+  return scripts.size() == 1 ? scripts.front() : std::string();
+}
 
 std::string shell_quote(const std::string& word) {
   bool plain = !word.empty() && std::ranges::all_of(word, [](char c) {
@@ -85,10 +154,20 @@ RunTarget run_target(const core::Schema& schema, const core::Config& cfg, const 
         break;
       }
     }
-    why_not = fs::exists(root / page, ec) ? fmt::format("the project is a page: open {} in a browser", page)
-                                          : fmt::format("the project is a page and the entry block {} has none yet (karkas implement writes it)", entry->id);
+    if (fs::exists(root / page, ec)) {
+      t.generated = page;
+    } else {
+      why_not = fmt::format("the project is a page and the entry block {} has none yet (karkas implement writes it)", entry->id);
+    }
   } else if (core::flat_blocks(schema.project)) {
-    why_not = "Karkas does not know how a program of this language is started";
+    std::vector<std::string> files;
+    for (const auto& f : core::flat_block_files(schema, *entry)) files.push_back(core::rel_str(root, f));
+    t.generated = entry_script(files, entry->id);
+    if (files.empty()) {
+      why_not = fmt::format("the entry block {} has no code yet (karkas implement writes it)", entry->id);
+    } else if (t.generated.empty()) {
+      why_not = fmt::format("Karkas does not know which file of the entry block {} starts the program, or how", entry->id);
+    }
   } else if (!has_sources(root / entry->dir / schema.project.dirs.impl)) {
     why_not = fmt::format("the entry block {} has no code yet (karkas implement writes it)", entry->id);
   } else if (schema.project.name.empty()) {
@@ -101,6 +180,11 @@ RunTarget run_target(const core::Schema& schema, const core::Config& cfg, const 
   }
   if (!cfg.run_command.empty()) {
     t.command = true;
+    // Only the name of a page or of a script: sh would refuse to execute it.
+    if (const auto file = named_file(root, cfg.run_command);
+        !file.empty() && (core::is_html_file(file) || !core::is_executable(root / file)) && take_file(t, root, file, args)) {
+      return t;
+    }
     t.shown = cfg.run_command;
 #ifdef _WIN32
     // cmd.exe runs the command; the arguments follow it quoted (docs/adr/0046).
@@ -118,6 +202,7 @@ RunTarget run_target(const core::Schema& schema, const core::Config& cfg, const 
     t.error = "nothing to run: " + why_not + "; name the program in karkas.toml as [project] run_command";
     return t;
   }
+  if (core::flat_blocks(schema.project) && take_file(t, root, t.generated, args)) return t;
   t.argv = {(root / t.generated).string()};
   t.argv.insert(t.argv.end(), args.begin(), args.end());
   t.shown = t.generated;
@@ -161,7 +246,10 @@ std::vector<std::string> program_candidates(const fs::path& root, const core::Co
 
 kk::Result<std::string> adopt_sole_program(const core::Schema& schema, core::Config& cfg) {
   if (!cfg.run_command.empty() || run_target(schema, cfg).ok()) return std::string();
-  auto found = program_candidates(schema.root, cfg, 2);
+  auto found = program_candidates(schema.root, cfg, 50);
+  if (found.size() > 1) {  // the one named like the project
+    std::erase_if(found, [&](const std::string& f) { return plain_name(fs::path(f).stem().string()) != plain_name(schema.project.name); });
+  }
   if (found.size() != 1) return std::string();
   // The path in the words of the system: cmd.exe takes "build/app.exe" for a switch (docs/adr/0046).
   auto program = fs::path(found.front()).make_preferred().string();

@@ -93,7 +93,7 @@ std::vector<std::string> program_environment(const fs::path& root, bool enable_p
 }
 
 AutoRegister reg([](CLI::App& cli, App& app) {
-  auto* cmd = cli.add_subcommand("run", "build the project and run its program ([project] run_command, or the entry block's program)");
+  auto* cmd = cli.add_subcommand("run", "build the project and run its program ([project] run_command, or the entry block's program; a page opens in the browser)");
   static bool no_build = false;
   static bool no_probes = false;
   static bool show = false;
@@ -150,6 +150,14 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     if (!target.ok()) {
       std::cerr << "karkas: " << agents::run_target_help(target, agents::program_candidates(root, *cfg));
       std::exit(1);
+    }
+    if (!target.page.empty()) {  // a page: the browser of the desktop shows it, nothing of the project runs (ADR 0090)
+      progress("running: " + target.shown);
+      if (!core::open_with_desktop(target.page.string())) {
+        die(fmt::format("cannot open {} in a browser (is xdg-open installed?); open it yourself: {}", target.shown, target.page.string()));
+      }
+      std::cout << "opened in the browser: " << target.page.string() << "\n";
+      return;
     }
     if (!target.command && !core::is_executable(target.argv[0])) {
       die(fmt::format("there is no program {} (the build made none: is the entry block's main() there?)", target.shown));
