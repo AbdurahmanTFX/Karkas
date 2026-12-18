@@ -399,6 +399,7 @@
 {"Give it to", "Поручить"},
 {"The orchestrator picks the block", "Блок выберет оркестратор"},
 {"asks the agent of a block", "спрашивает агента блока"},
+{"shows where the work stands", "показывает, где сейчас работа"},
 {"builds and runs the tests", "собирает и запускает тесты"},
 {"checks the schema and the code", "проверяет схему и код"},
 {"approves a change", "одобряет изменение"},

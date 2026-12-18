@@ -77,6 +77,9 @@ TEST_CASE("chat: several selected blocks and an agent called by name (ADR 0072)"
   CHECK(gui::slash_items("/")[0].word == "worker");
   REQUIRE(gui::slash_items("/te").size() == 2);
   CHECK(gui::slash_items("/te")[0].agent);
+  REQUIRE(gui::slash_items("/no").size() == 1);  // where the work stands (ADR 0087)
+  CHECK(gui::slash_items("/no")[0].word == "now");
+  CHECK(gui::chat_command(gui::ChatMode::Task, "/now --decided \"one file\"", &err) == std::vector<std::string>{"now", "--decided", "one file"});
   CHECK(gui::slash_items("/tester cover").empty());
   CHECK(gui::slash_items("text").empty());
 }

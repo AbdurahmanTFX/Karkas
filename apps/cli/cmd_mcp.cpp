@@ -33,6 +33,7 @@
 #include "kk/core/platform.hpp"
 #include "kk/llm/discover.hpp"
 #include "kk/mcp/server.hpp"
+#include "kk/metrics/chat.hpp"
 #include "kk/templates.hpp"
 
 #ifdef _WIN32
@@ -171,7 +172,18 @@ AutoRegister reg([](CLI::App& cli, App& app) {
         auto all = store.list();
         if (!all) return std::unexpected(all.error());
         std::string text;
-        for (const auto& c : *all) text += fmt::format("{}  {:<9} {}  ({})\n", c.id, c.status.value, c.reason.value, c.from.value);
+        // What waits, and the last ones: the rest by its id (ADR 0088).
+        constexpr std::size_t kLast = 5;
+        std::size_t left = 0;
+        for (std::size_t i = 0; i < all->size(); ++i) {
+          const auto& c = (*all)[i];
+          if (c.status.value != "pending" && i + kLast < all->size()) {
+            ++left;
+            continue;
+          }
+          text += fmt::format("{}  {:<9} {}  ({})\n", c.id, c.status.value, c.reason.value, c.from.value);
+        }
+        if (left > 0) text += fmt::format("({} older ones: kk_changes(id))\n", left);
         return text.empty() ? std::string("(no changes)\n") : text;
       }
       auto c = store.load(id);
@@ -195,6 +207,14 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       auto c = agents::model_for(*cfg, *schema, ix->snapshot(), ix->runs(), block);
       // The block's pins come first: whoever works there follows them (docs/adr/0059).
       return core::pinned_section(block, core::pins_for(*schema, block)) + (c ? agents::model_choice_line(*c) : std::string());
+    };
+    // The newest chat of this project is the one that calls: it was written a moment ago.
+    o.used_so_far = [root]() -> std::string {
+      auto cfg = core::load_config(root);
+      const auto all = metrics::project_chats(root, {}, 1);
+      if (cfg) add_list_prices(*cfg);
+      if (!cfg || all.empty() || core::unix_now() - all.front().at > 600) return {};
+      return metrics::chat_line(*cfg, all.front());
     };
     o.ready = [root]() -> std::string {
       core::TicketStore store(root);

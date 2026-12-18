@@ -15,6 +15,16 @@ not read or grep the whole code base.
   next step, the blocks, in at most 3 KB. The program makes it; only decided, tried, next and done come from
   you, one line each while you work (.karkas/now.ksl keeps the last ones). After a finished task
   (kk_now(done=...), or a closed ticket) the user may clear the chat.
+- Read code in pieces: kk_code(block, name) (`karkas code <block> <name>`) gives a function or a class with its
+  file and lines, without a name what the block defines. What a chat has read is sent again with each later
+  step: a file of 40 KB read once costs about 10K tokens a step. In Claude Code a hook refuses a whole code file
+  over [limits] read_bytes and names the call to make; with offset and limit it lets it through.
+- `karkas chat` shows what the chats of Claude Code on this project cost. From [limits] chat_tokens on a hook
+  says, at the end of an answer, that a new chat is cheaper: after the task, not in the middle of it.
+- The model of the chat: a medium one (Sonnet) for most tasks, a strong one (Opus) for design and for a bug the
+  medium one failed at. `karkas ai connect claude --chat-model sonnet` sets it for the project, /model for a chat.
+- `karkas fix` repairs what needs no model: a page that names a file which lies elsewhere, a forgotten include of
+  the standard library. A ticket does it by itself before it starts the repair agent.
 - MCP server "karkas": kk_overview, then kk_view <block>, kk_neighbors, kk_dependents,
   kk_path, kk_status. Without MCP: `karkas view [block]`.
 - Block `a.b` is the folder blocks/a/b/: block.ksl (card) plus its code and tests.

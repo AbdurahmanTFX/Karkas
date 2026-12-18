@@ -1,8 +1,11 @@
 @ticket T-0007
 kind    bug
 origin  agent
-status  open
+status  closed
 symptom D09 takes any clock::now() for a call of now() of libs.index: 14 false warnings, the qualifier before the name is not looked at
 fact    found at libs/core/src/pins.cpp:292
 fact    evidence karkas check after fn now() came into the card of libs.index: 'W D09 libs.core: calls now() of libs.index without a call link', the line calls std::chrono::...::now()
 fact    block libs.core
+--- result
+status  closed
+note    D09 looks at the qualifier before the name (ADR 0088); test: drift D09: a qualified call of another class

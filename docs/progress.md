@@ -1365,4 +1365,22 @@
   at a time. `done` clears `tried` and `next`.
 - `karkas ai connect claude` and `init --ai mcp:claude` put a SessionStart hook (startup, clear, compact) into `.claude/settings.json`; the
   user's settings stay, `disconnect` takes it out. `kk_now(done=...)` and the end of a closed ticket say that the chat may be cleared.
-- Not measured yet: the tokens of a chat before and after.
+- Measured with `karkas chat` (ADR 0088).
+
+## ADR 0088 — a chat that stays small (2026-12-19)
+
+- `karkas chat` (libs/metrics/chat): steps, size and price of the chats of Claude Code on a project, from its transcripts. `kk_now(done=...)` ends
+  with the line of the chat.
+- `karkas ai connect claude` writes three hooks: the digest (ADR 0087), the size of the chat at the end of an answer (`[limits] chat_tokens`), and
+  big code files in pieces (`[limits] read_bytes`); `--chat-model` sets the model of the project's chats.
+- `core::pieces_of`, `Index::code_of`, tool `kk_code`, `karkas code`, `read_file(name=...)` for the agents: one function instead of a file.
+- `kk_drift`, `kk_changes` and `kk_run_tests` are short when nobody asked for one block.
+- An `ask` about a block of at most 12 KB is answered by the program with its code; the orchestrator gets `decided` and `tried`.
+- `agents::fix_simple`, `karkas fix`: paths of pages and forgotten includes of the standard library, before the repair agent.
+- The chat of karkas-gui has `/now`. D09 no longer takes `clock::now()` for a call into a block (T-0007).
+
+## ADR 0089 — a window nobody looks at (2026-12-19)
+
+- On Wayland karkas-gui stood still, with all its tiles, while its main window was on a hidden workspace: the swap waited for a sign that never
+  came. The program now keeps the time between frames itself there (`apps/gui/pace.hpp`).
+- The idle window no longer draws 60 frames a second on Wayland.

@@ -483,3 +483,15 @@ TEST_CASE("sandbox: the repair agent writes the files of a block outside C/C++, 
   CHECK_FALSE(sb.resolve_write("blocks/gallery/tests/contract/gallery.test.js"));
   CHECK_FALSE(sb.resolve_write("blocks/block.ksl"));
 }
+
+TEST_CASE("tools: read_file gives one function by its name (ADR 0088)") {
+  test::FixtureCopy p("wavkit");
+  test::FakeTests tests;
+  test::write(p / "blocks/stream/ring/impl/extra.cpp", "int a() {\n  return 1;\n}\n\nint b() {\n  return 2;\n}\n");
+  agents::LeafToolHost host(agents::Sandbox(wav(p), "stream.ring", agents::Role::Worker), agents::Role::Worker, tests, {"stream.ring"});
+  auto r = host.call({"1", "read_file", R"({"path":"impl/extra.cpp","name":"b"})"});
+  CHECK(r.content == "lines 5-7\nint b() {\n  return 2;\n}\n");
+  r = host.call({"2", "read_file", R"({"path":"impl/extra.cpp","name":"c"})"});
+  CHECK(r.is_error);
+  CHECK_MESSAGE(core::contains(r.content, "no definition of c"), r.content);
+}

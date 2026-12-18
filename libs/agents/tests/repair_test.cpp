@@ -152,3 +152,33 @@ TEST_CASE("repair: a session made progress when an error is gone, not when its l
   CHECK(agents::made_progress(was, {"blocks/a/impl/a.cpp:5:1: error: x", "blocks/b/impl/b.cpp:1:1: error: uncovered"}));
   CHECK(agents::made_progress(was, {}));
 }
+
+TEST_CASE("repair: a page finds the file that lies elsewhere, when one file only has that name (ADR 0088)") {
+  test::TempDir d{"fix_pages"};
+  test::write(d / "project.ksl", "@project pigs\nidea    pigs\nlang    html css javascript\n");
+  auto card = [&](const std::string& id, const std::string& kind) {
+    test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose p\nkind    " + kind + "\nthread  any\n");
+  };
+  card("app", "entry");
+  card("theme", "leaf");
+  card("gallery", "leaf");
+  test::write(d / "blocks/theme/theme.css", "body {}\n");
+  test::write(d / "blocks/gallery/show.js", "function show() {}\n");
+  test::write(d / "blocks/gallery/twice.js", "a\n");
+  test::write(d / "blocks/theme/twice.js", "b\n");
+  const std::string page =
+      "<html><head>\n<link rel=\"stylesheet\" href=\"theme.css\">\n<script src='../../gallery/show.js'></script>\n"
+      "<script src=\"twice.js\"></script>\n<script src=\"nowhere.js\"></script>\n<p>theme.css</p></head></html>\n";
+  test::write(d / "blocks/app/index.html", page);
+  auto schema = core::load_schema(d.path());
+  REQUIRE(schema);
+  auto fixed = agents::fix_simple(*schema, {});
+  CHECK(fixed.size() == 2);
+  auto now = test::read(d / "blocks/app/index.html");
+  CHECK(core::contains(now, "href=\"../theme/theme.css\""));
+  CHECK(core::contains(now, "src='../gallery/show.js'"));
+  CHECK(core::contains(now, "src=\"twice.js\""));  // two files of that name: the program does not guess
+  CHECK(core::contains(now, "src=\"nowhere.js\""));
+  CHECK(core::contains(now, "<p>theme.css</p>"));
+  CHECK(agents::fix_simple(*schema, {}).empty());
+}

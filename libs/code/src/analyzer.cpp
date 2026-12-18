@@ -205,13 +205,14 @@ struct Walker {
     if (type_of(n) == "call_expression") {
       TSNode f = field(n, "function");
       std::string name;
+      std::string before;
       if (!ts_node_is_null(f)) {
         auto t = type_of(f);
         if (t == "identifier") name = text_of(f, src);
         if (t == "field_expression") name = text_of(field(f, "field"), src);
-        if (t == "qualified_identifier" || t == "template_function") name = declarator_name(f, src);
+        if (t == "qualified_identifier" || t == "template_function") name = declarator_name(f, src, &before);
       }
-      if (!name.empty()) facts.refs.push_back(index::RefFact{line_of(n), "call", name, false});
+      if (!name.empty()) facts.refs.push_back(index::RefFact{line_of(n), "call", name, false, before});
     }
     each_named(n, [&](TSNode c) { calls_in(c); });
   }
@@ -636,6 +637,20 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
     }
   }
 
+  // The classes and namespaces of a block's api: clock::now() is no call of now() of a block that has no `clock` (T-0007).
+  std::map<std::string, std::set<std::string>> scopes;
+  for (const auto& [blk, syms] : exported) {
+    for (const auto* s : syms) {
+      for (const auto& part : core::split(s->scope, ':')) scopes[blk].insert(part);
+      if (s->kind != "method" && s->kind != "function" && s->kind != "var") scopes[blk].insert(s->name);
+    }
+  }
+  auto may_mean = [&](const index::RefFact& r, const std::string& blk) {
+    if (r.scope.empty()) return true;
+    const auto parts = core::split(r.scope.substr(0, r.scope.find('<')), ':');
+    return parts.empty() || scopes[blk].contains(parts.back());
+  };
+
   // D01 / D02 + resolved include refs; D09 call heuristics.
   const auto& kCommon = common_call_names();
   for (const auto& f : facts.files) {
@@ -671,7 +686,7 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
         auto named = fn_owners.find(r.target);
         const auto& candidates = named == fn_owners.end() ? kNoOwner : named->second;
         for (const auto& blk : candidates) {
-          if (blk == f.block) continue;
+          if (blk == f.block || !may_mean(r, blk)) continue;
           const auto* ob = schema.find(blk);
           if (allowed[f.block].contains(blk) || (ob != nullptr && ob->kind == core::BlockKind::Shared)) allowed_owner = true;
           owners.push_back(blk);

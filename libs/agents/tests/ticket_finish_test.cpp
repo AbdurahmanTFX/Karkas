@@ -623,3 +623,38 @@ TEST_CASE("finish: a group in what is left is refused with the blocks that have 
   REQUIRE_MESSAGE(g.model.calls.size() == 3, g.ticket());
   CHECK_MESSAGE(core::contains(g.sent(2), "left: ui is a group; name a block inside it: ui.menu"), g.sent(2));
 }
+
+TEST_CASE("finish: a forgotten include of the standard library is added by the program, no model is asked (ADR 0088)") {
+  Game g;
+  const std::string file = "blocks/physics/impl/physics.cpp";
+  agents::TestRun lacks;
+  lacks.broken = {"physics"};
+  lacks.errors = {file + ":3:6: error: 'vector' in namespace 'std' does not name a template type",
+                  file + ":4:3: error: 'sort' is not a member of 'std'; did you mean 'qsort'?",
+                  file + ":5:3: error: ‘memcpy’ was not declared in this scope"};
+  lacks.build_summary = core::join(lacks.errors, "\n");
+  lacks.text = "build failed\n";
+  g.tests.check_fn = states({lacks, whole()});
+  auto r = g.start().task("собери проект");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(g.model.calls.empty());
+  const auto code = test::read(g.d / file);
+  CHECK_MESSAGE(code.starts_with("#include \"physics.hpp\"\n#include <algorithm>\n#include <cstring>\n#include <vector>\n"), code);
+  const auto t = g.ticket();
+  CHECK_MESSAGE(core::contains(t, "status  closed"), t);
+  CHECK_MESSAGE(core::contains(t, "#include <vector>"), t);
+}
+
+TEST_CASE("finish: an include the file has already, or an error of another kind, goes to the repair agent") {
+  Game g;
+  const std::string file = "blocks/physics/impl/physics.cpp";
+  test::write(g.d / file, "#include <vector>\n" + test::read(g.d / file));
+  agents::TestRun lacks;
+  lacks.broken = {"physics"};
+  lacks.errors = {file + ":3:6: error: 'vector' in namespace 'std' does not name a template type", file + ":4:1: error: no such thing"};
+  lacks.text = "build failed\n";
+  g.tests.check_fn = states({lacks, whole()});
+  g.model.tool("report", report("fixed", "done"));
+  REQUIRE(g.start().task("build the project"));
+  CHECK(g.model.calls.size() == 1);
+}

@@ -157,6 +157,9 @@ class Index {
   // a chat that starts anew. Made without a model from the last update() and .karkas/now.ksl, at most kNowBytes: what
   // can be asked for again (the blocks, what is closed) gives way first, then the oldest lines.
   std::string now();
+  // The definitions of `name` in the code of a block and the blocks inside it, with file and lines (ADR 0088); an empty name
+  // lists what the block defines, by file. An unknown name is an error that names what there is.
+  kk::Result<std::string> code_of(std::string_view block, std::string_view name);
   kk::Result<std::string> view(std::string_view block, int level, const ViewOptions& o = {});
   kk::Result<std::string> children(std::string_view block);
   kk::Result<std::string> neighbors(std::string_view block, std::string_view kind = "",

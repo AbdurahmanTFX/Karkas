@@ -653,6 +653,10 @@ TEST_CASE("discover: connecting Claude Code puts the digest into each new chat, 
   REQUIRE(r);
   auto j = json::parse(test::read(file));
   REQUIRE(j["hooks"]["SessionStart"].size() == 1);
+  // The size of the chat after each answer, and a whole big file before it is read (ADR 0088).
+  CHECK(j["hooks"]["Stop"][0]["hooks"][0]["command"] == "\"/opt/my tools/karkas\" chat --stop-hook");
+  CHECK(j["hooks"]["PreToolUse"][0]["matcher"] == "Read");
+  CHECK(j["hooks"]["PreToolUse"][0]["hooks"][0]["command"] == "\"/opt/my tools/karkas\" chat --read-hook");
   auto entry = j["hooks"]["SessionStart"][0];
   CHECK(entry["matcher"] == "startup|clear|compact");  // not resume: that chat has it already
   CHECK(entry["hooks"][0]["type"] == "command");
@@ -663,7 +667,7 @@ TEST_CASE("discover: connecting Claude Code puts the digest into each new chat, 
 
   // The user's own settings: kept, also their order and their hooks; connected twice, one hook of Karkas.
   const std::string mine =
-      R"j({"permissions":{"allow":["Bash(ls)"]},"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo mine"}]}],"Stop":[]},"env":{"A":"1"}})j";
+      R"j({"permissions":{"allow":["Bash(ls)"]},"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo mine"}]}],"Stop":[{"hooks":[{"type":"command","command":"echo stop"}]}]},"env":{"A":"1"}})j";
   test::write(file, mine);
   REQUIRE(llm::connect_mcp_client(proj, "claude", env));
   env.find_exe = [](const std::string& n) { return n == "karkas" ? "/usr/bin/karkas" : ""; };
@@ -678,6 +682,13 @@ TEST_CASE("discover: connecting Claude Code puts the digest into each new chat, 
   CHECK(text.find("\"hooks\"") < text.find("\"env\""));
   REQUIRE(llm::disconnect_mcp_client(proj, "claude", env));
   CHECK(nlohmann::ordered_json::parse(test::read(file)) == nlohmann::ordered_json::parse(mine));
+
+  // The model of the project's chats (ADR 0088): set, replaced, taken out; the rest stays.
+  REQUIRE(llm::set_claude_chat_model(proj, "sonnet"));
+  CHECK(json::parse(test::read(file))["model"] == "sonnet");
+  CHECK(json::parse(test::read(file))["env"]["A"] == "1");
+  REQUIRE(llm::set_claude_chat_model(proj, ""));
+  CHECK_FALSE(json::parse(test::read(file)).contains("model"));
 
   // Settings Karkas cannot read are not touched: the connection stands, the hook is named.
   test::write(file, "{ // mine\n}");
@@ -1450,11 +1461,12 @@ TEST_CASE("discover: an entry that cannot start Karkas is told apart from a conn
   // Claude Code's hook starts the same program (ADR 0087); one the user took out stays out.
   REQUIRE(llm::connect_mcp_client(proj, "claude", opts, false));
   const auto hook_file = proj / ".claude" / "settings.json";
-  test::write(hook_file, core::replace_all(test::read(hook_file), karkas, gone));
+  const auto gone_hook = std::filesystem::path(gone).generic_string();  // as the hook names a program, on Windows too
+  test::write(hook_file, core::replace_all(test::read(hook_file), karkas, gone_hook));
   set_command(proj / ".mcp.json", "mcpServers", gone);
   CHECK_FALSE(llm::repair_mcp_entries(proj, opts).empty());
   CHECK(core::contains(test::read(hook_file), karkas));
-  CHECK_FALSE(core::contains(test::read(hook_file), gone));
+  CHECK_FALSE(core::contains(test::read(hook_file), gone_hook));
   std::filesystem::remove(hook_file);
   set_command(proj / ".mcp.json", "mcpServers", gone);
   CHECK_FALSE(llm::repair_mcp_entries(proj, opts).empty());

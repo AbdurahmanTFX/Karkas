@@ -42,6 +42,8 @@ struct ServerOptions {
   std::function<kk::Result<std::string>(const std::string& block)> review;
   // One line appended to kk_view: the model of the block and its subagent ("" = nothing).
   std::function<std::string(const std::string& block)> model_hint;
+  // What the client's chat has used so far, said at the end of a task (kk_now(done), ADR 0088); "" = not known.
+  std::function<std::string()> used_so_far;
   // kk_ready: the graph of tickets (docs/adr/0063) — ready tickets, which can run together, who waits for whom.
   std::function<std::string()> ready;
   // kk_pins: the pinned instructions of a block and the nested ones above it (docs/adr/0059); read-only.

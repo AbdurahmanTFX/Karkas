@@ -190,6 +190,10 @@ struct McpDisconnectResult {
   std::string next_step;  // what is left to the user: a karkas server the client registered itself
 };
 
+// The model Claude Code starts the chats of a project with ("sonnet", "opus", a full id; "" = the user's own), in its
+// .claude/settings.json (docs/adr/0088). /model changes it in a chat.
+kk::VoidResult set_claude_chat_model(const std::filesystem::path& project_root, const std::string& model);
+
 // Undoes connect_mcp_client: the karkas server leaves `client_id`'s configuration file (a global one keeps an entry
 // that serves another project), and [models.mcp_<client_id>] leaves karkas.toml together with the roles, levels and
 // blocks of both modes that named it, so no turn waits for a client that is gone; [agents] launch and client that

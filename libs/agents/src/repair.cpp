@@ -5,12 +5,19 @@
 #include <algorithm>
 #include <map>
 #include <regex>
+#include <set>
 
 #include "kk/code/analyzer.hpp"
+#include "kk/core/lang.hpp"
 #include "kk/core/notes.hpp"
+#include "kk/core/page.hpp"
+#include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
+#include "kk/index/index.hpp"
 
 namespace kk::agents {
+
+namespace fs = std::filesystem;
 
 namespace {
 
@@ -202,6 +209,188 @@ BuildAsk build_ask(std::string_view text) {
     }
   }
   return !builds ? BuildAsk::No : other ? BuildAsk::Also : BuildAsk::Only;
+}
+
+// --- repairs without a model (docs/adr/0088) -----------------------------------------------------------------
+
+namespace {
+
+// The header of a name of the C++ standard library, "" when it is not in the list.
+std::string std_header(const std::string& name, bool in_std) {
+  static const std::map<std::string, std::vector<std::string>> kStd = {
+      {"algorithm", {"sort", "stable_sort", "find", "find_if", "find_if_not", "any_of", "all_of", "none_of", "count", "count_if", "copy", "copy_if", "fill", "transform",
+                     "max", "min", "clamp", "max_element", "min_element", "reverse", "remove_if", "unique", "lower_bound", "upper_bound", "replace", "for_each", "equal", "rotate", "generate"}},
+      {"array", {"array", "to_array"}},
+      {"atomic", {"atomic", "atomic_bool", "memory_order_relaxed"}},
+      {"chrono", {"chrono"}},
+      {"cmath", {"sqrt", "pow", "floor", "ceil", "round", "lround", "fabs", "abs", "sin", "cos", "tan", "atan2", "hypot", "fmod", "isnan", "isfinite", "exp", "log", "lerp"}},
+      {"cstddef", {"size_t", "byte", "ptrdiff_t"}},
+      {"cstdint", {"int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t", "uintptr_t", "intptr_t"}},
+      {"cstring", {"memcpy", "memset", "memmove", "memcmp", "strlen", "strcmp", "strncmp"}},
+      {"deque", {"deque"}},
+      {"expected", {"expected", "unexpected"}},
+      {"filesystem", {"filesystem"}},
+      {"fstream", {"ifstream", "ofstream", "fstream"}},
+      {"functional", {"function", "bind", "hash", "greater", "less", "reference_wrapper"}},
+      {"iomanip", {"setw", "setprecision", "setfill"}},
+      {"iostream", {"cout", "cerr", "cin", "endl"}},
+      {"iterator", {"back_inserter", "inserter", "next", "prev", "distance", "advance"}},
+      {"limits", {"numeric_limits"}},
+      {"map", {"map", "multimap"}},
+      {"memory", {"unique_ptr", "shared_ptr", "weak_ptr", "make_unique", "make_shared"}},
+      {"mutex", {"mutex", "lock_guard", "unique_lock", "scoped_lock"}},
+      {"numbers", {"numbers"}},
+      {"numeric", {"accumulate", "iota", "gcd", "midpoint"}},
+      {"optional", {"optional", "nullopt", "make_optional"}},
+      {"queue", {"queue", "priority_queue"}},
+      {"random", {"mt19937", "random_device", "uniform_int_distribution", "uniform_real_distribution", "normal_distribution"}},
+      {"set", {"set", "multiset"}},
+      {"span", {"span"}},
+      {"sstream", {"stringstream", "ostringstream", "istringstream"}},
+      {"stdexcept", {"runtime_error", "logic_error", "invalid_argument", "out_of_range"}},
+      {"string", {"string", "to_string", "stoi", "stof", "stod", "getline"}},
+      {"string_view", {"string_view"}},
+      {"thread", {"thread", "jthread", "this_thread"}},
+      {"tuple", {"tuple", "tie", "make_tuple"}},
+      {"unordered_map", {"unordered_map"}},
+      {"unordered_set", {"unordered_set"}},
+      {"utility", {"pair", "move", "swap", "exchange", "make_pair", "forward"}},
+      {"variant", {"variant", "visit", "monostate", "holds_alternative", "get_if"}},
+      {"vector", {"vector"}},
+  };
+  // Without std:: a name may be the project's own: only those of C.
+  static const std::map<std::string, std::vector<std::string>> kC = {
+      {"cassert", {"assert"}},
+      {"cstdint", {"int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t", "uintptr_t", "intptr_t"}},
+      {"cstddef", {"size_t", "ptrdiff_t"}},
+      {"cstdio", {"printf", "fprintf", "snprintf", "puts", "fopen", "fclose", "stderr", "stdout", "FILE"}},
+      {"cstdlib", {"getenv", "malloc", "free", "EXIT_SUCCESS", "EXIT_FAILURE"}},
+      {"cstring", {"memcpy", "memset", "memmove", "memcmp", "strlen", "strcmp", "strncmp"}},
+      {"climits", {"INT_MAX", "INT_MIN", "UINT_MAX"}},
+      {"cfloat", {"FLT_MAX", "FLT_EPSILON", "DBL_MAX"}},
+  };
+  for (const auto& [header, names] : in_std ? kStd : kC) {
+    if (std::find(names.begin(), names.end(), name) != names.end()) return header;
+  }
+  return {};
+}
+
+// "blocks/a/impl/a.cpp:3:6: error: 'vector' in namespace 'std' does not name ..." -> the file and the header it lacks.
+std::pair<std::string, std::string> lacks_header(std::string line) {
+  for (const char* quote : {"‘", "’"}) line = core::replace_all(std::move(line), quote, "'");
+  static const std::regex at(R"(^([^:\n]+):\d+:(?:\d+:)?\s*(?:fatal )?error:\s*(.*))");
+  static const std::regex member(R"('(?:std::)?(\w+)' (?:in namespace 'std' does not name|is not a member of 'std'|was not declared in namespace 'std')|no (?:member|type|template) named '(\w+)' in namespace 'std')");
+  static const std::regex bare(R"('(\w+)' was not declared in this scope|use of undeclared identifier '(\w+)'|'(\w+)' does not name a type|unknown type name '(\w+)')");
+  std::smatch m;
+  if (!std::regex_search(line, m, at)) return {};
+  const std::string file = m[1].str();
+  const std::string what = m[2].str();
+  auto first = [](const std::smatch& x) {
+    for (std::size_t i = 1; i < x.size(); ++i) {
+      if (x[i].matched) return x[i].str();
+    }
+    return std::string();
+  };
+  std::smatch n;
+  if (std::regex_search(what, n, member)) return {file, std_header(first(n), true)};
+  if (std::regex_search(what, n, bare)) return {file, std_header(first(n), false)};
+  return {};
+}
+
+// Puts the headers after the includes at the top of the file; those it has already are left out. Returns what was added.
+std::vector<std::string> add_headers(const fs::path& file, const std::set<std::string>& headers) {
+  auto text = core::read_file(file);
+  if (!text) return {};
+  std::vector<std::string> added;
+  std::string lines;
+  for (const auto& h : headers) {
+    if (core::contains(*text, "#include <" + h + ">")) continue;
+    added.push_back("#include <" + h + ">");
+    lines += added.back() + "\n";
+  }
+  if (added.empty()) return {};
+  std::size_t at = 0;     // after the last include before the code
+  for (std::size_t from = 0; from < text->size();) {
+    const auto end = std::min(text->find('\n', from), text->size() - 1) + 1;
+    const auto line = core::trim(std::string_view(*text).substr(from, end - from));
+    if (line.starts_with("#include") || line.starts_with("#pragma once")) {
+      at = end;
+    } else if (!line.empty() && !line.starts_with("//") && !line.starts_with("#") && !line.starts_with("/*") && !line.starts_with("*")) {
+      break;
+    }
+    from = end;
+  }
+  if (at > 0 && (*text)[at - 1] != '\n') lines = "\n" + lines;
+  text->insert(at, lines);
+  if (!core::write_file(file, *text)) return {};
+  return added;
+}
+
+// The files of the project's blocks by name, without tests and mocks.
+std::map<std::string, std::vector<std::string>> files_by_name(const core::Schema& schema) {
+  std::map<std::string, std::vector<std::string>> out;
+  std::error_code ec;
+  for (auto it = fs::recursive_directory_iterator(schema.blocks_root(), ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+    if (ec) break;
+    const auto name = it->path().filename().string();
+    if (it->is_directory(ec)) {
+      if (name.starts_with(".") || name == "tests" || name == "mocks" || name == "node_modules" || core::is_build_dir(it->path())) it.disable_recursion_pending();
+      continue;
+    }
+    out[name].push_back(core::rel_str(schema.root, it->path()));
+  }
+  return out;
+}
+
+}  // namespace
+
+std::vector<std::string> fix_simple(const core::Schema& schema, const TestRun& run) {
+  std::vector<std::string> out;
+  const auto files = index::collect_code_files(schema);
+
+  // Includes the compiler missed.
+  std::map<std::string, std::set<std::string>> lacks;
+  for (const auto& e : run.errors) {
+    if (auto [file, header] = lacks_header(e); !header.empty()) lacks[file].insert(header);
+  }
+  for (const auto& [path, headers] : lacks) {
+    const auto f = std::find_if(files.begin(), files.end(), [&, &p = path](const index::CodeFile& x) { return x.path == p; });
+    if (f == files.end() || (f->role != "impl" && f->role != "test")) continue;
+    if (auto text = core::read_file(schema.root / path); !text || core::contains(*text, "karkas:generated")) continue;
+    for (const auto& line : add_headers(schema.root / path, headers)) out.push_back(path + ": " + line);
+  }
+
+  // Pages that name a file which lies elsewhere.
+  std::map<std::string, std::vector<std::string>> by_name;
+  for (const auto& f : files) {
+    if (!core::is_html_file(f.path) || f.role == "test" || f.role == "mock") continue;
+    auto text = core::read_file(schema.root / f.path);
+    if (!text) continue;
+    bool changed = false;
+    for (const auto& r : core::page_refs(*text)) {
+      const auto names = core::page_ref_file(f.path, r.target);
+      std::error_code ec;
+      if (names.empty() || fs::exists(schema.root / names, ec)) continue;
+      if (by_name.empty()) by_name = files_by_name(schema);
+      const auto found = by_name.find(fs::path(names).filename().string());
+      if (found == by_name.end() || found->second.size() != 1) continue;  // none, or a choice that is not the program's
+      const auto to = fs::path(found->second.front()).lexically_relative(fs::path(f.path).parent_path()).generic_string();
+      // Only as the value of an attribute, from the line of the tag on.
+      std::size_t from = 0;
+      for (int line = 1; line < r.line && from != std::string::npos; ++line) from = text->find('\n', from) + 1;
+      for (const char quote : {'"', '\''}) {
+        const auto was = quote + r.target + quote;
+        const auto at = text->find(was, from);
+        if (at == std::string::npos) continue;
+        text->replace(at, was.size(), quote + to + quote);
+        out.push_back(fmt::format("{}: {} -> {}", f.path, r.target, to));
+        changed = true;
+        break;
+      }
+    }
+    if (changed) (void)core::write_file(schema.root / f.path, *text);
+  }
+  return out;
 }
 
 }  // namespace kk::agents

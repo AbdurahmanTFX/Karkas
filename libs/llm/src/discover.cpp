@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <cctype>
 #include <cstdlib>
 #include <map>
@@ -381,16 +382,32 @@ kk::Result<bool> remove_json_mcp_entry(const fs::path& file, std::string_view to
   return true;
 }
 
-// The hook of Claude Code that puts the digest of `karkas now` into each new chat (docs/adr/0087), in the project's
-// .claude/settings.json: next to .mcp.json, and not in settings.local.json, which the sessions Karkas starts for its
-// agents read too. `cli` is empty to take it out. The rest of the file and its order stay; true when the file changed.
-constexpr std::string_view kNowHook = " now --hook";
+// The hooks of Claude Code (docs/adr/0087, 0088), in the project's .claude/settings.json: next to .mcp.json, and not in
+// settings.local.json, which the sessions Karkas starts for its agents read too.
+struct ClaudeHook {
+  const char* event;
+  const char* matcher;
+  std::string_view command;  // after the program
+};
+constexpr std::array<ClaudeHook, 3> kClaudeHooks = {{
+    {"SessionStart", "startup|clear|compact", " now --hook"},  // where the work stands; not on resume: that chat has it
+    {"Stop", "", " chat --stop-hook"},                         // the chat has grown: time for a new one
+    {"PreToolUse", "Read", " chat --read-hook"},               // a whole big code file: in pieces
+}};
 
 fs::path claude_settings(const fs::path& root) { return root / ".claude" / "settings.json"; }
 
-std::string now_hook_command(const std::string& cli) { return "\"" + fs::path(cli).generic_string() + "\"" + std::string(kNowHook); }
+std::string hook_command(const std::string& cli, const ClaudeHook& h) { return "\"" + fs::path(cli).generic_string() + "\"" + std::string(h.command); }
 
-kk::Result<bool> set_claude_hook(const fs::path& root, const std::string& cli) {
+bool is_our_hook(const nlohmann::ordered_json& h) {
+  if (!h.is_object() || !h.contains("command") || !h["command"].is_string()) return false;
+  const auto c = h["command"].get<std::string>();
+  return core::contains(c, "karkas") && std::any_of(kClaudeHooks.begin(), kClaudeHooks.end(), [&](const auto& x) { return c.ends_with(x.command); });
+}
+
+// Changes the settings of the project's Claude Code; the order of the file and what is not touched stay. A file that gets
+// empty goes. True when it changed.
+kk::Result<bool> edit_claude_settings(const fs::path& root, const std::function<bool(nlohmann::ordered_json&)>& edit) {
   using ojson = nlohmann::ordered_json;
   const auto file = claude_settings(root);
   std::error_code ec;
@@ -400,36 +417,8 @@ kk::Result<bool> set_claude_hook(const fs::path& root, const std::string& cli) {
     if (!text) return std::unexpected(text.error());
     if (!core::trim(*text).empty()) j = ojson::parse(*text, nullptr, false);
   }
-  auto is_list = [](const ojson& o, const char* key) { return !o.contains(key) || o[key].is_array(); };
-  if (!j.is_object() || (j.contains("hooks") && !j["hooks"].is_object()) || (j.contains("hooks") && !is_list(j["hooks"], "SessionStart"))) {
-    return kk::fail("mcp", fmt::format("{} is not the plain JSON Karkas can change", file.string()));
-  }
   const ojson was = j;
-  auto ours = [](const ojson& h) {
-    if (!h.is_object() || !h.contains("command") || !h["command"].is_string()) return false;
-    const auto c = h["command"].get<std::string>();
-    return c.ends_with(kNowHook) && core::contains(c, "karkas");
-  };
-  if (j.contains("hooks") && j["hooks"].contains("SessionStart")) {
-    auto& list = j["hooks"]["SessionStart"];
-    for (std::size_t i = list.size(); i-- > 0;) {
-      if (!list[i].is_object() || !list[i].contains("hooks") || !list[i]["hooks"].is_array()) continue;
-      auto& hooks = list[i]["hooks"];
-      const auto before = hooks.size();
-      for (std::size_t k = hooks.size(); k-- > 0;) {
-        if (ours(hooks[k])) hooks.erase(k);
-      }
-      if (hooks.empty() && before > 0) list.erase(i);
-    }
-    if (list.empty() && !was["hooks"]["SessionStart"].empty()) j["hooks"].erase("SessionStart");
-    if (j["hooks"].empty()) j.erase("hooks");
-  }
-  if (!cli.empty()) {
-    ojson hook = {{"type", "command"}, {"command", now_hook_command(cli)}, {"timeout", 20}};
-    // Not on resume: that chat has what it knew already.
-    ojson entry = {{"matcher", "startup|clear|compact"}, {"hooks", ojson::array({hook})}};
-    j["hooks"]["SessionStart"].push_back(entry);
-  }
+  if (!j.is_object() || !edit(j)) return kk::fail("mcp", fmt::format("{} is not the plain JSON Karkas can change", file.string()));
   if (j == was) return false;
   if (j.empty()) {
     fs::remove(file, ec);
@@ -439,6 +428,38 @@ kk::Result<bool> set_claude_hook(const fs::path& root, const std::string& cli) {
   fs::create_directories(file.parent_path(), ec);
   if (auto r = core::write_file(file, j.dump(2) + "\n"); !r) return std::unexpected(r.error());
   return true;
+}
+
+// Writes the hooks with the program `cli`, "" takes them out.
+kk::Result<bool> set_claude_hooks(const fs::path& root, const std::string& cli) {
+  using ojson = nlohmann::ordered_json;
+  return edit_claude_settings(root, [&](ojson& j) {
+    if (j.contains("hooks") && !j["hooks"].is_object()) return false;
+    for (const auto& h : kClaudeHooks) {
+      if (j.contains("hooks") && j["hooks"].contains(h.event)) {
+        auto& list = j["hooks"][h.event];
+        if (!list.is_array()) return false;
+        const bool had = !list.empty();
+        for (std::size_t i = list.size(); i-- > 0;) {
+          if (!list[i].is_object() || !list[i].contains("hooks") || !list[i]["hooks"].is_array()) continue;
+          auto& hooks = list[i]["hooks"];
+          const auto before = hooks.size();
+          for (std::size_t k = hooks.size(); k-- > 0;) {
+            if (is_our_hook(hooks[k])) hooks.erase(k);
+          }
+          if (hooks.empty() && before > 0) list.erase(i);
+        }
+        if (list.empty() && had) j["hooks"].erase(h.event);
+        if (j["hooks"].empty()) j.erase("hooks");
+      }
+      if (cli.empty()) continue;
+      ojson entry = ojson::object();
+      if (*h.matcher != '\0') entry["matcher"] = h.matcher;
+      entry["hooks"] = ojson::array({ojson{{"type", "command"}, {"command", hook_command(cli, h)}, {"timeout", 20}}});
+      j["hooks"][h.event].push_back(entry);
+    }
+    return true;
+  });
 }
 
 // The same for Codex's TOML ([mcp_servers.karkas]).
@@ -1408,12 +1429,13 @@ kk::Result<McpConnectResult> connect_mcp_client(const fs::path& project_root, st
   }
 
   if (id == "claude") {
-    if (auto h = set_claude_hook(root, kbin); h) {
-      out.summary += "; a new chat starts with where the work stands (`karkas now`, a hook in .claude/settings.json)";
+    if (auto h = set_claude_hooks(root, kbin); h) {
+      out.summary += "; hooks in .claude/settings.json: a new chat starts with where the work stands (`karkas now`), a long one is said, a big code "
+                     "file is read in pieces";
     } else {
       out.next_step += fmt::format("\nThe hook that tells a new chat where the work stands was not written ({}): add a SessionStart hook "
                                    "with the command {}",
-                                   h.error().message, now_hook_command(kbin));
+                                   h.error().message, hook_command(kbin, kClaudeHooks[0]));
     }
   }
 
@@ -1586,7 +1608,7 @@ kk::Result<McpDisconnectResult> disconnect_mcp_client(const fs::path& project_ro
     if (*removed) out.config_file = file;
   }
   // Settings Karkas cannot read have no hook of its own writing.
-  if (id == "claude") (void)set_claude_hook(root, {});
+  if (id == "claude") (void)set_claude_hooks(root, {});
   if (fs::exists(toml_path) || !text.empty()) {
     if (auto r = core::write_file(toml_path, text); !r) return std::unexpected(r.error());
   }
@@ -1677,7 +1699,7 @@ std::vector<McpRepair> repair_mcp_entries(const fs::path& project_root, const Di
     } else if (std::error_code ec; c.id == "claude" && fs::exists(claude_settings(opts.project_root), ec)) {
       // The hook starts the same program; one the user took out stays out.
       auto text = core::read_file(claude_settings(opts.project_root));
-      if (text && core::contains(*text, kNowHook)) (void)set_claude_hook(opts.project_root, cli);
+      if (text && core::contains(*text, kClaudeHooks[0].command)) (void)set_claude_hooks(opts.project_root, cli);
     }
     out.push_back(std::move(r));
   }
@@ -1980,6 +2002,23 @@ std::string discovery_to_json(const DiscoveryResult& res, const fs::path& projec
                     {"issues", health->issues}};
   }
   return j.dump(2) + "\n";
+}
+
+}  // namespace kk::llm
+
+namespace kk::llm {
+
+kk::VoidResult set_claude_chat_model(const std::filesystem::path& project_root, const std::string& model) {
+  auto r = edit_claude_settings(core::normalize(project_root), [&](nlohmann::ordered_json& j) {
+    if (model.empty()) {
+      j.erase("model");
+    } else {
+      j["model"] = model;
+    }
+    return true;
+  });
+  if (!r) return std::unexpected(r.error());
+  return {};
 }
 
 }  // namespace kk::llm

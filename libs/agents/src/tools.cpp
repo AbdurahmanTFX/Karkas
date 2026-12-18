@@ -12,6 +12,7 @@
 #include "kk/core/compare.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/piece.hpp"
 #include "kk/core/pins.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
@@ -85,7 +86,7 @@ const std::map<std::string, std::pair<std::string, json>>& defs() {
              {"new_facts", {{"type", "array"}, {"items", {{"type", "string"}}}, {"maxItems", 2}}},
              {"next", plan_steps()}},
             {"block", "difficulty", "why"})}},
-      {"ask", {"Ask one short question to the agent of a child block; you get only its answer (<= 80 tokens).",
+      {"ask", {"Ask one short question to the agent of a child block; you get only its answer (<= 80 tokens), of a small block its code.",
                obj({{"block", str("child block id")}, {"question", str("one question")}}, {"block", "question"})}},
       {"run_tests", {"Build and run the tests of a block subtree; returns a compact summary.", obj({{"block", str("block id")}}, {"block"})}},
       {"propose_change",
@@ -140,6 +141,7 @@ const std::map<std::string, std::pair<std::string, json>>& defs() {
                   obj({{"text", {{"type", "string"}, {"maxLength", 400}}}}, {"text"})}},
       {"read_file", {"Read a file of your block (impl/x.cpp) or a neighbor api (<block>:api/x.hpp).",
                      obj({{"path", str("relative path")},
+                          {"name", str("only this function or class of it: step, Player::step")},
                           {"offset", {{"type", "integer"}, {"description", "first line, 1-based"}}},
                           {"limit", {{"type", "integer"}, {"description", "number of lines"}}}},
                          {"path"})}},
@@ -513,6 +515,12 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
     auto text = core::read_file(*p);
     if (!text) return err("cannot read " + sget(in, "path"));
     reads_.push_back(sb_.display(*p));
+    if (const auto name = sget(in, "name"); !name.empty()) {
+      std::string out;
+      for (const auto& x : core::pieces_of(*text, *p, name)) out += fmt::format("lines {}-{}\n", x.from, x.to) + x.text;
+      if (out.empty()) return err(fmt::format("no definition of {} in {}: grep finds where it is", name, sget(in, "path")));
+      return ok(out);
+    }
     int offset = in.value("offset", 0);
     int limit = in.value("limit", 0);
     if (offset > 0 || limit > 0) {

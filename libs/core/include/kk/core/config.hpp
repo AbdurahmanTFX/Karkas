@@ -191,6 +191,10 @@ struct Config {
   int max_steps_architect = 30;
   int max_steps_repair = 60;  // the agent that makes a broken project build: many blocks in one run (ADR 0085)
   int max_steps_tester = 25;
+  // The main chat (docs/adr/0088). 0 switches each off.
+  long long chat_tokens = 100000;   // from this size on the hook of Claude Code says that a new chat is cheaper
+  long long read_bytes = 24000;     // a whole code file over this is not read into the chat: in pieces (kk_code)
+  long long ask_code_bytes = 12288;  // a block up to this size answers an ask with its code, without a model
   long long max_tokens_per_run = 0;  // token budget of one agent run; 0 = none (steps limit runs)
   int max_parallel_agents = 2;
   int max_parallel_builds = 1;

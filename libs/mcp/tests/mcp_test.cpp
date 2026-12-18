@@ -63,7 +63,7 @@ TEST_CASE("mcp: protocol details") {
   CHECK_FALSE(server.handle(R"({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}})"));
   // tools/list uses inputSchema (MCP), not input_schema (Claude API).
   auto list = json::parse(*server.handle(R"({"jsonrpc":"2.0","id":2,"method":"tools/list"})"));
-  CHECK(list["result"]["tools"].size() == 19);
+  CHECK(list["result"]["tools"].size() == 20);
   // The instructions tell a fresh agent the method and where to read it.
   CHECK(j["result"]["instructions"].get<std::string>().find("kk_guide") != std::string::npos);
   for (const auto& t : list["result"]["tools"]) {
@@ -111,7 +111,7 @@ TEST_CASE("mcp: kk_run_tests is offered only with a runner") {
   o.run_tests = [](const std::string& b) { return "tests " + b + " contract 3/3\n"; };
   mcp::Server server(*f.idx, o);
   auto list = json::parse(*server.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})"));
-  CHECK(list["result"]["tools"].size() == 20);
+  CHECK(list["result"]["tools"].size() == 21);
   auto r = json::parse(*server.handle(
       R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"kk_run_tests","arguments":{"block":"dsp"}}})"));
   CHECK(r["result"]["content"][0]["text"] == "tests dsp contract 3/3\n");
@@ -136,7 +136,7 @@ TEST_CASE("mcp: the guide, the KSL reference and the write side") {
     return json::parse(*server.handle(req.dump()))["result"];
   };
   auto list = json::parse(*server.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})"));
-  CHECK(list["result"]["tools"].size() == 22);
+  CHECK(list["result"]["tools"].size() == 23);
   auto guide = call("kk_guide", json::object());
   CHECK(guide["content"][0]["text"].get<std::string>().find("Schema first") != std::string::npos);
   auto ref = call("kk_ksl_reference", json::object());
@@ -165,7 +165,7 @@ TEST_CASE("mcp: kk_model_for is offered when wired and passes block and role") {
   };
   mcp::Server server(*f.idx, o);
   auto list = json::parse(*server.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})"));
-  CHECK(list["result"]["tools"].size() == 20);
+  CHECK(list["result"]["tools"].size() == 21);
   auto call = [&](const json& args) {
     json req = {{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/call"}, {"params", {{"name", "kk_model_for"}, {"arguments", args}}}};
     return json::parse(*server.handle(req.dump()))["result"];
@@ -401,4 +401,22 @@ TEST_CASE("mcp: kk_now tells where the work stands and takes the lines only its 
   CHECK(core::contains(done, "/clear"));
   CHECK_FALSE(core::contains(call(json::object()).first, "a bigger ring"));
   CHECK(call({{"tried", "  "}}).second);
+}
+
+TEST_CASE("mcp: kk_code gives one function, kk_drift of the whole project is short (ADR 0088)") {
+  McpFixture f;
+  mcp::Server server(*f.idx, {});
+  test::write(f.p / "blocks/stream/ring/impl/extra.cpp", "int helper(int a) {\n  return a;\n}\n");
+  auto call = [&](const std::string& name, const json& args) {
+    auto r = json::parse(*server.handle(
+        json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"}, {"params", {{"name", name}, {"arguments", args}}}}.dump()));
+    return std::pair{r["result"]["content"][0]["text"].get<std::string>(), r["result"].value("isError", false)};
+  };
+  CHECK(call("kk_code", {{"block", "stream.ring"}, {"name", "helper"}}).first ==
+        "blocks/stream/ring/impl/extra.cpp:1-3\nint helper(int a) {\n  return a;\n}\n");
+  CHECK(call("kk_code", {{"block", "stream.ring"}, {"name", "no_such"}}).second);
+  // Forty notes without a purpose of their own: counted with examples, all of them only for a block.
+  for (int i = 0; i < 40; ++i) test::write(f.p / ("stray/s" + std::to_string(i) + ".cpp"), "int s" + std::to_string(i) + ";\n");
+  const auto all = call("kk_drift", json::object()).first;
+  CHECK_MESSAGE(std::count(all.begin(), all.end(), '\n') < 20, all);
 }

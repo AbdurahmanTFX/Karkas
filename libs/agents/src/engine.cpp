@@ -28,6 +28,7 @@
 #include "kk/code/gen.hpp"
 #include "kk/core/cancel.hpp"
 #include "kk/core/notes.hpp"
+#include "kk/core/now.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/page.hpp"
 #include "kk/core/paths.hpp"
@@ -1041,6 +1042,12 @@ struct Engine::Impl {
             out += fmt::format("{} {} {} {}\n", t.id, t.kind.value, t.status.value,
                                shorten(t.symptom.set ? t.symptom.value : t.task.value, 80));
           }
+        }
+        // Each request is a chat of its own: what was settled before it (docs/adr/0087, 0088).
+        if (auto n = core::load_now(root); n && (!n->decided.empty() || !n->tried.empty())) {
+          out += "--- settled before (decided: holds; tried: failed, do not repeat it)\n";
+          for (const auto& x : n->decided) out += "decided " + x + "\n";
+          for (const auto& x : n->tried) out += "tried " + x + "\n";
         }
         return out;
       }
@@ -2085,11 +2092,34 @@ struct Engine::Impl {
 
   // --- ask (10.5) -------------------------------------------------------------------------
 
+  // The code of a block that fits [limits] ask_code_bytes, without its tests; "" when it does not (docs/adr/0088).
+  std::string small_code(const core::Schema& s, const core::Block& b) const {
+    if (cfg.ask_code_bytes <= 0 || !b.has_code()) return {};
+    std::string out;
+    for (const auto& f : index::collect_code_files(s)) {
+      if (f.block != b.id || f.role == "test" || f.role == "mock") continue;
+      auto text = core::read_file(root / f.path);
+      if (!text) return {};
+      out += "=== " + f.path + "\n" + *text + (text->ends_with('\n') ? "" : "\n");
+      if (out.size() > static_cast<std::size_t>(cfg.ask_code_bytes)) return {};
+    }
+    return out;
+  }
+
   std::string ask(const std::string& block, const std::string& question, const std::string& tid) {
     auto s = schema();
     if (!s) return s.error().message;
     const auto* b = s->find(block);
     if (b == nullptr) return "unknown block " + block;
+    // Reading a small block costs less than a session of its agent: 27 of the 77 sessions of the first site were asks.
+    if (auto code = small_code(*s, *b); !code.empty()) {
+      core::TrailEntry e;
+      e.type = core::TrailEntry::Type::Answer;
+      e.attrs = {{"at", block}};
+      e.text = fmt::format("the program showed its code ({} bytes)", code.size());
+      trail(tid, e);
+      return fmt::format("{} is small, here is its code; find the answer in it and do not ask {} again:\n{}", block, block, code);
+    }
     AgentSpec spec;
     spec.role = b->has_code() ? Role::Worker : Role::Navigator;
     spec.role_name = "ask";
@@ -3663,6 +3693,25 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
     m.set_status(id, core::TicketStatus::Fixing);
     std::string tier = m.tier_for("repair", m.tier_for("worker", "medium"));
     std::string history;
+    // First what needs no model (docs/adr/0088); a ticket the human limited to blocks keeps the others as they are.
+    for (int n = 0; n < 3 && limit.empty() && !v.open.empty(); ++n) {
+      auto now = m.schema();
+      if (!now) break;
+      const auto fixed = fix_simple(*now, v.run);
+      if (fixed.empty()) break;
+      const auto what = core::join(fixed, "; ");
+      m.note(id, "repaired without a model: " + shorten(what, 400));
+      m.say(fmt::format("{}: repaired without a model: {}", id, shorten(what, 200)));
+      done_lines.push_back({"fix", "program: " + shorten(what, 400), {}, 0});
+      auto run = m.tests->check_project();
+      m.reindex();
+      if (core::cancel_requested()) return stopped("repair", "root");
+      if (!run) {
+        v.open = {"the project could not be checked: " + run.error().message};
+        break;
+      }
+      v = m.judge(*run, before, limit, changed_blocks(), api_changed, build_ticket);
+    }
     for (int n = 0; n < 3 && repairs < kMaxRepairs && !v.open.empty(); ++n) {
       if (core::cancel_requested()) return stopped("repair", "root");
       ++repairs;

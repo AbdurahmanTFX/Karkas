@@ -127,6 +127,7 @@ std::vector<SlashItem> slash_items(const std::string& text, bool notes) {
       {"approve", "approves a change", false},
       {"ticket", "shows or runs a ticket", false},
       {"cost", "shows what the agents cost", false},
+      {"now", "shows where the work stands", false},
   };
   std::vector<SlashItem> out;
   if (notes) return out;  // a notes project has one assistant
@@ -173,7 +174,7 @@ std::vector<std::string> chat_command(ChatMode mode, const std::string& text, st
   // servers, rewrites the schema by itself or runs benchmarks.
   static const std::set<std::string> allowed = {"task",   "debug", "ticket", "ask",  "approve", "change", "implement", "expand",
                                                 "design", "test",  "check",  "cost", "view",    "notes",  "proposal", "adapt",
-                                                "pin",    "remark", "request", "team", "hub",  "import"};
+                                                "pin",    "now",   "remark", "request", "team", "hub",  "import"};
   if (!allowed.contains(w[0])) {
     std::string list;
     for (const auto& a : allowed) list += (list.empty() ? "" : ", ") + a;

@@ -4,6 +4,7 @@
 #include "kk/agents/engine.hpp"
 #include "kk/code/import.hpp"
 #include "kk/core/cancel.hpp"
+#include "kk/core/now.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
@@ -832,6 +833,32 @@ TEST_CASE("engine: the orchestrator's change that changes no card is refused by 
   REQUIRE(rig.model.calls.size() == 2);
   CHECK(core::contains(test::ScriptedModel::request_text(rig.model.calls[1].req), "the change cannot be proposed"));
   CHECK(core::contains(rig.ticket_text("T-0001"), "C-0001 needs human approval"));
+}
+
+TEST_CASE("engine: a small block answers an ask with its code, no model is asked (ADR 0088)") {
+  auto cfg = test::test_config();
+  cfg.ask_code_bytes = 12288;
+  Rig rig(true, cfg);
+  auto a = rig.engine->ask("stream.pump", "at what rate does the pump push?", "");
+  REQUIRE(a);
+  CHECK(rig.model.calls.empty());
+  CHECK(core::contains(*a, "=== blocks/stream/pump/impl/pump.cpp"));
+  CHECK_FALSE(core::contains(*a, "tests/"));
+  // Over the limit the agent of the block answers as before.
+  cfg.ask_code_bytes = 100;
+  Rig big(true, cfg);
+  big.model.tool("answer", {{"text", "48k"}});
+  CHECK(big.engine->ask("stream.pump", "rate?", "").value() == "48k");
+}
+
+TEST_CASE("engine: the orchestrator knows what the user decided and what was tried (ADR 0088)") {
+  Rig rig;
+  REQUIRE(core::note_now(rig.p.path(), {.decided = {"no resampling"}, .tried = {"a bigger ring: still crackles"}}));
+  rig.model.tool("close", {{"verdict", "not_a_bug"}});
+  REQUIRE(rig.engine->task("nothing"));
+  const auto sent = test::ScriptedModel::request_text(rig.model.calls[0].req);
+  CHECK(core::contains(sent, "decided no resampling"));
+  CHECK(core::contains(sent, "tried a bigger ring: still crackles"));
 }
 
 TEST_CASE("engine: ask() cuts a long answer on a word boundary, never inside a character") {

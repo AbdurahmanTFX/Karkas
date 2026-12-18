@@ -245,11 +245,15 @@ AutoRegister reg_ai([](CLI::App& cli, App& app) {
                                                  "mode (--keep-mode: only add the tier)");
   static std::string client_id;
   static bool connect_keep_mode = false;
+  static std::string chat_model;
   connect->add_option("client", client_id, "client id (" + client_ids() + ")")->required();
   connect->add_flag("--keep-mode", connect_keep_mode,
                     "only add the MCP tier [models.mcp_<client>] for chosen levels or blocks; keep [agents] mode (e.g. api)");
+  connect->add_option("--chat-model", chat_model,
+                      "Claude Code: the model its chats on this project start with (sonnet, opus, ...; default = your own); /model changes it in a chat");
   connect->callback([&app] {
     fs::path root = app.root();
+    if (!chat_model.empty() && client_id != "claude") die("--chat-model is for claude");
     auto r = llm::connect_mcp_client(root, client_id, {}, !connect_keep_mode);
     if (!r) die(r.error().str());
     std::cout << r->summary << "\n";
@@ -264,6 +268,10 @@ AutoRegister reg_ai([](CLI::App& cli, App& app) {
           std::cout << "wrote Claude Code subagents: " << core::join(g->written, ", ") << "\n";
         }
       }
+    }
+    if (!chat_model.empty()) {
+      if (auto m = llm::set_claude_chat_model(root, chat_model == "default" ? std::string() : chat_model); !m) die(m.error().str());
+      std::cout << "chats of this project start with the model: " << chat_model << " (/model changes it in a chat)\n";
     }
     std::cout << "next: " << r->next_step << "\n";
   });

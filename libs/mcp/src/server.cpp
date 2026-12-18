@@ -108,6 +108,12 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
        {{"type", "object"},
         {"properties", {{"block", block}, {"n", {{"type", "integer"}, {"minimum", 1}, {"maximum", 50}}}}},
         {"required", {"block"}}}},
+      {"kk_code",
+       "The code of one function or class (file:lines and text) instead of a whole file. Without a name: what the block defines, by file.",
+       {{"type", "object"},
+        {"properties",
+         {{"block", str_prop("block id, with what is inside it; empty = the whole project")},
+          {"name", str_prop("the function or class: step, Player::step")}}}}},
       {"kk_status", "Statuses, failing tests and drift; whole project when block is empty.",
        {{"type", "object"}, {"properties", {{"block", str_prop("block id; empty = project")}}}}},
       {"kk_probes", "Probe summaries (numbers, not logs) for a block or a link 'a->b'.",
@@ -494,9 +500,11 @@ std::optional<std::string> Server::handle(std::string_view line) {
           add.next = sarg(args, "next");
           if (add.empty()) return response(id, text_result(idx_.now(), false));
           if (auto r = core::note_now(idx_.root(), add); !r) return response(id, text_result(r.error().message, true));
-          return response(id, text_result(add.done.empty() ? "noted\n"
-                                                           : "noted. With the result tell the user that this chat may be cleared (/clear in "
-                                                             "Claude Code): a new one gets the state from kk_now.\n",
+          if (add.done.empty()) return response(id, text_result("noted\n", false));
+          const auto used = opts_.used_so_far ? opts_.used_so_far() : std::string();
+          return response(id, text_result("noted. With the result tell the user that this chat may be cleared (/clear in Claude Code): a new one gets "
+                                          "the state from kk_now." +
+                                              (used.empty() ? std::string() : " This chat so far: " + used + ".") + "\n",
                                           false));
         }
         if (name == "kk_overview") return out(idx_.overview(vo));
@@ -527,7 +535,16 @@ std::optional<std::string> Server::handle(std::string_view line) {
         if (name == "kk_history") return out(idx_.history(sarg(args, "block"), args.value("n", 10)));
         if (name == "kk_status") return out(idx_.status(sarg(args, "block")));
         if (name == "kk_probes") return out(idx_.probes(sarg(args, "target")));
-        if (name == "kk_drift") return out(idx_.drift(sarg(args, "block")));
+        if (name == "kk_code") return out(idx_.code_of(sarg(args, "block"), sarg(args, "name")));
+        if (name == "kk_drift") {
+          const auto b = sarg(args, "block");
+          if (!b.empty()) return out(idx_.drift(b));
+          // The whole project: the errors, the warnings counted with examples (ADR 0088).
+          const auto all = idx_.issues();
+          constexpr std::size_t kShort = 15;
+          if (all.size() <= kShort) return out(idx_.drift(""));
+          return response(id, text_result(core::issues_summary(all) + "(kk_drift(block) lists every one of a block)\n", false));
+        }
         if (name == "kk_note_bug") {
           auto summary = std::string(core::trim(sarg(args, "summary")));
           if (summary.empty()) return response(id, text_result("summary is required", true));

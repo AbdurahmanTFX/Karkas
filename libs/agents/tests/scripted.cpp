@@ -116,6 +116,7 @@ core::Config test_config() {
   c.max_steps_orchestrator = 4;
   c.max_steps_architect = 12;
   c.self_tune = false;
+  c.ask_code_bytes = 0;  // an ask goes to the agent of the block; the answer by its code has its own test (ADR 0088)
   return c;
 }
 

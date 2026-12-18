@@ -54,4 +54,9 @@ std::string errors_by_block(const core::Schema& schema, const TestRun& run, std:
 enum class BuildAsk { No, Also, Only };
 BuildAsk build_ask(std::string_view text);
 
+// What the program repairs without a model (docs/adr/0088), and what it did, one line each: a page that names a file which lies
+// elsewhere in the project, when one file only has that name; a forgotten include of the standard library for a name
+// the compiler did not find. Not in api/ (a contract) nor in generated files.
+std::vector<std::string> fix_simple(const core::Schema& schema, const TestRun& run);
+
 }  // namespace kk::agents

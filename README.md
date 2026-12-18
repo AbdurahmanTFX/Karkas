@@ -184,6 +184,11 @@ Claude Code is installed) and configures models from any detected provider autom
 step, the blocks. The program makes it without a model. `karkas ai connect claude` adds a hook that puts it into each new
 chat of Claude Code, so a chat can be cleared after a task and nothing is lost; other clients call the tool `kk_now`.
 
+The same command adds two more hooks, because a chat sends all of itself again with every step: one says at the end of an
+answer that the chat has passed `[limits] chat_tokens` (100K) and a new one is cheaper, the other has big code files read in
+pieces (`karkas code <block> <function>`, tool `kk_code`). `karkas chat` shows what the chats of this project cost, and
+`--chat-model sonnet` sets the model they start with. `karkas fix` repairs simple errors without a model.
+
 Everyday commands: `karkas task "add a reverb effect"`, `karkas debug "the sound crackles"`,
 `karkas ticket list`, `karkas change list`, `karkas check`, `karkas query path io.reader mix`,
 `karkas cost --by role`. A notes project is created in the window: the start page → Notes → New notes.

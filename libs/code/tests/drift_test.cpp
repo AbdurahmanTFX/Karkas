@@ -182,6 +182,16 @@ TEST_CASE("drift D09: call into a block without a call link (heuristic)") {
   CHECK(core::contains(d[0].message, "set_cutoff() of dsp.lowpass"));
 }
 
+TEST_CASE("drift D09: a qualified call of another class or of the standard library is no call into the block (T-0007)") {
+  Broken p;
+  p.edit("blocks/mix/impl/mix.cpp", "    out.assign(len, Frame{});",
+         "    out.assign(len, Frame{});\n    std::set_cutoff(1.0f, 2.0f);\n    clock::set_cutoff(1.0f, 2.0f);");
+  CHECK(p.with("D09").empty());
+  // Through the namespace of the block it is one.
+  p.edit("blocks/mix/impl/mix.cpp", "    std::set_cutoff(1.0f, 2.0f);", "    wk::set_cutoff(1.0f, 2.0f);");
+  CHECK(p.with("D09").size() == 1);
+}
+
 TEST_CASE("drift: the index stores D issues and marks blocks") {
   Broken p;
   p.edit("blocks/stream/pump/impl/pump.cpp", "#include \"reader.hpp\"", "#include \"reader.hpp\"\n#include \"chain.hpp\"");

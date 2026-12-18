@@ -328,6 +328,9 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   get(t, "limits", "max_steps_tester", cfg.max_steps_tester);
   get(t, "limits", "max_tokens_per_run", cfg.max_tokens_per_run);
   get(t, "limits", "max_parallel_agents", cfg.max_parallel_agents);
+  get(t, "limits", "chat_tokens", cfg.chat_tokens);
+  get(t, "limits", "read_bytes", cfg.read_bytes);
+  get(t, "limits", "ask_code_bytes", cfg.ask_code_bytes);
   get(t, "limits", "max_parallel_builds", cfg.max_parallel_builds);
   get(t, "limits", "build_timeout_s", cfg.build_timeout_s);
   get(t, "limits", "test_timeout_s", cfg.test_timeout_s);
