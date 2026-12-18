@@ -341,6 +341,7 @@ TEST_CASE("mcp mode: an ended ticket's result is shown whole once, then as one l
   CHECK(core::contains(first, t->id + ": ended"));
   CHECK(core::contains(first, "fact   b done: one row"));
   CHECK(core::contains(first, "fix    b: one row of three cells"));
+  CHECK_FALSE(core::contains(first, "/clear"));  // not closed: the work on it goes on in this chat
   CHECK(reported[t->id]);
   // Every later status line: one line, the result is not repeated into the client's context.
   auto again = agents::ended_ticket_text(d.path(), t->id, 0, "log", reported[t->id]);
@@ -350,6 +351,11 @@ TEST_CASE("mcp mode: an ended ticket's result is shown whole once, then as one l
   CHECK(core::contains(again, "(status done)"));
   CHECK(std::count(again.begin(), again.end(), '\n') == 1);
   CHECK(core::contains(again, "kk_ticket_view"));
+  // Closed: a border where the client's chat may be cleared (ADR 0087).
+  REQUIRE(store.set_status(t->id, core::TicketStatus::Closed));
+  bool told = false;
+  CHECK(core::contains(agents::ended_ticket_text(d.path(), t->id, 0, "log", told), "/clear"));
+  CHECK_FALSE(core::contains(agents::ended_ticket_text(d.path(), t->id, 0, "log", told), "/clear"));
 }
 
 TEST_CASE("mcp mode: a wait for a run that has ended returns at once, not when wait_s runs out (ADR 0029)") {

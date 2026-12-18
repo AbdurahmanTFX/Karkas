@@ -256,6 +256,9 @@ std::string ended_ticket_text(const fs::path& root, const std::string& id, int e
     }
   }
   out += fmt::format("  (kk_ticket_view(id=\"{}\") shows the whole ticket.)\n", id);
+  if (t->status.value == "closed") {
+    out += "  With the result tell the user that this chat may be cleared (/clear in Claude Code): kk_now gives a new one the state.\n";
+  }
   return out;
 }
 

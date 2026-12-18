@@ -1354,3 +1354,15 @@
   the idea, a ticket has them corrected first while L0 is not approved or with Auto.
 - Mode mcp: roles without a model entry run on the connected client, a lost network of a Claude session is tried again, its
   limit is waited for by the clock it names.
+
+## ADR 0087 — where the work stands, for a new chat (2026-12-18)
+
+- The main chat is what costs: on 2026-12-18 it read 78.5M tokens from the cache in 347 calls (about 233K a call), a whole site
+  run of Karkas's agents 1.8M. A chat can be cleared only when the next one knows where the work stands.
+- `Index::now()` (`karkas now`, MCP tool `kk_now`): goal, rules, state, changes that wait, tickets, decisions, what was tried, what was
+  done, the next step, the places to look at, the blocks; at most 3000 bytes, made without a model. pigs_site 1.5 KB, Test_game 2.1 KB.
+- `.karkas/now.ksl` (`core::note_now`, `core::load_now`) keeps what only the working model knows: `decided`, `tried`, `next`, `done`, one line
+  at a time. `done` clears `tried` and `next`.
+- `karkas ai connect claude` and `init --ai mcp:claude` put a SessionStart hook (startup, clear, compact) into `.claude/settings.json`; the
+  user's settings stay, `disconnect` takes it out. `kk_now(done=...)` and the end of a closed ticket say that the chat may be cleared.
+- Not measured yet: the tokens of a chat before and after.

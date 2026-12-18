@@ -130,6 +130,8 @@ struct UpdateStats {
   bool service_only = false;  // only tickets, changes, probes or run journals changed (ADR 0029)
 };
 
+inline constexpr std::size_t kNowBytes = 3000;  // the digest of Index::now()
+
 struct ViewOptions {
   bool show_use = false;  // include use links and shared blocks on L0/L1 (3.7)
 };
@@ -151,6 +153,10 @@ class Index {
 
   // --- queries (7.3): compact KSL text -------------------------------------------------
   std::string overview(const ViewOptions& o = {});
+  // Where the work stands (ADR 0087): goal, state, tickets, decisions, what was tried, the next step, the blocks; for
+  // a chat that starts anew. Made without a model from the last update() and .karkas/now.ksl, at most kNowBytes: what
+  // can be asked for again (the blocks, what is closed) gives way first, then the oldest lines.
+  std::string now();
   kk::Result<std::string> view(std::string_view block, int level, const ViewOptions& o = {});
   kk::Result<std::string> children(std::string_view block);
   kk::Result<std::string> neighbors(std::string_view block, std::string_view kind = "",

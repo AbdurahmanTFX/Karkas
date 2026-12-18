@@ -180,6 +180,10 @@ karkas ai disconnect deepseek       # an API too: its [models.*] leave the proje
 `karkas init` writes `AGENTS.md` for all coding agents (`CLAUDE.md` and `.claude/agents/` are added only when
 Claude Code is installed) and configures models from any detected provider automatically.
 
+`karkas now` says where the work stands in at most 3 KB: goal, state, open tickets, decisions, what was tried, the next
+step, the blocks. The program makes it without a model. `karkas ai connect claude` adds a hook that puts it into each new
+chat of Claude Code, so a chat can be cleared after a task and nothing is lost; other clients call the tool `kk_now`.
+
 Everyday commands: `karkas task "add a reverb effect"`, `karkas debug "the sound crackles"`,
 `karkas ticket list`, `karkas change list`, `karkas check`, `karkas query path io.reader mix`,
 `karkas cost --by role`. A notes project is created in the window: the start page → Notes → New notes.

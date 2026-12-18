@@ -381,6 +381,66 @@ kk::Result<bool> remove_json_mcp_entry(const fs::path& file, std::string_view to
   return true;
 }
 
+// The hook of Claude Code that puts the digest of `karkas now` into each new chat (docs/adr/0087), in the project's
+// .claude/settings.json: next to .mcp.json, and not in settings.local.json, which the sessions Karkas starts for its
+// agents read too. `cli` is empty to take it out. The rest of the file and its order stay; true when the file changed.
+constexpr std::string_view kNowHook = " now --hook";
+
+fs::path claude_settings(const fs::path& root) { return root / ".claude" / "settings.json"; }
+
+std::string now_hook_command(const std::string& cli) { return "\"" + fs::path(cli).generic_string() + "\"" + std::string(kNowHook); }
+
+kk::Result<bool> set_claude_hook(const fs::path& root, const std::string& cli) {
+  using ojson = nlohmann::ordered_json;
+  const auto file = claude_settings(root);
+  std::error_code ec;
+  ojson j = ojson::object();
+  if (fs::is_regular_file(file, ec)) {
+    auto text = core::read_file(file);
+    if (!text) return std::unexpected(text.error());
+    if (!core::trim(*text).empty()) j = ojson::parse(*text, nullptr, false);
+  }
+  auto is_list = [](const ojson& o, const char* key) { return !o.contains(key) || o[key].is_array(); };
+  if (!j.is_object() || (j.contains("hooks") && !j["hooks"].is_object()) || (j.contains("hooks") && !is_list(j["hooks"], "SessionStart"))) {
+    return kk::fail("mcp", fmt::format("{} is not the plain JSON Karkas can change", file.string()));
+  }
+  const ojson was = j;
+  auto ours = [](const ojson& h) {
+    if (!h.is_object() || !h.contains("command") || !h["command"].is_string()) return false;
+    const auto c = h["command"].get<std::string>();
+    return c.ends_with(kNowHook) && core::contains(c, "karkas");
+  };
+  if (j.contains("hooks") && j["hooks"].contains("SessionStart")) {
+    auto& list = j["hooks"]["SessionStart"];
+    for (std::size_t i = list.size(); i-- > 0;) {
+      if (!list[i].is_object() || !list[i].contains("hooks") || !list[i]["hooks"].is_array()) continue;
+      auto& hooks = list[i]["hooks"];
+      const auto before = hooks.size();
+      for (std::size_t k = hooks.size(); k-- > 0;) {
+        if (ours(hooks[k])) hooks.erase(k);
+      }
+      if (hooks.empty() && before > 0) list.erase(i);
+    }
+    if (list.empty() && !was["hooks"]["SessionStart"].empty()) j["hooks"].erase("SessionStart");
+    if (j["hooks"].empty()) j.erase("hooks");
+  }
+  if (!cli.empty()) {
+    ojson hook = {{"type", "command"}, {"command", now_hook_command(cli)}, {"timeout", 20}};
+    // Not on resume: that chat has what it knew already.
+    ojson entry = {{"matcher", "startup|clear|compact"}, {"hooks", ojson::array({hook})}};
+    j["hooks"]["SessionStart"].push_back(entry);
+  }
+  if (j == was) return false;
+  if (j.empty()) {
+    fs::remove(file, ec);
+    if (fs::is_empty(file.parent_path(), ec)) fs::remove(file.parent_path(), ec);
+    return true;
+  }
+  fs::create_directories(file.parent_path(), ec);
+  if (auto r = core::write_file(file, j.dump(2) + "\n"); !r) return std::unexpected(r.error());
+  return true;
+}
+
 // The same for Codex's TOML ([mcp_servers.karkas]).
 kk::Result<bool> remove_codex_toml_mcp(const fs::path& file, const fs::path& root) {
   if (!toml_has_karkas_mcp(file)) return false;
@@ -1347,6 +1407,16 @@ kk::Result<McpConnectResult> connect_mcp_client(const fs::path& project_root, st
     out.summary += fmt::format(" (it replaced the entry of {}: {} keeps one karkas server for all projects)", replaced, client_label);
   }
 
+  if (id == "claude") {
+    if (auto h = set_claude_hook(root, kbin); h) {
+      out.summary += "; a new chat starts with where the work stands (`karkas now`, a hook in .claude/settings.json)";
+    } else {
+      out.next_step += fmt::format("\nThe hook that tells a new chat where the work stands was not written ({}): add a SessionStart hook "
+                                   "with the command {}",
+                                   h.error().message, now_hook_command(kbin));
+    }
+  }
+
   // A selectable MCP tier [models.mcp_<client>] for any level, block or role (ADR 0055). Its model stays the user's:
   // an MCP tier needs none (the client runs its own), so a model set by hand is kept.
   out.tier_name = "mcp_" + id;
@@ -1515,6 +1585,8 @@ kk::Result<McpDisconnectResult> disconnect_mcp_client(const fs::path& project_ro
     if (!removed) return std::unexpected(removed.error());
     if (*removed) out.config_file = file;
   }
+  // Settings Karkas cannot read have no hook of its own writing.
+  if (id == "claude") (void)set_claude_hook(root, {});
   if (fs::exists(toml_path) || !text.empty()) {
     if (auto r = core::write_file(toml_path, text); !r) return std::unexpected(r.error());
   }
@@ -1602,6 +1674,10 @@ std::vector<McpRepair> repair_mcp_entries(const fs::path& project_root, const Di
     } else if (auto w = toml ? merge_codex_toml_mcp(c.entry_path, cli, opts.project_root, c.id) : replace_json_command(c.entry_path, key, cli);
                !w) {
       r.error = w.error().message;
+    } else if (std::error_code ec; c.id == "claude" && fs::exists(claude_settings(opts.project_root), ec)) {
+      // The hook starts the same program; one the user took out stays out.
+      auto text = core::read_file(claude_settings(opts.project_root));
+      if (text && core::contains(*text, kNowHook)) (void)set_claude_hook(opts.project_root, cli);
     }
     out.push_back(std::move(r));
   }

@@ -11,6 +11,10 @@ not read or grep the whole code base.
 - Feature or a change of the structure: the order of work below, schema first.
 
 ## Find your way
+- A new chat starts with kk_now (`karkas now`): goal, state, open tickets, decisions, what was tried, the
+  next step, the blocks, in at most 3 KB. The program makes it; only decided, tried, next and done come from
+  you, one line each while you work (.karkas/now.ksl keeps the last ones). After a finished task
+  (kk_now(done=...), or a closed ticket) the user may clear the chat.
 - MCP server "karkas": kk_overview, then kk_view <block>, kk_neighbors, kk_dependents,
   kk_path, kk_status. Without MCP: `karkas view [block]`.
 - Block `a.b` is the folder blocks/a/b/: block.ksl (card) plus its code and tests.

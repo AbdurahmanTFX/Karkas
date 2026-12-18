@@ -11,6 +11,7 @@
 #include <thread>
 
 #include "kk/core/notes.hpp"
+#include "kk/core/now.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
 #include "kk/index/index.hpp"
@@ -53,6 +54,15 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                    "schema change; a bug or a small fix needs only kk_locate.",
        none},
       {"kk_ksl_reference", "Syntax of cards (block.ksl), links and change diffs, with examples.", none},
+      {"kk_now",
+       "Where the work stands (at most 3 KB): goal, state, tickets, decisions, what was tried, the next step, the blocks. Call it "
+       "first in a new chat. While you work, add what only you know as it happens, one line each; the answer is then only 'noted'.",
+       {{"type", "object"},
+        {"properties",
+         {{"decided", str_prop("a decision of the user that holds from now on")},
+          {"tried", str_prop("a way that failed, and why, so that nobody tries it again")},
+          {"next", str_prop("the next step, with file:line; replaces the one before")},
+          {"done", str_prop("the task that is finished now; clears tried and next")}}}}},
       {"kk_overview", "Project overview (L0 view): top-level blocks with status and lifted links. Start here.",
        {{"type", "object"},
         {"properties", {{"use", {{"type", "boolean"}, {"description", "include shared blocks and use links"}}}}}}},
@@ -476,6 +486,19 @@ std::optional<std::string> Server::handle(std::string_view line) {
           return r ? response(id, text_result(*r, false)) : response(id, text_result(r.error().message, true));
         };
         index::ViewOptions vo{args.value("use", false)};
+        if (name == "kk_now") {
+          core::NowNotes add;
+          if (args.contains("decided")) add.decided.push_back(sarg(args, "decided"));
+          if (args.contains("tried")) add.tried.push_back(sarg(args, "tried"));
+          if (args.contains("done")) add.done.push_back(sarg(args, "done"));
+          add.next = sarg(args, "next");
+          if (add.empty()) return response(id, text_result(idx_.now(), false));
+          if (auto r = core::note_now(idx_.root(), add); !r) return response(id, text_result(r.error().message, true));
+          return response(id, text_result(add.done.empty() ? "noted\n"
+                                                           : "noted. With the result tell the user that this chat may be cleared (/clear in "
+                                                             "Claude Code): a new one gets the state from kk_now.\n",
+                                          false));
+        }
         if (name == "kk_overview") return out(idx_.overview(vo));
         if (name == "kk_pins") return response(id, text_result(opts_.pins(sarg(args, "block")), false));
         if (name == "kk_ready") return response(id, text_result(opts_.ready(), false));

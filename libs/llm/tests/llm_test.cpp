@@ -638,6 +638,59 @@ TEST_CASE("discover: connect_mcp_client merges client configs safely and sets mo
   CHECK(ja["mcpServers"]["karkas"]["command"] == "/usr/local/bin/karkas");
 }
 
+TEST_CASE("discover: connecting Claude Code puts the digest into each new chat, its settings stay the user's (ADR 0087)") {
+  test::TempDir tmp{"claude_hook"};
+  auto proj = tmp.path() / "proj";
+  test::write(proj / "karkas.toml", "[project]\nlang = \"cpp\"\n");
+  llm::DiscoverOptions env;
+  env.home = tmp.path() / "home";
+  env.find_exe = [](const std::string& n) { return n == "karkas" ? "/opt/my tools/karkas" : ""; };
+  const auto file = proj / ".claude" / "settings.json";
+  const std::string command = "\"/opt/my tools/karkas\" now --hook";
+
+  // No settings yet: the file holds the hook alone, and goes with it.
+  auto r = llm::connect_mcp_client(proj, "claude", env);
+  REQUIRE(r);
+  auto j = json::parse(test::read(file));
+  REQUIRE(j["hooks"]["SessionStart"].size() == 1);
+  auto entry = j["hooks"]["SessionStart"][0];
+  CHECK(entry["matcher"] == "startup|clear|compact");  // not resume: that chat has it already
+  CHECK(entry["hooks"][0]["type"] == "command");
+  CHECK(entry["hooks"][0]["command"] == command);
+  CHECK(core::contains(r->summary, ".claude/settings.json"));
+  REQUIRE(llm::disconnect_mcp_client(proj, "claude", env));
+  CHECK_FALSE(std::filesystem::exists(file));
+
+  // The user's own settings: kept, also their order and their hooks; connected twice, one hook of Karkas.
+  const std::string mine =
+      R"j({"permissions":{"allow":["Bash(ls)"]},"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo mine"}]}],"Stop":[]},"env":{"A":"1"}})j";
+  test::write(file, mine);
+  REQUIRE(llm::connect_mcp_client(proj, "claude", env));
+  env.find_exe = [](const std::string& n) { return n == "karkas" ? "/usr/bin/karkas" : ""; };
+  REQUIRE(llm::connect_mcp_client(proj, "claude", env));
+  j = json::parse(test::read(file));
+  CHECK(j["permissions"]["allow"][0] == "Bash(ls)");
+  REQUIRE(j["hooks"]["SessionStart"].size() == 2);
+  CHECK(j["hooks"]["SessionStart"][0]["hooks"][0]["command"] == "echo mine");
+  CHECK(j["hooks"]["SessionStart"][1]["hooks"][0]["command"] == "\"/usr/bin/karkas\" now --hook");
+  auto text = test::read(file);
+  CHECK(text.find("permissions") < text.find("\"hooks\""));
+  CHECK(text.find("\"hooks\"") < text.find("\"env\""));
+  REQUIRE(llm::disconnect_mcp_client(proj, "claude", env));
+  CHECK(nlohmann::ordered_json::parse(test::read(file)) == nlohmann::ordered_json::parse(mine));
+
+  // Settings Karkas cannot read are not touched: the connection stands, the hook is named.
+  test::write(file, "{ // mine\n}");
+  auto kept = llm::connect_mcp_client(proj, "claude", env);
+  REQUIRE(kept);
+  CHECK(test::read(file) == "{ // mine\n}");
+  CHECK(core::contains(kept->next_step, "now --hook"));
+  // Another client gets no file of Claude Code.
+  std::filesystem::remove_all(proj / ".claude");
+  REQUIRE(llm::connect_mcp_client(proj, "cursor", env));
+  CHECK_FALSE(std::filesystem::exists(file));
+}
+
 TEST_CASE("discover: check_ai_health reports NoModels, MissingKey, LocalUnreachable and Ready") {
   FakeGetTransport http;
   llm::DiscoverOptions opts;
@@ -1393,6 +1446,19 @@ TEST_CASE("discover: an entry that cannot start Karkas is told apart from a conn
   CHECK(client("codex").dead_command == gone);
   REQUIRE(llm::repair_mcp_entries(proj, opts).size() == 1);
   CHECK(client("codex").dead_command.empty());
+
+  // Claude Code's hook starts the same program (ADR 0087); one the user took out stays out.
+  REQUIRE(llm::connect_mcp_client(proj, "claude", opts, false));
+  const auto hook_file = proj / ".claude" / "settings.json";
+  test::write(hook_file, core::replace_all(test::read(hook_file), karkas, gone));
+  set_command(proj / ".mcp.json", "mcpServers", gone);
+  CHECK_FALSE(llm::repair_mcp_entries(proj, opts).empty());
+  CHECK(core::contains(test::read(hook_file), karkas));
+  CHECK_FALSE(core::contains(test::read(hook_file), gone));
+  std::filesystem::remove(hook_file);
+  set_command(proj / ".mcp.json", "mcpServers", gone);
+  CHECK_FALSE(llm::repair_mcp_entries(proj, opts).empty());
+  CHECK_FALSE(std::filesystem::exists(hook_file));
 
   // Another project's entry and one the user wrote without a project are not Karkas's to change.
   test::write(agy_file, json{{"mcpServers", {{"karkas", {{"command", gone}, {"args", {"--project", "/elsewhere", "mcp"}}}}}}}.dump());
