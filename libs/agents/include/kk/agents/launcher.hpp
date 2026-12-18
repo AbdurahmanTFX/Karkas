@@ -90,6 +90,13 @@ class RunLauncher {
   [[nodiscard]] static std::string quota_reached(std::string_view error_line);
   // In how many seconds that limit resets, as its text says ("Resets in 2h1m39s", "try again in 20s"); 0 = not said.
   [[nodiscard]] static std::int64_t quota_reset_s(std::string_view text);
+  // The same for a text that names the time of the day, as Claude Code does ("resets 8:20pm (Asia/Bishkek)", "resets Dec
+  // 21, 9am"), from `now` (unix seconds) by the clock of this computer, whose zone Claude Code names; 0 = not said.
+  [[nodiscard]] static std::int64_t clock_reset_s(std::string_view text, std::int64_t now);
+  // How long no Claude session starts after its limit `text`: until it resets (quota_margin_s later), but a far reset is
+  // looked at again every limit_check_s (a bigger plan ends the limit early); limit_retry_s when the text names no time.
+  [[nodiscard]] static std::int64_t limit_pause_s(std::string_view text, std::int64_t now);
+  static inline int limit_check_s = 1800;
   // A limit that resets within this time is waited for, the run goes on by itself then (quota_margin_s later: the
   // clocks differ); a later one stops the run, and no session of the client starts before it (docs/adr/0085).
   static inline int quota_wait_max_s = 6 * 3600;
@@ -97,6 +104,12 @@ class RunLauncher {
   // The line of a session's stderr that says its client has no connection ("no such host", "ECONNREFUSED", "network
   // issue"), "" when none does.
   [[nodiscard]] static std::string network_lost(std::string_view text);
+  // The same in the result line of a Claude Code session, which says it there and nothing on stderr ("API Error: Can't reach the
+  // API server ... (EAI_AGAIN)", docs/adr/0086); "" for every other end.
+  [[nodiscard]] static std::string connection_failed(const std::string& result_line);
+  // What a result line of Claude Code says at its end: of an error the first line (its last one is "Message ID: ..."), of an
+  // answer the last one; "" when the line is none.
+  [[nodiscard]] static std::string answer_of(const std::string& result_line);
   // The client's own short text of an error line with JSON ("short_error":"..."), else the whole line.
   [[nodiscard]] static std::string short_error(std::string_view error_line);
   // The model of the tier above the one whose model is `model` ("" when it is the strongest or unknown).

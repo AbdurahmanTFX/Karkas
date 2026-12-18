@@ -10,6 +10,7 @@
 #include "kk/core/config.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
+#include "kk/llm/discover.hpp"
 
 namespace kk::cli {
 namespace {
@@ -18,11 +19,18 @@ void print_maps(const core::Config& cfg) {
   auto tier_text = [&](const std::string& tier) {
     if (tier == "auto") return std::string("auto (routing by the size of the task)");
     const auto* t = cfg.tier(tier);
-    if (t == nullptr) return cfg.mcp() && !cfg.mcp_claude_only() ? tier + " (client chooses model)" : tier + " (not in [models])";
-    std::string s = tier + " = " + t->model;
+    if (t == nullptr) {
+      const auto own = cfg.role_tier(tier);
+      if (!own) return tier + " (not in [models])";
+      if (!cfg.mcp_claude_only()) return tier + " (client chooses model)";
+      return tier + (own->model.empty() ? " = Claude Code's default model" : " = " + own->model + "  ([models.mcp_claude])");
+    }
+    std::string s = tier + " = " + (t->is_mcp() ? llm::tier_display_model(*t) : t->model);
     if (cfg.mcp()) {
       if (!t->claude_model().empty()) {
         s += "  → subagent " + core::subagent_name(tier);
+      } else if (t->is_mcp()) {
+        s += t->bound_client().empty() ? "  (any MCP client)" : "  (a session of " + llm::mcp_client_name(t->bound_client()) + ")";
       } else if (cfg.mcp_claude_only()) {
         s += "  (not a Claude model: no Claude Code subagent)";
       } else {

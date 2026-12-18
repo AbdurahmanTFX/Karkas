@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <functional>
 #include <iterator>
 #include <nlohmann/json.hpp>
@@ -629,9 +630,9 @@ void RunLauncher::reap() {
         told_.insert(run);  // said here
         spdlog::warn("launch: the claude.ai usage limit is reached (\"{}\"): no session starts for {} s, then one tries "
                      "again; the turns wait",
-                     limit, limit_retry_s);
+                     limit, limit_pause_s(limit, now_s()));
       }
-      queue_.pause_until(now_s() + limit_retry_s, pause_of(s.client));
+      queue_.pause_until(now_s() + limit_pause_s(limit, now_s()), pause_of(s.client));
     } else if (auto refused = refusal(line); !refused.empty() && !stronger_model(s.model).empty()) {
       auto next = stronger_model(s.model);
       spdlog::warn("launch: {} refused run {} (\"{}\"): it goes on with {}", s.model, run,
@@ -687,7 +688,8 @@ void RunLauncher::reap() {
       // No connection: it comes back in its own time, so the tries are spread and do not count as the client's failure. What
       // a client says once it was cut off ("you must specify a valid model") is the same trouble in other words.
       if (exit_code != 0) {
-        const auto lost = network_lost(s.err_from < err.size() ? std::string_view(err).substr(s.err_from) : std::string_view());
+        auto lost = network_lost(s.err_from < err.size() ? std::string_view(err).substr(s.err_from) : std::string_view());
+        if (lost.empty()) lost = connection_failed(line);
         if (s.network_words.empty()) s.network_words = lost;
         if (!s.network_words.empty() && s.network_fails < network_tries) {
           ++s.network_fails;
@@ -728,9 +730,27 @@ std::string RunLauncher::answer_line(const std::string& run, std::uintmax_t from
   if (!text) return {};
   if (from > 0) *text = from < text->size() ? text->substr(from) : std::string();
   // Claude Code's stream: the text of its result line; another client's output: its last line.
-  auto j = json::parse(result_line(run, from), nullptr, false);
-  if (j.is_object()) return j.contains("result") && j["result"].is_string() ? error_line(j["result"].get<std::string>()) : std::string();
-  return error_line(*text);
+  const auto result = result_line(run, from);
+  return result.empty() ? error_line(*text) : answer_of(result);
+}
+
+std::string RunLauncher::answer_of(const std::string& result_line) {
+  auto j = json::parse(result_line, nullptr, false);
+  if (!j.is_object() || !j.contains("result") || !j["result"].is_string()) return {};
+  const auto text = j["result"].get<std::string>();
+  if (!j.contains("is_error") || j["is_error"] != true) return error_line(text);
+  for (const auto& l : core::split(text, '\n')) {
+    if (auto first = error_line(l); !first.empty()) return first;
+  }
+  return {};
+}
+
+std::string RunLauncher::connection_failed(const std::string& result_line) {
+  auto j = json::parse(result_line, nullptr, false);
+  if (!j.is_object() || !j.contains("is_error") || j["is_error"] != true) return {};
+  const bool said = j.contains("api_error") && j["api_error"] == "connection_failed";
+  const auto text = answer_of(result_line);
+  return said ? (text.empty() ? std::string("connection_failed") : text) : network_lost(text);
 }
 
 std::string RunLauncher::error_line(std::string_view text) {
@@ -792,11 +812,60 @@ std::int64_t RunLauncher::quota_reset_s(std::string_view text) {
   return static_cast<std::int64_t>(std::ceil(std::min(total, 60.0 * 86400)));
 }
 
+std::int64_t RunLauncher::clock_reset_s(std::string_view text, std::int64_t now) {
+  static const std::regex said(R"(resets?\s+(?:at\s+)?(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?![\w:.]))",
+                               std::regex::icase);
+  std::match_results<std::string_view::const_iterator> m;
+  if (!std::regex_search(text.begin(), text.end(), m, said)) return 0;
+  const bool minutes = m[4].matched;
+  const bool half = m[5].matched;
+  if (!minutes && !half) return 0;  // a bare number is no time
+  int hour = std::atoi(m[3].str().c_str());
+  const int minute = minutes ? std::atoi(m[4].str().c_str()) : 0;
+  if (half) {
+    if (hour < 1 || hour > 12) return 0;
+    hour = hour % 12 + (core::to_lower(m[5].str()) == "pm" ? 12 : 0);
+  }
+  if (hour > 23 || minute > 59) return 0;
+  const auto t = static_cast<std::time_t>(now);
+  std::tm at{};
+#ifdef _WIN32
+  if (::localtime_s(&at, &t) != 0) return 0;
+#else
+  if (::localtime_r(&t, &at) == nullptr) return 0;
+#endif
+  at.tm_hour = hour;
+  at.tm_min = minute;
+  at.tm_sec = 0;
+  if (m[1].matched) {
+    static constexpr std::string_view kMonths = "janfebmaraprmayjunjulaugsepoctnovdec";
+    at.tm_mon = static_cast<int>(kMonths.find(core::to_lower(m[1].str())) / 3);
+    at.tm_mday = std::atoi(m[2].str().c_str());
+    if (at.tm_mday < 1 || at.tm_mday > 31) return 0;
+  }
+  auto moment = [&](int days, int years) {
+    auto x = at;
+    x.tm_mday += days;
+    x.tm_year += years;
+    x.tm_isdst = -1;
+    return static_cast<std::int64_t>(std::mktime(&x));
+  };
+  auto when = moment(0, 0);
+  if (when <= now) when = m[1].matched ? moment(0, 1) : moment(1, 0);
+  return when > now ? when - now : 0;
+}
+
+std::int64_t RunLauncher::limit_pause_s(std::string_view text, std::int64_t now) {
+  const auto in = clock_reset_s(text, now);
+  return in > 0 ? std::min<std::int64_t>(in + quota_margin_s, limit_check_s) : limit_retry_s;
+}
+
 std::string RunLauncher::network_lost(std::string_view text) {
   static constexpr std::string_view kSigns[] = {"no such host",         "network issue",     "network error",        "network is unreachable",
                                                 "connection refused",   "connection reset",  "no route to host",     "could not resolve",
                                                 "i/o timeout",          "dial tcp",          "enotfound",            "econnrefused",
-                                                "econnreset",           "etimedout",         "eai_again",            "getaddrinfo"};
+                                                "econnreset",           "etimedout",         "eai_again",            "getaddrinfo",
+                                                "can't reach the api server"};
   for (const auto& line : core::split(text, '\n')) {
     const std::string low = core::to_lower(line);
     if (std::any_of(std::begin(kSigns), std::end(kSigns), [&](std::string_view sign) { return low.find(sign) != std::string::npos; })) {

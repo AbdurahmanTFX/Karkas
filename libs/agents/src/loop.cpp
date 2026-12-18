@@ -39,20 +39,12 @@ std::string clip(const std::string& s, std::size_t n) { return core::truncate_ut
 AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
   AgentResult res;
   auto t0 = std::chrono::steady_clock::now();
-  const auto* tier = tier_config(cfg_, spec.tier);
-  core::ModelTier mcp_fallback;
-  if (tier == nullptr) {
-    // In MCP mode with client = "any" (ADR 0055), an external MCP client supplies the model
-    // even when karkas.toml has no [models.<tier>] entries configured.
-    if (cfg_.mcp() && !cfg_.mcp_claude_only()) {
-      mcp_fallback.provider = "mcp";
-      mcp_fallback.model = spec.tier.empty() ? "mcp" : spec.tier;
-      tier = &mcp_fallback;
-    } else {
-      res.outcome = "error";
-      res.error = fmt::format("no [models.{}] in the config", spec.tier);
-      return res;
-    }
+  // In mode mcp the client supplies the model, also of a tier karkas.toml does not define (docs/adr/0055, 0086).
+  const auto tier = cfg_.role_tier(spec.tier);
+  if (!tier) {
+    res.outcome = "error";
+    res.error = fmt::format("no [models.{}] in the config", spec.tier);
+    return res;
   }
   // An MCP tier needs no model (its client runs its own): the run is journaled under the client's name (ADR 0056).
   res.model = llm::tier_display_model(*tier);

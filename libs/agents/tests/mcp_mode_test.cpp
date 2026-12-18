@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <ctime>
 #include <utility>
 
 #include "kk/agents/engine.hpp"
@@ -571,7 +572,7 @@ TEST_CASE("mcp mode: a session that hits the claude.ai usage limit pauses the la
   test::write(fake, R"SH(#!/bin/sh
 n=$(cat "$KK_FAKE_OUT/starts" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$KK_FAKE_OUT/starts"
 if [ "$n" = 1 ]; then
-  echo '{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"api_error":"usage_limit_reached","result":"You'"'"'ve hit your 5-hour limit · resets 11:50pm"}'
+  echo '{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"api_error":"usage_limit_reached","result":"You'"'"'ve hit your 5-hour limit"}'
   exit 1
 fi
 run=$(printf '%s' "$2" | sed -n 's/^Serve Karkas run \([^ ]*\) to its end.*/\1/p')
@@ -688,6 +689,36 @@ TEST_CASE("mcp mode: any MCP client works with zero [models.*] configured (ADR 0
   CHECK(core::contains(seen_turn, "(any MCP client)"));
   CHECK_FALSE(core::contains(seen_turn, "Claude Code subagent"));
   CHECK(core::contains(test::read(p / ".karkas/tickets/T-0001.ksl"), "answered by generic MCP client"));
+}
+
+TEST_CASE("mcp mode: with Claude Code as the client every role has a model without [models.*] (ADR 0086)") {
+  test::FixtureCopy p{"wavkit"};
+  test::FakeTests tests;
+  core::Config cfg;
+  cfg.agents_mode = "mcp";
+  cfg.mcp_client = "claude";
+  cfg.models["mcp_claude"] = {"mcp", "claude-sonnet-5-5", "", "", "auto", "", "claude"};  // what `karkas ai connect claude` writes
+  cfg.mcp_wait_s = 30;
+  cfg.mcp_launch = "off";
+  agents::EngineOptions o;
+  o.tests = &tests;
+  auto e = agents::Engine::create(p.path(), cfg, o);
+  REQUIRE_MESSAGE(e, (e ? "" : e.error().str()));
+  llm::McpTurn seen;
+  std::thread client([&] {
+    agents::McpTurns turns(p.path());
+    turns.set_client("claude");
+    auto text = turns.next("", 20, false);
+    if (auto w = llm::McpQueue(p.path() / ".karkas" / "mcp").waiting(); !w.empty()) seen = w.front();
+    (void)turns.act(turn_id(text), "done", R"([{"name":"escalate","input":{"note":"answered by Claude Code"}}])", 10);
+  });
+  auto r = (*e)->task("add a gain knob");
+  client.join();
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK_MESSAGE(core::contains(test::read(p / ".karkas/tickets/T-0001.ksl"), "answered by Claude Code"), test::read(p / ".karkas/tickets/T-0001.ksl"));
+  CHECK(seen.tier == "strong");
+  CHECK(seen.client == "claude");
+  CHECK(seen.model == "claude-sonnet-5-5");
 }
 
 TEST_CASE("mcp mode: generalized RunLauncher supports custom template, codex and gemini (ADR 0055)") {
@@ -981,6 +1012,42 @@ TEST_CASE("mcp mode: when a quota comes back, as its client says it (ADR 0085)")
   CHECK(agents::RunLauncher::quota_reset_s("") == 0);
 }
 
+TEST_CASE("mcp mode: a limit that names a time of the day is waited for until then (ADR 0086)") {
+  std::tm day{};
+  day.tm_year = 2026 - 1900;
+  day.tm_mon = 11;
+  day.tm_mday = 18;
+  day.tm_hour = 19;
+  day.tm_min = 15;
+  day.tm_isdst = -1;
+  const auto now = static_cast<std::int64_t>(std::mktime(&day));
+  auto in = [&](const char* text) { return agents::RunLauncher::clock_reset_s(text, now); };
+  CHECK(in("You've hit your 5-hour limit · resets 8:20pm (Asia/Bishkek) · out of usage credits") == 65 * 60);
+  CHECK(in("resets 8pm") == 45 * 60);
+  CHECK(in("resets at 20:30") == 75 * 60);
+  CHECK(in("resets 12:15am") == 5 * 3600);          // tomorrow
+  CHECK(in("resets 7:15pm") == 24 * 3600);          // this minute has begun: the next one
+  CHECK(in("You've hit your weekly limit · resets Dec 21, 9am (Asia/Bishkek)") == 2 * 86400 + 13 * 3600 + 45 * 60);
+  CHECK(in("resets Jan 2 at 9am") == 14 * 86400 + 13 * 3600 + 45 * 60);  // of the next year
+  CHECK(in("Resets in 2h1m39s") == 0);
+  CHECK(in("resets 25:70") == 0);
+  CHECK(in("resets soon") == 0);
+  CHECK(in("") == 0);
+  // Claude's sessions: the pause ends with the limit; a far one is looked at again before (an upgrade ends it early).
+  CHECK(agents::RunLauncher::limit_pause_s("resets 7:20pm", now) == 5 * 60 + agents::RunLauncher::quota_margin_s);
+  CHECK(agents::RunLauncher::limit_pause_s("resets 8:20pm", now) == agents::RunLauncher::limit_check_s);
+  CHECK(agents::RunLauncher::limit_pause_s("You've hit your limit", now) == agents::RunLauncher::limit_retry_s);
+}
+
+TEST_CASE("mcp mode: an error of several lines is told by its first one (ADR 0086)") {
+  CHECK(agents::RunLauncher::answer_of(
+            R"({"type":"result","is_error":true,"result":"API Error: the safeguards flagged this message.\n\nStart a new session.\n\nMessage ID: msg_01"})") ==
+        "API Error: the safeguards flagged this message.");
+  CHECK(agents::RunLauncher::answer_of(R"({"type":"result","is_error":false,"result":"I looked.\nThe tools are not available."})") ==
+        "The tools are not available.");
+  CHECK(agents::RunLauncher::answer_of("plain").empty());
+}
+
 TEST_CASE("mcp mode: a pause holds the client it is about, not another one (ADR 0085)") {
   test::TempDir d;
   llm::McpQueue q(d.path());
@@ -1258,6 +1325,42 @@ TEST_CASE("mcp mode: a session that answered turns before it ended is followed b
     q.remove(t.id);
   }
   l.stop();
+}
+
+TEST_CASE("mcp mode: a Claude session without a connection, and the first line of its error (ADR 0086)") {
+  const std::string lost =
+      R"J({"type":"result","subtype":"success","is_error":true,"api_error":"connection_failed","result":"API Error: Can't reach the API server — check your internet or DNS (EAI_AGAIN)"})J";
+  CHECK(agents::RunLauncher::connection_failed(lost) == "API Error: Can't reach the API server — check your internet or DNS (EAI_AGAIN)");
+  CHECK(agents::RunLauncher::connection_failed(R"({"type":"result","is_error":true,"result":"API Error: getaddrinfo ENOTFOUND api.anthropic.com"})") ==
+        "API Error: getaddrinfo ENOTFOUND api.anthropic.com");
+  // What an agent says of the project's own network code is no lost connection.
+  CHECK(agents::RunLauncher::connection_failed(R"({"type":"result","is_error":false,"result":"the test saw ECONNREFUSED"})").empty());
+  CHECK(agents::RunLauncher::connection_failed(R"({"type":"result","is_error":true,"api_error":"usage_limit_reached","result":"You've hit your limit"})").empty());
+  CHECK(agents::RunLauncher::connection_failed("not json").empty());
+
+  // The lost connection comes on stdout with exit 1 and nothing on stderr: the tries are spread and do not count.
+  test::TempDir d{"launch_net_claude"};
+  const llm::McpQueue q(d.path() / ".karkas" / "mcp");
+  REQUIRE(q.put(waiting_turn(1), "{}"));
+  test::write(d / "lost.json", lost + "\n");
+  const auto fake = stand_in(d / "fake-net", "echo x >> \"$KK_FAKE_OUT/starts\"\ncat \"$KK_FAKE_OUT/lost.json\"\nexit 1\n",
+                             "echo x>>\"%KK_FAKE_OUT%\\starts\"\ntype \"%KK_FAKE_OUT%\\lost.json\"\nexit /b 1\n");
+  core::set_env("KK_FAKE_OUT", d.path().string());
+  core::Config cfg;
+  cfg.mcp_launch = "custom";
+  cfg.mcp_launch_template = "\"" + fake.string() + "\" {run}";
+  const int wait = std::exchange(agents::RunLauncher::network_wait_s, 1);
+  const int tries = std::exchange(agents::RunLauncher::network_tries, 2);
+  {
+    agents::RunLauncher l(d.path(), cfg);
+    l.start();
+    for (int i = 0; i < 300 && !q.failure("R-001"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    l.stop();
+  }
+  agents::RunLauncher::network_wait_s = wait;
+  agents::RunLauncher::network_tries = tries;
+  const auto why = q.failure("R-001").value_or("");
+  CHECK_MESSAGE(core::contains(why, "has no connection to its server: \"API Error: Can't reach the API server"), why);
 }
 
 TEST_CASE("mcp mode: a client without a connection is tried again after a while, then the run says so (ADR 0084)") {

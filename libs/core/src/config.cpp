@@ -84,6 +84,20 @@ std::string ModelTier::bound_client() const {
   return mcp_client;
 }
 
+std::optional<ModelTier> Config::role_tier(std::string_view name) const {
+  if (const auto* t = tier(name)) return *t;
+  if (!mcp()) return std::nullopt;
+  ModelTier out;
+  out.provider = "mcp";
+  if (!mcp_claude_only()) {
+    out.model = name.empty() ? "mcp" : std::string(name);
+    return out;
+  }
+  if (const auto* t = tier("mcp_claude"); t != nullptr && t->is_mcp()) return *t;
+  out.mcp_client = "claude";
+  return out;
+}
+
 bool Config::has_mcp_tier() const {
   if (mcp()) return true;
   for (const auto& [_, t] : models) {

@@ -2178,9 +2178,6 @@ Engine::Engine(fs::path root, core::Config cfg, EngineOptions opts) : root_(core
       // Mode "mcp" (ADR 0024) or a per-tier MCP entry (provider = "mcp", ADR 0055): every turn goes
       // to the MCP client, allowing API and MCP tiers to be mixed across levels/blocks/roles.
       if (cfg_.mcp() || (t != nullptr && t->is_mcp())) {
-        if (cfg_.mcp() && cfg_.mcp_claude_only() && t == nullptr) {
-          return kk::fail("config", fmt::format("no [models.{}] in karkas.toml", tier));
-        }
         return std::unique_ptr<llm::IProvider>(std::make_unique<llm::McpBridgeProvider>(root_ / ".karkas" / "mcp", cfg_.mcp_wait_s));
       }
       if (t == nullptr) return kk::fail("config", fmt::format("no [models.{}] in karkas.toml", tier));
