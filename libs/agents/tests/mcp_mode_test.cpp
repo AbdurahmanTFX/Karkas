@@ -666,7 +666,68 @@ mv "$turns/$stem-001.tmp" "$turns/$stem-001.resp.json"
   // The refused try's cost is a row of costs.jsonl (a refusal is billed).
   CHECK(core::contains(core::read_file(p / ".karkas/mcp/launch/costs.jsonl").value_or(""), "\"model\":\"m-medium\""));
 }
+
+TEST_CASE("mcp mode: a session of Antigravity is told its project, and its run gets the tokens and the list price (ADR 0090)") {
+  test::FixtureCopy p{"wavkit"};
+  test::TempDir home{"agy_home"};
+  test::write(home / ".gemini/antigravity-cli/settings.json", R"J({"model": "Gemini Helium (High)"})J");
+  test::FakeTests tests;
+  auto cfg = test::test_config();
+  cfg.agents_mode = "mcp";
+  cfg.mcp_wait_s = 30;
+  cfg.mcp_launch = "agy";
+  auto fake = p / "fake-agy.sh";
+  // As agy -p --output-format json does: one line at the end, the tokens of the cache apart from the input.
+  test::write(fake, R"SH(#!/bin/sh
+printf '%s\n%s\n' "$KARKAS_SERVE_PROJECT" "$KARKAS_SERVE_CLIENT" > "$KK_FAKE_OUT/told"
+run=$(printf '%s' "$2" | sed -n 's/^Serve Karkas run \([^ ]*\) to its end.*/\1/p')
+stem=${run%.jsonl}
+turns="$KARKAS_SERVE_PROJECT/.karkas/mcp/turns"
+i=0
+while [ ! -f "$turns/$stem-001.req.json" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+printf '%s' '{"text":"","calls":[{"name":"escalate","input":{"note":"served by agy"}}]}' > "$turns/$stem-001.tmp"
+mv "$turns/$stem-001.tmp" "$turns/$stem-001.resp.json"
+echo '{"conversation_id":"c1","status":"SUCCESS","response":"Run ended.\n","duration_seconds":7.75,"num_turns":1,"usage":{"input_tokens":16746,"output_tokens":470,"thinking_tokens":202,"cache_read_tokens":24164,"total_tokens":17216}}'
+)SH");
+  std::filesystem::permissions(fake, std::filesystem::perms::owner_all);
+  cfg.mcp_launch_command = fake.string();
+  core::set_env("KK_FAKE_OUT", p.path().string());
+  const std::string old_home = core::home_dir().string();
+  core::set_env("HOME", home.path().string());
+  agents::EngineOptions o;
+  o.tests = &tests;
+  auto e = agents::Engine::create(p.path(), cfg, o);
+  REQUIRE_MESSAGE(e, (e ? "" : e.error().str()));
+  auto r = (*e)->task("the ring can be reset");
+  core::set_env("HOME", old_home);
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(test::read(p / "told") == p.path().string() + "\nagy\n");
+  auto row = json::parse(test::read(p / ".karkas/mcp/launch/costs.jsonl"), nullptr, false);
+  REQUIRE(row.is_object());
+  CHECK(row["model"] == "Gemini Helium (High)");
+  CHECK(row["usage"]["input_tokens"] == 16746);
+  CHECK(row["usage"]["output_tokens"] == 470);
+  CHECK(row["usage"]["cache_read_input_tokens"] == 24164);
+  CHECK(row["duration_ms"] == 7750);
+  CHECK(row["cost_usd"].get<double>() == doctest::Approx((16746 * 1.5 + 470 * 7.5 + 24164 * 0.075) / 1e6));
+  // The ticket's cost line says the same.
+  auto ticket = test::read(p / ".karkas/tickets/T-0001.ksl");
+  CHECK_MESSAGE(core::contains(ticket, "in=16746 out=470 cache_write=0 cache_read=24164 usd=0.0305"), ticket);
+}
 #endif
+
+TEST_CASE("mcp mode: the result of an Antigravity session reads like one of Claude Code (ADR 0090)") {
+  using L = agents::RunLauncher;
+  CHECK(L::agy_result("Run ended.").empty());
+  CHECK(L::agy_result(R"({"type":"result","result":"x","usage":{}})").empty());  // Claude Code's own
+  auto ok = json::parse(L::agy_result(R"({"conversation_id":"c","status":"SUCCESS","response":"ok\n","duration_seconds":1.5,"num_turns":1,"usage":{"input_tokens":10,"output_tokens":2,"cache_read_tokens":3}})"));
+  CHECK(ok["is_error"] == false);
+  CHECK(L::answer_of(ok.dump()) == "ok");
+  CHECK_FALSE(ok.contains("total_cost_usd"));
+  auto bad = json::parse(L::agy_result(R"({"conversation_id":"","status":"ERROR","response":"","error":"invalid model selection: nope\nAvailable models:\n  x","usage":{"input_tokens":0,"output_tokens":0,"cache_read_tokens":0}})"));
+  CHECK(bad["is_error"] == true);
+  CHECK(L::answer_of(bad.dump()) == "invalid model selection: nope");
+}
 
 TEST_CASE("mcp mode: any MCP client works with zero [models.*] configured (ADR 0055)") {
   test::FixtureCopy p{"wavkit"};
@@ -885,11 +946,13 @@ TEST_CASE("mcp mode: a launcher names its client, and runs an MCP tier without a
   turn.tier = "mcp_agy";
   turn.model.clear();
   auto aa = lagy.command_for(turn);
-  REQUIRE(aa.size() == 5);
+  REQUIRE(aa.size() == 7);
   CHECK(aa[0] == "agy");
   CHECK(aa[1] == "-p");
   CHECK(aa[3] == "--dangerously-skip-permissions");
   CHECK(aa[4] == "--disable-slash-commands");
+  CHECK(aa[5] == "--output-format");  // its result names the tokens (ADR 0090)
+  CHECK(aa[6] == "json");
 }
 
 TEST_CASE("mcp mode: sessions start outside the project, where each client finds a karkas server only for the agents' turns (ADR 0076)") {

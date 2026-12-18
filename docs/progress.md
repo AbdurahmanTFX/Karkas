@@ -1395,3 +1395,12 @@
   100 ms budget of the index).
 - Packages for Linux (glibc 2.38+, libcurl, SQLite 3) and Windows built from this tree. The packaged window of Linux in a nested Hyprland: hidden, side
   by side and with only a tile visible; the packaged window and CLI of Windows under wine. Not run on a real Windows.
+
+## ADR 0090 — what a client spent, and a page that runs (2026-12-19)
+
+- From the first game made on Antigravity (pig_wash, its KARKAS_BUGS.md): `$0.0000` for 2.4M tokens, a page that "Permission denied" stopped, a session
+  that served another project, a budget that ended a finished run, four runs lost to empty answers.
+- Antigravity's sessions report their tokens (`--output-format json`), priced by `[prices]` or the list price of its model; a run without a price is
+  said to have none (`karkas cost`, the Costs tab). The estimate of a turn is fitted anew on 81 sessions.
+- `karkas run` opens the page of a web project in the browser, runs the entry script of an interpreted language and picks the program named like the project.
+- `KARKAS_SERVE_PROJECT` in the environment of a session: its karkas serves the project of the run.

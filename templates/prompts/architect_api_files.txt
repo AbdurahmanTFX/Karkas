@@ -1,4 +1,6 @@
 For languages without separate headers (Python, JS/TS, Go, Rust, shell, Lua, ...), do not write C++ api/
 headers: the cards are the whole design, the fn lines of a card are the public functions of its files. Name the
 parameters in them (fn render(root, items) -> void) and say in notes what data looks like ("items: {id, title, svg}"),
-so that the block that makes the data and the one that shows it agree.
+so that the block that makes the data and the one that shows it agree. When a block gets data that a third one made (the
+page passes the texts of `content` to `gallery`), name the source and every key it reads in its notes ("texts: what
+content:texts returns, {title, hint}"): its agent sees only its own card and the blocks it is linked to.

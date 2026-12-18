@@ -10,6 +10,7 @@
 #endif
 
 #include <chrono>
+#include <cstdlib>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -147,6 +148,13 @@ AutoRegister reg([](CLI::App& cli, App& app) {
                   "the MCP client this server serves (claude, agy, cursor, ...): it takes only the agent turns meant for it "
                   "(tiers with client = <id>) or for any client; default: from the client's initialize (ADR 0056)");
   cmd->callback([&app] {
+    // A headless session Karkas started for a run says whose turns it serves: the config of its client may name another
+    // project (ADR 0090).
+    if (const char* project = std::getenv(llm::kServeProject); project != nullptr && *project != '\0') {
+      app.project_opt = project;
+      only_agent = true;
+      if (const char* client = std::getenv(llm::kServeClient); client != nullptr && *client != '\0') client_id = client;
+    }
     auto root = app.root();
     setup_logging(app, root, true);
     // The engines this server starts have a client that serves their turns: this one (ADR 0075).

@@ -127,19 +127,19 @@ std::string TestService::doctest_include(const std::string& built_with, const fs
   return write_to(fallback_dir);
 }
 
-namespace {
-
-// Output of a project's own test command for a model: failure and summary lines, colours removed.
 std::string compress_test_output(const std::string& output) {
   static const std::regex ansi("\x1b\\[[0-9;]*m");
-  static const std::regex interesting(R"((fail|error|assert|passed|abort|expected|test cases?|tests? ok))", std::regex::icase);
+  static const std::regex interesting(R"((fail|error|assert|passed|abort|expected|test cases?|tests? ok|^\xe2\x84\xb9 (tests|pass) \d))", std::regex::icase);
+  static constexpr std::string_view kPassed = "\xe2\x9c\x94 ";  // the check mark of node --test
+  static constexpr std::string_view kFailed = "\xe2\x9c\x96 ";  // and its cross: the name of the test need not say it failed
   std::vector<std::string> keep;
   std::vector<std::string> all;
   for (const auto& raw : core::split(std::regex_replace(output, ansi, ""), '\n')) {
     auto t = std::string(core::trim(raw));
     if (t.empty()) continue;
+    if (t.starts_with(kPassed)) continue;
     all.push_back(t);
-    if (std::regex_search(t, interesting)) keep.push_back(t);
+    if (t.starts_with(kFailed) || std::regex_search(t, interesting)) keep.push_back(t);
   }
   std::string out;
   const std::size_t max = 30;
@@ -151,6 +151,8 @@ std::string compress_test_output(const std::string& output) {
   }
   return out;
 }
+
+namespace {
 
 // compile_commands.json of the project's own build: [project] compile_commands, the project root, the
 // build folder, or a folder right under it (a preset's binary dir, build/linux).

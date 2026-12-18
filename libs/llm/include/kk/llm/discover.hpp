@@ -99,6 +99,12 @@ struct DiscoverOptions {
 const std::vector<ProviderPreset>& provider_presets();
 const ProviderPreset* find_provider_preset(std::string_view id);
 
+// The vendor's list price of a model as a client names it ("Gemini Helium (High)", "gemini-4-neon-high",
+// "claude-opus-5-5"): its effort does not matter. nullopt when Karkas does not know it (docs/adr/0090).
+std::optional<core::Price> list_price(std::string_view model);
+// The model an MCP client runs when Karkas names none, from the client's own settings (Antigravity); "" = not known.
+std::string client_model(std::string_view client, const DiscoverOptions& opts = {});
+
 // The MCP clients Karkas can connect, in the order the GUI offers them (one list for discovery,
 // connection, the GUI and the CLI).
 struct McpClientKind {
@@ -256,6 +262,11 @@ std::vector<std::string> launch_clients(const core::Config& cfg, const DiscoverO
 std::string launch_client_for(std::string_view turn_client, const std::vector<std::string>& ready);
 // The variable `karkas mcp` sets for the engines it starts.
 inline constexpr const char* kServedByClient = "KARKAS_SERVED_BY_CLIENT";
+// In the environment of a headless session Karkas starts: the project whose turns it serves, and the client it is. A
+// `karkas mcp` with them serves that project and only the agents' turns, whatever project the client's own config names
+// (Antigravity reads only the user's config, which holds one karkas for all projects; docs/adr/0090).
+inline constexpr const char* kServeProject = "KARKAS_SERVE_PROJECT";
+inline constexpr const char* kServeClient = "KARKAS_SERVE_CLIENT";
 
 // Serializes discovery + optional project status to pretty JSON (for `karkas ai --json`).
 std::string discovery_to_json(const DiscoveryResult& res, const std::filesystem::path& project_root = {},

@@ -58,6 +58,13 @@ kk::Result<double> cost_usd(const core::Config& cfg, std::string_view provider, 
   return usd / 1'000'000.0;
 }
 
+bool unpriced(const index::RunRow& r) { return r.cost_usd <= 0 && r.input_tokens + r.output_tokens + r.cache_write_tokens > 0; }
+
+std::string short_count(std::int64_t n) {
+  if (n >= 1'000'000) return fmt::format("{:.1f}M", static_cast<double>(n) / 1e6);
+  return n >= 1000 ? fmt::format("{}K", (n + 500) / 1000) : std::to_string(n);
+}
+
 namespace {
 
 std::string stamp() {
@@ -258,6 +265,8 @@ kk::Result<std::string> cost_report(const core::Config& cfg, const std::vector<i
   std::map<std::string, Agg> groups;
   Agg total;
   int session_runs = 0;
+  int no_price = 0;
+  std::set<std::string> no_price_models;
   for (const auto& r : runs) {
     std::string key;
     if (by == "block") key = r.block;
@@ -270,16 +279,22 @@ kk::Result<std::string> cost_report(const core::Config& cfg, const std::vector<i
     // Money from the current [prices], not the value stored when the run finished:
     // prices can be filled in later (16.2), and a report must reflect them. Cache writes with a 1-hour
     // TTL cost 2x the input price, not the 5-minute 1.25x (Claude Code writes 1-hour entries). A run
-    // served by a Claude Code session Karkas launched costs what that session reported (docs/adr/0031).
+    // served by a session Karkas launched costs what that session reported (docs/adr/0031).
     double cost = 0;
-    if (r.session_cost) {
+    if (r.session_cost) ++session_runs;
+    if (r.session_cost && r.cost_usd > 0) {
       cost = r.cost_usd;
-      ++session_runs;
     } else {
       const auto w1 = std::min(r.cache_write_1h_tokens, r.cache_write_tokens);
       auto c = cost_usd(cfg, r.provider, r.model,
                         Tokens{r.input_tokens, r.output_tokens, r.cache_write_tokens - w1, w1, r.cache_read_tokens});
-      if (c) cost = *c;
+      cost = c && *c > 0 ? *c : r.cost_usd;  // a model outside [prices]: its list price when the run ended (ADR 0090)
+      index::RunRow now = r;
+      now.cost_usd = cost;
+      if (unpriced(now)) {
+        ++no_price;
+        no_price_models.insert(r.model);
+      }
     }
     if (!key.empty()) groups[key].add(r, cost);
     total.add(r, cost);
@@ -297,8 +312,14 @@ kk::Result<std::string> cost_report(const core::Config& cfg, const std::vector<i
   for (const auto& [k, a] : groups) out += row(k, a);
   out += row("total", total);
   if (session_runs > 0) {
-    out += fmt::format("{} of {} run(s) at the cost their Claude Code session reported{}\n", session_runs, total.runs,
+    out += fmt::format("{} of {} run(s) by what their sessions reported{}\n", session_runs, total.runs,
                        session_runs < total.runs ? "; the others estimated from their turns" : "");
+  }
+  if (no_price > 0) {
+    out += fmt::format("{} of {} run(s) without a known price (a subscription or a local model): their tokens are counted, their money is "
+                       "not. To count it, in karkas.toml:\n  [prices]   # USD per 1M tokens\n",
+                       no_price, total.runs);
+    for (const auto& m : no_price_models) out += fmt::format("  \"{}\" = {{ input = 0.0, output = 0.0, cache_read = 0.0 }}\n", m);
   }
   return out;
 }

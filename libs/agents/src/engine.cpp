@@ -314,7 +314,8 @@ std::map<std::string, std::string> block_files_state(const fs::path& root, const
 // try of it counted: a refused one too); the others what their journal holds (the estimate from the turns).
 struct TicketCost {
   int runs = 0;
-  int sessions = 0;  // runs priced by their session's own cost
+  int sessions = 0;  // runs counted by what their session reported
+  int unpriced = 0;  // of them: the tokens are known, the price of the model is not
   std::int64_t input = 0, output = 0, cache_write = 0, cache_read = 0;
   double usd = 0;
 };
@@ -322,6 +323,7 @@ struct TicketCost {
 TicketCost ticket_cost(const fs::path& root, const std::string& ticket, std::int64_t since) {
   struct Row {
     double usd = 0;
+    bool priced = false;
     std::int64_t in = 0, out = 0, cw = 0, cr = 0;
   };
   std::map<std::string, Row> session;
@@ -330,6 +332,7 @@ TicketCost ticket_cost(const fs::path& root, const std::string& ticket, std::int
     if (!j.is_object() || !j.contains("run") || !j["run"].is_string()) continue;
     auto& r = session[j["run"].get<std::string>()];
     r.usd += j.value("cost_usd", 0.0);
+    r.priced = r.priced || j.contains("cost_usd");
     if (j.contains("usage") && j["usage"].is_object()) {
       r.in += j["usage"].value("input_tokens", std::int64_t{0});
       r.out += j["usage"].value("output_tokens", std::int64_t{0});
@@ -354,6 +357,7 @@ TicketCost ticket_cost(const fs::path& root, const std::string& ticket, std::int
     const auto name = e.path().filename().string();
     if (auto s = session.find(name); s != session.end()) {
       ++tc.sessions;
+      tc.unpriced += s->second.priced ? 0 : 1;
       tc.usd += s->second.usd;
       tc.input += s->second.in;
       tc.output += s->second.out;
@@ -1559,6 +1563,9 @@ struct Engine::Impl {
       history += fmt::format("attempt {} ({}): cause={} fix={} -> {}\n", attempt, tier, shorten(out.cause, 120),
                              shorten(out.fix, 120), shorten(out.test_text.empty() ? res.outcome : out.test_text, 160));
       bool exhausted = res.outcome == "budget" || res.outcome == "max_steps" || res.outcome == "timeout";
+      if (exhausted && out.cause.empty()) {  // said in the summary: the files it wrote make the block look finished (ADR 0090)
+        out.cause = fmt::format("its run ended on a limit ({}) before its report: look through what it wrote, parts may be missing", res.outcome);
+      }
       if (at_tier >= cfg.attempts_before_escalation || exhausted) {
         auto nt = next_tier(cfg, tier);
         if (nt.empty() || cfg.tier(nt) == nullptr) {
@@ -3409,9 +3416,10 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       (void)m.launcher->settle(30);
       auto tc = ticket_cost(m.root, id, started);
       if (tc.sessions > 0) {
-        return fmt::format("in={} out={} cache_write={} cache_read={} usd={:.4f} ({} of {} run(s) at the cost their Claude Code "
-                           "session reported, at list prices{})",
+        return fmt::format("in={} out={} cache_write={} cache_read={} usd={:.4f} ({} of {} run(s) by what their sessions "
+                           "reported, at list prices{}{})",
                            tc.input, tc.output, tc.cache_write, tc.cache_read, tc.usd, tc.sessions, tc.runs,
+                           tc.unpriced > 0 ? fmt::format("; {} without a known price", tc.unpriced) : std::string(),
                            tc.sessions < tc.runs ? "; the others estimated from their turns" : "");
       }
     }

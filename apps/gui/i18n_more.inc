@@ -193,7 +193,8 @@
 {"The name must start with a letter", "Название должно начинаться с латинской буквы"},
 {"This folder exists and is not empty", "Такая папка уже есть, и она не пустая"},
 // the work area: header, panels, empty tabs, settings (ADR 0071)
-{"$%.4f, runs: %zu, from the cache: %.1f%%", "$%.4f, запусков: %zu, из кэша: %.1f%%"},
+{"${:.4f}, runs: {}, tokens: {} read ({:.1f}% from the cache), {} written", "${:.4f}, запусков: {}, токенов: прочитано {} ({:.1f}% из кэша), написано {}"},
+{"Runs without a known price: {} (a subscription or a local model). Their tokens are counted, their money is not; a price goes into [prices] of karkas.toml.", "Запусков без известной цены: {} (подписка или локальная модель). Их токены посчитаны, деньги — нет; цену можно указать в [prices] файла karkas.toml."},
 {"Add a block", "Добавить блок"},
 {"After its current step", "После текущего шага"},
 {"Agents step by step", "Агенты по шагам"},

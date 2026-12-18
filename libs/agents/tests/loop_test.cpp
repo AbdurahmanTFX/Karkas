@@ -75,6 +75,37 @@ TEST_CASE("loop: tool use until a terminal tool, prefix order and moving cache m
   CHECK(core::contains(j, "\"outcome\":\"fixed\""));
 }
 
+TEST_CASE("loop: a client that sends empty lists of calls is told what is missing, and goes on (ADR 0090)") {
+  test::TempDir d{"loop_empty"};
+  auto cfg = test::test_config();
+  cfg.models["mcp_agy"] = {"mcp", "Antigravity", "", "", "auto", "", "agy"};
+  auto s = spec();
+  s.tier = "mcp_agy";
+  {
+    test::ScriptedModel m;
+    m.text("Now I edit hud.js.");
+    m.text("Wait, let me include the calls.");
+    m.tool("read_file", {{"path", "x"}});
+    m.text("Now the tests.");  // after a step that worked the count begins anew
+    m.tool("report", {{"status", "fixed"}});
+    agents::AgentRunner runner(d.path(), cfg, m.factory(), nullptr);
+    Host host;
+    auto r = runner.run(s, host);
+    CHECK(r.outcome == "terminal");
+    CHECK(r.steps == 5);
+    CHECK(core::contains(m.calls[1].req.messages.back().content.back().text, "`calls` was empty"));
+  }
+  {
+    test::ScriptedModel m;
+    for (int i = 0; i < 9; ++i) m.text("Done, I think.");
+    agents::AgentRunner runner(d.path(), cfg, m.factory(), nullptr);
+    Host host;
+    auto r = runner.run(s, host);
+    CHECK(r.outcome == "end_turn");
+    CHECK(r.steps == 5);
+  }
+}
+
 TEST_CASE("loop: step limit, token budget, nudge and refusal") {
   test::TempDir d{"loop"};
   auto cfg = test::test_config();

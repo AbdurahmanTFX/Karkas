@@ -35,11 +35,6 @@ bool from_user(const json& j) {
   return c.is_array() && std::none_of(c.begin(), c.end(), [](const json& b) { return b.is_object() && b.value("type", "") == "tool_result"; });
 }
 
-std::string kilo(std::int64_t n) {
-  if (n >= 1'000'000) return fmt::format("{:.1f}M", static_cast<double>(n) / 1e6);
-  return n >= 1000 ? fmt::format("{}K", (n + 500) / 1000) : std::to_string(n);
-}
-
 }  // namespace
 
 std::int64_t ChatUsage::mean() const { return steps == 0 ? 0 : (tokens.input + tokens.cache_read + tokens.cache_write()) / steps; }
@@ -126,8 +121,8 @@ std::vector<ChatUsage> project_chats(const fs::path& root, const fs::path& claud
 }
 
 std::string chat_line(const core::Config& cfg, const ChatUsage& u) {
-  auto out = fmt::format("{} steps, {} tokens a step, now {}; {} read from the cache, {} written, {} output", u.steps, kilo(u.mean()), kilo(u.size),
-                         kilo(u.tokens.cache_read), kilo(u.tokens.cache_write()), kilo(u.tokens.output));
+  auto out = fmt::format("{} steps, {} tokens a step, now {}; {} read from the cache, {} written, {} output", u.steps, short_count(u.mean()), short_count(u.size),
+                         short_count(u.tokens.cache_read), short_count(u.tokens.cache_write()), short_count(u.tokens.output));
   if (auto usd = cost_usd(cfg, "anthropic", u.model, u.tokens)) out += fmt::format(", ${:.2f}", *usd);
   return out;
 }
@@ -139,7 +134,7 @@ std::string chat_hint(const core::Config& cfg, const ChatUsage& u) {
   if (stage(u.size) <= stage(u.size_before)) return {};
   return fmt::format("Karkas: this chat is {} tokens now, and every step sends all of it again (a new chat started with {}). When the task at hand is done, "
                      "type /clear: the new chat gets where the work stands by itself (karkas now).",
-                     kilo(u.size), kilo(u.first));
+                     short_count(u.size), short_count(u.first));
 }
 
 std::string read_hint(const core::Config& cfg, const fs::path& root, const fs::path& file, bool part) {
@@ -165,7 +160,7 @@ std::string read_hint(const core::Config& cfg, const fs::path& root, const fs::p
   if (block.empty()) return {};
   return fmt::format("{} is {} KB, about {} tokens that every later step of this chat sends again. Read the piece you need: kk_code(block=\"{}\", "
                      "name=\"<function or class>\") (karkas code {} <name>; without a name it lists them), or Read with offset and limit.",
-                     rel, size / 1024, kilo(static_cast<std::int64_t>(size / 4)), block, block);
+                     rel, size / 1024, short_count(static_cast<std::int64_t>(size / 4)), block, block);
 }
 
 }  // namespace kk::metrics

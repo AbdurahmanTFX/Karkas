@@ -331,6 +331,30 @@ TEST_CASE("index: a run served by a launched Claude Code session gets that sessi
   CHECK(idx2->runs()[0].cost_usd == doctest::Approx(0.6449));
 }
 
+TEST_CASE("index: a session without a price gives its run the tokens it reported (ADR 0090)") {
+  test::FixtureCopy p("wavkit");
+  const std::string run = "20261219-040541-169-worker-stream.ring.jsonl";
+  test::write(p / ".karkas/runs" / run,
+              "{\"type\":\"run_end\",\"role\":\"worker\",\"block\":\"stream.ring\",\"provider\":\"mcp\",\"model\":\"Antigravity\","
+              "\"input_tokens\":100,\"output_tokens\":78761,\"cache_write_tokens\":84682,\"cache_read_tokens\":153086,\"cost_usd\":0.0,"
+              "\"steps\":5,\"outcome\":\"done\",\"ts\":1797631691}\n");
+  auto idx = open_index(p.path());
+  update(*idx);
+  const std::string row = "{\"run\":\"" + run + "\",\"model\":\"Some Model\",\"usage\":{\"input_tokens\":16746,\"output_tokens\":470,"
+                          "\"cache_read_input_tokens\":24164,\"cache_creation_input_tokens\":0}}\n";
+  test::write(p / ".karkas/mcp/launch/costs.jsonl", row);
+  update(*idx);
+  auto r = idx->runs()[0];
+  CHECK(r.session_cost);
+  CHECK(r.input_tokens == 16746);
+  CHECK(r.output_tokens == 470);
+  CHECK(r.cache_write_tokens == 0);
+  CHECK(r.cost_usd == 0);
+  test::write(p / ".karkas/mcp/launch/costs.jsonl", row + row);  // the run was started again
+  update(*idx);
+  CHECK(idx->runs()[0].output_tokens == 940);
+}
+
 TEST_CASE("index: corrupted index.db is recreated automatically and Db::q never aborts on bad SQL") {
   test::FixtureCopy p("wavkit");
   {

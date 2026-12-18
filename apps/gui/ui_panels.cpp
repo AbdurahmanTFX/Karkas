@@ -20,6 +20,7 @@
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
+#include "kk/metrics/metrics.hpp"
 #include "theme.hpp"
 #include "ui.hpp"
 #include "widgets.hpp"
@@ -565,8 +566,9 @@ void Ui::bottom_agents(const Model& m) {
       }
       ui::hand_on_hover();
       for (const auto& cell : {duration_text(r->duration_ms / 1000), r->ticket, r->role, r->block, r->tier, r->outcome,
-                               fmt::format("{}/{}", r->input_tokens, r->output_tokens), std::to_string(r->cache_read_tokens),
-                               fmt::format("{:.4f}", r->cost_usd)}) {
+                               // What the cache did not give, also what was written to it: a client's own input is a few tokens.
+                               fmt::format("{}/{}", r->input_tokens + r->cache_write_tokens, r->output_tokens), std::to_string(r->cache_read_tokens),
+                               metrics::unpriced(*r) ? std::string("—") : fmt::format("{:.4f}", r->cost_usd)}) {
         ImGui::TableNextColumn();
         ImGui::TextUnformatted(cell.c_str());
       }
@@ -647,11 +649,24 @@ void Ui::bottom_tests(const Model& m) {
 // --- costs ------------------------------------------------------------------------------------
 
 void Ui::bottom_costs(const Model& m) {
+  // Money and tokens: a subscription or a local model has tokens and no price, and "$0.0000" would call it free (ADR 0090).
+  struct Spent {
+    double usd = 0;
+    std::int64_t tokens = 0;
+    void add(const index::RunRow& r) {
+      usd += r.cost_usd;
+      tokens += r.input_tokens + r.output_tokens + r.cache_write_tokens + r.cache_read_tokens;
+    }
+    [[nodiscard]] std::string text() const {
+      const auto count = metrics::short_count(tokens);
+      return usd > 0 ? fmt::format("${:.4f}  {}", usd, count) : count;
+    }
+  };
   double total = 0;
-  std::int64_t in = 0, cr = 0, cw = 0;
-  std::size_t n = 0;
+  std::int64_t in = 0, cr = 0, cw = 0, made = 0;
+  std::size_t n = 0, no_price = 0;
   int hidden = 0;
-  std::map<std::string, double> by_block, by_model, by_ticket;
+  std::map<std::string, Spent> by_block, by_model, by_ticket;
   for (const auto& r : m.runs) {
     if (cleared_.hides(r)) {
       ++hidden;
@@ -662,9 +677,11 @@ void Ui::bottom_costs(const Model& m) {
     in += r.input_tokens;
     cr += r.cache_read_tokens;
     cw += r.cache_write_tokens;
-    by_block[r.block] += r.cost_usd;
-    by_model[r.model] += r.cost_usd;
-    if (!r.ticket.empty()) by_ticket[r.ticket] += r.cost_usd;
+    made += r.output_tokens;
+    no_price += metrics::unpriced(r) ? 1 : 0;
+    by_block[r.block].add(r);
+    by_model[r.model].add(r);
+    if (!r.ticket.empty()) by_ticket[r.ticket].add(r);
   }
   if (n == 0 && hidden == 0) {
     (void)ui::empty_state(Icon::Coins, tr("Nothing spent yet"));
@@ -672,7 +689,9 @@ void Ui::bottom_costs(const Model& m) {
   }
   double share = in + cr + cw > 0 ? 100.0 * static_cast<double>(cr) / static_cast<double>(in + cr + cw) : 0.0;
   ImGui::AlignTextToFramePadding();
-  ImGui::Text(tr("$%.4f, runs: %zu, from the cache: %.1f%%"), total, n, share);
+  ImGui::TextUnformatted(fmt::format(fmt::runtime(tr("${:.4f}, runs: {}, tokens: {} read ({:.1f}% from the cache), {} written")), total, n,
+                                     metrics::short_count(in + cr + cw), share, metrics::short_count(made))
+                             .c_str());
   panel_actions(
       "costs", static_cast<int>(n), hidden,
       [&] {
@@ -683,6 +702,14 @@ void Ui::bottom_costs(const Model& m) {
         cleared_.restore_runs();
         cleared_changed();
       });
+  if (no_price > 0) {
+    ImGui::PushTextWrapPos(0.0f);
+    ui::muted("%s", fmt::format(fmt::runtime(tr("Runs without a known price: {} (a subscription or a local model). Their tokens are counted, their money is "
+                                                "not; a price goes into [prices] of karkas.toml.")),
+                                no_price)
+                        .c_str());
+    ImGui::PopTextWrapPos();
+  }
   ImGui::Spacing();
   // Side by side, or one under another where the names of the models would not fit beside their sums.
   const bool beside = ImGui::GetContentRegionAvail().x >= ImGui::GetFontSize() * 38;
@@ -691,7 +718,7 @@ void Ui::bottom_costs(const Model& m) {
       ImGui::TableNextColumn();
       ui::panel_title(tr(name));
       for (const auto& [k, c] : *v) {
-        ui::name_value(k, fmt::format("${:.4f}", c));
+        ui::name_value(k, c.text());
       }
     }
     ImGui::EndTable();

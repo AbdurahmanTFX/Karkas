@@ -33,6 +33,11 @@ kk::VoidResult check_price(const core::Config& cfg, std::string_view provider, s
 kk::Result<double> cost_usd(const core::Config& cfg, std::string_view provider, std::string_view model,
                             const Tokens& t);
 
+// A run whose tokens are counted and whose money is not known: a subscription, a local model, or a model without a price.
+bool unpriced(const index::RunRow& r);
+// "812", "49K", "1.5M".
+std::string short_count(std::int64_t n);
+
 struct RunInfo {
   std::string ticket, role, block, provider, model, tier;
   int attempt = 1;

@@ -21,8 +21,13 @@
 
 #include "kk/core/config.hpp"
 #include "kk/llm/mcp_bridge.hpp"
+#include "kk/metrics/metrics.hpp"
 
 namespace kk::agents {
+
+// The money of tokens a client spent on `model`: at the price [prices] names for it, else at the vendor's list price
+// (llm::list_price). nullopt when neither knows the model (docs/adr/0090).
+std::optional<double> client_cost(const core::Config& cfg, const std::string& model, const metrics::Tokens& tokens);
 
 class RunLauncher {
  public:
@@ -110,6 +115,9 @@ class RunLauncher {
   // What a result line of Claude Code says at its end: of an error the first line (its last one is "Message ID: ..."), of an
   // answer the last one; "" when the line is none.
   [[nodiscard]] static std::string answer_of(const std::string& result_line);
+  // The result of `agy -p --output-format json`, one line with its answer and its tokens, as a result line of Claude Code
+  // ("type":"result", without a cost: Antigravity names none); "" for any other text (docs/adr/0090).
+  [[nodiscard]] static std::string agy_result(const std::string& line);
   // The client's own short text of an error line with JSON ("short_error":"..."), else the whole line.
   [[nodiscard]] static std::string short_error(std::string_view error_line);
   // The model of the tier above the one whose model is `model` ("" when it is the strongest or unknown).

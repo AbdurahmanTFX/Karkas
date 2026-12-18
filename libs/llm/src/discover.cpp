@@ -1706,6 +1706,60 @@ std::vector<McpRepair> repair_mcp_entries(const fs::path& project_root, const Di
   return out;
 }
 
+namespace {
+
+// "Gemini Neon (High)", "gemini-4-neon-high" -> "gemini-neon"; "Claude Opus 5.5 (High)" -> "claude-opus-5-5".
+std::string plain_model(std::string_view model) {
+  std::string m = core::to_lower(core::trim(model));
+  if (const auto at = m.rfind(" ("); at != std::string::npos && m.ends_with(')')) m.resize(at);
+  std::ranges::replace_if(m, [](char c) { return c == ' ' || c == '.'; }, '-');
+  for (std::string_view effort : {"-none", "-minimal", "-low", "-medium", "-high", "-xhigh", "-max"}) {
+    if (m.ends_with(effort)) {
+      m.resize(m.size() - effort.size());
+      break;
+    }
+  }
+  if (constexpr std::string_view kFour = "gemini-4-"; m.starts_with(kFour)) m = "gemini-" + m.substr(kFour.size());
+  return m;
+}
+
+}  // namespace
+
+std::optional<core::Price> list_price(std::string_view model) {
+  const auto name = plain_model(model);
+  if (name.empty()) return std::nullopt;
+  auto price = [](double in, double out, double read) {
+    core::Price p;
+    p.input = in;
+    p.output = out;
+    p.cache_read = read;
+    return p;
+  };
+  // The models Antigravity runs: ai.google.dev/gemini-api/docs/pricing, the standard tier, read on 2026-12-19. (From
+  // 2027-01-12 Google also bills cache writes of Gemini 4, at 1.25x the input price: Antigravity does not report them.)
+  static const std::map<std::string, core::Price> kGemini = {
+      {"gemini-carbon", price(4.0, 20.0, 0.20)},
+      {"gemini-neon", price(3.0, 15.0, 0.15)},
+      {"gemini-helium", price(1.5, 7.5, 0.075)},
+      {"gemini-hydrogen", price(1.5, 7.5, 0.075)},
+  };
+  if (auto it = kGemini.find(name); it != kGemini.end()) return it->second;
+  for (const auto& preset : provider_presets()) {
+    for (const auto* t : {&preset.strong, &preset.medium, &preset.cheap}) {
+      if (t->input_price > 0 && plain_model(t->model) == name) return price(t->input_price, t->output_price, t->cache_read);
+    }
+  }
+  return std::nullopt;
+}
+
+std::string client_model(std::string_view client, const DiscoverOptions& opts) {
+  if (client != "agy") return {};
+  auto text = core::read_file(home_of(opts) / ".gemini" / "antigravity-cli" / "settings.json");
+  if (!text) return {};
+  auto j = json::parse(*text, nullptr, false, true);
+  return j.is_object() && j.contains("model") && j["model"].is_string() ? j["model"].get<std::string>() : std::string();
+}
+
 std::string find_client_program(const std::string& name, const DiscoverOptions& opts) { return exe_find(opts, name); }
 
 std::string launch_client_for(std::string_view turn_client, const std::vector<std::string>& ready) {

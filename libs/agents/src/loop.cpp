@@ -7,6 +7,7 @@
 #include <chrono>
 #include <nlohmann/json.hpp>
 
+#include "kk/agents/launcher.hpp"
 #include "kk/core/cancel.hpp"
 #include "kk/core/text.hpp"
 #include "kk/llm/discover.hpp"
@@ -140,7 +141,10 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
                                     {"context", clip(spec.context_text, 65536)}}
                                    .dump(-1, ' ', false, kUtf8Replace));
 
-  bool nudged = false;  // the one "answer with a tool, not prose" reminder
+  // Answers without a tool call in a row, each followed by a reminder: one, for an MCP client four. Before a long edit
+  // Gemini says what it is about to send and leaves the list of calls empty, more than once (docs/adr/0090).
+  int empty_answers = 0;
+  const int reminders = tier->is_mcp() ? 4 : 1;
   int cuts = 0;         // answers cut at the output limit, each followed by a "decide now" (at most 3)
   auto stop_now = [&] {
     if (!stop_seen) stop_seen = journal->stop_requested();  // unthrottled between steps
@@ -229,15 +233,20 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
         req.messages.push_back({"user", {llm::ContentBlock::make_text(msg, true)}});
         continue;
       }
-      if (!nudged && res.steps < spec.max_steps) {
-        nudged = true;
-        req.messages.push_back({"user", {llm::ContentBlock::make_text(
-                                            "Finish by calling one of your tools (for example report). Do not answer in prose.", true)}});
+      if (empty_answers < reminders && res.steps < spec.max_steps) {
+        ++empty_answers;
+        const char* say = tier->is_mcp()
+                              ? "Nothing was done: the list `calls` was empty, the text of an answer changes nothing. Answer with exactly one "
+                                "call in `calls` now: the first edit_file, small, or write_file with the whole file. The next edits go into "
+                                "the next answers, one call each; the last one is your finishing tool (for example report)."
+                              : "Finish by calling one of your tools (for example report). Do not answer in prose.";
+        req.messages.push_back({"user", {llm::ContentBlock::make_text(say, true)}});
         continue;
       }
       res.outcome = "end_turn";
       break;
     }
+    empty_answers = 0;
     llm::Message results{"user", {}};
     bool terminal = false;
     for (const auto* u : uses) {
@@ -284,6 +293,11 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
   res.ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
   auto cost = metrics::cost_usd(cfg_, tier->provider, tier->model, res.tokens);
   res.cost = cost ? *cost : 0.0;
+  // A client's turns are an estimate until its session reports: at the list price of the model it runs, when known.
+  if (res.cost <= 0 && tier->is_mcp()) {
+    const auto model = llm::list_price(tier->model) ? tier->model : llm::client_model(tier->bound_client());
+    res.cost = client_cost(cfg_, model, res.tokens).value_or(0.0);
+  }
   std::string outcome = res.outcome == "terminal" ? res.terminal_tool : res.outcome;
   if (res.terminal_tool == "report") {
     auto j = json::parse(res.terminal_input, nullptr, false);

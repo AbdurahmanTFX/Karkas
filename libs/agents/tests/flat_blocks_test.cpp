@@ -198,12 +198,13 @@ TEST_CASE("flat: a block with files in its folder is not removed or merged away 
   CHECK_FALSE_MESSAGE(core::contains(r.error().message, "api/"), r.error().message);
 }
 
-TEST_CASE("flat: `karkas run` of a page names the page to open") {
+TEST_CASE("flat: `karkas run` of a page opens the page") {
   Site g;
   auto s = core::load_schema(g.d.path());
   REQUIRE(s);
   auto t = agents::run_target(*s, g.cfg);
-  CHECK_MESSAGE(core::contains(t.error, "open blocks/app/index.html in a browser"), t.error);
+  CHECK_MESSAGE(t.ok(), t.error);
+  CHECK(t.page == g.d.path() / "blocks/app/index.html");
 }
 
 TEST_CASE("flat: the pins of a block are its people's, no agent writes them (ADR 0086)") {
@@ -223,7 +224,7 @@ TEST_CASE("flat: `karkas run` names index.html, not the first page of the folder
   test::write(g.d / "blocks/app/about.html", "<p>about</p>\n");
   auto s = core::load_schema(g.d.path());
   REQUIRE(s);
-  CHECK_MESSAGE(core::contains(agents::run_target(*s, g.cfg).error, "open blocks/app/index.html in a browser"), agents::run_target(*s, g.cfg).error);
+  CHECK(agents::run_target(*s, g.cfg).page == g.d.path() / "blocks/app/index.html");
 }
 
 TEST_CASE("flat: implement hands on what a block needs of others, what stays open becomes a ticket (ADR 0086)") {

@@ -75,8 +75,9 @@ struct RunRow {
   std::int64_t input_tokens = 0, output_tokens = 0, cache_write_tokens = 0, cache_read_tokens = 0;
   std::int64_t cache_write_1h_tokens = 0;  // part of cache_write_tokens written with a 1-hour TTL (2x the input price)
   double cost_usd = 0;
-  // The tokens and cost are those of the Claude Code session(s) Karkas launched for the run, at list prices
-  // (.karkas/mcp/launch/costs.jsonl, docs/adr/0031), not the estimate from its turns.
+  // The tokens and cost are those of the session(s) Karkas launched for the run, at list prices
+  // (.karkas/mcp/launch/costs.jsonl, docs/adr/0031), not the estimate from its turns. Tokens with a cost of 0: no price
+  // is known (metrics::unpriced, docs/adr/0090).
   bool session_cost = false;
   std::int64_t duration_ms = 0;
   int steps = 0;

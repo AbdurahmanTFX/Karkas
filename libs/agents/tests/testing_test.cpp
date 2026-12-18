@@ -111,6 +111,21 @@ TEST_CASE("testing: a project's own build command builds it, Karkas configures n
   }
 }
 
+TEST_CASE("testing: the counts of node --test are kept, its passed tests are not listed (ADR 0090)") {
+  const std::string out =
+      "\u2714 is_muted always reflects the latest boolean passed to set_muted (1.08ms)\n\u2714 unlock swallows constructor errors (11.8ms)\n"
+      "\u2716 hose reduces foam (0.5ms)\n  AssertionError [ERR_ASSERTION]: 3 !== 2\n"
+      "\u2139 tests 49\n\u2139 suites 0\n\u2139 pass 48\n\u2139 fail 1\n\u2139 cancelled 0\n\u2139 skipped 0\n\u2139 todo 0\n\u2139 duration_ms 377.1\n";
+  const auto text = agents::compress_test_output(out);
+  CHECK(core::contains(text, "tests 49"));
+  CHECK(core::contains(text, "pass 48"));
+  CHECK(core::contains(text, "fail 1"));
+  CHECK(core::contains(text, "hose reduces foam"));
+  CHECK(core::contains(text, "AssertionError"));
+  CHECK_FALSE(core::contains(text, "is_muted"));  // "passed" in the name of a test that passed
+  CHECK_FALSE(core::contains(text, "unlock"));
+}
+
 TEST_CASE("testing: the compile check compiles the given files by compile_commands.json, writing nothing (ADR 0028)") {
   test::TempDir d{"owncc"};
   own_project(d);

@@ -255,7 +255,10 @@ McpBridgeProvider::McpBridgeProvider(fs::path queue_dir, int wait_s)
 //   price): what this turn showed, the model's own output, and on the run's first turn the session's
 //   base context (its system prompt and the two tools, ~2K tokens);
 // - every request reads the context cached so far again (cache reads);
-// - the output is about five times the text of the answer: hidden thinking and the tool call's JSON.
+// - the output is the text of the answer (a written file is its text, with the JSON around it) and the thinking of a
+//   turn: 260 tokens and 0.515 a character, fitted on 81 sessions of Claude Code with 1 to 9 turns and answers of 186 to
+//   18,857 characters (docs/adr/0090: mean error 17%). It was five times the answer, fitted on short answers (ADR 0031):
+//   a worker that wrote a file of 44,000 characters had "used" 63,000 tokens, and its run ended on its budget.
 // The old estimate (shown and answered text at the full input price, no cache) was 3-5x below the
 // sessions' own cost on Endless Sky (round 3: $0.19 against $1.08); this one is within 10-20% there
 // (fitted on round 3 run 3, checked on round 2 runs 4 and 5 and round 3 run 1). The real cost of a
@@ -280,11 +283,12 @@ Usage McpBridgeProvider::traffic_usage(const McpTurn& t) const {
   }
   constexpr double kCharsPerToken = 3.5;
   constexpr double kBaseContext = 2000;  // the session's own system prompt and tools
-  constexpr double kOutputPerAnswer = 5;  // thinking and the call's JSON per token of answer text
+  constexpr double kOutputPerTurn = 260;
+  constexpr double kOutputPerChar = 0.515;
   double cached = 0;  // the context written to the cache by the turns before
   for (std::size_t i = 0; i < order.size(); ++i) {
     const auto& [shown, answer] = turns[order[i]];
-    const double out = static_cast<double>(answer) / kCharsPerToken * kOutputPerAnswer;
+    const double out = kOutputPerTurn + static_cast<double>(answer) * kOutputPerChar;
     const double base = i == 0 ? kBaseContext : 0;
     const double write = static_cast<double>(shown) / kCharsPerToken + out + base;
     if (order[i] == t.id) {

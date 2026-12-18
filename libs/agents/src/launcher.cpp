@@ -276,9 +276,10 @@ std::vector<std::string> RunLauncher::command_for(const llm::McpTurn& t, const s
   }
 
   if (client == "agy") {
-    // Antigravity CLI in print mode (ADR 0076): the karkas server of the user's MCP config (`karkas ai connect agy`)
-    // serves it; it has every tool of karkas, the prompt limits it to the two.
-    std::vector<std::string> a = {bin("agy"), "-p", prompt, "--dangerously-skip-permissions", "--disable-slash-commands"};
+    // Antigravity CLI in print mode (ADR 0076): it starts the karkas server of the user's MCP config (`karkas ai connect
+    // agy`), which the environment of the session sends to this project and limits to the two tools (ADR 0090).
+    std::vector<std::string> a = {bin("agy"), "-p", prompt, "--dangerously-skip-permissions", "--disable-slash-commands",
+                                  "--output-format", "json"};  // its result names the tokens (ADR 0090)
     if (own_model) {
       a.emplace_back("--model");
       a.push_back(mdl);
@@ -523,6 +524,8 @@ void RunLauncher::launch(const llm::McpTurn& t) {
   const std::string client = client_for(t);
   const fs::path& cwd = work_;
   auto env = session_environment(cwd, program_dir);
+  env.push_back(std::string(llm::kServeProject) + "=" + root_.string());
+  env.push_back(std::string(llm::kServeClient) + "=" + (client == "custom" ? std::string() : client));
 #ifdef _WIN32
   {
     auto log = dir_ / t.run;
@@ -721,6 +724,7 @@ std::string RunLauncher::result_line(const std::string& run, std::uintmax_t from
   auto lines = core::split(*text, '\n');
   for (auto it = lines.rbegin(); it != lines.rend(); ++it) {
     if (it->find("\"type\":\"result\"") != std::string::npos) return *it;
+    if (auto agy = agy_result(*it); !agy.empty()) return agy;
   }
   return {};
 }
@@ -743,6 +747,29 @@ std::string RunLauncher::answer_of(const std::string& result_line) {
     if (auto first = error_line(l); !first.empty()) return first;
   }
   return {};
+}
+
+std::string RunLauncher::agy_result(const std::string& line) {
+  if (!line.starts_with('{') || line.find("\"conversation_id\"") == std::string::npos) return {};
+  auto j = json::parse(line, nullptr, false);
+  if (!j.is_object() || !j.contains("status") || !j["status"].is_string() || !j.contains("usage") || !j["usage"].is_object()) return {};
+  auto str = [&](const char* k) { return j.contains(k) && j[k].is_string() ? j[k].get<std::string>() : std::string(); };
+  const auto& u = j["usage"];
+  auto num = [](const json& o, const char* k) { return o.contains(k) && o[k].is_number() ? o[k].get<std::int64_t>() : std::int64_t{0}; };
+  const bool failed = str("status") != "SUCCESS";
+  const double seconds = j.contains("duration_seconds") && j["duration_seconds"].is_number() ? j["duration_seconds"].get<double>() : 0.0;
+  // Its input is what the cache did not give (the cache reads are counted apart), its output has the thinking in it.
+  return json{{"type", "result"},
+              {"is_error", failed},
+              {"result", failed && !str("error").empty() ? str("error") : str("response")},
+              {"duration_ms", static_cast<std::int64_t>(seconds * 1000.0 + 0.5)},
+              {"num_turns", num(j, "num_turns")},
+              {"usage",
+               {{"input_tokens", num(u, "input_tokens")},
+                {"output_tokens", num(u, "output_tokens")},
+                {"cache_read_input_tokens", num(u, "cache_read_tokens")},
+                {"cache_creation_input_tokens", 0}}}}
+      .dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 std::string RunLauncher::connection_failed(const std::string& result_line) {
@@ -928,18 +955,42 @@ std::string RunLauncher::usage_limit(const std::string& result_line) {
   return {};
 }
 
-// The session's own result line (Claude Code's cost at list prices, its time and turns) into costs.jsonl.
+std::optional<double> client_cost(const core::Config& cfg, const std::string& model, const metrics::Tokens& tokens) {
+  core::Config priced = cfg;
+  if (!priced.prices.contains(model)) {
+    auto known = llm::list_price(model);
+    if (!known) return std::nullopt;
+    priced.prices[model] = *known;
+  }
+  auto usd = metrics::cost_usd(priced, "mcp", model, tokens);
+  return usd ? std::optional<double>(*usd) : std::nullopt;
+}
+
+// The session's own result line into costs.jsonl: its tokens, time and turns, and its cost. Claude Code names the cost, at
+// list prices; for another client it is worked out from the tokens, and left out when nobody knows the model's price.
 void RunLauncher::record_cost(const std::string& run, const Session& s, const std::string& result_line) const {
   auto j = json::parse(result_line, nullptr, false);
   if (!j.is_object()) return;
+  // Without a model of the tier the client runs its own.
+  const bool claude = s.client.empty() || s.client == "claude" || j.contains("total_cost_usd");
+  const std::string own = claude ? std::string() : llm::client_model(s.client);
+  const std::string model = claude || own.empty() || llm::list_price(s.model) ? s.model : own;
   json row = {{"run", run},
-              {"model", s.model},
-              {"cost_usd", j.value("total_cost_usd", 0.0)},
+              {"model", model},
               {"duration_ms", j.value("duration_ms", 0)},
               {"num_turns", j.value("num_turns", 0)},
               {"is_error", j.value("is_error", false)},
               {"ts", now_s()}};
   if (j.contains("usage")) row["usage"] = j["usage"];
+  if (claude) {
+    row["cost_usd"] = j.value("total_cost_usd", 0.0);
+  } else if (j.contains("usage") && j["usage"].is_object()) {
+    metrics::Tokens t;
+    t.input = j["usage"].value("input_tokens", std::int64_t{0});
+    t.output = j["usage"].value("output_tokens", std::int64_t{0});
+    t.cache_read = j["usage"].value("cache_read_input_tokens", std::int64_t{0});
+    if (auto usd = client_cost(cfg_, model, t)) row["cost_usd"] = *usd;
+  }
   (void)core::append_file(dir_ / "costs.jsonl", row.dump() + "\n");
 }
 

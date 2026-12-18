@@ -199,5 +199,46 @@ TEST_CASE("metrics: cost report prices 1-hour cache writes at 2x and takes a ses
   rep = metrics::cost_report(c, {est, s}, "");
   REQUIRE(rep);
   CHECK_MESSAGE(core::contains(*rep, "0.3716"), *rep);
-  CHECK(core::contains(*rep, "1 of 2 run(s) at the cost their Claude Code session reported"));
+  CHECK(core::contains(*rep, "1 of 2 run(s) by what their sessions reported"));
+}
+
+TEST_CASE("metrics: a run without a price shows its tokens and is not called free (ADR 0090)") {
+  core::Config c;
+  index::RunRow r;
+  r.role = "worker";
+  r.provider = "mcp";
+  r.model = "Antigravity";
+  r.input_tokens = 16746;
+  r.output_tokens = 470;
+  r.cache_read_tokens = 24164;
+  CHECK(metrics::unpriced(r));
+  auto rep = metrics::cost_report(c, {r}, "model");
+  REQUIRE(rep);
+  CHECK_MESSAGE(core::contains(*rep, "1 of 1 run(s) without a known price"), *rep);
+  CHECK(core::contains(*rep, "\"Antigravity\" = { input ="));  // the line that gives it one
+
+  // [prices] prices it, also when its session reported the tokens.
+  c.prices["Antigravity"] = {1.5, 7.5, 0.075, -1, -1};
+  r.session_cost = true;
+  rep = metrics::cost_report(c, {r}, "model");
+  REQUIRE(rep);
+  // (16746*1.5 + 470*7.5 + 24164*0.075) / 1e6
+  CHECK_MESSAGE(core::contains(*rep, "0.0305"), *rep);
+  CHECK_FALSE(core::contains(*rep, "without a known price"));
+
+  // A price known when the run ended (the model's list price) is kept without a line in [prices].
+  r.cost_usd = 0.0305;
+  r.session_cost = false;
+  CHECK_FALSE(metrics::unpriced(r));
+  rep = metrics::cost_report(core::Config{}, {r}, "model");
+  REQUIRE(rep);
+  CHECK(core::contains(*rep, "0.0305"));
+
+  index::RunRow failed;  // a session that never started spent nothing
+  failed.provider = "mcp";
+  CHECK_FALSE(metrics::unpriced(failed));
+
+  CHECK(metrics::short_count(812) == "812");
+  CHECK(metrics::short_count(48823) == "49K");
+  CHECK(metrics::short_count(1532599) == "1.5M");
 }

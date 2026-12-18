@@ -44,6 +44,10 @@ class ITestService {
   }
 };
 
+// Output of a project's own test command for a model: failure lines and counts, colours removed. A passed test of node
+// --test is not listed, whatever words its name has.
+std::string compress_test_output(const std::string& output);
+
 class TestService final : public ITestService {
  public:
   TestService(std::filesystem::path root, const core::Config& cfg);

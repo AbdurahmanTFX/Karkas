@@ -433,6 +433,56 @@ TEST_CASE("mcp bridge: a request waits in the queue until the client answers it"
   CHECK(llm::McpQueue(d.path() / "mcp").waiting().empty());  // the turn's files are gone
 }
 
+TEST_CASE("mcp bridge: the tokens of a turn are estimated from its text, a written file is no five-fold thinking (ADR 0090)") {
+  test::TempDir d{"mcpq_usage"};
+  // The turn of a worker that wrote a file of 44,507 characters in one answer.
+  test::write(d / "mcp/traffic/R.jsonl",
+              "{\"turn\":\"R-001\",\"shown\":3500,\"whole\":true}\n{\"turn\":\"R-001\",\"answer\":44507}\n");
+  llm::McpBridgeProvider provider(d.path() / "mcp", 20);
+  llm::Request req;
+  req.model = "Antigravity";
+  req.messages = {{"user", {llm::ContentBlock::make_text("Write it.")}}};
+  req.meta_json = R"({"journal": "R.jsonl"})";
+  std::thread client([&] {
+    llm::McpQueue q(d.path() / "mcp");
+    for (int i = 0; i < 200 && q.waiting().empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    CHECK(q.answer("R-001", R"({"calls": [{"name": "report", "input": {"status": "done"}}]})"));
+  });
+  auto resp = provider.send(req);
+  client.join();
+  REQUIRE(resp);
+  CHECK(resp->usage.output_tokens > 20000);
+  CHECK(resp->usage.output_tokens < 26000);  // it was 63,581: two such answers ended a run on its budget of 150,000
+  const auto written = resp->usage.cache_write_tokens - resp->usage.output_tokens;  // what it was shown, and the session's own context
+  CHECK(written >= 2990);
+  CHECK(written <= 3010);
+}
+
+TEST_CASE("llm: list prices by the name a client gives its model, and the model a client runs (ADR 0090)") {
+  for (const char* name : {"Gemini Helium (High)", "gemini-helium-high", "gemini-helium"}) {
+    auto p = llm::list_price(name);
+    REQUIRE_MESSAGE(p, name);
+    CHECK(p->input == doctest::Approx(1.5));
+    CHECK(p->output == doctest::Approx(7.5));
+    CHECK(p->cache_read == doctest::Approx(0.075));
+  }
+  REQUIRE(llm::list_price("Gemini Neon (XHigh)"));
+  CHECK(llm::list_price("Gemini Neon (XHigh)")->input == llm::list_price("gemini-4-neon-low")->input);
+  REQUIRE(llm::list_price("Claude Opus 5.5 (High)"));
+  CHECK(llm::list_price("Claude Opus 5.5 (High)")->output == llm::list_price("claude-opus-5-5")->output);
+  CHECK_FALSE(llm::list_price("Orchestrator (Neon)"));
+  CHECK_FALSE(llm::list_price("Antigravity"));
+  CHECK_FALSE(llm::list_price(""));
+
+  test::TempDir home{"agy_home"};
+  llm::DiscoverOptions opts;
+  opts.home = home.path();
+  CHECK(llm::client_model("agy", opts).empty());
+  test::write(home / ".gemini/antigravity-cli/settings.json", R"J({"colorScheme": "dark", "model": "Gemini Helium (High)"})J");
+  CHECK(llm::client_model("agy", opts) == "Gemini Helium (High)");
+  CHECK(llm::client_model("cursor", opts).empty());
+}
+
 TEST_CASE("llm: CurlTransport bounds HTTP response body size and cleans up handles across threads") {
   std::string body;
   CHECK(llm::CurlTransport::append_body_chunk(body, "hello", 8));

@@ -23,8 +23,8 @@ using json = nlohmann::json;
 
 namespace {
 
-// The tokens and cost of the Claude Code session(s) that served one run, summed over its rows of
-// .karkas/mcp/launch/costs.jsonl (the launcher writes one row per session it started, docs/adr/0029/0031).
+// The tokens and cost of the session(s) that served one run, summed over its rows of .karkas/mcp/launch/costs.jsonl (the
+// launcher writes one row per session it started, docs/adr/0029/0031; a row without cost_usd: no known price, 0090).
 struct SessionCost {
   std::int64_t input = 0, output = 0, cache_write = 0, cache_write_1h = 0, cache_read = 0;
   double usd = 0;
@@ -665,9 +665,9 @@ kk::Result<UpdateStats> Index::update(const UpdateOptions& opts) {
         if (!known.contains(journal)) continue;
         auto u = db_.q(
             "UPDATE runs SET input_tokens=?, output_tokens=?, cache_write_tokens=?, cache_write_1h_tokens=?, "
-            "cache_read_tokens=?, cost_usd=?, session_cost=1 WHERE journal=? AND (session_cost IS NOT 1 OR cost_usd != ?)");
+            "cache_read_tokens=?, cost_usd=?, session_cost=1 WHERE journal=? AND (session_cost IS NOT 1 OR cost_usd != ? OR output_tokens != ?)");
         u.bind(1, sc.input).bind(2, sc.output).bind(3, sc.cache_write).bind(4, sc.cache_write_1h).bind(5, sc.cache_read)
-            .bind(6, sc.usd).bind(7, journal).bind(8, sc.usd);
+            .bind(6, sc.usd).bind(7, journal).bind(8, sc.usd).bind(9, sc.output);
         if (auto r = u.run(); !r) return std::unexpected(r.error());
       }
       std::error_code ec;
