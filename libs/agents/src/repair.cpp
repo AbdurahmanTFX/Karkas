@@ -151,7 +151,10 @@ std::string errors_by_block(const core::Schema& schema, const TestRun& run, std:
   for (std::size_t i = 0; i < groups.size(); ++i) {
     const auto& [id, lines] = groups[i];
     out += id.empty() ? std::string("== no block's file (linker, CMake)\n") : fmt::format("== {} ({} error(s))\n", id, lines->size());
-    for (std::size_t k = 0; k < share[i]; ++k) out += (*lines)[k] + "\n";
+    for (std::size_t k = 0; k < share[i]; ++k) {  // a line of templates can be pages long
+      const auto& l = (*lines)[k];
+      out += l.size() <= 240 ? l + "\n" : core::truncate_utf8(l, 237) + "...\n";
+    }
     if (share[i] < lines->size()) out += fmt::format("... {} more\n", lines->size() - share[i]);
   }
   return out;

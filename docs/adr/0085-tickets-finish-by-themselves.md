@@ -56,15 +56,15 @@ subscription ran out twice, and the game still did not start. The journals show 
 8. **A quota is waited for.** `quota_reset_s` reads when it resets. Within six hours the client is paused
    (`.karkas/mcp/paused/<client>`), the turn keeps waiting, its time counts neither for `mcp_wait_s` nor for the time
    limit of the run, and a session starts 20 s after the reset. A later reset stops the run as before (ADR 0083); a
-   Continue before it says the time and starts no session. Another client is not held: giving the role another AI goes
-   on at once. A limit that does not say when it resets pauses its client for `limit_retry_s`.
+   Continue before it says the time and starts no session. Another client is not held: after Stop and
+   another AI for the role, Continue goes on at once. A limit that does not say when it resets pauses its client for `limit_retry_s`.
 
 Projects with imported blocks (`dir`/`src` of foreign code) keep the flow of ADR 0017: their build can take minutes and
-their blocks are checked by compiling their files. Runs with a role given by hand (`--agent`) are not checked either.
+their blocks are checked by compiling their files. Requests given by hand to the tester or the architect (`--agent`) are not checked either.
 
 ## Consequences
 
 - Every ticket starts with a build and ends with one. Both are incremental and cost no tokens.
-- The rule "a worker writes only its own leaf" has one exception, written on the card of `libs.agents`.
+- The rule "a worker writes only its own leaf" has one exception; the line for the card of `libs.agents` is the change C-0002.
 - A ticket can stay "fixing" for hours while a quota is away; Stop ends the wait as it ends any other.
 - `.karkas/mcp/paused_until` of older versions is no longer read.

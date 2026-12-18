@@ -431,7 +431,7 @@ void RunLauncher::watch() {
           if (until - now > quota_wait_max_s) {
             queue_.fail(t.id, back + ". Give the agents another AI (karkas-gui: Project -> Who works where) and continue, or continue then");
           } else if (told_.insert(t.run).second) {
-            spdlog::warn("launch: {}: run {} waits and goes on by itself then (another AI: karkas-gui, Project -> Who works where)", back, t.run);
+            spdlog::warn("launch: {}: run {} waits and goes on by itself then (to go on now with another AI: stop the ticket, karkas-gui: Project -> Who works where, continue)", back, t.run);
           }
           continue;
         } else if (until != 0) {

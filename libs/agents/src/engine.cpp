@@ -1729,8 +1729,8 @@ struct Engine::Impl {
     return v;
   }
 
-  // The project as files for the repair agent: its blocks, then the text of the files that count.
-  std::string repair_context(const core::Schema& s, const Verdict& v) {
+  // The project as files for the repair agent: its blocks, then the text of the files that count, `max` bytes in all.
+  std::string repair_context(const core::Schema& s, const Verdict& v, std::size_t max) {
     std::vector<std::string> ids;
     for (const auto& b : s.blocks) {
       if (b.has_code() && !b.external()) ids.push_back(b.id);
@@ -1769,16 +1769,16 @@ struct Engine::Impl {
       if (used.contains(id)) out += index::card_text_without_comments(*s.find(id)) + "\n";
     }
     out += "--- files (the text of what the errors are about; read_file for the rest)\n";
-    std::size_t budget = 44 * 1024;
-    auto add = [&](const std::string& id, const std::string& role, std::size_t max) {
+    std::size_t budget = max > out.size() ? max - out.size() : 0;
+    auto add = [&](const std::string& id, const std::string& role, std::size_t one) {
       for (const auto& f : files) {
-        if (f.block != id || f.role != role || budget == 0) continue;
+        if (f.block != id || f.role != role) continue;
         auto text = core::read_file(s.root / f.path).value_or("");
-        if (text.size() > max || text.size() > budget) {
+        if (text.size() > one || text.size() + 200 > budget) {
           out += fmt::format("=== {} ({} bytes; read_file)\n", f.path, text.size());
           continue;
         }
-        budget -= text.size();
+        budget -= text.size() + 200;  // with its line
         out += fmt::format("=== {}\n{}{}", f.path, text, text.ends_with("\n") ? "" : "\n");
       }
     };
@@ -1827,15 +1827,18 @@ struct Engine::Impl {
                                                           : "a missing header is yours to create from the card; a frozen one (" +
                                                                 core::join(std::vector<std::string>(frozen.begin(), frozen.end()), ", ") +
                                                                 ") keeps its declarations, only values of constants change and new constexpr constants come."}});
-    spec.context_text = repair_context(*s, v);
     std::string task;
     if (auto t = tickets.load(tid)) task += core::path_view(*t, "root") + "\n";
     task += "--- why you are asked\n" + why + "\n--- what is wrong\n" + core::join(v.open, "\n") + "\n";
-    if (!v.run.errors.empty()) task += "--- errors of the build by block\n" + errors_by_block(*s, v.run);
+    if (!v.run.errors.empty()) task += "--- errors of the build by block\n" + errors_by_block(*s, v.run, 48);
     if (!missing.empty()) task += "--- headers that are missing and that the program could not write from the card\n" + core::join(missing, "\n") + "\n";
     if (!scope.empty()) task += fmt::format("The human limited this ticket to {}: only files of these blocks may change.\n", core::join(scope, ", "));
     if (!history.empty()) task += "--- earlier sessions of this repair (their files are in place)\n" + history;
     spec.task_text = task;
+    // One turn of an MCP client holds all of it (McpTurns: 50,000 characters with the tools and the frame).
+    constexpr std::size_t kTurn = 40 * 1024;
+    const auto said = spec.system_text.size() + task.size();
+    spec.context_text = repair_context(*s, v, said + 8 * 1024 < kTurn ? kTurn - said : 8 * 1024);
     spec.max_steps = cfg.max_steps_repair;
     spec.max_tokens = cfg.max_tokens_per_run * 3;  // several blocks in one run instead of a run per block
     spec.timeout = std::chrono::seconds(cfg.run_timeout_s);

@@ -82,6 +82,22 @@ std::string model_line(const llm::McpTurn& t) {
   return fmt::format("model: tier {} → {} ({})", tier, t.model, served_by(t));
 }
 
+// Claude Code and OpenCode show a tool result of 50,000 characters at most: the first puts a longer one into a file the
+// agent may not read and shows its first 2 KB (docs/adr/0085). The middle goes, where the files of the context are; the
+// rules and tools before it and the task after it stay.
+std::string fit_client(std::string text) {
+  constexpr std::size_t kMax = 49000;
+  if (text.size() <= kMax) return text;
+  std::string head = core::truncate_utf8(text, kMax * 3 / 5);
+  if (auto nl = head.rfind('\n'); nl != std::string::npos && nl > kMax / 2) head.resize(nl + 1);
+  auto from = text.size() - kMax * 3 / 10;
+  if (auto nl = text.find('\n', from); nl != std::string::npos && nl + 1 < text.size() && nl < from + 4000) from = nl + 1;
+  while (from < text.size() && (static_cast<unsigned char>(text[from]) & 0xC0) == 0x80) ++from;
+  return head + fmt::format("\n[... {} characters are left out here, a client shows no more; read what you need of it with your tools ...]\n\n",
+                            from - head.size()) +
+         text.substr(from);
+}
+
 // The text of one message block for the model.
 std::string block_text(const json& b, const std::map<std::string, std::string>& tool_names) {
   auto type = str(b, "type");
@@ -391,7 +407,7 @@ std::string McpTurns::show(const llm::McpTurn& t, const std::string& req_text, b
     (void)core::write_file(root_ / ".karkas" / "mcp" / "shown" / (t.run + ".json"), shown_record(t, req).dump() + "\n");
   }
   auto ref = whole ? seen_like(t, seen) : std::nullopt;
-  auto text = format_turn(t, req_text, whole, ref ? *ref : std::string());
+  auto text = fit_client(format_turn(t, req_text, whole, ref ? *ref : std::string()));
   record_traffic(root_, t, {{"turn", t.id}, {"shown", text.size()}, {"whole", whole}, {"seen", ref.has_value()}});
   return text;
 }

@@ -135,6 +135,30 @@ TEST_CASE("finish: the repair goes on while it makes progress, on a stronger mod
   CHECK_MESSAGE(core::contains(t, "player does not build"), t);
 }
 
+TEST_CASE("finish: what a repair session is asked fits into one turn of an MCP client, however much is broken") {
+  // Claude Code and OpenCode cut a tool result at 50,000 characters: the first measurement ended with "the first turn's
+  // text was too large to be read".
+  Game g;
+  std::string body;
+  for (int i = 0; i < 400; ++i) body += "int part_" + std::to_string(i) + "(int x) { return x; }\n";
+  for (const std::string id : {"physics", "input", "window", "player"}) test::write(g.d / ("blocks/" + id + "/impl/" + id + ".cpp"), body);
+  auto run = broken({"physics", "input", "window", "player"});
+  for (const std::string id : {"physics", "input", "window", "player"}) {
+    for (int i = 0; i < 100; ++i) run.errors.push_back("blocks/" + id + "/impl/" + id + ".cpp:" + std::to_string(i) + ":1: error: " + std::string(300, 'x'));
+  }
+  g.tests.check_fn = states({run, whole()});
+  g.model.tool("report", report("fixed", "all compile"));
+  auto r = g.start().task("build the project");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  const auto asked = g.sent(0);
+  CHECK_MESSAGE(asked.size() < 44000, asked.size());
+  for (const std::string id : {"physics", "input", "window", "player"}) {
+    CHECK_MESSAGE(core::contains(asked, id + " does not build"), id);
+    CHECK_MESSAGE(core::contains(asked, "=== blocks/" + id + "/impl/" + id + ".cpp"), id);
+  }
+  CHECK(core::contains(asked, "int part_399("));  // as many files as fit are there
+}
+
 TEST_CASE("finish: a build that ends at once without a model is not tried again and again") {
   Game g;
   g.tests.check_fn = states({broken({"physics"})});

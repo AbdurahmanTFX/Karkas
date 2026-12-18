@@ -390,6 +390,9 @@
 {"writes the code of a block", "пишет код блока"},
 {"writes the tests of a block", "пишет тесты блока"},
 {"wires the blocks into the program", "собирает блоки в программу"},
+{"Repair", "Ремонт"},
+{"makes the whole project build again", "чинит сборку всего проекта"},
+{"as the worker", "как у воркера"},
 {"answers questions about a block", "отвечает на вопросы о блоке"},
 // the selection and the agents by name (ADR 0072)
 {"Add to the selection", "Добавить к выделению"},

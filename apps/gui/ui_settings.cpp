@@ -44,6 +44,7 @@ constexpr RoleText kRoles[] = {
     {"worker", "Worker", "writes the code of a block"},
     {"tester", "Tester", "writes the tests of a block"},
     {"composer", "Composer", "wires the blocks into the program"},
+    {"repair", "Repair", "makes the whole project build again"},
     {"ask", "Answers", "answers questions about a block"},
 };
 
@@ -514,7 +515,8 @@ void Ui::settings_ai_levels(const Model* m) {
     auto it = cfg_.roles.find(r.id);
     const std::string cur = it == cfg_.roles.end() || it->second == "auto" ? "" : it->second;
     const float w = ui::row({.name = tr(r.name), .note = tr(r.does), .control = combo_w});
-    if (combo(std::string("role_") + r.id, cur, tr("by size of the task"), w, &pick)) set_pin("roles", r.id, pick.empty() ? "auto" : pick);
+    const bool repair = std::string_view(r.id) == "repair";  // without its own it is the worker's (docs/adr/0085)
+    if (combo(std::string("role_") + r.id, cur, repair ? tr("as the worker") : tr("by size of the task"), w, &pick)) set_pin("roles", r.id, pick.empty() ? "auto" : pick);
   }
   ui::group_end();
 

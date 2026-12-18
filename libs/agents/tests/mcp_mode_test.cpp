@@ -161,6 +161,28 @@ TEST_CASE("mcp mode: a turn nobody answers ends the run with a clear message") {
   CHECK(llm::McpQueue(p / ".karkas" / "mcp").waiting().empty());
 }
 
+TEST_CASE("mcp mode: a turn longer than a client shows loses its middle, never its rules or its task (ADR 0085)") {
+  test::TempDir d;
+  llm::McpQueue q(d.path() / ".karkas" / "mcp");
+  llm::McpTurn t;
+  t.id = "A-001";
+  t.run = "A.jsonl";
+  t.ticket = "T-0001";
+  t.role = "worker";
+  t.block = "game";
+  t.tier = "cheap";
+  t.seq = 1;
+  t.ts = core::unix_now();
+  const std::string big = "the card\n" + std::string(30000, 'a') + "\n" + std::string(60000, 'b') + "\nthe task: jump higher";
+  REQUIRE(q.put(t, json{{"id", "A-001"}, {"system", "the rules"}, {"tools", json::array()}, {"messages", {{{"role", "user"}, {"content", {{{"type", "text"}, {"text", big}}}}}}}}.dump()));
+  auto text = agents::McpTurns(d.path()).next("A.jsonl", 1, false);
+  CHECK_MESSAGE(text.size() < 50000, text.size());
+  CHECK(core::contains(text, "the rules"));
+  CHECK(core::contains(text, "the card"));
+  CHECK(core::contains(text, "the task: jump higher"));
+  CHECK(core::contains(text, "characters are left out here"));
+}
+
 TEST_CASE("mcp mode: a run that asks another agent gets that nested run served by the same client") {
   test::FixtureCopy p{"wavkit"};
   test::FakeTests tests;
