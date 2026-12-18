@@ -74,7 +74,7 @@ std::vector<McpTurn> McpQueue::waiting() const {
     auto name = e.path().filename().string();
     if (!name.ends_with(".meta.json")) continue;
     std::string id = name.substr(0, name.size() - std::string(".meta.json").size());
-    if (fs::exists(dir / (id + ".resp.json"), ec)) continue;
+    if (fs::exists(dir / (id + ".resp.json"), ec) || fs::exists(dir / (id + ".failed"), ec)) continue;
     if (auto t = turn(id)) out.push_back(std::move(*t));
   }
   std::sort(out.begin(), out.end(), [](const McpTurn& a, const McpTurn& b) { return a.ts != b.ts ? a.ts < b.ts : a.id < b.id; });
@@ -114,6 +114,15 @@ void McpQueue::take(const std::string& id) const { (void)write_atomic(turns_dir(
 void McpQueue::release(const std::string& id) const {
   std::error_code ec;
   fs::remove(turns_dir() / (id + ".taken"), ec);
+}
+
+void McpQueue::fail(const std::string& id, const std::string& why) const { (void)write_atomic(turns_dir() / (id + ".failed"), why); }
+
+std::optional<std::string> McpQueue::failure(const std::string& id) const {
+  std::error_code ec;
+  auto p = turns_dir() / (id + ".failed");
+  if (!fs::exists(p, ec)) return std::nullopt;
+  return core::read_file(p).value_or("the turn failed");
 }
 
 void McpQueue::pause_until(std::int64_t ts) const {
@@ -170,7 +179,7 @@ std::optional<std::string> McpQueue::response(const std::string& id) const {
 
 void McpQueue::remove(const std::string& id) const {
   std::error_code ec;
-  for (const char* ext : {".meta.json", ".req.json", ".taken", ".resp.json"}) fs::remove(turns_dir() / (id + ext), ec);
+  for (const char* ext : {".meta.json", ".req.json", ".taken", ".resp.json", ".failed"}) fs::remove(turns_dir() / (id + ext), ec);
 }
 
 // --- request / answer --------------------------------------------------------------------------
@@ -318,6 +327,10 @@ kk::Result<Response> McpBridgeProvider::send(const Request& req) {
     if (core::cancelled()) {
       queue_.remove(t.id);
       return kk::fail("cancelled", "stopped by the user");
+    }
+    if (auto why = queue_.failure(t.id)) {  // no client will answer it (ADR 0083)
+      queue_.remove(t.id);
+      return kk::fail("mcp", *why);
     }
     if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(wait_s_)) {
       queue_.remove(t.id);

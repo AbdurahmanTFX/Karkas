@@ -277,6 +277,14 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
     }
     // Move the cache marker to the newest stable block: the latest tool results.
     if (!results.content.empty()) results.content.back().cache = true;
+    // The next answer is the last one: said, so the agent decides on what it has read instead of reading on to the
+    // limit and ending with no result (ADR 0083: an orchestrator read cards for all its 8 steps).
+    if (res.steps + 1 == spec.max_steps) {
+      results.content.push_back(llm::ContentBlock::make_text(
+          "This is your last step. End it with the tool that finishes your work (dispatch, report, answer or escalate, "
+          "the one your role has), deciding on what you have read: another read ends the run without a result.",
+          false));
+    }
     req.messages.push_back(std::move(results));
   }
   res.reads = host.reads();

@@ -348,11 +348,19 @@ kk::Result<TestRun> TestService::build_and_test(const std::vector<std::string>& 
     if (auto g = code::write_cmake(*schema); !g) return std::unexpected(g.error());
   }
   auto build_dir = root_ / cfg().build_dir;
+  // The check of some blocks builds their targets (and what they link), not the whole project: an error in a block
+  // the ticket has not reached yet fails no other block's check (ADR 0083). The project as a whole is built when no
+  // block is named, as in the ticket's last check.
+  std::vector<std::string> targets;
+  if (!own && !blocks.empty()) {
+    if (auto cm = core::read_file(root_ / "CMakeLists.txt")) targets = code::cmake_targets_of(*schema, *cm, blocks);
+  }
   runner::BuildOptions bo;
   bo.source = root_;
   bo.build_dir = build_dir;
   bo.doctest_include = doctest_include(root_);
   bo.timeout = std::chrono::seconds(cfg().build_timeout_s);
+  bo.targets = targets;
   for (const auto& a : core::split(cfg().cmake_args, ' ')) {
     if (!core::trim(a).empty()) bo.cmake_args.emplace_back(core::trim(a));
   }

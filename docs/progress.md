@@ -1286,3 +1286,15 @@
   comments that follow the section. `code::usual_commands` is public. Texts say "Project -> AI".
 - Checked headless on wavkit and a new Python project: the pages, the menu, a command typed and saved, cleared and
   removed, the usual commands filled in. Tests 703, all pass.
+
+## ADR 0083 — why the platformer could not get built (2026-12-18)
+
+- From the logs of Test_game (T-0004..T-0006): a worker's fix was judged by the whole project's build, which failed on
+  blocks the ticket had not reached; Antigravity's quota (429) was waited for 30 minutes and reported as "did not
+  answer"; the orchestrator read for all its 8 steps and ended with no decision.
+- The check of named blocks builds their targets only (`code::cmake_targets_of`, `runner::BuildOptions::targets`); a
+  session that ends on its client's quota fails its run's turns at once with the client's own text and what to do
+  (`RunLauncher::quota_reached`, `McpQueue::fail`); an agent's last step is said in its tool results; a C++ worker is
+  told that a header is included by its file name (the platformer's code guessed paths).
+- Checked on a copy of Test_game: `karkas test physics` builds physics alone and passes 8/8 (before: "build failed" on
+  level, entities, player, audio); level, entities, render and shared.types now show their own errors.

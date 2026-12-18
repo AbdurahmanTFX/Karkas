@@ -43,6 +43,10 @@ class McpQueue {
   void take(const std::string& id) const;
   // A taken turn whose server ended without answering goes back to waiting (the next session takes it).
   void release(const std::string& id) const;
+  // A turn no client will answer (the quota of the client that has to serve it ran out, ADR 0083): it waits no more,
+  // and the engine's call ends at once with `why`.
+  void fail(const std::string& id, const std::string& why) const;
+  [[nodiscard]] std::optional<std::string> failure(const std::string& id) const;
   // While the sessions that serve turns cannot start (the claude.ai usage limit, ADR 0029), a turn waits
   // without timing out: until a unix time, 0 = no pause.
   void pause_until(std::int64_t ts) const;

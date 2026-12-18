@@ -75,6 +75,10 @@ class RunLauncher {
   // Why a session failed, from what it wrote to stderr: its last line that is not empty, without terminal colours,
   // at most 200 characters ("" when it wrote nothing). OpenCode on a model that is gone: "Error: Model ... deprecated."
   [[nodiscard]] static std::string error_line(std::string_view text);
+  // The error of a session that ended on the limit of its client's subscription or API ("RESOURCE_EXHAUSTED (code
+  // 429): Individual quota reached ... Resets in 2h1m39s", "429 Too Many Requests", "rate limit"), from its error
+  // line: the client's own short text when it gives one, "" for any other failure (ADR 0083).
+  [[nodiscard]] static std::string quota_reached(std::string_view error_line);
   // The model of the tier above the one whose model is `model` ("" when it is the strongest or unknown).
   [[nodiscard]] std::string stronger_model(const std::string& model) const;
 

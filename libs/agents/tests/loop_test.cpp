@@ -186,3 +186,28 @@ TEST_CASE("loop: a stop request ends the run with outcome cancelled (ADR 0019)")
   CHECK(core::contains(j, "\"outcome\":\"cancelled\""));
   CHECK(metrics::active_runs(d.path()).empty());
 }
+
+TEST_CASE("loop: the last step is said, so the agent decides instead of reading on to the limit (ADR 0083)") {
+  // The orchestrator of the platformer (Test_game, T-0006) read cards and statuses for all its 8 steps and ended
+  // with no decision; the human had to press Continue.
+  test::TempDir d{"loop"};
+  auto cfg = test::test_config();
+  test::ScriptedModel m;
+  for (int i = 0; i < 10; ++i) m.tool("read_file", {{"path", "x"}});
+  agents::AgentRunner runner(d.path(), cfg, m.factory(), nullptr);
+  Host host;
+  auto s = spec();
+  s.max_steps = 3;
+  auto r = runner.run(s, host);
+  CHECK(r.outcome == "max_steps");
+  REQUIRE(m.calls.size() == 3);
+  auto said = [](const llm::Request& req) {
+    for (const auto& b : req.messages.back().content) {
+      if (b.type == llm::ContentBlock::Type::Text && core::contains(b.text, "last step")) return true;
+    }
+    return false;
+  };
+  CHECK_FALSE(said(m.calls[1].req));
+  CHECK(said(m.calls[2].req));
+  CHECK(m.calls[2].req.messages.back().content.front().type == llm::ContentBlock::Type::ToolResult);  // results first
+}

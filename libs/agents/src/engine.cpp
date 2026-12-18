@@ -428,7 +428,14 @@ struct Engine::Impl {
                         "tests/**/*.cpp of the block into one test program with doctest's main, so a new file runs at "
                         "the next test(); never write CMake files");
       vars.emplace_back("tester_test_hint", "doctest: #include <doctest/doctest.h>");
+      // The include path of the generated CMake (ADR 0083): the platformer's agents guessed paths no build finds.
+      vars.emplace_back("worker_code_hint",
+                        "C++: the build puts the api/ folder of this block and of every block it uses on the include "
+                        "path: include a header by its file name (#include \"types.hpp\"), never by a path "
+                        "(\"../../shared/types/api/types.hpp\", \"input/api/input.hpp\"). The fn lines of the card "
+                        "are declared in api/<name>.hpp and defined in impl/.\n");
     } else {
+      vars.emplace_back("worker_code_hint", "");
       const std::string lang_str = s->project.lang.value.empty() ? "the project's language" : s->project.lang.value;
       const std::string test_cmd = cfg.test_command.empty() ? "[test] command in karkas.toml" : cfg.test_command;
       const std::string hint = fmt::format("in {}, run via {}", lang_str, test_cmd);
