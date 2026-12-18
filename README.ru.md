@@ -24,7 +24,7 @@
 
 ![Демонстрация Karkas](docs/media/karkas-demo.gif)
 
-<p align="center"><i>Полное видео (1080p, 99 с): <a href="https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.1/karkas-demo.mp4">karkas-demo.mp4</a></i></p>
+<p align="center"><i>Полное видео (1080p, 99 с): <a href="https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.3.2/karkas-demo.mp4">karkas-demo.mp4</a></i></p>
 
 ## Зачем
 
@@ -100,9 +100,6 @@ inv     a single track with gain 1.0 passes through unchanged
 
 ## Скриншоты
 
-Видео и снимки показывают ветку `nightly`. В пакетах v0.2.1 ниже вид ещё прежний; чтобы получить новый уже
-сейчас, [соберите из исходников](#сборка-из-исходников).
-
 | | |
 |---|---|
 | ![Схема и инспектор](docs/media/02-schema.png) | ![Уровень группы](docs/media/03-level.png) |
@@ -122,25 +119,25 @@ inv     a single track with gain 1.0 passes through unchanged
 
 ## Скачать
 
-Альфа-версия **[v0.2.1](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.2.1)**:
+Альфа-версия **[v0.3.2](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.3.2)**:
 
 | Пакет | Linux x86-64 | Windows x86-64 |
 |---|---|---|
-| **Karkas** — приложение (окно и CLI, который оно запускает) | [karkas-gui-0.2.1-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.1/karkas-gui-0.2.1-linux-x86_64.tar.gz) | [karkas-gui-0.2.1-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.1/karkas-gui-0.2.1-windows-x86_64.zip) |
-| **karkas** — только командная строка | [karkas-cli-0.2.1-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.1/karkas-cli-0.2.1-linux-x86_64.tar.gz) | [karkas-cli-0.2.1-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.1/karkas-cli-0.2.1-windows-x86_64.zip) |
+| **Karkas** — приложение (окно и CLI, который оно запускает) | [karkas-gui-0.3.2-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.3.2/karkas-gui-0.3.2-linux-x86_64.tar.gz) | [karkas-gui-0.3.2-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.3.2/karkas-gui-0.3.2-windows-x86_64.zip) |
+| **karkas** — только командная строка | [karkas-cli-0.3.2-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.3.2/karkas-cli-0.3.2-linux-x86_64.tar.gz) | [karkas-cli-0.3.2-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.3.2/karkas-cli-0.3.2-windows-x86_64.zip) |
 
 **Linux** — glibc 2.38 и новее (Ubuntu 24.04, Fedora 39, Debian 13, Arch…), в системе нужны libcurl,
 SQLite 3 и OpenGL 3.3. Распакуйте и запустите `./bin/karkas-gui` или установите для себя с пунктом меню и иконкой:
 
 ```sh
-tar xf karkas-gui-0.2.1-linux-x86_64.tar.gz
-cd karkas-gui-0.2.1-linux-x86_64
+tar xf karkas-gui-0.3.2-linux-x86_64.tar.gz
+cd karkas-gui-0.3.2-linux-x86_64
 ./install.sh            # в ~/.local;  sudo PREFIX=/usr/local ./install.sh — для всех
 ```
 
 **Windows** 10/11 — распакуйте и запустите `karkas-gui.exe` (`karkas.exe` должен лежать рядом). Каждый `.exe` —
-один статический файл. Порт на Windows новый: он собран кросс-компилятором MinGW-w64 и проверен под wine,
-на настоящей Windows ещё не запускался — сообщения о проблемах приветствуются.
+один статический файл. Порт на Windows новый: он собран кросс-компилятором MinGW-w64. Более ранняя сборка запускалась на
+настоящей Windows 11, эта версия проверена только под wine — сообщения о проблемах приветствуются.
 
 Агенты работают с **любым ИИ** — по API (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
 `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, локальные Ollama / LM Studio / llama.cpp или любой
@@ -320,7 +317,7 @@ docs/           SPEC.txt (спецификация), adr/ (записи реше
 
 ## Состояние
 
-Версия 0.2.1 — это **альфа**: программа работает, но форматы и окно ещё меняются от версии к версии.
+Версия 0.3.2 — это **альфа**: программа работает, но форматы и окно ещё меняются от версии к версии.
 Основная платформа — Linux, порт на Windows новый. Спецификация и записи решений лежат в репозитории.
 
 ## Как это сделано

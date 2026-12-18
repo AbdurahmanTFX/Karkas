@@ -1385,3 +1385,13 @@
   came. The program now keeps the time between frames itself there (`apps/gui/pace.hpp`).
 - The idle window no longer draws 60 frames a second on Wayland.
 - A tile next to the main window fills its window, without a black band at its right and top (T-0008).
+
+## Release v0.3.2 (2026-12-19)
+
+- Version 0.3.2 without a pre-release label: ADR 0084 to 0089 since 0.3.1-beta.1. nightly merged into main; the one release on GitHub, marked as
+  the latest. The seven earlier releases were removed at the user's wish, their tags stay; a workflow of an older `karkas gen ci` needs
+  `karkas gen ci --force`.
+- Checked: 857 of 857 tests on Linux, `karkas check` 0 errors; under wine 823 of 839 (the 16 that fail need git, cmake or a compiler there, or the
+  100 ms budget of the index).
+- Packages for Linux (glibc 2.38+, libcurl, SQLite 3) and Windows built from this tree. The packaged window of Linux in a nested Hyprland: hidden, side
+  by side and with only a tile visible; the packaged window and CLI of Windows under wine. Not run on a real Windows.
