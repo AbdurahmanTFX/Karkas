@@ -8,8 +8,13 @@
 #include <regex>
 #include <set>
 
+#include "kk/code/analyzer.hpp"
+#include "kk/code/gen.hpp"
+#include "kk/core/lang.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
+#include "kk/core/tickets.hpp"
+#include "kk/index/index.hpp"
 
 namespace kk::agents {
 
@@ -327,6 +332,145 @@ std::vector<std::string> write_declarations(const core::Schema& schema, const st
     add_includes(lines, includes);
     if (!core::write_file(*header, join_lines(lines))) continue;
     out.push_back(fmt::format("{}: declared `{}` in api/{}", current, std::string(core::trim(decl)), header->filename().string()));
+  }
+  return out;
+}
+
+// --- the header of a block that has none (ADR 0085) ---------------------------------------------
+
+namespace {
+
+// The last part of a name ("shared_types::Vec2" -> "Vec2").
+std::string last_name(const std::string& name) {
+  auto at = name.rfind("::");
+  return at == std::string::npos ? name : name.substr(at + 2);
+}
+
+// A parameter of a card as C++: "dt_ms: int" -> "int dt_ms", "int" and "const unsigned char*" as they are.
+std::pair<std::string, std::string> card_param(const std::string& p) {
+  static const std::regex named(R"(^\s*([A-Za-z_]\w*)\s*:(?!:)\s*(.+)$)");
+  std::smatch m;
+  if (std::regex_match(p, m, named)) return {cxx_type(m[2].str()), m[1].str()};
+  return {cxx_type(p), std::string()};
+}
+
+struct TypeHome {
+  std::string header;  // how it is included
+  std::string scope;   // its namespace
+};
+
+}  // namespace
+
+kk::Result<ApiFromCard> write_missing_api(const core::Schema& schema, const std::vector<std::string>& scope) {
+  ApiFromCard out;
+  if (!core::project_has_cpp(schema.project) || code::has_own_cmake(schema.root)) return out;
+  const auto& dirs = schema.project.dirs;
+  const auto files = index::collect_code_files(schema);
+  code::CppAnalyzer analyzer;
+  auto symbols_of = [&](const std::string& block, const std::string& role) {
+    std::vector<std::pair<std::string, index::SymbolFact>> found;  // (file, symbol)
+    for (const auto& f : files) {
+      if (f.block != block || f.role != role || f.skeleton) continue;
+      auto text = core::read_file(schema.root / f.path);
+      if (!text) continue;
+      for (auto& s : analyzer.analyze(f, *text).symbols) found.emplace_back(f.path, std::move(s));
+    }
+    return found;
+  };
+  const auto links = schema.links();
+  for (const auto& b : schema.blocks) {
+    if ((b.kind != core::BlockKind::Leaf && b.kind != core::BlockKind::Shared) || b.external()) continue;
+    if (std::none_of(b.ports.begin(), b.ports.end(), [](const core::Port& p) { return p.dir == core::PortDir::Fn; })) continue;
+    if (!core::in_scope(scope, b.id)) continue;
+    auto has = [&](const std::string& role) {
+      return std::any_of(files.begin(), files.end(), [&](const index::CodeFile& f) { return f.block == b.id && f.role == role && !f.skeleton; });
+    };
+    const bool cpp = std::any_of(files.begin(), files.end(), [&](const index::CodeFile& f) {
+      const auto* lang = core::language_of(f.path);
+      return f.block == b.id && f.role == "impl" && lang != nullptr && lang->id == "cpp";
+    });
+    if (has("api") || !has("impl") || !cpp) continue;  // it has one, or no code yet: its architect or worker writes api/
+
+    const auto own = symbols_of(b.id, "impl");
+    std::map<std::string, TypeHome> types;
+    for (const auto& n : code::allowed_api_blocks(schema, b.id, links)) {
+      for (const auto& [file, s] : symbols_of(n, "api")) {
+        if (s.kind != "class" && s.kind != "struct" && s.kind != "enum" && s.kind != "alias") continue;
+        const auto dir = core::rel_str(schema.root, schema.block_dir(n) / dirs.api);
+        types.emplace(s.name, TypeHome{file.substr(std::min(file.size(), dir.size() + 1)), s.scope});
+      }
+    }
+    std::string ns;
+    std::string why;
+    std::set<std::string> std_includes, includes, usings;
+    std::vector<std::string> decls;
+    auto need = [&](const std::string& type) {
+      for (const auto& id : identifiers(type)) {
+        if (builtin(id)) continue;
+        if (auto h = std_header(id); !h.empty()) {
+          std_includes.insert(h);
+          continue;
+        }
+        auto home = types.find(last_name(id));
+        if (home == types.end()) {
+          if (why.empty()) why = fmt::format("no block it uses declares the type {}", id);
+          continue;
+        }
+        includes.insert(home->second.header);
+        if (id == last_name(id) && !home->second.scope.empty()) usings.insert(home->second.scope + "::" + id);
+      }
+    };
+    for (const auto& p : b.ports) {
+      if (p.dir != core::PortDir::Fn || !why.empty()) continue;
+      // The definition in the code says the exact types and the namespace; without one the card does.
+      const index::SymbolFact* def = nullptr;
+      for (const auto& [file, s] : own) {
+        if (s.name != p.name || s.params != static_cast<int>(p.params.size())) continue;
+        if (s.kind == "method") {
+          why = fmt::format("{} is a member of {}, whose shape the card does not say", p.name, s.scope);
+        } else if (s.kind == "function" && !s.scope.ends_with("::") && !core::contains(s.scope, "::::")) {
+          def = &s;
+        }
+      }
+      if (!why.empty()) break;
+      std::string ret = p.ret.empty() ? "void" : cxx_type(p.ret);
+      std::vector<std::pair<std::string, std::string>> params;
+      for (const auto& q : p.params) params.push_back(card_param(q));
+      if (def != nullptr) {
+        auto sig = code::decode_signature(def->signature);
+        ret = sig.ret;
+        params = sig.params;
+        if (ns.empty()) ns = def->scope;
+      }
+      need(ret);
+      std::vector<std::string> args;
+      for (const auto& [type, name] : params) {
+        need(type);
+        if (type.find('[') != std::string::npos) why = fmt::format("the type {} of {} is no C++ type", type, p.name);
+        args.push_back(name.empty() ? type : type + " " + name);
+      }
+      if (ret.find('[') != std::string::npos) why = fmt::format("the type {} of {} is no C++ type", ret, p.name);
+      decls.push_back(fmt::format("{} {}({});", ret, p.name, core::join(args, ", ")));
+    }
+    if (!why.empty()) {
+      out.left.push_back(fmt::format("{}: {}", b.id, why));
+      continue;
+    }
+    if (ns.empty()) ns = core::target_name(b.id);
+    std::string text = fmt::format("#pragma once\n// The contract of {}, written by Karkas from the fn lines of its card (it had no header).\n", b.id);
+    for (const auto& h : std_includes) text += fmt::format("#include <{}>\n", h);
+    if (!std_includes.empty() && !includes.empty()) text += "\n";
+    for (const auto& h : includes) text += fmt::format("#include \"{}\"\n", h);
+    text += fmt::format("\nnamespace {} {{\n\n", ns);
+    for (const auto& u : usings) {
+      if (!u.starts_with(ns + "::")) text += fmt::format("using {};\n", u);
+    }
+    if (!usings.empty()) text += "\n";
+    for (const auto& line : decls) text += line + "\n";
+    text += fmt::format("\n}}  // namespace {}\n", ns);
+    const auto path = schema.block_dir(b.id) / dirs.api / (core::last_segment(b.id) + ".hpp");
+    if (auto w = core::write_file(path, text); !w) return std::unexpected(w.error());
+    out.written.push_back(core::rel_str(schema.root, path));
   }
   return out;
 }

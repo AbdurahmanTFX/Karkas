@@ -1,0 +1,147 @@
+#include <doctest/doctest.h>
+
+#include <algorithm>
+
+#include "kk/agents/repair.hpp"
+#include "kk/core/schema.hpp"
+#include "kk/core/text.hpp"
+#include "kk/test/support.hpp"
+
+using namespace kk;
+
+namespace {
+
+// The platformer in small: level and physics use shared.types, player uses physics and level, app wires them.
+core::Schema platformer(const test::TempDir& d) {
+  test::write(d / "project.ksl", "@project game\nlang cpp\nbuild cmake-ninja\nstd c++20\ntest doctest\n");
+  auto card = [&](const std::string& id, const std::string& text) {
+    test::write(d / ("blocks/" + core::replace_all(id, ".", "/") + "/block.ksl"), "@block " + id + "\npurpose p\n" + text);
+  };
+  card("shared", "kind group\n");
+  card("shared.types", "kind shared\nthread any\nout vec Vec\n");
+  card("level", "kind leaf\nthread main\nout map Map\nfn load() -> int\nuse shared.types\n");
+  card("physics", "kind leaf\nthread main\nfn move() -> int\nuse shared.types\n");
+  card("player", "kind leaf\nthread main\nin map Map from=level:map link=data\nfn update() -> int\ncall physics:move\nuse shared.types\n");
+  card("audio", "kind leaf\nthread main\nfn play() -> void\n");
+  card("app", "kind entry\nthread main\ncall player:update\n");
+  auto s = core::load_schema(d.path());
+  REQUIRE_MESSAGE(s, (s ? "" : s.error().str()));
+  return *s;
+}
+
+agents::TestRun broken(std::vector<std::string> blocks) {
+  agents::TestRun r;
+  r.build_ok = blocks.empty();
+  r.ok = blocks.empty();
+  r.broken = std::move(blocks);
+  return r;
+}
+
+runner::BlockTests tests(const std::string& block, std::vector<std::string> failures) {
+  runner::BlockTests t;
+  t.block = block;
+  t.failures = std::move(failures);
+  return t;
+}
+
+using Names = std::vector<std::string>;
+
+}  // namespace
+
+TEST_CASE("repair: a block that was broken before, or uses one that was, is no regression (ADR 0085)") {
+  test::TempDir d{"regress"};
+  const auto s = platformer(d);
+  const auto before = agents::baseline_of(broken({"level", "shared.types"}));
+  CHECK(before.known);
+  // types is fixed: level is still broken, and player, which used the broken types, shows its own errors only now.
+  CHECK(agents::regressions(s, before, broken({"level", "player"})).empty());
+  // audio uses neither: it was whole.
+  const auto r = agents::regressions(s, before, broken({"level", "audio"}));
+  REQUIRE(r.size() == 1);
+  CHECK(r[0] == "audio does not build any more");
+  // Nothing known before: nothing to compare with.
+  CHECK(agents::regressions(s, agents::Baseline{}, broken({"audio"})).empty());
+}
+
+TEST_CASE("repair: a test case that failed before is no regression, wherever its line moved, a new one is") {
+  test::TempDir d{"regress_tests"};
+  const auto s = platformer(d);
+  agents::TestRun was;
+  was.build_ok = true;
+  was.blocks = {tests("audio", {"unit: plays a cue (blocks/audio/tests/unit/a.cpp:10)"})};
+  const auto before = agents::baseline_of(was);
+  agents::TestRun now = was;
+  now.blocks = {tests("audio", {"unit: plays a cue (blocks/audio/tests/unit/a.cpp:14)"})};
+  CHECK(agents::regressions(s, before, now).empty());
+  now.blocks.push_back(tests("physics", {"contract: stops at a wall (blocks/physics/tests/contract/p.cpp:3)"}));
+  const auto r = agents::regressions(s, before, now);
+  REQUIRE(r.size() == 1);
+  CHECK(r[0] == "physics: contract: stops at a wall (blocks/physics/tests/contract/p.cpp:3) fails");
+}
+
+TEST_CASE("repair: a build that fails without naming a block is a regression only when it was whole before") {
+  test::TempDir d{"regress_cmake"};
+  const auto s = platformer(d);
+  agents::TestRun now;
+  now.build_summary = "CMake Error at cmake/user.cmake:3 (find_package): Could not find raylib";
+  const auto r = agents::regressions(s, agents::baseline_of(broken({})), now);
+  REQUIRE(r.size() == 1);
+  CHECK(core::contains(r[0], "Could not find raylib"));
+  CHECK(agents::regressions(s, agents::baseline_of(now), now).empty());
+}
+
+TEST_CASE("repair: a plan's blocks go after the blocks they use, the rest keeps its order (ADR 0085)") {
+  test::TempDir d{"order"};
+  const auto s = platformer(d);
+  CHECK(agents::dependency_order(s, {"player", "audio", "physics", "shared.types"}) == Names{"audio", "shared.types", "physics", "player"});
+  CHECK(agents::dependency_order(s, {"audio", "level"}) == Names{"audio", "level"});
+  CHECK(agents::dependency_order(s, {"app", "player"}) == Names{"player", "app"});
+  CHECK(agents::dependency_order(s, {"player"}) == Names{"player"});
+  CHECK(agents::dependency_order(s, {}).empty());
+}
+
+TEST_CASE("repair: blocks that use each other are sent once each, in the given order") {
+  test::TempDir d{"cycle"};
+  test::write(d / "project.ksl", "@project ring\nlang cpp\n");
+  test::write(d / "blocks/a/block.ksl", "@block a\npurpose p\nkind leaf\nthread main\nfn f() -> int\ncall b:g\n");
+  test::write(d / "blocks/b/block.ksl", "@block b\npurpose p\nkind leaf\nthread main\nfn g() -> int\ncall a:f\n");
+  auto s = core::load_schema(d.path());
+  REQUIRE(s);
+  CHECK(agents::dependency_order(*s, {"b", "a"}) == Names{"b", "a"});
+  CHECK(agents::dependency_order(*s, {"a", "b"}) == Names{"a", "b"});
+}
+
+TEST_CASE("repair: the errors of a build stand under their blocks, the linker's at the end, a noisy block leaves room") {
+  test::TempDir d{"errors"};
+  const auto s = platformer(d);
+  auto run = broken({"level", "player"});
+  for (int i = 0; i < 50; ++i) run.errors.push_back("blocks/player/impl/player.cpp:" + std::to_string(i) + ":1: error: e");
+  run.errors.push_back("blocks/level/impl/level.cpp:3:10: fatal error: level.hpp: No such file or directory");
+  run.errors.push_back("app.cpp:(.text+0x9): undefined reference to `window::launch()'");
+  const auto text = agents::errors_by_block(s, run, 20);
+  const auto level = text.find("== level"), player = text.find("== player"), other = text.find("== no block's file");
+  REQUIRE(level != std::string::npos);
+  REQUIRE(player != std::string::npos);
+  REQUIRE(other != std::string::npos);
+  CHECK(level < player);  // player uses level
+  CHECK(player < other);
+  CHECK(core::contains(text, "level.hpp: No such file"));
+  CHECK(core::contains(text, "undefined reference to `window::launch()'"));
+  CHECK(core::contains(text, "more"));
+  const auto lines = core::split(text, '\n');
+  CHECK(lines.size() <= 26);
+}
+
+TEST_CASE("repair: the tickets of the platformer ask for the build and nothing else (ADR 0085)") {
+  using agents::BuildAsk;
+  for (const char* t : {"собери проект, подготовь сборку", "собери проект и билд", "cборка не удается, исправь", "исправь ошибки до полной сборки",
+                        "Собери игру и запусти!", "fix the errors until it builds", "Build the project", "the build fails, please fix it"}) {
+    CHECK_MESSAGE(agents::build_ask(t) == BuildAsk::Only, t);
+  }
+  for (const char* t : {"собери проект и добавь врагов", "make the build faster", "добавь меню и почини сборку"}) {
+    CHECK_MESSAGE(agents::build_ask(t) == BuildAsk::Also, t);
+  }
+  for (const char* t : {"сделай запуск окна", "player jumps too high", "исправь ошибку в прыжке", "", "fix all errors"}) {
+    CHECK_MESSAGE(agents::build_ask(t) == BuildAsk::No, t);
+  }
+}

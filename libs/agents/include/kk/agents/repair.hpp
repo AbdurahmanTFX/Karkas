@@ -1,0 +1,45 @@
+#pragma once
+// What the program knows about a project around a ticket, without a model (docs/adr/0085): what was broken before
+// the work, what the work broke, in which order the blocks of a plan are sent, whose errors a failed build shows,
+// and whether a ticket asks for the build.
+#include <cstddef>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "kk/agents/testing.hpp"
+#include "kk/core/schema.hpp"
+
+namespace kk::agents {
+
+// The project before the first agent of a ticket.
+struct Baseline {
+  bool known = false;  // false: nothing to compare with
+  bool build_ok = true;
+  bool ok = true;
+  std::set<std::string> broken;   // blocks that did not build
+  std::set<std::string> failing;  // "<block>: <kind>: <test case>" that failed
+};
+Baseline baseline_of(const TestRun& run);
+
+// The blocks `block` needs to build, transitively and without itself; a group needs the blocks inside it.
+std::set<std::string> uses_of(const core::Schema& schema, const std::string& block);
+
+// What `now` breaks that was whole before, one line each; empty = no regression. A block that did not build before, or
+// that uses one that did not, was never seen whole: its errors and failing tests are no regression.
+std::vector<std::string> regressions(const core::Schema& schema, const Baseline& before, const TestRun& now);
+
+// The same blocks, each after the blocks it uses; the given order stays where the links say nothing and inside a cycle.
+std::vector<std::string> dependency_order(const core::Schema& schema, std::vector<std::string> blocks);
+
+// The errors of a failed build under the block whose file they name, the blocks in dependency order, then the errors
+// that name no file of a block (the linker's). At most `max_lines` lines, shared fairly between the blocks.
+std::string errors_by_block(const core::Schema& schema, const TestRun& run, std::size_t max_lines = 80);
+
+// The words of a ticket ask for the build: Only = for nothing else ("собери проект", "fix the errors until it builds"),
+// Also = among other things, No = not at all.
+enum class BuildAsk { No, Also, Only };
+BuildAsk build_ask(std::string_view text);
+
+}  // namespace kk::agents
