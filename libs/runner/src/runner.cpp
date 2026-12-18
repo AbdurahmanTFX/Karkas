@@ -332,10 +332,15 @@ std::vector<BlockTests> parse_ctest_output(std::string_view out, const fs::path&
   std::map<int, std::vector<std::string>> lines;
   std::map<int, bool> passed;
   static const std::regex start_re(R"(^\s*Start\s+(\d+):\s+(\S+))");
-  static const std::regex line_re(R"(^(\d+): (.*)$)");
   static const std::regex result_re(R"(Test\s+#(\d+):\s+(\S+)\s+\.*\s*(\*{0,3})(Passed|Failed|Not Run|Timeout|Exception|\S+))");
   static const std::regex summary_re(R"(\[doctest\] test cases:\s*(\d+)\s*\|\s*(\d+) passed\s*\|\s*(\d+) failed)");
   for (const auto& l : core::split(out, '\n', false)) {
+    // What the tests print first, without a regular expression: a check that fails in a loop fills megabytes.
+    const auto digits = std::min(l.find_first_not_of("0123456789"), l.size());
+    if (digits > 0 && digits < 9 && l.compare(digits, 2, ": ") == 0) {
+      lines[std::stoi(l.substr(0, digits))].push_back(l.substr(digits + 2));
+      continue;
+    }
     std::smatch m;
     if (std::regex_search(l, m, start_re)) {
       names[std::stoi(m[1])] = m[2];
@@ -343,8 +348,6 @@ std::vector<BlockTests> parse_ctest_output(std::string_view out, const fs::path&
       int n = std::stoi(m[1]);
       names.emplace(n, m[2]);
       passed[n] = m[4] == "Passed";
-    } else if (std::regex_match(l, m, line_re)) {
-      lines[std::stoi(m[1])].push_back(m[2]);
     }
   }
   std::map<std::string, BlockTests> blocks;
@@ -361,7 +364,7 @@ std::vector<BlockTests> parse_ctest_output(std::string_view out, const fs::path&
     std::string pending_loc;
     for (const auto& l : lines[n]) {
       std::smatch m;
-      if (std::regex_search(l, m, summary_re)) {
+      if (l.starts_with("[doctest]") && std::regex_search(l, m, summary_re)) {
         int total = std::stoi(m[1]);
         int pass = std::stoi(m[2]);
         c->total += total;

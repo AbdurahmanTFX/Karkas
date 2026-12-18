@@ -228,3 +228,18 @@ TEST_CASE("runner: a failed build names what did not build and every error, not 
   CHECK(errors.size() == 63);
   CHECK(errors.front() == "blocks/level/impl/level.cpp:1:10: fatal error: level.hpp: No such file or directory");
 }
+
+TEST_CASE("ctest: a test that prints a failure for every step of a long loop is read in seconds (ADR 0085)") {
+  std::string out = "    Start 1: game/unit\n1: TEST CASE:  jumps\n";
+  for (int i = 0; i < 100000; ++i) {
+    out += "1: /p/blocks/game/tests/unit/a.cpp:" + std::to_string(i % 3) + ": ERROR: CHECK( a == b ) is NOT correct!\n1:   values: CHECK( 1 == 2 )\n1: \n";
+  }
+  out += "1: [doctest] test cases:      1 |     0 passed |      1 failed | 0 skipped\n1/1 Test #1: game/unit ......***Failed    0.31 sec\n";
+  const auto t0 = std::chrono::steady_clock::now();
+  const auto blocks = kk::runner::parse_ctest_output(out, "/p");
+  CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(8));
+  REQUIRE(blocks.size() == 1);
+  CHECK(blocks[0].unit.total == 1);
+  CHECK(blocks[0].failures == std::vector<std::string>{"unit: jumps (blocks/game/tests/unit/a.cpp:0)", "unit: jumps (blocks/game/tests/unit/a.cpp:1)",
+                                                       "unit: jumps (blocks/game/tests/unit/a.cpp:2)"});
+}

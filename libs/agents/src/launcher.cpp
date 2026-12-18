@@ -427,7 +427,8 @@ void RunLauncher::watch() {
         // A run meant for a client that does not start here is left to it (ADR 0056, 0076), and that is said once.
         const auto client = client_for(t);
         if (const auto until = client.empty() ? 0 : queue_.paused_until(pause_of(client)); until > now) {
-          const std::string back = fmt::format("{} has no quota until {}", client == "custom" ? "The client" : llm::mcp_client_name(client), clock(until));
+          const std::string back = fmt::format("{} has no quota until {} (it is back earlier: delete .karkas/mcp/paused/{})",
+                                               client == "custom" ? "The client" : llm::mcp_client_name(client), clock(until), client == "custom" ? "any" : client);
           if (until - now > quota_wait_max_s) {
             queue_.fail(t.id, back + ". Give the agents another AI (karkas-gui: Project -> Who works where) and continue, or continue then");
           } else if (told_.insert(t.run).second) {

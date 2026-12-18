@@ -1098,6 +1098,7 @@ exit 3
   CHECK(test::read(p / "starts") == "1\n");
   ticket = test::read(p / ".karkas/tickets/T-0001.ksl");
   CHECK_MESSAGE(core::contains(ticket, "has no quota until"), ticket);
+  CHECK_MESSAGE(core::contains(ticket, ".karkas/mcp/paused/claude"), ticket);  // the way out when it is back earlier
 }
 #endif
 
