@@ -12,5 +12,7 @@ fn      load_config(path) -> Result<Config>
 fn      request_cancel() -> void
 fn      flat_blocks(Project) -> bool
 fn      page_refs(html) -> PageRef[]
+fn      load_now(root) -> Result<NowNotes>
+fn      note_now(root, NowNotes) -> Result<void>
 inv     rewriting an unchanged canonical card gives the same bytes
 inv     every KSL error carries file, line, column
