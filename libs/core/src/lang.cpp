@@ -129,7 +129,9 @@ bool project_has_cpp(const Project& p) {
 
 bool is_page_project(const Project& p) {
   const auto words = split_ws(to_lower(p.lang.value));
-  return std::find(words.begin(), words.end(), "html") != words.end();
+  if (std::find(words.begin(), words.end(), "html") == words.end()) return false;
+  const auto langs = project_languages(p);
+  return std::all_of(langs.begin(), langs.end(), [](const Language* l) { return l->id == "javascript"; });
 }
 
 bool flat_blocks(const Project& p) {

@@ -99,6 +99,31 @@ if __name__ == "__main__":
   CHECK_FALSE(has_ref(f, "call", "if"));
 }
 
+TEST_CASE("lexical: JSDoc typedefs are the types of a script (ADR 0086)") {
+  auto js = facts("javascript", R"(/**
+ * @typedef {Object} Picture a pig
+ * @property {string} id
+ */
+/** @typedef {{id: string, parts: {n: number}}} Breed */
+/**
+ * @typedef {{
+ *   id: string
+ * }}
+ * Fact
+ */
+/** @callback Done */
+const text = "@typedef {Object} Never";
+/** @typedef */
+)");
+  for (const char* n : {"Picture", "Breed", "Fact", "Done"}) {
+    REQUIRE_MESSAGE(sym(js, n) != nullptr, n);
+    CHECK(sym(js, n)->kind == "alias");
+    CHECK(sym(js, n)->exported);
+  }
+  CHECK(sym(js, "Picture")->line == 2);
+  CHECK(sym(js, "Never") == nullptr);
+}
+
 TEST_CASE("lexical: JavaScript and TypeScript exports") {
   auto js = facts("javascript", R"(const fs = require('fs');
 import { ring } from './ring.js';

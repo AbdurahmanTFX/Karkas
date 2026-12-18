@@ -103,7 +103,9 @@ std::vector<PageRef> page_refs(std::string_view html) {
 }
 
 bool is_style_block(const Project& project, const Block& b, const std::filesystem::path& root) {
-  if (!is_page_project(project) || b.external() || (b.kind != BlockKind::Leaf && b.kind != BlockKind::Shared)) return false;
+  const auto words = split_ws(to_lower(project.lang.value));
+  const bool web = std::any_of(words.begin(), words.end(), [](const std::string& w) { return w == "html" || w == "css"; });
+  if (!web || b.external() || (b.kind != BlockKind::Leaf && b.kind != BlockKind::Shared)) return false;
   if (std::any_of(b.ports.begin(), b.ports.end(), [](const Port& p) { return p.dir == PortDir::Fn; })) return false;
   std::string card = b.purpose.value;
   for (const auto* list : {&b.invs, &b.notes}) {

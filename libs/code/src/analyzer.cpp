@@ -694,6 +694,14 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
       return s->name == name && (s->kind == "class" || s->kind == "struct" || s->kind == "enum" || s->kind == "alias");
     });
   };
+  auto untyped = [&](const std::string& blk) {
+    static const std::set<std::string> kUntyped = {"javascript", "python", "ruby", "lua", "perl", "php", "bash", "r", "julia", "elixir", "erlang", "clojure"};
+    auto it = std::find_if(facts.files.begin(), facts.files.end(), [&](const index::CodeFile& f) {
+      return f.block == blk && f.role != "test" && core::language_of(f.path) != nullptr;
+    });
+    const auto* lang = it == facts.files.end() ? nullptr : core::language_of(it->path);
+    return lang != nullptr && kUntyped.contains(lang->id);
+  };
   for (const auto& b : schema.blocks) {
     if (!b.has_code()) continue;
     // D05: api changed after freeze.
@@ -703,6 +711,26 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
       if (fz != facts.state->frozen_api.end() && cur != facts.api_hash.end() && fz->second != cur->second) {
         issue("D05", 'E', b.id, "api/ changed after it was frozen: contract change, needs approval", b.dir + "/" + dirs.api, 0);
       }
+    }
+    // A classic script shows nothing a module would export: its block is asked only whether a function of the card is
+    // named in its code at all (docs/adr/0086).
+    const auto shown = exported.find(b.id);
+    const bool exports_code = shown != exported.end() &&
+                              std::any_of(shown->second.begin(), shown->second.end(), [](const index::SymbolFact* s) { return s->kind != "alias"; });
+    if (!exports_code && core::is_page_project(schema.project) && untyped(b.id)) {
+      std::set<std::string> names;
+      bool written = false;
+      for (const auto& f : facts.files) {
+        if (f.block != b.id || f.role == "test" || f.role == "mock") continue;
+        written = written || !f.skeleton;
+        for (const auto& n : identifiers_outside_comments(core::read_file(schema.root / f.path).value_or(""))) names.insert(core::to_ident(n));
+      }
+      for (const auto& p : b.ports) {
+        if (p.dir == core::PortDir::Fn && written && !names.contains(p.name)) {
+          issue("D04", 'E', b.id, fmt::format("fn {} of the card is nowhere in the files of the block", p.signature()), b.file, p.line);
+        }
+      }
+      continue;
     }
     if (!has_api(b.id)) continue;  // api not written yet (design)
     // D03: port types.
@@ -717,7 +745,8 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
       for (const auto& id : type_identifiers(type)) {
         bool found = std::any_of(src.begin(), src.end(), [&](const std::string& s) { return declares_type(s, id); });
         if (!found) {
-          issue("D03", 'E', b.id, fmt::format("type '{}' of {} not found in api/ of {}", id, what, core::join(src, ", ")),
+          // A language without declared types knows the types of a card only from comments: a hint, no error.
+          issue("D03", untyped(b.id) ? 'W' : 'E', b.id, fmt::format("type '{}' of {} not found in api/ of {}", id, what, core::join(src, ", ")),
                 b.file, line);
         }
       }
@@ -771,9 +800,12 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
   }
   for (const auto& b : schema.blocks) {
     if (b.kind != core::BlockKind::Leaf || b.external()) continue;  // imported code has its own tests (or none)
-    bool contract = std::any_of(facts.files.begin(), facts.files.end(),
-                                [&](const index::CodeFile& f) { return f.block == b.id && is_contract_test(f.path); });
-    if (!contract) issue("D08", 'W', b.id, "leaf has no contract tests (tests/contract/)", b.dir, 0);
+    // Outside C/C++ the worker writes the tests with the code, in tests/unit/ (docs/adr/0086).
+    const bool flat = core::flat_blocks(schema.project);
+    bool tested = std::any_of(facts.files.begin(), facts.files.end(), [&](const index::CodeFile& f) {
+      return f.block == b.id && (flat ? f.role == "test" : is_contract_test(f.path));
+    });
+    if (!tested) issue("D08", 'W', b.id, flat ? "leaf has no tests (tests/unit/)" : "leaf has no contract tests (tests/contract/)", b.dir, 0);
   }
 
   // D11: a page that loads a file nobody wrote, or a module as a classic script (docs/adr/0086): the browser shows an

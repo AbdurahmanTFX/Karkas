@@ -87,4 +87,6 @@ TEST_CASE("lang: where the files of a block lie (ADR 0086)") {
   CHECK(is_page_project(project("javascript html css")));
   CHECK_FALSE(is_page_project(project("javascript")));
   CHECK_FALSE(is_page_project(project("javascript css")));  // a stylesheet alone is no page
+  CHECK_FALSE(is_page_project(project("python html css")));  // the pages of a server
+  CHECK_FALSE(is_page_project(project("typescript html")));  // a build step makes the scripts
 }

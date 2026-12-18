@@ -49,8 +49,13 @@ kk::Result<GenResult> write_cmake(const core::Schema& schema);
 kk::Result<GenResult> write_mocks(const core::Schema& schema, std::string_view block);
 // blocks/shared/probe/api/karkas_probe.hpp (and its card when the block is missing).
 kk::Result<GenResult> write_probe(const core::Schema& schema);
-// Empty impl/ and tests/ of new leaves (and main/compose of the entry).
+// Empty impl/ and tests/ of new leaves (and main/compose of the entry). Outside C/C++ (core::flat_blocks) one starter file
+// per block right in its folder; of a web page (core::is_page_project) classic scripts, the stylesheet and the page of the
+// entry block that loads them (docs/adr/0086).
 kk::Result<GenResult> write_skel(const core::Schema& schema, std::string_view block);
+// The global a classic script of a block defines: its id ("ui.gallery" -> ui_gallery), with "_block" after a name the
+// browser keeps for itself (history, name, top).
+std::string script_global(std::string_view block);
 
 // Text of a template from templates/target (embedded), with {{vars}} applied.
 // .github/workflows/karkas.yml (docs/adr/0070): karkas check on pull requests (against the base, as a comment)

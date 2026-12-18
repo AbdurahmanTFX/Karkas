@@ -1,11 +1,13 @@
 #include "kk/code/gen.hpp"
 
 #include "kk/core/lang.hpp"
+#include "kk/core/page.hpp"
 
 #include <fmt/format.h>
 
 #include <algorithm>
 #include <cctype>
+#include <functional>
 #include <map>
 #include <regex>
 #include <set>
@@ -560,62 +562,220 @@ kk::Result<GenResult> write_probe(const core::Schema& s) {
 
 // --- skeletons --------------------------------------------------------------------------------
 
-kk::Result<GenResult> write_skel(const core::Schema& s, std::string_view block) {
-  GenResult g;
-  if (!generates_cpp(s)) {
-    // Non-C++ greenfield blocks (MLANG-04): generate one idiomatic starter file per block directly in
-    // blocks/<id>/ with stub exports for its fn ports (no api/*.hpp or impl/*.cpp).
-    const auto langs = core::project_languages(s.project);
-    if (langs.empty()) return g;
-    const auto* lang = langs.front();
-    std::string ext;
-    for (const auto& e : lang->exts) {
-      if (std::find(lang->interface_exts.begin(), lang->interface_exts.end(), e) == lang->interface_exts.end()) {
-        ext = e;
-        break;
-      }
+std::string script_global(std::string_view block) {
+  // Names `var x = {}` cannot set in a window: read-only, or turned into a string.
+  static const std::set<std::string, std::less<>> kTaken = {"window", "document", "location", "top", "history", "navigator", "closed", "frames", "name",
+                                                            "status", "self", "parent", "length", "origin", "screen", "event", "crypto", "caches",
+                                                            "localStorage", "sessionStorage", "module", "exports", "require"};
+  auto name = core::target_name(block);
+  return kTaken.contains(name) ? name + "_block" : name;
+}
+
+namespace {
+
+// A parameter of a card ("items", "x: int", "Frame[]") as a name of the code and, when the card tells it, its type.
+struct ParamName {
+  std::string name, type;
+};
+std::vector<ParamName> param_names(const core::Block& b, const core::Port& fn) {
+  std::vector<ParamName> out;
+  for (const auto& p : fn.params) {
+    ParamName n;
+    const auto colon = p.find(':');
+    n.name = std::string(core::trim(std::string_view(p).substr(0, colon)));
+    if (colon != std::string::npos) n.type = std::string(core::trim(std::string_view(p).substr(colon + 1)));
+    static const std::regex kName("[a-z_$][A-Za-z0-9_$]*");
+    if (!std::regex_match(n.name, kName)) {  // a type without a name
+      if (n.type.empty()) n.type = n.name;
+      n.name = core::to_ident(n.name);
+      if (!core::is_ident(n.name)) n.name = "arg";
     }
-    if (ext.empty()) return g;
-    const std::string cmt = lang->line_comments.empty() ? "//" : lang->line_comments.front();
-    for (const auto& b : s.blocks) {
-      if (!b.has_code() || b.external()) continue;
-      if (!block.empty() && block != "all" && !core::Schema::is_under(block, b.id)) continue;
-      auto root = s.root / b.dir;
-      std::error_code ec;
-      bool has_any = false;
-      for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
-           !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        if (it->is_regular_file(ec) && core::is_code_file(it->path())) {
-          has_any = true;
-          break;
-        }
-      }
-      if (has_any) continue;
-      std::string stem = b.kind == core::BlockKind::Entry ? (lang->id == "javascript" || lang->id == "typescript" ? "index" : "main")
-                                                          : core::last_segment(b.id);
-      std::string body = fmt::format("{} karkas:skeleton\n{} block: {}\n", cmt, cmt, b.id);
-      if (b.purpose.set) body += fmt::format("{} {}\n", cmt, b.purpose.value);
-      body += "\n";
-      for (const auto& p : b.ports) {
-        if (p.dir != core::PortDir::Fn) continue;
-        if (lang->id == "python") {
-          body += fmt::format("def {}():\n    raise NotImplementedError\n\n", p.name);
-        } else if (lang->id == "javascript" || lang->id == "typescript") {
-          body += fmt::format("export function {}() {{\n  throw new Error('not implemented');\n}}\n\n", p.name);
-        } else if (lang->id == "rust") {
-          body += fmt::format("pub fn {}() {{\n    todo!();\n}}\n\n", p.name);
-        } else if (lang->id == "go") {
-          std::string nm = p.name;
-          if (!nm.empty()) nm[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(nm[0])));
-          body += fmt::format("func {}() {{\n\tpanic(\"not implemented\")\n}}\n\n", nm);
-        }
-      }
-      auto path = root / (stem + ext);
-      if (auto r = core::write_file(path, body); !r) return std::unexpected(r.error());
-      g.written.push_back(core::rel_str(s.root, path));
+    if (n.type.empty()) {  // the port of the same name says what it is
+      if (const auto* in = b.port(n.name); in != nullptr && in->dir == core::PortDir::In) n.type = in->type;
     }
-    return g;
+    const auto same = std::count_if(out.begin(), out.end(), [&](const ParamName& o) { return o.name == n.name || o.name.starts_with(n.name + "_"); });
+    if (same > 0) n.name += "_" + std::to_string(same + 1);
+    out.push_back(std::move(n));
   }
+  return out;
+}
+
+std::string param_list(const std::vector<ParamName>& params) {
+  std::vector<std::string> names;
+  for (const auto& p : params) names.push_back(p.name);
+  return core::join(names, ", ");
+}
+
+// The files of a block of a web page: "css", "js" ... in its folder, without its tests.
+std::vector<fs::path> own_files_of(const core::Schema& s, const core::Block& b) {
+  std::vector<fs::path> out;
+  const auto root = s.root / b.dir;
+  std::error_code ec;
+  for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::recursive_directory_iterator();
+       it.increment(ec)) {
+    const auto rel = it->path().lexically_relative(root);
+    if (it->is_directory(ec) && (*rel.begin() == fs::path(s.project.dirs.tests) || *rel.begin() == fs::path(s.project.dirs.mocks))) {
+      it.disable_recursion_pending();
+      continue;
+    }
+    if (it->is_regular_file(ec) && (core::is_code_file(it->path()) || core::is_page_file(it->path()))) out.push_back(it->path());
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+bool has_fn(const core::Block& b) {
+  return std::any_of(b.ports.begin(), b.ports.end(), [](const core::Port& p) { return p.dir == core::PortDir::Fn; });
+}
+
+std::string jsdoc_of(const core::Block& b, const core::Port& fn, std::string_view indent) {
+  std::string out = fmt::format("{}/**\n{} * {}\n", indent, indent, fn.signature());
+  for (const auto& p : param_names(b, fn)) {
+    if (!p.type.empty()) out += fmt::format("{} * @param {{{}}} {}\n", indent, p.type, p.name);
+  }
+  if (!fn.ret.empty() && fn.ret != "void") out += fmt::format("{} * @returns {{{}}}\n", indent, fn.ret);
+  return out + fmt::format("{} */\n", indent);
+}
+
+// The types of the cards nobody declares: their fields are for the block's worker to write down.
+std::string typedefs_of(const core::Block& b) {
+  std::string out;
+  std::set<std::string> seen;
+  for (const auto& p : b.ports) {
+    if (p.dir != core::PortDir::Out || b.kind != core::BlockKind::Shared) continue;
+    auto type = p.type.substr(0, p.type.find('['));
+    if (!type.empty() && std::isupper(static_cast<unsigned char>(type[0])) != 0 && seen.insert(type).second) {
+      out += fmt::format("/**\n * @typedef {{Object}} {}\n */\n\n", type);
+    }
+  }
+  return out;
+}
+
+// A classic script (docs/adr/0086): it runs in a page opened from a file, where a browser loads no modules, and node's
+// require() loads it for the tests.
+std::string classic_script(const core::Block& b) {
+  std::string body = fmt::format("// karkas:skeleton\n// block: {}\n", b.id);
+  if (b.purpose.set) body += fmt::format("// {}\n", b.purpose.value);
+  if (b.kind == core::BlockKind::Entry) {
+    return body + "// The page loads this script last: it calls the other blocks along the links of the card.\n";
+  }
+  body += "\n" + typedefs_of(b);
+  if (!has_fn(b)) return body;
+  const auto global = script_global(b.id);
+  body += fmt::format("var {} = {{\n", global);
+  for (const auto& p : b.ports) {
+    if (p.dir != core::PortDir::Fn) continue;
+    body += jsdoc_of(b, p, "  ") + fmt::format("  {}: function ({}) {{\n    throw new Error(\"{}.{} is not written yet\");\n  }},\n", p.name,
+                                               param_list(param_names(b, p)), global, p.name);
+  }
+  return body + fmt::format("}};\n\nif (typeof module !== \"undefined\") module.exports = {};\n", global);
+}
+
+// The page of the entry block: it loads the stylesheets and the scripts of the other blocks, a script after the scripts
+// of the blocks it uses, then its own.
+std::string page_text(const core::Schema& s, const core::Block& entry, const std::string& own_script) {
+  std::vector<std::string> order;
+  std::set<std::string> seen = {entry.id};
+  const auto links = s.links();
+  std::function<void(const core::Block&)> visit = [&](const core::Block& b) {
+    if (!b.has_code() || b.external() || !seen.insert(b.id).second) return;
+    if (!core::is_style_block(s.project, b, s.root)) {  // it may read every block, it needs none
+      for (const auto& n : allowed_api_blocks(s, b.id, links)) {
+        if (const auto* nb = s.find(n)) visit(*nb);
+      }
+    }
+    order.push_back(b.id);
+  };
+  for (const auto& b : s.blocks) visit(b);
+  std::string styles, scripts;
+  for (const auto& id : order) {
+    const auto& b = *s.find(id);
+    for (const auto& f : own_files_of(s, b)) {
+      const auto rel = fs::path(b.dir + "/" + core::rel_str(s.root / b.dir, f)).lexically_relative(entry.dir).generic_string();
+      const auto ext = core::to_lower(f.extension().string());
+      if (ext == ".css") styles += fmt::format("  <link rel=\"stylesheet\" href=\"{}\">\n", rel);
+      if (ext == ".js" && has_fn(b)) scripts += fmt::format("  <script src=\"{}\"></script>\n", rel);
+    }
+  }
+  return fmt::format(
+      "<!DOCTYPE html>\n<!-- karkas:skeleton: the page of block {} -->\n<html>\n<head>\n  <meta charset=\"utf-8\">\n"
+      "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>{}</title>\n{}</head>\n<body>\n"
+      "  <main id=\"{}\"></main>\n{}  <script src=\"{}\"></script>\n</body>\n</html>\n",
+      entry.id, s.project.name, styles, core::target_name(entry.id), scripts, own_script);
+}
+
+// One starter file per block without files, right in blocks/<id>/ (MLANG-04): its fn lines as stubs of the language.
+kk::Result<GenResult> write_flat_skel(const core::Schema& s, std::string_view block) {
+  GenResult g;
+  const bool page = core::is_page_project(s.project);
+  const auto langs = core::project_languages(s.project);
+  if (langs.empty() && !page) return g;
+  const auto* lang = langs.empty() ? core::language_by_id("javascript") : langs.front();
+  std::string ext;
+  for (const auto& e : lang->exts) {
+    if (std::find(lang->interface_exts.begin(), lang->interface_exts.end(), e) == lang->interface_exts.end()) {
+      ext = e;
+      break;
+    }
+  }
+  if (ext.empty()) return g;
+  auto write = [&](const fs::path& path, const std::string& body) -> kk::VoidResult {
+    if (auto r = core::write_file(path, body); !r) return r;
+    g.written.push_back(core::rel_str(s.root, path));
+    return {};
+  };
+  const std::string cmt = lang->line_comments.empty() ? "//" : lang->line_comments.front();
+  const bool script = lang->id == "javascript" || lang->id == "typescript";
+  std::vector<const core::Block*> pages;
+  for (const auto& b : s.blocks) {
+    if (!b.has_code() || b.external()) continue;
+    if (!block.empty() && block != "all" && !core::Schema::is_under(block, b.id)) continue;
+    if (!own_files_of(s, b).empty()) continue;
+    const auto root = s.root / b.dir;
+    const auto name = core::last_segment(b.id);
+    if (core::is_style_block(s.project, b, s.root)) {
+      const std::string purpose = b.purpose.set ? fmt::format("/* {} */\n", core::replace_all(b.purpose.value, "*/", "* /")) : std::string();
+      if (auto r = write(root / (name + ".css"), fmt::format("/* karkas:skeleton */\n/* block: {} */\n{}", b.id, purpose)); !r) return std::unexpected(r.error());
+      continue;
+    }
+    if (page) {
+      if (auto r = write(root / (name + ".js"), classic_script(b)); !r) return std::unexpected(r.error());
+      if (b.kind == core::BlockKind::Entry) pages.push_back(&b);
+      continue;
+    }
+    const std::string stem = b.kind == core::BlockKind::Entry ? (script ? "index" : "main") : name;
+    std::string body = fmt::format("{} karkas:skeleton\n{} block: {}\n", cmt, cmt, b.id);
+    if (b.purpose.set) body += fmt::format("{} {}\n", cmt, b.purpose.value);
+    body += "\n";
+    if (script) body += typedefs_of(b);
+    for (const auto& p : b.ports) {
+      if (p.dir != core::PortDir::Fn) continue;
+      const auto params = param_list(param_names(b, p));
+      if (lang->id == "python") {
+        body += fmt::format("def {}({}):\n    raise NotImplementedError\n\n", p.name, params);
+      } else if (script) {
+        body += jsdoc_of(b, p, "") + fmt::format("export function {}({}) {{\n  throw new Error('not implemented');\n}}\n\n", p.name, params);
+      } else if (lang->id == "rust") {
+        body += fmt::format("pub fn {}() {{\n    todo!();\n}}\n\n", p.name);
+      } else if (lang->id == "go") {
+        std::string nm = p.name;
+        if (!nm.empty()) nm[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(nm[0])));
+        body += fmt::format("func {}() {{\n\tpanic(\"not implemented\")\n}}\n\n", nm);
+      }
+    }
+    if (auto r = write(root / (stem + ext), body); !r) return std::unexpected(r.error());
+  }
+  for (const auto* b : pages) {  // after the files they load
+    if (auto r = write(s.root / b->dir / "index.html", page_text(s, *b, core::last_segment(b->id) + ".js")); !r) return std::unexpected(r.error());
+  }
+  return g;
+}
+
+}  // namespace
+
+kk::Result<GenResult> write_skel(const core::Schema& s, std::string_view block) {
+  if (!generates_cpp(s)) return write_flat_skel(s, block);
+  GenResult g;
   const auto& dirs = s.project.dirs;
   auto touch = [&](const fs::path& p) -> kk::VoidResult {
     if (fs::exists(p)) return {};
