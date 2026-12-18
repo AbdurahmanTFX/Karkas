@@ -41,7 +41,7 @@ void Ui::act(const Model* m, keys::Action a) {
     case Action::NewProject: show_picker(true); break;
     case Action::OpenFolder: show_picker(); break;
     case Action::StartPage: open_request_ = fs::path(); break;
-    case Action::Settings: show_settings_ = !show_settings_; break;
+    case Action::Settings: toggle_settings_window(); break;
     case Action::Reference: show_guide(); break;
     case Action::SaveNote:
       if (notes_) autosave_notes(true);
@@ -154,10 +154,29 @@ void Ui::file_menu() {
   ImGui::Separator();
   draw_mode_items();
   ImGui::Separator();
-  if (ImGui::MenuItem(with_icon(Icon::Folder, tr("Show project folder")).c_str())) w_.open_folder("");
-  if (ImGui::MenuItem(with_icon(Icon::Gear, tr("Settings")).c_str())) show_settings_ = true;
+  if (ImGui::MenuItem(with_icon(Icon::Gear, tr("Settings")).c_str())) open_settings_window(false);
   ImGui::Separator();
   if (ImGui::MenuItem(with_icon(Icon::Close, tr("Quit")).c_str())) quit_ = true;
+  ImGui::EndMenu();
+}
+
+// The project: what it is, how it is built, run and tested, and its AI (ADR 0082). The pages of the project window.
+void Ui::project_menu(const Model* m) {
+  (void)m;
+  if (!ImGui::BeginMenu(tr("Project"), !root_.empty())) return;
+  auto page = [&](Icon ic, const char* name, SettingsPage p) {
+    if (ImGui::MenuItem(with_icon(ic, tr(name)).c_str(), nullptr, show_settings_ && settings_page_ == p)) open_settings_window(true, p);
+  };
+  page(Icon::Info, "About the project", SettingsPage::ProjectAbout);
+  if (!notes_) page(Icon::Hammer, "Build, run and tests", SettingsPage::ProjectBuild);
+  ImGui::Separator();
+  page(Icon::Link, "AI connections", SettingsPage::AiConnect);
+  page(Icon::Layers, "Who works where", SettingsPage::AiWho);
+  page(Icon::Agent, "MCP", SettingsPage::AiMcp);
+  ImGui::Separator();
+  if (ImGui::MenuItem(with_icon(Icon::Card, tr("Open project.ksl")).c_str())) open_file_tab("project.ksl");
+  if (ImGui::MenuItem(with_icon(Icon::Sliders, tr("Open karkas.toml")).c_str())) open_file_tab("karkas.toml");
+  if (ImGui::MenuItem(with_icon(Icon::Folder, tr("Show project folder")).c_str())) w_.open_folder("");
   ImGui::EndMenu();
 }
 
@@ -196,6 +215,7 @@ void Ui::draw_menu(const Model* m) {
   ImGui::PopStyleColor();
   if (shown) {
     file_menu();
+    project_menu(m);
     view_menu(m);
     if (ImGui::BeginMenu(tr("Windows"))) {
       draw_windows_menu();
@@ -222,9 +242,20 @@ void Ui::draw_menu(const Model* m) {
   draw_palette(m);
 }
 
-void Ui::show_guide() {
+void Ui::show_guide() { open_settings_window(false, SettingsPage::Guide); }
+
+void Ui::open_settings_window(bool project, std::optional<SettingsPage> page) {
   show_settings_ = true;
-  settings_page_ = SettingsPage::Guide;
+  settings_page_ = page.value_or(project ? project_page_ : program_page_);
+  if (project) project_info_read_ = false;  // read again: the card or karkas.toml may have changed since
+}
+
+void Ui::toggle_settings_window() {
+  if (show_settings_ && !project_page(settings_page_)) {
+    show_settings_ = false;
+  } else {
+    open_settings_window(false);
+  }
 }
 
 // --- the search of everything ----------------------------------------------------------------------------------------------
@@ -300,7 +331,7 @@ void Ui::run_palette_item(const Model* m, const PaletteItem& it) {
     if (*a == keys::Action::Chat) {
       show_chat_ = chat_focus_ = chat_window_focus_ = true;
     } else if (*a == keys::Action::Settings) {
-      show_settings_ = true;
+      open_settings_window(false);
     } else {
       act(m, *a);
     }

@@ -325,7 +325,7 @@ kk::Result<Response> McpBridgeProvider::send(const Request& req) {
         // A turn of a tier bound to one client (ADR 0056): only that client could take it.
         return kk::fail("mcp", fmt::format("{} did not answer turn {} (tier {}) in {} s: open it on this project and let it serve "
                                            "the turns (kk_agent_next / kk_agent_act), or give this level or block another AI "
-                                           "(karkas-gui: Settings -> AI)",
+                                           "(karkas-gui: Project -> AI)",
                                            mcp_client_name(t.client), t.id, t.tier, wait_s_));
       }
       return kk::fail("mcp", fmt::format("no MCP client answered turn {} in {} s. Agents run in mode \"mcp\": connect an MCP client "

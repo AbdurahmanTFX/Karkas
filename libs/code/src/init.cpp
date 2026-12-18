@@ -263,23 +263,6 @@ std::vector<std::string> parse_lang_arg(std::string_view lang) {
   return out;
 }
 
-// The commands of karkas.toml for a project whose first language is `primary` (MLANG-01/02): the ones set,
-// and the hints left in comments. C++ has none: Karkas generates its build.
-struct LangCommands {
-  std::string build, run, test;     // set
-  std::string build_hint, run_hint;  // in comments when not set
-};
-
-LangCommands lang_commands(const std::string& primary) {
-  if (primary == "python") return {.test = "pytest", .run_hint = "python3 main.py"};
-  if (primary == "javascript" || primary == "typescript" || primary == "html" || primary == "css") {
-    return {.test = "node --test", .build_hint = "npm run build", .run_hint = "node index.js"};
-  }
-  if (primary == "rust") return {.build = "cargo build", .run = "cargo run", .test = "cargo test"};
-  if (primary == "go") return {.build = "go build ./...", .run = "go run .", .test = "go test ./..."};
-  return {};
-}
-
 // Rewrites the [project] and [test] templates of karkas.toml for non-C++ stacks (MLANG-01/02).
 std::string customize_toml(std::string toml, const std::vector<std::string>& langs, bool cpp) {
   if (cpp) return toml;
@@ -287,7 +270,7 @@ std::string customize_toml(std::string toml, const std::vector<std::string>& lan
   const std::string primary = langs.empty() ? "auto" : langs.front();
   std::string proj = fmt::format("[project]\nlang = \"{}\"\n", lang_str);
   if (primary == "auto") proj += "# Settled by the code the blocks hold at their first build (ADR 0079), or set here.\n";
-  const auto c = lang_commands(primary);
+  const auto c = usual_commands(primary);
   auto line = [](std::string_view key, const std::string& set, const std::string& hint) {
     return set.empty() ? fmt::format("# {:<13} = \"{}\"\n", key, hint) : fmt::format("{:<13} = \"{}\"\n", key, set);
   };
@@ -336,6 +319,18 @@ bool claude_cli_present() {
 }
 
 }  // namespace
+
+UsualCommands usual_commands(std::string_view lang) {
+  std::string primary = core::to_lower(core::trim(lang));
+  if (const auto* l = core::language_by_id(primary)) primary = l->id;
+  if (primary == "python") return {.test = "pytest", .run_hint = "python3 main.py"};
+  if (primary == "javascript" || primary == "typescript" || primary == "html" || primary == "css") {
+    return {.test = "node --test", .build_hint = "npm run build", .run_hint = "node index.js"};
+  }
+  if (primary == "rust") return {.build = "cargo build", .run = "cargo run", .test = "cargo test"};
+  if (primary == "go") return {.build = "go build ./...", .run = "go run .", .test = "go test ./..."};
+  return {};
+}
 
 kk::Result<InitResult> init_project(const fs::path& root_in, std::string_view idea, ProjectKind kind, std::string_view lang_opt,
                                     InitOptions opts) {
@@ -477,7 +472,7 @@ kk::Result<SettledLang> settle_auto_lang(const fs::path& root_in) {
   // Another language: its usual commands where none is set.
   auto cfg = core::load_config(root);
   if (!cfg) return std::unexpected(cfg.error());
-  const auto c = lang_commands(langs.front());
+  const auto c = usual_commands(langs.front());
   auto set_missing = [&](std::string_view section, std::string_view key, const std::string& value, const std::string& now,
                  std::string& written) -> kk::VoidResult {
     if (value.empty() || !now.empty()) return {};

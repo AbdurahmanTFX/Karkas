@@ -146,7 +146,7 @@ AutoRegister reg_init([](CLI::App& cli, App& app) {
             std::cout << fmt::format("AI: found {} ({}) — run `karkas ai connect {}` or `karkas ai use <provider>`\n",
                                      first_client->name, first_client->id, first_client->id);
           } else {
-            std::cout << "AI: none detected — run `karkas ai` or open Settings -> AI in karkas-gui\n";
+            std::cout << "AI: none detected — run `karkas ai` or open Project -> AI in karkas-gui\n";
           }
         }
       }

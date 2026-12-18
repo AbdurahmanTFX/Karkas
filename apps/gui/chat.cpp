@@ -375,7 +375,7 @@ bool Chat::serve_agents() {
     e.text = fmt::format(fmt::runtime(kWaitForMsg), llm::mcp_client_name(turns.front().client), kServeRequest);
   } else {
     e.kind = ChatEntry::Kind::Error;
-    e.text = "no AI client that Karkas can start is connected to this project: connect one in Settings -> AI";
+    e.text = "no AI client that Karkas can start is connected to this project: connect one in Project -> AI";
   }
   add(std::move(e));
   if (wake_) wake_();

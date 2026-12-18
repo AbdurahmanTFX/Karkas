@@ -1274,3 +1274,15 @@
   refused with "nothing changed since". The AI of the agents is now part of what "changed" means.
 - The ticket card and the chat say when a ticket was worked on by another AI and offer "Continue with the new AI";
   a refusal in the chat offers "Run anyway" (`--force`).
+
+## ADR 0082 — the project window (2026-12-18)
+
+- Asked for in bugs-karkas.md (4): a "Project" at the top with the AI and everything about the project.
+- The menu Project opens the project's pages of the settings window: About the project (card, folder, languages,
+  rules, blocks, how the agents work), Build, run and tests (the commands of karkas.toml with what an empty one does,
+  "Fill in the usual commands" for Python, JavaScript, Rust and Go), AI connections, Who works where, MCP; it also
+  opens project.ksl and karkas.toml. Settings keep appearance, schema, keys and the reference.
+- `core::set_config_value` puts a new key under its commented line or after the section's last setting, not after the
+  comments that follow the section. `code::usual_commands` is public. Texts say "Project -> AI".
+- Checked headless on wavkit and a new Python project: the pages, the menu, a command typed and saved, cleared and
+  removed, the usual commands filled in. Tests 703, all pass.

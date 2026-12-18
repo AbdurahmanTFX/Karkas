@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <span>
 #include <thread>
 
 #include "anim.hpp"
@@ -107,7 +108,7 @@ void Ui::draw_settings_window(const Model* m) {
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
-  const bool open = ImGui::Begin((std::string(tr("Settings")) + "###settings_window").c_str(), nullptr,
+  const bool open = ImGui::Begin((std::string(project_page(settings_page_) ? tr("Project") : tr("Settings")) + "###settings_window").c_str(), nullptr,
                                  ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar |
                                      ImGuiWindowFlags_NoScrollWithMouse);
   ImGui::PopStyleVar(3);
@@ -130,27 +131,41 @@ void Ui::draw_settings_window(const Model* m) {
     show_settings_ = false;
   }
 
-  // The pages. The AI's three stand under its name.
+  // The pages: the program's, or the project's (ADR 0082). The AI's three stand under its name.
   struct Page {
     SettingsPage page;
     Icon icon;
     const char* name;
     const char* head;  // a heading over it
   };
-  const Page pages[] = {{SettingsPage::Look, Icon::Eye, "Appearance", nullptr},
-                        {SettingsPage::Schema, Icon::Schema, "Schema", nullptr},
-                        {SettingsPage::Keys, Icon::Keyboard, "Keys", nullptr},
-                        {SettingsPage::AiConnect, Icon::Link, "Connections", "AI"},
-                        {SettingsPage::AiWho, Icon::Layers, "Who works where", nullptr},
-                        {SettingsPage::AiMcp, Icon::Agent, "MCP", nullptr},
-                        {SettingsPage::Guide, Icon::Book, "Reference", "Help"}};
+  const bool project = project_page(settings_page_);
+  (project ? project_page_ : program_page_) = settings_page_;
+  const std::array<Page, 4> program_pages = {{{SettingsPage::Look, Icon::Eye, "Appearance", nullptr},
+                                              {SettingsPage::Schema, Icon::Schema, "Schema", nullptr},
+                                              {SettingsPage::Keys, Icon::Keyboard, "Keys", nullptr},
+                                              {SettingsPage::Guide, Icon::Book, "Reference", "Help"}}};
+  std::vector<Page> project_pages = {{SettingsPage::ProjectAbout, Icon::Info, "About the project", nullptr}};
+  if (!notes_) project_pages.push_back({SettingsPage::ProjectBuild, Icon::Hammer, "Build, run and tests", nullptr});
+  project_pages.push_back({SettingsPage::AiConnect, Icon::Link, "Connections", "AI"});
+  project_pages.push_back({SettingsPage::AiWho, Icon::Layers, "Who works where", nullptr});
+  project_pages.push_back({SettingsPage::AiMcp, Icon::Agent, "MCP", nullptr});
+  const std::span<const Page> pages = project ? std::span<const Page>(project_pages) : std::span<const Page>(program_pages);
+  const char* window_name = project ? tr("Project") : tr("Settings");
   const bool narrow = size.x < em * 44;
   const float list_w = std::round(narrow ? em * 3.4f : em * 15);
   auto* dl = ImGui::GetWindowDrawList();
   dl->AddRectFilled(a, ImVec2(a.x + list_w, b.y), ImGui::GetColorU32(theme::col(theme::kHeaderBg)), 10.0f, ImDrawFlags_RoundCornersLeft);
   dl->AddLine(ImVec2(a.x + list_w, a.y), ImVec2(a.x + list_w, b.y), ImGui::GetColorU32(theme::col(theme::kBorder)));
   float y = a.y + std::round(em * 1.2f);
-  if (!narrow) dl->AddText(theme::title_font(), em * 1.1f, ImVec2(a.x + em * 1.2f, y), ImGui::GetColorU32(theme::col(theme::kText)), tr("Settings"));
+  if (!narrow) {
+    dl->AddText(theme::title_font(), em * 1.1f, ImVec2(a.x + em * 1.2f, y), ImGui::GetColorU32(theme::col(theme::kText)), window_name);
+    // The project window says whose it is.
+    if (project && !root_.empty()) {
+      dl->AddText(ImVec2(a.x + em * 1.2f, y + std::round(em * 1.6f)), ImGui::GetColorU32(theme::col(theme::kTextFaint)),
+                  ui::ellipsize(root_.filename().string(), list_w - em * 2).c_str());
+      y += std::round(em * 1.4f);
+    }
+  }
   y += std::round(em * 2.2f);
   const char* title = "";
   for (const auto& p : pages) {
@@ -227,6 +242,8 @@ void Ui::draw_settings_window(const Model* m) {
       break;
     case SettingsPage::Keys: changed |= keys_page(settings_); break;
     case SettingsPage::Guide: guide_page(0); break;
+    case SettingsPage::ProjectAbout: project_about_page(m); break;
+    case SettingsPage::ProjectBuild: project_build_page(); break;
     default: settings_ai(m); break;
   }
   ImGui::Dummy(ImVec2(1, em));

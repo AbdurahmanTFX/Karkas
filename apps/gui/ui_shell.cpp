@@ -675,11 +675,11 @@ void Ui::draw_activity_bar(const Model* m) {
       ImGui::InvisibleButton(tip, size);
       bool hot = ImGui::IsItemHovered();
       bool on = side_ == v && settings_.show_side && !(talk && v == SideView::Explorer);
-      if (v == SideView::Settings) on = show_settings_;
+      if (v == SideView::Settings) on = show_settings_ && !project_page(settings_page_);
       if (v == SideView::Chat) on = show_chat_ || talk;
       if (ImGui::IsItemClicked()) {
         if (v == SideView::Settings) {
-          show_settings_ = !show_settings_;  // a separate window, not a side bar view
+          toggle_settings_window();  // a separate window, not a side bar view
         } else if (v == SideView::Chat) {
           show_chat_ = !show_chat_ || talk;  // a separate window too
           chat_focus_ = show_chat_;
@@ -744,7 +744,7 @@ void Ui::draw_status_bar(const Model* m) {
       if (status_item("st_problems", probs, errors > 0 ? theme::col(theme::kRed) : text, tr("Problems"))) {
         bottom_select_ = "drift";
       }
-      // Read-only AI status indicator (all AI configuration lives inside Settings -> AI, ADR 0055).
+      // Read-only AI status indicator (all AI configuration lives inside Project -> AI, ADR 0055).
       {
         const AiStatus ai = ai_status();
         if (!ai.ready) {

@@ -308,3 +308,21 @@ TEST_CASE("init: a project in lang auto with Rust or Python code gets the usual 
   CHECK(pc->lang == "python");
   CHECK(pc->test_command == "python3 -m unittest");
 }
+
+TEST_CASE("init: the usual commands of a language, for the GUI's project page (ADR 0082)") {
+  const auto py = code::usual_commands("python");
+  CHECK(py.test == "pytest");
+  CHECK(py.build.empty());
+  CHECK(py.run_hint == "python3 main.py");
+  const auto rs = code::usual_commands("rust");
+  CHECK(rs.build == "cargo build");
+  CHECK(rs.run == "cargo run");
+  CHECK(rs.test == "cargo test");
+  CHECK(code::usual_commands("ts").test == "node --test");  // an alias is the language
+  CHECK(code::usual_commands("go").test == "go test ./...");
+  const auto cpp = code::usual_commands("cpp");  // Karkas generates the build of C++
+  CHECK(cpp.build.empty());
+  CHECK(cpp.run.empty());
+  CHECK(cpp.test.empty());
+  CHECK(code::usual_commands("auto").test.empty());
+}

@@ -1503,7 +1503,7 @@ AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
   if (!cfg.mcp() && cfg.models.empty()) {
     h.state = AiHealth::State::NoModels;
     h.summary = "AI not configured";
-    h.detail = "No [models.*] tiers in karkas.toml. Connect an API or MCP client in Settings -> AI.";
+    h.detail = "No [models.*] tiers in karkas.toml. Connect an API or MCP client in Project -> AI.";
     h.issues = {h.detail};
     return h;
   }
@@ -1600,7 +1600,7 @@ AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
         if (auto ok = client_connected(client); ok && !*ok) {
           unconnected.insert(client);
           issues.push_back({AiHealth::State::McpNoClient,
-                            fmt::format("{} is not connected to this project (tier {}, used by {}): connect it in Settings -> "
+                            fmt::format("{} is not connected to this project (tier {}, used by {}): connect it in Project -> "
                                         "AI or `karkas ai connect {}`",
                                         mcp_client_name(client), name, where(name), client)});
           if (h.unconnected_client.empty()) h.unconnected_client = client;
@@ -1641,7 +1641,7 @@ AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
     if (!env_get(opts, env_name) && !missing_envs.contains(env_name)) {
       missing_envs.insert(env_name);
       issues.push_back({AiHealth::State::MissingKey,
-                        fmt::format("Set {} in the environment (tier {}), or switch AI in Settings -> AI.", env_name, name)});
+                        fmt::format("Set {} in the environment (tier {}), or switch AI in Project -> AI.", env_name, name)});
       if (h.missing_env.empty()) h.missing_env = env_name;
     }
   }
@@ -1668,7 +1668,7 @@ AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
       bool any = std::any_of(clients->begin(), clients->end(), [](const DiscoveredClient& c) { return c.connected; });
       if (!any) {
         issues.push_back({AiHealth::State::McpNoClient,
-                          "No MCP client has karkas registered for this project: connect one in Settings -> AI or `karkas ai "
+                          "No MCP client has karkas registered for this project: connect one in Project -> AI or `karkas ai "
                           "connect <client>`"});
       }
     }

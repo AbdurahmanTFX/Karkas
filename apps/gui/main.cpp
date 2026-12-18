@@ -1,6 +1,6 @@
 // karkas-gui (14): Dear ImGui (docking) + GLFW + OpenGL 3.3 + imgui-node-editor.
 //   karkas-gui [--project <dir>] [--scope <block>] [--select <block>] [--all-levels]
-//              [--lang en|ru] [--block-scale F] [--settings] [--chat] [--script "..."] [--drag x1,y1,x2,y2]
+//              [--lang en|ru] [--block-scale F] [--settings] [--project-settings] [--chat] [--script "..."] [--drag x1,y1,x2,y2]
 //              [--frames N --screenshot out.png] [--size WxH] [--scale F]   (headless checks; --scale: the display's
 //                scale, so the picture is the same on every screen)
 //              [--show] [--max-seconds S] [--record out.rgb|-]   (a demo: the window shown, the scripted
@@ -54,7 +54,7 @@ namespace {
 
 void usage() {
   std::cerr << "usage: karkas-gui [--project <dir>] [--scope <block>] [--select <block>] [--all-levels]\n"
-               "                  [--lang en|ru] [--block-scale F] [--settings] [--chat] [--script \"...\"]\n"
+               "                  [--lang en|ru] [--block-scale F] [--settings] [--project-settings] [--chat] [--script \"...\"]\n"
                "                  [--drag x1,y1,x2,y2] [--layout file.ini] [--prototype]\n"
                "                  [--frames N] [--screenshot out.png] [--size WxH] [--show] [--max-seconds S]\n"
                "                  [--record out.rgb|-] [--scale F]\n"
@@ -112,6 +112,7 @@ int main(int argc, char** argv) {
   float block_scale = 0;
   bool all_levels = false;
   bool open_settings = false;
+  bool open_project_settings = false;
   bool open_chat = false;
   bool open_proto = false;
   std::string script_text;  // headless checks: scripted input (script.hpp)
@@ -130,6 +131,7 @@ int main(int argc, char** argv) {
     else if (a == "--lang") lang = next();
     else if (a == "--block-scale") block_scale = std::strtof(next().c_str(), nullptr);
     else if (a == "--settings") open_settings = true;
+    else if (a == "--project-settings") open_project_settings = true;
     else if (a == "--chat") open_chat = true;
     else if (a == "--prototype") open_proto = true;
     else if (a == "--layout") layout_file = next();
@@ -431,6 +433,7 @@ int main(int argc, char** argv) {
       ui.set_project_root(*root);
       if (first_project) {
         if (open_settings) ui.open_settings();
+        if (open_project_settings) ui.open_project_settings();
         if (open_chat) ui.open_chat();
         ui.request().scope = scope == "root" ? "" : scope;
         // Nothing selected: the block of the level shown (the project at the top).

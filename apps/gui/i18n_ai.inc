@@ -1,16 +1,16 @@
-// Russian translations for unified Settings -> AI, auto-discovery and per-level API/MCP selection (ADR 0055).
+// Russian translations for unified Project -> AI, auto-discovery and per-level API/MCP selection (ADR 0055).
 {"AI", "ИИ"},
 {"AI: not configured", "ИИ: не настроен"},
 {"AI: {} not set", "ИИ: {} не задан"},
 {"AI: local offline", "ИИ: локальный сервер недоступен"},
 {"MCP: launcher not found", "MCP: лаунчер не найден"},
-{"AI is not ready for this project. Click to open Settings -> AI.",
- "ИИ не готов к работе в этом проекте. Нажмите, чтобы открыть Настройки -> ИИ."},
-{"AI status (click to open Settings -> AI)", "Статус ИИ (нажмите, чтобы открыть Настройки -> ИИ)"},
+{"AI is not ready for this project. Click to open Project -> AI.",
+ "ИИ не готов к работе в этом проекте. Нажмите, чтобы открыть Проект -> ИИ."},
+{"AI status (click to open Project -> AI)", "Статус ИИ (нажмите, чтобы открыть Проект -> ИИ)"},
 {"Nobody serves them yet. Ask your connected MCP client to serve the Karkas agents via "
- "kk_agent_next / kk_agent_act (configure clients in Settings -> AI).",
+ "kk_agent_next / kk_agent_act (configure clients in Project -> AI).",
  "Пока никто их не обслуживает. Попросите подключённый MCP-клиент обслуживать агентов Karkas через "
- "kk_agent_next / kk_agent_act (настройка клиентов — в разделе «Настройки -> ИИ»)."},
+ "kk_agent_next / kk_agent_act (настройка клиентов — в разделе «Проект -> ИИ»)."},
 {"MCP client (external IDE / CLI)", "MCP-клиент (внешняя IDE / CLI)"},
 {"OpenAI-compatible API (DeepSeek, OpenAI, Gemini, Ollama, LM Studio...)",
  "OpenAI-совместимый API (DeepSeek, OpenAI, Gemini, Ollama, LM Studio...)"},
@@ -129,7 +129,7 @@
 {"AI: no [models.{}]", "ИИ: нет [models.{}]"},
 {"MCP: {} not connected", "MCP: {} не подключён"},
 {"MCP: no client connected", "MCP: нет подключённого клиента"},
-{"Click to open Settings -> AI.", "Нажмите, чтобы открыть Настройки -> ИИ."},
+{"Click to open Project -> AI.", "Нажмите, чтобы открыть Проект -> ИИ."},
 {"Tier {} is used but has no [models.{}].", "Уровень модели {} используется, но [models.{}] не задан."},
 {"{} is not connected to this project.", "{} не подключён к этому проекту."},
 {"any MCP client", "любой MCP-клиент"},
