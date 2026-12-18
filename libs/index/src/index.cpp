@@ -11,6 +11,7 @@
 
 #include "kk/core/notes.hpp"
 #include "kk/core/lang.hpp"
+#include "kk/core/page.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/validate.hpp"
@@ -128,7 +129,7 @@ json facts_to_json(const FileFacts& f) {
   }
   json refs = json::array();
   for (const auto& r : f.refs) {
-    refs.push_back(json{{"l", r.line}, {"k", r.kind}, {"t", r.target}, {"y", r.system}});
+    refs.push_back(json{{"l", r.line}, {"k", r.kind}, {"t", r.target}, {"y", r.system}, {"s", r.scope}});
   }
   return json{{"symbols", syms}, {"refs", refs}};
 }
@@ -141,7 +142,7 @@ FileFacts facts_from_json(const json& j) {
                                    s.value("a", "")});
   }
   for (const auto& r : j.value("refs", json::array())) {
-    f.refs.push_back(RefFact{r.value("l", 0), r.value("k", ""), r.value("t", ""), r.value("y", false)});
+    f.refs.push_back(RefFact{r.value("l", 0), r.value("k", ""), r.value("t", ""), r.value("y", false), r.value("s", "")});
   }
   return f;
 }
@@ -155,7 +156,7 @@ std::string role_of(const core::Dirs& dirs, const fs::path& rel_in_block) {
   // Greenfield blocks in languages without C/C++ headers (JS/TS, Python, Go, Rust, ...) keep their
   // files directly under blocks/<id>/ (MLANG-03).
   if (core::is_interface_file(rel_in_block)) return "api";
-  if (core::is_contract_file(rel_in_block)) return "impl";
+  if (core::is_contract_file(rel_in_block) || core::is_page_file(rel_in_block)) return "impl";
   return "other";
 }
 
@@ -172,7 +173,7 @@ void add_files_under(const core::Schema& schema, const fs::path& dir, const std:
       it.disable_recursion_pending();
       continue;
     }
-    if (it->is_regular_file(ec) && core::is_code_file(p)) paths.push_back(p);
+    if (it->is_regular_file(ec) && (core::is_code_file(p) || core::is_page_file(p))) paths.push_back(p);
   }
   std::sort(paths.begin(), paths.end());
   for (const auto& p : paths) {
@@ -521,7 +522,15 @@ kk::Result<UpdateStats> Index::update(const UpdateOptions& opts) {
   fp.emplace_back("project.ksl", file_fingerprint(root_ / "project.ksl"));
   for (const auto& b : schema->blocks) fp.emplace_back("card:" + b.id, file_fingerprint(root_ / b.dir / "block.ksl"));
   for (const auto& i : schema->issues) fp.emplace_back("issue:" + i.str(), "");
-  for (const auto& f : files) fp.emplace_back("file:" + f.path, f.hash + f.role + f.block);
+  for (const auto& f : files) {
+    fp.emplace_back("file:" + f.path, f.hash + f.role + f.block);
+    if (!core::is_html_file(f.path)) continue;  // D11 depends on what the page loads, also when that is no code
+    for (const auto& r : core::page_refs(core::read_file(root_ / f.path).value_or(""))) {
+      const auto to = core::page_ref_file(f.path, r.target);
+      std::error_code ec;
+      if (!to.empty()) fp.emplace_back("loads:" + f.path + ":" + to, fs::exists(root_ / to, ec) ? "1" : "0");
+    }
+  }
   // Notes (docs/adr/0038): the links come from the texts, so a text that changed is a schema that changed.
   if (core::is_notes_project(schema->project)) {
     for (const auto& b : schema->blocks) {

@@ -28,6 +28,7 @@ struct RefFact {
   std::string kind;    // include | call
   std::string target;  // include path as written, or callee name
   bool system = false; // <...> include
+  std::string scope{}; // call: what stands before the name, "std::chrono::system_clock" of system_clock::now()
 };
 
 struct FileFacts {
@@ -58,7 +59,7 @@ struct IndexFacts {
 };
 
 struct CheckOutput {
-  std::vector<core::Issue> issues;  // D01–D09
+  std::vector<core::Issue> issues;  // D01–D11
   std::vector<ResolvedRef> refs;
 };
 

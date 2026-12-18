@@ -310,7 +310,7 @@ std::string Ui::tier_label(const std::string& tier) const {
     const auto client = t->bound_client();
     std::string s = tier + " (MCP)";
     if (auto m = llm::mcp_tier_model(*t); !m.empty()) s += "  " + m;
-    if (const auto* c = client.empty() ? nullptr : ai_res_.find_client(client); c != nullptr && !c->connected) s += std::string(", ") + tr("not connected");
+    if (const auto* c = client.empty() ? nullptr : ai_res_.find_client(client); c != nullptr && (!c->connected || !c->dead_command.empty())) s += std::string(", ") + tr("not connected");
     return s;
   }
   // Mode mcp: an API tier only names a strength, the MCP client answers its turns (ADR 0024).

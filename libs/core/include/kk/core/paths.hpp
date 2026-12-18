@@ -37,6 +37,12 @@ bool is_build_dir(const fs::path& dir);
 // the new file at <path> is taken then (bugs.txt 9). "" when it cannot be found.
 fs::path self_executable();
 
+// The karkas command line program, for what has to start it (an MCP client's config, the sessions of the agents'
+// turns, karkas-gui's chat): `self` when it is karkas, else the one next to it (a package has karkas-gui and karkas in
+// one folder) or in the cli folder beside (a build tree), else the one on PATH; "" when there is none. Never the bare
+// name: a client told to run "karkas" where PATH does not have it starts nothing and says nothing (docs/adr/0084).
+fs::path karkas_cli(const fs::path& self = self_executable());
+
 // Finds the project root: the nearest ancestor of `start` holding project.ksl.
 Result<fs::path> find_project_root(const fs::path& start);
 

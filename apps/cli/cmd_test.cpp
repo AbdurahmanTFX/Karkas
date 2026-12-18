@@ -51,7 +51,14 @@ std::string mcp_run_tests_text(const fs::path& root, const std::string& block) {
       failing.push_back(b.block);
     }
   }
-  if (failing.empty()) return r->text;
+  if (failing.empty()) {
+    // Nothing fails: one line instead of one a block (docs/adr/0088).
+    constexpr std::size_t kShort = 3;
+    int total = 0;
+    for (const auto& b : r->blocks) total += b.contract.total + b.unit.total + b.integration.total;
+    if (total == 0 || r->blocks.size() <= kShort) return r->text;
+    return fmt::format("build ok; all {} tests of {} blocks pass\n", total, r->blocks.size());
+  }
   auto schema = core::load_schema(root);
   if (!schema) return r->text;
   auto bugs = core::open_bugs(core::TicketStore(root), *schema);

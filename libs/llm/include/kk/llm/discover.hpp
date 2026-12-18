@@ -62,6 +62,8 @@ struct DiscoveredClient {
   std::filesystem::path config_path;
   bool found = false;
   bool connected = false;           // "karkas" MCP entry already present in config_path
+  std::filesystem::path entry_path;  // the file that entry is in: config_path, or the client's own config of the user
+  std::string dead_command;          // connected, but this program of the entry cannot be started (ADR 0084); "" = it can
   bool can_launch = false;          // supports headless launch in [agents] launch
   bool launch_experimental = false;
   std::string launch_mode;          // "claude", "agy", "codex", "gemini", "qwen", "opencode", ""
@@ -164,6 +166,22 @@ struct McpConnectResult {
 kk::Result<McpConnectResult> connect_mcp_client(const std::filesystem::path& project_root, std::string_view client_id,
                                                 const DiscoverOptions& env = {}, bool switch_mode = true);
 
+// A karkas entry of a client's config that could not start Karkas, and what was done about it.
+struct McpRepair {
+  std::string client;                  // "agy", "opencode", ...
+  std::filesystem::path config_file;
+  std::string was;                     // the program it named: "karkas" where PATH has none, a folder that is gone
+  std::string now;                     // the karkas it names now
+  std::string error;                   // why it could not be changed; "" = it was
+};
+// Puts the path of this Karkas into the entries connect_mcp_client wrote for this project whose program cannot be
+// started (moved, deleted, or a bare name PATH does not have). The engine does it before it starts a client: such a
+// client runs without Karkas's tools, ends without a word, and its turn would wait for mcp_wait_s (docs/adr/0084).
+// Entries of other projects, entries without a project and everything else in the file stay.
+std::vector<McpRepair> repair_mcp_entries(const std::filesystem::path& project_root, const DiscoverOptions& env = {});
+// The program of a client: in PATH, or where npm, fnm and the clients' installers put it (core::find_installed).
+std::string find_client_program(const std::string& name, const DiscoverOptions& opts = {});
+
 struct McpDisconnectResult {
   std::filesystem::path config_file;  // the client's file that lost its karkas server ("" when none did)
   std::string tier_name;              // [models.<tier_name>] removed
@@ -171,6 +189,10 @@ struct McpDisconnectResult {
   std::string summary;
   std::string next_step;  // what is left to the user: a karkas server the client registered itself
 };
+
+// The model Claude Code starts the chats of a project with ("sonnet", "opus", a full id; "" = the user's own), in its
+// .claude/settings.json (docs/adr/0088). /model changes it in a chat.
+kk::VoidResult set_claude_chat_model(const std::filesystem::path& project_root, const std::string& model);
 
 // Undoes connect_mcp_client: the karkas server leaves `client_id`'s configuration file (a global one keeps an entry
 // that serves another project), and [models.mcp_<client_id>] leaves karkas.toml together with the roles, levels and

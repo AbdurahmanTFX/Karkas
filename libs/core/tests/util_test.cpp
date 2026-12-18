@@ -469,6 +469,27 @@ TEST_CASE("config: the client of the agents' turns starts by itself unless a fil
   unsetenv("XDG_CONFIG_HOME");
 }
 
+TEST_CASE("config: in mode mcp a tier nobody defined is the client's (ADR 0055, ADR 0086)") {
+  Config c;
+  c.models["cheap"] = {"openai_compat", "m", "", "", "auto", "", ""};
+  CHECK_FALSE(c.role_tier("strong"));  // mode api: nothing to call
+  CHECK(c.role_tier("cheap")->model == "m");
+  c.agents_mode = "mcp";
+  auto any = c.role_tier("strong");
+  REQUIRE(any);
+  CHECK(any->is_mcp());
+  CHECK(any->mcp_client.empty());
+  CHECK(any->model == "strong");  // a hint for the client
+  c.mcp_client = "claude";
+  auto own = c.role_tier("strong");
+  REQUIRE(own);
+  CHECK(own->bound_client() == "claude");
+  CHECK(own->model.empty());  // Claude Code's default
+  c.models["mcp_claude"] = {"mcp", "claude-sonnet-5-5", "", "", "auto", "", "claude"};
+  CHECK(c.role_tier("medium")->model == "claude-sonnet-5-5");
+  CHECK(c.role_tier("cheap")->model == "m");  // a defined one stays
+}
+
 TEST_CASE("config: [agents] client and generalized launch modes (ADR 0055)") {
   Config c;
   CHECK(c.mcp_client == "any");

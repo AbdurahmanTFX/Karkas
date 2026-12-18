@@ -51,6 +51,10 @@ bool is_secret_name(std::string_view name);
 
 // Only error lines, deduplicated, paths relative to `root`, at most `max_lines` (stage 5).
 std::string compress_build_log(std::string_view log, const fs::path& root, std::size_t max_lines = 40);
+// The same error lines one by one, the first `max` of them (docs/adr/0085: sorted by the block they name).
+std::vector<std::string> build_errors(std::string_view log, const fs::path& root, std::size_t max = 400);
+// What ninja could not write: the outputs of its "FAILED: ..." lines, in the log's order.
+std::vector<std::string> failed_outputs(std::string_view log);
 // Only compiler warning lines ("file:line:col: warning: ..."), deduplicated, paths relative to `root`.
 std::string compress_build_warnings(std::string_view log, const fs::path& root, std::size_t max_lines = 40);
 
@@ -63,6 +67,7 @@ struct BuildOptions {
   std::chrono::seconds timeout{300};
   std::vector<std::string> cmake_args;
   OutputSink on_output;            // the output of configure and build as it comes
+  bool keep_going = false;         // build what can be built after an error: every block's errors in one build (ADR 0085)
 };
 
 struct BuildResult {
@@ -72,11 +77,17 @@ struct BuildResult {
   std::string warnings;  // compressed compiler warnings (of the files compiled in this build)
   std::string log;       // full output
   std::chrono::milliseconds duration{0};
+  std::vector<std::string> errors;  // of a failed build: every error line (build_errors)
+  std::vector<std::string> failed;  // and the outputs that were not written (failed_outputs)
 };
 
 kk::Result<BuildResult> build(const BuildOptions& opts);
 // A command line run by the system's shell: {"sh", "-c", command}; Windows: cmd.exe /d /s /c (docs/adr/0046).
 std::vector<std::string> shell_argv(const std::string& command);
+// `command` as cmd.exe has to read it: the programs it names get backslashes ("build/app --x=a/b && ./run" ->
+// "build\app --x=a/b && .\run"), because cmd.exe takes "/app" for a switch of a program "build" (docs/adr/0084).
+// shell_argv does it on Windows; karkas.toml keeps one spelling for every system.
+std::string cmd_exe_command(std::string command);
 
 // A project's own build command (`[project] build_command`, ADR 0027), run by `sh -c` from `cwd`:
 // nothing is configured by Karkas.

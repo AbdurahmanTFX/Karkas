@@ -64,6 +64,7 @@ orchestrator = "strong"
 navigator    = "medium"
 worker       = "auto"
 tester       = "cheap"
+# repair     = "medium"   # makes a project build whose blocks are broken; by default the worker's model
 
 # Models per part of the block tree (ADR 0011). A block's own choice beats its level, a level
 # beats [roles].
@@ -81,9 +82,13 @@ attempts_before_escalation = 2
 
 [limits]
 max_steps_worker    = 25
+max_steps_repair    = 60       # the agent that makes a broken project build works on all its blocks in one run
 max_steps_navigator = 6
 max_tokens_per_run  = 150000
 max_parallel_agents = 2
+chat_tokens         = 100000   # Claude Code: from this size on a hook says that a new chat is cheaper (0 = never)
+read_bytes          = 24000    # Claude Code: a whole code file over this is read in pieces, kk_code (0 = no limit)
+ask_code_bytes      = 12288    # a block up to this size answers the orchestrator's ask with its code, without a model
 max_parallel_builds = 1
 build_timeout_s     = 300
 test_timeout_s      = 120

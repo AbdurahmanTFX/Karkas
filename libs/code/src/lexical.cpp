@@ -651,6 +651,40 @@ long body_line(std::string_view code, std::size_t pos, const std::vector<std::si
   return -1;
 }
 
+// JSDoc: "@typedef {Object} Picture" and "@callback Done" in a comment declare a type other files may name (docs/adr/0086).
+// `plain` is the text without its comments: where it is blank and the text is not, there is a comment.
+void add_typedefs(std::string_view text, std::string_view plain, index::FileFacts& facts) {
+  for (std::string_view tag : {"@typedef", "@callback"}) {
+    for (std::size_t at = text.find(tag); at != npos; at = text.find(tag, at + 1)) {
+      if (plain[at] != ' ') continue;  // inside a string
+      std::size_t i = at + tag.size();
+      auto skip = [&] {  // blanks and the stars that begin the lines of a comment
+        while (i < text.size() && (std::isspace(static_cast<unsigned char>(text[i])) != 0 || (text[i] == '*' && (i + 1 >= text.size() || text[i + 1] != '/')))) ++i;
+      };
+      skip();
+      if (i < text.size() && text[i] == '{') {
+        int depth = 0;
+        for (; i < text.size(); ++i) {
+          if (text[i] == '{') ++depth;
+          if (text[i] == '}' && --depth == 0) break;
+        }
+        ++i;
+        skip();
+      }
+      const auto from = std::min(i, text.size());
+      while (i < text.size() && word_char(text[i])) ++i;
+      if (i <= from || i > text.size() || std::isdigit(static_cast<unsigned char>(text[from])) != 0) continue;
+      index::SymbolFact s;
+      s.name = std::string(text.substr(from, i - from));
+      s.kind = "alias";
+      s.line = static_cast<int>(std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(at), '\n')) + 1;
+      s.exported = true;
+      s.params = -1;
+      facts.symbols.push_back(std::move(s));
+    }
+  }
+}
+
 }  // namespace
 
 std::string lexical_version() { return "lex " __DATE__ " " __TIME__; }
@@ -1009,6 +1043,7 @@ index::FileFacts analyze_lexical(const core::Language& lang, std::string_view te
   for (auto& s : facts.symbols) {
     if (s.scope.empty() && js_exports.contains(s.name)) s.exported = true;
   }
+  if (lang.id == "javascript" || lang.id == "typescript") add_typedefs(text, plain, facts);
   return facts;
 }
 

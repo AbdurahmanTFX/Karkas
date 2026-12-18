@@ -1305,3 +1305,93 @@
   settles on its language, popups and windows on tiling Wayland, another AI may run a stopped ticket, the project
   window, a block checked by its own build, a client's quota said at once). nightly merged into main first.
 - Packages for Linux and Windows rebuilt and checked as for 0.3.0-beta.1.
+
+## ADR 0084 — the first run on a real Windows (2026-12-18)
+
+- A site project on Windows 11 waited for Antigravity and OpenCode without end: `karkas-gui.exe` had written
+  `"command": "karkas"` into their configurations with no karkas on PATH, and a session that ended with exit 0 and no
+  answer was waited for as long as `mcp_wait_s`.
+- One lookup of the CLI (`core::karkas_cli`) and of the clients (`core::find_installed`); an entry whose command cannot
+  start is not "connected" (`[DEAD ]` in `karkas ai`); a run repairs its own entries (`llm::repair_mcp_entries`); a turn
+  that two sessions left unanswered fails with the client's words; a lost network is tried again for two minutes.
+- From the whole suite on that machine (GCC 16.2, UCRT, preset windows-native): `Watcher::stop` never returned; commands
+  like `build/app` did not run in cmd.exe; a program with probes never ended (karkas_probe.hpp: run `karkas gen probe` in
+  existing projects); with ccache the generated tests matched no file and passed; paths in errors were absolute.
+- The launcher's tests run on Windows too; the reference project writes its test files to the system's temp folder and
+  the benchmark looks for `wavkit.exe`. Tests 701 on Windows, 700 pass. Left: an unchanged index update takes 120 to
+  140 ms there (budget 100 ms), in a release build too.
+
+## ADR 0085 — a ticket finishes by itself (2026-12-18)
+
+- The platformer again: four tickets for one broken build, two quotas, a ticket closed as done over a build that failed.
+  Workers repaired a build that breaks between blocks one block at a time, and answered for what was broken before them.
+- The project is built and tested before the first agent (`ITestService::check_project`, ninja goes on after errors);
+  only what was whole then and fails now is a regression. Plans are sorted by the links. A header its card describes is
+  written by the program when the build needs it (`write_missing_api`).
+- A request for the build goes to one repair agent for all blocks, without the orchestrator (`Sandbox::project_wide`,
+  prompt `repair.txt`, `[roles] repair`, `[limits] max_steps_repair`); so does a block that uses a broken one, and
+  what is left before closing.
+- Finished work closes only after the whole project builds, nothing that was whole fails, and the changed blocks make the
+  calls of their cards (new drift rule D10). Otherwise the ticket is escalated and names what is left.
+- A quota that resets within six hours is waited for and the run goes on by itself; a pause is of one client
+  (`.karkas/mcp/paused/`), another AI is not held.
+- Measured on the platformer as it was before T-0005 (the table is in the ADR): one start, 164 s and
+  $0.63 to a game that builds, passes its tests and opens its window; 0.3.1-beta.1 had three blocks of it repaired after
+  three starts; one agent without Karkas needed two prompts and $0.78 for the same.
+- Found by measuring: a turn over 50,000 characters reaches Claude Code's model as a 2 KB preview (`McpTurns` now cuts the
+  middle), and a test that prints megabytes took the parser of the results minutes.
+
+## ADR 0086 — blocks without api/, pages that load what exists, errors that end no run (2026-12-18)
+
+- The first web site made by Karkas's agents (29 min, 77 sessions, $3.69) opened without its style and its pictures, and the
+  human had to say so twice. The ADR lists the seven causes.
+- `report` has `left`: what other blocks still need keeps the ticket open and is sent to them; an approved card change
+  frees its blocks for one more send.
+- Outside C/C++ (`core::flat_blocks`) a block keeps its files in its folder: cards, `approve L0` (skeletons), `implement all`; no api/
+  to write or freeze, prompts `worker_files` and `composer_files`, the stylesheet last. Briefs, removal, merge, `karkas run` follow.
+- New drift rule D11 (a page loads a missing file, or a module as a classic script); `core/page.hpp` reads the tags of a page.
+- Errors of the cards: the architect may not report over them, `karkas design "<text>"` changes a design that exists and keeps
+  the idea, a ticket has them corrected first while L0 is not approved or with Auto.
+- Mode mcp: roles without a model entry run on the connected client, a lost network of a Claude session is tried again, its
+  limit is waited for by the clock it names.
+
+## ADR 0087 — where the work stands, for a new chat (2026-12-18)
+
+- The main chat is what costs: on 2026-12-18 it read 78.5M tokens from the cache in 347 calls (about 233K a call), a whole site
+  run of Karkas's agents 1.8M. A chat can be cleared only when the next one knows where the work stands.
+- `Index::now()` (`karkas now`, MCP tool `kk_now`): goal, rules, state, changes that wait, tickets, decisions, what was tried, what was
+  done, the next step, the places to look at, the blocks; at most 3000 bytes, made without a model. pigs_site 1.5 KB, Test_game 2.1 KB.
+- `.karkas/now.ksl` (`core::note_now`, `core::load_now`) keeps what only the working model knows: `decided`, `tried`, `next`, `done`, one line
+  at a time. `done` clears `tried` and `next`.
+- `karkas ai connect claude` and `init --ai mcp:claude` put a SessionStart hook (startup, clear, compact) into `.claude/settings.json`; the
+  user's settings stay, `disconnect` takes it out. `kk_now(done=...)` and the end of a closed ticket say that the chat may be cleared.
+- Measured with `karkas chat` (ADR 0088).
+
+## ADR 0088 — a chat that stays small (2026-12-19)
+
+- `karkas chat` (libs/metrics/chat): steps, size and price of the chats of Claude Code on a project, from its transcripts. `kk_now(done=...)` ends
+  with the line of the chat.
+- `karkas ai connect claude` writes three hooks: the digest (ADR 0087), the size of the chat at the end of an answer (`[limits] chat_tokens`), and
+  big code files in pieces (`[limits] read_bytes`); `--chat-model` sets the model of the project's chats.
+- `core::pieces_of`, `Index::code_of`, tool `kk_code`, `karkas code`, `read_file(name=...)` for the agents: one function instead of a file.
+- `kk_drift`, `kk_changes` and `kk_run_tests` are short when nobody asked for one block.
+- An `ask` about a block of at most 12 KB is answered by the program with its code; the orchestrator gets `decided` and `tried`.
+- `agents::fix_simple`, `karkas fix`: paths of pages and forgotten includes of the standard library, before the repair agent.
+- The chat of karkas-gui has `/now`. D09 no longer takes `clock::now()` for a call into a block (T-0007).
+
+## ADR 0089 — a window nobody looks at (2026-12-19)
+
+- On Wayland karkas-gui stood still, with all its tiles, while its main window was on a hidden workspace: the swap waited for a sign that never
+  came. The program now keeps the time between frames itself there (`apps/gui/pace.hpp`).
+- The idle window no longer draws 60 frames a second on Wayland.
+- A tile next to the main window fills its window, without a black band at its right and top (T-0008).
+
+## Release v0.3.2 (2026-12-19)
+
+- Version 0.3.2 without a pre-release label: ADR 0084 to 0089 since 0.3.1-beta.1. nightly merged into main; the one release on GitHub, marked as
+  the latest. The seven earlier releases were removed at the user's wish, their tags stay; a workflow of an older `karkas gen ci` needs
+  `karkas gen ci --force`.
+- Checked: 857 of 857 tests on Linux, `karkas check` 0 errors; under wine 823 of 839 (the 16 that fail need git, cmake or a compiler there, or the
+  100 ms budget of the index).
+- Packages for Linux (glibc 2.38+, libcurl, SQLite 3) and Windows built from this tree. The packaged window of Linux in a nested Hyprland: hidden, side
+  by side and with only a tile visible; the packaged window and CLI of Windows under wine. Not run on a real Windows.

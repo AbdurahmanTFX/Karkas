@@ -346,3 +346,152 @@ TEST_CASE("architect tools: write_api refuses symlinks, backslashes and traversa
   CHECK_FALSE(std::filesystem::exists(outside / "pwned.hpp"));
 #endif
 }
+
+TEST_CASE("sandbox: the repair agent works on the whole project, and only on code its blocks own (ADR 0085)") {
+  test::FixtureCopy p("wavkit");
+  test::write(p / "build/generated.cpp", "int x;\n");
+  test::write(p / ".karkas/secret.txt", "x\n");
+  auto sb = agents::Sandbox::project_wide(wav(p), {}, {"blocks/stream/ring/tests/contract/ring_contract.cpp"}, {"stream.ring"}, false);
+  CHECK(sb.resolve_read("blocks/stream/ring/impl/ring.cpp"));
+  CHECK(sb.resolve_read("blocks/mix/block.ksl"));
+  CHECK(sb.resolve_read("CMakeLists.txt"));
+  CHECK_FALSE(sb.resolve_read("build/generated.cpp"));
+  CHECK_FALSE(sb.resolve_read(".karkas/secret.txt"));
+  CHECK_FALSE(sb.resolve_read("../other"));
+  CHECK_FALSE(sb.resolve_read("/etc/passwd"));
+  CHECK(sb.resolve_write("blocks/mix/impl/mix.cpp"));
+  CHECK(sb.resolve_write("blocks/mix/impl/new_file.cpp"));
+  CHECK(sb.resolve_write("blocks/stream/ring/tests/unit/new_test.cpp"));
+  CHECK(sb.resolve_write("blocks/mix/api/mix.hpp"));
+  CHECK(sb.resolve_write("cmake/user.cmake"));
+  CHECK(sb.resolve_write("blocks/stream/ring/tests/contract/ring_contract.cpp"));  // it does not compile
+  CHECK_FALSE(sb.resolve_write("blocks/mix/tests/contract/mix_contract.cpp"));
+  CHECK_FALSE(sb.resolve_write("CMakeLists.txt"));
+  CHECK_FALSE(sb.resolve_write("blocks/new/impl/a.cpp"));
+  auto card = sb.resolve_write("blocks/mix/block.ksl");
+  REQUIRE_FALSE(card);
+  CHECK_MESSAGE(core::contains(card.error().message, "needs_contract_change"), card.error().message);
+  CHECK(sb.display(*sb.resolve_read("stream.ring:api/ring.hpp")) == "blocks/stream/ring/api/ring.hpp");  // a worker's way to say it
+  CHECK(sb.api_access_of(*sb.resolve_read("blocks/stream/ring/api/ring.hpp")) == agents::ApiAccess::ValuesOnly);
+  CHECK(sb.api_access_of(*sb.resolve_read("blocks/mix/api/mix.hpp")) == agents::ApiAccess::Full);
+  auto free = agents::Sandbox::project_wide(wav(p), {}, {}, {"stream.ring"}, true);
+  CHECK(free.api_access_of(*free.resolve_read("blocks/stream/ring/api/ring.hpp")) == agents::ApiAccess::Full);
+
+  // The human limited the ticket: everything is readable, only the blocks of the scope change.
+  auto scoped = agents::Sandbox::project_wide(wav(p), {"stream"}, {}, {}, true);
+  CHECK(scoped.resolve_read("blocks/mix/impl/mix.cpp"));
+  CHECK(scoped.resolve_write("blocks/stream/pump/impl/pump.cpp"));
+  auto outside = scoped.resolve_write("blocks/mix/impl/mix.cpp");
+  REQUIRE_FALSE(outside);
+  CHECK_MESSAGE(core::contains(outside.error().message, "stream"), outside.error().message);
+  CHECK_FALSE(scoped.resolve_write("cmake/user.cmake"));
+}
+
+TEST_CASE("tools: the repair agent's build shows the errors by block, a frozen api/ keeps its declarations (ADR 0085)") {
+  test::FixtureCopy p("wavkit");
+  test::FakeTests tests;
+  tests.check_fn = [] {
+    agents::TestRun r;
+    r.errors = {"blocks/mix/impl/mix.cpp:3:1: error: no", "blocks/stream/ring/impl/ring.cpp:4:1: error: no"};
+    r.broken = {"mix", "stream.ring"};
+    r.text = "build failed\n";
+    return r;
+  };
+  agents::LeafToolHost host(agents::Sandbox::project_wide(wav(p), {}, {}, {"stream.ring"}, false), agents::Role::Worker, tests, {});
+  const auto call = [&](const std::string& name, const nlohmann::json& in) { return host.call({"1", name, in.dump()}); };
+  const auto build = call("build", nlohmann::json::object());
+  CHECK_MESSAGE(core::contains(build.content, "== mix (1 error(s))"), build.content);
+  CHECK(core::contains(build.content, "== stream.ring (1 error(s))"));
+  const auto header = test::read(p / "blocks/stream/ring/api/ring.hpp");
+  auto r = call("write_file", {{"path", "blocks/stream/ring/api/ring.hpp"}, {"content", header + "void other();\n"}});
+  CHECK(r.is_error);
+  r = call("write_file", {{"path", "blocks/mix/api/mix.hpp"}, {"content", test::read(p / "blocks/mix/api/mix.hpp") + "void other();\n"}});
+  CHECK_MESSAGE(!r.is_error, r.content);
+  CHECK(host.written().contains("blocks/mix/api/mix.hpp"));
+  for (const auto& t : host.tools()) CHECK_MESSAGE(!core::contains(t.description, "your block"), t.name);
+}
+
+namespace {
+
+// A web page: app uses gallery, gallery reads the texts of content, theme styles all of them (docs/adr/0086).
+struct WebPage {
+  test::TempDir d{"web"};
+  WebPage() {
+    test::write(d / "project.ksl", "@project site\nlang    html css javascript\n");
+    card("app", "kind entry\nthread ui\ncall gallery:render\nuse theme\n");
+    card("gallery", "kind leaf\nthread ui\ncall content:texts\nfn render(root) -> void\n");
+    card("content", "kind leaf\nthread any\nfn texts() -> list\n");
+    card("care", "kind leaf\nthread any\nfn topics() -> list\n");
+    card("theme", "kind shared\nthread ui\nnote the stylesheet theme.css of every block\n");
+    test::write(d / "blocks/app/index.html", "<main id=\"root\"></main>\n");
+    test::write(d / "blocks/gallery/gallery.js", "var gallery = {};\n");
+    test::write(d / "blocks/content/content.js", "var content = {};\n");
+    test::write(d / "blocks/theme/theme.css", "body { margin: 0 }\n");
+  }
+  void card(const std::string& id, const std::string& lines) { test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose does " + id + "\n" + lines); }
+  core::Schema schema() {
+    auto s = core::load_schema(d.path());
+    REQUIRE(s);
+    return *s;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("sandbox: outside C/C++ the files of a block lie in its folder (ADR 0086)") {
+  WebPage w;
+  agents::Sandbox sb(w.schema(), "gallery", agents::Role::Worker);
+  for (const char* p : {"gallery.js", "img/pig.svg", "tests/unit/gallery.test.js", "impl/old.js"}) CHECK_MESSAGE(sb.resolve_write(p), p);
+  for (const char* p : {"block.ksl", "tests/contract/gallery.test.js", "mocks/x.js", "AGENTS.md", "../content/content.js", "content:content.js"}) {
+    CHECK_MESSAGE(!sb.resolve_write(p), p);
+  }
+  auto own = sb.resolve_read("gallery.js");
+  REQUIRE(own);
+  CHECK(sb.display(*own) == "gallery.js");
+  auto n = sb.resolve_read("content:content.js");
+  REQUIRE_MESSAGE(n, (n ? "" : n.error().str()));
+  CHECK(sb.display(*n) == "content:content.js");
+  CHECK(sb.resolve_read("theme:theme.css"));  // shared
+  CHECK(sb.resolve_read("app:index.html"));   // it uses this block
+  auto refused = sb.resolve_read("nowhere:x.js");
+  REQUIRE_FALSE(refused);
+  CHECK_MESSAGE(core::contains(refused.error().message, "as '<block>:<file>'"), refused.error().message);
+
+  CHECK_FALSE(sb.resolve_read("care:care.js"));  // not linked
+
+  agents::Sandbox tester(w.schema(), "gallery", agents::Role::Tester);
+  CHECK(tester.resolve_read("gallery.js"));  // its public names are the contract
+  CHECK(tester.resolve_write("tests/contract/gallery.test.js"));
+  CHECK_FALSE(tester.resolve_write("gallery.js"));
+}
+
+TEST_CASE("sandbox: the block of the stylesheet reads the pages and scripts it styles (ADR 0086)") {
+  WebPage w;
+  agents::Sandbox sb(w.schema(), "theme", agents::Role::Worker);
+  for (const char* p : {"app:index.html", "gallery:gallery.js", "content:content.js"}) CHECK_MESSAGE(sb.resolve_read(p), p);
+  CHECK_FALSE(sb.resolve_write("gallery:gallery.js"));
+  const auto n = sb.neighbor_blocks();
+  CHECK(std::find(n.begin(), n.end(), "gallery") != n.end());
+}
+
+TEST_CASE("sandbox: the repair agent writes the files of a block outside C/C++, not its card or contract tests (ADR 0086)") {
+  WebPage w;
+  auto sb = agents::Sandbox::project_wide(w.schema(), {}, {}, {}, false);
+  CHECK(sb.resolve_write("blocks/gallery/gallery.js"));
+  CHECK(sb.resolve_write("blocks/theme/theme.css"));
+  CHECK_FALSE(sb.resolve_write("blocks/gallery/block.ksl"));
+  CHECK_FALSE(sb.resolve_write("blocks/gallery/tests/contract/gallery.test.js"));
+  CHECK_FALSE(sb.resolve_write("blocks/block.ksl"));
+}
+
+TEST_CASE("tools: read_file gives one function by its name (ADR 0088)") {
+  test::FixtureCopy p("wavkit");
+  test::FakeTests tests;
+  test::write(p / "blocks/stream/ring/impl/extra.cpp", "int a() {\n  return 1;\n}\n\nint b() {\n  return 2;\n}\n");
+  agents::LeafToolHost host(agents::Sandbox(wav(p), "stream.ring", agents::Role::Worker), agents::Role::Worker, tests, {"stream.ring"});
+  auto r = host.call({"1", "read_file", R"({"path":"impl/extra.cpp","name":"b"})"});
+  CHECK(r.content == "lines 5-7\nint b() {\n  return 2;\n}\n");
+  r = host.call({"2", "read_file", R"({"path":"impl/extra.cpp","name":"c"})"});
+  CHECK(r.is_error);
+  CHECK_MESSAGE(core::contains(r.content, "no definition of c"), r.content);
+}

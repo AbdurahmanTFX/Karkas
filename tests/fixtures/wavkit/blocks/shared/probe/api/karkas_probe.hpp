@@ -74,6 +74,10 @@ class Recorder {
     file_ = std::fopen(name.c_str(), "a");
     if (file_ == nullptr) return;
     enabled_ = true;
+    // The first number a MinGW program prints registers a handler with atexit. Here, not in the thread: at the end of
+    // the program ~Recorder waits for the thread under the lock that atexit takes, and it would never end.
+    char number[40];
+    (void)std::snprintf(number, sizeof number, "%.17g", 0.5);
     thread_ = std::thread([this] {
       while (!stop_) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));

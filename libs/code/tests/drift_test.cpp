@@ -182,6 +182,16 @@ TEST_CASE("drift D09: call into a block without a call link (heuristic)") {
   CHECK(core::contains(d[0].message, "set_cutoff() of dsp.lowpass"));
 }
 
+TEST_CASE("drift D09: a qualified call of another class or of the standard library is no call into the block (T-0007)") {
+  Broken p;
+  p.edit("blocks/mix/impl/mix.cpp", "    out.assign(len, Frame{});",
+         "    out.assign(len, Frame{});\n    std::set_cutoff(1.0f, 2.0f);\n    clock::set_cutoff(1.0f, 2.0f);");
+  CHECK(p.with("D09").empty());
+  // Through the namespace of the block it is one.
+  p.edit("blocks/mix/impl/mix.cpp", "    std::set_cutoff(1.0f, 2.0f);", "    wk::set_cutoff(1.0f, 2.0f);");
+  CHECK(p.with("D09").size() == 1);
+}
+
 TEST_CASE("drift: the index stores D issues and marks blocks") {
   Broken p;
   p.edit("blocks/stream/pump/impl/pump.cpp", "#include \"reader.hpp\"", "#include \"reader.hpp\"\n#include \"chain.hpp\"");
@@ -245,4 +255,113 @@ TEST_CASE("drift: facts of another analyzer version are not reused (ADR 0029)") 
   REQUIRE(st);
   CHECK(st->changed);
   CHECK(b.analyzed > 0);  // every file again with the new analyzer
+}
+
+TEST_CASE("drift D10: a call link of the card that the code never makes (ADR 0085)") {
+  // Test_game: the card of app said call window:launch, its code opened no window and the ticket was closed as done.
+  test::TempDir d{"dead_call"};
+  test::write(d / "project.ksl", "@project game\nlang    cpp\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\n");
+  auto leaf = [&](const std::string& id, const std::string& lines, const std::string& api, const std::string& impl) {
+    test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose p\n" + lines);
+    if (!api.empty()) test::write(d / ("blocks/" + id + "/api/" + id + ".hpp"), "#pragma once\n" + api);
+    if (!impl.empty()) test::write(d / ("blocks/" + id + "/impl/" + id + ".cpp"), impl);
+  };
+  leaf("window", "kind leaf\nthread main\nfn launch() -> void\nfn present() -> void\n", "namespace window { void launch(); void Present(); }\n",
+       "namespace window { void launch() {}\nvoid Present() {} }\n");
+  leaf("input", "kind leaf\nthread main\nfn poll() -> int\n", "namespace input { int poll(); }\n", "namespace input { int poll() { return 1; } }\n");
+  leaf("later", "kind leaf\nthread main\nfn go() -> void\n", "", "");  // designed, not written
+  leaf("audio", "kind leaf\nthread main\nfn beep() -> void\n", "", "void beep() {}\n");  // written, without its header
+  const std::string card = "kind entry\nthread main\ncall window:launch\ncall window:present\ncall input:poll\ncall later:go\ncall audio:beep\n";
+  leaf("app", card, "", "// window::launch() comes later\nint main() {\n  auto next = &input::poll;  // a call through a pointer\n  window::Present();\n  return next();\n}\n");
+  auto d10 = [&] {
+    auto s = core::load_schema(d.path());
+    REQUIRE(s);
+    std::vector<core::Issue> out;
+    for (auto& i : code::check_drift(*s)) {
+      if (i.code == "D10") out.push_back(i);
+    }
+    return out;
+  };
+  auto found = d10();
+  REQUIRE(found.size() == 2);
+  CHECK_MESSAGE(core::contains(found[1].message, "audio:beep"), found[1].message);
+  CHECK(found[0].severity == 'W');
+  CHECK(found[0].block == "app");
+  CHECK(found[0].loc.file == "blocks/app/block.ksl");
+  CHECK(found[0].loc.line == 5);
+  CHECK_MESSAGE(core::contains(found[0].message, "window:launch"), found[0].message);
+  leaf("app", card, "", "void beep();\nint main() { window::launch(); window::Present(); beep(); return input::poll(); }\n");
+  CHECK(d10().empty());
+  std::filesystem::remove_all(d / "blocks/app/impl");  // no code yet: nothing to compare the card with
+  CHECK(d10().empty());
+}
+
+namespace {
+
+// A small web page of three blocks, loaded from files (docs/adr/0086).
+struct Page {
+  test::TempDir d{"page"};
+  Page() {
+    test::write(d / "project.ksl", "@project site\nlang    html css javascript\n");
+    card("app", "kind entry\nthread ui\ncall gallery:render\nuse theme\n");
+    card("gallery", "kind leaf\nthread ui\nfn render(root) -> void\n");
+    card("theme", "kind shared\nthread ui\n");
+    html("<link rel=\"stylesheet\" href=\"../theme/theme.css\">\n<script src=\"../gallery/gallery.js\"></script>\n<script src=\"app.js\"></script>\n");
+    test::write(d / "blocks/app/app.js", "gallery.render(document.body);\n");
+    test::write(d / "blocks/gallery/gallery.js", "var gallery = { render: function (root) { return root; } };\n");
+    test::write(d / "blocks/theme/theme.css", "body { margin: 0 }\n");
+  }
+  void card(const std::string& id, const std::string& lines) { test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose does " + id + "\n" + lines); }
+  void html(const std::string& head) { test::write(d / "blocks/app/index.html", "<!doctype html>\n" + head + "<img src=\"https://x.org/a.png\">\n"); }
+  std::vector<core::Issue> d11() {
+    auto s = core::load_schema(d.path());
+    REQUIRE(s);
+    std::vector<core::Issue> out;
+    for (auto& i : code::check_drift(*s)) {
+      if (i.code == "D11") out.push_back(i);
+    }
+    return out;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("drift D11: a page that loads a file nobody wrote (ADR 0086)") {
+  Page p;
+  CHECK(p.d11().empty());
+  std::filesystem::remove(p.d / "blocks/theme/theme.css");
+  auto d = p.d11();
+  REQUIRE(d.size() == 1);
+  CHECK(d[0].severity == 'E');
+  CHECK(d[0].block == "app");
+  CHECK(d[0].loc.file == "blocks/app/index.html");
+  CHECK(d[0].loc.line == 2);
+  CHECK_MESSAGE(core::contains(d[0].message, "../theme/theme.css"), d[0].message);
+  CHECK_MESSAGE(core::contains(d[0].message, "does not exist"), d[0].message);
+}
+
+TEST_CASE("drift D11: a script with export that the page loads as a classic one (ADR 0086)") {
+  Page p;
+  test::write(p.d / "blocks/gallery/gallery.js", "// export is only a word here\nconst s = \"export function\";\nexport function render(root) { return root; }\n");
+  auto d = p.d11();
+  REQUIRE(d.size() == 1);
+  CHECK(d[0].block == "app");
+  CHECK_MESSAGE(core::contains(d[0].message, "../gallery/gallery.js"), d[0].message);
+  CHECK_MESSAGE(core::contains(d[0].message, "type=\"module\""), d[0].message);
+  p.html("<link rel=\"stylesheet\" href=\"../theme/theme.css\">\n<script type=\"module\" src=\"../gallery/gallery.js\"></script>\n");
+  CHECK(p.d11().empty());
+  test::write(p.d / "blocks/gallery/gallery.js", "// export is only a word here\nconst s = \"\\\nexport function\";\nimport('./x.js');\n");
+  p.html("<script src=\"../gallery/gallery.js\"></script>\n");
+  CHECK(p.d11().empty());  // a word in a comment, a string, and the import() call are fine in a classic script
+}
+
+TEST_CASE("drift D11: only a project that is a page is asked for what its pages load, elsewhere it is a hint (ADR 0086)") {
+  for (const char* lang : {"cpp", "python html", "typescript html"}) {  // a server or a build puts the files where the page asks for them
+    Page p;
+    test::write(p.d / "project.ksl", std::string("@project site\nlang    ") + lang + "\n");
+    std::filesystem::remove(p.d / "blocks/theme/theme.css");
+    auto d = p.d11();
+    REQUIRE_MESSAGE(d.size() == 1, lang);
+    CHECK_MESSAGE(d[0].severity == 'W', lang);
+  }
 }

@@ -7,17 +7,7 @@ Prefer data links over shared state. Declare via= for every thread crossing. Use
 If project.ksl has `lang auto`, pick the most fitting language(s) for the idea (e.g. `html css javascript`
 for a web site/app, `python` for ML/data/scripts, `cpp` or `rust` for a systems/high-performance engine,
 `go` for a CLI/network service) and state the chosen `lang`, build/run/test commands, and rules in your report.
-For C/C++ leaves also write api/ headers with write_api: plain data types and the functions of the card, no
-implementation, dependencies passed through constructors or factory functions, no exceptions across blocks
-(Result<T>). Follow the style of the project's existing headers shown in the context (free functions in a
-namespace, or abstract interfaces struct IName { virtual ... = 0; }); in a new project use interfaces.
-For languages without separate headers (Python, JS/TS, Go, Rust, shell, Lua, ...), do not write C++ api/
-headers: a block's exported symbols (`export`, `pub`, ...) are its api.
-When the context shows the current api/ of the block, update that header in place: same namespace, same
-style, every declaration the card still lists kept as it is; add or change only what the card requires.
-Port types must be declared in the supplier's api/ or shared.types.
-Every fn of a card must appear in its api/ with the same name and parameter count.
-Keep cards consistent: every from= / call / use must name an existing block and port.
+{{architect_api}}Keep cards consistent: every from= / call / use must name an existing block and port.
 When done call report(status=done) with a one-line summary. Do not write prose outside tool calls.
 
 {{ksl_reference}}

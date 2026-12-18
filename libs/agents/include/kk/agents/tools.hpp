@@ -92,6 +92,9 @@ class LeafToolHost final : public IToolHost {
   bool api_written_ = false;
 };
 
+// A group whose children are not designed yet: an error of the schema, but no mistake of the architect (13.1).
+bool is_empty_group(const core::Issue& i);
+
 // Architect: writes cards and api/ headers within its scope (13.1).
 class ArchitectToolHost final : public IToolHost {
  public:
@@ -103,6 +106,11 @@ class ArchitectToolHost final : public IToolHost {
   // With the human's prototype (docs/adr/0035): propose_alternative is offered and report(done)
   // is refused until the prototype is kept or each gap is explained.
   void set_sketch(Sketch s) { sketch_ = std::move(s); }
+  // Work on cards that exist (docs/adr/0086): every card, or those of `blocks` and inside them, may be written; the ports
+  // of a frozen block change through propose_change only, and its diff is checked in the run.
+  void allow_cards(std::vector<std::string> blocks) { cards_ = std::move(blocks); }
+  // A group without children counts as an error: a ticket cannot run with one, a design may end with one.
+  void need_no_errors() { no_errors_ = true; }
   [[nodiscard]] const std::vector<std::string>& alternatives() const { return alternatives_; }  // "C-NNNN title"
   [[nodiscard]] const std::map<std::string, std::string>& sketch_map() const { return map_; }
   [[nodiscard]] const std::string& deviations() const { return deviations_; }
@@ -113,6 +121,13 @@ class ArchitectToolHost final : public IToolHost {
   std::string scope_;
   std::set<std::string> frozen_;
   std::vector<std::string> written_;
+  [[nodiscard]] bool may_write(const std::string& block) const;
+  // Errors of the cards this run has to correct: in its scope, or not there before its first call.
+  [[nodiscard]] std::vector<std::string> open_errors(const core::Schema& schema) const;
+  std::optional<std::vector<std::string>> cards_;
+  bool no_errors_ = false;
+  std::optional<std::vector<core::Issue>> before_;  // the issues at the first call
+  int refused_ = 0;                                 // reports refused because of errors
   std::optional<Sketch> sketch_;
   std::vector<std::string> alternatives_;
   std::map<std::string, std::string> map_;

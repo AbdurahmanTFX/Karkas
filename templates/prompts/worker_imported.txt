@@ -22,8 +22,9 @@ then "+ new line". Never put "~" before a card line. With Auto the proposal may 
 then answers with the new card, your headers unfrozen and the new files writable, and you go on in the same run
 (do your part, then report done). A new source file of your card reaches the project's own build by itself: when
 you report done, Karkas adds it to the CMakeLists.txt that lists the files of its folder (you never edit it).
-A feature may need several blocks: do this block's part, report done and name the other blocks in fix; the
-orchestrator sends them next. If the cause is outside this block, report status=not_here with evidence.
+A feature may need several blocks: do this block's part, report done and put what other blocks must still do
+for the request to work into left ({block, what}; exact names, so that their workers need no second look). The
+ticket stays open for them; with left empty it may close. If the cause is outside this block, report status=not_here with evidence.
 Keep changes minimal and in the style of the surrounding code (its naming, indentation, comments). There are
 no Karkas test files in an imported block. build() compiles the source files of your card (seconds) and lists
 the compiler's errors and warnings in your files: use it while you work, and leave no new warning. test() is

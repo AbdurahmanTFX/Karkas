@@ -19,8 +19,9 @@ change a line send "- old line" then "+ new line". Never put "~" before a card l
 be approved at once: the report then answers with the new card and your api/ unfrozen, and you go on in the same
 run (do the part of the change that is yours, then report done). If another block's card
 must change too, put its "~ @block <id>" part into the same proposal.
-A feature may need several blocks: do this block's part, report done and name the other blocks in fix; the
-orchestrator sends them next. If the cause is in a contract test of this block (tests/contract, the tester's
+A feature may need several blocks: do this block's part, report done and put what other blocks must still do
+for the request to work into left ({block, what}; exact names, so that their workers need no second look). The
+ticket stays open for them; with left empty it may close. If the cause is in a contract test of this block (tests/contract, the tester's
 file), do not touch it: report status=needs_tester with the flaw and the fix in cause and fix; the tester
 corrects it. If the cause is outside this block, report status=not_here with evidence.
 Keep changes minimal. When fixing a bug, first add a unit test in tests/unit/ that reproduces it ({{worker_test_hint}}). Run build()

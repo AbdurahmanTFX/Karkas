@@ -25,7 +25,7 @@
 
 ![Karkas demo](docs/media/karkas-demo.gif)
 
-<p align="center"><i>Full video (1080p, 99 s): <a href="https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.1/karkas-demo.mp4">karkas-demo.mp4</a></i></p>
+<p align="center"><i>Full video (1080p, 99 s): <a href="https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.3.2/karkas-demo.mp4">karkas-demo.mp4</a></i></p>
 
 <!-- **Security and trust:**[![M8ven Score](https://m8ven.ai/badge/mcp/abdurahmantfx-karkas-wvxva9?v=b5c516e707dda52992478b88c06f6bca)](https://m8ven.ai/mcp/abdurahmantfx-karkas-wvxva9?s=readme) -->
 
@@ -101,9 +101,6 @@ inv     a single track with gain 1.0 passes through unchanged
 
 ## Screenshots
 
-The video and the pictures show the `nightly` branch. The v0.2.1 packages below still have the earlier look; to
-get the new one now, [build it from source](#build-from-source).
-
 | | |
 |---|---|
 | ![Schema and inspector](docs/media/02-schema.png) | ![A group's level](docs/media/03-level.png) |
@@ -123,25 +120,25 @@ get the new one now, [build it from source](#build-from-source).
 
 ## Download
 
-Alpha version **[v0.2.1](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.2.1)**:
+Alpha version **[v0.3.2](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.3.2)**:
 
 | Package | Linux x86-64 | Windows x86-64 |
 |---|---|---|
-| **Karkas** — the application (the window and the CLI it runs) | [karkas-gui-0.2.1-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.1/karkas-gui-0.2.1-linux-x86_64.tar.gz) | [karkas-gui-0.2.1-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.1/karkas-gui-0.2.1-windows-x86_64.zip) |
-| **karkas** — the command line alone | [karkas-cli-0.2.1-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.1/karkas-cli-0.2.1-linux-x86_64.tar.gz) | [karkas-cli-0.2.1-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.1/karkas-cli-0.2.1-windows-x86_64.zip) |
+| **Karkas** — the application (the window and the CLI it runs) | [karkas-gui-0.3.2-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.3.2/karkas-gui-0.3.2-linux-x86_64.tar.gz) | [karkas-gui-0.3.2-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.3.2/karkas-gui-0.3.2-windows-x86_64.zip) |
+| **karkas** — the command line alone | [karkas-cli-0.3.2-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.3.2/karkas-cli-0.3.2-linux-x86_64.tar.gz) | [karkas-cli-0.3.2-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.3.2/karkas-cli-0.3.2-windows-x86_64.zip) |
 
 **Linux** — glibc 2.38 or newer (Ubuntu 24.04, Fedora 39, Debian 13, Arch…) with libcurl, SQLite 3 and
 OpenGL 3.3. Unpack and run `./bin/karkas-gui`, or install it for yourself with a menu entry and the icon:
 
 ```sh
-tar xf karkas-gui-0.2.1-linux-x86_64.tar.gz
-cd karkas-gui-0.2.1-linux-x86_64
+tar xf karkas-gui-0.3.2-linux-x86_64.tar.gz
+cd karkas-gui-0.3.2-linux-x86_64
 ./install.sh            # into ~/.local;  sudo PREFIX=/usr/local ./install.sh for everyone
 ```
 
 **Windows** 10/11 — unpack and run `karkas-gui.exe` (keep `karkas.exe` next to it). Each `.exe` is a single
-static file. The Windows port is new: it is cross-compiled with MinGW-w64 and was tested under wine, not yet
-on a real Windows machine — reports are welcome.
+static file. The Windows port is new: it is cross-compiled with MinGW-w64. An earlier build ran on a real
+Windows 11, this version was checked under wine only — reports are welcome.
 
 Agents work with **any AI** — via API (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
 `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, local Ollama / LM Studio / llama.cpp, or any OpenAI-compatible
@@ -158,7 +155,7 @@ karkas design          # the architect drafts the top level, then stops for you
 karkas gui             # look at it, edit the cards
 karkas approve L0
 karkas expand --all    # groups and interfaces, then stops again
-karkas approve api     # freeze, generate CMake, skeletons and mocks
+karkas approve api     # freeze, generate CMake, skeletons and mocks (C/C++ only)
 karkas implement all   # testers and workers write the code
 karkas test
 ```
@@ -179,6 +176,15 @@ karkas ai disconnect deepseek       # an API too: its [models.*] leave the proje
 
 `karkas init` writes `AGENTS.md` for all coding agents (`CLAUDE.md` and `.claude/agents/` are added only when
 Claude Code is installed) and configures models from any detected provider automatically.
+
+`karkas now` says where the work stands in at most 3 KB: goal, state, open tickets, decisions, what was tried, the next
+step, the blocks. The program makes it without a model. `karkas ai connect claude` adds a hook that puts it into each new
+chat of Claude Code, so a chat can be cleared after a task and nothing is lost; other clients call the tool `kk_now`.
+
+The same command adds two more hooks, because a chat sends all of itself again with every step: one says at the end of an
+answer that the chat has passed `[limits] chat_tokens` (100K) and a new one is cheaper, the other has big code files read in
+pieces (`karkas code <block> <function>`, tool `kk_code`). `karkas chat` shows what the chats of this project cost, and
+`--chat-model sonnet` sets the model they start with. `karkas fix` repairs simple errors without a model.
 
 Everyday commands: `karkas task "add a reverb effect"`, `karkas debug "the sound crackles"`,
 `karkas ticket list`, `karkas change list`, `karkas check`, `karkas query path io.reader mix`,
@@ -233,7 +239,7 @@ docs/           SPEC.txt (the specification, in Russian), adr/ (decision records
 
 ## Status
 
-Version 0.2.1 is an **alpha**: it works, but the formats and the window still change between
+Version 0.3.2 is an **alpha**: it works, but the formats and the window still change between
 versions. Linux is the main platform; the Windows port is new. The specification and the decision records are in
 the repository; parts of the docs are in Russian.
 

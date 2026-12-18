@@ -2,7 +2,7 @@
 
 `karkas check --base <commit>` compares the project with a commit: the issues the change brought, the ones
 it fixed and what it did to the schema — blocks added and removed, card lines, links. The checks are the
-usual ones (the KSL checks of the cards and drift D01–D09 of the code against them); no model is involved,
+usual ones (the KSL checks of the cards and drift D01–D11 of the code against them); no model is involved,
 so a run costs only the runner's minutes.
 
 The action in this repository runs it on a pull request, puts the report into the job summary and into one
@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AbdurahmanTFX/Karkas@v0.2.1   # 0.2.0 and later have `karkas check --base`
+      - uses: AbdurahmanTFX/Karkas@v0.3.2
         # with:
         #   path: .          # the project's folder (with project.ksl)
         #   fail-on: new     # new | any | none

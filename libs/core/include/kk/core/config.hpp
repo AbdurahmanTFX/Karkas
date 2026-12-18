@@ -175,6 +175,10 @@ struct Config {
   ModelMaps api_maps, mcp_maps;
   [[nodiscard]] bool mcp() const { return agents_mode == "mcp"; }
   [[nodiscard]] bool mcp_claude_only() const { return mcp_client == "claude"; }
+  // The model of a role's tier: [models.<name>]. In mode mcp a name nobody defined is the client's matter (docs/adr/0055,
+  // 0086): with client = "claude" it is [models.mcp_claude] (what `karkas ai connect claude` writes), without that entry
+  // Claude Code's default model; with any client the name goes along as a hint. nullopt: mode api and not defined.
+  [[nodiscard]] std::optional<ModelTier> role_tier(std::string_view name) const;
   // True when mode is "mcp" or any configured [models.*] tier uses provider = "mcp" (ADR 0055).
   [[nodiscard]] bool has_mcp_tier() const;
   // The section a map of the active mode is written to: "levels" → "levels" or "mcp.levels"
@@ -185,7 +189,12 @@ struct Config {
   int max_steps_navigator = 6;
   int max_steps_orchestrator = 8;
   int max_steps_architect = 30;
+  int max_steps_repair = 60;  // the agent that makes a broken project build: many blocks in one run (ADR 0085)
   int max_steps_tester = 25;
+  // The main chat (docs/adr/0088). 0 switches each off.
+  long long chat_tokens = 100000;   // from this size on the hook of Claude Code says that a new chat is cheaper
+  long long read_bytes = 24000;     // a whole code file over this is not read into the chat: in pieces (kk_code)
+  long long ask_code_bytes = 12288;  // a block up to this size answers an ask with its code, without a model
   long long max_tokens_per_run = 0;  // token budget of one agent run; 0 = none (steps limit runs)
   int max_parallel_agents = 2;
   int max_parallel_builds = 1;

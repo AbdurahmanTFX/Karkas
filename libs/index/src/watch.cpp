@@ -103,13 +103,30 @@ void Watcher::stop() {
     if (thread_.joinable()) thread_.join();
   }
   if (st == nullptr) return;
+  // A buffer is free only once its read has ended. The end of a read on these handles arrives at the port, a cancelled
+  // one's too: GetOverlappedResult, which waits for the handle, never returned on Windows (wine did not show it), and
+  // karkas-gui hung when it closed or changed its project (docs/adr/0084).
+  std::size_t armed = 0;
   for (auto& d : st->dirs) {
-    if (d->armed) {
-      ::CancelIoEx(d->handle, &d->ov);
-      DWORD n = 0;
-      ::GetOverlappedResult(d->handle, &d->ov, &n, TRUE);  // the buffer is free only after this
+    if (!d->armed) continue;
+    ++armed;
+    ::CancelIoEx(d->handle, &d->ov);
+  }
+  while (armed > 0) {
+    DWORD n = 0;
+    ULONG_PTR key = 0;
+    OVERLAPPED* ov = nullptr;
+    const BOOL ok = ::GetQueuedCompletionStatus(st->port, &n, &key, &ov, 2000);
+    if (ov != nullptr) {
+      reinterpret_cast<DirWatch*>(key)->armed = false;
+      --armed;
+    } else if (!ok) {
+      break;  // nothing for 2 s: what is left is not waited for
     }
+  }
+  for (auto& d : st->dirs) {
     ::CloseHandle(d->handle);
+    if (d->armed) (void)d.release();  // its buffer may still be written to: a few KB lost, not a crash
   }
   ::CloseHandle(st->port);
   delete st;

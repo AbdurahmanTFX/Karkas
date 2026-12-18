@@ -25,6 +25,9 @@ void init(GLFWwindow* main, bool enable_windows);
 [[nodiscard]] bool virtual_positions();
 // Call between ImGui_ImplGlfw_NewFrame and ImGui::NewFrame.
 void before_new_frame();
+// Wayland: a tile whose window got another size from the compositor takes it in the next frame (T-0008). True when
+// there is one. before_new_frame() does it too.
+bool take_desktop_sizes();
 // Call after rendering the main window: updates, renders and swaps the other windows.
 void render_other_windows(GLFWwindow* main);
 // Keeps every floating window (not a tile sent out on purpose) inside the main window

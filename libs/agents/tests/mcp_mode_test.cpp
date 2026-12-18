@@ -12,6 +12,8 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <ctime>
+#include <utility>
 
 #include "kk/agents/engine.hpp"
 #include "kk/agents/launcher.hpp"
@@ -19,6 +21,7 @@
 #include "kk/llm/discover.hpp"
 #include "kk/llm/mcp_bridge.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
 #include "kk/test/support.hpp"
@@ -157,6 +160,28 @@ TEST_CASE("mcp mode: a turn nobody answers ends the run with a clear message") {
   auto t = test::read(p / ".karkas/tickets/T-0001.ksl");
   CHECK(core::contains(t, "no MCP client answered"));
   CHECK(llm::McpQueue(p / ".karkas" / "mcp").waiting().empty());
+}
+
+TEST_CASE("mcp mode: a turn longer than a client shows loses its middle, never its rules or its task (ADR 0085)") {
+  test::TempDir d;
+  llm::McpQueue q(d.path() / ".karkas" / "mcp");
+  llm::McpTurn t;
+  t.id = "A-001";
+  t.run = "A.jsonl";
+  t.ticket = "T-0001";
+  t.role = "worker";
+  t.block = "game";
+  t.tier = "cheap";
+  t.seq = 1;
+  t.ts = core::unix_now();
+  const std::string big = "the card\n" + std::string(30000, 'a') + "\n" + std::string(60000, 'b') + "\nthe task: jump higher";
+  REQUIRE(q.put(t, json{{"id", "A-001"}, {"system", "the rules"}, {"tools", json::array()}, {"messages", {{{"role", "user"}, {"content", {{{"type", "text"}, {"text", big}}}}}}}}.dump()));
+  auto text = agents::McpTurns(d.path()).next("A.jsonl", 1, false);
+  CHECK_MESSAGE(text.size() < 50000, text.size());
+  CHECK(core::contains(text, "the rules"));
+  CHECK(core::contains(text, "the card"));
+  CHECK(core::contains(text, "the task: jump higher"));
+  CHECK(core::contains(text, "characters are left out here"));
 }
 
 TEST_CASE("mcp mode: a run that asks another agent gets that nested run served by the same client") {
@@ -316,6 +341,7 @@ TEST_CASE("mcp mode: an ended ticket's result is shown whole once, then as one l
   CHECK(core::contains(first, t->id + ": ended"));
   CHECK(core::contains(first, "fact   b done: one row"));
   CHECK(core::contains(first, "fix    b: one row of three cells"));
+  CHECK_FALSE(core::contains(first, "/clear"));  // not closed: the work on it goes on in this chat
   CHECK(reported[t->id]);
   // Every later status line: one line, the result is not repeated into the client's context.
   auto again = agents::ended_ticket_text(d.path(), t->id, 0, "log", reported[t->id]);
@@ -325,6 +351,11 @@ TEST_CASE("mcp mode: an ended ticket's result is shown whole once, then as one l
   CHECK(core::contains(again, "(status done)"));
   CHECK(std::count(again.begin(), again.end(), '\n') == 1);
   CHECK(core::contains(again, "kk_ticket_view"));
+  // Closed: a border where the client's chat may be cleared (ADR 0087).
+  REQUIRE(store.set_status(t->id, core::TicketStatus::Closed));
+  bool told = false;
+  CHECK(core::contains(agents::ended_ticket_text(d.path(), t->id, 0, "log", told), "/clear"));
+  CHECK_FALSE(core::contains(agents::ended_ticket_text(d.path(), t->id, 0, "log", told), "/clear"));
 }
 
 TEST_CASE("mcp mode: a wait for a run that has ended returns at once, not when wait_s runs out (ADR 0029)") {
@@ -547,7 +578,7 @@ TEST_CASE("mcp mode: a session that hits the claude.ai usage limit pauses the la
   test::write(fake, R"SH(#!/bin/sh
 n=$(cat "$KK_FAKE_OUT/starts" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$KK_FAKE_OUT/starts"
 if [ "$n" = 1 ]; then
-  echo '{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"api_error":"usage_limit_reached","result":"You'"'"'ve hit your 5-hour limit · resets 11:50pm"}'
+  echo '{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"api_error":"usage_limit_reached","result":"You'"'"'ve hit your 5-hour limit"}'
   exit 1
 fi
 run=$(printf '%s' "$2" | sed -n 's/^Serve Karkas run \([^ ]*\) to its end.*/\1/p')
@@ -575,7 +606,7 @@ mv "$turns/$stem-001.tmp" "$turns/$stem-001.resp.json"
   CHECK_MESSAGE(core::contains(ticket, "served after the pause"), ticket);
   CHECK(test::read(p / "starts") == "2\n");  // one failed start, one after the pause: not a third
   CHECK(waited >= 8);                         // it waited for the pause, past mcp_wait_s
-  CHECK_FALSE(std::filesystem::exists(p / ".karkas/mcp/paused_until"));
+  CHECK(llm::McpQueue(p / ".karkas/mcp").paused_until() == 0);
   // The failed start costs nothing and is no row of costs.jsonl.
   CHECK_FALSE(core::contains(core::read_file(p / ".karkas/mcp/launch/costs.jsonl").value_or(""), "\"is_error\":true"));
 }
@@ -664,6 +695,36 @@ TEST_CASE("mcp mode: any MCP client works with zero [models.*] configured (ADR 0
   CHECK(core::contains(seen_turn, "(any MCP client)"));
   CHECK_FALSE(core::contains(seen_turn, "Claude Code subagent"));
   CHECK(core::contains(test::read(p / ".karkas/tickets/T-0001.ksl"), "answered by generic MCP client"));
+}
+
+TEST_CASE("mcp mode: with Claude Code as the client every role has a model without [models.*] (ADR 0086)") {
+  test::FixtureCopy p{"wavkit"};
+  test::FakeTests tests;
+  core::Config cfg;
+  cfg.agents_mode = "mcp";
+  cfg.mcp_client = "claude";
+  cfg.models["mcp_claude"] = {"mcp", "claude-sonnet-5-5", "", "", "auto", "", "claude"};  // what `karkas ai connect claude` writes
+  cfg.mcp_wait_s = 30;
+  cfg.mcp_launch = "off";
+  agents::EngineOptions o;
+  o.tests = &tests;
+  auto e = agents::Engine::create(p.path(), cfg, o);
+  REQUIRE_MESSAGE(e, (e ? "" : e.error().str()));
+  llm::McpTurn seen;
+  std::thread client([&] {
+    agents::McpTurns turns(p.path());
+    turns.set_client("claude");
+    auto text = turns.next("", 20, false);
+    if (auto w = llm::McpQueue(p.path() / ".karkas" / "mcp").waiting(); !w.empty()) seen = w.front();
+    (void)turns.act(turn_id(text), "done", R"([{"name":"escalate","input":{"note":"answered by Claude Code"}}])", 10);
+  });
+  auto r = (*e)->task("add a gain knob");
+  client.join();
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK_MESSAGE(core::contains(test::read(p / ".karkas/tickets/T-0001.ksl"), "answered by Claude Code"), test::read(p / ".karkas/tickets/T-0001.ksl"));
+  CHECK(seen.tier == "strong");
+  CHECK(seen.client == "claude");
+  CHECK(seen.model == "claude-sonnet-5-5");
 }
 
 TEST_CASE("mcp mode: generalized RunLauncher supports custom template, codex and gemini (ADR 0055)") {
@@ -945,7 +1006,134 @@ TEST_CASE("mcp mode: the limit of a client's subscription is told apart from oth
   CHECK(agents::RunLauncher::quota_reached("").empty());
 }
 
+TEST_CASE("mcp mode: when a quota comes back, as its client says it (ADR 0085)") {
+  CHECK(agents::RunLauncher::quota_reset_s("Individual quota reached. Resets in 2h1m39s.") == 2 * 3600 + 60 + 39);
+  CHECK(agents::RunLauncher::quota_reset_s("limit reached, resets in 45m") == 45 * 60);
+  CHECK(agents::RunLauncher::quota_reset_s("Rate limit exceeded. Please try again in 20s") == 20);
+  CHECK(agents::RunLauncher::quota_reset_s("Please retry after 3 minutes") == 180);
+  CHECK(agents::RunLauncher::quota_reset_s("retry in 1 day 2 hours") == 26 * 3600);
+  CHECK(agents::RunLauncher::quota_reset_s("Please retry in 28.5s.") == 29);
+  CHECK(agents::RunLauncher::quota_reset_s("429 Too Many Requests") == 0);  // not said
+  CHECK(agents::RunLauncher::quota_reset_s("resets 11:50pm (Asia/Bishkek)") == 0);
+  CHECK(agents::RunLauncher::quota_reset_s("") == 0);
+}
+
+TEST_CASE("mcp mode: a limit that names a time of the day is waited for until then (ADR 0086)") {
+  std::tm day{};
+  day.tm_year = 2026 - 1900;
+  day.tm_mon = 11;
+  day.tm_mday = 18;
+  day.tm_hour = 19;
+  day.tm_min = 15;
+  day.tm_isdst = -1;
+  const auto now = static_cast<std::int64_t>(std::mktime(&day));
+  auto in = [&](const char* text) { return agents::RunLauncher::clock_reset_s(text, now); };
+  CHECK(in("You've hit your 5-hour limit · resets 8:20pm (Asia/Bishkek) · out of usage credits") == 65 * 60);
+  CHECK(in("resets 8pm") == 45 * 60);
+  CHECK(in("resets at 20:30") == 75 * 60);
+  CHECK(in("resets 12:15am") == 5 * 3600);          // tomorrow
+  CHECK(in("resets 7:15pm") == 24 * 3600);          // this minute has begun: the next one
+  CHECK(in("You've hit your weekly limit · resets Dec 21, 9am (Asia/Bishkek)") == 2 * 86400 + 13 * 3600 + 45 * 60);
+  CHECK(in("resets Jan 2 at 9am") == 14 * 86400 + 13 * 3600 + 45 * 60);  // of the next year
+  CHECK(in("Resets in 2h1m39s") == 0);
+  CHECK(in("resets 25:70") == 0);
+  CHECK(in("resets soon") == 0);
+  CHECK(in("") == 0);
+  // Claude's sessions: the pause ends with the limit; a far one is looked at again before (an upgrade ends it early).
+  CHECK(agents::RunLauncher::limit_pause_s("resets 7:20pm", now) == 5 * 60 + agents::RunLauncher::quota_margin_s);
+  CHECK(agents::RunLauncher::limit_pause_s("resets 8:20pm", now) == agents::RunLauncher::limit_check_s);
+  CHECK(agents::RunLauncher::limit_pause_s("You've hit your limit", now) == agents::RunLauncher::limit_retry_s);
+}
+
+TEST_CASE("mcp mode: an error of several lines is told by its first one (ADR 0086)") {
+  CHECK(agents::RunLauncher::answer_of(
+            R"({"type":"result","is_error":true,"result":"API Error: the safeguards flagged this message.\n\nStart a new session.\n\nMessage ID: msg_01"})") ==
+        "API Error: the safeguards flagged this message.");
+  CHECK(agents::RunLauncher::answer_of(R"({"type":"result","is_error":false,"result":"I looked.\nThe tools are not available."})") ==
+        "The tools are not available.");
+  CHECK(agents::RunLauncher::answer_of("plain").empty());
+}
+
+TEST_CASE("mcp mode: a pause holds the client it is about, not another one (ADR 0085)") {
+  test::TempDir d;
+  llm::McpQueue q(d.path());
+  CHECK(q.paused_until() == 0);
+  q.pause_until(500, "agy");
+  q.pause_until(300, "opencode");
+  CHECK(q.paused_until("agy") == 500);
+  CHECK(q.paused_until("opencode") == 300);
+  CHECK(q.paused_until("claude") == 0);
+  CHECK(q.paused_until() == 500);  // of any client: a turn bound to none waits with them
+  q.pause_until(0, "agy");
+  CHECK(q.paused_until("agy") == 0);
+  CHECK(q.paused_until() == 300);
+}
+
+TEST_CASE("mcp mode: the time a turn waits for a quota is no time of its run (ADR 0085)") {
+  test::FixtureCopy p{"wavkit"};
+  test::FakeTests tests;
+  test::ScriptedModel model;
+  auto cfg = test::test_config();
+  cfg.run_timeout_s = 1;
+  agents::EngineOptions o;
+  o.tests = &tests;
+  o.providers = model.factory();
+  model.then([](const llm::Request&) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1300));
+    auto r = test::tool_response("view", {{"block", "stream"}});
+    r.held = std::chrono::milliseconds(1300);
+    return r;
+  });
+  model.tool("escalate", {{"note", "after the quota"}});
+  auto e = agents::Engine::create(p.path(), cfg, o);
+  REQUIRE(e);
+  auto r = (*e)->task("the ring can be reset");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK_MESSAGE(core::contains(test::read(p / ".karkas/tickets/T-0001.ksl"), "after the quota"), test::read(p / ".karkas/tickets/T-0001.ksl"));
+}
+
 #ifndef _WIN32  // the stand-in for the client is a shell script (docs/adr/0046)
+TEST_CASE("mcp mode: a run waits for the quota of its client and goes on by itself (ADR 0085)") {
+  test::FixtureCopy p{"wavkit"};
+  test::FakeTests tests;
+  auto cfg = test::test_config();
+  cfg.agents_mode = "mcp";
+  cfg.mcp_wait_s = 5;  // shorter than the pause: without it the turn would time out
+  cfg.mcp_launch = "claude";
+  auto fake = p / "fake-client.sh";
+  test::write(fake, R"SH(#!/bin/sh
+n=$(cat "$KK_FAKE_OUT/starts" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$KK_FAKE_OUT/starts"
+if [ "$n" = 1 ]; then
+  echo 'AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 7s.","status":"RESOURCE_EXHAUSTED"}' >&2
+  exit 3
+fi
+run=$(printf '%s' "$2" | sed -n 's/^Serve Karkas run \([^ ]*\) to its end.*/\1/p')
+stem=${run%.jsonl}
+while [ $# -gt 0 ]; do [ "$1" = "--mcp-config" ] && cfg="$2"; shift; done
+turns="$(dirname "$(dirname "$cfg")")/turns"
+printf '%s' '{"text":"","calls":[{"name":"escalate","input":{"note":"served after the quota came back"}}]}' > "$turns/$stem-001.tmp"
+mv "$turns/$stem-001.tmp" "$turns/$stem-001.resp.json"
+)SH");
+  std::filesystem::permissions(fake, std::filesystem::perms::owner_all);
+  cfg.mcp_launch_command = fake.string();
+  ::setenv("KK_FAKE_OUT", p.path().string().c_str(), 1);
+  const int old_margin = agents::RunLauncher::quota_margin_s;
+  agents::RunLauncher::quota_margin_s = 1;
+  agents::EngineOptions o;
+  o.tests = &tests;
+  auto e = agents::Engine::create(p.path(), cfg, o);
+  REQUIRE_MESSAGE(e, (e ? "" : e.error().str()));
+  auto t0 = std::chrono::steady_clock::now();
+  auto r = (*e)->task("the ring can be reset");
+  agents::RunLauncher::quota_margin_s = old_margin;
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(std::chrono::steady_clock::now() - t0 >= std::chrono::seconds(8));
+  const auto ticket = test::read(p / ".karkas/tickets/T-0001.ksl");
+  CHECK_MESSAGE(core::contains(ticket, "served after the quota came back"), ticket);
+  CHECK(test::read(p / "starts") == "2\n");
+  CHECK(llm::McpQueue(p / ".karkas/mcp").paused_until() == 0);
+}
+
 TEST_CASE("mcp mode: a session that ends on its client's quota stops the run at once and says so, not after mcp_wait_s (ADR 0083)") {
   test::FixtureCopy p{"wavkit"};
   test::FakeTests tests;
@@ -956,7 +1144,7 @@ TEST_CASE("mcp mode: a session that ends on its client's quota stops the run at 
   auto fake = p / "fake-client.sh";
   test::write(fake, R"SH(#!/bin/sh
 n=$(cat "$KK_FAKE_OUT/starts" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$KK_FAKE_OUT/starts"
-echo 'AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 2h1m39s.","status":"RESOURCE_EXHAUSTED"}' >&2
+echo 'AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 9h1m39s.","status":"RESOURCE_EXHAUSTED"}' >&2
 exit 3
 )SH");
   std::filesystem::permissions(fake, std::filesystem::perms::owner_all);
@@ -975,6 +1163,15 @@ exit 3
   CHECK_MESSAGE(core::contains(ticket, "Individual quota reached"), ticket);
   CHECK_MESSAGE(core::contains(ticket, "Who works where"), ticket);
   CHECK(llm::McpQueue(p / ".karkas/mcp").waiting().empty());  // nothing left for another client to take
+  // Continue before the limit resets starts no session: it says when the quota is back (ADR 0085).
+  t0 = std::chrono::steady_clock::now();
+  r = (*e)->run_ticket("T-0001", true);
+  CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(30));
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(test::read(p / "starts") == "1\n");
+  ticket = test::read(p / ".karkas/tickets/T-0001.ksl");
+  CHECK_MESSAGE(core::contains(ticket, "has no quota until"), ticket);
+  CHECK_MESSAGE(core::contains(ticket, ".karkas/mcp/paused/claude"), ticket);  // the way out when it is back earlier
 }
 #endif
 
@@ -1033,3 +1230,189 @@ TEST_CASE("mcp mode: a session's PWD is the folder it starts in, not the one of 
   CHECK(std::count_if(env.begin(), env.end(), [](const std::string& v) { return v.starts_with("PWD="); }) == 1);
 }
 #endif
+
+namespace {
+// A stand-in for a client's command line that runs on Linux and Windows alike.
+std::filesystem::path stand_in(const std::filesystem::path& stem, const std::string& sh, const std::string& cmd) {
+#ifdef _WIN32
+  (void)sh;
+  auto p = stem;
+  p += ".cmd";
+  test::write(p, core::replace_all("@echo off\n" + cmd, "\n", "\r\n"));
+#else
+  (void)cmd;
+  auto p = stem;
+  p += ".sh";
+  test::write(p, "#!/bin/sh\n" + sh);
+  std::filesystem::permissions(p, std::filesystem::perms::owner_all);
+#endif
+  return p;
+}
+
+llm::McpTurn waiting_turn(int seq) {
+  llm::McpTurn t;
+  t.id = "R-00" + std::to_string(seq);
+  t.run = "R.jsonl";
+  t.role = "worker";
+  t.tier = "strong";
+  t.seq = seq;
+  t.ts = core::unix_now() - 10;  // past the moment a client has to take it by itself
+  return t;
+}
+}  // namespace
+
+TEST_CASE("mcp mode: a client that ends without an error and answers nothing stops the run at once and says why (ADR 0084)") {
+  // Antigravity with a karkas entry that could not start: it said the tools are not there, ended with 0, twice, and the
+  // turn waited for half an hour.
+  test::FixtureCopy p{"wavkit"};
+  test::FakeTests tests;
+  auto cfg = test::test_config();
+  cfg.agents_mode = "mcp";
+  cfg.mcp_wait_s = 300;
+  cfg.mcp_launch = "agy";
+  cfg.mcp_launch_command = stand_in(p / "fake-agy", "echo x >> \"$KK_FAKE_OUT/starts\"\necho 'The tools kk_agent_next and kk_agent_act are not available.'\nexit 0\n",
+                                    "echo x>>\"%KK_FAKE_OUT%\\starts\"\necho The tools kk_agent_next and kk_agent_act are not available.\nexit /b 0\n")
+                               .string();
+  core::set_env("KK_FAKE_OUT", p.path().string());
+  agents::EngineOptions o;
+  o.tests = &tests;
+  auto e = agents::Engine::create(p.path(), cfg, o);
+  REQUIRE_MESSAGE(e, (e ? "" : e.error().str()));
+  const auto t0 = std::chrono::steady_clock::now();
+  auto r = (*e)->task("the ring can be reset");
+  CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(60));  // not after mcp_wait_s
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  const auto starts = test::read(p / "starts");
+  CHECK(std::count(starts.begin(), starts.end(), 'x') == 2);
+  const auto ticket = test::read(p / ".karkas/tickets/T-0001.ksl");
+  CHECK_MESSAGE(core::contains(ticket, "Antigravity was started twice"), ticket);
+  CHECK_MESSAGE(core::contains(ticket, "kk_agent_act are not available"), ticket);
+  CHECK(llm::McpQueue(p / ".karkas/mcp").waiting().empty());
+}
+
+TEST_CASE("mcp mode: a client that cannot be started stops the run with the reason (ADR 0084)") {
+  test::TempDir d{"launch_none"};
+  const llm::McpQueue q(d.path() / ".karkas" / "mcp");
+  REQUIRE(q.put(waiting_turn(1), "{}"));
+  core::Config cfg;
+  cfg.mcp_launch = "custom";
+  cfg.mcp_launch_template = "kk-no-such-client {run}";
+  agents::RunLauncher l(d.path(), cfg);
+  l.start();
+  for (int i = 0; i < 150 && !q.failure("R-001"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  l.stop();
+  const auto why = q.failure("R-001").value_or("");
+  CHECK_MESSAGE(core::contains(why, "was started twice"), why);
+  CHECK_MESSAGE(core::contains(why, "kk-no-such-client"), why);
+}
+
+TEST_CASE("mcp mode: a session that answered turns before it ended is followed by another, however often (ADR 0084)") {
+  test::TempDir d{"launch_more"};
+  const llm::McpQueue q(d.path() / ".karkas" / "mcp");
+  // It answers one turn (the first time R-001, then R-002, ...) and ends, as a client on a small context does.
+  const auto fake = stand_in(d / "fake-one",
+                             "n=$(cat \"$KK_FAKE_OUT/n\" 2>/dev/null || echo 1)\necho $((n+1)) > \"$KK_FAKE_OUT/n\"\n"
+                             "echo '{}' > \"$KK_FAKE_OUT/.karkas/mcp/turns/R-00$n.resp.json\"\n",
+                             "set n=1\nif exist \"%KK_FAKE_OUT%\\n\" set /p n=<\"%KK_FAKE_OUT%\\n\"\nset /a next=n+1\n"
+                             ">\"%KK_FAKE_OUT%\\n\" echo %next%\n"
+                             ">\"%KK_FAKE_OUT%\\.karkas\\mcp\\turns\\R-00%n%.resp.json\" echo {}\nexit /b 0\n");
+  core::set_env("KK_FAKE_OUT", d.path().string());
+  core::Config cfg;
+  cfg.mcp_launch = "custom";
+  cfg.mcp_launch_template = "\"" + fake.string() + "\" {run}";
+  agents::RunLauncher l(d.path(), cfg);
+  l.start();
+  for (int seq = 1; seq <= 4; ++seq) {
+    const auto t = waiting_turn(seq);
+    REQUIRE(q.put(t, "{}"));
+    for (int i = 0; i < 150 && !q.response(t.id); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    CHECK_MESSAGE(q.response(t.id), t.id);
+    CHECK_FALSE(q.failure(t.id));
+    q.remove(t.id);
+  }
+  l.stop();
+}
+
+TEST_CASE("mcp mode: a Claude session without a connection, and the first line of its error (ADR 0086)") {
+  const std::string lost =
+      R"J({"type":"result","subtype":"success","is_error":true,"api_error":"connection_failed","result":"API Error: Can't reach the API server — check your internet or DNS (EAI_AGAIN)"})J";
+  CHECK(agents::RunLauncher::connection_failed(lost) == "API Error: Can't reach the API server — check your internet or DNS (EAI_AGAIN)");
+  CHECK(agents::RunLauncher::connection_failed(R"({"type":"result","is_error":true,"result":"API Error: getaddrinfo ENOTFOUND api.anthropic.com"})") ==
+        "API Error: getaddrinfo ENOTFOUND api.anthropic.com");
+  // What an agent says of the project's own network code is no lost connection.
+  CHECK(agents::RunLauncher::connection_failed(R"({"type":"result","is_error":false,"result":"the test saw ECONNREFUSED"})").empty());
+  CHECK(agents::RunLauncher::connection_failed(R"({"type":"result","is_error":true,"api_error":"usage_limit_reached","result":"You've hit your limit"})").empty());
+  CHECK(agents::RunLauncher::connection_failed("not json").empty());
+
+  // The lost connection comes on stdout with exit 1 and nothing on stderr: the tries are spread and do not count.
+  test::TempDir d{"launch_net_claude"};
+  const llm::McpQueue q(d.path() / ".karkas" / "mcp");
+  REQUIRE(q.put(waiting_turn(1), "{}"));
+  test::write(d / "lost.json", lost + "\n");
+  const auto fake = stand_in(d / "fake-net", "echo x >> \"$KK_FAKE_OUT/starts\"\ncat \"$KK_FAKE_OUT/lost.json\"\nexit 1\n",
+                             "echo x>>\"%KK_FAKE_OUT%\\starts\"\ntype \"%KK_FAKE_OUT%\\lost.json\"\nexit /b 1\n");
+  core::set_env("KK_FAKE_OUT", d.path().string());
+  core::Config cfg;
+  cfg.mcp_launch = "custom";
+  cfg.mcp_launch_template = "\"" + fake.string() + "\" {run}";
+  const int wait = std::exchange(agents::RunLauncher::network_wait_s, 1);
+  const int tries = std::exchange(agents::RunLauncher::network_tries, 2);
+  {
+    agents::RunLauncher l(d.path(), cfg);
+    l.start();
+    for (int i = 0; i < 300 && !q.failure("R-001"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    l.stop();
+  }
+  agents::RunLauncher::network_wait_s = wait;
+  agents::RunLauncher::network_tries = tries;
+  const auto why = q.failure("R-001").value_or("");
+  CHECK_MESSAGE(core::contains(why, "has no connection to its server: \"API Error: Can't reach the API server"), why);
+}
+
+TEST_CASE("mcp mode: a client without a connection is tried again after a while, then the run says so (ADR 0084)") {
+  // Antigravity when the network went away: the first session says it, the next one fails with other words at once.
+  const std::string first = "error: There was a network issue connecting to the server, please try again.";
+  const std::string json = R"(AGY_ERROR: {"short_error":"Post \"https://x/v1\": dial tcp: lookup x: no such host","retryable":true})";
+  CHECK(agents::RunLauncher::network_lost(first + "\n" + json) == first);
+  CHECK(agents::RunLauncher::network_lost(json) == "Post \"https://x/v1\": dial tcp: lookup x: no such host");
+  CHECK(agents::RunLauncher::network_lost("Error: Model x is deprecated.").empty());
+
+  test::TempDir d{"launch_net"};
+  const llm::McpQueue q(d.path() / ".karkas" / "mcp");
+  REQUIRE(q.put(waiting_turn(1), "{}"));
+  const auto fake = stand_in(d / "fake-net",
+                             "echo x >> \"$KK_FAKE_OUT/starts\"\nif [ -e \"$KK_FAKE_OUT/cut\" ]; then echo 'error: no valid model' >&2; exit 3; fi\n"
+                             "touch \"$KK_FAKE_OUT/cut\"\necho 'error: There was a network issue' >&2\nexit 3\n",
+                             "echo x>>\"%KK_FAKE_OUT%\\starts\"\nif exist \"%KK_FAKE_OUT%\\cut\" (echo error: no valid model>&2& exit /b 3)\n"
+                             "echo cut>\"%KK_FAKE_OUT%\\cut\"\necho error: There was a network issue>&2\nexit /b 3\n");
+  core::set_env("KK_FAKE_OUT", d.path().string());
+  core::Config cfg;
+  cfg.mcp_launch = "custom";
+  cfg.mcp_launch_template = "\"" + fake.string() + "\" {run}";
+  const int wait = std::exchange(agents::RunLauncher::network_wait_s, 1);
+  const int tries = std::exchange(agents::RunLauncher::network_tries, 2);
+  {
+    agents::RunLauncher l(d.path(), cfg);
+    l.start();
+    for (int i = 0; i < 300 && !q.failure("R-001"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    l.stop();
+  }
+  agents::RunLauncher::network_wait_s = wait;
+  agents::RunLauncher::network_tries = tries;
+  const auto why = q.failure("R-001").value_or("");
+  CHECK_MESSAGE(core::contains(why, "has no connection to its server: \"error: There was a network issue\" (4 tries)"), why);
+  const auto starts = test::read(d / "starts");
+  CHECK(std::count(starts.begin(), starts.end(), 'x') == 4);  // two that did not count, then the two of every run
+}
+
+TEST_CASE("mcp mode: a client found outside PATH has its own folder first on PATH (ADR 0084)") {
+  test::TempDir d{"launch_path"};
+  const auto env = agents::RunLauncher::session_environment({}, d.path());
+  int paths = 0;
+  for (const auto& kv : env) {
+    if (!core::to_lower(kv).starts_with("path=")) continue;
+    ++paths;
+    CHECK_MESSAGE(kv.substr(5).starts_with(d.path().string() + core::path_list_separator()), kv);
+  }
+  CHECK(paths == 1);
+}

@@ -185,15 +185,15 @@ bool is_executable(const fs::path& p) {
   return false;
 }
 
-std::string find_in_path(const std::string& name) {
-  if (name.find_first_of("/\\") != std::string::npos || name.find(':') != std::string::npos) return name;
+std::string find_in_dirs(const std::vector<fs::path>& dirs, const std::string& name) {
+  if (name.empty()) return {};
   auto exts = path_exts();
   bool has_ext = false;
   auto lower = to_lower(name);
   for (const auto& e : exts) has_ext = has_ext || lower.ends_with(e);
-  for (const auto& dir : split(env_or("PATH"), ';')) {
+  for (const auto& dir : dirs) {
     if (dir.empty()) continue;
-    auto base = fs::path(win::widen(dir)) / fs::path(win::widen(name));
+    auto base = dir / fs::path(win::widen(name));
     std::error_code ec;
     if (has_ext && fs::is_regular_file(base, ec)) return base.string();
     for (const auto& e : exts) {
@@ -202,7 +202,35 @@ std::string find_in_path(const std::string& name) {
       if (fs::is_regular_file(cand, ec)) return cand.string();
     }
   }
-  return name;
+  return {};
+}
+
+std::string find_in_path(const std::string& name) {
+  if (name.find_first_of("/\\") != std::string::npos || name.find(':') != std::string::npos) return name;
+  std::vector<fs::path> dirs;
+  for (const auto& dir : split(env_or("PATH"), ';')) dirs.emplace_back(win::widen(dir));
+  auto found = find_in_dirs(dirs, name);
+  return found.empty() ? name : found;
+}
+
+std::vector<fs::path> user_program_dirs() {
+  auto env_dir = [](const char* name, const fs::path& otherwise) {
+    auto v = env_or(name);
+    return v.empty() ? otherwise : fs::path(win::widen(v));
+  };
+  const auto home = home_dir();
+  const auto roaming = env_dir("APPDATA", home / "AppData" / "Roaming");
+  const auto local = env_dir("LOCALAPPDATA", home / "AppData" / "Local");
+  return {roaming / "npm",
+          env_dir("FNM_DIR", roaming / "fnm") / "aliases" / "default",
+          env_dir("VOLTA_HOME", local / "Volta") / "bin",
+          env_dir("PNPM_HOME", local / "pnpm"),
+          home / ".bun" / "bin",
+          home / ".local" / "bin",
+          home / ".opencode" / "bin",
+          local / "agy" / "bin",
+          local / "Microsoft" / "WinGet" / "Links",
+          home / "scoop" / "shims"};
 }
 
 char path_list_separator() { return ';'; }
@@ -310,6 +338,15 @@ bool is_executable(const fs::path& p) {
   return ::stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode) && (st.st_mode & S_IXUSR) != 0;
 }
 
+std::string find_in_dirs(const std::vector<fs::path>& dirs, const std::string& name) {
+  if (name.empty()) return {};
+  for (const auto& dir : dirs) {
+    auto p = dir / name;
+    if (is_executable(p) && ::access(p.c_str(), X_OK) == 0) return p.string();
+  }
+  return {};
+}
+
 std::string find_in_path(const std::string& name) {
   if (name.find('/') != std::string::npos) return name;
   for (const auto& dir : split(env_or("PATH", "/usr/bin:/bin"), ':')) {
@@ -317,6 +354,22 @@ std::string find_in_path(const std::string& name) {
     if (::access(p.c_str(), X_OK) == 0) return p.string();
   }
   return name;
+}
+
+std::vector<fs::path> user_program_dirs() {
+  auto env_dir = [](const char* name, const fs::path& otherwise) {
+    auto v = env_or(name);
+    return v.empty() ? otherwise : fs::path(v);
+  };
+  const auto home = home_dir();
+  return {home / ".local" / "bin",
+          home / ".npm-global" / "bin",
+          env_dir("FNM_DIR", data_home() / "fnm") / "aliases" / "default" / "bin",
+          env_dir("VOLTA_HOME", home / ".volta") / "bin",
+          env_dir("PNPM_HOME", data_home() / "pnpm"),
+          home / ".bun" / "bin",
+          home / ".opencode" / "bin",
+          "/usr/local/bin"};
 }
 
 char path_list_separator() { return ':'; }
@@ -405,5 +458,11 @@ bool open_with_desktop(const std::string& target) {
 }
 
 #endif
+
+std::string find_installed(const std::string& name) {
+  if (name.empty()) return {};
+  if (const auto found = find_in_path(name); is_executable(found)) return found;
+  return name.find_first_of("/\\") == std::string::npos ? find_in_dirs(user_program_dirs(), name) : std::string();
+}
 
 }  // namespace kk::core

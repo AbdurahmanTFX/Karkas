@@ -13,11 +13,14 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <functional>
 #include <iterator>
 #include <nlohmann/json.hpp>
+#include <regex>
 
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
@@ -41,23 +44,22 @@ std::int64_t now_s() {
   return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
-// The karkas whose `mcp --only-agent` the sessions talk to: this executable when it is the CLI, else
-// the one on PATH (an engine may run inside karkas-gui).
+// Whose pause it is (McpQueue::pause_until): a custom launcher serves the turns of every client, so its pause is for all.
+std::string pause_of(const std::string& client) { return client == "custom" ? std::string() : client; }
+
+// A time as the user's clock shows it: "14:05", with the day when it is not today.
+std::string clock(std::int64_t ts) {
+  const auto then = core::local_tm(static_cast<std::time_t>(ts));
+  const auto today = core::local_tm(static_cast<std::time_t>(now_s()));
+  const auto time = fmt::format("{:02}:{:02}", then.tm_hour, then.tm_min);
+  if (then.tm_yday == today.tm_yday && then.tm_year == today.tm_year) return time;
+  return fmt::format("{}-{:02}-{:02} {}", then.tm_year + 1900, then.tm_mon + 1, then.tm_mday, time);
+}
+
+// The karkas whose `mcp --only-agent` the sessions talk to: an engine may run inside karkas-gui (docs/adr/0084).
 std::string karkas_cli() {
-  auto self = core::self_executable();
-  if (self.stem() == "karkas") return self.string();
-#ifdef _WIN32
-  return core::find_in_path("karkas");
-#else
-  if (const char* path = std::getenv("PATH")) {
-    for (const auto& d : core::split(path, ':')) {
-      auto p = fs::path(d) / "karkas";
-      std::error_code ec;
-      if (fs::exists(p, ec) && ::access(p.c_str(), X_OK) == 0) return p.string();
-    }
-  }
-  return "karkas";
-#endif
+  const auto cli = core::karkas_cli();
+  return cli.empty() ? std::string("karkas") : cli.string();
 }
 
 // The MCP client a launcher's sessions are ([agents] launch claude / agy / codex / gemini / qwen / opencode, or Claude
@@ -326,8 +328,9 @@ std::vector<std::string> RunLauncher::command_for(const llm::McpTurn& t, const s
   return a;
 }
 
-std::vector<std::string> RunLauncher::session_environment(const fs::path& cwd) {
+std::vector<std::string> RunLauncher::session_environment(const fs::path& cwd, const fs::path& program_dir) {
   std::vector<std::string> env;
+  const std::string sep(1, core::path_list_separator());
   for (const auto& kv : core::environment()) {
     std::string_view v(kv);
     if (v.starts_with("ANTHROPIC_API_KEY=") || v.starts_with("ANTHROPIC_AUTH_TOKEN=") || v.starts_with("MCP_TIMEOUT=") ||
@@ -337,6 +340,11 @@ std::vector<std::string> RunLauncher::session_environment(const fs::path& cwd) {
     // The PWD of the program that starts the session names another folder: `opencode run` would change to it and
     // serve the karkas of the project found there (ADR 0076).
     if (!cwd.empty() && (v.starts_with("PWD=") || v.starts_with("OLDPWD="))) continue;
+    // A client found outside PATH (fnm, npm): what it starts itself (node) is next to it (ADR 0084). Windows: "Path=".
+    if (const auto eq = v.find('='); !program_dir.empty() && eq != std::string_view::npos && core::to_lower(v.substr(0, eq)) == "path") {
+      env.push_back(std::string(v.substr(0, eq + 1)) + program_dir.string() + sep + std::string(v.substr(eq + 1)));
+      continue;
+    }
     env.emplace_back(v);
   }
   if (!cwd.empty()) env.push_back("PWD=" + cwd.string());
@@ -414,18 +422,51 @@ void RunLauncher::watch() {
       std::lock_guard lk(mu_);
       reap();
       auto now = now_s();
-      auto paused = queue_.paused_until();
-      if (paused != 0 && paused <= now) {
-        queue_.pause_until(0);
-        paused = 0;
-      }
-      const bool held = paused != 0 || (ask_ && queue_.client_allowed_at() < made_at_);
+      const bool held = ask_ && queue_.client_allowed_at() < made_at_;
       for (const auto& t : held ? std::vector<llm::McpTurn>{} : queue_.waiting()) {
         if (t.taken || now - t.ts < kGraceS) continue;
-        // A run meant for a client that does not start here is left to it (ADR 0056, 0076).
-        if (client_for(t).empty()) continue;
+        // A run meant for a client that does not start here is left to it (ADR 0056, 0076), and that is said once.
+        const auto client = client_for(t);
+        if (const auto until = client.empty() ? 0 : queue_.paused_until(pause_of(client)); until > now) {
+          const std::string back = fmt::format("{} has no quota until {} (it is back earlier: delete .karkas/mcp/paused/{})",
+                                               client == "custom" ? "The client" : llm::mcp_client_name(client), clock(until), client == "custom" ? "any" : client);
+          if (until - now > quota_wait_max_s) {
+            queue_.fail(t.id, back + ". Give the agents another AI (karkas-gui: Project -> Who works where) and continue, or continue then");
+          } else if (told_.insert(t.run).second) {
+            spdlog::warn("launch: {}: run {} waits and goes on by itself then (to go on now with another AI: stop the ticket, karkas-gui: Project -> Who works where, continue)", back, t.run);
+          }
+          continue;
+        } else if (until != 0) {
+          queue_.pause_until(0, pause_of(client));
+          told_.erase(t.run);
+        }
+        if (client.empty()) {
+          if (told_.insert(t.run).second) {
+            spdlog::warn("launch: run {} waits for {}, which Karkas cannot start here (not installed, not connected to this "
+                         "project, or without a command line): open it on this project and ask it to serve the karkas agents, or "
+                         "give the agents another AI (karkas-gui: Project -> Who works where)",
+                         t.run, t.client.empty() ? std::string("an MCP client") : llm::mcp_client_name(t.client));
+          }
+          continue;
+        }
         if (auto it = sessions_.find(t.run); it != sessions_.end()) {
-          if (it->second.running || it->second.launches >= 2) continue;  // a session that died early starts once more
+          auto& s = it->second;
+          if (s.running) {
+            if (!s.told_slow && now - s.started >= slow_start_s) {
+              s.told_slow = true;
+              spdlog::warn("launch: the {} session of run {} runs for {} s and has not taken its turn yet (its output: {})",
+                           s.client, t.run, now - s.started, (dir_ / t.run).string());
+            }
+            continue;
+          }
+          if (now < s.not_before) continue;  // its client had no connection a moment ago
+          if (s.launches >= 2) {
+            if (t.id == s.turn) {  // two sessions, and the turn both were started for still waits
+              give_up(t.run, s);
+              continue;
+            }
+            s.launches = 1;  // the last one answered turns before it ended: another goes on from here (ADR 0084)
+          }
         } else {
           // Claimed atomically: another launcher (the GUI's engine next to a terminal's) may serve the run.
           auto m = marker(root_, t.run);
@@ -435,6 +476,24 @@ void RunLauncher::watch() {
       }
     }
     for (int i = 0; i < 5 && !stop_; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+}
+
+// No session serves the run: its turn fails now and says why, in place of waiting for mcp_wait_s for a client that does
+// not come (docs/adr/0084).
+void RunLauncher::give_up(const std::string& run, const Session& s) {
+  const std::string name = s.client.empty() || s.client == "custom" ? std::string("The client") : llm::mcp_client_name(s.client);
+  std::string reason = fmt::format(
+      "{} was started twice for this run and did not answer its turn{}. See `karkas ai` (can it start Karkas?), open it once "
+      "by hand (a login, a question it asks), or give the agents another AI (karkas-gui: Project -> Who works where); then continue",
+      name, s.last_words.empty() ? std::string() : fmt::format(": \"{}\"", s.last_words));
+  if (s.network_fails > 0) {
+    reason = fmt::format("{} has no connection to its server: \"{}\" ({} tries). Check the network, then continue", name,
+                         s.network_words, s.network_fails + s.launches);
+  }
+  spdlog::warn("launch: no session starts for run {} again: the run stops", run);
+  for (const auto& t : queue_.waiting()) {
+    if (t.run == run) queue_.fail(t.id, reason);
   }
 }
 
@@ -448,14 +507,22 @@ void RunLauncher::launch(const llm::McpTurn& t) {
     spdlog::warn("launch: empty command for run {} (check [agents] launch / launch_template)", t.run);
     auto& s = sessions_[t.run];
     ++s.launches;
+    s.turn = t.id;
+    s.last_words = "its command is empty: check [agents] launch / launch_template";
     s.running = false;
     return;
+  }
+  // The program itself: PATH of a program started from the desktop may not name where npm or fnm put it (ADR 0084).
+  fs::path program_dir;
+  if (const auto program = llm::find_client_program(args[0]); !program.empty() && program != args[0]) {
+    args[0] = program;
+    program_dir = fs::path(program).parent_path();
   }
   // Every session starts outside the project and finds its karkas server there (the constructor, ADR 0076); its PWD
   // says so too.
   const std::string client = client_for(t);
   const fs::path& cwd = work_;
-  auto env = session_environment(cwd);
+  auto env = session_environment(cwd, program_dir);
 #ifdef _WIN32
   {
     auto log = dir_ / t.run;
@@ -478,8 +545,12 @@ void RunLauncher::launch(const llm::McpTurn& t) {
     s.log_from = size_ec ? 0 : log_size;
     s.err_from = err_ec ? 0 : err_size;
     s.client = client;
+    s.turn = t.id;
+    s.started = now_s();
+    s.told_slow = false;
     if (!child) {
       spdlog::warn("launch: cannot start {} for run {}: {}", args[0], t.run, child.error().message);
+      s.last_words = child.error().message;
       s.running = false;
       return;
     }
@@ -522,8 +593,12 @@ void RunLauncher::launch(const llm::McpTurn& t) {
   s.log_from = log_from;
   s.err_from = err_ec ? 0 : err_size;
   s.client = client;
+  s.turn = t.id;
+  s.started = now_s();
+  s.told_slow = false;
   if (rc != 0) {
     spdlog::warn("launch: cannot start {} for run {}: {}", args[0], t.run, std::strerror(rc));
+    s.last_words = fmt::format("cannot start {}: {}", args[0], std::strerror(rc));
     s.running = false;
     return;
   }
@@ -551,12 +626,13 @@ void RunLauncher::reap() {
     auto line = result_line(run, s.log_from);
     if (auto limit = usage_limit(line); !limit.empty()) {
       if (s.launches > 0) --s.launches;  // the try does not count
-      if (queue_.paused_until() == 0) {
+      if (queue_.paused_until(pause_of(s.client)) == 0) {
+        told_.insert(run);  // said here
         spdlog::warn("launch: the claude.ai usage limit is reached (\"{}\"): no session starts for {} s, then one tries "
                      "again; the turns wait",
-                     limit, limit_retry_s);
+                     limit, limit_pause_s(limit, now_s()));
       }
-      queue_.pause_until(now_s() + limit_retry_s);
+      queue_.pause_until(now_s() + limit_pause_s(limit, now_s()), pause_of(s.client));
     } else if (auto refused = refusal(line); !refused.empty() && !stronger_model(s.model).empty()) {
       auto next = stronger_model(s.model);
       spdlog::warn("launch: {} refused run {} (\"{}\"): it goes on with {}", s.model, run,
@@ -564,19 +640,37 @@ void RunLauncher::reap() {
       record_cost(run, s, line);
       s.model_override = next;
       if (s.launches > 0) --s.launches;  // the try does not count
-    } else if (exit_code != 0) {
-      // A session that failed says why, in the chat and the terminal of the command: its stderr's last line (a model
-      // that is gone, a login that ran out, ADR 0076). After its second try the turn waits for a client.
+    } else {
+      // A session that failed says why, in the chat and the terminal of the command: the last line of its stderr (a model
+      // that is gone, a login that ran out, ADR 0076). One that ends without an error and leaves its turn waiting says it
+      // in its answer ("the tools kk_agent_next and kk_agent_act are not available", ADR 0084).
       auto err = core::read_file(dir_ / (run + ".err")).value_or("");
-      auto why = error_line(s.err_from < err.size() ? std::string_view(err).substr(s.err_from) : std::string_view());
+      const auto err_line = error_line(s.err_from < err.size() ? std::string_view(err).substr(s.err_from) : std::string_view());
+      const auto said = answer_line(run, s.log_from);
+      const auto& why = exit_code != 0 ? (err_line.empty() ? said : err_line) : (said.empty() ? err_line : said);
+      s.last_words = short_error(why);
       // The quota of the client's plan does not come back in a second, nor in the wait of a turn: the run stops at
       // once and says so, instead of a try more and half an hour of waiting for "did not answer" (ADR 0083).
-      if (auto quota = quota_reached(why); !quota.empty()) {
+      if (auto quota = exit_code != 0 ? quota_reached(why) : std::string(); !quota.empty()) {
+        // It says when it comes back: until then no session of this client starts, for this run or a later one. Within
+        // quota_wait_max_s the run waits for it, its work stays (docs/adr/0085).
+        const auto in = quota_reset_s(quota);
+        const auto until = now_s() + (in > 0 ? in + quota_margin_s : limit_retry_s);
+        queue_.pause_until(until, pause_of(s.client));
+        if (in > 0 && in <= quota_wait_max_s) {
+          if (s.launches > 0) --s.launches;  // the try does not count
+          record_cost(run, s, line);
+          for (const auto& t : queue_.waiting()) {
+            if (t.run == run && t.taken) queue_.release(t.id);
+          }
+          told_.erase(run);  // watch() says it
+          continue;
+        }
         const std::string name = s.client.empty() || s.client == "custom" ? std::string("the client") : llm::mcp_client_name(s.client);
         const std::string reason = fmt::format(
             "{} reached the limit of its subscription: \"{}\". Give the agents another AI (karkas-gui: Project -> Who works "
-            "where) and continue, or continue when the limit resets",
-            name, quota);
+            "where) and continue, or continue when the limit resets{}",
+            name, quota, in > 0 ? " (" + clock(until) + ")" : std::string());
         spdlog::warn("launch: the {} session of run {} ended on the limit of its subscription (\"{}\"): the run stops",
                      s.client.empty() ? "client" : s.client, run, quota);
         record_cost(run, s, line);
@@ -585,12 +679,32 @@ void RunLauncher::reap() {
         }
         continue;
       }
-      spdlog::warn("launch: the {} session of run {} ended with exit {}{}{}", s.client.empty() ? "client" : s.client,
-                   run, exit_code, why.empty() ? std::string() : fmt::format(": \"{}\"", why),
-                   s.launches >= 2 ? "; no session starts for it again, the turn waits for a client" : "");
-      record_cost(run, s, line);
-    } else {
-      spdlog::info("launch: the session of run {} ended (exit {})", run, exit_code);
+      const auto turns = queue_.waiting();
+      const bool unanswered = std::any_of(turns.begin(), turns.end(), [&, r = run, id = s.turn](const llm::McpTurn& t) { return t.run == r && t.id == id; });
+      if (!unanswered) {  // it answered at least the turn it was started for: an earlier trouble is over
+        s.network_fails = 0;
+        s.network_words.clear();
+      }
+      // No connection: it comes back in its own time, so the tries are spread and do not count as the client's failure. What
+      // a client says once it was cut off ("you must specify a valid model") is the same trouble in other words.
+      if (exit_code != 0) {
+        auto lost = network_lost(s.err_from < err.size() ? std::string_view(err).substr(s.err_from) : std::string_view());
+        if (lost.empty()) lost = connection_failed(line);
+        if (s.network_words.empty()) s.network_words = lost;
+        if (!s.network_words.empty() && s.network_fails < network_tries) {
+          ++s.network_fails;
+          if (s.launches > 0) --s.launches;
+          s.not_before = now_s() + network_wait_s;
+          spdlog::warn("launch: {} has no connection (\"{}\"): run {} waits {} s, then another session starts (try {} of {})",
+                       s.client.empty() ? "the client" : s.client, s.network_words, run, network_wait_s, s.network_fails, network_tries);
+        }
+      }
+      if (exit_code != 0 || unanswered) {
+        spdlog::warn("launch: the {} session of run {} ended with exit {}{}{}", s.client.empty() ? "client" : s.client, run, exit_code,
+                     unanswered ? " and left its turn unanswered" : "", why.empty() ? std::string() : fmt::format(": \"{}\"", s.last_words));
+      } else {
+        spdlog::info("launch: the session of run {} ended (exit {})", run, exit_code);
+      }
       record_cost(run, s, line);
     }
     // A turn the session took and never answered goes back to waiting: the next session takes it.
@@ -609,6 +723,34 @@ std::string RunLauncher::result_line(const std::string& run, std::uintmax_t from
     if (it->find("\"type\":\"result\"") != std::string::npos) return *it;
   }
   return {};
+}
+
+std::string RunLauncher::answer_line(const std::string& run, std::uintmax_t from) const {
+  auto text = core::read_file(dir_ / run);
+  if (!text) return {};
+  if (from > 0) *text = from < text->size() ? text->substr(from) : std::string();
+  // Claude Code's stream: the text of its result line; another client's output: its last line.
+  const auto result = result_line(run, from);
+  return result.empty() ? error_line(*text) : answer_of(result);
+}
+
+std::string RunLauncher::answer_of(const std::string& result_line) {
+  auto j = json::parse(result_line, nullptr, false);
+  if (!j.is_object() || !j.contains("result") || !j["result"].is_string()) return {};
+  const auto text = j["result"].get<std::string>();
+  if (!j.contains("is_error") || j["is_error"] != true) return error_line(text);
+  for (const auto& l : core::split(text, '\n')) {
+    if (auto first = error_line(l); !first.empty()) return first;
+  }
+  return {};
+}
+
+std::string RunLauncher::connection_failed(const std::string& result_line) {
+  auto j = json::parse(result_line, nullptr, false);
+  if (!j.is_object() || !j.contains("is_error") || j["is_error"] != true) return {};
+  const bool said = j.contains("api_error") && j["api_error"] == "connection_failed";
+  const auto text = answer_of(result_line);
+  return said ? (text.empty() ? std::string("connection_failed") : text) : network_lost(text);
 }
 
 std::string RunLauncher::error_line(std::string_view text) {
@@ -647,7 +789,93 @@ std::string RunLauncher::quota_reached(std::string_view error_line) {
   if (std::none_of(std::begin(kSigns), std::end(kSigns), [&](std::string_view sign) { return low.find(sign) != std::string::npos; })) {
     return {};
   }
-  // The client's own short text of a JSON error ("short_error":"..."), else the whole line.
+  return short_error(error_line);
+}
+
+std::int64_t RunLauncher::quota_reset_s(std::string_view text) {
+  static const std::regex said(R"((?:resets?|retry|try again)\s+(?:in|after)\s+((?:\d+(?:\.\d+)?\s*[a-z]+[\s,]*)+))", std::regex::icase);
+  static const std::regex part(R"((\d+(?:\.\d+)?)\s*([a-z]+))", std::regex::icase);
+  std::match_results<std::string_view::const_iterator> m;
+  if (!std::regex_search(text.begin(), text.end(), m, said)) return 0;
+  const std::string span = m[1].str();
+  double total = 0;
+  for (auto it = std::sregex_iterator(span.begin(), span.end(), part); it != std::sregex_iterator(); ++it) {
+    const double n = std::strtod((*it)[1].str().c_str(), nullptr);
+    const auto unit = core::to_lower((*it)[2].str());
+    if (unit.starts_with("ms") || unit.starts_with("milli")) total += n / 1000;
+    else if (unit.starts_with("d")) total += n * 86400;
+    else if (unit.starts_with("h")) total += n * 3600;
+    else if (unit.starts_with("m")) total += n * 60;
+    else if (unit.starts_with("s")) total += n;
+    else break;  // the next word of the sentence
+  }
+  return static_cast<std::int64_t>(std::ceil(std::min(total, 60.0 * 86400)));
+}
+
+std::int64_t RunLauncher::clock_reset_s(std::string_view text, std::int64_t now) {
+  static const std::regex said(R"(resets?\s+(?:at\s+)?(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?![\w:.]))",
+                               std::regex::icase);
+  std::match_results<std::string_view::const_iterator> m;
+  if (!std::regex_search(text.begin(), text.end(), m, said)) return 0;
+  const bool minutes = m[4].matched;
+  const bool half = m[5].matched;
+  if (!minutes && !half) return 0;  // a bare number is no time
+  int hour = std::atoi(m[3].str().c_str());
+  const int minute = minutes ? std::atoi(m[4].str().c_str()) : 0;
+  if (half) {
+    if (hour < 1 || hour > 12) return 0;
+    hour = hour % 12 + (core::to_lower(m[5].str()) == "pm" ? 12 : 0);
+  }
+  if (hour > 23 || minute > 59) return 0;
+  const auto t = static_cast<std::time_t>(now);
+  std::tm at{};
+#ifdef _WIN32
+  if (::localtime_s(&at, &t) != 0) return 0;
+#else
+  if (::localtime_r(&t, &at) == nullptr) return 0;
+#endif
+  at.tm_hour = hour;
+  at.tm_min = minute;
+  at.tm_sec = 0;
+  if (m[1].matched) {
+    static constexpr std::string_view kMonths = "janfebmaraprmayjunjulaugsepoctnovdec";
+    at.tm_mon = static_cast<int>(kMonths.find(core::to_lower(m[1].str())) / 3);
+    at.tm_mday = std::atoi(m[2].str().c_str());
+    if (at.tm_mday < 1 || at.tm_mday > 31) return 0;
+  }
+  auto moment = [&](int days, int years) {
+    auto x = at;
+    x.tm_mday += days;
+    x.tm_year += years;
+    x.tm_isdst = -1;
+    return static_cast<std::int64_t>(std::mktime(&x));
+  };
+  auto when = moment(0, 0);
+  if (when <= now) when = m[1].matched ? moment(0, 1) : moment(1, 0);
+  return when > now ? when - now : 0;
+}
+
+std::int64_t RunLauncher::limit_pause_s(std::string_view text, std::int64_t now) {
+  const auto in = clock_reset_s(text, now);
+  return in > 0 ? std::min<std::int64_t>(in + quota_margin_s, limit_check_s) : limit_retry_s;
+}
+
+std::string RunLauncher::network_lost(std::string_view text) {
+  static constexpr std::string_view kSigns[] = {"no such host",         "network issue",     "network error",        "network is unreachable",
+                                                "connection refused",   "connection reset",  "no route to host",     "could not resolve",
+                                                "i/o timeout",          "dial tcp",          "enotfound",            "econnrefused",
+                                                "econnreset",           "etimedout",         "eai_again",            "getaddrinfo",
+                                                "can't reach the api server"};
+  for (const auto& line : core::split(text, '\n')) {
+    const std::string low = core::to_lower(line);
+    if (std::any_of(std::begin(kSigns), std::end(kSigns), [&](std::string_view sign) { return low.find(sign) != std::string::npos; })) {
+      return short_error(error_line(line));
+    }
+  }
+  return {};
+}
+
+std::string RunLauncher::short_error(std::string_view error_line) {
   constexpr std::string_view kShort = "\"short_error\":\"";
   if (auto at = error_line.find(kShort); at != std::string_view::npos) {
     std::string out;

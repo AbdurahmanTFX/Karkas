@@ -130,6 +130,8 @@ struct UpdateStats {
   bool service_only = false;  // only tickets, changes, probes or run journals changed (ADR 0029)
 };
 
+inline constexpr std::size_t kNowBytes = 3000;  // the digest of Index::now()
+
 struct ViewOptions {
   bool show_use = false;  // include use links and shared blocks on L0/L1 (3.7)
 };
@@ -151,6 +153,13 @@ class Index {
 
   // --- queries (7.3): compact KSL text -------------------------------------------------
   std::string overview(const ViewOptions& o = {});
+  // Where the work stands (ADR 0087): goal, state, tickets, decisions, what was tried, the next step, the blocks; for
+  // a chat that starts anew. Made without a model from the last update() and .karkas/now.ksl, at most kNowBytes: what
+  // can be asked for again (the blocks, what is closed) gives way first, then the oldest lines.
+  std::string now();
+  // The definitions of `name` in the code of a block and the blocks inside it, with file and lines (ADR 0088); an empty name
+  // lists what the block defines, by file. An unknown name is an error that names what there is.
+  kk::Result<std::string> code_of(std::string_view block, std::string_view name);
   kk::Result<std::string> view(std::string_view block, int level, const ViewOptions& o = {});
   kk::Result<std::string> children(std::string_view block);
   kk::Result<std::string> neighbors(std::string_view block, std::string_view kind = "",
@@ -175,7 +184,7 @@ class Index {
   // What breaks when a block (with everything inside it) or the links between two blocks are removed
   // (ADR 0053): `target` is a block id, or "a->b" for the links from a's subtree to b's subtree, `kind`
   // limits those to one kind. A dry run: the schema of the update() before is checked as it would be
-  // after the change — the KSL checks and, with an analyzer, D01–D09 — and only the new issues are
+  // after the change — the KSL checks and, with an analyzer, D01–D11 — and only the new issues are
   // shown, with the links that are cut, the code outside that still uses a removed block and the
   // change diff that removes it. Nothing is written.
   kk::Result<std::string> removal_impact(std::string_view target, std::string_view kind = "",

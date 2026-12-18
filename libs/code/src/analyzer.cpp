@@ -18,6 +18,7 @@
 #include "kk/code/lexical.hpp"
 #include "kk/code/tags.hpp"
 #include "kk/core/lang.hpp"
+#include "kk/core/page.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 
@@ -204,13 +205,14 @@ struct Walker {
     if (type_of(n) == "call_expression") {
       TSNode f = field(n, "function");
       std::string name;
+      std::string before;
       if (!ts_node_is_null(f)) {
         auto t = type_of(f);
         if (t == "identifier") name = text_of(f, src);
         if (t == "field_expression") name = text_of(field(f, "field"), src);
-        if (t == "qualified_identifier" || t == "template_function") name = declarator_name(f, src);
+        if (t == "qualified_identifier" || t == "template_function") name = declarator_name(f, src, &before);
       }
-      if (!name.empty()) facts.refs.push_back(index::RefFact{line_of(n), "call", name, false});
+      if (!name.empty()) facts.refs.push_back(index::RefFact{line_of(n), "call", name, false, before});
     }
     each_named(n, [&](TSNode c) { calls_in(c); });
   }
@@ -313,6 +315,44 @@ const std::set<std::string>& builtin_types() {
   return s;
 }
 
+// A statement only a JavaScript module may have, at the start of a line: export ..., import ... from (not the call
+// import()). `masked`: the text without comments and string contents.
+bool is_module(std::string_view masked) {
+  for (std::size_t at = 0; at < masked.size();) {
+    const auto end = std::min(masked.find('\n', at), masked.size());
+    const auto line = core::trim(masked.substr(at, end - at));
+    at = end + 1;
+    for (std::string_view word : {"export", "import"}) {
+      if (!line.starts_with(word) || line.size() == word.size()) continue;
+      const auto rest = line.substr(word.size());
+      const char next = core::trim(rest).empty() ? ' ' : core::trim(rest).front();
+      const bool spaced = rest.front() == ' ' || rest.front() == '\t';
+      if (next == '{' || next == '*' || (word == "import" && (next == '"' || next == '\''))) return true;
+      if (spaced && (std::isalnum(static_cast<unsigned char>(next)) != 0 || next == '_' || next == '$')) return true;
+    }
+  }
+  return false;
+}
+
+// Every identifier of a source text, without those of // and /* */ comments.
+std::vector<std::string> identifiers_outside_comments(std::string_view text) {
+  std::vector<std::string> out;
+  std::string cur;
+  for (std::size_t i = 0; i <= text.size(); ++i) {
+    const char c = i < text.size() ? text[i] : ' ';
+    if (std::isalnum(static_cast<unsigned char>(c)) || c == '_') {
+      cur.push_back(c);
+      continue;
+    }
+    if (!cur.empty()) out.push_back(std::move(cur));
+    cur.clear();
+    if (c != '/' || i + 1 >= text.size()) continue;
+    if (text[i + 1] == '/') i = std::min(text.find('\n', i), text.size());
+    if (text.compare(i, 2, "/*") == 0) i = std::min(text.find("*/", i + 2), text.size() - 1) + 1;
+  }
+  return out;
+}
+
 std::vector<std::string> type_identifiers(std::string_view type) {
   std::vector<std::string> out;
   std::string cur;
@@ -338,6 +378,7 @@ bool is_contract_test(std::string_view path) { return core::contains(path, "/tes
 // --- public ---------------------------------------------------------------------------------
 
 index::FileFacts CppAnalyzer::analyze(const index::CodeFile& file, std::string_view content) {
+  if (core::is_page_file(file.path)) return {};  // a page has no symbols and calls; what it loads is checked by D11
   // Other languages: the lexical analysis (ADR 0051); C and C++ (and a file without a path): tree-sitter.
   if (const auto* lang = core::language_of(file.path); lang != nullptr && lang->id != "cpp") {
     const bool interface = file.role == "api" || core::is_interface_file(file.path);
@@ -410,7 +451,7 @@ std::vector<std::string> allowed_api_blocks(const core::Schema& schema, std::str
   std::set<std::string> out;
   const auto* b = schema.find(block);
   if (b == nullptr) return {};
-  if (b->kind == core::BlockKind::Entry) {
+  if (b->kind == core::BlockKind::Entry || core::is_style_block(schema.project, *b, schema.root)) {
     for (const auto& x : schema.blocks) {
       if (x.has_code() && x.id != b->id) out.insert(x.id);
     }
@@ -596,6 +637,20 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
     }
   }
 
+  // The classes and namespaces of a block's api: clock::now() is no call of now() of a block that has no `clock` (T-0007).
+  std::map<std::string, std::set<std::string>> scopes;
+  for (const auto& [blk, syms] : exported) {
+    for (const auto* s : syms) {
+      for (const auto& part : core::split(s->scope, ':')) scopes[blk].insert(part);
+      if (s->kind != "method" && s->kind != "function" && s->kind != "var") scopes[blk].insert(s->name);
+    }
+  }
+  auto may_mean = [&](const index::RefFact& r, const std::string& blk) {
+    if (r.scope.empty()) return true;
+    const auto parts = core::split(r.scope.substr(0, r.scope.find('<')), ':');
+    return parts.empty() || scopes[blk].contains(parts.back());
+  };
+
   // D01 / D02 + resolved include refs; D09 call heuristics.
   const auto& kCommon = common_call_names();
   for (const auto& f : facts.files) {
@@ -631,7 +686,7 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
         auto named = fn_owners.find(r.target);
         const auto& candidates = named == fn_owners.end() ? kNoOwner : named->second;
         for (const auto& blk : candidates) {
-          if (blk == f.block) continue;
+          if (blk == f.block || !may_mean(r, blk)) continue;
           const auto* ob = schema.find(blk);
           if (allowed[f.block].contains(blk) || (ob != nullptr && ob->kind == core::BlockKind::Shared)) allowed_owner = true;
           owners.push_back(blk);
@@ -654,15 +709,43 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
       return s->name == name && (s->kind == "class" || s->kind == "struct" || s->kind == "enum" || s->kind == "alias");
     });
   };
+  auto untyped = [&](const std::string& blk) {
+    static const std::set<std::string> kUntyped = {"javascript", "python", "ruby", "lua", "perl", "php", "bash", "r", "julia", "elixir", "erlang", "clojure"};
+    auto it = std::find_if(facts.files.begin(), facts.files.end(), [&](const index::CodeFile& f) {
+      return f.block == blk && f.role != "test" && core::language_of(f.path) != nullptr;
+    });
+    const auto* lang = it == facts.files.end() ? nullptr : core::language_of(it->path);
+    return lang != nullptr && kUntyped.contains(lang->id);
+  };
   for (const auto& b : schema.blocks) {
     if (!b.has_code()) continue;
     // D05: api changed after freeze.
-    if (facts.state != nullptr) {
+    if (facts.state != nullptr && (b.external() || !core::flat_blocks(schema.project))) {
       auto fz = facts.state->frozen_api.find(b.id);
       auto cur = facts.api_hash.find(b.id);
       if (fz != facts.state->frozen_api.end() && cur != facts.api_hash.end() && fz->second != cur->second) {
         issue("D05", 'E', b.id, "api/ changed after it was frozen: contract change, needs approval", b.dir + "/" + dirs.api, 0);
       }
+    }
+    // A classic script shows nothing a module would export: its block is asked only whether a function of the card is
+    // named in its code at all (docs/adr/0086).
+    const auto shown = exported.find(b.id);
+    const bool exports_code = shown != exported.end() &&
+                              std::any_of(shown->second.begin(), shown->second.end(), [](const index::SymbolFact* s) { return s->kind != "alias"; });
+    if (!exports_code && core::is_page_project(schema.project) && untyped(b.id)) {
+      std::set<std::string> names;
+      bool written = false;
+      for (const auto& f : facts.files) {
+        if (f.block != b.id || f.role == "test" || f.role == "mock") continue;
+        written = written || !f.skeleton;
+        for (const auto& n : identifiers_outside_comments(core::read_file(schema.root / f.path).value_or(""))) names.insert(core::to_ident(n));
+      }
+      for (const auto& p : b.ports) {
+        if (p.dir == core::PortDir::Fn && written && !names.contains(p.name)) {
+          issue("D04", 'E', b.id, fmt::format("fn {} of the card is nowhere in the files of the block", p.signature()), b.file, p.line);
+        }
+      }
+      continue;
     }
     if (!has_api(b.id)) continue;  // api not written yet (design)
     // D03: port types.
@@ -677,7 +760,8 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
       for (const auto& id : type_identifiers(type)) {
         bool found = std::any_of(src.begin(), src.end(), [&](const std::string& s) { return declares_type(s, id); });
         if (!found) {
-          issue("D03", 'E', b.id, fmt::format("type '{}' of {} not found in api/ of {}", id, what, core::join(src, ", ")),
+          // A language without declared types knows the types of a card only from comments: a hint, no error.
+          issue("D03", untyped(b.id) ? 'W' : 'E', b.id, fmt::format("type '{}' of {} not found in api/ of {}", id, what, core::join(src, ", ")),
                 b.file, line);
         }
       }
@@ -731,9 +815,72 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
   }
   for (const auto& b : schema.blocks) {
     if (b.kind != core::BlockKind::Leaf || b.external()) continue;  // imported code has its own tests (or none)
-    bool contract = std::any_of(facts.files.begin(), facts.files.end(),
-                                [&](const index::CodeFile& f) { return f.block == b.id && is_contract_test(f.path); });
-    if (!contract) issue("D08", 'W', b.id, "leaf has no contract tests (tests/contract/)", b.dir, 0);
+    // Outside C/C++ the worker writes the tests with the code, in tests/unit/ (docs/adr/0086).
+    const bool flat = core::flat_blocks(schema.project);
+    bool tested = std::any_of(facts.files.begin(), facts.files.end(), [&](const index::CodeFile& f) {
+      return f.block == b.id && (flat ? f.role == "test" : is_contract_test(f.path));
+    });
+    if (!tested) issue("D08", 'W', b.id, flat ? "leaf has no tests (tests/unit/)" : "leaf has no contract tests (tests/contract/)", b.dir, 0);
+  }
+
+  // D11: a page that loads a file nobody wrote, or a module as a classic script (docs/adr/0086): the browser shows an
+  // unstyled or dead page and no test sees it. Elsewhere a server or a build decides where the files of a page are: a hint.
+  const char page_severity = core::is_page_project(schema.project) ? 'E' : 'W';
+  for (const auto& f : facts.files) {
+    if (!core::is_html_file(f.path) || f.block.empty()) continue;
+    for (const auto& r : core::page_refs(core::read_file(schema.root / f.path).value_or(""))) {
+      const auto to = core::page_ref_file(f.path, r.target);
+      if (to.empty()) continue;
+      std::error_code ec;
+      if (!fs::exists(schema.root / to, ec)) {
+        issue("D11", page_severity, f.block, fmt::format("the page loads {}, which does not exist", r.target), f.path, r.line);
+        continue;
+      }
+      const auto* lang = core::language_of(to);
+      if (r.tag != "script" || r.module || lang == nullptr || lang->id != "javascript") continue;
+      if (is_module(mask_code(*lang, core::read_file(schema.root / to).value_or(""), true))) {
+        issue("D11", page_severity, f.block,
+              fmt::format("the page loads {} as a classic script, but the file has import or export: the browser runs none of it; take them "
+                          "out, or load it with type=\"module\" (a page opened from a file cannot load modules)", r.target),
+              f.path, r.line);
+      }
+    }
+  }
+
+  // D10: a call link the caller's code never makes (docs/adr/0085): the card promises a connection that is not there.
+  // Only where both sides have code: a design has its links before its code.
+  {
+    std::map<std::string, std::set<std::string>> made;  // block -> the names its code calls
+    std::map<std::string, std::vector<std::string>> code_of;
+    for (const auto& f : facts.files) {
+      if (f.role != "impl" || f.skeleton || f.block.empty()) continue;
+      code_of[f.block].push_back(f.path);
+      auto it = facts.facts.find(f.path);
+      if (it == facts.facts.end()) continue;
+      for (const auto& r : it->second.refs) {
+        if (r.kind == "call") made[f.block].insert(core::to_ident(r.target));
+      }
+    }
+    std::map<std::string, std::set<std::string>> named;  // block -> every identifier of its code outside comments
+    for (const auto& l : links) {
+      // A link through a queue or an adapter (via=) is not made by name.
+      if (l.kind != core::LinkKind::Call || l.dst_port.empty() || !l.via.empty()) continue;
+      const auto* from = schema.find(l.src_block);
+      if (from == nullptr || from->external() || !code_of.contains(l.src_block)) continue;
+      if (!has_api(l.dst_block) && !code_of.contains(l.dst_block)) continue;
+      if (made[l.src_block].contains(l.dst_port)) continue;
+      auto [it, fresh] = named.try_emplace(l.src_block);
+      if (fresh) {  // a function passed as a pointer or a callback is named, not called
+        for (const auto& path : code_of[l.src_block]) {
+          for (const auto& id : identifiers_outside_comments(core::read_file(schema.root / path).value_or(""))) it->second.insert(core::to_ident(id));
+        }
+      }
+      if (!it->second.contains(l.dst_port)) {
+        const auto* card = schema.find(l.declared_in);
+        issue("D10", 'W', l.src_block, fmt::format("the card calls {}:{}, the code never does", l.dst_block, l.dst_port),
+              card == nullptr ? from->file : card->file, l.line);
+      }
+    }
   }
 
   // D06: code files outside block folders.

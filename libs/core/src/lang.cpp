@@ -127,6 +127,18 @@ bool project_has_cpp(const Project& p) {
   return std::any_of(langs.begin(), langs.end(), [](const Language* l) { return l->id == "cpp"; });
 }
 
+bool is_page_project(const Project& p) {
+  const auto words = split_ws(to_lower(p.lang.value));
+  if (std::find(words.begin(), words.end(), "html") == words.end()) return false;
+  const auto langs = project_languages(p);
+  return std::all_of(langs.begin(), langs.end(), [](const Language* l) { return l->id == "javascript"; });
+}
+
+bool flat_blocks(const Project& p) {
+  if (project_has_cpp(p) || is_auto_lang(p) || to_lower(trim(p.lang.value)) == "notes") return false;
+  return !project_languages(p).empty() || is_page_project(p);
+}
+
 bool is_project_code(const Project& p, const std::filesystem::path& file) {
   const auto* l = language_of(file);
   if (l == nullptr) return false;

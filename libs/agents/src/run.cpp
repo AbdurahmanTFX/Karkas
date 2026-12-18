@@ -8,9 +8,12 @@
 #include <fstream>
 
 #include "kk/code/gen.hpp"
+#include "kk/core/lang.hpp"
+#include "kk/core/page.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
+#include "kk/runner/runner.hpp"
 
 namespace kk::agents {
 
@@ -72,6 +75,20 @@ RunTarget run_target(const core::Schema& schema, const core::Config& cfg, const 
     why_not = "the schema has no entry block (the block with main())";
   } else if (entry->external()) {
     why_not = fmt::format("the entry block {} is imported code built by the project itself", entry->id);
+  } else if (core::is_page_project(schema.project)) {  // a browser shows it, no program of the project runs
+    std::string page = entry->dir + "/index.html";
+    std::error_code ec;
+    if (!fs::exists(root / page, ec)) {  // another name: the first page of the folder
+      for (const auto& f : core::flat_block_files(schema, *entry)) {
+        if (!core::is_html_file(f)) continue;
+        page = core::rel_str(root, f);
+        break;
+      }
+    }
+    why_not = fs::exists(root / page, ec) ? fmt::format("the project is a page: open {} in a browser", page)
+                                          : fmt::format("the project is a page and the entry block {} has none yet (karkas implement writes it)", entry->id);
+  } else if (core::flat_blocks(schema.project)) {
+    why_not = "Karkas does not know how a program of this language is started";
   } else if (!has_sources(root / entry->dir / schema.project.dirs.impl)) {
     why_not = fmt::format("the entry block {} has no code yet (karkas implement writes it)", entry->id);
   } else if (schema.project.name.empty()) {
@@ -87,7 +104,7 @@ RunTarget run_target(const core::Schema& schema, const core::Config& cfg, const 
     t.shown = cfg.run_command;
 #ifdef _WIN32
     // cmd.exe runs the command; the arguments follow it quoted (docs/adr/0046).
-    std::string line = cfg.run_command;
+    std::string line = runner::cmd_exe_command(cfg.run_command);
     for (const auto& a : args) line += " \"" + a + "\"";
     t.argv = {"cmd.exe", "/d", "/s", "/c", line};
 #else

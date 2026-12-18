@@ -1,0 +1,14 @@
+@change C-0005
+from    mcp
+reason  ADR 0088: a short chat stays short - a meter, code in pieces, simple repairs and small asks without a model
+status  approved
+--- diff
+~ @block libs.metrics
++ fn chat_usage(transcript) -> Result<ChatUsage>
++ fn project_chats(root) -> ChatUsage[]
+~ @block libs.index
++ fn code_of(block, name) -> Result<string>
+~ @block libs.agents
++ fn fix_simple(Schema, TestRun) -> string[]
+- inv the orchestrator never receives source code
++ inv the orchestrator receives source code only as the answer to its ask about a block of at most 12 KB

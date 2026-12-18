@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <cctype>
 #include <cstdlib>
 #include <map>
@@ -37,14 +38,18 @@ std::optional<std::string> env_get(const DiscoverOptions& opts, std::string_view
 
 std::string exe_find(const DiscoverOptions& opts, const std::string& name) {
   if (name.empty()) return {};
-  if (opts.find_exe) {
-    auto p = opts.find_exe(name);
-    return p;
+  if (opts.find_exe) return opts.find_exe(name);
+  return core::find_installed(name);  // in PATH, or where npm, fnm and the clients' installers put it (ADR 0084)
+}
+
+// An MCP client can start `command` of a config file's karkas entry: an executable file, or a name PATH has (the client
+// looks nowhere else).
+bool can_run(const DiscoverOptions& opts, const std::string& command) {
+  if (command.empty()) return false;
+  if (command.find_first_of("/\\") != std::string::npos) {
+    return core::is_executable(command) || (opts.find_exe && opts.find_exe("karkas") == command);
   }
-  auto p = core::find_in_path(name);
-  if (p != name && core::is_executable(p)) return p;
-  if (name.find_first_of("/\\") != std::string::npos && core::is_executable(name)) return name;
-  return {};
+  return opts.find_exe ? !opts.find_exe(command).empty() : core::find_in_path(command) != command;
 }
 
 fs::path home_of(const DiscoverOptions& opts) {
@@ -65,11 +70,8 @@ std::string karkas_cli_path(const std::function<std::string(const std::string&)>
     auto p = find_exe("karkas");
     if (!p.empty()) return p;
   }
-  auto self = core::self_executable();
-  if (self.stem() == "karkas") return self.string();
-  auto found = core::find_in_path("karkas");
-  if (found != "karkas" && core::is_executable(found)) return found;
-  return "karkas";
+  const auto cli = core::karkas_cli();
+  return cli.empty() ? std::string("karkas") : cli.string();
 }
 
 bool is_embedding_model(std::string_view name) {
@@ -192,14 +194,30 @@ std::string upsert_price(std::string_view toml_text, const std::string& model, c
   return out;
 }
 
-bool json_has_karkas_server(const fs::path& file, std::string_view top_key) {
+// The karkas server of a client's JSON config, null when it has none: under `top_key`, or one level down in "servers"
+// (what `opencode mcp add` writes; OpenCode reads both). Comments are allowed (opencode.jsonc).
+json json_karkas_entry(const fs::path& file, std::string_view top_key) {
   std::error_code ec;
-  if (!fs::is_regular_file(file, ec)) return false;
+  if (!fs::is_regular_file(file, ec)) return nullptr;
   auto text = core::read_file(file);
-  if (!text) return false;
-  auto j = json::parse(*text, nullptr, false);
-  if (!j.is_object() || !j.contains(std::string(top_key)) || !j[std::string(top_key)].is_object()) return false;
-  return j[std::string(top_key)].contains("karkas");
+  if (!text) return nullptr;
+  const auto j = json::parse(*text, nullptr, false, true);
+  const std::string key(top_key);
+  if (!j.is_object() || !j.contains(key) || !j[key].is_object()) return nullptr;
+  const auto& top = j[key];
+  if (top.contains("karkas")) return top["karkas"];
+  if (top.contains("servers") && top["servers"].is_object() && top["servers"].contains("karkas")) return top["servers"]["karkas"];
+  return nullptr;
+}
+
+bool json_has_karkas_server(const fs::path& file, std::string_view top_key) { return !json_karkas_entry(file, top_key).is_null(); }
+
+// The program an entry starts: "command", or the first of its command array (OpenCode); "" when it names none.
+std::string entry_command(const json& entry) {
+  if (!entry.is_object() || !entry.contains("command")) return {};
+  const auto& c = entry["command"];
+  if (c.is_string()) return c.get<std::string>();
+  return c.is_array() && !c.empty() && c[0].is_string() ? c[0].get<std::string>() : std::string();
 }
 
 bool toml_has_karkas_mcp(const fs::path& file) {
@@ -210,22 +228,38 @@ bool toml_has_karkas_mcp(const fs::path& file) {
   return core::contains(*text, "[mcp_servers.karkas]");
 }
 
-// The project a config file's karkas server serves ("" when it has none): the value after "--project" in its
+// The project a config file's karkas server serves ("" when it has none): the value after "--project" (or -C) in its
 // args (or in its command array, OpenCode).
 std::string json_karkas_project(const fs::path& file, std::string_view top_key) {
-  std::error_code ec;
-  if (!fs::is_regular_file(file, ec)) return {};
-  auto text = core::read_file(file);
-  if (!text) return {};
-  auto j = json::parse(*text, nullptr, false);
-  const std::string key(top_key);
-  if (!j.is_object() || !j.contains(key) || !j[key].is_object() || !j[key].contains("karkas")) return {};
-  const auto& e = j[key]["karkas"];
+  const auto e = json_karkas_entry(file, top_key);
   for (const char* list : {"args", "command"}) {
     if (!e.is_object() || !e.contains(list) || !e[list].is_array()) continue;
     const auto& a = e[list];
     for (std::size_t i = 0; i + 1 < a.size(); ++i) {
-      if (a[i] == "--project" && a[i + 1].is_string()) return a[i + 1].get<std::string>();
+      if ((a[i] == "--project" || a[i] == "-C") && a[i + 1].is_string()) return a[i + 1].get<std::string>();
+    }
+  }
+  return {};
+}
+
+// The command of [mcp_servers.karkas] in Codex's TOML ("" when it has none), as merge_codex_toml_mcp writes it.
+std::string toml_karkas_command(const fs::path& file) {
+  auto text = core::read_file(file);
+  if (!text) return {};
+  bool in = false;
+  for (const auto& line : core::split(*text, '\n')) {
+    const auto t = core::trim(line);
+    if (t.starts_with("[")) {
+      in = t.starts_with("[mcp_servers.karkas]");
+    } else if (in && t.starts_with("command")) {
+      const auto from = t.find_first_of("\"'");
+      if (from == std::string_view::npos) return {};
+      std::string out;
+      for (std::size_t i = from + 1; i < t.size() && t[i] != t[from]; ++i) {
+        if (t[from] == '"' && t[i] == '\\' && i + 1 < t.size()) ++i;
+        out += t[i];
+      }
+      return out;
     }
   }
   return {};
@@ -268,7 +302,33 @@ kk::VoidResult merge_json_mcp_entry(const fs::path& file, std::string_view top_k
   }
   std::string key(top_key);
   if (!root.contains(key) || !root[key].is_object()) root[key] = json::object();
-  root[key]["karkas"] = server_obj;
+  auto& top = root[key];
+  // One karkas per client: an entry one level down (what `opencode mcp add` writes) is replaced where it stands.
+  const bool nested = !top.contains("karkas") && top.contains("servers") && top["servers"].is_object() && top["servers"].contains("karkas");
+  (nested ? top["servers"] : top)["karkas"] = server_obj;
+  return core::write_file(file, root.dump(2) + "\n");
+}
+
+// Puts `command` in place of the program a JSON config's karkas entry starts; the rest of the file and its order stay.
+kk::VoidResult replace_json_command(const fs::path& file, std::string_view top_key, const std::string& command) {
+  auto text = core::read_file(file);
+  if (!text) return std::unexpected(text.error());
+  auto root = nlohmann::ordered_json::parse(*text, nullptr, false);
+  const std::string key(top_key);
+  if (!root.is_object() || !root.contains(key) || !root[key].is_object()) {
+    return kk::fail("mcp", fmt::format("{} is not plain JSON; edit it by hand", file.string()));
+  }
+  auto& top = root[key];
+  auto& servers = top.contains("karkas") ? top : top["servers"];
+  if (!servers.is_object() || !servers.contains("karkas") || !servers["karkas"].contains("command")) {
+    return kk::fail("mcp", fmt::format("no karkas entry with a command in {}", file.string()));
+  }
+  auto& was = servers["karkas"]["command"];
+  if (was.is_array() && !was.empty()) {
+    was[0] = command;
+  } else {
+    was = command;
+  }
   return core::write_file(file, root.dump(2) + "\n");
 }
 
@@ -303,8 +363,14 @@ kk::Result<bool> remove_json_mcp_entry(const fs::path& file, std::string_view to
   auto text = core::read_file(file);
   if (!text) return std::unexpected(text.error());
   auto j = json::parse(*text, nullptr, false);
+  if (!j.is_object()) return kk::fail("mcp", fmt::format("{} has comments: take its karkas server out by hand", file.string()));
   const std::string key(top_key);
-  j[key].erase("karkas");
+  if (j[key].contains("karkas")) {
+    j[key].erase("karkas");
+  } else {  // one level down: what `opencode mcp add` writes
+    j[key]["servers"].erase("karkas");
+    if (j[key]["servers"].empty()) j[key].erase("servers");
+  }
   if (j[key].empty()) j.erase(key);
   if (!j.empty() && !(j.size() == 1 && j.contains("$schema"))) {
     if (auto r = core::write_file(file, j.dump(2) + "\n"); !r) return std::unexpected(r.error());
@@ -314,6 +380,86 @@ kk::Result<bool> remove_json_mcp_entry(const fs::path& file, std::string_view to
   fs::remove(file, ec);
   if (const auto dir = file.parent_path(); dir != root && dir.parent_path() == root && fs::is_empty(dir, ec)) fs::remove(dir, ec);
   return true;
+}
+
+// The hooks of Claude Code (docs/adr/0087, 0088), in the project's .claude/settings.json: next to .mcp.json, and not in
+// settings.local.json, which the sessions Karkas starts for its agents read too.
+struct ClaudeHook {
+  const char* event;
+  const char* matcher;
+  std::string_view command;  // after the program
+};
+constexpr std::array<ClaudeHook, 3> kClaudeHooks = {{
+    {"SessionStart", "startup|clear|compact", " now --hook"},  // where the work stands; not on resume: that chat has it
+    {"Stop", "", " chat --stop-hook"},                         // the chat has grown: time for a new one
+    {"PreToolUse", "Read", " chat --read-hook"},               // a whole big code file: in pieces
+}};
+
+fs::path claude_settings(const fs::path& root) { return root / ".claude" / "settings.json"; }
+
+std::string hook_command(const std::string& cli, const ClaudeHook& h) { return "\"" + fs::path(cli).generic_string() + "\"" + std::string(h.command); }
+
+bool is_our_hook(const nlohmann::ordered_json& h) {
+  if (!h.is_object() || !h.contains("command") || !h["command"].is_string()) return false;
+  const auto c = h["command"].get<std::string>();
+  return core::contains(c, "karkas") && std::any_of(kClaudeHooks.begin(), kClaudeHooks.end(), [&](const auto& x) { return c.ends_with(x.command); });
+}
+
+// Changes the settings of the project's Claude Code; the order of the file and what is not touched stay. A file that gets
+// empty goes. True when it changed.
+kk::Result<bool> edit_claude_settings(const fs::path& root, const std::function<bool(nlohmann::ordered_json&)>& edit) {
+  using ojson = nlohmann::ordered_json;
+  const auto file = claude_settings(root);
+  std::error_code ec;
+  ojson j = ojson::object();
+  if (fs::is_regular_file(file, ec)) {
+    auto text = core::read_file(file);
+    if (!text) return std::unexpected(text.error());
+    if (!core::trim(*text).empty()) j = ojson::parse(*text, nullptr, false);
+  }
+  const ojson was = j;
+  if (!j.is_object() || !edit(j)) return kk::fail("mcp", fmt::format("{} is not the plain JSON Karkas can change", file.string()));
+  if (j == was) return false;
+  if (j.empty()) {
+    fs::remove(file, ec);
+    if (fs::is_empty(file.parent_path(), ec)) fs::remove(file.parent_path(), ec);
+    return true;
+  }
+  fs::create_directories(file.parent_path(), ec);
+  if (auto r = core::write_file(file, j.dump(2) + "\n"); !r) return std::unexpected(r.error());
+  return true;
+}
+
+// Writes the hooks with the program `cli`, "" takes them out.
+kk::Result<bool> set_claude_hooks(const fs::path& root, const std::string& cli) {
+  using ojson = nlohmann::ordered_json;
+  return edit_claude_settings(root, [&](ojson& j) {
+    if (j.contains("hooks") && !j["hooks"].is_object()) return false;
+    for (const auto& h : kClaudeHooks) {
+      if (j.contains("hooks") && j["hooks"].contains(h.event)) {
+        auto& list = j["hooks"][h.event];
+        if (!list.is_array()) return false;
+        const bool had = !list.empty();
+        for (std::size_t i = list.size(); i-- > 0;) {
+          if (!list[i].is_object() || !list[i].contains("hooks") || !list[i]["hooks"].is_array()) continue;
+          auto& hooks = list[i]["hooks"];
+          const auto before = hooks.size();
+          for (std::size_t k = hooks.size(); k-- > 0;) {
+            if (is_our_hook(hooks[k])) hooks.erase(k);
+          }
+          if (hooks.empty() && before > 0) list.erase(i);
+        }
+        if (list.empty() && had) j["hooks"].erase(h.event);
+        if (j["hooks"].empty()) j.erase("hooks");
+      }
+      if (cli.empty()) continue;
+      ojson entry = ojson::object();
+      if (*h.matcher != '\0') entry["matcher"] = h.matcher;
+      entry["hooks"] = ojson::array({ojson{{"type", "command"}, {"command", hook_command(cli, h)}, {"timeout", 20}}});
+      j["hooks"][h.event].push_back(entry);
+    }
+    return true;
+  });
 }
 
 // The same for Codex's TOML ([mcp_servers.karkas]).
@@ -767,15 +913,26 @@ std::vector<DiscoveredClient> discover_clients(const DiscoverOptions& opts) {
     }
     if (c.found && !c.binary.empty()) c.status = c.binary;
     if (!c.found && c.status.empty()) c.status = "not found";
+    // An entry whose program cannot be started connects nothing: the client then runs without Karkas's tools and does
+    // not say so (ADR 0084).
+    auto entry_runs = [&](const fs::path& file, const std::string& command) {
+      c.entry_path = file;
+      if (!command.empty() && !can_run(opts, command)) c.dead_command = command;
+    };
     if (!c.config_path.empty()) {
       if (is_toml) {
         c.connected = toml_has_karkas_mcp(c.config_path);
+        if (c.connected) entry_runs(c.config_path, toml_karkas_command(c.config_path));
         // `codex mcp add` writes the user's ~/.codex/config.toml.
         if (!c.connected) {
           auto user = home / ".codex" / "config.toml";
           auto text = core::read_file(user);
+          // A Windows path has its backslashes doubled in a TOML string.
+          const auto quoted = toml_quote(proj.string());
           c.connected = toml_has_karkas_mcp(user) && text &&
-                        (proj.empty() || !core::contains(*text, "--project") || core::contains(*text, proj.string()));
+                        (proj.empty() || !core::contains(*text, "--project") || core::contains(*text, proj.string()) ||
+                         core::contains(*text, quoted.substr(1, quoted.size() - 2)));
+          if (c.connected) entry_runs(user, toml_karkas_command(user));
         }
       } else if (json_top_key.empty()) {
         // Goose's YAML: an extension that runs karkas for this project.
@@ -786,6 +943,7 @@ std::vector<DiscoveredClient> discover_clients(const DiscoverOptions& opts) {
         auto served = json_karkas_project(c.config_path, json_top_key);
         c.connected = proj.empty() || served.empty() || fs::path(served) == proj;
         if (!c.connected) c.status += fmt::format(" (karkas serves {})", served);
+        if (c.connected) entry_runs(c.config_path, entry_command(json_karkas_entry(c.config_path, json_top_key)));
       }
       // The client's own registration command writes a user-level file: `claude mcp add` (~/.claude.json, per project
       // or for the user), `gemini mcp add -s user`, Cursor's and Qwen's global mcp.json / settings.json.
@@ -797,8 +955,22 @@ std::vector<DiscoveredClient> discover_clients(const DiscoverOptions& opts) {
           if (json_has_karkas_server(user, "mcpServers")) {
             auto served = json_karkas_project(user, "mcpServers");
             c.connected = proj.empty() || served.empty() || fs::path(served) == proj;
+            if (c.connected) entry_runs(user, entry_command(json_karkas_entry(user, "mcpServers")));
+          }
+        } else if (c.id == "opencode") {
+          // OpenCode's own config is in ~/.config on every system, Windows included.
+          for (const auto& dir : {home / ".config" / "opencode", cfg_home / "opencode"}) {
+            for (const char* name : {"opencode.jsonc", "opencode.json"}) {
+              if (c.connected || !json_has_karkas_server(dir / name, "mcp")) continue;
+              auto served = json_karkas_project(dir / name, "mcp");
+              c.connected = proj.empty() || served.empty() || fs::path(served) == proj;
+              if (c.connected) entry_runs(dir / name, entry_command(json_karkas_entry(dir / name, "mcp")));
+            }
           }
         }
+      }
+      if (!c.dead_command.empty()) {
+        c.status += fmt::format(" (cannot start Karkas: {} names \"{}\", which is not there)", c.entry_path.string(), c.dead_command);
       }
     }
     res.clients.push_back(std::move(c));
@@ -879,7 +1051,7 @@ std::vector<DiscoveredClient> discover_clients(const DiscoverOptions& opts) {
     c.launch_experimental = true;
     c.launch_mode = "opencode";
     c.manual_hint = "Write opencode.json in the project root";
-    add_client(std::move(c), {"opencode"}, {cfg_home / "opencode"}, "mcp");
+    add_client(std::move(c), {"opencode"}, {home / ".config" / "opencode", cfg_home / "opencode"}, "mcp");
   }
   {
     DiscoveredClient c;
@@ -909,6 +1081,11 @@ std::vector<DiscoveredClient> discover_clients(const DiscoverOptions& opts) {
     c.found = false;
     c.connected = !proj.empty() && json_has_karkas_server(c.config_path, "mcpServers");
     c.status = "standard .mcp.json";
+    if (c.connected) {
+      c.entry_path = c.config_path;
+      const auto command = entry_command(json_karkas_entry(c.config_path, "mcpServers"));
+      if (!command.empty() && !can_run(opts, command)) c.dead_command = command;
+    }
     c.manual_hint = fmt::format("{} --project \"{}\" mcp", kbin, proj_arg);
     res.clients.push_back(std::move(c));
   }
@@ -1243,9 +1420,23 @@ kk::Result<McpConnectResult> connect_mcp_client(const fs::path& project_root, st
   }
   out.summary = id == "goose" ? std::string("Goose: add the karkas extension by hand (see next)")
                               : fmt::format("Registered Karkas MCP server for {} in {}", client_label, out.config_file.string());
+  if (!can_run(env, kbin)) {
+    out.summary += fmt::format(" (warning: the karkas program was not found next to this one or on PATH, so {} cannot start it yet)", client_label);
+  }
   if (!replaced.empty()) {
     // One karkas entry per global config: it now serves this project, not the other one.
     out.summary += fmt::format(" (it replaced the entry of {}: {} keeps one karkas server for all projects)", replaced, client_label);
+  }
+
+  if (id == "claude") {
+    if (auto h = set_claude_hooks(root, kbin); h) {
+      out.summary += "; hooks in .claude/settings.json: a new chat starts with where the work stands (`karkas now`), a long one is said, a big code "
+                     "file is read in pieces";
+    } else {
+      out.next_step += fmt::format("\nThe hook that tells a new chat where the work stands was not written ({}): add a SessionStart hook "
+                                   "with the command {}",
+                                   h.error().message, hook_command(kbin, kClaudeHooks[0]));
+    }
   }
 
   // A selectable MCP tier [models.mcp_<client>] for any level, block or role (ADR 0055). Its model stays the user's:
@@ -1416,6 +1607,8 @@ kk::Result<McpDisconnectResult> disconnect_mcp_client(const fs::path& project_ro
     if (!removed) return std::unexpected(removed.error());
     if (*removed) out.config_file = file;
   }
+  // Settings Karkas cannot read have no hook of its own writing.
+  if (id == "claude") (void)set_claude_hooks(root, {});
   if (fs::exists(toml_path) || !text.empty()) {
     if (auto r = core::write_file(toml_path, text); !r) return std::unexpected(r.error());
   }
@@ -1484,6 +1677,36 @@ std::vector<std::string> launch_clients(const core::Config& cfg, const DiscoverO
   }
   return out;
 }
+
+std::vector<McpRepair> repair_mcp_entries(const fs::path& project_root, const DiscoverOptions& env) {
+  std::vector<McpRepair> out;
+  if (project_root.empty()) return out;
+  DiscoverOptions opts = env;
+  opts.project_root = core::normalize(project_root);
+  const std::string cli = karkas_cli_path(opts.find_exe);
+  for (const auto& c : discover_clients(opts)) {
+    if (!c.connected || c.dead_command.empty()) continue;
+    const std::string_view key = c.id == "vscode" ? "servers" : c.id == "opencode" ? "mcp" : "mcpServers";
+    // Only an entry that names this project is Karkas's own (connect_mcp_client wrote it): any other is the user's.
+    const bool toml = c.id == "codex";
+    if (toml ? c.entry_path != c.config_path : fs::path(json_karkas_project(c.entry_path, key)) != opts.project_root) continue;
+    McpRepair r{c.id, c.entry_path, c.dead_command, cli, {}};
+    if (!can_run(opts, cli)) {
+      r.error = "the karkas program was not found next to this one or on PATH";
+    } else if (auto w = toml ? merge_codex_toml_mcp(c.entry_path, cli, opts.project_root, c.id) : replace_json_command(c.entry_path, key, cli);
+               !w) {
+      r.error = w.error().message;
+    } else if (std::error_code ec; c.id == "claude" && fs::exists(claude_settings(opts.project_root), ec)) {
+      // The hook starts the same program; one the user took out stays out.
+      auto text = core::read_file(claude_settings(opts.project_root));
+      if (text && core::contains(*text, kClaudeHooks[0].command)) (void)set_claude_hooks(opts.project_root, cli);
+    }
+    out.push_back(std::move(r));
+  }
+  return out;
+}
+
+std::string find_client_program(const std::string& name, const DiscoverOptions& opts) { return exe_find(opts, name); }
 
 std::string launch_client_for(std::string_view turn_client, const std::vector<std::string>& ready) {
   if (turn_client.empty()) return ready.empty() ? std::string() : ready.front();
@@ -1646,6 +1869,20 @@ AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
     }
   }
 
+  // A client whose karkas entry cannot start Karkas looks connected and serves nothing (ADR 0084).
+  if ((cfg.mcp() || uses_mcp_tier) && !opts.project_root.empty()) {
+    if (!clients) clients = discover_clients(opts);
+    std::set<fs::path> told;  // .mcp.json is Claude Code's and any other client's: one line
+    for (const auto& c : *clients) {
+      if (!c.connected || c.dead_command.empty() || !told.insert(c.entry_path).second) continue;
+      issues.push_back({AiHealth::State::McpNoClient,
+                        fmt::format("{} cannot start Karkas: {} names \"{}\", which is not there. Connect it again in Project -> AI "
+                                    "or `karkas ai connect {}`",
+                                    c.name, c.entry_path.string(), c.dead_command, c.id)});
+      if (h.unconnected_client.empty()) h.unconnected_client = c.id;
+    }
+  }
+
   const std::string launch = cfg.mcp() ? resolve_launch(cfg, opts) : std::string();
   if (cfg.mcp()) {
     if (launch == "auto") {
@@ -1750,6 +1987,7 @@ std::string discovery_to_json(const DiscoveryResult& res, const fs::path& projec
                             {"name", c.name},
                             {"found", c.found},
                             {"connected", c.connected},
+                            {"dead_command", c.dead_command},
                             {"binary", c.binary},
                             {"config_path", c.config_path.string()},
                             {"can_launch", c.can_launch},
@@ -1764,6 +2002,23 @@ std::string discovery_to_json(const DiscoveryResult& res, const fs::path& projec
                     {"issues", health->issues}};
   }
   return j.dump(2) + "\n";
+}
+
+}  // namespace kk::llm
+
+namespace kk::llm {
+
+kk::VoidResult set_claude_chat_model(const std::filesystem::path& project_root, const std::string& model) {
+  auto r = edit_claude_settings(core::normalize(project_root), [&](nlohmann::ordered_json& j) {
+    if (model.empty()) {
+      j.erase("model");
+    } else {
+      j["model"] = model;
+    }
+    return true;
+  });
+  if (!r) return std::unexpected(r.error());
+  return {};
 }
 
 }  // namespace kk::llm

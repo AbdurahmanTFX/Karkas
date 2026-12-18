@@ -48,6 +48,12 @@ bool is_auto_lang(const Project& p);
 std::vector<const Language*> project_languages(const Project& p);
 // True when C/C++ is one of the project's languages (false for `lang auto` and `lang notes`).
 bool project_has_cpp(const Project& p);
+// The blocks of the project keep their files right in their folder, blocks/<id>/ (docs/adr/0086): every language but C/C++,
+// where a file is its own interface, and web pages. False for C/C++ (api/ and impl/), notes and an unsettled `lang auto`.
+bool flat_blocks(const Project& p);
+// `lang` names html and no language but JavaScript: the project is a page that loads the files of its blocks, without a
+// build step. With another language (a server, TypeScript) the pages are that program's matter.
+bool is_page_project(const Project& p);
 // A code file of one of the project's languages (orphan check, import, init).
 bool is_project_code(const Project& p, const std::filesystem::path& file);
 

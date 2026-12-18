@@ -8,6 +8,7 @@
 #include <map>
 #include <string>
 
+#include "desktop_size.hpp"
 #include "imgui_patch.hpp"
 
 namespace {
@@ -137,4 +138,24 @@ TEST_CASE("popups: without the switch ImGui gives such a menu a window of the de
   REQUIRE(p != nullptr);
   CHECK(p->ViewportOwned);  // what a tiling compositor showed as a new tile
   CHECK(ImGui::GetPlatformIO().Viewports.Size == 3);
+}
+
+TEST_CASE("windows of the desktop: a tile takes the size the compositor gave its window, also when the event was left out (T-0008)") {
+  Desktop d;
+  for (int i = 0; i < 3; ++i) d.frame([] {});
+  auto* tile = ImGui::FindWindowByName("tile");
+  REQUIRE(tile != nullptr);
+  REQUIRE(tile->Viewport != ImGui::GetMainViewport());
+  ImGuiViewport& vp = *tile->Viewport;
+  CHECK_FALSE(kk::gui::take_desktop_size(vp, Desktop::size[vp.ID]));  // the same: nothing to do
+  Desktop::size[vp.ID] = ImVec2(640, 520);                             // tiled, and no event of it
+  CHECK(kk::gui::take_desktop_size(vp, Desktop::size[vp.ID]));
+  for (int i = 0; i < 3; ++i) {
+    d.frame([] {});
+    CHECK(tile->Size.x == 640.0f);
+    CHECK(tile->Size.y == 520.0f);
+  }
+  CHECK(Desktop::size[vp.ID].x == 640.0f);  // and ImGui does not ask for the old one again
+  // A window that is being made or hidden has no size to take.
+  CHECK_FALSE(kk::gui::take_desktop_size(vp, ImVec2(0, 0)));
 }

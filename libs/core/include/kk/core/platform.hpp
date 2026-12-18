@@ -46,6 +46,13 @@ bool is_executable(const fs::path& p);
 // `name` looked up in PATH (Windows: also with the extensions of PATHEXT); `name` itself when not found or
 // when it names a path.
 std::string find_in_path(const std::string& name);
+// The first of `dirs` that has the program `name` (Windows: also with the extensions of PATHEXT): its path, "" = none.
+std::string find_in_dirs(const std::vector<fs::path>& dirs, const std::string& name);
+// Where the user's programs are installed although PATH may not name it: a program started from the desktop does not
+// have the PATH of a shell (npm, fnm, Volta, pnpm, Bun, the installers of the AI clients; docs/adr/0084).
+std::vector<fs::path> user_program_dirs();
+// `name` in PATH, else in user_program_dirs(); a path is taken as it is. "" when there is no such program.
+std::string find_installed(const std::string& name);
 char path_list_separator();  // ':' / ';'
 
 // An exclusive lock on a file, held while the object lives (flock; Windows: LockFileEx). `on_wait` is called

@@ -73,8 +73,8 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   static bool all = false, path = false;
   static std::vector<std::string> facts;
 
-  auto* design = cli.add_subcommand("design", "architect: design the top level from an idea (stops for approval)");
-  design->add_option("idea", idea, "one-line idea (default: the prototype's idea, else the idea of project.ksl)");
+  auto* design = cli.add_subcommand("design", "architect: design the top level from an idea, or change the cards a project has (stops for approval)");
+  design->add_option("idea", idea, "one-line idea (default: the prototype's idea, else the idea of project.ksl); in a project with an idea and cards: what to change in them");
   static bool sketch = false;
   design->add_flag("--sketch", sketch, "from the human's prototype in .karkas/prototype.json (drawn in karkas-gui)");
   design->callback([&app] {

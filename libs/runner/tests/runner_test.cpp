@@ -33,6 +33,15 @@ TEST_CASE("runner: runs a process and captures merged output") {
   CHECK(core::contains(r->output, "err"));
 }
 
+TEST_CASE("runner: a command names its programs the way cmd.exe reads them, its arguments stay (ADR 0084)") {
+  CHECK(runner::cmd_exe_command("build/app --in=a/b c/d") == "build\\app --in=a/b c/d");
+  CHECK(runner::cmd_exe_command("./gradlew test") == ".\\gradlew test");
+  CHECK(runner::cmd_exe_command("cmake --build build && build/app/run /quiet") == "cmake --build build && build\\app\\run /quiet");
+  CHECK(runner::cmd_exe_command("\"my dir/app\" a/b | out/filter") == "\"my dir/app\" a/b | out\\filter");
+  CHECK(runner::cmd_exe_command("npm test") == "npm test");
+  CHECK(runner::cmd_exe_command("").empty());
+}
+
 TEST_CASE("runner: secrets never reach child processes (9.5)") {
   ::setenv("ANTHROPIC_API_KEY", "sk-should-not-leak", 1);
   ::setenv("OPENAI_API_KEY", "sk-other", 1);
@@ -70,6 +79,9 @@ TEST_CASE("runner: build log compression keeps errors only, deduplicated, at mos
   CHECK(lines[0] == "blocks/a/impl/a.cpp:0:3: error: 'foo' was not declared");
   CHECK(lines.back() == "... 20 more error lines");
   CHECK_FALSE(core::contains(s, "warning"));
+  // A program that still runs cannot be linked again on Windows: the line of the linker that says so is kept (ADR 0084).
+  CHECK(runner::compress_build_log("ld.exe: cannot open output file game.exe: Permission denied\ncollect2.exe: error: ld returned 1 exit status\n", "/p") ==
+        "ld.exe: cannot open output file game.exe: Permission denied\ncollect2.exe: error: ld returned 1 exit status");
 }
 
 TEST_CASE("runner: warning compression keeps compiler warnings only, deduplicated, paths relative to the root") {
@@ -111,7 +123,7 @@ TEST_CASE("runner: ctest -V output is parsed into per-block counts and failures"
   std::string out = R"(test 1
     Start 1: stream.ring/contract
 
-1: Test command: /b/stream_ring_tests "-sf=*/tests/contract/*"
+1: Test command: /b/stream_ring_tests "-sf=*?tests?contract?*"
 1: [doctest] doctest version is "2.4.12"
 1: ===============================================================================
 1: /p/blocks/stream/ring/tests/contract/ring_contract.cpp:20:
@@ -147,7 +159,19 @@ test 3
         "contract: never loses or duplicates frames, including at wraparound (blocks/stream/ring/tests/contract/ring_contract.cpp:31)");
   auto text = runner::summarize(blocks);
   CHECK(core::contains(text, "tests stream.ring contract 2/3 unit 4/4"));
+  // A REQUIRE that failed names its place, not the whole line.
+  out = core::replace_all(out, ": ERROR: CHECK(", ": FATAL ERROR: REQUIRE(");
+  CHECK(runner::parse_ctest_output(out, "/p")[1].failures == ring.failures);
 }
+
+#ifdef _WIN32
+TEST_CASE("runner: paths of the project are relative in the errors on Windows, with either slash (ADR 0084)") {
+  const std::filesystem::path root = "C:\\my p";
+  CHECK(runner::compress_build_log("C:/my p/blocks/a/a.cpp:1:3: error: x\r\n", root) == "blocks/a/a.cpp:1:3: error: x");
+  CHECK(runner::compress_build_log("C:\\my p\\a.cpp:1:3: error: x\r\n", root) == "a.cpp:1:3: error: x");
+  CHECK(runner::compress_build_warnings("C:/my p/a.cpp:1:3: warning: x\r\n", root) == "a.cpp:1:3: warning: x");
+}
+#endif
 
 TEST_CASE("runner: an inherited environment can drop named variables") {
   ::setenv("KK_TEST_DROP", "drop-me", 1);
@@ -188,4 +212,34 @@ TEST_CASE("runner: the output reaches on_output as it comes and is kept as well 
   REQUIRE(b);
   CHECK(b->ok);
   CHECK(core::contains(built, "building"));
+}
+
+TEST_CASE("runner: a failed build names what did not build and every error, not only the first forty lines (ADR 0085)") {
+  std::string log = "FAILED: [code=1] CMakeFiles/level.dir/blocks/level/impl/level.cpp.o \n/usr/bin/c++ -c level.cpp\n"
+                    "/p/blocks/level/impl/level.cpp:1:10: fatal error: level.hpp: No such file or directory\n"
+                    "FAILED: libphysics.a physics.map \n"
+                    "/p/blocks/physics/impl/physics.cpp:4:1: error: 'x' was not declared\n"
+                    "FAILED: [code=1] player_tests \nplayer.cpp:(.text+0x9): undefined reference to `physics::move(int)'\n";
+  CHECK(runner::failed_outputs(log) ==
+        std::vector<std::string>{"CMakeFiles/level.dir/blocks/level/impl/level.cpp.o", "libphysics.a", "physics.map", "player_tests"});
+  CHECK(runner::failed_outputs("[1/2] Building\n").empty());
+  for (int i = 0; i < 60; ++i) log += "/p/blocks/a/impl/a.cpp:" + std::to_string(i) + ":3: error: e\n";
+  const auto errors = runner::build_errors(log, "/p");
+  CHECK(errors.size() == 63);
+  CHECK(errors.front() == "blocks/level/impl/level.cpp:1:10: fatal error: level.hpp: No such file or directory");
+}
+
+TEST_CASE("ctest: a test that prints a failure for every step of a long loop is read in seconds (ADR 0085)") {
+  std::string out = "    Start 1: game/unit\n1: TEST CASE:  jumps\n";
+  for (int i = 0; i < 100000; ++i) {
+    out += "1: /p/blocks/game/tests/unit/a.cpp:" + std::to_string(i % 3) + ": ERROR: CHECK( a == b ) is NOT correct!\n1:   values: CHECK( 1 == 2 )\n1: \n";
+  }
+  out += "1: [doctest] test cases:      1 |     0 passed |      1 failed | 0 skipped\n1/1 Test #1: game/unit ......***Failed    0.31 sec\n";
+  const auto t0 = std::chrono::steady_clock::now();
+  const auto blocks = kk::runner::parse_ctest_output(out, "/p");
+  CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(8));
+  REQUIRE(blocks.size() == 1);
+  CHECK(blocks[0].unit.total == 1);
+  CHECK(blocks[0].failures == std::vector<std::string>{"unit: jumps (blocks/game/tests/unit/a.cpp:0)", "unit: jumps (blocks/game/tests/unit/a.cpp:1)",
+                                                       "unit: jumps (blocks/game/tests/unit/a.cpp:2)"});
 }

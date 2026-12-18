@@ -1,6 +1,8 @@
 #include "kk/core/paths.hpp"
 
 #include "kk/core/lang.hpp"
+#include "kk/core/platform.hpp"
+#include "kk/core/text.hpp"
 
 #include <fmt/format.h>
 
@@ -33,6 +35,23 @@ fs::path self_executable() {
     if (fs::exists(again, ec)) return again;
   }
   return exe;
+}
+
+fs::path karkas_cli(const fs::path& self) {
+#ifdef _WIN32
+  constexpr const char* kName = "karkas.exe";
+#else
+  constexpr const char* kName = "karkas";
+#endif
+  if (!self.empty()) {
+    if (to_lower(self.stem().string()) == "karkas") return self;
+    const auto dir = self.parent_path();
+    for (const auto& cand : {dir / kName, dir.parent_path() / "cli" / kName}) {
+      if (is_executable(cand)) return cand;
+    }
+  }
+  const auto found = find_in_path("karkas");
+  return found != "karkas" && is_executable(found) ? fs::path(found) : fs::path();
 }
 
 fs::path normalize(const fs::path& p) {

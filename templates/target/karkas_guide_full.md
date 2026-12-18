@@ -11,6 +11,20 @@ not read or grep the whole code base.
 - Feature or a change of the structure: the order of work below, schema first.
 
 ## Find your way
+- A new chat starts with kk_now (`karkas now`): goal, state, open tickets, decisions, what was tried, the
+  next step, the blocks, in at most 3 KB. The program makes it; only decided, tried, next and done come from
+  you, one line each while you work (.karkas/now.ksl keeps the last ones). After a finished task
+  (kk_now(done=...), or a closed ticket) the user may clear the chat.
+- Read code in pieces: kk_code(block, name) (`karkas code <block> <name>`) gives a function or a class with its
+  file and lines, without a name what the block defines. What a chat has read is sent again with each later
+  step: a file of 40 KB read once costs about 10K tokens a step. In Claude Code a hook refuses a whole code file
+  over [limits] read_bytes and names the call to make; with offset and limit it lets it through.
+- `karkas chat` shows what the chats of Claude Code on this project cost. From [limits] chat_tokens on a hook
+  says, at the end of an answer, that a new chat is cheaper: after the task, not in the middle of it.
+- The model of the chat: a medium one (Sonnet) for most tasks, a strong one (Opus) for design and for a bug the
+  medium one failed at. `karkas ai connect claude --chat-model sonnet` sets it for the project, /model for a chat.
+- `karkas fix` repairs what needs no model: a page that names a file which lies elsewhere, a forgotten include of
+  the standard library. A ticket does it by itself before it starts the repair agent.
 - MCP server "karkas": kk_overview, then kk_view <block>, kk_neighbors, kk_dependents,
   kk_path, kk_status. Without MCP: `karkas view [block]`.
 - Block `a.b` is the folder blocks/a/b/: block.ksl (card) plus its code and tests.
@@ -35,10 +49,15 @@ not read or grep the whole code base.
 2. Write the cards as one change: kk_propose_change with "+ @block <id>" records. It is checked
    before it is stored. Then STOP: the user reviews and approves it (GUI tab Changes, or
    `karkas approve C-NNNN`). Approve yourself only when the user told you to.
-3. Contracts: `inv` lines (one checkable guarantee each) and public interfaces of the leaves —
-   `api/` headers in C/C++, or exported symbols of `blocks/<id>/` files in Python/JS/TS/Go/Rust/etc.
-   The user freezes them: `karkas approve api` (for C++ this also generates CMake, skeletons, mocks
-   and the probe; for other languages `karkas gen skel` creates starter files).
+3. Contracts: `inv` lines (one checkable guarantee each) and the public interfaces of the leaves.
+   - C/C++: `api/` headers. The user freezes them with `karkas approve api`, which also generates
+     CMake, skeletons, mocks and the probe.
+   - Every other language: the `fn` lines of the cards are the contract; there is nothing to write in
+     api/ and nothing to freeze. After `karkas approve L0` (it writes the starter files; also
+     `karkas gen skel`) the blocks are implemented: `karkas implement all`, or by hand, the blocks
+     others use first, then the entry block, the stylesheet of a page last.
+   - A web page without a build step opens from its file: classic scripts (one global per block), no
+     `type="module"`. Drift D11 names what a page loads and nobody wrote.
 4. Tests before code: contract tests of a leaf, one test case per `inv` (doctest in `tests/contract/`
    for C++; the project's `[test] command` suite such as `pytest`, `node --test`, `cargo test`,
    `go test` for other languages); they fail first.
@@ -176,6 +195,7 @@ the trail (kk_ticket_append). Fix inside one leaf; a contract change goes throug
 karkas view [block] | check | test [block] | change list|show <id> | approve L0|api|C-NNNN
 karkas gen cmake|skel|mocks|guide|agents | import | gui
 (karkas design / expand / implement / task / debug run Karkas's own agents; they need an
-API key. Without one you do the same work by hand, following this guide.)
+API key or mode mcp. Without them you do the same work by hand, following this guide.
+`karkas design "<what to change>"` on a project with cards changes or corrects them and keeps the idea.)
 
 Answer the user in the language they write in.

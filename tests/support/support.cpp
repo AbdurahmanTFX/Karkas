@@ -48,7 +48,8 @@ bool matches_golden(std::string_view name, std::string_view actual) {
 TempDir::TempDir(std::string_view tag) {
   static std::atomic<int> counter{0};
   auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-  path_ = fs::path(KK_TEST_TMP) / (std::string(tag) + "-" + std::to_string(::getpid()) + "-" +
+  // absolute: under wine the build names the folder without its drive, the programs answer with it (Z:\home\...).
+  path_ = fs::absolute(KK_TEST_TMP) / (std::string(tag) + "-" + std::to_string(::getpid()) + "-" +
                                    std::to_string(stamp) + "-" + std::to_string(counter++));
   path_.make_preferred();  // on Windows the build tree's path has '/', karkas writes paths with '\\'
   fs::create_directories(path_);

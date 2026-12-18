@@ -8,8 +8,11 @@
 #include <regex>
 
 #include "kk/agents/changes.hpp"
+#include "kk/agents/repair.hpp"
+#include "kk/core/compare.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/piece.hpp"
 #include "kk/core/pins.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
@@ -83,7 +86,7 @@ const std::map<std::string, std::pair<std::string, json>>& defs() {
              {"new_facts", {{"type", "array"}, {"items", {{"type", "string"}}}, {"maxItems", 2}}},
              {"next", plan_steps()}},
             {"block", "difficulty", "why"})}},
-      {"ask", {"Ask one short question to the agent of a child block; you get only its answer (<= 80 tokens).",
+      {"ask", {"Ask one short question to the agent of a child block; you get only its answer (<= 80 tokens), of a small block its code.",
                obj({{"block", str("child block id")}, {"question", str("one question")}}, {"block", "question"})}},
       {"run_tests", {"Build and run the tests of a block subtree; returns a compact summary.", obj({{"block", str("block id")}}, {"block"})}},
       {"propose_change",
@@ -111,7 +114,12 @@ const std::map<std::string, std::pair<std::string, json>>& defs() {
              {"files", {{"type", "array"}, {"items", {{"type", "string"}}}}},
              {"tests", {{"type", "string"}, {"maxLength", 120}}},
              {"api", {{"type", "string"}, {"enum", {"unchanged", "changed", "change_requested"}}}},
-             {"proposal", str("KSL diff if a contract change is requested")}},
+             {"proposal", str("KSL diff if a contract change is requested")},
+             {"left", {{"type", "array"},
+                       {"maxItems", 6},
+                       {"description", "what other blocks must still do before this request works; their workers get it. Leave it out when "
+                                       "nothing is missing"},
+                       {"items", obj({{"block", str("block id")}, {"what", {{"type", "string"}, {"maxLength", 200}}}}, {"block", "what"})}}}},
             {"status"})}},
       {"report_navigator", {"The cause is outside your block: send the ticket back up.",
                             obj({{"status", {{"type", "string"}, {"enum", {"not_here"}}}},
@@ -133,6 +141,7 @@ const std::map<std::string, std::pair<std::string, json>>& defs() {
                   obj({{"text", {{"type", "string"}, {"maxLength", 400}}}}, {"text"})}},
       {"read_file", {"Read a file of your block (impl/x.cpp) or a neighbor api (<block>:api/x.hpp).",
                      obj({{"path", str("relative path")},
+                          {"name", str("only this function or class of it: step, Player::step")},
                           {"offset", {{"type", "integer"}, {"description", "first line, 1-based"}}},
                           {"limit", {{"type", "integer"}, {"description", "number of lines"}}}},
                          {"path"})}},
@@ -443,6 +452,33 @@ std::vector<Tool> LeafToolHost::tools() const {
     t.description += " Pinned here: " + core::join(pinned_tools_, ", ") + ".";
     out.insert(out.end() - 1, t);  // before report_leaf
   }
+  if (sb_.flat()) {  // outside C/C++ (docs/adr/0086)
+    static const std::map<std::string, std::string> files = {
+        {"read_file", "Read a file of your block (gallery.js) or of a linked one (<block>:gallery.js)."},
+        {"list_dir", "List a folder of your block (.) or of a linked one (<block>:.)."},
+        {"write_file", "Create or replace a file in the folder of your block."}};
+    for (auto& t : out) {
+      if (auto it = files.find(t.name); it != files.end()) t.description = it->second;
+      t.schema_json = core::replace_all(t.schema_json, "impl/ring.cpp", "gallery.js or tests/unit/gallery.test.js");
+    }
+  }
+  if (sb_.wide()) {  // the repair agent (docs/adr/0085)
+    static const std::map<std::string, std::string> whole = {
+        {"read_file", "Read a file of the project (blocks/<block>/impl/x.cpp, a card, an api header)."},
+        {"list_dir", "List a folder of the project."},
+        {"grep", "Search a regular expression in the files of the project or of one folder."},
+        {"write_file", "Create or replace a file in api/, impl/ or tests/unit/ of a block."},
+        {"edit_file", "Replace one exact, unique string in a file of api/, impl/ or tests/unit/ of a block."},
+        {"build", "Build the whole project, going on after errors; returns every error by block."},
+        {"test", "Build the whole project and run all tests; returns errors by block, pass counts and failing cases."}};
+    for (auto& t : out) {
+      if (auto it = whole.find(t.name); it != whole.end()) t.description = it->second;
+      if (!sb_.flat()) continue;
+      if (t.name == "read_file") t.description = "Read a file of the project (blocks/<block>/x.js, a card).";
+      if (t.name == "write_file") t.description = "Create or replace a file in the folder of a block.";
+      if (t.name == "edit_file") t.description = "Replace one exact, unique string in a file of a block.";
+    }
+  }
   return out;
 }
 
@@ -479,6 +515,12 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
     auto text = core::read_file(*p);
     if (!text) return err("cannot read " + sget(in, "path"));
     reads_.push_back(sb_.display(*p));
+    if (const auto name = sget(in, "name"); !name.empty()) {
+      std::string out;
+      for (const auto& x : core::pieces_of(*text, *p, name)) out += fmt::format("lines {}-{}\n", x.from, x.to) + x.text;
+      if (out.empty()) return err(fmt::format("no definition of {} in {}: grep finds where it is", name, sget(in, "path")));
+      return ok(out);
+    }
     int offset = in.value("offset", 0);
     int limit = in.value("limit", 0);
     if (offset > 0 || limit > 0) {
@@ -690,14 +732,14 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
       content = sget(in, "content");
     }
     if (sb_.is_own_api(*p)) {
-      if (sb_.api_access() == ApiAccess::ValuesOnly) {
+      if (sb_.api_access_of(*p) == ApiAccess::ValuesOnly) {
         auto before = core::read_file(*p).value_or("");
         if (!api_values_or_new_constants(before, content)) {
           return err("api/ is the frozen contract: only values of its constants may change and new constexpr constants be "
                      "added (a removed or changed declaration, a new type, field or function is a contract change: "
                      "report needs_contract_change with a KSL proposal)");
         }
-      } else if (sb_.api_access() == ApiAccess::Imported && !sb_.entry()) {
+      } else if (sb_.api_access_of(*p) == ApiAccess::Imported && !sb_.entry()) {
         // The public part of an imported header is what other blocks build on (ADR 0027); nothing builds
         // on the entry block, whose card may not list fn (E08): its public names are free (bugs.txt 28).
         std::string why;
@@ -726,6 +768,14 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
                 "Write your changes before running build() or test(), or report status=needs_contract_change "
                 "at once if the contract must change.\n");
     }
+    if (sb_.wide()) {
+      auto r = c.name == "build" ? tests_.build_and_test({}, true) : tests_.check_project();
+      if (!r) return err(r.error().message);
+      last_test_ = r->text;
+      const auto now = core::load_schema(sb_.project());
+      if (r->build_ok) return ok((c.name == "build" ? std::string("build ok\n") : r->text) + own_warnings(sb_, r->build_warnings));
+      return ok("build failed\n" + (now && !r->errors.empty() ? errors_by_block(*now, *r) : r->build_summary + "\n"));
+    }
     // build() of an imported block compiles the sources of its card (seconds); test() is the project's
     // full build and tests (minutes), which the ticket runs after its last block anyway (ADR 0028).
     std::vector<std::string> sources;
@@ -745,6 +795,9 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
     }
     last_test_ = r->text;
     if (!r->build_ok) return ok(r->text + build_hint(sb_, r->build_summary));
+    if (r->text.starts_with("tests none found") && sb_.flat()) {
+      return ok(r->text + warn + fmt::format("No test of {} exists yet: write it in tests/unit/ with the project's own test command in mind.\n", sb_.block()));
+    }
     if (r->text.starts_with("tests none found")) {
       return ok(r->text + warn +
                 fmt::format("No test of {} exists yet. Karkas compiles every tests/**/*.cpp of the block into one test "
@@ -772,6 +825,26 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
       return err(fmt::format("unknown status '{}'; use one of: {}", st, core::join(worker, ", ")));
     }
     if (role_ == Role::Tester && st != "done" && st != "failed") return err("a tester reports status done or failed");
+    // Work left in other blocks keeps the ticket open (docs/adr/0086): it must name blocks that exist.
+    if (in.contains("left") && !in["left"].is_null()) {
+      if (!in["left"].is_array()) return err("left must be a list of {block, what}");
+      auto schema = core::load_schema(sb_.project());
+      for (const auto& l : in["left"]) {
+        const auto b = l.is_object() ? sget(l, "block") : std::string();
+        if (b.empty() || sget(l, "what").empty()) return err("each entry of left is {block, what}");
+        const auto* known = schema ? schema->find(b) : nullptr;
+        if (known != nullptr && known->kind == core::BlockKind::Group) {  // nobody writes a group: the ask would never be answered
+          std::vector<std::string> leaves;
+          for (const auto* x : schema->leaves_under(b)) leaves.push_back(x->id);
+          return err(fmt::format("left: {} is a group; name a block inside it: {}", b, core::join(leaves, ", ")));
+        }
+        if (!schema || known != nullptr) continue;
+        std::vector<std::string> ids;
+        for (const auto& x : schema->blocks) ids.push_back(x.id);
+        if (ids.size() > 60) ids.resize(60);
+        return err(fmt::format("left: unknown block '{}'; the blocks: {}", b, core::join(ids, ", ")));
+      }
+    }
     // A proposal that cannot become a @change (a unified diff of api/, a '~ line' edit, a diff that
     // changes no card or breaks the schema) is refused here so the model fixes it in the same run.
     if (st == "needs_contract_change") {
@@ -790,7 +863,7 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
           if (auto r = approve_now_(sget(in, "cause"), prop)) {
             // The approved card may give the block new files or links: the sandbox follows it
             // (an imported block that took a data file writes it in this same run).
-            if (auto schema = core::load_schema(sb_.project())) sb_ = Sandbox(*schema, sb_.block(), role_);
+            if (auto schema = core::load_schema(sb_.project())) sb_ = sb_.renewed(*schema);
             sb_.set_api_access(ApiAccess::Full);
             approved_in_run_ = true;
             return ok(*r);
@@ -808,9 +881,35 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
 ArchitectToolHost::ArchitectToolHost(fs::path root, index::Index& idx, std::string scope, std::set<std::string> frozen)
     : root_(std::move(root)), idx_(idx), scope_(std::move(scope)), frozen_(std::move(frozen)) {}
 
+bool is_empty_group(const core::Issue& i) { return i.code == "E06" && core::contains(i.message, "no children"); }
+
+bool ArchitectToolHost::may_write(const std::string& block) const {
+  if (cards_) return core::in_scope(*cards_, block);
+  if (scope_.empty()) return core::id_depth(block) == 1 || block.starts_with("shared.");
+  return core::Schema::is_under(scope_, block);
+}
+
+std::vector<std::string> ArchitectToolHost::open_errors(const core::Schema& schema) const {
+  std::vector<std::string> out;
+  auto add = [&](const core::Issue& i) {
+    if (i.severity == 'E' && (no_errors_ || !is_empty_group(i))) out.push_back(i.str());
+  };
+  const auto delta = core::compare_issues(before_.value_or(std::vector<core::Issue>{}), core::check_schema(schema));
+  for (const auto& i : delta.added) add(i);
+  for (const auto& i : delta.kept) {
+    if (i.block.empty() ? scope_.empty() : may_write(i.block)) add(i);
+  }
+  return out;
+}
+
 std::vector<Tool> ArchitectToolHost::tools() const {
   std::vector<Tool> out;
-  for (const char* n : {"view", "search", "write_card", "write_api", "propose_change", "report_architect"}) out.push_back(tool_def(n));
+  auto schema = core::load_schema(root_);
+  const bool flat = schema && core::flat_blocks(schema->project);
+  for (const char* n : {"view", "search", "write_card", "write_api", "propose_change", "report_architect"}) {
+    if (flat && std::string_view(n) == "write_api") continue;  // a file is its own interface there (docs/adr/0086)
+    out.push_back(tool_def(n));
+  }
   if (sketch_) out.insert(out.end() - 1, tool_def("propose_alternative"));
   return out;
 }
@@ -822,14 +921,13 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
   if (c.name == "view" || c.name == "search") return *query_tool(idx_, c.name, in, scope_);
   auto schema = core::load_schema(root_);
   if (!schema) return err(schema.error().message);
-  auto in_scope = [&](const std::string& id) {
-    if (scope_.empty()) return core::id_depth(id) == 1 || id.starts_with("shared.");
-    return id == scope_ || core::Schema::is_under(scope_, id);
-  };
+  if (!before_) before_ = core::check_schema(*schema);
   if (c.name == "write_card") {
     std::string id = sget(in, "block");
     if (!core::is_block_path(id)) return err(fmt::format("'{}' is not a block id", id));
-    if (!in_scope(id)) return err(fmt::format("{} is outside your scope ({})", id, scope_.empty() ? "top level" : scope_));
+    if (!may_write(id)) {
+      return err(fmt::format("{} is outside your scope ({})", id, cards_ ? core::join(*cards_, ", ") : scope_.empty() ? "top level" : scope_));
+    }
     auto parent = core::parent_id(id);
     if (!parent.empty() && schema->find(parent) == nullptr) return err(fmt::format("write the card of {} first", parent));
     auto b = core::parse_block_text(sget(in, "ksl"), id + "/block.ksl");
@@ -860,6 +958,18 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
       return err("the card has errors, nothing written: " + core::join(own, "; ") + "." + takes +
                  " Fix the card and write it again (an entry's rules go to note).");
     }
+    if (const auto* old = schema->find(id); cards_ && old != nullptr && frozen_.contains(id)) {
+      auto ports = [](const core::Block& x) {
+        std::set<std::string> out;
+        for (const auto& p : x.ports) out.insert(std::string(core::to_string(p.dir)) + " " + p.signature());
+        return out;
+      };
+      if (ports(*old) != ports(*b)) {
+        return err(fmt::format("the api/ of {} is frozen: keep its fn, in and out lines, or change them with propose_change "
+                               "('~ @block {}', then '+ fn ...' / '- fn ...')",
+                               id, id));
+      }
+    }
     auto path = schema->block_dir(id) / "block.ksl";
     if (auto r = core::write_file(path, core::write_block(*b)); !r) return err(r.error().message);
     written_.push_back(core::rel_str(root_, path));
@@ -871,7 +981,7 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
     const auto* b = schema->find(id);
     if (b == nullptr) return err(fmt::format("write the card of {} first", id));
     if (!b->has_code()) return err(fmt::format("{} is a group: api/ belongs to leaves", id));
-    if (!in_scope(id)) return err(fmt::format("{} is outside your scope", id));
+    if (!may_write(id)) return err(fmt::format("{} is outside your scope", id));
     if (frozen_.contains(id)) return err(fmt::format("api/ of {} is frozen; propose a change instead", id));
     std::string file = sget(in, "file");
     fs::path fp(file);
@@ -907,6 +1017,9 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
   if (c.name == "propose_change") {
     auto d = parse_diff(sget(in, "diff"));
     if (!d) return err(d.error().message);
+    if (cards_) {
+      if (auto ok_diff = check_proposal(root_, sget(in, "diff")); !ok_diff) return err("the change cannot be stored: " + ok_diff.error().message);
+    }
     return done("change proposed; it waits for human approval");
   }
   if (c.name == "propose_alternative" && sketch_) {
@@ -918,6 +1031,16 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
     return ok(fmt::format("stored as {}: the human sees it on the schema and approves or rejects it", ch->id));
   }
   if (c.name == "report") {
+    // An error left in the cards blocks every ticket (docs/adr/0086): corrected here, while the model still has them in
+    // its context. A model that cannot is let go after three times; the human reads the errors in the result.
+    if (sget(in, "status") != "failed" && refused_ < 3) {
+      if (auto errors = open_errors(*schema); !errors.empty()) {
+        ++refused_;
+        const auto more = errors.size() > 10 ? fmt::format("\n... and {} more", errors.size() - 10) : std::string();
+        if (errors.size() > 10) errors.resize(10);
+        return err("the cards have errors; correct them with write_card, then report:\n" + core::join(errors, "\n") + more);
+      }
+    }
     if (sketch_ && sget(in, "status") == "done") {
       // The prototype is kept, or each place it is not is explained (docs/adr/0035): checked here,
       // so the model keeps it or explains it in this run.

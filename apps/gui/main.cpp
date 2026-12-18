@@ -17,6 +17,7 @@
 
 #include <GL/gl.h>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -25,6 +26,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "anim.hpp"
@@ -38,6 +40,7 @@
 #include "kk/core/text.hpp"
 #include "start_page.hpp"
 #include "theme.hpp"
+#include "pace.hpp"
 #include "png.hpp"
 #include "script.hpp"
 #include "ui.hpp"
@@ -87,6 +90,40 @@ void screenshot_to(GLFWwindow* window, const std::string& path) {
                 flipped.begin() + static_cast<long>(y * row));
   }
   kk::gui::write_png(path, w, h, flipped);
+}
+
+std::atomic<bool> g_news{false};  // a worker has something to show (wake)
+
+void wake() {
+  g_news = true;
+  glfwPostEmptyEvent();
+}
+
+// Something to show since the last frame: input, a new size, a window to close, a result of a worker.
+bool news(GLFWwindow* window) {
+  static int last_w = 0;
+  static int last_h = 0;
+  int w = 0;
+  int h = 0;
+  glfwGetFramebufferSize(window, &w, &h);
+  bool any = g_news.exchange(false) || w != last_w || h != last_h || glfwWindowShouldClose(window) != 0 ||
+             ImGui::GetCurrentContext()->InputEventsQueue.Size > 0;
+  last_w = w;
+  last_h = h;
+  any = kk::gui::viewports::take_desktop_sizes() || any;
+  for (const ImGuiViewport* vp : ImGui::GetPlatformIO().Viewports) any = any || vp->PlatformRequestClose || vp->PlatformRequestMove || vp->PlatformRequestResize;
+  return any;
+}
+
+// The rate of the fastest display, 0 when none says it.
+double display_rate() {
+  int n = 0;
+  GLFWmonitor** monitors = glfwGetMonitors(&n);
+  int hz = 0;
+  for (int i = 0; i < n; ++i) {
+    if (const GLFWvidmode* mode = glfwGetVideoMode(monitors[i]); mode != nullptr) hz = std::max(hz, mode->refreshRate);
+  }
+  return hz;
 }
 
 // The application icon (ADR 0046) on X11 and Windows; on Wayland the desktop takes it from the .desktop
@@ -202,7 +239,11 @@ int main(int argc, char** argv) {
   glfwSetDropCallback(window, [](GLFWwindow*, int count, const char** paths) {
     kk::gui::push_dropped(std::vector<std::string>(paths, paths + count));
   });
-  glfwSwapInterval(1);
+  // On Wayland the program keeps the time between frames itself: a swap that waits for the display stands still, with
+  // every window of the program, while this one is on a workspace that is not shown (docs/adr/0089).
+  const bool own_pace = glfwGetPlatform() == GLFW_PLATFORM_WAYLAND;
+  glfwSwapInterval(own_pace ? 0 : 1);
+  kk::gui::FramePace pace(own_pace ? display_rate() : 0);
 
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
@@ -314,23 +355,48 @@ int main(int argc, char** argv) {
   int settle = 3;
   std::FILE* rec = nullptr;
   if (!record.empty()) rec = record == "-" ? stdout : std::fopen(record.c_str(), "wb");
+  double shown_at = 0;      // when the last frame went out
+  double lively_until = 0;  // own_pace: frames go on for a moment after news
   auto wait = [&](bool animate) {
     if (rec != nullptr) {
       glfwPollEvents();  // frame by frame, as fast as they are drawn: the clock is the frame count
     } else if (frames > 0) {
       glfwWaitEventsTimeout(0.05);
     } else if (kk::gui::anim::running()) {
-      glfwWaitEventsTimeout(0.004);  // something moves: the next frame at the display's rate (vsync)
+      // Something moves: the next frame at the display's rate, which the swap or show_frame keeps.
+      if (own_pace) glfwPollEvents();
+      else glfwWaitEventsTimeout(0.004);
       settle = 2;
     } else if (animate) {
       glfwWaitEventsTimeout(0.033);
     } else if (settle > 0) {
       --settle;
       glfwPollEvents();
+    } else if (own_pace) {
+      for (bool draw = false; !draw;) {
+        // For a moment after news a tooltip may come up with its delay; a text field has a caret that blinks.
+        const double from = glfwGetTime();
+        const double most = from < lively_until ? 0.033 : io.WantTextInput ? 0.2 : 0;
+        if (most > 0) glfwWaitEventsTimeout(most);
+        else glfwWaitEvents();
+        const double now = glfwGetTime();
+        const bool fresh = news(window);
+        if (fresh) lively_until = now + 0.7;
+        draw = kk::gui::worth_a_frame(fresh, now - shown_at);
+        settle = draw ? 2 : 0;
+        draw = draw || (most > 0 && now - from >= most * 0.9);
+      }
     } else {
       glfwWaitEvents();
       settle = 2;
     }
+  };
+
+  auto show_frame = [&] {
+    glfwSwapBuffers(window);
+    if (!own_pace || frames > 0) return;
+    if (const double s = pace.after_frame(glfwGetTime()); s > 0) std::this_thread::sleep_for(std::chrono::duration<double>(s));
+    shown_at = glfwGetTime();
   };
 
   // A recorded demo: the scripted mouse has no cursor of the system, so an arrow where it is.
@@ -379,7 +445,7 @@ int main(int argc, char** argv) {
             io.FontGlobalScale = settings.ui_scale;
             if (persist) kk::gui::save_settings(settings);
           },
-          [] { glfwPostEmptyEvent(); });
+          wake);
       int picker_frames = 0;
       while (!root && glfwWindowShouldClose(window) == 0) {
         ImGui_ImplOpenGL3_NewFrame();
@@ -406,7 +472,7 @@ int main(int argc, char** argv) {
           quit = true;
           break;
         }
-        glfwSwapBuffers(window);
+        show_frame();
         wait(start.busy());
       }
       continue;
@@ -423,8 +489,8 @@ int main(int argc, char** argv) {
     glfwSetWindowTitle(window, ("Karkas — " + root->filename().string()).c_str());
     std::optional<fs::path> next_project;
     {
-      kk::gui::Worker worker(*root, *cfg, [] { glfwPostEmptyEvent(); });
-      kk::gui::Ui ui(worker, settings, persist, [] { glfwPostEmptyEvent(); });
+      kk::gui::Worker worker(*root, *cfg, wake);
+      kk::gui::Ui ui(worker, settings, persist, wake);
       if (std::exchange(settings.layout, kk::gui::kLayoutVersion) < kk::gui::kLayoutVersion && layout_file.empty()) {
         settings.side_frac = std::max(settings.side_frac, 0.17f);
         ui.reset_layout();
@@ -544,7 +610,7 @@ int main(int argc, char** argv) {
             break;
           }
         }
-        glfwSwapBuffers(window);
+        show_frame();
         wait(animate);
       }
     }

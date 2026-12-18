@@ -1,0 +1,11 @@
+@change C-0004
+from    mcp
+reason  ADR 0087: kk_now tells a new chat where the work stands and keeps what only the model knows (decided, tried, next, done)
+status  approved
+--- diff
+~ @block libs.core
++ fn load_now(root) -> Result<NowNotes>
++ fn note_now(root, NowNotes) -> Result<void>
+~ @block libs.index
++ fn now() -> string
++ inv now() is at most 3000 bytes and made without a model

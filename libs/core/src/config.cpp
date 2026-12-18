@@ -84,6 +84,20 @@ std::string ModelTier::bound_client() const {
   return mcp_client;
 }
 
+std::optional<ModelTier> Config::role_tier(std::string_view name) const {
+  if (const auto* t = tier(name)) return *t;
+  if (!mcp()) return std::nullopt;
+  ModelTier out;
+  out.provider = "mcp";
+  if (!mcp_claude_only()) {
+    out.model = name.empty() ? "mcp" : std::string(name);
+    return out;
+  }
+  if (const auto* t = tier("mcp_claude"); t != nullptr && t->is_mcp()) return *t;
+  out.mcp_client = "claude";
+  return out;
+}
+
 bool Config::has_mcp_tier() const {
   if (mcp()) return true;
   for (const auto& [_, t] : models) {
@@ -307,12 +321,16 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   }
 
   get(t, "limits", "max_steps_worker", cfg.max_steps_worker);
+  get(t, "limits", "max_steps_repair", cfg.max_steps_repair);
   get(t, "limits", "max_steps_navigator", cfg.max_steps_navigator);
   get(t, "limits", "max_steps_orchestrator", cfg.max_steps_orchestrator);
   get(t, "limits", "max_steps_architect", cfg.max_steps_architect);
   get(t, "limits", "max_steps_tester", cfg.max_steps_tester);
   get(t, "limits", "max_tokens_per_run", cfg.max_tokens_per_run);
   get(t, "limits", "max_parallel_agents", cfg.max_parallel_agents);
+  get(t, "limits", "chat_tokens", cfg.chat_tokens);
+  get(t, "limits", "read_bytes", cfg.read_bytes);
+  get(t, "limits", "ask_code_bytes", cfg.ask_code_bytes);
   get(t, "limits", "max_parallel_builds", cfg.max_parallel_builds);
   get(t, "limits", "build_timeout_s", cfg.build_timeout_s);
   get(t, "limits", "test_timeout_s", cfg.test_timeout_s);

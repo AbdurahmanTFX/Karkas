@@ -7,6 +7,10 @@
 #include <string>
 #include <vector>
 
+namespace kk::core {
+struct Config;
+}
+
 namespace kk::cli {
 
 namespace fs = std::filesystem;
@@ -28,6 +32,9 @@ struct AutoRegister {
 // Exit with a message on stderr.
 [[noreturn]] void die(const std::string& message, int code = 1);
 void setup_logging(const App& app, const fs::path& project_root, bool mcp_mode);
+
+// The list prices of Claude's models that [prices] does not name, for the chats of the main client (docs/adr/0088).
+void add_list_prices(core::Config& cfg);
 
 }  // namespace kk::cli
 

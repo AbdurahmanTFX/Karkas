@@ -44,6 +44,7 @@ constexpr RoleText kRoles[] = {
     {"worker", "Worker", "writes the code of a block"},
     {"tester", "Tester", "writes the tests of a block"},
     {"composer", "Composer", "wires the blocks into the program"},
+    {"repair", "Repair", "makes the whole project build again"},
     {"ask", "Answers", "answers questions about a block"},
 };
 
@@ -301,7 +302,7 @@ void Ui::settings_ai_connections() {
     ImU32 color = theme::kGreen;
     if (t.is_mcp()) {
       const auto* dc = t.bound_client().empty() ? nullptr : ai_res_.find_client(t.bound_client());  // karkas is registered there (no network)
-      const bool lost = dc != nullptr && !dc->connected;
+      const bool lost = dc != nullptr && (!dc->connected || !dc->dead_command.empty());  // its entry starts nothing: ADR 0084
       state = lost ? tr("not connected") : tr("connected");
       if (lost) color = theme::kOrange;
     } else if (!t.key_env_error.empty()) {
@@ -514,7 +515,8 @@ void Ui::settings_ai_levels(const Model* m) {
     auto it = cfg_.roles.find(r.id);
     const std::string cur = it == cfg_.roles.end() || it->second == "auto" ? "" : it->second;
     const float w = ui::row({.name = tr(r.name), .note = tr(r.does), .control = combo_w});
-    if (combo(std::string("role_") + r.id, cur, tr("by size of the task"), w, &pick)) set_pin("roles", r.id, pick.empty() ? "auto" : pick);
+    const bool repair = std::string_view(r.id) == "repair";  // without its own it is the worker's (docs/adr/0085)
+    if (combo(std::string("role_") + r.id, cur, repair ? tr("as the worker") : tr("by size of the task"), w, &pick)) set_pin("roles", r.id, pick.empty() ? "auto" : pick);
   }
   ui::group_end();
 
@@ -704,7 +706,7 @@ void Ui::draw_api_form() {
       for (const auto& k : llm::mcp_client_kinds()) {
         const auto* dc = ai_res_.find_client(k.id);
         std::string label = k.id == "generic" ? std::string(tr("Any MCP client")) : k.name;
-        if (dc != nullptr && dc->connected) label += std::string(", ") + tr("connected");
+        if (dc != nullptr && dc->connected && dc->dead_command.empty()) label += std::string(", ") + tr("connected");
         if (!ImGui::Selectable(label.c_str(), k.id == cur)) continue;
         copy_text(api_mcp_client_, k.id);
         if (is_new && (api_name_[0] == '\0' || std::string_view(api_name_).starts_with("mcp_"))) copy_text(api_name_, "mcp_" + k.id);

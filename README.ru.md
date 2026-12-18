@@ -24,7 +24,7 @@
 
 ![Демонстрация Karkas](docs/media/karkas-demo.gif)
 
-<p align="center"><i>Полное видео (1080p, 99 с): <a href="https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.1/karkas-demo.mp4">karkas-demo.mp4</a></i></p>
+<p align="center"><i>Полное видео (1080p, 99 с): <a href="https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.3.2/karkas-demo.mp4">karkas-demo.mp4</a></i></p>
 
 ## Зачем
 
@@ -100,9 +100,6 @@ inv     a single track with gain 1.0 passes through unchanged
 
 ## Скриншоты
 
-Видео и снимки показывают ветку `nightly`. В пакетах v0.2.1 ниже вид ещё прежний; чтобы получить новый уже
-сейчас, [соберите из исходников](#сборка-из-исходников).
-
 | | |
 |---|---|
 | ![Схема и инспектор](docs/media/02-schema.png) | ![Уровень группы](docs/media/03-level.png) |
@@ -122,25 +119,25 @@ inv     a single track with gain 1.0 passes through unchanged
 
 ## Скачать
 
-Альфа-версия **[v0.2.1](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.2.1)**:
+Альфа-версия **[v0.3.2](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.3.2)**:
 
 | Пакет | Linux x86-64 | Windows x86-64 |
 |---|---|---|
-| **Karkas** — приложение (окно и CLI, который оно запускает) | [karkas-gui-0.2.1-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.1/karkas-gui-0.2.1-linux-x86_64.tar.gz) | [karkas-gui-0.2.1-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.1/karkas-gui-0.2.1-windows-x86_64.zip) |
-| **karkas** — только командная строка | [karkas-cli-0.2.1-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.1/karkas-cli-0.2.1-linux-x86_64.tar.gz) | [karkas-cli-0.2.1-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.2.1/karkas-cli-0.2.1-windows-x86_64.zip) |
+| **Karkas** — приложение (окно и CLI, который оно запускает) | [karkas-gui-0.3.2-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.3.2/karkas-gui-0.3.2-linux-x86_64.tar.gz) | [karkas-gui-0.3.2-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.3.2/karkas-gui-0.3.2-windows-x86_64.zip) |
+| **karkas** — только командная строка | [karkas-cli-0.3.2-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.3.2/karkas-cli-0.3.2-linux-x86_64.tar.gz) | [karkas-cli-0.3.2-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.3.2/karkas-cli-0.3.2-windows-x86_64.zip) |
 
 **Linux** — glibc 2.38 и новее (Ubuntu 24.04, Fedora 39, Debian 13, Arch…), в системе нужны libcurl,
 SQLite 3 и OpenGL 3.3. Распакуйте и запустите `./bin/karkas-gui` или установите для себя с пунктом меню и иконкой:
 
 ```sh
-tar xf karkas-gui-0.2.1-linux-x86_64.tar.gz
-cd karkas-gui-0.2.1-linux-x86_64
+tar xf karkas-gui-0.3.2-linux-x86_64.tar.gz
+cd karkas-gui-0.3.2-linux-x86_64
 ./install.sh            # в ~/.local;  sudo PREFIX=/usr/local ./install.sh — для всех
 ```
 
 **Windows** 10/11 — распакуйте и запустите `karkas-gui.exe` (`karkas.exe` должен лежать рядом). Каждый `.exe` —
-один статический файл. Порт на Windows новый: он собран кросс-компилятором MinGW-w64 и проверен под wine,
-на настоящей Windows ещё не запускался — сообщения о проблемах приветствуются.
+один статический файл. Порт на Windows новый: он собран кросс-компилятором MinGW-w64. Более ранняя сборка запускалась на
+настоящей Windows 11, эта версия проверена только под wine — сообщения о проблемах приветствуются.
 
 Агенты работают с **любым ИИ** — по API (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
 `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, локальные Ollama / LM Studio / llama.cpp или любой
@@ -159,7 +156,7 @@ karkas design                      # архитектор: верхний уро
 karkas view / karkas gui           # посмотреть, поправить карточки
 karkas approve L0
 karkas expand --all                # раскрытие групп и api/ листьев → ОСТАНОВКА
-karkas approve api                 # заморозка + gen cmake/skel/mocks/probe
+karkas approve api                 # заморозка + gen cmake/skel/mocks/probe (только C/C++)
 karkas implement all               # тестировщики, исполнители, корень сборки
 karkas test
 ```
@@ -199,6 +196,16 @@ karkas ai disconnect deepseek      # и API: его [models.*] уходят из
 (`kk_guide`), синтаксис карточек (`kk_ksl_reference`), проверки (`kk_check`, `kk_run_tests`) и предложения
 изменений схемы (`kk_propose_change` → `C-NNNN`). Утверждает изменения всегда человек: вкладка «Изменения»
 в GUI или `karkas approve C-NNNN` (docs/adr/0012, docs/adr/0055).
+
+`karkas now` говорит, где сейчас работа, не больше чем в 3 КБ: цель, состояние, открытые тикеты, решения, что уже
+пробовали, следующий шаг, блоки. Текст собирает программа, без модели. `karkas ai connect claude` добавляет хук, который
+кладёт его в каждый новый чат Claude Code: чат можно очистить после задачи и ничего не потерять. Другие клиенты вызывают
+инструмент `kk_now`.
+
+Та же команда добавляет ещё два хука, потому что чат на каждом шаге отправляет себя целиком: первый в конце ответа говорит,
+что чат перерос `[limits] chat_tokens` (100 тыс.) и новый будет дешевле, второй просит читать большие файлы кода по частям
+(`karkas code <блок> <функция>`, инструмент `kk_code`). `karkas chat` показывает, сколько стоили чаты этого проекта,
+`--chat-model sonnet` задаёт модель, с которой они начинаются. `karkas fix` чинит простые ошибки без модели.
 
 ### Работа с проектом
 
@@ -310,7 +317,7 @@ docs/           SPEC.txt (спецификация), adr/ (записи реше
 
 ## Состояние
 
-Версия 0.2.1 — это **альфа**: программа работает, но форматы и окно ещё меняются от версии к версии.
+Версия 0.3.2 — это **альфа**: программа работает, но форматы и окно ещё меняются от версии к версии.
 Основная платформа — Linux, порт на Windows новый. Спецификация и записи решений лежат в репозитории.
 
 ## Как это сделано

@@ -75,3 +75,18 @@ TEST_CASE("lang: a project names several languages, lang without a known word me
 
   CHECK_FALSE(parse_project_text("@project x\nlang    cpp Python!\n", "project.ksl"));
 }
+
+TEST_CASE("lang: where the files of a block lie (ADR 0086)") {
+  auto project = [](const std::string& lang) {
+    Project p;
+    p.lang.value = lang;
+    return p;
+  };
+  for (const char* l : {"javascript", "python", "html css javascript", "html css", "go rust"}) CHECK_MESSAGE(flat_blocks(project(l)), l);
+  for (const char* l : {"", "cpp", "c", "cpp python", "auto", "notes"}) CHECK_FALSE_MESSAGE(flat_blocks(project(l)), l);
+  CHECK(is_page_project(project("javascript html css")));
+  CHECK_FALSE(is_page_project(project("javascript")));
+  CHECK_FALSE(is_page_project(project("javascript css")));  // a stylesheet alone is no page
+  CHECK_FALSE(is_page_project(project("python html css")));  // the pages of a server
+  CHECK_FALSE(is_page_project(project("typescript html")));  // a build step makes the scripts
+}

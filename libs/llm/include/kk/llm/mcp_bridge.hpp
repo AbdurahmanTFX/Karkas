@@ -48,9 +48,10 @@ class McpQueue {
   void fail(const std::string& id, const std::string& why) const;
   [[nodiscard]] std::optional<std::string> failure(const std::string& id) const;
   // While the sessions that serve turns cannot start (the claude.ai usage limit, ADR 0029), a turn waits
-  // without timing out: until a unix time, 0 = no pause.
-  void pause_until(std::int64_t ts) const;
-  [[nodiscard]] std::int64_t paused_until() const;
+  // without timing out: until a unix time, 0 = no pause. A pause is of one client (its quota, docs/adr/0085): the
+  // turns of another go on. Asked without a client: the latest pause of any.
+  void pause_until(std::int64_t ts, const std::string& client) const;
+  [[nodiscard]] std::int64_t paused_until(const std::string& client = {}) const;
   // The user's yes to a client started for the turns waiting now, where none starts by itself (docs/adr/0075): the
   // time it was given, 0 = never. It counts for the engines running at that moment, not for later commands.
   void allow_client() const;

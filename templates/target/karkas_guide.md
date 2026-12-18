@@ -12,7 +12,15 @@ source of truth and the code follows them. MCP server "karkas" (without it: `kar
   kk_overview and kk_view <block>, and propose the cards with kk_propose_change before the code.
 
 ## Always
-- Open only the code of the blocks you work on and the api of their linked neighbours.
+- New chat: kk_now first (`karkas now`; Claude Code gets it by a hook): where the work stands. While
+  you work add one line as it happens: kk_now(decided=...) for a decision of the user, tried=... for a
+  way that failed and why, next=... for the next step with file:line. A finished task: done=..., then
+  tell the user that this chat may be cleared (/clear). A short chat costs far less than a long one.
+- Open only the code of the blocks you work on and the api of their linked neighbours, in pieces:
+  kk_code(block, name) (`karkas code <block> <name>`) gives one function with file:lines, without a
+  name the list of them. What you read is sent again with every later step of the chat.
+- A medium model (Sonnet) is enough for most chats; a strong one (Opus) is for design and for a bug
+  the medium one failed at.
 - A block may have pins (kk_view and kk_pins show them, its folder's AGENTS.md too): standing
   instructions of its people. Follow them while you work there.
 - A new block, link, port or function is a schema change: kk_propose_change, then the user
