@@ -37,7 +37,7 @@ knowledge is lost between sessions. A person — especially a non-programmer —
 
 Karkas («каркас» — *a frame, a skeleton*) turns this around. **The project is designed and kept as a schema
 from day one:** a tree of blocks (block → sub-blocks → … → leaves) joined by typed links. Each block is a
-folder with a short card in the KSL language, a real C++ interface header, its code and its tests.
+folder with a short card in the KSL language, its interface (in C++ a real header), its code and its tests.
 
 - A strong model (the orchestrator) sees **only the schema**, never the code.
 - Cheap models work **inside one block each**, in an isolated context.
@@ -68,11 +68,20 @@ inv     a single track with gain 1.0 passes through unchanged
 - Agents by role (architect, testers, workers, orchestrator) with model routing per level and per block and
   escalation to a stronger model on failure; any Anthropic or OpenAI-compatible API (e.g. a local Ollama).
 - Tickets, schema change proposals (`C-NNNN`) that a human approves, cost accounting per role and ticket.
+- **A ticket finishes by itself**: the project is built before the first agent, so nobody answers for what was broken
+  before; one repair agent takes a broken build across all blocks; work closes only after the whole project builds. A quota
+  that resets within six hours is waited for ([ADR 0085](docs/adr/0085-tickets-finish-by-themselves.md)).
 - **MCP server** (`karkas mcp`): Claude Code on a subscription gets the schema, the method, the checks and the
-  change proposals as tools.
+  change proposals as tools. Connected clients can take the turns of Karkas's agents by themselves, and API and MCP AIs can be
+  mixed per level or block.
+- **Not only C++**: web pages, Python, Rust, Go and others. There a block keeps its files in its own folder, without `api/`
+  ([ADR 0086](docs/adr/0086-projects-outside-cpp-and-errors-that-end-a-run.md)).
+- **Pins**: standing instructions on a block or the project for every agent that works there.
+- **Team mode through git**: blocks assigned to people, remarks and requests between them.
 - Import of existing code in any of 28 languages (C/C++, Python, JS/TS, Go, Rust, Java, Kotlin, C#, shell, Lua,
   Ruby, PHP, ...; `lang cpp python bash` in project.ksl): the files stay where they are, the cards point at them.
-  C/C++ is analyzed with tree-sitter, the other languages by deterministic lexical rules (ADR 0051).
+  C/C++, TypeScript, Rust and Java are analyzed with tree-sitter (ADR 0067), the other languages by deterministic lexical
+  rules (ADR 0051).
 
 **Deterministic core**
 - SQLite (FTS5) index with live file watching, schema queries (`children`, `path`, `dependents`, `drift`…).
@@ -81,7 +90,9 @@ inv     a single track with gain 1.0 passes through unchanged
   card lines and links); a GitHub Action posts it as a comment ([docs/github-action.md](docs/github-action.md)).
 - `kk_removal_impact` / `karkas query removal_impact <block>`: a dry run of removing a block or a link — the links
   cut, the code outside that still uses it, the new issues and the change diff.
-- Generated CMake, mocks and probes; builds and tests through CMake/CTest with compressed logs.
+- Generated CMake, mocks and probes; builds and tests through CMake/CTest, or the project's own commands, with compressed logs.
+- **Fewer tokens**: `karkas now` tells a new chat where the work stands, `karkas code` gives one function instead of a file,
+  `karkas fix` repairs simple errors, all without a model; `karkas chat` shows what the chats of a project cost.
 
 **GUI** (Dear ImGui + imgui-node-editor)
 - Navigate levels like folders; hover a block to see only its links; open every group in place ("All levels")
@@ -91,7 +102,10 @@ inv     a single track with gain 1.0 passes through unchanged
   problems; a Run tab for the project's program.
 - **Schema changes on the schema**: what an AI proposes is drawn over the blocks, and nothing is written until
   you approve it.
+- **Design mode**: draw the blocks and links you want, and the architect builds the level from the sketch.
 - **Chat about what you selected**: select one or several blocks, and the request stays inside them.
+- A terminal in the bottom panel; files and cards open in tabs; a panel can be sent out as a window of its own.
+- The menu Project: what the project is, its build, run and test commands, its AI.
 - One search for blocks, functions, notes and commands; a start page with your projects and notes.
 - Seven themes, each dark and light; windows and panels resized by a corner; your own keys for any tool.
 - Locked mouse mode (look and select only) and "Schema only", the schema on the whole window.
@@ -144,7 +158,7 @@ Agents work with **any AI** — via API (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `
 `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, local Ollama / LM Studio / llama.cpp, or any OpenAI-compatible
 endpoint) or via MCP (Antigravity, Cursor, VS Code, Codex CLI, Gemini CLI, Claude Code, or any `.mcp.json`
 client). Karkas discovers installed AI tools, local servers and API keys automatically (`karkas ai` or
-**Project → AI** in the GUI).
+**Project → AI connections** in the GUI).
 
 ## Quick start
 
@@ -198,7 +212,7 @@ toml++, nlohmann/json, doctest…) come from the system or are fetched at pinned
 
 ```sh
 cmake --preset dev && cmake --build --preset dev     # debug build with tests
-ctest --preset dev                                   # 658 tests
+ctest --preset dev                                   # 857 tests
 cmake --workflow --preset package-linux              # packages in build/package-linux/packages
 cmake --workflow --preset package-windows            # Windows packages, cross-compiled with MinGW-w64
 ```
@@ -232,6 +246,8 @@ libs/llm        model APIs, the MCP bridge
 libs/agents     roles, the engine, routing, tickets, the notes assistant
 libs/mcp        the MCP server
 libs/layout     layered layout and line routing
+libs/metrics    run journals, token costs, what a chat costs
+libs/hsgm       experimental measurements of a project's graph
 templates/      prompts and target-project templates (embedded into the binary)
 packaging/      icon, .desktop entry, install scripts, Windows resources
 docs/           SPEC.txt (the specification, in Russian), adr/ (decision records), progress.md
