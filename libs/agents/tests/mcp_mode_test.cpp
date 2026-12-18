@@ -2,6 +2,7 @@
 // client — here a thread playing Claude Code — is the model and answers every turn through the
 // queue (kk_agent_next / kk_agent_act).
 #include <doctest/doctest.h>
+#include <fmt/format.h>
 
 #include <algorithm>
 #include <atomic>
@@ -676,6 +677,12 @@ TEST_CASE("mcp mode: a session of Antigravity is told its project, and its run g
   cfg.agents_mode = "mcp";
   cfg.mcp_wait_s = 30;
   cfg.mcp_launch = "agy";
+  core::Price price{1.5, 7.5, 0.075};
+  SUBCASE("at the list price of the model Antigravity is set to") {}
+  SUBCASE("at the price [prices] gives to Antigravity") {
+    price = {2.0, 10.0, 0.5};
+    cfg.prices["Antigravity"] = price;
+  }
   auto fake = p / "fake-agy.sh";
   // As agy -p --output-format json does: one line at the end, the tokens of the cache apart from the input.
   test::write(fake, R"SH(#!/bin/sh
@@ -709,10 +716,10 @@ echo '{"conversation_id":"c1","status":"SUCCESS","response":"Run ended.\n","dura
   CHECK(row["usage"]["output_tokens"] == 470);
   CHECK(row["usage"]["cache_read_input_tokens"] == 24164);
   CHECK(row["duration_ms"] == 7750);
-  CHECK(row["cost_usd"].get<double>() == doctest::Approx((16746 * 1.5 + 470 * 7.5 + 24164 * 0.075) / 1e6));
+  CHECK(row["cost_usd"].get<double>() == doctest::Approx((16746 * price.input + 470 * price.output + 24164 * price.cache_read) / 1e6));
   // The ticket's cost line says the same.
   auto ticket = test::read(p / ".karkas/tickets/T-0001.ksl");
-  CHECK_MESSAGE(core::contains(ticket, "in=16746 out=470 cache_write=0 cache_read=24164 usd=0.0305"), ticket);
+  CHECK_MESSAGE(core::contains(ticket, fmt::format("in=16746 out=470 cache_write=0 cache_read=24164 usd={:.4f}", row["cost_usd"].get<double>())), ticket);
 }
 #endif
 

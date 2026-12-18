@@ -24,7 +24,7 @@ named these:
 
 1. **The session of Antigravity reports its tokens.** It starts with `--output-format json`; `RunLauncher::agy_result` reads its
    result as one of Claude Code (input without the cache, output with the thinking, cache reads). The money: the price of
-   `[prices]`, else the vendor's list price (`llm::list_price`) of the model Antigravity is set to (`llm::client_model`, its
+   `[prices]` (by the model, or by the client's name as the list of runs has it: "Antigravity"), else the vendor's list price (`llm::list_price`) of the model Antigravity is set to (`llm::client_model`, its
    settings.json). It is what the tokens would cost through the API, not what the subscription takes. No price known: the row
    has no `cost_usd`.
 2. **No price is not "free".** `metrics::unpriced`: `karkas cost` counts such runs and prints the line for `[prices]`; the Costs

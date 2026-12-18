@@ -519,6 +519,11 @@ void RunLauncher::launch(const llm::McpTurn& t) {
     args[0] = program;
     program_dir = fs::path(program).parent_path();
   }
+  std::string named_model;
+  if (auto flag = std::find_if(args.begin(), args.end(), [](const std::string& a) { return a == "--model" || a == "-m"; });
+      flag != args.end() && std::next(flag) != args.end()) {
+    named_model = *std::next(flag);
+  }
   // Every session starts outside the project and finds its karkas server there (the constructor, ADR 0076); its PWD
   // says so too.
   const std::string client = client_for(t);
@@ -560,6 +565,7 @@ void RunLauncher::launch(const llm::McpTurn& t) {
     s.pid = child->pid();
     s.process = std::make_shared<core::win::Child>(std::move(*child));
     s.model = model;
+    s.named_model = named_model;
     s.running = true;
     spdlog::info("launch: {} serves run {} ({} {}, {}, pid {})", args[0], t.run, t.role, t.block, model, s.pid);
     return;
@@ -607,6 +613,7 @@ void RunLauncher::launch(const llm::McpTurn& t) {
   }
   s.pid = pid;
   s.model = model;
+  s.named_model = named_model;
   s.running = true;
   spdlog::info("launch: {} serves run {} ({} {}, {}, pid {})", args[0], t.run, t.role, t.block, model, pid);
 #endif
@@ -971,10 +978,11 @@ std::optional<double> client_cost(const core::Config& cfg, const std::string& mo
 void RunLauncher::record_cost(const std::string& run, const Session& s, const std::string& result_line) const {
   auto j = json::parse(result_line, nullptr, false);
   if (!j.is_object()) return;
-  // Without a model of the tier the client runs its own.
   const bool claude = s.client.empty() || s.client == "claude" || j.contains("total_cost_usd");
-  const std::string own = claude ? std::string() : llm::client_model(s.client);
-  const std::string model = claude || own.empty() || llm::list_price(s.model) ? s.model : own;
+  std::string model = s.model;
+  if (!claude && s.named_model.empty()) {  // not told a model, the client ran its own
+    if (auto own = llm::client_model(s.client); !own.empty()) model = own;
+  }
   json row = {{"run", run},
               {"model", model},
               {"duration_ms", j.value("duration_ms", 0)},
@@ -989,7 +997,10 @@ void RunLauncher::record_cost(const std::string& run, const Session& s, const st
     t.input = j["usage"].value("input_tokens", std::int64_t{0});
     t.output = j["usage"].value("output_tokens", std::int64_t{0});
     t.cache_read = j["usage"].value("cache_read_input_tokens", std::int64_t{0});
-    if (auto usd = client_cost(cfg_, model, t)) row["cost_usd"] = *usd;
+    // [prices] may name the client as the list of runs does ("Antigravity"): the line `karkas cost` offers.
+    const auto client = llm::mcp_client_name(s.client);
+    const bool by_client = s.named_model.empty() && !cfg_.prices.contains(model) && cfg_.prices.contains(client);
+    if (auto usd = client_cost(cfg_, by_client ? client : model, t)) row["cost_usd"] = *usd;
   }
   (void)core::append_file(dir_ / "costs.jsonl", row.dump() + "\n");
 }

@@ -127,6 +127,7 @@ class RunLauncher {
   struct Session {
     int pid = 0;
     std::string model;           // the model of its last start
+    std::string named_model;     // the model its command line named ("": the client ran the one it is set to)
     std::string client;          // the client it is ("claude", "agy", ... or "custom")
     std::string model_override;  // after a refusal: the stronger model the run goes on with
     int launches = 0;
