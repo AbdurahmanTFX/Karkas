@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <map>
+#include <regex>
 
 #include "kk/code/analyzer.hpp"
 #include "kk/core/notes.hpp"
@@ -61,8 +62,8 @@ std::set<std::string> uses_of(const core::Schema& schema, const std::string& blo
   return out;
 }
 
-std::vector<std::string> regressions(const core::Schema& schema, const Baseline& before, const TestRun& now) {
-  std::vector<std::string> out;
+std::vector<Regression> regressions(const core::Schema& schema, const Baseline& before, const TestRun& now) {
+  std::vector<Regression> out;
   if (!before.known) return out;
   auto seen_whole = [&](const std::string& block) {
     if (before.broken.contains(block)) return false;
@@ -71,22 +72,35 @@ std::vector<std::string> regressions(const core::Schema& schema, const Baseline&
     return std::none_of(before.broken.begin(), before.broken.end(), [&](const std::string& b) { return uses.contains(b); });
   };
   for (const auto& b : now.broken) {
-    if (seen_whole(b)) out.push_back(b + " does not build any more");
+    if (seen_whole(b)) out.push_back({b, b + " does not build any more"});
   }
   for (const auto& t : now.blocks) {
     if (t.failures.empty() || std::find(now.broken.begin(), now.broken.end(), t.block) != now.broken.end() || !seen_whole(t.block)) continue;
     for (const auto& f : t.failures) {
-      if (!before.failing.contains(case_key(t.block, f))) out.push_back(t.block + ": " + f + " fails");
+      if (!before.failing.contains(case_key(t.block, f))) out.push_back({t.block, t.block + ": " + f + " fails"});
     }
   }
   if (!out.empty()) return out;
   // Nothing named: a project that does not configure, or tests that run as a whole (no C++).
   if (!now.build_ok && now.broken.empty() && before.build_ok) {
-    out.push_back("the project does not build any more: " + (now.build_summary.empty() ? std::string("no error was printed") : now.build_summary));
+    out.push_back({"", "the project does not build any more: " + (now.build_summary.empty() ? std::string("no error was printed") : now.build_summary)});
   } else if (now.build_ok && !now.ok && now.blocks.empty() && before.ok) {
-    out.push_back("the tests fail: " + now.text);
+    out.push_back({"", "the tests fail: " + now.text});
   }
   return out;
+}
+
+bool block_ok(const TestRun& run, const std::string& block) {
+  if (std::find(run.broken.begin(), run.broken.end(), block) != run.broken.end()) return false;
+  if (!run.build_ok && run.broken.empty()) return false;  // nothing was built
+  return std::none_of(run.blocks.begin(), run.blocks.end(), [&](const runner::BlockTests& t) { return t.block == block && !t.failures.empty(); });
+}
+
+bool made_progress(const std::vector<std::string>& was, const std::vector<std::string>& now) {
+  static const std::regex place(R"(:\d+)");
+  std::set<std::string> left;
+  for (const auto& l : now) left.insert(std::regex_replace(l, place, ""));
+  return std::any_of(was.begin(), was.end(), [&](const std::string& l) { return !left.contains(std::regex_replace(l, place, "")); });
 }
 
 std::vector<std::string> dependency_order(const core::Schema& schema, std::vector<std::string> blocks) {

@@ -40,7 +40,7 @@ TEST_CASE("never loses or duplicates frames, including at wraparound") {
   std::vector<wk::Frame> buf(32);
   while (got < total) {
     std::size_t n = ring->pop(buf);
-    for (std::size_t i = 0; i < n; ++i) ordered = ordered && buf[i].left == static_cast<float>(got++);
+    for (std::size_t i = 0; i < n; ++i) ordered = buf[i].left == static_cast<float>(got++) && ordered;  // got counts on: a broken ring fails, it does not hang
   }
   producer.join();
   CHECK(ordered);

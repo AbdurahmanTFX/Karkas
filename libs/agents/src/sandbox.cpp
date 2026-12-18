@@ -10,6 +10,7 @@
 #include "kk/code/analyzer.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
+#include "kk/core/tickets.hpp"
 
 namespace kk::agents {
 
@@ -120,6 +121,72 @@ Sandbox::Sandbox(const core::Schema& schema, std::string block, Role role)
   }
 }
 
+Sandbox Sandbox::project_wide(const core::Schema& schema, const std::vector<std::string>& scope, const std::vector<std::string>& extra,
+                              const std::set<std::string>& frozen, bool free_api) {
+  Sandbox sb;
+  const auto& dirs = schema.project.dirs;
+  sb.wide_ = true;
+  sb.free_api_ = free_api;
+  sb.scope_ = scope;
+  sb.extra_ = extra;
+  sb.frozen_ = frozen;
+  sb.project_ = core::normalize(schema.root);
+  sb.own_ = sb.project_;
+  sb.api_dir_ = dirs.api;
+  sb.api_access_ = ApiAccess::Full;
+  sb.read_roots_.push_back({"", sb.project_});
+  sb.internal_dirs_ = {core::normalize(sb.project_ / ".karkas")};
+  for (const auto& b : schema.blocks) {
+    sb.known_.push_back(b.id);
+    if (!b.has_code() || b.external()) continue;
+    const auto dir = core::normalize(schema.block_dir(b.id));
+    sb.block_dirs_[b.id] = dir;
+    sb.api_dirs_[b.id] = core::normalize(dir / dirs.api);
+    if (!core::in_scope(scope, b.id)) continue;
+    sb.write_roots_.push_back(core::normalize(dir / dirs.impl));
+    sb.write_roots_.push_back(core::normalize(dir / dirs.tests / "unit"));
+    sb.write_roots_.push_back(sb.api_dirs_[b.id]);
+  }
+  for (const auto& f : extra) sb.extra_write_.push_back(core::normalize(sb.project_ / f));
+  if (scope.empty()) sb.extra_write_.push_back(core::normalize(sb.project_ / "cmake" / "user.cmake"));
+  return sb;
+}
+
+Sandbox Sandbox::renewed(const core::Schema& schema) const {
+  return wide_ ? project_wide(schema, scope_, extra_, frozen_, free_api_) : Sandbox(schema, block_, role_);
+}
+
+kk::Result<fs::path> Sandbox::resolve_wide(std::string p, bool write) const {
+  // "physics:api/physics.hpp", as a worker writes it.
+  if (auto colon = p.find(':'); colon != std::string::npos) {
+    auto dir = block_dirs_.find(p.substr(0, colon));
+    if (dir == block_dirs_.end()) return kk::fail("sandbox", fmt::format("'{}': there is no block {}", p, p.substr(0, colon)));
+    p = core::rel_str(project_, dir->second) + "/" + p.substr(colon + 1);
+  }
+  for (const auto& part : fs::path(p)) {
+    if (part == "..") return kk::fail("sandbox", fmt::format("'{}': '..' is not allowed", p));
+  }
+  auto abs = core::normalize(project_ / p);  // resolves symlinks of existing parts
+  if (!core::is_within(project_, abs)) return kk::fail("sandbox", fmt::format("'{}' resolves outside the sandbox", p));
+  bool built = false;
+  for (auto dir = abs; dir != project_ && dir.has_relative_path(); dir = dir.parent_path()) built = built || core::is_build_dir(dir);
+  if (built || (abs != project_ && internal(abs))) {
+    return kk::fail("sandbox", fmt::format("'{}': Karkas's own files, the build folder and hidden paths are outside the sandbox", p));
+  }
+  if (!write) return abs;
+  if (std::error_code ec; fs::is_symlink(project_ / p, ec)) return kk::fail("sandbox", fmt::format("'{}' is a symlink", p));
+  if (std::find(extra_write_.begin(), extra_write_.end(), abs) != extra_write_.end()) return abs;
+  if (std::any_of(write_roots_.begin(), write_roots_.end(), [&](const fs::path& w) { return abs != w && core::is_within(w, abs); })) return abs;
+  if (abs.filename() == "block.ksl") {
+    return kk::fail("sandbox", fmt::format("'{}': the cards are the design and not yours to write; when one must change, report "
+                                           "needs_contract_change with the card lines in proposal",
+                                           p));
+  }
+  const std::string where = scope_.empty() ? "of every block" : fmt::format("of {} (the human limited the ticket to it)", core::join(scope_, ", "));
+  return kk::fail("sandbox", fmt::format("'{}': you may write the {}/, impl/ and tests/unit/ {}{}", p, api_dir_, where,
+                                         scope_.empty() ? " and cmake/user.cmake" : ""));
+}
+
 std::vector<std::string> Sandbox::neighbor_blocks() const { return neighbors_; }
 
 // Karkas's own files, the build folder, other blocks' folders and hidden paths: never read.
@@ -212,8 +279,9 @@ kk::Result<fs::path> Sandbox::resolve(std::string_view path, bool write) const {
   if (p.empty()) p = ".";
   if (p.front() == '/' || p.front() == '~' || core::contains(p, "\\")) {
     return kk::fail("sandbox", fmt::format("'{}': absolute paths are not allowed; use paths relative to the {}", p,
-                                           imported_ ? "project root" : "block"));
+                                           imported_ || wide_ ? "project root" : "block"));
   }
+  if (wide_) return resolve_wide(std::move(p), write);
   const Root* root = &read_roots_.front();
   auto colon = p.find(':');
   if (imported_ && colon == std::string::npos) return resolve_imported(p, write);
@@ -287,7 +355,16 @@ kk::Result<fs::path> Sandbox::resolve(std::string_view path, bool write) const {
   return abs;
 }
 
+ApiAccess Sandbox::api_access_of(const fs::path& abs) const {
+  if (!wide_) return api_access_;
+  for (const auto& [block, dir] : api_dirs_) {
+    if (core::is_within(dir, abs)) return frozen_.contains(block) && !free_api_ ? ApiAccess::ValuesOnly : ApiAccess::Full;
+  }
+  return ApiAccess::None;
+}
+
 bool Sandbox::is_own_api(const fs::path& abs) const {
+  if (wide_) return std::any_of(api_dirs_.begin(), api_dirs_.end(), [&](const auto& d) { return core::is_within(d.second, abs); });
   if (imported_) return own_listed_.contains(abs) && is_header(abs);
   return core::is_within(core::normalize(own_ / api_dir_), abs);
 }

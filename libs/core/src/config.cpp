@@ -307,6 +307,7 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   }
 
   get(t, "limits", "max_steps_worker", cfg.max_steps_worker);
+  get(t, "limits", "max_steps_repair", cfg.max_steps_repair);
   get(t, "limits", "max_steps_navigator", cfg.max_steps_navigator);
   get(t, "limits", "max_steps_orchestrator", cfg.max_steps_orchestrator);
   get(t, "limits", "max_steps_architect", cfg.max_steps_architect);

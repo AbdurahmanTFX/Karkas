@@ -58,7 +58,7 @@ TEST_CASE("repair: a block that was broken before, or uses one that was, is no r
   // audio uses neither: it was whole.
   const auto r = agents::regressions(s, before, broken({"level", "audio"}));
   REQUIRE(r.size() == 1);
-  CHECK(r[0] == "audio does not build any more");
+  CHECK(r[0].text == "audio does not build any more");
   // Nothing known before: nothing to compare with.
   CHECK(agents::regressions(s, agents::Baseline{}, broken({"audio"})).empty());
 }
@@ -76,7 +76,7 @@ TEST_CASE("repair: a test case that failed before is no regression, wherever its
   now.blocks.push_back(tests("physics", {"contract: stops at a wall (blocks/physics/tests/contract/p.cpp:3)"}));
   const auto r = agents::regressions(s, before, now);
   REQUIRE(r.size() == 1);
-  CHECK(r[0] == "physics: contract: stops at a wall (blocks/physics/tests/contract/p.cpp:3) fails");
+  CHECK(r[0].text == "physics: contract: stops at a wall (blocks/physics/tests/contract/p.cpp:3) fails");
 }
 
 TEST_CASE("repair: a build that fails without naming a block is a regression only when it was whole before") {
@@ -86,7 +86,7 @@ TEST_CASE("repair: a build that fails without naming a block is a regression onl
   now.build_summary = "CMake Error at cmake/user.cmake:3 (find_package): Could not find raylib";
   const auto r = agents::regressions(s, agents::baseline_of(broken({})), now);
   REQUIRE(r.size() == 1);
-  CHECK(core::contains(r[0], "Could not find raylib"));
+  CHECK(core::contains(r[0].text, "Could not find raylib"));
   CHECK(agents::regressions(s, agents::baseline_of(now), now).empty());
 }
 
@@ -144,4 +144,11 @@ TEST_CASE("repair: the tickets of the platformer ask for the build and nothing e
   for (const char* t : {"сделай запуск окна", "player jumps too high", "исправь ошибку в прыжке", "", "fix all errors"}) {
     CHECK_MESSAGE(agents::build_ask(t) == BuildAsk::No, t);
   }
+}
+
+TEST_CASE("repair: a session made progress when an error is gone, not when its line moved") {
+  const std::vector<std::string> was = {"blocks/a/impl/a.cpp:3:1: error: x", "blocks/a/impl/a.cpp:9:1: error: y"};
+  CHECK_FALSE(agents::made_progress(was, {"blocks/a/impl/a.cpp:5:1: error: x", "blocks/a/impl/a.cpp:11:1: error: y", "more"}));
+  CHECK(agents::made_progress(was, {"blocks/a/impl/a.cpp:5:1: error: x", "blocks/b/impl/b.cpp:1:1: error: uncovered"}));
+  CHECK(agents::made_progress(was, {}));
 }

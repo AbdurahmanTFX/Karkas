@@ -20,6 +20,7 @@
 #include "kk/agents/edit.hpp"
 #include "kk/agents/launcher.hpp"
 #include "kk/agents/notes_agent.hpp"
+#include "kk/agents/repair.hpp"
 #include "kk/agents/sandbox.hpp"
 #include "kk/agents/tools.hpp"
 #include "kk/code/analyzer.hpp"
@@ -1114,7 +1115,8 @@ struct Engine::Impl {
   // approve_now: Auto approves the worker's card diff in its run, which goes on (ADR 0026).
   LeafOutcome run_worker(const std::string& block, const std::string& tid, const std::string& task,
                          const std::string& difficulty, const std::string& prompt_name = "worker",
-                         const std::string& fixed_tier = "", const LeafToolHost::ApproveNow& approve_now = {}) {
+                         const std::string& fixed_tier = "", const LeafToolHost::ApproveNow& approve_now = {},
+                         const Baseline& before = {}) {
     LeafOutcome out;
     auto s = schema();
     if (!s) {
@@ -1191,7 +1193,16 @@ struct Engine::Impl {
       bool frozen = st && st->frozen_api.contains(block);
       bool any_frozen = st && !st->frozen_api.empty();
       bool has_api = !index::block_api_hash(index::collect_code_files(*s), block).empty();
-      if (frozen) {
+      const bool has_fn = std::any_of(b->ports.begin(), b->ports.end(), [](const core::Port& p) { return p.dir == core::PortDir::Fn; });
+      if (!has_api && has_fn) {
+        // Nobody can keep a contract that is not written: without this the worker may not write the header its card
+        // asks for, and every block that uses this one guesses the declarations (Test_game, docs/adr/0085).
+        api_access = ApiAccess::Full;
+        api_note = fmt::format("--- api/ of this block\nthere is no header yet: create api/{}.hpp with the fn lines of the card (free functions "
+                               "in the namespace your code uses, or {}), include it in your impl. The other blocks include it by its "
+                               "file name. Report api=changed.\n",
+                               core::last_segment(block), core::target_name(block));
+      } else if (frozen) {
         api_access = ApiAccess::ValuesOnly;
         api_note = "--- api/ of this block\nfrozen: its declarations, types and signatures are the contract. Values of "
                    "constants in api/ may be changed and new constexpr constants added when the ticket asks for it "
@@ -1372,6 +1383,12 @@ struct Engine::Impl {
         auto tr = !sources.empty() ? tests->compile_check(sources) : tests->build_and_test({block});
         out.tests_ok = tr && tr->ok;
         out.test_text = tr ? tr->text : tr.error().message;
+        // The block is whole and only what was broken before the ticket fails: its part is done (docs/adr/0085).
+        if (!out.tests_ok && tr && before.known && block_ok(*tr, block) && regressions(*s, before, *tr).empty()) {
+          out.tests_ok = true;
+          out.test_text = block + " builds and its tests pass; what still fails was broken before the ticket: " +
+                          core::join(tr->broken.empty() ? std::vector<std::string>{"tests of other blocks"} : tr->broken, ", ") + "\n";
+        }
         // A project test of no block fails: it may check the behaviour this ticket changes on purpose. No worker
         // may change it, so the behaviour tester looks at it once instead of the worker going up the tiers
         // (bugs.txt 26: T-0003 of ~/.config/hypr, a test that expected the old workspace number).
@@ -1648,6 +1665,215 @@ struct Engine::Impl {
       for (const auto& l : core::split(sget(in, "diff"), '\n')) out.proposal.push_back(l);
     } else {
       out.cause = "the architect stopped: " + res.outcome + (res.error.empty() ? "" : " " + res.error);
+    }
+    return out;
+  }
+
+  // --- the whole project (docs/adr/0085) ------------------------------------------------------
+
+  // What the check of the whole project says about a ticket that wants to end.
+  struct Verdict {
+    bool checked = false;             // false: the check could not run, `error` says why
+    std::string error;
+    TestRun run;
+    std::vector<std::string> open;    // what has to be fixed before the ticket closes
+    std::vector<std::string> before;  // what is wrong but was so before the ticket, or lies outside its scope
+    [[nodiscard]] std::vector<std::string> all() const {  // what a session can make better, line by line
+      auto out = open;
+      out.insert(out.end(), run.errors.begin(), run.errors.end());
+      return out;
+    }
+  };
+
+  // `changed`: the blocks this ticket changed, `api_changed` those whose api/ the repair changed; `build_ticket`: the
+  // request is the build itself, so every block counts.
+  Verdict judge(const TestRun& run, const Baseline& before, const std::vector<std::string>& scope, const std::set<std::string>& changed,
+                const std::set<std::string>& api_changed, bool build_ticket) {
+    Verdict v;
+    v.checked = true;
+    v.run = run;
+    auto s = schema();
+    if (!s) {
+      v.open.push_back(s.error().str());
+      return v;
+    }
+    auto mine = [&](const std::string& block) { return block.empty() || core::in_scope(scope, block); };
+    std::set<std::string> said;
+    if (!run.build_ok && run.broken.empty()) {
+      v.open.push_back("the project does not build: " + shorten(run.build_summary, 600));
+      said.insert("");
+    }
+    for (const auto& b : run.broken) {
+      said.insert(b);
+      (mine(b) ? v.open : v.before).push_back(b + " does not build" + (mine(b) ? "" : " (outside the scope of the ticket)"));
+    }
+    std::set<std::string> news;
+    for (const auto& r : regressions(*s, before, run)) {
+      news.insert(r.text);
+      if (!said.contains(r.block)) v.open.push_back(r.text);
+    }
+    for (const auto& t : run.blocks) {
+      for (const auto& f : t.failures) {
+        const auto line = t.block + ": " + f + " fails";
+        if (!news.contains(line)) v.before.push_back(line + " (not whole before the ticket)");
+      }
+    }
+    if (run.build_ok && !run.ok && run.blocks.empty() && news.empty()) v.before.push_back("the project's tests fail, as before the ticket");
+    std::lock_guard lk(mu);
+    for (const auto& d : idx->snapshot().drift) {
+      if (d.block.empty() || !mine(d.block)) continue;
+      const bool dead_call = d.code == "D10" && (build_ticket || changed.contains(d.block));
+      const bool behind_card = d.code == "D04" && d.severity == "E" && api_changed.contains(d.block);
+      if (dead_call || behind_card) v.open.push_back(fmt::format("{} ({}:{})", d.block + ": " + d.message, d.file, d.line));
+    }
+    return v;
+  }
+
+  // The project as files for the repair agent: its blocks, then the text of the files that count.
+  std::string repair_context(const core::Schema& s, const Verdict& v) {
+    std::vector<std::string> ids;
+    for (const auto& b : s.blocks) {
+      if (b.has_code() && !b.external()) ids.push_back(b.id);
+    }
+    ids = dependency_order(s, std::move(ids));
+    const auto files = index::collect_code_files(s);
+    std::string out = "idea " + s.project.idea.value + "\n--- blocks (a block comes after the blocks it uses)\n";
+    for (const auto& id : ids) {
+      const auto* b = s.find(id);
+      std::vector<std::string> own;
+      for (const auto& f : files) {
+        if (f.block == id && f.role != "mock") own.push_back(f.path.substr(std::min(f.path.size(), b->dir.size() + 1)));
+      }
+      out += fmt::format("{} ({}/, {}): {}; files: {}\n", id, b->dir, b->kind_name(), b->purpose.value, own.empty() ? "none" : core::join(own, " "));
+    }
+    // The blocks with something to fix and the headers they build on; the cards say what is right.
+    std::set<std::string> hurt(v.run.broken.begin(), v.run.broken.end());
+    for (const auto& l : v.open) {
+      for (const auto& id : ids) {
+        if (l.starts_with(id + " ") || l.starts_with(id + ":")) hurt.insert(id);
+      }
+    }
+    std::set<std::string> used = hurt;
+    const auto links = s.links();
+    for (const auto& id : hurt) {
+      if (s.find(id)->kind == core::BlockKind::Entry) {  // it may include every block: those its card names
+        for (const auto& l : links) {
+          if (l.src_block == id) used.insert(l.dst_block);
+        }
+      } else {
+        for (auto& n : code::allowed_api_blocks(s, id, links)) used.insert(std::move(n));
+      }
+    }
+    out += "--- cards\n";
+    for (const auto& id : ids) {
+      if (used.contains(id)) out += index::card_text_without_comments(*s.find(id)) + "\n";
+    }
+    out += "--- files (the text of what the errors are about; read_file for the rest)\n";
+    std::size_t budget = 44 * 1024;
+    auto add = [&](const std::string& id, const std::string& role, std::size_t max) {
+      for (const auto& f : files) {
+        if (f.block != id || f.role != role || budget == 0) continue;
+        auto text = core::read_file(s.root / f.path).value_or("");
+        if (text.size() > max || text.size() > budget) {
+          out += fmt::format("=== {} ({} bytes; read_file)\n", f.path, text.size());
+          continue;
+        }
+        budget -= text.size();
+        out += fmt::format("=== {}\n{}{}", f.path, text, text.ends_with("\n") ? "" : "\n");
+      }
+    };
+    for (const auto& id : ids) {
+      if (used.contains(id)) add(id, "api", 12 * 1024);
+    }
+    for (const auto& id : ids) {
+      if (hurt.contains(id)) add(id, "impl", 16 * 1024);
+    }
+    return out;
+  }
+
+  // One session of the agent that works on every block at once. `missing`: headers the program could not write.
+  LeafOutcome run_repair(const std::string& tid, const Verdict& v, const std::vector<std::string>& scope, const std::string& tier, int attempt,
+                         const std::string& why, const std::vector<std::string>& missing, const std::string& history,
+                         const LeafToolHost::ApproveNow& approve_now) {
+    LeafOutcome out;
+    out.status = "failed";
+    out.tier = tier;
+    out.attempts = attempt;
+    auto s = schema();
+    if (!s) {
+      out.cause = s.error().str();
+      return out;
+    }
+    const auto& dirs = s->project.dirs;
+    // Tests of the testers are theirs, but one that does not compile holds the whole build.
+    std::set<std::string> broken_tests;
+    for (const auto& line : v.run.errors) {
+      auto file = line.substr(0, line.find(':'));
+      std::error_code ec;
+      if (!core::contains("/" + file, "/" + dirs.tests + "/") || !fs::is_regular_file(root / file, ec)) continue;
+      const auto owner = std::find_if(s->blocks.begin(), s->blocks.end(), [&](const core::Block& b) { return b.has_code() && file.starts_with(b.dir + "/"); });
+      if (scope.empty() || (owner != s->blocks.end() && core::in_scope(scope, owner->id))) broken_tests.insert(file);
+    }
+    const auto frozen = frozen_set(root);
+    AgentSpec spec;
+    spec.role = Role::Worker;
+    spec.role_name = "repair";
+    spec.block = "root";
+    spec.ticket = tid;
+    spec.tier = tier;
+    spec.attempt = attempt;
+    spec.system_text = prompt("repair", {{"api_rule", cfg.auto_approve || frozen.empty()
+                                                          ? "it declares the fn lines of its card, in the types the code uses; bring it in line with the card."
+                                                          : "a missing header is yours to create from the card; a frozen one (" +
+                                                                core::join(std::vector<std::string>(frozen.begin(), frozen.end()), ", ") +
+                                                                ") keeps its declarations, only values of constants change and new constexpr constants come."}});
+    spec.context_text = repair_context(*s, v);
+    std::string task;
+    if (auto t = tickets.load(tid)) task += core::path_view(*t, "root") + "\n";
+    task += "--- why you are asked\n" + why + "\n--- what is wrong\n" + core::join(v.open, "\n") + "\n";
+    if (!v.run.errors.empty()) task += "--- errors of the build by block\n" + errors_by_block(*s, v.run);
+    if (!missing.empty()) task += "--- headers that are missing and that the program could not write from the card\n" + core::join(missing, "\n") + "\n";
+    if (!scope.empty()) task += fmt::format("The human limited this ticket to {}: only files of these blocks may change.\n", core::join(scope, ", "));
+    if (!history.empty()) task += "--- earlier sessions of this repair (their files are in place)\n" + history;
+    spec.task_text = task;
+    spec.max_steps = cfg.max_steps_repair;
+    spec.max_tokens = cfg.max_tokens_per_run * 3;  // several blocks in one run instead of a run per block
+    spec.timeout = std::chrono::seconds(cfg.run_timeout_s);
+    LeafToolHost host(Sandbox::project_wide(*s, scope, {broken_tests.begin(), broken_tests.end()}, frozen, cfg.auto_approve), Role::Worker, *tests, {});
+    if (approve_now) host.set_approve_now(approve_now);
+    auto res = runner().run(spec, host);
+    out.tokens = res.tokens;
+    out.cost = res.cost;
+    out.reads = res.reads;
+    out.files = core::join(std::vector<std::string>(host.written().begin(), host.written().end()), ", ");
+    if (auto now = schema(); now && host.api_written()) {
+      // As after a worker (ADR 0020, 0029): constants of a frozen api/ keep it frozen; with auto_approve the program
+      // freezes the api/ it let the agent change.
+      const auto files = index::collect_code_files(*now);
+      for (const auto& b : now->blocks) {
+        const auto api = b.dir + "/" + dirs.api + "/";
+        if (!b.has_code() || std::none_of(host.written().begin(), host.written().end(), [&](const std::string& f) { return f.starts_with(api); })) continue;
+        out.api += (out.api.empty() ? "" : ", ") + b.id;
+        if (!frozen.contains(b.id) && !cfg.auto_approve) continue;
+        if (auto h = index::block_api_hash(files, b.id); !h.empty()) (void)index::StateStore(root).freeze_api(b.id, h);
+      }
+    }
+    auto in = json::parse(res.terminal_input.empty() ? "{}" : res.terminal_input, nullptr, false);
+    if (res.outcome == "cancelled") {
+      out.status = "cancelled";
+    } else if (res.terminal_tool == "report" && in.is_object()) {
+      out.status = sget(in, "status");
+      out.cause = sget(in, "cause");
+      out.fix = sget(in, "fix");
+      if (out.status == "needs_contract_change") {
+        for (const auto& l : core::split(normalize_block_proposal(sget(in, "proposal"), ""), '\n')) {
+          if (!core::trim(l).empty()) out.proposal.push_back(l);
+        }
+      }
+    } else {
+      out.cause = res.outcome + (res.error.empty() ? "" : ": " + res.error);
+      // No model answered (a quota, no client, a key): a second session would end the same way.
+      if (res.outcome == "error" || res.steps == 0) out.status = "unavailable";
     }
     return out;
   }
@@ -2831,6 +3057,41 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
     f.text = shorten(block + " " + status + ": " + text, 240);
     m.trail(id, f);
   };
+  // --- the project before the first agent (docs/adr/0085) ---
+  // Imported code keeps its own way (its build may take minutes, its blocks are checked by compiling their files).
+  const std::string request = t->task.set ? t->task.value : t->symptom.value;
+  const bool whole = std::none_of(s0->blocks.begin(), s0->blocks.end(), [](const core::Block& b) { return b.external(); }) &&
+                     (agent.empty() || agent == "worker");
+  Baseline before;
+  TestRun first;                             // the check it comes from
+  std::vector<std::string> missing_headers;  // the program could not write them from the card
+  std::set<std::string> api_changed;         // by the repair agent
+  int repairs = 0;                           // sessions of the repair agent in this run
+  constexpr int kMaxRepairs = 4;
+  if (whole) {
+    m.say(id + ": the project is built and tested as it is, before any agent");
+    auto run = m.tests->check_project();
+    if (run && !run->build_ok) {
+      if (auto api = write_missing_api(*s0, limit)) {
+        for (const auto& f : api->written) m.note(id, "Karkas wrote " + f + " from the card: its block had code and no header");
+        missing_headers = api->left;
+        if (!api->written.empty()) run = m.tests->check_project();
+      }
+    }
+    if (core::cancel_requested()) return stopped("", current);
+    if (run) {
+      before = baseline_of(*run);
+      first = std::move(*run);
+      m.reindex();
+      if (!before.ok) {
+        m.note(id, before.broken.empty() ? (before.build_ok ? "before the work: the project builds, some tests fail" : "before the work: the project does not build")
+                                         : fmt::format("before the work these blocks did not build: {}", core::join(first.broken, ", ")));
+      }
+    } else {
+      m.note(id, "the project could not be checked before the work: " + shorten(run.error().message, 300));
+    }
+  }
+  auto changed_blocks = [&]() { return std::set<std::string>(done_blocks.begin(), done_blocks.end()); };
   // "Auto" ([agents] auto_approve): a proposed change is approved at once and the descent goes
   // back to the orchestrator, which now finds the unfrozen api/ in its scope. At most 3 per run.
   int auto_approved = 0;
@@ -2866,6 +3127,9 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       m.note(id, fmt::format("{} approved automatically (auto_approve); the worker of {} goes on in the same run", c->id, block));
       m.say(fmt::format("{}: {} approved automatically", id, c->id));
       m.reindex();
+      if (block == "root") {  // the repair agent works on every block (docs/adr/0085)
+        return fmt::format("{} approved automatically (Auto): the cards read as you asked and the api/ of their blocks is unfrozen. Go on.", c->id);
+      }
       std::string card;
       {
         std::lock_guard lk(m.mu);
@@ -2948,9 +3212,117 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
     }
     return out;
   };
+  // One agent makes the project whole (docs/adr/0085): it works on all blocks at once, the program checks after each
+  // session, a session without progress goes to a stronger model. Sets `v` to what the last check says; returns the
+  // ticket when it ends here (stopped, or a card change waits for a human).
+  auto repair = [&](Impl::Verdict& v, bool build_ticket, const std::string& why) -> std::optional<kk::Result<std::string>> {
+    m.set_status(id, core::TicketStatus::Fixing);
+    std::string tier = m.tier_for("repair", m.tier_for("worker", "medium"));
+    std::string history;
+    for (int n = 0; n < 3 && repairs < kMaxRepairs && !v.open.empty(); ++n) {
+      if (core::cancel_requested()) return stopped("repair", "root");
+      ++repairs;
+      m.say(fmt::format("{}: repair {}: {} thing(s) to fix in {} block(s), tier {}", id, repairs, v.open.size(), v.run.broken.size(), tier));
+      auto lo = m.run_repair(id, v, limit, tier, repairs, why, missing_headers, history, approve_now("root"));
+      total += lo.tokens;
+      cost += lo.cost;
+      if (lo.status == "cancelled") return stopped("repair", "root");
+      m.trail(id, level_entry(0, "repair", {{"at", "root"}, {"model", tier}, {"attempt", std::to_string(repairs)}, {"outcome", lo.status}}));
+      const std::string said = lo.fix.empty() ? lo.cause : lo.fix;
+      if (!lo.files.empty()) {
+        done_lines.push_back({"fix", "repair: " + (said.empty() ? lo.status : said), {}, 0});
+        done_lines.push_back({"files", "repair: " + lo.files, {}, 0});
+      }
+      if (!said.empty()) answer_fact("repair", lo.status, said);
+      for (const auto& b : core::split(lo.api, ',')) {
+        if (!core::trim(b).empty()) api_changed.emplace(core::trim(b));
+      }
+      if (!lo.proposal.empty()) {
+        const auto diff = core::join(lo.proposal, "\n");
+        auto out = outside_limit(diff);
+        auto c = out.empty() ? propose_change(root_, "repair " + id, shorten(lo.cause.empty() ? "asked by the repair of the build" : lo.cause, 200), diff)
+                             : kk::Result<core::Change>(kk::fail("scope", fmt::format("the cards of {} are outside the scope {} the human gave", out, limit_text)));
+        if (!c || !auto_approve(c->id)) {
+          return finish(core::TicketStatus::Escalated,
+                        {{"status", c ? "waiting" : "escalated", {}, 0},
+                         {"cause", lo.cause, {}, 0},
+                         {"note", c ? c->id + " needs human approval (karkas approve " + c->id + ")" : "the change of the cards is not applicable: " + c.error().message, {}, 0}});
+        }
+      }
+      const auto was = v.all();
+      auto run = m.tests->check_project();
+      m.reindex();
+      if (core::cancel_requested()) return stopped("repair", "root");
+      if (!run) {
+        v.open = {"the project could not be checked: " + run.error().message};
+        break;
+      }
+      v = m.judge(*run, before, limit, changed_blocks(), api_changed, build_ticket);
+      if (v.open.empty()) break;
+      if (lo.status == "unavailable") {
+        v.open.push_back("the repair agent did not answer: " + shorten(lo.cause, 400));
+        break;
+      }
+      const bool progress = made_progress(was, v.all());
+      history += fmt::format("session {} ({}): {} - {}; files: {}\n", repairs, tier, lo.status, shorten(said, 400), lo.files.empty() ? "none" : lo.files);
+      if (progress) continue;
+      auto up = next_tier(cfg_, tier);
+      if (up.empty() || cfg_.tier(up) == nullptr) break;
+      m.say(fmt::format("{}: the repair made no progress, {} -> {}", id, tier, up));
+      tier = up;
+    }
+    current = "root";
+    return std::nullopt;
+  };
+  // The end of a ticket whose work is done: closed only when the whole project builds, nothing that was whole before
+  // fails, and the blocks it changed make the calls of their cards. What is left goes to the repair agent once.
+  auto close = [&](std::vector<core::ResultLine> lines, bool build_ticket = false) -> kk::Result<std::string> {
+    if (!whole || !before.known) return finish(core::TicketStatus::Closed, std::move(lines));
+    m.set_status(id, core::TicketStatus::Verifying);
+    auto run = m.tests->check_project();
+    m.reindex();
+    if (core::cancel_requested()) return stopped("", "root");
+    Impl::Verdict v;
+    if (run) {
+      v = m.judge(*run, before, limit, changed_blocks(), api_changed, build_ticket);
+    } else {
+      v.open = {"the project could not be checked: " + run.error().message};
+    }
+    if (run && !v.open.empty()) {
+      m.note(id, "not closed yet: " + shorten(core::join(v.open, "; "), 400));
+      if (auto end = repair(v, build_ticket, "The blocks of this ticket are done and the ticket waits for the whole project:")) return *end;
+    }
+    for (std::size_t i = 0; i < v.before.size() && i < 8; ++i) lines.push_back({"note", v.before[i], {}, 0});
+    if (v.open.empty()) {
+      lines.push_back({"verify", "the whole project: " + shorten(v.run.text, 300), {}, 0});
+      return finish(core::TicketStatus::Closed, std::move(lines));
+    }
+    for (auto& l : lines) {
+      if (l.key == "status") l.text = "escalated";
+    }
+    lines.push_back({"cause", "not closed, this is left: " + shorten(core::join(v.open, "; "), 1200), {}, 0});
+    return finish(core::TicketStatus::Escalated, std::move(lines));
+  };
+  // The blocks of a plan in the order of their links: a block after the blocks it uses (docs/adr/0085).
+  auto in_order = [&](std::deque<PlanStep> steps) {
+    auto now = m.schema();
+    if (!now) return steps;
+    std::vector<std::string> ids;
+    for (const auto& st : steps) ids.push_back(st.block);
+    const auto order = dependency_order(*now, ids);
+    if (order == ids) return steps;
+    std::deque<PlanStep> out;
+    for (const auto& b : order) {
+      auto it = std::find_if(steps.begin(), steps.end(), [&](const PlanStep& st) { return st.block == b; });
+      out.push_back(*it);
+      steps.erase(it);
+    }
+    m.note(id, "the plan in the order of the links: " + core::join(order, ", "));
+    return out;
+  };
   // After a finished leaf of a feature: the next block of the plan, the end of the plan, or the
   // orchestrator. Returns the finished ticket when the plan closes it.
-  auto after_done = [&]() -> std::optional<std::string> {
+  auto after_done = [&]() -> std::optional<kk::Result<std::string>> {
     // The named agent did the request: its ticket is over without one more decision (docs/adr/0072).
     if (!planned && agent.empty()) {
       current = "root";
@@ -2969,8 +3341,7 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
     }
     const std::string why = agent.empty() ? std::string("the planned blocks are done") : "the " + agent + " did the request";
     m.trail(id, level_entry(0, "orchestrator", {{"at", "root"}, {"outcome", "closed"}, {"why", why}}));
-    return finish(core::TicketStatus::Closed,
-                  {{"status", "done", {}, 0}, {"note", why + ": " + core::join(done_blocks, ", "), {}, 0}});
+    return close({{"status", "done", {}, 0}, {"note", why + ": " + core::join(done_blocks, ", "), {}, 0}});
   };
   // A plan that waited for a human's approval goes on after it (the orchestrator is not asked again).
   auto plan_file = m.root / ".karkas" / "tickets" / (id + ".plan.json");
@@ -2979,7 +3350,7 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
     auto change = j.is_object() ? sget(j, "change") : std::string();
     auto c = change.empty() ? kk::Result<core::Change>(kk::fail("plan", "none")) : m.changes.load(change);
     if (c && c->status.value == "approved" && !bug) {
-      plan = read_plan(j);
+      plan = in_order(read_plan(j));
       planned = !plan.empty();
       plan_total = static_cast<int>(plan.size());
       if (planned) {
@@ -2998,6 +3369,30 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
     m.trail(id, level_entry(0, "human", {{"at", "root"}, {"pick", limit.front()}, {"why", "the human limited the request to this block"}}));
     m.say(fmt::format("{}: scoped to {}", id, limit_text));
     current = limit.front();
+  }
+  // A ticket that asks for the build of a project that does not build, or whose code leaves out calls of its cards: no
+  // orchestrator picks a block for it, one agent gets all of it (docs/adr/0085).
+  if (const auto asked = agent.empty() ? build_ask(request) : BuildAsk::No; asked != BuildAsk::No && before.known && !planned) {
+    auto v = m.judge(first, before, limit, {}, {}, true);
+    if (!v.open.empty()) {
+      m.note(id, "the ticket asks for the build: one agent repairs all blocks, no orchestrator");
+      if (auto end = repair(v, true, "The ticket asks for a project that builds:")) return *end;
+      const bool built = v.open.empty();
+      if (built && asked == BuildAsk::Also) {
+        before = baseline_of(v.run);
+        m.note(id, "the whole project builds now; the rest of the request goes to the orchestrator");
+        current = limit.size() == 1 ? limit.front() : "root";
+      } else {
+        std::vector<core::ResultLine> lines = {{"status", built ? "fixed" : "escalated", {}, 0}};
+        for (std::size_t i = 0; i < v.before.size() && i < 8; ++i) lines.push_back({"note", v.before[i], {}, 0});
+        if (built) {
+          lines.push_back({"verify", "the whole project: " + shorten(v.run.text, 300), {}, 0});
+        } else {
+          lines.push_back({"cause", "the build is not whole, this is left: " + shorten(core::join(v.open, "; "), 1200), {}, 0});
+        }
+        return finish(built ? core::TicketStatus::Closed : core::TicketStatus::Escalated, std::move(lines));
+      }
+    }
   }
   std::set<std::string> stale_project_tests_checked;
   for (int guard = 0; guard < 30; ++guard) {
@@ -3278,6 +3673,20 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
         if (orch) {
           // A new decision of the orchestrator replaces any plan; `next` makes the new one.
           plan = bug ? std::deque<PlanStep>{} : read_plan(in);
+          if (!plan.empty()) {
+            plan.push_front({pick, sget(in, "difficulty"), sget(in, "why")});
+            plan = in_order(std::move(plan));
+            if (plan.front().block != pick) {
+              pick = plan.front().block;
+              for (auto& a : attrs) {
+                if (a.key == "pick") a.value = pick;
+                if (a.key == "difficulty") a.value = plan.front().difficulty;
+                if (a.key == "why") a.value = shorten(plan.front().why, 160);
+              }
+              in["difficulty"] = plan.front().difficulty;
+            }
+            plan.pop_front();
+          }
           planned = !plan.empty();
           plan_no = 1;
           plan_total = 1 + static_cast<int>(plan.size());
@@ -3367,7 +3776,7 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
         auto steps = bug ? std::deque<PlanStep>{} : read_plan(in);
         if (auto_approve(c->id)) {
           if (!steps.empty()) {
-            plan = std::move(steps);
+            plan = in_order(std::move(steps));
             planned = true;
             plan_no = 0;
             plan_total = static_cast<int>(plan.size());
@@ -3387,8 +3796,11 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       }
       if (orch && res.terminal_tool == "close") {
         m.trail(id, level_entry(0, role, {{"at", "root"}, {"outcome", "closed"}, {"why", shorten(sget(in, "note"), 160)}}));
-        return finish(core::TicketStatus::Closed,
-                      {{"status", sget(in, "verdict"), {}, 0}, {"note", sget(in, "note").empty() ? "closed by the orchestrator" : sget(in, "note"), {}, 0}});
+        std::vector<core::ResultLine> lines = {{"status", sget(in, "verdict"), {}, 0},
+                                               {"note", sget(in, "note").empty() ? "closed by the orchestrator" : sget(in, "note"), {}, 0}};
+        // "Done" is checked; not a bug, a duplicate or a refusal says nothing about the code.
+        if (sget(in, "verdict") != "done" && done_blocks.empty()) return finish(core::TicketStatus::Closed, std::move(lines));
+        return close(std::move(lines), agent.empty() && build_ask(request) != BuildAsk::No);
       }
       if (orch && res.terminal_tool == "escalate") {
         auto note = sget(in, "note");
@@ -3421,6 +3833,30 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       return finish(core::TicketStatus::Escalated, {{"status", "escalated", {}, 0}, {"note", role + " failed: " + res.outcome + " " + res.error, {}, 0}});
     }
 
+    // What this block uses does not build: its worker could neither compile nor check its part, and three stronger models
+    // after it neither. The build comes first (docs/adr/0085).
+    if (before.known && !before.broken.empty() && repairs == 0) {
+      const auto uses = uses_of(*s, current);
+      std::vector<std::string> in_way;
+      for (const auto& x : before.broken) {
+        if (x != current && uses.contains(x) && core::in_scope(limit, x)) in_way.push_back(x);
+      }
+      if (!in_way.empty()) {
+        m.note(id, fmt::format("{} uses {}, which did not build before the ticket: the build is repaired first", current, core::join(in_way, ", ")));
+        const auto next = current;
+        auto v = m.judge(first, before, limit, {}, {}, false);
+        if (auto end = repair(v, false, fmt::format("The ticket is about {}, which cannot be built or tested before the blocks it uses build:", next))) {
+          return *end;
+        }
+        if (!v.open.empty()) {
+          return finish(core::TicketStatus::Escalated,
+                        {{"status", "escalated", {}, 0},
+                         {"cause", fmt::format("the blocks {} uses do not build, this is left: {}", next, shorten(core::join(v.open, "; "), 1200)), {}, 0}});
+        }
+        before = baseline_of(v.run);
+        current = next;
+      }
+    }
     // Leaf: worker with routing and escalation.
     m.set_status(id, core::TicketStatus::Fixing);
     std::string task = bug ? "Find and fix the cause of the bug in the ticket. Add a unit test that reproduces it first."
@@ -3433,6 +3869,13 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       task = build_retask + "\n" + task;  // the block the orchestrator chose for a failing full build
     }
     build_retask.clear();
+    if (!before.broken.empty()) {
+      task += before.broken.contains(current)
+                  ? "\nThis block did not build before the ticket (the errors are in the last build/test): your part includes making it build."
+                  : fmt::format("\nBroken before this ticket and not yours: {}. Do not fix or work around them; a check that fails only there "
+                                "does not hold your part.",
+                                core::join(std::vector<std::string>(before.broken.begin(), before.broken.end()), ", "));
+    }
     // A send after a failing behaviour test: the test's output with the orchestrator's why, and a stronger model
     // (Endless Sky C3: two cheap fixes missed that Actor() is empty for kills the orchestrator had explained).
     std::string fix_tier;
@@ -3445,7 +3888,7 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       if (behavior_fixes == 0) behavior_retask.clear();
     }
     const auto files_before = cfg_.done_needs_change ? block_files_state(root_, *s, *b) : std::map<std::string, std::string>{};
-    auto lo = m.run_worker(current, id, task, difficulty, "worker", fix_tier, approve_now(current));
+    auto lo = m.run_worker(current, id, task, difficulty, "worker", fix_tier, approve_now(current), before);
     total += lo.tokens;
     cost += lo.cost;
     if (lo.status == "cancelled") return stopped("worker", current);
@@ -3560,6 +4003,18 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
                            : m.tests->build_and_test(regression.labels);
       std::string verify = tr ? shorten(tr->text, 300) : tr.error().message;
       bool green = tr && tr->ok;
+      // Against the state before the ticket (docs/adr/0085): what was broken then is no failure of this block, and what
+      // its work broke elsewhere does not end the plan — a later block of it may be the other half of the change, and
+      // the check before closing sees the rest.
+      std::set<std::string> broke;
+      if (!green && tr && before.known && block_ok(*tr, current)) {
+        for (auto& r : regressions(*s, before, *tr)) broke.insert(std::move(r.text));
+        green = true;
+        verify = current + " builds and its tests pass; " +
+                 (broke.empty() ? std::string("what still fails was broken before the ticket")
+                                : "to settle before closing: " + shorten(core::join(std::vector<std::string>(broke.begin(), broke.end()), "; "), 300));
+        if (!broke.empty()) m.note(id, fmt::format("after {}: {}", current, shorten(core::join(std::vector<std::string>(broke.begin(), broke.end()), "; "), 400)));
+      }
       // For imported C++ blocks run_worker only ran compile_check; the project's test suite runs here. If an
       // existing unowned test in [test] dir fails because it checked old behaviour changed by this ticket, let
       // the behaviour tester inspect it once before failing (bugs.txt 26 / T-0006).
@@ -3669,6 +4124,10 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
           auto tr2 = m.tests->build_and_test(regression.labels);
           verify = tr2 ? shorten(tr2->text, 300) : tr2.error().message;
           green = tr2 && tr2->ok;
+          if (!green && tr2 && before.known && block_ok(*tr2, current)) {
+            const auto now = regressions(*s, before, *tr2);
+            green = std::all_of(now.begin(), now.end(), [&](const Regression& r) { return broke.contains(r.text); });
+          }
           if (green) {
             inv_line = tf.status == "done"
                            ? fmt::format("{}: contract tests for {} new invariant(s) by the tester", current, invs.size())
@@ -3768,9 +4227,8 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
         answered[current] = "done: " + shorten(what, 160);
         answer_fact(current, lo.status, what);
         if (static_cast<int>(done_blocks.size()) >= kMaxLeavesDone) {
-          return finish(core::TicketStatus::Closed,
-                        {{"status", "done", {}, 0},
-                         {"note", fmt::format("{} blocks done in one run; run the ticket again if more must change", kMaxLeavesDone), {}, 0}});
+          return close({{"status", "done", {}, 0},
+                        {"note", fmt::format("{} blocks done in one run; run the ticket again if more must change", kMaxLeavesDone), {}, 0}});
         }
         if (auto fin = after_done()) return *fin;
         continue;
@@ -3781,7 +4239,9 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       if (!lo.files.empty()) lines.push_back({"files", lo.files, {}, 0});
       lines.push_back({"api", lo.api_note.empty() ? "unchanged" : lo.api_note, {}, 0});
       lines.push_back({"verify", (green ? "" : "REGRESSION ") + verify, {}, 0});
-      return finish(green ? core::TicketStatus::Closed : core::TicketStatus::Escalated, lines);
+      if (!green) return finish(core::TicketStatus::Escalated, lines);
+      done_blocks.push_back(current);
+      return close(std::move(lines));
     }
     if (lo.status == "needs_tester" && behavior_tested) {
       // The worker found the flaw in the behaviour test of this ticket, not in its block. An imported project has
@@ -3863,7 +4323,8 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       auto regression = regression_plan(*s, m.idx->dependent_blocks(current), current, false);
       auto tr = m.tests->build_and_test(regression.labels);
       std::string verify = tr ? shorten(tr->text, 300) : tr.error().message;
-      bool green = tf.status == "done" && tr && tr->ok;
+      const bool checked = tr && (tr->ok || (before.known && block_ok(*tr, current)));  // the rest is checked before closing (docs/adr/0085)
+      bool green = tf.status == "done" && checked;
       // What both changed: the worker's files and api/ (it may have done its part before it found
       // the flawed test), then the tester's.
       std::string files = lo.files;
@@ -3884,9 +4345,8 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
         answered[current] = "done (after the tester fixed a contract test): " + shorten(what, 140);
         answer_fact(current, "done", what);
         if (static_cast<int>(done_blocks.size()) >= kMaxLeavesDone) {
-          return finish(core::TicketStatus::Closed,
-                        {{"status", "done", {}, 0},
-                         {"note", fmt::format("{} blocks done in one run; run the ticket again if more must change", kMaxLeavesDone), {}, 0}});
+          return close({{"status", "done", {}, 0},
+                        {"note", fmt::format("{} blocks done in one run; run the ticket again if more must change", kMaxLeavesDone), {}, 0}});
         }
         if (auto fin = after_done()) return *fin;
         continue;
@@ -3896,8 +4356,12 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       lines.push_back({"files", files, {}, 0});
       lines.push_back({"api", lo.api_note.empty() ? "unchanged" : lo.api_note, {}, 0});
       lines.push_back({"verify", (green ? "" : "REGRESSION ") + verify, {}, 0});
-      if (!green) lines.push_back({"note", "the tester could not make the contract tests pass; a human checks the test", {}, 0});
-      return finish(green ? core::TicketStatus::Closed : core::TicketStatus::Escalated, lines);
+      if (!green) {
+        lines.push_back({"note", "the tester could not make the contract tests pass; a human checks the test", {}, 0});
+        return finish(core::TicketStatus::Escalated, lines);
+      }
+      done_blocks.push_back(current);
+      return close(std::move(lines));
     }
     if ((lo.status == "not_here" || lo.status == "needs_info") && behavior_fix_now) {
       // The orchestrator picked this block for the failing test: its answer goes back to it, not up the tree,

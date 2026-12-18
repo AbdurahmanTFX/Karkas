@@ -346,3 +346,67 @@ TEST_CASE("architect tools: write_api refuses symlinks, backslashes and traversa
   CHECK_FALSE(std::filesystem::exists(outside / "pwned.hpp"));
 #endif
 }
+
+TEST_CASE("sandbox: the repair agent works on the whole project, and only on code its blocks own (ADR 0085)") {
+  test::FixtureCopy p("wavkit");
+  test::write(p / "build/generated.cpp", "int x;\n");
+  test::write(p / ".karkas/secret.txt", "x\n");
+  auto sb = agents::Sandbox::project_wide(wav(p), {}, {"blocks/stream/ring/tests/contract/ring_contract.cpp"}, {"stream.ring"}, false);
+  CHECK(sb.resolve_read("blocks/stream/ring/impl/ring.cpp"));
+  CHECK(sb.resolve_read("blocks/mix/block.ksl"));
+  CHECK(sb.resolve_read("CMakeLists.txt"));
+  CHECK_FALSE(sb.resolve_read("build/generated.cpp"));
+  CHECK_FALSE(sb.resolve_read(".karkas/secret.txt"));
+  CHECK_FALSE(sb.resolve_read("../other"));
+  CHECK_FALSE(sb.resolve_read("/etc/passwd"));
+  CHECK(sb.resolve_write("blocks/mix/impl/mix.cpp"));
+  CHECK(sb.resolve_write("blocks/mix/impl/new_file.cpp"));
+  CHECK(sb.resolve_write("blocks/stream/ring/tests/unit/new_test.cpp"));
+  CHECK(sb.resolve_write("blocks/mix/api/mix.hpp"));
+  CHECK(sb.resolve_write("cmake/user.cmake"));
+  CHECK(sb.resolve_write("blocks/stream/ring/tests/contract/ring_contract.cpp"));  // it does not compile
+  CHECK_FALSE(sb.resolve_write("blocks/mix/tests/contract/mix_contract.cpp"));
+  CHECK_FALSE(sb.resolve_write("CMakeLists.txt"));
+  CHECK_FALSE(sb.resolve_write("blocks/new/impl/a.cpp"));
+  auto card = sb.resolve_write("blocks/mix/block.ksl");
+  REQUIRE_FALSE(card);
+  CHECK_MESSAGE(core::contains(card.error().message, "needs_contract_change"), card.error().message);
+  CHECK(sb.display(*sb.resolve_read("stream.ring:api/ring.hpp")) == "blocks/stream/ring/api/ring.hpp");  // a worker's way to say it
+  CHECK(sb.api_access_of(*sb.resolve_read("blocks/stream/ring/api/ring.hpp")) == agents::ApiAccess::ValuesOnly);
+  CHECK(sb.api_access_of(*sb.resolve_read("blocks/mix/api/mix.hpp")) == agents::ApiAccess::Full);
+  auto free = agents::Sandbox::project_wide(wav(p), {}, {}, {"stream.ring"}, true);
+  CHECK(free.api_access_of(*free.resolve_read("blocks/stream/ring/api/ring.hpp")) == agents::ApiAccess::Full);
+
+  // The human limited the ticket: everything is readable, only the blocks of the scope change.
+  auto scoped = agents::Sandbox::project_wide(wav(p), {"stream"}, {}, {}, true);
+  CHECK(scoped.resolve_read("blocks/mix/impl/mix.cpp"));
+  CHECK(scoped.resolve_write("blocks/stream/pump/impl/pump.cpp"));
+  auto outside = scoped.resolve_write("blocks/mix/impl/mix.cpp");
+  REQUIRE_FALSE(outside);
+  CHECK_MESSAGE(core::contains(outside.error().message, "stream"), outside.error().message);
+  CHECK_FALSE(scoped.resolve_write("cmake/user.cmake"));
+}
+
+TEST_CASE("tools: the repair agent's build shows the errors by block, a frozen api/ keeps its declarations (ADR 0085)") {
+  test::FixtureCopy p("wavkit");
+  test::FakeTests tests;
+  tests.check_fn = [] {
+    agents::TestRun r;
+    r.errors = {"blocks/mix/impl/mix.cpp:3:1: error: no", "blocks/stream/ring/impl/ring.cpp:4:1: error: no"};
+    r.broken = {"mix", "stream.ring"};
+    r.text = "build failed\n";
+    return r;
+  };
+  agents::LeafToolHost host(agents::Sandbox::project_wide(wav(p), {}, {}, {"stream.ring"}, false), agents::Role::Worker, tests, {});
+  const auto call = [&](const std::string& name, const nlohmann::json& in) { return host.call({"1", name, in.dump()}); };
+  const auto build = call("build", nlohmann::json::object());
+  CHECK_MESSAGE(core::contains(build.content, "== mix (1 error(s))"), build.content);
+  CHECK(core::contains(build.content, "== stream.ring (1 error(s))"));
+  const auto header = test::read(p / "blocks/stream/ring/api/ring.hpp");
+  auto r = call("write_file", {{"path", "blocks/stream/ring/api/ring.hpp"}, {"content", header + "void other();\n"}});
+  CHECK(r.is_error);
+  r = call("write_file", {{"path", "blocks/mix/api/mix.hpp"}, {"content", test::read(p / "blocks/mix/api/mix.hpp") + "void other();\n"}});
+  CHECK_MESSAGE(!r.is_error, r.content);
+  CHECK(host.written().contains("blocks/mix/api/mix.hpp"));
+  for (const auto& t : host.tools()) CHECK_MESSAGE(!core::contains(t.description, "your block"), t.name);
+}

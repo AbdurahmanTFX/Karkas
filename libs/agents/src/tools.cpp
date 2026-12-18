@@ -8,6 +8,7 @@
 #include <regex>
 
 #include "kk/agents/changes.hpp"
+#include "kk/agents/repair.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/pins.hpp"
@@ -443,6 +444,19 @@ std::vector<Tool> LeafToolHost::tools() const {
     t.description += " Pinned here: " + core::join(pinned_tools_, ", ") + ".";
     out.insert(out.end() - 1, t);  // before report_leaf
   }
+  if (sb_.wide()) {  // the repair agent (docs/adr/0085)
+    static const std::map<std::string, std::string> whole = {
+        {"read_file", "Read a file of the project (blocks/<block>/impl/x.cpp, a card, an api header)."},
+        {"list_dir", "List a folder of the project."},
+        {"grep", "Search a regular expression in the files of the project or of one folder."},
+        {"write_file", "Create or replace a file in api/, impl/ or tests/unit/ of a block."},
+        {"edit_file", "Replace one exact, unique string in a file of api/, impl/ or tests/unit/ of a block."},
+        {"build", "Build the whole project, going on after errors; returns every error by block."},
+        {"test", "Build the whole project and run all tests; returns errors by block, pass counts and failing cases."}};
+    for (auto& t : out) {
+      if (auto it = whole.find(t.name); it != whole.end()) t.description = it->second;
+    }
+  }
   return out;
 }
 
@@ -690,14 +704,14 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
       content = sget(in, "content");
     }
     if (sb_.is_own_api(*p)) {
-      if (sb_.api_access() == ApiAccess::ValuesOnly) {
+      if (sb_.api_access_of(*p) == ApiAccess::ValuesOnly) {
         auto before = core::read_file(*p).value_or("");
         if (!api_values_or_new_constants(before, content)) {
           return err("api/ is the frozen contract: only values of its constants may change and new constexpr constants be "
                      "added (a removed or changed declaration, a new type, field or function is a contract change: "
                      "report needs_contract_change with a KSL proposal)");
         }
-      } else if (sb_.api_access() == ApiAccess::Imported && !sb_.entry()) {
+      } else if (sb_.api_access_of(*p) == ApiAccess::Imported && !sb_.entry()) {
         // The public part of an imported header is what other blocks build on (ADR 0027); nothing builds
         // on the entry block, whose card may not list fn (E08): its public names are free (bugs.txt 28).
         std::string why;
@@ -725,6 +739,14 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
       return ok("unchanged: no files were written in this run yet (see 'last build/test' in your task). "
                 "Write your changes before running build() or test(), or report status=needs_contract_change "
                 "at once if the contract must change.\n");
+    }
+    if (sb_.wide()) {
+      auto r = c.name == "build" ? tests_.build_and_test({}, true) : tests_.check_project();
+      if (!r) return err(r.error().message);
+      last_test_ = r->text;
+      const auto now = core::load_schema(sb_.project());
+      if (r->build_ok) return ok((c.name == "build" ? std::string("build ok\n") : r->text) + own_warnings(sb_, r->build_warnings));
+      return ok("build failed\n" + (now && !r->errors.empty() ? errors_by_block(*now, *r) : r->build_summary + "\n"));
     }
     // build() of an imported block compiles the sources of its card (seconds); test() is the project's
     // full build and tests (minutes), which the ticket runs after its last block anyway (ADR 0028).
@@ -790,7 +812,7 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
           if (auto r = approve_now_(sget(in, "cause"), prop)) {
             // The approved card may give the block new files or links: the sandbox follows it
             // (an imported block that took a data file writes it in this same run).
-            if (auto schema = core::load_schema(sb_.project())) sb_ = Sandbox(*schema, sb_.block(), role_);
+            if (auto schema = core::load_schema(sb_.project())) sb_ = sb_.renewed(*schema);
             sb_.set_api_access(ApiAccess::Full);
             approved_in_run_ = true;
             return ok(*r);

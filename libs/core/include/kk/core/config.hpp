@@ -185,6 +185,7 @@ struct Config {
   int max_steps_navigator = 6;
   int max_steps_orchestrator = 8;
   int max_steps_architect = 30;
+  int max_steps_repair = 60;  // the agent that makes a broken project build: many blocks in one run (ADR 0085)
   int max_steps_tester = 25;
   long long max_tokens_per_run = 0;  // token budget of one agent run; 0 = none (steps limit runs)
   int max_parallel_agents = 2;

@@ -26,9 +26,20 @@ Baseline baseline_of(const TestRun& run);
 // The blocks `block` needs to build, transitively and without itself; a group needs the blocks inside it.
 std::set<std::string> uses_of(const core::Schema& schema, const std::string& block);
 
-// What `now` breaks that was whole before, one line each; empty = no regression. A block that did not build before, or
-// that uses one that did not, was never seen whole: its errors and failing tests are no regression.
-std::vector<std::string> regressions(const core::Schema& schema, const Baseline& before, const TestRun& now);
+// What `now` breaks that was whole before; empty = no regression. A block that did not build before, or that uses one
+// that did not, was never seen whole: its errors and failing tests are no regression.
+struct Regression {
+  std::string block;  // "" = the project as a whole
+  std::string text;   // "<block> does not build any more", "<block>: <test case> fails"
+};
+std::vector<Regression> regressions(const core::Schema& schema, const Baseline& before, const TestRun& now);
+
+// The block itself builds and none of its tests fails in `run`.
+bool block_ok(const TestRun& run, const std::string& block);
+
+// What an agent has left of the errors and failures `was` after its session: false = not one of them is gone (a moved
+// line is the same error). A session that uncovers new errors behind old ones made progress.
+bool made_progress(const std::vector<std::string>& was, const std::vector<std::string>& now);
 
 // The same blocks, each after the blocks it uses; the given order stays where the links say nothing and inside a cycle.
 std::vector<std::string> dependency_order(const core::Schema& schema, std::vector<std::string> blocks);

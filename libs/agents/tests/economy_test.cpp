@@ -51,33 +51,33 @@ core::Config auto_config() {
 
 TEST_CASE("economy: a feature planned in one decision runs its blocks without asking the orchestrator again") {
   Rig rig;
-  json first = step("stream.ring", "S", "ring part");
-  first["next"] = json::array({step("stream.pump", "S", "pump part")});
+  json first = step("stream.pump", "S", "pump part");
+  first["next"] = json::array({step("stream.ring", "S", "ring part")});  // the ring takes the frames of the pump: after it
   rig.model.tool("dispatch", first);
+  rig.model.tool("report", {{"status", "done"}, {"fix", "pump ends its stream on stop"}});
   rig.model.tool("report", {{"status", "done"}, {"fix", "ring gains reset"}});
-  rig.model.tool("report", {{"status", "done"}, {"fix", "pump calls reset on stop"}});
   auto r = rig.engine->task("reset the stream on stop");
   REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
   CHECK(rig.model.calls.size() == 3);  // one decision, two workers; no orchestrator after each leaf
   auto t = rig.ticket();
-  CHECK(core::contains(t, "pick=stream.ring difficulty=S why=\"ring part\" plan=1/2 then=stream.pump"));
-  CHECK(core::contains(t, "pick=stream.pump difficulty=S why=\"pump part\" plan=2/2"));
-  CHECK(core::contains(t, "status  done\nfix     stream.ring: ring gains reset"));
-  CHECK(core::contains(t, "the planned blocks are done: stream.ring, stream.pump"));
+  CHECK(core::contains(t, "pick=stream.pump difficulty=S why=\"pump part\" plan=1/2 then=stream.ring"));
+  CHECK(core::contains(t, "pick=stream.ring difficulty=S why=\"ring part\" plan=2/2"));
+  CHECK(core::contains(t, "status  done\nfix     stream.pump: pump ends its stream on stop"));
+  CHECK(core::contains(t, "the planned blocks are done: stream.pump, stream.ring"));
   CHECK(core::contains(t, "status  closed"));
 }
 
 TEST_CASE("economy: a block of the plan that does not end done brings the orchestrator back, with the rest of the plan") {
   Rig rig;
-  json first = step("stream.ring", "S", "ring part");
-  first["next"] = json::array({step("stream.pump", "S", "pump part")});
+  json first = step("stream.pump", "S", "pump part");
+  first["next"] = json::array({step("stream.ring", "S", "ring part")});  // the ring takes the frames of the pump: after it
   rig.model.tool("dispatch", first);
-  for (int i = 0; i < 2; ++i) rig.model.tool("report", {{"status", "not_here"}, {"cause", "the ring has no stop"}});
+  for (int i = 0; i < 2; ++i) rig.model.tool("report", {{"status", "not_here"}, {"cause", "the pump has no reset"}});
   rig.model.tool("close", {{"verdict", "wont_fix"}, {"note", "no stop to reset on"}});
   auto r = rig.engine->task("reset the stream on stop");
   REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
   auto back = test::ScriptedModel::request_text(rig.model.calls.back().req);
-  CHECK(core::contains(back, "Planned and not sent yet: stream.pump (S)"));
+  CHECK(core::contains(back, "Planned and not sent yet: stream.ring (S)"));
 }
 
 TEST_CASE("economy: a plan that leaves out a block of the approved change goes back to the orchestrator") {

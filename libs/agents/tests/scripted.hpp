@@ -39,7 +39,10 @@ struct FakeTests final : agents::ITestService {
   std::function<agents::TestRun(const std::vector<std::string>&)> fn;
   std::vector<std::vector<std::string>> calls;
   std::vector<std::vector<std::string>> compile_calls;  // files of each compile_check (ADR 0028)
+  std::function<agents::TestRun()> check_fn;  // the check of the whole project (ADR 0085); whole without it
+  int checks = 0;
   std::mutex mu;
+  kk::Result<agents::TestRun> check_project() override;
   kk::Result<agents::TestRun> build_and_test(const std::vector<std::string>& blocks, bool build_only) override;
   kk::Result<agents::TestRun> compile_check(const std::vector<std::string>& files) override;
 };

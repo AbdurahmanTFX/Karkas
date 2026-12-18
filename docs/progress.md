@@ -1320,3 +1320,18 @@
 - The launcher's tests run on Windows too; the reference project writes its test files to the system's temp folder and
   the benchmark looks for `wavkit.exe`. Tests 701 on Windows, 700 pass. Left: an unchanged index update takes 120 to
   140 ms there (budget 100 ms), in a release build too.
+
+## ADR 0085 — a ticket finishes by itself (2026-12-18)
+
+- The platformer again: four tickets for one broken build, two quotas, a ticket closed as done over a build that failed.
+  Workers repaired a build that breaks between blocks one block at a time, and answered for what was broken before them.
+- The project is built and tested before the first agent (`ITestService::check_project`, ninja goes on after errors);
+  only what was whole then and fails now is a regression. Plans are sorted by the links. A header its card describes is
+  written by the program when the build needs it (`write_missing_api`).
+- A request for the build goes to one repair agent for all blocks, without the orchestrator (`Sandbox::project_wide`,
+  prompt `repair.txt`, `[roles] repair`, `[limits] max_steps_repair`); so does a block that uses a broken one, and
+  what is left before closing.
+- Finished work closes only after the whole project builds, nothing that was whole fails, and the changed blocks make the
+  calls of their cards (new drift rule D10). Otherwise the ticket is escalated and names what is left.
+- A quota that resets within six hours is waited for and the run goes on by itself; a pause is of one client
+  (`.karkas/mcp/paused/`), another AI is not held.

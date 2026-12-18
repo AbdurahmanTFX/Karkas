@@ -79,9 +79,17 @@ kk::Result<agents::TestRun> FakeTests::compile_check(const std::vector<std::stri
   return agents::TestRun{true, true, "", {}, "compile check ok\n"};
 }
 
+kk::Result<agents::TestRun> FakeTests::check_project() {
+  std::lock_guard lk(mu);
+  ++checks;
+  if (check_fn) return check_fn();
+  return agents::TestRun{true, true, "", {}, "tests ok\n"};
+}
+
 kk::Result<agents::TestRun> FakeTests::build_and_test(const std::vector<std::string>& blocks, bool build_only) {
   std::lock_guard lk(mu);
   calls.push_back(blocks);
+  if (build_only && blocks.empty() && check_fn) return check_fn();  // the repair agent's build()
   if (build_only) return agents::TestRun{true, true, "", {}, "build ok\n"};
   if (fn) return fn(blocks);
   return agents::TestRun{true, true, "", {}, "tests ok\n"};

@@ -64,6 +64,7 @@ orchestrator = "strong"
 navigator    = "medium"
 worker       = "auto"
 tester       = "cheap"
+# repair     = "medium"   # makes a project build whose blocks are broken; by default the worker's model
 
 # Models per part of the block tree (ADR 0011). A block's own choice beats its level, a level
 # beats [roles].
@@ -81,6 +82,7 @@ attempts_before_escalation = 2
 
 [limits]
 max_steps_worker    = 25
+max_steps_repair    = 60       # the agent that makes a broken project build works on all its blocks in one run
 max_steps_navigator = 6
 max_tokens_per_run  = 150000
 max_parallel_agents = 2

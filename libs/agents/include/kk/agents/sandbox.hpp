@@ -45,6 +45,15 @@ class Sandbox {
   // An imported block (`files`, ADR 0027): paths relative to the project root; read its files, the
   // headers of linked blocks and unowned files that are not code; write only the files of its card.
   Sandbox(const core::Schema& schema, std::string block, Role role);
+  // The repair agent of a ticket (docs/adr/0085): the whole project, paths relative to its root. Reads everything but
+  // Karkas's own files, the build folder and hidden paths; writes impl/, tests/unit/ and api/ of the blocks in `scope`
+  // (none = every block), the files of `extra` (tests that do not compile) and, without a scope, cmake/user.cmake. The
+  // api/ of a `frozen` block keeps its declarations unless `free_api` ([agents] auto_approve); cards are never written.
+  static Sandbox project_wide(const core::Schema& schema, const std::vector<std::string>& scope, const std::vector<std::string>& extra,
+                              const std::set<std::string>& frozen, bool free_api);
+  [[nodiscard]] bool wide() const { return wide_; }
+  // The same sandbox over the schema as it is now (an approved change gave the block new files or links).
+  [[nodiscard]] Sandbox renewed(const core::Schema& schema) const;
 
   // Paths: "impl/ring.cpp" (own block), "<block id>:api/x.hpp" (neighbor api); an imported block:
   // "source/Engine.cpp" (relative to the project root).
@@ -61,6 +70,8 @@ class Sandbox {
   void set_api_access(ApiAccess a) { api_access_ = a; }
   [[nodiscard]] ApiAccess api_access() const { return api_access_; }
   [[nodiscard]] bool is_own_api(const std::filesystem::path& abs) const;
+  // The access to one file of an api/: api_access(), for the repair agent that of the block the file belongs to.
+  [[nodiscard]] ApiAccess api_access_of(const std::filesystem::path& abs) const;
   // An imported block: the files of its card, relative to the project root.
   [[nodiscard]] bool imported() const { return imported_; }
   // The entry block (kind entry): no block builds on it and its card lists no fn (E08), so the public
@@ -75,6 +86,8 @@ class Sandbox {
   void allow_write_dir(const std::filesystem::path& dir);
 
  private:
+  Sandbox() = default;
+  kk::Result<std::filesystem::path> resolve_wide(std::string path, bool write) const;
   struct Root {
     std::string label;  // "" for the own block, block id for neighbors
     std::filesystem::path path;
@@ -84,7 +97,7 @@ class Sandbox {
   kk::Result<std::filesystem::path> resolve_imported(const std::string& path, bool write) const;
   [[nodiscard]] bool internal(const std::filesystem::path& abs) const;
   std::string block_;
-  Role role_;
+  Role role_ = Role::Worker;
   std::filesystem::path project_;
   std::filesystem::path own_;
   std::vector<Root> read_roots_;
@@ -105,6 +118,12 @@ class Sandbox {
   std::map<std::filesystem::path, std::string> listed_owner_;
   std::vector<std::filesystem::path> internal_dirs_;
   std::vector<std::filesystem::path> extra_write_;  // allow_write_dir
+  // project_wide(): the folder and the api/ folder of every block with code, and what it was made with.
+  bool wide_ = false;
+  bool free_api_ = false;
+  std::vector<std::string> scope_, extra_;
+  std::set<std::string> frozen_;
+  std::map<std::string, std::filesystem::path> block_dirs_, api_dirs_;
 };
 
 }  // namespace kk::agents
