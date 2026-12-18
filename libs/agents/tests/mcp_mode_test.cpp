@@ -947,7 +947,98 @@ TEST_CASE("mcp mode: the limit of a client's subscription is told apart from oth
   CHECK(agents::RunLauncher::quota_reached("").empty());
 }
 
+TEST_CASE("mcp mode: when a quota comes back, as its client says it (ADR 0085)") {
+  CHECK(agents::RunLauncher::quota_reset_s("Individual quota reached. Resets in 2h1m39s.") == 2 * 3600 + 60 + 39);
+  CHECK(agents::RunLauncher::quota_reset_s("limit reached, resets in 45m") == 45 * 60);
+  CHECK(agents::RunLauncher::quota_reset_s("Rate limit exceeded. Please try again in 20s") == 20);
+  CHECK(agents::RunLauncher::quota_reset_s("Please retry after 3 minutes") == 180);
+  CHECK(agents::RunLauncher::quota_reset_s("retry in 1 day 2 hours") == 26 * 3600);
+  CHECK(agents::RunLauncher::quota_reset_s("Please retry in 28.5s.") == 29);
+  CHECK(agents::RunLauncher::quota_reset_s("429 Too Many Requests") == 0);  // not said
+  CHECK(agents::RunLauncher::quota_reset_s("resets 11:50pm (Asia/Bishkek)") == 0);
+  CHECK(agents::RunLauncher::quota_reset_s("") == 0);
+}
+
+TEST_CASE("mcp mode: a pause holds the client it is about, not another one (ADR 0085)") {
+  test::TempDir d;
+  llm::McpQueue q(d.path());
+  CHECK(q.paused_until() == 0);
+  q.pause_until(500, "agy");
+  q.pause_until(300, "opencode");
+  CHECK(q.paused_until("agy") == 500);
+  CHECK(q.paused_until("opencode") == 300);
+  CHECK(q.paused_until("claude") == 0);
+  CHECK(q.paused_until() == 500);  // of any client: a turn bound to none waits with them
+  q.pause_until(0, "agy");
+  CHECK(q.paused_until("agy") == 0);
+  CHECK(q.paused_until() == 300);
+}
+
+TEST_CASE("mcp mode: the time a turn waits for a quota is no time of its run (ADR 0085)") {
+  test::FixtureCopy p{"wavkit"};
+  test::FakeTests tests;
+  test::ScriptedModel model;
+  auto cfg = test::test_config();
+  cfg.run_timeout_s = 1;
+  agents::EngineOptions o;
+  o.tests = &tests;
+  o.providers = model.factory();
+  model.then([](const llm::Request&) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1300));
+    auto r = test::tool_response("view", {{"block", "stream"}});
+    r.held = std::chrono::milliseconds(1300);
+    return r;
+  });
+  model.tool("escalate", {{"note", "after the quota"}});
+  auto e = agents::Engine::create(p.path(), cfg, o);
+  REQUIRE(e);
+  auto r = (*e)->task("the ring can be reset");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK_MESSAGE(core::contains(test::read(p / ".karkas/tickets/T-0001.ksl"), "after the quota"), test::read(p / ".karkas/tickets/T-0001.ksl"));
+}
+
 #ifndef _WIN32  // the stand-in for the client is a shell script (docs/adr/0046)
+TEST_CASE("mcp mode: a run waits for the quota of its client and goes on by itself (ADR 0085)") {
+  test::FixtureCopy p{"wavkit"};
+  test::FakeTests tests;
+  auto cfg = test::test_config();
+  cfg.agents_mode = "mcp";
+  cfg.mcp_wait_s = 5;  // shorter than the pause: without it the turn would time out
+  cfg.mcp_launch = "claude";
+  auto fake = p / "fake-client.sh";
+  test::write(fake, R"SH(#!/bin/sh
+n=$(cat "$KK_FAKE_OUT/starts" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$KK_FAKE_OUT/starts"
+if [ "$n" = 1 ]; then
+  echo 'AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 7s.","status":"RESOURCE_EXHAUSTED"}' >&2
+  exit 3
+fi
+run=$(printf '%s' "$2" | sed -n 's/^Serve Karkas run \([^ ]*\) to its end.*/\1/p')
+stem=${run%.jsonl}
+while [ $# -gt 0 ]; do [ "$1" = "--mcp-config" ] && cfg="$2"; shift; done
+turns="$(dirname "$(dirname "$cfg")")/turns"
+printf '%s' '{"text":"","calls":[{"name":"escalate","input":{"note":"served after the quota came back"}}]}' > "$turns/$stem-001.tmp"
+mv "$turns/$stem-001.tmp" "$turns/$stem-001.resp.json"
+)SH");
+  std::filesystem::permissions(fake, std::filesystem::perms::owner_all);
+  cfg.mcp_launch_command = fake.string();
+  ::setenv("KK_FAKE_OUT", p.path().string().c_str(), 1);
+  const int old_margin = agents::RunLauncher::quota_margin_s;
+  agents::RunLauncher::quota_margin_s = 1;
+  agents::EngineOptions o;
+  o.tests = &tests;
+  auto e = agents::Engine::create(p.path(), cfg, o);
+  REQUIRE_MESSAGE(e, (e ? "" : e.error().str()));
+  auto t0 = std::chrono::steady_clock::now();
+  auto r = (*e)->task("the ring can be reset");
+  agents::RunLauncher::quota_margin_s = old_margin;
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(std::chrono::steady_clock::now() - t0 >= std::chrono::seconds(8));
+  const auto ticket = test::read(p / ".karkas/tickets/T-0001.ksl");
+  CHECK_MESSAGE(core::contains(ticket, "served after the quota came back"), ticket);
+  CHECK(test::read(p / "starts") == "2\n");
+  CHECK(llm::McpQueue(p / ".karkas/mcp").paused_until() == 0);
+}
+
 TEST_CASE("mcp mode: a session that ends on its client's quota stops the run at once and says so, not after mcp_wait_s (ADR 0083)") {
   test::FixtureCopy p{"wavkit"};
   test::FakeTests tests;
@@ -958,7 +1049,7 @@ TEST_CASE("mcp mode: a session that ends on its client's quota stops the run at 
   auto fake = p / "fake-client.sh";
   test::write(fake, R"SH(#!/bin/sh
 n=$(cat "$KK_FAKE_OUT/starts" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$KK_FAKE_OUT/starts"
-echo 'AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 2h1m39s.","status":"RESOURCE_EXHAUSTED"}' >&2
+echo 'AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 9h1m39s.","status":"RESOURCE_EXHAUSTED"}' >&2
 exit 3
 )SH");
   std::filesystem::permissions(fake, std::filesystem::perms::owner_all);
@@ -977,6 +1068,14 @@ exit 3
   CHECK_MESSAGE(core::contains(ticket, "Individual quota reached"), ticket);
   CHECK_MESSAGE(core::contains(ticket, "Who works where"), ticket);
   CHECK(llm::McpQueue(p / ".karkas/mcp").waiting().empty());  // nothing left for another client to take
+  // Continue before the limit resets starts no session: it says when the quota is back (ADR 0085).
+  t0 = std::chrono::steady_clock::now();
+  r = (*e)->run_ticket("T-0001", true);
+  CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(30));
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(test::read(p / "starts") == "1\n");
+  ticket = test::read(p / ".karkas/tickets/T-0001.ksl");
+  CHECK_MESSAGE(core::contains(ticket, "has no quota until"), ticket);
 }
 #endif
 

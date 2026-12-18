@@ -13,11 +13,13 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <iterator>
 #include <nlohmann/json.hpp>
+#include <regex>
 
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
@@ -39,6 +41,18 @@ namespace {
 
 std::int64_t now_s() {
   return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+// Whose pause it is (McpQueue::pause_until): a custom launcher serves the turns of every client, so its pause is for all.
+std::string pause_of(const std::string& client) { return client == "custom" ? std::string() : client; }
+
+// A time as the user's clock shows it: "14:05", with the day when it is not today.
+std::string clock(std::int64_t ts) {
+  const auto then = core::local_tm(static_cast<std::time_t>(ts));
+  const auto today = core::local_tm(static_cast<std::time_t>(now_s()));
+  const auto time = fmt::format("{:02}:{:02}", then.tm_hour, then.tm_min);
+  if (then.tm_yday == today.tm_yday && then.tm_year == today.tm_year) return time;
+  return fmt::format("{}-{:02}-{:02} {}", then.tm_year + 1900, then.tm_mon + 1, then.tm_mday, time);
 }
 
 // The karkas whose `mcp --only-agent` the sessions talk to: an engine may run inside karkas-gui (docs/adr/0084).
@@ -407,16 +421,24 @@ void RunLauncher::watch() {
       std::lock_guard lk(mu_);
       reap();
       auto now = now_s();
-      auto paused = queue_.paused_until();
-      if (paused != 0 && paused <= now) {
-        queue_.pause_until(0);
-        paused = 0;
-      }
-      const bool held = paused != 0 || (ask_ && queue_.client_allowed_at() < made_at_);
+      const bool held = ask_ && queue_.client_allowed_at() < made_at_;
       for (const auto& t : held ? std::vector<llm::McpTurn>{} : queue_.waiting()) {
         if (t.taken || now - t.ts < kGraceS) continue;
         // A run meant for a client that does not start here is left to it (ADR 0056, 0076), and that is said once.
-        if (client_for(t).empty()) {
+        const auto client = client_for(t);
+        if (const auto until = client.empty() ? 0 : queue_.paused_until(pause_of(client)); until > now) {
+          const std::string back = fmt::format("{} has no quota until {}", client == "custom" ? "The client" : llm::mcp_client_name(client), clock(until));
+          if (until - now > quota_wait_max_s) {
+            queue_.fail(t.id, back + ". Give the agents another AI (karkas-gui: Project -> Who works where) and continue, or continue then");
+          } else if (told_.insert(t.run).second) {
+            spdlog::warn("launch: {}: run {} waits and goes on by itself then (another AI: karkas-gui, Project -> Who works where)", back, t.run);
+          }
+          continue;
+        } else if (until != 0) {
+          queue_.pause_until(0, pause_of(client));
+          told_.erase(t.run);
+        }
+        if (client.empty()) {
           if (told_.insert(t.run).second) {
             spdlog::warn("launch: run {} waits for {}, which Karkas cannot start here (not installed, not connected to this "
                          "project, or without a command line): open it on this project and ask it to serve the karkas agents, or "
@@ -602,12 +624,13 @@ void RunLauncher::reap() {
     auto line = result_line(run, s.log_from);
     if (auto limit = usage_limit(line); !limit.empty()) {
       if (s.launches > 0) --s.launches;  // the try does not count
-      if (queue_.paused_until() == 0) {
+      if (queue_.paused_until(pause_of(s.client)) == 0) {
+        told_.insert(run);  // said here
         spdlog::warn("launch: the claude.ai usage limit is reached (\"{}\"): no session starts for {} s, then one tries "
                      "again; the turns wait",
                      limit, limit_retry_s);
       }
-      queue_.pause_until(now_s() + limit_retry_s);
+      queue_.pause_until(now_s() + limit_retry_s, pause_of(s.client));
     } else if (auto refused = refusal(line); !refused.empty() && !stronger_model(s.model).empty()) {
       auto next = stronger_model(s.model);
       spdlog::warn("launch: {} refused run {} (\"{}\"): it goes on with {}", s.model, run,
@@ -627,11 +650,25 @@ void RunLauncher::reap() {
       // The quota of the client's plan does not come back in a second, nor in the wait of a turn: the run stops at
       // once and says so, instead of a try more and half an hour of waiting for "did not answer" (ADR 0083).
       if (auto quota = exit_code != 0 ? quota_reached(why) : std::string(); !quota.empty()) {
+        // It says when it comes back: until then no session of this client starts, for this run or a later one. Within
+        // quota_wait_max_s the run waits for it, its work stays (docs/adr/0085).
+        const auto in = quota_reset_s(quota);
+        const auto until = now_s() + (in > 0 ? in + quota_margin_s : limit_retry_s);
+        queue_.pause_until(until, pause_of(s.client));
+        if (in > 0 && in <= quota_wait_max_s) {
+          if (s.launches > 0) --s.launches;  // the try does not count
+          record_cost(run, s, line);
+          for (const auto& t : queue_.waiting()) {
+            if (t.run == run && t.taken) queue_.release(t.id);
+          }
+          told_.erase(run);  // watch() says it
+          continue;
+        }
         const std::string name = s.client.empty() || s.client == "custom" ? std::string("the client") : llm::mcp_client_name(s.client);
         const std::string reason = fmt::format(
             "{} reached the limit of its subscription: \"{}\". Give the agents another AI (karkas-gui: Project -> Who works "
-            "where) and continue, or continue when the limit resets",
-            name, quota);
+            "where) and continue, or continue when the limit resets{}",
+            name, quota, in > 0 ? " (" + clock(until) + ")" : std::string());
         spdlog::warn("launch: the {} session of run {} ended on the limit of its subscription (\"{}\"): the run stops",
                      s.client.empty() ? "client" : s.client, run, quota);
         record_cost(run, s, line);
@@ -732,6 +769,26 @@ std::string RunLauncher::quota_reached(std::string_view error_line) {
     return {};
   }
   return short_error(error_line);
+}
+
+std::int64_t RunLauncher::quota_reset_s(std::string_view text) {
+  static const std::regex said(R"((?:resets?|retry|try again)\s+(?:in|after)\s+((?:\d+(?:\.\d+)?\s*[a-z]+[\s,]*)+))", std::regex::icase);
+  static const std::regex part(R"((\d+(?:\.\d+)?)\s*([a-z]+))", std::regex::icase);
+  std::match_results<std::string_view::const_iterator> m;
+  if (!std::regex_search(text.begin(), text.end(), m, said)) return 0;
+  const std::string span = m[1].str();
+  double total = 0;
+  for (auto it = std::sregex_iterator(span.begin(), span.end(), part); it != std::sregex_iterator(); ++it) {
+    const double n = std::strtod((*it)[1].str().c_str(), nullptr);
+    const auto unit = core::to_lower((*it)[2].str());
+    if (unit.starts_with("ms") || unit.starts_with("milli")) total += n / 1000;
+    else if (unit.starts_with("d")) total += n * 86400;
+    else if (unit.starts_with("h")) total += n * 3600;
+    else if (unit.starts_with("m")) total += n * 60;
+    else if (unit.starts_with("s")) total += n;
+    else break;  // the next word of the sentence
+  }
+  return static_cast<std::int64_t>(std::ceil(std::min(total, 60.0 * 86400)));
 }
 
 std::string RunLauncher::network_lost(std::string_view text) {

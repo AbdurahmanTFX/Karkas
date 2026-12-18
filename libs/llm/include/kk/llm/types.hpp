@@ -1,6 +1,7 @@
 #pragma once
 // Provider-neutral request/response types for model calls (9.8). JSON payloads are
 // carried as text so that headers stay light (no nlohmann/json.hpp here).
+#include <chrono>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -69,6 +70,8 @@ struct Response {
   std::vector<ContentBlock> content;
   Usage usage;
   int http_attempts = 1;
+  // Of the wait for this answer: the part no session could serve it, a quota or a usage limit (docs/adr/0085).
+  std::chrono::milliseconds held{0};
 
   [[nodiscard]] std::string text() const;  // all text blocks joined
   [[nodiscard]] std::vector<const ContentBlock*> tool_uses() const;

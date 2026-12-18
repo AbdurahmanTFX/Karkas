@@ -88,6 +88,12 @@ class RunLauncher {
   // 429): Individual quota reached ... Resets in 2h1m39s", "429 Too Many Requests", "rate limit"), from its error
   // line: the client's own short text when it gives one, "" for any other failure (ADR 0083).
   [[nodiscard]] static std::string quota_reached(std::string_view error_line);
+  // In how many seconds that limit resets, as its text says ("Resets in 2h1m39s", "try again in 20s"); 0 = not said.
+  [[nodiscard]] static std::int64_t quota_reset_s(std::string_view text);
+  // A limit that resets within this time is waited for, the run goes on by itself then (quota_margin_s later: the
+  // clocks differ); a later one stops the run, and no session of the client starts before it (docs/adr/0085).
+  static inline int quota_wait_max_s = 6 * 3600;
+  static inline int quota_margin_s = 20;
   // The line of a session's stderr that says its client has no connection ("no such host", "ECONNREFUSED", "network
   // issue"), "" when none does.
   [[nodiscard]] static std::string network_lost(std::string_view text);
@@ -139,7 +145,7 @@ class RunLauncher {
   std::thread thread_;
   mutable std::mutex mu_;
   std::map<std::string, Session> sessions_;  // by run
-  std::set<std::string> told_;  // the runs said to wait for a client that does not start here
+  std::set<std::string> told_;  // the runs said to wait for a client that does not start here, or for its quota
 };
 
 }  // namespace kk::agents

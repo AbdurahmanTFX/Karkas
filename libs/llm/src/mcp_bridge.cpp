@@ -125,19 +125,26 @@ std::optional<std::string> McpQueue::failure(const std::string& id) const {
   return core::read_file(p).value_or("the turn failed");
 }
 
-void McpQueue::pause_until(std::int64_t ts) const {
+void McpQueue::pause_until(std::int64_t ts, const std::string& client) const {
   std::error_code ec;
+  const auto file = dir_ / "paused" / (client.empty() ? std::string("any") : client);
   if (ts <= 0) {
-    fs::remove(dir_ / "paused_until", ec);
+    fs::remove(file, ec);
     return;
   }
-  fs::create_directories(dir_, ec);
-  (void)write_atomic(dir_ / "paused_until", std::to_string(ts));
+  fs::create_directories(file.parent_path(), ec);
+  (void)write_atomic(file, std::to_string(ts));
 }
 
-std::int64_t McpQueue::paused_until() const {
-  auto t = core::read_file(dir_ / "paused_until");
-  return t ? std::atoll(t->c_str()) : 0;
+std::int64_t McpQueue::paused_until(const std::string& client) const {
+  std::int64_t until = 0;
+  std::error_code ec;
+  for (const auto& e : fs::directory_iterator(dir_ / "paused", ec)) {
+    const auto name = e.path().filename().string();
+    if (e.path().extension() == ".tmp" || (!client.empty() && name != client && name != "any")) continue;
+    if (auto t = core::read_file(e.path())) until = std::max(until, static_cast<std::int64_t>(std::atoll(t->c_str())));
+  }
+  return until;
 }
 
 void McpQueue::allow_client() const {
@@ -313,15 +320,19 @@ kk::Result<Response> McpBridgeProvider::send(const Request& req) {
   if (auto r = queue_.put(t, turn_request_json(req, t.id)); !r) return std::unexpected(r.error());
   spdlog::info("mcp: turn {} waits for the MCP client{} ({} {} {})", t.id, t.client.empty() ? "" : " " + t.client, t.role, t.block,
                t.tier);
-  auto t0 = std::chrono::steady_clock::now();
+  const auto asked = std::chrono::steady_clock::now();
+  auto t0 = asked;
   int polls = 0;
   while (true) {
-    // While no session can start (the usage limit), the wait does not count.
-    if (++polls % 16 == 0 && queue_.paused_until() > now_s()) t0 = std::chrono::steady_clock::now();
+    // While no session can start (the usage limit, a quota), the wait does not count.
+    if (++polls % 16 == 0 && queue_.paused_until(t.client) > now_s()) t0 = std::chrono::steady_clock::now();
     if (auto a = queue_.response(t.id)) {
       queue_.remove(t.id);
       auto r = turn_response(*a, t.id, req.model);
-      if (r) r->usage = traffic_usage(t);
+      if (r) {
+        r->usage = traffic_usage(t);
+        r->held = std::chrono::duration_cast<std::chrono::milliseconds>(t0 - asked);
+      }
       return r;
     }
     if (core::cancelled()) {

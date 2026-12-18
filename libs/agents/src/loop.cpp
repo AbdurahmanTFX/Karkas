@@ -182,6 +182,7 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
       (void)journal->step("error", json{{"message", res.error}}.dump(-1, ' ', false, kUtf8Replace));
       break;
     }
+    t0 += resp->held;  // waiting for a quota is no work of the run (docs/adr/0085)
     res.tokens += tokens_of(resp->usage);
     json content = json::array();
     for (const auto& b : resp->content) {
