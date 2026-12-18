@@ -158,7 +158,7 @@ karkas design          # the architect drafts the top level, then stops for you
 karkas gui             # look at it, edit the cards
 karkas approve L0
 karkas expand --all    # groups and interfaces, then stops again
-karkas approve api     # freeze, generate CMake, skeletons and mocks
+karkas approve api     # freeze, generate CMake, skeletons and mocks (C/C++ only)
 karkas implement all   # testers and workers write the code
 karkas test
 ```

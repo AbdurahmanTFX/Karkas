@@ -1340,3 +1340,17 @@
   three starts; one agent without Karkas needed two prompts and $0.78 for the same.
 - Found by measuring: a turn over 50,000 characters reaches Claude Code's model as a 2 KB preview (`McpTurns` now cuts the
   middle), and a test that prints megabytes took the parser of the results minutes.
+
+## ADR 0086 — blocks without api/, pages that load what exists, errors that end no run (2026-12-18)
+
+- The first web site made by Karkas's agents (29 min, 77 sessions, $3.69) opened without its style and its pictures, and the
+  human had to say so twice. The ADR lists the seven causes.
+- `report` has `left`: what other blocks still need keeps the ticket open and is sent to them; an approved card change
+  frees its blocks for one more send.
+- Outside C/C++ (`core::flat_blocks`) a block keeps its files in its folder: cards, `approve L0` (skeletons), `implement all`; no api/
+  to write or freeze, prompts `worker_files` and `composer_files`, the stylesheet last. Briefs, removal, merge, `karkas run` follow.
+- New drift rule D11 (a page loads a missing file, or a module as a classic script); `core/page.hpp` reads the tags of a page.
+- Errors of the cards: the architect may not report over them, `karkas design "<text>"` changes a design that exists and keeps
+  the idea, a ticket has them corrected first while L0 is not approved or with Auto.
+- Mode mcp: roles without a model entry run on the connected client, a lost network of a Claude session is tried again, its
+  limit is waited for by the clock it names.

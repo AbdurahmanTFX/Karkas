@@ -159,7 +159,7 @@ karkas design                      # архитектор: верхний уро
 karkas view / karkas gui           # посмотреть, поправить карточки
 karkas approve L0
 karkas expand --all                # раскрытие групп и api/ листьев → ОСТАНОВКА
-karkas approve api                 # заморозка + gen cmake/skel/mocks/probe
+karkas approve api                 # заморозка + gen cmake/skel/mocks/probe (только C/C++)
 karkas implement all               # тестировщики, исполнители, корень сборки
 karkas test
 ```

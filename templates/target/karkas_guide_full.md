@@ -35,10 +35,15 @@ not read or grep the whole code base.
 2. Write the cards as one change: kk_propose_change with "+ @block <id>" records. It is checked
    before it is stored. Then STOP: the user reviews and approves it (GUI tab Changes, or
    `karkas approve C-NNNN`). Approve yourself only when the user told you to.
-3. Contracts: `inv` lines (one checkable guarantee each) and public interfaces of the leaves —
-   `api/` headers in C/C++, or exported symbols of `blocks/<id>/` files in Python/JS/TS/Go/Rust/etc.
-   The user freezes them: `karkas approve api` (for C++ this also generates CMake, skeletons, mocks
-   and the probe; for other languages `karkas gen skel` creates starter files).
+3. Contracts: `inv` lines (one checkable guarantee each) and the public interfaces of the leaves.
+   - C/C++: `api/` headers. The user freezes them with `karkas approve api`, which also generates
+     CMake, skeletons, mocks and the probe.
+   - Every other language: the `fn` lines of the cards are the contract; there is nothing to write in
+     api/ and nothing to freeze. After `karkas approve L0` (it writes the starter files; also
+     `karkas gen skel`) the blocks are implemented: `karkas implement all`, or by hand, the blocks
+     others use first, then the entry block, the stylesheet of a page last.
+   - A web page without a build step opens from its file: classic scripts (one global per block), no
+     `type="module"`. Drift D11 names what a page loads and nobody wrote.
 4. Tests before code: contract tests of a leaf, one test case per `inv` (doctest in `tests/contract/`
    for C++; the project's `[test] command` suite such as `pytest`, `node --test`, `cargo test`,
    `go test` for other languages); they fail first.
@@ -176,6 +181,7 @@ the trail (kk_ticket_append). Fix inside one leaf; a contract change goes throug
 karkas view [block] | check | test [block] | change list|show <id> | approve L0|api|C-NNNN
 karkas gen cmake|skel|mocks|guide|agents | import | gui
 (karkas design / expand / implement / task / debug run Karkas's own agents; they need an
-API key. Without one you do the same work by hand, following this guide.)
+API key or mode mcp. Without them you do the same work by hand, following this guide.
+`karkas design "<what to change>"` on a project with cards changes or corrects them and keeps the idea.)
 
 Answer the user in the language they write in.
