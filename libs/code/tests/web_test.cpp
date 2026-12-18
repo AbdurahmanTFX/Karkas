@@ -147,3 +147,17 @@ TEST_CASE("drift D04: a classic script is asked only whether the name of a card'
   CHECK(d[0].block == "content");
   CHECK_MESSAGE(core::contains(d[0].message, "texts() -> Texts"), d[0].message);
 }
+
+TEST_CASE("web: a block or a parameter named like a word of the language gives a skeleton that can be read (ADR 0086)") {
+  CHECK(code::script_global("export") == "export_block");
+  CHECK(code::script_global("default") == "default_block");
+  Web w;
+  w.card("export", "kind leaf\nthread any\nfn save(class, items) -> void\n");
+  REQUIRE(code::write_skel(w.schema(), "export"));
+  at(w.file("blocks/export/export.js"), "var export_block = {");
+  at(w.file("blocks/export/export.js"), "save: function (class_, items) {");
+  Web p("python");
+  p.card("robot", "kind leaf\nthread any\nfn walk(from, to) -> void\n");
+  REQUIRE(code::write_skel(p.schema(), "robot"));
+  at(p.file("blocks/robot/robot.py"), "def walk(from_, to):");
+}

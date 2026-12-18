@@ -57,7 +57,7 @@ TEST_CASE("page: the files in the folder of a block outside C/C++ (ADR 0086)") {
   test::write(d / "project.ksl", "@project site\nlang html css javascript\n");
   test::write(d / "blocks/ui/block.ksl", "@block ui\npurpose the page\nkind group\n");
   test::write(d / "blocks/ui/menu/block.ksl", "@block ui.menu\npurpose the menu\nkind leaf\nthread ui\nfn show() -> void\n");
-  for (const char* f : {"menu.js", "img/pig.svg", "AGENTS.md", "CLAUDE.md", ".cache", "tests/unit/menu.test.js", "mocks/menu.js", "node_modules/x/x.js"}) {
+  for (const char* f : {"menu.js", "img/pig.svg", "AGENTS.md", "CLAUDE.md", "pins.ksl", ".cache", "tests/unit/menu.test.js", "mocks/menu.js", "node_modules/x/x.js"}) {
     test::write(d / (std::string("blocks/ui/menu/") + f), "x\n");
   }
   auto s = core::load_schema(d.path());

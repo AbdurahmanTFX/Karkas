@@ -562,13 +562,28 @@ kk::Result<GenResult> write_probe(const core::Schema& s) {
 
 // --- skeletons --------------------------------------------------------------------------------
 
+namespace {
+
+// Words JavaScript or Python keep for themselves: "export" and "class" are good names in a card and none in the code.
+bool is_reserved(std::string_view name) {
+  static const std::set<std::string, std::less<>> kWords = {
+      "and", "arguments", "as", "assert", "async", "await", "break", "case", "catch", "class", "const", "continue", "debugger", "def", "default", "del",
+      "delete", "do", "elif", "else", "enum", "eval", "except", "export", "extends", "false", "finally", "for", "from", "function", "global", "if",
+      "implements", "import", "in", "instanceof", "interface", "is", "lambda", "let", "new", "nonlocal", "not", "null", "or", "package", "pass",
+      "private", "protected", "public", "raise", "return", "static", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void",
+      "while", "with", "yield"};
+  return kWords.contains(name);
+}
+
+}  // namespace
+
 std::string script_global(std::string_view block) {
   // Names `var x = {}` cannot set in a window: read-only, or turned into a string.
   static const std::set<std::string, std::less<>> kTaken = {"window", "document", "location", "top", "history", "navigator", "closed", "frames", "name",
                                                             "status", "self", "parent", "length", "origin", "screen", "event", "crypto", "caches",
                                                             "localStorage", "sessionStorage", "module", "exports", "require"};
   auto name = core::target_name(block);
-  return kTaken.contains(name) ? name + "_block" : name;
+  return kTaken.contains(name) || is_reserved(name) ? name + "_block" : name;
 }
 
 namespace {
@@ -595,6 +610,7 @@ std::vector<ParamName> param_names(const core::Block& b, const core::Port& fn) {
     }
     const auto same = std::count_if(out.begin(), out.end(), [&](const ParamName& o) { return o.name == n.name || o.name.starts_with(n.name + "_"); });
     if (same > 0) n.name += "_" + std::to_string(same + 1);
+    if (is_reserved(n.name)) n.name += "_";
     out.push_back(std::move(n));
   }
   return out;

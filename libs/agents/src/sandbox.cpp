@@ -34,10 +34,11 @@ namespace {
 bool is_header(const fs::path& p) { return core::is_contract_file(p); }
 // A file that only declares (a C/C++ header, .pyi, .d.ts): read-only when the run may not touch the api.
 bool declares_only(const fs::path& p) { return core::is_interface_file(p); }
-// What a worker never writes in the folder of its block: the card, the guide Karkas writes, the tester's folders.
+// What a worker never writes in the folder of its block: the card, the pins of its people, the guide Karkas writes, the
+// tester's folders.
 std::vector<fs::path> not_the_workers(const fs::path& dir, const core::Dirs& dirs) {
   std::vector<fs::path> out;
-  for (const auto& p : {fs::path("block.ksl"), fs::path("AGENTS.md"), fs::path("CLAUDE.md"), fs::path(dirs.tests) / "contract", fs::path(dirs.mocks)}) {
+  for (const auto& p : {fs::path("block.ksl"), fs::path("pins.ksl"), fs::path("AGENTS.md"), fs::path("CLAUDE.md"), fs::path(dirs.tests) / "contract", fs::path(dirs.mocks)}) {
     out.push_back(core::normalize(dir / p));
   }
   return out;
@@ -362,7 +363,7 @@ kk::Result<fs::path> Sandbox::resolve(std::string_view path, bool write) const {
     auto api = core::normalize(own_ / api_dir_);
     bool api_ok = role_ == Role::Worker && api_access_ != ApiAccess::None && core::is_within(api, abs);
     if (std::any_of(deny_write_.begin(), deny_write_.end(), [&](const fs::path& d) { return core::is_within(d, abs); })) {
-      return kk::fail("sandbox", fmt::format("'{}': the card, {}/contract/ and {}/ are not yours to write: a change of the card is "
+      return kk::fail("sandbox", fmt::format("'{}': the card, the pins, {}/contract/ and {}/ are not yours to write: a change of the card is "
                                              "status=needs_contract_change with a proposal, a wrong contract test status=needs_tester",
                                              path, "tests", "mocks"));
     }

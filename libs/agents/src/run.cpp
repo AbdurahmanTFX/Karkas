@@ -77,13 +77,14 @@ RunTarget run_target(const core::Schema& schema, const core::Config& cfg, const 
     why_not = fmt::format("the entry block {} is imported code built by the project itself", entry->id);
   } else if (core::is_page_project(schema.project)) {  // a browser shows it, no program of the project runs
     std::string page = entry->dir + "/index.html";
-    for (const auto& f : core::flat_block_files(schema, *entry)) {
-      if (core::is_html_file(f)) {
+    std::error_code ec;
+    if (!fs::exists(root / page, ec)) {  // another name: the first page of the folder
+      for (const auto& f : core::flat_block_files(schema, *entry)) {
+        if (!core::is_html_file(f)) continue;
         page = core::rel_str(root, f);
         break;
       }
     }
-    std::error_code ec;
     why_not = fs::exists(root / page, ec) ? fmt::format("the project is a page: open {} in a browser", page)
                                           : fmt::format("the project is a page and the entry block {} has none yet (karkas implement writes it)", entry->id);
   } else if (core::flat_blocks(schema.project)) {

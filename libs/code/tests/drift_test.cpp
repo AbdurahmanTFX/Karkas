@@ -344,3 +344,14 @@ TEST_CASE("drift D11: a script with export that the page loads as a classic one 
   p.html("<script src=\"../gallery/gallery.js\"></script>\n");
   CHECK(p.d11().empty());  // a word in a comment, a string, and the import() call are fine in a classic script
 }
+
+TEST_CASE("drift D11: only a project that is a page is asked for what its pages load, elsewhere it is a hint (ADR 0086)") {
+  for (const char* lang : {"cpp", "python html", "typescript html"}) {  // a server or a build puts the files where the page asks for them
+    Page p;
+    test::write(p.d / "project.ksl", std::string("@project site\nlang    ") + lang + "\n");
+    std::filesystem::remove(p.d / "blocks/theme/theme.css");
+    auto d = p.d11();
+    REQUIRE_MESSAGE(d.size() == 1, lang);
+    CHECK_MESSAGE(d[0].severity == 'W', lang);
+  }
+}

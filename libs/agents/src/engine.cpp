@@ -1896,7 +1896,7 @@ struct Engine::Impl {
     if (run.build_ok && !run.ok && run.blocks.empty() && news.empty()) v.before.push_back("the project's tests fail, as before the ticket");
     std::lock_guard lk(mu);
     for (const auto& d : idx->snapshot().drift) {
-      if (d.code == "D11") {  // what a page loads in vain: new = this ticket's, wherever the page is (docs/adr/0086)
+      if (d.code == "D11" && d.severity == "E") {  // what a page loads in vain: new = this ticket's, wherever the page is (docs/adr/0086)
         const bool fresh = !before.pages.contains(d.block + ": " + d.message);
         if (fresh || (scope.empty() && (build_ticket || changed.contains(d.block)))) {
           v.open.push_back(fmt::format("{}: {} ({}:{})", d.block, d.message, d.file, d.line));
@@ -1918,7 +1918,7 @@ struct Engine::Impl {
     std::lock_guard lk(mu);
     std::set<std::string> out;
     for (const auto& d : idx->snapshot().drift) {
-      if (d.code == "D11") out.insert(d.block + ": " + d.message);
+      if (d.code == "D11" && d.severity == "E") out.insert(d.block + ": " + d.message);
     }
     return out;
   }
@@ -3057,6 +3057,8 @@ kk::Result<std::string> Engine::implement_flat(const std::string& target) {
   blocks = dependency_order(*s, std::move(blocks));
   m.say(fmt::format("implement: {} block(s) to write", blocks.size() + entries.size() + styles.size()));
   std::mutex out_mu;
+  // What a written block still needs of others (`left`): the block reads it when its turn comes, the rest is a ticket.
+  std::map<std::string, std::vector<std::string>> asked;
   auto wave = [&](const std::vector<std::string>& items, const std::string& task, const std::string& role) {
     std::counting_semaphore<64> sem(std::clamp(cfg_.max_parallel_agents, 1, 64));
     std::vector<std::future<void>> futs;
@@ -3065,10 +3067,22 @@ kk::Result<std::string> Engine::implement_flat(const std::string& target) {
         sem.acquire();
         std::string line = fmt::format("{}: skipped (stopped by the user)\n", id);
         if (!core::cancel_requested()) {
-          auto r = m.run_worker(id, "", task, "", role, role == "composer" ? m.tier_for("composer", "medium", id) : std::string());
+          std::vector<std::string> mine;
+          {
+            std::lock_guard lk(out_mu);
+            mine = std::exchange(asked[id], {});
+          }
+          auto r = m.run_worker(id, "", mine.empty() ? task : task + "\nOther blocks need this from yours:\n- " + core::join(mine, "\n- "), "", role,
+                                role == "composer" ? m.tier_for("composer", "medium", id) : std::string());
           line = fmt::format("{} {}: {} tier={} attempts={} ${:.4f}\n", role, id, r.status, r.tier, r.attempts, r.cost);
-          for (const auto& [b, what] : r.left) line += fmt::format("  {} still needs: {}\n", b, what);
-          if (r.status != "done" && r.status != "fixed" && !r.cause.empty()) line += "  " + shorten(r.cause, 300) + "\n";
+          const bool done = r.status == "done" || r.status == "fixed";
+          if (!done && !r.cause.empty()) line += "  " + shorten(r.cause, 300) + "\n";
+          std::lock_guard lk(out_mu);
+          if (!done) asked[id].insert(asked[id].end(), mine.begin(), mine.end());
+          for (const auto& [b, what] : r.left) {
+            line += fmt::format("  {} still needs: {}\n", b, what);
+            if (done && b != id) asked[b].push_back(fmt::format("{} (asked by {})", shorten(what, 300), id));
+          }
         }
         sem.release();
         std::lock_guard lk(out_mu);
@@ -3113,6 +3127,14 @@ kk::Result<std::string> Engine::implement_flat(const std::string& target) {
     // Only words for the build (build_ask): one agent over all blocks, and the ticket closes when the project is whole.
     auto t = this->task("Fix the errors of the project until it builds and its tests pass");
     out += t ? *t : "the repair did not start: " + t.error().message + "\n";
+  }
+  std::string open;
+  for (const auto& [b, whats] : asked) {
+    for (const auto& w : whats) open += fmt::format("\n- {}: {}", b, w);
+  }
+  if (!open.empty() && scope.empty() && !core::cancel_requested()) {
+    auto t = this->task("All blocks are written, and some still need something of others. Do what is not in place yet:" + open);
+    out += t ? *t : "the ticket for the rest did not start: " + t.error().message + "\n";
   }
   out += m.idx->status().value_or("");
   return out;

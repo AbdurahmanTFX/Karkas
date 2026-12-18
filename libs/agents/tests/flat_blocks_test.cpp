@@ -205,3 +205,46 @@ TEST_CASE("flat: `karkas run` of a page names the page to open") {
   auto t = agents::run_target(*s, g.cfg);
   CHECK_MESSAGE(core::contains(t.error, "open blocks/app/index.html in a browser"), t.error);
 }
+
+TEST_CASE("flat: the pins of a block are its people's, no agent writes them (ADR 0086)") {
+  Site g;
+  auto s = core::load_schema(g.d.path());
+  REQUIRE(s);
+  agents::Sandbox worker(*s, "gallery", agents::Role::Worker);
+  CHECK(worker.resolve_write("gallery.js"));
+  CHECK_FALSE(worker.resolve_write("pins.ksl"));
+  auto wide = agents::Sandbox::project_wide(*s, {}, {}, {}, false);
+  CHECK(wide.resolve_write("blocks/gallery/gallery.js"));
+  CHECK_FALSE(wide.resolve_write("blocks/gallery/pins.ksl"));
+}
+
+TEST_CASE("flat: `karkas run` names index.html, not the first page of the folder (ADR 0086)") {
+  Site g;
+  test::write(g.d / "blocks/app/about.html", "<p>about</p>\n");
+  auto s = core::load_schema(g.d.path());
+  REQUIRE(s);
+  CHECK_MESSAGE(core::contains(agents::run_target(*s, g.cfg).error, "open blocks/app/index.html in a browser"), agents::run_target(*s, g.cfg).error);
+}
+
+TEST_CASE("flat: implement hands on what a block needs of others, what stays open becomes a ticket (ADR 0086)") {
+  Design g;
+  g.tests.check_fn = states({whole()});
+  g.writes("content.js", "var content = { texts: function () { return ['a']; } };\n");
+  g.model.tool("write_file", {{"path", "gallery.js"}, {"content", "var gallery = { render: function (root) { root.x = content.texts(); } };\n"}});
+  auto done = report("done", "the pictures");
+  done["left"] = json::array({{{"block", "app"}, {"what", "give render the main element"}}, {{"block", "content"}, {"what", "texts needs a second pig"}}});
+  g.model.tool("report", done);
+  g.writes("app.js", "gallery.render(document.body, content.texts());\n");
+  g.writes("theme.css", "body { margin: 0 }\n");
+  g.model.tool("dispatch", dispatch("content"));
+  g.writes("content.js", "var content = { texts: function () { return ['a', 'b']; } };\n");
+  g.model.tool("close", {{"verdict", "done"}, {"note", "two pigs"}});
+  auto r = g.start().implement("all");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  REQUIRE_MESSAGE(g.model.calls.size() == 12, *r);
+  CHECK_MESSAGE(core::contains(g.sent(4), "give render the main element (asked by gallery)"), g.sent(4));  // app comes later and reads it
+  CHECK_MESSAGE(core::contains(g.sent(8), "content: texts needs a second pig (asked by gallery)"), g.sent(8));
+  CHECK_FALSE_MESSAGE(core::contains(g.sent(8), "give render the main element"), g.sent(8));
+  CHECK_MESSAGE(core::contains(g.ticket(), "status  closed"), g.ticket());
+  CHECK(core::contains(read(g.d / "blocks/content/content.js"), "'b'"));
+}

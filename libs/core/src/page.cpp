@@ -141,7 +141,7 @@ std::vector<std::filesystem::path> flat_block_files(const Schema& schema, const 
       }
       continue;
     }
-    if (it->is_regular_file(fec) && !name.starts_with(".") && name != "block.ksl" && name != "AGENTS.md" && name != "CLAUDE.md") out.push_back(it->path());
+    if (it->is_regular_file(fec) && !name.starts_with(".") && !name.ends_with(".ksl") && name != "AGENTS.md" && name != "CLAUDE.md") out.push_back(it->path());
   }
   std::sort(out.begin(), out.end());
   return out;

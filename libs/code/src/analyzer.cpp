@@ -809,7 +809,8 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
   }
 
   // D11: a page that loads a file nobody wrote, or a module as a classic script (docs/adr/0086): the browser shows an
-  // unstyled or dead page and no test sees it.
+  // unstyled or dead page and no test sees it. Elsewhere a server or a build decides where the files of a page are: a hint.
+  const char page_severity = core::is_page_project(schema.project) ? 'E' : 'W';
   for (const auto& f : facts.files) {
     if (!core::is_html_file(f.path) || f.block.empty()) continue;
     for (const auto& r : core::page_refs(core::read_file(schema.root / f.path).value_or(""))) {
@@ -817,13 +818,13 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
       if (to.empty()) continue;
       std::error_code ec;
       if (!fs::exists(schema.root / to, ec)) {
-        issue("D11", 'E', f.block, fmt::format("the page loads {}, which does not exist", r.target), f.path, r.line);
+        issue("D11", page_severity, f.block, fmt::format("the page loads {}, which does not exist", r.target), f.path, r.line);
         continue;
       }
       const auto* lang = core::language_of(to);
       if (r.tag != "script" || r.module || lang == nullptr || lang->id != "javascript") continue;
       if (is_module(mask_code(*lang, core::read_file(schema.root / to).value_or(""), true))) {
-        issue("D11", 'E', f.block,
+        issue("D11", page_severity, f.block,
               fmt::format("the page loads {} as a classic script, but the file has import or export: the browser runs none of it; take them "
                           "out, or load it with type=\"module\" (a page opened from a file cannot load modules)", r.target),
               f.path, r.line);

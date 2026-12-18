@@ -607,3 +607,19 @@ TEST_CASE("finish: a file the page of a changed block loads and nobody wrote kee
   CHECK_MESSAGE(core::contains(a.sent(3), "app: the page loads ../theme/theme.css, which does not exist"), a.sent(3));
   CHECK_MESSAGE(core::contains(a.ticket(), "status  closed"), a.ticket());
 }
+
+TEST_CASE("finish: a group in what is left is refused with the blocks that have code in it (ADR 0086)") {
+  Site g;
+  g.card("ui", "kind group\n");
+  g.card("ui.menu", "kind leaf\nthread ui\nfn show() -> void\n");
+  g.tests.check_fn = states({whole()});
+  g.model.tool("write_file", {{"path", "gallery.js"}, {"content", "var gallery = { render: function (root) { root.x = 1; } };\n"}});
+  auto left = report("fixed", "the pictures");
+  left["left"] = json::array({{{"block", "ui"}, {"what", "a menu entry"}}});
+  g.model.tool("report", left);
+  g.model.tool("report", report("fixed", "the pictures"));
+  auto r = g.start().debug("the pictures are missing", {}, "human", "gallery");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  REQUIRE_MESSAGE(g.model.calls.size() == 3, g.ticket());
+  CHECK_MESSAGE(core::contains(g.sent(2), "left: ui is a group; name a block inside it: ui.menu"), g.sent(2));
+}

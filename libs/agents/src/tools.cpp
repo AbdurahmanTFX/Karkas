@@ -824,7 +824,13 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
       for (const auto& l : in["left"]) {
         const auto b = l.is_object() ? sget(l, "block") : std::string();
         if (b.empty() || sget(l, "what").empty()) return err("each entry of left is {block, what}");
-        if (!schema || schema->find(b) != nullptr) continue;
+        const auto* known = schema ? schema->find(b) : nullptr;
+        if (known != nullptr && known->kind == core::BlockKind::Group) {  // nobody writes a group: the ask would never be answered
+          std::vector<std::string> leaves;
+          for (const auto* x : schema->leaves_under(b)) leaves.push_back(x->id);
+          return err(fmt::format("left: {} is a group; name a block inside it: {}", b, core::join(leaves, ", ")));
+        }
+        if (!schema || known != nullptr) continue;
         std::vector<std::string> ids;
         for (const auto& x : schema->blocks) ids.push_back(x.id);
         if (ids.size() > 60) ids.resize(60);

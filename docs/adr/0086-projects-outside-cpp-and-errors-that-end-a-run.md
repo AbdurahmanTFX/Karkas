@@ -23,19 +23,21 @@ double click it showed black text on white and an empty gallery; the human had t
 
 ## Decision
 
-1. **`left`: what other blocks still need** (`report`: `{block, what}`, the blocks are checked). The ticket stays open for it: the
+1. **`left`: what other blocks still need** (`report`: `{block, what}`, the blocks are checked, a group is refused). The ticket stays open for it: the
    orchestrator sees the list, the worker of the named block reads what is asked of it, and a block that was done may
    be sent again for it, at most twice in a run. What lies outside the scope of the ticket is said to the human. A changed block that uses
    one whose code is only the generated skeleton counts as asking for it.
 2. **A project is flat outside C/C++** (`core::flat_blocks`): the files of a block lie right in `blocks/<id>/`, and the `fn` lines of
    its card are the contract. No api/ to write or to freeze, own prompts (`worker_files`, `composer_files`); a worker writes the whole
-   folder of its block but the card, `tests/contract/` and `mocks/`, and reads a neighbour's file as `<block>:<file>`. The way is:
+   folder of its block but the card, the pins, `tests/contract/` and `mocks/`, and reads a neighbour's file as `<block>:<file>`. The way is:
    `karkas design`, `approve L0` (writes the skeletons), `expand --all` only for groups without children, `implement all`. `implement`
    follows the links, independent blocks at the same time, then the entry block, then the stylesheet, whose agent sees the pages and
-   scripts it styles. What is left broken becomes one repair ticket. Briefs, removal, merge and `karkas run` know the layout.
+   scripts it styles. A block reads what those before it need of it (`left`); what is left broken becomes one repair ticket, what
+   is still asked of a written block another ticket. Briefs, removal, merge and `karkas run` know the layout.
 3. **A page project** (`core::is_page_project`: `html` and no language but JavaScript) opens from its file: the skeletons are classic
    scripts with one global per block, a stylesheet, and a page that loads them. **D11 (error)**: a page loads a file that does not exist,
-   or a script with `import`/`export` as a classic one. A ticket answers for the D11 it brings, or that belongs to a block it changed.
+   or a script with `import`/`export` as a classic one. In other projects (a server, a build step) it is a warning and holds no ticket: the
+   program cannot know where their files are served. A ticket answers for the D11 it brings, or that belongs to a block it changed.
 4. **An error of the cards is corrected where it appears.**
    - The architect's `report` is refused while the schema has errors it can correct: those in its scope and those it brought. At most three
      times; then the human reads them in the result. A group without children is none, its turn comes with `expand`.

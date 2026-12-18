@@ -54,7 +54,7 @@ kk::Result<GenResult> write_probe(const core::Schema& schema);
 // entry block that loads them (docs/adr/0086).
 kk::Result<GenResult> write_skel(const core::Schema& schema, std::string_view block);
 // The global a classic script of a block defines: its id ("ui.gallery" -> ui_gallery), with "_block" after a name the
-// browser keeps for itself (history, name, top).
+// browser or the language keeps for itself (history, name, export).
 std::string script_global(std::string_view block);
 
 // Text of a template from templates/target (embedded), with {{vars}} applied.

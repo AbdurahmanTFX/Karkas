@@ -33,7 +33,7 @@ std::string page_ref_file(std::string_view page, std::string_view target);
 // every page and script it styles and works after them; otherwise it invents the names of their classes.
 bool is_style_block(const Project& project, const Block& b, const std::filesystem::path& root);
 
-// The files in the folder of a block outside C/C++ (core::flat_blocks), absolute and sorted: no card, no agent files, no
+// The files in the folder of a block outside C/C++ (core::flat_blocks), absolute and sorted: no card, no pins, no agent files, no
 // mocks, nothing hidden, no build trees and nothing of a child block; its tests only when asked.
 std::vector<std::filesystem::path> flat_block_files(const Schema& schema, const Block& b, bool with_tests = false);
 
