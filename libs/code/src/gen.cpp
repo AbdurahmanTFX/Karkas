@@ -186,7 +186,10 @@ std::string gen_cmake(const core::Schema& s) {
     out += fmt::format("kk_probes({}_tests)\n", t);
     for (const char* kind : {"contract", "unit"}) {
       if (!src.doctest_kinds.contains(kind)) continue;
-      out += fmt::format("add_test(NAME {}/{} COMMAND {}_tests \"-sf=*/{}/{}/*\")\n", b.id, kind, t, dirs.tests, kind);
+      // "?" for the slashes: with ccache on Windows __FILE__ is "..\\blocks\\x\\tests\\unit\\a.cpp", and a filter that matches no
+      // file runs no case and passes (docs/adr/0084).
+      out += fmt::format("add_test(NAME {}/{} COMMAND {}_tests \"-sf=*?{}?{}?*\")\n", b.id, kind, t,
+                         core::replace_all(dirs.tests, "/", "?"), kind);
       out += fmt::format("set_tests_properties({}/{} PROPERTIES LABELS \"{}\")\n", b.id, kind, labels(s, b.id));
     }
     out += "endif()\n";

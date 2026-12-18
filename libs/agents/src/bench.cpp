@@ -510,7 +510,12 @@ kk::Result<std::vector<BenchResult>> bench_run(const BenchOptions& o, const core
       r.notes.push_back("no [bench] hidden_tests configured");
     } else {
       runner::RunOptions ro;
-      ro.argv = {"python3", "-I", (fs::path(cfg.bench_hidden_tests) / "run.py").string(), "--wavkit", (dir / "build" / "wavkit").string(),
+#ifdef _WIN32
+      const char* const program = "wavkit.exe";  // the tests look for the file itself (docs/adr/0084)
+#else
+      const char* const program = "wavkit";
+#endif
+      ro.argv = {"python3", "-I", (fs::path(cfg.bench_hidden_tests) / "run.py").string(), "--wavkit", (dir / "build" / program).string(),
                  "--scenario", o.scenario};
       ro.cwd = dir;
       ro.timeout = std::chrono::minutes(20);

@@ -64,6 +64,17 @@ namespace {
 
 std::string find_program(const std::string& name) { return core::find_in_path(name); }
 
+// A line of a tool's output with the paths under `root` made relative to it. Compilers and CMake write C:/p/a.cpp on
+// Windows too, other programs C:\p\a.cpp (docs/adr/0084).
+std::string without_root(std::string line, const fs::path& root) {
+  if (root.empty()) return line;
+  line = core::replace_all(std::move(line), root.generic_string() + "/", "");
+#ifdef _WIN32
+  line = core::replace_all(std::move(line), fs::path(root).make_preferred().string() + "\\", "");
+#endif
+  return line;
+}
+
 }  // namespace
 
 kk::Result<RunResult> run(const RunOptions& opts) {
@@ -122,7 +133,6 @@ kk::Result<RunResult> run(const RunOptions& opts) {
 }
 
 std::string compress_build_log(std::string_view log, const fs::path& root, std::size_t max_lines) {
-  std::string prefix = root.empty() ? "" : root.string() + "/";
   std::vector<std::string> out;
   std::set<std::string> seen;
   std::size_t extra = 0;
@@ -141,7 +151,8 @@ std::string compress_build_log(std::string_view log, const fs::path& root, std::
     auto l = core::to_lower(line);
     bool is_err = core::contains(l, "error:") || core::contains(l, "undefined reference") || core::contains(l, "ld returned") ||
                   core::contains(l, "fatal error") || core::contains(l, "cmake error") ||
-                  core::contains(l, "no such file or directory") || core::contains(l, "killed after");
+                  core::contains(l, "no such file or directory") || core::contains(l, "killed after") ||
+                  core::contains(l, "cannot open output file");  // Windows: the program still runs (docs/adr/0084)
     if (!is_err) continue;
     // CMake puts the message on the indented lines under "CMake Error at <file>:<line> (<command>):";
     // without them the error says where, not what.
@@ -153,7 +164,7 @@ std::string compress_build_log(std::string_view log, const fs::path& root, std::
         i = k;
       }
     }
-    if (!prefix.empty()) line = core::replace_all(line, prefix, "");
+    line = without_root(std::move(line), root);
     line = std::string(core::trim(line));
     if (line.size() > 300) line = line.substr(0, 300) + "...";
     if (!seen.insert(line).second) continue;
@@ -168,14 +179,13 @@ std::string compress_build_log(std::string_view log, const fs::path& root, std::
 }
 
 std::string compress_build_warnings(std::string_view log, const fs::path& root, std::size_t max_lines) {
-  std::string prefix = root.empty() ? "" : root.string() + "/";
   std::vector<std::string> out;
   std::set<std::string> seen;
   std::size_t extra = 0;
   for (const auto& raw : core::split(log, '\n')) {
     auto line = std::string(core::trim(raw));
     if (!core::contains(core::to_lower(line), ": warning:")) continue;
-    if (!prefix.empty()) line = core::replace_all(line, prefix, "");
+    line = without_root(std::move(line), root);
     if (line.size() > 300) line = line.substr(0, 300) + "...";
     if (!seen.insert(line).second) continue;
     if (out.size() < max_lines) {
@@ -188,9 +198,33 @@ std::string compress_build_warnings(std::string_view log, const fs::path& root, 
   return core::join(out, "\n");
 }
 
+std::string cmd_exe_command(std::string command) {
+  bool start = true;     // the next word names a program
+  bool program = false;  // in that word
+  bool quoted = false;   // cmd.exe takes a quoted path with either slash
+  for (char& c : command) {
+    if (c == '"') {
+      quoted = !quoted;
+      start = false;
+    } else if (quoted) {
+      continue;
+    } else if (c == '&' || c == '|' || c == '(') {
+      start = true;
+      program = false;
+    } else if (c == ' ' || c == '\t') {
+      program = false;
+    } else {
+      if (start) program = c != '/';
+      start = false;
+      if (program && c == '/') c = '\\';
+    }
+  }
+  return command;
+}
+
 std::vector<std::string> shell_argv(const std::string& command) {
 #ifdef _WIN32
-  return {"cmd.exe", "/d", "/s", "/c", command};
+  return {"cmd.exe", "/d", "/s", "/c", cmd_exe_command(command)};
 #else
   return {"sh", "-c", command};
 #endif
@@ -281,7 +315,6 @@ std::vector<BlockTests> parse_ctest_output(std::string_view out, const fs::path&
     }
   }
   std::map<std::string, BlockTests> blocks;
-  std::string prefix = root.empty() ? "" : root.string() + "/";
   for (const auto& [n, name] : names) {
     auto slash = name.rfind('/');
     std::string block = slash == std::string::npos ? name : name.substr(0, slash);
@@ -304,8 +337,8 @@ std::vector<BlockTests> parse_ctest_output(std::string_view out, const fs::path&
       } else if (l.starts_with("TEST CASE:")) {
         current_case = std::string(core::trim(std::string_view(l).substr(10)));
       } else if (core::contains(l, ": ERROR: ") || core::contains(l, ": FATAL ERROR: ")) {
-        auto loc = l.substr(0, l.find(": ERROR"));
-        if (!prefix.empty()) loc = core::replace_all(loc, prefix, "");
+        auto loc = l.substr(0, std::min(l.find(": ERROR: "), l.find(": FATAL ERROR: ")));
+        loc = without_root(std::move(loc), root);
         std::string entry = fmt::format("{}: {} ({})", kind, current_case.empty() ? "?" : current_case, loc);
         if (std::find(bt.failures.begin(), bt.failures.end(), entry) == bt.failures.end()) bt.failures.push_back(entry);
       }

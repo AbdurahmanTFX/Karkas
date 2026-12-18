@@ -32,7 +32,7 @@ TEST_CASE("gen cmake: deterministic, one target per block, links from the schema
   CHECK(core::contains(a, "add_library(shared_types INTERFACE)"));
   CHECK(core::contains(a, "add_library(dsp INTERFACE)"));
   CHECK(core::contains(a, "target_link_libraries(dsp INTERFACE dsp_chain dsp_echo dsp_gain dsp_lowpass)"));
-  CHECK(core::contains(a, "add_test(NAME stream.ring/contract COMMAND stream_ring_tests \"-sf=*/tests/contract/*\")"));
+  CHECK(core::contains(a, "add_test(NAME stream.ring/contract COMMAND stream_ring_tests \"-sf=*?tests?contract?*\")"));
   CHECK(core::contains(a, "set_tests_properties(stream.ring/contract PROPERTIES LABELS \"stream.ring;stream\")"));
   CHECK(core::contains(a, "add_executable(app ${_app})"));
   CHECK(core::contains(a, "OUTPUT_NAME wavkit"));

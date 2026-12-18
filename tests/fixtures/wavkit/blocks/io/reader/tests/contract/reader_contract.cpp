@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -10,6 +11,8 @@
 #include "reader.hpp"
 
 namespace {
+
+std::string tmp(const std::string& name) { return (std::filesystem::temp_directory_path() / name).string(); }
 
 void put16(std::vector<unsigned char>& b, unsigned v) {
   b.push_back(static_cast<unsigned char>(v & 0xff));
@@ -36,7 +39,7 @@ std::string wav(const std::string& name, unsigned tag, unsigned bits, const std:
   for (char c : std::string("data")) b.push_back(static_cast<unsigned char>(c));
   put32(b, data);
   for (auto s : samples) put16(b, static_cast<std::uint16_t>(s));
-  std::string path = "/tmp/wavkit_reader_" + name + ".wav";
+  std::string path = tmp("wavkit_reader_" + name + ".wav");
   std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
   return path;
 }
@@ -48,9 +51,9 @@ TEST_CASE("rejects unsupported formats with an error, never crashes") {
   CHECK_FALSE(r->open("/nonexistent/file.wav").ok());
   auto r2 = wk::make_reader();
   CHECK_FALSE(r2->open(wav("pcm8", 1, 8, {1, 2})).ok());
-  std::ofstream("/tmp/wavkit_reader_garbage.wav") << "not a wav file at all";
+  std::ofstream(tmp("wavkit_reader_garbage.wav")) << "not a wav file at all";
   auto r3 = wk::make_reader();
-  CHECK_FALSE(r3->open("/tmp/wavkit_reader_garbage.wav").ok());
+  CHECK_FALSE(r3->open(tmp("wavkit_reader_garbage.wav")).ok());
 }
 
 TEST_CASE("PCM16 samples map into [-1, 1]") {

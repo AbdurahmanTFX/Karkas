@@ -1827,6 +1827,18 @@ Engine::Engine(fs::path root, core::Config cfg, EngineOptions opts) : root_(core
   if (cfg_.has_mcp_tier() && !m.opts.providers) {
     llm::DiscoverOptions d = m.opts.discover ? *m.opts.discover : llm::DiscoverOptions{};
     d.project_root = root_;
+    // A client whose config names a karkas that is not there runs without its tools and ends without a word: Karkas's own
+    // entries for this project get the path of this one first (ADR 0084).
+    for (const auto& r : llm::repair_mcp_entries(root_, d)) {
+      const auto name = llm::mcp_client_name(r.client);
+      if (r.error.empty()) {
+        spdlog::warn("launch: {} could not start Karkas (\"{}\" in {} is not there): the entry names {} now", name, r.was,
+                     r.config_file.string(), r.now);
+      } else {
+        spdlog::warn("launch: {} cannot start Karkas (\"{}\" in {} is not there) and the entry was not changed: {}", name, r.was,
+                     r.config_file.string(), r.error);
+      }
+    }
     auto launch = cfg_;
     launch.mcp_launch = llm::resolve_launch(cfg_, d);
     const bool ask = launch.mcp_launch.empty();

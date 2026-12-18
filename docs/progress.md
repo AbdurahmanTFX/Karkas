@@ -1305,3 +1305,18 @@
   settles on its language, popups and windows on tiling Wayland, another AI may run a stopped ticket, the project
   window, a block checked by its own build, a client's quota said at once). nightly merged into main first.
 - Packages for Linux and Windows rebuilt and checked as for 0.3.0-beta.1.
+
+## ADR 0084 — the first run on a real Windows (2026-12-18)
+
+- A site project on Windows 11 waited for Antigravity and OpenCode without end: `karkas-gui.exe` had written
+  `"command": "karkas"` into their configurations with no karkas on PATH, and a session that ended with exit 0 and no
+  answer was waited for as long as `mcp_wait_s`.
+- One lookup of the CLI (`core::karkas_cli`) and of the clients (`core::find_installed`); an entry whose command cannot
+  start is not "connected" (`[DEAD ]` in `karkas ai`); a run repairs its own entries (`llm::repair_mcp_entries`); a turn
+  that two sessions left unanswered fails with the client's words; a lost network is tried again for two minutes.
+- From the whole suite on that machine (GCC 16.2, UCRT, preset windows-native): `Watcher::stop` never returned; commands
+  like `build/app` did not run in cmd.exe; a program with probes never ended (karkas_probe.hpp: run `karkas gen probe` in
+  existing projects); with ccache the generated tests matched no file and passed; paths in errors were absolute.
+- The launcher's tests run on Windows too; the reference project writes its test files to the system's temp folder and
+  the benchmark looks for `wavkit.exe`. Tests 701 on Windows, 700 pass. Left: an unchanged index update takes 120 to
+  140 ms there (budget 100 ms), in a release build too.

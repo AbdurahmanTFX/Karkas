@@ -13,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -51,8 +52,10 @@ class RunLauncher {
   [[nodiscard]] const std::filesystem::path& workdir() const { return work_; }
   // The environment of a session: this one without ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN (the
   // claude.ai login, never an API key), with long MCP timeouts (a build can take minutes).
-  // With `cwd`, PWD names that folder (OpenCode takes its project from PWD, not from the folder it runs in).
-  [[nodiscard]] static std::vector<std::string> session_environment(const std::filesystem::path& cwd = {});
+  // With `cwd`, PWD names that folder (OpenCode takes its project from PWD, not from the folder it runs in). With
+  // `program_dir`, PATH begins with that folder: a client found outside PATH finds its node there (docs/adr/0084).
+  [[nodiscard]] static std::vector<std::string> session_environment(const std::filesystem::path& cwd = {},
+                                                                    const std::filesystem::path& program_dir = {});
   // The runs this launcher started a session for.
   [[nodiscard]] std::vector<std::string> launched() const;
   // A run served by a launched session: an MCP client leaves its turns alone, and a second launcher
@@ -60,11 +63,17 @@ class RunLauncher {
   static std::filesystem::path marker(const std::filesystem::path& root, const std::string& run);
 
   static constexpr int kGraceS = 3;  // a parent run's session takes a nested run's turn within this
+  // A session that runs this long without taking its turn is said once (a login window, a question nobody sees).
+  static inline int slow_start_s = 120;
   // A session that ends on the claude.ai usage limit ("You've hit your 5-hour limit · resets 11:50pm"):
   // no session starts for this long, then one tries again; the turns wait without timing out
   // (McpQueue::pause_until) and the try does not count. Endless Sky's C3 run 4 ran into the limit: two
   // failed starts, a 30-minute wait, a failed run, and its worker went a tier up.
   static inline int limit_retry_s = 300;
+  // A session that ends because its client has no connection: another one starts after this long, so many times in a
+  // row, before the run stops and says it (a Wi-Fi that was away for a minute; docs/adr/0084).
+  static inline int network_wait_s = 20;
+  static inline int network_tries = 6;
   // The text of a session's result line when it ended on the usage limit, empty otherwise.
   [[nodiscard]] static std::string usage_limit(const std::string& result_line);
   // The text of a session's result line when the model's safeguards refused the turn ("Sonnet 5.5's
@@ -79,6 +88,11 @@ class RunLauncher {
   // 429): Individual quota reached ... Resets in 2h1m39s", "429 Too Many Requests", "rate limit"), from its error
   // line: the client's own short text when it gives one, "" for any other failure (ADR 0083).
   [[nodiscard]] static std::string quota_reached(std::string_view error_line);
+  // The line of a session's stderr that says its client has no connection ("no such host", "ECONNREFUSED", "network
+  // issue"), "" when none does.
+  [[nodiscard]] static std::string network_lost(std::string_view text);
+  // The client's own short text of an error line with JSON ("short_error":"..."), else the whole line.
+  [[nodiscard]] static std::string short_error(std::string_view error_line);
   // The model of the tier above the one whose model is `model` ("" when it is the strongest or unknown).
   [[nodiscard]] std::string stronger_model(const std::string& model) const;
 
@@ -93,14 +107,24 @@ class RunLauncher {
     std::uintmax_t log_from = 0;  // where its stream starts in the run's log: the tries of a run share one file
     std::uintmax_t err_from = 0;  // the same in the run's .err
     std::shared_ptr<void> process;  // Windows: the core::win::Child of the session (docs/adr/0046)
+    std::string turn;            // the turn its last start was for: still waiting after two starts = nobody serves it
+    std::string last_words;      // why the last one ended, for the ticket (its error, or the last line of its answer)
+    std::int64_t started = 0;
+    bool told_slow = false;      // slow_start_s was said
+    int network_fails = 0;       // sessions in a row that ended without a connection
+    std::string network_words;   // what the first of them said
+    std::int64_t not_before = 0;  // no session starts before this
   };
   void watch();
   void launch(const llm::McpTurn& t);
   void reap();
+  void give_up(const std::string& run, const Session& s);
   void record_cost(const std::string& run, const Session& s, const std::string& result_line) const;
   // The result line of the session that started at `from` in the run's log ("" when it wrote none: an earlier try's
   // line, a usage limit or a refusal, is not taken for its own).
   [[nodiscard]] std::string result_line(const std::string& run, std::uintmax_t from = 0) const;
+  // The last line of what that session answered: the text of its result line, or of its output ("" = nothing).
+  [[nodiscard]] std::string answer_line(const std::string& run, std::uintmax_t from = 0) const;
 
   std::filesystem::path root_;
   core::Config cfg_;
@@ -115,6 +139,7 @@ class RunLauncher {
   std::thread thread_;
   mutable std::mutex mu_;
   std::map<std::string, Session> sessions_;  // by run
+  std::set<std::string> told_;  // the runs said to wait for a client that does not start here
 };
 
 }  // namespace kk::agents

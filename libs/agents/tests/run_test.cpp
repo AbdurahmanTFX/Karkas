@@ -55,14 +55,14 @@ TEST_CASE("run: the program of a generated project is its entry block's executab
   REQUIRE(t.ok());
   CHECK(t.command);
 #ifdef _WIN32
-  CHECK(t.argv == shell("out/tone --loud"));
+  CHECK(t.argv == shell("out\\tone --loud"));  // cmd.exe would run "out" with the switch /tone (ADR 0084)
 #else
   CHECK(t.argv == std::vector<std::string>{"/bin/sh", "-c", "out/tone --loud", "sh"});
 #endif
   CHECK(t.generated == "out/tone" + kExe);  // what the command replaced
   t = agents::run_target(load(d), cfg, {"a b"});
 #ifdef _WIN32
-  CHECK(t.argv == shell("out/tone --loud \"a b\""));
+  CHECK(t.argv == shell("out\\tone --loud \"a b\""));
 #else
   CHECK(t.argv == std::vector<std::string>{"/bin/sh", "-c", "out/tone --loud \"$@\"", "sh", "a b"});
 #endif

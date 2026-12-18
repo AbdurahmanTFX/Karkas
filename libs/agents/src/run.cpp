@@ -11,6 +11,7 @@
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
+#include "kk/runner/runner.hpp"
 
 namespace kk::agents {
 
@@ -87,7 +88,7 @@ RunTarget run_target(const core::Schema& schema, const core::Config& cfg, const 
     t.shown = cfg.run_command;
 #ifdef _WIN32
     // cmd.exe runs the command; the arguments follow it quoted (docs/adr/0046).
-    std::string line = cfg.run_command;
+    std::string line = runner::cmd_exe_command(cfg.run_command);
     for (const auto& a : args) line += " \"" + a + "\"";
     t.argv = {"cmd.exe", "/d", "/s", "/c", line};
 #else

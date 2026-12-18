@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include "kk/agents/engine.hpp"
 #include "kk/agents/launcher.hpp"
@@ -19,6 +20,7 @@
 #include "kk/llm/discover.hpp"
 #include "kk/llm/mcp_bridge.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
 #include "kk/test/support.hpp"
@@ -1033,3 +1035,153 @@ TEST_CASE("mcp mode: a session's PWD is the folder it starts in, not the one of 
   CHECK(std::count_if(env.begin(), env.end(), [](const std::string& v) { return v.starts_with("PWD="); }) == 1);
 }
 #endif
+
+namespace {
+// A stand-in for a client's command line that runs on Linux and Windows alike.
+std::filesystem::path stand_in(const std::filesystem::path& stem, const std::string& sh, const std::string& cmd) {
+#ifdef _WIN32
+  (void)sh;
+  auto p = stem;
+  p += ".cmd";
+  test::write(p, core::replace_all("@echo off\n" + cmd, "\n", "\r\n"));
+#else
+  (void)cmd;
+  auto p = stem;
+  p += ".sh";
+  test::write(p, "#!/bin/sh\n" + sh);
+  std::filesystem::permissions(p, std::filesystem::perms::owner_all);
+#endif
+  return p;
+}
+
+llm::McpTurn waiting_turn(int seq) {
+  llm::McpTurn t;
+  t.id = "R-00" + std::to_string(seq);
+  t.run = "R.jsonl";
+  t.role = "worker";
+  t.tier = "strong";
+  t.seq = seq;
+  t.ts = core::unix_now() - 10;  // past the moment a client has to take it by itself
+  return t;
+}
+}  // namespace
+
+TEST_CASE("mcp mode: a client that ends without an error and answers nothing stops the run at once and says why (ADR 0084)") {
+  // Antigravity with a karkas entry that could not start: it said the tools are not there, ended with 0, twice, and the
+  // turn waited for half an hour.
+  test::FixtureCopy p{"wavkit"};
+  test::FakeTests tests;
+  auto cfg = test::test_config();
+  cfg.agents_mode = "mcp";
+  cfg.mcp_wait_s = 300;
+  cfg.mcp_launch = "agy";
+  cfg.mcp_launch_command = stand_in(p / "fake-agy", "echo x >> \"$KK_FAKE_OUT/starts\"\necho 'The tools kk_agent_next and kk_agent_act are not available.'\nexit 0\n",
+                                    "echo x>>\"%KK_FAKE_OUT%\\starts\"\necho The tools kk_agent_next and kk_agent_act are not available.\nexit /b 0\n")
+                               .string();
+  core::set_env("KK_FAKE_OUT", p.path().string());
+  agents::EngineOptions o;
+  o.tests = &tests;
+  auto e = agents::Engine::create(p.path(), cfg, o);
+  REQUIRE_MESSAGE(e, (e ? "" : e.error().str()));
+  const auto t0 = std::chrono::steady_clock::now();
+  auto r = (*e)->task("the ring can be reset");
+  CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(60));  // not after mcp_wait_s
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  const auto starts = test::read(p / "starts");
+  CHECK(std::count(starts.begin(), starts.end(), 'x') == 2);
+  const auto ticket = test::read(p / ".karkas/tickets/T-0001.ksl");
+  CHECK_MESSAGE(core::contains(ticket, "Antigravity was started twice"), ticket);
+  CHECK_MESSAGE(core::contains(ticket, "kk_agent_act are not available"), ticket);
+  CHECK(llm::McpQueue(p / ".karkas/mcp").waiting().empty());
+}
+
+TEST_CASE("mcp mode: a client that cannot be started stops the run with the reason (ADR 0084)") {
+  test::TempDir d{"launch_none"};
+  const llm::McpQueue q(d.path() / ".karkas" / "mcp");
+  REQUIRE(q.put(waiting_turn(1), "{}"));
+  core::Config cfg;
+  cfg.mcp_launch = "custom";
+  cfg.mcp_launch_template = "kk-no-such-client {run}";
+  agents::RunLauncher l(d.path(), cfg);
+  l.start();
+  for (int i = 0; i < 150 && !q.failure("R-001"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  l.stop();
+  const auto why = q.failure("R-001").value_or("");
+  CHECK_MESSAGE(core::contains(why, "was started twice"), why);
+  CHECK_MESSAGE(core::contains(why, "kk-no-such-client"), why);
+}
+
+TEST_CASE("mcp mode: a session that answered turns before it ended is followed by another, however often (ADR 0084)") {
+  test::TempDir d{"launch_more"};
+  const llm::McpQueue q(d.path() / ".karkas" / "mcp");
+  // It answers one turn (the first time R-001, then R-002, ...) and ends, as a client on a small context does.
+  const auto fake = stand_in(d / "fake-one",
+                             "n=$(cat \"$KK_FAKE_OUT/n\" 2>/dev/null || echo 1)\necho $((n+1)) > \"$KK_FAKE_OUT/n\"\n"
+                             "echo '{}' > \"$KK_FAKE_OUT/.karkas/mcp/turns/R-00$n.resp.json\"\n",
+                             "set n=1\nif exist \"%KK_FAKE_OUT%\\n\" set /p n=<\"%KK_FAKE_OUT%\\n\"\nset /a next=n+1\n"
+                             ">\"%KK_FAKE_OUT%\\n\" echo %next%\n"
+                             ">\"%KK_FAKE_OUT%\\.karkas\\mcp\\turns\\R-00%n%.resp.json\" echo {}\nexit /b 0\n");
+  core::set_env("KK_FAKE_OUT", d.path().string());
+  core::Config cfg;
+  cfg.mcp_launch = "custom";
+  cfg.mcp_launch_template = "\"" + fake.string() + "\" {run}";
+  agents::RunLauncher l(d.path(), cfg);
+  l.start();
+  for (int seq = 1; seq <= 4; ++seq) {
+    const auto t = waiting_turn(seq);
+    REQUIRE(q.put(t, "{}"));
+    for (int i = 0; i < 150 && !q.response(t.id); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    CHECK_MESSAGE(q.response(t.id), t.id);
+    CHECK_FALSE(q.failure(t.id));
+    q.remove(t.id);
+  }
+  l.stop();
+}
+
+TEST_CASE("mcp mode: a client without a connection is tried again after a while, then the run says so (ADR 0084)") {
+  // Antigravity when the network went away: the first session says it, the next one fails with other words at once.
+  const std::string first = "error: There was a network issue connecting to the server, please try again.";
+  const std::string json = R"(AGY_ERROR: {"short_error":"Post \"https://x/v1\": dial tcp: lookup x: no such host","retryable":true})";
+  CHECK(agents::RunLauncher::network_lost(first + "\n" + json) == first);
+  CHECK(agents::RunLauncher::network_lost(json) == "Post \"https://x/v1\": dial tcp: lookup x: no such host");
+  CHECK(agents::RunLauncher::network_lost("Error: Model x is deprecated.").empty());
+
+  test::TempDir d{"launch_net"};
+  const llm::McpQueue q(d.path() / ".karkas" / "mcp");
+  REQUIRE(q.put(waiting_turn(1), "{}"));
+  const auto fake = stand_in(d / "fake-net",
+                             "echo x >> \"$KK_FAKE_OUT/starts\"\nif [ -e \"$KK_FAKE_OUT/cut\" ]; then echo 'error: no valid model' >&2; exit 3; fi\n"
+                             "touch \"$KK_FAKE_OUT/cut\"\necho 'error: There was a network issue' >&2\nexit 3\n",
+                             "echo x>>\"%KK_FAKE_OUT%\\starts\"\nif exist \"%KK_FAKE_OUT%\\cut\" (echo error: no valid model>&2& exit /b 3)\n"
+                             "echo cut>\"%KK_FAKE_OUT%\\cut\"\necho error: There was a network issue>&2\nexit /b 3\n");
+  core::set_env("KK_FAKE_OUT", d.path().string());
+  core::Config cfg;
+  cfg.mcp_launch = "custom";
+  cfg.mcp_launch_template = "\"" + fake.string() + "\" {run}";
+  const int wait = std::exchange(agents::RunLauncher::network_wait_s, 1);
+  const int tries = std::exchange(agents::RunLauncher::network_tries, 2);
+  {
+    agents::RunLauncher l(d.path(), cfg);
+    l.start();
+    for (int i = 0; i < 300 && !q.failure("R-001"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    l.stop();
+  }
+  agents::RunLauncher::network_wait_s = wait;
+  agents::RunLauncher::network_tries = tries;
+  const auto why = q.failure("R-001").value_or("");
+  CHECK_MESSAGE(core::contains(why, "has no connection to its server: \"error: There was a network issue\" (4 tries)"), why);
+  const auto starts = test::read(d / "starts");
+  CHECK(std::count(starts.begin(), starts.end(), 'x') == 4);  // two that did not count, then the two of every run
+}
+
+TEST_CASE("mcp mode: a client found outside PATH has its own folder first on PATH (ADR 0084)") {
+  test::TempDir d{"launch_path"};
+  const auto env = agents::RunLauncher::session_environment({}, d.path());
+  int paths = 0;
+  for (const auto& kv : env) {
+    if (!core::to_lower(kv).starts_with("path=")) continue;
+    ++paths;
+    CHECK_MESSAGE(kv.substr(5).starts_with(d.path().string() + core::path_list_separator()), kv);
+  }
+  CHECK(paths == 1);
+}

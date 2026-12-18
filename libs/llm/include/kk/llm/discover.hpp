@@ -62,6 +62,8 @@ struct DiscoveredClient {
   std::filesystem::path config_path;
   bool found = false;
   bool connected = false;           // "karkas" MCP entry already present in config_path
+  std::filesystem::path entry_path;  // the file that entry is in: config_path, or the client's own config of the user
+  std::string dead_command;          // connected, but this program of the entry cannot be started (ADR 0084); "" = it can
   bool can_launch = false;          // supports headless launch in [agents] launch
   bool launch_experimental = false;
   std::string launch_mode;          // "claude", "agy", "codex", "gemini", "qwen", "opencode", ""
@@ -163,6 +165,22 @@ struct McpConnectResult {
 // [agents] mode as-is so the MCP tier can be assigned to specific levels/blocks alongside API tiers.
 kk::Result<McpConnectResult> connect_mcp_client(const std::filesystem::path& project_root, std::string_view client_id,
                                                 const DiscoverOptions& env = {}, bool switch_mode = true);
+
+// A karkas entry of a client's config that could not start Karkas, and what was done about it.
+struct McpRepair {
+  std::string client;                  // "agy", "opencode", ...
+  std::filesystem::path config_file;
+  std::string was;                     // the program it named: "karkas" where PATH has none, a folder that is gone
+  std::string now;                     // the karkas it names now
+  std::string error;                   // why it could not be changed; "" = it was
+};
+// Puts the path of this Karkas into the entries connect_mcp_client wrote for this project whose program cannot be
+// started (moved, deleted, or a bare name PATH does not have). The engine does it before it starts a client: such a
+// client runs without Karkas's tools, ends without a word, and its turn would wait for mcp_wait_s (docs/adr/0084).
+// Entries of other projects, entries without a project and everything else in the file stay.
+std::vector<McpRepair> repair_mcp_entries(const std::filesystem::path& project_root, const DiscoverOptions& env = {});
+// The program of a client: in PATH, or where npm, fnm and the clients' installers put it (core::find_installed).
+std::string find_client_program(const std::string& name, const DiscoverOptions& opts = {});
 
 struct McpDisconnectResult {
   std::filesystem::path config_file;  // the client's file that lost its karkas server ("" when none did)

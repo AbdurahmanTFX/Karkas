@@ -58,7 +58,7 @@ void print_scan_text(const llm::DiscoveryResult& res, const fs::path& root, cons
   for (const auto& c : res.clients) {
     if (!show_all && !c.found && !c.connected) continue;
     ++shown_clients;
-    const char* mark = c.connected ? "[CONN ]" : (c.found ? "[FOUND]" : "[  -  ]");
+    const char* mark = !c.dead_command.empty() ? "[DEAD ]" : c.connected ? "[CONN ]" : (c.found ? "[FOUND]" : "[  -  ]");
     std::cout << fmt::format("  {} {:<12} {:<24} {}\n", mark, c.id, c.name, c.status);
   }
   if (shown_clients == 0) {
@@ -74,8 +74,9 @@ void print_scan_text(const llm::DiscoveryResult& res, const fs::path& root, cons
   const llm::DiscoveredClient* first_client = nullptr;
   bool any_connected = false;
   for (const auto& c : res.clients) {
-    any_connected = any_connected || c.connected;
-    if (first_client == nullptr && c.found && !c.connected && c.id != "generic") first_client = &c;
+    const bool works = c.connected && c.dead_command.empty();
+    any_connected = any_connected || works;
+    if (first_client == nullptr && c.found && !works && c.id != "generic") first_client = &c;
   }
   if (first_client != nullptr) {
     std::cout << fmt::format("  MCP: karkas ai connect {}\n", first_client->id);
