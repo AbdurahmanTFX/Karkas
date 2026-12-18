@@ -70,6 +70,8 @@ class Engine {
   kk::Result<std::string> approve(const std::string& what, const std::string& block = "");
   kk::Result<std::string> reject(const std::string& change_id);
   kk::Result<std::string> implement(const std::string& target);
+  // implement() of a project whose blocks keep their files in their folders (core::flat_blocks, docs/adr/0086).
+  kk::Result<std::string> implement_flat(const std::string& target);
 
   // karkas adapt (docs/adr/0061): the architect makes an imported schema meaningful, group by group, top down —
   // purposes, names, sub-groups and moves as an edit script, guarantees as proposed changes. scope: a group,

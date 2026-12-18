@@ -28,6 +28,7 @@
 #include "kk/core/cancel.hpp"
 #include "kk/core/notes.hpp"
 #include "kk/core/lang.hpp"
+#include "kk/core/page.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/pins.hpp"
 #include "kk/core/team.hpp"
@@ -379,6 +380,27 @@ TicketCost ticket_cost(const fs::path& root, const std::string& ticket, std::int
 constexpr const char* kImportedNoTester =
     "block is imported code (files): it has no Karkas contract tests, the project's own build and tests check it (docs/adr/0027)";
 
+namespace {
+
+// What every agent that writes a web page must know (docs/adr/0086): the conventions of the generated skeletons.
+constexpr std::string_view kPageHint =
+    "Web page: it opens from its file (file://), without a server and without a build step, unless the cards say otherwise. So a script is a "
+    "classic one: no import, no export and no fetch of local files. It defines one global named like its block (the skeleton shows "
+    "the name) that holds the functions of the card, `var gallery = { render: function (root, items) { ... } };`, and ends with `if (typeof "
+    "module !== \"undefined\") module.exports = gallery;` so that node tests load it with require(). A block calls another one through that "
+    "global (content.texts()), inside its functions, not while its file loads. The page of the entry block loads the files of the other "
+    "blocks by relative path (../gallery/gallery.js), a script after the scripts it uses. Element classes are `<block>` and "
+    "`<block>__<part>` (gallery__item), a state is `is-<state>`; only the block of the stylesheet writes CSS, and it styles the names the "
+    "pages and scripts use. When the project's files already use modules, keep to them. Node has no DOM: a test gives a function a small fake of "
+    "what it touches, no new dependency.\n";
+constexpr std::string_view kPageDesignHint =
+    "This project is a web page that opens from its file. The entry block is the page (index.html and its script); a leaf is one script "
+    "with one public object named like the block; data (texts, pictures) comes from a leaf whose fn return it; the look is one shared block "
+    "without fn whose purpose says it is the stylesheet, and the entry block uses it. The program makes the files, their names and their "
+    "wiring from the cards: do not write file paths, module formats or class names into the cards.\n";
+
+}  // namespace
+
 struct Engine::Impl {
   fs::path root;
   core::Config& cfg;
@@ -436,15 +458,28 @@ struct Engine::Impl {
                         "(\"../../shared/types/api/types.hpp\", \"input/api/input.hpp\"). The fn lines of the card "
                         "are declared in api/<name>.hpp and defined in impl/.\n");
     } else {
-      vars.emplace_back("worker_code_hint", "");
+      vars.emplace_back("worker_code_hint", core::is_page_project(s->project) ? std::string(kPageHint) : std::string());
       const std::string lang_str = s->project.lang.value.empty() ? "the project's language" : s->project.lang.value;
       const std::string test_cmd = cfg.test_command.empty() ? "[test] command in karkas.toml" : cfg.test_command;
       const std::string hint = fmt::format("in {}, run via {}", lang_str, test_cmd);
       vars.emplace_back("worker_test_hint", hint);
       vars.emplace_back("tester_test_hint", hint);
     }
+    if (name == "architect") {
+      auto part = [](const char* file) { return std::string(templates::get(file).value_or("")); };
+      const bool files_only = s && core::flat_blocks(s->project);
+      const bool undecided = s && core::is_auto_lang(s->project);
+      std::string rules = files_only ? std::string() : part("prompts/architect_api_cpp.txt");
+      if (files_only || undecided) rules += part("prompts/architect_api_files.txt");
+      if (s && core::is_page_project(s->project)) rules += kPageDesignHint;
+      if (!files_only) rules += part("prompts/architect_api_update.txt");
+      vars.emplace_back("architect_api", rules);
+    }
     return core::render_template(text, vars);
   }
+
+  // Outside C/C++ a block has no api/ and impl/ (docs/adr/0086).
+  static bool flat(const core::Schema& s) { return core::flat_blocks(s.project); }
 
   AgentRunner runner() { return AgentRunner(root, cfg, providers, nullptr); }
 
@@ -896,6 +931,72 @@ struct Engine::Impl {
     }
   }
 
+  static void add_links(std::string& out, const core::Schema& s) {
+    out += "--- links of the schema (wire exactly these)\n";
+    for (const auto& l : s.links()) {
+      if (l.kind == core::LinkKind::Use) continue;
+      out += fmt::format("{} -{}-> {}\n", l.src_port.empty() ? l.src_block : l.src_block + ":" + l.src_port, core::to_string(l.kind),
+                         l.dst_port.empty() ? l.dst_block : l.dst_block + ":" + l.dst_port);
+    }
+  }
+
+  // The files right in the folder of a block (docs/adr/0086), without its card, tests and mocks: the text of code and
+  // pages up to `inline_max`, the rest by size.
+  static void add_flat_files(std::string& out, const core::Schema& s, const std::string& block, const std::string& label, std::size_t inline_max,
+                             std::size_t& budget) {
+    const auto dir = s.block_dir(block);
+    const auto& dirs = s.project.dirs;
+    std::error_code ec;
+    std::vector<fs::path> files;
+    for (auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::recursive_directory_iterator();
+         it.increment(ec)) {
+      const auto rel = it->path().lexically_relative(dir);
+      const auto name = it->path().filename().string();
+      if (it->is_directory(ec)) {
+        std::error_code nested;  // a block inside this one has its own card
+        if (name.starts_with(".") || rel == fs::path(dirs.tests) || rel == fs::path(dirs.mocks) || fs::exists(it->path() / "block.ksl", nested)) {
+          it.disable_recursion_pending();
+        }
+        continue;
+      }
+      if (it->is_regular_file(ec) && name != "block.ksl" && name != "AGENTS.md" && name != "CLAUDE.md" && !name.starts_with(".")) files.push_back(it->path());
+    }
+    std::sort(files.begin(), files.end());
+    for (const auto& f : files) {
+      const auto name = label + core::rel_str(dir, f);
+      const auto size = fs::file_size(f, ec);
+      if ((!core::is_code_file(f) && !core::is_page_file(f)) || size > inline_max || size > budget) {
+        out += fmt::format("=== {} ({} bytes, use read_file)\n", name, size);
+        continue;
+      }
+      auto text = core::read_file(f).value_or("");
+      budget -= std::min(budget, text.size());
+      out += fmt::format("=== {}\n{}{}", name, text, text.ends_with("\n") ? "" : "\n");
+    }
+  }
+
+  // What an agent of a block outside C/C++ works with: its files, those of the blocks it uses, its tests.
+  static void add_flat_context(std::string& out, const core::Schema& s, const core::Block& b, Role role, std::size_t budget) {
+    out += "--- files of this block\n";
+    add_flat_files(out, s, b.id, "", 16384, budget);
+    Sandbox sb(s, b.id, role);
+    const bool style = core::is_style_block(s.project, b, s.root);
+    out += style ? "--- the pages and scripts this stylesheet is for: the class names and ids they use are the ones to style, no others\n"
+                 : "--- files of the blocks this one uses (read-only)\n";
+    for (const auto& n : sb.neighbor_blocks()) {
+      const auto* nb = s.find(n);
+      if (nb != nullptr && !nb->external()) add_flat_files(out, s, n, n + ":", style ? 16384 : 6144, budget);
+    }
+    if (b.kind == core::BlockKind::Entry) add_links(out, s);
+    const auto tests = s.block_dir(b.id) / s.project.dirs.tests;
+    out += "--- tests/unit\n";
+    list_tests(out, tests / "unit", "tests/unit/");
+    if (std::error_code ec; role == Role::Tester || fs::is_directory(tests / "contract", ec)) {
+      out += "--- tests/contract (written by the tester)\n";
+      add_files(out, tests / "contract", "tests/contract/", role == Role::Tester ? 4096 : 0, budget, role != Role::Tester);
+    }
+  }
+
   // Tests of the block as a list: names say what is covered; one read_file shows a file.
   static void list_tests(std::string& out, const fs::path& dir, const std::string& label) {
     std::error_code ec;
@@ -1017,7 +1118,13 @@ struct Engine::Impl {
           auto v = idx->view(block, 1);
           out += v ? *v : "";
           std::size_t budget = 64 * 1024;
-          for (const auto* l : s->leaves_under(block)) add_files(out, s->block_dir(l->id) / dirs.api, l->id + ":api/", 16384, budget);
+          for (const auto* l : s->leaves_under(block)) {
+            if (flat(*s)) {
+              add_flat_files(out, *s, l->id, l->id + ":", 16384, budget);
+            } else {
+              add_files(out, s->block_dir(l->id) / dirs.api, l->id + ":api/", 16384, budget);
+            }
+          }
           return out;
         }
         if (b->external()) {
@@ -1068,6 +1175,10 @@ struct Engine::Impl {
         auto v = idx->view(block, 2);
         out += v ? *v : v.error().message + "\n";
         std::size_t budget = 48 * 1024;
+        if (flat(*s)) {
+          add_flat_context(out, *s, *b, role, budget);
+          return out;
+        }
         out += "--- api (frozen contract)\n";
         add_files(out, s->block_dir(block) / dirs.api, "api/", 16384, budget);
         Sandbox sb(*s, block, role);
@@ -1077,14 +1188,7 @@ struct Engine::Impl {
           if (n == "shared.probe") continue;
           add_neighbor_api(out, s->block_dir(n) / dirs.api, n + ":api/", used, budget);
         }
-        if (b->kind == core::BlockKind::Entry) {
-          out += "--- links of the schema (wire exactly these)\n";
-          for (const auto& l : s->links()) {
-            if (l.kind == core::LinkKind::Use) continue;
-            out += fmt::format("{} -{}-> {}\n", l.src_port.empty() ? l.src_block : l.src_block + ":" + l.src_port,
-                               core::to_string(l.kind), l.dst_port.empty() ? l.dst_block : l.dst_block + ":" + l.dst_port);
-          }
-        }
+        if (b->kind == core::BlockKind::Entry) add_links(out, *s);
         if (role == Role::Worker) {
           out += "--- impl\n";
           add_files(out, s->block_dir(block) / dirs.impl, "impl/", 8192, budget);
@@ -1108,6 +1212,15 @@ struct Engine::Impl {
     std::lock_guard lk(mu);
     auto st = idx->status(block);
     return st ? *st : "";
+  }
+
+  // The starter files of the blocks without one, and what to do next.
+  std::string flat_skeletons(const core::Schema& s) {
+    auto g = code::write_skel(s, "all");
+    if (!g) return "no skeletons: " + g.error().message + "\n";
+    reindex();
+    return (g->written.empty() ? std::string() : "generated: " + core::join(g->written, ", ") + "\n") +
+           (cfg.mcp() ? "next: kk_implement (MCP; or `karkas implement all` in the background)\n" : "next: karkas implement all\n");
   }
 
   // --- leaves ---------------------------------------------------------------------------------
@@ -1149,7 +1262,9 @@ struct Engine::Impl {
       tier = tier_for("worker", rt.tier);
     }
     say(fmt::format("worker {}: tier {} ({})", block, tier, reason.empty() ? "fixed" : reason));
-    auto system = prompt(imported && prompt_name == "worker" ? "worker_imported" : prompt_name, {{"block", block}});
+    const bool files_only = !imported && flat(*s);
+    auto system = prompt(prompt_name == "worker" && imported ? "worker_imported"
+                         : files_only && (prompt_name == "worker" || prompt_name == "composer") ? prompt_name + "_files" : prompt_name, {{"block", block}});
     // The focus of the context is what the plan asks of this block (its why names the functions in the
     // orchestrator's words); the ticket's prose would match plain words like "ships" (ADR 0029).
     const std::string& focus_task = task;
@@ -1162,7 +1277,8 @@ struct Engine::Impl {
     std::string api_note;
     std::string users_note;
     if (auto users = Sandbox(*s, block, Role::Worker).user_blocks(); !users.empty()) {
-      users_note = imported ? "--- blocks that use this block (their headers are readable under their paths)\n" + core::join(users, ", ") + "\n"
+      users_note = files_only ? "--- blocks that use this block (their files are readable as <block>:<file>)\n" + core::join(users, ", ") + "\n"
+                   : imported ? "--- blocks that use this block (their headers are readable under their paths)\n" + core::join(users, ", ") + "\n"
                             : "--- blocks that use this block (their api/ is readable as <block>:api/<file>)\n" + core::join(users, ", ") + "\n";
     }
     const std::string imported_unfrozen_note =
@@ -1188,7 +1304,7 @@ struct Engine::Impl {
                    "A new or changed public function, type, field or shell subcommand is a card change: report "
                    "needs_contract_change with the card line in proposal.\n";
       }
-    } else if (!tid.empty() && prompt_name == "worker") {
+    } else if (!tid.empty() && prompt_name == "worker" && !files_only) {
       auto st = index::StateStore(root).load();
       bool frozen = st && st->frozen_api.contains(block);
       bool any_frozen = st && !st->frozen_api.empty();
@@ -1296,7 +1412,8 @@ struct Engine::Impl {
         // A later attempt starts from the card and the access the approval gave.
         context = context_for(Role::Worker, block, focus_task);
         api_access = ApiAccess::Full;
-        api_note = imported ? imported_unfrozen_note
+        api_note = files_only ? "--- the card of this block\nchanged and approved in this ticket: bring the files of the block in line with it.\n"
+                   : imported ? imported_unfrozen_note
                             : "--- api/ of this block\nunfrozen by a change approved in this ticket: bring it in line with the card "
                               "(add or change exactly what the card names, keep every other declaration), then the impl. Report "
                               "api=changed.\n";
@@ -1847,11 +1964,19 @@ struct Engine::Impl {
     spec.ticket = tid;
     spec.tier = tier;
     spec.attempt = attempt;
-    spec.system_text = prompt("repair", {{"api_rule", cfg.auto_approve || frozen.empty()
+    const bool files_only = flat(*s);
+    spec.system_text = prompt("repair", {{"path_example", files_only ? "blocks/gallery/gallery.js" : "blocks/physics/impl/physics.cpp"},
+                                         {"layout_rule", files_only
+          ? "the files of a block lie\n  right in its folder, the fn lines of its card are their public functions, and every other block calls these and nothing\n"
+            "  else of it. Where two blocks disagree, the card says who is right. A copy of another block's function goes away: call it."
+          : "api/<name>.hpp declares the fn lines of its card,\n  impl/ defines them, every other block includes that header by its file name "
+            "and calls the block through it. Where two\n  blocks disagree, the card says who is right. A declaration repeated by hand in "
+            "another block, a \"__has_include\" guess or a\n  copy of a type goes away: include the header."},
+                                         {"api_rule", files_only ? std::string() : "- api/ of a block: " + std::string(cfg.auto_approve || frozen.empty()
                                                           ? "it declares the fn lines of its card, in the types the code uses; bring it in line with the card."
                                                           : "a missing header is yours to create from the card; a frozen one (" +
                                                                 core::join(std::vector<std::string>(frozen.begin(), frozen.end()), ", ") +
-                                                                ") keeps its declarations, only values of constants change and new constexpr constants come."}});
+                                                                ") keeps its declarations, only values of constants change and new constexpr constants come.") + "\n"}});
     std::string task;
     if (auto t = tickets.load(tid)) task += core::path_view(*t, "root") + "\n";
     task += "--- why you are asked\n" + why + "\n--- what is wrong\n" + core::join(v.open, "\n") + "\n";
@@ -2448,7 +2573,12 @@ kk::Result<std::string> Engine::expand(const std::string& block, bool all, const
     std::error_code ec;
     auto api_dir = s->block_dir(id) / s->project.dirs.api;
     bool has_api = !group && fs::is_directory(api_dir, ec) && !fs::is_empty(api_dir, ec);
-    std::string job = group ? fmt::format("decompose group {} into 2-9 children (ids {}.<child>) and write api/ headers "
+    const bool files_only = Impl::flat(*s);
+    std::string job = files_only ? group ? fmt::format("decompose group {} into 2-9 children (ids {}.<child>): their cards, with the fn lines, ports, links "
+                                                       "and invariants of every leaf",
+                                                       id, id)
+                                         : fmt::format("complete the card of {}: its fn lines, ports, links and invariants", id)
+                      : group ? fmt::format("decompose group {} into 2-9 children (ids {}.<child>) and write api/ headers "
                                           "for every child that is a leaf",
                                           id, id)
                       : has_api ? fmt::format("update the api/ headers of leaf {} to its card: keep the existing style, "
@@ -2492,7 +2622,7 @@ kk::Result<std::string> Engine::expand(const std::string& block, bool all, const
       if (done.contains(b.id)) continue;
       if (!block.empty() && block != "all" && !core::Schema::is_under(block, b.id)) continue;
       bool group_empty = b.kind == core::BlockKind::Group && b.children.empty();
-      bool leaf_no_api = (b.kind == core::BlockKind::Leaf || (b.kind == core::BlockKind::Shared && b.id != "shared.probe")) &&
+      bool leaf_no_api = !Impl::flat(*cur) && (b.kind == core::BlockKind::Leaf || (b.kind == core::BlockKind::Shared && b.id != "shared.probe")) &&
                          index::block_api_hash(files, b.id).empty();
       if (group_empty || leaf_no_api) {
         next = b.id;
@@ -2505,6 +2635,10 @@ kk::Result<std::string> Engine::expand(const std::string& block, bool all, const
   }
   auto fin = m.schema();
   if (fin) out += issues_text(core::check_schema(*fin));
+  if (fin && Impl::flat(*fin)) {  // a file is its own interface: no headers to write and to freeze (docs/adr/0086)
+    out += done.empty() ? "nothing to expand: no group is without children, and outside C/C++ the card of a leaf is its whole contract\n" : "";
+    return out + "STOP: review the schema, then: karkas implement all\n";
+  }
   out += "STOP: review the schema and the api/ headers, then: karkas approve api\n";
   return out;
 }
@@ -2523,13 +2657,21 @@ kk::Result<std::string> Engine::approve(const std::string& what, const std::stri
       if (!only_empty_groups) return kk::fail("approve", "fix the schema errors first:\n" + issues_text(issues));
     }
     if (auto r = store.approve_l0(index::l0_hash(*s)); !r) return std::unexpected(r.error());
-    return std::string("L0 approved. next: karkas expand --all\n");
+    const bool empty_groups = std::any_of(s->blocks.begin(), s->blocks.end(), [](const core::Block& b) { return b.kind == core::BlockKind::Group && b.children.empty(); });
+    if (!Impl::flat(*s) || empty_groups) return std::string("L0 approved. next: karkas expand --all\n");
+    return "L0 approved.\n" + m.flat_skeletons(*s);
   }
   if (what == "api") {
     auto files = index::collect_code_files(*s);
     auto issues = core::check_schema(*s);
     if (core::has_errors(issues)) return kk::fail("approve", "fix the schema errors first:\n" + issues_text(issues));
     std::string out;
+    if (Impl::flat(*s)) {
+      for (const auto& b : s->blocks) {
+        if (b.has_code() && (block.empty() || core::Schema::is_under(block, b.id))) (void)store.clear_review(b.id);
+      }
+      return "nothing to freeze: outside C/C++ the fn lines of the cards are the contract\n" + m.flat_skeletons(*s);
+    }
     int n = 0;
     for (const auto& b : s->blocks) {
       if (!b.has_code()) continue;
@@ -2652,6 +2794,7 @@ kk::Result<std::string> Engine::approve(const std::string& what, const std::stri
       const auto* b = fresh_schema->find(id);
       if (b == nullptr) return false;
       if (b->external()) return false;
+      if (Impl::flat(*fresh_schema)) return b->kind == core::BlockKind::Group && b->children.empty();
       if (b->kind == core::BlockKind::Group) {
         auto leaves = fresh_schema->leaves_under(id);
         return leaves.empty() || std::any_of(leaves.begin(), leaves.end(), [](const core::Block* l) { return !l->external(); });
@@ -2666,7 +2809,9 @@ kk::Result<std::string> Engine::approve(const std::string& what, const std::stri
         ++imported;
       }
     }
-    if (imported > 0 && imported == fresh.size()) {
+    if (fresh_schema && Impl::flat(*fresh_schema)) {
+      if (auto g = code::write_skel(*fresh_schema, "all"); g && !g->written.empty()) out += "generated: " + core::join(g->written, ", ") + "\n";
+    } else if (imported > 0 && imported == fresh.size()) {
       out += "the blocks describe existing code (files): see them with karkas gui or karkas view\n";
       m.reindex();
       return out;
@@ -2679,10 +2824,17 @@ kk::Result<std::string> Engine::approve(const std::string& what, const std::stri
     }
     if (!from_tickets.empty() && !touched.empty()) {
       for (const auto& tid : from_tickets) {
-        out += fmt::format("next: karkas ticket run {}  (the workers update the api/ of {} to the cards)\n", tid,
-                           core::join(std::vector<std::string>(touched.begin(), touched.end()), ", "));
+        const auto names = core::join(std::vector<std::string>(touched.begin(), touched.end()), ", ");
+        out += fresh_schema && Impl::flat(*fresh_schema)
+                   ? fmt::format("next: karkas ticket run {}  (the workers bring {} in line with the cards)\n", tid, names)
+                   : fmt::format("next: karkas ticket run {}  (the workers update the api/ of {} to the cards)\n", tid, names);
       }
-      out += "then: karkas approve api (freezes the updated contracts)\n";
+      if (!fresh_schema || !Impl::flat(*fresh_schema)) out += "then: karkas approve api (freezes the updated contracts)\n";
+      m.reindex();
+      return out;
+    }
+    if (fresh_schema && Impl::flat(*fresh_schema)) {
+      out += "next: karkas implement <block>, or karkas task \"...\" for a block that has its code\n";
       m.reindex();
       return out;
     }
@@ -2707,6 +2859,7 @@ kk::Result<std::string> Engine::implement(const std::string& target) {
   std::string scope = target == "all" ? "" : target;
   auto issues = core::check_schema(*s);
   if (core::has_errors(issues)) return kk::fail("implement", "schema errors block the agents:\n" + issues_text(issues));
+  if (Impl::flat(*s)) return implement_flat(target);
   auto st = index::StateStore(root_).load();
   auto files = index::collect_code_files(*s);
   std::vector<std::string> leaves;
@@ -2815,6 +2968,97 @@ kk::Result<std::string> Engine::implement(const std::string& target) {
   auto fin = m.tests->build_and_test(scope.empty() ? std::vector<std::string>{} : std::vector<std::string>{scope});
   m.reindex();
   out += fin ? fin->text : "final test run failed: " + fin.error().message + "\n";
+  out += m.idx->status().value_or("");
+  return out;
+}
+
+// Outside C/C++ (docs/adr/0086): no header to freeze, so a block is written after the blocks it uses, blocks that do not
+// wait for each other at the same time; then the entry block, then the stylesheet, which reads the classes the others
+// use. What is left broken becomes a ticket: one agent repairs it over all blocks.
+kk::Result<std::string> Engine::implement_flat(const std::string& target) {
+  auto& m = *impl_;
+  auto s = m.schema();
+  if (!s) return std::unexpected(s.error());
+  const std::string scope = target == "all" ? "" : target;
+  if (!scope.empty() && s->find(scope) == nullptr) return kk::fail("implement", "unknown block " + scope);
+  std::string out;
+  if (auto g = code::write_skel(*s, scope.empty() ? "all" : scope); g && !g->written.empty()) out += "generated: " + core::join(g->written, ", ") + "\n";
+  m.reindex();
+  std::map<std::string, bool> written;  // block -> it has a file that is no skeleton
+  for (const auto& f : index::collect_code_files(*s)) {
+    if (f.role != "test" && f.role != "mock" && !f.skeleton) written[f.block] = true;
+  }
+  std::vector<std::string> blocks, entries, styles;
+  {
+    std::lock_guard lk(m.mu);
+    const auto snap = m.idx->snapshot();
+    for (const auto& b : s->blocks) {
+      if (!b.has_code() || b.external() || !core::Schema::is_under(scope, b.id)) continue;
+      const auto* row = snap.block(b.id);
+      if (written[b.id] && (row == nullptr || row->status != "failing")) continue;
+      (b.kind == core::BlockKind::Entry ? entries : core::is_style_block(s->project, b, root_) ? styles : blocks).push_back(b.id);
+    }
+  }
+  blocks = dependency_order(*s, std::move(blocks));
+  m.say(fmt::format("implement: {} block(s) to write", blocks.size() + entries.size() + styles.size()));
+  std::mutex out_mu;
+  auto wave = [&](const std::vector<std::string>& items, const std::string& task, const std::string& role) {
+    std::counting_semaphore<64> sem(std::clamp(cfg_.max_parallel_agents, 1, 64));
+    std::vector<std::future<void>> futs;
+    for (const auto& id : items) {
+      futs.push_back(std::async(std::launch::async, [&, id] {
+        sem.acquire();
+        std::string line = fmt::format("{}: skipped (stopped by the user)\n", id);
+        if (!core::cancel_requested()) {
+          auto r = m.run_worker(id, "", task, "", role, role == "composer" ? m.tier_for("composer", "medium", id) : std::string());
+          line = fmt::format("{} {}: {} tier={} attempts={} ${:.4f}\n", role, id, r.status, r.tier, r.attempts, r.cost);
+          for (const auto& [b, what] : r.left) line += fmt::format("  {} still needs: {}\n", b, what);
+          if (r.status != "done" && r.status != "fixed" && !r.cause.empty()) line += "  " + shorten(r.cause, 300) + "\n";
+        }
+        sem.release();
+        std::lock_guard lk(out_mu);
+        out += line;
+      }));
+    }
+    for (auto& f : futs) f.get();
+    m.reindex();
+  };
+  const std::string task =
+      "Write this block: every function and guarantee of its card, in its folder, with unit tests of what can go wrong. The blocks it uses are "
+      "written and in your context.";
+  while (!blocks.empty() && !core::cancel_requested()) {
+    // Everything that waits for none of the others; a circle goes one by one.
+    std::vector<std::string> ready, rest;
+    for (const auto& b : blocks) {
+      const auto uses = uses_of(*s, b);
+      (std::any_of(blocks.begin(), blocks.end(), [&](const std::string& o) { return o != b && uses.contains(o); }) ? rest : ready).push_back(b);
+    }
+    if (ready.empty()) {
+      ready.push_back(rest.front());
+      rest.erase(rest.begin());
+    }
+    wave(ready, task, "worker");
+    blocks = std::move(rest);
+  }
+  if (!core::cancel_requested()) wave(entries, "Write the entry block: the whole program works when it is started, as the idea of the project says: " + s->project.idea.value, "composer");
+  if (!core::cancel_requested()) {
+    wave(styles, "Write the stylesheet: a finished look for everything the pages and scripts show, at phone and desktop width, with visible keyboard "
+                 "focus. Style the class names and ids they use.", "worker");
+  }
+  if (core::cancel_requested()) return kk::fail("cancelled", "implement stopped by the user:\n" + out);
+  auto run = m.tests->check_project();
+  m.reindex();
+  if (!run) return out + "the project could not be checked: " + run.error().message + "\n" + m.idx->status().value_or("");
+  Baseline clean;
+  clean.known = true;
+  auto v = m.judge(*run, clean, {}, {}, {}, scope.empty());
+  out += run->text;
+  if (!v.open.empty() && scope.empty()) {
+    out += "not whole yet: " + core::join(v.open, "; ") + "\n";
+    // Only words for the build (build_ask): one agent over all blocks, and the ticket closes when the project is whole.
+    auto t = this->task("Fix the errors of the project until it builds and its tests pass");
+    out += t ? *t : "the repair did not start: " + t.error().message + "\n";
+  }
   out += m.idx->status().value_or("");
   return out;
 }
@@ -3240,6 +3484,11 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
                            "changed a declaration of a header). Other blocks of the change are sent after yours.",
                            c->id, block, card, written.empty() ? "" : "Written by the program:\n" + written);
       }
+      if (now && Impl::flat(*now)) {
+        return fmt::format("{} approved automatically (Auto). The card of {} now reads:\n{}\nBring the files of the block in line with it and report "
+                           "done when the tests pass. Other blocks of the change are sent after yours.",
+                           c->id, block, card);
+      }
       return fmt::format("{} approved automatically (Auto). The card of {} now reads:\n{}\n{}api/ is unfrozen for this change: "
                          "bring it in line with the card, then the impl, and report done with api=changed when the tests "
                          "pass. Other blocks of the change are sent after yours.",
@@ -3399,7 +3648,9 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
     if (!now) return steps;
     std::vector<std::string> ids;
     for (const auto& st : steps) ids.push_back(st.block);
-    const auto order = dependency_order(*now, ids);
+    auto order = dependency_order(*now, ids);
+    // The stylesheet comes after the pages and scripts whose classes it styles (docs/adr/0086).
+    std::stable_partition(order.begin(), order.end(), [&](const std::string& b) { return !core::is_style_block(now->project, *now->find(b), root_); });
     if (order == ids) return steps;
     std::deque<PlanStep> out;
     for (const auto& b : order) {

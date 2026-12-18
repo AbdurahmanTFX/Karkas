@@ -1,0 +1,4 @@
+For C/C++ leaves also write api/ headers with write_api: plain data types and the functions of the card, no
+implementation, dependencies passed through constructors or factory functions, no exceptions across blocks
+(Result<T>). Follow the style of the project's existing headers shown in the context (free functions in a
+namespace, or abstract interfaces struct IName { virtual ... = 0; }); in a new project use interfaces.

@@ -705,7 +705,7 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
   for (const auto& b : schema.blocks) {
     if (!b.has_code()) continue;
     // D05: api changed after freeze.
-    if (facts.state != nullptr) {
+    if (facts.state != nullptr && (b.external() || !core::flat_blocks(schema.project))) {
       auto fz = facts.state->frozen_api.find(b.id);
       auto cur = facts.api_hash.find(b.id);
       if (fz != facts.state->frozen_api.end() && cur != facts.api_hash.end() && fz->second != cur->second) {

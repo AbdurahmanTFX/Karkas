@@ -449,6 +449,16 @@ std::vector<Tool> LeafToolHost::tools() const {
     t.description += " Pinned here: " + core::join(pinned_tools_, ", ") + ".";
     out.insert(out.end() - 1, t);  // before report_leaf
   }
+  if (sb_.flat()) {  // outside C/C++ (docs/adr/0086)
+    static const std::map<std::string, std::string> files = {
+        {"read_file", "Read a file of your block (gallery.js) or of a linked one (<block>:gallery.js)."},
+        {"list_dir", "List a folder of your block (.) or of a linked one (<block>:.)."},
+        {"write_file", "Create or replace a file in the folder of your block."}};
+    for (auto& t : out) {
+      if (auto it = files.find(t.name); it != files.end()) t.description = it->second;
+      t.schema_json = core::replace_all(t.schema_json, "impl/ring.cpp", "gallery.js or tests/unit/gallery.test.js");
+    }
+  }
   if (sb_.wide()) {  // the repair agent (docs/adr/0085)
     static const std::map<std::string, std::string> whole = {
         {"read_file", "Read a file of the project (blocks/<block>/impl/x.cpp, a card, an api header)."},
@@ -460,6 +470,10 @@ std::vector<Tool> LeafToolHost::tools() const {
         {"test", "Build the whole project and run all tests; returns errors by block, pass counts and failing cases."}};
     for (auto& t : out) {
       if (auto it = whole.find(t.name); it != whole.end()) t.description = it->second;
+      if (!sb_.flat()) continue;
+      if (t.name == "read_file") t.description = "Read a file of the project (blocks/<block>/x.js, a card).";
+      if (t.name == "write_file") t.description = "Create or replace a file in the folder of a block.";
+      if (t.name == "edit_file") t.description = "Replace one exact, unique string in a file of a block.";
     }
   }
   return out;
@@ -772,6 +786,9 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
     }
     last_test_ = r->text;
     if (!r->build_ok) return ok(r->text + build_hint(sb_, r->build_summary));
+    if (r->text.starts_with("tests none found") && sb_.flat()) {
+      return ok(r->text + warn + fmt::format("No test of {} exists yet: write it in tests/unit/ with the project's own test command in mind.\n", sb_.block()));
+    }
     if (r->text.starts_with("tests none found")) {
       return ok(r->text + warn +
                 fmt::format("No test of {} exists yet. Karkas compiles every tests/**/*.cpp of the block into one test "
@@ -851,7 +868,12 @@ ArchitectToolHost::ArchitectToolHost(fs::path root, index::Index& idx, std::stri
 
 std::vector<Tool> ArchitectToolHost::tools() const {
   std::vector<Tool> out;
-  for (const char* n : {"view", "search", "write_card", "write_api", "propose_change", "report_architect"}) out.push_back(tool_def(n));
+  auto schema = core::load_schema(root_);
+  const bool flat = schema && core::flat_blocks(schema->project);
+  for (const char* n : {"view", "search", "write_card", "write_api", "propose_change", "report_architect"}) {
+    if (flat && std::string_view(n) == "write_api") continue;  // a file is its own interface there (docs/adr/0086)
+    out.push_back(tool_def(n));
+  }
   if (sketch_) out.insert(out.end() - 1, tool_def("propose_alternative"));
   return out;
 }

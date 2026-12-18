@@ -58,10 +58,10 @@ Sandbox::Sandbox(const core::Schema& schema, std::string block, Role role)
   imported_ = b != nullptr && !group && b->external();
   entry_ = b != nullptr && b->kind == core::BlockKind::Entry;
   read_roots_.push_back({"", "", imported_ ? project_ : own_});
-  const bool flat = core::flat_blocks(schema.project);
+  const bool flat = flat_ = core::flat_blocks(schema.project) && !imported_;
   auto neighbor_root = [&](const core::Block& x, bool user) {
     const auto dir = schema.block_dir(x.id);
-    const bool whole = flat && !x.external();
+    const bool whole = core::flat_blocks(schema.project) && !x.external();
     return Root{x.id, whole ? std::string() : dirs.api, core::normalize(whole ? dir : dir / dirs.api), user};
   };
   if (imported_) {
@@ -143,6 +143,7 @@ Sandbox Sandbox::project_wide(const core::Schema& schema, const std::vector<std:
   Sandbox sb;
   const auto& dirs = schema.project.dirs;
   sb.wide_ = true;
+  sb.flat_ = core::flat_blocks(schema.project);
   sb.free_api_ = free_api;
   sb.scope_ = scope;
   sb.extra_ = extra;
@@ -160,7 +161,7 @@ Sandbox Sandbox::project_wide(const core::Schema& schema, const std::vector<std:
     sb.block_dirs_[b.id] = dir;
     sb.api_dirs_[b.id] = core::normalize(dir / dirs.api);
     if (!core::in_scope(scope, b.id)) continue;
-    if (core::flat_blocks(schema.project)) {
+    if (sb.flat_) {
       sb.write_roots_.push_back(dir);
       for (auto& p : not_the_workers(dir, dirs)) sb.deny_write_.push_back(std::move(p));
       continue;
@@ -398,6 +399,7 @@ ApiAccess Sandbox::api_access_of(const fs::path& abs) const {
 }
 
 bool Sandbox::is_own_api(const fs::path& abs) const {
+  if (flat_) return false;  // the fn lines of the card are the contract, no folder is frozen
   if (wide_) return std::any_of(api_dirs_.begin(), api_dirs_.end(), [&](const auto& d) { return core::is_within(d.second, abs); });
   if (imported_) return own_listed_.contains(abs) && is_header(abs);
   return core::is_within(core::normalize(own_ / api_dir_), abs);

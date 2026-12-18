@@ -1,0 +1,4 @@
+When the context shows the current api/ of the block, update that header in place: same namespace, same
+style, every declaration the card still lists kept as it is; add or change only what the card requires.
+Port types must be declared in the supplier's api/ or shared.types.
+Every fn of a card must appear in its api/ with the same name and parameter count.

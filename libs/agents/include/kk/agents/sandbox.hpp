@@ -54,6 +54,8 @@ class Sandbox {
   static Sandbox project_wide(const core::Schema& schema, const std::vector<std::string>& scope, const std::vector<std::string>& extra,
                               const std::set<std::string>& frozen, bool free_api);
   [[nodiscard]] bool wide() const { return wide_; }
+  // The files of a block lie in its folder, without api/ and impl/ (core::flat_blocks).
+  [[nodiscard]] bool flat() const { return flat_; }
   // The same sandbox over the schema as it is now (an approved change gave the block new files or links).
   [[nodiscard]] Sandbox renewed(const core::Schema& schema) const;
 
@@ -124,6 +126,7 @@ class Sandbox {
   std::vector<std::filesystem::path> extra_write_;  // allow_write_dir
   // project_wide(): the folder and the api/ folder of every block with code, and what it was made with.
   bool wide_ = false;
+  bool flat_ = false;
   bool free_api_ = false;
   std::vector<std::string> scope_, extra_;
   std::set<std::string> frozen_;
