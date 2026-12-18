@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 #include <semaphore>
 #include <set>
+#include <utility>
 
 #include "kk/agents/changes.hpp"
 #include "kk/agents/edit.hpp"
@@ -1778,6 +1779,71 @@ struct Engine::Impl {
     return out;
   }
 
+  // --- the architect on cards that exist (docs/adr/0086) --------------------------------------
+
+  // `request`: what to change, one sentence; the errors of the cards and those cards are added to it.
+  AgentSpec cards_spec(const core::Schema& s, const std::string& request) {
+    AgentSpec spec;
+    spec.role = Role::Architect;
+    spec.role_name = "architect";
+    spec.block = "root";
+    spec.tier = tier_for("architect", "strong", "");
+    spec.system_text = prompt("architect", {{"job", "change the cards of the project as your task asks"}, {"target", "only a group that has no children"}});
+    spec.context_text = context_for(Role::Architect, "");
+    spec.task_text = fmt::format(
+        "Idea: {}\nThe project has its cards already. {}\nwrite_card replaces a whole card, inside groups too: view it first and send every "
+        "line that stays. Write only the cards this needs. A block that goes, and a port of a block whose api/ is frozen, change with "
+        "propose_change; it ends the run, so call it last.\n",
+        s.project.idea.value, request);
+    std::string errors;
+    std::set<std::string> ids;
+    for (const auto& i : core::check_schema(s)) {
+      if (i.severity != 'E') continue;
+      errors += i.str() + "\n";
+      if (!i.block.empty() && ids.size() < 20) ids.insert(i.block);
+    }
+    if (!errors.empty()) spec.task_text += "Errors of the cards, correct all of them:\n" + core::truncate_utf8(errors, 6000) + "\n";
+    for (const auto& id : ids) {
+      const auto* b = s.find(id);  // a card that does not parse is shown as its file reads
+      spec.task_text += "--- card of " + id + "\n" + (b != nullptr ? index::card_text_without_comments(*b) : core::read_file(s.block_dir(id) / "block.ksl").value_or(""));
+    }
+    spec.max_steps = cfg.max_steps_architect;
+    spec.max_tokens = cfg.max_tokens_per_run * 2;
+    spec.timeout = std::chrono::seconds(cfg.run_timeout_s);
+    return spec;
+  }
+
+  // The change the architect ended its run with, stored for the human; "" without one.
+  std::string proposed_by_architect(const AgentResult& res, const std::string& from) {
+    if (res.terminal_tool != "propose_change") return {};
+    auto j = json::parse(res.terminal_input, nullptr, false);
+    auto d = parse_diff(sget(j, "diff"));
+    if (!d) return {};
+    auto c = changes.create(from, sget(j, "reason"), *d);
+    return c ? c->id : std::string();
+  }
+
+  // A ticket found errors in the cards: corrected before its first agent.
+  struct Corrected {
+    bool cancelled = false;
+    std::string files, change, error;
+  };
+  Corrected correct_cards(const core::Schema& s, const std::string& tid, const std::vector<std::string>& scope) {
+    auto spec = cards_spec(s, "No ticket can run until the errors of the cards are corrected. Correct them and keep everything else as it is.");
+    spec.ticket = tid;
+    ArchitectToolHost host(root, *idx, "", frozen_set(root));
+    host.allow_cards(scope);
+    host.need_no_errors();
+    auto res = runner().run(spec, host);
+    Corrected out;
+    out.cancelled = res.outcome == "cancelled";
+    out.files = core::join(host.written(), ", ");
+    out.change = proposed_by_architect(res, "architect " + tid);
+    if (res.outcome == "error") out.error = res.error;
+    reindex();
+    return out;
+  }
+
   // --- the whole project (docs/adr/0085) ------------------------------------------------------
 
   // What the check of the whole project says about a ticket that wants to end.
@@ -2250,6 +2316,15 @@ std::string issues_text(const std::vector<core::Issue>& issues) {
   for (const auto& i : issues) out += i.str() + "\n";
   return out;
 }
+
+// Errors that are mistakes: a group whose children are not designed yet is none.
+bool card_errors(const std::vector<core::Issue>& issues) {
+  return std::any_of(issues.begin(), issues.end(), [](const core::Issue& i) { return i.severity == 'E' && !is_empty_group(i); });
+}
+
+// The way out of every message about them (docs/adr/0086); karkas-gui has no terminal, its chat takes the command.
+constexpr const char* kCorrectCards =
+    "Correct the cards, or let the architect do it: karkas design \"correct the errors of the cards\" (in the chat of karkas-gui: /design ...)\n";
 }  // namespace
 
 namespace {
@@ -2321,6 +2396,14 @@ kk::Result<std::string> Engine::design(const std::string& idea_in, const Sketch*
   auto s = m.schema();
   if (!s) return std::unexpected(s.error());
   std::string idea = idea_in.empty() && sketch != nullptr ? sketch->idea : idea_in;
+  // A project that has its idea and cards keeps the idea: the text is what to change (docs/adr/0086). Without a text the
+  // errors of its cards are the request.
+  std::string request;
+  if (!s->blocks.empty() && !idea.empty() && !s->project.idea.value.empty() && s->project.idea.value != idea) {
+    request = "The human asks: " + std::exchange(idea, {});
+  } else if (!s->blocks.empty() && card_errors(core::check_schema(*s))) {
+    request = "Correct the errors of the cards and keep everything else as it is.";
+  }
   if (sketch != nullptr && !sketch->scope.empty()) return kk::fail("design", "the prototype is drawn inside " + sketch->scope + ": karkas expand " + sketch->scope + " --sketch");
   if (!idea.empty() && s->project.idea.value != idea) {
     s->project.idea = {idea, {}, 0, 0, true};
@@ -2329,38 +2412,30 @@ kk::Result<std::string> Engine::design(const std::string& idea_in, const Sketch*
   }
   std::string the_idea = idea.empty() ? s->project.idea.value : idea;
   if (the_idea.empty()) return kk::fail("design", "no idea: karkas design \"<idea>\"");
-  AgentSpec spec;
-  spec.role = Role::Architect;
-  spec.role_name = "architect";
-  spec.block = "root";
-  spec.tier = m.tier_for("architect", "strong", "");
-  spec.system_text = m.prompt("architect", {{"job", "design the top level of the project"}, {"target", "the project"}});
-  spec.context_text = m.context_for(Role::Architect, "");
-  spec.task_text = fmt::format(
+  auto spec = m.cards_spec(*s, request);
+  if (request.empty()) spec.system_text = m.prompt("architect", {{"job", "design the top level of the project"}, {"target", "the project"}});
+  if (request.empty()) spec.task_text = fmt::format(
       "Idea: {}\nWrite the cards of 3-9 top-level blocks with write_card (ids without dots, plus shared.* under a "
       "'shared' group for common types), with purposes, kinds, threads, ports and links between leaves. Exactly one "
       "entry block. Groups get only purpose and kind now; they are expanded after approval.",
       the_idea);
   if (sketch != nullptr) spec.task_text += prototype_rules(*sketch);
-  spec.max_steps = cfg_.max_steps_architect;
-  spec.max_tokens = cfg_.max_tokens_per_run * 2;
-  spec.timeout = std::chrono::seconds(cfg_.run_timeout_s);
   ArchitectToolHost host(root_, *m.idx, "", frozen_set(root_));
+  if (!request.empty()) host.allow_cards({});
   if (sketch != nullptr) host.set_sketch(*sketch);
   auto res = m.runner().run(spec, host);
   m.reindex();
   if (res.outcome == "cancelled") return kk::fail("cancelled", "design stopped by the user");
   if (res.outcome == "error") return kk::fail("design", res.error);
-  if (res.terminal_tool == "propose_change") {
-    auto j = json::parse(res.terminal_input, nullptr, false);
-    auto d = parse_diff(sget(j, "diff"));
-    if (d) (void)m.changes.create("architect design", sget(j, "reason"), *d);
-  }
+  const auto change = m.proposed_by_architect(res, "architect design");
   auto s2 = m.schema();
   std::string out = m.idx->overview();
-  if (s2) out += issues_text(core::check_schema(*s2));
+  const auto left = s2 ? core::check_schema(*s2) : std::vector<core::Issue>{};
+  out += issues_text(left);
   out += fmt::format("architect: {} files written, {} steps, ${:.4f}\n", host.written().size(), res.steps, res.cost);
   if (sketch != nullptr && s2) out += prototype_summary(root_, *sketch, *s2, host, "design");
+  if (!change.empty()) out += fmt::format("proposed {0}: karkas approve {0} (or karkas change reject {0})\n", change);
+  if (card_errors(left)) return out + "STOP: the cards still have errors (E above). " + kCorrectCards;
   out += "STOP: review the top level (karkas view, karkas gui), edit the cards if needed, then: karkas approve L0\n";
   return out;
 }
@@ -2634,10 +2709,7 @@ kk::Result<std::string> Engine::approve(const std::string& what, const std::stri
   if (what == "L0") {
     auto issues = core::check_schema(*s);
     if (core::has_errors(issues)) {
-      bool only_empty_groups = std::all_of(issues.begin(), issues.end(), [](const core::Issue& i) {
-        return i.severity != 'E' || (i.code == "E06" && core::contains(i.message, "no children"));
-      });
-      if (!only_empty_groups) return kk::fail("approve", "fix the schema errors first:\n" + issues_text(issues));
+      if (card_errors(issues)) return kk::fail("approve", "fix the schema errors first:\n" + issues_text(issues) + kCorrectCards);
     }
     if (auto r = store.approve_l0(index::l0_hash(*s)); !r) return std::unexpected(r.error());
     const bool empty_groups = std::any_of(s->blocks.begin(), s->blocks.end(), [](const core::Block& b) { return b.kind == core::BlockKind::Group && b.children.empty(); });
@@ -2647,7 +2719,7 @@ kk::Result<std::string> Engine::approve(const std::string& what, const std::stri
   if (what == "api") {
     auto files = index::collect_code_files(*s);
     auto issues = core::check_schema(*s);
-    if (core::has_errors(issues)) return kk::fail("approve", "fix the schema errors first:\n" + issues_text(issues));
+    if (core::has_errors(issues)) return kk::fail("approve", "fix the schema errors first:\n" + issues_text(issues) + kCorrectCards);
     std::string out;
     if (Impl::flat(*s)) {
       for (const auto& b : s->blocks) {
@@ -2841,7 +2913,7 @@ kk::Result<std::string> Engine::implement(const std::string& target) {
   if (!s) return std::unexpected(s.error());
   std::string scope = target == "all" ? "" : target;
   auto issues = core::check_schema(*s);
-  if (core::has_errors(issues)) return kk::fail("implement", "schema errors block the agents:\n" + issues_text(issues));
+  if (core::has_errors(issues)) return kk::fail("implement", "schema errors block the agents:\n" + issues_text(issues) + kCorrectCards);
   if (Impl::flat(*s)) return implement_flat(target);
   auto st = index::StateStore(root_).load();
   auto files = index::collect_code_files(*s);
@@ -3141,7 +3213,35 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
   auto s0 = m.schema();
   if (!s0) return std::unexpected(s0.error());
   // Named here: karkas-gui shows this text, and its user has no terminal for `karkas check`.
-  if (auto issues = core::check_schema(*s0); core::has_errors(issues)) {
+  auto issues = core::check_schema(*s0);
+  std::string waits_for;
+  if (core::has_errors(issues)) {
+    // The cards are the architect's until the human approves L0, and with Auto after it (docs/adr/0086): it corrects them
+    // here. Approved cards, and those outside the scope of the ticket, are the human's.
+    const auto scope = t->scope.set ? core::scope_blocks(t->scope.value) : std::vector<std::string>{};
+    const bool inside = std::all_of(issues.begin(), issues.end(), [&](const core::Issue& i) {
+      return i.severity != 'E' || scope.empty() || (!i.block.empty() && core::in_scope(scope, i.block));
+    });
+    const auto st = index::StateStore(root_).load();
+    if (inside && (cfg_.auto_approve || (st && st->l0_hash.empty()))) {
+      m.say(id + ": the cards have errors, the architect corrects them first");
+      const auto done = m.correct_cards(*s0, id, scope);
+      if (!done.files.empty()) m.note(id, "the architect corrected the cards: " + done.files);
+      if (done.cancelled) return kk::fail("cancelled", id + " stopped by the user while the cards were corrected");
+      if (!done.error.empty()) m.note(id, "the architect could not correct the cards: " + shorten(done.error, 300));
+      if (!done.change.empty() && cfg_.auto_approve) {
+        auto a = approve(done.change);
+        m.note(id, a ? done.change + " approved automatically (auto_approve)"
+                     : fmt::format("auto-approval of {} failed: {}", done.change, shorten(a.error().message, 200)));
+      } else if (!done.change.empty()) {
+        waits_for = fmt::format("The architect proposes {0} for it: karkas approve {0}, then run the ticket again.\n", done.change);
+      }
+      s0 = m.schema();
+      if (!s0) return std::unexpected(s0.error());
+      issues = core::check_schema(*s0);
+    }
+  }
+  if (core::has_errors(issues)) {
     std::string text = "schema errors (E) block the agents; fix the cards:\n";
     std::size_t errors = 0;
     for (const auto& i : issues) {
@@ -3149,7 +3249,7 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       if (++errors <= 10) text += i.str() + "\n";
     }
     if (errors > 10) text += fmt::format("... and {} more (karkas check lists all)\n", errors - 10);
-    return kk::fail("ticket", text);
+    return kk::fail("ticket", text + (waits_for.empty() ? kCorrectCards : waits_for));
   }
   // The same run twice gives the same answer: when the last run stopped on something only a
   // human resolves and nothing changed since, no model is started (ADR 0020).

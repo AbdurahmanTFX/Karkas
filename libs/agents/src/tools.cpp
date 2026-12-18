@@ -9,6 +9,7 @@
 
 #include "kk/agents/changes.hpp"
 #include "kk/agents/repair.hpp"
+#include "kk/core/compare.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/pins.hpp"
@@ -866,6 +867,27 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
 ArchitectToolHost::ArchitectToolHost(fs::path root, index::Index& idx, std::string scope, std::set<std::string> frozen)
     : root_(std::move(root)), idx_(idx), scope_(std::move(scope)), frozen_(std::move(frozen)) {}
 
+bool is_empty_group(const core::Issue& i) { return i.code == "E06" && core::contains(i.message, "no children"); }
+
+bool ArchitectToolHost::may_write(const std::string& block) const {
+  if (cards_) return core::in_scope(*cards_, block);
+  if (scope_.empty()) return core::id_depth(block) == 1 || block.starts_with("shared.");
+  return core::Schema::is_under(scope_, block);
+}
+
+std::vector<std::string> ArchitectToolHost::open_errors(const core::Schema& schema) const {
+  std::vector<std::string> out;
+  auto add = [&](const core::Issue& i) {
+    if (i.severity == 'E' && (no_errors_ || !is_empty_group(i))) out.push_back(i.str());
+  };
+  const auto delta = core::compare_issues(before_.value_or(std::vector<core::Issue>{}), core::check_schema(schema));
+  for (const auto& i : delta.added) add(i);
+  for (const auto& i : delta.kept) {
+    if (i.block.empty() ? scope_.empty() : may_write(i.block)) add(i);
+  }
+  return out;
+}
+
 std::vector<Tool> ArchitectToolHost::tools() const {
   std::vector<Tool> out;
   auto schema = core::load_schema(root_);
@@ -885,14 +907,13 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
   if (c.name == "view" || c.name == "search") return *query_tool(idx_, c.name, in, scope_);
   auto schema = core::load_schema(root_);
   if (!schema) return err(schema.error().message);
-  auto in_scope = [&](const std::string& id) {
-    if (scope_.empty()) return core::id_depth(id) == 1 || id.starts_with("shared.");
-    return id == scope_ || core::Schema::is_under(scope_, id);
-  };
+  if (!before_) before_ = core::check_schema(*schema);
   if (c.name == "write_card") {
     std::string id = sget(in, "block");
     if (!core::is_block_path(id)) return err(fmt::format("'{}' is not a block id", id));
-    if (!in_scope(id)) return err(fmt::format("{} is outside your scope ({})", id, scope_.empty() ? "top level" : scope_));
+    if (!may_write(id)) {
+      return err(fmt::format("{} is outside your scope ({})", id, cards_ ? core::join(*cards_, ", ") : scope_.empty() ? "top level" : scope_));
+    }
     auto parent = core::parent_id(id);
     if (!parent.empty() && schema->find(parent) == nullptr) return err(fmt::format("write the card of {} first", parent));
     auto b = core::parse_block_text(sget(in, "ksl"), id + "/block.ksl");
@@ -923,6 +944,18 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
       return err("the card has errors, nothing written: " + core::join(own, "; ") + "." + takes +
                  " Fix the card and write it again (an entry's rules go to note).");
     }
+    if (const auto* old = schema->find(id); cards_ && old != nullptr && frozen_.contains(id)) {
+      auto ports = [](const core::Block& x) {
+        std::set<std::string> out;
+        for (const auto& p : x.ports) out.insert(std::string(core::to_string(p.dir)) + " " + p.signature());
+        return out;
+      };
+      if (ports(*old) != ports(*b)) {
+        return err(fmt::format("the api/ of {} is frozen: keep its fn, in and out lines, or change them with propose_change "
+                               "('~ @block {}', then '+ fn ...' / '- fn ...')",
+                               id, id));
+      }
+    }
     auto path = schema->block_dir(id) / "block.ksl";
     if (auto r = core::write_file(path, core::write_block(*b)); !r) return err(r.error().message);
     written_.push_back(core::rel_str(root_, path));
@@ -934,7 +967,7 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
     const auto* b = schema->find(id);
     if (b == nullptr) return err(fmt::format("write the card of {} first", id));
     if (!b->has_code()) return err(fmt::format("{} is a group: api/ belongs to leaves", id));
-    if (!in_scope(id)) return err(fmt::format("{} is outside your scope", id));
+    if (!may_write(id)) return err(fmt::format("{} is outside your scope", id));
     if (frozen_.contains(id)) return err(fmt::format("api/ of {} is frozen; propose a change instead", id));
     std::string file = sget(in, "file");
     fs::path fp(file);
@@ -970,6 +1003,9 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
   if (c.name == "propose_change") {
     auto d = parse_diff(sget(in, "diff"));
     if (!d) return err(d.error().message);
+    if (cards_) {
+      if (auto ok_diff = check_proposal(root_, sget(in, "diff")); !ok_diff) return err("the change cannot be stored: " + ok_diff.error().message);
+    }
     return done("change proposed; it waits for human approval");
   }
   if (c.name == "propose_alternative" && sketch_) {
@@ -981,6 +1017,16 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
     return ok(fmt::format("stored as {}: the human sees it on the schema and approves or rejects it", ch->id));
   }
   if (c.name == "report") {
+    // An error left in the cards blocks every ticket (docs/adr/0086): corrected here, while the model still has them in
+    // its context. A model that cannot is let go after three times; the human reads the errors in the result.
+    if (sget(in, "status") != "failed" && refused_ < 3) {
+      if (auto errors = open_errors(*schema); !errors.empty()) {
+        ++refused_;
+        const auto more = errors.size() > 10 ? fmt::format("\n... and {} more", errors.size() - 10) : std::string();
+        if (errors.size() > 10) errors.resize(10);
+        return err("the cards have errors; correct them with write_card, then report:\n" + core::join(errors, "\n") + more);
+      }
+    }
     if (sketch_ && sget(in, "status") == "done") {
       // The prototype is kept, or each place it is not is explained (docs/adr/0035): checked here,
       // so the model keeps it or explains it in this run.

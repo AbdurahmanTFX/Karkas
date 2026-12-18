@@ -658,6 +658,7 @@ TEST_CASE("engine: in a feature, a leaf done after its tester fixed a contract t
 TEST_CASE("engine: schema errors that block a ticket are named, not left to a terminal") {
   // karkas-gui showed "schema errors (E) block the agents; run karkas check": its user has no terminal to run it in.
   Rig rig;
+  REQUIRE(rig.engine->approve("L0"));  // before the approval the architect corrects them (ADR 0086)
   rig.model.tool("close", {{"verdict", "done"}, {"note", "nothing to do"}});
   REQUIRE(rig.engine->task("tidy the ring"));
   auto card = rig.p / "blocks/app/block.ksl";
