@@ -132,10 +132,12 @@ kk::Result<RunResult> run(const RunOptions& opts) {
   return r;
 }
 
-std::string compress_build_log(std::string_view log, const fs::path& root, std::size_t max_lines) {
+namespace {
+
+// The error lines of a build log, each once, with paths relative to `root`.
+std::vector<std::string> error_lines(std::string_view log, const fs::path& root) {
   std::vector<std::string> out;
   std::set<std::string> seen;
-  std::size_t extra = 0;
   // Raw lines: core::split trims, and the indentation is what marks CMake's message lines.
   std::vector<std::string> all;
   for (std::size_t start = 0; start < log.size();) {
@@ -167,15 +169,40 @@ std::string compress_build_log(std::string_view log, const fs::path& root, std::
     line = without_root(std::move(line), root);
     line = std::string(core::trim(line));
     if (line.size() > 300) line = line.substr(0, 300) + "...";
-    if (!seen.insert(line).second) continue;
-    if (out.size() < max_lines) {
-      out.push_back(line);
-    } else {
-      ++extra;
-    }
+    if (seen.insert(line).second) out.push_back(line);
   }
-  if (extra > 0) out.push_back(fmt::format("... {} more error lines", extra));
+  return out;
+}
+
+}  // namespace
+
+std::string compress_build_log(std::string_view log, const fs::path& root, std::size_t max_lines) {
+  auto out = error_lines(log, root);
+  if (out.size() > max_lines) {
+    const auto extra = out.size() - max_lines;
+    out.resize(max_lines);
+    out.push_back(fmt::format("... {} more error lines", extra));
+  }
   return core::join(out, "\n");
+}
+
+std::vector<std::string> build_errors(std::string_view log, const fs::path& root, std::size_t max) {
+  auto out = error_lines(log, root);
+  if (out.size() > max) out.resize(max);
+  return out;
+}
+
+std::vector<std::string> failed_outputs(std::string_view log) {
+  std::vector<std::string> out;
+  constexpr std::string_view kFailed = "FAILED: ";
+  for (const auto& raw : core::split(log, '\n')) {
+    std::string_view line = core::trim(raw);
+    if (!line.starts_with(kFailed)) continue;
+    line.remove_prefix(kFailed.size());
+    if (line.starts_with("[code=")) line.remove_prefix(std::min(line.size(), line.find(']') + 1));
+    for (auto& name : core::split_ws(line)) out.push_back(std::move(name));
+  }
+  return out;
 }
 
 std::string compress_build_warnings(std::string_view log, const fs::path& root, std::size_t max_lines) {
@@ -268,6 +295,7 @@ kk::Result<BuildResult> build(const BuildOptions& opts) {
   if (!c->ok()) {
     br.timed_out = c->timed_out;
     br.summary = compress_build_log(c->output, opts.source);
+    br.errors = build_errors(c->output, opts.source);
     if (br.summary.empty()) br.summary = "cmake configure failed";
     br.duration = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0);
     return br;
@@ -277,6 +305,7 @@ kk::Result<BuildResult> build(const BuildOptions& opts) {
     b.push_back("--target");
     for (const auto& t : opts.targets) b.push_back(t);
   }
+  if (opts.keep_going) b.insert(b.end(), {"--", "-k", "0"});  // ninja: no limit of failures
   auto remaining = opts.timeout - std::chrono::duration_cast<std::chrono::seconds>(c->duration);
   if (remaining.count() < 10) remaining = std::chrono::seconds(10);
   RunOptions ro{b, opts.source, remaining};
@@ -288,7 +317,11 @@ kk::Result<BuildResult> build(const BuildOptions& opts) {
   br.timed_out = r->timed_out;
   br.warnings = compress_build_warnings(r->output, opts.source);
   br.summary = br.ok ? "" : compress_build_log(r->output, opts.source);
-  if (!br.ok && br.summary.empty()) br.summary = "build failed";
+  if (!br.ok) {
+    br.errors = build_errors(r->output, opts.source);
+    br.failed = failed_outputs(r->output);
+    if (br.summary.empty()) br.summary = r->timed_out ? fmt::format("the build timed out after {} s", opts.timeout.count()) : "build failed";
+  }
   br.duration = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0);
   return br;
 }

@@ -289,3 +289,42 @@ TEST_CASE("testing: the build of one block's check builds that block, not the er
   REQUIRE(all);
   CHECK_FALSE(all->build_ok);
 }
+
+TEST_CASE("testing: the check of the whole project goes on after errors, names the broken blocks and runs the tests of the others (ADR 0085)") {
+  test::TempDir d{"whole"};
+  test::write(d / "project.ksl", "@project three\nlang    cpp\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\n");
+  for (const std::string id : {"a", "b", "good"}) {
+    test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose p\nkind leaf\nthread main\nfn f() -> int\n");
+    test::write(d / ("blocks/" + id + "/api/" + id + ".hpp"), "#pragma once\nnamespace " + id + " { int f(); }\n");
+    test::write(d / ("blocks/" + id + "/impl/" + id + ".cpp"), "#include \"" + std::string(id == "good" ? "good" : id + "_missing") +
+                                                                   ".hpp\"\nnamespace " + id + " { int f() { return 1; } }\n");
+  }
+  test::write(d / "blocks/good/tests/unit/test_good.cpp",
+              "#include <doctest/doctest.h>\n#include \"good.hpp\"\nTEST_CASE(\"one\") { CHECK(good::f() == 1); }\n"
+              "TEST_CASE(\"two\") { CHECK(good::f() == 2); }\n");
+  core::Config cfg;
+  agents::TestService svc(d.path(), cfg);
+  ::setenv("CMAKE_BUILD_PARALLEL_LEVEL", "1", 1);  // one job: without going on after errors only the first block is known
+  auto r = svc.check_project();
+  ::unsetenv("CMAKE_BUILD_PARALLEL_LEVEL");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+  CHECK_FALSE(r->build_ok);
+  CHECK_FALSE(r->ok);
+  CHECK(r->broken == std::vector<std::string>{"a", "b"});  // both, not only the first
+  CHECK_MESSAGE(r->errors.size() == 2, core::join(r->errors, "\n"));
+  REQUIRE(r->blocks.size() == 1);  // what was built is tested
+  CHECK(r->blocks[0].block == "good");
+  CHECK(r->blocks[0].failures.size() == 1);
+  CHECK_MESSAGE(core::contains(r->text, "a_missing.hpp"), r->text);
+  CHECK_MESSAGE(core::contains(r->text, "two"), r->text);
+
+  test::write(d / "blocks/a/impl/a.cpp", "#include \"a.hpp\"\nnamespace a { int f() { return 1; } }\n");
+  test::write(d / "blocks/b/impl/b.cpp", "#include \"b.hpp\"\nnamespace b { int f() { return 1; } }\n");
+  test::write(d / "blocks/good/tests/unit/test_good.cpp",
+              "#include <doctest/doctest.h>\n#include \"good.hpp\"\nTEST_CASE(\"one\") { CHECK(good::f() == 1); }\n");
+  r = svc.check_project();
+  REQUIRE(r);
+  CHECK_MESSAGE(r->ok, r->text);
+  CHECK(r->broken.empty());
+  CHECK(r->errors.empty());
+}

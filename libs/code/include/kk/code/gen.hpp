@@ -39,6 +39,10 @@ bool has_own_cmake(const std::filesystem::path& root);
 // project, when a block is a group (its tests are its children's), is unknown or has no target (ADR 0083).
 std::vector<std::string> cmake_targets_of(const core::Schema& schema, std::string_view cmake_text, const std::vector<std::string>& blocks);
 
+// The block that an output of such a build belongs to ("CMakeFiles/dsp_gain.dir/...", "libdsp_gain.a", "dsp_gain_tests", the
+// program named after the project): what ninja says it could not write (docs/adr/0085). "" for none.
+std::string block_of_output(const core::Schema& schema, std::string_view output);
+
 // Writes CMakeLists.txt (and cmake/user.cmake when missing).
 kk::Result<GenResult> write_cmake(const core::Schema& schema);
 // Mocks of the neighbors of `block` ("" or "all" = every leaf) into <leaf>/mocks/.

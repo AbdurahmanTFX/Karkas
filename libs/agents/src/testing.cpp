@@ -331,6 +331,12 @@ kk::Result<runner::BuildResult> TestService::build_program(const runner::OutputS
 }
 
 kk::Result<TestRun> TestService::build_and_test(const std::vector<std::string>& blocks, bool build_only) {
+  return check(blocks, build_only, false);
+}
+
+kk::Result<TestRun> TestService::check_project() { return check({}, false, true); }
+
+kk::Result<TestRun> TestService::check(const std::vector<std::string>& blocks, bool build_only, bool whole) {
   std::lock_guard lk(g_build_mu);
   FileLock lock(root_ / ".karkas" / "build.lock");
   settle_lang();
@@ -359,8 +365,9 @@ kk::Result<TestRun> TestService::build_and_test(const std::vector<std::string>& 
   bo.source = root_;
   bo.build_dir = build_dir;
   bo.doctest_include = doctest_include(root_);
-  bo.timeout = std::chrono::seconds(cfg().build_timeout_s);
+  bo.timeout = std::chrono::seconds(whole ? std::max(cfg().build_timeout_s, 1800) : cfg().build_timeout_s);
   bo.targets = targets;
+  bo.keep_going = !own;
   for (const auto& a : core::split(cfg().cmake_args, ' ')) {
     if (!core::trim(a).empty()) bo.cmake_args.emplace_back(core::trim(a));
   }
@@ -375,12 +382,20 @@ kk::Result<TestRun> TestService::build_and_test(const std::vector<std::string>& 
   out.build_ok = b->ok;
   out.build_summary = b->summary;
   out.build_warnings = b->warnings;
+  out.errors = b->errors;
+  if (!own) {
+    std::set<std::string> broken;
+    for (const auto& f : b->failed) {
+      if (auto id = code::block_of_output(*schema, f); !id.empty()) broken.insert(std::move(id));
+    }
+    out.broken.assign(broken.begin(), broken.end());
+  }
   index::StateStore store(root_);
   auto files = index::collect_code_files(*schema);
   if (!b->ok) {
     out.text = "build failed\n" + b->summary + "\n";
     std::vector<index::TestResult> rec;
-    for (const auto& id : blocks) {
+    for (const auto& id : whole ? out.broken : blocks) {
       const auto* blk = schema->find(id);
       if (blk == nullptr || !blk->has_code()) continue;
       index::TestResult r;
@@ -393,7 +408,8 @@ kk::Result<TestRun> TestService::build_and_test(const std::vector<std::string>& 
       rec.push_back(std::move(r));
     }
     if (!rec.empty()) (void)store.record_tests(rec);
-    return out;
+    // The whole project goes on with the tests of what was built; without a block to name nothing was.
+    if (!whole || out.broken.empty()) return out;
   }
   if (build_only) {
     out.ok = true;
@@ -450,10 +466,12 @@ kk::Result<TestRun> TestService::build_and_test(const std::vector<std::string>& 
   auto t = runner::test(to);
   if (!t) return std::unexpected(t.error());
   out.blocks = t->blocks;
-  out.ok = t->ok;
-  out.text = t->text;
+  // The program of a broken block is an old one or none: its results say nothing.
+  std::erase_if(out.blocks, [&](const runner::BlockTests& bt) { return std::find(out.broken.begin(), out.broken.end(), bt.block) != out.broken.end(); });
+  out.ok = out.build_ok && t->ok;
+  out.text = out.build_ok ? t->text : out.text + (out.blocks.empty() ? std::string() : runner::summarize(out.blocks));
   std::vector<index::TestResult> rec;
-  for (const auto& bt : t->blocks) {
+  for (const auto& bt : out.blocks) {
     index::TestResult r;
     r.block = bt.block;
     r.code_hash = index::block_test_hash(*schema, files, bt.block);

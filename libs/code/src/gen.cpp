@@ -345,6 +345,32 @@ std::vector<std::string> cmake_targets_of(const core::Schema& schema, std::strin
   return out;
 }
 
+std::string block_of_output(const core::Schema& schema, std::string_view output) {
+  // The target: the folder of its objects, else the file's name without what the platform adds.
+  std::string target;
+  constexpr std::string_view kObjects = "CMakeFiles/";
+  if (output.starts_with(kObjects)) {
+    auto rest = output.substr(kObjects.size());
+    target = std::string(rest.substr(0, std::min(rest.find(".dir/"), rest.size())));
+  } else {
+    auto slash = output.find_last_of("/\\");
+    target = std::string(slash == std::string_view::npos ? output : output.substr(slash + 1));
+    for (std::string_view ext : {".exe", ".a", ".lib"}) {
+      if (target.ends_with(ext)) target.resize(target.size() - ext.size());
+    }
+    if (output.ends_with(".a") && target.starts_with("lib")) target.erase(0, 3);
+  }
+  std::string best;
+  for (const auto& b : schema.blocks) {
+    if (b.external()) continue;
+    if (b.kind == core::BlockKind::Entry && target == schema.project.name) return b.id;
+    const auto t = core::target_name(b.id);
+    // "shared_types_tests" is of shared.types, not of the group shared: the longest name wins.
+    if ((target == t || target.starts_with(t + "_")) && b.id.size() > best.size()) best = b.id;
+  }
+  return best;
+}
+
 kk::Result<GenResult> write_cmake(const core::Schema& s) {
   if (!generates_cpp(s)) return GenResult{};
   GenResult g;

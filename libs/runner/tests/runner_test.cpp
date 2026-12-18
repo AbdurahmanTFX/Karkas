@@ -213,3 +213,18 @@ TEST_CASE("runner: the output reaches on_output as it comes and is kept as well 
   CHECK(b->ok);
   CHECK(core::contains(built, "building"));
 }
+
+TEST_CASE("runner: a failed build names what did not build and every error, not only the first forty lines (ADR 0085)") {
+  std::string log = "FAILED: [code=1] CMakeFiles/level.dir/blocks/level/impl/level.cpp.o \n/usr/bin/c++ -c level.cpp\n"
+                    "/p/blocks/level/impl/level.cpp:1:10: fatal error: level.hpp: No such file or directory\n"
+                    "FAILED: libphysics.a physics.map \n"
+                    "/p/blocks/physics/impl/physics.cpp:4:1: error: 'x' was not declared\n"
+                    "FAILED: [code=1] player_tests \nplayer.cpp:(.text+0x9): undefined reference to `physics::move(int)'\n";
+  CHECK(runner::failed_outputs(log) ==
+        std::vector<std::string>{"CMakeFiles/level.dir/blocks/level/impl/level.cpp.o", "libphysics.a", "physics.map", "player_tests"});
+  CHECK(runner::failed_outputs("[1/2] Building\n").empty());
+  for (int i = 0; i < 60; ++i) log += "/p/blocks/a/impl/a.cpp:" + std::to_string(i) + ":3: error: e\n";
+  const auto errors = runner::build_errors(log, "/p");
+  CHECK(errors.size() == 63);
+  CHECK(errors.front() == "blocks/level/impl/level.cpp:1:10: fatal error: level.hpp: No such file or directory");
+}

@@ -22,6 +22,10 @@ struct TestRun {
   std::vector<runner::BlockTests> blocks;
   std::string text;            // compact summary for models
   std::string build_warnings;  // compressed compiler warnings of the files this build compiled
+  // A failed build (docs/adr/0085): every error line, and the blocks with something that could not be built, sorted.
+  // Empty `broken` with a failed build: it failed as a whole (CMake did not configure, a project with its own build).
+  std::vector<std::string> errors;
+  std::vector<std::string> broken;
 };
 
 class ITestService {
@@ -29,6 +33,9 @@ class ITestService {
   virtual ~ITestService() = default;
   // Builds everything (configure + build); `blocks` are ctest labels, empty = all tests.
   virtual kk::Result<TestRun> build_and_test(const std::vector<std::string>& blocks, bool build_only = false) = 0;
+  // The whole project as it is (docs/adr/0085): the build goes on after errors, so every broken block is known, and the
+  // tests of what was built run. The default is the build and all tests.
+  virtual kk::Result<TestRun> check_project() { return build_and_test({}); }
   // Compiles the given files (relative to the project root) without linking: seconds instead of the
   // project's full build (ADR 0028). The default builds the project.
   virtual kk::Result<TestRun> compile_check(const std::vector<std::string>& files) {
@@ -41,6 +48,7 @@ class TestService final : public ITestService {
  public:
   TestService(std::filesystem::path root, const core::Config& cfg);
   kk::Result<TestRun> build_and_test(const std::vector<std::string>& blocks, bool build_only = false) override;
+  kk::Result<TestRun> check_project() override;
   // A project with its own build and a compile_commands.json: each file's compile command with
   // -fsyntax-only (no object, no link); otherwise the build.
   kk::Result<TestRun> compile_check(const std::vector<std::string>& files) override;
@@ -62,6 +70,8 @@ class TestService final : public ITestService {
                                      const std::filesystem::path& fallback_dir = {});
 
  private:
+  // `whole`: the tests of what was built run although the build failed, and a first build has time to end.
+  kk::Result<TestRun> check(const std::vector<std::string>& blocks, bool build_only, bool whole);
   // A project in lang auto settles on the languages of its code before it is built (ADR 0079); the commands
   // that this wrote to karkas.toml are used at once.
   void settle_lang();

@@ -218,3 +218,18 @@ TEST_CASE("build: the targets of some blocks in the generated CMake, none for a 
   const auto app = code::cmake_targets_of(*s, cm, {"app"});
   CHECK(std::find(app.begin(), app.end(), "app") != app.end());
 }
+
+TEST_CASE("build: what a failed build could not write belongs to a block of the schema (ADR 0085)") {
+  test::FixtureCopy p("wavkit");
+  auto s = core::load_schema(p.path());
+  REQUIRE(s);
+  CHECK(code::block_of_output(*s, "CMakeFiles/dsp_gain.dir/blocks/dsp/gain/impl/gain.cpp.o") == "dsp.gain");
+  CHECK(code::block_of_output(*s, "CMakeFiles/dsp_gain_tests.dir/blocks/dsp/gain/tests/unit/a.cpp.o") == "dsp.gain");
+  CHECK(code::block_of_output(*s, "libstream_ring.a") == "stream.ring");
+  CHECK(code::block_of_output(*s, "shared_types_tests") == "shared.types");  // not the group "shared"
+  CHECK(code::block_of_output(*s, "stream_integration") == "stream");
+  CHECK(code::block_of_output(*s, "wavkit") == "app");  // the program has the project's name
+  CHECK(code::block_of_output(*s, "wavkit.exe") == "app");
+  CHECK(code::block_of_output(*s, "CMakeFiles/kk_doctest_main.dir/main.cpp.o").empty());
+  CHECK(code::block_of_output(*s, "").empty());
+}
