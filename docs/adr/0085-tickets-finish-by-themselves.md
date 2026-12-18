@@ -62,6 +62,21 @@ subscription ran out twice, and the game still did not start. The journals show 
 Projects with imported blocks (`dir`/`src` of foreign code) keep the flow of ADR 0017: their build can take minutes and
 their blocks are checked by compiling their files. Requests given by hand to the tester or the architect (`--agent`) are not checked either.
 
+A turn shown to an MCP client has 49,000 bytes at most: Claude Code and OpenCode cut a tool result at 50,000 characters. A
+longer one loses its middle, and the context of a repair is made to fit.
+
+## Measured
+
+The platformer as it was before T-0005 (six blocks without a header, 72 error lines, `app` without its window), the words of
+that ticket, claude-sonnet-5-5 for every role, one run each, checked from clean copies:
+
+| | starts | time | price | builds | tests | opens its window |
+|---|---|---|---|---|---|---|
+| Karkas 0.3.1-beta.1 | 3, stopped there | 463 s | $0.47 | no, 3 blocks repaired | - | no |
+| with this decision | 1 | 164 s | $0.63 | yes | 47 of 47 | yes |
+| one agent without Karkas | 1 | 128 s | $0.46 | yes | 44 of 47 | no |
+| the same agent, asked again for the tests and the window | 2 | 219 s | $0.78 | yes | 47 of 47 | yes |
+
 ## Consequences
 
 - Every ticket starts with a build and ends with one. Both are incremental and cost no tokens.

@@ -599,7 +599,7 @@ mv "$turns/$stem-001.tmp" "$turns/$stem-001.resp.json"
   CHECK_MESSAGE(core::contains(ticket, "served after the pause"), ticket);
   CHECK(test::read(p / "starts") == "2\n");  // one failed start, one after the pause: not a third
   CHECK(waited >= 8);                         // it waited for the pause, past mcp_wait_s
-  CHECK_FALSE(std::filesystem::exists(p / ".karkas/mcp/paused_until"));
+  CHECK(llm::McpQueue(p / ".karkas/mcp").paused_until() == 0);
   // The failed start costs nothing and is no row of costs.jsonl.
   CHECK_FALSE(core::contains(core::read_file(p / ".karkas/mcp/launch/costs.jsonl").value_or(""), "\"is_error\":true"));
 }

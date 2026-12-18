@@ -1335,7 +1335,7 @@
   calls of their cards (new drift rule D10). Otherwise the ticket is escalated and names what is left.
 - A quota that resets within six hours is waited for and the run goes on by itself; a pause is of one client
   (`.karkas/mcp/paused/`), another AI is not held.
-- Measured on the platformer as it was before its third ticket (bench/results/2026-12-18-platformer): one start, 164 s and
+- Measured on the platformer as it was before T-0005 (the table is in the ADR): one start, 164 s and
   $0.63 to a game that builds, passes its tests and opens its window; 0.3.1-beta.1 had three blocks of it repaired after
   three starts; one agent without Karkas needed two prompts and $0.78 for the same.
 - Found by measuring: a turn over 50,000 characters reaches Claude Code's model as a 2 KB preview (`McpTurns` now cuts the
