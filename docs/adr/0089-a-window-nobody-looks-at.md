@@ -22,6 +22,11 @@ compositor's answer to the last frame, the loop draws for every wake-up, and tha
    result of a worker (`wake()`). After news frames go on at 30 a second for 0.7 s, so tooltips with a delay come up, and 5 a second while a
    text field is written in, for its caret.
 
+3. **A tile takes the size its window has** (T-0008). ImGui's GLFW backend leaves out a new size that comes within a frame of one ImGui asked for. A tiling
+   compositor answers the first size of a new window at once with its own, so a tile next to the main window kept the size it was made with and
+   a black band stayed at its right and top. Before each frame the size of the window is compared with the one ImGui knows
+   (`take_desktop_size`, apps/gui/desktop_size.hpp), on Wayland only.
+
 ## Consequences
 
 Measured in a Hyprland of its own (debug build, a copy of pigs_site, blocks changing 5 times a second, or nothing happening):

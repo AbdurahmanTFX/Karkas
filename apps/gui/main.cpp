@@ -110,6 +110,7 @@ bool news(GLFWwindow* window) {
              ImGui::GetCurrentContext()->InputEventsQueue.Size > 0;
   last_w = w;
   last_h = h;
+  any = kk::gui::viewports::take_desktop_sizes() || any;
   for (const ImGuiViewport* vp : ImGui::GetPlatformIO().Viewports) any = any || vp->PlatformRequestClose || vp->PlatformRequestMove || vp->PlatformRequestResize;
   return any;
 }

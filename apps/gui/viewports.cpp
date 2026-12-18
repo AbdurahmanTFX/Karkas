@@ -1,5 +1,6 @@
 #include "viewports.hpp"
 
+#include "desktop_size.hpp"
 #include "imgui_patch.hpp"
 
 #include <GLFW/glfw3.h>
@@ -109,8 +110,23 @@ void init(GLFWwindow* main, bool enable_windows) {
 bool enabled() { return g_enabled; }
 bool virtual_positions() { return g_enabled && g_virtual; }
 
+bool take_desktop_sizes() {
+  if (!virtual_positions() || glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) return false;
+  bool any = false;
+  for (ImGuiViewport* vp : ImGui::GetPlatformIO().Viewports) {
+    auto* w = static_cast<GLFWwindow*>(vp->PlatformHandle);
+    if (vp == ImGui::GetMainViewport() || !vp->PlatformWindowCreated || w == nullptr) continue;
+    int x = 0;
+    int y = 0;
+    glfwGetWindowSize(w, &x, &y);
+    any = take_desktop_size(*vp, ImVec2(static_cast<float>(x), static_cast<float>(y))) || any;
+  }
+  return any;
+}
+
 void before_new_frame() {
   if (!virtual_positions()) return;
+  (void)take_desktop_sizes();
   // Every window of the desktop is a monitor of its own: popups and tooltips are kept inside
   // the window that opens them (else they would be windows of their own, placed by the
   // compositor anywhere), and a window of the desktop is never clamped onto another one.

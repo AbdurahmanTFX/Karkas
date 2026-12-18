@@ -1384,3 +1384,4 @@
 - On Wayland karkas-gui stood still, with all its tiles, while its main window was on a hidden workspace: the swap waited for a sign that never
   came. The program now keeps the time between frames itself there (`apps/gui/pace.hpp`).
 - The idle window no longer draws 60 frames a second on Wayland.
+- A tile next to the main window fills its window, without a black band at its right and top (T-0008).
