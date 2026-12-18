@@ -8,6 +8,8 @@
 #include <set>
 
 #include "kk/agents/changes.hpp"
+#include "kk/core/lang.hpp"
+#include "kk/core/page.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/validate.hpp"
@@ -76,6 +78,7 @@ void add_ref_rewrites(const core::Schema& s, std::vector<core::DiffLine>& diff, 
 }
 
 bool has_code_files(const core::Schema& s, const std::string& id) {
+  if (const auto* b = s.find(id); b != nullptr && core::flat_blocks(s.project)) return !core::flat_block_files(s, *b).empty();
   std::error_code ec;
   auto dir = s.block_dir(id);
   for (const auto& sub : {s.project.dirs.api, s.project.dirs.impl}) {
@@ -133,7 +136,7 @@ kk::Result<EditOp> op_remove_block(const core::Schema& s, const std::string& id)
   auto b = need(s, id);
   if (!b) return std::unexpected(b.error());
   if (!(*b)->children.empty()) return kk::fail("edit", fmt::format("{} has children; remove them first", id));
-  if (has_code_files(s, id)) return kk::fail("edit", fmt::format("{} has code in api/ or impl/; move or delete it first", id));
+  if (has_code_files(s, id)) return kk::fail("edit", fmt::format("{} has code in {}; move or delete it first", id, core::flat_blocks(s.project) ? s.find(id)->dir + "/" : std::string("api/ or impl/")));
   EditOp op;
   op.title = "remove " + id;
   op.diff.push_back({'-', "@block " + id, 0});

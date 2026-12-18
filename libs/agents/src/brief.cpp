@@ -1,4 +1,5 @@
 #include "kk/agents/brief.hpp"
+#include "kk/core/page.hpp"
 #include "kk/core/pins.hpp"
 #include "kk/core/lang.hpp"
 
@@ -27,9 +28,13 @@ namespace {
 bool is_header(std::string_view p) { return core::is_contract_file(std::filesystem::path(p)); }
 
 // Files of a block: the files line of imported blocks, or what is in its own folder.
-std::vector<std::string> files_of(const fs::path& root, const core::Block& b) {
+std::vector<std::string> files_of(const fs::path& root, const core::Schema& schema, const core::Block& b) {
   if (b.external()) return b.file_list();
   std::vector<std::string> out;
+  if (core::flat_blocks(schema.project)) {  // right in the folder (docs/adr/0086)
+    for (const auto& f : core::flat_block_files(schema, b, true)) out.push_back(core::rel_str(root, f));
+    return out;
+  }
   std::error_code ec;
   for (const char* sub : {"api", "impl", "tests"}) {
     auto d = root / b.dir / sub;
@@ -42,8 +47,15 @@ std::vector<std::string> files_of(const fs::path& root, const core::Block& b) {
   return out;
 }
 
-// Where the api of a block is: its headers (imported) or its api/ folder.
-std::string api_of(const core::Block& b) {
+// Where the api of a block is: its headers (imported), its api/ folder, or its files where these are their own interface.
+std::string api_of(const fs::path& root, const core::Schema& schema, const core::Block& b) {
+  if (!b.external() && core::flat_blocks(schema.project)) {
+    std::vector<std::string> files;
+    for (const auto& f : core::flat_block_files(schema, b)) {
+      if (core::is_code_file(f) || core::is_page_file(f)) files.push_back(core::rel_str(root, f));
+    }
+    return files.empty() ? b.dir + "/" : core::join(files, " ");
+  }
   if (!b.external()) return b.dir + "/api/";
   std::vector<std::string> h;
   for (const auto& f : b.file_list()) {
@@ -91,9 +103,10 @@ kk::Result<std::string> make_brief(const fs::path& root, const core::Schema& sch
 
   out += fmt::format("Block: {} ({}, thread {}{}) — {}\n", b->id, b->kind_name(), b->thread.value.empty() ? "main" : b->thread.value,
                      b->est.value.empty() ? "" : ", est " + b->est.value, b->purpose.value);
-  auto files = files_of(root, *b);
+  auto files = files_of(root, schema, *b);
   out += "Files you change:\n";
-  out += files.empty() ? (b->external() ? "  (listed in the card, not written yet)\n" : fmt::format("  {}/api/ impl/ tests/contract/\n", b->dir))
+  out += files.empty() ? (b->external() ? "  (listed in the card, not written yet)\n" : core::flat_blocks(schema.project) ? fmt::format("  {}/ (not written yet), its tests in {}/tests/unit/\n", b->dir, b->dir)
+                                                                                                       : fmt::format("  {}/api/ impl/ tests/contract/\n", b->dir))
                        : list_lines(files, 12);
   std::vector<std::string> contract;
   for (const auto& p : b->ports) contract.push_back(core::format_port(p));
@@ -134,18 +147,18 @@ kk::Result<std::string> make_brief(const fs::path& root, const core::Schema& sch
   }
   for (const auto& u : b->uses) add(u.target, "its types");
   if (!order.empty()) {
-    out += "You may use (only through these headers):\n";
+    out += core::flat_blocks(schema.project) ? "You may use (only the functions named here):\n" : "You may use (only through these headers):\n";
     for (const auto& id : order) {
       const auto* t = schema.find(id);
       auto& v = uses[id];
       std::vector<std::string> head(v.begin(), v.begin() + static_cast<long>(std::min<std::size_t>(v.size(), 6)));
-      out += fmt::format("  {} [{}]: {}{}\n", id, t != nullptr ? api_of(*t) : "?", core::join(head, "; "),
+      out += fmt::format("  {} [{}]: {}{}\n", id, t != nullptr ? api_of(root, schema, *t) : "?", core::join(head, "; "),
                          v.size() > 6 ? fmt::format(" +{}", v.size() - 6) : "");
     }
   }
 
   auto st = index::StateStore(root).load();
-  bool frozen = st && st->frozen_api.contains(b->id);
+  bool frozen = st && st->frozen_api.contains(b->id) && (b->external() || !core::flat_blocks(schema.project));
   out += "Do not touch: files of other blocks, the cards (block.ksl)";
   out += frozen ? ", this block's frozen api" : "";
   out += ". A new block, link, port or function is a schema change: stop and report it instead.\n";
@@ -157,7 +170,7 @@ kk::Result<std::string> make_brief(const fs::path& root, const core::Schema& sch
   std::string tests = code::has_own_cmake(root)
                           ? (cfg.test_command.empty() ? std::string("the project's own build and ctest")
                                                       : "the project's own build, then `" + cfg.test_command + "`")
-                          : "the block's contract tests";
+                          : core::flat_blocks(schema.project) ? "the block's tests" : "the block's contract tests";
   out += fmt::format("Build and test: kk_run_tests {} ({}); kk_check must show 0 errors.\n", b->id, tests);
   out += "Visual result (drawing, effects, fonts, layout): render a preview image (the project's code, or a faithful "
          "mock-up of the same drawing), look at it, improve it, and give its path in the report — the work is accepted by "
@@ -182,7 +195,7 @@ kk::Result<std::string> make_review(const fs::path& root, const core::Schema& sc
     for (const auto& p : pins) lines.push_back("[ ] " + p.pin.text);
     out += "Pinned — was each followed:\n" + list_lines(lines, 12);
   }
-  auto files = files_of(root, *b);
+  auto files = files_of(root, schema, *b);
   std::set<std::string> mine(files.begin(), files.end());
   bool in_git = false;
   git(root, {"rev-parse", "--is-inside-work-tree"}, &in_git);
@@ -248,8 +261,9 @@ kk::Result<std::string> make_review(const fs::path& root, const core::Schema& sc
                        row->failed_tests > 0 ? fmt::format(", {} failing", row->failed_tests) : "", b->id);
   }
   out += "Visual work: open the preview image named in the report and judge it against the spec yourself.\n";
-  out += "Accept only if every guarantee holds, only the block's files changed (or the rest is justified), no frozen api "
-         "changed and the tests pass; otherwise send it back with concrete corrections.\n";
+  out += "Accept only if every guarantee holds, only the block's files changed (or the rest is justified), ";
+  out += core::flat_blocks(schema.project) && !b->external() ? "the fn lines of the card are its public functions " : "no frozen api changed ";
+  out += "and the tests pass; otherwise send it back with concrete corrections.\n";
   return out;
 }
 

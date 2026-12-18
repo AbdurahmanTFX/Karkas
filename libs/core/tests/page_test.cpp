@@ -1,6 +1,9 @@
 #include <doctest/doctest.h>
 
 #include "kk/core/page.hpp"
+#include "kk/core/paths.hpp"
+#include "kk/core/schema.hpp"
+#include "kk/test/support.hpp"
 
 using namespace kk;
 
@@ -47,4 +50,24 @@ TEST_CASE("page: an unfinished page ends the reading, it does not hang or crash"
   for (const char* t : {"<", "<script", "<script src=", "<script src=\"a.js", "<!-- ", "<img src='a", "<script src=a.js>x", "</", "< script src=a>"}) {
     CHECK_MESSAGE(core::page_refs(t).size() <= 1, t);
   }
+}
+
+TEST_CASE("page: the files in the folder of a block outside C/C++ (ADR 0086)") {
+  test::TempDir d{"flat_files"};
+  test::write(d / "project.ksl", "@project site\nlang html css javascript\n");
+  test::write(d / "blocks/ui/block.ksl", "@block ui\npurpose the page\nkind group\n");
+  test::write(d / "blocks/ui/menu/block.ksl", "@block ui.menu\npurpose the menu\nkind leaf\nthread ui\nfn show() -> void\n");
+  for (const char* f : {"menu.js", "img/pig.svg", "AGENTS.md", "CLAUDE.md", ".cache", "tests/unit/menu.test.js", "mocks/menu.js", "node_modules/x/x.js"}) {
+    test::write(d / (std::string("blocks/ui/menu/") + f), "x\n");
+  }
+  auto s = core::load_schema(d.path());
+  REQUIRE(s);
+  auto names = [&](const char* id, bool tests) {
+    std::vector<std::string> out;
+    for (const auto& f : core::flat_block_files(*s, *s->find(id), tests)) out.push_back(core::rel_str(d / "blocks/ui/menu", f));
+    return out;
+  };
+  CHECK(names("ui.menu", false) == std::vector<std::string>{"img/pig.svg", "menu.js"});
+  CHECK(names("ui.menu", true) == std::vector<std::string>{"img/pig.svg", "menu.js", "tests/unit/menu.test.js"});
+  CHECK(names("ui", true).empty());  // the files of a child are the child's
 }

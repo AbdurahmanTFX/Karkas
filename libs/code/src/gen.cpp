@@ -608,19 +608,8 @@ std::string param_list(const std::vector<ParamName>& params) {
 
 // The files of a block of a web page: "css", "js" ... in its folder, without its tests.
 std::vector<fs::path> own_files_of(const core::Schema& s, const core::Block& b) {
-  std::vector<fs::path> out;
-  const auto root = s.root / b.dir;
-  std::error_code ec;
-  for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::recursive_directory_iterator();
-       it.increment(ec)) {
-    const auto rel = it->path().lexically_relative(root);
-    if (it->is_directory(ec) && (*rel.begin() == fs::path(s.project.dirs.tests) || *rel.begin() == fs::path(s.project.dirs.mocks))) {
-      it.disable_recursion_pending();
-      continue;
-    }
-    if (it->is_regular_file(ec) && (core::is_code_file(it->path()) || core::is_page_file(it->path()))) out.push_back(it->path());
-  }
-  std::sort(out.begin(), out.end());
+  auto out = core::flat_block_files(s, b);
+  std::erase_if(out, [](const fs::path& f) { return !core::is_code_file(f) && !core::is_page_file(f); });
   return out;
 }
 

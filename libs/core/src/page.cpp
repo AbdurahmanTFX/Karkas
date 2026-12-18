@@ -6,6 +6,7 @@
 #include "kk/core/lang.hpp"
 #include "kk/core/model.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 
 namespace kk::core {
@@ -120,6 +121,30 @@ bool is_style_block(const Project& project, const Block& b, const std::filesyste
     if (is_code_file(it->path()) && it->path().lexically_relative(root / b.dir).begin()->string() != project.dirs.tests) return false;
   }
   return css;
+}
+
+std::vector<std::filesystem::path> flat_block_files(const Schema& schema, const Block& b, bool with_tests) {
+  namespace fs = std::filesystem;
+  const auto root = schema.root / b.dir;
+  const auto& dirs = schema.project.dirs;
+  std::vector<fs::path> out;
+  std::error_code ec;
+  for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::recursive_directory_iterator();
+       it.increment(ec)) {
+    const auto name = it->path().filename().string();
+    std::error_code fec;
+    if (it->is_directory(fec)) {
+      const bool top = it.depth() == 0;
+      if (name.starts_with(".") || name == "node_modules" || name == "__pycache__" || is_build_dir(it->path()) || (top && name == dirs.mocks) ||
+          (top && !with_tests && name == dirs.tests) || fs::exists(it->path() / "block.ksl", fec)) {
+        it.disable_recursion_pending();
+      }
+      continue;
+    }
+    if (it->is_regular_file(fec) && !name.starts_with(".") && name != "block.ksl" && name != "AGENTS.md" && name != "CLAUDE.md") out.push_back(it->path());
+  }
+  std::sort(out.begin(), out.end());
+  return out;
 }
 
 std::string page_ref_file(std::string_view page, std::string_view target) {

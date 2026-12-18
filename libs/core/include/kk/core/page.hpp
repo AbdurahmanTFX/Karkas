@@ -10,6 +10,7 @@ namespace kk::core {
 
 struct Block;
 struct Project;
+struct Schema;
 
 // .html, .htm and .css: files of a web page. They hold no facts (no symbols, no calls) but are part of their block.
 bool is_page_file(const std::filesystem::path& p);
@@ -31,5 +32,9 @@ std::string page_ref_file(std::string_view page, std::string_view target);
 // The block that holds the stylesheet of a page: it offers no function and its files or its card say so. Its agent reads
 // every page and script it styles and works after them; otherwise it invents the names of their classes.
 bool is_style_block(const Project& project, const Block& b, const std::filesystem::path& root);
+
+// The files in the folder of a block outside C/C++ (core::flat_blocks), absolute and sorted: no card, no agent files, no
+// mocks, nothing hidden, no build trees and nothing of a child block; its tests only when asked.
+std::vector<std::filesystem::path> flat_block_files(const Schema& schema, const Block& b, bool with_tests = false);
 
 }  // namespace kk::core

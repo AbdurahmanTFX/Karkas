@@ -2,9 +2,12 @@
 // told and given, and the way from the cards to a whole page without a frozen api/.
 #include <algorithm>
 
-#include "kk/agents/mcp_turns.hpp"
+#include "kk/agents/brief.hpp"
+#include "kk/agents/edit.hpp"
+#include "kk/agents/run.hpp"
 #include "kk/agents/sandbox.hpp"
 #include "kk/code/gen.hpp"
+#include "kk/runner/runner.hpp"
 #include "project_setup.hpp"
 
 using namespace kk;
@@ -165,4 +168,40 @@ TEST_CASE("flat: what implement leaves broken goes to the repair as a ticket") {
   CHECK_FALSE_MESSAGE(core::contains(g.sent(8), "api/<name>.hpp"), g.sent(8));
   CHECK_MESSAGE(core::contains(g.ticket(), "status  closed"), g.ticket());
   CHECK_MESSAGE(core::contains(*r, "T-0001"), *r);
+}
+
+TEST_CASE("flat: a brief and a review name the files in the folder of the block") {
+  Site g;
+  auto& e = g.start();
+  auto s = core::load_schema(g.d.path());
+  REQUIRE(s);
+  auto b = agents::make_brief(g.d.path(), *s, g.cfg, e.index().snapshot(), {}, "app");
+  REQUIRE(b);
+  CHECK_MESSAGE(core::contains(*b, "blocks/app/app.js\n"), *b);
+  CHECK_MESSAGE(core::contains(*b, "blocks/app/index.html\n"), *b);
+  CHECK_MESSAGE(core::contains(*b, "blocks/gallery/gallery.js"), *b);
+  for (const char* w : {"api/", "headers", "frozen", "block.ksl\n"}) CHECK_FALSE_MESSAGE(core::contains(*b, w), w << "\n" << *b);
+  REQUIRE(runner::run({{"git", "init", "-q", g.d.path().string()}, g.d.path(), std::chrono::seconds(30)}));  // all files are new
+  auto r = agents::make_review(g.d.path(), *s, e.index().snapshot(), "app");
+  REQUIRE(r);
+  CHECK_MESSAGE(core::contains(*r, "blocks/app/app.js\n"), *r);
+  CHECK_FALSE_MESSAGE(core::contains(*r, "frozen api"), *r);
+}
+
+TEST_CASE("flat: a block with files in its folder is not removed or merged away as empty") {
+  Site g;
+  auto s = core::load_schema(g.d.path());
+  REQUIRE(s);
+  auto r = agents::op_remove_block(*s, "gallery");
+  REQUIRE_FALSE(r);
+  CHECK_MESSAGE(core::contains(r.error().message, "has code"), r.error().message);
+  CHECK_FALSE_MESSAGE(core::contains(r.error().message, "api/"), r.error().message);
+}
+
+TEST_CASE("flat: `karkas run` of a page names the page to open") {
+  Site g;
+  auto s = core::load_schema(g.d.path());
+  REQUIRE(s);
+  auto t = agents::run_target(*s, g.cfg);
+  CHECK_MESSAGE(core::contains(t.error, "open blocks/app/index.html in a browser"), t.error);
 }

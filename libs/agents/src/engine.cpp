@@ -944,25 +944,11 @@ struct Engine::Impl {
   // pages up to `inline_max`, the rest by size.
   static void add_flat_files(std::string& out, const core::Schema& s, const std::string& block, const std::string& label, std::size_t inline_max,
                              std::size_t& budget) {
+    const auto* b = s.find(block);
+    if (b == nullptr) return;
     const auto dir = s.block_dir(block);
-    const auto& dirs = s.project.dirs;
     std::error_code ec;
-    std::vector<fs::path> files;
-    for (auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::recursive_directory_iterator();
-         it.increment(ec)) {
-      const auto rel = it->path().lexically_relative(dir);
-      const auto name = it->path().filename().string();
-      if (it->is_directory(ec)) {
-        std::error_code nested;  // a block inside this one has its own card
-        if (name.starts_with(".") || rel == fs::path(dirs.tests) || rel == fs::path(dirs.mocks) || fs::exists(it->path() / "block.ksl", nested)) {
-          it.disable_recursion_pending();
-        }
-        continue;
-      }
-      if (it->is_regular_file(ec) && name != "block.ksl" && name != "AGENTS.md" && name != "CLAUDE.md" && !name.starts_with(".")) files.push_back(it->path());
-    }
-    std::sort(files.begin(), files.end());
-    for (const auto& f : files) {
+    for (const auto& f : core::flat_block_files(s, *b)) {
       const auto name = label + core::rel_str(dir, f);
       const auto size = fs::file_size(f, ec);
       if ((!core::is_code_file(f) && !core::is_page_file(f)) || size > inline_max || size > budget) {
