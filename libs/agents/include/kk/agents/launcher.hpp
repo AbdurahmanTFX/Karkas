@@ -115,9 +115,10 @@ class RunLauncher {
   // What a result line of Claude Code says at its end: of an error the first line (its last one is "Message ID: ..."), of an
   // answer the last one; "" when the line is none.
   [[nodiscard]] static std::string answer_of(const std::string& result_line);
-  // The result of `agy -p --output-format json`, one line with its answer and its tokens, as a result line of Claude Code
-  // ("type":"result", without a cost: Antigravity names none); "" for any other text (docs/adr/0090).
-  [[nodiscard]] static std::string agy_result(const std::string& line);
+  // What a client's headless session wrote to its stdout, as a result line of Claude Code ("type":"result"): its last words, its
+  // tokens, its model and cost when it names them. Claude Code's own line as it is; Antigravity, Gemini CLI, Qwen Code,
+  // Codex and OpenCode in their JSON formats; "" when it reported nothing (docs/adr/0090, 0091).
+  [[nodiscard]] static std::string session_result(const std::string& output);
   // The client's own short text of an error line with JSON ("short_error":"..."), else the whole line.
   [[nodiscard]] static std::string short_error(std::string_view error_line);
   // The model of the tier above the one whose model is `model` ("" when it is the strongest or unknown).

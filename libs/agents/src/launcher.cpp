@@ -252,6 +252,7 @@ std::vector<std::string> RunLauncher::command_for(const llm::McpTurn& t, const s
                                   "exec",
                                   "--full-auto",
                                   "--skip-git-repo-check",
+                                  "--json",  // its events name the tokens (ADR 0091)
                                   "-c",
                                   "mcp_servers.karkas.command=" + json(cli_).dump(),
                                   "-c",
@@ -267,7 +268,8 @@ std::vector<std::string> RunLauncher::command_for(const llm::McpTurn& t, const s
   if (client == "gemini" || client == "qwen") {
     // Experimental headless Gemini CLI launcher (docs/adr/0055); Qwen Code is its fork, with the same flags (ADR 0076).
     // Each finds its karkas server in the settings.json of the working folder (the constructor).
-    std::vector<std::string> a = {bin(client == "gemini" ? "gemini" : "qwen"), "-p", prompt, "--yolo"};
+    std::vector<std::string> a = {bin(client == "gemini" ? "gemini" : "qwen"), "-p", prompt, "--yolo",
+                                  "--output-format", "stream-json"};  // its last line names the tokens (ADR 0091)
     if (own_model) {
       a.emplace_back("-m");
       a.push_back(mdl);
@@ -290,7 +292,7 @@ std::vector<std::string> RunLauncher::command_for(const llm::McpTurn& t, const s
   if (client == "opencode") {
     // Experimental: OpenCode's non-interactive run (ADR 0076), with the karkas server of the working folder's
     // opencode.json (the constructor).
-    std::vector<std::string> a = {bin("opencode"), "run"};
+    std::vector<std::string> a = {bin("opencode"), "run", "--format", "json"};  // its events name tokens and cost (ADR 0091)
     if (own_model) {
       a.emplace_back("--model");
       a.push_back(mdl);
@@ -728,12 +730,7 @@ std::string RunLauncher::result_line(const std::string& run, std::uintmax_t from
   auto text = core::read_file(dir_ / run);
   if (!text) return {};
   if (from > 0) *text = from < text->size() ? text->substr(from) : std::string();
-  auto lines = core::split(*text, '\n');
-  for (auto it = lines.rbegin(); it != lines.rend(); ++it) {
-    if (it->find("\"type\":\"result\"") != std::string::npos) return *it;
-    if (auto agy = agy_result(*it); !agy.empty()) return agy;
-  }
-  return {};
+  return session_result(*text);
 }
 
 std::string RunLauncher::answer_line(const std::string& run, std::uintmax_t from) const {
@@ -756,27 +753,164 @@ std::string RunLauncher::answer_of(const std::string& result_line) {
   return {};
 }
 
-std::string RunLauncher::agy_result(const std::string& line) {
-  if (!line.starts_with('{') || line.find("\"conversation_id\"") == std::string::npos) return {};
-  auto j = json::parse(line, nullptr, false);
-  if (!j.is_object() || !j.contains("status") || !j["status"].is_string() || !j.contains("usage") || !j["usage"].is_object()) return {};
-  auto str = [&](const char* k) { return j.contains(k) && j[k].is_string() ? j[k].get<std::string>() : std::string(); };
-  const auto& u = j["usage"];
-  auto num = [](const json& o, const char* k) { return o.contains(k) && o[k].is_number() ? o[k].get<std::int64_t>() : std::int64_t{0}; };
-  const bool failed = str("status") != "SUCCESS";
-  const double seconds = j.contains("duration_seconds") && j["duration_seconds"].is_number() ? j["duration_seconds"].get<double>() : 0.0;
-  // Its input is what the cache did not give (the cache reads are counted apart), its output has the thinking in it.
-  return json{{"type", "result"},
+namespace {
+
+std::string text_of(const json& o, const char* k) { return o.is_object() && o.contains(k) && o[k].is_string() ? o[k].get<std::string>() : std::string(); }
+std::int64_t count_of(const json& o, const char* k) { return o.is_object() && o.contains(k) && o[k].is_number() ? o[k].get<std::int64_t>() : std::int64_t{0}; }
+const json& part_of(const json& o, const char* k) {
+  static const json kNone = json::object();
+  return o.is_object() && o.contains(k) && o[k].is_object() ? o[k] : kNone;
+}
+// {"error": "words"} or {"error": {"message": "words"}}
+std::string error_of(const json& o) {
+  auto words = text_of(o, "error");
+  return words.empty() ? text_of(part_of(o, "error"), "message") : words;
+}
+
+// What a client reports of one session, in the words of Claude Code's result line: the input without what the cache gave
+// or took, the output with the thinking in it.
+struct Reported {
+  bool failed = false;
+  std::string words, model;
+  std::int64_t input = 0, output = 0, cache_read = 0, cache_write = 0, ms = 0, turns = 0;
+  double usd = 0;
+
+  [[nodiscard]] std::string line() const {
+    json j = {{"type", "result"},
               {"is_error", failed},
-              {"result", failed && !str("error").empty() ? str("error") : str("response")},
-              {"duration_ms", static_cast<std::int64_t>(seconds * 1000.0 + 0.5)},
-              {"num_turns", num(j, "num_turns")},
+              {"result", words},
+              {"duration_ms", ms},
+              {"num_turns", turns},
               {"usage",
-               {{"input_tokens", num(u, "input_tokens")},
-                {"output_tokens", num(u, "output_tokens")},
-                {"cache_read_input_tokens", num(u, "cache_read_tokens")},
-                {"cache_creation_input_tokens", 0}}}}
-      .dump(-1, ' ', false, json::error_handler_t::replace);
+               {{"input_tokens", std::max<std::int64_t>(input, 0)},
+                {"output_tokens", output},
+                {"cache_read_input_tokens", cache_read},
+                {"cache_creation_input_tokens", cache_write}}}};
+    if (!model.empty()) j["model"] = model;
+    if (usd > 0) j["total_cost_usd"] = usd;
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
+  }
+};
+
+// Antigravity, `agy -p --output-format json`: one line at the end.
+std::optional<Reported> agy_report(const json& j) {
+  if (!j.contains("conversation_id") || text_of(j, "status").empty() || !j.contains("usage")) return std::nullopt;
+  const auto& u = part_of(j, "usage");
+  Reported r;
+  r.failed = text_of(j, "status") != "SUCCESS";
+  r.words = r.failed ? error_of(j) : std::string();
+  if (r.words.empty()) r.words = text_of(j, "response");
+  if (j.contains("duration_seconds") && j["duration_seconds"].is_number()) r.ms = static_cast<std::int64_t>(j["duration_seconds"].get<double>() * 1000.0 + 0.5);
+  r.turns = count_of(j, "num_turns");
+  r.input = count_of(u, "input_tokens");  // the cache reads are counted apart
+  r.output = count_of(u, "output_tokens");
+  r.cache_read = count_of(u, "cache_read_tokens");
+  return r;
+}
+
+// Gemini CLI, `--output-format stream-json`: its last line, {"type":"result","status":...,"stats":{...}}. Its input has the
+// cache in it, its output not the thinking; the total has everything.
+std::optional<Reported> gemini_report(const json& j) {
+  if (text_of(j, "type") != "result" || !j.contains("stats") || j.contains("usage")) return std::nullopt;
+  const auto& st = part_of(j, "stats");
+  Reported r;
+  r.failed = text_of(j, "status") == "error";
+  r.words = error_of(j);
+  r.ms = count_of(st, "duration_ms");
+  const auto shown = count_of(st, "input_tokens");
+  r.cache_read = count_of(st, "cached");
+  r.input = shown - r.cache_read;
+  r.output = std::max(count_of(st, "output_tokens"), count_of(st, "total_tokens") - shown);
+  std::int64_t most = -1;  // it may ask a small model on the side: the one that did the work names the price
+  for (const auto& [name, m] : part_of(st, "models").items()) {
+    if (const auto n = count_of(m, "total_tokens"); n > most) {
+      most = n;
+      r.model = name;
+    }
+  }
+  return r;
+}
+
+// Qwen Code, `--output-format stream-json`: Claude Code's result line, but the input has the cache in it and the words of an
+// error lie in "error". Claude Code's own line has no total of tokens.
+std::optional<Reported> qwen_report(const json& j) {
+  const auto& u = part_of(j, "usage");
+  const bool own_error = j.contains("error") && !j.contains("result");
+  if (text_of(j, "type") != "result" || j.contains("total_cost_usd") || (!u.contains("total_tokens") && !own_error)) return std::nullopt;
+  Reported r;
+  r.failed = j.contains("is_error") && j["is_error"] == true;
+  r.words = r.failed ? error_of(j) : text_of(j, "result");
+  r.ms = count_of(j, "duration_ms");
+  r.turns = count_of(j, "num_turns");
+  const auto shown = count_of(u, "input_tokens");
+  r.cache_read = count_of(u, "cache_read_input_tokens");
+  r.input = shown - r.cache_read;
+  r.output = std::max(count_of(u, "output_tokens"), count_of(u, "total_tokens") - shown);
+  return r;
+}
+
+// Clients without a line at the end: Codex (`exec --json`: usage with every turn.completed, the cache inside the input) and
+// OpenCode (`run --format json`: tokens and cost with every step_finish, the thinking apart).
+std::optional<Reported> events_report(const std::vector<std::string>& lines) {
+  Reported r;
+  bool any = false;
+  for (const auto& line : lines) {
+    if (!line.starts_with('{')) continue;
+    const auto j = json::parse(line, nullptr, false);
+    if (!j.is_object()) continue;
+    const auto type = text_of(j, "type");
+    const auto& part = part_of(j, "part");
+    if (type == "turn.completed") {
+      const auto& u = part_of(j, "usage");
+      const auto read = count_of(u, "cached_input_tokens"), wrote = count_of(u, "cache_write_input_tokens");
+      r.input += count_of(u, "input_tokens") - read - wrote;
+      r.output += count_of(u, "output_tokens");
+      r.cache_read += read;
+      r.cache_write += wrote;
+      ++r.turns;
+      r.failed = false;
+      any = true;
+    } else if (type == "step_finish" && part.contains("tokens")) {
+      const auto& t = part_of(part, "tokens");
+      r.input += count_of(t, "input");
+      r.output += count_of(t, "output") + count_of(t, "reasoning");
+      r.cache_read += count_of(part_of(t, "cache"), "read");
+      r.cache_write += count_of(part_of(t, "cache"), "write");
+      if (part.contains("cost") && part["cost"].is_number()) r.usd += part["cost"].get<double>();
+      ++r.turns;
+      any = true;
+    } else if (type == "turn.failed" || (type == "error" && !error_of(j).empty())) {
+      r.failed = true;
+      r.words = error_of(j);
+      any = true;
+    } else if (type == "item.completed" && text_of(part_of(j, "item"), "type") == "agent_message") {
+      r.words = text_of(part_of(j, "item"), "text");
+    } else if (type == "text" && !text_of(part, "text").empty()) {
+      r.words = text_of(part, "text");
+    }
+  }
+  return any ? std::optional<Reported>(std::move(r)) : std::nullopt;
+}
+
+}  // namespace
+
+std::string RunLauncher::session_result(const std::string& output) {
+  const auto lines = core::split(output, '\n');
+  for (auto it = lines.rbegin(); it != lines.rend(); ++it) {
+    const bool result = it->find("\"type\":\"result\"") != std::string::npos;
+    if (!result && (!it->starts_with('{') || it->find("\"conversation_id\"") == std::string::npos)) continue;
+    const auto j = json::parse(*it, nullptr, false);
+    if (!j.is_object()) {
+      if (result) return *it;
+      continue;
+    }
+    for (const auto& report : {agy_report(j), gemini_report(j), qwen_report(j)}) {
+      if (report) return report->line();
+    }
+    if (result) return *it;
+  }
+  const auto events = events_report(lines);
+  return events ? events->line() : std::string();
 }
 
 std::string RunLauncher::connection_failed(const std::string& result_line) {
@@ -978,25 +1112,29 @@ std::optional<double> client_cost(const core::Config& cfg, const std::string& mo
 void RunLauncher::record_cost(const std::string& run, const Session& s, const std::string& result_line) const {
   auto j = json::parse(result_line, nullptr, false);
   if (!j.is_object()) return;
-  const bool claude = s.client.empty() || s.client == "claude" || j.contains("total_cost_usd");
+  const bool claude = s.client.empty() || s.client == "claude";
+  const bool named_cost = claude || j.contains("total_cost_usd");  // OpenCode names it too
   std::string model = s.model;
   if (!claude && s.named_model.empty()) {  // not told a model, the client ran its own
-    if (auto own = llm::client_model(s.client); !own.empty()) model = own;
+    auto own = text_of(j, "model");
+    if (own.empty()) own = llm::client_model(s.client);
+    if (!own.empty()) model = own;
   }
   json row = {{"run", run},
               {"model", model},
-              {"duration_ms", j.value("duration_ms", 0)},
+              {"duration_ms", count_of(j, "duration_ms") > 0 || s.started == 0 ? count_of(j, "duration_ms") : (now_s() - s.started) * 1000},
               {"num_turns", j.value("num_turns", 0)},
               {"is_error", j.value("is_error", false)},
               {"ts", now_s()}};
   if (j.contains("usage")) row["usage"] = j["usage"];
-  if (claude) {
+  if (named_cost) {
     row["cost_usd"] = j.value("total_cost_usd", 0.0);
   } else if (j.contains("usage") && j["usage"].is_object()) {
     metrics::Tokens t;
     t.input = j["usage"].value("input_tokens", std::int64_t{0});
     t.output = j["usage"].value("output_tokens", std::int64_t{0});
     t.cache_read = j["usage"].value("cache_read_input_tokens", std::int64_t{0});
+    t.cache_write_5m = j["usage"].value("cache_creation_input_tokens", std::int64_t{0});
     // [prices] may name the client as the list of runs does ("Antigravity"): the line `karkas cost` offers.
     const auto client = llm::mcp_client_name(s.client);
     const bool by_client = s.named_model.empty() && !cfg_.prices.contains(model) && cfg_.prices.contains(client);

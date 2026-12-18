@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "kk/core/error.hpp"
@@ -34,11 +35,15 @@ struct TestResult {
   [[nodiscard]] int total() const { return contract.total + unit.total + integration.total; }
 };
 
+// How the reason of a review mark begins when an agent changed the files of the block and its run then ended without the
+// work done (a limit, a failed report): the block looks written and may lack parts (docs/adr/0091).
+inline constexpr std::string_view kUnfinished = "unfinished";
+
 struct ProjectState {
   std::string l0_hash;
   std::int64_t l0_at = 0;
   std::map<std::string, std::string> frozen_api;  // block → api hash at approval
-  std::map<std::string, std::string> review;      // block → reason (needs_review)
+  std::map<std::string, std::string> review;      // block → reason (needs_review); kUnfinished: work left half done
   std::map<std::string, TestResult> tests;
 };
 

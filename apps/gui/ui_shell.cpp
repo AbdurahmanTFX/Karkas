@@ -2361,6 +2361,7 @@ void Ui::draw_inspector(const Model& m) {
   }
   ImGui::Spacing();
   ImGui::PushTextWrapPos(0);
+  if (!b->review.empty()) ImGui::TextColored(theme::col(theme::kOrange), "%s", b->review.c_str());
   ImGui::TextUnformatted(b->purpose.c_str());
   ImGui::PopTextWrapPos();
   ImGui::Spacing();

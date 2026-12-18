@@ -102,7 +102,7 @@ const ProviderPreset* find_provider_preset(std::string_view id);
 // The vendor's list price of a model as a client names it ("Gemini Helium (High)", "gemini-4-neon-high",
 // "claude-opus-5-5"): its effort does not matter. nullopt when Karkas does not know it (docs/adr/0090).
 std::optional<core::Price> list_price(std::string_view model);
-// The model an MCP client runs when Karkas names none, from the client's own settings (Antigravity); "" = not known.
+// The model an MCP client runs when Karkas names none, from the client's own settings (Antigravity, Codex); "" = not known.
 std::string client_model(std::string_view client, const DiscoverOptions& opts = {});
 
 // The MCP clients Karkas can connect, in the order the GUI offers them (one list for discovery,

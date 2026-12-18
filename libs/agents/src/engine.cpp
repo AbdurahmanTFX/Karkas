@@ -1228,6 +1228,38 @@ struct Engine::Impl {
                          const std::string& difficulty, const std::string& prompt_name = "worker",
                          const std::string& fixed_tier = "", const LeafToolHost::ApproveNow& approve_now = {},
                          const Baseline& before = {}) {
+    auto code = [&] {
+      auto s = schema();
+      return s ? index::block_code_hash(index::collect_code_files(*s), block) : std::string();
+    };
+    const auto was = code();
+    auto out = work_on_leaf(block, tid, task, difficulty, prompt_name, fixed_tier, approve_now, before);
+    // Files that were changed and not finished make a block look written: it is marked until a worker reports it done, its
+    // ticket closes or a human confirms it (docs/adr/0091).
+    index::StateStore store(root);
+    std::lock_guard lk(mu);
+    if (out.status == "done" || out.status == "fixed") {
+      clear_unfinished([&](const std::string& b, const std::string&) { return b == block; });
+    } else if ((out.status == "failed" || out.status == "escalated") && code() != was) {
+      (void)store.mark_review(block, fmt::format("{}{}: {}", index::kUnfinished, tid.empty() ? "" : " (" + tid + ")",
+                                                 out.cause.empty() ? "its run changed the files and ended without a report" : shorten(out.cause, 200)));
+    }
+    return out;
+  }
+
+  void clear_unfinished(const std::function<bool(const std::string& block, const std::string& reason)>& which) {
+    index::StateStore store(root);
+    std::lock_guard lk(mu);
+    auto st = store.load();
+    if (!st) return;
+    for (const auto& [b, reason] : st->review) {
+      if (reason.starts_with(index::kUnfinished) && which(b, reason)) (void)store.clear_review(b);
+    }
+  }
+
+  LeafOutcome work_on_leaf(const std::string& block, const std::string& tid, const std::string& task, const std::string& difficulty,
+                           const std::string& prompt_name, const std::string& fixed_tier, const LeafToolHost::ApproveNow& approve_now,
+                           const Baseline& before) {
     LeafOutcome out;
     auto s = schema();
     if (!s) {
@@ -1563,7 +1595,7 @@ struct Engine::Impl {
       history += fmt::format("attempt {} ({}): cause={} fix={} -> {}\n", attempt, tier, shorten(out.cause, 120),
                              shorten(out.fix, 120), shorten(out.test_text.empty() ? res.outcome : out.test_text, 160));
       bool exhausted = res.outcome == "budget" || res.outcome == "max_steps" || res.outcome == "timeout";
-      if (exhausted && out.cause.empty()) {  // said in the summary: the files it wrote make the block look finished (ADR 0090)
+      if (exhausted && res.terminal_tool != "report") {  // said in the summary: the files it wrote make the block look finished (ADR 0090)
         out.cause = fmt::format("its run ended on a limit ({}) before its report: look through what it wrote, parts may be missing", res.outcome);
       }
       if (at_tier >= cfg.attempts_before_escalation || exhausted) {
@@ -3087,7 +3119,8 @@ kk::Result<std::string> Engine::implement_flat(const std::string& target) {
     for (const auto& b : s->blocks) {
       if (!b.has_code() || b.external() || !core::Schema::is_under(scope, b.id)) continue;
       const auto* row = snap.block(b.id);
-      if (written[b.id] && (row == nullptr || row->status != "failing")) continue;
+      const bool unfinished = row != nullptr && row->review.starts_with(index::kUnfinished);
+      if (written[b.id] && !unfinished && (row == nullptr || row->status != "failing")) continue;
       (b.kind == core::BlockKind::Entry ? entries : core::is_style_block(s->project, b, root_) ? styles : blocks).push_back(b.id);
     }
   }
@@ -3440,6 +3473,7 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       if (auto s = m.schema()) {
         for (const auto& ref : core::release_pins(*s, id)) lines.push_back({"note", "unpinned " + ref, {}, 0});
       }
+      m.clear_unfinished([&](const std::string&, const std::string& reason) { return core::contains(reason, "(" + id + ")"); });
     }
     (void)m.tickets.add_result(id, lines);
     m.set_status(id, st);

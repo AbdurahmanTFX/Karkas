@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <regex>
 #include <set>
 
 #include "kk/core/paths.hpp"
@@ -1753,6 +1754,16 @@ std::optional<core::Price> list_price(std::string_view model) {
 }
 
 std::string client_model(std::string_view client, const DiscoverOptions& opts) {
+  if (client == "codex") {  // ~/.codex/config.toml, above its first table
+    auto toml = core::read_file(home_of(opts) / ".codex" / "config.toml");
+    if (!toml) return {};
+    static const std::regex named(R"re(^\s*model\s*=\s*["']([^"']+)["'])re");
+    for (const auto& line : core::split(*toml, '\n')) {
+      if (core::trim(line).starts_with('[')) break;
+      if (std::smatch m; std::regex_search(line, m, named)) return m[1].str();
+    }
+    return {};
+  }
   if (client != "agy") return {};
   auto text = core::read_file(home_of(opts) / ".gemini" / "antigravity-cli" / "settings.json");
   if (!text) return {};

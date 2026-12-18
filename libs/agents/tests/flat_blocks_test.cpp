@@ -151,6 +151,37 @@ TEST_CASE("flat: implement needs no frozen api/, sends each block after those it
   CHECK(g.model.calls.size() == 8);
 }
 
+TEST_CASE("flat: a block whose run ended before its report is marked, and implement takes it again (ADR 0091)") {
+  Design g;
+  g.tests.check_fn = states({whole()});
+  g.cfg.max_steps_worker = 2;
+  g.cfg.escalate = {"cheap"};
+  g.writes("content.js", "var content = { texts: function () { return ['a']; } };\n");
+  // gallery writes its file and never reports: the steps of its run are over.
+  g.model.tool("write_file", {{"path", "gallery.js"}, {"content", "var gallery = { render: function (root) { root.x = content.texts(); } };\n"}});
+  g.model.tool("read_file", {{"path", "gallery.js"}});
+  g.writes("app.js", "gallery.render(document.body, content.texts());\n");
+  g.writes("theme.css", "body { margin: 0 }\n");
+  auto r = g.start().implement("all");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK_MESSAGE(core::contains(*r, "worker gallery: escalated"), *r);
+  CHECK_MESSAGE(core::contains(*r, "its run ended on a limit (max_steps)"), *r);
+  auto snap = g.engine->index().snapshot();
+  REQUIRE(snap.block("gallery") != nullptr);
+  CHECK(snap.block("gallery")->status == "needs_review");
+  CHECK_MESSAGE(snap.block("gallery")->review.starts_with("unfinished: "), snap.block("gallery")->review);
+  CHECK(snap.block("content")->status == "implemented");
+  CHECK_MESSAGE(core::contains(g.engine->index().status("gallery").value_or(""), "review unfinished: its run ended on a limit"), "");
+
+  // Again: only the unfinished block, and its report takes the mark away.
+  const auto before = g.model.calls.size();
+  g.model.tool("report", report("done", "nothing was missing"));
+  auto again = g.engine->implement("all");
+  REQUIRE(again);
+  CHECK(g.model.calls.size() == before + 1);
+  CHECK(g.engine->index().snapshot().block("gallery")->status == "implemented");
+}
+
 TEST_CASE("flat: what implement leaves broken goes to the repair as a ticket") {
   Design g;
   g.tests.check_fn = states({whole()});

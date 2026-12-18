@@ -980,6 +980,7 @@ kk::Result<std::string> Index::status(std::string_view block) {
     if (!bb) return std::unexpected(bb.error());
     const auto& b = **bb;
     out += fmt::format("status {} {}\n", b.id, b.status);
+    if (!b.review.empty()) out += "review " + b.review + "\n";
     // The state of the contract, so an agent above knows who may change api/ (ADR 0020).
     if (!b.api_hash.empty()) {
       bool any_frozen = std::any_of(s.blocks.begin(), s.blocks.end(), [](const BlockRow& x) { return !x.api_frozen_hash.empty(); });
@@ -1036,7 +1037,7 @@ kk::Result<std::string> Index::status(std::string_view block) {
   std::vector<std::vector<std::string>> rows;
   for (const auto& b : s.blocks) {
     if (b.kind == "group" || b.status == "passing") continue;
-    rows.push_back({b.id, status_text(b)});
+    rows.push_back({b.id, b.review.empty() ? status_text(b) : status_text(b) + ": " + b.review});
   }
   out += table(rows);
   int errors = 0;

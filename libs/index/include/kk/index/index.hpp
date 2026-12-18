@@ -45,6 +45,7 @@ struct BlockRow {
   int failed_tests = 0;   // failing test cases (own; subtree for groups)
   int drift_errors = 0;   // E-level drift issues (own; subtree for groups)
   int impl_lines = 0;
+  std::string review;     // why it is needs_review
 };
 
 struct DriftRow {

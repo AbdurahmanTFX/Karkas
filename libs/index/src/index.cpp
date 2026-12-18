@@ -1184,6 +1184,13 @@ Snapshot Index::snapshot() {
     }
     b.impl_lines = impl_lines[b.id];
   }
+  if (std::any_of(snap.blocks.begin(), snap.blocks.end(), [](const BlockRow& b) { return b.status == "needs_review"; })) {
+    if (auto st = StateStore(root_).load()) {
+      for (auto& b : snap.blocks) {
+        if (auto it = st->review.find(b.id); it != st->review.end()) b.review = it->second;
+      }
+    }
+  }
   for (auto& g : snap.blocks) {
     if (g.kind != "group") continue;
     int worst = -1;

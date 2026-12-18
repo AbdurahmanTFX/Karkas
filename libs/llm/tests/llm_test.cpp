@@ -481,6 +481,9 @@ TEST_CASE("llm: list prices by the name a client gives its model, and the model 
   test::write(home / ".gemini/antigravity-cli/settings.json", R"J({"colorScheme": "dark", "model": "Gemini Helium (High)"})J");
   CHECK(llm::client_model("agy", opts) == "Gemini Helium (High)");
   CHECK(llm::client_model("cursor", opts).empty());
+  CHECK(llm::client_model("codex", opts).empty());
+  test::write(home / ".codex/config.toml", "# model = \"old\"\nmodel = \"gpt-5.5\"\n[profiles.x]\nmodel = \"other\"\n");
+  CHECK(llm::client_model("codex", opts) == "gpt-5.5");
 }
 
 TEST_CASE("llm: CurlTransport bounds HTTP response body size and cleans up handles across threads") {

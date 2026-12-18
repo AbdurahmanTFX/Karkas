@@ -723,17 +723,68 @@ echo '{"conversation_id":"c1","status":"SUCCESS","response":"Run ended.\n","dura
 }
 #endif
 
-TEST_CASE("mcp mode: the result of an Antigravity session reads like one of Claude Code (ADR 0090)") {
+TEST_CASE("mcp mode: what a session of any client reported reads like the result of Claude Code (ADR 0090, 0091)") {
   using L = agents::RunLauncher;
-  CHECK(L::agy_result("Run ended.").empty());
-  CHECK(L::agy_result(R"({"type":"result","result":"x","usage":{}})").empty());  // Claude Code's own
-  auto ok = json::parse(L::agy_result(R"({"conversation_id":"c","status":"SUCCESS","response":"ok\n","duration_seconds":1.5,"num_turns":1,"usage":{"input_tokens":10,"output_tokens":2,"cache_read_tokens":3}})"));
-  CHECK(ok["is_error"] == false);
-  CHECK(L::answer_of(ok.dump()) == "ok");
-  CHECK_FALSE(ok.contains("total_cost_usd"));
-  auto bad = json::parse(L::agy_result(R"({"conversation_id":"","status":"ERROR","response":"","error":"invalid model selection: nope\nAvailable models:\n  x","usage":{"input_tokens":0,"output_tokens":0,"cache_read_tokens":0}})"));
-  CHECK(bad["is_error"] == true);
-  CHECK(L::answer_of(bad.dump()) == "invalid model selection: nope");
+  auto tokens = [](const json& j) {
+    const auto& u = j["usage"];
+    return std::vector<std::int64_t>{u["input_tokens"], u["cache_read_input_tokens"], u["cache_creation_input_tokens"], u["output_tokens"]};
+  };
+  using Counts = std::vector<std::int64_t>;
+  CHECK(L::session_result("Run ended.").empty());
+  CHECK(L::session_result("").empty());
+  // Claude Code's own line stays as it is.
+  const std::string claude = R"({"type":"result","is_error":false,"result":"x","total_cost_usd":0.5,"usage":{"input_tokens":3,"output_tokens":4}})";
+  CHECK(L::session_result("{\"type\":\"system\"}\n" + claude + "\n") == claude);
+
+  SUBCASE("Antigravity") {
+    auto ok = json::parse(L::session_result(R"({"conversation_id":"c","status":"SUCCESS","response":"ok\n","duration_seconds":1.5,"num_turns":1,"usage":{"input_tokens":10,"output_tokens":2,"cache_read_tokens":3}})"));
+    CHECK(ok["is_error"] == false);
+    CHECK(L::answer_of(ok.dump()) == "ok");
+    CHECK(tokens(ok) == Counts{10, 3, 0, 2});
+    CHECK_FALSE(ok.contains("total_cost_usd"));
+    auto bad = json::parse(L::session_result(R"({"conversation_id":"","status":"ERROR","response":"","error":"invalid model selection: nope\nAvailable models:\n  x","usage":{"input_tokens":0,"output_tokens":0,"cache_read_tokens":0}})"));
+    CHECK(bad["is_error"] == true);
+    CHECK(L::answer_of(bad.dump()) == "invalid model selection: nope");
+  }
+  SUBCASE("Gemini CLI: the input has the cache in it, the total the thinking") {
+    auto ok = json::parse(L::session_result(R"({"type":"init","timestamp":"t","session_id":"s","model":"auto"}
+{"type":"message","timestamp":"t","role":"assistant","content":"Run ended.","delta":true}
+{"type":"result","timestamp":"t","status":"success","stats":{"total_tokens":1500,"input_tokens":1000,"output_tokens":200,"cached":700,"input":300,"duration_ms":42,"tool_calls":3,"models":{"gemini-flash-lite":{"total_tokens":100},"gemini-4-neon":{"total_tokens":1400}}}})"));
+    CHECK(tokens(ok) == Counts{300, 700, 0, 500});
+    CHECK(ok["model"] == "gemini-4-neon");
+    CHECK(ok["duration_ms"] == 42);
+    auto bad = L::session_result(R"({"type":"result","timestamp":"t","status":"error","error":{"type":"Error","message":"getaddrinfo ENOTFOUND x"},"stats":{"total_tokens":0,"input_tokens":0,"output_tokens":0,"cached":0}})");
+    CHECK(L::connection_failed(bad) == "getaddrinfo ENOTFOUND x");
+  }
+  SUBCASE("Qwen Code: Claude Code's words, the cache inside the input") {
+    auto ok = json::parse(L::session_result(R"({"type":"result","subtype":"success","is_error":false,"duration_ms":9,"num_turns":4,"result":"done","usage":{"input_tokens":1000,"output_tokens":50,"cache_read_input_tokens":600,"total_tokens":1050}})"));
+    CHECK(tokens(ok) == Counts{400, 600, 0, 50});
+    CHECK(ok["num_turns"] == 4);
+    auto bad = L::session_result(R"({"type":"result","subtype":"error_during_execution","is_error":true,"duration_ms":9,"num_turns":1,"usage":{"input_tokens":0,"output_tokens":0},"error":{"message":"429 quota exceeded"}})");
+    CHECK(L::answer_of(bad) == "429 quota exceeded");
+  }
+  SUBCASE("Codex: every turn reports, the cache inside the input") {
+    auto ok = json::parse(L::session_result(R"({"type":"thread.started","thread_id":"t"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"i","type":"agent_message","text":"Run ended."}}
+{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens":600,"cache_write_input_tokens":100,"output_tokens":80,"reasoning_output_tokens":30}}
+{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":1}})"));
+    CHECK(tokens(ok) == Counts{310, 600, 100, 81});
+    CHECK(ok["result"] == "Run ended.");
+    auto bad = L::session_result("{\"type\":\"turn.started\"}\n{\"type\":\"turn.failed\",\"error\":{\"message\":\"no such model\"}}\n");
+    CHECK(L::answer_of(bad) == "no such model");
+  }
+  SUBCASE("OpenCode: every step reports its tokens and its cost") {  // the lines of opencode 2.2.7
+    auto ok = json::parse(L::session_result(R"({"type":"step_start","timestamp":1,"sessionID":"s","part":{"type":"step-start"}}
+{"type":"text","timestamp":2,"sessionID":"s","part":{"type":"text","text":"ok"}}
+{"type":"step_finish","timestamp":3,"sessionID":"s","part":{"type":"step-finish","reason":"tool-calls","cost":0.25,"tokens":{"input":4015,"output":3,"reasoning":7,"cache":{"read":4736,"write":5}}}}
+{"type":"step_finish","timestamp":4,"sessionID":"s","part":{"type":"step-finish","reason":"stop","cost":0.5,"tokens":{"input":1,"output":1,"reasoning":0,"cache":{"read":0,"write":0}}}})"));
+    CHECK(tokens(ok) == Counts{4016, 4736, 5, 11});
+    CHECK(ok["total_cost_usd"].get<double>() == doctest::Approx(0.75));
+    CHECK(ok["result"] == "ok");
+    auto bad = L::session_result(R"({"type":"error","timestamp":1,"sessionID":"s","error":{"type":"provider.no-route","message":"Model unavailable: opencode/nope-model"}})");
+    CHECK(L::answer_of(bad) == "Model unavailable: opencode/nope-model");
+  }
 }
 
 TEST_CASE("mcp mode: any MCP client works with zero [models.*] configured (ADR 0055)") {
@@ -820,25 +871,27 @@ TEST_CASE("mcp mode: generalized RunLauncher supports custom template, codex and
   codex_cfg.mcp_launch = "codex";
   agents::RunLauncher l_codex(d.path(), codex_cfg);
   auto cx = l_codex.command_for(turn);
-  REQUIRE(cx.size() == 11);
+  REQUIRE(cx.size() == 12);
   CHECK(cx[0] == "codex");
   CHECK(cx[1] == "exec");
   CHECK(cx[2] == "--full-auto");
   CHECK(cx[3] == "--skip-git-repo-check");  // it starts outside the project, in no git repository (ADR 0076)
-  CHECK(cx[8] == "-m");
-  CHECK(cx[9] == "o3");
+  CHECK(cx[4] == "--json");  // its events name the tokens (ADR 0091)
+  CHECK(cx[9] == "-m");
+  CHECK(cx[10] == "o3");
 
   core::Config gemini_cfg;
   gemini_cfg.mcp_launch = "gemini";
   turn.model = "gemini-2.5-pro";
   agents::RunLauncher l_gemini(d.path(), gemini_cfg);
   auto gm = l_gemini.command_for(turn);
-  REQUIRE(gm.size() == 6);
+  REQUIRE(gm.size() == 8);
   CHECK(gm[0] == "gemini");
   CHECK(gm[1] == "-p");
   CHECK(gm[3] == "--yolo");
-  CHECK(gm[4] == "-m");
-  CHECK(gm[5] == "gemini-2.5-pro");
+  CHECK(gm[5] == "stream-json");  // its last line names the tokens (ADR 0091)
+  CHECK(gm[6] == "-m");
+  CHECK(gm[7] == "gemini-2.5-pro");
 }
 
 TEST_CASE("mcp mode: a level pinned to a provider=mcp tier runs through MCP even when [agents] mode is api (ADR 0055)") {
@@ -1006,12 +1059,12 @@ TEST_CASE("mcp mode: sessions start outside the project, where each client finds
   agents::RunLauncher lx(d.path(), codex_cfg);
   turn.client.clear();
   auto cx = lx.command_for(turn);
-  REQUIRE(cx.size() > 7);
-  CHECK(cx[4] == "-c");
-  CHECK(cx[5].starts_with("mcp_servers.karkas.command="));
-  CHECK(cx[6] == "-c");
-  CHECK(cx[7].starts_with("mcp_servers.karkas.args=["));
-  CHECK_MESSAGE(core::contains(cx[7], "\"--only-agent\",\"--client\",\"codex\""), cx[7]);
+  REQUIRE(cx.size() > 8);
+  CHECK(cx[5] == "-c");
+  CHECK(cx[6].starts_with("mcp_servers.karkas.command="));
+  CHECK(cx[7] == "-c");
+  CHECK(cx[8].starts_with("mcp_servers.karkas.args=["));
+  CHECK_MESSAGE(core::contains(cx[8], "\"--only-agent\",\"--client\",\"codex\""), cx[8]);
 }
 
 TEST_CASE("mcp mode: an API tier's model goes only to the client of its vendor, the others run their own (ADR 0076)") {
