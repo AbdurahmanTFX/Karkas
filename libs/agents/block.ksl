@@ -18,5 +18,6 @@ use     libs.core
 inv     the orchestrator never receives source code
 inv     a stopped agent is never retried or escalated; its ticket stays open
 inv     a worker keeps the public declarations of an imported block's headers unless its card changed
-inv     a worker writes only impl/ and tests/unit/ of its own leaf, or the listed files of its imported block; only the repair agent works on all blocks at once, within the scope of its ticket
 inv     a ticket of finished work closes only after the whole project was checked
+inv     a worker writes only impl/ and tests/unit/ of its own leaf, outside C/C++ its folder without the card and tests/contract/, or the listed files of its imported block; only the repair agent works on all blocks at once, within the scope of its ticket
+inv     a ticket corrects errors of the cards by itself only before L0 is approved or with auto_approve

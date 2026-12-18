@@ -1,0 +1,12 @@
+@change C-0003
+from    mcp
+reason  ADR 0086: blocks outside C/C++ have no api/, pages are read for what they load, card errors end no ticket
+status  approved
+--- diff
+~ @block libs.core
++ fn flat_blocks(Project) -> bool
++ fn page_refs(html) -> PageRef[]
+~ @block libs.agents
+- inv a worker writes only impl/ and tests/unit/ of its own leaf, or the listed files of its imported block; only the repair agent works on all blocks at once, within the scope of its ticket
++ inv a worker writes only impl/ and tests/unit/ of its own leaf, outside C/C++ its folder without the card and tests/contract/, or the listed files of its imported block; only the repair agent works on all blocks at once, within the scope of its ticket
++ inv a ticket corrects errors of the cards by itself only before L0 is approved or with auto_approve
