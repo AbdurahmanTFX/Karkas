@@ -10,10 +10,10 @@
 #include <string>
 #include <vector>
 
+#include "kk/agents/adapt_tools.hpp"
 #include "kk/agents/changes.hpp"
 #include "kk/agents/desk.hpp"
 #include "kk/agents/edit.hpp"
-#include "kk/agents/tools.hpp"
 #include "kk/agents/types.hpp"
 #include "kk/agents/whole.hpp"
 #include "kk/core/error.hpp"

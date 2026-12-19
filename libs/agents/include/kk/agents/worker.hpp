@@ -8,16 +8,25 @@
 
 #include "kk/agents/desk.hpp"
 #include "kk/agents/leaf_outcome.hpp"
+#include "kk/agents/leaf_tools.hpp"
 #include "kk/agents/repair.hpp"
-#include "kk/agents/tools.hpp"
 
 namespace kk::agents {
 
-// approve_now: Auto approves the worker's card diff in its run, which goes on (ADR 0026).
-LeafOutcome run_worker(Desk& desk, const std::string& block, const std::string& tid, const std::string& task,
-                       const std::string& difficulty, const std::string& prompt_name = "worker",
-                       const std::string& fixed_tier = "", const LeafToolHost::ApproveNow& approve_now = {},
-                       const Baseline& before = {});
+// What a worker is sent to do at a block.
+struct WorkerJob {
+  std::string block;
+  std::string ticket = {};      // "" = outside tickets
+  std::string task = {};
+  std::string difficulty = {};  // S | M | L, for the router
+  std::string prompt = "worker";
+  std::string tier = {};        // "" = a pin of the human or the router chooses
+  // Auto approves the worker's card diff in its run, which goes on (ADR 0026).
+  LeafToolHost::ApproveNow approve_now = {};
+  Baseline before = {};         // what was broken before the ticket
+};
+
+LeafOutcome run_worker(Desk& desk, const WorkerJob& job);
 
 void clear_unfinished(Desk& desk, const std::function<bool(const std::string& block, const std::string& reason)>& which);
 

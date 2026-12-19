@@ -15,9 +15,9 @@
 
 #include "kk/agents/desk.hpp"
 #include "kk/agents/leaf_outcome.hpp"
+#include "kk/agents/leaf_tools.hpp"
 #include "kk/agents/repair.hpp"
 #include "kk/agents/testing.hpp"
-#include "kk/agents/tools.hpp"
 #include "kk/agents/whole.hpp"
 #include "kk/core/model.hpp"
 #include "kk/core/schema.hpp"

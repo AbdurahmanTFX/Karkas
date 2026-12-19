@@ -79,25 +79,6 @@ class RunLauncher {
   // row, before the run stops and says it (a Wi-Fi that was away for a minute; docs/adr/0084).
   static inline int network_wait_s = 20;
   static inline int network_tries = 6;
-  // The text of a session's result line when it ended on the usage limit, empty otherwise.
-  [[nodiscard]] static std::string usage_limit(const std::string& result_line);
-  // The text of a session's result line when the model's safeguards refused the turn ("Sonnet 5.5's
-  // safeguards flagged this message ... change your model"), empty otherwise. The run then goes on at
-  // once with the next tier's model (Endless Sky's C3 run 5: Sonnet refused a fix worker's turn twice,
-  // Opus served it); the try does not count.
-  [[nodiscard]] static std::string refusal(const std::string& result_line);
-  // Why a session failed, from what it wrote to stderr: its last line that is not empty, without terminal colours,
-  // at most 200 characters ("" when it wrote nothing). OpenCode on a model that is gone: "Error: Model ... deprecated."
-  [[nodiscard]] static std::string error_line(std::string_view text);
-  // The error of a session that ended on the limit of its client's subscription or API ("RESOURCE_EXHAUSTED (code
-  // 429): Individual quota reached ... Resets in 2h1m39s", "429 Too Many Requests", "rate limit"), from its error
-  // line: the client's own short text when it gives one, "" for any other failure (ADR 0083).
-  [[nodiscard]] static std::string quota_reached(std::string_view error_line);
-  // In how many seconds that limit resets, as its text says ("Resets in 2h1m39s", "try again in 20s"); 0 = not said.
-  [[nodiscard]] static std::int64_t quota_reset_s(std::string_view text);
-  // The same for a text that names the time of the day, as Claude Code does ("resets 8:20pm (Asia/Bishkek)", "resets Dec
-  // 21, 9am"), from `now` (unix seconds) by the clock of this computer, whose zone Claude Code names; 0 = not said.
-  [[nodiscard]] static std::int64_t clock_reset_s(std::string_view text, std::int64_t now);
   // How long no Claude session starts after its limit `text`: until it resets (quota_margin_s later), but a far reset is
   // looked at again every limit_check_s (a bigger plan ends the limit early); limit_retry_s when the text names no time.
   [[nodiscard]] static std::int64_t limit_pause_s(std::string_view text, std::int64_t now);
@@ -106,21 +87,6 @@ class RunLauncher {
   // clocks differ); a later one stops the run, and no session of the client starts before it (docs/adr/0085).
   static inline int quota_wait_max_s = 6 * 3600;
   static inline int quota_margin_s = 20;
-  // The line of a session's stderr that says its client has no connection ("no such host", "ECONNREFUSED", "network
-  // issue"), "" when none does.
-  [[nodiscard]] static std::string network_lost(std::string_view text);
-  // The same in the result line of a Claude Code session, which says it there and nothing on stderr ("API Error: Can't reach the
-  // API server ... (EAI_AGAIN)", docs/adr/0086); "" for every other end.
-  [[nodiscard]] static std::string connection_failed(const std::string& result_line);
-  // What a result line of Claude Code says at its end: of an error the first line (its last one is "Message ID: ..."), of an
-  // answer the last one; "" when the line is none.
-  [[nodiscard]] static std::string answer_of(const std::string& result_line);
-  // What a client's headless session wrote to its stdout, as a result line of Claude Code ("type":"result"): its last words, its
-  // tokens, its model and cost when it names them. Claude Code's own line as it is; Antigravity, Gemini CLI, Qwen Code,
-  // Codex and OpenCode in their JSON formats; "" when it reported nothing (docs/adr/0090, 0091).
-  [[nodiscard]] static std::string session_result(const std::string& output);
-  // The client's own short text of an error line with JSON ("short_error":"..."), else the whole line.
-  [[nodiscard]] static std::string short_error(std::string_view error_line);
   // The model of the tier above the one whose model is `model` ("" when it is the strongest or unknown).
   [[nodiscard]] std::string stronger_model(const std::string& model) const;
 

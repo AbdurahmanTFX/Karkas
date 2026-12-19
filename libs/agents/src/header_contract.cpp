@@ -2,6 +2,8 @@
 // api, but only what other code can see is a promise. Textual and deterministic: comments and
 // literals are skipped, the text is cut into declarations by ';', '{' and '}' with the scope of each
 // (namespace, class and its current access); bodies of functions and initializers are opaque.
+#include "kk/agents/header_contract.hpp"
+
 #include <fmt/format.h>
 
 #include <algorithm>
@@ -11,7 +13,6 @@
 #include <set>
 #include <vector>
 
-#include "kk/agents/sandbox.hpp"
 #include "kk/code/lexical.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/text.hpp"
@@ -424,6 +425,72 @@ bool contract_kept(const std::filesystem::path& file, std::string_view before, s
     }
   }
   return true;
+}
+
+std::string api_shape(std::string_view text) {
+  std::string s;
+  s.reserve(text.size());
+  for (std::size_t i = 0; i < text.size();) {
+    if (text.compare(i, 2, "//") == 0) {
+      while (i < text.size() && text[i] != '\n') ++i;
+      continue;
+    }
+    if (text.compare(i, 2, "/*") == 0) {
+      auto e = text.find("*/", i + 2);
+      i = e == std::string_view::npos ? text.size() : e + 2;
+      continue;
+    }
+    s += text[i++];
+  }
+  // `constexpr T name = value;` and `constexpr T name{a, b};` → `constexpr T name = _;`.
+  // A constexpr function keeps its body (a ';' inside braces does not match).
+  static const std::regex init(R"((\bconstexpr\b[^;{=]*?)\s*(=[^;]*|\{[^;{}]*\})\s*;)");
+  s = std::regex_replace(s, init, "$1 = _;");
+  std::string out;
+  bool space = false;
+  for (char c : s) {
+    if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+      space = true;
+      continue;
+    }
+    if (space && !out.empty()) out += ' ';
+    space = false;
+    out += c;
+  }
+  return out;
+}
+
+bool api_values_or_new_constants(std::string_view before, std::string_view after) {
+  auto a = api_shape(before);
+  auto b = api_shape(after);
+  if (a == b) return true;
+  // Declarations as pieces between ';', '{' and '}': every old piece stays, a new one may only
+  // be a constexpr constant (its value is a placeholder in the shape, so no parentheses).
+  auto pieces = [](const std::string& text) {
+    std::multiset<std::string> out;
+    std::string cur;
+    for (char c : text) {
+      if (c == ';' || c == '{' || c == '}') {
+        auto t = std::string(core::trim(cur));
+        if (!t.empty()) out.insert(t);
+        cur.clear();
+      } else {
+        cur += c;
+      }
+    }
+    auto t = std::string(core::trim(cur));
+    if (!t.empty()) out.insert(t);
+    return out;
+  };
+  auto old_p = pieces(a);
+  auto new_p = pieces(b);
+  static const std::regex constant(R"(^(?:(?:inline|static) )*constexpr [^()]+ = _$)");
+  for (const auto& p : old_p) {
+    auto it = new_p.find(p);
+    if (it == new_p.end()) return false;  // a declaration was removed or changed
+    new_p.erase(it);
+  }
+  return std::all_of(new_p.begin(), new_p.end(), [](const std::string& p) { return std::regex_match(p, constant); });
 }
 
 }  // namespace kk::agents

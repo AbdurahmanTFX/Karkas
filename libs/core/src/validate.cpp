@@ -308,4 +308,6 @@ std::vector<Issue> check_schema(const Schema& schema) {
   return all;
 }
 
+bool is_empty_group(const Issue& i) { return i.code == "E06" && contains(i.message, "no children"); }
+
 }  // namespace kk::core

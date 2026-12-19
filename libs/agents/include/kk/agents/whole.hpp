@@ -8,8 +8,8 @@
 
 #include "kk/agents/desk.hpp"
 #include "kk/agents/leaf_outcome.hpp"
+#include "kk/agents/leaf_tools.hpp"
 #include "kk/agents/repair.hpp"
-#include "kk/agents/tools.hpp"
 
 namespace kk::agents {
 

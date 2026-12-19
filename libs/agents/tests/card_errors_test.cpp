@@ -2,7 +2,7 @@
 // second design corrects them without a new idea, and a ticket has them corrected before its first agent.
 #include <doctest/doctest.h>
 
-#include "kk/agents/tools.hpp"
+#include "kk/agents/architect_tools.hpp"
 #include "kk/index/code_files.hpp"
 #include "kk/index/index.hpp"
 #include "kk/index/state.hpp"

@@ -54,7 +54,7 @@ kk::Result<std::string> Engine::ask(const std::string& block, const std::string&
 
 LeafOutcome Engine::run_tester(const std::string& block, const std::string& ticket) { return agents::run_tester(*desk_, block, ticket); }
 LeafOutcome Engine::run_worker(const std::string& block, const std::string& ticket, const std::string& task, const std::string& difficulty) {
-  auto out = agents::run_worker(*desk_, block, ticket, task, difficulty);
+  auto out = agents::run_worker(*desk_, {.block = block, .ticket = ticket, .task = task, .difficulty = difficulty});
   desk_->reindex();
   return out;
 }

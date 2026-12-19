@@ -7,12 +7,12 @@
 #include <utility>
 #include <vector>
 
-#include "kk/agents/tools.hpp"
 #include "kk/agents/whole.hpp"
 #include "kk/core/ksl.hpp"
 #include "kk/core/model.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
+#include "kk/core/validate.hpp"
 
 namespace kk::agents {
 
@@ -60,7 +60,7 @@ std::string issues_text(const std::vector<core::Issue>& issues) {
 }
 
 bool card_errors(const std::vector<core::Issue>& issues) {
-  return std::any_of(issues.begin(), issues.end(), [](const core::Issue& i) { return i.severity == 'E' && !is_empty_group(i); });
+  return std::any_of(issues.begin(), issues.end(), [](const core::Issue& i) { return i.severity == 'E' && !core::is_empty_group(i); });
 }
 
 }  // namespace kk::agents

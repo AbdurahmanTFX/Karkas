@@ -124,7 +124,7 @@ kk::Result<std::string> implement(Desk& desk, const std::string& target) {
   }
   if (core::cancel_requested()) return kk::fail("cancelled", "implement stopped by the user:\n" + out);
   parallel(todo, [&](const std::string& id) {
-    auto r = run_worker(desk, id, "", "Implement the api/ contract of this leaf in impl/ so that every contract test passes.", "");
+    auto r = run_worker(desk, {.block = id, .task = "Implement the api/ contract of this leaf in impl/ so that every contract test passes."});
     return fmt::format("worker {}: {} tier={} attempts={} ${:.4f}\n", id, r.status, r.tier, r.attempts, r.cost);
   });
   desk.reindex();
@@ -137,8 +137,7 @@ kk::Result<std::string> implement(Desk& desk, const std::string& target) {
       return f.block == b.id && f.role == "impl" && !f.skeleton;
     });
     if (!skeleton) continue;
-    auto r = run_worker(desk, b.id, "", "Write the composition root: create all leaves and wire them along the links.", "",
-                          "composer", desk.tier_for("composer", "medium", b.id));
+    auto r = run_worker(desk, {.block = b.id, .task = "Write the composition root: create all leaves and wire them along the links.", .prompt = "composer", .tier = desk.tier_for("composer", "medium", b.id)});
     out += fmt::format("composer {}: {} ${:.4f}\n", b.id, r.status, r.cost);
   }
   // Phase 4: integration tests of groups (12.3).
@@ -227,8 +226,10 @@ kk::Result<std::string> implement_flat(Desk& desk, const std::string& target) {
             std::lock_guard lk(out_mu);
             mine = std::exchange(asked[id], {});
           }
-          auto r = run_worker(desk, id, "", mine.empty() ? task : task + "\nOther blocks need this from yours:\n- " + core::join(mine, "\n- "), "", role,
-                                role == "composer" ? desk.tier_for("composer", "medium", id) : std::string());
+          auto r = run_worker(desk, {.block = id,
+                                    .task = mine.empty() ? task : task + "\nOther blocks need this from yours:\n- " + core::join(mine, "\n- "),
+                                    .prompt = role,
+                                    .tier = role == "composer" ? desk.tier_for("composer", "medium", id) : std::string()});
           line = fmt::format("{} {}: {} tier={} attempts={} ${:.4f}\n", role, id, r.status, r.tier, r.attempts, r.cost);
           const bool done = r.status == "done" || r.status == "fixed";
           if (!done && !r.cause.empty()) line += "  " + shorten(r.cause, 300) + "\n";

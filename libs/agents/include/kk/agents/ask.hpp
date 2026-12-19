@@ -5,7 +5,7 @@
 #include <string>
 
 #include "kk/agents/desk.hpp"
-#include "kk/agents/tools.hpp"
+#include "kk/agents/schema_tools.hpp"
 
 namespace kk::agents {
 

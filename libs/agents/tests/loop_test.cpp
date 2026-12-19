@@ -1,7 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "kk/agents/loop.hpp"
-#include "kk/agents/tools.hpp"
+#include "kk/agents/tool_defs.hpp"
 #include "kk/core/text.hpp"
 #include "kk/metrics/metrics.hpp"
 #include "kk/test/support.hpp"

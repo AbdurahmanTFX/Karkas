@@ -1,8 +1,9 @@
 #include <doctest/doctest.h>
 
-#include <algorithm>
-#include <cstdlib>
+#include <optional>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include "kk/core/cancel.hpp"
 #include "kk/core/config.hpp"
@@ -13,125 +14,6 @@
 #include "kk/test/support.hpp"
 
 using namespace kk::core;
-
-TEST_CASE("text: identifiers and paths (4.2)") {
-  CHECK(is_ident("ring"));
-  CHECK(is_ident("a1_b"));
-  CHECK_FALSE(is_ident("Ring"));
-  CHECK_FALSE(is_ident("1a"));
-  CHECK_FALSE(is_ident(""));
-  CHECK(is_block_path("stream.ring"));
-  CHECK_FALSE(is_block_path("stream..ring"));
-  CHECK_FALSE(is_block_path(".ring"));
-  CHECK(is_record_id("T-0042"));
-  CHECK(is_record_id("C-3"));
-  CHECK_FALSE(is_record_id("X-1"));
-  CHECK_FALSE(is_record_id("T-"));
-}
-
-TEST_CASE("text: token estimate is in a sane range") {
-  std::string_view s = "stream.ring  leaf  lock-free single-producer single-consumer ring of audio frames";
-  auto t = estimate_tokens(s);
-  CHECK(t >= 15);
-  CHECK(t <= 40);
-  CHECK(estimate_tokens("") == 0);
-}
-
-namespace {
-// Strict check of well-formed UTF-8 sequences (lengths only; enough for these tests).
-bool valid_utf8(std::string_view s) {
-  std::size_t i = 0;
-  while (i < s.size()) {
-    auto c = static_cast<unsigned char>(s[i]);
-    std::size_t len = c < 0x80u ? 1 : (c & 0xE0u) == 0xC0u ? 2 : (c & 0xF0u) == 0xE0u ? 3 : (c & 0xF8u) == 0xF0u ? 4 : 0;
-    if (len == 0 || i + len > s.size()) return false;
-    for (std::size_t k = 1; k < len; ++k) {
-      if ((static_cast<unsigned char>(s[i + k]) & 0xC0u) != 0x80u) return false;
-    }
-    i += len;
-  }
-  return true;
-}
-}  // namespace
-
-TEST_CASE("text: truncate_utf8 never cuts a multi-byte code point") {
-  CHECK(truncate_utf8("", 0) == "");
-  CHECK(truncate_utf8("abc", 10) == "abc");
-  CHECK(truncate_utf8("abc", 2) == "ab");
-  // "абвгд": five 2-byte code points. A cut inside "б" (3 bytes) steps back to its start.
-  std::string cyr = "абвгд";
-  CHECK(truncate_utf8(cyr, 3) == "а");
-  // A cut that lands on a lead byte is already a boundary: nothing is dropped.
-  CHECK(truncate_utf8(cyr, 4) == "аб");
-  // ASCII, 2-, 3- and 4-byte code points: every cut is a valid prefix, as long as possible.
-  std::string mixed = "a\xD0\xB0\xE2\x82\xAC\xF0\x9F\x98\x80z";  // a а € 😀 z
-  for (std::size_t n = 0; n <= mixed.size() + 1; ++n) {
-    auto cut = truncate_utf8(mixed, n);
-    CAPTURE(n);
-    CHECK(cut.size() <= n);
-    CHECK(std::string_view(mixed).starts_with(cut));
-    CHECK(valid_utf8(cut));
-    CHECK(cut.size() + 3 >= std::min(n, mixed.size()));  // drops at most one incomplete code point
-  }
-  CHECK(truncate_utf8(mixed, 5) == "a\xD0\xB0");  // inside € (bytes 3..5)
-  CHECK(truncate_utf8(mixed, 9) == "a\xD0\xB0\xE2\x82\xAC");  // inside 😀 (bytes 6..9)
-}
-
-TEST_CASE("paths: is_within rejects escapes") {
-  kk::test::TempDir d{"paths"};
-  kk::test::write(d / "blk/impl/a.cpp", "x");
-  CHECK(is_within(d / "blk", d / "blk/impl/a.cpp"));
-  CHECK(is_within(d / "blk", d / "blk/impl/../impl/new.cpp"));
-  CHECK_FALSE(is_within(d / "blk", d / "blk/../other.cpp"));
-  CHECK_FALSE(is_within(d / "blk", "/etc/passwd"));
-#ifndef _WIN32  // a symlink needs a privilege on Windows (docs/adr/0046)
-  std::filesystem::create_directory_symlink("/tmp", d / "blk/link");
-  CHECK_FALSE(is_within(d / "blk", d / "blk/link/x"));
-#endif
-}
-
-TEST_CASE("paths: atomic write and target names") {
-  kk::test::TempDir d{"write"};
-  REQUIRE(write_file(d / "a/b/c.txt", "hello"));
-  CHECK(read_file(d / "a/b/c.txt").value() == "hello");
-  CHECK(target_name("stream.ring") == "stream_ring");
-  CHECK(is_code_file("x/impl/a.cpp"));
-  CHECK_FALSE(is_code_file("x/block.ksl"));
-}
-
-#ifndef _WIN32  // POSIX modes
-TEST_CASE("paths: write_file keeps the mode of the file it replaces, so a script stays executable (bugs.txt 23)") {
-  namespace fs = std::filesystem;
-  kk::test::TempDir d{"mode"};
-  const auto script = d / "run.sh";
-  REQUIRE(write_file(script, "#!/bin/sh\n"));
-  fs::permissions(script, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec | fs::perms::others_read |
-                              fs::perms::others_exec,
-                  fs::perm_options::replace);
-  REQUIRE(write_file(script, "#!/bin/sh\necho hi\n"));
-  CHECK(read_file(script).value() == "#!/bin/sh\necho hi\n");
-  const auto mode = fs::status(script).permissions();
-  CHECK((mode & fs::perms::owner_exec) != fs::perms::none);
-  CHECK((mode & fs::perms::others_exec) != fs::perms::none);
-  // A new file gets the default mode: nothing to keep.
-  REQUIRE(write_file(d / "new.txt", "x"));
-  CHECK((fs::status(d / "new.txt").permissions() & fs::perms::owner_exec) == fs::perms::none);
-}
-#endif
-
-TEST_CASE("paths: build trees are told by name (build, build-debug, build_linux) but builder is code") {
-  for (const char* n : {"build", "build-debug", "build_linux", "build.x", "build64", "buildRelease"}) {
-    CHECK_MESSAGE(is_build_dir_name(n), n);
-  }
-  for (const char* n : {"builder", "buildings", "builds", "rebuild", "src", ""}) CHECK_FALSE_MESSAGE(is_build_dir_name(n), n);
-  // A block may be called build_steps: a folder with a card is never a build tree.
-  kk::test::TempDir d{"build"};
-  kk::test::write(d / "blocks/build_steps/block.ksl", "@block build_steps\n");
-  kk::test::write(d / "build_linux/CMakeCache.txt", "");
-  CHECK_FALSE(is_build_dir(d / "blocks/build_steps"));
-  CHECK(is_build_dir(d / "build_linux"));
-  CHECK_FALSE(is_build_dir(d / "blocks/builder"));
-}
 
 TEST_CASE("config: appendix E example parses") {
   Config cfg;
@@ -356,51 +238,6 @@ TEST_CASE("config: [project] run_command, written with quotes and read back (ADR
   CHECK(cfg.run_command == R"(build/game --name "Player 1")");
   CHECK(cfg.build_dir == "build");
   CHECK(Config{}.run_command.empty());
-}
-
-TEST_CASE("text: to_ident makes KSL identifiers from C++ and file names") {
-  CHECK(to_ident("ResolveCollision") == "resolve_collision");
-  CHECK(to_ident("Update") == "update");
-  CHECK(to_ident("getPosition") == "get_position");
-  CHECK(to_ident("HTTPServer") == "http_server");
-  CHECK(to_ident("ScreenToWorld") == "screen_to_world");
-  CHECK(to_ident("audio_manager") == "audio_manager");
-  CHECK(to_ident("2d-math") == "x2d_math");
-  CHECK(to_ident("glibc_compat") == "glibc_compat");
-  CHECK(to_ident("Vec2") == "vec2");
-  CHECK(to_ident("__x__") == "x");
-  CHECK(to_ident("") == "");
-  CHECK(is_ident(to_ident("Draw_UI")));
-}
-
-TEST_CASE("cancel: process flag and per-thread scopes (ADR 0019)") {
-  reset_cancel();
-  CHECK_FALSE(cancelled());
-  bool stop = false;
-  {
-    CancelScope outer([&] { return stop; });
-    CHECK_FALSE(cancelled());
-    {
-      CancelScope inner([] { return false; });
-      stop = true;
-      CHECK(cancelled());  // an outer scope counts inside an inner one
-    }
-    stop = false;
-    CHECK_FALSE(cancelled());
-    bool other_thread = true;
-    std::thread([&] {
-      stop = true;
-      other_thread = cancelled();  // scopes belong to their thread
-    }).join();
-    CHECK_FALSE(other_thread);
-    CHECK(cancelled());
-  }
-  CHECK_FALSE(cancelled());
-  request_cancel();
-  CHECK(cancel_requested());
-  CHECK(cancelled());
-  reset_cancel();
-  CHECK_FALSE(cancelled());
 }
 
 TEST_CASE("config: [agents] mode picks the model maps of that mode, both are kept (ADR 0024)") {

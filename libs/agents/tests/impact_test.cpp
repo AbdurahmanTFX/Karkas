@@ -2,7 +2,7 @@
 #include <doctest/doctest.h>
 
 #include "kk/agents/changes.hpp"
-#include "kk/agents/tools.hpp"
+#include "kk/agents/schema_tools.hpp"
 #include "kk/code/analyzer.hpp"
 #include "kk/core/text.hpp"
 #include "kk/index/index.hpp"

@@ -7,12 +7,12 @@
 #include <string>
 #include <vector>
 
+#include "kk/agents/architect_tools.hpp"
 #include "kk/agents/changes.hpp"
 #include "kk/agents/context.hpp"
 #include "kk/agents/desk.hpp"
 #include "kk/agents/leaf_outcome.hpp"
 #include "kk/agents/step_text.hpp"
-#include "kk/agents/tools.hpp"
 #include "kk/agents/types.hpp"
 #include "kk/agents/whole.hpp"
 #include "kk/core/model.hpp"

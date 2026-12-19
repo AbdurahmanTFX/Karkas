@@ -87,7 +87,13 @@ TicketRun::Step TicketRun::work(const Visit& at) {
   Work w{.at = at, .lo = {}, .files_before = {}, .regression = {}, .tr = {}, .verify = {}, .broke = {}, .inv_line = {}};
   auto& lo = w.lo;
   if (desk_.cfg.done_needs_change) w.files_before = block_files_state(desk_.root, *at.s, *at.b);
-  lo = run_worker(desk_, current_, id_, task, difficulty_, "worker", fix_tier, approve_now(current_), before_);
+  lo = run_worker(desk_, {.block = current_,
+                         .ticket = id_,
+                         .task = task,
+                         .difficulty = difficulty_,
+                         .tier = fix_tier,
+                         .approve_now = approve_now(current_),
+                         .before = before_});
   spend(lo.tokens, lo.cost);
   if (lo.status == "cancelled") return stopped("worker", current_);
   if (lo.status == "done" || lo.status == "fixed" || lo.status == "needs_tester") {

@@ -12,11 +12,11 @@
 #include <vector>
 
 #include "kk/agents/architect.hpp"
+#include "kk/agents/architect_tools.hpp"
 #include "kk/agents/context.hpp"
 #include "kk/agents/desk.hpp"
 #include "kk/agents/prototype.hpp"
 #include "kk/agents/step_text.hpp"
-#include "kk/agents/tools.hpp"
 #include "kk/agents/types.hpp"
 #include "kk/agents/whole.hpp"
 #include "kk/core/cancel.hpp"

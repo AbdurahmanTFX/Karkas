@@ -1,0 +1,377 @@
+#include <doctest/doctest.h>
+
+#include <chrono>
+#include <filesystem>
+#include <memory>
+#include <nlohmann/json.hpp>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "kk/core/cancel.hpp"
+#include "kk/core/paths.hpp"
+#include "kk/core/text.hpp"
+#include "kk/llm/clients.hpp"
+#include "kk/llm/connect_api.hpp"
+#include "kk/llm/connect_client.hpp"
+#include "kk/llm/discover.hpp"
+#include "kk/llm/health.hpp"
+#include "kk/llm/presets.hpp"
+#include "kk/llm/mcp_bridge.hpp"
+#include "kk/llm/mcp_queue.hpp"
+#include "kk/llm/turn_json.hpp"
+#include "kk/llm/factory.hpp"
+#include "kk/llm/provider.hpp"
+#include "kk/test/support.hpp"
+#include "kk/test/http.hpp"
+
+using namespace kk;
+using namespace kk::test;
+using json = nlohmann::json;
+#include "kk/llm/hub.hpp"
+
+namespace {
+
+std::filesystem::path cassette(const char* name) { return test::fixture("llm") / name; }
+
+llm::Request simple_request() {
+  llm::Request r;
+  r.model = "claude-haiku-5-5";
+  r.max_tokens = 1000;
+  r.system = {llm::ContentBlock::make_text("You are the WORKER.", true)};
+  r.messages = {{"user", {llm::ContentBlock::make_text("hi")}}};
+  return r;
+}
+
+}  // namespace
+
+TEST_CASE("llm: plain text response and usage (replay)") {
+  Sleeps s;
+  llm::ReplayTransport t(cassette("text.jsonl"));
+  llm::AnthropicProvider p(t, opts(s));
+  auto r = p.send(simple_request());
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(r->text() == "Hello from the ring.");
+  CHECK(r->stop_reason == "end_turn");
+  CHECK(r->usage.input_tokens == 12);
+  CHECK(r->usage.output_tokens == 6);
+  CHECK(r->usage.cache_write_tokens == 2048);
+  CHECK(r->usage.cache_read_tokens == 0);
+  CHECK(r->http_attempts == 1);
+  CHECK(s.ms.empty());
+}
+
+TEST_CASE("llm: tool use response keeps raw blocks for verbatim replay") {
+  Sleeps s;
+  llm::ReplayTransport t(cassette("tool_use.jsonl"));
+  llm::AnthropicProvider p(t, opts(s));
+  auto r = p.send(simple_request());
+  REQUIRE(r);
+  CHECK(r->stop_reason == "tool_use");
+  REQUIRE(r->tool_uses().size() == 1);
+  const auto* tu = r->tool_uses()[0];
+  CHECK(tu->id == "toolu_01");
+  CHECK(tu->name == "read_file");
+  CHECK(json::parse(tu->input_json)["path"] == "impl/ring.cpp");
+  CHECK(r->content[0].type == llm::ContentBlock::Type::Other);  // thinking block
+  CHECK(r->usage.cache_read_tokens == 1900);
+
+  // The assistant turn goes back unchanged, with the tool result in the next user turn.
+  llm::Request next = simple_request();
+  next.messages.push_back({"assistant", r->content});
+  next.messages.push_back({"user", {llm::ContentBlock::make_tool_result("toolu_01", "int x;", false)}});
+  auto body = json::parse(llm::AnthropicProvider::request_json(next));
+  const auto& asst = body["messages"][1]["content"];
+  CHECK(asst[0]["type"] == "thinking");
+  CHECK(asst[0]["signature"] == "sig-abc");
+  CHECK(asst[2]["input"]["path"] == "impl/ring.cpp");
+  const auto& tr = body["messages"][2]["content"][0];
+  CHECK(tr["type"] == "tool_result");
+  CHECK(tr["tool_use_id"] == "toolu_01");
+  CHECK(tr["content"] == "int x;");
+  CHECK_FALSE(tr.contains("is_error"));
+}
+
+TEST_CASE("llm: 429 honours retry-after, then succeeds") {
+  Sleeps s;
+  llm::ReplayTransport t(cassette("retry_429.jsonl"));
+  llm::AnthropicProvider p(t, opts(s));
+  auto r = p.send(simple_request());
+  REQUIRE(r);
+  CHECK(r->http_attempts == 2);
+  CHECK(s.ms == std::vector<long long>{2000});
+}
+
+TEST_CASE("llm: 500, 529 and a transport error are retried with exponential backoff") {
+  Sleeps s;
+  llm::ReplayTransport t(cassette("retry_5xx.jsonl"));
+  llm::AnthropicProvider p(t, opts(s));
+  auto r = p.send(simple_request());
+  REQUIRE(r);
+  CHECK(r->http_attempts == 4);
+  CHECK(s.ms == std::vector<long long>{1000, 2000, 4000});
+}
+
+TEST_CASE("llm: 400 is not retried") {
+  Sleeps s;
+  llm::ReplayTransport t(cassette("bad_request.jsonl"));
+  llm::AnthropicProvider p(t, opts(s));
+  auto r = p.send(simple_request());
+  REQUIRE_FALSE(r);
+  CHECK(core::contains(r.error().message, "invalid_request_error"));
+  CHECK(core::contains(r.error().message, "messages: field required"));
+  CHECK(t.remaining() == 1);
+  CHECK(s.ms.empty());
+}
+
+TEST_CASE("llm: persistent 529 gives up after 5 attempts") {
+  Sleeps s;
+  llm::ReplayTransport t(cassette("overloaded.jsonl"));
+  llm::AnthropicProvider p(t, opts(s));
+  auto r = p.send(simple_request());
+  REQUIRE_FALSE(r);
+  CHECK(core::contains(r.error().message, "529"));
+  CHECK(s.ms.size() == 4);
+  CHECK(t.remaining() == 1);
+}
+
+TEST_CASE("llm: request shape - headers, cache markers, no sampling parameters") {
+  Sleeps s;
+  Capture cap;
+  llm::AnthropicProvider p(cap, opts(s));
+  llm::Request r = simple_request();
+  r.cache_ttl = "1h";
+  r.effort = "medium";
+  r.fallbacks = "default";
+  r.tools = {{"read_file", "Read a file", R"({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})", false}};
+  for (int i = 0; i < 6; ++i) r.messages.push_back({i % 2 == 0 ? "assistant" : "user", {llm::ContentBlock::make_text("m", true)}});
+  REQUIRE(p.send(r));
+  REQUIRE(cap.seen.size() == 1);
+  const auto& h = cap.seen[0];
+  CHECK(h.url == "https://api.anthropic.com/v1/messages");
+  auto header = [&](const std::string& k) {
+    for (const auto& [n, v] : h.headers) {
+      if (n == k) return v;
+    }
+    return std::string();
+  };
+  CHECK(header("anthropic-version") == "2026-10-21");
+  CHECK(header("x-api-key") == "sk-test-secret");
+  CHECK(header("anthropic-beta") == "server-side-fallback-2026-07-01");
+  auto body = json::parse(h.body);
+  CHECK(body["model"] == "claude-haiku-5-5");
+  CHECK(body["max_tokens"] == 1000);
+  CHECK_FALSE(body.contains("temperature"));
+  CHECK_FALSE(body.contains("top_p"));
+  CHECK_FALSE(body.contains("top_k"));
+  CHECK(body["output_config"]["effort"] == "medium");
+  CHECK(body["fallbacks"] == "default");
+  CHECK(body["tools"][0]["input_schema"]["required"][0] == "path");
+  CHECK(body["system"][0]["cache_control"]["type"] == "ephemeral");
+  CHECK(body["system"][0]["cache_control"]["ttl"] == "1h");
+  int marks = 0;
+  auto count = [&](const json& blocks) {
+    for (const auto& b : blocks) marks += b.contains("cache_control") ? 1 : 0;
+  };
+  count(body["system"]);
+  for (const auto& m : body["messages"]) count(m["content"]);
+  CHECK(marks == 4);  // first kept, the last three moved forward
+  CHECK(body["messages"].back()["content"][0].contains("cache_control"));
+  CHECK_FALSE(body["messages"][1]["content"][0].contains("cache_control"));
+}
+
+TEST_CASE("llm: missing API key fails before any request") {
+  Capture cap;
+  llm::AnthropicOptions o;
+  llm::AnthropicProvider p(cap, o);
+  auto r = p.send(simple_request());
+  REQUIRE_FALSE(r);
+  CHECK(r.error().message == "ANTHROPIC_API_KEY is not set");
+  CHECK(cap.seen.empty());
+}
+
+TEST_CASE("llm: count_tokens endpoint") {
+  Sleeps s;
+  llm::ReplayTransport t(cassette("count.jsonl"));
+  llm::AnthropicProvider p(t, opts(s));
+  auto n = p.count_tokens(simple_request());
+  REQUIRE(n);
+  CHECK(*n == 731);
+  auto body = json::parse(t.requests().at(0));
+  CHECK_FALSE(body.contains("max_tokens"));
+}
+
+TEST_CASE("llm: OpenAI-compatible translation") {
+  Sleeps s;
+  llm::ReplayTransport t(cassette("openai.jsonl"));
+  llm::OpenAIOptions o;
+  o.retry = s.policy();
+  llm::OpenAICompatProvider p(t, o);
+  llm::Request r = simple_request();
+  r.model = "qwen";
+  r.tools = {{"report", "Finish", R"({"type":"object","properties":{"status":{"type":"string"}}})", false}};
+  llm::ContentBlock tu;
+  tu.type = llm::ContentBlock::Type::ToolUse;
+  tu.id = "call_0";
+  tu.name = "read_file";
+  tu.input_json = R"({"path":"a"})";
+  r.messages.push_back({"assistant", {llm::ContentBlock::make_text("reading"), tu}});
+  r.messages.push_back({"user", {llm::ContentBlock::make_tool_result("call_0", "file text", true)}});
+  auto resp = p.send(r);
+  REQUIRE_MESSAGE(resp, (resp ? "" : resp.error().str()));
+  CHECK(resp->stop_reason == "tool_use");
+  REQUIRE(resp->tool_uses().size() == 1);
+  CHECK(resp->tool_uses()[0]->name == "report");
+  CHECK(json::parse(resp->tool_uses()[0]->input_json)["status"] == "done");
+  CHECK(resp->usage.input_tokens == 60);
+  CHECK(resp->usage.cache_read_tokens == 40);
+  auto body = json::parse(t.requests().at(0));
+  CHECK(body["messages"][0]["role"] == "system");
+  CHECK(body["messages"][2]["tool_calls"][0]["function"]["name"] == "read_file");
+  CHECK(body["messages"][3]["role"] == "tool");
+  CHECK(body["messages"][3]["content"] == "ERROR: file text");
+  CHECK(body["tools"][0]["type"] == "function");
+}
+
+TEST_CASE("llm: recording never writes the API key") {
+  test::TempDir d{"rec"};
+  Capture cap;
+  cap.answers.push_back({200, {{"request-id", "req_1"}}, R"({"type":"message","content":[{"type":"text","text":"x"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}})"});
+  llm::RecordingTransport rec(cap, d / "c.jsonl");
+  Sleeps s;
+  llm::AnthropicProvider p(rec, opts(s));
+  REQUIRE(p.send(simple_request()));
+  auto text = test::read(d / "c.jsonl");
+  CHECK_FALSE(core::contains(text, "sk-test-secret"));
+  CHECK(core::contains(text, "anthropic-version"));
+  // The recording replays.
+  llm::ReplayTransport replay(d / "c.jsonl", true);
+  llm::AnthropicProvider p2(replay, opts(s));
+  auto r = p2.send(simple_request());
+  REQUIRE(r);
+  CHECK(r->text() == "x");
+  // Strict replay rejects a different request.
+  llm::ReplayTransport strict(d / "c.jsonl", true);
+  llm::AnthropicProvider p3(strict, opts(s));
+  auto other = simple_request();
+  other.max_tokens = 5;
+  CHECK_FALSE(p3.send(other));
+}
+
+TEST_CASE("llm: a stopped agent does not retry (ADR 0019)") {
+  int calls = 0;
+  llm::RetryPolicy p;
+  p.jitter = false;
+  p.sleep = [](std::chrono::milliseconds) { core::request_cancel(); };  // the user stops during the back-off
+  auto r = llm::with_retries(p, [&]() -> kk::Result<llm::HttpResponse> {
+    ++calls;
+    return llm::HttpResponse{529, {}, "overloaded"};
+  });
+  core::reset_cancel();
+  CHECK(calls == 1);
+  REQUIRE_FALSE(r);
+  CHECK(r.error().code == "cancelled");
+  // A cancelled transport error is never retried either.
+  calls = 0;
+  auto r2 = llm::with_retries(p, [&]() -> kk::Result<llm::HttpResponse> {
+    ++calls;
+    return kk::fail("cancelled", "stopped by the user");
+  });
+  CHECK(calls == 1);
+  CHECK_FALSE(r2);
+}
+
+TEST_CASE("llm: invalid UTF-8 in a request is replaced, never thrown (both providers)") {
+  // A Cyrillic letter cut after its lead byte, as a source file in another encoding would give.
+  std::string broken = "card \xD0 end";
+  llm::Request req = simple_request();
+  req.messages.push_back({"user", {llm::ContentBlock::make_text(broken)}});
+  std::string a;
+  std::string o;
+  CHECK_NOTHROW(a = llm::AnthropicProvider::request_json(req));
+  CHECK_NOTHROW(o = llm::OpenAICompatProvider::request_json(req));
+  // The body stays valid JSON; the bad byte became U+FFFD.
+  CHECK(core::contains(json::parse(a).dump(), "card \xEF\xBF\xBD end"));
+  CHECK(core::contains(json::parse(o).dump(), "card \xEF\xBF\xBD end"));
+}
+
+TEST_CASE("llm: OpenAI-compatible reasoning effort and DeepSeek reasoning_content (ADR 0020)") {
+  llm::Request r = simple_request();
+  r.model = "deepseek-v4-pro";
+  CHECK_FALSE(json::parse(llm::OpenAICompatProvider::request_json(r)).contains("reasoning_effort"));
+  r.effort = "low";
+  CHECK(json::parse(llm::OpenAICompatProvider::request_json(r))["reasoning_effort"] == "low");
+  auto resp = llm::OpenAICompatProvider::parse_response(
+      R"({"id":"x","model":"deepseek-v4-pro","choices":[{"finish_reason":"tool_calls","message":{"role":"assistant",)"
+      R"("content":"","reasoning_content":"think first","tool_calls":[{"id":"c1","type":"function","function":)"
+      R"({"name":"report","arguments":"{\"status\":\"done\"}"}}]}}],"usage":{"prompt_tokens":100,"completion_tokens":50,)"
+      R"("prompt_tokens_details":{"cached_tokens":60},"completion_tokens_details":{"reasoning_tokens":40}}})");
+  REQUIRE_MESSAGE(resp, (resp ? "" : resp.error().str()));
+  CHECK(resp->usage.reasoning_tokens == 40);
+  CHECK(resp->usage.output_tokens == 50);
+  CHECK(resp->usage.input_tokens == 40);
+  REQUIRE(resp->content.size() == 2);
+  CHECK(resp->content[0].type == llm::ContentBlock::Type::Other);
+  CHECK(json::parse(resp->content[0].raw_json)["text"] == "think first");
+  REQUIRE(resp->tool_uses().size() == 1);
+  // Not sent back (the API drops earlier reasoning): the assistant turn carries the tool call only.
+  r.messages.push_back({"assistant", resp->content});
+  auto body = json::parse(llm::OpenAICompatProvider::request_json(r));
+  const auto& a = body["messages"].back();
+  CHECK_FALSE(a.contains("reasoning_content"));
+  CHECK(a["tool_calls"][0]["function"]["name"] == "report");
+}
+
+TEST_CASE("llm: an assistant turn of reasoning only is not sent (the API refuses it with HTTP 400)") {
+  llm::Request r = simple_request();
+  r.model = "deepseek-v4-pro";
+  llm::ContentBlock thought;
+  thought.type = llm::ContentBlock::Type::Other;
+  thought.text = "long thinking cut at the limit";
+  thought.raw_json = R"({"type":"reasoning","text":"long thinking cut at the limit"})";
+  r.messages.push_back({"assistant", {thought}});
+  r.messages.push_back({"user", {llm::ContentBlock::make_text("decide now")}});
+  auto body = json::parse(llm::OpenAICompatProvider::request_json(r));
+  for (const auto& m : body["messages"]) CHECK(m["role"] != "assistant");
+  CHECK(body["messages"].back()["content"] == "decide now");
+}
+
+TEST_CASE("llm: CurlTransport bounds HTTP response body size and cleans up handles across threads") {
+  std::string body;
+  CHECK(llm::CurlTransport::append_body_chunk(body, "hello", 8));
+  CHECK(llm::CurlTransport::append_body_chunk(body, "!", 8));
+  CHECK(body == "hello!");
+  CHECK_FALSE(llm::CurlTransport::append_body_chunk(body, "toolong", 8));
+  CHECK(body == "hello!");
+  CHECK(llm::CurlTransport::append_body_chunk(body, "12", 8));
+  CHECK(body == "hello!12");
+  CHECK_FALSE(llm::CurlTransport::append_body_chunk(body, "3", 8));
+
+#ifndef _WIN32  // the libcurl built for Windows speaks HTTP(S) only: no file:// (docs/adr/0046)
+  // Verify end-to-end libcurl write callback cap on a local file:// URL and thread-safe handle cleanup.
+  test::TempDir d{"curl_cap"};
+  test::write(d / "big.txt", std::string(1024, 'A'));
+  auto transport = std::make_unique<llm::CurlTransport>();
+  {
+    llm::HttpRequest req;
+    req.url = "file://" + (d / "big.txt").string();
+    req.max_response_bytes = 64;
+    auto r = transport->post(req);
+    REQUIRE_FALSE(r);
+    CHECK(core::contains(r.error().message, "exceeds maximum size"));
+  }
+  std::vector<std::thread> workers;
+  for (int i = 0; i < 4; ++i) {
+    workers.emplace_back([&] {
+      llm::HttpRequest req;
+      req.url = "file://" + (d / "big.txt").string();
+      req.max_response_bytes = 2048;
+      auto r = transport->post(req);
+      CHECK(r.has_value());
+      if (r) CHECK(r->body.size() == 1024);
+    });
+  }
+  for (auto& w : workers) w.join();
+  transport.reset();
+#endif
+}

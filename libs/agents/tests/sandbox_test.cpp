@@ -3,8 +3,10 @@
 
 #include <algorithm>
 
+#include "kk/agents/architect_tools.hpp"
+#include "kk/agents/header_contract.hpp"
+#include "kk/agents/leaf_tools.hpp"
 #include "kk/agents/sandbox.hpp"
-#include "kk/agents/tools.hpp"
 #include "kk/core/text.hpp"
 #include "kk/index/index.hpp"
 #include "kk/test/support.hpp"
