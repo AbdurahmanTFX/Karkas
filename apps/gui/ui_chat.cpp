@@ -28,6 +28,7 @@
 #include "kk/core/tickets.hpp"
 #include "theme.hpp"
 #include "kk/agents/notes_agent.hpp"
+#include "kk/index/snapshot.hpp"
 #include "ui.hpp"
 #include "selectable.hpp"
 #include "widgets.hpp"

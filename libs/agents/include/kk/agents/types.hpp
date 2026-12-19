@@ -10,7 +10,7 @@
 
 #include "kk/core/error.hpp"
 #include "kk/llm/types.hpp"
-#include "kk/metrics/metrics.hpp"
+#include "kk/metrics/tokens.hpp"
 
 namespace kk::agents {
 

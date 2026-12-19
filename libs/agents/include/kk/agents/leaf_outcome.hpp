@@ -4,7 +4,7 @@
 #include <utility>
 #include <vector>
 
-#include "kk/metrics/metrics.hpp"
+#include "kk/metrics/tokens.hpp"
 
 namespace kk::agents {
 

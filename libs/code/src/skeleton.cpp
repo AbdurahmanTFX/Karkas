@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "kk/code/target_template.hpp"
 #include "kk/core/error.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/model.hpp"
@@ -274,7 +275,7 @@ kk::Result<GenResult> write_skel(const core::Schema& s, std::string_view block) 
       }
       std::sort(all.begin(), all.end());
       for (const auto& h : all) includes += fmt::format("#include \"{}\"\n", h);
-      if (!has_cpp(root / dirs.impl)) {
+      if (!core::has_cpp(root / dirs.impl)) {
         auto m = target_template("skel_main.cpp", {{"block", b.id}});
         auto c = target_template("skel_compose.cpp", {{"project", s.project.name}, {"includes", includes}});
         if (!m || !c) return kk::fail("templates", "missing entry skeleton templates");
@@ -286,7 +287,7 @@ kk::Result<GenResult> write_skel(const core::Schema& s, std::string_view block) 
       continue;
     }
     for (const auto& h : hs) includes += fmt::format("#include \"{}\"\n", h);
-    if (!has_cpp(root / dirs.impl)) {
+    if (!core::has_cpp(root / dirs.impl)) {
       auto t = target_template("skel_impl.cpp", {{"block", b.id}, {"includes", includes}});
       if (!t) return std::unexpected(t.error());
       auto p = root / dirs.impl / (core::last_segment(b.id) + ".cpp");

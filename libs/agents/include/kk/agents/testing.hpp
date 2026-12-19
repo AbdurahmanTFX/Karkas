@@ -3,6 +3,7 @@
 // regenerate CMake, configure, build, ctest by labels, record results for the index.
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -99,5 +100,8 @@ struct RegressionPlan {
 };
 RegressionPlan regression_plan(const core::Schema& schema, const std::vector<std::string>& dependents,
                                const std::string& block, bool api_changed);
+
+// The tests of the project as they are run for real, for who needs no more than the interface.
+std::unique_ptr<ITestService> test_service(std::filesystem::path root, const core::Config& cfg);
 
 }  // namespace kk::agents

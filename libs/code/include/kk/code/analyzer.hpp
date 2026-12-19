@@ -1,5 +1,7 @@
 #pragma once
-// C++ code analysis with tree-sitter (8.1) and the deterministic drift checks D01–D12 (8.2).
+// The analysis of code (8.1: C and C++ by tree-sitter, other languages by their tags and words) and the deterministic drift
+// checks D01–D12 (8.2).
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -7,7 +9,7 @@
 
 namespace kk::code {
 
-class CppAnalyzer final : public index::ICodeAnalyzer {
+class CodeAnalyzer final : public index::ICodeAnalyzer {
  public:
   // Extracts #include directives, declarations of api/ files (classes, structs, enums,
   // aliases, functions, methods with parameter counts and signatures), function
@@ -19,5 +21,8 @@ class CppAnalyzer final : public index::ICodeAnalyzer {
   // one, so the index analyzes and checks again.
   [[nodiscard]] std::string version() const override;
 };
+
+// The analyzer of the program, for who needs no more than the interface.
+std::unique_ptr<index::ICodeAnalyzer> code_analyzer();
 
 }  // namespace kk::code

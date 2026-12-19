@@ -14,7 +14,7 @@ using namespace kk;
 namespace {
 
 struct Wavkit : test::FixtureCopy {
-  code::CppAnalyzer an;
+  code::CodeAnalyzer an;
   std::unique_ptr<index::Index> idx;
   Wavkit() : FixtureCopy("wavkit") {
     auto i = index::Index::open(path());

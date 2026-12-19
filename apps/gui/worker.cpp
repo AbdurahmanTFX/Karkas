@@ -847,7 +847,7 @@ void Worker::open_link(const std::string& from_file, const std::string& href) {
 }
 
 void Worker::loop() {
-  code::CppAnalyzer analyzer;
+  const auto analyzer = code::code_analyzer();
   std::unique_ptr<index::Index> idx;
   auto opened = index::Index::open(root_);
   if (opened) {
@@ -929,7 +929,7 @@ void Worker::loop() {
     if (idx) {
       auto t0 = std::chrono::steady_clock::now();
       if (reindex || !model_) {
-        auto st = idx->update({false, &analyzer});
+        auto st = idx->update({false, analyzer.get()});
         if (!st) message_ = st.error().str();
       }
       m->index_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();

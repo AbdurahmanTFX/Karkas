@@ -40,13 +40,9 @@ kk::Result<GenResult> write_skel(const core::Schema& schema, std::string_view bl
 // browser or the language keeps for itself (history, name, export).
 std::string script_global(std::string_view block);
 
-// Text of a template from templates/target (embedded), with {{vars}} applied.
 // .github/workflows/karkas.yml (docs/adr/0070): karkas check on pull requests (against the base, as a comment)
 // and on pushes to main, with the karkas release of `version` (checked against its SHA256SUMS). An existing
 // workflow is kept unless `force`. Returns what was done.
 kk::Result<std::string> write_ci(const std::filesystem::path& root, std::string_view version, bool force);
-
-kk::Result<std::string> target_template(std::string_view name,
-                                        const std::vector<std::pair<std::string, std::string>>& vars = {});
 
 }  // namespace kk::code

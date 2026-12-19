@@ -6,6 +6,10 @@
 #include "kk/core/config.hpp"
 #include "kk/index/index.hpp"
 
+namespace kk::index {
+class Index;
+}  // namespace kk::index
+
 namespace kk::agents {
 
 class AgentRunner {

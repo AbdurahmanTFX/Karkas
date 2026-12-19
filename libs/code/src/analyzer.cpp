@@ -15,7 +15,7 @@
 
 namespace kk::code {
 
-index::FileFacts CppAnalyzer::analyze(const index::CodeFile& file, std::string_view content) {
+index::FileFacts CodeAnalyzer::analyze(const index::CodeFile& file, std::string_view content) {
   if (core::is_page_file(file.path)) return {};  // a page has no symbols and calls; what it loads is checked by D11
   // Other languages: the lexical analysis (ADR 0051); C and C++ (and a file without a path): tree-sitter.
   if (const auto* lang = core::language_of(file.path); lang != nullptr && lang->id != "cpp") {
@@ -27,9 +27,11 @@ index::FileFacts CppAnalyzer::analyze(const index::CodeFile& file, std::string_v
   return analyze_cpp(content, file.role == "api");
 }
 
-std::string CppAnalyzer::version() const { return KK_ANALYSIS_VERSION; }
+std::unique_ptr<index::ICodeAnalyzer> code_analyzer() { return std::make_unique<CodeAnalyzer>(); }
 
-index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::IndexFacts& facts) {
+std::string CodeAnalyzer::version() const { return KK_ANALYSIS_VERSION; }
+
+index::CheckOutput CodeAnalyzer::check(const core::Schema& schema, const index::IndexFacts& facts) {
   index::CheckOutput out;
   if (core::is_notes_project(schema.project)) return out;  // notes hold no code to drift from (docs/adr/0038)
   CodeMap code(schema, facts);

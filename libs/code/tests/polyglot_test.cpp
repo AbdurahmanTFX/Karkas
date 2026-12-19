@@ -125,7 +125,7 @@ TEST_CASE("polyglot: the imported schema checks clean, indexes as implemented an
 
   auto idx = index::Index::open(p.path());
   REQUIRE(idx);
-  auto an = std::make_unique<code::CppAnalyzer>();
+  auto an = std::make_unique<code::CodeAnalyzer>();
   REQUIRE((*idx)->update({false, an.get()}));
   auto snap = (*idx)->snapshot();
   for (const char* id : {"app.mixer", "app.ring", "scripts.run", "lib.common"}) {
@@ -159,7 +159,7 @@ TEST_CASE("polyglot: an imported block of data only is implemented") {
               "@block idle\npurpose idle timeouts of the session\nkind    leaf\nthread  any\nfiles   conf/idle.conf\ninv     the lock comes at 10 minutes\n");
   auto idx = index::Index::open(p.path());
   REQUIRE(idx);
-  auto an = std::make_unique<code::CppAnalyzer>();
+  auto an = std::make_unique<code::CodeAnalyzer>();
   REQUIRE((*idx)->update({false, an.get()}));
   auto snap = (*idx)->snapshot();
   REQUIRE(snap.block("idle") != nullptr);

@@ -10,20 +10,11 @@
 #include "kk/core/config.hpp"
 #include "kk/index/index.hpp"
 #include "kk/index/snapshot.hpp"
+#include "kk/metrics/tokens.hpp"
 
 namespace kk::metrics {
 
 namespace fs = std::filesystem;
-
-struct Tokens {
-  std::int64_t input = 0;
-  std::int64_t output = 0;
-  std::int64_t cache_write_5m = 0;
-  std::int64_t cache_write_1h = 0;
-  std::int64_t cache_read = 0;
-  Tokens& operator+=(const Tokens& o);
-  [[nodiscard]] std::int64_t cache_write() const { return cache_write_5m + cache_write_1h; }
-};
 
 // Local models (openai_compat) cost 0 unless priced; a cloud model without a price
 // is an error, never zero (16.2).

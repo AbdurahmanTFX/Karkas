@@ -14,6 +14,7 @@
 #include "kk/llm/clients.hpp"
 #include "kk/llm/presets.hpp"
 #include "kk/llm/provider.hpp"
+#include "kk/metrics/metrics.hpp"
 
 namespace kk::agents {
 

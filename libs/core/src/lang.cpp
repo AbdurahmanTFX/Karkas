@@ -15,7 +15,7 @@ std::vector<Language> make_languages() {
   const Pairs c_block = {{"/*", "*/"}};
   std::vector<Language> v;
   auto add = [&](Language l) { v.push_back(std::move(l)); };
-  // C and C++ (tree-sitter, kk_code CppAnalyzer). Objective-C has its own entry: tree-sitter-cpp
+  // C and C++ (tree-sitter, kk_code CodeAnalyzer). Objective-C has its own entry: tree-sitter-cpp
   // does not parse it.
   add({"cpp", "C/C++", {".cpp", ".cc", ".cxx", ".c", ".hpp", ".hh", ".h", ".hxx", ".ipp", ".inl"},
        {".hpp", ".hh", ".h", ".hxx", ".ipp", ".inl"}, true, {"//"}, c_block, "\"'", false, false, false,

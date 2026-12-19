@@ -18,17 +18,6 @@ namespace kk::agents {
 
 namespace fs = std::filesystem;
 
-std::string_view to_string(Role r) {
-  switch (r) {
-    case Role::Architect: return "architect";
-    case Role::Orchestrator: return "orchestrator";
-    case Role::Navigator: return "navigator";
-    case Role::Worker: return "worker";
-    case Role::Tester: return "tester";
-  }
-  return "?";
-}
-
 namespace {
 
 // What other blocks read of an imported block: its headers, or its files in a language without headers,

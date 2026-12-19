@@ -21,15 +21,6 @@ namespace kk::metrics {
 
 using json = nlohmann::json;
 
-Tokens& Tokens::operator+=(const Tokens& o) {
-  input += o.input;
-  output += o.output;
-  cache_write_5m += o.cache_write_5m;
-  cache_write_1h += o.cache_write_1h;
-  cache_read += o.cache_read;
-  return *this;
-}
-
 // Karkas AI is a subscription (docs/adr/0062): its runs cost nothing per token here.
 bool is_local_provider(std::string_view provider) { return provider == "openai_compat" || provider == "mcp" || provider == "karkas_ai"; }
 

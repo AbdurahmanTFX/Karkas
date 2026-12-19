@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include "kk/code/gen.hpp"
+#include "kk/code/target_template.hpp"
 #include "kk/core/config.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/paths.hpp"

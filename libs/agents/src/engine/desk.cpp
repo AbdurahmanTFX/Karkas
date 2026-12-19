@@ -74,9 +74,9 @@ kk::Result<std::unique_ptr<Desk>> Desk::open(fs::path root, core::Config cfg, En
 
 Desk::Desk(fs::path r, core::Config c, EngineOptions o)
     : root(core::normalize(r)), cfg(std::move(c)), opts(std::move(o)), tickets(root), changes(root) {
-  if (opts.analyzer == nullptr) own_analyzer = std::make_unique<code::CppAnalyzer>();
+  if (opts.analyzer == nullptr) own_analyzer = code::code_analyzer();
   analyzer = opts.analyzer != nullptr ? opts.analyzer : own_analyzer.get();
-  if (opts.tests == nullptr) own_tests = std::make_unique<TestService>(root, cfg);
+  if (opts.tests == nullptr) own_tests = test_service(root, cfg);
   tests = opts.tests != nullptr ? opts.tests : own_tests.get();
   if (opts.providers) {
     providers = opts.providers;
@@ -94,7 +94,7 @@ kk::Result<std::unique_ptr<llm::IProvider>> Desk::provider_of(const std::string&
   // Mode "mcp" (ADR 0024) or a per-tier MCP entry (provider = "mcp", ADR 0055): every turn goes
   // to the MCP client, allowing API and MCP tiers to be mixed across levels/blocks/roles.
   if (cfg.mcp() || (t != nullptr && t->is_mcp())) {
-    return std::unique_ptr<llm::IProvider>(std::make_unique<llm::McpBridgeProvider>(root / ".karkas" / "mcp", cfg.mcp_wait_s));
+    return llm::mcp_bridge(root / ".karkas" / "mcp", cfg.mcp_wait_s);
   }
   if (t == nullptr) return kk::fail("config", fmt::format("no [models.{}] in karkas.toml", tier));
   return llm::make_provider(*t, cfg, *http);

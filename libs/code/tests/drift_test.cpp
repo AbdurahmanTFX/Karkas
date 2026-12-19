@@ -199,7 +199,7 @@ TEST_CASE("drift: the index stores D issues and marks blocks") {
   p.edit("blocks/stream/pump/impl/pump.cpp", "#include \"reader.hpp\"", "#include \"reader.hpp\"\n#include \"chain.hpp\"");
   auto idx = index::Index::open(p.path());
   REQUIRE(idx);
-  auto an = std::make_unique<code::CppAnalyzer>();
+  auto an = std::make_unique<code::CodeAnalyzer>();
   REQUIRE((*idx)->update({false, an.get()}));
   auto snap = (*idx)->snapshot();
   CHECK(snap.block("stream.pump")->status == "drift");
@@ -222,7 +222,7 @@ TEST_CASE("drift: the index's issues are what karkas check computed from scratch
 
   auto idx = index::Index::open(p.path());
   REQUIRE(idx);
-  auto an = std::make_unique<code::CppAnalyzer>();
+  auto an = std::make_unique<code::CodeAnalyzer>();
   REQUIRE((*idx)->update({false, an.get()}));
   auto got = (*idx)->issues();
   REQUIRE(got.size() == expected.size());
@@ -231,7 +231,7 @@ TEST_CASE("drift: the index's issues are what karkas check computed from scratch
 
 TEST_CASE("drift: facts of another analyzer version are not reused (ADR 0029)") {
   struct Versioned final : index::ICodeAnalyzer {
-    code::CppAnalyzer inner;
+    code::CodeAnalyzer inner;
     std::string v;
     int analyzed = 0;
     index::FileFacts analyze(const index::CodeFile& f, std::string_view c) override {

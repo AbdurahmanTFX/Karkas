@@ -9,13 +9,14 @@
 
 #include "kk/agents/desk.hpp"
 #include "kk/agents/leaf_outcome.hpp"
-#include "kk/agents/prototype.hpp"
 #include "kk/agents/testing.hpp"
 #include "kk/agents/types.hpp"
 #include "kk/core/config.hpp"
 #include "kk/index/index.hpp"
 
 namespace kk::agents {
+
+struct Sketch;
 
 class Engine {
  public:

@@ -84,4 +84,18 @@ fs::path karkas_cli(const fs::path& self) {
   return found != "karkas" && is_executable(found) ? fs::path(found) : fs::path();
 }
 
+bool has_files(const fs::path& dir, std::string_view ext_set) {
+  std::error_code ec;
+  if (!fs::is_directory(dir, ec)) return false;
+  for (auto it = fs::recursive_directory_iterator(dir, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+    if (ec) break;
+    // An exact extension of the set: a file without one (".gitkeep") is no source (".;" never matches).
+    auto ext = it->path().extension().string();
+    if (it->is_regular_file(ec) && !ext.empty() && contains(ext_set, ext + ";")) return true;
+  }
+  return false;
+}
+
+bool has_cpp(const fs::path& dir) { return has_files(dir, ".cpp;.cc;.cxx;"); }
+
 }  // namespace kk::core

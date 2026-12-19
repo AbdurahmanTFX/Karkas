@@ -2,6 +2,7 @@
 // An MCP client as the model of a run: the turn goes to the queue, the client's answer comes back (docs/adr/0024).
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 
 #include "kk/core/error.hpp"
@@ -24,5 +25,8 @@ class McpBridgeProvider final : public IProvider {
   int wait_s_;
   int seq_ = 0;
 };
+
+// The same for who needs no more than a provider.
+std::unique_ptr<IProvider> mcp_bridge(std::filesystem::path queue_dir, int wait_s);
 
 }  // namespace kk::llm

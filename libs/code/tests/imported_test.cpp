@@ -61,7 +61,7 @@ TEST_CASE("imported blocks: schema, index and drift are clean") {
 
   auto idx = index::Index::open(p.path());
   REQUIRE(idx);
-  auto an = std::make_unique<code::CppAnalyzer>();
+  auto an = std::make_unique<code::CodeAnalyzer>();
   REQUIRE((*idx)->update({false, an.get()}));
   auto snap = (*idx)->snapshot();
   for (const char* id : {"game.main", "game.world", "game.player", "game.inventory", "util.camera", "util.math"}) {
@@ -107,7 +107,7 @@ TEST_CASE("imported blocks: locate finds the block and the functions of a sympto
   Imported p;
   auto idx = index::Index::open(p.path());
   REQUIRE(idx);
-  auto an = std::make_unique<code::CppAnalyzer>();
+  auto an = std::make_unique<code::CodeAnalyzer>();
   REQUIRE((*idx)->update({false, an.get()}));
   auto text = index::Views(**idx).locate("I cannot walk onto some tiles of the island");
   INFO(text);

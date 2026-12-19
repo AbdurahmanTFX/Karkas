@@ -1,5 +1,5 @@
 kk_add_library(metrics
-  SOURCES src/metrics.cpp src/chat.cpp
+  SOURCES src/metrics.cpp src/chat.cpp src/tokens.cpp
   PUBLIC_DEPS kk_core kk_index
   PRIVATE_DEPS nlohmann_json::nlohmann_json)
 

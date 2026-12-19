@@ -100,7 +100,7 @@ TEST_CASE("import: the imported schema passes the checks and indexes as implemen
 
   auto idx = index::Index::open(p.path());
   REQUIRE(idx);
-  code::CppAnalyzer an;
+  code::CodeAnalyzer an;
   REQUIRE((*idx)->update({false, &an}));
   auto snap = (*idx)->snapshot();
   CHECK(snap.block("game.player")->status == "implemented");

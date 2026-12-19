@@ -17,7 +17,7 @@ const index::SymbolFact* sym(const index::FileFacts& f, std::string_view name, s
 }  // namespace
 
 TEST_CASE("analyzer: includes, classes, pure virtual methods and free functions in api/") {
-  code::CppAnalyzer an;
+  code::CodeAnalyzer an;
   auto f = an.analyze({"blocks/stream/ring/api/ring.hpp", "stream.ring", "api", "", 0, false},
                       test::read(test::fixture("wavkit") / "blocks/stream/ring/api/ring.hpp"));
   auto inc = std::find_if(f.refs.begin(), f.refs.end(), [](const index::RefFact& r) { return r.kind == "include" && !r.system; });
@@ -47,7 +47,7 @@ TEST_CASE("analyzer: includes, classes, pure virtual methods and free functions 
 }
 
 TEST_CASE("analyzer: aliases, enums, function definitions and calls in impl/") {
-  code::CppAnalyzer an;
+  code::CodeAnalyzer an;
   auto api = an.analyze({"a/api/x.hpp", "a", "api", "", 0, false},
                         "namespace n { using Id = int; typedef float Gain; enum class Mode { A, B };\n"
                         "struct S { int f(int a, int b = 2) const; }; }\n");
@@ -74,7 +74,7 @@ TEST_CASE("analyzer: aliases, enums, function definitions and calls in impl/") {
 }
 
 TEST_CASE("analyzer: methods of class template specializations (imported code)") {
-  code::CppAnalyzer an;
+  code::CodeAnalyzer an;
   auto f = an.analyze({"src/GenericIO.h", "generic_io", "api", "", 0, false},
                       "namespace detail {\n"
                       "template<class T, class U, bool B> struct serialize_dispatch;\n"

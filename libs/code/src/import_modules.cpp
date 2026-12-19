@@ -135,7 +135,7 @@ std::vector<fs::path> Import::code_files() {
 }
 
 void Import::read_files() {
-  CppAnalyzer analyzer;
+  CodeAnalyzer analyzer;
   for (const auto& p : code_files()) {
     auto text = core::read_file(p);
     if (!text) continue;

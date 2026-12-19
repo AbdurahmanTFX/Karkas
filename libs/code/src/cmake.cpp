@@ -14,8 +14,10 @@
 #include <vector>
 
 #include "kk/code/gen.hpp"
+#include "kk/code/target_template.hpp"
 #include "kk/core/model.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/project_files.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 #include "kk/index/hash.hpp"
@@ -124,7 +126,7 @@ std::string gen_cmake(const core::Schema& s) {
                            const std::vector<std::string>& includes, const std::vector<std::string>& deps) {
     std::string out;
     auto tests_dir = s.root / b.dir / dirs.tests;
-    if (!has_cpp(tests_dir)) return out;
+    if (!core::has_cpp(tests_dir)) return out;
     auto src = scan_tests(tests_dir);
     std::string inc;
     for (const auto& i : includes) inc += " \"" + i + "\"";
@@ -171,7 +173,7 @@ std::string gen_cmake(const core::Schema& s) {
     auto t = cmake_target(b.id);
     leaf_targets.push_back(t);
     auto deps = deps_of(s, b);
-    bool impl = has_cpp(s.root / b.dir / dirs.impl);
+    bool impl = core::has_cpp(s.root / b.dir / dirs.impl);
     body += fmt::format("\n# --- {} ({}): {}\n", b.id, b.kind_name(), b.purpose.value);
     if (impl) {
       body += fmt::format("file(GLOB_RECURSE _src CONFIGURE_DEPENDS {})\n", sources_glob(rel(b, dirs.impl)));
@@ -199,7 +201,7 @@ std::string gen_cmake(const core::Schema& s) {
     body += fmt::format("\n# --- {} (group): {}\nadd_library({} INTERFACE)\n", b.id, b.purpose.value, t);
     if (!kids.empty()) body += fmt::format("target_link_libraries({} INTERFACE {})\n", t, core::join(kids, " "));
     auto integ = s.root / "tests" / "integration" / b.id;
-    if (has_cpp(integ)) {
+    if (core::has_cpp(integ)) {
       std::set<std::string> deps = {t};
       for (const auto& a : core::allowed_api_blocks(s, b.id)) {
         const auto* x = s.find(a);
@@ -221,7 +223,7 @@ std::string gen_cmake(const core::Schema& s) {
     if (b.external()) continue;  // imported code: the project builds it itself (docs/adr/0009)
     auto t = cmake_target(b.id);
     body += fmt::format("\n# --- {} (entry): {}\n", b.id, b.purpose.value);
-    if (has_cpp(s.root / b.dir / dirs.impl)) {
+    if (core::has_cpp(s.root / b.dir / dirs.impl)) {
       body += fmt::format("file(GLOB_RECURSE _app CONFIGURE_DEPENDS {})\n", sources_glob(rel(b, dirs.impl)));
       body += fmt::format("add_executable({} ${{_app}})\n", t);
       body += fmt::format("set_target_properties({} PROPERTIES OUTPUT_NAME {})\n", t, s.project.name);
@@ -230,7 +232,7 @@ std::string gen_cmake(const core::Schema& s) {
       body += fmt::format("kk_probes({})\n", t);
       // Unit tests of the composition root: its impl/ without main.cpp (main() lives there, see
       // skel_main.cpp) and the leaves it wires.
-      if (has_cpp(s.root / b.dir / dirs.tests)) {
+      if (core::has_cpp(s.root / b.dir / dirs.tests)) {
         body += "set(_app_lib ${_app})\n";
         body += "list(FILTER _app_lib EXCLUDE REGEX \"/main\\\\.(cpp|cc|cxx)$\")\n";
         body += test_programs(b, t, "_app_tests", "${_app_lib}", {rel(b, dirs.api), rel(b, dirs.impl)}, leaf_targets);

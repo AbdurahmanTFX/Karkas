@@ -17,9 +17,7 @@
 #include "kk/core/validate.hpp"
 #include "kk/index/index.hpp"
 #include "kk/runner/process.hpp"
-#ifdef KK_HAVE_CODE
 #include "kk/code/drift.hpp"
-#endif
 
 namespace kk::cli {
 
@@ -55,7 +53,6 @@ std::vector<core::Issue> current_issues(const fs::path& root, const core::Schema
 }
 
 std::vector<core::Issue> schema_issues(const fs::path& root, const core::Schema& schema, bool drift) {
-#ifdef KK_HAVE_CODE
   if (drift) {
     if (auto idx = index::Index::open(root)) {
       if (auto st = (*idx)->update({false, analyzer()}); st) return (*idx)->issues();
@@ -65,10 +62,6 @@ std::vector<core::Issue> schema_issues(const fs::path& root, const core::Schema&
     issues.insert(issues.end(), d.begin(), d.end());
     return issues;
   }
-#else
-  (void)root;
-  (void)drift;
-#endif
   return core::check_schema(schema);
 }
 

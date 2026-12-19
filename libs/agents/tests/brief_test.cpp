@@ -2,6 +2,7 @@
 
 #include "kk/agents/brief.hpp"
 #include "kk/core/text.hpp"
+#include "kk/index/index.hpp"
 #include "kk/runner/process.hpp"
 #include "kk/test/support.hpp"
 #include "scripted.hpp"

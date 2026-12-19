@@ -77,6 +77,10 @@ using FileLock = core::FileLock;
 
 TestService::TestService(fs::path root, const core::Config& cfg) : root_(std::move(root)), cfg_(cfg) {}
 
+std::unique_ptr<ITestService> test_service(fs::path root, const core::Config& cfg) {
+  return std::make_unique<TestService>(std::move(root), cfg);
+}
+
 void TestService::settle_lang() {
   auto s = code::settle_auto_lang(root_);
   if (!s) {

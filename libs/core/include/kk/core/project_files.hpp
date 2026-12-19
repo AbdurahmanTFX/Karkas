@@ -22,6 +22,9 @@ bool is_foreign_dir(std::string_view name);
 // A test program by its name: foo_test.cc, foo_unittest.cc, foo-test.cpp, foo.test.cpp, test_foo.cpp,
 // tst_foo.cpp, FooTest.cpp, test.cpp. Never a header.
 bool is_test_source(const std::filesystem::path& p);
+// `dir` holds, at any depth, a file with one of the extensions (".cpp;.cc;"); C++ sources of every extension.
+bool has_files(const fs::path& dir, std::string_view ext_set);
+bool has_cpp(const fs::path& dir);
 
 // Finds the project root: the nearest ancestor of `start` holding project.ksl.
 Result<fs::path> find_project_root(const fs::path& start);

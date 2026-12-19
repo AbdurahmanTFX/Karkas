@@ -14,6 +14,7 @@
 #include "kk/core/project_files.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
+#include "kk/metrics/metrics.hpp"
 
 namespace kk::metrics {
 

@@ -368,14 +368,14 @@ kk::Result<ApiFromCard> write_missing_api(const core::Schema& schema, const std:
   if (!core::project_has_cpp(schema.project) || code::has_own_cmake(schema.root)) return out;
   const auto& dirs = schema.project.dirs;
   const auto files = index::collect_code_files(schema);
-  code::CppAnalyzer analyzer;
+  const auto analyzer = code::code_analyzer();
   auto symbols_of = [&](const std::string& block, const std::string& role) {
     std::vector<std::pair<std::string, index::SymbolFact>> found;  // (file, symbol)
     for (const auto& f : files) {
       if (f.block != block || f.role != role || f.skeleton) continue;
       auto text = core::read_file(schema.root / f.path);
       if (!text) continue;
-      for (auto& s : analyzer.analyze(f, *text).symbols) found.emplace_back(f.path, std::move(s));
+      for (auto& s : analyzer->analyze(f, *text).symbols) found.emplace_back(f.path, std::move(s));
     }
     return found;
   };

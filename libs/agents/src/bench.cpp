@@ -21,6 +21,7 @@
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
+#include "kk/metrics/metrics.hpp"
 #include "kk/runner/process.hpp"
 #include "kk/runner/runner.hpp"
 

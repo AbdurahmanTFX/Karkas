@@ -427,7 +427,7 @@ TEST_CASE("lexical: imports resolve to project files by the rules of each langua
 }
 
 TEST_CASE("lexical: the analyzer takes other languages by the file name") {
-  code::CppAnalyzer a;
+  code::CodeAnalyzer a;
   index::CodeFile f;
   f.path = "app/mix.py";
   f.role = "impl";

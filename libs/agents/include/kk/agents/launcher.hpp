@@ -21,7 +21,7 @@
 
 #include "kk/core/config.hpp"
 #include "kk/llm/mcp_queue.hpp"
-#include "kk/metrics/metrics.hpp"
+#include "kk/metrics/tokens.hpp"
 
 namespace kk::agents {
 

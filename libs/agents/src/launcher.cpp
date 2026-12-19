@@ -31,6 +31,7 @@
 #include "kk/llm/clients.hpp"
 #include "kk/llm/health.hpp"
 #include "kk/llm/presets.hpp"
+#include "kk/metrics/metrics.hpp"
 
 #ifdef _WIN32
 #include "kk/core/win_process.hpp"

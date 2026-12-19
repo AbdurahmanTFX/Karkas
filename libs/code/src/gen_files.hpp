@@ -12,10 +12,6 @@ namespace kk::code {
 
 namespace fs = std::filesystem;
 
-bool has_files(const fs::path& dir, std::string_view ext_set);
-
-bool has_cpp(const fs::path& dir);
-
 kk::Result<bool> write_if_changed(const fs::path& p, const std::string& content);
 
 void record(GenResult& g, const core::Schema& s, const fs::path& p, bool changed);

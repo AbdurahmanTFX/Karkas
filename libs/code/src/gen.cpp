@@ -18,6 +18,7 @@
 #include "kk/code/analyzer.hpp"
 #include "kk/code/cmake.hpp"
 #include "kk/code/signature.hpp"
+#include "kk/code/target_template.hpp"
 #include "kk/core/error.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/model.hpp"
@@ -41,7 +42,7 @@ struct Interface {
   std::vector<index::SymbolFact> methods;
 };
 
-std::vector<Interface> interfaces_of(const core::Schema& s, const core::Block& b, CppAnalyzer& an) {
+std::vector<Interface> interfaces_of(const core::Schema& s, const core::Block& b, CodeAnalyzer& an) {
   std::vector<Interface> out;
   const auto& dirs = s.project.dirs;
   auto api = s.root / b.dir / dirs.api;
@@ -133,12 +134,6 @@ std::string mock_text(const core::Block& owner, const std::vector<Interface>& it
 
 }  // namespace
 
-kk::Result<std::string> target_template(std::string_view name, const std::vector<std::pair<std::string, std::string>>& vars) {
-  auto t = templates::get("target/" + std::string(name));
-  if (!t) return kk::fail("templates", fmt::format("missing template target/{}", name));
-  return core::render_template(*t, vars);
-}
-
 kk::Result<std::string> write_ci(const std::filesystem::path& root, std::string_view version, bool force) {
   const auto path = root / ".github" / "workflows" / "karkas.yml";
   std::error_code ec;
@@ -177,7 +172,7 @@ kk::Result<GenResult> write_cmake(const core::Schema& s) {
 kk::Result<GenResult> write_mocks(const core::Schema& s, std::string_view block) {
   if (!core::project_has_cpp(s.project)) return GenResult{};
   GenResult g;
-  CppAnalyzer an;
+  CodeAnalyzer an;
   for (const auto& b : s.blocks) {
     if (b.kind != core::BlockKind::Leaf) continue;
     if (!block.empty() && block != "all" && !core::Schema::is_under(block, b.id)) continue;

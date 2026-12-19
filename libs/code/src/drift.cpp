@@ -7,7 +7,7 @@
 namespace kk::code {
 
 std::vector<core::Issue> check_drift(const core::Schema& schema) {
-  CppAnalyzer an;
+  CodeAnalyzer an;
   index::IndexFacts facts;
   facts.files = index::collect_code_files(schema);
   for (const auto& f : facts.files) {

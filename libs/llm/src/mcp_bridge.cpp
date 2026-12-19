@@ -158,4 +158,8 @@ kk::Result<std::int64_t> McpBridgeProvider::count_tokens(const Request& req) {
   return n;
 }
 
+std::unique_ptr<IProvider> mcp_bridge(fs::path queue_dir, int wait_s) {
+  return std::make_unique<McpBridgeProvider>(std::move(queue_dir), wait_s);
+}
+
 }  // namespace kk::llm

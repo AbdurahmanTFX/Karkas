@@ -8,6 +8,7 @@
 #include <mutex>
 
 #include "app.hpp"
+#include "kk/agents/prototype.hpp"
 #include "kk/core/pins.hpp"
 #include "kk/agents/changes.hpp"
 #include "kk/agents/engine.hpp"
