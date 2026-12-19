@@ -7,6 +7,7 @@
 #include <regex>
 
 #include "kk/code/notes.hpp"
+#include "kk/core/json_text.hpp"
 #include "kk/core/markdown.hpp"
 #include "kk/core/model.hpp"
 #include "kk/core/notes.hpp"
@@ -23,11 +24,6 @@ namespace {
 
 constexpr std::size_t kMaxText = 20000;  // characters of one note the assistant writes
 
-std::string jstr(const json& j, const char* key) {
-  auto it = j.find(key);
-  return it != j.end() && it->is_string() ? it->get<std::string>() : std::string();
-}
-
 json edit_json(const NoteEdit& e) {
   json j = {{"kind", e.kind}, {"id", e.id}};
   if (!e.parent.empty()) j["parent"] = e.parent;
@@ -38,7 +34,7 @@ json edit_json(const NoteEdit& e) {
 }
 
 NoteEdit edit_from(const json& j) {
-  return NoteEdit{jstr(j, "kind"), jstr(j, "id"), jstr(j, "parent"), jstr(j, "title"), jstr(j, "text"), jstr(j, "base")};
+  return NoteEdit{core::json_str(j, "kind"), core::json_str(j, "id"), core::json_str(j, "parent"), core::json_str(j, "title"), core::json_str(j, "text"), core::json_str(j, "base")};
 }
 
 std::string read_text(const fs::path& root, const std::string& rel) {
@@ -88,10 +84,10 @@ kk::Result<NotesProposal> NotesProposalStore::get(const std::string& id) const {
   if (!j.is_object()) return kk::fail("notes", "proposal " + id + " is not readable");
   NotesProposal p;
   p.id = id;
-  p.status = jstr(j, "status");
-  p.request = jstr(j, "request");
-  p.scope = jstr(j, "scope");
-  p.summary = jstr(j, "summary");
+  p.status = core::json_str(j, "status");
+  p.request = core::json_str(j, "request");
+  p.scope = core::json_str(j, "scope");
+  p.summary = core::json_str(j, "summary");
   p.ts = j.value("ts", std::int64_t{0});
   if (j.contains("edits") && j["edits"].is_array()) {
     for (const auto& e : j["edits"]) p.edits.push_back(edit_from(e));
@@ -103,7 +99,7 @@ kk::VoidResult NotesProposalStore::save(const NotesProposal& p) {
   json edits = json::array();
   for (const auto& e : p.edits) edits.push_back(edit_json(e));
   json j = {{"status", p.status}, {"request", p.request}, {"scope", p.scope}, {"summary", p.summary}, {"ts", p.ts}, {"edits", edits}};
-  return core::write_file(dir() / (p.id + ".json"), j.dump(2, ' ', false, json::error_handler_t::replace) + "\n");
+  return core::write_file(dir() / (p.id + ".json"), core::dump_json(j, 2) + "\n");
 }
 
 kk::Result<NotesProposal> NotesProposalStore::create(NotesProposal p) {
@@ -364,7 +360,7 @@ ToolOutcome NotesToolHost::call(const ToolCall& c) {
   if (!j.is_object()) return {"input is not a JSON object", true, false};
   auto err = [](std::string m) { return ToolOutcome{std::move(m), true, false}; };
   if (c.name == "notes_overview") {
-    auto topic = jstr(j, "topic");
+    auto topic = core::json_str(j, "topic");
     if (!topic.empty() && !topic_block(topic)) return err("no topic " + topic + " (notes_overview with no topic lists all)");
     auto out = notes_overview(s_, topic);
     for (const auto& e : edits_) {
@@ -373,7 +369,7 @@ ToolOutcome NotesToolHost::call(const ToolCall& c) {
     return {out, false, false};
   }
   if (c.name == "read_note") {
-    auto id = jstr(j, "note");
+    auto id = core::json_str(j, "note");
     if (!known_block(id)) return err("no note " + id + " (ids are in notes_overview)");
     if (topic_block(id)) return err(id + " is a topic: notes_overview with topic=" + id + " lists its notes");
     reads_.push_back(id);
@@ -393,7 +389,7 @@ ToolOutcome NotesToolHost::call(const ToolCall& c) {
     return {r + "--- text\n" + (text.empty() ? "(empty)\n" : text), false, false};
   }
   if (c.name == "search_notes") {
-    auto words = core::split(core::fold_title(jstr(j, "text")), ' ');
+    auto words = core::split(core::fold_title(core::json_str(j, "text")), ' ');
     if (words.empty()) return err("search_notes needs words");
     std::string out;
     int hits = 0;
@@ -420,7 +416,7 @@ ToolOutcome NotesToolHost::call(const ToolCall& c) {
     return {out.empty() ? "nothing found\n" : out, false, false};
   }
   if (c.name == "mentions") {
-    auto id = jstr(j, "note");
+    auto id = core::json_str(j, "note");
     std::vector<code::Mention> found;
     if (!id.empty()) {
       if (!known_block(id)) return err("no note " + id);
@@ -441,8 +437,8 @@ ToolOutcome NotesToolHost::call(const ToolCall& c) {
     return {out.empty() ? "no plain mentions of titles\n" : out, false, false};
   }
   if (c.name == "write_note") {
-    auto id = jstr(j, "note");
-    auto text = jstr(j, "text");
+    auto id = core::json_str(j, "note");
+    auto text = core::json_str(j, "text");
     if (!known_block(id) || topic_block(id)) return err("no note " + id + " (new_note makes one)");
     if (text.size() > kMaxText) return err(fmt::format("the text is {} characters: at most {}", text.size(), kMaxText));
     if (!text.empty() && !text.ends_with('\n')) text += '\n';
@@ -460,12 +456,12 @@ ToolOutcome NotesToolHost::call(const ToolCall& c) {
   }
   if (c.name == "new_note" || c.name == "new_topic") {
     bool topic = c.name == "new_topic";
-    auto parent = jstr(j, topic ? "parent" : "topic");
-    auto title = std::string(core::trim(jstr(j, "title")));
+    auto parent = core::json_str(j, topic ? "parent" : "topic");
+    auto title = std::string(core::trim(core::json_str(j, "title")));
     if (title.empty()) return err("a title is needed");
     if (title.find_first_of("[]|\n") != std::string::npos) return err("a title cannot hold [ ] | or a line break");
     if (!parent.empty() && !topic_block(parent)) return err("no topic " + parent);
-    auto text = jstr(j, "text");
+    auto text = core::json_str(j, "text");
     if (text.size() > kMaxText) return err(fmt::format("the text is {} characters: at most {}", text.size(), kMaxText));
     if (!topic && !text.empty() && !text.ends_with('\n')) text += '\n';
     auto id = fresh_note_id(parent, title);
@@ -475,8 +471,8 @@ ToolOutcome NotesToolHost::call(const ToolCall& c) {
     return {fmt::format("proposed: new {} {} \"{}\"", topic ? "topic" : "note", id, title), false, false};
   }
   if (c.name == "finish") {
-    answer_ = jstr(j, "answer");
-    summary_ = jstr(j, "summary");
+    answer_ = core::json_str(j, "answer");
+    summary_ = core::json_str(j, "summary");
     return {"done", false, true};
   }
   return err("unknown tool " + c.name);

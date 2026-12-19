@@ -10,7 +10,9 @@
 
 #include "kk/core/markdown.hpp"
 #include "kk/core/notes.hpp"
+#include "kk/core/page.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/project_files.hpp"
 #include "kk/core/text.hpp"
 
 namespace kk::core {
@@ -443,6 +445,48 @@ Result<Schema> load_schema(const std::filesystem::path& root_in) {
       }
     }
   }
+  return s;
+}
+
+std::vector<std::string> allowed_api_blocks(const Schema& schema, std::string_view block) {
+  return allowed_api_blocks(schema, block, schema.links());
+}
+
+std::vector<std::string> allowed_api_blocks(const Schema& schema, std::string_view block,
+                                            const std::vector<LinkInfo>& links) {
+  std::set<std::string> out;
+  const auto* b = schema.find(block);
+  if (b == nullptr) return {};
+  if (b->kind == BlockKind::Entry || is_style_block(schema.project, *b, schema.root)) {
+    for (const auto& x : schema.blocks) {
+      if (x.has_code() && x.id != b->id) out.insert(x.id);
+    }
+  } else {
+    for (const auto& l : links) {
+      if (l.kind == LinkKind::State) {
+        if (l.src_block == block) out.insert(l.dst_block);
+        if (l.dst_block == block) out.insert(l.src_block);
+        continue;
+      }
+      // Consumers include the api of their suppliers, callers of callees, users of shared.
+      if ((l.kind == LinkKind::Data || l.kind == LinkKind::Event) && l.dst_block == block) out.insert(l.src_block);
+      if ((l.kind == LinkKind::Call || l.kind == LinkKind::Use) && l.src_block == block) out.insert(l.dst_block);
+    }
+  }
+  // Integration tests of a group: every block under it and the shared blocks it uses.
+  if (b->kind == BlockKind::Group) {
+    for (const auto* l : schema.leaves_under(block)) {
+      out.insert(l->id);
+      for (const auto& a : allowed_api_blocks(schema, l->id, links)) out.insert(a);
+    }
+  }
+  out.erase(std::string(block));
+  return {out.begin(), out.end()};
+}
+
+std::string target_name(std::string_view block_id) {
+  std::string s(block_id);
+  std::replace(s.begin(), s.end(), '.', '_');
   return s;
 }
 

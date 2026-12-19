@@ -1,6 +1,5 @@
 #include "kk/core/paths.hpp"
 
-#include "kk/core/lang.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
 
@@ -35,23 +34,6 @@ fs::path self_executable() {
     if (fs::exists(again, ec)) return again;
   }
   return exe;
-}
-
-fs::path karkas_cli(const fs::path& self) {
-#ifdef _WIN32
-  constexpr const char* kName = "karkas.exe";
-#else
-  constexpr const char* kName = "karkas";
-#endif
-  if (!self.empty()) {
-    if (to_lower(self.stem().string()) == "karkas") return self;
-    const auto dir = self.parent_path();
-    for (const auto& cand : {dir / kName, dir.parent_path() / "cli" / kName}) {
-      if (is_executable(cand)) return cand;
-    }
-  }
-  const auto found = find_in_path("karkas");
-  return found != "karkas" && is_executable(found) ? fs::path(found) : fs::path();
 }
 
 fs::path normalize(const fs::path& p) {
@@ -122,34 +104,6 @@ VoidResult append_file(const fs::path& p, std::string_view content) {
   if (!out) return fail("io", fmt::format("cannot append to {}", p.string()));
   out.write(content.data(), static_cast<std::streamsize>(content.size()));
   return {};
-}
-
-std::string target_name(std::string_view block_id) {
-  std::string s(block_id);
-  std::replace(s.begin(), s.end(), '.', '_');
-  return s;
-}
-
-bool is_code_file(const fs::path& p) { return language_of(p) != nullptr; }
-
-bool is_build_dir_name(std::string_view name) {
-  if (!name.starts_with("build")) return false;
-  return name.size() == 5 || !(name[5] >= 'a' && name[5] <= 'z');
-}
-
-bool is_build_dir(const fs::path& dir) {
-  std::error_code ec;
-  return is_build_dir_name(dir.filename().string()) && !fs::exists(dir / "block.ksl", ec);
-}
-
-Result<fs::path> find_project_root(const fs::path& start) {
-  auto p = normalize(start);
-  while (true) {
-    if (fs::exists(p / "project.ksl")) return p;
-    if (!p.has_parent_path() || p.parent_path() == p) break;
-    p = p.parent_path();
-  }
-  return fail("io", fmt::format("no project.ksl found in {} or its parents", start.string()));
 }
 
 }  // namespace kk::core

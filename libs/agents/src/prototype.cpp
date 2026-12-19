@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 #include <set>
 
+#include "kk/core/json_text.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
@@ -119,7 +120,7 @@ kk::VoidResult save_sketch(const fs::path& root, const Sketch& s) {
     j["sent"] = s.sent;
     j["sent_at"] = s.sent_at;
   }
-  return core::write_file(sketch_path(root), j.dump(2, ' ', false, json::error_handler_t::replace) + "\n");
+  return core::write_file(sketch_path(root), core::dump_json(j, 2) + "\n");
 }
 
 kk::VoidResult clear_sketch(const fs::path& root) {

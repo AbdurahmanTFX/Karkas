@@ -23,6 +23,7 @@
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 #include "kk/index/index.hpp"
+#include "kk/index/views.hpp"
 
 namespace kk::agents {
 
@@ -50,8 +51,8 @@ std::vector<std::string> adapt_groups(const core::Schema& s, const std::string& 
 std::string adapt_context(index::Index& idx, const core::Schema& s, const std::string& group) {
   std::string out = "--- the group " + (group.empty() ? std::string("(top level)") : group) + "\n";
   if (group.empty()) {
-    out += idx.overview();
-  } else if (auto v = idx.view(group, 1)) {
+    out += index::Views(idx).overview();
+  } else if (auto v = index::Views(idx).view(group, 1)) {
     out += *v;
   }
   out += "--- its children\n";

@@ -9,7 +9,7 @@
 #include "kk/core/config.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/tickets.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/views.hpp"
 
 namespace kk::cli {
 
@@ -81,7 +81,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     std::string text = !r ? r.error() : (r->build_ok ? r->text : "build failed\n" + r->build_summary + "\n");
     std::cout << text;
     auto idx = open_index(root);
-    auto st = idx->status(block);
+    auto st = index::Views(*idx).status(block);
     if (st) std::cout << *st;
     if (text.starts_with("build failed") || text.find("\nfail ") != std::string::npos || text.starts_with("fail ")) std::exit(1);
   });

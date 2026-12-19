@@ -11,7 +11,6 @@
 #include "kk/hsgm/summary.hpp"
 #include "kk/hsgm/views.hpp"
 #include "kk/hsgm/width.hpp"
-#include "kk/index/index.hpp"
 
 namespace kk::cli {
 namespace {

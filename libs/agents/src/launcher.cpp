@@ -22,10 +22,14 @@
 #include <nlohmann/json.hpp>
 #include <regex>
 
+#include "kk/core/json_text.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
+#include "kk/core/project_files.hpp"
 #include "kk/core/text.hpp"
-#include "kk/llm/discover.hpp"
+#include "kk/llm/clients.hpp"
+#include "kk/llm/health.hpp"
+#include "kk/llm/presets.hpp"
 
 #ifdef _WIN32
 #include "kk/core/win_process.hpp"
@@ -40,17 +44,13 @@ using json = nlohmann::json;
 
 namespace {
 
-std::int64_t now_s() {
-  return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
-
 // Whose pause it is (McpQueue::pause_until): a custom launcher serves the turns of every client, so its pause is for all.
 std::string pause_of(const std::string& client) { return client == "custom" ? std::string() : client; }
 
 // A time as the user's clock shows it: "14:05", with the day when it is not today.
 std::string clock(std::int64_t ts) {
   const auto then = core::local_tm(static_cast<std::time_t>(ts));
-  const auto today = core::local_tm(static_cast<std::time_t>(now_s()));
+  const auto today = core::local_tm(static_cast<std::time_t>(core::unix_now()));
   const auto time = fmt::format("{:02}:{:02}", then.tm_hour, then.tm_min);
   if (then.tm_yday == today.tm_yday && then.tm_year == today.tm_year) return time;
   return fmt::format("{}-{:02}-{:02} {}", then.tm_year + 1900, then.tm_mon + 1, then.tm_mday, time);
@@ -149,7 +149,7 @@ fs::path RunLauncher::marker(const fs::path& root, const std::string& run) {
 }
 
 RunLauncher::RunLauncher(fs::path root, core::Config cfg, bool ask, std::optional<std::vector<std::string>> ready)
-    : root_(std::move(root)), cfg_(std::move(cfg)), queue_(root_ / ".karkas" / "mcp"), ask_(ask), made_at_(now_s()), dir_(root_ / ".karkas" / "mcp" / "launch") {
+    : root_(std::move(root)), cfg_(std::move(cfg)), queue_(root_ / ".karkas" / "mcp"), ask_(ask), made_at_(core::unix_now()), dir_(root_ / ".karkas" / "mcp" / "launch") {
   std::error_code ec;
   // A folder outside the project: a session finds no CLAUDE.md or AGENTS.md, no files of the project to edit and no
   // memory of other sessions there (ADR 0029, 0076).
@@ -424,7 +424,7 @@ void RunLauncher::watch() {
     {
       std::lock_guard lk(mu_);
       reap();
-      auto now = now_s();
+      auto now = core::unix_now();
       const bool held = ask_ && queue_.client_allowed_at() < made_at_;
       for (const auto& t : held ? std::vector<llm::McpTurn>{} : queue_.waiting()) {
         if (t.taken || now - t.ts < kGraceS) continue;
@@ -556,7 +556,7 @@ void RunLauncher::launch(const llm::McpTurn& t) {
     s.err_from = err_ec ? 0 : err_size;
     s.client = client;
     s.turn = t.id;
-    s.started = now_s();
+    s.started = core::unix_now();
     s.told_slow = false;
     if (!child) {
       spdlog::warn("launch: cannot start {} for run {}: {}", args[0], t.run, child.error().message);
@@ -605,7 +605,7 @@ void RunLauncher::launch(const llm::McpTurn& t) {
   s.err_from = err_ec ? 0 : err_size;
   s.client = client;
   s.turn = t.id;
-  s.started = now_s();
+  s.started = core::unix_now();
   s.told_slow = false;
   if (rc != 0) {
     spdlog::warn("launch: cannot start {} for run {}: {}", args[0], t.run, std::strerror(rc));
@@ -642,9 +642,9 @@ void RunLauncher::reap() {
         told_.insert(run);  // said here
         spdlog::warn("launch: the claude.ai usage limit is reached (\"{}\"): no session starts for {} s, then one tries "
                      "again; the turns wait",
-                     limit, limit_pause_s(limit, now_s()));
+                     limit, limit_pause_s(limit, core::unix_now()));
       }
-      queue_.pause_until(now_s() + limit_pause_s(limit, now_s()), pause_of(s.client));
+      queue_.pause_until(core::unix_now() + limit_pause_s(limit, core::unix_now()), pause_of(s.client));
     } else if (auto refused = refusal(line); !refused.empty() && !stronger_model(s.model).empty()) {
       auto next = stronger_model(s.model);
       spdlog::warn("launch: {} refused run {} (\"{}\"): it goes on with {}", s.model, run,
@@ -667,7 +667,7 @@ void RunLauncher::reap() {
         // It says when it comes back: until then no session of this client starts, for this run or a later one. Within
         // quota_wait_max_s the run waits for it, its work stays (docs/adr/0085).
         const auto in = quota_reset_s(quota);
-        const auto until = now_s() + (in > 0 ? in + quota_margin_s : limit_retry_s);
+        const auto until = core::unix_now() + (in > 0 ? in + quota_margin_s : limit_retry_s);
         queue_.pause_until(until, pause_of(s.client));
         if (in > 0 && in <= quota_wait_max_s) {
           if (s.launches > 0) --s.launches;  // the try does not count
@@ -706,7 +706,7 @@ void RunLauncher::reap() {
         if (!s.network_words.empty() && s.network_fails < network_tries) {
           ++s.network_fails;
           if (s.launches > 0) --s.launches;
-          s.not_before = now_s() + network_wait_s;
+          s.not_before = core::unix_now() + network_wait_s;
           spdlog::warn("launch: {} has no connection (\"{}\"): run {} waits {} s, then another session starts (try {} of {})",
                        s.client.empty() ? "the client" : s.client, s.network_words, run, network_wait_s, s.network_fails, network_tries);
         }
@@ -755,7 +755,6 @@ std::string RunLauncher::answer_of(const std::string& result_line) {
 
 namespace {
 
-std::string text_of(const json& o, const char* k) { return o.is_object() && o.contains(k) && o[k].is_string() ? o[k].get<std::string>() : std::string(); }
 std::int64_t count_of(const json& o, const char* k) { return o.is_object() && o.contains(k) && o[k].is_number() ? o[k].get<std::int64_t>() : std::int64_t{0}; }
 const json& part_of(const json& o, const char* k) {
   static const json kNone = json::object();
@@ -763,8 +762,8 @@ const json& part_of(const json& o, const char* k) {
 }
 // {"error": "words"} or {"error": {"message": "words"}}
 std::string error_of(const json& o) {
-  auto words = text_of(o, "error");
-  return words.empty() ? text_of(part_of(o, "error"), "message") : words;
+  auto words = core::json_str(o, "error");
+  return words.empty() ? core::json_str(part_of(o, "error"), "message") : words;
 }
 
 // What a client reports of one session, in the words of Claude Code's result line: the input without what the cache gave
@@ -788,18 +787,18 @@ struct Reported {
                 {"cache_creation_input_tokens", cache_write}}}};
     if (!model.empty()) j["model"] = model;
     if (usd > 0) j["total_cost_usd"] = usd;
-    return j.dump(-1, ' ', false, json::error_handler_t::replace);
+    return core::dump_json(j);
   }
 };
 
 // Antigravity, `agy -p --output-format json`: one line at the end.
 std::optional<Reported> agy_report(const json& j) {
-  if (!j.contains("conversation_id") || text_of(j, "status").empty() || !j.contains("usage")) return std::nullopt;
+  if (!j.contains("conversation_id") || core::json_str(j, "status").empty() || !j.contains("usage")) return std::nullopt;
   const auto& u = part_of(j, "usage");
   Reported r;
-  r.failed = text_of(j, "status") != "SUCCESS";
+  r.failed = core::json_str(j, "status") != "SUCCESS";
   r.words = r.failed ? error_of(j) : std::string();
-  if (r.words.empty()) r.words = text_of(j, "response");
+  if (r.words.empty()) r.words = core::json_str(j, "response");
   if (j.contains("duration_seconds") && j["duration_seconds"].is_number()) r.ms = static_cast<std::int64_t>(j["duration_seconds"].get<double>() * 1000.0 + 0.5);
   r.turns = count_of(j, "num_turns");
   r.input = count_of(u, "input_tokens");  // the cache reads are counted apart
@@ -811,10 +810,10 @@ std::optional<Reported> agy_report(const json& j) {
 // Gemini CLI, `--output-format stream-json`: its last line, {"type":"result","status":...,"stats":{...}}. Its input has the
 // cache in it, its output not the thinking; the total has everything.
 std::optional<Reported> gemini_report(const json& j) {
-  if (text_of(j, "type") != "result" || !j.contains("stats") || j.contains("usage")) return std::nullopt;
+  if (core::json_str(j, "type") != "result" || !j.contains("stats") || j.contains("usage")) return std::nullopt;
   const auto& st = part_of(j, "stats");
   Reported r;
-  r.failed = text_of(j, "status") == "error";
+  r.failed = core::json_str(j, "status") == "error";
   r.words = error_of(j);
   r.ms = count_of(st, "duration_ms");
   const auto shown = count_of(st, "input_tokens");
@@ -836,10 +835,10 @@ std::optional<Reported> gemini_report(const json& j) {
 std::optional<Reported> qwen_report(const json& j) {
   const auto& u = part_of(j, "usage");
   const bool own_error = j.contains("error") && !j.contains("result");
-  if (text_of(j, "type") != "result" || j.contains("total_cost_usd") || (!u.contains("total_tokens") && !own_error)) return std::nullopt;
+  if (core::json_str(j, "type") != "result" || j.contains("total_cost_usd") || (!u.contains("total_tokens") && !own_error)) return std::nullopt;
   Reported r;
   r.failed = j.contains("is_error") && j["is_error"] == true;
-  r.words = r.failed ? error_of(j) : text_of(j, "result");
+  r.words = r.failed ? error_of(j) : core::json_str(j, "result");
   r.ms = count_of(j, "duration_ms");
   r.turns = count_of(j, "num_turns");
   const auto shown = count_of(u, "input_tokens");
@@ -858,7 +857,7 @@ std::optional<Reported> events_report(const std::vector<std::string>& lines) {
     if (!line.starts_with('{')) continue;
     const auto j = json::parse(line, nullptr, false);
     if (!j.is_object()) continue;
-    const auto type = text_of(j, "type");
+    const auto type = core::json_str(j, "type");
     const auto& part = part_of(j, "part");
     if (type == "turn.completed") {
       const auto& u = part_of(j, "usage");
@@ -883,10 +882,10 @@ std::optional<Reported> events_report(const std::vector<std::string>& lines) {
       r.failed = true;
       r.words = error_of(j);
       any = true;
-    } else if (type == "item.completed" && text_of(part_of(j, "item"), "type") == "agent_message") {
-      r.words = text_of(part_of(j, "item"), "text");
-    } else if (type == "text" && !text_of(part, "text").empty()) {
-      r.words = text_of(part, "text");
+    } else if (type == "item.completed" && core::json_str(part_of(j, "item"), "type") == "agent_message") {
+      r.words = core::json_str(part_of(j, "item"), "text");
+    } else if (type == "text" && !core::json_str(part, "text").empty()) {
+      r.words = core::json_str(part, "text");
     }
   }
   return any ? std::optional<Reported>(std::move(r)) : std::nullopt;
@@ -1116,16 +1115,16 @@ void RunLauncher::record_cost(const std::string& run, const Session& s, const st
   const bool named_cost = claude || j.contains("total_cost_usd");  // OpenCode names it too
   std::string model = s.model;
   if (!claude && s.named_model.empty()) {  // not told a model, the client ran its own
-    auto own = text_of(j, "model");
+    auto own = core::json_str(j, "model");
     if (own.empty()) own = llm::client_model(s.client);
     if (!own.empty()) model = own;
   }
   json row = {{"run", run},
               {"model", model},
-              {"duration_ms", count_of(j, "duration_ms") > 0 || s.started == 0 ? count_of(j, "duration_ms") : (now_s() - s.started) * 1000},
+              {"duration_ms", count_of(j, "duration_ms") > 0 || s.started == 0 ? count_of(j, "duration_ms") : (core::unix_now() - s.started) * 1000},
               {"num_turns", j.value("num_turns", 0)},
               {"is_error", j.value("is_error", false)},
-              {"ts", now_s()}};
+              {"ts", core::unix_now()}};
   if (j.contains("usage")) row["usage"] = j["usage"];
   if (named_cost) {
     row["cost_usd"] = j.value("total_cost_usd", 0.0);

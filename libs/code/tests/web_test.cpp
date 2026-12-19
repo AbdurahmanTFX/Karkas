@@ -4,11 +4,9 @@
 
 #include <algorithm>
 
-#include "kk/code/analyzer.hpp"
 #include "kk/code/drift.hpp"
 #include "kk/code/gen.hpp"
 #include "kk/core/text.hpp"
-#include "kk/index/index.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;

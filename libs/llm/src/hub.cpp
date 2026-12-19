@@ -6,10 +6,11 @@
 #include <cstdlib>
 #include <nlohmann/json.hpp>
 
+#include "kk/core/json_text.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
-#include "kk/llm/mcp_bridge.hpp"
+#include "kk/llm/turn_json.hpp"
 
 #ifndef KARKAS_HUB_CLIENT_VERSION
 #define KARKAS_HUB_CLIENT_VERSION "dev"
@@ -26,11 +27,6 @@ std::string trim_slash(std::string_view s) {
   std::string out(s);
   while (!out.empty() && out.back() == '/') out.pop_back();
   return out;
-}
-
-std::string str(const json& j, const char* k) {
-  if (!j.is_object() || !j.contains(k) || !j[k].is_string()) return {};
-  return j[k].get<std::string>();
 }
 
 HttpRequest request(std::string_view hub, std::string_view path, const json& body, std::string_view token = {}) {
@@ -55,10 +51,10 @@ kk::Result<HubCredentials> load_credentials(const fs::path& path) {
   auto j = json::parse(*text, nullptr, false);
   if (!j.is_object()) return kk::fail("hub", "credentials file is not JSON: " + path.string());
   HubCredentials c;
-  c.hub = str(j, "hub");
-  c.access_token = str(j, "access_token");
-  c.refresh_token = str(j, "refresh_token");
-  c.user = str(j, "user");
+  c.hub = core::json_str(j, "hub");
+  c.access_token = core::json_str(j, "access_token");
+  c.refresh_token = core::json_str(j, "refresh_token");
+  c.user = core::json_str(j, "user");
   if (j.contains("expires_at") && j["expires_at"].is_number_integer()) c.expires_at = j["expires_at"].get<std::int64_t>();
   return c;
 }
@@ -93,9 +89,9 @@ kk::Result<DeviceCode> start_device_login(IHttpTransport& http, std::string_view
   if (r->status != 200) return kk::fail("hub", HubProvider::error_text(r->status, r->body));
   auto j = json::parse(r->body, nullptr, false);
   DeviceCode d;
-  d.device_code = str(j, "device_code");
-  d.user_code = str(j, "user_code");
-  d.verify_url = str(j, "verify_url");
+  d.device_code = core::json_str(j, "device_code");
+  d.user_code = core::json_str(j, "user_code");
+  d.verify_url = core::json_str(j, "verify_url");
   if (j.is_object() && j.contains("interval_s") && j["interval_s"].is_number_integer()) d.interval_s = std::max(1, j["interval_s"].get<int>());
   if (j.is_object() && j.contains("expires_s") && j["expires_s"].is_number_integer()) d.expires_s = j["expires_s"].get<int>();
   if (d.device_code.empty() || d.user_code.empty() || d.verify_url.empty()) return kk::fail("hub", "the Hub sent no device code");
@@ -106,13 +102,13 @@ kk::Result<std::optional<HubCredentials>> poll_device_login(IHttpTransport& http
   auto r = http.post(request(hub, "/v1/auth/token", json{{"device_code", device_code}}));
   if (!r) return std::unexpected(r.error());
   auto j = json::parse(r->body, nullptr, false);
-  if (r->status == 400 && (str(j, "error") == "authorization_pending" || str(j, "error") == "slow_down")) return std::nullopt;
+  if (r->status == 400 && (core::json_str(j, "error") == "authorization_pending" || core::json_str(j, "error") == "slow_down")) return std::nullopt;
   if (r->status != 200) return kk::fail("hub", HubProvider::error_text(r->status, r->body));
   HubCredentials c;
   c.hub = std::string(hub);
-  c.access_token = str(j, "access_token");
-  c.refresh_token = str(j, "refresh_token");
-  c.user = str(j, "user");
+  c.access_token = core::json_str(j, "access_token");
+  c.refresh_token = core::json_str(j, "refresh_token");
+  c.user = core::json_str(j, "user");
   if (j.is_object() && j.contains("expires_s") && j["expires_s"].is_number_integer()) c.expires_at = core::unix_now() + j["expires_s"].get<int>();
   if (c.access_token.empty()) return kk::fail("hub", "the Hub sent no token");
   return std::optional<HubCredentials>(std::move(c));
@@ -132,9 +128,9 @@ kk::Result<HubCredentials> refresh_login(IHttpTransport& http, std::string_view 
   auto j = json::parse(r->body, nullptr, false);
   HubCredentials c;
   c.hub = std::string(hub);
-  c.access_token = str(j, "access_token");
-  c.refresh_token = str(j, "refresh_token");
-  c.user = str(j, "user");
+  c.access_token = core::json_str(j, "access_token");
+  c.refresh_token = core::json_str(j, "refresh_token");
+  c.user = core::json_str(j, "user");
   if (j.is_object() && j.contains("expires_s") && j["expires_s"].is_number_integer()) c.expires_at = core::unix_now() + j["expires_s"].get<int>();
   if (c.access_token.empty()) return kk::fail("hub", "the Hub sent no token");
   return c;
@@ -156,7 +152,7 @@ kk::Result<std::string> hub_api(IHttpTransport& http, std::string_view hub, std:
   if (!r) return std::unexpected(r.error());
   if (r->status < 200 || r->status >= 300) {
     auto j = json::parse(r->body, nullptr, false);
-    auto message = str(j, "message");
+    auto message = core::json_str(j, "message");
     if (r->status == 401 || r->status == 402 || r->status == 409) return kk::fail("hub", HubProvider::error_text(r->status, r->body));
     return kk::fail("hub", message.empty() ? fmt::format("the Hub answered HTTP {}", r->status) : message);
   }
@@ -183,9 +179,9 @@ kk::Result<HubAccount> fetch_account(IHttpTransport& http, std::string_view hub,
   if (r->status != 200) return kk::fail("hub", HubProvider::error_text(r->status, r->body));
   auto j = json::parse(r->body, nullptr, false);
   HubAccount a;
-  a.user = str(j, "user");
-  a.plan = str(j, "plan");
-  a.status = str(j, "status");
+  a.user = core::json_str(j, "user");
+  a.plan = core::json_str(j, "plan");
+  a.status = core::json_str(j, "status");
   if (j.is_object() && j.contains("usage_today")) a.usage_today = j["usage_today"].is_string() ? j["usage_today"].get<std::string>() : j["usage_today"].dump();
   return a;
 }
@@ -244,38 +240,38 @@ std::string HubProvider::request_json(const Request& req) {
   }
   j["messages"] = std::move(messages);
   auto meta = json::parse(req.meta_json.empty() ? "{}" : req.meta_json, nullptr, false);
-  j["role"] = str(meta, "role");
-  j["block"] = str(meta, "block");
-  j["ticket"] = str(meta, "ticket");
-  j["run"] = str(meta, "journal");
-  j["prompt"] = {{"id", str(meta, "role")}, {"version", KARKAS_HUB_CLIENT_VERSION}};
+  j["role"] = core::json_str(meta, "role");
+  j["block"] = core::json_str(meta, "block");
+  j["ticket"] = core::json_str(meta, "ticket");
+  j["run"] = core::json_str(meta, "journal");
+  j["prompt"] = {{"id", core::json_str(meta, "role")}, {"version", KARKAS_HUB_CLIENT_VERSION}};
   if (req.max_tokens > 0) j["max_tokens"] = req.max_tokens;
   if (!req.effort.empty()) j["effort"] = req.effort;
-  return j.dump(-1, ' ', false, json::error_handler_t::replace);
+  return core::dump_json(j);
 }
 
 kk::Result<Response> HubProvider::parse_response(const std::string& body) {
   auto j = json::parse(body, nullptr, false);
   if (!j.is_object() || !j.contains("content") || !j["content"].is_array()) return kk::fail("hub", "the Hub's answer has no content");
   Response r;
-  r.id = str(j, "id");
+  r.id = core::json_str(j, "id");
   r.model = "karkas_ai";
-  r.stop_reason = str(j, "stop_reason");
+  r.stop_reason = core::json_str(j, "stop_reason");
   for (const auto& b : j["content"]) {
-    const auto type = str(b, "type");
+    const auto type = core::json_str(b, "type");
     if (type == "text") {
-      r.content.push_back(ContentBlock::make_text(str(b, "text")));
+      r.content.push_back(ContentBlock::make_text(core::json_str(b, "text")));
     } else if (type == "tool_use") {
       ContentBlock c;
       c.type = ContentBlock::Type::ToolUse;
-      c.id = str(b, "id");
-      c.name = str(b, "name");
+      c.id = core::json_str(b, "id");
+      c.name = core::json_str(b, "name");
       c.input_json = b.contains("input") ? b["input"].dump() : "{}";
       r.content.push_back(std::move(c));
     } else if (!type.empty()) {  // thinking and the like: kept and sent back unchanged
       ContentBlock c;
       c.type = ContentBlock::Type::Other;
-      c.raw_json = b.dump(-1, ' ', false, json::error_handler_t::replace);
+      c.raw_json = core::dump_json(b);
       r.content.push_back(std::move(c));
     }
   }
@@ -294,7 +290,7 @@ kk::Result<Response> HubProvider::parse_response(const std::string& body) {
 std::string HubProvider::error_text(int status, const std::string& body) {
   if (status == 200) return {};
   auto j = json::parse(body, nullptr, false);
-  std::string message = str(j, "message");
+  std::string message = core::json_str(j, "message");
   switch (status) {
     case 401:
       return "Karkas AI: not logged in or the session ended — run karkas login";

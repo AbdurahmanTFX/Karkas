@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "kk/code/analyzer.hpp"
+#include "kk/code/signature.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;

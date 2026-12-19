@@ -15,7 +15,9 @@
 #include "kk/core/paths.hpp"
 #include "kk/core/pins.hpp"
 #include "kk/core/text.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/code_files.hpp"
+#include "kk/index/views.hpp"
+#include "kk/index/snapshot.hpp"
 
 namespace kk::index {
 
@@ -198,8 +200,8 @@ std::vector<std::string> probe_lines(const Snapshot& s, std::string_view scope) 
 
 // --- L0 ----------------------------------------------------------------------------------------
 
-std::string Index::overview(const ViewOptions& o) {
-  auto s = snapshot();
+std::string Views::overview(const ViewOptions& o) {
+  auto s = idx_.snapshot();
   std::string out = "@view root level=0\n";
   if (!s.idea.empty()) out += "idea " + s.idea + "\n";
   auto kids = visible_children(s, "", o);
@@ -263,20 +265,20 @@ std::string compact_card_calls(const std::string& text) {
 
 }  // namespace
 
-kk::Result<std::string> Index::view(std::string_view block, int level, const ViewOptions& o) {
+kk::Result<std::string> Views::view(std::string_view block, int level, const ViewOptions& o) {
   if (block.empty() || block == "root" || level == 0) {
     if (level != 0 && !block.empty() && block != "root") return kk::fail("query", "level 0 is the project view");
     return overview(o);
   }
-  auto s = snapshot();
+  auto s = idx_.snapshot();
   auto bb = need_block(s, block);
   if (!bb) return std::unexpected(bb.error());
   const BlockRow& b = **bb;
   if (b.kind != "group" || level >= 2) {
     // L2: the card + neighbor port signatures.
     if (b.kind == "group") return kk::fail("query", fmt::format("{} is a group: use level 1", b.id));
-    auto card_path = root_ / b.dir / "block.ksl";
-    auto card = core::load_block_file(card_path, core::rel_str(root_, card_path));
+    auto card_path = idx_.root() / b.dir / "block.ksl";
+    auto card = core::load_block_file(card_path, core::rel_str(idx_.root(), card_path));
     if (!card) return std::unexpected(card.error());
     std::string text = compact_card_calls(card_text_without_comments(*card));
     auto nl = text.find('\n');
@@ -483,8 +485,8 @@ kk::Result<std::string> Index::view(std::string_view block, int level, const Vie
 
 // --- other queries (7.3) -------------------------------------------------------------------------
 
-kk::Result<std::string> Index::children(std::string_view block) {
-  auto s = snapshot();
+kk::Result<std::string> Views::children(std::string_view block) {
+  auto s = idx_.snapshot();
   if (!block.empty() && block != "root") {
     auto b = need_block(s, block);
     if (!b) return std::unexpected(b.error());
@@ -499,8 +501,8 @@ kk::Result<std::string> Index::children(std::string_view block) {
   return table(rows);
 }
 
-kk::Result<std::string> Index::neighbors(std::string_view block, std::string_view kind, std::string_view dir) {
-  auto s = snapshot();
+kk::Result<std::string> Views::neighbors(std::string_view block, std::string_view kind, std::string_view dir) {
+  auto s = idx_.snapshot();
   auto b = need_block(s, block);
   if (!b) return std::unexpected(b.error());
   std::vector<std::vector<std::string>> rows;
@@ -518,8 +520,8 @@ kk::Result<std::string> Index::neighbors(std::string_view block, std::string_vie
   return table(rows);
 }
 
-std::vector<std::string> Index::dependent_blocks(std::string_view block) {
-  auto s = snapshot();
+std::vector<std::string> Views::dependent_blocks(std::string_view block) {
+  auto s = idx_.snapshot();
   std::set<std::string> out;
   for (const auto& l : s.links) {
     // Who depends on `block`'s interface: consumers of its outputs, its callers,
@@ -540,8 +542,8 @@ std::vector<std::string> Index::dependent_blocks(std::string_view block) {
   return {out.begin(), out.end()};
 }
 
-kk::Result<std::string> Index::dependents(std::string_view block) {
-  auto s = snapshot();
+kk::Result<std::string> Views::dependents(std::string_view block) {
+  auto s = idx_.snapshot();
   auto b = need_block(s, block);
   if (!b) return std::unexpected(b.error());
   std::vector<std::vector<std::string>> rows;
@@ -563,8 +565,8 @@ kk::Result<std::string> Index::dependents(std::string_view block) {
   return table(rows);
 }
 
-kk::Result<std::string> Index::path(std::string_view from, std::string_view to) {
-  auto s = snapshot();
+kk::Result<std::string> Views::path(std::string_view from, std::string_view to) {
+  auto s = idx_.snapshot();
   for (auto id : {from, to}) {
     auto b = need_block(s, id);
     if (!b) return std::unexpected(b.error());
@@ -621,10 +623,10 @@ kk::Result<std::string> Index::path(std::string_view from, std::string_view to) 
   return out + table(rows);
 }
 
-kk::Result<std::string> Index::writers(std::string_view portref) {
+kk::Result<std::string> Views::writers(std::string_view portref) {
   auto ref = core::parse_port_ref(portref);
   if (!ref) return kk::fail("query", "expected <block>:<port>");
-  auto s = snapshot();
+  auto s = idx_.snapshot();
   const auto* p = s.port(ref->block, ref->port);
   if (p == nullptr) return kk::fail("query", fmt::format("unknown port {}", portref));
   std::vector<std::vector<std::string>> rows;
@@ -643,10 +645,10 @@ kk::Result<std::string> Index::writers(std::string_view portref) {
   return table(rows);
 }
 
-kk::Result<std::string> Index::readers(std::string_view portref) {
+kk::Result<std::string> Views::readers(std::string_view portref) {
   auto ref = core::parse_port_ref(portref);
   if (!ref) return kk::fail("query", "expected <block>:<port>");
-  auto s = snapshot();
+  auto s = idx_.snapshot();
   const auto* p = s.port(ref->block, ref->port);
   if (p == nullptr) return kk::fail("query", fmt::format("unknown port {}", portref));
   std::vector<std::vector<std::string>> rows;
@@ -660,8 +662,8 @@ kk::Result<std::string> Index::readers(std::string_view portref) {
   return table(rows);
 }
 
-std::string Index::by_thread(std::string_view thread) {
-  auto s = snapshot();
+std::string Views::by_thread(std::string_view thread) {
+  auto s = idx_.snapshot();
   std::vector<std::vector<std::string>> rows;
   for (const auto& b : s.blocks) {
     if (b.kind != "group" && b.thread == thread) rows.push_back({b.id, b.kind, b.purpose, status_text(b)});
@@ -670,7 +672,7 @@ std::string Index::by_thread(std::string_view thread) {
   return table(rows);
 }
 
-std::string Index::search(std::string_view text, int limit) {
+std::string Views::search(std::string_view text, int limit) {
   // Each word becomes a quoted FTS5 term (no query syntax injection); all words must match,
   // then fall back to any word.
   auto words = core::split_ws(text);
@@ -679,7 +681,7 @@ std::string Index::search(std::string_view text, int limit) {
   for (auto w : words) terms.push_back("\"" + core::replace_all(w, "\"", "\"\"") + "\"");
   std::vector<std::vector<std::string>> rows;
   for (const auto* op : {" ", " OR "}) {
-    auto q = db_.q(
+    auto q = idx_.db().q(
         "SELECT block, purpose, snippet(search, -1, '[', ']', '...', 8) FROM search WHERE search MATCH ? ORDER BY rank "
         "LIMIT ?");
     q.bind(1, core::join(terms, op)).bind(2, limit);
@@ -791,7 +793,7 @@ const std::set<std::string>& stop_words() {
 
 }  // namespace
 
-std::string Index::locate(std::string_view text, int limit) {
+std::string Views::locate(std::string_view text, int limit) {
   auto raw_words = words_of(text);
   std::vector<std::string> query;
   for (auto& w : raw_words) {
@@ -839,7 +841,7 @@ std::string Index::locate(std::string_view text, int limit) {
     }
     return n;
   };
-  auto snap = snapshot();
+  auto snap = idx_.snapshot();
   for (const auto& b : snap.blocks) {
     if (b.kind == "group") continue;
     auto& c = cands[b.id];
@@ -851,7 +853,7 @@ std::string Index::locate(std::string_view text, int limit) {
     for (const auto& w : words_of(b.purpose)) mark(c, w, 2);
   }
   {
-    auto q = db_.q("SELECT path, block FROM files WHERE block IS NOT NULL ORDER BY path");
+    auto q = idx_.db().q("SELECT path, block FROM files WHERE block IS NOT NULL ORDER BY path");
     while (q.step()) {
       auto it = cands.find(q.text(1));
       if (it == cands.end()) continue;
@@ -861,7 +863,7 @@ std::string Index::locate(std::string_view text, int limit) {
     }
   }
   {
-    auto q = db_.q("SELECT block, name, file, line FROM symbols WHERE block IS NOT NULL");
+    auto q = idx_.db().q("SELECT block, name, file, line FROM symbols WHERE block IS NOT NULL");
     while (q.step()) {
       auto it = cands.find(q.text(0));
       if (it == cands.end()) continue;
@@ -898,7 +900,6 @@ std::string Index::locate(std::string_view text, int limit) {
   // Equal scores: the block more is depended upon first (rank over who depends on whom, ADR 0058).
   std::map<std::string, double> rank;
   {
-    auto snap = snapshot();
     std::map<std::string, int> at;
     for (const auto& b : snap.blocks) at.emplace(b.id, static_cast<int>(at.size()));
     std::vector<std::pair<int, int>> deps;  // i -> j: i depends on j
@@ -941,7 +942,7 @@ std::string Index::locate(std::string_view text, int limit) {
     for (std::size_t k = 0; k < c.symbols.size() && k < 5; ++k) sy.push_back(c.symbols[k].second);
     if (!sy.empty()) out += "   symbols " + core::join(sy, ", ") + "\n";
     // Pinned instructions of the block (docs/adr/0059): whoever works there must follow them.
-    if (const auto* sch = schema()) {
+    if (const auto* sch = idx_.schema()) {
       if (auto pins = core::load_pins(*sch, c.id); pins && !pins->empty()) {
         std::vector<std::string> texts;
         for (const auto& p : *pins) texts.push_back(p.text);
@@ -954,8 +955,8 @@ std::string Index::locate(std::string_view text, int limit) {
   return out;
 }
 
-kk::Result<std::string> Index::history(std::string_view block, int n) {
-  auto s = snapshot();
+kk::Result<std::string> Views::history(std::string_view block, int n) {
+  auto s = idx_.snapshot();
   auto b = need_block(s, block);
   if (!b) return std::unexpected(b.error());
   std::vector<std::string> lines;
@@ -972,8 +973,8 @@ kk::Result<std::string> Index::history(std::string_view block, int n) {
   return out;
 }
 
-kk::Result<std::string> Index::status(std::string_view block) {
-  auto s = snapshot();
+kk::Result<std::string> Views::status(std::string_view block) {
+  auto s = idx_.snapshot();
   std::string out;
   if (!block.empty() && block != "root") {
     auto bb = need_block(s, block);
@@ -1046,8 +1047,8 @@ kk::Result<std::string> Index::status(std::string_view block) {
   return out;
 }
 
-std::string Index::probes(std::string_view target) {
-  auto s = snapshot();
+std::string Views::probes(std::string_view target) {
+  auto s = idx_.snapshot();
   std::vector<std::string> lines;
   for (const auto& p : s.probes) {
     if (!target.empty()) {
@@ -1066,8 +1067,8 @@ std::string Index::probes(std::string_view target) {
   return core::join(lines, "\n") + "\n";
 }
 
-std::string Index::drift(std::string_view block) {
-  auto s = snapshot();
+std::string Views::drift(std::string_view block) {
+  auto s = idx_.snapshot();
   std::string out;
   for (const auto& d : s.drift) {
     if (!block.empty() && (d.block.empty() || !Snapshot::under(block, d.block))) continue;

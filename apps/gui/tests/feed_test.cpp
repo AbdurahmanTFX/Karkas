@@ -3,7 +3,7 @@
 #include <fstream>
 
 #include "feed.hpp"
-#include "kk/llm/mcp_bridge.hpp"
+#include "kk/llm/mcp_queue.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;

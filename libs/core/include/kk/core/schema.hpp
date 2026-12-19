@@ -76,8 +76,17 @@ Result<Block> load_block_file(const std::filesystem::path& file, std::string_vie
 
 // Child id → path parts: "stream.ring" → {"stream", "ring"}.
 std::filesystem::path id_to_rel_path(std::string_view id);
+// "stream.ring" → "stream_ring" (CMake target names, 5.5).
+std::string target_name(std::string_view block_id);
 std::string parent_id(std::string_view id);
 std::string last_segment(std::string_view id);
 int id_depth(std::string_view id);
+
+// Names of blocks whose api/ the block may include (links of the schema, 5.5/8.2).
+std::vector<std::string> allowed_api_blocks(const Schema& schema, std::string_view block);
+// The same over the links computed once by the caller: schema.links() builds them anew on every call,
+// and a loop over the blocks of a big imported project spent minutes on that (ADR 0028).
+std::vector<std::string> allowed_api_blocks(const Schema& schema, std::string_view block,
+                                            const std::vector<LinkInfo>& links);
 
 }  // namespace kk::core

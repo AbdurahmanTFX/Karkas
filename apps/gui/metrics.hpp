@@ -7,7 +7,7 @@
 #include <string>
 #include <utility>
 
-#include "kk/index/index.hpp"
+#include "kk/index/snapshot.hpp"
 
 namespace kk::gui {
 

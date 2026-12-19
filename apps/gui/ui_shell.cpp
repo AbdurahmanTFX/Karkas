@@ -26,6 +26,7 @@
 #include "kk/agents/requests.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
+#include "kk/index/snapshot.hpp"
 #include "ksl_lang.hpp"
 #include "markdown_lang.hpp"
 #include "settings_pages.hpp"

@@ -203,8 +203,6 @@ void gives(const Tokens& t, std::set<std::string>& out) {
 
 }  // namespace
 
-std::string handed_version() { return "handed " __DATE__ " " __TIME__; }
-
 std::vector<core::Issue> handed_key_issues(const core::Schema& schema, const std::vector<index::CodeFile>& files, std::string_view only) {
   std::vector<core::Issue> out;
   if (!core::shapes_on_cards(schema.project)) return out;

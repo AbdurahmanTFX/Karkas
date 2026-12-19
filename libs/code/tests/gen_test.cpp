@@ -1,9 +1,12 @@
 #include <doctest/doctest.h>
 
 #include "kk/code/drift.hpp"
+#include "kk/code/cmake.hpp"
 #include "kk/code/gen.hpp"
 #include "kk/core/text.hpp"
 #include "kk/index/index.hpp"
+#include "kk/index/views.hpp"
+#include "kk/runner/process.hpp"
 #include "kk/runner/runner.hpp"
 #include "kk/test/support.hpp"
 
@@ -146,7 +149,7 @@ TEST_CASE("build: the reference project builds with the generated CMake, tests p
   auto idx = index::Index::open(p.path());
   REQUIRE(idx);
   REQUIRE((*idx)->update());
-  CHECK(core::contains((*idx)->probes("stream"), "probe stream.pump->stream.ring fill"));
+  CHECK(core::contains(index::Views(**idx).probes("stream"), "probe stream.pump->stream.ring fill"));
 
   // The composition root has unit tests too: its impl/ without main.cpp, linked with the leaves.
   test::write(p / "blocks/app/tests/unit/app_test.cpp",

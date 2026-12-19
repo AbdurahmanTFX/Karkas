@@ -7,7 +7,9 @@
 #include "kk/code/gen.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/validate.hpp"
+#include "kk/index/code_files.hpp"
 #include "kk/index/index.hpp"
+#include "kk/index/views.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -201,7 +203,7 @@ TEST_CASE("drift: the index stores D issues and marks blocks") {
   REQUIRE((*idx)->update({false, an.get()}));
   auto snap = (*idx)->snapshot();
   CHECK(snap.block("stream.pump")->status == "drift");
-  CHECK(core::contains((*idx)->drift("stream"), "drift E D02 stream.pump blocks/stream/pump/impl/pump.cpp:10 includes dsp.chain api without link"));
+  CHECK(core::contains(index::Views(**idx).drift("stream"), "drift E D02 stream.pump blocks/stream/pump/impl/pump.cpp:10 includes dsp.chain api without link"));
   // code_refs were resolved.
   auto q = (*idx)->db().q("SELECT COUNT(*) FROM code_refs WHERE from_block='stream.pump' AND to_block='io.reader'");
   REQUIRE(q.step());

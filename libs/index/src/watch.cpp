@@ -17,6 +17,7 @@
 #include <string>
 
 #include "kk/core/paths.hpp"
+#include "kk/core/project_files.hpp"
 
 namespace kk::index {
 

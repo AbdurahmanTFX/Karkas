@@ -2,7 +2,7 @@
 
 #include "kk/code/analyzer.hpp"
 #include "kk/core/paths.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/code_files.hpp"
 
 namespace kk::code {
 

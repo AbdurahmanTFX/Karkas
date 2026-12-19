@@ -185,8 +185,6 @@ struct Reader {
 
 }  // namespace
 
-std::string tags_version() { return "tags 1 ts0.23.2 rust0.24.2 java0.23.5"; }
-
 std::optional<index::FileFacts> analyze_tags(const core::Language& lang, std::string_view text, bool interface_file, std::string_view file) {
   const Grammar* g = grammar_of(lang.id, file);
   if (g == nullptr) return std::nullopt;

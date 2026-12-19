@@ -24,6 +24,7 @@
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
+#include "kk/index/views.hpp"
 
 namespace kk::agents {
 
@@ -361,7 +362,7 @@ TicketRun::Step TicketRun::correct_contract_test(const Work& w) {
   if (tf.status == "cancelled") return stopped("tester", current_);
   desk_.trail(id_, level_entry(core::trail_level(current_), "tester",
                              {{"at", current_}, {"model", tf.tier}, {"attempt", "1"}, {"outcome", tf.status}}));
-  auto regression = regression_plan(*w.at.s, desk_.idx->dependent_blocks(current_), current_, false);
+  auto regression = regression_plan(*w.at.s, index::Views(*desk_.idx).dependent_blocks(current_), current_, false);
   auto tr = desk_.tests->build_and_test(regression.labels);
   std::string verify = tr ? shorten(tr->text, 300) : tr.error().message;
   const bool checked = tr && (tr->ok || (before_.known && block_ok(*tr, current_)));  // the rest is checked before closing (docs/adr/0085)

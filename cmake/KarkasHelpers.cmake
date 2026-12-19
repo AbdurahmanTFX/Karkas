@@ -74,3 +74,18 @@ function(kk_add_tests name)
     set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${slow_file}")
   endif()
 endfunction()
+
+# <out>: the hash of these files; a change of one runs the configure step again. What a program keeps from a run of the
+# code in them (the index: the facts and issues of the analysis) is made anew when it differs.
+function(kk_files_hash out)
+  set(_all "")
+  foreach(_f IN LISTS ARGN)
+    get_filename_component(_path "${_f}" ABSOLUTE)
+    file(SHA256 "${_path}" _h)
+    string(APPEND _all "${_h}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_path}")
+  endforeach()
+  string(SHA256 _sum "${_all}")
+  string(SUBSTRING "${_sum}" 0 16 _sum)
+  set(${out} "${_sum}" PARENT_SCOPE)
+endfunction()

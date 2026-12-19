@@ -3,6 +3,7 @@
 #include <cstdlib>
 
 #include "kk/core/text.hpp"
+#include "kk/runner/process.hpp"
 #include "kk/runner/runner.hpp"
 #include "kk/test/support.hpp"
 

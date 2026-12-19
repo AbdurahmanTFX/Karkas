@@ -10,11 +10,13 @@
 #include "kk/agents/repair.hpp"
 #include "kk/agents/testing.hpp"
 #include "kk/core/config.hpp"
+#include "kk/core/json_text.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
+#include "kk/core/project_files.hpp"
 #include "kk/core/schema.hpp"
-#include "kk/index/index.hpp"
-#include "kk/llm/discover.hpp"
+#include "kk/index/views.hpp"
+#include "kk/llm/presets.hpp"
 #include "kk/metrics/chat.hpp"
 
 namespace kk::cli {
@@ -42,13 +44,8 @@ json hook_input() {
   return j.is_object() ? j : json::object();
 }
 
-std::string text_of(const json& j, const char* key) {
-  auto it = j.find(key);
-  return it != j.end() && it->is_string() ? it->get<std::string>() : std::string();
-}
-
 void stop_hook(const core::Config& cfg) {
-  const auto log = text_of(hook_input(), "transcript_path");
+  const auto log = core::json_str(hook_input(), "transcript_path");
   if (log.empty()) return;
   auto u = metrics::chat_usage(log);
   if (!u) return;
@@ -59,7 +56,7 @@ void read_hook(const core::Config& cfg, const fs::path& root) {
   const auto in = hook_input();
   if (!in.contains("tool_input") || !in["tool_input"].is_object()) return;
   const auto& t = in["tool_input"];
-  const auto file = text_of(t, "file_path");
+  const auto file = core::json_str(t, "file_path");
   if (file.empty()) return;
   const auto hint = metrics::read_hint(cfg, root, file, t.contains("offset") || t.contains("limit"));
   if (hint.empty()) return;
@@ -110,7 +107,7 @@ AutoRegister reg_code([](CLI::App& cli, App& app) {
   cmd->callback([&app] {
     auto root = app.root();
     setup_logging(app, root, false);
-    auto r = open_index(root)->code_of(block, name);
+    auto r = index::Views(*open_index(root)).code_of(block, name);
     if (!r) die(r.error().message);
     std::cout << *r;
   });

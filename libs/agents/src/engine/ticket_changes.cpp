@@ -21,7 +21,8 @@
 #include "kk/core/model.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/code_files.hpp"
+#include "kk/index/views.hpp"
 
 namespace kk::agents {
 
@@ -122,7 +123,7 @@ std::string TicketRun::card_approved(const std::string& block, const std::string
   std::string card;
   {
     std::lock_guard lk(desk_.mu);
-    auto v = desk_.idx->view(block, 2);
+    auto v = index::Views(*desk_.idx).view(block, 2);
     card = v ? *v : "";
   }
   std::string written;

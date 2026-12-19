@@ -13,7 +13,7 @@
 #include <string>
 
 #include "kk/core/error.hpp"
-#include "kk/llm/mcp_bridge.hpp"
+#include "kk/llm/mcp_queue.hpp"
 
 namespace kk::agents {
 

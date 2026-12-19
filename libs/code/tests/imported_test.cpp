@@ -10,6 +10,7 @@
 #include "kk/core/text.hpp"
 #include "kk/core/validate.hpp"
 #include "kk/index/index.hpp"
+#include "kk/index/views.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -108,7 +109,7 @@ TEST_CASE("imported blocks: locate finds the block and the functions of a sympto
   REQUIRE(idx);
   auto an = std::make_unique<code::CppAnalyzer>();
   REQUIRE((*idx)->update({false, an.get()}));
-  auto text = (*idx)->locate("I cannot walk onto some tiles of the island");
+  auto text = index::Views(**idx).locate("I cannot walk onto some tiles of the island");
   INFO(text);
   auto first = text.find("1. ");
   REQUIRE(first != std::string::npos);

@@ -7,14 +7,15 @@
 #include <regex>
 #include <set>
 
-#include "kk/code/analyzer.hpp"
+#include "kk/core/project_files.hpp"
+#include "kk/core/schema.hpp"
 #include "kk/core/handed.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/notes.hpp"
 #include "kk/core/page.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/code_files.hpp"
 
 namespace kk::agents {
 
@@ -63,7 +64,7 @@ std::set<std::string> uses_of(const core::Schema& schema, const std::string& blo
   while (!open.empty()) {
     auto id = std::move(open.back());
     open.pop_back();
-    for (auto& n : code::allowed_api_blocks(schema, id, links)) {
+    for (auto& n : core::allowed_api_blocks(schema, id, links)) {
       if (n != block && out.insert(n).second) open.push_back(std::move(n));
     }
   }

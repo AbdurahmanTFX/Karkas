@@ -6,6 +6,7 @@
 #include <cctype>
 
 #include "kk/core/paths.hpp"
+#include "kk/index/code_files.hpp"
 
 namespace kk::hsgm {
 

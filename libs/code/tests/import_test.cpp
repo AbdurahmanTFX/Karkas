@@ -7,6 +7,7 @@
 #include "kk/code/analyzer.hpp"
 #include "kk/code/drift.hpp"
 #include "kk/code/import.hpp"
+#include "kk/core/project_files.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/validate.hpp"
@@ -148,10 +149,10 @@ TEST_CASE("import: modules called builder or build_steps are cards like any othe
 TEST_CASE("import: test programs next to the code stay in the project's suite and are no orphans (ADR 0048)") {
   for (const char* f : {"db/c_test.c", "a/foo_unittest.cc", "foo-test.cpp", "foo.test.cpp", "test_foo.cpp", "tst_foo.cpp",
                         "FooTest.cpp", "src/test.cpp"}) {
-    CHECK_MESSAGE(code::is_test_source(f), f);
+    CHECK_MESSAGE(core::is_test_source(f), f);
   }
   for (const char* f : {"db/builder.cc", "latest.cpp", "contest.cpp", "util/testutil.cc", "foo_test.h", "attestation.cpp"}) {
-    CHECK_FALSE_MESSAGE(code::is_test_source(f), f);
+    CHECK_FALSE_MESSAGE(core::is_test_source(f), f);
   }
   test::TempDir d{"tests"};
   test::write(d / "project.ksl", "@project calc\nlang cpp\nbuild cmake-ninja\nstd c++20\ntest doctest\n");

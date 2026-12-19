@@ -1,0 +1,128 @@
+#include "kk/runner/process.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <fmt/format.h>
+#include <map>
+#include <reproc++/drain.hpp>
+#include <reproc++/reproc.hpp>
+#include <set>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "kk/core/error.hpp"
+#include "kk/core/platform.hpp"
+#include "kk/core/text.hpp"
+
+namespace kk::runner {
+
+namespace {
+
+std::string find_program(const std::string& name) { return core::find_in_path(name); }
+
+}  // namespace
+
+bool is_secret_name(std::string_view name) {
+  auto n = core::to_lower(name);
+  for (const char* s : {"key", "token", "secret", "password", "passwd", "credential", "auth", "cookie"}) {
+    if (core::contains(n, s)) return true;
+  }
+  return false;
+}
+
+std::map<std::string, std::string> clean_environment(const std::map<std::string, std::string>& extra) {
+  static const std::set<std::string> keep = {"PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE",
+                                             "TERM", "TMPDIR", "SHELL", "CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS",
+                                             "CCACHE_DIR", "XDG_CACHE_HOME", "PKG_CONFIG_PATH", "CMAKE_PREFIX_PATH",
+                                             "CMAKE_GENERATOR", "NINJA_STATUS", "SOURCE_DATE_EPOCH",
+                                             // a compiler cache for the builds of agents and tests (ADR 0029)
+                                             "CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER", "CCACHE_BASEDIR",
+                                             "CCACHE_NOHASHDIR", "CCACHE_SLOPPINESS", "CCACHE_DISABLE",
+#ifdef _WIN32
+                                             // what programs on Windows need to start at all (docs/adr/0046)
+                                             "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP",
+                                             "USERPROFILE", "USERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA",
+                                             "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432",
+                                             "COMMONPROGRAMFILES", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS",
+#endif
+                                             };
+  std::map<std::string, std::string> env;
+  for (const auto& kv : core::environment()) {
+    auto eq = kv.find('=');
+    if (eq == std::string::npos) continue;
+    std::string k = kv.substr(0, eq);
+#ifdef _WIN32
+    std::string name = k;  // names on Windows have no case ("Path")
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+#else
+    const std::string& name = k;
+#endif
+    if (keep.contains(name) && !is_secret_name(k)) env[k] = kv.substr(eq + 1);
+  }
+  for (const auto& [k, v] : extra) {
+    if (!is_secret_name(k)) env[k] = v;
+  }
+  return env;
+}
+
+kk::Result<RunResult> run(const RunOptions& opts) {
+  if (opts.argv.empty()) return kk::fail("run", "empty command");
+  auto t0 = std::chrono::steady_clock::now();
+  std::vector<std::string> argv = opts.argv;
+  argv[0] = find_program(argv[0]);
+  reproc::process proc;
+  reproc::options o;
+  std::vector<std::pair<std::string, std::string>> env;
+  if (opts.clean_env) {
+    o.env.behavior = reproc::env::empty;
+    for (const auto& [k, v] : clean_environment(opts.env)) env.emplace_back(k, v);
+  } else if (!opts.unset_env.empty()) {
+    // The inherited environment without the named variables.
+    o.env.behavior = reproc::env::empty;
+    std::set<std::string> drop(opts.unset_env.begin(), opts.unset_env.end());
+    for (const auto& kv : core::environment()) {
+      auto eq = kv.find('=');
+      if (eq == std::string::npos) continue;
+      std::string k = kv.substr(0, eq);
+      if (!drop.contains(k) && !opts.env.contains(k)) env.emplace_back(k, kv.substr(eq + 1));
+    }
+    for (const auto& [k, v] : opts.env) env.emplace_back(k, v);
+  } else {
+    o.env.behavior = reproc::env::extend;
+    for (const auto& [k, v] : opts.env) env.emplace_back(k, v);
+  }
+  o.env.extra = reproc::env(env);
+  std::string cwd = opts.cwd.string();
+  if (!cwd.empty()) o.working_directory = cwd.c_str();
+  o.redirect.err.type = reproc::redirect::stdout_;
+  o.redirect.in.type = reproc::redirect::discard;
+  o.deadline = reproc::milliseconds(opts.timeout.count());
+  o.stop = {{reproc::stop::terminate, reproc::milliseconds(2000)}, {reproc::stop::kill, reproc::milliseconds(2000)}, {}};
+  std::error_code ec = proc.start(argv, o);
+  if (ec) return kk::fail("run", fmt::format("cannot start {}: {}", opts.argv[0], ec.message()));
+  RunResult r;
+  auto sink = [&](reproc::stream, const uint8_t* buf, size_t n) -> std::error_code {
+    if (r.output.size() < opts.max_output) r.output.append(reinterpret_cast<const char*>(buf), n);
+    if (opts.on_output) opts.on_output(std::string_view(reinterpret_cast<const char*>(buf), n));
+    return {};
+  };
+  ec = reproc::drain(proc, sink, reproc::sink::null);
+  if (ec == std::errc::timed_out) r.timed_out = true;
+  // Its output has ended: it is ending too; its own exit code. (A terminate sent to a process that has already
+  // exited reports no exit code on Windows, docs/adr/0046.)
+  int status = -1;
+  std::error_code wec = std::make_error_code(std::errc::timed_out);
+  if (!r.timed_out) std::tie(status, wec) = proc.wait(reproc::milliseconds(2000));
+  if (wec) std::tie(status, wec) = proc.stop(o.stop);
+  r.exit_code = r.timed_out ? -1 : status;
+  r.duration = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0);
+  if (r.timed_out) r.output += fmt::format("\n[karkas] killed after {} ms timeout\n", opts.timeout.count());
+  return r;
+}
+
+}  // namespace kk::runner

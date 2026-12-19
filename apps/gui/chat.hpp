@@ -6,6 +6,8 @@
 // Its progress lines stream into the chat; Stop sends SIGINT (agents end gracefully, the
 // ticket stays open), Kill ends the command's process group. The conversation is kept in
 // .karkas/chat.jsonl (not in git); tickets, journals and karkas.log are never touched.
+#include "kk/core/config.hpp"
+#include "kk/llm/clients.hpp"
 #include <sys/types.h>
 
 #include <array>

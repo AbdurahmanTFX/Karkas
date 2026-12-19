@@ -17,8 +17,9 @@
 #include "kk/agents/requests.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/tickets.hpp"
-#include "kk/llm/discover.hpp"
-#include "kk/runner/runner.hpp"
+#include "kk/llm/clients.hpp"
+#include "kk/llm/health.hpp"
+#include "kk/runner/process.hpp"
 
 namespace kk::cli {
 namespace {

@@ -7,7 +7,8 @@
 #include <regex>
 #include <set>
 
-#include "kk/code/analyzer.hpp"
+#include "kk/core/project_files.hpp"
+#include "kk/core/schema.hpp"
 #include "kk/core/handed.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
@@ -94,7 +95,7 @@ Sandbox::Sandbox(const core::Schema& schema, std::string block, Role role)
     add_headers(*x);
   };
   const auto links = schema.links();  // once: the users' loop below asks for every block of the schema
-  std::vector<std::string> neighbors = code::allowed_api_blocks(schema, block_, links);
+  std::vector<std::string> neighbors = core::allowed_api_blocks(schema, block_, links);
   for (const auto& x : schema.blocks) {
     if (x.kind == core::BlockKind::Shared) neighbors.push_back(x.id);
   }
@@ -109,7 +110,7 @@ Sandbox::Sandbox(const core::Schema& schema, std::string block, Role role)
     for (const auto& x : schema.blocks) {
       if (x.id == block_ || !x.has_code()) continue;
       if (std::find(neighbors.begin(), neighbors.end(), x.id) != neighbors.end()) continue;
-      auto sup = code::allowed_api_blocks(schema, x.id, links);
+      auto sup = core::allowed_api_blocks(schema, x.id, links);
       if (std::find(sup.begin(), sup.end(), block_) == sup.end()) continue;
       read_roots_.push_back(neighbor_root(x, true));
       users_.push_back(x.id);

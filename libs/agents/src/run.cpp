@@ -7,7 +7,7 @@
 #include <cctype>
 #include <fstream>
 
-#include "kk/code/gen.hpp"
+#include "kk/code/cmake.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/page.hpp"
 #include "kk/core/paths.hpp"

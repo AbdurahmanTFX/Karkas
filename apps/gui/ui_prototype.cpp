@@ -16,6 +16,8 @@
 #include "icons.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
+#include "kk/index/snapshot.hpp"
+#include "kk/layout/layout.hpp"
 #include "theme.hpp"
 #include "ui.hpp"
 #include "widgets.hpp"

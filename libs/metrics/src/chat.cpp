@@ -11,6 +11,7 @@
 #include "kk/core/lang.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
+#include "kk/core/project_files.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 

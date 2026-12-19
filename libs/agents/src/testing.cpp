@@ -12,13 +12,15 @@
 #include <set>
 #include <spdlog/spdlog.h>
 
+#include "kk/code/cmake.hpp"
 #include "kk/code/gen.hpp"
 #include "kk/code/init.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/code_files.hpp"
+#include "kk/runner/process.hpp"
 #include "kk/runner/runner.hpp"
 #include "kk/templates.hpp"
 

@@ -3,6 +3,7 @@
 // as readable items — what the model thought, which tools it called with which arguments,
 // what came back — for any run, also ones started from a terminal. A journal is read once and
 // then only what was appended to it, so watching an active run stays cheap.
+#include "kk/llm/mcp_queue.hpp"
 #include <cstdint>
 #include <filesystem>
 #include <map>

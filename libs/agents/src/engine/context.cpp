@@ -26,9 +26,11 @@
 #include "kk/core/page.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/pins.hpp"
+#include "kk/core/project_files.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/code_files.hpp"
+#include "kk/index/views.hpp"
 
 namespace kk::agents {
 
@@ -208,7 +210,7 @@ std::string context_body(Desk& desk, Role role, const std::string& block, const 
   switch (role) {
     case Role::Orchestrator: {
       out += "idea " + s->project.idea.value + "\n";
-      out += desk.idx->overview();
+      out += index::Views(*desk.idx).overview();
       auto all = desk.tickets.list();
       if (all && !all->empty()) {
         out += "--- recent tickets\n";
@@ -232,7 +234,7 @@ std::string context_body(Desk& desk, Role role, const std::string& block, const 
       std::string parent = b != nullptr ? b->parent : "";
       const auto* p = parent.empty() ? nullptr : s->find(parent);
       out += "parent purpose " + (p != nullptr ? p->purpose.value : s->project.idea.value) + "\n";
-      auto v = desk.idx->view(block, 1);
+      auto v = index::Views(*desk.idx).view(block, 1);
       out += v ? *v : v.error().message + "\n";
       return out;
     }
@@ -242,9 +244,9 @@ std::string context_body(Desk& desk, Role role, const std::string& block, const 
       if (!s->blocks.empty()) {
         std::string parent = block.empty() ? "" : core::parent_id(block);
         if (parent.empty()) {
-          out += desk.idx->overview({true});
+          out += index::Views(*desk.idx).overview({true});
         } else {
-          auto v = desk.idx->view(parent, 1, {true});
+          auto v = index::Views(*desk.idx).view(parent, 1, {true});
           if (v) out += *v;
         }
         if (!block.empty()) {
@@ -285,7 +287,7 @@ std::string context_body(Desk& desk, Role role, const std::string& block, const 
       const auto* b = s->find(block);
       if (b == nullptr) return "unknown block " + block;
       if (b->kind == core::BlockKind::Group) {
-        auto v = desk.idx->view(block, 1);
+        auto v = index::Views(*desk.idx).view(block, 1);
         out += v ? *v : "";
         std::size_t budget = 64 * 1024;
         for (const auto* l : s->leaves_under(block)) {
@@ -300,7 +302,7 @@ std::string context_body(Desk& desk, Role role, const std::string& block, const 
       if (b->external()) {
         // An imported block (ADR 0027): the files of its card where they are, the declarations of
         // the linked blocks it uses (the most called first), the project's own build as its check.
-        auto v = desk.idx->view(block, 2);
+        auto v = index::Views(*desk.idx).view(block, 2);
         out += v ? *v : v.error().message + "\n";
         std::size_t budget = 48 * 1024;
         Sandbox sb(*s, block, role);
@@ -342,7 +344,7 @@ std::string context_body(Desk& desk, Role role, const std::string& block, const 
         out += "--- checks\nthe project's own build and tests (build(), test()); Karkas keeps no test files for an imported block\n";
         return out;
       }
-      auto v = desk.idx->view(block, 2);
+      auto v = index::Views(*desk.idx).view(block, 2);
       out += v ? *v : v.error().message + "\n";
       std::size_t budget = 48 * 1024;
       if (core::flat_blocks(s->project)) {

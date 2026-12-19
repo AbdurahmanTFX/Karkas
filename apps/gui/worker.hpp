@@ -20,7 +20,7 @@
 #include "kk/core/config.hpp"
 #include "kk/core/markdown.hpp"
 #include "kk/core/model.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/snapshot.hpp"
 #include "kk/layout/layout.hpp"
 #include "kk/metrics/metrics.hpp"
 

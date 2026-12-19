@@ -1,6 +1,5 @@
 #include <doctest/doctest.h>
 
-#include "kk/code/analyzer.hpp"
 #include "kk/code/tags.hpp"
 #include "kk/core/lang.hpp"
 
@@ -148,5 +147,4 @@ TEST_CASE("tags: languages without a grammar here stay with the lexical analysis
   const auto* py = core::language_by_id("python");
   REQUIRE(py != nullptr);
   CHECK_FALSE(code::analyze_tags(*py, "def f(): pass\n").has_value());
-  CHECK_FALSE(code::tags_version().empty());
 }

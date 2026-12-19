@@ -687,8 +687,6 @@ void add_typedefs(std::string_view text, std::string_view plain, index::FileFact
 
 }  // namespace
 
-std::string lexical_version() { return "lex " __DATE__ " " __TIME__; }
-
 index::FileFacts analyze_lexical(const core::Language& lang, std::string_view text, bool interface_file, std::string_view file) {
   index::FileFacts facts;
   static const std::regex kRx0 = rx("(" KK_ID ")\\s*\\(");

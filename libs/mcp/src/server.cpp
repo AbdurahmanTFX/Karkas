@@ -10,11 +10,13 @@
 #include <nlohmann/json.hpp>
 #include <thread>
 
+#include "kk/core/json_text.hpp"
 #include "kk/core/notes.hpp"
 #include "kk/core/now.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
 #include "kk/index/index.hpp"
+#include "kk/index/views.hpp"
 #include "kk/templates.hpp"
 
 namespace kk::mcp {
@@ -340,12 +342,6 @@ json text_result(const std::string& text, bool is_error) {
   return json{{"content", json::array({json{{"type", "text"}, {"text", text}}})}, {"isError", is_error}};
 }
 
-std::string sarg(const json& args, const char* key) {
-  if (!args.contains(key) || args[key].is_null()) return {};
-  if (args[key].is_string()) return args[key].get<std::string>();
-  return args[key].dump();
-}
-
 // Strict JSON check: only direct tools/call requests for kk_agent_next / kk_agent_act run
 // asynchronously; arbitrary messages mentioning those names in string arguments stay serialized.
 bool is_async_agent_call(std::string_view line) {
@@ -457,16 +453,16 @@ std::optional<std::string> Server::handle(std::string_view line) {
               if (f.is_string()) facts.push_back(f.get<std::string>());
             }
           }
-          return result(opts_.start_ticket(name == "kk_task" ? "feature" : "bug", sarg(args, "text"), facts, sarg(args, "block"), sarg(args, "agent")));
+          return result(opts_.start_ticket(name == "kk_task" ? "feature" : "bug", core::json_text(args, "text"), facts, core::json_text(args, "block"), core::json_text(args, "agent")));
         }
-        if (name == "kk_ticket_run") return result(opts_.run_ticket(sarg(args, "id"), args.value("force", false), sarg(args, "note"), sarg(args, "agent")));
+        if (name == "kk_ticket_run") return result(opts_.run_ticket(core::json_text(args, "id"), args.value("force", false), core::json_text(args, "note"), core::json_text(args, "agent")));
         if (name == "kk_prototype") {
           json sketch = args.is_object() ? args : json::object();
           sketch.erase("action");
-          return result(opts_.prototype(sarg(args, "action"), sketch.dump()));
+          return result(opts_.prototype(core::json_text(args, "action"), sketch.dump()));
         }
         if (name == "kk_implement") {
-          auto target = sarg(args, "target");
+          auto target = core::json_text(args, "target");
           return result(opts_.implement(target.empty() ? std::string("all") : target));
         }
         if (name == "kk_agent_next") {
@@ -477,12 +473,12 @@ std::optional<std::string> Server::handle(std::string_view line) {
               if (r.is_string()) seen.push_back(r.get<std::string>());
             }
           }
-          return response(id, text_result(opts_.agent_next(sarg(args, "run"), wait, args.value("list", false), sarg(args, "after"), seen), false));
+          return response(id, text_result(opts_.agent_next(core::json_text(args, "run"), wait, args.value("list", false), core::json_text(args, "after"), seen), false));
         }
         if (name == "kk_agent_act") {
           int wait = std::clamp(args.value("wait_s", 60), 0, 300);
           std::string calls = args.contains("calls") ? args["calls"].dump() : "[]";
-          return result(opts_.agent_act(sarg(args, "turn"), sarg(args, "text"), calls, wait));
+          return result(opts_.agent_act(core::json_text(args, "turn"), core::json_text(args, "text"), calls, wait));
         }
         std::lock_guard idx_lock(idx_mu_);
         if (auto st = idx_.update({false, opts_.analyzer}); !st) {
@@ -494,11 +490,11 @@ std::optional<std::string> Server::handle(std::string_view line) {
         index::ViewOptions vo{args.value("use", false)};
         if (name == "kk_now") {
           core::NowNotes add;
-          if (args.contains("decided")) add.decided.push_back(sarg(args, "decided"));
-          if (args.contains("tried")) add.tried.push_back(sarg(args, "tried"));
-          if (args.contains("done")) add.done.push_back(sarg(args, "done"));
-          add.next = sarg(args, "next");
-          if (add.empty()) return response(id, text_result(idx_.now(), false));
+          if (args.contains("decided")) add.decided.push_back(core::json_text(args, "decided"));
+          if (args.contains("tried")) add.tried.push_back(core::json_text(args, "tried"));
+          if (args.contains("done")) add.done.push_back(core::json_text(args, "done"));
+          add.next = core::json_text(args, "next");
+          if (add.empty()) return response(id, text_result(index::Views(idx_).now(), false));
           if (auto r = core::note_now(idx_.root(), add); !r) return response(id, text_result(r.error().message, true));
           if (add.done.empty()) return response(id, text_result("noted\n", false));
           const auto used = opts_.used_so_far ? opts_.used_so_far() : std::string();
@@ -507,51 +503,51 @@ std::optional<std::string> Server::handle(std::string_view line) {
                                               (used.empty() ? std::string() : " This chat so far: " + used + ".") + "\n",
                                           false));
         }
-        if (name == "kk_overview") return out(idx_.overview(vo));
-        if (name == "kk_pins") return response(id, text_result(opts_.pins(sarg(args, "block")), false));
+        if (name == "kk_overview") return out(index::Views(idx_).overview(vo));
+        if (name == "kk_pins") return response(id, text_result(opts_.pins(core::json_text(args, "block")), false));
         if (name == "kk_ready") return response(id, text_result(opts_.ready(), false));
         if (name == "kk_view") {
-          std::string b = sarg(args, "block");
+          std::string b = core::json_text(args, "block");
           int level = args.value("level", 0);
           if (level == 0) {
             auto snap = idx_.snapshot();
             const auto* row = snap.block(b);
             level = row != nullptr && row->kind == "group" ? 1 : 2;
           }
-          auto v = idx_.view(b, level, vo);
+          auto v = index::Views(idx_).view(b, level, vo);
           if (v && opts_.model_hint) *v += opts_.model_hint(b);
           return out(v);
         }
-        if (name == "kk_children") return out(idx_.children(sarg(args, "block")));
+        if (name == "kk_children") return out(index::Views(idx_).children(core::json_text(args, "block")));
         if (name == "kk_neighbors") {
-          std::string dir = sarg(args, "dir");
-          return out(idx_.neighbors(sarg(args, "block"), sarg(args, "kind"), dir.empty() ? "both" : dir));
+          std::string dir = core::json_text(args, "dir");
+          return out(index::Views(idx_).neighbors(core::json_text(args, "block"), core::json_text(args, "kind"), dir.empty() ? "both" : dir));
         }
-        if (name == "kk_dependents") return out(idx_.dependents(sarg(args, "block")));
-        if (name == "kk_path") return out(idx_.path(sarg(args, "from"), sarg(args, "to")));
-        if (name == "kk_removal_impact") return out(idx_.removal_impact(sarg(args, "target"), sarg(args, "kind"), opts_.analyzer));
-        if (name == "kk_search") return out(idx_.search(sarg(args, "text")));
-        if (name == "kk_locate") return out(idx_.locate(sarg(args, "text")));
-        if (name == "kk_history") return out(idx_.history(sarg(args, "block"), args.value("n", 10)));
-        if (name == "kk_status") return out(idx_.status(sarg(args, "block")));
-        if (name == "kk_probes") return out(idx_.probes(sarg(args, "target")));
-        if (name == "kk_code") return out(idx_.code_of(sarg(args, "block"), sarg(args, "name")));
+        if (name == "kk_dependents") return out(index::Views(idx_).dependents(core::json_text(args, "block")));
+        if (name == "kk_path") return out(index::Views(idx_).path(core::json_text(args, "from"), core::json_text(args, "to")));
+        if (name == "kk_removal_impact") return out(index::Views(idx_).removal_impact(core::json_text(args, "target"), core::json_text(args, "kind"), opts_.analyzer));
+        if (name == "kk_search") return out(index::Views(idx_).search(core::json_text(args, "text")));
+        if (name == "kk_locate") return out(index::Views(idx_).locate(core::json_text(args, "text")));
+        if (name == "kk_history") return out(index::Views(idx_).history(core::json_text(args, "block"), args.value("n", 10)));
+        if (name == "kk_status") return out(index::Views(idx_).status(core::json_text(args, "block")));
+        if (name == "kk_probes") return out(index::Views(idx_).probes(core::json_text(args, "target")));
+        if (name == "kk_code") return out(index::Views(idx_).code_of(core::json_text(args, "block"), core::json_text(args, "name")));
         if (name == "kk_drift") {
-          const auto b = sarg(args, "block");
-          if (!b.empty()) return out(idx_.drift(b));
+          const auto b = core::json_text(args, "block");
+          if (!b.empty()) return out(index::Views(idx_).drift(b));
           // The whole project: the errors, the warnings counted with examples (ADR 0088).
           const auto all = idx_.issues();
           constexpr std::size_t kShort = 15;
-          if (all.size() <= kShort) return out(idx_.drift(""));
+          if (all.size() <= kShort) return out(index::Views(idx_).drift(""));
           return response(id, text_result(core::issues_summary(all) + "(kk_drift(block) lists every one of a block)\n", false));
         }
         if (name == "kk_note_bug") {
-          auto summary = std::string(core::trim(sarg(args, "summary")));
+          auto summary = std::string(core::trim(core::json_text(args, "summary")));
           if (summary.empty()) return response(id, text_result("summary is required", true));
           std::vector<std::string> facts;
-          const auto where = std::string(core::trim(sarg(args, "where")));
+          const auto where = std::string(core::trim(core::json_text(args, "where")));
           if (!where.empty()) facts.push_back("found at " + where);
-          if (auto e = std::string(core::trim(sarg(args, "evidence"))); !e.empty()) facts.push_back("evidence " + e);
+          if (auto e = std::string(core::trim(core::json_text(args, "evidence"))); !e.empty()) facts.push_back("evidence " + e);
           core::TicketStore store(idx_.root());
           // The block it is about; a block that already has an open bug ticket gets no second one (ADR 0050).
           std::string block;
@@ -590,24 +586,24 @@ std::optional<std::string> Server::handle(std::string_view line) {
         }
         if (name == "kk_ticket_view" || name == "kk_ticket_append") {
           core::TicketStore store(idx_.root());
-          std::string tid = sarg(args, "id");
+          std::string tid = core::json_text(args, "id");
           if (name == "kk_ticket_append") {
-            auto r = store.append_line(tid, sarg(args, "line"));
+            auto r = store.append_line(tid, core::json_text(args, "line"));
             if (!r) return response(id, text_result(r.error().message, true));
             return response(id, text_result("ok\n", false));
           }
           auto t = store.load(tid);
           if (!t) return response(id, text_result(t.error().message, true));
-          std::string at = sarg(args, "at");
+          std::string at = core::json_text(args, "at");
           return response(id, text_result(at.empty() ? core::write_ticket(*t) : core::path_view(*t, at), false));
         }
-        if (name == "kk_run_tests") return response(id, text_result(opts_.run_tests(sarg(args, "block")), false));
+        if (name == "kk_run_tests") return response(id, text_result(opts_.run_tests(core::json_text(args, "block")), false));
         if (name == "kk_check") return response(id, text_result(opts_.check(), false));
-        if (name == "kk_propose_change") return out(opts_.propose_change(sarg(args, "reason"), sarg(args, "diff")));
-        if (name == "kk_changes") return out(opts_.changes(sarg(args, "id")));
-        if (name == "kk_model_for") return out(opts_.model_for(sarg(args, "block"), sarg(args, "role")));
-        if (name == "kk_brief") return out(opts_.brief(sarg(args, "block"), sarg(args, "task")));
-        if (name == "kk_review") return out(opts_.review(sarg(args, "block")));
+        if (name == "kk_propose_change") return out(opts_.propose_change(core::json_text(args, "reason"), core::json_text(args, "diff")));
+        if (name == "kk_changes") return out(opts_.changes(core::json_text(args, "id")));
+        if (name == "kk_model_for") return out(opts_.model_for(core::json_text(args, "block"), core::json_text(args, "role")));
+        if (name == "kk_brief") return out(opts_.brief(core::json_text(args, "block"), core::json_text(args, "task")));
+        if (name == "kk_review") return out(opts_.review(core::json_text(args, "block")));
         return error(id, kMethodNotFound, "unknown tool: " + name);
       };
       // Every call is logged (with its time) so a session can be followed in .karkas/karkas.log.

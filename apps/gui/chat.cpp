@@ -22,9 +22,11 @@
 #include "kk/core/config.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
+#include "kk/core/project_files.hpp"
 #include "kk/core/text.hpp"
-#include "kk/llm/discover.hpp"
-#include "kk/llm/mcp_bridge.hpp"
+#include "kk/llm/clients.hpp"
+#include "kk/llm/health.hpp"
+#include "kk/llm/mcp_queue.hpp"
 
 #ifdef _WIN32
 #include "kk/core/win_process.hpp"

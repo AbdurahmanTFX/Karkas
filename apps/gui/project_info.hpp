@@ -1,6 +1,7 @@
 #pragma once
 // What the project window shows of the project (docs/adr/0082): its card (project.ksl), and the commands of
 // karkas.toml that build, run and test it, with what each one does when it is left empty. No window needed.
+#include "kk/core/config.hpp"
 #include <filesystem>
 #include <string>
 #include <vector>

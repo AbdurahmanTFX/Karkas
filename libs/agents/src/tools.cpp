@@ -12,6 +12,7 @@
 #include "kk/code/drift.hpp"
 #include "kk/core/compare.hpp"
 #include "kk/core/handed.hpp"
+#include "kk/core/json_text.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/piece.hpp"
@@ -19,7 +20,9 @@
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
 #include "kk/core/validate.hpp"
-#include "kk/runner/runner.hpp"
+#include "kk/index/code_files.hpp"
+#include "kk/index/views.hpp"
+#include "kk/runner/process.hpp"
 #include "kk/templates.hpp"
 
 namespace kk::agents {
@@ -173,12 +176,6 @@ const std::map<std::string, std::pair<std::string, json>>& defs() {
   return d;
 }
 
-std::string sget(const json& j, const char* k) {
-  if (!j.contains(k) || j[k].is_null()) return {};
-  if (j[k].is_string()) return j[k].get<std::string>();
-  return j[k].dump();
-}
-
 ToolOutcome ok(std::string s) { return {std::move(s), false, false}; }
 ToolOutcome err(std::string s) { return {std::move(s), true, false}; }
 ToolOutcome done(std::string s) { return {std::move(s), false, true}; }
@@ -194,27 +191,27 @@ json parse_input(const ToolCall& c, bool& bad) {
 // Shared query tools of schema-level agents.
 std::optional<ToolOutcome> query_tool(index::Index& idx, const std::string& name, const json& in, const std::string& scope) {
   if (name == "view") {
-    std::string b = sget(in, "block");
+    std::string b = core::json_text(in, "block");
     if (b.empty()) b = scope;
     int level = in.value("level", 0);
-    if (b.empty() || b == "root") return ok(idx.overview());
+    if (b.empty() || b == "root") return ok(index::Views(idx).overview());
     if (level == 0) {
       auto snap = idx.snapshot();
       const auto* row = snap.block(b);
       level = row != nullptr && row->kind == "group" ? 1 : 2;
     }
-    return from(idx.view(b, level));
+    return from(index::Views(idx).view(b, level));
   }
   if (name == "neighbors") {
-    std::string dir = sget(in, "dir");
-    return from(idx.neighbors(sget(in, "block"), sget(in, "kind"), dir.empty() ? "both" : dir));
+    std::string dir = core::json_text(in, "dir");
+    return from(index::Views(idx).neighbors(core::json_text(in, "block"), core::json_text(in, "kind"), dir.empty() ? "both" : dir));
   }
-  if (name == "dependents") return from(idx.dependents(sget(in, "block")));
-  if (name == "path") return from(idx.path(sget(in, "from"), sget(in, "to")));
-  if (name == "search") return ok(idx.search(sget(in, "text")));
-  if (name == "history") return from(idx.history(sget(in, "block"), in.value("n", 10)));
-  if (name == "status") return from(idx.status(sget(in, "block")));
-  if (name == "probes") return ok(idx.probes(sget(in, "target")));
+  if (name == "dependents") return from(index::Views(idx).dependents(core::json_text(in, "block")));
+  if (name == "path") return from(index::Views(idx).path(core::json_text(in, "from"), core::json_text(in, "to")));
+  if (name == "search") return ok(index::Views(idx).search(core::json_text(in, "text")));
+  if (name == "history") return from(index::Views(idx).history(core::json_text(in, "block"), in.value("n", 10)));
+  if (name == "status") return from(index::Views(idx).status(core::json_text(in, "block")));
+  if (name == "probes") return ok(index::Views(idx).probes(core::json_text(in, "target")));
   return std::nullopt;
 }
 
@@ -266,7 +263,7 @@ std::string plan_error(index::Index& idx, const SchemaCallbacks& cb, const json&
   if (!first.empty()) seen.insert(first);
   for (const auto& step : in["next"]) {
     if (!step.is_object()) return "each step of next is {block, difficulty, why}";
-    std::string b = sget(step, "block");
+    std::string b = core::json_text(step, "block");
     if (snap.block(b) == nullptr) return fmt::format("next: unknown block '{}'", b);
     if (!core::in_scope(cb.limit, b)) {
       return fmt::format("next: the human limited this ticket to {}; {} is outside", core::join(cb.limit, ", "), b);
@@ -275,7 +272,7 @@ std::string plan_error(index::Index& idx, const SchemaCallbacks& cb, const json&
       if (auto why = cb.unfit(b); !why.empty()) return "next: " + why;
     }
     if (!seen.insert(b).second) return fmt::format("next: {} is planned twice", b);
-    auto d = sget(step, "difficulty");
+    auto d = core::json_text(step, "difficulty");
     if (d != "S" && d != "M" && d != "L") return fmt::format("next: difficulty of {} must be S, M or L", b);
     if (cb.excluded) {
       if (auto why = cb.excluded(b); !why.empty()) return fmt::format("next: {} already answered in this run ({})", b, why);
@@ -291,7 +288,7 @@ ToolOutcome SchemaToolHost::call(const ToolCall& c) {
   if (bad) return err("invalid JSON input");
   if (auto q = query_tool(idx_, c.name, in, scope_)) return *q;
   if (c.name == "removal_impact" && role_ == Role::Orchestrator) {
-    return from(idx_.removal_impact(sget(in, "target"), sget(in, "kind"), cb_.analyzer));
+    return from(index::Views(idx_).removal_impact(core::json_text(in, "target"), core::json_text(in, "kind"), cb_.analyzer));
   }
   if (c.name == "ksl_reference" && role_ == Role::Orchestrator) {
     return ok(std::string(templates::get("prompts/ksl_reference.txt").value_or("")) + "\n" +
@@ -299,7 +296,7 @@ ToolOutcome SchemaToolHost::call(const ToolCall& c) {
   }
   if (c.name == "dispatch") {
     auto snap = idx_.snapshot();
-    std::string b = sget(in, "block");
+    std::string b = core::json_text(in, "block");
     if (snap.block(b) == nullptr) return err(fmt::format("unknown block '{}'", b));
     std::string scope = scope_ == "root" ? "" : scope_;
     if (b == scope || !index::Snapshot::under(scope, b)) {
@@ -322,34 +319,34 @@ ToolOutcome SchemaToolHost::call(const ToolCall& c) {
                                                            : ", or report not_here"));
       }
     }
-    auto diff = sget(in, "difficulty");
+    auto diff = core::json_text(in, "difficulty");
     if (diff != "S" && diff != "M" && diff != "L") return err("difficulty must be S, M or L");
-    if (sget(in, "why").size() > 200) return err("why must be at most 20 words");
+    if (core::json_text(in, "why").size() > 200) return err("why must be at most 20 words");
     if (in.contains("new_facts") && in["new_facts"].is_array() && in["new_facts"].size() > 2) return err("at most 2 new facts");
     if (auto why = plan_error(idx_, cb_, in, b); !why.empty()) return err(why);
     return done("dispatched to " + b);
   }
-  if (c.name == "ask" && cb_.ask) return ok(cb_.ask(sget(in, "block"), sget(in, "question")));
-  if (c.name == "run_tests" && cb_.run_tests) return ok(cb_.run_tests(sget(in, "block")));
+  if (c.name == "ask" && cb_.ask) return ok(cb_.ask(core::json_text(in, "block"), core::json_text(in, "question")));
+  if (c.name == "run_tests" && cb_.run_tests) return ok(cb_.run_tests(core::json_text(in, "block")));
   if (c.name == "propose_change" && role_ == Role::Orchestrator) {
-    auto d = parse_diff(sget(in, "diff"));
+    auto d = parse_diff(core::json_text(in, "diff"));
     if (!d) return err(d.error().message);
     if (d->empty()) return err("the diff is empty");
     // The same checks as a worker's proposal: a diff that changes no card or breaks the
     // schema is refused here, so the model corrects it now and not the human at approval.
     if (cb_.check_change) {
-      if (auto why = cb_.check_change(sget(in, "diff")); !why.empty()) return err("the change cannot be proposed: " + why);
+      if (auto why = cb_.check_change(core::json_text(in, "diff")); !why.empty()) return err("the change cannot be proposed: " + why);
     }
     if (auto why = plan_error(idx_, cb_, in, ""); !why.empty()) return err(why);
     return done("change proposed");
   }
   if (c.name == "close" && role_ == Role::Orchestrator) return done("closed");
   if (c.name == "escalate" && role_ == Role::Orchestrator) {
-    if (core::trim(sget(in, "note")).empty()) return err("say what the human must do in note");
+    if (core::trim(core::json_text(in, "note")).empty()) return err("say what the human must do in note");
     return done("given to the human");
   }
   if (c.name == "report" && role_ == Role::Navigator) {
-    if (sget(in, "status") != "not_here") return err("a navigator reports only status=not_here");
+    if (core::json_text(in, "status") != "not_here") return err("a navigator reports only status=not_here");
     return done("sent back up");
   }
   return err("unknown tool " + c.name);
@@ -489,7 +486,7 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
   auto in = parse_input(c, bad);
   if (bad) return err("invalid JSON input");
   if (c.name == "run_tool") {  // docs/adr/0068
-    const auto tool = sget(in, "tool");
+    const auto tool = core::json_text(in, "tool");
     if (std::find(pinned_tools_.begin(), pinned_tools_.end(), tool) == pinned_tools_.end()) {
       return err(pinned_tools_.empty() ? std::string("no tool is pinned for this block")
                                        : "only the pinned tools run here: " + core::join(pinned_tools_, ", "));
@@ -510,17 +507,17 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
     return ok(fmt::format("exit {}{}\n{}", r->exit_code, r->timed_out ? " (stopped after 2 minutes)" : "", r->output));
   }
   if (c.name == "read_file") {
-    auto p = sb_.resolve_read(sget(in, "path"));
+    auto p = sb_.resolve_read(core::json_text(in, "path"));
     if (!p) return err(p.error().message);
     if (fs::is_directory(*p)) return err("this is a folder; use list_dir");
-    if (std::error_code ec; !fs::exists(*p, ec)) return err(missing(sb_, *p, "file", sget(in, "path")));
+    if (std::error_code ec; !fs::exists(*p, ec)) return err(missing(sb_, *p, "file", core::json_text(in, "path")));
     auto text = core::read_file(*p);
-    if (!text) return err("cannot read " + sget(in, "path"));
+    if (!text) return err("cannot read " + core::json_text(in, "path"));
     reads_.push_back(sb_.display(*p));
-    if (const auto name = sget(in, "name"); !name.empty()) {
+    if (const auto name = core::json_text(in, "name"); !name.empty()) {
       std::string out;
       for (const auto& x : core::pieces_of(*text, *p, name)) out += fmt::format("lines {}-{}\n", x.from, x.to) + x.text;
-      if (out.empty()) return err(fmt::format("no definition of {} in {}: grep finds where it is", name, sget(in, "path")));
+      if (out.empty()) return err(fmt::format("no definition of {} in {}: grep finds where it is", name, core::json_text(in, "path")));
       return ok(out);
     }
     int offset = in.value("offset", 0);
@@ -546,7 +543,7 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
     return ok(*text);
   }
   if (c.name == "list_dir") {
-    std::string path = sget(in, "path");
+    std::string path = core::json_text(in, "path");
     auto p = sb_.resolve_read(path.empty() ? "." : path);
     if (!p) return err(p.error().message);
     std::error_code ec;
@@ -580,7 +577,7 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
   if (c.name == "grep") {
     constexpr std::size_t kMaxPatternBytes = 512;
     constexpr std::size_t kMaxRegexLineBytes = 4096;
-    const std::string pat = sget(in, "pattern");
+    const std::string pat = core::json_text(in, "pattern");
     if (pat.size() > kMaxPatternBytes) return err("bad regex: pattern is too long (limit 512 bytes)");
     const bool literal = pat.find_first_of(".^$*+?()[]{}|\\") == std::string::npos;
     auto check_safe_regex = [](std::string_view p) -> std::string {
@@ -670,7 +667,7 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
         return err(std::string("bad regex: ") + e.what());
       }
     }
-    std::string path = sget(in, "path");
+    std::string path = core::json_text(in, "path");
     auto p = sb_.resolve_read(path.empty() ? "." : path);
     if (!p) return err(p.error().message);
     std::vector<std::string> hits;
@@ -718,20 +715,20 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
     return ok(hits.empty() ? "(no matches)\n" : core::join(hits, "\n") + "\n");
   }
   if (c.name == "write_file" || c.name == "edit_file") {
-    auto p = sb_.resolve_write(sget(in, "path"));
+    auto p = sb_.resolve_write(core::json_text(in, "path"));
     if (!p) return err(p.error().message);
     std::string content;
     if (c.name == "edit_file") {
       auto text = core::read_file(*p);
-      if (!text) return err("cannot read " + sget(in, "path"));
-      std::string old = sget(in, "old");
+      if (!text) return err("cannot read " + core::json_text(in, "path"));
+      std::string old = core::json_text(in, "old");
       if (old.empty()) return err("old must not be empty");
       std::size_t first = text->find(old);
       if (first == std::string::npos) return err("old text not found");
       if (text->find(old, first + 1) != std::string::npos) return err("old text is not unique; include more context");
-      content = text->substr(0, first) + sget(in, "new") + text->substr(first + old.size());
+      content = text->substr(0, first) + core::json_text(in, "new") + text->substr(first + old.size());
     } else {
-      content = sget(in, "content");
+      content = core::json_text(in, "content");
     }
     if (sb_.is_own_api(*p)) {
       if (sb_.api_access_of(*p) == ApiAccess::ValuesOnly) {
@@ -818,7 +815,7 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
     return ok(r->text + warn + hint);
   }
   if (c.name == "report") {
-    std::string st = sget(in, "status");
+    std::string st = core::json_text(in, "status");
     static const std::vector<std::string> worker = {"fixed",      "done",     "failed",      "needs_contract_change",
                                                     "needs_info", "not_here", "needs_tester"};
     if (st.empty()) {
@@ -833,8 +830,8 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
       if (!in["left"].is_array()) return err("left must be a list of {block, what}");
       auto schema = core::load_schema(sb_.project());
       for (const auto& l : in["left"]) {
-        const auto b = l.is_object() ? sget(l, "block") : std::string();
-        if (b.empty() || sget(l, "what").empty()) return err("each entry of left is {block, what}");
+        const auto b = l.is_object() ? core::json_text(l, "block") : std::string();
+        if (b.empty() || core::json_text(l, "what").empty()) return err("each entry of left is {block, what}");
         const auto* known = schema ? schema->find(b) : nullptr;
         if (known != nullptr && known->kind == core::BlockKind::Group) {  // nobody writes a group: the ask would never be answered
           std::vector<std::string> leaves;
@@ -851,7 +848,7 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
     // A proposal that cannot become a @change (a unified diff of api/, a '~ line' edit, a diff that
     // changes no card or breaks the schema) is refused here so the model fixes it in the same run.
     if (st == "needs_contract_change") {
-      auto prop = normalize_block_proposal(sget(in, "proposal"), sb_.block());
+      auto prop = normalize_block_proposal(core::json_text(in, "proposal"), sb_.block());
       if (!prop.empty()) {
         if (auto ok = check_proposal(sb_.project(), prop); !ok) {
           return err("proposal cannot become a @change (" + ok.error().message +
@@ -863,7 +860,7 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
         // Auto: approved now, and the worker goes on with the new card in this same run (no round
         // through the orchestrator and a second whole run of this worker).
         if (approve_now_ && role_ == Role::Worker) {
-          if (auto r = approve_now_(sget(in, "cause"), prop)) {
+          if (auto r = approve_now_(core::json_text(in, "cause"), prop)) {
             // The approved card may give the block new files or links: the sandbox follows it
             // (an imported block that took a data file writes it in this same run).
             if (auto schema = core::load_schema(sb_.project())) sb_ = sb_.renewed(*schema);
@@ -956,14 +953,14 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
   if (!schema) return err(schema.error().message);
   if (!before_) before_ = core::check_schema(*schema);
   if (c.name == "write_card") {
-    std::string id = sget(in, "block");
+    std::string id = core::json_text(in, "block");
     if (!core::is_block_path(id)) return err(fmt::format("'{}' is not a block id", id));
     if (!may_write(id)) {
       return err(fmt::format("{} is outside your scope ({})", id, cards_ ? core::join(*cards_, ", ") : scope_.empty() ? "top level" : scope_));
     }
     auto parent = core::parent_id(id);
     if (!parent.empty() && schema->find(parent) == nullptr) return err(fmt::format("write the card of {} first", parent));
-    auto b = core::parse_block_text(sget(in, "ksl"), id + "/block.ksl");
+    auto b = core::parse_block_text(core::json_text(in, "ksl"), id + "/block.ksl");
     if (!b) return err(b.error().str());
     if (b->id != id) return err(fmt::format("the card says @block {}, expected {}", b->id, id));
     // The card's own errors (a line its kind does not allow, no purpose or kind, a port named twice) are refused now,
@@ -1012,13 +1009,13 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
     return ok("wrote " + core::rel_str(root_, path) + hint);
   }
   if (c.name == "write_api") {
-    std::string id = sget(in, "block");
+    std::string id = core::json_text(in, "block");
     const auto* b = schema->find(id);
     if (b == nullptr) return err(fmt::format("write the card of {} first", id));
     if (!b->has_code()) return err(fmt::format("{} is a group: api/ belongs to leaves", id));
     if (!may_write(id)) return err(fmt::format("{} is outside your scope", id));
     if (frozen_.contains(id)) return err(fmt::format("api/ of {} is frozen; propose a change instead", id));
-    std::string file = sget(in, "file");
+    std::string file = core::json_text(in, "file");
     fs::path fp(file);
     bool safe = !file.empty() && file.find('\\') == std::string::npos && file.find('\0') == std::string::npos &&
                 fp.is_relative() && !fp.has_root_name() && !fp.has_root_directory() &&
@@ -1045,30 +1042,30 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
     if (!core::is_within(root_norm, api_dir) || !core::is_within(api_dir, path) || path == api_dir) {
       return err("file resolves outside the block's api/ folder");
     }
-    if (auto r = core::write_file(path, sget(in, "code")); !r) return err(r.error().message);
+    if (auto r = core::write_file(path, core::json_text(in, "code")); !r) return err(r.error().message);
     written_.push_back(core::rel_str(root_, path));
     return ok("wrote " + core::rel_str(root_, path));
   }
   if (c.name == "propose_change") {
-    auto d = parse_diff(sget(in, "diff"));
+    auto d = parse_diff(core::json_text(in, "diff"));
     if (!d) return err(d.error().message);
     if (cards_) {
-      if (auto ok_diff = check_proposal(root_, sget(in, "diff")); !ok_diff) return err("the change cannot be stored: " + ok_diff.error().message);
+      if (auto ok_diff = check_proposal(root_, core::json_text(in, "diff")); !ok_diff) return err("the change cannot be stored: " + ok_diff.error().message);
     }
     return done("change proposed; it waits for human approval");
   }
   if (c.name == "propose_alternative" && sketch_) {
-    auto diff = sget(in, "diff");
+    auto diff = core::json_text(in, "diff");
     if (auto ok_diff = check_proposal(root_, diff); !ok_diff) return err("the alternative cannot be stored: " + ok_diff.error().message);
-    auto ch = propose_change(root_, "architect prototype", core::truncate_utf8(sget(in, "title") + ": " + sget(in, "reason"), 400), diff);
+    auto ch = propose_change(root_, "architect prototype", core::truncate_utf8(core::json_text(in, "title") + ": " + core::json_text(in, "reason"), 400), diff);
     if (!ch) return err("the alternative cannot be stored: " + ch.error().message);
-    alternatives_.push_back(ch->id + " " + sget(in, "title"));
+    alternatives_.push_back(ch->id + " " + core::json_text(in, "title"));
     return ok(fmt::format("stored as {}: the human sees it on the schema and approves or rejects it", ch->id));
   }
   if (c.name == "report") {
     // An error left in the cards blocks every ticket (docs/adr/0086): corrected here, while the model still has them in
     // its context. A model that cannot is let go after three times; the human reads the errors in the result.
-    if (sget(in, "status") != "failed" && refused_ < 3) {
+    if (core::json_text(in, "status") != "failed" && refused_ < 3) {
       if (auto errors = open_errors(*schema); !errors.empty()) {
         ++refused_;
         const auto more = errors.size() > 10 ? fmt::format("\n... and {} more", errors.size() - 10) : std::string();
@@ -1076,27 +1073,27 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
         return err("the cards have errors; correct them with write_card, then report:\n" + core::join(errors, "\n") + more);
       }
     }
-    if (sketch_ && sget(in, "status") == "done") {
+    if (sketch_ && core::json_text(in, "status") == "done") {
       // The prototype is kept, or each place it is not is explained (docs/adr/0035): checked here,
       // so the model keeps it or explains it in this run.
       auto s = *sketch_;
-      for (auto& [k, v] : parse_sketch_map(sget(in, "map"))) s.map[k] = v;
+      for (auto& [k, v] : parse_sketch_map(core::json_text(in, "map"))) s.map[k] = v;
       auto check = check_sketch(s, shape_of(*schema));
-      auto open = unexplained_gaps(s, check, sget(in, "deviations"));
+      auto open = unexplained_gaps(s, check, core::json_text(in, "deviations"));
       if (!open.empty()) {
         return err("the human's prototype is not kept: " + core::join(open, "; ") +
                    ". Keep it (the same ids; a renamed block goes into map as 'prototype_id -> block_id'; a dependency is a link "
                    "between the two blocks or blocks inside them), or say in deviations why, naming each.");
       }
       map_ = s.map;
-      deviations_ = sget(in, "deviations");
+      deviations_ = core::json_text(in, "deviations");
     }
-    if (auto open = open_warnings(*schema); sget(in, "status") == "done" && !warned_ && !open.empty()) {
+    if (auto open = open_warnings(*schema); core::json_text(in, "status") == "done" && !warned_ && !open.empty()) {
       warned_ = true;
       if (open.size() > 12) open.resize(12);
       return err("the cards leave something open; correct it with write_card, then report (it is said once):\n" + core::join(open, "\n"));
     }
-    return done("reported " + sget(in, "status"));
+    return done("reported " + core::json_text(in, "status"));
   }
   return err("unknown tool " + c.name);
 }
@@ -1168,9 +1165,9 @@ ToolOutcome AdaptToolHost::call(const ToolCall& c) {
   auto in = parse_input(c, bad);
   if (bad) return err("invalid JSON input");
   if (c.name == "submit_adaptation") {
-    script_ = sget(in, "script");
-    guarantees_ = sget(in, "guarantees");
-    report_ = sget(in, "report");
+    script_ = core::json_text(in, "script");
+    guarantees_ = core::json_text(in, "guarantees");
+    report_ = core::json_text(in, "report");
     return done("submitted");
   }
   if (direct_) return err("only submit_adaptation is available");
@@ -1178,7 +1175,7 @@ ToolOutcome AdaptToolHost::call(const ToolCall& c) {
     if (auto q = query_tool(idx_, c.name, in, group_)) return *q;
   }
   if (c.name == "read_file") {
-    std::string path = sget(in, "path");
+    std::string path = core::json_text(in, "path");
     if (!files_.contains(path)) return err("not a file of a block in this group: " + path);
     auto text = core::read_file(root_ / path);
     if (!text) return err(text.error().message);

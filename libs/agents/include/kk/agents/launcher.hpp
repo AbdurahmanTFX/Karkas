@@ -20,7 +20,7 @@
 #include <vector>
 
 #include "kk/core/config.hpp"
-#include "kk/llm/mcp_bridge.hpp"
+#include "kk/llm/mcp_queue.hpp"
 #include "kk/metrics/metrics.hpp"
 
 namespace kk::agents {

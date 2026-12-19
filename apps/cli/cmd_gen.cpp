@@ -14,6 +14,8 @@
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 #include "kk/index/state.hpp"
+#include "kk/llm/connect_api.hpp"
+#include "kk/llm/connect_client.hpp"
 #include "kk/llm/discover.hpp"
 
 namespace kk::cli {

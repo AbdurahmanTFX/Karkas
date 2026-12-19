@@ -16,7 +16,4 @@ namespace kk::code {
 // is public (.d.ts).
 std::optional<index::FileFacts> analyze_tags(const core::Language& lang, std::string_view text, bool interface_file = false,
                                              std::string_view file = {});
-// Changes when the grammars or the queries change (part of the analyzer's version: cached facts are redone).
-std::string tags_version();
-
 }  // namespace kk::code

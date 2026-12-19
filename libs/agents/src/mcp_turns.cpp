@@ -14,10 +14,11 @@
 #include <set>
 #include <thread>
 
+#include "kk/core/json_text.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
-#include "kk/llm/discover.hpp"
+#include "kk/llm/clients.hpp"
 
 namespace kk::agents {
 
@@ -26,16 +27,9 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr auto kReplace = json::error_handler_t::replace;
-
-std::string str(const json& j, const char* k) {
-  if (!j.is_object() || !j.contains(k) || !j[k].is_string()) return {};
-  return j[k].get<std::string>();
-}
-
 // "name(path: string*, limit: integer)" from a JSON schema of the input (* = required).
 std::string signature(const json& tool) {
-  std::string out = str(tool, "name") + "(";
+  std::string out = core::json_str(tool, "name") + "(";
   const json& schema = tool.contains("input_schema") ? tool["input_schema"] : json::object();
   std::set<std::string> required;
   if (schema.contains("required") && schema["required"].is_array()) {
@@ -48,8 +42,8 @@ std::string signature(const json& tool) {
     for (const auto& [name, p] : schema["properties"].items()) {
       if (!first) out += ", ";
       first = false;
-      std::string type = str(p, "type");
-      if (type == "array" && p.contains("items")) type = "array of " + str(p["items"], "type");
+      std::string type = core::json_str(p, "type");
+      if (type == "array" && p.contains("items")) type = "array of " + core::json_str(p["items"], "type");
       if (p.contains("enum") && p["enum"].is_array()) {
         std::vector<std::string> vals;
         for (const auto& v : p["enum"]) vals.push_back(v.is_string() ? v.get<std::string>() : v.dump());
@@ -100,16 +94,16 @@ std::string fit_client(std::string text) {
 
 // The text of one message block for the model.
 std::string block_text(const json& b, const std::map<std::string, std::string>& tool_names) {
-  auto type = str(b, "type");
-  if (type == "text") return str(b, "text");
+  auto type = core::json_str(b, "type");
+  if (type == "text") return core::json_str(b, "text");
   if (type == "tool_use") {
-    return fmt::format("(call {} {})", str(b, "name"), b.contains("input") ? b["input"].dump(-1, ' ', false, kReplace) : "{}");
+    return fmt::format("(call {} {})", core::json_str(b, "name"), b.contains("input") ? core::dump_json(b["input"]) : "{}");
   }
   if (type == "tool_result") {
-    auto it = tool_names.find(str(b, "tool_use_id"));
+    auto it = tool_names.find(core::json_str(b, "tool_use_id"));
     std::string name = it == tool_names.end() ? "tool" : it->second;
     bool err = b.value("is_error", false);
-    return fmt::format("--- result of {}{} ---\n{}", name, err ? " (error)" : "", str(b, "content"));
+    return fmt::format("--- result of {}{} ---\n{}", name, err ? " (error)" : "", core::json_str(b, "content"));
   }
   return {};
 }
@@ -172,7 +166,7 @@ std::string first_message_text(const json& req) {
   if (messages.empty()) return {};
   std::string out;
   for (const auto& b : messages[0].value("content", json::array())) {
-    if (str(b, "type") == "text") out += str(b, "text") + "\n";
+    if (core::json_str(b, "type") == "text") out += core::json_str(b, "text") + "\n";
   }
   return out;
 }
@@ -181,7 +175,7 @@ std::string hex(std::uint64_t v) { return fmt::format("{:016x}", v); }
 
 std::string tools_text(const json& req) {
   std::string out;
-  for (const auto& tool : req.value("tools", json::array())) out += signature(tool) + "\n" + str(tool, "description") + "\n";
+  for (const auto& tool : req.value("tools", json::array())) out += signature(tool) + "\n" + core::json_str(tool, "description") + "\n";
   return out;
 }
 
@@ -204,7 +198,7 @@ json shown_record(const llm::McpTurn& t, const json& req) {
   return {{"run", t.run},
           {"role", t.role},
           {"block", t.block},
-          {"system", hex(core::fnv1a64(str(req, "system")))},
+          {"system", hex(core::fnv1a64(core::json_str(req, "system")))},
           {"tools", hex(core::fnv1a64(tools_text(req)))},
           {"sections", sec}};
 }
@@ -277,13 +271,13 @@ std::string format_turn(const llm::McpTurn& t, const std::string& request_json, 
   std::map<std::string, std::string> tool_names;
   for (const auto& m : messages) {
     for (const auto& b : m.value("content", json::array())) {
-      if (str(b, "type") == "tool_use") tool_names[str(b, "id")] = str(b, "name");
+      if (core::json_str(b, "type") == "tool_use") tool_names[core::json_str(b, "id")] = core::json_str(b, "name");
     }
   }
   std::size_t from = 0;
   // A run of the same role the client served already (seen): what it has is not sent again.
   bool same_prefix = seen_run != nullptr && seen_run->is_object() &&
-                     seen_run->value("system", "") == hex(core::fnv1a64(str(req, "system"))) &&
+                     seen_run->value("system", "") == hex(core::fnv1a64(core::json_str(req, "system"))) &&
                      seen_run->value("tools", "") == hex(core::fnv1a64(tools_text(req)));
   std::string ref = same_prefix ? seen_run->value("run", "") : std::string();
   if (whole && same_prefix) {
@@ -297,22 +291,22 @@ std::string format_turn(const llm::McpTurn& t, const std::string& request_json, 
         "\"input\": {{...}}}}, ...], text=\"<optional thoughts>\"), calling only the agent's tools below: Karkas runs them in its "
         "sandbox and shows the results in the next turn. The run ends with the tool its instructions name as the end.\n",
         t.id);
-    out += "\n=== SYSTEM ===\n" + str(req, "system") + "\n";
+    out += "\n=== SYSTEM ===\n" + core::json_str(req, "system") + "\n";
     out += "\n=== TOOLS (input fields, * = required) ===\n";
     for (const auto& tool : req.value("tools", json::array())) {
-      out += "• " + signature(tool) + "\n  " + core::replace_all(str(tool, "description"), "\n", "\n  ") + "\n";
+      out += "• " + signature(tool) + "\n  " + core::replace_all(core::json_str(tool, "description"), "\n", "\n  ") + "\n";
     }
     out += "\n=== MESSAGES ===\n";
   } else {
     // Only what came after the model's own last answer.
     for (std::size_t i = 0; i < messages.size(); ++i) {
-      if (str(messages[i], "role") == "assistant") from = i + 1;
+      if (core::json_str(messages[i], "role") == "assistant") from = i + 1;
     }
     out += "\n=== NEW SINCE YOUR LAST ANSWER ===\n";
   }
   for (std::size_t i = from; i < messages.size(); ++i) {
     const auto& m = messages[i];
-    std::string role = str(m, "role");
+    std::string role = core::json_str(m, "role");
     if (whole) out += "\n[" + (role == "assistant" ? std::string("your earlier answer") : role) + "]\n";
     if (whole && same_prefix && i == 0) {
       // The first message: its sections that did not change since the seen run collapse to one line.
@@ -358,7 +352,7 @@ std::string McpTurns::ticket_of_run(const std::string& run) const {
   if (!text) return {};
   auto nl = text->find('\n');
   auto j = json::parse(text->substr(0, nl), nullptr, false);
-  return str(j, "ticket");
+  return core::json_str(j, "ticket");
 }
 
 std::string McpTurns::run_end(const std::string& run) const {
@@ -371,13 +365,13 @@ std::string McpTurns::run_end(const std::string& run) const {
     if (line.find("\"run_end\"") == std::string::npos && line.find("\"kind\":\"end\"") == std::string::npos) continue;
     auto j = json::parse(line, nullptr, false);
     if (!j.is_object()) continue;
-    if (str(j, "type") == "run_end") {
-      if (outcome.empty()) outcome = str(j, "outcome");
+    if (core::json_str(j, "type") == "run_end") {
+      if (outcome.empty()) outcome = core::json_str(j, "outcome");
       return fmt::format("{}{}", outcome.empty() ? "ended" : outcome, terminal.empty() ? "" : " (" + terminal + ")");
     }
     if (j.contains("data")) {
-      outcome = str(j["data"], "outcome");
-      terminal = str(j["data"], "terminal");
+      outcome = core::json_str(j["data"], "outcome");
+      terminal = core::json_str(j["data"], "terminal");
     }
   }
   return {};
@@ -584,16 +578,16 @@ kk::Result<std::string> McpTurns::act(const std::string& turn, const std::string
   if (!calls.is_array()) return kk::fail("mcp", "calls must be a JSON array of {\"name\": \"<tool>\", \"input\": {...}}");
   // Only the agent's own tools: a wrong name is sent back now, not to the engine.
   std::set<std::string> names;
-  for (const auto& tool : json::parse(*req, nullptr, false).value("tools", json::array())) names.insert(str(tool, "name"));
+  for (const auto& tool : json::parse(*req, nullptr, false).value("tools", json::array())) names.insert(core::json_str(tool, "name"));
   for (const auto& c : calls) {
-    if (!c.is_object() || !names.contains(str(c, "name"))) {
-      return kk::fail("mcp", fmt::format("unknown tool {} — this agent has: {}", c.is_object() ? str(c, "name") : c.dump(),
+    if (!c.is_object() || !names.contains(core::json_str(c, "name"))) {
+      return kk::fail("mcp", fmt::format("unknown tool {} — this agent has: {}", c.is_object() ? core::json_str(c, "name") : c.dump(),
                                          core::join(std::vector<std::string>(names.begin(), names.end()), ", ")));
     }
   }
   if (calls.empty() && core::trim(text).empty()) return kk::fail("mcp", "an answer needs a call of the agent's tools (or text)");
   json answer = {{"text", text}, {"calls", calls}};
-  auto answer_text = answer.dump(-1, ' ', false, kReplace);
+  auto answer_text = core::dump_json(answer);
   record_traffic(root_, *t, {{"turn", turn}, {"answer", answer_text.size()}});
   if (auto r = queue_.answer(turn, answer_text); !r) return std::unexpected(r.error());
   // The engine runs the calls and asks again — or the run ends.

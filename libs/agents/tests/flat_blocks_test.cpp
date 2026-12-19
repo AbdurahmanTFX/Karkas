@@ -6,8 +6,8 @@
 #include "kk/agents/edit.hpp"
 #include "kk/agents/run.hpp"
 #include "kk/agents/sandbox.hpp"
-#include "kk/code/gen.hpp"
-#include "kk/runner/runner.hpp"
+#include "kk/index/views.hpp"
+#include "kk/runner/process.hpp"
 #include "project_setup.hpp"
 
 using namespace kk;
@@ -171,7 +171,7 @@ TEST_CASE("flat: a block whose run ended before its report is marked, and implem
   CHECK(snap.block("gallery")->status == "needs_review");
   CHECK_MESSAGE(snap.block("gallery")->review.starts_with("unfinished: "), snap.block("gallery")->review);
   CHECK(snap.block("content")->status == "implemented");
-  CHECK_MESSAGE(core::contains(g.engine->index().status("gallery").value_or(""), "review unfinished: its run ended on a limit"), "");
+  CHECK_MESSAGE(core::contains(index::Views(g.engine->index()).status("gallery").value_or(""), "review unfinished: its run ended on a limit"), "");
 
   // Again: only the unfinished block, and its report takes the mark away.
   const auto before = g.model.calls.size();

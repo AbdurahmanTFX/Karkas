@@ -19,7 +19,7 @@
 #include "kk/core/paths.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/code_files.hpp"
 
 namespace kk::agents {
 

@@ -21,7 +21,7 @@
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
 #include "kk/core/validate.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/code_files.hpp"
 #include "kk/index/state.hpp"
 
 namespace kk::agents {

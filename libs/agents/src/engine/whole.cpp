@@ -26,17 +26,17 @@
 #include "kk/agents/tools.hpp"
 #include "kk/agents/types.hpp"
 #include "kk/agents/worker.hpp"
-#include "kk/code/analyzer.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/model.hpp"
 #include "kk/core/page.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/pins.hpp"
+#include "kk/core/project_files.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/team.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/code_files.hpp"
 #include "kk/index/state.hpp"
 
 namespace kk::agents {
@@ -80,7 +80,7 @@ std::string repair_context(const core::Schema& s, const Verdict& v, std::size_t 
         if (l.src_block == id) used.insert(l.dst_block);
       }
     } else {
-      for (auto& n : code::allowed_api_blocks(s, id, links)) used.insert(std::move(n));
+      for (auto& n : core::allowed_api_blocks(s, id, links)) used.insert(std::move(n));
     }
   }
   out += "--- cards\n";

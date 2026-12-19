@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 
 #include "kk/core/text.hpp"
+#include "kk/core/json_text.hpp"
 #include "kk/llm/provider.hpp"
 
 namespace kk::llm {
@@ -72,7 +73,7 @@ std::string OpenAICompatProvider::request_json(const Request& req) {
   }
   // Invalid UTF-8 (a source file in another encoding, a model's output) must not abort the
   // process: it is replaced by U+FFFD.
-  return j.dump(-1, ' ', false, json::error_handler_t::replace);
+  return core::dump_json(j);
 }
 
 kk::Result<Response> OpenAICompatProvider::parse_response(const std::string& body) {
@@ -101,7 +102,7 @@ kk::Result<Response> OpenAICompatProvider::parse_response(const std::string& bod
     ContentBlock b;
     b.type = ContentBlock::Type::Other;
     b.text = msg["reasoning_content"].get<std::string>();
-    b.raw_json = json{{"type", "reasoning"}, {"text", b.text}}.dump(-1, ' ', false, json::error_handler_t::replace);
+    b.raw_json = core::dump_json(json{{"type", "reasoning"}, {"text", b.text}});
     r.content.push_back(std::move(b));
   }
   if (msg.contains("content") && msg["content"].is_string() && !msg["content"].get<std::string>().empty()) {

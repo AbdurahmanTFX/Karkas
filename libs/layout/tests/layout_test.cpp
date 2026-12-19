@@ -3,6 +3,7 @@
 #include <cmath>
 #include <map>
 
+#include "kk/index/index.hpp"
 #include "kk/layout/layout.hpp"
 #include "kk/test/support.hpp"
 

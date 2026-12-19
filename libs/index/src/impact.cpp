@@ -8,7 +8,8 @@
 
 #include "kk/core/text.hpp"
 #include "kk/core/validate.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/code_files.hpp"
+#include "kk/index/views.hpp"
 
 namespace kk::index {
 
@@ -105,22 +106,22 @@ std::string issue_counts(const std::vector<core::Issue>& v) {
 
 }  // namespace
 
-kk::Result<std::string> Index::removal_impact(std::string_view target_in, std::string_view kind, ICodeAnalyzer* analyzer) {
+kk::Result<std::string> Views::removal_impact(std::string_view target_in, std::string_view kind, ICodeAnalyzer* analyzer) {
   std::unique_ptr<core::Schema> loaded;
-  if (schema_ == nullptr) {
-    auto s = core::load_schema(root_);
+  if (idx_.schema() == nullptr) {
+    auto s = core::load_schema(idx_.root());
     if (!s) return std::unexpected(s.error());
     loaded = std::make_unique<core::Schema>(std::move(*s));
   }
-  const core::Schema& before = schema_ != nullptr ? *schema_ : *loaded;
+  const core::Schema& before = idx_.schema() != nullptr ? *idx_.schema() : *loaded;
   const std::string target(core::trim(target_in));
   if (target.empty() || target == "root") return kk::fail("impact", "name a block, or a link as <a> <b>, a..b, or \"a->b\"");
   if (!kind.empty() && !core::parse_link_kind(kind)) return kk::fail("impact", fmt::format("unknown link kind '{}'", kind));
 
   const auto files = collect_code_files(before);
-  auto state = StateStore(root_).load();
+  auto state = StateStore(idx_.root()).load();
   // Facts once for every file; the check after the change sees the files that are left.
-  const IndexFacts all = cached_facts(files, analyzer);
+  const IndexFacts all = idx_.cached_facts(files, analyzer);
   auto check = [&](const core::Schema& s, const std::vector<CodeFile>& fl) {
     Checked c{core::check_schema(s), {}};
     if (analyzer == nullptr) return c;
@@ -245,7 +246,7 @@ kk::Result<std::string> Index::removal_impact(std::string_view target_in, std::s
          code_rows, false);
     if (refs > 0) breaks.push_back(fmt::format("{} code reference{} outside", refs, refs == 1 ? "" : "s"));
     std::vector<std::string> open;
-    for (const auto& t : snapshot().tickets) {
+    for (const auto& t : idx_.snapshot().tickets) {
       if (t.status != "closed" && !t.current_block.empty() && inside(t.current_block)) open.push_back(t.id);
     }
     if (!open.empty()) out += "open tickets on it: " + core::join(open, ", ") + "\n";

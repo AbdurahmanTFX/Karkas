@@ -18,6 +18,7 @@
 #include "kk/code/notes.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
+#include "kk/llm/connect_api.hpp"
 #include "kk/llm/discover.hpp"
 #include "theme.hpp"
 #include "widgets.hpp"

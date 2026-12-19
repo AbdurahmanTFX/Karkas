@@ -3,6 +3,7 @@
 
 #include "cleared.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/index/snapshot.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;

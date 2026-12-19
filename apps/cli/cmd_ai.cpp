@@ -12,8 +12,14 @@
 #include "kk/core/config.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
+#include "kk/core/project_files.hpp"
 #include "kk/core/text.hpp"
+#include "kk/llm/clients.hpp"
+#include "kk/llm/connect_api.hpp"
+#include "kk/llm/connect_client.hpp"
 #include "kk/llm/discover.hpp"
+#include "kk/llm/health.hpp"
+#include "kk/llm/presets.hpp"
 #include "kk/llm/hub.hpp"
 
 namespace kk::cli {

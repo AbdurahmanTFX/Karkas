@@ -20,8 +20,10 @@
 #include "kk/core/error.hpp"
 #include "kk/core/model.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/project_files.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
+#include "kk/index/views.hpp"
 
 namespace kk::agents {
 
@@ -213,7 +215,7 @@ void TicketRun::build_and_test(Work& w) {
   const bool defer_full = b->external() && !bug_ && plan_.going && !plan_.steps.empty();
   // An edited api/ (constant values or the card's declarations) is re-tested with every
   // dependent (12.4): a tuned number is checked where it is used.
-  w.regression = regression_plan(s, desk_.idx->dependent_blocks(current_), current_, !w.lo.api_note.empty());
+  w.regression = regression_plan(s, index::Views(*desk_.idx).dependent_blocks(current_), current_, !w.lo.api_note.empty());
   w.tr = defer_full ? kk::Result<TestRun>(TestRun{true, true, "", {}, "compile check ok; the full build and tests run after the last block\n"})
                     : desk_.tests->build_and_test(w.regression.labels);
   w.verify = w.tr ? shorten(w.tr->text, 300) : w.tr.error().message;

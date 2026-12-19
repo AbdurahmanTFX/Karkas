@@ -7,7 +7,8 @@
 #include "kk/core/paths.hpp"
 #include "kk/core/piece.hpp"
 #include "kk/core/text.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/code_files.hpp"
+#include "kk/index/views.hpp"
 
 namespace kk::index {
 
@@ -17,8 +18,8 @@ constexpr std::size_t kMaxBytes = 16 * 1024;  // of all definitions of a name to
 int rank(const CodeFile& f) { return f.role == "impl" ? 0 : f.role == "api" ? 1 : f.role == "other" ? 2 : 3; }
 }  // namespace
 
-kk::Result<std::string> Index::code_of(std::string_view block, std::string_view name) {
-  const auto* s = schema();
+kk::Result<std::string> Views::code_of(std::string_view block, std::string_view name) {
+  const auto* s = idx_.schema();
   if (s == nullptr) return kk::fail("query", "no schema");
   const bool whole = block.empty() || block == "root";
   if (!whole && s->find(block) == nullptr) return kk::fail("query", fmt::format("unknown block '{}'", block));
@@ -30,13 +31,11 @@ kk::Result<std::string> Index::code_of(std::string_view block, std::string_view 
   std::string out;
   if (core::trim(name).empty()) {
     if (whole) return kk::fail("query", "name a block or a function");
-    load_facts_cache();
     for (const auto& f : files) {
       if (rank(f) == 3) continue;
       std::vector<std::string> names;
-      const auto it = facts_cache_.lower_bound(f.hash + "@");
-      if (it != facts_cache_.end() && it->first.starts_with(f.hash + "@")) {
-        for (const auto& x : it->second.symbols) {
+      if (const auto* facts = idx_.facts_of(f.hash)) {
+        for (const auto& x : facts->symbols) {
           if (x.kind == "var" || x.kind == "alias" || std::find(names.begin(), names.end(), x.name) != names.end()) continue;
           names.push_back(x.name);
         }
@@ -51,7 +50,7 @@ kk::Result<std::string> Index::code_of(std::string_view block, std::string_view 
   }
   std::vector<std::string> left;
   for (const auto& f : files) {
-    auto text = core::read_file(root_ / f.path);
+    auto text = core::read_file(idx_.root() / f.path);
     if (!text) continue;
     for (const auto& p : core::pieces_of(*text, f.path, core::trim(name))) {
       const auto at = fmt::format("{}:{}-{}", f.path, p.from, p.to);

@@ -8,6 +8,7 @@
 
 #include "app.hpp"
 #include "kk/index/index.hpp"
+#include "kk/index/views.hpp"
 #include "kk/index/watch.hpp"
 
 namespace kk::cli {
@@ -79,7 +80,7 @@ AutoRegister reg_view([](CLI::App& cli, App& app) {
     auto idx = open_index(root);
     index::ViewOptions o{use};
     if (block.empty() || block == "root") {
-      std::cout << idx->overview(o);
+      std::cout << index::Views(*idx).overview(o);
       return;
     }
     int lv = level;
@@ -89,7 +90,7 @@ AutoRegister reg_view([](CLI::App& cli, App& app) {
       if (b == nullptr) die("unknown block '" + block + "'");
       lv = b->kind == "group" ? 1 : 2;
     }
-    print(idx->view(block, lv, o));
+    print(index::Views(*idx).view(block, lv, o));
   });
 });
 
@@ -115,31 +116,31 @@ AutoRegister reg_query([](CLI::App& cli, App& app) {
       return args[i];
     };
     auto opt = [&](std::size_t i) { return i < args.size() ? args[i] : std::string(); };
-    if (name == "children") return print(idx->children(opt(0)));
-    if (name == "neighbors") return print(idx->neighbors(arg(0), kind, dir));
-    if (name == "dependents") return print(idx->dependents(arg(0)));
-    if (name == "path") return print(idx->path(arg(0), arg(1)));
+    if (name == "children") return print(index::Views(*idx).children(opt(0)));
+    if (name == "neighbors") return print(index::Views(*idx).neighbors(arg(0), kind, dir));
+    if (name == "dependents") return print(index::Views(*idx).dependents(arg(0)));
+    if (name == "path") return print(index::Views(*idx).path(arg(0), arg(1)));
     // removal_impact <block> | <a->b> | <a> <b>: what breaks without it (ADR 0053).
     if (name == "removal_impact") {
-      return print(idx->removal_impact(args.size() > 1 ? arg(0) + "->" + arg(1) : arg(0), kind, analyzer()));
+      return print(index::Views(*idx).removal_impact(args.size() > 1 ? arg(0) + "->" + arg(1) : arg(0), kind, analyzer()));
     }
-    if (name == "writers") return print(idx->writers(arg(0)));
-    if (name == "readers") return print(idx->readers(arg(0)));
-    if (name == "by_thread") return print(idx->by_thread(arg(0)));
+    if (name == "writers") return print(index::Views(*idx).writers(arg(0)));
+    if (name == "readers") return print(index::Views(*idx).readers(arg(0)));
+    if (name == "by_thread") return print(index::Views(*idx).by_thread(arg(0)));
     if (name == "search" || name == "locate") {
       std::string q;
       for (const auto& a : args) q += (q.empty() ? "" : " ") + a;
-      std::cout << (name == "search" ? idx->search(q) : idx->locate(q));
+      std::cout << (name == "search" ? index::Views(*idx).search(q) : index::Views(*idx).locate(q));
       return;
     }
-    if (name == "history") return print(idx->history(arg(0), args.size() > 1 ? std::stoi(args[1]) : 10));
-    if (name == "status") return print(idx->status(opt(0)));
+    if (name == "history") return print(index::Views(*idx).history(arg(0), args.size() > 1 ? std::stoi(args[1]) : 10));
+    if (name == "status") return print(index::Views(*idx).status(opt(0)));
     if (name == "probes") {
-      std::cout << idx->probes(opt(0));
+      std::cout << index::Views(*idx).probes(opt(0));
       return;
     }
     if (name == "drift") {
-      std::cout << idx->drift(opt(0));
+      std::cout << index::Views(*idx).drift(opt(0));
       return;
     }
     die("unknown query '" + name + "'");

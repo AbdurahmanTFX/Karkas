@@ -9,7 +9,7 @@
 #include "kk/core/schema.hpp"
 #include "kk/core/team.hpp"
 #include "kk/core/text.hpp"
-#include "kk/runner/runner.hpp"
+#include "kk/runner/process.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;

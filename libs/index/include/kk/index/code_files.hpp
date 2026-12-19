@@ -1,0 +1,36 @@
+#pragma once
+// The code files of a project with their blocks and roles, and the hashes that say what changed (6.2).
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "kk/core/model.hpp"
+#include "kk/core/schema.hpp"
+#include "kk/index/analyzer.hpp"
+
+namespace kk::index {
+
+// Card text for L2 views: canonical, without comments.
+std::string card_text_without_comments(core::Block b);
+
+// Code files of all blocks: api/impl/tests/mocks of leaf-like blocks and
+// tests/integration/<group id>/ for groups, with xxh3 content hashes.
+std::vector<CodeFile> collect_code_files(const core::Schema& schema);
+
+// Hash of all code files of a block (freshness of test results).
+std::string block_code_hash(const std::vector<CodeFile>& files, std::string_view block);
+
+// Hash of what the test results of a block depend on: its own code files and the api/ of
+// every block linked to it. A neighbor's contract change makes earlier results stale.
+std::string block_test_hash(const core::Schema& schema, const std::vector<CodeFile>& files, std::string_view block);
+
+// The same over the links computed once by the caller (a loop over every block; ADR 0028).
+std::string block_test_hash(const std::vector<core::LinkInfo>& links, const std::vector<CodeFile>& files, std::string_view block);
+
+// Hash of the block's api/ files ("" when it has none); compared with the frozen hash (D05).
+std::string block_api_hash(const std::vector<CodeFile>& files, std::string_view block);
+
+// Hash of the top-level structure (ids, kinds, purposes, lifted links) for "approve L0".
+std::string l0_hash(const core::Schema& schema);
+
+}  // namespace kk::index

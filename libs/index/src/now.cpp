@@ -12,7 +12,9 @@
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/code_files.hpp"
+#include "kk/index/views.hpp"
+#include "kk/index/snapshot.hpp"
 
 namespace kk::index {
 
@@ -200,15 +202,15 @@ std::string map_text(const std::vector<TopBlock>& blocks, Map how) {
 
 }  // namespace
 
-std::string Index::now() {
-  auto s = snapshot();
-  const auto found = issues();
-  const bool notes_project = schema() != nullptr && core::is_notes_project(schema()->project);
+std::string Views::now() {
+  auto s = idx_.snapshot();
+  const auto found = idx_.issues();
+  const bool notes_project = idx_.schema() != nullptr && core::is_notes_project(idx_.schema()->project);
   const auto tests = tests_of(s);
-  auto own = core::load_now(root_).value_or(core::NowNotes{});
-  core::TicketStore store(root_);
+  auto own = core::load_now(idx_.root()).value_or(core::NowNotes{});
+  core::TicketStore store(idx_.root());
   const auto tickets = store.list().value_or(std::vector<core::Ticket>{});
-  const auto waits = pending_changes(root_);
+  const auto waits = pending_changes(idx_.root());
 
   std::vector<Line> lines;
   std::string next;  // what the program itself would do next: said only when nobody wrote a next step
@@ -217,8 +219,8 @@ std::string Index::now() {
   };
 
   if (!s.idea.empty()) lines.push_back({"goal", cut(s.idea, core::kNowLineBytes)});
-  if (schema() != nullptr) {
-    for (const auto& r : schema()->project.rules) lines.push_back({"rule", cut(r.text, core::kNowLineBytes), Weight::Again});
+  if (idx_.schema() != nullptr) {
+    for (const auto& r : idx_.schema()->project.rules) lines.push_back({"rule", cut(r.text, core::kNowLineBytes), Weight::Again});
   }
   int errors = 0;
   int warnings = 0;
@@ -260,7 +262,7 @@ std::string Index::now() {
     tried.insert(tried.begin(), failed.begin(), failed.end());
   }
   if (open.size() > kTickets) lines.push_back({"ticket", fmt::format("{} more (kk_ready)", open.size() - kTickets)});
-  if (auto graph = core::ticket_graph(tickets, schema()); !graph.ready.empty()) {
+  if (auto graph = core::ticket_graph(tickets, idx_.schema()); !graph.ready.empty()) {
     or_next(fmt::format("{} (karkas ticket run {}, kk_ticket_run)", graph.ready.front(), graph.ready.front()));
   }
   lines.insert(lines.end(), last_closed.rbegin(), last_closed.rend());
@@ -287,8 +289,8 @@ std::string Index::now() {
   for (const auto& f : tests.failures) {
     if (++seen <= kSee) lines.push_back({"see", cut(f, 160), Weight::Again});
   }
-  if (schema() != nullptr && own.since > 0) {
-    if (auto files = changed_files(root_, *schema(), own.since); !files.empty()) lines.push_back({"changed", some(files, 6), Weight::Again});
+  if (idx_.schema() != nullptr && own.since > 0) {
+    if (auto files = changed_files(idx_.root(), *idx_.schema(), own.since); !files.empty()) lines.push_back({"changed", some(files, 6), Weight::Again});
   }
 
   const auto blocks = top_blocks(s);

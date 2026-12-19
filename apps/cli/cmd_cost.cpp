@@ -8,8 +8,7 @@
 #include "app.hpp"
 #include "kk/core/config.hpp"
 #include "kk/core/paths.hpp"
-#include "kk/index/index.hpp"
-#include "kk/llm/provider.hpp"
+#include "kk/llm/factory.hpp"
 #include "kk/metrics/metrics.hpp"
 
 namespace kk::cli {

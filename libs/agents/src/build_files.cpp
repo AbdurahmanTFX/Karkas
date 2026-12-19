@@ -19,11 +19,6 @@ bool is_header(const fs::path& p) {
   return e == ".h" || e == ".hh" || e == ".hpp" || e == ".hxx";
 }
 
-std::string lower(std::string s) {
-  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-  return s;
-}
-
 // The CMakeLists.txt files of the project, deepest first; build trees, dependencies and hidden folders skipped.
 std::vector<fs::path> cmake_lists(const fs::path& root) {
   std::vector<fs::path> out;
@@ -155,7 +150,7 @@ std::vector<std::string> add_sources_to_build(const fs::path& root, const std::v
     // Before the first file of the folder that sorts after the new one; after the last one otherwise.
     const Token* before = nullptr;
     for (const auto& a : h.anchors) {
-      if (lower(a.text) > lower(entry)) {
+      if (core::to_lower(a.text) > core::to_lower(entry)) {
         before = &a;
         break;
       }

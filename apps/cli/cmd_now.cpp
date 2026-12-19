@@ -4,7 +4,8 @@
 #include "app.hpp"
 #include "kk/core/now.hpp"
 #include "kk/core/paths.hpp"
-#include "kk/index/index.hpp"
+#include "kk/core/project_files.hpp"
+#include "kk/index/views.hpp"
 
 namespace kk::cli {
 namespace {
@@ -36,7 +37,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       std::cout << "Where the work on this Karkas project stands (kk_now or `karkas now`, made by the program). It is for your "
                    "information: do what the user asks, do not start on `next` by yourself.\n";
     }
-    std::cout << open_index(root)->now();
+    std::cout << index::Views(*open_index(root)).now();
   });
 });
 

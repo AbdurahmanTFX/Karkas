@@ -3,7 +3,6 @@
 #include <iostream>
 
 #include "app.hpp"
-#include "kk/index/index.hpp"
 #include "kk/metrics/metrics.hpp"
 
 namespace kk::cli {

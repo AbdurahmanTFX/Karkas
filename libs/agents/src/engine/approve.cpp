@@ -14,6 +14,7 @@
 #include "kk/agents/desk.hpp"
 #include "kk/agents/step_text.hpp"
 #include "kk/agents/whole.hpp"
+#include "kk/code/cmake.hpp"
 #include "kk/code/gen.hpp"
 #include "kk/core/error.hpp"
 #include "kk/core/lang.hpp"
@@ -21,8 +22,9 @@
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/validate.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/code_files.hpp"
 #include "kk/index/state.hpp"
+#include "kk/index/views.hpp"
 
 namespace kk::agents {
 
@@ -161,7 +163,7 @@ kk::Result<std::string> approve(Desk& desk, const std::string& what, const std::
     for (const auto& id : touched) {
       if (st && st->frozen_api.contains(id)) {
         (void)store.unfreeze_api(id);
-        for (const auto& dep : desk.idx->dependent_blocks(id)) (void)store.mark_review(dep, "contract of " + id + " changed by " + what);
+        for (const auto& dep : index::Views(*desk.idx).dependent_blocks(id)) (void)store.mark_review(dep, "contract of " + id + " changed by " + what);
         out += fmt::format("{}: api unfrozen, dependents marked needs_review\n", id);
       }
     }

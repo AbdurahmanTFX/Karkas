@@ -16,7 +16,7 @@
 #include "kk/core/text.hpp"
 #include "kk/core/validate.hpp"
 #include "kk/index/index.hpp"
-#include "kk/runner/runner.hpp"
+#include "kk/runner/process.hpp"
 #ifdef KK_HAVE_CODE
 #include "kk/code/drift.hpp"
 #endif

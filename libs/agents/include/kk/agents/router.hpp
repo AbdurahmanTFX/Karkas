@@ -5,7 +5,7 @@
 
 #include "kk/core/config.hpp"
 #include "kk/core/schema.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/snapshot.hpp"
 
 namespace kk::agents {
 

@@ -6,6 +6,7 @@
 #include "kk/code/analyzer.hpp"
 #include "kk/core/text.hpp"
 #include "kk/index/index.hpp"
+#include "kk/index/views.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -22,7 +23,7 @@ struct Wavkit : test::FixtureCopy {
     REQUIRE(idx->update({false, &an}));
   }
   std::string impact(std::string_view target, std::string_view kind = "") {
-    auto r = idx->removal_impact(target, kind, &an);
+    auto r = index::Views(*idx).removal_impact(target, kind, &an);
     REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
     return *r;
   }
@@ -94,19 +95,19 @@ TEST_CASE("removal_impact: a block nothing uses is safe") {
 
 TEST_CASE("removal_impact: unknown targets and missing links are errors that say why") {
   Wavkit p;
-  auto unknown = p.idx->removal_impact("nope", "", &p.an);
+  auto unknown = index::Views(*p.idx).removal_impact("nope", "", &p.an);
   REQUIRE_FALSE(unknown);
   CHECK(unknown.error().message == "unknown block 'nope'");
-  auto reverse = p.idx->removal_impact("dsp.gain->dsp.chain", "", &p.an);
+  auto reverse = index::Views(*p.idx).removal_impact("dsp.gain->dsp.chain", "", &p.an);
   REQUIRE_FALSE(reverse);
   CHECK(reverse.error().message == "no link dsp.gain -> dsp.chain (there is dsp.chain -> dsp.gain)");
-  auto kind = p.idx->removal_impact("dsp.chain->dsp.gain", "use", &p.an);
+  auto kind = index::Views(*p.idx).removal_impact("dsp.chain->dsp.gain", "use", &p.an);
   REQUIRE_FALSE(kind);
   CHECK(kind.error().message == "no use link dsp.chain -> dsp.gain");
-  CHECK_FALSE(p.idx->removal_impact("root", "", &p.an));
-  CHECK_FALSE(p.idx->removal_impact("dsp.gain", "wire", &p.an));
+  CHECK_FALSE(index::Views(*p.idx).removal_impact("root", "", &p.an));
+  CHECK_FALSE(index::Views(*p.idx).removal_impact("dsp.gain", "wire", &p.an));
   // Without an analyzer only the cards are checked, and the answer says so.
-  auto cards = p.idx->removal_impact("dsp.gain");
+  auto cards = index::Views(*p.idx).removal_impact("dsp.gain");
   REQUIRE(cards);
   CHECK(core::contains(*cards, "code not checked (no analyzer): only the cards\n"));
 }

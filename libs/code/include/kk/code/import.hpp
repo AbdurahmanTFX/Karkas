@@ -45,14 +45,6 @@ struct ImportPlan {
   int links = 0;   // call + use lines
 };
 
-// What import leaves out by name (docs/adr/0009, 0048); the drift check of an imported project does not
-// call it an orphan. Folders of other code and of tests: third_party, vendor, external, tests, testing, ...
-bool import_skips_dir(std::string_view name);
-// A test program by its name: foo_test.cc, foo_unittest.cc, foo-test.cpp, foo.test.cpp, test_foo.cpp,
-// tst_foo.cpp, FooTest.cpp, test.cpp. Never a header. Import keeps one that has a header of the same stem
-// (then it has an api of its own).
-bool is_test_source(const std::filesystem::path& p);
-
 kk::Result<ImportPlan> plan_import(const std::filesystem::path& root, const ImportOptions& opts = {});
 
 // Text of the plan for the terminal: tree of blocks with their files and links.

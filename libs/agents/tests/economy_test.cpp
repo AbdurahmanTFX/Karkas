@@ -11,7 +11,7 @@
 #include "kk/core/remarks.hpp"
 #include "kk/core/text.hpp"
 #include "kk/index/hash.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/code_files.hpp"
 #include "kk/index/state.hpp"
 #include "kk/test/support.hpp"
 #include "scripted.hpp"

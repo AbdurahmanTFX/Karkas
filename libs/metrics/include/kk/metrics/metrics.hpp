@@ -9,6 +9,7 @@
 
 #include "kk/core/config.hpp"
 #include "kk/index/index.hpp"
+#include "kk/index/snapshot.hpp"
 
 namespace kk::metrics {
 

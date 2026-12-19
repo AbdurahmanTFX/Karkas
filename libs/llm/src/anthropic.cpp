@@ -7,6 +7,8 @@
 
 #include "kk/llm/provider.hpp"
 
+#include "kk/core/json_text.hpp"
+
 namespace kk::llm {
 
 using json = nlohmann::json;
@@ -129,7 +131,7 @@ std::string AnthropicProvider::request_json(const Request& in, bool for_count) {
   // 2026-10-21 rejects them (docs/adr/0005).
   // Invalid UTF-8 (a source file in another encoding, a model's output) must not abort the
   // process: it is replaced by U+FFFD.
-  return j.dump(-1, ' ', false, json::error_handler_t::replace);
+  return core::dump_json(j);
 }
 
 kk::Result<Response> AnthropicProvider::parse_response(const std::string& body) {

@@ -9,6 +9,7 @@
 #include "kk/core/model.hpp"
 #include "kk/core/notes.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/project_files.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 

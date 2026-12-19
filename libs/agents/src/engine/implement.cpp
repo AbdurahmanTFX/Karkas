@@ -30,13 +30,15 @@
 #include "kk/core/model.hpp"
 #include "kk/core/page.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/project_files.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
 #include "kk/core/validate.hpp"
 #include "kk/index/analyzer.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/code_files.hpp"
 #include "kk/index/state.hpp"
+#include "kk/index/views.hpp"
 
 namespace kk::agents {
 
@@ -155,7 +157,7 @@ kk::Result<std::string> implement(Desk& desk, const std::string& target) {
   auto fin = desk.tests->build_and_test(scope.empty() ? std::vector<std::string>{} : std::vector<std::string>{scope});
   desk.reindex();
   out += fin ? fin->text : "final test run failed: " + fin.error().message + "\n";
-  out += desk.idx->status().value_or("");
+  out += index::Views(*desk.idx).status().value_or("");
   return out;
 }
 
@@ -283,7 +285,7 @@ kk::Result<std::string> implement_flat(Desk& desk, const std::string& target) {
   if (core::cancel_requested()) return kk::fail("cancelled", "implement stopped by the user:\n" + out);
   auto run = desk.tests->check_project();
   desk.reindex();
-  if (!run) return out + "the project could not be checked: " + run.error().message + "\n" + desk.idx->status().value_or("");
+  if (!run) return out + "the project could not be checked: " + run.error().message + "\n" + index::Views(*desk.idx).status().value_or("");
   Baseline clean;
   clean.known = true;
   auto v = judge(desk, *run, clean, {}, {}, {}, scope.empty());
@@ -305,7 +307,7 @@ kk::Result<std::string> implement_flat(Desk& desk, const std::string& target) {
     auto t = agents::task(desk, "All blocks are written, and some still need something of others. Do what is not in place yet:" + open, "", "");
     out += t ? *t : "the ticket for the rest did not start: " + t.error().message + "\n";
   }
-  out += desk.idx->status().value_or("");
+  out += index::Views(*desk.idx).status().value_or("");
   return out;
 }
 

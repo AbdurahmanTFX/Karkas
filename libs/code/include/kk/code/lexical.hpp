@@ -26,9 +26,6 @@ index::FileFacts analyze_lexical(const core::Language& lang, std::string_view te
 // lines stay where they are.
 std::string mask_code(const core::Language& lang, std::string_view text, bool strings);
 
-// The build of the lexical analysis (part of CppAnalyzer::version()).
-std::string lexical_version();
-
 // Project files by path, for resolving imports.
 class PathIndex {
  public:

@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 #include <set>
 
+#include "kk/core/json_text.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
@@ -128,7 +129,7 @@ kk::VoidResult RunJournal::step(std::string_view kind, std::string_view payload_
     payload = std::string(payload_json);
   }
   json line = {{"type", "step"}, {"n", ++n_}, {"kind", kind}, {"ts", core::unix_now()}, {"data", payload}};
-  return core::append_file(path_, line.dump(-1, ' ', false, json::error_handler_t::replace) + "\n");
+  return core::append_file(path_, core::dump_json(line) + "\n");
 }
 
 kk::Result<index::RunRow> RunJournal::finish(const Tokens& t, double cost, std::int64_t duration_ms, int steps,

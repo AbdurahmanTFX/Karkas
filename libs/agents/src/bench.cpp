@@ -14,12 +14,14 @@
 #include "kk/agents/changes.hpp"
 #include "kk/agents/engine.hpp"
 #include "kk/code/init.hpp"
-#include "kk/llm/discover.hpp"
+#include "kk/core/project_files.hpp"
+#include "kk/llm/connect_api.hpp"
 #include "kk/index/state.hpp"
 #include "kk/agents/testing.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
+#include "kk/runner/process.hpp"
 #include "kk/runner/runner.hpp"
 
 namespace kk::agents {

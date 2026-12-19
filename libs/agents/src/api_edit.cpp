@@ -9,12 +9,14 @@
 #include <set>
 
 #include "kk/code/analyzer.hpp"
-#include "kk/code/gen.hpp"
+#include "kk/code/signature.hpp"
+#include "kk/core/schema.hpp"
+#include "kk/code/cmake.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/code_files.hpp"
 
 namespace kk::agents {
 
@@ -393,7 +395,7 @@ kk::Result<ApiFromCard> write_missing_api(const core::Schema& schema, const std:
 
     const auto own = symbols_of(b.id, "impl");
     std::map<std::string, TypeHome> types;
-    for (const auto& n : code::allowed_api_blocks(schema, b.id, links)) {
+    for (const auto& n : core::allowed_api_blocks(schema, b.id, links)) {
       for (const auto& [file, s] : symbols_of(n, "api")) {
         if (s.kind != "class" && s.kind != "struct" && s.kind != "enum" && s.kind != "alias") continue;
         const auto dir = core::rel_str(schema.root, schema.block_dir(n) / dirs.api);

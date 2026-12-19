@@ -11,6 +11,8 @@
 #include <vector>
 
 #include "kk/core/error.hpp"
+#include "kk/index/analyzer.hpp"
+#include "kk/index/index.hpp"
 
 namespace kk::index {
 class Index;

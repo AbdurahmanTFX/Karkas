@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "kk/core/schema.hpp"
+#include "kk/index/code_files.hpp"
 #include "kk/index/state.hpp"
 
 namespace kk::hsgm::test {

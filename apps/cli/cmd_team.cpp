@@ -17,7 +17,7 @@
 #include "kk/core/team.hpp"
 #include "kk/core/text.hpp"
 #include "kk/code/team.hpp"
-#include "kk/runner/runner.hpp"
+#include "kk/runner/process.hpp"
 
 namespace kk::cli {
 namespace {

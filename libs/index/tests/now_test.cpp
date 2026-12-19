@@ -5,7 +5,9 @@
 #include "kk/core/now.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
+#include "kk/index/code_files.hpp"
 #include "kk/index/index.hpp"
+#include "kk/index/views.hpp"
 #include "kk/index/state.hpp"
 #include "kk/test/support.hpp"
 
@@ -34,7 +36,7 @@ struct Site {
   }
   std::string now() {
     REQUIRE(idx->update());
-    return idx->now();
+    return index::Views(*idx).now();
   }
   void note(const core::NowNotes& n) { REQUIRE(core::note_now(d.path(), n)); }
   void tests(int pass, int total, std::vector<std::string> failures = {}) {

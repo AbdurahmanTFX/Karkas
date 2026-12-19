@@ -8,6 +8,7 @@
 
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
+#include "kk/core/project_files.hpp"
 #include "kk/test/support.hpp"
 #ifdef _WIN32
 #include "kk/core/win_process.hpp"

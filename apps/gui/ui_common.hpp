@@ -15,7 +15,7 @@
 #include "theme.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/snapshot.hpp"
 
 namespace kk::gui {
 

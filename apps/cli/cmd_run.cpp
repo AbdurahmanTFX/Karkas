@@ -20,7 +20,7 @@ extern char** environ;
 #include "kk/core/schema.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
-#include "kk/runner/runner.hpp"
+#include "kk/runner/process.hpp"
 #ifdef _WIN32
 #include "kk/core/win_process.hpp"
 #endif

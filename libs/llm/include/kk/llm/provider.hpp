@@ -1,11 +1,12 @@
 #pragma once
 // Model clients (9.8): Anthropic Messages API and OpenAI-compatible chat completions.
 #include <chrono>
+#include <cstdint>
 #include <functional>
-#include <memory>
 #include <string>
+#include <string_view>
 
-#include "kk/core/config.hpp"
+#include "kk/core/error.hpp"
 #include "kk/llm/http.hpp"
 #include "kk/llm/types.hpp"
 
@@ -73,11 +74,6 @@ class OpenAICompatProvider final : public IProvider {
 // honouring retry-after (seconds); 4xx others are returned at once.
 kk::Result<HttpResponse> with_retries(const RetryPolicy& policy, const std::function<kk::Result<HttpResponse>()>& call,
                                       int* attempts = nullptr);
-
-// Builds the provider for a model tier from the config. The API key comes from the
-// environment (ANTHROPIC_API_KEY; OPENAI_API_KEY for openai_compat, optional).
-kk::Result<std::unique_ptr<IProvider>> make_provider(const core::ModelTier& tier, const core::Config& cfg,
-                                                     IHttpTransport& http);
 
 // Server-side refusal fallback applies to these model families (Claude API only).
 bool supports_default_fallback(std::string_view model);

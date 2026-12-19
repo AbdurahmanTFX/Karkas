@@ -37,6 +37,7 @@
 #include "keys.hpp"
 #include "kk/core/config.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/project_files.hpp"
 #include "kk/core/text.hpp"
 #include "start_page.hpp"
 #include "theme.hpp"

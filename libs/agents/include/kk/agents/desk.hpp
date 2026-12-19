@@ -18,6 +18,8 @@
 #include "kk/core/schema.hpp"
 #include "kk/core/tickets.hpp"
 #include "kk/index/index.hpp"
+#include "kk/llm/clients.hpp"
+#include "kk/llm/http.hpp"
 
 namespace kk::llm {
 struct DiscoverOptions;

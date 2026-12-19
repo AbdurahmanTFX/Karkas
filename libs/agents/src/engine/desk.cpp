@@ -27,12 +27,16 @@
 #include "kk/core/paths.hpp"
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
+#include "kk/index/code_files.hpp"
 #include "kk/index/index.hpp"
+#include "kk/index/views.hpp"
 #include "kk/index/state.hpp"
-#include "kk/llm/discover.hpp"
+#include "kk/llm/clients.hpp"
+#include "kk/llm/connect_client.hpp"
+#include "kk/llm/health.hpp"
 #include "kk/llm/http.hpp"
 #include "kk/llm/mcp_bridge.hpp"
-#include "kk/llm/provider.hpp"
+#include "kk/llm/factory.hpp"
 #include "kk/llm/types.hpp"
 #include "kk/templates.hpp"
 
@@ -273,7 +277,7 @@ void Desk::set_status(const std::string& tid, core::TicketStatus s) {
 
 std::string Desk::last_tests(const std::string& block) {
   std::lock_guard lk(mu);
-  auto st = idx->status(block);
+  auto st = index::Views(*idx).status(block);
   return st ? *st : "";
 }
 

@@ -11,6 +11,7 @@
 
 #include "app.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/project_files.hpp"
 
 namespace kk::cli {
 namespace {

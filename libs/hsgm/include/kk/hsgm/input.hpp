@@ -8,6 +8,7 @@
 
 #include "kk/core/error.hpp"
 #include "kk/index/index.hpp"
+#include "kk/index/snapshot.hpp"
 
 namespace kk::hsgm {
 

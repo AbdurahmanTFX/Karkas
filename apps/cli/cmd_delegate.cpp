@@ -6,7 +6,6 @@
 #include "kk/agents/brief.hpp"
 #include "kk/core/config.hpp"
 #include "kk/core/schema.hpp"
-#include "kk/index/index.hpp"
 
 namespace kk::cli {
 namespace {

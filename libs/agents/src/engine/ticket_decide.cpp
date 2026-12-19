@@ -36,6 +36,7 @@
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
 #include "kk/core/validate.hpp"
+#include "kk/index/views.hpp"
 
 namespace kk::agents {
 
@@ -380,7 +381,7 @@ std::string TicketRun::likely_blocks(const Visit& at) {
   if (orchestrator_.visits != 1 || !done_blocks_.empty()) return {};
   if (!limit_.empty()) return selection_text(*at.s, limit_);
   std::lock_guard lk(desk_.mu);
-  auto found = desk_.idx->locate(at.ticket->symptom.set ? at.ticket->symptom.value : at.ticket->task.value, kLikelyBlocks);
+  auto found = index::Views(*desk_.idx).locate(at.ticket->symptom.set ? at.ticket->symptom.value : at.ticket->task.value, kLikelyBlocks);
   if (!found.starts_with("@locate")) return {};
   return "\n--- blocks the code index finds for the words of the ticket (a hint, not a decision)\n" + found.substr(found.find('\n') + 1);
 }

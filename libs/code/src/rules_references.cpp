@@ -1,0 +1,63 @@
+#include "rules.hpp"
+
+#include <algorithm>
+#include <fmt/format.h>
+#include <string>
+#include <vector>
+
+#include "kk/code/signature.hpp"
+#include "kk/core/model.hpp"
+#include "kk/index/analyzer.hpp"
+
+namespace kk::code::rules {
+
+void references(CodeMap& m, index::CheckOutput& out) {
+  const auto& common = common_call_names();
+  for (const auto& f : m.facts.files) {
+    auto it = m.facts.facts.find(f.path);
+    if (it == m.facts.facts.end() || f.block.empty()) continue;
+    const auto* owner = m.schema.find(f.block);
+    bool entry = owner != nullptr && owner->kind == core::BlockKind::Entry;
+    for (const auto& r : it->second.refs) {
+      if (r.kind == "include" || r.kind == "import") {
+        const bool inc = r.kind == "include";
+        auto cands = inc ? m.included(f, r.target, r.system) : m.imported(f, r.target);
+        if (cands.empty()) continue;
+        // Prefer the own block, then allowed blocks.
+        std::stable_sort(cands.begin(), cands.end(), [&](const CodeMap::Target& a, const CodeMap::Target& b) {
+          auto rank = [&](const CodeMap::Target& t) { return t.block == f.block ? 0 : (m.allowed[f.block].contains(t.block) ? 1 : 2); };
+          return rank(a) < rank(b);
+        });
+        const auto& t = cands.front();
+        out.refs.push_back(index::ResolvedRef{f.block, f.path, r.line, t.block, t.role, r.kind});
+        if (t.block == f.block) continue;
+        if (t.role == "impl") {
+          add(out, "D01", 'E', f.block,
+                fmt::format("{} {} impl/ ({}): impl/ of another block is never visible", inc ? "includes" : "imports", t.block, r.target),
+                f.path, r.line);
+        } else if (t.role == "api" && f.role == "test" && owner != nullptr && m.makes_data_for(*owner, t.block)) {
+          // Real data in a test, not made up: what is wanted of it (docs/adr/0091).
+        } else if (t.role == "api" && !entry && !m.allowed[f.block].contains(t.block)) {
+          add(out, "D02", 'E', f.block, fmt::format("{} {} api without link", inc ? "includes" : "imports", t.block), f.path, r.line);
+        }
+      } else if (r.kind == "call" && f.role == "impl") {
+        if (common.contains(r.target) || m.own_names[f.block].contains(r.target)) continue;
+        std::vector<std::string> owners;
+        bool allowed_owner = false;
+        for (const auto& blk : m.owners_of(r.target)) {
+          if (blk == f.block || !m.may_mean(r, blk)) continue;
+          const auto* ob = m.schema.find(blk);
+          if (m.allowed[f.block].contains(blk) || (ob != nullptr && ob->kind == core::BlockKind::Shared)) allowed_owner = true;
+          owners.push_back(blk);
+        }
+        if (!owners.empty()) out.refs.push_back(index::ResolvedRef{f.block, f.path, r.line, owners.front(), "api", "call"});
+        if (!entry && !allowed_owner && owners.size() == 1) {
+          add(out, "D09", 'W', f.block, fmt::format("calls {}() of {} without a call link (heuristic)", r.target, owners[0]),
+                f.path, r.line);
+        }
+      }
+    }
+  }
+}
+
+}  // namespace kk::code::rules

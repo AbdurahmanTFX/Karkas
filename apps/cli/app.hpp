@@ -1,5 +1,8 @@
 #pragma once
 // Shared pieces of the karkas CLI: context, output helpers, command registration.
+#include "kk/core/config.hpp"
+#include "kk/index/analyzer.hpp"
+#include "kk/index/index.hpp"
 #include <CLI/CLI.hpp>
 
 #include <filesystem>

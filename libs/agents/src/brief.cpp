@@ -11,12 +11,13 @@
 
 #include "kk/agents/router.hpp"
 #include "kk/code/drift.hpp"
-#include "kk/code/gen.hpp"
+#include "kk/code/cmake.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/project_files.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/validate.hpp"
 #include "kk/index/state.hpp"
-#include "kk/runner/runner.hpp"
+#include "kk/runner/process.hpp"
 
 namespace kk::agents {
 

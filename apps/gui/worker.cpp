@@ -1,5 +1,6 @@
 #include "worker.hpp"
 
+#include "kk/core/project_files.hpp"
 #include "kk/core/tickets.hpp"
 
 #include <fmt/format.h>
@@ -33,6 +34,7 @@
 #include "kk/core/editor.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
+#include "kk/index/views.hpp"
 #include "kk/index/watch.hpp"
 #ifdef _WIN32
 #include "kk/core/win_process.hpp"
@@ -978,7 +980,7 @@ void Worker::loop() {
       if (!req.selected.empty()) {
         if (const auto* b = snap->block(req.selected)) {
           m->card_text = core::read_file(root_ / b->dir / "block.ksl").value_or("");
-          auto v = idx->view(b->id, b->kind == "group" ? 1 : 2);
+          auto v = index::Views(*idx).view(b->id, b->kind == "group" ? 1 : 2);
           m->view_text = v ? *v : v.error().message;
           std::error_code ec;
           if (b->kind != "group") {

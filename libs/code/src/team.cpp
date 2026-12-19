@@ -17,7 +17,7 @@
 #include "kk/core/tickets.hpp"
 #include "kk/core/validate.hpp"
 #include "kk/index/state.hpp"
-#include "kk/runner/runner.hpp"
+#include "kk/runner/process.hpp"
 
 namespace kk::code {
 

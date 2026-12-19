@@ -27,8 +27,9 @@
 #include "kk/core/schema.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/validate.hpp"
-#include "kk/index/index.hpp"
+#include "kk/index/code_files.hpp"
 #include "kk/index/state.hpp"
+#include "kk/index/views.hpp"
 
 namespace kk::agents {
 
@@ -133,7 +134,7 @@ kk::Result<std::string> design(Desk& desk, const std::string& idea_in, const Ske
   if (res.outcome == "error") return kk::fail("design", res.error);
   const auto change = proposed_by_architect(desk, res, "architect design");
   auto s2 = desk.schema();
-  std::string out = desk.idx->overview();
+  std::string out = index::Views(*desk.idx).overview();
   const auto left = s2 ? core::check_schema(*s2) : std::vector<core::Issue>{};
   out += issues_text(left);
   out += fmt::format("architect: {} files written, {} steps, ${:.4f}\n", host.written().size(), res.steps, res.cost);

@@ -10,7 +10,7 @@
 #include "kk/core/config.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
-#include "kk/llm/discover.hpp"
+#include "kk/llm/clients.hpp"
 
 namespace kk::cli {
 namespace {

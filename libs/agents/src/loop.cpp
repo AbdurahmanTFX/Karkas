@@ -9,8 +9,10 @@
 
 #include "kk/agents/launcher.hpp"
 #include "kk/core/cancel.hpp"
+#include "kk/core/json_text.hpp"
 #include "kk/core/text.hpp"
-#include "kk/llm/discover.hpp"
+#include "kk/llm/clients.hpp"
+#include "kk/llm/presets.hpp"
 #include "kk/llm/provider.hpp"
 
 namespace kk::agents {
@@ -31,8 +33,6 @@ metrics::Tokens tokens_of(const llm::Usage& u) {
 
 // Journal payloads carry model output and file contents: invalid UTF-8 becomes U+FFFD
 // instead of an exception that would abort the run.
-constexpr auto kUtf8Replace = json::error_handler_t::replace;
-
 std::string clip(const std::string& s, std::size_t n) { return core::truncate_utf8(s, n) + (s.size() <= n ? "" : "..."); }
 
 }  // namespace
@@ -119,7 +119,7 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
   const std::string subagent = (!tier->claude_model().empty() || (!tier->is_mcp() && cfg_.mcp_claude_only()))
                                    ? core::subagent_name(spec.tier)
                                    : std::string();
-  req.meta_json = json{{"journal", res.journal},
+  req.meta_json = core::dump_json(json{{"journal", res.journal},
                        {"ticket", spec.ticket},
                        {"role", role_name},
                        {"block", spec.block.empty() ? "root" : spec.block},
@@ -127,9 +127,8 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
                        {"subagent", subagent},
                        // Only that client's `karkas mcp` takes the turns of a tier bound to it (ADR 0056).
                        {"client", tier->bound_client()},
-                       {"attempt", spec.attempt}}
-                      .dump(-1, ' ', false, kUtf8Replace);
-  (void)journal->step("start", json{{"role", to_string(spec.role)},
+                       {"attempt", spec.attempt}});
+  (void)journal->step("start", core::dump_json(json{{"role", to_string(spec.role)},
                                     {"block", spec.block},
                                     {"tier", spec.tier},
                                     {"system_tokens_est", core::estimate_tokens(spec.system_text)},
@@ -138,8 +137,7 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
                                     {"task", clip(spec.task_text, 4000)},
                                     // What the model saw, so a run can be read back step by step.
                                     {"system", clip(spec.system_text, 65536)},
-                                    {"context", clip(spec.context_text, 65536)}}
-                                   .dump(-1, ' ', false, kUtf8Replace));
+                                    {"context", clip(spec.context_text, 65536)}}));
 
   // Answers without a tool call in a row, each followed by a reminder: one, for an MCP client four. Before a long edit
   // Gemini says what it is about to send and leaves the list of calls empty, more than once (docs/adr/0090).
@@ -153,7 +151,7 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
   while (true) {
     if (stop_now()) {
       res.outcome = "cancelled";
-      (void)journal->step("cancelled", json{{"message", "stopped by the user"}}.dump(-1, ' ', false, kUtf8Replace));
+      (void)journal->step("cancelled", core::dump_json(json{{"message", "stopped by the user"}}));
       break;
     }
     if (res.steps >= spec.max_steps) {
@@ -169,13 +167,13 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
     ++res.steps;
     if (!resp && (resp.error().code == "cancelled" || stop_now())) {
       res.outcome = "cancelled";
-      (void)journal->step("cancelled", json{{"message", "stopped by the user"}}.dump(-1, ' ', false, kUtf8Replace));
+      (void)journal->step("cancelled", core::dump_json(json{{"message", "stopped by the user"}}));
       break;
     }
     if (!resp) {
       res.outcome = "error";
       res.error = resp.error().message;
-      (void)journal->step("error", json{{"message", res.error}}.dump(-1, ' ', false, kUtf8Replace));
+      (void)journal->step("error", core::dump_json(json{{"message", res.error}}));
       break;
     }
     t0 += resp->held;  // waiting for a quota is no work of the run (docs/adr/0085)
@@ -194,15 +192,14 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
         content.push_back({{"type", "tool_use"}, {"id", b.id}, {"name", b.name}, {"input", json::parse(b.input_json, nullptr, false)}});
       }
     }
-    (void)journal->step("response", json{{"stop_reason", resp->stop_reason},
+    (void)journal->step("response", core::dump_json(json{{"stop_reason", resp->stop_reason},
                                          {"usage",
                                           {{"input", resp->usage.input_tokens},
                                            {"output", resp->usage.output_tokens},
                                            {"reasoning", resp->usage.reasoning_tokens},
                                            {"cache_write", resp->usage.cache_write_tokens},
                                            {"cache_read", resp->usage.cache_read_tokens}}},
-                                         {"content", content}}
-                                        .dump(-1, ' ', false, kUtf8Replace));
+                                         {"content", content}}));
     auto text = resp->text();
     if (!text.empty()) res.final_text = text;
     req.messages.push_back({"assistant", resp->content});
@@ -256,12 +253,11 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
       } catch (const std::exception& e) {
         out = {std::string("tool failed: ") + e.what(), true, false};
       }
-      (void)journal->step("tool", json{{"name", u->name},
+      (void)journal->step("tool", core::dump_json(json{{"name", u->name},
                                        {"input", json::parse(u->input_json, nullptr, false)},
                                        {"is_error", out.is_error},
                                        {"terminal", out.terminal},
-                                       {"result", clip(out.content, 2000)}}
-                                      .dump(-1, ' ', false, kUtf8Replace));
+                                       {"result", clip(out.content, 2000)}}));
       if (out.terminal && !terminal) {
         terminal = true;
         res.terminal_tool = u->name;
@@ -303,7 +299,7 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
     auto j = json::parse(res.terminal_input, nullptr, false);
     if (j.is_object()) outcome = j.value("status", outcome);
   }
-  (void)journal->step("end", json{{"outcome", res.outcome}, {"terminal", res.terminal_tool}, {"reads", res.reads}}.dump(-1, ' ', false, kUtf8Replace));
+  (void)journal->step("end", core::dump_json(json{{"outcome", res.outcome}, {"terminal", res.terminal_tool}, {"reads", res.reads}}));
   auto row = journal->finish(res.tokens, res.cost, res.ms, res.steps, outcome, idx_);
   if (!row) spdlog::warn("agents: cannot finish run journal: {}", row.error().message);
   spdlog::info("agents: {} {} tier={} steps={} outcome={} in={} out={} cache_read={} usd={:.4f}", role_name,
