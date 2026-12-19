@@ -1423,3 +1423,8 @@
 - Measured on one game of 7 blocks, one run each: written in 319 s against 389, $0.90 against $1.28; a feature across six blocks 132 s against 777, $0.35 against $2.16
   (the per-block feature was measured before the correction above).
 - Cards: C-0006 and C-0007 (three functions of the ADR 0091/0092 work, the builder's invariant, `failed_tests_by_block`).
+
+## Version 0.3.3 (2026-12-19)
+
+- ADR 0090 to 0092 since 0.3.2, without a pre-release label. Not published: the READMEs and the action's example name 0.3.2, the release on GitHub.
+- Checked: 892 of 892 tests on Linux, `karkas check` 0 errors. The Linux package was installed on the user's laptop; no Windows build was made.
