@@ -1,0 +1,88 @@
+#include <doctest/doctest.h>
+
+#include "kk/project/piece.hpp"
+
+using namespace kk;
+
+TEST_CASE("piece: a C++ function with its comment, braces in text do not end it, calls and declarations are none") {
+  const std::string src =
+      "#include <string>\n"
+      "int now();\n"
+      "\n"
+      "// What time it is.\n"
+      "// Two lines.\n"
+      "std::string Index::now(int a, std::function<void()> f) const {\n"
+      "  if (a > 0) {\n"
+      "    return \"}\" + std::string(1, '}') + R\"(})\";  // }\n"
+      "  }\n"
+      "  return \"\";\n"
+      "}\n"
+      "\n"
+      "void other() {\n"
+      "  if (now(1)) { now(); }\n"
+      "}\n";
+  for (const char* name : {"now", "Index::now"}) {
+    auto p = project::pieces_of(src, "a.cpp", name);
+    REQUIRE_MESSAGE(p.size() == 1, name);
+    CHECK(p[0].from == 4);
+    CHECK(p[0].to == 11);
+    CHECK(p[0].text.starts_with("// What time it is.\n"));
+    CHECK(p[0].text.ends_with("  return \"\";\n}\n"));
+  }
+  CHECK(project::pieces_of(src, "a.cpp", "Other::now").empty());
+  CHECK(project::pieces_of(src, "a.cpp", "missing").empty());
+}
+
+TEST_CASE("piece: overloads, a constructor with an initializer list, and a class") {
+  const std::string src =
+      "struct Ring {\n"
+      "  Ring(int n) : size_(n), data_{0} {\n"
+      "    fill();\n"
+      "  }\n"
+      "  int at(int i) { return i; }\n"
+      "  int at(long i) { return 2; }\n"
+      "};\n";
+  auto at = project::pieces_of(src, "ring.hpp", "at");
+  REQUIRE(at.size() == 2);
+  CHECK(at[0].from == 5);
+  CHECK(at[1].to == 6);
+  auto ring = project::pieces_of(src, "ring.hpp", "Ring");
+  REQUIRE_FALSE(ring.empty());
+  CHECK(ring[0].from == 1);
+  CHECK(ring[0].to == 7);
+}
+
+TEST_CASE("piece: JavaScript functions, arrows and methods") {
+  const std::string src =
+      "const show = (id) => {\n  open(id);\n};\n"
+      "function hide(id) {\n  show(`}` + id);\n}\n"
+      "class Box {\n  size() {\n    return 1;\n  }\n}\n";
+  auto show = project::pieces_of(src, "a.js", "show");
+  REQUIRE(show.size() == 1);
+  CHECK(show[0].to == 3);
+  auto hide = project::pieces_of(src, "a.js", "hide");
+  REQUIRE(hide.size() == 1);
+  CHECK(hide[0].from == 4);
+  CHECK(hide[0].to == 6);
+  CHECK(project::pieces_of(src, "a.js", "Box.size").size() == 1);
+}
+
+TEST_CASE("piece: Python by its indentation, Ruby by its end") {
+  const std::string py =
+      "@cached\n"
+      "def step(a,\n"
+      "         b):\n"
+      "    x = a\n"
+      "\n"
+      "    return x\n"
+      "\n"
+      "def other():\n"
+      "    step(1, 2)\n";
+  auto p = project::pieces_of(py, "a.py", "step");
+  REQUIRE(p.size() == 1);
+  CHECK(p[0].from == 1);
+  CHECK(p[0].to == 6);
+  auto r = project::pieces_of("def step(a)\n  if a\n    b\n  end\nend\nstep(1)\n", "a.rb", "step");
+  REQUIRE(r.size() == 1);
+  CHECK(r[0].to == 5);
+}

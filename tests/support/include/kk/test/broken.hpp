@@ -6,9 +6,9 @@
 #include <string_view>
 #include <vector>
 
-#include "kk/code/drift.hpp"
-#include "kk/core/schema.hpp"
-#include "kk/core/text.hpp"
+#include "kk/analysis/drift.hpp"
+#include "kk/base/text.hpp"
+#include "kk/project/schema.hpp"
 #include "kk/test/support.hpp"
 
 namespace kk::test {
@@ -17,13 +17,13 @@ namespace kk::test {
 // broken variant (stage 5 acceptance).
 struct Broken : test::FixtureCopy {
   Broken() : FixtureCopy("wavkit") {}
-  std::vector<core::Issue> drift() {
-    auto s = core::load_schema(path());
+  std::vector<project::Issue> drift() {
+    auto s = project::load_schema(path());
     REQUIRE(s);
-    return code::check_drift(*s);
+    return analysis::check_drift(*s);
   }
-  std::vector<core::Issue> with(std::string_view code) {
-    std::vector<core::Issue> out;
+  std::vector<project::Issue> with(std::string_view code) {
+    std::vector<project::Issue> out;
     for (auto& i : drift()) {
       if (i.code == code) out.push_back(i);
     }
@@ -32,8 +32,8 @@ struct Broken : test::FixtureCopy {
   void edit(const char* rel, std::string_view from, std::string_view to) {
     auto p = path() / rel;
     auto t = test::read(p);
-    REQUIRE_MESSAGE(core::contains(t, from), rel << " does not contain " << from);
-    test::write(p, core::replace_all(t, from, to));
+    REQUIRE_MESSAGE(base::contains(t, from), rel << " does not contain " << from);
+    test::write(p, base::replace_all(t, from, to));
   }
 };
 

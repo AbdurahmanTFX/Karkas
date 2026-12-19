@@ -1,0 +1,22 @@
+@block analysis.index
+purpose derived SQLite index of cards, code, records, runs
+kind    leaf
+thread  any
+est     L
+fn      open(file, read_only) -> Result<Db>
+fn      update(opts) -> Result<UpdateStats>
+fn      snapshot() -> Snapshot
+fn      issues() -> vector<project::Issue>
+fn      runs(since_ts) -> vector<RunRow>
+fn      insert_run(run) -> VoidResult
+fn      block(id) -> BlockRow*
+fn      children_of(id) -> vector<string>
+fn      under(ancestor, id) -> bool
+use     base.os
+use     base.text
+use     project.model
+use     project.records
+use     project.schema
+use     analysis.facts
+inv     deleting index.db loses no information
+inv     an update without changes rewrites nothing

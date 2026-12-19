@@ -1,0 +1,19 @@
+@block models.client
+purpose one request to a model: Anthropic Messages, OpenAI-compatible
+kind    leaf
+thread  any
+est     L
+fn      post(req) -> Result<HttpResponse>
+fn      get(arg1) -> Result<HttpResponse>
+fn      make_transport_from_env() -> unique_ptr<IHttpTransport>
+fn      web_transport() -> unique_ptr<IHttpTransport>
+fn      anthropic(http, opts) -> unique_ptr<IProvider>
+fn      openai_compatible(http, opts) -> unique_ptr<IProvider>
+fn      supports_default_fallback(model) -> bool
+fn      turn_request_json(req, id) -> string
+fn      turn_response(answer_json, id, model) -> Result<Response>
+use     base.os
+use     base.text
+use     models.types
+inv     API keys come only from environment variables, never from files
+inv     429, 5xx, 529 are retried at most 5 times, 400 never

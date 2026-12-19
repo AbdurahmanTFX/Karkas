@@ -1,0 +1,18 @@
+@block apps.mcp
+purpose MCP server over stdio (JSON-RPC 2.0)
+kind    leaf
+thread  main
+est     L
+fn      serve(in, out) -> int
+call    analysis.index:block
+call    analysis.index:snapshot
+call    analysis.index:update
+call    analysis.views:view
+call    analysis.views:overview
+call    analysis.views:status
+use     base.templates
+use     base.text
+use     project.model
+use     project.records
+use     project.schema
+inv     stdout carries only protocol messages

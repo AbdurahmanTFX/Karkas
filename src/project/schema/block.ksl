@@ -1,0 +1,18 @@
+@block project.schema
+purpose the schema of a project: loading, rules, comparing, notes, pages
+kind    shared
+thread  any
+fn      compare_schemas(base, head) -> SchemaDelta
+fn      find(note_file, src, wiki) -> optional<string>
+fn      find_mentions(text, title) -> vector<size_t>
+fn      pieces_of(text, file, name) -> vector<Piece>
+fn      leaves_under(id) -> vector<Block*>
+fn      links() -> vector<LinkInfo>
+fn      load_schema(root) -> Result<Schema>
+fn      allowed_api_blocks(schema, block) -> vector<string>
+fn      check_schema(schema) -> vector<Issue>
+use     base.markdown
+use     base.os
+use     base.text
+use     project.model
+inv     loading a schema never writes a file

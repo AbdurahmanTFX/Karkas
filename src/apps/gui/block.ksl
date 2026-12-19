@@ -1,0 +1,64 @@
+@block apps.gui
+purpose karkas-gui window: schema, panels, chat, settings over the same blocks
+kind    leaf
+thread  main
+est     L
+call    analysis.cmake:has_own_cmake
+call    analysis.drift:code_analyzer
+call    analysis.drift:check_drift
+call    analysis.index:block
+call    analysis.index:snapshot
+call    analysis.index:update
+call    analysis.layout:graph_hash
+call    analysis.layout:layout
+call    analysis.layout:default_engine
+call    analysis.views:view
+call    edit.cards:list
+call    edit.cards:parse_diff
+call    edit.cards:check_proposal
+call    edit.import:plan_import
+call    edit.init:write_claude_agents
+call    edit.init:write_agent_guide
+call    edit.init:init_project
+call    edit.notes:has_notes
+call    edit.notes:mentions_of
+call    edit.notes:unlinked_mentions
+call    build.testing:program_candidates
+call    build.testing:run_target
+call    models.catalog:mcp_client_name
+call    models.catalog:mcp_tier_model
+call    models.catalog:provider_presets
+call    models.client:web_transport
+call    models.connect:apply_api_preset
+call    models.connect:launch_clients
+call    models.connect:resolve_launch
+call    models.hub:load_credentials
+call    models.hub:delete_credentials
+call    models.hub:poll_device_login
+call    models.queue:waiting
+call    models.queue:allow_client
+call    models.usage:short_count
+call    models.usage:active_runs
+call    models.usage:unpriced
+call    agents.engine.facade:approve
+call    agents.engine.facade:create
+call    agents.notes:summary
+call    agents.notes:approve_notes_proposal
+call    agents.notes:list
+call    agents.sketch:check_sketch
+call    agents.sketch:empty
+call    agents.sketch:load_sketch
+use     base.graph
+use     base.markdown
+use     base.os
+use     base.text
+use     project.config
+use     project.model
+use     project.records
+use     project.schema
+inv     the GUI thread never waits for disk or network
+inv     idle CPU use stays near zero
+inv     clearing a panel writes only .karkas/cleared.json: tickets, journals and logs stay
+inv     the chat runs the same karkas commands a user would type
+inv     the green triangle runs the same karkas run a user would type; closing the GUI ends the program
+inv     a notes project's texts are written only by the human's edits; nothing of a notes project is built or run

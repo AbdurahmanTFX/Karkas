@@ -1,0 +1,30 @@
+@block agents.bench
+purpose benchmark of the method against a plain agent
+kind    leaf
+thread  any
+est     M
+fn      bench_run(opts, cfg, progress) -> Result<vector<BenchResult>>
+fn      bench_report(results_dir) -> Result<string>
+call    analysis.index:update
+call    analysis.index:runs
+call    analysis.index:open
+call    edit.cards:list
+call    edit.init:init_project
+call    edit.init:write_agent_guide
+call    edit.init:write_claude_agents
+call    build.testing:test_service
+call    build.testing:doctest_include
+call    models.connect:apply_api_preset
+call    models.connect:api_from_preset
+call    models.usage:check_price
+call    agents.engine.facade:approve
+call    agents.engine.facade:create
+call    agents.engine.facade:debug
+use     base.os
+use     base.text
+use     project.config
+use     project.model
+use     project.records
+use     build.tools
+use     agents.types
+inv     every method is judged by the same hidden tests

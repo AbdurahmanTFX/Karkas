@@ -4,7 +4,7 @@
 
 #include <string>
 
-#include "kk/core/schema.hpp"
+#include "kk/project/schema.hpp"
 #include "kk/test/support.hpp"
 
 namespace kk::test {
@@ -30,10 +30,10 @@ struct Legacy : test::FixtureCopy {
                       "fn clampf(float, float, float) -> float\n");
   }
   void card(const std::string& id, const std::string& body) {
-    test::write(path() / "blocks" / core::id_to_rel_path(id) / "block.ksl", "@block " + id + "\n" + body);
+    test::write(path() / "blocks" / project::id_to_rel_path(id) / "block.ksl", "@block " + id + "\n" + body);
   }
-  core::Schema schema() {
-    auto s = core::load_schema(path());
+  project::Schema schema() {
+    auto s = project::load_schema(path());
     REQUIRE_MESSAGE(s, (s ? "" : s.error().str()));
     return *s;
   }

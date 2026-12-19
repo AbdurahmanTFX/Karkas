@@ -1,0 +1,44 @@
+@block agents.engine.desk
+purpose what every step shares: project, index, agent runs, journal, context
+kind    leaf
+thread  any
+est     L
+fn      context_for(desk, role, block, task) -> string
+fn      open(root, cfg, opts) -> Result<unique_ptr<Desk>>
+fn      say(m) -> void
+fn      reindex() -> void
+fn      schema() -> Result<project::Schema>
+fn      prompt(name, vars) -> string
+fn      run(spec, host) -> AgentResult
+fn      tier_for(role, fallback) -> string
+fn      sget(j, k) -> string
+call    analysis.drift:code_analyzer
+call    analysis.index:update
+call    analysis.index:open
+call    analysis.views:view
+call    analysis.views:overview
+call    analysis.views:status
+call    edit.cards:list
+call    build.testing:test_service
+call    models.catalog:mcp_client_name
+call    models.client:make_transport_from_env
+call    models.connect:launch_clients
+call    models.connect:resolve_launch
+call    models.connect:repair_mcp_entries
+call    models.factory:make_provider
+call    models.queue:mcp_bridge
+call    models.sessions:start
+call    agents.loop:run
+call    agents.tools:neighbor_blocks
+call    agents.tools:own_files
+use     base.os
+use     base.templates
+use     base.text
+use     project.config
+use     project.model
+use     project.records
+use     project.schema
+use     analysis.facts
+use     models.types
+use     agents.types
+inv     a stopped agent is never retried or escalated; its ticket stays open

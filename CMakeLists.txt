@@ -63,30 +63,19 @@ include(Warnings)
 include(Sanitizers)
 include(Dependencies)
 include(ThirdPartyTargets)
-include(KarkasHelpers)
+include(KarkasBlocks)
 
 if(KARKAS_TESTS)
   enable_testing()
 endif()
 
-# Embedded templates (prompts and target-project templates) ----------------
-add_subdirectory(templates)
-
+# The program: one library per block of src/, linked by the cards (docs/adr/0093).
 if(KARKAS_TESTS)
   add_subdirectory(tests/support)
 endif()
-
-# Libraries bottom-up (6.1): core → index → code/runner/llm/metrics → agents/mcp/layout.
-foreach(lib core index code runner llm metrics hsgm agents mcp layout)
-  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libs/${lib}/CMakeLists.txt")
-    add_subdirectory(libs/${lib})
-  endif()
-endforeach()
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/cli/CMakeLists.txt")
-  add_subdirectory(apps/cli)
-endif()
-if(KARKAS_GUI AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/gui/CMakeLists.txt")
-  add_subdirectory(apps/gui)
+add_subdirectory(src)
+if(KARKAS_TESTS)
+  add_subdirectory(tests/integration)
 endif()
 
 include(Packaging)

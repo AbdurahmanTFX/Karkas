@@ -1,0 +1,83 @@
+#pragma once
+// The tools of a worker and a tester: the files of one block, its build and its tests.
+#include <filesystem>
+#include <functional>
+#include <nlohmann/json_fwd.hpp>
+#include <optional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "kk/agents/sandbox.hpp"
+#include "kk/agents/types.hpp"
+#include "kk/base/error.hpp"
+#include "kk/build/testing.hpp"
+
+namespace kk::agents {
+
+// Worker and tester inside the sandbox of one leaf (or group, for integration tests).
+class LeafToolHost final : public IToolHost {
+ public:
+  LeafToolHost(Sandbox sandbox, Role role, build::ITestService& tests, std::vector<std::string> test_labels);
+  [[nodiscard]] std::vector<Tool> tools() const override;
+  ToolOutcome call(const ToolCall& c) override;
+  [[nodiscard]] std::vector<std::string> reads() const override { return reads_; }
+  [[nodiscard]] const std::set<std::string>& written() const { return written_; }
+  [[nodiscard]] const std::string& last_test_text() const { return last_test_; }
+  [[nodiscard]] bool api_written() const { return api_written_; }
+  // Auto (ADR 0026): a worker's card diff is approved at once and the worker goes on in the same run
+  // with the new card; an error (no Auto, the limit of the run) ends the run with the report as before.
+  using ApproveNow = std::function<Result<std::string>(const std::string& reason, const std::string& diff)>;
+  void set_approve_now(ApproveNow fn) { approve_now_ = std::move(fn); }
+  [[nodiscard]] bool approved_in_run() const { return approved_in_run_; }
+  // Pinned tools (docs/adr/0068): project commands the people responsible for the block let its agents run
+  // (relative paths); run_tool appears only with at least one. `root` is where they run.
+  void set_pinned_tools(std::filesystem::path root, std::vector<std::string> tools) {
+    tool_root_ = std::move(root);
+    pinned_tools_ = std::move(tools);
+  }
+  // Feature tickets skip a reflexive build()/test() before the worker's first write (bugs.txt 4).
+  void set_prewrite_green(bool v) { prewrite_green_ = v; }
+  // The agent that puts a program together (docs/adr/0092): a report without a test that runs its real blocks together is
+  // refused once.
+  void want_whole_test() { whole_test_ = true; }
+
+ private:
+  // One method per tool; `in` is the parsed input of the call.
+  ToolOutcome run_tool(const nlohmann::json& in) const;
+  ToolOutcome read_file(const nlohmann::json& in);
+  ToolOutcome list_dir(const nlohmann::json& in) const;
+  ToolOutcome grep(const nlohmann::json& in);
+  ToolOutcome write_file(const nlohmann::json& in, bool edit);
+  ToolOutcome build_or_test(bool only_build);
+  ToolOutcome check_whole(bool only_build);
+  ToolOutcome report(const nlohmann::json& in);
+  // Why the write of `content` would break the api/ of the block, "" when it may be written.
+  [[nodiscard]] std::string contract_broken(const std::filesystem::path& file, const std::string& content) const;
+  // Why the report cannot be taken for its `left` entries, "" when they are fine.
+  [[nodiscard]] std::string left_problem(const nlohmann::json& in) const;
+  // needs_contract_change: what the proposal comes to in this run; nullopt: the report ends the run as it is.
+  std::optional<ToolOutcome> take_proposal(const nlohmann::json& in);
+
+  ApproveNow approve_now_;
+  bool approved_in_run_ = false;
+  std::filesystem::path tool_root_;
+  std::vector<std::string> pinned_tools_;
+  bool prewrite_green_ = false;
+  Sandbox sb_;
+  Role role_;
+  build::ITestService& tests_;
+  std::vector<std::string> labels_;
+  std::vector<std::string> reads_;
+  std::set<std::string> written_;
+  std::string last_test_;
+  bool api_written_ = false;
+  // Outside C/C++: the names this block reads and their maker does not give (D12, docs/adr/0091), told once at the report.
+  [[nodiscard]] std::vector<std::string> unmet_names() const;
+  std::optional<std::vector<std::string>> unmet_before_;  // before the first write
+  bool names_told_ = false;
+  bool whole_test_ = false;
+};
+
+}  // namespace kk::agents

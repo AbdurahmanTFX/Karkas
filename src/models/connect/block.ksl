@@ -1,0 +1,24 @@
+@block models.connect
+purpose finds the AIs of this machine, connects them, checks them
+kind    leaf
+thread  any
+est     L
+fn      apply_api_preset(project_root, api, strong_model, medium_model, cheap_model) -> Result<string>
+fn      api_from_preset(preset_id) -> optional<DiscoveredApi>
+fn      connect_mcp_client(project_root, client_id, env, switch_mode) -> Result<McpConnectResult>
+fn      repair_mcp_entries(project_root, env) -> vector<McpRepair>
+fn      best_api() -> DiscoveredApi*
+fn      check_ai_health(cfg, opts) -> AiHealth
+fn      resolve_launch(cfg, opts) -> string
+fn      launch_clients(cfg, opts) -> vector<string>
+fn      launch_client_for(turn_client, ready) -> string
+call    models.catalog:mcp_client_name
+call    models.catalog:find_provider_preset
+call    models.catalog:mcp_client_kinds
+call    models.client:get
+call    models.hub:load_credentials
+use     base.os
+use     base.text
+use     project.config
+use     project.model
+inv     a settings file of another program keeps everything Karkas does not own

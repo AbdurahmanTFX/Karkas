@@ -6,56 +6,47 @@
 #include <utility>
 #include <vector>
 
-#include "kk/core/config.hpp"
-#include "kk/core/error.hpp"
-#include "kk/llm/http.hpp"
-#include "kk/llm/provider.hpp"
+#include "kk/base/error.hpp"
+#include "kk/models/http.hpp"
+#include "kk/models/provider.hpp"
 
 namespace kk::test {
 
 struct Sleeps {
   std::vector<long long> ms;
-  llm::RetryPolicy policy() {
-    llm::RetryPolicy p;
+  models::RetryPolicy policy() {
+    models::RetryPolicy p;
     p.jitter = false;
     p.sleep = [this](std::chrono::milliseconds d) { ms.push_back(d.count()); };
     return p;
   }
 };
 
-inline llm::AnthropicOptions opts(Sleeps& s) {
-  llm::AnthropicOptions o;
+inline models::AnthropicOptions opts(Sleeps& s) {
+  models::AnthropicOptions o;
   o.api_key = "sk-test-secret";
   o.retry = s.policy();
   return o;
 }
 
 // Captures requests and answers with scripted responses.
-struct Capture final : llm::IHttpTransport {
-  std::vector<llm::HttpRequest> seen;
-  std::vector<llm::HttpResponse> answers;
-  kk::Result<llm::HttpResponse> post(const llm::HttpRequest& r) override {
+struct Capture final : models::IHttpTransport {
+  std::vector<models::HttpRequest> seen;
+  std::vector<models::HttpResponse> answers;
+  kk::Result<models::HttpResponse> post(const models::HttpRequest& r) override {
     seen.push_back(r);
-    if (answers.empty()) return llm::HttpResponse{200, {}, R"({"type":"message","content":[],"stop_reason":"end_turn","usage":{}})"};
+    if (answers.empty()) return models::HttpResponse{200, {}, R"({"type":"message","content":[],"stop_reason":"end_turn","usage":{}})"};
     auto a = answers.front();
     answers.erase(answers.begin());
     return a;
   }
 };
 
-inline core::ModelTier tier(std::string provider, std::string model, std::string base) {
-  core::ModelTier t;
-  t.provider = std::move(provider);
-  t.model = std::move(model);
-  t.base_url = std::move(base);
-  return t;
-}
-
-struct FakeGetTransport final : llm::IHttpTransport {
-  std::map<std::string, llm::HttpResponse> responses;
+struct FakeGetTransport final : models::IHttpTransport {
+  std::map<std::string, models::HttpResponse> responses;
   std::vector<std::string> requested_urls;
-  kk::Result<llm::HttpResponse> post(const llm::HttpRequest&) override { return kk::fail("http", "unexpected POST"); }
-  kk::Result<llm::HttpResponse> get(const llm::HttpRequest& req) override {
+  kk::Result<models::HttpResponse> post(const models::HttpRequest&) override { return kk::fail("http", "unexpected POST"); }
+  kk::Result<models::HttpResponse> get(const models::HttpRequest& req) override {
     requested_urls.push_back(req.url);
     auto it = responses.find(req.url);
     if (it == responses.end()) return kk::fail("http", "connection refused");

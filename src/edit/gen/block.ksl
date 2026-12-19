@@ -1,0 +1,23 @@
+@block edit.gen
+purpose generated files: skeletons, mocks, probe, CMakeLists
+kind    leaf
+thread  any
+est     M
+fn      write_cmake(schema) -> Result<GenResult>
+fn      write_mocks(schema, block) -> Result<GenResult>
+fn      write_probe(schema) -> Result<GenResult>
+fn      write_skel(schema, block) -> Result<GenResult>
+fn      write_ci(root, version, force) -> Result<string>
+call    analysis.cmake:cmake_hashes
+call    analysis.cmake:gen_cmake
+call    analysis.cmake:cmake_target
+call    analysis.drift:code_analyzer
+call    analysis.drift:analyze
+use     base.os
+use     base.templates
+use     base.text
+use     project.model
+use     project.schema
+use     analysis.facts
+inv     generated files are deterministic
+inv     a file edited by hand is not overwritten

@@ -1,0 +1,21 @@
+@block models.queue
+purpose turns of agents that a connected MCP client answers
+kind    leaf
+thread  any
+est     M
+fn      mcp_bridge(queue_dir, wait_s) -> unique_ptr<IProvider>
+fn      waiting() -> vector<McpTurn>
+fn      request(id) -> Result<string>
+fn      take(id) -> void
+fn      fail(id, why) -> void
+fn      pause_until(ts, client) -> void
+fn      allow_client() -> void
+fn      client_allowed_at() -> int64_t
+fn      answer(id, answer_json) -> VoidResult
+call    models.catalog:mcp_client_name
+call    models.client:turn_request_json
+call    models.client:turn_response
+use     base.os
+use     base.text
+use     models.types
+inv     a turn waits in files: agent and client may be different processes

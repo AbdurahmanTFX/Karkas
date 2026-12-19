@@ -1,0 +1,13 @@
+@block build.tools
+purpose cmake, ninja, ctest, doctest: run them, read what they say
+kind    shared
+thread  any
+fn      compress_build_log(log, root, max_lines) -> string
+fn      build_errors(log, root, max) -> vector<string>
+fn      build(opts) -> Result<BuildResult>
+fn      build_command(command, cwd, timeout, on_output) -> Result<BuildResult>
+fn      test(opts) -> Result<TestSummary>
+fn      parse_ctest_output(out, root) -> vector<BlockTests>
+use     base.os
+use     base.text
+inv     no build waits longer than its timeout

@@ -1,0 +1,15 @@
+@block base.os
+purpose paths, files, child processes, platform differences, cancelling
+kind    shared
+thread  any
+fn      cancel_requested() -> bool
+fn      normalize(p) -> fs::path
+fn      is_within(root, p) -> bool
+fn      read_file(p) -> Result<string>
+fn      write_file(p, content) -> VoidResult
+fn      find_installed(name) -> string
+fn      spawn_detached(argv) -> bool
+fn      run(opts) -> Result<RunResult>
+use     base.text
+inv     API keys and other secrets never reach child processes
+inv     a process past its timeout is killed

@@ -1,0 +1,63 @@
+@change C-0009
+from    mcp
+reason  one responsibility in each purpose, a guarantee in every leaf (W04, W06)
+status  approved
+--- diff
+~ @block agents
+- purpose the agents: their turns, tools, steps and the work on a ticket
++ purpose the agents: their turns, tools, steps, the work on a ticket
+~ @block agents.bench
++ inv every method is judged by the same hidden tests
+~ @block agents.brief
+- purpose the order to a subagent and the check of its work
++ purpose the order to a subagent, the check of its work
+~ @block agents.engine.design
+- purpose from the idea to cards and api: architect, adapt
++ purpose from the idea to cards with their api: architect, adapt
+~ @block agents.engine.facade
++ inv an application needs no other block of the engine
+~ @block agents.routing
++ inv a level pinned by the human wins over the routing
+~ @block agents.tools
+- purpose the tools of each role and what each may read or write
++ purpose the tools of each role, limited to what it may read or write
+~ @block agents.types
+- purpose roles, tools, runs: the contract between agents and the program
++ purpose roles, tools, runs: what the agents share with the program
+~ @block analysis
+- purpose what the code and the cards say, and where they disagree
++ purpose what the code says, what the cards say, where they disagree
+~ @block analysis.index
+- purpose derived SQLite index of cards, code, records and runs
++ purpose derived SQLite index of cards, code, records, runs
+~ @block base.markdown
+- purpose Markdown as blocks and spans, with the links it has
++ purpose Markdown as blocks, spans, links
+~ @block base.templates
+- purpose prompts and target-project files embedded into the program, files made of them
++ purpose texts embedded into the program: prompts, files for a target project
+~ @block build
+- purpose building and testing the target project, reading its failures
++ purpose the target project built, tested, run; its failures read
+~ @block build.testing
+- purpose builds and tests a project in any language, runs its program
++ purpose builds, tests, runs a project in any language
+~ @block build.tools
+- purpose cmake, ninja, ctest and doctest: run and read
++ purpose cmake, ninja, ctest, doctest: run them, read what they say
+~ @block build.triage
+- purpose a failed build or test: which blocks and files it points at
++ purpose a failed build or test: the blocks it points at
+~ @block edit.notes
++ inv the links of notes live in their texts, never in the cards
+~ @block models
+- purpose the AIs: APIs, command-line clients, their cost and connection
++ purpose the AIs: APIs, command-line clients, their cost, their connection
+~ @block models.catalog
++ inv looking at this machine changes nothing on it
+~ @block models.factory
+- purpose the client of a level by its settings; record and replay
++ purpose the client of a level by its settings; recording, replay
+~ @block project.model
+- purpose KSL text to blocks, ports, links and back; project languages
++ purpose KSL: text to blocks, ports, links, the same way back; project languages

@@ -222,7 +222,7 @@ cmake --workflow --preset package-windows            # Windows packages, cross-c
 
 Arch Linux: `sudo pacman -S cmake ninja gcc sqlite curl glfw` (and `mingw-w64-gcc wine` for the Windows
 build). The Windows build can be tested on Linux: `cmake --preset windows && cmake --build --preset windows`,
-then `wine build/windows/libs/core/kk_core_tests.exe`.
+then `wine build/windows/src/project/schema/kk_project_schema_tests.exe`.
 
 On Windows itself: Git for Windows and [MSYS2](https://www.msys2.org) with
 `pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,python}`. Then in a command prompt:
@@ -239,18 +239,15 @@ MSVC is not supported. See [ADR 0074](docs/adr/0074-building-on-windows.md).
 ## Repository
 
 ```text
-apps/cli        karkas — the command line
-apps/gui        karkas-gui — the window
-libs/core       KSL, the model, config, tickets, the platform layer
-libs/index      SQLite index, queries, file watcher
-libs/code       tree-sitter analysis, generation, import, drift
-libs/runner     processes, builds, tests
-libs/llm        model APIs, the MCP bridge
-libs/agents     roles, the engine, routing, tickets, the notes assistant
-libs/mcp        the MCP server
-libs/layout     layered layout and line routing
-libs/metrics    run journals, token costs, what a chat costs
-libs/hsgm       experimental measurements of a project's graph
+src/base        text, errors, files, processes, graphs, Markdown, embedded texts
+src/project     a project as data: KSL, the schema, karkas.toml, tickets and the other records
+src/analysis    what the code and the cards say: tree-sitter facts, SQLite index, views, drift, layout
+src/edit        changes made without a model: cards, api headers, generation, import, notes, team
+src/build       the target project built and tested, its failures read
+src/models      the AIs: APIs, command-line clients, cost, connection, Karkas Hub
+src/agents      roles, tools, the engine from an idea to a closed ticket
+src/apps        karkas (the command line), the MCP server, karkas-gui (the window)
+tests/          integration tests by group, test helpers, fixtures, golden files
 templates/      prompts and target-project templates (embedded into the binary)
 packaging/      icon, .desktop entry, install scripts, Windows resources
 docs/           SPEC.txt (the specification, in Russian), adr/ (decision records), progress.md

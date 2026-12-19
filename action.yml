@@ -70,7 +70,7 @@ runs:
           CXX=g++-14 cmake -S "$GITHUB_ACTION_PATH" -B "$dir/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DKARKAS_GUI=OFF -DKARKAS_TESTS=OFF -DKARKAS_CCACHE=OFF -DKARKAS_MOLD=OFF -DKARKAS_GRAPHVIZ=OFF
           cmake --build "$dir/build" --target karkas
-          bin="$dir/build/apps/cli"
+          bin="$dir/build/src/apps/cli"
         else
           repo="${ACTION_REPO:-AbdurahmanTFX/Karkas}"
           tag=()

@@ -1,0 +1,27 @@
+@block models.sessions
+purpose headless sessions of command-line clients: start, watch, read
+kind    leaf
+thread  any
+est     L
+fn      client_cost(cfg, model, tokens) -> optional<double>
+fn      start() -> void
+fn      settle(timeout_s) -> bool
+fn      next(run, wait_s, list, after, seen) -> string
+fn      act(turn, text, calls_json, wait_s) -> Result<string>
+fn      set_client(id) -> void
+call    models.catalog:mcp_client_name
+call    models.catalog:client_model
+call    models.catalog:list_price
+call    models.connect:launch_clients
+call    models.connect:launch_client_for
+call    models.queue:waiting
+call    models.queue:request
+call    models.queue:take
+call    models.usage:cost_usd
+use     base.os
+use     base.text
+use     project.config
+use     project.model
+use     project.records
+use     models.types
+inv     only sessions Karkas started are ever stopped

@@ -6,20 +6,19 @@
 #include <memory>
 #include <utility>
 
-#include "kk/index/index.hpp"
-#include "kk/test/support.hpp"
+#include "kk/analysis/index.hpp"
 
 namespace kk::test {
 
 namespace fs = std::filesystem;
 
-inline std::unique_ptr<index::Index> open_index(const fs::path& root) {
-  auto idx = index::Index::open(root);
+inline std::unique_ptr<analysis::Index> open_index(const fs::path& root) {
+  auto idx = analysis::Index::open(root);
   REQUIRE_MESSAGE(idx, (idx ? "" : idx.error().str()));
   return std::move(*idx);
 }
 
-inline index::UpdateStats update(index::Index& idx, bool full = false) {
+inline analysis::UpdateStats update(analysis::Index& idx, bool full = false) {
   auto r = idx.update({full, nullptr});
   REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
   return *r;

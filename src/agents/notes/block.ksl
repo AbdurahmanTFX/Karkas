@@ -1,0 +1,24 @@
+@block agents.notes
+purpose the assistant of a notes project
+kind    leaf
+thread  any
+est     M
+fn      list() -> Result<vector<NotesProposal>>
+fn      get(id) -> Result<NotesProposal>
+fn      create(p) -> Result<NotesProposal>
+fn      approve_notes_proposal(root, id) -> Result<string>
+fn      reject_notes_proposal(root, id) -> Result<string>
+fn      notes_proposal_preview(root, p) -> string
+fn      edits() -> vector<NoteEdit>
+fn      answer() -> string
+fn      summary() -> string
+call    edit.notes:unlinked_mentions
+call    edit.notes:mentions_of
+use     base.markdown
+use     base.os
+use     base.text
+use     project.model
+use     project.records
+use     project.schema
+use     agents.types
+inv     the assistant proposes, only the human writes

@@ -1,0 +1,29 @@
+@block build.testing
+purpose builds, tests, runs a project in any language
+kind    leaf
+thread  any
+est     L
+fn      ok() -> bool
+fn      run_target(schema, cfg, args) -> RunTarget
+fn      program_candidates(root, cfg, max) -> vector<string>
+fn      adopt_sole_program(schema, cfg) -> Result<string>
+fn      build_and_test(blocks, build_only) -> Result<TestRun>
+fn      check_project() -> Result<TestRun>
+fn      compile_check(files) -> Result<TestRun>
+fn      doctest_include(project_root) -> string
+fn      test_service(root, cfg) -> unique_ptr<ITestService>
+call    analysis.cmake:has_own_cmake
+call    analysis.cmake:block_of_output
+call    analysis.cmake:cmake_targets_of
+call    edit.gen:write_cmake
+call    edit.init:settle_auto_lang
+use     base.os
+use     base.templates
+use     base.text
+use     project.config
+use     project.model
+use     project.records
+use     project.schema
+use     analysis.facts
+use     build.tools
+inv     a test result names the block it belongs to or says that it knows none

@@ -1,0 +1,20 @@
+@block analysis.layout
+purpose graph layout with Graphviz or a built-in Sugiyama engine
+kind    leaf
+thread  any
+est     M
+fn      layout(g) -> Result<Layout>
+fn      name() -> string
+fn      route_around(blocks, frames, wires, opt) -> vector<vector<Point>>
+fn      default_engine() -> unique_ptr<ILayoutEngine>
+fn      graph_hash(g) -> string
+fn      level_graph(snap, scope, show_use, measure) -> Graph
+fn      layout_nested(snap, scope, expand, show_use, measure, engine) -> vector<Box>
+fn      manual(view) -> map<string,Pos>
+fn      get(view, g, engine) -> Layout
+call    analysis.index:block
+call    analysis.index:snapshot
+call    analysis.index:under
+use     base.os
+use     base.text
+inv     the same graph always gets the same positions

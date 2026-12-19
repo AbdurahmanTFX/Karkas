@@ -300,7 +300,7 @@ cmake --workflow --preset package-windows            # пакеты Windows, к�
 Arch Linux: `sudo pacman -S cmake ninja gcc sqlite curl glfw` (и `mingw-w64-gcc wine` для сборки под Windows).
 Для Graphviz-раскладки — `sudo pacman -S graphviz` и пересборка (иначе встроенный алгоритм Сугиямы). Сборку
 для Windows можно проверить на Linux: `cmake --preset windows && cmake --build --preset windows`, затем
-`wine build/windows/libs/core/kk_core_tests.exe`.
+`wine build/windows/src/project/schema/kk_project_schema_tests.exe`.
 
 На самой Windows нужны Git for Windows и [MSYS2](https://www.msys2.org) с пакетами
 `pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,python}`. Затем в командной строке:
@@ -317,18 +317,15 @@ MSVC не поддерживается. Подробнее — [ADR 0074](docs/a
 ## Устройство репозитория
 
 ```text
-apps/cli        karkas — командная строка
-apps/gui        karkas-gui — окно
-libs/core       KSL, модель, конфигурация, тикеты, платформенный слой
-libs/index      индекс на SQLite, запросы, наблюдение за файлами
-libs/code       анализ tree-sitter, генерация, импорт, дрейф
-libs/runner     процессы, сборка, тесты
-libs/llm        API моделей, мост MCP
-libs/agents     роли, движок, маршрутизация, тикеты, ассистент заметок
-libs/mcp        MCP-сервер
-libs/layout     послойная раскладка и трассировка линий
-libs/metrics    журналы запусков, затраты токенов, сколько стоит чат
-libs/hsgm       экспериментальные измерения графа проекта
+src/base        текст, ошибки, файлы, процессы, графы, Markdown, встроенные тексты
+src/project     проект как данные: KSL, схема, karkas.toml, тикеты и другие записи
+src/analysis    что говорят код и карточки: факты tree-sitter, индекс SQLite, виды, дрейф, раскладка
+src/edit        изменения без модели: карточки, заголовки api, генерация, импорт, заметки, команда
+src/build       сборка и тесты целевого проекта, разбор сбоев
+src/models      ИИ: API, клиенты командной строки, стоимость, подключение, Karkas Hub
+src/agents      роли, инструменты, движок от идеи до закрытого тикета
+src/apps        karkas (командная строка), MCP-сервер, karkas-gui (окно)
+tests/          интеграционные тесты по группам, помощники тестов, фикстуры, эталоны
 templates/      промпты и шаблоны целевых проектов (встраиваются в программу)
 packaging/      иконка, .desktop, скрипты установки, ресурсы Windows
 docs/           SPEC.txt (спецификация), adr/ (записи решений), progress.md (состояние по этапам)

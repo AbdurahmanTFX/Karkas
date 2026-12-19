@@ -4,7 +4,8 @@ lang    cpp
 build   cmake-ninja
 std     c++23
 test    doctest
-dirs    blocks=. api=include impl=src
+dirs    blocks=src api=include impl=src
 rule    module dependencies go only top-down, no cycles
+rule    layers from the bottom: base, project, analysis, edit, build, models, agents, apps - a block uses its own layer and those below it
 rule    no exceptions across module boundaries, use std::expected
 rule    deterministic algorithms wherever possible, models only for judgement

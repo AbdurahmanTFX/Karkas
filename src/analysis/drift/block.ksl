@@ -1,0 +1,19 @@
+@block analysis.drift
+purpose the drift rules: what the code says against the cards
+kind    leaf
+thread  any
+est     L
+fn      analyze(file, content) -> FileFacts
+fn      code_analyzer() -> unique_ptr<ICodeAnalyzer>
+fn      check_drift(schema) -> vector<project::Issue>
+fn      handed_key_issues(schema, files, only) -> vector<project::Issue>
+call    analysis.cmake:cmake_hashes
+call    analysis.cmake:gen_cmake
+use     base.os
+use     base.text
+use     project.model
+use     project.records
+use     project.schema
+use     analysis.facts
+inv     a leaf without a link cannot include another leaf api
+inv     drift checks read the project, they never write it

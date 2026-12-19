@@ -1,0 +1,19 @@
+@block edit.notes
+purpose notes projects: topics, texts, links between them
+kind    leaf
+thread  any
+est     M
+fn      has_notes(dir) -> bool
+fn      import_notes(root) -> Result<NotesImport>
+fn      add_note_link(s, src, dst) -> VoidResult
+fn      remove_note_link(s, src, dst) -> Result<int>
+fn      retitle_note(s, id, title) -> Result<vector<string>>
+fn      unlinked_mentions(s, src) -> vector<Mention>
+fn      mentions_of(s, id) -> vector<Mention>
+fn      link_mention(s, src, dst) -> Result<bool>
+use     base.markdown
+use     base.os
+use     base.text
+use     project.model
+use     project.schema
+inv     the links of notes live in their texts, never in the cards

@@ -6,9 +6,9 @@
 #include <string_view>
 #include <vector>
 
-#include "kk/code/drift.hpp"
-#include "kk/core/schema.hpp"
-#include "kk/core/text.hpp"
+#include "kk/analysis/drift.hpp"
+#include "kk/base/text.hpp"
+#include "kk/project/schema.hpp"
 #include "kk/test/support.hpp"
 
 namespace kk::test {
@@ -26,17 +26,17 @@ struct Web {
     card("shared.types", "kind shared\nthread any\nout list Texts\n");
   }
   void card(const std::string& id, const std::string& lines) {
-    test::write(d / ("blocks/" + core::replace_all(id, ".", "/") + "/block.ksl"), "@block " + id + "\npurpose does " + id + "\n" + lines);
+    test::write(d / ("blocks/" + base::replace_all(id, ".", "/") + "/block.ksl"), "@block " + id + "\npurpose does " + id + "\n" + lines);
   }
-  core::Schema schema() {
-    auto s = core::load_schema(d.path());
+  project::Schema schema() {
+    auto s = project::load_schema(d.path());
     REQUIRE(s);
     return *s;
   }
   [[nodiscard]] std::string file(const std::string& p) const { return test::read(d / p); }
-  std::vector<core::Issue> issues(std::string_view code) {
-    std::vector<core::Issue> out;
-    for (auto& i : code::check_drift(schema())) {
+  std::vector<project::Issue> issues(std::string_view code) {
+    std::vector<project::Issue> out;
+    for (auto& i : analysis::check_drift(schema())) {
       if (code.empty() || i.code == code) out.push_back(i);
     }
     return out;

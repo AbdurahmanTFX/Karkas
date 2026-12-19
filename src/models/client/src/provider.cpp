@@ -1,0 +1,66 @@
+#include "kk/models/provider.hpp"
+
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <fmt/format.h>
+#include <functional>
+#include <random>
+#include <spdlog/spdlog.h>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "kk/base/cancel.hpp"
+#include "kk/base/error.hpp"
+#include "kk/models/http.hpp"
+
+namespace kk::models {
+
+Result<HttpResponse> with_retries(const RetryPolicy& policy, const std::function<Result<HttpResponse>()>& call,
+                                      int* attempts) {
+  static thread_local std::mt19937 rng{std::random_device{}()};
+  Result<HttpResponse> r = kk::fail("http", "no attempt made");
+  for (int attempt = 1; attempt <= policy.max_attempts; ++attempt) {
+    if (attempts != nullptr) *attempts = attempt;
+    r = call();
+    bool retryable = (!r && r.error().code == "http") || (r && (r->status == 429 || (r->status >= 500 && r->status <= 599)));
+    if (!retryable || attempt == policy.max_attempts || base::cancelled()) return r;
+    std::chrono::milliseconds delay = policy.base_delay * (1LL << (attempt - 1));
+    delay = std::min(delay, policy.max_delay);
+    if (r) {
+      auto it = r->headers.find("retry-after");
+      if (it != r->headers.end()) {
+        double secs = 0;
+        auto [p, ec] = std::from_chars(it->second.data(), it->second.data() + it->second.size(), secs);
+        if (ec == std::errc()) {
+          delay = std::min(std::chrono::milliseconds(static_cast<long long>(secs * 1000.0)), policy.max_retry_after);
+        }
+      }
+    }
+    if (policy.jitter) delay += std::chrono::milliseconds(std::uniform_int_distribution<int>(0, 250)(rng));
+    spdlog::warn("llm: {} (attempt {}/{}), retrying in {} ms", r ? fmt::format("HTTP {}", r->status) : r.error().message,
+                 attempt, policy.max_attempts, delay.count());
+    if (policy.sleep) {
+      policy.sleep(delay);
+    } else {
+      // In slices: a stopped agent does not sit out a long back-off (ADR 0019).
+      auto until = std::chrono::steady_clock::now() + delay;
+      while (std::chrono::steady_clock::now() < until && !base::cancelled()) {
+        std::this_thread::sleep_for(std::min<std::chrono::steady_clock::duration>(std::chrono::milliseconds(100),
+                                                                                 until - std::chrono::steady_clock::now()));
+      }
+    }
+    if (base::cancelled()) return kk::fail("cancelled", "stopped by the user");
+  }
+  return r;
+}
+
+bool supports_default_fallback(std::string_view model) {
+  return model.starts_with("claude-opus-5") || model.starts_with("claude-sonnet-5-5") ||
+         model.starts_with("claude-fable-5");
+}
+
+}  // namespace kk::models

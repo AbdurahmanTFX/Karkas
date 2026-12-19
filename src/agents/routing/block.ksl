@@ -1,0 +1,17 @@
+@block agents.routing
+purpose a task: which blocks it means, how hard it is, which model
+kind    leaf
+thread  any
+est     M
+fn      next_tier(tier) -> string
+fn      route_block(schema, snap, runs, block, difficulty, cfg) -> Route
+fn      model_for(cfg, schema, snap, runs, block, role) -> Result<ModelChoice>
+fn      model_choice_text(c) -> string
+fn      model_choice_line(c) -> string
+call    analysis.index:block
+call    analysis.index:snapshot
+use     base.text
+use     project.config
+use     project.model
+use     project.schema
+inv     a level pinned by the human wins over the routing

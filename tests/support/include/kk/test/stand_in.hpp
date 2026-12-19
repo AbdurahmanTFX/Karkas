@@ -2,7 +2,6 @@
 #include <filesystem>
 #include <string>
 
-#include "kk/core/text.hpp"
 #include "kk/test/support.hpp"
 
 namespace kk::test {
@@ -13,7 +12,7 @@ inline std::filesystem::path stand_in(const std::filesystem::path& stem, const s
   (void)sh;
   auto p = stem;
   p += ".cmd";
-  test::write(p, core::replace_all("@echo off\n" + cmd, "\n", "\r\n"));
+  test::write(p, base::replace_all("@echo off\n" + cmd, "\n", "\r\n"));
 #else
   (void)cmd;
   auto p = stem;

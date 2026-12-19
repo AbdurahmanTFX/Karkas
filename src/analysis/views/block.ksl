@@ -1,0 +1,26 @@
+@block analysis.views
+purpose text views of the index: overview, block, search, impact, now
+kind    leaf
+thread  any
+est     L
+fn      overview(o) -> string
+fn      view(block, level, o) -> Result<string>
+fn      neighbors(block, kind, dir) -> Result<string>
+fn      dependents(block) -> Result<string>
+fn      path(from, to) -> Result<string>
+fn      locate(text, limit) -> string
+fn      history(block, n) -> Result<string>
+fn      status(block) -> Result<string>
+fn      probes(target) -> string
+call    analysis.index:block
+call    analysis.index:snapshot
+call    analysis.index:under
+use     base.graph
+use     base.os
+use     base.text
+use     project.model
+use     project.records
+use     project.schema
+use     analysis.facts
+inv     removal_impact changes no card, code file or table
+inv     now() is at most 3000 bytes and made without a model

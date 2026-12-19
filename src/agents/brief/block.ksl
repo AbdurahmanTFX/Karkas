@@ -1,0 +1,19 @@
+@block agents.brief
+purpose the order to a subagent, the check of its work
+kind    leaf
+thread  any
+est     M
+fn      make_brief(root, schema, cfg, snap, runs, block, task) -> Result<string>
+fn      make_review(root, schema, snap, block) -> Result<string>
+call    analysis.cmake:has_own_cmake
+call    analysis.drift:check_drift
+call    analysis.index:block
+call    analysis.index:snapshot
+call    agents.routing:model_for
+use     base.os
+use     base.text
+use     project.config
+use     project.model
+use     project.records
+use     project.schema
+inv     brief and review are made without a model
