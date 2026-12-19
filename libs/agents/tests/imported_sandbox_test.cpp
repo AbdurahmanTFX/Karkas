@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "kk/agents/changes.hpp"
-#include "kk/agents/engine.hpp"
 #include "kk/agents/header_contract.hpp"
 #include "kk/agents/leaf_tools.hpp"
 #include "kk/agents/sandbox.hpp"
