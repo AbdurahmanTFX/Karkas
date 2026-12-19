@@ -11,6 +11,7 @@
 #include "kk/core/config.hpp"
 #include "kk/core/error.hpp"
 #include "kk/core/schema.hpp"
+#include "kk/index/index.hpp"
 #include "kk/runner/runner.hpp"
 
 namespace kk::agents {
@@ -47,6 +48,9 @@ class ITestService {
 // Output of a project's own test command for a model: failure lines and counts, colours removed. A passed test of node
 // --test is not listed, whatever words its name has.
 std::string compress_test_output(const std::string& output);
+// Outside C/C++ one command runs the tests of all blocks: whose tests failed, read from its output by the test files it names
+// ("test at <file>:1:1" of node --test, "FAILED <file>::<name>" of pytest, a file in the lines of a failure). Empty when it names none.
+std::vector<runner::BlockTests> failed_tests_by_block(const std::string& output, const std::vector<index::CodeFile>& files);
 
 class TestService final : public ITestService {
  public:

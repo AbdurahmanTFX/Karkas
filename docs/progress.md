@@ -1411,3 +1411,15 @@
   W14 (no note names its keys) and D12 (a key is read that nobody gives), both told to the agents while they can still correct it.
 - A block whose run ended before its report is marked and taken again by `implement`.
 - Gemini CLI, Qwen Code, Codex and OpenCode report their tokens themselves. `karkas test` names the test files by block.
+
+## ADR 0092 — a small project is one session's work (2026-12-19)
+
+- From the user's measurements of pig_wash: 13 minutes block by block against 4 in one session, a feature 10.8 against 1.5.
+- Outside C/C++ up to 12 blocks and 200 KB of code (`[limits] one_session_blocks`) one agent, the builder, writes the whole project (`implement all`) and does its
+  tickets without orchestrator and tester; a plan of a few blocks in a larger project goes to one too. What it leaves goes the way it went before.
+- Who puts a new program together is asked once for a test that runs the real blocks together (`no_whole_test`).
+- A unit test may load the block whose data its own gets (no D02).
+- Outside C/C++ a failing test is told to the block it belongs to: a block is answered for its own tests, the whole project for all (`failed_tests_by_block`).
+- Measured on one game of 7 blocks, one run each: written in 319 s against 389, $0.90 against $1.28; a feature across six blocks 132 s against 777, $0.35 against $2.16
+  (the per-block feature was measured before the correction above).
+- Cards: C-0006 and C-0007 (three functions of the ADR 0091/0092 work, the builder's invariant, `failed_tests_by_block`).

@@ -71,6 +71,26 @@ TEST_CASE("D12: nothing is said when the names fit, the block between them gives
   CHECK(g.found().empty());
 }
 
+TEST_CASE("D02: a test may load the block whose data its own gets, the code may not") {
+  Game g;
+  auto d02 = [&] {
+    auto s = core::load_schema(g.d.path());
+    REQUIRE(s);
+    std::vector<std::string> out;
+    for (const auto& i : code::check_drift(*s)) {
+      if (i.code == "D02") out.push_back(i.loc.file);
+    }
+    return out;
+  };
+  g.js("hud", "var hud = { mount: function (root, texts) { root.title = texts.title; } };\n");
+  test::write(g.d / "blocks/hud/tests/unit/hud.test.js", "const data = require('../../../data/data.js');\n");
+  CHECK(d02().empty());
+  g.js("hud", "const data = require('../data/data.js');\nvar hud = { mount: function (root, texts) { root.title = texts.title; } };\n");
+  CHECK(d02() == std::vector<std::string>{"blocks/hud/hud.js"});
+  test::write(g.d / "blocks/data/tests/unit/data.test.js", "const hud = require('../../../hud/hud.js');\n");
+  CHECK(d02().size() == 2);  // hud makes nothing for data
+}
+
 TEST_CASE("D12: what a block fetches itself, in JavaScript and Python") {
   Game g;
   g.js("app", "(async function () {\n  var t = data.texts();\n  document.title = t.heading;\n  const list = await data.tools();\n  show(list[0].id);\n})();\n");

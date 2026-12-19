@@ -1,0 +1,7 @@
+@change C-0007
+from    mcp
+reason  ADR 0092: outside C/C++ a failing test is told to the block it belongs to
+status  approved
+--- diff
+~ @block libs.agents
++ fn failed_tests_by_block(output, CodeFile[]) -> BlockTests[]

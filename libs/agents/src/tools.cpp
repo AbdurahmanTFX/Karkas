@@ -759,7 +759,7 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
       }
       api_written_ = true;
     }
-    if (role_ == Role::Worker && sb_.flat() && !sb_.wide() && !unmet_before_) unmet_before_ = unmet_names();
+    if (role_ == Role::Worker && sb_.flat() && !unmet_before_) unmet_before_ = unmet_names();
     if (auto r = core::write_file(*p, content); !r) return err(r.error().message);
     written_.insert(sb_.display(*p));
     return ok(fmt::format("wrote {} ({} bytes)", sb_.display(*p), content.size()));
@@ -883,6 +883,10 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
                    "\nRead the files of the block that makes the data and use its names, without spare ones; a name it must add goes into left. "
                    "Then report again (as it is, when these names are right after all).");
       }
+    }
+    if ((st == "done" || st == "fixed") && std::exchange(whole_test_, false)) {
+      const auto schema = core::load_schema(sb_.project());
+      if (auto why = schema ? no_whole_test(*schema) : std::string(); !why.empty()) return err("not reported yet: " + why + " Run test(), then report again.");
     }
     return done("reported " + st);
   }

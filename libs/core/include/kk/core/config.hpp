@@ -195,6 +195,9 @@ struct Config {
   long long chat_tokens = 100000;   // from this size on the hook of Claude Code says that a new chat is cheaper
   long long read_bytes = 24000;     // a whole code file over this is not read into the chat: in pieces (kk_code)
   long long ask_code_bytes = 12288;  // a block up to this size answers an ask with its code, without a model
+  // Outside C/C++: up to so many blocks (and 200 KB of code) one agent writes and changes them all in one session instead of an agent
+  // per block (docs/adr/0092); 0 = never.
+  int one_session_blocks = 12;
   long long max_tokens_per_run = 0;  // token budget of one agent run; 0 = none (steps limit runs)
   int max_parallel_agents = 2;
   int max_parallel_builds = 1;

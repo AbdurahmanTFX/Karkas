@@ -53,6 +53,15 @@ TEST_CASE("handed: a parameter named like what a third block makes is that block
   CHECK(sources(g.schema(), "hud").at(1) == "mount.tools data:tools");  // use_tool() only ends like it
 }
 
+TEST_CASE("handed: a note says where the data comes from, whatever the parameter is called") {
+  Game g;
+  g.card("hud", "kind leaf\nthread main\nfn mount(root, labels, on_new) -> void\nfn count(root, moves) -> void\ninv shows them\n"
+                "note labels: what data:texts returns, reads { title }. moves: number from data:count. on_new: a callback.\n");
+  CHECK(sources(g.schema(), "hud") == std::vector<std::string>{"mount.labels data:texts"});
+  g.card("hud", "kind leaf\nthread main\nfn mount(root, texts) -> void\nnote texts comes from wash_state:create, not from data\n");
+  CHECK(sources(g.schema(), "hud") == std::vector<std::string>{"mount.texts wash_state:create"});  // the note goes before the name
+}
+
 TEST_CASE("handed: blocks no third one uses together hand each other nothing") {
   Game g;
   g.card("app", "kind entry\nthread main\n");

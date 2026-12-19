@@ -62,4 +62,8 @@ BuildAsk build_ask(std::string_view text);
 // the compiler did not find. Not in api/ (a contract) nor in generated files.
 std::vector<std::string> fix_simple(const core::Schema& schema, const TestRun& run);
 
+// Outside C/C++: why the tests do not show that the blocks work together (docs/adr/0092): no test names the files of most blocks an
+// entry block calls, or its page. "" when one does, or when the entry block puts together fewer than two.
+std::string no_whole_test(const core::Schema& schema);
+
 }  // namespace kk::agents

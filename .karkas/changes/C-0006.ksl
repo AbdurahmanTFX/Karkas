@@ -1,0 +1,13 @@
+@change C-0006
+from    mcp
+reason  ADR 0091, 0092: data handed between blocks is checked; a small project is one session's work
+status  approved
+--- diff
+~ @block libs.core
++ fn handed_data(Schema, Block) -> Handed[]
+~ @block libs.code
++ fn handed_key_issues(Schema, CodeFile[], only) -> Issue[]
+~ @block libs.agents
++ fn no_whole_test(Schema) -> string
+- inv a worker writes only impl/ and tests/unit/ of its own leaf, outside C/C++ its folder without the card and tests/contract/, or the listed files of its imported block; only the repair agent works on all blocks at once, within the scope of its ticket
++ inv a worker writes only impl/ and tests/unit/ of its own leaf, outside C/C++ its folder without the card and tests/contract/, or the listed files of its imported block; only the repair agent and the builder of a small project work on all blocks at once, within the scope of its ticket

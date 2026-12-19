@@ -17,7 +17,8 @@ struct Handed {
   bool operator==(const Handed&) const = default;
 };
 // What the functions of `b` are handed: render(root, texts) <- content:texts, wash(mask) <- pig:body_mask, draw(tool) <-
-// tools:tools, draw(state) <- wash_state:create; the function of the whole name goes before one that only ends like it. Only data (no text, number or bool) of a block that meets `b` in a block using both.
+// tools:tools, draw(state) <- wash_state:create; the function of the whole name goes before one that only ends like it, and what a
+// note says before both ("labels: what content:texts returns"). Only data (no text, number or bool) of a block that meets `b` in a block using both.
 std::vector<Handed> handed_data(const Schema& schema, const Block& b);
 
 // The notes and guarantees of `block` (the source, or the one that gets the data) that say what the data looks like:

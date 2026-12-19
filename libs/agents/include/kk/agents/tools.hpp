@@ -75,6 +75,9 @@ class LeafToolHost final : public IToolHost {
   }
   // Feature tickets skip a reflexive build()/test() before the worker's first write (bugs.txt 4).
   void set_prewrite_green(bool v) { prewrite_green_ = v; }
+  // The agent that puts a program together (docs/adr/0092): a report without a test that runs its real blocks together is
+  // refused once.
+  void want_whole_test() { whole_test_ = true; }
 
  private:
   ApproveNow approve_now_;
@@ -94,6 +97,7 @@ class LeafToolHost final : public IToolHost {
   [[nodiscard]] std::vector<std::string> unmet_names() const;
   std::optional<std::vector<std::string>> unmet_before_;  // before the first write
   bool names_told_ = false;
+  bool whole_test_ = false;
 };
 
 // A group whose children are not designed yet: an error of the schema, but no mistake of the architect (13.1).

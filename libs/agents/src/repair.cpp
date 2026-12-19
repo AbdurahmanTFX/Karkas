@@ -83,6 +83,60 @@ std::set<std::string> written_before(const core::Schema& schema, const std::stri
   return out;
 }
 
+std::string no_whole_test(const core::Schema& schema) {
+  if (!core::flat_blocks(schema.project)) return {};
+  const auto files = index::collect_code_files(schema);
+  std::vector<std::pair<std::string, std::string>> tests;  // block and text
+  for (const auto& f : files) {
+    if (f.role == "test") tests.emplace_back(f.block, core::read_file(schema.root / f.path).value_or(""));
+  }
+  const auto links = schema.links();
+  for (const auto& e : schema.blocks) {
+    if (e.kind != core::BlockKind::Entry || e.external()) continue;
+    std::map<std::string, std::vector<std::string>> parts;  // block -> the names of its code files
+    for (const auto& l : links) {
+      const auto* b = l.src_block == e.id ? schema.find(l.dst_block) : nullptr;
+      if (b == nullptr || !b->has_code() || core::is_style_block(schema.project, *b, schema.root)) continue;
+      for (const auto& f : files) {
+        if (f.block == b->id && f.role != "test" && f.role != "mock") parts[b->id].push_back(fs::path(f.path).filename().string());
+      }
+    }
+    if (parts.size() < 2) continue;
+    std::vector<std::string> pages, starts;  // the files of the entry block: a test of two blocks without it starts nothing
+    for (const auto& f : core::flat_block_files(schema, e)) {
+      if (core::to_lower(f.extension().string()).starts_with(".htm")) pages.push_back(f.filename().string());
+      else if (core::is_code_file(f)) starts.push_back(f.filename().string());
+    }
+    auto loads = [](const std::string& text, const std::string& file) {
+      if (core::contains(text, file)) return true;
+      // Python, Ruby ...: import hud, from blocks.hud import show
+      const auto stem = fs::path(file).stem().string();
+      for (const auto& line : core::split(text, '\n')) {
+        const auto t = core::trim(line);
+        if ((t.starts_with("import ") || t.starts_with("from ") || t.starts_with("require")) && core::contains(t, stem)) return true;
+      }
+      return false;
+    };
+    const bool whole = std::any_of(tests.begin(), tests.end(), [&](const auto& test) {
+      const auto& [at, text] = test;
+      if (std::any_of(pages.begin(), pages.end(), [&](const std::string& p) { return core::contains(text, p); })) return true;
+      if (at != e.id && !at.empty() && std::none_of(starts.begin(), starts.end(), [&](const std::string& f) { return loads(text, f); })) return false;
+      const auto named = std::count_if(parts.begin(), parts.end(), [&](const auto& p) {
+        return std::any_of(p.second.begin(), p.second.end(), [&](const std::string& f) { return loads(text, f); });
+      });
+      return static_cast<std::size_t>(named) * 2 > parts.size();
+    });
+    if (whole) continue;
+    std::vector<std::string> names;
+    for (const auto& [id, own] : parts) names.push_back(id);
+    return fmt::format("no test runs the program as a whole: every block is tested with stand-ins of the others, so what does not fit between them "
+                       "stays unseen. Add one to {}/{}/unit/ that loads the real files of {}, starts the program, does what a user does and checks the "
+                       "result; only what the machine lacks (a window, a canvas, sound) is replaced.",
+                       e.dir, schema.project.dirs.tests, core::join(names, ", "));
+  }
+  return {};
+}
+
 std::vector<Regression> regressions(const core::Schema& schema, const Baseline& before, const TestRun& now) {
   std::vector<Regression> out;
   if (!before.known) return out;

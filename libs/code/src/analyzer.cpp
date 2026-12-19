@@ -18,6 +18,7 @@
 #include "kk/code/drift.hpp"
 #include "kk/code/lexical.hpp"
 #include "kk/code/tags.hpp"
+#include "kk/core/handed.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/page.hpp"
 #include "kk/core/paths.hpp"
@@ -652,6 +653,17 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
     return parts.empty() || scopes[blk].contains(parts.back());
   };
 
+  // The blocks whose data another block passes to this one (core::handed_data).
+  std::map<std::string, std::set<std::string>> makers;
+  auto makes_data_for = [&](const core::Block& b, const std::string& maker) {
+    if (!core::flat_blocks(schema.project)) return false;
+    auto [it, fresh] = makers.try_emplace(b.id);
+    if (fresh) {
+      for (const auto& h : core::handed_data(schema, b)) it->second.insert(h.source);
+    }
+    return it->second.contains(maker);
+  };
+
   // D01 / D02 + resolved include refs; D09 call heuristics.
   const auto& kCommon = common_call_names();
   for (const auto& f : facts.files) {
@@ -676,6 +688,8 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
           issue("D01", 'E', f.block,
                 fmt::format("{} {} impl/ ({}): impl/ of another block is never visible", inc ? "includes" : "imports", t.block, r.target),
                 f.path, r.line);
+        } else if (t.role == "api" && f.role == "test" && owner != nullptr && makes_data_for(*owner, t.block)) {
+          // Real data in a test, not made up: what is wanted of it (docs/adr/0091).
         } else if (t.role == "api" && !entry && !allowed[f.block].contains(t.block)) {
           issue("D02", 'E', f.block, fmt::format("{} {} api without link", inc ? "includes" : "imports", t.block), f.path, r.line);
         }

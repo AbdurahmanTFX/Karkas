@@ -33,15 +33,49 @@ std::vector<std::string> words_of(std::string_view name) {
   return out;
 }
 
-// `name` is what `maker` is called, or the end of it: mask of pig_mask.
-bool ends_like(const std::vector<std::string>& name, const std::vector<std::string>& maker) {
-  return !name.empty() && name.size() <= maker.size() && std::equal(name.rbegin(), name.rend(), maker.rbegin());
-}
-
 bool is_data(std::string_view ret) {
   static const std::set<std::string, std::less<>> kPlain = {"",      "void",  "none",  "null",   "undefined", "bool", "boolean", "int",
                                                             "integer", "float", "double", "number", "string",    "str",  "text"};
   return !kPlain.contains(to_lower(trim(ret)));
+}
+
+// The notes of the card say it in words: "labels: what content:texts returns" - the nearest parameter named before the reference.
+void noted(const Schema& schema, const Block& b, std::vector<Handed>& out) {
+  auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+  for (const auto& note : b.notes) {
+    const std::string& text = note.text;
+    std::pair<std::string, std::string> last;  // the function and its parameter
+    for (std::size_t i = 0; i < text.size();) {
+      if (!word(text[i])) {
+        ++i;
+        continue;
+      }
+      std::size_t end = i;
+      while (end < text.size() && (word(text[end]) || (text[end] == '.' && end + 1 < text.size() && word(text[end + 1])))) ++end;
+      const auto name = text.substr(i, end - i);
+      const auto* o = end + 1 < text.size() && text[end] == ':' && word(text[end + 1]) ? schema.find(name) : nullptr;
+      if (o != nullptr && o->id != b.id && o->has_code() && o->kind != BlockKind::Entry) {
+        std::size_t stop = end + 1;
+        while (stop < text.size() && word(text[stop])) ++stop;
+        const auto* f = o->port(text.substr(end + 1, stop - end - 1));
+        if (f != nullptr && f->dir == PortDir::Fn && is_data(f->ret) && !last.first.empty()) out.push_back({last.first, last.second, o->id, f->name, f->ret});
+        i = stop;
+        continue;
+      }
+      for (const auto& p : b.ports) {
+        if (p.dir != PortDir::Fn) continue;
+        for (const auto& param : p.params) {
+          if (param_name(param) == name && last.second != name) last = {p.name, name};
+        }
+      }
+      i = end;
+    }
+  }
+}
+
+// `name` is what `maker` is called, or the end of it: mask of pig_mask.
+bool ends_like(const std::vector<std::string>& name, const std::vector<std::string>& maker) {
+  return !name.empty() && name.size() <= maker.size() && std::equal(name.rbegin(), name.rend(), maker.rbegin());
 }
 
 }  // namespace
@@ -65,7 +99,9 @@ std::vector<Handed> handed_data(const Schema& schema, const Block& b) {
              return (l.src_block == user.id && l.dst_block == id) || (l.kind == LinkKind::Data && l.dst_block == user.id && l.src_block == id);
            });
   };
-  static const std::set<std::string, std::less<>> kMakers = {"create", "init", "make", "new", "start", "load"};
+  noted(schema, b, out);
+  const std::size_t said = out.size();  // these are named by the human or the architect, the rest is found by name
+  static const std::set<std::string, std::less<>> kMakers = {"create", "init", "make", "new", "start", "load", "list", "all", "get", "items", "data"};
   for (const auto& o : schema.blocks) {
     if (o.id == b.id || !o.has_code() || o.kind == BlockKind::Entry) continue;
     const bool meet = std::any_of(schema.blocks.begin(), schema.blocks.end(), [&](const Block& u) {
@@ -89,9 +125,14 @@ std::vector<Handed> handed_data(const Schema& schema, const Block& b) {
   }
   // tools is what tools() gives, though apply_tool() of another block returns something too.
   auto whole = [&](const Handed& h) { return words_of(h.param) == words_of(h.source_fn); };
-  std::erase_if(out, [&, all = out](const Handed& h) {
-    return !whole(h) && std::any_of(all.begin(), all.end(), [&](const Handed& o) { return o.param == h.param && whole(o); });
-  });
+  std::vector<Handed> kept;
+  for (std::size_t i = 0; i < out.size(); ++i) {
+    const auto& h = out[i];
+    const bool noted_param = std::any_of(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(said), [&](const Handed& o) { return o.param == h.param; });
+    const bool better = std::any_of(out.begin(), out.end(), [&](const Handed& o) { return o.param == h.param && whole(o); });
+    if (i < said || (!noted_param && (whole(h) || !better))) kept.push_back(h);
+  }
+  out = std::move(kept);
   return out;
 }
 

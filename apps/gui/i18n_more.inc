@@ -392,6 +392,8 @@
 {"writes the tests of a block", "пишет тесты блока"},
 {"wires the blocks into the program", "собирает блоки в программу"},
 {"Repair", "Ремонт"},
+{"Builder", "Строитель"},
+{"writes a small project as a whole", "пишет небольшой проект целиком"},
 {"makes the whole project build again", "чинит сборку всего проекта"},
 {"as the worker", "как у воркера"},
 {"answers questions about a block", "отвечает на вопросы о блоке"},

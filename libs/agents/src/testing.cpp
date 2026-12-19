@@ -152,6 +152,51 @@ std::string compress_test_output(const std::string& output) {
   return out;
 }
 
+std::vector<runner::BlockTests> failed_tests_by_block(const std::string& output, const std::vector<index::CodeFile>& files) {
+  static const std::regex ansi("\x1b\\[[0-9;]*m");
+  static const std::regex named(R"(^(FAILED|ERROR|FAIL)[ :])");
+  static const std::regex fine(R"((^|\s)(PASS|PASSED|ok|\xe2\x9c\x94|\xe2\x9c\x93)(\s|$)|\[ *\d+%\]$)");
+  static const std::regex took(R"( \(\d[\d.]*ms\)$)");
+  std::vector<std::string> lines;
+  for (const auto& l : core::split(std::regex_replace(output, ansi, ""), '\n')) {
+    lines.push_back(core::replace_all(std::string(core::trim(l)), "\\", "/"));
+  }
+  const bool says = std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return std::regex_search(l, named); });
+  std::map<std::string, std::set<std::string>> found;
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    const auto& l = lines[i];
+    if (says ? !std::regex_search(l, named) : std::regex_search(l, fine)) continue;
+    for (const auto& f : files) {
+      if (f.role != "test" || f.block.empty()) continue;
+      const auto at = l.find(f.path);
+      if (at == std::string::npos) continue;
+      const auto file = fs::path(f.path).filename().string();
+      std::string name;
+      if (const auto rest = l.substr(at + f.path.size()); rest.starts_with("::")) {
+        name = rest.substr(2, rest.find(" - ") == std::string::npos ? std::string::npos : rest.find(" - ") - 2);
+      } else if (l.starts_with("test at ") && i + 1 < lines.size()) {
+        const auto& next = lines[i + 1];
+        if (const auto blank = next.find(' '); blank != std::string::npos) name = std::regex_replace(next.substr(blank + 1), took, "");
+      }
+      auto& of = found[f.block];
+      if (name.empty()) {
+        if (std::none_of(of.begin(), of.end(), [&](const std::string& t) { return t.starts_with("unit: " + file); })) of.insert("unit: " + file);
+      } else {
+        of.erase("unit: " + file);
+        of.insert("unit: " + file + ": " + name);
+      }
+    }
+  }
+  std::vector<runner::BlockTests> out;
+  for (const auto& [block, failures] : found) {
+    runner::BlockTests t;
+    t.block = block;
+    t.failures.assign(failures.begin(), failures.end());
+    out.push_back(std::move(t));
+  }
+  return out;
+}
+
 namespace {
 
 // compile_commands.json of the project's own build: [project] compile_commands, the project root, the
@@ -452,7 +497,24 @@ kk::Result<TestRun> TestService::check(const std::vector<std::string>& blocks, b
     }
     out.ok = r->ok();
     std::string verdict = out.ok ? "ok" : r->timed_out ? "timed out" : fmt::format("FAILED (exit {})", r->exit_code);
-    out.text = fmt::format("build ok; tests ({}): {}\n", what, verdict) + compress_test_output(r->output);
+    std::string elsewhere;
+    if (!out.ok && !r->timed_out && core::flat_blocks(schema->project)) {
+      out.blocks = failed_tests_by_block(r->output, files);
+      // Asked about some blocks, the answer is about them, as with the programs of C++ blocks (docs/adr/0092): a test of the whole program
+      // in the entry block fails until the last block of a change is done, and the block before it is not at fault.
+      const bool mine = out.blocks.empty() || std::any_of(out.blocks.begin(), out.blocks.end(), [&](const runner::BlockTests& t) {
+        return std::find(blocks.begin(), blocks.end(), t.block) != blocks.end();
+      });
+      if (!blocks.empty() && !mine) {
+        std::vector<std::string> names;
+        for (const auto& t : out.blocks) names.push_back(t.block + " (" + core::join(t.failures, "; ") + ")");
+        out.ok = true;
+        verdict = fmt::format("the tests of {} pass, others fail", core::join(blocks, ", "));
+        elsewhere = "failed, of other blocks: " + core::join(names, ", ") +
+                    ". If your change broke what they check, correct yours; what waits for the other blocks of this work is not yours.\n";
+      }
+    }
+    out.text = fmt::format("build ok; tests ({}): {}\n", what, verdict) + elsewhere + compress_test_output(r->output);
     // Which tests those are: the command runs them all, and its output names none that passed.
     std::map<std::string, std::vector<std::string>> of;
     for (const auto& f : files) {

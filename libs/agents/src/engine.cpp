@@ -984,7 +984,7 @@ struct Engine::Impl {
     for (const auto& h : core::handed_data(s, b)) {
       const auto* from = s.find(h.source);
       if (std::exchange(first, false)) {
-        out += "--- data this block is handed (another block passes it): read it under exactly the names its maker gives, no guesses and no spare names\n";
+        out += "--- data this block is handed (another block passes it): read it under exactly the names its maker gives, no guesses and no spare names; a unit test may load the files of its maker for real data\n";
       }
       add(fmt::format("{} of {}() is what {}:{}() returns ({})\n", h.param, h.fn, h.source, h.source_fn, h.ret), *from, h, said);
       files.insert(h.source);
@@ -1471,6 +1471,7 @@ struct Engine::Impl {
         }
         if (!tools.empty()) host.set_pinned_tools((now ? *now : *s).root, std::move(tools));
       }
+      if (prompt_name == "composer" && !cfg.test_command.empty()) host.want_whole_test();
       if (feature_ticket && attempt == 1 && !core::contains(task, "fails after") && !core::contains(task, "fail:")) {
         host.set_prewrite_green(true);
       }
@@ -1545,12 +1546,7 @@ struct Engine::Impl {
           out.files = sget(rep, "files");
           out.tests = sget(rep, "tests");
           out.api = sget(rep, "api");
-          out.left.clear();
-          if (rep.contains("left") && rep["left"].is_array()) {
-            for (const auto& l : rep["left"]) {
-              if (l.is_object() && !sget(l, "block").empty()) out.left.emplace_back(sget(l, "block"), sget(l, "what"));
-            }
-          }
+          out.left = read_left(rep);
           auto prop = normalize_block_proposal(sget(rep, "proposal"), block);
           if (!prop.empty()) {
             auto d = parse_diff(prop);
@@ -2069,6 +2065,183 @@ struct Engine::Impl {
     return out;
   }
 
+  // block -> what the report says it still needs (docs/adr/0086).
+  static std::vector<std::pair<std::string, std::string>> read_left(const json& rep) {
+    std::vector<std::pair<std::string, std::string>> out;
+    if (!rep.contains("left") || !rep["left"].is_array()) return out;
+    for (const auto& l : rep["left"]) {
+      if (l.is_object() && !sget(l, "block").empty()) out.emplace_back(sget(l, "block"), sget(l, "what"));
+    }
+    return out;
+  }
+
+  // One turn of an MCP client holds all of a session's text (McpTurns: 50,000 characters with the tools and the frame).
+  static constexpr std::size_t kTurn = 40 * 1024;
+
+  // A run over several blocks at once, with what it wrote and reported.
+  LeafOutcome run_wide(const AgentSpec& spec, LeafToolHost& host, const std::set<std::string>& frozen) {
+    LeafOutcome out;
+    out.status = "failed";
+    out.tier = spec.tier;
+    out.attempts = spec.attempt;
+    auto res = runner().run(spec, host);
+    out.tokens = res.tokens;
+    out.cost = res.cost;
+    out.reads = res.reads;
+    out.files = core::join(std::vector<std::string>(host.written().begin(), host.written().end()), ", ");
+    if (auto now = schema(); now && host.api_written()) {
+      // As after a worker (ADR 0020, 0029): constants of a frozen api/ keep it frozen; with auto_approve the program
+      // freezes the api/ it let the agent change.
+      const auto files = index::collect_code_files(*now);
+      for (const auto& b : now->blocks) {
+        const auto api = b.dir + "/" + now->project.dirs.api + "/";
+        if (!b.has_code() || std::none_of(host.written().begin(), host.written().end(), [&](const std::string& f) { return f.starts_with(api); })) continue;
+        out.api += (out.api.empty() ? "" : ", ") + b.id;
+        if (!frozen.contains(b.id) && !cfg.auto_approve) continue;
+        if (auto h = index::block_api_hash(files, b.id); !h.empty()) (void)index::StateStore(root).freeze_api(b.id, h);
+      }
+    }
+    auto in = json::parse(res.terminal_input.empty() ? "{}" : res.terminal_input, nullptr, false);
+    if (res.outcome == "cancelled") {
+      out.status = "cancelled";
+    } else if (res.terminal_tool == "report" && in.is_object()) {
+      out.status = sget(in, "status");
+      out.cause = sget(in, "cause");
+      out.fix = sget(in, "fix");
+      out.left = read_left(in);
+      if (out.status == "needs_contract_change") {
+        for (const auto& l : core::split(normalize_block_proposal(sget(in, "proposal"), ""), '\n')) {
+          if (!core::trim(l).empty()) out.proposal.push_back(l);
+        }
+      }
+    } else {
+      out.status = "unfinished";  // a limit: what it wrote is in place
+      out.cause = res.outcome + (res.error.empty() ? "" : ": " + res.error);
+      // No model answered (a quota, no client, a key): a second session would end the same way.
+      if (res.outcome == "error" || res.steps == 0) out.status = "unavailable";
+    }
+    return out;
+  }
+
+  // --- a small project in one session (docs/adr/0092) ----------------------------------------
+
+  // The tier of the one agent that takes these blocks (none = all of the project) together; nullopt: every block its own. Together
+  // go, outside C/C++, few blocks with not too much code, none with a tool or a person of its own, all with the same model.
+  std::optional<std::string> one_session(const core::Schema& s, const std::vector<std::string>& blocks) {
+    if (cfg.one_session_blocks <= 0 || !flat(s)) return std::nullopt;
+    if (auto team = core::load_team(root); team && team->has_value()) return std::nullopt;
+    std::set<std::string> ids, pinned;
+    for (const auto& b : s.blocks) {
+      if (!b.has_code() || !core::in_scope(blocks, b.id)) continue;
+      if (b.external()) return std::nullopt;
+      pinned.insert(cfg.pin(b.id, "worker").tier);
+      for (const auto& sp : core::pins_for(s, b.id)) {
+        if (!sp.pin.tool.empty()) return std::nullopt;
+      }
+      ids.insert(b.id);
+    }
+    if (ids.empty() || ids.size() > static_cast<std::size_t>(cfg.one_session_blocks) || pinned.size() > 1) return std::nullopt;
+    constexpr std::uintmax_t kMaxCode = 200 * 1024;
+    std::uintmax_t code = 0;
+    std::error_code ec;
+    for (const auto& f : index::collect_code_files(s)) {
+      if (ids.contains(f.block) && f.role != "test" && f.role != "mock") code += fs::file_size(root / f.path, ec);
+    }
+    if (code > kMaxCode) return std::nullopt;
+    return pinned.begin()->empty() ? tier_for("builder", tier_for("worker", "medium")) : *pinned.begin();
+  }
+
+  // The blocks of `scope` and those around them: cards, then the text of their files, up to `max` bytes.
+  std::string builder_context(const core::Schema& s, const std::vector<std::string>& scope, std::size_t max) {
+    std::vector<std::string> ids;
+    for (const auto& b : s.blocks) {
+      if (b.has_code() && !b.external()) ids.push_back(b.id);
+    }
+    ids = dependency_order(s, std::move(ids));
+    std::stable_partition(ids.begin(), ids.end(), [&](const std::string& id) { return !core::is_style_block(s.project, *s.find(id), root); });
+    std::set<std::string> shown;
+    const auto links = s.links();
+    for (const auto& id : ids) {
+      if (core::in_scope(scope, id)) shown.insert(id);
+    }
+    for (const auto& l : links) {  // and what they call or what calls them
+      if (core::in_scope(scope, l.src_block)) shown.insert(l.dst_block);
+      if (core::in_scope(scope, l.dst_block)) shown.insert(l.src_block);
+    }
+    std::string out = "idea " + s.project.idea.value + "\n";
+    if (auto pins = core::pinned_section("", core::pins_for(s, "")); !pins.empty()) out += pins;
+    out += "--- cards (a block comes after the blocks it uses)\n";
+    for (const auto& id : ids) {
+      if (!shown.contains(id)) continue;
+      out += index::card_text_without_comments(*s.find(id));
+      if (!core::in_scope(scope, id)) out += "(not yours to change)\n";
+      if (auto pins = core::pinned_section(id, core::pins_for(s, id)); !pins.empty() && core::in_scope(scope, id)) out += pins;
+      out += "\n";
+    }
+    out += "--- files\n";
+    std::size_t budget = max > out.size() ? max - out.size() : 0;
+    const auto files = index::collect_code_files(s);
+    for (const bool own : {true, false}) {
+      for (const auto& id : ids) {
+        if (!shown.contains(id) || core::in_scope(scope, id) != own) continue;
+        for (const auto& f : core::flat_block_files(s, *s.find(id))) {
+          const auto name = core::rel_str(root, f);
+          std::error_code ec;
+          const auto size = fs::file_size(f, ec);
+          if ((!core::is_code_file(f) && !core::is_page_file(f)) || size + 200 > budget) {
+            out += fmt::format("=== {} ({} bytes, use read_file)\n", name, size);
+            continue;
+          }
+          auto text = core::read_file(f).value_or("");
+          budget -= std::min<std::size_t>(budget, text.size() + 200);
+          out += fmt::format("=== {}\n{}{}", name, text, text.ends_with("\n") ? "" : "\n");
+        }
+        for (const auto& f : files) {
+          if (f.block == id && f.role == "test") out += fmt::format("=== {} (a test, use read_file)\n", f.path);
+        }
+      }
+    }
+    return out;
+  }
+
+  // One session of the agent that writes a small project, or a few blocks that change together, as a whole.
+  LeafOutcome run_builder(const std::string& tid, const std::string& task, const std::vector<std::string>& scope, const std::string& tier, int attempt,
+                          const std::string& history, bool new_program, const LeafToolHost::ApproveNow& approve_now) {
+    auto s = schema();
+    if (!s) {
+      LeafOutcome out;
+      out.status = "failed";
+      out.cause = s.error().str();
+      return out;
+    }
+    AgentSpec spec;
+    spec.role = Role::Worker;
+    spec.role_name = "builder";
+    spec.block = "root";
+    spec.ticket = tid;
+    spec.tier = tier;
+    spec.attempt = attempt;
+    spec.system_text = prompt("builder", {});
+    if (!tid.empty()) {
+      if (auto t = tickets.load(tid)) spec.task_text += core::path_view(*t, "root") + "\n";
+    }
+    spec.task_text += "--- task\n" + task + "\n";
+    if (!scope.empty()) spec.task_text += fmt::format("Only files of these blocks may change: {}.\n", core::join(scope, ", "));
+    spec.task_text += "--- last build/test\n" + last_tests("");
+    if (!history.empty()) spec.task_text += "--- earlier sessions of this work (their files are in place; go on from there)\n" + history;
+    const auto said = spec.system_text.size() + spec.task_text.size();
+    const std::size_t room = cfg.mcp() ? kTurn : 240 * 1024;
+    spec.context_text = builder_context(*s, scope, said + 8 * 1024 < room ? room - said : 8 * 1024);
+    spec.max_steps = cfg.max_steps_repair;
+    spec.max_tokens = cfg.max_tokens_per_run * 6;  // all blocks in one run instead of a run per block
+    spec.timeout = std::chrono::seconds(cfg.run_timeout_s);
+    const auto frozen = frozen_set(root);
+    LeafToolHost host(Sandbox::project_wide(*s, scope, {}, frozen, cfg.auto_approve), Role::Worker, *tests, {});
+    if (approve_now) host.set_approve_now(approve_now);
+    if (new_program && !cfg.test_command.empty()) host.want_whole_test();
+    return run_wide(spec, host, frozen);
+  }
+
   // One session of the agent that works on every block at once. `missing`: headers the program could not write.
   LeafOutcome run_repair(const std::string& tid, const Verdict& v, const std::vector<std::string>& scope, const std::string& tier, int attempt,
                          const std::string& why, const std::vector<std::string>& missing, const std::string& history,
@@ -2121,8 +2294,6 @@ struct Engine::Impl {
     if (!scope.empty()) task += fmt::format("The human limited this ticket to {}: only files of these blocks may change.\n", core::join(scope, ", "));
     if (!history.empty()) task += "--- earlier sessions of this repair (their files are in place)\n" + history;
     spec.task_text = task;
-    // One turn of an MCP client holds all of it (McpTurns: 50,000 characters with the tools and the frame).
-    constexpr std::size_t kTurn = 40 * 1024;
     const auto said = spec.system_text.size() + task.size();
     spec.context_text = repair_context(*s, v, said + 8 * 1024 < kTurn ? kTurn - said : 8 * 1024);
     spec.max_steps = cfg.max_steps_repair;
@@ -2130,40 +2301,8 @@ struct Engine::Impl {
     spec.timeout = std::chrono::seconds(cfg.run_timeout_s);
     LeafToolHost host(Sandbox::project_wide(*s, scope, {broken_tests.begin(), broken_tests.end()}, frozen, cfg.auto_approve), Role::Worker, *tests, {});
     if (approve_now) host.set_approve_now(approve_now);
-    auto res = runner().run(spec, host);
-    out.tokens = res.tokens;
-    out.cost = res.cost;
-    out.reads = res.reads;
-    out.files = core::join(std::vector<std::string>(host.written().begin(), host.written().end()), ", ");
-    if (auto now = schema(); now && host.api_written()) {
-      // As after a worker (ADR 0020, 0029): constants of a frozen api/ keep it frozen; with auto_approve the program
-      // freezes the api/ it let the agent change.
-      const auto files = index::collect_code_files(*now);
-      for (const auto& b : now->blocks) {
-        const auto api = b.dir + "/" + dirs.api + "/";
-        if (!b.has_code() || std::none_of(host.written().begin(), host.written().end(), [&](const std::string& f) { return f.starts_with(api); })) continue;
-        out.api += (out.api.empty() ? "" : ", ") + b.id;
-        if (!frozen.contains(b.id) && !cfg.auto_approve) continue;
-        if (auto h = index::block_api_hash(files, b.id); !h.empty()) (void)index::StateStore(root).freeze_api(b.id, h);
-      }
-    }
-    auto in = json::parse(res.terminal_input.empty() ? "{}" : res.terminal_input, nullptr, false);
-    if (res.outcome == "cancelled") {
-      out.status = "cancelled";
-    } else if (res.terminal_tool == "report" && in.is_object()) {
-      out.status = sget(in, "status");
-      out.cause = sget(in, "cause");
-      out.fix = sget(in, "fix");
-      if (out.status == "needs_contract_change") {
-        for (const auto& l : core::split(normalize_block_proposal(sget(in, "proposal"), ""), '\n')) {
-          if (!core::trim(l).empty()) out.proposal.push_back(l);
-        }
-      }
-    } else {
-      out.cause = res.outcome + (res.error.empty() ? "" : ": " + res.error);
-      // No model answered (a quota, no client, a key): a second session would end the same way.
-      if (res.outcome == "error" || res.steps == 0) out.status = "unavailable";
-    }
+    out = run_wide(spec, host, frozen);
+    if (out.status == "unfinished") out.status = "failed";
     return out;
   }
 
@@ -3147,11 +3286,13 @@ kk::Result<std::string> Engine::implement_flat(const std::string& target) {
   if (auto g = code::write_skel(*s, scope.empty() ? "all" : scope); g && !g->written.empty()) out += "generated: " + core::join(g->written, ", ") + "\n";
   m.reindex();
   std::map<std::string, bool> written;  // block -> it has a file that is no skeleton
-  for (const auto& f : index::collect_code_files(*s)) {
-    if (f.role != "test" && f.role != "mock" && !f.skeleton) written[f.block] = true;
-  }
   std::vector<std::string> blocks, entries, styles;
-  {
+  auto to_write = [&] {
+    blocks.clear(), entries.clear(), styles.clear();
+    written.clear();
+    for (const auto& f : index::collect_code_files(*s)) {
+      if (f.role != "test" && f.role != "mock" && !f.skeleton) written[f.block] = true;
+    }
     std::lock_guard lk(m.mu);
     const auto snap = m.idx->snapshot();
     for (const auto& b : s->blocks) {
@@ -3161,9 +3302,31 @@ kk::Result<std::string> Engine::implement_flat(const std::string& target) {
       if (written[b.id] && !unfinished && (row == nullptr || row->status != "failing")) continue;
       (b.kind == core::BlockKind::Entry ? entries : core::is_style_block(s->project, b, root_) ? styles : blocks).push_back(b.id);
     }
+    blocks = dependency_order(*s, std::move(blocks));
+    return blocks.size() + entries.size() + styles.size();
+  };
+  // A small project is one session's work (docs/adr/0092); what it leaves unwritten goes to an agent per block.
+  const auto scoped = core::scope_blocks(scope);
+  if (const auto one = to_write() > 1 ? m.one_session(*s, scoped) : std::nullopt) {
+    const std::string tier = *one;
+    std::string history;
+    for (int n = 1; n <= 3 && !core::cancel_requested(); ++n) {
+      std::vector<std::string> open = blocks;
+      open.insert(open.end(), entries.begin(), entries.end());
+      open.insert(open.end(), styles.begin(), styles.end());
+      m.say(fmt::format("implement: {} block(s) to write in one session, tier {}", open.size(), tier));
+      auto r = m.run_builder("", "Write these blocks, every function and guarantee of their cards: " + core::join(open, ", ") +
+                                     ". Then the whole program works when it is started, as the idea of the project says.",
+                             scoped, tier, n, history, true, {});
+      out += fmt::format("builder: {} tier={} ${:.4f}{}\n", r.status, r.tier, r.cost, r.status == "done" || r.status == "fixed" ? "" : "\n  " + shorten(r.cause, 300));
+      m.reindex();
+      const auto left = to_write();
+      if (r.status != "unfinished" || left == 0) break;
+      history += fmt::format("session {}: ended on a limit ({}); files: {}\n", n, shorten(r.cause, 200), r.files.empty() ? "none" : r.files);
+      if (r.files.empty()) break;
+    }
   }
-  blocks = dependency_order(*s, std::move(blocks));
-  m.say(fmt::format("implement: {} block(s) to write", blocks.size() + entries.size() + styles.size()));
+  if (const auto left = blocks.size() + entries.size() + styles.size(); left > 0 || out.empty()) m.say(fmt::format("implement: {} block(s) to write", left));
   std::mutex out_mu;
   // What a written block still needs of others (`left`): the block reads it when its turn comes, the rest is a ticket.
   std::map<std::string, std::vector<std::string>> asked;
@@ -3466,6 +3629,8 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
   std::deque<PlanStep> plan;
   bool planned = false;
   int plan_no = 0;
+  std::string plan_why;   // what its first block is to do
+  bool one_tried = false;  // one agent for all blocks of the ticket had its turn (docs/adr/0092)
   int plan_total = 0;
   bool reviewed = false;     // one review of the orchestrator's change by its leaves per run
   std::string review_gaps;   // what the leaves found, for the orchestrator's next decision
@@ -3750,6 +3915,7 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
                              {"plan", fmt::format("{}/{}", plan_no, plan_total)}}));
     m.say(fmt::format("plan {}/{}: {}", plan_no, plan_total, st.block));
     difficulty = st.difficulty;
+    plan_why = st.why;
     current = st.block;
   };
   // Blocks the approved changes of this ticket change in their cards that no run of the ticket
@@ -3967,6 +4133,86 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
     m.say(fmt::format("{}: scoped to {}", id, limit_text));
     current = limit.front();
   }
+  // One agent does the ticket over all its blocks (docs/adr/0092): no orchestrator, no session per block. Returns the ticket when it
+  // ends here; nothing when the agent could not do it, and the orchestrator takes over with what it said.
+  auto by_one = [&](const std::vector<std::string>& blocks, const std::string& tier, const std::string& plan_words) -> std::optional<kk::Result<std::string>> {
+    one_tried = true;
+    m.set_status(id, core::TicketStatus::Fixing);
+    std::string history;
+    const std::string what = (bug ? "Find and fix the cause of the bug in the ticket. First add a test that reproduces it.\n" : "Do what the ticket asks for, in every block it touches.\n") +
+                             request + (plan_words.empty() ? "" : "\nThe plan:\n" + plan_words);
+    std::vector<std::string> fixes;
+    for (int n = 1; n <= 4; ++n) {
+      if (core::cancel_requested()) return stopped("builder", "root");
+      m.say(fmt::format("{}: one agent for {}, session {}, tier {}", id, blocks.empty() ? std::string("the whole project") : core::join(blocks, ", "), n, tier));
+      auto lo = m.run_builder(id, what, blocks, tier, n, history, false, approve_now("root"));
+      total += lo.tokens;
+      cost += lo.cost;
+      if (lo.status == "cancelled") return stopped("builder", "root");
+      m.trail(id, level_entry(0, "builder", {{"at", "root"}, {"model", tier}, {"attempt", std::to_string(n)}, {"outcome", lo.status}}));
+      m.reindex();
+      const std::string said = lo.fix.empty() ? lo.cause : lo.fix;
+      if (!lo.files.empty()) {
+        done_lines.push_back({"files", "builder: " + lo.files, {}, 0});
+        if (auto now = m.schema()) {
+          for (const auto& b : now->blocks) {
+            const auto wrote = [&](const std::string& f) { return core::trim(f).starts_with(b.dir + "/"); };
+            const auto files = core::split(lo.files, ',');
+            if (!b.has_code() || std::none_of(files.begin(), files.end(), wrote)) continue;
+            if (std::find(done_blocks.begin(), done_blocks.end(), b.id) == done_blocks.end()) done_blocks.push_back(b.id);
+          }
+        }
+      }
+      if (!said.empty()) answer_fact("builder", lo.status, said);
+      if (!lo.proposal.empty()) {
+        const auto diff = core::join(lo.proposal, "\n");
+        auto outside = outside_limit(diff);
+        auto c = outside.empty() ? propose_change(root_, "builder " + id, shorten(lo.cause.empty() ? "asked by the builder" : lo.cause, 200), diff)
+                                 : kk::Result<core::Change>(kk::fail("scope", fmt::format("the cards of {} are outside the scope {} the human gave", outside, limit_text)));
+        if (c && auto_approve(c->id)) {
+          history += fmt::format("session {}: asked for {}, which is approved: the cards read so now\n", n, c->id);
+          continue;
+        }
+        return finish(core::TicketStatus::Escalated,
+                      {{"status", c ? "waiting" : "escalated", {}, 0},
+                       {"cause", lo.cause, {}, 0},
+                       {"note", c ? c->id + " needs human approval (karkas approve " + c->id + ")" : "the change of the cards is not applicable: " + c.error().message, {}, 0}});
+      }
+      if (lo.status == "unavailable") {
+        return finish(core::TicketStatus::Escalated, {{"status", "escalated", {}, 0}, {"cause", "no agent answered: " + shorten(lo.cause, 400), {}, 0}});
+      }
+      if (lo.status == "done" || lo.status == "fixed") {
+        if (cfg_.done_needs_change && done_blocks.empty()) {
+          m.note(id, "one agent reported " + lo.status + " but changed no file: the orchestrator decides");
+          return std::nullopt;
+        }
+        done_lines.push_back({"fix", "builder: " + said, {}, 0});
+        if (auto now = m.schema()) {
+          for (const auto& b : done_blocks) {  // the history of the cards (3.10); a shared card takes none (E08)
+            const auto* card = now->find(b);
+            if (card == nullptr || (card->kind != core::BlockKind::Leaf && card->kind != core::BlockKind::Entry)) continue;
+            if (auto own = core::load_block_file(now->block_dir(b) / "block.ksl", b)) {
+              own->add_hist(id, shorten(lo.cause.empty() ? lo.fix : lo.cause + " -> " + lo.fix, 120));
+              (void)core::write_file(now->block_dir(b) / "block.ksl", core::write_block(*own));
+            }
+          }
+        }
+        for (const auto& [blk, need] : lo.left) {
+          if (!core::in_scope(blocks, blk)) ask_block(blk, need, "the builder");
+        }
+        if (!asked.empty()) {
+          m.note(id, "its blocks are done, others are asked for something: the orchestrator goes on: " + shorten(asked_text("; "), 300));
+          return std::nullopt;
+        }
+        return close({{"status", bug ? "fixed" : "done", {}, 0}, {"note", "one agent did it: " + core::join(done_blocks, ", "), {}, 0}});
+      }
+      if (lo.status != "unfinished") break;  // it says why it cannot
+      history += fmt::format("session {} ({}): ended on a limit ({}); files: {}\n", n, tier, shorten(lo.cause, 200), lo.files.empty() ? "none" : lo.files);
+      if (lo.files.empty()) break;
+    }
+    m.note(id, "one agent did not do it: the orchestrator takes over");
+    return std::nullopt;
+  };
   // A ticket that asks for the build of a project that does not build, or whose code leaves out calls of its cards: no
   // orchestrator picks a block for it, one agent gets all of it (docs/adr/0085).
   if (const auto asked = agent.empty() ? build_ask(request) : BuildAsk::No; asked != BuildAsk::No && before.known && !planned) {
@@ -3990,6 +4236,12 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
         }
         return finish(built ? core::TicketStatus::Closed : core::TicketStatus::Escalated, std::move(lines));
       }
+    }
+  }
+  const bool one_agent = whole && before.known && agent.empty();
+  if (one_agent && !planned && current == "root" && limit.size() != 1) {
+    if (const auto tier = m.one_session(*s0, limit)) {
+      if (auto end = by_one(limit, *tier, "")) return *end;
     }
   }
   std::set<std::string> stale_project_tests_checked;
@@ -4288,10 +4540,12 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
                 if (a.key == "why") a.value = shorten(plan.front().why, 160);
               }
               in["difficulty"] = plan.front().difficulty;
+              in["why"] = plan.front().why;
             }
             plan.pop_front();
           }
           planned = !plan.empty();
+          plan_why = sget(in, "why");
           plan_no = 1;
           plan_total = 1 + static_cast<int>(plan.size());
           if (planned) {
@@ -4435,6 +4689,23 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       }
       m.note(id, fmt::format("{} at {} gave no decision ({})", role, current, res.outcome));
       return finish(core::TicketStatus::Escalated, {{"status", "escalated", {}, 0}, {"note", role + " failed: " + res.outcome + " " + res.error, {}, 0}});
+    }
+
+    // A plan of several blocks in a larger project: they change together, so one agent has them all (docs/adr/0092).
+    if (one_agent && !one_tried && planned && plan_no == 1 && !plan.empty()) {
+      std::vector<std::string> together = {current};
+      std::string words = fmt::format("- {}: {}\n", current, plan_why);
+      for (const auto& st : plan) {
+        if (std::find(together.begin(), together.end(), st.block) == together.end()) together.push_back(st.block);
+        words += fmt::format("- {}: {}\n", st.block, st.why);
+      }
+      if (const auto tier = m.one_session(*s, together)) {
+        plan.clear();
+        planned = false;
+        current = "root";
+        if (auto end = by_one(together, *tier, words)) return *end;
+        continue;
+      }
     }
 
     // What this block uses does not build: its worker could neither compile nor check its part, and three stronger models

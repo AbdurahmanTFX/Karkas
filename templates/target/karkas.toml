@@ -65,6 +65,7 @@ navigator    = "medium"
 worker       = "auto"
 tester       = "cheap"
 # repair     = "medium"   # makes a project build whose blocks are broken; by default the worker's model
+# builder    = "medium"   # writes a small project as a whole ([limits] one_session_blocks); by default the worker's model
 
 # Models per part of the block tree (ADR 0011). A block's own choice beats its level, a level
 # beats [roles].
@@ -89,6 +90,7 @@ max_parallel_agents = 2
 chat_tokens         = 100000   # Claude Code: from this size on a hook says that a new chat is cheaper (0 = never)
 read_bytes          = 24000    # Claude Code: a whole code file over this is read in pieces, kk_code (0 = no limit)
 ask_code_bytes      = 12288    # a block up to this size answers the orchestrator's ask with its code, without a model
+one_session_blocks  = 12       # outside C/C++: up to so many blocks (and 200 KB of code) one agent writes them all in one session (0 = never)
 max_parallel_builds = 1
 build_timeout_s     = 300
 test_timeout_s      = 120

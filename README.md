@@ -76,6 +76,9 @@ inv     a single track with gain 1.0 passes through unchanged
   mixed per level or block.
 - **Not only C++**: web pages, Python, Rust, Go and others. There a block keeps its files in its own folder, without `api/`
   ([ADR 0086](docs/adr/0086-projects-outside-cpp-and-errors-that-end-a-run.md)).
+- **A small project is one session's work**: outside C/C++, up to 12 blocks and 200 KB of code one agent writes and changes all of it, and is
+  asked for a test that runs the real blocks together; beyond that every block has its own
+  ([ADR 0092](docs/adr/0092-a-small-project-is-one-session.md)).
 - **Pins**: standing instructions on a block or the project for every agent that works there.
 - **Team mode through git**: blocks assigned to people, remarks and requests between them.
 - Import of existing code in any of 28 languages (C/C++, Python, JS/TS, Go, Rust, Java, Kotlin, C#, shell, Lua,
