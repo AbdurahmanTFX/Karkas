@@ -204,7 +204,7 @@ TEST_CASE("flat: what implement leaves broken goes to the repair as a ticket") {
 
 TEST_CASE("flat: a brief and a review name the files in the folder of the block") {
   Site g;
-  auto& e = g.start();
+  g.start();
   auto s = core::load_schema(g.d.path());
   REQUIRE(s);
   auto b = agents::make_brief(g.d.path(), *s, g.cfg, test::open_index(g.d.path())->snapshot(), {}, "app");

@@ -153,3 +153,11 @@ TEST_CASE("ctest: a test that prints a failure for every step of a long loop is 
   CHECK(blocks[0].failures == std::vector<std::string>{"unit: jumps (blocks/game/tests/unit/a.cpp:0)", "unit: jumps (blocks/game/tests/unit/a.cpp:1)",
                                                        "unit: jumps (blocks/game/tests/unit/a.cpp:2)"});
 }
+
+TEST_CASE("runner: the output of a build command of the project reaches on_output (ADR 0037)") {
+  std::string built;
+  auto b = runner::build_command("echo building", {}, 10s, [&](std::string_view s) { built += s; });
+  REQUIRE(b);
+  CHECK(b->ok);
+  CHECK(core::contains(built, "building"));
+}

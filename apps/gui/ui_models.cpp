@@ -295,8 +295,8 @@ void Ui::fetch_form_models() {
   auto alive = alive_;
   auto wake = wake_;
   std::thread([st, url, env, alive, wake]() {
-    llm::CurlTransport http;
-    auto r = llm::fetch_models(url, env, http, 2000);
+    const auto http = llm::web_transport();
+    auto r = llm::fetch_models(url, env, *http, 2000);
     {
       std::lock_guard lk(st->mu);
       if (r) st->models = std::move(*r);

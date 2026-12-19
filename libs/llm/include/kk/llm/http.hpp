@@ -104,4 +104,7 @@ class ReplayTransport final : public IHttpTransport {
 // wrap the curl transport (used by the CLI and the bench harness).
 std::unique_ptr<IHttpTransport> make_transport_from_env();
 
+// The same for who needs no more than the interface.
+std::unique_ptr<IHttpTransport> web_transport();
+
 }  // namespace kk::llm

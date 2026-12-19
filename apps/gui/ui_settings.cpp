@@ -467,13 +467,13 @@ void Ui::start_hub_login(const std::string& hub) {
     st->user_code.clear();
   }
   std::thread([st, alive, wake, hub]() {
-    llm::CurlTransport http;
+    const auto http = llm::web_transport();
     auto finish = [&](std::string msg) {
       std::lock_guard lk(st->mu);
       st->waiting = false;
       st->message = std::move(msg);
     };
-    auto d = llm::start_device_login(http, hub, "karkas-gui");
+    auto d = llm::start_device_login(*http, hub, "karkas-gui");
     if (!d) return finish(d.error().message);
     {
       std::lock_guard lk(st->mu);
@@ -484,7 +484,7 @@ void Ui::start_hub_login(const std::string& hub) {
     const auto until = core::unix_now() + d->expires_s;
     while (core::unix_now() < until && alive && alive->load()) {
       std::this_thread::sleep_for(std::chrono::seconds(d->interval_s));
-      auto r = llm::poll_device_login(http, hub, d->device_code);
+      auto r = llm::poll_device_login(*http, hub, d->device_code);
       if (!r) return finish(r.error().message);
       if (!*r) continue;
       auto w = llm::save_credentials(**r);

@@ -93,9 +93,4 @@ TEST_CASE("runner: the output reaches on_output as it comes and is kept as well 
   CHECK(core::contains(streamed, "one"));
   CHECK(core::contains(streamed, "two"));
   CHECK(pieces >= 2);  // "one" came before "two" was written
-  std::string built;
-  auto b = runner::build_command("echo building", {}, 10s, [&](std::string_view s) { built += s; });
-  REQUIRE(b);
-  CHECK(b->ok);
-  CHECK(core::contains(built, "building"));
 }

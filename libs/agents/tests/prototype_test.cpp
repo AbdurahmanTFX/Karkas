@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 
@@ -7,7 +8,6 @@
 #include "kk/agents/prototype.hpp"
 #include "kk/core/text.hpp"
 #include "kk/test/support.hpp"
-#include "scripted.hpp"
 
 using namespace kk;
 

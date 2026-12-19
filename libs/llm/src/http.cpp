@@ -285,4 +285,6 @@ std::unique_ptr<IHttpTransport> make_transport_from_env() {
   return t;
 }
 
+std::unique_ptr<IHttpTransport> web_transport() { return std::make_unique<CurlTransport>(); }
+
 }  // namespace kk::llm

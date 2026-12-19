@@ -14,7 +14,6 @@
 #include "kk/core/validate.hpp"
 #include "kk/test/support.hpp"
 #include "kk/test/legacy.hpp"
-#include "scripted.hpp"
 
 using namespace kk;
 using namespace kk::test;

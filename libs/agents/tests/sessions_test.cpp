@@ -28,9 +28,9 @@
 #include "kk/core/tickets.hpp"
 #include "kk/test/support.hpp"
 #include "kk/test/stand_in.hpp"
-#include "scripted.hpp"
 
 using namespace kk;
+using json = nlohmann::json;
 using namespace kk::test;
 
 namespace {

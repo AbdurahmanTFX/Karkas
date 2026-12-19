@@ -124,9 +124,9 @@ AutoRegister reg_hub([](CLI::App& cli, App& /*app*/) {
   login->callback([] {
     const auto address = hub_address(hub);
     if (address.empty()) die(llm::kKarkasAiUnavailable);
-    llm::CurlTransport http;
+    const auto http = llm::web_transport();
     const char* host = std::getenv("HOSTNAME");
-    auto d = llm::start_device_login(http, address, host != nullptr ? host : "karkas");
+    auto d = llm::start_device_login(*http, address, host != nullptr ? host : "karkas");
     if (!d) die(d.error().str());
     // Flushed: a script or the GUI reading a pipe must see the code while the command waits.
     std::cout << fmt::format("Open {} and enter the code {} (it waits up to {} minutes)\n", d->verify_url, d->user_code, d->expires_s / 60)
@@ -134,7 +134,7 @@ AutoRegister reg_hub([](CLI::App& cli, App& /*app*/) {
     const auto until = core::unix_now() + d->expires_s;
     while (core::unix_now() < until) {
       std::this_thread::sleep_for(std::chrono::seconds(d->interval_s));
-      auto r = llm::poll_device_login(http, address, d->device_code);
+      auto r = llm::poll_device_login(*http, address, d->device_code);
       if (!r) die(r.error().str());
       if (!*r) continue;
       if (auto w = llm::save_credentials(**r); !w) die(w.error().str());
@@ -152,8 +152,8 @@ AutoRegister reg_hub([](CLI::App& cli, App& /*app*/) {
   logout->callback([] {
     auto c = llm::load_credentials();
     if (c && !c->hub.empty() && !c->access_token.empty()) {
-      llm::CurlTransport http;
-      (void)llm::logout(http, c->hub, c->access_token);
+      const auto http = llm::web_transport();
+      (void)llm::logout(*http, c->hub, c->access_token);
     }
     if (auto r = llm::delete_credentials(); !r) die(r.error().str());
     std::cout << "logged out\n";
@@ -165,8 +165,8 @@ AutoRegister reg_hub([](CLI::App& cli, App& /*app*/) {
     const auto token = llm::hub_token();
     if (token.empty()) die("not logged in: karkas login");
     if (address.empty()) die(llm::kKarkasAiUnavailable);
-    llm::CurlTransport http;
-    auto a = llm::fetch_account(http, address, token);
+    const auto http = llm::web_transport();
+    auto a = llm::fetch_account(*http, address, token);
     if (!a) die(a.error().str());
     std::cout << fmt::format("user {}\nplan {}\nstatus {}\n", a->user, a->plan, a->status);
     if (!a->usage_today.empty()) std::cout << "today " << a->usage_today << "\n";

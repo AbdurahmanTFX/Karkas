@@ -187,36 +187,6 @@ TEST_CASE("drift D09: a qualified call of another class or of the standard libra
   CHECK(p.with("D09").size() == 1);
 }
 
-TEST_CASE("drift: facts of another analyzer version are not reused (ADR 0029)") {
-  struct Versioned final : index::ICodeAnalyzer {
-    code::CodeAnalyzer inner;
-    std::string v;
-    int analyzed = 0;
-    index::FileFacts analyze(const index::CodeFile& f, std::string_view c) override {
-      ++analyzed;
-      return inner.analyze(f, c);
-    }
-    index::CheckOutput check(const core::Schema& s, const index::IndexFacts& f) override { return inner.check(s, f); }
-    [[nodiscard]] std::string version() const override { return v; }
-  };
-  test::FixtureCopy p("wavkit");
-  auto idx = index::Index::open(p.path());
-  REQUIRE(idx);
-  Versioned a;
-  a.v = "a";
-  REQUIRE((*idx)->update({false, &a}));
-  CHECK(a.analyzed > 0);
-  a.analyzed = 0;
-  REQUIRE((*idx)->update({false, &a}));
-  CHECK(a.analyzed == 0);  // same version, nothing changed
-  Versioned b;
-  b.v = "b";
-  auto st = (*idx)->update({false, &b});
-  REQUIRE(st);
-  CHECK(st->changed);
-  CHECK(b.analyzed > 0);  // every file again with the new analyzer
-}
-
 TEST_CASE("drift D10: a call link of the card that the code never makes (ADR 0085)") {
   // Test_game: the card of app said call window:launch, its code opened no window and the ticket was closed as done.
   test::TempDir d{"dead_call"};

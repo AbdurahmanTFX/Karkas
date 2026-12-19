@@ -51,3 +51,33 @@ TEST_CASE("drift: the index's issues are what karkas check computed from scratch
   REQUIRE(got.size() == expected.size());
   for (std::size_t i = 0; i < got.size(); ++i) CHECK(got[i].str() == expected[i].str());
 }
+
+TEST_CASE("drift: facts of another analyzer version are not reused (ADR 0029)") {
+  struct Versioned final : index::ICodeAnalyzer {
+    code::CodeAnalyzer inner;
+    std::string v;
+    int analyzed = 0;
+    index::FileFacts analyze(const index::CodeFile& f, std::string_view c) override {
+      ++analyzed;
+      return inner.analyze(f, c);
+    }
+    index::CheckOutput check(const core::Schema& s, const index::IndexFacts& f) override { return inner.check(s, f); }
+    [[nodiscard]] std::string version() const override { return v; }
+  };
+  test::FixtureCopy p("wavkit");
+  auto idx = index::Index::open(p.path());
+  REQUIRE(idx);
+  Versioned a;
+  a.v = "a";
+  REQUIRE((*idx)->update({false, &a}));
+  CHECK(a.analyzed > 0);
+  a.analyzed = 0;
+  REQUIRE((*idx)->update({false, &a}));
+  CHECK(a.analyzed == 0);  // same version, nothing changed
+  Versioned b;
+  b.v = "b";
+  auto st = (*idx)->update({false, &b});
+  REQUIRE(st);
+  CHECK(st->changed);
+  CHECK(b.analyzed > 0);  // every file again with the new analyzer
+}

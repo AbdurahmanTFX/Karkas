@@ -36,8 +36,8 @@ std::string hub_of(const std::string& opt) {
 }
 
 json call(const std::string& hub, const std::string& method, const std::string& path, const json& body = nullptr) {
-  llm::CurlTransport http;
-  auto r = llm::hub_api(http, hub, method, path, body.is_null() ? std::string() : body.dump(), llm::hub_token());
+  const auto http = llm::web_transport();
+  auto r = llm::hub_api(*http, hub, method, path, body.is_null() ? std::string() : body.dump(), llm::hub_token());
   if (!r) die(r.error().message);
   if (r->empty()) return json::object();
   auto j = json::parse(*r, nullptr, false);

@@ -15,10 +15,8 @@
 #include "kk/index/code_files.hpp"
 #include "kk/index/state.hpp"
 #include "kk/test/support.hpp"
-#include "scripted.hpp"
 
 using namespace kk;
-using json = nlohmann::json;
 
 TEST_CASE("economy: KSL types map to C++") {
   CHECK(agents::cxx_type("vector<Line>") == "std::vector<Line>");

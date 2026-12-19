@@ -9,7 +9,6 @@
 #include "kk/core/text.hpp"
 #include "kk/test/support.hpp"
 #include "kk/test/vault.hpp"
-#include "scripted.hpp"
 
 using namespace kk;
 using namespace kk::test;
