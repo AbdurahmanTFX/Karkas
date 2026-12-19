@@ -8,6 +8,7 @@
 #include <set>
 
 #include "kk/code/analyzer.hpp"
+#include "kk/core/handed.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/notes.hpp"
 #include "kk/core/page.hpp"
@@ -69,6 +70,19 @@ std::set<std::string> uses_of(const core::Schema& schema, const std::string& blo
   return out;
 }
 
+std::set<std::string> written_before(const core::Schema& schema, const std::string& block) {
+  auto out = uses_of(schema, block);
+  const auto* b = schema.find(block);
+  if (b == nullptr || !core::flat_blocks(schema.project)) return out;
+  for (const auto& h : core::handed_data(schema, *b)) {
+    const auto first = uses_of(schema, h.source);
+    if (first.contains(block)) continue;  // it needs this block itself
+    out.insert(h.source);
+    out.insert(first.begin(), first.end());
+  }
+  return out;
+}
+
 std::vector<Regression> regressions(const core::Schema& schema, const Baseline& before, const TestRun& now) {
   std::vector<Regression> out;
   if (!before.known) return out;
@@ -113,7 +127,7 @@ bool made_progress(const std::vector<std::string>& was, const std::vector<std::s
 std::vector<std::string> dependency_order(const core::Schema& schema, std::vector<std::string> blocks) {
   std::map<std::string, std::set<std::string>> uses;
   for (const auto& b : blocks) {
-    if (!uses.contains(b)) uses[b] = uses_of(schema, b);
+    if (!uses.contains(b)) uses[b] = written_before(schema, b);
   }
   std::vector<std::string> out;
   while (!blocks.empty()) {

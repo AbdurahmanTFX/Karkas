@@ -118,7 +118,7 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
        {{"type", "object"}, {"properties", {{"block", str_prop("block id; empty = project")}}}}},
       {"kk_probes", "Probe summaries (numbers, not logs) for a block or a link 'a->b'.",
        {{"type", "object"}, {"properties", {{"target", str_prop("block id or link a->b; empty = all")}}}}},
-      {"kk_drift", "Schema/code drift report (KSL errors and D01-D11).",
+      {"kk_drift", "Schema/code drift report (KSL errors and D01-D12).",
        {{"type", "object"}, {"properties", {{"block", str_prop("block id; empty = project")}}}}},
       {"kk_note_bug",
        "Record a bug you noticed that is not your task — do not fix it. It becomes an open ticket for the user (karkas ticket "
@@ -144,7 +144,7 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
         {"required", {"id", "line"}}}},
   };
   if (o.check) {
-    t.push_back({"kk_check", "Check the schema and the code against it now: KSL errors/warnings (E, W) and drift (D01-D11).", none});
+    t.push_back({"kk_check", "Check the schema and the code against it now: KSL errors/warnings (E, W) and drift (D01-D12).", none});
   }
   if (o.propose_change) {
     t.push_back({"kk_propose_change",

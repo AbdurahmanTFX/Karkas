@@ -25,8 +25,10 @@
 #include "kk/agents/sandbox.hpp"
 #include "kk/agents/tools.hpp"
 #include "kk/code/analyzer.hpp"
+#include "kk/code/drift.hpp"
 #include "kk/code/gen.hpp"
 #include "kk/core/cancel.hpp"
+#include "kk/core/handed.hpp"
 #include "kk/core/notes.hpp"
 #include "kk/core/now.hpp"
 #include "kk/core/lang.hpp"
@@ -967,6 +969,41 @@ struct Engine::Impl {
     }
   }
 
+  // Data that reaches the block through a third one (docs/adr/0091): no link leads to the block that makes it, so its names
+  // would be guessed. And the other way: who reads what this block makes.
+  static void add_handed(std::string& out, const core::Schema& s, const core::Block& b) {
+    if (!core::shapes_on_cards(s.project)) return;
+    auto add = [&](const std::string& head, const core::Block& other, const core::Handed& h, std::set<std::string>& said) {
+      out += head;
+      for (const auto& n : core::shape_notes(other, h)) {
+        if (said.insert(n).second) out += "  note of " + other.id + ": " + core::truncate_utf8(n, 1200) + "\n";
+      }
+    };
+    std::set<std::string> said, files;
+    bool first = true;
+    for (const auto& h : core::handed_data(s, b)) {
+      const auto* from = s.find(h.source);
+      if (std::exchange(first, false)) {
+        out += "--- data this block is handed (another block passes it): read it under exactly the names its maker gives, no guesses and no spare names\n";
+      }
+      add(fmt::format("{} of {}() is what {}:{}() returns ({})\n", h.param, h.fn, h.source, h.source_fn, h.ret), *from, h, said);
+      files.insert(h.source);
+    }
+    for (const auto& id : files) {
+      std::size_t none = 0;
+      add_flat_files(out, s, id, id + ":", 0, none);
+    }
+    first = true;
+    for (const auto& x : s.blocks) {
+      if (x.id == b.id || !x.has_code()) continue;
+      for (const auto& h : core::handed_data(s, x)) {
+        if (h.source != b.id) continue;
+        if (std::exchange(first, false)) out += "--- who reads the data this block makes: keep to the names of the notes\n";
+        add(fmt::format("{}() goes to {} as {} of {}()\n", h.source_fn, x.id, h.param, h.fn), x, h, said);
+      }
+    }
+  }
+
   // What an agent of a block outside C/C++ works with: its files, those of the blocks it uses, its tests.
   static void add_flat_context(std::string& out, const core::Schema& s, const core::Block& b, Role role, std::size_t budget) {
     out += "--- files of this block\n";
@@ -980,6 +1017,7 @@ struct Engine::Impl {
       if (nb != nullptr && !nb->external()) add_flat_files(out, s, n, n + ":", style ? 16384 : 6144, budget);
     }
     if (b.kind == core::BlockKind::Entry) add_links(out, s);
+    else if (role == Role::Worker && !style) add_handed(out, s, b);
     const auto tests = s.block_dir(b.id) / s.project.dirs.tests;
     out += "--- tests/unit\n";
     list_tests(out, tests / "unit", "tests/unit/");
@@ -3169,7 +3207,7 @@ kk::Result<std::string> Engine::implement_flat(const std::string& target) {
     // Everything that waits for none of the others; a circle goes one by one.
     std::vector<std::string> ready, rest;
     for (const auto& b : blocks) {
-      const auto uses = uses_of(*s, b);
+      const auto uses = written_before(*s, b);
       (std::any_of(blocks.begin(), blocks.end(), [&](const std::string& o) { return o != b && uses.contains(o); }) ? rest : ready).push_back(b);
     }
     if (ready.empty()) {
@@ -3178,6 +3216,19 @@ kk::Result<std::string> Engine::implement_flat(const std::string& target) {
     }
     wave(ready, task, "worker");
     blocks = std::move(rest);
+  }
+  // Names that do not meet (docs/adr/0091): each worker was told once, so what is left is for the entry block, which passes the data on.
+  auto unmet = [&] {
+    std::vector<std::string> out_lines;
+    auto now = m.schema();
+    if (!now) return out_lines;
+    for (const auto& i : code::handed_key_issues(*now, index::collect_code_files(*now))) {
+      if (core::Schema::is_under(scope, i.block)) out_lines.push_back(i.block + " " + i.message);
+    }
+    return out_lines;
+  };
+  if (entries.size() == 1) {
+    for (auto& line : unmet()) asked[entries.front()].push_back(line + ": pass the data on under the names it reads, where it is the same thing");
   }
   if (!core::cancel_requested()) wave(entries, "Write the entry block: the whole program works when it is started, as the idea of the project says: " + s->project.idea.value, "composer");
   if (!core::cancel_requested()) {
@@ -3202,7 +3253,10 @@ kk::Result<std::string> Engine::implement_flat(const std::string& target) {
   for (const auto& [b, whats] : asked) {
     for (const auto& w : whats) open += fmt::format("\n- {}: {}", b, w);
   }
+  const auto names = unmet();
+  if (!names.empty()) out += "names of data that do not meet (karkas check, D12):\n- " + core::join(names, "\n- ") + "\n";
   if (!open.empty() && scope.empty() && !core::cancel_requested()) {
+    for (const auto& n : names) open += "\n- " + n;
     auto t = this->task("All blocks are written, and some still need something of others. Do what is not in place yet:" + open);
     out += t ? *t : "the ticket for the rest did not start: " + t.error().message + "\n";
   }

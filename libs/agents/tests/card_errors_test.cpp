@@ -193,3 +193,16 @@ TEST_CASE("card errors: what the architect could not correct ends the ticket wit
   CHECK_MESSAGE(core::contains(r.error().message, "block 'gallery' has no port 'show'"), r.error().message);
   CHECK_MESSAGE(core::contains(g.ticket(), "status  open"), g.ticket());
 }
+
+TEST_CASE("card errors: what the architect's own cards leave unsaid is told once (ADR 0091)") {
+  Site g;
+  Host h(g.d.path(), "");
+  CHECK_FALSE(h.call("write_card", {{"block", "words"}, {"ksl", "@block words\npurpose gives the texts\nkind leaf\nthread ui\nfn texts() -> Object\n"}}).is_error);
+  auto board = h.call("write_card", {{"block", "board"}, {"ksl", "@block board\npurpose shows " + std::string(100, 'x') + "\nkind leaf\nthread ui\nfn show(root, texts) -> void\n"}});
+  CHECK_FALSE(board.is_error);
+  CHECK_MESSAGE(core::contains(board.content, "better: purpose is 106 characters long (more than 100)"), board.content);
+  auto r = h.done();
+  CHECK(r.is_error);
+  CHECK_MESSAGE(core::contains(r.content, "W14 words: board gets its texts from texts(), and no note says what is in it"), r.content);
+  CHECK(h.done().terminal);
+}

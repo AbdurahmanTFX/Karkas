@@ -8,6 +8,7 @@
 #include <map>
 #include <set>
 
+#include "kk/core/handed.hpp"
 #include "kk/core/notes.hpp"
 #include "kk/core/text.hpp"
 
@@ -145,6 +146,24 @@ struct Checker {
     }
     files();
     call_cycles();
+    shapes();
+  }
+
+  // W14: data one block makes and a third one gets, in a language without declared types: its keys stand on no card, and the two
+  // agents, who never see each other's code, each invent their own (docs/adr/0091).
+  void shapes() {
+    if (!shapes_on_cards(s.project)) return;
+    std::set<std::string> said;
+    for (const auto& b : s.blocks) {
+      for (const auto& h : handed_data(s, b)) {
+        const auto* source = s.find(h.source);
+        if (source->external() || b.external() || !shape_notes(*source, h).empty() || !shape_notes(b, h).empty() || !said.insert(h.source + ":" + h.source_fn).second) continue;
+        const auto* port = source->port(h.source_fn);
+        add("W14", 'W', source,
+            fmt::format("{} gets its {} from {}(), and no note says what is in it: note {}: {{ key, key }}", b.id, h.param, h.source_fn, h.source_fn),
+            port != nullptr ? port->line : source->line, 1);
+      }
+    }
   }
 
   void refs(const Block& b) {

@@ -8,6 +8,7 @@
 #include <set>
 
 #include "kk/code/analyzer.hpp"
+#include "kk/core/handed.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
@@ -113,6 +114,15 @@ Sandbox::Sandbox(const core::Schema& schema, std::string block, Role role)
       read_roots_.push_back(neighbor_root(x, true));
       users_.push_back(x.id);
       add_headers(x);
+    }
+    if (flat && b != nullptr) {
+      for (const auto& h : core::handed_data(schema, *b)) {
+        const bool known = std::any_of(read_roots_.begin(), read_roots_.end(), [&](const Root& r) { return r.label == h.source; });
+        const auto* x = schema.find(h.source);
+        if (known || x->external()) continue;
+        read_roots_.push_back(neighbor_root(*x, true));
+        sources_.push_back(h.source);
+      }
     }
   }
   if (imported_) {

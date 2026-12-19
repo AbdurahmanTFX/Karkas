@@ -15,6 +15,7 @@
 
 #include "kk/code/gen.hpp"
 #include "kk/code/import.hpp"
+#include "kk/code/drift.hpp"
 #include "kk/code/lexical.hpp"
 #include "kk/code/tags.hpp"
 #include "kk/core/lang.hpp"
@@ -415,7 +416,7 @@ std::string card_type(std::string t) {
   return std::string(core::trim(t));
 }
 
-std::string CppAnalyzer::version() const { return "cpp " __DATE__ " " __TIME__ " " + lexical_version() + " " + tags_version(); }
+std::string CppAnalyzer::version() const { return "cpp " __DATE__ " " __TIME__ " " + lexical_version() + " " + handed_version() + " " + tags_version(); }
 
 Signature decode_signature(std::string_view json_text) {
   Signature s;
@@ -846,6 +847,8 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
       }
     }
   }
+
+  for (auto& i : handed_key_issues(schema, facts.files)) out.issues.push_back(std::move(i));  // D12 (docs/adr/0091)
 
   // D10: a call link the caller's code never makes (docs/adr/0085): the card promises a connection that is not there.
   // Only where both sides have code: a design has its links before its code.

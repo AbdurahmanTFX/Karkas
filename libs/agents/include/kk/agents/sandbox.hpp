@@ -69,6 +69,8 @@ class Sandbox {
   [[nodiscard]] std::vector<std::string> neighbor_blocks() const;  // blocks whose api/ this one uses
   // Blocks that use this block's api/ (a worker reads their api/ to see how it is called).
   [[nodiscard]] const std::vector<std::string>& user_blocks() const { return users_; }
+  // Outside C/C++: blocks whose data another block passes to this one (core::handed_data, docs/adr/0091); a worker reads them.
+  [[nodiscard]] const std::vector<std::string>& source_blocks() const { return sources_; }
   [[nodiscard]] const std::string& block() const { return block_; }
   [[nodiscard]] const std::filesystem::path& project() const { return project_; }
   void set_api_access(ApiAccess a) { api_access_ = a; }
@@ -112,6 +114,7 @@ class Sandbox {
   std::string api_dir_;
   ApiAccess api_access_ = ApiAccess::None;
   std::vector<std::string> users_;
+  std::vector<std::string> sources_;
   std::vector<std::string> neighbors_;  // blocks whose api/ (or headers) this one reads
   std::vector<std::string> known_;      // every block id of the schema, for the messages
   // An imported block (ADR 0027): absolute paths of its files and of the headers of other blocks it

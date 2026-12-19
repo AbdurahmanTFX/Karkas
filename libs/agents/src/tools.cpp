@@ -9,7 +9,9 @@
 
 #include "kk/agents/changes.hpp"
 #include "kk/agents/repair.hpp"
+#include "kk/code/drift.hpp"
 #include "kk/core/compare.hpp"
+#include "kk/core/handed.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/paths.hpp"
 #include "kk/core/piece.hpp"
@@ -757,6 +759,7 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
       }
       api_written_ = true;
     }
+    if (role_ == Role::Worker && sb_.flat() && !sb_.wide() && !unmet_before_) unmet_before_ = unmet_names();
     if (auto r = core::write_file(*p, content); !r) return err(r.error().message);
     written_.insert(sb_.display(*p));
     return ok(fmt::format("wrote {} ({} bytes)", sb_.display(*p), content.size()));
@@ -871,9 +874,27 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
         }
       }
     }
+    if ((st == "done" || st == "fixed") && unmet_before_ && !names_told_) {
+      auto unmet = unmet_names();
+      std::erase_if(unmet, [&](const std::string& u) { return std::find(unmet_before_->begin(), unmet_before_->end(), u) != unmet_before_->end(); });
+      if (!unmet.empty()) {
+        names_told_ = true;
+        return err("not reported yet. Your code reads names its data does not have:\n- " + core::join(unmet, "\n- ") +
+                   "\nRead the files of the block that makes the data and use its names, without spare ones; a name it must add goes into left. "
+                   "Then report again (as it is, when these names are right after all).");
+      }
+    }
     return done("reported " + st);
   }
   return err("unknown tool " + c.name);
+}
+
+std::vector<std::string> LeafToolHost::unmet_names() const {
+  std::vector<std::string> out;
+  const auto schema = core::load_schema(sb_.project());
+  if (!schema || !core::shapes_on_cards(schema->project)) return out;
+  for (const auto& i : code::handed_key_issues(*schema, index::collect_code_files(*schema), sb_.block())) out.push_back(i.message);
+  return out;
 }
 
 // --- architect tools ----------------------------------------------------------------------
@@ -898,6 +919,14 @@ std::vector<std::string> ArchitectToolHost::open_errors(const core::Schema& sche
   for (const auto& i : delta.added) add(i);
   for (const auto& i : delta.kept) {
     if (i.block.empty() ? scope_.empty() : may_write(i.block)) add(i);
+  }
+  return out;
+}
+
+std::vector<std::string> ArchitectToolHost::open_warnings(const core::Schema& schema) const {
+  std::vector<std::string> out;
+  for (const auto& i : core::compare_issues(before_.value_or(std::vector<core::Issue>{}), core::check_schema(schema)).added) {
+    if (i.code == "W14" && may_write(i.block)) out.push_back(i.str());
   }
   return out;
 }
@@ -938,8 +967,10 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
     core::Schema one;
     one.blocks.push_back(*b);
     std::vector<std::string> own;
+    std::string hint;
     for (const auto& i : core::check_schema(one)) {
       if (i.severity == 'E' && (i.code == "E02" || i.code == "E07" || i.code == "E08")) own.push_back(i.code + " " + i.message);
+      if (i.code == "W04") hint += "; better: " + i.message;
     }
     if (!own.empty()) {
       // The lines its kind takes, from the table the check uses.
@@ -974,7 +1005,7 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
     if (auto r = core::write_file(path, core::write_block(*b)); !r) return err(r.error().message);
     written_.push_back(core::rel_str(root_, path));
     (void)idx_.update();
-    return ok("wrote " + core::rel_str(root_, path));
+    return ok("wrote " + core::rel_str(root_, path) + hint);
   }
   if (c.name == "write_api") {
     std::string id = sget(in, "block");
@@ -1055,6 +1086,11 @@ ToolOutcome ArchitectToolHost::call(const ToolCall& c) {
       }
       map_ = s.map;
       deviations_ = sget(in, "deviations");
+    }
+    if (auto open = open_warnings(*schema); sget(in, "status") == "done" && !warned_ && !open.empty()) {
+      warned_ = true;
+      if (open.size() > 12) open.resize(12);
+      return err("the cards leave something open; correct it with write_card, then report (it is said once):\n" + core::join(open, "\n"));
     }
     return done("reported " + sget(in, "status"));
   }

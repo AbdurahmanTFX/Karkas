@@ -280,3 +280,72 @@ TEST_CASE("flat: implement hands on what a block needs of others, what stays ope
   CHECK_MESSAGE(core::contains(g.ticket(), "status  closed"), g.ticket());
   CHECK(core::contains(read(g.d / "blocks/content/content.js"), "'b'"));
 }
+
+// --- data that comes through a third block (docs/adr/0091) -----------------------------------
+
+namespace {
+// The page asks words for the texts and passes them to board; words and board have no link. By name board comes first.
+struct Passed : Site {
+  explicit Passed(const std::string& notes = "") : Site(false) {
+    card("app", "kind entry\nthread ui\ncall board:show\ncall words:texts\n");
+    card("board", "kind leaf\nthread ui\nfn show(root, texts) -> void\n");
+    card("words", "kind leaf\nthread ui\nfn texts() -> Object\n" + notes);
+    std::filesystem::remove_all(d / "blocks/gallery");
+    std::filesystem::remove_all(d / "blocks/theme");
+  }
+  void writes(const std::string& path, const std::string& text) { model.tool("write_file", {{"path", path}, {"content", text}}); }
+};
+}  // namespace
+
+TEST_CASE("flat: the block that makes the data is written before the one it is passed to, whose worker gets its names (ADR 0091)") {
+  Passed g("note texts: { title, mute_on }\n");
+  g.writes("words.js", "var words = { texts: function () { return { title: 'Pig', mute_on: 'Sound' }; } };\n");
+  g.model.tool("report", report("done"));
+  g.writes("board.js", "var board = { show: function (root, texts) { root.a = texts.title; root.b = texts.mute_label; } };\n");
+  g.model.tool("report", report("done"));  // told once that nobody gives mute_label
+  g.writes("board.js", "var board = { show: function (root, texts) { root.a = texts.title; root.b = texts.mute_on; } };\n");
+  g.model.tool("report", report("done"));
+  g.writes("app.js", "board.show(document.body, words.texts());\n");
+  g.model.tool("report", report("done"));
+  auto r = g.start().implement("all");
+  REQUIRE(r);
+  REQUIRE(g.model.calls.size() >= 8);
+  CHECK_MESSAGE(core::contains(g.sent(0), "@view words "), g.sent(0));
+  CHECK_MESSAGE(core::contains(g.sent(0), "texts() goes to board as texts of show()"), g.sent(0));
+  const auto board = g.sent(2);
+  for (const char* w : {"@view board ", "texts of show() is what words:texts() returns (Object)\n  note of words: texts: { title, mute_on }\n", "=== words:words.js ("}) {
+    CHECK_MESSAGE(core::contains(board, w), w << "\n" << board);
+  }
+  CHECK_MESSAGE(core::contains(g.sent(4), "reads mute_label of texts, but words:texts gives no such key"), g.sent(4));
+  CHECK_MESSAGE(core::contains(g.sent(6), "@view app "), g.sent(6));
+  CHECK_FALSE_MESSAGE(core::contains(*r, "D12"), *r);
+}
+
+TEST_CASE("flat: names that do not meet are told to the worker once, then to the entry block, and stay in the result (ADR 0091)") {
+  Passed g;
+  g.writes("words.js", "var words = { texts: function () { return { title: 'Pig' }; } };\n");
+  g.model.tool("report", report("done"));
+  g.writes("board.js", "var board = { show: function (root, texts) { root.b = texts.mute_label; } };\n");
+  g.model.tool("report", report("done"));
+  g.model.tool("report", report("done"));  // it insists
+  g.writes("app.js", "board.show(document.body, words.texts());\n");
+  g.model.tool("report", report("done"));
+  auto r = g.start().implement("all");
+  REQUIRE(r);
+  REQUIRE(g.model.calls.size() >= 7);
+  CHECK_MESSAGE(core::contains(g.sent(5), "pass the data on under the names it reads"), g.sent(5));
+  CHECK_MESSAGE(core::contains(*r, "names of data that do not meet (karkas check, D12):\n- board reads mute_label"), *r);
+}
+
+TEST_CASE("flat: a worker reads the files of the block whose data it is handed, and writes none of them (ADR 0091)") {
+  Passed g;
+  write(g.d / "blocks/words/words.js", "var words = {};\n");
+  auto s = core::load_schema(g.d.path());
+  REQUIRE(s);
+  agents::Sandbox board(*s, "board", agents::Role::Worker);
+  CHECK(board.source_blocks() == std::vector<std::string>{"words"});
+  CHECK(board.resolve_read("words:words.js"));
+  CHECK_FALSE(board.resolve_write("words:words.js"));
+  CHECK(board.neighbor_blocks().empty());
+  CHECK_FALSE(agents::Sandbox(*s, "board", agents::Role::Tester).resolve_read("words:words.js"));
+}

@@ -90,6 +90,10 @@ class LeafToolHost final : public IToolHost {
   std::set<std::string> written_;
   std::string last_test_;
   bool api_written_ = false;
+  // Outside C/C++: the names this block reads and their maker does not give (D12, docs/adr/0091), told once at the report.
+  [[nodiscard]] std::vector<std::string> unmet_names() const;
+  std::optional<std::vector<std::string>> unmet_before_;  // before the first write
+  bool names_told_ = false;
 };
 
 // A group whose children are not designed yet: an error of the schema, but no mistake of the architect (13.1).
@@ -128,6 +132,9 @@ class ArchitectToolHost final : public IToolHost {
   bool no_errors_ = false;
   std::optional<std::vector<core::Issue>> before_;  // the issues at the first call
   int refused_ = 0;                                 // reports refused because of errors
+  // What the cards this run wrote leave unsaid (W14, docs/adr/0091): told once at the report.
+  [[nodiscard]] std::vector<std::string> open_warnings(const core::Schema& schema) const;
+  bool warned_ = false;
   std::optional<Sketch> sketch_;
   std::vector<std::string> alternatives_;
   std::map<std::string, std::string> map_;

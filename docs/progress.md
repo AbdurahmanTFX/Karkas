@@ -1404,3 +1404,10 @@
   said to have none (`karkas cost`, the Costs tab). The estimate of a turn is fitted anew on 81 sessions.
 - `karkas run` opens the page of a web project in the browser, runs the entry script of an interpreted language and picks the program named like the project.
 - `KARKAS_SERVE_PROJECT` in the environment of a session: its karkas serves the project of the run.
+
+## ADR 0091 — names that meet, runs left half done, what every client spent (2026-12-19)
+
+- Data one block makes and a third one gets is found from the cards: the worker that gets it sees the maker's notes and files, the maker is written first;
+  W14 (no note names its keys) and D12 (a key is read that nobody gives), both told to the agents while they can still correct it.
+- A block whose run ended before its report is marked and taken again by `implement`.
+- Gemini CLI, Qwen Code, Codex and OpenCode report their tokens themselves. `karkas test` names the test files by block.

@@ -129,7 +129,7 @@ std::string TestService::doctest_include(const std::string& built_with, const fs
 
 std::string compress_test_output(const std::string& output) {
   static const std::regex ansi("\x1b\\[[0-9;]*m");
-  static const std::regex interesting(R"((fail|error|assert|passed|abort|expected|test cases?|tests? ok|^\xe2\x84\xb9 (tests|pass) \d))", std::regex::icase);
+  static const std::regex interesting(R"((fail|error|assert|passed|abort|expected|test cases?|tests? ok|^\xe2\x84\xb9 (tests|pass) \d|^test at ))", std::regex::icase);
   static constexpr std::string_view kPassed = "\xe2\x9c\x94 ";  // the check mark of node --test
   static constexpr std::string_view kFailed = "\xe2\x9c\x96 ";  // and its cross: the name of the test need not say it failed
   std::vector<std::string> keep;
@@ -453,6 +453,17 @@ kk::Result<TestRun> TestService::check(const std::vector<std::string>& blocks, b
     out.ok = r->ok();
     std::string verdict = out.ok ? "ok" : r->timed_out ? "timed out" : fmt::format("FAILED (exit {})", r->exit_code);
     out.text = fmt::format("build ok; tests ({}): {}\n", what, verdict) + compress_test_output(r->output);
+    // Which tests those are: the command runs them all, and its output names none that passed.
+    std::map<std::string, std::vector<std::string>> of;
+    for (const auto& f : files) {
+      if (f.role == "test") of[f.block].push_back(fs::path(f.path).filename().string());
+    }
+    std::vector<std::string> parts;
+    for (const auto& [id, names] : of) {
+      if (blocks.empty()) parts.push_back(fmt::format("{} {}", id.empty() ? "the project" : id, names.size()));
+      else if (std::find(blocks.begin(), blocks.end(), id) != blocks.end()) parts.push_back(id + ": " + core::join(names, ", "));
+    }
+    if (!parts.empty()) out.text += (blocks.empty() ? "test files by block: " : "test files of ") + core::join(parts, blocks.empty() ? ", " : "; ") + "\n";
     if (!blocks.empty()) out.text += "(the project's own tests run as a whole, not per block)\n";
     return out;
   }

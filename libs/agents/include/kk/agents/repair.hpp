@@ -26,6 +26,9 @@ Baseline baseline_of(const TestRun& run);
 
 // The blocks `block` needs to build, transitively and without itself; a group needs the blocks inside it.
 std::set<std::string> uses_of(const core::Schema& schema, const std::string& block);
+// The blocks `block` is written after: those it uses and, outside C/C++, those that make the data it is handed
+// (core::handed_data, docs/adr/0091), so that it reads the names they chose.
+std::set<std::string> written_before(const core::Schema& schema, const std::string& block);
 
 // What `now` breaks that was whole before; empty = no regression. A block that did not build before, or that uses one
 // that did not, was never seen whole: its errors and failing tests are no regression.

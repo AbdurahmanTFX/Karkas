@@ -176,6 +176,9 @@ kk_model_for <block> explains it.
   diff that removes it, to start your kk_propose_change with.
 - Code calling a block that its card does not link to is drift (D02): fix the schema (change)
   or the code. kk_drift lists all drift.
+- JavaScript, Python and other languages without declared types: say on the card of the block that makes data what is
+  in it ("note texts: { title, hint }"). W14 names data another block gets and no note describes; D12 names a key that is
+  read and that its maker does not give.
 
 ## Stay on your task
 Do only the task you were given. A bug you notice on the way that is not your task: do not fix
