@@ -30,6 +30,7 @@ class SketchLayer {
   void hide();                                                                         // nothing of it is drawn in this frame
   void edit(const std::string& id);                                                    // its dialog
   void new_block(ImVec2 at);                                                           // the dialog of a new one
+  void remove(std::string id);                                                         // it goes with its dependencies
   void draw_bar(const Model& m);
   void draw(const Model& m, int underlay_channel);  // inside the node editor, under the links
   void new_link(std::uintptr_t a, std::uintptr_t b, const std::map<std::uintptr_t, std::string>& pin_of);

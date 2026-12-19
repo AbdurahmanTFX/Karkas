@@ -459,6 +459,14 @@ void SketchLayer::draw_bar(const Model& m) {
   }
 }
 
+void SketchLayer::remove(std::string id) {
+  design_.remember();
+  std::erase_if(design_.sketch.blocks, [&](const agents::SketchBlock& b) { return design_.sketch.id_of(b) == id; });
+  std::erase_if(design_.sketch.links, [&](const agents::SketchLink& l) { return l.from == id || l.to == id; });
+  design_.placed.erase(id);
+  design_.save();
+}
+
 void SketchLayer::popups(const Model& m) {
   (void)m;
   if (ImGui::BeginPopup("sketch_menu")) {
@@ -476,11 +484,7 @@ void SketchLayer::popups(const Model& m) {
     }
     ImGui::PushStyleColor(ImGuiCol_Text, theme::col(theme::kRed));
     if (ImGui::MenuItem(with_icon(Icon::Close, tr("Remove")).c_str())) {
-      design_.remember();
-      auto id = target_;
-      std::erase_if(design_.sketch.blocks, [&](const agents::SketchBlock& b) { return design_.sketch.id_of(b) == id; });
-      std::erase_if(design_.sketch.links, [&](const agents::SketchLink& l) { return l.from == id || l.to == id; });
-      design_.save();
+      remove(target_);
     }
     ImGui::PopStyleColor();
     ImGui::EndPopup();
