@@ -1,0 +1,32 @@
+@block apps.gui.panels.chat
+purpose the chat with the live feed of the agents
+kind    leaf
+thread  main
+est     L
+fn      draw_window(m) -> void
+fn      draw(m, inside_editor) -> void
+fn      follow_selection(m) -> void
+call    analysis.index:block
+call    models.catalog:mcp_client_name
+call    models.connect:launch_client_for
+call    agents.notes:proposals_in
+call    apps.gui.panels.tiles:begin
+call    apps.gui.panels.tiles:alone
+call    apps.gui.panels.tiles:header
+call    apps.gui.state:settings_changed
+call    apps.gui.state:cfg
+call    apps.gui.state:title
+call    apps.gui.work.model:approve_change via=queue
+call    apps.gui.work.model:reject_change via=queue
+call    apps.gui.work.model:stop_run via=queue
+call    apps.gui.work.sessions:busy
+call    apps.gui.work.sessions:send
+call    apps.gui.work.sessions:title
+use     base.text
+use     project.config
+use     project.model
+use     project.records
+use     project.schema
+use     apps.gui.look
+use     apps.gui.widgets
+inv     a change is approved here by the same function as karkas approve

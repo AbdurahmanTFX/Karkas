@@ -1,0 +1,17 @@
+@block apps.gui.window
+purpose the window of the system: frame, desktop windows, dropped files, pace of drawing
+kind    leaf
+thread  main
+est     M
+fn      begin_frame(inside) -> void
+fn      take_dropped() -> vector<string>
+fn      after_frame(now) -> double
+fn      done() -> bool
+fn      empty() -> bool
+fn      enabled() -> bool
+fn      virtual_positions() -> bool
+fn      before_new_frame() -> void
+fn      spot_for_new_window(size) -> ImVec2
+use     base.text
+use     apps.gui.look
+inv     idle CPU use stays near zero

@@ -1,0 +1,26 @@
+@block apps.gui.panels.editor
+purpose the middle of the window: schema, opened files, notes
+kind    leaf
+thread  main
+est     M
+fn      begin_frame(m) -> void
+fn      begin_window() -> bool
+fn      draw(m) -> void
+fn      save_notes(all) -> void
+call    apps.gui.canvas:draw
+call    apps.gui.canvas:draw_empty
+call    apps.gui.panels.chat:draw
+call    apps.gui.state:settings_changed
+call    apps.gui.state:title
+call    apps.gui.state:of
+call    apps.gui.window:take_dropped
+call    apps.gui.work.model:save_note via=queue
+call    apps.gui.work.model:attach_files via=queue
+call    apps.gui.work.model:open_in_editor via=queue
+use     base.markdown
+use     base.os
+use     base.text
+use     apps.gui.look
+use     apps.gui.widgets
+inv     a notes project's texts are written only by the human's edits
+inv     a note typed but not saved is written before the window closes

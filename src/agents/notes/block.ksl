@@ -12,6 +12,7 @@ fn      notes_proposal_preview(root, p) -> string
 fn      edits() -> vector<NoteEdit>
 fn      answer() -> string
 fn      summary() -> string
+fn      proposals_in(text) -> vector<string>
 call    edit.notes:unlinked_mentions
 call    edit.notes:mentions_of
 use     base.markdown

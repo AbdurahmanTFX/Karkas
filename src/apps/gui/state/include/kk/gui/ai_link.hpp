@@ -1,0 +1,101 @@
+#pragma once
+// The AI of the project as the window knows it (ADR 0011, 0024, 0055): karkas.toml, what was found on this machine, whether the
+// agents can work, and every change of those settings.
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "kk/base/error.hpp"
+#include "kk/gui/worker.hpp"
+#include "kk/models/discover.hpp"
+#include "kk/models/health.hpp"
+#include "kk/models/mcp_queue.hpp"
+#include "kk/project/config.hpp"
+
+namespace kk::gui {
+
+class State;
+
+class AiLink {
+ public:
+  explicit AiLink(State& s);
+
+  struct Said {        // what the AI pages say over their rows
+    std::string text;  // what was done, or what failed
+    std::string next;  // what is left to do by hand
+    bool failed = false;
+  };
+  [[nodiscard]] const project::Config& cfg() const { return cfg_; }
+  [[nodiscard]] const std::string& cfg_error() const { return cfg_error_; }
+  [[nodiscard]] const models::DiscoveryResult& found() const { return found_; }
+  [[nodiscard]] const models::AiHealth& health() const { return health_; }
+  [[nodiscard]] bool scanning() const { return scanning_; }
+  [[nodiscard]] bool scanned() const { return scanned_; }  // at least once
+  [[nodiscard]] const std::string& launch_now() const { return launch_now_; }
+  [[nodiscard]] const std::vector<std::string>& launch_clients() const { return launch_clients_; }
+  [[nodiscard]] const Said& said() const { return said_; }
+  // The AI the agents use, in a few words, or what it lacks (status bar, chat, start of the settings).
+  struct Status {
+    std::string text;
+    bool ready = false;
+    std::string detail;
+  };
+  void open_pages();
+  [[nodiscard]] Status status() const;
+  void start_scan();
+  void poll_scan();
+  void connect_api(const models::DiscoveredApi& api);
+  void add_api(const models::DiscoveredApi& api);
+  void connect_client(const std::string& client_id, bool switch_mode);
+  void disconnect_client(const std::string& client_id);
+  void disconnect_api(const models::DiscoveredApi& api);
+  void set_client(const std::string& client);
+  void set_launch(bool on);
+  void reload();
+  static void sync_claude_agents(const std::filesystem::path& root, const project::Config& cfg);
+  // What the AI pages say over their rows: what was done (and what is left to do by hand), or what failed.
+  void say(std::string text, std::string next = {});
+  void report(const VoidResult& r);
+  void set_pin(const std::string& section, const std::string& key, const std::string& tier);  // "" = unpin
+  [[nodiscard]] std::string tier_label(const std::string& tier) const;
+  [[nodiscard]] std::string effective_model(const Model& m, const std::string& block) const;
+  void set_auto(bool on);  // [agents] auto_approve in karkas.toml
+  // [agents] mode (ADR 0024): "api" or "mcp"; mode mcp writes the Claude Code subagents if missing.
+  void set_mode(const std::string& mode);
+  void fit_mcp_models();  // [mcp.*] maps fitted to the API ones (Claude tiers of the same strength)
+  // Turns of agents waiting for their MCP client (read at most once a second).
+  const std::vector<models::McpTurn>& mcp_waiting();
+  // "This ticket was worked on by another AI (was); the agents now go to ..." (ADR 0081).
+  [[nodiscard]] std::string other_ai_text(const std::string& was) const;
+
+ private:
+  // Async AI discovery + health check (ADR 0055).
+  struct Scan {
+    std::mutex mu;
+    bool scanning = false;
+    bool has_result = false;
+    models::DiscoveryResult result;
+    models::AiHealth health;
+    std::uint64_t serial = 0;
+  };
+
+  State& s_;
+  std::vector<models::McpTurn> mcp_waiting_;
+  double mcp_polled_ = -10.0;
+  project::Config cfg_;  // karkas.toml of the project (models, levels, blocks, roles)
+  std::string cfg_error_;
+  std::shared_ptr<Scan> scan_ = std::make_shared<Scan>();  // shared with the thread that looks
+  std::uint64_t scan_seen_ = 0;
+  models::DiscoveryResult found_;
+  models::AiHealth health_;
+  bool scanning_ = false;
+  bool scanned_ = false;
+  std::string launch_now_;                   // who starts by itself here ("" = none): models::resolve_launch, ADR 0075, 0076
+  std::vector<std::string> launch_clients_;  // the headless MCP clients ready for this project: models::launch_clients
+  Said said_;
+};
+
+}  // namespace kk::gui

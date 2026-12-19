@@ -1,0 +1,3 @@
+@block apps.gui.work
+purpose the work behind the window: what it reads, which programs it runs
+kind    group

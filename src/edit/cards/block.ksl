@@ -12,6 +12,11 @@ fn      apply_diff(root, diff, tolerate) -> Result<ApplyResult>
 fn      check_proposal(root, diff_text) -> Result<void>
 fn      propose_change(root, from, reason, diff_text) -> Result<project::Change>
 fn      accept_request(root, id, who) -> Result<project::BlockRequest>
+fn      op_add_block(s, parent, name, kind, purpose, thread) -> Result<EditOp>
+fn      op_connect(s, from_block, from_port, to_block, to_port) -> Result<EditOp>
+fn      op_disconnect(s, kind, src_block, src_port, dst_block, dst_port) -> Result<EditOp>
+fn      op_remove_block(s, id) -> Result<EditOp>
+fn      op_rename(s, id, new_name) -> Result<EditOp>
 call    edit.api:change_constants
 call    edit.api:is_const_line
 call    edit.api:check_constants

@@ -1,0 +1,19 @@
+@block apps.gui.widgets
+purpose pieces the panels are made of: rows, buttons, fields, Markdown, images, cursors
+kind    shared
+thread  main
+fn      decode_image(bytes, max_side) -> Pixels
+fn      markdown_view(id, doc, kind, max_blocks, max_width, image) -> optional<MdClick>
+fn      icon_button(id, icon, tooltip, on, text) -> bool
+fn      primary_button(label, size, fill) -> bool
+fn      search_box(id, text, hint, width, focus, large) -> bool
+fn      muted(fmt) -> void
+fn      update_cursor(skip) -> void
+fn      copy_button(id, text) -> bool
+fn      ellipsize(s, width) -> string
+use     base.markdown
+use     base.text
+use     project.schema
+use     apps.gui.look
+inv     a broken image gives a reason instead of a crash
+inv     decoding images never stops a frame

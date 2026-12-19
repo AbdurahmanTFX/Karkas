@@ -1,0 +1,41 @@
+@block apps.gui.state
+purpose what the panels share: place in the project, selection, AI, notes, marks, sketch
+kind    leaf
+thread  main
+est     L
+fn      cfg() -> project::Config
+fn      of(m, id) -> NoteText*
+fn      title(m, id) -> string
+fn      enter(scope) -> void
+fn      select(id) -> void
+fn      go_to(m, id) -> void
+fn      open_file(file, line) -> void
+fn      run_command(command) -> void
+fn      settings_changed() -> void
+call    analysis.index:block
+call    edit.init:write_claude_agents
+call    edit.init:write_agent_guide
+call    models.catalog:mcp_client_name
+call    models.catalog:mcp_tier_model
+call    models.connect:apply_api_preset
+call    models.connect:launch_clients
+call    models.connect:check_ai_health
+call    models.queue:waiting
+call    agents.sketch:empty
+call    agents.sketch:load_sketch
+call    agents.sketch:save_sketch
+call    apps.gui.work.model:reload_config via=queue
+call    apps.gui.work.model:open_link via=queue
+call    apps.gui.work.model:load_cleared via=queue
+call    apps.gui.work.sessions:send
+call    apps.gui.work.sessions:find_karkas_cli
+call    apps.gui.work.sessions:current_models
+use     base.markdown
+use     base.os
+use     base.text
+use     project.config
+use     project.records
+use     project.schema
+use     apps.gui.look
+use     apps.gui.widgets
+inv     a panel reaches another one only through this state or a function of its card

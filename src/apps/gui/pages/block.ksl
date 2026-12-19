@@ -1,0 +1,40 @@
+@block apps.gui.pages
+purpose settings of the program, of the project, of its AIs; the start page
+kind    leaf
+thread  main
+est     L
+fn      poll() -> void
+fn      draw(m) -> void
+fn      fetching_models() -> bool
+fn      busy() -> bool
+call    analysis.drift:check_drift
+call    analysis.index:block
+call    edit.cards:create
+call    edit.import:plan_import
+call    edit.init:write_claude_agents
+call    edit.init:has_code
+call    edit.init:init_project
+call    edit.notes:has_notes
+call    models.catalog:mcp_client_name
+call    models.catalog:mcp_tier_model
+call    models.catalog:provider_presets
+call    models.client:web_transport
+call    models.connect:apply_api_preset
+call    models.connect:best_api
+call    models.hub:delete_credentials
+call    models.hub:load_credentials
+call    models.hub:poll_device_login
+call    apps.gui.state:settings_changed
+call    apps.gui.state:cfg
+call    apps.gui.state:open_file
+call    apps.gui.work.model:reload_config via=queue
+call    apps.gui.work.model:open_folder via=queue
+call    apps.gui.work.model:refresh_run via=queue
+use     base.markdown
+use     base.os
+use     base.text
+use     project.config
+use     project.schema
+use     apps.gui.look
+use     apps.gui.widgets
+inv     karkas.toml changes only by a control the user pressed

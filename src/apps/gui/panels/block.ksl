@@ -1,0 +1,3 @@
+@block apps.gui.panels
+purpose the panels around the schema
+kind    group

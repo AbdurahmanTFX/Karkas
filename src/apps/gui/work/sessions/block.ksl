@@ -1,0 +1,25 @@
+@block apps.gui.work.sessions
+purpose what the window runs: chat commands, the program, a shell, the feed of a run
+kind    leaf
+thread  main
+est     L
+fn      current_models(cfg) -> vector<string>
+fn      ai_changed(model, cfg) -> bool
+fn      find_karkas_cli() -> filesystem::path
+fn      send(mode, text, scope) -> bool
+fn      busy() -> bool
+fn      current_ticket() -> string
+fn      start(options) -> Result<unique_ptr<Pty>>
+fn      phase() -> RunPhase
+fn      title() -> string
+call    models.catalog:mcp_client_name
+call    models.connect:launch_client_for
+call    models.connect:launch_clients
+call    models.queue:waiting
+call    models.queue:allow_client
+use     base.os
+use     base.text
+use     project.config
+use     project.model
+inv     the chat runs the same karkas commands a user would type
+inv     the green triangle runs the same karkas run a user would type; closing the GUI ends the program

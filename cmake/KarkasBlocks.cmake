@@ -135,3 +135,16 @@ function(kk_files_hash out)
   string(SUBSTRING "${_sum}" 0 16 _sum)
   set(${out} "${_sum}" PARENT_SCOPE)
 endfunction()
+
+# Files built into a block as one function: std::vector<std::span<const unsigned char>> kk::gui::<name>().
+function(kk_embed_binary target name)
+  set(src "${CMAKE_CURRENT_BINARY_DIR}/${name}_data.cpp")
+  set(list "${CMAKE_CURRENT_BINARY_DIR}/${name}.list")
+  string(REPLACE ";" "\n" text "${ARGN}")
+  file(CONFIGURE OUTPUT "${list}" CONTENT "${text}\n")
+  add_custom_command(OUTPUT "${src}"
+    COMMAND "${CMAKE_COMMAND}" "-DOUT=${src}" "-DNAME=${name}" "-DLIST=${list}" -P "${PROJECT_SOURCE_DIR}/cmake/EmbedBinary.cmake"
+    DEPENDS ${ARGN} "${list}" "${PROJECT_SOURCE_DIR}/cmake/EmbedBinary.cmake"
+    COMMENT "Embedding ${name}")
+  target_sources(${target} PRIVATE "${src}")
+endfunction()
