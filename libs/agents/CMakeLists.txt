@@ -1,5 +1,6 @@
 kk_add_library(agents
-  SOURCES src/sandbox.cpp src/header_contract.cpp src/loop.cpp src/tools.cpp src/router.cpp src/testing.cpp src/changes.cpp src/edit.cpp src/engine.cpp src/bench.cpp src/brief.cpp src/mcp_turns.cpp src/launcher.cpp src/api_edit.cpp src/build_files.cpp src/prototype.cpp src/run.cpp src/notes_agent.cpp src/requests.cpp src/repair.cpp
+  SOURCES src/sandbox.cpp src/header_contract.cpp src/loop.cpp src/tools.cpp src/router.cpp src/testing.cpp src/changes.cpp src/edit.cpp src/bench.cpp src/brief.cpp src/mcp_turns.cpp src/launcher.cpp src/api_edit.cpp src/build_files.cpp src/prototype.cpp src/run.cpp src/notes_agent.cpp src/requests.cpp src/repair.cpp
+          src/engine/adapt.cpp src/engine/approve.cpp src/engine/architect.cpp src/engine/ask.cpp src/engine/context.cpp src/engine/design.cpp src/engine/desk.cpp src/engine/engine.cpp src/engine/implement.cpp src/engine/step_text.cpp src/engine/tester.cpp src/engine/ticket.cpp src/engine/ticket_build.cpp src/engine/ticket_changes.cpp src/engine/ticket_decide.cpp src/engine/ticket_leaf.cpp src/engine/ticket_plan.cpp src/engine/ticket_run.cpp src/engine/ticket_tests.cpp src/engine/used_declarations.cpp src/engine/whole.cpp src/engine/worker.cpp
   PUBLIC_DEPS kk_core kk_index kk_code kk_runner kk_llm kk_metrics
   PRIVATE_DEPS kk_templates nlohmann_json::nlohmann_json spdlog::spdlog)
 # Developer builds (with tests) may use the build tree's doctest; packages carry only the embedded copy, so

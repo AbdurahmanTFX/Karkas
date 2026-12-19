@@ -1,54 +1,21 @@
 #pragma once
 // The scenarios of section 13 on top of the agent loop: design top-down with stops for
 // approval, implement leaves (testers, workers, composition root, integration tests),
-// tasks and debugging by descending the schema with append-only tickets (10, 11, 12).
-#include <functional>
+// tasks and debugging by descending the schema with append-only tickets (10, 11, 12). The steps are in the headers it
+// forwards to; a program outside the engine needs only this one (docs/adr/0093).
 #include <memory>
-#include <mutex>
 #include <string>
 #include <vector>
 
-#include "kk/agents/loop.hpp"
-#include "kk/agents/router.hpp"
-#include "kk/agents/testing.hpp"
+#include "kk/agents/desk.hpp"
+#include "kk/agents/leaf_outcome.hpp"
 #include "kk/agents/prototype.hpp"
+#include "kk/agents/testing.hpp"
 #include "kk/agents/types.hpp"
 #include "kk/core/config.hpp"
-#include "kk/core/tickets.hpp"
 #include "kk/index/index.hpp"
-#include "kk/llm/http.hpp"
-
-namespace kk::llm {
-struct DiscoverOptions;
-}  // namespace kk::llm
 
 namespace kk::agents {
-
-struct EngineOptions {
-  ProviderFactory providers;      // default: make_provider for the tier
-  ITestService* tests = nullptr;  // default: TestService (gen cmake + cmake + ctest)
-  index::ICodeAnalyzer* analyzer = nullptr;
-  std::function<void(const std::string&)> progress;  // one-line status messages
-  // Where the MCP clients that start by themselves are looked for (docs/adr/0076); default: this machine. Tests give a
-  // home of their own: a client of the machine never starts in a test.
-  std::shared_ptr<const llm::DiscoverOptions> discover;
-};
-
-struct LeafOutcome {
-  std::string status;  // fixed | done | failed | not_here | needs_contract_change | needs_info | needs_tester | escalated
-  std::string cause, fix, files, tests, api;
-  std::vector<std::string> proposal;
-  std::string proposal_error;  // why the worker's proposal was not usable as a KSL diff (if any)
-  std::string api_note;        // what happened to the own api/ (values re-frozen, changed to the card)
-  std::vector<std::pair<std::string, std::string>> left;  // block → what the report says it still needs (docs/adr/0086)
-  std::string tier;
-  int attempts = 0;
-  metrics::Tokens tokens;
-  double cost = 0;
-  bool tests_ok = false;
-  std::string test_text;
-  std::vector<std::string> reads;  // paths read (journal checks)
-};
 
 class Engine {
  public:
@@ -59,7 +26,7 @@ class Engine {
   Engine& operator=(const Engine&) = delete;
 
   index::Index& index();
-  [[nodiscard]] const core::Config& config() const { return cfg_; }
+  [[nodiscard]] const core::Config& config() const;
 
   // --- 13.1 new project -------------------------------------------------------------------
   // sketch: the human's prototype of the level (docs/adr/0035): the architect keeps its blocks and
@@ -70,8 +37,6 @@ class Engine {
   kk::Result<std::string> approve(const std::string& what, const std::string& block = "");
   kk::Result<std::string> reject(const std::string& change_id);
   kk::Result<std::string> implement(const std::string& target);
-  // implement() of a project whose blocks keep their files in their folders (core::flat_blocks, docs/adr/0086).
-  kk::Result<std::string> implement_flat(const std::string& target);
 
   // karkas adapt (docs/adr/0061): the architect makes an imported schema meaningful, group by group, top down —
   // purposes, names, sub-groups and moves as an edit script, guarantees as proposed changes. scope: a group,
@@ -116,11 +81,8 @@ class Engine {
   std::string context_for(Role role, const std::string& block, const std::string& task = {});
 
  private:
-  Engine(fs::path root, core::Config cfg, EngineOptions opts);
-  struct Impl;
-  std::unique_ptr<Impl> impl_;
-  fs::path root_;
-  core::Config cfg_;
+  explicit Engine(std::unique_ptr<Desk> desk);
+  std::unique_ptr<Desk> desk_;
 };
 
 }  // namespace kk::agents

@@ -2,6 +2,7 @@
 
 #include "kk/agents/changes.hpp"
 #include "kk/agents/engine.hpp"
+#include "kk/agents/router.hpp"
 #include "kk/code/import.hpp"
 #include "kk/core/cancel.hpp"
 #include "kk/core/now.hpp"
