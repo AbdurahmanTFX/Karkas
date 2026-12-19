@@ -133,7 +133,7 @@ void Ui::draw_settings_window(const Model* m) {
     const float d = static_cast<float>(i) * 2.0f;
     under->AddRect(ImVec2(a.x - d, a.y - d + 4), ImVec2(b.x + d, b.y + d + 4), theme::shade(40 - i * 4), 10 + d, 0, 2.0f);
   }
-  if (api_edit_.empty() && !keys::listening() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape) &&
+  if (!editing_api() && !keys::listening() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape) &&
       !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
     show_settings_ = false;
   }
@@ -245,7 +245,7 @@ void Ui::draw_settings_window(const Model* m) {
     case SettingsPage::Look: changed |= appearance_page(settings_); break;
     case SettingsPage::Schema:
       changed |= schema_page(settings_);
-      if (m != nullptr && m->snap && ui::icon_button("sizes", Icon::Undo, nullptr, false, tr("Reset block sizes in this view"))) save_view(*m, true);
+      if (m != nullptr && m->snap && ui::icon_button("sizes", Icon::Undo, nullptr, false, tr("Reset block sizes in this view"))) reset_sizes_ = true;
       break;
     case SettingsPage::Keys: changed |= keys_page(settings_); break;
     case SettingsPage::Guide: guide_page(0); break;
@@ -257,7 +257,7 @@ void Ui::draw_settings_window(const Model* m) {
   ImGui::PopStyleVar();
   ImGui::EndChild();
   ImGui::PopID();
-  if (!api_edit_.empty()) draw_api_form();
+  if (editing_api()) draw_api_form();
   if (changed) settings_changed();
   ImGui::End();
 }

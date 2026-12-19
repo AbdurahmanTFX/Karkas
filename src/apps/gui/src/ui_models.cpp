@@ -149,6 +149,9 @@ void Ui::poll_ai_scan() {
       ai_scanned_once_ = true;
     }
   }
+}
+
+void Ui::poll_form_models() {
   if (api_fetch_) {
     std::lock_guard lk(api_fetch_->mu);
     if (api_fetch_->done) {

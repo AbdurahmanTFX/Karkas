@@ -65,7 +65,7 @@ void Ui::project_about_page(const Model* m) {
     ui::muted("%s", tr("Open a project first."));
     return;
   }
-  if (!std::exchange(project_info_read_, true)) project_info_ = read_project_info(root_);
+  if (std::exchange(project_info_stale_, false)) project_info_ = read_project_info(root_);
   const auto& p = project_info_;
   const float em = ImGui::GetFontSize();
   if (!p.error.empty()) {
@@ -139,7 +139,7 @@ void Ui::project_build_page() {
     ui::muted("%s", tr("Open a project first."));
     return;
   }
-  if (!std::exchange(project_info_read_, true)) project_info_ = read_project_info(root_);
+  if (std::exchange(project_info_stale_, false)) project_info_ = read_project_info(root_);
   const auto& p = project_info_;
   const float em = ImGui::GetFontSize();
 

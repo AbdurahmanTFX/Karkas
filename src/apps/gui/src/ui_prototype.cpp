@@ -64,6 +64,12 @@ void Ui::load_prototype() {
   sketch_mtime_ = std::filesystem::last_write_time(agents::sketch_path(root_), ec);
 }
 
+void Ui::reload_sketch() {
+  std::error_code ec;
+  auto t = std::filesystem::last_write_time(agents::sketch_path(root_), ec);
+  if (!ec && t != sketch_mtime_) load_prototype();
+}
+
 void Ui::save_prototype() {
   if (auto r = agents::save_sketch(root_, sketch_); !r) sketch_msg_ = r.error().message;
   std::error_code ec;
@@ -126,9 +132,7 @@ void Ui::draw_prototype_bar(const Model& m) {
   // The architect's run writes the sketch too (its renames, "sent"): read it again when it changed.
   if (ImGui::GetTime() - sketch_polled_ > 1.0) {
     sketch_polled_ = ImGui::GetTime();
-    std::error_code ec;
-    auto t = std::filesystem::last_write_time(agents::sketch_path(root_), ec);
-    if (!ec && t != sketch_mtime_) load_prototype();
+    reload_sketch();
   }
   place_realized(m);
   ImGui::AlignTextToFramePadding();
@@ -386,7 +390,7 @@ void Ui::send_prototype(const Model& m) {
     sketch_msg_ = plan.error;
     return;
   }
-  if (!chat_ || chat_->busy()) {
+  if (chat_->busy()) {
     sketch_msg_ = tr("The chat is busy, try again when it is done");
     return;
   }

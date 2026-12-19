@@ -128,6 +128,7 @@ class Ui {
   void collect_palette(const Model* m);
   void run_palette_item(const Model* m, const PaletteItem& it);
   void draw_palette(const Model* m);
+  [[nodiscard]] bool palette_open() const { return palette_open_; }
   bool palette_open_ = false;
   std::string palette_text_;
   std::vector<PaletteItem> palette_items_;
@@ -180,6 +181,7 @@ class Ui {
   [[nodiscard]] bool bottom_visible() const;
   [[nodiscard]] bool tab_visible(const char* key) const;
   void set_tab_visible(const char* key, bool on);
+  void dock_new(Tile t);  // a tile the saved layout does not know yet takes its default edge
   Area work_, free_area_;
   std::uint32_t dock_id_ = 0;
   bool reset_layout_ = false;
@@ -213,6 +215,7 @@ class Ui {
   [[nodiscard]] AiStatus ai_status() const;
   void start_ai_scan();
   void poll_ai_scan();
+  void poll_form_models();  // each frame: the models a server was asked for
   void connect_discovered_api(const models::DiscoveredApi& api);
   void add_discovered_api(const models::DiscoveredApi& api);
   void connect_discovered_mcp(const std::string& client_id, bool switch_mode);
@@ -265,6 +268,11 @@ class Ui {
   std::string inv_edit_block_;
   std::map<std::string, int> pin_counts_;
   std::uint64_t pin_counts_serial_ = ~0ULL;
+  void pins_changed() { ++pins_version_; }
+  void remarks_changed() { ++remarks_version_; }
+  [[nodiscard]] int pins_version() const { return pins_version_; }
+  [[nodiscard]] int remarks_version() const { return remarks_version_; }
+  [[nodiscard]] bool has_owners() const { return !owners_.empty(); }  // the project has a team
   int pins_version_ = 0;  // bumped by every change of a pin made here
   int pin_counts_version_ = -1;
   std::string pins_key_;  // block|version of pins_shown_
@@ -319,6 +327,8 @@ class Ui {
   std::unique_ptr<Console, ConsoleGone> console_;
   bool terminal_focus_ = false;  // the terminal takes the keyboard in the next frame
   void bottom_terminal(const Model& m);
+  void canvas_frame(const Model& m);  // each frame, before anything is drawn
+  void editor_frame(const Model* m);  // the same
   void pump_terminal();  // every frame: what the shell wrote goes onto its screen
   void open_terminal();  // its tab in front, with the keyboard
   float draw_run_buttons(const Model* m, float right, float y);  // ends at `right`; returns where it starts
@@ -359,7 +369,6 @@ class Ui {
   std::string note_target_;    // the topic a new note goes into, or the note retitled / removed
   std::string note_title_buf_;
   bool note_dialog_focus_ = false;
-  std::shared_ptr<const std::map<std::string, NoteText>> note_texts_;  // of the last model (saving at exit)
   // Markdown notes (ADR 0040): a note's tab shows its text, the text rendered, or both side by side; its
   // links lead to notes (a tab), web addresses and files (their programs).
   enum class NoteView { Edit = 0, Split = 1, Preview = 2 };
@@ -411,6 +420,7 @@ class Ui {
   void panel_actions(const char* key, int shown, int hidden, const std::function<void()>& clear_all,
                      const std::function<void()>& restore);
   void cleared_changed();
+  void ask_about(ChatScope scope);  // the chat in front, about this block or ticket
   void interrupt_process(int pid);  // SIGINT, like Ctrl+C in the terminal of the command
   // the orchestrator chat (ui_chat.cpp, ADR 0019) and the live feed of agent runs (ADR 0021)
   void draw_chat_window(const Model* m);
@@ -484,6 +494,13 @@ class Ui {
   void sketch_remember();  // before a change of the sketch
   void add_block_here();   // "+", Add block: a block of the schema, in design mode one of the sketch
   void undo_sketch();
+  [[nodiscard]] bool can_undo_sketch() const { return !sketch_undo_.empty(); }
+  void reload_sketch();  // when the file on disk is another one: the engine writes it too
+  void sketch_menu_of(const std::string& id) { sketch_target_ = id; }  // the block the menu is opened for
+  std::map<std::string, ImVec2> take_realized() { return std::exchange(sketch_apply_, {}); }  // the places place_realized found
+  void hide_sketch();  // nothing of it is drawn in this frame
+  void edit_sketch_block(const std::string& id);  // its dialog
+  void new_sketch_block(ImVec2 at);               // the dialog of a new one
   void load_prototype();
   void save_prototype();
   void set_prototype(bool on);
@@ -544,7 +561,7 @@ class Ui {
   SettingsPage settings_page_ = SettingsPage::Look;
   SettingsPage program_page_ = SettingsPage::Look, project_page_ = SettingsPage::ProjectAbout;  // last shown of each
   ProjectInfo project_info_;  // read when the project window opens and after a change of karkas.toml
-  bool project_info_read_ = false;
+  bool project_info_stale_ = true;
   std::map<std::string, std::string> project_edit_;  // the command fields while they are typed in, by key
   std::string project_msg_;  // the last save: its error, or what was written
   bool project_msg_failed_ = false;
@@ -563,6 +580,9 @@ class Ui {
   std::vector<std::string> api_live_models_;
   std::string api_fetch_msg_;
   bool api_fetching_ = false;
+  [[nodiscard]] bool fetching_models() const { return api_fetching_; }
+  [[nodiscard]] bool editing_api() const { return !api_edit_.empty(); }
+  bool reset_sizes_ = false;  // the sizes of the blocks in this view go back to what their text needs
   struct ModelFetchState {
     std::mutex mu;
     bool done = false;
@@ -600,7 +620,6 @@ class Ui {
   std::string ai_next_step_;
   std::string launch_now_;                 // who starts by itself here ("" = none): models::resolve_launch, ADR 0075, 0076
   std::vector<std::string> launch_clients_;  // the headless MCP clients ready for this project: models::launch_clients
-  bool side_visible_ = true;
   std::string filter_;       // of the tree
   std::string tree_scope_;   // the level the tree was opened to
   char search_[128] = {};
@@ -695,6 +714,7 @@ class Ui {
   std::string tree_hover_;        // block under the mouse in the tree (this frame)
   std::string hover_frame_;       // opened group whose path bar is under the mouse
   bool fit_on_apply_ = false;     // fit the view when the next layout arrives (open/close)
+  [[nodiscard]] bool canvas_hovered() const { return canvas_hovered_; }
   bool canvas_hovered_ = false;   // the mouse is over the schema canvas (it sets its own cursor)
   bool drag_from_node_ = false;   // the left drag started on a block (move cursor)
   bool locked_press_ = false;     // locked: the left press was on a block or a point (a hint while dragging)

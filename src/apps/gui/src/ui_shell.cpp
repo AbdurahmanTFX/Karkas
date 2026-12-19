@@ -83,12 +83,11 @@ float status_item_width(const std::string& text) { return ImGui::CalcTextSize(te
 bool Ui::draw(const std::shared_ptr<const Model>& mp, bool first_frame) {
   pulse_ = ImGui::GetTime();
   poll_ai_scan();
+  poll_form_models();
   const Model* m = mp && mp->snap ? mp.get() : nullptr;
-  images_.upload();  // images decoded since the last frame (ADR 0041)
-  note_focus_prev_ = std::exchange(note_window_focused_, std::string());
-  if (m != nullptr) note_files_frame(*m);
+  editor_frame(m);
   if (m != nullptr) {
-    if (m->serial > sizes_serial_ && resizing_.empty()) sizes_.clear();  // the model has them now
+    canvas_frame(*m);
     active_blocks_.clear();
     for (const auto& a : m->active) active_blocks_.insert(a.block);
   }
@@ -144,7 +143,6 @@ bool Ui::draw(const std::shared_ptr<const Model>& mp, bool first_frame) {
     select(m->snap->block(req_.scope) != nullptr ? req_.scope : "");
   }
   update_chat_scope(*m);
-  note_texts_ = m->note_texts;
   if (notes_) autosave_notes(false);
   draw_editor(*m);
   // A project without blocks is a conversation (ADR 0071): the panels would have nothing to show yet.
@@ -156,15 +154,15 @@ bool Ui::draw(const std::shared_ptr<const Model>& mp, bool first_frame) {
   draw_settings_window(m);
   draw_chat_window(m);
   // Esc clears the selection, from any panel; a text field, a menu or a dialog takes it first (docs/adr/0072).
-  if (!picked_.empty() && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::GetIO().WantTextInput && !palette_open_ && !show_settings_ &&
+  if (!picked_.empty() && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::GetIO().WantTextInput && !palette_open() && !show_settings_ &&
       !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
     clear_picks();
   }
   draw_dialogs(*m);
   if (notes_) draw_note_dialogs(*m);
   order_windows();
-  ui::update_cursor(canvas_hovered_);
-  return !m->active.empty() || (chat_ && chat_->busy()) || ai_scanning_ || api_fetching_;
+  ui::update_cursor(canvas_hovered());
+  return !m->active.empty() || chat_->busy() || ai_scanning_ || fetching_models();
 }
 
 // --- windows ---------------------------------------------------------------------------------
@@ -229,6 +227,11 @@ Ui::TileMode Ui::tile_mode(Tile t) const {
   ImGuiWindow* w = ImGui::FindWindowByName(info(t).window);
   if (w == nullptr) return TileMode::Docked;  // not drawn yet: the default layout
   return w->DockId != 0 ? TileMode::Docked : TileMode::Floating;
+}
+
+void Ui::dock_new(Tile t) {
+  int& asked = tile_request_[static_cast<std::size_t>(t)];
+  if (asked == 0 && tile_mode(t) == TileMode::Docked) asked = 1;
 }
 
 void Ui::set_tile_mode(Tile t, TileMode mode) {
@@ -784,7 +787,7 @@ void Ui::draw_status_bar(const Model* m) {
         }
       }
       run_status_item(m);
-      if (chat_ && chat_->busy()) {
+      if (chat_->busy()) {
         float a = static_cast<float>(0.6 + 0.4 * std::sin(pulse_ * 5.0));
         std::string t = chat_->current_ticket();
         std::string label = t.empty() ? std::string(tr("orchestrator: working")) : fmt::format(fmt::runtime(tr("orchestrator: {}")), t);
@@ -1330,7 +1333,12 @@ void Ui::draw_editor(const Model& m) {
     if (!proto_on_ && (m.snap->blocks.empty() || (m.graph.nodes.empty() && m.req.scope == req_.scope))) {
       ImGui::SetCursorScreenPos(body_min);
       ImGui::BeginChild("##empty", body_size, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-      draw_empty(m);
+      if (chat_in_editor(&m)) {  // a project without blocks starts as a conversation (ADR 0071)
+        if (!std::exchange(chat_greeted_, true)) chat_focus_ = true;
+        draw_chat(&m, true);
+      } else {
+        draw_empty(m);
+      }
       ImGui::EndChild();
     } else {
       ImGui::SetCursorScreenPos(work_.min);
@@ -1466,7 +1474,7 @@ void Ui::schema_tools(const Model& m) {
   view_button();
   line();
   // Design mode: Undo takes back the last change of the sketch, not one of the schema.
-  ImGui::BeginDisabled(designing() ? sketch_undo_.empty() : (!m.can_undo || locked));
+  ImGui::BeginDisabled(designing() ? !can_undo_sketch() : (!m.can_undo || locked));
   if (ui::icon_button("tb_undo", Icon::Undo, designing() ? tr("Undo the last change of the sketch") : tr("Undo the last edit"))) {
     if (designing()) {
       undo_sketch();
@@ -1886,7 +1894,7 @@ int Ui::pin_count(const std::string& block) const {
 
 void Ui::inspector_pins(const std::string& block, const std::string& dir, bool group) {
   const fs::path file = block.empty() ? root_ / "pins.ksl" : root_ / dir / "pins.ksl";
-  const std::string key = block + "|" + std::to_string(pins_version_);
+  const std::string key = block + "|" + std::to_string(pins_version());
   if (pins_key_ != key) {
     pins_key_ = key;
     pins_shown_.clear();
@@ -1907,7 +1915,7 @@ void Ui::inspector_pins(const std::string& block, const std::string& dir, bool g
     }
     (void)edit::write_block_guides(*schema);
     pins_msg_.clear();
-    ++pins_version_;
+    pins_changed();
   };
   ImGui::PushTextWrapPos(0);
   if (pins_shown_.empty()) {
@@ -2018,7 +2026,7 @@ int Ui::remark_count(const std::string& block) const {
 }
 
 void Ui::inspector_remarks(const std::string& block) {
-  const std::string key = block + "|" + std::to_string(remarks_version_);
+  const std::string key = block + "|" + std::to_string(remarks_version());
   if (remarks_key_ != key) {
     remarks_key_ = key;
     remarks_shown_.clear();
@@ -2036,7 +2044,7 @@ void Ui::inspector_remarks(const std::string& block) {
   }
   auto done = [&](const VoidResult& r) {
     remarks_msg_ = r ? std::string() : r.error().message;
-    ++remarks_version_;
+    remarks_changed();
   };
   ImGui::PushTextWrapPos(0);
   ui::muted("%s", tr("The AI does not see these"));
@@ -2070,7 +2078,7 @@ void Ui::inspector_remarks(const std::string& block) {
           done(ref ? VoidResult{} : VoidResult(std::unexpected(ref.error())));
           if (ref) {
             (void)edit::write_block_guides(*schema);
-            ++pins_version_;
+            pins_changed();
           }
         }
       }
@@ -2172,7 +2180,7 @@ void Ui::inspector_team_project() {
       t.project = schema && !schema->project.name.empty() ? schema->project.name : root_.filename().string();
       auto r = project::save_team(root_, t);
       team_msg_ = r ? std::string() : r.error().message;
-      ++remarks_version_;
+      remarks_changed();
     }
   } else {
     const auto& t = **team;
@@ -2203,7 +2211,7 @@ void Ui::inspector_team_project() {
         team_msg_ = r ? std::string() : r.error().message;
         if (r) team_member_new_.clear();
       }
-      ++remarks_version_;
+      remarks_changed();
     }
     ImGui::EndDisabled();
   }
@@ -2212,7 +2220,7 @@ void Ui::inspector_team_project() {
 }
 
 void Ui::inspector_team_block(const std::string& block) {
-  if (owners_.empty() && !project::load_team(root_).value_or(std::nullopt)) return;  // no team: nothing to show
+  if (!has_owners() && !project::load_team(root_).value_or(std::nullopt)) return;  // no team: nothing to show
   auto team = project::load_team(root_);
   if (!team || !team->has_value()) return;
   auto t = **team;
@@ -2228,7 +2236,7 @@ void Ui::inspector_team_block(const std::string& block) {
         std::erase_if(t.assignments, [&](const project::Assignment& x) { return x.block == block; });
         auto r = project::save_team(root_, t);
         team_msg_ = r ? std::string() : r.error().message;
-        ++remarks_version_;
+        remarks_changed();
       }
       // What the member gets: their workspace, as karkas team export makes it.
       if (ImGui::TreeNode(fmt::format(fmt::runtime(tr("What {} gets")), a->member).c_str())) {
@@ -2267,7 +2275,7 @@ void Ui::inspector_team_block(const std::string& block) {
         }
         if (r) r = project::save_team(root_, t);
         team_msg_ = r ? std::string() : r.error().message;
-        ++remarks_version_;
+        remarks_changed();
       }
     }
   }
@@ -2324,7 +2332,7 @@ void Ui::draw_inspector(const Model& m) {
       const int pins = pin_count("");
       if (ui::section(counted(tr("PINNED FOR THE PROJECT"), pins, "###proj_pins").c_str(), pins > 0)) inspector_pins("", "", true);
       refresh_remark_counts(m);
-      if (ui::section((std::string(tr("TEAM")) + "###proj_team").c_str(), !owners_.empty())) inspector_team_project();
+      if (ui::section((std::string(tr("TEAM")) + "###proj_team").c_str(), has_owners())) inspector_team_project();
     }
     if (!notes_ && !statuses.empty() && ui::section((std::string(tr("STATUSES")) + "###proj_st").c_str())) {
       for (const auto& [st, n] : statuses) {
@@ -2373,10 +2381,7 @@ void Ui::draw_inspector(const Model& m) {
   ImGui::PopTextWrapPos();
   ImGui::Spacing();
   if (ui::icon_button("in_chat", Icon::Chat, tr("Chat about this block"))) {  // the changes stay inside this block
-    chat_scope_ = {ChatScope::Kind::Block, b->id};
-    show_chat_ = true;
-    chat_focus_ = true;
-    chat_window_focus_ = true;
+    ask_about({ChatScope::Kind::Block, b->id});
   }
   if (b->kind == "group") {
     ImGui::SameLine(0, 2);

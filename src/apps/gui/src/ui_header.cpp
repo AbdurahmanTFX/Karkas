@@ -246,7 +246,7 @@ void Ui::show_guide() { open_settings_window(false, SettingsPage::Guide); }
 void Ui::open_settings_window(bool project, std::optional<SettingsPage> page) {
   show_settings_ = true;
   settings_page_ = page.value_or(project ? project_page_ : program_page_);
-  if (project) project_info_read_ = false;  // read again: the card or karkas.toml may have changed since
+  if (project) project_info_stale_ = true;  // read again: the card or karkas.toml may have changed since
 }
 
 void Ui::toggle_settings_window() {
@@ -275,7 +275,7 @@ void Ui::collect_palette(const Model* m) {
   using keys::Action;
   if (!notes_) {
     command(Action::Run);
-    if (run_ && run_->busy()) command(Action::Stop);
+    if (run_->busy()) command(Action::Stop);
     command(Action::Tests);
     command(Action::Check);
     command(Action::Add);
@@ -283,7 +283,7 @@ void Ui::collect_palette(const Model* m) {
     command(Action::Add, tr("New note"));
   }
   command(Action::Chat, tr("Write in the chat"));
-  if (designing() ? !sketch_undo_.empty() : (m != nullptr && m->can_undo)) command(Action::Undo);
+  if (designing() ? can_undo_sketch() : (m != nullptr && m->can_undo)) command(Action::Undo);
   for (auto a : {Action::Arrange, Action::Levels, Action::Fit, Action::SchemaOnly}) command(a);
   command(Action::Lock, settings_.schema_locked ? tr("Unlock the schema") : nullptr);
   if (!notes_) {

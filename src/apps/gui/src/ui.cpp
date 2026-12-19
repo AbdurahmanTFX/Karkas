@@ -212,6 +212,11 @@ void Ui::propose_unlink(std::vector<LinkDesc> links) {
   preview_open_ = true;
 }
 
+void Ui::canvas_frame(const Model& m) {
+  if (m.serial > sizes_serial_ && resizing_.empty()) sizes_.clear();  // the model has them now
+  if (std::exchange(reset_sizes_, false)) save_view(m, true);
+}
+
 void Ui::set_all_levels(const Model& m, bool on) {
   (void)m;
   req_.all_levels = on;
@@ -2185,10 +2190,13 @@ void Ui::draw_graph(const Model& m) {
 
   // The prototype of this level (ADR 0035): ghost blocks and dependencies the human sketches.
   if (proto_on_ && sketch_.scope == scope) {
+    for (const auto& [id, p] : take_realized()) {
+      ed::SetNodePosition(hid("node:" + id), p);  // a realized block goes where the human drew it
+      placed_[id] = {p.x, p.y};
+    }
     draw_sketch(m, underlay_channel);
   } else {
-    sketch_nodes_.clear();
-    sketch_pin_of_.clear();
+    hide_sketch();
   }
 
   // Draw a link from an out port or fn to a consumer (14.6).
@@ -2299,8 +2307,7 @@ void Ui::draw_graph(const Model& m) {
     if (locked) dbl = ed::NodeId();  // a prototype block is not edited while locked
   }
   if (dbl && sketch_nodes_.contains(dbl.Get())) {
-    sketch_target_ = sketch_nodes_[dbl.Get()];  // edit the prototype block
-    sketch_dialog_ = true;
+    edit_sketch_block(sketch_nodes_[dbl.Get()]);
   } else if (dbl && node_of.contains(dbl.Get()) && !shift) {
     const auto* b = snap.block(node_of[dbl.Get()]);
     if (b->kind == "group") {
@@ -2392,7 +2399,7 @@ void Ui::draw_graph(const Model& m) {
     // is theirs.
   } else if (ed::ShowNodeContextMenu(&ctx) && (node_of.contains(ctx.Get()) || (!locked && sketch_nodes_.contains(ctx.Get())))) {
     if (sketch_nodes_.contains(ctx.Get())) {
-      sketch_target_ = sketch_nodes_[ctx.Get()];
+      sketch_menu_of(sketch_nodes_[ctx.Get()]);
       ImGui::OpenPopup("sketch_menu");
     } else {
       target_ = node_of[ctx.Get()];
@@ -2556,9 +2563,7 @@ void Ui::draw_graph(const Model& m) {
   } else if (ImGui::BeginPopup("bg_menu")) {
     if (design_here()) {  // design mode: the block is the sketch's, where the menu was opened
       if (ImGui::MenuItem(with_icon(Icon::Sketch, tr("Add block...")).c_str())) {
-        sketch_new_pos_ = bg_menu_at_;
-        sketch_target_.clear();
-        sketch_dialog_ = true;
+        new_sketch_block(bg_menu_at_);
       }
     } else if (notes_) {
       if (ImGui::MenuItem(with_icon(Icon::Plus, tr("New note...")).c_str())) {
@@ -2874,11 +2879,6 @@ void dashed_curve(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 col, float thick, bo
 }  // namespace
 
 void Ui::draw_sketch(const Model& m, int underlay_channel) {
-  for (const auto& [id, p] : sketch_apply_) {
-    ed::SetNodePosition(hid("node:" + id), p);  // a realized block goes where the human drew it
-    placed_[id] = {p.x, p.y};
-  }
-  sketch_apply_.clear();
   sketch_nodes_.clear();
   sketch_pin_of_.clear();
   sketch_pin_port_.clear();
@@ -3065,9 +3065,24 @@ void Ui::draw_sketch(const Model& m, int underlay_channel) {
     for (const auto& [nid, sid] : sketch_nodes_) take(nid);
     const CanvasBox view{ed::ScreenToCanvas(ImVec2(free_area_.min.x, free_area_.min.y + chrome_h_)), ed::ScreenToCanvas(free_area_.max)};
     sketch_new_pos_ = free_spot(ed::ScreenToCanvas(c), ImVec2(w, 110.0f * scale), taken, view, 30.0f * scale);
-    sketch_target_.clear();
-    sketch_dialog_ = true;
+    new_sketch_block(sketch_new_pos_);
   }
+}
+
+void Ui::hide_sketch() {
+  sketch_nodes_.clear();
+  sketch_pin_of_.clear();
+}
+
+void Ui::edit_sketch_block(const std::string& id) {
+  sketch_target_ = id;
+  sketch_dialog_ = true;
+}
+
+void Ui::new_sketch_block(ImVec2 at) {
+  sketch_new_pos_ = at;
+  sketch_target_.clear();
+  sketch_dialog_ = true;
 }
 
 void Ui::sketch_new_link(std::uintptr_t a, std::uintptr_t b, const std::map<std::uintptr_t, std::string>& pin_of) {
@@ -3139,12 +3154,7 @@ void Ui::fit_view() {
 }
 
 void Ui::draw_empty(const Model& m) {
-  // A project without blocks starts as a conversation (ADR 0071); an empty level asks for its first block.
-  if (chat_in_editor(&m)) {
-    if (!std::exchange(chat_greeted_, true)) chat_focus_ = true;
-    draw_chat(&m, true);
-    return;
-  }
+  (void)m;
   const ImVec2 avail = ImGui::GetContentRegionAvail();
   const ImVec2 p = ImGui::GetCursorScreenPos();
   const float fs = ImGui::GetFontSize();
@@ -3277,7 +3287,7 @@ void Ui::draw_dialogs(const Model& m) {
           r = std::unexpected(added.error());
         } else {
           (void)edit::write_block_guides(*schema);  // the pins next to the code too, for agents that read files
-          ++pins_version_;
+          pins_changed();
         }
         if (r) {
           pin_dialog_text_.clear();

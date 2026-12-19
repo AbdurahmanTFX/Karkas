@@ -282,6 +282,12 @@ MdImageFn Ui::note_image_fn(const std::string& note_file) {
   };
 }
 
+void Ui::editor_frame(const Model* m) {
+  images_.upload();  // images decoded since the last frame (ADR 0041)
+  note_focus_prev_ = std::exchange(note_window_focused_, std::string());
+  if (m != nullptr) note_files_frame(*m);
+}
+
 void Ui::note_files_frame(const Model& m) {
   // Files dropped on the window go into the Markdown note whose tab is open, else the note selected.
   if (auto dropped = take_dropped(); !dropped.empty()) {

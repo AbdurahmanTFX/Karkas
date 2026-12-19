@@ -97,19 +97,19 @@ void Ui::draw_bottom(const Model& m) {
     const char* key;
     Icon ic;
     std::string label;
-    void (Ui::*body)(const Model&);
+    std::function<void()> body;
   };
   std::string run_label = tr("Run");
-  if (run_ && run_->busy()) run_label += run_->phase() == RunPhase::Building ? std::string(" ●") : std::string(" ●");
+  if (run_->busy()) run_label += run_->phase() == RunPhase::Building ? std::string(" ●") : std::string(" ●");
   const std::array<Tab, 7> tabs = {{
-      {Tile::Tickets, "tickets", Icon::Ticket, tickets == 0 ? std::string(tr("Tickets")) : fmt::format("{} {}", tr("Tickets"), tickets), &Ui::bottom_tickets},
+      {Tile::Tickets, "tickets", Icon::Ticket, tickets == 0 ? std::string(tr("Tickets")) : fmt::format("{} {}", tr("Tickets"), tickets), [&] { bottom_tickets(m); }},
       {Tile::Agents, "agents", Icon::Agent, m.active.empty() ? std::string(tr("Agents")) : fmt::format("{} {}", tr("Agents"), m.active.size()),
-       &Ui::bottom_agents},
-      {Tile::Build, "build", Icon::Hammer, tr("Build & tests"), &Ui::bottom_tests},
-      {Tile::Costs, "costs", Icon::Coins, tr("Costs"), &Ui::bottom_costs},
-      {Tile::Drift, "drift", Icon::Wave, drift_label, &Ui::bottom_drift},
-      {Tile::Run, "run", Icon::Play, run_label, &Ui::bottom_run},
-      {Tile::Terminal, "terminal", Icon::Terminal, tr("Terminal"), &Ui::bottom_terminal},
+       [&] { bottom_agents(m); }},
+      {Tile::Build, "build", Icon::Hammer, tr("Build & tests"), [&] { bottom_tests(m); }},
+      {Tile::Costs, "costs", Icon::Coins, tr("Costs"), [&] { bottom_costs(m); }},
+      {Tile::Drift, "drift", Icon::Wave, drift_label, [&] { bottom_drift(m); }},
+      {Tile::Run, "run", Icon::Play, run_label, [&] { bottom_run(m); }},
+      {Tile::Terminal, "terminal", Icon::Terminal, tr("Terminal"), [&] { bottom_terminal(m); }},
   }};
   if (!bottom_select_.empty() && !tab_visible(bottom_select_.c_str())) set_tab_visible(bottom_select_.c_str(), true);
   bool keep_select = false;
@@ -138,10 +138,7 @@ void Ui::draw_bottom(const Model& m) {
     // A tile added after the layout was saved (the Run tab, ADR 0037): docked with the bottom tabs
     // the first time it is drawn, not floating in the middle.
     std::string window = std::string("###tile_") + tab.key;
-    if (ImGui::FindWindowByName(window.c_str()) == nullptr && ImGui::FindWindowSettingsByID(ImHashStr(window.c_str())) == nullptr &&
-        tile_request_[static_cast<std::size_t>(tab.tile)] == 0 && tile_mode(tab.tile) == TileMode::Docked) {
-      tile_request_[static_cast<std::size_t>(tab.tile)] = 1;
-    }
+    if (ImGui::FindWindowByName(window.c_str()) == nullptr && ImGui::FindWindowSettingsByID(ImHashStr(window.c_str())) == nullptr) dock_new(tab.tile);
     bool open = true;
     std::string name = with_icon(tab.ic, tab.label);
     bool name_hidden = false;
@@ -154,7 +151,7 @@ void Ui::draw_bottom(const Model& m) {
     if (name_hidden && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tab.label.c_str());
     if (visible) {
       ImGui::PushID(tab.key);
-      (this->*tab.body)(m);
+      tab.body();
       ImGui::PopID();
     }
     ImGui::End();
@@ -200,8 +197,14 @@ void Ui::refresh_ticket_graph(const Model& m) {
   for (const auto& [id, needs] : g.waiting) waits_for_[id] = base::join(needs, ", ");
 }
 
+void Ui::ask_about(ChatScope scope) {
+  chat_scope_ = std::move(scope);
+  show_chat_ = true;
+  chat_focus_ = true;
+  chat_window_focus_ = true;
+}
+
 void Ui::chat_command_now(const std::string& command) {
-  if (!chat_) return;
   show_chat_ = true;
   chat_window_focus_ = true;
   (void)chat_->send(ChatMode::Task, command, ChatScope{});
@@ -225,7 +228,7 @@ void Ui::bottom_tickets(const Model& m) {
   }
   for (const auto* t : rows) cost_total += ticket_cost[t->id];
   if (rows.empty() && hidden == 0) {
-    if (ui::empty_state(Icon::Ticket, tr("No tickets yet"), tr("Give a task")) && chat_) show_chat_ = chat_focus_ = chat_window_focus_ = true;
+    if (ui::empty_state(Icon::Ticket, tr("No tickets yet"), tr("Give a task"))) show_chat_ = chat_focus_ = chat_window_focus_ = true;
     return;
   }
   ImGui::AlignTextToFramePadding();
@@ -313,10 +316,7 @@ void Ui::bottom_tickets(const Model& m) {
         ImGui::TextDisabled("%s", t->id.c_str());
         ImGui::Separator();
         if (ImGui::MenuItem(with_icon(Icon::Chat, tr("Write about this ticket in the chat")).c_str())) {
-          chat_scope_ = {ChatScope::Kind::Ticket, t->id};  // a message is added to the ticket, which runs again
-          show_chat_ = true;
-          chat_focus_ = true;
-          chat_window_focus_ = true;
+          ask_about({ChatScope::Kind::Ticket, t->id});  // a message is added to the ticket, which runs again
         }
         if (ImGui::MenuItem(with_icon(Icon::Copy, tr("Copy")).c_str())) ImGui::SetClipboardText((t->id + " " + t->title).c_str());
         if (ImGui::MenuItem(with_icon(Icon::Close, tr("Remove from this list")).c_str())) remove = true;
@@ -395,7 +395,7 @@ void Ui::bottom_tickets(const Model& m) {
       ticket_edit_wait_ = false;
       editing = true;
     }
-    if (cur->status != "closed" && chat_) {
+    if (cur->status != "closed") {
       ImGui::SameLine(0, 2);
       if (ui::icon_button("trun", Icon::Play, tr("Run again"))) {
         show_chat_ = true;
@@ -417,7 +417,7 @@ void Ui::bottom_tickets(const Model& m) {
     ImGui::TextUnformatted(cur->title.c_str());
     ImGui::PopTextWrapPos();
     // Its last agent ran on an AI the agents no longer go to (ADR 0081): said, with the way on.
-    if (const std::string was = last_ticket_model(m.ticket_text); cur->status != "closed" && chat_ && !editing && ai_changed(was, cfg_)) {
+    if (const std::string was = last_ticket_model(m.ticket_text); cur->status != "closed" && !editing && ai_changed(was, cfg_)) {
       ImGui::PushTextWrapPos(0.0f);
       ImGui::TextColored(theme::col(theme::kOrange), "%s %s", icon(Icon::Info), other_ai_text(was).c_str());
       ImGui::PopTextWrapPos();

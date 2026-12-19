@@ -75,7 +75,6 @@ void Ui::show_run_tab() {
 }
 
 void Ui::start_run(bool build) {
-  if (!run_) return;
   run_follow_ = true;
   show_run_tab();
   if (run_->busy()) {
@@ -89,13 +88,12 @@ void Ui::start_run(bool build) {
 }
 
 void Ui::stop_run() {
-  if (!run_) return;
   run_restart_ = false;
   run_->stop();
 }
 
 void Ui::follow_run() {
-  if (!run_ || notes_) return;  // notes are not built or run (ADR 0038)
+  if (notes_) return;  // notes are not built or run (ADR 0038)
   if (run_restart_ && !run_->busy()) {
     run_restart_ = false;
     run_->start(run_restart_build_);
@@ -116,7 +114,6 @@ void Ui::save_run_command(const std::string& command) {
 }
 
 std::string Ui::run_status_text() const {
-  if (!run_) return "";
   auto t = duration_text(run_->elapsed());
   switch (run_->phase()) {
     case RunPhase::Building:
@@ -140,7 +137,7 @@ std::string Ui::run_status_text() const {
 
 void Ui::run_menu(const Model* m) {
   if (notes_ || !ImGui::BeginMenu(tr("Run"))) return;
-  bool can = m != nullptr && run_ != nullptr;
+  bool can = m != nullptr;
   bool busy = can && run_->busy();
   if (ImGui::MenuItem(with_icon(Icon::Play, busy ? tr("Build and run again") : tr("Build and run")).c_str(), nullptr, false, can)) start_run(true);
   if (ImGui::MenuItem(with_icon(Icon::Play, tr("Run without building")).c_str(), nullptr, false, can)) start_run(false);
@@ -169,7 +166,7 @@ void Ui::run_menu(const Model* m) {
 }
 
 float Ui::draw_run_buttons(const Model* m, float right, float y) {
-  if (m == nullptr || !run_ || notes_) return right;
+  if (m == nullptr || notes_) return right;
   if (!run_info_asked_) {
     run_info_asked_ = true;
     w_.refresh_run();
@@ -195,7 +192,7 @@ float Ui::draw_run_buttons(const Model* m, float right, float y) {
 
 void Ui::run_status_item(const Model* m) {
   (void)m;
-  if (!run_ || notes_ || !run_->busy()) return;
+  if (notes_ || !run_->busy()) return;
   // The same flat item as the rest of the status bar.
   std::string text = with_icon(Icon::Play, run_status_text());
   ImVec2 ts = ImGui::CalcTextSize(text.c_str());
@@ -297,7 +294,6 @@ void Ui::run_program_line(const Model& m) {
 }
 
 void Ui::bottom_run(const Model& m) {
-  if (!run_) return;
   bool busy = run_->busy();
   // First line: run, stop, the state; clear and copy on the right.
   if (ui::icon_button("run_go", Icon::Play, busy ? tr("Run again") : tr("Run"))) {

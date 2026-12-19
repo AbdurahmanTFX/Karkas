@@ -1116,7 +1116,7 @@ void Ui::live_step(const FeedRun& run, const FeedStep& s, std::size_t i) {
 }
 
 void Ui::chat_live(const Model* m) {
-  if (m == nullptr || !feed_) return;
+  if (m == nullptr) return;
   // The run to show: the chosen one, or (following) the newest active run.
   if (live_follow_ && !m->active.empty()) {
     const auto* newest = &m->active.front();
@@ -1270,7 +1270,7 @@ void Ui::chat_live(const Model* m) {
 // --- window -----------------------------------------------------------------------------------
 
 bool Ui::chat_in_editor(const Model* m) const {
-  return chat_ != nullptr && m != nullptr && m->snap->blocks.empty() && !proto_on_ && editor_tab_ == "#schema";
+  return m != nullptr && m->snap->blocks.empty() && !proto_on_ && editor_tab_ == "#schema";
 }
 
 void Ui::draw_chat(const Model* m, bool inside_editor) {
@@ -1314,7 +1314,7 @@ void Ui::draw_chat_window(const Model* m) {
   const bool inside = chat_in_editor(m);
   if (chat_was_inside_ && !inside && m != nullptr && !m->snap->blocks.empty() && !chat_cache_.empty()) show_chat_ = true;
   if (m != nullptr) chat_was_inside_ = inside;
-  if (!show_chat_ || !chat_ || inside) return;
+  if (!show_chat_ || inside) return;
   if (chat_window_focus_) {
     ImGui::SetNextWindowFocus();
     chat_window_focus_ = false;
