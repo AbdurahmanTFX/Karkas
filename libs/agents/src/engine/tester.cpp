@@ -164,7 +164,7 @@ LeafOutcome run_behavior_tester(Desk& desk, const std::string& block, const std:
   Sandbox sb(*s, block, Role::Tester);
   sb.allow_write_dir(dir);
   LeafToolHost host(std::move(sb), Role::Tester, *desk.tests, {block});
-  auto res = desk.runner().run(spec, host);
+  auto res = desk.run(spec, host);
   out.tokens = res.tokens;
   out.cost = res.cost;
   out.tier = spec.tier;
@@ -240,7 +240,7 @@ LeafOutcome run_tester(Desk& desk, const std::string& block, const std::string& 
     spec.attempt = attempt;
     spec.task_text = history.empty() ? base_task : base_task + "\n--- previous attempts (do not repeat them)\n" + history;
     LeafToolHost host(Sandbox(*s, block, Role::Tester), Role::Tester, *desk.tests, {block});
-    auto res = desk.runner().run(spec, host);
+    auto res = desk.run(spec, host);
     out.tokens += res.tokens;
     out.cost += res.cost;
     out.tier = tier;

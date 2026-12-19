@@ -6,7 +6,9 @@ kk_add_library(llm
   PUBLIC_DEPS kk_core
   PRIVATE_DEPS CURL::libcurl nlohmann_json::nlohmann_json spdlog::spdlog)
 
-kk_add_tests(llm SOURCES tests/catalog_test.cpp tests/client_test.cpp tests/connect_test.cpp tests/discover_test.cpp tests/factory_test.cpp tests/health_test.cpp tests/hub_test.cpp tests/queue_test.cpp DEPS nlohmann_json::nlohmann_json)
+file(GLOB tests CONFIGURE_DEPENDS tests/*.cpp)
+kk_add_tests(llm SOURCES ${tests}
+  DEPS nlohmann_json::nlohmann_json)
 
 # The version the Hub client names in its requests (docs/adr/0062).
 target_compile_definitions(kk_llm PRIVATE KARKAS_HUB_CLIENT_VERSION="${KARKAS_VERSION}")

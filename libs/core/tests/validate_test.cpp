@@ -297,3 +297,5 @@ TEST_CASE("validate: issues_summary keeps errors and counts warnings per code") 
   CHECK(kk::core::contains(f, "W W04 game.ball: m1"));
   CHECK_FALSE(kk::core::contains(f, "e.g."));
 }
+
+TEST_CASE("schema: the target name of a block is its id with underscores") { CHECK(target_name("stream.ring") == "stream_ring"); }

@@ -473,8 +473,10 @@ kk::Result<std::vector<BenchResult>> bench_run(const BenchOptions& o, const core
       } else {
         for (const auto& b : bugs) note(e.debug(fmt::format("[bench {}] {}", marker, b.symptom), {b.fact}));
       }
-      (void)e.index().update();
-      for (const auto& run : e.index().runs()) {
+      auto idx = index::Index::open(dir);
+      if (!idx) return std::unexpected(idx.error());
+      (void)(*idx)->update();
+      for (const auto& run : (*idx)->runs()) {
         r.cost_usd += on_login ? 0.0 : run.cost_usd;
         r.input_tokens += run.input_tokens;
         r.output_tokens += run.output_tokens;

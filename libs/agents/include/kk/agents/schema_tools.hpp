@@ -2,6 +2,7 @@
 // The tools of the orchestrator and the navigators (9.3): questions to the schema, no files.
 #include <functional>
 #include <nlohmann/json_fwd.hpp>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -45,5 +46,8 @@ class SchemaToolHost final : public IToolHost {
   std::string scope_;
   SchemaCallbacks cb_;
 };
+
+// The same for who needs no more than the interface.
+std::unique_ptr<IToolHost> schema_tools(index::Index& idx, Role role, std::string scope, SchemaCallbacks cb);
 
 }  // namespace kk::agents

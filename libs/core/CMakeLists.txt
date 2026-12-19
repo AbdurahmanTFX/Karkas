@@ -5,7 +5,6 @@ kk_add_library(core
   PUBLIC_DEPS fmt::fmt
   PRIVATE_DEPS tomlplusplus::tomlplusplus nlohmann_json::nlohmann_json)
 
+file(GLOB tests CONFIGURE_DEPENDS tests/*.cpp)
 kk_add_tests(core
-  SOURCES tests/ksl_test.cpp tests/model_test.cpp tests/roundtrip_test.cpp
-          tests/validate_test.cpp tests/text_test.cpp tests/paths_test.cpp tests/project_files_test.cpp tests/config_test.cpp tests/tickets_test.cpp tests/notes_test.cpp
-          tests/markdown_test.cpp tests/platform_test.cpp tests/editor_test.cpp tests/lang_test.cpp tests/page_test.cpp tests/compare_test.cpp tests/graph_test.cpp tests/pins_test.cpp tests/remarks_test.cpp tests/team_test.cpp tests/cluster_test.cpp tests/now_test.cpp tests/piece_test.cpp tests/handed_test.cpp)
+  SOURCES ${tests})

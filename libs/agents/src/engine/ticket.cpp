@@ -58,7 +58,7 @@ kk::Result<std::string> notes(Desk& desk, const std::string& request, const std:
   spec.timeout = std::chrono::seconds(desk.cfg.run_timeout_s);
   desk.say(fmt::format("notes assistant ({}): {}", spec.tier, shorten(std::string(core::trim(request)), 80)));
   NotesToolHost host(*s, scope);
-  auto res = desk.runner().run(spec, host);
+  auto res = desk.run(spec, host);
   if (res.outcome == "cancelled") return kk::fail("cancelled", "stopped: the proposal was not made");
   if (res.outcome == "error" && host.edits().empty()) return kk::fail("notes", "the assistant failed: " + res.error);
   std::string out;

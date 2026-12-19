@@ -25,3 +25,8 @@ TEST_CASE("paths: build trees are told by name (build, build-debug, build_linux)
   CHECK(is_build_dir(d / "build_linux"));
   CHECK_FALSE(is_build_dir(d / "blocks/builder"));
 }
+
+TEST_CASE("paths: code files are told by their extension, a card is none") {
+  CHECK(is_code_file("x/impl/a.cpp"));
+  CHECK_FALSE(is_code_file("x/block.ksl"));
+}

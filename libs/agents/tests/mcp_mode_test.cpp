@@ -27,6 +27,7 @@
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
+#include "kk/test/indexed.hpp"
 #include "kk/test/support.hpp"
 #include "kk/test/stand_in.hpp"
 #include "scripted.hpp"
@@ -138,7 +139,7 @@ TEST_CASE("mcp mode: a bug ticket runs the same descent with an MCP client as th
   CHECK_FALSE(core::contains(worker_delta, "=== SYSTEM ==="));
   // The journals say who answered: provider mcp, with an estimate of the client's tokens and cost
   // from the turns (ADR 0026), not a bill.
-  auto runs = (*e)->index().runs();
+  auto runs = test::open_index(p.path())->runs();
   REQUIRE(runs.size() == 3);
   for (const auto& run : runs) {
     CHECK(run.provider == "mcp");
@@ -259,7 +260,7 @@ TEST_CASE("mcp mode: a new run of a role the client has served comes without the
   CHECK(core::contains(second_orchestrator, "(unchanged since run "));
   CHECK(core::contains(second_orchestrator, "pick=stream.ring"));
   // The journals hold an estimate of the client's tokens from what went to it and back.
-  auto runs = (*e)->index().runs();
+  auto runs = test::open_index(p.path())->runs();
   REQUIRE_FALSE(runs.empty());
   for (const auto& run : runs) {
     CHECK(run.provider == "mcp");

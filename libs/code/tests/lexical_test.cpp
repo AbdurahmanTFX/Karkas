@@ -1,6 +1,11 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <fmt/format.h>
+#include <nlohmann/json.hpp>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "kk/code/analyzer.hpp"
 #include "kk/code/lexical.hpp"
@@ -424,18 +429,4 @@ TEST_CASE("lexical: imports resolve to project files by the rules of each langua
   CHECK(resolve("lua", "init.lua", "hypr.util", files) == std::vector<std::string>{"lua/hypr/util.lua"});
   CHECK(resolve("java", "src/main/java/audio/mix/Mixer.java", "audio.ring.Ring", files) ==
         std::vector<std::string>{"src/main/java/audio/ring/Ring.java"});
-}
-
-TEST_CASE("lexical: the analyzer takes other languages by the file name") {
-  code::CodeAnalyzer a;
-  index::CodeFile f;
-  f.path = "app/mix.py";
-  f.role = "impl";
-  auto py = a.analyze(f, "def mix(a, b):\n    return a\n");
-  REQUIRE(sym(py, "mix") != nullptr);
-  CHECK(sym(py, "mix")->exported);
-  f.path = "src/mix.cpp";
-  auto cpp = a.analyze(f, "int mix(int a, int b) { return a; }\n");
-  REQUIRE(sym(cpp, "mix") != nullptr);
-  CHECK_FALSE(sym(cpp, "mix")->exported);  // a C++ source exports nothing; its header does
 }

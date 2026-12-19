@@ -26,13 +26,10 @@ TEST_CASE("paths: is_within rejects escapes") {
 #endif
 }
 
-TEST_CASE("paths: atomic write and target names") {
+TEST_CASE("paths: a file is written with the folders it lies in") {
   kk::test::TempDir d{"write"};
   REQUIRE(write_file(d / "a/b/c.txt", "hello"));
   CHECK(read_file(d / "a/b/c.txt").value() == "hello");
-  CHECK(target_name("stream.ring") == "stream_ring");
-  CHECK(is_code_file("x/impl/a.cpp"));
-  CHECK_FALSE(is_code_file("x/block.ksl"));
 }
 
 #ifndef _WIN32  // POSIX modes

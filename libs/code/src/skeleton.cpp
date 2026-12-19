@@ -1,6 +1,5 @@
 #include "kk/code/gen.hpp"
 
-#include "gen_files.hpp"
 
 #include <algorithm>
 #include <cctype>

@@ -13,6 +13,7 @@
 #include "kk/index/code_files.hpp"
 #include "kk/index/state.hpp"
 #include "kk/metrics/metrics.hpp"
+#include "kk/test/indexed.hpp"
 #include "kk/test/support.hpp"
 #include "scripted.hpp"
 
@@ -89,7 +90,7 @@ TEST_CASE("engine: a bug descends the schema to the leaf and is fixed (13.3, 10.
   CHECK(core::contains(worker_text, "@ticket T-0001 view=path at=stream.ring"));
   CHECK_FALSE(core::contains(worker_text, "suspect=stream,dsp"));
   // Runs reach the index from the journals.
-  CHECK(rig.engine->index().runs().size() == 3);
+  CHECK(test::open_index(rig.p.path())->runs().size() == 3);
 }
 
 TEST_CASE("engine: failing tests escalate the worker cheap -> medium -> strong -> human (11.3)") {
@@ -467,7 +468,7 @@ TEST_CASE("engine: real build - the ring wraparound bug is found by descent and 
   // The worker saw the failing contract test before fixing it.
   auto after_test = test::ScriptedModel::request_text(rig.model.calls[3].req);
   CHECK(core::contains(after_test, "never loses or duplicates frames"));
-  auto snap = rig.engine->index().snapshot();
+  auto snap = test::open_index(rig.p.path())->snapshot();
   CHECK(snap.block("stream.ring")->status == "passing");
 }
 
@@ -558,7 +559,8 @@ TEST_CASE("engine: a worker stopped by the user ends the descent, the ticket sta
   CHECK(core::contains(t, "stopped by the user at stream.ring (worker)"));
   CHECK(metrics::active_runs(rig.p.path()).empty());
   bool journal_says_cancelled = false;
-  for (const auto& run : rig.engine->index().runs()) journal_says_cancelled |= run.role == "worker" && run.outcome == "cancelled";
+  const auto runs = test::open_index(rig.p.path())->runs();
+  for (const auto& run : runs) journal_says_cancelled |= run.role == "worker" && run.outcome == "cancelled";
   CHECK(journal_says_cancelled);
 }
 
@@ -882,7 +884,7 @@ TEST_CASE("engine: the schema agents get no probes tool without probe data, the 
   bool probes = false;
   for (const auto& t : rig.model.calls[0].req.tools) probes = probes || t.name == "probes";
   CHECK_FALSE(probes);
-  auto runs = rig.engine->index().runs();
+  auto runs = test::open_index(rig.p.path())->runs();
   REQUIRE_FALSE(runs.empty());
   bool found = false;
   for (const auto& e : std::filesystem::directory_iterator(rig.p / ".karkas/runs")) {

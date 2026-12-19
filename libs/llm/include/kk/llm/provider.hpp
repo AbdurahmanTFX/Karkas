@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -69,6 +70,10 @@ class OpenAICompatProvider final : public IProvider {
   IHttpTransport& http_;
   OpenAIOptions opts_;
 };
+
+// The same for who needs no more than a provider.
+std::unique_ptr<IProvider> anthropic(IHttpTransport& http, AnthropicOptions opts);
+std::unique_ptr<IProvider> openai_compatible(IHttpTransport& http, OpenAIOptions opts);
 
 // Retries `call` on 429, 500-599, 529 and transport errors with exponential backoff
 // honouring retry-after (seconds); 4xx others are returned at once.

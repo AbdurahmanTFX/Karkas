@@ -1,15 +1,19 @@
-// What differs between Linux and Windows (docs/adr/0046): the same behaviour on both. The Windows child
-// processes are tested where they exist (the Windows build, run under wine).
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
+#include <cstdlib>
+#include <ctime>
+#include <filesystem>
+#include <string>
 #include <thread>
 
 #include "kk/core/paths.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/project_files.hpp"
 #include "kk/test/support.hpp"
+#include "kk/test/programs.hpp"
 #ifdef _WIN32
 #include "kk/core/win_process.hpp"
 #else
@@ -18,6 +22,7 @@
 #endif
 
 using namespace kk;
+using namespace kk::test;
 
 TEST_CASE("platform: UTC time both ways, this process alive, a file made once, an exclusive lock") {
   std::time_t t = 1700000000;  // 2023-11-14 22:13:20 UTC
@@ -139,40 +144,6 @@ TEST_CASE("win process: output and errors through pipes, the exit code, input, a
   CHECK(s->wait(10000) == 137);
 }
 #endif
-
-namespace {
-#ifdef _WIN32
-constexpr const char* kExe = ".exe";
-#else
-constexpr const char* kExe = "";
-#endif
-std::filesystem::path make_program(const std::filesystem::path& p) {
-  test::write(p, "#!/bin/sh\n");
-  std::filesystem::permissions(p, std::filesystem::perms::owner_all);
-  return p;
-}
-}  // namespace
-
-TEST_CASE("platform: the karkas program is found next to karkas-gui and in a build tree, and never as a bare name (ADR 0084)") {
-  test::TempDir d{"karkas_cli"};
-  const std::string exe = std::string("karkas") + kExe;
-  const std::string gui = std::string("karkas-gui") + kExe;
-  // The package: both programs in one folder. The folder is not on PATH.
-  const auto cli = make_program(d.path() / "package" / exe);
-  CHECK(core::karkas_cli(d.path() / "package" / gui) == cli);
-  CHECK(core::karkas_cli(cli) == cli);  // karkas itself
-  // A build tree: apps/gui/karkas-gui and apps/cli/karkas.
-  const auto built = make_program(d.path() / "apps" / "cli" / exe);
-  CHECK(core::karkas_cli(d.path() / "apps" / "gui" / gui) == built);
-  // Nowhere: nothing, not "karkas", which an MCP client could not start.
-  const char* path = std::getenv("PATH");
-  const std::string was = path != nullptr ? path : "";
-  core::set_env("PATH", (d.path() / "empty").string());
-  CHECK(core::karkas_cli(d.path() / "alone" / gui).empty());
-  core::set_env("PATH", (d.path() / "package").string());
-  CHECK(core::karkas_cli(d.path() / "alone" / gui) == cli);
-  core::set_env("PATH", was);
-}
 
 TEST_CASE("platform: a program installed by fnm or npm is found although PATH does not name its folder (ADR 0084)") {
   test::TempDir d{"installed"};

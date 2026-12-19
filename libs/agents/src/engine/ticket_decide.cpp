@@ -224,8 +224,8 @@ TicketRun::Step TicketRun::decide(const Visit& at) {
     };
   }
   cbs.analyzer = desk_.analyzer;
-  SchemaToolHost host(*desk_.idx, spec.role, current_, std::move(cbs));
-  auto res = desk_.runner().run(spec, host);
+  const auto host = schema_tools(*desk_.idx, spec.role, current_, std::move(cbs));
+  auto res = desk_.run(spec, *host);
   spend(res.tokens, res.cost);
   if (res.outcome == "cancelled") return stopped(role, current_);
   auto in = json::parse(res.terminal_input.empty() ? "{}" : res.terminal_input, nullptr, false);

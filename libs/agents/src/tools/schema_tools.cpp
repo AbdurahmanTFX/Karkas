@@ -154,4 +154,8 @@ ToolOutcome SchemaToolHost::call(const ToolCall& c) {
   return err("unknown tool " + c.name);
 }
 
+std::unique_ptr<IToolHost> schema_tools(index::Index& idx, Role role, std::string scope, SchemaCallbacks cb) {
+  return std::make_unique<SchemaToolHost>(idx, role, std::move(scope), std::move(cb));
+}
+
 }  // namespace kk::agents

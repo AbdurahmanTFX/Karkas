@@ -113,38 +113,6 @@ std::string compress_build_warnings(std::string_view log, const fs::path& root, 
   return core::join(out, "\n");
 }
 
-std::string cmd_exe_command(std::string command) {
-  bool start = true;     // the next word names a program
-  bool program = false;  // in that word
-  bool quoted = false;   // cmd.exe takes a quoted path with either slash
-  for (char& c : command) {
-    if (c == '"') {
-      quoted = !quoted;
-      start = false;
-    } else if (quoted) {
-      continue;
-    } else if (c == '&' || c == '|' || c == '(') {
-      start = true;
-      program = false;
-    } else if (c == ' ' || c == '\t') {
-      program = false;
-    } else {
-      if (start) program = c != '/';
-      start = false;
-      if (program && c == '/') c = '\\';
-    }
-  }
-  return command;
-}
-
-std::vector<std::string> shell_argv(const std::string& command) {
-#ifdef _WIN32
-  return {"cmd.exe", "/d", "/s", "/c", cmd_exe_command(command)};
-#else
-  return {"sh", "-c", command};
-#endif
-}
-
 kk::Result<BuildResult> build_command(const std::string& command, const fs::path& cwd, std::chrono::seconds timeout,
                                       const OutputSink& on_output) {
   BuildResult br;

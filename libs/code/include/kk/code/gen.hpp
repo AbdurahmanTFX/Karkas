@@ -4,23 +4,14 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
-#include <utility>
-#include <vector>
 
+#include "kk/code/generated.hpp"
 #include "kk/core/error.hpp"
 #include "kk/core/schema.hpp"
 
 namespace kk::code {
 
-inline constexpr std::string_view kGeneratedMarker = "karkas:generated";
 inline constexpr std::string_view kSkeletonMarker = "karkas:skeleton";
-
-struct GenResult {
-  std::vector<std::string> written;    // files created or changed (relative paths)
-  std::vector<std::string> unchanged;  // files that already had this content
-  std::vector<std::string> skipped;    // hand-written files left alone
-  std::vector<std::string> removed;    // generated files that are no longer needed
-};
 
 // Writes CMakeLists.txt (and cmake/user.cmake when missing).
 kk::Result<GenResult> write_cmake(const core::Schema& schema);

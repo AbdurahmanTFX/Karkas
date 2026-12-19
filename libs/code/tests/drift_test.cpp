@@ -1,6 +1,10 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "kk/code/analyzer.hpp"
 #include "kk/code/drift.hpp"
@@ -11,32 +15,36 @@
 #include "kk/index/index.hpp"
 #include "kk/index/views.hpp"
 #include "kk/test/support.hpp"
+#include "kk/test/broken.hpp"
 
 using namespace kk;
+using namespace kk::test;
 
 namespace {
 
-// A fresh copy of the reference project; every D check gets its own deliberately
-// broken variant (stage 5 acceptance).
-struct Broken : test::FixtureCopy {
-  Broken() : FixtureCopy("wavkit") {}
-  std::vector<core::Issue> drift() {
-    auto s = core::load_schema(path());
-    REQUIRE(s);
-    return code::check_drift(*s);
+// A small web page of three blocks, loaded from files (docs/adr/0086).
+struct Page {
+  test::TempDir d{"page"};
+  Page() {
+    test::write(d / "project.ksl", "@project site\nlang    html css javascript\n");
+    card("app", "kind entry\nthread ui\ncall gallery:render\nuse theme\n");
+    card("gallery", "kind leaf\nthread ui\nfn render(root) -> void\n");
+    card("theme", "kind shared\nthread ui\n");
+    html("<link rel=\"stylesheet\" href=\"../theme/theme.css\">\n<script src=\"../gallery/gallery.js\"></script>\n<script src=\"app.js\"></script>\n");
+    test::write(d / "blocks/app/app.js", "gallery.render(document.body);\n");
+    test::write(d / "blocks/gallery/gallery.js", "var gallery = { render: function (root) { return root; } };\n");
+    test::write(d / "blocks/theme/theme.css", "body { margin: 0 }\n");
   }
-  std::vector<core::Issue> with(std::string_view code) {
+  void card(const std::string& id, const std::string& lines) { test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose does " + id + "\n" + lines); }
+  void html(const std::string& head) { test::write(d / "blocks/app/index.html", "<!doctype html>\n" + head + "<img src=\"https://x.org/a.png\">\n"); }
+  std::vector<core::Issue> d11() {
+    auto s = core::load_schema(d.path());
+    REQUIRE(s);
     std::vector<core::Issue> out;
-    for (auto& i : drift()) {
-      if (i.code == code) out.push_back(i);
+    for (auto& i : code::check_drift(*s)) {
+      if (i.code == "D11") out.push_back(i);
     }
     return out;
-  }
-  void edit(const char* rel, std::string_view from, std::string_view to) {
-    auto p = path() / rel;
-    auto t = test::read(p);
-    REQUIRE_MESSAGE(core::contains(t, from), rel << " does not contain " << from);
-    test::write(p, core::replace_all(t, from, to));
   }
 };
 
@@ -150,21 +158,6 @@ TEST_CASE("drift D06: orphan code files") {
   CHECK(d[1].loc.file == "src/orphan.cpp");
 }
 
-TEST_CASE("drift D07: generated CMakeLists.txt edited by hand or stale") {
-  Broken p;
-  p.edit("CMakeLists.txt", "enable_testing()", "enable_testing()\nadd_compile_options(-O3)");
-  auto d = p.with("D07");
-  REQUIRE(d.size() == 1);
-  CHECK(d[0].severity == 'E');
-  auto s = core::load_schema(p.path());
-  REQUIRE(code::write_cmake(*s));
-  CHECK(p.with("D07").empty());
-  p.edit("blocks/dsp/gain/block.ksl", "use     shared.types", "use     shared.types\nuse     shared.log");
-  auto stale = p.with("D07");
-  REQUIRE(stale.size() == 1);
-  CHECK(stale[0].severity == 'W');
-}
-
 TEST_CASE("drift D08: leaf without contract tests") {
   Broken p;
   std::filesystem::remove_all(p / "blocks/dsp/gain/tests/contract");
@@ -192,41 +185,6 @@ TEST_CASE("drift D09: a qualified call of another class or of the standard libra
   // Through the namespace of the block it is one.
   p.edit("blocks/mix/impl/mix.cpp", "    std::set_cutoff(1.0f, 2.0f);", "    wk::set_cutoff(1.0f, 2.0f);");
   CHECK(p.with("D09").size() == 1);
-}
-
-TEST_CASE("drift: the index stores D issues and marks blocks") {
-  Broken p;
-  p.edit("blocks/stream/pump/impl/pump.cpp", "#include \"reader.hpp\"", "#include \"reader.hpp\"\n#include \"chain.hpp\"");
-  auto idx = index::Index::open(p.path());
-  REQUIRE(idx);
-  auto an = std::make_unique<code::CodeAnalyzer>();
-  REQUIRE((*idx)->update({false, an.get()}));
-  auto snap = (*idx)->snapshot();
-  CHECK(snap.block("stream.pump")->status == "drift");
-  CHECK(core::contains(index::Views(**idx).drift("stream"), "drift E D02 stream.pump blocks/stream/pump/impl/pump.cpp:10 includes dsp.chain api without link"));
-  // code_refs were resolved.
-  auto q = (*idx)->db().q("SELECT COUNT(*) FROM code_refs WHERE from_block='stream.pump' AND to_block='io.reader'");
-  REQUIRE(q.step());
-  CHECK(q.i64(0) >= 1);
-}
-
-TEST_CASE("drift: the index's issues are what karkas check computed from scratch, in the same order (ADR 0029)") {
-  Broken p;
-  p.edit("blocks/stream/pump/impl/pump.cpp", "#include \"reader.hpp\"", "#include \"reader.hpp\"\n#include \"chain.hpp\"");
-  auto schema = core::load_schema(p.path());
-  REQUIRE(schema);
-  auto expected = core::check_schema(*schema);
-  auto d = code::check_drift(*schema);
-  expected.insert(expected.end(), d.begin(), d.end());
-  REQUIRE_FALSE(expected.empty());
-
-  auto idx = index::Index::open(p.path());
-  REQUIRE(idx);
-  auto an = std::make_unique<code::CodeAnalyzer>();
-  REQUIRE((*idx)->update({false, an.get()}));
-  auto got = (*idx)->issues();
-  REQUIRE(got.size() == expected.size());
-  for (std::size_t i = 0; i < got.size(); ++i) CHECK(got[i].str() == expected[i].str());
 }
 
 TEST_CASE("drift: facts of another analyzer version are not reused (ADR 0029)") {
@@ -297,36 +255,6 @@ TEST_CASE("drift D10: a call link of the card that the code never makes (ADR 008
   std::filesystem::remove_all(d / "blocks/app/impl");  // no code yet: nothing to compare the card with
   CHECK(d10().empty());
 }
-
-namespace {
-
-// A small web page of three blocks, loaded from files (docs/adr/0086).
-struct Page {
-  test::TempDir d{"page"};
-  Page() {
-    test::write(d / "project.ksl", "@project site\nlang    html css javascript\n");
-    card("app", "kind entry\nthread ui\ncall gallery:render\nuse theme\n");
-    card("gallery", "kind leaf\nthread ui\nfn render(root) -> void\n");
-    card("theme", "kind shared\nthread ui\n");
-    html("<link rel=\"stylesheet\" href=\"../theme/theme.css\">\n<script src=\"../gallery/gallery.js\"></script>\n<script src=\"app.js\"></script>\n");
-    test::write(d / "blocks/app/app.js", "gallery.render(document.body);\n");
-    test::write(d / "blocks/gallery/gallery.js", "var gallery = { render: function (root) { return root; } };\n");
-    test::write(d / "blocks/theme/theme.css", "body { margin: 0 }\n");
-  }
-  void card(const std::string& id, const std::string& lines) { test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose does " + id + "\n" + lines); }
-  void html(const std::string& head) { test::write(d / "blocks/app/index.html", "<!doctype html>\n" + head + "<img src=\"https://x.org/a.png\">\n"); }
-  std::vector<core::Issue> d11() {
-    auto s = core::load_schema(d.path());
-    REQUIRE(s);
-    std::vector<core::Issue> out;
-    for (auto& i : code::check_drift(*s)) {
-      if (i.code == "D11") out.push_back(i);
-    }
-    return out;
-  }
-};
-
-}  // namespace
 
 TEST_CASE("drift D11: a page that loads a file nobody wrote (ADR 0086)") {
   Page p;

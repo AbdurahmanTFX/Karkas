@@ -3,4 +3,4 @@ kk_add_library(runner
   PUBLIC_DEPS kk_core
   PRIVATE_DEPS reproc++)
 
-kk_add_tests(runner SOURCES tests/process_test.cpp tests/build_test.cpp)
+kk_add_tests(runner SOURCES tests/process_test.cpp tests/build_test.cpp tests/shell_test.cpp)

@@ -171,7 +171,7 @@ class WorkerRun {
     }
     if (job_.approve_now) host.set_approve_now(job_.approve_now);
 
-    auto res = desk_.runner().run(spec, host);
+    auto res = desk_.run(spec, host);
     if (host.approved_in_run()) {
       // A later attempt starts from the card and the access the approval gave.
       context_ = context_for(desk_, Role::Worker, job_.block, job_.task);

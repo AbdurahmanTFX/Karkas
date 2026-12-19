@@ -1,7 +1,6 @@
 #include <doctest/doctest.h>
 
 #include "kk/agents/loop.hpp"
-#include "kk/agents/tool_defs.hpp"
 #include "kk/core/text.hpp"
 #include "kk/metrics/metrics.hpp"
 #include "kk/test/support.hpp"
@@ -13,7 +12,7 @@ using json = nlohmann::json;
 namespace {
 struct Host final : agents::IToolHost {
   int calls = 0;
-  [[nodiscard]] std::vector<agents::Tool> tools() const override { return {agents::tool_def("read_file"), agents::tool_def("report_leaf")}; }
+  [[nodiscard]] std::vector<agents::Tool> tools() const override { return {{"read_file", "a file of the block", "{}"}, {"report", "ends the run", "{}"}}; }
   agents::ToolOutcome call(const agents::ToolCall& c) override {
     ++calls;
     if (c.name == "report") return {"reported", false, true};

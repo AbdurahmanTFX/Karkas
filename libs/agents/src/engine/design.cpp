@@ -128,7 +128,7 @@ kk::Result<std::string> design(Desk& desk, const std::string& idea_in, const Ske
   ArchitectToolHost host(desk.root, *desk.idx, "", frozen_set(desk.root));
   if (!request.empty()) host.allow_cards({});
   if (sketch != nullptr) host.set_sketch(*sketch);
-  auto res = desk.runner().run(spec, host);
+  auto res = desk.run(spec, host);
   desk.reindex();
   if (res.outcome == "cancelled") return kk::fail("cancelled", "design stopped by the user");
   if (res.outcome == "error") return kk::fail("design", res.error);
@@ -182,7 +182,7 @@ kk::Result<std::string> expand(Desk& desk, const std::string& block, bool all, c
     spec.timeout = std::chrono::seconds(desk.cfg.run_timeout_s);
     ArchitectToolHost host(desk.root, *desk.idx, id, frozen_set(desk.root));
     if (sketch != nullptr && group) host.set_sketch(*sketch);
-    auto res = desk.runner().run(spec, host);
+    auto res = desk.run(spec, host);
     desk.reindex();
     desk.say(fmt::format("expand {}: {} files, outcome {}", id, host.written().size(), res.outcome));
     std::string text = fmt::format("expand {}: {} files written ({}), ${:.4f}\n", id, host.written().size(), res.outcome, res.cost);

@@ -66,7 +66,7 @@ LeafOutcome run_architect(Desk& desk, const std::string& block, const std::strin
   spec.max_tokens = desk.cfg.max_tokens_per_run * 2;
   spec.timeout = std::chrono::seconds(desk.cfg.run_timeout_s);
   ArchitectToolHost host(desk.root, *desk.idx, block, frozen_set(desk.root));
-  auto res = desk.runner().run(spec, host);
+  auto res = desk.run(spec, host);
   out.tokens = res.tokens;
   out.cost = res.cost;
   out.tier = spec.tier;
@@ -136,7 +136,7 @@ Corrected correct_cards(Desk& desk, const core::Schema& s, const std::string& ti
   ArchitectToolHost host(desk.root, *desk.idx, "", frozen_set(desk.root));
   host.allow_cards(scope);
   host.need_no_errors();
-  auto res = desk.runner().run(spec, host);
+  auto res = desk.run(spec, host);
   Corrected out;
   out.cancelled = res.outcome == "cancelled";
   out.files = core::join(host.written(), ", ");

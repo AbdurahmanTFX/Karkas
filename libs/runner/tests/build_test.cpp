@@ -19,15 +19,6 @@ const char* const kWarn = "echo /x/a.cpp:1:1: warning: w& exit 2";
 const char* const kWarn = "echo '/x/a.cpp:1:1: warning: w'; exit 2";
 #endif
 
-TEST_CASE("runner: a command names its programs the way cmd.exe reads them, its arguments stay (ADR 0084)") {
-  CHECK(runner::cmd_exe_command("build/app --in=a/b c/d") == "build\\app --in=a/b c/d");
-  CHECK(runner::cmd_exe_command("./gradlew test") == ".\\gradlew test");
-  CHECK(runner::cmd_exe_command("cmake --build build && build/app/run /quiet") == "cmake --build build && build\\app\\run /quiet");
-  CHECK(runner::cmd_exe_command("\"my dir/app\" a/b | out/filter") == "\"my dir/app\" a/b | out\\filter");
-  CHECK(runner::cmd_exe_command("npm test") == "npm test");
-  CHECK(runner::cmd_exe_command("").empty());
-}
-
 TEST_CASE("runner: build log compression keeps errors only, deduplicated, at most 40 lines") {
   std::string log = "[1/9] Building CXX object x.o\n";
   for (int i = 0; i < 60; ++i) log += "/p/blocks/a/impl/a.cpp:" + std::to_string(i) + ":3: error: 'foo' was not declared\n";

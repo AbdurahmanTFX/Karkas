@@ -1,8 +1,11 @@
-// Fewer and cheaper runs per ticket (docs/adr/0026): a feature planned in one decision, a worker
-// that goes on in its run after Auto approves its card diff, constants and declarations written by
-// the program, prompts that do not name the block (one cached prefix per role).
 #include <doctest/doctest.h>
+
+#include <filesystem>
 #include <fmt/format.h>
+#include <memory>
+#include <nlohmann/json.hpp>
+#include <string>
+#include <utility>
 
 #include "kk/agents/api_edit.hpp"
 #include "kk/agents/changes.hpp"
@@ -184,14 +187,6 @@ TEST_CASE("economy: an approved change declares a new fn whose types the header 
   CHECK(core::contains(header, "#include <string>"));
   CHECK_FALSE(core::contains(header, "fancy"));  // Gizmo is no type this header knows: left to the worker
   CHECK(core::contains(*a, "stream.ring: declared `virtual void reset() = 0;` in api/ring.hpp"));
-}
-
-TEST_CASE("economy: KSL types map to C++") {
-  CHECK(agents::cxx_type("vector<Line>") == "std::vector<Line>");
-  CHECK(agents::cxx_type("optional<Kind>") == "std::optional<Kind>");
-  CHECK(agents::cxx_type("string") == "std::string");
-  CHECK(agents::cxx_type("std::string") == "std::string");
-  CHECK(agents::cxx_type("span<const Frame>") == "std::span<const Frame>");
 }
 
 TEST_CASE("economy: role prompts do not name the block, so one cached prefix serves every block of a role") {

@@ -1,8 +1,10 @@
 // OpenAI-compatible chat completions client (local models through Ollama etc., 9.8):
 // POST {base_url}/chat/completions with function calling.
+#include <memory>
 #include <fmt/format.h>
 
 #include <nlohmann/json.hpp>
+#include <utility>
 
 #include "kk/core/text.hpp"
 #include "kk/core/json_text.hpp"
@@ -155,6 +157,10 @@ kk::Result<Response> OpenAICompatProvider::send(const Request& req) {
 
 kk::Result<std::int64_t> OpenAICompatProvider::count_tokens(const Request& req) {
   return static_cast<std::int64_t>(core::estimate_tokens(request_json(req)));
+}
+
+std::unique_ptr<IProvider> openai_compatible(IHttpTransport& http, OpenAIOptions opts) {
+  return std::make_unique<OpenAICompatProvider>(http, std::move(opts));
 }
 
 }  // namespace kk::llm

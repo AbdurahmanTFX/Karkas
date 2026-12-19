@@ -8,6 +8,7 @@
 #include "kk/agents/sandbox.hpp"
 #include "kk/index/views.hpp"
 #include "kk/runner/process.hpp"
+#include "kk/test/indexed.hpp"
 #include "project_setup.hpp"
 
 using namespace kk;
@@ -166,12 +167,12 @@ TEST_CASE("flat: a block whose run ended before its report is marked, and implem
   REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
   CHECK_MESSAGE(core::contains(*r, "worker gallery: escalated"), *r);
   CHECK_MESSAGE(core::contains(*r, "its run ended on a limit (max_steps)"), *r);
-  auto snap = g.engine->index().snapshot();
+  auto snap = test::open_index(g.d.path())->snapshot();
   REQUIRE(snap.block("gallery") != nullptr);
   CHECK(snap.block("gallery")->status == "needs_review");
   CHECK_MESSAGE(snap.block("gallery")->review.starts_with("unfinished: "), snap.block("gallery")->review);
   CHECK(snap.block("content")->status == "implemented");
-  CHECK_MESSAGE(core::contains(index::Views(g.engine->index()).status("gallery").value_or(""), "review unfinished: its run ended on a limit"), "");
+  CHECK_MESSAGE(core::contains(index::Views(*test::open_index(g.d.path())).status("gallery").value_or(""), "review unfinished: its run ended on a limit"), "");
 
   // Again: only the unfinished block, and its report takes the mark away.
   const auto before = g.model.calls.size();
@@ -179,7 +180,7 @@ TEST_CASE("flat: a block whose run ended before its report is marked, and implem
   auto again = g.engine->implement("all");
   REQUIRE(again);
   CHECK(g.model.calls.size() == before + 1);
-  CHECK(g.engine->index().snapshot().block("gallery")->status == "implemented");
+  CHECK(test::open_index(g.d.path())->snapshot().block("gallery")->status == "implemented");
 }
 
 TEST_CASE("flat: what implement leaves broken goes to the repair as a ticket") {
@@ -206,14 +207,14 @@ TEST_CASE("flat: a brief and a review name the files in the folder of the block"
   auto& e = g.start();
   auto s = core::load_schema(g.d.path());
   REQUIRE(s);
-  auto b = agents::make_brief(g.d.path(), *s, g.cfg, e.index().snapshot(), {}, "app");
+  auto b = agents::make_brief(g.d.path(), *s, g.cfg, test::open_index(g.d.path())->snapshot(), {}, "app");
   REQUIRE(b);
   CHECK_MESSAGE(core::contains(*b, "blocks/app/app.js\n"), *b);
   CHECK_MESSAGE(core::contains(*b, "blocks/app/index.html\n"), *b);
   CHECK_MESSAGE(core::contains(*b, "blocks/gallery/gallery.js"), *b);
   for (const char* w : {"api/", "headers", "frozen", "block.ksl\n"}) CHECK_FALSE_MESSAGE(core::contains(*b, w), w << "\n" << *b);
   REQUIRE(runner::run({{"git", "init", "-q", g.d.path().string()}, g.d.path(), std::chrono::seconds(30)}));  // all files are new
-  auto r = agents::make_review(g.d.path(), *s, e.index().snapshot(), "app");
+  auto r = agents::make_review(g.d.path(), *s, test::open_index(g.d.path())->snapshot(), "app");
   REQUIRE(r);
   CHECK_MESSAGE(core::contains(*r, "blocks/app/app.js\n"), *r);
   CHECK_FALSE_MESSAGE(core::contains(*r, "frozen api"), *r);

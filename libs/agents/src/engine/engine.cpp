@@ -24,7 +24,6 @@ kk::Result<std::unique_ptr<Engine>> Engine::create(fs::path root, core::Config c
 Engine::Engine(std::unique_ptr<Desk> desk) : desk_(std::move(desk)) {}
 Engine::~Engine() = default;
 
-index::Index& Engine::index() { return *desk_->idx; }
 const core::Config& Engine::config() const { return desk_->cfg; }
 
 kk::Result<std::string> Engine::design(const std::string& idea, const Sketch* sketch) { return agents::design(*desk_, idea, sketch); }

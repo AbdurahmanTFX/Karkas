@@ -4,6 +4,7 @@ kk_add_library(index
   PUBLIC_DEPS kk_core
   PRIVATE_DEPS ${KK_SQLITE_TARGET} kk_xxhash nlohmann_json::nlohmann_json spdlog::spdlog)
 
+file(GLOB tests CONFIGURE_DEPENDS tests/*.cpp)
 kk_add_tests(index
-  SOURCES tests/index_test.cpp tests/views_test.cpp tests/perf_test.cpp tests/now_test.cpp tests/code_of_test.cpp
+  SOURCES ${tests}
   SERIAL "perf: 40+ blocks, ~20k lines: full index < 2 s, unchanged update < 100 ms")

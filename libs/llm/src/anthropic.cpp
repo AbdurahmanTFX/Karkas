@@ -1,9 +1,11 @@
 // Anthropic Messages API client (9.8): POST /v1/messages, tool use, cache_control
 // markers, usage, retries. Model names and prices live only in the config.
+#include <memory>
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
 
 #include <nlohmann/json.hpp>
+#include <utility>
 
 #include "kk/llm/provider.hpp"
 
@@ -218,6 +220,10 @@ kk::Result<std::int64_t> AnthropicProvider::count_tokens(const Request& req) {
   } catch (const json::exception& e) {
     return kk::fail("llm", std::string("bad count_tokens response: ") + e.what());
   }
+}
+
+std::unique_ptr<IProvider> anthropic(IHttpTransport& http, AnthropicOptions opts) {
+  return std::make_unique<AnthropicProvider>(http, std::move(opts));
 }
 
 }  // namespace kk::llm

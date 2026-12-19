@@ -1,8 +1,11 @@
-// karkas import (docs/adr/0009): existing code → cards with "files", deterministic,
-// and the imported schema passes the schema and drift checks right away.
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cstddef>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "kk/code/analyzer.hpp"
 #include "kk/code/drift.hpp"
@@ -36,6 +39,25 @@ std::string diff_text(const code::ImportPlan& plan) {
   std::string out;
   for (const auto& d : plan.diff) out += std::string(1, d.op) + " " + d.text + "\n";
   return out;
+}
+
+// A flat folder of 12 modules in two rings that call each other (graphics and sound), one call across.
+void write_big_folder(const std::filesystem::path& root) {
+  const std::vector<std::vector<std::string>> rings = {{"mesh", "shader", "texture", "camera", "light", "scene"},
+                                                       {"mixer", "voice", "reverb", "sampler", "bus", "codec"}};
+  for (const auto& ring : rings) {
+    for (std::size_t i = 0; i < ring.size(); ++i) {
+      const auto& m = ring[i];
+      const auto& next = ring[(i + 1) % ring.size()];
+      const auto& skip = ring[(i + 2) % ring.size()];
+      test::write(root / "src/big" / (m + ".hpp"), "// " + m + " of the demo\n#pragma once\nint " + m + "_run(int x);\n");
+      std::string cross = m == "mesh" ? "#include \"mixer.hpp\"\n" : "";
+      std::string cross_call = m == "mesh" ? " + mixer_run(x)" : "";
+      test::write(root / "src/big" / (m + ".cpp"), "#include \"" + m + ".hpp\"\n#include \"" + next + ".hpp\"\n#include \"" + skip +
+                                                       ".hpp\"\n" + cross + "int " + m + "_run(int x) { return " + next + "_run(x) + " +
+                                                       skip + "_run(x)" + cross_call + "; }\n");
+    }
+  }
 }
 
 }  // namespace
@@ -82,34 +104,6 @@ TEST_CASE("import: folders become groups, file pairs become leaves") {
 
   CHECK_MESSAGE(test::matches_golden("import/legacy.txt", code::describe_plan(*plan) + "\n" + diff_text(*plan)),
                 code::describe_plan(*plan));
-}
-
-TEST_CASE("import: the imported schema passes the checks and indexes as implemented") {
-  test::FixtureCopy p("legacy");
-  auto plan = code::plan_import(p.path());
-  REQUIRE(plan);
-  write_cards(p.path(), *plan);
-  auto s = core::load_schema(p.path());
-  REQUIRE(s);
-  auto issues = core::check_schema(*s);
-  for (const auto& i : issues) MESSAGE(i.str());
-  CHECK(std::none_of(issues.begin(), issues.end(), [](const core::Issue& i) { return i.severity == 'E'; }));
-  auto drift = code::check_drift(*s);
-  for (const auto& i : drift) MESSAGE(i.str());
-  CHECK(drift.empty());
-
-  auto idx = index::Index::open(p.path());
-  REQUIRE(idx);
-  code::CodeAnalyzer an;
-  REQUIRE((*idx)->update({false, &an}));
-  auto snap = (*idx)->snapshot();
-  CHECK(snap.block("game.player")->status == "implemented");
-  CHECK(snap.block("game")->status == "implemented");
-
-  // Everything is claimed now: a second import finds nothing.
-  auto again = code::plan_import(p.path());
-  REQUIRE(again);
-  CHECK(again->blocks.empty());
 }
 
 TEST_CASE("import: modules called builder or build_steps are cards like any other, build trees are not code") {
@@ -225,29 +219,6 @@ TEST_CASE("import: a library without main() gets an empty entry, --exclude skips
   CHECK(std::any_of(plan->warnings.begin(), plan->warnings.end(),
                     [](const std::string& w) { return core::contains(w, "no main()") && core::contains(w, "'app'"); }));
 }
-
-namespace {
-
-// A flat folder of 12 modules in two rings that call each other (graphics and sound), one call across.
-void write_big_folder(const std::filesystem::path& root) {
-  const std::vector<std::vector<std::string>> rings = {{"mesh", "shader", "texture", "camera", "light", "scene"},
-                                                       {"mixer", "voice", "reverb", "sampler", "bus", "codec"}};
-  for (const auto& ring : rings) {
-    for (std::size_t i = 0; i < ring.size(); ++i) {
-      const auto& m = ring[i];
-      const auto& next = ring[(i + 1) % ring.size()];
-      const auto& skip = ring[(i + 2) % ring.size()];
-      test::write(root / "src/big" / (m + ".hpp"), "// " + m + " of the demo\n#pragma once\nint " + m + "_run(int x);\n");
-      std::string cross = m == "mesh" ? "#include \"mixer.hpp\"\n" : "";
-      std::string cross_call = m == "mesh" ? " + mixer_run(x)" : "";
-      test::write(root / "src/big" / (m + ".cpp"), "#include \"" + m + ".hpp\"\n#include \"" + next + ".hpp\"\n#include \"" + skip +
-                                                       ".hpp\"\n" + cross + "int " + m + "_run(int x) { return " + next + "_run(x) + " +
-                                                       skip + "_run(x)" + cross_call + "; }\n");
-    }
-  }
-}
-
-}  // namespace
 
 TEST_CASE("import: a big folder is cut into groups of modules that use each other (ADR 0060)") {
   test::FixtureCopy p("legacy");

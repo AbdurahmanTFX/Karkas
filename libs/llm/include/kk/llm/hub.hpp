@@ -97,4 +97,7 @@ class HubProvider final : public IProvider {
   HubOptions opts_;
 };
 
+// The same for who needs no more than a provider.
+std::unique_ptr<IProvider> karkas_ai(IHttpTransport& http, HubOptions opts);
+
 }  // namespace kk::llm

@@ -43,6 +43,14 @@ struct RunResult {
 };
 kk::Result<RunResult> run(const RunOptions& opts);
 
+// A command line run by the system's shell: {"sh", "-c", command}; Windows: cmd.exe /d /s /c (docs/adr/0046).
+std::vector<std::string> shell_argv(const std::string& command);
+
+// `command` as cmd.exe has to read it: the programs it names get backslashes ("build/app --x=a/b && ./run" ->
+// "build\app --x=a/b && .\run"), because cmd.exe takes "/app" for a switch of a program "build" (docs/adr/0084).
+// shell_argv does it on Windows; karkas.toml keeps one spelling for every system.
+std::string cmd_exe_command(std::string command);
+
 // Environment for child processes: a whitelist of the parent's variables, without
 // anything that looks like a secret, plus `extra`.
 std::map<std::string, std::string> clean_environment(const std::map<std::string, std::string>& extra = {});

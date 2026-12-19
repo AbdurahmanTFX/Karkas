@@ -71,7 +71,7 @@ std::string ask(Desk& desk, const std::string& block, const std::string& questio
   spec.max_tokens = desk.cfg.max_tokens_per_run;
   spec.timeout = std::chrono::seconds(300);
   AskToolHost host(*desk.idx, *s, block);
-  auto res = desk.runner().run(spec, host);
+  auto res = desk.run(spec, host);
   std::string answer;
   if (res.terminal_tool == "answer") {
     auto j = json::parse(res.terminal_input, nullptr, false);

@@ -50,14 +50,6 @@ struct BuildResult {
 };
 kk::Result<BuildResult> build(const BuildOptions& opts);
 
-// A command line run by the system's shell: {"sh", "-c", command}; Windows: cmd.exe /d /s /c (docs/adr/0046).
-std::vector<std::string> shell_argv(const std::string& command);
-
-// `command` as cmd.exe has to read it: the programs it names get backslashes ("build/app --x=a/b && ./run" ->
-// "build\app --x=a/b && .\run"), because cmd.exe takes "/app" for a switch of a program "build" (docs/adr/0084).
-// shell_argv does it on Windows; karkas.toml keeps one spelling for every system.
-std::string cmd_exe_command(std::string command);
-
 // A project's own build command (`[project] build_command`, ADR 0027), run by `sh -c` from `cwd`:
 // nothing is configured by Karkas.
 kk::Result<BuildResult> build_command(const std::string& command, const fs::path& cwd, std::chrono::seconds timeout,

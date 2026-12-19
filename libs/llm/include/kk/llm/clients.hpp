@@ -8,9 +8,10 @@
 #include <vector>
 
 #include "kk/core/config.hpp"
-#include "kk/llm/http.hpp"
 
 namespace kk::llm {
+
+class IHttpTransport;
 
 struct DiscoverOptions {
   std::filesystem::path project_root;  // optional: check which MCP clients are already connected

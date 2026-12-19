@@ -125,4 +125,36 @@ kk::Result<RunResult> run(const RunOptions& opts) {
   return r;
 }
 
+std::string cmd_exe_command(std::string command) {
+  bool start = true;     // the next word names a program
+  bool program = false;  // in that word
+  bool quoted = false;   // cmd.exe takes a quoted path with either slash
+  for (char& c : command) {
+    if (c == '"') {
+      quoted = !quoted;
+      start = false;
+    } else if (quoted) {
+      continue;
+    } else if (c == '&' || c == '|' || c == '(') {
+      start = true;
+      program = false;
+    } else if (c == ' ' || c == '\t') {
+      program = false;
+    } else {
+      if (start) program = c != '/';
+      start = false;
+      if (program && c == '/') c = '\\';
+    }
+  }
+  return command;
+}
+
+std::vector<std::string> shell_argv(const std::string& command) {
+#ifdef _WIN32
+  return {"cmd.exe", "/d", "/s", "/c", cmd_exe_command(command)};
+#else
+  return {"sh", "-c", command};
+#endif
+}
+
 }  // namespace kk::runner

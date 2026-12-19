@@ -48,11 +48,11 @@ std::vector<std::string> adapt_groups(const core::Schema& s, const std::string& 
 
 // What the architect sees of a group for adapt: its view and, per child, kind, purpose (placeholders marked),
 // files and public names.
-std::string adapt_context(index::Index& idx, const core::Schema& s, const std::string& group) {
+std::string adapt_context(index::Views views, const core::Schema& s, const std::string& group) {
   std::string out = "--- the group " + (group.empty() ? std::string("(top level)") : group) + "\n";
   if (group.empty()) {
-    out += index::Views(idx).overview();
-  } else if (auto v = index::Views(idx).view(group, 1)) {
+    out += views.overview();
+  } else if (auto v = views.view(group, 1)) {
     out += *v;
   }
   out += "--- its children\n";
@@ -84,7 +84,7 @@ kk::Result<std::string> adapt_estimate(Desk& desk, const std::string& scope_in, 
   const auto system = desk.prompt("adapt", {{"target", "x"}});
   for (const auto& g : adapt_groups(*s, scope)) {
     std::lock_guard lk(desk.mu);
-    auto tokens = core::estimate_tokens(system) + core::estimate_tokens(adapt_context(*desk.idx, *s, g));
+    auto tokens = core::estimate_tokens(system) + core::estimate_tokens(adapt_context(index::Views(*desk.idx), *s, g));
     total += tokens;
     out += fmt::format("  {:<32} ~{} tokens in\n", g.empty() ? std::string("(top level)") : g, tokens);
   }
@@ -122,7 +122,7 @@ kk::Result<std::string> adapt(Desk& desk, const std::string& scope_in, bool dire
     spec.system_text = desk.prompt("adapt", {{"target", label}});
     {
       std::lock_guard lk(desk.mu);
-      spec.context_text = adapt_context(*desk.idx, *s, group);
+      spec.context_text = adapt_context(index::Views(*desk.idx), *s, group);
     }
     spec.context_text += core::pinned_section(group, core::pins_for(*s, group));
     spec.task_text = direct ? "Adapt the children of " + label + " from what you see above, then call submit_adaptation once."
@@ -131,7 +131,7 @@ kk::Result<std::string> adapt(Desk& desk, const std::string& scope_in, bool dire
     spec.max_tokens = desk.cfg.max_tokens_per_run;
     spec.timeout = std::chrono::seconds(desk.cfg.run_timeout_s);
     AdaptToolHost host(*desk.idx, *s, group, direct);
-    auto res = desk.runner().run(spec, host);
+    auto res = desk.run(spec, host);
     if (res.outcome == "cancelled") return kk::fail("cancelled", "adapt stopped by the user");
     if (res.outcome == "error") return kk::fail("adapt", res.error);
     if (res.terminal_tool != "submit_adaptation") {

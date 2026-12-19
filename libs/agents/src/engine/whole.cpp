@@ -116,7 +116,7 @@ LeafOutcome run_wide(Desk& desk, const AgentSpec& spec, LeafToolHost& host, cons
   out.status = "failed";
   out.tier = spec.tier;
   out.attempts = spec.attempt;
-  auto res = desk.runner().run(spec, host);
+  auto res = desk.run(spec, host);
   out.tokens = res.tokens;
   out.cost = res.cost;
   out.reads = res.reads;

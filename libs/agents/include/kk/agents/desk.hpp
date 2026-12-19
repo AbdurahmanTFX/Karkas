@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "kk/agents/changes.hpp"
-#include "kk/agents/loop.hpp"
 #include "kk/agents/testing.hpp"
 #include "kk/agents/types.hpp"
 #include "kk/core/config.hpp"
@@ -68,7 +67,8 @@ struct Desk {
   void reindex();
   kk::Result<core::Schema> schema();
   std::string prompt(const std::string& name, std::vector<std::pair<std::string, std::string>> vars);
-  AgentRunner runner();
+  // One run of an agent, with the models of this desk.
+  AgentResult run(const AgentSpec& spec, IToolHost& host);
   // A fingerprint of everything a human changes to unblock a ticket: every card, every api/,
   // the frozen set and the AI the agents run on (ADR 0081: another AI may well answer otherwise).
   // The same fingerprint means nothing was done since the last run.

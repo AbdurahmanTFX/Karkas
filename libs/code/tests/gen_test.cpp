@@ -1,5 +1,10 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <filesystem>
+#include <string>
+#include <vector>
+
 #include "kk/code/drift.hpp"
 #include "kk/code/cmake.hpp"
 #include "kk/code/gen.hpp"
@@ -14,11 +19,13 @@ using namespace kk;
 using namespace std::chrono_literals;
 
 namespace {
+
 core::Schema schema_of(const std::filesystem::path& p) {
   auto s = core::load_schema(p);
   REQUIRE(s);
   return *s;
 }
+
 }  // namespace
 
 TEST_CASE("gen cmake: deterministic, one target per block, links from the schema (5.5)") {
@@ -96,95 +103,6 @@ TEST_CASE("gen skel and probe for a new leaf") {
   auto pr = code::write_probe(schema_of(p.path()));
   REQUIRE(pr);
   CHECK(pr->written.empty());  // probe header already up to date in the fixture
-}
-
-TEST_CASE("build: the reference project builds with the generated CMake, tests pass, probes are recorded") {
-  test::FixtureCopy p("wavkit");
-  auto build_dir = p / "build";
-  runner::BuildOptions bo{p.path(), build_dir, KK_DOCTEST_INCLUDE_DIR, {}, 600s, {}};
-  auto b = runner::build(bo);
-  REQUIRE(b);
-  REQUIRE_MESSAGE(b->ok, b->summary << "\n" << b->log.substr(b->log.size() > 4000 ? b->log.size() - 4000 : 0));
-  auto t = runner::test({p.path(), build_dir, {}, 120s, p / ".karkas/probes", "build-test"});
-  REQUIRE(t);
-  CHECK_MESSAGE(t->ok, t->text);
-  CHECK(core::contains(t->text, "tests stream.ring contract 3/3 unit 1/1"));
-  CHECK(core::contains(t->text, "tests dsp integration 1/1"));
-  // Only one subtree, by label (ctest -L stream).
-  auto sub = runner::test({p.path(), build_dir, {"stream"}, 120s, {}, {}});
-  REQUIRE(sub);
-  CHECK(sub->blocks.size() == 2);
-
-  // Run the program end to end with probes on.
-  std::string wav = (p / "in.wav").string();
-  {
-    std::string hdr = "RIFF";
-    auto put = [&](std::uint32_t v, int n) {
-      for (int i = 0; i < n; ++i) hdr.push_back(static_cast<char>((v >> (8 * i)) & 0xff));
-    };
-    const std::uint32_t frames = 48000;
-    put(36 + frames * 4, 4);
-    hdr += "WAVEfmt ";
-    put(16, 4);
-    put(1, 2);
-    put(2, 2);
-    put(48000, 4);
-    put(48000 * 4, 4);
-    put(4, 2);
-    put(16, 2);
-    hdr += "data";
-    put(frames * 4, 4);
-    for (std::uint32_t i = 0; i < frames * 2; ++i) put(static_cast<std::uint16_t>((i % 200) * 100), 2);
-    test::write(wav, hdr);
-  }
-  auto run = runner::run({{(build_dir / "wavkit").string(), "--gain", "0.5", "--echo", "20", "-o",
-                           (p / "out.wav").string(), wav},
-                          p.path(),
-                          60s,
-                          {{"KARKAS_PROBE_DIR", (p / ".karkas/probes").string()}, {"KARKAS_PROBE_RUN", "app"}}});
-  REQUIRE(run);
-  CHECK_MESSAGE(run->ok(), run->output);
-  CHECK(std::filesystem::file_size(p / "out.wav") == 44 + 48000 * 4);
-  CHECK(std::filesystem::exists(p / ".karkas/probes/app.jsonl"));
-  auto idx = index::Index::open(p.path());
-  REQUIRE(idx);
-  REQUIRE((*idx)->update());
-  CHECK(core::contains(index::Views(**idx).probes("stream"), "probe stream.pump->stream.ring fill"));
-
-  // The composition root has unit tests too: its impl/ without main.cpp, linked with the leaves.
-  test::write(p / "blocks/app/tests/unit/app_test.cpp",
-              "#include <doctest/doctest.h>\n\nint run_app(int argc, char** argv);\n\n"
-              "TEST_CASE(\"app: the composition root links without main.cpp\") { CHECK(&run_app != nullptr); }\n");
-  // A standalone test with a main() of its own is a program of its own, not a second main() in
-  // the doctest program (flappy-karkas: "multiple definition of main" stopped the whole build).
-  test::write(p / "blocks/app/tests/unit/test_gate.cpp",
-              "#include <cstdio>\nint run_app(int argc, char** argv);\n"
-              "int main() { std::puts(\"gate ok\"); return &run_app != nullptr ? 0 : 1; }\n");
-  REQUIRE(code::write_cmake(schema_of(p.path())));
-  // Test files removed after the CMakeLists.txt was written: the configure goes on without that
-  // test program instead of failing for the whole project ("No SOURCES given to target").
-  std::filesystem::remove(p / "blocks/mix/tests/contract/mix_contract.cpp");
-  auto again = runner::build(bo);
-  REQUIRE(again);
-  REQUIRE_MESSAGE(again->ok, again->summary);
-  auto app_tests = runner::test({p.path(), build_dir, {"app"}, 120s, {}, {}});
-  REQUIRE(app_tests);
-  CHECK_MESSAGE(core::contains(app_tests->text, "tests app unit 2/2"), app_tests->text);
-  // A tests/ folder with only .gitkeep is no test program at all.
-  auto cm = code::gen_cmake(schema_of(p.path()));
-  CHECK_FALSE(core::contains(cm, "add_executable(mix_tests"));
-  CHECK(core::contains(cm, "add_executable(app_tests ${_app_tests} ${_app_lib})"));
-  CHECK(core::contains(cm, "list(REMOVE_ITEM _app_tests \"${CMAKE_CURRENT_SOURCE_DIR}/blocks/app/tests/unit/test_gate.cpp\")"));
-  CHECK(core::contains(cm, "add_test(NAME app/unit:test_gate COMMAND app_test_gate)"));
-
-  // A leaf without a link physically cannot include another leaf's api (5.5).
-  auto mix = p / "blocks/mix/impl/mix.cpp";
-  test::write(mix, "#include \"ring.hpp\"\n" + test::read(mix));
-  auto bad = runner::build(bo);
-  REQUIRE(bad);
-  CHECK_FALSE(bad->ok);
-  CHECK(core::contains(bad->summary, "ring.hpp"));
-  CHECK(core::contains(bad->summary, "blocks/mix/impl/mix.cpp"));
 }
 
 TEST_CASE("gen: ci writes a GitHub workflow with the release checked by its hash, keeps an existing one (ADR 0070)") {

@@ -12,7 +12,6 @@
 #include "kk/agents/testing.hpp"
 #include "kk/agents/types.hpp"
 #include "kk/core/config.hpp"
-#include "kk/index/index.hpp"
 
 namespace kk::agents {
 
@@ -26,7 +25,6 @@ class Engine {
   Engine(const Engine&) = delete;
   Engine& operator=(const Engine&) = delete;
 
-  index::Index& index();
   [[nodiscard]] const core::Config& config() const;
 
   // --- 13.1 new project -------------------------------------------------------------------

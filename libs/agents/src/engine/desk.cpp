@@ -184,7 +184,7 @@ std::string Desk::prompt(const std::string& name, std::vector<std::pair<std::str
   return core::render_template(text, vars);
 }
 
-AgentRunner Desk::runner() { return AgentRunner(root, cfg, providers, nullptr); }
+AgentResult Desk::run(const AgentSpec& spec, IToolHost& host) { return AgentRunner(root, cfg, providers, nullptr).run(spec, host); }
 
 std::string Desk::state_hash() {
   auto s = schema();

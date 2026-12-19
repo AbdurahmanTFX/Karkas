@@ -1,10 +1,12 @@
 // Karkas Hub client (docs/adr/0062).
 #include "kk/llm/hub.hpp"
 
+#include <memory>
 #include <fmt/format.h>
 
 #include <cstdlib>
 #include <nlohmann/json.hpp>
+#include <utility>
 
 #include "kk/core/json_text.hpp"
 #include "kk/core/paths.hpp"
@@ -344,6 +346,10 @@ kk::Result<std::int64_t> HubProvider::count_tokens(const Request& req) {
     for (const auto& b : m.content) n += static_cast<std::int64_t>(core::estimate_tokens(b.text) + core::estimate_tokens(b.input_json));
   }
   return n;
+}
+
+std::unique_ptr<IProvider> karkas_ai(IHttpTransport& http, HubOptions opts) {
+  return std::make_unique<HubProvider>(http, std::move(opts));
 }
 
 }  // namespace kk::llm
