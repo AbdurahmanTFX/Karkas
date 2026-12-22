@@ -142,6 +142,11 @@ api_key_env = "LOCAL_KEY"
   // [routing] levels_for = "all" (ADR 0026). [blocks] pins every role.
   CHECK(cfg.pin("world.bird", "worker").tier.empty());
   CHECK(cfg.pin("world.bird", "ask").tier == "cheap");
+  // The formulas of a leaf are work on it too: a level pinned to a strong model would make them the dearest thing of all (ADR 0095).
+  for (const char* role : {"marker", "critic", "linker"}) {
+    CHECK(cfg.pin("world.bird", role).tier.empty());
+    CHECK(cfg.pin("game.flow.timer", role).tier == "medium");
+  }
   CHECK(cfg.pin("game.flow.timer", "tester").tier == "medium");
   project::Config all;
   REQUIRE(project::apply_config_text(all, "[levels]\n2 = \"cheap\"\n[routing]\nlevels_for = \"all\"\n", "k.toml"));

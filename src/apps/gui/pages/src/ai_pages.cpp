@@ -59,6 +59,7 @@ struct RoleText {
   const char* id;
   const char* name;
   const char* does;
+  const char* own = "";  // the tier it has when none is chosen; "" = it depends on the task
 };
 
 constexpr RoleText kRoles[] = {
@@ -72,6 +73,11 @@ constexpr RoleText kRoles[] = {
     {"repair", "Repair", "makes the whole project build again"},
     {"builder", "Builder", "writes a small project as a whole"},
     {"ask", "Answers", "answers questions about a block"},
+    {"marker", "Formulas", "writes what the parts of a block guarantee", "cheap"},
+    {"critic", "Critic", "looks for mistakes in a new formula", "cheap"},
+    {"translator", "Translator", "says a request in the words of the project", "cheap"},
+    {"localizer", "Localizer", "reads the code of the places found and names the cause of a bug", "medium"},
+    {"linker", "Linker", "says which guarantee each test checks", "cheap"},
 };
 
 template <std::size_t N>
@@ -468,7 +474,8 @@ void AiPages::levels(const Model* m) {
     const std::string cur = it == ai_.cfg().roles.end() || it->second == "auto" ? "" : it->second;
     const float w = ui::row({.name = tr(r.name), .note = tr(r.does), .control = combo_w});
     const bool as_worker = std::string_view(r.id) == "repair" || std::string_view(r.id) == "builder";  // without its own it is the worker's (docs/adr/0085, 0092)
-    if (combo(std::string("role_") + r.id, cur, as_worker ? tr("as the worker") : tr("by size of the task"), w, &pick)) ai_.set_pin("roles", r.id, pick.empty() ? "auto" : pick);
+    const std::string own = fmt::format(fmt::runtime(tr("{} by default")), r.own);
+    if (combo(std::string("role_") + r.id, cur, *r.own != '\0' ? own.c_str() : as_worker ? tr("as the worker") : tr("by size of the task"), w, &pick)) ai_.set_pin("roles", r.id, pick.empty() ? "auto" : pick);
   }
   ui::group_end();
 

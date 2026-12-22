@@ -66,6 +66,10 @@ worker       = "auto"
 tester       = "cheap"
 # repair     = "medium"   # makes a project build whose blocks are broken; by default the worker's model
 # builder    = "medium"   # writes a small project as a whole ([limits] one_session_blocks); by default the worker's model
+# marker     = "cheap"    # writes the formulas of the parts (karkas spec mark); critic looks at them when [spec] says so
+# translator = "cheap"    # says a request in the words of the project (karkas spec find)
+# localizer  = "medium"   # reads the parts found for a bug and names the lines
+# linker     = "cheap"    # says which guarantees a test checks (karkas spec link)
 
 # Models per part of the block tree (ADR 0011). A block's own choice beats its level, a level
 # beats [roles].
@@ -95,6 +99,28 @@ max_parallel_builds = 1
 build_timeout_s     = 300
 test_timeout_s      = 120
 request_timeout_s   = 300
+
+# Formulas: what each part of a block guarantees, and the search by it (karkas spec). Nothing here is needed to begin.
+# [spec]
+# budget_usd    = 0       # what one run over many parts may cost (0 = no limit); it stops and says what is left
+# budget_tokens = 0       # the same in tokens
+# critic_rounds = 0       # a second model looks at each new formula, so many times (0 to 2); every round is paid
+# slice_tokens  = 40000   # what a model gets to read of one part
+# worker_says   = true    # a worker that changed code says whether the guarantees above it still hold
+# find          = true    # a ticket starts with the search by guarantees ...
+# find_from     = 0.5     # ... once this share of the parts has a formula
+# min_score     = 0.5     # a search that finds nothing better also looks at the words of parts without a formula ...
+# fog           = 3       # ... and has the formulas of so many of them written
+# localize      = false   # for a bug a model reads the parts found first and names the lines
+#
+# How the tests of the project are run one at a time, with the lines they run (karkas spec tests, mutants, shrink). A project
+# built with CMake needs none of the commands.
+# [evidence]
+# build_command    = "make tests-coverage"
+# list_command     = "build/tests --list"               # the names of the tests, one a line
+# coverage_command = "tools/cover.sh {test} {out}"      # runs one test, writes what it ran into {out} as lcov
+# home_lines       = 3    # a block a test runs fewer lines of does not count as its place
+# mutants          = 20   # small wrong changes tried on one guarantee
 
 [cache]
 ttl = "5m"

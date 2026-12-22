@@ -65,6 +65,14 @@ class Marking {
     const auto old = std::ranges::find(behind, part, &guarantees::Behind::part);
     return request_for(a, part, old == behind.end() || o_.again ? nullptr : &*old, desk_.cfg.spec.slice_tokens);
   }
+  // What was left out as dead, and how to get it all the same.
+  [[nodiscard]] std::string cold() const {
+    if (cold_.empty()) return {};
+    constexpr std::size_t kShown = 20;
+    const std::vector<std::string> ids(cold_.begin(), cold_.begin() + static_cast<std::ptrdiff_t>(std::min(kShown, cold_.size())));
+    return fmt::format("cold, left out (no code uses it, no test names it, nobody changed it for a year), name one to mark it: {}{}\n", base::join(ids, ", "),
+                       cold_.size() > kShown ? fmt::format(" and {} more", cold_.size() - kShown) : "");
+  }
   [[nodiscard]] static Question question(const std::string& id, const char* role) { return {.role = role, .block = id.substr(0, id.rfind(':'))}; }
 
   Result<Marked> run() {
@@ -90,6 +98,8 @@ class Marking {
     const auto most = static_cast<std::size_t>(o_.parts > 0 ? o_.parts : std::max(0, desk_.cfg.spec.fog));
     for (;;) {
       const auto& a = marks_->assembly();
+      const auto dead = dead_of(a);
+      cold_.clear();
       std::vector<std::size_t> found;
       for (const auto& id : o_.found) {
         if (const auto at = a.find(id)) found.push_back(*at);
@@ -100,6 +110,10 @@ class Marking {
         const auto& p = a.parts[g.part];
         if (parts.size() == most) break;
         if (!inside(p.block)) continue;
+        if (dead.contains(g.part)) {
+          cold_.push_back(p.id());
+          continue;
+        }
         parts.insert(g.part);
         if (!p.declared) undivided.insert(p.block);
       }
@@ -108,6 +122,14 @@ class Marking {
         if (auto r = marks_->divide(b); !r) return std::unexpected(r.error());
       }
     }
+  }
+
+  // Dead code is worth no formula until somebody names its block or part.
+  [[nodiscard]] std::set<std::size_t> dead_of(const guarantees::Assembly& a) const {
+    const auto* b = marks_->schema().find(o_.what.substr(0, o_.what.rfind(':')));
+    if (o_.behind || (b != nullptr && b->has_code())) return {};
+    const auto dead = guarantees::cold(a);
+    return {dead.begin(), dead.end()};
   }
 
   // The parts to ask about, those a part uses before it; parts that wait for each other together.
@@ -139,10 +161,12 @@ class Marking {
     } else {
       std::set<std::size_t> old;
       for (const auto& b : guarantees::behind(a)) old.insert(b.part);
+      const auto dead = dead_of(a);
       for (std::size_t i = 0; i < a.parts.size(); ++i) {
         const auto& p = a.parts[i];
         if (!(scope.empty() || p.block == scope || project::Schema::is_under(scope, p.block))) continue;
-        if (o_.behind ? old.contains(i) : o_.again || old.contains(i) || !has_formula(p)) chosen.insert(i);
+        if (!has_formula(p) && dead.contains(i)) cold_.push_back(p.id());
+        else if (o_.behind ? old.contains(i) : o_.again || old.contains(i) || !has_formula(p)) chosen.insert(i);
       }
     }
     in_waves(std::move(chosen));
@@ -278,7 +302,7 @@ class Marking {
   }
 
   [[nodiscard]] std::string text() const {
-    if (waves_.empty()) return "nothing to do: every part has a formula for the code it has now\n";
+    if (waves_.empty()) return "nothing to do: every part has a formula for the code it has now\n" + cold();
     const auto written = std::ranges::count_if(done_, &Done::written);
     std::string out = written == static_cast<std::ptrdiff_t>(done_.size()) ? fmt::format("the formulas of {} parts", written) : fmt::format("the formulas of {} of {} parts", written, done_.size());
     out += ": " + asker_.bill() + "\n";
@@ -296,7 +320,7 @@ class Marking {
       std::ranges::sort(left);
       out += fmt::format("left ({}): {}\n", why_left_, base::join(left, ", "));
     }
-    return out;
+    return out + cold();
   }
 
   Desk& desk_;
@@ -304,6 +328,7 @@ class Marking {
   Asker asker_;
   std::unique_ptr<Marks> marks_;
   std::vector<std::vector<std::string>> waves_;
+  std::vector<std::string> cold_;
   std::mutex mu_;  // the writer and what is counted
   int started_ = 0;
   std::vector<Done> done_;
@@ -334,10 +359,10 @@ Result<std::string> mark_estimate(Desk& desk, const MarkingOptions& o) {
       lines += fmt::format("  {:<44} ~{} tokens\n", id, in);
     }
   }
-  if (parts == 0) return std::string("nothing to do: every part has a formula for the code it has now\n");
+  if (parts == 0) return "nothing to do: every part has a formula for the code it has now\n" + m.cold();
   const int rounds = desk.cfg.spec.critic_rounds;
   return fmt::format("the formulas of {} parts, one answer each: {}\n", parts, all.str()) +
-         (rounds > 0 ? fmt::format("with {} round(s) of a critic up to {} times that\n", rounds, 1 + 2 * rounds) : "") + lines;
+         (rounds > 0 ? fmt::format("with {} round(s) of a critic up to {} times that\n", rounds, 1 + 2 * rounds) : "") + lines + m.cold();
 }
 
 }  // namespace kk::agents

@@ -56,6 +56,18 @@ TEST_CASE("brief: everything Karkas knows about the block, [fill] lines for the 
   CHECK(base::contains(*b, "Project rules:"));
   auto t = agents::make_brief(rig.p.path(), rig.schema, cfg, rig.idx->snapshot(), {}, "dsp.chain", "add a bypass switch");
   CHECK(base::contains(*t, "Task: add a bypass switch"));
+  CHECK_FALSE(base::contains(*b, "What its parts guarantee"));
+  // With formulas (docs/adr/0095): what others rely on, without how it is done inside.
+  test::write(rig.p / "words.ksl", "@words wavkit\ntype samples \"the numbers of a sound\"\n");
+  const auto card = rig.p / "blocks/dsp/chain/block.ksl";
+  test::write(card, test::read(card) + "part chain\ngive chain.G1 computes(samples) ev=process\ngive chain.G2 keeps(samples) kind=impl ev=process\n");
+  const auto s = project::load_schema(rig.p.path());
+  REQUIRE(s);
+  const auto f = agents::make_brief(rig.p.path(), *s, cfg, rig.idx->snapshot(), {}, "dsp.chain");
+  REQUIRE(f);
+  CHECK(base::contains(*f, "What its parts guarantee"));
+  CHECK(base::contains(*f, "  chain.G1 computes(samples)\n"));
+  CHECK_FALSE(base::contains(*f, "chain.G2"));
   CHECK_FALSE(agents::make_brief(rig.p.path(), rig.schema, cfg, rig.idx->snapshot(), {}, "dsp"));  // a group
   CHECK_FALSE(agents::make_brief(rig.p.path(), rig.schema, cfg, rig.idx->snapshot(), {}, "nowhere"));
 }

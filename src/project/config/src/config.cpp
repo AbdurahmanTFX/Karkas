@@ -7,6 +7,7 @@
 #include <charconv>
 #include <cstdlib>
 #include <functional>
+#include <set>
 #include <toml++/toml.hpp>
 
 #include "kk/base/editor.hpp"
@@ -125,7 +126,8 @@ int block_level(std::string_view block) {
 
 namespace {
 bool leaf_role(std::string_view role) {
-  return role == "worker" || role == "tester" || role == "integration_tester" || role == "composer";
+  static const std::set<std::string, std::less<>> kRoles = {"worker", "tester", "integration_tester", "composer", "marker", "critic", "linker"};
+  return kRoles.contains(role);
 }
 }  // namespace
 

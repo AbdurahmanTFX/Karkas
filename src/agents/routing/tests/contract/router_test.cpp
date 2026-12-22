@@ -52,6 +52,8 @@ TEST_CASE("model_for: the same order as Karkas's own agents (ADR 0011, 0013)") {
   CHECK(root.by == "role architect");
   CHECK(rig.pick(cfg, "stream").role == "architect");
   CHECK(rig.pick(cfg, "stream.pump", "navigator").tier == "medium");
+  for (const char* role : {"marker", "critic", "translator", "linker"}) CHECK(rig.pick(cfg, "stream.pump", role).tier == "cheap");
+  CHECK(rig.pick(cfg, "stream.pump", "localizer").tier == "medium");
   // [roles] beats routing when it is not "auto".
   cfg.roles["worker"] = "medium";
   auto w = rig.pick(cfg, "stream.pump");

@@ -3,6 +3,7 @@
 
 #include "kk/agents/marking_options.hpp"
 #include "kk/base/text.hpp"
+#include "kk/test/git_repo.hpp"
 #include "kk/test/small_lib.hpp"
 
 using namespace kk;
@@ -170,6 +171,34 @@ TEST_CASE("marking: what it would take is told without a model, no card changes"
   CHECK(r->find("read:read") < r->find("app:app"));
   CHECK(g.card_of("fse") == before);
   CHECK_FALSE(g.start().mark_estimate({.what = "nowhere"}).has_value());
+}
+
+TEST_CASE("marking: code nobody uses, tests or changed for a year costs nothing until somebody names it") {
+  Lib g;
+  g.card("old", "kind leaf\nthread any\nfn paint(n) -> int\n");
+  write(g.d / "blocks/old/api/old.hpp", "#pragma once\nint paint(int n);\n");
+  write(g.d / "blocks/old/impl/old.cpp", "#include \"old.hpp\"\nint paint(int n) { return n; }\n");
+  git(g.d.path(), {"init", "-q"});
+  (void)commit(g.d.path(), "all of it", "2020-01-31T12:00:00");
+  const auto said = g.start().mark_estimate({});
+  REQUIRE(said);
+  CHECK(contains(*said, "3 parts"));
+  CHECK(contains(*said, "cold"));
+  g.table();
+  g.frame();
+  g.main_part();
+  auto text = g.marked();
+  INFO(text);
+  CHECK(g.model.calls.size() == 3);
+  CHECK(contains(text, "cold, left out"));
+  CHECK(contains(text, "name one to mark it: old:old\n"));
+  text = g.marked();
+  CHECK(contains(text, "nothing to do"));
+  CHECK(contains(text, "old:old"));
+  CHECK_FALSE(contains(g.marked({.about = "paint"}), "+G1"));
+  CHECK(g.model.calls.size() == 3);
+  g.formula({{"gives", {{{"claim", "computes(colour)"}, {"evidence", {"paint"}}}}}});
+  CHECK(contains(g.marked({.what = "old"}), "old:old  +G1"));
 }
 
 TEST_CASE("marking: a part larger than a model gets to read is not sent") {

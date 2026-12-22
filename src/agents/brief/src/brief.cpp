@@ -122,6 +122,12 @@ Result<std::string> make_brief(const fs::path& root, const project::Schema& sche
   } else {
     out += "Guarantees: none in the card yet — the checks of \"Done when\" are the contract.\n";
   }
+  // Formulas (docs/adr/0095).
+  std::vector<std::string> gives;
+  for (const auto& g : b->gives) {
+    if (!g.inner) gives.push_back(g.ref() + " " + g.claim.str());
+  }
+  if (!gives.empty()) out += "What its parts guarantee to others — a change that ends one of these goes into the report; kk_spec_mark says of the others that they still hold:\n" + list_lines(gives, 16);
   // Pins (docs/adr/0059): the standing instructions of the people responsible for this block.
   if (auto pins = project::pins_for(schema, b->id); !pins.empty()) {
     std::vector<std::string> lines;

@@ -7,6 +7,7 @@
 #include "kk/base/text.hpp"
 #include "kk/guarantees/fog.hpp"
 #include "kk/test/code_project.hpp"
+#include "kk/test/git_repo.hpp"
 #include "kk/test/toy_words.hpp"
 
 using namespace kk;
@@ -42,11 +43,20 @@ test::CodeProject::Files files() {
 }
 
 struct Made {
-  Made() : project(files()), schema(project.schema()), graph(analysis::build_units(schema, test::CodeProject::facts(schema))), a(assemble(schema, graph)) {}
+  explicit Made(const test::CodeProject::Files& of = files()) : project(of), schema(project.schema()), graph(analysis::build_units(schema, test::CodeProject::facts(schema))), a(assemble(schema, graph)) {}
   [[nodiscard]] std::vector<std::string> ids(const std::vector<Guess>& of) const {
     std::vector<std::string> out;
     for (const auto& g : of) out.push_back(a.parts[g.part].id());
     return out;
+  }
+  [[nodiscard]] std::string dead(int days = 365) const {
+    std::vector<std::string> out;
+    for (const auto i : cold(a, days)) out.push_back(a.parts[i].id());
+    return base::join(out, " ");
+  }
+  void commit(const std::string& date = {}) const {
+    test::git(project.path(), {"init", "-q"});
+    (void)test::commit(project.path(), "all of it", date);
   }
   test::CodeProject project;
   project::Schema schema;
@@ -90,4 +100,28 @@ TEST_CASE("fog: no more than asked for, the same every time") {
   CHECK(g.size() == 2);
   CHECK(m.ids(g) == m.ids(guess(m.a, "table symbol overflow", {*m.a.find("read:frame")}, 2)));
   CHECK(guess(m.a, "", {}, 5).empty());
+}
+
+TEST_CASE("fog: what nobody uses, no test names and nobody changed for a year is cold") {
+  Made m;  // app is started from outside, nobody calls paint and log
+  CHECK(m.dead().empty());  // no history: nothing is known
+  m.commit("2020-01-31T12:00:00");
+  CHECK(m.dead() == "log:log paint:paint");
+  CHECK(m.dead(20000).empty());
+  m.project.set("read/tests/contract/read_test.cpp", "// write_lines is another name\nint t() { return paint_table(1); }\n");
+  CHECK(m.dead() == "log:log");
+  m.project.edit("log/impl/log.cpp", "the offsets", "all offsets");
+  CHECK(m.dead().empty());  // somebody is at it
+  m.commit();
+  CHECK(m.dead().empty());  // today is no year ago
+}
+
+TEST_CASE("fog: what a library shows is used by those who have it") {
+  auto of = files();
+  std::erase_if(of, [](const auto& f) { return f.first.starts_with("app/") || f.first == "paint/block.ksl"; });
+  of.emplace_back("paint/block.ksl", card("paint", "fn      paint_table(n) -> int\npart    paint paint.cpp paint.hpp\npart    old old.cpp\n"));
+  of.emplace_back("paint/impl/old.cpp", "int old_colours(int n) { return n + 1; }\n");
+  const Made m(of);
+  m.commit("2020-01-31T12:00:00");
+  CHECK(m.dead() == "paint:old");
 }

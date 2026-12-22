@@ -21,6 +21,7 @@ call    guarantees.book:part_named
 call    agents.engine.formulas.asking:ask
 call    agents.engine.formulas.asking:open_marks
 call    agents.engine.formulas.asking:side_by_side
+call    guarantees.fog:cold
 use     agents.types
 use     analysis.units
 use     base.os
@@ -33,3 +34,4 @@ use     project.schema
 inv     a formula is written only when the program finds nothing wrong with it
 inv     a part is asked about after the parts it uses
 inv     the budget stops the run between two parts
+inv     a cold part is left out until somebody names it, and is said

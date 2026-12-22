@@ -1,6 +1,6 @@
 #pragma once
 // Where to look when no guarantee answers a request (docs/adr/0095): parts nobody wrote a formula for yet, ranked by the words of
-// their code and by how near they are to what was found. No model is asked.
+// their code and by how near they are to what was found, and those that are not worth one. No model is asked.
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -18,5 +18,9 @@ struct Guess {
 };
 // The best `most` of the parts without a formula. `found`: the parts a search came upon.
 std::vector<Guess> guess(const Assembly& a, std::string_view request, const std::vector<std::size_t>& found = {}, std::size_t most = 3);
+
+// Parts that are probably dead: no code of the project uses them, no test names a function of theirs, and for so many days nobody
+// changed their files. None where git knows no past; none of an entry, nor, in a project without an entry, of what a block shows.
+std::vector<std::size_t> cold(const Assembly& a, int days = 365);
 
 }  // namespace kk::guarantees
