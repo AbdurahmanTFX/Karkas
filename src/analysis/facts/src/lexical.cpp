@@ -687,151 +687,170 @@ void add_typedefs(std::string_view text, std::string_view plain, FileFacts& fact
   }
 }
 
-}  // namespace
-
-FileFacts analyze_lexical(const project::Language& lang, std::string_view text, bool interface_file, std::string_view file) {
-  FileFacts facts;
-  static const std::regex kRx0 = rx("(" KK_ID ")\\s*\\(");
-  static const std::regex kRx1 = rx("\\(\\s*([A-Za-z_][\\w\\-?!*<>.]*)");
-  static const std::regex kRx2 = rx("^import\\s*\\(\\s*$");
-  static const std::regex kRx3 = rx("^type\\s*\\(\\s*$");
-  static const std::regex kRx4 = rx("^\\)");
-  static const std::regex kRx5 = rx("^\\s+([A-Za-z_]\\w*)(?:\\[[^\\]]*\\])?\\s+(struct|interface)?");
-  static const std::regex kRx6 = rx("^-export\\(\\s*\\[([^\\]]*)\\]");
-  static const std::regex kRx7 = rx("^-compile\\(\\s*export_all");
-  static const std::regex kRx8 = rx("^module\\s+[\\w.]+\\s*\\(([^)]*)\\)?");
-  static const std::regex kRx9 = rx("^\\s*export\\s*\\{([^}]*)\\}");
-  static const std::regex kRx10 = rx("module\\.exports\\s*=\\s*\\{([^}]*)\\}");
-  static const std::regex kRx11 = rx("^\\s*(?:module\\.)?exports\\.(" KK_ID ")\\s*=");
-  static const std::regex kRx12 = rx("^\\s*(private|protected)\\s*$");
-  static const std::regex kRx13 = rx("^\\s*public\\s*$");
-  static const std::regex kRx14 = rx("^\\s*(?:local\\s+)?([A-Za-z_]\\w*)=[\"']?\\$\\{?1(?:[}:\"'\\s]|$)");
-  static const std::regex kRx15 = rx("(^|[\\s;&|(])(case|esac)\\b");
-  static const std::regex kRx16 = rx("\\bcase\\s+\"?\\$\\{?([A-Za-z_]\\w*|1)[^\\s]*\\s+in\\b");
-  static const std::regex kRx17 = rx("^\\s*\\(?\\s*([A-Za-z0-9_\"'|.-][^()]*?)\\)");
-  static const std::regex kRx18 = rx("^\\s*import\\s+([\\w.]+(?:\\s*,\\s*[\\w.]+)+)");
-  static const std::regex kRx19 = rx("(?:^|[;&|`({]|\\)\\s|\\$\\(|\\bthen\\b|\\bdo\\b|\\belse\\b)\\s*([A-Za-z_][\\w.-]*)(?=\\s|$|;|\\))");
-  const auto& rules = rules_of(lang.id);
-  const std::string code = mask_code(lang, text, true);      // no comments, no string contents
-  const std::string plain = mask_code(lang, text, false);    // no comments, strings kept
-  // Line starts.
-  std::vector<std::size_t> starts = {0};
-  for (std::size_t i = 0; i < code.size(); ++i) {
-    if (code[i] == '\n') starts.push_back(i + 1);
+// One file read line by line: the scopes the line is in, what the language exports, the facts found so far.
+class LexicalScan {
+ public:
+  LexicalScan(const project::Language& lang, std::string_view text, bool interface_file, std::string_view file)
+      : lang_(lang),
+        text_(text),
+        interface_file_(interface_file),
+        file_(file),
+        rules_(rules_of(lang.id)),
+        code_(mask_code(lang, text, true)),     // no comments, no string contents
+        plain_(mask_code(lang, text, false)) {  // no comments, strings kept
+    for (std::size_t i = 0; i < code_.size(); ++i) {
+      if (code_[i] == '\n') starts_.push_back(i + 1);
+    }
   }
-  auto line_text = [&](const std::string& s, std::size_t ln) {
-    auto b = starts[ln];
-    auto e = ln + 1 < starts.size() ? starts[ln + 1] - 1 : s.size();
-    return std::string_view(s).substr(b, e - b);
+
+  FileFacts run() {
+    for (std::size_t ln = 0; ln < starts_.size(); ++ln) {
+      Line l;
+      l.ln = ln;
+      l.no = static_cast<int>(ln) + 1;
+      l.code = std::string(line_text(code_, ln));
+      l.raw = std::string(line_text(plain_, ln));
+      enter(l);
+      language_specifics(l);
+      const std::string decl_name = declaration(l);
+      if (lang_.id == "bash") shell_commands(l);
+      // Braces after the declarations of the line (the body of a class opens on its line or later).
+      if (rules_.scoping == Scoping::Braces) {
+        for (char c : l.code) {
+          if (c == '{') ++depth_;
+          if (c == '}') depth_ = std::max(0, depth_ - 1);
+        }
+      }
+      imports(l);
+      calls(l, decl_name);
+    }
+    finish();
+    return std::move(facts_);
+  }
+
+ private:
+  struct Line {
+    std::size_t ln = 0;
+    int no = 0;
+    std::string code;  // without comments and string contents
+    std::string raw;   // without comments, strings kept
+    const Scope* cls = nullptr;  // the innermost class-like scope, when the line is not in a function inside it
+    bool in_function = false;
+    bool body_level = false;  // directly in the body of `cls`
+    bool top = false;         // outside every class and function
   };
-  const auto& kw = keywords();
-  std::vector<Scope> scopes;
-  int depth = 0;
-  bool go_import_block = false;
-  bool go_type_block = false;
-  bool erlang_exports_all = false;
-  std::set<std::string> erlang_exports;
-  std::set<std::string> js_exports;  // export { a, b } and module.exports names
-  std::set<std::string> haskell_exports;
-  bool haskell_list = false;
-  // Shell: subcommands of the top-level `case "$1" in`.
-  std::set<std::string> arg_vars = {"1"};
-  int case_depth = 0;
-  int command_case = -1;  // case_depth of the command case while inside it
-  std::set<std::string> seen_symbols;  // Erlang clauses: one symbol per name
-  bool entry = false;
 
-  const std::regex call_re = kRx0;
-  const std::regex lisp_call = kRx1;
+  std::string_view line_text(const std::string& s, std::size_t ln) const {
+    auto b = starts_[ln];
+    auto e = ln + 1 < starts_.size() ? starts_[ln + 1] - 1 : s.size();
+    return std::string_view(s).substr(b, e - b);
+  }
 
-  for (std::size_t ln = 0; ln < starts.size(); ++ln) {
-    const int line_no = static_cast<int>(ln) + 1;
-    const std::string line(line_text(code, ln));
-    const std::string raw(line_text(plain, ln));
-    // Scopes the line is no longer in.
-    if (rules.scoping == Scoping::Indent) {
-      if (!blank_line(line)) {
-        const int ind = indent_of(line);
-        while (!scopes.empty() && scopes.back().level >= ind) scopes.pop_back();
+  // Leaves the scopes the line is no longer in and finds where the line is.
+  void enter(Line& l) {
+    if (rules_.scoping == Scoping::Indent) {
+      if (!blank_line(l.code)) {
+        const int ind = indent_of(l.code);
+        while (!scopes_.empty() && scopes_.back().level >= ind) scopes_.pop_back();
       }
     } else {
-      while (!scopes.empty() && scopes.back().level > depth && scopes.back().opens < ln) scopes.pop_back();
+      while (!scopes_.empty() && scopes_.back().level > depth_ && scopes_.back().opens < l.ln) scopes_.pop_back();
     }
-    // The innermost class-like scope and whether the line is directly in it (not in a function).
-    const Scope* cls = nullptr;
-    bool in_function = false;
-    for (auto it = scopes.rbegin(); it != scopes.rend(); ++it) {
+    for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) {
       if (it->kind == "function") {
-        in_function = true;
+        l.in_function = true;
         break;
       }
       if (it->kind == "class" || it->kind == "impl") {
-        cls = &*it;
+        l.cls = &*it;
         break;
       }
     }
-    const bool body_level = rules.scoping == Scoping::Indent || cls == nullptr || depth == cls->level;
-    const bool top = cls == nullptr && !in_function;
+    l.body_level = rules_.scoping == Scoping::Indent || l.cls == nullptr || depth_ == l.cls->level;
+    l.top = l.cls == nullptr && !l.in_function;
+  }
 
-    // Language specifics before the declarations.
-    if (lang.id == "go") {
-      if (std::regex_search(raw, kRx2)) go_import_block = true;
-      if (std::regex_search(raw, kRx3)) go_type_block = true;
-      if (go_import_block || go_type_block) {
-        if (std::regex_search(raw, kRx4)) {
-          go_import_block = go_type_block = false;
-        } else if (go_type_block) {
+  // What a language says before its declarations: Go's import and type blocks, the export lists of Erlang, Haskell and
+  // JavaScript, Ruby's `private`.
+  void language_specifics(const Line& l) {
+    static const std::regex kGoImports = rx("^import\\s*\\(\\s*$");
+    static const std::regex kGoTypes = rx("^type\\s*\\(\\s*$");
+    static const std::regex kGoBlockEnd = rx("^\\)");
+    static const std::regex kGoTypeLine = rx("^\\s+([A-Za-z_]\\w*)(?:\\[[^\\]]*\\])?\\s+(struct|interface)?");
+    static const std::regex kErlangExport = rx("^-export\\(\\s*\\[([^\\]]*)\\]");
+    static const std::regex kErlangExportAll = rx("^-compile\\(\\s*export_all");
+    static const std::regex kHaskellModule = rx("^module\\s+[\\w.]+\\s*\\(([^)]*)\\)?");
+    static const std::regex kJsExportList = rx("^\\s*export\\s*\\{([^}]*)\\}");
+    static const std::regex kJsModuleExports = rx("module\\.exports\\s*=\\s*\\{([^}]*)\\}");
+    static const std::regex kJsExportsName = rx("^\\s*(?:module\\.)?exports\\.(" KK_ID ")\\s*=");
+    static const std::regex kRubyPrivate = rx("^\\s*(private|protected)\\s*$");
+    static const std::regex kRubyPublic = rx("^\\s*public\\s*$");
+    const std::string& line = l.code;
+    const std::string& raw = l.raw;
+    if (lang_.id == "go") {
+      if (std::regex_search(raw, kGoImports)) go_import_block_ = true;
+      if (std::regex_search(raw, kGoTypes)) go_type_block_ = true;
+      if (go_import_block_ || go_type_block_) {
+        if (std::regex_search(raw, kGoBlockEnd)) {
+          go_import_block_ = go_type_block_ = false;
+        } else if (go_type_block_) {
           std::smatch m;
-          if (std::regex_search(line, m, kRx5)) {
+          if (std::regex_search(line, m, kGoTypeLine)) {
             std::string kind = m[2].matched ? kind_of_keyword(m[2].str()) : "alias";
-            facts.symbols.push_back({m[1].str(), kind, line_no, visible("go", m[1].str(), "", nullptr, interface_file), -1, "", false, "", ""});
+            facts_.symbols.push_back({m[1].str(), kind, l.no, visible("go", m[1].str(), "", nullptr, interface_file_), -1, "", false, "", ""});
           }
         }
       }
     }
-    if (lang.id == "erlang") {
+    if (lang_.id == "erlang") {
       std::smatch m;
-      if (std::regex_search(raw, m, kRx6)) {
+      if (std::regex_search(raw, m, kErlangExport)) {
         for (const auto& item : base::split(m[1].str(), ',')) {
           auto name = std::string(base::trim(item.substr(0, item.find('/'))));
-          if (!name.empty()) erlang_exports.insert(name);
+          if (!name.empty()) erlang_exports_.insert(name);
         }
       }
-      if (std::regex_search(raw, kRx7)) erlang_exports_all = true;
+      if (std::regex_search(raw, kErlangExportAll)) erlang_exports_all_ = true;
     }
-    if (lang.id == "haskell") {
+    if (lang_.id == "haskell") {
       std::smatch m;
-      if (std::regex_search(line, m, kRx8)) {
-        haskell_list = true;
+      if (std::regex_search(line, m, kHaskellModule)) {
+        haskell_list_ = true;
         for (const auto& item : base::split(m[1].str(), ',')) {
           auto name = std::string(base::trim(item));
           if (auto p = name.find('('); p != npos) name = std::string(base::trim(name.substr(0, p)));
-          if (!name.empty()) haskell_exports.insert(name);
+          if (!name.empty()) haskell_exports_.insert(name);
         }
       }
     }
-    if (lang.id == "javascript" || lang.id == "typescript") {
+    if (lang_.id == "javascript" || lang_.id == "typescript") {
       std::smatch m;
-      if (std::regex_search(line, m, kRx9) || std::regex_search(line, m, kRx10)) {
+      if (std::regex_search(line, m, kJsExportList) || std::regex_search(line, m, kJsModuleExports)) {
         for (const auto& item : base::split(m[1].str(), ',')) {
           auto name = std::string(base::trim(item));
           if (auto p = name.find_first_of(" :"); p != npos) name = name.substr(0, p);
-          if (!name.empty()) js_exports.insert(name);
+          if (!name.empty()) js_exports_.insert(name);
         }
       }
-      if (std::regex_search(line, m, kRx11)) js_exports.insert(m[1].str());
+      if (std::regex_search(line, m, kJsExportsName)) js_exports_.insert(m[1].str());
     }
-    if (lang.id == "ruby" && !scopes.empty()) {
-      if (std::regex_search(line, kRx12)) scopes.back().private_now = true;
-      if (std::regex_search(line, kRx13)) scopes.back().private_now = false;
+    if (lang_.id == "ruby" && !scopes_.empty()) {
+      if (std::regex_search(line, kRubyPrivate)) scopes_.back().private_now = true;
+      if (std::regex_search(line, kRubyPublic)) scopes_.back().private_now = false;
     }
+  }
 
-    // Declarations: the first rule that matches the line.
+  // The first declaration rule that matches the line: a symbol, and the scope it opens. Returns the declared name ("" when
+  // the line declares nothing).
+  std::string declaration(const Line& l) {
+    const std::string& line = l.code;
+    const Scope* cls = l.cls;
+    const auto& kw = keywords();
     std::string decl_name;
-    for (const auto& d : rules.decls) {
-      if (in_function) break;  // a local function or class is nobody else's
-      if (d.member && (cls == nullptr || !body_level)) continue;
-      if (d.top && !top) continue;
+    for (const auto& d : rules_.decls) {
+      if (l.in_function) break;  // a local function or class is nobody else's
+      if (d.member && (cls == nullptr || !l.body_level)) continue;
+      if (d.top && !l.top) continue;
       std::smatch m;
       if (!std::regex_search(line, m, d.re)) continue;
       std::string name = m[d.name].str();
@@ -842,25 +861,25 @@ FileFacts analyze_lexical(const project::Language& lang, std::string_view text, 
       std::string keyword = d.kw > 0 ? m[d.kw].str() : "";
       // "return foo(x)" or "new Foo(x)" in a Java or C# class body is no declaration.
       static const std::set<std::string> kStatement = {"return", "new", "throw", "else", "case", "yield", "await", "goto"};
-      if (d.member && (lang.id == "java" || lang.id == "csharp") && kStatement.contains(m[2].str())) continue;
+      if (d.member && (lang_.id == "java" || lang_.id == "csharp") && kStatement.contains(m[2].str())) continue;
       std::string owner = d.owner > 0 && m[d.owner].matched ? m[d.owner].str() : "";
       // Lua "M.f" / "T:f", Julia "Base.show": the part before the last dot or colon is the owner.
-      if (lang.id == "lua" || lang.id == "julia") {
+      if (lang_.id == "lua" || lang_.id == "julia") {
         auto p = name.find_last_of(".:");
         if (p != npos) {
           owner = name.substr(0, p);
           name = name.substr(p + 1);
         }
       }
-      const std::size_t match_end = starts[ln] + static_cast<std::size_t>(m.position(0) + m.length(0));
+      const std::size_t match_end = starts_[l.ln] + static_cast<std::size_t>(m.position(0) + m.length(0));
       auto place = [&](Scope& s) {
-        if (rules.scoping == Scoping::Indent) {
+        if (rules_.scoping == Scoping::Indent) {
           s.level = indent_of(line);
           return true;
         }
-        auto open = body_line(code, match_end, starts);
+        auto open = body_line(code_, match_end, starts_);
         if (open < 0) return false;
-        s.level = depth + 1;
+        s.level = depth_ + 1;
         s.opens = static_cast<std::size_t>(open);
         return true;
       };
@@ -869,7 +888,7 @@ FileFacts analyze_lexical(const project::Language& lang, std::string_view text, 
         s.name = name;
         s.kind = "impl";
         s.interface = m[1].matched;  // impl Trait for Type: the trait's methods are public
-        if (place(s)) scopes.push_back(s);
+        if (place(s)) scopes_.push_back(s);
         decl_name = name;
         break;
       }
@@ -877,37 +896,37 @@ FileFacts analyze_lexical(const project::Language& lang, std::string_view text, 
         Scope s;
         s.name = name;
         s.kind = "namespace";
-        if (place(s)) scopes.push_back(s);  // a file-scoped namespace ("namespace A;") opens none
+        if (place(s)) scopes_.push_back(s);  // a file-scoped namespace ("namespace A;") opens none
         break;
       }
       const bool is_type = kind == "class" || kind == "struct" || kind == "enum" || kind == "alias";
       const Scope* in_class = owner.empty() ? cls : nullptr;
-      bool vis = visible(lang.id, name, mods, is_type ? nullptr : in_class, interface_file);
-      if (lang.id == "javascript" || lang.id == "typescript") {
-        if (is_type || in_class == nullptr) vis = vis || js_exports.contains(name);
+      bool vis = visible(lang_.id, name, mods, is_type ? nullptr : in_class, interface_file_);
+      if (lang_.id == "javascript" || lang_.id == "typescript") {
+        if (is_type || in_class == nullptr) vis = vis || js_exports_.contains(name);
       }
-      if (lang.id == "kotlin" || lang.id == "scala" || lang.id == "swift") vis = vis && !has_word(mods, "private");
-      if (lang.id == "erlang") vis = erlang_exports_all || erlang_exports.contains(name);
-      if (lang.id == "haskell") vis = !haskell_list || haskell_exports.contains(name);
+      if (lang_.id == "kotlin" || lang_.id == "scala" || lang_.id == "swift") vis = vis && !has_word(mods, "private");
+      if (lang_.id == "erlang") vis = erlang_exports_all_ || erlang_exports_.contains(name);
+      if (lang_.id == "haskell") vis = !haskell_list_ || haskell_exports_.contains(name);
       SymbolFact s;
       s.name = name;
       s.kind = is_type ? kind : (in_class != nullptr || !owner.empty() ? "method" : "function");
-      s.line = line_no;
+      s.line = l.no;
       s.exported = vis;
       s.scope = !owner.empty() ? owner : (in_class != nullptr ? in_class->name : "");
       // Parameters: the list after the name.
-      if (!is_type && lang.id != "bash") {  // a shell function takes "$@": its parameters are unknown (-1)
+      if (!is_type && lang_.id != "bash") {  // a shell function takes "$@": its parameters are unknown (-1)
         auto name_end = static_cast<std::size_t>(m.position(d.name) + m.length(d.name));
         auto open = line.find('(', name_end);
         if (open != npos) {
           std::string first;
-          s.params = count_params(code, starts[ln] + open, rules.generics, &first);
-          if (s.params > 0 && rules.receivers.contains(first.substr(0, first.find(':')))) --s.params;
+          s.params = count_params(code_, starts_[l.ln] + open, rules_.generics, &first);
+          if (s.params > 0 && rules_.receivers.contains(first.substr(0, first.find(':')))) --s.params;
         }
       }
-      if (lang.id == "erlang" && !seen_symbols.insert(name).second) break;
-      if (s.name == "main" && s.scope.empty() && s.kind == "function") entry = true;
-      facts.symbols.push_back(s);
+      if (lang_.id == "erlang" && !seen_symbols_.insert(name).second) break;
+      if (s.name == "main" && s.scope.empty() && s.kind == "function") entry_ = true;
+      facts_.symbols.push_back(s);
       decl_name = name;
       if (d.push && (is_type ? kind != "alias" : true)) {
         Scope sc;
@@ -915,102 +934,111 @@ FileFacts analyze_lexical(const project::Language& lang, std::string_view text, 
         sc.kind = is_type ? "class" : "function";
         sc.exported = !is_type || vis;
         sc.interface = keyword == "interface" || keyword == "trait" || keyword == "protocol";
-        if (lang.id == "erlang" || lang.id == "haskell") sc.kind = "function";
-        if (place(sc)) scopes.push_back(sc);
+        if (lang_.id == "erlang" || lang_.id == "haskell") sc.kind = "function";
+        if (place(sc)) scopes_.push_back(sc);
       }
       break;
     }
+    return decl_name;
+  }
 
-    // Shell subcommands.
-    if (lang.id == "bash") {
-      std::smatch m;
-      if (!in_function && case_depth == 0 && std::regex_search(raw, m, kRx14)) {
-        arg_vars.insert(m[1].str());
-      }
-      for (std::sregex_iterator it(line.begin(), line.end(), kRx15), end; it != end; ++it) {
-        if ((*it)[2].str() == "case") {
-          ++case_depth;
-          std::smatch cm;
-          if (!in_function && case_depth == 1 && command_case < 0 &&
-              std::regex_search(raw, cm, kRx16) && arg_vars.contains(cm[1].str())) {
-            command_case = 1;
-          }
-        } else {
-          if (command_case == case_depth) command_case = -2;  // done: only the first command case counts
-          case_depth = std::max(0, case_depth - 1);
+  // Shell: the subcommands of the top-level `case "$1" in`, each a symbol of kind command.
+  void shell_commands(const Line& l) {
+    static const std::regex kArgVar = rx("^\\s*(?:local\\s+)?([A-Za-z_]\\w*)=[\"']?\\$\\{?1(?:[}:\"'\\s]|$)");
+    static const std::regex kCaseEsac = rx("(^|[\\s;&|(])(case|esac)\\b");
+    static const std::regex kCaseOfArg = rx("\\bcase\\s+\"?\\$\\{?([A-Za-z_]\\w*|1)[^\\s]*\\s+in\\b");
+    static const std::regex kCaseLabel = rx("^\\s*\\(?\\s*([A-Za-z0-9_\"'|.-][^()]*?)\\)");
+    const std::string& line = l.code;
+    const std::string& raw = l.raw;
+    std::smatch m;
+    if (!l.in_function && case_depth_ == 0 && std::regex_search(raw, m, kArgVar)) {
+      arg_vars_.insert(m[1].str());
+    }
+    for (std::sregex_iterator it(line.begin(), line.end(), kCaseEsac), end; it != end; ++it) {
+      if ((*it)[2].str() == "case") {
+        ++case_depth_;
+        std::smatch cm;
+        if (!l.in_function && case_depth_ == 1 && command_case_ < 0 && std::regex_search(raw, cm, kCaseOfArg) && arg_vars_.contains(cm[1].str())) {
+          command_case_ = 1;
         }
+      } else {
+        if (command_case_ == case_depth_) command_case_ = -2;  // done: only the first command case counts
+        case_depth_ = std::max(0, case_depth_ - 1);
       }
-      if (command_case == case_depth && case_depth > 0) {
-        std::smatch lm;
-        if (std::regex_search(raw, lm, kRx17)) {
-          for (const auto& alt : base::split(lm[1].str(), '|')) {
-            std::string label(base::trim(alt));
-            if (label.size() >= 2 && (label.front() == '"' || label.front() == '\'') && label.back() == label.front()) {
-              label = label.substr(1, label.size() - 2);
-            }
-            if (label.empty() || label.starts_with('-') || label.find_first_of("*?[$ ") != npos) continue;
-            if (!seen_symbols.insert("cmd:" + label).second) continue;
-            facts.symbols.push_back({label, "command", line_no, true, -1, "", false, "", ""});
+    }
+    if (command_case_ == case_depth_ && case_depth_ > 0) {
+      std::smatch lm;
+      if (std::regex_search(raw, lm, kCaseLabel)) {
+        for (const auto& alt : base::split(lm[1].str(), '|')) {
+          std::string label(base::trim(alt));
+          if (label.size() >= 2 && (label.front() == '"' || label.front() == '\'') && label.back() == label.front()) {
+            label = label.substr(1, label.size() - 2);
           }
+          if (label.empty() || label.starts_with('-') || label.find_first_of("*?[$ ") != npos) continue;
+          if (!seen_symbols_.insert("cmd:" + label).second) continue;
+          facts_.symbols.push_back({label, "command", l.no, true, -1, "", false, "", ""});
         }
       }
     }
+  }
 
-    // Braces after the declarations of the line (the body of a class opens on its line or later).
-    if (rules.scoping == Scoping::Braces) {
-      for (char c : line) {
-        if (c == '{') ++depth;
-        if (c == '}') depth = std::max(0, depth - 1);
-      }
-    }
-
-    // Imports, on the line with its strings.
-    for (std::size_t k = 0; k < rules.imports.size(); ++k) {
+  // Imports, on the line with its strings, and the entry point of a program.
+  void imports(const Line& l) {
+    static const std::regex kPythonMore = rx("^\\s*import\\s+([\\w.]+(?:\\s*,\\s*[\\w.]+)+)");
+    const std::string& raw = l.raw;
+    for (std::size_t k = 0; k < rules_.imports.size(); ++k) {
       // Go: "import "x"" on its own line, the bare strings only inside "import ( ... )".
-      if (lang.id == "go" && (k == 1) != go_import_block) continue;
-      const auto& [re, g] = rules.imports[k];
+      if (lang_.id == "go" && (k == 1) != go_import_block_) continue;
+      const auto& [re, g] = rules_.imports[k];
       for (std::sregex_iterator it(raw.begin(), raw.end(), re), end; it != end; ++it) {
         auto target = (*it)[g].str();
-        if (!target.empty()) facts.refs.push_back({line_no, "import", target, false});
+        if (!target.empty()) facts_.refs.push_back({l.no, "import", target, false});
       }
     }
-    if (lang.id == "python") {
+    if (lang_.id == "python") {
       std::smatch m;
-      if (std::regex_search(raw, m, kRx18)) {
+      if (std::regex_search(raw, m, kPythonMore)) {
         auto items = base::split(m[1].str(), ',');
-        for (std::size_t k = 1; k < items.size(); ++k) facts.refs.push_back({line_no, "import", std::string(base::trim(items[k])), false});
+        for (std::size_t k = 1; k < items.size(); ++k) facts_.refs.push_back({l.no, "import", std::string(base::trim(items[k])), false});
       }
     }
-    for (const auto& e : rules.entries) {
-      if (!entry && std::regex_search(raw, e)) {
-        entry = true;
-        facts.symbols.push_back({"main", "function", line_no, false, 0, "", false, "", ""});
+    for (const auto& e : rules_.entries) {
+      if (!entry_ && std::regex_search(raw, e)) {
+        entry_ = true;
+        facts_.symbols.push_back({"main", "function", l.no, false, 0, "", false, "", ""});
       }
     }
+  }
 
-    // Calls.
-    if (rules.calls == Calls::Parens) {
+  // Calls of the line; the name it declares is no call of itself.
+  void calls(const Line& l, const std::string& decl_name) {
+    static const std::regex kCall = rx("(" KK_ID ")\\s*\\(");
+    static const std::regex kLispCall = rx("\\(\\s*([A-Za-z_][\\w\\-?!*<>.]*)");
+    // The first word of each simple command: at the line start, after ; && || | $( ` and after the words that open a
+    // command list (then, do, else, ...).
+    static const std::regex kShellCommand =
+        rx("(?:^|[;&|`({]|\\)\\s|\\$\\(|\\bthen\\b|\\bdo\\b|\\belse\\b)\\s*([A-Za-z_][\\w.-]*)(?=\\s|$|;|\\))");
+    const std::string& line = l.code;
+    const auto& kw = keywords();
+    if (rules_.calls == Calls::Parens) {
       bool skipped_decl = false;
-      for (std::sregex_iterator it(line.begin(), line.end(), call_re), end; it != end; ++it) {
+      for (std::sregex_iterator it(line.begin(), line.end(), kCall), end; it != end; ++it) {
         auto name = (*it)[1].str();
         if (kw.contains(name)) continue;
         if (!skipped_decl && name == decl_name) {
           skipped_decl = true;
           continue;
         }
-        facts.refs.push_back({line_no, "call", name, false});
+        facts_.refs.push_back({l.no, "call", name, false});
       }
-    } else if (rules.calls == Calls::Lisp) {
-      for (std::sregex_iterator it(line.begin(), line.end(), lisp_call), end; it != end; ++it) {
+    } else if (rules_.calls == Calls::Lisp) {
+      for (std::sregex_iterator it(line.begin(), line.end(), kLispCall), end; it != end; ++it) {
         auto name = (*it)[1].str();
         if (name.starts_with("def") || name == "ns" || name == "let" || name == "fn" || name == "if" || name == "do") continue;
-        facts.refs.push_back({line_no, "call", name, false});
+        facts_.refs.push_back({l.no, "call", name, false});
       }
-    } else if (rules.calls == Calls::Shell) {
-      // The first word of each simple command: at the line start, after ; && || | $( ` and after
-      // the words that open a command list (then, do, else, ...).
-      static const std::regex cmd_re = kRx19;
-      for (std::sregex_iterator it(line.begin(), line.end(), cmd_re), end; it != end; ++it) {
+    } else if (rules_.calls == Calls::Shell) {
+      for (std::sregex_iterator it(line.begin(), line.end(), kShellCommand), end; it != end; ++it) {
         auto name = (*it)[1].str();
         auto after = static_cast<std::size_t>(it->position(1) + it->length(1));
         if (after < line.size() && line[after] == '=') continue;  // an assignment
@@ -1018,33 +1046,67 @@ FileFacts analyze_lexical(const project::Language& lang, std::string_view text, 
         while (before > 0 && (line[before - 1] == ' ' || line[before - 1] == '\t')) --before;
         if (before >= 2 && line[before - 1] == '(' && line[before - 2] == '(') continue;  // (( arithmetic ))
         if (shell_words().contains(name) || name == decl_name) continue;
-        facts.refs.push_back({line_no, "call", name, false});
+        facts_.refs.push_back({l.no, "call", name, false});
       }
     }
   }
-  // An executable script without subcommands is one command: its file name.
-  // "#!" among the first lines: a banner comment above it still says "this file is run, not sourced".
-  auto shebang = [&] {
-    std::size_t pos = 0;
-    for (int k = 0; k < 3 && pos < text.size(); ++k) {
-      if (text.substr(pos, 2) == "#!") return true;
-      auto nl = text.find('\n', pos);
-      if (nl == npos) break;
-      pos = nl + 1;
+
+  // What only the whole file tells.
+  void finish() {
+    // An executable script without subcommands is one command: its file name.
+    // "#!" among the first lines: a banner comment above it still says "this file is run, not sourced".
+    auto shebang = [&] {
+      std::size_t pos = 0;
+      for (int k = 0; k < 3 && pos < text_.size(); ++k) {
+        if (text_.substr(pos, 2) == "#!") return true;
+        auto nl = text_.find('\n', pos);
+        if (nl == npos) break;
+        pos = nl + 1;
+      }
+      return false;
+    };
+    if (lang_.id == "bash" && shebang() && !file_.empty() &&
+        std::none_of(facts_.symbols.begin(), facts_.symbols.end(), [](const SymbolFact& s) { return s.kind == "command"; })) {
+      auto stem = fs::path(std::string(file_)).stem().string();
+      if (!stem.empty()) facts_.symbols.push_back({stem, "command", 1, true, -1, "", false, "", ""});
     }
-    return false;
-  };
-  if (lang.id == "bash" && shebang() && !file.empty() &&
-      std::none_of(facts.symbols.begin(), facts.symbols.end(), [](const SymbolFact& s) { return s.kind == "command"; })) {
-    auto stem = fs::path(std::string(file)).stem().string();
-    if (!stem.empty()) facts.symbols.push_back({stem, "command", 1, true, -1, "", false, "", ""});
+    // JavaScript: names exported by a list further down ("export { a }", "module.exports = { a }").
+    for (auto& s : facts_.symbols) {
+      if (s.scope.empty() && js_exports_.contains(s.name)) s.exported = true;
+    }
+    if (lang_.id == "javascript" || lang_.id == "typescript") add_typedefs(text_, plain_, facts_);
   }
-  // JavaScript: names exported by a list further down ("export { a }", "module.exports = { a }").
-  for (auto& s : facts.symbols) {
-    if (s.scope.empty() && js_exports.contains(s.name)) s.exported = true;
-  }
-  if (lang.id == "javascript" || lang.id == "typescript") add_typedefs(text, plain, facts);
-  return facts;
+
+  const project::Language& lang_;
+  const std::string_view text_;
+  const bool interface_file_;
+  const std::string_view file_;
+  const Rules& rules_;
+  const std::string code_;
+  const std::string plain_;
+  std::vector<std::size_t> starts_ = {0};  // where the lines start
+  FileFacts facts_;
+  std::vector<Scope> scopes_;
+  int depth_ = 0;  // of braces
+  bool entry_ = false;
+  bool go_import_block_ = false;
+  bool go_type_block_ = false;
+  bool erlang_exports_all_ = false;
+  std::set<std::string> erlang_exports_;
+  std::set<std::string> js_exports_;  // export { a, b } and module.exports names
+  std::set<std::string> haskell_exports_;
+  bool haskell_list_ = false;
+  // Shell: subcommands of the top-level `case "$1" in`.
+  std::set<std::string> arg_vars_ = {"1"};
+  int case_depth_ = 0;
+  int command_case_ = -1;              // case_depth of the command case while inside it
+  std::set<std::string> seen_symbols_;  // Erlang clauses: one symbol per name
+};
+
+}  // namespace
+
+FileFacts analyze_lexical(const project::Language& lang, std::string_view text, bool interface_file, std::string_view file) {
+  return LexicalScan(lang, text, interface_file, file).run();
 }
 
 // --- imports --------------------------------------------------------------------------------------
