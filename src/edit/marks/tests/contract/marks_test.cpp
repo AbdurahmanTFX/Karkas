@@ -316,6 +316,22 @@ TEST_CASE("marks: formulas as cards of JSON, there and back") {
   CHECK_FALSE(edit::import_cards(k, json::parse("[]")).problems.empty());
 }
 
+TEST_CASE("marks: what was exported comes back without a change, a card that says nothing is passed over") {
+  Lib l;
+  auto m = l.marks();
+  ok(m.write_formula("fse:table", draft(R"js({"gives": [{"claim": "builds(table)", "evidence": ["sort_table", "build_table"]}]})js")));
+  ok(m.still_holds("fse:table", {"G1"}, Says::Human));
+  l.p.set("bare/block.ksl", card("bare", "call    fse:build_table\n"));
+  l.p.set("bare/impl/bare.cpp", "#include \"fse.hpp\"\nint bare(int n) { return build_table(n); }\n");
+  auto k = l.marks();
+  const auto before = l.text("blocks/fse/block.ksl");
+  CHECK(base::contains(before, "src=human ev=sort_table,build_table"));
+  const auto r = edit::import_cards(k, edit::cards_to_json(k.assembly()));
+  CHECK(base::join(r.written, " ") == "fse:table");
+  CHECK_FALSE(base::contains(base::join(r.problems, "\n"), "bare"));
+  CHECK(l.text("blocks/fse/block.ksl") == before);
+}
+
 TEST_CASE("marks: drafts as a model writes them") {
   CHECK_FALSE(edit::draft_from_json(json::parse("[]")).has_value());
   CHECK_FALSE(edit::draft_from_json(json::parse(R"js({"gives": [{"id": "G1"}]})js")).has_value());

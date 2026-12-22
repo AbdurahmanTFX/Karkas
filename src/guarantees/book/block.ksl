@@ -1,0 +1,31 @@
+@block guarantees.book
+purpose answer questions about the formulas of a project in short text
+kind    leaf
+thread  any
+fn      open(index, analyzer) -> Result<unique_ptr<Book>>
+fn      part_named(assembly, id) -> Result<size_t>
+fn      overview_text(book) -> string
+fn      card_text(book, what) -> Result<string>
+fn      find_text(book, task, options) -> Result<string>
+fn      slice_text(book, part, budget) -> Result<string>
+fn      words_text(words, about) -> string
+call    analysis.index:cached_facts
+call    analysis.index:schema
+call    guarantees.change:behind
+call    guarantees.search:check_task
+call    guarantees.search:parse_task
+call    guarantees.search:search
+call    guarantees.search:subjects_of
+call    guarantees.search:task_from_json
+call    guarantees.search:to_json
+call    guarantees.search:to_text
+call    guarantees.slice:slice_of
+use     analysis.facts
+use     analysis.units
+use     base.text
+use     guarantees.assembly
+use     guarantees.entail
+use     project.model
+use     project.schema
+use     project.words
+inv     no file is analyzed that the index knows

@@ -140,7 +140,7 @@ std::map<std::size_t, json> parts_of_card(const Assembly& a, const json& card, s
     auto& draft = out.try_emplace(part, empty).first->second;
     draft["gives"].push_back(std::move(give));
   }
-  if (out.empty() && one) out.emplace(range.first, empty);
+  if (out.empty() && one && !card.value("assumes", json::array()).empty()) out.emplace(range.first, empty);
   for (const auto& n : card.value("assumes", json::array())) {
     if (!n.is_object()) continue;
     json need = n;

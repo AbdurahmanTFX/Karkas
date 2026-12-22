@@ -9,6 +9,7 @@
 #include <unistd.h>
 #endif
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
@@ -19,6 +20,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "spec.hpp"
 #include "kk/agents/brief.hpp"
 #include "kk/agents/prototype.hpp"
 #include "kk/agents/router.hpp"
@@ -28,6 +30,7 @@
 #include "kk/base/templates.hpp"
 #include "kk/base/text.hpp"
 #include "kk/edit/changes.hpp"
+#include "kk/guarantees/book.hpp"
 #include "kk/mcp/server.hpp"
 #include "kk/models/chat.hpp"
 #include "kk/models/clients.hpp"
@@ -250,6 +253,18 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       if (!schema) return std::unexpected(schema.error());
       return agents::make_review(root, *schema, ix->snapshot(), block);
     };
+    // The formulas of the parts (ADR 0095), once the project has any: a dictionary or a divided block.
+    if (const auto* s = idx->schema(); s != nullptr && (!s->words.own().empty() || std::ranges::any_of(s->blocks, [](const project::Block& b) { return !b.parts.empty(); }))) {
+      o.spec_search = [ix = idx.get()](const std::string& task, int top) { return guarantees::find_text(*open_book(*ix), task, {.top = static_cast<std::size_t>(std::max(top, 1))}); };
+      o.spec_card = [ix = idx.get()](const std::string& what) -> Result<std::string> {
+        const auto book = open_book(*ix);
+        if (what == "words") return guarantees::words_text(book->schema().words);
+        if (what == "state") return guarantees::overview_text(*book);
+        return guarantees::card_text(*book, what);
+      };
+      o.spec_slice = [ix = idx.get()](const std::string& part, int budget) { return guarantees::slice_text(*open_book(*ix), part, budget); };
+      o.spec_mark = [ix = idx.get()](const std::string& part, const std::string& formula) { return mark_part(*ix, part, formula); };
+    }
     // Agents of the program (ADR 0024): tickets started here and the turns of their agents.
     auto started = std::make_shared<std::map<std::string, Started>>();
     auto started_mu = std::make_shared<std::mutex>();
@@ -486,11 +501,15 @@ AutoRegister reg([](CLI::App& cli, App& app) {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
       }
     };
-    o.instructions = [root, mode_of]() -> std::string {
+    o.instructions = [root, mode_of, formulas = static_cast<bool>(o.spec_search)]() -> std::string {
       std::string_view file = mode_of() == "mcp" ? "prompts/mcp_instructions_agents.txt" : "prompts/mcp_instructions.txt";
       std::string text(base::trim(base::templates::get(file).value_or("")));
       // Mode api with MCP tiers on some levels or blocks: their runs need this client too (ADR 0055, ADR 0056).
       if (auto note = mixed_note(root); !note.empty()) text += note;
+      if (formulas) {
+        text += " This project has formulas of its parts: kk_spec_search finds the place of a task by what the code guarantees (state the task as claims), "
+                "kk_spec_slice gives one part with what it may rely on, and after you changed a part kk_spec_mark says whether its formula still holds.";
+      }
       return text;
     };
     if (only_agent) {

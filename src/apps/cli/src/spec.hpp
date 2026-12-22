@@ -1,0 +1,20 @@
+#pragma once
+// The formulas of the parts (docs/adr/0095) for the commands and the MCP server: `karkas spec`, kk_spec_*.
+#include <memory>
+#include <string>
+
+#include "kk/analysis/index.hpp"
+#include "kk/base/error.hpp"
+#include "kk/edit/marks.hpp"
+#include "kk/guarantees/book.hpp"
+
+namespace kk::cli {
+
+// Over an index that is up to date.
+std::unique_ptr<guarantees::Book> open_book(analysis::Index& idx);
+// The writer over the same cards and code; functions with a new name are carried to the cards first.
+Result<std::unique_ptr<edit::Marks>> open_marks(analysis::Index& idx);
+// Writes what `json` says of a part (edit::draft_from_json) and tells what came of it; what is wrong with it is an error.
+Result<std::string> mark_part(analysis::Index& idx, const std::string& part, const std::string& json);
+
+}  // namespace kk::cli

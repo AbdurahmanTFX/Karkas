@@ -107,6 +107,37 @@ TEST_CASE("mcp: kk_pins is offered when wired and reads the pins of a block (ADR
   CHECK(r["result"]["content"][0]["text"] == "pins of dsp.echo");
 }
 
+TEST_CASE("mcp: the formulas of the parts are offered when wired (ADR 0095)") {
+  McpFixture f;
+  CHECK(mcp::Server(*f.idx, {}).tools_json().find("kk_spec_") == std::string::npos);
+  mcp::ServerOptions o;
+  o.spec_search = [](const std::string& task, int top) -> Result<std::string> { return task + " top " + std::to_string(top); };
+  o.spec_card = [](const std::string& what) -> Result<std::string> { return "card of " + what; };
+  o.spec_slice = [](const std::string& part, int budget) -> Result<std::string> { return part + " in " + std::to_string(budget); };
+  o.spec_mark = [](const std::string& part, const std::string& formula) -> Result<std::string> {
+    if (part == "none") return fail("formula", "nothing was written");
+    return part + " " + formula;
+  };
+  mcp::Server server(*f.idx, o);
+  for (const auto* name : {"kk_spec_search", "kk_spec_card", "kk_spec_slice", "kk_spec_mark"}) CHECK(server.tools_json().find(name) != std::string::npos);
+  auto call = [&](const char* name, const char* args) {
+    const auto r = json::parse(*server.handle(std::string(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":")") + name + R"(","arguments":)" + args + "}}"));
+    return std::pair(r["result"]["content"][0]["text"].get<std::string>(), r["result"]["isError"].get<bool>());
+  };
+  CHECK(call("kk_spec_search", R"js({"task":"add: parses(x, y)"})js").first == "add: parses(x, y) top 12");
+  CHECK(call("kk_spec_search", R"({"task":"t","top":3})").first == "t top 3");
+  CHECK(call("kk_spec_card", R"({"what":"lib.fse:table"})").first == "card of lib.fse:table");
+  CHECK(call("kk_spec_card", "{}").first == "card of ");
+  CHECK(call("kk_spec_slice", R"({"part":"lib.fse:table"})").first == "lib.fse:table in 0");
+  CHECK(call("kk_spec_mark", R"({"part":"lib.fse:table","formula":{"holds":["G1"]}})").first == R"(lib.fse:table {"holds":["G1"]})");
+  CHECK(call("kk_spec_mark", R"({"part":"lib.fse:table","formula":"{\"holds\":[\"G1\"]}"})").first == R"(lib.fse:table {"holds":["G1"]})");
+  CHECK(call("kk_spec_mark", R"({"part":"none","formula":{}})").second);
+  // The syntax of the formulas is told only where there are some.
+  CHECK(call("kk_ksl_reference", "{}").first.find("give <part>.G<n>") != std::string::npos);
+  mcp::Server plain(*f.idx, {});
+  CHECK(plain.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kk_ksl_reference","arguments":{}}})")->find("give <part>.G<n>") == std::string::npos);
+}
+
 TEST_CASE("mcp: kk_run_tests is offered only with a runner") {
   McpFixture f;
   mcp::ServerOptions o;

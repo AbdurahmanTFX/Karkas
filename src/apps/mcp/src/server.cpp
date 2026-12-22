@@ -209,6 +209,47 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                  "block flagged), the diff of its files, its issues and test status.",
                  {{"type", "object"}, {"properties", {{"block", str_prop("block whose work you review")}}}, {"required", {"block"}}}});
   }
+  if (o.spec_search) {
+    t.push_back({"kk_spec_search",
+                 "Where is it, by what the code guarantees: the parts of the blocks whose formulas answer a task, ranked, without "
+                 "reading code. State the task as claims made of the words of kk_spec_card(what=\"words\").",
+                 {{"type", "object"},
+                  {"properties",
+                   {{"task", str_prop("what has to hold: \"repair: decodes(block) @multithread; reports(error, user)\"; add | change | repair, conditions after @")},
+                    {"top", {{"type", "integer"}, {"description", "rows, default 12"}}}}},
+                  {"required", {"task"}}}});
+  }
+  if (o.spec_card) {
+    t.push_back({"kk_spec_card",
+                 "What a part, a block, a group or the project guarantees and relies on, and who meets its needs. \"words\": the "
+                 "predicates and the dictionary; \"state\": which formulas are missing or behind their code.",
+                 {{"type", "object"}, {"properties", {{"what", str_prop("block:part, a block id, words, state; empty = the project")}}}}});
+  }
+  if (o.spec_slice) {
+    t.push_back({"kk_spec_slice",
+                 "What you need to work on one part: its code whole, and of the parts around it their guarantees and signatures. Read this "
+                 "instead of files.",
+                 {{"type", "object"},
+                  {"properties",
+                   {{"part", str_prop("block:part; the block alone when it is one part")},
+                    {"budget", {{"type", "integer"}, {"description", "tokens; the neighbours tied least are left out first; default: all"}}}}},
+                  {"required", {"part"}}}});
+  }
+  if (o.spec_mark) {
+    t.push_back({"kk_spec_mark",
+                 "After you changed the code of a part: say whether its formula still holds. Only what kk_spec_card marks as changed has to be "
+                 "spoken of. Wrong lines are refused with the reason.",
+                 {{"type", "object"},
+                  {"properties",
+                   {{"part", str_prop("block:part")},
+                    {"formula",
+                     {{"type", "object"},
+                      {"description",
+                       "{\"whole\": false, \"holds\": [\"G1\"], \"gives\": [{\"id\": \"G2\", \"claim\": \"builds(table) @multi_block\", \"evidence\": [\"function\"]}], "
+                       "\"needs\": [{\"claim\": \"...\"}], \"gone\": [\"G3\"], \"words\": [{\"name\", \"kind\": \"type|cond\", \"is\", \"text\"}]}; no id: a new line; whole = true (the "
+                       "default): these are all its lines"}}}}},
+                  {"required", {"part", "formula"}}}});
+  }
   if (o.run_tests) {
     t.push_back({"kk_run_tests", "Build and run the tests of a block subtree (no model involved); returns a compact summary; failures that "
                  "already have an open bug ticket are listed as known.",
@@ -411,14 +452,14 @@ struct Call {
 };
 
 // The texts of the method: the guide (the one of a notes project there) and the reference of the cards.
-std::optional<std::string> text_tool(const Call& c, analysis::Index& idx) {
+std::optional<std::string> text_tool(const Call& c, analysis::Index& idx, const ServerOptions& o) {
   if (c.name == "kk_guide") {
     const auto* s = idx.schema();
     std::string_view tpl = (s != nullptr && project::is_notes_project(s->project)) ? "target/karkas_notes_guide.md" : "target/karkas_guide_full.md";
     return c.text(template_text(tpl));
   }
   if (c.name == "kk_ksl_reference") {
-    return c.text(template_text("prompts/ksl_reference.txt") + "\n" + template_text("prompts/ksl_change_example.txt"));
+    return c.text(template_text("prompts/ksl_reference.txt") + "\n" + template_text("prompts/ksl_change_example.txt") + (o.spec_mark ? "\n" + template_text("prompts/ksl_formula.txt") : std::string()));
   }
   return std::nullopt;
 }
@@ -578,6 +619,13 @@ std::string index_tool(const Call& c, analysis::Index& idx, const ServerOptions&
   if (name == "kk_note_bug") return note_bug(c, idx);
   if (name == "kk_ticket_view" || name == "kk_ticket_append") return ticket_tool(c, idx);
   if (name == "kk_run_tests") return c.text(o.run_tests(c.arg("block")));
+  if (name == "kk_spec_search") return c.of(o.spec_search(c.arg("task"), c.args.value("top", 12)));
+  if (name == "kk_spec_card") return c.of(o.spec_card(c.arg("what")));
+  if (name == "kk_spec_slice") return c.of(o.spec_slice(c.arg("part"), c.args.value("budget", 0)));
+  if (name == "kk_spec_mark") {
+    const auto f = c.args.value("formula", json::object());
+    return c.of(o.spec_mark(c.arg("part"), f.is_string() ? f.get<std::string>() : f.dump()));
+  }
   if (name == "kk_check") return c.text(o.check());
   if (name == "kk_propose_change") return c.of(o.propose_change(c.arg("reason"), c.arg("diff")));
   if (name == "kk_changes") return c.of(o.changes(c.arg("id")));
@@ -648,7 +696,7 @@ std::optional<std::string> Server::handle(std::string_view line) {
         if (std::none_of(tools.begin(), tools.end(), [&](const Tool& t) { return t.name == name; })) {
           return error(id, kInvalidParams, "unknown tool: " + name);
         }
-        if (auto r = text_tool(call, idx_)) return *r;
+        if (auto r = text_tool(call, idx_, opts_)) return *r;
         if (auto r = agents_tool(call, opts_, idx_.root())) return *r;
         std::lock_guard idx_lock(idx_mu_);
         if (auto st = idx_.update({false, opts_.analyzer}); !st) return call.text("index update failed: " + st.error().str(), true);

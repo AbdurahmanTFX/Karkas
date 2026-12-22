@@ -242,7 +242,7 @@ struct Writer {
       g.id = old != nullptr ? old->id : ++number;
       g.claim = c;
       g.inner = x->inner;
-      if (!x->evidence.empty()) g.evidence = x->evidence;
+      if (!x->evidence.empty() && !std::ranges::is_permutation(x->evidence, g.evidence)) g.evidence = x->evidence;
       g.rely = x->rely;
       g.doubt = x->doubt;
       const bool same = old != nullptr && old->claim == g.claim && old->inner == g.inner && old->evidence == g.evidence;

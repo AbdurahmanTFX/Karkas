@@ -23,6 +23,9 @@ not read or grep the whole code base.
   says, at the end of an answer, that a new chat is cheaper: after the task, not in the middle of it.
 - The model of the chat: a medium one (Sonnet) for most tasks, a strong one (Opus) for design and for a bug the
   medium one failed at. `karkas ai connect claude --chat-model sonnet` sets it for the project, /model for a chat.
+- Formulas (optional, `karkas spec`): what the small parts of the blocks guarantee, in claims a program compares. Where a
+  project has them, kk_spec_search finds the place of a task without reading code, kk_spec_slice gives one part whole with
+  what the parts around it guarantee, and whoever changed a part says with kk_spec_mark whether its formula still holds.
 - `karkas fix` repairs what needs no model: a page that names a file which lies elsewhere, a forgotten include of
   the standard library. A ticket does it by itself before it starts the repair agent.
 - MCP server "karkas": kk_overview, then kk_view <block>, kk_neighbors, kk_dependents,

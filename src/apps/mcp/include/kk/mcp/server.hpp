@@ -48,6 +48,11 @@ struct ServerOptions {
   std::function<std::string()> ready;
   // kk_pins: the pinned instructions of a block and the nested ones above it (docs/adr/0059); read-only.
   std::function<std::string(const std::string& block)> pins;
+  // kk_spec_*: the formulas of the parts (docs/adr/0095), offered when the project has any. mark: `formula` is JSON.
+  std::function<Result<std::string>(const std::string& task, int top)> spec_search;
+  std::function<Result<std::string>(const std::string& what)> spec_card;
+  std::function<Result<std::string>(const std::string& part, int budget)> spec_slice;
+  std::function<Result<std::string>(const std::string& part, const std::string& formula)> spec_mark;
   // Agents of the program, started and served from the client (docs/adr/0024).
   // kk_task / kk_debug: a ticket for the same agents as `karkas task` / `karkas debug`; kind
   // "feature" or "bug"; block: limited to that block, or several separated by commas, with what is inside
