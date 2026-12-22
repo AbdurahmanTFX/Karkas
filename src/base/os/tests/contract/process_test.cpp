@@ -4,6 +4,7 @@
 #include <string>
 #include <string_view>
 
+#include "kk/base/platform.hpp"
 #include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
 
@@ -32,9 +33,9 @@ TEST_CASE("runner: runs a process and captures merged output") {
 }
 
 TEST_CASE("runner: secrets never reach child processes (9.5)") {
-  ::setenv("ANTHROPIC_API_KEY", "sk-should-not-leak", 1);
-  ::setenv("OPENAI_API_KEY", "sk-other", 1);
-  ::setenv("GITHUB_TOKEN", "ghp_x", 1);
+  base::set_env("ANTHROPIC_API_KEY", "sk-should-not-leak");
+  base::set_env("OPENAI_API_KEY", "sk-other");
+  base::set_env("GITHUB_TOKEN", "ghp_x");
   auto r = base::run({base::shell_argv(kEnv), {}, 10s, {{"KARKAS_PROBE_DIR", "/tmp/p"}, {"MY_SECRET", "x"}}});
   REQUIRE(r);
   CHECK_FALSE(base::contains(r->output, "sk-should-not-leak"));
@@ -43,9 +44,9 @@ TEST_CASE("runner: secrets never reach child processes (9.5)") {
   CHECK_FALSE(base::contains(r->output, "MY_SECRET"));
   CHECK(base::contains(r->output, "KARKAS_PROBE_DIR=/tmp/p"));
   CHECK(base::contains(base::to_lower(r->output), "path="));
-  ::unsetenv("ANTHROPIC_API_KEY");
-  ::unsetenv("OPENAI_API_KEY");
-  ::unsetenv("GITHUB_TOKEN");
+  base::unset_env("ANTHROPIC_API_KEY");
+  base::unset_env("OPENAI_API_KEY");
+  base::unset_env("GITHUB_TOKEN");
 }
 
 TEST_CASE("runner: a process past its timeout is killed") {
@@ -58,8 +59,8 @@ TEST_CASE("runner: a process past its timeout is killed") {
 }
 
 TEST_CASE("runner: an inherited environment can drop named variables") {
-  ::setenv("KK_TEST_DROP", "drop-me", 1);
-  ::setenv("KK_TEST_KEEP", "keep-me", 1);
+  base::set_env("KK_TEST_DROP", "drop-me");
+  base::set_env("KK_TEST_KEEP", "keep-me");
   base::RunOptions o;
   o.argv = base::shell_argv(kEnv);
   o.timeout = 10s;
@@ -72,8 +73,8 @@ TEST_CASE("runner: an inherited environment can drop named variables") {
   CHECK(base::contains(r->output, "KK_TEST_KEEP=override"));
   CHECK_FALSE(base::contains(r->output, "keep-me"));
   CHECK(base::contains(base::to_lower(r->output), "path="));
-  ::unsetenv("KK_TEST_DROP");
-  ::unsetenv("KK_TEST_KEEP");
+  base::unset_env("KK_TEST_DROP");
+  base::unset_env("KK_TEST_KEEP");
 }
 
 TEST_CASE("runner: the output reaches on_output as it comes and is kept as well (ADR 0037)") {

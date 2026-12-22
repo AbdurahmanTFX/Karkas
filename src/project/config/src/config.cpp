@@ -12,6 +12,7 @@
 #include "kk/base/editor.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/paths.hpp"
+#include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
 
 namespace kk::project {
@@ -414,7 +415,7 @@ Result<Config> load_config(const std::filesystem::path& project_root) {
   std::vector<std::filesystem::path> files;
   std::filesystem::path user_dir;
 #ifdef _WIN32
-  user_dir = config_home();  // %APPDATA% (docs/adr/0046)
+  user_dir = base::config_home();  // %APPDATA% (docs/adr/0046)
 #else
   if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg != nullptr && *xdg != '\0') {
     user_dir = xdg;

@@ -171,7 +171,7 @@ TEST_CASE("pins: a pinned tool is written back, named to the agents and checked 
   };
   CHECK(has_w13());  // missing
 #ifdef _WIN32
-  REQUIRE(write_file(p.path() / tool, "@echo tone %1\r\n"));
+  REQUIRE(base::write_file(p.path() / tool, "@echo tone %1\r\n"));
 #else
   REQUIRE(base::write_file(p.path() / tool, "#!/bin/sh\necho tone \"$1\"\n"));
   CHECK(has_w13());  // not executable

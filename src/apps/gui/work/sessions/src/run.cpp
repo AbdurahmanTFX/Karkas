@@ -14,6 +14,7 @@
 #include <csignal>
 #include <cstring>
 
+#include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
 
 #ifdef _WIN32

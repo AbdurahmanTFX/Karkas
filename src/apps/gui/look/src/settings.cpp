@@ -1,6 +1,7 @@
 #include "kk/gui/settings.hpp"
 
 #include "kk/base/paths.hpp"
+#include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/notes.hpp"
@@ -17,7 +18,7 @@ using json = nlohmann::json;
 std::filesystem::path settings_path() {
   std::filesystem::path base;
 #ifdef _WIN32
-  base = base::config_home();  // %APPDATA% (docs/adr/0046)
+  base = kk::base::config_home();  // %APPDATA% (docs/adr/0046)
 #else
   if (const char* x = std::getenv("XDG_CONFIG_HOME"); x != nullptr && *x != '\0') {
     base = x;

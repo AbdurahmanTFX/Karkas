@@ -11,6 +11,7 @@
 #include "kk/base/error.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/platform.hpp"
+#include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/config.hpp"
 #include "kk/project/lang.hpp"
