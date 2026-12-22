@@ -281,6 +281,7 @@ TEST_CASE("coverage: tests that are trusted vouch for a guarantee whose code cha
   // put.G2 is not trusted by its test, the test of take.G2 does not run what the guarantee speaks of, take.G3 names a function
   // that is gone, nobody looked whether the test of take.G4 notices mistakes in the code it was confirmed for last.
   CHECK(vouched_for(measured(t, {{"push", ran(kPush)}, {"pop", ran(kPop)}}), a, t.project.path()) == std::vector<std::string>{"lib.ring:put.G1", "lib.ring:take.G1"});
+  CHECK(contains(to_text(measured(t, {{"push", ran(kPush)}}), a, 3), "6 guarantees: 6 with a test, 5 trusted by it"));
   CHECK(vouched_for(measured(t, {{"push", ran(kPush)}, {"pop", ran(kPop, false)}}), a, t.project.path()) == std::vector<std::string>{"lib.ring:put.G1"});
   CHECK(vouched_for(measured(t, {{"pop", ran(kPop)}}), a, t.project.path()) == std::vector<std::string>{"lib.ring:take.G1"});
   // Measured for other code: it says nothing of the code as it is now.
@@ -389,6 +390,12 @@ TEST_CASE("coverage: parts that failing tests run are suspected, those that pass
   CHECK(s[1].score == doctest::Approx(0.35355).epsilon(0.001));
   CHECK(s.size() == 2);  // what no failing test runs is not suspected
   CHECK(suspects(measured(t, {{"push", ran(kPush)}}), a).empty());
+}
+
+TEST_CASE("coverage: the list of suspects names a few functions of a part, not all") {
+  CHECK(contains(to_text({{"lib.ring:put", 1.0, 2, 0, {"a", "b", "c", "d", "e"}}}, 5), "1.00  lib.ring:put  2 failing, 0 passing: a, b, c, d, e\n"));
+  const std::vector<Suspect> two = {{"lib.ring:put", 0.5, 1, 3, {"a", "b", "c", "d", "e", "f", "g"}}, {"lib.file", 0.1, 1, 9, {"load"}}};
+  CHECK(contains(to_text(two, 1), "0.50  lib.ring:put  1 failing, 3 passing: a, b, c, d, e, ...\n... 1 more\n"));
 }
 
 TEST_CASE("coverage: kept in a file and read again") {

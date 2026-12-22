@@ -93,6 +93,13 @@ TEST_CASE("cmake: the targets of some blocks in the generated CMake, none for a 
   CHECK(analysis::cmake_targets_of(*s, cm, {}).empty());
   const auto app = analysis::cmake_targets_of(*s, cm, {"app"});
   CHECK(std::find(app.begin(), app.end(), "app") != app.end());
+  // A name of one letter is a name.
+  test::TempDir one;
+  test::write(one / "project.ksl", "@project small\nidea    x\nlang    cpp\n");
+  test::write(one / "blocks/a/block.ksl", "@block a\npurpose the only block\nkind    leaf\nest     S\n");
+  auto small = project::load_schema(one.path());
+  REQUIRE(small);
+  CHECK(analysis::cmake_targets_of(*small, "add_library(a STATIC ${_a})\nadd_library( b STATIC)\n", {"a"}) == std::vector<std::string>{"a"});
 }
 
 TEST_CASE("cmake: what a failed build could not write belongs to a block of the schema (ADR 0085)") {
@@ -102,6 +109,8 @@ TEST_CASE("cmake: what a failed build could not write belongs to a block of the 
   CHECK(analysis::block_of_output(*s, "CMakeFiles/dsp_gain.dir/blocks/dsp/gain/impl/gain.cpp.o") == "dsp.gain");
   CHECK(analysis::block_of_output(*s, "CMakeFiles/dsp_gain_tests.dir/blocks/dsp/gain/tests/unit/a.cpp.o") == "dsp.gain");
   CHECK(analysis::block_of_output(*s, "libstream_ring.a") == "stream.ring");
+  CHECK(analysis::block_of_output(*s, "out/lib/libstream_ring.a") == "stream.ring");
+  CHECK(analysis::block_of_output(*s, "out\\Debug\\stream_ring.lib") == "stream.ring");
   CHECK(analysis::block_of_output(*s, "shared_types_tests") == "shared.types");  // not the group "shared"
   CHECK(analysis::block_of_output(*s, "stream_integration") == "stream");
   CHECK(analysis::block_of_output(*s, "wavkit") == "app");  // the program has the project's name
