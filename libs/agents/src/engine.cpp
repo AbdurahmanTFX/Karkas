@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "kk/agents/changes.hpp"
+#include "kk/agents/designer.hpp"
 #include "kk/agents/edit.hpp"
 #include "kk/agents/launcher.hpp"
 #include "kk/agents/notes_agent.hpp"
@@ -1240,6 +1241,8 @@ struct Engine::Impl {
         }
         return out;
       }
+      case Role::Designer:  // its context is made by run_designer (docs/adr/0093)
+        break;
     }
     return out;
   }
@@ -2240,6 +2243,236 @@ struct Engine::Impl {
     if (approve_now) host.set_approve_now(approve_now);
     if (new_program && !cfg.test_command.empty()) host.want_whole_test();
     return run_wide(spec, host, frozen);
+  }
+
+  // --- the designer (docs/adr/0093) ------------------------------------------------------------
+
+  struct DesignLook {
+    std::string status;  // ok | defects | unseen | failed | nothing | cancelled
+    std::string summary, cause, tier;
+    std::vector<DesignDefect> defects;
+    metrics::Tokens tokens;
+    double cost = 0;
+    int shots = 0;
+  };
+  static constexpr int kDesignFixes = 2;  // fixes of what the designer found, each followed by another look
+
+  [[nodiscard]] fs::path design_dir(const std::string& tid) const { return root / ".karkas" / "design" / (tid.empty() ? "implement" : tid); }
+
+  // One look of the designer at the program: screenshots, and what the picture lacks.
+  DesignLook run_designer(const std::string& tid, const std::string& request, int look, const std::string& history) {
+    DesignLook out;
+    out.status = "failed";
+    auto s = schema();
+    if (!s) {
+      out.cause = s.error().message;
+      return out;
+    }
+    auto target = shot_target(*s, cfg);
+    if (!target.ok()) {
+      out.status = "nothing";
+      out.cause = target.why_none;
+      return out;
+    }
+    out.tier = tier_for("designer", "medium");
+    if (const auto* t = cfg.tier(out.tier); t != nullptr && t->provider == "karkas_ai") {
+      out.status = "unseen";
+      out.cause = fmt::format("the model of tier {} answers through Karkas Hub, which carries no pictures", out.tier);
+      return out;
+    }
+    const auto dir = design_dir(tid);
+    std::error_code ec;
+    if (look == 1) fs::remove_all(dir, ec);  // the screenshots of an earlier run of the ticket are old
+    fs::create_directories(dir, ec);
+    std::string ctx = "idea " + s->project.idea.value + "\n--- the blocks with code (their files from the project root)\n";
+    std::map<std::string, std::vector<std::string>> files;
+    for (const auto& f : index::collect_code_files(*s)) {
+      if (f.role != "test" && f.role != "mock") files[f.block].push_back(f.path);
+    }
+    for (const auto& b : s->blocks) {
+      if (!b.has_code()) continue;
+      ctx += fmt::format("{}: {}\n", b.id, b.purpose.value);
+      if (auto it = files.find(b.id); it != files.end()) ctx += "  files: " + core::join(it->second, ", ") + "\n";
+    }
+    AgentSpec spec;
+    spec.role = Role::Designer;
+    spec.role_name = "designer";
+    spec.block = "root";
+    spec.ticket = tid;
+    spec.tier = out.tier;
+    spec.attempt = look;
+    spec.system_text = prompt("designer", {});
+    spec.context_text = ctx;
+    spec.task_text = "--- what was asked\n" + request + "\n--- what you look at\n" + target.shown + "\n";
+    if (look > 1) spec.task_text += fmt::format("--- look {}: since your last look\n{}", look, history);
+    spec.max_steps = cfg.max_steps_designer;
+    spec.max_tokens = cfg.max_tokens_per_run;
+    spec.timeout = std::chrono::seconds(cfg.run_timeout_s);
+    DesignToolHost host(*s, std::move(target), dir, fmt::format("{}-", look));
+    auto res = runner().run(spec, host);
+    out.tokens = res.tokens;
+    out.cost = res.cost;
+    out.shots = static_cast<int>(host.shots().size());
+    if (res.outcome == "cancelled") {
+      out.status = "cancelled";
+    } else if (const auto& rep = host.report()) {
+      out.status = rep->status;
+      out.summary = rep->summary;
+      out.defects = rep->defects;
+      if (rep->status == "failed") out.cause = rep->summary;
+    } else {
+      out.cause = res.error.empty() ? "the designer ended without a report (" + res.outcome + ")" : res.error;
+    }
+    return out;
+  }
+
+  // What the designer found goes to the code: the builder of a small project, else the worker of each block.
+  LeafOutcome fix_design(const std::string& tid, const std::vector<DesignDefect>& defects, const std::vector<std::string>& limit, int look,
+                         const LeafToolHost::ApproveNow& approve_now) {
+    LeafOutcome out;
+    out.status = "done";
+    auto s = schema();
+    if (!s) {
+      out.status = "failed";
+      out.cause = s.error().message;
+      return out;
+    }
+    std::vector<std::string> blocks;
+    std::map<std::string, std::string> of_block;
+    std::string all;
+    for (const auto& d : defects) {
+      if (!limit.empty() && !core::in_scope(limit, d.block)) continue;  // the human kept the ticket to other blocks
+      const auto line = fmt::format("- {}: {}{}\n", d.block, d.what, d.shot.empty() ? "" : " (seen on " + d.shot + ")");
+      if (!of_block.contains(d.block)) blocks.push_back(d.block);
+      of_block[d.block] += line;
+      all += line;
+    }
+    if (blocks.empty()) {
+      out.status = "failed";
+      out.cause = "every defect lies outside the blocks the ticket is limited to";
+      return out;
+    }
+    const std::string head = fmt::format(
+        "The designer looked at screenshots of the finished program (look {}) and found these defects of its picture. Correct them in "
+        "the code (layout, sizes, colours, text, what is drawn); keep what the program does, and its tests passing.\n",
+        look);
+    auto add = [&](const LeafOutcome& lo, const std::string& who) {
+      out.tokens += lo.tokens;
+      out.cost += lo.cost;
+      if (!lo.files.empty()) out.files += (out.files.empty() ? "" : ", ") + lo.files;
+      const std::string said = lo.fix.empty() ? lo.cause : lo.fix;
+      if (!said.empty()) out.fix += (out.fix.empty() ? "" : "; ") + who + ": " + said;
+      if (lo.status != "done" && lo.status != "fixed" && (out.status == "done" || lo.status == "cancelled")) {
+        out.status = lo.status;
+        out.cause = who + ": " + lo.cause;
+      }
+    };
+    if (const auto tier = one_session(*s, blocks)) {
+      auto lo = run_builder(tid, head + all, blocks, *tier, look, "", false, approve_now);
+      trail(tid, level_entry(0, "builder", {{"at", "root"}, {"model", *tier}, {"attempt", std::to_string(look)}, {"outcome", lo.status}}));
+      add(lo, "builder");
+      return out;
+    }
+    for (const auto& b : blocks) {
+      if (core::cancel_requested()) {
+        out.status = "cancelled";
+        break;
+      }
+      auto lo = run_worker(b, tid, head + of_block[b], "S", "worker", "", approve_now);
+      add(lo, b);
+      if (lo.status == "cancelled") break;
+    }
+    return out;
+  }
+
+  struct DesignRounds {
+    std::vector<core::ResultLine> lines;  // "designer: ..." notes, the fixes and their files
+    metrics::Tokens tokens;
+    double cost = 0;
+    bool cancelled = false;
+    bool fixed = false;  // a fix changed files: the project is checked again
+    std::string broken;  // after a fix the project is not whole: what keeps it
+  };
+
+  // The designer at the end of implement (docs/adr/0093): the rounds as text lines; `check` as for design_rounds.
+  std::string design_after_implement(const std::string& idea, const std::function<std::string()>& check, std::string* broken) {
+    if (!cfg.designer_on || core::cancel_requested()) return {};
+    auto d = design_rounds("", "Write the program of the idea: " + idea, {}, check, {});
+    std::string out;
+    for (const auto& l : d.lines) out += (l.key == "note" ? std::string() : l.key + " ") + l.text + "\n";
+    if (d.cost > 0) out += fmt::format("designer and its fixes: ${:.4f}\n", d.cost);
+    if (broken != nullptr) *broken = d.broken;
+    return out;
+  }
+
+  // The designer looks; what it finds is fixed and it looks again, at most kDesignFixes times. `check` says after a fix what
+  // keeps the project from being whole ("" = it is), which ends the rounds.
+  DesignRounds design_rounds(const std::string& tid, const std::string& request, const std::vector<std::string>& limit,
+                             const std::function<std::string()>& check, const LeafToolHost::ApproveNow& approve_now) {
+    DesignRounds r;
+    auto note_line = [&](const std::string& text) { r.lines.push_back({"note", "designer: " + text, {}, 0}); };
+    const std::string who = tid.empty() ? "implement" : tid;
+    std::string history;
+    for (int look = 1;; ++look) {
+      if (core::cancel_requested()) {
+        r.cancelled = true;
+        return r;
+      }
+      say(fmt::format("{}: the designer looks at the program{}", who, look > 1 ? " again" : ""));
+      auto d = run_designer(tid, request, look, history);
+      r.tokens += d.tokens;
+      r.cost += d.cost;
+      if (d.status == "cancelled") {
+        r.cancelled = true;
+        return r;
+      }
+      if (d.status == "nothing") {
+        note_line("nothing to look at: " + d.cause);
+        return r;
+      }
+      trail(tid, level_entry(0, "designer", {{"at", "root"}, {"model", d.tier}, {"attempt", std::to_string(look)}, {"outcome", d.status}}));
+      const std::string shots = d.shots > 0 ? fmt::format(" ({} screenshot(s) in {})", d.shots, core::rel_str(root, design_dir(tid))) : "";
+      if (d.status == "unseen") {
+        note_line("the model did not see the screenshots: " + shorten(d.cause.empty() ? d.summary : d.cause, 300));
+        return r;
+      }
+      if (d.status == "ok") {
+        note_line(fmt::format("the picture is in order{}: {}{}", look > 1 ? fmt::format(" after {} fix(es)", look - 1) : "",
+                              shorten(d.summary, 400), shots));
+        return r;
+      }
+      if (d.status != "defects") {
+        note_line("could not look: " + shorten(d.cause, 400));
+        return r;
+      }
+      std::string list;
+      for (const auto& x : d.defects) list += fmt::format("{}{}: {}", list.empty() ? "" : "; ", x.block, x.what);
+      if (look > kDesignFixes) {
+        note_line(fmt::format("left after {} fixes: {}{}", kDesignFixes, shorten(list, 1200), shots));
+        return r;
+      }
+      say(fmt::format("{}: the designer found {} defect(s), they go to the code", who, d.defects.size()));
+      auto f = fix_design(tid, d.defects, limit, look, approve_now);
+      r.tokens += f.tokens;
+      r.cost += f.cost;
+      if (f.status == "cancelled") {
+        r.cancelled = true;
+        return r;
+      }
+      if (f.files.empty()) {
+        note_line(fmt::format("found{}: {}; not fixed: {}", shots, shorten(list, 800), shorten(f.cause.empty() ? f.fix : f.cause, 300)));
+        return r;
+      }
+      r.fixed = true;
+      r.lines.push_back({"fix", fmt::format("design (look {}): {}", look, shorten(f.fix.empty() ? list : f.fix, 600)), {}, 0});
+      r.lines.push_back({"files", "design: " + f.files, {}, 0});
+      history += fmt::format("look {} found: {}\nthen changed: {} ({})\n", look, list, f.files, shorten(f.fix, 400));
+      if (auto broken = check ? check() : std::string(); !broken.empty()) {
+        note_line("after the fix of the picture the project is not whole: " + shorten(broken, 400));
+        r.broken = std::move(broken);
+        return r;
+      }
+    }
   }
 
   // One session of the agent that works on every block at once. `missing`: headers the program could not write.
@@ -3277,6 +3510,14 @@ kk::Result<std::string> Engine::implement(const std::string& target) {
   auto fin = m.tests->build_and_test(scope.empty() ? std::vector<std::string>{} : std::vector<std::string>{scope});
   m.reindex();
   out += fin ? fin->text : "final test run failed: " + fin.error().message + "\n";
+  if (fin && fin->ok && scope.empty()) {
+    out += m.design_after_implement(s->project.idea.value, [&]() -> std::string {
+      auto now = m.tests->build_and_test({});
+      m.reindex();
+      if (!now) return "the project could not be checked: " + now.error().message;
+      return now->ok ? std::string() : shorten(now->text, 400);
+    }, nullptr);
+  }
   out += m.idx->status().value_or("");
   return out;
 }
@@ -3426,6 +3667,20 @@ kk::Result<std::string> Engine::implement_flat(const std::string& target) {
   }
   const auto names = unmet();
   if (!names.empty()) out += "names of data that do not meet (karkas check, D12):\n- " + core::join(names, "\n- ") + "\n";
+  // A whole program with nothing left open: the designer looks at it (docs/adr/0093).
+  if (v.open.empty() && open.empty() && scope.empty()) {
+    std::string broken;
+    out += m.design_after_implement(s->project.idea.value, [&]() -> std::string {
+      auto now = m.tests->check_project();
+      m.reindex();
+      if (!now) return "the project could not be checked: " + now.error().message;
+      return core::join(m.judge(*now, clean, {}, {}, {}, true).open, "; ");
+    }, &broken);
+    if (!broken.empty() && !core::cancel_requested()) {
+      auto t = this->task("Fix the errors of the project until it builds and its tests pass");
+      out += t ? *t : "the repair did not start: " + t.error().message + "\n";
+    }
+  }
   if (!open.empty() && scope.empty() && !core::cancel_requested()) {
     for (const auto& n : names) open += "\n- " + n;
     auto t = this->task("All blocks are written, and some still need something of others. Do what is not in place yet:" + open);
@@ -4041,32 +4296,57 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
   };
   // The end of a ticket whose work is done: closed only when the whole project builds, nothing that was whole before
   // fails, and the blocks it changed make the calls of their cards. What is left goes to the repair agent once.
+  // Then the designer looks at the program (docs/adr/0093): a ticket that changed blocks, not given to another agent by the human.
+  // What it finds is fixed, and the project is checked again before the ticket closes.
   auto close = [&](std::vector<core::ResultLine> lines, bool build_ticket = false) -> kk::Result<std::string> {
-    if (!whole || !before.known) return finish(core::TicketStatus::Closed, std::move(lines));
-    m.set_status(id, core::TicketStatus::Verifying);
-    auto run = m.tests->check_project();
-    m.reindex();
-    if (core::cancel_requested()) return stopped("", "root");
-    Impl::Verdict v;
-    if (run) {
-      v = m.judge(*run, before, limit, changed_blocks(), api_changed, build_ticket);
-    } else {
-      v.open = {"the project could not be checked: " + run.error().message};
+    bool looked = !cfg_.designer_on || !(agent.empty() || agent == "worker") || done_blocks.empty();
+    std::vector<core::ResultLine> checked;  // what the last check of the whole project said
+    for (;;) {
+      checked.clear();
+      if (whole && before.known) {
+        m.set_status(id, core::TicketStatus::Verifying);
+        auto run = m.tests->check_project();
+        m.reindex();
+        if (core::cancel_requested()) return stopped("", "root");
+        Impl::Verdict v;
+        if (run) {
+          v = m.judge(*run, before, limit, changed_blocks(), api_changed, build_ticket);
+        } else {
+          v.open = {"the project could not be checked: " + run.error().message};
+        }
+        if (run && !v.open.empty()) {
+          m.note(id, "not closed yet: " + shorten(core::join(v.open, "; "), 400));
+          if (auto end = repair(v, build_ticket, "The blocks of this ticket are done and the ticket waits for the whole project:")) return *end;
+        }
+        for (std::size_t i = 0; i < v.before.size() && i < 8; ++i) checked.push_back({"note", v.before[i], {}, 0});
+        if (!v.open.empty()) {
+          lines.insert(lines.end(), checked.begin(), checked.end());
+          for (auto& l : lines) {
+            if (l.key == "status") l.text = "escalated";
+          }
+          lines.push_back({"cause", "not closed, this is left: " + shorten(core::join(v.open, "; "), 1200), {}, 0});
+          return finish(core::TicketStatus::Escalated, std::move(lines));
+        }
+        checked.push_back({"verify", "the whole project: " + shorten(v.run.text, 300), {}, 0});
+      }
+      if (looked) break;
+      looked = true;
+      auto check = [&]() -> std::string {
+        if (!whole || !before.known) return {};
+        auto run = m.tests->check_project();
+        m.reindex();
+        if (!run) return "the project could not be checked: " + run.error().message;
+        return core::join(m.judge(*run, before, limit, changed_blocks(), api_changed, build_ticket).open, "; ");
+      };
+      auto d = m.design_rounds(id, request, limit, check, approve_now("root"));
+      total += d.tokens;
+      cost += d.cost;
+      lines.insert(lines.end(), d.lines.begin(), d.lines.end());
+      if (d.cancelled) return stopped("designer", "root");
+      if (!d.fixed) break;
     }
-    if (run && !v.open.empty()) {
-      m.note(id, "not closed yet: " + shorten(core::join(v.open, "; "), 400));
-      if (auto end = repair(v, build_ticket, "The blocks of this ticket are done and the ticket waits for the whole project:")) return *end;
-    }
-    for (std::size_t i = 0; i < v.before.size() && i < 8; ++i) lines.push_back({"note", v.before[i], {}, 0});
-    if (v.open.empty()) {
-      lines.push_back({"verify", "the whole project: " + shorten(v.run.text, 300), {}, 0});
-      return finish(core::TicketStatus::Closed, std::move(lines));
-    }
-    for (auto& l : lines) {
-      if (l.key == "status") l.text = "escalated";
-    }
-    lines.push_back({"cause", "not closed, this is left: " + shorten(core::join(v.open, "; "), 1200), {}, 0});
-    return finish(core::TicketStatus::Escalated, std::move(lines));
+    lines.insert(lines.end(), checked.begin(), checked.end());
+    return finish(core::TicketStatus::Closed, std::move(lines));
   };
   // The blocks of a plan in the order of their links: a block after the blocks it uses (docs/adr/0085).
   auto in_order = [&](std::deque<PlanStep> steps) {

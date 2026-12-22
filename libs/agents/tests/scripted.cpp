@@ -118,6 +118,8 @@ core::Config test_config() {
   c.self_tune = false;
   c.one_session_blocks = 0;  // an agent per block; one for all has its own tests (ADR 0092)
   c.ask_code_bytes = 0;  // an ask goes to the agent of the block; the answer by its code has its own test (ADR 0088)
+  // No designer: a browser of the machine would take part in the tests; the designer has its own (ADR 0093).
+  c.designer_on = false;
   return c;
 }
 

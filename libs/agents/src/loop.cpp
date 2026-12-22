@@ -268,6 +268,7 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
         res.terminal_input = u->input_json;
       }
       results.content.push_back(llm::ContentBlock::make_tool_result(u->id, out.content, out.is_error));
+      results.content.back().images = std::move(out.images);
     }
     if (terminal) {
       res.outcome = "terminal";
