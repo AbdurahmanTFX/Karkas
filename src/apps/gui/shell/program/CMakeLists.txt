@@ -9,3 +9,9 @@ foreach(size 16 32 48 64 128 256)
   list(APPEND icons "${PROJECT_SOURCE_DIR}/packaging/icons/karkas-${size}.png")
 endforeach()
 kk_embed_binary(karkas-gui app_icon_pngs ${icons})
+
+# The command line is the program's contract: its reading is tested without a window.
+if(KARKAS_TESTS)
+  kk_tests(apps.gui.shell.program SOURCES tests/contract/options_test.cpp src/options.cpp LIBS kk_base_text)
+  target_include_directories(kk_apps_gui_shell_program_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+endif()
