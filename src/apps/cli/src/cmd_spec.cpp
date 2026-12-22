@@ -50,18 +50,18 @@ Result<std::string> mark_part(analysis::Index& idx, const std::string& part, con
   return edit::to_text(*r);
 }
 
-namespace {
-
-std::string or_die(Result<std::string> r) {
-  if (!r) die(r.error().message);
-  return *r;
-}
-
 std::string text_of(const std::string& file) {
   if (file == "-") return {std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>()};
   auto t = base::read_file(file);
   if (!t) die(t.error().str());
   return *t;
+}
+
+namespace {
+
+std::string or_die(Result<std::string> r) {
+  if (!r) die(r.error().message);
+  return *r;
 }
 
 std::unique_ptr<edit::Marks> writer(App& app) {
@@ -223,6 +223,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   questions(*spec, app);
   writing(*spec, app);
   by_models(*spec, app);
+  add_measures(*spec, app);
 });
 
 }  // namespace

@@ -64,6 +64,15 @@ call    edit.marks:carry_renames
 call    edit.marks:cards_to_json
 call    edit.marks:import_cards
 call    edit.marks:to_text
+call    guarantees.worth.history:commits_of
+call    guarantees.worth.history:replay
+call    guarantees.worth.history:to_text
+call    guarantees.worth.measure:questions_from_json
+call    guarantees.worth.measure:variant_of
+call    guarantees.worth.measure:navigate
+call    guarantees.worth.measure:compared
+call    guarantees.worth.measure:to_text
+call    guarantees.worth.measure:to_json
 use     base.os
 use     base.templates
 use     base.text

@@ -1,0 +1,59 @@
+@change C-0023
+from    mcp
+reason  Numbers without a model: what looking again after a commit costs by blocks and by parts, how well the search finds known places (ADR 0095)
+status  approved
+--- diff
++ @block guarantees.worth
++ purpose what the formulas are worth in numbers, counted without a model
++ kind group
++ @block guarantees.worth.history
++ purpose the price of looking again at what a commit changed
++ kind leaf
++ thread any
++ fn commits_of(root, most, range) -> Result<vector<Commit>>
++ fn touched_by(now, commit, analyzer) -> Touched
++ fn replay(now, commits, analyzer) -> Replay
++ fn to_text(replay) -> string
++ call guarantees.slice:slice_of
++ use analysis.facts
++ use analysis.units
++ use base.os
++ use base.text
++ use guarantees.assembly
++ use guarantees.parts
++ use project.model
++ use project.schema
++ inv the history is only read, never changed
++ @block guarantees.worth.measure
++ purpose how well the search finds places that are known
++ kind leaf
++ thread any
++ fn questions_from_json(j) -> Result<vector<Question>>
++ fn questions_to_json(questions) -> nlohmann::json
++ fn variant_of(text) -> Result<Variant>
++ fn navigate(words, subjects, lines, questions, variant) -> Navigation
++ fn compared(first, second) -> string
++ fn to_text(navigation) -> string
++ fn to_json(navigation) -> nlohmann::json
++ call guarantees.search:search
++ call guarantees.search:parse_task
++ call guarantees.search:check_task
++ call guarantees.search:task_line
++ call guarantees.search:task_from_json
++ call guarantees.search:task_to_json
++ call guarantees.search:to_text
++ use base.text
++ use guarantees.entail
++ use project.words
++ inv a tie counts at its last place
++ inv a question that could not be asked is a miss
+~ @block apps.cli
++ call guarantees.worth.history:commits_of
++ call guarantees.worth.history:replay
++ call guarantees.worth.history:to_text
++ call guarantees.worth.measure:questions_from_json
++ call guarantees.worth.measure:variant_of
++ call guarantees.worth.measure:navigate
++ call guarantees.worth.measure:compared
++ call guarantees.worth.measure:to_text
++ call guarantees.worth.measure:to_json

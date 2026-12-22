@@ -1,0 +1,18 @@
+@block guarantees.worth.history
+purpose the price of looking again at what a commit changed
+kind    leaf
+thread  any
+fn      commits_of(root, most, range) -> Result<vector<Commit>>
+fn      touched_by(now, commit, analyzer) -> Touched
+fn      replay(now, commits, analyzer) -> Replay
+fn      to_text(replay) -> string
+call    guarantees.slice:slice_of
+use     analysis.facts
+use     analysis.units
+use     base.os
+use     base.text
+use     guarantees.assembly
+use     guarantees.parts
+use     project.model
+use     project.schema
+inv     the history is only read, never changed
