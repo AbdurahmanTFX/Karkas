@@ -1,5 +1,5 @@
 # Several blocks at work together, by the group of the uppermost one: what a test of one block cannot show, because a leaf
-# sees only the blocks its card names (docs/adr/0093). A test here may use what the blocks of its group use, apps
+# sees only the blocks its card names (docs/adr/0094). A test here may use what the blocks of its group use, apps
 # everything. CTest: "integration.agents/<test case>", `ctest -L integration`.
 get_property(blocks GLOBAL PROPERTY KK_BLOCKS)
 foreach(group analysis edit build models agents apps)

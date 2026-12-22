@@ -1,7 +1,7 @@
 #pragma once
 // The window of karkas-gui (14.4), laid out like an IDE: activity bar, side bar, editor with the schema of the level and the
 // opened files, inspector, bottom panel, status bar, chat, settings; plus the edit dialogs (14.6). Ui puts the parts together
-// and draws a frame; what the parts share is State (docs/adr/0093).
+// and draws a frame; what the parts share is State (docs/adr/0094).
 #include <filesystem>
 #include <functional>
 #include <memory>

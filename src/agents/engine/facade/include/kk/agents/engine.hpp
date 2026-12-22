@@ -2,7 +2,7 @@
 // The scenarios of section 13 on top of the agent loop: design top-down with stops for
 // approval, implement leaves (testers, workers, composition root, integration tests),
 // tasks and debugging by descending the schema with append-only tickets (10, 11, 12). The steps are in the headers it
-// forwards to; a program outside the engine needs only this one (docs/adr/0093).
+// forwards to; a program outside the engine needs only this one (docs/adr/0094).
 #include <memory>
 #include <string>
 #include <vector>

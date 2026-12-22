@@ -2,7 +2,7 @@
 // One run of a ticket down the schema (10, 11): the state of its descent and a method per step of it. run() is the whole
 // story; its chapters are in ticket_run.cpp (the loop, the end of a run), ticket_decide.cpp (orchestrator and navigator),
 // ticket_leaf.cpp (a block's worker and the check of its work), ticket_tests.cpp (the testers), ticket_build.cpp (the project
-// as a whole), ticket_changes.cpp (cards that change on the way), ticket_plan.cpp (several blocks) (docs/adr/0093).
+// as a whole), ticket_changes.cpp (cards that change on the way), ticket_plan.cpp (several blocks) (docs/adr/0094).
 #include <cstdint>
 #include <deque>
 #include <map>

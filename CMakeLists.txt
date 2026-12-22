@@ -69,7 +69,7 @@ if(KARKAS_TESTS)
   enable_testing()
 endif()
 
-# The program: one library per block of src/, linked by the cards (docs/adr/0093).
+# The program: one library per block of src/, linked by the cards (docs/adr/0094).
 if(KARKAS_TESTS)
   add_subdirectory(tests/support)
 endif()

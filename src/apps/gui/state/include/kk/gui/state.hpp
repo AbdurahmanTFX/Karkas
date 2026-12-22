@@ -1,5 +1,5 @@
 #pragma once
-// What the parts of the window share (docs/adr/0093): the open project and its sessions, what is shown and selected, and
+// What the parts of the window share (docs/adr/0094): the open project and its sessions, what is shown and selected, and
 // what one part asks of another for the next frame. A part keeps everything else to itself; it changes another part
 // through that part's functions or through `ask`, never by its fields.
 #include <imgui.h>

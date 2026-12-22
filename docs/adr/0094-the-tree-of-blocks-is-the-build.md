@@ -1,6 +1,10 @@
-# 0093 — The tree of blocks is the build
+# 0094 — The tree of blocks is the build
 
 Status: accepted, 2026-12-19 (replaces the layout of SPEC 6.1; amends 0029)
+
+The commits of this work call it ADR 0093 and its schema changes C-0008 to C-0010. The designer (ADR 0093, C-0008) was published first on
+`nightly`; when it came into this branch, this ADR became 0094 and its changes C-0009 (the tree), C-0010 (one responsibility in each purpose)
+and C-0011 (the window).
 
 ## Context
 
@@ -38,7 +42,7 @@ What that costs is what Karkas says it costs: an agent (or a person) that works 
 6. **The version of the analysis is the hash of its sources** (amends 0029, where a number had to be raised by hand): CMake gives it to `CodeAnalyzer::version()`, so an index made by
    another analysis is always made anew.
 7. **A test lies in the lowest block that can run it.** A test that needs blocks its leaf does not link is a test of the one above, or of the whole: `tests/integration/`.
-8. **The window is a group of blocks** (C-0010). `class Ui`, 10,000 lines in 12 files, is 17 leaves under `apps.gui`: `look` and `widgets` (shared: colours, fonts,
+8. **The window is a group of blocks** (C-0011). `class Ui`, 10,000 lines in 12 files, is 17 leaves under `apps.gui`: `look` and `widgets` (shared: colours, fonts,
    words, keys, settings; rows, buttons, Markdown), `state` (what the panels share), `window` (the window of the system and the pace of frames), `canvas`, `pages`, the panels
    (`bottom`, `chat`, `console`, `editor`, `inspector`, `side`, `tiles`), `shell.frame` (menus, dialogs, status bar), `shell.program` (the command line and the loop of
    frames) and `work.model`, `work.sessions` (the threads behind the window). What a part asks of another goes through a function of `state`, not through its fields.

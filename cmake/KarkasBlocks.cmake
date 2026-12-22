@@ -1,4 +1,4 @@
-# The tree of blocks is the build (docs/adr/0093): one leaf of src/ is one library with its own tests, and what it
+# The tree of blocks is the build (docs/adr/0094): one leaf of src/ is one library with its own tests, and what it
 # links is read from its card. A leaf's CMakeLists.txt says only what the card does not know:
 #
 #   kk_block([LIBS <libraries of others>...] [PUBLIC_LIBS <the same, seen through the leaf's headers>...]

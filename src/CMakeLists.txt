@@ -1,4 +1,4 @@
-# The tree of blocks (docs/adr/0093). Every leaf has a card (block.ksl) and a CMakeLists.txt; the libraries link each
+# The tree of blocks (docs/adr/0094). Every leaf has a card (block.ksl) and a CMakeLists.txt; the libraries link each
 # other by the `use` and `call` lines of the cards (cmake/KarkasBlocks.cmake), so their order here does not matter.
 file(GLOB_RECURSE cards CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/block.ksl")
 list(SORT cards)
