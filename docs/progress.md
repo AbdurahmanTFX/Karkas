@@ -1428,3 +1428,13 @@
 
 - ADR 0090 to 0092 since 0.3.2, without a pre-release label. Not published: the READMEs and the action's example name 0.3.2, the release on GitHub.
 - Checked: 892 of 892 tests on Linux, `karkas check` 0 errors. The Linux package was installed on the user's laptop; no Windows build was made.
+
+## ADR 0093 — the tree of blocks is the build (2026-12-22)
+
+- `src/<layer>/<leaf>` in eight layers (base, project, analysis, edit, build, models, agents, apps): 81 blocks instead of 14, and the cards are the links of the
+  libraries (`cmake/KarkasBlocks.cmake`). The engine is steps over a desk; the window is 17 leaves (C-0010); approved changes C-0008, C-0009, C-0010.
+- Long functions that did several things in a row are objects of steps: the canvas, the layout, the lexical reader, an agent's run, the window's loop, the terminal, the
+  list of changes, the MCP server's door. Each checked by outputs before and after, the tests and 63 pictures of the window.
+- `karkas check` on its own tree: 0 errors, 182 warnings become 21 (D09 knows local names and `::f`; D04 finds a type under the name of the card; `tests/support` is no
+  orphan). The `_WIN32` parts compile again after the move (MinGW syntax check).
+- Checked: 903 of 903 tests on Linux, `karkas check` 0 errors and 21 warnings (ADR 0093: what is left). No Windows build was made.
