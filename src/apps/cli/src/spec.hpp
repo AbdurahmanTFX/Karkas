@@ -23,5 +23,7 @@ Result<std::string> mark_part(analysis::Index& idx, const std::string& part, con
 std::string text_of(const std::string& file);
 // karkas spec replay, karkas spec measure (cmd_measure.cpp).
 void add_measures(CLI::App& spec, App& app);
+// karkas spec tests, suspects, mutants, shrink (cmd_evidence.cpp).
+void add_evidence(CLI::App& spec, App& app);
 
 }  // namespace kk::cli

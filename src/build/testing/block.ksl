@@ -12,6 +12,7 @@ fn      check_project() -> Result<TestRun>
 fn      compile_check(files) -> Result<TestRun>
 fn      doctest_include(project_root) -> string
 fn      test_service(root, cfg) -> unique_ptr<ITestService>
+fn      shell_quote(word) -> string
 call    analysis.cmake:has_own_cmake
 call    analysis.cmake:block_of_output
 call    analysis.cmake:cmake_targets_of

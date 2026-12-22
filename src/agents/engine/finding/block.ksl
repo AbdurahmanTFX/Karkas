@@ -20,6 +20,9 @@ call    guarantees.search:to_text
 call    guarantees.slice:slice_of
 call    guarantees.slice:code_of
 call    guarantees.slice:predicates_text
+call    build.evidence.coverage:load_tests
+call    build.evidence.coverage:tests_file
+call    build.evidence.coverage:suspects
 use     agents.types
 use     analysis.units
 use     base.text

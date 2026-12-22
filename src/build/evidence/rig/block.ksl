@@ -1,0 +1,24 @@
+@block build.evidence.rig
+purpose the tests of a project one at a time, in a copy of it
+kind    leaf
+thread  any
+fn      make_rig(root, cfg, options) -> Result<unique_ptr<IRig>>
+fn      sync() -> Result<void>
+fn      build(tests) -> Result<BuildResult>
+fn      tests() -> Result<vector<string>>
+fn      read_gcov(report, tree) -> RanLines
+fn      read_lcov(report, tree) -> RanLines
+fn      why_failed(ran, tree) -> string
+fn      run(test, lines, limit) -> Result<TestRan>
+call    analysis.cmake:has_own_cmake
+call    build.testing:doctest_include
+call    build.testing:shell_quote
+call    edit.gen:write_cmake
+use     base.os
+use     base.text
+use     build.tools
+use     project.config
+use     project.model
+use     project.schema
+inv     nothing of the project outside .karkas/cache/evidence is written
+inv     each run of a test counts for itself

@@ -1,0 +1,21 @@
+@block build.evidence.mutants
+purpose do the tests of a guarantee notice small wrong changes of its code
+kind    leaf
+thread  any
+fn      check_guarantee(rig, assembly, ref, most, on_mutant) -> Result<GuaranteeCheck>
+fn      mutations_of(lang, text, lines) -> vector<Mutation>
+fn      mutated(text, mutation) -> string
+fn      to_text(check) -> string
+fn      choose_mutants(all, most, seed) -> vector<Mutant>
+call    build.evidence.rig:build
+call    build.evidence.rig:run
+call    guarantees.change:evidence_of
+call    build.evidence.rig:why_failed
+use     analysis.facts
+use     analysis.units
+use     base.os
+use     base.text
+use     guarantees.assembly
+use     project.model
+inv     a change that does not build is not counted
+inv     the copy is as it was when it ends

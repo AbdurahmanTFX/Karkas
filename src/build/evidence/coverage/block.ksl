@@ -1,0 +1,22 @@
+@block build.evidence.coverage
+purpose which test runs which functions
+kind    leaf
+thread  any
+fn      measure_tests(rig, graph, options) -> Result<TestMap>
+fn      home_of(schema, test, lines) -> string
+fn      outdated(map, now, root) -> vector<string>
+fn      suspects(map, now) -> vector<Suspect>
+fn      load_tests(file) -> Result<TestMap>
+fn      save_tests(file, map) -> Result<void>
+fn      to_text(map, now, home_lines) -> string
+fn      tests_file(root) -> std::filesystem::path
+call    build.evidence.rig:build
+call    build.evidence.rig:tests
+call    build.evidence.rig:run
+use     analysis.units
+use     base.os
+use     base.text
+use     guarantees.assembly
+use     project.model
+use     project.schema
+inv     a test is asked again when a function it ran is another one

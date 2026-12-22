@@ -224,6 +224,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   writing(*spec, app);
   by_models(*spec, app);
   add_measures(*spec, app);
+  add_evidence(*spec, app);
 });
 
 }  // namespace

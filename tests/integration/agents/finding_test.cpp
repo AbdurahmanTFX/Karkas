@@ -218,3 +218,27 @@ TEST_CASE("finding: the parts nearest to a text get their formula") {
   CHECK(contains(text, "fse:fse  +G1"));
   CHECK_FALSE(contains(text, "left"));
 }
+
+TEST_CASE("finding: for a bug the parts the failing tests run are named, by the tests that were measured last") {
+  auto measured = [](Asked& g) {
+    write(g.d / ".karkas/cache/evidence/tests.json",
+          R"js({"schema": "karkas.tests/1", "tests": [
+            {"name": "halves", "passed": false, "units": [["read", "read_frame", 3, "h"]], "files": []},
+            {"name": "builds", "passed": true, "units": [["fse", "build_table", 3, "h"]], "files": []}]})js");
+  };
+  Asked g;
+  g.all();
+  measured(g);
+  g.request("builds(table)");
+  const auto text = g.found({.text = "twice as large", .bug = true});
+  INFO(text);
+  CHECK(contains(text, "the failing tests run these parts"));
+  CHECK(contains(text, "read:read 1.00"));
+  CHECK_FALSE(contains(text, "fse:fse 0"));  // no failing test runs it
+
+  Asked h;  // nothing is wrong, something is missing
+  h.all();
+  measured(h);
+  h.request("builds(table)", "add");
+  CHECK_FALSE(contains(h.found({.text = "a table more"}), "failing tests"));
+}

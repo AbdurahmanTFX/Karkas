@@ -43,6 +43,9 @@ void setup_logging(const App& app, const fs::path& project_root, bool mcp_mode);
 // The list prices of Claude's models that [prices] does not name, for the chats of the main client (docs/adr/0088).
 void add_list_prices(project::Config& cfg);
 
+// The first Ctrl+C asks what runs to end (base::cancel_requested), a second one ends the program at once.
+void stop_gently();
+
 // The engine of the agents over the project, stopped by Ctrl+C; and what a step of it said, or the end with its error.
 std::unique_ptr<agents::Engine> engine(App& app);
 void out(const Result<std::string>& r);

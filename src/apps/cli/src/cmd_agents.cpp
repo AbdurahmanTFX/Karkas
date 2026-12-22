@@ -1,16 +1,13 @@
 // Commands that run agents (appendix G): design, expand, approve, implement, task, debug,
 // ask, ticket, change.
 #include <fmt/format.h>
-#include <unistd.h>
 
-#include <csignal>
 #include <iostream>
 #include <mutex>
 
 #include "app.hpp"
 #include "kk/agents/engine.hpp"
 #include "kk/agents/prototype.hpp"
-#include "kk/base/cancel.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/process.hpp"
@@ -27,26 +24,8 @@
 
 namespace kk::cli {
 
-namespace {
-
-// First SIGINT/SIGTERM: stop the agents gracefully (journals finished, tickets get a note
-// and stay open). A second one ends the process at once (ADR 0019).
-void on_stop_signal(int sig) {
-  if (kk::base::cancel_requested()) {
-    std::signal(sig, SIG_DFL);
-    std::raise(sig);
-    return;
-  }
-  kk::base::request_cancel();
-  const char msg[] = "\n· stopping the agents (again to quit at once)\n";
-  (void)!::write(2, msg, sizeof msg - 1);
-}
-
-}  // namespace
-
 std::unique_ptr<agents::Engine> engine(App& app) {
-  std::signal(SIGINT, on_stop_signal);
-  std::signal(SIGTERM, on_stop_signal);
+  stop_gently();
   auto root = app.root();
   setup_logging(app, root, false);
   auto cfg = project::load_config(root);

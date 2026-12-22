@@ -23,6 +23,7 @@
 #include "kk/agents/types.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/text.hpp"
+#include "kk/build/coverage.hpp"
 #include "kk/guarantees/book.hpp"
 #include "kk/guarantees/fog.hpp"
 #include "kk/guarantees/search.hpp"
@@ -62,8 +63,9 @@ class Finding {
     }
     const bool localize = o_.localize.value_or(desk_.cfg.spec.localize) && task_.kind == "repair" && !result_.rows.empty();
     if (localize) locate();
+    if (task_.kind == "repair") ask_the_tests();
     found_.formula = guarantees::task_line(task_);
-    found_.text = to_text(result_, book_->subjects(), {.top = o_.top}) + fog + causes_text();
+    found_.text = to_text(result_, book_->subjects(), {.top = o_.top}) + fog + tests_text() + causes_text();
     if (!task_.proposed.empty()) found_.text += "the dictionary has no word for: " + base::join(task_.proposed, ", ") + "\n";
     for_workers();
     return std::move(found_);
@@ -186,6 +188,20 @@ class Finding {
     }
   }
 
+  // The parts the failing tests run, by the last `karkas spec tests`. A help beside the search: no map, no line.
+  void ask_the_tests() {
+    const auto map = build::load_tests(build::tests_file(desk_.root));
+    if (!map) return;
+    suspects_ = build::suspects(*map, book_->assembly());
+    if (suspects_.size() > kSuspects) suspects_.resize(kSuspects);
+  }
+
+  [[nodiscard]] std::string tests_text() const {
+    std::vector<std::string> of;
+    for (const auto& s : suspects_) of.push_back(fmt::format("{} {:.2f} ({} failing, {} passing)", s.part, s.score, s.failed, s.passed));
+    return of.empty() ? std::string() : "the failing tests run these parts, 1.00 = all of them and no passing one: " + base::join(of, ", ") + "\n";
+  }
+
   [[nodiscard]] std::string causes_text() const {
     std::string out;
     for (const auto& c : causes_) out += fmt::format("  {} {}\n", c.part, c.str());
@@ -226,6 +242,7 @@ class Finding {
   guarantees::SearchResult result_;
   std::vector<Cause> causes_;
   std::vector<std::string> more_;
+  std::vector<build::Suspect> suspects_;
   Found found_;
 };
 
