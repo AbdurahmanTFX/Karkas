@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
+#include <optional>
 #include <nlohmann/json.hpp>
 
 #include "kk/agents/types.hpp"
@@ -40,6 +42,239 @@ models::Tokens tokens_of(const models::Usage& u) {
 // instead of an exception that would abort the run.
 std::string clip(const std::string& s, std::size_t n) { return base::truncate_utf8(s, n) + (s.size() <= n ? "" : "..."); }
 
+std::string role_name_of(const AgentSpec& spec) { return spec.role_name.empty() ? std::string(to_string(spec.role)) : spec.role_name; }
+
+// The first request of a run. Prefix order for the cache (9.6): tools → system (marker) → stable context (marker) → task;
+// the last marker moves forward with every step.
+models::Request first_request(const project::Config& cfg, const AgentSpec& spec, const project::ModelTier& tier, const IToolHost& host,
+                              const std::string& journal) {
+  models::Request req;
+  // The model the client of an MCP tier is asked to run ("" = its own choice; a display name is no model).
+  req.model = tier.is_mcp() ? models::mcp_tier_model(tier) : tier.model;
+  req.max_tokens = cfg.max_output_tokens;
+  if ((spec.role == Role::Orchestrator || spec.role == Role::Navigator) && cfg.max_output_tokens_routing > 0) {
+    req.max_tokens = req.max_tokens > 0 ? std::min(req.max_tokens, cfg.max_output_tokens_routing) : cfg.max_output_tokens_routing;
+  }
+  req.cache_ttl = cfg.cache_ttl;
+  // [effort] per role beats the tier's effort: a dispatch decision rarely needs deep reasoning.
+  const std::string role_name = role_name_of(spec);
+  if (auto e = cfg.role_effort.find(role_name); e != cfg.role_effort.end()) {
+    req.effort = e->second;
+  } else {
+    req.effort = tier.effort;
+  }
+  if (tier.provider == "anthropic" &&
+      (tier.fallbacks == "default" || (tier.fallbacks == "auto" && models::supports_default_fallback(tier.model)))) {
+    req.fallbacks = "default";
+  }
+  for (const auto& t : host.tools()) req.tools.push_back({t.name, t.description, t.schema_json, false});
+  req.system = {models::ContentBlock::make_text(spec.system_text, true)};
+  models::Message first{"user", {}};
+  if (!spec.context_text.empty()) first.content.push_back(models::ContentBlock::make_text(spec.context_text, true));
+  first.content.push_back(models::ContentBlock::make_text(spec.task_text.empty() ? "Begin." : spec.task_text));
+  req.messages.push_back(std::move(first));
+  // Which run the turns belong to (the MCP bridge shows it to the client; APIs ignore it).
+  // Subagent name is attached when the tier is a Claude model (or [agents] client = "claude"): only those
+  // tiers have a generated karkas-<tier> subagent. An MCP tier names its client instead (ADR 0056).
+  const std::string subagent = (!tier.claude_model().empty() || (!tier.is_mcp() && cfg.mcp_claude_only()))
+                                   ? project::subagent_name(spec.tier)
+                                   : std::string();
+  req.meta_json = base::dump_json(json{{"journal", journal},
+                       {"ticket", spec.ticket},
+                       {"role", role_name},
+                       {"block", spec.block.empty() ? "root" : spec.block},
+                       {"tier", spec.tier},
+                       {"subagent", subagent},
+                       // Only that client's `karkas mcp` takes the turns of a tier bound to it (ADR 0056).
+                       {"client", tier.bound_client()},
+                       {"attempt", spec.attempt}});
+  return req;
+}
+
+// What the model sent, as the journal keeps it.
+json content_json(const models::Response& resp) {
+  json content = json::array();
+  for (const auto& b : resp.content) {
+    if (!b.raw_json.empty()) {
+      try {
+        content.push_back(json::parse(b.raw_json));
+        continue;
+      } catch (const json::exception&) {
+      }
+    }
+    if (b.type == models::ContentBlock::Type::Text) content.push_back({{"type", "text"}, {"text", b.text}});
+    if (b.type == models::ContentBlock::Type::ToolUse) {
+      content.push_back({{"type", "tool_use"}, {"id", b.id}, {"name", b.name}, {"input", json::parse(b.input_json, nullptr, false)}});
+    }
+  }
+  return content;
+}
+
+// The turns of one run: the request grows by an answer and its tool results per step, until a tool ends the run or a
+// limit does.
+class Turns {
+ public:
+  Turns(const AgentSpec& spec, IToolHost& host, const project::ModelTier& tier, models::RunJournal& journal, AgentResult& res,
+        std::function<bool()> stop_now)
+      : spec_(spec), host_(host), tier_(tier), journal_(journal), res_(res), stop_now_(std::move(stop_now)) {}
+
+  void run(models::IProvider& provider, models::Request& req, std::chrono::steady_clock::time_point& t0) {
+    while (true) {
+      if (!within_limits(t0)) break;
+      auto resp = provider.send(req);
+      ++res_.steps;
+      if (!resp && (resp.error().code == "cancelled" || stop_now_())) {
+        cancelled();
+        break;
+      }
+      if (!resp) {
+        res_.outcome = "error";
+        res_.error = resp.error().message;
+        (void)journal_.step("error", base::dump_json(json{{"message", res_.error}}));
+        break;
+      }
+      t0 += resp->held;  // waiting for a quota is no work of the run (docs/adr/0085)
+      res_.tokens += tokens_of(resp->usage);
+      (void)journal_.step("response", base::dump_json(json{{"stop_reason", resp->stop_reason},
+                                            {"usage",
+                                             {{"input", resp->usage.input_tokens},
+                                              {"output", resp->usage.output_tokens},
+                                              {"reasoning", resp->usage.reasoning_tokens},
+                                              {"cache_write", resp->usage.cache_write_tokens},
+                                              {"cache_read", resp->usage.cache_read_tokens}}},
+                                            {"content", content_json(*resp)}}));
+      auto text = resp->text();
+      if (!text.empty()) res_.final_text = text;
+      req.messages.push_back({"assistant", resp->content});
+      // The budget follows what tokens cost: a cache read is 10-30x cheaper than input and every
+      // step re-reads the whole prefix, so counting it fully stopped cheap 20-step runs midway
+      // (a DeepSeek worker: 16k in, 14k out, 283k cache reads, $0.02, ADR 0021).
+      long long used = res_.tokens.input + res_.tokens.output + res_.tokens.cache_write() + res_.tokens.cache_read / 10;
+      if (resp->stop_reason == "refusal") {
+        res_.outcome = "refusal";
+        break;
+      }
+      auto uses = resp->tool_uses();
+      if (uses.empty()) {
+        if (auto say = nudge(*resp)) {
+          req.messages.push_back({"user", {models::ContentBlock::make_text(*say, true)}});
+          continue;
+        }
+        res_.outcome = "end_turn";
+        break;
+      }
+      empty_answers_ = 0;
+      models::Message results{"user", {}};
+      if (call_tools(uses, results)) {
+        res_.outcome = "terminal";
+        break;
+      }
+      if (spec_.max_tokens > 0 && used > spec_.max_tokens) {
+        res_.outcome = "budget";
+        break;
+      }
+      // Move the cache marker to the newest stable block: the latest tool results.
+      if (!results.content.empty()) results.content.back().cache = true;
+      // The next answer is the last one: said, so the agent decides on what it has read instead of reading on to the
+      // limit and ending with no result (ADR 0083: an orchestrator read cards for all its 8 steps).
+      if (res_.steps + 1 == spec_.max_steps) {
+        results.content.push_back(models::ContentBlock::make_text(
+            "This is your last step. End it with the tool that finishes your work (dispatch, report, answer or escalate, "
+            "the one your role has), deciding on what you have read: another read ends the run without a result.",
+            false));
+      }
+      req.messages.push_back(std::move(results));
+    }
+  }
+
+ private:
+  void cancelled() {
+    res_.outcome = "cancelled";
+    (void)journal_.step("cancelled", base::dump_json(json{{"message", "stopped by the user"}}));
+  }
+
+  // A stop, the steps or the time of the run used up: the outcome is set and false returned.
+  bool within_limits(std::chrono::steady_clock::time_point t0) {
+    if (stop_now_()) {
+      cancelled();
+      return false;
+    }
+    if (res_.steps >= spec_.max_steps) {
+      res_.outcome = "max_steps";
+      return false;
+    }
+    if (std::chrono::steady_clock::now() - t0 > spec_.timeout) {
+      res_.outcome = "timeout";
+      return false;
+    }
+    return true;
+  }
+
+  // An answer without a tool call: what the agent is told before it answers again, none when the run ends.
+  std::optional<std::string> nudge(const models::Response& resp) {
+    // Cut at the output limit while thinking: the API drops the hidden reasoning, so the
+    // model would start over. Its last thoughts come back as text with a "decide now"
+    // (seen with DeepSeek: 8192 reasoning tokens, then a fresh 8192).
+    if (resp.stop_reason == "max_tokens" && cuts_ < 3 && res_.steps < spec_.max_steps) {
+      ++cuts_;
+      std::string thought;
+      for (const auto& b : resp.content) {
+        if (b.type == models::ContentBlock::Type::Other && !b.text.empty()) thought = b.text;
+      }
+      std::string tail = thought.size() > 2000 ? "..." + base::truncate_utf8(thought.substr(thought.size() - 2000), 2000) : thought;
+      std::string msg = "Your answer was cut at the output limit before any tool call.";
+      if (!tail.empty()) msg += " Your last thoughts were:\n<<<\n" + tail + "\n>>>\nContinue from there:";
+      msg += " think briefly and decide now with one tool call; if you are unsure, take the most likely option.";
+      return msg;
+    }
+    // Answers without a tool call in a row, each followed by a reminder: one, for an MCP client four. Before a long edit
+    // Gemini says what it is about to send and leaves the list of calls empty, more than once (docs/adr/0090).
+    const int reminders = tier_.is_mcp() ? 4 : 1;
+    if (empty_answers_ < reminders && res_.steps < spec_.max_steps) {
+      ++empty_answers_;
+      return tier_.is_mcp() ? "Nothing was done: the list `calls` was empty, the text of an answer changes nothing. Answer with exactly one "
+                              "call in `calls` now: the first edit_file, small, or write_file with the whole file. The next edits go into "
+                              "the next answers, one call each; the last one is your finishing tool (for example report)."
+                            : "Finish by calling one of your tools (for example report). Do not answer in prose.";
+    }
+    return std::nullopt;
+  }
+
+  // The tools the answer called, their results into `results`; true when one of them ends the run.
+  bool call_tools(const std::vector<const models::ContentBlock*>& uses, models::Message& results) {
+    bool terminal = false;
+    for (const auto* u : uses) {
+      ToolOutcome out;
+      try {
+        out = host_.call({u->id, u->name, u->input_json});
+      } catch (const std::exception& e) {
+        out = {std::string("tool failed: ") + e.what(), true, false};
+      }
+      (void)journal_.step("tool", base::dump_json(json{{"name", u->name},
+                                       {"input", json::parse(u->input_json, nullptr, false)},
+                                       {"is_error", out.is_error},
+                                       {"terminal", out.terminal},
+                                       {"result", clip(out.content, 2000)}}));
+      if (out.terminal && !terminal) {
+        terminal = true;
+        res_.terminal_tool = u->name;
+        res_.terminal_input = u->input_json;
+      }
+      results.content.push_back(models::ContentBlock::make_tool_result(u->id, out.content, out.is_error));
+    }
+    return terminal;
+  }
+
+  const AgentSpec& spec_;
+  IToolHost& host_;
+  const project::ModelTier& tier_;
+  models::RunJournal& journal_;
+  AgentResult& res_;
+  std::function<bool()> stop_now_;
+  int empty_answers_ = 0;  // answers without a tool call in a row
+  int cuts_ = 0;           // answers cut at the output limit, each followed by a "decide now" (at most 3)
+};
+
 }  // namespace
 
 AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
@@ -68,8 +303,8 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
     res.error = provider.error().message;
     return res;
   }
-  auto journal = models::RunJournal::open(root_, {spec.ticket, spec.role_name.empty() ? std::string(to_string(spec.role)) : spec.role_name,
-                                                   spec.block.empty() ? "root" : spec.block, res.provider, res.model,
+  const std::string role_name = role_name_of(spec);
+  auto journal = models::RunJournal::open(root_, {spec.ticket, role_name, spec.block.empty() ? "root" : spec.block, res.provider, res.model,
                                                    spec.tier, spec.attempt});
   if (!journal) {
     res.outcome = "error";
@@ -91,48 +326,7 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
     return stop_seen;
   });
 
-  // Prefix order for the cache (9.6): tools → system (marker) → stable context
-  // (marker) → task; the last marker moves forward with every step.
-  models::Request req;
-  // The model the client of an MCP tier is asked to run ("" = its own choice; a display name is no model).
-  req.model = tier->is_mcp() ? models::mcp_tier_model(*tier) : tier->model;
-  req.max_tokens = cfg_.max_output_tokens;
-  if ((spec.role == Role::Orchestrator || spec.role == Role::Navigator) && cfg_.max_output_tokens_routing > 0) {
-    req.max_tokens = req.max_tokens > 0 ? std::min(req.max_tokens, cfg_.max_output_tokens_routing) : cfg_.max_output_tokens_routing;
-  }
-  req.cache_ttl = cfg_.cache_ttl;
-  // [effort] per role beats the tier's effort: a dispatch decision rarely needs deep reasoning.
-  const std::string role_name = spec.role_name.empty() ? std::string(to_string(spec.role)) : spec.role_name;
-  if (auto e = cfg_.role_effort.find(role_name); e != cfg_.role_effort.end()) {
-    req.effort = e->second;
-  } else {
-    req.effort = tier->effort;
-  }
-  if (tier->provider == "anthropic" &&
-      (tier->fallbacks == "default" || (tier->fallbacks == "auto" && models::supports_default_fallback(tier->model)))) {
-    req.fallbacks = "default";
-  }
-  for (const auto& t : host.tools()) req.tools.push_back({t.name, t.description, t.schema_json, false});
-  req.system = {models::ContentBlock::make_text(spec.system_text, true)};
-  models::Message first{"user", {}};
-  if (!spec.context_text.empty()) first.content.push_back(models::ContentBlock::make_text(spec.context_text, true));
-  first.content.push_back(models::ContentBlock::make_text(spec.task_text.empty() ? "Begin." : spec.task_text));
-  req.messages.push_back(std::move(first));
-  // Which run the turns belong to (the MCP bridge shows it to the client; APIs ignore it).
-  // Subagent name is attached when the tier is a Claude model (or [agents] client = "claude"): only those
-  // tiers have a generated karkas-<tier> subagent. An MCP tier names its client instead (ADR 0056).
-  const std::string subagent = (!tier->claude_model().empty() || (!tier->is_mcp() && cfg_.mcp_claude_only()))
-                                   ? project::subagent_name(spec.tier)
-                                   : std::string();
-  req.meta_json = base::dump_json(json{{"journal", res.journal},
-                       {"ticket", spec.ticket},
-                       {"role", role_name},
-                       {"block", spec.block.empty() ? "root" : spec.block},
-                       {"tier", spec.tier},
-                       {"subagent", subagent},
-                       // Only that client's `karkas mcp` takes the turns of a tier bound to it (ADR 0056).
-                       {"client", tier->bound_client()},
-                       {"attempt", spec.attempt}});
+  auto req = first_request(cfg_, spec, *tier, host, res.journal);
   (void)journal->step("start", base::dump_json(json{{"role", to_string(spec.role)},
                                     {"block", spec.block},
                                     {"tier", spec.tier},
@@ -143,153 +337,12 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
                                     // What the model saw, so a run can be read back step by step.
                                     {"system", clip(spec.system_text, 65536)},
                                     {"context", clip(spec.context_text, 65536)}}));
-
-  // Answers without a tool call in a row, each followed by a reminder: one, for an MCP client four. Before a long edit
-  // Gemini says what it is about to send and leaves the list of calls empty, more than once (docs/adr/0090).
-  int empty_answers = 0;
-  const int reminders = tier->is_mcp() ? 4 : 1;
-  int cuts = 0;         // answers cut at the output limit, each followed by a "decide now" (at most 3)
-  auto stop_now = [&] {
+  Turns turns(spec, host, *tier, *journal, res, [&] {
     if (!stop_seen) stop_seen = journal->stop_requested();  // unthrottled between steps
     return stop_seen || base::cancelled();
-  };
-  while (true) {
-    if (stop_now()) {
-      res.outcome = "cancelled";
-      (void)journal->step("cancelled", base::dump_json(json{{"message", "stopped by the user"}}));
-      break;
-    }
-    if (res.steps >= spec.max_steps) {
-      res.outcome = "max_steps";
-      break;
-    }
-    auto elapsed = std::chrono::steady_clock::now() - t0;
-    if (elapsed > spec.timeout) {
-      res.outcome = "timeout";
-      break;
-    }
-    auto resp = (*provider)->send(req);
-    ++res.steps;
-    if (!resp && (resp.error().code == "cancelled" || stop_now())) {
-      res.outcome = "cancelled";
-      (void)journal->step("cancelled", base::dump_json(json{{"message", "stopped by the user"}}));
-      break;
-    }
-    if (!resp) {
-      res.outcome = "error";
-      res.error = resp.error().message;
-      (void)journal->step("error", base::dump_json(json{{"message", res.error}}));
-      break;
-    }
-    t0 += resp->held;  // waiting for a quota is no work of the run (docs/adr/0085)
-    res.tokens += tokens_of(resp->usage);
-    json content = json::array();
-    for (const auto& b : resp->content) {
-      if (!b.raw_json.empty()) {
-        try {
-          content.push_back(json::parse(b.raw_json));
-          continue;
-        } catch (const json::exception&) {
-        }
-      }
-      if (b.type == models::ContentBlock::Type::Text) content.push_back({{"type", "text"}, {"text", b.text}});
-      if (b.type == models::ContentBlock::Type::ToolUse) {
-        content.push_back({{"type", "tool_use"}, {"id", b.id}, {"name", b.name}, {"input", json::parse(b.input_json, nullptr, false)}});
-      }
-    }
-    (void)journal->step("response", base::dump_json(json{{"stop_reason", resp->stop_reason},
-                                         {"usage",
-                                          {{"input", resp->usage.input_tokens},
-                                           {"output", resp->usage.output_tokens},
-                                           {"reasoning", resp->usage.reasoning_tokens},
-                                           {"cache_write", resp->usage.cache_write_tokens},
-                                           {"cache_read", resp->usage.cache_read_tokens}}},
-                                         {"content", content}}));
-    auto text = resp->text();
-    if (!text.empty()) res.final_text = text;
-    req.messages.push_back({"assistant", resp->content});
-    // The budget follows what tokens cost: a cache read is 10-30x cheaper than input and every
-    // step re-reads the whole prefix, so counting it fully stopped cheap 20-step runs midway
-    // (a DeepSeek worker: 16k in, 14k out, 283k cache reads, $0.02, ADR 0021).
-    long long used = res.tokens.input + res.tokens.output + res.tokens.cache_write() + res.tokens.cache_read / 10;
-    if (resp->stop_reason == "refusal") {
-      res.outcome = "refusal";
-      break;
-    }
-    auto uses = resp->tool_uses();
-    if (uses.empty()) {
-      // Cut at the output limit while thinking: the API drops the hidden reasoning, so the
-      // model would start over. Its last thoughts come back as text with a "decide now"
-      // (seen with DeepSeek: 8192 reasoning tokens, then a fresh 8192).
-      if (resp->stop_reason == "max_tokens" && cuts < 3 && res.steps < spec.max_steps) {
-        ++cuts;
-        std::string thought;
-        for (const auto& b : resp->content) {
-          if (b.type == models::ContentBlock::Type::Other && !b.text.empty()) thought = b.text;
-        }
-        std::string tail = thought.size() > 2000 ? "..." + base::truncate_utf8(thought.substr(thought.size() - 2000), 2000)
-                                                 : thought;
-        std::string msg = "Your answer was cut at the output limit before any tool call.";
-        if (!tail.empty()) msg += " Your last thoughts were:\n<<<\n" + tail + "\n>>>\nContinue from there:";
-        msg += " think briefly and decide now with one tool call; if you are unsure, take the most likely option.";
-        req.messages.push_back({"user", {models::ContentBlock::make_text(msg, true)}});
-        continue;
-      }
-      if (empty_answers < reminders && res.steps < spec.max_steps) {
-        ++empty_answers;
-        const char* say = tier->is_mcp()
-                              ? "Nothing was done: the list `calls` was empty, the text of an answer changes nothing. Answer with exactly one "
-                                "call in `calls` now: the first edit_file, small, or write_file with the whole file. The next edits go into "
-                                "the next answers, one call each; the last one is your finishing tool (for example report)."
-                              : "Finish by calling one of your tools (for example report). Do not answer in prose.";
-        req.messages.push_back({"user", {models::ContentBlock::make_text(say, true)}});
-        continue;
-      }
-      res.outcome = "end_turn";
-      break;
-    }
-    empty_answers = 0;
-    models::Message results{"user", {}};
-    bool terminal = false;
-    for (const auto* u : uses) {
-      ToolOutcome out;
-      try {
-        out = host.call({u->id, u->name, u->input_json});
-      } catch (const std::exception& e) {
-        out = {std::string("tool failed: ") + e.what(), true, false};
-      }
-      (void)journal->step("tool", base::dump_json(json{{"name", u->name},
-                                       {"input", json::parse(u->input_json, nullptr, false)},
-                                       {"is_error", out.is_error},
-                                       {"terminal", out.terminal},
-                                       {"result", clip(out.content, 2000)}}));
-      if (out.terminal && !terminal) {
-        terminal = true;
-        res.terminal_tool = u->name;
-        res.terminal_input = u->input_json;
-      }
-      results.content.push_back(models::ContentBlock::make_tool_result(u->id, out.content, out.is_error));
-    }
-    if (terminal) {
-      res.outcome = "terminal";
-      break;
-    }
-    if (spec.max_tokens > 0 && used > spec.max_tokens) {
-      res.outcome = "budget";
-      break;
-    }
-    // Move the cache marker to the newest stable block: the latest tool results.
-    if (!results.content.empty()) results.content.back().cache = true;
-    // The next answer is the last one: said, so the agent decides on what it has read instead of reading on to the
-    // limit and ending with no result (ADR 0083: an orchestrator read cards for all its 8 steps).
-    if (res.steps + 1 == spec.max_steps) {
-      results.content.push_back(models::ContentBlock::make_text(
-          "This is your last step. End it with the tool that finishes your work (dispatch, report, answer or escalate, "
-          "the one your role has), deciding on what you have read: another read ends the run without a result.",
-          false));
-    }
-    req.messages.push_back(std::move(results));
-  }
+  });
+  turns.run(**provider, req, t0);
+
   res.reads = host.reads();
   res.ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
   auto cost = models::cost_usd(cfg_, tier->provider, tier->model, res.tokens);
@@ -307,9 +360,8 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
   (void)journal->step("end", base::dump_json(json{{"outcome", res.outcome}, {"terminal", res.terminal_tool}, {"reads", res.reads}}));
   auto row = journal->finish(res.tokens, res.cost, res.ms, res.steps, outcome, idx_);
   if (!row) spdlog::warn("agents: cannot finish run journal: {}", row.error().message);
-  spdlog::info("agents: {} {} tier={} steps={} outcome={} in={} out={} cache_read={} usd={:.4f}", role_name,
-               spec.block, spec.tier, res.steps, outcome, res.tokens.input, res.tokens.output, res.tokens.cache_read,
-               res.cost);
+  spdlog::info("agents: {} {} tier={} steps={} outcome={} in={} out={} cache_read={} usd={:.4f}", role_name, spec.block, spec.tier, res.steps,
+               outcome, res.tokens.input, res.tokens.output, res.tokens.cache_read, res.cost);
   return res;
 }
 
