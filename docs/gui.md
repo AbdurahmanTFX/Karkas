@@ -92,6 +92,12 @@ the text starts with `/`.
 
 Enter sends, Shift+Enter starts a new line.
 
+When the work of a ticket is done, the designer looks at the program in screenshots (a page in a headless browser, any
+other program by `[design] screenshot_command`) and sends back what is wrong with the picture, at most twice. The
+screenshots stay in `.karkas/design/`. The menu by the input → Agents switches the tester and the designer off and on
+(`[agents] tester`, `designer` in karkas.toml). One switched off shows as a chip by the input; a click switches it on.
+Without the tester no new tests are written, the existing ones still run.
+
 ## Tickets and agents
 
 A ticket is one piece of work: facts, status, what was done. Agents read it as it is written at their next run, so you
