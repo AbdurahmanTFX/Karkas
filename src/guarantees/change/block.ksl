@@ -1,0 +1,25 @@
+@block guarantees.change
+purpose what a change of the code did to the formulas
+kind    leaf
+thread  any
+fn      evidence_of(assembly, part, give) -> Evidence
+fn      evidence_hash(assembly, part, give) -> string
+fn      rest_hash(assembly, part) -> string
+fn      behind(assembly) -> vector<Behind>
+fn      renames(assembly) -> vector<Rename>
+fn      delta_of(before, after) -> Delta
+fn      to_text(delta) -> string
+fn      check_formulas(assembly) -> vector<project::Issue>
+fn      code_analyzer() -> unique_ptr<analysis::ICodeAnalyzer>
+fn      check_code(schema) -> vector<project::Issue>
+call    analysis.drift:check_drift
+call    analysis.drift:code_analyzer
+use     analysis.facts
+use     analysis.units
+use     base.text
+use     guarantees.assembly
+use     guarantees.parts
+use     project.model
+use     project.schema
+inv     a guarantee whose evidence did not change is not behind
+inv     nothing spreads from a part whose formula stayed the same

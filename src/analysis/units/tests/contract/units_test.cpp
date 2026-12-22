@@ -162,3 +162,17 @@ TEST_CASE("units: the lines of a class are its own, without the methods written 
   CHECK(unit(g, "io", "Ring").lines == 4);
   CHECK(unit(g, "io", "alone").lines == 1);
 }
+
+TEST_CASE("units: a forward declaration in a source file changes nothing, one in a header is part of the function") {
+  test::CodeProject p({{"io/block.ksl", card("io")}, {"io/api/io.hpp", "#pragma once\nint open(int n);\n"}, {"io/impl/io.cpp", "#include \"io.hpp\"\nint open(int n) { return n; }\nint inner(int n) { return n; }\n"}});
+  const auto g = p.units();
+  const auto open = unit(g, "io", "open").hash, inner = unit(g, "io", "inner").hash;
+  p.set("io/impl/other.cpp", "int inner(int n);\nint open(int n);\n");
+  auto h = p.units();
+  CHECK(unit(h, "io", "open").hash == open);
+  CHECK(unit(h, "io", "inner").hash == inner);
+  CHECK(unit(h, "io", "inner").at.size() == 2);
+  p.edit("io/api/io.hpp", "int open(int n);", "int open(int n = 3);");
+  h = p.units();
+  CHECK(unit(h, "io", "open").hash != open);
+}

@@ -5,8 +5,8 @@ thread  any
 est     L
 fn      analyze(file, content) -> FileFacts
 fn      code_analyzer() -> unique_ptr<ICodeAnalyzer>
-fn      check_drift(schema) -> vector<project::Issue>
 fn      handed_key_issues(schema, files, only) -> vector<project::Issue>
+fn      check_drift(schema, analyzer) -> vector<project::Issue>
 call    analysis.cmake:cmake_hashes
 call    analysis.cmake:gen_cmake
 use     base.os

@@ -46,7 +46,8 @@ proof   sequences.G2 "decoder: repeat offsets survive a block"
 ```
 
 - `part <name> [code=<hash>] <function or file>...`: a file stands for everything in it that no other part names. A long list goes on in a second line of the same name. `code` is the
-  hash of the part when its formula was written; without it the part has no formula yet.
+  hash of those functions of the part that are evidence of no guarantee, as they were when the formula was written; without it the part has no formula yet. So a change is told apart: under
+  the evidence of a guarantee only that guarantee is asked again, elsewhere the part is read again.
 - `give <part>.G<n> <claim> [@condition...]` with `kind=impl` (how it works inside, not what callers rely on), `src=`, `ev=` (functions of the part, or a document), `at=` (hash of that
   evidence), `rely=` (which needs and guarantees it rests on; without it: every need of the part), `doubt=` (the author thinks the code is wrong here), `kill=`.
 - `need <part>.A<n> <claim> [by=<block>:<part>.G<n>|by=<part>.G<n>|by=<block>|by=outside]`: the supplier is found by the program among the parts this one really calls; `by=` names it
@@ -59,7 +60,10 @@ An identifier belongs to its part (`sequences.G2`), so two people who work on tw
 A part names functions, not line numbers: line numbers change with every commit above them. A name defined twice in a leaf is written with its file, `impact.cpp:names_of`. Where a
 function belongs, the closest first: the part that names it; the part that names its class, when the class is written in the same file; the part that names its file; the part that
 names a class written elsewhere; the part that names nothing (it takes what is left); the part it is tied to most, with equal ties the first on the card. A file that is divided is
-listed by none of its parts, so a new function goes where its calls go.
+listed by none of its parts, so a new function goes where its calls go; a part that holds four fifths of a file or more lists the file, and the others what they took out of it.
+
+The hash of a function is that of its text without comments and spaces. It stays the same when the function moves inside its block, and a forward declaration in a source file does not
+count. When a part is divided further, the piece its guarantees speak of keeps the name.
 
 The ordinary views do not show these lines, they count them (`formula 3 parts, 14 guarantees`): a card that grew by them would cost every reader.
 
@@ -104,7 +108,11 @@ trusted as much as the weakest of the claims it was found by. What excludes a wo
 New codes, beside E, W and D: `G01` unknown predicate, `G02` number of arguments, `G03` unknown word, `G04` a condition where a type belongs or the reverse, `G05` an identifier twice,
 `G06` a claim of a part the card lacks or a function in two parts, `G07` a `rely` that cannot be read, `G08` a circle in the dictionary, `G09` an unknown parent, `G10` a wrong kind of
 parent, `G11` an unknown area (errors); `G20` a guarantee without evidence, `G21` a part without a guarantee for its callers, `G22` more than 25 guarantees in a part, `G30` a formula behind
-its code, `G23` a reference to a guarantee that is not on the card any more, `G31` evidence that is not in the part, `G32` a part that cuts a circle of calls, `G33` a circle of assumptions (warnings).
+its code, `G23` a reference to a guarantee that is not on the card any more, `G31` evidence that is not in the code or belongs to another part, `G32` a part that cuts a circle of calls,
+`G33` a circle of assumptions, `G34` a need whose named supplier says something else now (warnings).
+
+`G01` to `G23` need only the cards and are said by the checks of the schema. `G30` to `G34` need the code: `guarantees.change` wraps the analyzer of `analysis.drift`, and the programs use
+that one, so `karkas check`, `kk_check`, the window and the agents see them beside the drift.
 
 ## Where it lives
 
@@ -112,8 +120,8 @@ its code, `G23` a reference to a guarantee that is not on the card any more, `G3
 |---|---|
 | `project.model`, `project.words` | the lines of a card, the dictionary and its checks |
 | `analysis.facts`, `analysis.units` | the functions of a file with their ends and hashes; who calls and uses whom |
-| `guarantees` (new layer, above `analysis`) | `entail` one claim against another, `search`, `parts` the division, `assembly`, `change` what is behind and who is affected, `slice` the code of a part with the formulas of its neighbours, `measure` |
-| `edit.marks` | writes parts, formulas and words into the cards |
+| `guarantees` (new layer, above `analysis`) | `entail` one claim against another, `search`, `parts` the division, `assembly`, `change` what is behind and who is affected, `slice` the code of a part with the formulas of its neighbours, `book` all of it asked as text, `measure` |
+| `edit.marks` | writes parts, formulas and words into the cards; reads and writes them as JSON cards of the plan (`karkas.spec.card/1.1`) |
 | `build.evidence` | which test covers which function, mutants, the smallest failing change, suspects by failing tests |
 | `agents.engine.marking`, `agents.engine.finding` | the runs of the models |
 | `apps.cli`, `apps.mcp`, `apps.gui` | `karkas spec ...`, `kk_spec_search`, `kk_spec_card`, `kk_spec_slice`, `kk_spec_mark`, the inspector |
@@ -137,6 +145,10 @@ its code, `G23` a reference to a guarantee that is not on the card any more, `G3
 - **A test from a requirement is the work of the tester**, who never sees the code of the block already: it gets the guarantees without a test.
 
 - **`legacy` was written from the description of the first experiment.** Its program is not in the archives, so the two could not be run against each other.
+
+- **What everybody touches is no link.** A variable of the environment or a file that more than five parts name is a custom of the project: a slice says it in one line instead of listing
+  them all as neighbours.
+- **Identifiers can come back.** A number is not given again while any card names it; the number of a guarantee that is gone and that nobody names may be used again.
 
 ## What it does not do
 

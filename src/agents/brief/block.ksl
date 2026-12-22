@@ -6,10 +6,10 @@ est     M
 fn      make_brief(root, schema, cfg, snap, runs, block, task) -> Result<string>
 fn      make_review(root, schema, snap, block) -> Result<string>
 call    analysis.cmake:has_own_cmake
-call    analysis.drift:check_drift
 call    analysis.index:block
 call    analysis.index:snapshot
 call    agents.routing:model_for
+call    guarantees.change:check_code
 use     base.os
 use     base.text
 use     project.config

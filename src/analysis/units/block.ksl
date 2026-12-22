@@ -1,5 +1,5 @@
 @block analysis.units
-purpose the functions, types and constants of every block and who uses whom, from the facts of the files
+purpose the functions, types, constants of every block with who uses whom, from the facts of the files
 kind    shared
 thread  any
 fn      build_units(schema, facts) -> UnitGraph

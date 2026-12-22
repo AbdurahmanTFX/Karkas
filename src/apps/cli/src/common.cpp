@@ -2,13 +2,13 @@
 
 #include "app.hpp"
 #include "kk/analysis/analyzer.hpp"
-#include "kk/analysis/code_analyzer.hpp"
 #include "kk/analysis/index.hpp"
+#include "kk/guarantees/change.hpp"
 
 namespace kk::cli {
 
 analysis::ICodeAnalyzer* analyzer() {
-  static const auto a = analysis::code_analyzer();
+  static const auto a = guarantees::code_analyzer();
   return a.get();
 }
 

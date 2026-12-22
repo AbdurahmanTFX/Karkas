@@ -277,3 +277,16 @@ TEST_CASE("parts: a division is kept, what is gone leaves it, what grew is divid
   after.parts = d.parts;
   for (const auto& p : parts_of(g, after).parts) CHECK(p.lines <= 400);
 }
+
+TEST_CASE("parts: the piece the guarantees speak of keeps the name") {
+  // Two pieces, the longer one first in the file; the only guarantee is about the shorter one.
+  const std::vector<Row> rows{{"read", "all.cpp", 180, {}}, {"read_more", "all.cpp", 150, {"read"}}, {"write", "all.cpp", 120, {}}, {"write_more", "all.cpp", 100, {"write"}}};
+  auto lines = [](const char* give) { return block(std::string("part all code=0123456789abcdef\n") + give); };
+  auto part = [](const Division& d, const char* name) {
+    const auto it = std::ranges::find(d.parts, name, &project::PartDecl::name);
+    REQUIRE(it != d.parts.end());
+    return base::join(it->units, " ");
+  };
+  CHECK(part(keep(graph(rows), lines("give all.G1 encodes(text) ev=write\n"), true), "read") == "read read_more");
+  CHECK(part(keep(graph(rows), lines(""), true), "write") == "write write_more");
+}

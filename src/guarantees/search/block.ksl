@@ -5,13 +5,16 @@ thread  any
 fn      search(words, subjects, task, profile) -> SearchResult
 fn      parse_task(line) -> Result<Task>
 fn      task_from_json(j) -> Result<Task>
-fn      task_to_json(t) -> json
 fn      check_task(words, t) -> vector<string>
 fn      to_text(result, subjects, options) -> string
-fn      to_json(result, subjects, options) -> json
+fn      subjects_of(assembly) -> vector<Subject>
+fn      task_to_json(t) -> nlohmann::json
+fn      to_json(result, subjects, options) -> nlohmann::json
 use     base.text
 use     guarantees.entail
 use     project.model
 use     project.words
+use     guarantees.assembly
+use     analysis.units
 inv     the same cards and task give the same answer, byte for byte
 inv     every smallest set of parts that covers the task is found, up to the limits of the profile

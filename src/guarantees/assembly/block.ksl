@@ -1,0 +1,19 @@
+@block guarantees.assembly
+purpose put the formulas of the parts together: who meets which need, what a block says to the outside
+kind    shared
+thread  any
+fn      assemble(schema, graph) -> Assembly
+fn      formula_of(assembly, scope) -> Formula
+fn      state_of(part) -> string
+fn      to_text(assembly, formula) -> string
+use     analysis.units
+use     base.graph
+use     base.text
+use     guarantees.entail
+use     guarantees.parts
+use     project.model
+use     project.schema
+use     project.words
+inv     a need is met only by a part that is really used, or by the one it names
+inv     without circles every guarantee follows from what the outside gives
+inv     the hash of a formula does not depend on how the block is divided

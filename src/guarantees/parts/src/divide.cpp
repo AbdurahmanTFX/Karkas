@@ -407,9 +407,16 @@ Division keep(const UnitGraph& g, const project::Block& b, bool split, const Par
       out.parts.push_back(std::move(p));
       continue;
     }
-    // The piece with most of the lines keeps the name and the list; the others say what they took out of it.
+    // The piece with most of what the guarantees speak of, else with most of the lines, keeps the name and the list; the
+    // others say what they took out of it.
     in_order(g, names, pieces);
-    const auto main = std::ranges::max_element(pieces, {}, &Cluster::lines) - pieces.begin();
+    std::set<std::string_view> evidence;
+    for (const auto& x : b.gives) {
+      if (x.part == p.name) evidence.insert(x.evidence.begin(), x.evidence.end());
+    }
+    const auto main = std::ranges::max_element(pieces, {}, [&](const Cluster& c) {
+      return std::pair(std::ranges::count_if(c.units, [&](std::size_t u) { return evidence.contains(g.units[u].name) || evidence.contains(g.units[u].plain()); }), c.lines);
+    }) - pieces.begin();
     std::vector<project::PartDecl> fresh;
     for (std::size_t k = 0; k < pieces.size(); ++k) {
       if (static_cast<std::ptrdiff_t>(k) == main) continue;

@@ -2,7 +2,6 @@
 
 #include "kk/agents/engine.hpp"
 #include "kk/agents/notes_agent.hpp"
-#include "kk/analysis/code_analyzer.hpp"
 #include "kk/analysis/index.hpp"
 #include "kk/analysis/snapshot.hpp"
 #include "kk/analysis/views.hpp"
@@ -17,6 +16,7 @@
 #include "kk/edit/changes.hpp"
 #include "kk/edit/edit.hpp"
 #include "kk/edit/notes.hpp"
+#include "kk/guarantees/change.hpp"
 #include "kk/layout/layout.hpp"
 #include "kk/models/metrics.hpp"
 #include "kk/project/config.hpp"
@@ -857,7 +857,7 @@ void Worker::open_link(const std::string& from_file, const std::string& href) {
 }
 
 void Worker::loop() {
-  const auto analyzer = analysis::code_analyzer();
+  const auto analyzer = guarantees::code_analyzer();
   std::unique_ptr<analysis::Index> idx;
   auto opened = analysis::Index::open(root_);
   if (opened) {

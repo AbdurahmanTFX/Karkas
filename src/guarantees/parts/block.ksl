@@ -1,6 +1,6 @@
 @block guarantees.parts
 purpose divide a leaf into small narrow parts by its calls
-kind    leaf
+kind    shared
 thread  any
 fn      divide(graph, block, limits) -> Division
 fn      keep(graph, block, split, limits) -> Division

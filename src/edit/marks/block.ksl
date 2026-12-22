@@ -1,0 +1,32 @@
+@block edit.marks
+purpose write the formulas of parts into the cards
+kind    leaf
+thread  any
+fn      draft_from_json(j) -> Result<FormulaDraft>
+fn      divide(block, split) -> Result<guarantees::Division>
+fn      write_formula(part, draft) -> Result<MarkResult>
+fn      still_holds(part, ids, says) -> Result<MarkResult>
+fn      carry_renames() -> Result<vector<guarantees::Rename>>
+fn      add_proof(ref, test) -> VoidResult
+fn      set_kill(ref, kill) -> VoidResult
+fn      cards_to_json(assembly) -> nlohmann::json
+fn      import_cards(marks, j) -> ImportResult
+fn      to_text(result) -> string
+call    guarantees.change:behind
+call    guarantees.change:delta_of
+call    guarantees.change:evidence_hash
+call    guarantees.change:evidence_of
+call    guarantees.change:renames
+call    guarantees.change:rest_hash
+call    guarantees.change:to_text
+use     analysis.units
+use     base.os
+use     base.text
+use     guarantees.assembly
+use     guarantees.parts
+use     project.model
+use     project.schema
+use     project.words
+inv     nothing is written when something is wrong with it
+inv     an identifier stays with its claim
+inv     what nobody touched keeps its trust

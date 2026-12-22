@@ -8,11 +8,11 @@
 #include <random>
 
 #include "app.hpp"
-#include "kk/analysis/drift.hpp"
 #include "kk/analysis/index.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
+#include "kk/guarantees/change.hpp"
 #include "kk/project/compare.hpp"
 #include "kk/project/pins.hpp"
 #include "kk/project/remarks.hpp"
@@ -60,7 +60,7 @@ std::vector<project::Issue> schema_issues(const fs::path& root, const project::S
       if (auto st = (*idx)->update({false, analyzer()}); st) return (*idx)->issues();
     }
     auto issues = project::check_schema(schema);
-    auto d = analysis::check_drift(schema);
+    auto d = guarantees::check_code(schema);
     issues.insert(issues.end(), d.begin(), d.end());
     return issues;
   }

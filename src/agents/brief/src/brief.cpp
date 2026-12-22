@@ -1,11 +1,11 @@
 #include "kk/agents/router.hpp"
 #include "kk/analysis/cmake.hpp"
-#include "kk/analysis/drift.hpp"
 #include "kk/analysis/snapshot.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
+#include "kk/guarantees/change.hpp"
 #include "kk/project/config.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
@@ -253,7 +253,7 @@ Result<std::string> make_review(const fs::path& root, const project::Schema& sch
     }
   }
   auto issues = project::check_schema(schema);
-  auto drift = analysis::check_drift(schema);
+  auto drift = guarantees::check_code(schema);
   issues.insert(issues.end(), drift.begin(), drift.end());
   std::vector<std::string> own_issues;
   for (const auto& i : issues) {

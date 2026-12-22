@@ -1,0 +1,16 @@
+@block guarantees.slice
+purpose the code of one part with what the parts around it guarantee
+kind    leaf
+thread  any
+fn      slice_of(assembly, part, options) -> Slice
+fn      code_of(assembly, units) -> string
+fn      signature_of(assembly, unit) -> string
+fn      comment_of(assembly, unit) -> string
+use     analysis.units
+use     base.os
+use     base.text
+use     guarantees.assembly
+use     project.model
+use     project.schema
+inv     no line of a neighbour's body is ever in it
+inv     the code of the part is never cut

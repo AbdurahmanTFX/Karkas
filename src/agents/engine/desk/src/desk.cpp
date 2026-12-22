@@ -16,7 +16,6 @@
 
 #include "kk/agents/loop.hpp"
 #include "kk/agents/types.hpp"
-#include "kk/analysis/code_analyzer.hpp"
 #include "kk/analysis/code_files.hpp"
 #include "kk/analysis/index.hpp"
 #include "kk/analysis/views.hpp"
@@ -25,6 +24,7 @@
 #include "kk/base/templates.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/testing.hpp"
+#include "kk/guarantees/change.hpp"
 #include "kk/models/clients.hpp"
 #include "kk/models/connect_client.hpp"
 #include "kk/models/factory.hpp"
@@ -73,7 +73,7 @@ Result<std::unique_ptr<Desk>> Desk::open(fs::path root, project::Config cfg, Eng
 
 Desk::Desk(fs::path r, project::Config c, EngineOptions o)
     : root(base::normalize(r)), cfg(std::move(c)), opts(std::move(o)), tickets(root), changes(root) {
-  if (opts.analyzer == nullptr) own_analyzer = analysis::code_analyzer();
+  if (opts.analyzer == nullptr) own_analyzer = guarantees::code_analyzer();
   analyzer = opts.analyzer != nullptr ? opts.analyzer : own_analyzer.get();
   if (opts.tests == nullptr) own_tests = build::test_service(root, cfg);
   tests = opts.tests != nullptr ? opts.tests : own_tests.get();

@@ -9,8 +9,9 @@
 
 namespace kk::analysis {
 
-std::vector<project::Issue> check_drift(const project::Schema& schema) {
-  CodeAnalyzer an;
+std::vector<project::Issue> check_drift(const project::Schema& schema, ICodeAnalyzer* analyzer) {
+  CodeAnalyzer drift;
+  ICodeAnalyzer& an = analyzer != nullptr ? *analyzer : drift;
   IndexFacts facts;
   facts.files = collect_code_files(schema);
   for (const auto& f : facts.files) {

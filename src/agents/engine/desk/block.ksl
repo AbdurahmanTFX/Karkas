@@ -12,7 +12,6 @@ fn      prompt(name, vars) -> string
 fn      run(spec, host) -> AgentResult
 fn      tier_for(role, fallback) -> string
 fn      sget(j, k) -> string
-call    analysis.drift:code_analyzer
 call    analysis.index:update
 call    analysis.index:open
 call    analysis.views:view
@@ -31,6 +30,7 @@ call    models.sessions:start
 call    agents.loop:run
 call    agents.tools:neighbor_blocks
 call    agents.tools:own_files
+call    guarantees.change:code_analyzer
 use     base.os
 use     base.templates
 use     base.text

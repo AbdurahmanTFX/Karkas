@@ -3,8 +3,6 @@ purpose karkas command line, composition root of the blocks
 kind    entry
 thread  main
 est     L
-call    analysis.drift:code_analyzer
-call    analysis.drift:check_drift
 call    analysis.hsgm:to_text
 call    analysis.hsgm:consistency
 call    analysis.index:block
@@ -50,6 +48,8 @@ call    agents.routing:model_choice_line
 call    agents.sketch:empty
 call    agents.sketch:load_sketch
 call    apps.mcp:serve
+call    guarantees.change:code_analyzer
+call    guarantees.change:check_code
 use     base.os
 use     base.templates
 use     base.text

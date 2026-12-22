@@ -187,9 +187,11 @@ struct Builder {
     std::vector<std::string> hashes;
     std::set<std::string> flows;
     const auto name = u.plain();
+    const bool has_body = std::ranges::any_of(defs[i], [](const Def& d) { return d.fact->kind != "declaration"; });
     for (const auto& d : defs[i]) {
       const bool prototype = d.fact->kind == "declaration";
-      hashes.push_back(d.fact->kind + ":" + d.fact->hash);
+      // A forward declaration in a source file says nothing the body does not say; one in a header may (a default value).
+      if (!prototype || !has_body || d.header) hashes.push_back(d.fact->kind + ":" + d.fact->hash);
       flows.insert(d.fact->flows.begin(), d.fact->flows.end());
       u.at.push_back({d.file->path, d.fact->from, d.fact->to, prototype});
       if (!prototype && d.fact->name == name) {
@@ -201,7 +203,8 @@ struct Builder {
     if (u.kind.empty()) u.kind = "function";
     if (u.lines == 0 && !u.at.empty()) u.lines = u.at.front().to - u.at.front().from + 1;
     std::ranges::sort(hashes);
-    u.hash = hashes.size() == 1 ? defs[i].front().fact->hash : base::xxh3_hex(base::join(hashes, "\n"));
+    hashes.erase(std::ranges::unique(hashes).begin(), hashes.end());
+    u.hash = base::xxh3_hex(base::join(hashes, "\n"));
     u.flows.assign(flows.begin(), flows.end());
     std::ranges::sort(u.at, [](const CodeSpan& a, const CodeSpan& b) { return std::tie(a.prototype, a.path, a.from) < std::tie(b.prototype, b.path, b.from); });
   }
