@@ -84,9 +84,11 @@ class Scripted final : public IRig {
     }
     return fail("evidence", "no test");
   }
+  [[nodiscard]] std::vector<std::string> files_of(const std::string& test) override { return scripts.contains(test) ? scripts.at(test) : std::vector<std::string>{}; }
   int builds = 0;
   bool builds_well = true;
   std::vector<std::string> asked;
+  std::map<std::string, std::vector<std::string>> scripts;
 
  private:
   std::filesystem::path tree_;
@@ -174,6 +176,121 @@ TEST_CASE("coverage: a test whose own file changed is asked again") {
   CHECK(now_outdated(t, m) == std::vector<std::string>{"push"});
 }
 
+TEST_CASE("coverage: a test that is a script is asked again when the script changed") {
+  Three t;
+  t.project.set("lib/ring/tests/help.sh", "app --help | grep -q usage\n");
+  const std::string script = "blocks/lib/ring/tests/help.sh";
+  Scripted rig(t, {{"help", ran(kPush)}});
+  rig.scripts["help"] = {script, kRing};  // what a block owns is code, no test
+  const auto m = measure_tests(rig, t.graph, {});
+  REQUIRE(m);
+  REQUIRE(m->tests[0].files.size() == 1);
+  CHECK(m->tests[0].files[0].path == script);
+  CHECK(m->tests[0].files[0].lines.empty());
+  CHECK(now_outdated(t, *m).empty());
+  const auto code = code_of(m->tests[0], t.project.path());
+  REQUIRE(code.size() == 1);
+  CHECK(code[0].from == 1);
+  CHECK(code[0].to == 1);
+  CHECK(code[0].text == "1 app --help | grep -q usage\n");
+  t.project.edit("lib/ring/tests/help.sh", "usage", "Usage");
+  CHECK(now_outdated(t, *m) == std::vector<std::string>{"help"});
+}
+
+TEST_CASE("coverage: the code of a test is the case it is and what it calls in the files of the tests") {
+  Three t;
+  const std::string file = "blocks/lib/ring/tests/contract/ring_test.cpp";
+  t.project.set("lib/ring/tests/contract/ring_test.cpp",
+                "#include <doctest/doctest.h>\n"            // 1
+                "\n"                                        // 2
+                "namespace {\n"                             // 3
+                "int twice(int n) {\n"                      // 4
+                "  return 2 * n;\n"                         // 5
+                "}\n"                                       // 6
+                "int never(int n) {\n"                      // 7
+                "  return n;\n"                             // 8
+                "}\n"                                       // 9
+                "}  // namespace\n"                         // 10
+                "\n"                                        // 11
+                "TEST_CASE(\"push adds\") {\n"              // 12
+                "  CHECK(push(1) == twice(1));\n"           // 13
+                "}\n"                                       // 14
+                "TEST_CASE(\"pop takes\") {\n"              // 15
+                "  CHECK(pop(1) == 0);\n"                   // 16
+                "}\n"                                       // 17
+                "TEST_CASE(\"short\") { CHECK(pop(2) == 1); }\n");  // 18
+  // Every case of a program says its name when it starts: line 12, 15 and 18 ran in each test.
+  const auto m = measured(t, {{"lib.ring/contract: push adds", ran({{file, {4, 5, 12, 13, 15, 18}}})}, {"lib.ring/contract: short", ran({{file, {12, 15, 18}}})}});
+  auto where = [&](std::size_t test) {
+    std::string out;
+    for (const auto& c : code_of(m.tests[test], t.project.path())) out += std::to_string(c.from) + "-" + std::to_string(c.to) + " ";
+    return out;
+  };
+  CHECK(where(0) == "4-6 12-14 ");
+  CHECK(where(1) == "18-18 ");
+  CHECK(contains(code_of(m.tests[0], t.project.path())[1].text, "13   CHECK(push(1) == twice(1));\n"));
+}
+
+TEST_CASE("coverage: of a long class only the methods that ran are its test") {
+  Three t;
+  std::string text = "import unittest\nclass TestRing(unittest.TestCase):\n";
+  for (int i = 0; i < 60; ++i) text += "    def test_" + std::to_string(i) + "(self):\n        self.assertEqual(" + std::to_string(i) + ", 1)\n\n";
+  const std::string file = "blocks/lib/ring/tests/test_ring.py";
+  t.project.set("lib/ring/tests/test_ring.py", text);
+  const auto m = measured(t, {{"test_ring.TestRing.test_1", ran({{file, {1, 2, 3, 6, 7, 9}}})}});  // the heads run when the class is made
+  const auto code = code_of(m.tests[0], t.project.path());
+  REQUIRE(code.size() == 2);
+  CHECK(code[0].from == 2);
+  CHECK(code[0].to == 2);
+  CHECK(code[1].from == 6);
+  CHECK(code[1].to == 7);
+}
+
+TEST_CASE("coverage: a test that says in its name which guarantee it checks is its proof") {
+  Three t;
+  t.project.edit("lib/ring/block.ksl", "part    take take.cpp\n", "part    take take.cpp\ngive    put.G1 stores(items) ev=push\ngive    put.G2 stores(items) @full ev=slot\ngive    take.G1 reads(items) ev=pop\n");
+  const auto schema = t.project.schema();
+  const auto graph = t.project.units();
+  const auto a = guarantees::assemble(schema, graph);
+  const auto m = measured(t, {{"lib.ring/contract: put.G1 what is put stays", ran(kPush)},
+                              {"put.G2, put.G1: twice", ran(kPush)},
+                              {"lib.ring:take.G1 takes", ran(kPop)},
+                              {"take.G1 fails", ran(kPop, false)},
+                              {"take.G1 does not run it", ran(kPush)},
+                              {"put.G7 is none", ran(kPush)},
+                              {"output.G1 is another word", ran(kPush)}});
+  const auto p = proofs_by_name(m, a);
+  std::string said;
+  for (const auto& x : p) said += x.ref + " <- " + x.test + "\n";
+  CHECK(contains(to_text(m, a, 3), "3 guarantees: 0 with a test, 0 trusted by it"));
+  CHECK(said == "lib.ring:put.G1 <- lib.ring/contract: put.G1 what is put stays\nlib.ring:put.G2 <- put.G2, put.G1: twice\nlib.ring:put.G1 <- put.G2, put.G1: twice\n"
+                "lib.ring:take.G1 <- lib.ring:take.G1 takes\n");
+}
+
+TEST_CASE("coverage: tests that are trusted vouch for a guarantee whose code changed") {
+  Three t;
+  t.project.edit("lib/ring/block.ksl", "part    put ring.cpp ring.hpp\npart    take take.cpp\n",
+                 "part    put code=0000000000000001 ring.cpp ring.hpp\npart    take code=0000000000000001 take.cpp\ngive    put.G1 stores(items) src=test ev=push at=0000000000000001 kill=0.80\ngive    put.G2 stores(items) @full ev=slot at=0000000000000001\n"
+                 "give    take.G1 reads(items) src=test ev=pop at=0000000000000001 kill=0.80\ngive    take.G2 keeps(items) src=test ev=pop at=0000000000000001 kill=0.80\n"
+                 "give    take.G3 reads(items) @full src=test ev=pop,peek at=0000000000000001 kill=0.80\nproof   take.G3 \"pop\"\n"
+                 "give    take.G4 keeps(items) @full src=test ev=pop at=0000000000000001\nproof   take.G4 \"pop\"\n"
+                 "proof   put.G1 \"push\"\nproof   put.G2 \"push\"\nproof   take.G1 \"pop\"\nproof   take.G2 \"push\"\n");
+  const auto schema = t.project.schema();
+  const auto graph = t.project.units();
+  const auto a = guarantees::assemble(schema, graph);
+  // put.G2 is not trusted by its test, the test of take.G2 does not run what the guarantee speaks of, take.G3 names a function
+  // that is gone, nobody looked whether the test of take.G4 notices mistakes in the code it was confirmed for last.
+  CHECK(vouched_for(measured(t, {{"push", ran(kPush)}, {"pop", ran(kPop)}}), a, t.project.path()) == std::vector<std::string>{"lib.ring:put.G1", "lib.ring:take.G1"});
+  CHECK(vouched_for(measured(t, {{"push", ran(kPush)}, {"pop", ran(kPop, false)}}), a, t.project.path()) == std::vector<std::string>{"lib.ring:put.G1"});
+  CHECK(vouched_for(measured(t, {{"pop", ran(kPop)}}), a, t.project.path()) == std::vector<std::string>{"lib.ring:take.G1"});
+  // Measured for other code: it says nothing of the code as it is now.
+  const auto old = measured(t, {{"push", ran(kPush)}, {"pop", ran(kPop)}});
+  t.project.edit("lib/ring/impl/take.cpp", "n -= 2", "n -= 3");
+  const auto later = t.project.units();
+  const auto b = guarantees::assemble(schema, later);
+  CHECK(vouched_for(old, b, t.project.path()) == std::vector<std::string>{"lib.ring:put.G1"});
+}
+
 TEST_CASE("coverage: measured again, only what changed runs, and new tests") {
   Three t;
   auto all = passing();
@@ -228,14 +345,21 @@ TEST_CASE("coverage: parts that failing tests run are suspected, those that pass
 }
 
 TEST_CASE("coverage: kept in a file and read again") {
-  const Three t;
-  const auto m = measured(t);
+  Three t;
+  t.project.set("lib/ring/tests/a.cpp", "a\nb\nc\nd\n");
+  auto all = six();
+  all[1].second.lines["blocks/lib/ring/tests/a.cpp"] = {1, 2, 4};
+  auto m = measured(t, all);
+  m.tests[0].asked = "77";
   const auto file = t.project.path() / "map.json";
   REQUIRE(save_tests(file, m));
   const auto back = load_tests(file);
   REQUIRE(back);
   REQUIRE(back->tests.size() == 6);
   CHECK(back->find("pop")->units == m.find("pop")->units);
+  CHECK(back->find("pop")->files == m.find("pop")->files);
+  CHECK(back->find("pop")->files[0].lines == std::vector<int>{1, 2, 4});
+  CHECK(back->find("push")->asked == "77");
   CHECK_FALSE(back->find("pop")->passed);
   CHECK(now_outdated(t, *back) == now_outdated(t, m));
   const auto none = load_tests(t.project.path() / "none.json");

@@ -2,16 +2,14 @@
 #include <fmt/format.h>
 
 #include <algorithm>
-#include <chrono>
 #include <iostream>
-#include <map>
-#include <random>
 
 #include "app.hpp"
+#include "base_tree.hpp"
 #include "kk/analysis/index.hpp"
 #include "kk/base/error.hpp"
-#include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
+#include "kk/build/review.hpp"
 #include "kk/guarantees/change.hpp"
 #include "kk/project/compare.hpp"
 #include "kk/project/pins.hpp"
@@ -20,6 +18,7 @@
 #include "kk/project/team.hpp"
 #include "kk/project/tickets.hpp"
 #include "kk/project/validate.hpp"
+#include "spec.hpp"
 
 namespace kk::cli {
 
@@ -105,59 +104,6 @@ std::string check_summary(const fs::path& root) {
 
 namespace {
 
-// --- --base: the project as a commit has it (ADR 0054) ---------------------------------------------
-
-Result<std::string> git(const fs::path& dir, std::vector<std::string> args, std::map<std::string, std::string> env = {}) {
-  std::vector<std::string> argv = {"git", "-C", dir.string()};
-  argv.insert(argv.end(), args.begin(), args.end());
-  base::RunOptions o;
-  o.argv = std::move(argv);
-  o.cwd = dir;
-  o.timeout = std::chrono::seconds(300);
-  o.env = std::move(env);
-  auto r = base::run(o);
-  if (!r) return std::unexpected(r.error());
-  if (!r->ok()) return kk::fail("git", std::string(base::trim(r->output)));
-  return std::string(base::trim(r->output));
-}
-
-// The files of a commit in a temporary folder, through an index file of its own: the repository's index,
-// working tree and worktree list are not touched. Removed when it goes out of scope.
-struct BaseTree {
-  fs::path dir;    // the temporary folder
-  fs::path root;   // the project's root in it
-  std::string commit;
-  BaseTree() = default;
-  BaseTree(const BaseTree&) = delete;
-  BaseTree& operator=(const BaseTree&) = delete;
-  ~BaseTree() {
-    std::error_code ec;
-    if (!dir.empty()) fs::remove_all(dir, ec);
-  }
-};
-
-VoidResult checkout_base(const fs::path& root, const std::string& ref, BaseTree& out) {
-  auto top = git(root, {"rev-parse", "--show-toplevel"});
-  if (!top) return kk::fail("check", "--base needs the project in a git repository: " + top.error().message);
-  auto prefix = git(root, {"rev-parse", "--show-prefix"});
-  if (!prefix) return std::unexpected(prefix.error());
-  auto commit = git(root, {"rev-parse", "--verify", "--quiet", ref + "^{commit}"});
-  if (!commit || commit->empty()) return kk::fail("check", fmt::format("unknown base '{}': fetch it first (git fetch origin {})", ref, ref));
-  out.commit = *commit;
-  std::random_device rd;
-  out.dir = fs::temp_directory_path() / fmt::format("karkas-base-{}-{:08x}", out.commit.substr(0, 10), rd());
-  std::error_code ec;
-  fs::create_directories(out.dir / "tree", ec);
-  if (ec) return kk::fail("check", fmt::format("cannot create {}: {}", out.dir.string(), ec.message()));
-  const std::map<std::string, std::string> env = {{"GIT_INDEX_FILE", (out.dir / "index").string()}};
-  if (auto r = git(*top, {"read-tree", out.commit}, env); !r) return std::unexpected(r.error());
-  if (auto r = git(*top, {"checkout-index", "--all", "--force", "--prefix=" + (out.dir / "tree").generic_string() + "/"}, env); !r) {
-    return std::unexpected(r.error());
-  }
-  out.root = out.dir / "tree" / *prefix;
-  return {};
-}
-
 std::size_t errors_of(const std::vector<project::Issue>& v) {
   return static_cast<std::size_t>(std::count_if(v.begin(), v.end(), [](const project::Issue& i) { return i.severity == 'E'; }));
 }
@@ -192,6 +138,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     project::CheckReport r;
     r.blocks = schema->blocks.size();
     r.issues = current_issues(root, *schema, !no_drift);
+    build::Review review;  // what the change guarantees differently, where the project has formulas (docs/adr/0095)
     // The base's folder is removed when the lambda returns, before any exit.
     auto compare = [&]() -> VoidResult {
       BaseTree tree;
@@ -199,11 +146,13 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       // A base without the project (it came with this change) has no blocks and no issues.
       project::Schema old;
       std::vector<project::Issue> old_issues;
-      if (fs::exists(tree.root / "project.ksl")) {
+      if (tree.has_project()) {
         auto s = project::load_schema(tree.root);
         if (!s) return kk::fail("check", fmt::format("the project at {}: {}", base, s.error().str()));
         old = std::move(*s);
         old_issues = current_issues(tree.root, old, !no_drift);
+        const auto says = [](const project::Schema& x) { return std::ranges::any_of(x.blocks, [](const project::Block& b) { return !b.gives.empty(); }); };
+        if (!no_drift && (says(old) || says(*schema))) review = review_between(root, tree.root, root);
       }
       r.has_base = true;
       r.base = base;
@@ -219,9 +168,11 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     }
     const auto errors = errors_of(r.issues);
     if (format == "markdown") {
-      std::cout << project::check_markdown(r);
+      auto md = project::check_markdown(r);
+      if (const auto first = build::to_markdown(review); !first.empty()) md.insert(md.find('\n') + 1, first + "\n");  // after the marker
+      std::cout << md;
     } else {
-      std::cout << project::check_delta_text(r)
+      std::cout << (review.formulas ? build::to_text(review) : std::string()) << project::check_delta_text(r)
                 << fmt::format("check: {} blocks, {} errors, {} warnings\n", r.blocks, errors, r.issues.size() - errors);
     }
     bool failed = fail_on == "any" ? errors > 0 : fail_on == "new" && (r.has_base ? errors_of(r.delta.added) > 0 : errors > 0);

@@ -14,6 +14,7 @@
 #include "kk/agents/engine.hpp"
 #include "kk/agents/finding_options.hpp"
 #include "kk/agents/marking_options.hpp"
+#include "kk/agents/proving_options.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
@@ -113,7 +114,7 @@ void questions(CLI::App& spec, App& app) {
 void writing(CLI::App& spec, App& app) {
   static std::string block, part, file, out;
   static std::vector<std::string> ids;
-  static bool all = false, human = false, keep = false;
+  static bool all = false, human = false, keep = false, tested = false;
 
   auto* divide = spec.add_subcommand("divide", "divide blocks into parts of 60 to 400 lines and write them on the cards; no model is asked");
   divide->add_option("block", block, "a leaf");
@@ -149,10 +150,17 @@ void writing(CLI::App& spec, App& app) {
   });
 
   auto* holds = spec.add_subcommand("holds", "the guarantees of a part hold for the code as it is now");
-  holds->add_option("part", part, "block:part")->required();
+  holds->add_option("part", part, "block:part");
   holds->add_option("ids", ids, "G1 G2 (none: the whole formula)");
   holds->add_flag("--human", human, "a human looked at them and confirms them");
+  holds->add_flag("--tested", tested, "every guarantee behind its code that is trusted by its tests, when karkas spec tests saw them pass on this code");
   holds->callback([&app] {
+    if (tested) {
+      if (!part.empty()) die("--tested looks at all guarantees, it takes no part");
+      confirm_tested(app);
+      return;
+    }
+    if (part.empty()) die("which part? block:part, or --tested");
     const auto r = writer(app)->still_holds(part, ids, human ? edit::Says::Human : edit::Says::Code);
     if (!r) die(r.error().message);
     if (!r->problems.empty()) die(edit::to_text(*r));
@@ -210,6 +218,24 @@ void by_models(CLI::App& spec, App& app) {
     f.mark = !no_mark;
     out(engine(app)->find(f));
   });
+
+  static agents::ProvingOptions p;
+  static bool only_say = false;
+  auto* link = spec.add_subcommand("link", "a model says which guarantees each test checks and by which lines, the program looks at these lines (role linker); after karkas spec tests");
+  link->add_option("what", p.what, "only the tests of this block or group");
+  link->add_option("--tests", p.tests, "at most so many");
+  link->add_flag("--again", p.again, "also tests that were asked about before with the same guarantees");
+  link->add_option("--budget", p.budget_usd, "USD; it stops between two tests and says what is left (default: [spec] budget_usd)");
+  link->add_flag("--dry-run", only_say, "only say which tests, how many tokens and the price; no model is asked");
+  link->callback([&app] {
+    const auto e = engine(app);
+    out(only_say ? e->link_estimate(p) : e->link(p));
+  });
+
+  static std::string block;
+  auto* prove = spec.add_subcommand("prove", "a tester who does not see the code writes tests for the guarantees of a block that have none (role tester); one that fails becomes a bug for you");
+  prove->add_option("block", block, "a block with a formula")->required();
+  prove->callback([&app] { out(engine(app)->prove(block)); });
 }
 
 AutoRegister reg([](CLI::App& cli, App& app) {
@@ -225,6 +251,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   by_models(*spec, app);
   add_measures(*spec, app);
   add_evidence(*spec, app);
+  add_review(*spec, app);
 });
 
 }  // namespace

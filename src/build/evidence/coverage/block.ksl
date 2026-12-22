@@ -10,9 +10,16 @@ fn      load_tests(file) -> Result<TestMap>
 fn      save_tests(file, map) -> Result<void>
 fn      to_text(map, now, home_lines) -> string
 fn      tests_file(root) -> std::filesystem::path
+fn      code_of(test, root) -> vector<TestCode>
+fn      proofs_by_name(map, now) -> vector<NamedProof>
+fn      vouched_for(map, now, root) -> vector<string>
+fn      is_current(test, now, root) -> bool
 call    build.evidence.rig:build
 call    build.evidence.rig:tests
 call    build.evidence.rig:run
+call    build.evidence.rig:files_of
+call    guarantees.change:evidence_of
+call    guarantees.change:behind
 use     analysis.units
 use     base.os
 use     base.text

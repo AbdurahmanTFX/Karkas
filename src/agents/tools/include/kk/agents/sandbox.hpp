@@ -75,6 +75,9 @@ class Sandbox {
   // An imported project's tester writes its behaviour test into the project's own test folder
   // ([test] dir, ADR 0029): files under `dir` (absolute) become readable and writable.
   void allow_write_dir(const std::filesystem::path& dir);
+  // Of the files of the block only its tests and those that do nothing but declare can be read: for a test that is written from
+  // what the block guarantees (docs/adr/0095).
+  void hide_code();
 
  private:
   Sandbox() = default;
@@ -96,7 +99,7 @@ class Sandbox {
   std::vector<std::filesystem::path> write_roots_;
   std::vector<std::filesystem::path> deny_read_;  // impl/ for the tester
   std::vector<std::filesystem::path> deny_write_;  // the card and the tester's folders, where the whole folder is writable
-  std::string api_dir_;
+  std::string api_dir_, tests_dir_, mocks_dir_;
   ApiAccess api_access_ = ApiAccess::None;
   std::vector<std::string> users_;
   std::vector<std::string> sources_;
@@ -106,6 +109,7 @@ class Sandbox {
   // may read; the owner of every file a card lists; folders no agent reads (.karkas, build, blocks).
   bool imported_ = false;
   bool entry_ = false;
+  bool hidden_ = false;  // hide_code()
   std::vector<std::string> own_files_;
   std::set<std::filesystem::path> own_listed_;
   std::set<std::filesystem::path> read_listed_;

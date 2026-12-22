@@ -1,0 +1,16 @@
+@block build.evidence.review
+purpose a change of the project for its reviewer, the guarantees first
+kind    leaf
+thread  any
+fn      review_of(before, after, map, root) -> Review
+fn      to_text(review) -> string
+fn      to_markdown(review) -> string
+call    build.evidence.coverage:is_current
+call    guarantees.change:behind
+call    guarantees.change:delta_of
+call    guarantees.slice:words_of
+use     analysis.units
+use     base.text
+use     guarantees.assembly
+use     project.model
+inv     what is told of a guarantee is what stands behind it now, never that it was confirmed once for other code

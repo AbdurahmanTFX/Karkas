@@ -7,7 +7,6 @@
 #include <functional>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "kk/analysis/units.hpp"
@@ -25,11 +24,18 @@ struct Covered {
   std::string hash;  // of its code then
   bool operator==(const Covered&) const = default;
 };
+// A file a test is made of; it belongs to no block.
+struct TestFile {
+  std::string path, hash;
+  std::vector<int> lines = {};  // that ran, sorted; none: a script, all of it
+  bool operator==(const TestFile&) const = default;
+};
 struct TestFacts {
   std::string name;
   bool passed = true;
-  std::vector<Covered> units;                               // by block, then by name
-  std::vector<std::pair<std::string, std::string>> files;   // files of the tests it ran → the hash of each
+  std::vector<Covered> units;    // by block, then by name
+  std::vector<TestFile> files;
+  std::string asked = {};        // what a model saw when it said which guarantees this test checks, a hash; "": none was asked
 };
 struct TestMap {
   std::vector<TestFacts> tests;
@@ -50,8 +56,28 @@ Result<TestMap> measure_tests(IRig& rig, const analysis::UnitGraph& graph, const
 // shared) counts only where nothing else is run. "" = the project as a whole, or nothing at all.
 std::string home_of(const project::Schema& schema, const TestFacts& test, int lines);
 
+// It ran the code there is now, and its own files are the ones there are now.
+bool is_current(const TestFacts& test, const analysis::UnitGraph& now, const std::filesystem::path& root);
 // The tests that ran code which is another one now, and those that failed.
 std::vector<std::string> outdated(const TestMap& map, const analysis::UnitGraph& now, const std::filesystem::path& root);
+
+// The code of a test: the functions and cases it runs in its files, as they are now.
+struct TestCode {
+  std::string path;
+  int from = 0, to = 0;
+  std::string text;  // "12 TEST_CASE(...) {\n13 ..."
+};
+std::vector<TestCode> code_of(const TestFacts& test, const std::filesystem::path& root);
+
+// "put.G1 what is put comes out": a test whose name begins with a guarantee, or has it as a word, is its proof when it passes
+// and runs the functions that are its evidence.
+struct NamedProof {
+  std::string ref, test;  // "lib.ring:put.G1"
+};
+std::vector<NamedProof> proofs_by_name(const TestMap& map, const guarantees::Assembly& now);
+// Guarantees that are behind their code and whose tests noticed enough small wrong changes of it, when each of these tests passes
+// on the code as it is now and runs their evidence. That nothing new came with the change they do not say.
+std::vector<std::string> vouched_for(const TestMap& map, const guarantees::Assembly& now, const std::filesystem::path& root);
 
 struct Suspect {
   std::string part;                // "lib.ring:take"

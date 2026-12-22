@@ -13,6 +13,7 @@
 #include "kk/agents/finding.hpp"
 #include "kk/agents/leaf_outcome.hpp"
 #include "kk/agents/marking.hpp"
+#include "kk/agents/proving.hpp"
 #include "kk/agents/tester.hpp"
 #include "kk/agents/ticket.hpp"
 #include "kk/agents/types.hpp"
@@ -55,6 +56,14 @@ Result<std::string> Engine::find(const FindingOptions& o) {
   if (!f) return std::unexpected(f.error());
   return f->text + (f->cost > 0 ? fmt::format("cost ${:.4f}\n", f->cost) : "");
 }
+
+Result<std::string> Engine::link(const ProvingOptions& o) {
+  auto l = agents::link_tests(*desk_, o);
+  if (!l) return std::unexpected(l.error());
+  return std::move(l->text);
+}
+Result<std::string> Engine::link_estimate(const ProvingOptions& o) { return agents::link_estimate(*desk_, o); }
+Result<std::string> Engine::prove(const std::string& block) { return agents::prove(*desk_, block); }
 
 Result<std::string> Engine::task(const std::string& description, const std::string& scope, const std::string& agent) {
   return agents::task(*desk_, description, scope, agent);

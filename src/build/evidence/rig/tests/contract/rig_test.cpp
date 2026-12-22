@@ -170,6 +170,30 @@ TEST_CASE("rig: reports of gcov and lcov") {
   CHECK(lcov.at("lib/a.py") == std::vector<int>{2, 4});
 }
 
+TEST_CASE("rig: the scripts a test is made of") {
+  test::TempDir dir("rig");
+  small_project(dir.path());
+  test::write(dir / "tests/cli/help.sh", "test 1 = 1\n");
+  test::write(dir / "CMakeLists.txt", std::string(kCMake) + "add_test(NAME help COMMAND sh ${CMAKE_SOURCE_DIR}/tests/cli/help.sh --all)\n"
+                                                           "add_test(NAME near COMMAND sh cli/help.sh WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)\n");
+  auto rig = open(dir.path());
+  built(*rig);
+  REQUIRE(rig->tests());
+  CHECK(rig->files_of("help") == std::vector<std::string>{"tests/cli/help.sh"});
+  CHECK(rig->files_of("near") == std::vector<std::string>{"tests/cli/help.sh"});
+  CHECK(rig->files_of("push").empty());  // a program of the build
+  CHECK(rig->files_of("no such test").empty());
+  rig.reset();  // the copy is free for the next one
+
+  project::Config cfg;
+  cfg.evidence.list_command = "ls tests/cli/*.sh";
+  cfg.evidence.coverage_command = "sh {test} {out}";
+  auto named = open(dir.path(), cfg);
+  built(*named);
+  REQUIRE(named->tests());
+  CHECK(named->files_of("tests/cli/help.sh") == std::vector<std::string>{"tests/cli/help.sh"});
+}
+
 TEST_CASE("rig: why a test failed, in a few lines") {
   const fs::path tree = "/tmp/copy/tree";
   build::TestRan r;

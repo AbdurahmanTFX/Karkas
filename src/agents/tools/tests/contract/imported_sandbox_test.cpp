@@ -13,6 +13,7 @@
 #include "kk/base/error.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/testing.hpp"
+#include "kk/project/schema.hpp"
 #include "kk/project/validate.hpp"
 #include "kk/test/legacy.hpp"
 #include "kk/test/support.hpp"
@@ -53,6 +54,37 @@ TEST_CASE("imported sandbox: a worker reads its files, the headers of linked blo
   CHECK_FALSE(sb.resolve_read(".env"));
   CHECK_FALSE(sb.resolve_read("../legacy/src/game/player.cpp"));
   CHECK_FALSE(sb.resolve_read("/etc/passwd"));
+}
+
+TEST_CASE("sandbox: who tests a guarantee does not see the code of the block, only what it shows (ADR 0095)") {
+  Legacy p;
+  agents::Sandbox open(p.schema(), "game.player", agents::Role::Tester);
+  CHECK(open.resolve_read("src/game/player.cpp"));  // the tester of a feature reads what was changed
+  auto sb = open;
+  sb.hide_code();
+  CHECK(sb.own_files() == std::vector<std::string>{"src/game/hpp/player.hpp"});
+  CHECK(sb.resolve_read("src/game/hpp/player.hpp"));
+  const auto code = sb.resolve_read("src/game/player.cpp");
+  REQUIRE_FALSE(code);
+  CHECK(base::contains(code.error().message, "written from the guarantee"));
+  for (const auto& f : sb.search_files(p.path())) CHECK(f.filename() != "player.cpp");
+
+  // A block whose files lie in its folder has no api/: they are hidden, its tests are not.
+  test::TempDir d("flat");
+  test::write(d / "project.ksl", "@project notes\nlang python\n");
+  test::write(d / "blocks/store/block.ksl", "@block store\npurpose keeps notes\nkind    leaf\nthread  any\nfn      put(note) -> int\n");
+  test::write(d / "blocks/store/store.py", "def put(note):\n    return 1\n");
+  test::write(d / "blocks/store/deep/more.py", "x = 1\n");
+  test::write(d / "blocks/store/tests/contract/test_store.py", "def test_put():\n    assert True\n");
+  const auto schema = project::load_schema(d.path());
+  REQUIRE(schema);
+  agents::Sandbox flat(*schema, "store", agents::Role::Tester);
+  CHECK(flat.resolve_read("store.py"));
+  flat.hide_code();
+  CHECK_FALSE(flat.resolve_read("store.py"));
+  CHECK_FALSE(flat.resolve_read("deep/more.py"));
+  CHECK(flat.resolve_read("tests/contract/test_store.py"));
+  CHECK(flat.resolve_write("tests/contract/test_more.py"));
 }
 
 TEST_CASE("imported sandbox: only the files of the card are written, headers by the access of the run") {

@@ -15,6 +15,9 @@ fn      debug(symptom, facts, origin, scope, agent) -> Result<string>
 fn      mark(options) -> Result<string>
 fn      mark_estimate(options) -> Result<string>
 fn      find(options) -> Result<string>
+fn      link(options) -> Result<string>
+fn      link_estimate(options) -> Result<string>
+fn      prove(block) -> Result<string>
 call    build.testing:build_and_test
 call    agents.engine.design:adapt
 call    agents.engine.design:adapt_estimate
@@ -28,9 +31,12 @@ call    agents.engine.leaf:run_worker
 call    agents.engine.ticket:approve
 call    agents.engine.ticket:debug
 call    agents.engine.ticket:implement
-call    agents.engine.marking:mark
-call    agents.engine.marking:mark_estimate
-call    agents.engine.finding:find
+call    agents.engine.formulas.marking:mark
+call    agents.engine.formulas.marking:mark_estimate
+call    agents.engine.formulas.finding:find
+call    agents.engine.formulas.proving:link_tests
+call    agents.engine.formulas.proving:link_estimate
+call    agents.engine.formulas.proving:prove
 use     base.text
 use     project.config
 use     agents.types

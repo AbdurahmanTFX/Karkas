@@ -18,6 +18,9 @@ std::vector<std::string> tests_of_no_block(const project::Schema& s, const std::
 // command, which gets the ticket's test files in KK_TEST_FILES. `what`: the ticket and what was done.
 LeafOutcome run_behavior_tester(Desk& desk, const std::string& block, const std::string& tid, const std::string& what);
 
+// Tests of what a block guarantees, `what` says of which guarantees (docs/adr/0095): by a tester who does not see its code.
+LeafOutcome run_guarantee_tester(Desk& desk, const std::string& block, const std::string& what);
+
 LeafOutcome run_tester(Desk& desk, const std::string& block, const std::string& tid, bool integration = false,
                        const std::string& fix_task = "");
 

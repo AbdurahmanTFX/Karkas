@@ -21,9 +21,14 @@
 #include "kk/agents/sandbox.hpp"
 #include "kk/agents/step_text.hpp"
 #include "kk/agents/types.hpp"
+#include "kk/analysis/views.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/edit/gen.hpp"
+#include "kk/guarantees/assembly.hpp"
+#include "kk/guarantees/book.hpp"
+#include "kk/guarantees/slice.hpp"
+#include "kk/project/lang.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/tickets.hpp"
 
@@ -37,6 +42,97 @@ namespace {
 // tests check it (ADR 0016, 0027).
 constexpr const char* kImportedNoTester =
     "block is imported code (files): it has no Karkas contract tests, the project's own build and tests check it (docs/adr/0027)";
+
+// What a block shows to somebody who may not read its code: its card, its formula, the heads of its functions, its headers.
+std::string seen_from_outside(Desk& desk, const project::Schema& s, const std::string& block) {
+  auto v = analysis::Views(*desk.idx).view(block, 1);
+  std::string out = v ? *v : v.error().message + "\n";
+  if (const auto book = guarantees::Book::open(*desk.idx, desk.analyzer)) {
+    const auto& a = (*book)->assembly();
+    const auto [first, last] = a.of(block);
+    for (auto p = first; p < last; ++p) out += "--- part " + a.parts[p].name + "\n" + guarantees::slice_of(a, p, {.code = false, .far = false}).text;
+  }
+  const auto* b = s.find(block);
+  for (const auto& f : b != nullptr ? b->file_list() : std::vector<std::string>{}) {
+    if (project::is_interface_file(f)) out += "=== " + f + "\n" + shorten(base::read_file(s.root / f).value_or(""), 16000) + "\n";
+  }
+  std::error_code ec;
+  const auto tests = s.block_dir(block) / s.project.dirs.tests;
+  for (auto it = fs::recursive_directory_iterator(tests, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+    if (ec) break;
+    if (it->is_regular_file(ec)) out += "--- a test there is: " + base::rel_str(s.block_dir(block), it->path()) + "\n";
+  }
+  return out;
+}
+
+// The behaviour test of a feature; `blind`: tests of guarantees, by who does not see the code.
+LeafOutcome test_imported(Desk& desk, const std::string& block, const std::string& tid, const std::string& what, bool blind) {
+  LeafOutcome out;
+  auto s = desk.schema();
+  if (!s) {
+    out.status = "failed";
+    out.cause = s.error().message;
+    return out;
+  }
+  std::error_code ec;
+  const fs::path dir = desk.root / desk.cfg.test_dir;
+  fs::create_directories(dir, ec);
+  std::string ctx = blind ? seen_from_outside(desk, *s, block) : context_for(desk, Role::Tester, block);
+  ctx += fmt::format("--- the project's test folder: {} (write your test there, as a new file)\n", desk.cfg.test_dir);
+  std::vector<fs::path> existing;
+  for (const auto& e : fs::directory_iterator(dir, ec)) {
+    if (e.is_regular_file(ec)) existing.push_back(e.path());
+  }
+  std::sort(existing.begin(), existing.end());
+  for (const auto& f : existing) ctx += "  " + base::rel_str(desk.root, f) + "\n";
+  if (!existing.empty()) {
+    // The shortest existing test shows the format best.
+    auto shortest = *std::min_element(existing.begin(), existing.end(), [](const fs::path& a, const fs::path& b) {
+      std::error_code e1;
+      return fs::file_size(a, e1) < fs::file_size(b, e1);
+    });
+    ctx += "--- an existing test: " + base::rel_str(desk.root, shortest) + "\n" + shorten(base::read_file(shortest).value_or(""), 6000) + "\n";
+  }
+  if (!desk.cfg.test_guide.empty()) {
+    ctx += "--- how a test of this project is written (" + desk.cfg.test_guide + ")\n" +
+           shorten(base::read_file(desk.root / desk.cfg.test_guide).value_or("(the guide file is missing)"), 12000) + "\n";
+  }
+  AgentSpec spec;
+  spec.role = Role::Tester;
+  spec.role_name = "tester";
+  spec.block = block;
+  spec.ticket = tid;
+  spec.tier = desk.tier_for("tester", "cheap", block);
+  spec.system_text = desk.prompt(blind ? "tester_guarantees" : "tester_imported", {{"block", block}});
+  spec.context_text = ctx;
+  spec.task_text = "--- task\n" + what + "\n--- last build/test\n" + desk.last_tests(block);
+  spec.max_steps = std::max(desk.cfg.max_steps_tester, desk.cfg.max_steps_worker);  // it reads the code it tests
+  spec.max_tokens = desk.cfg.max_tokens_per_run;
+  spec.timeout = std::chrono::seconds(desk.cfg.run_timeout_s);
+  Sandbox sb(*s, block, Role::Tester);
+  sb.allow_write_dir(dir);
+  if (blind) sb.hide_code();
+  LeafToolHost host(std::move(sb), Role::Tester, *desk.tests, {block});
+  auto res = desk.run(spec, host);
+  out.tokens = res.tokens;
+  out.cost = res.cost;
+  out.tier = spec.tier;
+  out.attempts = 1;
+  if (res.terminal_tool == "report") {
+    auto rep = json::parse(res.terminal_input, nullptr, false);
+    out.status = rep.is_object() ? rep.value("status", "done") : "done";
+    if (rep.is_object()) {
+      out.cause = sget(rep, "cause");
+      out.fix = sget(rep, "fix");
+      out.files = sget(rep, "files");
+    }
+  } else {
+    out.status = res.outcome == "cancelled" ? "cancelled" : "failed";
+    out.cause = res.outcome;
+  }
+  out.test_text = host.last_test_text();
+  return out;
+}
 
 }  // namespace
 
@@ -118,74 +214,12 @@ std::vector<std::string> tests_of_no_block(const project::Schema& s, const std::
 }
 
 LeafOutcome run_behavior_tester(Desk& desk, const std::string& block, const std::string& tid, const std::string& what) {
-  LeafOutcome out;
-  auto s = desk.schema();
-  if (!s) {
-    out.status = "failed";
-    out.cause = s.error().message;
-    return out;
-  }
-  std::error_code ec;
-  const fs::path dir = desk.root / desk.cfg.test_dir;
-  fs::create_directories(dir, ec);
-  std::string ctx = context_for(desk, Role::Tester, block);
-  ctx += fmt::format("--- the project's test folder: {} (write your test there, as a new file)\n", desk.cfg.test_dir);
-  std::vector<fs::path> existing;
-  for (const auto& e : fs::directory_iterator(dir, ec)) {
-    if (e.is_regular_file(ec)) existing.push_back(e.path());
-  }
-  std::sort(existing.begin(), existing.end());
-  for (const auto& f : existing) ctx += "  " + base::rel_str(desk.root, f) + "\n";
-  if (!existing.empty()) {
-    // The shortest existing test shows the format best.
-    auto shortest = *std::min_element(existing.begin(), existing.end(), [](const fs::path& a, const fs::path& b) {
-      std::error_code e1;
-      return fs::file_size(a, e1) < fs::file_size(b, e1);
-    });
-    ctx += "--- an existing test: " + base::rel_str(desk.root, shortest) + "\n" + shorten(base::read_file(shortest).value_or(""), 6000) + "\n";
-  }
-  if (!desk.cfg.test_guide.empty()) {
-    ctx += "--- how a test of this project is written (" + desk.cfg.test_guide + ")\n" +
-           shorten(base::read_file(desk.root / desk.cfg.test_guide).value_or("(the guide file is missing)"), 12000) + "\n";
-  }
-  AgentSpec spec;
-  spec.role = Role::Tester;
-  spec.role_name = "tester";
-  spec.block = block;
-  spec.ticket = tid;
-  spec.tier = desk.tier_for("tester", "cheap", block);
-  spec.system_text = desk.prompt("tester_imported", {{"block", block}});
-  spec.context_text = ctx;
-  spec.task_text = "--- task\n" + what + "\n--- last build/test\n" + desk.last_tests(block);
-  spec.max_steps = std::max(desk.cfg.max_steps_tester, desk.cfg.max_steps_worker);  // it reads the code it tests
-  spec.max_tokens = desk.cfg.max_tokens_per_run;
-  spec.timeout = std::chrono::seconds(desk.cfg.run_timeout_s);
-  Sandbox sb(*s, block, Role::Tester);
-  sb.allow_write_dir(dir);
-  LeafToolHost host(std::move(sb), Role::Tester, *desk.tests, {block});
-  auto res = desk.run(spec, host);
-  out.tokens = res.tokens;
-  out.cost = res.cost;
-  out.tier = spec.tier;
-  out.attempts = 1;
-  if (res.terminal_tool == "report") {
-    auto rep = json::parse(res.terminal_input, nullptr, false);
-    out.status = rep.is_object() ? rep.value("status", "done") : "done";
-    if (rep.is_object()) {
-      out.cause = sget(rep, "cause");
-      out.fix = sget(rep, "fix");
-      out.files = sget(rep, "files");
-    }
-  } else {
-    out.status = res.outcome == "cancelled" ? "cancelled" : "failed";
-    out.cause = res.outcome;
-  }
-  out.test_text = host.last_test_text();
-  return out;
+  return test_imported(desk, block, tid, what, false);
 }
 
-LeafOutcome run_tester(Desk& desk, const std::string& block, const std::string& tid, bool integration,
-                       const std::string& fix_task) {
+namespace {
+
+LeafOutcome test_native(Desk& desk, const std::string& block, const std::string& tid, bool integration, const std::string& fix_task, bool blind) {
   LeafOutcome out;
   auto s = desk.schema();
   if (!s) {
@@ -216,7 +250,9 @@ LeafOutcome run_tester(Desk& desk, const std::string& block, const std::string& 
   spec.ticket = tid;
   spec.tier = tier;
   spec.system_text = desk.prompt(integration ? "integration_tester" : "tester", {{"block", block}});
-  spec.context_text = context_for(desk, Role::Tester, block);
+  // Where a block has no api/ its files are its contract: a test of a guarantee is written without them.
+  const bool hidden = blind && project::flat_blocks(s->project);
+  spec.context_text = hidden ? seen_from_outside(desk, *s, block) : context_for(desk, Role::Tester, block);
   spec.task_text = integration ? fmt::format("Write the integration tests of group {} now.", block)
                                : "Write the contract tests of this leaf now: one TEST_CASE per inv of the card.";
   if (!fix_task.empty()) {
@@ -238,7 +274,9 @@ LeafOutcome run_tester(Desk& desk, const std::string& block, const std::string& 
     spec.tier = tier;
     spec.attempt = attempt;
     spec.task_text = history.empty() ? base_task : base_task + "\n--- previous attempts (do not repeat them)\n" + history;
-    LeafToolHost host(Sandbox(*s, block, Role::Tester), Role::Tester, *desk.tests, {block});
+    Sandbox sb(*s, block, Role::Tester);
+    if (hidden) sb.hide_code();
+    LeafToolHost host(std::move(sb), Role::Tester, *desk.tests, {block});
     auto res = desk.run(spec, host);
     out.tokens += res.tokens;
     out.cost += res.cost;
@@ -269,6 +307,18 @@ LeafOutcome run_tester(Desk& desk, const std::string& block, const std::string& 
     tier = nt;
   }
   return out;
+}
+
+}  // namespace
+
+LeafOutcome run_tester(Desk& desk, const std::string& block, const std::string& tid, bool integration, const std::string& fix_task) {
+  return test_native(desk, block, tid, integration, fix_task, false);
+}
+
+LeafOutcome run_guarantee_tester(Desk& desk, const std::string& block, const std::string& what) {
+  const auto s = desk.schema();
+  const auto* b = s ? s->find(block) : nullptr;
+  return b != nullptr && b->external() ? test_imported(desk, block, "", what, true) : test_native(desk, block, "", false, what, true);
 }
 
 }  // namespace kk::agents

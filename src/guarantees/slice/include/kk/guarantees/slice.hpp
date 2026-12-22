@@ -7,6 +7,7 @@
 
 #include "kk/analysis/units.hpp"
 #include "kk/guarantees/assembly.hpp"
+#include "kk/project/claim.hpp"
 #include "kk/project/words.hpp"
 
 namespace kk::guarantees {
@@ -29,6 +30,9 @@ Slice slice_of(const Assembly& a, std::size_t part, const SliceOptions& o = {});
 std::string words_near(const Assembly& a, std::size_t part);
 // "  decodes(in) "reads the element X ..."", a predicate a line.
 std::string predicates_text(const project::Words& words);
+// "@full: no room is left", a line for each type and condition these claims use that says what it means; with `predicates` for
+// each predicate too. For somebody who reads only a few of them.
+std::string words_of(const project::Words& words, const std::vector<const project::Claim*>& claims, bool predicates = false);
 
 // The code of some units with the comments above them, each piece under "path:from-to"; pieces that touch are one.
 std::string code_of(const Assembly& a, const std::vector<std::size_t>& units);

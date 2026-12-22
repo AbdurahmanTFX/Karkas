@@ -36,6 +36,11 @@ class IRig {
   virtual Result<BuildResult> build(const std::vector<std::string>& tests = {}) = 0;
   // The tests that were built, in the order of the project.
   virtual Result<std::vector<std::string>> tests() = 0;
+  // The files of the project its command or its name says, a script; none for a program of the build.
+  [[nodiscard]] virtual std::vector<std::string> files_of(const std::string& test) {
+    (void)test;
+    return {};
+  }
   // `limit`: it is stopped then; 0 = as the options of the rig say.
   virtual Result<TestRan> run(const std::string& test, bool lines = false, std::chrono::seconds limit = {}) = 0;
 };

@@ -47,7 +47,7 @@ constexpr const char* kHow =
     "pytest: \"pytest --collect-only -q | grep ::\", \"coverage run --data-file {out}.db -m pytest -q {test}; r=$?; coverage lcov --data-file {out}.db -o {out}; exit $r\"";
 
 // The files of a project without what is made from them.
-std::set<std::string> files_of(const fs::path& root, const std::string& build_dir) {
+std::set<std::string> project_files(const fs::path& root, const std::string& build_dir) {
   std::set<std::string> out;
   std::error_code ec;
   auto left_out = [&](const std::string& rel) { return rel.starts_with(".karkas/") || rel.starts_with(".git/") || (!build_dir.empty() && rel.starts_with(build_dir + "/")); };
@@ -131,6 +131,7 @@ struct One {
   std::vector<std::string> argv;  // empty: by ctest
   fs::path dir;
   std::string target;             // of the build; "" = everything
+  std::vector<std::string> files = {};  // of the project that its command names
 };
 
 class Rig final : public IRig {
@@ -147,7 +148,7 @@ class Rig final : public IRig {
 
   Result<void> sync() override {
     std::error_code ec;
-    const auto now = files_of(root_, cfg_.build_dir);
+    const auto now = project_files(root_, cfg_.build_dir);
     const auto listed = home_ / "files.txt";
     if (const auto before = base::read_file(listed)) {
       for (const auto& f : base::split(*before, '\n')) {
@@ -194,6 +195,12 @@ class Rig final : public IRig {
     std::vector<std::string> out;
     for (const auto& t : listed_) out.push_back(t.name);
     return out;
+  }
+
+  [[nodiscard]] std::vector<std::string> files_of(const std::string& test) override {
+    if (!list()) return {};
+    const auto t = std::ranges::find(listed_, test, &One::name);
+    return t == listed_.end() ? std::vector<std::string>{} : t->files;
   }
 
   Result<TestRan> run(const std::string& test, bool lines, std::chrono::seconds limit) override {
@@ -303,7 +310,9 @@ class Rig final : public IRig {
       if (!r) return std::unexpected(r.error());
       if (!r->ok()) return fail("evidence", "[evidence] list_command failed: " + base::truncate_utf8(base::trim(r->output), 300));
       for (const auto& name : base::split(r->output, '\n')) {
-        if (std::ranges::find(listed_, name, &One::name) == listed_.end()) listed_.push_back({name, {}, {}, {}});
+        if (std::ranges::find(listed_, name, &One::name) != listed_.end()) continue;
+        listed_.push_back({name, {}, {}, {}});
+        note_file(listed_.back().files, name, tree());
       }
       return {};
     }
@@ -318,6 +327,15 @@ class Rig final : public IRig {
     if (!j.is_object() || !j.contains("tests")) return fail("evidence", "ctest does not list the tests: " + base::truncate_utf8(base::trim(r->output), 300) + ". Or " + kHow);
     for (const auto& t : j["tests"]) add(t);
     return {};
+  }
+
+  // A word of a command that is a file of the project.
+  void note_file(std::vector<std::string>& files, const std::string& word, const fs::path& dir) const {
+    const auto path = (dir / word).lexically_normal();
+    const auto rel = path.lexically_relative(tree().lexically_normal()).generic_string();
+    std::error_code ec;
+    if (word.empty() || rel.empty() || rel.starts_with("..") || !fs::is_regular_file(path, ec) || std::ranges::find(files, rel) != files.end()) return;
+    files.push_back(rel);
   }
 
   void add(const json& t) {
@@ -335,6 +353,7 @@ class Rig final : public IRig {
     const auto target = rel.empty() || rel.starts_with("..") ? std::string() : rel;
     if (!generated_) {
       listed_.push_back({name, {}, {}, target});
+      for (const auto& a : argv) note_file(listed_.back().files, a, dir);
       return;
     }
     base::RunOptions o;

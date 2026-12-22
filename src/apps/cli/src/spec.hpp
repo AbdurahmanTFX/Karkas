@@ -7,6 +7,7 @@
 #include "app.hpp"
 #include "kk/analysis/index.hpp"
 #include "kk/base/error.hpp"
+#include "kk/build/review.hpp"
 #include "kk/edit/marks.hpp"
 #include "kk/guarantees/book.hpp"
 
@@ -25,5 +26,11 @@ std::string text_of(const std::string& file);
 void add_measures(CLI::App& spec, App& app);
 // karkas spec tests, suspects, mutants, shrink (cmd_evidence.cpp).
 void add_evidence(CLI::App& spec, App& app);
+// karkas spec review (cmd_review.cpp).
+void add_review(CLI::App& spec, App& app);
+// Two states of the project of `root` compared by what they guarantee; `before` and `after` are folders with their files.
+build::Review review_between(const fs::path& root, const fs::path& before, const fs::path& after);
+// The guarantees behind their code whose tests vouch for them hold (karkas spec holds --tested).
+void confirm_tested(App& app);
 
 }  // namespace kk::cli

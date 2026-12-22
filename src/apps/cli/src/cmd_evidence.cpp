@@ -16,6 +16,7 @@
 
 #include "app.hpp"
 #include "kk/base/error.hpp"
+#include "kk/base/text.hpp"
 #include "kk/build/coverage.hpp"
 #include "kk/build/mutants.hpp"
 #include "kk/build/rig.hpp"
@@ -23,6 +24,7 @@
 #include "kk/edit/marks.hpp"
 #include "kk/guarantees/assembly.hpp"
 #include "kk/guarantees/book.hpp"
+#include "kk/project/claim.hpp"
 #include "kk/project/config.hpp"
 #include "spec.hpp"
 
@@ -78,7 +80,19 @@ void tests_of(CLI::App& spec, App& app) {
     };
     const auto map = or_die(build::measure_tests(*rig, *a.graph, o));
     if (auto s = build::save_tests(file, map); !s) die(s.error().message);
-    std::cout << build::to_text(map, a, cfg.evidence.home_lines);
+    const auto marks = or_die(open_marks(*idx));
+    std::string linked;
+    for (const auto& p : build::proofs_by_name(map, marks->assembly())) {
+      const auto r = *project::parse_claim_ref(p.ref);
+      const auto& there = marks->schema().find(r.block)->proofs;
+      if (std::ranges::any_of(there, [&](const project::Proof& x) { return x.part == r.part && x.id == r.id && x.test == p.test; })) continue;
+      if (auto w = marks->add_proof(p.ref, p.test); !w) die(w.error().str());
+      linked += fmt::format("  {}  <- \"{}\"\n", p.ref, p.test);
+    }
+    std::cout << build::to_text(map, marks->assembly(), cfg.evidence.home_lines);
+    if (!linked.empty()) std::cout << "linked by the names of the tests:\n" << linked;
+    if (const auto v = build::vouched_for(map, marks->assembly(), root); !v.empty())
+      std::cout << "their code changed and their tests still pass: " << base::join(v, ", ") << " (karkas spec holds --tested confirms them)\n";
     if (const auto left = or_die(rig->tests()).size() - map.tests.size(); left > 0) std::cout << left << " tests are left: the same command goes on\n";
   });
 }
@@ -155,6 +169,23 @@ void shrink_of(CLI::App& spec, App& app) {
 }
 
 }  // namespace
+
+void confirm_tested(App& app) {
+  const auto root = app.root();
+  const auto map = or_die(build::load_tests(build::tests_file(root)));
+  if (map.tests.empty()) die("no test was measured yet: karkas spec tests");
+  const auto idx = open_index(root);
+  const auto marks = or_die(open_marks(*idx));
+  const auto refs = build::vouched_for(map, marks->assembly(), root);
+  for (const auto& ref : refs) {
+    const auto r = *project::parse_claim_ref(ref);
+    const auto done = or_die(marks->still_holds(r.block + ":" + r.part, {fmt::format("G{}", r.id)}, edit::Says::Test));
+    if (!done.problems.empty()) die(base::join(done.problems, "\n"));
+    std::cout << ref << " holds, by its tests\n";
+  }
+  std::cout << (refs.empty() ? "no guarantee that is behind its code is vouched for by its tests\n"
+                             : "something new in this code has no guarantee yet: karkas spec mark <part> --again asks a model about it. karkas spec mutants measures the tests on the new code\n");
+}
 
 void add_evidence(CLI::App& spec, App& app) {
   tests_of(spec, app);

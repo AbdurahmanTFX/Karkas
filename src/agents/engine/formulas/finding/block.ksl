@@ -1,4 +1,4 @@
-@block agents.engine.finding
+@block agents.engine.formulas.finding
 purpose from the words of a request to the parts whose guarantees answer it
 kind    leaf
 thread  any
@@ -6,8 +6,7 @@ fn      find(desk, options) -> Result<Found>
 fn      finds_first(desk) -> bool
 call    agents.engine.desk:prompt
 call    agents.engine.desk:reindex
-call    agents.engine.desk:tier_for
-call    agents.engine.marking:mark
+call    agents.engine.formulas.marking:mark
 call    agents.tools:taken
 call    guarantees.book:open
 call    guarantees.fog:guess
@@ -23,6 +22,7 @@ call    guarantees.slice:predicates_text
 call    build.evidence.coverage:load_tests
 call    build.evidence.coverage:tests_file
 call    build.evidence.coverage:suspects
+call    agents.engine.formulas.asking:ask
 use     agents.types
 use     analysis.units
 use     base.text

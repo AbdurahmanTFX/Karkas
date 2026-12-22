@@ -11,6 +11,7 @@
 #include "kk/agents/leaf_outcome.hpp"
 #include "kk/agents/finding_options.hpp"
 #include "kk/agents/marking_options.hpp"
+#include "kk/agents/proving_options.hpp"
 #include "kk/agents/types.hpp"
 #include "kk/base/error.hpp"
 #include "kk/build/testing.hpp"
@@ -54,6 +55,11 @@ class Engine {
   Result<std::string> mark_estimate(const MarkingOptions& o);
   // karkas spec find (docs/adr/0095): a request in anybody's words, the parts whose guarantees answer it.
   Result<std::string> find(const FindingOptions& o);
+  // karkas spec link (docs/adr/0095): which guarantees the tests check, from a model, checked by the program; and what it would
+  // take. karkas spec prove: tests for the guarantees of a block that have none.
+  Result<std::string> link(const ProvingOptions& o);
+  Result<std::string> link_estimate(const ProvingOptions& o);
+  Result<std::string> prove(const std::string& block);
 
   // --- 13.2 / 13.3 tickets -------------------------------------------------------------------
   // scope: the block the human limited the request to, or several separated by commas (docs/adr/0034, 0072):

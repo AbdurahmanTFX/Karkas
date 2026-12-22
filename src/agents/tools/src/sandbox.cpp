@@ -43,6 +43,8 @@ Sandbox::Sandbox(const project::Schema& schema, std::string block, Role role)
     : block_(std::move(block)), role_(role), project_(base::normalize(schema.root)) {
   const auto& dirs = schema.project.dirs;
   api_dir_ = dirs.api;
+  tests_dir_ = dirs.tests;
+  mocks_dir_ = dirs.mocks;
   const auto* b = schema.find(block_);
   bool group = b != nullptr && b->kind == project::BlockKind::Group;
   for (const auto& x : schema.blocks) known_.push_back(x.id);
@@ -234,6 +236,20 @@ bool Sandbox::internal(const fs::path& abs) const {
 
 void Sandbox::allow_write_dir(const fs::path& dir) { extra_write_.push_back(base::normalize(dir)); }
 
+void Sandbox::hide_code() {
+  hidden_ = true;
+  std::erase_if(own_files_, [](const std::string& f) { return !declares_only(f); });
+  std::erase_if(own_listed_, [](const fs::path& f) { return !declares_only(f); });
+  if (imported_ || !flat_) return;
+  std::error_code ec;
+  for (auto it = fs::recursive_directory_iterator(own_, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+    if (ec) break;
+    const auto rel = it->path().lexically_relative(own_);
+    if (it->is_directory(ec) && it.depth() == 0 && (rel == tests_dir_ || rel == mocks_dir_)) it.disable_recursion_pending();
+    else if (it->is_regular_file(ec) && project::is_code_file(it->path()) && !declares_only(it->path())) deny_read_.push_back(base::normalize(it->path()));
+  }
+}
+
 Result<fs::path> Sandbox::resolve_imported(const std::string& p, bool write) const {
   for (const auto& part : fs::path(p)) {
     if (part == "..") return kk::fail("sandbox", fmt::format("'{}': '..' is not allowed", p));
@@ -275,6 +291,9 @@ Result<fs::path> Sandbox::resolve_imported(const std::string& p, bool write) con
     return kk::fail("sandbox", fmt::format("'{}' is not readable: Karkas's own files, the build folder, the cards of other blocks "
                                            "and hidden paths are outside the sandbox",
                                            p));
+  }
+  if (hidden_ && owner != listed_owner_.end() && owner->second == block_) {
+    return kk::fail("sandbox", fmt::format("'{}': a test of a guarantee is written from the guarantee, the code of {} is not readable", p, block_));
   }
   if (owner != listed_owner_.end()) {
     return kk::fail("sandbox", fmt::format("'{}' belongs to block {}, which is not linked to {}: of other blocks only the headers "
@@ -386,7 +405,7 @@ Result<fs::path> Sandbox::resolve(std::string_view path, bool write) const {
   } else {
     for (const auto& d : deny_read_) {
       if (base::is_within(d, abs)) {
-        return kk::fail("sandbox", fmt::format("'{}': the tester checks promises, not code: impl/ is not readable", path));
+        return kk::fail("sandbox", fmt::format("'{}': the tester checks promises, not code: {} is not readable", path, hidden_ ? "the code of the block" : "impl/"));
       }
     }
   }

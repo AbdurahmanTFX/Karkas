@@ -3,7 +3,6 @@
 #include <fmt/format.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cstddef>
 #include <map>
 #include <memory>
@@ -17,6 +16,7 @@
 
 #include "answers.hpp"
 #include "kk/agents/answer_tools.hpp"
+#include "kk/agents/asking.hpp"
 #include "kk/agents/desk.hpp"
 #include "kk/agents/finding_options.hpp"
 #include "kk/agents/marking.hpp"
@@ -37,7 +37,6 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr int kRepeats = 2;             // a wrong answer may be given again so many times
 constexpr std::size_t kSuspects = 5;    // parts whose code a model reads, a tie at the end whole
 constexpr std::size_t kHint = 5;        // parts a worker hears of
 
@@ -49,7 +48,7 @@ Result<std::unique_ptr<Book>> open_book(Desk& desk) {
 
 class Finding {
  public:
-  Finding(Desk& desk, const FindingOptions& o) : desk_(desk), o_(o) {}
+  Finding(Desk& desk, const FindingOptions& o) : desk_(desk), o_(o), asker_(desk, o.ticket) {}
 
   Result<Found> run() {
     if (auto r = open(); !r) return std::unexpected(r.error());
@@ -68,6 +67,8 @@ class Finding {
     found_.text = to_text(result_, book_->subjects(), {.top = o_.top}) + fog + tests_text() + causes_text();
     if (!task_.proposed.empty()) found_.text += "the dictionary has no word for: " + base::join(task_.proposed, ", ") + "\n";
     for_workers();
+    found_.tokens += asker_.tokens();
+    found_.cost += asker_.cost();
     return std::move(found_);
   }
 
@@ -88,25 +89,6 @@ class Finding {
     return {};
   }
 
-  // One run of a model that answers with the tool of `host`.
-  AgentResult ask(const char* role, const char* fallback, const std::string& system, std::string text, AnswerToolHost& host) {
-    AgentSpec spec;
-    spec.role = Role::Answerer;
-    spec.role_name = role;
-    spec.block = "root";
-    spec.ticket = o_.ticket;
-    spec.tier = desk_.tier_for(role, fallback);
-    spec.system_text = system;
-    spec.task_text = std::move(text);
-    spec.max_steps = kRepeats + 2;
-    spec.max_tokens = desk_.cfg.max_tokens_per_run;
-    spec.timeout = std::chrono::seconds(desk_.cfg.run_timeout_s);
-    auto res = desk_.run(spec, host);
-    found_.tokens += res.tokens;
-    found_.cost += res.cost;
-    return res;
-  }
-
   VoidResult translate() {
     if (base::trim(o_.text).empty()) return fail("spec.task", "an empty request");
     const auto& words = book_->schema().words;
@@ -116,13 +98,13 @@ class Finding {
       if (const auto wrong = guarantees::check_task(words, *t); !wrong.empty()) return "- " + base::join(wrong, "\n- ");
       task_ = std::move(*t);
       return {};
-    }, kRepeats);
-    const auto res = ask("translator", "cheap", desk_.prompt("translator", {{"predicates", guarantees::predicates_text(words)}}),
-                         fmt::format("--- the words of the project\n{}--- the request{}\n{}\n", all_words(words), o_.bug ? " (a bug)" : "", base::trim(o_.text)), host);
+    }, kAnswerRepeats);
+    const auto res = asker_.ask({.role = "translator",
+                                 .system = desk_.prompt("translator", {{"predicates", guarantees::predicates_text(words)}}),
+                                 .text = fmt::format("--- the words of the project\n{}--- the request{}\n{}\n", all_words(words), o_.bug ? " (a bug)" : "", base::trim(o_.text))}, host);
     if (host.taken()) return {};
     if (res.outcome == "cancelled") return fail("cancelled", "stopped by the user");
-    return fail("spec.task", "the request could not be said in the words of the project: " +
-                                 (!res.error.empty() ? res.error : !host.problem().empty() ? host.problem() : "no answer (" + res.outcome + ")"));
+    return fail("spec.task", "the request could not be said in the words of the project: " + no_answer(res, host));
   }
 
   void search() { result_ = guarantees::search(book_->schema().words, book_->subjects(), task_); }
@@ -180,8 +162,8 @@ class Finding {
     }
     if (!left.empty()) text += "--- not shown, they are too long: " + base::join(left, ", ") + "\n";
     if (shown.empty()) return;
-    AnswerToolHost host(cause_tool(), [&](const json& j) { return causes_of(a, shown, j, causes_, more_); }, kRepeats);
-    (void)ask("localizer", "medium", desk_.prompt("localizer", {}), text, host);
+    AnswerToolHost host(cause_tool(), [&](const json& j) { return causes_of(a, shown, j, causes_, more_); }, kAnswerRepeats);
+    (void)asker_.ask({.role = "localizer", .system = desk_.prompt("localizer", {}), .text = text, .fallback = "medium"}, host);
     if (!host.taken()) {
       causes_.clear();
       more_.clear();
@@ -237,6 +219,7 @@ class Finding {
 
   Desk& desk_;
   FindingOptions o_;
+  Asker asker_;
   std::unique_ptr<Book> book_;
   guarantees::Task task_;
   guarantees::SearchResult result_;

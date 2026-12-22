@@ -1,0 +1,25 @@
+@block agents.engine.formulas.asking
+purpose what the steps over the formulas share: questions to models under a budget
+kind    leaf
+thread  any
+fn      ask(question, host) -> AgentResult
+fn      spent() -> string
+fn      bill() -> string
+fn      no_answer(run, host) -> string
+fn      tier_of(desk, question) -> string
+fn      side_by_side(desk, count, one) -> void
+fn      open_marks(desk, disk) -> Result<unique_ptr<edit::Marks>>
+call    agents.engine.desk:reindex
+call    agents.engine.desk:run
+call    agents.engine.desk:tier_for
+call    agents.tools:taken
+call    edit.marks:carry_renames
+call    guarantees.book:open
+call    models.usage:cost_usd
+call    models.usage:short_count
+use     agents.types
+use     base.os
+use     base.text
+use     models.types
+use     project.config
+inv     the runs of one step are counted together against its budget

@@ -88,6 +88,12 @@ call    build.evidence.shrink:change_since
 call    build.evidence.shrink:smallest_failing_change
 call    build.evidence.shrink:to_text
 call    edit.marks:set_kill
+call    build.evidence.coverage:proofs_by_name
+call    build.evidence.coverage:vouched_for
+call    edit.marks:add_proof
+call    build.evidence.review:review_of
+call    build.evidence.review:to_text
+call    build.evidence.review:to_markdown
 use     base.os
 use     base.templates
 use     base.text

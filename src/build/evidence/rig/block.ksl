@@ -10,6 +10,7 @@ fn      read_gcov(report, tree) -> RanLines
 fn      read_lcov(report, tree) -> RanLines
 fn      why_failed(ran, tree) -> string
 fn      run(test, lines, limit) -> Result<TestRan>
+fn      files_of(test) -> vector<string>
 call    analysis.cmake:has_own_cmake
 call    build.testing:doctest_include
 call    build.testing:shell_quote

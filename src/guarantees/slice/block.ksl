@@ -8,6 +8,7 @@ fn      signature_of(assembly, unit) -> string
 fn      comment_of(assembly, unit) -> string
 fn      words_near(assembly, part) -> string
 fn      predicates_text(words) -> string
+fn      words_of(words, claims, predicates) -> string
 use     analysis.units
 use     base.os
 use     base.text

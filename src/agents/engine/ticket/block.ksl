@@ -51,8 +51,8 @@ call    agents.routing:next_tier
 call    agents.tools:schema_tools
 call    agents.engine.designer:design_rounds
 call    agents.engine.designer:design_after_implement
-call    agents.engine.finding:find
-call    agents.engine.finding:finds_first
+call    agents.engine.formulas.finding:find
+call    agents.engine.formulas.finding:finds_first
 use     base.os
 use     base.templates
 use     base.text

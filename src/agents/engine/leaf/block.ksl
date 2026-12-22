@@ -11,6 +11,7 @@ fn      run_tester(desk, block, tid, integration, fix_task) -> LeafOutcome
 fn      run_worker(desk, job) -> LeafOutcome
 fn      clear_unfinished(desk, which) -> void
 fn      read_left(rep) -> vector<pair<string,string>>
+fn      run_guarantee_tester(desk, block, what) -> LeafOutcome
 call    analysis.index:block
 call    analysis.index:snapshot
 call    analysis.index:runs
@@ -31,7 +32,10 @@ call    agents.routing:route_block
 call    agents.tools:api_written
 call    agents.tools:set_approve_now
 call    agents.tools:want_whole_test
-call    agents.engine.marking:take_formulas
+call    agents.engine.formulas.marking:take_formulas
+call    analysis.views:view
+call    guarantees.book:open
+call    guarantees.slice:slice_of
 use     base.os
 use     base.text
 use     project.config
@@ -41,4 +45,5 @@ use     project.schema
 use     analysis.facts
 use     models.types
 use     agents.types
+use     guarantees.assembly
 inv     what a worker reports as done is built and tested before the ticket believes it

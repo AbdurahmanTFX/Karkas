@@ -1,0 +1,6 @@
+@ticket T-0009
+kind    bug
+origin  human
+status  open
+scope   apps.cli
+symptom karkas edit --dry-run batch <script> writes the edits: the batch sub-command does not look at --dry-run (src/apps/cli/src/cmd_edit.cpp)

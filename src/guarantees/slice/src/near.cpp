@@ -95,4 +95,22 @@ std::string predicates_text(const project::Words& words) {
   return out;
 }
 
+std::string words_of(const project::Words& words, const std::vector<const project::Claim*>& claims, bool predicates) {
+  std::set<std::string> told;
+  std::string out;
+  auto say = [&](const std::string& name, const std::string& shown, const std::string& what) {
+    if (told.insert(name).second && !what.empty()) out += fmt::format("{}: {}\n", shown, what);
+  };
+  for (const auto* c : claims) {
+    if (const auto* p = predicates ? words.predicate(c->pred) : nullptr) say(p->name, p->signature(), p->desc);
+    for (const auto& a : c->args) {
+      if (const auto* w = words.find(a)) say(a, a, w->desc);
+    }
+    for (const auto& a : c->when) {
+      if (const auto* w = words.find(a)) say(a, "@" + a, w->desc);
+    }
+  }
+  return out;
+}
+
 }  // namespace kk::guarantees

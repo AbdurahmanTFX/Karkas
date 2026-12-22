@@ -60,14 +60,17 @@ class Lines {
     }
   }
 
-  TestFacts facts(const std::string& name, const TestRan& ran, const fs::path& tree) const {
+  TestFacts facts(const std::string& name, const TestRan& ran, const std::vector<std::string>& scripts, const fs::path& tree) const {
     TestFacts out;
     out.name = name;
     out.passed = ran.passed;
+    for (const auto& f : scripts) {
+      if (!known_.contains(f) && !ran.lines.contains(f)) out.files.push_back({f, hash_of(tree / f)});
+    }
     std::map<std::size_t, int> count;
     for (const auto& [file, lines] : ran.lines) {
       if (!known_.contains(file)) {
-        out.files.emplace_back(file, hash_of(tree / file));
+        out.files.push_back({file, hash_of(tree / file), lines});
         continue;
       }
       const auto spans = of_.find(file);
@@ -95,13 +98,26 @@ class Lines {
   std::set<std::string> known_;
 };
 
-bool is_outdated(const TestFacts& t, const analysis::UnitGraph& now, const fs::path& root) {
-  if (!t.passed) return true;
-  for (const auto& c : t.units) {
-    const auto u = now.find(c.block, c.unit);
-    if (!u || now.units[*u].hash != c.hash) return true;
+bool is_outdated(const TestFacts& t, const analysis::UnitGraph& now, const fs::path& root) { return !t.passed || !is_current(t, now, root); }
+
+// Lines as pairs [first, last].
+json to_json(const std::vector<int>& lines) {
+  json out = json::array();
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    auto k = i;
+    while (k + 1 < lines.size() && lines[k + 1] == lines[k] + 1) ++k;
+    out.push_back({lines[i], lines[k]});
+    i = k;
   }
-  return std::ranges::any_of(t.files, [&](const auto& f) { return hash_of(root / f.first) != f.second; });
+  return out;
+}
+std::vector<int> lines_from(const json& j) {
+  std::vector<int> out;
+  for (const auto& r : j) {
+    if (!r.is_array() || r.size() != 2 || !r[0].is_number_integer() || !r[1].is_number_integer()) continue;
+    for (int n = r[0]; n <= r[1].get<int>(); ++n) out.push_back(n);
+  }
+  return out;
 }
 
 std::string part_of(const guarantees::Assembly& a, const Covered& c) {
@@ -140,20 +156,24 @@ Result<TestMap> measure_tests(IRig& rig, const analysis::UnitGraph& graph, const
   };
 
   const Lines lines(graph);
+  std::vector<std::vector<std::string>> scripts;
+  for (const auto i : open) scripts.push_back(rig.files_of((*names)[i]));
   std::mutex mu;
   std::size_t next = 0, done = 0;
   std::optional<Error> wrong;
   auto work = [&] {
     for (;;) {
-      std::size_t i = 0;
+      std::size_t at = 0;
       {
         const std::lock_guard hold(mu);
         const bool late = o.budget.count() > 0 && std::chrono::steady_clock::now() - start > o.budget;
         if (next == open.size() || wrong || late || base::cancel_requested()) return;
-        i = open[next++];
+        at = next++;
       }
+      const auto i = open[at];
       const auto ran = rig.run((*names)[i], true);
-      auto facts = ran ? std::optional(lines.facts((*names)[i], *ran, rig.tree())) : std::nullopt;
+      auto facts = ran ? std::optional(lines.facts((*names)[i], *ran, scripts[at], rig.tree())) : std::nullopt;
+      if (const auto* old = facts && o.before != nullptr ? o.before->find((*names)[i]) : nullptr) facts->asked = old->asked;
       const std::lock_guard hold(mu);
       if (!ran) {
         if (!wrong) wrong = ran.error();
@@ -190,6 +210,14 @@ std::string home_of(const project::Schema& schema, const TestFacts& test, int li
     if (holds_all(up)) return up;
   }
   return {};
+}
+
+bool is_current(const TestFacts& test, const analysis::UnitGraph& now, const fs::path& root) {
+  for (const auto& c : test.units) {
+    const auto u = now.find(c.block, c.unit);
+    if (!u || now.units[*u].hash != c.hash) return false;
+  }
+  return std::ranges::none_of(test.files, [&](const TestFile& f) { return hash_of(root / f.path) != f.hash; });
 }
 
 std::vector<std::string> outdated(const TestMap& map, const analysis::UnitGraph& now, const fs::path& root) {
@@ -253,8 +281,9 @@ Result<TestMap> load_tests(const fs::path& file) {
       if (u.is_array() && u.size() == 4 && u[0].is_string() && u[1].is_string() && u[2].is_number_integer() && u[3].is_string()) t.units.push_back({u[0], u[1], u[2], u[3]});
     }
     for (const auto& f : x.value("files", json::array())) {
-      if (f.is_array() && f.size() == 2 && f[0].is_string() && f[1].is_string()) t.files.emplace_back(f[0], f[1]);
+      if (f.is_array() && f.size() == 3 && f[0].is_string() && f[1].is_string()) t.files.push_back({f[0], f[1], lines_from(f[2])});
     }
+    t.asked = base::json_text(x, "asked");
     if (!t.name.empty()) m.tests.push_back(std::move(t));
   }
   return m;
@@ -265,8 +294,10 @@ Result<void> save_tests(const fs::path& file, const TestMap& map) {
   for (const auto& t : map.tests) {
     json units = json::array(), files = json::array();
     for (const auto& c : t.units) units.push_back({c.block, c.unit, c.lines, c.hash});
-    for (const auto& [f, h] : t.files) files.push_back({f, h});
-    tests.push_back({{"name", t.name}, {"passed", t.passed}, {"units", std::move(units)}, {"files", std::move(files)}});
+    for (const auto& f : t.files) files.push_back({f.path, f.hash, to_json(f.lines)});
+    json one = {{"name", t.name}, {"passed", t.passed}, {"units", std::move(units)}, {"files", std::move(files)}};
+    if (!t.asked.empty()) one["asked"] = t.asked;
+    tests.push_back(std::move(one));
   }
   return base::write_file(file, base::dump_json({{"schema", "karkas.tests/1"}, {"tests", std::move(tests)}}) + "\n");
 }
@@ -302,6 +333,16 @@ std::string to_text(const TestMap& map, const guarantees::Assembly& now, int hom
     else none.push_back(block);
   }
   if (!none.empty()) out += "no test runs: " + base::join(none, ", ") + "\n";
+  int gives = 0, proved = 0, trusted = 0;
+  for (const auto& p : now.parts) {
+    for (const auto* g : p.gives) {
+      if (g->inner) continue;
+      ++gives;
+      proved += std::ranges::any_of(p.card->proofs, [&](const project::Proof& x) { return x.part == p.name && x.id == g->id; }) ? 1 : 0;
+      trusted += g->trust == "test" ? 1 : 0;
+    }
+  }
+  if (gives > 0) out += fmt::format("{} guarantees: {} with a test, {} trusted by it\n", gives, proved, trusted);
   for (const auto& f : failing) out += "fails: " + f + "\n";
   return out;
 }

@@ -7,6 +7,7 @@
 
 #include "kk/base/text.hpp"
 #include "kk/guarantees/slice.hpp"
+#include "kk/project/claim.hpp"
 #include "kk/test/code_project.hpp"
 #include "kk/test/toy_words.hpp"
 
@@ -192,4 +193,19 @@ TEST_CASE("slice: the words near a part with what they mean, of the others the n
   const auto predicates = predicates_text(schema.words);
   CHECK(contains(predicates, "decodes(in) \""));
   CHECK(contains(predicates, "displays(in, inv) \""));
+}
+
+TEST_CASE("slice: the words of a few claims with what they mean, each once") {
+  auto f = files();
+  f[0].second = test::words_ksl("type table \"the decoding table\"\ntype frame \"what is read\"\ntype order\ncond multithread \"several threads at once\"\n");
+  const test::CodeProject project(f);
+  const auto schema = project.schema();
+  const auto one = *project::parse_claim("builds(table) @multithread"), two = *project::parse_claim("reads(table)"), unknown = *project::parse_claim("reads(nothing_known)");
+  const auto said = words_of(schema.words, {&one, &two, &unknown});
+  INFO(said);
+  CHECK(said.starts_with("table: the decoding table\n@multithread: several threads at once\n"));
+  CHECK(said.find("table:") == said.rfind("table:"));
+  CHECK_FALSE(contains(said, "frame"));
+  CHECK_FALSE(contains(said, "builds"));
+  CHECK(contains(words_of(schema.words, {&one}, true), "builds(out): "));
 }
