@@ -38,7 +38,7 @@ class Answers {
     const auto old = json::parse(base::read_file(file_).value_or(""), nullptr, false);
     if (old.is_object() && old.contains(list) && old[list].is_array()) j_ = old;
     for (const char* key : {"usd", "tokens"}) {
-      if (!j_.contains(key)) j_[key] = 0;
+      if (!j_.contains(key) || !j_[key].is_number()) j_[key] = 0;
     }
     if (!j_.contains(list_)) j_[list_] = json::array();
   }

@@ -23,3 +23,14 @@ use     project.model
 use     project.schema
 inv     a guarantee whose evidence did not change is not behind
 inv     nothing spreads from a part whose formula stayed the same
+part    change code=f57e44ed8defa825
+give    change.G1 computes(stale_formula) ev=behind at=d9153eb916e7d1f3
+give    change.G2 computes(unit_rename) ev=renames at=08e3e80bfa1f56c7
+give    change.G3 computes(evidence_hash) ev=evidence_hash,evidence_of,rest_hash at=91b29fc84a0f8151
+give    change.G4 computes(formula_delta) ev=delta_of at=d5a8d82102ca41f2
+give    change.G5 verifies(evidence) ev=check_code,check_formulas,code_analyzer at=470f1d94487a0a3d
+give    change.G6 reports(formula_delta, reader) ev=to_text at=2aa44e3e2c6249d4
+need    change.A1 builds(assembly)
+need    change.A2 computes(code_hash)
+need    change.A3 computes(cut_circle)
+need    change.A4 computes(claim_circle)

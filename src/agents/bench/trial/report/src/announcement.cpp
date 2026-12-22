@@ -64,7 +64,7 @@ std::string announcement(const TrialPlan& p, const std::string& version) {
       "H1 to H3 decide. H4 to H6 and the ablations explore: no correction for many comparisons is made, and none is claimed.\n\n";
   out += "## Sides\n\n" + sides_text(p) +
          fmt::format("\nEvery task, every side, {} times, in an order drawn with the seed {}. Each run has a copy of its own of the code before the task, without the history after it, at most ${:.2f} and "
-                     "{} minutes. Sign-in: {}.\n\n",
+                     "{} minutes; a side that starts the program of another one does not count, the run is done again. Sign-in: {}.\n\n",
                      p.reps, p.seed, p.run_usd, p.run_minutes, p.auth);
   out += fmt::format(
       "## Tasks\n\n"

@@ -156,6 +156,16 @@ TEST_CASE("rig: a project of another kind says how its tests are listed and run"
   CHECK_FALSE(ran(*rig, "fails", true).passed);
 }
 
+TEST_CASE("rig: imported C code with a Makefile has to say how its tests run") {
+  test::TempDir d{"makefile"};
+  test::write(d / "project.ksl", "@project own\nlang cpp\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose runs\nkind entry\nthread main\nfiles src/main.c\n");
+  test::write(d / "src/main.c", "int main(void) { return 0; }\n");
+  const auto r = build::make_rig(d.path(), {});
+  REQUIRE_FALSE(r);  // Karkas has no build of its own for it to look into
+  CHECK(contains(r.error().message, "[evidence] list_command"));
+}
+
 TEST_CASE("rig: reports of gcov and lcov") {
   const fs::path tree = fs::temp_directory_path() / "kk-no-such-tree";
   const auto gcov = build::read_gcov("        -:    0:Source:src/a.cpp\n        -:    0:Graph:x.gcno\n        1:    1:int f() {\n    #####:    2:  if (a) b();\n       2*:    3:  c();\n        -:    4:// words: 5: more\n"

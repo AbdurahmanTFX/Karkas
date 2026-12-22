@@ -15,6 +15,13 @@ using base::contains;
 
 namespace {
 
+std::string line_of(const std::string& text, const std::string& head) {
+  for (const auto& l : base::split(text, '\n')) {
+    if (l.starts_with(head)) return l;
+  }
+  return {};
+}
+
 Subject subject(const std::string& id, const std::vector<std::string>& gives, bool inner = false) {
   Subject s;
   s.id = id;
@@ -92,6 +99,14 @@ TEST_CASE("measure: places, hits and sizes of one question") {
   CHECK(contains(text, "Hit@3"));
   CHECK(contains(text, "3 of 4"));
   CHECK(contains(text, "add 1 of 2, change 1 of 1, repair 1 of 1"));  // the first three places, by the kind of the task
+  CHECK(contains(line_of(text, "a home in the truth"), "3 of 4"));
+  CHECK(contains(text, "median: 1 found, 10 lines of code"));  // of 1, 2, 2, 0 and of 10, 70, 70, 0: the lower one of the two in the middle
+  const auto j = to_json(n);
+  REQUIRE(j["answers"].size() == 4);
+  CHECK(j["answers"][1]["id"] == "tie");
+  CHECK(j["answers"][1]["high"] == 2);
+  CHECK(j["hit_at"]["1"]["strict"]["hit"] == 1);
+  CHECK(j["hit_at"]["1"]["kind"]["hit"] == 3);
 }
 
 TEST_CASE("measure: the first place of a block counts, its other parts do not push others down") {
@@ -143,7 +158,9 @@ TEST_CASE("measure: two profiles side by side") {
   INFO(text);
   CHECK(contains(text, "only v1.1 1, only v1.1-impl 0, both 1, neither 0"));
   CHECK(contains(text, "1.00"));
-  CHECK(contains(text, "x"));  // the question that made the difference
+  CHECK(contains(text, "  only v1.1: x\n"));  // the question that made the difference
+  CHECK_FALSE(contains(text, "  only v1.1-impl:"));
+  CHECK(contains(compared(t.go(q, "v1.1-impl"), t.go(q)), "  only v1.1: x\n"));
 }
 
 TEST_CASE("measure: questions are read whole or not at all") {

@@ -28,13 +28,13 @@ class CodeProject {
     write(dir_ / "project.ksl", project);
     for (const auto& [path, text] : files) set(path, text);
   }
-  void set(const std::string& path, const std::string& text) { write(dir_ / (path == "words.ksl" || path == "project.ksl" ? path : "blocks/" + path), text); }
-  void remove(const std::string& path) { fs::remove(dir_ / ("blocks/" + path)); }
+  void set(const std::string& path, const std::string& text) { write(at(path), text); }
+  void remove(const std::string& path) { fs::remove(at(path)); }
   void edit(const std::string& path, const std::string& from, const std::string& to) {
-    auto text = read(dir_ / ("blocks/" + path));
-    const auto at = text.find(from);
-    REQUIRE_MESSAGE(at != std::string::npos, path, " has no ", from);
-    set(path, text.replace(at, from.size(), to));
+    auto text = read(at(path));
+    const auto begin = text.find(from);
+    REQUIRE_MESSAGE(begin != std::string::npos, path, " has no ", from);
+    set(path, text.replace(begin, from.size(), to));
   }
   [[nodiscard]] const fs::path& path() const { return dir_.path(); }
   [[nodiscard]] project::Schema schema() const {
@@ -63,6 +63,8 @@ class CodeProject {
   }
 
  private:
+  [[nodiscard]] fs::path at(const std::string& path) const { return dir_ / (path == "words.ksl" || path == "project.ksl" ? path : "blocks/" + path); }
+
   TempDir dir_{"code"};
 };
 

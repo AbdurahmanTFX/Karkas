@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,6 +29,9 @@ Result<std::vector<std::string>> start_side(const TrialPlan& plan, const TrialSi
 // How every one of them is started in `dir`: with its own environment, and without the key of the API when the trial runs on a
 // subscription.
 base::RunOptions start_options(const TrialPlan& plan, std::vector<std::string> argv, const std::filesystem::path& dir);
+// The programs this side has to do without, by name: Karkas for A and G, the servers of G for the others. In a measurement of
+// others the agent found the program it was not told of in 26 of 28 runs (docs/specsearch/competitors.md).
+std::set<std::string> foreign_programs(const TrialPlan& plan, const TrialSide& side);
 
 // The same program without a tool and without the code: for what the model knows by itself.
 std::vector<std::string> ask_argv(const TrialPlan& plan, const std::string& model, const std::string& prompt, const project::Config& cfg);
@@ -37,6 +41,7 @@ Result<TrialAnswer> ask_alone(const TrialPlan& plan, const std::string& prompt, 
 // What a run did, by its log (stream-json).
 struct Conduct {
   std::map<std::string, int> tools;    // calls by name, those of the subagents too
+  std::set<std::string> programs;      // what the commands started, by name, without the programs of the copy itself
   std::vector<std::string> forbidden;  // K: what the orchestrator did though it must not see code; the run does not count then
   int dispatched = 0;                  // workers sent
   std::vector<std::string> outside;    // K: files a worker looked into that belong to another block than its ticket names

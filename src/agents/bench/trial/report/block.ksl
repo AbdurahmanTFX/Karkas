@@ -28,3 +28,24 @@ use     base.os
 use     base.templates
 use     base.text
 inv     what was not measured never counts as reached
+part    announcement code=274a43b14335d84d announcement.cpp
+part    reading code=1de63a9455f6585b OfTask Place Profile Report::read_all Report::take_costs Report::take_runs Report::take_search Spent json read
+part    judging code=41d1cde9c3115690 Report::against Report::alone Report::any Report::caused Report::judge Report::pays_after Report::recall_of Report::seen
+part    judging Report::share Report::three Report::whole_marking TrialVerdict Versus
+part    report code=de90eb84f300cd47 Report TrialReport cell pct report_of search_tasks
+give    announcement.G1 builds(announcement) ev=announce,announcement at=79e5ec114ca08ba6
+give    announcement.G2 verifies(announcement) ev=not_as_announced at=df9cf6b026e1f841
+give    reading.G1 reads(trial_result) ev=Report::read_all,Report::take_costs,Report::take_runs,Report::take_search at=c39803b645098149
+give    judging.G1 computes(side_comparison) ev=Report::against at=51fabf177708f4a1
+give    judging.G2 computes(trial_verdict) ev=Report::judge at=8dc9dc929c7ce720
+give    report.G1 builds(trial_report) ev=Report::make,report_of at=fe684b5e02f3c2d4
+give    report.G2 measures(navigation_score) ev=search_tasks at=96977e110748570f
+need    announcement.A1 reads(trial_plan)
+need    announcement.A2 writes(trial_sums)
+need    reading.A1 reads(trial_run)
+need    reading.A2 reads(trial_task)
+need    judging.A1 computes(trial_statistics)
+need    judging.A2 computes(share_interval)
+need    report.A1 reads(trial_result)
+need    report.A2 computes(trial_verdict)
+need    report.A3 computes(side_comparison)

@@ -16,3 +16,10 @@ use     guarantees.parts
 use     project.model
 use     project.schema
 inv     the history is only read, never changed
+part    history code=e6369c5111bffc24
+give    history.G1 reads(commit) ev=commits_of at=1c4af541a51bd722
+give    history.G2 computes(touched_part) ev=touched_by at=44763ae477ddaf17
+give    history.G3 measures(reread_cost) ev=replay at=a1218742e7c17bf1
+give    history.G4 reports(reread_cost, reader) ev=to_text at=2ca67455b3371924
+need    history.A1 builds(slice)
+need    history.A2 builds(division) @undivided

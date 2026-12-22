@@ -91,6 +91,14 @@ std::string signs(const Review& r) {
   return out;
 }
 
+// The card of a block without its line that begins so.
+void drop_line(Lib& l, const std::string& block, const std::string& start) {
+  auto text = test::read(l.p.path() / "blocks" / block / "block.ksl");
+  const auto at = text.find(start);
+  REQUIRE(at != std::string::npos);
+  l.p.set(block + "/block.ksl", text.erase(at, text.find('\n', at) + 1 - at));
+}
+
 Review::Line line(const Review& r, const std::string& ref) {
   const auto it = std::ranges::find(r.lines, ref, &Review::Line::ref);
   REQUIRE(it != r.lines.end());
@@ -148,13 +156,8 @@ TEST_CASE("review: a guarantee that is gone or says something else, and who reli
   l.ran("the order stays", {{"fse", "sort_table"}});
   const State before(l.p);
   l.p.edit("fse/block.ksl", "table.G2 keeps(order)", "table.G2 keeps(order) @full");
-  auto text = test::read(l.p.path() / "blocks/fse/block.ksl");
-  const auto at = text.find("give    table.G1");
-  REQUIRE(at != std::string::npos);
-  text.erase(at, text.find('\n', at) + 1 - at);
-  const auto proof = text.find("proof   table.G1");
-  text.erase(proof, text.find('\n', proof) + 1 - proof);
-  l.p.set("fse/block.ksl", text);
+  drop_line(l, "fse", "give    table.G1");
+  drop_line(l, "fse", "proof   table.G1");
   const auto r = l.against(before);
   CHECK(signs(r) == "-fse:table.G1 ~fse:table.G2");  // what is gone comes first
   const auto gone = line(r, "fse:table.G1");
@@ -183,6 +186,17 @@ TEST_CASE("review: a guarantee that is gone or says something else, and who reli
   CHECK(contains(md, "`fse:table.G2`"));
   CHECK(contains(md, "@full: no room is left"));
   CHECK_FALSE(contains(md, "the decoding table\n\n\n"));
+}
+
+TEST_CASE("review: what is gone comes first, then what says something else, what nobody confirmed, what is new") {
+  Lib l;
+  const State before(l.p);
+  l.p.edit("read/impl/read.cpp", "build_table(n)", "build_table(n + 1)");  // the last block of the project
+  l.p.edit("fse/block.ksl", "inner.G1 verifies(table)", "inner.G1 verifies(table) @full");
+  drop_line(l, "fse", "give    table.G2");
+  drop_line(l, "fse", "proof   table.G2");
+  l.p.edit("app/block.ksl", "thread  any\n", "thread  any\npart    app\ngive    app.G1 reports(table) ev=go\n");
+  CHECK(signs(l.against(before)) == "-fse:table.G2 ~fse:inner.G1 !read:frame.G1 +app:app.G1");
 }
 
 TEST_CASE("review: a new guarantee without a test, new code that says nothing, code beside the evidence") {
@@ -240,6 +254,14 @@ TEST_CASE("review: a project without formulas says how to get them") {
   CHECK_FALSE(r.formulas);
   CHECK(contains(to_text(r), "karkas spec mark"));
   CHECK(to_markdown(r).empty());
+}
+
+TEST_CASE("review: of many failing tests five are named, the others counted") {
+  Lib l;
+  const State before(l.p);
+  l.p.edit("fse/impl/fse.cpp", "n * 2", "n * 3");
+  for (const char c : std::string("abcdef")) l.ran(std::string("order ") + c, {{"fse", "sort_table"}}, false);
+  CHECK(contains(to_text(l.against(before)), "6 tests run the changed code; 6 fail: \"order a\", \"order b\", \"order c\", \"order d\", \"order e\" and 1 more"));
 }
 
 TEST_CASE("review: a long list is cut, the count is told") {

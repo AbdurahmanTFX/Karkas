@@ -22,6 +22,25 @@ project::Schema schema_of(const std::filesystem::path& p) {
 
 }  // namespace
 
+TEST_CASE("cmake: Karkas writes the build of blocks of its own, never the one of imported code") {
+  test::TempDir d{"whose"};
+  const auto generates = [&] { return analysis::generates_cmake(schema_of(d.path())); };
+  test::write(d / "project.ksl", "@project p\nlang cpp\n");
+  CHECK(generates());  // a new project
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose runs\nkind    entry\nthread  main\nfiles   src/main.c\n");
+  test::write(d / "src/main.c", "int main(void) { return 0; }\n");
+  CHECK_FALSE(generates());  // a Makefile or something else builds it
+  test::write(d / "CMakeLists.txt", analysis::gen_cmake(schema_of(d.path())));
+  CHECK_FALSE(generates());  // what an older Karkas left there changes nothing
+  test::write(d / "blocks/sum/block.ksl", "@block sum\npurpose adds\nkind    leaf\nthread  any\n");
+  CHECK(generates());  // a block of its own beside the imported ones
+  test::write(d / "CMakeLists.txt", "project(own C)\n");
+  CHECK_FALSE(generates());
+  test::write(d / "project.ksl", "@project p\nlang python\n");
+  test::write(d / "CMakeLists.txt", analysis::gen_cmake(schema_of(d.path())));
+  CHECK_FALSE(generates());
+}
+
 TEST_CASE("gen cmake: deterministic, one target per block, links from the schema (5.5)") {
   test::FixtureCopy p("wavkit");
   auto s = schema_of(p.path());

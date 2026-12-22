@@ -9,6 +9,7 @@
 #include <map>
 #include <nlohmann/json.hpp>
 #include <random>
+#include <set>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -150,6 +151,30 @@ Result<fs::path> before_task(const TrialPlan& plan, const TrialTask& task, const
   return copy;
 }
 
+// What git wrote with -z.
+std::vector<std::string> names_of(const std::string& text) {
+  std::vector<std::string> out;
+  for (std::size_t from = 0; from < text.size();) {
+    const auto end = std::min(text.find('\0', from), text.size());
+    out.push_back(text.substr(from, end - from));
+    from = end + 1;
+  }
+  return out;
+}
+
+// Folders of the root that only the stand made, the index of another tool: its server writes there while the side works. A folder
+// with cards is none, a side may put code beside them.
+std::set<std::string> made_by_stand(const std::vector<std::string>& ours, const std::vector<std::string>& of_repository) {
+  std::set<std::string> out, cards;
+  for (const auto& name : ours) {
+    const auto end = name.find('/');
+    if (end == std::string::npos || std::ranges::contains(of_repository, name.substr(0, end))) continue;
+    (name.ends_with(".ksl") ? cards : out).insert(name.substr(0, end));
+  }
+  for (const auto& c : cards) out.erase(c);
+  return out;
+}
+
 std::string last_line(const std::string& text) {
   const auto lines = base::split(text, '\n');
   return lines.empty() ? std::string("no output") : base::truncate_utf8(lines.back(), 200);
@@ -186,23 +211,19 @@ VoidResult begin_work(const fs::path& copy) { return commit(copy, "the start of 
 
 Result<TrialChange> change_in(const fs::path& copy) {
   // What stands between the repository and the start is of the stand, not of the side.
-  auto ours = git(copy, {"diff", "--name-only", "-z", "HEAD~1", "HEAD"});
-  if (!ours) return std::unexpected(ours.error());
-  if (auto r = git(copy, {"add", "-A"}); !r) return std::unexpected(r.error());
+  const auto diff = git(copy, {"diff", "--name-only", "-z", "HEAD~1", "HEAD"});
+  if (!diff) return std::unexpected(diff.error());
+  const auto folders = git(copy, {"ls-tree", "-d", "--name-only", "-z", "HEAD~1"});
+  if (!folders) return std::unexpected(folders.error());
+  const auto ours = names_of(*diff);
   std::vector<std::string> paths = {"--", ".", ":(exclude,glob)**/*.ksl", ":(exclude).karkas", ":(exclude)karkas.toml"};
-  std::string name;
-  for (const char c : *ours) {
-    if (c != '\0') {
-      name.push_back(c);
-      continue;
-    }
-    paths.push_back(":(exclude,literal)" + name);
-    name.clear();
-  }
+  for (const auto& name : ours) paths.push_back(":(exclude,literal)" + name);
+  for (const auto& folder : made_by_stand(ours, names_of(*folders))) paths.push_back(":(exclude,literal)" + folder);
   auto with = [&](std::vector<std::string> args) {
     args.insert(args.end(), paths.begin(), paths.end());
     return git(copy, std::move(args));
   };
+  if (auto r = with({"add", "-A"}); !r) return std::unexpected(r.error());
   auto patch = with({"diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv", "HEAD"});
   if (!patch) return std::unexpected(patch.error());
   auto names = with({"diff", "--cached", "--name-status", "--no-renames", "HEAD"});

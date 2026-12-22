@@ -111,7 +111,7 @@ TEST_CASE("mcp: the formulas of the parts are offered when wired (ADR 0095)") {
   McpFixture f;
   CHECK(mcp::Server(*f.idx, {}).tools_json().find("kk_spec_") == std::string::npos);
   mcp::ServerOptions o;
-  o.spec_search = [](const std::string& task, int top) -> Result<std::string> { return task + " top " + std::to_string(top); };
+  o.spec_search = [](const std::string& task, int top, const std::string&) -> Result<std::string> { return task + " top " + std::to_string(top); };
   o.spec_card = [](const std::string& what) -> Result<std::string> { return "card of " + what; };
   o.spec_slice = [](const std::string& part, int budget) -> Result<std::string> { return part + " in " + std::to_string(budget); };
   o.spec_mark = [](const std::string& part, const std::string& formula) -> Result<std::string> {
@@ -138,10 +138,31 @@ TEST_CASE("mcp: the formulas of the parts are offered when wired (ADR 0095)") {
   CHECK(plain.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kk_ksl_reference","arguments":{}}})")->find("give <part>.G<n>") == std::string::npos);
 }
 
+TEST_CASE("mcp: a number or a flag written as text is read, what is none is taken as not given") {
+  McpFixture f;
+  mcp::ServerOptions o;
+  o.spec_search = [](const std::string& task, int top, const std::string& why) -> Result<std::string> { return task + " top " + std::to_string(top) + " why " + why; };
+  o.spec_slice = [](const std::string& part, int budget) -> Result<std::string> { return part + " in " + std::to_string(budget); };
+  mcp::Server server(*f.idx, o);
+  auto call = [&](const char* name, const char* args) {
+    const auto r = json::parse(*server.handle(std::string(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":")") + name + R"(","arguments":)" + args + "}}"));
+    REQUIRE_MESSAGE(r.contains("result"), r.dump());
+    return r["result"]["content"][0]["text"].get<std::string>();
+  };
+  CHECK(call("kk_view", R"({"block":"dsp.gain","level":"L2"})") == call("kk_view", R"({"block":"dsp.gain","level":2})"));
+  CHECK(call("kk_view", R"({"block":"dsp.gain","level":"1"})") == call("kk_view", R"({"block":"dsp.gain","level":1})"));
+  CHECK(call("kk_view", R"({"block":"dsp.gain","level":2,"use":"true"})") == call("kk_view", R"({"block":"dsp.gain","level":2,"use":true})"));
+  CHECK(call("kk_view", R"({"block":"dsp.gain","level":null,"use":"no"})") == call("kk_view", R"({"block":"dsp.gain"})"));
+  CHECK(call("kk_spec_search", R"({"task":"t","top":"3","why":"io.wav"})") == "t top 3 why io.wav");
+  CHECK(call("kk_spec_search", R"({"task":"t","top":"many"})") == "t top 12 why ");
+  CHECK(call("kk_spec_slice", R"({"part":"p","budget":"2000 tokens"})") == "p in 2000");
+  CHECK(call("kk_spec_slice", R"({"part":"p","budget":1500.0})") == "p in 1500");
+}
+
 TEST_CASE("mcp: a server that offers only the tools it was told answers no other") {
   McpFixture f;
   mcp::ServerOptions o;
-  o.spec_search = [](const std::string& task, int) -> Result<std::string> { return task; };
+  o.spec_search = [](const std::string& task, int, const std::string&) -> Result<std::string> { return task; };
   o.only_tools = {"kk_spec_search", "kk_neighbors"};
   mcp::Server server(*f.idx, o);
   const auto list = json::parse(*server.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})"))["result"]["tools"];

@@ -12,3 +12,20 @@ use     base.templates
 use     base.text
 use     project.model
 inv     a question to the dictionary always ends, a circle in it is an error with its line
+area    defines=formula_language
+part    words code=123e3b3762a8774d words.cpp words.hpp
+part    dictionary code=a4b5cfea608ba12a dictionary.cpp
+part    check code=2c005f986d3a4373 check.cpp
+part    rely code=15e427a430180198 rely.cpp rely.hpp
+give    words.G1 computes(word_kinship) ev=Words::excludes,Words::kinship,Words::sub,Words::within at=9c2fbf6be423f956
+give    words.G2 stores(dictionary) ev=Words::Words,Words::find,Words::predicate,Words::predicates at=b92492ff8ffc2cd2
+give    words.G3 computes(word) ev=Words::nearest at=53ffda8e47d9661e
+give    dictionary.G1 parses(dictionary, ksl_text) ev=parse_words at=21f10abd5dcf83fa
+give    dictionary.G2 writes(dictionary) ev=write_words at=c70071ec43cfb5e2
+give    dictionary.G3 sets(word, dictionary) ev=merge_words at=3a15076013f0c68b
+give    check.G1 verifies(dictionary) ev=check_words at=06c045cf22df60e7
+give    check.G2 verifies(formula) ev=check_formula at=ba37030ab950b134
+give    rely.G1 parses(rely_expression, ksl_text) ev=parse_rely at=b0e9fbadc9b0da40
+give    rely.G2 computes(rely_truth) ev=Rely::holds at=b997c08cf0a2b9e1
+need    check.A1 computes(word_kinship)
+need    check.A2 parses(rely_expression, ksl_text)

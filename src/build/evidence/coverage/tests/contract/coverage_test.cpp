@@ -326,6 +326,53 @@ TEST_CASE("coverage: a build that fails is told, the tests are not run") {
   CHECK(rig.asked.empty());
 }
 
+TEST_CASE("coverage: a part that a test of a guarantee runs and nothing leads to is a hidden link") {
+  Three t;
+  const std::string file = "blocks/lib/ring/tests/ring_test.cpp";
+  t.project.set("lib/ring/tests/ring_test.cpp", "TEST_CASE(\"push\") { CHECK(push(1) == width(7)); }\nTEST_CASE(\"other\") { load(1); }\n");
+  const std::string ring = "part    take take.cpp\n", give = ring + "give    put.G1 stores(items) ev=push\nproof   put.G1 \"push\"\n";
+  t.project.edit("lib/ring/block.ksl", ring, give);
+  const auto runs = [&](RanLines lines, bool passed = true) {
+    lines[file] = {1};
+    return ran(std::move(lines), passed);
+  };
+  auto hidden = [&](std::vector<std::pair<std::string, TestRan>> all, int lines = 3) {
+    const auto schema = t.project.schema();
+    const auto graph = t.project.units();
+    const auto a = guarantees::assemble(schema, graph);
+    Scripted rig(t, std::move(all));
+    const auto m = measure_tests(rig, graph, {});
+    REQUIRE(m);
+    std::string out;
+    for (const auto& h : hidden_links(*m, a, t.project.path(), lines)) out += h.ref + " -> " + h.part + " (" + base::join(h.tests, ", ") + ")\n";
+    return out;
+  };
+  // The test names push and width; go of the program and load of the files run without a word of either.
+  const auto all = both(kPush, both(kWidth, both(kGo, kLoad)));
+  CHECK(hidden({{"push", runs(all)}, {"load", ran(kLoad)}, {"pop", ran(kPop)}}) == "lib.ring:put.G1 -> app (push)\nlib.ring:put.G1 -> lib.file (push)\n");
+  CHECK(hidden({{"push", runs(all)}, {"load", ran(kLoad)}, {"pop", ran(kPop)}}, 9).empty());                       // too few of their lines
+  CHECK(hidden({{"push", runs(all, false)}, {"load", ran(kLoad)}, {"pop", ran(kPop)}}).empty());                   // a test that fails proves nothing
+  CHECK(hidden({{"push", runs(all)}, {"load", ran(both(kGo, kLoad))}, {"pop", ran(both(kPop, both(kGo, kLoad)))}}).empty());  // what every test runs is the start of the program
+  // The formula names it, or the code leads there.
+  t.project.edit("lib/ring/block.ksl", give, give + "need    put.A1 reads(items) by=lib.file\n");
+  CHECK(hidden({{"push", runs(all)}, {"load", ran(kLoad)}, {"pop", ran(kPop)}}) == "lib.ring:put.G1 -> app (push)\n");
+  t.project.edit("lib/ring/block.ksl", "use     text\n", "use     text\ncall    app:go\n");
+  t.project.edit("lib/ring/impl/ring.cpp", "return slot(n);", "return slot(go(n));");
+  CHECK(hidden({{"push", runs(all)}, {"load", ran(kLoad)}, {"pop", ran(kPop)}}).empty());
+  // A program that runs whole leads to all of its parts.
+  t.project.edit("lib/ring/impl/ring.cpp", "return slot(go(n));", "return slot(n);");
+  t.project.edit("app/block.ksl", "kind    leaf", "kind    entry");
+  CHECK(hidden({{"push", runs(all)}, {"load", ran(kLoad)}, {"pop", ran(kPop)}}).empty());
+}
+
+TEST_CASE("coverage: hidden links are told in a few lines") {
+  CHECK(to_text(std::vector<HiddenLink>{}).empty());
+  std::vector<HiddenLink> links = {{"lib.ring:put.G1", "app", {"push", "round", "both", "go"}}};
+  CHECK(to_text(links) == "hidden links? a test of the guarantee runs the part, and nothing it calls, needs or the test names leads there\n  lib.ring:put.G1 -> app: push, round, both and 1 more\n");
+  for (int i = 0; i < 30; ++i) links.push_back({"lib.ring:put.G2", "app", {"push"}});
+  CHECK(contains(to_text(links), "\n  ... 11 more\n"));
+}
+
 TEST_CASE("coverage: parts that failing tests run are suspected, those that passing tests run too less") {
   const Three t;
   const auto a = guarantees::assemble(t.schema, t.graph);
@@ -367,6 +414,13 @@ TEST_CASE("coverage: kept in a file and read again") {
   CHECK(none->tests.empty());
   test::write(file, "{ no json");
   CHECK_FALSE(load_tests(file));
+  test::write(file, R"js({"schema": "karkas.tests/1", "tests": [1, "push", {"name": "odd", "passed": "yes", "units": {"a": 1}, "files": 3}, {"name": "pop", "passed": false}]})js");
+  const auto odd = load_tests(file);
+  REQUIRE(odd);
+  REQUIRE(odd->tests.size() == 2);
+  CHECK(odd->find("odd")->units.empty());
+  CHECK_FALSE(odd->find("odd")->passed);  // it does not say so
+  CHECK_FALSE(odd->find("pop")->passed);
 }
 
 TEST_CASE("coverage: told in a few lines") {

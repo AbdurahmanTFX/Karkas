@@ -16,3 +16,9 @@ use     agents.bench.trial.plan
 use     base.os
 use     base.text
 inv     a copy has nothing of what came after its commit
+part    copies code=8d701b47bf3bd765
+give    copies.G1 builds(work_copy) ev=begin_work,copy_at at=86e588a4b553ab9e
+give    copies.G2 sets(card, work_copy) ev=lay_over at=db3d2bfcc1c66e41
+give    copies.G3 computes(code_change) ev=change_in at=0cdf3a3f44f182ff
+give    copies.G4 measures(hidden_check) ev=hidden_check at=50e5eb1d0518fe64
+give    copies.G5 verifies(hidden_check) ev=wrong_with_check at=c5c1652aed310b40

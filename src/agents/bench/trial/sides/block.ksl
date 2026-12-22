@@ -7,6 +7,7 @@ fn      start_options(plan, argv, dir) -> base::RunOptions
 fn      ask_argv(plan, model, prompt, cfg) -> vector<string>
 fn      ask_alone(plan, prompt, empty, cfg) -> Result<TrialAnswer>
 fn      conduct_of(log, side, copy, block_of) -> Conduct
+fn      foreign_programs(plan, side) -> set<string>
 call    agents.bench.methods:bench_claude_argv
 call    agents.bench.methods:bench_karkas_files
 call    agents.bench.methods:parse_claude_json
@@ -17,3 +18,9 @@ use     base.templates
 use     base.text
 use     project.config
 inv     an orchestrator that read code is told apart from one that did not
+inv     a side that started the program of another side is told apart from one that did not
+part    sides code=0ab01e7cda717274
+give    sides.G1 builds(side_start) ev=start_options,start_side at=737c1425410002f2
+give    sides.G2 measures(agent_conduct) ev=conduct_of at=20f0d3a4809c5d68
+give    sides.G3 computes(foreign_program) ev=foreign_programs at=a8c1fbb00b66368a
+give    sides.G4 reads(model_answer) ev=ask_alone at=2689b1d5622efe35

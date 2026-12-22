@@ -112,6 +112,52 @@ TEST_CASE("testing: a project's own build command builds it, Karkas configures n
   }
 }
 
+TEST_CASE("testing: imported code without CMake is built and tested by its own commands, nothing is written beside it (ADR 0095)") {
+  test::TempDir d{"makefile"};
+  test::write(d / "project.ksl", "@project own\nlang cpp\nbuild cmake-ninja\nstd c++20\ntest doctest\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose runs\nkind entry\nthread main\nfiles src/main.c\n");
+  test::write(d / "src/main.c", "int main(void) { return 0; }\n");
+  project::Config cfg;
+  {
+    build::TestService svc(d.path(), cfg);
+    const auto r = svc.build_and_test({"app"});
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+    CHECK_FALSE(r->build_ok);  // nothing compiled it, so nobody may believe that it compiles
+    CHECK(base::contains(r->text, "[project] build_command"));
+    const auto program = svc.build_program({}, {});
+    REQUIRE_FALSE(program);
+    CHECK(base::contains(program.error().message, "[project] build_command"));
+  }
+  cfg.build_command = shell("echo built by make", "echo built by make");
+  {
+    build::TestService svc(d.path(), cfg);
+    const auto r = svc.build_and_test({"app"});
+    REQUIRE(r);
+    CHECK(r->ok);
+    CHECK(base::contains(r->text, "no tests"));
+    CHECK(base::contains(r->text, "[test] command"));  // and not what a build that Karkas made up has none of
+  }
+  cfg.test_command = shell("echo 3 of 3 pass", "echo 3 of 3 pass");
+  {
+    build::TestService svc(d.path(), cfg);
+    const auto r = svc.build_and_test({"app"});
+    REQUIRE(r);
+    CHECK(r->ok);
+    CHECK(base::contains(r->text, "tests (" + cfg.test_command + "): ok"));
+  }
+  cfg.test_command = "exit 4";
+  {
+    build::TestService svc(d.path(), cfg);
+    const auto r = svc.build_and_test({});
+    REQUIRE(r);
+    CHECK_FALSE(r->ok);
+    CHECK(base::contains(r->text, "FAILED (exit 4)"));
+  }
+  CHECK_FALSE(std::filesystem::exists(d / "CMakeLists.txt"));
+  CHECK_FALSE(std::filesystem::exists(d / "cmake"));
+  CHECK_FALSE(std::filesystem::exists(d / "build"));
+}
+
 TEST_CASE("testing: the counts of node --test are kept, its passed tests are not listed (ADR 0090)") {
   const std::string out =
       "\u2714 is_muted always reflects the latest boolean passed to set_muted (1.08ms)\n\u2714 unlock swallows constructor errors (11.8ms)\n"

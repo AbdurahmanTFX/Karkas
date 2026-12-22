@@ -109,7 +109,7 @@ TEST_CASE("trial: the announcement names the sides, the rules and every threshol
   t.plan.seed = 77;
   const auto text = announcement(t.plan, "0.4.0");
   for (const auto* s : {"Karkas 0.4.0", "cards at `abc`", "- **A**: Claude Code with its own tools, model sonnet", "an orchestrator (model opus)", "sends workers (model haiku)", "- **K1**", "seed 77",
-                        "`make test`", "| among the first three | at least 55 % |", "| paid after | at most 40 tasks |", "v1.1, legacy, v1.1-closure", "| H6 |", "3 times"}) {
+                        "a side that starts the program of another one does not count", "`make test`", "| among the first three | at least 55 % |", "| paid after | at most 40 tasks |", "v1.1, legacy, v1.1-closure", "| H6 |", "3 times"}) {
     CHECK_MESSAGE(contains(text, s), s);
   }
   CHECK_FALSE(contains(text, "**B**"));
@@ -172,6 +172,17 @@ TEST_CASE("trial: what was not measured is no threshold reached") {
     CHECK(v.got == "not measured");
   }
   CHECK(contains(r.text, "0 of 11 thresholds reached, 0 missed, 11 not measured. The gate cannot be judged before the rest is measured."));
+}
+
+TEST_CASE("trial: a file a person broke stops the report with its reason") {
+  for (const auto& [file, text] : {std::pair("cards/cost.json", R"({"usd": "much"})"), {"known.json", R"({"share": "all"})"}, {"navigation.json", R"({"profiles": [{"profile": "v1.1", "answers": [{"id": "t01", "low": "first"}]}]})"}}) {
+    CAPTURE(file);
+    const Trial t;
+    test::write(t.d / file, text);
+    const auto r = report_of(t.d.path());
+    REQUIRE_FALSE(r);
+    CHECK(contains(r.error().message, "a file of the trial cannot be read"));
+  }
 }
 
 TEST_CASE("trial: K against A, with the marking and without it") {

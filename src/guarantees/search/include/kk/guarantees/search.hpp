@@ -88,6 +88,9 @@ struct ShowOptions {
 };
 // One line a row, about 40 tokens each.
 std::string to_text(const SearchResult& r, const std::vector<Subject>& subjects, const ShowOptions& o = {});
+// Why this subject answers the task or does not: each requirement with the claim that answers it, or the one that comes nearest and
+// what stands in its way.
+std::string why_text(const project::Words& words, const std::vector<Subject>& subjects, const Task& task, std::size_t subject, const Profile& p = Profile::v11());
 // karkas.spec.search/1
 nlohmann::json to_json(const SearchResult& r, const std::vector<Subject>& subjects, const ShowOptions& o = {});
 

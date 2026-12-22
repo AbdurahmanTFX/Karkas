@@ -285,7 +285,7 @@ std::string to_text(const Review& r) {
   for (const auto& l : r.lines) {
     std::string s = l.sign == '~' ? fmt::format("~ {} {}  ->  {}", l.ref, l.before, l.after) : fmt::format("{} {} {}", l.sign, l.ref, l.sign == '-' ? l.before : l.after);
     if (l.sign != '-') s += "\n      " + stands_on(l);
-    if (!l.relied.empty()) s += (l.sign == '-' ? "\n      relied on by " : "\n      relied on by ") + names(l.relied);
+    if (!l.relied.empty()) s += "\n      relied on by " + names(l.relied);
     lines.push_back(std::move(s));
   }
   out += cut(lines, kMostText);

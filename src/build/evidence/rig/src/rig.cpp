@@ -30,7 +30,6 @@
 #include "kk/build/testing.hpp"
 #include "kk/edit/gen.hpp"
 #include "kk/project/config.hpp"
-#include "kk/project/lang.hpp"
 #include "kk/project/schema.hpp"
 #include "lines.hpp"
 
@@ -388,7 +387,7 @@ Result<std::unique_ptr<IRig>> make_rig(const fs::path& root, const project::Conf
   bool generated = false;
   if (e.build_command.empty() && (e.list_command.empty() || e.coverage_command.empty()) && !analysis::has_own_cmake(root)) {
     const auto schema = project::load_schema(root);
-    generated = schema && project::project_has_cpp(schema->project) && std::ranges::any_of(schema->blocks, [](const project::Block& b) { return b.has_code(); });
+    generated = schema && analysis::generates_cmake(*schema) && std::ranges::any_of(schema->blocks, [](const project::Block& b) { return b.has_code(); });
     if (!generated) return fail("evidence", kHow);
   }
   auto rig = std::make_unique<Rig>(root, cfg, o, generated);

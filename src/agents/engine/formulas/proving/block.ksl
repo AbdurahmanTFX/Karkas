@@ -38,3 +38,14 @@ use     project.words
 inv     a test is a proof only by lines that are there, ran, check something
 inv     who writes the test of a guarantee does not see the code
 inv     a test that fails on the code as it is changes neither the code nor the guarantee
+part    checks code=0f3c9ee1bee90e8f checks.cpp checks.hpp
+part    linking code=71fef4febd43f861 linking.cpp
+part    proving code=2e242da10f88e0ab proving.cpp proving.hpp
+give    checks.G1 parses(test_link, model_answer) ev=links_of at=ddf504575bacb192
+give    linking.G1 computes(test_link) ev=link_tests at=f62d57cbdcbe089a
+give    linking.G2 computes(price_estimate) ev=link_estimate at=a1f4545430d3ea48
+give    proving.G1 builds(guarantee_test) ev=prove at=d95f442ba6517182
+need    linking.A1 parses(test_link, model_answer)
+need    linking.A2 reads(model_answer)
+need    linking.A3 reads(test_code)
+need    linking.A4 sets(proof, guarantee)

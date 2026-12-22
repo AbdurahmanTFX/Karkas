@@ -105,7 +105,7 @@ Result<json> read(const fs::path& file, std::string_view schema) {
   auto text = base::read_file(file);
   if (!text) return std::unexpected(text.error());
   auto j = json::parse(*text, nullptr, false);
-  if (!j.is_object() || j.value("schema", "") != schema) return fail("trial", fmt::format("{} is no {}", file.string(), schema));
+  if (!j.is_object() || base::json_str(j, "schema") != schema) return fail("trial", fmt::format("{} is no {}", file.string(), schema));
   return j;
 }
 

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <nlohmann/json.hpp>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -173,6 +174,28 @@ TEST_CASE("trial: an orchestrator that reads code spoils the run, a service that
   const auto spent = ended(R"({"type":"result","subtype":"error_max_budget_usd","is_error":true})");
   CHECK(spent.finished);
   CHECK(spent.error.empty());  // it had its money and did not solve it
+}
+
+TEST_CASE("trial: the programs a side started, and those that belong to another side") {
+  Start x;
+  using Names = std::set<std::string>;
+  auto started = [&](const std::string& command) { return conduct_of(use("1", "Bash", {{"command", command}}), {.name = "A"}, x.s.copy, block_of).programs; };
+  CHECK(started("cd build && QUIET=1 codegraph explore \"how\" | head -5; timeout 60 /usr/bin/karkas check") == Names{"cd", "codegraph", "head", "karkas"});
+  CHECK(started("npx -y @colbymchenry/codegraph@latest query x") == Names{"codegraph"});
+  CHECK(started("bash -c 'karkas query locate sum'") == Names{"karkas"});
+  CHECK(started("grep -rn karkas docs") == Names{"grep"});  // a word it looks for is no program
+  CHECK(started("make && ./build/karkas check; if test -f x; then $(python3 -m graph) ; fi") == Names{"fi", "graph", "make", "test"});  // the repository may build a karkas of its own
+  CHECK(conduct_of(use("1", "Read", {{"file_path", "karkas"}}), {.name = "A"}, x.s.copy, block_of).programs.empty());
+
+  test::write(x.d / "g.json", R"({"mcpServers": {"codegraph": {"command": "npx", "args": ["-y", "@colbymchenry/codegraph", "serve", "--mcp"]}, "graph": {"command": "/opt/graph"}}})");
+  x.plan.sides = {{.name = "A"}, {.name = "B"}, {.name = "G", .mcp = (x.d / "g.json").string()}, {.name = "K"}, {.name = "K1"}};
+  auto foreign = [&](const char* name) { return foreign_programs(x.plan, *x.plan.side(name)); };
+  CHECK(foreign("A") == Names{"codegraph", "graph", "karkas"});
+  CHECK(foreign("G") == Names{"karkas"});
+  for (const char* name : {"B", "K", "K1"}) CHECK(foreign(name) == Names{"codegraph", "graph"});
+  x.plan.sides = {{.name = "A"}, {.name = "K"}};
+  CHECK(foreign("A") == Names{"karkas"});
+  CHECK(foreign("K").empty());
 }
 
 #ifndef _WIN32  // the stand-in is a shell script (docs/adr/0046)

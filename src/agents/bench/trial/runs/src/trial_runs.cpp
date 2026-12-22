@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -72,7 +73,7 @@ std::string to_json(const TrialRun& r) {
 
 std::optional<TrialRun> run_of(const std::string& text) {
   const auto j = json::parse(text, nullptr, false);
-  if (!j.is_object() || j.value("schema", "") != "karkas.trial.run/1") return std::nullopt;
+  if (!j.is_object() || base::json_str(j, "schema") != "karkas.trial.run/1") return std::nullopt;
   try {
     TrialRun r;
     r.task = j.at("task");
@@ -243,10 +244,13 @@ class Stand {
     r.dispatched = c.dispatched;
     r.seen = c.seen;
     r.outside = c.outside;
+    std::vector<std::string> foreign;
+    std::ranges::set_intersection(c.programs, foreign_programs(plan_, side), std::back_inserter(foreign));
     if (x->timed_out) r.notes.push_back(fmt::format("stopped after {} minutes", plan_.run_minutes));
     if (!c.error.empty()) r.invalid = "the service: " + c.error;
     else if (!c.finished && !x->timed_out) r.invalid = "the service: the session ended without a result: " + base::truncate_utf8(base::trim(x->output), 300);
     else if (!c.forbidden.empty()) r.invalid = "the orchestrator read code: " + base::join(c.forbidden, ", ");
+    else if (!foreign.empty()) r.invalid = "it started what belongs to another side: " + base::join(foreign, ", ");
     return {};
   }
 

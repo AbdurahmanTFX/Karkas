@@ -18,3 +18,17 @@ use     project.schema
 use     project.words
 inv     no line of a neighbour's body is ever in it
 inv     the code of the part is never cut
+part    source code=e49d6ab628e1e84d source.cpp source.hpp
+part    near code=b204a2716e519cc1 near.cpp
+part    slice code=e1500d00d212ca5b slice.cpp slice.hpp
+give    source.G1 reads(code_file) ev=Source::code,code_of at=ea811b7ff351f4ab
+give    source.G2 computes(signature) ev=signature_of at=6b2545caf77353fc
+give    source.G3 computes(code_comment) ev=comment_of at=f1dc5900d3178dcd
+give    near.G1 computes(near_words) ev=words_near at=5a1f8c10aeca316e
+give    near.G2 builds(word_meaning) ev=predicates_text,words_of at=98aebc5453135547
+give    slice.G1 builds(slice) ev=slice_of at=a8aec450ecdf69b4
+need    source.A1 builds(code_unit)
+need    near.A1 computes(word_kinship)
+need    slice.A1 reads(code_file)
+need    slice.A2 computes(signature)
+need    slice.A3 builds(assembly)

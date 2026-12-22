@@ -154,6 +154,16 @@ TEST_CASE("trial: every task is said once in the words of the project, a failure
   CHECK(j["usd"] == doctest::Approx(1.5));
 }
 
+TEST_CASE("trial: a sum a person wrote as words is counted anew") {
+  Asked a;
+  a.bad.clear();
+  test::write(a.d / "formulas.json", R"({"usd": "nothing", "tokens": null, "questions": []})");
+  const auto r = say_tasks(a.d.path(), a.find(), 10);
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+  CHECK(a.file("formulas.json")["usd"] == doctest::Approx(1.5));
+  CHECK(a.file("formulas.json")["tokens"] == 330);
+}
+
 TEST_CASE("trial: no task is asked about once the sum is spent") {
   Asked a;
   a.bad.clear();

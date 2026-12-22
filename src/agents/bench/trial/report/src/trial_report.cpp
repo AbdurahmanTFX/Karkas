@@ -3,6 +3,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -538,9 +539,13 @@ VoidResult search_tasks(const fs::path& dir, const guarantees::Book& base) {
 }
 
 Result<TrialReport> report_of(const fs::path& dir) {
-  auto r = Report::read_all(dir);
-  if (!r) return std::unexpected(r.error());
-  return r->make();
+  try {
+    auto r = Report::read_all(dir);
+    if (!r) return std::unexpected(r.error());
+    return r->make();
+  } catch (const json::exception& e) {
+    return fail("trial", std::string("a file of the trial cannot be read: ") + e.what());
+  }
 }
 
 }  // namespace kk::agents

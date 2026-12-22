@@ -13,3 +13,9 @@ use     analysis.units
 use     base.os
 use     base.text
 inv     an answer that was paid is written before the next question
+part    asked code=660f1a3a8a65a470
+give    asked.G1 measures(model_memory) ev=ask_known,knows_code,knows_task at=46eb206d987a4bb8
+give    asked.G2 parses(task_formula, task_text) ev=say_tasks at=1442bea28f1a5f9b
+give    asked.G3 computes(cause) ev=name_causes at=61590f46b8d4d142
+need    asked.A1 reads(trial_task)
+need    asked.A2 writes(trial_task)

@@ -15,6 +15,7 @@
 #include "kk/base/paths.hpp"
 #include "kk/base/target_template.hpp"
 #include "kk/base/text.hpp"
+#include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/project_files.hpp"
 #include "kk/project/schema.hpp"
@@ -258,6 +259,15 @@ CmakeHashes cmake_hashes(std::string_view text) {
 bool has_own_cmake(const fs::path& root) {
   auto text = base::read_file(root / "CMakeLists.txt");
   return text && !cmake_hashes(*text).generated;
+}
+
+bool generates_cmake(const project::Schema& schema) {
+  if (!project::project_has_cpp(schema.project) || has_own_cmake(schema.root)) return false;
+  bool imported = false, own = false;
+  for (const auto& b : schema.blocks) {
+    if (b.has_code()) (b.external() ? imported : own) = true;
+  }
+  return own || !imported;
 }
 
 std::vector<std::string> cmake_targets_of(const project::Schema& schema, std::string_view cmake_text, const std::vector<std::string>& blocks) {

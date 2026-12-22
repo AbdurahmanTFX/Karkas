@@ -183,6 +183,26 @@ TEST_CASE("marks: after a change only what is behind has to be spoken of") {
   CHECK(l.line("fse", "give table.G2") == "");
 }
 
+TEST_CASE("marks: a guarantee said again as it was is said to hold") {
+  Lib l;
+  {
+    auto m = l.marks();
+    ok(m.write_formula("fse:table", draft(R"js({"gives": [{"claim": "builds(table) @multithread", "evidence": ["build_table"]}]})js")));
+  }
+  l.p.edit("fse/impl/fse.cpp", "return helper(", "return 1 * helper(");
+  {
+    auto m = l.marks();
+    REQUIRE(guarantees::behind(m.assembly()).size() == 1);
+    CHECK(base::join(ok(m.write_formula("fse:table", draft(R"js({"whole": false, "gives": [{"claim": "builds( table )@multithread", "evidence": ["build_table"]}]})js"))).changed, " ") == "G1");
+    CHECK(guarantees::behind(m.assembly()).empty());
+  }
+  l.p.edit("fse/impl/fse.cpp", "return 1 * helper(", "return 2 * helper(");
+  auto m = l.marks();
+  REQUIRE(guarantees::behind(m.assembly()).size() == 1);
+  ok(m.write_formula("fse:table", draft(R"js({"whole": false, "gives": [{"id": "G1", "claim": "builds(table) @multithread"}]})js")));
+  CHECK(guarantees::behind(m.assembly()).empty());
+}
+
 TEST_CASE("marks: whoever says that it still holds") {
   Lib l;
   {
@@ -261,6 +281,23 @@ TEST_CASE("marks: a new name of a function is carried to the cards") {
   CHECK(guarantees::behind(m.assembly()).empty());
 }
 
+TEST_CASE("marks: a guarantee whose part is gone from the card does not stop a rename") {
+  Lib l;
+  l.p.set("fse/block.ksl", card("fse", "fn      build_table(n) -> int\npart    table build_table helper\npart    order sort_table\ngive    ghost.G1 keeps(order) ev=sort_table\n"));
+  {
+    auto m = l.marks();
+    ok(m.write_formula("fse:order", draft(R"js({"gives": [{"claim": "keeps(order)", "evidence": ["sort_table"]}]})js")));
+  }
+  l.p.edit("fse/impl/fse.cpp", "int sort_table(int n)", "int order_table(int n)");
+  l.p.edit("fse/impl/fse.cpp", "helper(sort_table(n))", "helper(order_table(n))");
+  auto m = l.marks();
+  const auto r = m.carry_renames();
+  REQUIRE(r.has_value());
+  REQUIRE(r->size() == 1);
+  CHECK(l.line("fse", "give order.G1") == "give order.G1 keeps(order) ev=order_table");
+  CHECK(l.line("fse", "give ghost.G1") == "give ghost.G1 keeps(order) ev=order_table");
+}
+
 TEST_CASE("marks: a card somebody changed meanwhile is read again") {
   const Lib l;
   auto m = l.marks();
@@ -330,6 +367,19 @@ TEST_CASE("marks: what was exported comes back without a change, a card that say
   CHECK(base::join(r.written, " ") == "fse:table");
   CHECK_FALSE(base::contains(base::join(r.problems, "\n"), "bare"));
   CHECK(l.text("blocks/fse/block.ksl") == before);
+}
+
+TEST_CASE("marks: a card read elsewhere relies on the same claims, whatever numbers they get there") {
+  const Lib l;
+  auto m = l.marks();
+  const auto r = edit::import_cards(m, json::parse(R"js([{"block": "fse:table", "provides": [
+        {"id": "G2", "claim": "keeps(order)", "when": ["multithread"], "kind": "impl", "evidence": ["sort_table"]},
+        {"id": "G4", "claim": "builds(table)", "evidence": ["build_table"], "rely": "G2 & (A3 | A2)"}],
+      "assumes": [{"id": "A2", "claim": "decodes(frame)"}, {"id": "A3", "claim": "decodes(table)", "when": ["multithread"]}]}])js"));
+  CHECK_MESSAGE(r.problems.empty(), base::join(r.problems, "\n"));
+  CHECK(l.line("fse", "need table.A1") == "need table.A1 decodes(frame)");
+  CHECK(l.line("fse", "need table.A2") == "need table.A2 decodes(table) @multithread");
+  CHECK(l.line("fse", "give table.G2") == "give table.G2 builds(table) ev=build_table rely=\"G1 & (A2 | A1)\"");
 }
 
 TEST_CASE("marks: what is only held changes no file") {

@@ -14,3 +14,8 @@ use     base.text
 use     guarantees.assembly
 use     project.model
 inv     every commit that is no task is named with its reason
+part    tasks code=f1f04e6c51e18e84
+give    tasks.G1 builds(trial_task) ev=choose_tasks at=543756c3e4f8ee07
+give    tasks.G2 reports(trial_task, user) ev=to_markdown at=841fcef2e0129b37
+need    tasks.A1 reads(commit)
+need    tasks.A2 computes(touched_part)

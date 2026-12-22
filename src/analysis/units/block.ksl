@@ -9,3 +9,14 @@ use     project.model
 use     project.schema
 inv     the same project gives the same graph
 inv     a unit keeps its hash when its code only moves
+part    units code=de779df70e77a88b Builder CodeSpan Def Unit
+part    links code=a7a0012e5ccefe91 Builder::full Builder::in_module Builder::index Builder::link Builder::loose_calls Builder::made Builder::meaning Builder::methods
+part    links Builder::named_calls Builder::near Builder::plain Builder::resolve Builder::types_near UnitEdge UnitGraph build_units common_method cut_last
+give    units.G1 builds(code_unit) ev=Builder::add,Builder::add_named,Builder::add_rest,Builder::collect,Builder::finish at=fe8499302692b6a8
+give    units.G2 computes(code_hash) ev=Builder::finish at=0214b530d4f360d2
+give    links.G1 builds(unit_graph) ev=Builder::link,Builder::loose_calls,Builder::made,Builder::named_calls,build_units at=5f05d98107e6008c
+give    links.G2 computes(unit_link) ev=UnitGraph::callers,UnitGraph::out at=47a822a28cae93af
+give    links.G3 computes(shared_name) ev=UnitGraph::shared at=3c6953a07d97a617
+give    links.G4 computes(call_target) kind=impl ev=Builder::in_module,Builder::methods,Builder::resolve,Builder::types_near at=3cd7577d6cd16f58
+need    units.A1 computes(file_facts) by=analysis.facts
+need    links.A1 builds(code_unit)

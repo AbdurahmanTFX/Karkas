@@ -14,3 +14,13 @@ use     project.model
 use     project.schema
 inv     functions that call each other in a circle stay in one part
 inv     every unit of the block is in exactly one part
+part    parts code=287a682485838756 parts.cpp parts.hpp
+part    divide code=9c4ee52d69220739 divide.cpp
+give    parts.G1 computes(part_membership) ev=parts_of at=9f84b5e151d5fd75
+give    parts.G2 computes(code_hash) ev=units_hash at=273cf53d9640f567
+give    parts.G3 computes(cut_circle) ev=cut_circles at=47191a2b33876b83
+give    divide.G1 builds(division) @undivided ev=divide at=c9b76a3e9e4f2a41
+give    divide.G2 builds(division) @divided ev=keep at=338d5d69d32b92c3
+need    parts.A1 builds(unit_graph)
+need    divide.A1 builds(unit_graph)
+need    divide.A2 computes(part_membership)

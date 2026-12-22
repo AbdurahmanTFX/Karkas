@@ -51,7 +51,7 @@ struct ServerOptions {
   // kk_pins: the pinned instructions of a block and the nested ones above it (docs/adr/0059); read-only.
   std::function<std::string(const std::string& block)> pins;
   // kk_spec_*: the formulas of the parts (docs/adr/0095), offered when the project has any. mark: `formula` is JSON.
-  std::function<Result<std::string>(const std::string& task, int top)> spec_search;
+  std::function<Result<std::string>(const std::string& task, int top, const std::string& why)> spec_search;
   std::function<Result<std::string>(const std::string& what)> spec_card;
   std::function<Result<std::string>(const std::string& part, int budget)> spec_slice;
   std::function<Result<std::string>(const std::string& part, const std::string& formula)> spec_mark;

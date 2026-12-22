@@ -3,6 +3,8 @@
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <filesystem>
 #include <iostream>
@@ -216,14 +218,16 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                  {{"type", "object"},
                   {"properties",
                    {{"task", str_prop("what has to hold: \"repair: decodes(block) @multithread; reports(error, user)\"; add | change | repair, conditions after @")},
-                    {"top", {{"type", "integer"}, {"description", "rows, default 12"}}}}},
+                    {"top", {{"type", "integer"}, {"description", "rows, default 12"}}},
+                    {"why", str_prop("block:part or a block: why it is found or not, claim by claim, instead of the rows")}}},
                   {"required", {"task"}}}});
   }
   if (o.spec_card) {
     t.push_back({"kk_spec_card",
-                 "What a part, a block, a group or the project guarantees and relies on, and who meets its needs. \"words\": the "
-                 "predicates and the dictionary; \"state\": which formulas are missing or behind their code.",
-                 {{"type", "object"}, {"properties", {{"what", str_prop("block:part, a block id, words, state; empty = the project")}}}}});
+                 "What a part, a block, a group or the project guarantees and relies on, and who meets its needs. A guarantee "
+                 "(block:part.G1): who relies on it, ask before you change it. \"words\": the predicates and the dictionary; \"state\": which "
+                 "formulas are missing or behind their code.",
+                 {{"type", "object"}, {"properties", {{"what", str_prop("block:part, block:part.G1, a block id, words, state; empty = the project")}}}}});
   }
   if (o.spec_slice) {
     t.push_back({"kk_spec_slice",
@@ -440,6 +444,21 @@ struct Call {
   [[nodiscard]] std::string text(const std::string& t, bool is_error = false) const { return response(id, text_result(t, is_error)); }
   [[nodiscard]] std::string of(const Result<std::string>& r) const { return r ? text(*r) : text(r.error().message, true); }
   [[nodiscard]] std::string arg(const char* key) const { return base::json_text(args, key); }
+  // A number, also written as text ("3", "L2", "2000 tokens") as models do; what has none counts as not given.
+  [[nodiscard]] int number(const char* key, int otherwise) const {
+    const auto v = arg(key);
+    auto from = v.find_first_of("0123456789");
+    if (from == std::string::npos) return otherwise;
+    if (from > 0 && v[from - 1] == '-') --from;
+    double n = otherwise;
+    std::from_chars(v.data() + from, v.data() + v.size(), n);
+    return static_cast<int>(std::clamp(n, -1e9, 1e9));
+  }
+  // A yes, also written as text.
+  [[nodiscard]] bool flag(const char* key) const {
+    const auto v = base::to_lower(base::trim(arg(key)));
+    return v == "true" || v == "yes" || v == "1";
+  }
   // The strings of an array argument; what is no string is left out.
   [[nodiscard]] std::vector<std::string> strings(const char* key) const {
     std::vector<std::string> out;
@@ -470,7 +489,7 @@ std::optional<std::string> agents_tool(const Call& c, const ServerOptions& o, co
   if (c.name == "kk_task" || c.name == "kk_debug") {
     return c.of(o.start_ticket(c.name == "kk_task" ? "feature" : "bug", c.arg("text"), c.strings("facts"), c.arg("block"), c.arg("agent")));
   }
-  if (c.name == "kk_ticket_run") return c.of(o.run_ticket(c.arg("id"), c.args.value("force", false), c.arg("note"), c.arg("agent")));
+  if (c.name == "kk_ticket_run") return c.of(o.run_ticket(c.arg("id"), c.flag("force"), c.arg("note"), c.arg("agent")));
   if (c.name == "kk_prototype") {
     json sketch = c.args.is_object() ? c.args : json::object();
     sketch.erase("action");
@@ -481,11 +500,11 @@ std::optional<std::string> agents_tool(const Call& c, const ServerOptions& o, co
     return c.of(o.implement(target.empty() ? std::string("all") : target));
   }
   if (c.name == "kk_agent_next") {
-    int wait = std::clamp(c.args.value("wait_s", 20), 0, 300);
-    return response(c.id, turn_result(o.agent_next(c.arg("run"), wait, c.args.value("list", false), c.arg("after"), c.strings("seen")), false, project));
+    int wait = std::clamp(c.number("wait_s", 20), 0, 300);
+    return response(c.id, turn_result(o.agent_next(c.arg("run"), wait, c.flag("list"), c.arg("after"), c.strings("seen")), false, project));
   }
   if (c.name == "kk_agent_act") {
-    int wait = std::clamp(c.args.value("wait_s", 60), 0, 300);
+    int wait = std::clamp(c.number("wait_s", 60), 0, 300);
     std::string calls = c.args.contains("calls") ? c.args["calls"].dump() : "[]";
     const auto r = o.agent_act(c.arg("turn"), c.arg("text"), calls, wait);
     return r ? response(c.id, turn_result(*r, false, project)) : c.of(r);
@@ -524,7 +543,7 @@ std::string note_bug(const Call& c, analysis::Index& idx) {
   if (const auto* schema = idx.schema(); schema != nullptr) {
     block = project::block_named_in(where, *schema);
     if (block.empty()) block = project::block_named_in(summary, *schema);
-    if (!block.empty() && !c.args.value("distinct", false)) {
+    if (!block.empty() && !c.flag("distinct")) {
       auto bugs = project::open_bugs(store, *schema);
       if (bugs) {
         if (auto it = bugs->find(block); it != bugs->end() && !it->second.empty()) {
@@ -571,7 +590,7 @@ std::string ticket_tool(const Call& c, analysis::Index& idx) {
 // kk_view: a group at level 1, a leaf at level 2, unless the call names one; the model line of the block at the end.
 std::string view_tool(const Call& c, analysis::Index& idx, const ServerOptions& o, const analysis::ViewOptions& vo) {
   std::string b = c.arg("block");
-  int level = c.args.value("level", 0);
+  int level = c.number("level", 0);
   if (level == 0) {
     auto snap = idx.snapshot();
     const auto* row = snap.block(b);
@@ -595,7 +614,7 @@ std::string drift_tool(const Call& c, analysis::Index& idx) {
 // The tools that read the index (updated before the call): views, notes, tickets and the services of the program.
 std::string index_tool(const Call& c, analysis::Index& idx, const ServerOptions& o) {
   const std::string& name = c.name;
-  analysis::ViewOptions vo{c.args.value("use", false)};
+  analysis::ViewOptions vo{c.flag("use")};
   analysis::Views views(idx);
   if (name == "kk_now") return now_tool(c, idx, o);
   if (name == "kk_overview") return c.of(views.overview(vo));
@@ -612,7 +631,7 @@ std::string index_tool(const Call& c, analysis::Index& idx, const ServerOptions&
   if (name == "kk_removal_impact") return c.of(views.removal_impact(c.arg("target"), c.arg("kind"), o.analyzer));
   if (name == "kk_search") return c.of(views.search(c.arg("text")));
   if (name == "kk_locate") return c.of(views.locate(c.arg("text")));
-  if (name == "kk_history") return c.of(views.history(c.arg("block"), c.args.value("n", 10)));
+  if (name == "kk_history") return c.of(views.history(c.arg("block"), c.number("n", 10)));
   if (name == "kk_status") return c.of(views.status(c.arg("block")));
   if (name == "kk_probes") return c.of(views.probes(c.arg("target")));
   if (name == "kk_code") return c.of(views.code_of(c.arg("block"), c.arg("name")));
@@ -620,9 +639,9 @@ std::string index_tool(const Call& c, analysis::Index& idx, const ServerOptions&
   if (name == "kk_note_bug") return note_bug(c, idx);
   if (name == "kk_ticket_view" || name == "kk_ticket_append") return ticket_tool(c, idx);
   if (name == "kk_run_tests") return c.text(o.run_tests(c.arg("block")));
-  if (name == "kk_spec_search") return c.of(o.spec_search(c.arg("task"), c.args.value("top", 12)));
+  if (name == "kk_spec_search") return c.of(o.spec_search(c.arg("task"), c.number("top", 12), c.arg("why")));
   if (name == "kk_spec_card") return c.of(o.spec_card(c.arg("what")));
-  if (name == "kk_spec_slice") return c.of(o.spec_slice(c.arg("part"), c.args.value("budget", 0)));
+  if (name == "kk_spec_slice") return c.of(o.spec_slice(c.arg("part"), c.number("budget", 0)));
   if (name == "kk_spec_mark") {
     const auto f = c.args.value("formula", json::object());
     return c.of(o.spec_mark(c.arg("part"), f.is_string() ? f.get<std::string>() : f.dump()));

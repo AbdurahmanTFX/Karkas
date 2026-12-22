@@ -12,6 +12,7 @@
 
 using namespace kk;
 using namespace kk::guarantees;
+using base::contains;
 using test::claim;
 
 namespace {
@@ -211,6 +212,34 @@ TEST_CASE("search: the profile of the first experiment") {
   CHECK(id(s, r.rows[0]) == "a:p");
 }
 
+TEST_CASE("search: why a subject answers a task, and what stands in the way where it does not") {
+  std::vector<Subject> s = {
+      subject("a", {"decodes(frame) @valid_option", "reports(error_message, command_line)", "reports(message, long_help)", "keeps(table) @multithread", "decodes(table)"}),
+      subject("b", {"decodes(frame)", "keeps(block)"}, {}, {"format"}),
+      subject("c", {}),
+      subject("d", {"verifies(checksum)"}),
+      subject("e", {"keeps(table)"}),
+      subject("cli", {"parses(cli_option, command_line)"}),
+  };
+  s[0].state = "stale";
+  const auto t = task("repair: decodes(frame); reports(error_message, man_page); keeps(table); verifies(frame) | when: invalid_option | preserve: format");
+  CHECK(why_text(words(), s, t, 0) ==
+        "a: place 2 of 2, partial 0.50 (behind its code)\n"
+        "  decodes(frame): not G1 decodes(frame) @valid_option, it holds only when valid_option, the task says invalid_option\n"
+        "  reports(error_message,man_page): not G2 reports(error_message,command_line), command_line is not man_page\n"
+        "  keeps(table): G4 keeps(table) @multithread, exact, only when multithread, 0.50\n"
+        "  verifies(frame): it says nothing with verifies\n");
+  CHECK(contains(why_text(words(), s, t, 1), "b: left out (preserve.defines: format)\n  decodes(frame): G1 decodes(frame), exact, 1.00\n"));
+  CHECK(contains(why_text(words(), s, t, 1), "  keeps(table): not G2 keeps(block), block is not table\n"));
+  CHECK(why_text(words(), s, t, 2) == "c: it has no formula yet\n");
+  CHECK(contains(why_text(words(), s, t, 3), "d: not found\n"));
+  CHECK(contains(why_text(words(), s, t, 3), "  verifies(frame): not G1 verifies(checksum), checksum is not frame\n"));
+  // What a rule of the project expects beside the task.
+  const auto cli = why_text(words(), s, task("parses(cli_option, command_line)"), 5);
+  CHECK(contains(cli, "cli: place 1 of 1, exact 1.00\n  parses(cli_option,command_line): G1 parses(cli_option,command_line), exact, 1.00\n"));
+  CHECK(contains(cli, "  +C1 displays(cli_option,long_help): it says nothing with displays\n"));
+}
+
 TEST_CASE("search: a task is read from JSON and from a line, its words are checked") {
   auto j = nlohmann::json::parse(R"js({"schema": "karkas.spec.task/1.1", "task": "H04", "kind": "repair", "need": [{"claim": "sets(cli_option, table)", "when": ["multithread"]}],
     "given": ["parses(cli_option, command_line)"], "context": ["multithread"], "preserve": {"defines": ["format"]}, "symptom": [{"claim": "reports(error_message, user)", "observed": "missing"}],
@@ -233,6 +262,14 @@ TEST_CASE("search: a task is read from JSON and from a line, its words are check
   CHECK_FALSE(task_from_json(nlohmann::json::parse(R"js({"need": ["verifies(block"]})js")));
   CHECK_FALSE(parse_task("  "));
   CHECK(task("repair: verifies(block) @multithread; builds(table)").need.size() == 2);
+}
+
+TEST_CASE("search: a model may write what is seen as any kind of value") {
+  const auto t = task_from_json(nlohmann::json::parse(R"js({"need": ["verifies(block)"], "symptom": [{"claim": "reports(message)", "observed": null}, {"claim": "reports(error_message)", "observed": 3}]})js"));
+  REQUIRE(t);
+  REQUIRE(t->symptom.size() == 2);
+  CHECK(t->symptom[0].observed.empty());
+  CHECK(t->symptom[1].observed == "3");
 }
 
 TEST_CASE("search: a task is one line and back") {

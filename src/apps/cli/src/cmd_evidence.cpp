@@ -89,7 +89,7 @@ void tests_of(CLI::App& spec, App& app) {
       if (auto w = marks->add_proof(p.ref, p.test); !w) die(w.error().str());
       linked += fmt::format("  {}  <- \"{}\"\n", p.ref, p.test);
     }
-    std::cout << build::to_text(map, marks->assembly(), cfg.evidence.home_lines);
+    std::cout << build::to_text(map, marks->assembly(), cfg.evidence.home_lines) << build::to_text(build::hidden_links(map, marks->assembly(), app.root(), cfg.evidence.home_lines));
     if (!linked.empty()) std::cout << "linked by the names of the tests:\n" << linked;
     if (const auto v = build::vouched_for(map, marks->assembly(), root); !v.empty())
       std::cout << "their code changed and their tests still pass: " << base::join(v, ", ") << " (karkas spec holds --tested confirms them)\n";

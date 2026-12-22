@@ -257,7 +257,9 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     };
     // The formulas of the parts (ADR 0095), once the project has any: a dictionary or a divided block.
     if (const auto* s = idx->schema(); s != nullptr && (!s->words.own().empty() || std::ranges::any_of(s->blocks, [](const project::Block& b) { return !b.parts.empty(); }))) {
-      o.spec_search = [ix = idx.get()](const std::string& task, int top) { return guarantees::find_text(*open_book(*ix), task, {.top = static_cast<std::size_t>(std::max(top, 1))}); };
+      o.spec_search = [ix = idx.get()](const std::string& task, int top, const std::string& why) {
+        return guarantees::find_text(*open_book(*ix), task, {.top = static_cast<std::size_t>(std::max(top, 1)), .why = why});
+      };
       o.spec_card = [ix = idx.get()](const std::string& what) -> Result<std::string> {
         const auto book = open_book(*ix);
         if (what == "words") return guarantees::words_text(book->schema().words);

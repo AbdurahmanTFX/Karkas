@@ -79,6 +79,17 @@ std::vector<NamedProof> proofs_by_name(const TestMap& map, const guarantees::Ass
 // on the code as it is now and runs their evidence. That nothing new came with the change they do not say.
 std::vector<std::string> vouched_for(const TestMap& map, const guarantees::Assembly& now, const std::filesystem::path& root);
 
+// A test that proves a guarantee runs another part too, and nothing leads there: not what the part of the guarantee calls or needs,
+// not what the test names itself, not a program that runs whole. A callback, a registry, a global; or a need the formula lacks.
+struct HiddenLink {
+  std::string ref;                 // "lib.ring:put.G1"
+  std::string part;                // "lib.log:sink", the block where it is not divided
+  std::vector<std::string> tests;  // that show it
+};
+// Only tests that pass on the code as it is now, and parts they run at least `lines` lines of. What every test runs is left out: that
+// is the start of the program.
+std::vector<HiddenLink> hidden_links(const TestMap& map, const guarantees::Assembly& now, const std::filesystem::path& root, int lines);
+
 struct Suspect {
   std::string part;                // "lib.ring:take"
   double score = 0;                // Ochiai: 1 = every failing test runs it and no passing one does
@@ -94,5 +105,6 @@ std::filesystem::path tests_file(const std::filesystem::path& root);
 
 std::string to_text(const TestMap& map, const guarantees::Assembly& now, int home_lines);
 std::string to_text(const std::vector<Suspect>& suspects, std::size_t most = 10);
+std::string to_text(const std::vector<HiddenLink>& links);  // "" for none
 
 }  // namespace kk::build

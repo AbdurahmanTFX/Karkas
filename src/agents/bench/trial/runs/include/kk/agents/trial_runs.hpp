@@ -21,7 +21,7 @@ struct TrialRun {
   int rep = 1;
   std::string date;
   bool passed = false;
-  std::string invalid;  // why it does not count: the service failed, the orchestrator read code
+  std::string invalid;  // why it does not count: the service failed, the orchestrator read code, a side used the program of another
   double usd = 0, seconds = 0;
   std::map<std::string, ModelTokens> tokens;  // by model
   int turns = 0, dispatched = 0;

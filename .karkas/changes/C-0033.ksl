@@ -1,0 +1,10 @@
+@change C-0033
+from    mcp
+reason  Others measured that an agent which has to do without a tool finds it on the PATH and uses it through the shell (26 of 28 runs): such a run must not count
+status  approved
+--- diff
+~ @block agents.bench.trial.sides
++ fn foreign_programs(plan, side) -> set<string>
++ inv a side that started the program of another side is told apart from one that did not
+~ @block agents.bench.trial.runs
++ call agents.bench.trial.sides:foreign_programs

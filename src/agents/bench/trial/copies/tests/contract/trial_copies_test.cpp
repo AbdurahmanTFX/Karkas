@@ -96,6 +96,7 @@ TEST_CASE("trial: the change of a side is without the cards, the files of the st
   REQUIRE(lay_over(copy, x.d / "cards"));
   CHECK_FALSE(fs::exists(copy / "cost.json"));
   test::write(copy / "GUIDE of it.md", "how to use the cards\n");
+  test::write(copy / ".graph/graph.db", "an index of another tool\n");
   REQUIRE(begin_work(copy));
   auto none = change_in(copy);
   REQUIRE(none);
@@ -108,11 +109,13 @@ TEST_CASE("trial: the change of a side is without the cards, the files of the st
   test::write(copy / "lib/new.ksl", "@block new\n");
   test::write(copy / ".karkas/index.db", "x");
   test::write(copy / "GUIDE of it.md", "changed\n");
+  test::write(copy / ".graph/graph.db-wal", "what its server writes while the side works\n");
+  test::write(copy / "lib/new.sh", "echo a folder of the cards is no index\n");
   fs::remove(copy / "tests/old.sh");
   const auto c = change_in(copy);
   REQUIRE_MESSAGE(c, (c ? "" : c.error().message));
-  CHECK(c->changed == std::vector<std::string>{"add.sh", "src/new.sh", "tests/old.sh"});
-  CHECK(c->added == std::vector<std::string>{"src/new.sh"});
+  CHECK(c->changed == std::vector<std::string>{"add.sh", "lib/new.sh", "src/new.sh", "tests/old.sh"});
+  CHECK(c->added == std::vector<std::string>{"lib/new.sh", "src/new.sh"});
   CHECK(contains(c->patch, "+echo $(($1 + $2))"));
   CHECK_FALSE(contains(c->patch, "ksl"));
   CHECK_FALSE(contains(c->patch, "GUIDE"));

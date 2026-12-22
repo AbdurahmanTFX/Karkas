@@ -47,6 +47,17 @@ TEST_CASE("trial: the plan is read as it was written") {
   CHECK(wrong_with(*r).empty());
 }
 
+TEST_CASE("trial: a file that says nothing of what it is, is no plan") {
+  test::TempDir d{"trialplan"};
+  for (const char* text : {R"({"schema": 1})", R"({"name": "zstd"})", "[]", "no json"}) {
+    CAPTURE(text);
+    test::write(d / "trial.json", text);
+    const auto r = load_plan(d.path());
+    REQUIRE_FALSE(r);
+    CHECK(base::contains(r.error().message, "trial.json is no karkas.trial/1"));
+  }
+}
+
 TEST_CASE("trial: what a run could not start with is said before it") {
   test::TempDir d{"trialplan"};
   auto p = plan(d);

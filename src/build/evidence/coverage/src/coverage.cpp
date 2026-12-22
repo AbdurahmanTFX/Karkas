@@ -273,14 +273,19 @@ Result<TestMap> load_tests(const fs::path& file) {
   if (!text) return std::unexpected(text.error());
   const auto j = json::parse(*text, nullptr, false);
   if (!j.is_object() || !j.contains("tests") || !j["tests"].is_array()) return fail("evidence", file.string() + " is no map of the tests: delete it, `karkas spec tests` makes it again");
+  const auto list = [](const json& x, const char* key) {
+    const auto it = x.find(key);
+    return it != x.end() && it->is_array() ? *it : json::array();
+  };
   for (const auto& x : j["tests"]) {
+    if (!x.is_object()) continue;
     TestFacts t;
     t.name = base::json_text(x, "name");
-    t.passed = x.value("passed", true);
-    for (const auto& u : x.value("units", json::array())) {
+    t.passed = x.contains("passed") && x["passed"] == true;
+    for (const auto& u : list(x, "units")) {
       if (u.is_array() && u.size() == 4 && u[0].is_string() && u[1].is_string() && u[2].is_number_integer() && u[3].is_string()) t.units.push_back({u[0], u[1], u[2], u[3]});
     }
-    for (const auto& f : x.value("files", json::array())) {
+    for (const auto& f : list(x, "files")) {
       if (f.is_array() && f.size() == 3 && f[0].is_string() && f[1].is_string()) t.files.push_back({f[0], f[1], lines_from(f[2])});
     }
     t.asked = base::json_text(x, "asked");

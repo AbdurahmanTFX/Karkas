@@ -196,6 +196,37 @@ TEST_CASE("trial: a run whose orchestrator read code does not count") {
   CHECK_FALSE(fs::exists(t.d / "runs/t01-K-1.json"));
 }
 
+TEST_CASE("trial: a run in which a side started the program of another one does not count") {
+  Trial t;
+  t.script("claude",
+           "echo 'echo $(($2 + $1))' > add.sh\n"
+           "echo '{\"type\":\"assistant\",\"parent_tool_use_id\":null,\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"1\",\"name\":\"Bash\",\"input\":{\"command\":\"cd . && karkas spec "
+           "search sum\"}}]}}'\n"
+           "echo '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"total_cost_usd\":0.5}'\n");
+  t.o.tasks = {"t01"};
+  t.o.reps = 1;
+  t.o.sides = {"A"};
+  auto x = t.run();
+  REQUIRE(x.runs.size() == 1);
+  CHECK(x.runs[0].invalid == "it started what belongs to another side: karkas");
+  CHECK(x.left == 1);
+  t.o.sides = {"K"};
+  x = t.run();
+  REQUIRE(x.runs.size() == 1);
+  CHECK_FALSE(contains(x.runs[0].invalid, "another side"));  // its cards are Karkas's own
+}
+
+TEST_CASE("trial: a file among the runs that is none is named") {
+  test::TempDir d{"trialruns"};
+  for (const char* text : {R"({"schema": 1})", R"({"schema": "karkas.trial.run/1", "task": "t01"})", "[]"}) {
+    CAPTURE(text);
+    test::write(d / "runs/t01-A-1.json", text);
+    const auto r = load_runs(d.path());
+    REQUIRE_FALSE(r);
+    CHECK(contains(r.error().message, "t01-A-1.json is no run of a trial"));
+  }
+}
+
 TEST_CASE("trial: nothing runs when something changed after it was announced") {
   Trial t;
   test::write(t.d / "cards/block.ksl", "@block sum\npurpose adds two numbers\nkind    leaf\n");

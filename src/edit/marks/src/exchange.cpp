@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "kk/base/json_text.hpp"
 #include "kk/base/text.hpp"
 #include "kk/edit/marks.hpp"
 #include "kk/guarantees/change.hpp"
@@ -87,25 +88,53 @@ json words_of(const json& concepts) {
   return out;
 }
 
+// The claim of an entry with its conditions: {"claim": "builds(table)", "when": ["multithread"]}.
+std::string claim_of(const json& x) {
+  auto claim = base::json_str(x, "claim");
+  if (x.contains("when") && x["when"].is_array()) {
+    for (const auto& w : x["when"]) {
+      if (w.is_string()) claim += " @" + w.get<std::string>();
+    }
+  }
+  return claim;
+}
+
+// "G2 & (A3 | A2)" with the claims the card means by them: identifiers are given anew.
+std::string by_claims(const std::string& rely, const std::map<std::string, std::string>& claims) {
+  std::string out, word;
+  for (const char c : rely + " ") {
+    if (std::string_view(" \t&|()").find(c) == std::string_view::npos) {
+      word += c;
+      continue;
+    }
+    const auto it = claims.find(word);
+    out += (it == claims.end() ? word : it->second) + c;
+    word.clear();
+  }
+  return std::string(base::trim(out));
+}
+
 // One card as drafts of the parts it speaks of: a card of a whole block falls to its parts by the evidence.
 std::map<std::size_t, json> parts_of_card(const Assembly& a, const json& card, std::pair<std::size_t, std::size_t> range, std::vector<std::string>& problems, const std::string& who) {
   std::map<std::size_t, json> out;
   const auto block = a.parts[range.first].block;
   const auto empty = json{{"gives", json::array()}, {"needs", json::array()}};
   const bool one = range.second - range.first == 1;
+  std::map<std::string, std::string> claims;
+  for (const char* list : {"provides", "assumes"}) {
+    for (const auto& x : card.value(list, json::array())) {
+      if (const auto id = base::json_str(x, "id"); !id.empty()) claims.emplace(id, claim_of(x));
+    }
+  }
   for (const auto& g : card.value("provides", json::array())) {
     if (!g.is_object()) continue;
     json give = g;
     give.erase("id");  // identifiers are given by the program
     give.erase("source");
     if (g.contains("src") && g["src"] == "requirement") give["source"] = "requirement";
-    std::string claim = g.contains("claim") && g["claim"].is_string() ? g["claim"].get<std::string>() : "";
-    if (g.contains("when") && g["when"].is_array()) {
-      for (const auto& w : g["when"]) {
-        if (w.is_string()) claim += " @" + w.get<std::string>();
-      }
-    }
+    const auto claim = claim_of(g);
     give["claim"] = claim;
+    if (g.contains("rely") && g["rely"].is_string()) give["rely"] = by_claims(g["rely"].get<std::string>(), claims);
     std::set<std::string> names;
     std::map<std::size_t, int> votes;
     auto vote = [&](std::size_t u) {
@@ -145,6 +174,7 @@ std::map<std::size_t, json> parts_of_card(const Assembly& a, const json& card, s
     if (!n.is_object()) continue;
     json need = n;
     need.erase("id");
+    need["claim"] = claim_of(n);
     for (auto& [_, draft] : out) draft["needs"].push_back(need);
   }
   return out;

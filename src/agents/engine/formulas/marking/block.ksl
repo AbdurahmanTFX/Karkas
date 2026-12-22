@@ -35,3 +35,19 @@ inv     a formula is written only when the program finds nothing wrong with it
 inv     a part is asked about after the parts it uses
 inv     the budget stops the run between two parts
 inv     a cold part is left out until somebody names it, and is said
+part    request code=09bdfe890e80fd37 request.cpp request.hpp
+part    marking code=91e821d50aad9b61 marking.cpp marking.hpp
+part    take_formulas code=ee49a15c988fc615 take_formulas.cpp
+give    request.G1 builds(marker_request) ev=request_for at=66c12870d2ddd178
+give    request.G2 parses(claim, model_answer) ev=claims_of at=60bcf4f244c8f7fd
+give    marking.G1 writes(formula) @unmarked ev=mark at=09aef2e7f1e23979
+give    marking.G2 writes(formula) @behind ev=mark at=09aef2e7f1e23979
+give    marking.G3 computes(price_estimate) ev=mark_estimate at=ffba6c89c9085116
+give    take_formulas.G1 writes(formula) @behind ev=take_formulas at=d91551954d5104c7
+need    request.A1 builds(slice)
+need    request.A2 computes(near_words)
+need    marking.A1 builds(marker_request)
+need    marking.A2 reads(model_answer)
+need    marking.A3 verifies(model_budget)
+need    marking.A4 writes(formula)
+need    take_formulas.A1 parses(formula_draft, json_text)

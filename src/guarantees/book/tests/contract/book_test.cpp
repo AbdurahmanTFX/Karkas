@@ -107,6 +107,57 @@ TEST_CASE("book: the card of a part, a block, a group, the project") {
   CHECK_FALSE(card_text(b, "nowhere").has_value());
 }
 
+TEST_CASE("book: who relies on a guarantee is said before it is changed") {
+  auto p = toy();
+  // `other` builds a table too, so `both` rests on the two of them, `one` and `far` on io.fse alone.
+  p.set("io/other/block.ksl", card("io.other", "fn      build_other(n) -> int\npart    other\ngive    other.G1 builds(fse_table) ev=build_other\n"));
+  p.set("io/other/api/other.hpp", "#pragma once\nint build_other(int n);\n");
+  p.set("io/other/impl/other.cpp", "#include \"other.hpp\"\nint build_other(int n) { return n; }\n");
+  p.set("io/both/block.ksl", card("io.both", "fn      both(n) -> int\ncall    io.fse:build_table\ncall    io.other:build_other\npart    both\ngive    both.G1 keeps(table) ev=both\nneed    both.A1 builds(fse_table)\n"));
+  p.set("io/both/api/both.hpp", "#pragma once\nint both(int n);\n");
+  p.set("io/both/impl/both.cpp", "#include \"both.hpp\"\n#include \"fse.hpp\"\n#include \"other.hpp\"\nint both(int n) { return build_table(n) + build_other(n); }\n");
+  p.edit("io/fse/block.ksl", "give    table.G2", "proof   table.G1 \"fse: sixteen states\"\ngive    table.G2");
+  p.edit("io/read/block.ksl", "need    frame.A2 verifies(frame)\n", "need    frame.A2 verifies(frame) by=outside\ngive    frame.G2 parses(frame) rely=\"A2\"\n");
+  p.set("far/block.ksl", card("far", "fn      far(n) -> int\ncall    io.read:read_frame\npart    far\ngive    far.G1 computes(data) ev=far\nneed    far.A1 decodes(frame) @multithread\n"));
+  p.set("far/api/far.hpp", "#pragma once\nint far(int n);\n");
+  p.set("far/impl/far.cpp", "#include \"far.hpp\"\n#include \"read.hpp\"\nint far(int n) { return read_frame(n); }\n");
+  const auto b = book(p);
+  auto s = text(card_text(b, "io.fse:table.G1"));
+  INFO(s);
+  CHECK(contains(s, "io.fse:table.G1 builds(fse_table) ev=build_table  (its code changed)\n"));
+  CHECK(contains(s, "tests: fse: sixteen states\n"));
+  CHECK(contains(s, "  io.read:frame.A1 builds(table)\n"));
+  CHECK(contains(s, "  io.both:both.A1 builds(fse_table), io.other:other.G1 gives it too\n"));
+  CHECK(contains(s, "to look at again when it changes\n  far:far.G1 computes(data)\n  io.read:frame.G1 decodes(frame) @multithread\n"));
+  CHECK_FALSE(contains(s, "io.read:frame.G2"));  // it rests on something else
+  CHECK_FALSE(contains(s, "io.both:both.G1"));   // the other one still gives it
+  s = text(card_text(b, "io.fse:table.G1, io.other:other.G1"));
+  INFO(s);
+  CHECK(contains(s, "io.other:other.G1 builds(fse_table)"));
+  CHECK(contains(s, "  io.both:both.G1 keeps(table)\n"));  // with both of them gone
+  CHECK_FALSE(contains(s, "gives it too"));
+  CHECK(contains(text(card_text(b, "io.fse:table.G2")), "no need is met by it, nothing rests on it\n"));
+  CHECK(contains(card_text(b, "io.fse:table.G9").error().message, "io.fse:table has G1, G2"));
+  CHECK(contains(card_text(b, "io.fse:nothing.G1").error().message, "io.fse:table, io.fse:inner"));
+  CHECK_FALSE(card_text(b, "io.fse:table.G1 io.read:frame").has_value());  // a guarantee and a part
+}
+
+TEST_CASE("book: why a part or a block answers a task, and why another one does not") {
+  const auto p = toy();
+  const auto b = book(p);
+  const char* task = "change: builds(table); reads(frame)";
+  auto s = text(find_text(b, task, {.why = "io.fse:table"}));
+  INFO(s);
+  CHECK(contains(s, "io.fse:table"));
+  CHECK(contains(s, "builds(table): G1 builds(fse_table)"));
+  CHECK_FALSE(contains(s, "io.read:frame"));  // only what was asked about
+  s = text(find_text(b, task, {.why = "io.fse"}));
+  INFO(s);
+  CHECK(contains(s, "io.fse:table"));
+  CHECK(contains(s, "io.fse:inner: it has no formula yet"));
+  CHECK(contains(find_text(b, task, {.why = "nowhere"}).error().message, "nowhere"));
+}
+
 TEST_CASE("book: a task typed as claims or as JSON finds the part") {
   const auto p = toy();
   const auto b = book(p);
@@ -146,6 +197,12 @@ TEST_CASE("book: the words, all or about something") {
   CHECK(contains(some, "table is=data"));  // what it is a kind of
   CHECK_FALSE(contains(some, "frame"));
   CHECK_FALSE(contains(some, "builds("));
+  auto q = toy();
+  q.edit("words.ksl", "type frame is=data \"a frame\"\n", "type frame is=data \"a frame\"\ntype magic of=frame \"the first bytes\"\n");
+  const auto magic = words_text(book(q).schema().words, "first bytes");
+  INFO(magic);
+  CHECK(contains(magic, "magic of=frame"));
+  CHECK(contains(magic, "frame is=data"));  // what it is a part of
 }
 
 TEST_CASE("book: the sheet of a block has its parts, where a guarantee stands and what its words mean") {
@@ -162,6 +219,8 @@ TEST_CASE("book: the sheet of a block has its parts, where a guarantee stands an
   CHECK(table.id == "io.fse:table");
   CHECK(table.state == "carded");
   CHECK(table.functions == std::vector<std::string>{"build_table"});
+  CHECK(table.behind);  // the code no guarantee speaks of is other than when the formula was written
+  CHECK_FALSE(s.parts[1].behind);
   REQUIRE(table.gives.size() == 2);
   const auto& g = table.gives[0];
   CHECK(g.ref == "io.fse:table.G1");

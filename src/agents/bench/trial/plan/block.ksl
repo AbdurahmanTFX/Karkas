@@ -9,3 +9,10 @@ fn      load_tasks(dir) -> Result<vector<TrialTask>>
 fn      save_tasks(dir, tasks) -> VoidResult
 use     base.os
 use     base.text
+area    defines=trial_format
+part    plan code=2a8325aab2101562
+give    plan.G1 reads(trial_plan) ev=load_plan at=bc2736e2053a95cd
+give    plan.G2 writes(trial_plan) ev=save_plan at=982f36f1a0417a72
+give    plan.G3 verifies(trial_plan) ev=wrong_with at=2800c4e6f7f0dfde
+give    plan.G4 reads(trial_task) ev=load_tasks at=a6996280e8de089b
+give    plan.G5 writes(trial_task) ev=save_tasks at=4a1a7eb9f6920050

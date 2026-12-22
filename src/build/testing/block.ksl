@@ -18,6 +18,7 @@ call    analysis.cmake:block_of_output
 call    analysis.cmake:cmake_targets_of
 call    edit.gen:write_cmake
 call    edit.init:settle_auto_lang
+call    analysis.cmake:generates_cmake
 use     base.os
 use     base.templates
 use     base.text

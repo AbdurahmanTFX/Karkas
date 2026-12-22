@@ -41,10 +41,24 @@ std::string met_by(const Assembly& a, const Support& s) {
   return base::join(by, ", ");
 }
 
-// "3 parts" without a formula that is up to date, for the line of a block.
+// "table carded": a part and what its formula is worth, for the line of a block.
 std::string part_state(const Book& b, std::size_t i) {
   const auto& p = b.assembly().parts[i];
   return p.name + " " + state_of(p);
+}
+
+// The claim with what it stands on, as on the card.
+std::string give_text(const Book& b, std::size_t part, const project::Give& g) {
+  auto out = g.claim.str();
+  if (g.inner) out += " kind=impl";
+  if (g.trust != "code") out += " src=" + g.trust;
+  if (!g.evidence.empty()) out += " ev=" + base::join(g.evidence, ",");
+  if (!g.rely.empty()) out += " rely=" + g.rely;
+  if (g.kill >= 0) out += fmt::format(" kill={:.2f}", g.kill);
+  if (!g.doubt.empty()) out += "  DOUBT: " + g.doubt;
+  const auto* old = b.behind(part);
+  if (old != nullptr && std::ranges::find(old->claims, &g) != old->claims.end()) out += "  (its code changed)";
+  return out;
 }
 
 std::string part_text(const Book& b, std::size_t i) {
@@ -61,17 +75,7 @@ std::string part_text(const Book& b, std::size_t i) {
   out += "\n";
   const auto* old = b.behind(i);
   if (!p.gives.empty()) out += "guarantees\n";
-  for (const auto* g : p.gives) {
-    out += fmt::format("  G{} {}", g->id, g->claim.str());
-    if (g->inner) out += " kind=impl";
-    if (g->trust != "code") out += " src=" + g->trust;
-    if (!g->evidence.empty()) out += " ev=" + base::join(g->evidence, ",");
-    if (!g->rely.empty()) out += " rely=" + g->rely;
-    if (g->kill >= 0) out += fmt::format(" kill={:.2f}", g->kill);
-    if (!g->doubt.empty()) out += "  DOUBT: " + g->doubt;
-    if (old != nullptr && std::ranges::find(old->claims, g) != old->claims.end()) out += "  (its code changed)";
-    out += "\n";
-  }
+  for (const auto* g : p.gives) out += fmt::format("  G{} {}\n", g->id, give_text(b, i, *g));
   if (old != nullptr && old->rest) out += "  (code outside this evidence changed too)\n";
   if (!p.needs.empty()) out += "needs\n";
   for (const auto& s : a.support) {
@@ -80,6 +84,63 @@ std::string part_text(const Book& b, std::size_t i) {
   std::vector<std::string> units;
   for (const auto u : p.units) units.push_back(b.graph().units[u].name);
   if (!units.empty()) out += "functions: " + some(units, 40) + "\n";
+  return out;
+}
+
+// "lib.fse:table.G1, lib.read:frame.G2": the guarantees that are named; none when it names something else.
+std::vector<project::ClaimRef> guarantees_in(std::string_view what) {
+  std::vector<project::ClaimRef> out;
+  for (const auto& word : base::split_ws(base::replace_all(std::string(what), ",", " "))) {
+    auto ref = project::parse_claim_ref(word);
+    if (!ref || ref->letter != 'G' || ref->block.empty()) return {};
+    out.push_back(std::move(*ref));
+  }
+  return out;
+}
+
+// Who relies on these guarantees: asked before they are changed, all of them together.
+Result<std::string> relied_text(const Book& b, const std::vector<project::ClaimRef>& refs) {
+  const auto& a = b.assembly();
+  std::string out;
+  std::set<std::string> changed;
+  std::vector<std::string> tests;
+  for (const auto& r : refs) {
+    const auto at = part_named(a, r.block + ":" + r.part);
+    if (!at) return std::unexpected(at.error());
+    const auto& p = a.parts[*at];
+    const auto g = std::ranges::find(p.gives, r.id, &project::Give::id);
+    if (g == p.gives.end()) {
+      std::vector<std::string> ids;
+      for (const auto* x : p.gives) ids.push_back(fmt::format("G{}", x->id));
+      return fail("not_found", fmt::format("{} has {}", p.id(), ids.empty() ? "no guarantee" : base::join(ids, ", ")));
+    }
+    if (!changed.insert(r.str()).second) continue;
+    out += fmt::format("{} {}\n", r.str(), give_text(b, *at, **g));
+    for (const auto& x : p.card->proofs) {
+      if (x.part == p.name && x.id == r.id) tests.push_back(x.test);
+    }
+  }
+  if (!tests.empty()) out += "tests: " + base::join(tests, ", ") + "\n";
+
+  std::string met, shaken;
+  for (const auto& s : a.support) {
+    if (s.met != Met::Given && s.met != Met::Named) continue;
+    std::vector<std::string> others;
+    for (const auto& [part, g] : s.by) {
+      if (auto id = id_of(a, part, *g); !changed.contains(id)) others.push_back(std::move(id));
+    }
+    if (others.size() == s.by.size()) continue;
+    met += fmt::format("  {}.A{} {}{}\n", a.parts[s.part].id(), s.need->id, s.need->claim.str(), others.empty() ? "" : ", " + base::join(others, " ") + " gives it too");
+  }
+  for (const auto& id : a.lost([&](const std::string& ref) { return changed.contains(ref); })) {
+    if (changed.contains(id)) continue;
+    const auto ref = project::parse_claim_ref(id);
+    const auto at = a.find(ref->block, ref->part);
+    shaken += fmt::format("  {} {}\n", id, (*std::ranges::find(a.parts[*at].gives, ref->id, &project::Give::id))->claim.str());
+  }
+  if (!met.empty()) out += "needs met by " + std::string(changed.size() == 1 ? "it" : "them") + "\n" + met;
+  if (!shaken.empty()) out += "to look at again when " + std::string(changed.size() == 1 ? "it changes" : "they change") + "\n" + shaken;
+  if (met.empty() && shaken.empty()) out += "no need is met by it, nothing rests on it\n";
   return out;
 }
 
@@ -155,6 +216,7 @@ std::string overview_text(const Book& b) {
 
 Result<std::string> card_text(const Book& b, std::string_view what) {
   const auto& a = b.assembly();
+  if (const auto refs = guarantees_in(what); !refs.empty()) return relied_text(b, refs);
   if (what.find(':') != std::string_view::npos) {
     const auto at = part_named(a, what);
     if (!at) return std::unexpected(at.error());
@@ -186,6 +248,17 @@ Result<std::string> find_text(const Book& b, std::string_view task, const FindOp
   }
   if (!t) return std::unexpected(t.error());
   if (const auto wrong = check_task(b.schema().words, *t); !wrong.empty()) return fail("args", base::join(wrong, "\n"));
+  if (!o.why.empty()) {
+    const auto& a = b.assembly();
+    const auto [first, last] = a.of(o.why);
+    if (first == last) {
+      const auto at = part_named(a, o.why);
+      return at ? Result<std::string>(why_text(b.schema().words, b.subjects(), *t, *at, *profile)) : std::unexpected(at.error());
+    }
+    std::string out;
+    for (auto i = first; i < last; ++i) out += why_text(b.schema().words, b.subjects(), *t, i, *profile);
+    return out;
+  }
   const auto r = search(b.schema().words, b.subjects(), *t, *profile);
   return o.json ? to_json(r, b.subjects(), {o.top}).dump(2) + "\n" : to_text(r, b.subjects(), {o.top});
 }

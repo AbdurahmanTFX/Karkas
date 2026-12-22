@@ -91,6 +91,10 @@ struct Writer {
   Block* card;
   MarkResult out;
   bool new_words = false;
+  std::set<int> restated;  // the guarantees of the card the draft writes again
+
+  // Whether the draft says how a guarantee of the card stands to the code of today.
+  [[nodiscard]] bool speaks_of(int id) const { return d.whole || restated.contains(id) || has(d.holds, fmt::format("G{}", id)); }
 
   void problem(std::string text) {
     if (!has(out.problems, text)) out.problems.push_back(std::move(text));
@@ -258,6 +262,7 @@ struct Writer {
       if (old != nullptr && old->claim != g.claim && drop_proofs(g.id)) out.notes.push_back(fmt::format("{} says something else now: its tests have to be linked again", id));
       new_gives.push_back(std::move(g));
     }
+    restated = taken;
     rest(was.gives, taken, 'G', new_gives);
     // Longer claims first: "keeps(order) @x" before "keeps(order)".
     std::ranges::stable_sort(names, std::greater{}, [](const auto& p) { return p.first.size(); });
@@ -340,16 +345,14 @@ struct Writer {
 
   void check_code(const Assembly& after, std::size_t part) {
     const auto& p = after.parts[part];
-    const bool spoken = d.whole;
     for (const auto* g : p.gives) {
       const auto e = guarantees::evidence_of(after, part, *g);
       const auto id = fmt::format("G{}", g->id);
       if (g->evidence.empty() && g->trust == "code") problem(fmt::format("{} {} has no evidence: name the functions of {} that show it", id, g->claim.str(), p.id()));
       for (const auto& name : e.missing) problem(fmt::format("{} {}: its evidence '{}' is no function of {}", id, g->claim.str(), name, p.id()));
       for (const auto& name : e.outside) problem(fmt::format("{} {}: its evidence '{}' belongs to another part of the block", id, g->claim.str(), name));
-      const auto old = std::ranges::find_if(was.gives, [&](const Give* x) { return x->id == g->id; });
-      const bool said = spoken || has(d.holds, id) || old == was.gives.end() || std::ranges::any_of(d.gives, [&](const GiveDraft& x) { return x.id == id || x.claim == g->claim.str(); });
-      if (!said && g->at != guarantees::evidence_hash(after, part, *g)) {
+      const bool on_card = std::ranges::contains(was.gives, g->id, &Give::id);
+      if (on_card && !speaks_of(g->id) && g->at != guarantees::evidence_hash(after, part, *g)) {
         problem(fmt::format("the code under {} {} changed, and nothing is said of it: name it under 'holds' or 'gone', or say what it guarantees now", id, g->claim.str()));
       }
     }
@@ -370,7 +373,7 @@ struct Writer {
       if (g.part != was.name) continue;
       const auto old = std::ranges::find_if(was.gives, [&](const Give* x) { return x->id == g.id; });
       const auto id = fmt::format("G{}", g.id);
-      if (d.whole || has(d.holds, id) || old == was.gives.end() || line_of(**old) != line_of(g)) hold(after, part, g, Says::Code);
+      if (speaks_of(g.id) || old == was.gives.end() || line_of(**old) != line_of(g)) hold(after, part, g, Says::Code);
       if (old == was.gives.end()) out.added.push_back(id);
       else if (line_of(**old) != line_of(g)) out.changed.push_back(id);
     }
@@ -534,7 +537,9 @@ Result<std::vector<guarantees::Rename>> Marks::carry_renames() {
       }
     }
     const auto after = guarantees::assemble(*next, *graph_);
-    for (auto* g : touched) g->at = guarantees::evidence_hash(after, *after.find(id, g->part), *g);
+    for (auto* g : touched) {  // its part may be gone from the card
+      if (const auto part = after.find(id, g->part)) g->at = guarantees::evidence_hash(after, *part, *g);
+    }
     if (auto r = take(std::move(next), id); !r) return std::unexpected(r.error());
   }
   return found;

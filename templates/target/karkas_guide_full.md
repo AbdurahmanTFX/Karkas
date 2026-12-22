@@ -26,6 +26,7 @@ not read or grep the whole code base.
 - Formulas (optional, `karkas spec`): what the small parts of the blocks guarantee, in claims a program compares. Where a
   project has them, kk_spec_search finds the place of a task without reading code, kk_spec_slice gives one part whole with
   what the parts around it guarantee, and whoever changed a part says with kk_spec_mark whether its formula still holds.
+  Before you change what a part guarantees, kk_spec_card <block>:<part>.G1 names everybody who relies on it.
 - `karkas fix` repairs what needs no model: a page that names a file which lies elsewhere, a forgotten include of
   the standard library. A ticket does it by itself before it starts the repair agent.
 - MCP server "karkas": kk_overview, then kk_view <block>, kk_neighbors, kk_dependents,

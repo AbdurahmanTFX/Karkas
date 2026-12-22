@@ -73,7 +73,7 @@ std::unique_ptr<edit::Marks> writer(App& app) {
 }
 
 void questions(CLI::App& spec, App& app) {
-  static std::string task, profile = "v1.1", what, part, about;
+  static std::string task, profile = "v1.1", why, what, part, about;
   static int top = 12, budget = 0;
   static bool json = false;
 
@@ -81,14 +81,15 @@ void questions(CLI::App& spec, App& app) {
   search->add_option("task", task, "\"repair: decodes(block) @multithread; reports(error, user)\" (add | change | repair), or JSON")->required();
   search->add_option("--profile", profile, "v1.1 (default) or legacy");
   search->add_option("--top", top, "rows to show (default 12)");
+  search->add_option("--why", why, "block:part or a block: why it is found or not, claim by claim, instead of the rows");
   search->add_flag("--json", json, "the whole answer as JSON (karkas.spec.search/1)");
   search->callback([&app] {
     auto idx = open_index(app.root());
-    std::cout << or_die(guarantees::find_text(*open_book(*idx), task, {profile, static_cast<std::size_t>(std::max(top, 1)), json}));
+    std::cout << or_die(guarantees::find_text(*open_book(*idx), task, {profile, static_cast<std::size_t>(std::max(top, 1)), json, why}));
   });
 
-  auto* card = spec.add_subcommand("card", "what a part (lib.fse:table), a block, a group or the project guarantees and relies on");
-  card->add_option("what", what, "block or block:part; none: the project");
+  auto* card = spec.add_subcommand("card", "what a part (lib.fse:table), a block, a group or the project guarantees and relies on; of a guarantee (lib.fse:table.G1): who relies on it");
+  card->add_option("what", what, "block, block:part or \"block:part.G1, block:part.G2\"; none: the project");
   card->callback([&app] {
     auto idx = open_index(app.root());
     std::cout << or_die(guarantees::card_text(*open_book(*idx), what));

@@ -97,6 +97,39 @@ std::vector<std::string> files_of(const fs::path& copy, const std::string& tool,
   return out;
 }
 
+// What starts something else: words of the shell and programs with another one behind them.
+const std::set<std::string> kStarters = {"!",    "if",   "then", "elif",  "else", "do",   "while", "until", "env",  "sudo",   "time",    "timeout", "nice", "nohup",
+                                         "exec", "xargs", "sh",  "bash",  "zsh",  "npx",  "bunx",  "uvx",   "uv",   "run",    "node",    "python",  "python3", "docker"};
+
+// "/usr/bin/graph" and "@scope/graph@1.2": graph.
+std::string program_name(std::string_view word) {
+  word.remove_prefix(word.find_last_of("/\\") + 1);
+  word = word.substr(0, word.find('@'));
+  if (word.ends_with(".exe")) word.remove_suffix(4);
+  return std::string(word);
+}
+
+// The programs a line of the shell starts. The shell is not read: quotes are dropped, what stands between ; | & ( ) is a command.
+std::set<std::string> programs_of(std::string line, const fs::path& copy = {}) {
+  std::set<std::string> out;
+  line = base::replace_all(std::move(line), "$(", "\n");
+  for (auto& c : line) {
+    if (std::string_view(";|&(){}`").find(c) != std::string_view::npos) c = '\n';
+    else if (c == '"' || c == '\'') c = ' ';
+  }
+  for (const auto& piece : base::split(line, '\n')) {
+    for (const auto& word : base::split_ws(piece)) {
+      if (word.starts_with('-') || base::contains(word, "=") || (word[0] >= '0' && word[0] <= '9')) continue;  // an option, a variable, a time
+      const auto name = program_name(word);
+      if (kStarters.contains(name)) continue;
+      const bool of_copy = !copy.empty() && !word.starts_with('@') && base::contains(word, "/") && !inside(copy, word).empty();
+      if (!name.empty() && !of_copy) out.insert(name);
+      break;
+    }
+  }
+  return out;
+}
+
 // "Block: lib.fse, lib.read" of a ticket.
 std::set<std::string> blocks_of(const std::string& ticket) {
   for (const auto& line : base::split(ticket, '\n')) {
@@ -184,6 +217,25 @@ base::RunOptions start_options(const TrialPlan& plan, std::vector<std::string> a
   return o;
 }
 
+std::set<std::string> foreign_programs(const TrialPlan& plan, const TrialSide& side) {
+  std::set<std::string> out;
+  if (!side.has_cards()) out.insert("karkas");
+  const auto* g = plan.side("G");
+  if (g == nullptr || side.name == "G") return out;
+  const auto servers = json::parse(base::read_file(g->mcp).value_or(""), nullptr, false);
+  if (!servers.is_object() || !servers.contains("mcpServers") || !servers["mcpServers"].is_object()) return out;
+  for (const auto& s : servers["mcpServers"]) {
+    auto line = base::json_text(s, "command");
+    if (const auto args = s.is_object() ? s.find("args") : s.end(); args != s.end() && args->is_array()) {
+      for (const auto& a : *args) line += " " + (a.is_string() ? a.get<std::string>() : std::string());
+    }
+    auto names = programs_of(line);
+    std::erase_if(names, [](const std::string& n) { return base::contains(n, "."); });  // index.js says nothing of whose it is
+    out.merge(names);
+  }
+  return out;
+}
+
 Result<TrialAnswer> ask_alone(const TrialPlan& plan, const std::string& prompt, const fs::path& empty, const project::Config& cfg) {
   const auto r = base::run(start_options(plan, ask_argv(plan, plan.model, prompt, cfg), empty));
   if (!r) return std::unexpected(r.error());
@@ -235,6 +287,7 @@ Conduct conduct_of(std::string_view log, const TrialSide& side, const fs::path& 
       const auto name = base::json_text(c, "name");
       const auto input = c.value("input", json::object());
       ++out.tools[name];
+      if (name == "Bash") out.programs.merge(programs_of(base::json_text(input, "command"), copy));
       const auto files = files_of(copy, name, input);
       if (name.starts_with("mcp__karkas__")) searches.insert(base::json_text(c, "id"));
       if (name == "Agent" || name == "Task") {

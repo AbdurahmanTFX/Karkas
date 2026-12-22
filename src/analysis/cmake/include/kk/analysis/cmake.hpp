@@ -24,6 +24,10 @@ CmakeHashes cmake_hashes(std::string_view text);
 // then builds it as it is and never writes it (ADR 0016).
 bool has_own_cmake(const std::filesystem::path& root);
 
+// Karkas writes the build of this project: C++ in blocks of its own (or nothing yet), and no CMakeLists.txt that came with it.
+// Imported code is built by its project (ADR 0009): with its CMakeLists.txt, or with [project] build_command (a Makefile).
+bool generates_cmake(const project::Schema& schema);
+
 // The target of a block: its id with underscores, "blk_" before a name CMake keeps for itself.
 std::string cmake_target(std::string_view block_id);
 

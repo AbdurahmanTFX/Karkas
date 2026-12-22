@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "kk/base/error.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/claim.hpp"
 #include "kk/project/words.hpp"
@@ -85,7 +86,7 @@ Result<Task> task_from_json(const json& j) {
     for (const auto& x : *it) {
       auto c = claim_of(x, "symptom");
       if (!c) return std::unexpected(c.error());
-      t.symptom.push_back({std::move(*c), x.is_object() ? x.value("observed", "") : ""});
+      t.symptom.push_back({std::move(*c), base::json_text(x, "observed")});
     }
   }
   t.confidence = j.contains("confidence") && j["confidence"].is_string() ? j["confidence"].get<std::string>() : "";

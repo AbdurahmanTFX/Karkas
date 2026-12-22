@@ -51,13 +51,15 @@ Result<std::size_t> part_named(const Assembly& a, std::string_view id);
 
 // Which parts have a formula, which are behind their code, what nobody meets.
 std::string overview_text(const Book& b);
-// What the project (""), a group, a block or a part ("lib.fse:table") guarantees and relies on.
+// What the project (""), a group, a block or a part ("lib.fse:table") guarantees and relies on. Guarantees by name
+// ("lib.fse:table.G1, lib.read:frame.G2"): who relies on them and what has to be looked at again when all of them change.
 Result<std::string> card_text(const Book& b, std::string_view what);
 
 struct FindOptions {
   std::string profile = "v1.1";  // or "legacy"
   std::size_t top = 12;
   bool json = false;
+  std::string why = {};  // a part or a block: why it is found or not, in place of the rows
 };
 // The parts whose guarantees answer a task: "repair: decodes(block) @multithread; reports(error, user)", or JSON.
 Result<std::string> find_text(const Book& b, std::string_view task, const FindOptions& o = {});

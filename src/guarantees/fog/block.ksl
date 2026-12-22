@@ -14,3 +14,8 @@ use     base.os
 use     project.schema
 inv     no model is asked, the same request gives the same parts
 inv     a part is called cold only where git knows a past, none of an entry
+part    fog code=104170e1d1bf410c
+give    fog.G1 computes(guess) @unmarked ev=guess at=204ccd744a508462
+give    fog.G2 computes(cold_part) ev=cold at=a3d772207f84911b
+need    fog.A1 builds(assembly)
+need    fog.A2 reads(code_file)
