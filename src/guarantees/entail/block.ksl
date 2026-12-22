@@ -1,0 +1,11 @@
+@block guarantees.entail
+purpose compare one claim with another by the words of the project
+kind    shared
+thread  any
+fn      claim_level(words, have, want, profile) -> optional<Level>
+fn      guard(words, when, situation, profile) -> optional<Guard>
+fn      meets(words, have, want) -> bool
+use     project.model
+use     project.words
+inv     meets is transitive: what meets a claim meets every claim that one meets
+inv     a word written more precisely never makes an answer worse than the general one

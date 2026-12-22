@@ -26,7 +26,7 @@ TEST_CASE("own schema: the cards have no errors and the code follows them") {
 }
 
 TEST_CASE("own schema: a block links only its own layer and the ones below") {
-  const std::vector<std::string> layers = {"base", "project", "analysis", "edit", "build", "models", "agents", "apps"};
+  const std::vector<std::string> layers = {"base", "project", "analysis", "guarantees", "edit", "build", "models", "agents", "apps"};
   auto schema = project::load_schema(test::source_dir());
   REQUIRE(schema);
   auto layer = [&](const std::string& block) {

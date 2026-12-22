@@ -1,0 +1,16 @@
+@block guarantees.parts
+purpose divide a leaf into small narrow parts by its calls
+kind    leaf
+thread  any
+fn      divide(graph, block, limits) -> Division
+fn      keep(graph, block, split, limits) -> Division
+fn      parts_of(graph, block) -> BlockParts
+fn      units_hash(graph, units) -> string
+fn      cut_circles(graph, parts) -> vector<vector<size_t>>
+use     analysis.units
+use     base.graph
+use     base.text
+use     project.model
+use     project.schema
+inv     functions that call each other in a circle stay in one part
+inv     every unit of the block is in exactly one part

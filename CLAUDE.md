@@ -24,8 +24,8 @@ Rules:
 Layout notes:
 - src/<layer>/<leaf>/{block.ksl, CMakeLists.txt, include/kk/<layer>, src,
   tests/contract, tests/unit}: one leaf is one library (docs/adr/0094). The
-  layers from the bottom: base, project, analysis, edit, build, models,
-  agents, apps; a block links only its own layer and those below.
+  layers from the bottom: base, project, analysis, guarantees, edit, build,
+  models, agents, apps; a block links only its own layer and those below.
 - The links of the libraries are read from the cards: a new include of
   another block needs a `use` or `call` line in block.ksl (kk_propose_change).
 - A test of one leaf sees what the leaf links; a test of several blocks

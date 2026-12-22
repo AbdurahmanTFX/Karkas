@@ -4,7 +4,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <utility>
+#include <tuple>
 
 #include "kk/analysis/analyzer.hpp"
 #include "kk/analysis/code_analyzer.hpp"
@@ -84,6 +84,41 @@ TEST_CASE("drift: facts of another analyzer version are not reused (ADR 0029)") 
   REQUIRE(st);
   CHECK(st->changed);
   CHECK(b.analyzed > 0);  // every file again with the new analyzer
+}
+
+TEST_CASE("drift: facts of old files and analyzers do not pile up in the index (ADR 0095)") {
+  struct Versioned final : analysis::ICodeAnalyzer {
+    analysis::CodeAnalyzer inner;
+    std::string v;
+    int analyzed = 0;
+    analysis::FileFacts analyze(const analysis::CodeFile& f, std::string_view c) override {
+      ++analyzed;
+      return inner.analyze(f, c);
+    }
+    analysis::CheckOutput check(const project::Schema& s, const analysis::IndexFacts& f) override { return inner.check(s, f); }
+    [[nodiscard]] std::string version() const override { return v; }
+  };
+  test::FixtureCopy p("wavkit");
+  auto update = [&](const std::string& version) {
+    auto idx = analysis::Index::open(p.path());
+    REQUIRE(idx);
+    Versioned by;
+    by.v = version;
+    auto st = (*idx)->update({false, &by});
+    REQUIRE(st);
+    auto q = (*idx)->db().q("SELECT COUNT(*) FROM facts");
+    REQUIRE(q.step());
+    return std::tuple(static_cast<int>(q.i64(0)), st->files, by.analyzed);
+  };
+  for (const char* v : {"a", "b", "c", "d"}) (void)update(v);
+  for (int i = 0; i < 3; ++i) {
+    test::write(p / "blocks/dsp/gain/impl/gain.cpp", "int version_" + std::to_string(i) + "() { return 1; }\n");
+    (void)update("d");
+  }
+  const auto [rows, files, analyzed] = update("d");
+  CHECK(analyzed == 0);  // the facts of the present files stay
+  CHECK(rows >= files);
+  CHECK(rows <= 2 * files);
 }
 
 TEST_CASE("drift: the definitions of a file come from the cache as they were read (ADR 0095)") {

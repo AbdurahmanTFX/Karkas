@@ -2,6 +2,7 @@
 
 #include "tables.hpp"
 #include <chrono>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <functional>
@@ -128,6 +129,23 @@ FileFacts facts_from_json(const json& j) {
   return f;
 }
 
+// Drops the facts nobody will ask for: of old files and other analyzers, all but the newest, as many as there are files.
+VoidResult drop_old_facts(Db& db, const std::vector<CodeFile>& files, const std::string& analyzer_version) {
+  for (const char* sql : {"CREATE TEMP TABLE IF NOT EXISTS present(hash TEXT PRIMARY KEY)", "DELETE FROM present"}) {
+    if (auto r = db.exec(sql); !r) return r;
+  }
+  for (const auto& f : files) {
+    auto s = db.q("INSERT OR IGNORE INTO present(hash) VALUES(?)");
+    s.bind(1, f.hash + "@" + analyzer_version);
+    if (auto r = s.run(); !r) return std::unexpected(r.error());
+  }
+  auto s = db.q("DELETE FROM facts WHERE hash NOT IN (SELECT hash FROM present) AND rowid NOT IN "
+                "(SELECT rowid FROM facts WHERE hash NOT IN (SELECT hash FROM present) ORDER BY rowid DESC LIMIT ?)");
+  s.bind(1, static_cast<std::int64_t>(files.size()));
+  if (auto r = s.run(); !r) return std::unexpected(r.error());
+  return {};
+}
+
 }  // namespace
 
 Result<UpdateStats> Index::update(const UpdateOptions& opts) {
@@ -211,6 +229,9 @@ Result<UpdateStats> Index::update(const UpdateOptions& opts) {
       auto s = db_.q("INSERT OR REPLACE INTO facts(hash, json) VALUES(?, ?)");
       s.bind(1, h).bind(2, facts_to_json(ff).dump());
       if (auto r = s.run(); !r) return std::unexpected(r.error());
+    }
+    if (!new_facts.empty()) {
+      if (auto r = drop_old_facts(db_, files, analyzer_version); !r) return r;
     }
     for (auto* step : {tables::write_blocks, tables::write_links, tables::write_code, tables::write_issues, tables::write_tests}) {
       if (auto r = step(db_, contents); !r) return r;

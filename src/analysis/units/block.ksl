@@ -1,6 +1,6 @@
 @block analysis.units
 purpose the functions, types and constants of every block and who uses whom, from the facts of the files
-kind    leaf
+kind    shared
 thread  any
 fn      build_units(schema, facts) -> UnitGraph
 use     analysis.facts

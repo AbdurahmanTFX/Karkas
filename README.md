@@ -242,6 +242,7 @@ MSVC is not supported. See [ADR 0074](docs/adr/0074-building-on-windows.md).
 src/base        text, errors, files, processes, graphs, Markdown, embedded texts
 src/project     a project as data: KSL, the schema, karkas.toml, tickets and the other records
 src/analysis    what the code and the cards say: tree-sitter facts, SQLite index, views, drift, layout
+src/guarantees  what each part of a block guarantees: comparing, searching, assembling formulas (ADR 0095)
 src/edit        changes made without a model: cards, api headers, generation, import, notes, team
 src/build       the target project built and tested, its failures read
 src/models      the AIs: APIs, command-line clients, cost, connection, Karkas Hub

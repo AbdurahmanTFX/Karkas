@@ -255,12 +255,12 @@ struct Builder {
       scope = outer;
     }
     if (auto f = full(file.block, name, &file); !f.empty()) return f;
-    if (auto f = meaning(file.block, name, &file, false); !f.empty()) return f;
+    if (auto f = meaning(file.block, name, &file); !f.empty()) return f;
     Found out, best;
     if (const auto it = allowed.find(file.block); it != allowed.end()) {
       for (const auto& other : it->second) {
         auto f = full(other, name, nullptr);
-        if (f.empty()) f = meaning(other, name, nullptr, true);
+        if (f.empty()) f = meaning(other, name, nullptr);
         std::erase_if(f, [&](std::size_t i) { return !g.units[i].exported; });
         out.insert(out.end(), f.begin(), f.end());
         const auto s = spaces.find(other);
@@ -271,7 +271,7 @@ struct Builder {
   }
 
   // Units a name stands for without being theirs: a value of an enum, the tag of a typedef.
-  Found meaning(const std::string& block, const std::string& name, const CodeFile* file, bool) const {
+  Found meaning(const std::string& block, const std::string& name, const CodeFile* file) const {
     const auto it = by_name.find(key(block, name));
     if (it == by_name.end()) return {};
     Found out;

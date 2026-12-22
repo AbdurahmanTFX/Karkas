@@ -2,7 +2,7 @@
 # sees only the blocks its card names (docs/adr/0094). A test here may use what the blocks of its group use, apps
 # everything. CTest: "integration.agents/<test case>", `ctest -L integration`.
 get_property(blocks GLOBAL PROPERTY KK_BLOCKS)
-foreach(group analysis edit build models agents apps)
+foreach(group analysis guarantees edit build models agents apps)
   file(GLOB sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${group}/*_test.cpp")
   set(slow "")
   if(group STREQUAL "apps")
