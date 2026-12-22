@@ -67,6 +67,9 @@ What that costs is what Karkas says it costs: an agent (or a person) that works 
 | functions over 250 lines | 17, the largest 2,268 | 3, all tables, the largest 367 |
 | `karkas hsgm propagation`: transitive / direct / self | 0.28 / 0.27 / 0.08 of 12 blocks | 0.31 / 0.14 / 0.01 of 68 blocks |
 
+These are the numbers of the move alone. With the designer of `nightly` (ADR 0093) in the tree: 83 blocks, 924 tests, 22 warnings (its step has its tests in
+`tests/integration/`, as the other steps: one D08 more).
+
 The code grew by 9%: a header per leaf, include lists, the signatures and comments of the steps. A change that keeps its contract reaches half as many blocks as before
 (direct 0.27 → 0.14). The transitive reach stays near 0.3: the `base` layer is used by everything, and a change of `base.text` can reach 67 of 68 blocks. That is
 what a foundation is; it is why `base` holds nothing about Karkas.

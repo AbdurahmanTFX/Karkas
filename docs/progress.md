@@ -1429,6 +1429,21 @@
 - ADR 0090 to 0092 since 0.3.2, without a pre-release label. Not published: the READMEs and the action's example name 0.3.2, the release on GitHub.
 - Checked: 892 of 892 tests on Linux, `karkas check` 0 errors. The Linux package was installed on the user's laptop; no Windows build was made.
 
+## ADR 0093 — the designer, and agents switched off (2026-12-22)
+
+- Asked by the user: an agent that looks at the graphic result after the work, and a switch in the chat for the tester and the designer.
+- The designer (`templates/prompts/designer.txt`, tier medium) takes screenshots at 1280x800 and 390x844 of the page of a web project (a headless
+  Chromium, Chrome, Edge, Brave or Firefox, `[design] browser`) or of any program (`[design] screenshot_command`), reads the code and reports
+  defects by block; it writes no file. It looks at the end of a ticket whose work is done and after `implement`; its defects go to the builder or
+  the workers, the project is checked, it looks again, at most two fixes. Screenshots in `.karkas/design/<ticket>/`.
+- A tool result carries pictures: image blocks for the Claude API, data URLs for OpenAI-compatible APIs, files named in MCP turns and sent as
+  image content by `kk_agent_next`/`kk_agent_act`. A model that sees none says so; Karkas Hub's tier is skipped.
+- `[agents] tester = false` writes no new test (the existing ones still decide; `/tester` by name still runs); `[agents] designer = false` no look.
+  The chat: menu → Agents with both switches, a chip by the input names what is off.
+- Cards: C-0008 (`take_screenshot`, the designer's and the tester switch's invariants, pictures only from .karkas/design/). In the tree of blocks
+  (ADR 0094): C-0012 (`build.screenshot`) and C-0013 (`agents.engine.designer`, its tools in `agents.tools`).
+- Checked: an MCP run on a page with an unreadable title: the designer found it, the builder corrected the stylesheet, the second look was in order.
+
 ## ADR 0094 — the tree of blocks is the build (2026-12-22)
 
 - `src/<layer>/<leaf>` in eight layers (base, project, analysis, edit, build, models, agents, apps): 81 blocks instead of 14, and the cards are the links of the
@@ -1438,3 +1453,5 @@
 - `karkas check` on its own tree: 0 errors, 182 warnings become 21 (D09 knows local names and `::f`; D04 finds a type under the name of the card; `tests/support` is no
   orphan). The `_WIN32` parts compile again after the move (MinGW syntax check).
 - Checked: 903 of 903 tests on Linux, `karkas check` 0 errors and 21 warnings (ADR 0094: what is left). No Windows build was made.
+- Then the designer of `nightly` (ADR 0093) came into the tree: 83 blocks, 924 of 924 tests, 0 errors and 22 warnings (the new one: the step
+  `agents.engine.designer` has its tests in `tests/integration`, as the other steps of the engine).
