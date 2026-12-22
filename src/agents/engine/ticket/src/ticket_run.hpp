@@ -151,6 +151,7 @@ class TicketRun {
   Ended build_in_the_way(const project::Schema& s);
   Ended repair(Verdict& v, bool build_ticket, const std::string& why);
   Text close(std::vector<project::ResultLine> lines, bool build_ticket = false);
+  Ended check_whole(std::vector<project::ResultLine>& lines, std::vector<project::ResultLine>& checked, bool build_ticket);
   Ended by_one(const std::vector<std::string>& blocks, const std::string& tier, const std::string& plan_words);
   Step plan_by_one(const project::Schema& s);
 

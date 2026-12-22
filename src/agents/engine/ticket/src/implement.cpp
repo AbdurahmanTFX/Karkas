@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "kk/agents/designer.hpp"
 #include "kk/agents/desk.hpp"
 #include "kk/agents/step_text.hpp"
 #include "kk/agents/tester.hpp"
@@ -161,6 +162,14 @@ Result<std::string> implement(Desk& desk, const std::string& target) {
   auto fin = desk.tests->build_and_test(scope.empty() ? std::vector<std::string>{} : std::vector<std::string>{scope});
   desk.reindex();
   out += fin ? fin->text : "final test run failed: " + fin.error().message + "\n";
+  if (fin && fin->ok && scope.empty()) {
+    out += design_after_implement(desk, s->project.idea.value, [&]() -> std::string {
+      auto now = desk.tests->build_and_test({});
+      desk.reindex();
+      if (!now) return "the project could not be checked: " + now.error().message;
+      return now->ok ? std::string() : shorten(now->text, 400);
+    }, nullptr);
+  }
   out += analysis::Views(*desk.idx).status().value_or("");
   return out;
 }
@@ -308,6 +317,20 @@ Result<std::string> implement_flat(Desk& desk, const std::string& target) {
   }
   const auto names = unmet();
   if (!names.empty()) out += "names of data that do not meet (karkas check, D12):\n- " + base::join(names, "\n- ") + "\n";
+  // A whole program with nothing left open: the designer looks at it (docs/adr/0093).
+  if (v.open.empty() && open.empty() && scope.empty()) {
+    std::string broken;
+    out += design_after_implement(desk, s->project.idea.value, [&]() -> std::string {
+      auto now = desk.tests->check_project();
+      desk.reindex();
+      if (!now) return "the project could not be checked: " + now.error().message;
+      return base::join(judge(desk, *now, clean, {}, {}, {}, true).open, "; ");
+    }, &broken);
+    if (!broken.empty() && !base::cancel_requested()) {
+      auto t = agents::task(desk, "Fix the errors of the project until it builds and its tests pass", "", "");
+      out += t ? *t : "the repair did not start: " + t.error().message + "\n";
+    }
+  }
   if (!open.empty() && scope.empty() && !base::cancel_requested()) {
     for (const auto& n : names) open += "\n- " + n;
     auto t = agents::task(desk, "All blocks are written, and some still need something of others. Do what is not in place yet:" + open, "", "");

@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "kk/agents/designer.hpp"
 #include "kk/agents/router.hpp"
 #include "kk/agents/step_text.hpp"
 #include "kk/agents/whole.hpp"
@@ -183,8 +184,38 @@ TicketRun::Ended TicketRun::repair(Verdict& v, bool build_ticket, const std::str
 
 // The end of a ticket whose work is done: closed only when the whole project builds, nothing that was whole before
 // fails, and the blocks it changed make the calls of their cards. What is left goes to the repair agent once.
+// Then the designer looks at the program (docs/adr/0093): a ticket that changed blocks, not given to another agent by the human.
+// What it finds is fixed, and the project is checked again before the ticket closes.
 Result<std::string> TicketRun::close(std::vector<project::ResultLine> lines, bool build_ticket) {
-  if (!whole_ || !before_.known) return finish(project::TicketStatus::Closed, std::move(lines));
+  bool looked = !desk_.cfg.designer_on || !(agent_.empty() || agent_ == "worker") || done_blocks_.empty();
+  std::vector<project::ResultLine> checked;  // what the last check of the whole project said
+  for (;;) {
+    checked.clear();
+    if (whole_ && before_.known) {
+      if (auto end = check_whole(lines, checked, build_ticket)) return *end;
+    }
+    if (looked) break;
+    looked = true;
+    auto check = [&]() -> std::string {
+      if (!whole_ || !before_.known) return {};
+      auto run = desk_.tests->check_project();
+      desk_.reindex();
+      if (!run) return "the project could not be checked: " + run.error().message;
+      return base::join(judge(desk_, *run, before_, limit_, changed_blocks(), api_changed_, build_ticket).open, "; ");
+    };
+    auto d = design_rounds(desk_, id_, request_, limit_, check, approve_now("root"));
+    spend(d.tokens, d.cost);
+    lines.insert(lines.end(), d.lines.begin(), d.lines.end());
+    if (d.cancelled) return stopped("designer", "root");
+    if (!d.fixed) break;
+  }
+  lines.insert(lines.end(), checked.begin(), checked.end());
+  return finish(project::TicketStatus::Closed, std::move(lines));
+}
+
+// The check of the whole project before a ticket closes, with one repair of what is left. `checked` gets what it says of a
+// whole project; the ticket when it ends here: stopped, or escalated with `lines` and what is still left.
+TicketRun::Ended TicketRun::check_whole(std::vector<project::ResultLine>& lines, std::vector<project::ResultLine>& checked, bool build_ticket) {
   desk_.set_status(id_, project::TicketStatus::Verifying);
   auto run = desk_.tests->check_project();
   desk_.reindex();
@@ -199,11 +230,12 @@ Result<std::string> TicketRun::close(std::vector<project::ResultLine> lines, boo
     desk_.note(id_, "not closed yet: " + shorten(base::join(v.open, "; "), 400));
     if (auto end = repair(v, build_ticket, "The blocks of this ticket are done and the ticket waits for the whole project:")) return *end;
   }
-  for (std::size_t i = 0; i < v.before.size() && i < 8; ++i) lines.push_back({"note", v.before[i], {}, 0});
+  for (std::size_t i = 0; i < v.before.size() && i < 8; ++i) checked.push_back({"note", v.before[i], {}, 0});
   if (v.open.empty()) {
-    lines.push_back({"verify", "the whole project: " + shorten(v.run.text, 300), {}, 0});
-    return finish(project::TicketStatus::Closed, std::move(lines));
+    checked.push_back({"verify", "the whole project: " + shorten(v.run.text, 300), {}, 0});
+    return std::nullopt;
   }
+  lines.insert(lines.end(), checked.begin(), checked.end());
   for (auto& l : lines) {
     if (l.key == "status") l.text = "escalated";
   }

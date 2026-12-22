@@ -261,6 +261,7 @@ class Turns {
         res_.terminal_input = u->input_json;
       }
       results.content.push_back(models::ContentBlock::make_tool_result(u->id, out.content, out.is_error));
+      results.content.back().images = std::move(out.images);
     }
     return terminal;
   }

@@ -11,6 +11,7 @@ std::string_view to_string(Role r) {
     case Role::Navigator: return "navigator";
     case Role::Worker: return "worker";
     case Role::Tester: return "tester";
+    case Role::Designer: return "designer";
   }
   return "?";
 }

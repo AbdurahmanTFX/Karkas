@@ -49,6 +49,8 @@ call    agents.notes:approve_notes_proposal
 call    agents.notes:edits
 call    agents.routing:next_tier
 call    agents.tools:schema_tools
+call    agents.engine.designer:design_rounds
+call    agents.engine.designer:design_after_implement
 use     base.os
 use     base.templates
 use     base.text
@@ -62,3 +64,4 @@ use     agents.types
 inv     a ticket of finished work closes only after the whole project was checked
 inv     a ticket corrects errors of the cards by itself only before L0 is approved or with auto_approve
 inv     an approved change is applied once
+inv     a tester switched off in karkas.toml writes no new test; the project's existing tests still decide whether a ticket closes

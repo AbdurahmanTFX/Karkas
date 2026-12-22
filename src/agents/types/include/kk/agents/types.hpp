@@ -16,7 +16,7 @@ namespace kk::agents {
 
 namespace fs = std::filesystem;
 
-enum class Role { Architect, Orchestrator, Navigator, Worker, Tester };
+enum class Role { Architect, Orchestrator, Navigator, Worker, Tester, Designer };
 std::string_view to_string(Role r);
 
 struct Tool {
@@ -33,6 +33,7 @@ struct ToolOutcome {
   std::string content;  // text returned to the model (compact KSL where possible)
   bool is_error = false;
   bool terminal = false;  // report / dispatch / close / propose_change / answer end the run (9.4)
+  std::vector<models::Image> images;  // pictures that go with the text (the designer's screenshots, docs/adr/0093)
 };
 
 class IToolHost {
