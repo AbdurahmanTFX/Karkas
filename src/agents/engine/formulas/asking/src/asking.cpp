@@ -82,7 +82,7 @@ double Asker::cost() const {
 std::string Asker::bill() const {
   const std::lock_guard lk(mu_);
   auto out = fmt::format("{} tokens in, {} out", models::short_count(tokens_.input + tokens_.cache_write() + tokens_.cache_read), models::short_count(tokens_.output));
-  if (cost_ > 0) out += fmt::format(", ${:.4f}", cost_);
+  if (cost_ > 0 && !desk_.cfg.mcp()) out += fmt::format(", ${:.4f}", cost_);  // a client was asked and not the model whose price that is
   return out;
 }
 
@@ -104,13 +104,15 @@ void side_by_side(const Desk& desk, std::size_t count, const std::function<void(
   for (auto& j : jobs) j.get();
 }
 
+// A client answers with a model of its own and at its own price: in mode mcp every question, else that of a tier which names it.
 void Estimate::add(const std::string& tier, std::int64_t in, std::int64_t out) {
   const models::Tokens t{.input = in, .output = out};
   const auto model = desk_.cfg.role_tier(tier);
-  models_.insert(tier + (model ? " = " + model->model : ""));
-  const auto usd = model ? models::cost_usd(desk_.cfg, model->provider, model->model, t) : Result<double>(fail("price", "no tier"));
-  if (usd) cost_ += *usd;
-  else priced_ = false;
+  const bool client = desk_.cfg.mcp() || (model && model->is_mcp());
+  models_.insert(tier + (desk_.cfg.mcp() ? " = an MCP client (mode mcp)" : model ? " = " + model->model : ""));
+  const auto usd = model && !client ? models::cost_usd(desk_.cfg, model->provider, model->model, t).value_or(0.0) : 0.0;
+  cost_ += usd;
+  priced_ = priced_ && usd > 0;
   all_ += t;
 }
 

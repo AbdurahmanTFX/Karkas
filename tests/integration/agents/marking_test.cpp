@@ -173,6 +173,35 @@ TEST_CASE("marking: what it would take is told without a model, no card changes"
   CHECK_FALSE(g.start().mark_estimate({.what = "nowhere"}).has_value());
 }
 
+TEST_CASE("marking: where a client answers, the model of karkas.toml and its price are not named, and a model without a price costs no $0") {
+  Lib g;
+  g.cfg.agents_mode = "mcp";
+  auto r = g.start().mark_estimate({});
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(contains(*r, "3 parts"));
+  CHECK(contains(*r, "an MCP client (mode mcp)"));
+  CHECK_FALSE(contains(*r, "m-cheap"));
+  CHECK_FALSE(contains(*r, "$"));
+  g.table();
+  g.frame();
+  g.main_part();
+  const auto text = g.marked();  // nor after it, by the price of a model that was not asked
+  INFO(text);
+  CHECK(contains(text, "tokens in"));
+  CHECK_FALSE(contains(text, "$"));
+  write(g.d / "blocks/fse/impl/fse.cpp", "#include \"fse.hpp\"\nint build_table(int n) { return n + 1; }\n");
+  g.cfg.agents_mode = "api";
+  g.cfg.models["cheap"] = {"mcp", "Claude Code"};
+  r = g.start().mark_estimate({});
+  REQUIRE(r);
+  CHECK(contains(*r, "Claude Code"));
+  CHECK_FALSE(contains(*r, "$"));
+  g.cfg.models["cheap"] = {"openai_compat", "nobody-knows-it"};
+  r = g.start().mark_estimate({});
+  REQUIRE(r);
+  CHECK(contains(*r, "cheap = nobody-knows-it, no price is known for it"));
+}
+
 TEST_CASE("marking: code nobody uses, tests or changed for a year costs nothing until somebody names it") {
   Lib g;
   g.card("old", "kind leaf\nthread any\nfn paint(n) -> int\n");

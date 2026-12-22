@@ -57,7 +57,7 @@ std::string no_answer(const AgentResult& run, const AnswerToolHost& host);
 // `one` for each of `count` things, so many at a time as agents may run side by side; they start in their order.
 void side_by_side(const Desk& desk, std::size_t count, const std::function<void(std::size_t)>& one);
 
-// The price of requests at the list prices of their models; nothing is asked.
+// The price of requests by [prices] of their models; nothing is asked. What an MCP client answers has no price here.
 class Estimate {
  public:
   explicit Estimate(Desk& desk) : desk_(desk) {}
