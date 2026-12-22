@@ -334,11 +334,44 @@ void SideBar::search(const Model& m) {
   }
 }
 
+namespace {
+
+// The lines of a change's diff as it is written and edited: "+ text".
+std::string diff_lines(const project::Change& c) {
+  std::string out;
+  for (const auto& d : c.diff) out += std::string(1, d.op) + " " + d.text + "\n";
+  return out;
+}
+
+}  // namespace
+
 void SideBar::changes(const Model& m) {
   if (m.changes.empty()) {
     ui::muted("%s", tr("No changes yet"));
     return;
   }
+  const auto rows = changes_head(m);
+  const project::Change* sel = nullptr;
+  for (const auto* c : rows) {
+    if (c->id == s_.req.change) sel = c;
+  }
+  float avail_h = ImGui::GetContentRegionAvail().y;
+  float avail_w = ImGui::GetContentRegionAvail().x;
+  float& list_h = s_.settings.changes_list_h;
+  if (list_h <= 0) list_h = avail_h * 0.35f;
+  list_h = std::clamp(list_h, 70.0f, std::max(70.0f, avail_h - 140.0f));
+  // The list scrolls on its own (wheel), the details below it too.
+  ImGui::BeginChild("clist", ImVec2(0, sel != nullptr ? list_h : 0));
+  for (const auto* c : rows) change_row(*c);
+  ImGui::EndChild();
+  if (sel == nullptr) return;
+  ui::hsplitter("csplit", &list_h, 70.0f, 140.0f, avail_h, avail_w);
+  if (ImGui::IsItemDeactivated()) s_.settings_changed();
+  change_details(m, *sel);
+}
+
+// The counts and the buttons that hide the decided changes or show them again; the changes the list shows, newest first.
+std::vector<const project::Change*> SideBar::changes_head(const Model& m) {
   // Pending changes always show; decided ones can be hidden (display only, the files stay).
   std::vector<const project::Change*> rows;
   int pending = 0;
@@ -380,122 +413,111 @@ void SideBar::changes(const Model& m) {
       s_.cleared_changed();
     }
   }
-  const project::Change* sel = nullptr;
-  for (const auto* c : rows) {
-    if (c->id == s_.req.change) sel = c;
+  return rows;
+}
+
+// One change of the list: its id, status and reason; a decided one can be hidden from its row.
+void SideBar::change_row(const project::Change& c) {
+  const float line = ImGui::GetTextLineHeight();
+  ImGui::PushID(c.id.c_str());
+  bool is_sel = s_.req.change == c.id;
+  bool decided = c.status.value != "pending";
+  // A row never changes with the mouse over it: the hide button of a decided change has its
+  // place reserved at the right end, and the row counts as hovered by its rectangle (also
+  // while the mouse is on that button), so the button stays and takes the click.
+  ImVec2 mn = ImGui::GetCursorScreenPos();
+  float row_w = std::max(40.0f, ImGui::GetContentRegionAvail().x);
+  float row_h = line * 2.15f;
+  ImVec2 mx(mn.x + row_w, mn.y + row_h);
+  float btn = ImGui::GetFrameHeight();
+  float hide_w = decided ? btn + 4 : 0.0f;
+  // (Also while the hide button is held: an active item would make the window "not hovered".)
+  bool hot = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(mn, mx);
+  bool hidden_now = false;
+  bool hide_hot = false;
+  ImVec2 bmin(mx.x - btn - 2, mn.y + (row_h - btn) * 0.5f);
+  if (decided && hot) {
+    // The button is submitted before the row so it gets the click; its X is drawn after the
+    // row, over the row's highlight.
+    ImGui::SetCursorScreenPos(bmin);
+    if (ImGui::InvisibleButton("hide", ImVec2(btn, btn))) {
+      s_.cleared.changes.insert(c.id);
+      if (is_sel) s_.req.change.clear();
+      s_.cleared_changed();
+      hidden_now = true;
+    }
+    hide_hot = ImGui::IsItemHovered();
+    if (hide_hot) {
+      ImGui::SetTooltip("%s", tr("Hide"));
+      ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    }
+    ImGui::SetCursorScreenPos(mn);
   }
-  float avail_h = ImGui::GetContentRegionAvail().y;
-  float avail_w = ImGui::GetContentRegionAvail().x;
-  float& list_h = s_.settings.changes_list_h;
-  if (list_h <= 0) list_h = avail_h * 0.35f;
-  list_h = std::clamp(list_h, 70.0f, std::max(70.0f, avail_h - 140.0f));
-  // The list scrolls on its own (wheel), the details below it too.
-  ImGui::BeginChild("clist", ImVec2(0, sel != nullptr ? list_h : 0));
-  float line = ImGui::GetTextLineHeight();
-  for (const auto* cp : rows) {
-    const auto& c = *cp;
-    ImGui::PushID(c.id.c_str());
-    bool is_sel = s_.req.change == c.id;
-    bool decided = c.status.value != "pending";
-    // A row never changes with the mouse over it: the hide button of a decided change has its
-    // place reserved at the right end, and the row counts as hovered by its rectangle (also
-    // while the mouse is on that button), so the button stays and takes the click.
-    ImVec2 mn = ImGui::GetCursorScreenPos();
-    float row_w = std::max(40.0f, ImGui::GetContentRegionAvail().x);
-    float row_h = line * 2.15f;
-    ImVec2 mx(mn.x + row_w, mn.y + row_h);
-    float btn = ImGui::GetFrameHeight();
-    float hide_w = decided ? btn + 4 : 0.0f;
-    // (Also while the hide button is held: an active item would make the window "not hovered".)
-    bool hot = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(mn, mx);
-    bool hidden_now = false;
-    bool hide_hot = false;
-    ImVec2 bmin(mx.x - btn - 2, mn.y + (row_h - btn) * 0.5f);
-    if (decided && hot) {
-      // The button is submitted before the row so it gets the click; its X is drawn after the
-      // row, over the row's highlight.
-      ImGui::SetCursorScreenPos(bmin);
-      if (ImGui::InvisibleButton("hide", ImVec2(btn, btn))) {
-        s_.cleared.changes.insert(c.id);
-        if (is_sel) s_.req.change.clear();
-        s_.cleared_changed();
-        hidden_now = true;
-      }
-      hide_hot = ImGui::IsItemHovered();
-      if (hide_hot) {
-        ImGui::SetTooltip("%s", tr("Hide"));
-        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-      }
-      ImGui::SetCursorScreenPos(mn);
+  if (ImGui::Selectable("##c", is_sel, 0, ImVec2(row_w, row_h)) && !hidden_now) {
+    s_.req.change = is_sel ? std::string() : c.id;  // a second click folds it
+    change_editing_ = false;
+  }
+  ui::hand_on_hover();
+  if (!hide_hot && !c.reason.value.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && ImGui::BeginTooltip()) {
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28);
+    ImGui::TextUnformatted(c.reason.value.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
+  }
+  auto* dl = ImGui::GetWindowDrawList();
+  dl->PushClipRect(mn, ImVec2(mx.x - hide_w, mx.y), true);
+  ImVec4 sc = c.status.value == "pending" ? theme::col(theme::kOrange) : c.status.value == "approved" ? theme::col(theme::kGreen) : theme::col(theme::kTextMuted);
+  dl->AddText(ImVec2(mn.x + 2, mn.y + 1), ImGui::GetColorU32(sc), icon(Icon::Changes));
+  float tx = mn.x + ImGui::CalcTextSize(icon(Icon::Changes)).x + 8;
+  dl->AddText(ImVec2(tx, mn.y + 1), ImGui::GetColorU32(ImGuiCol_Text), c.id.c_str());
+  std::string st = c.status.value == "pending" ? tr("pending") : c.status.value == "approved" ? tr("approved")
+                                                                : c.status.value == "rejected" ? tr("rejected")
+                                                                                               : c.status.value;
+  // The status only where it fits beside the id (the icon has its color anyway).
+  float id_w = ImGui::CalcTextSize(c.id.c_str()).x;
+  ImVec2 sts = ImGui::CalcTextSize(st.c_str());
+  float st_x = mx.x - hide_w - sts.x - 4;
+  if (st_x > tx + id_w + 8) dl->AddText(ImVec2(st_x, mn.y + 1), ImGui::GetColorU32(sc), st.c_str());
+  std::string reason = ui::ellipsize(c.reason.value, mx.x - hide_w - tx - 4);
+  dl->AddText(ImVec2(tx, mn.y + line + 2), ImGui::GetColorU32(ImGuiCol_TextDisabled), reason.c_str());
+  dl->PopClipRect();
+  if (decided && hot) {
+    if (hide_hot) dl->AddRectFilled(bmin, ImVec2(bmin.x + btn, bmin.y + btn), ImGui::GetColorU32(ImGuiCol_ButtonHovered), 3.0f);
+    ImVec2 ts = ImGui::CalcTextSize(icon(Icon::Close));
+    dl->AddText(ImVec2(bmin.x + (btn - ts.x) * 0.5f, bmin.y + (btn - ts.y) * 0.5f),
+                ImGui::GetColorU32(hide_hot ? ImGuiCol_Text : ImGuiCol_TextDisabled), icon(Icon::Close));
+  }
+  if (ImGui::BeginPopupContextItem("cctx")) {
+    ImGui::TextDisabled("%s", c.id.c_str());
+    ImGui::Separator();
+    if (ImGui::MenuItem(with_icon(Icon::Ghost, tr("Show on the schema")).c_str())) {
+      s_.req.change = c.id;
+      s_.lit.ghost = true;
+      s_.lit.ghost_shown.clear();
     }
-    if (ImGui::Selectable("##c", is_sel, 0, ImVec2(row_w, row_h)) && !hidden_now) {
-      s_.req.change = is_sel ? std::string() : c.id;  // a second click folds it
-      change_editing_ = false;
-    }
-    ui::hand_on_hover();
-    if (!hide_hot && !c.reason.value.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && ImGui::BeginTooltip()) {
-      ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28);
-      ImGui::TextUnformatted(c.reason.value.c_str());
-      ImGui::PopTextWrapPos();
-      ImGui::EndTooltip();
-    }
-    auto* dl = ImGui::GetWindowDrawList();
-    dl->PushClipRect(mn, ImVec2(mx.x - hide_w, mx.y), true);
-    ImVec4 sc = c.status.value == "pending" ? theme::col(theme::kOrange) : c.status.value == "approved" ? theme::col(theme::kGreen) : theme::col(theme::kTextMuted);
-    dl->AddText(ImVec2(mn.x + 2, mn.y + 1), ImGui::GetColorU32(sc), icon(Icon::Changes));
-    float tx = mn.x + ImGui::CalcTextSize(icon(Icon::Changes)).x + 8;
-    dl->AddText(ImVec2(tx, mn.y + 1), ImGui::GetColorU32(ImGuiCol_Text), c.id.c_str());
-    std::string st = c.status.value == "pending" ? tr("pending") : c.status.value == "approved" ? tr("approved")
-                                                                  : c.status.value == "rejected" ? tr("rejected")
-                                                                                                 : c.status.value;
-    // The status only where it fits beside the id (the icon has its color anyway).
-    float id_w = ImGui::CalcTextSize(c.id.c_str()).x;
-    ImVec2 sts = ImGui::CalcTextSize(st.c_str());
-    float st_x = mx.x - hide_w - sts.x - 4;
-    if (st_x > tx + id_w + 8) dl->AddText(ImVec2(st_x, mn.y + 1), ImGui::GetColorU32(sc), st.c_str());
-    std::string reason = ui::ellipsize(c.reason.value, mx.x - hide_w - tx - 4);
-    dl->AddText(ImVec2(tx, mn.y + line + 2), ImGui::GetColorU32(ImGuiCol_TextDisabled), reason.c_str());
-    dl->PopClipRect();
-    if (decided && hot) {
-      if (hide_hot) dl->AddRectFilled(bmin, ImVec2(bmin.x + btn, bmin.y + btn), ImGui::GetColorU32(ImGuiCol_ButtonHovered), 3.0f);
-      ImVec2 ts = ImGui::CalcTextSize(icon(Icon::Close));
-      dl->AddText(ImVec2(bmin.x + (btn - ts.x) * 0.5f, bmin.y + (btn - ts.y) * 0.5f),
-                  ImGui::GetColorU32(hide_hot ? ImGuiCol_Text : ImGuiCol_TextDisabled), icon(Icon::Close));
-    }
-    if (ImGui::BeginPopupContextItem("cctx")) {
-      ImGui::TextDisabled("%s", c.id.c_str());
+    if (ImGui::MenuItem(with_icon(Icon::Copy, tr("Copy")).c_str())) ImGui::SetClipboardText(project::write_change(c).c_str());
+    if (c.status.value == "pending") {
       ImGui::Separator();
-      if (ImGui::MenuItem(with_icon(Icon::Ghost, tr("Show on the schema")).c_str())) {
-        s_.req.change = c.id;
-        s_.lit.ghost = true;
-        s_.lit.ghost_shown.clear();
-      }
-      if (ImGui::MenuItem(with_icon(Icon::Copy, tr("Copy")).c_str())) ImGui::SetClipboardText(project::write_change(c).c_str());
-      if (c.status.value == "pending") {
-        ImGui::Separator();
-        if (ImGui::MenuItem(with_icon(Icon::Check, tr("Approve")).c_str())) s_.worker.approve_change(c.id);
-        if (ImGui::MenuItem(with_icon(Icon::Close, tr("Reject")).c_str())) s_.worker.reject_change(c.id);
-      } else if (ImGui::MenuItem(with_icon(Icon::Close, tr("Hide")).c_str())) {
-        s_.cleared.changes.insert(c.id);
-        if (is_sel) s_.req.change.clear();
-        s_.cleared_changed();
-      }
-      ImGui::EndPopup();
+      if (ImGui::MenuItem(with_icon(Icon::Check, tr("Approve")).c_str())) s_.worker.approve_change(c.id);
+      if (ImGui::MenuItem(with_icon(Icon::Close, tr("Reject")).c_str())) s_.worker.reject_change(c.id);
+    } else if (ImGui::MenuItem(with_icon(Icon::Close, tr("Hide")).c_str())) {
+      s_.cleared.changes.insert(c.id);
+      if (is_sel) s_.req.change.clear();
+      s_.cleared_changed();
     }
-    ImGui::PopID();
+    ImGui::EndPopup();
   }
-  ImGui::EndChild();
-  if (sel == nullptr) return;
-  ui::hsplitter("csplit", &list_h, 70.0f, 140.0f, avail_h, avail_w);
-  if (ImGui::IsItemDeactivated()) s_.settings_changed();
-  const auto& c = *sel;
+  ImGui::PopID();
+}
+
+// The change selected: approve, reject, edit; why, from where, which blocks; the diff and the cards after it.
+void SideBar::change_details(const Model& m, const project::Change& c) {
   if (s_.ask.edit_change == c.id) {
     s_.ask.edit_change.clear();
     if (c.status.value == "pending") {
       change_editing_ = true;
       change_edit_id_ = c.id;
-      change_edit_buf_.clear();
-      for (const auto& d : c.diff) change_edit_buf_ += std::string(1, d.op) + " " + d.text + "\n";
+      change_edit_buf_ = diff_lines(c);
     }
   }
   ImGui::BeginChild("cdetail", ImVec2(0, 0));
@@ -519,8 +541,7 @@ void SideBar::changes(const Model& m) {
       change_editing_ = !change_editing_;
       if (change_editing_) {
         change_edit_id_ = c.id;
-        change_edit_buf_.clear();
-        for (const auto& d : c.diff) change_edit_buf_ += std::string(1, d.op) + " " + d.text + "\n";
+        change_edit_buf_ = diff_lines(c);
       }
     }
   }
@@ -583,9 +604,7 @@ void SideBar::changes(const Model& m) {
   }
   ImGui::Spacing();
   if (ui::section(tr("Diff"))) {
-    std::string diff;
-    for (const auto& d : c.diff) diff += std::string(1, d.op) + " " + d.text + "\n";
-    ui::diff_text(diff);
+    ui::diff_text(diff_lines(c));
   }
   if (!m.change_cards.empty() && ui::section(tr("Cards after the change"), false)) ui::diff_text(m.change_cards);
   ImGui::EndChild();
