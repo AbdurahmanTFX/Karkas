@@ -15,4 +15,5 @@ use     base.markdown
 use     base.os
 use     base.text
 use     project.model
+use     project.words
 inv     loading a schema never writes a file

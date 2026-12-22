@@ -15,8 +15,10 @@ namespace kk::project {
 
 namespace {
 
-// The canonical lines of a card without comments and hist lines (the history changes with every ticket).
+// The canonical lines of a card without comments, hist lines (the history changes with every ticket) and its formula
+// (written after the code, compared by what it says and not by its lines, docs/adr/0095).
 std::vector<std::string> card_lines(Block b) {
+  b = without_formula(std::move(b));
   Trivia none;
   b.header = none;
   b.tail.clear();

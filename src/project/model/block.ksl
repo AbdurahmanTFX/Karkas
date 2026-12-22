@@ -11,6 +11,8 @@ fn      parse_project_text(text, file) -> Result<Project>
 fn      write_block(b) -> string
 fn      write_ticket(t) -> string
 fn      karkas_cli(self) -> fs::path
+fn      parse_claim(text) -> Result<Claim>
+fn      without_formula(b) -> Block
 use     base.os
 use     base.text
 inv     rewriting an unchanged canonical card gives the same bytes

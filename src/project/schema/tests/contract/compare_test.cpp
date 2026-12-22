@@ -123,3 +123,11 @@ TEST_CASE("compare: the pull request comment") {
   project::CheckReport clean;
   CHECK(base::contains(project::check_markdown(clean), "### Karkas check: no issues\n"));
 }
+
+TEST_CASE("compare: a formula written into a card is no change of the card (ADR 0095)") {
+  const auto base = schema_of({kMix});
+  const auto head = schema_of({std::string(kMix) + "part    all code=91ab03cefe12aa01\ngive    all.G1 keeps(order)\n"});
+  const auto d = project::compare_schemas(base, head);
+  CHECK(d.changed.empty());
+  CHECK(d.empty());
+}

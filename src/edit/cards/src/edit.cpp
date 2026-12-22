@@ -58,7 +58,54 @@ std::string rewrite_refs(const std::string& line, const std::string& from, const
   out = std::regex_replace(out, std::regex("(from=|with=)" + esc(from) + tail + "(?=[:\\s]|$)"), "$1" + to + "$2");
   out = std::regex_replace(out, std::regex("^(call\\s+)" + esc(from) + tail + "(?=:)"), "$1" + to + "$2");
   out = std::regex_replace(out, std::regex("^(use\\s+)" + esc(from) + tail + "$"), "$1" + to + "$2");
+  // A formula names the guarantees of others: by=<block>:<part>.G2, rely="A1 & <block>:<part>.G2" (docs/adr/0095).
+  if (out.starts_with("need ")) {
+    out = std::regex_replace(out, std::regex("(\\sby=)" + esc(from) + tail + "(?=:|\\s|$)"), "$1" + to + "$2");
+  } else if (out.starts_with("give ")) {
+    out = std::regex_replace(out, std::regex("([=\"\\s(&|])" + esc(from) + tail + "(?=:[a-z][a-z0-9_]*\\.G[0-9])"), "$1" + to + "$2");
+  }
   return out;
+}
+
+// The formulas of two blocks that become one (docs/adr/0095): a name both have gets the name of the merged block in front,
+// and what one of them needs from the other is now met inside the same card.
+void join_formulas(project::Block& a, project::Block& keep) {
+  const auto dot = a.id.rfind('.');
+  const auto last = dot == std::string::npos ? a.id : a.id.substr(dot + 1);
+  std::map<std::string, std::string> renamed;
+  auto taken = [&](const std::string& name) { return keep.part(name) != nullptr || (a.part(name) != nullptr && !renamed.contains(name)); };
+  for (const auto& p : a.parts) {
+    if (keep.part(p.name) == nullptr) continue;
+    auto name = last + "_" + p.name;
+    for (int i = 2; taken(name); ++i) name = fmt::format("{}_{}{}", last, p.name, i);
+    renamed[p.name] = name;
+  }
+  auto part = [&](std::string& name) {
+    if (auto it = renamed.find(name); it != renamed.end()) name = it->second;
+  };
+  // `own`: the block whose card holds the text.
+  auto refs = [&](const std::string& text, const std::string& own) {
+    std::string out;
+    static const std::regex ref(R"(((?:[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*:)?)([a-z][a-z0-9_]*)\.(G[0-9]+))");
+    std::size_t at = 0;
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), ref); it != std::sregex_iterator(); ++it) {
+      out += text.substr(at, static_cast<std::size_t>(it->position()) - at);
+      at = static_cast<std::size_t>(it->position() + it->length());
+      std::string block = (*it)[1].str(), name = (*it)[2].str();
+      if (block == a.id + ":" || (block.empty() && own == a.id)) part(name);
+      if (block == a.id + ":" || block == keep.id + ":") block.clear();
+      out += block + name + "." + (*it)[3].str();
+    }
+    return out + text.substr(at);
+  };
+  for (auto& p : a.parts) part(p.name);
+  for (auto& p : a.proofs) part(p.part);
+  for (auto& g : a.gives) part(g.part);
+  for (auto& n : a.needs) part(n.part);
+  for (auto* b : {&a, &keep}) {
+    for (auto& g : b->gives) g.rely = refs(g.rely, b->id);
+    for (auto& n : b->needs) n.by = n.by == a.id || n.by == keep.id ? std::string() : refs(n.by, b->id);
+  }
 }
 
 bool refers_to(const std::string& line, const std::string& id) { return rewrite_refs(line, id, "\x01", false) != line; }
@@ -402,20 +449,28 @@ Result<EditOp> op_merge(const project::Schema& s, const std::string& keep, const
   if (!a) return std::unexpected(a.error());
   if (!(*k)->has_code() || !(*a)->has_code()) return kk::fail("edit", "merge works on leaves");
   if (has_code_files(s, absorb)) return kk::fail("edit", fmt::format("{} has code; move it into {} first", absorb, keep));
+  auto absorbed = **a, kept = **k;
+  join_formulas(absorbed, kept);
   EditOp op;
   op.title = fmt::format("merge {} into {}", absorb, keep);
   op.diff.push_back({'~', "@block " + keep, 0});
-  for (const auto& l : card_lines(**k)) {
+  const auto old_lines = card_lines(**k);
+  for (const auto& l : old_lines) {
     if (!refers_to(l, absorb)) continue;
     op.diff.push_back({'-', l, 0});
     if (l.starts_with("in ")) op.diff.push_back({'+', strip_from(l), 0});
+  }
+  const auto kept_lines = card_lines(kept);
+  for (const auto& l : kept_lines) {
+    if ((l.starts_with("give ") || l.starts_with("need ")) && std::ranges::find(old_lines, l) == old_lines.end()) op.diff.push_back({'+', l, 0});
   }
   std::set<std::string> keep_uses;
   for (const auto& u : (*k)->uses) keep_uses.insert(u.target);
   for (const auto& p : (*a)->ports) {
     if ((*k)->port(p.name) != nullptr) return kk::fail("edit", fmt::format("both blocks have a port '{}'", p.name));
   }
-  for (const auto& l : card_lines(**a)) {
+  for (const auto& l : card_lines(absorbed)) {
+    if (l.starts_with("area ") && !(*k)->areas.empty()) continue;  // one line of areas a card: the kept block's
     if (l.starts_with("purpose") || l.starts_with("kind") || l.starts_with("thread") || l.starts_with("est") ||
         l.starts_with("hist")) {
       continue;

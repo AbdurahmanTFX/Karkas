@@ -43,6 +43,41 @@ struct Checker {
     add("E08", 'E', &b, fmt::format("'{}' is not allowed in a {} block", directive, b.kind_name()), line, col);
   }
 
+  // The dictionary and the formulas of the cards (docs/adr/0095); what a card names of another card is looked up here.
+  void formulas() {
+    for (const auto& i : check_words(s.words)) {
+      out.push_back(Issue{i.code, i.severity, "", i.message, SourceLoc{std::string(kWordsFile), i.line, std::max(1, i.col)}});
+    }
+    for (const auto& b : s.blocks) {
+      if (!b.has_formula()) continue;
+      for (const auto& i : check_formula(s.words, b)) add(i.code, i.severity, &b, i.message, i.line, i.col);
+      auto other = [&](const std::string& who, const ClaimRef& ref, int line, int col) {
+        const auto* to = s.find(ref.block);
+        if (to == nullptr || !to->has_code()) {
+          add("G07", 'E', &b, fmt::format("{} names {}, and there is no block {} with code", who, ref.str(), ref.block), line, col);
+        } else if (std::ranges::none_of(to->gives, [&](const Give& g) { return g.part == ref.part && g.id == ref.id; })) {
+          add("G23", 'W', &b, fmt::format("{} is met by {}, which is not on that card any more", who, ref.str()), line, col);
+        }
+      };
+      for (const auto& n : b.needs) {
+        if (n.by.empty() || n.by == "outside") continue;
+        if (const auto ref = parse_claim_ref(n.by); ref && !ref->block.empty()) {
+          other(n.ref(), *ref, n.line, n.col);
+        } else if (const auto* to = ref ? &b : s.find(n.by); to == nullptr || !to->has_code()) {
+          add("G07", 'E', &b, fmt::format("{} names {}, and there is no such block with code", n.ref(), n.by), n.line, n.col);
+        }
+      }
+      for (const auto& g : b.gives) {
+        if (g.rely.empty()) continue;
+        const auto r = parse_rely(g.rely, g.part);
+        if (!r) continue;  // said by check_formula
+        for (const auto& ref : r->refs()) {
+          if (!ref.block.empty()) other(g.ref(), ref, g.line, g.col);
+        }
+      }
+    }
+  }
+
   // A notes project (docs/adr/0038): topics and notes, their titles, the [[links]] of the texts; none
   // of the checks of code (entry, ports, threads, guarantees, sizes of groups).
   void run_notes() {
@@ -104,6 +139,11 @@ struct Checker {
       for (const auto& st : b.states) e08(b, "state", st.line, st.col);
       for (const auto& i : b.invs) e08(b, "inv", i.line, i.col);
       for (const auto& h : b.hist) e08(b, "hist", h.line, 1);
+      for (const auto& a : b.areas) e08(b, "area", a.line, a.col);
+      for (const auto& p : b.parts) e08(b, "part", p.line, p.col);
+      for (const auto& g : b.gives) e08(b, "give", g.line, g.col);
+      for (const auto& n : b.needs) e08(b, "need", n.line, n.col);
+      for (const auto& p : b.proofs) e08(b, "proof", p.line, p.col);
       // E07
       std::set<std::string> names;
       for (const auto& p : b.ports) {
@@ -134,6 +174,7 @@ struct Checker {
       // W06 (imported code has no invariants written yet; they come later, from people)
       if (b.kind == BlockKind::Leaf && b.invs.empty() && !b.external()) add("W06", 'W', &b, "leaf has no inv", b.line, 1);
     }
+    formulas();
     if (!s.blocks.empty() && entries != 1) {
       out.push_back(Issue{"E06", 'E', "", fmt::format("project must have exactly one entry block, found {}", entries),
                           SourceLoc{"project.ksl", s.project.line, 1}});

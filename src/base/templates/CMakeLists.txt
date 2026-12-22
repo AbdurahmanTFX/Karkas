@@ -1,9 +1,9 @@
 kk_block()
 
-# The texts of templates/ (prompts/ and target/) are embedded into the library (9.7, 8.3).
+# The texts of templates/ (prompts/, target/ and spec/) are embedded into the library (9.7, 8.3).
 set(_root "${PROJECT_SOURCE_DIR}/templates")
 file(GLOB_RECURSE KK_TEMPLATE_FILES CONFIGURE_DEPENDS RELATIVE "${_root}"
-     "${_root}/prompts/*" "${_root}/target/*")
+     "${_root}/prompts/*" "${_root}/target/*" "${_root}/spec/*")
 list(SORT KK_TEMPLATE_FILES)
 set(_abs "")
 foreach(f IN LISTS KK_TEMPLATE_FILES)

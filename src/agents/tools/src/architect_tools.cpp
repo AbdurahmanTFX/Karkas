@@ -92,9 +92,11 @@ std::string card_errors(const project::Block& card, std::string& hint) {
     // The lines its kind takes, from the table the check uses.
     std::string takes;
     if (card.kind) {
+      // The lines of a formula are not the architect's: karkas spec and the marking write them (docs/adr/0095).
+      static const std::set<std::string, std::less<>> kFormula = {"area", "part", "give", "need", "proof"};
       std::vector<std::string> names;
       for (const auto& d : project::directive_table()) {
-        if (d.record != "block") continue;
+        if (d.record != "block" || kFormula.contains(d.name)) continue;
         bool ok = d.kinds.empty();
         for (const auto& k : base::split(d.kinds, ',')) ok = ok || k == card.kind_name();
         if (ok) names.emplace_back(d.name);

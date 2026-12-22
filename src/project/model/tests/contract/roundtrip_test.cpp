@@ -97,6 +97,27 @@ kind    leaf  # will split later
 )");
 }
 
+TEST_CASE("roundtrip: the parts of a card, their formulas and the comments on them") {
+  std::string text = R"ksl(@block lib.block
+purpose decodes the blocks of a frame
+kind    leaf
+inv     a corrupt block is an error, never a crash
+note    follows RFC 8878
+area    defines=format implements=decompressor
+# the hot loop
+part    sequences code=91ab03cefe12aa01 ZSTD_decodeSequence ZSTD_execSequence  # keep together
+part    headers zstd_decompress_block.c
+give    sequences.G1 decodes(sequences_section) ev=ZSTD_decodeSequence at=4f2a91c03b77e1d0
+give    sequences.G2 keeps(repeat_offsets) @multi_block kind=impl src=test ev=ZSTD_decodeSequence at=77d0c1aa52be9f13 rely="A1 & (A2 | lib.fse:table.G2)" doubt="only one block" kill=0.80
+# from the table builder
+need    sequences.A1 builds(fse_table) by=lib.fse:table.G2
+need    sequences.A2 reads(bit_stream)
+proof   sequences.G2 "decoder: repeat offsets survive a block"
+hist    T-0042 drop at wraparound -> mask index with cap-1
+)ksl";
+  CHECK(rewrite(text, "b.ksl") == text);
+}
+
 TEST_CASE("roundtrip: ticket example from the spec") {
   std::string t = R"(@ticket T-0042
 kind    bug  # bug | feature | change | question

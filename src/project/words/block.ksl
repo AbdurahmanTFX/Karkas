@@ -1,0 +1,14 @@
+@block project.words
+purpose the words of the formulas: types, conditions, predicates, how they relate
+kind    shared
+thread  any
+fn      parse_words(text, file) -> Result<Dictionary>
+fn      write_words(d) -> string
+fn      merge_words(into, more) -> vector<WordConflict>
+fn      check_words(words) -> vector<FormulaIssue>
+fn      check_formula(words, block) -> vector<FormulaIssue>
+fn      parse_rely(text, part) -> Result<Rely>
+use     base.templates
+use     base.text
+use     project.model
+inv     a question to the dictionary always ends, a circle in it is an error with its line

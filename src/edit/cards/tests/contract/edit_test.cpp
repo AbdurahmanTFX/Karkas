@@ -265,3 +265,36 @@ TEST_CASE("edit: preview_edit prints removed lines before added lines (UX-04)") 
   REQUIRE(plus != std::string::npos);
   CHECK(minus < plus);
 }
+
+TEST_CASE("edit: a rename follows the references of a formula, a merge keeps the parts of both apart (ADR 0095)") {
+  test::FixtureCopy p("wavkit");
+  auto add = [&](const std::string& card, const std::string& lines) {
+    auto text = test::read(p / card);
+    const auto hist = text.find("\nhist");
+    text.insert(hist == std::string::npos ? text.size() : hist + 1, lines);
+    test::write(p / card, text);
+  };
+  test::write(p / "words.ksl", "@words wavkit\ntype order \"the order of the samples\"\ntype gain \"a factor\"\ntype tone \"a sine wave\"\n");
+  add("blocks/stream/ring/block.ksl", "part    main\ngive    main.G1 keeps(order)\n");
+  add("blocks/dsp/gain/block.ksl", "part    main\ngive    main.G1 computes(gain) rely=\"A1 & stream.ring:main.G1\"\nneed    main.A1 keeps(order) by=stream.ring:main.G1\nproof   main.G1 \"gain: unity\"\n");
+  auto a = apply(p, edit::op_rename(load(p), "stream.ring", "buffer"));
+  auto gain = test::read(p / "blocks/dsp/gain/block.ksl");
+  CHECK(base::contains(gain, "by=stream.buffer:main.G1"));
+  CHECK(base::contains(gain, "rely=\"A1 & stream.buffer:main.G1\""));
+  REQUIRE(edit::undo_edit(p.path(), a));
+  apply(p, edit::op_rename(load(p), "stream", "flow"));
+  CHECK(base::contains(test::read(p / "blocks/dsp/gain/block.ksl"), "by=flow.ring:main.G1"));
+
+  apply(p, edit::op_add_block(load(p), "dsp", "tone", project::BlockKind::Leaf, "generate a test tone"));
+  add("blocks/dsp/gain/block.ksl", "need    main.A2 computes(tone) by=dsp.tone:main.G1\n");
+  add("blocks/dsp/tone/block.ksl", "part    main\ngive    main.G1 computes(tone) rely=A1\nneed    main.A1 computes(gain) by=dsp.gain:main.G1\nproof   main.G1 \"tone: sine\"\n");
+  apply(p, edit::op_merge(load(p), "dsp.gain", "dsp.tone"));
+  gain = test::read(p / "blocks/dsp/gain/block.ksl");
+  CHECK(base::contains(gain, "part    main\n"));
+  CHECK(base::contains(gain, "part    tone_main\n"));
+  CHECK(base::contains(gain, "give    tone_main.G1 computes(tone) rely=A1"));
+  CHECK(base::contains(gain, "need    tone_main.A1 computes(gain) by=main.G1"));  // both are one block now
+  CHECK(base::contains(gain, "proof   tone_main.G1 \"tone: sine\""));
+  CHECK(base::contains(gain, "give    main.G1 computes(gain)"));
+  CHECK(base::contains(gain, "need    main.A2 computes(tone) by=tone_main.G1"));  // the kept block needed the merged one
+}

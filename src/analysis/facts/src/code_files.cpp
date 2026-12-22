@@ -169,8 +169,9 @@ std::string l0_hash(const project::Schema& schema) {
   return base::combine_hashes(std::move(items));
 }
 
-std::string card_text_without_comments(project::Block b) {
+std::string card_text_without_comments(project::Block b, bool formula) {
   project::Trivia none;
+  if (!formula) b = project::without_formula(std::move(b));
   b.header = none;
   b.tail.clear();
   for (auto* s : {&b.purpose, &b.kind_text, &b.thread, &b.est}) s->trivia = none;
@@ -181,6 +182,11 @@ std::string card_text_without_comments(project::Block b) {
   for (auto& i : b.invs) i.trivia = none;
   for (auto& n : b.notes) n.trivia = none;
   for (auto& h : b.hist) h.trivia = none;
+  for (auto& a : b.areas) a.trivia = none;
+  for (auto& p : b.parts) p.trivia = none;
+  for (auto& g : b.gives) g.trivia = none;
+  for (auto& n : b.needs) n.trivia = none;
+  for (auto& p : b.proofs) p.trivia = none;
   return project::write_block(b);
 }
 

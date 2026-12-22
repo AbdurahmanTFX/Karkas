@@ -8,6 +8,7 @@
 
 #include "kk/base/error.hpp"
 #include "kk/project/model.hpp"
+#include "kk/project/words.hpp"
 
 namespace kk::project {
 
@@ -47,6 +48,7 @@ struct Schema {
   Project project;
   std::vector<Block> blocks;  // sorted by id
   std::vector<Issue> issues;  // issues found while loading (S.., E01)
+  Words words;                // words.ksl with the standard predicates (docs/adr/0095)
 
   [[nodiscard]] const Block* find(std::string_view id) const;
   Block* find_mut(std::string_view id);

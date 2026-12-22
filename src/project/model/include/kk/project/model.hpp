@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "kk/base/error.hpp"
+#include "kk/project/claim.hpp"
 #include "kk/project/ksl.hpp"
 
 namespace kk::project {
@@ -157,6 +158,12 @@ struct Block {
   std::vector<TextItem> notes;
   std::vector<HistEntry> hist;
   std::vector<FilesDecl> files;
+  // The formula (docs/adr/0095): areas, parts, what each part guarantees and relies on, the tests that check it.
+  std::vector<AreaDecl> areas;
+  std::vector<PartDecl> parts;
+  std::vector<Give> gives;
+  std::vector<Need> needs;
+  std::vector<Proof> proofs;
   std::vector<NoteRef> refs;  // notes projects: the [[links]] of the note's text (filled by the loader)
   std::vector<NoteMedia> media;  // notes projects: the local images of a Markdown note's text (filled by the loader)
   Trivia header;
@@ -177,6 +184,8 @@ struct Block {
   // Code in existing files ("files" directive) instead of the block's own folders.
   [[nodiscard]] bool external() const { return !files.empty(); }
   [[nodiscard]] std::vector<std::string> file_list() const;
+  [[nodiscard]] bool has_formula() const { return !areas.empty() || !parts.empty() || !gives.empty() || !needs.empty() || !proofs.empty(); }
+  [[nodiscard]] const PartDecl* part(std::string_view name) const;
 
   // Appends a hist entry and folds entries beyond kMaxHistEntries (3.10).
   void add_hist(std::string ticket, std::string text);
@@ -308,6 +317,8 @@ Result<Change> parse_change_text(std::string_view text, std::string_view file);
 
 // Canonical writers (4.8). Output ends with '\n'.
 std::string write_block(const Block& b);
+// The card without the lines of its formula: what the ordinary views and the prompts of the agents show (docs/adr/0095).
+Block without_formula(Block b);
 std::string write_project(const Project& p);
 std::string write_ticket(const Ticket& t);
 std::string write_report(const Report& r);

@@ -398,6 +398,12 @@ Result<Schema> load_schema(const std::filesystem::path& root_in) {
   auto project = parse_project_text(*text, "project.ksl");
   if (!project) return std::unexpected(project.error());
   s.project = std::move(*project);
+  if (const auto wfile = s.root / kWordsFile; std::filesystem::exists(wfile)) {
+    const auto words = base::read_file(wfile);
+    auto d = words ? parse_words(*words, kWordsFile) : Result<Dictionary>(std::unexpected(words.error()));
+    if (d) s.words = Words(std::move(*d));
+    else s.issues.push_back(Issue{d.error().code, 'E', "", d.error().message, d.error().loc.file.empty() ? SourceLoc{std::string(kWordsFile), 1, 1} : d.error().loc});
+  }
   auto broot = s.blocks_root();
   if (std::filesystem::is_directory(broot)) walk(s, broot, "", 1);
   std::sort(s.blocks.begin(), s.blocks.end(), [](const Block& a, const Block& b) { return a.id < b.id; });

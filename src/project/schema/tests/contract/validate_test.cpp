@@ -301,3 +301,51 @@ TEST_CASE("validate: issues_summary keeps errors and counts warnings per code") 
 }
 
 TEST_CASE("schema: the target name of a block is its id with underscores") { CHECK(project::target_name("stream.ring") == "stream_ring"); }
+
+TEST_CASE("validate: the lines of a formula belong to a block with code (ADR 0095)") {
+  Proj p({{"lib", "purpose a library\nkind group\npart all\ngive all.G1 keeps(order)\nneed all.A1 keeps(order)\nproof all.G1 \"t\"\narea defines=x\n"},
+          {"lib.core", "purpose the core\nkind leaf\ninv holds\npart all\n"}});
+  const auto e08 = with_code(p.issues(), "E08");
+  CHECK(e08.size() == 5);
+  for (const auto& i : e08) CHECK(i.block == "lib");
+}
+
+TEST_CASE("validate: formulas are checked with the words of the project (ADR 0095)") {
+  const std::string table = "purpose tables\nkind leaf\ninv holds\npart table f\ngive table.G1 builds(fse_table) ev=f\n";
+  Proj p({{"lib", "purpose a library\nkind group\n"},
+          {"lib.core",
+           "purpose the core\nkind leaf\ninv holds\npart seq g\ngive seq.G1 decodes(sequnce) ev=g rely=\"A1 & lib.fse:table.G1\"\nneed seq.A1 builds(fse_table) "
+           "by=lib.fse:table.G1\n"
+           "need seq.A2 builds(fse_table) by=lib.fse:table.G9\nneed seq.A3 builds(fse_table) by=lib.nothing\nneed seq.A4 reads(sequence) by=outside\n"
+           "need seq.A5 reads(sequence) by=lib.fse\n"},
+          {"lib.fse", table}});
+  kk::test::write(p.dir / "words.ksl", "@words t\ntype    fse_table \"a table\"\ntype    sequence \"a match\"\n");
+  const auto s = p.schema();
+  CHECK(s.words.find("fse_table") != nullptr);
+  const auto g = [&](std::string_view code) { return with_code(p.issues(), code); };
+  REQUIRE(g("G03").size() == 1);
+  CHECK(g("G03")[0].block == "lib.core");
+  CHECK(g("G03")[0].severity == 'E');
+  CHECK(g("G03")[0].str().starts_with("blocks/lib/core/block.ksl:6:1: E G03 lib.core: "));
+  REQUIRE(g("G07").size() == 1);
+  CHECK(base::contains(g("G07")[0].message, "lib.nothing"));
+  REQUIRE(g("G23").size() == 1);  // the guarantee it named is gone: the need is looked at again, nothing is broken
+  CHECK(g("G23")[0].severity == 'W');
+  CHECK(base::contains(g("G23")[0].message, "lib.fse:table.G9"));
+}
+
+TEST_CASE("validate: a dictionary that cannot be read is an issue of its file, the project still loads (ADR 0095)") {
+  Proj p({{"core", "purpose the core\nkind leaf\ninv holds\n"}});
+  CHECK(p.schema().words.own().empty());
+  CHECK(p.schema().words.predicate("parses") != nullptr);
+  kk::test::write(p.dir / "words.ksl", "@words t\ntype    Big \"x\"\n");
+  const auto issues = p.issues();
+  REQUIRE(with_code(issues, "S04").size() == 1);
+  CHECK(with_code(issues, "S04")[0].loc.file == "words.ksl");
+  CHECK(with_code(issues, "S04")[0].loc.line == 2);
+  CHECK(p.schema().find("core") != nullptr);
+  kk::test::write(p.dir / "words.ksl", "@words t\ntype    big is=huge \"x\"\n");
+  const auto unknown = with_code(p.issues(), "G09");
+  REQUIRE(unknown.size() == 1);
+  CHECK(unknown[0].str().starts_with("words.ksl:2:1: E G09"));
+}

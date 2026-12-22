@@ -11,7 +11,8 @@
 namespace kk::analysis {
 
 // Card text for L2 views: canonical, without comments.
-std::string card_text_without_comments(project::Block b);
+// `formula`: with the lines area, part, give, need and proof, which the views and the prompts leave out (docs/adr/0095).
+std::string card_text_without_comments(project::Block b, bool formula = false);
 
 // Code files of all blocks: api/impl/tests/mocks of leaf-like blocks and
 // tests/integration/<group id>/ for groups, with xxh3 content hashes.

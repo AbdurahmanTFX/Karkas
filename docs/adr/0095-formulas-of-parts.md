@@ -1,0 +1,152 @@
+# 0095 — Formulas: what each part of a block guarantees, and the search by them
+
+Status: accepted, 2026-12-22 (extends SPEC 3.8, 4.4 to 4.6; the plan of the user: "search of blocks by guarantees", its appendices A, B, C)
+
+## Context
+
+An agent that gets a task has to find the place first, and it does that by reading. On zstd the index of Karkas 0.3.2 saved nothing there: tokens B/A 1.00 and 1.09. In the
+user's experiment a model wrote formal guarantees for 20 blocks, another one translated each task into a formula, and a program without a model compared the two: the right block was
+found for 7 of 10 real commits, for about 390 tokens a task.
+
+Two costs stand against it. Writing the guarantees took 34,000 tokens a block. And they rot: a change inside a block of a thousand lines means reading the whole block again to say
+whether its guarantees still describe it. Measured here (chars / 4, median of a commit): the leaf 49,000 tokens, the functions that were touched 8,000.
+
+The user's answer to the second cost: divide a block into small narrow ones with a formula each. A change is compared with the formula of its small block, and the general block puts
+its formula together from theirs, without a model.
+
+## Decision
+
+1. **A leaf is divided into parts.** A part is a name and the functions that belong to it, 60 to 400 lines about one thing. It is a line of the leaf's card, not a folder: no file moves,
+   no library is added, nobody has to approve it. The program divides (by calls, shared data and files), functions that call each other in a circle stay together, and the division is
+   kept when the code changes.
+2. **A part has a formula**: what it guarantees (`give`) and what it relies on from others (`need`), in a small language that a program can compare. A model writes it, or a human.
+3. **Everything above a part is computed.** The formula of a leaf or a group is assembled from its parts: the guarantees something outside uses, and the needs nothing inside meets. No
+   card holds it, so it cannot disagree with the parts. If the formula of a part did not change, nothing above it does.
+4. **The one who changes a part says whether its formula still holds.** The hash of the code stands beside the formula, so the program knows which formulas are behind the code.
+   The agent that made the change has the code in its context already: "it still holds", or the lines that changed, cost it a few hundred tokens instead of a new reading. Who relies on
+   a guarantee that is gone is looked at next, and nobody else.
+5. **Search compares formulas, without a model.** A task is a formula too (`need`, `given`, `context`, `preserve`). The answer names parts, not blocks, with the level of each match.
+6. **Models are asked in five places only**: to write the formula of a part (and, when switched on, to criticise it), to turn the text of a task into a formula, to read the code of the
+   suspects of a bug, and to say which test checks which guarantee. Each run goes through the same loop, journal and cost table as the other agents.
+7. **A guarantee is trusted by its evidence**: `code` (a model read the code), `requirement` (it comes from a document or an `inv` line), `test` (a test that kills mutants of that code),
+   `human` (somebody confirmed it).
+8. **All of it is optional.** A project without `words.ksl` and without parts works as before, and its agents get the same context, byte for byte.
+
+## The language
+
+### Lines of a card (`leaf`, `entry`, `shared`)
+
+```
+area    defines=format implements=decompressor
+part    sequences code=91ab03cefe12aa01 zstd_decompress_block.c
+give    sequences.G1 decodes(sequences_section) ev=ZSTD_decodeSequence,ZSTD_execSequence at=4f2a91c03b77e1d0
+give    sequences.G2 keeps(repeat_offsets) @multi_block src=test ev=ZSTD_decodeSequence at=77d0c1aa52be9f13 kill=0.80
+need    sequences.A1 builds(fse_table)
+proof   sequences.G2 "decoder: repeat offsets survive a block"
+```
+
+- `part <name> [code=<hash>] <function or file>...`: a file stands for everything in it that no other part names. A long list goes on in a second line of the same name. `code` is the
+  hash of the part when its formula was written; without it the part has no formula yet.
+- `give <part>.G<n> <claim> [@condition...]` with `kind=impl` (how it works inside, not what callers rely on), `src=`, `ev=` (functions of the part, or a document), `at=` (hash of that
+  evidence), `rely=` (which needs and guarantees it rests on; without it: every need of the part), `doubt=` (the author thinks the code is wrong here), `kill=`.
+- `need <part>.A<n> <claim> [by=<block>:<part>.G<n>|by=<part>.G<n>|by=<block>|by=outside]`: the supplier is found by the program among the parts this one really calls; `by=` names it
+  where no call shows it.
+- `proof <part>.G<n> "<test>"`: a test that checks this guarantee.
+- `area defines=... implements=...`: the block is the source of truth for the area, or only follows it.
+
+An identifier belongs to its part (`sequences.G2`), so two people who work on two parts never make the same one. From outside: `lib.decompress.block:sequences.G2`.
+
+A part names functions, not line numbers: line numbers change with every commit above them. A name defined twice in a leaf is written with its file, `impact.cpp:names_of`. Where a
+function belongs, the closest first: the part that names it; the part that names its class, when the class is written in the same file; the part that names its file; the part that
+names a class written elsewhere; the part that names nothing (it takes what is left); the part it is tied to most, with equal ties the first on the card. A file that is divided is
+listed by none of its parts, so a new function goes where its calls go.
+
+The ordinary views do not show these lines, they count them (`formula 3 parts, 14 guarantees`): a card that grew by them would cost every reader.
+
+### The dictionary: `words.ksl`
+
+```
+@words  zstd
+type    zstd_frame is=data "a zstd frame (RFC 8878)"
+type    frame_header of=zstd_frame "magic, window, content size, dictionary, flags"
+cond    multi_block not=single_block "the data spans several blocks"
+pred    displays(in, inv) is=reports "shows X to the user in the place Y"
+area    format "the zstd format"
+rule    C1 on=add,change parses(cli_option, command_line) => displays(cli_option, long_help) documents(cli_option, man_page)
+```
+
+`is`: a kind of. `of`: a part of. `not`: conditions that cannot hold together. A model may propose types and conditions; predicates, areas and rules are written by people. Sixteen
+predicates come with Karkas (`templates/spec/predicates.ksl`): parses, displays, documents, stores, sets, accepts, encodes, decodes, verifies, computes, keeps, reports, reads, writes,
+builds, measures.
+
+### When a claim answers a requirement
+
+Each argument of a predicate has a role: `in` (the block handles any X: a more general X is a stronger claim), `out` (its result is an X: a more special X is stronger), `inv` (only the
+same word). Levels and weights: `exact` 1.0; `plugin` 0.9 (stronger than asked); `part` 0.6 (about a part of what was asked); `weaker` 0.4; `related` 0.3 (a predicate with a common
+parent). A condition of the claim that the task does not name lowers the match (0.7 when it covers a part of the situation, 0.5 when it is about another one) instead of
+dropping it; one that contradicts the task (`not=`) drops the claim. Rules of the project add requirements that weigh half and never count as covered.
+
+The rows of the answer are parts, with the range of places they share, the smallest sets of parts that cover every requirement, and the suppliers of what those parts need. A row is
+trusted as much as the weakest of the claims it was found by. What excludes a word excludes its kinds too, on both sides of a `not=`.
+`legacy` is the profile of the user's first experiment, kept for comparison; `v1.1` is the one in use.
+
+### Assembling
+
+- Visible outside a block: guarantees that are not `kind=impl`, of parts whose code something outside the block uses (or that belong to the entry).
+- A need is met by a part that this one calls or uses and that gives it at `exact` or `plugin`. A supplier that only exists somewhere in the project does not count: joining all possible
+  suppliers with "or" hides a broken link (checked on 6,000 random sets).
+- Putting formulas together is sound only where the assumptions do not go in a circle (the same check: sound in all 5,657 sets without a circle, wrong in all 343 with one). Circles are
+  named; such a place needs a test of the whole or a human.
+- A property that belongs to nobody alone (compress, then decompress: the same bytes) is a guarantee of the function that joins the pieces when there is one, else of a test.
+
+## What the program checks
+
+New codes, beside E, W and D: `G01` unknown predicate, `G02` number of arguments, `G03` unknown word, `G04` a condition where a type belongs or the reverse, `G05` an identifier twice,
+`G06` a claim of a part the card lacks or a function in two parts, `G07` a `rely` that cannot be read, `G08` a circle in the dictionary, `G09` an unknown parent, `G10` a wrong kind of
+parent, `G11` an unknown area (errors); `G20` a guarantee without evidence, `G21` a part without a guarantee for its callers, `G22` more than 25 guarantees in a part, `G30` a formula behind
+its code, `G23` a reference to a guarantee that is not on the card any more, `G31` evidence that is not in the part, `G32` a part that cuts a circle of calls, `G33` a circle of assumptions (warnings).
+
+## Where it lives
+
+| block | what it does |
+|---|---|
+| `project.model`, `project.words` | the lines of a card, the dictionary and its checks |
+| `analysis.facts`, `analysis.units` | the functions of a file with their ends and hashes; who calls and uses whom |
+| `guarantees` (new layer, above `analysis`) | `entail` one claim against another, `search`, `parts` the division, `assembly`, `change` what is behind and who is affected, `slice` the code of a part with the formulas of its neighbours, `measure` |
+| `edit.marks` | writes parts, formulas and words into the cards |
+| `build.evidence` | which test covers which function, mutants, the smallest failing change, suspects by failing tests |
+| `agents.engine.marking`, `agents.engine.finding` | the runs of the models |
+| `apps.cli`, `apps.mcp`, `apps.gui` | `karkas spec ...`, `kk_spec_search`, `kk_spec_card`, `kk_spec_slice`, `kk_spec_mark`, the inspector |
+
+## Deviations from the plan, and why
+
+- **Parts, not blocks, carry formulas** (the user's idea, after the plan was written).
+- **C++ at once.** The plan has a Python version first and a second one in C++, compared with each other. Karkas has the parser, the graph, the journal and the cost table already. The
+  independent second version stays where it is worth most: a slow one, written straight from appendix A, is the oracle of the tests on 1,000 random sets.
+- **Hashes of functions instead of line ranges and `git diff`.** No revision has to be known, a rename without a change is recognised by the hash, and a new function makes the part
+  it belongs to stale; by line ranges new code outside every range was lost.
+- **A supplier is the one of the real link**, not any part that could supply (above).
+- **A leaf that is too large is divided**; the plan only merged blocks.
+- **A model gets the words around the part**, not the whole dictionary: those of its neighbours, their parents and the ones its code names.
+- **Suppliers are marked before those who use them**, so that a need can be written in the words of the guarantee that meets it.
+- **Lazy marking is there from the first day.** Marking everything first costs more than 24 tasks save (150 blocks of 34,000 tokens against 24 tasks of 170,000).
+- **`is` between predicates of different roles** (`displays(in, inv)` is `reports(in, in)`): the plan asks for equal roles and breaks that in its own table. The roles of the more
+  general predicate count, because the claim is first weakened to it.
+- **States are computed, not written**: `fog` nothing is known but the code, `stub` a part without a formula, `carded`, `verified` (half of the guarantees for callers have a test),
+  `human`, `cold` (nobody calls it, no test, no change for a year). Hidden links (`env`, `file`) are found by the program and not written either.
+- **A test from a requirement is the work of the tester**, who never sees the code of the block already: it gets the guarantees without a test.
+
+- **`legacy` was written from the description of the first experiment.** Its program is not in the archives, so the two could not be run against each other.
+
+## What it does not do
+
+- It does not follow a call through an interface to the classes behind it: the edge ends at the interface. A formula of the interface says what every one of them must do.
+
+- It does not prove that a formula describes the code. A model can read a bug as intended. That is what `requirement`, `test` and `human` are for, and `doubt=`.
+- It does not promise that there is one right division into parts. Only the circles of calls are forced; the rest is a proposal that the program keeps stable.
+- No quantifiers, no arithmetic: every comparison ends, and it ends fast.
+
+## Not started without the user
+
+The measurement on a repository the models do not know (S1.10), its repetition (S2.14) and everything after gate G2 (an own model, a shop of cards, a subscription) cost money. The
+tools for them are here; the estimate has to be approved first.

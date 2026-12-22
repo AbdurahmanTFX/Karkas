@@ -7,8 +7,10 @@
 #include <charconv>
 #include <map>
 
+#include "formula_lines.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/text.hpp"
+#include "kk/project/claim.hpp"
 #include "kk/project/ksl.hpp"
 
 namespace kk::project {
@@ -145,6 +147,13 @@ const Port* Block::port(std::string_view name) const {
   return nullptr;
 }
 
+const PartDecl* Block::part(std::string_view name) const {
+  for (const auto& p : parts) {
+    if (p.name == name) return &p;
+  }
+  return nullptr;
+}
+
 bool Block::has_code() const {
   return kind && (*kind == BlockKind::Leaf || *kind == BlockKind::Entry || *kind == BlockKind::Shared);
 }
@@ -170,13 +179,13 @@ void Block::add_hist(std::string ticket, std::string text) {
   auto it = std::find_if(hist.begin(), hist.end(), [](const HistEntry& h) { return h.ticket == "summary"; });
   if (it != hist.end()) {
     // "<n> earlier entries <first>..<last>"
-    auto parts = base::split_ws(it->text);
-    if (!parts.empty()) {
-      std::from_chars(parts[0].data(), parts[0].data() + parts[0].size(), count);
+    auto words = base::split_ws(it->text);
+    if (!words.empty()) {
+      std::from_chars(words[0].data(), words[0].data() + words[0].size(), count);
     }
-    if (parts.size() >= 4) {
-      auto dots = parts[3].find("..");
-      if (dots != std::string::npos) first = parts[3].substr(0, dots);
+    if (words.size() >= 4) {
+      auto dots = words[3].find("..");
+      if (dots != std::string::npos) first = words[3].substr(0, dots);
     }
     hist.erase(it);
   }
@@ -253,6 +262,13 @@ const std::vector<DirectiveSpec>& directive_table() {
       {"block", "state", -1, "<name> <Type> with=<block> [via=] [sync=]", "leaf"},
       {"block", "inv", -1, "<text>", "leaf,shared"},
       {"block", "note", 3, "<text>", ""},
+      // The formula of the block's parts (docs/adr/0095), written by Karkas.
+      {"block", "area", 1, "[defines=<area>[,<area>]] [implements=<area>[,<area>]]", "leaf,entry,shared"},
+      {"block", "part", -1, "<name> [code=<hash>] [<function or file>...]", "leaf,entry,shared"},
+      {"block", "give", -1, "<part>.G<n> <claim> [@<condition>...] [kind=impl] [src=code|requirement|test|human] [ev=<function>,...] [at=<hash>] [rely=] [doubt=] [kill=]",
+       "leaf,entry,shared"},
+      {"block", "need", -1, "<part>.A<n> <claim> [@<condition>...] [by=<block>:<part>.G<n>|outside]", "leaf,entry,shared"},
+      {"block", "proof", -1, "<part>.G<n> \"<test>\"", "leaf,entry,shared"},
       {"block", "hist", static_cast<int>(kMaxHistEntries) + 1, "<T-NNNN> <text>", "leaf,entry"},
       // @project (4.3)
       {"project", "idea", 1, "<text>", ""},
@@ -721,6 +737,16 @@ Result<Block> parse_block(const Record& rec) {
       r = push(parse_hist(rec, l), b.hist);
     } else if (d == "files") {
       r = push(parse_files(rec, l), b.files);
+    } else if (d == "area") {
+      r = push(parse_area(rec, l), b.areas);
+    } else if (d == "part") {
+      r = parse_part(rec, l, b.parts);
+    } else if (d == "give") {
+      r = push(parse_give(rec, l), b.gives);
+    } else if (d == "need") {
+      r = push(parse_need(rec, l), b.needs);
+    } else if (d == "proof") {
+      r = push(parse_proof(rec, l), b.proofs);
     }
     if (!r) return std::unexpected(r.error());
   }
@@ -1085,11 +1111,25 @@ std::string write_block(const Block& b) {
   }
   for (const auto& i : b.invs) emit(out, i.trivia, format_line("inv", format_free_text(i.text)));
   for (const auto& n : b.notes) emit(out, n.trivia, format_line("note", format_free_text(n.text)));
+  for (const auto& a : b.areas) emit_area(out, a);
+  for (const auto& p : b.parts) emit_part(out, p);
+  for (const auto& g : b.gives) emit_give(out, g);
+  for (const auto& n : b.needs) emit_need(out, n);
+  for (const auto& p : b.proofs) emit_proof(out, p);
   for (const auto& h : b.hist) {
     emit(out, h.trivia, format_line("hist", h.ticket + (h.text.empty() ? "" : " " + format_free_text(h.text))));
   }
   emit_tail(out, b.tail);
   return out;
+}
+
+Block without_formula(Block b) {
+  b.areas.clear();
+  b.parts.clear();
+  b.gives.clear();
+  b.needs.clear();
+  b.proofs.clear();
+  return b;
 }
 
 std::string write_project(const Project& p) {

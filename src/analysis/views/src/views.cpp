@@ -242,6 +242,13 @@ std::string first_names(const std::vector<std::string>& names, std::size_t n) {
 // groups them per block with their signatures. The card file keeps every line (ADR 0029).
 constexpr std::size_t kCardCallLines = 24;
 
+// The lines of a formula are for the program and for those who ask for it; everybody else reads that it is there.
+std::string formula_count(const project::Block& b) {
+  if (b.parts.empty() && b.gives.empty() && b.needs.empty()) return {};
+  auto n = [](std::size_t count, std::string_view one) { return fmt::format("{} {}{}", count, one, count == 1 ? "" : "s"); };
+  return fmt::format("formula {}, {}, {}\n", n(b.parts.size(), "part"), n(b.gives.size(), "guarantee"), n(b.needs.size(), "need"));
+}
+
 std::string compact_card_calls(const std::string& text) {
   auto lines = base::split(text, '\n', false);
   std::size_t calls = 0;
@@ -288,6 +295,7 @@ Result<std::string> Views::view(std::string_view block, int level, const ViewOpt
     auto nl = text.find('\n');
     std::string out = fmt::format("@view {} level=2 status={}\n", b.id, b.status);
     out += nl == std::string::npos ? "" : text.substr(nl + 1);
+    out += formula_count(*card);
     std::vector<std::vector<std::string>> rows;
     // Calls are grouped per neighbour: imported blocks have dozens of them (docs/adr/0017).
     std::map<std::string, std::vector<std::string>> callees;  // block -> signatures we call

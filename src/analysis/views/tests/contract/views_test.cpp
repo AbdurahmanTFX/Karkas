@@ -214,3 +214,20 @@ TEST_CASE("search and locate index note file contents in notes projects (BUG-04)
   auto loc = analysis::Views(**idx).locate("Байеса");
   CHECK(base::contains(loc, "probability_stats"));
 }
+
+TEST_CASE("views: the lines of a formula are counted, not shown (ADR 0095)") {
+  ViewFixture f;
+  const auto before = analysis::Views(*f.idx).view("stream.ring", 2);
+  REQUIRE(before);
+  const auto card = f.p / "blocks/stream/ring/block.ksl";
+  auto text = test::read(card);
+  text.insert(text.find("hist "), "part    main ring.cpp\npart    other\ngive    main.G1 keeps(order)\ngive    main.G2 keeps(frames)\nneed    main.A1 keeps(clock)\n");
+  test::write(card, text);
+  const auto after = analysis::Views(*f.idx).view("stream.ring", 2);
+  REQUIRE(after);
+  CHECK(base::contains(*after, "\nformula 2 parts, 2 guarantees, 1 need\n"));
+  CHECK_FALSE(base::contains(*after, "keeps(order)"));
+  auto without = *after;
+  without.erase(without.find("formula "), std::string("formula 2 parts, 2 guarantees, 1 need\n").size());
+  CHECK(without == *before);
+}

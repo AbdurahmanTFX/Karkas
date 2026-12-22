@@ -284,5 +284,5 @@ TEST_CASE("model: directive table covers every card directive in canonical order
     if (d.record == "block") names.emplace_back(d.name);
   }
   CHECK(names == std::vector<std::string>{"purpose", "kind", "thread", "est", "files", "in", "out", "fn", "call", "use",
-                                          "state", "inv", "note", "hist"});
+                                          "state", "inv", "note", "area", "part", "give", "need", "proof", "hist"});
 }

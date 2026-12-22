@@ -75,7 +75,7 @@ void drop_declaration(project::Schema& s, const project::LinkInfo& l) {
 // "~ @block x" with the lines its card loses and gains.
 std::string card_diff(const project::Block& before, const project::Block& after) {
   auto lines = [](const project::Block& b) {
-    auto v = base::split(card_text_without_comments(b), '\n');
+    auto v = base::split(card_text_without_comments(b, true), '\n');
     std::erase_if(v, [](const std::string& l) { return base::trim(l).empty(); });
     return v;
   };
