@@ -79,6 +79,10 @@ inv     a single track with gain 1.0 passes through unchanged
 - **A small project is one session's work**: outside C/C++, up to 12 blocks and 200 KB of code one agent writes and changes all of it, and is
   asked for a test that runs the real blocks together; beyond that every block has its own
   ([ADR 0092](docs/adr/0092-a-small-project-is-one-session.md)).
+- **Formulas of the parts** (`karkas spec`): a block is divided into small parts, and each says what it guarantees in claims a program
+  can compare. A task finds its place by them before any code is read; after a change only the part that changed is read again, and the
+  block puts its own formula together from its parts without a model. Tests that notice small wrong changes stand behind a guarantee, and
+  `karkas spec review` tells a change by what it guarantees differently ([ADR 0095](docs/adr/0095-formulas-of-parts.md)).
 - **Pins**: standing instructions on a block or the project for every agent that works there.
 - **Team mode through git**: blocks assigned to people, remarks and requests between them.
 - Import of existing code in any of 28 languages (C/C++, Python, JS/TS, Go, Rust, Java, Kotlin, C#, shell, Lua,
@@ -215,7 +219,7 @@ toml++, nlohmann/json, doctest…) come from the system or are fetched at pinned
 
 ```sh
 cmake --preset dev && cmake --build --preset dev     # debug build with tests
-ctest --preset dev                                   # 924 tests
+ctest --preset dev                                   # 1247 tests
 cmake --workflow --preset package-linux              # packages in build/package-linux/packages
 cmake --workflow --preset package-windows            # Windows packages, cross-compiled with MinGW-w64
 ```

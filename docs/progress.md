@@ -1455,3 +1455,26 @@
 - Checked: 903 of 903 tests on Linux, `karkas check` 0 errors and 21 warnings (ADR 0094: what is left). No Windows build was made.
 - Then the designer of `nightly` (ADR 0093) came into the tree: 83 blocks, 924 of 924 tests, 0 errors and 22 warnings (the new one: the step
   `agents.engine.designer` has its tests in `tests/integration`, as the other steps of the engine).
+
+## ADR 0095 — formulas of parts, and the search by them (2026-12-23)
+
+- From the plan of the user ("search of blocks by guarantees") and the user's own addition: a block is divided into small narrow parts, each with a formula of its own, and the
+  general block puts its formula together from theirs. A change is compared with the formula of its part; nothing above it is read again while that formula stays the same.
+- The language: `part`, `give`, `need`, `proof`, `area` on the cards, `words.ksl` with the words, 17 predicates that come with Karkas; checks G01 to G34. A new layer
+  `guarantees` between `analysis` and `edit`: comparing claims, the division, the assembled formulas, the search, slices, what is behind its code, what a commit costs to read again.
+- Models are asked in five places, each on a tier of its own: `marker` and `critic` (`karkas spec mark`), `translator` and `localizer` (`karkas spec find`), `linker`
+  (`karkas spec link`); the tester writes tests from guarantees without seeing the code (`karkas spec prove`). `--dry-run` says the price first, `[spec] budget_usd` stops the rest.
+- What stands behind a guarantee is measured: each test alone in a copy of the project with the lines it runs (`spec tests`), small wrong changes (`spec mutants`), the smallest part of a
+  change that breaks a test (`spec shrink`). `karkas spec review` and `karkas check --base` tell first what a change guarantees differently.
+- The agents: a ticket starts with the search once half of the parts have a formula; a worker that changed code under a guarantee says whether it still holds.
+- The window: "Parts and formulas" in the inspector, a tick confirms a guarantee, the price before the writing.
+- `karkas trial`: the measurement on real tasks, announced and closed by sums before it runs, five sides, a hidden test for each task, thresholds of the gates (bench/README.md).
+- Measured without a model: tokens to read again after a commit, median: this repository 157,584, 42,799 and 24,401; zstd 30,356, 6,780 and 4,767 (whole blocks, parts, functions). The graph finds 95.1 % of the calls the
+  compiler sees in zstd; a search among 1,000 parts for ten needs takes about 40 ms.
+- Repaired on the way: the build Karkas made up for imported code with a Makefile (it compiled nothing and left files behind), the names of functions after an export macro and
+  what stands behind a comment inside a macro (C headers), numbers written as text in calls of the MCP server.
+- Karkas on itself: the new layer has its formulas (56 parts, 169 guarantees, words.ksl), written by hand from the code; the older layers have none yet: that costs money.
+- Not done without the user: a trial with models (gates G1 and G2), and what comes after them (an own model, a shop of cards, a subscription).
+- Approved changes C-0014 to C-0034; the blocks of the old bench and the trial are in the group `agents.bench`.
+- Checked: 1247 of 1247 tests on Linux, `karkas check` 120 blocks, 0 errors, 26 warnings. No Windows build was made.
+- Open: T-0009 (`karkas edit --dry-run batch` writes the edits), T-0010 (every program started is slow where the limit of open files is high), T-0012 (export macros in the api of an imported C or C++ library).

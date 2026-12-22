@@ -304,6 +304,15 @@
     inv push and pop never block
   Из каждой гарантии тестировщик делает минимум один контрактный тест.
 
+  Формулы частей (ADR 0095, необязательно). Лист делится на небольшие
+  части, и каждая говорит, что она гарантирует и на что опирается,
+  утверждениями, которые сравнивает программа:
+    decodes(zstd_block) @multithread
+  Слова утверждений описаны в words.ksl проекта. По формулам задача
+  находит своё место без чтения кода; после изменения заново читается
+  только изменившаяся часть, а формулу листа и группы программа собирает
+  из формул частей, модель для этого не нужна.
+
 3.9 Критерии листа (когда остановить разбиение)
   Блок становится листом, если выполнено всё:
   - назначение умещается в одну фразу без «и»;
@@ -399,6 +408,8 @@
     inv        leaf/shared         0..N       гарантии
     note       все                 0..3       заметка человека
     hist       leaf/entry          0..10      история (пишет программа)
+    part, give, need, proof, area
+               leaf/entry/shared   0..N       формулы частей (3.8, ADR 0095)
   Статус в карточке не пишется: он живёт только в индексе.
   Пути к файлам не пишутся: код блока по соглашению лежит в его папке
   (api/, impl/, tests/, mocks/).
@@ -408,7 +419,8 @@
   record    = header NL { line | section } ;
   header    = "@" kind_kw WS ( path | rec_id ) { WS attr } ;
   rec_id    = ( "T" | "C" ) "-" digit { digit } ;   (* T-0042, C-0003 *)
-  kind_kw   = "project" | "block" | "ticket" | "report" | "change" | "view" ;
+  kind_kw   = "project" | "block" | "ticket" | "report" | "change" | "view"
+            | "words" ;
   section   = "---" WS ident NL { line | diff_line } ;
   line      = directive { WS arg } [ comment ] NL ;
   directive = ident | "L" digit ;        (* L0, L1 … — записи trail *)
@@ -421,6 +433,30 @@
   text      = ? остаток строки для директив свободного текста ? ;
   comment   = "#" ? до конца строки ? ;
   diff_line = ( "+" | "-" | "~" ) WS ? строка KSL ? ;  (* только в секции diff *)
+
+  Строки формул в карточке листа (3.8, ADR 0095):
+  part_l    = "part" WS ident [ WS "code=" hash ] { WS ( unit | file ) } ;
+              (* вторая строка part той же части продолжает её список *)
+  give_l    = "give" WS gref WS claim { WS give_attr } ;
+  give_attr = "kind=impl" | "ev=" list | "at=" hash | "rely=" rely
+            | "src=" ( "code" | "requirement" | "test" | "human" )
+            | "doubt=" quoted | "kill=" ? доля от 0 до 1 ? ;
+  need_l    = "need" WS aref WS claim
+              [ WS "by=" ( [ path ":" ] gref | path | "outside" ) ] ;
+  proof_l   = "proof" WS gref WS quoted ;
+  area_l    = "area" { WS ( "defines=" | "implements=" ) idents } ;
+  claim     = ident "(" ident { "," ident } ")" { WS "@" ident } ;
+  gref      = ident ".G" number ;   aref = ident ".A" number ;
+  rely      = all { "|" all } ;     all  = one { "&" one } ;
+  one       = "(" rely ")" | ( "G" | "A" ) number | [ path ":" ] ( gref | aref ) ;
+  Файл words.ksl в корне проекта, заголовок "@words" WS ident:
+  word_l    = "type" WS ident [ WS "is=" idents ] [ WS "of=" idents ] WS quoted
+            | "cond" WS ident [ WS "is=" idents ] [ WS "not=" idents ] WS quoted
+            | "pred" WS ident "(" role { "," role } ")" [ WS "is=" idents ] WS quoted
+            | "area" WS ident WS quoted
+            | "rule" WS "C" number [ WS "on=" idents ] WS claim
+              WS "=>" WS claim { WS claim } WS quoted ;
+  role      = "in" | "out" | "inv" ;   idents = ident { "," ident } ;
 
   Парсер — рукописный рекурсивный спуск, один проход. Таблица директив
   задаёт для каждой: в каких записях допустима, кратность, вид
@@ -2078,6 +2114,12 @@ templates/prompts/tester.txt
   karkas task "<описание>"                задача через оркестратор
   karkas debug "<симптом>" [--fact "…"]   отладка спуском по схеме
   karkas ticket list | show <id> [--path] тикеты
+  karkas spec find "<запрос>" [--bug]     место задачи по гарантиям частей (ADR 0095)
+  karkas spec mark [<блок>] [--dry-run]   формулы частей пишет модель; --dry-run: цена заранее
+  karkas spec card <часть>[.G1]           что обещает часть; кто опирается на её гарантию
+  karkas spec review [<диапазон>]         изменение по тому, что стало гарантироваться иначе
+  karkas spec …                           словарь, части, тесты, мутанты, замеры: --help
+  karkas trial …                          замер поиска по гарантиям на реальных задачах
   karkas cost [--by …]                    затраты
   karkas mcp [--project <dir>]            MCP-сервер (stdio)
   karkas bench run | report …             замеры

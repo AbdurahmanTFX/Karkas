@@ -193,6 +193,22 @@ and the sun); a click changes the window at once.
 - **Guarantee** (`inv`): what the block always keeps true; its contract tests check it.
 - **Comment**: between people, the AI never sees it. Turn it into a pin or a ticket when it should act.
 
+## Formulas
+
+The inspector of a block has a section "Parts and formulas". A block is divided into small parts, and each part says what it guarantees, in claims
+like `decodes(zstd_block) @multithread`. The program compares these claims: by them a ticket finds its place without reading code, and
+after a change only the part that changed has to be read again.
+
+- Under each guarantee stands what is behind it: a person who confirmed it, a document, its tests and how many small wrong changes they
+  notice, or only a model that read the code. The functions it speaks of open their place in the code.
+- **Orange**: the code changed since, nobody looked at it. The tick on the right means "I looked at it and it holds"; the tick of a part
+  confirms all of it.
+- "Write the formulas" (later "Bring up to date") lets a model write them for this block or group. "Only the price" says first how many tokens and how
+  much money that is. `[spec] budget_usd` in karkas.toml stops it at a sum of yours.
+- A group and the project show what the outside may rely on and what nobody gives. The program puts this together from the parts, no
+  model is asked.
+- In the chat `/spec` runs the commands of formulas, for example `/spec find "the counter jumps after a pause"` or `/spec review`.
+
 ## Notes
 
 `[[title]]` links a note to another one. Drop images on a note or paste them with Ctrl+V. A note saves itself after a
