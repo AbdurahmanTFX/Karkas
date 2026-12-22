@@ -1,0 +1,19 @@
+@block agents.bench.trial.sides
+purpose how each side of a trial is started, what its log says of how it worked
+kind    leaf
+thread  any
+fn      start_side(plan, side, task, start, cfg) -> Result<vector<string>>
+fn      start_options(plan, argv, dir) -> base::RunOptions
+fn      ask_argv(plan, model, prompt, cfg) -> vector<string>
+fn      ask_alone(plan, prompt, empty, cfg) -> Result<TrialAnswer>
+fn      conduct_of(log, side, copy, block_of) -> Conduct
+call    agents.bench.methods:bench_claude_argv
+call    agents.bench.methods:bench_karkas_files
+call    agents.bench.methods:parse_claude_json
+call    edit.init:write_agent_guide
+use     agents.bench.trial.plan
+use     base.os
+use     base.templates
+use     base.text
+use     project.config
+inv     an orchestrator that read code is told apart from one that did not

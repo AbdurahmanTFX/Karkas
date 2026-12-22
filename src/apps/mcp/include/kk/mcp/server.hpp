@@ -24,6 +24,8 @@ struct ServerOptions {
   // Only kk_agent_next and kk_agent_act, with short instructions: the server of a headless Claude Code
   // that Karkas starts to serve one run of its agents (`karkas mcp --only-agent`, ADR 0029).
   bool only_agent_tools = false;
+  // The tools offered, by name; none: all. An agent that may only ask what the blocks guarantee (`karkas mcp --tools`, ADR 0095).
+  std::vector<std::string> only_tools;
   // kk_run_tests(block) → compact result text. Not set → the tool is not offered.
   std::function<std::string(const std::string& block)> run_tests;
   analysis::ICodeAnalyzer* analyzer = nullptr;  // used for index updates before each call

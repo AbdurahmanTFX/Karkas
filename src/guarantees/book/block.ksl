@@ -10,6 +10,8 @@ fn      find_text(book, task, options) -> Result<string>
 fn      slice_text(book, part, budget) -> Result<string>
 fn      words_text(words, about) -> string
 fn      sheet_of(book, scope) -> Sheet
+fn      assembly() -> Assembly
+fn      subjects() -> vector<Subject>
 call    analysis.index:cached_facts
 call    analysis.index:schema
 call    guarantees.change:behind

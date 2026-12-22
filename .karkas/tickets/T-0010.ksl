@@ -1,0 +1,8 @@
+@ticket T-0010
+kind    bug
+origin  agent
+status  open
+symptom every program Karkas starts takes 0.1 to 0.3 s longer where the limit of open files is high (524288, as in services and containers)
+fact    found at base.os
+fact    evidence base::run starts programs through reproc, whose child closes each descriptor up to the limit one by one: strace counts 1,722,451 fcntl calls for 4 programs; the tests of agents.trial.runs take 250 s with ulimit -n 524288 and 10 s with 4096
+fact    block base.os

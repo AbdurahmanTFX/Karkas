@@ -138,6 +138,19 @@ TEST_CASE("mcp: the formulas of the parts are offered when wired (ADR 0095)") {
   CHECK(plain.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kk_ksl_reference","arguments":{}}})")->find("give <part>.G<n>") == std::string::npos);
 }
 
+TEST_CASE("mcp: a server that offers only the tools it was told answers no other") {
+  McpFixture f;
+  mcp::ServerOptions o;
+  o.spec_search = [](const std::string& task, int) -> Result<std::string> { return task; };
+  o.only_tools = {"kk_spec_search", "kk_neighbors"};
+  mcp::Server server(*f.idx, o);
+  const auto list = json::parse(*server.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})"))["result"]["tools"];
+  REQUIRE(list.size() == 2);
+  auto call = [&](const char* name, const char* args) { return *server.handle(std::string(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":")") + name + R"(","arguments":)" + args + "}}"); };
+  CHECK(call("kk_code", R"({"block":"dsp"})").find("unknown tool: kk_code") != std::string::npos);
+  CHECK(json::parse(call("kk_neighbors", R"({"block":"dsp"})"))["result"]["isError"] == false);
+}
+
 TEST_CASE("mcp: kk_run_tests is offered only with a runner") {
   McpFixture f;
   mcp::ServerOptions o;

@@ -55,6 +55,7 @@ class Engine {
   Result<std::string> mark_estimate(const MarkingOptions& o);
   // karkas spec find (docs/adr/0095): a request in anybody's words, the parts whose guarantees answer it.
   Result<std::string> find(const FindingOptions& o);
+  Result<Found> look(const FindingOptions& o);  // the same, its parts apart: the formula, the causes, what it took
   // karkas spec link (docs/adr/0095): which guarantees the tests check, from a model, checked by the program; and what it would
   // take. karkas spec prove: tests for the guarantees of a block that have none.
   Result<std::string> link(const ProvingOptions& o);

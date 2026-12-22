@@ -151,20 +151,24 @@ VoidResult prepare_method_b(const fs::path& dir, const BenchOptions& o) {
   } else if (auto g = edit::write_agent_guide(dir, "CLAUDE.md"); !g) {
     return std::unexpected(g.error());
   }
+  return bench_karkas_files(dir, o.karkas);
+}
+
+}  // namespace
+
+VoidResult bench_karkas_files(const fs::path& dir, const fs::path& karkas) {
   auto pcfg = project::load_config(dir);
   if (!pcfg) return std::unexpected(pcfg.error());
   if (auto wa = edit::write_claude_agents(dir, *pcfg); !wa) return std::unexpected(wa.error());
   auto agents = edit::claude_agents_json(*pcfg);
   if (!agents) return std::unexpected(agents.error());
   if (auto w = base::write_file(dir / ".bench-agents.json", *agents); !w) return w;
-  json mcp = {{"mcpServers", {{"karkas", {{"command", o.karkas.string()}, {"args", {"mcp", "--project", dir.string()}}}}}}};
+  json mcp = {{"mcpServers", {{"karkas", {{"command", karkas.string()}, {"args", {"mcp", "--project", dir.string()}}}}}}};
   if (auto w = base::write_file(dir / ".bench-mcp.json", mcp.dump(2)); !w) return w;
   // The schema must be indexed before the agent asks for it.
-  (void)base::run({{o.karkas.string(), "index", "--project", dir.string()}, dir, std::chrono::minutes(5), {}, false});
+  (void)base::run({{karkas.string(), "index", "--project", dir.string()}, dir, std::chrono::minutes(5), {}, false});
   return {};
 }
-
-}  // namespace
 
 // --- JSON ------------------------------------------------------------------------------------
 

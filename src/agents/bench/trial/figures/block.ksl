@@ -1,0 +1,9 @@
+@block agents.bench.trial.figures
+purpose the numbers a trial is judged by: medians, intervals, signed ranks
+kind    leaf
+thread  any
+fn      median(values) -> double
+fn      mean_interval(values, level, seed) -> TrialInterval
+fn      ratio_interval(ratios, level, seed) -> TrialInterval
+fn      signed_ranks(differences) -> double
+inv     the same seed gives the same numbers

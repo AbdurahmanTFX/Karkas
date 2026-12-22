@@ -12,6 +12,9 @@ foreach(group analysis guarantees edit build models agents apps)
   endif()
   kk_tests(integration.${group} SOURCES ${sources} LIBS kk_test_agents ${blocks} fmt::fmt nlohmann_json::nlohmann_json SLOW ${slow})
 endforeach()
+# A command as a person gives it: the program itself runs.
+target_compile_definitions(kk_integration_apps_tests PRIVATE KK_KARKAS="$<TARGET_FILE:karkas>")
+add_dependencies(kk_integration_apps_tests karkas)
 
 # The window: its blocks need a display, what is tested here does not.
 if(KARKAS_GUI)

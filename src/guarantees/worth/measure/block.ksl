@@ -9,6 +9,8 @@ fn      navigate(words, subjects, lines, questions, variant) -> Navigation
 fn      compared(first, second) -> string
 fn      to_text(navigation) -> string
 fn      to_json(navigation) -> nlohmann::json
+fn      same_chance(only_first, only_second) -> double
+fn      wilson(hit, of) -> Share
 call    guarantees.search:search
 call    guarantees.search:parse_task
 call    guarantees.search:check_task

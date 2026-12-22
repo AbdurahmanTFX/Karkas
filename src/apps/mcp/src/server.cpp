@@ -373,6 +373,7 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
   if (o.only_agent_tools) {
     std::erase_if(t, [](const Tool& x) { return x.name != "kk_agent_next" && x.name != "kk_agent_act"; });
   }
+  if (!o.only_tools.empty()) std::erase_if(t, [&](const Tool& x) { return std::ranges::find(o.only_tools, x.name) == o.only_tools.end(); });
   return t;
 }
 

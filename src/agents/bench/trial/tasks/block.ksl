@@ -1,0 +1,16 @@
+@block agents.bench.trial.tasks
+purpose tasks out of the history of a repository by an announced rule
+kind    leaf
+thread  any
+fn      choose_tasks(plan, base, analyzer) -> Result<TrialChoice>
+fn      to_markdown(plan, choice) -> string
+call    guarantees.worth.history:commits_of
+call    guarantees.worth.history:touched_by
+use     agents.bench.trial.plan
+use     analysis.facts
+use     analysis.units
+use     base.os
+use     base.text
+use     guarantees.assembly
+use     project.model
+inv     every commit that is no task is named with its reason

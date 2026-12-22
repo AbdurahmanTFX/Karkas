@@ -1,0 +1,18 @@
+@block agents.bench.trial.copies
+purpose working copies of a trial, the changes made in them, the hidden check
+kind    leaf
+thread  any
+fn      copy_at(repository, commit, to) -> VoidResult
+fn      lay_over(copy, cards) -> VoidResult
+fn      begin_work(copy) -> VoidResult
+fn      change_in(copy) -> Result<TrialChange>
+fn      hidden_check(plan, dir, task, patch, work) -> Result<TrialCheck>
+fn      wrong_with_check(plan, dir, task, work) -> Result<string>
+fn      take_cards(dir) -> VoidResult
+call    analysis.index:open
+call    analysis.index:update
+call    analysis.index:runs
+use     agents.bench.trial.plan
+use     base.os
+use     base.text
+inv     a copy has nothing of what came after its commit

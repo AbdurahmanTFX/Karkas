@@ -18,6 +18,7 @@ fn      find(options) -> Result<string>
 fn      link(options) -> Result<string>
 fn      link_estimate(options) -> Result<string>
 fn      prove(block) -> Result<string>
+fn      look(options) -> Result<Found>
 call    build.testing:build_and_test
 call    agents.engine.design:adapt
 call    agents.engine.design:adapt_estimate

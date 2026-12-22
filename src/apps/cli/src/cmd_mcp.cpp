@@ -146,6 +146,8 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   auto* cmd = cli.add_subcommand("mcp", "MCP server over stdio for external AI clients (Antigravity, Cursor, VS Code, Codex, Gemini CLI, Claude Code...)");
   static bool only_agent = false;
   static std::string client_id;
+  static std::vector<std::string> only_tools;
+  cmd->add_option("--tools", only_tools, "only these tools: an agent that may ask what the blocks guarantee and see nothing else (karkas trial, ADR 0095)")->delimiter(',');
   cmd->add_flag("--only-agent", only_agent,
                 "only kk_agent_next and kk_agent_act: the server of a headless session Karkas starts for one run (ADR 0029, ADR 0055)");
   cmd->add_option("--client", client_id,
@@ -520,7 +522,15 @@ AutoRegister reg([](CLI::App& cli, App& app) {
             "kk_agent_act answers it with calls of the agent's tools and returns the next turn, until the run ends.");
       };
     }
+    if (!only_tools.empty()) {
+      o.only_tools = only_tools;
+      o.instructions = [] { return std::string("What the blocks of this project guarantee and rely on, in claims made of the words of its dictionary."); };
+    }
     mcp::Server server(*idx, o);
+    // An agent that looks for a tool nobody offers would go on without it, and nobody would notice.
+    for (const auto& t : only_tools) {
+      if (!base::contains(server.tools_json(), "\"" + t + "\"")) die("this project offers no tool " + t);
+    }
     std::ios::sync_with_stdio(false);
     std::exit(server.serve(std::cin, std::cout));
   });

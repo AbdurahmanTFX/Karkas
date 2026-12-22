@@ -51,8 +51,9 @@ Result<std::string> Engine::mark(const MarkingOptions& o) {
   return std::move(m->text);
 }
 Result<std::string> Engine::mark_estimate(const MarkingOptions& o) { return agents::mark_estimate(*desk_, o); }
+Result<Found> Engine::look(const FindingOptions& o) { return agents::find(*desk_, o); }
 Result<std::string> Engine::find(const FindingOptions& o) {
-  const auto f = agents::find(*desk_, o);
+  const auto f = look(o);
   if (!f) return std::unexpected(f.error());
   return f->text + (f->cost > 0 ? fmt::format("cost ${:.4f}\n", f->cost) : "");
 }

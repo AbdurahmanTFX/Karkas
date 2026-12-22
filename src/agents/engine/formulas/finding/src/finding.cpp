@@ -67,6 +67,9 @@ class Finding {
     found_.text = to_text(result_, book_->subjects(), {.top = o_.top}) + fog + tests_text() + causes_text();
     if (!task_.proposed.empty()) found_.text += "the dictionary has no word for: " + base::join(task_.proposed, ", ") + "\n";
     for_workers();
+    for (const auto& c : causes_) {
+      if (std::ranges::find(found_.causes, c.part) == found_.causes.end()) found_.causes.push_back(c.part);
+    }
     found_.tokens += asker_.tokens();
     found_.cost += asker_.cost();
     return std::move(found_);

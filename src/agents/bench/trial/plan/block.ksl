@@ -1,0 +1,11 @@
+@block agents.bench.trial.plan
+purpose what is announced of a trial: its sides, thresholds, tasks
+kind    shared
+thread  any
+fn      load_plan(dir) -> Result<TrialPlan>
+fn      save_plan(dir, plan) -> VoidResult
+fn      wrong_with(plan) -> vector<string>
+fn      load_tasks(dir) -> Result<vector<TrialTask>>
+fn      save_tasks(dir, tasks) -> VoidResult
+use     base.os
+use     base.text

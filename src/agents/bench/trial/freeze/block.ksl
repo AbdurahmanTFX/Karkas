@@ -1,0 +1,14 @@
+@block agents.bench.trial.freeze
+purpose closes what was announced by sums, writes down what changed after that
+kind    leaf
+thread  any
+fn      trial_stages() -> vector<string>
+fn      freeze(dir, stage) -> VoidResult
+fn      is_frozen(dir, stage) -> bool
+fn      changed_since(dir) -> vector<string>
+fn      expect_frozen(dir, stage) -> VoidResult
+fn      deviate(dir, stage, why) -> VoidResult
+fn      deviations(dir) -> vector<string>
+use     base.os
+use     base.text
+inv     a closed stage is never opened again

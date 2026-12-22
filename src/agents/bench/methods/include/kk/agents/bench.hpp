@@ -70,6 +70,10 @@ Result<std::string> bench_report(const std::filesystem::path& results_dir);
 // Applies a bug patch of bench/wavkit/bugs (exact old → new text).
 VoidResult apply_bug(const std::filesystem::path& project, const std::filesystem::path& bug_json);
 
+// What method B needs in the copy `dir` beside the guide: the subagents of its tiers (.bench-agents.json), the Karkas MCP
+// server (.bench-mcp.json), the index.
+VoidResult bench_karkas_files(const std::filesystem::path& dir, const std::filesystem::path& karkas);
+
 // The Claude Code command line of one request of method A or B in the copy `dir` (ADR 0014).
 // Method B reads dir/.bench-mcp.json (the Karkas MCP server) and dir/.bench-agents.json (the
 // subagents of the model tiers); with auth "api" (--bare, no CLAUDE.md discovery) the guide comes

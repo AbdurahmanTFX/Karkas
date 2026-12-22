@@ -12,11 +12,11 @@ fn      open_marks(desk, disk) -> Result<unique_ptr<edit::Marks>>
 call    agents.engine.desk:reindex
 call    agents.engine.desk:run
 call    agents.engine.desk:tier_for
-call    agents.tools:taken
 call    edit.marks:carry_renames
 call    guarantees.book:open
 call    models.usage:cost_usd
 call    models.usage:short_count
+call    agents.tools:problem
 use     agents.types
 use     base.os
 use     base.text

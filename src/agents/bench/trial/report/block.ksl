@@ -1,0 +1,30 @@
+@block agents.bench.trial.report
+purpose what a trial announces, what the search finds, what came out
+kind    leaf
+thread  any
+fn      announcement(plan, version) -> string
+fn      announce(dir, version) -> VoidResult
+fn      not_as_announced(dir, version) -> vector<string>
+fn      search_tasks(dir, base) -> VoidResult
+fn      report_of(dir) -> Result<TrialReport>
+call    agents.bench.trial.figures:mean_interval
+call    agents.bench.trial.figures:median
+call    agents.bench.trial.figures:ratio_interval
+call    agents.bench.trial.figures:signed_ranks
+call    agents.bench.trial.freeze:changed_since
+call    agents.bench.trial.freeze:deviations
+call    agents.bench.trial.runs:load_runs
+call    guarantees.book:assembly
+call    guarantees.book:subjects
+call    guarantees.worth.measure:navigate
+call    guarantees.worth.measure:questions_from_json
+call    guarantees.worth.measure:same_chance
+call    guarantees.worth.measure:to_json
+call    guarantees.worth.measure:variant_of
+call    guarantees.worth.measure:wilson
+use     agents.bench.trial.plan
+use     analysis.units
+use     base.os
+use     base.templates
+use     base.text
+inv     what was not measured never counts as reached
