@@ -12,6 +12,7 @@
 
 #include "kk/core/notes.hpp"
 #include "kk/core/now.hpp"
+#include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
 #include "kk/index/index.hpp"
@@ -340,6 +341,19 @@ json text_result(const std::string& text, bool is_error) {
   return json{{"content", json::array({json{{"type", "text"}, {"text", text}}})}, {"isError", is_error}};
 }
 
+// The answer of kk_agent_next / kk_agent_act: its text, and the pictures it names from .karkas/design/ of the project as
+// images (the designer's screenshots, docs/adr/0093).
+json turn_result(const std::string& text, bool is_error, const std::filesystem::path& project) {
+  json r = text_result(text, is_error);
+  for (const auto& p : core::design_images(text, project)) {
+    auto bytes = core::read_file(p);
+    if (!bytes) continue;
+    const auto ext = core::to_lower(p.extension().string());
+    r["content"].push_back({{"type", "image"}, {"data", core::base64(*bytes)}, {"mimeType", ext == ".png" ? "image/png" : "image/jpeg"}});
+  }
+  return r;
+}
+
 std::string sarg(const json& args, const char* key) {
   if (!args.contains(key) || args[key].is_null()) return {};
   if (args[key].is_string()) return args[key].get<std::string>();
@@ -477,12 +491,14 @@ std::optional<std::string> Server::handle(std::string_view line) {
               if (r.is_string()) seen.push_back(r.get<std::string>());
             }
           }
-          return response(id, text_result(opts_.agent_next(sarg(args, "run"), wait, args.value("list", false), sarg(args, "after"), seen), false));
+          return response(id, turn_result(opts_.agent_next(sarg(args, "run"), wait, args.value("list", false), sarg(args, "after"), seen), false,
+                                          idx_.root()));
         }
         if (name == "kk_agent_act") {
           int wait = std::clamp(args.value("wait_s", 60), 0, 300);
           std::string calls = args.contains("calls") ? args["calls"].dump() : "[]";
-          return result(opts_.agent_act(sarg(args, "turn"), sarg(args, "text"), calls, wait));
+          const auto r = opts_.agent_act(sarg(args, "turn"), sarg(args, "text"), calls, wait);
+          return response(id, r ? turn_result(*r, false, idx_.root()) : text_result(r.error().message, true));
         }
         std::lock_guard idx_lock(idx_mu_);
         if (auto st = idx_.update({false, opts_.analyzer}); !st) {

@@ -7,6 +7,7 @@
 #include <thread>
 #include <vector>
 
+#include "kk/core/paths.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
 #include "kk/index/index.hpp"
@@ -375,6 +376,24 @@ TEST_CASE("mcp: serve joins in-flight kk_agent_next on EOF via on_stop and only 
   }
   CHECK(saw_1);
   CHECK(saw_2);
+}
+
+TEST_CASE("mcp: a turn that names a picture of the designer carries it as an image (ADR 0093)") {
+  McpFixture f;
+  const auto shot = f.p.path() / ".karkas" / "design" / "T-0001" / "1-1-390x844.png";
+  REQUIRE(core::write_file(shot, std::string("\x89PNG\r\n\x1a\n", 8)));
+  mcp::ServerOptions o;
+  o.agent_act = [&](const std::string&, const std::string&, const std::string&, int) -> kk::Result<std::string> {
+    return "--- result of screenshot ---\nscreenshot 1\n[image] " + shot.string() + "\n[image] /etc/passwd\n";
+  };
+  mcp::Server server(*f.idx, o);
+  auto r = json::parse(*server.handle(R"({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"kk_agent_act","arguments":{"turn":"D-001","calls":[]}}})"));
+  const auto& c = r["result"]["content"];
+  REQUIRE(c.size() == 2);
+  CHECK(c[0]["type"] == "text");
+  CHECK(c[1]["type"] == "image");
+  CHECK(c[1]["mimeType"] == "image/png");
+  CHECK(c[1]["data"] == "iVBORw0KGgo=");
 }
 
 TEST_CASE("mcp: kk_now tells where the work stands and takes the lines only its client knows (ADR 0087)") {

@@ -185,6 +185,32 @@ TEST_CASE("mcp mode: a turn longer than a client shows loses its middle, never i
   CHECK(core::contains(text, "characters are left out here"));
 }
 
+TEST_CASE("mcp mode: a picture of a tool result is a line that names its file (ADR 0093)") {
+  test::TempDir d;
+  llm::McpQueue q(d.path() / ".karkas" / "mcp");
+  llm::McpTurn t;
+  t.id = "D-002";
+  t.run = "D.jsonl";
+  t.ticket = "T-0001";
+  t.role = "designer";
+  t.block = "root";
+  t.tier = "medium";
+  t.seq = 2;
+  t.ts = core::unix_now();
+  const std::string shot = (d.path() / ".karkas/design/T-0001/1-1-390x844.png").string();
+  const json req = {{"id", "D-002"}, {"system", "the rules"}, {"tools", json::array()},
+                    {"messages",
+                     {{{"role", "user"}, {"content", {{{"type", "text"}, {"text", "look"}}}}},
+                      {{"role", "assistant"}, {"content", {{{"type", "tool_use"}, {"id", "u1"}, {"name", "screenshot"}, {"input", json::object()}}}}},
+                      {{"role", "user"},
+                       {"content",
+                        {{{"type", "tool_result"}, {"tool_use_id", "u1"}, {"content", "screenshot 1 (390x844)"},
+                          {"images", {{{"media_type", "image/png"}, {"path", shot}}}}}}}}}}};
+  REQUIRE(q.put(t, req.dump()));
+  auto text = agents::McpTurns(d.path()).next("D.jsonl", 1, false);
+  CHECK_MESSAGE(core::contains(text, "screenshot 1 (390x844)\n[image] " + shot), text);
+}
+
 TEST_CASE("mcp mode: a run that asks another agent gets that nested run served by the same client") {
   test::FixtureCopy p{"wavkit"};
   test::FakeTests tests;

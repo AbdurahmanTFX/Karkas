@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "kk/core/error.hpp"
 
@@ -14,6 +15,12 @@ fs::path normalize(const fs::path& p);  // weakly_canonical, lexically normal
 // True if `p` is `root` or inside it (both normalized; symlinks resolved).
 bool is_within(const fs::path& root, const fs::path& p);
 std::string rel_str(const fs::path& root, const fs::path& p);  // generic, '/' separators
+
+// A picture named in a text for an MCP client (docs/adr/0093): a line "[image] <absolute path>".
+inline constexpr std::string_view kImageLine = "[image] ";
+// The pictures such lines of `text` name that may go out: existing .png, .jpg and .jpeg files under
+// <project>/.karkas/design/, in order, each once.
+std::vector<fs::path> design_images(std::string_view text, const fs::path& project);
 
 Result<std::string> read_file(const fs::path& p);
 // Atomic write: temp file in the same directory + rename. Creates parent dirs.

@@ -96,6 +96,19 @@ TEST_CASE("paths: is_within rejects escapes") {
 #endif
 }
 
+TEST_CASE("paths: a text names pictures for an MCP client only under .karkas/design of its project (ADR 0093)") {
+  kk::test::TempDir d;
+  const auto shot = d.path() / ".karkas" / "design" / "T-0001" / "1-1-390x844.png";
+  REQUIRE(write_file(shot, std::string("\x89PNG\r\n\x1a\n", 8)));
+  REQUIRE(write_file(d.path() / "secret.png", "x"));
+  const std::string text = "screenshot 1\n[image] " + shot.string() + "\n[image] " + (d.path() / "secret.png").string() +
+                           "\n[image] " + (d.path() / ".karkas/design/T-0001/gone.png").string() + "\n[image] /etc/passwd\n" +
+                           "not a line: [image] " + shot.string() + "\n";
+  const auto got = design_images(text, d.path());
+  REQUIRE(got.size() == 1);
+  CHECK(got[0] == shot);
+}
+
 TEST_CASE("paths: atomic write and target names") {
   kk::test::TempDir d{"write"};
   REQUIRE(write_file(d / "a/b/c.txt", "hello"));
