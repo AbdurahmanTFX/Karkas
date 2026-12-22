@@ -13,6 +13,7 @@
 #include "kk/base/text.hpp"
 #include "kk/models/http.hpp"
 #include "kk/models/provider.hpp"
+#include "kk/models/turn_json.hpp"
 #include "kk/models/types.hpp"
 #include "kk/test/http.hpp"
 #include "kk/test/support.hpp"
@@ -365,4 +366,60 @@ TEST_CASE("llm: CurlTransport bounds HTTP response body size and cleans up handl
   for (auto& w : workers) w.join();
   transport.reset();
 #endif
+}
+
+namespace {
+// A tool result with one picture (the designer's screenshot, ADR 0093): "ABC" as its bytes.
+models::Request picture_request() {
+  models::Request r = simple_request();
+  models::ContentBlock tu;
+  tu.type = models::ContentBlock::Type::ToolUse;
+  tu.id = "call_0";
+  tu.name = "screenshot";
+  tu.input_json = "{}";
+  r.messages.push_back({"assistant", {tu}});
+  auto res = models::ContentBlock::make_tool_result("call_0", "screenshot 1 (390x844)");
+  res.images.push_back({"image/png", "QUJD", "/p/.karkas/design/T-0001/1-1-390x844.png"});
+  r.messages.push_back({"user", {res}});
+  return r;
+}
+}  // namespace
+
+TEST_CASE("llm: a picture of a tool result goes to the Claude API as an image block (ADR 0093)") {
+  auto body = json::parse(models::AnthropicProvider::request_json(picture_request()));
+  const auto& c = body["messages"][2]["content"][0];
+  CHECK(c["type"] == "tool_result");
+  REQUIRE(c["content"].is_array());
+  CHECK(c["content"][0]["type"] == "text");
+  CHECK(c["content"][0]["text"] == "screenshot 1 (390x844)");
+  CHECK(c["content"][1]["type"] == "image");
+  CHECK(c["content"][1]["source"]["type"] == "base64");
+  CHECK(c["content"][1]["source"]["media_type"] == "image/png");
+  CHECK(c["content"][1]["source"]["data"] == "QUJD");
+  // Without a picture the content stays a string.
+  auto plain = json::parse(models::AnthropicProvider::request_json(simple_request()));
+  CHECK(plain["messages"][0]["content"][0]["type"] == "text");
+}
+
+TEST_CASE("llm: a picture of a tool result goes to an OpenAI-compatible API in a user message after the tool message (ADR 0093)") {
+  auto body = json::parse(models::OpenAICompatProvider::request_json(picture_request()));
+  const auto& msgs = body["messages"];
+  REQUIRE(msgs.size() == 5);
+  CHECK(msgs[3]["role"] == "tool");
+  CHECK(msgs[3]["content"] == "screenshot 1 (390x844)");
+  CHECK(msgs[4]["role"] == "user");
+  REQUIRE(msgs[4]["content"].is_array());
+  CHECK(msgs[4]["content"][0]["type"] == "text");
+  CHECK(msgs[4]["content"][1]["type"] == "image_url");
+  CHECK(msgs[4]["content"][1]["image_url"]["url"] == "data:image/png;base64,QUJD");
+}
+
+TEST_CASE("mcp bridge: a picture of a tool result is named by its file, not carried (ADR 0093)") {
+  auto body = json::parse(models::turn_request_json(picture_request(), "t-1"));
+  const auto& c = body["messages"][2]["content"][0];
+  CHECK(c["type"] == "tool_result");
+  REQUIRE(c["images"].size() == 1);
+  CHECK(c["images"][0]["path"] == "/p/.karkas/design/T-0001/1-1-390x844.png");
+  CHECK(c["images"][0]["media_type"] == "image/png");
+  CHECK_FALSE(c["images"][0].contains("data"));
 }

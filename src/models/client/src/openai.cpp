@@ -53,14 +53,25 @@ std::string OpenAICompatProvider::request_json(const Request& req) {
       continue;
     }
     std::string text;
+    std::vector<const Image*> images;
     for (const auto& b : m.content) {
       if (b.type == ContentBlock::Type::ToolResult) {
         msgs.push_back({{"role", "tool"}, {"tool_call_id", b.tool_use_id}, {"content", (b.is_error ? "ERROR: " : "") + b.text}});
+        for (const auto& im : b.images) images.push_back(&im);
       } else if (b.type == ContentBlock::Type::Text) {
         text += (text.empty() ? "" : "\n\n") + b.text;
       }
     }
-    if (!text.empty()) msgs.push_back({{"role", "user"}, {"content", text}});
+    if (!images.empty()) {
+      // A tool message carries only text: its pictures follow in a user message (docs/adr/0093).
+      json parts = json::array({{{"type", "text"}, {"text", "The pictures of the tool results above, in order." + (text.empty() ? "" : "\n\n" + text)}}});
+      for (const auto* im : images) {
+        parts.push_back({{"type", "image_url"}, {"image_url", {{"url", "data:" + im->media_type + ";base64," + im->data}}}});
+      }
+      msgs.push_back({{"role", "user"}, {"content", std::move(parts)}});
+    } else if (!text.empty()) {
+      msgs.push_back({{"role", "user"}, {"content", text}});
+    }
   }
   j["messages"] = std::move(msgs);
   if (!req.tools.empty()) {

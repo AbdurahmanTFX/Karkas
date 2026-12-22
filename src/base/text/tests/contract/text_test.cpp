@@ -89,3 +89,11 @@ TEST_CASE("text: to_ident makes KSL identifiers from C++ and file names") {
   CHECK(base::to_ident("") == "");
   CHECK(base::is_ident(base::to_ident("Draw_UI")));
 }
+
+TEST_CASE("text: base64 of bytes, with padding (ADR 0093)") {
+  CHECK(base::base64("") == "");
+  CHECK(base::base64("f") == "Zg==");
+  CHECK(base::base64("fo") == "Zm8=");
+  CHECK(base::base64("foobar") == "Zm9vYmFy");
+  CHECK(base::base64(std::string("\x89PNG\r\n\x1a\n", 8)) == "iVBORw0KGgo=");
+}

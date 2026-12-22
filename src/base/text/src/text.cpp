@@ -238,6 +238,26 @@ std::uint64_t fnv1a64(std::string_view s) {
 
 std::string hex64(std::uint64_t v) { return fmt::format("{:016x}", v); }
 
+std::string base64(std::string_view bytes) {
+  static constexpr char kAbc[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out;
+  out.reserve((bytes.size() + 2) / 3 * 4);
+  std::size_t i = 0;
+  for (; i + 2 < bytes.size(); i += 3) {
+    const auto n = (std::uint32_t(std::uint8_t(bytes[i])) << 16) | (std::uint32_t(std::uint8_t(bytes[i + 1])) << 8) | std::uint8_t(bytes[i + 2]);
+    out += {kAbc[n >> 18], kAbc[(n >> 12) & 63], kAbc[(n >> 6) & 63], kAbc[n & 63]};
+  }
+  if (const auto left = bytes.size() - i; left > 0) {
+    std::uint32_t n = std::uint32_t(std::uint8_t(bytes[i])) << 16;
+    if (left == 2) n |= std::uint32_t(std::uint8_t(bytes[i + 1])) << 8;
+    out += kAbc[n >> 18];
+    out += kAbc[(n >> 12) & 63];
+    out += left == 2 ? kAbc[(n >> 6) & 63] : '=';
+    out += '=';
+  }
+  return out;
+}
+
 std::string render_template(std::string_view tmpl, const std::vector<std::pair<std::string, std::string>>& vars) {
   std::string out(tmpl);
   for (const auto& [k, v] : vars) out = replace_all(std::move(out), "{{" + k + "}}", v);

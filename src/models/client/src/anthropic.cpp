@@ -48,6 +48,14 @@ json block_json(const ContentBlock& b, const std::string& ttl) {
         break;
       case ContentBlock::Type::ToolResult:
         j = {{"type", "tool_result"}, {"tool_use_id", b.tool_use_id}, {"content", b.text}};
+        if (!b.images.empty()) {
+          // A picture goes in the content of the result, after its text (docs/adr/0093).
+          json parts = json::array({{{"type", "text"}, {"text", b.text}}});
+          for (const auto& im : b.images) {
+            parts.push_back({{"type", "image"}, {"source", {{"type", "base64"}, {"media_type", im.media_type}, {"data", im.data}}}});
+          }
+          j["content"] = std::move(parts);
+        }
         if (b.is_error) j["is_error"] = true;
         break;
       case ContentBlock::Type::Other: return nullptr;

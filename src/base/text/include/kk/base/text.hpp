@@ -42,6 +42,9 @@ std::size_t estimate_tokens(std::string_view text);
 std::uint64_t fnv1a64(std::string_view s);
 std::string hex64(std::uint64_t v);
 
+// Base64 (RFC 4648, with padding) of bytes: a picture for a model (docs/adr/0093).
+std::string base64(std::string_view bytes);
+
 // Replaces {{key}} placeholders (9.7). Unknown placeholders are left as they are.
 std::string render_template(std::string_view tmpl, const std::vector<std::pair<std::string, std::string>>& vars);
 

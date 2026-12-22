@@ -10,6 +10,13 @@
 
 namespace kk::models {
 
+// A picture that goes with a tool result (the designer's screenshot, docs/adr/0093).
+struct Image {
+  std::string media_type;  // image/png | image/jpeg
+  std::string data;        // base64 of the file's bytes
+  std::string path;        // the file (absolute): an MCP turn names it, the client gets it from there
+};
+
 struct ContentBlock {
   enum class Type { Text, ToolUse, ToolResult, Other };
   Type type = Type::Text;
@@ -22,6 +29,7 @@ struct ContentBlock {
   // Exact JSON of a block returned by the API (thinking blocks, signatures, ...).
   // When set it is sent back verbatim: assistant turns are never rewritten.
   std::string raw_json;
+  std::vector<Image> images;      // ToolResult: pictures that come with its text
 
   static ContentBlock make_text(std::string t, bool cache = false);
   static ContentBlock make_tool_result(std::string id, std::string content, bool is_error = false);
