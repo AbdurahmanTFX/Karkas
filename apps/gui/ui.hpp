@@ -429,6 +429,7 @@ class Ui {
   void chat_live(const Model* m);
   void live_step(const FeedRun& run, const FeedStep& s, std::size_t i);
   void set_auto(bool on);  // [agents] auto_approve in karkas.toml
+  void set_agent_on(const char* role, bool on);  // [agents] tester / designer in karkas.toml (docs/adr/0093)
   // [agents] mode (ADR 0024): "api" or "mcp"; mode mcp writes the Claude Code subagents if missing.
   void set_mode(const std::string& mode);
   void fit_mcp_models();  // [mcp.*] maps fitted to the API ones (Claude tiers of the same strength)

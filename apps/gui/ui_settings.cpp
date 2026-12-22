@@ -43,6 +43,7 @@ constexpr RoleText kRoles[] = {
     {"navigator", "Navigator", "finds the block inside a group"},
     {"worker", "Worker", "writes the code of a block"},
     {"tester", "Tester", "writes the tests of a block"},
+    {"designer", "Designer", "looks at screenshots of the result"},
     {"composer", "Composer", "wires the blocks into the program"},
     {"repair", "Repair", "makes the whole project build again"},
     {"builder", "Builder", "writes a small project as a whole"},

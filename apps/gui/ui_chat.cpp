@@ -65,6 +65,13 @@ void Ui::set_auto(bool on) {
   (void)r;
 }
 
+void Ui::set_agent_on(const char* role, bool on) {
+  auto r = core::write_config_value(root_, "agents", role, std::optional<std::string>(on ? "true" : "false"));
+  reload_models();
+  w_.reload_config();
+  (void)r;
+}
+
 void Ui::set_mode(const std::string& mode) {
   auto r = core::write_config_value(root_, "agents", "mode", std::optional<std::string>(mode));
   reload_models();
@@ -592,6 +599,14 @@ void Ui::chat_options_menu(bool inside_editor) {
       }
       ImGui::EndMenu();
     }
+    // The agents that check the work, each switched off for tasks that do not need it (docs/adr/0093).
+    if (ImGui::BeginMenu(with_icon(Icon::CheckCircle, tr("Agents")).c_str())) {
+      if (ImGui::MenuItem(tr("Tester"), nullptr, cfg_.tester_on)) set_agent_on("tester", !cfg_.tester_on);
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tr("Writes tests of new code; existing tests run anyway"));
+      if (ImGui::MenuItem(tr("Designer"), nullptr, cfg_.designer_on)) set_agent_on("designer", !cfg_.designer_on);
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tr("Looks at screenshots of the result and sends back what is wrong"));
+      ImGui::EndMenu();
+    }
     ImGui::Separator();
   }
   if (ImGui::MenuItem(with_icon(Icon::Bolt, tr("Approve changes by itself")).c_str(), nullptr, cfg_.auto_approve)) set_auto(!cfg_.auto_approve);
@@ -752,6 +767,20 @@ void Ui::chat_box(const Model* m, ImVec2 a, float w, float h, bool inside_editor
       if (ui::chip("agent_on", t, theme::kAccentSoft, tr("The orchestrator picks the block"), ImGui::GetTextLineHeight() + 8)) {
         chat_field_.set(named.text);
         chat_focus_ = true;
+      }
+    }
+  }
+  // An agent switched off shows as a chip too; a click switches it on again (docs/adr/0093). Both off are one chip, shorter
+  // where the box is narrow.
+  if (!notes_ && !idea && (!cfg_.tester_on || !cfg_.designer_on)) {
+    const bool both = !cfg_.tester_on && !cfg_.designer_on;
+    std::string t = with_icon(Icon::Minus, both ? tr("Without the tester and the designer") : cfg_.tester_on ? tr("Without the designer") : tr("Without the tester"));
+    if (both && left() <= ui::chip_width(t)) t = with_icon(Icon::Minus, tr("Without 2 agents"));
+    if (left() > ui::chip_width(t)) {
+      ImGui::SameLine(0, 6);
+      if (ui::chip("agents_off", t, theme::kTextMuted, tr("Switched off; click to switch it on"), ImGui::GetTextLineHeight() + 8)) {
+        if (!cfg_.tester_on) set_agent_on("tester", true);
+        if (!cfg_.designer_on) set_agent_on("designer", true);
       }
     }
   }

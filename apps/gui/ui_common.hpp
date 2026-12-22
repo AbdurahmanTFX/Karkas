@@ -29,6 +29,7 @@ inline std::string tr_role(const std::string& role) {
   if (role == "navigator") return tr("navigator");
   if (role == "worker") return tr("worker");
   if (role == "tester") return tr("tester");
+  if (role == "designer") return tr("designer");
   if (role == "architect") return tr("architect");
   if (role == "ask") return tr("question");
   return role;
