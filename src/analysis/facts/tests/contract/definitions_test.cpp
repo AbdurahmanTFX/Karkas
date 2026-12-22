@@ -153,6 +153,71 @@ extern int counter;
   CHECK(changed("extern int counter;", "extern int counter;\nstatic_assert(kLimit > 1);") == Names{"rest"});
 }
 
+TEST_CASE("definitions: the header of a C library with its export macro and comments inside of macros") {
+  const std::string text = R"(#if defined (__cplusplus)
+extern "C" {
+#endif
+LIB_API unsigned lib_is_error(size_t r);
+LIB_API library_stream* lib_open(void);
+#define LIB_BOUND(size_max) ((size_max) + (size < 8 ? kMargin /* from 64 "to 0 */ : kNone))  /* a formula */
+LIB_API size_t lib_bound(size_t n);
+#define LIB_NAME "src/*.c" /* why */ \
+  LIB_REST
+LIB_API int lib_close(library_stream* s);
+#define LIB_SITE "http://example.org/" LIB_PAGE  // the table of prices
+#define LIB_MANY 1'000 /* one
+                          two */ + kSome
+LIB_API library_code lib_get_code(size_t r);
+LIB_STATIC library_status lib_reload(library_stream* s) { return s->status; }
+extern LIB_API library_code lib_last_code;
+#if defined (__cplusplus)
+}
+#endif
+)";
+  const auto f = analysis::analyze_cpp(text, true);
+  for (const char* name : {"lib_is_error", "lib_get_code", "lib_open", "lib_bound", "lib_close"}) CHECK(def(f, name).kind == "declaration");
+  CHECK(uses(def(f, "lib_get_code"), "library_code"));  // the parser makes library_code::lib_get_code of it
+  CHECK(uses(def(f, "lib_open"), "library_stream"));
+  CHECK(def(f, "lib_reload").kind == "function");
+  CHECK(def(f, "lib_last_code").kind == "data");
+  CHECK(def(f, "lib_bound").from == 7);
+  CHECK(def(f, "LIB_BOUND").kind == "macro");
+  CHECK(def(f, "LIB_BOUND").to == 6);
+  CHECK(uses(def(f, "LIB_BOUND"), "kNone"));
+  CHECK(uses(def(f, "LIB_BOUND"), "size"));  // a piece of the name of its parameter is no parameter
+  CHECK_FALSE(uses(def(f, "LIB_BOUND"), "size_max"));
+  CHECK_FALSE(uses(def(f, "LIB_BOUND"), "from"));
+  CHECK(uses(def(f, "LIB_NAME"), "LIB_REST"));
+  CHECK(def(f, "LIB_NAME").to == 9);
+  CHECK(def(f, "LIB_SITE").uses == std::vector<std::string>{"LIB_PAGE"});
+  CHECK(uses(def(f, "LIB_MANY"), "kSome"));
+  CHECK(def(f, "LIB_MANY").to == 13);
+  CHECK(all(f, "LIB_API").empty());
+  auto other = [&](const std::string& from, const std::string& to) {
+    auto t = text;
+    REQUIRE(t.find(from) != std::string::npos);
+    t.replace(t.find(from), from.size(), to);
+    return analysis::analyze_cpp(t, true);
+  };
+  CHECK(def(other("from 64", "from 32"), "LIB_BOUND").hash == def(f, "LIB_BOUND").hash);
+  CHECK(def(other("kNone", "kOther"), "LIB_BOUND").hash != def(f, "LIB_BOUND").hash);
+  CHECK(def(other("of prices", "of costs"), "LIB_SITE").hash == def(f, "LIB_SITE").hash);
+  CHECK(def(other("src/*.c", "src/*.h"), "LIB_NAME").hash != def(f, "LIB_NAME").hash);
+}
+
+TEST_CASE("definitions: an export macro before a return type with a namespace") {
+  const auto f = analysis::analyze_cpp(R"(namespace kk {
+KK_API std::string long_named_function(int a);
+KK_API std::vector<library_code> other_function(int a);
+KK_API base::library_stream* third_function(int a) { return nullptr; }
+KK_API void Ring::fourth_function() {}
+}
+)",
+                                       true);
+  for (const char* name : {"long_named_function", "other_function"}) CHECK(def(f, name).kind == "declaration");
+  for (const char* name : {"third_function", "Ring::fourth_function"}) CHECK(def(f, name).kind == "function");
+}
+
 TEST_CASE("definitions: a hash follows the code, not its layout, its comments or its own name") {
   auto hash = [](const std::string& text, const std::string& name = "f") { return def(analysis::analyze_cpp(text, false), name).hash; };
   const auto one = hash("int f(int a) {\n  return a + f(1);\n}\n");

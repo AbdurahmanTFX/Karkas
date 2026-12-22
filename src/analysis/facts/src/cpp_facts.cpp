@@ -2,6 +2,8 @@
 
 #include <tree_sitter/api.h>
 
+#include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <cstring>
 #include <nlohmann/json.hpp>
@@ -367,9 +369,68 @@ struct Walker {
   }
 };
 
+// Does the quote at `p` divide the digits of a number (1'000)?
+bool in_number(std::string_view s, std::size_t p) {
+  auto from = p;
+  while (from > 0 && (std::isalnum(static_cast<unsigned char>(s[from - 1])) != 0 || s[from - 1] == '\'')) --from;
+  return from < p && std::isdigit(static_cast<unsigned char>(s[from])) != 0;
+}
+
+// The comments of one #define, from `p` (after the word) to the end of its last line, which is returned.
+std::size_t plain_macro(std::string& s, std::size_t p) {
+  using Span = std::pair<std::size_t, std::size_t>;
+  auto blank = [&](const Span& c) {
+    for (auto i = c.first; i < c.second; ++i) {
+      if (s[i] != '\n' && s[i] != '\r') s[i] = ' ';
+      else if (s[i - 1] == ' ') s[i - 1] = '\\';  // the macro goes on after a comment of several lines
+    }
+  };
+  std::vector<Span> last;  // comments nothing follows are read as they are
+  char quote = 0;
+  for (; p < s.size() && s[p] != '\n'; ++p) {
+    const char c = s[p], next = p + 1 < s.size() ? s[p + 1] : '\n';
+    if (c == '\\') {
+      p += next == '\r' && p + 2 < s.size() ? 2 : 1;
+    } else if (quote != 0) {
+      if (c == quote) quote = 0;
+      else if (c == '/' && next == '*') s[p] = '|';
+    } else if (c == '/' && next == '/') {
+      const auto end = std::min(s.find('\n', p), s.size());
+      blank({p, end});
+      p = end - 1;
+    } else if (c == '/' && next == '*') {
+      const auto end = s.find("*/", p + 2);
+      last.emplace_back(p, end == std::string::npos ? s.size() : end + 2);
+      p = last.back().second - 1;
+    } else if (c != ' ' && c != '\t' && c != '\r') {
+      for (const auto& x : last) blank(x);
+      last.clear();
+      if (c == '"' || (c == '\'' && !in_number(s, p))) quote = c;
+    }
+  }
+  return p;
+}
+
+// The value of a macro is plain text to the parser: it takes a // comment for a part of it and ends it at the first "/*",
+// be it in a string or before more of the value - then the rest of the line and what follows are read as code. So such
+// comments are blanks before it looks. Every place stays where it was.
+std::string plain_macros(std::string_view content) {
+  std::string out(content);
+  for (std::size_t i = 0; i < out.size(); ++i) {  // at the start of a line
+    i = std::min(out.find_first_not_of(" \t", i), out.size());
+    if (i < out.size() && out[i] == '#') {
+      i = std::min(out.find_first_not_of(" \t", i + 1), out.size());
+      if (out.compare(i, 6, "define") == 0) i = plain_macro(out, i + 6);
+    }
+    i = std::min(out.find('\n', i), out.size());
+  }
+  return out;
+}
+
 }  // namespace
 
-FileFacts analyze_cpp(std::string_view content, bool api) {
+FileFacts analyze_cpp(std::string_view text, bool api) {
+  const auto content = plain_macros(text);
   TSParser* parser = ts_parser_new();
   ts_parser_set_language(parser, tree_sitter_cpp());
   TSTree* tree = ts_parser_parse_string(parser, nullptr, content.data(), static_cast<uint32_t>(content.size()));

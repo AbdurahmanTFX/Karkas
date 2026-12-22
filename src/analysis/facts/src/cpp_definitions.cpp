@@ -29,6 +29,21 @@ std::string without_arguments(std::string_view s) {
   return out;
 }
 
+// In "LIB_API std::string get()" the macro is the type for the parser, and it makes up a "::" between the type and the name.
+TSNode past_type(TSNode d) {
+  TSNode out = d;
+  while (type_of(d) == "qualified_identifier") {
+    bool made_up = false;
+    for (std::uint32_t i = 0; i < ts_node_child_count(d); ++i) {
+      const TSNode c = ts_node_child(d, i);
+      made_up = made_up || (type_of(c) == "::" && ts_node_is_missing(c));
+    }
+    d = field(d, "name");
+    if (made_up) out = d;
+  }
+  return out;
+}
+
 struct Cutter {
   TreeText tree;
   std::string_view src;
@@ -65,10 +80,11 @@ struct Cutter {
   // The function a declarator declares: its name with its class ("" = it declares none), an operator as it is written.
   std::string function_name(TSNode d) const {
     for (int depth = 0; depth < 10 && !ts_node_is_null(d); ++depth) {
+      d = past_type(d);
       const auto t = type_of(d);
       if (t == "operator_cast") return "operator " + tree.text(field(d, "type"));
       if (t == "function_declarator") {
-        TSNode name = field(d, "declarator");
+        TSNode name = past_type(field(d, "declarator"));
         const auto nt = type_of(name);
         if (nt == "parenthesized_declarator") return {};  // int (*callback)(int)
         return nt == "qualified_identifier" || nt == "identifier" || nt == "field_identifier" || nt == "operator_name" || nt == "destructor_name" || nt == "template_function" || nt == "type_identifier"
@@ -114,6 +130,7 @@ struct Cutter {
       if (f == nullptr || std::string_view(f) != "declarator") continue;
       TSNode d = ts_node_child(n, i);
       for (int depth = 0; depth < 10 && !ts_node_is_null(d); ++depth) {
+        d = past_type(d);
         const auto t = type_of(d);
         if (t == "identifier" || t == "qualified_identifier") {
           out.push_back(spelled(d));
@@ -287,15 +304,27 @@ void cpp_definitions(TSNode root, std::string_view src, FileFacts& out) {
     auto f = c.tree.finish(std::move(d));
     if (macro) {  // the value of a macro is plain text to the parser
       const auto value = c.tree.text(field(node, "value"));
-      const auto params = c.tree.text(field(node, "parameters"));
+      std::vector<std::string> params;
+      const TSNode list = field(node, "parameters");
+      for (std::uint32_t i = 0; !ts_node_is_null(list) && i < ts_node_named_child_count(list); ++i) params.push_back(c.tree.text(ts_node_named_child(list, i)));
+      auto is_param = [&](const std::string& word) { return std::ranges::find(params, word) != params.end(); };
+      std::erase_if(f.uses, is_param);
       std::string word;
+      char quote = 0;
       for (std::size_t i = 0; i <= value.size(); ++i) {
         const char ch = i < value.size() ? value[i] : ' ';
-        if (std::isalnum(static_cast<unsigned char>(ch)) != 0 || ch == '_') {
+        if (quote != 0) {  // the words of a string are no names
+          if (ch == '\\') ++i;
+          else if (ch == quote) quote = 0;
+          continue;
+        }
+        const bool digits = !word.empty() && word[0] >= '0' && word[0] <= '9';
+        if (std::isalnum(static_cast<unsigned char>(ch)) != 0 || ch == '_' || (digits && ch == '\'')) {
           word += ch;
           continue;
         }
-        if (!word.empty() && (word[0] < '0' || word[0] > '9') && !base::contains(params, word) && word != f.name) {
+        if (ch == '"' || ch == '\'') quote = ch;
+        if (!word.empty() && !digits && !is_param(word) && word != f.name) {
           auto& into = ch == '(' ? f.calls : f.uses;
           if (std::ranges::find(into, word) == into.end()) into.push_back(word);
         }
