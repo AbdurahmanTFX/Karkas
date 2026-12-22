@@ -174,6 +174,10 @@ TicketRun::Step TicketRun::test_new_invariants(Work& w) {
   const auto invs = ticket_invariants(desk_.changes, id_, current_);
   if (invs.empty()) return Step::next();
   inv_tested_.insert(current_);
+  if (!b->external() && !testers_) {
+    w.inv_line = fmt::format("{}: {} new invariant(s), not covered by tests: the tester is switched off", current_, invs.size());
+    return Step::next();
+  }
   if (b->external()) {
     // No Karkas contract tests in imported code (ADR 0027): its new promises are the project's own
     // tests' business, and the ticket says so.
@@ -224,6 +228,10 @@ TicketRun::Step TicketRun::test_behavior(Work& w) {
     return Step::next();
   }
   behavior_.tested = true;
+  if (!testers_) {
+    w.inv_line = "no behaviour test of the feature: the tester is switched off";
+    return Step::next();
+  }
   std::string what = fmt::format("Ticket {}: {}\nWhat the workers did:\n", id_,
                                  request_of(*w.at.ticket));
   for (const auto& l : done_lines_) {
@@ -344,7 +352,7 @@ TicketRun::Step TicketRun::correct_contract_test(const Work& w) {
                          "drop an invariant. Run test() and report done when the tests of the block pass, failed otherwise.";
   // New invariants of the leaf in this feature go to the same tester run, not to a second one.
   std::vector<std::string> invs;
-  if (!bug_ && b->kind == project::BlockKind::Leaf && !b->external() && !inv_tested_.contains(current_)) {
+  if (!bug_ && testers_ && b->kind == project::BlockKind::Leaf && !b->external() && !inv_tested_.contains(current_)) {
     invs = ticket_invariants(desk_.changes, id_, current_);
     if (!invs.empty()) {
       inv_tested_.insert(current_);

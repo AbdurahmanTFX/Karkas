@@ -191,6 +191,7 @@ class TicketRun {
   const std::vector<std::string> limit_;  // the blocks the human limited it to (docs/adr/0034, 0072): the descent stays inside
   const std::string limit_text_;
   const std::string agent_;  // the one the human named (docs/adr/0072): the orchestrator picks the block, it takes the request there
+  const bool testers_;       // a tester switched off writes no new test; one the human named still runs (docs/adr/0093)
   const bool whole_;         // the program builds and checks the project itself: no imported blocks, code may change
   const fs::path ticket_tests_;  // the behaviour tests of this ticket for the project's test command (ADR 0029)
   const std::int64_t started_;   // the runs of this ticket from now on (its cost line)

@@ -125,6 +125,7 @@ TicketRun::TicketRun(Desk& d, const project::Ticket& t, project::Schema with_car
       limit_(t.scope.set ? project::scope_blocks(t.scope.value) : std::vector<std::string>{}),
       limit_text_(base::join(limit_, ", ")),
       agent_(t.agent.set ? t.agent.value : std::string()),
+      testers_(desk_.cfg.tester_on || agent_ == "tester"),
       // Imported code keeps its own way (its build may take minutes, its blocks are checked by compiling their files).
       whole_(std::none_of(cards_.blocks.begin(), cards_.blocks.end(), [](const project::Block& b) { return b.external(); }) &&
             (agent_.empty() || agent_ == "worker")),

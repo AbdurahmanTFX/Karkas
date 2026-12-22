@@ -93,11 +93,15 @@ Result<std::string> implement(Desk& desk, const std::string& target) {
     }
     return false;
   };
-  // Phase 1: contract tests before the implementation (12.1).
+  // Phase 1: contract tests before the implementation (12.1); none while the tester is switched off (docs/adr/0093).
   std::vector<std::string> need_tests;
   for (const auto& id : leaves) {
     const auto* b = s->find(id);
     if (b->kind == project::BlockKind::Leaf && !has_contract(id)) need_tests.push_back(id);
+  }
+  if (!desk.cfg.tester_on && !need_tests.empty()) {
+    out += fmt::format("no contract tests for {} leaves: the tester is switched off\n", need_tests.size());
+    need_tests.clear();
   }
   desk.say(fmt::format("implement: {} leaves, {} need contract tests", leaves.size(), need_tests.size()));
   parallel(need_tests, [&](const std::string& id) {
@@ -122,7 +126,9 @@ Result<std::string> implement(Desk& desk, const std::string& target) {
   }
   if (base::cancel_requested()) return kk::fail("cancelled", "implement stopped by the user:\n" + out);
   parallel(todo, [&](const std::string& id) {
-    auto r = run_worker(desk, {.block = id, .task = "Implement the api/ contract of this leaf in impl/ so that every contract test passes."});
+    auto r = run_worker(desk, {.block = id,
+                               .task = has_contract(id) ? "Implement the api/ contract of this leaf in impl/ so that every contract test passes."
+                                                        : "Implement the api/ contract of this leaf in impl/: every function and guarantee of its card."});
     return fmt::format("worker {}: {} tier={} attempts={} ${:.4f}\n", id, r.status, r.tier, r.attempts, r.cost);
   });
   desk.reindex();
@@ -138,9 +144,10 @@ Result<std::string> implement(Desk& desk, const std::string& target) {
     auto r = run_worker(desk, {.block = b.id, .task = "Write the composition root: create all leaves and wire them along the links.", .prompt = "composer", .tier = desk.tier_for("composer", "medium", b.id)});
     out += fmt::format("composer {}: {} ${:.4f}\n", b.id, r.status, r.cost);
   }
-  // Phase 4: integration tests of groups (12.3).
+  // Phase 4: integration tests of groups (12.3), unless the tester is switched off (docs/adr/0093).
   std::vector<std::string> groups;
   for (const auto& b : s->blocks) {
+    if (!desk.cfg.tester_on) break;
     if (b.kind != project::BlockKind::Group || !project::Schema::is_under(scope, b.id) || b.id == "shared") continue;
     auto dir = desk.root / "tests" / "integration" / b.id;
     std::error_code ec;
