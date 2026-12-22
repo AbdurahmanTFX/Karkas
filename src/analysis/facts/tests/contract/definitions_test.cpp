@@ -332,6 +332,73 @@ TEST_CASE("definitions: TypeScript, Rust, Java and JavaScript") {
   CHECK(def(js, "Ring.pop").to == 7);
 }
 
+// The calls and uses of `show` in a file, as one string.
+static std::string names_in(const std::string& lang, std::string_view text) {
+  const auto file = "a" + project::language_by_id(lang)->exts.front();
+  const auto f = lang == "typescript" ? tags(lang.c_str(), text, file) : lexical(lang.c_str(), text, file);
+  std::string out;
+  for (const auto& d : f.defs) {
+    if (!base::to_lower(d.name).ends_with("show")) continue;
+    for (const auto& c : d.calls) out += c + "() ";
+    for (const auto& u : d.uses) out += u + " ";
+  }
+  return out;
+}
+
+TEST_CASE("definitions: the values in a string are code, the rest of it is not") {
+  struct Case {
+    const char* lang;
+    const char* text;
+  };
+  const Case cases[] = {
+      {"python", "def show(x):\n    return f\"skip(x) {total(x):>8.2f} {{skip(x)}} {x!r}\" + \"{skip(x)}\"\n"},
+      {"python", "def show(x):\n    return rf'''\n  {x} skip(x)\n  {total(x)}\n'''\n"},
+      {"javascript", "function show(x) {\n  return `<b>${total(x)}</b> skip(x)` + \"${skip(x)}\";\n}\n"},
+      {"typescript", "function show(x: number) {\n  return `<b>${total(x)}</b> skip(x)` + \"${skip(x)}\";\n}\n"},
+      {"kotlin", "fun show(x: Int): String {\n    return \"all ${total(x)} skip(x) \\${skip(x)}\"\n}\n"},
+      {"scala", "def show(x: Int) = {\n  s\"all ${total(x)} skip(x)\" + \"${skip(x)}\"\n}\n"},
+      {"dart", "String show(int x) {\n  return 'all ${total(x)} skip(x)';\n}\n"},
+      {"csharp", "class A {\n  public string Show(int x) {\n    return $\"all {total(x):F2} {{skip(x)}}\" + \"{skip(x)}\";\n  }\n}\n"},
+      {"swift", "func show(x: Int) -> String {\n    return \"all \\(total(x)) skip(x)\"\n}\n"},
+      {"ruby", "def show(x)\n  \"all #{total(x)} skip(x)\" + '#{skip(x)}'\nend\n"},
+      {"elixir", "defmodule A do\n  def show(x) do\n    \"all #{total(x)} skip(x)\"\n  end\nend\n"},
+      {"php", "<?php\nfunction show($x) {\n  return \"all {$x->total()} skip(x)\";\n}\n"},
+      {"julia", "function show(x)\n    return \"all $(total(x)) skip(x)\"\nend\n"},
+      {"bash", "show() {\n  echo \"all $(total \"$1\") skip me\" '$(skip me)'\n}\n"},
+  };
+  for (const auto& c : cases) {
+    const auto names = std::string(c.lang) + ": " + names_in(c.lang, c.text);
+    INFO(names);
+    CHECK(base::contains(names, "total"));
+    CHECK_FALSE(base::contains(names, "skip"));
+  }
+}
+
+TEST_CASE("definitions: a string in the value of a string, with values of its own") {
+  const auto js = names_in("javascript", "function show(rows) {\n  return `<ul>${rows.map((r) => `<li>${cell(r, \"a}b\")} skip(r)</li>`).join(\"\")}</ul>${foot(rows)} skip()`;\n}\n");
+  INFO(js);
+  for (const char* name : {"rows.map()", "cell()", "foot()"}) CHECK(base::contains(js, name));
+  CHECK_FALSE(base::contains(js, "skip"));
+  const auto kt = names_in("kotlin", "fun show(x: Int): String {\n    return \"all ${total(\"skip(x)\", x)} skip(x)\" + tail(x)\n}\n");
+  INFO(kt);
+  CHECK(base::contains(kt, "total()"));
+  CHECK(base::contains(kt, "tail()"));
+  CHECK_FALSE(base::contains(kt, "skip"));
+  // One that never ends takes nothing with it.
+  const auto open = names_in("python", "def show(x):\n    a = f\"{total(x\"\n    return tail(x)\n");
+  INFO(open);
+  CHECK(base::contains(open, "tail()"));
+}
+
+TEST_CASE("definitions: a string over several lines ends neither its function nor its class in Python") {
+  const auto f = lexical("python", "class Box:\n    def put(self, x):\n        self.x = f'''\n{total(x)}\n'''.strip()\n\n    def get(self):\n        return self.x\n", "box.py");
+  const auto& put = def(f, "Box.put");
+  CHECK(put.from == 2);
+  CHECK(put.to == 5);
+  CHECK(std::ranges::find(put.calls, "total") != put.calls.end());
+  CHECK(def(f, "Box.get").to == 8);
+}
+
 TEST_CASE("definitions: a language without bodies Karkas can cut gives the file as a whole") {
   const auto f = lexical("haskell", "module Ring where\n\npop :: Int -> Int\npop n = n - 1\n", "Ring.hs");
   CHECK(f.defs.empty());

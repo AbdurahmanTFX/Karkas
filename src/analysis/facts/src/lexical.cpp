@@ -36,7 +36,7 @@ std::string lua_long_close(std::string_view s, std::size_t i) {
 
 }  // namespace
 
-std::string mask_code(const project::Language& lang, std::string_view text, bool strings) {
+std::string masked(const project::Language& lang, std::string_view text, bool strings, const InsideString& inside) {
   std::string out(text);
   const std::size_t n = text.size();
   auto blank = [&](std::size_t b, std::size_t e) {
@@ -132,6 +132,10 @@ std::string mask_code(const project::Language& lang, std::string_view text, bool
         ++i;
         continue;
       }
+      if (inside) {
+        i = inside(i, out);
+        continue;
+      }
       if (lang.triple_quotes && (c == '"' || c == '\'') && at(text, i, std::string(3, c))) {
         auto e = text.find(std::string(3, c), i + 3);
         e = e == npos ? n : e + 3;
@@ -140,9 +144,7 @@ std::string mask_code(const project::Language& lang, std::string_view text, bool
         continue;
       }
       const bool escapes = !(shell && c == '\'');
-      const bool multiline = shell || c == '`' || lang.id == "ruby" || lang.id == "perl" || lang.id == "php" ||
-                             lang.id == "r" || lang.id == "julia" || lang.id == "elixir" || lang.id == "nim" ||
-                             lang.id == "clojure" || lang.id == "haskell" || lang.id == "ocaml";
+      const bool multiline = runs_on(lang, c);
       std::size_t j = i + 1;
       while (j < n) {
         const char d = text[j];
@@ -180,6 +182,13 @@ std::string mask_code(const project::Language& lang, std::string_view text, bool
     ++i;
   }
   return out;
+}
+
+std::string mask_code(const project::Language& lang, std::string_view text, bool strings) { return masked(lang, text, strings, {}); }
+
+bool runs_on(const project::Language& lang, char quote) {
+  static const std::set<std::string> kLangs = {"bash", "ruby", "perl", "php", "r", "julia", "elixir", "nim", "clojure", "haskell", "ocaml"};
+  return quote == '`' || kLangs.contains(lang.id);
 }
 
 namespace {
@@ -702,6 +711,7 @@ class LexicalScan {
     for (std::size_t i = 0; i < code_.size(); ++i) {
       if (code_[i] == '\n') starts_.push_back(i + 1);
     }
+    if (lang.triple_quotes && rules_.scoping == Scoping::Indent) find_strings();
   }
 
   FileFacts run() {
@@ -741,6 +751,20 @@ class LexicalScan {
     bool top = false;         // outside every class and function
   };
 
+  // The lines that begin in a string over several lines.
+  void find_strings() {
+    std::size_t ln = 0;
+    for (std::size_t i = 0; i < code_.size(); ++i) {
+      if (lang_.quotes.find(code_[i]) == npos) continue;
+      const std::string mark(3, code_[i]);
+      if (!at(code_, i, mark)) continue;
+      const auto end = std::min(code_.find(mark, i + 3), code_.size());
+      while (ln < starts_.size() && starts_[ln] <= i) ++ln;
+      for (; ln < starts_.size() && starts_[ln] <= end; ++ln) in_string_.insert(ln);
+      i = end + 2;
+    }
+  }
+
   std::string_view line_text(const std::string& s, std::size_t ln) const {
     auto b = starts_[ln];
     auto e = ln + 1 < starts_.size() ? starts_[ln + 1] - 1 : s.size();
@@ -750,7 +774,7 @@ class LexicalScan {
   // Leaves the scopes the line is no longer in and finds where the line is.
   void enter(Line& l) {
     if (rules_.scoping == Scoping::Indent) {
-      if (!blank_line(l.code)) {
+      if (!blank_line(l.code) && !in_string_.contains(l.ln)) {  // there the layout says nothing
         const int ind = indent_of(l.code);
         while (!scopes_.empty() && scopes_.back().level >= ind) scopes_.pop_back();
       }
@@ -1086,6 +1110,7 @@ class LexicalScan {
   const std::string code_;
   const std::string plain_;
   std::vector<std::size_t> starts_ = {0};  // where the lines start
+  std::set<std::size_t> in_string_;        // the lines that begin in a string
   FileFacts facts_;
   std::vector<Scope> scopes_;
   int depth_ = 0;  // of braces

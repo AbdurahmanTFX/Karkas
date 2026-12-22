@@ -114,3 +114,67 @@ TEST_CASE("piece: a type without a body does not swallow the function after it w
   CHECK(k.end_of(7, "Ring") == 13);
   CHECK(k.end_of(11, "pop") == 12);
 }
+
+TEST_CASE("piece: a string over several lines belongs to the Python function it stands in, however little it is set in") {
+  const std::string py =
+      "def usage(x):\n"
+      "    return f\"\"\"\n"
+      "Usage: {x}\n"
+      "\"\"\".strip() + \"\"\"\n"
+      "end\"\"\"\n"
+      "\n"
+      "class Box:\n"
+      "    def put(self, x):\n"
+      "        '''Keeps it.\n"
+      "  Twice.'''\n"
+      "\n"
+      "    def get(self):\n"
+      "        return self.x\n";
+  const project::Cuts c(py, "a.py");
+  CHECK(c.end_of(1, "usage") == 5);
+  CHECK(c.end_of(7, "Box") == 13);
+  CHECK(c.end_of(8, "put") == 10);
+  CHECK(c.end_of(12, "get") == 13);
+}
+
+TEST_CASE("piece: a function whose body is an expression, in Kotlin and Scala, and a sub of Perl") {
+  const std::string kt =
+      "fun total(x: Int): Int = x * 2\n"
+      "fun <T> long(x: T, y: Int = 1): String =\n"
+      "    listOf(x)\n"
+      "        .map { total(it) }\n"
+      "\n"
+      "        .joinToString(\n"
+      ")\n"
+      "fun String.loud(): String {\n"
+      "    return uppercase()\n"
+      "}\n"
+      "fun String.quiet() = lowercase()\n";
+  const project::Cuts k(kt, "a.kt");
+  CHECK(k.end_of(1, "total") == 1);
+  CHECK(k.end_of(2, "long") == 7);
+  CHECK(k.end_of(4, "total") == 0);  // a call
+  CHECK(k.end_of(8, "loud") == 10);
+  CHECK(k.end_of(11, "quiet") == 11);
+  const std::string scala =
+      "object A {\n"
+      "  def show(x: Int)(y: Int => Int): String = {\n"
+      "    total(x).toString\n"
+      "  }\n"
+      "  def total[T](x: T): Int =\n"
+      "    x match {\n"
+      "      case _ => 1\n"
+      "    }\n"
+      "  def one = 1\n"
+      "  def two: Int => Int = x => 2\n"
+      "}\n";
+  const project::Cuts s(scala, "a.scala");
+  CHECK(s.end_of(1, "A") == 11);
+  CHECK(s.end_of(2, "show") == 4);
+  CHECK(s.end_of(5, "total") == 8);
+  CHECK(s.end_of(9, "one") == 9);
+  CHECK(s.end_of(10, "two") == 10);
+  const project::Cuts p("sub total {\n  my ($x) = @_;\n  return $x * 2;\n}\nprint total(1);\n", "a.pl");
+  CHECK(p.end_of(1, "total") == 4);
+  CHECK(p.end_of(5, "total") == 0);
+}

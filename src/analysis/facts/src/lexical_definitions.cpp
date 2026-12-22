@@ -29,6 +29,7 @@ bool by_indent(const std::string& lang) {
 struct Lines {
   std::string code;   // no comments, no insides of strings
   std::string plain;  // no comments
+  std::string names;  // the code, and the values in its strings
   std::vector<std::size_t> starts{0};
 
   [[nodiscard]] int count() const { return static_cast<int>(starts.size()); }
@@ -115,7 +116,7 @@ void names_of(const Lines& l, const std::vector<int>& lines, std::string_view ow
   bool header = function;  // the brackets after the name of a function hold its parameters
   int depth = 0;
   for (const int n : lines) {
-    const auto s = l.text(l.code, n);
+    const auto s = l.text(l.names, n);
     bool binding = false;  // after for, let, var: names of its own
     for (std::size_t i = 0; i < s.size(); ++i) {
       const char c = s[i];
@@ -182,7 +183,7 @@ bool is_import(std::string_view line) {
 }  // namespace
 
 void lexical_definitions(const project::Language& lang, std::string_view text, std::string_view file, FileFacts& out) {
-  Lines l{mask_code(lang, text, true), mask_code(lang, text, false), {0}};
+  Lines l{mask_code(lang, text, true), mask_code(lang, text, false), code_with_values(lang, text), {0}};
   for (std::size_t i = 0; i + 1 < l.code.size(); ++i) {
     if (l.code[i] == '\n') l.starts.push_back(i + 1);
   }

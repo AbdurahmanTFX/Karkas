@@ -18,6 +18,7 @@ struct Source {
   std::string mask;                // the text with the content of strings and comments blanked
   std::string lang;
   std::vector<std::size_t> lines;  // offsets of the line starts
+  std::vector<std::pair<int, int>> strings;  // the first and the last line of each """string""" of Python
 
   [[nodiscard]] int line_of(std::size_t at) const {
     return static_cast<int>(std::upper_bound(lines.begin(), lines.end(), at) - lines.begin());
@@ -77,6 +78,7 @@ Source read_source(std::string_view text, const std::filesystem::path& file) {
       const auto end = text.find(rest.substr(0, 3), i + 3);
       const auto to = end == std::string_view::npos ? text.size() : end + 3;
       blank(i, to);
+      s.strings.emplace_back(s.line_of(i), s.line_of(to - 1));
       i = to;
     } else if (c == '"' || c == '`' || c == '\'') {
       // ' is a digit separator (1'000) or the mark of a lifetime ('a) where it is no string.
@@ -189,6 +191,48 @@ bool same_header(const std::string& m, std::size_t from, std::size_t brace) {
   return true;
 }
 
+std::size_t indent_of(std::string_view line) {
+  std::size_t n = 0;
+  for (const char c : line) {
+    if (c != ' ' && c != '\t') break;
+    n += c == '\t' ? 8 : 1;
+  }
+  return n;
+}
+
+// `fun f(x: Int): Int = x * 2` of Kotlin, `def one = 1` of Scala, from behind the name at `at`: the body is what follows the
+// sign, what its brackets hold and the lines below that are set deeper than the header. npos: the header has no such sign.
+std::size_t after_expression(const Source& s, std::size_t at, std::size_t i) {
+  const auto& m = s.mask;
+  while (i < m.size() && (m[i] != '=' || (i + 1 < m.size() && m[i + 1] == '>'))) {
+    if (m[i] == '{' || m[i] == ';') return std::string::npos;
+    if (m[i] == '\n') {
+      i = skip_blank(m, i);
+      if (i >= m.size() || (m[i] != '=' && m[i] != ':')) return std::string::npos;
+    } else if (m[i] == '(' || m[i] == '[') {
+      i = after_bracket(m, i);
+    } else {
+      i += m[i] == '=' ? 2 : 1;
+    }
+  }
+  if (i >= m.size()) return std::string::npos;
+  i = skip_blank(m, i + 1);
+  if (i < m.size() && m[i] == '{') return after_bracket(m, i);
+  const auto base = indent_of(s.line(m, s.line_of(at)));
+  while (i < m.size()) {
+    if (m[i] == '(' || m[i] == '[' || m[i] == '{') {
+      i = after_bracket(m, i);
+    } else if (m[i] == '\n') {
+      const auto next = skip_blank(m, i);
+      if (next >= m.size() || indent_of(s.line(m, s.line_of(next))) <= base) return i;
+      i = next;
+    } else {
+      ++i;
+    }
+  }
+  return i;
+}
+
 // The words before a name in its line.
 std::vector<std::string> words_before(const Source& s, std::size_t at) {
   const auto from = s.lines[static_cast<std::size_t>(s.line_of(at) - 1)];
@@ -213,7 +257,12 @@ std::size_t brace_end(const Source& s, std::size_t at, std::size_t end) {
   const auto& m = s.mask;
   const auto before = words_before(s, at);
   if (std::any_of(before.begin(), before.end(), [&](const std::string& x) { return kStatements.contains(x); })) return std::string::npos;
-  if (at > 0 && (m[at - 1] == '.' || (at > 1 && m[at - 1] == '>' && m[at - 2] == '-'))) return std::string::npos;
+  const auto told = [&](std::string_view word) { return std::ranges::find(before, word) != before.end(); };
+  const bool kotlin = s.lang == "kotlin" && told("fun");  // fun String.loud(): ...
+  if (kotlin || (s.lang == "scala" && told("def"))) {
+    if (const auto e = after_expression(s, at, end); e != std::string::npos) return e;
+  }
+  if (!kotlin && at > 0 && (m[at - 1] == '.' || (at > 1 && m[at - 1] == '>' && m[at - 2] == '-'))) return std::string::npos;
   const bool cpp = s.lang == "cpp";
   auto i = skip_blank(m, end);
   if (i >= m.size()) return std::string::npos;
@@ -224,6 +273,7 @@ std::size_t brace_end(const Source& s, std::size_t at, std::size_t end) {
     if (one_of(s.lang, {"go", "kotlin", "scala", "swift"}) && !same_header(m, i, stop)) return std::string::npos;
     return after_bracket(m, stop);
   }
+  if (m[i] == '{' && s.lang == "perl" && told("sub")) return after_bracket(m, i);
   if (m[i] == '(') {
     i = after_bracket(m, i);
     return i == std::string::npos ? i : after_body(m, i, cpp);
@@ -264,15 +314,6 @@ std::size_t brace_end(const Source& s, std::size_t at, std::size_t end) {
   return std::string::npos;
 }
 
-std::size_t indent_of(std::string_view line) {
-  std::size_t n = 0;
-  for (const char c : line) {
-    if (c != ' ' && c != '\t') break;
-    n += c == '\t' ? 8 : 1;
-  }
-  return n;
-}
-
 // The last line of the definition that starts at `n`, in a language without braces; 0 when the line defines nothing.
 int block_end(const Source& s, int n, const std::vector<std::string>& before) {
   static const std::set<std::string> kWords = {"def", "class", "function", "module", "defp", "defmodule", "macro", "struct"};
@@ -292,11 +333,18 @@ int block_end(const Source& s, int n, const std::vector<std::string>& before) {
   if (open != std::string::npos && s.mask[open] == '(') {
     if (const auto close = after_bracket(s.mask, open); close != std::string::npos) last = s.line_of(close - 1);
   }
+  // A string goes on to its last line, however little that is set in; the line it begins in counts as code.
+  auto over = [&](int k) {
+    for (const auto& [from, to] : s.strings) k = from <= k && to > k ? to : k;
+    return k;
+  };
+  last = over(last);
   for (int k = last + 1; k <= s.count(); ++k) {
-    const auto l = s.line(s.mask, k);
+    const bool string = std::ranges::find(s.strings, k, &std::pair<int, int>::first) != s.strings.end();
+    const auto l = s.line(string ? s.text : std::string_view(s.mask), k);
     if (base::trim(l).empty()) continue;
     if (indent_of(l) <= base) break;
-    last = k;
+    last = k = over(k);
   }
   return last;
 }

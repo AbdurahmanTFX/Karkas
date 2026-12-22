@@ -3,7 +3,9 @@
 // extractors (tree-sitter for C++, tag queries, the lexical one) end with a call of one of these.
 #include <tree_sitter/api.h>
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -16,6 +18,15 @@ namespace kk::analysis {
 
 // "env:NAME" and "file:path/name.ext" in a piece of code: what blocks share without a call. Sorted.
 std::vector<std::string> shared_flows(std::string_view code);
+
+// mask_code with its strings in other hands: `inside` is given a quote that opens one, leaves in the text what it wants and
+// says where to go on.
+using InsideString = std::function<std::size_t(std::size_t quote, std::string& text)>;
+std::string masked(const project::Language& lang, std::string_view text, bool strings, const InsideString& inside);
+bool runs_on(const project::Language& lang, char quote);  // over the end of the line
+
+// The text without comments and strings, but with the values in the strings: they are code (`${f(x)}`, f"{f(x)}").
+std::string code_with_values(const project::Language& lang, std::string_view text);
 
 using ByteSpan = std::pair<std::uint32_t, std::uint32_t>;
 
