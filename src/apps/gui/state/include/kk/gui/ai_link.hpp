@@ -63,6 +63,7 @@ class AiLink {
   [[nodiscard]] std::string tier_label(const std::string& tier) const;
   [[nodiscard]] std::string effective_model(const Model& m, const std::string& block) const;
   void set_auto(bool on);  // [agents] auto_approve in karkas.toml
+  void set_agent_on(const char* role, bool on);  // [agents] tester / designer in karkas.toml (docs/adr/0093)
   // [agents] mode (ADR 0024): "api" or "mcp"; mode mcp writes the Claude Code subagents if missing.
   void set_mode(const std::string& mode);
   void fit_mcp_models();  // [mcp.*] maps fitted to the API ones (Claude tiers of the same strength)

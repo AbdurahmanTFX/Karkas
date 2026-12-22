@@ -320,6 +320,13 @@ void AiLink::set_auto(bool on) {
   (void)r;
 }
 
+void AiLink::set_agent_on(const char* role, bool on) {
+  auto r = project::write_config_value(s_.root, "agents", role, std::optional<std::string>(on ? "true" : "false"));
+  reload();
+  s_.worker.reload_config();
+  (void)r;
+}
+
 void AiLink::set_mode(const std::string& mode) {
   auto r = project::write_config_value(s_.root, "agents", "mode", std::optional<std::string>(mode));
   reload();

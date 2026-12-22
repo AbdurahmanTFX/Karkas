@@ -521,6 +521,14 @@ void ChatPanel::options_menu(bool inside_editor) {
       }
       ImGui::EndMenu();
     }
+    // The agents that check the work, each switched off for tasks that do not need it (docs/adr/0093).
+    if (ImGui::BeginMenu(with_icon(Icon::CheckCircle, tr("Agents")).c_str())) {
+      if (ImGui::MenuItem(tr("Tester"), nullptr, ai_.cfg().tester_on)) ai_.set_agent_on("tester", !ai_.cfg().tester_on);
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tr("Writes tests of new code; existing tests run anyway"));
+      if (ImGui::MenuItem(tr("Designer"), nullptr, ai_.cfg().designer_on)) ai_.set_agent_on("designer", !ai_.cfg().designer_on);
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tr("Looks at screenshots of the result and sends back what is wrong"));
+      ImGui::EndMenu();
+    }
     ImGui::Separator();
   }
   if (ImGui::MenuItem(with_icon(Icon::Bolt, tr("Approve changes by itself")).c_str(), nullptr, ai_.cfg().auto_approve)) ai_.set_auto(!ai_.cfg().auto_approve);
@@ -681,6 +689,20 @@ void ChatPanel::input_box(const Model* m, ImVec2 a, float w, float h, bool insid
       if (ui::chip("agent_on", t, theme::kAccentSoft, tr("The orchestrator picks the block"), ImGui::GetTextLineHeight() + 8)) {
         field_.set(named.text);
         s_.ask.chat_box = true;
+      }
+    }
+  }
+  // An agent switched off shows as a chip too; a click switches it on again (docs/adr/0093). Both off are one chip, shorter
+  // where the box is narrow.
+  if (!s_.notes && !idea && (!ai_.cfg().tester_on || !ai_.cfg().designer_on)) {
+    const bool both = !ai_.cfg().tester_on && !ai_.cfg().designer_on;
+    std::string t = with_icon(Icon::Minus, both ? tr("Without the tester and the designer") : ai_.cfg().tester_on ? tr("Without the designer") : tr("Without the tester"));
+    if (both && left() <= ui::chip_width(t)) t = with_icon(Icon::Minus, tr("Without 2 agents"));
+    if (left() > ui::chip_width(t)) {
+      ImGui::SameLine(0, 6);
+      if (ui::chip("agents_off", t, theme::kTextMuted, tr("Switched off; click to switch it on"), ImGui::GetTextLineHeight() + 8)) {
+        if (!ai_.cfg().tester_on) ai_.set_agent_on("tester", true);
+        if (!ai_.cfg().designer_on) ai_.set_agent_on("designer", true);
       }
     }
   }
