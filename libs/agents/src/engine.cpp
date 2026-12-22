@@ -3207,11 +3207,15 @@ kk::Result<std::string> Engine::implement(const std::string& target) {
     }
     return false;
   };
-  // Phase 1: contract tests before the implementation (12.1).
+  // Phase 1: contract tests before the implementation (12.1); none while the tester is switched off (docs/adr/0093).
   std::vector<std::string> need_tests;
   for (const auto& id : leaves) {
     const auto* b = s->find(id);
     if (b->kind == core::BlockKind::Leaf && !has_contract(id)) need_tests.push_back(id);
+  }
+  if (!cfg_.tester_on && !need_tests.empty()) {
+    out += fmt::format("no contract tests for {} leaves: the tester is switched off\n", need_tests.size());
+    need_tests.clear();
   }
   m.say(fmt::format("implement: {} leaves, {} need contract tests", leaves.size(), need_tests.size()));
   parallel(need_tests, [&](const std::string& id) {
@@ -3236,7 +3240,10 @@ kk::Result<std::string> Engine::implement(const std::string& target) {
   }
   if (core::cancel_requested()) return kk::fail("cancelled", "implement stopped by the user:\n" + out);
   parallel(todo, [&](const std::string& id) {
-    auto r = m.run_worker(id, "", "Implement the api/ contract of this leaf in impl/ so that every contract test passes.", "");
+    auto r = m.run_worker(id, "",
+                          has_contract(id) ? "Implement the api/ contract of this leaf in impl/ so that every contract test passes."
+                                           : "Implement the api/ contract of this leaf in impl/: every function and guarantee of its card.",
+                          "");
     return fmt::format("worker {}: {} tier={} attempts={} ${:.4f}\n", id, r.status, r.tier, r.attempts, r.cost);
   });
   m.reindex();
@@ -3253,9 +3260,10 @@ kk::Result<std::string> Engine::implement(const std::string& target) {
                           "composer", m.tier_for("composer", "medium", b.id));
     out += fmt::format("composer {}: {} ${:.4f}\n", b.id, r.status, r.cost);
   }
-  // Phase 4: integration tests of groups (12.3).
+  // Phase 4: integration tests of groups (12.3), unless the tester is switched off (docs/adr/0093).
   std::vector<std::string> groups;
   for (const auto& b : s->blocks) {
+    if (!cfg_.tester_on) break;
     if (b.kind != core::BlockKind::Group || !core::Schema::is_under(scope, b.id) || b.id == "shared") continue;
     auto dir = root_ / "tests" / "integration" / b.id;
     std::error_code ec;
@@ -3589,6 +3597,8 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
   };
   // The agent the human named (docs/adr/0072): the orchestrator picks the block, the agent takes the request there.
   const std::string agent = t->agent.set ? t->agent.value : std::string();
+  // A tester switched off writes no new test; one the human named still runs (docs/adr/0093).
+  const bool testers = cfg_.tester_on || agent == "tester";
   auto unfit = [&m, &agent, this](const std::string& block) -> std::string {
     auto s = m.schema();
     const auto* b = s ? s->find(block) : nullptr;
@@ -4990,7 +5000,10 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
         }
       } else if (!bug && green && b->kind == core::BlockKind::Leaf && !inv_tested.contains(current)) {
         auto invs = ticket_invariants(m.changes, id, current);
-        if (!invs.empty()) {
+        if (!invs.empty() && !testers) {
+          inv_tested.insert(current);
+          inv_line = fmt::format("{}: {} new invariant(s), not covered by tests: the tester is switched off", current, invs.size());
+        } else if (!invs.empty()) {
           inv_tested.insert(current);
           std::string tt = "The card of this leaf gained these invariants in this ticket (approved changes):\n- " +
                            core::join(invs, "\n- ") +
@@ -5029,6 +5042,11 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       // The behaviour of the finished feature of an imported project (ADR 0029): after its last block and the
       // full build, a test in the project's own framework. Compiling is not enough (Endless Sky, method B: a
       // counter that compiled, saved and showed, and never counted). A failing test goes to the orchestrator.
+      if (!bug && green && b->external() && plan.empty() && !behavior_tested && !testers && !cfg_.test_dir.empty() &&
+          !cfg_.test_command.empty()) {
+        behavior_tested = true;
+        inv_line = "no behaviour test of the feature: the tester is switched off";
+      }
       if (!bug && green && b->external() && plan.empty() && !behavior_tested && !cfg_.test_dir.empty() &&
           !cfg_.test_command.empty()) {
         behavior_tested = true;
@@ -5201,7 +5219,7 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
                              "drop an invariant. Run test() and report done when the tests of the block pass, failed otherwise.";
       // New invariants of the leaf in this feature go to the same tester run, not to a second one.
       std::vector<std::string> invs;
-      if (!bug && b->kind == core::BlockKind::Leaf && !b->external() && !inv_tested.contains(current)) {
+      if (!bug && testers && b->kind == core::BlockKind::Leaf && !b->external() && !inv_tested.contains(current)) {
         invs = ticket_invariants(m.changes, id, current);
         if (!invs.empty()) {
           inv_tested.insert(current);

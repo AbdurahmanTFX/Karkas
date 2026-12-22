@@ -1043,6 +1043,34 @@ TEST_CASE("engine: a feature that gives a leaf new invariants has the tester add
   CHECK(core::contains(t, "status  closed"));
 }
 
+TEST_CASE("engine: with the tester switched off the new invariants get no tester, a named tester still runs (ADR 0093)") {
+  auto cfg = test::test_config();
+  cfg.auto_approve = true;
+  cfg.tester_on = false;
+  Rig rig(true, cfg);
+  rig.model.tool("propose_change", {{"reason", "the ring can be reset"},
+                                    {"diff", "~ @block stream.ring\n+ fn reset() -> void\n+ inv reset() leaves the ring empty"}});
+  rig.model.tool("dispatch", dispatch("stream.ring", "S", "implement reset"));
+  rig.model.tool("report", {{"status", "done"}, {"fix", "reset() implemented"}});
+  rig.model.tool("close", {{"verdict", "done"}});
+  auto r = rig.engine->task("the ring can be reset");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(rig.model.calls.size() == 4);  // orchestrator twice, the worker, the orchestrator's close: no tester
+  auto t = rig.ticket_text("T-0001");
+  CHECK_FALSE(core::contains(t, "tester       at=stream.ring"));
+  CHECK_MESSAGE(core::contains(t, "stream.ring: 1 new invariant(s), not covered by tests: the tester is switched off"), t);
+  CHECK(core::contains(t, "status  closed"));
+
+  Rig named(true, cfg);
+  named.model.tool("dispatch", dispatch("stream.ring", "S", "cover the overrun"));
+  named.model.tool("report", {{"status", "done"}, {"fix", "contract test of the overrun"}, {"files", "tests/contract/ring_overrun.cpp"}});
+  named.model.tool("close", {{"verdict", "done"}});
+  auto n = named.engine->task("cover the overrun", "", "tester");
+  REQUIRE_MESSAGE(n, (n ? "" : n.error().str()));
+  CHECK_MESSAGE(core::contains(test::ScriptedModel::request_text(named.model.calls.at(1).req), "You are the TESTER"),
+                test::ScriptedModel::request_text(named.model.calls.at(1).req));
+}
+
 TEST_CASE("engine: Auto (auto_approve) approves a proposed change and the orchestrator goes on in the same run") {
   auto cfg = test::test_config();
   cfg.auto_approve = true;
