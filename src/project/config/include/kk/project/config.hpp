@@ -73,7 +73,8 @@ struct ModelMaps {
                                               {"orchestrator", "strong"},
                                               {"navigator", "medium"},
                                               {"worker", "auto"},
-                                              {"tester", "cheap"}};
+                                              {"tester", "cheap"},
+                                              {"designer", "medium"}};
   std::map<int, std::string> levels;               // [levels]
   std::map<std::string, std::string> block_tiers;  // [blocks]
   std::vector<std::string> escalate;               // [routing] escalate
@@ -119,7 +120,8 @@ struct Config {
                                               {"orchestrator", "strong"},
                                               {"navigator", "medium"},
                                               {"worker", "auto"},
-                                              {"tester", "cheap"}};
+                                              {"tester", "cheap"},
+                                              {"designer", "medium"}};
   // [levels]: tier per level of the block tree (0 = the project: orchestrator, architect of
   // the top level; 1 = top-level blocks; 2 = their children; ...).
   std::map<int, std::string> levels;
@@ -151,6 +153,16 @@ struct Config {
   // its run is no part done: the orchestrator hears it (Endless Sky: a Haiku worker of flight.combat.ship_event
   // reported done in one step, the plan went on without it; bugs.txt 14). On by default.
   bool done_needs_change = true;
+  // [agents] tester and designer (docs/adr/0093): the chat switches them off. A tester that is off writes no new test (the
+  // invariants a ticket adds, the behaviour test of an imported feature, the contract and integration tests of implement); the
+  // project's existing tests still decide whether a ticket closes. A designer that is off takes no screenshot.
+  bool tester_on = true;
+  bool designer_on = true;
+  // [design] screenshot_command: how a screenshot of the program is taken, from the project root ({out} {width} {height}
+  // {wait_ms}); "" = a page project is shot by a headless browser, another project has nothing to look at. [design] browser:
+  // that browser's program ("" = Chromium, Chrome, Edge, Brave or Firefox found on this computer).
+  std::string design_command;
+  std::string design_browser;
   // [agents] mode (ADR 0024, ADR 0055): where the answers of the agents' model come from. "api": Karkas
   // calls the models of [models.*] itself. "mcp": an MCP client (Antigravity, Cursor, VS Code, Codex,
   // Gemini CLI, Claude Code...) answers every turn through kk_agent_next / kk_agent_act. The engine,
@@ -191,6 +203,7 @@ struct Config {
   int max_steps_architect = 30;
   int max_steps_repair = 60;  // the agent that makes a broken project build: many blocks in one run (ADR 0085)
   int max_steps_tester = 25;
+  int max_steps_designer = 12;  // the designer: a few screenshots, a few files, its report (docs/adr/0093)
   // The main chat (docs/adr/0088). 0 switches each off.
   long long chat_tokens = 100000;   // from this size on the hook of Claude Code says that a new chat is cheaper
   long long read_bytes = 24000;     // a whole code file over this is not read into the chat: in pieces (kk_code)

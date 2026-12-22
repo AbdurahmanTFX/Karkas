@@ -361,3 +361,25 @@ launch_template = "my-cli --mcp {mcp_config} --model {model} {prompt}"
   CHECK_FALSE(project::apply_config_text(bad, "[agents]\nclient = \"unknown\"\n", "karkas.toml"));
   CHECK_FALSE(project::apply_config_text(bad, "[agents]\nlaunch = \"bogus\"\n", "karkas.toml"));
 }
+
+TEST_CASE("config: the tester and the designer are switched off by [agents], the designer looks by [design] (ADR 0093)") {
+  project::Config cfg;
+  CHECK(cfg.tester_on);
+  CHECK(cfg.designer_on);
+  CHECK(cfg.roles.at("designer") == "medium");
+  CHECK(cfg.mcp_maps.roles.at("designer") == "medium");
+  CHECK(cfg.max_steps_designer == 12);
+  REQUIRE(project::apply_config_text(cfg, "[agents]\ntester = false\ndesigner = \"false\"\n", "k.toml"));
+  CHECK_FALSE(cfg.tester_on);
+  CHECK_FALSE(cfg.designer_on);
+  REQUIRE(project::apply_config_text(cfg, "[agents]\ntester = \"true\"\ndesigner = true\n"
+                                 "[design]\nscreenshot_command = \"build/app --shot {out}\"\nbrowser = \"/opt/chrome/chrome\"\n"
+                                 "[limits]\nmax_steps_designer = 6\n[roles]\ndesigner = \"strong\"\n",
+                                 "k.toml"));
+  CHECK(cfg.tester_on);
+  CHECK(cfg.designer_on);
+  CHECK(cfg.design_command == "build/app --shot {out}");
+  CHECK(cfg.design_browser == "/opt/chrome/chrome");
+  CHECK(cfg.max_steps_designer == 6);
+  CHECK(cfg.roles.at("designer") == "strong");
+}

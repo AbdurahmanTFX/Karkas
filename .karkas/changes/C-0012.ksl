@@ -1,0 +1,27 @@
+@change C-0012
+from    mcp
+reason  ADR 0093 in the tree of blocks: screenshots of the program are a leaf of build; the MCP server sends pictures of .karkas/design/ only
+status  approved
+--- diff
++ @block build.screenshot
++ purpose screenshots of the program for the designer
++ kind    leaf
++ thread  any
++ est     M
++ fn      clamp_shot(s) -> ShotSize
++ fn      ok() -> bool
++ fn      shot_target(schema, cfg) -> ShotTarget
++ fn      find_browser(cfg) -> fs::path
++ fn      browser_argv(browser, page, out, profile, size) -> vector<string>
++ fn      shot_command(tmpl, out, size) -> string
++ fn      image_type(bytes) -> string
++ fn      take_screenshot(target, size, out) -> Result<fs::path>
++ call    build.testing:run_target
++ use     base.os
++ use     base.text
++ use     project.config
++ use     project.schema
++ inv     a screenshot is a PNG or JPEG of at most 5 MB, taken within 60 s
+~ @block apps.mcp
++ inv     a turn carries pictures only from .karkas/design/ of its project
++ use     base.os

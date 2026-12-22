@@ -105,7 +105,14 @@ std::string block_text(const json& b, const std::map<std::string, std::string>& 
     auto it = tool_names.find(base::json_str(b, "tool_use_id"));
     std::string name = it == tool_names.end() ? "tool" : it->second;
     bool err = b.value("is_error", false);
-    return fmt::format("--- result of {}{} ---\n{}", name, err ? " (error)" : "", base::json_str(b, "content"));
+    std::string out = fmt::format("--- result of {}{} ---\n{}", name, err ? " (error)" : "", base::json_str(b, "content"));
+    // Its pictures by their files: the MCP server sends them to the client as images (docs/adr/0093).
+    if (b.contains("images") && b["images"].is_array()) {
+      for (const auto& im : b["images"]) {
+        if (auto p = base::json_str(im, "path"); !p.empty()) out += (out.ends_with('\n') ? "" : "\n") + std::string(base::kImageLine) + p + "\n";
+      }
+    }
+    return out;
   }
   return {};
 }

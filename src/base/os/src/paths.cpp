@@ -1,6 +1,7 @@
 #include "kk/base/paths.hpp"
 
 #include "kk/base/error.hpp"
+#include "kk/base/text.hpp"
 
 #include <fmt/format.h>
 
@@ -54,6 +55,20 @@ bool is_within(const fs::path& root, const fs::path& p) {
     if (qit == q.end() || *rit != *qit) return false;
   }
   return true;
+}
+
+std::vector<fs::path> design_images(std::string_view text, const fs::path& project) {
+  std::vector<fs::path> out;
+  const auto dir = project / ".karkas" / "design";
+  for (const auto& line : split(text, '\n')) {
+    if (!line.starts_with(kImageLine)) continue;
+    const fs::path p(std::string(trim(std::string_view(line).substr(kImageLine.size()))));
+    const auto ext = to_lower(p.extension().string());
+    std::error_code ec;
+    if ((ext != ".png" && ext != ".jpg" && ext != ".jpeg") || !p.is_absolute() || !fs::is_regular_file(p, ec) || !is_within(dir, p)) continue;
+    if (std::find(out.begin(), out.end(), p) == out.end()) out.push_back(p);
+  }
+  return out;
 }
 
 std::string rel_str(const fs::path& root, const fs::path& p) {

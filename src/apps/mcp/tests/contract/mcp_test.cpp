@@ -422,3 +422,22 @@ TEST_CASE("mcp: kk_code gives one function, kk_drift of the whole project is sho
   const auto all = call("kk_drift", json::object()).first;
   CHECK_MESSAGE(std::count(all.begin(), all.end(), '\n') < 20, all);
 }
+
+#include "kk/base/paths.hpp"
+TEST_CASE("mcp: a turn that names a picture of the designer carries it as an image (ADR 0093)") {
+  McpFixture f;
+  const auto shot = f.p.path() / ".karkas" / "design" / "T-0001" / "1-1-390x844.png";
+  REQUIRE(base::write_file(shot, std::string("\x89PNG\r\n\x1a\n", 8)));
+  mcp::ServerOptions o;
+  o.agent_act = [&](const std::string&, const std::string&, const std::string&, int) -> kk::Result<std::string> {
+    return "--- result of screenshot ---\nscreenshot 1\n[image] " + shot.string() + "\n[image] /etc/passwd\n";
+  };
+  mcp::Server server(*f.idx, o);
+  auto r = json::parse(*server.handle(R"({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"kk_agent_act","arguments":{"turn":"D-001","calls":[]}}})"));
+  const auto& c = r["result"]["content"];
+  REQUIRE(c.size() == 2);
+  CHECK(c[0]["type"] == "text");
+  CHECK(c[1]["type"] == "image");
+  CHECK(c[1]["mimeType"] == "image/png");
+  CHECK(c[1]["data"] == "iVBORw0KGgo=");
+}

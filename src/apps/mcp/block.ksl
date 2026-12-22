@@ -15,4 +15,6 @@ use     base.text
 use     project.model
 use     project.records
 use     project.schema
+use     base.os
 inv     stdout carries only protocol messages
+inv     a turn carries pictures only from .karkas/design/ of its project

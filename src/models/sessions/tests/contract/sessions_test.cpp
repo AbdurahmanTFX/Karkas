@@ -711,3 +711,29 @@ TEST_CASE("mcp mode: a client found outside PATH has its own folder first on PAT
   }
   CHECK(paths == 1);
 }
+
+TEST_CASE("mcp mode: a picture of a tool result is a line that names its file (ADR 0093)") {
+  test::TempDir d;
+  models::McpQueue q(d.path() / ".karkas" / "mcp");
+  models::McpTurn t;
+  t.id = "D-002";
+  t.run = "D.jsonl";
+  t.ticket = "T-0001";
+  t.role = "designer";
+  t.block = "root";
+  t.tier = "medium";
+  t.seq = 2;
+  t.ts = base::unix_now();
+  const std::string shot = (d.path() / ".karkas/design/T-0001/1-1-390x844.png").string();
+  const json req = {{"id", "D-002"}, {"system", "the rules"}, {"tools", json::array()},
+                    {"messages",
+                     {{{"role", "user"}, {"content", {{{"type", "text"}, {"text", "look"}}}}},
+                      {{"role", "assistant"}, {"content", {{{"type", "tool_use"}, {"id", "u1"}, {"name", "screenshot"}, {"input", json::object()}}}}},
+                      {{"role", "user"},
+                       {"content",
+                        {{{"type", "tool_result"}, {"tool_use_id", "u1"}, {"content", "screenshot 1 (390x844)"},
+                          {"images", {{{"media_type", "image/png"}, {"path", shot}}}}}}}}}}};
+  REQUIRE(q.put(t, req.dump()));
+  auto text = models::McpTurns(d.path()).next("D.jsonl", 1, false);
+  CHECK_MESSAGE(base::contains(text, "screenshot 1 (390x844)\n[image] " + shot), text);
+}

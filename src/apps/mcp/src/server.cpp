@@ -4,6 +4,7 @@
 #include <spdlog/spdlog.h>
 
 #include <chrono>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -14,6 +15,7 @@
 #include "kk/analysis/views.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/json_text.hpp"
+#include "kk/base/paths.hpp"
 #include "kk/base/templates.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/model.hpp"
@@ -176,7 +178,7 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                    {{"block", str_prop("block id; empty = the project")},
                     {"role", {{"type", "string"},
                               {"enum", {"worker", "tester", "integration_tester", "architect", "orchestrator", "navigator",
-                                        "composer", "ask"}},
+                                        "composer", "ask", "designer"}},
                               {"description", "default: worker for a leaf, architect for a group or the project"}}}}}}});
   }
   if (o.brief) {
@@ -345,6 +347,19 @@ json text_result(const std::string& text, bool is_error) {
   return json{{"content", json::array({json{{"type", "text"}, {"text", text}}})}, {"isError", is_error}};
 }
 
+// The answer of kk_agent_next / kk_agent_act: its text, and the pictures it names from .karkas/design/ of the project as
+// images (the designer's screenshots, docs/adr/0093).
+json turn_result(const std::string& text, bool is_error, const std::filesystem::path& project) {
+  json r = text_result(text, is_error);
+  for (const auto& p : base::design_images(text, project)) {
+    auto bytes = base::read_file(p);
+    if (!bytes) continue;
+    const auto ext = base::to_lower(p.extension().string());
+    r["content"].push_back({{"type", "image"}, {"data", base::base64(*bytes)}, {"mimeType", ext == ".png" ? "image/png" : "image/jpeg"}});
+  }
+  return r;
+}
+
 // Strict JSON check: only direct tools/call requests for kk_agent_next / kk_agent_act run
 // asynchronously; arbitrary messages mentioning those names in string arguments stay serialized.
 bool is_async_agent_call(std::string_view line) {
@@ -409,7 +424,7 @@ std::optional<std::string> text_tool(const Call& c, analysis::Index& idx) {
 }
 
 // The program's agents (ADR 0024) need no index; their turns may be answered on other threads, so they never touch it.
-std::optional<std::string> agents_tool(const Call& c, const ServerOptions& o) {
+std::optional<std::string> agents_tool(const Call& c, const ServerOptions& o, const std::filesystem::path& project) {
   if (c.name == "kk_task" || c.name == "kk_debug") {
     return c.of(o.start_ticket(c.name == "kk_task" ? "feature" : "bug", c.arg("text"), c.strings("facts"), c.arg("block"), c.arg("agent")));
   }
@@ -425,12 +440,13 @@ std::optional<std::string> agents_tool(const Call& c, const ServerOptions& o) {
   }
   if (c.name == "kk_agent_next") {
     int wait = std::clamp(c.args.value("wait_s", 20), 0, 300);
-    return c.text(o.agent_next(c.arg("run"), wait, c.args.value("list", false), c.arg("after"), c.strings("seen")));
+    return response(c.id, turn_result(o.agent_next(c.arg("run"), wait, c.args.value("list", false), c.arg("after"), c.strings("seen")), false, project));
   }
   if (c.name == "kk_agent_act") {
     int wait = std::clamp(c.args.value("wait_s", 60), 0, 300);
     std::string calls = c.args.contains("calls") ? c.args["calls"].dump() : "[]";
-    return c.of(o.agent_act(c.arg("turn"), c.arg("text"), calls, wait));
+    const auto r = o.agent_act(c.arg("turn"), c.arg("text"), calls, wait);
+    return r ? response(c.id, turn_result(*r, false, project)) : c.of(r);
   }
   return std::nullopt;
 }
@@ -633,7 +649,7 @@ std::optional<std::string> Server::handle(std::string_view line) {
           return error(id, kInvalidParams, "unknown tool: " + name);
         }
         if (auto r = text_tool(call, idx_)) return *r;
-        if (auto r = agents_tool(call, opts_)) return *r;
+        if (auto r = agents_tool(call, opts_, idx_.root())) return *r;
         std::lock_guard idx_lock(idx_mu_);
         if (auto st = idx_.update({false, opts_.analyzer}); !st) return call.text("index update failed: " + st.error().str(), true);
         return index_tool(call, idx_, opts_);
