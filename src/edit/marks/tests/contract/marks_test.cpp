@@ -332,6 +332,19 @@ TEST_CASE("marks: what was exported comes back without a change, a card that say
   CHECK(l.text("blocks/fse/block.ksl") == before);
 }
 
+TEST_CASE("marks: what is only held changes no file") {
+  const Lib l;
+  const auto card_before = l.text("blocks/fse/block.ksl"), words_before = l.text("words.ksl");
+  auto s = l.p.schema();
+  auto g = analysis::build_units(s, test::CodeProject::facts(s));
+  Marks m(std::move(s), std::move(g), Marks::Disk::Hold);
+  ok(m.write_formula("fse:table", draft(R"js({"gives": [{"claim": "builds(fse_table)", "evidence": ["build_table"]}], "words": [{"name": "fse_table", "is": "table", "text": "t"}]})js")));
+  ok(m.still_holds("fse:table", {}, Says::Human));
+  CHECK(m.assembly().parts[*m.assembly().find("fse:table")].gives.at(0)->trust == "human");
+  CHECK(l.text("blocks/fse/block.ksl") == card_before);
+  CHECK(l.text("words.ksl") == words_before);
+}
+
 TEST_CASE("marks: drafts as a model writes them") {
   CHECK_FALSE(edit::draft_from_json(json::parse("[]")).has_value());
   CHECK_FALSE(edit::draft_from_json(json::parse(R"js({"gives": [{"id": "G1"}]})js")).has_value());

@@ -383,3 +383,32 @@ TEST_CASE("config: the tester and the designer are switched off by [agents], the
   CHECK(cfg.max_steps_designer == 6);
   CHECK(cfg.roles.at("designer") == "strong");
 }
+
+TEST_CASE("config: the formulas of the parts and the evidence of the tests have their sections (ADR 0095)") {
+  project::Config cfg;
+  CHECK(cfg.spec.critic_rounds == 0);
+  CHECK(cfg.spec.budget_usd == 0.0);
+  CHECK(cfg.spec.worker_says);
+  CHECK(cfg.evidence.mutants == 20);
+  CHECK(cfg.evidence.coverage_command.empty());
+  REQUIRE(project::apply_config_text(cfg, "[spec]\ncritic_rounds = 2\nbudget_usd = 2\nbudget_tokens = 200000\nslice_tokens = 9000\nworker_says = false\n"
+                                 "min_score = 0.25\nfog = 1\nfind = false\nfind_from = 0.1\nlocalize = true\n[evidence]\nbuild_command = \"make cov\"\nlist_command = \"ls t\"\n"
+                                 "coverage_command = \"t/run {test} {out}\"\nhome_lines = 5\nmutants = 4\n",
+                                 "k.toml"));
+  CHECK(cfg.spec.critic_rounds == 2);
+  CHECK(cfg.spec.budget_usd == doctest::Approx(2.0));
+  CHECK(cfg.spec.budget_tokens == 200000);
+  CHECK(cfg.spec.slice_tokens == 9000);
+  CHECK_FALSE(cfg.spec.worker_says);
+  CHECK(cfg.spec.min_score == doctest::Approx(0.25));
+  CHECK(cfg.spec.fog == 1);
+  CHECK_FALSE(cfg.spec.find);
+  CHECK(cfg.spec.find_from == doctest::Approx(0.1));
+  CHECK(cfg.spec.localize);
+  CHECK(cfg.evidence.build_command == "make cov");
+  CHECK(cfg.evidence.list_command == "ls t");
+  CHECK(cfg.evidence.coverage_command == "t/run {test} {out}");
+  CHECK(cfg.evidence.home_lines == 5);
+  CHECK(cfg.evidence.mutants == 4);
+  CHECK_FALSE(project::apply_config_text(cfg, "[spec]\ncritic_rounds = 3\n", "k.toml"));
+}

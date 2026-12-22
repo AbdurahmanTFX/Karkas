@@ -17,6 +17,7 @@
 #include "kk/agents/architect.hpp"
 #include "kk/agents/ask.hpp"
 #include "kk/agents/context.hpp"
+#include "kk/agents/finding.hpp"
 #include "kk/agents/leaf_outcome.hpp"
 #include "kk/agents/router.hpp"
 #include "kk/agents/schema_tools.hpp"
@@ -24,6 +25,7 @@
 #include "kk/agents/tester.hpp"
 #include "kk/agents/types.hpp"
 #include "kk/analysis/views.hpp"
+#include "kk/base/hash.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/repair.hpp"
@@ -377,10 +379,42 @@ std::string TicketRun::news_for_orchestrator() {
 std::string TicketRun::likely_blocks(const Visit& at) {
   if (orchestrator_.visits != 1 || !done_blocks_.empty()) return {};
   if (!limit_.empty()) return selection_text(*at.s, limit_);
+  const auto answer = by_guarantees(*at.ticket);
+  if (!found_.empty()) return answer;
   std::lock_guard lk(desk_.mu);
   auto found = analysis::Views(*desk_.idx).locate(at.ticket->symptom.set ? at.ticket->symptom.value : at.ticket->task.value, kLikelyBlocks);
-  if (!found.starts_with("@locate")) return {};
-  return "\n--- blocks the code index finds for the words of the ticket (a hint, not a decision)\n" + found.substr(found.find('\n') + 1);
+  if (!found.starts_with("@locate")) return answer;
+  return answer + "\n--- blocks the code index finds for the words of the ticket (a hint, not a decision)\n" + found.substr(found.find('\n') + 1);
+}
+
+// What the guarantees of the parts answer (docs/adr/0095). The request in the words of the project stays in the ticket: a run of
+// the same text takes it again, and a human may correct it there.
+std::string TicketRun::by_guarantees(const project::Ticket& ticket) {
+  if (!finds_first(desk_)) return {};
+  FindingOptions o{.text = request_of(ticket), .bug = bug_, .ticket = id_};
+  for (const auto& f : ticket.facts) o.text += "\n" + f.text;
+  const auto line = fmt::format("formula {} ", base::xxh3_hex(o.text).substr(0, 8));
+  for (const auto& e : ticket.trail) {
+    if (e.type == project::TrailEntry::Type::Fact && e.text.starts_with(line)) o.formula = e.text.substr(line.size());
+  }
+  auto f = find(desk_, o);
+  if (!f && !o.formula.empty()) {  // its words are gone from the dictionary
+    o.formula.clear();
+    f = find(desk_, o);
+  }
+  if (!f) {
+    desk_.note(id_, "no search by guarantees: " + shorten(f.error().message, 200));
+    return {};
+  }
+  spend(f->tokens, f->cost);
+  found_ = f->of_block;
+  if (o.formula.empty()) {
+    project::TrailEntry said;
+    said.type = project::TrailEntry::Type::Note;
+    said.text = "the request in the words of the project, for the search by guarantees";
+    desk_.trail(id_, said, std::vector<std::string>{line + f->formula});
+  }
+  return "\n--- what the guarantees of the parts answer: block:part, how well, the claims (a hint, not a decision)\n" + f->text;
 }
 
 std::string TicketRun::named_agent_words() const {

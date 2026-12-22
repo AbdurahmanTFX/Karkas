@@ -14,6 +14,8 @@ fn      own_files() -> vector<string>
 fn      schema_tools(idx, role, scope, cb) -> unique_ptr<IToolHost>
 fn      shots() -> vector<fs::path>
 fn      report() -> optional<DesignReport>
+fn      taken() -> bool
+fn      problem() -> string
 call    analysis.drift:handed_key_issues
 call    analysis.index:block
 call    analysis.index:snapshot

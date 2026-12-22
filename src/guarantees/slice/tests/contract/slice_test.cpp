@@ -169,3 +169,27 @@ TEST_CASE("slice: what everybody touches is no link") {
   CHECK_FALSE(contains(s.text, "- b5:b5"));
   CHECK(contains(s.text, "env:KK_HOME (8 other parts)"));
 }
+
+TEST_CASE("slice: the words near a part with what they mean, of the others the names") {
+  auto f = files();
+  f[0].second = test::words_ksl("type table\ntype fse_table is=table\ntype frame\ntype order\ntype window_colour is=colour\ntype colour\ntype helper_function\ncond multithread\narea format\n");
+  const test::CodeProject project(f);
+  const auto schema = project.schema();
+  const auto graph = analysis::build_units(schema, test::CodeProject::facts(schema));
+  const auto a = assemble(schema, graph);
+  const auto near = words_near(a, *a.find("fse:table"));
+  INFO(near);
+  auto told = [&](const std::string& start) { return contains("\n" + near, "\n" + start) && contains(near, start + " \""); };
+  CHECK(told("type    table"));       // its formula says it
+  CHECK(told("type    order"));
+  CHECK(told("type    fse_table is=table"));  // the file and the function are called so
+  CHECK(told("type    frame"));  // who uses it says it
+  CHECK_FALSE(told("type    window_colour is=colour"));
+  CHECK(contains(near, "other types: colour, helper_function, window_colour"));
+  CHECK(told("cond    multithread"));  // conditions and areas are few and all told
+  CHECK(told("area    format"));
+
+  const auto predicates = predicates_text(schema.words);
+  CHECK(contains(predicates, "decodes(in) \""));
+  CHECK(contains(predicates, "displays(in, inv) \""));
+}

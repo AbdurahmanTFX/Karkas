@@ -9,6 +9,8 @@
 
 #include "kk/agents/desk.hpp"
 #include "kk/agents/leaf_outcome.hpp"
+#include "kk/agents/finding_options.hpp"
+#include "kk/agents/marking_options.hpp"
 #include "kk/agents/types.hpp"
 #include "kk/base/error.hpp"
 #include "kk/build/testing.hpp"
@@ -46,6 +48,12 @@ class Engine {
   Result<std::string> adapt(const std::string& scope, bool direct, bool apply);
   // The groups adapt would visit and the estimated input tokens of their first requests.
   Result<std::string> adapt_estimate(const std::string& scope, bool direct);
+
+  // karkas spec mark (docs/adr/0095): the formulas of the parts from a model, checked by the program; and what it would take.
+  Result<std::string> mark(const MarkingOptions& o);
+  Result<std::string> mark_estimate(const MarkingOptions& o);
+  // karkas spec find (docs/adr/0095): a request in anybody's words, the parts whose guarantees answer it.
+  Result<std::string> find(const FindingOptions& o);
 
   // --- 13.2 / 13.3 tickets -------------------------------------------------------------------
   // scope: the block the human limited the request to, or several separated by commas (docs/adr/0034, 0072):

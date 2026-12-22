@@ -374,7 +374,8 @@ std::string context_body(Desk& desk, Role role, const std::string& block, const 
       }
       return out;
     }
-    case Role::Designer:  // its context is made by the step of the designer (docs/adr/0093)
+    case Role::Designer:  // their context is made by their own steps (docs/adr/0093, 0095)
+    case Role::Answerer:
       break;
   }
   return out;
@@ -387,6 +388,13 @@ std::string context_for(Desk& desk, Role role, const std::string& block, const s
   std::lock_guard lk(desk.mu);
   auto s = desk.schema();
   if (!s) return out;
+  if (const auto* b = s->find(block); role == Role::Worker && b != nullptr && !b->gives.empty()) {
+    if (!out.empty() && !out.ends_with('\n')) out += '\n';
+    out += "--- what the parts of the block guarantee: others rely on it (docs/adr/0095)\n";
+    for (const auto& g : b->gives) {
+      if (!g.inner) out += fmt::format("{} {}{}\n", g.ref(), g.claim.str(), g.evidence.empty() ? "" : "  (" + base::join(g.evidence, ", ") + ")");
+    }
+  }
   const std::string at = role == Role::Orchestrator ? std::string() : block;
   auto section = project::pinned_section(at, project::pins_for(*s, at));
   if (section.empty()) return out;

@@ -296,7 +296,8 @@ std::vector<project::PartDecl> lines_of(const UnitGraph& g, const std::vector<Cl
       if (g.units[u].kind == "file") continue;  // goes with its functions
       const auto owner = g.units[u].owner();
       const auto prefix = g.units[u].name.substr(0, g.units[u].name.size() - g.units[u].plain().size());
-      const bool with_class = !owner.empty() && std::ranges::any_of(c.units, [&](std::size_t t) { return g.units[t].name == prefix + std::string(owner); });
+      // Its class says where it goes only when the card names the class itself, not just the file the class is written in.
+      const bool with_class = !owner.empty() && std::ranges::any_of(c.units, [&](std::size_t t) { return g.units[t].name == prefix + std::string(owner) && !lists(i, names.stem_of(t)); });
       if (!with_class) units.push_back(g.units[u].name);
     }
     p.name = part_names[i];

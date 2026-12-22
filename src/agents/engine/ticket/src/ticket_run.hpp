@@ -113,6 +113,7 @@ class TicketRun {
   std::string news_for_orchestrator();
   std::string named_agent_words() const;
   std::string likely_blocks(const Visit& at);
+  std::string by_guarantees(const project::Ticket& ticket);
   std::string unfit(const std::string& block);
   Step dispatched(nlohmann::json& in, const std::string& role, int level);
   Step change_proposed(const Visit& at, const nlohmann::json& in, bool weaker_orchestrator);
@@ -207,6 +208,7 @@ class TicketRun {
   std::vector<std::string> done_blocks_;
   std::set<std::string> inv_tested_;           // leaves whose new invariants went to the tester in this run
   std::map<std::string, std::string> retask_;  // leaf → what its next worker run must do first
+  std::map<std::string, std::string> found_;   // block → what the search by guarantees tells its worker (docs/adr/0095)
   models::Tokens total_;
   double cost_ = 0;
 

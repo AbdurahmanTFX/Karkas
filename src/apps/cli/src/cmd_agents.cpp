@@ -26,6 +26,7 @@
 #include "kk/project/tickets.hpp"
 
 namespace kk::cli {
+
 namespace {
 
 // First SIGINT/SIGTERM: stop the agents gracefully (journals finished, tickets get a note
@@ -40,6 +41,8 @@ void on_stop_signal(int sig) {
   const char msg[] = "\n· stopping the agents (again to quit at once)\n";
   (void)!::write(2, msg, sizeof msg - 1);
 }
+
+}  // namespace
 
 std::unique_ptr<agents::Engine> engine(App& app) {
   std::signal(SIGINT, on_stop_signal);
@@ -72,6 +75,8 @@ void out(const Result<std::string>& r) {
   if (!r) die(r.error().str());
   std::cout << *r;
 }
+
+namespace {
 
 AutoRegister reg([](CLI::App& cli, App& app) {
   static std::string idea, block, what, text, origin = "human", id, at, question;

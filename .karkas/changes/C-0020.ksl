@@ -1,0 +1,59 @@
+@change C-0020
+from    mcp
+reason  The step that lets a model write the formulas of the parts, part by part, checked by the program (ADR 0095)
+status  approved
+--- diff
++ @block agents.engine.marking
++ purpose formulas of the parts from a model, checked by the program
++ kind leaf
++ thread any
++ fn mark(desk, options) -> Result<string>
++ fn mark_estimate(desk, options) -> Result<string>
++ fn take_formulas(desk, blocks, said) -> string
++ call agents.engine.desk:open
++ call agents.engine.desk:prompt
++ call agents.engine.desk:reindex
++ call agents.engine.desk:tier_for
++ call agents.tools:taken
++ call edit.marks:divide
++ call edit.marks:draft_from_json
++ call edit.marks:write_formula
++ call edit.marks:carry_renames
++ call guarantees.book:open
++ call guarantees.book:card_text
++ call guarantees.change:behind
++ call guarantees.slice:slice_of
++ call guarantees.slice:words_near
++ call guarantees.slice:predicates_text
++ use agents.types
++ use analysis.units
++ use base.os
++ use base.text
++ use guarantees.assembly
++ use models.types
++ call models.usage:cost_usd
++ call models.usage:short_count
++ use project.config
++ use project.model
++ use project.schema
++ inv a formula is written only when the program finds nothing wrong with it
++ inv a part is asked about after the parts it uses
++ inv the budget stops the run between two parts
+~ @block agents.tools
++ fn taken() -> bool
++ fn problem() -> string
+~ @block guarantees.slice
++ fn words_near(assembly, part) -> string
++ fn predicates_text(words) -> string
++ use project.words
+~ @block guarantees.book
++ call guarantees.slice:predicates_text
+~ @block agents.engine.facade
++ fn mark(options) -> Result<string>
++ fn mark_estimate(options) -> Result<string>
++ call agents.engine.marking:mark
++ call agents.engine.marking:mark_estimate
+~ @block agents.engine.leaf
++ call agents.engine.marking:take_formulas
+~ @block agents.engine.whole
++ call agents.engine.marking:take_formulas

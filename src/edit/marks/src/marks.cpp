@@ -381,12 +381,13 @@ struct Writer {
 
 }  // namespace
 
-Marks::Marks(project::Schema schema, analysis::UnitGraph graph)
-    : schema_(std::make_unique<project::Schema>(std::move(schema))), graph_(std::make_unique<analysis::UnitGraph>(std::move(graph))), assembly_(guarantees::assemble(*schema_, *graph_)) {}
+Marks::Marks(project::Schema schema, analysis::UnitGraph graph, Disk disk)
+    : disk_(disk), schema_(std::make_unique<project::Schema>(std::move(schema))), graph_(std::make_unique<analysis::UnitGraph>(std::move(graph))), assembly_(guarantees::assemble(*schema_, *graph_)) {}
 
 Result<Block*> Marks::card(std::string_view id) {
   auto* b = schema_->find_mut(id);
   if (b == nullptr || !b->has_code()) return fail("not_found", fmt::format("there is no block '{}' with code", id));
+  if (disk_ == Disk::Hold) return b;
   bool other = false;
   auto now = project::load_block_file(schema_->root / b->file, b->file);
   if (!now) return std::unexpected(now.error());
@@ -420,12 +421,13 @@ Result<std::size_t> Marks::part_at(std::string_view id) {
 }
 
 VoidResult Marks::take(std::unique_ptr<project::Schema> next, std::string_view block) {
+  auto write = [&](const std::string& path, const std::string& text) { return disk_ == Disk::Hold ? VoidResult{} : base::write_file(next->root / path, text); };
   if (const auto words = project::write_words(next->words.own()); words != project::write_words(schema_->words.own())) {
-    if (auto r = base::write_file(next->root / project::kWordsFile, words); !r) return r;
+    if (auto r = write(std::string(project::kWordsFile), words); !r) return r;
   }
   const auto& now = *next->find(block);
   if (const auto text = project::write_block(now); text != project::write_block(*schema_->find(block))) {
-    if (auto r = base::write_file(next->root / now.file, text); !r) return r;
+    if (auto r = write(now.file, text); !r) return r;
   }
   schema_ = std::move(next);
   assembly_ = guarantees::assemble(*schema_, *graph_);

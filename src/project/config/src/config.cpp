@@ -379,6 +379,24 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
     if (auto b = t["agents"][key].value<bool>()) *flag = *b;
     if (auto v = t["agents"][key].value<std::string>()) *flag = *v == "true" || *v == "on" || *v == "1";
   }
+  get(t, "spec", "critic_rounds", cfg.spec.critic_rounds);
+  get(t, "spec", "budget_usd", cfg.spec.budget_usd);
+  get(t, "spec", "budget_tokens", cfg.spec.budget_tokens);
+  get(t, "spec", "slice_tokens", cfg.spec.slice_tokens);
+  get(t, "spec", "worker_says", cfg.spec.worker_says);
+  get(t, "spec", "find", cfg.spec.find);
+  get(t, "spec", "find_from", cfg.spec.find_from);
+  get(t, "spec", "min_score", cfg.spec.min_score);
+  get(t, "spec", "localize", cfg.spec.localize);
+  get(t, "spec", "fog", cfg.spec.fog);
+  if (cfg.spec.critic_rounds < 0 || cfg.spec.critic_rounds > 2) {
+    return fail("config", fmt::format("[spec] critic_rounds must be 0, 1 or 2, got {}", cfg.spec.critic_rounds), SourceLoc{std::string(file), 0, 0});
+  }
+  get(t, "evidence", "build_command", cfg.evidence.build_command);
+  get(t, "evidence", "list_command", cfg.evidence.list_command);
+  get(t, "evidence", "coverage_command", cfg.evidence.coverage_command);
+  get(t, "evidence", "home_lines", cfg.evidence.home_lines);
+  get(t, "evidence", "mutants", cfg.evidence.mutants);
   get(t, "design", "screenshot_command", cfg.design_command);
   get(t, "design", "browser", cfg.design_browser);
   if (auto v = t["agents"]["review_changes"].value<std::string>()) cfg.review_changes = *v == "true" || *v == "on" || *v == "1";

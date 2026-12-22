@@ -151,6 +151,7 @@ std::pair<std::string, std::string> TicketRun::worker_task() {
     --behavior_.fixes;
     if (behavior_.fixes == 0) behavior_.retask.clear();
   }
+  if (auto f = found_.find(current_); f != found_.end()) task += "\n" + f->second;
   if (auto a = asked_.find(current_); a != asked_.end()) task += "\nOther blocks of this ticket need this from yours:\n- " + base::join(a->second, "\n- ");
   return {task, fix_tier};
 }

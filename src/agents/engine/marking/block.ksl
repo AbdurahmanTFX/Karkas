@@ -1,0 +1,37 @@
+@block agents.engine.marking
+purpose formulas of the parts from a model, checked by the program
+kind    leaf
+thread  any
+fn      mark_estimate(desk, options) -> Result<string>
+fn      take_formulas(desk, blocks, said) -> string
+fn      mark(desk, options) -> Result<Marked>
+call    agents.engine.desk:open
+call    agents.engine.desk:prompt
+call    agents.engine.desk:reindex
+call    agents.engine.desk:tier_for
+call    agents.tools:taken
+call    edit.marks:divide
+call    edit.marks:draft_from_json
+call    edit.marks:write_formula
+call    edit.marks:carry_renames
+call    guarantees.book:open
+call    guarantees.change:behind
+call    guarantees.slice:slice_of
+call    guarantees.slice:words_near
+call    guarantees.slice:predicates_text
+call    models.usage:cost_usd
+call    models.usage:short_count
+call    guarantees.fog:guess
+call    guarantees.book:part_named
+use     agents.types
+use     analysis.units
+use     base.os
+use     base.text
+use     guarantees.assembly
+use     models.types
+use     project.config
+use     project.model
+use     project.schema
+inv     a formula is written only when the program finds nothing wrong with it
+inv     a part is asked about after the parts it uses
+inv     the budget stops the run between two parts

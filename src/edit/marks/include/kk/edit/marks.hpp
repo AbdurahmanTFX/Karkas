@@ -62,7 +62,9 @@ enum class Says { Code, Test, Human };
 // what it holds, so the marks of several parts can follow each other. A card somebody else changed meanwhile is read again.
 class Marks {
  public:
-  Marks(project::Schema schema, analysis::UnitGraph graph);
+  // Hold: nothing goes to the disk and nothing is read from it again, for whoever wants to know what would come of it.
+  enum class Disk { Write, Hold };
+  Marks(project::Schema schema, analysis::UnitGraph graph, Disk disk = Disk::Write);
   Marks(const Marks&) = delete;
   Marks& operator=(const Marks&) = delete;
 
@@ -90,6 +92,7 @@ class Marks {
   // Puts a changed copy of the cards in the place of the held one and writes `block` when it says something else.
   VoidResult take(std::unique_ptr<project::Schema> next, std::string_view block);
 
+  Disk disk_;
   std::unique_ptr<project::Schema> schema_;
   std::unique_ptr<analysis::UnitGraph> graph_;
   guarantees::Assembly assembly_;

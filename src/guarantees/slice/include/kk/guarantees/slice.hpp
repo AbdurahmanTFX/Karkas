@@ -7,6 +7,7 @@
 
 #include "kk/analysis/units.hpp"
 #include "kk/guarantees/assembly.hpp"
+#include "kk/project/words.hpp"
 
 namespace kk::guarantees {
 
@@ -22,6 +23,12 @@ struct Slice {
   std::vector<std::string> truncated;  // neighbours that did not fit
 };
 Slice slice_of(const Assembly& a, std::size_t part, const SliceOptions& o = {});
+
+// The words of the dictionary for whoever writes the formula of a part, as lines of words.ksl: types that its formula, the parts
+// around it or its own code speak of with what they mean, of the others the names; every condition and area.
+std::string words_near(const Assembly& a, std::size_t part);
+// "  decodes(in) "reads the element X ..."", a predicate a line.
+std::string predicates_text(const project::Words& words);
 
 // The code of some units with the comments above them, each piece under "path:from-to"; pieces that touch are one.
 std::string code_of(const Assembly& a, const std::vector<std::size_t>& units);

@@ -11,6 +11,9 @@
 #include <vector>
 
 #include "app.hpp"
+#include "kk/agents/engine.hpp"
+#include "kk/agents/finding_options.hpp"
+#include "kk/agents/marking_options.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
@@ -178,6 +181,37 @@ void writing(CLI::App& spec, App& app) {
   });
 }
 
+void by_models(CLI::App& spec, App& app) {
+  static agents::MarkingOptions o;
+  static bool dry = false;
+  auto* mark = spec.add_subcommand("mark", "a model writes the formulas of the parts that have none or whose code changed, the program checks each (role marker)");
+  mark->add_option("what", o.what, "a part (block:part), a block or a group; none: the project");
+  mark->add_flag("--behind", o.behind, "only parts whose code changed under their formula");
+  mark->add_flag("--again", o.again, "also the parts whose formula is in order");
+  mark->add_option("--about", o.about, "only parts without a formula whose code speaks of this text, the best first ([spec] fog of them)");
+  mark->add_option("--parts", o.parts, "at most so many");
+  mark->add_option("--budget", o.budget_usd, "USD; it stops between two parts and says what is left (default: [spec] budget_usd)");
+  mark->add_flag("--dry-run", dry, "only say which parts, how many tokens and the price; no model is asked");
+  mark->callback([&app] {
+    const auto e = engine(app);
+    out(dry ? e->mark_estimate(o) : e->mark(o));
+  });
+
+  static agents::FindingOptions f;
+  static bool localize = false, no_mark = false;
+  auto* find = spec.add_subcommand("find", "a model says a request in the words of the dictionary (role translator), the program searches the guarantees");
+  find->add_option("request", f.text, "in your own words; claims are for `karkas spec search`")->required();
+  find->add_flag("--bug", f.bug, "something works wrongly");
+  find->add_flag("--localize", localize, "for a bug: a model reads the parts found first and names the lines (role localizer)");
+  find->add_flag("--no-mark", no_mark, "write no formula on the way, only name the parts without one");
+  find->add_option("--top", f.top, "rows");
+  find->callback([&app] {
+    if (localize) f.localize = true;
+    f.mark = !no_mark;
+    out(engine(app)->find(f));
+  });
+}
+
 AutoRegister reg([](CLI::App& cli, App& app) {
   auto* spec = cli.add_subcommand("spec", "formulas: what each part of a block guarantees, and the search by it (ADR 0095)");
   spec->require_subcommand(0, 1);
@@ -188,6 +222,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   });
   questions(*spec, app);
   writing(*spec, app);
+  by_models(*spec, app);
 });
 
 }  // namespace

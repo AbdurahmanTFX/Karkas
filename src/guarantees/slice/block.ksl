@@ -6,11 +6,14 @@ fn      slice_of(assembly, part, options) -> Slice
 fn      code_of(assembly, units) -> string
 fn      signature_of(assembly, unit) -> string
 fn      comment_of(assembly, unit) -> string
+fn      words_near(assembly, part) -> string
+fn      predicates_text(words) -> string
 use     analysis.units
 use     base.os
 use     base.text
 use     guarantees.assembly
 use     project.model
 use     project.schema
+use     project.words
 inv     no line of a neighbour's body is ever in it
 inv     the code of the part is never cut

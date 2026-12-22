@@ -16,7 +16,8 @@ namespace kk::agents {
 
 namespace fs = std::filesystem;
 
-enum class Role { Architect, Orchestrator, Navigator, Worker, Tester, Designer };
+// An Answerer has no work of its own: it gets everything in its request and gives one answer (docs/adr/0095).
+enum class Role { Architect, Orchestrator, Navigator, Worker, Tester, Designer, Answerer };
 std::string_view to_string(Role r);
 
 struct Tool {

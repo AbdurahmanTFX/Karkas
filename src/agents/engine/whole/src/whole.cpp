@@ -18,6 +18,7 @@
 #include "kk/agents/desk.hpp"
 #include "kk/agents/leaf_outcome.hpp"
 #include "kk/agents/leaf_tools.hpp"
+#include "kk/agents/marking.hpp"
 #include "kk/agents/sandbox.hpp"
 #include "kk/agents/step_text.hpp"
 #include "kk/agents/types.hpp"
@@ -115,6 +116,17 @@ LeafOutcome run_wide(Desk& desk, const AgentSpec& spec, LeafToolHost& host, cons
   out.status = "failed";
   out.tier = spec.tier;
   out.attempts = spec.attempt;
+  if (const auto s = desk.schema(); s && desk.cfg.spec.worker_says && std::ranges::any_of(s->blocks, [](const project::Block& b) { return !b.gives.empty(); })) {
+    host.set_formulas([&](const json& said) {  // of the blocks this run wrote to
+      std::set<std::string> blocks;
+      if (const auto now = desk.schema()) {
+        for (const auto& f : analysis::collect_code_files(*now)) {
+          if (host.written().contains(f.path)) blocks.insert(f.block);
+        }
+      }
+      return take_formulas(desk, {blocks.begin(), blocks.end()}, said);
+    });
+  }
   auto res = desk.run(spec, host);
   out.tokens = res.tokens;
   out.cost = res.cost;

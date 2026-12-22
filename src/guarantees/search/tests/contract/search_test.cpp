@@ -235,6 +235,21 @@ TEST_CASE("search: a task is read from JSON and from a line, its words are check
   CHECK(task("repair: verifies(block) @multithread; builds(table)").need.size() == 2);
 }
 
+TEST_CASE("search: a task is one line and back") {
+  const std::string line = "repair: verifies(block) @multithread; builds(table) | given: decodes(frame) | when: legacy & multithread | preserve: frame_format | symptom: reports(message)";
+  const auto t = task(line);
+  CHECK(t.need.size() == 2);
+  REQUIRE(t.given.size() == 1);
+  CHECK(t.given[0].str() == "decodes(frame)");
+  CHECK(base::join(t.context, " ") == "legacy multithread");
+  CHECK(base::join(t.preserve, " ") == "frame_format");
+  REQUIRE(t.symptom.size() == 1);
+  CHECK(task_line(t) == line);
+  CHECK(task_line(task("builds(table)")) == "add: builds(table)");
+  CHECK_FALSE(parse_task("repair: builds(table) | because: decodes(frame)"));
+  CHECK_FALSE(parse_task("repair: builds(table) | given: decodes(frame"));
+}
+
 TEST_CASE("search: two hundred parts and ten needs at once, the same bytes every time") {
   std::vector<Subject> s;
   const std::vector<std::string> things = {"data", "block", "frame", "frame_header", "table", "checksum", "message", "cli_option"};

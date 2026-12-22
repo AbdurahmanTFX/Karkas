@@ -1,0 +1,11 @@
+@block guarantees.fog
+purpose parts without a formula that may hold what a request is about
+kind    leaf
+thread  any
+fn      guess(assembly, request, found, most) -> vector<Guess>
+call    guarantees.slice:code_of
+use     analysis.units
+use     base.text
+use     guarantees.assembly
+use     project.model
+inv     no model is asked, the same request gives the same parts

@@ -1,0 +1,62 @@
+@change C-0021
+from    mcp
+reason  The step from the words of a request to the parts whose guarantees answer it, with the search among parts without a formula (ADR 0095)
+status  approved
+--- diff
++ @block guarantees.fog
++ purpose parts without a formula that may hold what a request is about
++ kind leaf
++ thread any
++ fn guess(assembly, request, found, most) -> vector<Guess>
++ call guarantees.slice:code_of
++ use analysis.units
++ use base.text
++ use guarantees.assembly
++ use project.model
++ inv no model is asked, the same request gives the same parts
++ @block agents.engine.finding
++ purpose from the words of a request to the parts whose guarantees answer it
++ kind leaf
++ thread any
++ fn find(desk, options) -> Result<Found>
++ fn finds_first(desk) -> bool
++ call agents.engine.desk:prompt
++ call agents.engine.desk:reindex
++ call agents.engine.desk:tier_for
++ call agents.engine.marking:mark
++ call agents.tools:taken
++ call guarantees.book:open
++ call guarantees.fog:guess
++ call guarantees.search:search
++ call guarantees.search:parse_task
++ call guarantees.search:check_task
++ call guarantees.search:task_line
++ call guarantees.search:task_from_json
++ call guarantees.search:to_text
++ call guarantees.slice:slice_of
++ call guarantees.slice:code_of
++ call guarantees.slice:predicates_text
++ use agents.types
++ use analysis.units
++ use base.text
++ use guarantees.assembly
++ use guarantees.entail
++ use models.types
++ use project.config
++ use project.model
++ use project.schema
++ use project.words
++ inv a model never says where a change belongs before the program has searched
++ inv what the search did not find is said, not guessed
+~ @block guarantees.search
++ fn task_line(task) -> string
+~ @block agents.engine.marking
+- fn mark(desk, options) -> Result<string>
++ fn mark(desk, options) -> Result<Marked>
++ call guarantees.fog:guess
+~ @block agents.engine.ticket
++ call agents.engine.finding:find
++ call agents.engine.finding:finds_first
+~ @block agents.engine.facade
++ fn find(options) -> Result<string>
++ call agents.engine.finding:find

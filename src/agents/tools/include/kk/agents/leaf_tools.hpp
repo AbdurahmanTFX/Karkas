@@ -42,6 +42,10 @@ class LeafToolHost final : public IToolHost {
   // The agent that puts a program together (docs/adr/0092): a report without a test that runs its real blocks together is
   // refused once.
   void want_whole_test() { whole_test_ = true; }
+  // The guarantees over the code this run changed (docs/adr/0095): `said` is the `formula` of the report, null when it has none.
+  // The answer is what the agent still has to say of them, "" when nothing is open; it is asked two times at most.
+  using Formulas = std::function<std::string(const nlohmann::json& said)>;
+  void set_formulas(Formulas fn) { formulas_ = std::move(fn); }
 
  private:
   // One method per tool; `in` is the parsed input of the call.
@@ -61,6 +65,8 @@ class LeafToolHost final : public IToolHost {
   std::optional<ToolOutcome> take_proposal(const nlohmann::json& in);
 
   ApproveNow approve_now_;
+  Formulas formulas_;
+  int formulas_asked_ = 0;
   bool approved_in_run_ = false;
   std::filesystem::path tool_root_;
   std::vector<std::string> pinned_tools_;

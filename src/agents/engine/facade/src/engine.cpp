@@ -1,5 +1,6 @@
 #include "kk/agents/engine.hpp"
 
+#include <fmt/format.h>
 #include <utility>
 
 #include "kk/agents/adapt.hpp"
@@ -9,7 +10,9 @@
 #include "kk/agents/design.hpp"
 #include "kk/agents/desk.hpp"
 #include "kk/agents/implement.hpp"
+#include "kk/agents/finding.hpp"
 #include "kk/agents/leaf_outcome.hpp"
+#include "kk/agents/marking.hpp"
 #include "kk/agents/tester.hpp"
 #include "kk/agents/ticket.hpp"
 #include "kk/agents/types.hpp"
@@ -40,6 +43,18 @@ Result<std::string> Engine::reject(const std::string& change_id) { return agents
 Result<std::string> Engine::implement(const std::string& target) { return agents::implement(*desk_, target); }
 Result<std::string> Engine::adapt(const std::string& scope, bool direct, bool apply) { return agents::adapt(*desk_, scope, direct, apply); }
 Result<std::string> Engine::adapt_estimate(const std::string& scope, bool direct) { return agents::adapt_estimate(*desk_, scope, direct); }
+
+Result<std::string> Engine::mark(const MarkingOptions& o) {
+  auto m = agents::mark(*desk_, o);
+  if (!m) return std::unexpected(m.error());
+  return std::move(m->text);
+}
+Result<std::string> Engine::mark_estimate(const MarkingOptions& o) { return agents::mark_estimate(*desk_, o); }
+Result<std::string> Engine::find(const FindingOptions& o) {
+  const auto f = agents::find(*desk_, o);
+  if (!f) return std::unexpected(f.error());
+  return f->text + (f->cost > 0 ? fmt::format("cost ${:.4f}\n", f->cost) : "");
+}
 
 Result<std::string> Engine::task(const std::string& description, const std::string& scope, const std::string& agent) {
   return agents::task(*desk_, description, scope, agent);

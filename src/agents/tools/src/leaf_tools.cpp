@@ -104,6 +104,15 @@ std::vector<Tool> LeafToolHost::tools() const {
     t.description += " Pinned here: " + base::join(pinned_tools_, ", ") + ".";
     out.insert(out.end() - 1, t);  // before report_leaf
   }
+  if (formulas_) {
+    auto& t = out.back();  // report_leaf
+    auto schema = nlohmann::json::parse(t.schema_json);
+    schema["properties"]["formula"] = {{"type", "array"},
+                                       {"items", {{"type", "object"}}},
+                                       {"description", "what becomes of the guarantees over the code you changed, one entry a part: {part, holds: [\"G1\"]} when they "
+                                                       "still hold; {part, gives: [{id, claim, evidence}], gone: [\"G2\"]} when they say something else now"}};
+    t.schema_json = schema.dump();
+  }
   if (sb_.flat()) {  // outside C/C++ (docs/adr/0086)
     static const std::map<std::string, std::string> files = {
         {"read_file", "Read a file of your block (gallery.js) or of a linked one (<block>:gallery.js)."},
@@ -305,6 +314,10 @@ ToolOutcome LeafToolHost::report(const nlohmann::json& in) {
   if ((st == "done" || st == "fixed") && std::exchange(whole_test_, false)) {
     const auto schema = project::load_schema(sb_.project());
     if (auto why = schema ? build::no_whole_test(*schema) : std::string(); !why.empty()) return err("not reported yet: " + why + " Run test(), then report again.");
+  }
+  if ((st == "done" || st == "fixed") && formulas_ && !written_.empty()) {
+    const auto open = formulas_(in.contains("formula") ? in["formula"] : nlohmann::json());
+    if (!open.empty() && formulas_asked_++ < 2) return err("not reported yet. " + open + "Then report again.");
   }
   return done("reported " + st);
 }

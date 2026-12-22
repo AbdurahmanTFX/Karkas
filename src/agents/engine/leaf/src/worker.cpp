@@ -14,6 +14,7 @@
 #include "kk/agents/desk.hpp"
 #include "kk/agents/leaf_outcome.hpp"
 #include "kk/agents/leaf_tools.hpp"
+#include "kk/agents/marking.hpp"
 #include "kk/agents/router.hpp"
 #include "kk/agents/sandbox.hpp"
 #include "kk/agents/step_text.hpp"
@@ -173,6 +174,9 @@ class WorkerRun {
       host.set_prewrite_green(true);
     }
     if (job_.approve_now) host.set_approve_now(job_.approve_now);
+    if (const auto* b = now.find(job_.block); b != nullptr && !b->gives.empty() && desk_.cfg.spec.worker_says) {
+      host.set_formulas([this](const json& said) { return take_formulas(desk_, {job_.block}, said); });
+    }
 
     auto res = desk_.run(spec, host);
     if (host.approved_in_run()) {

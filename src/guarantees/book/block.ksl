@@ -20,6 +20,7 @@ call    guarantees.search:task_from_json
 call    guarantees.search:to_json
 call    guarantees.search:to_text
 call    guarantees.slice:slice_of
+call    guarantees.slice:predicates_text
 use     analysis.facts
 use     analysis.units
 use     base.text

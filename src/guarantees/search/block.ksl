@@ -10,6 +10,7 @@ fn      to_text(result, subjects, options) -> string
 fn      subjects_of(assembly) -> vector<Subject>
 fn      task_to_json(t) -> nlohmann::json
 fn      to_json(result, subjects, options) -> nlohmann::json
+fn      task_line(task) -> string
 use     base.text
 use     guarantees.entail
 use     project.model

@@ -80,6 +80,29 @@ struct ModelMaps {
   std::vector<std::string> escalate;               // [routing] escalate
 };
 
+// [spec] (docs/adr/0095): the formulas of the parts of the blocks and the models that write and use them.
+struct SpecConfig {
+  int critic_rounds = 0;        // a second model looks at a new formula and the first one answers it, so many times (0 to 2)
+  double budget_usd = 0;        // what one run over many parts may cost, 0 = no limit; it stops and says what is left
+  long long budget_tokens = 0;  // the same in tokens, a read from the cache counts a tenth
+  int slice_tokens = 40000;     // what a model gets to read of one part: its code and what the parts around it say
+  bool worker_says = true;      // a worker that changed code under a guarantee says in its report whether it still holds
+  bool find = true;             // a ticket starts with the search by guarantees...
+  double find_from = 0.5;       // ...once this share of the parts has a formula
+  double min_score = 0.5;       // a search with no better row looks at the words of the parts without a formula too
+  int fog = 3;                  // so many of those get their formula on the way
+  bool localize = false;        // for a bug a model reads the parts the search puts first and names the lines
+};
+
+// [evidence] (docs/adr/0095): what the tests show. Empty commands: a CMake project, built with --coverage aside and read by gcov.
+struct EvidenceConfig {
+  std::string build_command;     // makes the build that measures
+  std::string list_command;      // the names of the tests, one a line
+  std::string coverage_command;  // runs the test {test} and leaves what it covered in the file {out}, as lcov
+  int home_lines = 3;            // a block with fewer covered lines does not say where a test belongs
+  int mutants = 20;              // of one guarantee
+};
+
 struct Config {
   // [project]
   std::string lang = "cpp";
@@ -163,6 +186,8 @@ struct Config {
   // that browser's program ("" = Chromium, Chrome, Edge, Brave or Firefox found on this computer).
   std::string design_command;
   std::string design_browser;
+  SpecConfig spec;
+  EvidenceConfig evidence;
   // [agents] mode (ADR 0024, ADR 0055): where the answers of the agents' model come from. "api": Karkas
   // calls the models of [models.*] itself. "mcp": an MCP client (Antigravity, Cursor, VS Code, Codex,
   // Gemini CLI, Claude Code...) answers every turn through kk_agent_next / kk_agent_act. The engine,

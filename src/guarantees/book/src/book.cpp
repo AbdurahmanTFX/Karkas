@@ -219,8 +219,7 @@ std::string words_text(const project::Words& words, std::string_view about) {
   }
   std::string out;
   if (key.empty()) {
-    out += "predicates (in: it handles any X, out: what it makes is an X, inv: exactly this word)\n";
-    for (const auto* p : words.predicates()) out += fmt::format("  {} {}\n", p->signature(), base::quote(p->desc));
+    out += "predicates (in: it handles any X, out: what it makes is an X, inv: exactly this word)\n" + predicates_text(words);
   }
   auto list = [](const char* name, const std::vector<std::string>& of) { return of.empty() ? std::string() : fmt::format(" {}={}", name, base::join(of, ",")); };
   for (const bool condition : {false, true}) {

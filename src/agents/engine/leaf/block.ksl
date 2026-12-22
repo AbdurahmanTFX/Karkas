@@ -31,6 +31,7 @@ call    agents.routing:route_block
 call    agents.tools:api_written
 call    agents.tools:set_approve_now
 call    agents.tools:want_whole_test
+call    agents.engine.marking:take_formulas
 use     base.os
 use     base.text
 use     project.config

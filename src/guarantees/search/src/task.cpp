@@ -2,6 +2,7 @@
 
 #include <fmt/format.h>
 #include <algorithm>
+#include <cstddef>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <string>
@@ -127,14 +128,44 @@ Result<Task> parse_task(std::string_view line) {
       break;
     }
   }
-  for (const auto& part : base::split(line, ';')) {
-    if (base::trim(part).empty()) continue;
-    auto c = project::parse_claim(base::trim(part));
-    if (!c) return std::unexpected(c.error());
-    if (std::ranges::find(t.need, *c) == t.need.end()) t.need.push_back(std::move(*c));
+  auto claims_in = [](std::string_view text, std::vector<Claim>& out) -> VoidResult {
+    for (const auto& one : base::split(text, ';')) {
+      auto c = project::parse_claim(one);
+      if (!c) return std::unexpected(c.error());
+      if (std::ranges::find(out, *c) == out.end()) out.push_back(std::move(*c));
+    }
+    return {};
+  };
+  const auto pieces = base::split(line, '|');
+  for (std::size_t i = 0; i < pieces.size(); ++i) {
+    const std::string_view piece = pieces[i];
+    const auto colon = piece.find(':');
+    const auto key = i == 0 ? std::string_view() : base::trim(piece.substr(0, colon));
+    const auto rest = i == 0 ? piece : base::trim(piece.substr(colon == std::string_view::npos ? piece.size() : colon + 1));
+    std::vector<Claim> shows;
+    if (key == "when") t.context = base::split(rest, '&');
+    else if (key == "preserve") t.preserve = base::split(rest, ',');
+    else if (i > 0 && key != "given" && key != "symptom") return fail("spec.task", fmt::format("'{}' is none of given, when, preserve, symptom", key));
+    else if (auto r = claims_in(rest, i == 0 ? t.need : key == "given" ? t.given : shows); !r) return std::unexpected(r.error());
+    for (auto& c : shows) t.symptom.push_back({std::move(c), ""});
   }
   if (t.need.empty()) return fail("spec.task", "a task needs a claim: \"decodes(block) @multithread; reports(error_message, user)\"");
   return t;
+}
+
+std::string task_line(const Task& t) {
+  auto list = [](const auto& of, auto claim) {
+    std::vector<std::string> out;
+    for (const auto& x : of) out.push_back(claim(x).str());
+    return base::join(out, "; ");
+  };
+  auto same = [](const Claim& c) -> const Claim& { return c; };
+  std::string out = t.kind + ": " + list(t.need, same);
+  if (!t.given.empty()) out += " | given: " + list(t.given, same);
+  if (!t.context.empty()) out += " | when: " + base::join(t.context, " & ");
+  if (!t.preserve.empty()) out += " | preserve: " + base::join(t.preserve, ", ");
+  if (!t.symptom.empty()) out += " | symptom: " + list(t.symptom, [](const Symptom& s) -> const Claim& { return s.claim; });
+  return out;
 }
 
 std::vector<std::string> check_task(const project::Words& words, const Task& t) {

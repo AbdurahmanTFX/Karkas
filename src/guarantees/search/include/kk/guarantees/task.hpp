@@ -33,8 +33,10 @@ struct Task {
 // karkas.spec.task/1.1. A need is {"claim": "...", "when": [...]} or a line "claim @cond".
 Result<Task> task_from_json(const nlohmann::json& j);
 nlohmann::json task_to_json(const Task& t);
-// For a person who types it: "decodes(block) @multithread; reports(error_message, user)", with "repair:" before it or none.
+// One line, for a person and for a ticket: "repair: decodes(block) @multithread; reports(error_message, user) | given: ... |
+// when: legacy & dict_mode | preserve: frame_format | symptom: ...". Only the claims have to be there.
 Result<Task> parse_task(std::string_view line);
+std::string task_line(const Task& t);
 // What of it the dictionary cannot read, a sentence each.
 std::vector<std::string> check_task(const project::Words& words, const Task& t);
 
