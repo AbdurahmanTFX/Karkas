@@ -326,6 +326,7 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   get(t, "limits", "max_steps_orchestrator", cfg.max_steps_orchestrator);
   get(t, "limits", "max_steps_architect", cfg.max_steps_architect);
   get(t, "limits", "max_steps_tester", cfg.max_steps_tester);
+  get(t, "limits", "max_steps_designer", cfg.max_steps_designer);
   get(t, "limits", "max_tokens_per_run", cfg.max_tokens_per_run);
   get(t, "limits", "max_parallel_agents", cfg.max_parallel_agents);
   get(t, "limits", "chat_tokens", cfg.chat_tokens);
@@ -373,6 +374,13 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   if (auto v = t["agents"]["auto_approve"].value<std::string>()) cfg.auto_approve = *v == "true" || *v == "on" || *v == "1";
   get(t, "agents", "review_changes", cfg.review_changes);
   get(t, "agents", "done_needs_change", cfg.done_needs_change);
+  // The chat writes them as strings, a person may write true / false (docs/adr/0093).
+  for (auto [key, flag] : {std::pair{"tester", &cfg.tester_on}, std::pair{"designer", &cfg.designer_on}}) {
+    if (auto b = t["agents"][key].value<bool>()) *flag = *b;
+    if (auto v = t["agents"][key].value<std::string>()) *flag = *v == "true" || *v == "on" || *v == "1";
+  }
+  get(t, "design", "screenshot_command", cfg.design_command);
+  get(t, "design", "browser", cfg.design_browser);
   if (auto v = t["agents"]["review_changes"].value<std::string>()) cfg.review_changes = *v == "true" || *v == "on" || *v == "1";
   if (cfg.cache_ttl != "5m" && cfg.cache_ttl != "1h") {
     return fail("config", fmt::format("[cache] ttl must be \"5m\" or \"1h\", got \"{}\"", cfg.cache_ttl),

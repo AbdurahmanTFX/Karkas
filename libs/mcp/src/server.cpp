@@ -172,7 +172,7 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                    {{"block", str_prop("block id; empty = the project")},
                     {"role", {{"type", "string"},
                               {"enum", {"worker", "tester", "integration_tester", "architect", "orchestrator", "navigator",
-                                        "composer", "ask"}},
+                                        "composer", "ask", "designer"}},
                               {"description", "default: worker for a leaf, architect for a group or the project"}}}}}}});
   }
   if (o.brief) {

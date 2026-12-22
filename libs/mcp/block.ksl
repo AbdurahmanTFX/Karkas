@@ -7,3 +7,4 @@ fn      serve(in, out) -> int
 call    libs.index:view
 use     libs.core
 inv     stdout carries only protocol messages
+inv     a turn carries pictures only from .karkas/design/ of its project

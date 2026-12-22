@@ -1801,7 +1801,7 @@ AiHealth check_ai_health(const core::Config& cfg, const DiscoverOptions& opts) {
   std::map<std::string, std::vector<std::string>> used;
   static const std::map<std::string, std::string, std::less<>> kRoleDefaults = {
       {"architect", "strong"}, {"orchestrator", "strong"}, {"navigator", "medium"}, {"tester", "cheap"},
-      {"integration_tester", "medium"}, {"composer", "medium"}, {"ask", "cheap"}};
+      {"integration_tester", "medium"}, {"composer", "medium"}, {"ask", "cheap"}, {"designer", "medium"}};
   auto use = [&](const std::string& tier, std::string where) {
     if (!tier.empty()) used[tier].push_back(std::move(where));
   };
