@@ -7,6 +7,7 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <nlohmann/json.hpp>
 #include <thread>
 
@@ -355,6 +356,221 @@ bool is_async_agent_call(std::string_view line) {
   return name == "kk_agent_next" || name == "kk_agent_act";
 }
 
+// The answer to "initialize": the protocol version asked for when it is known, the server and how to use it.
+json initialize_result(const ServerOptions& o, const json& params) {
+  if (o.on_initialize) {
+    std::string client_name;
+    if (auto ci = params.find("clientInfo"); ci != params.end() && ci->is_object()) {
+      if (auto n = ci->find("name"); n != ci->end() && n->is_string()) client_name = n->get<std::string>();
+    }
+    o.on_initialize(client_name);
+  }
+  std::string requested = params.value("protocolVersion", "");
+  const auto& sv = Server::supported_versions();
+  std::string version = std::find(sv.begin(), sv.end(), requested) != sv.end() ? requested : sv.front();
+  return {{"protocolVersion", version},
+          {"capabilities", {{"tools", {{"listChanged", false}}}}},
+          {"serverInfo", {{"name", "karkas"}, {"version", o.version}}},
+          {"instructions", o.instructions ? o.instructions() : std::string(base::trim(template_text("prompts/mcp_instructions.txt")))}};
+}
+
+// One call of a tool: its id, name and arguments; the answers are JSON-RPC responses.
+struct Call {
+  const json& id;
+  const std::string& name;
+  const json& args;
+
+  [[nodiscard]] std::string text(const std::string& t, bool is_error = false) const { return response(id, text_result(t, is_error)); }
+  [[nodiscard]] std::string of(const Result<std::string>& r) const { return r ? text(*r) : text(r.error().message, true); }
+  [[nodiscard]] std::string arg(const char* key) const { return base::json_text(args, key); }
+  // The strings of an array argument; what is no string is left out.
+  [[nodiscard]] std::vector<std::string> strings(const char* key) const {
+    std::vector<std::string> out;
+    if (args.contains(key) && args[key].is_array()) {
+      for (const auto& v : args[key]) {
+        if (v.is_string()) out.push_back(v.get<std::string>());
+      }
+    }
+    return out;
+  }
+};
+
+// The texts of the method: the guide (the one of a notes project there) and the reference of the cards.
+std::optional<std::string> text_tool(const Call& c, analysis::Index& idx) {
+  if (c.name == "kk_guide") {
+    const auto* s = idx.schema();
+    std::string_view tpl = (s != nullptr && project::is_notes_project(s->project)) ? "target/karkas_notes_guide.md" : "target/karkas_guide_full.md";
+    return c.text(template_text(tpl));
+  }
+  if (c.name == "kk_ksl_reference") {
+    return c.text(template_text("prompts/ksl_reference.txt") + "\n" + template_text("prompts/ksl_change_example.txt"));
+  }
+  return std::nullopt;
+}
+
+// The program's agents (ADR 0024) need no index; their turns may be answered on other threads, so they never touch it.
+std::optional<std::string> agents_tool(const Call& c, const ServerOptions& o) {
+  if (c.name == "kk_task" || c.name == "kk_debug") {
+    return c.of(o.start_ticket(c.name == "kk_task" ? "feature" : "bug", c.arg("text"), c.strings("facts"), c.arg("block"), c.arg("agent")));
+  }
+  if (c.name == "kk_ticket_run") return c.of(o.run_ticket(c.arg("id"), c.args.value("force", false), c.arg("note"), c.arg("agent")));
+  if (c.name == "kk_prototype") {
+    json sketch = c.args.is_object() ? c.args : json::object();
+    sketch.erase("action");
+    return c.of(o.prototype(c.arg("action"), sketch.dump()));
+  }
+  if (c.name == "kk_implement") {
+    auto target = c.arg("target");
+    return c.of(o.implement(target.empty() ? std::string("all") : target));
+  }
+  if (c.name == "kk_agent_next") {
+    int wait = std::clamp(c.args.value("wait_s", 20), 0, 300);
+    return c.text(o.agent_next(c.arg("run"), wait, c.args.value("list", false), c.arg("after"), c.strings("seen")));
+  }
+  if (c.name == "kk_agent_act") {
+    int wait = std::clamp(c.args.value("wait_s", 60), 0, 300);
+    std::string calls = c.args.contains("calls") ? c.args["calls"].dump() : "[]";
+    return c.of(o.agent_act(c.arg("turn"), c.arg("text"), calls, wait));
+  }
+  return std::nullopt;
+}
+
+// kk_now: the state of the work, or a note added to it.
+std::string now_tool(const Call& c, analysis::Index& idx, const ServerOptions& o) {
+  project::NowNotes add;
+  if (c.args.contains("decided")) add.decided.push_back(c.arg("decided"));
+  if (c.args.contains("tried")) add.tried.push_back(c.arg("tried"));
+  if (c.args.contains("done")) add.done.push_back(c.arg("done"));
+  add.next = c.arg("next");
+  if (add.empty()) return c.text(analysis::Views(idx).now());
+  if (auto r = project::note_now(idx.root(), add); !r) return c.text(r.error().message, true);
+  if (add.done.empty()) return c.text("noted\n");
+  const auto used = o.used_so_far ? o.used_so_far() : std::string();
+  return c.text("noted. With the result tell the user that this chat may be cleared (/clear in Claude Code): a new one gets "
+                "the state from kk_now." +
+                (used.empty() ? std::string() : " This chat so far: " + used + ".") + "\n");
+}
+
+// kk_note_bug: a bug found on the way becomes a ticket for the user; a block that already has an open bug ticket gets no
+// second one (ADR 0050).
+std::string note_bug(const Call& c, analysis::Index& idx) {
+  auto summary = std::string(base::trim(c.arg("summary")));
+  if (summary.empty()) return c.text("summary is required", true);
+  std::vector<std::string> facts;
+  const auto where = std::string(base::trim(c.arg("where")));
+  if (!where.empty()) facts.push_back("found at " + where);
+  if (auto e = std::string(base::trim(c.arg("evidence"))); !e.empty()) facts.push_back("evidence " + e);
+  project::TicketStore store(idx.root());
+  // The block it is about.
+  std::string block;
+  if (const auto* schema = idx.schema(); schema != nullptr) {
+    block = project::block_named_in(where, *schema);
+    if (block.empty()) block = project::block_named_in(summary, *schema);
+    if (!block.empty() && !c.args.value("distinct", false)) {
+      auto bugs = project::open_bugs(store, *schema);
+      if (bugs) {
+        if (auto it = bugs->find(block); it != bugs->end() && !it->second.empty()) {
+          const auto& noted = it->second;
+          if (noted.size() == 1) {
+            return c.text(fmt::format("already noted as {} ({}). Name it in your report. If this is "
+                                      "a different bug in {}, call again with distinct=true.\n",
+                                      noted[0].id, noted[0].symptom.value, block));
+          }
+          // Every open ticket of the block, so a repeat of the second one is recognised too.
+          std::string list;
+          for (const auto& t : noted) list += fmt::format("{}{} ({})", list.empty() ? "" : "; ", t.id, t.symptom.value);
+          return c.text(fmt::format("already noted in {}: {}. If one of them is yours, name it in "
+                                    "your report; if this is a different bug, call again with "
+                                    "distinct=true.\n",
+                                    block, list));
+        }
+      }
+    }
+  }
+  if (!block.empty()) facts.push_back("block " + block);
+  auto t = store.create(project::TicketKind::Bug, "agent", summary, facts);
+  if (!t) return c.text(t.error().message, true);
+  return c.text(fmt::format("noted {} (open, for the user). Do not fix it now: name it in your "
+                            "report and go on with your task.\n",
+                            t->id));
+}
+
+// kk_ticket_view and kk_ticket_append.
+std::string ticket_tool(const Call& c, analysis::Index& idx) {
+  project::TicketStore store(idx.root());
+  std::string tid = c.arg("id");
+  if (c.name == "kk_ticket_append") {
+    auto r = store.append_line(tid, c.arg("line"));
+    if (!r) return c.text(r.error().message, true);
+    return c.text("ok\n");
+  }
+  auto t = store.load(tid);
+  if (!t) return c.text(t.error().message, true);
+  std::string at = c.arg("at");
+  return c.text(at.empty() ? project::write_ticket(*t) : project::path_view(*t, at));
+}
+
+// kk_view: a group at level 1, a leaf at level 2, unless the call names one; the model line of the block at the end.
+std::string view_tool(const Call& c, analysis::Index& idx, const ServerOptions& o, const analysis::ViewOptions& vo) {
+  std::string b = c.arg("block");
+  int level = c.args.value("level", 0);
+  if (level == 0) {
+    auto snap = idx.snapshot();
+    const auto* row = snap.block(b);
+    level = row != nullptr && row->kind == "group" ? 1 : 2;
+  }
+  auto v = analysis::Views(idx).view(b, level, vo);
+  if (v && o.model_hint) *v += o.model_hint(b);
+  return c.of(v);
+}
+
+// kk_drift: the issues of a block, or of the whole project with the warnings counted and shown by example (ADR 0088).
+std::string drift_tool(const Call& c, analysis::Index& idx) {
+  const auto b = c.arg("block");
+  if (!b.empty()) return c.of(analysis::Views(idx).drift(b));
+  const auto all = idx.issues();
+  constexpr std::size_t kShort = 15;
+  if (all.size() <= kShort) return c.of(analysis::Views(idx).drift(""));
+  return c.text(project::issues_summary(all) + "(kk_drift(block) lists every one of a block)\n");
+}
+
+// The tools that read the index (updated before the call): views, notes, tickets and the services of the program.
+std::string index_tool(const Call& c, analysis::Index& idx, const ServerOptions& o) {
+  const std::string& name = c.name;
+  analysis::ViewOptions vo{c.args.value("use", false)};
+  analysis::Views views(idx);
+  if (name == "kk_now") return now_tool(c, idx, o);
+  if (name == "kk_overview") return c.of(views.overview(vo));
+  if (name == "kk_pins") return c.text(o.pins(c.arg("block")));
+  if (name == "kk_ready") return c.text(o.ready());
+  if (name == "kk_view") return view_tool(c, idx, o, vo);
+  if (name == "kk_children") return c.of(views.children(c.arg("block")));
+  if (name == "kk_neighbors") {
+    std::string dir = c.arg("dir");
+    return c.of(views.neighbors(c.arg("block"), c.arg("kind"), dir.empty() ? "both" : dir));
+  }
+  if (name == "kk_dependents") return c.of(views.dependents(c.arg("block")));
+  if (name == "kk_path") return c.of(views.path(c.arg("from"), c.arg("to")));
+  if (name == "kk_removal_impact") return c.of(views.removal_impact(c.arg("target"), c.arg("kind"), o.analyzer));
+  if (name == "kk_search") return c.of(views.search(c.arg("text")));
+  if (name == "kk_locate") return c.of(views.locate(c.arg("text")));
+  if (name == "kk_history") return c.of(views.history(c.arg("block"), c.args.value("n", 10)));
+  if (name == "kk_status") return c.of(views.status(c.arg("block")));
+  if (name == "kk_probes") return c.of(views.probes(c.arg("target")));
+  if (name == "kk_code") return c.of(views.code_of(c.arg("block"), c.arg("name")));
+  if (name == "kk_drift") return drift_tool(c, idx);
+  if (name == "kk_note_bug") return note_bug(c, idx);
+  if (name == "kk_ticket_view" || name == "kk_ticket_append") return ticket_tool(c, idx);
+  if (name == "kk_run_tests") return c.text(o.run_tests(c.arg("block")));
+  if (name == "kk_check") return c.text(o.check());
+  if (name == "kk_propose_change") return c.of(o.propose_change(c.arg("reason"), c.arg("diff")));
+  if (name == "kk_changes") return c.of(o.changes(c.arg("id")));
+  if (name == "kk_model_for") return c.of(o.model_for(c.arg("block"), c.arg("role")));
+  if (name == "kk_brief") return c.of(o.brief(c.arg("block"), c.arg("task")));
+  if (name == "kk_review") return c.of(o.review(c.arg("block")));
+  return error(c.id, kMethodNotFound, "unknown tool: " + name);
+}
+
 }  // namespace
 
 const std::vector<std::string>& Server::supported_versions() {
@@ -404,209 +620,23 @@ std::optional<std::string> Server::handle(std::string_view line) {
   if (is_notification) return std::nullopt;
 
   try {
-    if (method == "initialize") {
-      if (opts_.on_initialize) {
-        std::string client_name;
-        if (auto ci = params.find("clientInfo"); ci != params.end() && ci->is_object()) {
-          if (auto n = ci->find("name"); n != ci->end() && n->is_string()) client_name = n->get<std::string>();
-        }
-        opts_.on_initialize(client_name);
-      }
-      std::string requested = params.value("protocolVersion", "");
-      const auto& sv = supported_versions();
-      std::string version = std::find(sv.begin(), sv.end(), requested) != sv.end() ? requested : sv.front();
-      json result = {
-          {"protocolVersion", version},
-          {"capabilities", {{"tools", {{"listChanged", false}}}}},
-          {"serverInfo", {{"name", "karkas"}, {"version", opts_.version}}},
-          {"instructions", opts_.instructions ? opts_.instructions() : std::string(base::trim(template_text("prompts/mcp_instructions.txt")))}};
-      return response(id, result);
-    }
+    if (method == "initialize") return response(id, initialize_result(opts_, params));
     if (method == "ping") return response(id, json::object());
     if (method == "tools/list") return response(id, json::parse(tools_json()));
     if (method == "tools/call") {
       std::string name = params.value("name", "");
       json args = params.value("arguments", json::object());
+      const Call call{id, name, args};
       auto call_tool = [&]() -> std::string {
         auto tools = make_tools(opts_);
         if (std::none_of(tools.begin(), tools.end(), [&](const Tool& t) { return t.name == name; })) {
           return error(id, kInvalidParams, "unknown tool: " + name);
         }
-        if (name == "kk_guide") {
-          const auto* s = idx_.schema();
-          std::string_view tpl =
-              (s != nullptr && project::is_notes_project(s->project)) ? "target/karkas_notes_guide.md" : "target/karkas_guide_full.md";
-          return response(id, text_result(template_text(tpl), false));
-        }
-        if (name == "kk_ksl_reference") {
-          return response(id, text_result(template_text("prompts/ksl_reference.txt") + "\n" +
-                                              template_text("prompts/ksl_change_example.txt"),
-                                          false));
-        }
-        // The program's agents (ADR 0024) need no index; their turns may be answered on other
-        // threads, so they never touch it.
-        auto result = [&](const Result<std::string>& r) {
-          return response(id, r ? text_result(*r, false) : text_result(r.error().message, true));
-        };
-        if (name == "kk_task" || name == "kk_debug") {
-          std::vector<std::string> facts;
-          if (args.contains("facts") && args["facts"].is_array()) {
-            for (const auto& f : args["facts"]) {
-              if (f.is_string()) facts.push_back(f.get<std::string>());
-            }
-          }
-          return result(opts_.start_ticket(name == "kk_task" ? "feature" : "bug", base::json_text(args, "text"), facts, base::json_text(args, "block"), base::json_text(args, "agent")));
-        }
-        if (name == "kk_ticket_run") return result(opts_.run_ticket(base::json_text(args, "id"), args.value("force", false), base::json_text(args, "note"), base::json_text(args, "agent")));
-        if (name == "kk_prototype") {
-          json sketch = args.is_object() ? args : json::object();
-          sketch.erase("action");
-          return result(opts_.prototype(base::json_text(args, "action"), sketch.dump()));
-        }
-        if (name == "kk_implement") {
-          auto target = base::json_text(args, "target");
-          return result(opts_.implement(target.empty() ? std::string("all") : target));
-        }
-        if (name == "kk_agent_next") {
-          int wait = std::clamp(args.value("wait_s", 20), 0, 300);
-          std::vector<std::string> seen;
-          if (args.contains("seen") && args["seen"].is_array()) {
-            for (const auto& r : args["seen"]) {
-              if (r.is_string()) seen.push_back(r.get<std::string>());
-            }
-          }
-          return response(id, text_result(opts_.agent_next(base::json_text(args, "run"), wait, args.value("list", false), base::json_text(args, "after"), seen), false));
-        }
-        if (name == "kk_agent_act") {
-          int wait = std::clamp(args.value("wait_s", 60), 0, 300);
-          std::string calls = args.contains("calls") ? args["calls"].dump() : "[]";
-          return result(opts_.agent_act(base::json_text(args, "turn"), base::json_text(args, "text"), calls, wait));
-        }
+        if (auto r = text_tool(call, idx_)) return *r;
+        if (auto r = agents_tool(call, opts_)) return *r;
         std::lock_guard idx_lock(idx_mu_);
-        if (auto st = idx_.update({false, opts_.analyzer}); !st) {
-          return response(id, text_result("index update failed: " + st.error().str(), true));
-        }
-        auto out = [&](const Result<std::string>& r) {
-          return r ? response(id, text_result(*r, false)) : response(id, text_result(r.error().message, true));
-        };
-        analysis::ViewOptions vo{args.value("use", false)};
-        if (name == "kk_now") {
-          project::NowNotes add;
-          if (args.contains("decided")) add.decided.push_back(base::json_text(args, "decided"));
-          if (args.contains("tried")) add.tried.push_back(base::json_text(args, "tried"));
-          if (args.contains("done")) add.done.push_back(base::json_text(args, "done"));
-          add.next = base::json_text(args, "next");
-          if (add.empty()) return response(id, text_result(analysis::Views(idx_).now(), false));
-          if (auto r = project::note_now(idx_.root(), add); !r) return response(id, text_result(r.error().message, true));
-          if (add.done.empty()) return response(id, text_result("noted\n", false));
-          const auto used = opts_.used_so_far ? opts_.used_so_far() : std::string();
-          return response(id, text_result("noted. With the result tell the user that this chat may be cleared (/clear in Claude Code): a new one gets "
-                                          "the state from kk_now." +
-                                              (used.empty() ? std::string() : " This chat so far: " + used + ".") + "\n",
-                                          false));
-        }
-        if (name == "kk_overview") return out(analysis::Views(idx_).overview(vo));
-        if (name == "kk_pins") return response(id, text_result(opts_.pins(base::json_text(args, "block")), false));
-        if (name == "kk_ready") return response(id, text_result(opts_.ready(), false));
-        if (name == "kk_view") {
-          std::string b = base::json_text(args, "block");
-          int level = args.value("level", 0);
-          if (level == 0) {
-            auto snap = idx_.snapshot();
-            const auto* row = snap.block(b);
-            level = row != nullptr && row->kind == "group" ? 1 : 2;
-          }
-          auto v = analysis::Views(idx_).view(b, level, vo);
-          if (v && opts_.model_hint) *v += opts_.model_hint(b);
-          return out(v);
-        }
-        if (name == "kk_children") return out(analysis::Views(idx_).children(base::json_text(args, "block")));
-        if (name == "kk_neighbors") {
-          std::string dir = base::json_text(args, "dir");
-          return out(analysis::Views(idx_).neighbors(base::json_text(args, "block"), base::json_text(args, "kind"), dir.empty() ? "both" : dir));
-        }
-        if (name == "kk_dependents") return out(analysis::Views(idx_).dependents(base::json_text(args, "block")));
-        if (name == "kk_path") return out(analysis::Views(idx_).path(base::json_text(args, "from"), base::json_text(args, "to")));
-        if (name == "kk_removal_impact") return out(analysis::Views(idx_).removal_impact(base::json_text(args, "target"), base::json_text(args, "kind"), opts_.analyzer));
-        if (name == "kk_search") return out(analysis::Views(idx_).search(base::json_text(args, "text")));
-        if (name == "kk_locate") return out(analysis::Views(idx_).locate(base::json_text(args, "text")));
-        if (name == "kk_history") return out(analysis::Views(idx_).history(base::json_text(args, "block"), args.value("n", 10)));
-        if (name == "kk_status") return out(analysis::Views(idx_).status(base::json_text(args, "block")));
-        if (name == "kk_probes") return out(analysis::Views(idx_).probes(base::json_text(args, "target")));
-        if (name == "kk_code") return out(analysis::Views(idx_).code_of(base::json_text(args, "block"), base::json_text(args, "name")));
-        if (name == "kk_drift") {
-          const auto b = base::json_text(args, "block");
-          if (!b.empty()) return out(analysis::Views(idx_).drift(b));
-          // The whole project: the errors, the warnings counted with examples (ADR 0088).
-          const auto all = idx_.issues();
-          constexpr std::size_t kShort = 15;
-          if (all.size() <= kShort) return out(analysis::Views(idx_).drift(""));
-          return response(id, text_result(project::issues_summary(all) + "(kk_drift(block) lists every one of a block)\n", false));
-        }
-        if (name == "kk_note_bug") {
-          auto summary = std::string(base::trim(base::json_text(args, "summary")));
-          if (summary.empty()) return response(id, text_result("summary is required", true));
-          std::vector<std::string> facts;
-          const auto where = std::string(base::trim(base::json_text(args, "where")));
-          if (!where.empty()) facts.push_back("found at " + where);
-          if (auto e = std::string(base::trim(base::json_text(args, "evidence"))); !e.empty()) facts.push_back("evidence " + e);
-          project::TicketStore store(idx_.root());
-          // The block it is about; a block that already has an open bug ticket gets no second one (ADR 0050).
-          std::string block;
-          if (const auto* schema = idx_.schema(); schema != nullptr) {
-            block = project::block_named_in(where, *schema);
-            if (block.empty()) block = project::block_named_in(summary, *schema);
-            if (!block.empty() && !args.value("distinct", false)) {
-              auto bugs = project::open_bugs(store, *schema);
-              if (bugs) {
-                if (auto it = bugs->find(block); it != bugs->end() && !it->second.empty()) {
-                  const auto& noted = it->second;
-                  if (noted.size() == 1) {
-                    return response(id, text_result(fmt::format("already noted as {} ({}). Name it in your report. If this is "
-                                                                "a different bug in {}, call again with distinct=true.\n",
-                                                                noted[0].id, noted[0].symptom.value, block),
-                                                    false));
-                  }
-                  // Every open ticket of the block, so a repeat of the second one is recognised too.
-                  std::string list;
-                  for (const auto& t : noted) list += fmt::format("{}{} ({})", list.empty() ? "" : "; ", t.id, t.symptom.value);
-                  return response(id, text_result(fmt::format("already noted in {}: {}. If one of them is yours, name it in "
-                                                              "your report; if this is a different bug, call again with "
-                                                              "distinct=true.\n",
-                                                              block, list),
-                                                  false));
-                }
-              }
-            }
-          }
-          if (!block.empty()) facts.push_back("block " + block);
-          auto t = store.create(project::TicketKind::Bug, "agent", summary, facts);
-          if (!t) return response(id, text_result(t.error().message, true));
-          return response(id, text_result(fmt::format("noted {} (open, for the user). Do not fix it now: name it in your "
-                                                      "report and go on with your task.\n", t->id),
-                                          false));
-        }
-        if (name == "kk_ticket_view" || name == "kk_ticket_append") {
-          project::TicketStore store(idx_.root());
-          std::string tid = base::json_text(args, "id");
-          if (name == "kk_ticket_append") {
-            auto r = store.append_line(tid, base::json_text(args, "line"));
-            if (!r) return response(id, text_result(r.error().message, true));
-            return response(id, text_result("ok\n", false));
-          }
-          auto t = store.load(tid);
-          if (!t) return response(id, text_result(t.error().message, true));
-          std::string at = base::json_text(args, "at");
-          return response(id, text_result(at.empty() ? project::write_ticket(*t) : project::path_view(*t, at), false));
-        }
-        if (name == "kk_run_tests") return response(id, text_result(opts_.run_tests(base::json_text(args, "block")), false));
-        if (name == "kk_check") return response(id, text_result(opts_.check(), false));
-        if (name == "kk_propose_change") return out(opts_.propose_change(base::json_text(args, "reason"), base::json_text(args, "diff")));
-        if (name == "kk_changes") return out(opts_.changes(base::json_text(args, "id")));
-        if (name == "kk_model_for") return out(opts_.model_for(base::json_text(args, "block"), base::json_text(args, "role")));
-        if (name == "kk_brief") return out(opts_.brief(base::json_text(args, "block"), base::json_text(args, "task")));
-        if (name == "kk_review") return out(opts_.review(base::json_text(args, "block")));
-        return error(id, kMethodNotFound, "unknown tool: " + name);
+        if (auto st = idx_.update({false, opts_.analyzer}); !st) return call.text("index update failed: " + st.error().str(), true);
+        return index_tool(call, idx_, opts_);
       };
       // Every call is logged (with its time) so a session can be followed in .karkas/karkas.log.
       auto t0 = std::chrono::steady_clock::now();
