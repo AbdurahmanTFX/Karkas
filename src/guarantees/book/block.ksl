@@ -9,6 +9,7 @@ fn      card_text(book, what) -> Result<string>
 fn      find_text(book, task, options) -> Result<string>
 fn      slice_text(book, part, budget) -> Result<string>
 fn      words_text(words, about) -> string
+fn      sheet_of(book, scope) -> Sheet
 call    analysis.index:cached_facts
 call    analysis.index:schema
 call    guarantees.change:behind
@@ -21,6 +22,8 @@ call    guarantees.search:to_json
 call    guarantees.search:to_text
 call    guarantees.slice:slice_of
 call    guarantees.slice:predicates_text
+call    guarantees.change:evidence_of
+call    guarantees.slice:words_of
 use     analysis.facts
 use     analysis.units
 use     base.text

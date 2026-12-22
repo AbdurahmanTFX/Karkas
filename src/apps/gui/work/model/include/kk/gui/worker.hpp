@@ -20,11 +20,17 @@
 #include "kk/base/markdown.hpp"
 #include "kk/edit/edit.hpp"
 #include "kk/edit/notes.hpp"
+#include "kk/guarantees/sheet.hpp"
 #include "kk/layout/layout.hpp"
 #include "kk/models/metrics.hpp"
 #include "kk/project/config.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
+
+namespace kk::analysis {
+class ICodeAnalyzer;
+class Index;
+}  // namespace kk::analysis
 
 namespace kk::gui {
 
@@ -109,6 +115,9 @@ struct Model {
   std::vector<project::Change> changes;
   std::vector<models::ActiveRun> active;
   std::string card_text, view_text, code_text, ticket_text, change_preview;
+  // What the parts of the selected block or group guarantee, of the project when nothing is selected (docs/adr/0095); null:
+  // the project has no dictionary of formulas.
+  std::shared_ptr<const guarantees::Sheet> formulas;
   ChangeGhost ghost;         // of the selected change
   std::string change_cards;  // its cards before → after (unified diff)
   std::vector<std::string> files;  // code files of the selected block (relative to root)
@@ -188,6 +197,9 @@ class Worker {
   void approve_proposal(const std::string& id);
   void reject_proposal(const std::string& id);
   void link_mention(const std::string& src, const std::string& dst);
+  // A human looked at guarantees ("G1") of a part ("lib.fse:table"), at the whole part when none is named, and says that they
+  // hold for the code as it is (docs/adr/0095).
+  void confirm_guarantees(const std::string& part, const std::vector<std::string>& ids);
   // Asks one agent run to stop (its stop file; ADR 0019).
   void stop_run(const fs::path& journal);
   // Saves the rows removed from the bottom panels (.karkas/cleared.json).
@@ -227,6 +239,12 @@ class Worker {
   std::uint64_t insert_id_ = 0;
   void push_insert(const std::string& note_file, std::string text);
   std::uint64_t serial_ = 0;
+  // The formulas (docs/adr/0095): the index and the analyzer of loop(), the last sheet and what it is of.
+  analysis::Index* index_ = nullptr;
+  analysis::ICodeAnalyzer* analyzer_ = nullptr;
+  std::shared_ptr<const guarantees::Sheet> sheet_;
+  std::optional<std::string> sheet_for_;  // none: the code or a card changed since
+  void refresh_sheet(const std::string& scope);
 };
 
 }  // namespace kk::gui

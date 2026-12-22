@@ -583,6 +583,10 @@ void Inspector::draw(const Model& m) {
       }
       ImGui::Spacing();
     }
+    if (m.formulas && m.formulas->scope.empty() && m.formulas->marked > 0) {
+      const auto title = fmt::format("{} ({}/{})###proj_formulas", tr("PARTS AND FORMULAS"), m.formulas->marked, m.formulas->all);
+      if (ui::section(title.c_str())) formulas(m, "");
+    }
     if (!s_.notes) {
       marks_.refresh_pins(m);
       const int pins = marks_.pins("");
@@ -686,6 +690,11 @@ void Inspector::draw(const Model& m) {
     // Guarantees belong to leaves and shared blocks (3.8): shown (and editable) for them even when none is written yet.
     bool can_have = b->kind == "leaf" || b->kind == "shared";
     if ((n > 0 || can_have) && ui::section(ui::counted(tr("INVARIANTS"), n, "###inv").c_str())) guarantees(m, *b);
+  }
+  {
+    const auto* f = m.formulas && m.formulas->scope == b->id ? m.formulas.get() : nullptr;
+    const std::string title = f != nullptr && f->all > 0 ? fmt::format("{} ({}/{})", tr("PARTS AND FORMULAS"), f->marked, f->all) : std::string(tr("PARTS AND FORMULAS"));
+    if (ui::section((title + "###formulas").c_str(), f != nullptr && f->marked > 0)) formulas(m, b->id);
   }
   if (!s_.notes) {
     marks_.refresh_pins(m);

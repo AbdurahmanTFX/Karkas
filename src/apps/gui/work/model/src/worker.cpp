@@ -15,8 +15,11 @@
 #include "kk/build/run.hpp"
 #include "kk/edit/changes.hpp"
 #include "kk/edit/edit.hpp"
+#include "kk/edit/marks.hpp"
 #include "kk/edit/notes.hpp"
+#include "kk/guarantees/book.hpp"
 #include "kk/guarantees/change.hpp"
+#include "kk/guarantees/sheet.hpp"
 #include "kk/layout/layout.hpp"
 #include "kk/models/metrics.hpp"
 #include "kk/project/config.hpp"
@@ -301,6 +304,30 @@ void Worker::link_mention(const std::string& src, const std::string& dst) {
     }
     auto r = edit::link_mention(*s, src, dst);
     message_ = !r ? r.error().message : *r ? fmt::format(fmt::runtime(tr("link: {} -> {}")), src, dst) : tr("nothing to link any more");
+    files_changed_ = true;
+  });
+}
+
+void Worker::refresh_sheet(const std::string& scope) {
+  if (sheet_for_ == scope) return;
+  sheet_for_ = scope;
+  sheet_.reset();
+  if (notes_ || index_ == nullptr || index_->schema() == nullptr || index_->schema()->words.own().empty()) return;
+  if (const auto book = guarantees::Book::open(*index_, analyzer_)) sheet_ = std::make_shared<guarantees::Sheet>(guarantees::sheet_of(**book, scope));
+}
+
+void Worker::confirm_guarantees(const std::string& part, const std::vector<std::string>& ids) {
+  post([this, part, ids] {
+    if (index_ == nullptr) return;
+    const auto book = guarantees::Book::open(*index_, analyzer_);
+    if (!book) {
+      message_ = book.error().message;
+      return;
+    }
+    const auto r = edit::Marks((*book)->schema(), (*book)->graph()).still_holds(part, ids, edit::Says::Human);
+    if (!r) message_ = r.error().message;
+    else if (!r->problems.empty()) message_ = base::join(r->problems, "; ");
+    else message_ = tr("confirmed: ") + base::join(ids.empty() ? std::vector{part} : std::vector{part, base::join(ids, " ")}, " ");
     files_changed_ = true;
   });
 }
@@ -873,6 +900,8 @@ void Worker::loop() {
     }
     cv_.notify_all();
   });
+  index_ = idx.get();
+  analyzer_ = analyzer.get();
   auto engine = layout::default_engine();
   layout::LayoutStore store(root_);
   while (true) {
@@ -941,6 +970,7 @@ void Worker::loop() {
       if (reindex || !model_) {
         auto st = idx->update({false, analyzer.get()});
         if (!st) message_ = st.error().str();
+        sheet_for_.reset();
       }
       m->index_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
       auto snap = std::make_shared<analysis::Snapshot>(idx->snapshot());
@@ -987,6 +1017,8 @@ void Worker::loop() {
                         (req.show_use ? "|use" : "");
       }
       m->runs = idx->runs();
+      refresh_sheet(snap->block(req.selected) != nullptr ? req.selected : std::string());
+      m->formulas = sheet_;
       if (!req.selected.empty()) {
         if (const auto* b = snap->block(req.selected)) {
           m->card_text = base::read_file(root_ / b->dir / "block.ksl").value_or("");

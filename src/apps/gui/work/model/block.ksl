@@ -25,6 +25,7 @@ fn      approve_proposal(id) -> void
 fn      reject_proposal(id) -> void
 fn      link_mention(src, dst) -> void
 fn      stop_run(journal) -> void
+fn      confirm_guarantees(part, ids) -> void
 call    analysis.cmake:has_own_cmake
 call    analysis.index:block
 call    analysis.index:open
@@ -49,6 +50,9 @@ call    agents.notes:approve_notes_proposal
 call    agents.notes:list
 call    agents.notes:notes_proposal_preview
 call    guarantees.change:code_analyzer
+call    edit.marks:still_holds
+call    guarantees.book:open
+call    guarantees.book:sheet_of
 use     base.markdown
 use     base.os
 use     base.text

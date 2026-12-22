@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "kk/analysis/snapshot.hpp"
-#include "kk/gui/worker.hpp"
+#include "kk/gui/worker.hpp"  // guarantees::Sheet comes with the model
 #include "kk/project/pins.hpp"
 #include "kk/project/remarks.hpp"
 
@@ -28,6 +28,11 @@ class Inspector {
   // Cards go through the KSL diff preview (checked, undoable); tickets are checked and written.
   void card_editor(const Model& m, const analysis::BlockRow& b);
   void guarantees(const Model& m, const analysis::BlockRow& b);
+  // What the parts of a block guarantee, of a group and the project ("") what the outside may rely on (docs/adr/0095).
+  void formulas(const Model& m, const std::string& scope);
+  void guarantee_row(const guarantees::Sheet::Give& g, const std::string& part);
+  static void need_row(const guarantees::Sheet::Need& n);
+  void outside_rows(const Model& m, const guarantees::Sheet& f);
   // Pins (docs/adr/0059): the list and the editor of a block's pins ("" = the project's).
   void pins_of(const std::string& block, const std::string& dir, bool group);
   // Remarks and requests of a block (docs/adr/0064).

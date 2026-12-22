@@ -2,12 +2,14 @@
 
 #include <nlohmann/json.hpp>
 #include <string>
+#include <vector>
 
 #include "kk/analysis/index.hpp"
 #include "kk/analysis/units.hpp"
 #include "kk/base/text.hpp"
 #include "kk/guarantees/book.hpp"
 #include "kk/guarantees/change.hpp"
+#include "kk/guarantees/sheet.hpp"
 #include "kk/test/code_project.hpp"
 #include "kk/test/toy_words.hpp"
 
@@ -144,4 +146,63 @@ TEST_CASE("book: the words, all or about something") {
   CHECK(contains(some, "table is=data"));  // what it is a kind of
   CHECK_FALSE(contains(some, "frame"));
   CHECK_FALSE(contains(some, "builds("));
+}
+
+TEST_CASE("book: the sheet of a block has its parts, where a guarantee stands and what its words mean") {
+  auto p = toy();
+  p.edit("io/fse/block.ksl", "ev=build_table\n", "ev=build_table doubt=\"not for zero\"\nproof   table.G1 \"tables are built\"\n");
+  const auto b = book(p);
+  const auto s = sheet_of(b, "io.fse");
+  CHECK(s.leaf);
+  CHECK(s.all == 2);
+  CHECK(s.marked == 1);
+  CHECK(s.stale == std::vector<std::string>{"io.fse:table"});
+  REQUIRE(s.parts.size() == 2);
+  const auto& table = s.parts[0];
+  CHECK(table.id == "io.fse:table");
+  CHECK(table.state == "carded");
+  CHECK(table.functions == std::vector<std::string>{"build_table"});
+  REQUIRE(table.gives.size() == 2);
+  const auto& g = table.gives[0];
+  CHECK(g.ref == "io.fse:table.G1");
+  CHECK(g.claim == "builds(fse_table)");
+  CHECK(contains(g.means, "fse_table: an FSE table"));
+  CHECK(contains(g.means, "builds(out): "));
+  CHECK(g.behind);  // the hash on the card is of other code
+  CHECK_FALSE(g.inner);
+  CHECK(g.tests == std::vector<std::string>{"tables are built"});
+  REQUIRE(g.evidence.size() == 1);
+  CHECK(g.evidence[0].function == "build_table");
+  CHECK(g.evidence[0].path == "blocks/io/fse/impl/fse.cpp");
+  CHECK(g.evidence[0].line == 3);
+  CHECK(table.gives[1].inner);
+  CHECK(table.gives[1].doubt == "not for zero");
+  CHECK(s.parts[1].state == "stub");
+
+  const auto read = sheet_of(b, "io.read");
+  REQUIRE(read.parts.size() == 1);
+  REQUIRE(read.parts[0].needs.size() == 2);
+  CHECK(read.parts[0].needs[0].by == "io.fse:table.G1");
+  CHECK_FALSE(read.parts[0].needs[0].open);
+}
+
+TEST_CASE("book: the sheet of a group is what the outside may rely on") {
+  auto p = toy();
+  CHECK(sheet_of(book(p), "io").gives.size() == 2);  // nobody uses it yet: all it offers, without what is for its own blocks only
+  p.edit("fog/block.ksl", "thread  any\n", "thread  any\ncall    io.read:read_frame\n");
+  p.set("fog/impl/fog.cpp", "#include \"read.hpp\"\nint lost(int n) { return read_frame(n); }\n");
+  const auto b = book(p);
+  const auto s = sheet_of(b, "io");
+  CHECK_FALSE(s.leaf);
+  CHECK(s.parts.empty());
+  CHECK(s.all == 3);
+  CHECK(s.marked == 2);
+  REQUIRE(s.gives.size() == 1);
+  CHECK(s.gives[0].ref == "io.read:frame.G1");
+  CHECK(s.gives[0].trust == "human");
+  REQUIRE(s.needs.size() == 1);
+  CHECK(s.needs[0].claim == "verifies(frame)");
+  CHECK(sheet_of(b, "").all == 4);
+  CHECK(sheet_of(b, "").stale == std::vector<std::string>{"io.fse:table"});
+  CHECK(sheet_of(b, "nobody").all == 0);
 }
