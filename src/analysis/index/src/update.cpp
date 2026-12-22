@@ -98,7 +98,15 @@ json facts_to_json(const FileFacts& f) {
   for (const auto& r : f.refs) {
     refs.push_back(json{{"l", r.line}, {"k", r.kind}, {"t", r.target}, {"y", r.system}, {"s", r.scope}});
   }
-  return json{{"symbols", syms}, {"refs", refs}};
+  json defs = json::array();
+  for (const auto& d : f.defs) {
+    json one{{"n", d.name}, {"k", d.kind}, {"f", d.from}, {"t", d.to}, {"h", d.hash}};
+    for (const auto& [key, list] : {std::pair("c", &d.calls), std::pair("u", &d.uses), std::pair("a", &d.also), std::pair("s", &d.flows)}) {
+      if (!list->empty()) one[key] = *list;
+    }
+    defs.push_back(std::move(one));
+  }
+  return json{{"symbols", syms}, {"refs", refs}, {"defs", defs}, {"rest", f.rest}};
 }
 
 FileFacts facts_from_json(const json& j) {
@@ -111,6 +119,12 @@ FileFacts facts_from_json(const json& j) {
   for (const auto& r : j.value("refs", json::array())) {
     f.refs.push_back(RefFact{r.value("l", 0), r.value("k", ""), r.value("t", ""), r.value("y", false), r.value("s", "")});
   }
+  using List = std::vector<std::string>;
+  for (const auto& d : j.value("defs", json::array())) {
+    f.defs.push_back(DefFact{d.value("n", ""), d.value("k", ""), d.value("f", 0), d.value("t", 0), d.value("h", ""), d.value("c", List{}),
+                             d.value("u", List{}), d.value("a", List{}), d.value("s", List{})});
+  }
+  f.rest = j.value("rest", "");
   return f;
 }
 

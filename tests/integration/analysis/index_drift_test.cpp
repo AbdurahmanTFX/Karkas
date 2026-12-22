@@ -2,9 +2,13 @@
 
 #include <cstddef>
 #include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
 
 #include "kk/analysis/analyzer.hpp"
 #include "kk/analysis/code_analyzer.hpp"
+#include "kk/analysis/code_files.hpp"
 #include "kk/analysis/drift.hpp"
 #include "kk/analysis/index.hpp"
 #include "kk/analysis/views.hpp"
@@ -80,4 +84,43 @@ TEST_CASE("drift: facts of another analyzer version are not reused (ADR 0029)") 
   REQUIRE(st);
   CHECK(st->changed);
   CHECK(b.analyzed > 0);  // every file again with the new analyzer
+}
+
+TEST_CASE("drift: the definitions of a file come from the cache as they were read (ADR 0095)") {
+  test::FixtureCopy p("wavkit");
+  auto text_of = [](const analysis::IndexFacts& all) {
+    std::string out;
+    for (const auto& [path, f] : all.facts) {
+      out += path + " " + f.rest + "\n";
+      for (const auto& d : f.defs) {
+        out += "  " + d.kind + " " + d.name + " " + std::to_string(d.from) + "-" + std::to_string(d.to) + " " + d.hash;
+        for (const auto* l : {&d.calls, &d.uses, &d.also, &d.flows}) out += " [" + base::join(*l, ",") + "]";
+        out += "\n";
+      }
+    }
+    return out;
+  };
+  struct Counting final : analysis::ICodeAnalyzer {
+    analysis::CodeAnalyzer inner;
+    int analyzed = 0;
+    analysis::FileFacts analyze(const analysis::CodeFile& f, std::string_view c) override {
+      ++analyzed;
+      return inner.analyze(f, c);
+    }
+    analysis::CheckOutput check(const project::Schema& s, const analysis::IndexFacts& f) override { return inner.check(s, f); }
+    [[nodiscard]] std::string version() const override { return inner.version(); }
+  };
+  auto read = [&](Counting& by) {
+    auto idx = analysis::Index::open(p.path());
+    REQUIRE(idx);
+    REQUIRE((*idx)->update({false, &by}));
+    return text_of((*idx)->cached_facts(analysis::collect_code_files(*(*idx)->schema()), &by));
+  };
+  Counting first, second;
+  const auto fresh = read(first);
+  CHECK(first.analyzed > 0);
+  CHECK(base::contains(fresh, "function "));
+  CHECK(base::contains(fresh, "type "));
+  CHECK(read(second) == fresh);
+  CHECK(second.analyzed == 0);
 }

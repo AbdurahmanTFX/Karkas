@@ -86,3 +86,31 @@ TEST_CASE("piece: Python by its indentation, Ruby by its end") {
   REQUIRE(r.size() == 1);
   CHECK(r[0].to == 5);
 }
+
+TEST_CASE("piece: the ends of every definition of a file from one reading") {
+  const std::string py = "def add(a):\n    return a\n\nclass Ring:\n    def pop(self):\n        return 1\n\nadd(1)\n";
+  const project::Cuts c(py, "a.py");
+  CHECK(c.end_of(1, "add") == 2);
+  CHECK(c.end_of(4, "Ring") == 6);
+  CHECK(c.end_of(5, "pop") == 6);
+  CHECK(c.end_of(8, "add") == 0);  // a call
+  CHECK(c.end_of(99, "add") == 0);
+  const std::string js = "function add(a) {\n  return a;\n}\nconst twice = (x) => add(x) + add(x);\n";
+  const project::Cuts j(js, "a.js");
+  CHECK(j.end_of(1, "add") == 3);
+  CHECK(j.end_of(4, "twice") == 4);
+}
+
+TEST_CASE("piece: a type without a body does not swallow the function after it where statements end with the line") {
+  const std::string go = "type ID int\n\nfunc (i ID) Next() ID {\n\treturn i + 1\n}\n\ntype Ring struct {\n\tsize int\n}\n";
+  const project::Cuts g(go, "a.go");
+  CHECK(g.end_of(1, "ID") == 0);
+  CHECK(g.end_of(3, "Next") == 5);
+  CHECK(g.end_of(7, "Ring") == 9);
+  const std::string kt =
+      "data class Point(val x: Int, val y: Int)\n\nfun add(a: Int): Int {\n    return a\n}\n\nclass Ring(\n    val size: Int,\n) : Base(size),\n    Closeable {\n    fun pop() {\n    }\n}\n";
+  const project::Cuts k(kt, "a.kt");
+  CHECK(k.end_of(1, "Point") == 0);
+  CHECK(k.end_of(7, "Ring") == 13);
+  CHECK(k.end_of(11, "pop") == 12);
+}

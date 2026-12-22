@@ -167,6 +167,28 @@ std::size_t after_body(const std::string& m, std::size_t i, bool cpp) {
   return std::string::npos;
 }
 
+// The header of a type goes from `from` to the brace at `brace` without ending on the way: a line break goes on only in
+// brackets, after a comma or a colon, and before one of them, the brace or a word like `extends`.
+bool same_header(const std::string& m, std::size_t from, std::size_t brace) {
+  for (auto i = from; i < brace; ++i) {
+    if (m[i] == '(' || m[i] == '[') {
+      const auto end = after_bracket(m, i);
+      if (end == std::string::npos || end > brace) return false;
+      i = end - 1;
+      continue;
+    }
+    if (m[i] != '\n') continue;
+    const auto last = m.find_last_not_of(" \t\r\n", i);
+    const auto next = skip_blank(m, i);
+    const auto rest = std::string_view(m).substr(next);
+    const bool goes_on = (last != std::string::npos && (m[last] == ',' || m[last] == ':')) || m[next] == '{' || m[next] == ':' || m[next] == ',' ||
+                         rest.starts_with("extends ") || rest.starts_with("with ") || rest.starts_with("where ") || rest.starts_with("derives ");
+    if (!goes_on) return false;
+    i = next - 1;
+  }
+  return true;
+}
+
 // The words before a name in its line.
 std::vector<std::string> words_before(const Source& s, std::size_t at) {
   const auto from = s.lines[static_cast<std::size_t>(s.line_of(at) - 1)];
@@ -197,7 +219,10 @@ std::size_t brace_end(const Source& s, std::size_t at, std::size_t end) {
   if (i >= m.size()) return std::string::npos;
   if (!before.empty() && kTypes.contains(before.back())) {
     const auto stop = m.find_first_of("{;", i);
-    return stop == std::string::npos || m[stop] == ';' ? std::string::npos : after_bracket(m, stop);
+    if (stop == std::string::npos || m[stop] == ';') return std::string::npos;
+    // Without semicolons `type ID int` has no body: the brace found is of the next definition.
+    if (one_of(s.lang, {"go", "kotlin", "scala", "swift"}) && !same_header(m, i, stop)) return std::string::npos;
+    return after_bracket(m, stop);
   }
   if (m[i] == '(') {
     i = after_bracket(m, i);
@@ -291,6 +316,37 @@ int with_head(const Source& s, int n) {
 
 }  // namespace
 
+namespace {
+
+// The last line of the definition whose name stands at [at, end); 0 when there is none.
+int last_line(const Source& s, std::size_t at, std::size_t end) {
+  if (one_of(s.lang, {"python", "ruby", "lua", "julia", "elixir"})) return block_end(s, s.line_of(at), words_before(s, at));
+  const auto stop = brace_end(s, at, end);
+  return stop == std::string::npos ? 0 : s.line_of(stop - 1);
+}
+
+}  // namespace
+
+struct Cuts::Text {
+  Source s;
+};
+
+Cuts::Cuts(std::string_view text, const std::filesystem::path& file) : text_(std::make_unique<Text>(Text{read_source(text, file)})) {}
+Cuts::~Cuts() = default;
+
+int Cuts::end_of(int line, std::string_view name) const {
+  const auto& s = text_->s;
+  if (name.empty() || line < 1 || line > s.count()) return 0;
+  const auto from = s.lines[static_cast<std::size_t>(line - 1)];
+  const auto stop = from + s.line(s.mask, line).size();
+  for (auto at = s.mask.find(name, from); at != std::string::npos && at < stop; at = s.mask.find(name, at + name.size())) {
+    const auto end = at + name.size();
+    if ((at > 0 && word_char(s.mask[at - 1])) || (end < s.mask.size() && word_char(s.mask[end]))) continue;
+    if (const int last = last_line(s, at, end); last != 0) return last;
+  }
+  return 0;
+}
+
 std::vector<Piece> pieces_of(std::string_view text, const std::filesystem::path& file, std::string_view name) {
   std::vector<Piece> out;
   const auto cut = name.find_last_of(":.");
@@ -302,7 +358,6 @@ std::vector<Piece> pieces_of(std::string_view text, const std::filesystem::path&
   std::vector<Piece> owners;  // the classes a qualified name may lie in
   if (!owner.empty()) owners = pieces_of(text, file, owner);
   const auto owner_word = owner.substr(owner.find_last_of(":.") == std::string::npos ? 0 : owner.find_last_of(":.") + 1);
-  const bool braces = !one_of(s.lang, {"python", "ruby", "lua", "julia", "elixir"});
   int covered = 0;  // the last line of the piece before: what lies inside it is in it
   for (auto at = s.mask.find(own); at != std::string::npos; at = s.mask.find(own, at + own.size())) {
     const auto end = at + own.size();
@@ -318,13 +373,7 @@ std::vector<Piece> pieces_of(std::string_view text, const std::filesystem::path&
       const bool inside = std::any_of(owners.begin(), owners.end(), [&](const Piece& p) { return n > p.from && n <= p.to; });
       if (!qualified && !inside) continue;
     }
-    int last = 0;
-    if (braces) {
-      const auto stop = brace_end(s, at, end);
-      if (stop != std::string::npos) last = s.line_of(stop - 1);
-    } else {
-      last = block_end(s, n, words_before(s, at));
-    }
+    const int last = last_line(s, at, end);
     if (last == 0) continue;
     Piece p;
     p.from = with_head(s, n);

@@ -7,6 +7,7 @@
 #include <regex>
 #include <set>
 
+#include "definitions.hpp"
 #include "kk/analysis/analyzer.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/lang.hpp"
@@ -1106,7 +1107,9 @@ class LexicalScan {
 }  // namespace
 
 FileFacts analyze_lexical(const project::Language& lang, std::string_view text, bool interface_file, std::string_view file) {
-  return LexicalScan(lang, text, interface_file, file).run();
+  auto facts = LexicalScan(lang, text, interface_file, file).run();
+  lexical_definitions(lang, text, file, facts);
+  return facts;
 }
 
 // --- imports --------------------------------------------------------------------------------------

@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "definitions.hpp"
 #include "kk/analysis/analyzer.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/lang.hpp"
@@ -217,6 +218,7 @@ std::optional<FileFacts> analyze_tags(const project::Language& lang, std::string
   ts_query_cursor_exec(cur, q, ts_tree_root_node(tree));
   TSQueryMatch m;
   std::set<std::pair<int, std::string>> seen_calls;
+  std::vector<TagDef> found;
   while (ts_query_cursor_next_match(cur, &m)) {
     TSNode whole{};
     TSNode name{};
@@ -244,8 +246,9 @@ std::optional<FileFacts> analyze_tags(const project::Language& lang, std::string
       TSNode own = rd.owner(whole, method_like);
       if (s.kind == "function" && !ts_node_is_null(own) && (lang.id == "rust" || Reader::type(whole) == "function_signature")) s.kind = "method";
       if (s.kind == "method" && ts_node_is_null(own)) s.kind = "function";
-      if (s.kind == "var" && !ts_node_is_null(own)) continue;  // an associated constant: not a symbol of its own here
       s.scope = rd.owner_name(own);
+      found.push_back({whole, s.name, s.scope, s.kind});
+      if (s.kind == "var" && !ts_node_is_null(own)) continue;  // an associated constant: not a symbol of its own here
       if (s.kind == "method" || s.kind == "function") s.params = rd.params(whole);
       // Visibility.
       if (interface_file) {
@@ -310,6 +313,7 @@ std::optional<FileFacts> analyze_tags(const project::Language& lang, std::string
       if (ts_node_is_null(Reader::field(whole, "body"))) facts.refs.push_back({Reader::line(whole), "import", "mod " + rd.text(target), false});
     }
   }
+  tag_definitions(ts_tree_root_node(tree), text, lang.id, std::move(found), facts);
   ts_query_cursor_delete(cur);
   ts_tree_delete(tree);
   ts_parser_delete(parser);

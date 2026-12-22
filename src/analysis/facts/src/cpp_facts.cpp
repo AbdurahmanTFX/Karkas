@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "definitions.hpp"
 #include "kk/analysis/analyzer.hpp"
 #include "kk/base/text.hpp"
 
@@ -377,6 +378,7 @@ FileFacts analyze_cpp(std::string_view content, bool api) {
   w.api = api;
   if (tree != nullptr) {
     w.walk(ts_tree_root_node(tree), false);
+    cpp_definitions(ts_tree_root_node(tree), content, w.facts);
     ts_tree_delete(tree);
   }
   ts_parser_delete(parser);

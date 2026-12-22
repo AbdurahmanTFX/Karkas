@@ -31,9 +31,24 @@ struct RefFact {
   std::string scope{}; // call: what stands before the name, "std::chrono::system_clock" of system_clock::now()
 };
 
+// A definition with its extent (docs/adr/0095): what the parts of a block are made of.
+struct DefFact {
+  std::string name;   // "push", "Ring::push" ("Ring.push" outside C++ and Rust), "operator<"; namespaces are left out
+  std::string kind;   // function | declaration (a prototype) | type | data | macro
+  int from = 0;       // its lines, 1-based; the comment above it is not counted
+  int to = 0;
+  std::string hash;   // of its code without comments, layout and its own name; of a type: without its methods and inner types
+  std::vector<std::string> calls;  // "f", "scope::f", "x.f" on something named x, ".f" on anything else, "this.f"
+  std::vector<std::string> uses;   // the other names in it: types, constants, macros; its own locals are left out
+  std::vector<std::string> also;   // names that mean it too: the values of a plain enum, the tag of a typedef
+  std::vector<std::string> flows;  // what it shares without a call: "env:HOME", "file:conf/app.toml"
+};
+
 struct FileFacts {
   std::vector<SymbolFact> symbols;
   std::vector<RefFact> refs;
+  std::vector<DefFact> defs;  // by first line
+  std::string rest;           // hash of the code outside every definition, imports left out ("" = there is none)
 };
 
 struct CodeFile {
