@@ -52,6 +52,14 @@ bool valid_utf8(std::string_view s) {
 }
 }  // namespace
 
+TEST_CASE("text: base64 of bytes, with padding (ADR 0093)") {
+  CHECK(base64("") == "");
+  CHECK(base64("f") == "Zg==");
+  CHECK(base64("fo") == "Zm8=");
+  CHECK(base64("foobar") == "Zm9vYmFy");
+  CHECK(base64(std::string("\x89PNG\r\n\x1a\n", 8)) == "iVBORw0KGgo=");
+}
+
 TEST_CASE("text: truncate_utf8 never cuts a multi-byte code point") {
   CHECK(truncate_utf8("", 0) == "");
   CHECK(truncate_utf8("abc", 10) == "abc");

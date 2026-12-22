@@ -51,8 +51,14 @@ json block_json(const ContentBlock& b) {
       return {{"type", "text"}, {"text", b.text}};
     case ContentBlock::Type::ToolUse:
       return {{"type", "tool_use"}, {"id", b.id}, {"name", b.name}, {"input", json::parse(b.input_json, nullptr, false)}};
-    case ContentBlock::Type::ToolResult:
-      return {{"type", "tool_result"}, {"tool_use_id", b.tool_use_id}, {"content", b.text}, {"is_error", b.is_error}};
+    case ContentBlock::Type::ToolResult: {
+      json j = {{"type", "tool_result"}, {"tool_use_id", b.tool_use_id}, {"content", b.text}, {"is_error", b.is_error}};
+      // A picture is named by its file: the client gets it from there (docs/adr/0093).
+      for (const auto& im : b.images) {
+        if (!im.path.empty()) j["images"].push_back({{"media_type", im.media_type}, {"path", im.path}});
+      }
+      return j;
+    }
     case ContentBlock::Type::Other:
       break;
   }
