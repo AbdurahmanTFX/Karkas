@@ -176,6 +176,12 @@ const std::vector<std::string>& CodeMap::owners_of(const std::string& function) 
 
 bool CodeMap::may_mean(const RefFact& call, const std::string& block) const {
   if (call.scope.empty()) return true;
+  if (call.scope == "::") {
+    const auto it = exported.find(block);
+    return it != exported.end() && std::any_of(it->second.begin(), it->second.end(), [&](const SymbolFact* s) {
+      return s->name == call.target && s->scope.empty();
+    });
+  }
   const auto parts = base::split(call.scope.substr(0, call.scope.find('<')), ':');
   const auto it = scopes_.find(block);
   return parts.empty() || (it != scopes_.end() && it->second.contains(parts.back()));

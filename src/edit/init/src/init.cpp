@@ -137,7 +137,7 @@ Result<std::string> put_pins_section(const fs::path& path, const std::string& se
 
 }  // namespace
 
-Result<base::GenResult> write_block_guide(const project::Schema& schema, std::string_view block) {
+Result<GenResult> write_block_guide(const project::Schema& schema, std::string_view block) {
   base::GenResult out;
   const auto* b = schema.find(block);
   if (b == nullptr || b->external() || b->dir.empty()) return out;
@@ -169,7 +169,7 @@ Result<base::GenResult> write_block_guide(const project::Schema& schema, std::st
   return out;
 }
 
-Result<base::GenResult> write_block_guides(const project::Schema& schema) {
+Result<GenResult> write_block_guides(const project::Schema& schema) {
   base::GenResult out;
   for (const auto& b : schema.blocks) {
     auto r = write_block_guide(schema, b.id);
@@ -180,7 +180,7 @@ Result<base::GenResult> write_block_guides(const project::Schema& schema) {
   return out;
 }
 
-Result<base::GenResult> write_claude_agents(const fs::path& root, const project::Config& cfg) {
+Result<GenResult> write_claude_agents(const fs::path& root, const project::Config& cfg) {
   base::GenResult out;
   const fs::path dir = root / ".claude" / "agents";
   std::error_code ec;

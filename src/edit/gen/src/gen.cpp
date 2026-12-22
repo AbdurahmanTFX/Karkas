@@ -144,7 +144,7 @@ Result<std::string> write_ci(const std::filesystem::path& root, std::string_view
   return fmt::format(".github/workflows/karkas.yml written (karkas {}): pull requests get karkas check against their base", version);
 }
 
-Result<base::GenResult> write_cmake(const project::Schema& s) {
+Result<GenResult> write_cmake(const project::Schema& s) {
   if (!project::project_has_cpp(s.project)) return base::GenResult{};
   base::GenResult g;
   auto p = s.root / "CMakeLists.txt";
@@ -165,7 +165,7 @@ Result<base::GenResult> write_cmake(const project::Schema& s) {
   return g;
 }
 
-Result<base::GenResult> write_mocks(const project::Schema& s, std::string_view block) {
+Result<GenResult> write_mocks(const project::Schema& s, std::string_view block) {
   if (!project::project_has_cpp(s.project)) return base::GenResult{};
   base::GenResult g;
   analysis::CodeAnalyzer an;
@@ -192,7 +192,7 @@ Result<base::GenResult> write_mocks(const project::Schema& s, std::string_view b
   return g;
 }
 
-Result<base::GenResult> write_probe(const project::Schema& s) {
+Result<GenResult> write_probe(const project::Schema& s) {
   if (!project::project_has_cpp(s.project)) return base::GenResult{};
   base::GenResult g;
   auto text = base::target_template("karkas_probe.hpp");

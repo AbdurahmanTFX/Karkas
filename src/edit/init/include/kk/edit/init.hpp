@@ -16,6 +16,8 @@
 
 namespace kk::edit {
 
+using base::GenResult;  // what a writer of files did (the cards name it so)
+
 // What a new project is (docs/adr/0038): Auto = notes when the folder holds text notes (.txt) and no
 // code, else code.
 enum class ProjectKind { Auto, Code, Notes };
@@ -49,9 +51,9 @@ Result<std::string> write_agent_guide(const std::filesystem::path& root, std::st
 // and CLAUDE.md when the project has one at its root, get a section between "<!-- karkas:pins:begin" and
 // "<!-- karkas:pins:end -->" with the block's pins and the nested ones above it; without pins the section
 // goes, and a file left empty is removed. Imported blocks (their code lives elsewhere) are skipped.
-Result<base::GenResult> write_block_guide(const project::Schema& schema, std::string_view block);
+Result<GenResult> write_block_guide(const project::Schema& schema, std::string_view block);
 // The same for every block of the schema.
-Result<base::GenResult> write_block_guides(const project::Schema& schema);
+Result<GenResult> write_block_guides(const project::Schema& schema);
 
 struct InitOptions {
   // Whether to also write Claude Code files (CLAUDE.md and .claude/agents/).
@@ -63,7 +65,7 @@ struct InitOptions {
 // `model:` from [models.<tier>], one per Anthropic tier, so that an external Claude Code
 // session can hand a block to the model kk_model_for names. Generated files (karkas:generated)
 // are rewritten and the stale ones removed; a file without the marker belongs to the user.
-Result<base::GenResult> write_claude_agents(const std::filesystem::path& root, const project::Config& cfg);
+Result<GenResult> write_claude_agents(const std::filesystem::path& root, const project::Config& cfg);
 
 // The same subagents as a JSON object for `claude --agents` ({"karkas-cheap": {"description",
 // "prompt", "model"}}), for sessions that do not read .claude/agents/ (claude --bare).

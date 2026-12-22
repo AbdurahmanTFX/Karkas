@@ -149,6 +149,7 @@ TEST_CASE("drift D06: orphan code files") {
   Broken p;
   test::write(p / "blocks/stream/ring/scratch.cpp", "int x;\n");
   test::write(p / "src/orphan.cpp", "int y;\n");
+  test::write(p / "tests/support/fake_clock.hpp", "struct FakeClock {};\n");  // helpers the tests of several blocks share
   auto d = p.with("D06");
   REQUIRE(d.size() == 2);
   CHECK(d[0].loc.file == "blocks/stream/ring/scratch.cpp");
@@ -177,7 +178,8 @@ TEST_CASE("drift D09: call into a block without a call link (heuristic)") {
 TEST_CASE("drift D09: a qualified call of another class or of the standard library is no call into the block (T-0007)") {
   Broken p;
   p.edit("blocks/mix/impl/mix.cpp", "    out.assign(len, Frame{});",
-         "    out.assign(len, Frame{});\n    std::set_cutoff(1.0f, 2.0f);\n    clock::set_cutoff(1.0f, 2.0f);");
+         "    out.assign(len, Frame{});\n    std::set_cutoff(1.0f, 2.0f);\n    clock::set_cutoff(1.0f, 2.0f);\n"
+         "    ::set_cutoff(1.0f, 2.0f);\n    auto set_cutoff = [] {};\n    set_cutoff();");
   CHECK(p.with("D09").empty());
   // Through the namespace of the block it is one.
   p.edit("blocks/mix/impl/mix.cpp", "    std::set_cutoff(1.0f, 2.0f);", "    wk::set_cutoff(1.0f, 2.0f);");

@@ -103,8 +103,10 @@ void orphans(CodeMap& m, CheckOutput& out) {
     if (it->is_directory(ec)) {
       auto rel = base::rel_str(root, p);
       bool other_project = p != root && fs::exists(p / "project.ksl");
+      // tests/integration holds the tests of groups, tests/support the helpers the tests of several blocks share.
       if (name.starts_with(".") || project::is_build_dir(p) || name == "_deps" || name == "third_party" ||
-          name == "external" || name == "node_modules" || rel == "cmake" || rel == "tests/integration" || other_project ||
+          name == "external" || name == "node_modules" || rel == "cmake" || rel == "tests/integration" ||
+          rel == "tests/support" || other_project ||
           (imported && project::is_foreign_dir(name))) {
         it.disable_recursion_pending();
         continue;

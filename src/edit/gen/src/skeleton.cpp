@@ -165,7 +165,7 @@ std::string page_text(const project::Schema& s, const project::Block& entry, con
 }
 
 // One starter file per block without files, right in blocks/<id>/ (MLANG-04): its fn lines as stubs of the language.
-Result<base::GenResult> write_flat_skel(const project::Schema& s, std::string_view block) {
+Result<GenResult> write_flat_skel(const project::Schema& s, std::string_view block) {
   base::GenResult g;
   const bool page = project::is_page_project(s.project);
   const auto langs = project::project_languages(s.project);
@@ -242,7 +242,7 @@ std::string script_global(std::string_view block) {
   return kTaken.contains(name) || is_reserved(name) ? name + "_block" : name;
 }
 
-Result<base::GenResult> write_skel(const project::Schema& s, std::string_view block) {
+Result<GenResult> write_skel(const project::Schema& s, std::string_view block) {
   if (!project::project_has_cpp(s.project)) return write_flat_skel(s, block);
   base::GenResult g;
   const auto& dirs = s.project.dirs;

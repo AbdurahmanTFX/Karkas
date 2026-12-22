@@ -47,6 +47,7 @@ const std::set<std::string>& common_call_names() {
       "empty", "front", "back", "load", "store", "count", "make", "create", "update", "apply", "main", "CHECK",
       "REQUIRE", "log", "error", "ok", "has_value", "fill", "capacity", "min", "max", "abs", "move", "swap",
       "is_null", "str", "text", "name", "path", "type", "id", "parse", "dump", "load", "save", "list", "add",
+      "release", "request_stop", "stop_requested",
       // logging levels (spdlog::debug, logger.info ...): never a call of a block (ADR 0029)
       "trace", "debug", "info", "warn", "warning", "critical"};
   return names;

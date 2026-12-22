@@ -225,7 +225,7 @@ void Watcher::loop() {
   while (running_) {
     std::array<pollfd, 2> fds{{{fd_, POLLIN, 0}, {wake_[0], POLLIN, 0}}};
     int timeout = pending ? static_cast<int>(debounce_.count()) : -1;
-    int n = poll(fds.data(), fds.size(), timeout);
+    int n = ::poll(fds.data(), fds.size(), timeout);
     if (!running_) break;
     if (n == 0) {
       pending = false;

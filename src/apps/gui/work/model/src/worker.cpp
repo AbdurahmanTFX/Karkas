@@ -616,7 +616,7 @@ Captured capture(const std::vector<std::string>& args, int timeout_ms) {
       break;
     }
     pollfd pfd{fds[0], POLLIN, 0};
-    int pr = poll(&pfd, 1, static_cast<int>(left));
+    int pr = ::poll(&pfd, 1, static_cast<int>(left));
     if (pr < 0 && errno == EINTR) continue;
     if (pr <= 0) {
       cut = pr == 0;
@@ -631,7 +631,7 @@ Captured capture(const std::vector<std::string>& args, int timeout_ms) {
     }
   }
   close(fds[0]);
-  if (cut) kill(pid, SIGKILL);
+  if (cut) ::kill(pid, SIGKILL);
   int status = 0;
   waitpid(pid, &status, 0);
   r.ok = !cut && WIFEXITED(status) && WEXITSTATUS(status) == 0;
