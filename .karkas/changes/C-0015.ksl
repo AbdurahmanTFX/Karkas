@@ -1,0 +1,16 @@
+@change C-0015
+from    mcp
+reason  ADR 0095: the unit graph, what the parts of a block are made of
+status  approved
+--- diff
++ @block analysis.units
++ purpose the functions, types and constants of every block and who uses whom, from the facts of the files
++ kind    leaf
++ thread  any
++ fn      build_units(schema, facts) -> UnitGraph
++ use     analysis.facts
++ use     base.text
++ use     project.model
++ use     project.schema
++ inv     the same project gives the same graph
++ inv     a unit keeps its hash when its code only moves
