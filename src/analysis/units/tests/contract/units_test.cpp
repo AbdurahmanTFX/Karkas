@@ -100,13 +100,14 @@ TEST_CASE("units: a namespace in front of a call says whose function is meant, n
       {"work/api/work.hpp", "#pragma once\nnamespace lib::work {\nint mark(int n);\nint count(int n);\n}\n"},
       {"work/impl/work.cpp", "#include \"work.hpp\"\nnamespace lib::work {\nint mark(int n) { return n; }\nint count(int n) { return n; }\n}\n"},
       {"front/block.ksl", card("front", "call work:mark\ncall work:count\n")},
-      {"front/api/front.hpp", "#pragma once\nnamespace lib {\nclass Front {\n public:\n  int mark(int n);\n  int count(int n);\n  int both(int n);\n  static int half(int n);\n};\nclass LIB_API Big {\n public:\n  int pop();\n  static int make();\n};\n}\n"},
+      {"front/api/front.hpp", "#pragma once\nnamespace lib {\nclass Front {\n public:\n  int mark(int n);\n  int count(int n);\n  int both(int n);\n  static int half(int n);\n  operator lib::Text() const;\n};\nclass LIB_API Big {\n public:\n  int pop();\n  static int make();\n};\n}\n"},
       {"front/impl/front.cpp", "#include \"front.hpp\"\n#include \"work.hpp\"\nnamespace lib {\nint Front::mark(int n) { return work::mark(n); }\n"
                                "int Front::count(int n) { return lib::work::count(n) + Front::half(n); }\nint Front::half(int n) { return n / 2; }\n"
+                               "Front::operator lib::Text() const { return half(1); }\n"
                                "int Front::both(int n) { return mark(n) + count(n); }\n"
                                "int Big::pop() { return Big::make(); }\nint Big::make() { return 1; }\nint other() { return Big::make(); }\n}\n"},
       {"cli/block.ksl", card("cli", "call work:mark\n")},
-      {"cli/impl/cli.cpp", "#include \"work.hpp\"\nnamespace lib::cli {\nnamespace {\nint mark(int n) { return work::mark(n); }\nint twice(int n) { return cli::mark(n) + mark(n); }\n}\n"
+      {"cli/impl/cli.cpp", "#include \"work.hpp\"\nnamespace lib::cli {\nnamespace {\nint mark(int n) { return work::mark(n); }\nint twice(int n) { return cli::mark(n) + mark(n); }\nint work(int n) { return work::count(n); }\n}\n"
                            "int run() { return twice(1); }\n}\n"},
       {"ring/block.ksl", card("ring")},
       {"ring/src/ring.rs", "pub struct Ring { n: i32 }\nimpl Ring {\n    pub fn pop(&self) -> i32 { Self::limit(self.n) }\n    fn limit(n: i32) -> i32 { n }\n}\n"
@@ -118,6 +119,9 @@ TEST_CASE("units: a namespace in front of a call says whose function is meant, n
   CHECK(calls(g, "front", "Front::both") == List{"front:Front::count", "front:Front::mark"});
   CHECK(calls(g, "cli", "mark") == List{"work:mark"});
   CHECK(calls(g, "cli", "twice") == List{"cli:mark"});
+  CHECK(calls(g, "cli", "work") == List{"work:count"});  // the function has the name of the namespace
+  CHECK(calls(g, "front", "Front::operator lib::Text") == List{"front:Front::half"});
+  CHECK(unit(g, "front", "Front::operator lib::Text").owner() == "Front");
   for (const std::string from : {"Big::pop", "other"}) CHECK(calls(g, "front", from) == List{"front:Big::make"});  // the macro hides the class
   CHECK(calls(g, "ring", "Ring::pop") == List{"ring:Ring::limit"});  // Self is the class itself
   CHECK(calls(g, "ring", "ring.rs:mark") == List{"ring:slot.rs:mark"});

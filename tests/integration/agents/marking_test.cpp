@@ -7,6 +7,7 @@
 #include "kk/agents/asking.hpp"
 #include "kk/agents/desk.hpp"
 #include "kk/agents/marking_options.hpp"
+#include "kk/base/cancel.hpp"
 #include "kk/base/text.hpp"
 #include "kk/test/git_repo.hpp"
 #include "kk/test/json_schema.hpp"
@@ -184,6 +185,16 @@ TEST_CASE("marking: what it would take is told without a model, no card changes"
   const auto line = r->substr(r->find("fse:fse"));
   const auto said = std::stod(line.substr(line.find('~') + 1));
   CHECK(said == doctest::Approx(static_cast<double>(g.weight(0))).epsilon(0.03));
+}
+
+TEST_CASE("marking: working out the price of a large project can be stopped") {
+  Lib g;
+  auto& e = g.start();
+  base::request_cancel();  // what the CLI's signal handler does
+  const auto r = e.mark_estimate({});
+  base::reset_cancel();
+  REQUIRE_FALSE(r);
+  CHECK(r.error().code == "cancelled");
 }
 
 TEST_CASE("marking: where a client answers, the model of karkas.toml and its price are not named, and a model without a price costs no $0") {

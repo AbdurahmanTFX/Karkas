@@ -20,6 +20,7 @@
 #include "kk/agents/desk.hpp"
 #include "kk/agents/marking_options.hpp"
 #include "kk/agents/types.hpp"
+#include "kk/base/cancel.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/json_text.hpp"
 #include "kk/base/text.hpp"
@@ -370,6 +371,7 @@ Result<std::string> mark_estimate(Desk& desk, const MarkingOptions& o) {
   int parts = 0;
   for (const auto& wave : m.waves()) {
     for (const auto& id : wave) {
+      if (base::cancel_requested()) return fail("cancelled", "stopped by the user");
       auto q = Marking::question(id, "marker");
       q.system = system;
       q.text = m.request(id).text;

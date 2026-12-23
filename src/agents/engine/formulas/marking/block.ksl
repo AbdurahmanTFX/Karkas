@@ -56,7 +56,7 @@ give    lessons.G2 rejects(stale_formula) ev=Lessons::fits at=3c7e536888851c43
 give    lessons.G3 verifies(marker_lesson) kind=impl ev=Lessons::refused at=5d155833e638bc30
 give    marking.G1 writes(formula) @unmarked ev=mark at=09aef2e7f1e23979
 give    marking.G2 writes(formula) @behind ev=mark at=09aef2e7f1e23979
-give    marking.G3 computes(price_estimate) ev=mark_estimate at=c57c2195d64d6bab
+give    marking.G3 computes(price_estimate) ev=mark_estimate at=ab3a3f9d45b1da0d
 give    marking.G4 drops(formula) ev=Marking::forget at=ed6a68a470f12a49
 give    take_formulas.G1 writes(formula) @behind ev=take_formulas at=d91551954d5104c7
 need    request.A1 builds(slice)
