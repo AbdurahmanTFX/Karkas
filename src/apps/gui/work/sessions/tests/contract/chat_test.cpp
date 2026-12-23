@@ -14,6 +14,7 @@
 
 #include "kk/gui/chat.hpp"
 #include "kk/base/paths.hpp"
+#include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
 #include "kk/models/clients.hpp"
 #include "kk/models/mcp_queue.hpp"
@@ -420,6 +421,29 @@ TEST_CASE("chat: what waits in another window that is open is not touched (ADR 0
   CHECK(chat.waiting().empty());
   CHECK(base::contains(test::read(kept), "of the other"));
   CHECK_FALSE(base::contains(test::read(kept), "gone"));
+}
+
+TEST_CASE("chat: two windows that keep what waits in the same moment lose nothing (ADR 0099)") {
+  test::TempDir d{"chat"};
+  const auto root = d.path() / "proj";
+  const auto kept = root / ".karkas/cache/unsent.json";
+  std::filesystem::create_directories(root / ".karkas");
+  auto cli = fake_cli(d, "while [ ! -f \"$(dirname \"$0\")/go\" ]; do sleep 0.05; done\necho ok\n");
+  gui::Chat chat(root, cli, {});
+  REQUIRE(chat.send("first"));
+  std::thread waits;
+  {
+    // The other window has read the file and is about to write it.
+    const base::FileLock other(root / ".karkas/cache/unsent.lock");
+    waits = std::thread([&] { (void)chat.send("second"); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    test::write(kept, R"([{"window": 1, "text": "of the other"}])");
+  }
+  waits.join();
+  CHECK(base::contains(test::read(kept), "of the other"));
+  CHECK(base::contains(test::read(kept), "second"));
+  test::write(d / "go", "");
+  REQUIRE(chat.wait(std::chrono::seconds(10)));
 }
 
 TEST_CASE("chat: the yes of a button goes to the assistant with what it approves (ADR 0098)") {
