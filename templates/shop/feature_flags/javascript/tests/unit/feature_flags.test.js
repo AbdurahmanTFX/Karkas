@@ -35,6 +35,11 @@ test('feature_flags.G2 a user gets the same answer in every process', () => {
   flags.set('new_editor', 0.3);
   const answers = ['ann', 'bob', 'cyd', 'dan', 'eve', 'Анна'].map((user) => (flags.enabled('new_editor', user) ? 'x' : '-'));
   assert.equal(answers.join(''), 'x--x--');
+  const place = 0x1125ed6f / 2 ** 32; // of ann: a share that ends there leaves them out
+  flags.set('new_editor', place);
+  assert.equal(flags.enabled('new_editor', 'ann'), false);
+  flags.set('new_editor', place + 1 / 2 ** 32);
+  assert.equal(flags.enabled('new_editor', 'ann'), true);
 });
 
 test('feature_flags.G2 who is in stays in when the share grows', () => {
@@ -54,4 +59,6 @@ test('feature_flags.G3 a flag nobody set is off', () => {
   assert.equal(inside(flags, 'a').length, 0);
   flags.set('ab', 1);
   assert.equal(inside(flags, 'a').length, 0);
+  flags.set('a', 1);
+  assert.equal(inside(flags, 'a').length, 2000);
 });

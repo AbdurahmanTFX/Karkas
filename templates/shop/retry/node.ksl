@@ -7,6 +7,9 @@ G1      неудачный вызов повторяется, пока не уд
 G2      паузы удваиваются до самой длинной, случайная часть разводит вызывающих
 G3      когда не удалась ни одна попытка, вызвавший получает последнюю ошибку
 G4      ошибка, которую повтор не исправит, не повторяется
+checked cpp code=eafea4fb094b8b55 all=1.00 G1=0.47 G2=0.80 G3=0.40 G4=0.71
+checked javascript code=572ecd4335554511 all=1.00 G1=0.53 G2=0.94 G3=0.47 G4=0.30
+checked python code=f18fa63d907de36f all=1.00 G1=0.62 G2=0.94 G3=0.50 G4=0.57
 
 @block retry
 purpose makes a failed call again, with growing waits, until it works or no attempt is left

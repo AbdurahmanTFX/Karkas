@@ -8,6 +8,9 @@ G2      взятое задание не достаётся никому дру�
 G3      если работник молчит, задание отдаётся снова, а опоздавший ответ не считается
 G4      упавшее задание возвращается за равными ему, столько раз, сколько попыток разрешено
 G5      задание, у которого кончились попытки, отложено, а не потеряно
+checked cpp code=57b50544653ef270 all=0.99 G1=0.62 G2=0.94 G3=0.81 G4=0.69 G5=0.60
+checked javascript code=48768c804b7b7b35 all=0.97 G1=0.29 G2=0.83 G3=0.92 G4=0.57 G5=0.60
+checked python code=7413e0a4fb876dea all=0.97 G1=0.29 G2=0.92 G3=0.92 G4=0.92 G5=0.75
 
 @block job_queue
 purpose holds jobs for workers: the urgent first, a failed one again, a lost one to somebody else

@@ -9,6 +9,9 @@ G3      имя, которого никто не завёл, отвергает�
 G4      у незаданной или сброшенной настройки её умолчание
 G5      сохранённое загружается, сохраняется только отличие от умолчаний
 G6      файл с неверной записью даёт остальные, испорченный оставляет умолчания, оба говорят, что не так
+checked cpp code=d54f30f2eba4d258 all=0.96 G1=0.80 G2=0.89 G3=0.67 G4=1.00 G5=0.80 G6=0.80
+checked javascript code=80e024bff33dcd6f all=0.97 G1=0.80 G2=0.92 G3=0.22 G4=1.00 G5=0.79 G6=1.00
+checked python code=004ff241e823ae75 all=0.94 G1=0.90 G2=0.91 G3=1.00 G4=1.00 G5=0.64 G6=1.00
 
 @block settings
 purpose holds the settings: only known names with values that fit, defaults for everything else

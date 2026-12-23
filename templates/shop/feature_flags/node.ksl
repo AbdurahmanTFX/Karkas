@@ -6,6 +6,9 @@ version 1
 G1      флаг включён примерно для указанной доли пользователей, при 0 ни для кого, при 1 для всех
 G2      пользователь всегда и в любом процессе получает один ответ и остаётся внутри, когда доля растёт
 G3      флаг, о котором никто не сказал, выключен
+checked cpp code=bf7448df3c450c08 all=1.00 G1=0.67 G2=1.00 G3=0.40
+checked javascript code=f352a30e7ec31291 all=1.00 G1=0.67 G2=1.00 G3=0.25
+checked python code=0e13e83e6ecba5f9 all=1.00 G1=0.60 G2=1.00 G3=0.50
 
 @block feature_flags
 purpose switches a feature on for a share of the users, the same ones every time

@@ -11,10 +11,12 @@ test('cache.G1 a value that was put comes back', () => {
 
 test('cache.G1 a second put replaces the first', () => {
   const c = new Cache(2);
+  c.put('b', 3);
   c.put('a', 1);
   c.put('a', 2);
   assert.equal(c.get('a'), 2);
-  assert.equal(c.size(), 1);
+  assert.equal(c.size(), 2);
+  assert.equal(c.get('b'), 3); // nobody had to go for it
 });
 
 test('cache.G1 what was removed is gone', () => {
@@ -85,6 +87,10 @@ test('cache.G4 never more than the limit', () => {
   }
   now = 10;
   assert.equal(c.size(), 0); // those that are over do not count
+  const one = new Cache(1);
+  one.put('a', 1);
+  one.put('b', 2);
+  assert.deepEqual([one.get('a'), one.get('b')], [undefined, 2]);
 });
 
 test('cache.G4 a limit of nothing keeps nothing', () => {

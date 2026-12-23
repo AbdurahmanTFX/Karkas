@@ -50,6 +50,11 @@ TEST_CASE("feature_flags.G2 a user gets the same answer in every process") {
   flags.set("new_editor", 0.3);
   for (const char* user : {"ann", "bob", "cyd", "dan", "eve", "Анна"}) in += flags.enabled("new_editor", user) ? 'x' : '-';
   CHECK(in == "x--x--");
+  const double place = 0x1125ed6f / 4294967296.0;  // of ann: a share that ends there leaves them out
+  flags.set("new_editor", place);
+  CHECK_FALSE(flags.enabled("new_editor", "ann"));
+  flags.set("new_editor", place + 1 / 4294967296.0);
+  CHECK(flags.enabled("new_editor", "ann"));
 }
 
 TEST_CASE("feature_flags.G2 who is in stays in when the share grows") {
@@ -70,4 +75,6 @@ TEST_CASE("feature_flags.G3 a flag nobody set is off") {
   CHECK(count(flags, "a") == 0);
   flags.set("ab", 1);
   CHECK(count(flags, "a") == 0);
+  flags.set("a", 1);
+  CHECK(count(flags, "a") == 2000);
 }

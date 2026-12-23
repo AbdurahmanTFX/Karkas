@@ -28,7 +28,7 @@ class LoginTest(unittest.TestCase):
         self.assertEqual(self.opened, ["user 1"])
 
     def test_login_G1_a_wrong_password_opens_none(self):
-        self.assertIsNone(self.door.sign_in("ann", "wrong").token)
+        self.assertEqual(self.door.sign_in("ann", "wrong"), (None, 0))
         self.assertIsNone(self.door.sign_in("ann", "").token)
         self.assertEqual(self.opened, [])
 

@@ -6,6 +6,9 @@ version 1
 G1      возвращённое берут снова раньше, чем делают новое, и приходит оно как новое
 G2      объектов никогда не больше предела
 G3      возвращённое дважды или чужое не принимается: один объект не достанется двоим
+checked cpp code=cfbd9761b0c132a8 all=1.00 G1=0.70 G2=1.00 G3=0.71
+checked javascript code=08a3829c278c5a76 all=1.00 G1=0.85 G2=1.00 G3=0.60
+checked python code=a6ee284d4a980368 all=1.00 G1=0.82 G2=1.00 G3=0.67
 
 @block object_pool
 purpose keeps things that are dear to make for their next use

@@ -28,8 +28,8 @@ test('scheduler.G1 what is due is called and the earliest first', () => {
 test('scheduler.G1 a repeated call comes at every period', () => {
   const b = bench();
   b.now = 1;
-  b.s.every(10, b.say('tick'));
-  for (const time of [10.9, 11, 20.9, 21, 31]) {
+  b.s.every(1, b.say('tick'));
+  for (const time of [1.9, 2, 2.9, 3, 4]) {
     b.run(time);
     b.calls.push('|');
   }
@@ -55,12 +55,13 @@ test('scheduler.G1 a call that fails loses none of the others', () => {
 });
 
 test('scheduler.G2 after a long sleep a repeated call happens once and keeps its beat', () => {
-  const { s, say, run, calls } = bench();
-  s.every(10, say('tick'));
-  assert.equal(run(47), 3);
-  assert.deepEqual(calls, ['tick']);
-  assert.equal(run(50), 10);
-  assert.deepEqual(calls, ['tick', 'tick']);
+  const b = bench();
+  b.now = 3;
+  b.s.every(10, b.say('tick'));
+  assert.equal(b.run(47), 6);
+  assert.deepEqual(b.calls, ['tick']);
+  assert.equal(b.run(53), 10);
+  assert.deepEqual(b.calls, ['tick', 'tick']);
 });
 
 test('scheduler.G3 what was cancelled is not called', () => {

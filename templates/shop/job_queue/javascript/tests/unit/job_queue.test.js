@@ -30,10 +30,14 @@ test('job_queue.G2 a taken job is given to nobody else', () => {
 test('job_queue.G2 a job that is done is gone', () => {
   const b = bench();
   b.queue.add('a');
+  b.queue.add('b');
   const t = b.queue.take();
+  const other = b.queue.take();
   assert.equal(b.queue.done(t), true);
   assert.equal(b.queue.done(t), false);
   assert.equal(b.queue.failed(t), false);
+  assert.equal(b.queue.size(), 1);
+  assert.equal(b.queue.done(other), true); // another job, not touched by that
   b.now = 100;
   assert.equal(b.queue.take(), undefined);
   assert.deepEqual([b.queue.size(), b.queue.dead()], [0, []]);

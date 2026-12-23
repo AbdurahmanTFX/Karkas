@@ -6,6 +6,9 @@ version 1
 G1      событие ведёт в то состояние, которое названо в таблице, и никуда больше
 G2      неподходящее событие ничего не меняет и говорит об этом
 G3      о каждой смене сообщается один раз и после неё: слушатель может подать следующее событие
+checked cpp code=504b5b7247d50cc3 all=1.00 G1=0.75 G2=0.75 G3=0.86
+checked javascript code=973f2bb6fcfe7821 all=1.00 G1=0.71 G2=0.62 G3=0.83
+checked python code=fb465d675c8e8c86 all=1.00 G1=0.60 G2=0.50 G3=1.00
 
 @block state_machine
 purpose moves from state to state by a table of what is allowed

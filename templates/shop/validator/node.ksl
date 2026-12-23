@@ -6,6 +6,9 @@ version 1
 G1      запись проходит, когда каждое поле такое, каким должно быть, включая границы
 G2      всё неверное названо сразу: поле и код, из которого можно сделать текст
 G3      поле, которого никто не описал, не принимается и не проскальзывает
+checked cpp code=acf9bd94f971519c all=1.00 G1=0.86 G2=0.88 G3=1.00
+checked javascript code=0df67fe7a034ccf8 all=1.00 G1=0.62 G2=1.00 G3=0.62
+checked python code=67fa79121ec99d40 all=1.00 G1=1.00 G2=1.00 G3=1.00
 
 @block validator
 purpose checks a record against what its fields must be, tells everything that is wrong at once

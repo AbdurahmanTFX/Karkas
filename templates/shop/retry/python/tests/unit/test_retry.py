@@ -32,11 +32,19 @@ class RetryTest(unittest.TestCase):
                 self.run_it(100, attempts=attempts)
             self.assertEqual(self.calls, max(attempts, 1))  # it is made once in any case
             self.assertEqual(len(self.waits), self.calls - 1)
+        self.setUp()
+        with self.assertRaises(OSError):
+            self.run_it(100)
+        self.assertEqual(self.calls, 5)  # when nobody says how often
 
     def test_retry_G2_the_waits_double_up_to_the_longest_one(self):
         with self.assertRaises(OSError):
             self.run_it(100, attempts=6, first=1, longest=5)
         self.assertEqual(self.waits, [1, 2, 4, 5, 5])
+        self.setUp()
+        with self.assertRaises(OSError):
+            self.run_it(100, attempts=9)
+        self.assertEqual((self.waits[0], self.waits[-1]), (0.1, 10))  # when nobody says how long
 
     def test_retry_G2_a_random_part_keeps_callers_apart(self):
         with self.assertRaises(OSError):

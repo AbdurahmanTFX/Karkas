@@ -13,10 +13,12 @@ TEST_CASE("cache.G1 a value that was put comes back") {
 
 TEST_CASE("cache.G1 a second put replaces the first") {
   Cache c(2);
+  c.put("b", "3");
   c.put("a", "1");
   c.put("a", "2");
   CHECK(c.get("a") == "2");
-  CHECK(c.size() == 1);
+  CHECK(c.size() == 2);
+  CHECK(c.get("b") == "3");  // nobody had to go for it
 }
 
 TEST_CASE("cache.G1 what was removed is gone") {
@@ -91,6 +93,11 @@ TEST_CASE("cache.G4 never more than the limit") {
   }
   now = 10;
   CHECK(c.size() == 0);  // those that are over do not count
+  Cache one(1);
+  one.put("a", "1");
+  one.put("b", "2");
+  CHECK_FALSE(one.get("a"));
+  CHECK(one.get("b") == "2");
 }
 
 TEST_CASE("cache.G4 a limit of nothing keeps nothing") {

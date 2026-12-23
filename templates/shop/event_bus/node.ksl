@@ -6,6 +6,9 @@ version 1
 G1      каждый подписчик темы получает её события, в порядке подписки
 G2      кто подписался или ушёл во время события, никому не мешает
 G3      упавший подписчик не останавливает других, его ошибка возвращается отправителю
+checked cpp code=c8957369b802cc24 all=1.00 G1=0.90 G2=0.70 G3=0.88
+checked javascript code=4023ffeb38d2002d all=0.96 G1=0.92 G2=0.86 G3=0.86
+checked python code=88394ff7873a21dd all=0.96 G1=0.92 G2=1.00 G3=0.83
 
 @block event_bus
 purpose hands events to those who listen to their topic, whatever a listener does meanwhile

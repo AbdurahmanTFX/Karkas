@@ -8,6 +8,7 @@
 
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
+#include "kk/project/claim.hpp"
 #include "kk/shop/catalogue.hpp"
 #include "kk/test/support.hpp"
 
@@ -73,6 +74,21 @@ TEST_CASE("shop: every node of Karkas is whole") {
     CHECK_FALSE(n.purpose.empty());
     CHECK(n.folder.empty());
     if (n.block) CHECK(n.gives_ru.size() == n.block->gives.size());
+  }
+}
+
+TEST_CASE("shop: every node of Karkas was measured as it is now, and its tests vouch for each of its guarantees") {
+  const auto c = shop::built_in();
+  for (const auto& n : c.nodes) {
+    for (const auto& language : n.languages()) {
+      INFO("when its code or its tests changed: karkas shop --folder templates/shop verify " << n.id << " --lang " << language << " --write");
+      const auto all = n.noticed(language);
+      CHECK(all >= project::kAllEnough);
+      for (const auto& g : n.block->gives) {
+        CAPTURE(g.id);
+        CHECK(project::tests_vouch(n.kill(language, g.id), all));
+      }
+    }
   }
 }
 
@@ -287,6 +303,10 @@ TEST_CASE("shop: nodes are found by the words of people") {
   one.nodes.push_back(*c.find("cache"));
   CHECK(all(one, "a cache") == "cache ");
   CHECK(first("a queue in the memory") == "job_queue");
+  // Small words alone name nothing, beside others they change nothing.
+  CHECK(all(c, "nothing like this at all, something for them").empty());
+  CHECK(all(c, "мне нужно что-нибудь для этого").empty());
+  CHECK(all(c, "I want to have a cache for this") == all(c, "cache"));
   CHECK(shop::find_words(c, "quantum entanglement").empty());
   CHECK(shop::find_words(c, "").empty());
 }

@@ -38,10 +38,14 @@ class SearchIndexTest(unittest.TestCase):
     def test_search_index_G2_the_text_that_holds_the_words_more_often_comes_first(self):
         self.assertEqual(self.s.find("bread butter"), [2, 1])
         self.assertEqual(self.s.find("butter"), [2, 1])
+        self.s.add(4, "bread bread bread")
+        self.assertEqual(self.s.find("b"), [2, 4, 1, 3])
 
     def test_search_index_G2_among_equals_the_one_added_first(self):
         self.s.add(0, "bread")
         self.assertEqual(self.s.find("bread"), [1, 2, 3, 0])
+        self.s.add(1, "bread")  # added anew
+        self.assertEqual(self.s.find("bread"), [2, 3, 0, 1])
 
     def test_search_index_G3_a_text_that_was_removed_is_not_found(self):
         self.assertTrue(self.s.remove(2))

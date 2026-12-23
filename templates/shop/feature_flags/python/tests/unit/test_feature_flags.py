@@ -37,6 +37,11 @@ class FeatureFlagsTest(unittest.TestCase):
         self.flags.set("new_editor", 0.3)
         users = ("ann", "bob", "cyd", "dan", "eve", "Анна")
         self.assertEqual("".join("x" if self.flags.enabled("new_editor", user) else "-" for user in users), "x--x--")
+        place = 0x1125ED6F / 2**32  # of ann: a share that ends there leaves them out
+        self.flags.set("new_editor", place)
+        self.assertFalse(self.flags.enabled("new_editor", "ann"))
+        self.flags.set("new_editor", place + 1 / 2**32)
+        self.assertTrue(self.flags.enabled("new_editor", "ann"))
 
     def test_feature_flags_G2_who_is_in_stays_in_when_the_share_grows(self):
         before = set()
@@ -50,6 +55,8 @@ class FeatureFlagsTest(unittest.TestCase):
         self.assertEqual(self.count("a"), 0)
         self.flags.set("ab", 1)
         self.assertEqual(self.count("a"), 0)
+        self.flags.set("a", 1)
+        self.assertEqual(self.count("a"), 2000)
 
 
 if __name__ == "__main__":

@@ -12,9 +12,9 @@ export function save(path, text) {
     renameSync(aside, path);
   } catch (error) {
     try {
-      rmSync(aside, { force: true });
+      rmSync(aside);
     } catch {
-      // a folder of this name is not ours
+      // it is not there, or a folder of this name that is not ours
     }
     throw error;
   }

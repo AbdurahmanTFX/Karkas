@@ -31,10 +31,13 @@ class JobQueueTest(unittest.TestCase):
 
     def test_job_queue_G2_a_job_that_is_done_is_gone(self):
         self.queue.add("a")
-        t = self.queue.take()
+        self.queue.add("b")
+        t, other = self.queue.take(), self.queue.take()
         self.assertTrue(self.queue.done(t))
         self.assertFalse(self.queue.done(t))
         self.assertFalse(self.queue.failed(t))
+        self.assertEqual(self.queue.size(), 1)
+        self.assertTrue(self.queue.done(other))  # another job, not touched by that
         self.now = 100
         self.assertIsNone(self.queue.take())
         self.assertEqual((self.queue.size(), self.queue.dead()), (0, []))

@@ -6,6 +6,9 @@ version 1
 G1      отмена возвращает состояния одно за другим, повтор ведёт обратно, на краях ничего не происходит
 G2      новое состояние после отмены стирает отменённое
 G3      шагов хранится не больше предела, уходит самый старый
+checked cpp code=47498bc887c4387d all=1.00 G1=0.80 G2=0.73 G3=0.91
+checked javascript code=6af82f10a598419e all=1.00 G1=0.88 G2=0.78 G3=1.00
+checked python code=2a3e60e3c63bd620 all=1.00 G1=0.87 G2=0.75 G3=1.00
 
 @block undo
 purpose goes back or forth through the states of a document

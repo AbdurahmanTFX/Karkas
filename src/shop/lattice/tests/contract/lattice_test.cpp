@@ -171,6 +171,8 @@ TEST_CASE("lattice: the nodes of Karkas") {
   CHECK(options(shop::pick(c, claims({"drops(session) @expired"}))) == "sessions[sessions]");
   const auto login = shop::pick(c, {*shop::need_of(c, "login.G1"), *shop::need_of(c, "sessions.G1")});
   CHECK(options(login) == "login[passwords sessions rate_limiter login]");
+  // Whoever wants fewer requests gets the one that counts them, not a way to sign in that uses it.
+  CHECK(options(shop::pick(c, claims({"limits(request)"}))) == "rate_limiter[rate_limiter]");
   // What is kept for a while and then dropped: several do it, each for its own things.
   const auto kept = shop::pick(c, claims({"drops(kept_thing) @expired"}));
   CHECK(kept.options.size() >= 3);

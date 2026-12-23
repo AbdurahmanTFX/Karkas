@@ -6,6 +6,9 @@ version 1
 G1      текст приходит со значениями на своих местах, значение не читается как текст с местами
 G2      чего нет в языке, приходит на запасном, а чего нет нигде, своим ключом
 G3      форма числа по правилам языка: 1 файл, 22 файла, 25 файлов
+checked cpp code=b8061712a22e0029 all=1.00 G1=0.80 G2=0.90 G3=0.80
+checked javascript code=fc693fb38f724c5a all=1.00 G1=0.83 G2=0.83 G3=0.83
+checked python code=1e3ca4b939684e89 all=1.00 G1=1.00 G2=0.83 G3=0.80
 
 @block messages
 purpose says the texts of the program in the language of the user, values in their places

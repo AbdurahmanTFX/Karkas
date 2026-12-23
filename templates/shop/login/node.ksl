@@ -7,6 +7,9 @@ take    passwords sessions rate_limiter
 G1      сеанс открывают только верное имя с верным паролем
 G2      неизвестное имя получает тот же ответ, что неверный пароль, и за то же время
 G3      после многих попыток имя ждёт, даже с верным паролем, и работы это не стоит
+checked cpp code=ee23b5cf33619269 all=1.00 G1=0.82 G2=0.78 G3=0.82
+checked javascript code=b8d841fff9b42a44 all=1.00 G1=0.85 G2=0.73 G3=0.69
+checked python code=38e2bd10fc4ac843 all=1.00 G1=0.92 G2=0.80 G3=0.83
 
 @block login
 purpose opens a session for the right name with the right password, tells a stranger nothing

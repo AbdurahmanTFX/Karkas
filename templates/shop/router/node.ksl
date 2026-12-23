@@ -6,6 +6,9 @@ version 1
 G1      путь находит маршрут, к которому подходит; точная часть важнее параметра, что бы ни добавили раньше
 G2      параметры приходят раскодированными, закодированная косая черта не режет часть, битая кодировка ничего не роняет
 G3      путь, у которого есть только другие методы, говорит, какие
+checked cpp code=5d5bd123c9c9b859 all=0.93 G1=0.70 G2=0.60 G3=0.80
+checked javascript code=36482e45ebea17f3 all=1.00 G1=1.00 G2=0.80 G3=1.00
+checked python code=a10fc42a9a58b850 all=1.00 G1=1.00 G2=1.00 G3=0.88
 
 @block router
 purpose finds what answers a request by its method with its path, takes the parameters out of it

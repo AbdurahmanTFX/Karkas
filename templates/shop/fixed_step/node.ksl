@@ -6,6 +6,9 @@ version 1
 G1      шаги идут в ногу со временем, как бы его ни делили кадры: не вперёд и отставая меньше чем на шаг
 G2      после долгой остановки догоняется не больше предела, остальное отбрасывается
 G3      доля следующего шага, которая уже прошла, от 0 до 1
+checked cpp code=de3316c6115810b1 all=0.90 G1=0.89 G2=0.70 G3=0.80
+checked javascript code=54847310ef7f4ac2 all=0.92 G1=0.91 G2=0.64 G3=0.85
+checked python code=181faf476d757936 all=0.91 G1=0.90 G2=0.67 G3=0.83
 
 @block fixed_step
 purpose turns the uneven time of frames into even steps of a simulation

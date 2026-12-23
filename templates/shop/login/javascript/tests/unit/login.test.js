@@ -28,7 +28,7 @@ test('login.G1 the right name and password open a session', async () => {
 
 test('login.G1 a wrong password opens none', async () => {
   const { door, opened } = bench();
-  assert.equal((await door.signIn('ann', 'wrong')).token, undefined);
+  assert.deepEqual(await door.signIn('ann', 'wrong'), { token: undefined, wait: 0 });
   assert.equal((await door.signIn('ann', '')).token, undefined);
   assert.deepEqual(opened, []);
 });

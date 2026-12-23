@@ -45,6 +45,10 @@ TEST_CASE("retry.G1 never more often than the attempts allow") {
     CHECK(r.attempts == b.calls);
     CHECK(b.waits.size() + 1 == static_cast<std::size_t>(b.calls));
   }
+  Bench b;
+  b.failures = 100;
+  b.run();
+  CHECK(b.calls == 5);  // when nobody says how often
 }
 
 TEST_CASE("retry.G2 the waits double up to the longest one") {
@@ -55,6 +59,13 @@ TEST_CASE("retry.G2 the waits double up to the longest one") {
   b.options.longest = 5;
   b.run();
   CHECK(b.waits == std::vector<double>{1, 2, 4, 5, 5});
+  Bench usual;  // when nobody says how long
+  usual.failures = 100;
+  usual.options.attempts = 9;
+  usual.run();
+  REQUIRE(usual.waits.size() == 8);
+  CHECK(usual.waits.front() == 0.1);
+  CHECK(usual.waits.back() == 10);
 }
 
 TEST_CASE("retry.G2 a random part keeps callers apart") {

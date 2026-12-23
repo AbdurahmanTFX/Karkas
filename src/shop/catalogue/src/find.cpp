@@ -5,6 +5,7 @@
 #include <cmath>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -18,6 +19,12 @@ constexpr std::size_t kRoot = 4;           // letters two forms of a word share 
 constexpr double kShared = 0.55;           // and this share of the longer one
 constexpr double kForm = 0.6;              // what another form of a word is worth
 constexpr double kFar = 0.25;              // of the best node's score: what is below it was found by chance
+// Words that say nothing of what somebody looks for: they find no node, and order those another word found ("sign in").
+constexpr std::string_view kSmall =
+    "a an the this that these those it its they them their and or not no of in on at to for from with without by as is are be all any each every some "
+    "something nothing one when while if then so than like i me my we our us you your need want make have has do does can will would should please "
+    "и а но или не ни в во на с со к ко по из за от до у о об для при без что чтобы как так это этот этого эта эту эти тот та те все всё всех каждый мой мне нам "
+    "нас мы я он она они его её их быть есть нет нужен нужна нужно нужны надо хочу можно нибудь если когда где который которая которое которые чем";
 
 char32_t small(char32_t c) {
   if ((c >= 'A' && c <= 'Z') || (c >= 0x410 && c <= 0x42F)) return c + 0x20;
@@ -78,7 +85,10 @@ std::vector<const Node*> find_words(const Catalogue& c, std::string_view words) 
   for (const auto& n : c.nodes) found.emplace_back(0, &n);
   std::vector<std::vector<Field>> fields;
   for (const auto& n : c.nodes) fields.push_back(fields_of(n));
+  static const auto small = words_of(kSmall);
+  std::vector<bool> named(c.nodes.size(), false);
   for (const auto& word : words_of(words)) {
+    const bool names = std::ranges::find(small, word) == small.end();
     std::vector<double> best(c.nodes.size(), 0);
     for (std::size_t i = 0; i < fields.size(); ++i) {
       for (const auto& f : fields[i]) {
@@ -88,7 +98,13 @@ std::vector<const Node*> find_words(const Catalogue& c, std::string_view words) 
     // The fewer nodes have a word, the more it says.
     const auto have = std::max<std::ptrdiff_t>(1, std::ranges::count_if(best, [](double x) { return x > 0; }));
     const double says = std::log(static_cast<double>(best.size() + 1) / static_cast<double>(have));
-    for (std::size_t i = 0; i < best.size(); ++i) found[i].first += best[i] * says;
+    for (std::size_t i = 0; i < best.size(); ++i) {
+      found[i].first += best[i] * says;
+      if (names && best[i] > 0) named[i] = true;
+    }
+  }
+  for (std::size_t i = 0; i < found.size(); ++i) {
+    if (!named[i]) found[i].first = 0;
   }
   std::ranges::stable_sort(found, std::ranges::greater{}, &std::pair<double, const Node*>::first);
   std::vector<const Node*> out;

@@ -32,11 +32,14 @@ test('retry.G1 never more often than the attempts allow', async () => {
     assert.equal(seen.calls, Math.max(attempts, 1)); // it is made once in any case
     assert.equal(seen.waits.length, seen.calls - 1);
   }
+  assert.equal((await bench(100)).calls, 5); // when nobody says how often
 });
 
 test('retry.G2 the waits double up to the longest one', async () => {
   const seen = await bench(100, { attempts: 6, first: 1, longest: 5 });
   assert.deepEqual(seen.waits, [1, 2, 4, 5, 5]);
+  const { waits } = await bench(100, { attempts: 9 }); // when nobody says how long
+  assert.deepEqual([waits.at(0), waits.at(-1)], [0.1, 10]);
 });
 
 test('retry.G2 a random part keeps callers apart', async () => {

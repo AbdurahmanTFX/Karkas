@@ -7,6 +7,9 @@ G1      повторный запрос с тем же ключом не вып�
 G2      неудачный запрос не запоминается, его можно повторить
 G3      тот же ключ с другим запросом отвергается
 G4      ответ забывается, когда вышел его срок
+checked cpp code=9657d0dee1e9ad4e all=1.00 G1=0.70 G2=0.50 G3=0.70 G4=0.80
+checked javascript code=fce2de9aa094394f all=1.00 G1=0.80 G2=0.38 G3=0.70 G4=1.00
+checked python code=bbe9c3b91d492f5f all=1.00 G1=0.88 G2=0.40 G3=0.75 G4=1.00
 
 @block idempotency
 purpose runs a request once for its key, whoever comes again with it gets the first answer

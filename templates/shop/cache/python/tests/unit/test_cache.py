@@ -21,10 +21,12 @@ class CacheTest(unittest.TestCase):
 
     def test_cache_G1_a_second_put_replaces_the_first(self):
         c = Cache(2)
+        c.put("b", 3)
         c.put("a", 1)
         c.put("a", 2)
         self.assertEqual(c.get("a"), 2)
-        self.assertEqual(c.size(), 1)
+        self.assertEqual(c.size(), 2)
+        self.assertEqual(c.get("b"), 3)  # nobody had to go for it
 
     def test_cache_G1_what_was_removed_is_gone(self):
         c = Cache(2)
@@ -83,6 +85,10 @@ class CacheTest(unittest.TestCase):
             self.assertEqual(c.size(), min(i + 1, 3))
         self.now = 10
         self.assertEqual(c.size(), 0)  # those that are over do not count
+        one = Cache(1)
+        one.put("a", 1)
+        one.put("b", 2)
+        self.assertEqual((one.get("a"), one.get("b")), (None, 2))
 
     def test_cache_G4_a_limit_of_nothing_keeps_nothing(self):
         c = Cache(0)

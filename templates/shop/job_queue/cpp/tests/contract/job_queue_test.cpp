@@ -41,11 +41,16 @@ TEST_CASE("job_queue.G2 a taken job is given to nobody else") {
 TEST_CASE("job_queue.G2 a job that is done is gone") {
   Bench b;
   b.queue.add("a");
+  b.queue.add("b");
   const auto t = b.queue.take();
+  const auto other = b.queue.take();
   REQUIRE(t);
+  REQUIRE(other);
   CHECK(b.queue.done(*t));
   CHECK_FALSE(b.queue.done(*t));
   CHECK_FALSE(b.queue.failed(*t));
+  CHECK(b.queue.size() == 1);
+  CHECK(b.queue.done(*other));  // another job, not touched by that
   b.now = 100;
   CHECK(b.next() == "nothing");
   CHECK(b.queue.size() == 0);

@@ -47,15 +47,19 @@ TEST_CASE("search_index.G1 a query without words finds nothing") {
 }
 
 TEST_CASE("search_index.G2 the text that holds the words more often comes first") {
-  const auto s = notes();
+  auto s = notes();
   CHECK(s.find("bread butter") == Ids{"2", "1"});
   CHECK(s.find("butter") == Ids{"2", "1"});
+  s.add("4", "bread bread bread");
+  CHECK(s.find("b") == Ids{"2", "4", "1", "3"});
 }
 
 TEST_CASE("search_index.G2 among equals the one added first") {
   auto s = notes();
   s.add("0", "bread");
   CHECK(s.find("bread") == Ids{"1", "2", "3", "0"});
+  s.add("1", "bread");  // added anew
+  CHECK(s.find("bread") == Ids{"2", "3", "0", "1"});
 }
 
 TEST_CASE("search_index.G3 a text that was removed is not found") {

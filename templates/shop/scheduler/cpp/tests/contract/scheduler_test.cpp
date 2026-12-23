@@ -42,8 +42,8 @@ TEST_CASE("scheduler.G1 what is due is called and the earliest first") {
 TEST_CASE("scheduler.G1 a repeated call comes at every period") {
   Bench b;
   b.now = 1;
-  b.s.every(10, b.say("tick"));
-  for (const double time : {10.9, 11.0, 20.9, 21.0, 31.0}) {
+  b.s.every(1, b.say("tick"));
+  for (const double time : {1.9, 2.0, 2.9, 3.0, 4.0}) {
     b.run(time);
     b.calls.push_back("|");
   }
@@ -70,10 +70,11 @@ TEST_CASE("scheduler.G1 a call that fails loses none of the others") {
 
 TEST_CASE("scheduler.G2 after a long sleep a repeated call happens once and keeps its beat") {
   Bench b;
+  b.now = 3;
   b.s.every(10, b.say("tick"));
-  CHECK(b.run(47) == doctest::Approx(3));
+  CHECK(b.run(47) == doctest::Approx(6));
   CHECK(b.calls == Calls{"tick"});
-  CHECK(b.run(50) == doctest::Approx(10));
+  CHECK(b.run(53) == doctest::Approx(10));
   CHECK(b.calls == Calls{"tick", "tick"});
 }
 

@@ -7,6 +7,9 @@ G1      до получателя доходят только сообщения
 G2      последние строки всех уровней под рукой для отчёта об ошибке, даже если запись не удалась
 G3      значение поля с секретным именем никогда не пишется
 G4      сообщение занимает одну строку, что бы в нём ни было: вторую не подделать
+checked cpp code=15c54fefa7bcf2cb all=1.00 G1=0.43 G2=0.62 G3=0.71 G4=0.43
+checked javascript code=aaa758a8a263445c all=1.00 G1=0.50 G2=0.71 G3=0.75 G4=0.62
+checked python code=1e0dbd96c52177f3 all=1.00 G1=0.75 G2=0.60 G3=0.80 G4=0.60
 
 @block logger
 purpose writes what happened as one line a message, without secrets; the last lines stay at hand

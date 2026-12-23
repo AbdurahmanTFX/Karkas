@@ -31,8 +31,8 @@ class SchedulerTest(unittest.TestCase):
 
     def test_scheduler_G1_a_repeated_call_comes_at_every_period(self):
         self.now = 1
-        self.s.every(10, self.say("tick"))
-        for time in (10.9, 11, 20.9, 21, 31):
+        self.s.every(1, self.say("tick"))
+        for time in (1.9, 2, 2.9, 3, 4):
             self.run_at(time)
             self.calls.append("|")
         self.assertEqual(self.calls, ["|", "tick", "|", "|", "tick", "|", "tick", "|"])
@@ -56,10 +56,11 @@ class SchedulerTest(unittest.TestCase):
         self.assertEqual(self.calls, ["behind"])
 
     def test_scheduler_G2_after_a_long_sleep_a_repeated_call_happens_once_and_keeps_its_beat(self):
+        self.now = 3
         self.s.every(10, self.say("tick"))
-        self.assertEqual(self.run_at(47), 3)
+        self.assertEqual(self.run_at(47), 6)
         self.assertEqual(self.calls, ["tick"])
-        self.assertEqual(self.run_at(50), 10)
+        self.assertEqual(self.run_at(53), 10)
         self.assertEqual(self.calls, ["tick", "tick"])
 
     def test_scheduler_G3_what_was_cancelled_is_not_called(self):

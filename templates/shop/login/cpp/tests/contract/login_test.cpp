@@ -38,6 +38,7 @@ TEST_CASE("login.G1 the right name and password open a session") {
 TEST_CASE("login.G1 a wrong password opens none") {
   Bench b;
   CHECK_FALSE(b.door.sign_in("ann", "wrong").token);
+  CHECK(b.door.sign_in("ann", "wrong").wait == 0);
   CHECK_FALSE(b.door.sign_in("ann", "").token);
   CHECK(b.opened.empty());
 }

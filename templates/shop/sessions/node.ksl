@@ -7,6 +7,9 @@ G1      открытый сеанс находится по своему ток�
 G2      сеанс кончается, когда им долго не пользовались, и после предельного срока в любом случае
 G3      токен состоит из 32 случайных байт и не повторяется
 G4      закрытый сеанс исчезает сразу, можно закрыть все сеансы пользователя
+checked cpp code=e736baf1b56ad092 all=1.00 G1=0.88 G2=1.00 G3=0.67 G4=1.00
+checked javascript code=ab2973b396361b11 all=1.00 G1=1.00 G2=1.00 G3=1.00 G4=1.00
+checked python code=eeff46e2d2aba817 all=1.00 G1=0.90 G2=1.00 G3=0.75 G4=1.00
 
 @block sessions
 purpose remembers who is signed in by a random token, for a limited time
