@@ -51,10 +51,6 @@ float gap(const md::Block& b, const md::Block& before, float em) {
   return em * (b.kind == md::Kind::Item && before.kind == md::Kind::Item ? 0.2f : 0.65f);
 }
 
-// How wide words are: on one line, and the longest of them.
-struct Widths {
-  float line = 0, word = 0;
-};
 Widths widths_of(const MdText& t, ImFont* font) {
   const float scale = ImGui::GetFontSize() / ImGui::GetFont()->FontSize;
   Widths w;
@@ -86,24 +82,15 @@ Grid grid_of(const MdPiece& p, ImFont* head, float w, float pad, float line) {
   const std::size_t cols = p.block.align.size();
   const auto font = [&](std::size_t row) { return row == 0 ? head : ImGui::GetFont(); };
   std::vector<Widths> most(cols);  // of the cells of a column, with the space around the words
-  Widths all;
   for (std::size_t c = 0; c < cols; ++c) {
     for (std::size_t r = 0; r < p.rows.size(); ++r) {
       const auto x = widths_of(p.rows[r][c], font(r));
       most[c] = {std::max(most[c].line, x.line), std::max(most[c].word, x.word)};
     }
     most[c] = {std::ceil(most[c].line) + 1 + 2 * pad, std::ceil(most[c].word) + 1 + 2 * pad};
-    all.line += most[c].line;
-    all.word += most[c].word;
   }
-  for (const auto& x : most) {
-    // Each on one line, else its longest word and a share of the rest, else all shrunk to the room there is.
-    float width = x.line;
-    if (all.word > w) width = std::max(ImGui::GetFontSize() * 3, std::floor(x.word * w / all.word));
-    else if (all.line > w) width = x.word + std::floor((w - all.word) * (x.line - x.word) / (all.line - all.word));
-    g.columns.push_back(width);
-    g.width += width;
-  }
+  g.columns = column_widths(most, w, ImGui::GetFontSize() * 3);
+  for (const float width : g.columns) g.width += width;
   const float scale = ImGui::GetFontSize() / ImGui::GetFont()->FontSize;
   for (std::size_t r = 0; r < p.rows.size(); ++r) {
     std::size_t lines = 1;
