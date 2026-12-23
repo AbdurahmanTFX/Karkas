@@ -10,6 +10,9 @@
 namespace kk::agents {
 
 Tool formula_tool();
+// The same tool with what an answer about this part can say (docs/adr/0097): the predicates there are, each with as many words as it
+// takes, the functions of the part, the lines of its card. A server that holds a small model to it lets nothing else through.
+Tool formula_tool(const guarantees::Assembly& a, std::size_t part, bool partly);
 Tool remarks_tool();
 // The kinds of remarks a critic may make.
 bool known_issue(const std::string& issue);

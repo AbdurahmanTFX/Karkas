@@ -1,9 +1,15 @@
 // Formulas written by a model (docs/adr/0095): part by part, checked by the program, and kept by whoever changes the code.
+#include <atomic>
+#include <cstddef>
+#include <stdexcept>
 #include <string>
 
+#include "kk/agents/asking.hpp"
+#include "kk/agents/desk.hpp"
 #include "kk/agents/marking_options.hpp"
 #include "kk/base/text.hpp"
 #include "kk/test/git_repo.hpp"
+#include "kk/test/json_schema.hpp"
 #include "kk/test/small_lib.hpp"
 
 using namespace kk;
@@ -235,6 +241,13 @@ TEST_CASE("marking: code nobody uses, tests or changed for a year costs nothing 
   CHECK(g.model.calls.size() == 3);
   g.formula({{"gives", {{{"claim", "computes(colour)"}, {"evidence", {"paint"}}}}}});
   CHECK(contains(g.marked({.what = "old"}), "old:old  +G1"));
+  // Somebody wanted its formula, so another model writes it too (ADR 0097).
+  const auto again = g.start().mark_estimate({.afresh = true});
+  REQUIRE(again);
+  INFO(*again);
+  CHECK(contains(*again, "4 formulas that were there are dropped first"));
+  CHECK(contains(*again, "the formulas of 4 parts"));
+  CHECK_FALSE(contains(*again, "cold"));
 }
 
 TEST_CASE("marking: a part larger than a model gets to read is not sent") {
@@ -309,4 +322,111 @@ TEST_CASE("marking: an imported block, its code in files of its own project, get
   INFO(text);
   REQUIRE(g.model.calls.size() == 1);
   CHECK(contains(g.card_of("old"), "old.G1 keeps(order) ev=old_order"));
+}
+
+TEST_CASE("marking: a server that holds the answer to a schema gets one of this part: the predicates with their words, its functions, its lines (ADR 0097)") {
+  Lib g;
+  g.cfg.models["cheap"].provider = "openai_compat";
+  g.cfg.models["cheap"].answers = "schema";
+  g.table();
+  g.frame();
+  g.main_part();
+  (void)g.marked();
+  REQUIRE(g.model.calls.size() == 3);
+  auto held = [&](std::size_t call) { return json::parse(g.model.calls[call].req.answer_schema_json); };
+  auto give = [](const std::string& claim, json evidence = {"build_table"}) { return json{{"gives", {{{"claim", claim}, {"evidence", std::move(evidence)}}}}}; };
+  const auto first = held(0);
+  CHECK(misfit(first, give("builds(table)")).empty());
+  CHECK(misfit(first, give("displays(table, order) @wide @new_one", {"build_table", "sort_table"})).empty());
+  for (const auto* wrong : {"built(table)", "builds(table, order)", "displays(table)", "builds(Table)", "builds(table) when wide", "builds(table) and more", ""}) {
+    CAPTURE(wrong);
+    CHECK_FALSE(misfit(first, give(wrong)).empty());
+  }
+  CHECK_FALSE(misfit(first, give("builds(table)", {"read_frame"})).empty());  // of another part
+  CHECK_FALSE(misfit(first, give("builds(table)", json::array())).empty());
+  CHECK(misfit(first, {{"needs", {{{"claim", "reads(order)"}, {"by", "outside"}}}}, {"words", {{{"name", "wide"}, {"kind", "cond"}, {"text", "more than one"}}}}}).empty());
+  CHECK_FALSE(misfit(first, {{"needs", {{{"claim", "reads(order)"}, {"by", "somebody"}}}}}).empty());
+  CHECK_FALSE(misfit(first, {{"holds", {"G1"}}}).empty());  // it has no line yet
+  CHECK_FALSE(misfit(first, {{"remark", "x"}}).empty());
+
+  // After a change: only its own lines can hold, change or go, and a line that is there keeps its evidence unsaid.
+  g.model.calls.clear();
+  write(g.d / "blocks/read/impl/read.cpp", "#include \"read.hpp\"\n#include \"fse.hpp\"\nint read_frame(int n) { return build_table(n) + 1; }\n");
+  g.formula({{"holds", {"G1"}}});
+  (void)g.marked({.behind = true});
+  REQUIRE(g.model.calls.size() == 1);
+  const auto then = held(0);
+  CHECK(misfit(then, {{"whole", false}, {"holds", {"G1"}}, {"gone", {"A1"}}}).empty());
+  CHECK(misfit(then, {{"gives", {{{"id", "G1"}, {"claim", "keeps(frame)"}, {"rely", "A1 & (G1 | A1)"}}}}}).empty());
+  CHECK_FALSE(misfit(then, {{"holds", {"G2"}}}).empty());
+  CHECK_FALSE(misfit(then, {{"holds", {"A1"}}}).empty());
+  CHECK_FALSE(misfit(then, {{"gives", {{{"id", "G7"}, {"claim", "keeps(frame)"}}}}}).empty());
+  CHECK_FALSE(misfit(then, {{"gives", {{{"claim", "keeps(frame)"}, {"rely", "builds(table)"}}}}}).empty());
+  CHECK_FALSE(misfit(then, {{"whole", true}}).empty());
+
+  // Whoever is told of tools gets the tool as it was.
+  g.model.calls.clear();
+  g.cfg.models["cheap"].answers = "tools";
+  g.table();
+  (void)g.marked({.what = "fse", .again = true});
+  REQUIRE(g.model.calls.size() == 1);
+  CHECK(g.model.calls[0].req.answer_schema_json.empty());
+  CHECK_FALSE(contains(g.model.calls[0].req.tools[0].input_schema_json, "pattern"));
+}
+
+TEST_CASE("marking: afresh no model sees the formulas that were there, the words stay (ADR 0097)") {
+  Lib g;
+  g.all();
+  const auto said = g.start().mark_estimate({.afresh = true});
+  REQUIRE(said);
+  CHECK(contains(*said, "3 formulas that were there are dropped first"));
+  CHECK(contains(*said, "3 parts"));
+  CHECK(contains(g.card_of("fse"), "builds(table)"));  // only said
+  g.formula({{"gives", {{{"claim", "keeps(order)"}, {"evidence", {"build_table"}}}}}});
+  g.formula({{"gives", {{{"claim", "reports(frame, order)"}, {"evidence", {"read_frame"}}}}}});
+  const auto text = g.marked({.afresh = true, .parts = 2});
+  INFO(text);
+  REQUIRE(g.model.calls.size() == 2);
+  CHECK_FALSE(contains(g.sent(0), "its formula"));
+  CHECK_FALSE(contains(g.sent(0), "decodes(frame)"));   // nor that of a user of it
+  CHECK(contains(g.sent(0), "Write the formula of the part fse:fse"));
+  CHECK(contains(g.sent(1), "G1 keeps(order)"));
+  CHECK_FALSE(contains(g.card_of("fse"), "builds(table)"));
+  CHECK(contains(g.card_of("read"), "read.G1 reports(frame, order)"));
+  CHECK_FALSE(contains(g.card_of("app"), "need"));       // its turn did not come
+  CHECK(contains(text, "left"));
+  CHECK(contains(read(g.d / "words.ksl"), "type table"));
+  // One part alone.
+  g.model.calls.clear();
+  g.table();
+  (void)g.marked({.what = "fse:fse", .afresh = true});
+  CHECK(contains(g.card_of("fse"), "fse.G1 builds(table)"));
+  CHECK(contains(g.card_of("read"), "read.G1 reports(frame, order)"));
+  CHECK_FALSE(g.start().mark_estimate({.what = "fse:nothing", .afresh = true}).has_value());
+  // What chooses by the formulas that are there cannot go with it: they would be gone for nothing.
+  for (const auto& o : {agents::MarkingOptions{.behind = true, .afresh = true}, agents::MarkingOptions{.afresh = true, .about = "table"}}) {
+    const auto r = g.start().mark(o);
+    REQUIRE_FALSE(r);
+    CHECK(contains(r.error().message, "afresh"));
+    CHECK(contains(g.card_of("fse"), "fse.G1 builds(table)"));
+  }
+}
+
+TEST_CASE("marking: a job that ends by an exception leaves its place to the next one") {
+  Lib g;
+  g.cfg.max_parallel_agents = 1;
+  agents::EngineOptions o;
+  o.providers = g.model.factory();
+  o.tests = &g.tests;
+  const auto desk = agents::Desk::open(g.d.path(), g.cfg, o);
+  REQUIRE(desk);
+  std::atomic<int> done = 0;
+  const auto all = [&] {
+    agents::side_by_side(**desk, 3, [&](std::size_t i) {
+      ++done;
+      if (i == 0) throw std::runtime_error("the first");
+    });
+  };
+  CHECK_THROWS_WITH(all(), "the first");
+  CHECK(done == 3);
 }

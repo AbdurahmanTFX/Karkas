@@ -97,8 +97,11 @@ void side_by_side(const Desk& desk, std::size_t count, const std::function<void(
   for (std::size_t i = 0; i < count; ++i) {
     room.acquire();
     jobs.push_back(std::async(std::launch::async, [&, i] {
+      struct Leave {
+        std::counting_semaphore<64>& room;
+        ~Leave() { room.release(); }
+      } const leave{room};
       one(i);
-      room.release();
     }));
   }
   for (auto& j : jobs) j.get();

@@ -160,6 +160,11 @@ type    trial_statistics "medians, intervals and tests over few tasks"
 type    side_comparison "one side against another over the same tasks"
 type    trial_verdict "a threshold with what came out"
 type    trial_report "what came out against what was announced"
+type    answer_schema "the form the answer of a model is held to"
+type    marking_order "which parts a marker is asked about before which: what a part uses comes first"
+type    marker_lesson "a question of the marker with the formula somebody vouches for"
+type    model_replacement "a cheaper model in the place of a stronger one"
+type    share_difference "how far two shares over the same questions lie apart, with the range it may lie in"
 
 # situations
 cond    divided not=undivided "the card says the parts of the block"

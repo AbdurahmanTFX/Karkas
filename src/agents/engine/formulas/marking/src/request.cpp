@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <map>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <string>
@@ -17,6 +18,7 @@
 #include "kk/guarantees/change.hpp"
 #include "kk/guarantees/slice.hpp"
 #include "kk/project/model.hpp"
+#include "kk/project/words.hpp"
 
 namespace kk::agents {
 
@@ -24,12 +26,32 @@ using json = nlohmann::json;
 
 namespace {
 
+constexpr std::string_view kWord = "[a-z][a-z0-9_]*";
+constexpr std::size_t kNames = 200;  // more functions than this and a server takes long to make a grammar of them
 constexpr std::array kIssues = {"too_weak", "too_strong", "wrong_role", "wrong_condition", "missing", "wrong_need"};
 
 json text(const char* what) { return {{"type", "string"}, {"description", what}}; }
 json names(const char* what) { return {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", what}}; }
 json list_of(json properties, std::vector<std::string> required, const char* what) {
   return {{"type", "array"}, {"description", what}, {"items", {{"type", "object"}, {"properties", std::move(properties)}, {"required", std::move(required)}}}};
+}
+
+json held(std::string pattern) { return {{"type", "string"}, {"pattern", "^" + std::move(pattern) + "$"}}; }
+json one_of(const std::vector<std::string>& names) { return {{"type", "string"}, {"enum", names}}; }
+json lists(json item) { return {{"type", "array"}, {"items", std::move(item)}}; }
+json only(json properties, std::vector<std::string> required = {}) {
+  return {{"type", "object"}, {"properties", std::move(properties)}, {"required", std::move(required)}, {"additionalProperties", false}};
+}
+
+// "((builds|reads)\(W\)|(displays)\(W, W\))( @W)*": every claim of these predicates, whatever its words are.
+std::string claim_form(const project::Words& words) {
+  std::map<std::size_t, std::vector<std::string>> by_count;
+  for (const auto* p : words.predicates()) by_count[p->roles.size()].push_back(p->name);
+  std::vector<std::string> forms;
+  for (const auto& [count, names] : by_count) {
+    forms.push_back(fmt::format("({})\\({}\\)", base::join(names, "|"), base::join(std::vector<std::string>(count, std::string(kWord)), ", ")));
+  }
+  return fmt::format("({})( @{})*", base::join(forms, "|"), kWord);
 }
 
 // "G1", "G1 and G3"
@@ -89,6 +111,40 @@ Tool formula_tool() {
         {"gone", names("lines of the formula that are no longer true: G3, A1")},
         {"whole", {{"type", "boolean"}, {"description", "false: only what changes is said, the rest of the formula stays"}}}}}};
   return {"formula", "Finish: the formula of the part.", schema.dump()};
+}
+
+Tool formula_tool(const guarantees::Assembly& a, std::size_t part, bool partly) {
+  const auto& p = a.parts[part];
+  std::vector<std::string> functions, gives, needs;
+  for (const auto u : p.units) functions.push_back(a.graph->units[u].name);
+  for (const auto* g : p.gives) gives.push_back(fmt::format("G{}", g->id));
+  for (const auto* n : p.needs) needs.push_back(fmt::format("A{}", n->id));
+  const json any = {{"type", "string"}}, claim = held(claim_form(a.schema->words)), word = held(std::string(kWord));
+  auto shown = lists(functions.empty() || functions.size() > kNames ? any : one_of(functions));
+  shown["minItems"] = 1;
+  json give = {{"claim", claim}, {"evidence", std::move(shown)}, {"inner", {{"type", "boolean"}}}, {"rely", held("[GA0-9&|() ]+")}, {"doubt", any}};
+  json need = {{"claim", claim}, {"by", one_of({"outside"})}};
+  json all = {{"words", lists(only({{"name", word}, {"kind", one_of({"type", "cond", "area"})}, {"is", lists(word)}, {"of", lists(word)}, {"not", lists(word)}, {"text", any}}, {"name", "kind", "text"}))},
+              {"defines", lists(word)},
+              {"implements", lists(word)}};
+  std::vector<std::string> of_give = {"claim", "evidence"};
+  if (partly) {  // a line that is there keeps what is not said of it
+    of_give.pop_back();
+    all["whole"] = {{"type", "boolean"}, {"enum", json::array({false})}};
+    if (!gives.empty()) {
+      give["id"] = one_of(gives);
+      all["holds"] = lists(one_of(gives));
+    }
+    if (!needs.empty()) need["id"] = one_of(needs);
+    auto lines = gives;
+    lines.insert(lines.end(), needs.begin(), needs.end());
+    if (!lines.empty()) all["gone"] = lists(one_of(lines));
+  }
+  all["gives"] = lists(only(std::move(give), std::move(of_give)));
+  all["needs"] = lists(only(std::move(need), {"claim"}));
+  auto tool = formula_tool();
+  tool.narrow_json = only(std::move(all)).dump();
+  return tool;
 }
 
 Tool remarks_tool() {

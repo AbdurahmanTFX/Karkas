@@ -236,6 +236,25 @@ TEST_CASE("marks: whoever says that it still holds") {
   }
 }
 
+TEST_CASE("marks: a formula is forgotten, the part, its words and what others say stay (ADR 0097)") {
+  const Lib l;
+  auto m = l.marks();
+  ok(m.write_formula("fse:table", draft(R"js({"gives": [{"claim": "builds(table) @odd", "evidence": ["build_table"]}], "words": [{"name": "odd", "kind": "cond", "text": "x"}, {"name": "layout", "kind": "area", "text": "x"}], "defines": ["layout"]})js")));
+  REQUIRE(m.add_proof("fse:table.G1", "fse: the table is built"));
+  const auto words = l.text("words.ksl");
+  CHECK(base::contains(words, "odd"));
+  CHECK(l.line("fse", "area") == "area defines=layout");
+  REQUIRE(m.forget("fse:table"));
+  CHECK(l.line("fse", "part") == "part table");
+  for (const auto* gone : {"give", "need", "proof", "area", "part    table code="}) CHECK_FALSE(base::contains(l.text("blocks/fse/block.ksl"), gone));
+  CHECK(l.text("words.ksl") == words);
+  CHECK(l.line("read", "give frame.G1") == "give frame.G1 decodes(frame)");
+  CHECK(guarantees::behind(m.assembly()).empty());  // it has none, that is not behind
+  CHECK_FALSE(m.forget("fse:nothing").has_value());
+  // Written again it begins at the first number.
+  CHECK(base::join(ok(m.write_formula("fse:table", draft(R"js({"gives": [{"claim": "builds(table)", "evidence": ["build_table"]}]})js"))).added, " ") == "G1");
+}
+
 TEST_CASE("marks: a leaf is divided on its card, formulas stay with their parts") {
   Lib l;
   std::string big = "#include \"fse.hpp\"\n";

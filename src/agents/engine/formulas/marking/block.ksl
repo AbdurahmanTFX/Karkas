@@ -5,6 +5,7 @@ thread  any
 fn      mark_estimate(desk, options) -> Result<string>
 fn      take_formulas(desk, blocks, said) -> string
 fn      mark(desk, options) -> Result<Marked>
+fn      lessons(desk, options) -> Result<string>
 call    agents.engine.desk:open
 call    agents.engine.desk:prompt
 call    agents.engine.desk:reindex
@@ -22,6 +23,10 @@ call    agents.engine.formulas.asking:ask
 call    agents.engine.formulas.asking:open_marks
 call    agents.engine.formulas.asking:side_by_side
 call    guarantees.fog:cold
+call    edit.marks:forget
+call    models.usage:short_count
+call    analysis.index:runs
+call    guarantees.change:evidence_of
 use     agents.types
 use     analysis.units
 use     base.os
@@ -31,23 +36,39 @@ use     models.types
 use     project.config
 use     project.model
 use     project.schema
+use     project.words
 inv     a formula is written only when the program finds nothing wrong with it
 inv     a part is asked about after the parts it uses
 inv     the budget stops the run between two parts
 inv     a cold part is left out until somebody names it, and is said
-part    request code=09bdfe890e80fd37 request.cpp request.hpp
-part    marking code=91e821d50aad9b61 marking.cpp marking.hpp
+inv     a lesson is the question a marker is asked, word for word
+part    request code=6e3e01e15ba8f3c0 request.cpp request.hpp
+part    order code=2115f43520659ae1 order.cpp order.hpp
+part    lessons code=3e61fd5939bde14b lessons.cpp
+part    marking code=36fb57c824e82cef marking.cpp marking.hpp
 part    take_formulas code=ee49a15c988fc615 take_formulas.cpp
 give    request.G1 builds(marker_request) ev=request_for at=66c12870d2ddd178
 give    request.G2 parses(claim, model_answer) ev=claims_of at=60bcf4f244c8f7fd
+give    request.G3 builds(answer_schema) ev=formula_tool at=1093dfa6f0157a80
+give    order.G1 computes(marking_order) ev=waves_of at=17fcfb658de6357d
+give    lessons.G1 builds(marker_lesson) ev=lessons at=201759ffd9970d30
+give    lessons.G2 rejects(stale_formula) ev=Lessons::fits at=3c7e536888851c43
+give    lessons.G3 verifies(marker_lesson) kind=impl ev=Lessons::refused at=5d155833e638bc30
 give    marking.G1 writes(formula) @unmarked ev=mark at=09aef2e7f1e23979
 give    marking.G2 writes(formula) @behind ev=mark at=09aef2e7f1e23979
-give    marking.G3 computes(price_estimate) ev=mark_estimate at=30b7cc536bc2fe9e
+give    marking.G3 computes(price_estimate) ev=mark_estimate at=c57c2195d64d6bab
+give    marking.G4 drops(formula) ev=Marking::forget at=ed6a68a470f12a49
 give    take_formulas.G1 writes(formula) @behind ev=take_formulas at=d91551954d5104c7
 need    request.A1 builds(slice)
 need    request.A2 computes(near_words)
+need    order.A1 builds(assembly)
+need    lessons.A1 builds(marker_request)
+need    lessons.A2 computes(marking_order)
+need    lessons.A3 writes(formula)
 need    marking.A1 builds(marker_request)
 need    marking.A2 reads(model_answer)
 need    marking.A3 verifies(model_budget)
 need    marking.A4 writes(formula)
+need    marking.A5 computes(marking_order)
+need    marking.A6 builds(answer_schema)
 need    take_formulas.A1 parses(formula_draft, json_text)

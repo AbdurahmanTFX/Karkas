@@ -197,6 +197,7 @@ void by_models(CLI::App& spec, App& app) {
   mark->add_option("what", o.what, "a part (block:part), a block or a group; none: the project");
   mark->add_flag("--behind", o.behind, "only parts whose code changed under their formula");
   mark->add_flag("--again", o.again, "also the parts whose formula is in order");
+  mark->add_flag("--afresh", o.afresh, "drop the formulas that are there first, a human's too, and have all written by a model that never saw them: to compare another model, in a copy of the project (docs/own-model.md)");
   mark->add_option("--about", o.about, "only parts without a formula whose code speaks of this text, the best first ([spec] fog of them)");
   mark->add_option("--parts", o.parts, "at most so many");
   mark->add_option("--budget", o.budget_usd, "USD; it stops between two parts and says what is left (default: [spec] budget_usd)");
@@ -205,6 +206,13 @@ void by_models(CLI::App& spec, App& app) {
     const auto e = engine(app);
     out(dry ? e->mark_estimate(o) : e->mark(o));
   });
+
+  static agents::LessonOptions l;
+  auto* lessons = spec.add_subcommand("lessons", "the formulas there are as questions with their answers, for a model of your own (docs/own-model.md); no model is asked");
+  lessons->add_option("file", l.file, "where they go: a line of JSON each, {\"messages\": [...], \"karkas\": {...}}")->required();
+  lessons->add_option("what", l.what, "of a part (block:part), a block or a group; none: the project");
+  lessons->add_option("--trust", l.trust, "only formulas whose guarantees are vouched for by tests (test, the default) or a human (human), or code: any that fits its code");
+  lessons->callback([&app] { out(engine(app)->lessons(l)); });
 
   static agents::FindingOptions f;
   static bool localize = false, no_mark = false;

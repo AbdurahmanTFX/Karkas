@@ -23,7 +23,7 @@ use     base.text
 use     models.types
 use     project.config
 inv     the runs of one step are counted together against its budget
-part    asking code=a5772a99536cf802
+part    asking code=cd6fc1f45e2cfc79
 give    asking.G1 reads(model_answer) ev=Asker::ask at=804294a8033f6d24
 give    asking.G2 keeps(model_bill) ev=Asker::bill,Asker::cost,Asker::tokens at=81544dfa8e42d9fc
 give    asking.G3 verifies(model_budget) ev=Asker::spent,Asker::stopped at=9d8455a11f9fd84b

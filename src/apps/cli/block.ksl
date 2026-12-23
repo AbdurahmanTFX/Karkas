@@ -128,6 +128,8 @@ call    shop.lattice:families
 call    shop.proving:verify
 call    shop.proving:keep
 call    shop.packing:pack
+call    guarantees.worth.measure:navigation_from_json
+call    guarantees.worth.measure:accept
 use     base.os
 use     base.templates
 use     base.text

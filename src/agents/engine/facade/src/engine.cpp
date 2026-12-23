@@ -51,6 +51,7 @@ Result<std::string> Engine::mark(const MarkingOptions& o) {
   return std::move(m->text);
 }
 Result<std::string> Engine::mark_estimate(const MarkingOptions& o) { return agents::mark_estimate(*desk_, o); }
+Result<std::string> Engine::lessons(const LessonOptions& o) { return agents::lessons(*desk_, o); }
 Result<Found> Engine::look(const FindingOptions& o) { return agents::find(*desk_, o); }
 Result<std::string> Engine::find(const FindingOptions& o) {
   const auto f = look(o);

@@ -3,6 +3,7 @@
 
 #include <nlohmann/json.hpp>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "kk/base/text.hpp"
@@ -193,4 +194,151 @@ TEST_CASE("measure: a question nobody has said in claims, or whose words are unk
   CHECK(n.hit_any.hit == 0);
   CHECK(contains(n.answers[0].problem, "no formula"));
   CHECK(contains(n.answers[1].problem, "'nothing'"));
+}
+
+namespace {
+
+// So many questions: found by both, only by the first, only by the second, by neither.
+struct Pair {
+  Navigation first, second;
+  Pair(int both, int only_first, int only_second, int neither) {
+    first.profile = second.profile = "v1.1";
+    auto add = [&](int n, bool a, bool b) {
+      for (; n > 0; --n) {
+        const auto id = "q" + std::to_string(first.answers.size());
+        for (auto [into, found] : {std::pair(&first, a), std::pair(&second, b)}) {
+          auto& x = into->answers.emplace_back();
+          x.id = id;
+          x.low = x.high = found ? 3 : 4;
+        }
+      }
+    };
+    add(both, true, true);
+    add(only_first, true, false);
+    add(only_second, false, true);
+    add(neither, false, false);
+    first.bill = Bill{100, 800'000, 20'000, 2.0, {"big"}};
+    second.bill = Bill{100, 790'000, 21'000, 0.1, {"small"}};
+  }
+  Verdict verdict(const AcceptOptions& o = {}) const {
+    const auto v = accept(first, second, o);
+    REQUIRE_MESSAGE(v, (v ? "" : v.error().str()));
+    return *v;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("measure: the difference of two shares over the same questions with its interval (ADR 0097)") {
+  // Newcombe, Improved confidence intervals for the difference between binomial proportions based on paired data (1998), method 10.
+  auto d = paired(36, 12, 2, 0);
+  CHECK(d.value == doctest::Approx(-0.2));
+  CHECK(d.low == doctest::Approx(-0.3404).epsilon(0.001));
+  CHECK(d.high == doctest::Approx(-0.0569).epsilon(0.001));
+  d = paired(36, 14, 0, 0);
+  CHECK(d.low == doctest::Approx(-0.4167).epsilon(0.001));
+  CHECK(d.high == doctest::Approx(-0.1528).epsilon(0.001));
+  // Where the two agree a little more than by chance the correction leaves nothing of it (method MOVER-NW of the R package ratesci on this table).
+  d = paired(1, 1, 7, 12);
+  CHECK(d.low == doctest::Approx(0.0256).epsilon(0.002));
+  CHECK(d.high == doctest::Approx(0.5069).epsilon(0.001));
+  // Turned round it says the same with the other sign.
+  const auto back = paired(36, 2, 12, 0);
+  CHECK(back.low == doctest::Approx(0.0569).epsilon(0.001));
+  CHECK(back.high == doctest::Approx(0.3404).epsilon(0.001));
+  CHECK(paired(0, 0, 0, 0).low == doctest::Approx(-1));  // nothing was asked: anything may be
+  CHECK(paired(0, 0, 0, 0).high == doctest::Approx(1));
+}
+
+TEST_CASE("measure: a cheaper model is taken when it finds as much and that is shown (ADR 0097)") {
+  const auto good = Pair(480, 20, 22, 78).verdict();
+  INFO(good.text);
+  CHECK(good.accepted);
+  CHECK(contains(good.text, "first   500 of 600"));
+  CHECK(contains(good.text, "second  502 of 600"));
+  CHECK(contains(good.text, "both 480, only the first 20, only the second 22, neither 78"));
+  CHECK(contains(good.text, "20.0 times cheaper"));
+  CHECK(contains(good.text, "$0.0200"));  // of a part
+  CHECK(contains(good.text, "big"));
+  CHECK(contains(good.text, "small"));
+  CHECK(good.text.ends_with("accepted\n"));
+
+  // As good as it looks, but so few questions show nothing.
+  const auto few = Pair(32, 2, 2, 4).verdict();
+  INFO(few.text);
+  CHECK_FALSE(few.accepted);
+  CHECK(contains(few.text, "not shown"));
+  CHECK(contains(few.text, "questions would show it"));
+  CHECK(few.text.ends_with("not accepted\n"));
+  CHECK(Pair(32, 2, 2, 4).verdict({.points = 30}).accepted);
+  const auto less = Pair(34, 2, 1, 3).verdict().text;  // a little less than the other one, no more than is allowed
+  CHECK(contains(less, "2.5 points less"));
+  CHECK(contains(less, "questions would show it"));
+
+  // Worse than is allowed, and more questions would hardly change it.
+  const auto worse = Pair(400, 90, 10, 100).verdict();
+  INFO(worse.text);
+  CHECK_FALSE(worse.accepted);
+  CHECK(contains(worse.text, "13.3 points less"));
+  CHECK_FALSE(contains(worse.text, "questions would show it"));
+
+  // As many times cheaper as is asked, no less.
+  CHECK_FALSE(Pair(480, 20, 22, 78).verdict({.times = 25}).accepted);
+  Pair even(480, 20, 22, 78);
+  even.first.bill->usd = 4;
+  even.second.bill->usd = 1;
+  CHECK(even.verdict({.times = 4}).accepted);
+}
+
+TEST_CASE("measure: what a formula cost is compared by the part, and only when it is known (ADR 0097)") {
+  Pair p(480, 20, 22, 78);
+  p.second.bill->parts = 50;  // the same money for half of the parts
+  CHECK(contains(p.verdict().text, "10.0 times cheaper"));
+  p.second.bill->usd = 0;  // a machine of one's own
+  auto v = p.verdict();
+  INFO(v.text);
+  CHECK(v.accepted);
+  CHECK(contains(v.text, "16220 tokens with small: no price is known for small: it counts as free"));  // and no $0
+  p.first.bill->usd = 0;
+  v = p.verdict();
+  INFO(v.text);
+  CHECK_FALSE(v.accepted);
+  CHECK(contains(v.text, "no price is known for big"));
+  CHECK(contains(v.text, "[prices]"));
+  p.first.bill->input = p.first.bill->output = 0;
+  CHECK(contains(p.verdict().text, "no run is known that wrote the formulas of the first"));
+  CHECK_FALSE(p.verdict().accepted);
+  p.first.bill.reset();
+  CHECK_FALSE(p.verdict().accepted);
+}
+
+TEST_CASE("measure: only answers to the same questions are compared (ADR 0097)") {
+  const Pair p(3, 1, 0, 0);
+  auto other = p.second;
+  other.answers.pop_back();
+  auto v = accept(p.first, other, {});
+  REQUIRE_FALSE(v);
+  CHECK(contains(v.error().message, "q3"));
+  CHECK_FALSE(accept(other, p.first, {}).has_value());
+  CHECK_FALSE(accept(Navigation{}, Navigation{}, {}).has_value());
+  v = accept(p.first, Navigation{}, {});
+  REQUIRE_FALSE(v);
+  CHECK(contains(v.error().message, "no question"));
+}
+
+TEST_CASE("measure: a measurement is read from the file it was written to (ADR 0097)") {
+  const Table t;
+  auto n = t.go(R"js([{"id": "x", "formula": "add: stores(order)", "truth": ["d"]}, {"id": "y", "formula": "change: decodes(nothing)", "truth": ["a"]}])js");
+  n.bill = Bill{4, 1000, 200, 0.5, {"m"}};
+  const auto again = navigation_from_json(to_json(n));
+  REQUIRE_MESSAGE(again, (again ? "" : again.error().str()));
+  CHECK(to_json(*again) == to_json(n));
+  CHECK(to_text(*again) == to_text(n));
+  const auto two = navigation_from_json(nlohmann::json::array({to_json(n), to_json(n)}));
+  REQUIRE_FALSE(two);
+  CHECK(contains(two.error().message, "two profiles"));
+  CHECK_FALSE(navigation_from_json(nlohmann::json{{"schema", "karkas.spec.search/1"}}).has_value());
+  CHECK_FALSE(navigation_from_json(nlohmann::json{{"schema", "karkas.spec.navigation/1"}, {"answers", {{{"low", 1}}}}}).has_value());
+  n.bill.reset();
+  CHECK_FALSE(to_json(n).contains("bill"));
 }

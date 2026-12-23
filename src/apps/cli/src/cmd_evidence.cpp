@@ -132,7 +132,7 @@ std::vector<std::string> with_a_test(const guarantees::Assembly& a, const std::s
 void mutants_of(CLI::App& spec, App& app) {
   static std::string what;
   static int most = 0;
-  auto* cmd = spec.add_subcommand("mutants", "changes the code a guarantee speaks of in small wrong ways, one at a time: do its tests notice? From half of them on it is trusted by its tests");
+  auto* cmd = spec.add_subcommand("mutants", "changes the code a guarantee speaks of in small wrong ways, one at a time: do its tests notice? It is trusted by them when they notice half, or some while all tests of the block notice four of five");
   cmd->add_option("what", what, "a guarantee (block:part.G1), a part, a block or a group; none: every guarantee a test is linked to");
   cmd->add_option("--most", most, "changes a guarantee (default: [evidence] mutants)");
   cmd->callback([&app] {

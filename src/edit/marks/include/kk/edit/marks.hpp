@@ -78,6 +78,8 @@ class Marks {
   Result<MarkResult> write_formula(std::string_view part, const FormulaDraft& d);  // "lib.fse:table"
   // The guarantees `ids` ("G1"), or the whole formula when there are none, hold for the code as it is now.
   Result<MarkResult> still_holds(std::string_view part, const std::vector<std::string>& ids, Says says);
+  // The formula of a part goes, with its proofs and the areas of a card that is one part; the part and the words stay.
+  VoidResult forget(std::string_view part);
   // Functions that only got another name get it on the cards too.
   Result<std::vector<guarantees::Rename>> carry_renames();
   // `ref` "lib.fse:table.G1": a test checks it; the share of the small wrong changes its tests notice, and `all` that any test of the block

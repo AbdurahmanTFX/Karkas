@@ -30,6 +30,7 @@
 #include "kk/guarantees/fog.hpp"
 #include "kk/guarantees/slice.hpp"
 #include "kk/project/schema.hpp"
+#include "order.hpp"
 #include "request.hpp"
 
 namespace kk::agents {
@@ -40,8 +41,6 @@ using json = nlohmann::json;
 namespace {
 
 constexpr std::int64_t kAnswer = 700;  // tokens of a formula, for the estimate
-
-bool has_formula(const guarantees::PartNode& p) { return !p.gives.empty() || !p.needs.empty(); }
 
 class Marking {
  public:
@@ -65,6 +64,7 @@ class Marking {
     const auto old = std::ranges::find(behind, part, &guarantees::Behind::part);
     return request_for(a, part, old == behind.end() || o_.again ? nullptr : &*old, desk_.cfg.spec.slice_tokens);
   }
+  [[nodiscard]] Tool tool_for(const std::string& id, bool partly) const { return formula_tool(marks_->assembly(), *marks_->assembly().find(id), partly); }
   // What was left out as dead, and how to get it all the same.
   [[nodiscard]] std::string cold() const {
     if (cold_.empty()) return {};
@@ -73,6 +73,7 @@ class Marking {
     return fmt::format("cold, left out (no code uses it, no test names it, nobody changed it for a year), name one to mark it: {}{}\n", base::join(ids, ", "),
                        cold_.size() > kShown ? fmt::format(" and {} more", cold_.size() - kShown) : "");
   }
+  [[nodiscard]] std::string said_forgotten() const { return forgotten_.empty() ? "" : fmt::format("{} formulas that were there are dropped first\n", forgotten_.size()); }
   [[nodiscard]] static Question question(const std::string& id, const char* role) { return {.role = role, .block = id.substr(0, id.rfind(':'))}; }
 
   Result<Marked> run() {
@@ -138,11 +139,15 @@ class Marking {
     const auto scope = o_.what.substr(0, colon);
     const auto& schema = marks_->schema();
     if (!scope.empty() && schema.find(scope) == nullptr) return fail("not_found", fmt::format("there is no block '{}'", scope));
+    if (o_.afresh && (o_.behind || !o_.about.empty())) return fail("args", "afresh drops the formulas that are there, and these parts are chosen by them: name a block instead");
     if (!o_.about.empty()) {
       auto parts = nearest([&](const std::string& b) { return scope.empty() || b == scope || project::Schema::is_under(scope, b); });
       if (!parts) return std::unexpected(parts.error());
       in_waves(std::move(*parts));
       return {};
+    }
+    if (o_.afresh) {
+      if (auto r = forget(scope); !r) return r;
     }
     std::vector<std::string> undivided;
     for (const auto& p : marks_->assembly().parts) {
@@ -165,7 +170,7 @@ class Marking {
       for (std::size_t i = 0; i < a.parts.size(); ++i) {
         const auto& p = a.parts[i];
         if (!(scope.empty() || p.block == scope || project::Schema::is_under(scope, p.block))) continue;
-        if (!has_formula(p) && dead.contains(i)) cold_.push_back(p.id());
+        if (!has_formula(p) && dead.contains(i) && !forgotten_.contains(p.id())) cold_.push_back(p.id());
         else if (o_.behind ? old.contains(i) : o_.again || old.contains(i) || !has_formula(p)) chosen.insert(i);
       }
     }
@@ -173,23 +178,29 @@ class Marking {
     return {};
   }
 
+  VoidResult forget(const std::string& scope) {
+    const auto& a = marks_->assembly();
+    std::optional<std::size_t> one;
+    if (o_.what != scope) {
+      const auto at = guarantees::part_named(a, o_.what);
+      if (!at) return std::unexpected(at.error());
+      one = *at;
+    }
+    for (std::size_t i = 0; i < a.parts.size(); ++i) {
+      const auto& p = a.parts[i];
+      if (has_formula(p) && (one ? i == *one : scope.empty() || p.block == scope || project::Schema::is_under(scope, p.block))) forgotten_.insert(p.id());
+    }
+    for (const auto& id : forgotten_) {
+      if (auto r = marks_->forget(id); !r) return r;
+    }
+    return {};
+  }
+
   void in_waves(std::set<std::size_t> chosen) {
     const auto& a = marks_->assembly();
-    while (!chosen.empty()) {
-      std::vector<std::size_t> free;
-      std::size_t least = a.parts.size() + 1, best = *chosen.begin();
-      for (const auto i : chosen) {
-        const auto waits = static_cast<std::size_t>(std::ranges::count_if(a.parts[i].uses, [&](std::size_t k) { return chosen.contains(k); }));
-        if (waits == 0) free.push_back(i);
-        if (waits < least) std::tie(least, best) = std::pair(waits, i);
-      }
-      if (free.empty()) free.push_back(best);  // a circle: who waits for the fewest goes first
-      std::vector<std::string> ids;
-      for (const auto i : free) {
-        ids.push_back(a.parts[i].id());
-        chosen.erase(i);
-      }
-      waves_.push_back(std::move(ids));
+    for (const auto& wave : waves_of(a, std::move(chosen))) {
+      auto& ids = waves_.emplace_back();
+      for (const auto i : wave) ids.push_back(a.parts[i].id());
     }
   }
 
@@ -213,6 +224,7 @@ class Marking {
   void one(const std::string& id) {
     Request req;
     std::string system_text;
+    Tool tool;
     {
       std::lock_guard lk(mu_);
       auto why = asker_.spent();
@@ -225,6 +237,7 @@ class Marking {
       ++started_;
       req = request(id);
       system_text = system("marker");
+      tool = tool_for(id, req.partly);
     }
     if (req.code_tokens > desk_.cfg.spec.slice_tokens) {
       finish({id, fmt::format("its code alone is {} tokens, [spec] slice_tokens is {}: divide it further or raise the limit", req.code_tokens, desk_.cfg.spec.slice_tokens), false});
@@ -237,7 +250,7 @@ class Marking {
     q.text = req.text;
     bool partly = req.partly;
     for (int round = 0;; ++round) {
-      AnswerToolHost host(formula_tool(), [&](const json& j) { return write(id, j, partly, result); }, kAnswerRepeats);
+      AnswerToolHost host(tool, [&](const json& j) { return write(id, j, partly, result); }, kAnswerRepeats);
       q.attempt = round + 1;
       const auto res = asker_.ask(q, host);
       if (!host.taken()) {
@@ -250,6 +263,7 @@ class Marking {
       if (remarks.empty()) break;
       std::lock_guard lk(mu_);
       partly = true;
+      tool = tool_for(id, true);
       q.text = fmt::format("{}\n--- a reviewer of this formula says\n{}Take what is right: answer with \"whole\": false and only what changes. When nothing is right answer {{\"whole\": false}}.\n",
                            request(id).text, remarks);
     }
@@ -303,6 +317,7 @@ class Marking {
 
   [[nodiscard]] std::string text() const {
     if (waves_.empty()) return "nothing to do: every part has a formula for the code it has now\n" + cold();
+    const auto dropped = said_forgotten();
     const auto written = std::ranges::count_if(done_, &Done::written);
     std::string out = written == static_cast<std::ptrdiff_t>(done_.size()) ? fmt::format("the formulas of {} parts", written) : fmt::format("the formulas of {} of {} parts", written, done_.size());
     out += ": " + asker_.bill() + "\n";
@@ -320,7 +335,7 @@ class Marking {
       std::ranges::sort(left);
       out += fmt::format("left ({}): {}\n", why_left_, base::join(left, ", "));
     }
-    return out + cold();
+    return dropped + out + cold();
   }
 
   Desk& desk_;
@@ -329,6 +344,7 @@ class Marking {
   std::unique_ptr<Marks> marks_;
   std::vector<std::vector<std::string>> waves_;
   std::vector<std::string> cold_;
+  std::set<std::string> forgotten_;  // parts that had a formula before
   std::mutex mu_;  // the writer and what is counted
   int started_ = 0;
   std::vector<Done> done_;
@@ -364,7 +380,7 @@ Result<std::string> mark_estimate(Desk& desk, const MarkingOptions& o) {
   }
   if (parts == 0) return "nothing to do: every part has a formula for the code it has now\n" + m.cold();
   const int rounds = desk.cfg.spec.critic_rounds;
-  return fmt::format("the formulas of {} parts, one answer each: {}\n", parts, all.str()) +
+  return m.said_forgotten() + fmt::format("the formulas of {} parts, one answer each: {}\n", parts, all.str()) +
          (rounds > 0 ? fmt::format("with {} round(s) of a critic up to {} times that\n", rounds, 1 + 2 * rounds) : "") + lines + m.cold();
 }
 

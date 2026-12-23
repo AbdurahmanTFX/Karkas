@@ -6,12 +6,15 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <map>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -29,6 +32,7 @@ using json = nlohmann::json;
 namespace {
 
 constexpr double kZ = 1.959964;  // of 95 %
+constexpr auto kNavigation = "karkas.spec.navigation/1";
 
 bool names_parts(const Question& q) {
   return std::ranges::any_of(q.truth, [](const std::string& t) { return base::contains(t, ":"); });
@@ -129,6 +133,78 @@ std::string percent(const Share& s) { return fmt::format("{:>4.0f}%  {:.0f}-{:.0
 
 json share_json(const Share& s) { return {{"hit", s.hit}, {"of", s.of}, {"low", s.low}, {"high", s.high}}; }
 
+// The shares and means over the answers.
+void sum_up(Navigation& n) {
+  int any = 0, alone = 0, homes = 0;
+  n.mrr = n.recall = n.precision = 0;
+  for (const auto& a : n.answers) {
+    any += a.recall > 0 ? 1 : 0;
+    alone += a.alone ? 1 : 0;
+    homes += a.home ? 1 : 0;
+    n.mrr += a.high > 0 ? 1.0 / static_cast<double>(a.high) : 0;
+    n.recall += a.recall;
+    n.precision += a.precision;
+  }
+  const int of = static_cast<int>(n.answers.size());
+  n.hit_any = wilson(any, of);
+  n.alone = wilson(alone, of);
+  n.homes = wilson(homes, of);
+  for (auto* mean : {&n.mrr, &n.recall, &n.precision}) *mean /= std::max(1, of);
+}
+
+// Which questions two runs find among the first three.
+struct Both {
+  std::vector<std::string> only_first, only_second;
+  int both = 0, neither = 0;
+  Both(const Navigation& first, const Navigation& second) {
+    for (const auto& a : first.answers) {
+      const auto b = std::ranges::find(second.answers, a.id, &Answer::id);
+      if (b == second.answers.end()) continue;
+      const bool x = among(a, 3), y = among(*b, 3);
+      if (x && y) ++both;
+      else if (x) only_first.push_back(a.id);
+      else if (y) only_second.push_back(a.id);
+      else ++neither;
+    }
+  }
+  [[nodiscard]] Difference difference(double times = 1) const {
+    return paired(times * both, times * static_cast<double>(only_first.size()), times * static_cast<double>(only_second.size()), times * neither);
+  }
+};
+
+struct Limits {
+  double low, high;
+};
+Limits limits(double p, double n) {
+  const double z2 = kZ * kZ, middle = p + z2 / (2 * n), wide = kZ * std::sqrt(p * (1 - p) / n + z2 / (4 * n * n));
+  return {std::max(0.0, (middle - wide) / (1 + z2 / n)), std::min(1.0, (middle + wide) / (1 + z2 / n))};
+}
+
+// "2.5 points less", "0.3 points more"
+std::string points(double share) { return fmt::format("{:.1f} points {}", 100 * std::abs(share), share < 0 ? "less" : "more"); }
+
+// Whether a part of the second cost so many times less, in words.
+std::pair<bool, std::string> cheaper(const Navigation& first, const Navigation& second, double times) {
+  struct Side {
+    const char* name;
+    const std::optional<Bill>& bill;
+    [[nodiscard]] double of_a_part(double x) const { return x / std::max(1, bill->parts); }
+    [[nodiscard]] std::string models() const { return bill->models.empty() ? std::string(name) : base::join(bill->models, ", "); }
+    [[nodiscard]] std::string str() const {
+      return fmt::format("{:.0f} tokens{} with {}", of_a_part(static_cast<double>(bill->input + bill->output)), bill->usd > 0 ? fmt::format(", ${:.4f}", of_a_part(bill->usd)) : "", models());
+    }
+  };
+  const Side a{"the first", first.bill}, b{"the second", second.bill};
+  for (const auto* s : {&a, &b}) {
+    if (!s->bill || s->bill->parts == 0 || s->bill->input + s->bill->output == 0) return {false, fmt::format("no run is known that wrote the formulas of {}: what they cost cannot be compared\n", s->name)};
+  }
+  const auto out = fmt::format("a part took {} and {}", a.str(), b.str());
+  if (a.bill->usd <= 0) return {false, out + fmt::format(": no price is known for {}, give it one under [prices]\n", a.models())};
+  if (b.bill->usd <= 0) return {true, out + fmt::format(": no price is known for {}: it counts as free, a machine that is paid for has one ([prices])\n", b.models())};
+  const auto ratio = a.of_a_part(a.bill->usd) / b.of_a_part(b.bill->usd);
+  return {ratio >= times, out + (ratio >= 1 ? fmt::format(": {:.1f} times cheaper", ratio) : fmt::format(": {:.1f} times dearer", 1 / ratio)) + (ratio >= times ? "\n" : fmt::format(", {:g} times are asked\n", times))};
+}
+
 }  // namespace
 
 Result<std::vector<Question>> questions_from_json(const json& j) {
@@ -195,10 +271,9 @@ Result<Variant> variant_of(std::string_view text) {
 Share wilson(int hit, int of) {
   Share s{hit, of, 0, 1};
   if (of == 0) return s;
-  const double n = of, p = hit / n, z2 = kZ * kZ;
-  const double middle = p + z2 / (2 * n), wide = kZ * std::sqrt(p * (1 - p) / n + z2 / (4 * n * n));
-  s.low = std::max(0.0, (middle - wide) / (1 + z2 / n));
-  s.high = std::min(1.0, (middle + wide) / (1 + z2 / n));
+  const auto l = limits(static_cast<double>(hit) / of, of);
+  s.low = l.low;
+  s.high = l.high;
   return s;
 }
 
@@ -221,24 +296,10 @@ Navigation navigate(const project::Words& words, const std::vector<Subject>& all
   if (!v.impl) {
     for (auto& s : subjects) std::erase_if(s.gives, [](const Offer& g) { return g.inner; });
   }
-  const auto& p = v.profile;
   Navigation n;
-  n.profile = p.name;
-  int any = 0, alone = 0, homes = 0;
-  for (const auto& q : questions) {
-    const auto a = n.answers.emplace_back(Asked(words, subjects, lines, q, p).answer());
-    any += a.recall > 0 ? 1 : 0;
-    alone += a.alone ? 1 : 0;
-    homes += a.home ? 1 : 0;
-    n.mrr += a.high > 0 ? 1.0 / static_cast<double>(a.high) : 0;
-    n.recall += a.recall;
-    n.precision += a.precision;
-  }
-  const int of = static_cast<int>(questions.size());
-  n.hit_any = wilson(any, of);
-  n.alone = wilson(alone, of);
-  n.homes = wilson(homes, of);
-  for (auto* mean : {&n.mrr, &n.recall, &n.precision}) *mean /= std::max(1, of);
+  n.profile = v.profile.name;
+  for (const auto& q : questions) n.answers.push_back(Asked(words, subjects, lines, q, v.profile).answer());
+  sum_up(n);
   return n;
 }
 
@@ -275,18 +336,9 @@ std::string to_text(const Navigation& n) {
 }
 
 std::string compared(const Navigation& first, const Navigation& second) {
-  std::vector<std::string> only_first, only_second;
-  int both = 0, neither = 0;
-  for (const auto& a : first.answers) {
-    const auto b = std::ranges::find(second.answers, a.id, &Answer::id);
-    if (b == second.answers.end()) continue;
-    const bool x = among(a, 3), y = among(*b, 3);
-    if (x && y) ++both;
-    else if (x) only_first.push_back(a.id);
-    else if (y) only_second.push_back(a.id);
-    else ++neither;
-  }
-  auto out = fmt::format("among the first three: only {} {}, only {} {}, both {}, neither {}\n", first.profile, only_first.size(), second.profile, only_second.size(), both, neither);
+  const Both x(first, second);
+  const auto &only_first = x.only_first, &only_second = x.only_second;
+  auto out = fmt::format("among the first three: only {} {}, only {} {}, both {}, neither {}\n", first.profile, only_first.size(), second.profile, only_second.size(), x.both, x.neither);
   if (!only_first.empty()) out += fmt::format("  only {}: {}\n", first.profile, base::join(only_first, ", "));
   if (!only_second.empty()) out += fmt::format("  only {}: {}\n", second.profile, base::join(only_second, ", "));
   out += fmt::format("  as good as each other they would differ this much with p = {:.2f} (McNemar, exact)\n", same_chance(static_cast<int>(only_first.size()), static_cast<int>(only_second.size())));
@@ -302,8 +354,89 @@ json to_json(const Navigation& n) {
   }
   json hits;
   for (const std::size_t k : {1, 3, 5}) hits[std::to_string(k)] = {{"strict", share_json(n.hit_at(k))}, {"kind", share_json(n.hit_at(k, true))}};
-  return {{"schema", "karkas.spec.navigation/1"}, {"profile", n.profile}, {"answers", std::move(answers)}, {"hit_any", share_json(n.hit_any)}, {"hit_at", std::move(hits)}, {"alone", share_json(n.alone)},
-          {"homes", share_json(n.homes)}, {"mrr", n.mrr}, {"recall", n.recall}, {"precision", n.precision}};
+  json out = {{"schema", kNavigation}, {"profile", n.profile}, {"answers", std::move(answers)}, {"hit_any", share_json(n.hit_any)}, {"hit_at", std::move(hits)}, {"alone", share_json(n.alone)},
+              {"homes", share_json(n.homes)}, {"mrr", n.mrr}, {"recall", n.recall}, {"precision", n.precision}};
+  if (n.bill) out["bill"] = {{"parts", n.bill->parts}, {"input", n.bill->input}, {"output", n.bill->output}, {"usd", n.bill->usd}, {"models", n.bill->models}};
+  return out;
+}
+
+Result<Navigation> navigation_from_json(const json& j) {
+  if (j.is_array()) return fail("spec.navigation", "it holds two profiles: measure with one");
+  if (!j.is_object() || base::json_text(j, "schema") != kNavigation) return fail("spec.navigation", "it is no answer of karkas spec measure --json");
+  Navigation n;
+  try {
+    n.profile = j.at("profile").get<std::string>();
+    for (const auto& x : j.at("answers")) {
+      Answer a;
+      a.id = x.at("id").get<std::string>();
+      a.kind = x.at("kind").get<std::string>();
+      a.problem = base::json_text(x, "problem");
+      x.at("low").get_to(a.low);
+      x.at("high").get_to(a.high);
+      x.at("alone").get_to(a.alone);
+      x.at("recall").get_to(a.recall);
+      x.at("precision").get_to(a.precision);
+      x.at("found").get_to(a.found);
+      x.at("lines").get_to(a.lines);
+      x.at("home").get_to(a.home);
+      x.at("tokens").get_to(a.tokens);
+      n.answers.push_back(std::move(a));
+    }
+    if (j.contains("bill")) {
+      const auto& b = j["bill"];
+      n.bill = Bill{b.at("parts").get<int>(), b.at("input").get<std::int64_t>(), b.at("output").get<std::int64_t>(), b.at("usd").get<double>(), b.at("models").get<std::vector<std::string>>()};
+    }
+  } catch (const json::exception& e) {
+    return fail("spec.navigation", std::string("it is not whole: ") + e.what());
+  }
+  sum_up(n);
+  return n;
+}
+
+Difference paired(double both, double only_first, double only_second, double neither) {
+  const double n = both + only_first + only_second + neither;
+  if (n <= 0) return {};
+  const double p1 = (both + only_first) / n, p2 = (both + only_second) / n;
+  const auto l1 = limits(p1, n), l2 = limits(p2, n);
+  const double margins = (both + only_first) * (only_second + neither) * (both + only_second) * (only_first + neither);
+  const double cross = both * neither - only_first * only_second;
+  const double phi = margins <= 0 ? 0 : (cross > 0 ? std::max(0.0, cross - n / 2) : cross) / std::sqrt(margins);
+  const auto side = [&](double x, double y) { return std::sqrt(std::max(0.0, x * x - 2 * phi * x * y + y * y)); };
+  const double d = p2 - p1;
+  return {d, d - side(p2 - l2.low, l1.high - p1), d + side(l2.high - p2, p1 - l1.low)};
+}
+
+Result<Verdict> accept(const Navigation& first, const Navigation& second, const AcceptOptions& o) {
+  if (first.answers.empty() || second.answers.empty()) return fail("spec.accept", "there is no question in it");
+  for (const auto& [a, b, name] : {std::tuple(&first, &second, "first"), std::tuple(&second, &first, "second")}) {
+    for (const auto& x : a->answers) {
+      if (std::ranges::find(b->answers, x.id, &Answer::id) == b->answers.end()) return fail("spec.accept", fmt::format("the question {} is only in the {} file: ask both the same ones", x.id, name));
+    }
+  }
+  const Both x(first, second);
+  const auto d = x.difference();
+  const auto most = -o.points / 100;
+  Verdict v;
+  v.text = fmt::format("{} questions, the place among the first three\n", first.answers.size());
+  for (const auto& [n, name] : {std::pair(&first, "first"), std::pair(&second, "second")}) {
+    const auto s = n->hit_at(3);
+    v.text += fmt::format("  {:<7} {} of {} ({:.0f}%){}\n", name, s.hit, s.of, 100 * s.value(), n->bill && !n->bill->models.empty() ? "  " + base::join(n->bill->models, ", ") : "");
+  }
+  v.text += fmt::format("  both {}, only the first {}, only the second {}, neither {}\n", x.both, x.only_first.size(), x.only_second.size(), x.neither);
+  v.text += fmt::format("the second finds {}, with 95 % between {} and {}\n", points(d.value), points(d.low), points(d.high));
+  const bool as_good = d.low > most;
+  if (!as_good && d.value <= most) {
+    v.text += fmt::format("  that is worse than the {:g} points that are allowed\n", o.points);
+  } else if (!as_good) {
+    double times = 1;
+    while (times < 1e4 && x.difference(times).low <= most) times *= 1.05;
+    v.text += fmt::format("  not shown that it is at most {:g} points less: about {:.0f} questions would show it if the shares stay as they are\n", o.points, std::ceil(times * static_cast<double>(first.answers.size())));
+  }
+  const auto [cheap, price] = cheaper(first, second, o.times);
+  v.text += price;
+  v.accepted = as_good && cheap;
+  v.text += v.accepted ? "accepted\n" : "not accepted\n";
+  return v;
 }
 
 }  // namespace kk::guarantees

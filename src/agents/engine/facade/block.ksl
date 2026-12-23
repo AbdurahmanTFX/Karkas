@@ -19,6 +19,7 @@ fn      link(options) -> Result<string>
 fn      link_estimate(options) -> Result<string>
 fn      prove(block) -> Result<string>
 fn      look(options) -> Result<Found>
+fn      lessons(options) -> Result<string>
 call    build.testing:build_and_test
 call    agents.engine.design:adapt
 call    agents.engine.design:adapt_estimate
@@ -38,6 +39,7 @@ call    agents.engine.formulas.finding:find
 call    agents.engine.formulas.proving:link_tests
 call    agents.engine.formulas.proving:link_estimate
 call    agents.engine.formulas.proving:prove
+call    agents.engine.formulas.marking:lessons
 use     base.text
 use     project.config
 use     agents.types

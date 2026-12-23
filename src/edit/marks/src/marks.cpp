@@ -38,7 +38,6 @@ using project::Word;
 
 namespace {
 
-
 bool has(const std::vector<std::string>& list, std::string_view x) { return std::ranges::find(list, x) != list.end(); }
 
 // Fields the loader of the schema fills, not the card.
@@ -515,6 +514,22 @@ Result<guarantees::Division> Marks::divide(std::string_view block, bool split) {
   }
   if (auto r = take(std::move(next), block); !r) return std::unexpected(r.error());
   return d;
+}
+
+VoidResult Marks::forget(std::string_view id) {
+  const auto at = part_at(id);
+  if (!at) return std::unexpected(at.error());
+  const auto& p = assembly_.parts[*at];
+  const std::string block = p.block;
+  auto next = std::make_unique<project::Schema>(*schema_);
+  auto* b = next->find_mut(block);
+  auto mine = [&](const auto& x) { return x.part == p.name; };
+  std::erase_if(b->gives, mine);
+  std::erase_if(b->needs, mine);
+  std::erase_if(b->proofs, mine);
+  if (b->parts.size() == 1) b->areas.clear();  // of several parts nobody knows whose they are
+  if (const auto it = std::ranges::find(b->parts, p.name, &PartDecl::name); it != b->parts.end()) it->code.clear();
+  return take(std::move(next), block);
 }
 
 Result<std::vector<guarantees::Rename>> Marks::carry_renames() {

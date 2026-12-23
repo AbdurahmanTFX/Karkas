@@ -83,6 +83,9 @@ inv     a single track with gain 1.0 passes through unchanged
   can compare. A task finds its place by them before any code is read; after a change only the part that changed is read again, and the
   block puts its own formula together from its parts without a model. Tests that notice small wrong changes stand behind a guarantee, and
   `karkas spec review` tells a change by what it guarantees differently ([ADR 0095](docs/adr/0095-formulas-of-parts.md)).
+- **A small model of your own** may write these formulas: Karkas makes the lessons for it out of the ones that were checked, holds its answers to a
+  schema, and takes it only when a measurement shows that the search finds as much for a third of the price
+  ([docs/own-model.md](docs/own-model.md)).
 - **Ready blocks** (`karkas shop`): a cache, a login, sessions, a job queue, undo and others, each with its guarantees, code in C++, Python and
   JavaScript and tests that were measured by small wrong changes. They are chosen by words or by what has to be guaranteed, without a model, and come
   into a new project as a change you approve; nobody is paid to write them again. Your own blocks make a shop of your own

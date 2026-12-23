@@ -53,6 +53,8 @@ class Engine {
   // karkas spec mark (docs/adr/0095): the formulas of the parts from a model, checked by the program; and what it would take.
   Result<std::string> mark(const MarkingOptions& o);
   Result<std::string> mark_estimate(const MarkingOptions& o);
+  // karkas spec lessons (docs/adr/0097): the formulas there are as questions with their answers, for a model of one's own.
+  Result<std::string> lessons(const LessonOptions& o);
   // karkas spec find (docs/adr/0095): a request in anybody's words, the parts whose guarantees answer it.
   Result<std::string> find(const FindingOptions& o);
   Result<Found> look(const FindingOptions& o);  // the same, its parts apart: the formula, the causes, what it took
