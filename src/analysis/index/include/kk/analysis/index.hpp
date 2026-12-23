@@ -64,16 +64,18 @@ class Index {
   IndexFacts cached_facts(const std::vector<CodeFile>& files, ICodeAnalyzer* analyzer);
   // The facts of a file by its content (CodeFile::hash), whichever analyzer made them; nullptr when none did yet.
   const FileFacts* facts_of(const std::string& content_hash);
+  // Takes the facts another index has (<root>/.karkas/index.db): they belong to the content of a file, not to its project. The next
+  // update() reads only the files that differ, as in a commit checked out into a folder of its own (docs/adr/0099).
+  VoidResult take_facts(const fs::path& db_file);
 
  private:
   Index(fs::path root, Db db) : root_(std::move(root)), db_(std::move(db)) {}
   VoidResult create_schema();
-  void load_facts_cache();
+  const FileFacts* stored(const std::string& key);  // the facts written down under this key, read once
   fs::path root_;
   Db db_;
   std::unique_ptr<project::Schema> schema_;
-  std::map<std::string, FileFacts> facts_cache_;  // by content hash
-  bool facts_loaded_ = false;
+  std::map<std::string, FileFacts> facts_cache_;  // by content hash and analyzer, as far as they were asked for
   std::string last_fingerprint_;
   std::string last_service_fingerprint_;
 };

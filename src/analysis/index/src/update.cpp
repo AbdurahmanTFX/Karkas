@@ -191,24 +191,22 @@ Result<UpdateStats> Index::update(const UpdateOptions& opts) {
   }
 
   // Code facts, cached by content hash.
-  load_facts_cache();
   IndexFacts facts;
   facts.state = &*state;
   std::vector<std::pair<std::string, FileFacts>> new_facts;
   if (opts.analyzer != nullptr) {
     for (const auto& f : files) {
       const std::string key = f.hash + "@" + analyzer_version;  // facts of another analyzer are not reused
-      auto it = facts_cache_.find(key);
-      if (it == facts_cache_.end() || opts.full) {
+      const FileFacts* known = opts.full ? nullptr : stored(key);
+      if (known == nullptr) {
         auto text = base::read_file(root_ / f.path);
         if (!text) continue;
         auto ff = opts.analyzer->analyze(f, *text);
-        facts_cache_[key] = ff;
         new_facts.emplace_back(key, ff);
         ++stats.analyzed;
-        it = facts_cache_.find(key);
+        known = &(facts_cache_[key] = std::move(ff));
       }
-      facts.facts[f.path] = it->second;
+      facts.facts[f.path] = *known;
     }
   }
   facts.files = files;
@@ -245,27 +243,38 @@ Result<UpdateStats> Index::update(const UpdateOptions& opts) {
   return stats;
 }
 
-void Index::load_facts_cache() {
-  if (facts_loaded_) return;
-  auto s = db_.q("SELECT hash, json FROM facts");
-  while (s.step()) {
-    try {
-      facts_cache_[s.text(0)] = facts_from_json(json::parse(s.text(1)));
-    } catch (const json::exception&) {
-    }
+// Only what is asked for is read: as many facts of old files are kept as there are files.
+const FileFacts* Index::stored(const std::string& key) {
+  if (const auto it = facts_cache_.find(key); it != facts_cache_.end()) return &it->second;
+  auto s = db_.q("SELECT json FROM facts WHERE hash=?");
+  s.bind(1, key);
+  if (!s.step()) return nullptr;
+  try {
+    return &facts_cache_.emplace(key, facts_from_json(json::parse(s.text(0)))).first->second;
+  } catch (const json::exception&) {
+    return nullptr;
   }
-  facts_loaded_ = true;
+}
+
+VoidResult Index::take_facts(const fs::path& db_file) {
+  std::error_code ec;
+  if (!fs::exists(db_file, ec)) return kk::fail("index", "no index at " + db_file.string());  // ATTACH would make one
+  auto attach = db_.q("ATTACH DATABASE ? AS other");
+  attach.bind(1, db_file.string());
+  if (auto r = attach.run(); !r) return r;
+  auto taken = db_.exec("INSERT OR IGNORE INTO main.facts(hash, json) SELECT hash, json FROM other.facts");
+  if (auto r = db_.exec("DETACH DATABASE other"); taken && !r) return r;
+  return taken;
 }
 
 IndexFacts Index::cached_facts(const std::vector<CodeFile>& files, ICodeAnalyzer* analyzer) {
   IndexFacts facts;
   facts.files = files;
   if (analyzer == nullptr) return facts;
-  load_facts_cache();
   const std::string version = analyzer->version();
   for (const auto& f : files) {
-    if (auto it = facts_cache_.find(f.hash + "@" + version); it != facts_cache_.end()) {
-      facts.facts[f.path] = it->second;
+    if (const auto* known = stored(f.hash + "@" + version); known != nullptr) {
+      facts.facts[f.path] = *known;
     } else if (auto text = base::read_file(root_ / f.path)) {
       facts.facts[f.path] = analyzer->analyze(f, *text);
     }
@@ -274,9 +283,11 @@ IndexFacts Index::cached_facts(const std::vector<CodeFile>& files, ICodeAnalyzer
 }
 
 const FileFacts* Index::facts_of(const std::string& content_hash) {
-  load_facts_cache();
-  const auto it = facts_cache_.lower_bound(content_hash + "@");
-  return it != facts_cache_.end() && it->first.starts_with(content_hash + "@") ? &it->second : nullptr;
+  const auto any = content_hash + "@";
+  if (const auto it = facts_cache_.lower_bound(any); it != facts_cache_.end() && it->first.starts_with(any)) return &it->second;
+  auto s = db_.q("SELECT hash FROM facts WHERE hash >= ? AND hash < ? LIMIT 1");
+  s.bind(1, any).bind(2, content_hash + "A");  // the sign after "@"
+  return s.step() ? stored(s.text(0)) : nullptr;
 }
 
 }  // namespace kk::analysis

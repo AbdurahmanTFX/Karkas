@@ -6,6 +6,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "kk/analysis/code_files.hpp"
 #include "kk/analysis/watch.hpp"
@@ -218,6 +219,46 @@ TEST_CASE("index: a session without a price gives its run the tokens it reported
   test::write(p / ".karkas/mcp/launch/costs.jsonl", row + row);  // the run was started again
   update(*idx);
   CHECK(idx->runs()[0].output_tokens == 940);
+}
+
+TEST_CASE("index: the facts of another index are taken, only the files that differ are read again (ADR 0099)") {
+  // Its facts of a file: one name with the size of the text.
+  struct Sizes : analysis::ICodeAnalyzer {
+    std::vector<std::string> read;
+    analysis::FileFacts analyze(const analysis::CodeFile& f, std::string_view text) override {
+      read.push_back(f.path);
+      analysis::FileFacts out;
+      out.symbols.push_back({"n" + std::to_string(text.size()), "var", 1});
+      return out;
+    }
+    analysis::CheckOutput check(const project::Schema&, const analysis::IndexFacts&) override { return {}; }
+  };
+  const auto names = [](analysis::Index& idx) {
+    std::string out;
+    auto s = idx.db().q("SELECT file, name FROM symbols ORDER BY 1, 2");
+    while (s.step()) out += s.text(0) + " " + s.text(1) + "\n";
+    return out;
+  };
+  test::FixtureCopy a("wavkit"), b("wavkit");
+  const std::string ring = "blocks/stream/ring/api/ring.hpp";
+  test::write(b / ring, test::read(b / ring) + "\nint only_here(int n);\n");
+  Sizes first, second, alone;
+  auto one = open_index(a.path());
+  REQUIRE(one->update({false, &first}));
+  REQUIRE(first.read.size() > 3);
+  auto two = open_index(b.path());
+  REQUIRE(two->take_facts(a / ".karkas/index.db"));
+  REQUIRE(two->update({false, &second}));
+  CHECK(second.read == std::vector<std::string>{ring});
+  // The answers are those of an index that read every file itself.
+  auto own = analysis::Index::open_at(b.path(), b / "own.db");
+  REQUIRE(own);
+  REQUIRE((*own)->update({false, &alone}));
+  CHECK(alone.read.size() == first.read.size());
+  CHECK(names(*two) == names(**own));
+  // None there: said, and none made.
+  CHECK_FALSE(two->take_facts(a / "missing.db"));
+  CHECK_FALSE(fs::exists(a / "missing.db"));
 }
 
 TEST_CASE("index: corrupted index.db is recreated automatically and Db::q never aborts on bad SQL") {

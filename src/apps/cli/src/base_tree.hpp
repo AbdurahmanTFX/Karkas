@@ -26,5 +26,8 @@ struct BaseTree {
   [[nodiscard]] bool has_project() const { return fs::exists(root / "project.ksl"); }
 };
 VoidResult checkout_base(const fs::path& root, const std::string& ref, BaseTree& out);
+// The facts of the files both projects have go from the index of one to that of the other: only the rest is read (docs/adr/0099).
+// Without an index to take from every file is read.
+void take_known_facts(const fs::path& from, const fs::path& to);
 
 }  // namespace kk::cli

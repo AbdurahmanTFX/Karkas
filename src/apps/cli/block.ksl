@@ -133,6 +133,7 @@ call    guarantees.worth.measure:accept
 call    agents.engine.facade:talk
 call    apps.mcp:tools_json
 call    apps.mcp:handle
+call    analysis.index:take_facts
 use     base.os
 use     base.templates
 use     base.text

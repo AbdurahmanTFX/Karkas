@@ -14,6 +14,7 @@ fn      children_of(id) -> vector<string>
 fn      under(ancestor, id) -> bool
 fn      schema() -> const project::Schema*
 fn      cached_facts(files, analyzer) -> IndexFacts
+fn      take_facts(db_file) -> VoidResult
 use     base.os
 use     base.text
 use     project.model

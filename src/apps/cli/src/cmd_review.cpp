@@ -14,7 +14,9 @@ namespace kk::cli {
 
 build::Review review_between(const fs::path& root, const fs::path& before, const fs::path& after) {
   const auto map = build::load_tests(build::tests_file(root));
-  const auto old_index = open_index(before), new_index = open_index(after);
+  const auto old_index = open_index(before);
+  if (after != root) take_known_facts(before, after);
+  const auto new_index = open_index(after);
   const auto was = open_book(*old_index), now = open_book(*new_index);
   return build::review_of(was->assembly(), now->assembly(), map ? *map : build::TestMap{}, after);
 }
@@ -57,6 +59,7 @@ VoidResult checkout(const fs::path& root, const std::string& ref, BaseTree& out)
 Result<std::string> review_text(const fs::path& root, const std::string& range, bool markdown) {
   const auto r = range_of(root, range);
   if (!r) return std::unexpected(r.error());
+  if (r->head.empty()) (void)open_index(root);  // it is asked for below, and the commit takes what it knows
   BaseTree base, head;
   if (auto c = checkout(root, r->base, base); !c) return std::unexpected(c.error());
   if (!r->head.empty()) {
@@ -73,7 +76,11 @@ void add_review(CLI::App& spec, App& app) {
   auto* cmd = spec.add_subcommand("review", "a change told by what it guarantees differently: what stands behind each line, who relied on it, which code says nothing");
   cmd->add_option("range", range, "<base>..<head>, <base>...<head> (since they parted), or <base> against the files as they are (default: HEAD, what is not committed)");
   cmd->add_option("--format", format, "text (default) or markdown (the description of a pull request)")->check(CLI::IsMember({"text", "markdown"}));
-  cmd->callback([&app] { out(review_text(app.root(), range, format == "markdown")); });
+  cmd->callback([&app] {
+    const auto root = app.root();
+    setup_logging(app, root, false);
+    out(review_text(root, range, format == "markdown"));
+  });
 }
 
 }  // namespace kk::cli

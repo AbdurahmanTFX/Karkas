@@ -11,9 +11,11 @@
 #include <vector>
 
 #include "app.hpp"
+#include "kk/analysis/index.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
+#include "kk/project/state.hpp"
 
 namespace kk::cli {
 
@@ -56,7 +58,15 @@ VoidResult checkout_base(const fs::path& root, const std::string& ref, BaseTree&
     return std::unexpected(r.error());
   }
   out.root = out.dir / "tree" / *prefix;
+  if (out.has_project()) take_known_facts(root, out.root);
   return {};
+}
+
+void take_known_facts(const fs::path& from, const fs::path& to) {
+  const auto known = project::karkas_dir(from) / "index.db";
+  std::error_code ec;
+  if (!fs::exists(known, ec)) return;
+  if (auto idx = analysis::Index::open(to)) (void)(*idx)->take_facts(known);
 }
 
 }  // namespace kk::cli
