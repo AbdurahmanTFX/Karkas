@@ -32,6 +32,7 @@ struct RunOptions {
   // The output as it comes; it is kept in RunResult as well. "Build and run" streams its build
   // (ADR 0037).
   OutputSink on_output;
+  bool no_core = false;  // it may well crash (a change that is tried): the system keeps no picture of it
 };
 
 struct RunResult {

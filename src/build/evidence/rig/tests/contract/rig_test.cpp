@@ -165,6 +165,18 @@ TEST_CASE("rig: a project of another kind says how its tests are listed and run"
   CHECK_FALSE(ran(*rig, "fails", true).passed);
 }
 
+#ifdef __linux__
+TEST_CASE("rig: a change that crashes leaves no core with the system") {
+  test::TempDir dir("rig");
+  test::write(dir / "app.rb", "one\n");
+  project::Config cfg;
+  cfg.evidence.list_command = "awk '/^Max core/ {print \"at most \" $5}' /proc/self/limits";
+  cfg.evidence.coverage_command = "true";
+  auto rig = open(dir.path(), cfg);
+  CHECK(*rig->tests() == std::vector<std::string>{"at most 1"});
+}
+#endif
+
 TEST_CASE("rig: a test that is known runs after a change of the code without the list, which the change may have broken") {
   test::TempDir dir("rig"), out("listed");
   const auto count = out / "count.txt";

@@ -5,6 +5,7 @@
 #include <chrono>
 #include <fmt/format.h>
 #include <map>
+#include <mutex>
 #include <reproc++/drain.hpp>
 #include <reproc++/reproc.hpp>
 #include <set>
@@ -20,11 +21,49 @@
 #include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
 
+#ifndef _WIN32
+#include <sys/resource.h>
+#endif
+
 namespace kk::base {
 
 namespace {
 
 std::string find_program(const std::string& name) { return find_in_path(name); }
+
+// While it lives, a program that is started leaves no core when it crashes: a child takes over the limit of its parent. One byte and not
+// none: only then Linux does not even call the program that collects cores.
+class NoCore {
+ public:
+  explicit NoCore(bool wanted) {
+    if (!wanted) return;
+#ifndef _WIN32
+    hold_ = std::unique_lock(one_at_a_time());  // two of them would put back what the other one has set
+    if (::getrlimit(RLIMIT_CORE, &usual_) != 0 || usual_.rlim_max < 1) return;
+    auto low = usual_;
+    low.rlim_cur = 1;
+    set_ = ::setrlimit(RLIMIT_CORE, &low) == 0;
+#endif
+  }
+  ~NoCore() {
+#ifndef _WIN32
+    if (set_) ::setrlimit(RLIMIT_CORE, &usual_);
+#endif
+  }
+  NoCore(const NoCore&) = delete;
+  NoCore& operator=(const NoCore&) = delete;
+
+#ifndef _WIN32
+ private:
+  static std::mutex& one_at_a_time() {
+    static std::mutex m;
+    return m;
+  }
+  std::unique_lock<std::mutex> hold_;
+  rlimit usual_{};
+  bool set_ = false;
+#endif
+};
 
 }  // namespace
 
@@ -104,7 +143,11 @@ Result<RunResult> run(const RunOptions& opts) {
   o.redirect.in.type = reproc::redirect::discard;
   o.deadline = reproc::milliseconds(opts.timeout.count());
   o.stop = {{reproc::stop::terminate, reproc::milliseconds(2000)}, {reproc::stop::kill, reproc::milliseconds(2000)}, {}};
-  std::error_code ec = proc.start(argv, o);
+  std::error_code ec;
+  {
+    const NoCore while_it_starts(opts.no_core);
+    ec = proc.start(argv, o);
+  }
   if (ec) return kk::fail("run", fmt::format("cannot start {}: {}", opts.argv[0], ec.message()));
   RunResult r;
   auto sink = [&](reproc::stream, const uint8_t* buf, size_t n) -> std::error_code {

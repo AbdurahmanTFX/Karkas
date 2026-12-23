@@ -112,6 +112,22 @@ TEST_CASE("runner: an inherited environment can drop named variables") {
   base::unset_env("KK_TEST_KEEP");
 }
 
+#ifdef __linux__
+TEST_CASE("runner: a program that may well crash leaves no core, the next one has the limit it always had") {
+  const auto limit = [](bool no_core) {
+    base::RunOptions o;
+    o.argv = base::shell_argv("awk '/^Max core/ {print $5}' /proc/self/limits");
+    o.no_core = no_core;
+    const auto r = base::run(o);
+    return r ? std::string(base::trim(r->output)) : r.error().message;
+  };
+  const auto usual = limit(false);
+  CHECK(limit(true) == "1");  // one byte: Linux does not call the program that would collect the core
+  CHECK(limit(false) == usual);
+  CHECK(usual != "1");
+}
+#endif
+
 TEST_CASE("runner: the output reaches on_output as it comes and is kept as well (ADR 0037)") {
   std::string streamed;
   int pieces = 0;

@@ -282,6 +282,7 @@ class Rig final : public IRig {
   [[nodiscard]] base::RunOptions here() const {
     base::RunOptions o;
     o.cwd = tree();
+    o.no_core = true;  // many a small wrong change crashes
     o.env["PYTHONDONTWRITEBYTECODE"] = "1";  // Python knows a compiled file by the second and the size of its source: a small change is neither
     return o;
   }
