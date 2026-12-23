@@ -1508,6 +1508,9 @@
 - Checked without a model: every lesson is the question a marker gets, word for word, and a model that knows the lessons writes the same cards again; the acceptance on made-up answers (ADR 0097).
 - Not done: no model was trained and none was asked. That costs a machine or money.
 - Approved change C-0046.
-- Checked, ADR 0095 to 0097 together: 1620 of 1620 tests on Linux (54 of them the nodes of the shop), `karkas check` 128 blocks, 0 errors, 24 warnings (19 steps and panels whose tests are in `tests/integration`,
+- The tests without the window ran with address and undefined behaviour sanitizers (preset `asan`) for the first time since the tree was rebuilt. They found two texts read after they were gone, both older than this work: the
+  names a TypeScript file exports by a list, and the blocks behind many call lines of a card (a view said "127 calls of 72 blocks" where there are 47, T-0014). Repaired; no finding is left, the C++ nodes of the shop included.
+  The code that works side by side (models asked at the same time, tests run at the same time, the queue and the sessions of a client) ran with the thread sanitizer too: no race.
+- Checked, ADR 0095 to 0097 together: 1621 of 1621 tests on Linux (54 of them the nodes of the shop), `karkas check` 128 blocks, 0 errors, 24 warnings (19 steps and panels whose tests are in `tests/integration`,
   5 files without a block). All nodes of the shop in one project: 27 in Python, 27 in JavaScript, 26 in C++, no error, their tests pass. The parts for Windows were compiled, not run.
 - Not planned here: the subscription and the background agent of the plan are decisions about a product, as the plan says itself.
