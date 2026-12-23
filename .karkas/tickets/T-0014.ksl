@@ -8,4 +8,4 @@ fact    evidence base::trim(l.substr(5)) keeps a view of a temporary std::string
 fact    block analysis.views
 --- result
 status  closed
-note    closed by a human
+note    repaired by the agent in fa9261c: the view is cut from the line itself; the test counts the blocks of 30 call lines. The same line in nightly is not changed
