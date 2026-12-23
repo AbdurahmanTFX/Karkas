@@ -106,7 +106,7 @@ struct Layer {
     std::vector<Fresh> fresh;
     for (const auto& b : s.blocks) {
       const auto from = b.from_shop();
-      if (!from || b.external() || written.contains(b.id)) continue;
+      if (!from || b.ports.empty() || b.external() || written.contains(b.id)) continue;
       const auto* n = c.find(from->node);
       if (n == nullptr || !n->block) {
         out.notes.push_back(fmt::format("{}: the shop has no node {}, its code has to be written", b.id, from->node));
@@ -183,6 +183,7 @@ struct Layer {
   }
 
   Result<Laid> run() {
+    if (const auto r = fill_cards(root, c); !r) out.notes.push_back(r.error().message);
     auto s = project::load_schema(root);
     if (!s) return std::unexpected(s.error());
     std::vector<std::string> skeletons;

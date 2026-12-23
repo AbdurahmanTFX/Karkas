@@ -26,6 +26,8 @@
 #include "kk/project/schema.hpp"
 #include "kk/project/tickets.hpp"
 #include "kk/project/validate.hpp"
+#include "kk/shop/catalogue.hpp"
+#include "kk/shop/taking.hpp"
 #include "tool_answers.hpp"
 
 namespace kk::agents {
@@ -153,6 +155,11 @@ ToolOutcome ArchitectToolHost::write_card(const project::Schema& schema, const n
   auto b = project::parse_block_text(base::json_text(in, "ksl"), id + "/block.ksl");
   if (!b) return err(b.error().str());
   if (b->id != id) return err(fmt::format("the card says @block {}, expected {}", b->id, id));
+  if (b->from_shop()) {
+    auto full = shop::fill_card(schema, shop::open_shop(root_), std::move(*b));
+    if (!full) return err(full.error().message);
+    b = std::move(full);
+  }
   std::string hint;
   if (auto why = card_errors(*b, hint); !why.empty()) return err(why);
   if (const auto* old = schema.find(id); cards_ && old != nullptr && frozen_.contains(id)) {
@@ -193,15 +200,15 @@ ToolOutcome ArchitectToolHost::propose(const nlohmann::json& in) const {
   auto d = edit::parse_diff(base::json_text(in, "diff"));
   if (!d) return err(d.error().message);
   if (cards_) {
-    if (auto ok_diff = edit::check_proposal(root_, base::json_text(in, "diff")); !ok_diff) return err("the change cannot be stored: " + ok_diff.error().message);
+    if (auto ok_diff = shop::check_proposal(root_, base::json_text(in, "diff")); !ok_diff) return err("the change cannot be stored: " + ok_diff.error().message);
   }
   return done("change proposed; it waits for human approval");
 }
 
 ToolOutcome ArchitectToolHost::alternative(const nlohmann::json& in) {
   auto diff = base::json_text(in, "diff");
-  if (auto ok_diff = edit::check_proposal(root_, diff); !ok_diff) return err("the alternative cannot be stored: " + ok_diff.error().message);
-  auto ch = edit::propose_change(root_, "architect prototype", base::truncate_utf8(base::json_text(in, "title") + ": " + base::json_text(in, "reason"), 400), diff);
+  if (auto ok_diff = shop::check_proposal(root_, diff); !ok_diff) return err("the alternative cannot be stored: " + ok_diff.error().message);
+  auto ch = shop::propose_change(root_, "architect prototype", base::truncate_utf8(base::json_text(in, "title") + ": " + base::json_text(in, "reason"), 400), diff);
   if (!ch) return err("the alternative cannot be stored: " + ch.error().message);
   alternatives_.push_back(ch->id + " " + base::json_text(in, "title"));
   return ok(fmt::format("stored as {}: the human sees it on the schema and approves or rejects it", ch->id));

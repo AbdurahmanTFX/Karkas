@@ -7,14 +7,22 @@ fn      fill_card(schema, catalogue, card) -> Result<project::Block>
 fn      fill_change(schema, catalogue, diff) -> Result<string>
 fn      lay_code(root, catalogue) -> Result<Laid>
 fn      to_text(laid) -> string
+fn      offers(schema, catalogue) -> vector<const Node*>
+fn      fill_cards(root, catalogue) -> Result<vector<string>>
+fn      check_proposal(root, diff) -> VoidResult
+fn      propose_change(root, from, reason, diff) -> Result<project::Change>
+fn      take(root, catalogue, nodes, options, from) -> Result<Taken>
 call    shop.catalogue:with_taken
-call    shop.catalogue:find_words
 call    edit.cards:parse_diff
 call    edit.marks:write_formula
 call    edit.marks:add_proof
 call    edit.marks:set_kill
 call    analysis.drift:analyze
 call    edit.gen:script_global
+call    shop.catalogue:node_named
+call    shop.catalogue:open_shop
+call    edit.cards:check_proposal
+call    edit.cards:propose_change
 use     base.os
 use     base.text
 use     project.model

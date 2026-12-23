@@ -37,9 +37,11 @@
 #include "kk/models/mcp_turns.hpp"
 #include "kk/project/config.hpp"
 #include "kk/project/model.hpp"
+#include "kk/project/notes.hpp"
 #include "kk/project/pins.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/tickets.hpp"
+#include "kk/shop/taking.hpp"
 
 #ifdef _WIN32
 #include "kk/base/win_process.hpp"
@@ -174,7 +176,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     }
     o.check = [root] { return check_summary(root); };
     o.propose_change = [root](const std::string& reason, const std::string& diff) -> Result<std::string> {
-      auto c = edit::propose_change(root, "mcp", reason, diff);
+      auto c = shop::propose_change(root, "mcp", reason, diff);
       if (!c) return std::unexpected(c.error());
       return fmt::format("proposed {}. Stop here: ask the user to review and approve it (karkas-gui tab Changes, or "
                          "`karkas approve {}`). Cards it would write:\n{}",
@@ -255,6 +257,10 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       if (!schema) return std::unexpected(schema.error());
       return agents::make_review(root, *schema, ix->snapshot(), block);
     };
+    // Ready blocks are for new projects: only a person brings one into imported code, karkas shop take --anyway (ADR 0096).
+    if (const auto* s = idx->schema(); s != nullptr) {
+      o.shop = !project::is_notes_project(s->project) && std::ranges::none_of(s->blocks, [](const project::Block& b) { return b.external(); });
+    }
     // The formulas of the parts (ADR 0095), once the project has any: a dictionary or a divided block.
     if (const auto* s = idx->schema(); s != nullptr && (!s->words.own().empty() || std::ranges::any_of(s->blocks, [](const project::Block& b) { return !b.parts.empty(); }))) {
       o.spec_search = [ix = idx.get()](const std::string& task, int top, const std::string& why) {

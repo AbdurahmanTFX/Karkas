@@ -12,6 +12,7 @@ fn      prompt(name, vars) -> string
 fn      run(spec, host) -> AgentResult
 fn      tier_for(role, fallback) -> string
 fn      sget(j, k) -> string
+fn      lay_nodes() -> string
 call    analysis.index:update
 call    analysis.index:open
 call    analysis.views:view
@@ -31,6 +32,10 @@ call    agents.loop:run
 call    agents.tools:neighbor_blocks
 call    agents.tools:own_files
 call    guarantees.change:code_analyzer
+call    shop.taking:lay_code
+call    shop.taking:offers
+call    shop.telling:offer_text
+call    shop.catalogue:open_shop
 use     base.os
 use     base.templates
 use     base.text

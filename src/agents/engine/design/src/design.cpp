@@ -185,6 +185,7 @@ Result<std::string> expand(Desk& desk, const std::string& block, bool all, const
     desk.reindex();
     desk.say(fmt::format("expand {}: {} files, outcome {}", id, host.written().size(), res.outcome));
     std::string text = fmt::format("expand {}: {} files written ({}), ${:.4f}\n", id, host.written().size(), res.outcome, res.cost);
+    if (!files_only) text += desk.lay_nodes();  // a node has its api/: nobody writes it (docs/adr/0096)
     if (sketch != nullptr && group) {
       if (auto after = desk.schema()) text += prototype_summary(desk.root, *sketch, *after, host, "expand");
     }

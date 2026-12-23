@@ -151,6 +151,22 @@ TEST_CASE("shop: what was measured counts for the files it was measured on") {
   CHECK(kill() == -1);
 }
 
+TEST_CASE("shop: the folders a project names in its settings") {
+  Folder f;
+  f.counter();
+  test::TempDir project;
+  CHECK(shop::open_shop(project.path()).find("counter") == nullptr);  // no settings, no folders
+  test::write(project / "karkas.toml", "[shop]\nfolders = [\"" + f.dir.path().generic_string() + "\"]\n");
+  const auto c = shop::open_shop(project.path());
+  CHECK_MESSAGE(c.problems.empty(), list(c.problems));
+  CHECK(c.find("counter") != nullptr);
+  CHECK(c.find("cache") != nullptr);
+  test::write(project / "karkas.toml", "[shop\n");
+  const auto broken = shop::open_shop(project.path());
+  CHECK(broken.find("cache") != nullptr);
+  CHECK(broken.problems.size() == 1);
+}
+
 TEST_CASE("shop: a node with the line ends of Windows") {
   Folder f;
   f.file("counter/node.ksl", base::replace_all(kCounter, "\n", "\r\n"));
@@ -259,6 +275,18 @@ TEST_CASE("shop: nodes are found by the words of people") {
   CHECK(first("отмена и повтор действий") == "undo");
   CHECK(first("sign in with a password") == "login");
   CHECK(first("набор для игры") == "game");
+  // A word nearly every node has says little, and what hangs on it alone is left out.
+  auto all = [](const shop::Catalogue& in, std::string_view words) {
+    std::string out;
+    for (const auto* n : shop::find_words(in, words)) out += n->id + " ";
+    return out;
+  };
+  CHECK(all(c, "sign in").starts_with("login sessions "));
+  CHECK(shop::find_words(c, "sign in").size() < 6);
+  shop::Catalogue one;
+  one.nodes.push_back(*c.find("cache"));
+  CHECK(all(one, "a cache") == "cache ");
+  CHECK(first("a queue in the memory") == "job_queue");
   CHECK(shop::find_words(c, "quantum entanglement").empty());
   CHECK(shop::find_words(c, "").empty());
 }

@@ -24,6 +24,8 @@
 #include "kk/project/schema.hpp"
 #include "kk/project/state.hpp"
 #include "kk/project/validate.hpp"
+#include "kk/shop/catalogue.hpp"
+#include "kk/shop/taking.hpp"
 
 namespace kk::agents {
 
@@ -41,6 +43,9 @@ std::string flat_skeletons(Desk& desk, const project::Schema& s) {
 }  // namespace
 
 Result<std::string> approve(Desk& desk, const std::string& what, const std::string& block) {
+  if (!what.starts_with("C-")) {  // a card that only names a node of the shop gets the rest first (docs/adr/0096)
+    if (auto r = shop::fill_cards(desk.root, shop::open_shop(desk.root, desk.cfg)); !r) return kk::fail("approve", r.error().message);
+  }
   auto s = desk.schema();
   if (!s) return std::unexpected(s.error());
   project::StateStore store(desk.root);
@@ -51,19 +56,20 @@ Result<std::string> approve(Desk& desk, const std::string& what, const std::stri
     }
     if (auto r = store.approve_l0(analysis::l0_hash(*s)); !r) return std::unexpected(r.error());
     const bool empty_groups = std::any_of(s->blocks.begin(), s->blocks.end(), [](const project::Block& b) { return b.kind == project::BlockKind::Group && b.children.empty(); });
-    if (!project::flat_blocks(s->project) || empty_groups) return std::string("L0 approved. next: karkas expand --all\n");
-    return "L0 approved.\n" + flat_skeletons(desk, *s);
+    const auto laid = desk.lay_nodes();
+    if (!project::flat_blocks(s->project) || empty_groups) return "L0 approved. next: karkas expand --all\n" + laid;
+    return "L0 approved.\n" + laid + flat_skeletons(desk, *s);
   }
   if (what == "api") {
-    auto files = analysis::collect_code_files(*s);
     auto issues = project::check_schema(*s);
     if (project::has_errors(issues)) return kk::fail("approve", "fix the schema errors first:\n" + issues_text(issues) + kCorrectCards);
-    std::string out;
+    std::string out = desk.lay_nodes();
+    auto files = analysis::collect_code_files(*s);
     if (project::flat_blocks(s->project)) {
       for (const auto& b : s->blocks) {
         if (b.has_code() && (block.empty() || project::Schema::is_under(block, b.id))) (void)store.clear_review(b.id);
       }
-      return "nothing to freeze: outside C/C++ the fn lines of the cards are the contract\n" + flat_skeletons(desk, *s);
+      return out + "nothing to freeze: outside C/C++ the fn lines of the cards are the contract\n" + flat_skeletons(desk, *s);
     }
     int n = 0;
     for (const auto& b : s->blocks) {
@@ -179,26 +185,30 @@ Result<std::string> approve(Desk& desk, const std::string& what, const std::stri
                          (mech.empty() ? std::string() : "; written by the program: " + base::join(mech, "; ")));
       }
     }
-    // New blocks need an api/ from the architect, except imported code (files), which
-    // already has it; groups made only of imported blocks need nothing either.
+    out += desk.lay_nodes();
+    // New blocks need an api/ from the architect, except imported code (files), which already has it, and what came
+    // from the shop with its code; groups made only of such blocks need nothing either.
     auto fresh_schema = project::load_schema(desk.root);
+    const auto files_now = fresh_schema ? analysis::collect_code_files(*fresh_schema) : std::vector<analysis::CodeFile>{};
+    auto whole = [&](const project::Block& b) { return b.external() || (b.from_shop() && !analysis::block_api_hash(files_now, b.id).empty()); };
     auto needs_expand = [&](const std::string& id) {
       if (!fresh_schema) return true;
       const auto* b = fresh_schema->find(id);
       if (b == nullptr) return false;
-      if (b->external()) return false;
+      if (whole(*b)) return false;
       if (project::flat_blocks(fresh_schema->project)) return b->kind == project::BlockKind::Group && b->children.empty();
       if (b->kind == project::BlockKind::Group) {
         auto leaves = fresh_schema->leaves_under(id);
-        return leaves.empty() || std::any_of(leaves.begin(), leaves.end(), [](const project::Block* l) { return !l->external(); });
+        return leaves.empty() || std::any_of(leaves.begin(), leaves.end(), [&](const project::Block* l) { return !whole(*l); });
       }
       return true;
     };
     std::size_t imported = 0;
     for (const auto& id : fresh) {
+      const auto* b = fresh_schema ? fresh_schema->find(id) : nullptr;
       if (needs_expand(id)) {
         out += fmt::format("next: karkas expand {}  (architect writes the api/)\n", id);
-      } else {
+      } else if (b == nullptr || !b->from_shop()) {
         ++imported;
       }
     }

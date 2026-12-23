@@ -16,10 +16,10 @@
 #include "kk/build/build_files.hpp"
 #include "kk/build/repair.hpp"
 #include "kk/build/testing.hpp"
-#include "kk/edit/changes.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/project_files.hpp"
 #include "kk/project/schema.hpp"
+#include "kk/shop/taking.hpp"
 
 namespace kk::agents {
 
@@ -368,7 +368,7 @@ TicketRun::Step TicketRun::contract_change(const Work& w) {
     rejected = fmt::format("the cards of {} are outside the scope {} the human gave", out, limit_text_);
   } else if (!lo.proposal.empty()) {
     auto reason = shorten(lo.cause.empty() ? "contract change requested by the worker" : lo.cause, 200);
-    auto c = edit::propose_change(desk_.root, "worker " + id_, reason, base::join(lo.proposal, "\n"));
+    auto c = shop::propose_change(desk_.root, "worker " + id_, reason, base::join(lo.proposal, "\n"));
     if (c && auto_approve(c->id)) {
       answer_fact(current_, lo.status, lo.cause);
       return Step::visit();

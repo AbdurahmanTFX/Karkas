@@ -25,6 +25,8 @@
 #include "kk/project/now.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/tickets.hpp"
+#include "kk/shop/catalogue.hpp"
+#include "kk/shop/telling.hpp"
 
 namespace kk::mcp {
 
@@ -254,6 +256,26 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                        "default): these are all its lines"}}}}},
                   {"required", {"part", "formula"}}}});
   }
+  if (o.shop) {
+    const json names = {{"type", "array"}, {"items", {{"type", "string"}}}};
+    const auto list = [&](const char* text) {
+      json j = names;
+      j["description"] = text;
+      return j;
+    };
+    t.push_back({"kk_shop",
+                 "Ready blocks with tested code (cache, login, job queue, undo, ...): look here before you design a block of your own. Nothing: the "
+                 "list. take: proposes the change that brings them; their code comes when the user approves it.",
+                 {{"type", "object"},
+                  {"properties",
+                   {{"words", str_prop("what you look for, in any words")},
+                    {"node", str_prop("all of one: its functions, guarantees, languages")},
+                    {"needs", list("guarantees you want, as claims: \"keeps(session)\", or \"passwords.G1\"; the smallest choices that give them")},
+                    {"take", list("nodes to bring into the project")},
+                    {"into", str_prop("take: a group of the project; empty = the top level")},
+                    {"users", list("take: the blocks that call them, they get the links")},
+                    {"language", str_prop("take: cpp | python | javascript, where the project has several or `lang auto`")}}}}});
+  }
   if (o.run_tests) {
     t.push_back({"kk_run_tests", "Build and run the tests of a block subtree (no model involved); returns a compact summary; failures that "
                  "already have an open bug ticket are listed as known.",
@@ -459,6 +481,14 @@ struct Call {
     const auto v = base::to_lower(base::trim(arg(key)));
     return v == "true" || v == "yes" || v == "1";
   }
+  // Names in a list, or in one text with commas between them.
+  [[nodiscard]] std::vector<std::string> names(const char* key) const {
+    std::vector<std::string> out;
+    for (const auto& s : args.contains(key) && args[key].is_string() ? std::vector{arg(key)} : strings(key)) {
+      for (auto& w : base::split_ws(base::replace_all(s, ",", " "))) out.push_back(std::move(w));
+    }
+    return out;
+  }
   // The strings of an array argument; what is no string is left out.
   [[nodiscard]] std::vector<std::string> strings(const char* key) const {
     std::vector<std::string> out;
@@ -611,6 +641,21 @@ std::string drift_tool(const Call& c, analysis::Index& idx) {
   return c.text(project::issues_summary(all) + "(kk_drift(block) lists every one of a block)\n");
 }
 
+// kk_shop: a person approves what is taken, and only a person brings a node into imported code (docs/adr/0096).
+std::string shop_tool(const Call& c, const std::filesystem::path& root) {
+  shop::Ask ask;
+  ask.words = c.arg("words");
+  ask.node = c.arg("node");
+  ask.needs = c.args.contains("needs") && c.args["needs"].is_string() ? std::vector{c.arg("needs")} : c.strings("needs");
+  ask.take = c.names("take");
+  ask.how.into = c.arg("into");
+  ask.how.language = c.arg("language");
+  ask.how.users = c.names("users");
+  auto r = shop::answer(root, shop::open_shop(root), ask, "mcp");
+  if (r && !ask.take.empty()) *r += "Stop here: ask the user to review and approve it (karkas-gui tab Changes, or the command above).\n";
+  return c.of(r);
+}
+
 // The tools that read the index (updated before the call): views, notes, tickets and the services of the program.
 std::string index_tool(const Call& c, analysis::Index& idx, const ServerOptions& o) {
   const std::string& name = c.name;
@@ -646,6 +691,7 @@ std::string index_tool(const Call& c, analysis::Index& idx, const ServerOptions&
     const auto f = c.args.value("formula", json::object());
     return c.of(o.spec_mark(c.arg("part"), f.is_string() ? f.get<std::string>() : f.dump()));
   }
+  if (name == "kk_shop") return shop_tool(c, idx.root());
   if (name == "kk_check") return c.text(o.check());
   if (name == "kk_propose_change") return c.of(o.propose_change(c.arg("reason"), c.arg("diff")));
   if (name == "kk_changes") return c.of(o.changes(c.arg("id")));

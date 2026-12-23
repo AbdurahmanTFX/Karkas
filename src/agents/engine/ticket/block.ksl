@@ -21,7 +21,6 @@ call    edit.api:is_const_line
 call    edit.api:change_constants
 call    edit.api:write_constants
 call    edit.cards:list
-call    edit.cards:propose_change
 call    edit.cards:load
 call    edit.gen:write_mocks
 call    edit.gen:write_cmake
@@ -53,6 +52,10 @@ call    agents.engine.designer:design_rounds
 call    agents.engine.designer:design_after_implement
 call    agents.engine.formulas.finding:find
 call    agents.engine.formulas.finding:finds_first
+call    agents.engine.desk:lay_nodes
+call    shop.taking:propose_change
+call    shop.taking:fill_cards
+call    shop.catalogue:open_shop
 use     base.os
 use     base.templates
 use     base.text

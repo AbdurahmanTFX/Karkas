@@ -10,6 +10,8 @@ call    analysis.index:update
 call    analysis.views:view
 call    analysis.views:overview
 call    analysis.views:status
+call    shop.telling:answer
+call    shop.catalogue:open_shop
 use     base.templates
 use     base.text
 use     project.model

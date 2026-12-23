@@ -237,6 +237,13 @@ Catalogue open_shop(const fs::path& root, const project::Config& cfg) {
   return c;
 }
 
+Catalogue open_shop(const fs::path& root) {
+  const auto cfg = project::load_config(root);
+  auto c = open_shop(root, cfg ? *cfg : project::Config{});
+  if (!cfg) c.problems.push_back(cfg.error().str());
+  return c;
+}
+
 std::string case_name(std::string_view language, const project::Proof& p) {
   if (language != "python") return fmt::format("{} {}", p.ref(), p.test);
   std::string out = fmt::format("test_{}_G{}_", p.part, p.id);

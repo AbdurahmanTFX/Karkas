@@ -38,6 +38,9 @@
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/state.hpp"
+#include "kk/shop/catalogue.hpp"
+#include "kk/shop/taking.hpp"
+#include "kk/shop/telling.hpp"
 
 namespace kk::agents {
 
@@ -178,9 +181,22 @@ std::string Desk::prompt(const std::string& name, std::vector<std::pair<std::str
     if (files_only || undecided) rules += part("prompts/architect_api_files.txt");
     if (s && project::is_page_project(s->project)) rules += kPageDesignHint;
     if (!files_only) rules += part("prompts/architect_api_update.txt");
+    // Who only finishes one leaf chooses no blocks.
+    const auto target = std::ranges::find(vars, "target", [](const auto& v) { return v.first; });
+    const auto* one = s && target != vars.end() ? s->find(target->second) : nullptr;
+    if (s && (one == nullptr || one->kind == project::BlockKind::Group)) rules += shop::offer_text(shop::offers(*s, shop::open_shop(root, cfg)), undecided);
     vars.emplace_back("architect_api", rules);
   }
   return base::render_template(text, vars);
+}
+
+std::string Desk::lay_nodes() {
+  const auto s = schema();
+  if (!s || std::ranges::none_of(s->blocks, [](const project::Block& b) { return b.from_shop().has_value(); })) return {};
+  const auto laid = shop::lay_code(root, shop::open_shop(root, cfg));
+  if (!laid) return "the code of the shop was not laid: " + laid.error().message + "\n";
+  if (!laid->blocks.empty()) reindex();
+  return shop::to_text(*laid);
 }
 
 AgentResult Desk::run(const AgentSpec& spec, IToolHost& host) { return AgentRunner(root, cfg, providers, nullptr).run(spec, host); }

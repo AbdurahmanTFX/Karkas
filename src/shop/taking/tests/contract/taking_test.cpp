@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <set>
 #include <string>
 #include <vector>
@@ -221,6 +222,28 @@ TEST_CASE("take: a Python or JavaScript card says the parameters of the code") {
   CHECK(has(p.plan({"sessions"}, js).diff, "+ fn      close_all(user) -> int\n"));
 }
 
+TEST_CASE("take: as a change that waits, its reason tells what to know about the nodes") {
+  const Project p("rust");
+  shop::TakeOptions how;
+  how.users = {"app"};
+  const auto taken = shop::take(p.dir.path(), catalogue(), {"cache", "retry"}, how, "human");
+  REQUIRE_MESSAGE(taken, (taken ? "" : taken.error().str()));
+  CHECK(taken->change.id == "C-0001");
+  CHECK(taken->change.status.value == "pending");
+  CHECK(taken->change.from.value == "human");
+  CHECK(taken->blocks == std::vector<std::string>{"cache", "retry"});
+  REQUIRE(taken->notes.size() == 2);
+  CHECK(base::contains(taken->notes[0], "cache has no code in rust"));
+  // Whoever approves it reads the notes there.
+  CHECK(taken->change.reason.value == "takes cache, retry from the shop; " + taken->notes[0] + "; " + taken->notes[1]);
+  CHECK(base::contains(read(p.dir / ".karkas/changes/C-0001.ksl"), "retry has no code in rust"));
+  // Why not, and nothing is written.
+  const auto none = shop::take(p.dir.path(), catalogue(), {"cach"}, how, "human");
+  REQUIRE_FALSE(none);
+  CHECK(base::contains(none.error().message, "there is no node 'cach'"));
+  CHECK_FALSE(std::filesystem::exists(p.dir / ".karkas/changes/C-0002.ksl"));
+}
+
 TEST_CASE("fill: a card that only names a node gets the rest from the shop") {
   const Project p("python");
   auto card = [](const std::string& text) {
@@ -263,6 +286,42 @@ TEST_CASE("fill: a card that only names a node gets the rest from the shop") {
   CHECK(shop::fill_card(s, catalogue(), card("purpose keeps\nkind    leaf\n"))->ports.empty());
 }
 
+TEST_CASE("fill: the short card of a block that is there keeps what the project has") {
+  const Project p("python");
+  auto card = [](const std::string& text) { return *project::parse_block_text("@block cache\nkind    leaf\n" + text, "blocks/cache/block.ksl"); };
+  p.apply(p.plan({"cache"}).diff);
+  const auto again = shop::fill_card(p.schema(), catalogue(), card("purpose keeps prices\norigin  shop:cache\n"));
+  REQUIRE_MESSAGE(again, (again ? "" : again.error().str()));
+  CHECK(again->purpose.value == "keeps prices");
+  CHECK(again->ports.size() == 4);
+  // By now it is a block of the project: a function of its own stays, a whole card goes as it is.
+  p.apply("~ @block cache\n+ fn clear() -> void\n");
+  CHECK(shop::fill_card(p.schema(), catalogue(), card("purpose keeps prices\norigin  shop:cache\n"))->ports.size() == 5);
+  CHECK(shop::fill_card(p.schema(), catalogue(), card("purpose keeps prices\norigin  shop:cache\nfn      clear() -> void\n"))->ports.size() == 1);
+}
+
+TEST_CASE("fill: the cards a person wrote") {
+  const Project p("python", "thread  main\ncall    data.prices:get\ncall    limits:take\n");
+  p.block("data", "kind    group\n");
+  write(p.dir / "blocks/data/prices/block.ksl", "@block data.prices\npurpose keeps the prices of the last hour\nkind    leaf\norigin  shop:cache\n");
+  write(p.dir / "blocks/limits/block.ksl", "@block limits\nkind    leaf\norigin  shop:rate_limiter\n");
+  const auto filled = shop::fill_cards(p.dir.path(), catalogue());
+  REQUIRE_MESSAGE(filled, (filled ? "" : filled.error().str()));
+  CHECK(all(*filled) == "data.prices\nlimits");
+  p.clean_cards();
+  CHECK(p.schema().find("data.prices")->purpose.value == "keeps the prices of the last hour");
+  CHECK(shop::fill_cards(p.dir.path(), catalogue())->empty());
+  // Laying fills them too, whoever forgot it.
+  write(p.dir / "blocks/limits/block.ksl", "@block limits\nkind    leaf\norigin  shop:rate_limiter\n");
+  CHECK(all(p.lay().blocks) == "data.prices\nlimits");
+  p.clean();
+  write(p.dir / "blocks/old/block.ksl", "@block old\nkind    leaf\norigin  shop:cach\n");
+  const auto wrong = shop::fill_cards(p.dir.path(), catalogue());
+  REQUIRE_FALSE(wrong);
+  CHECK(has(wrong.error().message, "old: there is no node 'cach' (cache?)"));
+  CHECK(has(all(p.lay().notes), "old: there is no node 'cach' (cache?)"));
+}
+
 TEST_CASE("fill: the new blocks of a change, everything else stays as it is") {
   const Project p("python");
   const auto s = p.schema();
@@ -279,6 +338,63 @@ TEST_CASE("fill: the new blocks of a change, everything else stays as it is") {
   CHECK(has(shop::fill_change(s, catalogue(), "+ @block cache\n+ origin shop:nothing\n").error().message, "cache: there is no node 'nothing'"));
   // Code is there or will be: a block of the project does not become one of the shop.
   CHECK(has(shop::fill_change(s, catalogue(), "~ @block app\n+ origin shop:cache\n").error().message, "new block"));
+}
+
+TEST_CASE("fill: no model brings a node into imported code") {
+  const Project p("python");
+  p.block("old", "kind    leaf\nfiles   src/old.py\n");
+  const auto s = p.schema();
+  auto card = project::parse_block_text("@block cache\nkind    leaf\norigin  shop:cache\n", "cache/block.ksl");
+  REQUIRE(card);
+  const auto r = shop::fill_card(s, catalogue(), *card);
+  REQUIRE_FALSE(r);
+  CHECK(has(r.error().message, "karkas shop take cache --anyway"));
+  // The card a person took so is whole: it is a change like any other.
+  const auto plan = p.plan({"cache"}, {.into = "", .language = "", .users = {}, .anyway = true});
+  p.apply(plan.diff);
+  CHECK(shop::fill_card(p.schema(), catalogue(), *card));
+}
+
+TEST_CASE("propose: a change that names a node is stored whole") {
+  const Project p("python");
+  const std::string diff = "+ @block prices\n+ purpose keeps the prices of the last hour\n+ kind leaf\n+ origin shop:cache\n~ @block app\n+ call prices:get\n";
+  CHECK(shop::check_proposal(p.dir.path(), diff));
+  const auto c = shop::propose_change(p.dir.path(), "orchestrator T-0001", "prices are asked often", diff);
+  REQUIRE_MESSAGE(c, (c ? "" : c.error().str()));
+  CHECK(c->id == "C-0001");
+  CHECK(c->from.value == "orchestrator T-0001");
+  CHECK(std::ranges::any_of(c->diff, [](const auto& l) { return has(l.text, "there are never more entries than the limit"); }));
+  // What the shop does not have, and what the cards do not allow, is said to whoever asks.
+  const auto unknown = shop::check_proposal(p.dir.path(), "+ @block a\n+ kind leaf\n+ origin shop:cash\n");
+  REQUIRE_FALSE(unknown);
+  CHECK(has(unknown.error().message, "a: there is no node 'cash'"));
+  const auto broken = shop::propose_change(p.dir.path(), "mcp", "x", "~ @block app\n+ call nobody:get\n");
+  CHECK_FALSE(broken);
+  CHECK_FALSE(shop::check_proposal(p.dir.path(), "no diff"));
+}
+
+TEST_CASE("offers: the nodes a project could take") {
+  auto names = [](const Project& p) {
+    std::set<std::string> out;
+    for (const auto* n : shop::offers(p.schema(), catalogue())) out.insert(n->id);
+    return out;
+  };
+  const Project python("python");
+  CHECK(names(python).size() == 27);  // no kit: a card takes one node
+  python.apply(python.plan({"cache"}).diff);
+  CHECK_FALSE(names(python).contains("cache"));
+  const Project cpp("cpp");
+  CHECK_FALSE(names(cpp).contains("passwords"));
+  CHECK(names(cpp).contains("login"));
+  const Project page("html css javascript");
+  CHECK_FALSE(names(page).contains("save_file"));
+  CHECK(names(page).contains("undo"));
+  CHECK(names(Project("auto", "")).size() == 27);  // the architect chooses the language with them
+  CHECK(names(Project("rust")).empty());
+  CHECK(names(Project("notes", "")).empty());
+  const Project old("python");
+  old.block("old", "kind    leaf\nfiles   src/old.py\n");
+  CHECK(names(old).empty());
 }
 
 TEST_CASE("lay: the code, the tests, the words and the formula of an approved card") {

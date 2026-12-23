@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "kk/base/error.hpp"
 #include "kk/project/config.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/words.hpp"
@@ -59,8 +60,9 @@ Catalogue built_in();
 // Every folder in `folder` with a node.ksl is a node, words.ksl beside them has their words. A node with the name of an older one
 // takes its place.
 void add_folder(Catalogue& c, const std::filesystem::path& folder);
-// The nodes of Karkas and those of [shop] folders.
+// The nodes of Karkas and those of [shop] folders; without `cfg` it is read.
 Catalogue open_shop(const std::filesystem::path& root, const project::Config& cfg);
+Catalogue open_shop(const std::filesystem::path& root);
 
 // What is missing before a node can be believed: a word nobody explains, a guarantee without a case, a case a language lacks.
 std::vector<std::string> check_node(const Catalogue& c, const Node& n);
@@ -69,6 +71,8 @@ std::string case_name(std::string_view language, const project::Proof& p);
 
 // The blocks that come with a node, itself last: what it takes and what that takes, each once. Kits are no blocks and left out.
 std::vector<const Node*> with_taken(const Catalogue& c, const Node& n);
+// The node of this name, or an error that says which one was likely meant.
+Result<const Node*> node_named(const Catalogue& c, const std::string& id);
 // By words of any language, the best first: names, synonyms, what the node is for and what it guarantees.
 std::vector<const Node*> find_words(const Catalogue& c, std::string_view words);
 

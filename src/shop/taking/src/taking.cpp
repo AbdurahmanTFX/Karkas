@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "kk/analysis/code_files.hpp"
+#include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/edit/changes.hpp"
 #include "kk/project/lang.hpp"
@@ -22,14 +23,8 @@ using project::Schema;
 
 namespace {
 
-Result<const Node*> node_named(const Catalogue& c, const std::string& id) {
-  if (const auto* n = c.find(id)) return n;
-  const auto like = find_words(c, id);
-  return fail("shop", fmt::format("there is no node '{}'{}", id, like.empty() ? "" : fmt::format(" ({}?)", like.front()->id)));
-}
-
-const Block* taken_already(const Schema& s, const std::string& node) {
-  const auto it = std::ranges::find_if(s.blocks, [&](const Block& b) { return b.from_shop() && b.from_shop()->node == node; });
+const Block* taken_already(const Schema& s, const std::string& node, const std::string& but = {}) {
+  const auto it = std::ranges::find_if(s.blocks, [&](const Block& b) { return b.id != but && b.from_shop() && b.from_shop()->node == node; });
   return it == s.blocks.end() ? nullptr : &*it;
 }
 
@@ -65,6 +60,8 @@ Result<std::string> settled_language(const Schema& s, const Node& n, const std::
   }
   return language;
 }
+
+bool has_imported_code(const Schema& s) { return std::ranges::any_of(s.blocks, [](const Block& b) { return b.external(); }); }
 
 project::Scalar written(std::string value) {
   project::Scalar s;
@@ -137,7 +134,7 @@ struct Planner {
       const auto* b = s.find(user);
       if (b == nullptr || !b->has_code()) return fail("shop", fmt::format("there is no block '{}' that could call it", user));
     }
-    if (!o.anyway && std::ranges::any_of(s.blocks, [](const Block& b) { return b.external(); })) {
+    if (!o.anyway && has_imported_code(s)) {
       return fail("shop", "the project has code that was imported. A node in the place of code that works changes what the program does: that is for a person to decide (--anyway)");
     }
     return {};
@@ -234,19 +231,47 @@ std::string first_words(std::string_view line) { return std::string(base::trim(l
 
 Result<TakePlan> plan_take(const Schema& s, const Catalogue& c, const std::vector<std::string>& nodes, const TakeOptions& o) { return Planner{s, c, o, {}, {}, {}}.run(nodes); }
 
+Result<Taken> take(const fs::path& root, const Catalogue& c, const std::vector<std::string>& nodes, const TakeOptions& o, const std::string& from) {
+  const auto s = project::load_schema(root);
+  if (!s) return std::unexpected(s.error());
+  auto plan = plan_take(*s, c, nodes, o);
+  if (!plan) return std::unexpected(plan.error());
+  auto reason = plan->notes;
+  reason.insert(reason.begin(), fmt::format("takes {} from the shop", base::join(nodes, ", ")));
+  auto change = edit::propose_change(root, from, base::join(reason, "; "), plan->diff);
+  if (!change) return std::unexpected(change.error());
+  return Taken{std::move(*change), std::move(plan->blocks), std::move(plan->notes)};
+}
+
+std::vector<const Node*> offers(const Schema& s, const Catalogue& c) {
+  std::vector<const Node*> out;
+  if (has_imported_code(s)) return out;
+  const bool open = project::is_auto_lang(s.project);  // whoever designs it chooses the language too
+  for (const auto& n : c.nodes) {
+    if (!n.block || taken_already(s, n.id) != nullptr) continue;
+    const auto language = open && !n.languages().empty() ? n.languages().front() : std::string();
+    const auto settled = settled_language(s, n, language);
+    if (settled && !settled->empty()) out.push_back(&n);
+  }
+  return out;
+}
+
 Result<Block> fill_card(const Schema& s, const Catalogue& c, Block card) {
   const auto from = card.from_shop();
   if (!from) return card;
-  if (const auto* now = s.find(card.id); now != nullptr && now->from_shop() && now->from_shop()->node == from->node) return card;  // the project's own by now
+  const auto* now = s.find(card.id);
+  if (now != nullptr && (!now->from_shop() || now->from_shop()->node != from->node)) now = nullptr;
+  if (now != nullptr && !card.ports.empty()) return card;  // the project's own by now
   const auto named = node_named(c, from->node);
   if (!named) return std::unexpected(named.error());
   const auto& n = **named;
   if (!n.block) return fail("shop", fmt::format("{} is a kit, a card takes one of its nodes: {}", n.id, base::join(n.takes, ", ")));
   if (from->version != 0 && from->version != n.version) return fail("shop", fmt::format("the shop has version {} of {}", n.version, n.id));
-  if (const auto* there = taken_already(s, n.id)) return fail("shop", fmt::format("the project has {} already: {}, link to it", n.id, there->id));
+  if (const auto* there = taken_already(s, n.id, card.id)) return fail("shop", fmt::format("the project has {} already: {}, link to it", n.id, there->id));
+  if (now == nullptr && has_imported_code(s)) return fail("shop", fmt::format("the project has code that was imported, a person takes nodes there: karkas shop take {} --anyway", n.id));
   const auto language = settled_language(s, n, from->lang);
   if (!language) return std::unexpected(language.error());
-  auto full = card_of(s, n, card.id, *language);
+  auto full = now != nullptr && !now->ports.empty() ? *now : card_of(s, n, card.id, *language);
 
   const auto only = [&](const std::string& what) { return fail("shop", fmt::format("{}. What {} does is fixed: without the line origin it is a block of your own", what, n.id)); };
   if (!card.uses.empty() || !card.calls.empty() || !card.states.empty()) return only("a node has no links, what it needs is handed to it");
@@ -266,11 +291,25 @@ Result<Block> fill_card(const Schema& s, const Catalogue& c, Block card) {
     full.kind = card.kind;
     full.kind_text = card.kind_text;
   }
-  for (auto& x : card.notes) {  // what the project says of it goes first, a card has room for three
-    if (full.notes.size() < 3) full.notes.push_back(std::move(x));
+  for (auto& x : card.notes) {  // a card has room for three
+    if (full.notes.size() < 3 && std::ranges::find(full.notes, x.text, &project::TextItem::text) == full.notes.end()) full.notes.push_back(std::move(x));
   }
   full.file = std::move(card.file);
   return full;
+}
+
+Result<std::vector<std::string>> fill_cards(const fs::path& root, const Catalogue& c) {
+  std::vector<std::string> out;
+  const auto s = project::load_schema(root);
+  if (!s) return std::unexpected(s.error());
+  for (const auto& b : s->blocks) {
+    if (!b.from_shop() || !b.ports.empty()) continue;
+    const auto full = fill_card(*s, c, b);
+    if (!full) return fail(full.error().code, b.id + ": " + full.error().message);
+    if (auto w = base::write_file(root / b.file, project::write_block(*full)); !w) return std::unexpected(w.error());
+    out.push_back(b.id);
+  }
+  return out;
 }
 
 Result<std::string> fill_change(const Schema& s, const Catalogue& c, std::string_view diff) {
@@ -305,6 +344,29 @@ Result<std::string> fill_change(const Schema& s, const Catalogue& c, std::string
     out += as_diff(*full);
   }
   return out;
+}
+
+namespace {
+
+Result<std::string> filled(const fs::path& root, std::string_view diff) {
+  if (!base::contains(diff, "shop:")) return std::string(diff);
+  const auto s = project::load_schema(root);
+  if (!s) return std::unexpected(s.error());
+  return fill_change(*s, open_shop(root), diff);
+}
+
+}  // namespace
+
+VoidResult check_proposal(const fs::path& root, std::string_view diff) {
+  const auto full = filled(root, diff);
+  if (!full) return std::unexpected(full.error());
+  return edit::check_proposal(root, *full);
+}
+
+Result<project::Change> propose_change(const fs::path& root, const std::string& from, const std::string& reason, std::string_view diff) {
+  const auto full = filled(root, diff);
+  if (!full) return std::unexpected(full.error());
+  return edit::propose_change(root, from, reason, *full);
 }
 
 }  // namespace kk::shop

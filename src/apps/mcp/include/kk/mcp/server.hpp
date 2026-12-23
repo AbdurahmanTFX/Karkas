@@ -55,6 +55,7 @@ struct ServerOptions {
   std::function<Result<std::string>(const std::string& what)> spec_card;
   std::function<Result<std::string>(const std::string& part, int budget)> spec_slice;
   std::function<Result<std::string>(const std::string& part, const std::string& formula)> spec_mark;
+  bool shop = false;  // kk_shop: ready blocks with tested code (docs/adr/0096), for a project that may take them
   // Agents of the program, started and served from the client (docs/adr/0024).
   // kk_task / kk_debug: a ticket for the same agents as `karkas task` / `karkas debug`; kind
   // "feature" or "bug"; block: limited to that block, or several separated by commas, with what is inside

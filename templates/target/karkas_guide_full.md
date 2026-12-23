@@ -50,6 +50,13 @@ not read or grep the whole code base.
      ~400 lines and 6 ports, testable through its ports). Ids are short lowercase English words that
      say what the block is for (menu, game, render); purpose is one English sentence. Links
      (`call`, `use`, `in ... from=`) are written in the consumer's card.
+   - Common parts are there already: where kk_shop is offered (a project without imported code), ask it before you
+     design a cache, a login, sessions, a job queue, undo, retry, ... Its blocks have tested code in C++, Python and
+     JavaScript. kk_shop(words="sign in") finds them, kk_shop(needs=["keeps(session)"]) names the smallest choice that
+     guarantees something, kk_shop(take=["login"], users=["api"]) proposes the change. Or put a card with nothing but
+     purpose, `kind leaf` and `origin shop:login` into your own change: the program fills in the functions and the
+     guarantees, and lays the code when the user has approved it. What such a block guarantees is fixed; without the
+     line `origin` it is a block of your own.
 2. Write the cards as one change: kk_propose_change with "+ @block <id>" records. It is checked
    before it is stored. Then STOP: the user reviews and approves it (GUI tab Changes, or
    `karkas approve C-NNNN`). Approve yourself only when the user told you to.

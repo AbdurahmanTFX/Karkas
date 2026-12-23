@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <filesystem>
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <thread>
@@ -136,6 +137,37 @@ TEST_CASE("mcp: the formulas of the parts are offered when wired (ADR 0095)") {
   CHECK(call("kk_ksl_reference", "{}").first.find("give <part>.G<n>") != std::string::npos);
   mcp::Server plain(*f.idx, {});
   CHECK(plain.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kk_ksl_reference","arguments":{}}})")->find("give <part>.G<n>") == std::string::npos);
+}
+
+TEST_CASE("mcp: the shop is offered where a node can be taken, and what it is asked for is a change that waits (ADR 0096)") {
+  test::TempDir d{"shop"};
+  test::write(d / "project.ksl", "@project prices\nlang    python\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose starts the program\nkind    entry\nthread  main\n");
+  auto idx = analysis::Index::open(d.path());
+  REQUIRE(idx);
+  REQUIRE((*idx)->update());
+  const auto listed = [&](mcp::ServerOptions o) { return base::contains(mcp::Server(**idx, std::move(o)).tools_json(), "kk_shop"); };
+  CHECK_FALSE(listed({}));
+  mcp::ServerOptions o;
+  o.shop = true;
+  CHECK(listed(o));
+  mcp::Server server(**idx, o);
+  int n = 0;
+  const auto call = [&](const json& args) {
+    const auto r = json::parse(*server.handle(json{{"jsonrpc", "2.0"}, {"id", ++n}, {"method", "tools/call"}, {"params", {{"name", "kk_shop"}, {"arguments", args}}}}.dump()));
+    return r["result"]["content"][0]["text"].get<std::string>();
+  };
+  CHECK(base::contains(call(json::object()), "reliability\n"));
+  CHECK(base::contains(call({{"words", "sign in"}}), "login"));
+  CHECK(base::contains(call({{"node", "cache"}}), "functions: get(key) -> value"));
+  CHECK(base::contains(call({{"needs", {"passwords.G1"}}}), "passwords: 1 block"));
+  CHECK(base::contains(call({{"needs", "passwords.G1"}}), "passwords: 1 block"));  // one, not in a list
+  CHECK(base::contains(call({{"take", {"cash"}}}), "there is no node 'cash'"));
+  const auto taken = call({{"take", "cache, retry"}, {"users", "app"}});
+  CHECK_MESSAGE(base::contains(taken, "proposed C-0001: cache, retry"), taken);
+  CHECK_MESSAGE(base::contains(taken, "ask the user"), taken);
+  CHECK(base::contains(test::read(d / ".karkas/changes/C-0001.ksl"), "+ call    retry:"));
+  CHECK_FALSE(std::filesystem::exists(d / "blocks/cache"));
 }
 
 TEST_CASE("mcp: a number or a flag written as text is read, what is none is taken as not given") {

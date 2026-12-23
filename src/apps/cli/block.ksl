@@ -10,7 +10,6 @@ call    analysis.index:snapshot
 call    analysis.views:view
 call    analysis.views:status
 call    edit.cards:list
-call    edit.cards:propose_change
 call    edit.gen:write_cmake
 call    edit.gen:write_mocks
 call    edit.import:plan_import
@@ -118,6 +117,17 @@ call    agents.bench.trial.sides:ask_alone
 call    agents.bench.trial.tasks:choose_tasks
 call    agents.bench.trial.tasks:to_markdown
 call    build.evidence.coverage:lost_proofs
+call    shop.telling:answer
+call    shop.telling:to_text
+call    shop.taking:propose_change
+call    shop.catalogue:open_shop
+call    shop.catalogue:add_folder
+call    shop.catalogue:node_named
+call    shop.lattice:common
+call    shop.lattice:families
+call    shop.proving:verify
+call    shop.proving:keep
+call    shop.packing:pack
 use     base.os
 use     base.templates
 use     base.text

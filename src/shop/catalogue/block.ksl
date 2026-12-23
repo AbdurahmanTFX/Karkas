@@ -8,6 +8,7 @@ fn      open_shop(root, config) -> Catalogue
 fn      check_node(catalogue, node) -> vector<string>
 fn      with_taken(catalogue, node) -> vector<const Node*>
 fn      find_words(catalogue, words) -> vector<const Node*>
+fn      node_named(catalogue, id) -> Result<const Node*>
 use     base.os
 use     base.templates
 use     base.text

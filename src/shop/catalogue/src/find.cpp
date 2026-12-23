@@ -1,5 +1,9 @@
 // Nodes by the words of people: small letters, endings left aside, English and Russian.
+#include <fmt/format.h>
+
 #include <algorithm>
+#include <cmath>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -13,6 +17,7 @@ namespace {
 constexpr std::size_t kRoot = 4;           // letters two forms of a word share at least
 constexpr double kShared = 0.55;           // and this share of the longer one
 constexpr double kForm = 0.6;              // what another form of a word is worth
+constexpr double kFar = 0.25;              // of the best node's score: what is below it was found by chance
 
 char32_t small(char32_t c) {
   if ((c >= 'A' && c <= 'Z') || (c >= 0x410 && c <= 0x42F)) return c + 0x20;
@@ -62,24 +67,34 @@ std::vector<Field> fields_of(const Node& n) {
 
 }  // namespace
 
+Result<const Node*> node_named(const Catalogue& c, const std::string& id) {
+  if (const auto* n = c.find(id)) return n;
+  const auto like = find_words(c, id);
+  return fail("shop", fmt::format("there is no node '{}'{}", id, like.empty() ? "" : fmt::format(" ({}?)", like.front()->id)));
+}
+
 std::vector<const Node*> find_words(const Catalogue& c, std::string_view words) {
-  const auto asked = words_of(words);
   std::vector<std::pair<double, const Node*>> found;
-  for (const auto& n : c.nodes) {
-    const auto fields = fields_of(n);
-    double score = 0;
-    for (const auto& word : asked) {
-      double best = 0;
-      for (const auto& f : fields) {
-        for (const auto& w : f.words) best = std::max(best, f.weight * alike(word, w));
+  for (const auto& n : c.nodes) found.emplace_back(0, &n);
+  std::vector<std::vector<Field>> fields;
+  for (const auto& n : c.nodes) fields.push_back(fields_of(n));
+  for (const auto& word : words_of(words)) {
+    std::vector<double> best(c.nodes.size(), 0);
+    for (std::size_t i = 0; i < fields.size(); ++i) {
+      for (const auto& f : fields[i]) {
+        for (const auto& w : f.words) best[i] = std::max(best[i], f.weight * alike(word, w));
       }
-      score += best;
     }
-    if (score > 0) found.emplace_back(-score, &n);
+    // The fewer nodes have a word, the more it says.
+    const auto have = std::max<std::ptrdiff_t>(1, std::ranges::count_if(best, [](double x) { return x > 0; }));
+    const double says = std::log(static_cast<double>(best.size() + 1) / static_cast<double>(have));
+    for (std::size_t i = 0; i < best.size(); ++i) found[i].first += best[i] * says;
   }
-  std::ranges::stable_sort(found, {}, &std::pair<double, const Node*>::first);
+  std::ranges::stable_sort(found, std::ranges::greater{}, &std::pair<double, const Node*>::first);
   std::vector<const Node*> out;
-  for (const auto& [score, n] : found) out.push_back(n);
+  for (const auto& [score, n] : found) {
+    if (score > 0 && score >= kFar * found.front().first) out.push_back(n);
+  }
   return out;
 }
 

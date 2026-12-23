@@ -17,9 +17,9 @@
 #include "kk/analysis/code_files.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
-#include "kk/edit/changes.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
+#include "kk/shop/taking.hpp"
 
 namespace kk::agents {
 
@@ -101,7 +101,7 @@ SchemaCallbacks callbacks(Desk& desk, const std::string& tid, const std::map<std
     return r ? r->text : r.error().message;
   };
   cb.check_change = [&desk](const std::string& diff) -> std::string {
-    auto ok = edit::check_proposal(desk.root, diff);
+    auto ok = shop::check_proposal(desk.root, diff);
     return ok ? std::string() : ok.error().message;
   };
   if (answered != nullptr) {

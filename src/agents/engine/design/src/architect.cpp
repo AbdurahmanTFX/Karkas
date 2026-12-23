@@ -22,6 +22,8 @@
 #include "kk/project/state.hpp"
 #include "kk/project/tickets.hpp"
 #include "kk/project/validate.hpp"
+#include "kk/shop/catalogue.hpp"
+#include "kk/shop/taking.hpp"
 
 namespace kk::agents {
 
@@ -123,7 +125,9 @@ AgentSpec cards_spec(Desk& desk, const project::Schema& s, const std::string& re
 std::string proposed_by_architect(Desk& desk, const AgentResult& res, const std::string& from) {
   if (res.terminal_tool != "propose_change") return {};
   auto j = json::parse(res.terminal_input, nullptr, false);
-  auto d = edit::parse_diff(sget(j, "diff"));
+  const auto s = desk.schema();
+  const auto full = s ? shop::fill_change(*s, shop::open_shop(desk.root, desk.cfg), sget(j, "diff")) : Result<std::string>(sget(j, "diff"));
+  auto d = full ? edit::parse_diff(*full) : std::unexpected(full.error());
   if (!d) return {};
   auto c = desk.changes.create(from, sget(j, "reason"), *d);
   return c ? c->id : std::string();

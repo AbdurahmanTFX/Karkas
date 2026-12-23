@@ -15,39 +15,52 @@ does, every time: that is a decision of a person and never a step of a tool.
 
 ## Decision
 
-1. **A node is a folder of text** (`templates/shop/<node>/`): `node.ksl` says what it is for, in English and Russian words to find it by, and holds
-   its cards as any block has them, with their formulas. The `proof` lines of these cards are the cases a node is checked by, in every
-   language the same ones. `code/<language>/<block>/` holds the code with its tests, laid out as Karkas lays out a block of that language.
+1. **A node is a folder of text, and one block** (`templates/shop/<node>/`). `node.ksl` holds a record `@node` (what it is for in Russian, words to
+   find it by, its group, its version, what it works with: `take`) and one `@block` with functions, `inv` lines and formula as any block
+   has them. Each `give` line is said in words by the `inv` line of the same number. The `proof` lines are the cases a node is checked by, the
+   same ones in every language. `cpp/`, `python/` and `javascript/` are laid out as the folder of a block of that language. A **kit** (a web
+   service, a game) has no block and only takes others.
 2. **Verified means measured.** The tests of a node are named after the guarantee they check (`cache.G1 a value that was put comes back`).
-   `karkas shop verify` puts a node into an empty project, runs its tests, looks which functions they run, changes the code a little many
-   times (ADR 0095, mutants) and writes for each language what share of the changes the tests of a guarantee noticed. A node of the program
-   has all of its cases in each language it names and at least 0.8 for every guarantee.
+   `karkas shop verify` puts a node into an empty project, runs its tests, changes its code in small wrong ways (ADR 0095) and
+   writes for each language what share of the changes was noticed: `checked python code=<hash> all=0.97 G1=0.85`. Any of its tests has to
+   notice 80 %, the tests of one guarantee half of the changes in the code it stands on: some of those break another promise. The hash is of the
+   files that were measured, a node that changed since counts as not measured. A node of the program has every case it names in every language
+   it has code for.
 3. **Choosing is a computation, no model is asked.** The nodes and what they guarantee are a formal context, "gives" is the comparison of claims
-   the search uses (`guarantees.entail`). For a set of needs the program answers with the concept they span: the nodes that give all of
-   them, the least of these (nothing that gives less would do), what comes with them unasked, and what can still be asked so that something
-   is left. Where no node gives everything, the smallest sets of nodes that do. (Lindig used concept lattices to choose from a library of
-   components in 1995; there the attributes are words, here they are claims that a program compares.)
-4. **What two nodes share is only told.** `karkas shop common` names it. That is a hint for whoever divides a project: joining the two is a change of
-   the schema, and one that easily makes a circle out of two independent blocks.
-5. **Taking a node is a change of the schema** (C-NNNN) like any other: the cards, with `origin shop:<node>@<version>`. When it is approved the program
-   lays the code beside the cards, brings the words of the formulas into `words.ksl`, writes the formulas with the hashes of this code and
-   the tests as their proofs. A language without code gets the cards and the cases as `inv` lines; the agents of the project write the
-   tests and the code from them. After that the block belongs to the project, nothing keeps it in step with the shop.
-6. **Only where the code begins.** In a project with imported code nothing is taken by itself: `karkas shop take` refuses unless a person says
-   `--anyway`, agents cannot say it. An import never proposes a node. Joining a node with code that exists is a block of its own between them.
-7. **Own nodes.** `[shop] folders` of karkas.toml names folders of the same form; `karkas shop pack` makes a node out of a block of the project whose
-   guarantees are all proved. Nothing is sent anywhere: a catalogue is a folder.
-8. **No cryptography of our own.** A node that needs it stands on what the language brings (`hashlib.scrypt`, `crypto.scrypt`) and has no code in a
-   language that brings none; its cards say which library belongs there.
-9. **Python and JavaScript projects list and run their tests without settings.** `karkas spec tests` and what rests on it needed two commands in
-   `[evidence]`. For pytest, unittest and `node --test` they are part of the program now (`templates/evidence/`).
+   the search uses. For a set of needs `karkas shop pick` answers with the smallest sets of nodes that give all of them (minimal hitting sets,
+   Berge), what comes with them unasked, and for a need no node gives what comes closest. (Lindig used concept lattices to choose from
+   a library of components in 1995; there the attributes are words, here they are claims that a program compares.)
+4. **What two nodes share is only told.** `karkas shop common` names the families of nodes and what each has in common, said in the most special
+   words of the dictionary that fit all of them. That is a hint for whoever divides a project: joining two nodes is a change of the schema,
+   and one that easily makes a circle out of two independent blocks.
+5. **Taking a node is a change of the schema** (C-NNNN) like any other. A card needs nothing but `origin shop:cache`, a purpose and the links to
+   it: the program fills in the functions, the guarantees and the version (`shop.taking`), whoever wrote it, the architect, an agent
+   that proposes a change, a person in the file. A function or a guarantee the node does not have is refused with the reason: without the line
+   `origin` it is a block of its own. When the change is approved the program lays the code beside the card, brings the words of the formula into
+   `words.ksl`, and writes the formula with the hashes of this code and the tests as its proofs. A block that has code of its own is left as it is.
+   A language without code gets the card with its cases in the `inv` lines; the agents of the project write the tests and the code from them.
+   After that the block belongs to the project, nothing keeps it in step with the shop.
+6. **Only where the code begins.** The architect reads the list of nodes, one line each, in projects without imported code; agents have `kk_shop` there. In
+   a project with imported code nothing offers a node, a card that names one is refused, and `karkas shop take` asks a person for `--anyway`.
+   Joining a node with code that exists is a block of its own between them.
+7. **Nobody is paid to write a node again.** In C/C++ no architect writes the `api/` of a laid block, it is frozen as it came. `karkas implement` has no
+   tester and no worker for it. When its tests fail in the project it is a block like any other.
+8. **Own nodes.** `[shop] folders` of karkas.toml names folders of the same form; `karkas shop pack` makes a node out of a block of the project and
+   says what is missing before others can believe it. Nothing is sent anywhere: a catalogue is a folder.
+9. **No cryptography of our own.** A node that needs it stands on what the language brings (`hashlib.scrypt`, `crypto.scrypt`) and has no code in a
+   language that brings none; its card says so.
+10. **Python and JavaScript projects list and run their tests without settings.** `karkas spec tests` and what rests on it needed two commands in
+    `[evidence]`. For pytest, unittest and `node --test` they are part of the program now (`templates/evidence/`).
 
 ## Consequences
 
-- A new group of blocks, `shop`, above `build` and below `agents`; a new line of a card, `origin`. A program older than this one calls the line an error, as
+- A new layer of blocks, `shop`, above `build` and below `agents`; a new line of a card, `origin`. A program older than this one calls the line an error, as
   it does the lines of formulas.
-- The code of the nodes is written for an empty project: plain types, time and chance handed in from outside, no locks. A card says so.
-- The C++ of a node is compiled and tested with Karkas's own tests, its Python and JavaScript where the interpreter is there.
-- A node is not a dependency. What is corrected in the shop later does not reach a project that has taken it; `karkas shop` shows which version it has.
-- Kits (a web service, a game) are nodes that only take others. What binds the blocks together, the program itself, stays the work of the project.
+- The code of the nodes is written for an empty project: plain types, time and chance handed in from outside, no locks. A card says so, and says how the
+  object is made (`made with Cache(limit, ttl?, clock?)`).
+- A node is taken once in a project. C++ finds a header and Python a module by its name alone, two copies could not stand beside each other. Whoever
+  needs two caches makes two objects.
+- A node is not a dependency. What is corrected in the shop later does not reach a project that has taken it; its card says which version it has.
+- What binds the blocks together, the program itself, stays the work of the project. A kit is a list, not a skeleton of a program.
+- The architect's prompt is about 1,300 tokens longer in a new project.
 - The catalogue grows with the binary: about 10 KB a node, compressed less than 3.

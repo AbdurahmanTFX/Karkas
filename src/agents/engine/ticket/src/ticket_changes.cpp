@@ -17,10 +17,10 @@
 #include "kk/analysis/views.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/text.hpp"
-#include "kk/edit/changes.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/tickets.hpp"
+#include "kk/shop/taking.hpp"
 
 namespace kk::agents {
 
@@ -43,7 +43,7 @@ Result<project::Change> TicketRun::propose(const std::string& who, const std::st
   if (auto out = outside_limit(diff); !out.empty()) {
     return kk::fail("scope", fmt::format("the cards of {} are outside the scope {} the human gave", out, limit_text_));
   }
-  return edit::propose_change(desk_.root, who + " " + id_, shorten(reason, 200), diff);
+  return shop::propose_change(desk_.root, who + " " + id_, shorten(reason, 200), diff);
 }
 
 // The ticket ends with a change that waits for the human, or with one nobody can apply.
@@ -97,7 +97,7 @@ LeafToolHost::ApproveNow TicketRun::approve_now(const std::string& block) {
     if (auto out = outside_limit(diff); !out.empty()) {
       return kk::fail("scope", fmt::format("the human limited this ticket to {}: the cards of {} may not change", limit_text_, out));
     }
-    auto c = edit::propose_change(desk_.root, "worker " + id_, shorten(reason.empty() ? "contract change requested by the worker" : reason, 200), diff);
+    auto c = shop::propose_change(desk_.root, "worker " + id_, shorten(reason.empty() ? "contract change requested by the worker" : reason, 200), diff);
     if (!c) return std::unexpected(c.error());
     auto a = approve(desk_, c->id);
     if (!a) {

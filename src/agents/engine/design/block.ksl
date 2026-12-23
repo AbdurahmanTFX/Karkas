@@ -24,6 +24,9 @@ call    agents.sketch:load_sketch
 call    agents.tools:written
 call    agents.tools:allow_cards
 call    agents.tools:deviations
+call    agents.engine.desk:lay_nodes
+call    shop.taking:fill_change
+call    shop.catalogue:open_shop
 use     base.os
 use     base.text
 use     project.config

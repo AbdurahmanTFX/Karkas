@@ -27,8 +27,6 @@ call    analysis.views:status
 call    edit.api:api_values_or_new_constants
 call    edit.api:contract_kept
 call    edit.cards:parse_diff
-call    edit.cards:propose_change
-call    edit.cards:check_proposal
 call    build.testing:ok
 call    build.testing:build_and_test
 call    build.testing:check_project
@@ -40,6 +38,10 @@ call    agents.sketch:parse_sketch_map
 call    build.screenshot:clamp_shot
 call    build.screenshot:take_screenshot
 call    build.screenshot:image_type
+call    shop.taking:fill_card
+call    shop.taking:check_proposal
+call    shop.taking:propose_change
+call    shop.catalogue:open_shop
 use     base.os
 use     base.templates
 use     base.text

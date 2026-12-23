@@ -28,6 +28,7 @@
 #include "kk/project/model.hpp"
 #include "kk/project/pins.hpp"
 #include "kk/project/schema.hpp"
+#include "kk/shop/taking.hpp"
 #include "tool_answers.hpp"
 
 namespace kk::agents {
@@ -264,7 +265,7 @@ std::optional<ToolOutcome> LeafToolHost::take_proposal(const nlohmann::json& in)
   // changes no card or breaks the schema) is refused here so the model fixes it in the same run.
   auto prop = edit::normalize_block_proposal(base::json_text(in, "proposal"), sb_.block());
   if (prop.empty()) return std::nullopt;
-  if (auto ok = edit::check_proposal(sb_.project(), prop); !ok) {
+  if (auto ok = shop::check_proposal(sb_.project(), prop); !ok) {
     return err("proposal cannot become a @change (" + ok.error().message +
                "). Card diff syntax: '~ @block <id>' selects the block, '+ <card line>' adds a line, "
                "'- <card line>' removes one; to change a line send '- old line' then '+ new line' "

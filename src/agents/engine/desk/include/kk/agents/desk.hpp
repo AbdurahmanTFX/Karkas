@@ -89,6 +89,8 @@ struct Desk {
   void note(const std::string& tid, const std::string& text);
   void set_status(const std::string& tid, project::TicketStatus s);
   std::string last_tests(const std::string& block);
+  // The blocks that come from the shop get their code (docs/adr/0096); what was laid, "" = nothing.
+  std::string lay_nodes();
 
  private:
   Desk(fs::path r, project::Config c, EngineOptions o);

@@ -29,13 +29,13 @@
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/repair.hpp"
-#include "kk/edit/changes.hpp"
 #include "kk/project/ksl.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/team.hpp"
 #include "kk/project/tickets.hpp"
 #include "kk/project/validate.hpp"
+#include "kk/shop/taking.hpp"
 
 namespace kk::agents {
 
@@ -513,7 +513,7 @@ TicketRun::Step TicketRun::dispatched(json& in, const std::string& role, int lev
 
 TicketRun::Step TicketRun::change_proposed(const Visit& at, const json& in, bool weaker_orchestrator) {
   // The same checks as a worker's proposal (the tool already refused a bad diff).
-  auto c = edit::propose_change(desk_.root, "orchestrator " + id_, shorten(sget(in, "reason"), 200), sget(in, "diff"));
+  auto c = shop::propose_change(desk_.root, "orchestrator " + id_, shorten(sget(in, "reason"), 200), sget(in, "diff"));
   if (!c) {
     desk_.note(id_, "orchestrator proposal refused: " + c.error().message);
     return finish(project::TicketStatus::Escalated,

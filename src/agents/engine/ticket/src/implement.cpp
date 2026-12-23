@@ -122,6 +122,8 @@ Result<std::string> implement(Desk& desk, const std::string& target) {
     auto snap = desk.idx->snapshot();
     for (const auto& id : leaves) {
       const auto* row = snap.block(id);
+      // A node of the shop came with its code and its tests: it has a worker only when they fail here (docs/adr/0096).
+      if (row != nullptr && row->status == "implemented" && s->find(id)->from_shop()) continue;
       if (row == nullptr || row->status != "passing") todo.push_back(id);
     }
   }
@@ -179,7 +181,7 @@ Result<std::string> implement_flat(Desk& desk, const std::string& target) {
   if (!s) return std::unexpected(s.error());
   const std::string scope = target == "all" ? "" : target;
   if (!scope.empty() && s->find(scope) == nullptr) return kk::fail("implement", "unknown block " + scope);
-  std::string out;
+  std::string out = desk.lay_nodes();
   if (auto g = edit::write_skel(*s, scope.empty() ? "all" : scope); g && !g->written.empty()) out += "generated: " + base::join(g->written, ", ") + "\n";
   desk.reindex();
   std::map<std::string, bool> written;  // block -> it has a file that is no skeleton

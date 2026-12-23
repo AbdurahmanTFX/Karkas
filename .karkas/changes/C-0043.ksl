@@ -1,0 +1,80 @@
+@change C-0043
+from    mcp
+reason  the shop is asked by people, agents and the architect; what a card names of it is filled in and laid
+status  approved
+--- diff
+~ @block shop.catalogue
++ fn node_named(catalogue, id) -> Result<const Node*>
+~ @block shop.taking
++ fn offers(schema, catalogue) -> vector<const Node*>
++ fn fill_cards(root, catalogue) -> Result<vector<string>>
++ fn check_proposal(root, diff) -> VoidResult
++ fn propose_change(root, from, reason, diff) -> Result<project::Change>
++ call shop.catalogue:node_named
++ call shop.catalogue:open_shop
++ call edit.cards:check_proposal
++ call edit.cards:propose_change
+- call shop.catalogue:find_words
++ @block shop.telling
++ purpose say what the shop has, in few words: to people, agents, the architect
++ kind leaf
++ thread any
++ fn answer(root, catalogue, ask, from) -> Result<string>
++ fn list_text(catalogue, russian) -> string
++ fn node_text(catalogue, node, russian) -> string
++ fn to_text(choice) -> string
++ fn offer_text(nodes, open) -> string
++ call shop.catalogue:with_taken
++ call shop.catalogue:node_named
++ call shop.catalogue:find_words
++ call shop.lattice:pick
++ call shop.lattice:need_of
++ call shop.taking:plan_take
++ call edit.cards:propose_change
++ use base.text
++ use project.model
++ use project.schema
++ inv what the architect may take has room in a prompt, one line a node
++ inv nothing is taken at once: it is a change that waits for its approval
+~ @block agents.engine.desk
++ fn lay_nodes() -> string
++ call shop.taking:lay_code
++ call shop.taking:offers
++ call shop.telling:offer_text
++ call shop.catalogue:open_shop
+~ @block agents.engine.design
++ call agents.engine.desk:lay_nodes
++ call shop.taking:fill_change
++ call shop.catalogue:open_shop
+~ @block agents.engine.ticket
++ call agents.engine.desk:lay_nodes
++ call shop.taking:propose_change
++ call shop.taking:fill_cards
++ call shop.catalogue:open_shop
+- call edit.cards:propose_change
+~ @block agents.engine.leaf
++ call shop.taking:check_proposal
+- call edit.cards:check_proposal
+~ @block agents.tools
++ call shop.taking:fill_card
++ call shop.taking:check_proposal
++ call shop.taking:propose_change
++ call shop.catalogue:open_shop
+- call edit.cards:propose_change
+- call edit.cards:check_proposal
+~ @block apps.mcp
++ call shop.telling:answer
++ call shop.catalogue:open_shop
+~ @block apps.cli
++ call shop.telling:answer
++ call shop.telling:to_text
++ call shop.taking:propose_change
++ call shop.catalogue:open_shop
++ call shop.catalogue:add_folder
++ call shop.catalogue:node_named
++ call shop.lattice:common
++ call shop.lattice:families
++ call shop.proving:verify
++ call shop.proving:keep
++ call shop.packing:pack
+- call edit.cards:propose_change

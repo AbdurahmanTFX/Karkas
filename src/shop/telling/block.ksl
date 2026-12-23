@@ -1,0 +1,19 @@
+@block shop.telling
+purpose say what the shop has, in few words: to people, agents, the architect
+kind    leaf
+thread  any
+fn      answer(root, catalogue, ask, from) -> Result<string>
+fn      list_text(catalogue, russian) -> string
+fn      node_text(catalogue, node, russian) -> string
+fn      to_text(choice) -> string
+fn      offer_text(nodes, open) -> string
+call    shop.catalogue:with_taken
+call    shop.catalogue:node_named
+call    shop.catalogue:find_words
+call    shop.lattice:pick
+call    shop.lattice:need_of
+call    shop.taking:take
+use     base.text
+use     project.model
+inv     what the architect may take has room in a prompt, one line a node
+inv     nothing is taken at once: it is a change that waits for its approval
