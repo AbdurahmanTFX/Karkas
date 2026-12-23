@@ -82,8 +82,13 @@ the chat or press the button, then it goes on with what the change was for. With
 of the chat nothing waits. A link in an answer opens the file in a tab, a web address in the browser.
 
 While an answer is being written or agents work, you can write on: the message waits its turn, the cross under it
-takes it back. The square stops what runs. "Clear the conversation" begins a new one: the AI knows what stands in the
-chat, of a long one its last part.
+takes it back. A sketch you approve meanwhile waits in the same way: until its turn comes it is a draft, and what you
+still draw goes along. If you close the window before that, the next window shows the message as "Not sent": the arrow
+under it sends it, the cross puts it back into the box. The square stops what runs. "Clear the conversation" begins a
+new one: the AI knows what stands in the chat, of a long one its last part.
+
+You can select and copy text of an answer, tables too: between the cells of a row stands a tab, so a table goes into a
+spreadsheet as it is.
 
 Every message is one request to the AI, a greeting too. Which model answers: Project → Who works where, the first row of
 "By role" (`[roles] assistant`). By default it is the model chosen for the whole project, otherwise the medium one. An MCP
@@ -169,10 +174,11 @@ When the shell ends, Enter starts it again.
 
 The menu Project opens the window of the project: About the project (its name, idea, folder, languages, the rules
 of project.ksl and how its agents work), Build, run and tests, and its AI. Build, run and tests holds the commands of
-karkas.toml (`[project] build_command`, `run_command`, `[test] command`; for C++ also the build folder and CMake
-arguments): a field is saved when it loses the focus or on Enter, an empty one is removed, and its quiet line says what
-Karkas does without it. A project in Python, JavaScript, Rust or Go has "Fill in the usual commands". The menu also
-opens project.ksl and karkas.toml in a tab. Settings keep what belongs to the program: appearance, schema, keys.
+karkas.toml (`[project] build_command`, `run_command`, `[test] command`; where CMake builds also the build folder and
+CMake arguments): a field is saved when it loses the focus or on Enter, an empty one is removed, and its quiet line says
+what Karkas does without it. A project in Python, JavaScript, Rust or Go has "Fill in the usual commands". Imported C and
+C++ code without a CMakeLists.txt, with a Makefile for instance, needs its commands named here. The menu also opens
+project.ksl and karkas.toml in a tab. Settings keep what belongs to the program: appearance, schema, keys.
 
 ## Connecting an AI
 

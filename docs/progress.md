@@ -1485,8 +1485,8 @@
 - Not done without the user: a trial with models (gates G1 and G2 of the plan). The next stage was begun on the checks above and the user's word, not on these gates.
 - Approved changes C-0014 to C-0038 and C-0045; the blocks of the old bench and the trial are in the group `agents.bench`.
 - Checked at that point: 1247 of 1247 tests on Linux, `karkas check` 120 blocks, 0 errors, 26 warnings. No Windows build was made.
-- Open: T-0009 (`karkas edit --dry-run batch` writes the edits), T-0010 (every program started is slow where the limit of open files is high), T-0012 (export macros in the api of an imported C or C++ library),
-  T-0013 (`agents.engine.designer` calls a function of `project.records` without a link on its card, and no check says so).
+- Open at that point, repaired on 2026-12-24 (ADR 0099): T-0009 (`karkas edit --dry-run batch` writes the edits), T-0010 (every program started is slow where the limit of open files is high), T-0012 (export macros in
+  the api of an imported C or C++ library), T-0013 (`agents.engine.designer` calls a function of `project.records` without a link on its card, and no check says so).
 
 ## ADR 0096 — the shop of ready blocks (2026-12-23)
 
@@ -1529,5 +1529,23 @@
   starts (a greeting; a task through a worker and the orchestrator back to the answer). Not checked: a real AI, a real client, Windows.
 - A message costs the program itself half a second in a project of 129 blocks, the rest is the time of the AI.
 - 1687 of 1687 tests on Linux, `karkas check` 129 blocks, 0 errors, 24 warnings (the same as before).
-- Open: T-0015 (`karkas change reject` also rejects a change that is written already). Not there: answers word by word, talking while a ticket started from the chat runs.
+- Not there: answers word by word, talking while a ticket started from the chat runs. T-0015 (`karkas change reject` also rejects a change that is written already) is repaired since (ADR 0099).
 - Approved changes C-0047 to C-0052.
+
+## ADR 0099 — repairs after the formulas, the shop and the chat (2026-12-24)
+
+- Twenty errors that were written down on the way are repaired: T-0009, T-0010, T-0012, T-0013, T-0015 and fifteen places of the reports. One more was found meanwhile: the window read all code again whenever some program
+  wrote into a hidden folder of the project.
+- Readers and checks: functions and classes behind macros like `LIB_API` are what they are (6000 headers of a Linux system: places the parser cannot read 86,928 before, 16,869 now), a function may be named `operator_count`,
+  D09 sees calls into shared blocks no card names, a folder that may not be read hides nothing behind it.
+- Speed: a program starts in 5 ms where it took 352 (limit of 500,000 open files), `karkas check` after one edit of this repository 12 s and not 38, `karkas spec review HEAD~1` 35 s and not 83 (debug builds).
+- Tools: `edit --dry-run batch` writes nothing and shows every edit, an approved change cannot be rejected, the plain tests of Python run without pytest, wrong changes are tried in the values of template strings, `trial known` pays
+  for no answer twice.
+- Four small ones that had only been written down are repaired too: tables of document pages keep their words whole; a sketch is marked as given when its turn comes, not when it is put into the queue (`karkas task --sketch`);
+  two windows that write what waits in the same moment lose nothing; the project window no longer says that Karkas writes the CMake of imported code with a Makefile.
+- The chat: every block goes to the AI once, an old "yes" counts for nothing new, tables can be selected and keep their words whole, messages that wait outlive the window, a sketch waits its turn while the chat works.
+- The errors that are as old as the branch `nightly` were repaired there too, by commits of the same day.
+- Approved changes C-0053 to C-0058.
+- Checked: 1735 of 1735 tests on Linux, `karkas check` 129 blocks, 0 errors, 24 warnings (the same as before). Not checked: Windows, a real MCP client.
+- Older than all this and still open: T-0001 (blocks of a level overlap at a text size of 150 %), T-0002 (three tests fail under wine), T-0004 (quotes in commands for cmd.exe), T-0005 (paths of pins on Windows), T-0006 (`karkas check`
+  says nothing where a block never got its api/).
