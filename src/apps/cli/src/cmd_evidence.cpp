@@ -93,7 +93,12 @@ void tests_of(CLI::App& spec, App& app) {
     if (!linked.empty()) std::cout << "linked by the names of the tests:\n" << linked;
     if (const auto v = build::vouched_for(map, marks->assembly(), root); !v.empty())
       std::cout << "their code changed and their tests still pass: " << base::join(v, ", ") << " (karkas spec holds --tested confirms them)\n";
-    if (const auto left = or_die(rig->tests()).size() - map.tests.size(); left > 0) std::cout << left << " tests are left: the same command goes on\n";
+    const auto there = or_die(rig->tests());
+    if (const auto lost = build::lost_proofs(there, marks->assembly()); !lost.empty()) {
+      std::cout << "no test has the name these cards give (renamed, removed?):\n";
+      for (const auto& p : lost) std::cout << fmt::format("  {}  <- \"{}\"\n", p.ref, p.test);
+    }
+    if (const auto left = there.size() - map.tests.size(); left > 0) std::cout << left << " tests are left: the same command goes on\n";
   });
 }
 

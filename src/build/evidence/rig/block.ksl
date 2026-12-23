@@ -22,17 +22,22 @@ use     build.tools
 use     project.config
 use     project.model
 use     project.schema
+use     base.templates
 inv     nothing of the project outside .karkas/cache/evidence is written
 inv     each run of a test counts for itself
+inv     a project of pytest, unittest or node --test needs no settings
 part    lines code=5d594443b829a05c lines.cpp lines.hpp
-part    rig code=6c285553b01ac6bc rig.cpp rig.hpp
+part    rig code=da477391f3a85879 rig.cpp rig.hpp
+part    usual code=021534f44a17509b usual.cpp usual.hpp
 give    lines.G1 parses(ran_lines, gcov_report) ev=read_gcov at=307d92187dfdb058
 give    lines.G2 parses(ran_lines, lcov_report) ev=read_lcov at=5912283de1ffba9d
 give    lines.G3 reads(ran_lines) ev=lines_of_run at=110bdb2811979a39
 give    rig.G1 builds(project_copy) ev=Rig::sync at=f7143f04700e04cc
 give    rig.G2 builds(test_program) ev=Rig::build at=e29cd87ce48ea17e
 give    rig.G3 computes(test_list) ev=Rig::tests at=ff5f6b2b12280299
-give    rig.G4 measures(test_run) ev=Rig::run at=1b62916f37193adb
+give    rig.G4 measures(test_run) ev=Rig::run at=415eaba2c68b267d
 give    rig.G5 reports(test_failure, reader) ev=why_failed at=240354e12d7a9b9c
+give    usual.G1 computes(usual_tests) ev=usual_tests,by_python,by_node at=bc06e878884b4875
 need    rig.A1 reads(ran_lines)
 need    rig.A2 stores(project_config) by=project.config
+need    usual.A1 stores(project_config) by=project.config

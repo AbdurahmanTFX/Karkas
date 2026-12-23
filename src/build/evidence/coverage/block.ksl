@@ -15,6 +15,7 @@ fn      proofs_by_name(map, now) -> vector<NamedProof>
 fn      vouched_for(map, now, root) -> vector<string>
 fn      is_current(test, now, root) -> bool
 fn      hidden_links(map, now, root, lines) -> vector<HiddenLink>
+fn      lost_proofs(tests, now) -> vector<NamedProof>
 call    build.evidence.rig:build
 call    build.evidence.rig:tests
 call    build.evidence.rig:run
@@ -31,7 +32,7 @@ inv     a link is called hidden only where neither the code, the formula, the te
 inv     a test is asked again when a function it ran is another one, or a type or constant this function is made with
 inv     a function that is only defined when its file is loaded did not run
 part    coverage code=13b3f45f11fcca85 coverage.cpp coverage.hpp
-part    proofs code=60741c18f761ece9 proofs.cpp
+part    proofs code=9ab3c1543470e6d2 proofs.cpp
 part    test_code code=ed829a2d9b846eb3 test_code.cpp
 give    coverage.G1 measures(test_map) ev=measure_tests at=248c16da253bae2b
 give    coverage.G2 stores(test_map) ev=load_tests,save_tests at=ed018e11fcdce138

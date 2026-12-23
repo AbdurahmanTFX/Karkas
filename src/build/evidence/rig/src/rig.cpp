@@ -9,9 +9,12 @@
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -24,14 +27,17 @@
 #include "kk/base/paths.hpp"
 #include "kk/base/platform.hpp"
 #include "kk/base/process.hpp"
+#include "kk/base/templates.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/runner.hpp"
 #include "kk/build/run.hpp"
 #include "kk/build/testing.hpp"
 #include "kk/edit/gen.hpp"
 #include "kk/project/config.hpp"
+#include "kk/project/lang.hpp"
 #include "kk/project/schema.hpp"
 #include "lines.hpp"
+#include "usual.hpp"
 
 namespace kk::build {
 
@@ -41,9 +47,9 @@ using json = nlohmann::json;
 namespace {
 
 constexpr const char* kHow =
-    "nothing says how one test runs. A project with CMake needs nothing; another one has in karkas.toml [evidence] list_command = \"prints the names of the tests, one a line\" and "
-    "coverage_command = \"runs the test {test} and writes what it ran to {out} as lcov\", and build_command when something has to be built first ({build}: a folder for it). "
-    "pytest: \"pytest --collect-only -q | grep ::\", \"coverage run --data-file {out}.db -m pytest -q {test}; r=$?; coverage lcov --data-file {out}.db -o {out}; exit $r\"";
+    "nothing says how one test runs. A project with CMake needs nothing, nor does one whose [test] command is pytest, python -m unittest or node --test. Another one has in karkas.toml "
+    "[evidence] list_command = \"prints the names of the tests, one a line\" and coverage_command = \"runs the test {test} and writes what it ran to {out} as lcov\", and build_command "
+    "when something has to be built first ({build}: a folder for it)";
 
 // The files of a project without what is made from them.
 std::set<std::string> project_files(const fs::path& root, const std::string& build_dir) {
@@ -75,6 +81,22 @@ std::set<std::string> project_files(const fs::path& root, const std::string& bui
     }
   }
   if (out.empty()) walk(root);  // no git, or the project lies in a folder its repository ignores
+  return out;
+}
+
+// The languages the project says, else those of its files, the most frequent first.
+std::vector<std::string> languages_of(const fs::path& root, const project::Schema* schema, const std::string& build_dir) {
+  std::vector<std::string> out;
+  if (schema != nullptr) {
+    for (const auto* l : project::project_languages(schema->project)) out.push_back(l->id);
+  }
+  if (!out.empty()) return out;
+  std::map<std::string, int> files;
+  for (const auto& f : project_files(root, build_dir)) {
+    if (const auto* l = project::language_of(f)) ++files[l->id];
+  }
+  for (const auto& [id, n] : files) out.push_back(id);
+  std::ranges::stable_sort(out, std::greater{}, [&](const std::string& id) { return files.at(id); });
   return out;
 }
 
@@ -141,6 +163,11 @@ class Rig final : public IRig {
     fs::create_directories(home_, ec);
     lock_ = std::make_unique<base::FileLock>(home_ / "lock");
     fs::remove_all(home_ / "runs", ec);  // of a run that was killed
+    std::vector<fs::path> compiled;
+    for (fs::recursive_directory_iterator it(tree(), fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+      if (it->path().filename() == "__pycache__") compiled.push_back(it->path());
+    }
+    for (const auto& dir : compiled) fs::remove_all(dir, ec);
   }
 
   [[nodiscard]] fs::path tree() const override { return home_ / "tree"; }
@@ -217,19 +244,17 @@ class Rig final : public IRig {
       }
     } cleanup{counts};
     const auto most = limit.count() > 0 ? limit : o_.test_timeout;
-    base::RunOptions o;
+    auto o = here();
     o.timeout = most;
     o.env["GCOV_PREFIX"] = counts.string();  // each run counts for itself
     const auto report = counts / "lcov.info";
     if (by_commands()) {
       o.argv = base::shell_argv(filled(cfg_.evidence.coverage_command, test, report));
-      o.cwd = tree();
     } else if (!t->argv.empty()) {
       o.argv = t->argv;
       o.cwd = t->dir;
     } else {
       o.argv = {"ctest", "--test-dir", build_dir().string(), "-R", "^" + literal(test) + "$", "--output-on-failure", "--timeout", std::to_string(most.count())};
-      o.cwd = tree();
       o.timeout += std::chrono::seconds(10);
     }
     const auto r = base::run(o);
@@ -254,6 +279,12 @@ class Rig final : public IRig {
   static constexpr std::size_t kTail = 6000;
 
   [[nodiscard]] fs::path build_dir() const { return home_ / "build"; }
+  [[nodiscard]] base::RunOptions here() const {
+    base::RunOptions o;
+    o.cwd = tree();
+    o.env["PYTHONDONTWRITEBYTECODE"] = "1";  // Python knows a compiled file by the second and the size of its source: a small change is neither
+    return o;
+  }
   // The project says itself how its tests are listed and run.
   [[nodiscard]] bool by_commands() const { return !cfg_.evidence.list_command.empty() && !cfg_.evidence.coverage_command.empty(); }
 
@@ -265,9 +296,8 @@ class Rig final : public IRig {
   }
 
   Result<BuildResult> by_command(const std::string& command) const {
-    base::RunOptions o;
+    auto o = here();
     o.argv = base::shell_argv(command);
-    o.cwd = tree();
     o.timeout = o_.build_timeout;
     if (!by_commands()) {
       for (const char* flags : {"CFLAGS", "CXXFLAGS", "LDFLAGS"}) o.env[flags] = "--coverage";
@@ -302,22 +332,20 @@ class Rig final : public IRig {
     const std::lock_guard hold(mu_);
     if (!listed_.empty()) return {};
     if (by_commands()) {
-      base::RunOptions o;
+      auto o = here();
       o.argv = base::shell_argv(filled(cfg_.evidence.list_command, "", {}));
-      o.cwd = tree();
       const auto r = base::run(o);
       if (!r) return std::unexpected(r.error());
       if (!r->ok()) return fail("evidence", "[evidence] list_command failed: " + base::truncate_utf8(base::trim(r->output), 300));
       for (const auto& name : base::split(r->output, '\n')) {
         if (std::ranges::find(listed_, name, &One::name) != listed_.end()) continue;
         listed_.push_back({name, {}, {}, {}});
-        note_file(listed_.back().files, name, tree());
+        note_file(listed_.back().files, name.substr(0, std::min(name.find("::"), name.find(" > "))), tree());  // a test of pytest, of node --test
       }
       return {};
     }
-    base::RunOptions o;
+    auto o = here();
     o.argv = {"ctest", "--test-dir", build_dir().string(), "--show-only=json-v1"};
-    o.cwd = tree();
     o.max_output = std::size_t{256} << 20;
     const auto r = base::run(o);
     if (!r) return std::unexpected(r.error());
@@ -355,7 +383,7 @@ class Rig final : public IRig {
       for (const auto& a : argv) note_file(listed_.back().files, a, dir);
       return;
     }
-    base::RunOptions o;
+    auto o = here();
     o.argv = argv;  // it says which of its cases are meant
     o.argv.emplace_back("--list-test-cases");
     o.cwd = dir;
@@ -384,13 +412,25 @@ class Rig final : public IRig {
 
 Result<std::unique_ptr<IRig>> make_rig(const fs::path& root, const project::Config& cfg, const RigOptions& o) {
   const auto& e = cfg.evidence;
+  auto with = cfg;
   bool generated = false;
+  std::optional<UsualTests> usual;
+  const auto script = [&] { return root / ".karkas" / "cache" / "evidence" / o.name / usual->script; };
   if (e.build_command.empty() && (e.list_command.empty() || e.coverage_command.empty()) && !analysis::has_own_cmake(root)) {
     const auto schema = project::load_schema(root);
     generated = schema && analysis::generates_cmake(*schema) && std::ranges::any_of(schema->blocks, [](const project::Block& b) { return b.has_code(); });
-    if (!generated) return fail("evidence", kHow);
+    if (!generated) {
+      usual = usual_tests(root, cfg.test_command, languages_of(root, schema ? &*schema : nullptr, cfg.build_dir));
+      if (!usual) return fail("evidence", kHow);
+      const auto runs = usual->program + " " + shell_quote(script().generic_string());
+      with.evidence.list_command = runs + " list" + (usual->args.empty() ? "" : " " + usual->args);
+      with.evidence.coverage_command = runs + " run {test} {out}";
+    }
   }
-  auto rig = std::make_unique<Rig>(root, cfg, o, generated);
+  auto rig = std::make_unique<Rig>(root, with, o, generated);
+  if (usual) {
+    if (auto w = base::write_file(script(), std::string(base::templates::get("evidence/" + usual->script).value_or(""))); !w) return std::unexpected(w.error());
+  }
   if (auto s = rig->sync(); !s) return std::unexpected(s.error());
   return rig;
 }

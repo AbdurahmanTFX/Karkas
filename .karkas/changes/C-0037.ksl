@@ -1,0 +1,8 @@
+@change C-0037
+from    mcp
+reason  The tests of Python and JavaScript projects are listed and run one at a time without commands in [evidence]; two scripts of the program do it (ADR 0096)
+status  approved
+--- diff
+~ @block build.evidence.rig
++ use base.templates
++ inv a project of pytest, unittest or node --test needs no settings

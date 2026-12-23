@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/rig.hpp"
 #include "kk/project/config.hpp"
@@ -53,6 +54,13 @@ build::TestRan ran(build::IRig& rig, const std::string& test, bool lines = false
   const auto r = rig.run(test, lines);
   REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
   return *r;
+}
+
+// A machine without this program says nothing of these cases.
+bool missing(const char* program) {
+  if (base::find_in_path(program) != program) return false;
+  MESSAGE("there is no ", program, " here");
+  return true;
 }
 
 // The lines that ran; `brace`: the end of a function, which some compilers count and others do not.
@@ -139,8 +147,8 @@ TEST_CASE("rig: what git ignores is not copied") {
 TEST_CASE("rig: a project of another kind says how its tests are listed and run") {
   test::TempDir dir("rig");
   test::write(dir / "tests.txt", "adds\nfails\n\n");
-  test::write(dir / "app.py", "one\ntwo\nthree\n");
-  test::write(dir / "run.sh", "printf 'SF:app.py\\nDA:1,1\\nDA:2,0\\nDA:3,4\\nend_of_record\\n' > \"$2\"\ntest \"$1\" = adds\n");
+  test::write(dir / "app.rb", "one\ntwo\nthree\n");
+  test::write(dir / "run.sh", "printf 'SF:app.rb\\nDA:1,1\\nDA:2,0\\nDA:3,4\\nend_of_record\\n' > \"$2\"\ntest \"$1\" = adds\n");
   project::Config cfg;
   CHECK_FALSE(build::make_rig(dir.path(), cfg));  // nothing says how
   const auto e = build::make_rig(dir.path(), cfg);
@@ -152,8 +160,108 @@ TEST_CASE("rig: a project of another kind says how its tests are listed and run"
   CHECK(*rig->tests() == std::vector<std::string>{"adds", "fails"});
   const auto adds = ran(*rig, "adds", true);
   CHECK(adds.passed);
-  CHECK(lines_of(adds, "app.py") == "1 3");
+  CHECK(lines_of(adds, "app.rb") == "1 3");
   CHECK_FALSE(ran(*rig, "fails", true).passed);
+}
+
+TEST_CASE("rig: a file of Python that changed is read again, however fast it changed") {
+  if (missing("python3")) return;
+  test::TempDir dir("rig");
+  test::write(dir / "shop/tax.py", "RATE = 1\n");
+  test::write(dir / "test_tax.py", "from shop import tax\nassert tax.RATE == 1\n");
+  project::Config cfg;
+  cfg.evidence.list_command = "python3 -c \"from shop import tax; print('one')\"";
+  cfg.evidence.coverage_command = "python3 test_tax.py";
+  auto rig = open(dir.path(), cfg);
+  CHECK(ran(*rig, "one").passed);
+  // Python knows a compiled file by the time and the size of its source.
+  const auto file = rig->tree() / "shop/tax.py";
+  const auto time = fs::last_write_time(file);
+  for (const char* rate : {"2", "1", "3"}) {
+    CAPTURE(rate);
+    test::write(file, std::string("RATE = ") + rate + "\n");
+    fs::last_write_time(file, time);
+    built(*rig);
+    CHECK(ran(*rig, "one").passed == (rate[0] == '1'));
+  }
+}
+
+TEST_CASE("rig: the tests of a Python project need no settings") {
+  if (missing("python3")) return;
+  test::TempDir dir("rig");
+  test::write(dir / "project.ksl", "@project shop\nlang python\n");
+  test::write(dir / "shop/tax.py", "RATE = 20\n\n\ndef total(n):\n    return n * RATE\n\n\ndef idle():\n    return 7\n");
+  test::write(dir / "tests/test_tax.py",
+              "import unittest\nfrom shop import tax\n\n\nclass TaxTest(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(tax.total(2), 40)\n\n    def test_wrong(self):\n"
+              "        self.assertEqual(tax.total(2), 41)\n");
+  auto rig = open(dir.path());
+  built(*rig);
+  const auto tests = rig->tests();
+  REQUIRE_MESSAGE(tests, (tests ? "" : tests.error().str()));
+  CHECK(*tests == std::vector<std::string>{"tests/test_tax.py::TaxTest::test_total", "tests/test_tax.py::TaxTest::test_wrong"});
+  CHECK(rig->files_of((*tests)[0]) == std::vector<std::string>{"tests/test_tax.py"});
+  const auto total = ran(*rig, (*tests)[0], true);
+  CHECK_MESSAGE(total.passed, total.output);
+  CHECK(lines_of(total, "shop/tax.py") == "1 4 5");  // the line of idle() ran, idle() did not
+  const auto wrong = ran(*rig, (*tests)[1], true);
+  CHECK_FALSE(wrong.passed);
+  CHECK(contains(build::why_failed(wrong, rig->tree()), "41"));
+  CHECK_FALSE(fs::exists(dir / "shop/__pycache__"));
+}
+
+TEST_CASE("rig: the tests of a JavaScript project need no settings") {
+  if (missing("node")) return;
+  test::TempDir dir("rig");
+  test::write(dir / "package.json", "{\"name\": \"shop\", \"type\": \"module\", \"scripts\": {\"test\": \"node --test test/*.test.js\"}}\n");
+  test::write(dir / "src/tax.js", "export const RATE = 20;\nexport function total(n) {\n  return n * RATE;\n}\nexport function idle() {\n  return 7;\n}\n");
+  test::write(dir / "test/tax.test.js", "import { describe, it } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { total } from '../src/tax.js';\n\ndescribe('tax', () => {\n"
+                                        "  it('is added', () => assert.equal(total(2), 40));\n  it('is wrong', () => assert.equal(total(2), 41));\n});\n");
+  project::Config cfg;
+  cfg.test_command = "npm test";
+  auto rig = open(dir.path(), cfg);
+  built(*rig);
+  const auto tests = rig->tests();
+  REQUIRE_MESSAGE(tests, (tests ? "" : tests.error().str()));
+  CHECK(*tests == std::vector<std::string>{"test/tax.test.js > tax > is added", "test/tax.test.js > tax > is wrong"});
+  CHECK(rig->files_of((*tests)[0]) == std::vector<std::string>{"test/tax.test.js"});
+  const auto added = ran(*rig, (*tests)[0], true);
+  CHECK_MESSAGE(added.passed, added.output);
+  CHECK(contains(" " + lines_of(added, "src/tax.js") + " ", " 3 "));
+  CHECK_FALSE(contains(" " + lines_of(added, "src/tax.js") + " ", " 5 "));
+  CHECK_FALSE(ran(*rig, (*tests)[1]).passed);
+}
+
+TEST_CASE("rig: the command that tests a project says what runs its tests one at a time") {
+  // Instead of the program: the words it is given.
+  test::TempDir dir("rig");
+  test::write(dir / "tools/run", "shift\nshift\necho \"$*\"\n");
+  auto asked = [&](const std::string& command) {
+    project::Config cfg;
+    cfg.test_command = command;
+    auto rig = open(dir.path(), cfg);
+    const auto t = rig->tests();
+    REQUIRE_MESSAGE(t, (t ? "" : t.error().str()));
+    return base::join(*t, "\n");
+  };
+  CHECK(asked("sh tools/run pytest -k 'not slow' tests/unit") == "list -k not slow tests/unit");
+  CHECK(asked("sh tools/run python3 -m pytest -q") == "list -q");
+  CHECK(asked("LEVEL=2 sh tools/run python -m unittest discover -s tests") == "list");  // every test there is
+  for (const char* other : {"cargo test", "tox", "pytest && ./lint", "node build.js", "npx jest"}) {
+    CAPTURE(other);
+    project::Config cfg;
+    cfg.test_command = other;
+    const auto r = build::make_rig(dir.path(), cfg);
+    REQUIRE_FALSE(r);
+    CHECK(contains(r.error().message, "list_command"));
+  }
+#ifndef _WIN32  // a script without an extension
+  test::write(dir / ".venv/bin/python", "#!/bin/sh\nshift\necho \"own $*\"\n");
+  fs::permissions(dir / ".venv/bin/python", fs::perms::owner_all);
+  test::write(dir / ".gitignore", ".venv\n");  // the copy has none
+  CHECK(asked("pytest tests") == "own list tests");
+  CHECK(asked(".venv/bin/pytest tests") == "own list tests");
+  CHECK(asked(".venv/bin/python -m pytest tests") == "own list tests");
+#endif
 }
 
 TEST_CASE("rig: imported C code with a Makefile has to say how its tests run") {

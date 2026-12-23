@@ -117,6 +117,7 @@ call    agents.bench.trial.runs:to_text
 call    agents.bench.trial.sides:ask_alone
 call    agents.bench.trial.tasks:choose_tasks
 call    agents.bench.trial.tasks:to_markdown
+call    build.evidence.coverage:lost_proofs
 use     base.os
 use     base.templates
 use     base.text

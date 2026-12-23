@@ -291,6 +291,28 @@ TEST_CASE("coverage: a test that says in its name which guarantee it checks is i
   CHECK(contains(to_text(m, a, 3), "3 guarantees: 0 with a test, 0 trusted by it"));
   CHECK(said == "lib.ring:put.G1 <- lib.ring/contract: put.G1 what is put stays\nlib.ring:put.G2 <- put.G2, put.G1: twice\nlib.ring:put.G1 <- put.G2, put.G1: twice\n"
                 "lib.ring:take.G1 <- lib.ring:take.G1 takes\n");
+
+  // Where the name of a test is a name of the language.
+  const auto n = measured(t, {{"tests/test_ring.py::PutTest::test_put_G1_what_is_put_stays", ran(kPush)},
+                              {"tests/test_ring.py::test_put_g2", ran(kPush)},
+                              {"test_take_G1_takes", ran(kPop)},
+                              {"tests/test_put_G1.py::test_other", ran(kPush)},  // a file proves nothing
+                              {"test_put_G1x", ran(kPush)},
+                              {"test_output_G1", ran(kPush)}});
+  said.clear();
+  for (const auto& x : proofs_by_name(n, a)) said += x.ref + " <- " + x.test + "\n";
+  CHECK(said == "lib.ring:put.G1 <- tests/test_ring.py::PutTest::test_put_G1_what_is_put_stays\nlib.ring:put.G2 <- tests/test_ring.py::test_put_g2\nlib.ring:take.G1 <- test_take_G1_takes\n");
+}
+
+TEST_CASE("coverage: a proof whose test is gone is told") {
+  Three t;
+  t.project.edit("lib/ring/block.ksl", "part    take take.cpp\n", "part    take take.cpp\ngive    put.G1 stores(items) ev=push\nproof   put.G1 \"push\"\nproof   put.G1 \"push it\"\n");
+  const auto schema = t.project.schema();
+  const auto graph = t.project.units();
+  const auto lost = lost_proofs({"push", "pop"}, guarantees::assemble(schema, graph));
+  REQUIRE(lost.size() == 1);
+  CHECK(lost[0].ref == "lib.ring:put.G1");
+  CHECK(lost[0].test == "push it");
 }
 
 TEST_CASE("coverage: a guarantee whose evidence is a type or a constant is checked by the tests of the functions that name it") {

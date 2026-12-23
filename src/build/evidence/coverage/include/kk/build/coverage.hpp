@@ -70,12 +70,14 @@ struct TestCode {
 };
 std::vector<TestCode> code_of(const TestFacts& test, const std::filesystem::path& root);
 
-// "put.G1 what is put comes out": a test whose name begins with a guarantee, or has it as a word, is its proof when it passes
-// and runs the functions that are its evidence.
+// "put.G1 what is put comes out", test_put_G1_what_is_put: a test whose name begins with a guarantee, or has it as a word, is
+// its proof when it passes and runs the functions that are its evidence.
 struct NamedProof {
   std::string ref, test;  // "lib.ring:put.G1"
 };
 std::vector<NamedProof> proofs_by_name(const TestMap& map, const guarantees::Assembly& now);
+// The proofs of the cards whose test is not among `tests`, all the tests there are: it was renamed or removed.
+std::vector<NamedProof> lost_proofs(const std::vector<std::string>& tests, const guarantees::Assembly& now);
 // Guarantees that are behind their code and whose tests noticed enough small wrong changes of it, when each of these tests passes
 // on the code as it is now and runs their evidence. That nothing new came with the change they do not say.
 std::vector<std::string> vouched_for(const TestMap& map, const guarantees::Assembly& now, const std::filesystem::path& root);

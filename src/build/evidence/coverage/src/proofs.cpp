@@ -44,12 +44,25 @@ bool runs(const TestFacts& t, const guarantees::Assembly& a, std::size_t part, c
 std::vector<std::string> refs_in(std::string_view name) {
   std::vector<std::string> out;
   std::string word;
+  // "test_put_G1_what_is_put": the last name of "<file>::<class>::<name>".
+  auto identifier = [&](std::string_view w) {
+    w = w.substr(w.rfind(':') + 1);
+    if (w.starts_with("test_")) w.remove_prefix(5);
+    for (auto at = w.find('_'); at != std::string_view::npos; at = w.find('_', at + 1)) {
+      auto end = at + 2;
+      while (end < w.size() && std::isdigit(static_cast<unsigned char>(w[end])) != 0) ++end;
+      if (at == 0 || end == at + 2 || (w[at + 1] != 'G' && w[at + 1] != 'g') || (end < w.size() && w[end] != '_')) continue;
+      out.push_back(fmt::format("{}.G{}", w.substr(0, at), w.substr(at + 2, end - at - 2)));
+      return;
+    }
+  };
   auto take = [&] {
     while (word.ends_with('.') || word.ends_with(':')) word.pop_back();
     const auto dot = word.rfind(".G");
     const bool number = dot != std::string::npos && dot > 0 && dot + 2 < word.size() &&
                         std::all_of(word.begin() + static_cast<std::ptrdiff_t>(dot) + 2, word.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; });
     if (number) out.push_back(word);
+    else identifier(word);
     word.clear();
   };
   for (const char c : name) {
@@ -121,6 +134,17 @@ std::vector<NamedProof> proofs_by_name(const TestMap& map, const guarantees::Ass
           if ((word == ref || word == fmt::format("{}.G{}", part.name, g->id)) && runs(t, now, p, *g)) out.push_back({ref, t.name});
         }
       }
+    }
+  }
+  return out;
+}
+
+std::vector<NamedProof> lost_proofs(const std::vector<std::string>& tests, const guarantees::Assembly& now) {
+  const std::set<std::string, std::less<>> known(tests.begin(), tests.end());
+  std::vector<NamedProof> out;
+  for (const auto& p : now.parts) {
+    for (const auto& x : p.card->proofs) {
+      if (x.part == p.name && !known.contains(x.test)) out.push_back({fmt::format("{}.G{}", p.id(), x.id), x.test});
     }
   }
   return out;

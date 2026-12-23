@@ -1,5 +1,5 @@
 #pragma once
-// Text templates embedded into Karkas at build time (templates/prompts, templates/target).
+// Texts embedded into Karkas at build time: the folder templates/ of its sources.
 // Paths are relative to templates/, e.g. "prompts/worker.txt", "target/karkas_probe.hpp"; doctest.h of the
 // build is "vendor/doctest/doctest.h" (docs/adr/0047).
 #include <optional>
