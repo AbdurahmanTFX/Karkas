@@ -34,37 +34,54 @@ namespace {
 
 std::string find_program(const std::string& name) { return find_in_path(name); }
 
-// While it lives, a program that is started leaves no core when it crashes: a child takes over the limit of its parent. One byte and not
-// none: only then Linux does not even call the program that collects cores.
-class NoCore {
+// The limits a program is started with: a child takes over those of its parent, so they are set here for the moment of the start.
+class StartLimits {
  public:
-  explicit NoCore(bool wanted) {
-    if (!wanted) return;
 #ifndef _WIN32
-    hold_ = std::unique_lock(one_at_a_time());  // two of them would put back what the other one has set
-    if (::getrlimit(RLIMIT_CORE, &usual_) != 0 || usual_.rlim_max < 1) return;
-    auto low = usual_;
-    low.rlim_cur = 1;
-    set_ = ::setrlimit(RLIMIT_CORE, &low) == 0;
+  explicit StartLimits(bool no_core) : hold_(one_at_a_time()) {  // two of them would put back what the other one has set
+    // One byte and not none: only then Linux does not even call the program that collects cores.
+    if (no_core) core_.put(1);
+#ifdef __linux__
+    // reproc closes in the child every number up to this limit, one by one: 0.1 to 0.3 s for each program where it is 524288, and above a
+    // million it starts none at all (T-0010).
+    files_.put(4096, true);
 #endif
   }
-  ~NoCore() {
-#ifndef _WIN32
-    if (set_) ::setrlimit(RLIMIT_CORE, &usual_);
+  // It runs: how many files it may open is its own matter again.
+  void started([[maybe_unused]] int pid) const {
+#ifdef __linux__
+    if (files_.set && pid > 0) ::prlimit(pid, RLIMIT_NOFILE, &files_.usual, nullptr);
 #endif
   }
-  NoCore(const NoCore&) = delete;
-  NoCore& operator=(const NoCore&) = delete;
 
-#ifndef _WIN32
  private:
+  struct Limit {
+    explicit Limit(decltype(RLIMIT_CORE) which) : what(which) {}
+    ~Limit() {
+      if (set) ::setrlimit(what, &usual);
+    }
+    Limit(const Limit&) = delete;
+    Limit& operator=(const Limit&) = delete;
+    void put(rlim_t to, bool only_down = false) {
+      if (::getrlimit(what, &usual) != 0 || usual.rlim_max < to || (only_down && usual.rlim_cur <= to)) return;
+      auto now = usual;
+      now.rlim_cur = to;
+      set = ::setrlimit(what, &now) == 0;
+    }
+    decltype(RLIMIT_CORE) what;
+    rlimit usual{};
+    bool set = false;
+  };
   static std::mutex& one_at_a_time() {
     static std::mutex m;
     return m;
   }
   std::unique_lock<std::mutex> hold_;
-  rlimit usual_{};
-  bool set_ = false;
+  Limit core_{RLIMIT_CORE};
+  Limit files_{RLIMIT_NOFILE};
+#else
+  explicit StartLimits(bool) {}
+  void started(int) const {}
 #endif
 };
 
@@ -179,8 +196,9 @@ Result<RunResult> run(const RunOptions& opts) {
   o.stop = {{reproc::stop::terminate, reproc::milliseconds(2000)}, {reproc::stop::kill, reproc::milliseconds(2000)}, {}};
   std::error_code ec;
   {
-    const NoCore while_it_starts(opts.no_core);
+    const StartLimits limits(opts.no_core);
     ec = proc.start(argv, o);
+    if (!ec) limits.started(proc.pid().first);
   }
   if (ec) return kk::fail("run", fmt::format("cannot start {}: {}", opts.argv[0], ec.message()));
   RunResult r;

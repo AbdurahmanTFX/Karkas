@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <string>
@@ -210,6 +211,37 @@ TEST_CASE("runner: a program that may well crash leaves no core, the next one ha
   CHECK(limit(false) == usual);
   CHECK(limit(true) == "1");  // one byte: Linux does not call the program that would collect the core
   CHECK(limit(false) == usual);
+  // With none that program is called all the same.
+  auto none = own;
+  none.rlim_cur = 0;
+  REQUIRE(::setrlimit(RLIMIT_CORE, &none) == 0);
+  const auto still = limit(true);
+  const auto back = limit(false);
+  REQUIRE(::setrlimit(RLIMIT_CORE, &own) == 0);
+  CHECK(still == "1");
+  CHECK(back == "0");
+}
+
+TEST_CASE("runner: a program starts at once also where very many files may be open, and may open as many (T-0010)") {
+  rlimit own{};
+  REQUIRE(::getrlimit(RLIMIT_NOFILE, &own) == 0);
+  rlimit high = own;
+  high.rlim_cur = std::min<rlim_t>(own.rlim_max, 500'000);
+  REQUIRE(::setrlimit(RLIMIT_NOFILE, &high) == 0);
+  auto quickest = 10'000ms;
+  for (int i = 0; i < 5; ++i) {
+    const auto r = base::run({base::shell_argv("exit 0"), {}, 10s});
+    if (r) quickest = std::min(quickest, r->duration);
+  }
+  const auto asked = base::run({base::shell_argv("sleep 0.2; ulimit -Sn; ulimit -Hn"), {}, 10s});
+  rlimit after{};
+  ::getrlimit(RLIMIT_NOFILE, &after);
+  ::setrlimit(RLIMIT_NOFILE, &own);
+  CHECK_MESSAGE(quickest < 50ms, quickest.count());
+  REQUIRE(asked);
+  const auto text = [](rlim_t n) { return n == RLIM_INFINITY ? std::string("unlimited") : std::to_string(n); };
+  CHECK(asked->output == text(high.rlim_cur) + "\n" + text(high.rlim_max) + "\n");
+  CHECK(after.rlim_cur == high.rlim_cur);
 }
 #endif
 
