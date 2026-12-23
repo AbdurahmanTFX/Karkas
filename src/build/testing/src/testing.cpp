@@ -22,6 +22,7 @@
 #include "kk/base/templates.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/runner.hpp"
+#include "kk/build/usual.hpp"
 #include "kk/edit/gen.hpp"
 #include "kk/edit/init.hpp"
 #include "kk/project/config.hpp"
@@ -32,6 +33,26 @@
 namespace kk::build {
 
 namespace {
+
+// Whether pytest is what the command starts and this machine has none. A shell says it with its exit code, Python in words;
+// cmd.exe says it in the language of the system.
+bool no_pytest(const std::string& command, const base::RunResult& r) {
+  if (r.ok() || r.timed_out || !base::contains(command, "pytest")) return false;
+  if (r.exit_code == 127 || r.exit_code == 9009 || base::contains(r.output, "No module named pytest")) return true;
+  return r.exit_code == 1 && base::trim(command).starts_with("pytest") && base::find_in_path("pytest") == "pytest";
+}
+
+// The command that runs the plain tests of Python without pytest (docs/adr/0099); "" when it cannot be made.
+std::string without_pytest(const std::filesystem::path& root, const std::string& command) {
+  const auto usual = usual_tests(root, command, {});
+  const auto script = usual ? base::templates::get("evidence/" + usual->script) : std::nullopt;
+  if (!script) return {};
+  const auto at = (std::filesystem::path(".karkas") / "cache" / usual->script).generic_string();
+  if (const auto have = base::read_file(root / at); !have || *have != *script) {
+    if (!base::write_file(root / at, std::string(*script))) return {};
+  }
+  return usual->program + " " + at + " all" + (usual->args.empty() ? "" : " " + usual->args);
+}
 
 // The behaviour tests a tester wrote in this ticket (ADR 0029), for the project's test command: it gets
 // them in KK_TEST_FILES and may run only those, not its whole suite.
@@ -504,6 +525,15 @@ Result<TestRun> TestService::check(const std::vector<std::string>& blocks, bool 
     }
     auto r = base::run(ro);
     if (!r) return std::unexpected(r.error());
+    std::string instead;
+    if (no_pytest(cfg().test_command, *r)) {
+      if (const auto plain = without_pytest(root_, cfg().test_command); !plain.empty()) {
+        ro.argv = base::shell_argv(plain);
+        r = base::run(ro);
+        if (!r) return std::unexpected(r.error());
+        instead = "pytest is not installed: Karkas ran the plain tests itself; one that takes fixtures or parameters, or imports pytest, needs it: pip install pytest\n";
+      }
+    }
     if (cfg().test_command.empty() && base::contains(r->output, "No tests were found")) {
       out.ok = true;
       out.text = "build ok; ctest found no tests: set [test] command in karkas.toml to the command that runs this "
@@ -529,7 +559,7 @@ Result<TestRun> TestService::check(const std::vector<std::string>& blocks, bool 
                     ". If your change broke what they check, correct yours; what waits for the other blocks of this work is not yours.\n";
       }
     }
-    out.text = fmt::format("build ok; tests ({}): {}\n", what, verdict) + elsewhere + compress_test_output(r->output);
+    out.text = fmt::format("build ok; tests ({}): {}\n", what, verdict) + instead + elsewhere + compress_test_output(r->output);
     // Which tests those are: the command runs them all, and its output names none that passed.
     std::map<std::string, std::vector<std::string>> of;
     for (const auto& f : files) {

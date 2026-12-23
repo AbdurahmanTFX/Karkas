@@ -2,12 +2,16 @@
 
 list              prints their names, one a line: <file>::<class>::<method>, <file>::<function>
 run <test> <out>  runs one and writes the lines it ran as lcov
+all [args]        runs them all without pytest and says what failed in its words (docs/adr/0099); the args are those of pytest:
+                  the files and folders among them say which tests are meant
 
-pytest is used where it is installed. Without it the test files are loaded here: classes of unittest, plain test functions.
+pytest is used where it is installed. Without it the test files are loaded here: classes of unittest, plain test functions and
+the methods of plain test classes.
 """
 import ast
 import contextlib
 import importlib.util
+import inspect
 import io
 import os
 import sys
@@ -78,8 +82,15 @@ def cases(path, module):
         if isinstance(thing, type) and issubclass(thing, unittest.TestCase):
             for method in unittest.defaultTestLoader.getTestCaseNames(thing):
                 yield f"{path}::{name}::{method}", (lambda c=thing, m=method: run_case(c(m)))
+        elif isinstance(thing, type) and name.startswith("Test") and "__init__" not in vars(thing):
+            for method in sorted(m for m in dir(thing) if m.startswith("test") and callable(getattr(thing, m))):
+                yield f"{path}::{name}::{method}", (lambda c=thing, m=method: run_method(c, m))
         elif name.startswith("test") and callable(thing) and not isinstance(thing, type):
             yield f"{path}::{name}", (lambda f=thing: run_function(f))
+
+
+class NeedsPytest(Exception):
+    """A test that takes something pytest hands it."""
 
 
 def run_case(case):
@@ -87,12 +98,43 @@ def run_case(case):
 
 
 def run_function(function):
+    wanted = [p.name for p in inspect.signature(function).parameters.values() if p.default is p.empty and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
+    if wanted:
+        raise NeedsPytest(", ".join(wanted))
     try:
         function()
         return True
-    except Exception:
+    except unittest.SkipTest:
+        return True
+    except (Exception, SystemExit):
         traceback.print_exc(file=sys.stdout)
         return False
+
+
+def run_method(cls, name):
+    """With what pytest calls around the method of a plain class."""
+
+    def hook(owner, called, *args):
+        function = getattr(owner, called, None)
+        if function is not None:
+            function(*args[: len(inspect.signature(function).parameters)])
+
+    def body():
+        hook(cls, "setup_class")
+        try:
+            one = cls()
+            hook(one, "setup_method", getattr(one, name))
+            try:
+                getattr(one, name)()
+            finally:
+                hook(one, "teardown_method", getattr(one, name))
+        finally:
+            hook(cls, "teardown_class")
+
+    wanted = [p for p in list(inspect.signature(getattr(cls, name)).parameters)[1:]]
+    if wanted:
+        raise NeedsPytest(", ".join(wanted))
+    return run_function(body)
 
 
 # --- which lines one of them runs --------------------------------------------------------------------------------
@@ -182,6 +224,77 @@ def run(test, out):
     return 0 if passed else 1
 
 
+# --- all of them without pytest ----------------------------------------------------------------------------------
+
+
+def meant(args):
+    """The files and folders among the words given to pytest, as (path from the root, the test in it or "")."""
+    out = []
+    for arg in args:
+        path, _, test = arg.partition("::")
+        if not arg.startswith("-") and os.path.exists(os.path.join(ROOT, path)):
+            out.append((os.path.relpath(os.path.join(ROOT, path), ROOT).replace(os.sep, "/"), test))
+    return out
+
+
+def asked_for(name, args):
+    file, _, test = name.partition("::")
+    return not args or any((p in (".", file) or file.startswith(p + "/")) and (not t or test == t or test.startswith(t + "::")) for p, t in args)
+
+
+def why(said):
+    """The line an exception ends with; for an assert without words the assert itself."""
+    lines = said.rpartition("Traceback (most recent call last):")[2].splitlines()
+    source = ""
+    for line in lines[1:]:
+        if line.startswith(" "):
+            if line.strip(" ~^") and not line.startswith("  File "):
+                source = line.strip()
+            continue
+        return (source if line.strip() == "AssertionError" else line.strip())[:200]
+    return ""
+
+
+def run_all(args):
+    sys.dont_write_bytecode = True  # Python knows a compiled file by the second and the size of its source: a small repair is neither
+    args = meant(args)
+    passed, failed, left_out = 0, [], []
+    for path in test_files():
+        if args and not any(p in (".", path) or path.startswith(p + "/") for p, _ in args):
+            continue
+        said = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+                found = [(name, run) for name, run in cases(path, load(path)) if asked_for(name, args)]
+        except (Exception, SystemExit) as e:
+            if isinstance(e, ModuleNotFoundError) and (e.name or "").split(".")[0] in ("pytest", "_pytest"):
+                left_out.append(f"{path} - needs pytest")
+                continue
+            print(f"--- {path}\n{said.getvalue()}{traceback.format_exc()}")
+            failed.append(f"ERROR {path} - {type(e).__name__}: {e}")
+            continue
+        for name, run in found:
+            said = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+                    fine = run()
+            except NeedsPytest as e:
+                left_out.append(f"{name} - needs pytest ({e})")
+                continue
+            finally:
+                os.chdir(ROOT)  # a test may have gone elsewhere
+            if fine:
+                passed += 1
+                continue
+            print(f"--- {name}\n{said.getvalue()}")
+            failed.append(f"FAILED {name} - {why(said.getvalue())}")
+    for line in failed + [f"ERROR {x}" for x in left_out]:
+        print(line)
+    counted = [(passed, "passed"), (len(failed), "failed"), (len(left_out), "not run")]
+    print(", ".join(f"{n} {word}" for n, word in counted if n) or "no tests ran")
+    return 1 if failed or left_out else 0 if passed else 5  # as pytest: 5 when there are none
+
+
 def names():
     if has("pytest"):
         code, found = by_pytest("--collect-only", "-q")
@@ -196,4 +309,6 @@ def names():
 
 if __name__ == "__main__":
     sys.path[0] = ROOT  # as python -m pytest does it, not the folder of this file
+    if sys.argv[1] == "all":
+        sys.exit(run_all(sys.argv[2:]))
     sys.exit(run(sys.argv[2], sys.argv[3]) if sys.argv[1] == "run" else names())

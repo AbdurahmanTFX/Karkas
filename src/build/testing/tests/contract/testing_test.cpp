@@ -324,6 +324,53 @@ TEST_CASE("testing: build and run of a project without C++ and without a build c
   CHECK_FALSE(std::filesystem::exists(d / "CMakeLists.txt"));
 }
 
+#ifndef _WIN32  // the Python of a project is a link here
+TEST_CASE("testing: the plain tests of Python run where pytest is not installed (ADR 0099)") {
+  const auto python = base::find_in_path("python3");
+  if (python == "python3") return;  // none here
+  test::TempDir d{"no_pytest"};
+  test::write(d / "project.ksl", "@project tool\nlang    python\n");
+  test::write(d / "blocks/calc/block.ksl", "@block calc\npurpose counts\nkind leaf\nthread any\n");
+  test::write(d / "blocks/calc/calc.py", "def add(a, b):\n    return a - b\n");
+  test::write(d / "blocks/calc/tests/test_calc.py",
+              "import unittest\nfrom blocks.calc.calc import add\n\ndef test_add():\n    print('noise')\n    assert add(2, 3) == 5, 'the sum'\n\n"
+              "def test_none():\n    assert add(0, 0) == 0\n\nclass TestAll:\n    def setup_method(self):\n        self.one = 1\n\n    def test_one(self):\n        assert self.one == 1\n\n"
+              "class Old(unittest.TestCase):\n    def test_old(self):\n        self.assertEqual(add(0, 0), 0)\n");
+  test::write(d / "blocks/other/block.ksl", "@block other\npurpose reads\nkind leaf\nthread any\n");
+  test::write(d / "blocks/other/other.py", "x = 1\n");
+  test::write(d / "blocks/other/tests/test_other.py", "def test_file(tmp_path):\n    assert tmp_path\n");
+  std::filesystem::create_directories(d / ".venv/bin");
+  std::filesystem::create_symlink(python, d / ".venv/bin/python");
+  project::Config cfg;
+  cfg.test_command = ".venv/bin/pytest -q";
+  build::TestService svc(d.path(), cfg);
+  auto r = svc.build_and_test({});
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+  CAPTURE(r->text);
+  CHECK_FALSE(r->ok);
+  CHECK(base::contains(r->text, "pytest is not installed"));
+  CHECK(base::contains(r->text, "the sum"));
+  CHECK(base::contains(r->text, "3 passed, 1 failed, 1 not run"));
+  REQUIRE(r->blocks.size() == 2);
+  CHECK(r->blocks[0].block == "calc");
+  CHECK(r->blocks[0].failures == std::vector<std::string>{"unit: test_calc.py: test_add"});
+  CHECK(r->blocks[1].block == "other");
+  CHECK(base::contains(r->text, "test_other.py::test_file - needs pytest (tmp_path)"));
+
+  // Only what is asked for, and it passes.
+  test::write(d / "blocks/calc/calc.py", "def add(a, b):\n    return a + b\n");
+  cfg.test_command = ".venv/bin/python -m pytest -q blocks/calc";
+  std::filesystem::remove(d / ".venv/bin/python");  // the link: written through it the file of the system would be changed
+  REQUIRE_FALSE(std::filesystem::exists(d / ".venv/bin/python"));
+  test::write(d / ".venv/bin/python", "#!/bin/sh\nif [ \"$1 $2\" = \"-m pytest\" ]; then echo \"$0: No module named pytest\"; exit 1; fi\nexec '" + python + "' \"$@\"\n");
+  std::filesystem::permissions(d / ".venv/bin/python", std::filesystem::perms::owner_all);
+  r = svc.build_and_test({});
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+  CHECK_MESSAGE(r->ok, r->text);
+  CHECK(base::contains(r->text, "4 passed"));
+}
+#endif
+
 TEST_CASE("testing: the build of one block's check builds that block, not the errors of another block (ADR 0083)") {
   // The platformer (Test_game, T-0006): every worker's fix was refused because the whole project's build failed on
   // the other blocks the ticket had not reached yet.

@@ -1,5 +1,6 @@
 #pragma once
-// Projects whose tests Karkas lists and runs one at a time by itself (docs/adr/0096): pytest, unittest, node --test.
+// Projects whose tests Karkas lists and runs one at a time by itself (docs/adr/0096): pytest, unittest, node --test. Those of
+// Python also all at once where pytest is not installed (docs/adr/0099).
 #include <filesystem>
 #include <optional>
 #include <string>

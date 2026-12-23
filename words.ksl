@@ -165,6 +165,14 @@ type    marking_order "which parts a marker is asked about before which: what a 
 type    marker_lesson "a question of the marker with the formula somebody vouches for"
 type    model_replacement "a cheaper model in the place of a stronger one"
 type    share_difference "how far two shares over the same questions lie apart, with the range it may lie in"
+type    built_program "an executable in the build folder"
+type    run_target "how the program of a project is started, or why it cannot be"
+type    doctest_header "the one header of the test framework of C++, unpacked where a project has none"
+type    regression_plan "which tests run again after a change of a block: its own, of what is above it, of its dependents when its interface changed"
+type    failed_block "the block a failed test belongs to"
+type    plain_test is=project_tests "a test of Python that takes nothing of pytest"
+type    project_tests "the tests of a project, of some of its blocks or of all, after it was built"
+type    compile_command "how the own build of a project compiles a file (compile_commands.json)"
 
 # situations
 cond    divided not=undivided "the card says the parts of the block"

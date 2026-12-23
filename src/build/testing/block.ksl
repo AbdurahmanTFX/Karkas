@@ -13,6 +13,7 @@ fn      compile_check(files) -> Result<TestRun>
 fn      doctest_include(project_root) -> string
 fn      test_service(root, cfg) -> unique_ptr<ITestService>
 fn      shell_quote(word) -> string
+fn      usual_tests(root, command, langs) -> optional<UsualTests>
 call    analysis.cmake:has_own_cmake
 call    analysis.cmake:block_of_output
 call    analysis.cmake:cmake_targets_of
@@ -29,3 +30,29 @@ use     project.schema
 use     analysis.facts
 use     build.tools
 inv     a test result names the block it belongs to or says that it knows none
+part    run code=0f7f07a4bafc810b run.cpp run.hpp
+part    test_run code=904855964d0dedd5 FileLock ITestService RegressionPlan TestRun TestService g_build_mu kNoCommand regression_plan test_service
+part    check code=9dcd1e4dc5c12595 TestService::check TestService::check_project compress_test_output failed_tests_by_block no_pytest ticket_tests without_pytest
+part    build_and_test code=e6d05489866984e3 TestService::build_and_test TestService::compile_check find_compile_commands split_command syntax_only
+part    usual code=2fd20baf7d78b7a8 usual.cpp usual.hpp
+give    run.G1 computes(run_target) ev=run_target,take_file,entry_script at=90612abe6d1db4cf
+give    run.G2 orders(built_program) ev=program_candidates at=97b2c470423e26c3
+give    run.G3 sets(built_program, project_config) ev=adopt_sole_program at=c74a81ab60566c82
+give    run.G4 reports(run_target, reader) ev=run_target_help at=f1eb49bef507c618
+give    test_run.G1 writes(doctest_header) ev=TestService::doctest_include at=72d0ca185bc1281b
+give    test_run.G2 computes(regression_plan) ev=regression_plan at=ce71a92c9893872b
+give    test_run.G3 builds(built_program) ev=TestService::build_program at=d12b90f73e36a678
+give    check.G1 runs(project_tests) ev=TestService::check,TestService::check_project at=06ea245daf2ab6e0
+give    check.G2 runs(plain_test) ev=no_pytest,without_pytest at=784d22b852a6155b
+give    check.G3 computes(failed_block) ev=failed_tests_by_block at=196655a126e703c3
+give    check.G4 reports(test_failure, reader) ev=compress_test_output at=3cbdf26982d12e2a
+give    build_and_test.G1 reads(compile_command) ev=find_compile_commands,split_command at=bf8b70b7dc4a74e2
+give    build_and_test.G2 verifies(code_file) ev=TestService::compile_check,syntax_only at=f281a9acbe6835d6
+give    usual.G1 computes(usual_tests) ev=usual_tests,by_python,by_node at=bc06e878884b4875
+need    run.A1 stores(project_config) by=project.config
+need    test_run.A1 stores(project_config) by=project.config
+need    check.A1 computes(usual_tests)
+need    check.A2 stores(project_config) by=project.config
+need    build_and_test.A1 runs(project_tests)
+need    build_and_test.A2 stores(project_config) by=project.config
+need    usual.A1 stores(project_config) by=project.config

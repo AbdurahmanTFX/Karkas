@@ -37,7 +37,7 @@
 #include "kk/project/lang.hpp"
 #include "kk/project/schema.hpp"
 #include "lines.hpp"
-#include "usual.hpp"
+#include "kk/build/usual.hpp"
 
 namespace kk::build {
 
