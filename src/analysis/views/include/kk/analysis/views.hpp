@@ -24,8 +24,9 @@ class Views {
   std::string overview(const ViewOptions& o = {});
   // Where the work stands (ADR 0087): goal, state, tickets, decisions, what was tried, the next step, the blocks; for
   // a chat that starts anew. Made without a model from the last update() and .karkas/now.ksl, at most kNowBytes: what
-  // can be asked for again (the blocks, what is closed) gives way first, then the oldest lines.
-  std::string now();
+  // can be asked for again (the blocks, what is closed) gives way first, then the oldest lines. beside_overview: for a
+  // reader who has overview() too, the goal and the blocks are left out.
+  std::string now(bool beside_overview = false);
   // The definitions of `name` in the code of a block and the blocks inside it, with file and lines (ADR 0088); an empty name
   // lists what the block defines, by file. An unknown name is an error that names what there is.
   Result<std::string> code_of(std::string_view block, std::string_view name);

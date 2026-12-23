@@ -12,7 +12,7 @@ fn      locate(text, limit) -> string
 fn      history(block, n) -> Result<string>
 fn      status(block) -> Result<string>
 fn      probes(target) -> string
-fn      now() -> string
+fn      now(beside_overview) -> string
 call    analysis.index:block
 call    analysis.index:snapshot
 call    analysis.index:under

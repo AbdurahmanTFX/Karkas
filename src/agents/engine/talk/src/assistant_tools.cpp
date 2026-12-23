@@ -272,19 +272,41 @@ VoidResult AssistantTools::quoted(const json& in, const std::string& what) const
   const auto words = plain(base::json_text(in, "words"));
   if (words.size() < 3) return kk::fail("talk", "this is for the human to decide. words: what they wrote that says so, copied from this conversation");
   const auto meant = things_in(what);
-  std::string other;  // the words are there, but about something else
-  const auto wrote = [&](const std::string& t) {
+  std::string other;   // the words are there, but about something else
+  bool early = false;  // or from before it waited for them
+  const auto wrote = [&](const std::string& t, bool was_there) {
     if (!base::contains(plain(t), words)) return false;
     const auto about = things_in(t);
-    const bool fits = meant.empty() || about.empty() || std::ranges::any_of(meant, [&](const std::string& m) { return about.contains(m); });
+    if (about.empty() || meant.empty()) {
+      early = early || !was_there;
+      return was_there;
+    }
+    const bool fits = std::ranges::any_of(meant, [&](const std::string& m) { return about.contains(m); });
     if (!fits) other = base::join({about.begin(), about.end()}, ", ");
     return fits;
   };
-  if (wrote(o_.message)) return {};
+  if (wrote(o_.message, true)) return {};
+  // An earlier "yes" is one to what the conversation had named by then, until the program asks for it anew (the design changed again); to a
+  // command, when it is the last thing they wrote before this message.
+  using Line = project::ConversationLine;
+  const auto by_human = [](const Line& l) { return l.kind == Line::Kind::User && l.mode != "command"; };
+  const auto last = std::ranges::find_if(o_.before.rbegin(), o_.before.rend(), by_human);
+  bool named = false;
+  bool yes = false;
   for (const auto& l : o_.before) {
-    if (l.kind == project::ConversationLine::Kind::User && l.mode != "command" && wrote(l.text)) return {};
+    const bool names = std::ranges::any_of(things_in(l.text), [&](const std::string& t) { return meant.contains(t); });
+    if (by_human(l)) {
+      yes = wrote(l.text, meant.empty() ? &l == &*last : named) || yes;
+    } else if (names && yes && l.kind != Line::Kind::Said && l.mode != "talk") {
+      yes = false;
+      early = true;
+    }
+    named = named || names;
   }
+  if (yes) return {};
   if (!other.empty()) return kk::fail("talk", fmt::format("the human wrote that about {}, not about {}. Tell them what waits and let them decide", other, what));
+  if (early && !meant.empty()) return kk::fail("talk", fmt::format("the human wrote that before {} waited for them. Tell them what waits and let them decide", what));
+  if (early) return kk::fail("talk", "the human wrote that some time ago. This is for the human to decide now: ask them, and quote their answer");
   return kk::fail("talk", "the human did not write that in this conversation. Tell them what waits and let them decide; when they say yes, quote it as they wrote it");
 }
 

@@ -1,0 +1,14 @@
+@change C-0056
+from    mcp
+reason  Tables in an answer can be selected cell by cell; messages that waited when the window closed are kept and go out when the human says so; the state of the project leaves out what the overview beside it says (ADR 0099)
+status  approved
+--- diff
+~ @block apps.gui.widgets
++ fn      cell(column, left, bottom) -> void
+~ @block apps.gui.work.sessions
+- fn      waiting() -> vector<string>
++ fn      waiting() -> vector<Waiting>
++ fn      let_go(i) -> void
+~ @block analysis.views
+- fn      now() -> string
++ fn      now(beside_overview) -> string

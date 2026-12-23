@@ -204,7 +204,7 @@ std::string map_text(const std::vector<TopBlock>& blocks, Map how) {
 
 }  // namespace
 
-std::string Views::now() {
+std::string Views::now(bool beside_overview) {
   auto s = idx_.snapshot();
   const auto found = idx_.issues();
   const bool notes_project = idx_.schema() != nullptr && project::is_notes_project(idx_.schema()->project);
@@ -220,7 +220,7 @@ std::string Views::now() {
     if (next.empty()) next = std::move(text);
   };
 
-  if (!s.idea.empty()) lines.push_back({"goal", cut(s.idea, project::kNowLineBytes)});
+  if (!s.idea.empty() && !beside_overview) lines.push_back({"goal", cut(s.idea, project::kNowLineBytes)});
   if (idx_.schema() != nullptr) {
     for (const auto& r : idx_.schema()->project.rules) lines.push_back({"rule", cut(r.text, project::kNowLineBytes), Weight::Again});
   }
@@ -295,7 +295,7 @@ std::string Views::now() {
     if (auto files = changed_files(idx_.root(), *idx_.schema(), own.since); !files.empty()) lines.push_back({"changed", some(files, 6), Weight::Again});
   }
 
-  const auto blocks = top_blocks(s);
+  const auto blocks = beside_overview ? std::vector<TopBlock>{} : top_blocks(s);
   Map map = Map::Full;
   int dropped = 0;
   auto text = [&] {

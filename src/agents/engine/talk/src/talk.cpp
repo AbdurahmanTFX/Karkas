@@ -45,25 +45,27 @@ constexpr const char* kHumanApproves =
 constexpr const char* kAuto =
     "The human switched on Auto: what the agents propose is approved at once and nothing waits for a yes.";
 
-// Every block with its purpose, as many levels as there is room for: enough to find the place of most questions without a call.
-std::string block_list(const project::Schema& s, std::size_t room) {
+// The blocks `overview` does not show, each with its purpose, as many levels as there is room for: enough to find the place of most
+// questions without a call.
+std::string block_list(const project::Schema& s, const std::string& overview, std::size_t room) {
   int deepest = 0;
   for (const auto& b : s.blocks) deepest = std::max(deepest, project::block_level(b.id));
   for (int level = deepest; level > 0; --level) {
     std::string out;
     for (const auto& b : s.blocks) {
-      if (project::block_level(b.id) <= level) out += fmt::format("{} — {}\n", b.id, b.purpose.value);
+      if (project::block_level(b.id) <= level && !base::contains(overview, "\n" + b.id + " ")) out += fmt::format("{} — {}\n", b.id, b.purpose.value);
     }
-    if (out.size() <= room) return "The blocks:\n" + out + (level < deepest ? "(there are more inside the groups)\n" : "");
+    if (out.size() <= room) return (out.empty() ? "" : "The other blocks:\n") + out + (level < deepest ? "(there are more inside the groups)\n" : "");
   }
   return {};
 }
 
 // What stays the same from message to message.
 std::string about_project(Desk& desk, const project::Schema& s, std::size_t room) {
-  return analysis::Views(*desk.idx).overview() + "\n" +
+  const auto overview = analysis::Views(*desk.idx).overview();
+  return overview + "\n" +
          (s.blocks.empty() ? "The project has no blocks yet. Talk over what it shall be; when the human wants it built, kk_design starts the architect.\n"
-                           : block_list(s, room));
+                           : block_list(s, overview, room));
 }
 
 // What became of the last changes of the cards: a change may have been decided by a button since it was talked about.
@@ -79,7 +81,7 @@ std::string last_decided(const Desk& desk, const std::string& just_now) {
 
 // The message, after what holds at this moment. approved: what its button has approved, as the step says it.
 std::string with_state(Desk& desk, const TalkOptions& o, const project::Schema& s, const std::string& message, const std::string& approved) {
-  std::string state = analysis::Views(*desk.idx).now() + last_decided(desk, o.approve);
+  std::string state = analysis::Views(*desk.idx).now(true) + last_decided(desk, o.approve);
   for (const auto& id : project::scope_blocks(o.scope)) {
     const auto* b = s.find(id);
     state += fmt::format("The human selected the block {}{}: the message may be about it, and work you start stays inside what is selected.\n", id,

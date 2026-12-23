@@ -88,6 +88,14 @@ models::Response words_and(const std::string& words, const std::string& tool, co
 }
 
 Line human(const std::string& text) { return {.kind = Line::Kind::User, .text = text, .mode = "talk"}; }
+// What the program says when a change waits.
+Line waits(const std::string& id) { return {.kind = Line::Kind::Progress, .text = id + " needs human approval (karkas approve " + id + ")"}; }
+
+std::size_t times(const std::string& text, const std::string& part) {
+  std::size_t n = 0;
+  for (auto at = text.find(part); at != std::string::npos; at = text.find(part, at + 1)) ++n;
+  return n;
+}
 
 }  // namespace
 
@@ -107,6 +115,11 @@ TEST_CASE("talk: a greeting is answered in words, and nothing happens in the pro
   // It knows the project: every block with its purpose, how things stand; the message comes last.
   CHECK(base::contains(rig.request(0), "stream.ring — "));
   CHECK(base::contains(rig.request(0), "nobody asks you to work on it"));
+  // Everything once (ADR 0099): the idea, the blocks of the top level, one that all use, one inside a group.
+  for (const auto* said : {"CLI audio pipeline: read WAV files", "effect chain applied to frames", "move frames from reader thread to processing", "common types, logging, probes",
+                           "single-producer"}) {
+    CHECK_MESSAGE(times(rig.request(0), said) == 1, std::string(said));
+  }
   CHECK(call.req.messages.back().role == "user");
   CHECK(call.req.messages.back().content.back().text.ends_with("]\n\nhello"));
   CHECK_FALSE(rig.has_tickets());
@@ -213,7 +226,7 @@ TEST_CASE("talk: nothing is approved without words of the human (ADR 0098)") {
   // Said in this conversation, quoted with other marks: that is their word.
   rig.model.tool("kk_approve", {{"what", id}, {"words", "\"Yes  take it.\""}});
   rig.model.text("Approved.");
-  REQUIRE(rig.talk({.message = "and now?", .before = {human("Fine.\nYes, take it")}}));
+  REQUIRE(rig.talk({.message = "and now?", .before = {waits(id), human("Fine.\nYes, take it")}}));
   CHECK(rig.status(id) == "approved");
   CHECK(std::ranges::any_of(rig.progress, [&](const std::string& l) { return base::contains(l, "approves " + id) && base::contains(l, "take it"); }));
 }
@@ -254,6 +267,52 @@ TEST_CASE("talk: a part of a word is no word of the human (ADR 0098)") {
   rig.model.text("Принято.");
   REQUIRE(rig.talk("ну да, бери"));
   CHECK(rig.status(id) == "approved");
+}
+
+TEST_CASE("talk: a yes counts for what was there when it was said (ADR 0099)") {
+  Rig rig;
+  const auto id = rig.pending_change();
+  const auto ask = [&](std::vector<Line> before) {
+    rig.model.tool("kk_approve", {{"what", id}, {"words", "yes, do it"}});
+    rig.model.text("It waits for you.");
+    REQUIRE(rig.talk({.message = "how far is it?", .before = std::move(before)}));
+    return rig.result(rig.model.calls.size() - 1);
+  };
+  const auto early = ask({human("yes, do it"), waits(id)});
+  CHECK(rig.status(id) == "pending");
+  CHECK_MESSAGE(base::contains(early, "before " + id), early);
+  CHECK(base::contains(ask({waits("C-0099"), human("yes, do it")}), "before " + id));
+  CHECK(rig.status(id) == "pending");
+  ask({human("yes, do it"), waits(id), human("yes, do it")});
+  CHECK(rig.status(id) == "approved");
+  // The design of the top level can wait more than once: a yes to the first is none to the second.
+  const Line design{.kind = Line::Kind::Progress, .text = "next: karkas approve L0"};
+  rig.model.tool("kk_approve", {{"what", "L0"}, {"words", "yes, do it"}});
+  rig.model.text("It waits for you.");
+  REQUIRE(rig.talk({.message = "how far is it?", .before = {design, human("yes, do it"), design}}));
+  CHECK_MESSAGE(base::contains(rig.result(rig.model.calls.size() - 1), "before L0"), rig.result(rig.model.calls.size() - 1));
+}
+
+TEST_CASE("talk: a command is settled by words of now, not by those of long ago (ADR 0099)") {
+  Rig rig;
+  std::vector<Strings> ran;
+  agents::TalkOptions o{.message = "wavkit", .before = {human("publish it on the Hub"), {.kind = Line::Kind::Result, .text = "Under which name?", .mode = "talk"}}};
+  o.command = [&](const Strings& args) {
+    ran.push_back(args);
+    return agents::ToolOutcome{.content = "done"};
+  };
+  const auto publish = [&] {
+    rig.model.tool("kk_command", {{"args", {"hub", "publish"}}, {"words", "publish it on the Hub"}});
+    rig.model.text("ok");
+    REQUIRE(rig.talk(o));
+  };
+  publish();
+  CHECK(ran.size() == 1);
+  o.before.push_back(human("wavkit"));
+  o.message = "and what else is new?";
+  publish();
+  CHECK(ran.size() == 1);
+  CHECK_MESSAGE(base::contains(rig.result(3), "for the human to decide"), rig.result(3));
 }
 
 TEST_CASE("talk: a yes to one change is no yes to another (ADR 0098)") {

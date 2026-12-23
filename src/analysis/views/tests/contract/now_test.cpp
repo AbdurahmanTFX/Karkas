@@ -92,6 +92,18 @@ TEST_CASE("now: a project without notes and tickets: the goal, the state and the
   CHECK(count(t, "decided") == 0);
 }
 
+TEST_CASE("now: beside an overview it says neither the goal nor the blocks again (ADR 0099)") {
+  Site s;
+  REQUIRE(s.idx->update());
+  const auto t = analysis::Views(*s.idx).now(true);
+  CHECK(t.starts_with("@now pigs\n"));
+  CHECK(has(t, "rule", "no network"));
+  CHECK(has(t, "state", "3 blocks"));
+  CHECK(count(t, "goal") == 0);
+  CHECK_FALSE(base::contains(t, "gallery"));
+  CHECK_FALSE(base::contains(t, "colors of every page"));
+}
+
 TEST_CASE("now: what only the one who works knows is there, oldest first") {
   Site s;
   s.note({.decided = {"one HTML file"}, .tried = {"ES modules: not loaded from a file"}, .next = "theme.css:40 dark colors"});
