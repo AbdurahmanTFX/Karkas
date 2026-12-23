@@ -2,6 +2,7 @@
 #include <doctest/doctest.h>
 
 #include <chrono>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <string>
@@ -14,6 +15,7 @@
 #include "kk/build/rig.hpp"
 #include "kk/guarantees/assembly.hpp"
 #include "kk/test/code_project.hpp"
+#include "kk/test/scripted_rig.hpp"
 
 using namespace kk;
 using namespace kk::build;
@@ -58,41 +60,9 @@ RanLines both(RanLines a, const RanLines& b) {
   return a;
 }
 
-// The answers of the tests as they are written down here.
-class Scripted final : public IRig {
- public:
-  Scripted(const Three& t, std::vector<std::pair<std::string, TestRan>> all) : tree_(t.project.path()), all_(std::move(all)) {}
-  [[nodiscard]] std::filesystem::path tree() const override { return tree_; }
-  Result<void> sync() override { return {}; }
-  Result<BuildResult> build(const std::vector<std::string>& = {}) override {
-    ++builds;
-    BuildResult b;
-    b.ok = builds_well;
-    b.summary = builds_well ? "" : "a.cpp:1: error: no";
-    return b;
-  }
-  Result<std::vector<std::string>> tests() override {
-    std::vector<std::string> names;
-    for (const auto& [name, _] : all_) names.push_back(name);
-    return names;
-  }
-  Result<TestRan> run(const std::string& test, bool, std::chrono::seconds) override {
-    for (const auto& [name, r] : all_) {
-      if (name != test) continue;
-      asked.push_back(name);
-      return r;
-    }
-    return fail("evidence", "no test");
-  }
-  [[nodiscard]] std::vector<std::string> files_of(const std::string& test) override { return scripts.contains(test) ? scripts.at(test) : std::vector<std::string>{}; }
-  int builds = 0;
-  bool builds_well = true;
-  std::vector<std::string> asked;
-  std::map<std::string, std::vector<std::string>> scripts;
-
- private:
-  std::filesystem::path tree_;
-  std::vector<std::pair<std::string, TestRan>> all_;
+struct Scripted : test::ScriptedRig {
+  Scripted(const Three& t, Tests all) : ScriptedRig(t.project.path(), std::move(all)) {}
+  Scripted(const std::filesystem::path& tree, Tests all) : ScriptedRig(tree, std::move(all)) {}
 };
 
 std::vector<std::pair<std::string, TestRan>> six() {
@@ -165,6 +135,62 @@ TEST_CASE("coverage: after a change the tests that ran the changed code are aske
   t.project.edit("lib/ring/impl/ring.cpp", "slot(int n)", "place(int n)");
   t.project.edit("lib/ring/impl/ring.cpp", "slot(n)", "place(n)");
   CHECK(now_outdated(t, m).size() == 4);  // a function that is gone
+}
+
+TEST_CASE("coverage: a test is asked again when a constant or a type of what it ran is another one") {
+  const std::string file = "blocks/tax/impl/tax.cpp";
+  test::CodeProject p({{"tax/block.ksl", "@block tax\npurpose taxes\nkind    leaf\nthread  any\nfn      total(n) -> int\nfn      count(n) -> int\n"},
+                       {"tax/api/tax.hpp", "#pragma once\nint total(int n);\nint count(int n);\n"},
+                       {"tax/impl/tax.cpp", "#include \"tax.hpp\"\nconstexpr int kRate = 20;\nconstexpr int kAll = kRate + 100;\nstruct Step {\n  int by = 2;\n};\nint total(int n) {\n  n *= kAll;\n  return n;\n}\nint count(int n) {\n  Step s;\n  return n * s.by;\n}\n"}});
+  Scripted rig(p.path(), {{"total", ran({{file, {7, 8, 9, 10}}})}, {"count", ran({{file, {5, 11, 12, 13, 14}}})}, {"head", ran({{file, {7}}})}});
+  const auto m = measure_tests(rig, p.units(), {});
+  REQUIRE(m);
+  auto old = [&] { return outdated(*m, p.units(), p.path()); };
+  CHECK(old().empty());
+  REQUIRE(m->find("count")->units.size() == 1);  // the type is no function
+  CHECK(m->find("head")->units.size() == 1);     // a compiled function has no line that runs without it
+  p.edit("tax/impl/tax.cpp", "kRate = 20", "kRate = 21");
+  CHECK(old() == std::vector<std::string>{"total", "head"});
+  p.edit("tax/impl/tax.cpp", "kRate = 21", "kRate = 20");
+  p.edit("tax/impl/tax.cpp", "int by = 2", "int by = 3");
+  CHECK(old() == std::vector<std::string>{"count"});
+}
+
+TEST_CASE("coverage: a function that is only defined when its file is loaded did not run") {
+  const std::string rates = "blocks/rates/rates.py", shop = "blocks/shop/shop.py";
+  test::CodeProject p({{"rates/block.ksl", "@block rates\npurpose the rates\nkind    leaf\nthread  any\nfn      never(n) -> int\n"},
+                       {"rates/rates.py", "RATE = 20\nNAMES = []\n\n@cached\ndef never(\n    n,\n):\n    return n\n"},
+                       {"shop/block.ksl", "@block shop\npurpose the shop\nkind    leaf\nthread  any\nfn      total(n) -> int\nuse     rates\n"},
+                       {"shop/shop.py", "import rates\n\ndef total(n):\n    return n * rates.RATE\n\nclass Box:\n    size = 3\n    def open(self):\n        self.n = 1\n\ndef short(n): return n\n"}},
+                      "@project toy\nlang python\n");
+  Scripted rig(p.path(), {{"total", ran({{rates, {1, 2, 4, 5}}, {shop, {1, 3, 4, 6, 7, 8, 11}}})}});
+  const auto m = measure_tests(rig, p.units(), {});
+  REQUIRE(m);
+  const auto* total = m->find("total");
+  std::string units;
+  for (const auto& c : total->units) units += c.block + ":" + c.unit + " " + std::to_string(c.lines) + ", ";
+  CHECK(units == "shop:short 1, shop:total 2, ");  // of a function in one line nothing says that it was only defined
+  CHECK(home_of(p.schema(), *total, 2) == "shop");
+  auto old_after = [&](const std::string& path, const std::string& from, const std::string& to) {
+    p.edit(path, from, to);
+    const auto n = outdated(*m, p.units(), p.path()).size();
+    p.edit(path, to, from);
+    return n == 1;
+  };
+  CHECK(outdated(*m, p.units(), p.path()).empty());
+  CHECK(old_after("rates/rates.py", "RATE = 20", "RATE = 21"));
+  CHECK(old_after("shop/shop.py", "size = 3", "size = 4"));
+  CHECK_FALSE(old_after("rates/rates.py", "return n", "return n + 1"));
+  CHECK_FALSE(old_after("shop/shop.py", "self.n = 1", "self.n = 2"));
+  // Kept in the file of the map too.
+  const auto file = p.path() / "map.json";
+  REQUIRE(save_tests(file, *m));
+  const auto back = load_tests(file);
+  REQUIRE(back);
+  CHECK(back->find("total")->loaded == total->loaded);
+  CHECK(outdated(*back, p.units(), p.path()).empty());
+  p.edit("rates/rates.py", "RATE = 20", "RATE = 21");
+  CHECK(outdated(*back, p.units(), p.path()).size() == 1);
 }
 
 TEST_CASE("coverage: a test whose own file changed is asked again") {
@@ -265,6 +291,23 @@ TEST_CASE("coverage: a test that says in its name which guarantee it checks is i
   CHECK(contains(to_text(m, a, 3), "3 guarantees: 0 with a test, 0 trusted by it"));
   CHECK(said == "lib.ring:put.G1 <- lib.ring/contract: put.G1 what is put stays\nlib.ring:put.G2 <- put.G2, put.G1: twice\nlib.ring:put.G1 <- put.G2, put.G1: twice\n"
                 "lib.ring:take.G1 <- lib.ring:take.G1 takes\n");
+}
+
+TEST_CASE("coverage: a guarantee whose evidence is a type or a constant is checked by the tests of the functions that name it") {
+  const std::string file = "blocks/ring/impl/ring.cpp";
+  test::CodeProject p({{"ring/block.ksl", "@block ring\npurpose rings\nkind    leaf\nthread  any\nfn      room() -> int\npart    ring ring.cpp ring.hpp\n"
+                                          "give    ring.G1 stores(items) ev=Ring\ngive    ring.G2 keeps(items) ev=kRoom\n"},
+                       {"ring/api/ring.hpp", "#pragma once\nint room();\n"},
+                       {"ring/impl/ring.cpp", "#include \"ring.hpp\"\nconstexpr int kRoom = 8;\nstruct Ring {\n  int n = 0;\n  int size() const {\n    return n;\n  }\n};\nint room() {\n  return kRoom;\n}\nint alone() {\n  return 1;\n}\n"}});
+  const auto schema = p.schema();
+  const auto graph = p.units();
+  const auto a = guarantees::assemble(schema, graph);
+  Scripted rig(p.path(), {{"ring.G1 of its method", ran({{file, {5, 6}}})}, {"ring.G1 of another", ran({{file, {9, 10}}})}, {"ring.G2 of who names it", ran({{file, {9, 10}}})}, {"ring.G2 of nobody", ran({{file, {12, 13}}})}});
+  const auto m = measure_tests(rig, graph, {});
+  REQUIRE(m);
+  std::string said;
+  for (const auto& x : proofs_by_name(*m, a)) said += x.test + "\n";
+  CHECK(said == "ring.G1 of its method\nring.G2 of who names it\n");
 }
 
 TEST_CASE("coverage: tests that are trusted vouch for a guarantee whose code changed") {

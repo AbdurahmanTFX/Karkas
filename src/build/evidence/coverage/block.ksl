@@ -27,15 +27,16 @@ use     base.text
 use     guarantees.assembly
 use     project.model
 use     project.schema
-inv     a test is asked again when a function it ran is another one
 inv     a link is called hidden only where neither the code, the formula, the test nor a whole program leads to it
-part    coverage code=5c261665da9ae6aa coverage.cpp coverage.hpp
-part    proofs code=d008e2ab52ab654d proofs.cpp
+inv     a test is asked again when a function it ran is another one, or a type or constant this function is made with
+inv     a function that is only defined when its file is loaded did not run
+part    coverage code=13b3f45f11fcca85 coverage.cpp coverage.hpp
+part    proofs code=60741c18f761ece9 proofs.cpp
 part    test_code code=ed829a2d9b846eb3 test_code.cpp
-give    coverage.G1 measures(test_map) ev=measure_tests at=039a42d1667f7b53
-give    coverage.G2 stores(test_map) ev=load_tests,save_tests at=269b68d2fc6cb475
+give    coverage.G1 measures(test_map) ev=measure_tests at=248c16da253bae2b
+give    coverage.G2 stores(test_map) ev=load_tests,save_tests at=ed018e11fcdce138
 give    coverage.G3 computes(test_home) ev=home_of at=b4744567d73658cf
-give    coverage.G4 computes(stale_test) ev=is_current,outdated at=078794217deed845
+give    coverage.G4 computes(stale_test) ev=is_current,outdated at=4ed7e586c7f973e8
 give    coverage.G5 computes(suspect) ev=suspects at=4d850ed959a68572
 give    coverage.G6 reports(test_map, reader) ev=to_text at=e5259cfc4f6fb65d
 give    proofs.G1 computes(proof) ev=proofs_by_name at=0ec1dbbd613d2f5e

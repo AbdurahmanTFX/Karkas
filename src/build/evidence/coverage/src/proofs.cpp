@@ -26,12 +26,17 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// Does the test run a function that is evidence of the guarantee?
+// Does the test run a function that is evidence of the guarantee? A type or a constant runs in the functions that name it.
 bool runs(const TestFacts& t, const guarantees::Assembly& a, std::size_t part, const project::Give& g) {
   const auto e = guarantees::evidence_of(a, part, g);
   return std::ranges::any_of(e.units, [&](std::size_t u) {
     const auto& unit = a.graph->units[u];
-    return std::ranges::any_of(t.units, [&](const Covered& c) { return c.block == unit.block && c.unit == unit.name; });
+    return std::ranges::any_of(t.units, [&](const Covered& c) {
+      if (c.block == unit.block && c.unit == unit.name) return true;
+      if (unit.kind == "function") return false;
+      const auto by = a.graph->find(c.block, c.unit);
+      return by && ((c.block == unit.block && a.graph->units[*by].owner() == unit.plain()) || std::ranges::contains(a.graph->out(*by), u, &analysis::UnitEdge::to));
+    });
   });
 }
 

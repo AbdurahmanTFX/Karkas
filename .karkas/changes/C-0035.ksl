@@ -1,0 +1,9 @@
+@change C-0035
+from    mcp
+reason  A test was not asked again when only a constant or a type changed, and outside C++ a function counted as run by the line that defines it
+status  approved
+--- diff
+~ @block build.evidence.coverage
+- inv a test is asked again when a function it ran is another one
++ inv a test is asked again when a function it ran is another one, or a type or constant this function is made with
++ inv a function that is only defined when its file is loaded did not run

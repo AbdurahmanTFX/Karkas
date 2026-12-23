@@ -27,7 +27,7 @@ inv     each run of a test counts for itself
 part    lines code=5d594443b829a05c lines.cpp lines.hpp
 part    rig code=6c285553b01ac6bc rig.cpp rig.hpp
 give    lines.G1 parses(ran_lines, gcov_report) ev=read_gcov at=307d92187dfdb058
-give    lines.G2 parses(ran_lines, lcov_report) ev=read_lcov at=aa006b42502cae36
+give    lines.G2 parses(ran_lines, lcov_report) ev=read_lcov at=5912283de1ffba9d
 give    lines.G3 reads(ran_lines) ev=lines_of_run at=110bdb2811979a39
 give    rig.G1 builds(project_copy) ev=Rig::sync at=f7143f04700e04cc
 give    rig.G2 builds(test_program) ev=Rig::build at=e29cd87ce48ea17e

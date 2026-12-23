@@ -14,7 +14,7 @@ use     base.text
 use     guarantees.assembly
 use     project.model
 inv     what is told of a guarantee is what stands behind it now, never that it was confirmed once for other code
-part    review code=f20681bdcc2548f6
+part    review code=20c492cd435abb1e
 give    review.G1 builds(change_review) ev=review_of at=f6d39309c113c627
 give    review.G2 reports(change_review, reader) ev=to_markdown,to_text at=509ab8ea04adcdd6
 need    review.A1 computes(formula_delta)

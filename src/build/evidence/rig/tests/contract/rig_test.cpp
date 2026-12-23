@@ -178,6 +178,11 @@ TEST_CASE("rig: reports of gcov and lcov") {
   const auto lcov = build::read_lcov("TN:x\nSF:" + (tree / "lib/a.py").generic_string() + "\nFN:1,f\nDA:4,1\nDA:5,0\nend_of_record\nSF:/elsewhere/b.py\nDA:1,1\nend_of_record\nSF:lib/a.py\nDA:2,9\nend_of_record\n", tree);
   REQUIRE(lcov.size() == 1);
   CHECK(lcov.at("lib/a.py") == std::vector<int>{2, 4});
+  // The line of a function runs when the file is loaded; the function says itself whether it was called.
+  const auto calls = build::read_lcov("SF:lib/b.js\nFN:1,never\nFN:2,twice\nFN:3,5,pair\nFN:3,(a, b) => a\nFN:9,again\nFN:12,again\nFNDA:0,never\nFNDA:2,twice\nFNDA:1,pair\nFNDA:0,(a, b) => a\nFNDA:0,again\nFNDA:4,again\n"
+                                      "DA:1,1\nDA:2,3\nDA:3,1\nDA:7,1\nDA:9,1\nDA:12,5\nend_of_record\nSF:lib/c.js\nDA:1,1\nend_of_record\n", tree);
+  CHECK(calls.at("lib/b.js") == std::vector<int>{2, 3, 7, 12});
+  CHECK(calls.at("lib/c.js") == std::vector<int>{1});
 }
 
 TEST_CASE("rig: the scripts a test is made of") {

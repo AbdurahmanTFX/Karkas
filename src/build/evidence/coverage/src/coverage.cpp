@@ -17,7 +17,6 @@
 #include <string>
 #include <string_view>
 #include <thread>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -30,6 +29,7 @@
 #include "kk/base/text.hpp"
 #include "kk/build/rig.hpp"
 #include "kk/guarantees/assembly.hpp"
+#include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
 
@@ -45,12 +45,37 @@ std::string hash_of(const fs::path& file) {
   return text ? base::xxh3_hex(*text) : std::string();
 }
 
+// The code of a function with the types and constants it is made with, as a hash.
+class Code {
+ public:
+  explicit Code(const analysis::UnitGraph& g) : graph_(g) {}
+  std::string hash(std::size_t unit) {
+    const std::lock_guard hold(mu_);
+    auto& out = known_[unit];
+    if (!out.empty()) return out;
+    out = graph_.units[unit].hash;
+    const auto with = graph_.made_with(unit);
+    for (const auto u : with) out += fmt::format("\n{}:{} {}", graph_.units[u].block, graph_.units[u].name, graph_.units[u].hash);
+    if (!with.empty()) out = base::xxh3_hex(out);
+    return out;
+  }
+  [[nodiscard]] const analysis::UnitGraph& graph() const { return graph_; }
+
+ private:
+  const analysis::UnitGraph& graph_;
+  std::mutex mu_;
+  std::map<std::size_t, std::string> known_;
+};
+
 // The function each line of the project stands in.
 class Lines {
  public:
-  explicit Lines(const analysis::UnitGraph& g) : graph_(g) {
+  explicit Lines(const analysis::UnitGraph& g) : graph_(g), code_(g) {
     for (std::size_t i = 0; i < g.units.size(); ++i) {
-      if (g.units[i].kind == "file") continue;
+      if (g.units[i].kind == "file") {
+        rest_[g.units[i].at.front().path] = i;
+        continue;
+      }
       for (const auto& at : g.units[i].at) {
         if (!at.prototype) of_[at.path].push_back({at.from, at.to, i});
       }
@@ -60,31 +85,47 @@ class Lines {
     }
   }
 
-  TestFacts facts(const std::string& name, const TestRan& ran, const std::vector<std::string>& scripts, const fs::path& tree) const {
+  TestFacts facts(const std::string& name, const TestRan& ran, const std::vector<std::string>& scripts, const fs::path& tree) {
     TestFacts out;
     out.name = name;
     out.passed = ran.passed;
     for (const auto& f : scripts) {
       if (!known_.contains(f) && !ran.lines.contains(f)) out.files.push_back({f, hash_of(tree / f)});
     }
-    std::map<std::size_t, int> count;
+    std::map<std::size_t, int> count, loaded;
     for (const auto& [file, lines] : ran.lines) {
       if (!known_.contains(file)) {
         out.files.push_back({file, hash_of(tree / file), lines});
         continue;
       }
-      const auto spans = of_.find(file);
-      if (spans == of_.end()) continue;
+      std::map<const Span*, std::vector<int>> in;
       for (const int line : lines) {
         const Span* best = nullptr;  // a method, not the class around it
-        for (const auto& s : spans->second) {
-          if (line >= s.from && line <= s.to && (best == nullptr || s.to - s.from < best->to - best->from)) best = &s;
+        if (const auto spans = of_.find(file); spans != of_.end()) {
+          for (const auto& s : spans->second) {
+            if (line >= s.from && line <= s.to && (best == nullptr || s.to - s.from < best->to - best->from)) best = &s;
+          }
         }
-        if (best != nullptr) ++count[best->unit];
+        in[best].push_back(line);
+      }
+      for (const auto& [span, those] : in) {
+        const auto n = static_cast<int>(those.size());
+        if (span == nullptr) {
+          if (const auto rest = rest_.find(file); rest != rest_.end()) loaded[rest->second] += n;
+        } else if (graph_.units[span->unit].kind != "function") {
+          loaded[span->unit] += n;
+        } else if (!only_defined(file, *span, those, tree)) {
+          count[span->unit] += n;
+        }
       }
     }
-    for (const auto& [i, n] : count) out.units.push_back({graph_.units[i].block, graph_.units[i].name, n, graph_.units[i].hash});
-    std::ranges::sort(out.units, [](const Covered& a, const Covered& b) { return std::tie(a.block, a.unit) < std::tie(b.block, b.unit); });
+    auto told = [&](const std::map<std::size_t, int>& units) {
+      std::vector<Covered> list;  // in the order of the graph: by block, then by name
+      for (const auto& [i, n] : units) list.push_back({graph_.units[i].block, graph_.units[i].name, n, code_.hash(i)});
+      return list;
+    };
+    out.units = told(count);
+    out.loaded = told(loaded);
     return out;
   }
 
@@ -93,12 +134,42 @@ class Lines {
     int from, to;
     std::size_t unit;
   };
+
+  // Where definitions run when a file is loaded: a function none of whose lines ran after the one with its name.
+  bool only_defined(const std::string& file, const Span& at, const std::vector<int>& lines, const fs::path& tree) const {
+    const auto* lang = project::language_of(file);
+    if (at.from == at.to || lang == nullptr || lang->split_interface) return false;
+    if (lines.back() == at.from) return true;
+    const auto text = base::read_file(tree / file);
+    if (!text) return false;
+    const auto all = base::split(*text, '\n', false);
+    const std::string plain(graph_.units[at.unit].plain());
+    const auto name = plain.substr(plain.find_last_of(".:") + 1);
+    int head = at.from;  // after decorators
+    for (int n = at.from; n <= at.to && n <= static_cast<int>(all.size()); ++n) {
+      const auto line = base::trim(all[static_cast<std::size_t>(n - 1)]);
+      if (line.starts_with("@") || !base::contains(line, name)) continue;
+      head = n;
+      break;
+    }
+    return lines.back() <= head;
+  }
+
   const analysis::UnitGraph& graph_;
+  Code code_;
   std::map<std::string, std::vector<Span>> of_;
+  std::map<std::string, std::size_t> rest_;  // a file → what is left of it outside its definitions
   std::set<std::string> known_;
 };
 
-bool is_outdated(const TestFacts& t, const analysis::UnitGraph& now, const fs::path& root) { return !t.passed || !is_current(t, now, root); }
+bool current(const TestFacts& t, Code& now, const fs::path& root) {
+  const auto same = [&](const Covered& c) {
+    const auto u = now.graph().find(c.block, c.unit);
+    return u && now.hash(*u) == c.hash;
+  };
+  return std::ranges::all_of(t.units, same) && std::ranges::all_of(t.loaded, same) &&
+         std::ranges::none_of(t.files, [&](const TestFile& f) { return hash_of(root / f.path) != f.hash; });
+}
 
 // Lines as pairs [first, last].
 json to_json(const std::vector<int>& lines) {
@@ -142,9 +213,10 @@ Result<TestMap> measure_tests(IRig& rig, const analysis::UnitGraph& graph, const
 
   std::vector<std::optional<TestFacts>> found(names->size());
   std::vector<std::size_t> open;
+  Code code(graph);
   for (std::size_t i = 0; i < names->size(); ++i) {
     const auto* old = o.before == nullptr ? nullptr : o.before->find((*names)[i]);
-    if (old != nullptr && !is_outdated(*old, graph, rig.tree())) found[i] = *old;
+    if (old != nullptr && old->passed && current(*old, code, rig.tree())) found[i] = *old;
     else open.push_back(i);
   }
   const std::function<TestMap()> so_far = [&] {
@@ -155,7 +227,7 @@ Result<TestMap> measure_tests(IRig& rig, const analysis::UnitGraph& graph, const
     return m;
   };
 
-  const Lines lines(graph);
+  Lines lines(graph);
   std::vector<std::vector<std::string>> scripts;
   for (const auto i : open) scripts.push_back(rig.files_of((*names)[i]));
   std::mutex mu;
@@ -213,17 +285,15 @@ std::string home_of(const project::Schema& schema, const TestFacts& test, int li
 }
 
 bool is_current(const TestFacts& test, const analysis::UnitGraph& now, const fs::path& root) {
-  for (const auto& c : test.units) {
-    const auto u = now.find(c.block, c.unit);
-    if (!u || now.units[*u].hash != c.hash) return false;
-  }
-  return std::ranges::none_of(test.files, [&](const TestFile& f) { return hash_of(root / f.path) != f.hash; });
+  Code code(now);
+  return current(test, code, root);
 }
 
 std::vector<std::string> outdated(const TestMap& map, const analysis::UnitGraph& now, const fs::path& root) {
+  Code code(now);
   std::vector<std::string> out;
   for (const auto& t : map.tests) {
-    if (is_outdated(t, now, root)) out.push_back(t.name);
+    if (!t.passed || !current(t, code, root)) out.push_back(t.name);
   }
   return out;
 }
@@ -282,8 +352,10 @@ Result<TestMap> load_tests(const fs::path& file) {
     TestFacts t;
     t.name = base::json_text(x, "name");
     t.passed = x.contains("passed") && x["passed"] == true;
-    for (const auto& u : list(x, "units")) {
-      if (u.is_array() && u.size() == 4 && u[0].is_string() && u[1].is_string() && u[2].is_number_integer() && u[3].is_string()) t.units.push_back({u[0], u[1], u[2], u[3]});
+    for (auto* to : {&t.units, &t.loaded}) {
+      for (const auto& u : list(x, to == &t.units ? "units" : "loaded")) {
+        if (u.is_array() && u.size() == 4 && u[0].is_string() && u[1].is_string() && u[2].is_number_integer() && u[3].is_string()) to->push_back({u[0], u[1], u[2], u[3]});
+      }
     }
     for (const auto& f : list(x, "files")) {
       if (f.is_array() && f.size() == 3 && f[0].is_string() && f[1].is_string()) t.files.push_back({f[0], f[1], lines_from(f[2])});
@@ -297,10 +369,12 @@ Result<TestMap> load_tests(const fs::path& file) {
 Result<void> save_tests(const fs::path& file, const TestMap& map) {
   json tests = json::array();
   for (const auto& t : map.tests) {
-    json units = json::array(), files = json::array();
+    json units = json::array(), files = json::array(), loaded = json::array();
     for (const auto& c : t.units) units.push_back({c.block, c.unit, c.lines, c.hash});
+    for (const auto& c : t.loaded) loaded.push_back({c.block, c.unit, c.lines, c.hash});
     for (const auto& f : t.files) files.push_back({f.path, f.hash, to_json(f.lines)});
     json one = {{"name", t.name}, {"passed", t.passed}, {"units", std::move(units)}, {"files", std::move(files)}};
+    if (!loaded.empty()) one["loaded"] = std::move(loaded);
     if (!t.asked.empty()) one["asked"] = t.asked;
     tests.push_back(std::move(one));
   }

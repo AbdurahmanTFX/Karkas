@@ -16,6 +16,7 @@
 #include "kk/guarantees/change.hpp"
 #include "kk/project/ksl.hpp"
 #include "kk/test/code_project.hpp"
+#include "kk/test/scripted_rig.hpp"
 #include "kk/test/toy_words.hpp"
 
 using namespace kk;
@@ -66,16 +67,19 @@ struct Lib {
   // A test that ran these functions as they are now.
   void ran(const std::string& test, const std::vector<std::pair<std::string, std::string>>& units, bool passed = true) {
     const State s(p);
-    TestFacts f;
-    f.name = test;
-    f.passed = passed;
+    TestRan result;
+    result.passed = passed;
     for (const auto& [block, unit] : units) {
       const auto u = s.graph->find(block, unit);
       REQUIRE(u);
-      f.units.push_back({block, unit, 3, s.graph->units[*u].hash});
+      const auto& at = s.graph->units[*u].at.front();
+      result.lines[at.path].push_back(at.from);
     }
+    test::ScriptedRig rig(p.path(), {{test, std::move(result)}});
+    auto m = measure_tests(rig, *s.graph, {});
+    REQUIRE(m);
     std::erase_if(map.tests, [&](const TestFacts& t) { return t.name == test; });
-    map.tests.push_back(std::move(f));
+    map.tests.push_back(std::move(m->tests.at(0)));
   }
   [[nodiscard]] Review against(const State& before) const {
     const State now(p);
@@ -149,6 +153,21 @@ TEST_CASE("review: code that changed under a guarantee nobody confirmed since") 
   CHECK(contains(text, "! fse:table.G2 keeps(order)"));
   CHECK(contains(text, "fails: \"the order stays\""));
   CHECK(contains(text, "karkas spec holds fse:table G2 --human"));
+}
+
+TEST_CASE("review: the tests of a changed constant are those of the functions made with it") {
+  Lib l;
+  l.p.edit("fse/impl/fse.cpp", "int sort_table(int n) { return n * 2; }", "constexpr int kStep = 2;\nint sort_table(int n) { return n * kStep; }");
+  l.write_hashes();
+  l.ran("the order stays", {{"fse", "sort_table"}});
+  l.ran("nothing of it", {{"fse", "helper"}});
+  const State before(l.p);
+  CHECK(l.against(before).tests == 0);
+  l.p.edit("fse/impl/fse.cpp", "kStep = 2", "kStep = 3");
+  const auto r = l.against(before);
+  CHECK(r.functions == 1);
+  CHECK(r.tests == 1);
+  CHECK(r.old == std::vector<std::string>{"the order stays"});
 }
 
 TEST_CASE("review: a guarantee that is gone or says something else, and who relied on it") {

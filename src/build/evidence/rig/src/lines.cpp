@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "kk/base/error.hpp"
@@ -143,19 +144,50 @@ RanLines read_gcov(std::string_view report, const fs::path& tree) {
 
 RanLines read_lcov(std::string_view report, const fs::path& tree) {
   std::map<std::string, std::set<int>> ran;
+  // One record: a file with its lines and its functions.
   std::string file;
+  std::set<int> lines;
+  std::vector<std::pair<int, std::string>> begins;  // the first line of a function
+  std::map<std::string, std::vector<bool>> called;  // by name, in the order of the functions
+  auto keep = [&] {
+    // The line a function begins at also runs when its file is loaded and the function is only made known.
+    std::set<int> never, some;
+    std::map<std::string, std::size_t> nth;
+    for (const auto& [at, name] : begins) {
+      const auto& of = called[name];
+      if (const auto n = nth[name]++; n < of.size()) (of[n] ? some : never).insert(at);
+    }
+    std::erase_if(lines, [&](int n) { return never.contains(n) && !some.contains(n); });
+    if (!file.empty()) ran[file].insert(lines.begin(), lines.end());
+    file.clear();
+    lines.clear();
+    begins.clear();
+    called.clear();
+  };
   while (!report.empty()) {
     const auto line = next_line(report);
+    const auto rest = line.substr(line.find(':') + 1);
+    const auto comma = rest.find(',');
     if (line.starts_with("SF:")) {
-      file = in_tree(line.substr(3), tree);
-    } else if (line.starts_with("DA:") && !file.empty()) {
-      const auto rest = line.substr(3);
-      const auto comma = rest.find(',');
+      keep();
+      file = in_tree(rest, tree);
+    } else if (line == "end_of_record") {
+      keep();
+    } else if (comma == std::string_view::npos) {
+      continue;
+    } else if (line.starts_with("FN:")) {  // <first line>,[<last line>,]<name>
+      auto name = rest.substr(comma + 1);
+      if (const auto last = name.find(','); last != std::string_view::npos && last > 0 && name.substr(0, last).find_first_not_of("0123456789") == std::string_view::npos) name.remove_prefix(last + 1);
+      if (const auto at = number(rest.substr(0, comma))) begins.emplace_back(*at, std::string(name));
+    } else if (line.starts_with("FNDA:")) {  // <count>,<name>
+      called[std::string(rest.substr(comma + 1))].push_back(number(rest.substr(0, comma)).value_or(0) > 0);
+    } else if (line.starts_with("DA:")) {
       const auto at = number(rest.substr(0, comma));
-      const auto count = comma == std::string_view::npos ? std::string_view() : base::trim(rest.substr(comma + 1));
-      if (at && !count.empty() && count[0] >= '1' && count[0] <= '9') ran[file].insert(*at);
+      const auto count = base::trim(rest.substr(comma + 1));
+      if (at && !count.empty() && count[0] >= '1' && count[0] <= '9') lines.insert(*at);
     }
   }
+  keep();
   return sorted(ran);
 }
 

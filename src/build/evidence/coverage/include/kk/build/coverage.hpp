@@ -21,7 +21,7 @@ namespace kk::build {
 struct Covered {
   std::string block, unit;
   int lines = 0;
-  std::string hash;  // of its code then
+  std::string hash;  // of its code then, with the types and constants it is made with
   bool operator==(const Covered&) const = default;
 };
 // A file a test is made of; it belongs to no block.
@@ -35,6 +35,7 @@ struct TestFacts {
   bool passed = true;
   std::vector<Covered> units;    // by block, then by name
   std::vector<TestFile> files;
+  std::vector<Covered> loaded = {};  // what of a file runs when it is loaded and is no function: constants, bodies of classes
   std::string asked = {};        // what a model saw when it said which guarantees this test checks, a hash; "": none was asked
 };
 struct TestMap {

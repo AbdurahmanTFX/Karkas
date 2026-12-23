@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -152,8 +153,19 @@ class Reading {
     for (const auto& u : before_.graph->units) {
       if (!after_.graph->find(u.block, u.name)) names.insert({u.block, u.name});
     }
+    // A constant or a type runs in the functions made with it.
+    std::map<Name, bool> known;
+    auto touched = [&](const Covered& c) {
+      const Name name{c.block, c.unit};
+      if (names.contains(name)) return true;
+      const auto [it, fresh] = known.emplace(name, false);
+      if (const auto u = fresh ? after_.graph->find(c.block, c.unit) : std::nullopt) {
+        it->second = std::ranges::any_of(after_.graph->made_with(*u), [&](std::size_t x) { return changed_.contains(x); });
+      }
+      return it->second;
+    };
     for (const auto& t : map_.tests) {
-      if (std::ranges::none_of(t.units, [&](const Covered& c) { return names.contains({c.block, c.unit}); })) continue;
+      if (std::ranges::none_of(t.units, touched) && std::ranges::none_of(t.loaded, touched)) continue;
       ++r_.tests;
       const auto state = state_of(&t);
       if (state == '-') r_.failing.push_back(t.name);
