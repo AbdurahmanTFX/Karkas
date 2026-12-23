@@ -398,6 +398,29 @@ TEST_CASE("mcp mode: a wait for a run that has ended returns at once, not when w
   CHECK(core::contains(text, "Run r1.jsonl ended: done."));
 }
 
+TEST_CASE("mcp mode: a session Karkas started is told to stop when the program it serves was killed") {
+  // The window closed during the work and the program ended without a word in its journal: the session went on asking for the next turn,
+  // for ever and on the user's account.
+  test::TempDir d;
+  const auto run = d.path() / ".karkas" / "runs" / "A.jsonl";
+  std::filesystem::create_directories(run.parent_path());
+  const auto began = [&](int pid) {
+    REQUIRE(core::write_file(run, fmt::format(R"({{"type":"run_start","ticket":"","role":"worker","block":"b","pid":{}}})" "\n", pid)));
+  };
+  const auto marker = agents::RunLauncher::marker(d.path(), "A.jsonl");
+  std::filesystem::create_directories(marker.parent_path());
+  REQUIRE(core::write_file(marker, "\n"));
+  agents::McpTurns turns(d.path());
+  began(core::current_pid());
+  CHECK(core::contains(turns.next("A.jsonl", 0, false), "No turn of run A.jsonl waits yet"));
+  began(999999999);
+  const auto ended = turns.next("A.jsonl", 0, false);
+  CHECK_MESSAGE(core::contains(ended, "Run A.jsonl ended: its program was stopped."), ended);
+  // Who serves by hand may sit in a sandbox that does not see the program, and a person sees that nothing comes.
+  std::filesystem::remove(marker);
+  CHECK(core::contains(turns.next("A.jsonl", 0, false), "No turn of run A.jsonl waits yet"));
+}
+
 TEST_CASE("mcp mode: a wait for a run this project does not have returns at once and says so") {
   // A session that reached the karkas server of another project (OpenCode took its project from the PWD of
   // karkas-gui) asked for its run there: the answer was "no turn waits yet, call again", forever.

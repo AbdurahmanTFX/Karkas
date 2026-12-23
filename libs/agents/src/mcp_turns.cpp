@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "kk/core/paths.hpp"
+#include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/tickets.hpp"
 #include "kk/llm/discover.hpp"
@@ -387,7 +388,11 @@ std::string McpTurns::run_end(const std::string& run) const {
       terminal = str(j["data"], "terminal");
     }
   }
-  return {};
+  // A program that was killed wrote no end, and a session it started would ask for ever. Only for these: who serves by hand may sit in a
+  // sandbox that does not see the program.
+  const auto start = json::parse(text->substr(0, text->find('\n')), nullptr, false);
+  const int pid = start.is_object() ? start.value("pid", 0) : 0;
+  return pid > 0 && !core::pid_alive(pid) && fs::exists(RunLauncher::marker(root_, run)) ? "its program was stopped" : "";
 }
 
 // The newest run among `seen` with the same role (and preferably block) as `t`, from what was shown.
