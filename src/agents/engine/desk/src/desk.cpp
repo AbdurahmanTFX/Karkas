@@ -134,6 +134,10 @@ void Desk::say(const std::string& m) {
   if (opts.progress) opts.progress(m);
 }
 
+void Desk::say_spent(const AgentResult& r) {
+  if (r.steps > 0) say(fmt::format("{} · {} step{} · ${:.4f}", r.model, r.steps, r.steps == 1 ? "" : "s", r.cost));
+}
+
 void Desk::reindex() {
   std::lock_guard lk(mu);
   if (auto r = idx->update({false, analyzer}); !r) spdlog::warn("index: {}", r.error().str());

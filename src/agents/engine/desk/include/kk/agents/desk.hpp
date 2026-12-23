@@ -67,6 +67,7 @@ struct Desk {
   std::map<std::string, std::string> navigator_tier;  // scope → tier after escalations
 
   void say(const std::string& m);
+  void say_spent(const AgentResult& r);  // which AI a run had and what it took: "deepseek-chat · 3 steps · $0.0021"
   void reindex();
   Result<project::Schema> schema();
   std::string prompt(const std::string& name, std::vector<std::pair<std::string, std::string>> vars);

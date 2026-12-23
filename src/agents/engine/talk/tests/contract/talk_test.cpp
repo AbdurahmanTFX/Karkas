@@ -389,17 +389,45 @@ TEST_CASE("talk: in a notes project the notes assistant answers and knows the co
   test::vault(d);
   test::ScriptedModel model;
   test::FakeTests tests;
+  std::vector<std::string> progress;
   agents::EngineOptions o;
   o.providers = model.factory();
   o.tests = &tests;
+  o.progress = [&progress](const std::string& line) { progress.push_back(line); };
   auto desk = agents::Desk::open(d.path(), test::test_config(), o);
   REQUIRE(desk);
+  model.text("Привет!");
+  const auto hello = agents::talk(**desk, {.message = "привет"});
+  REQUIRE_MESSAGE(hello, (hello ? "" : hello.error().str()));
+  CHECK(*hello == "Привет!\n");  // words are an answer here too, without a tool
+  REQUIRE(model.calls.size() == 1);
+  REQUIRE(progress.size() == 1);  // which AI it was and what it took is no part of the answer
+  CHECK_MESSAGE(base::contains(progress[0], " · 1 step · $"), progress[0]);
+  model.calls.clear();
   model.tool("finish", {{"answer", "Да, про бюджет."}, {"summary", ""}});
   const auto r = agents::talk(**desk, {.message = "а кроме неё?", .scope = "plan.start", .before = {human("какие есть заметки?"), {.kind = Line::Kind::Result, .text = "Запуск.", .mode = "talk"}}});
   REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
-  CHECK(base::contains(*r, "Да, про бюджет."));
+  CHECK(*r == "Да, про бюджет.\n");
   const auto sent = test::ScriptedModel::request_text(model.calls[0].req);
   CHECK(base::contains(sent, "assistant of a notes project"));
   CHECK(base::contains(sent, "какие есть заметки?"));
   CHECK(base::contains(sent, "Запуск."));
+
+  // What it proposes is said by the program, the answer stays its own words.
+  model.calls.clear();
+  progress.clear();
+  model.tool("new_note", {{"title", "Офис"}, {"text", "Аренда."}});
+  model.text("Предложил заметку про офис.");
+  const auto proposed = agents::talk(**desk, {.message = "заведи заметку про офис"});
+  REQUIRE_MESSAGE(proposed, (proposed ? "" : proposed.error().str()));
+  CHECK(*proposed == "Предложил заметку про офис.\n");
+  REQUIRE(progress.size() == 3);
+  CHECK_MESSAGE(base::contains(progress[0], " · 2 steps · $"), progress[0]);
+  CHECK(progress[1] == "proposal N-0001: 1 edit (+ ofis)");
+  CHECK(base::contains(progress[2], "karkas proposal approve N-0001"));
+  // And remembered.
+  model.calls.clear();
+  model.text("Ждёт вашего решения.");
+  REQUIRE(agents::talk(**desk, {.message = "и что с ней?", .before = {human("заведи заметку про офис"), {.kind = Line::Kind::Progress, .text = progress[1]}, {.kind = Line::Kind::Result, .text = *proposed, .mode = "talk"}}}));
+  CHECK(base::contains(test::ScriptedModel::request_text(model.calls[0].req), "[Karkas: proposal N-0001: 1 edit (+ ofis)]"));
 }

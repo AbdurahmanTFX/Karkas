@@ -44,7 +44,7 @@ Said turn_of(const project::ConversationLine& l, std::size_t most) {
       return {true, note(text)};
     case Kind::Error: return {true, note("error: " + text)};
     case Kind::Info: return {true, note(text)};
-    case Kind::Progress: return {true, text.starts_with("created T-") ? note(text) : std::string()};
+    case Kind::Progress: return {true, text.starts_with("created T-") || text.starts_with("proposal N-") ? note(text) : std::string()};
     case Kind::Log: break;
   }
   return {};

@@ -45,6 +45,7 @@ Result<std::string> notes(Desk& desk, const std::string& request, const std::str
   spec.system_text = desk.prompt("notes", {});
   spec.context_text = notes_overview(*s, "");
   spec.history = std::move(before);
+  spec.converses = true;  // a question needs no proposal, nor the tool that ends one (docs/adr/0098)
   std::string task = "Request of the human: " + std::string(base::trim(request)) + "\n";
   if (about.size() > 1) task += "The human selected these notes and topics: change only them and the notes inside them.\n";
   for (const auto& id : about) {
@@ -56,20 +57,20 @@ Result<std::string> notes(Desk& desk, const std::string& request, const std::str
   spec.max_steps = std::max(desk.cfg.max_steps_worker, 12);
   spec.max_tokens = desk.cfg.max_tokens_per_run;
   spec.timeout = std::chrono::seconds(desk.cfg.run_timeout_s);
-  desk.say(fmt::format("notes assistant ({}): {}", spec.tier, shorten(std::string(base::trim(request)), 80)));
   NotesToolHost host(*s, scope);
   auto res = desk.run(spec, host);
+  desk.say_spent(res);
   if (res.outcome == "cancelled") return kk::fail("cancelled", "stopped: the proposal was not made");
   if (res.outcome == "error" && host.edits().empty()) return kk::fail("notes", "the assistant failed: " + res.error);
   std::string out;
   std::string answer = host.answer().empty() ? res.final_text : host.answer();
   if (!answer.empty()) out += std::string(base::trim(answer)) + "\n";
-  if (!res.terminal()) out += fmt::format("(the assistant stopped: {}{})\n", res.outcome, res.error.empty() ? "" : ", " + res.error);
+  if (!res.terminal() && res.outcome != "answer") out += fmt::format("(the assistant stopped: {}{})\n", res.outcome, res.error.empty() ? "" : ", " + res.error);
   if (!host.edits().empty()) {
     NotesProposal p;
     p.request = std::string(base::trim(request));
     p.scope = scope;
-    p.summary = host.summary().empty() ? fmt::format("{} edits", host.edits().size()) : host.summary();
+    p.summary = host.summary().empty() ? fmt::format("{} edit{}", host.edits().size(), host.edits().size() == 1 ? "" : "s") : host.summary();
     p.edits = host.edits();
     auto made = NotesProposalStore(desk.root).create(std::move(p));
     if (!made) return std::unexpected(made.error());
@@ -84,7 +85,6 @@ Result<std::string> notes(Desk& desk, const std::string& request, const std::str
       out += fmt::format("next: karkas proposal show {0}   karkas proposal approve {0}   karkas proposal reject {0}\n", made->id);
     }
   }
-  out += fmt::format("cost ${:.4f} · {} steps · {}\n", res.cost, res.steps, res.model);
   return out;
 }
 

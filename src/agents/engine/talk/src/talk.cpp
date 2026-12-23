@@ -106,6 +106,19 @@ void say_what_waits(Desk& desk, const std::set<std::string>& before, const std::
   }
 }
 
+// An answer about notes ends with two lines of the program when something is proposed: they are said like all that waits, and the words
+// of the assistant stay alone.
+std::string only_words(Desk& desk, const std::string& text) {
+  const auto lines = base::split(base::trim(text), '\n');
+  if (lines.size() < 3) return text;
+  const auto& proposal = lines[lines.size() - 2];
+  const auto& then = lines.back();
+  if (!proposal.starts_with("proposal N-") || !(then.starts_with("next: karkas proposal ") || then.starts_with("auto: "))) return text;
+  desk.say(proposal);
+  desk.say(then);
+  return base::join({lines.begin(), lines.end() - 2}, "\n") + "\n";
+}
+
 std::string why_no_answer(const AgentResult& r) {
   if (r.outcome == "error") return "the AI of the chat did not answer: " + r.error;
   if (r.outcome == "refusal") return "the AI of the chat refused to answer";
@@ -124,7 +137,9 @@ Result<std::string> talk(Desk& desk, const TalkOptions& options) {
   auto before = history_of(options.before, room.chapter);
   const auto s = desk.schema();
   if (!s) return std::unexpected(s.error());
-  if (project::is_notes_project(s->project)) return notes(desk, message, options.scope, std::move(before));
+  if (project::is_notes_project(s->project)) {
+    return notes(desk, message, options.scope, std::move(before)).transform([&desk](const std::string& text) { return only_words(desk, text); });
+  }
 
   AgentSpec spec;
   spec.role = Role::Assistant;
@@ -143,7 +158,7 @@ Result<std::string> talk(Desk& desk, const TalkOptions& options) {
   AssistantTools tools(desk, options, *s);
   const auto r = desk.run(spec, tools);
   say_what_waits(desk, waited, tools.last_step());
-  if (r.steps > 0) desk.say(fmt::format("{} · {} step{} · ${:.4f}", r.model, r.steps, r.steps == 1 ? "" : "s", r.cost));
+  desk.say_spent(r);
   if (r.outcome == "cancelled") return kk::fail("cancelled", "stopped");
   if (r.outcome != "answer") return kk::fail("talk", why_no_answer(r));
   return std::string(base::trim(r.final_text)) + "\n";
