@@ -3,6 +3,7 @@
 #include "kk/base/error.hpp"
 #include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
+#include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
 #include "kk/models/clients.hpp"
 #include "kk/models/launcher.hpp"
@@ -407,7 +408,11 @@ std::string McpTurns::run_end(const std::string& run) const {
       terminal = base::json_str(j["data"], "terminal");
     }
   }
-  return {};
+  // A program that was killed wrote no end, and a session it started would ask for ever (docs/adr/0098). Only for these: who serves by hand
+  // may sit in a sandbox that does not see the program.
+  const auto start = run_start(root_, run);
+  const int pid = start.is_object() ? start.value("pid", 0) : 0;
+  return pid > 0 && !base::pid_alive(pid) && fs::exists(RunLauncher::marker(root_, run)) ? "its program was stopped" : "";
 }
 
 // The newest run among `seen` with the same role (and preferably block) as `t`, from what was shown.

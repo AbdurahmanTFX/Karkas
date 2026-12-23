@@ -832,6 +832,29 @@ TEST_CASE("mcp mode: the client that answers for the assistant goes back to its 
   CHECK(base::contains(turns.next("B.jsonl", 0, false), "nothing is left to serve"));
 }
 
+TEST_CASE("mcp mode: a session Karkas started is told to stop when the program it serves was killed (ADR 0098)") {
+  // The assistant's session waits while the agents work. The window closed meanwhile, the program ended without a word in its journal:
+  // the session went on asking for the next turn, for ever and on the user's account.
+  test::TempDir d;
+  const auto run = d.path() / ".karkas" / "runs" / "A.jsonl";
+  std::filesystem::create_directories(run.parent_path());
+  const auto began = [&](int pid) {
+    REQUIRE(base::write_file(run, fmt::format(R"({{"type":"run_start","ticket":"","role":"assistant","block":"root","pid":{}}})" "\n", pid)));
+  };
+  const auto marker = models::RunLauncher::marker(d.path(), "A.jsonl");
+  std::filesystem::create_directories(marker.parent_path());
+  REQUIRE(base::write_file(marker, "\n"));
+  models::McpTurns turns(d.path());
+  began(base::current_pid());
+  CHECK(base::contains(turns.next("A.jsonl", 0, false), "No turn of run A.jsonl waits yet"));
+  began(999999999);
+  const auto ended = turns.next("A.jsonl", 0, false);
+  CHECK_MESSAGE(base::contains(ended, "Run A.jsonl ended: its program was stopped. Nothing is left to serve. Stop."), ended);
+  // Who serves by hand may sit in a sandbox that does not see the program, and a person sees that nothing comes.
+  std::filesystem::remove(marker);
+  CHECK(base::contains(turns.next("A.jsonl", 0, false), "No turn of run A.jsonl waits yet"));
+}
+
 TEST_CASE("mcp mode: a session for the assistant starts at once, nobody else would take its turn (ADR 0098)") {
   const auto took = [](const char* role) {
     test::TempDir d{"launch_talk"};
