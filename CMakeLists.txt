@@ -76,6 +76,7 @@ endif()
 add_subdirectory(src)
 if(KARKAS_TESTS)
   add_subdirectory(tests/integration)
+  add_subdirectory(tests/nodes)
 endif()
 
 include(Packaging)
