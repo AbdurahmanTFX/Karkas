@@ -34,3 +34,22 @@ use     analysis.units
 inv     code that is there is never replaced, only a skeleton
 inv     nothing is taken into a project with imported code unless a person says so
 inv     what cannot be done is said, nothing is left out in silence
+part    pieces code=46d1d235ea14f968 pieces.cpp pieces.hpp
+part    taking code=17388e7dd13f07e2 taking.cpp taking.hpp
+part    laying code=967e66c35278d646 laying.cpp
+give    pieces.G1 reads(signature) ev=definitions_of,functions_of at=9607a6a4b15c59dc
+give    pieces.G2 builds(code_text) ev=as_classic_script,as_required_test at=2791ceb4024e7a66
+give    taking.G1 builds(card_change) ev=plan_take,take at=2f5f8c1fc9480fa8
+give    taking.G2 builds(card) @from_shop ev=fill_card,fill_cards,fill_change at=0f576f468685c339
+give    taking.G3 verifies(card_change) @from_shop ev=check_proposal,propose_change at=06ea392461c4d804
+give    taking.G4 computes(offer) ev=offers at=caf2ed5f50c4a2b6
+give    laying.G1 writes(laid_code) ev=lay_code at=331fe2595f5e7a55
+give    laying.G2 writes(formula) @from_shop ev=lay_code at=331fe2595f5e7a55
+give    laying.G3 sets(word, dictionary) @from_shop ev=lay_code at=331fe2595f5e7a55
+give    laying.G4 reports(laid_code, reader) ev=to_text at=a71ea92080ccace3
+need    taking.A1 builds(catalogue)
+need    taking.A2 computes(companion)
+need    taking.A3 reads(signature)
+need    laying.A1 builds(catalogue)
+need    laying.A2 builds(code_text)
+need    laying.A3 writes(formula)

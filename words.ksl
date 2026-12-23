@@ -113,6 +113,17 @@ type    smallest_set "the fewest things that still make a test fail"
 type    broken_contract "what the parts of a failing change rely on of each other"
 type    change_review "a change for whoever has to say yes to it"
 
+# ready blocks
+type    node "a ready block of the shop: a card with a formula, its code and tests in several languages"
+type    companion is=node "a node another one works with: it comes along"
+type    node_issue of=node "what a node lacks before others can believe it"
+type    catalogue "the nodes there are and the words of their formulas"
+type    node_choice of=catalogue "the smallest sets of nodes that give all of what is needed"
+type    shared_claim is=claim "what several nodes guarantee, said in the narrowest words that fit all of them"
+type    offer of=catalogue "the nodes a project may take"
+type    card_change of=project "a change of the cards that waits for its approval"
+type    laid_code is=code_file "the files of a node beside its card in a project"
+
 # models
 type    model_answer "what a model said"
 type    model_bill "the runs, tokens and money of a step"
@@ -156,6 +167,7 @@ cond    undivided not=divided "nobody has divided the block"
 cond    marked not=unmarked "the part has a formula"
 cond    unmarked not=marked "nobody has written the formula of the part"
 cond    behind "the code changed since the formula was written"
+cond    from_shop "the card names a node of the shop as its origin"
 cond    cmake_project not=own_commands "the project is built with CMake"
 cond    own_commands not=cmake_project "the project says itself how it is built and tested"
 

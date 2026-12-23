@@ -17,3 +17,13 @@ use     base.text
 use     project.model
 inv     what the architect may take has room in a prompt, one line a node
 inv     nothing is taken at once: it is a change that waits for its approval
+part    telling code=32eeef56aa1999d4
+give    telling.G1 reports(catalogue, reader) ev=list_text at=ccceac842e1c523a
+give    telling.G2 reports(node, reader) ev=node_text at=853eb61922d830fc
+give    telling.G3 reports(node_choice, reader) ev=to_text at=a0cd54c02f3421e1
+give    telling.G4 reports(shared_claim, reader) ev=to_text at=a0cd54c02f3421e1
+give    telling.G5 reports(offer, agent) ev=offer_text at=8abbcc1331660c66
+need    telling.A1 builds(catalogue)
+need    telling.A2 computes(node_choice)
+need    telling.A3 orders(node)
+need    telling.A4 builds(card_change)
