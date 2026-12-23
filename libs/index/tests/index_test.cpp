@@ -260,6 +260,35 @@ TEST_CASE("watch: inotify reports card and ticket changes after a debounce (GUI 
   CHECK_FALSE(w.running());
 }
 
+TEST_CASE("watch: what other programs keep in folders of their own wakes nobody") {
+  test::FixtureCopy p("wavkit");
+  const std::vector<std::filesystem::path> theirs = {p / ".tool/work/run.log", p / ".venv/lib/x.py", p / "blocks/dsp/gain/__pycache__/x.pyc"};
+  for (const auto& f : theirs) test::write(f, "one\n");
+  std::mutex mu;
+  std::condition_variable cv;
+  int events = 0;
+  index::Watcher w;
+  REQUIRE(w.start(p.path(), [&] {
+    std::lock_guard lk(mu);
+    ++events;
+    cv.notify_all();
+  }, std::chrono::milliseconds(20)));
+  auto comes = [&](std::chrono::milliseconds within) {
+    std::unique_lock lk(mu);
+    return cv.wait_for(lk, within, [&] { return events > 0; });
+  };
+  for (const auto& f : theirs) {
+    CAPTURE(f.string());
+    test::write(f, "two\n");
+    CHECK_FALSE(comes(std::chrono::milliseconds(200)));  // the whole project would be read for it
+    std::lock_guard lk(mu);
+    events = 0;
+  }
+  test::write(p / ".karkas/tickets/T-0001.ksl", "@ticket T-0001\nkind    bug\n");
+  CHECK(comes(std::chrono::seconds(5)));
+  w.stop();
+}
+
 TEST_CASE("index: a new ticket or run journal alone refreshes those tables without analyzing or checking the code (ADR 0029)") {
   test::FixtureCopy p("wavkit");
   auto idx = open_index(p.path());

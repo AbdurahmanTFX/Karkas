@@ -19,7 +19,7 @@ class Watcher {
   Watcher(const Watcher&) = delete;
   Watcher& operator=(const Watcher&) = delete;
 
-  // Watches `root` recursively (skipping build*, .git, .karkas/index.db*). Starts a
+  // Watches `root` recursively (skipping build*, hidden folders but .karkas, .karkas/index.db*). Starts a
   // background thread that calls `cb` (from that thread).
   kk::VoidResult start(const std::filesystem::path& root, Callback cb,
                        std::chrono::milliseconds debounce = std::chrono::milliseconds(150));
