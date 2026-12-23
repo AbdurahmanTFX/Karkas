@@ -654,10 +654,13 @@ void SketchLayer::send(const Model& m) {
     design_.msg = plan.error;
     return;
   }
-  if (s_.chat.busy()) {
-    design_.msg = tr("The chat is busy, try again when it is done");
+  // design --sketch | expand <group> --sketch | a task
+  const std::string message = plan.sent == "task" ? "/task " + plan.text : "/" + base::join(plan.args, " ");
+  if (s_.chat.has(message)) {
+    design_.msg = tr("The chat has it already");
     return;
   }
+  const bool waits = s_.chat.busy();
   bool again = !design_.sketch.sent.empty();
   design_.save();
   bool sent = false;
@@ -670,9 +673,9 @@ void SketchLayer::send(const Model& m) {
       if (plan.args[i] == "--block") in.push_back(plan.args[i + 1]);
     }
     ChatScope where = in.empty() ? ChatScope{} : ChatScope{ChatScope::Kind::Block, base::join(in, ", ")};
-    sent = s_.chat.send("/task " + plan.text, where);
+    sent = s_.chat.send(message, where);
   } else {
-    sent = s_.chat.send("/" + base::join(plan.args, " "));  // design --sketch | expand <group> --sketch
+    sent = s_.chat.send(message);
   }
   if (!sent) {
     design_.msg = tr("It did not start, see the chat");
@@ -682,8 +685,9 @@ void SketchLayer::send(const Model& m) {
     if (!again && plan.sent == "task") design_.sketch.sent = plan.sent;
     design_.sketch.sent_at = base::unix_now();
     design_.save();
-    design_.msg = again ? tr("Given to the orchestrator, see the chat")
-                        : tr("Given to the architect, see the chat");
+    design_.msg = waits ? tr("It waits its turn in the chat")
+                  : again ? tr("Given to the orchestrator, see the chat")
+                          : tr("Given to the architect, see the chat");
   }
   s_.shown.chat = true;
   s_.ask.chat_window = true;

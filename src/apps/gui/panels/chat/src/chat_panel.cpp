@@ -233,7 +233,8 @@ void ChatPanel::user_turn(const Model* m, const ChatEntry& e, float x, float col
 }
 
 void ChatPanel::waiting_turns(const Model* m, float x, float col) {
-  // Messages that go out when the present one is answered; until then each can be taken back into the box.
+  // Messages that go out when the present one is answered; until then each can be taken back into the box. One left by a window that was
+  // closed goes out when the human says so.
   const auto waiting = s_.chat.waiting();
   const float fs = ImGui::GetFontSize();
   for (std::size_t i = 0; i < waiting.size(); ++i) {
@@ -241,18 +242,25 @@ void ChatPanel::waiting_turns(const Model* m, float x, float col) {
     ImGui::PushID(static_cast<int>(i));
     ImGui::Dummy(ImVec2(1, fs * 0.8f));
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.55f);
-    user_turn(m, {.kind = ChatEntry::Kind::User, .text = waiting[i], .mode = waiting[i].starts_with('/') ? "command" : "talk"}, x, col);
+    const auto& [text, held] = waiting[i];
+    user_turn(m, {.kind = ChatEntry::Kind::User, .text = text, .mode = text.starts_with('/') ? "command" : "talk"}, x, col);
     ImGui::PopStyleVar();
-    const std::string say = with_icon(Icon::Clock, tr("Waits its turn"));
-    const float w = ImGui::CalcTextSize(say.c_str()).x + fs * 0.4f + ui::icon_button_width(Icon::Close, nullptr);
+    const std::string say = with_icon(Icon::Clock, held ? tr("Not sent") : tr("Waits its turn"));
+    const float w = ImGui::CalcTextSize(say.c_str()).x + fs * 0.4f + ui::icon_button_width(Icon::Close, nullptr) +
+                    (held ? ui::icon_button_width(Icon::ArrowUp, tr("Send")) + fs * 0.4f : 0.0f);
     const ImVec2 at = ImGui::GetCursorScreenPos();
     ImGui::SetCursorScreenPos(ImVec2(x + col - w, at.y));
     ImGui::AlignTextToFramePadding();
     ui::muted("%s", say.c_str());
+    if (held && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The window was closed before its turn came"));
     ImGui::SameLine(0, fs * 0.4f);
+    if (held) {
+      if (ui::icon_button("go", Icon::ArrowUp, nullptr, false, tr("Send"))) s_.chat.let_go(i);
+      ImGui::SameLine(0, fs * 0.4f);
+    }
     if (ui::icon_button("back", Icon::Close, tr("Do not send it: back into the box"))) {
-      const auto text = s_.chat.take_back(i);
-      field_.set(base::trim(field_.text()).empty() ? text : field_.text() + "\n" + text);
+      const auto back = s_.chat.take_back(i);
+      field_.set(base::trim(field_.text()).empty() ? back : field_.text() + "\n" + back);
       s_.ask.chat_box = true;
     }
     ImGui::PopID();
@@ -386,7 +394,7 @@ void ChatPanel::change_card(const Model* m, const std::string& id, float col, co
   const auto* change = change_of(m, id);
   if (change == nullptr) return;  // named, but gone
   const bool waits = change->status.value == "pending";
-  const bool said_yes = waits && yes_to_ == id && (s_.chat.busy() || !s_.chat.waiting().empty());  // the program is at it
+  const bool said_yes = waits && yes_to_ == id && (s_.chat.busy() || !std::ranges::all_of(s_.chat.waiting(), &Chat::Waiting::held));  // the program is at it
   const bool pending = waits && !said_yes;
   const float fs = ImGui::GetFontSize();
   ImGui::PushID(id.c_str());
@@ -1059,7 +1067,7 @@ void ChatPanel::conversation(const Model* m, bool inside_editor) {
   const float pad = std::round(fs * 1.0f);
   const float col = std::max(fs * 10, std::floor(std::min(avail.x - pad * 2, fs * 48)));
   const float x = area.x + std::floor((avail.x - col) * 0.5f);
-  const bool blank = cache_.empty();
+  const bool blank = cache_.empty() && s_.chat.waiting().empty();
   // The box: in the middle until there is a conversation, then at the bottom.
   const float edge = std::round(fs * 0.6f);
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(std::round(fs * 0.4f), std::round(fs * 0.5f)));

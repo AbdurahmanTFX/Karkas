@@ -43,6 +43,12 @@ std::vector<ChatEntry> of_kind(const std::vector<ChatEntry>& all, ChatEntry::Kin
   return out;
 }
 
+Args texts(const std::vector<gui::Chat::Waiting>& all) {
+  Args out;
+  for (const auto& w : all) out.push_back(w.text);
+  return out;
+}
+
 }  // namespace
 
 TEST_CASE("chat: what is written goes to the assistant, with the blocks or the ticket it is about (ADR 0098)") {
@@ -306,7 +312,7 @@ TEST_CASE("chat: the assistant talks: its words come as they are said, its answe
   CHECK(all[3].ticket == "T-0007");  // the one it had worked on, not one it mentions
   // The next message waits for the end of that session, then it goes out by itself.
   REQUIRE(chat.send("and now?"));
-  CHECK(chat.waiting() == Args{"and now?"});
+  CHECK(texts(chat.waiting()) == Args{"and now?"});
   chat.tick();
   CHECK(chat.entries().size() == 4);
   test::write(d / "go", "");
@@ -345,8 +351,12 @@ TEST_CASE("chat: what is written while the assistant works waits its turn and ca
   REQUIRE(chat.send("a mistake"));
   REQUIRE(chat.send("/check"));
   CHECK_FALSE(chat.send("  "));
-  CHECK(chat.waiting() == Args{"second", "a mistake", "/check"});
+  CHECK(texts(chat.waiting()) == Args{"second", "a mistake", "/check"});
+  CHECK(chat.has("first"));
+  CHECK(chat.has(" /check\n"));
+  CHECK_FALSE(chat.has("a mista"));
   CHECK(chat.take_back(1) == "a mistake");
+  CHECK_FALSE(chat.has("a mistake"));
   CHECK(chat.take_back(7).empty());
   chat.tick();  // the first still works
   CHECK(chat.entries().size() == 1);
@@ -359,6 +369,57 @@ TEST_CASE("chat: what is written while the assistant works waits its turn and ca
   std::vector<std::string> said;
   for (const auto& e : of_kind(chat.entries(), ChatEntry::Kind::User)) said.push_back(e.text + " " + e.mode);
   CHECK(said == Args{"first talk", "second talk", "/check command"});
+  CHECK_FALSE(chat.has("/check"));  // it is done
+}
+
+TEST_CASE("chat: what waited when the window closed is there in the next one and goes out when the human says so (ADR 0099)") {
+  test::TempDir d{"chat"};
+  const auto root = d.path() / "proj";
+  const auto kept = root / ".karkas/cache/unsent.json";
+  std::filesystem::create_directories(root / ".karkas");
+  auto cli = fake_cli(d, "printf '%s ' \"$@\" >> \"$(dirname \"$0\")/args\"\nwhile [ ! -f \"$(dirname \"$0\")/go\" ]; do sleep 0.05; done\necho ok\n");
+  {
+    gui::Chat chat(root, cli, {});
+    REQUIRE(chat.send("first"));
+    REQUIRE(chat.send("second", {gui::ChatScope::Kind::Ticket, "T-0003"}));
+    REQUIRE(chat.approve("C-0002", "I approve C-0002", {gui::ChatScope::Kind::Block, "mix"}));
+    CHECK_FALSE(chat.waiting()[0].held);
+  }  // the first is stopped
+  test::write(d / "go", "");
+  std::filesystem::remove(d / "args");
+  gui::Chat chat(root, cli, {});
+  CHECK(texts(chat.waiting()) == Args{"second", "I approve C-0002"});
+  CHECK(chat.waiting()[0].held);
+  CHECK(chat.waiting()[1].held);
+  chat.tick();  // nothing goes out by itself: it may be days later
+  CHECK_FALSE(chat.busy());
+  CHECK(chat.waiting().size() == 2);
+  // What is written now does not wait for them.
+  REQUIRE(chat.send("third"));
+  REQUIRE(chat.wait(std::chrono::seconds(10)));
+  chat.let_go(1);
+  chat.let_go(7);
+  chat.tick();
+  REQUIRE(chat.wait(std::chrono::seconds(10)));
+  const auto to = "--project " + root.string() + " talk --recorded ";
+  CHECK(test::read(d / "args") == to + "-- third " + to + "--approve C-0002 --block mix -- I approve C-0002 ");
+  CHECK(base::contains(test::read(kept), "T-0003"));
+  CHECK(chat.take_back(0) == "second");
+  CHECK_FALSE(std::filesystem::exists(kept));
+}
+
+TEST_CASE("chat: what waits in another window that is open is not touched (ADR 0099)") {
+  test::TempDir d{"chat"};
+  const auto root = d.path() / "proj";
+  const auto kept = root / ".karkas/cache/unsent.json";
+  test::write(kept, R"([{"window": 1, "text": "of the other"}, {"window": 0, "text": "of one that is gone"}, "?"])");  // 1 always lives
+  auto cli = fake_cli(d, "echo ok\n");
+  gui::Chat chat(root, cli, {});
+  CHECK(texts(chat.waiting()) == Args{"of one that is gone"});
+  chat.clear();
+  CHECK(chat.waiting().empty());
+  CHECK(base::contains(test::read(kept), "of the other"));
+  CHECK_FALSE(base::contains(test::read(kept), "gone"));
 }
 
 TEST_CASE("chat: the yes of a button goes to the assistant with what it approves (ADR 0098)") {
@@ -369,7 +430,7 @@ TEST_CASE("chat: the yes of a button goes to the assistant with what it approves
   gui::Chat chat(root, cli, {});
   REQUIRE(chat.send("first"));
   REQUIRE(chat.approve("C-0002", "I approve C-0002", {gui::ChatScope::Kind::Block, "mix"}));  // it waits its turn like a message
-  CHECK(chat.waiting() == Args{"I approve C-0002"});
+  CHECK(texts(chat.waiting()) == Args{"I approve C-0002"});
   REQUIRE(chat.wait(std::chrono::seconds(10)));
   chat.tick();
   REQUIRE(chat.wait(std::chrono::seconds(10)));

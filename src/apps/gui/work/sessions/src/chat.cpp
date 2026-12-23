@@ -238,6 +238,7 @@ Chat::Chat(fs::path root, fs::path cli, std::function<void()> wake)
     : root_(std::move(root)), cli_(std::move(cli)), wake_(std::move(wake)), entries_(project::load_conversation(root_)) {
   if (entries_.size() > kMaxEntries) entries_.erase(entries_.begin(), entries_.end() - static_cast<long>(kMaxEntries));
   serial_ = entries_.size();
+  take_left();
 }
 
 Chat::~Chat() {
@@ -301,6 +302,8 @@ void Chat::clear() {
   std::lock_guard lk(mu_);
   entries_.clear();
   project::clear_conversation(root_);
+  unsent_.clear();
+  keep_unsent();
   ++serial_;
 }
 
@@ -352,10 +355,10 @@ bool Chat::serve_agents() {
 
 bool Chat::send(const std::string& text, const ChatScope& scope) {
   if (is_serve_request(text)) return serve_agents();
-  return send(Message{std::string(base::trim(text)), scope, {}});
+  return send(Message{.text = std::string(base::trim(text)), .scope = scope, .approve = {}});
 }
 
-bool Chat::approve(const std::string& what, const std::string& words, const ChatScope& scope) { return send(Message{words, scope, what}); }
+bool Chat::approve(const std::string& what, const std::string& words, const ChatScope& scope) { return send(Message{.text = words, .scope = scope, .approve = what}); }
 
 bool Chat::send(Message m) {
   {
@@ -363,17 +366,29 @@ bool Chat::send(Message m) {
     if (runs_) {
       if (m.text.empty()) return false;
       unsent_.push_back(std::move(m));
+      keep_unsent();
       return true;
     }
   }
   return start(m);
 }
 
-std::vector<std::string> Chat::waiting() const {
+std::vector<Chat::Waiting> Chat::waiting() const {
   std::lock_guard lk(mu_);
-  std::vector<std::string> out;
-  for (const auto& u : unsent_) out.push_back(u.text);
+  std::vector<Waiting> out;
+  for (const auto& u : unsent_) out.push_back({u.text, u.held});
   return out;
+}
+
+void Chat::let_go(std::size_t i) {
+  std::lock_guard lk(mu_);
+  if (i < unsent_.size()) unsent_[i].held = false;
+}
+
+bool Chat::has(std::string_view text) const {
+  text = base::trim(text);
+  std::lock_guard lk(mu_);
+  return (runs_ && running_ == text) || std::ranges::contains(unsent_, text, &Message::text);
 }
 
 std::string Chat::take_back(std::size_t i) {
@@ -381,6 +396,7 @@ std::string Chat::take_back(std::size_t i) {
   if (i >= unsent_.size()) return {};
   auto text = std::move(unsent_[i].text);
   unsent_.erase(unsent_.begin() + static_cast<std::ptrdiff_t>(i));
+  keep_unsent();
   return text;
 }
 
@@ -388,15 +404,17 @@ void Chat::tick() {
   Message next;
   {
     std::lock_guard lk(mu_);
-    if (runs_ || unsent_.empty()) return;
-    next = std::move(unsent_.front());
-    unsent_.erase(unsent_.begin());
+    const auto it = std::ranges::find(unsent_, false, &Message::held);
+    if (runs_ || it == unsent_.end()) return;
+    next = std::move(*it);
+    unsent_.erase(it);
+    keep_unsent();
   }
   (void)start(next);
 }
 
 bool Chat::start(const Message& m) {
-  const auto& [text, scope, approve] = m;
+  const auto& [text, scope, approve, held] = m;
   std::string error;
   auto args = chat_command(text, &error, scope, notes_);
   std::unique_lock lk(mu_);
@@ -421,6 +439,7 @@ bool Chat::start(const Message& m) {
   // A command on a known ticket (/ticket run T-0003) belongs to it from the start; what a message only mentions does not count.
   auto begin = [&] {
     busy_ = runs_ = true;
+    running_ = base::trim(text);
     talks_ = talk;
     stop_at_.reset();
     ticket_ = talk && scope.kind == ChatScope::Kind::Ticket ? scope.id : "";

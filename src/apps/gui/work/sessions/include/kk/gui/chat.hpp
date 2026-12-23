@@ -101,8 +101,15 @@ class Chat {
   // The human's yes by a button under an answer: the program approves `what` (L0, api, C-NNNN), then the assistant reads `words` and
   // goes on with what it was for (docs/adr/0098).
   bool approve(const std::string& what, const std::string& words, const ChatScope& scope = {});
-  // What was written while another message was worked on, in order; tick() (every frame) sends the next of it once nothing runs.
-  [[nodiscard]] std::vector<std::string> waiting() const;
+  // What was written while another message was worked on, in order; tick() (every frame) sends the next of it once nothing runs. It is
+  // kept when the window closes (docs/adr/0099): in the next one it is held, and goes out when the human says so.
+  struct Waiting {
+    std::string text;
+    bool held = false;
+  };
+  [[nodiscard]] std::vector<Waiting> waiting() const;
+  void let_go(std::size_t i);  // waiting()[i] is held no more
+  [[nodiscard]] bool has(std::string_view text) const;  // this message is worked on or waits: a button pressed twice sends it once
   void tick();
   std::string take_back(std::size_t i);  // the text of waiting()[i], which goes out no more
   // The user's yes to a headless client answering the agents that wait for an MCP client, where none starts by itself
@@ -122,7 +129,7 @@ class Chat {
   [[nodiscard]] std::string current_ticket() const;
   [[nodiscard]] std::uint64_t serial() const;  // changes with every new entry
   [[nodiscard]] std::vector<ChatEntry> entries() const;
-  void clear();  // forgets the conversation (chat.jsonl only)
+  void clear();  // forgets the conversation (chat.jsonl) and what waits in it
   // Blocks until the command ends (tests); false on timeout.
   bool wait(std::chrono::milliseconds timeout);
 
@@ -131,9 +138,12 @@ class Chat {
     std::string text;
     ChatScope scope;
     std::string approve;  // what a button approves with it
+    bool held = false;    // a window that is gone has left it
   };
   bool send(Message m);
   bool start(const Message& m);
+  void take_left();          // what a window that is gone has left
+  void keep_unsent() const;  // what waits, for the next window
   void add(ChatEntry e);
   void add_locked(ChatEntry e);
   void reader(int out_fd, int err_fd, pid_t pid);
@@ -145,6 +155,7 @@ class Chat {
   pid_t pid_ = 0;
   std::shared_ptr<void> child_;  // Windows: the base::win::Child of the command (docs/adr/0046)
   std::vector<Message> unsent_;
+  std::string running_;  // the message the command runs for
   bool busy_ = false;
   bool runs_ = false;  // the command, also after its answer: a client that gave it takes a moment to end (docs/adr/0098)
   bool talks_ = false;  // it is the assistant
