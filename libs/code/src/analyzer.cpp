@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 #include <set>
 
+#include "cpp_macros.hpp"
 #include "kk/code/gen.hpp"
 #include "kk/code/import.hpp"
 #include "kk/code/drift.hpp"
@@ -171,7 +172,9 @@ struct Walker {
   void function_like(TSNode decl, TSNode fn, bool in_class, bool definition) {
     std::string qual;
     std::string name = declarator_name(field(fn, "declarator"), src, &qual);
-    if (name.empty() || name.starts_with("~") || name.starts_with("operator")) return;
+    if (name.empty() || name.starts_with("~")) return;
+    // operator== has no name of its own, operator_count() has one.
+    if (name.starts_with("operator") && !std::ranges::all_of(name, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; })) return;
     if (in_class && !ns.empty()) {  // constructor
       auto parts = core::split(ns.back(), ':');
       if (!parts.empty() && name == parts.back()) return;
@@ -388,11 +391,12 @@ index::FileFacts CppAnalyzer::analyze(const index::CodeFile& file, std::string_v
     if (auto f = analyze_tags(*lang, content, interface, file.path)) return std::move(*f);
     return analyze_lexical(*lang, content, interface, file.path);
   }
+  const auto plain = plain_cpp(content);
   TSParser* parser = ts_parser_new();
   ts_parser_set_language(parser, tree_sitter_cpp());
-  TSTree* tree = ts_parser_parse_string(parser, nullptr, content.data(), static_cast<uint32_t>(content.size()));
+  TSTree* tree = ts_parser_parse_string(parser, nullptr, plain.data(), static_cast<uint32_t>(plain.size()));
   Walker w;
-  w.src = content;
+  w.src = plain;
   w.api = file.role == "api";
   if (tree != nullptr) {
     w.walk(ts_tree_root_node(tree), false);
@@ -417,7 +421,7 @@ std::string card_type(std::string t) {
   return std::string(core::trim(t));
 }
 
-std::string CppAnalyzer::version() const { return "cpp " __DATE__ " " __TIME__ " " + lexical_version() + " " + handed_version() + " " + tags_version(); }
+std::string CppAnalyzer::version() const { return "cpp " __DATE__ " " __TIME__ " " + lexical_version() + " " + handed_version() + " " + tags_version() + " " + plain_cpp_version(); }
 
 Signature decode_signature(std::string_view json_text) {
   Signature s;
