@@ -4,6 +4,8 @@ kind    leaf
 thread  main
 est     L
 fn      serve(in, out) -> int
+fn      tools_json() -> string
+fn      handle(line) -> optional<string>
 call    analysis.index:block
 call    analysis.index:snapshot
 call    analysis.index:update

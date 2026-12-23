@@ -11,6 +11,9 @@ fn      load(id) -> Result<Ticket>
 fn      save(t) -> VoidResult
 fn      path_view(t, at, token_budget) -> string
 fn      ticket_graph(tickets, schema) -> TicketGraph
+fn      load_conversation(root) -> vector<ConversationLine>
+fn      add_to_conversation(root, line) -> VoidResult
+fn      clear_conversation(root) -> void
 use     base.graph
 use     base.os
 use     base.text

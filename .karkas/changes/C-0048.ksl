@@ -1,0 +1,12 @@
+@change C-0048
+from    mcp
+reason  The assistant reads files with the tools the leaf agents have, over the whole project; its AI is a question to the config, which the window asks too (ADR 0098)
+status  approved
+--- diff
+~ @block project.config
++ fn assistant_tier() -> string
+~ @block agents.tools
++ fn reading_tools(schema) -> unique_ptr<IToolHost>
+~ @block agents.engine.talk
+- call agents.engine.desk:tier_for
++ call agents.tools:reading_tools
