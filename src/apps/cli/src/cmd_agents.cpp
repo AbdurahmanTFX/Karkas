@@ -24,7 +24,7 @@
 
 namespace kk::cli {
 
-std::unique_ptr<agents::Engine> engine(App& app) {
+std::unique_ptr<agents::Engine> engine(App& app, bool says_client) {
   stop_gently();
   auto root = app.root();
   setup_logging(app, root, false);
@@ -33,7 +33,7 @@ std::unique_ptr<agents::Engine> engine(App& app) {
   models::DiscoverOptions found;
   found.project_root = root;
   if (cfg->mcp() && !models::resolve_launch(*cfg, found).empty()) {
-    std::cerr << "· mode mcp: the client of the agents' turns starts by itself ([agents] launch)\n";
+    if (says_client) std::cerr << "· mode mcp: the client of the agents' turns starts by itself ([agents] launch)\n";
   } else if (cfg->mcp()) {
     // An MCP client that runs this command in its own foreground waits on itself: the agents'
     // turns wait for that very client (free-AI log: `karkas approve` in OpenCode's shell, the

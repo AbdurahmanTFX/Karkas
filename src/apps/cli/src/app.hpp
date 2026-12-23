@@ -47,7 +47,8 @@ void add_list_prices(project::Config& cfg);
 void stop_gently();
 
 // The engine of the agents over the project, stopped by Ctrl+C; and what a step of it said, or the end with its error.
-std::unique_ptr<agents::Engine> engine(App& app);
+// says_client: that in mode mcp a client starts by itself is said first, but not in a conversation (docs/adr/0098).
+std::unique_ptr<agents::Engine> engine(App& app, bool says_client = true);
 void out(const Result<std::string>& r);
 
 // The code analyzer of the program.

@@ -121,7 +121,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       const auto last = std::find_if(o.before.rbegin(), o.before.rend(), [](const Line& l) { return l.kind == Line::Kind::User; });
       if (last != o.before.rend()) o.before.erase(std::prev(last.base()), o.before.end());
     }
-    auto e = engine(app);
+    auto e = engine(app, false);
     if (!recorded) {
       const std::string scope = !o.scope.empty() ? "block " + o.scope : !ticket.empty() ? "ticket " + ticket : "";
       (void)project::add_to_conversation(root, {.kind = Line::Kind::User, .text = message, .mode = "talk", .ticket = ticket, .scope = scope});

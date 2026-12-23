@@ -132,6 +132,28 @@ TEST_CASE("talk: what is approved with a message is approved before the AI is as
   CHECK(contains(c.request(0), "The human approved C-0001 with this message"));
 }
 
+TEST_CASE("talk: a client that starts by itself answers, and nobody hears how it is started (ADR 0098)") {
+  Chat c;
+  // It is started for one run and answers its first turn, as Claude Code does with kk_agent_act.
+  test::write(c.p / "client.sh", R"(cd "$1/.karkas/mcp/turns" || exit 1
+answer="${2%.jsonl}-001.resp.json"
+echo '{"text":"Hello from a client!","calls":[]}' > "$answer.new" && mv "$answer.new" "$answer"
+)");
+  const auto mode = [&](const std::string& launch) {
+    test::write(c.p / "karkas.toml", c.ai.config() + "\n[agents]\nmode = \"mcp\"\nlaunch = \"" + launch + "\"\nlaunch_template = \"sh '" + (c.p / "client.sh").string() + "' '{project}' {run}\"\n");
+  };
+  mode("custom");
+  const auto r = c.karkas("talk hello");
+  REQUIRE_MESSAGE(r.code == 0, r.err);
+  CHECK(r.out == "Hello from a client!\n");
+  CHECK_FALSE_MESSAGE(contains(r.err, "mode mcp"), r.err);
+  CHECK(c.ai.requests().empty());
+  // Where none starts, somebody has to serve the turn: that is said.
+  mode("off");
+  const auto waits = c.karkas("talk hello", [&] { return contains(test::read(c.p / ".karkas/err"), "wait for an MCP client"); });
+  CHECK_MESSAGE(waits.stopped, waits.err);
+}
+
 TEST_CASE("talk: an AI that fails is said and kept, a stop ends the wait for it (ADR 0098)") {
   Chat c;
   const auto failed = c.karkas("talk hello");  // the server has nothing to say
