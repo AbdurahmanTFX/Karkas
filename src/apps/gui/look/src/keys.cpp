@@ -40,6 +40,7 @@ constexpr std::array<Info, kCount> kAll = {{
     {Action::Explorer, "explorer", "Explorer", Icon::Files, Group::Panels, 0},
     {Action::Search, "search", "Search", Icon::Search, Group::Panels, ctrl_shift(ImGuiKey_F)},
     {Action::Changes, "changes", "Schema changes", Icon::Changes, Group::Panels, 0},
+    {Action::Shop, "shop", "Ready blocks", Icon::Library, Group::Panels, 0},
     {Action::Chat, "chat", "Chat", Icon::Chat, Group::Panels, ctrl_shift(ImGuiKey_O)},
     {Action::Inspector, "inspector", "Inspector", Icon::PanelRight, Group::Panels, 0},
     {Action::Bottom, "bottom", "Bottom panel", Icon::PanelBottom, Group::Panels, 0},

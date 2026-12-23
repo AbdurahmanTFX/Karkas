@@ -35,7 +35,7 @@ enum class SettingsPage { Look, Schema, Keys, AiConnect, AiWho, AiMcp, Guide, Pr
          p == SettingsPage::AiMcp;
 }
 
-enum class SideView { Explorer, Search, Changes, Settings, Chat };
+enum class SideView { Explorer, Search, Changes, Shop, Settings, Chat };
 
 struct Area {
   ImVec2 min{0, 0}, max{0, 0};

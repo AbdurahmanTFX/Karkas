@@ -90,6 +90,7 @@ void SideBar::draw_activity_bar(const Model* m) {
     button(SideView::Explorer, Icon::Files, tr("Explorer"), 0);
     button(SideView::Search, Icon::Search, tr("Search"), 0);
     button(SideView::Changes, Icon::Changes, s_.notes ? tr("AI proposals") : tr("Schema changes"), pending);
+    if (!s_.notes) button(SideView::Shop, Icon::Library, tr("Ready blocks"), 0);
     button(SideView::Chat, Icon::Chat, s_.notes ? tr("Notes assistant") : tr("Chat"), 0);
     ImGui::SetCursorPosY(ImGui::GetWindowHeight() - w - 4);
     button(SideView::Settings, Icon::Gear, tr("Settings"), 0);
@@ -103,8 +104,9 @@ void SideBar::draw_activity_bar(const Model* m) {
 
 void SideBar::draw(const Model* m) {
   s_.lit.tree_hover.clear();
+  s_.req.shop = s_.settings.show_side && s_.shown.side == SideView::Shop;
   if (!s_.settings.show_side) return;
-  std::array<const char*, 4> titles = {"Explorer", "Search", "Schema changes", "Settings"};
+  std::array<const char*, 5> titles = {"Explorer", "Search", "Schema changes", "Ready blocks", "Settings"};
   if (s_.notes) titles[2] = "AI proposals";  // the notes assistant's (ADR 0039)
   const auto view = static_cast<std::size_t>(s_.shown.side);
   bool open = true;
@@ -127,6 +129,8 @@ void SideBar::draw(const Model* m) {
     explorer(*m);
   } else if (s_.shown.side == SideView::Search) {
     search(*m);
+  } else if (s_.shown.side == SideView::Shop) {
+    shop_.draw(*m);
   } else if (s_.notes) {
     proposals(*m);
   } else {

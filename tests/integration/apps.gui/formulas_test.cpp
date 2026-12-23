@@ -1,19 +1,17 @@
 // The formulas of the selected block in the window, and a human confirming one there (docs/adr/0095).
 #include <doctest/doctest.h>
 
-#include <chrono>
-#include <functional>
-#include <memory>
 #include <string>
-#include <thread>
 
 #include "kk/base/text.hpp"
 #include "kk/gui/worker.hpp"
 #include "kk/project/config.hpp"
 #include "kk/test/code_project.hpp"
 #include "kk/test/toy_words.hpp"
+#include "wait_for.hpp"
 
 using namespace kk;
+using test::wait_for;
 
 namespace {
 
@@ -24,16 +22,6 @@ test::CodeProject toy(const std::string& words) {
                          "give    table.G1 builds(table) ev=build_table at=0123456789abcdef\n"},
        {"lib/api/lib.hpp", "#pragma once\nint build_table(int n);\n"},
        {"lib/impl/lib.cpp", "#include \"lib.hpp\"\nint build_table(int n) { return n; }\n"}});
-}
-
-// The model that says what is waited for; the worker thread makes them.
-std::shared_ptr<const gui::Model> wait_for(const gui::Worker& w, const std::function<bool(const gui::Model&)>& ready) {
-  const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-  while (std::chrono::steady_clock::now() < end) {
-    if (auto m = w.model(); m && ready(*m)) return m;
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-  }
-  return nullptr;
 }
 
 }  // namespace

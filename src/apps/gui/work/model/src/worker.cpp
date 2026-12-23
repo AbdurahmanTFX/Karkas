@@ -23,11 +23,14 @@
 #include "kk/layout/layout.hpp"
 #include "kk/models/metrics.hpp"
 #include "kk/project/config.hpp"
+#include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/notes.hpp"
 #include "kk/project/project_files.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/tickets.hpp"
+#include "kk/shop/catalogue.hpp"
+#include "kk/shop/taking.hpp"
 
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
@@ -160,6 +163,7 @@ void Worker::undo() {
 void Worker::reload_config() {
   post([this] {
     if (auto c = project::load_config(root_)) cfg_ = std::move(*c);
+    shop_.nodes.reset();  // its folders are named there
   });
 }
 
@@ -330,6 +334,34 @@ void Worker::confirm_guarantees(const std::string& part, const std::vector<std::
     else message_ = tr("confirmed: ") + base::join(ids.empty() ? std::vector{part} : std::vector{part, base::join(ids, " ")}, " ");
     files_changed_ = true;
   });
+}
+
+void Worker::take_nodes(const std::vector<std::string>& nodes, const shop::TakeOptions& how) {
+  post([this, nodes, how] {
+    const auto r = shop::take(root_, shop_.nodes ? *shop_.nodes : shop::open_shop(root_, cfg_), nodes, how, "human");
+    shop_.change = r ? r->change.id : std::string();
+    shop_.error = r ? std::string() : r.error().message;
+    ++shop_.takes;
+    message_ = r ? fmt::format(fmt::runtime(tr("{} waits for your approval")), shop_.change) : shop_.error;
+    files_changed_ = true;
+  });
+}
+
+// What the page of the shop shows; the shop is read once, when somebody opens its page.
+void Worker::refresh_shop(bool open) {
+  if (open && !shop_.nodes) shop_.nodes = std::make_shared<const shop::Catalogue>(shop::open_shop(root_, cfg_));
+  const auto* s = index_ != nullptr ? index_->schema() : nullptr;
+  if (!shop_.nodes || s == nullptr) return;
+  shop_.taken.clear();
+  shop_.languages.clear();
+  shop_.imported = false;
+  for (const auto& b : s->blocks) {
+    if (const auto from = b.from_shop()) shop_.taken.emplace(from->node, b.id);
+    shop_.imported = shop_.imported || b.external();
+  }
+  shop_.open = project::is_auto_lang(s->project);
+  if (shop_.open) return;
+  for (const auto* l : project::project_languages(s->project)) shop_.languages.push_back(l->id);
 }
 
 void Worker::stop_run(const fs::path& journal) {
@@ -1019,6 +1051,8 @@ void Worker::loop() {
       m->runs = idx->runs();
       refresh_sheet(snap->block(req.selected) != nullptr ? req.selected : std::string());
       m->formulas = sheet_;
+      refresh_shop(req.shop);
+      m->shop = shop_;
       if (!req.selected.empty()) {
         if (const auto* b = snap->block(req.selected)) {
           m->card_text = base::read_file(root_ / b->dir / "block.ksl").value_or("");

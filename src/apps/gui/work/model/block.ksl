@@ -26,6 +26,7 @@ fn      reject_proposal(id) -> void
 fn      link_mention(src, dst) -> void
 fn      stop_run(journal) -> void
 fn      confirm_guarantees(part, ids) -> void
+fn      take_nodes(nodes, how) -> void
 call    analysis.cmake:has_own_cmake
 call    analysis.index:block
 call    analysis.index:open
@@ -53,6 +54,8 @@ call    guarantees.change:code_analyzer
 call    edit.marks:still_holds
 call    guarantees.book:open
 call    guarantees.book:sheet_of
+call    shop.catalogue:open_shop
+call    shop.taking:take
 use     base.markdown
 use     base.os
 use     base.text

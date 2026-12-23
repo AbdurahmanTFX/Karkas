@@ -26,6 +26,8 @@
 #include "kk/project/config.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
+#include "kk/shop/catalogue.hpp"
+#include "kk/shop/taking.hpp"
 
 namespace kk::analysis {
 class ICodeAnalyzer;
@@ -88,6 +90,18 @@ struct NoteInsert {
   std::string note_file, text;
 };
 
+// The ready blocks of the shop beside this project (docs/adr/0096).
+struct ShopInfo {
+  std::shared_ptr<const shop::Catalogue> nodes;  // null until its page was open
+  std::map<std::string, std::string> taken;      // a node -> the block it is here
+  std::vector<std::string> languages;            // of the project, by id
+  bool open = false;                             // the project chooses its language later (lang auto)
+  bool imported = false;                         // it has code that was there before Karkas
+  // What the last `take_nodes` came to: the change it proposed, or why there is none.
+  std::string change, error;
+  std::uint64_t takes = 0;  // how many there were
+};
+
 struct Request {
   std::string scope;      // "" = root
   std::string selected;   // block
@@ -96,6 +110,7 @@ struct Request {
   std::string change;     // selected change
   bool all_levels = false;
   bool show_use = false;
+  bool shop = false;  // its page is open
   float char_w = 7.0f;
   float line_h = 17.0f;
   float block_scale = 1.0f;  // default size of blocks (settings)
@@ -118,6 +133,7 @@ struct Model {
   // What the parts of the selected block or group guarantee, of the project when nothing is selected (docs/adr/0095); null:
   // the project has no dictionary of formulas.
   std::shared_ptr<const guarantees::Sheet> formulas;
+  ShopInfo shop;
   ChangeGhost ghost;         // of the selected change
   std::string change_cards;  // its cards before → after (unified diff)
   std::vector<std::string> files;  // code files of the selected block (relative to root)
@@ -200,6 +216,8 @@ class Worker {
   // A human looked at guarantees ("G1") of a part ("lib.fse:table"), at the whole part when none is named, and says that they
   // hold for the code as it is (docs/adr/0095).
   void confirm_guarantees(const std::string& part, const std::vector<std::string>& ids);
+  // Proposes the change that brings these nodes of the shop; it waits for its approval like any other.
+  void take_nodes(const std::vector<std::string>& nodes, const shop::TakeOptions& how);
   // Asks one agent run to stop (its stop file; ADR 0019).
   void stop_run(const fs::path& journal);
   // Saves the rows removed from the bottom panels (.karkas/cleared.json).
@@ -245,6 +263,8 @@ class Worker {
   std::shared_ptr<const guarantees::Sheet> sheet_;
   std::optional<std::string> sheet_for_;  // none: the code or a card changed since
   void refresh_sheet(const std::string& scope);
+  ShopInfo shop_;
+  void refresh_shop(bool open);
 };
 
 }  // namespace kk::gui

@@ -1,8 +1,9 @@
 #pragma once
-// The activity bar and the side bar: explorer, search, schema changes or the proposals of the notes assistant.
+// The activity bar and the side bar: explorer, search, schema changes or the proposals of the notes assistant, the shop.
 #include <string>
 #include <vector>
 
+#include "kk/gui/shop_panel.hpp"
 #include "kk/gui/worker.hpp"
 
 namespace kk::gui {
@@ -13,7 +14,7 @@ class Tiles;
 
 class SideBar {
  public:
-  SideBar(State& s, NoteBook& book, Tiles& tiles) : s_(s), book_(book), tiles_(tiles) {}
+  SideBar(State& s, NoteBook& book, Tiles& tiles) : s_(s), book_(book), tiles_(tiles), shop_(s) {}
 
   void draw_activity_bar(const Model* m);
   void draw(const Model* m);
@@ -30,6 +31,7 @@ class SideBar {
   State& s_;
   NoteBook& book_;
   Tiles& tiles_;
+  ShopPanel shop_;
   std::string filter_;      // of the tree
   std::string tree_scope_;  // the level the tree was opened to
   char search_[128] = {};

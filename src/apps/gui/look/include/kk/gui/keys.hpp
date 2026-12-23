@@ -19,7 +19,7 @@ enum class Action {
   // the schema
   Add, Sketch, Arrange, Levels, Undo, Fit, Up, SchemaOnly, Lock,
   // the panels
-  Explorer, Search, Changes, Chat, Inspector, Bottom, Terminal,
+  Explorer, Search, Changes, Shop, Chat, Inspector, Bottom, Terminal,
   // build, run, agents
   Run, RunOnly, Stop, Tests, Check, Tickets, Live,
   Count
