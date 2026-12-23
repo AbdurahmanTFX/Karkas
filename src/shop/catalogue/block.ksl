@@ -1,0 +1,19 @@
+@block shop.catalogue
+purpose read the nodes of the shop, tell what is missing in each of them
+kind    leaf
+thread  any
+fn      built_in() -> Catalogue
+fn      add_folder(catalogue, folder) -> void
+fn      open_shop(root, config) -> Catalogue
+fn      check_node(catalogue, node) -> vector<string>
+fn      with_taken(catalogue, node) -> vector<const Node*>
+fn      find_words(catalogue, words) -> vector<const Node*>
+use     base.os
+use     base.templates
+use     base.text
+use     project.config
+use     project.model
+use     project.words
+use     project.schema
+inv     a broken node hides no other one, what is wrong with it is said
+inv     a node Karkas brings has every case it names in every language it has code for

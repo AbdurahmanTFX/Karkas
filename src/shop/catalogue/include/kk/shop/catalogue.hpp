@@ -1,0 +1,66 @@
+#pragma once
+// The nodes of the shop (docs/adr/0096): ready blocks with their formulas, their code in several languages and its tests. A node is a
+// folder of text: node.ksl and a folder for each language that is laid out like the folder of a block of that language.
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "kk/project/config.hpp"
+#include "kk/project/model.hpp"
+#include "kk/project/words.hpp"
+
+namespace kk::shop {
+
+// What a check with small wrong changes found: "G1" -> the share of them its tests noticed (`karkas shop verify`).
+struct Checked {
+  std::string language;
+  std::map<std::string, double> kill;
+};
+
+struct Node {
+  std::string id;
+  std::string folder;                 // "" = it came with Karkas
+  int version = 1;
+  std::string group;                  // "web", "data", "kit"
+  std::string purpose, ru;            // what it is for, in English and in Russian
+  std::map<int, std::string> gives_ru;  // 1 -> its first guarantee in Russian; the English text is the `inv` line of the block
+  std::vector<std::string> find;      // words people look for it by
+  std::vector<std::string> takes;     // nodes it works with
+  std::optional<project::Block> block;  // nothing: a kit, it only takes others
+  std::vector<Checked> checked;
+  std::map<std::string, std::string> files;  // "python/cache.py" -> its text
+
+  [[nodiscard]] std::vector<std::string> languages() const;  // it has code in, by name
+  // The files of one language, from the folder of the block: "api/cache.hpp".
+  [[nodiscard]] std::map<std::string, std::string> files_of(std::string_view language) const;
+  [[nodiscard]] double kill(std::string_view language, int guarantee) const;  // -1: not measured
+};
+
+struct Catalogue {
+  std::vector<Node> nodes;  // by name
+  project::Words words;     // of their formulas
+  std::vector<std::string> problems;  // nodes that could not be read, folders that are not there
+  [[nodiscard]] const Node* find(std::string_view id) const;
+};
+
+Catalogue built_in();
+// Every folder in `folder` with a node.ksl is a node, words.ksl beside them has their words. A node with the name of an older one
+// takes its place.
+void add_folder(Catalogue& c, const std::filesystem::path& folder);
+// The nodes of Karkas and those of [shop] folders.
+Catalogue open_shop(const std::filesystem::path& root, const project::Config& cfg);
+
+// What is missing before a node can be believed: a word nobody explains, a guarantee without a case, a case a language lacks.
+std::vector<std::string> check_node(const Catalogue& c, const Node& n);
+// "cache.G1 a value that was put comes back" as a test of this language is named; Python: "test_cache_G1_a_value_that_was_put_comes_back".
+std::string case_name(std::string_view language, const project::Proof& p);
+
+// The blocks that come with a node, itself last: what it takes and what that takes, each once. Kits are no blocks and left out.
+std::vector<const Node*> with_taken(const Catalogue& c, const Node& n);
+// By words of any language, the best first: names, synonyms, what the node is for and what it guarantees.
+std::vector<const Node*> find_words(const Catalogue& c, std::string_view words);
+
+}  // namespace kk::shop
