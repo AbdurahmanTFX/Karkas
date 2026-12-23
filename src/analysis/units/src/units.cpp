@@ -1,6 +1,7 @@
 #include "kk/analysis/units.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <set>
 #include <string>
@@ -23,7 +24,10 @@ namespace {
 
 // "Ring::Slot::take" → {"Ring::Slot", "take"}; the separator is "::", or "." where a language writes that.
 std::pair<std::string_view, std::string_view> cut_last(std::string_view name) {
-  if (const auto op = name.find("operator"); op != std::string_view::npos && (op == 0 || name[op - 1] == ':')) {  // operator. is no separator
+  constexpr std::string_view kOperator = "operator";  // operator. is no separator, operator_table is a name like any other
+  for (auto op = name.find(kOperator); op != std::string_view::npos; op = name.find(kOperator, op + 1)) {
+    const auto behind = name.substr(op + kOperator.size());
+    if ((op != 0 && name[op - 1] != ':') || (!behind.empty() && (std::isalnum(static_cast<unsigned char>(behind[0])) != 0 || behind[0] == '_'))) continue;
     return op < 2 ? std::pair(std::string_view(), name) : std::pair(name.substr(0, op - 2), name.substr(op));
   }
   if (const auto at = name.rfind("::"); at != std::string_view::npos) return {name.substr(0, at), name.substr(at + 2)};

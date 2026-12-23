@@ -66,6 +66,10 @@ class TreeText {
 
 void cpp_definitions(TSNode root, std::string_view src, FileFacts& out);
 
+// The macros in the declarations of C and C++ become blanks: to the parser LIB_API of "LIB_API int f(void)" is the type and of "class LIB_API
+// Ring { ... }" the name (T-0012). Every place stays where it was.
+void blank_declaration_macros(std::string& code);
+
 // A definition a tag query found: its node (with an export around it), its name with its owner, its kind.
 struct TagDef {
   TSNode node{};

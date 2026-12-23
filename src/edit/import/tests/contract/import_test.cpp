@@ -197,6 +197,20 @@ TEST_CASE("import: a lone source joins the header that declares its names with t
   CHECK(bench->file_list() == std::vector<std::string>{"util/cache_bench.cc"});
 }
 
+TEST_CASE("import: what stands behind an export macro is public, and a name may begin like an operator (T-0012)") {
+  test::TempDir d{"macros"};
+  test::write(d / "project.ksl", "@project lib\nlang cpp\n");
+  test::write(d / "src/lib.hpp", "#pragma once\n#define LIB_API\nstruct lib_stream;\nLIB_API lib_stream* lib_open(int n);\nLIB_API int operator_count(int n);\nclass LIB_API Ring {\n public:\n  int pop();\n};\n");
+  test::write(d / "src/lib.cpp", "#include \"lib.hpp\"\nlib_stream* lib_open(int n) { return nullptr; }\nint operator_count(int n) { return n; }\nint Ring::pop() { return 1; }\n");
+  auto plan = edit::plan_import(d.path());
+  REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
+  const auto* lib = find(*plan, "lib");
+  REQUIRE_MESSAGE(lib != nullptr, diff_text(*plan));
+  std::string ports;
+  for (const auto& p : lib->ports) ports += p.name + " ";
+  for (const std::string name : {"lib_open ", "operator_count ", "pop "}) CHECK_MESSAGE(base::contains(ports, name), ports);
+}
+
 TEST_CASE("import: a library without main() gets an empty entry, --exclude skips folders") {
   test::TempDir dir("imp");
   test::write(dir / "project.ksl", "@project lib\nidea    a library\n");

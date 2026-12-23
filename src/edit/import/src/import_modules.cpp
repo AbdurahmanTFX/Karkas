@@ -235,7 +235,7 @@ void Import::read_api() {
         // C/C++: the public declarations of headers; other languages: what the language makes public.
         if (files[i].split ? (!files[i].header || !public_symbol(s)) : !s.exported) continue;
         if (s.kind == "function" || s.kind == "method" || s.kind == "command") {
-          if (s.name == "main" || s.name.starts_with("operator") || s.name.starts_with("~")) continue;
+          if (s.name == "main" || s.name == "operator" || s.name.starts_with("~")) continue;
           auto port = base::to_ident(s.name);
           if (port.empty()) continue;
           mod.fns.emplace(s.name, port);

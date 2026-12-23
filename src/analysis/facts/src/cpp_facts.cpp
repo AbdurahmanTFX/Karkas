@@ -179,7 +179,8 @@ struct Walker {
   void function_like(TSNode decl, TSNode fn, bool in_class, bool definition) {
     std::string qual;
     std::string name = declarator_name(field(fn, "declarator"), src, &qual);
-    if (name.empty() || name.starts_with("~") || name.starts_with("operator")) return;
+    if (name.empty() || name.starts_with("~")) return;
+    if (name.starts_with("operator") && !std::ranges::all_of(name, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; })) return;
     if (in_class && !ns.empty()) {  // constructor
       auto parts = base::split(ns.back(), ':');
       if (!parts.empty() && name == parts.back()) return;
@@ -430,7 +431,8 @@ std::string plain_macros(std::string_view content) {
 }  // namespace
 
 FileFacts analyze_cpp(std::string_view text, bool api) {
-  const auto content = plain_macros(text);
+  auto content = plain_macros(text);
+  blank_declaration_macros(content);
   TSParser* parser = ts_parser_new();
   ts_parser_set_language(parser, tree_sitter_cpp());
   TSTree* tree = ts_parser_parse_string(parser, nullptr, content.data(), static_cast<uint32_t>(content.size()));

@@ -10,7 +10,7 @@ use     project.schema
 inv     the same project gives the same graph
 inv     a unit keeps its hash when its code only moves
 part    units code=738e06595dcd0a79 Builder CodeSpan Def Unit
-part    links code=9f3c340eff18256f Builder::full Builder::in_module Builder::index Builder::link Builder::loose_calls Builder::made Builder::meaning Builder::methods
+part    links code=84266be2f71be3fd Builder::full Builder::in_module Builder::index Builder::link Builder::loose_calls Builder::made Builder::meaning Builder::methods
 part    links Builder::named_calls Builder::near Builder::plain Builder::resolve Builder::types_near UnitEdge UnitGraph build_units common_method cut_last
 give    units.G1 builds(code_unit) ev=Builder::add,Builder::add_named,Builder::add_rest,Builder::collect,Builder::finish at=451f2b8e82ea985a
 give    units.G2 computes(code_hash) ev=Builder::finish at=0214b530d4f360d2

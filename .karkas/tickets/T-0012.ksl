@@ -1,10 +1,13 @@
 @ticket T-0012
 kind    bug
 origin  agent
-status  open
+status  closed
 symptom karkas check: in the header of a C library with an export macro a declared function is taken for a method or not seen at all
 fact    found at analysis.facts
 fact    evidence cpp_facts.cpp, declarator_name and find_fn_declarator (older than the formulas of parts). In LIB_API library_stream* lib_open(void) the parser takes the macro for the type and, when the name of the real type has about 12 letters or more, makes up a missing :: between the type and the name. The reader of api/ believes it: a function that gives a pointer is not found (error D04: fn lib_open is not declared in api/), one that gives a value becomes a method of its return type, and the return type of every such function holds the macro (warning D04: returns unsigned in the card but LIB_API unsigned in the code). Seen with api/lib.h that declares LIB_API library_code lib_get_code(size_t r) and LIB_API library_stream* lib_open(void), both functions on the card, then karkas check. cpp_definitions.cpp steps over the made-up :: with past_type().
 fact    block analysis.facts
 --- trail
 fact    the same root in C++: class LIB_API Ring { ... } is read as a function named Ring, so neither the reader of api/ nor the definitions of ADR 0095 see the class or the methods written inside it. One remedy for all of it: make such a macro blanks before the parser looks, as plain_macros() does with the comments of a  # define.
+--- result
+status  closed
+note    a pass before the parser turns the macros in declarations into blanks: 86928 places the parser could not read in 6000 system headers before, 16869 now

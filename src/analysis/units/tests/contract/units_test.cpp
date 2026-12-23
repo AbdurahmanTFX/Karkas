@@ -127,6 +127,17 @@ TEST_CASE("units: a namespace in front of a call says whose function is meant, n
   CHECK(calls(g, "ring", "ring.rs:mark") == List{"ring:slot.rs:mark"});
 }
 
+TEST_CASE("units: a class whose name begins like an operator owns its methods") {
+  const auto g = CodeProject({{"a/block.ksl", card("a")},
+                              {"a/api/a.hpp", "#pragma once\nclass operator_table {\n public:\n  int find(int n);\n  int twice(int n);\n  bool operator==(const operator_table& o) const;\n};\n"},
+                              {"a/impl/a.cpp", "#include \"a.hpp\"\nint operator_table::find(int n) { return n; }\nint operator_table::twice(int n) { return find(n) * 2; }\n"
+                                               "bool operator_table::operator==(const operator_table& o) const { return true; }\n"}})
+                     .units();
+  CHECK(unit(g, "a", "operator_table::twice").owner() == "operator_table");
+  CHECK(unit(g, "a", "operator_table::operator==").owner() == "operator_table");
+  CHECK(calls(g, "a", "operator_table::twice") == List{"a:operator_table::find"});
+}
+
 TEST_CASE("units: the hash follows the code of every definition, wherever it stands") {
   auto p = two_blocks();
   const auto before = p.units();
