@@ -3,14 +3,21 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <map>
 #include <regex>
 #include <set>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
 
 #include "kk/agents/changes.hpp"
 #include "kk/core/lang.hpp"
 #include "kk/core/page.hpp"
 #include "kk/core/paths.hpp"
+#include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/validate.hpp"
 
@@ -623,9 +630,56 @@ std::vector<std::string> script_words(std::string_view line) {
   return out;
 }
 
-}  // namespace
+// The cards of a project in a folder of their own, without its code: edits that build on each other are tried there.
+class CardsCopy {
+ public:
+  explicit CardsCopy(const core::Schema& s) {
+    std::error_code ec;
+    const auto temp = fs::temp_directory_path(ec);
+    for (int n = 0; n < 1000 && dir_.empty(); ++n) {
+      const auto dir = temp / fmt::format("karkas-edit-{}-{}", core::current_pid(), n);
+      if (fs::create_directory(dir, ec)) dir_ = dir;
+    }
+    if (dir_.empty()) return;
+    for (const auto& e : fs::directory_iterator(s.root, ec)) {  // project.ksl, and its words
+      if (e.path().extension() == ".ksl") copy(s.root, e.path().filename().string());
+    }
+    folders(s.root, s.blocks_root());
+    for (const auto& b : s.blocks) {
+      copy(s.root, b.dir + "/block.ksl");
+      folders(s.root, s.root / b.dir);
+    }
+    for (const auto& i : s.issues) {  // a card that cannot be read is an error there too
+      if (i.loc.file.ends_with("block.ksl")) copy(s.root, i.loc.file);
+    }
+  }
+  CardsCopy(const CardsCopy&) = delete;
+  CardsCopy& operator=(const CardsCopy&) = delete;
+  ~CardsCopy() {
+    std::error_code ec;
+    if (!dir_.empty()) fs::remove_all(dir_, ec);
+  }
+  [[nodiscard]] const fs::path& dir() const { return dir_; }  // empty: there is none
 
-EditScriptResult apply_edit_script(const std::filesystem::path& root, std::string_view script) {
+ private:
+  void copy(const fs::path& root, const std::string& rel) const {
+    std::error_code ec;
+    fs::create_directories((dir_ / rel).parent_path(), ec);
+    fs::copy_file(root / rel, dir_ / rel, fs::copy_options::overwrite_existing, ec);
+  }
+  // The folders beside the cards: a block is not moved to where one stands already.
+  void folders(const fs::path& root, const fs::path& of) const {
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(of, ec)) {
+      std::error_code each;
+      if (e.is_directory(each)) fs::create_directories(dir_ / core::rel_str(root, e.path()), each);
+    }
+  }
+  fs::path dir_;
+};
+
+// show: what each edit changes is kept in `preview`.
+EditScriptResult run_script(const fs::path& root, std::string_view script, bool show) {
   EditScriptResult res;
   int n = 0;
   for (const auto& raw : core::split(script, '\n')) {
@@ -661,12 +715,26 @@ EditScriptResult apply_edit_script(const std::filesystem::path& root, std::strin
       return fail("wrong number of arguments: " + line);
     }
     if (!op) return fail(op.error().message);
+    const auto change = show ? preview_edit(root, *op) : std::string();
     auto a = apply_edit(root, *op);
     if (!a) return fail(a.error().message);
+    res.preview += change;
     ++res.applied;
     res.titles.push_back(op->title);
   }
   return res;
+}
+
+}  // namespace
+
+EditScriptResult apply_edit_script(const fs::path& root, std::string_view script) { return run_script(root, script, false); }
+
+EditScriptResult preview_edit_script(const fs::path& root, std::string_view script) {
+  const auto s = core::load_schema(root);
+  if (!s) return {.error = s.error().str()};
+  const CardsCopy cards(*s);
+  if (cards.dir().empty()) return {.error = "cannot make a folder to try the edits in"};
+  return run_script(cards.dir(), script, true);
 }
 
 }  // namespace kk::agents

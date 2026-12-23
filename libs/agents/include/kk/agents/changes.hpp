@@ -16,6 +16,7 @@ class ChangeStore {
   kk::Result<core::Change> create(std::string from, std::string reason, std::vector<core::DiffLine> diff) const;
   kk::Result<core::Change> load(std::string_view id) const;
   kk::Result<std::vector<core::Change>> list() const;
+  // Refused for an approved change: its cards are written.
   kk::VoidResult set_status(std::string_view id, std::string_view status) const;
   [[nodiscard]] std::filesystem::path file(std::string_view id) const;
 

@@ -1,5 +1,9 @@
 #include <doctest/doctest.h>
 
+#include <filesystem>
+#include <map>
+#include <string>
+
 #include "kk/agents/edit.hpp"
 #include "kk/core/text.hpp"
 #include "kk/core/validate.hpp"
@@ -170,6 +174,38 @@ TEST_CASE("edit: a script of edits in one go, stops at the first failing line") 
   CHECK(std::filesystem::exists(p / "blocks/stream/block.ksl"));  // line 3 was not run
   CHECK(agents::apply_edit_script(p.path(), "teleport x y\n").error.starts_with("line 1: unknown command"));
   CHECK(agents::apply_edit_script(p.path(), "move x\n").error.starts_with("line 1: wrong number of arguments"));
+}
+
+TEST_CASE("edit: a script is shown whole before it is run, and nothing is written") {
+  test::FixtureCopy p("wavkit");
+  const auto files = [&] {
+    std::map<std::string, std::string> out;
+    for (const auto& e : std::filesystem::recursive_directory_iterator(p.path())) {
+      if (e.is_regular_file()) out[e.path().string()] = test::read(e.path());
+    }
+    return out;
+  };
+  const auto before = files();
+  // The later lines need what the earlier ones did.
+  const std::string script = "add-group audio \"audio processing\"\nmove dsp audio\npurpose audio.dsp.gain \"scales the frames\"\n";
+  const auto shown = agents::preview_edit_script(p.path(), script);
+  CHECK_MESSAGE(shown.error.empty(), shown.error);
+  CHECK(shown.applied == 3);
+  CHECK_MESSAGE(core::contains(shown.preview, "+purpose audio processing"), shown.preview);
+  CHECK_MESSAGE(core::contains(shown.preview, "move blocks/dsp -> blocks/audio/dsp"), shown.preview);
+  CHECK_MESSAGE(core::contains(shown.preview, "+purpose scales the frames"), shown.preview);
+  CHECK(files() == before);
+  // It says which line would fail, as running it does.
+  const auto bad = agents::preview_edit_script(p.path(), "move dsp stream\nmove nowhere stream\n");
+  CHECK(bad.applied == 1);
+  CHECK_MESSAGE(bad.error.starts_with("line 2: "), bad.error);
+  // A block does not go where a folder stands, also one without a card.
+  std::filesystem::create_directories(p / "blocks/stream/dsp");
+  const auto taken = agents::preview_edit_script(p.path(), "move dsp stream\n");
+  CHECK(taken.applied == 0);
+  CHECK_MESSAGE(core::contains(taken.error, "target folder exists"), taken.error);
+  CHECK(taken.preview.empty());
+  CHECK(files() == before);
 }
 
 TEST_CASE("edit: a card typed in the GUI becomes the lines it changes, checked and undone (ADR 0033)") {

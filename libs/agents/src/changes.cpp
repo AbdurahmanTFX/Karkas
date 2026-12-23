@@ -70,6 +70,8 @@ kk::Result<std::vector<core::Change>> ChangeStore::list() const {
 kk::VoidResult ChangeStore::set_status(std::string_view id, std::string_view status) const {
   auto c = load(id);
   if (!c) return std::unexpected(c.error());
+  // The cards of an approved change are written: another status would say they are not.
+  if (c->status.value == "approved") return kk::fail("changes", fmt::format("{} is approved, its cards are written: propose the change that takes it back", id));
   c->status.value = std::string(status);
   return core::write_file(file(id), core::write_change(*c));
 }
