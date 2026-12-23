@@ -72,6 +72,7 @@ orchestrator = "strong"
 navigator    = "medium"
 worker       = "auto"
 tester       = "cheap"
+# assistant  = "medium"   # talks with you in the chat of karkas-gui (karkas talk); by default the model of level 0, else the medium one
 # repair     = "medium"   # makes a project build whose blocks are broken; by default the worker's model
 # builder    = "medium"   # writes a small project as a whole ([limits] one_session_blocks); by default the worker's model
 # marker     = "cheap"    # writes the formulas of the parts (karkas spec mark); critic looks at them when [spec] says so
@@ -97,6 +98,7 @@ attempts_before_escalation = 2
 max_steps_worker    = 25
 max_steps_repair    = 60       # the agent that makes a broken project build works on all its blocks in one run
 max_steps_navigator = 6
+max_steps_assistant = 40       # the calls the assistant of the chat may make for one message
 max_tokens_per_run  = 150000
 max_parallel_agents = 2
 chat_tokens         = 100000   # Claude Code: from this size on a hook says that a new chat is cheaper (0 = never)

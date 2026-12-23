@@ -27,14 +27,17 @@ discussion passes naturally into the implementation, in the same window.
    `kk_command(args)`, a child process. To look things up: the views of the MCP server (`kk_view`, `kk_locate`, `kk_code`, ...) and `read_file`,
    `list_dir`, `grep` over the whole project. It writes no file of the project itself. Work stays inside the blocks the human selected.
 5. **An approval needs the human's words.** `kk_approve` takes a quote; the program looks for it in what the human wrote in this conversation and refuses
-   without it (not with `[agents] auto_approve`). `kk_command` runs a list of commands and asks for such a quote where one settles something, sends
-   it out of this computer or changes much. Approve and Reject under an answer stay.
+   without it (not with `[agents] auto_approve`), also when the message it stands in names another change. `kk_command` runs a list of commands and asks
+   for such a quote where one settles something, sends it out of this computer or changes much. Approve and Reject under an answer stay; Approve
+   is a message too: the program approves, then the assistant reads that and goes on with what it was for (`karkas talk --approve C-0001 "..."`).
 6. **Which AI**: `[roles] assistant`, else a model pinned for the project (level 0), else the level the orchestrator has. Where that is `strong` (or chosen by the
    difficulty) it is `medium`, when there is one: a talk needs an AI that answers soon. First row of "Who works where".
-7. **The window**: one input without modes. The answer is drawn as Markdown, the tickets and changes it names as cards under it. It is shown when it is
-   written, also while the client's session still ends; a message written meanwhile is sent after it. `/task`, `/debug` and the other commands
-   go around the assistant as before. A project without blocks: the idea is talked over, `kk_design` starts the architect.
-   A notes project: `karkas talk` runs the notes assistant (ADR 0039), which knows the conversation now.
+7. **The window**: one input without modes. The answer is drawn as Markdown that can be selected, with which AI it was, what it cost and how long it
+   took under it, the tickets it worked on, the changes that wait and the next steps as buttons: the program says these three itself, whatever the words
+   of the answer are. It is shown when it is written, also while the client's session still ends. A message written meanwhile waits its turn and
+   can be taken back. A link opens a file of the project in the window or a web address in the browser, nothing else. `/task`, `/debug` and the
+   other commands go around the assistant as before. A project without blocks: the idea is talked over, `kk_design` starts the architect.
+   A notes project: `karkas talk` runs the notes assistant (ADR 0039), which knows the conversation now and may answer in plain words too.
 
 ## Rejected
 
@@ -45,6 +48,7 @@ discussion passes naturally into the implementation, in the same window.
 ## Consequences
 
 - A message costs one request of a few thousand tokens; "привет" starts no ticket, no build, no test.
-- With a headless MCP client an answer takes as long as its start (10 to 20 s); with an API one to a few seconds.
+- With a headless MCP client an answer takes as long as its start (10 to 20 s); with an API one to a few seconds. It comes as a whole, not word by word.
+- While agents work for the chat the assistant waits for them, so what is written then is answered after the work.
 - What the assistant starts is as slow and as paid as before; the prompt lets it start work only for what the human asked.
 - Tests: scripted models; the program itself against an HTTP server of the test.

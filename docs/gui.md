@@ -12,8 +12,8 @@ into the program: Start page → Reference, or Settings → Reference.
 | Open folder | a project opens at once; any other folder becomes a project |
 | New notes | a folder of Markdown notes linked by `[[name]]` |
 
-An empty project opens with the chat. Describe the program in your own words: the architect answers with blocks,
-you approve them, and only then is anything written.
+An empty project opens with the chat. Describe the program in your own words and talk it over with the AI. When you say
+that it shall be built, the architect answers with blocks, you approve them, and only then is anything written.
 
 ## Schema
 
@@ -67,9 +67,31 @@ as lines `+` and `-`, and approve or reject it. You can edit the text of a chang
 
 ## Chat
 
-Write in plain words. Under the text stands what the message is about: the whole project, a block, the selected
-blocks or a ticket. Agents may change only that. When something outside has to change, they leave it and say what
-and where.
+The chat is a talk with the AI you connected, and this AI can use Karkas. Write as to a colleague; it sees by itself
+whether you talk or want something done.
+
+| You write | What happens |
+|---|---|
+| "hello", "how is the sound mixed?" | an answer; it looks into the schema and the code when it has to. Nothing is changed, built or tested |
+| "what if every user had a profile?" | you talk it over: it knows the project and what was said before, and starts nothing yet |
+| "good, do it", "add a reverb", "the volume is not saved" | it gives the agents a ticket with all you agreed on, waits for them and tells what came of it |
+
+What it does before its answer stands in one line over it, a click opens the steps. Under the answer stand the tickets
+it made and the changes that wait for you, with Approve and Reject. It approves nothing without your words: say it in
+the chat or press the button, then it goes on with what the change was for. With "Approve changes by itself" in the menu
+of the chat nothing waits. A link in an answer opens the file in a tab, a web address in the browser.
+
+While an answer is being written or agents work, you can write on: the message waits its turn, the cross under it
+takes it back. The square stops what runs. "Clear the conversation" begins a new one: the AI knows what stands in the
+chat, of a long one its last part.
+
+Every message is one request to the AI, a greeting too. Which model answers: Project → Who works where, the first row of
+"By role" (`[roles] assistant`). By default it is the model chosen for the whole project, otherwise the medium one.
+
+Under the text stands what the message is about: the whole project, a block, the selected blocks or a ticket. Agents
+may change only that. When something outside has to change, they leave it and say what and where.
+
+A text that begins with `/` goes past the assistant: the command starts at once. The list opens with the first `/`.
 
 | For | What happens |
 |---|---|
@@ -77,14 +99,13 @@ and where.
 | `/tester <text>` | the tester writes or corrects tests, never the code |
 | `/architect <text>` | the architect changes cards and api, writes no code |
 
-The orchestrator gets the request first and picks the block; there the named agent takes it. The list opens when
-the text starts with `/`.
+The orchestrator gets such a request first and picks the block; there the named agent takes it.
 
 | Command | What it does |
 |---|---|
+| `/task <text>`, `/debug <text>` | a ticket for a piece of work, or for a bug, without a talk |
 | `/design <idea>` | the architect makes the first level |
 | `/expand <block>` | develops a block into smaller ones |
-| `/task <text>`, `/debug <text>` | a ticket for a piece of work, or for a bug |
 | `/ticket run <id>` | gives a ticket to the agents |
 | `/approve <id>`, `/change reject <id>` | decides a change |
 | `/ask <block> <question>` | a question to the agent of a block, changes nothing |

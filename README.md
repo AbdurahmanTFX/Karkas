@@ -117,7 +117,9 @@ inv     a single track with gain 1.0 passes through unchanged
 - **Schema changes on the schema**: what an AI proposes is drawn over the blocks, and nothing is written until
   you approve it.
 - **Design mode**: draw the blocks and links you want, and the architect builds the level from the sketch.
-- **Chat about what you selected**: select one or several blocks, and the request stays inside them.
+- **The chat is your AI, and it has Karkas**: ask how the project works, talk an idea over, then say "do it", and it gives the
+  agents the work and tells what came of it. A greeting or a question starts nothing. Select one or several blocks, and
+  the work stays inside them ([ADR 0098](docs/adr/0098-the-chat-is-an-assistant.md)).
 - A terminal in the bottom panel; files and cards open in tabs; a panel can be sent out as a window of its own.
 - The menu Project: what the project is, its build, run and test commands, its AI.
 - One search for blocks, functions, notes and commands; a start page with your projects and notes.
@@ -213,6 +215,9 @@ The same command adds two more hooks, because a chat sends all of itself again w
 answer that the chat has passed `[limits] chat_tokens` (100K) and a new one is cheaper, the other has big code files read in
 pieces (`karkas code <block> <function>`, tool `kk_code`). `karkas chat` shows what the chats of this project cost, and
 `--chat-model sonnet` sets the model they start with. `karkas fix` repairs simple errors without a model.
+
+`karkas talk "how does a frame get to the mixer?"` is the chat of the window in a terminal: the AI answers, and gives the
+agents what you ask it to have done. It goes on from what was said before, there or here.
 
 Everyday commands: `karkas task "add a reverb effect"`, `karkas debug "the sound crackles"`,
 `karkas ticket list`, `karkas change list`, `karkas check`, `karkas query path io.reader mix`,
