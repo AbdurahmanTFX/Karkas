@@ -62,7 +62,8 @@ TEST_CASE("mutants: comparisons, bounds, calls, constants, conditions and argume
   CHECK(has(all, "arguments: if (s == 10) reset(s, n);"));
   CHECK(has(all, "arithmetic: for (int i = 0; i < n; ++i) s -= a[i];"));
   CHECK(has(all, "call: {}"));  // check(n);
-  CHECK(all.size() == 10);
+  CHECK(has(all, "answer: return {};"));
+  CHECK(all.size() == 11);
 }
 
 TEST_CASE("mutants: what is added and multiplied, and and or") {
@@ -104,16 +105,16 @@ TEST_CASE("mutants: what is no code, or says nothing when it changes, is left al
   CHECK(changes("cpp", "  assert(n > 0);\n  static_assert(sizeof(int) == 4);\n").empty());
   CHECK(changes("cpp", "  int a1 = f(b2, 0x1F, 1.5);\n").empty());  // names, hexadecimal and broken numbers
   const auto declares = changes("cpp", "  if (auto x = find(k)) return x;\n");
-  CHECK(declares.empty());  // !(auto x = ...) is no code
+  CHECK(declares == std::vector<std::string>{"answer: if (auto x = find(k)) return {};"});  // !(auto x = ...) is no code
   const auto first = changes("cpp", "  if (const auto r = read(k); !r.ok) return r;\n");
-  REQUIRE(first.size() == 1);
+  REQUIRE(first.size() == 2);
   CHECK(first[0] == "condition: if (const auto r = read(k); !(!r.ok)) return r;");
 }
 
 TEST_CASE("mutants: only in the lines that are asked for") {
   const std::string text = "int f(int n) {\n  if (n > 3) return 0;\n  return n + 1;\n}\n";
   const auto all = changes("cpp", text, {3});
-  CHECK(all == std::vector<std::string>{"arithmetic: return n - 1;", "constant: return n + 0;"});
+  CHECK(all == std::vector<std::string>{"answer: return {};", "arithmetic: return n - 1;", "constant: return n + 0;"});
 }
 
 TEST_CASE("mutants: a call over several lines, a condition with brackets inside") {
@@ -145,6 +146,80 @@ TEST_CASE("mutants: Python, Go and JavaScript") {
   const auto js = changes("javascript", "function f(a, b) {\n  if (a === b) go(a, b);\n  return a ? 1 : 0;\n}\n");
   CHECK(has(js, "compare: if (a !== b) go(a, b);"));
   CHECK_FALSE(has(js, "arguments: function f(b, a) {"));
+}
+
+TEST_CASE("mutants: what is JavaScript stays JavaScript") {
+  const auto fields = changes("javascript", "class A {\n  n = 0;\n  * each (f) {\n    f.x = a ? b\n      : c\n    f.y = 1;\n  }\n}\n");
+  CAPTURE(base::join(fields, "\n"));
+  CHECK(fields == std::vector<std::string>{"assignment: ;", "constant: n = 1;", "assignment: ;", "condition: f.x = a ? c", "assignment: ;", "constant: f.y = 0;"});
+  const std::string text = "const it = { return: stop };\nconst {\n  a = o.a,\n  b = o.b,\n} = o;\nreturn `one\n  two`;\n";
+  std::vector<std::string> all;
+  for (const auto& m : mutations_of(*project::language_by_id("javascript"), text, {1, 2, 3, 4, 5, 6, 7})) all.push_back(mutated(text, m));
+  CHECK(all == std::vector<std::string>{"const it = { return: stop };\nconst {\n  a = o.a,\n  b = o.b,\n} = o;\nreturn undefined;\n"});
+}
+
+TEST_CASE("mutants: a negation left out, the answers of a choice in the place of each other, an empty answer") {
+  const auto all = changes("cpp",
+                           "  keep(!seen && ready);\n"
+                           "  if (!open) go();\n"
+                           "  if (!open && x) go();\n"
+                           "  return full ? first : last;\n"
+                           "  auto x = a ? b(c ? d : e) : f;\n"
+                           "  x = y != z;\n"
+                           "  if (bad) return fail(k);\n"
+                           "  return {};\n"
+                           "  return nullptr;\n"
+                           "  return;\n");
+  CAPTURE(base::join(all, "\n"));
+  CHECK(has(all, "logic: keep(seen && ready);"));
+  CHECK_FALSE(has(all, "logic: if (open) go();"));  // the same as !(!open)
+  CHECK(has(all, "condition: if (!(!open)) go();"));
+  CHECK(has(all, "logic: if (open && x) go();"));
+  CHECK(has(all, "condition: return full ? last : first;"));
+  CHECK(has(all, "answer: return {};"));
+  CHECK(has(all, "condition: auto x = a ? f : b(c ? d : e);"));
+  CHECK(has(all, "condition: auto x = a ? b(c ? e : d) : f;"));
+  CHECK(has(all, "answer: if (bad) return {};"));
+  CHECK(std::ranges::count_if(all, [](const std::string& m) { return m.starts_with("answer: "); }) == 2);  // what is empty stays empty
+  CHECK(std::ranges::count_if(all, [](const std::string& m) { return m.starts_with("logic: "); }) == 4);
+  const auto js = changes("javascript", "const count = (a) => a ?? b?.c;\nconst s = done ? 'x' : ' '\nreturn [...all].filter((x) => !x.done)\n  .map(one)\nreturn undefined\n");
+  CAPTURE(base::join(js, "\n"));
+  CHECK(has(js, "condition: const s = done ? ' ' : 'x'"));
+  CHECK(has(js, "logic: return [...all].filter((x) => x.done)"));
+  CHECK(has(js, "answer: return undefined"));
+  CHECK(js.size() == 3);
+}
+
+TEST_CASE("mutants: choices and filters of Python inside of a line") {
+  const auto all = changes("python",
+                           "size = small if n < 3 else big\n"
+                           "names = {k: v for k, v in all if v if k}\n"
+                           "return not done\n"
+                           "if x not in y and z is not None:\n"
+                           "    return None\n"
+                           "@cache(1)\n"
+                           "ok = a and not b\n"
+                           "same = (not\n"
+                           "        any(a))\n"
+                           "x.doc = \\\n"
+                           "    \"\"\"one\n"
+                           "    two\"\"\"\n");
+  CAPTURE(base::join(all, "\n"));
+  CHECK(has(all, "condition: size = small if not (n < 3) else big"));
+  CHECK(has(all, "condition: names = {k: v for k, v in all if not (v) if k}"));
+  CHECK(has(all, "condition: names = {k: v for k, v in all if v if not (k)}"));
+  CHECK(has(all, "logic: return done"));
+  CHECK(has(all, "answer: return None"));
+  CHECK(has(all, "condition: if not (x not in y and z is not None):"));
+  CHECK(has(all, "logic: ok = a and b"));
+  CHECK(std::ranges::count_if(all, [](const std::string& m) { return m.starts_with("answer: "); }) == 1);
+  CHECK_FALSE(has(all, "call: pass"));  // neither a decorator nor the rest of a line
+  CHECK(std::ranges::count_if(all, [](const std::string& m) { return m.starts_with("logic: "); }) == 5);
+  CHECK(has(all, "assignment: pass"));
+  const std::string text = "def f():\n    x.doc = \\\n    \"\"\"one\n    two\"\"\"\n    return \"\"\"three\n    \"\"\"\n";
+  std::vector<std::string> long_ones;
+  for (const auto& m : mutations_of(*project::language_by_id("python"), text, {2, 5})) long_ones.push_back(mutated(text, m));
+  CHECK(long_ones == std::vector<std::string>{"def f():\n    pass\n    return \"\"\"three\n    \"\"\"\n", "def f():\n    x.doc = \\\n    \"\"\"one\n    two\"\"\"\n    return None\n"});
 }
 
 TEST_CASE("mutants: some of many, the same for the same seed, from every kind") {
@@ -228,19 +303,20 @@ TEST_CASE("mutants: a strong test kills them, a weak one does not, what does not
   REQUIRE_MESSAGE(strong, (strong ? "" : strong.error().str()));
   CHECK(strong->tests == std::vector<std::string>{"strong"});
   CHECK(io.rig.asked == std::vector<std::string>{"strong"});  // only what the tests need is built
-  // n > 3: >=, 4, the condition; 0: 1; n + 1: n - 1, and n + 0 does not build. Nothing of other(): its line runs too, but it is no evidence.
-  CHECK(strong->killed == 5);
+  // n > 3: >=, 4, the condition; 0: 1; n + 1: n - 1, nothing at all, and n + 0 does not build. Nothing of other(): its line runs too,
+  // but it is no evidence.
+  CHECK(strong->killed == 6);
   CHECK(strong->alive == 0);
   CHECK(strong->broken == 1);
   CHECK(strong->kill_rate() == doctest::Approx(1));
   const auto weak = check_guarantee(io.rig, io.a, "io:ring.G2", 20);
   REQUIRE(weak);
   CHECK(weak->killed == 0);
-  CHECK(weak->alive == 5);
+  CHECK(weak->alive == 6);
   CHECK(weak->kill_rate() == doctest::Approx(0));
-  REQUIRE(weak->survivors.size() == 5);
+  REQUIRE(weak->survivors.size() == 6);
   CHECK(contains(to_text(*weak), "blocks/io/impl/io.cpp:3"));
-  CHECK(contains(to_text(*weak), "0 of 5"));
+  CHECK(contains(to_text(*weak), "0 of 6"));
   CHECK(test::read(io.project.path() / Reading::kFile) == before);  // the copy is as it was
 }
 
@@ -268,8 +344,8 @@ TEST_CASE("mutants: a test that runs without end because of the change is stoppe
   io.rig.hangs = true;
   const auto r = check_guarantee(io.rig, io.a, "io:ring.G2", 20);
   REQUIRE(r);
-  CHECK(r->killed == 5);
-  CHECK(io.rig.limits.size() == 5);
+  CHECK(r->killed == 6);
+  CHECK(io.rig.limits.size() == 6);
   for (const auto limit : io.rig.limits) {
     CHECK(limit >= std::chrono::seconds(5));
     CHECK(limit <= std::chrono::seconds(30));  // the test itself takes no time

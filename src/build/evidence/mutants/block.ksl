@@ -19,7 +19,8 @@ use     guarantees.assembly
 use     project.model
 inv     a change that does not build is not counted
 inv     the copy is as it was when it ends
-part    operators code=089080bc0f5c08db operators.cpp
+inv     a change of Python or JavaScript is still code of that language
+part    operators code=f07d138548e178d2 operators.cpp
 part    mutants code=8a8d8f457b98dcb7 mutants.cpp mutants.hpp
 give    operators.G1 computes(mutant) ev=mutated,mutations_of at=ff9cfe1b2d4963a1
 give    mutants.G1 measures(kill_rate) ev=GuaranteeCheck::kill_rate,check_guarantee at=0c943a7a0b0ed0e4

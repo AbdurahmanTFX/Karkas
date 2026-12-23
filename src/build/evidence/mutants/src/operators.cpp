@@ -4,6 +4,8 @@
 #include <cctype>
 #include <charconv>
 #include <cstddef>
+#include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -64,9 +66,10 @@ class Scan {
   }
   [[nodiscard]] bool semicolons() const { return brackets() ? lang_ != "kotlin" && lang_ != "scala" && lang_ != "javascript" && lang_ != "typescript" : lang_ == "rust" || lang_ == "perl"; }
   [[nodiscard]] bool python() const { return lang_ == "python"; }
+  [[nodiscard]] bool script() const { return lang_ == "javascript" || lang_ == "typescript"; }
 
   void add(std::string kind, std::size_t from, std::size_t to, std::string text, std::string shown = {}) {
-    if (shown.empty()) shown = std::string(text_.substr(from, to - from)) + " -> " + text;
+    if (shown.empty()) shown = base::truncate_utf8(text_.substr(from, to - from), 100) + " -> " + base::truncate_utf8(text, 100);
     out_.push_back({std::move(kind), line_, from, to, std::move(text), base::replace_all(std::move(shown), "\n", " ")});
   }
 
@@ -77,8 +80,62 @@ class Scan {
     signs(from, to);
     constants(from, to);
     headers(from, to);
+    negations(from, to);
+    choices(from, to);
+    answers(from, to);
     arguments(from, to);
     statements(from, to);
+  }
+
+  [[nodiscard]] bool blank(std::size_t i) const { return i >= code_.size() || std::isspace(static_cast<unsigned char>(code_[i])) != 0; }
+
+  // The word that begins at `i`; "" inside of one, and for what belongs to an object.
+  [[nodiscard]] std::string_view word_at(std::size_t i) const {
+    if (!word(code_[i]) || (i > 0 && (word(code_[i - 1]) || code_[i - 1] == '.' || code_[i - 1] == '$'))) return {};
+    auto end = i;
+    while (end < code_.size() && word(code_[end])) ++end;
+    return std::string_view(code_).substr(i, end - i);
+  }
+
+  [[nodiscard]] Range trimmed(std::size_t a, std::size_t b) const {
+    while (a < b && blank(a)) ++a;
+    while (b > a && blank(b - 1)) --b;
+    return {a, b};
+  }
+
+  // Strings that go over many lines: their insides are blanks, their quotes stand in the code.
+  [[nodiscard]] bool in_text(char c, bool& text) const {
+    if ((python() && (c == '"' || c == '\'')) || (script() && c == '`')) text = !text;
+    return text;
+  }
+
+  // Where the expression that begins at `i` is over: a semicolon, a comma, the bracket around it, the end of the line.
+  [[nodiscard]] std::size_t over(std::size_t i) const {
+    int depth = 0;
+    bool text = false;
+    for (; i < code_.size(); ++i) {
+      const char c = code_[i];
+      if (in_text(c, text)) continue;
+      if (c == '(' || c == '[' || c == '{') ++depth;
+      if ((c == ')' || c == ']' || c == '}') && --depth < 0) return i;
+      if (depth > 0) continue;
+      if (c == ';' || c == ',') return i;
+      if (c != '\n' || semicolons()) continue;
+      auto last = i, next = i;
+      while (last > 0 && blank(last - 1)) --last;
+      while (next < code_.size() && blank(next)) ++next;
+      static constexpr std::string_view kJoins = ".?:+-*/&|=<>,";
+      const bool goes_on = python() ? last > 0 && code_[last - 1] == '\\'
+                                    : (last > 0 && kJoins.find(code_[last - 1]) != kNone) || (next < code_.size() && kJoins.find(code_[next]) != kNone);
+      if (!goes_on) return i;
+    }
+    return i;
+  }
+  // The same over what stands between commas.
+  [[nodiscard]] std::size_t all_over(std::size_t i) const {
+    auto end = over(i);
+    while (end < code_.size() && code_[end] == ',') end = over(end + 1);
+    return end;
   }
 
   // One sign for another. With a blank on both sides, so that no template, no arrow and no pointer is one.
@@ -101,6 +158,8 @@ class Scan {
 
   [[nodiscard]] const Sign* sign(std::size_t i, std::size_t to) const {
     if (i == 0 || code_[i - 1] != ' ') return nullptr;
+    const auto before = trimmed(0, i).second;
+    if (before == 0 || std::string_view("{};").find(code_[before - 1]) != kNone) return nullptr;  // nothing stands on its left
     for (const auto& s : kSigns) {
       if (i + s.is.size() < to && std::string_view(code_).substr(i, s.is.size()) == s.is && code_[i + s.is.size()] == ' ') return &s;
     }
@@ -189,7 +248,9 @@ class Scan {
       auto end = i;
       while (end < to && word(code_[end])) ++end;
       const auto w = std::string_view(code_).substr(i, end - i);
-      if (w == "if" || w == "elif") {
+      if (w == "if" && python() && !base::trim(std::string_view(code_).substr(from, i - from)).empty()) {
+        if (const auto r = asked_inside(end)) condition(*r);
+      } else if (w == "if" || w == "elif") {
         if (const auto r = asked(end, to)) condition(pieces(*r).back());
       } else if (w == "for" || w == "while") {
         if (const auto r = asked(end, to)) loop(w == "for", pieces(*r));
@@ -200,12 +261,97 @@ class Scan {
     }
   }
 
+  // `a if c else b`, `x for x in all if c`: what an `if` of Python asks that begins no line.
+  [[nodiscard]] std::optional<Range> asked_inside(std::size_t after) const {
+    constexpr std::size_t kLongest = 2000;
+    int depth = 0;
+    for (auto i = after; i < code_.size() && i < after + kLongest; ++i) {
+      const char c = code_[i];
+      if (c == '(' || c == '[' || c == '{') ++depth;
+      const bool closed = (c == ')' || c == ']' || c == '}') && --depth < 0;
+      const auto w = depth == 0 ? word_at(i) : std::string_view();
+      if (closed || (depth == 0 && c == ':') || w == "else" || w == "if" || w == "for" || w == "async") return trimmed(after, i);
+    }
+    return std::nullopt;
+  }
+
+  // Two questions with an `and` or an `or` between them.
+  [[nodiscard]] bool joined(Range r) const {
+    int depth = 0;
+    for (auto i = r.first; i < r.second; ++i) {
+      const char c = code_[i];
+      if (c == '(' || c == '[' || c == '{') ++depth;
+      if (c == ')' || c == ']' || c == '}') --depth;
+      if (depth > 0) continue;
+      if (const auto two = std::string_view(code_).substr(i, 2); two == "&&" || two == "||" || word_at(i) == "and" || word_at(i) == "or") return true;
+    }
+    return false;
+  }
+
+  // "!x" -> "x". Not where a condition is nothing else: to turn that one round is the same.
+  void negations(std::size_t from, std::size_t to) {
+    for (auto i = from; i + 1 < to; ++i) {
+      if (whole_.contains(i)) continue;
+      if (code_[i] == '!') {
+        const char next = code_[i + 1];
+        if ((i > 0 && (word(code_[i - 1]) || code_[i - 1] == '!' || code_[i - 1] == ')' || code_[i - 1] == ']')) || !(word(next) || next == '(' || next == '$' || next == '@')) continue;
+        add("logic", i, i + 1, "", "! left out: " + around(i, 1, "", from, to));
+      } else if (word_at(i) == "not") {
+        auto next = i + 3;
+        while (next < code_.size() && blank(next)) ++next;
+        if (next == i + 3 || next == code_.size() || word_at(next) == "in" || word_before(i) == "is") continue;
+        add("logic", i, next, "", "not left out: " + around(i, next - i, "", from, std::max(to, next)));
+      }
+    }
+  }
+
+  // "a ? b : c" -> "a ? c : b"
+  void choices(std::size_t from, std::size_t to) {
+    static const std::set<std::string, std::less<>> kAsk = {"cpp", "java", "javascript", "typescript", "csharp", "php", "dart", "ruby", "perl"};
+    if (!kAsk.contains(lang_)) return;
+    for (auto i = std::max<std::size_t>(from, 1); i < to; ++i) {
+      if (code_[i] != '?' || !blank(i - 1) || !blank(i + 1)) continue;
+      int depth = 0, open = 0;
+      auto colon = kNone;
+      for (auto k = i + 1; k < code_.size() && depth >= 0 && colon == kNone; ++k) {
+        const char c = code_[k];
+        if (c == '(' || c == '[' || c == '{') ++depth;
+        if (c == ')' || c == ']' || c == '}') --depth;
+        if (depth != 0) continue;
+        if (c == ';') break;
+        if (c == '?' && blank(k - 1) && blank(k + 1)) ++open;
+        if (c == ':' && code_[k - 1] != ':' && (k + 1 == code_.size() || code_[k + 1] != ':') && open-- == 0) colon = k;
+      }
+      if (colon == kNone) continue;
+      const auto [a, a_end] = trimmed(i + 1, colon);
+      const auto [b, b_end] = trimmed(colon + 1, over(colon + 1));
+      if (a == a_end || b == b_end || text_.substr(a, a_end - a) == text_.substr(b, b_end - b)) continue;
+      add("condition", a, b_end, std::string(text_.substr(b, b_end - b)) + std::string(text_.substr(a_end, b - a_end)) + std::string(text_.substr(a, a_end - a)));
+    }
+  }
+
+  // "return x;" -> "return {};"
+  void answers(std::size_t from, std::size_t to) {
+    static const std::map<std::string, std::string, std::less<>> kNothing = {{"cpp", "{}"}, {"python", "None"}, {"javascript", "undefined"}, {"typescript", "undefined as any"}, {"php", "null"}};
+    static const std::set<std::string, std::less<>> kEmpty = {"{}", "[]", "()", "\"\"", "''", "None", "undefined", "null", "nullptr", "NULL", "true", "false", "True", "False"};
+    const auto nothing = kNothing.find(lang_);
+    if (nothing == kNothing.end()) return;
+    for (auto i = from; i < to; ++i) {
+      if (word_at(i) != "return") continue;
+      const auto [a, b] = trimmed(i + 6, all_over(i + 6));
+      const auto is = std::string(text_.substr(a, b - a));
+      if (is.empty() || is.front() == ':' || kEmpty.contains(is) || std::ranges::all_of(is, digit)) continue;
+      add("answer", a, b, nothing->second, "return " + base::truncate_utf8(is, 80) + " -> return " + nothing->second);
+    }
+  }
+
   void condition(Range r) {
     const auto [a, b] = r;
     if (a >= b || std::string_view(code_).substr(a, b - a).starts_with("let ")) return;
     for (auto i = a; i < b; ++i) {  // it declares or assigns something
       if (code_[i] == '=' && (i + 1 == b || code_[i + 1] != '=') && (i == a || std::string_view("=!<>").find(code_[i - 1]) == kNone)) return;
     }
+    if (!joined(r)) whole_.insert(a);
     const auto old = std::string(text_.substr(a, b - a));
     const bool says_not = python() || lang_ == "lua" || lang_ == "ruby";
     const auto text = (says_not ? "not (" : "!(") + old + ")";
@@ -268,15 +414,17 @@ class Scan {
 
   // Statements that could be left out: those a line begins with, and those after a `{` or `;` in it.
   void statements(std::size_t from, std::size_t to) {
+    if (python() && base::trim(std::string_view(code_).substr(from, to - from)).starts_with("@")) return;  // a decorator
     auto skip = [&](std::size_t i) {
       while (i < to && (code_[i] == ' ' || code_[i] == '\t')) ++i;
       return i;
     };
     auto before = from;
     while (before > 0 && std::isspace(static_cast<unsigned char>(code_[before - 1])) != 0) --before;
-    const bool goes_on = before > 0 && std::string_view(",(=+-*/&|<>?\\.[").find(code_[before - 1]) != kNone;  // the rest of a longer one
+    static const std::set<std::string, std::less<>> kGoOn = {"and", "or", "not", "in", "is", "if"};
+    const bool goes_on = before > 0 && (std::string_view(",(=+-*/&|<>?\\.[").find(code_[before - 1]) != kNone || kGoOn.contains(word_before(before)));  // the rest of a longer one
     std::vector<std::size_t> starts;
-    if (!goes_on) starts.push_back(skip(from));
+    if (!goes_on && code_[skip(from)] != '.') starts.push_back(skip(from));
     int depth = 0;
     for (auto i = from; i < to; ++i) {
       const char c = code_[i];
@@ -323,7 +471,7 @@ class Scan {
   }
 
   void leave_out(const char* kind, std::size_t from, std::size_t to) {
-    const std::string nothing = python() ? "pass" : brackets() || lang_ == "rust" ? "{}" : "";
+    const std::string nothing = python() ? "pass" : script() ? ";" : brackets() || lang_ == "rust" ? "{}" : "";  // no {} between the fields of a class
     add(kind, from, to, nothing, base::truncate_utf8(text_.substr(from, to - from), 80) + " -> nothing");
   }
 
@@ -358,16 +506,9 @@ class Scan {
     static constexpr std::array<std::string_view, 11> kSet{"<<=", ">>=", "+=", "-=", "*=", "/=", "%=", "|=", "&=", "^=", "="};
     const auto op = std::ranges::find_if(kSet, [&](std::string_view o) { return std::string_view(code_).substr(end).starts_with(o); });
     if (op == kSet.end() || end + op->size() >= code_.size() || code_[end + op->size()] == '=') return;
-    int depth = 0;
-    for (auto k = end + op->size(); k < code_.size(); ++k) {
-      const char c = code_[k];
-      if (c == '(' || c == '[' || c == '{') ++depth;
-      if (c == ')' || c == ']' || c == '}') --depth;
-      if (depth < 0) return;
-      if (depth > 0 || (c != ';' && (c != '\n' || semicolons()))) continue;
-      if (const auto over = ended(k); over != kNone) leave_out("assignment", start, over);
-      return;
-    }
+    const auto last = all_over(end + op->size());
+    if (last == code_.size() || (code_[last] != ';' && code_[last] != '\n')) return;
+    if (const auto to = ended(last); to != kNone) leave_out("assignment", start, to);
   }
 
   std::string lang_;
@@ -375,6 +516,7 @@ class Scan {
   std::string code_;  // the text without its comments and what stands in strings
   std::vector<std::size_t> starts_;
   int line_ = 0;
+  std::set<std::size_t> whole_;  // where conditions of one question begin
   std::vector<Mutation> out_;
 };
 
