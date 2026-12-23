@@ -13,13 +13,18 @@ namespace kk::cli {
 
 namespace {
 
-// The journals are finished, tickets get a note and stay open (ADR 0019).
+// The journals are finished, tickets get a note and stay open (ADR 0019). The same signal again ends the program at once; the other one is
+// the same stop once more: Ctrl+C reaches a command and the one that runs it, which passes its own stop on (docs/adr/0098).
 void on_stop_signal(int sig) {
-  if (base::cancel_requested()) {
+  static volatile std::sig_atomic_t came[2] = {0, 0};
+  auto& again = came[sig == SIGTERM ? 1 : 0];
+  if (again != 0) {
     std::signal(sig, SIG_DFL);
     std::raise(sig);
     return;
   }
+  again = 1;
+  if (base::cancel_requested()) return;
   base::request_cancel();
   const char msg[] = "\n· stopping (again to quit at once)\n";
   (void)!::write(2, msg, sizeof msg - 1);

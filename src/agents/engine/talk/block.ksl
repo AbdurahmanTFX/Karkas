@@ -21,6 +21,8 @@ call    agents.engine.ticket:reject
 call    agents.engine.ticket:run_ticket
 call    agents.engine.ticket:task
 call    agents.tools:reading_tools
+call    edit.cards:list
+call    agents.engine.desk:reindex
 use     base.os
 use     base.text
 use     project.config
@@ -28,6 +30,7 @@ use     project.model
 use     project.records
 use     project.schema
 use     agents.types
+use     models.types
 inv     a message starts no work of itself: only a tool the model calls does
 inv     the assistant approves nothing without words of the human that it quotes
 inv     a step the human stopped ends the answer too

@@ -130,6 +130,9 @@ call    shop.proving:keep
 call    shop.packing:pack
 call    guarantees.worth.measure:navigation_from_json
 call    guarantees.worth.measure:accept
+call    agents.engine.facade:talk
+call    apps.mcp:tools_json
+call    apps.mcp:handle
 use     base.os
 use     base.templates
 use     base.text
