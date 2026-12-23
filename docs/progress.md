@@ -1454,9 +1454,11 @@
   and not tried against the folder of every block.
 - Programs: one starts in 5 ms where it took 352 (limit of 500,000 open files); one out of time leaves nothing running; a session Karkas started stops when the program it
   serves was killed.
-- Imported C and C++ code without CMake gets no CMakeLists.txt of Karkas any more: `[project] build_command` builds it, and where there is none the answer says so.
+- Imported C and C++ code without CMake gets no CMakeLists.txt of Karkas any more: `[project] build_command` builds it, and where there is none the answer says so. The project
+  window asks for these commands and no longer says that Karkas writes the CMake.
+- Tables of document pages keep their words whole in narrow columns, and each cell stands at the side its column names.
 - `karkas edit --dry-run batch` writes nothing and shows every edit. An approved change cannot be rejected: its cards are written.
 - A folder that may not be read hides nothing behind it. What other programs write in hidden folders (`.venv`, `.obsidian`, a log in `.tool`) no longer makes the window
   read the whole project again. Two texts that were read after they were gone; the warnings of the compiler.
 - Cards: C-0009 (`preview_edit_script`, `generates_cmake`, three invariants).
-- Checked: 946 of 946 tests on Linux, `karkas check` 0 errors. No Windows build was made.
+- Checked: 949 of 949 tests on Linux, `karkas check` 0 errors. No Windows build was made.
