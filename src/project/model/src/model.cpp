@@ -12,6 +12,7 @@
 #include "kk/base/text.hpp"
 #include "kk/project/claim.hpp"
 #include "kk/project/ksl.hpp"
+#include "kk/project/lang.hpp"
 
 namespace kk::project {
 
@@ -252,7 +253,7 @@ const std::vector<DirectiveSpec>& directive_table() {
       {"block", "kind", 1, "group|leaf|entry|shared", ""},
       {"block", "thread", 1, "<ident>", "leaf,entry,shared"},
       {"block", "est", 1, "S|M|L", "leaf,entry"},
-      {"block", "origin", 1, "shop:<node>[@<version>]", "leaf,shared"},  // docs/adr/0096
+      {"block", "origin", 1, "shop:<node>[@<version>] [lang=<language>]", "leaf,shared"},  // docs/adr/0096
       {"block", "files", -1, "<path> [<path>...]", "leaf,entry,shared"},
       {"block", "in", -1, "<name> <Type> [from=<block>:<port>] [link=data|event] [via=] [sync=] [rate=]",
        "leaf,entry,shared"},
@@ -394,7 +395,8 @@ struct OriginText {
   std::string_view place, name, version;
 };
 // "shop:cache@2" in its pieces. None: it is written another way.
-std::optional<OriginText> origin_text(std::string_view text) {
+std::optional<OriginText> origin_text(std::string_view line) {
+  const auto text = line.substr(0, line.find(' '));  // lang=... follows
   const auto colon = text.find(':');
   if (colon == std::string_view::npos) return std::nullopt;
   OriginText o{text.substr(0, colon), text.substr(colon + 1), {}};
@@ -408,11 +410,19 @@ std::optional<OriginText> origin_text(std::string_view text) {
 }
 
 Result<Scalar> parse_origin(const Record& rec, const Line& l) {
-  auto word = scalar_word(rec, l);
-  if (word && !origin_text(word->value)) {
-    return fail("S04", fmt::format("'origin' names a node and its version (shop:cache@1), got '{}'", word->value), loc_of(rec, l, l.text_col));
+  auto t = toks(rec, l);
+  if (!t) return std::unexpected(t.error());
+  if (t->empty() || (*t)[0].kind != Token::Kind::Word || !origin_text((*t)[0].text)) {
+    return fail("S04", fmt::format("'origin' names a node and its version (shop:cache@1), got '{}'", l.text), loc_of(rec, l, l.text_col));
   }
-  return word;
+  auto value = (*t)[0].text;
+  for (std::size_t i = 1; i < t->size(); ++i) {
+    const auto& a = (*t)[i];
+    const auto* lang = a.kind == Token::Kind::Attr && a.key == "lang" ? language_by_id(a.value) : nullptr;
+    if (lang == nullptr || i > 1) return fail("S04", fmt::format("after the node 'origin' takes lang=<language>, got '{}'", a.text), loc_of(rec, l, a.col));
+    value += " lang=" + lang->id;
+  }
+  return Scalar{std::move(value), l.trivia, l.line, l.col, true};
 }
 
 Result<Scalar> scalar_words(const Record& rec, const Line& l) {
@@ -1155,7 +1165,8 @@ std::string write_block(const Block& b) {
 std::optional<ShopOrigin> Block::from_shop() const {
   const auto o = origin_text(origin.value);
   if (!o || o->place != "shop") return std::nullopt;
-  return ShopOrigin{std::string(o->name), o->version.empty() ? 0 : std::stoi(std::string(o->version))};
+  const auto lang = origin.value.find(" lang=");
+  return ShopOrigin{std::string(o->name), o->version.empty() ? 0 : std::stoi(std::string(o->version)), lang == std::string::npos ? "" : origin.value.substr(lang + 6)};
 }
 
 Block without_formula(Block b) {

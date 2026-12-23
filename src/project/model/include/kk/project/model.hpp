@@ -146,10 +146,12 @@ struct HistEntry {
 
 inline constexpr std::size_t kMaxHistEntries = 10;
 
-// Where a block was taken from (docs/adr/0096): "origin shop:cache@2". Version 0: the newest there is when the block gets its code.
+// Where a block was taken from (docs/adr/0096): "origin shop:cache@2 lang=python". Version 0: the newest there is when the block gets
+// its code. No language: the first one of the project the node has code in.
 struct ShopOrigin {
   std::string node;
   int version = 0;
+  std::string lang;
 };
 
 struct Block {

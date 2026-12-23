@@ -123,7 +123,14 @@ TEST_CASE("model: a block taken from the shop says which node it was and of whic
   CHECK(block("@block a\norigin shop:rate_limiter\n").from_shop()->version == 0);  // the version is not settled yet
   CHECK_FALSE(block("@block a\norigin team:cache@2\n").from_shop());                // of another place
   CHECK_FALSE(block("@block a\n").from_shop());
-  for (const char* wrong : {"cache", "shop:", "shop:Cache@1", "shop:cache@", "shop:cache@0", "shop:cache@x", "shop:cache@1 more"}) {
+  CHECK(b.from_shop()->lang.empty());  // the project's one
+  const std::string script = "@block cart\norigin  shop:cache@2 lang=javascript\n";
+  CHECK(block(script).from_shop()->lang == "javascript");
+  CHECK(block(script).from_shop()->version == 2);
+  CHECK(project::write_block(block(script)) == script);
+  CHECK(block("@block a\norigin   shop:cache   lang=js\n").origin.value == "shop:cache lang=javascript");
+  for (const char* wrong : {"cache", "shop:", "shop:Cache@1", "shop:cache@", "shop:cache@0", "shop:cache@x", "shop:cache@1 more", "shop:cache lang=klingon", "shop:cache lang=", "shop:cache by=me",
+                            "lang=python", "lang=python shop:cache", ""}) {
     CAPTURE(wrong);
     const auto e = block_error("@block a\norigin " + std::string(wrong) + "\n");
     CHECK(e.code == "S04");
