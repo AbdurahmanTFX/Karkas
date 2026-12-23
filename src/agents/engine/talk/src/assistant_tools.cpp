@@ -130,7 +130,9 @@ AssistantTools::AssistantTools(Desk& desk, const TalkOptions& options, const pro
        {"force", {{"type", "boolean"}, {"description", "run it although nothing changed since it stopped; only when it was refused for that and the human wants it"}}},
        {"agent", text(kAgent.c_str())}},
       {"id"}, [this](const json& in) -> Result<std::string> {
-        return run_ticket(desk_, base::json_text(in, "id"), in.contains("force") && in["force"].is_boolean() && in["force"].get<bool>(), base::json_text(in, "note"), base::json_text(in, "agent"));
+        const auto id = base::json_text(in, "id");
+        if (desk_.tickets.load(id)) desk_.say(id + ": the work goes on");
+        return run_ticket(desk_, id, in.contains("force") && in["force"].is_boolean() && in["force"].get<bool>(), base::json_text(in, "note"), base::json_text(in, "agent"));
       });
   add("kk_design", "The architect designs the top level of a new project from its idea; in a project with blocks it changes their cards.",
       {{"idea", text("all you agreed on: what it is for and for whom, what it does, its language, its look; in a project with blocks: what to change in the cards")}}, {"idea"},
@@ -205,6 +207,7 @@ ToolOutcome AssistantTools::answer(const ToolCall& c) {
   if (!in.is_object()) return err("the input is no JSON object");
   if (const auto s = std::ranges::find(steps_, c.name, [](const Step& x) { return x.tool.name; }); s != steps_.end()) {
     auto r = s->run(in);
+    last_step_ = r ? *r : std::string();
     return r ? ok(std::move(*r)) : err(r.error().message);
   }
   if (c.name == "kk_command" && o_.command) return command(in);

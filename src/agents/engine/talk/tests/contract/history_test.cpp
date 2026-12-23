@@ -43,7 +43,7 @@ TEST_CASE("history: what the program did is a note on the human's side, not word
                                     24000);
   REQUIRE(h.size() == 6);
   for (const auto& s : h) CHECK(s.human);
-  CHECK(h[0].text == "add a jump");
+  CHECK(h[0].text == "(given to the agents, not to you) add a jump");
   CHECK(h[1].text == "[Karkas: created T-0012]");
   CHECK(h[2].text.starts_with("[Karkas: "));
   CHECK(base::contains(h[2].text, "T-0012: closed"));

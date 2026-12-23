@@ -154,6 +154,7 @@ TEST_CASE("talk: a bug goes to the agents with its facts, a ticket goes on with 
   CHECK(base::contains(ticket, "only at the wrap"));
   CHECK(base::contains(ticket, "since yesterday"));
   CHECK(base::contains(ticket, "human: it still drops one at 44100"));
+  CHECK(std::ranges::count(rig.progress, "T-0001: the work goes on") == 1);  // the window has its card by it
 }
 
 TEST_CASE("talk: the conversation before the message goes along, by its sides (ADR 0098)") {
@@ -215,6 +216,31 @@ TEST_CASE("talk: nothing is approved without words of the human (ADR 0098)") {
   REQUIRE(rig.talk({.message = "and now?", .before = {human("Fine.\nYes, take it")}}));
   CHECK(rig.status(id) == "approved");
   CHECK(std::ranges::any_of(rig.progress, [&](const std::string& l) { return base::contains(l, "approves " + id) && base::contains(l, "take it"); }));
+}
+
+TEST_CASE("talk: what waits for the human is said, whatever the words of the answer are (ADR 0098)") {
+  Rig rig;
+  const auto old = rig.pending_change();
+  std::string fresh;
+  agents::TalkOptions o{.message = "propose it, and the top level is fine, approve it"};
+  o.command = [&](const Strings&) {
+    fresh = rig.pending_change();
+    return agents::ToolOutcome{.content = "proposed"};
+  };
+  rig.model.tool("kk_command", {{"args", {"change", "propose"}}});
+  rig.model.tool("kk_approve", {{"what", "L0"}, {"words", "the top level is fine, approve it"}});
+  rig.model.text("Something waits for you.");
+  const auto r = rig.talk(o);
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  const auto said = [&](const std::string& line) { return std::ranges::count_if(rig.progress, [&](const std::string& l) { return l.starts_with(line); }); };
+  CHECK(said(fresh + " needs human approval (karkas approve " + fresh + ")") == 1);
+  CHECK(said(old + " needs") == 0);  // it waited before
+  CHECK_MESSAGE(said("next: karkas ") == 1, base::join(rig.progress, "\n"));
+  // Nothing new waits after a greeting.
+  rig.progress.clear();
+  rig.model.text("Hello!");
+  REQUIRE(rig.talk("hello"));
+  CHECK(said("next: ") + said(old) + said(fresh) == 0);
 }
 
 TEST_CASE("talk: a part of a word is no word of the human (ADR 0098)") {

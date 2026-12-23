@@ -34,7 +34,10 @@ Said turn_of(const project::ConversationLine& l, std::size_t most) {
   const std::string text(base::trim(l.text));
   if (text.empty()) return {};
   switch (l.kind) {
-    case Kind::User: return {true, (l.scope.empty() ? "" : "(about " + l.scope + ") ") + shortened(text, most)};
+    case Kind::User: {
+      const bool past = l.mode == "task" || l.mode == "bug";  // "/task ...", "/tester ..."
+      return {true, (past ? "(given to the agents, not to you) " : "") + (l.scope.empty() ? "" : "(about " + l.scope + ") ") + shortened(text, most)};
+    }
     case Kind::Said: return {false, shortened(text, most)};
     case Kind::Result:
       if (l.mode == "talk" || l.mode == "notes") return {false, shortened(text, most)};

@@ -22,6 +22,8 @@ class AssistantTools final : public IToolHost {
   ToolOutcome call(const ToolCall& c) override;
   void said(const std::string& text) override;
   [[nodiscard]] std::vector<std::string> reads() const override { return files_->reads(); }
+  // What the last step of the engine came to, "" when it failed or none ran.
+  [[nodiscard]] const std::string& last_step() const { return last_step_; }
 
  private:
   struct Step {
@@ -41,6 +43,7 @@ class AssistantTools final : public IToolHost {
   const TalkOptions& o_;
   std::unique_ptr<IToolHost> files_;
   std::vector<Step> steps_;
+  std::string last_step_;
 };
 
 }  // namespace kk::agents

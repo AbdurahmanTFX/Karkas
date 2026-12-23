@@ -5,7 +5,9 @@
 #include <cstddef>
 #include <expected>
 #include <fmt/format.h>
+#include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "assistant_tools.hpp"
@@ -78,6 +80,32 @@ std::string with_state(Desk& desk, const TalkOptions& o, const project::Schema& 
   return "[Karkas: how things stand now, for your information; nobody asks you to work on it.\n" + state + "]\n\n" + message;
 }
 
+// The changes of the cards that wait for the human.
+std::set<std::string> waiting(const Desk& desk) {
+  std::set<std::string> out;
+  if (const auto all = desk.changes.list()) {
+    for (const auto& c : *all) {
+      if (c.status.value == "pending") out.insert(c.id);
+    }
+  }
+  return out;
+}
+
+// What the human can decide or start now is said by the program, whatever the words of the answer are: the window makes its buttons of it.
+void say_what_waits(Desk& desk, const std::set<std::string>& before, const std::string& last_step) {
+  for (const auto& id : waiting(desk)) {
+    if (!before.contains(id)) desk.say(fmt::format("{0} needs human approval (karkas approve {0})", id));
+  }
+  for (const auto& line : base::split(last_step, '\n')) {
+    for (const std::string_view mark : {"next: ", "then: "}) {
+      const auto at = line.find(mark);
+      if (at == std::string::npos || line.find("karkas ", at) == std::string::npos) continue;
+      desk.say("next: " + line.substr(at + mark.size()));
+      break;
+    }
+  }
+}
+
 std::string why_no_answer(const AgentResult& r) {
   if (r.outcome == "error") return "the AI of the chat did not answer: " + r.error;
   if (r.outcome == "refusal") return "the AI of the chat refused to answer";
@@ -111,8 +139,10 @@ Result<std::string> talk(Desk& desk, const TalkOptions& options) {
   spec.max_tokens = desk.cfg.max_tokens_per_run;
   spec.timeout = std::chrono::seconds(desk.cfg.run_timeout_s);
 
+  const auto waited = waiting(desk);
   AssistantTools tools(desk, options, *s);
   const auto r = desk.run(spec, tools);
+  say_what_waits(desk, waited, tools.last_step());
   if (r.steps > 0) desk.say(fmt::format("{} · {} step{} · ${:.4f}", r.model, r.steps, r.steps == 1 ? "" : "s", r.cost));
   if (r.outcome == "cancelled") return kk::fail("cancelled", "stopped");
   if (r.outcome != "answer") return kk::fail("talk", why_no_answer(r));
