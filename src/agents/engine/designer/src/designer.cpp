@@ -23,6 +23,7 @@
 #include "kk/build/screenshot.hpp"
 #include "kk/models/tokens.hpp"
 #include "kk/project/schema.hpp"
+#include "kk/project/tickets.hpp"
 
 namespace kk::agents {
 

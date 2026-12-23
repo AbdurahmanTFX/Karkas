@@ -71,8 +71,12 @@ struct EditScriptResult {
   int applied = 0;
   std::vector<std::string> titles;
   std::string error;  // "line 7: ..." when a line failed (the edits before it stay applied)
+  std::string preview;  // of preview_edit_script: what each edit changes, in order
 };
 EditScriptResult apply_edit_script(const std::filesystem::path& root, std::string_view script);
+// What the script would do, tried on a copy of the cards: a line may need what an earlier one did. Nothing is written to
+// the project.
+EditScriptResult preview_edit_script(const std::filesystem::path& root, std::string_view script);
 
 // Preview text: the card diff (and the folder move of a rename).
 std::string preview_edit(const std::filesystem::path& root, const EditOp& op);

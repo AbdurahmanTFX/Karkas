@@ -103,8 +103,8 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       if (!t) die(t.error().message);
       script_text = *t;
     }
-    auto res = edit::apply_edit_script(r, script_text);
-    std::cout << fmt::format("applied {} edits\n", res.applied);
+    const auto res = dry_run ? edit::preview_edit_script(r, script_text) : edit::apply_edit_script(r, script_text);
+    std::cout << res.preview << fmt::format("{} {} edits\n", dry_run ? "would apply" : "applied", res.applied);
     if (!res.error.empty()) die(res.error);
   });
 

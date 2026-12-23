@@ -1,0 +1,9 @@
+@change C-0053
+from    mcp
+reason  A script of edits can be shown without writing it (T-0009); the designer uses project.records, its card did not say so (T-0013)
+status  approved
+--- diff
+~ @block edit.cards
++ fn      preview_edit_script(root, script) -> EditScriptResult
+~ @block agents.engine.designer
++ use     project.records

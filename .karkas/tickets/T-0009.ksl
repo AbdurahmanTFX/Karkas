@@ -1,6 +1,9 @@
 @ticket T-0009
 kind    bug
 origin  human
-status  open
+status  closed
 scope   apps.cli
 symptom karkas edit --dry-run batch <script> writes the edits: the batch sub-command does not look at --dry-run (src/apps/cli/src/cmd_edit.cpp)
+--- result
+status  closed
+note    edit --dry-run batch applies the script to a copy of the cards and shows the preview of every edit; the project stays as it is

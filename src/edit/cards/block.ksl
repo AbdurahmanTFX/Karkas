@@ -17,6 +17,7 @@ fn      op_connect(s, from_block, from_port, to_block, to_port) -> Result<EditOp
 fn      op_disconnect(s, kind, src_block, src_port, dst_block, dst_port) -> Result<EditOp>
 fn      op_remove_block(s, id) -> Result<EditOp>
 fn      op_rename(s, id, new_name) -> Result<EditOp>
+fn      preview_edit_script(root, script) -> EditScriptResult
 call    edit.api:change_constants
 call    edit.api:is_const_line
 call    edit.api:check_constants
