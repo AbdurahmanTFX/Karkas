@@ -48,6 +48,22 @@ TEST_CASE("changes: the spec example adds dsp.reverb and a call from dsp.chain (
   REQUIRE(store.set_status("C-0001", "approved"));
 }
 
+TEST_CASE("changes: what is approved is in the cards, its status stays (T-0015)") {
+  test::FixtureCopy p("wavkit");
+  const edit::ChangeStore store(p.path());
+  const auto diff = edit::parse_diff("~ @block mix\n- purpose mix N tracks with per-track gain, clip-safe\n+ purpose sums the tracks into one stream");
+  REQUIRE(diff);
+  for (int i = 0; i < 2; ++i) REQUIRE(store.create("human", "clearer", *diff));
+  REQUIRE(store.set_status("C-0001", "approved"));
+  const auto no = store.set_status("C-0001", "rejected");
+  REQUIRE_FALSE(no);
+  CHECK_MESSAGE(base::contains(no.error().message, "C-0001 is approved"), no.error().message);
+  CHECK(store.load("C-0001")->status.value == "approved");
+  // One that waits can go either way, and what was rejected stays harmless to reject again.
+  REQUIRE(store.set_status("C-0002", "rejected"));
+  CHECK(store.set_status("C-0002", "rejected"));
+}
+
 TEST_CASE("changes: check_diff runs the checks and writes nothing") {
   test::FixtureCopy p("wavkit");
   auto good = edit::parse_diff("+ @block dsp.reverb\n+ purpose apply reverb to frames\n+ kind leaf\n+ thread main\n"

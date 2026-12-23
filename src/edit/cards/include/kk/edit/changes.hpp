@@ -17,6 +17,7 @@ class ChangeStore {
   Result<project::Change> create(std::string from, std::string reason, std::vector<project::DiffLine> diff) const;
   Result<project::Change> load(std::string_view id) const;
   Result<std::vector<project::Change>> list() const;
+  // Refused for an approved change: its cards are written.
   VoidResult set_status(std::string_view id, std::string_view status) const;
   [[nodiscard]] std::filesystem::path file(std::string_view id) const;
 

@@ -1,8 +1,11 @@
 @ticket T-0015
 kind    bug
 origin  agent
-status  open
+status  closed
 symptom karkas change reject C-NNNN also rejects a change that is approved already: its status becomes rejected while its cards stay written
 fact    found at src/agents/engine/ticket/src/approve.cpp
 fact    evidence reject() sets the status without looking at it, approve() refuses a change that is not pending. A test approved C-0002 and rejected it then: the answer was C-0002 rejected, the card kept the line of the change
 fact    block agents.engine.ticket
+--- result
+status  closed
+note    ChangeStore::set_status refuses to change the status of an approved change: its cards are written

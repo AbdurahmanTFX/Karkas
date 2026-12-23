@@ -73,6 +73,8 @@ Result<std::vector<project::Change>> ChangeStore::list() const {
 VoidResult ChangeStore::set_status(std::string_view id, std::string_view status) const {
   auto c = load(id);
   if (!c) return std::unexpected(c.error());
+  // The cards of an approved change are written: another status would say they are not (T-0015).
+  if (c->status.value == "approved") return kk::fail("changes", fmt::format("{} is approved, its cards are written: propose the change that takes it back", id));
   c->status.value = std::string(status);
   return base::write_file(file(id), project::write_change(*c));
 }

@@ -181,7 +181,6 @@ AssistantTools::AssistantTools(Desk& desk, const TalkOptions& options, const pro
     if (!desk_.cfg.auto_approve) {
       if (const auto q = quoted(in, id); !q) return std::unexpected(q.error());
     }
-    if (const auto c = desk_.changes.load(id); c && c->status.value != "pending") return kk::fail("talk", fmt::format("{} is {}: it does not wait any more", id, c->status.value));
     return reject(desk_, id);
   });
 }
