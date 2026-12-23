@@ -15,7 +15,8 @@ function node(...args) {
   const env = { ...process.env, NO_COLOR: '1' };
   delete env.NODE_TEST_CONTEXT;
   delete env.FORCE_COLOR;
-  return spawnSync(process.execPath, ['--test', ...args], { encoding: 'utf8', env, maxBuffer: 1 << 28 });
+  // What node was given beside this script (--import ./setup.js) belongs to the tests.
+  return spawnSync(process.execPath, [...process.execArgv, '--test', ...args], { encoding: 'utf8', env, maxBuffer: 1 << 28 });
 }
 
 // The reporter of `list`: a suite says its tests, what runs inside of a test belongs to it.

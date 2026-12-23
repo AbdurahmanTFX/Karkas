@@ -231,6 +231,23 @@ TEST_CASE("rig: the tests of a JavaScript project need no settings") {
   CHECK_FALSE(ran(*rig, (*tests)[1]).passed);
 }
 
+TEST_CASE("rig: what node is given beside the tests of a JavaScript project reaches them") {
+  if (missing("node")) return;
+  test::TempDir dir("rig");
+  test::write(dir / "package.json", "{\"name\": \"shop\", \"type\": \"module\"}\n");
+  test::write(dir / "test/setup.js", "globalThis.rate = 20;\n");
+  test::write(dir / "test/tax.test.js", "import { it } from 'node:test';\nimport assert from 'node:assert/strict';\nassert.ok(rate, 'no setup');\nit('is added', () => assert.equal(2 * rate, 40));\n");
+  project::Config cfg;
+  cfg.test_command = "node --import ./test/setup.js --test test/tax.test.js";
+  auto rig = open(dir.path(), cfg);
+  built(*rig);
+  const auto tests = rig->tests();
+  REQUIRE_MESSAGE(tests, (tests ? "" : tests.error().str()));
+  CHECK(*tests == std::vector<std::string>{"test/tax.test.js > is added"});
+  const auto added = ran(*rig, tests->front());
+  CHECK_MESSAGE(added.passed, added.output);
+}
+
 TEST_CASE("rig: the command that tests a project says what runs its tests one at a time") {
   // Instead of the program: the words it is given.
   test::TempDir dir("rig");
