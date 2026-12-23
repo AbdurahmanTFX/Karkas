@@ -792,6 +792,46 @@ TEST_CASE("mcp mode: the client that answers for the assistant gets the runs of 
   CHECK(base::contains(turns.next("A.jsonl", 1, false), "No turn of run A.jsonl waits yet"));
 }
 
+TEST_CASE("mcp mode: the client that answers for the assistant goes back to its run when the work it started has ended (ADR 0098)") {
+  test::TempDir d;
+  const auto runs = d.path() / ".karkas" / "runs";
+  std::filesystem::create_directories(runs);
+  const std::string began = R"({"type":"run_start","ticket":"","role":"assistant","block":"root"})" "\n";
+  REQUIRE(base::write_file(runs / "A.jsonl", began));
+  project::TicketStore store(d.path());
+  REQUIRE(store.create(project::TicketKind::Feature, "human", "a limiter", {}, ""));
+  const models::McpQueue q(d.path() / ".karkas" / "mcp");
+  models::McpTurn started;
+  started.id = "B-001";
+  started.run = "B.jsonl";
+  started.ticket = "T-0001";
+  started.role = "orchestrator";
+  started.tier = "strong";
+  started.seq = 1;
+  started.ts = base::unix_now();
+  REQUIRE(q.put(started, R"({"id":"B-001","system":"route it","tools":[],"messages":[]})"));
+  models::McpTurns turns(d.path());
+  REQUIRE(base::contains(turns.next("A.jsonl", 1, false, "A-001"), "route it"));
+  REQUIRE(base::write_file(runs / "B.jsonl", R"({"type":"run_start","ticket":"T-0001","role":"orchestrator","block":"root"})" "\n"
+                                             R"({"type":"run_end","outcome":"terminal"})" "\n"));
+  q.remove("B-001");
+  // The tests run, or the ticket has ended: either way its own run is the next to ask for.
+  for (const bool closed : {false, true}) {
+    CAPTURE(closed);
+    if (closed) REQUIRE(store.set_status("T-0001", project::TicketStatus::Closed));
+    const auto then = turns.next("B.jsonl", 0, false);
+    CHECK_MESSAGE(base::contains(then, "Run B.jsonl ended"), then);
+    CHECK_MESSAGE(base::contains(then, "kk_agent_next(run=\"A.jsonl\", after=\"A-001\")"), then);
+    CHECK_FALSE(base::contains(then, "Stop"));
+    CHECK_FALSE(base::contains(then, "nothing is left"));
+  }
+  // Its answer given, nothing follows.
+  REQUIRE(base::write_file(runs / "A.jsonl", began + R"({"type":"run_end","outcome":"answer"})" "\n"));
+  const auto done = turns.next("A.jsonl", 1, false);
+  CHECK_MESSAGE(base::contains(done, "Run A.jsonl ended: answer. Nothing is left to serve"), done);
+  CHECK(base::contains(turns.next("B.jsonl", 0, false), "nothing is left to serve"));
+}
+
 TEST_CASE("mcp mode: a session for the assistant starts at once, nobody else would take its turn (ADR 0098)") {
   const auto took = [](const char* role) {
     test::TempDir d{"launch_talk"};

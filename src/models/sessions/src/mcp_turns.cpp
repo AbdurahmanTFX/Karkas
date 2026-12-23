@@ -442,6 +442,24 @@ std::string McpTurns::show(const McpTurn& t, const std::string& req_text, bool w
   return text;
 }
 
+std::string McpTurns::show_nested(const McpTurn& nested, const McpTurn& own, const std::string& own_turn, const std::vector<std::string>& seen) {
+  queue_.take(nested.id);
+  const auto req = queue_.request(nested.id);
+  if (!req) return {};
+  if (hands_out(own)) {
+    const std::lock_guard lock(client_mu_);
+    own_run_ = own.run;
+    own_turn_ = own_turn;
+  }
+  return nested_note(nested, own, own_turn) + show(nested, *req, true, seen);
+}
+
+std::string McpTurns::back_to_own() const {
+  const std::lock_guard lock(client_mu_);
+  if (own_run_.empty() || !run_end(own_run_).empty()) return {};
+  return fmt::format("Go on with your run {0}: kk_agent_next(run=\"{0}\"{1}).", own_run_, own_turn_.empty() ? "" : fmt::format(", after=\"{}\"", own_turn_));
+}
+
 std::string McpTurns::first_run(const std::string& ticket, int wait_s) const {
   auto t0 = std::chrono::steady_clock::now();
   while (true) {
@@ -474,13 +492,16 @@ std::string McpTurns::after_run(const std::string& ticket, const std::string& ru
                          ticket, run_line(t), t.subagent, t.run);
     }
     if (auto end = ticket_end(root_, ticket); !end.empty()) {
-      return fmt::format("{} has ended ({}): nothing is left to serve. Stop and say so in one line.", ticket, end);
+      const auto own = back_to_own();
+      return fmt::format("{} has ended ({}){}", ticket, end, own.empty() ? ": nothing is left to serve. Stop and say so in one line." : ". " + own);
     }
     if (stopped() || std::chrono::steady_clock::now() - t0 >= std::chrono::seconds(wait_s)) break;
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
-  return fmt::format("No next run of {} waits yet (a build or the tests run). Stop and say in one line that run {} ended.",
-                     ticket.empty() ? std::string("its ticket") : ticket, run);
+  const auto own = back_to_own();
+  if (own.empty() && ticket.empty() && base::json_str(run_start(root_, run), "role") == "assistant") return "Nothing is left to serve. Stop.";
+  return fmt::format("No next run of {} waits yet (a build or the tests run). {}", ticket.empty() ? std::string("its ticket") : ticket,
+                     own.empty() ? fmt::format("Stop and say in one line that run {} ended.", run) : own);
 }
 
 std::string McpTurns::next(const std::string& run, int wait_s, bool list, const std::string& after, const std::vector<std::string>& seen) {
@@ -571,9 +592,7 @@ std::string McpTurns::next(const std::string& run, int wait_s, bool list, const 
           std::vector<McpTurn> servable;
           std::copy_if(turns.begin(), turns.end(), std::back_inserter(servable), [&](const McpTurn& w) { return mine(w); });
           if (const auto* n = nested_turn(servable, own)) {
-            queue_.take(n->id);
-            auto req = queue_.request(n->id);
-            if (req) return nested_note(*n, own, after) + show(*n, *req, true, seen);
+            if (auto text = show_nested(*n, own, after, seen); !text.empty()) return text;
           }
         }
       }
@@ -645,8 +664,7 @@ Result<std::string> McpTurns::act(const std::string& turn, const std::string& te
     // ... or it waits on a nested run of the same ticket (an `ask`): serve that one now — unless Karkas serves
     // the runs itself, which gives the nested run a session of its own tier (ADR 0029).
     if (const auto* n = fs::exists(RunLauncher::marker(root_, t->run)) ? nullptr : nested_turn(waiting, *t)) {
-      queue_.take(n->id);
-      if (auto nreq = queue_.request(n->id)) return nested_note(*n, *t, turn) + show(*n, *nreq, true, {});
+      if (auto nested = show_nested(*n, *t, turn, {}); !nested.empty()) return nested;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(80));
   }

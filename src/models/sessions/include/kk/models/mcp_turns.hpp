@@ -44,7 +44,8 @@ class McpTurns {
   // none came. kk_task names it, so the client hands it on without a list (token-cost-notes 3).
   [[nodiscard]] std::string first_run(const std::string& ticket, int wait_s) const;
   // What follows the end of `run` of `ticket`: its next run that waits (to serve only by the subagent it
-  // names), or that the ticket has ended — never the ticket's result, which is the main session's to report.
+  // names), or that the ticket has ended — never the ticket's result, which is the main session's to report. A client that serves the
+  // assistant's run too goes on with that one (docs/adr/0098).
   [[nodiscard]] std::string after_run(const std::string& ticket, const std::string& run, int wait_s) const;
   void stop() { stopping_.store(true, std::memory_order_relaxed); }
 
@@ -62,12 +63,17 @@ class McpTurns {
   // The record (JSON text) of the newest seen run of the same role, preferably of the same block.
   [[nodiscard]] std::optional<std::string> seen_like(const McpTurn& t, const std::vector<std::string>& seen) const;
   std::string show(const McpTurn& t, const std::string& request_json, bool whole, const std::vector<std::string>& seen);
+  // The turn of another run that `own` waits for, taken and shown; "" when it is gone.
+  std::string show_nested(const McpTurn& nested, const McpTurn& own, const std::string& own_turn, const std::vector<std::string>& seen);
+  // The words that send the client back to the assistant's run it serves, "" when there is none that goes on.
+  [[nodiscard]] std::string back_to_own() const;
   [[nodiscard]] std::string ticket_of_run(const std::string& run) const;  // from its journal
   std::filesystem::path root_;
   McpQueue queue_;
   std::atomic<bool> stopping_{false};
   mutable std::mutex client_mu_;
   std::string client_;
+  std::string own_run_, own_turn_;  // of the assistant (docs/adr/0098), with the turn this client answered last
 };
 
 // The status of a ticket this server started that has ended (ADR 0029). The first time (reported is
