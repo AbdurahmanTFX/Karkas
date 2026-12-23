@@ -82,7 +82,14 @@ int verify(const shop::Catalogue& c, const Verify& o) {
       if ((o.languages.empty() || std::ranges::find(o.languages, l) != o.languages.end()) && (named || n.noticed(l) < 0)) todo.emplace_back(&n, l);
     }
   };
-  for (const auto& id : o.nodes) add(node_or_die(c, id), true);
+  for (const auto& id : o.nodes) {
+    const auto& n = node_or_die(c, id);
+    const auto before = todo.size();
+    add(n, true);
+    if (todo.size() > before) continue;
+    if (!n.block) die(fmt::format("{} is a kit, it has no code of its own: verify {}", id, base::join(n.takes, ", ")));
+    die(fmt::format("{} has no code{}", id, o.languages.empty() ? "" : " in " + base::join(o.languages, ", ")));
+  }
   if (o.nodes.empty()) std::ranges::for_each(c.nodes, [&](const auto& n) { add(n, false); });
   if (todo.empty()) std::cout << "every node was measured as it is now\n";
   int weak = 0;

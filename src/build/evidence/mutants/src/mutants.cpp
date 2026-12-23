@@ -74,6 +74,7 @@ class Trial {
   Result<bool> builds() {
     if (known_.builds && (kept_ || !*known_.builds)) return *known_.builds;
     const auto file = rig_.tree() / m_.file;
+    if (!base::is_within(rig_.tree(), file.parent_path())) return fail("evidence", fmt::format("{} lies outside of the copy, a link leads there: it is not changed", m_.file));
     auto text = base::read_file(file);
     if (!text) return std::unexpected(text.error());
     kept_.emplace(file, std::move(*text));

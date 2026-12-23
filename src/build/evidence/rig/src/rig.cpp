@@ -108,7 +108,7 @@ Result<void> bring(const fs::path& from, const fs::path& to) {
     if (a && b && *a == *b) return {};  // its time stays, nothing is built again
   }
   fs::create_directories(to.parent_path(), ec);
-  fs::remove(to, ec);
+  fs::remove_all(to, ec);  // it may have been a folder
   if (link) fs::copy_symlink(from, to, ec);
   else fs::copy_file(from, to, ec);
   if (ec) return fail("evidence", "cannot copy " + from.string() + ": " + ec.message());
@@ -175,15 +175,24 @@ class Rig final : public IRig {
   Result<void> sync() override {
     std::error_code ec;
     listed_.clear();
+    // A link may lead out of the copy, to files of the user: what lies behind it is there already and stays as it is.
+    auto inside = [this, folder = fs::path(), yes = true](const std::string& f) mutable {
+      if (auto in = (tree() / f).parent_path(); in != folder) {
+        yes = base::is_within(tree(), in);
+        folder = std::move(in);
+      }
+      return yes;
+    };
     const auto now = project_files(root_, cfg_.build_dir);
     const auto listed = home_ / "files.txt";
     if (const auto before = base::read_file(listed)) {
       for (const auto& f : base::split(*before, '\n')) {
-        if (!now.contains(f)) fs::remove(tree() / f, ec);
+        if (!now.contains(f) && inside(f)) fs::remove(tree() / f, ec);
       }
     }
     if (auto w = base::write_file(listed, base::join(std::vector<std::string>(now.begin(), now.end()), "\n")); !w) return std::unexpected(w.error());
     for (const auto& f : now) {
+      if (!inside(f)) continue;
       if (auto r = bring(root_ / f, tree() / f); !r) return r;
     }
     fs::create_directories(tree(), ec);

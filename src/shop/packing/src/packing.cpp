@@ -180,6 +180,7 @@ Result<Packed> pack(const fs::path& root, std::string_view block, const fs::path
   const auto files = files_of(*s, *b, root);
   if (std::ranges::all_of(files, [](const auto& f) { return base::contains(f.first, "/tests/"); })) return fail("shop", fmt::format("{} has no code yet", block));
   const auto name = as.empty() ? b->id.substr(b->id.rfind('.') + 1) : std::string(as);
+  if (!base::is_ident(name)) return fail("shop", fmt::format("'{}' is no name of a node: small letters, digits and _, a letter first", name));
   std::error_code ec;
   if (fs::exists(folder / name, ec)) return fail("shop", fmt::format("{} has a node {} already: another name (--as), or remove it first", folder.generic_string(), name));
 

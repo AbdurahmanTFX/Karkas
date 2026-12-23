@@ -158,6 +158,18 @@ TEST_CASE("lattice: what nodes have in common in the most special words") {
   CHECK(shop::common(toys(), {"box"}).shares.empty());
 }
 
+TEST_CASE("lattice: of two general words that fit as well the first by name is taken, in whatever order the lines name them") {
+  test::TempDir dir;
+  test::write(dir / "words.ksl", "@words toys\ntype shore \"s\"\ntype house \"h\"\ntype bank is=shore,house \"b\"\ntype wharf is=house,shore \"w\"\n");
+  for (const std::string id : {"bank", "wharf"}) {
+    test::write(dir / (id + "_office/node.ksl"), "@node " + id + "_office\nru x\n\n@block " + id + "_office\npurpose p\nkind leaf\nfn f()\ngive " + id + "_office.G1 keeps(" + id + ") ev=f\n");
+  }
+  shop::Catalogue c;
+  shop::add_folder(c, dir.path());
+  REQUIRE_MESSAGE(c.problems.empty(), base::join(c.problems, "\n"));
+  CHECK(text(shop::common(c, {"bank_office", "wharf_office"})) == "bank_office wharf_office: keeps(house) = bank_office.G1 wharf_office.G1");
+}
+
 TEST_CASE("lattice: every family, the largest first") {
   std::vector<std::string> all;
   for (const auto& f : shop::families(toys())) all.push_back(text(f));

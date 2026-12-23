@@ -114,11 +114,13 @@ class Applied {
     for (auto& [name, there] : there_) {
       auto text = text_with(change_, name, pieces);
       if (text == there) continue;
+      const auto file = tree_ / name;
+      if (!base::is_within(tree_, file.parent_path())) return fail("evidence", fmt::format("{} lies outside of the copy, a link leads there: it is not changed", name));
       std::error_code ec;
       if (text) {
-        if (auto w = base::write_file(tree_ / name, *text); !w) return w;
+        if (auto w = base::write_file(file, *text); !w) return w;
       } else {
-        fs::remove(tree_ / name, ec);
+        fs::remove(file, ec);
       }
       there = std::move(text);
     }

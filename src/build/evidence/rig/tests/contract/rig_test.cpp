@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "kk/base/platform.hpp"
+#include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/rig.hpp"
 #include "kk/project/config.hpp"
@@ -132,6 +133,58 @@ TEST_CASE("rig: a change in the copy is built and undone, a change of the projec
   CHECK(ran(*rig, "pop").passed);
   CHECK_FALSE(rig->run("push"));
 }
+
+TEST_CASE("rig: a folder with folders in it gives its place to a file") {
+  test::TempDir dir("rig");
+  small_project(dir.path());
+  test::write(dir / "notes/old/a.txt", "a\n");
+  auto rig = open(dir.path());
+  CHECK(fs::exists(rig->tree() / "notes/old/a.txt"));
+  fs::remove_all(dir / "notes");
+  test::write(dir / "notes", "one file now\n");
+  const auto again = rig->sync();
+  REQUIRE_MESSAGE(again, (again ? "" : again.error().str()));
+  CHECK(test::read(rig->tree() / "notes") == "one file now\n");
+}
+
+#ifndef _WIN32
+TEST_CASE("rig: files that a link of the project leads to are neither copied nor removed") {
+  if (missing("git")) return;
+  for (const bool copied : {false, true}) {  // the copy is there already when the folder moves
+    CAPTURE(copied);
+    test::TempDir dir("rig"), elsewhere("elsewhere");
+    small_project(dir.path());
+    test::write(dir / "data/a.txt", "a\n");
+    const auto git = [&](std::vector<std::string> args) {
+      base::RunOptions o;
+      o.argv = {"git", "-c", "user.name=o", "-c", "user.email=o@t", "-c", "commit.gpgsign=false"};
+      o.argv.insert(o.argv.end(), args.begin(), args.end());
+      o.cwd = dir.path();
+      const auto r = base::run(o);
+      REQUIRE(r);
+      REQUIRE_MESSAGE(r->ok(), r->output);
+    };
+    git({"init", "-q"});
+    git({"add", "-A"});
+    git({"commit", "-q", "-m", "first"});
+    auto rig = copied ? open(dir.path()) : nullptr;
+    // The folder moves out of the project and a link takes its place: git still lists its files, until the link is added.
+    fs::create_directories(elsewhere / "data");
+    fs::rename(dir / "data/a.txt", elsewhere / "data/a.txt");
+    fs::remove(dir / "data");
+    fs::create_directory_symlink(elsewhere / "data", dir / "data");
+    if (!rig) rig = open(dir.path());
+    for (const bool added : {false, true}) {
+      CAPTURE(added);
+      if (added) git({"add", "-A"});
+      const auto again = rig->sync();
+      REQUIRE_MESSAGE(again, (again ? "" : again.error().str()));
+      CHECK(fs::is_symlink(rig->tree() / "data"));
+      CHECK(fs::exists(elsewhere / "data/a.txt"));
+    }
+  }
+}
+#endif
 
 TEST_CASE("rig: what git ignores is not copied") {
   test::TempDir dir("rig");

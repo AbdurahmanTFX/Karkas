@@ -29,10 +29,10 @@ use     project.schema
 use     project.model
 inv     only a node whose tests notice four small wrong changes of five has no problem
 inv     what was measured counts for the files it was measured on
-part    proving code=62039387ed68fa88
-give    proving.G1 measures(kill_rate) ev=Verified::noticed,verify at=b76d13ae2deab52a
+part    proving code=4ac57b06cdcfd712
+give    proving.G1 measures(kill_rate) ev=Verified::noticed,verify at=9e58e66b22db319c
 give    proving.G2 writes(kill_rate) ev=keep at=8164bd6ade916f6b
-give    proving.G3 reports(kill_rate, reader) ev=to_text at=15a9307851069355
+give    proving.G3 reports(kill_rate, reader) ev=to_text at=f2241ebbddb19a81
 need    proving.A1 verifies(node)
 need    proving.A2 writes(laid_code)
 need    proving.A3 measures(test_run)

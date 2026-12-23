@@ -237,6 +237,42 @@ TEST_CASE("shrink: half of a change that cannot be loaded says nothing, the sear
   CHECK(contains(none.error().message, "cannot be loaded"));
 }
 
+#ifndef _WIN32
+TEST_CASE("shrink: files outside of the copy, where only a link leads, stay as they are") {
+  Repo r;
+  const test::TempDir elsewhere("elsewhere");
+  const auto data = r.project.path() / "test_data";
+  test::write(data / "a.txt", "old\n");
+  test::write(data / "b.txt", "old\n");
+  r.git({"add", "-A"});
+  r.git({"commit", "-q", "-m", "data"});
+  // The folder moved out of the project, a link stands in its place.
+  fs::remove_all(data);
+  test::write(elsewhere / "a.txt", "new\n");
+  fs::create_directory_symlink(elsewhere.path(), data);
+  r.project.edit("ring/impl/ring.cpp", "return n + 1;", "return n + 2;");
+  const Now now(r);
+  for (const bool known : {false, true}) {  // git knows the link
+    CAPTURE(known);
+    if (known) r.git({"add", "-A"});
+    Agree rig(r);
+    const auto c = smallest_failing_change(rig, now.a, r.change(), "sum");
+    REQUIRE_FALSE(c);
+    CHECK(contains(c.error().message, "test_data/a.txt lies outside of the copy"));
+    CHECK(test::read(elsewhere / "a.txt") == "new\n");
+    CHECK_FALSE(fs::exists(elsewhere / "b.txt"));
+  }
+}
+
+TEST_CASE("shrink: a link to a folder is no piece of a change") {
+  Repo r;
+  fs::create_directory_symlink("blocks", r.project.path() / "code");
+  r.git({"add", "-A"});
+  r.project.edit("ring/impl/ring.cpp", "return n + 1;", "return n + 2;");
+  CHECK(shown(r.change()) == std::vector<std::string>{"blocks/ring/impl/ring.cpp:3 -1 +1"});
+}
+#endif
+
 TEST_CASE("shrink: a test that changes its mind stops it") {
   Repo r;
   r.project.edit("ring/impl/ring.cpp", "return n + 1;", "return n + 2;");

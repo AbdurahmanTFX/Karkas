@@ -334,6 +334,8 @@ TEST_CASE("fill: the new blocks of a change, everything else stays as it is") {
   CHECK(r->ends_with("+ @block store\n+ purpose stores\n+ kind leaf\n+ fn load() -> text\n+ inv it stores\n"));
   p.apply(*r);
   p.clean_cards();
+  // An empty line between the others says nothing.
+  CHECK(shop::fill_change(s, catalogue(), "+ @block cache\n+\n+ origin shop:cache\n+ \n").value() == shop::fill_change(s, catalogue(), "+ @block cache\n+ origin shop:cache\n").value());
   // The error names the block.
   CHECK(has(shop::fill_change(s, catalogue(), "+ @block cache\n+ origin shop:nothing\n").error().message, "cache: there is no node 'nothing'"));
   // Code is there or will be: a block of the project does not become one of the shop.

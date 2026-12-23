@@ -130,6 +130,8 @@ TEST_CASE("shop: a node that was taken goes back into a folder of nodes as it ca
     p.karkas({"shop", "take", "cache"});
     p.karkas({"approve", "C-0001"});
     const test::TempDir folder("nodes");
+    const auto way = p.karkas({"shop", "pack", "cache", "--to", folder.path().string(), "--as", "../beside"}, 1);
+    CHECK_MESSAGE(contains(way, "is no name of a node"), way);
     p.karkas({"shop", "pack", "cache", "--to", folder.path().string()});
     CHECK_FALSE(std::filesystem::exists(folder / "words.ksl"));  // the shop has them
     const auto shelf = shop::built_in();
@@ -161,4 +163,12 @@ TEST_CASE("shop: into a project with imported code nothing goes unless a person 
   CHECK_FALSE(p.has(".karkas/changes/C-0001.ksl"));
   p.karkas({"shop", "take", "cache", "--anyway"});
   CHECK(p.has(".karkas/changes/C-0001.ksl"));
+}
+
+TEST_CASE("shop: what cannot be verified is said (ADR 0096)") {
+  const Project p("python");
+  const auto lacks = p.karkas({"shop", "verify", "passwords", "--lang", "cpp"}, 1);
+  CHECK_MESSAGE(contains(lacks, "passwords has no code in cpp"), lacks);
+  const auto kit = p.karkas({"shop", "verify", "game"}, 1);
+  CHECK_MESSAGE(contains(kit, "game is a kit"), kit);
 }

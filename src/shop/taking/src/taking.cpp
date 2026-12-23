@@ -325,7 +325,7 @@ Result<std::string> fill_change(const Schema& s, const Catalogue& c, std::string
     const auto text = first_words(l.text);
     if (text.starts_with("@block ") || pieces.empty()) pieces.push_back({text.starts_with("@block ") ? std::string(base::trim(std::string_view(text).substr(7))) : "", l.op == '+', false, {}});
     pieces.back().lines.push_back(l);
-    if (l.op == '+' && base::split_ws(text).front() == "origin") pieces.back().from_shop = true;
+    if (const auto words = base::split_ws(text); l.op == '+' && !words.empty() && words.front() == "origin") pieces.back().from_shop = true;
   }
   if (std::ranges::none_of(pieces, &Piece::from_shop)) return std::string(diff);
   std::string out;

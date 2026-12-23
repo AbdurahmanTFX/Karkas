@@ -27,12 +27,12 @@ inv     nothing of the project outside .karkas/cache/evidence is written
 inv     each run of a test counts for itself
 inv     a project of pytest, unittest or node --test needs no settings
 part    lines code=5d594443b829a05c lines.cpp lines.hpp
-part    rig code=a4c0008f694ccebf rig.cpp rig.hpp
+part    rig code=7f2e64f897cc521a rig.cpp rig.hpp
 part    usual code=021534f44a17509b usual.cpp usual.hpp
 give    lines.G1 parses(ran_lines, gcov_report) ev=read_gcov at=307d92187dfdb058
 give    lines.G2 parses(ran_lines, lcov_report) ev=read_lcov at=5912283de1ffba9d
 give    lines.G3 reads(ran_lines) ev=lines_of_run at=110bdb2811979a39
-give    rig.G1 builds(project_copy) ev=Rig::sync at=389544ccba484acb
+give    rig.G1 builds(project_copy) ev=Rig::sync at=19641ba3bf4e2619
 give    rig.G2 builds(test_program) ev=Rig::build at=2dc1a018a01db01d
 give    rig.G3 computes(test_list) ev=Rig::tests at=ff5f6b2b12280299
 give    rig.G4 measures(test_run) ev=Rig::run at=7536d9290c59baf7

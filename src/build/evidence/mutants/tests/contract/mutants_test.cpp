@@ -446,6 +446,22 @@ TEST_CASE("mutants: a test that runs without end because of the change is stoppe
   }
 }
 
+#ifndef _WIN32
+TEST_CASE("mutants: a file outside of the copy, where only a link leads, is not changed") {
+  Io io;
+  const test::TempDir elsewhere("elsewhere");
+  const auto impl = io.project.path() / "blocks/io/impl";
+  const auto shared = elsewhere.path() / "impl";
+  fs::copy(impl, shared);
+  fs::remove_all(impl);
+  fs::create_directory_symlink(shared, impl);
+  const auto r = check_guarantee(io.rig, io.a, "io:ring.G1", {.most = 20});
+  REQUIRE_FALSE(r);
+  CHECK(contains(r.error().message, "blocks/io/impl/io.cpp lies outside of the copy"));
+  CHECK(io.rig.builds <= 1);  // as it is, before any change
+}
+#endif
+
 TEST_CASE("mutants: a guarantee without a test, or with one that fails, is no case for mutants") {
   Io io;
   const auto none = check_guarantee(io.rig, io.a, "io:ring.G3", {.most = 20});

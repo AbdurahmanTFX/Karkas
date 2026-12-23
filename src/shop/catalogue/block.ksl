@@ -19,12 +19,12 @@ use     project.schema
 inv     a broken node hides no other one, what is wrong with it is said
 inv     a node Karkas brings has every case it names in every language it has code for
 part    nodes code=f0782641e10a6b47 catalogue.cpp catalogue.hpp
-part    finding code=8c206da943235766 find.cpp
+part    finding code=b239e9939da21ae4 find.cpp
 give    nodes.G1 parses(node, ksl_text) ev=parse_checked,read_lines,read_node at=30fc0a23380b9fa1
 give    nodes.G2 builds(catalogue) ev=add_folder,built_in,open_shop at=4516dc06745766a0
 give    nodes.G3 verifies(node) ev=check_node at=211ac835644d9b43
 give    nodes.G4 computes(companion) ev=with_taken at=fa1691ec6307a159
-give    finding.G1 orders(node) ev=find_words at=b0809c3ebb12fc38
+give    finding.G1 orders(node) ev=find_words at=55136a43fac09e6f
 need    nodes.A1 parses(dictionary, ksl_text)
 need    nodes.A2 stores(project_config) by=project.config
 need    finding.A1 builds(catalogue)

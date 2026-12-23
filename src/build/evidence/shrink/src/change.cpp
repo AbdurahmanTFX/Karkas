@@ -176,8 +176,8 @@ Result<Change> change_since(const fs::path& root, const std::string& rev) {
     if (!fs::is_regular_file(root / f, ec)) continue;
     c.files[f] = {std::nullopt, std::string(), true};
   }
-  // What the program keeps for itself is in no copy.
-  std::erase_if(c.files, [](const auto& f) { return f.first.starts_with(".karkas/"); });
+  // What the program keeps for itself is in no copy; a link to a folder and a module of git are no text.
+  std::erase_if(c.files, [&](const auto& f) { return f.first.starts_with(".karkas/") || (f.second.after && fs::is_directory(root / f.first, ec)); });
   std::erase_if(c.pieces, [&](const Piece& p) { return !c.files.contains(p.file); });
   for (auto& [name, f] : c.files) {
     if (!f.whole) continue;

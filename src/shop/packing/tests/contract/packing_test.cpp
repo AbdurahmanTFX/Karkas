@@ -173,6 +173,11 @@ TEST_CASE("pack: what cannot be a node is refused") {
   p.counter();
   (void)p.pack();
   CHECK(base::contains(p.refusal(), "has a node counter already"));
+  // The name leads to a folder: nothing is written beside the nodes.
+  const auto beside = shop::pack(p.dir.path(), "data.counter", p.folder.path() / "nodes", shelf(), "../beside");
+  REQUIRE_FALSE(beside);
+  CHECK(base::contains(beside.error().message, "'../beside' is no name of a node"));
+  CHECK_FALSE(std::filesystem::exists(p.folder.path() / "beside"));
 
   const Project page("html css javascript");
   page.counter();
