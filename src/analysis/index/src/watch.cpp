@@ -25,9 +25,11 @@ namespace {
 std::mutex g_mu;
 std::map<int, std::filesystem::path> g_dirs;  // watch descriptor → directory (per process)
 
+// Folders the index reads nothing in: what a build makes, and what other programs keep for themselves (.git, .venv, .obsidian). Some of
+// these change all the time, and after each change the whole project would be read.
 bool skip(const std::filesystem::path& p) {
   auto n = p.filename().string();
-  return project::is_build_dir(p) || n == ".git" || n == "_deps" || n == "node_modules" || n == "cache";
+  return project::is_build_dir(p) || n == "_deps" || n == "node_modules" || n == "cache" || n == "__pycache__" || (n.starts_with(".") && n != ".karkas");
 }
 }  // namespace
 
