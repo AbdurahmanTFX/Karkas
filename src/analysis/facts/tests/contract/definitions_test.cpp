@@ -229,6 +229,18 @@ TEST_CASE("definitions: a hash follows the code, not its layout, its comments or
   CHECK(hash("const char* f() { return \"a b\"; }\n") != hash("const char* f() { return \"ab\"; }\n"));
 }
 
+TEST_CASE("definitions: a type without a name belongs to the loose code of its file") {
+  const auto rest = [](const std::string& text) { return analysis::analyze_cpp(text, false).rest; };
+  const auto one = rest("static union {\n  int whole;\n  float part;\n};\nint f() { return whole; }\n");
+  CHECK_FALSE(one.empty());
+  CHECK(one == rest("static union { int whole; float part; };\nint f() { return whole + 1; }\n"));
+  CHECK(one != rest("static union {\n  int whole;\n  double part;\n};\nint f() { return whole; }\n"));
+  CHECK(rest("int f() { return 1; }\n") != one);
+  const auto named = analysis::analyze_cpp("static struct Table {\n  int size;\n};\n", false);
+  CHECK(def(named, "Table").kind == "type");
+  CHECK(named.rest.empty());
+}
+
 TEST_CASE("definitions: what a function uses beside its calls, without its own names and std") {
   const auto f = analysis::analyze_cpp(R"(
 std::string f(const Schema& s, int count) {

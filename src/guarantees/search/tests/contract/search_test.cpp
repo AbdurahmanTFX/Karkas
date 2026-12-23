@@ -203,6 +203,17 @@ TEST_CASE("search: the answer as text is short, as JSON has the fields of karkas
   CHECK(j["stats"]["cards"] == 2);
 }
 
+TEST_CASE("search: an answer without anything found has every field too, each an empty list") {
+  const std::vector<Subject> none;
+  const auto j = to_json(search(words(), none, task("verifies(block)")), none);
+  for (const char* field : {"ranking", "minimal_homes", "closure", "dropped", "conventions_applied"}) {
+    CAPTURE(field);
+    REQUIRE(j.contains(field));
+    CHECK(j[field] == nlohmann::json::array());
+  }
+  CHECK(j["uncovered"] == nlohmann::json::array({"verifies(block)"}));
+}
+
 TEST_CASE("search: the profile of the first experiment") {
   auto t = task("verifies(block)");
   t.exclude = {"format"};

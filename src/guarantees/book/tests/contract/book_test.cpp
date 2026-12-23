@@ -69,6 +69,7 @@ TEST_CASE("book: what has a formula, what is behind, what nobody meets") {
   const auto s = overview_text(book(p));
   INFO(s);
   CHECK(contains(s, "2 of 4 parts have a formula"));
+  CHECK(contains(s, "dictionary: 4 types, 1 conditions, 1 areas, 0 rules"));
   CHECK(contains(s, "io.fse: table carded, inner stub"));
   CHECK(contains(s, "io.read: frame human"));
   CHECK(contains(s, "not divided yet: fog"));

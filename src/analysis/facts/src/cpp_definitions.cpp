@@ -264,8 +264,8 @@ struct Cutter {
     }
     if (t == "declaration" || t == "field_declaration") {
       if (TSNode ty = field(n, "type"); has_body(ty)) {
-        const bool plain = ts_node_is_null(field(n, "declarator"));
-        if (plain) return type(ty, whole, at);
+        const TSNode name = field(n, "declarator");  // missing: `static union { ... };`
+        if (ts_node_is_null(name) || ts_node_is_missing(name)) return type(ty, whole, at);
       }
       // One declaration may hold several functions; a function pointer is a variable.
       bool function = false;

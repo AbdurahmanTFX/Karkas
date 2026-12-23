@@ -43,7 +43,7 @@ part    linking code=71fef4febd43f861 linking.cpp
 part    proving code=2e242da10f88e0ab proving.cpp proving.hpp
 give    checks.G1 parses(test_link, model_answer) ev=links_of at=ddf504575bacb192
 give    linking.G1 computes(test_link) ev=link_tests at=f62d57cbdcbe089a
-give    linking.G2 computes(price_estimate) ev=link_estimate at=a1f4545430d3ea48
+give    linking.G2 computes(price_estimate) ev=link_estimate at=c7e7220082bf9f29
 give    proving.G1 builds(guarantee_test) ev=prove at=d95f442ba6517182
 need    linking.A1 parses(test_link, model_answer)
 need    linking.A2 reads(model_answer)

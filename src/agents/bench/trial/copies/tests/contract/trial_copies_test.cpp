@@ -143,6 +143,9 @@ TEST_CASE("trial: a check that proves nothing is found before the first run") {
   // Fails every second time.
   x.plan.check = "sh tests/add.sh && if test -e flag; then rm flag; echo not again; exit 1; else touch flag; fi";
   CHECK(contains(x.wrong(), "run 2 of 3"));
+  // Fails the third time.
+  x.plan.check = "sh tests/add.sh && { echo x >> runs; test $(wc -l < runs) -lt 3; }";
+  CHECK(contains(x.wrong(), "run 3 of 3"));
   x.task.tests.clear();
   CHECK(contains(x.wrong(), "changed no test"));
   test::write(x.d / "checks/t01.sh", "test \"$(sh add.sh 1 1)\" = 2\n");
@@ -158,6 +161,10 @@ TEST_CASE("trial: the cards come from the base with what they cost") {
   test::write(x.d / "base/lib/block.ksl", "@block lib\npurpose adds\nkind    leaf\n");
   test::write(x.d / "base/lib/lib.c", "int add(int a, int b) { return a + b; }\n");
   test::write(x.d / "base/.karkas/changes/C-0001.ksl", "x");
+  test::write(x.d / "base/.karkas/runs/20261201-100000-001-marker-lib.jsonl",
+              R"({"type": "run_start", "role": "marker", "block": "lib", "ts": 1}
+{"type": "run_end", "role": "marker", "block": "lib", "outcome": "formula", "cost_usd": 0.25, "input_tokens": 1000, "output_tokens": 70, "steps": 1, "ts": 2}
+)");
   const auto r = take_cards(x.d.path());
   REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
   CHECK(fs::exists(x.d / "cards/project.ksl"));
@@ -166,7 +173,10 @@ TEST_CASE("trial: the cards come from the base with what they cost") {
   CHECK_FALSE(fs::exists(x.d / "cards/lib/lib.c"));
   CHECK_FALSE(fs::exists(x.d / "cards/.karkas"));
   const auto cost = nlohmann::json::parse(test::read(x.d / "cards/cost.json"));
-  CHECK(cost["runs"] == 0);
-  CHECK(cost["usd"] == 0.0);
+  CHECK(cost["runs"] == 1);
+  CHECK(cost["usd"] == 0.25);
+  CHECK(cost["input"] == 1000);
+  CHECK(cost["output"] == 70);
+  CHECK(cost["of_role"]["marker"] == 0.25);
   CHECK_FALSE(take_cards(x.d.path()));  // once
 }

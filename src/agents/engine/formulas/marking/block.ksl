@@ -42,7 +42,7 @@ give    request.G1 builds(marker_request) ev=request_for at=66c12870d2ddd178
 give    request.G2 parses(claim, model_answer) ev=claims_of at=60bcf4f244c8f7fd
 give    marking.G1 writes(formula) @unmarked ev=mark at=09aef2e7f1e23979
 give    marking.G2 writes(formula) @behind ev=mark at=09aef2e7f1e23979
-give    marking.G3 computes(price_estimate) ev=mark_estimate at=ffba6c89c9085116
+give    marking.G3 computes(price_estimate) ev=mark_estimate at=30b7cc536bc2fe9e
 give    take_formulas.G1 writes(formula) @behind ev=take_formulas at=d91551954d5104c7
 need    request.A1 builds(slice)
 need    request.A2 computes(near_words)
