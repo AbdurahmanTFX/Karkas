@@ -22,35 +22,97 @@ std::size_t char_start(std::string_view s, std::size_t off) {
   return off;
 }
 
-float width_of(ImFont* font, float size, std::string_view s, std::size_t b, std::size_t e) {
-  if (e <= b) return 0.0f;
-  return font->CalcTextSizeA(size, FLT_MAX, 0.0f, s.data() + b, s.data() + e).x;
-}
+// A text with the looks of its spans: how wide a part of it is, which byte is at a place.
+class Ruler {
+ public:
+  Ruler(std::string_view text, ImFont* font, float size, const std::vector<TextSpan>* spans)
+      : s_(text), base_{.font = font}, scale_(size / font->FontSize), spans_(spans) {}
 
-// The offset in the line [b, e) nearest to `x` (from the line start).
-std::size_t offset_at_x(ImFont* font, float scale, std::string_view s, std::size_t b, std::size_t e, float x) {
-  float acc = 0;
-  std::size_t p = b;
-  while (p < e) {
-    unsigned int c = 0;
-    int n = ImTextCharFromUtf8(&c, s.data() + p, s.data() + e);
-    if (n <= 0) n = 1;
-    float w = font->GetCharAdvance(static_cast<ImWchar>(c)) * scale;
-    if (acc + w * 0.5f > x) return p;
-    acc += w;
-    p += static_cast<std::size_t>(n);
+  // The parts of [b, e) that have one look: f(begin, end, look), whose font is never empty.
+  template <class F>
+  void parts(std::size_t b, std::size_t e, F f) const {
+    if (spans_ == nullptr) {
+      if (b < e) f(b, e, base_);
+      return;
+    }
+    auto it = std::upper_bound(spans_->begin(), spans_->end(), b, [](std::size_t v, const TextSpan& t) { return v < t.at; });
+    TextSpan look = it == spans_->begin() ? base_ : *std::prev(it);
+    while (b < e) {
+      const std::size_t next = it == spans_->end() ? e : std::min(e, std::max(b, it->at));
+      if (look.font == nullptr) look.font = base_.font;
+      if (next > b) f(b, next, look);
+      b = next;
+      if (it != spans_->end() && it->at <= b) look = *it++;
+    }
   }
-  return e;
-}
+  [[nodiscard]] float size_of(const ImFont* font) const { return font->FontSize * scale_; }
+  [[nodiscard]] float width(std::size_t b, std::size_t e) const {
+    float w = 0;
+    parts(b, e, [&](std::size_t pb, std::size_t pe, const TextSpan& look) {
+      w += look.font->CalcTextSizeA(size_of(look.font), FLT_MAX, 0.0f, s_.data() + pb, s_.data() + pe).x;
+    });
+    return w;
+  }
+  // The byte in [b, e) nearest to `x`, from where b is drawn; with `part` 1 the letter that is at `x`, e behind the last one.
+  [[nodiscard]] std::size_t at(std::size_t b, std::size_t e, float x, float part = 0.5f) const {
+    std::size_t out = e;
+    float acc = 0;
+    parts(b, e, [&](std::size_t p, std::size_t pe, const TextSpan& look) {
+      while (out == e && p < pe) {
+        unsigned int c = 0;
+        const int n = std::max(1, ImTextCharFromUtf8(&c, s_.data() + p, s_.data() + pe));
+        const float w = look.font->GetCharAdvance(static_cast<ImWchar>(c)) * scale_;
+        if (acc + w * part > x) out = p;
+        acc += w;
+        p += static_cast<std::size_t>(n);
+      }
+    });
+    return out;
+  }
+  // The end of the line that begins at `b`: the words of [b, e) that fit into `width`, a part of the first one when it alone does not.
+  [[nodiscard]] std::size_t line_end(std::size_t b, std::size_t e, float width) const {
+    std::size_t end = b;
+    float x = 0;
+    for (std::size_t p = b; p < e;) {
+      std::size_t word = p;
+      while (word < e && !blank(s_[word])) ++word;
+      x += this->width(p, word);
+      if (x > width) break;
+      end = word;
+      p = word;
+      while (p < e && blank(s_[p])) ++p;
+      x += this->width(word, p);
+    }
+    if (end > b) return end;
+    float acc = 0;
+    while (end < e) {
+      const auto next = std::min(e, end + static_cast<std::size_t>(std::max(1, ImTextCountUtf8BytesFromChar(s_.data() + end, s_.data() + e))));
+      acc += this->width(end, next);
+      if (acc > width && end > b) break;
+      end = next;
+    }
+    return end;
+  }
+  static bool blank(char c) { return c == ' ' || c == '\t'; }
+
+ private:
+  std::string_view s_;
+  TextSpan base_;
+  float scale_;
+  const std::vector<TextSpan>* spans_;
+};
 
 bool word_byte(unsigned char c) { return c >= 0x80 || std::isalnum(c) != 0 || c == '_'; }
 bool joiner(unsigned char c) { return c == '.' || c == '-' || c == '/' || c == ':'; }
 
 }  // namespace
 
-std::vector<std::pair<std::size_t, std::size_t>> wrap_lines(std::string_view text, ImFont* font, float size, float width) {
+std::vector<std::pair<std::size_t, std::size_t>> wrap_lines(std::string_view text, ImFont* font, float size, float width,
+                                                            const std::vector<TextSpan>* spans) {
   std::vector<std::pair<std::size_t, std::size_t>> out;
   float scale = size / font->FontSize;
+  const Ruler ruler(text, font, size, spans);
+  const bool mixed = spans != nullptr && std::ranges::any_of(*spans, [&](const TextSpan& t) { return t.font != nullptr && t.font != font; });
   const char* base = text.data();
   std::size_t pos = 0;
   while (true) {
@@ -61,8 +123,7 @@ std::vector<std::pair<std::size_t, std::size_t>> wrap_lines(std::string_view tex
     } else {
       std::size_t p = pos;
       while (p < le) {
-        const char* w = font->CalcWordWrapPositionA(scale, base + p, base + le, width);
-        auto we = static_cast<std::size_t>(w - base);
+        auto we = mixed ? ruler.line_end(p, le, width) : static_cast<std::size_t>(font->CalcWordWrapPositionA(scale, base + p, base + le, width) - base);
         if (we <= p) we = p + static_cast<std::size_t>(std::max(1, ImTextCountUtf8BytesFromChar(base + p, base + le)));
         we = std::min(we, le);
         out.emplace_back(p, we);
@@ -137,7 +198,7 @@ std::vector<TextSpan> ksl_spans(std::string_view text) {
   return out;
 }
 
-const TextSelect::Layout& TextSelect::layout(ImGuiID id, std::string_view text, ImFont* font, float size, float width) {
+const TextSelect::Layout& TextSelect::layout(ImGuiID id, std::string_view text, ImFont* font, float size, float width, const std::vector<TextSpan>* spans) {
   auto& l = cache_[id];
   std::size_t h = std::hash<std::string_view>{}(text);
   if (l.hash != h || l.font != font || std::fabs(l.size - size) > 0.01f || std::fabs(l.width - width) > 0.5f || l.lines.empty()) {
@@ -145,9 +206,10 @@ const TextSelect::Layout& TextSelect::layout(ImGuiID id, std::string_view text, 
     l.font = font;
     l.size = size;
     l.width = width;
-    l.lines = wrap_lines(text, font, size, width);
+    l.lines = wrap_lines(text, font, size, width, spans);
     l.max_w = 0;
-    for (const auto& [b, e] : l.lines) l.max_w = std::max(l.max_w, width_of(font, size, text, b, e));
+    const Ruler ruler(text, font, size, spans);
+    for (const auto& [b, e] : l.lines) l.max_w = std::max(l.max_w, ruler.width(b, e));
   }
   l.used = frame_;
   return l;
@@ -163,6 +225,7 @@ void TextSelect::begin() {
   have_target_ = false;
   first_piece_ = last_piece_ = 0;
   last_size_ = 0;
+  message_ = {};
   if (frame_ % 600 == 0) {
     std::erase_if(cache_, [&](const auto& kv) { return kv.second.used < frame_ - 600; });
   }
@@ -174,18 +237,18 @@ void TextSelect::clear() {
   selected_.clear();
 }
 
-void TextSelect::text(const char* id, std::string_view s, ImVec4 color, ImFont* font, const std::vector<TextSpan>* spans) {
+TextSelect::Touch TextSelect::text(const char* id, std::string_view s, ImVec4 color, ImFont* font, const std::vector<TextSpan>* spans) {
   if (font != nullptr) ImGui::PushFont(font);
   ImGuiWindow* win = ImGui::GetCurrentWindow();
   ImGuiID pid = ImGui::GetID(id);
   ImFont* f = ImGui::GetFont();
   float fs = ImGui::GetFontSize();
-  float scale = fs / f->FontSize;
+  const Ruler ruler(s, f, fs, spans);
   ImVec2 pos = ImGui::GetCursorScreenPos();
   float wrap_pos = win->DC.TextWrapPos;
   float width = wrap_pos >= 0.0f ? ImGui::CalcWrapWidthForPos(pos, wrap_pos) : ImGui::GetContentRegionAvail().x;
   width = std::max(width, fs * 2);
-  const Layout& l = layout(pid, s, f, fs, width);
+  const Layout& l = layout(pid, s, f, fs, width, spans);
   float lh = std::round(fs * leading_);
   auto n_lines = static_cast<int>(std::max<std::size_t>(1, l.lines.size()));
   float h = lh * static_cast<float>(n_lines);
@@ -237,12 +300,18 @@ void TextSelect::text(const char* id, std::string_view s, ImVec4 color, ImFont* 
   }
 
   ImGuiIO& io = ImGui::GetIO();
+  auto line_at = [&](ImVec2 m) { return l.lines[static_cast<std::size_t>(std::clamp(static_cast<int>((m.y - pos.y) / lh), 0, static_cast<int>(l.lines.size()) - 1))]; };
   auto off_at = [&](ImVec2 m) -> std::size_t {
     if (l.lines.empty()) return 0;
-    int li = std::clamp(static_cast<int>((m.y - pos.y) / lh), 0, static_cast<int>(l.lines.size()) - 1);
-    const auto& [lb, le] = l.lines[static_cast<std::size_t>(li)];
-    return offset_at_x(f, scale, s, lb, le, m.x - pos.x);
+    const auto [lb, le] = line_at(m);
+    return ruler.at(lb, le, m.x - pos.x);
   };
+  Touch touch;
+  if (hovered && !l.lines.empty()) {
+    const auto [lb, le] = line_at(io.MousePos);
+    if (const auto c = ruler.at(lb, le, io.MousePos.x - pos.x, 1.0f); c < le) touch.at = c;
+  }
+  touch.clicked = hovered && dragging_ && !has_selection() && anchor_.piece == pid && ImGui::IsMouseReleased(ImGuiMouseButton_Left);
   if (hovered || held) ImGui::SetMouseCursor(ImGuiMouseCursor_TextInput);
   if (pressed) {
     pressed_on_text_ = true;
@@ -266,7 +335,7 @@ void TextSelect::text(const char* id, std::string_view s, ImVec4 color, ImFont* 
     }
   }
   if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
-    menu_piece_.assign(s);
+    menu_piece_.assign(message_.empty() ? s : message_);
     open_menu_ = true;
   }
   // While dragging: the place under the mouse — in the last piece that starts above it.
@@ -294,34 +363,25 @@ void TextSelect::text(const char* id, std::string_view s, ImVec4 color, ImFont* 
       if (se > sb && se > lb && sb <= le) {
         std::size_t a = std::max(sb, lb);
         std::size_t b = std::min(se, le);
-        float x0 = pos.x + width_of(f, fs, s, lb, a);
-        float x1 = pos.x + width_of(f, fs, s, lb, b);
+        float x0 = pos.x + ruler.width(lb, a);
+        float x1 = pos.x + ruler.width(lb, b);
         if (se > le) x1 += fs * 0.3f;  // the line break is selected too
         if (x1 > x0) dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, y + lh), sel_col);
       }
-      if (spans == nullptr || spans->empty()) {
-        dl->AddText(f, fs, ImVec2(pos.x, ty), col, s.data() + lb, s.data() + le);
-        continue;
-      }
-      auto it = std::upper_bound(spans->begin(), spans->end(), lb, [](std::size_t v, const TextSpan& t) { return v < t.at; });
-      ImU32 c = it == spans->begin() || std::prev(it)->color == 0 ? col : std::prev(it)->color;
-      std::size_t p = lb;
       float x = pos.x;
-      while (p < le) {
-        std::size_t next = it == spans->end() ? le : std::min(le, std::max(p, it->at));
-        if (next > p) {
-          dl->AddText(f, fs, ImVec2(x, ty), c, s.data() + p, s.data() + next);
-          x += width_of(f, fs, s, p, next);
-          p = next;
-        }
-        if (it != spans->end() && it->at <= p) {
-          c = it->color == 0 ? col : it->color;
-          ++it;
-        }
-      }
+      ruler.parts(lb, le, [&](std::size_t p, std::size_t e, const TextSpan& look) {
+        const float high = ruler.size_of(look.font);
+        const float w = ruler.width(p, e);
+        const float top = look.font == f ? ty : y + std::floor((lh - high) * 0.5f);
+        if (look.back != 0) dl->AddRectFilled(ImVec2(x - 2, top - 1), ImVec2(x + w + 2, top + high + 1), look.back, 3.0f);
+        // ImGui cuts the place of a text down to a whole pixel: the blank before bold words lost one by it.
+        dl->AddText(look.font, high, ImVec2(std::round(x), top), look.color == 0 ? col : look.color, s.data() + p, s.data() + e);
+        x += w;
+      });
     }
   }
   if (font != nullptr) ImGui::PopFont();
+  return touch;
 }
 
 void TextSelect::end() {

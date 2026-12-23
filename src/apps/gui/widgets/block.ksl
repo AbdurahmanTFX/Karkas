@@ -11,6 +11,8 @@ fn      muted(fmt) -> void
 fn      update_cursor(skip) -> void
 fn      copy_button(id, text) -> bool
 fn      ellipsize(s, width) -> string
+fn      md_pieces(markdown) -> vector<MdPiece>
+fn      markdown_text(sel, id, pieces, width) -> string
 use     base.markdown
 use     base.text
 use     project.schema

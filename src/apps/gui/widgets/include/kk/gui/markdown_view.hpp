@@ -6,8 +6,8 @@
 #include <functional>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
-#include <vector>
 
 #include <imgui.h>
 
@@ -44,7 +44,7 @@ using MdLinkKind = std::function<int(const std::string& href, bool wiki)>;
 
 // Draws `doc` at the cursor, as wide as the space left (at most `max_width` when it is set), and returns
 // what was clicked. A text longer than `max_blocks` blocks is cut with "…" (the inspector).
-std::optional<MdClick> markdown_view(const char* id, const std::vector<base::md::Block>& doc, const MdLinkKind& kind = {},
+std::optional<MdClick> markdown_view(const char* id, std::span<const base::md::Block> doc, const MdLinkKind& kind = {},
                                      std::size_t max_blocks = std::numeric_limits<std::size_t>::max(), float max_width = 0.0f,
                                      const MdImageFn& image = {});
 

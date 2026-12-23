@@ -15,15 +15,18 @@
 
 namespace kk::gui::ui {
 
-// From byte `at` on, the text has `color` (0: the color of the piece); sorted by `at`.
+// From byte `at` on, the text has this look; sorted by `at`.
 struct TextSpan {
   std::size_t at = 0;
-  ImU32 color = 0;
+  ImU32 color = 0;          // 0: the color of the piece
+  ImFont* font = nullptr;   // none: the font of the piece; another one is drawn at its own size
+  ImU32 back = 0;           // behind the letters, as code in a sentence has it; 0: nothing
 };
 
 // Lines of `text` wrapped at `width` (ImGui's word wrap): [begin, end) byte offsets. A text that
-// ends with a line break has no extra empty line (as ImGui draws it).
-std::vector<std::pair<std::size_t, std::size_t>> wrap_lines(std::string_view text, ImFont* font, float size, float width);
+// ends with a line break has no extra empty line (as ImGui draws it). With the fonts of its `spans`, when it has several.
+std::vector<std::pair<std::size_t, std::size_t>> wrap_lines(std::string_view text, ImFont* font, float size, float width,
+                                                            const std::vector<TextSpan>* spans = nullptr);
 
 // The word around byte `off` (letters, digits, '_', and '.', '-', '/', ':' inside a word, so a
 // block id, a ticket or a path is one word).
@@ -35,13 +38,21 @@ std::vector<TextSpan> ksl_spans(std::string_view text);
 class TextSelect {
  public:
   void begin();
+  // The byte of a piece the mouse is on; clicked: pressed and let go there, without selecting anything.
+  struct Touch {
+    static constexpr std::size_t kNone = static_cast<std::size_t>(-1);
+    std::size_t at = kNone;
+    bool clicked = false;
+  };
   // A wrapped text at the cursor: as wide as the text wrap position, else the rest of the line.
-  void text(const char* id, std::string_view text, ImVec4 color, ImFont* font = nullptr, const std::vector<TextSpan>* spans = nullptr);
+  Touch text(const char* id, std::string_view text, ImVec4 color, ImFont* font = nullptr, const std::vector<TextSpan>* spans = nullptr);
   void end();
   void clear();
   // Height of a line in font sizes, for the texts drawn after it (1: set solid, as code; a running text reads
   // better with more).
   void set_leading(float f) { leading_ = f; }
+  // The pieces after it are parts of `message` (which outlives the frame): "Copy the whole message" takes all of it. "": each is one.
+  void set_message(std::string_view message) { message_ = message; }
   [[nodiscard]] bool has_selection() const {
     return anchor_.piece != 0 && (anchor_.piece != focus_.piece || anchor_.off != focus_.off);
   }
@@ -60,11 +71,12 @@ class TextSelect {
     float max_w = 0;
     int used = 0;
   };
-  const Layout& layout(ImGuiID id, std::string_view text, ImFont* font, float size, float width);
+  const Layout& layout(ImGuiID id, std::string_view text, ImFont* font, float size, float width, const std::vector<TextSpan>* spans);
 
   Pos anchor_, focus_;
   bool dragging_ = false;
   float leading_ = 1.0f;
+  std::string_view message_;
   // This frame.
   bool inside_ = false;  // between the two ends while the pieces are drawn
   int ends_seen_ = 0;

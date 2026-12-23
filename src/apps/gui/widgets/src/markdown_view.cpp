@@ -5,12 +5,15 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <span>
 #include <string_view>
+#include <vector>
 
 #include "kk/gui/icons.hpp"
 #include "kk/gui/theme.hpp"
 
 #include "kk/base/markdown.hpp"
+#include "markdown_parts.hpp"
 
 namespace kk::gui {
 
@@ -28,8 +31,6 @@ const ImU32& kBlockBg = theme::kEditorBg;
 const ImU32& kBorder = theme::kBorder;
 const ImU32& kHeaderBg = theme::kTitleBg;
 const ImU32& kQuoteBar = theme::kBorderStrong;
-
-ImU32 code_bg() { return theme::with_alpha(theme::kLift, 0.063f); }
 
 int utf8_len(char c) {
   auto u = static_cast<unsigned char>(c);
@@ -99,7 +100,7 @@ void put(View& v, const Look& lk, const md::Run& r, const char* b, const char* e
   float ty = y + (lh - fs) * 0.5f;
   if (lk.link) v.hits.push_back({ImVec2(x, y), ImVec2(x + full, y + lh), &r});
   if (!v.visible(y, y + lh)) return;
-  if (lk.code) v.dl->AddRectFilled(ImVec2(x - 2, ty - 1), ImVec2(x + deco + 2, ty + fs + 1), code_bg(), 3.0f);
+  if (lk.code) v.dl->AddRectFilled(ImVec2(x - 2, ty - 1), ImVec2(x + deco + 2, ty + fs + 1), code_ground(), 3.0f);
   v.dl->AddText(lk.font, fs, ImVec2(x, ty), lk.color, b, e);
   if (lk.strike) v.dl->AddLine(ImVec2(x, ty + fs * 0.55f), ImVec2(x + deco, ty + fs * 0.55f), lk.color);
   if (lk.link && v.hot == &r) v.dl->AddLine(ImVec2(x, ty + fs + 1), ImVec2(x + full, ty + fs + 1), lk.color);
@@ -150,7 +151,7 @@ Flow flow(View& v, const std::vector<md::Run>& runs, ImFont* base, ImU32 color, 
             if (ready) {
               v.dl->AddImageRounded(im.tex, ImVec2(x0, top), ImVec2(x0 + dw, top + dh), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 3.0f);
             } else {
-              v.dl->AddRectFilled(ImVec2(x0, top), ImVec2(x0 + dw, top + dh), code_bg(), 3.0f);
+              v.dl->AddRectFilled(ImVec2(x0, top), ImVec2(x0 + dw, top + dh), code_ground(), 3.0f);
               v.dl->AddText(theme::ui_font(), v.size(theme::ui_font()), ImVec2(x0 + 8, top + 6), kDim, "…");
             }
           }
@@ -313,22 +314,22 @@ float table(View& v, const md::Block& b, float x0, float w, float y) {
   return y;
 }
 
-// The box of a task item, checked or not.
-void task_box(View& v, float x, float y, float s, bool done) {
-  ImVec2 a(x, y);
-  ImVec2 b(x + s, y + s);
+}  // namespace
+
+ImU32 code_ground() { return theme::with_alpha(theme::kLift, 0.063f); }
+
+void task_box(ImDrawList* dl, ImVec2 a, float s, bool done) {
+  const ImVec2 b(a.x + s, a.y + s);
   if (done) {
-    v.dl->AddRectFilled(a, b, theme::kAccent, 3.0f);
-    ImVec2 pts[3] = {ImVec2(x + s * 0.22f, y + s * 0.52f), ImVec2(x + s * 0.42f, y + s * 0.72f), ImVec2(x + s * 0.78f, y + s * 0.3f)};
-    v.dl->AddPolyline(pts, 3, IM_COL32_WHITE, ImDrawFlags_None, std::max(1.5f, s * 0.12f));
+    dl->AddRectFilled(a, b, theme::kAccent, 3.0f);
+    const ImVec2 pts[3] = {ImVec2(a.x + s * 0.22f, a.y + s * 0.52f), ImVec2(a.x + s * 0.42f, a.y + s * 0.72f), ImVec2(a.x + s * 0.78f, a.y + s * 0.3f)};
+    dl->AddPolyline(pts, 3, IM_COL32_WHITE, ImDrawFlags_None, std::max(1.5f, s * 0.12f));
   } else {
-    v.dl->AddRect(a, b, kDim, 3.0f, ImDrawFlags_None, 1.2f);
+    dl->AddRect(a, b, kDim, 3.0f, ImDrawFlags_None, 1.2f);
   }
 }
 
-}  // namespace
-
-std::optional<MdClick> markdown_view(const char* id, const std::vector<md::Block>& doc, const MdLinkKind& kind, std::size_t max_blocks,
+std::optional<MdClick> markdown_view(const char* id, std::span<const md::Block> doc, const MdLinkKind& kind, std::size_t max_blocks,
                                      float max_width, const MdImageFn& image) {
   ImGui::PushID(id);
   ImGuiStorage* store = ImGui::GetStateStorage();
@@ -391,7 +392,7 @@ std::optional<MdClick> markdown_view(const char* id, const std::vector<md::Block
         if (v.visible(top, top + lh)) {
           if (b.task >= 0) {
             float s = em * 0.82f;
-            task_box(v, x0 + em * 0.05f, top + (lh - s) * 0.5f, s, b.task == 1);
+            task_box(v.dl, ImVec2(x0 + em * 0.05f, top + (lh - s) * 0.5f), s, b.task == 1);
           } else if (ordered) {
             float mwid = v.width(body, b.marker.data(), b.marker.data() + b.marker.size());
             v.dl->AddText(body, em, ImVec2(x0 + mw - em * 0.35f - mwid, top + (lh - em) * 0.5f), kDim, b.marker.c_str());

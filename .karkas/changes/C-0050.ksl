@@ -1,0 +1,27 @@
+@change C-0050
+from    mcp
+reason  The window talks with the assistant: messages wait their turn, answers are drawn as Markdown that can be selected, their links open files and pages (ADR 0098)
+status  approved
+--- diff
+~ @block agents.engine.talk
++ call edit.cards:list
++ call agents.engine.desk:reindex
++ use models.types
+~ @block apps.gui.widgets
++ fn md_pieces(markdown) -> vector<MdPiece>
++ fn markdown_text(sel, id, pieces, width) -> string
+~ @block apps.gui.work.sessions
+- fn send(mode, text, scope) -> bool
++ fn send(text, scope) -> bool
++ fn waiting() -> vector<string>
++ fn take_back(i) -> string
++ use base.markdown
+~ @block apps.gui.state
++ fn chat_ai() -> string
+~ @block apps.gui.panels.chat
++ call apps.gui.state:chat_ai
++ call apps.gui.state:open_file
++ call apps.gui.work.model:open_link via=queue
++ call apps.gui.work.sessions:waiting
++ call apps.gui.work.sessions:take_back
++ use base.markdown
