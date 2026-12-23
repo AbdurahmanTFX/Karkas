@@ -1,6 +1,14 @@
 #include <doctest/doctest.h>
 
+#ifndef _WIN32
+#include <sys/resource.h>
+#endif
+
+#include <algorithm>
 #include <cstdlib>
+#include <filesystem>
+#include <string>
+#include <thread>
 
 #include "kk/core/text.hpp"
 #include "kk/runner/runner.hpp"
@@ -16,12 +24,17 @@ const char* const kEnv = "set";
 const char* const kSlow = "ping -n 30 127.0.0.1 >nul";
 const char* const kWarn = "echo /x/a.cpp:1:1: warning: w& exit 2";
 const char* const kTwoPieces = "echo one& ping -n 2 127.0.0.1 >nul& echo two 1>&2";
+// A program that starts another one, which writes a line about once a second for half a minute.
+const char* const kNested = "cmd /c \"for /l %i in (1,1,30) do @(echo beat>>beats.txt& ping -n 2 127.0.0.1 >nul)\"";
+constexpr auto kBeat = 1500ms;
 #else
 const char* const kOutErr = "echo out; echo err 1>&2; exit 3";
 const char* const kEnv = "env";
 const char* const kSlow = "sleep 30";
 const char* const kWarn = "echo '/x/a.cpp:1:1: warning: w'; exit 2";
 const char* const kTwoPieces = "echo one; sleep 0.2; echo two 1>&2";
+const char* const kNested = "(for i in $(seq 200); do echo beat >> beats.txt; sleep 0.1; done) & wait";
+constexpr auto kBeat = 150ms;
 #endif
 
 TEST_CASE("runner: runs a process and captures merged output") {
@@ -67,6 +80,57 @@ TEST_CASE("runner: a process past its timeout is killed") {
   CHECK_FALSE(r->ok());
   CHECK(std::chrono::steady_clock::now() - t0 < 10s);
 }
+
+TEST_CASE("runner: what a process past its timeout started ends with it") {
+  test::TempDir dir("runner");
+  const auto t0 = std::chrono::steady_clock::now();
+  const auto r = runner::run({runner::shell_argv(kNested), dir.path(), 4 * kBeat});
+  REQUIRE(r);
+  CHECK(r->timed_out);
+  CHECK(std::chrono::steady_clock::now() - t0 < 4 * kBeat + 3s);  // not only when the last of them has ended
+  const auto beats = std::filesystem::file_size(dir / "beats.txt");
+  CHECK(beats > 0);
+  std::this_thread::sleep_for(3 * kBeat);
+  CHECK(std::filesystem::file_size(dir / "beats.txt") == beats);
+}
+
+TEST_CASE("runner: what a process leaves behind when it ends by itself goes on") {
+  test::TempDir dir("runner");
+#ifdef _WIN32
+  const char* const leaves = "start /b cmd /c \"ping -n 2 127.0.0.1 >nul& echo done>later.txt\" >nul 2>nul";
+#else
+  const char* const leaves = "(sleep 0.3; echo done > later.txt) > /dev/null 2>&1 &";
+#endif
+  const auto r = runner::run({runner::shell_argv(leaves), dir.path(), 10s});
+  REQUIRE(r);
+  CHECK(r->ok());
+  for (int i = 0; i < 100 && !std::filesystem::exists(dir / "later.txt"); ++i) std::this_thread::sleep_for(50ms);
+  CHECK(std::filesystem::exists(dir / "later.txt"));
+}
+
+#ifndef _WIN32
+TEST_CASE("runner: a program starts at once also where very many files may be open, and may open as many") {
+  rlimit own{};
+  REQUIRE(::getrlimit(RLIMIT_NOFILE, &own) == 0);
+  rlimit high = own;
+  high.rlim_cur = std::min<rlim_t>(own.rlim_max, 500'000);
+  REQUIRE(::setrlimit(RLIMIT_NOFILE, &high) == 0);
+  auto quickest = 10'000ms;
+  for (int i = 0; i < 5; ++i) {
+    const auto r = runner::run({runner::shell_argv("exit 0"), {}, 10s});
+    if (r) quickest = std::min(quickest, r->duration);
+  }
+  const auto asked = runner::run({runner::shell_argv("sleep 0.2; ulimit -Sn; ulimit -Hn"), {}, 10s});
+  rlimit after{};
+  ::getrlimit(RLIMIT_NOFILE, &after);
+  ::setrlimit(RLIMIT_NOFILE, &own);
+  CHECK_MESSAGE(quickest < 50ms, quickest.count());
+  REQUIRE(asked);
+  const auto text = [](rlim_t n) { return n == RLIM_INFINITY ? std::string("unlimited") : std::to_string(n); };
+  CHECK(asked->output == text(high.rlim_cur) + "\n" + text(high.rlim_max) + "\n");
+  CHECK(after.rlim_cur == high.rlim_cur);
+}
+#endif
 
 TEST_CASE("runner: build log compression keeps errors only, deduplicated, at most 40 lines") {
   std::string log = "[1/9] Building CXX object x.o\n";

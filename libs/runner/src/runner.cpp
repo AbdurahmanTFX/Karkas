@@ -2,16 +2,22 @@
 
 #include <fmt/format.h>
 
+#ifdef __linux__
+#include <sys/resource.h>
+#endif
+
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <map>
+#include <mutex>
 #include <regex>
 #include <reproc++/drain.hpp>
 #include <reproc++/reproc.hpp>
 #include <set>
 #include <tuple>
 
+#include "family.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
 
@@ -64,6 +70,41 @@ namespace {
 
 std::string find_program(const std::string& name) { return core::find_in_path(name); }
 
+// reproc closes in the child every file number up to the limit of open files, one by one: 0.1 to 0.3 s for each program where that is
+// 524288, and above a million it starts none at all. A child takes over the limit of its parent, so it is low while one is started.
+class LowFileLimit {
+ public:
+#ifdef __linux__
+  LowFileLimit() : hold_(one_at_a_time()) {  // two of them would put back what the other one has set
+    if (::getrlimit(RLIMIT_NOFILE, &usual_) != 0 || usual_.rlim_cur <= kLow) return;
+    auto low = usual_;
+    low.rlim_cur = kLow;
+    set_ = ::setrlimit(RLIMIT_NOFILE, &low) == 0;
+  }
+  ~LowFileLimit() {
+    if (set_) ::setrlimit(RLIMIT_NOFILE, &usual_);
+  }
+  LowFileLimit(const LowFileLimit&) = delete;
+  LowFileLimit& operator=(const LowFileLimit&) = delete;
+  // It runs: how many files it may open is its own matter again.
+  void started(int pid) const {
+    if (set_ && pid > 0) ::prlimit(pid, RLIMIT_NOFILE, &usual_, nullptr);
+  }
+
+ private:
+  static constexpr rlim_t kLow = 4096;
+  static std::mutex& one_at_a_time() {
+    static std::mutex m;
+    return m;
+  }
+  std::unique_lock<std::mutex> hold_;
+  rlimit usual_{};
+  bool set_ = false;
+#else
+  void started(int) const {}
+#endif
+};
+
 // A line of a tool's output with the paths under `root` made relative to it. Compilers and CMake write C:/p/a.cpp on
 // Windows too, other programs C:\p\a.cpp (docs/adr/0084).
 std::string without_root(std::string line, const fs::path& root) {
@@ -110,7 +151,12 @@ kk::Result<RunResult> run(const RunOptions& opts) {
   o.redirect.in.type = reproc::redirect::discard;
   o.deadline = reproc::milliseconds(opts.timeout.count());
   o.stop = {{reproc::stop::terminate, reproc::milliseconds(2000)}, {reproc::stop::kill, reproc::milliseconds(2000)}, {}};
-  std::error_code ec = proc.start(argv, o);
+  std::error_code ec;
+  {
+    const LowFileLimit limit;
+    ec = proc.start(argv, o);
+    if (!ec) limit.started(proc.pid().first);
+  }
   if (ec) return kk::fail("run", fmt::format("cannot start {}: {}", opts.argv[0], ec.message()));
   RunResult r;
   auto sink = [&](reproc::stream, const uint8_t* buf, size_t n) -> std::error_code {
@@ -120,6 +166,7 @@ kk::Result<RunResult> run(const RunOptions& opts) {
   };
   ec = reproc::drain(proc, sink, reproc::sink::null);
   if (ec == std::errc::timed_out) r.timed_out = true;
+  if (r.timed_out) end_family(proc.pid().first);  // a test runner starts another one, a build its compilers
   // Its output has ended: it is ending too; its own exit code. (A terminate sent to a process that has already
   // exited reports no exit code on Windows, docs/adr/0046.)
   int status = -1;
