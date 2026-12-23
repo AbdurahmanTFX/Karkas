@@ -192,6 +192,63 @@ TEST_CASE("trial: a model reads the first places of the bugs only") {
   CHECK(a.file("causes.json")["causes"][1] == json({{"id", "t03"}, {"parts", {"lib:sum", "lib:add"}}}));
 }
 
+TEST_CASE("trial: an answer that was paid is written before the next question, one on a file too (ADR 0099)") {
+  Asked a;
+  TrialPlan plan;
+  plan.name = "toy";
+  REQUIRE(save_plan(a.d.path(), plan));
+  auto tasks = *load_tasks(a.d.path());
+  for (auto& t : tasks) t.functions = {"advance_" + t.id};
+  REQUIRE(save_tasks(a.d.path(), tasks));
+  std::vector<std::string> prompts;
+  std::size_t fails = 2;
+  const AskModel ask = [&](const std::string& prompt) -> Result<TrialAnswer> {
+    prompts.push_back(prompt);
+    if (prompts.size() == fails) return fail("net", "no answer");
+    return TrialAnswer{"unknown", 0.1};
+  };
+  CHECK_FALSE(ask_known(a.d.path(), code(), ask, 1));  // the second file
+  CHECK(a.file("known.json")["usd"] == doctest::Approx(0.1));
+  fails = 4;
+  CHECK_FALSE(ask_known(a.d.path(), code(), ask, 1));  // the first task
+  CHECK(prompts[2] == prompts[1]);
+  CHECK(a.file("known.json")["files"].size() == 2);
+  const auto r = ask_known(a.d.path(), code(), ask, 1);
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+  CHECK(r->usd == doctest::Approx(0.3));
+  CHECK(prompts.size() == 7);  // one file, the other twice, the first task twice, two more
+  CHECK(prompts[4] == prompts[3]);
+  const auto j = a.file("known.json");
+  CHECK(j["usd"] == doctest::Approx(0.5));
+  CHECK(j["tasks"].size() == 3);
+  CHECK_FALSE(j.contains("said"));  // only as long as files are asked about
+}
+
+TEST_CASE("trial: no file is asked about once the sum is spent (ADR 0099)") {
+  Asked a;
+  TrialPlan plan;
+  plan.name = "toy";
+  REQUIRE(save_plan(a.d.path(), plan));
+  auto tasks = *load_tasks(a.d.path());
+  for (auto& t : tasks) t.functions = {"advance_" + t.id};
+  REQUIRE(save_tasks(a.d.path(), tasks));
+  int asked = 0;
+  const AskModel ask = [&](const std::string&) -> Result<TrialAnswer> {
+    ++asked;
+    return TrialAnswer{"unknown", 0.1};
+  };
+  auto r = ask_known(a.d.path(), code(), ask, 0.05);
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+  CHECK(asked == 1);
+  CHECK(r->asked == 0);
+  CHECK(r->usd == doctest::Approx(0.1));
+  CHECK(base::contains(r->stopped, "$0.1000 of the allowed $0.05 are spent"));
+  r = ask_known(a.d.path(), code(), ask, 1);
+  REQUIRE(r);
+  CHECK(asked == 5);
+  CHECK(r->asked == 3);
+}
+
 TEST_CASE("trial: what the model knows is asked before the tasks are closed, each thing once") {
   Asked a;
   TrialPlan plan;

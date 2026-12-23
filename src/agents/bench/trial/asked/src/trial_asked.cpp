@@ -52,6 +52,9 @@ class Answers {
     for (auto it = list.begin(); it != list.end();) it = base::json_text(*it, "id") == id ? list.erase(it) : it + 1;
     list.push_back(std::move(x));
     std::sort(list.begin(), list.end(), [](const json& a, const json& b) { return base::json_text(a, "id") < base::json_text(b, "id"); });  // NOLINT: no range of json has random access
+    return save(usd, tokens);
+  }
+  VoidResult save(double usd, std::int64_t tokens) {
     j_["usd"] = j_["usd"].get<double>() + usd;
     j_["tokens"] = j_["tokens"].get<std::int64_t>() + tokens;
     return base::write_file(file_, base::dump_json(j_, 2) + "\n");
@@ -63,12 +66,13 @@ class Answers {
   json j_;
 };
 
-// One question for each task that has no answer yet.
+// One question for each task that has no answer yet. `spent`: of the allowed sum already.
 template <class Wanted, class Ask>
-Result<TrialAsking> ask_each(const fs::path& dir, const Answers& answers, double allowed_usd, Wanted&& wanted, Ask&& ask) {
+Result<TrialAsking> ask_each(const fs::path& dir, const Answers& answers, double allowed_usd, Wanted&& wanted, Ask&& ask, double spent = 0) {
   const auto tasks = load_tasks(dir);
   if (!tasks) return std::unexpected(tasks.error());
   TrialAsking out;
+  out.usd = spent;
   int left = 0;
   for (const auto& t : *tasks) {
     if (!wanted(t) || answers.has(t.id)) continue;
@@ -94,17 +98,30 @@ Result<TrialAsking> ask_known(const fs::path& dir, const analysis::UnitGraph& co
   if (!tasks) return std::unexpected(tasks.error());
   Answers answers(dir / "known.json", "tasks", {{"schema", "karkas.trial.known/1"}});
   double usd = 0;
-  if (!answers.head().contains("files") && allowed_usd > 0) {
-    const auto k = knows_code(code, plan->name, kFiles, plan->seed, ask);
-    if (!k) return std::unexpected(k.error());
-    usd = k->usd;
-    auto& head = answers.head();
-    head["share"] = k->share();
-    head["files"] = json::array();
-    for (const auto& f : k->files) head["files"].push_back({{"path", f.path}, {"names", f.names}, {"right", f.right}});
-    head["usd"] = head["usd"].get<double>() + usd;
+  if (auto& head = answers.head(); !head.contains("files") && allowed_usd > 0) {
+    // The seed asks the same questions again after one that failed: what was said to a question stays until all of them are answered.
+    bool enough = false;
+    const auto k = knows_code(code, plan->name, kFiles, plan->seed, [&](const std::string& prompt) -> Result<TrialAnswer> {
+      if (head.contains("said") && head["said"].contains(prompt)) return TrialAnswer{base::json_text(head["said"], prompt.c_str()), 0};
+      enough = usd >= allowed_usd || base::cancel_requested();
+      if (enough) return fail("trial", "no more questions");
+      auto said = ask(prompt);
+      if (!said) return said;
+      usd += said->usd;
+      head["said"][prompt] = said->text;
+      if (auto r = answers.save(said->usd, 0); !r) return std::unexpected(r.error());
+      return said;
+    });
+    if (!k && !enough) return std::unexpected(k.error());
+    if (k) {
+      head["share"] = k->share();
+      head["files"] = json::array();
+      for (const auto& f : k->files) head["files"].push_back({{"path", f.path}, {"names", f.names}, {"right", f.right}});
+      head.erase("said");
+      if (auto r = answers.save(0, 0); !r) return std::unexpected(r.error());
+    }
   }
-  auto out = ask_each(dir, answers, allowed_usd - usd, [](const TrialTask&) { return true; }, [&](const TrialTask& t, TrialAsking& sum) -> VoidResult {
+  auto out = ask_each(dir, answers, allowed_usd, [](const TrialTask&) { return true; }, [&](const TrialTask& t, TrialAsking& sum) -> VoidResult {
     double cost = 0;
     const auto known = knows_task(t, plan->name, [&](const std::string& prompt) {
       auto said = ask(prompt);
@@ -115,9 +132,8 @@ Result<TrialAsking> ask_known(const fs::path& dir, const analysis::UnitGraph& co
     sum.usd += cost;
     std::ranges::find(*tasks, t.id, &TrialTask::id)->known = *known;
     return answers.add({{"id", t.id}, {"known", *known}}, cost, 0);
-  });
+  }, usd);
   if (!out) return out;
-  out->usd += usd;
   if (auto r = save_tasks(dir, *tasks); !r) return std::unexpected(r.error());
   return out;
 }
