@@ -39,7 +39,7 @@ std::vector<std::string> files_of(const fs::path& root, const core::Schema& sche
   for (const char* sub : {"api", "impl", "tests"}) {
     auto d = root / b.dir / sub;
     if (!fs::is_directory(d, ec)) continue;
-    for (auto it = fs::recursive_directory_iterator(d, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+    for (auto it = fs::recursive_directory_iterator(d, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
       if (it->is_regular_file(ec) && it->path().filename() != ".gitkeep") out.push_back(core::rel_str(root, it->path()));
     }
   }

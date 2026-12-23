@@ -116,7 +116,7 @@ bool is_style_block(const Project& project, const Block& b, const std::filesyste
   if (contains(card, "stylesheet") || contains(card, ".css") || contains(card, "css file")) return true;
   bool css = false;
   std::error_code ec;
-  for (std::filesystem::recursive_directory_iterator it(root / b.dir, ec), end; !ec && it != end; it.increment(ec)) {
+  for (std::filesystem::recursive_directory_iterator it(root / b.dir, std::filesystem::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
     if (to_lower(it->path().extension().string()) == ".css") css = true;
     if (is_code_file(it->path()) && it->path().lexically_relative(root / b.dir).begin()->string() != project.dirs.tests) return false;
   }

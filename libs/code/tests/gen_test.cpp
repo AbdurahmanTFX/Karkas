@@ -237,6 +237,34 @@ TEST_CASE("cmake: Karkas writes the build of blocks of its own, never the one of
   CHECK_FALSE(code::generates_cmake(schema_of(d.path())));
 }
 
+#ifndef _WIN32
+TEST_CASE("gen cmake: the sources behind a folder that may not be read are found") {
+  namespace fs = std::filesystem;
+  test::TempDir d{"walks"};
+  test::write(d / "project.ksl", "@project p\nlang cpp\nbuild cmake-ninja\nstd c++20\ntest doctest\n");
+  test::write(d / "blocks/sum/block.ksl", "@block sum\npurpose adds\nkind    leaf\nthread  any\n");
+  const auto impl = d / "blocks/sum/impl";
+  for (const char* sub : {"a", "b", "c"}) fs::create_directories(impl / sub / "inner");
+  // Whatever the order of the folders is, one that is locked comes before the file.
+  for (const std::string file : {"a", "b", "c"}) {
+    CAPTURE(file);
+    test::write(impl / file / "inner/x.cpp", "int x;\n");
+    for (const char* sub : {"a", "b", "c"}) {
+      if (sub != file) fs::permissions(impl / sub, fs::perms::none);
+    }
+    std::error_code ec;
+    const fs::directory_iterator locked(impl / (file == "a" ? "b" : "a"), ec);
+    const bool all = !ec;
+    const auto s = core::load_schema(d.path());
+    const auto text = s ? code::gen_cmake(*s) : std::string();
+    for (const char* sub : {"a", "b", "c"}) fs::permissions(impl / sub, fs::perms::owner_all);
+    fs::remove(impl / file / "inner/x.cpp");
+    if (all) return;  // root reads everything
+    CHECK_MESSAGE(core::contains(text, "add_library(sum STATIC"), text);
+  }
+}
+#endif
+
 TEST_CASE("build: what a failed build could not write belongs to a block of the schema (ADR 0085)") {
   test::FixtureCopy p("wavkit");
   auto s = core::load_schema(p.path());

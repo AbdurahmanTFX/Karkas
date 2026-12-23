@@ -82,7 +82,7 @@ bool has_code_files(const core::Schema& s, const std::string& id) {
   std::error_code ec;
   auto dir = s.block_dir(id);
   for (const auto& sub : {s.project.dirs.api, s.project.dirs.impl}) {
-    for (auto it = fs::recursive_directory_iterator(dir / sub, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+    for (auto it = fs::recursive_directory_iterator(dir / sub, fs::directory_options::skip_permission_denied, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
       if (ec) break;
       if (it->is_regular_file(ec) && core::is_code_file(it->path())) return true;
     }

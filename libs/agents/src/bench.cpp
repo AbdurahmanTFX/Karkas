@@ -58,7 +58,8 @@ void strip_karkas(const fs::path& root) {
   fs::remove(root / "project.ksl", ec);
   fs::remove(root / "karkas.toml", ec);
   std::vector<fs::path> cards;
-  for (const auto& e : fs::recursive_directory_iterator(root, ec)) {
+  for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+    const auto& e = *it;
     if (e.path().extension() == ".ksl") cards.push_back(e.path());
   }
   for (const auto& c : cards) fs::remove(c, ec);
@@ -545,7 +546,7 @@ kk::Result<std::vector<BenchResult>> bench_run(const BenchOptions& o, const core
 kk::Result<std::string> bench_report(const fs::path& results_dir) {
   std::map<std::tuple<std::string, std::string, std::string>, std::vector<BenchResult>> groups;
   std::error_code ec;
-  for (auto it = fs::recursive_directory_iterator(results_dir, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+  for (auto it = fs::recursive_directory_iterator(results_dir, fs::directory_options::skip_permission_denied, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
     if (ec) break;
     if (it->path().extension() != ".json") continue;
     auto r = parse_bench_result(core::read_file(it->path()).value_or(""));

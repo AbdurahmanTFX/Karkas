@@ -41,7 +41,7 @@ std::string tname(std::string_view id) {
 bool has_files(const fs::path& dir, std::string_view ext_set) {
   std::error_code ec;
   if (!fs::is_directory(dir, ec)) return false;
-  for (auto it = fs::recursive_directory_iterator(dir, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+  for (auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
     if (ec) break;
     // An exact extension of the set: a file without one (".gitkeep") is no source (".;" never matches).
     auto ext = it->path().extension().string();
@@ -70,7 +70,7 @@ TestSources scan_tests(const fs::path& tests_dir) {
   static const std::regex own_main(R"((\bint\s+main\s*\()|DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)");
   std::error_code ec;
   if (!fs::is_directory(tests_dir, ec)) return out;
-  for (auto it = fs::recursive_directory_iterator(tests_dir, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+  for (auto it = fs::recursive_directory_iterator(tests_dir, fs::directory_options::skip_permission_denied, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
     if (ec) break;
     if (!it->is_regular_file(ec)) continue;
     auto ext = it->path().extension().string();
@@ -423,7 +423,8 @@ std::vector<Interface> interfaces_of(const core::Schema& s, const core::Block& b
   std::error_code ec;
   if (!fs::is_directory(api, ec)) return out;
   std::vector<fs::path> headers;
-  for (const auto& e : fs::recursive_directory_iterator(api, ec)) {
+  for (fs::recursive_directory_iterator it(api, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+    const auto& e = *it;
     if (e.is_regular_file(ec) && core::is_code_file(e.path())) headers.push_back(e.path());
   }
   std::sort(headers.begin(), headers.end());
@@ -805,7 +806,8 @@ kk::Result<GenResult> write_skel(const core::Schema& s, std::string_view block) 
     std::string includes;
     std::error_code ec;
     std::vector<std::string> hs;
-    for (const auto& e : fs::recursive_directory_iterator(root / dirs.api, ec)) {
+    for (fs::recursive_directory_iterator it(root / dirs.api, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+      const auto& e = *it;
       if (e.is_regular_file(ec) && core::is_code_file(e.path())) hs.push_back(core::rel_str(root / dirs.api, e.path()));
     }
     std::sort(hs.begin(), hs.end());
@@ -813,7 +815,8 @@ kk::Result<GenResult> write_skel(const core::Schema& s, std::string_view block) 
       std::vector<std::string> all;
       for (const auto& x : s.blocks) {
         if (!x.has_code() || x.id == b.id) continue;
-        for (const auto& e : fs::recursive_directory_iterator(s.root / x.dir / dirs.api, ec)) {
+        for (fs::recursive_directory_iterator it(s.root / x.dir / dirs.api, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+          const auto& e = *it;
           if (e.is_regular_file(ec) && core::is_code_file(e.path())) all.push_back(core::rel_str(s.root / x.dir / dirs.api, e.path()));
         }
       }

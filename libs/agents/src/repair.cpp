@@ -398,7 +398,7 @@ std::vector<std::string> add_headers(const fs::path& file, const std::set<std::s
 std::map<std::string, std::vector<std::string>> files_by_name(const core::Schema& schema) {
   std::map<std::string, std::vector<std::string>> out;
   std::error_code ec;
-  for (auto it = fs::recursive_directory_iterator(schema.blocks_root(), ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+  for (auto it = fs::recursive_directory_iterator(schema.blocks_root(), fs::directory_options::skip_permission_denied, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
     if (ec) break;
     const auto name = it->path().filename().string();
     if (it->is_directory(ec)) {

@@ -983,7 +983,7 @@ void Worker::loop() {
           std::error_code ec;
           if (b->kind != "group") {
             std::vector<std::string> files;
-            for (auto it = fs::recursive_directory_iterator(root_ / b->dir, ec); it != fs::recursive_directory_iterator();
+            for (auto it = fs::recursive_directory_iterator(root_ / b->dir, fs::directory_options::skip_permission_denied, ec); it != fs::recursive_directory_iterator();
                  it.increment(ec)) {
               if (ec) break;
               if (it->is_regular_file(ec) && core::is_code_file(it->path())) files.push_back(core::rel_str(root_, it->path()));

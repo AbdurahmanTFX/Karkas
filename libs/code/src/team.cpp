@@ -68,7 +68,8 @@ std::vector<std::string> files_in(const fs::path& root, const std::string& dir) 
   std::vector<std::string> out;
   std::error_code ec;
   if (!fs::is_directory(root / dir, ec)) return out;
-  for (const auto& e : fs::recursive_directory_iterator(root / dir, ec)) {
+  for (fs::recursive_directory_iterator it(root / dir, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+    const auto& e = *it;
     if (e.is_regular_file(ec)) out.push_back(fs::relative(e.path(), root, ec).generic_string());
   }
   return out;

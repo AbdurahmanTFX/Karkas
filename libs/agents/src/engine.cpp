@@ -212,7 +212,7 @@ std::vector<std::string> tests_of_no_block(const core::Schema& s, const std::str
   const fs::path abs_dir = s.root / clean_dir;
   if (fs::is_directory(abs_dir, ec)) {
     std::vector<fs::path> candidates;
-    for (auto it = fs::recursive_directory_iterator(abs_dir, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+    for (auto it = fs::recursive_directory_iterator(abs_dir, fs::directory_options::skip_permission_denied, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
       if (ec) break;
       if (it->is_regular_file(ec)) candidates.push_back(it->path());
     }
@@ -304,7 +304,7 @@ std::map<std::string, std::string> block_files_state(const fs::path& root, const
   }
   std::error_code ec;
   const auto dir = s.block_dir(b.id);
-  for (fs::recursive_directory_iterator it(dir, ec), end; it != end; it.increment(ec)) {
+  for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
     if (ec) break;
     if (!it->is_regular_file(ec) || it->path().filename() == "block.ksl") continue;
     put(fs::relative(it->path(), root, ec));
@@ -595,7 +595,8 @@ struct Engine::Impl {
     std::error_code ec;
     if (!fs::is_directory(dir, ec)) return;
     std::vector<fs::path> files;
-    for (const auto& e : fs::recursive_directory_iterator(dir, ec)) {
+    for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+      const auto& e = *it;
       if (e.is_regular_file(ec) && core::is_code_file(e.path())) files.push_back(e.path());
     }
     std::sort(files.begin(), files.end());
@@ -645,7 +646,8 @@ struct Engine::Impl {
     std::error_code ec;
     for (const auto& d : dirs_to_read) {
       if (!fs::is_directory(d, ec)) continue;
-      for (const auto& e : fs::recursive_directory_iterator(d, ec)) {
+      for (fs::recursive_directory_iterator it(d, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+        const auto& e = *it;
         if (e.is_regular_file(ec) && core::is_code_file(e.path())) take(core::read_file(e.path()).value_or(""));
       }
     }
@@ -727,7 +729,8 @@ struct Engine::Impl {
     std::error_code ec;
     if (!fs::is_directory(dir, ec)) return;
     std::vector<fs::path> files;
-    for (const auto& e : fs::recursive_directory_iterator(dir, ec)) {
+    for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+      const auto& e = *it;
       if (e.is_regular_file(ec) && core::is_code_file(e.path())) files.push_back(e.path());
     }
     std::sort(files.begin(), files.end());
@@ -1033,7 +1036,8 @@ struct Engine::Impl {
     std::error_code ec;
     if (!fs::is_directory(dir, ec)) return;
     std::vector<fs::path> files;
-    for (const auto& e : fs::recursive_directory_iterator(dir, ec)) {
+    for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+      const auto& e = *it;
       if (e.is_regular_file(ec) && core::is_code_file(e.path())) files.push_back(e.path());
     }
     std::sort(files.begin(), files.end());
