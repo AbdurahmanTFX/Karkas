@@ -16,7 +16,8 @@ discussion passes naturally into the implementation, in the same window.
    agent. An API key, a local server and an MCP client (started headless, ADR 0076) serve it alike. The chat sends every message that is no `/command`
    there. Nothing is decided by words of the message in the program: the AI answers, or calls a tool first.
 2. **An answer in plain words ends the run** (`AgentSpec::converses`, outcome `answer`). Other agents still end by a tool. Words that stand next to calls are
-   shown at once. A turn for an MCP client says how the human is answered: `kk_agent_act(turn, calls=[], text="...")`.
+   shown at once. A turn for an MCP client says how the human is answered: `kk_agent_act(turn, calls=[], text="...")`. A client that serves the queue by
+   hand gets the runs of the agents the assistant started in between, and is sent back to the assistant's run when they have ended.
 3. **The conversation** is the record the window kept already, `.karkas/chat.jsonl` (`project/conversation.hpp`); the engine reads it, the window and
    `karkas talk` in a terminal write it. What was said goes to the model as turns of the human and of the assistant; what the program did (a command and
    its result, a ticket) as short notes on the human's side, so that the model does not learn to write such notes itself. Only the end of a long
@@ -28,7 +29,8 @@ discussion passes naturally into the implementation, in the same window.
    `list_dir`, `grep` over the whole project. It writes no file of the project itself. Work stays inside the blocks the human selected.
 5. **An approval needs the human's words.** `kk_approve` takes a quote; the program looks for it in what the human wrote in this conversation and refuses
    without it (not with `[agents] auto_approve`), also when the message it stands in names another change. `kk_command` runs a list of commands and asks
-   for such a quote where one settles something, sends it out of this computer or changes much. Approve and Reject under an answer stay; Approve
+   for such a quote where one settles something, sends it out of this computer, changes much or asks a model about many parts at once (`ticket run-ready`,
+   `spec mark`). Approve and Reject under an answer stay; Approve
    is a message too: the program approves, then the assistant reads that and goes on with what it was for (`karkas talk --approve C-0001 "..."`).
 6. **Which AI**: `[roles] assistant`, else a model pinned for the project (level 0), else the level the orchestrator has. Where that is `strong` (or chosen by the
    difficulty) it is `medium`, when there is one: a talk needs an AI that answers soon. First row of "Who works where".

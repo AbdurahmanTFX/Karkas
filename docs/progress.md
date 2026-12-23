@@ -1514,3 +1514,19 @@
 - Checked, ADR 0095 to 0097 together: 1621 of 1621 tests on Linux (54 of them the nodes of the shop), `karkas check` 128 blocks, 0 errors, 24 warnings (19 steps and panels whose tests are in `tests/integration`,
   5 files without a block). All nodes of the shop in one project: 27 in Python, 27 in JavaScript, 26 in C++, no error, their tests pass. The parts for Windows were compiled, not run.
 - Not planned here: the subscription and the background agent of the plan are decisions about a product, as the plan says itself.
+
+## ADR 0098 — the chat is an assistant that has Karkas (2026-12-23)
+
+- A plain message of the chat goes to the AI of the settings and no longer straight to the agents: it answers, looks something up first, or gives the agents the work and tells what came of it. "привет" costs one request and starts
+  nothing in the project; before, it made a ticket and a build.
+- `karkas talk "<message>"` is the same assistant in a terminal, with the same conversation (`.karkas/chat.jsonl`). New block `agents.engine.talk`, prompt `templates/prompts/assistant.txt`, `[roles] assistant`,
+  `[limits] max_steps_assistant`. API, local server and MCP client (started by itself) serve it through the same loop.
+- It can do what the chat can: tickets, design, expand, implement, approve, the other commands, the views of the MCP server, reading files. An approval needs the human's own words from the conversation, or the button; the
+  program checks the quote. After the button it goes on with what the change was for.
+- The window: no switch between task, bug and idea; answers as Markdown that can be selected and with links into the project; tickets, waiting changes and next steps as cards and buttons under the answer; messages written meanwhile
+  wait their turn. `/task`, `/debug` and the other commands are as before. The notes assistant talks in plain words too.
+- Checked with scripted models, with the program against an HTTP server of the test, by pictures of the window with a stand-in AI, and by hand as the MCP client (a greeting; a task through a worker and the orchestrator
+  back to the answer). Not checked: a real AI, a client Karkas starts by itself, Windows (compiled parts only).
+- 1685 of 1685 tests on Linux, `karkas check` 129 blocks, 0 errors, 24 warnings (the same as before).
+- Open: T-0015 (`karkas change reject` also rejects a change that is written already). Not there: answers word by word, talking while a ticket started from the chat runs.
+- Approved changes C-0047 to C-0052.
