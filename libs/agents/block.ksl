@@ -13,6 +13,7 @@ fn      fix_simple(Schema, TestRun) -> string[]
 fn      no_whole_test(Schema) -> string
 fn      failed_tests_by_block(output, CodeFile[]) -> BlockTests[]
 fn      take_screenshot(ShotTarget, ShotSize, out) -> Result<path>
+fn      preview_edit_script(root, script) -> EditScriptResult
 call    libs.llm:send
 call    libs.runner:test
 call    libs.index:view
@@ -28,3 +29,4 @@ inv     the orchestrator receives source code only as the answer to its ask abou
 inv     a worker writes only impl/ and tests/unit/ of its own leaf, outside C/C++ its folder without the card and tests/contract/, or the listed files of its imported block; only the repair agent and the builder of a small project work on all blocks at once, within the scope of its ticket
 inv     the designer writes no file of the project: it takes screenshots, reads the code and reports what the picture lacks
 inv     a tester switched off in karkas.toml writes no new test; the project's existing tests still decide whether a ticket closes
+inv     an approved change stays approved: its cards are written

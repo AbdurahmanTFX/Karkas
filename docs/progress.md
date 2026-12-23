@@ -1442,3 +1442,21 @@
   The chat: menu → Agents with both switches, a chip by the input names what is off.
 - Cards: C-0008 (`take_screenshot`, the designer's and the tester switch's invariants, pictures only from .karkas/design/).
 - Checked: an MCP run on a page with an unreadable title: the designer found it, the builder corrected the stylesheet, the second look was in order.
+
+## Repairs (2026-12-24)
+
+- Errors found while the blocks were divided further in the branch `architecture`, and present here too. Each has a commit that says what was wrong; the measurements are
+  from there.
+- Readers of code: macros in the declarations of C and C++ (`LIB_API int f(void)`, `class LIB_API Ring`) become blanks before the parser looks; 6000 headers of a Linux
+  system had 86,928 places it could not read, 16,869 now. A function may be named `operator_count`. `done()`, `include()`, `end()` are calls in JavaScript and Python. A
+  Python string over several lines ends no function.
+- Checks: D09 sees a call that names the namespace or the class of a shared block without a `use` line, and `::kill()` is no `kill()` of a class; an include is looked up once
+  and not tried against the folder of every block.
+- Programs: one starts in 5 ms where it took 352 (limit of 500,000 open files); one out of time leaves nothing running; a session Karkas started stops when the program it
+  serves was killed.
+- Imported C and C++ code without CMake gets no CMakeLists.txt of Karkas any more: `[project] build_command` builds it, and where there is none the answer says so.
+- `karkas edit --dry-run batch` writes nothing and shows every edit. An approved change cannot be rejected: its cards are written.
+- A folder that may not be read hides nothing behind it. What other programs write in hidden folders (`.venv`, `.obsidian`, a log in `.tool`) no longer makes the window
+  read the whole project again. Two texts that were read after they were gone; the warnings of the compiler.
+- Cards: C-0009 (`preview_edit_script`, `generates_cmake`, three invariants).
+- Checked: 946 of 946 tests on Linux, `karkas check` 0 errors. No Windows build was made.

@@ -1,0 +1,14 @@
+@change C-0009
+from    mcp
+reason  Repairs: a dry run of a script writes nothing, imported code without CMake gets no build of Karkas, a program out of time leaves nothing running
+status  approved
+--- diff
+~ @block libs.agents
++ fn preview_edit_script(root, script) -> EditScriptResult
++ inv an approved change stays approved: its cards are written
+~ @block libs.code
++ fn generates_cmake(Schema) -> bool
++ inv imported code is never given a build of Karkas
+~ @block libs.runner
+- inv a process past its timeout is killed
++ inv a process past its timeout is killed with all it started
