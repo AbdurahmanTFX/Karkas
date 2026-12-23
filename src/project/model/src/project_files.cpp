@@ -87,7 +87,7 @@ fs::path karkas_cli(const fs::path& self) {
 bool has_files(const fs::path& dir, std::string_view ext_set) {
   std::error_code ec;
   if (!fs::is_directory(dir, ec)) return false;
-  for (auto it = fs::recursive_directory_iterator(dir, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+  for (auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
     if (ec) break;
     // An exact extension of the set: a file without one (".gitkeep") is no source (".;" never matches).
     auto ext = it->path().extension().string();

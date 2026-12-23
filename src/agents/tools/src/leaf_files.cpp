@@ -257,7 +257,7 @@ ToolOutcome LeafToolHost::grep(const nlohmann::json& in) {
     // An imported block from the project root: its files and the headers it may read.
     for (const auto& f : listed) scan(f);
   } else {
-    for (auto it = fs::recursive_directory_iterator(*p, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+    for (auto it = fs::recursive_directory_iterator(*p, fs::directory_options::skip_permission_denied, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
       if (ec) break;
       if (it->is_directory(ec)) {
         // Folders the agent may not read are not walked (an imported project's build tree).

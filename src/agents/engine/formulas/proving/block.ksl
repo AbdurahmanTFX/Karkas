@@ -40,7 +40,7 @@ inv     who writes the test of a guarantee does not see the code
 inv     a test that fails on the code as it is changes neither the code nor the guarantee
 part    checks code=0f3c9ee1bee90e8f checks.cpp checks.hpp
 part    linking code=71fef4febd43f861 linking.cpp
-part    proving code=2e242da10f88e0ab proving.cpp proving.hpp
+part    proving code=4555e150264ea318 proving.cpp proving.hpp
 give    checks.G1 parses(test_link, model_answer) ev=links_of at=ddf504575bacb192
 give    linking.G1 computes(test_link) ev=link_tests at=f62d57cbdcbe089a
 give    linking.G2 computes(price_estimate) ev=link_estimate at=c7e7220082bf9f29

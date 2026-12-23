@@ -47,7 +47,8 @@ std::vector<Interface> interfaces_of(const project::Schema& s, const project::Bl
   std::error_code ec;
   if (!fs::is_directory(api, ec)) return out;
   std::vector<fs::path> headers;
-  for (const auto& e : fs::recursive_directory_iterator(api, ec)) {
+  for (fs::recursive_directory_iterator it(api, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+    const auto& e = *it;
     if (e.is_regular_file(ec) && project::is_code_file(e.path())) headers.push_back(e.path());
   }
   std::sort(headers.begin(), headers.end());

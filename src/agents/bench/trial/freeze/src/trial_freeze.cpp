@@ -50,10 +50,12 @@ Result<Sums> sums_now(const fs::path& dir, const std::string& stage) {
     if (fs::is_regular_file(at, ec)) {
       if (auto r = add(at); !r) return std::unexpected(r.error());
     } else if (fs::is_directory(at, ec)) {
-      for (const auto& e : fs::recursive_directory_iterator(at, ec)) {
-        if (!e.is_regular_file()) continue;
-        if (auto r = add(e.path()); !r) return std::unexpected(r.error());
+      for (fs::recursive_directory_iterator it(at, ec), end; it != end; it.increment(ec)) {
+        std::error_code kind;
+        if (!it->is_regular_file(kind)) continue;
+        if (auto r = add(it->path()); !r) return std::unexpected(r.error());
       }
+      if (ec) return fail("trial", fmt::format("cannot read {}: {}", at.string(), ec.message()));  // a sum over a part of it says nothing
     }
   }
   return out;

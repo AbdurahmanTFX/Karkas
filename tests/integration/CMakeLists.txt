@@ -15,6 +15,7 @@ foreach(group analysis guarantees edit build models agents apps)
 endforeach()
 # A command as a person gives it: the program itself runs.
 target_compile_definitions(kk_integration_apps_tests PRIVATE KK_KARKAS="$<TARGET_FILE:karkas>")
+target_compile_definitions(kk_integration_apps_tests PRIVATE KK_SOURCES="${PROJECT_SOURCE_DIR}/src")
 add_dependencies(kk_integration_apps_tests karkas)
 
 # The window: its blocks need a display, what is tested here does not.

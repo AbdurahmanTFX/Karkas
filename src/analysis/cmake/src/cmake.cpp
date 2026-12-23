@@ -52,7 +52,7 @@ TestSources scan_tests(const fs::path& tests_dir) {
   static const std::regex own_main(R"((\bint\s+main\s*\()|DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)");
   std::error_code ec;
   if (!fs::is_directory(tests_dir, ec)) return out;
-  for (auto it = fs::recursive_directory_iterator(tests_dir, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+  for (auto it = fs::recursive_directory_iterator(tests_dir, fs::directory_options::skip_permission_denied, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
     if (ec) break;
     if (!it->is_regular_file(ec)) continue;
     auto ext = it->path().extension().string();

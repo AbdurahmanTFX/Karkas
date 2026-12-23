@@ -12,7 +12,7 @@ fn      deviations(dir) -> vector<string>
 use     base.os
 use     base.text
 inv     a closed stage is never opened again
-part    freeze code=b220b5972801c33e
+part    freeze code=e396de7ef18e7f3f
 give    freeze.G1 verifies(trial_stage) ev=changed_since,expect_frozen at=b07d8f81f526964a
 give    freeze.G2 writes(trial_sums) ev=freeze at=dfd8a676fa4d792a
 give    freeze.G3 writes(deviation) ev=deviate at=f5da6a117887954e

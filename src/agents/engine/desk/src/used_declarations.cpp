@@ -209,7 +209,8 @@ std::set<std::string> used_identifiers(const project::Schema& s, const std::stri
   std::error_code ec;
   for (const auto& d : dirs_to_read) {
     if (!fs::is_directory(d, ec)) continue;
-    for (const auto& e : fs::recursive_directory_iterator(d, ec)) {
+    for (fs::recursive_directory_iterator it(d, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+      const auto& e = *it;
       if (e.is_regular_file(ec) && project::is_code_file(e.path())) take(base::read_file(e.path()).value_or(""));
     }
   }
@@ -286,7 +287,8 @@ void add_neighbor_api(std::string& out, const fs::path& dir, const std::string& 
   std::error_code ec;
   if (!fs::is_directory(dir, ec)) return;
   std::vector<fs::path> files;
-  for (const auto& e : fs::recursive_directory_iterator(dir, ec)) {
+  for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+    const auto& e = *it;
     if (e.is_regular_file(ec) && project::is_code_file(e.path())) files.push_back(e.path());
   }
   std::sort(files.begin(), files.end());

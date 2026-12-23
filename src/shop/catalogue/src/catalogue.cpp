@@ -218,7 +218,7 @@ void add_folder(Catalogue& c, const fs::path& folder) {
   for (const auto& dir : found) {
     Files files;
     std::error_code walk;
-    for (fs::recursive_directory_iterator it(dir, walk), end; !walk && it != end; it.increment(walk)) {
+    for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, walk), end; !walk && it != end; it.increment(walk)) {
       const auto file = it->path().filename().generic_string();
       if (it->is_directory(walk)) {
         if (file.starts_with(".") || file == "__pycache__" || file == "node_modules") it.disable_recursion_pending();

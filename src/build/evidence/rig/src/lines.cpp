@@ -194,7 +194,8 @@ RanLines read_lcov(std::string_view report, const fs::path& tree) {
 Result<RanLines> lines_of_run(const fs::path& counts, const fs::path& tree, const fs::path& build) {
   std::error_code ec;
   std::vector<std::string> files;
-  for (const auto& e : fs::recursive_directory_iterator(counts, ec)) {
+  for (fs::recursive_directory_iterator it(counts, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+    const auto& e = *it;
     if (e.path().extension() != ".gcda") continue;
     const auto text = base::read_file(e.path());
     if (!text || nothing_ran(*text)) continue;

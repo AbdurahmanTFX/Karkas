@@ -260,7 +260,8 @@ Result<GenResult> write_skel(const project::Schema& s, std::string_view block) {
     std::string includes;
     std::error_code ec;
     std::vector<std::string> hs;
-    for (const auto& e : fs::recursive_directory_iterator(root / dirs.api, ec)) {
+    for (fs::recursive_directory_iterator it(root / dirs.api, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+      const auto& e = *it;
       if (e.is_regular_file(ec) && project::is_code_file(e.path())) hs.push_back(base::rel_str(root / dirs.api, e.path()));
     }
     std::sort(hs.begin(), hs.end());
@@ -268,7 +269,8 @@ Result<GenResult> write_skel(const project::Schema& s, std::string_view block) {
       std::vector<std::string> all;
       for (const auto& x : s.blocks) {
         if (!x.has_code() || x.id == b.id) continue;
-        for (const auto& e : fs::recursive_directory_iterator(s.root / x.dir / dirs.api, ec)) {
+        for (fs::recursive_directory_iterator it(s.root / x.dir / dirs.api, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+          const auto& e = *it;
           if (e.is_regular_file(ec) && project::is_code_file(e.path())) all.push_back(base::rel_str(s.root / x.dir / dirs.api, e.path()));
         }
       }

@@ -58,7 +58,7 @@ std::string seen_from_outside(Desk& desk, const project::Schema& s, const std::s
   }
   std::error_code ec;
   const auto tests = s.block_dir(block) / s.project.dirs.tests;
-  for (auto it = fs::recursive_directory_iterator(tests, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+  for (auto it = fs::recursive_directory_iterator(tests, fs::directory_options::skip_permission_denied, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
     if (ec) break;
     if (it->is_regular_file(ec)) out += "--- a test there is: " + base::rel_str(s.block_dir(block), it->path()) + "\n";
   }
@@ -194,7 +194,7 @@ std::vector<std::string> tests_of_no_block(const project::Schema& s, const std::
   const fs::path abs_dir = s.root / clean_dir;
   if (fs::is_directory(abs_dir, ec)) {
     std::vector<fs::path> candidates;
-    for (auto it = fs::recursive_directory_iterator(abs_dir, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+    for (auto it = fs::recursive_directory_iterator(abs_dir, fs::directory_options::skip_permission_denied, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
       if (ec) break;
       if (it->is_regular_file(ec)) candidates.push_back(it->path());
     }

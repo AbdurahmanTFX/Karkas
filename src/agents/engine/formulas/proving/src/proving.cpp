@@ -69,7 +69,7 @@ std::string task_text(const guarantees::Assembly& a, const std::string& block, c
 // Is there a test for it in the files under `dir`?
 bool has_test(const fs::path& dir, const std::string& name) {
   std::error_code ec;
-  for (auto it = fs::recursive_directory_iterator(dir, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+  for (auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
     if (ec) break;
     if (it->is_regular_file(ec) && named_in(base::read_file(it->path()).value_or(""), name)) return true;
   }

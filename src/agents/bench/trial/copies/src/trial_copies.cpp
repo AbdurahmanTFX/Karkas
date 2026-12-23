@@ -195,13 +195,13 @@ VoidResult copy_at(const fs::path& repository, const std::string& at, const fs::
 }
 
 VoidResult lay_over(const fs::path& copy, const fs::path& cards) {
-  std::error_code ec;
-  for (const auto& e : fs::recursive_directory_iterator(cards, ec)) {
-    if (!e.is_regular_file() || e.path() == cards / "cost.json") continue;
-    const auto to = copy / fs::relative(e.path(), cards);
-    fs::create_directories(to.parent_path(), ec);
-    fs::copy_file(e.path(), to, fs::copy_options::overwrite_existing, ec);
-    if (ec) return fail("trial", fmt::format("cannot write {}: {}", to.string(), ec.message()));
+  std::error_code ec, failed;
+  for (fs::recursive_directory_iterator it(cards, ec), end; it != end; it.increment(ec)) {
+    if (!it->is_regular_file(failed) || it->path() == cards / "cost.json") continue;
+    const auto to = copy / it->path().lexically_relative(cards);
+    fs::create_directories(to.parent_path(), failed);
+    fs::copy_file(it->path(), to, fs::copy_options::overwrite_existing, failed);
+    if (failed) return fail("trial", fmt::format("cannot write {}: {}", to.string(), failed.message()));
   }
   if (ec) return fail("trial", fmt::format("cannot read {}: {}", cards.string(), ec.message()));
   return {};
@@ -287,18 +287,19 @@ VoidResult take_cards(const fs::path& dir) {
     add("runs", 1);
     cost["of_role"][r.role] = cost["of_role"].value(r.role, 0.0) + r.cost_usd;
   }
-  for (auto it = fs::recursive_directory_iterator(from, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
-    if (ec) return fail("trial", fmt::format("cannot read {}: {}", from.string(), ec.message()));
+  std::error_code walk;
+  for (fs::recursive_directory_iterator it(from, walk), end; it != end; it.increment(walk)) {
     const auto& p = it->path();
-    if (it->is_directory() && (p.filename() == ".karkas" || p.filename() == ".git")) {
+    if (it->is_directory(ec) && (p.filename() == ".karkas" || p.filename() == ".git")) {
       it.disable_recursion_pending();
       continue;
     }
-    if (!it->is_regular_file() || (p.extension() != ".ksl" && p != from / "karkas.toml")) continue;
+    if (!it->is_regular_file(ec) || (p.extension() != ".ksl" && p != from / "karkas.toml")) continue;
     auto text = base::read_file(p);
     if (!text) return std::unexpected(text.error());
-    if (auto r = base::write_file(to / fs::relative(p, from), *text); !r) return r;
+    if (auto r = base::write_file(to / p.lexically_relative(from), *text); !r) return r;
   }
+  if (walk) return fail("trial", fmt::format("cannot read {}: {}", from.string(), walk.message()));
   return base::write_file(to / "cost.json", base::dump_json(cost, 2) + "\n");
 }
 

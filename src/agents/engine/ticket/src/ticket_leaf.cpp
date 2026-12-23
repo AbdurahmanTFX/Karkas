@@ -68,7 +68,7 @@ std::map<std::string, std::string> block_files_state(const fs::path& root, const
   }
   std::error_code ec;
   const auto dir = s.block_dir(b.id);
-  for (fs::recursive_directory_iterator it(dir, ec), end; it != end; it.increment(ec)) {
+  for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
     if (ec) break;
     if (!it->is_regular_file(ec) || it->path().filename() == "block.ksl") continue;
     put(fs::relative(it->path(), root, ec));

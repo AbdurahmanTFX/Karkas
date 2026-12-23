@@ -242,7 +242,7 @@ void Sandbox::hide_code() {
   std::erase_if(own_listed_, [](const fs::path& f) { return !declares_only(f); });
   if (imported_ || !flat_) return;
   std::error_code ec;
-  for (auto it = fs::recursive_directory_iterator(own_, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+  for (auto it = fs::recursive_directory_iterator(own_, fs::directory_options::skip_permission_denied, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
     if (ec) break;
     const auto rel = it->path().lexically_relative(own_);
     if (it->is_directory(ec) && it.depth() == 0 && (rel == tests_dir_ || rel == mocks_dir_)) it.disable_recursion_pending();

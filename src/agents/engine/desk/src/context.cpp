@@ -41,7 +41,8 @@ void add_files(std::string& out, const fs::path& dir, const std::string& label, 
   std::error_code ec;
   if (!fs::is_directory(dir, ec)) return;
   std::vector<fs::path> files;
-  for (const auto& e : fs::recursive_directory_iterator(dir, ec)) {
+  for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+    const auto& e = *it;
     if (e.is_regular_file(ec) && project::is_code_file(e.path())) files.push_back(e.path());
   }
   std::sort(files.begin(), files.end());
@@ -180,7 +181,8 @@ void list_tests(std::string& out, const fs::path& dir, const std::string& label)
   std::error_code ec;
   if (!fs::is_directory(dir, ec)) return;
   std::vector<fs::path> files;
-  for (const auto& e : fs::recursive_directory_iterator(dir, ec)) {
+  for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+    const auto& e = *it;
     if (e.is_regular_file(ec) && project::is_code_file(e.path())) files.push_back(e.path());
   }
   std::sort(files.begin(), files.end());
