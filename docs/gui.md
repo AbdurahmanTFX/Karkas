@@ -86,7 +86,8 @@ takes it back. The square stops what runs. "Clear the conversation" begins a new
 chat, of a long one its last part.
 
 Every message is one request to the AI, a greeting too. Which model answers: Project → Who works where, the first row of
-"By role" (`[roles] assistant`). By default it is the model chosen for the whole project, otherwise the medium one.
+"By role" (`[roles] assistant`). By default it is the model chosen for the whole project, otherwise the medium one. An MCP
+client is started anew for every message, so it takes longer to answer than a model by key or on your own server.
 
 Under the text stands what the message is about: the whole project, a block, the selected blocks or a ticket. Agents
 may change only that. When something outside has to change, they leave it and say what and where.

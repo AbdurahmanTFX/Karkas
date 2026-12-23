@@ -50,7 +50,9 @@ discussion passes naturally into the implementation, in the same window.
 ## Consequences
 
 - A message costs one request of a few thousand tokens; "привет" starts no ticket, no build, no test.
-- With a headless MCP client an answer takes as long as its start (10 to 20 s); with an API one to a few seconds. It comes as a whole, not word by word.
+- With an MCP client every message starts a session of it, so an answer takes longer than from an API or a local server. It comes as a whole, not word by word.
+- The session of the assistant waits while its agents work. When the program is killed meanwhile (the window closed), the session is told that its run has
+  ended; before, it would have asked for the next turn for ever.
 - While agents work for the chat the assistant waits for them, so what is written then is answered after the work.
 - What the assistant starts is as slow and as paid as before; the prompt lets it start work only for what the human asked.
 - Tests: scripted models; the program itself against an HTTP server of the test.

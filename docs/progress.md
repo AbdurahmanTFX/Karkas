@@ -1525,8 +1525,9 @@
   program checks the quote. After the button it goes on with what the change was for.
 - The window: no switch between task, bug and idea; answers as Markdown that can be selected and with links into the project; tickets, waiting changes and next steps as cards and buttons under the answer; messages written meanwhile
   wait their turn. `/task`, `/debug` and the other commands are as before. The notes assistant talks in plain words too.
-- Checked with scripted models, with the program against an HTTP server of the test, by pictures of the window with a stand-in AI, and by hand as the MCP client (a greeting; a task through a worker and the orchestrator
-  back to the answer). Not checked: a real AI, a client Karkas starts by itself, Windows (compiled parts only).
-- 1685 of 1685 tests on Linux, `karkas check` 129 blocks, 0 errors, 24 warnings (the same as before).
+- Checked with scripted models, with the program against an HTTP server of the test, by pictures of the window with a stand-in AI, by hand as the MCP client, and in the window in mode mcp with a stand-in client that Karkas
+  starts (a greeting; a task through a worker and the orchestrator back to the answer). Not checked: a real AI, a real client, Windows.
+- A message costs the program itself half a second in a project of 129 blocks, the rest is the time of the AI.
+- 1687 of 1687 tests on Linux, `karkas check` 129 blocks, 0 errors, 24 warnings (the same as before).
 - Open: T-0015 (`karkas change reject` also rejects a change that is written already). Not there: answers word by word, talking while a ticket started from the chat runs.
 - Approved changes C-0047 to C-0052.

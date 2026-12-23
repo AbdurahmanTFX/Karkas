@@ -231,7 +231,7 @@ toml++, nlohmann/json, doctest…) come from the system or are fetched at pinned
 
 ```sh
 cmake --preset dev && cmake --build --preset dev     # debug build with tests
-ctest --preset dev                                   # 1685 tests
+ctest --preset dev                                   # 1687 tests
 cmake --workflow --preset package-linux              # packages in build/package-linux/packages
 cmake --workflow --preset package-windows            # Windows packages, cross-compiled with MinGW-w64
 ```
