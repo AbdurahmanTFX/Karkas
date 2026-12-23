@@ -13,6 +13,10 @@ namespace kk::analysis::rules {
 
 void references(CodeMap& m, CheckOutput& out) {
   const auto& common = common_call_names();
+  const auto shared = [&](const std::string& block) {
+    const auto* b = m.schema.find(block);
+    return b != nullptr && b->kind == project::BlockKind::Shared;
+  };
   for (const auto& f : m.facts.files) {
     auto it = m.facts.facts.find(f.path);
     if (it == m.facts.facts.end() || f.block.empty()) continue;
@@ -47,14 +51,14 @@ void references(CodeMap& m, CheckOutput& out) {
         bool allowed_owner = false;
         for (const auto& blk : m.owners_of(r.target)) {
           if (blk == f.block || !m.may_mean(r, blk)) continue;
-          const auto* ob = m.schema.find(blk);
-          if (m.allowed[f.block].contains(blk) || (ob != nullptr && ob->kind == project::BlockKind::Shared)) allowed_owner = true;
+          // A shared block is for everybody: only a call that names its namespace or class is held against the card (T-0013).
+          if (m.allowed[f.block].contains(blk) || (shared(blk) && r.scope.empty())) allowed_owner = true;
           if (m.likely_means(r, f, blk)) owners.push_back(blk);
           else ++others;
         }
         if (!owners.empty()) out.refs.push_back(ResolvedRef{f.block, f.path, r.line, owners.front(), "api", "call"});
         if (!entry && !allowed_owner && owners.size() == 1 && others == 0) {
-          add(out, "D09", 'W', f.block, fmt::format("calls {}() of {} without a call link (heuristic)", r.target, owners[0]),
+          add(out, "D09", 'W', f.block, fmt::format("calls {}() of {} without a {} (heuristic)", r.target, owners[0], shared(owners[0]) ? "use line" : "call link"),
                 f.path, r.line);
         }
       }

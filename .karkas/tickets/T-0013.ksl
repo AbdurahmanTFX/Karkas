@@ -1,8 +1,11 @@
 @ticket T-0013
 kind    bug
 origin  agent
-status  open
+status  closed
 symptom agents.engine.designer calls project::in_scope of project.records, its card has no link to that block and no check says it
 fact    found at src/agents/engine/designer/src/designer.cpp
 fact    evidence designer.cpp includes neither kk/project/tickets.hpp nor does the card say use project.records; the header comes through kk/agents/desk.hpp. The include rule (D02) looks at the includes of the file itself, so a call that a header of a neighbour brings along is not seen
 fact    block agents.engine.designer
+--- result
+status  closed
+note    the card of agents.engine.designer has the link; D09 reports a call that names a class or a namespace of a shared block without a use line

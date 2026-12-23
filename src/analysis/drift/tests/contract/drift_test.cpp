@@ -248,6 +248,33 @@ TEST_CASE("drift D09: in C++ a call through an object is no call of a free funct
   CHECK(p.with("D09").size() == 1);
 }
 
+TEST_CASE("drift D09: a function of a shared block reached through the header of a neighbour needs the use line (T-0013)") {
+  test::TempDir d{"shared_call"};
+  test::write(d / "project.ksl", "@project site\nlang    cpp\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\n");
+  const auto block = [&](const std::string& id, const std::string& lines, const std::string& api, const std::string& impl) {
+    test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose p\nthread main\n" + lines);
+    if (!api.empty()) test::write(d / ("blocks/" + id + "/api/" + id + ".hpp"), "#pragma once\n" + api);
+    if (!impl.empty()) test::write(d / ("blocks/" + id + "/impl/" + id + ".cpp"), impl);
+  };
+  block("records", "kind shared\n", "namespace records { bool in_scope(int block); }\n", "namespace records { bool in_scope(int block) { return block > 0; } }\n");
+  block("desk", "kind leaf\nfn seat() -> int\nuse records\n", "#include \"records.hpp\"\nnamespace desk { int seat(); }\n", "namespace desk { int seat() { return 1; } }\n");
+  const auto says = [&](const std::string& links, const std::string& code) {
+    block("designer", "kind leaf\nfn look() -> bool\ncall desk:seat\n" + links, "namespace designer { bool look(); }\n",
+          "#include \"desk.hpp\"\nnamespace designer { bool look() { return " + code + "; } }\n");
+    const auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    std::string out;
+    for (const auto& i : analysis::check_drift(*s)) {
+      if (i.code == "D09") out += i.block + ": " + i.message + "\n";
+    }
+    return out;
+  };
+  CHECK(says("", "records::in_scope(desk::seat())") == "designer: calls in_scope() of records without a use line (heuristic)\n");
+  CHECK(says("use records\n", "records::in_scope(desk::seat())").empty());
+  // Without its namespace the name alone says too little of a block everybody may use.
+  CHECK(says("", "in_scope(desk::seat())").empty());
+}
+
 TEST_CASE("drift D10: a call link of the card that the code never makes (ADR 0085)") {
   // Test_game: the card of app said call window:launch, its code opened no window and the ticket was closed as done.
   test::TempDir d{"dead_call"};
