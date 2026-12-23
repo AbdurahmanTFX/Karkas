@@ -177,7 +177,7 @@ struct Layer {
     }
     for (const auto& g : card.gives) {
       if (const double kill = f.node->kill(f.language, g.id); kill >= 0) {
-        if (auto w = marks.set_kill(fmt::format("{}.G{}", id, g.id), kill); !w) out.notes.push_back(w.error().message);
+        if (auto w = marks.set_kill(fmt::format("{}.G{}", id, g.id), kill, f.node->noticed(f.language)); !w) out.notes.push_back(w.error().message);
       }
     }
   }

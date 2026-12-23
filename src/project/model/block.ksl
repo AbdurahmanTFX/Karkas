@@ -13,6 +13,7 @@ fn      write_ticket(t) -> string
 fn      karkas_cli(self) -> fs::path
 fn      parse_claim(text) -> Result<Claim>
 fn      without_formula(b) -> Block
+fn      tests_vouch(own, all) -> bool
 use     base.os
 use     base.text
 inv     rewriting an unchanged canonical card gives the same bytes

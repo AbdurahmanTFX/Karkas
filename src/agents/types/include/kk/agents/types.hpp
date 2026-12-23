@@ -24,6 +24,7 @@ struct Tool {
   std::string name;
   std::string description;
   std::string schema_json;  // JSON Schema of the input (Claude API: input_schema)
+  std::string narrow_json = {};  // the same, with what this one question allows: for a server that holds the answer to it (ADR 0097)
 };
 
 struct ToolCall {

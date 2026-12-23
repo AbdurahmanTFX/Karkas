@@ -31,8 +31,8 @@ its formula together from theirs, without a model.
 5. **Search compares formulas, without a model.** A task is a formula too (`need`, `given`, `context`, `preserve`). The answer names parts, not blocks, with the level of each match.
 6. **Models are asked in five places only**: to write the formula of a part (and, when switched on, to criticise it), to turn the text of a task into a formula, to read the code of the
    suspects of a bug, and to say which test checks which guarantee. Each run goes through the same loop, journal and cost table as the other agents.
-7. **A guarantee is trusted by its evidence**: `code` (a model read the code), `requirement` (it comes from a document or an `inv` line), `test` (a test that kills mutants of that code),
-   `human` (somebody confirmed it).
+7. **A guarantee is trusted by its evidence**: `code` (a model read the code), `requirement` (it comes from a document or an `inv` line), `test` (its tests kill half of the mutants of
+   that code, or some of them while all tests of the block kill four of five), `human` (somebody confirmed it).
 8. **All of it is optional.** A project without `words.ksl` and without parts works as before, and its agents get the same context, byte for byte.
 
 ## The language

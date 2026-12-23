@@ -14,6 +14,7 @@
 #include "kk/edit/changes.hpp"
 #include "kk/edit/init.hpp"
 #include "kk/guarantees/book.hpp"
+#include "kk/project/claim.hpp"
 #include "kk/project/config.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/shop/taking.hpp"
@@ -101,11 +102,14 @@ Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view lang
       continue;
     }
     if (check->killed + check->alive == 0) out.problems.push_back(id + ": its functions offer nothing to change, so nothing is known of its tests");
-    else if (check->kill_rate() < kEnoughAlone) out.problems.push_back(fmt::format("{}: its tests notice {} of {} small wrong changes, half of them are asked", id, check->killed, check->killed + check->alive));
+    else if (!project::tests_vouch(check->kill_rate(), check->noticed())) {
+      out.problems.push_back(fmt::format("{}: its tests notice {} of {} small wrong changes, with the others {}: asked is half of them, or some and together four of five", id, check->killed,
+                                         check->killed + check->alive, check->killed + check->elsewhere.size()));
+    }
     out.gives.push_back(std::move(*check));
   }
-  if (const double all = out.noticed(); all >= 0 && all < kEnough) {
-    out.problems.push_back(fmt::format("its tests notice {:.0f}% of the small wrong changes in its code, {:.0f}% are asked", 100 * all, 100 * kEnough));
+  if (const double all = out.noticed(); all >= 0 && all < project::kAllEnough) {
+    out.problems.push_back(fmt::format("its tests notice {:.0f}% of the small wrong changes in its code, {:.0f}% are asked", 100 * all, 100 * project::kAllEnough));
   }
   return out;
 }
@@ -113,7 +117,7 @@ Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view lang
 double Verified::noticed() const {
   int seen = 0, all = 0;
   for (const auto& g : gives) {
-    seen += g.killed + g.elsewhere;
+    seen += g.killed + static_cast<int>(g.elsewhere.size());
     all += g.killed + g.alive;
   }
   return all == 0 ? -1 : static_cast<double>(seen) / all;
@@ -126,8 +130,10 @@ std::string to_text(const Verified& v) {
   for (const auto& g : v.gives) {
     const auto id = g.ref.substr(g.ref.rfind('.') + 1);
     if (g.killed + g.alive == 0) continue;
-    out += fmt::format("  {}  {} of {} by its own tests ({:.0f}%){}\n", id, g.killed, g.killed + g.alive, 100 * g.kill_rate(), g.elsewhere > 0 ? fmt::format(", {} more by others", g.elsewhere) : "");
+    out += fmt::format("  {}  {} of {} by its own tests ({:.0f}%){}\n", id, g.killed, g.killed + g.alive, 100 * g.kill_rate(), g.elsewhere.empty() ? "" : fmt::format(", {} more by others", g.elsewhere.size()));
     for (const auto& m : g.survivors) out += fmt::format("      noticed by none: {}:{}  {}\n", m.file, m.change.line, m.change.shown);
+    if (g.kill_rate() >= project::kOwnEnough) continue;
+    for (const auto& m : g.elsewhere) out += fmt::format("      noticed only by others: {}:{}  {}\n", m.file, m.change.line, m.change.shown);
   }
   for (const auto& p : v.problems) out += "  not to be believed yet: " + p + "\n";
   return out;

@@ -46,6 +46,8 @@ struct ToolDef {
   std::string input_schema_json;  // JSON Schema (Claude API: input_schema)
   bool cache = false;             // cache_control on this tool definition
 };
+// What a model reads that gives the input of its one tool as the text of its answer (Request::answer_schema_json).
+std::string answer_rule(const ToolDef& t);
 
 struct Request {
   std::string model;
@@ -56,6 +58,9 @@ struct Request {
   std::string cache_ttl = "5m";  // "5m" | "1h"
   std::string effort;            // output_config.effort; "" = model default
   std::string fallbacks;         // "default" = server-side refusal fallback; "" = off
+  // Not "": the text of the answer is the input of the one tool, and the server is asked to hold it to this JSON schema instead of
+  // being told of tools (openai_compat only, docs/adr/0097). The answer comes back as a call of that tool.
+  std::string answer_schema_json;
   // The agent run this request belongs to, as JSON text ({"journal", "ticket", "role", "block",
   // "tier", "subagent"}): providers ignore it; the MCP bridge shows it to the client (ADR 0024).
   std::string meta_json;

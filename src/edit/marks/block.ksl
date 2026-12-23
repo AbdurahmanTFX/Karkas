@@ -8,10 +8,10 @@ fn      write_formula(part, draft) -> Result<MarkResult>
 fn      still_holds(part, ids, says) -> Result<MarkResult>
 fn      carry_renames() -> Result<vector<guarantees::Rename>>
 fn      add_proof(ref, test) -> VoidResult
-fn      set_kill(ref, kill) -> VoidResult
 fn      cards_to_json(assembly) -> nlohmann::json
 fn      import_cards(marks, j) -> ImportResult
 fn      to_text(result) -> string
+fn      set_kill(ref, kill, all) -> VoidResult
 call    guarantees.change:behind
 call    guarantees.change:delta_of
 call    guarantees.change:evidence_hash
@@ -32,7 +32,7 @@ inv     an identifier stays with its claim
 inv     what nobody touched keeps its trust
 area    defines=card_exchange
 part    draft code=9e0d526e4f0e41d8 draft.cpp
-part    writer code=d9ec10b83a9fd6d3 Writer has hold in_order kTrusted keep_place line_of same_part
+part    writer code=d9ec10b83a9fd6d3 Writer has hold in_order keep_place line_of same_part
 part    marks code=a6ca2e5517085768 FormulaDraft GiveDraft MarkResult Marks NeedDraft Says to_text
 part    exchange code=b6578c59fb54df79 exchange.cpp ImportResult
 give    draft.G1 parses(formula_draft, json_text) ev=draft_from_json at=8e329ade115a4411

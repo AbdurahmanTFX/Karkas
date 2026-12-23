@@ -368,4 +368,6 @@ void emit_need(std::string& out, const Need& n) {
 
 void emit_proof(std::string& out, const Proof& p) { emit(out, p.trivia, format_line("proof", p.ref() + " " + base::quote(p.test))); }
 
+bool tests_vouch(double own, double all) { return own >= kOwnEnough || (own > 0 && all >= kAllEnough); }
+
 }  // namespace kk::project

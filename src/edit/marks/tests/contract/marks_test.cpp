@@ -210,7 +210,7 @@ TEST_CASE("marks: whoever says that it still holds") {
     ok(m.write_formula("fse:table", draft(kFirst)));
     REQUIRE(m.add_proof("fse:table.G1", "fse: the table is built"));
     REQUIRE(m.add_proof("fse:table.G1", "fse: the table is built"));  // once is enough
-    REQUIRE(m.set_kill("fse:table.G1", 0.75));
+    REQUIRE(m.set_kill("fse:table.G1", 0.75, 0.75));
   }
   CHECK(l.line("fse", "give table.G1") == "give table.G1 builds(table) src=test ev=build_table kill=0.75");
   CHECK(l.line("fse", "proof") == "proof table.G1 \"fse: the table is built\"");
@@ -227,9 +227,11 @@ TEST_CASE("marks: whoever says that it still holds") {
     auto m = l.marks();
     ok(m.still_holds("fse:table", {}, Says::Code));
     CHECK(l.line("fse", "give table.G1") == "give table.G1 builds(table) ev=build_table");
-    REQUIRE(m.set_kill("fse:table.G1", 0.3));
+    REQUIRE(m.set_kill("fse:table.G1", 0.3, 0.9));  // the other tests notice the rest
+    CHECK(l.line("fse", "give table.G1") == "give table.G1 builds(table) src=test ev=build_table kill=0.30");
+    REQUIRE(m.set_kill("fse:table.G1", 0.3, 0.6));
     CHECK(l.line("fse", "give table.G1") == "give table.G1 builds(table) ev=build_table kill=0.30");
-    CHECK_FALSE(m.set_kill("fse:table.G7", 0.3).has_value());
+    CHECK_FALSE(m.set_kill("fse:table.G7", 0.3, 0.3).has_value());
     CHECK(base::contains(problems(m.still_holds("fse:table", {"G7"}, Says::Code)), "G7"));
   }
 }

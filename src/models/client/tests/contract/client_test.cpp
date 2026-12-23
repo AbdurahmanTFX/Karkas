@@ -423,3 +423,56 @@ TEST_CASE("mcp bridge: a picture of a tool result is named by its file, not carr
   CHECK(c["images"][0]["media_type"] == "image/png");
   CHECK_FALSE(c["images"][0].contains("data"));
 }
+
+TEST_CASE("llm: an answer by a schema goes out as the format of the text and comes back as a call of the tool (ADR 0097)") {
+  models::Request r;
+  r.model = "cards";
+  r.system = {models::ContentBlock::make_text("You write the FORMULA.")};
+  r.tools = {{"formula", "Finish: the formula of the part.", R"({"type":"object","properties":{"gives":{"type":"array"}}})", false}};
+  r.answer_schema_json = R"({"type":"object","properties":{"gives":{"type":"array","maxItems":9}}})";
+  r.messages = {{"user", {models::ContentBlock::make_text("the part")}}};
+  auto body = json::parse(models::OpenAICompatProvider::request_json(r));
+  CHECK_FALSE(body.contains("tools"));
+  CHECK(body["response_format"]["type"] == "json_schema");
+  CHECK(body["response_format"]["json_schema"]["name"] == "formula");
+  CHECK(body["response_format"]["json_schema"]["schema"]["properties"]["gives"]["maxItems"] == 9);
+  // What holds the answer to the schema does not show it to the model: it reads what the fields mean.
+  const auto system = body["messages"][0]["content"].get<std::string>();
+  CHECK(system.starts_with("You write the FORMULA.\n\n"));
+  CHECK(system == "You write the FORMULA.\n\n" + models::answer_rule(r.tools[0]));
+  CHECK(base::contains(system, "Finish: the formula of the part."));
+  CHECK(base::contains(system, R"("gives":{"type":"array"})"));
+
+  Capture t;
+  Sleeps s;
+  models::OpenAIOptions o;
+  o.retry = s.policy();
+  models::OpenAICompatProvider p(t, o);
+  auto answer = [&](const std::string& text, const char* finish = "stop") {
+    t.answers.push_back({200, {}, json{{"choices", {{{"finish_reason", finish}, {"message", {{"role", "assistant"}, {"content", text}}}}}}}.dump()});
+    auto got = p.send(r);
+    REQUIRE_MESSAGE(got, (got ? "" : got.error().str()));
+    return *got;
+  };
+  auto got = answer(R"({"gives": []})");
+  REQUIRE(got.tool_uses().size() == 1);
+  CHECK(got.tool_uses()[0]->name == "formula");
+  CHECK(got.tool_uses()[0]->input_json == R"({"gives":[]})");
+  CHECK(got.stop_reason == "tool_use");
+  CHECK(got.text().empty());
+  // A server that passes the format over in silence: the object in the words around it is taken, no object is told to the model.
+  CHECK(answer("Here it is:\n```json\n{\"gives\": [1]}\n```\n").tool_uses()[0]->input_json == R"({"gives":[1]})");
+  CHECK(json::parse(answer("I cannot say").tool_uses()[0]->input_json)["_unparsed"] == "I cannot say");
+  // Cut at the limit: no answer, the run hears why.
+  const auto cut = answer(R"({"gives": [{"claim")", "length");
+  CHECK(cut.stop_reason == "max_tokens");
+  CHECK(cut.tool_uses().empty());
+
+  // An answer that was refused goes back as text, for no tool was called.
+  r.messages.push_back({"assistant", got.content});
+  r.messages.push_back({"user", {models::ContentBlock::make_tool_result(got.tool_uses()[0]->id, "- it says nothing", true)}});
+  body = json::parse(models::OpenAICompatProvider::request_json(r));
+  REQUIRE(body["messages"].size() == 4);
+  CHECK(body["messages"][2] == json{{"role", "assistant"}, {"content", R"({"gives":[]})"}});
+  CHECK(body["messages"][3] == json{{"role", "user"}, {"content", "ERROR: - it says nothing"}});
+}

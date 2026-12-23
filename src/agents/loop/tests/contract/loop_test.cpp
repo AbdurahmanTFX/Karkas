@@ -243,3 +243,28 @@ TEST_CASE("loop: the last step is said, so the agent decides instead of reading 
   CHECK(said(m.calls[2].req));
   CHECK(m.calls[2].req.messages.back().content.front().type == models::ContentBlock::Type::ToolResult);  // results first
 }
+
+TEST_CASE("loop: an agent with one tool answers by its schema when the tier says so, one with more calls them (ADR 0097)") {
+  struct One final : agents::IToolHost {
+    [[nodiscard]] std::vector<agents::Tool> tools() const override { return {{"formula", "ends the run", R"({"type":"object"})", narrow}}; }
+    agents::ToolOutcome call(const agents::ToolCall&) override { return {"taken", false, true}; }
+    std::string narrow;
+  };
+  test::TempDir d{"loop"};
+  auto cfg = test::test_config();
+  test::ScriptedModel m;
+  auto asked = [&](agents::IToolHost& host, const char* last) {
+    m.tool(last, json::object());
+    CHECK(agents::AgentRunner(d.path(), cfg, m.factory(), nullptr).run(spec(), host).outcome == "terminal");
+    return m.calls.back().req.answer_schema_json;
+  };
+  One one;
+  CHECK(asked(one, "formula").empty());
+  cfg.models["cheap"].provider = "openai_compat";
+  cfg.models["cheap"].answers = "schema";
+  CHECK(asked(one, "formula") == R"({"type":"object"})");
+  one.narrow = R"({"type":"object","additionalProperties":false})";
+  CHECK(asked(one, "formula") == one.narrow);
+  Host two;
+  CHECK(asked(two, "report").empty());
+}

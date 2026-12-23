@@ -1,7 +1,7 @@
 #pragma once
 // Does a test check what the code promises (docs/adr/0095)? The code is changed a little, one change at a time, in the copy of
-// the project: a test that still passes would not have noticed. A guarantee whose tests notice half of the changes is
-// trusted by its tests and no longer only by whoever read the code.
+// the project: a test that still passes would not have noticed. A guarantee whose tests notice enough of the changes
+// (project::tests_vouch) is trusted by its tests and no longer only by whoever read the code.
 #include <cstddef>
 #include <functional>
 #include <map>
@@ -41,11 +41,11 @@ struct GuaranteeCheck {
   std::string ref;                  // "lib.fse:table.G1"
   std::vector<std::string> tests;   // that check it, by its card
   int killed = 0, alive = 0;
-  int elsewhere = 0;                // of the alive ones: another test noticed it, the change breaks something else
   int broken = 0;                   // did not build: not counted
-  std::vector<Mutant> survivors;    // changes no test noticed that was asked
+  std::vector<Mutant> elsewhere;    // of the alive ones: another test noticed it, the change breaks something else
+  std::vector<Mutant> survivors;    // of the alive ones: no test noticed it that was asked
   [[nodiscard]] double kill_rate() const { return share(killed); }              // of its own tests
-  [[nodiscard]] double noticed() const { return share(killed + elsewhere); }  // of any of them
+  [[nodiscard]] double noticed() const { return share(killed + static_cast<int>(elsewhere.size())); }  // of any of them
 
  private:
   [[nodiscard]] double share(int of) const { return killed + alive == 0 ? 0 : static_cast<double>(of) / (killed + alive); }

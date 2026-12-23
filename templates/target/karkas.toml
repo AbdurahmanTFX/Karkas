@@ -53,6 +53,14 @@ build_dir = "build"
 # model    = "qwen3-coder"
 # base_url = "http://127.0.0.1:11434/v1"
 #
+# Example — a small model of your own that writes the formulas (docs/own-model.md): the server (vLLM, llama.cpp, Ollama, LM Studio)
+# holds its answers to the JSON schema of the question. In [roles]: marker = "own".
+# [models.own]
+# provider = "openai_compat"
+# model    = "cards"
+# base_url = "http://127.0.0.1:8000/v1"
+# answers  = "schema"
+#
 # Example — Anthropic (Claude):
 # [models.strong]
 # provider = "anthropic"
@@ -113,8 +121,8 @@ request_timeout_s   = 300
 # fog           = 3       # ... and has the formulas of so many of them written
 # localize      = false   # for a bug a model reads the parts found first and names the lines
 #
-# How the tests of the project are run one at a time, with the lines they run (karkas spec tests, mutants, shrink). A project
-# built with CMake needs none of the commands.
+# How the tests of the project are run one at a time, with the lines they run (karkas spec tests, mutants, shrink). A project built
+# with CMake needs none of the commands, nor do tests for pytest, unittest or `node --test`.
 # [evidence]
 # build_command    = "make tests-coverage"
 # list_command     = "build/tests --list"               # the names of the tests, one a line

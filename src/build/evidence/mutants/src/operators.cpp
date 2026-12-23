@@ -37,7 +37,7 @@ const std::set<std::string, std::less<>>& keywords() {
 
 // They answer the same whatever comes first.
 bool any_order(std::string_view function) {
-  static const std::set<std::string, std::less<>> k = {"min", "max", "Min", "Max", "fmin", "fmax", "gcd", "lcm", "hypot"};
+  static const std::set<std::string, std::less<>> k = {"min", "max", "Min", "Max", "fmin", "fmax", "gcd", "lcm", "hypot", "suppress"};
   const auto at = function.find_last_of(".:");
   return k.contains(at == kNone ? function : function.substr(at + 1));
 }
@@ -340,7 +340,7 @@ class Scan {
   // "return x;" -> "return {};"
   void answers(std::size_t from, std::size_t to) {
     static const std::map<std::string, std::string, std::less<>> kNothing = {{"cpp", "{}"}, {"python", "None"}, {"javascript", "undefined"}, {"typescript", "undefined as any"}, {"php", "null"}};
-    static const std::set<std::string, std::less<>> kEmpty = {"{}", "[]", "()", "\"\"", "''", "None", "undefined", "null", "nullptr", "NULL", "true", "false", "True", "False"};
+    static const std::set<std::string, std::less<>> kEmpty = {"{}", "[]", "()", "\"\"", "''", "None", "undefined", "null", "nullptr", "nullopt", "std::nullopt", "NULL", "true", "false", "True", "False"};
     const auto nothing = kNothing.find(lang_);
     if (nothing == kNothing.end()) return;
     for (auto i = from; i < to; ++i) {

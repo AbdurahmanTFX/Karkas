@@ -8,4 +8,5 @@ fn      text() -> string
 fn      tool_uses() -> vector<ContentBlock*>
 fn      send(req) -> Result<Response>
 fn      count_tokens(req) -> Result<int64_t>
+fn      answer_rule(tool) -> string
 use     base.text

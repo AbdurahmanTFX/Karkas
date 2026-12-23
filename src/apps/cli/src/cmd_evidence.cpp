@@ -154,7 +154,7 @@ void mutants_of(CLI::App& spec, App& app) {
       if (!r && r.error().code == "cancelled") die(r.error().message, 130);
       std::cout << (r ? build::to_text(*r) : ref + ": " + r.error().message + "\n");
       if (!r || r->killed + r->alive == 0) continue;
-      if (auto w = marks->set_kill(ref, r->kill_rate()); !w) die(w.error().str());
+      if (auto w = marks->set_kill(ref, r->kill_rate(), r->noticed()); !w) die(w.error().str());
     }
   });
 }

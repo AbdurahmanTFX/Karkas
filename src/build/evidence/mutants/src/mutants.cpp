@@ -239,8 +239,7 @@ Result<GuaranteeCheck> check_guarantee(IRig& rig, const guarantees::Assembly& a,
     ++out.alive;
     const auto other = trial.noticed(others);
     if (!other) return std::unexpected(other.error());
-    if (*other) ++out.elsewhere;
-    else out.survivors.push_back(std::move(m));
+    (*other ? out.elsewhere : out.survivors).push_back(std::move(m));
   }
   return out;
 }
@@ -248,7 +247,7 @@ Result<GuaranteeCheck> check_guarantee(IRig& rig, const guarantees::Assembly& a,
 std::string to_text(const GuaranteeCheck& c) {
   if (c.killed + c.alive == 0) return fmt::format("{}  its code offers nothing small to change, so nothing is said of its tests\n", c.ref);
   auto out = fmt::format("{}  its tests notice {} of {} small wrong changes ({:.0f}%)", c.ref, c.killed, c.killed + c.alive, 100 * c.kill_rate());
-  if (c.elsewhere > 0) out += fmt::format(", other tests {} more", c.elsewhere);
+  if (!c.elsewhere.empty()) out += fmt::format(", other tests {} more", c.elsewhere.size());
   if (c.broken > 0) out += fmt::format(", {} did not build", c.broken);
   out += "\n";
   for (const auto& m : c.survivors) out += fmt::format("  not noticed: {}:{}  {}\n", m.file, m.change.line, m.change.shown);

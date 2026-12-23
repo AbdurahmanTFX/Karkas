@@ -188,3 +188,10 @@ TEST_CASE("claim: a card without its formula is the card it was before") {
   CHECK(project::write_block(project::without_formula(*b)) == plain);
   CHECK_FALSE(project::without_formula(*b).has_formula());
 }
+
+TEST_CASE("claim: when the tests are enough to trust a guarantee") {
+  CHECK(project::tests_vouch(0.5, 0.5));
+  CHECK_FALSE(project::tests_vouch(0.49, 0.79));
+  CHECK(project::tests_vouch(0.2, 0.8));    // what the others notice breaks another promise of the same functions
+  CHECK_FALSE(project::tests_vouch(0, 1));  // a test that passes whatever the code does
+}

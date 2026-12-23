@@ -22,10 +22,11 @@ does, every time: that is a decision of a person and never a step of a tool.
    service, a game) has no block and only takes others.
 2. **Verified means measured.** The tests of a node are named after the guarantee they check (`cache.G1 a value that was put comes back`).
    `karkas shop verify` puts a node into an empty project, runs its tests, changes its code in small wrong ways (ADR 0095) and
-   writes for each language what share of the changes was noticed: `checked python code=<hash> all=0.97 G1=0.85`. Any of its tests has to
-   notice 80 %, the tests of one guarantee half of the changes in the code it stands on: some of those break another promise. The hash is of the
-   files that were measured, a node that changed since counts as not measured. A node of the program has every case it names in every language
-   it has code for.
+   writes for each language what share of the changes was noticed: `checked python code=<hash> all=0.97 G1=0.85`. All of its tests together have
+   to notice 80 %. A guarantee is believed when its own tests notice half of the changes in the code it stands on, or some of them when all tests
+   together notice 80 %: one function often keeps several promises, and half was too much to ask of a logger whose one method keeps four. What the
+   tests of a guarantee let pass and only others notice is named with its line. The hash is of the files that were measured, a node that changed
+   since counts as not measured. A node of the program has every case it names in every language it has code for.
 3. **Choosing is a computation, no model is asked.** The nodes and what they guarantee are a formal context, "gives" is the comparison of claims
    the search uses. For a set of needs `karkas shop pick` answers with the smallest sets of nodes that give all of them (minimal hitting sets,
    Berge), what comes with them unasked, and for a need no node gives what comes closest. (Lindig used concept lattices to choose from

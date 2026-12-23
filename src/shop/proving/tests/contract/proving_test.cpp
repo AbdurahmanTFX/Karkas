@@ -115,7 +115,7 @@ TEST_CASE("verify: tests that notice every small wrong change make a node one to
   REQUIRE(v.gives.size() == 2);
   CHECK(v.gives[0].ref == "counter:counter.G1");
   CHECK(v.gives[0].killed > 5);
-  CHECK(v.gives[0].elsewhere == 1);  // that it stops at the limit is the promise of G2
+  CHECK(v.gives[0].elsewhere.size() == 1);  // that it stops at the limit is the promise of G2
   CHECK(v.gives[1].kill_rate() == doctest::Approx(1));
   CHECK(v.noticed() == doctest::Approx(1));
 
@@ -142,8 +142,9 @@ TEST_CASE("verify: a guarantee whose tests miss too much is named with what they
   write(file, base::replace_all(kTests, "        self.assertIs(c.add(), True)\n        self.assertIs(c.add(), True)\n        self.assertIs(c.add(), False)\n        self.assertEqual(c.value(), 2)\n", "        c.add()\n"));
   v = shop.verify();
   REQUIRE(v.gives.size() == 2);
-  CHECK(v.gives[1].kill_rate() < shop::kEnoughAlone);
+  CHECK(v.gives[1].kill_rate() < 0.1);
   CHECK(has(v.problems, "G2: its tests notice 0 of"));
+  CHECK(base::contains(shop::to_text(v), "noticed only by others: blocks/counter/counter.py:7"));
 }
 
 TEST_CASE("verify: a test that fails, a test that is not there, a file no guarantee speaks of") {
@@ -199,9 +200,13 @@ TEST_CASE("verify: the text of what was found") {
         "      noticed by none: blocks/counter/counter.py:7  a >= b -> a > b\n");
   v.gives[0].killed = 5;
   v.gives[0].alive = 5;
-  v.gives[0].elsewhere = 4;
+  v.gives[0].elsewhere.assign(4, {"blocks/counter/counter.py", {"constant", 5, 0, 0, "", "0 -> 1"}});
   CHECK(v.noticed() == doctest::Approx(0.9));
-  CHECK(base::contains(shop::to_text(v), "  G1  5 of 10 by its own tests (50%), 4 more by others\n"));
+  CHECK(base::contains(shop::to_text(v), "  G1  5 of 10 by its own tests (50%), 4 more by others\n      noticed by none:"));
+  // Too few: what its own tests have to notice too.
+  v.gives[0].killed = 4;
+  v.gives[0].alive = 6;
+  CHECK(base::contains(shop::to_text(v), "      noticed by none: blocks/counter/counter.py:7  a >= b -> a > b\n      noticed only by others: blocks/counter/counter.py:5  0 -> 1\n"));
   v.problems.push_back("no");
   CHECK(base::contains(shop::to_text(v), "  not to be believed yet: no\n"));
 }
@@ -213,7 +218,7 @@ TEST_CASE("verify: the line of a measure takes the place of the older one") {
   g.ref = "counter:counter.G2";
   g.killed = 18;
   g.alive = 2;
-  g.elsewhere = 1;
+  g.elsewhere.resize(1);
   v.gives.push_back(g);
   const auto file = shop.dir / "counter/node.ksl";
   REQUIRE(shop::keep(*shop.open().find("counter"), v));
@@ -222,7 +227,8 @@ TEST_CASE("verify: the line of a measure takes the place of the older one") {
   v.language = "javascript";
   REQUIRE(shop::keep(*shop.open().find("counter"), v));
   v.language = "python";
-  v.gives[0].alive = v.gives[0].elsewhere = 0;
+  v.gives[0].alive = 0;
+  v.gives[0].elsewhere.clear();
   REQUIRE(shop::keep(*shop.open().find("counter"), v));
   CHECK(read(file) == base::replace_all(kNode, "предела не считает\n", "предела не считает\nchecked python code=0123456789abcdef all=1.00 G2=1.00\nchecked javascript code=0123456789abcdef all=0.95 G2=0.90\n"));
   // A node that came with the program has no file to write to.

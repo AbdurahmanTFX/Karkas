@@ -17,6 +17,34 @@ namespace kk::models {
 
 using json = nlohmann::json;
 
+namespace {
+
+// The text of the answer stands for the call of the one tool there is (docs/adr/0097).
+bool by_schema(const Request& req) { return !req.answer_schema_json.empty() && req.tools.size() == 1; }
+
+json schema_of(const std::string& text) {
+  auto j = json::parse(text, nullptr, false);
+  return j.is_discarded() ? json::object() : j;
+}
+
+// Such an answer as the call it stands for. A server that knows no such format may have let words stand around the object.
+void as_call(Response& r, const std::string& tool) {
+  const auto text = r.text();
+  if (text.empty() || r.stop_reason == "max_tokens") return;  // half an object says nothing
+  ContentBlock b;
+  b.type = ContentBlock::Type::ToolUse;
+  b.id = "answer";
+  b.name = tool;
+  const auto from = text.find('{'), to = text.rfind('}');
+  const auto j = from == std::string::npos || to == std::string::npos || to < from ? json() : json::parse(text.substr(from, to - from + 1), nullptr, false);
+  b.input_json = base::dump_json(j.is_object() ? j : json{{"_unparsed", text}});  // the agent loop reports it as a tool error
+  std::erase_if(r.content, [](const ContentBlock& c) { return c.type == ContentBlock::Type::Text; });
+  r.content.push_back(std::move(b));
+  r.stop_reason = "tool_use";
+}
+
+}  // namespace
+
 OpenAICompatProvider::OpenAICompatProvider(IHttpTransport& http, OpenAIOptions opts) : http_(http), opts_(std::move(opts)) {}
 
 std::string OpenAICompatProvider::request_json(const Request& req) {
@@ -32,6 +60,7 @@ std::string OpenAICompatProvider::request_json(const Request& req) {
   for (const auto& b : req.system) {
     if (b.type == ContentBlock::Type::Text) sys += (sys.empty() ? "" : "\n\n") + b.text;
   }
+  if (by_schema(req)) sys += (sys.empty() ? "" : "\n\n") + answer_rule(req.tools[0]);
   if (!sys.empty()) msgs.push_back({{"role", "system"}, {"content", sys}});
   for (const auto& m : req.messages) {
     if (m.role == "assistant") {
@@ -40,7 +69,9 @@ std::string OpenAICompatProvider::request_json(const Request& req) {
       json calls = json::array();
       for (const auto& b : m.content) {
         if (b.type == ContentBlock::Type::Text) text += b.text;
-        if (b.type == ContentBlock::Type::ToolUse) {
+        if (b.type == ContentBlock::Type::ToolUse && by_schema(req)) {
+          text += b.input_json;
+        } else if (b.type == ContentBlock::Type::ToolUse) {
           calls.push_back({{"id", b.id}, {"type", "function"}, {"function", {{"name", b.name}, {"arguments", b.input_json}}}});
         }
       }
@@ -56,7 +87,9 @@ std::string OpenAICompatProvider::request_json(const Request& req) {
     std::vector<const Image*> images;
     for (const auto& b : m.content) {
       if (b.type == ContentBlock::Type::ToolResult) {
-        msgs.push_back({{"role", "tool"}, {"tool_call_id", b.tool_use_id}, {"content", (b.is_error ? "ERROR: " : "") + b.text}});
+        const auto said = (b.is_error ? "ERROR: " : "") + b.text;
+        if (by_schema(req)) text += (text.empty() ? "" : "\n\n") + said;
+        else msgs.push_back({{"role", "tool"}, {"tool_call_id", b.tool_use_id}, {"content", said}});
         for (const auto& im : b.images) images.push_back(&im);
       } else if (b.type == ContentBlock::Type::Text) {
         text += (text.empty() ? "" : "\n\n") + b.text;
@@ -74,16 +107,12 @@ std::string OpenAICompatProvider::request_json(const Request& req) {
     }
   }
   j["messages"] = std::move(msgs);
-  if (!req.tools.empty()) {
+  if (by_schema(req)) {
+    j["response_format"] = {{"type", "json_schema"}, {"json_schema", {{"name", req.tools[0].name}, {"schema", schema_of(req.answer_schema_json)}}}};
+  } else if (!req.tools.empty()) {
     json tools = json::array();
     for (const auto& t : req.tools) {
-      json params;
-      try {
-        params = json::parse(t.input_schema_json);
-      } catch (const json::exception&) {
-        params = json::object();
-      }
-      tools.push_back({{"type", "function"}, {"function", {{"name", t.name}, {"description", t.description}, {"parameters", params}}}});
+      tools.push_back({{"type", "function"}, {"function", {{"name", t.name}, {"description", t.description}, {"parameters", schema_of(t.input_schema_json)}}}});
     }
     j["tools"] = std::move(tools);
   }
@@ -166,6 +195,7 @@ Result<Response> OpenAICompatProvider::send(const Request& req) {
   if (r->status != 200) return kk::fail("http", fmt::format("HTTP {}: {}", r->status, r->body.substr(0, 300)));
   auto resp = parse_response(r->body);
   if (resp) resp->http_attempts = attempts;
+  if (resp && by_schema(req)) as_call(*resp, req.tools[0].name);
   return resp;
 }
 

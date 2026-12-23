@@ -1,6 +1,6 @@
 #pragma once
 // Does a node of the shop hold what it says (docs/adr/0096)? It is laid into an empty project, its tests run there and its code is
-// changed in small wrong ways: its tests have to notice four changes of five, those of one guarantee half of the changes in its code.
+// changed in small wrong ways: its tests have to notice four changes of five, and those of each guarantee enough to vouch for it.
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -12,10 +12,6 @@
 #include "kk/shop/catalogue.hpp"
 
 namespace kk::shop {
-
-// The share of the small wrong changes the tests of a node notice before others may believe it, and those of one guarantee: some of the
-// changes in its code break another promise.
-inline constexpr double kEnough = 0.8, kEnoughAlone = 0.5;
 
 struct Verified {
   std::string node, language;

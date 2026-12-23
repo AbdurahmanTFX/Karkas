@@ -27,7 +27,11 @@ struct ModelTier {
   // Why api_key_env of the file was not taken ("" = it was fine): not a variable name, or the API key itself
   // pasted there. The value is dropped on load and never shown; runs of this tier fail with this text (ADR 0057).
   std::string key_env_error;
+  // How an agent that has one tool gives its answer: "tools" calls it; "schema": the text of the answer is the input of the
+  // tool and the server holds it to its schema. For a small model of one's own, openai_compat only (ADR 0097).
+  std::string answers = "tools";
   [[nodiscard]] bool is_mcp() const { return provider == "mcp"; }
+  [[nodiscard]] bool by_schema() const { return answers == "schema" && provider == "openai_compat"; }
   // The MCP client this tier's turns are meant for: client of a provider = "mcp" tier other than
   // "", "any" or "generic". Only that client's `karkas mcp` takes them (ADR 0056); "" = any client.
   [[nodiscard]] std::string bound_client() const;

@@ -426,3 +426,17 @@ TEST_CASE("config: the folders with nodes of our own (ADR 0096)") {
   REQUIRE(project::apply_config_text(cfg, "[shop]\nfolders = \"one\"\n", "k.toml"));
   CHECK(cfg.shop.folders == std::vector<std::string>{"one"});
 }
+
+TEST_CASE("config: a model of one's own answers by the schema of its tool, only a server that can hold it to one (ADR 0097)") {
+  project::Config cfg;
+  REQUIRE(project::apply_config_text(cfg, "[models.own]\nprovider = \"openai_compat\"\nmodel = \"cards\"\nbase_url = \"http://127.0.0.1:8000/v1\"\nanswers = \"schema\"\n[models.cheap]\nmodel = \"m\"\n", "k.toml"));
+  CHECK(cfg.models.at("own").by_schema());
+  CHECK_FALSE(cfg.models.at("cheap").by_schema());
+  const auto odd = project::apply_config_text(cfg, "[models.own]\nanswers = \"grammar\"\n", "k.toml");
+  REQUIRE_FALSE(odd);
+  CHECK(base::contains(odd.error().message, "[models.own] answers must be \"tools\" or \"schema\", got \"grammar\""));
+  // The API of Anthropic takes no such format from Karkas: the setting would be passed over in silence.
+  const auto other = project::apply_config_text(cfg, "[models.cheap]\nprovider = \"anthropic\"\nanswers = \"schema\"\n", "k.toml");
+  REQUIRE_FALSE(other);
+  CHECK(base::contains(other.error().message, "openai_compat"));
+}

@@ -71,6 +71,12 @@ struct Give {
   [[nodiscard]] std::string ref() const;  // "sequences.G2"
 };
 
+// Are the tests enough to trust a guarantee? `own`: the share of the small wrong changes of its evidence its proofs notice, `all`: the share
+// they notice together with the other tests of the block. Half of them by its own; or some of them and four of five together, for the
+// functions that keep one promise often keep another one too.
+inline constexpr double kOwnEnough = 0.5, kAllEnough = 0.8;
+bool tests_vouch(double own, double all);
+
 // "need <part>.A<n> <claim> [by=...]": what the part relies on from others.
 struct Need {
   std::string part;

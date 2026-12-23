@@ -23,6 +23,10 @@ ContentBlock ContentBlock::make_tool_result(std::string id, std::string content,
   return b;
 }
 
+std::string answer_rule(const ToolDef& t) {
+  return "Your answer is one JSON object and nothing else, no word before or after it: the input of `" + t.name + "`. " + t.description + " Its JSON schema:\n" + t.input_schema_json;
+}
+
 Usage& Usage::operator+=(const Usage& o) {
   input_tokens += o.input_tokens;
   output_tokens += o.output_tokens;

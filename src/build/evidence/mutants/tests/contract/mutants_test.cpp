@@ -155,6 +155,7 @@ TEST_CASE("mutants: where the order says nothing nobody can notice another one")
   CHECK(swaps("python", "x = cut(size, limit)") == 1);
   CHECK(swaps("python", "x = min(size, limit)") == 0);
   CHECK(swaps("python", "x = math.gcd(size, limit)") == 0);
+  CHECK(swaps("python", "with contextlib.suppress(OSError, ValueError):") == 0);
   CHECK(swaps("javascript", "const x = Math.max(size, limit);") == 0);
   CHECK(swaps("javascript", "const x = Math.pow(size, limit);") == 1);
   CHECK(swaps("cpp", "const auto x = std::min(size, limit);") == 0);
@@ -182,6 +183,7 @@ TEST_CASE("mutants: a negation left out, the answers of a choice in the place of
                            "  if (bad) return fail(k);\n"
                            "  return {};\n"
                            "  return nullptr;\n"
+                           "  return std::nullopt;\n"
                            "  return;\n");
   CAPTURE(base::join(all, "\n"));
   CHECK(has(all, "logic: keep(seen && ready);"));
@@ -344,7 +346,7 @@ TEST_CASE("mutants: what the tests of a guarantee miss and another test notices 
   CHECK(weak->tests == std::vector<std::string>{"weak"});
   CHECK(weak->killed == 0);
   CHECK(weak->alive == 6);
-  CHECK(weak->elsewhere == 6);
+  CHECK(weak->elsewhere.size() == 6);
   CHECK(weak->kill_rate() == doctest::Approx(0));  // of its own tests, as before
   CHECK(weak->noticed() == doctest::Approx(1));
   CHECK(weak->survivors.empty());
@@ -355,7 +357,7 @@ TEST_CASE("mutants: what the tests of a guarantee miss and another test notices 
   io.rig.fails = "strong";
   const auto alone = check_guarantee(io.rig, io.a, "io:ring.G2", {.most = 20, .others = {"strong"}});
   REQUIRE(alone);
-  CHECK(alone->elsewhere == 0);
+  CHECK(alone->elsewhere.size() == 0);
   CHECK(alone->noticed() == doctest::Approx(0));
   CHECK(alone->survivors.size() == 6);
 }
@@ -374,7 +376,7 @@ TEST_CASE("mutants: what the tests said of a change is kept for the next guarant
   const auto weak = check_guarantee(io.rig, io.a, "io:ring.G2", {.most = 20, .others = others, .seen = &seen});
   REQUIRE(weak);
   CHECK(weak->killed == 0);
-  CHECK(weak->elsewhere == 6);
+  CHECK(weak->elsewhere.size() == 6);
   CHECK(weak->broken == 1);
   CHECK(io.rig.builds == builds + 1);  // the one without a change
   CHECK(io.rig.limits.size() == runs);
@@ -396,7 +398,7 @@ TEST_CASE("mutants: what the tests said of a change is kept for the next guarant
   CHECK(script.rig.limits.size() == 6);
   const auto later = check_guarantee(script.rig, script.a, "io:ring.G2", {.most = 20, .others = others, .seen = &of_script});
   REQUIRE(later);
-  CHECK(later->elsewhere == 6);
+  CHECK(later->elsewhere.size() == 6);
   CHECK(script.rig.limits.size() == 12);
   // After a test that ran without end the others are asked only when somebody needs them.
   Io slow;

@@ -290,6 +290,13 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
       if (auto v = (*m)["base_url"].value<std::string>()) tier.base_url = *v;
       if (auto v = (*m)["effort"].value<std::string>()) tier.effort = *v;
       if (auto v = (*m)["fallbacks"].value<std::string>()) tier.fallbacks = *v;
+      if (auto v = (*m)["answers"].value<std::string>()) tier.answers = *v;
+      if (tier.answers != "tools" && tier.answers != "schema") {
+        return fail("config", fmt::format("[models.{}] answers must be \"tools\" or \"schema\", got \"{}\"", name.str(), tier.answers), SourceLoc{std::string(file), 0, 0});
+      }
+      if (tier.answers == "schema" && !tier.by_schema()) {
+        return fail("config", fmt::format("[models.{}] answers = \"schema\" needs provider = \"openai_compat\", got \"{}\"", name.str(), tier.provider), SourceLoc{std::string(file), 0, 0});
+      }
       if (auto v = (*m)["api_key_env"].value<std::string>()) {
         // A key pasted where its variable's name belongs is not kept, not even in memory (ADR 0057).
         tier.key_env_error = key_env_problem(*v);

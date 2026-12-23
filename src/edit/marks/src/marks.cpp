@@ -38,7 +38,6 @@ using project::Word;
 
 namespace {
 
-constexpr double kTrusted = 0.5;  // tests that kill half of the mutants make a guarantee trusted (docs/adr/0095)
 
 bool has(const std::vector<std::string>& list, std::string_view x) { return std::ranges::find(list, x) != list.end(); }
 
@@ -571,7 +570,7 @@ VoidResult Marks::add_proof(std::string_view ref, const std::string& test) {
   return take(std::move(next), r.block);
 }
 
-VoidResult Marks::set_kill(std::string_view ref, double kill) {
+VoidResult Marks::set_kill(std::string_view ref, double kill, double all) {
   const auto g = give_at(ref);
   if (!g) return std::unexpected(g.error());
   const auto r = *project::parse_claim_ref(ref);
@@ -579,8 +578,8 @@ VoidResult Marks::set_kill(std::string_view ref, double kill) {
   auto* b = next->find_mut(r.block);
   auto& x = b->gives[static_cast<std::size_t>(*g - schema_->find(r.block)->gives.data())];
   x.kill = std::clamp(kill, 0.0, 1.0);
-  if (x.kill >= kTrusted && x.trust != "human") x.trust = "test";
-  if (x.kill < kTrusted && x.trust == "test") x.trust = "code";
+  if (x.trust != "human" && project::tests_vouch(kill, all)) x.trust = "test";
+  else if (x.trust == "test") x.trust = "code";
   return take(std::move(next), r.block);
 }
 

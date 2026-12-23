@@ -67,7 +67,9 @@ models::Request first_request(const project::Config& cfg, const AgentSpec& spec,
       (tier.fallbacks == "default" || (tier.fallbacks == "auto" && models::supports_default_fallback(tier.model)))) {
     req.fallbacks = "default";
   }
-  for (const auto& t : host.tools()) req.tools.push_back({t.name, t.description, t.schema_json, false});
+  const auto tools = host.tools();
+  for (const auto& t : tools) req.tools.push_back({t.name, t.description, t.schema_json, false});
+  if (tier.by_schema() && tools.size() == 1) req.answer_schema_json = tools[0].narrow_json.empty() ? tools[0].schema_json : tools[0].narrow_json;
   req.system = {models::ContentBlock::make_text(spec.system_text, true)};
   models::Message first{"user", {}};
   if (!spec.context_text.empty()) first.content.push_back(models::ContentBlock::make_text(spec.context_text, true));

@@ -80,9 +80,10 @@ class Marks {
   Result<MarkResult> still_holds(std::string_view part, const std::vector<std::string>& ids, Says says);
   // Functions that only got another name get it on the cards too.
   Result<std::vector<guarantees::Rename>> carry_renames();
-  // `ref` "lib.fse:table.G1": a test checks it; how many of the mutants its tests kill (from half on it is trusted by test).
+  // `ref` "lib.fse:table.G1": a test checks it; the share of the small wrong changes its tests notice, and `all` that any test of the block
+  // notices: they decide whether it is trusted by its tests (project::tests_vouch).
   VoidResult add_proof(std::string_view ref, const std::string& test);
-  VoidResult set_kill(std::string_view ref, double kill);
+  VoidResult set_kill(std::string_view ref, double kill, double all);
 
  private:
   // The part with this identifier, after its card and the dictionary were read again if somebody changed them.

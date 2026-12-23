@@ -25,7 +25,7 @@ struct Checked {
 
 struct Node {
   std::string id;
-  std::string folder;                 // "" = it came with Karkas
+  std::string folder;                 // the folder of nodes it lies in; "" = it came with Karkas
   int version = 1;
   std::string group;                  // "web", "data", "kit"
   std::string purpose, ru;            // what it is for, in English and in Russian

@@ -26,6 +26,7 @@ use     base.os
 use     base.text
 use     project.config
 use     project.schema
+use     project.model
 inv     only a node whose tests notice four small wrong changes of five has no problem
 inv     what was measured counts for the files it was measured on
 part    proving code=62039387ed68fa88
