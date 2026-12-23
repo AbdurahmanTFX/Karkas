@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
 #include <string_view>
+#include <vector>
 
 #include "icons.hpp"
 #include "theme.hpp"
@@ -106,6 +108,7 @@ void put(View& v, const Look& lk, const md::Run& r, const char* b, const char* e
 struct Flow {
   float bottom = 0;  // below the last line
   float right = 0;   // the right end of the longest line
+  float word = 0;    // the longest word, when each stands in its line whole
   int lines = 1;
 };
 
@@ -118,10 +121,12 @@ Flow flow(View& v, const std::vector<md::Run>& runs, ImFont* base, ImU32 color, 
   float x = x0;
   bool line_empty = true;
   bool after_image = false;  // the last thing laid out was an image on lines of its own
+  float word = 0;            // the word that ends at x
   auto new_line = [&] {
     x = x0;
     y += lh;
     line_empty = true;
+    word = 0;
     ++out.lines;
   };
   for (const auto& r : runs) {
@@ -159,6 +164,7 @@ Flow flow(View& v, const std::vector<md::Run>& runs, ImFont* base, ImU32 color, 
         x = x0;
         line_empty = true;
         after_image = true;
+        word = 0;
         ++out.lines;
         continue;
       }
@@ -198,6 +204,9 @@ Flow flow(View& v, const std::vector<md::Run>& runs, ImFont* base, ImU32 color, 
         new_line();
         continue;
       }
+      word += ww;  // it may have begun in another look
+      out.word = std::max(out.word, word);
+      if (se != we) word = 0;
       float pw = v.width(lk.font, s, se);
       if (draw) put(v, lk, r, s, se, x, y, lh, ww, pw);
       out.right = std::max(out.right, x + ww);
@@ -253,6 +262,25 @@ float code_box(View& v, const md::Block& b, float x0, float w, float y, ImU32 co
   return y + h;
 }
 
+// How wide words are: on one line, and the longest of them.
+struct Widths {
+  float line = 0, word = 0;
+};
+// The widths of a table's columns in the room `w`: each on one line, else its longest word and a share of the rest, else all shrunk to the
+// room there is, none under `least`.
+std::vector<float> column_widths(const std::vector<Widths>& columns, float w, float least) {
+  Widths all;
+  for (const auto& c : columns) all = {.line = all.line + c.line, .word = all.word + c.word};
+  std::vector<float> out;
+  for (const auto& c : columns) {
+    float width = c.line;
+    if (all.word > w) width = std::max(least, std::floor(c.word * w / all.word));
+    else if (all.line > w) width = c.word + std::floor((w - all.word) * (c.line - c.word) / (all.line - all.word));
+    out.push_back(width);
+  }
+  return out;
+}
+
 float table(View& v, const md::Block& b, float x0, float w, float y) {
   std::size_t cols = b.align.size();
   if (cols == 0 || b.rows.empty()) return y;
@@ -260,20 +288,17 @@ float table(View& v, const md::Block& b, float x0, float w, float y) {
   ImFont* head = theme::md_font(true, false);
   float em = v.size(body);
   float pad = em * 0.5f;
-  // Natural widths (one line each), then shrunk to the width there is.
-  std::vector<float> nat(cols, 0.0f);
-  for (std::size_t r = 0; r < b.rows.size(); ++r) {
-    for (std::size_t c = 0; c < cols && c < b.rows[r].size(); ++c) {
-      auto f = flow(v, b.rows[r][c], r == 0 ? head : body, v.text, 0, 1e9f, 0, false, false);
-      nat[c] = std::max(nat[c], std::ceil(f.right) + 1);  // a pixel more: rounding must not wrap the widest cell
-    }
-  }
-  float total = 0;
-  for (float n : nat) total += n + 2 * pad;
-  std::vector<float> cw(cols);
+  std::vector<Widths> most(cols);  // of the cells of a column, with the space around the words
   for (std::size_t c = 0; c < cols; ++c) {
-    cw[c] = total <= w ? nat[c] + 2 * pad : std::max(em * 3, (nat[c] + 2 * pad) * w / total);
+    for (std::size_t r = 0; r < b.rows.size(); ++r) {
+      if (c >= b.rows[r].size()) continue;
+      const auto f = flow(v, b.rows[r][c], r == 0 ? head : body, v.text, 0, 1e9f, 0, false, false);
+      most[c] = {.line = std::max(most[c].line, f.right), .word = std::max(most[c].word, f.word)};
+    }
+    // A pixel more: rounding must not wrap the widest cell.
+    most[c] = {.line = std::ceil(most[c].line) + 1 + 2 * pad, .word = std::ceil(most[c].word) + 1 + 2 * pad};
   }
+  const auto cw = column_widths(most, w, em * 3);
   float tw = 0;
   for (float c : cw) tw += c;
   float top = y;
@@ -290,9 +315,9 @@ float table(View& v, const md::Block& b, float x0, float w, float y) {
     for (std::size_t c = 0; c < cols; ++c) {
       float inner = cw[c] - 2 * pad;
       float shift = 0;
-      if (nat[c] <= inner && b.align[c] != 0 && b.align[c] != 'l') {
-        auto one = flow(v, b.rows[r][c], f, v.text, 0, 1e9f, 0, false, false);
-        shift = b.align[c] == 'r' ? inner - one.right : (inner - one.right) * 0.5f;
+      if (b.align[c] != 0 && b.align[c] != 'l') {
+        const float spare = inner - flow(v, b.rows[r][c], f, v.text, 0, 1e9f, 0, false, false).right;  // below zero when it needs several lines
+        shift = b.align[c] == 'r' ? spare : spare * 0.5f;
       }
       flow(v, b.rows[r][c], f, r == 0 ? kHeading : v.text, x + pad + std::max(0.0f, shift), inner, y + pad * 0.5f, false, true);
       x += cw[c];
