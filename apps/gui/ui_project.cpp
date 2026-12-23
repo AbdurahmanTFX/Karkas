@@ -26,6 +26,7 @@ std::string when_empty_text(WhenEmpty w, const ProjectInfo& p, const core::Confi
     case WhenEmpty::GeneratedBuild: return fmt::format(fmt::runtime(tr("Not set: the CMake Karkas writes from the cards, built in {}/")), dir);
     case WhenEmpty::OwnCmake: return fmt::format(fmt::runtime(tr("Not set: the project's own CMakeLists.txt, built in {}/")), dir);
     case WhenEmpty::NothingToBuild: return tr("Not set: nothing is built (a language without a build step)");
+    case WhenEmpty::NeedsCommand: return tr("Not set: nothing compiles this code");
     case WhenEmpty::EntryProgram: return fmt::format(fmt::runtime(tr("Not set: the program of the entry block, {}/{}")), dir, p.name);
     case WhenEmpty::NoProgram: return tr("Not set: Run takes the only program built, or asks which one");
     case WhenEmpty::GeneratedTests: return tr("Not set: the doctest tests of the cards, by ctest");
@@ -149,9 +150,11 @@ void Ui::project_build_page() {
                "language.");
   } else if (p.own_cmake) {
     about = tr("This project has its own CMakeLists.txt: Karkas builds it as it is and never rewrites it.");
-  } else if (p.cpp) {
+  } else if (p.generated) {
     about = tr("Karkas builds this C++ project itself: it writes CMakeLists.txt and the doctest tests from the cards. Set a command only to build "
                "it your own way.");
+  } else if (p.cpp) {
+    about = tr("This C/C++ code was imported without a CMakeLists.txt: name the command that builds it, and the ones that run and test it.");
   } else {
     about = fmt::format(fmt::runtime(tr("A project in {}: Karkas builds, runs and tests it with these commands.")),
                         p.lang_names.empty() ? p.lang : core::join(p.lang_names, ", "));
@@ -202,7 +205,7 @@ void Ui::project_build_page() {
     ImGui::Dummy(ImVec2(1, em * 0.6f));
   }
 
-  if (p.cpp) {
+  if (p.generated || (p.cpp && p.own_cmake)) {
     ui::group_begin("C++");
     field("project", "build_dir", cfg_.build_dir == "build" ? std::string() : cfg_.build_dir, tr("Where Karkas builds: build/ when not set"), "build");
     field("project", "cmake_args", cfg_.cmake_args, tr("Added to the CMake configure step"), "-DBUILD_TESTING=ON");

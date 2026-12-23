@@ -147,10 +147,11 @@ When the shell ends, Enter starts it again.
 
 The menu Project opens the window of the project: About the project (its name, idea, folder, languages, the rules
 of project.ksl and how its agents work), Build, run and tests, and its AI. Build, run and tests holds the commands of
-karkas.toml (`[project] build_command`, `run_command`, `[test] command`; for C++ also the build folder and CMake
-arguments): a field is saved when it loses the focus or on Enter, an empty one is removed, and its quiet line says what
-Karkas does without it. A project in Python, JavaScript, Rust or Go has "Fill in the usual commands". The menu also
-opens project.ksl and karkas.toml in a tab. Settings keep what belongs to the program: appearance, schema, keys.
+karkas.toml (`[project] build_command`, `run_command`, `[test] command`; where CMake builds also the build folder and
+CMake arguments): a field is saved when it loses the focus or on Enter, an empty one is removed, and its quiet line says
+what Karkas does without it. A project in Python, JavaScript, Rust or Go has "Fill in the usual commands". Imported C and
+C++ code without a CMakeLists.txt, with a Makefile for instance, needs its commands named here. The menu also opens
+project.ksl and karkas.toml in a tab. Settings keep what belongs to the program: appearance, schema, keys.
 
 ## Connecting an AI
 
