@@ -76,6 +76,24 @@ TEST_CASE("project info: C++ that Karkas builds, and C++ with its own CMakeLists
   CHECK(f[2].when_empty == WhenEmpty::Ctest);
 }
 
+TEST_CASE("project info: imported C and C++ code without CMake is built by a command somebody has to name") {
+  kk::test::TempDir tmp;
+  write(tmp.path() / "project.ksl", "@project tool\nlang    cpp\n");
+  write(tmp.path() / "blocks/app/block.ksl", "@block app\npurpose runs\nkind    entry\nthread  main\nfiles   src/main.c\n");
+  write(tmp.path() / "src/main.c", "int main(void) { return 0; }\n");
+  write(tmp.path() / "Makefile", "tool: src/main.c\n\tcc -o tool src/main.c\n");
+  const auto p = read_project_info(tmp.path());
+  CHECK(p.cpp);
+  CHECK_FALSE(p.own_cmake);
+  CHECK_FALSE(p.generated);
+  const auto f = command_fields(p, kk::project::Config{});
+  REQUIRE(f.size() == 3);
+  CHECK(f[0].when_empty == WhenEmpty::NeedsCommand);
+  CHECK(f[0].example == "make");
+  CHECK(f[1].when_empty == WhenEmpty::NoProgram);
+  CHECK(f[2].when_empty == WhenEmpty::NoTests);
+}
+
 TEST_CASE("project info: lang auto is settled by the code at the first build, and a missing card is said (ADR 0082)") {
   kk::test::TempDir tmp;
   write(tmp.path() / "project.ksl", "@project idea\nlang    auto\n");

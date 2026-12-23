@@ -20,6 +20,7 @@ struct ProjectInfo {
   bool auto_lang = false;  // lang auto: the code of the blocks settles it at the first build (ADR 0079)
   bool notes = false;      // a notes project: nothing is built or run
   bool own_cmake = false;  // a CMakeLists.txt Karkas did not generate (ADR 0016)
+  bool generated = false;  // Karkas writes the CMake: C/C++ in blocks of its own
   std::string error;       // project.ksl could not be read: why
 };
 ProjectInfo read_project_info(const std::filesystem::path& root);
@@ -29,6 +30,7 @@ enum class WhenEmpty {
   GeneratedBuild,  // C++: Karkas generates CMakeLists.txt and builds it in build_dir
   OwnCmake,        // the project's own CMakeLists.txt, built in build_dir
   NothingToBuild,  // a language without a build step
+  NeedsCommand,    // imported C/C++ code without CMake: nothing compiles it
   EntryProgram,    // the program of the entry block that Karkas's CMake builds
   NoProgram,       // nothing named: Run asks for the program (or takes the only one built, ADR 0079)
   GeneratedTests,  // the doctest tests Karkas generates, by ctest
