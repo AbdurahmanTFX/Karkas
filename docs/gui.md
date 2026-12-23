@@ -209,6 +209,22 @@ after a change only the part that changed has to be read again.
   model is asked.
 - In the chat `/spec` runs the commands of formulas, for example `/spec find "the counter jumps after a pause"` or `/spec review`.
 
+## Ready blocks
+
+The button "Ready blocks" on the left opens the shop: blocks that are built again and again, such as sign-in, sessions, a cache, a queue of jobs,
+settings, search or undo. Each comes with its card and guarantees, with code and tests in C++, Python and JavaScript, and with a measure: how
+many small wrong changes of its code its tests notice.
+
+- The field on top finds them by words ("cache, sign in, retry"). A click on a row shows what the block does, what it guarantees and
+  which other blocks it works with.
+- Tick the guarantees you need, of several blocks if you like: the page names the smallest choices of blocks that give all of them.
+- "Take into the project" puts the block into the group on the screen, or where you say. It is a change of the schema like any other: a
+  ghost on the canvas, and after your yes the card, the code and the tests are there. No model is asked.
+- If the project has imported code, the page says it first: a ready block in the place of code that works changes what the program
+  does, and that is your decision.
+- Kits (a web service, a desktop editor, a game, a worker) take several blocks at once. Blocks of your own: `karkas shop pack` puts a block of a
+  project into a folder, `[shop] folders` in karkas.toml names such folders.
+
 ## Notes
 
 `[[title]]` links a note to another one. Drop images on a note or paste them with Ctrl+V. A note saves itself after a

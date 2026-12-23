@@ -42,6 +42,7 @@ class ShopPanel {
   shop::Choice choice_;                          // for them
   std::string chosen_;                           // the node whose details are open
   shop::TakeOptions how_;
+  std::string level_;                            // of the scheme on the screen, when how_.into was last set by it
   bool call_ = true;                             // the selected block calls what is taken
   std::uint64_t waiting_ = 0;                    // for this many takes
   float list_h_ = 0;

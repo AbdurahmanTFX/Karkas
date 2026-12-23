@@ -67,6 +67,22 @@ void tooltip(const std::string& text) {
   ImGui::EndTooltip();
 }
 
+// A box and what it stands for beside it, in as many lines as that takes; a click on the text counts too.
+bool box(const char* id, const std::string& text, bool* on, const char* tip = nullptr) {
+  bool changed = ImGui::Checkbox(id, on);
+  if (tip != nullptr && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
+  ui::hand_on_hover();
+  ImGui::SameLine(0, 6);
+  ImGui::AlignTextToFramePadding();
+  wrapped(text, theme::col(theme::kText));
+  if (ImGui::IsItemClicked()) {
+    *on = !*on;
+    changed = true;
+  }
+  ui::hand_on_hover();
+  return changed;
+}
+
 bool has(const std::vector<std::string>& all, const std::string& x) { return std::ranges::find(all, x) != all.end(); }
 
 // The languages these nodes can be taken in here, what one of them works with counted too.
@@ -125,6 +141,8 @@ void ShopPanel::draw(const Model& m) {
   }
   read_anew(m);
   show_the_change(m);
+  if (level_ != s_.req.scope) how_.into = level_ = s_.req.scope;  // into the group on the screen, until another one is chosen
+  if (const auto* into = m.snap->block(how_.into); into == nullptr || into->kind != "group") how_.into.clear();
   const auto& c = *m.shop.nodes;
   ui::search_box("##shop_words", &words_, tr("What is needed: cache, sign in, retry"), ImGui::GetContentRegionAvail().x, false, false);
   ImGui::Spacing();
@@ -213,7 +231,7 @@ void ShopPanel::needed(const Model& m, const shop::Catalogue& c) {
     ImGui::PopID();
   }
   if (!gone.empty()) tick(gone, false);
-  if (!choice_.options.empty()) ui::muted("%s", tr("The smallest choices that give all of it"));
+  if (!choice_.options.empty()) wrapped(tr("The smallest choices that give all of it"), theme::col(theme::kTextMuted));
   for (std::size_t i = 0; i < choice_.options.size(); ++i) {
     const auto& o = choice_.options[i];
     ImGui::PushID(static_cast<int>(i));
@@ -269,7 +287,6 @@ void ShopPanel::take_row(const Model& m, const shop::Catalogue& c, const shop::N
   }
   const float width = ImGui::GetContentRegionAvail().x;
   const auto& blocks = m.snap->blocks;
-  if (const auto* into = m.snap->block(how_.into); into == nullptr || into->kind != "group") how_.into.clear();
   if (std::ranges::any_of(blocks, [](const auto& b) { return b.kind == "group"; })) {
     ImGui::SetNextItemWidth(width);
     if (ImGui::BeginCombo("##into", (how_.into.empty() ? std::string(tr("At the top level")) : say("In the group {}", how_.into)).c_str())) {
@@ -294,13 +311,13 @@ void ShopPanel::take_row(const Model& m, const shop::Catalogue& c, const shop::N
     wrapped(tr("No code in the language of the project: its card comes with the cases, the agents write it"), theme::col(theme::kTextMuted));
   }
   if (const auto* b = m.snap->block(s_.req.selected); b != nullptr && b->kind != "group") {
-    ImGui::Checkbox(say("{} calls it", b->id).c_str(), &call_);
+    box("##call", say("{} calls it", b->id), &call_);
   } else if (!blocks.empty()) {
     wrapped(tr("Select the block that will call it: the link comes too"), theme::col(theme::kTextMuted));
   }
   if (m.shop.imported) {
     wrapped(tr("The project has code of its own. A ready block in the place of code that works changes what the program does: that is your decision."), theme::col(theme::kOrange));
-    ImGui::Checkbox(tr("Take it all the same"), &how_.anyway);
+    box("##anyway", tr("Take it all the same"), &how_.anyway);
   }
   ImGui::BeginDisabled(waiting_ != 0 || (m.shop.imported && !how_.anyway));
   if (ui::primary_button(with_icon(Icon::Plus, tr("Take into the project")))) take(m, {n.id});
@@ -315,15 +332,12 @@ void ShopPanel::guarantees(const shop::Node& n) {
     const auto& g = n.block->gives[i];
     ImGui::PushID(static_cast<int>(i));
     bool on = has(needs_, g.ref());
-    if (ImGui::Checkbox("##need", &on)) tick(g.ref(), on);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Needed: finds the smallest choice of blocks that gives everything ticked"));
-    ui::hand_on_hover();
-    ImGui::SameLine(0, 6);
-    ImGui::BeginGroup();
-    wrapped(guarantee_of(n, i), theme::col(theme::kText));
+    if (box("##need", guarantee_of(n, i), &on, tr("Needed: finds the smallest choice of blocks that gives everything ticked"))) tick(g.ref(), on);
     const auto cases = std::ranges::count_if(n.block->proofs, [&](const auto& p) { return p.ref() == g.ref(); });
-    wrapped(g.claim.str() + ", " + say("cases: {}", cases), theme::col(theme::kTextMuted));
-    ImGui::EndGroup();
+    const float beside = ImGui::GetFrameHeight() + 6;
+    ImGui::Indent(beside);
+    wrapped(say("cases: {}", cases) + " · " + g.claim.str(), theme::col(theme::kTextMuted));
+    ImGui::Unindent(beside);
     ImGui::PopID();
   }
 }
