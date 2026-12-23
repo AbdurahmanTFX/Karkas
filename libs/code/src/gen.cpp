@@ -307,6 +307,15 @@ bool has_own_cmake(const fs::path& root) {
   return text && !cmake_hashes(*text).generated;
 }
 
+bool generates_cmake(const core::Schema& schema) {
+  if (!core::project_has_cpp(schema.project) || has_own_cmake(schema.root)) return false;
+  bool imported = false, own = false;
+  for (const auto& b : schema.blocks) {
+    if (b.has_code()) (b.external() ? imported : own) = true;
+  }
+  return own || !imported;
+}
+
 namespace {
 // Generation writes C++ (CMake, doctest, mocks, skeletons): a project without C++ in `lang` builds and
 // tests itself through [project] build_command and [test] command (ADR 0051).

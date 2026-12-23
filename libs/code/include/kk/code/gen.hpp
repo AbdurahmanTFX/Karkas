@@ -34,6 +34,10 @@ struct GenResult {
 // then builds it as it is and never writes it (ADR 0016).
 bool has_own_cmake(const std::filesystem::path& root);
 
+// Karkas writes the build of this project: C++ in blocks of its own (or nothing yet), and no CMakeLists.txt that came with it.
+// Imported code is built by its project (ADR 0009): with its CMakeLists.txt, or with [project] build_command (a Makefile).
+bool generates_cmake(const core::Schema& schema);
+
 // The targets of the CMakeLists.txt Karkas generated (`cmake_text`) that build and test `blocks`: each block's
 // library or program, its _tests and _integration programs (CMake builds what they link). None, meaning the whole
 // project, when a block is a group (its tests are its children's), is unknown or has no target (ADR 0083).

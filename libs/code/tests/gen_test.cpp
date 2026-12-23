@@ -219,6 +219,24 @@ TEST_CASE("build: the targets of some blocks in the generated CMake, none for a 
   CHECK(std::find(app.begin(), app.end(), "app") != app.end());
 }
 
+TEST_CASE("cmake: Karkas writes the build of blocks of its own, never the one of imported code") {
+  test::TempDir d{"whose"};
+  test::write(d / "project.ksl", "@project p\nlang cpp\n");
+  CHECK(code::generates_cmake(schema_of(d.path())));  // a new project
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose runs\nkind    entry\nthread  main\nfiles   src/main.c\n");
+  test::write(d / "src/main.c", "int main(void) { return 0; }\n");
+  CHECK_FALSE(code::generates_cmake(schema_of(d.path())));  // a Makefile or something else builds it
+  test::write(d / "CMakeLists.txt", code::gen_cmake(schema_of(d.path())));
+  CHECK_FALSE(code::generates_cmake(schema_of(d.path())));  // what an older Karkas left there changes nothing
+  test::write(d / "blocks/sum/block.ksl", "@block sum\npurpose adds\nkind    leaf\nthread  any\n");
+  CHECK(code::generates_cmake(schema_of(d.path())));  // a block of its own beside the imported ones
+  test::write(d / "CMakeLists.txt", "project(own C)\n");
+  CHECK_FALSE(code::generates_cmake(schema_of(d.path())));
+  test::write(d / "project.ksl", "@project p\nlang python\n");
+  test::write(d / "CMakeLists.txt", code::gen_cmake(schema_of(d.path())));
+  CHECK_FALSE(code::generates_cmake(schema_of(d.path())));
+}
+
 TEST_CASE("build: what a failed build could not write belongs to a block of the schema (ADR 0085)") {
   test::FixtureCopy p("wavkit");
   auto s = core::load_schema(p.path());

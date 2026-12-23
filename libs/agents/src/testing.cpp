@@ -276,6 +276,9 @@ std::vector<std::string> syntax_only(const std::vector<std::string>& argv) {
 
 }  // namespace
 
+constexpr const char* kNoCommand =
+    "not compiled: the code is imported and Karkas writes no build for it. Set [project] build_command in karkas.toml to the command that builds it";
+
 kk::Result<TestRun> TestService::compile_check(const std::vector<std::string>& files) {
   if (!code::has_own_cmake(root_)) return build_and_test({}, true);
   auto cc = find_compile_commands(root_, cfg_);
@@ -363,6 +366,7 @@ kk::Result<runner::BuildResult> TestService::build_program(const runner::OutputS
     if (!schema) return std::unexpected(schema.error());
     // Without C++ and without a build command there is nothing to build: the program is run_command.
     if (!core::project_has_cpp(schema->project)) return runner::BuildResult{true, false, "", "", "nothing to build", {}};
+    if (!code::generates_cmake(*schema)) return kk::fail("build", kNoCommand);
     if (auto g = code::write_cmake(*schema); !g) return std::unexpected(g.error());
   }
   runner::BuildOptions bo;
@@ -394,9 +398,10 @@ kk::Result<TestRun> TestService::check(const std::vector<std::string>& blocks, b
   // A project without C++ (ADR 0051) has nothing Karkas could generate: it builds with its own command.
   const auto langs = core::project_languages(schema->project);
   const bool cpp = std::any_of(langs.begin(), langs.end(), [](const core::Language* l) { return l->id == "cpp"; });
-  const bool own = code::has_own_cmake(root_) || !cpp;
-  // Without a build command such a project has no build step (a script language): its tests still run.
-  const bool nothing_to_build = !cpp && !code::has_own_cmake(root_) && cfg().build_command.empty() && cfg().verify_command.empty();
+  const bool own = !code::generates_cmake(*schema), own_cmake = code::has_own_cmake(root_);
+  // Without a build command such a project has no build step (a script language): its tests still run. Code that has to be compiled
+  // is not called built.
+  const bool no_command = own && !own_cmake && cfg().build_command.empty() && cfg().verify_command.empty();
   if (!own) {
     if (auto g = code::write_cmake(*schema); !g) return std::unexpected(g.error());
   }
@@ -422,7 +427,7 @@ kk::Result<TestRun> TestService::check(const std::vector<std::string>& blocks, b
   // by Karkas would start a second, full build next to it (ADR 0027). The quicker verify_command, when
   // there is one, checks the agents' work instead of the release build (ADR 0029).
   const std::string& own_command = cfg().verify_command.empty() ? cfg().build_command : cfg().verify_command;
-  auto b = nothing_to_build                ? kk::Result<runner::BuildResult>(runner::BuildResult{true, false, "", "", "", {}})
+  auto b = no_command ? kk::Result<runner::BuildResult>(runner::BuildResult{!cpp, false, cpp ? kNoCommand : "", "", "", {}})
            : own && !own_command.empty() ? runner::build_command(own_command, root_, bo.timeout)
                                          : runner::build(bo);
   if (!b) return std::unexpected(b.error());
@@ -463,7 +468,7 @@ kk::Result<TestRun> TestService::check(const std::vector<std::string>& blocks, b
     out.text = "build ok\n";
     return out;
   }
-  if (own && !cpp && cfg().test_command.empty()) {
+  if (own && !own_cmake && cfg().test_command.empty()) {
     out.ok = true;
     out.text = fmt::format("build ok; no tests: a project in {} runs its tests with [test] command in karkas.toml\n",
                            schema->project.lang.value);
