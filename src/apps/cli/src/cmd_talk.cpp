@@ -123,7 +123,8 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     }
     auto e = engine(app);
     if (!recorded) {
-      (void)project::add_to_conversation(root, {.kind = Line::Kind::User, .text = message, .mode = "talk", .ticket = ticket, .scope = o.scope.empty() ? "" : "block " + o.scope});
+      const std::string scope = !o.scope.empty() ? "block " + o.scope : !ticket.empty() ? "ticket " + ticket : "";
+      (void)project::add_to_conversation(root, {.kind = Line::Kind::User, .text = message, .mode = "talk", .ticket = ticket, .scope = scope});
     }
     const auto idx = open_index(root, false);  // the engine has brought it up to date
     auto options = project_tools(root, *idx, "assistant");

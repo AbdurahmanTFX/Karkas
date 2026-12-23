@@ -357,6 +357,25 @@ TEST_CASE("talk: the other commands of the chat run as they are, what settles so
   for (const auto& t : rig.model.calls.back().req.tools) CHECK(t.name != "kk_command");
 }
 
+TEST_CASE("talk: a command that sets many agents to work needs the human's words (ADR 0098)") {
+  Rig rig;
+  std::vector<Strings> ran;
+  agents::TalkOptions o{.message = "how do the tickets stand? and do run the ready ones"};
+  o.command = [&](const Strings& args) {
+    ran.push_back(args);
+    return agents::ToolOutcome{.content = "done"};
+  };
+  const std::vector<Strings> many = {{"ticket", "run-ready"}, {"spec", "mark", "mix"}, {"spec", "link"}, {"spec", "prove", "mix"}};
+  for (const auto& args : many) rig.model.tool("kk_command", {{"args", args}});
+  rig.model.tool("kk_command", {{"args", {"ticket", "ready"}}});
+  rig.model.tool("kk_command", {{"args", {"spec", "search", "a queue"}}});
+  rig.model.tool("kk_command", {{"args", many[0]}, {"words", "do run the ready ones"}});
+  rig.model.text("They ran.");
+  REQUIRE(rig.talk(o));
+  for (std::size_t i = 0; i < many.size(); ++i) CHECK_MESSAGE(base::contains(rig.result(i + 1), "for the human to decide"), base::join(many[i], " "));
+  CHECK(ran == std::vector<Strings>{{"ticket", "ready"}, {"spec", "search", "a queue"}, {"ticket", "run-ready"}});
+}
+
 TEST_CASE("talk: it reads the project and uses the tools the application lends (ADR 0098)") {
   Rig rig;
   agents::TalkOptions o{.message = "how does the ring work?"};

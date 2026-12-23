@@ -101,14 +101,15 @@ std::string own_tool(const std::vector<std::string>& args) {
   return {};
 }
 
-// A command that settles something in place of the human, sends something out, or changes much at once.
+// A command that settles something in place of the human, sends something out, or changes or costs much at once.
 bool settles(const std::vector<std::string>& args) {
   static const std::set<std::string> many = {"adapt", "hub", "import", "proposal", "request", "team"};
+  static const std::set<std::string> formulas = {"import", "link", "mark", "prove"};  // a model is asked about part after part
   static const std::set<std::string> looks = {"list", "show", "status", "paths", "verify", "projects", "members", "submissions"};
   if (std::ranges::any_of(args, [](const std::string& a) { return a == "--help" || a == "-h" || a == "--dry-run"; })) return false;
   const std::string verb = args.size() > 1 ? args[1] : std::string();
   if (many.contains(args[0])) return !looks.contains(verb);
-  return (args[0] == "ticket" && verb == "close") || (args[0] == "pin" && verb == "rm") || (args[0] == "spec" && (verb == "mark" || verb == "import"));
+  return (args[0] == "ticket" && (verb == "close" || verb == "run-ready")) || (args[0] == "pin" && verb == "rm") || (args[0] == "spec" && formulas.contains(verb));
 }
 
 }  // namespace
@@ -199,7 +200,7 @@ std::vector<Tool> AssistantTools::tools() const {
     const json schema = {{"type", "object"},
                          {"properties",
                           {{"args", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "the words of the command: [\"cost\", \"--by\", \"ticket\"]"}}},
-                           {"words", text("for a command that settles something for the human, sends something out or changes much at once: the human's own words that ask for it, copied from this conversation")}}},
+                           {"words", text("for a command that settles something for the human, sends something out, or changes or costs much at once: the human's own words that ask for it, copied from this conversation")}}},
                          {"required", {"args"}}};
     out.push_back({"kk_command", "Run another command of Karkas and get what it prints: " + base::join({commands().begin(), commands().end()}, ", ") + ".", schema.dump()});
   }

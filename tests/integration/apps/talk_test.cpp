@@ -95,6 +95,11 @@ TEST_CASE("talk: karkas talk answers, looks things up and remembers, and starts 
   auto record = c.record();
   for (auto& l : record) l.ts = 0;
   CHECK(record == want);
+
+  c.ai.says("There is no such ticket.");
+  REQUIRE(c.karkas("talk 'what about it?' --ticket T-0001").code == 0);
+  REQUIRE(c.record().size() == 7);
+  CHECK(c.record()[5].scope == "ticket T-0001");  // as the window writes it
 }
 
 TEST_CASE("talk: the window writes the conversation itself and gets every line apart (ADR 0098)") {
