@@ -188,6 +188,32 @@ TEST_CASE("drift D09: a qualified call of another class or of the standard libra
   CHECK(p.with("D09").size() == 1);
 }
 
+TEST_CASE("drift D09: a method is meant only where its class is known, x.at() of an array is not that of a scheduler (ADR 0096)") {
+  test::TempDir d("d09");
+  test::write(d / "project.ksl", "@project notes\nlang    javascript\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose starts\nkind    entry\nthread  main\n");
+  test::write(d / "blocks/timer/block.ksl", "@block timer\npurpose calls at a time\nkind    leaf\nthread  main\nfn      at(time) -> void\nfn      later(time) -> void\ninv     calls\n");
+  test::write(d / "blocks/timer/timer.js", "export class Timer {\n  at(time) { return time; }\n}\nexport function later(time) { return time; }\n");
+  test::write(d / "blocks/list/block.ksl", "@block list\npurpose keeps a list\nkind    leaf\nthread  main\nfn      last(rows) -> text\ninv     keeps\n");
+  auto says = [&](const std::string& code) {
+    test::write(d / "blocks/list/list.js", code);
+    const auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    std::string out;
+    for (const auto& i : analysis::check_drift(*s)) {
+      if (i.code == "D09") out += i.message + "\n";
+    }
+    return out;
+  };
+  CHECK(says("export function last(rows) { return rows.at(-1); }\n").empty());
+  CHECK(base::contains(says("export function last(rows) { return new Timer().at(-1); }\n"), "at() of timer"));
+  CHECK(base::contains(says("export function last(rows) { return later(rows); }\n"), "later() of timer"));
+  // What an object calls on itself is its own.
+  CHECK(says("export class List {\n  constructor(later) { this.later = later; }\n  last(rows) { return this.later(rows); }\n}\n").empty());
+  // A name of the file is enough, wherever it stands.
+  CHECK(base::contains(says("const timer = new Timer();\nexport function last(rows) { return timer.at(-1); }\n"), "at() of timer"));
+}
+
 TEST_CASE("drift D10: a call link of the card that the code never makes (ADR 0085)") {
   // Test_game: the card of app said call window:launch, its code opened no window and the ticket was closed as done.
   test::TempDir d{"dead_call"};

@@ -174,8 +174,45 @@ const std::vector<std::string>& CodeMap::owners_of(const std::string& function) 
   return it == fn_owners_.end() ? kNone : it->second;
 }
 
-bool CodeMap::may_mean(const RefFact& call, const std::string& block) const {
-  if (call.scope.empty()) return true;
+const CodeMap::Names& CodeMap::names_in(const std::string& block) {
+  auto [it, fresh] = named_.try_emplace(block);
+  if (!fresh) return it->second;
+  const auto add = [&](const std::string& name) {
+    for (auto& word : base::split(base::replace_all(name, ".", ":"), ':')) it->second.all.insert(std::move(word));
+  };
+  for (const auto& f : facts.files) {
+    const auto x = f.block == block && f.role != "test" && f.role != "mock" ? facts.facts.find(f.path) : facts.facts.end();
+    if (x == facts.facts.end()) continue;
+    for (const auto& r : x->second.refs) {
+      if (r.kind == "call") add(r.scope.empty() ? r.target : r.scope + ":" + r.target);
+    }
+    for (const auto& d : x->second.defs) {
+      for (const auto* list : {&d.uses, &d.calls}) std::ranges::for_each(*list, add);
+      for (const auto& c : d.calls) {
+        const auto last = c.find_last_of(".:");
+        auto& kind = last == std::string::npos ? it->second.bare : c.starts_with("this.") ? it->second.own : it->second.others;
+        kind.insert(last == std::string::npos ? c : c.substr(last + 1));
+      }
+    }
+  }
+  return it->second;
+}
+
+bool CodeMap::may_mean(const RefFact& call, const std::string& from, const std::string& block) {
+  if (call.scope.empty()) {
+    const auto it = exported.find(block);
+    if (it == exported.end()) return true;
+    const auto& names = names_in(from);
+    if (names.own.contains(call.target) && !names.bare.contains(call.target) && !names.others.contains(call.target)) return false;
+    std::set<std::string> classes;
+    for (const auto* s : it->second) {
+      if (s->name != call.target || (s->kind != "method" && s->kind != "function" && s->kind != "command")) continue;
+      const auto scope = base::split(s->scope, ':');
+      if (s->kind != "method" || scope.empty()) return true;
+      classes.insert(scope.back());
+    }
+    return classes.empty() || names.bare.contains(call.target) || std::ranges::any_of(classes, [&](const std::string& c) { return names.all.contains(c); });
+  }
   if (call.scope == "::") {
     const auto it = exported.find(block);
     return it != exported.end() && std::any_of(it->second.begin(), it->second.end(), [&](const SymbolFact* s) {

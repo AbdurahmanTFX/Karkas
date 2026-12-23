@@ -45,7 +45,7 @@ void references(CodeMap& m, CheckOutput& out) {
         std::vector<std::string> owners;
         bool allowed_owner = false;
         for (const auto& blk : m.owners_of(r.target)) {
-          if (blk == f.block || !m.may_mean(r, blk)) continue;
+          if (blk == f.block || !m.may_mean(r, f.block, blk)) continue;
           const auto* ob = m.schema.find(blk);
           if (m.allowed[f.block].contains(blk) || (ob != nullptr && ob->kind == project::BlockKind::Shared)) allowed_owner = true;
           owners.push_back(blk);

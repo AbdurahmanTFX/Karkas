@@ -38,8 +38,10 @@ class CodeMap {
   [[nodiscard]] std::vector<Target> imported(const CodeFile& from, const std::string& target) const;
   // The blocks that export a function of this name, by block id.
   [[nodiscard]] const std::vector<std::string>& owners_of(const std::string& function) const;
-  // The scope before a call fits the block: clock::now() is no call of now() of a block that has no `clock` (T-0007).
-  [[nodiscard]] bool may_mean(const RefFact& call, const std::string& block) const;
+  // The call in a file of `from` can be one into the block. The scope before it fits: clock::now() is no call of now() of a block
+  // that has no `clock` (T-0007). A method of an object needs its class: rows.at() means no at() of a block whose class `from`
+  // never names, and this.check() means a member of its own (ADR 0096).
+  [[nodiscard]] bool may_mean(const RefFact& call, const std::string& from, const std::string& block);
   // The data of `maker` reaches `b` through another block (project::handed_data).
   bool makes_data_for(const project::Block& b, const std::string& maker);
   [[nodiscard]] bool has_api(const std::string& block) const { return exported.contains(block); }
@@ -52,6 +54,11 @@ class CodeMap {
   [[nodiscard]] Target target_of(const std::string& path, const std::string& root_block, const std::string& root_role) const;
   void read_roots();
   void read_symbols();
+  // Every name the code of a block uses, its tests left out. Of the calls: f() is `bare`, this.f() is `own`, x.f() is of `others`.
+  struct Names {
+    std::set<std::string> all, bare, own, others;
+  };
+  const Names& names_in(const std::string& block);
 
   std::map<std::string, const CodeFile*> by_path_;
   // "<block dir>/<api>" and "<block dir>/<impl>" of the blocks that hold files there.
@@ -60,6 +67,7 @@ class CodeMap {
   std::unordered_map<std::string, std::vector<std::string>> fn_owners_;
   std::map<std::string, std::set<std::string>> scopes_;  // the classes and namespaces of a block's api
   std::map<std::string, std::set<std::string>> makers_;  // the blocks whose data another block passes to this one
+  std::map<std::string, Names> named_;
   PathIndex path_index_;
 };
 
