@@ -267,7 +267,7 @@ class Reading final : public IRig {
     const bool changed = test::read(tree_ / kFile) != right_;
     if (changed) limits.push_back(limit);
     r.timed_out = hangs && changed;
-    r.passed = !broken && !r.timed_out && (test == "weak" || !changed);
+    r.passed = !broken && test != fails && !r.timed_out && (test == "weak" || !changed);
     r.lines[kFile] = {2, 3, 4, 5, 7};
     return r;
   }
@@ -275,6 +275,7 @@ class Reading final : public IRig {
   std::vector<std::string> asked;
   int builds = 0;
   bool broken = false, hangs = false;
+  std::string fails;  // this one, always
   std::vector<std::chrono::seconds> limits;  // of the runs with a change
 
  private:
@@ -299,7 +300,7 @@ struct Io {
 TEST_CASE("mutants: a strong test kills them, a weak one does not, what does not build is not counted") {
   Io io;
   const auto before = test::read(io.project.path() / Reading::kFile);
-  const auto strong = check_guarantee(io.rig, io.a, "io:ring.G1", 20);
+  const auto strong = check_guarantee(io.rig, io.a, "io:ring.G1", {.most = 20});
   REQUIRE_MESSAGE(strong, (strong ? "" : strong.error().str()));
   CHECK(strong->tests == std::vector<std::string>{"strong"});
   CHECK(io.rig.asked == std::vector<std::string>{"strong"});  // only what the tests need is built
@@ -309,7 +310,7 @@ TEST_CASE("mutants: a strong test kills them, a weak one does not, what does not
   CHECK(strong->alive == 0);
   CHECK(strong->broken == 1);
   CHECK(strong->kill_rate() == doctest::Approx(1));
-  const auto weak = check_guarantee(io.rig, io.a, "io:ring.G2", 20);
+  const auto weak = check_guarantee(io.rig, io.a, "io:ring.G2", {.most = 20});
   REQUIRE(weak);
   CHECK(weak->killed == 0);
   CHECK(weak->alive == 6);
@@ -318,6 +319,29 @@ TEST_CASE("mutants: a strong test kills them, a weak one does not, what does not
   CHECK(contains(to_text(*weak), "blocks/io/impl/io.cpp:3"));
   CHECK(contains(to_text(*weak), "0 of 6"));
   CHECK(test::read(io.project.path() / Reading::kFile) == before);  // the copy is as it was
+}
+
+TEST_CASE("mutants: what the tests of a guarantee miss and another test notices is no gap") {
+  Io io;
+  const auto weak = check_guarantee(io.rig, io.a, "io:ring.G2", {.most = 20, .others = {"strong", "weak"}});
+  REQUIRE_MESSAGE(weak, (weak ? "" : weak.error().str()));
+  CHECK(weak->tests == std::vector<std::string>{"weak"});
+  CHECK(weak->killed == 0);
+  CHECK(weak->alive == 6);
+  CHECK(weak->elsewhere == 6);
+  CHECK(weak->kill_rate() == doctest::Approx(0));  // of its own tests, as before
+  CHECK(weak->noticed() == doctest::Approx(1));
+  CHECK(weak->survivors.empty());
+  CHECK(contains(to_text(*weak), "notice 0 of 6 small wrong changes (0%), other tests 6 more"));
+  CHECK(io.rig.asked == std::vector<std::string>{"weak", "strong"});  // each is built once
+
+  // One that fails without any change would notice everything: it is not asked.
+  io.rig.fails = "strong";
+  const auto alone = check_guarantee(io.rig, io.a, "io:ring.G2", {.most = 20, .others = {"strong"}});
+  REQUIRE(alone);
+  CHECK(alone->elsewhere == 0);
+  CHECK(alone->noticed() == doctest::Approx(0));
+  CHECK(alone->survivors.size() == 6);
 }
 
 TEST_CASE("mutants: code that offers nothing to change says nothing of its tests") {
@@ -332,7 +356,7 @@ TEST_CASE("mutants: no more than asked for, those that do not build are made up 
   Io io;
   for (const int most : {1, 2, 4}) {
     CAPTURE(most);
-    const auto r = check_guarantee(io.rig, io.a, "io:ring.G2", most);
+    const auto r = check_guarantee(io.rig, io.a, "io:ring.G2", {.most = most});
     REQUIRE(r);
     CHECK(r->killed + r->alive == most);
     CHECK(r->broken <= most);
@@ -342,7 +366,7 @@ TEST_CASE("mutants: no more than asked for, those that do not build are made up 
 TEST_CASE("mutants: a test that runs without end because of the change is stopped soon, and has noticed it") {
   Io io;
   io.rig.hangs = true;
-  const auto r = check_guarantee(io.rig, io.a, "io:ring.G2", 20);
+  const auto r = check_guarantee(io.rig, io.a, "io:ring.G2", {.most = 20});
   REQUIRE(r);
   CHECK(r->killed == 6);
   CHECK(io.rig.limits.size() == 6);
@@ -354,12 +378,12 @@ TEST_CASE("mutants: a test that runs without end because of the change is stoppe
 
 TEST_CASE("mutants: a guarantee without a test, or with one that fails, is no case for mutants") {
   Io io;
-  const auto none = check_guarantee(io.rig, io.a, "io:ring.G3", 20);
+  const auto none = check_guarantee(io.rig, io.a, "io:ring.G3", {.most = 20});
   REQUIRE_FALSE(none);
   CHECK(contains(none.error().message, "no test"));
   io.rig.broken = true;
-  const auto fails = check_guarantee(io.rig, io.a, "io:ring.G1", 20);
+  const auto fails = check_guarantee(io.rig, io.a, "io:ring.G1", {.most = 20});
   REQUIRE_FALSE(fails);
   CHECK(contains(fails.error().message, "strong"));
-  CHECK_FALSE(check_guarantee(io.rig, io.a, "io:ring.G9", 20));
+  CHECK_FALSE(check_guarantee(io.rig, io.a, "io:ring.G9", {.most = 20}));
 }

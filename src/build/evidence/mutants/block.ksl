@@ -2,11 +2,11 @@
 purpose do the tests of a guarantee notice small wrong changes of its code
 kind    leaf
 thread  any
-fn      check_guarantee(rig, assembly, ref, most, on_mutant) -> Result<GuaranteeCheck>
 fn      mutations_of(lang, text, lines) -> vector<Mutation>
 fn      mutated(text, mutation) -> string
 fn      to_text(check) -> string
 fn      choose_mutants(all, most, seed) -> vector<Mutant>
+fn      check_guarantee(rig, assembly, ref, options) -> Result<GuaranteeCheck>
 call    build.evidence.rig:build
 call    build.evidence.rig:run
 call    guarantees.change:evidence_of
@@ -21,10 +21,10 @@ inv     a change that does not build is not counted
 inv     the copy is as it was when it ends
 inv     a change of Python or JavaScript is still code of that language
 part    operators code=f07d138548e178d2 operators.cpp
-part    mutants code=8a8d8f457b98dcb7 mutants.cpp mutants.hpp
+part    mutants code=0b495fedfdcf106c mutants.cpp mutants.hpp
 give    operators.G1 computes(mutant) ev=mutated,mutations_of at=ff9cfe1b2d4963a1
-give    mutants.G1 measures(kill_rate) ev=GuaranteeCheck::kill_rate,check_guarantee at=0c943a7a0b0ed0e4
-give    mutants.G2 reports(kill_rate, reader) ev=to_text at=f9489a40e5024490
+give    mutants.G1 measures(kill_rate) ev=GuaranteeCheck::kill_rate,check_guarantee at=4105b794a89f6c28
+give    mutants.G2 reports(kill_rate, reader) ev=to_text at=14fcb56d2a553862
 give    mutants.G3 computes(mutant) kind=impl ev=choose_mutants at=5353f4bd552e7212
 need    mutants.A1 computes(mutant)
 need    mutants.A2 measures(test_run)

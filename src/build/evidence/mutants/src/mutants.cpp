@@ -84,7 +84,7 @@ std::vector<Mutant> choose_mutants(std::vector<Mutant> all, int most, std::strin
   return out;
 }
 
-Result<GuaranteeCheck> check_guarantee(IRig& rig, const guarantees::Assembly& a, std::string_view ref, int most, const std::function<void(std::string_view)>& on_mutant) {
+Result<GuaranteeCheck> check_guarantee(IRig& rig, const guarantees::Assembly& a, std::string_view ref, const CheckOptions& o) {
   const auto r = project::parse_claim_ref(ref);
   const auto part = r ? a.find(r->block + ":" + r->part) : std::nullopt;
   const project::Give* give = nullptr;
@@ -101,19 +101,38 @@ Result<GuaranteeCheck> check_guarantee(IRig& rig, const guarantees::Assembly& a,
   }
   if (out.tests.empty()) return fail("spec.guarantee", fmt::format("no test is linked to {}", ref));
 
-  const auto built = rig.build(out.tests);
+  auto all_tests = out.tests;
+  for (const auto& t : o.others) {
+    if (std::ranges::find(all_tests, t) == all_tests.end()) all_tests.push_back(t);
+  }
+  const auto built = rig.build(all_tests);
   if (!built) return std::unexpected(built.error());
   if (!built->ok) return fail("evidence.build", "the project does not build\n" + built->summary);
   std::map<std::string, std::set<int>> ran;
   std::map<std::string, std::chrono::seconds> limit;  // a change may make a test run without end
-  for (const auto& t : out.tests) {
+  std::vector<std::string> others;
+  for (std::size_t i = 0; i < all_tests.size(); ++i) {
+    const auto& t = all_tests[i];
+    const bool own = i < out.tests.size();
     const auto start = std::chrono::steady_clock::now();
-    const auto x = rig.run(t, true);
+    const auto x = rig.run(t, own);
     limit[t] = kLeast + std::chrono::ceil<std::chrono::seconds>(kTimes * (std::chrono::steady_clock::now() - start));
     if (!x) return std::unexpected(x.error());
+    if (!own) {
+      if (x->passed) others.push_back(t);  // one that fails already would notice everything
+      continue;
+    }
     if (!x->passed) return fail("evidence.test", fmt::format("the test '{}' of {} fails without any change of the code\n{}", t, ref, why_failed(*x, rig.tree())));
     for (const auto& [file, lines] : x->lines) ran[file].insert(lines.begin(), lines.end());
   }
+  const auto notices = [&](const std::vector<std::string>& tests) -> Result<bool> {
+    for (const auto& t : tests) {
+      const auto x = rig.run(t, false, limit[t]);
+      if (!x) return std::unexpected(x.error());
+      if (!x->passed) return true;
+    }
+    return false;
+  };
 
   auto units = guarantees::evidence_of(a, *part, *give).units;
   if (units.empty()) units = a.parts[*part].units;
@@ -137,33 +156,31 @@ Result<GuaranteeCheck> check_guarantee(IRig& rig, const guarantees::Assembly& a,
   const auto count = static_cast<int>(all.size());
   int tried = 0;
   for (auto& m : choose_mutants(std::move(all), count, ref)) {
-    if (out.killed + out.alive >= most || tried++ >= 2 * most) break;
+    if (out.killed + out.alive >= o.most || tried++ >= 2 * o.most) break;
     if (base::cancel_requested()) return fail("cancelled", "stopped by the user");
-    if (on_mutant) on_mutant(fmt::format("{}:{} {}", m.file, m.change.line, m.change.shown));
+    if (o.on_mutant) o.on_mutant(fmt::format("{}:{} {}", m.file, m.change.line, m.change.shown));
     const auto file = rig.tree() / m.file;
     auto text = base::read_file(file);
     if (!text) return std::unexpected(text.error());
     Restored kept(file, std::move(*text));
     if (auto w = kept.put(mutated(kept.text(), m.change)); !w) return std::unexpected(w.error());
-    const auto b = rig.build(out.tests);
+    const auto b = rig.build(all_tests);
     if (!b) return std::unexpected(b.error());
     if (!b->ok) {
       ++out.broken;
       continue;
     }
-    bool noticed = false;
-    for (const auto& t : out.tests) {
-      const auto x = rig.run(t, false, limit[t]);
-      if (!x) return std::unexpected(x.error());
-      noticed = !x->passed;
-      if (noticed) break;
-    }
-    if (noticed) {
+    const auto own = notices(out.tests);
+    if (!own) return std::unexpected(own.error());
+    if (*own) {
       ++out.killed;
-    } else {
-      ++out.alive;
-      out.survivors.push_back(std::move(m));
+      continue;
     }
+    ++out.alive;
+    const auto other = notices(others);
+    if (!other) return std::unexpected(other.error());
+    if (*other) ++out.elsewhere;
+    else out.survivors.push_back(std::move(m));
   }
   return out;
 }
@@ -171,7 +188,8 @@ Result<GuaranteeCheck> check_guarantee(IRig& rig, const guarantees::Assembly& a,
 std::string to_text(const GuaranteeCheck& c) {
   if (c.killed + c.alive == 0) return fmt::format("{}  its code offers nothing small to change, so nothing is said of its tests\n", c.ref);
   auto out = fmt::format("{}  its tests notice {} of {} small wrong changes ({:.0f}%)", c.ref, c.killed, c.killed + c.alive, 100 * c.kill_rate());
-  if (c.broken > 0) out += fmt::format(", {} more did not build", c.broken);
+  if (c.elsewhere > 0) out += fmt::format(", other tests {} more", c.elsewhere);
+  if (c.broken > 0) out += fmt::format(", {} did not build", c.broken);
   out += "\n";
   for (const auto& m : c.survivors) out += fmt::format("  not noticed: {}:{}  {}\n", m.file, m.change.line, m.change.shown);
   return out;

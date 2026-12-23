@@ -39,13 +39,23 @@ struct GuaranteeCheck {
   std::string ref;                  // "lib.fse:table.G1"
   std::vector<std::string> tests;   // that check it, by its card
   int killed = 0, alive = 0;
+  int elsewhere = 0;                // of the alive ones: another test noticed it, the change breaks something else
   int broken = 0;                   // did not build: not counted
-  std::vector<Mutant> survivors;    // changes no test noticed
-  [[nodiscard]] double kill_rate() const { return killed + alive == 0 ? 0 : static_cast<double>(killed) / (killed + alive); }
+  std::vector<Mutant> survivors;    // changes no test noticed that was asked
+  [[nodiscard]] double kill_rate() const { return share(killed); }              // of its own tests
+  [[nodiscard]] double noticed() const { return share(killed + elsewhere); }  // of any of them
+
+ private:
+  [[nodiscard]] double share(int of) const { return killed + alive == 0 ? 0 : static_cast<double>(of) / (killed + alive); }
 };
-// Changes the lines its tests run in the functions that are its evidence, or in its part when none is named: `most` changes that
-// build. An error when it has no test on its card, or when one of them fails already.
-Result<GuaranteeCheck> check_guarantee(IRig& rig, const guarantees::Assembly& a, std::string_view ref, int most, const std::function<void(std::string_view)>& on_mutant = {});
+struct CheckOptions {
+  int most = 20;                    // changes that build
+  std::vector<std::string> others;  // tests of the other guarantees: asked about what its own tests did not notice
+  std::function<void(std::string_view)> on_mutant;
+};
+// Changes the lines its tests run in the functions that are its evidence, or in its part when none is named. An error when it has
+// no test on its card, or when one of them fails already.
+Result<GuaranteeCheck> check_guarantee(IRig& rig, const guarantees::Assembly& a, std::string_view ref, const CheckOptions& o = {});
 
 std::string to_text(const GuaranteeCheck& c);
 
