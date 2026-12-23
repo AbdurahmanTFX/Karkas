@@ -327,6 +327,17 @@
   хранятся последние 10 записей; более старые сворачиваются в одну
   строку-итог.
 
+3.11 Готовые блоки (ADR 0096, необязательно)
+  Частые части программ (кэш, вход, очередь заданий, отмена действий)
+  лежат в магазине узлов: карточка с гарантиями, код на C++, Python и
+  JavaScript и его тесты. Узел выбирают словами или по нужным гарантиям,
+  модель для этого не нужна. В новый проект он входит изменением схемы:
+  карточке достаточно назначения и строки
+    origin shop:cache
+  остальное вписывает программа, а код она кладёт после утверждения, и
+  писать его заново никого не просят. В проект с импортированным кодом
+  узел ставит только человек: замена меняет то, что программа делает.
+
 
 ==========================================================================
 4. ЯЗЫК СХЕМЫ KSL (Karkas Schema Language)
@@ -410,6 +421,7 @@
     hist       leaf/entry          0..10      история (пишет программа)
     part, give, need, proof, area
                leaf/entry/shared   0..N       формулы частей (3.8, ADR 0095)
+    origin     leaf/shared         0..1       узел магазина (3.11, ADR 0096)
   Статус в карточке не пишется: он живёт только в индексе.
   Пути к файлам не пишутся: код блока по соглашению лежит в его папке
   (api/, impl/, tests/, mocks/).
@@ -449,6 +461,8 @@
   gref      = ident ".G" number ;   aref = ident ".A" number ;
   rely      = all { "|" all } ;     all  = one { "&" one } ;
   one       = "(" rely ")" | ( "G" | "A" ) number | [ path ":" ] ( gref | aref ) ;
+  origin_l  = "origin" WS "shop:" ident [ "@" number ] [ WS "lang=" word ] ;
+              (* узел магазина; версию дописывает программа *)
   Файл words.ksl в корне проекта, заголовок "@words" WS ident:
   word_l    = "type" WS ident [ WS "is=" idents ] [ WS "of=" idents ] WS quoted
             | "cond" WS ident [ WS "is=" idents ] [ WS "not=" idents ] WS quoted
@@ -1351,6 +1365,10 @@
   kk_search · kk_history · kk_status ·
   kk_probes · kk_drift · kk_ticket_view(id) · kk_ticket_append(id, line)
   · kk_run_tests(block)
+  · формулы частей: kk_spec_search · kk_spec_card · kk_spec_slice ·
+    kk_spec_mark (3.8)
+  · kk_shop(words | node | needs | take): готовые блоки, только в проекте
+    без импортированного кода (3.11)
   У каждого — inputSchema (JSON Schema) и короткое описание на
   английском. Внимание: в Claude API поле называется input_schema, в
   MCP — inputSchema.
@@ -2119,6 +2137,11 @@ templates/prompts/tester.txt
   karkas spec card <часть>[.G1]           что обещает часть; кто опирается на её гарантию
   karkas spec review [<диапазон>]         изменение по тому, что стало гарантироваться иначе
   karkas spec …                           словарь, части, тесты, мутанты, замеры: --help
+  karkas shop find <слова>                готовые блоки по словам (ADR 0096); list, show
+  karkas shop pick "keeps(session)"       наименьшие наборы узлов, которые дают эти гарантии
+  karkas shop take <узел> [--for <блок>]  изменение C-NNNN, которое приносит узел в проект
+  karkas shop verify | pack               проверить узел мелкими неверными правками; блок
+                                          проекта как узел своей папки ([shop] folders)
   karkas trial …                          замер поиска по гарантиям на реальных задачах
   karkas cost [--by …]                    затраты
   karkas mcp [--project <dir>]            MCP-сервер (stdio)

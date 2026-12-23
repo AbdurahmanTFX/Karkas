@@ -83,6 +83,10 @@ inv     a single track with gain 1.0 passes through unchanged
   can compare. A task finds its place by them before any code is read; after a change only the part that changed is read again, and the
   block puts its own formula together from its parts without a model. Tests that notice small wrong changes stand behind a guarantee, and
   `karkas spec review` tells a change by what it guarantees differently ([ADR 0095](docs/adr/0095-formulas-of-parts.md)).
+- **Ready blocks** (`karkas shop`): a cache, a login, sessions, a job queue, undo and others, each with its guarantees, code in C++, Python and
+  JavaScript and tests that were measured by small wrong changes. They are chosen by words or by what has to be guaranteed, without a model, and come
+  into a new project as a change you approve; nobody is paid to write them again. Your own blocks make a shop of your own
+  ([ADR 0096](docs/adr/0096-the-shop-of-nodes.md)).
 - **Pins**: standing instructions on a block or the project for every agent that works there.
 - **Team mode through git**: blocks assigned to people, remarks and requests between them.
 - Import of existing code in any of 28 languages (C/C++, Python, JS/TS, Go, Rust, Java, Kotlin, C#, shell, Lua,
@@ -249,11 +253,12 @@ src/analysis    what the code and the cards say: tree-sitter facts, SQLite index
 src/guarantees  what each part of a block guarantees: comparing, searching, assembling formulas (ADR 0095)
 src/edit        changes made without a model: cards, api headers, generation, import, notes, team
 src/build       the target project built and tested, its failures read
+src/shop        ready blocks: the catalogue, choosing by guarantees, taking one into a project, checking it (ADR 0096)
 src/models      the AIs: APIs, command-line clients, cost, connection, Karkas Hub
 src/agents      roles, tools, the engine from an idea to a closed ticket
 src/apps        karkas (the command line), the MCP server, karkas-gui (the window)
 tests/          integration tests by group, test helpers, fixtures, golden files
-templates/      prompts and target-project templates (embedded into the binary)
+templates/      prompts, target-project templates and the nodes of the shop (embedded into the binary)
 packaging/      icon, .desktop entry, install scripts, Windows resources
 docs/           SPEC.txt (the specification, in Russian), adr/ (decision records), progress.md
 ```

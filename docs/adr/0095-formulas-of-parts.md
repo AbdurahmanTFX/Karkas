@@ -191,6 +191,24 @@ formulas only and workers that get slices, K1 one agent with formulas and code. 
 another side does not count (others measured that an agent finds it on the computer in 26 of 28 runs). A hidden test decides; it was seen failing before the real commit and passing after it. `run` starts nothing without
 `--allow-usd <sum>`, takes each run at its worst price and goes on where it stopped. The report gives each threshold as reached, missed or not measured, with intervals, and names every miss.
 
+## What trying it on other code changed
+
+The layer ran on small projects in C++, Python and JavaScript, on zstd, on the libraries that come with Python and npm, and on this repository, each time with a mistake put in to see
+who notices it. What came out of that:
+
+- **When a test has to be asked again.** The constants and the types a function is made with count beside the functions a test ran. A function that was only defined while its file was
+  loaded did not run.
+- **Whose method a call means.** `store.get()` on an object nobody can tell the type of goes to the block the card names for it; without one it goes nowhere rather than everywhere.
+- **What a function and a call are.** Functions end where they end in Python, Kotlin, Scala and Perl too, and a call inside an f-string or a template string is a call.
+- **What a small wrong change is.** Three more kinds: a negation left out, the two answers of a choice exchanged, an empty answer. They keep to the language of the file: of 20,000 changes
+  of library code 3 could not be read any more. Arguments whose order says nothing (`min(a, b)`) are not exchanged.
+- **Who has to notice it.** The tests of the guarantee, then the other tests of the block: a change in shared code often breaks another promise. Both numbers are said, the card keeps the
+  first.
+- **A change may run without end.** The test is stopped then, with every program it started. A test that is known runs without asking which tests there are: some runners run them all to
+  answer that.
+- **Python keeps compiled files by the second and the size of the source**: a change within the same second was not run at all. The copy has no such files.
+- **A proof whose test is gone is told**, like a function that is gone.
+
 ## Deviations from the plan, and why
 
 - **Parts, not blocks, carry formulas** (the user's idea, after the plan was written).
@@ -231,5 +249,5 @@ another side does not count (others measured that an agent finds it on the compu
 
 ## Not started without the user
 
-The measurement on a repository the models do not know (S1.10), its repetition (S2.14) and everything after gate G2 (an own model, a shop of cards, a subscription) cost money. The
-tools for them are here; the estimate has to be approved first.
+The measurement on a repository the models do not know (S1.10), its repetition (S2.14) and the training of an own model cost money. The tools for them are here; the estimate has to be
+approved first. The shop of cards needs no model: it is built ([ADR 0096](0096-the-shop-of-nodes.md)). A subscription is a decision about the product and no part of the plan.
