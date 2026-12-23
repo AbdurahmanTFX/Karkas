@@ -1,0 +1,33 @@
+@block agents.engine.talk
+purpose the assistant of the chat: talks with the human, hands work to the steps
+kind    leaf
+thread  any
+est     M
+fn      talk(desk, options) -> Result<string>
+fn      history_of(lines, chapter) -> vector<Said>
+call    analysis.views:overview
+call    analysis.views:now
+call    agents.engine.desk:prompt
+call    agents.engine.desk:run
+call    agents.engine.desk:say
+call    agents.engine.desk:schema
+call    agents.engine.design:design
+call    agents.engine.design:expand
+call    agents.engine.ticket:approve
+call    agents.engine.ticket:debug
+call    agents.engine.ticket:implement
+call    agents.engine.ticket:notes
+call    agents.engine.ticket:reject
+call    agents.engine.ticket:run_ticket
+call    agents.engine.ticket:task
+call    agents.tools:reading_tools
+use     base.os
+use     base.text
+use     project.config
+use     project.model
+use     project.records
+use     project.schema
+use     agents.types
+inv     a message starts no work of itself: only a tool the model calls does
+inv     the assistant approves nothing without words of the human that it quotes
+inv     a step the human stopped ends the answer too

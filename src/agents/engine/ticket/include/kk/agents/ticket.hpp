@@ -4,12 +4,14 @@
 #include <vector>
 
 #include "kk/agents/desk.hpp"
+#include "kk/agents/types.hpp"
 #include "kk/base/error.hpp"
 
 namespace kk::agents {
 
-// The assistant of a notes project (docs/adr/0039): one run, read-only tools and proposed edits.
-Result<std::string> notes(Desk& desk, const std::string& request, const std::string& scope);
+// The assistant of a notes project (docs/adr/0039): one run, read-only tools and proposed edits. before: the conversation the
+// request goes on from (docs/adr/0098).
+Result<std::string> notes(Desk& desk, const std::string& request, const std::string& scope, std::vector<Said> before = {});
 
 VoidResult checked_agent(const std::string& agent);
 

@@ -28,7 +28,7 @@
 
 namespace kk::agents {
 
-Result<std::string> notes(Desk& desk, const std::string& request, const std::string& scope) {
+Result<std::string> notes(Desk& desk, const std::string& request, const std::string& scope, std::vector<Said> before) {
   auto s = desk.schema();
   if (!s) return std::unexpected(s.error());
   if (!project::is_notes_project(s->project)) return kk::fail("notes", "not a notes project (project.ksl: lang notes)");
@@ -44,6 +44,7 @@ Result<std::string> notes(Desk& desk, const std::string& request, const std::str
   spec.tier = desk.tier_for("notes", "medium", spec.block);
   spec.system_text = desk.prompt("notes", {});
   spec.context_text = notes_overview(*s, "");
+  spec.history = std::move(before);
   std::string task = "Request of the human: " + std::string(base::trim(request)) + "\n";
   if (about.size() > 1) task += "The human selected these notes and topics: change only them and the notes inside them.\n";
   for (const auto& id : about) {

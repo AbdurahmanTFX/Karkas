@@ -6,10 +6,10 @@ est     L
 fn      approve(desk, what, block) -> Result<string>
 fn      reject(desk, change_id) -> Result<string>
 fn      implement(desk, target) -> Result<string>
-fn      notes(desk, request, scope) -> Result<string>
 fn      task(desk, description, scope, agent) -> Result<string>
 fn      debug(desk, symptom, facts, origin, scope, agent) -> Result<string>
 fn      run_ticket(desk, id, force, note, agent) -> Result<string>
+fn      notes(desk, request, scope, before) -> Result<string>
 call    analysis.cmake:has_own_cmake
 call    analysis.drift:handed_key_issues
 call    analysis.index:block

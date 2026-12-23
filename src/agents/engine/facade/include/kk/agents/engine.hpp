@@ -20,6 +20,7 @@
 namespace kk::agents {
 
 struct Sketch;
+struct TalkOptions;
 
 class Engine {
  public:
@@ -83,6 +84,8 @@ class Engine {
   // Notes projects (docs/adr/0039): the assistant reads the notes, answers the request and proposes
   // edits as N-NNNN (applied at once with auto_approve). `scope`: the note or topic it is about.
   Result<std::string> notes(const std::string& request, const std::string& scope = "");
+  // The assistant of the chat (docs/adr/0098, kk/agents/talk.hpp): it answers, or has the steps above done and tells what came of them.
+  Result<std::string> talk(const TalkOptions& options);
   // ask(block, question): short cheap agent; the answer is appended to the trail (10.5).
   Result<std::string> ask(const std::string& block, const std::string& question, const std::string& ticket);
 

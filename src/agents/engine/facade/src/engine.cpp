@@ -14,6 +14,7 @@
 #include "kk/agents/leaf_outcome.hpp"
 #include "kk/agents/marking.hpp"
 #include "kk/agents/proving.hpp"
+#include "kk/agents/talk.hpp"
 #include "kk/agents/tester.hpp"
 #include "kk/agents/ticket.hpp"
 #include "kk/agents/types.hpp"
@@ -78,6 +79,7 @@ Result<std::string> Engine::run_ticket(const std::string& id, bool force, const 
   return agents::run_ticket(*desk_, id, force, note, agent);
 }
 Result<std::string> Engine::notes(const std::string& request, const std::string& scope) { return agents::notes(*desk_, request, scope); }
+Result<std::string> Engine::talk(const TalkOptions& options) { return agents::talk(*desk_, options); }
 Result<std::string> Engine::ask(const std::string& block, const std::string& question, const std::string& ticket) {
   return agents::ask(*desk_, block, question, ticket);
 }

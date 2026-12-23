@@ -376,6 +376,7 @@ std::string context_body(Desk& desk, Role role, const std::string& block, const 
     }
     case Role::Designer:  // their context is made by their own steps (docs/adr/0093, 0095)
     case Role::Answerer:
+    case Role::Assistant:
       break;
   }
   return out;
