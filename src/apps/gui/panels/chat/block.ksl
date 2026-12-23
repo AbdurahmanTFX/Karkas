@@ -27,6 +27,7 @@ call    apps.gui.state:open_file
 call    apps.gui.work.model:open_link via=queue
 call    apps.gui.work.sessions:waiting
 call    apps.gui.work.sessions:take_back
+call    apps.gui.work.sessions:approve
 use     base.text
 use     project.config
 use     project.model

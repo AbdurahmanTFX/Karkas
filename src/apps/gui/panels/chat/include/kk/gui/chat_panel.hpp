@@ -51,7 +51,9 @@ class ChatPanel {
   void notice(const ChatEntry& e, float col, bool last);  // an error, or something the program says
   void ticket_chips(const Model* m, const std::string& id, std::string status);
   void output_text(const std::string& text, const std::vector<ui::TextSpan>& spans, float col, bool whole);
-  void change_card(const Model* m, const std::string& id, float col);  // what it is for; approve, reject, show, edit
+  // What a change is for; approve, reject, show, edit. asked: the message to the assistant it came of.
+  void change_card(const Model* m, const std::string& id, float col, const ChatEntry* asked);
+  void yes(const std::string& what, const ChatEntry& asked);  // to the assistant, which goes on
   void input_box(const Model* m, ImVec2 at, float w, float h, bool inside_editor);
   void options_menu(bool inside_editor);
   void scope_menu(const Model* m);
@@ -79,6 +81,7 @@ class ChatPanel {
   int tab_ = 0;                  // 0 dialog, 1 live feed of the agents
   ui::TextSelect sel_;           // mouse selection of the chat's texts
   std::vector<std::string> scope_seen_picks_;
+  std::string yes_to_;  // the last change a button approved here
   int slash_at_ = 0;         // the line chosen in what "/" offers
   bool slash_open_ = false;  // the mouse is on it
 };

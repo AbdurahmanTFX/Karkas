@@ -56,6 +56,7 @@ call    agents.engine.desk:lay_nodes
 call    shop.taking:propose_change
 call    shop.taking:fill_cards
 call    shop.catalogue:open_shop
+call    agents.engine.desk:say_spent
 use     base.os
 use     base.templates
 use     base.text

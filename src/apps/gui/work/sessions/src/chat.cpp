@@ -352,15 +352,21 @@ bool Chat::serve_agents() {
 
 bool Chat::send(const std::string& text, const ChatScope& scope) {
   if (is_serve_request(text)) return serve_agents();
+  return send(Message{std::string(base::trim(text)), scope, {}});
+}
+
+bool Chat::approve(const std::string& what, const std::string& words, const ChatScope& scope) { return send(Message{words, scope, what}); }
+
+bool Chat::send(Message m) {
   {
     std::lock_guard lk(mu_);
     if (runs_) {
-      if (base::trim(text).empty()) return false;
-      unsent_.push_back({std::string(base::trim(text)), scope});
+      if (m.text.empty()) return false;
+      unsent_.push_back(std::move(m));
       return true;
     }
   }
-  return start(text, scope);
+  return start(m);
 }
 
 std::vector<std::string> Chat::waiting() const {
@@ -379,23 +385,25 @@ std::string Chat::take_back(std::size_t i) {
 }
 
 void Chat::tick() {
-  Unsent next;
+  Message next;
   {
     std::lock_guard lk(mu_);
     if (runs_ || unsent_.empty()) return;
     next = std::move(unsent_.front());
     unsent_.erase(unsent_.begin());
   }
-  (void)start(next.text, next.scope);
+  (void)start(next);
 }
 
-bool Chat::start(const std::string& text, const ChatScope& scope) {
+bool Chat::start(const Message& m) {
+  const auto& [text, scope, approve] = m;
   std::string error;
   auto args = chat_command(text, &error, scope, notes_);
   std::unique_lock lk(mu_);
   // "/tester ...", "/task ..." and "/debug ..." read as what was asked, with who got it over it, any other "/..." as the command it is.
   const auto named = args.empty() ? NamedAgent{} : named_agent(text);
   const bool talk = !args.empty() && args[0] == "talk";
+  if (talk && !approve.empty()) args.insert(args.begin() + 2, {"--approve", approve});  // behind "talk --recorded"
   const bool direct = args.size() > 2 && (args[0] == "task" || args[0] == "debug") && args[args.size() - 2] == "--";
   const bool command = named.agent.empty() && !talk && !direct && base::trim(text).starts_with('/');
   add_locked({.kind = ChatEntry::Kind::User,

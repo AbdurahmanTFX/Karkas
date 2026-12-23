@@ -14,6 +14,7 @@ fn      title() -> string
 fn      send(text, scope) -> bool
 fn      waiting() -> vector<string>
 fn      take_back(i) -> string
+fn      approve(what, words, scope) -> bool
 call    models.catalog:mcp_client_name
 call    models.connect:launch_client_for
 call    models.connect:launch_clients

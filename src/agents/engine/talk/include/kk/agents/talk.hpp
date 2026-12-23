@@ -18,6 +18,7 @@ struct TalkOptions {
   std::string message;
   std::string scope;   // the blocks the human selected, separated by commas: work stays inside them (docs/adr/0034)
   std::string ticket;  // the ticket the human writes about
+  std::string approve;  // what a button approves together with the message (L0, api, C-NNNN): done before the assistant reads it
   std::vector<project::ConversationLine> before;  // the conversation before this message
   // What the application lends: tools of its own, and the commands of the chat that are no step of the engine.
   std::vector<Tool> tools;

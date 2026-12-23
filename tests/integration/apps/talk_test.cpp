@@ -115,6 +115,18 @@ TEST_CASE("talk: the window writes the conversation itself and gets every line a
   CHECK(asked.find("second") == asked.rfind("second"));
 }
 
+TEST_CASE("talk: what is approved with a message is approved before the AI is asked (ADR 0098)") {
+  Chat c;
+  const auto card = c.p / "blocks/mix/block.ksl";
+  test::write(c.p / ".karkas/changes/C-0001.ksl", "@change C-0001\nfrom    mcp\nreason  it was not said\nstatus  pending\n--- diff\n~ @block mix\n+ inv quiet when nothing plays\n");
+  const auto r = c.karkas("talk 'yes, take it' --approve C-0001");  // the AI has nothing to say
+  CHECK(r.code == 1);
+  CHECK_MESSAGE(contains(r.err, "C-0001 approved"), r.err);
+  CHECK_MESSAGE(contains(r.err, "next: karkas expand mix"), r.err);
+  CHECK(contains(test::read(card), "quiet when nothing plays"));
+  CHECK(contains(c.request(0), "The human approved C-0001 with this message"));
+}
+
 TEST_CASE("talk: an AI that fails is said and kept, a stop ends the wait for it (ADR 0098)") {
   Chat c;
   const auto failed = c.karkas("talk hello");  // the server has nothing to say

@@ -13,6 +13,7 @@ fn      run(spec, host) -> AgentResult
 fn      tier_for(role, fallback) -> string
 fn      sget(j, k) -> string
 fn      lay_nodes() -> string
+fn      say_spent(run) -> void
 call    analysis.index:update
 call    analysis.index:open
 call    analysis.views:view

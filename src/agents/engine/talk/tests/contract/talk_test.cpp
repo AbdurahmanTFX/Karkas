@@ -256,6 +256,62 @@ TEST_CASE("talk: a part of a word is no word of the human (ADR 0098)") {
   CHECK(rig.status(id) == "approved");
 }
 
+TEST_CASE("talk: a yes to one change is no yes to another (ADR 0098)") {
+  Rig rig;
+  const auto first = rig.pending_change();
+  const auto second = rig.pending_change();
+  rig.model.tool("kk_approve", {{"what", second}, {"words", "I approve"}});  // the words before the name of the first
+  rig.model.tool("kk_approve", {{"what", "L0"}, {"words", "I approve " + first}});
+  rig.model.tool("kk_reject", {{"id", second}, {"words", "approve " + first}});
+  rig.model.text("It waits for you.");
+  REQUIRE(rig.talk({.message = "and the other one?", .before = {human("I approve " + first)}}));
+  CHECK(rig.status(second) == "pending");
+  CHECK_FALSE(base::contains(base::join(rig.progress, "\n"), "approves "));
+  for (const std::size_t i : {1U, 2U, 3U}) CHECK_MESSAGE(base::contains(rig.result(i), "about " + first), rig.result(i));
+  // Both are named, both are meant.
+  rig.model.tool("kk_approve", {{"what", second}, {"words", "take " + first}});
+  rig.model.text("Approved.");
+  REQUIRE(rig.talk("take " + first + " and " + second));
+  CHECK(rig.status(second) == "approved");
+  // What is written cannot be rejected any more.
+  rig.model.tool("kk_reject", {{"id", second}, {"words", "no, reject " + second}});
+  rig.model.text("It is in the cards already.");
+  REQUIRE(rig.talk("no, reject " + second));
+  CHECK(rig.status(second) == "approved");
+  CHECK_MESSAGE(base::contains(rig.result(7), second + " is approved"), rig.result(7));
+}
+
+TEST_CASE("talk: the button under a change is the yes of the human, the program approves and the assistant goes on (ADR 0098)") {
+  Rig rig;
+  const auto id = rig.pending_change();
+  rig.model.text("The card is written.");
+  const auto r = rig.talk({.message = "I approve " + id, .approve = id});
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(rig.status(id) == "approved");
+  CHECK(base::contains(rig.request(0), "The human approved " + id + " with this message, it is done:\n" + id + " approved: 1 card(s) written"));
+  CHECK(base::contains(rig.request(0), "karkas expand mix"));  // what comes next, as the step says it
+  const auto said = [&](const std::string& line) { return std::ranges::count_if(rig.progress, [&](const std::string& l) { return l.starts_with(line); }); };
+  CHECK(said(id + " approved: 1 card(s) written") == 1);
+  CHECK_MESSAGE(said("next: karkas expand mix") == 1, base::join(rig.progress, "\n"));  // its button is there also when the assistant starts nothing
+
+  // What cannot be approved is said at once, no AI is asked about it.
+  const auto again = rig.talk({.message = "I approve " + id, .approve = id});
+  REQUIRE_FALSE(again);
+  CHECK_MESSAGE(base::contains(again.error().message, id + " is approved"), again.error().message);
+  CHECK(rig.model.calls.size() == 1);
+}
+
+TEST_CASE("talk: what became of a change since is told with the message (ADR 0098)") {
+  Rig rig;
+  const auto decided = rig.pending_change();
+  const auto open = rig.pending_change();
+  REQUIRE(edit::ChangeStore(rig.p.path()).set_status(decided, "rejected"));  // in the side bar
+  rig.model.text("Why not?");
+  REQUIRE(rig.talk("I did not like it"));
+  CHECK(base::contains(rig.request(0), decided + " was rejected: it was not said"));
+  CHECK_FALSE(base::contains(rig.request(0), open + " was"));  // it waits, as the state says
+}
+
 TEST_CASE("talk: with Auto the assistant needs no words to approve (ADR 0098)") {
   Rig rig;
   rig.cfg.auto_approve = true;

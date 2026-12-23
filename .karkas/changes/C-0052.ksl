@@ -1,0 +1,11 @@
+@change C-0052
+from    mcp
+reason  Which AI a run had and what it cost is said the same way by the assistant of a project and of notes (ADR 0098)
+status  approved
+--- diff
+~ @block agents.engine.desk
++ fn say_spent(run) -> void
+~ @block agents.engine.talk
++ call agents.engine.desk:say_spent
+~ @block agents.engine.ticket
++ call agents.engine.desk:say_spent

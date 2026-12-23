@@ -98,6 +98,9 @@ class Chat {
   // Runs the command of a message, or keeps it until the one that runs has ended (waiting()). False (with an Error entry) when
   // there is no such command or it cannot start.
   bool send(const std::string& text, const ChatScope& scope = {});
+  // The human's yes by a button under an answer: the program approves `what` (L0, api, C-NNNN), then the assistant reads `words` and
+  // goes on with what it was for (docs/adr/0098).
+  bool approve(const std::string& what, const std::string& words, const ChatScope& scope = {});
   // What was written while another message was worked on, in order; tick() (every frame) sends the next of it once nothing runs.
   [[nodiscard]] std::vector<std::string> waiting() const;
   void tick();
@@ -124,11 +127,13 @@ class Chat {
   bool wait(std::chrono::milliseconds timeout);
 
  private:
-  struct Unsent {
+  struct Message {
     std::string text;
     ChatScope scope;
+    std::string approve;  // what a button approves with it
   };
-  bool start(const std::string& text, const ChatScope& scope);
+  bool send(Message m);
+  bool start(const Message& m);
   void add(ChatEntry e);
   void add_locked(ChatEntry e);
   void reader(int out_fd, int err_fd, pid_t pid);
@@ -139,7 +144,7 @@ class Chat {
   std::uint64_t serial_ = 0;
   pid_t pid_ = 0;
   std::shared_ptr<void> child_;  // Windows: the base::win::Child of the command (docs/adr/0046)
-  std::vector<Unsent> unsent_;
+  std::vector<Message> unsent_;
   bool busy_ = false;
   bool runs_ = false;  // the command, also after its answer: a client that gave it takes a moment to end (docs/adr/0098)
   bool talks_ = false;  // it is the assistant

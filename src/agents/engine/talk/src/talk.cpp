@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "assistant_tools.hpp"
+#include "kk/agents/approve.hpp"
 #include "kk/agents/desk.hpp"
 #include "kk/agents/ticket.hpp"
 #include "kk/agents/types.hpp"
@@ -40,7 +41,7 @@ constexpr std::size_t kTicketText = 4'000;
 constexpr const char* kHumanApproves =
     "A change of the cards (C-NNNN), the design (L0) and the interfaces (api) wait for the human. Say in a few words what would change\n"
     "and let them decide: they press Approve or Reject under your answer, or they tell you. Then kk_approve or kk_reject with their own\n"
-    "words as the quote. Never decide in their place.";
+    "words as the quote. Never decide in their place. Their yes is also the go-ahead for what it was for: start the next step at once.";
 constexpr const char* kAuto =
     "The human switched on Auto: what the agents propose is approved at once and nothing waits for a yes.";
 
@@ -65,9 +66,20 @@ std::string about_project(Desk& desk, const project::Schema& s, std::size_t room
                            : block_list(s, room));
 }
 
-// The message, after what holds at this moment.
-std::string with_state(Desk& desk, const TalkOptions& o, const project::Schema& s, const std::string& message) {
-  std::string state = analysis::Views(*desk.idx).now();
+// What became of the last changes of the cards: a change may have been decided by a button since it was talked about.
+std::string last_decided(const Desk& desk, const std::string& just_now) {
+  constexpr std::size_t kLast = 3;
+  std::vector<std::string> out;
+  const auto all = desk.changes.list().value_or(std::vector<project::Change>{});
+  for (auto c = all.rbegin(); c != all.rend() && out.size() < kLast; ++c) {
+    if (c->status.value != "pending" && c->id != just_now) out.push_back(fmt::format("{} was {}: {}\n", c->id, c->status.value, base::truncate_utf8(c->reason.value, 100)));
+  }
+  return base::join(out, "");
+}
+
+// The message, after what holds at this moment. approved: what its button has approved, as the step says it.
+std::string with_state(Desk& desk, const TalkOptions& o, const project::Schema& s, const std::string& message, const std::string& approved) {
+  std::string state = analysis::Views(*desk.idx).now() + last_decided(desk, o.approve);
   for (const auto& id : project::scope_blocks(o.scope)) {
     const auto* b = s.find(id);
     state += fmt::format("The human selected the block {}{}: the message may be about it, and work you start stays inside what is selected.\n", id,
@@ -77,6 +89,7 @@ std::string with_state(Desk& desk, const TalkOptions& o, const project::Schema& 
     const auto text = base::read_file(desk.tickets.file(o.ticket));
     state += fmt::format("The human writes about the ticket {}:\n{}\n", o.ticket, text ? base::truncate_utf8(*text, kTicketText) : "(there is no such ticket)");
   }
+  if (!approved.empty()) state += fmt::format("The human approved {} with this message, it is done:\n{}", o.approve, approved);
   return "[Karkas: how things stand now, for your information; nobody asks you to work on it.\n" + state + "]\n\n" + message;
 }
 
@@ -135,6 +148,13 @@ Result<std::string> talk(Desk& desk, const TalkOptions& options) {
   const auto* model = desk.cfg.tier(tier);
   const Room room = desk.cfg.mcp() || (model != nullptr && model->is_mcp()) ? kClientRoom : Room{};
   auto before = history_of(options.before, room.chapter);
+  std::string approved;
+  if (!options.approve.empty()) {
+    auto r = approve(desk, options.approve);
+    if (!r) return std::unexpected(r.error());
+    approved = std::move(*r);
+    desk.say(approved.substr(0, approved.find('\n')));
+  }
   const auto s = desk.schema();
   if (!s) return std::unexpected(s.error());
   if (project::is_notes_project(s->project)) {
@@ -148,7 +168,7 @@ Result<std::string> talk(Desk& desk, const TalkOptions& options) {
   spec.system_text = desk.prompt("assistant", {{"approvals", desk.cfg.auto_approve ? kAuto : kHumanApproves}});
   spec.context_text = about_project(desk, *s, room.blocks);
   spec.history = std::move(before);
-  spec.task_text = with_state(desk, options, *s, message);
+  spec.task_text = with_state(desk, options, *s, message, approved);
   spec.converses = true;
   spec.max_steps = desk.cfg.max_steps_assistant;
   spec.max_tokens = desk.cfg.max_tokens_per_run;
@@ -157,7 +177,7 @@ Result<std::string> talk(Desk& desk, const TalkOptions& options) {
   const auto waited = waiting(desk);
   AssistantTools tools(desk, options, *s);
   const auto r = desk.run(spec, tools);
-  say_what_waits(desk, waited, tools.last_step());
+  say_what_waits(desk, waited, tools.last_step().empty() ? approved : tools.last_step());
   desk.say_spent(r);
   if (r.outcome == "cancelled") return kk::fail("cancelled", "stopped");
   if (r.outcome != "answer") return kk::fail("talk", why_no_answer(r));

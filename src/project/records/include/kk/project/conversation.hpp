@@ -16,7 +16,7 @@ struct ConversationLine {
   enum class Kind { User, Progress, Log, Said, Result, Error, Info };
   Kind kind = Kind::Info;
   std::string text;
-  std::string mode;    // of User: "talk" | "task" | "notes" | "command" ("bug" | "idea" before ADR 0098)
+  std::string mode;    // of User: "talk" | "task" | "bug" | "command" ("idea" | "notes" before ADR 0098); of Said and Result: "talk"
   std::string ticket;  // the ticket the command worked on (when known)
   std::int64_t ts = 0;
   std::string scope;   // of User: what it is about, "block <ids>" | "ticket <id>" | "" = the project

@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -69,6 +70,13 @@ std::string next_label(const std::string& command) {
   if (command == "/expand --all") return tr("Open up the groups");
   if (command == "/implement all") return tr("Write the code");
   return command.substr(1);
+}
+
+// What a message was about, as it is kept with it.
+ChatScope scope_of(const ChatEntry& e) {
+  if (e.scope.starts_with("block ")) return {ChatScope::Kind::Block, e.scope.substr(6)};
+  if (e.scope.starts_with("ticket ")) return {ChatScope::Kind::Ticket, e.scope.substr(7)};
+  return {};
 }
 
 // A row that opens and closes what is under it: a chevron and a word. True = open.
@@ -365,11 +373,21 @@ void ChatPanel::output_text(const std::string& text, const std::vector<ui::TextS
   if (more && !whole && ImGui::TextLink(*all ? tr("Less") : tr("Show all"))) *all = !*all;
 }
 
-void ChatPanel::change_card(const Model* m, const std::string& id, float col) {
+void ChatPanel::yes(const std::string& what, const ChatEntry& asked) {
+  // The human's yes under an answer of the assistant: the program approves, then the assistant goes on with what it was for.
+  const auto words = what == "L0"    ? std::string(tr("I approve the schema (L0)"))
+                     : what == "api" ? std::string(tr("I approve the api"))
+                                     : fmt::format(fmt::runtime(tr("I approve {}")), what);
+  if (s_.chat.approve(what, words, scope_of(asked))) yes_to_ = what;
+}
+
+void ChatPanel::change_card(const Model* m, const std::string& id, float col, const ChatEntry* asked) {
   // A change of the schema that waits for the human: what it is for, and what can be done with it.
   const auto* change = change_of(m, id);
   if (change == nullptr) return;  // named, but gone
-  const bool pending = change->status.value == "pending";
+  const bool waits = change->status.value == "pending";
+  const bool said_yes = waits && yes_to_ == id && (s_.chat.busy() || !s_.chat.waiting().empty());  // the program is at it
+  const bool pending = waits && !said_yes;
   const float fs = ImGui::GetFontSize();
   ImGui::PushID(id.c_str());
   ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::col(theme::kCardBg));
@@ -379,7 +397,7 @@ void ChatPanel::change_card(const Model* m, const std::string& id, float col) {
   ImGui::TextColored(theme::col(pending ? theme::kOrange : theme::kTextMuted), "%s", with_icon(Icon::Changes, id).c_str());
   if (!pending) {
     ImGui::SameLine();
-    ui::muted("%s", change->status.value == "rejected" ? tr("rejected") : tr("approved"));
+    ui::muted("%s", said_yes ? tr("being approved...") : change->status.value == "rejected" ? tr("rejected") : tr("approved"));
   }
   if (!change->reason.value.empty()) {
     ImGui::PushTextWrapPos(0);
@@ -395,7 +413,13 @@ void ChatPanel::change_card(const Model* m, const std::string& id, float col) {
   };
   if (pending) {
     ImGui::Spacing();
-    if (ui::primary_button(with_icon(Icon::Check, tr("Approve")))) s_.worker.approve_change(id);
+    if (ui::primary_button(with_icon(Icon::Check, tr("Approve")))) {
+      if (asked != nullptr && !s_.chat.busy()) {
+        yes(id, *asked);
+      } else {
+        s_.worker.approve_change(id);
+      }
+    }
     ui::same_line_if_fits(ui::icon_button_width(Icon::Close, tr("Reject")), 6);
     if (ui::icon_button("reject_c", Icon::Close, nullptr, false, tr("Reject"))) s_.worker.reject_change(id);
     ui::same_line_if_fits(ui::icon_button_width(Icon::Schema, nullptr) + ui::icon_button_width(Icon::Pencil, nullptr) + 2, 6);
@@ -473,6 +497,7 @@ void ChatPanel::answer_turn(const Model* m, const ChatTurn& t, std::size_t i, co
   const auto& s = shown_[i];
   const bool result = e.kind == ChatEntry::Kind::Result;
   const bool busy = s_.chat.busy();
+  const ChatEntry* asked = t.user != ChatTurn::kNone && cache_[t.user].mode == "talk" ? &cache_[t.user] : nullptr;  // the assistant answers it
   if (!result) {
     notice(e, col, last);
     if (left.tickets.empty() && left.changes.empty() && left.next.empty() && left.proposals.empty()) return;
@@ -528,7 +553,7 @@ void ChatPanel::answer_turn(const Model* m, const ChatTurn& t, std::size_t i, co
     if (std::ranges::find(proposals, p) == proposals.end()) proposals.push_back(p);
   }
   if (!changes.empty() || !proposals.empty()) ImGui::Dummy(ImVec2(1, fs * 0.3f));
-  for (const auto& c : changes) change_card(m, c, col);
+  for (const auto& c : changes) change_card(m, c, col, asked);
   for (const auto& p : proposals) proposal_buttons(s_, m, p);
   // What can be done next, then the quiet tools of the answer.
   const std::string& ticket = !s.answer.ticket.empty() ? s.answer.ticket : !left.tickets.empty() ? left.tickets.back() : e.ticket;
@@ -547,7 +572,12 @@ void ChatPanel::answer_turn(const Model* m, const ChatTurn& t, std::size_t i, co
       if (cmd == "/ticket run " + ticket) continue;
       const std::string label = next_label(cmd);
       place(ImGui::CalcTextSize(label.c_str()).x + 24);
-      if (ui::primary_button(label)) (void)s_.chat.send(cmd);
+      if (!ui::primary_button(label)) continue;
+      if (asked != nullptr && (cmd == "/approve L0" || cmd == "/approve api")) {
+        yes(cmd.substr(std::string_view("/approve ").size()), *asked);
+      } else {
+        (void)s_.chat.send(cmd);
+      }
     }
     if (const auto* row = ticket_of(m, ticket); row != nullptr && !row->status.empty() && row->status != "closed") {
       // Its last agent ran on an AI the agents no longer go to (ADR 0081): said, and the button says what it does.

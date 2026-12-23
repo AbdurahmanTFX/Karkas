@@ -58,6 +58,20 @@ std::string plain(std::string_view s) {
   return out;
 }
 
+// What a text names of all that can wait for the human: L0, api, C-NNNN.
+std::set<std::string> things_in(const std::string& text) {
+  std::set<std::string> out;
+  const auto words = base::split_ws(plain(text));
+  for (std::size_t i = 0; i < words.size(); ++i) {
+    if (words[i] == "l0") out.insert("L0");
+    if (words[i] == "api") out.insert("api");
+    if (words[i] != "c" || i + 1 == words.size()) continue;
+    const auto& number = words[i + 1];
+    if (number.size() >= 4 && std::ranges::all_of(number, [](char c) { return c >= '0' && c <= '9'; })) out.insert("C-" + number);
+  }
+  return out;
+}
+
 // What a call is about, for the line the human sees while it runs.
 std::string about(const json& in) {
   for (const char* key : {"block", "path", "name", "id", "text", "pattern", "task", "part", "what"}) {
@@ -156,16 +170,18 @@ AssistantTools::AssistantTools(Desk& desk, const TalkOptions& options, const pro
       {{"what", text("L0 (the design of the top level), api (the interfaces) or a change C-NNNN")}, {"block", text("with api: only this block and what is inside")}, {"words", text(kWords.c_str())}},
       {"what"}, [this](const json& in) -> Result<std::string> {
         if (!desk_.cfg.auto_approve) {
-          if (const auto q = quoted(in); !q) return std::unexpected(q.error());
+          if (const auto q = quoted(in, base::json_text(in, "what")); !q) return std::unexpected(q.error());
           desk_.say(fmt::format("approves {} on the words \"{}\"", base::json_text(in, "what"), base::trim(base::json_text(in, "words"))));
         }
         return approve(desk_, base::json_text(in, "what"), base::json_text(in, "block"));
       });
   add("kk_reject", "Reject a change that waits for the human, on their word.", {{"id", text("C-NNNN")}, {"words", text(kWords.c_str())}}, {"id"}, [this](const json& in) -> Result<std::string> {
+    const auto id = base::json_text(in, "id");
     if (!desk_.cfg.auto_approve) {
-      if (const auto q = quoted(in); !q) return std::unexpected(q.error());
+      if (const auto q = quoted(in, id); !q) return std::unexpected(q.error());
     }
-    return reject(desk_, base::json_text(in, "id"));
+    if (const auto c = desk_.changes.load(id); c && c->status.value != "pending") return kk::fail("talk", fmt::format("{} is {}: it does not wait any more", id, c->status.value));
+    return reject(desk_, id);
   });
 }
 
@@ -252,14 +268,23 @@ Result<std::string> AssistantTools::bounded(const std::string& asked) const {
   return asked;
 }
 
-VoidResult AssistantTools::quoted(const json& in) const {
+VoidResult AssistantTools::quoted(const json& in, const std::string& what) const {
   const auto words = plain(base::json_text(in, "words"));
   if (words.size() < 3) return kk::fail("talk", "this is for the human to decide. words: what they wrote that says so, copied from this conversation");
-  const auto wrote = [&](const std::string& t) { return base::contains(plain(t), words); };
+  const auto meant = things_in(what);
+  std::string other;  // the words are there, but about something else
+  const auto wrote = [&](const std::string& t) {
+    if (!base::contains(plain(t), words)) return false;
+    const auto about = things_in(t);
+    const bool fits = meant.empty() || about.empty() || std::ranges::any_of(meant, [&](const std::string& m) { return about.contains(m); });
+    if (!fits) other = base::join({about.begin(), about.end()}, ", ");
+    return fits;
+  };
   if (wrote(o_.message)) return {};
   for (const auto& l : o_.before) {
     if (l.kind == project::ConversationLine::Kind::User && l.mode != "command" && wrote(l.text)) return {};
   }
+  if (!other.empty()) return kk::fail("talk", fmt::format("the human wrote that about {}, not about {}. Tell them what waits and let them decide", other, what));
   return kk::fail("talk", "the human did not write that in this conversation. Tell them what waits and let them decide; when they say yes, quote it as they wrote it");
 }
 

@@ -101,12 +101,13 @@ void record(const fs::path& root, Line::Kind kind, const std::string& text) { (v
 
 AutoRegister reg([](CLI::App& cli, App& app) {
   auto* cmd = cli.add_subcommand("talk", "talk with the assistant: it knows the project, answers, and has what you ask for done by the agents");
-  static std::string message, ticket;
+  static std::string message, ticket, approve;
   static std::vector<std::string> blocks;
   static bool recorded = false;
   cmd->add_option("message", message, "what you say")->required();
   cmd->add_option("--block", blocks, "the block the message is about: work stays inside it; repeat it for several (or a,b)");
   cmd->add_option("--ticket", ticket, "the ticket the message is about");
+  cmd->add_option("--approve", approve, "what you approve with the message: L0, api or a change C-NNNN; it is done before the assistant reads it");
   cmd->add_flag("--recorded", recorded, "for karkas-gui: it keeps the conversation (.karkas/chat.jsonl) and has written the message to it");
   cmd->callback([&app] {
     const auto root = app.root();
@@ -114,6 +115,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     o.message = message;
     o.scope = base::join(blocks, ", ");
     o.ticket = ticket;
+    o.approve = approve;
     o.before = project::load_conversation(root);
     if (recorded) {
       const auto last = std::find_if(o.before.rbegin(), o.before.rend(), [](const Line& l) { return l.kind == Line::Kind::User; });

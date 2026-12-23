@@ -36,8 +36,9 @@ class AssistantTools final : public IToolHost {
   ToolOutcome command(const nlohmann::json& in);
   // The blocks a piece of work may touch: those the call names, inside the ones the human selected.
   [[nodiscard]] Result<std::string> bounded(const std::string& asked) const;
-  // The human wrote these words in this conversation, or the reason why they do not count.
-  [[nodiscard]] VoidResult quoted(const nlohmann::json& in) const;
+  // The human wrote these words in this conversation, about `what` when they name something that waits (L0, api, C-NNNN); or the reason
+  // why they do not count.
+  [[nodiscard]] VoidResult quoted(const nlohmann::json& in, const std::string& what = "") const;
 
   Desk& desk_;
   const TalkOptions& o_;

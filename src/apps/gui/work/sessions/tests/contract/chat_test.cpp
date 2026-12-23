@@ -361,6 +361,27 @@ TEST_CASE("chat: what is written while the assistant works waits its turn and ca
   CHECK(said == Args{"first talk", "second talk", "/check command"});
 }
 
+TEST_CASE("chat: the yes of a button goes to the assistant with what it approves (ADR 0098)") {
+  test::TempDir d{"chat"};
+  const auto root = d.path() / "proj";
+  std::filesystem::create_directories(root / ".karkas");
+  auto cli = fake_cli(d, "printf '%s ' \"$@\" >> \"$(dirname \"$0\")/args\"\necho ok\n");
+  gui::Chat chat(root, cli, {});
+  REQUIRE(chat.send("first"));
+  REQUIRE(chat.approve("C-0002", "I approve C-0002", {gui::ChatScope::Kind::Block, "mix"}));  // it waits its turn like a message
+  CHECK(chat.waiting() == Args{"I approve C-0002"});
+  REQUIRE(chat.wait(std::chrono::seconds(10)));
+  chat.tick();
+  REQUIRE(chat.wait(std::chrono::seconds(10)));
+  const auto to = "--project " + root.string() + " talk --recorded ";
+  CHECK(test::read(d / "args") == to + "-- first " + to + "--approve C-0002 --block mix -- I approve C-0002 ");
+  const auto said = of_kind(chat.entries(), ChatEntry::Kind::User);
+  REQUIRE(said.size() == 2);
+  CHECK(said[1].text == "I approve C-0002");
+  CHECK(said[1].mode == "talk");
+  CHECK(said[1].scope == "block mix");
+}
+
 TEST_CASE("chat: a stopped answer says so once (ADR 0098)") {
   test::TempDir d{"chat"};
   const auto root = d.path() / "proj";
