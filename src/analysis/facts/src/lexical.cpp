@@ -506,8 +506,17 @@ const Rules& rules_of(const std::string& id) {
   return it == all.end() ? none : it->second;
 }
 
-// Words that look like calls but are the language: "if (", "for (", "return (".
-const std::set<std::string>& keywords() {
+// Words that look like calls but are the language: "if (", "for (", "return (". What only another language keeps for itself is a
+// name like any other: done(), include() and end() are good methods in JavaScript.
+const std::set<std::string>& keywords(const std::string& lang) {
+  static const std::set<std::string> script = {
+      "if",       "for",    "while",  "switch", "catch",      "return", "function", "typeof", "await", "async", "yield",
+      "do",       "else",   "case",   "in",     "of",         "new",    "delete",   "void",   "throw", "super", "import",
+      "export",   "class",  "extends", "instanceof", "with",  "let",    "var",      "const",  "static", "require", "constructor", "finally", "try"};
+  static const std::set<std::string> python = {
+      "if",     "elif",  "else", "for",  "while",  "return", "def",   "class", "lambda", "and",   "or",    "not",  "in",   "is",
+      "assert", "del",   "raise", "except", "try", "finally", "with", "yield", "await",  "async", "import", "from", "as",
+      "global", "nonlocal", "pass", "break", "continue", "super", "self"};
   static const std::set<std::string> k = {
       "if",     "for",     "while",   "switch",  "catch",   "return",   "sizeof",   "function", "def",     "elif",
       "else",   "when",    "match",   "with",    "fn",      "func",     "fun",      "typeof",   "await",
@@ -518,7 +527,8 @@ const std::set<std::string>& keywords() {
       "super",  "this",    "self",    "throw",   "throws",  "instanceof", "delete", "void",     "defer",
       "unsafe", "impl",    "where",   "let",     "var",     "const",    "static",   "public",   "private", "protected",
       "elsif",  "rescue",  "ensure",  "begin",   "module",  "require_relative", "fi", "guard",  "repeat",  "constructor"};
-  return k;
+  if (lang == "javascript" || lang == "typescript") return script;
+  return lang == "python" ? python : k;
 }
 
 const std::set<std::string>& shell_words() {
@@ -870,7 +880,7 @@ class LexicalScan {
   std::string declaration(const Line& l) {
     const std::string& line = l.code;
     const Scope* cls = l.cls;
-    const auto& kw = keywords();
+    const auto& kw = keywords(lang_.id);
     std::string decl_name;
     for (const auto& d : rules_.decls) {
       if (l.in_function) break;  // a local function or class is nobody else's
@@ -1044,7 +1054,7 @@ class LexicalScan {
     static const std::regex kShellCommand =
         rx("(?:^|[;&|`({]|\\)\\s|\\$\\(|\\bthen\\b|\\bdo\\b|\\belse\\b)\\s*([A-Za-z_][\\w.-]*)(?=\\s|$|;|\\))");
     const std::string& line = l.code;
-    const auto& kw = keywords();
+    const auto& kw = keywords(lang_.id);
     if (rules_.calls == Calls::Parens) {
       bool skipped_decl = false;
       for (std::sregex_iterator it(line.begin(), line.end(), kCall), end; it != end; ++it) {
