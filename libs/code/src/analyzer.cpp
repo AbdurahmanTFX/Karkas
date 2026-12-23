@@ -216,6 +216,7 @@ struct Walker {
         if (t == "identifier") name = text_of(f, src);
         if (t == "field_expression") name = text_of(field(f, "field"), src);
         if (t == "qualified_identifier" || t == "template_function") name = declarator_name(f, src, &before);
+        if (before.empty() && text_of(f, src).starts_with("::")) before = "::";
       }
       if (!name.empty()) facts.refs.push_back(index::RefFact{line_of(n), "call", name, false, before});
     }
@@ -667,6 +668,10 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
   }
   auto may_mean = [&](const index::RefFact& r, const std::string& blk) {
     if (r.scope.empty()) return true;
+    if (r.scope == "::") {  // ::kill() is no kill() of a class
+      const auto it = exported.find(blk);
+      return it != exported.end() && std::ranges::any_of(it->second, [&](const auto* s) { return s->name == r.target && s->scope.empty(); });
+    }
     const auto parts = core::split(r.scope.substr(0, r.scope.find('<')), ':');
     return parts.empty() || scopes[blk].contains(parts.back());
   };
@@ -684,6 +689,10 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
 
   // D01 / D02 + resolved include refs; D09 call heuristics.
   const auto& kCommon = common_call_names();
+  const auto shared = [&](const std::string& blk) {
+    const auto* b = schema.find(blk);
+    return b != nullptr && b->kind == core::BlockKind::Shared;
+  };
   for (const auto& f : facts.files) {
     auto it = facts.facts.find(f.path);
     if (it == facts.facts.end() || f.block.empty()) continue;
@@ -720,14 +729,15 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
         const auto& candidates = named == fn_owners.end() ? kNoOwner : named->second;
         for (const auto& blk : candidates) {
           if (blk == f.block || !may_mean(r, blk)) continue;
-          const auto* ob = schema.find(blk);
-          if (allowed[f.block].contains(blk) || (ob != nullptr && ob->kind == core::BlockKind::Shared)) allowed_owner = true;
+          // A shared block is for everybody: only a call that names its namespace or class is held against the card.
+          if (allowed[f.block].contains(blk) || (shared(blk) && (r.scope.empty() || r.scope == "::"))) allowed_owner = true;
           owners.push_back(blk);
         }
         if (!owners.empty()) out.refs.push_back(index::ResolvedRef{f.block, f.path, r.line, owners.front(), "api", "call"});
         if (!entry && !allowed_owner && owners.size() == 1) {
-          issue("D09", 'W', f.block, fmt::format("calls {}() of {} without a call link (heuristic)", r.target, owners[0]),
-                f.path, r.line);
+          issue("D09", 'W', f.block,
+                fmt::format("calls {}() of {} without a {} (heuristic)", r.target, owners[0], shared(owners[0]) ? "use line" : "call link"), f.path,
+                r.line);
         }
       }
     }

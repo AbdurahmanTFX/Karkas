@@ -182,6 +182,33 @@ TEST_CASE("drift D09: call into a block without a call link (heuristic)") {
   CHECK(core::contains(d[0].message, "set_cutoff() of dsp.lowpass"));
 }
 
+TEST_CASE("drift D09: a function of a shared block reached through the header of a neighbour needs the use line") {
+  test::TempDir d{"shared_call"};
+  test::write(d / "project.ksl", "@project site\nlang    cpp\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\n");
+  const auto block = [&](const std::string& id, const std::string& lines, const std::string& api, const std::string& impl) {
+    test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose p\nthread main\n" + lines);
+    if (!api.empty()) test::write(d / ("blocks/" + id + "/api/" + id + ".hpp"), "#pragma once\n" + api);
+    if (!impl.empty()) test::write(d / ("blocks/" + id + "/impl/" + id + ".cpp"), impl);
+  };
+  block("records", "kind shared\n", "namespace records { bool in_scope(int block); }\n", "namespace records { bool in_scope(int block) { return block > 0; } }\n");
+  block("desk", "kind leaf\nfn seat() -> int\nuse records\n", "#include \"records.hpp\"\nnamespace desk { int seat(); }\n", "namespace desk { int seat() { return 1; } }\n");
+  const auto says = [&](const std::string& links, const std::string& code) {
+    block("designer", "kind leaf\nfn look() -> bool\ncall desk:seat\n" + links, "namespace designer { bool look(); }\n",
+          "#include \"desk.hpp\"\nnamespace designer { bool look() { return " + code + "; } }\n");
+    const auto s = core::load_schema(d.path());
+    REQUIRE(s);
+    std::string out;
+    for (const auto& i : code::check_drift(*s)) {
+      if (i.code == "D09") out += i.block + ": " + i.message + "\n";
+    }
+    return out;
+  };
+  CHECK(says("", "records::in_scope(desk::seat())") == "designer: calls in_scope() of records without a use line (heuristic)\n");
+  CHECK(says("use records\n", "records::in_scope(desk::seat())").empty());
+  // Without its namespace the name alone says too little of a block everybody may use.
+  CHECK(says("", "in_scope(desk::seat())").empty());
+}
+
 TEST_CASE("drift D09: a qualified call of another class or of the standard library is no call into the block (T-0007)") {
   Broken p;
   p.edit("blocks/mix/impl/mix.cpp", "    out.assign(len, Frame{});",
@@ -189,6 +216,14 @@ TEST_CASE("drift D09: a qualified call of another class or of the standard libra
   CHECK(p.with("D09").empty());
   // Through the namespace of the block it is one.
   p.edit("blocks/mix/impl/mix.cpp", "    std::set_cutoff(1.0f, 2.0f);", "    wk::set_cutoff(1.0f, 2.0f);");
+  CHECK(p.with("D09").size() == 1);
+}
+
+TEST_CASE("drift D09: a call with :: in front means what is in no namespace, a call of the system among others") {
+  Broken p;
+  p.edit("blocks/mix/impl/mix.cpp", "    out.assign(len, Frame{});", "    out.assign(len, Frame{});\n    ::set_cutoff(1.0f, 2.0f);");
+  CHECK(p.with("D09").empty());
+  p.edit("blocks/dsp/lowpass/api/lowpass.hpp", "namespace wk {", "void set_cutoff(float hz, float q);\n\nnamespace wk {");
   CHECK(p.with("D09").size() == 1);
 }
 
