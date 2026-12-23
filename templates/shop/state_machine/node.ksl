@@ -12,7 +12,7 @@ purpose moves from state to state by a table of what is allowed
 kind    leaf
 thread  main
 est     S
-fn      state() -> state
+fn      state() -> string
 fn      can(event) -> bool
 fn      fire(event) -> bool
 inv     an event leads to the state the table names, and nowhere else

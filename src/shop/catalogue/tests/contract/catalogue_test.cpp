@@ -35,7 +35,7 @@ find    count tally счётчик
 group   ours
 version 3
 G1      число растёт на один
-checked python G1=0.90
+checked python code=0123456789abcdef all=0.95 G1=0.90
 
 @block counter
 purpose counts
@@ -113,9 +113,6 @@ TEST_CASE("shop: a folder of our own nodes stands beside the others and may repl
   CHECK(n->folder == f.dir.path().generic_string());
   CHECK(n->find == std::vector<std::string>{"count", "tally", "счётчик"});
   CHECK(n->gives_ru.at(1) == "число растёт на один");
-  CHECK(n->kill("python", 1) == doctest::Approx(0.9));
-  CHECK(n->kill("python", 2) == -1);
-  CHECK(n->kill("cpp", 1) == -1);
   CHECK(list(shop::check_node(c, *n)) == "");
   CHECK(std::ranges::is_sorted(c.nodes, {}, &shop::Node::id));
 
@@ -123,6 +120,35 @@ TEST_CASE("shop: a folder of our own nodes stands beside the others and may repl
   shop::add_folder(c, f.dir.path());
   CHECK(c.nodes.size() == before + 1);
   CHECK(c.find("cache")->purpose == "counts");
+}
+
+TEST_CASE("shop: what was measured counts for the files it was measured on") {
+  Folder f;
+  auto node = [&] {
+    shop::Catalogue c;
+    shop::add_folder(c, f.dir.path());
+    REQUIRE_MESSAGE(c.find("counter") != nullptr, list(c.problems));
+    return *c.find("counter");
+  };
+  auto kill = [&](std::string_view language = "python", int guarantee = 1) { return node().kill(language, guarantee); };
+  f.counter();
+  CHECK(kill() == -1);  // another hash than that of these files
+  CHECK(node().noticed("python") == -1);
+  const auto now = node().hash("python");
+  CHECK(now.size() == 16);
+  f.file("counter/node.ksl", base::replace_all(kCounter, "0123456789abcdef", now));
+  CHECK(kill() == doctest::Approx(0.9));
+  CHECK(kill("python", 2) == -1);
+  CHECK(kill("cpp", 1) == -1);
+  CHECK(node().noticed("python") == doctest::Approx(0.95));
+  CHECK(node().noticed("cpp") == -1);
+  f.file("counter/python/counter.py", "def next(): ...\r\n");  // the line ends of Windows
+  CHECK(kill() == doctest::Approx(0.9));
+  f.file("counter/python/counter.py", "def next(): return 1\n");
+  CHECK(kill() == -1);
+  f.file("counter/python/counter.py", "def next(): ...\n");
+  f.file("counter/python/tests/unit/test_counter.py", std::string(kCounterTest) + "\n");
+  CHECK(kill() == -1);
 }
 
 TEST_CASE("shop: a node with the line ends of Windows") {
@@ -181,6 +207,7 @@ TEST_CASE("shop: what is missing in a node is said") {
   CHECK(has(wrong("inv     every number is one more than the last\n", ""), "1 guarantee, 0 inv lines"));
   CHECK(has(wrong("numbers grow by one", "numbers fall"), "python: no test \"test_counter_G1_numbers_fall\""));
   CHECK(has(wrong("ev=next", "ev=previous"), "previous"));
+  CHECK(has(wrong("counter.G1", "counter.G2"), "counter.G2 stands where G1"));
   CHECK(has(wrong("group   ours\n", "group   ours\ntake    sums\n"), "takes sums, which is no node"));
   CHECK(has(wrong("group   ours\n", "group   ours\ntake    counter\n"), "takes itself"));
   CHECK(has(wrong("fn      next() -> int\n", "fn      next() -> int\nuse     base\n"), "links"));

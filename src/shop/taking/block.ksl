@@ -1,0 +1,28 @@
+@block shop.taking
+purpose bring chosen nodes into a project: a change of its schema, then their code
+kind    leaf
+thread  any
+fn      plan_take(schema, catalogue, nodes, options) -> Result<TakePlan>
+fn      fill_card(schema, catalogue, card) -> Result<project::Block>
+fn      fill_change(schema, catalogue, diff) -> Result<string>
+fn      lay_code(root, catalogue) -> Result<Laid>
+fn      to_text(laid) -> string
+call    shop.catalogue:with_taken
+call    shop.catalogue:find_words
+call    edit.cards:parse_diff
+call    edit.marks:write_formula
+call    edit.marks:add_proof
+call    edit.marks:set_kill
+call    analysis.drift:analyze
+call    edit.gen:script_global
+use     base.os
+use     base.text
+use     project.model
+use     project.schema
+use     project.words
+use     project.records
+use     analysis.facts
+use     analysis.units
+inv     code that is there is never replaced, only a skeleton
+inv     nothing is taken into a project with imported code unless a person says so
+inv     what cannot be done is said, nothing is left out in silence

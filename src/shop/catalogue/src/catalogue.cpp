@@ -9,6 +9,7 @@
 #include <system_error>
 #include <utility>
 
+#include "kk/base/hash.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/templates.hpp"
 #include "kk/base/text.hpp"
@@ -37,19 +38,23 @@ int guarantee_number(std::string_view s) {
 }
 
 Result<Checked> parse_checked(const project::Line& line, const std::string& file) {
-  const auto bad = [&] { return fail("S04", "expected: checked <language> G1=<share from 0 to 1> ...", SourceLoc{file, line.line, line.text_col}); };
+  const auto bad = [&] { return fail("S04", "expected: checked <language> code=<hash> all=<share from 0 to 1> G1=<share> ...", SourceLoc{file, line.line, line.text_col}); };
   const auto words = base::split_ws(line.text);
-  if (words.empty()) return bad();
-  Checked out{words[0], {}};
-  for (std::size_t i = 1; i < words.size(); ++i) {
+  if (words.size() < 2 || !words[1].starts_with("code=")) return bad();
+  Checked out;
+  out.language = words[0];
+  out.code = words[1].substr(5);
+  for (std::size_t i = 2; i < words.size(); ++i) {
     const auto equals = words[i].find('=');
-    const int id = guarantee_number(std::string_view(words[i]).substr(0, equals));
-    if (id == 0 || equals == std::string::npos) return bad();
-    const std::string share = words[i].substr(equals + 1);
+    if (equals == std::string::npos) return bad();
+    const auto name = words[i].substr(0, equals);
+    const auto share = words[i].substr(equals + 1);
     char* end = nullptr;
     const double value = std::strtod(share.c_str(), &end);
     if (share.empty() || *end != '\0' || !(value >= 0 && value <= 1)) return bad();
-    out.kill[id == 0 ? "" : fmt::format("G{}", id)] = value;
+    if (name == "all") out.all = value;
+    else if (guarantee_number(name) > 0) out.kill[name] = value;
+    else return bad();
   }
   return out;
 }
@@ -159,11 +164,27 @@ std::map<std::string, std::string> Node::files_of(std::string_view language) con
   return out;
 }
 
-double Node::kill(std::string_view language, int guarantee) const {
+std::string Node::hash(std::string_view language) const {
+  std::string all;
+  for (const auto& [path, text] : files_of(language)) all += path + "\n" + base::replace_all(text, "\r\n", "\n") + "\n";
+  return base::xxh3_hex(all);
+}
+
+const Checked* Node::measured(std::string_view language) const {
   const auto it = std::ranges::find(checked, language, &Checked::language);
-  if (it == checked.end()) return -1;
-  const auto share = it->kill.find(fmt::format("G{}", guarantee));
-  return share == it->kill.end() ? -1 : share->second;
+  return it == checked.end() || it->code != hash(language) ? nullptr : &*it;
+}
+
+double Node::kill(std::string_view language, int guarantee) const {
+  const auto* c = measured(language);
+  if (c == nullptr) return -1;
+  const auto share = c->kill.find(fmt::format("G{}", guarantee));
+  return share == c->kill.end() ? -1 : share->second;
+}
+
+double Node::noticed(std::string_view language) const {
+  const auto* c = measured(language);
+  return c == nullptr ? -1 : c->all;
 }
 
 const Node* Catalogue::find(std::string_view id) const {
@@ -251,7 +272,9 @@ std::vector<std::string> check_node(const Catalogue& c, const Node& n) {
   }
   std::set<std::string> functions;
   for (const auto& p : b.ports) functions.insert(p.name);
+  int next = 0;
   for (const auto& g : b.gives) {
+    if (g.id != ++next) out.push_back(fmt::format("{} stands where G{} is expected: they are numbered in their order", g.ref(), next));
     if (std::ranges::none_of(b.proofs, [&](const project::Proof& p) { return p.ref() == g.ref(); })) out.push_back(fmt::format("{} has no case", g.ref()));
     if (g.evidence.empty()) out.push_back(fmt::format("{} names no function that gives it (ev=)", g.ref()));
     for (const auto& f : g.evidence) {

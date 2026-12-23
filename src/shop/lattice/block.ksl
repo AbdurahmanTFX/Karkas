@@ -2,10 +2,10 @@
 purpose choose nodes by what they guarantee, say what nodes have in common
 kind    leaf
 thread  any
-fn      need_of(catalogue, text) -> Result<Claim>
 fn      pick(catalogue, needs, most) -> Choice
 fn      common(catalogue, nodes) -> Family
 fn      families(catalogue) -> vector<Family>
+fn      need_of(catalogue, text) -> Result<project::Claim>
 call    guarantees.search:check_task
 call    shop.catalogue:with_taken
 use     base.text

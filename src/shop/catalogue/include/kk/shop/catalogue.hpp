@@ -14,10 +14,12 @@
 
 namespace kk::shop {
 
-// What a check with small wrong changes found: "G1" -> the share of them its tests noticed (`karkas shop verify`).
+// What a check with small wrong changes of the code found (`karkas shop verify`).
 struct Checked {
   std::string language;
-  std::map<std::string, double> kill;
+  std::string code;                   // Node::hash of the files it was measured on
+  double all = -1;                    // the share of the changes a test of the node noticed
+  std::map<std::string, double> kill;  // "G1" -> the share its own tests noticed
 };
 
 struct Node {
@@ -36,7 +38,14 @@ struct Node {
   [[nodiscard]] std::vector<std::string> languages() const;  // it has code in, by name
   // The files of one language, from the folder of the block: "api/cache.hpp".
   [[nodiscard]] std::map<std::string, std::string> files_of(std::string_view language) const;
-  [[nodiscard]] double kill(std::string_view language, int guarantee) const;  // -1: not measured
+  [[nodiscard]] std::string hash(std::string_view language) const;  // of the files of this language
+  // The small wrong changes the tests of a guarantee noticed, and those any test of the node did. -1: not measured, or the files are
+  // others now.
+  [[nodiscard]] double kill(std::string_view language, int guarantee) const;
+  [[nodiscard]] double noticed(std::string_view language) const;
+
+ private:
+  [[nodiscard]] const Checked* measured(std::string_view language) const;
 };
 
 struct Catalogue {

@@ -8,6 +8,7 @@ fn      write_mocks(schema, block) -> Result<GenResult>
 fn      write_probe(schema) -> Result<GenResult>
 fn      write_skel(schema, block) -> Result<GenResult>
 fn      write_ci(root, version, force) -> Result<string>
+fn      script_global(block) -> string
 call    analysis.cmake:cmake_hashes
 call    analysis.cmake:gen_cmake
 call    analysis.cmake:cmake_target

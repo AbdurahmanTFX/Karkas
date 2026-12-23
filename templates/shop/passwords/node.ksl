@@ -13,7 +13,7 @@ purpose makes the text a password is stored as, checks a password against it
 kind    leaf
 thread  any
 est     S
-fn      make(password) -> stored
+fn      make(password) -> string
 fn      check(password, stored) -> bool
 fn      outdated(stored) -> bool
 inv     the right password passes and no other one
