@@ -62,8 +62,16 @@ void Ui::load_prototype() {
 }
 
 void Ui::save_prototype() {
-  if (auto r = agents::save_sketch(root_, sketch_); !r) sketch_msg_ = r.error().message;
   std::error_code ec;
+  if (const auto t = std::filesystem::last_write_time(agents::sketch_path(root_), ec); !ec && t != sketch_mtime_) {
+    // The command that builds from it has written the file since: that it was given, and the names the architect took, are its words.
+    if (const auto now = agents::load_sketch(root_)) {
+      sketch_.sent = now->sent;
+      sketch_.sent_at = now->sent_at;
+      sketch_.map = now->map;
+    }
+  }
+  if (auto r = agents::save_sketch(root_, sketch_); !r) sketch_msg_ = r.error().message;
   sketch_mtime_ = std::filesystem::last_write_time(agents::sketch_path(root_), ec);
 }
 
