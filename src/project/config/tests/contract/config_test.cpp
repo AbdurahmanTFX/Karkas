@@ -417,3 +417,12 @@ TEST_CASE("config: the formulas of the parts and the evidence of the tests have 
   CHECK(cfg.evidence.mutants == 4);
   CHECK_FALSE(project::apply_config_text(cfg, "[spec]\ncritic_rounds = 3\n", "k.toml"));
 }
+
+TEST_CASE("config: the folders with nodes of our own (ADR 0096)") {
+  project::Config cfg;
+  CHECK(cfg.shop.folders.empty());
+  REQUIRE(project::apply_config_text(cfg, "[shop]\nfolders = [\"shop\", \"../ours\"]\n", "k.toml"));
+  CHECK(cfg.shop.folders == std::vector<std::string>{"shop", "../ours"});
+  REQUIRE(project::apply_config_text(cfg, "[shop]\nfolders = \"one\"\n", "k.toml"));
+  CHECK(cfg.shop.folders == std::vector<std::string>{"one"});
+}

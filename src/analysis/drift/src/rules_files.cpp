@@ -102,7 +102,8 @@ void orphans(CodeMap& m, CheckOutput& out) {
     auto name = p.filename().string();
     if (it->is_directory(ec)) {
       auto rel = base::rel_str(root, p);
-      bool other_project = p != root && fs::exists(p / "project.ksl");
+      // A project of its own, or a node of the shop: code for other projects (docs/adr/0096).
+      bool other_project = p != root && (fs::exists(p / "project.ksl") || fs::exists(p / "node.ksl"));
       // tests/integration holds the tests of groups, tests/support the helpers the tests of several blocks share.
       if (name.starts_with(".") || project::is_build_dir(p) || name == "_deps" || name == "third_party" ||
           name == "external" || name == "node_modules" || rel == "cmake" || rel == "tests/integration" ||

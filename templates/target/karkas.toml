@@ -122,6 +122,10 @@ request_timeout_s   = 300
 # home_lines       = 3    # a block a test runs fewer lines of does not count as its place
 # mutants          = 20   # small wrong changes tried on one guarantee
 
+# Ready blocks that are taken into a new project (`karkas shop`): those of Karkas and the ones in these folders.
+# [shop]
+# folders = ["../our-nodes"]
+
 [cache]
 ttl = "5m"
 

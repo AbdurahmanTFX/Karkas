@@ -137,6 +137,15 @@ TEST_CASE("validate: E07 duplicate port names") {
   CHECK(e[0].str() == "blocks/a/block.ksl:7:1: E E07 a: duplicate port name 'x'");
 }
 
+TEST_CASE("validate: a group comes from no shop, its blocks do (ADR 0096)") {
+  Proj p({{"data", "purpose data\nkind group\norigin shop:cache@1\n"}, {"data.cache", std::string(kLeaf) + "origin shop:cache@1\n"}});
+  const auto e = with_code(p.issues(), "E08");
+  REQUIRE(e.size() == 1);
+  CHECK(e[0].str() == "blocks/data/block.ksl:4:1: E E08 data: 'origin' is not allowed in a group block");
+  Proj start({{"app", "purpose starts it\nkind entry\norigin shop:cache@1\n"}});
+  CHECK(with_code(start.issues(), "E08").size() == 1);
+}
+
 TEST_CASE("validate: E08 directive not allowed for the block kind") {
   Proj p({{"g", "purpose p\nkind group\nthread main\n"},
           {"g.l", std::string(kLeaf)},

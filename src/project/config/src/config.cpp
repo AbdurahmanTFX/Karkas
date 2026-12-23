@@ -399,6 +399,15 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   get(t, "evidence", "coverage_command", cfg.evidence.coverage_command);
   get(t, "evidence", "home_lines", cfg.evidence.home_lines);
   get(t, "evidence", "mutants", cfg.evidence.mutants);
+  if (const auto folders = t["shop"]["folders"]) {
+    cfg.shop.folders.clear();
+    if (auto one = folders.value<std::string>()) cfg.shop.folders.push_back(*one);
+    if (const auto* all = folders.as_array()) {
+      for (const auto& n : *all) {
+        if (auto v = n.value<std::string>()) cfg.shop.folders.push_back(*v);
+      }
+    }
+  }
   get(t, "design", "screenshot_command", cfg.design_command);
   get(t, "design", "browser", cfg.design_browser);
   if (auto v = t["agents"]["review_changes"].value<std::string>()) cfg.review_changes = *v == "true" || *v == "on" || *v == "1";

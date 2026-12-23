@@ -150,6 +150,8 @@ TEST_CASE("drift D06: orphan code files") {
   test::write(p / "blocks/stream/ring/scratch.cpp", "int x;\n");
   test::write(p / "src/orphan.cpp", "int y;\n");
   test::write(p / "tests/support/fake_clock.hpp", "struct FakeClock {};\n");  // helpers the tests of several blocks share
+  test::write(p / "shop/cache/node.ksl", "@node cache\n");                    // a node of the shop is code for other projects (ADR 0096)
+  test::write(p / "shop/cache/cpp/impl/cache.cpp", "int z;\n");
   auto d = p.with("D06");
   REQUIRE(d.size() == 2);
   CHECK(d[0].loc.file == "blocks/stream/ring/scratch.cpp");

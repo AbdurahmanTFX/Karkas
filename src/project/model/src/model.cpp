@@ -252,6 +252,7 @@ const std::vector<DirectiveSpec>& directive_table() {
       {"block", "kind", 1, "group|leaf|entry|shared", ""},
       {"block", "thread", 1, "<ident>", "leaf,entry,shared"},
       {"block", "est", 1, "S|M|L", "leaf,entry"},
+      {"block", "origin", 1, "shop:<node>[@<version>]", "leaf,shared"},  // docs/adr/0096
       {"block", "files", -1, "<path> [<path>...]", "leaf,entry,shared"},
       {"block", "in", -1, "<name> <Type> [from=<block>:<port>] [link=data|event] [via=] [sync=] [rate=]",
        "leaf,entry,shared"},
@@ -389,6 +390,31 @@ Result<Scalar> scalar_word(const Record& rec, const Line& l,
 }
 
 // One or more identifiers kept as one space-separated value: "lang cpp python lua" (docs/adr/0051).
+struct OriginText {
+  std::string_view place, name, version;
+};
+// "shop:cache@2" in its pieces. None: it is written another way.
+std::optional<OriginText> origin_text(std::string_view text) {
+  const auto colon = text.find(':');
+  if (colon == std::string_view::npos) return std::nullopt;
+  OriginText o{text.substr(0, colon), text.substr(colon + 1), {}};
+  if (const auto at = o.name.find('@'); at != std::string_view::npos) {
+    o.version = o.name.substr(at + 1);
+    o.name = o.name.substr(0, at);
+    const bool number = !o.version.empty() && o.version.size() < 7 && o.version.front() != '0' && o.version.find_first_not_of("0123456789") == std::string_view::npos;
+    if (!number) return std::nullopt;
+  }
+  return base::is_ident(o.place) && base::is_ident(o.name) ? std::optional(o) : std::nullopt;
+}
+
+Result<Scalar> parse_origin(const Record& rec, const Line& l) {
+  auto word = scalar_word(rec, l);
+  if (word && !origin_text(word->value)) {
+    return fail("S04", fmt::format("'origin' names a node and its version (shop:cache@1), got '{}'", word->value), loc_of(rec, l, l.text_col));
+  }
+  return word;
+}
+
 Result<Scalar> scalar_words(const Record& rec, const Line& l) {
   auto t = toks(rec, l);
   if (!t) return std::unexpected(t.error());
@@ -717,6 +743,8 @@ Result<Block> parse_block(const Record& rec) {
       r = assign(scalar_word(rec, l, {}, true), b.thread);
     } else if (d == "est") {
       r = assign(scalar_word(rec, l, {"S", "M", "L"}), b.est);
+    } else if (d == "origin") {
+      r = assign(parse_origin(rec, l), b.origin);
     } else if (d == "in") {
       r = push(parse_in_out(rec, l, PortDir::In), b.ports);
     } else if (d == "out") {
@@ -1082,6 +1110,7 @@ std::string write_block(const Block& b) {
   emit_scalar(out, "kind", b.kind_text, false);
   emit_scalar(out, "thread", b.thread, false);
   emit_scalar(out, "est", b.est, false);
+  emit_scalar(out, "origin", b.origin, false);
   for (const auto& f : b.files) {
     std::vector<std::string> words;
     for (const auto& path : f.paths) {
@@ -1121,6 +1150,12 @@ std::string write_block(const Block& b) {
   }
   emit_tail(out, b.tail);
   return out;
+}
+
+std::optional<ShopOrigin> Block::from_shop() const {
+  const auto o = origin_text(origin.value);
+  if (!o || o->place != "shop") return std::nullopt;
+  return ShopOrigin{std::string(o->name), o->version.empty() ? 0 : std::stoi(std::string(o->version))};
 }
 
 Block without_formula(Block b) {

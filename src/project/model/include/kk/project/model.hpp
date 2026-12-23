@@ -146,9 +146,16 @@ struct HistEntry {
 
 inline constexpr std::size_t kMaxHistEntries = 10;
 
+// Where a block was taken from (docs/adr/0096): "origin shop:cache@2". Version 0: the newest there is when the block gets its code.
+struct ShopOrigin {
+  std::string node;
+  int version = 0;
+};
+
 struct Block {
   std::string id;
   Scalar purpose, kind_text, thread, est;
+  Scalar origin;
   std::optional<BlockKind> kind;
   std::vector<Port> ports;  // in, out and fn in source order
   std::vector<CallDecl> calls;
@@ -186,6 +193,7 @@ struct Block {
   [[nodiscard]] std::vector<std::string> file_list() const;
   [[nodiscard]] bool has_formula() const { return !areas.empty() || !parts.empty() || !gives.empty() || !needs.empty() || !proofs.empty(); }
   [[nodiscard]] const PartDecl* part(std::string_view name) const;
+  [[nodiscard]] std::optional<ShopOrigin> from_shop() const;  // none: written here, or brought from another place
 
   // Appends a hist entry and folds entries beyond kMaxHistEntries (3.10).
   void add_hist(std::string ticket, std::string text);

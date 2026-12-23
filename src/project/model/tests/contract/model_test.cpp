@@ -112,6 +112,25 @@ TEST_CASE("model: invalid est is S04") {
   CHECK(e.loc.col == 5);
 }
 
+TEST_CASE("model: a block taken from the shop says which node it was and of which version (ADR 0096)") {
+  const std::string card = "@block data.cache\npurpose keeps what was computed\nkind    leaf\nthread  any\nest     S\norigin  shop:cache@2\nfn      get(key) -> string\n";
+  const auto b = block(card);
+  CHECK(b.origin.value == "shop:cache@2");
+  REQUIRE(b.from_shop());
+  CHECK(b.from_shop()->node == "cache");
+  CHECK(b.from_shop()->version == 2);
+  CHECK(project::write_block(b) == card);
+  CHECK(block("@block a\norigin shop:rate_limiter\n").from_shop()->version == 0);  // the version is not settled yet
+  CHECK_FALSE(block("@block a\norigin team:cache@2\n").from_shop());                // of another place
+  CHECK_FALSE(block("@block a\n").from_shop());
+  for (const char* wrong : {"cache", "shop:", "shop:Cache@1", "shop:cache@", "shop:cache@0", "shop:cache@x", "shop:cache@1 more"}) {
+    CAPTURE(wrong);
+    const auto e = block_error("@block a\norigin " + std::string(wrong) + "\n");
+    CHECK(e.code == "S04");
+    CHECK(e.loc.line == 2);
+  }
+}
+
 TEST_CASE("model: bad from= reference is S04") {
   auto e = block_error("@block x\nin      a T from=nowhere\n");
   CHECK(e.str() == "blocks/x/block.ksl:2:13: error S04: from= expects <block>:<port>, got 'nowhere'");
@@ -283,6 +302,6 @@ TEST_CASE("model: directive table covers every card directive in canonical order
   for (const auto& d : project::directive_table()) {
     if (d.record == "block") names.emplace_back(d.name);
   }
-  CHECK(names == std::vector<std::string>{"purpose", "kind", "thread", "est", "files", "in", "out", "fn", "call", "use",
+  CHECK(names == std::vector<std::string>{"purpose", "kind", "thread", "est", "origin", "files", "in", "out", "fn", "call", "use",
                                           "state", "inv", "note", "area", "part", "give", "need", "proof", "hist"});
 }

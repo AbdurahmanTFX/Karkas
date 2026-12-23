@@ -471,7 +471,7 @@ Result<EditOp> op_merge(const project::Schema& s, const std::string& keep, const
   }
   for (const auto& l : card_lines(absorbed)) {
     if (l.starts_with("area ") && !(*k)->areas.empty()) continue;  // one line of areas a card: the kept block's
-    if (l.starts_with("purpose") || l.starts_with("kind") || l.starts_with("thread") || l.starts_with("est") ||
+    if (l.starts_with("purpose") || l.starts_with("kind") || l.starts_with("thread") || l.starts_with("est") || l.starts_with("origin ") ||
         l.starts_with("hist")) {
       continue;
     }

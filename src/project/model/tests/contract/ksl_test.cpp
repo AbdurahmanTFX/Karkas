@@ -103,6 +103,23 @@ TEST_CASE("ksl: invalid record id is S06 at the id column") {
   CHECK(b.error().code == "S06");
 }
 
+TEST_CASE("ksl: a node of the shop is named like one block, not like a path of blocks") {
+  const auto n = project::parse_records("@node rate_limiter\nG1 a line of its own\n\n@block rate_limiter\nkind leaf\n", "n.ksl");
+  REQUIRE_MESSAGE(n, n.error().str());
+  REQUIRE(n->size() == 2);
+  CHECK((*n)[0].kind == "node");
+  CHECK((*n)[0].id == "rate_limiter");
+  REQUIRE((*n)[0].lines.size() == 1);
+  CHECK((*n)[0].lines[0].directive == "G1");
+  CHECK((*n)[0].lines[0].text == "a line of its own");
+  for (const char* id : {"web.cache", "Cache", "1st", "a-b"}) {
+    CAPTURE(id);
+    const auto wrong = project::parse_records("@node " + std::string(id) + "\n", "n.ksl");
+    REQUIRE_FALSE(wrong);
+    CHECK(wrong.error().code == "S06");
+  }
+}
+
 TEST_CASE("ksl: header extras must be attributes") {
   auto r = project::parse_records("@report T-0001 worker\n", "r.ksl");
   REQUIRE_FALSE(r);

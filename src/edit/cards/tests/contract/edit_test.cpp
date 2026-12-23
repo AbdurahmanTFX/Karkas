@@ -105,7 +105,9 @@ TEST_CASE("edit: merge and split") {
   apply(p, edit::op_add_block(load(p), "dsp", "tone", project::BlockKind::Leaf, "generate a test tone"));
   apply(p, edit::op_add_port(load(p), "dsp.tone", project::PortDir::Fn, "", "tone(float) -> void"));
   apply(p, edit::op_connect(load(p), "dsp.tone", "tone", "dsp.chain"));
+  test::write(p / "blocks/dsp/tone/block.ksl", test::read(p / "blocks/dsp/tone/block.ksl") + "origin  shop:tone@1\n");
   auto m = apply(p, edit::op_merge(load(p), "dsp.gain", "dsp.tone"));
+  CHECK_FALSE(base::contains(test::read(p / "blocks/dsp/gain/block.ksl"), "origin"));  // the kept block is no node of the shop
   CHECK_FALSE(std::filesystem::exists(p / "blocks/dsp/tone"));
   CHECK(base::contains(test::read(p / "blocks/dsp/gain/block.ksl"), "fn      tone(float) -> void"));
   CHECK(base::contains(test::read(p / "blocks/dsp/chain/block.ksl"), "call    dsp.gain:tone"));

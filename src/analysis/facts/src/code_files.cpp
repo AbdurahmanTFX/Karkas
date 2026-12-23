@@ -174,7 +174,7 @@ std::string card_text_without_comments(project::Block b, bool formula) {
   if (!formula) b = project::without_formula(std::move(b));
   b.header = none;
   b.tail.clear();
-  for (auto* s : {&b.purpose, &b.kind_text, &b.thread, &b.est}) s->trivia = none;
+  for (auto* s : {&b.purpose, &b.kind_text, &b.thread, &b.est, &b.origin}) s->trivia = none;
   for (auto& p : b.ports) p.trivia = none;
   for (auto& c : b.calls) c.trivia = none;
   for (auto& u : b.uses) u.trivia = none;

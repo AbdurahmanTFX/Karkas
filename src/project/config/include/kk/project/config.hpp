@@ -103,6 +103,11 @@ struct EvidenceConfig {
   int mutants = 20;              // of one guarantee
 };
 
+// [shop] (docs/adr/0096): nodes of our own beside those of the program.
+struct ShopConfig {
+  std::vector<std::string> folders;  // each holds nodes, one a folder; relative to the project
+};
+
 struct Config {
   // [project]
   std::string lang = "cpp";
@@ -188,6 +193,7 @@ struct Config {
   std::string design_browser;
   SpecConfig spec;
   EvidenceConfig evidence;
+  ShopConfig shop;
   // [agents] mode (ADR 0024, ADR 0055): where the answers of the agents' model come from. "api": Karkas
   // calls the models of [models.*] itself. "mcp": an MCP client (Antigravity, Cursor, VS Code, Codex,
   // Gemini CLI, Claude Code...) answers every turn through kk_agent_next / kk_agent_act. The engine,

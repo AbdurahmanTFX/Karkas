@@ -132,6 +132,7 @@ struct Checker {
       // E08 (directive allowed for this kind)
       if (b.thread.set) e08(b, "thread", b.thread.line, b.thread.col);
       if (b.est.set) e08(b, "est", b.est.line, b.est.col);
+      if (b.origin.set) e08(b, "origin", b.origin.line, b.origin.col);
       for (const auto& p : b.ports) e08(b, to_string(p.dir), p.line, p.col);
       for (const auto& c : b.calls) e08(b, "call", c.line, c.col);
       for (const auto& u : b.uses) e08(b, "use", u.line, u.col);

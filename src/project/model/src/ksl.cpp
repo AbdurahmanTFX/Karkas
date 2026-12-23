@@ -17,9 +17,9 @@ namespace {
 
 // pin (docs/adr/0059); remark and request are messages on blocks for people (docs/adr/0064); team and
 // workspace describe team mode (docs/adr/0065).
-// words is the dictionary of the formulas (docs/adr/0095).
-constexpr std::array<std::string_view, 12> kRecordKinds = {"project", "block",   "ticket", "report", "change",    "view",
-                                                           "pin",     "remark",  "request", "team",  "workspace", "words"};
+// words is the dictionary of the formulas (docs/adr/0095), node a ready block with its code (docs/adr/0096).
+constexpr std::array<std::string_view, 13> kRecordKinds = {"project", "block",  "ticket",  "report", "change",    "view", "pin",
+                                                           "remark",  "request", "team",   "workspace", "words",  "node"};
 
 bool is_space(char c) { return c == ' ' || c == '\t' || c == '\r'; }
 
@@ -266,6 +266,7 @@ Result<std::vector<Record>> parse_records(std::string_view text, std::string_vie
       if (kind == "team" || kind == "workspace" || kind == "words") {  // the project's name
         id_ok = std::all_of(id.begin(), id.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '-' || c == '.'; });
       }
+      if (kind == "node") id_ok = base::is_ident(id);  // docs/adr/0096
       if (kind == "remark") id_ok = numbered('R');
       if (kind == "request") id_ok = numbered('Q');
       if (!id_ok) {
