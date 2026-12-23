@@ -494,8 +494,17 @@ const Rules& rules_of(const std::string& id) {
   return it == all.end() ? none : it->second;
 }
 
-// Words that look like calls but are the language: "if (", "for (", "return (".
-const std::set<std::string>& keywords() {
+// Words that look like calls but are the language: "if (", "for (", "return (". What only another language keeps for itself is a
+// name like any other: done(), include() and end() are good methods in JavaScript.
+const std::set<std::string>& keywords(const std::string& lang) {
+  static const std::set<std::string> script = {
+      "if",       "for",    "while",  "switch", "catch",      "return", "function", "typeof", "await", "async", "yield",
+      "do",       "else",   "case",   "in",     "of",         "new",    "delete",   "void",   "throw", "super", "import",
+      "export",   "class",  "extends", "instanceof", "with",  "let",    "var",      "const",  "static", "require", "constructor", "finally", "try"};
+  static const std::set<std::string> python = {
+      "if",     "elif",  "else", "for",  "while",  "return", "def",   "class", "lambda", "and",   "or",    "not",  "in",   "is",
+      "assert", "del",   "raise", "except", "try", "finally", "with", "yield", "await",  "async", "import", "from", "as",
+      "global", "nonlocal", "pass", "break", "continue", "super", "self"};
   static const std::set<std::string> k = {
       "if",     "for",     "while",   "switch",  "catch",   "return",   "sizeof",   "function", "def",     "elif",
       "else",   "when",    "match",   "with",    "fn",      "func",     "fun",      "typeof",   "await",
@@ -506,7 +515,8 @@ const std::set<std::string>& keywords() {
       "super",  "this",    "self",    "throw",   "throws",  "instanceof", "delete", "void",     "defer",
       "unsafe", "impl",    "where",   "let",     "var",     "const",    "static",   "public",   "private", "protected",
       "elsif",  "rescue",  "ensure",  "begin",   "module",  "require_relative", "fi", "guard",  "repeat",  "constructor"};
-  return k;
+  if (lang == "javascript" || lang == "typescript") return script;
+  return lang == "python" ? python : k;
 }
 
 const std::set<std::string>& shell_words() {
@@ -719,12 +729,26 @@ index::FileFacts analyze_lexical(const core::Language& lang, std::string_view te
   for (std::size_t i = 0; i < code.size(); ++i) {
     if (code[i] == '\n') starts.push_back(i + 1);
   }
+  // The lines that begin in a string over several lines: their layout says nothing of the scopes.
+  std::set<std::size_t> in_string;
+  if (lang.triple_quotes && rules.scoping == Scoping::Indent) {
+    std::size_t ln = 0;
+    for (std::size_t i = 0; i < code.size(); ++i) {
+      if (lang.quotes.find(code[i]) == npos) continue;
+      const std::string mark(3, code[i]);
+      if (!at(code, i, mark)) continue;
+      const auto end = std::min(code.find(mark, i + 3), code.size());
+      while (ln < starts.size() && starts[ln] <= i) ++ln;
+      for (; ln < starts.size() && starts[ln] <= end; ++ln) in_string.insert(ln);
+      i = end + 2;
+    }
+  }
   auto line_text = [&](const std::string& s, std::size_t ln) {
     auto b = starts[ln];
     auto e = ln + 1 < starts.size() ? starts[ln + 1] - 1 : s.size();
     return std::string_view(s).substr(b, e - b);
   };
-  const auto& kw = keywords();
+  const auto& kw = keywords(lang.id);
   std::vector<Scope> scopes;
   int depth = 0;
   bool go_import_block = false;
@@ -750,7 +774,7 @@ index::FileFacts analyze_lexical(const core::Language& lang, std::string_view te
     const std::string raw(line_text(plain, ln));
     // Scopes the line is no longer in.
     if (rules.scoping == Scoping::Indent) {
-      if (!blank_line(line)) {
+      if (!blank_line(line) && !in_string.contains(ln)) {
         const int ind = indent_of(line);
         while (!scopes.empty() && scopes.back().level >= ind) scopes.pop_back();
       }

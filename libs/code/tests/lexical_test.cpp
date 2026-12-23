@@ -166,6 +166,39 @@ export class Bus {
   CHECK_FALSE(sym(ts, "reset")->exported);
 }
 
+TEST_CASE("lexical: a word another language keeps for itself is a name like any other") {
+  auto js = facts("javascript", R"(export class Queue {
+  done(job) { return this.include(job); }
+  include(job, other) { return true; }
+  end() { if (this.done(1)) { return 2; } }
+  for(x) { return x; }
+}
+)");
+  REQUIRE(sym(js, "done") != nullptr);
+  CHECK(sym(js, "done")->exported);
+  REQUIRE(sym(js, "include") != nullptr);
+  CHECK(sym(js, "include")->params == 2);
+  CHECK(sym(js, "end") != nullptr);
+  CHECK(has_ref(js, "call", "done"));
+  CHECK(has_ref(js, "call", "include"));
+  CHECK_FALSE(has_ref(js, "call", "if"));
+  auto py = facts("python", "def select(row):\n    if (row):\n        return repeat(row)\n    raise (ValueError(row))\n");
+  REQUIRE(sym(py, "select") != nullptr);
+  CHECK(sym(py, "select")->params == 1);
+  CHECK(has_ref(py, "call", "repeat"));
+  CHECK_FALSE(has_ref(py, "call", "if"));
+  CHECK_FALSE(has_ref(py, "call", "raise"));
+  // Where it is a word of the language it stays one.
+  auto sh = facts("ruby", "def run(x)\n  unless (x)\n    go(x)\n  end\nend\n");
+  CHECK_FALSE(has_ref(sh, "call", "unless"));
+}
+
+TEST_CASE("lexical: a string over several lines ends neither its function nor its class in Python") {
+  const auto f = facts("python", "class Box:\n    HELP = '''\nusage: box\n'''\n\n    def put(self, x):\n        self.x = \"\"\"\n{total(x)}\n\"\"\".strip()\n\n    def get(self):\n        return self.x\n");
+  CHECK(sym(f, "put", "Box") != nullptr);
+  CHECK(sym(f, "get", "Box") != nullptr);
+}
+
 TEST_CASE("lexical: Go functions, methods, exported names, import blocks") {
   auto f = facts("go", R"(package mix
 
