@@ -179,6 +179,7 @@ TEST_CASE("proving: the price is told before anything is asked, the budget stops
   const auto text = g.linked();
   INFO(text);
   CHECK(g.model.calls.size() == 1);
+  CHECK(std::stod(said->substr(said->find("\n  ~") + 4)) == doctest::Approx(static_cast<double>(g.weight(0))).epsilon(0.03));  // with the description of the tool
   CHECK(contains(text, "1 tests are left"));
   CHECK(contains(text, "budget"));
 }

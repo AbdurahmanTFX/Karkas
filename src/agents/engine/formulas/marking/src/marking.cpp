@@ -347,14 +347,17 @@ Result<Marked> mark(Desk& desk, const MarkingOptions& o) {
 Result<std::string> mark_estimate(Desk& desk, const MarkingOptions& o) {
   Marking m(desk, o);
   if (auto r = m.open(Marks::Disk::Hold); !r) return std::unexpected(r.error());
-  const auto system = static_cast<std::int64_t>(base::estimate_tokens(m.system("marker")));
+  const auto system = m.system("marker");
+  const auto tool = formula_tool();
   std::string lines;
   Estimate all(desk);
   int parts = 0;
   for (const auto& wave : m.waves()) {
     for (const auto& id : wave) {
-      const auto in = system + static_cast<std::int64_t>(base::estimate_tokens(m.request(id).text));
-      all.add(tier_of(desk, Marking::question(id, "marker")), in, kAnswer);
+      auto q = Marking::question(id, "marker");
+      q.system = system;
+      q.text = m.request(id).text;
+      const auto in = all.add(q, tool, kAnswer);
       ++parts;
       lines += fmt::format("  {:<44} ~{} tokens\n", id, in);
     }

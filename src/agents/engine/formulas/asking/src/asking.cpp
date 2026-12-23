@@ -105,8 +105,11 @@ void side_by_side(const Desk& desk, std::size_t count, const std::function<void(
 }
 
 // A client answers with a model of its own and at its own price: in mode mcp every question, else that of a tier which names it.
-void Estimate::add(const std::string& tier, std::int64_t in, std::int64_t out) {
+std::int64_t Estimate::add(const Question& q, const Tool& answer, std::int64_t out) {
+  std::int64_t in = 0;
+  for (const auto* text : {&q.system, &q.text, &answer.name, &answer.description, &answer.schema_json}) in += static_cast<std::int64_t>(base::estimate_tokens(*text));
   const models::Tokens t{.input = in, .output = out};
+  const auto tier = tier_of(desk_, q);
   const auto model = desk_.cfg.role_tier(tier);
   const bool client = desk_.cfg.mcp() || (model && model->is_mcp());
   models_.insert(tier + (desk_.cfg.mcp() ? " = an MCP client (mode mcp)" : model ? " = " + model->model : ""));
@@ -114,6 +117,7 @@ void Estimate::add(const std::string& tier, std::int64_t in, std::int64_t out) {
   cost_ += usd;
   priced_ = priced_ && usd > 0;
   all_ += t;
+  return in;
 }
 
 std::string Estimate::str() const {

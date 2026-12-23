@@ -61,7 +61,8 @@ void side_by_side(const Desk& desk, std::size_t count, const std::function<void(
 class Estimate {
  public:
   explicit Estimate(Desk& desk) : desk_(desk) {}
-  void add(const std::string& tier, std::int64_t in, std::int64_t out);
+  // One answer of `out` tokens; the tokens it reads: the description of the tool it answers with is sent like the rest.
+  std::int64_t add(const Question& q, const Tool& answer, std::int64_t out);
   [[nodiscard]] std::string str() const;  // "~12K tokens in, ~1K out, cheap = deepseek-chat, about $0.0123"
 
  private:

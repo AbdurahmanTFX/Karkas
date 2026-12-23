@@ -38,6 +38,17 @@ struct Setup {
   }
   [[nodiscard]] std::string ticket(const std::string& id = "T-0001") const { return read(d / (".karkas/tickets/" + id + ".ksl")); }
   [[nodiscard]] std::string sent(std::size_t call) { return ScriptedModel::request_text(model.calls.at(call).req); }
+  // The tokens of a request, the description of its tools too.
+  [[nodiscard]] std::size_t weight(std::size_t call) {
+    const auto& r = model.calls.at(call).req;
+    std::size_t n = 0;
+    for (const auto& b : r.system) n += base::estimate_tokens(b.text);
+    for (const auto& m : r.messages) {
+      for (const auto& b : m.content) n += base::estimate_tokens(b.text);
+    }
+    for (const auto& t : r.tools) n += base::estimate_tokens(t.name + t.description + t.input_schema_json);
+    return n;
+  }
 };
 
 // A page of three blocks that opens from its file: app loads the stylesheet of theme and the script of gallery.

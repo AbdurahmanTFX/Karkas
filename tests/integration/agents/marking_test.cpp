@@ -171,6 +171,13 @@ TEST_CASE("marking: what it would take is told without a model, no card changes"
   CHECK(r->find("read:read") < r->find("app:app"));
   CHECK(g.card_of("fse") == before);
   CHECK_FALSE(g.start().mark_estimate({.what = "nowhere"}).has_value());
+  // It is what is sent then: with the description of the tool the model answers with.
+  g.table();
+  (void)g.marked({.what = "fse"});
+  REQUIRE(g.model.calls.size() == 1);
+  const auto line = r->substr(r->find("fse:fse"));
+  const auto said = std::stod(line.substr(line.find('~') + 1));
+  CHECK(said == doctest::Approx(static_cast<double>(g.weight(0))).epsilon(0.03));
 }
 
 TEST_CASE("marking: where a client answers, the model of karkas.toml and its price are not named, and a model without a price costs no $0") {

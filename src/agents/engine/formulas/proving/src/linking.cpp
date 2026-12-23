@@ -277,11 +277,13 @@ Result<std::string> link_estimate(Desk& desk, const ProvingOptions& o) {
   if (auto r = l.open(Marks::Disk::Hold); !r) return std::unexpected(r.error());
   if (l.jobs().empty()) return "no test to ask about\n" + l.left_out();
   Estimate all(desk);
-  const auto system = static_cast<std::int64_t>(base::estimate_tokens(l.system()));
+  const auto tool = links_tool();
   std::string lines;
   for (const auto& j : l.jobs()) {
-    const auto in = system + static_cast<std::int64_t>(base::estimate_tokens(j.text));
-    all.add(tier_of(desk, Linking::question(j)), in, kAnswer);
+    auto q = Linking::question(j);
+    q.system = l.system();
+    q.text = j.text;
+    const auto in = all.add(q, tool, kAnswer);
     lines += fmt::format("  ~{:<6} {} guarantees  {}\n", in, j.claims.size(), j.test);
   }
   return fmt::format("{} tests, one answer each: {}\n", l.jobs().size(), all.str()) + lines + l.left_out();
