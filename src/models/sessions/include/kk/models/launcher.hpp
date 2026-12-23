@@ -67,7 +67,7 @@ class RunLauncher {
   // (the GUI's engine next to a terminal's) does not start another session for it.
   static std::filesystem::path marker(const std::filesystem::path& root, const std::string& run);
 
-  static constexpr int kGraceS = 3;  // a parent run's session takes a nested run's turn within this
+  static constexpr int kGraceS = 3;  // a parent run's session takes a nested run's turn within this; the assistant's has no parent
   // A session that runs this long without taking its turn is said once (a login window, a question nobody sees).
   static inline int slow_start_s = 120;
   // A session that ends on the claude.ai usage limit ("You've hit your 5-hour limit · resets 11:50pm"):

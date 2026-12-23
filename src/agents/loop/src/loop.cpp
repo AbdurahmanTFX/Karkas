@@ -8,6 +8,9 @@
 #include <functional>
 #include <optional>
 #include <nlohmann/json.hpp>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "kk/agents/types.hpp"
 #include "kk/base/cancel.hpp"
@@ -44,8 +47,30 @@ std::string clip(const std::string& s, std::size_t n) { return base::truncate_ut
 
 std::string role_name_of(const AgentSpec& spec) { return spec.role_name.empty() ? std::string(to_string(spec.role)) : spec.role_name; }
 
-// The first request of a run. Prefix order for the cache (9.6): tools → system (marker) → stable context (marker) → task;
-// the last marker moves forward with every step.
+// The messages a run begins with: the stable context, what was said before the task (docs/adr/0098), the task. The sides take turns, so
+// neighbours of one side are one message.
+std::vector<models::Message> opening(const AgentSpec& spec) {
+  std::vector<models::Message> out;
+  auto add = [&](bool human, const std::string& text, bool cache = false) {
+    if (out.empty() && !human) out.push_back({"user", {models::ContentBlock::make_text("(The conversation goes on.)")}});  // an API wants the human first
+    const std::string role = human ? "user" : "assistant";
+    if (out.empty() || out.back().role != role) out.push_back({role, {}});
+    out.back().content.push_back(models::ContentBlock::make_text(text, cache));
+  };
+  if (!spec.context_text.empty()) add(true, spec.context_text, true);
+  bool said = false;
+  for (const auto& s : spec.history) {
+    if (base::trim(s.text).empty()) continue;
+    add(s.human, s.text);
+    said = true;
+  }
+  if (said) out.back().content.back().cache = true;
+  add(true, spec.task_text.empty() ? "Begin." : spec.task_text);
+  return out;
+}
+
+// The first request of a run. Prefix order for the cache (9.6): tools → system (marker) → stable context (marker) → conversation (marker)
+// → task; the last marker moves forward with every step.
 models::Request first_request(const project::Config& cfg, const AgentSpec& spec, const project::ModelTier& tier, const IToolHost& host,
                               const std::string& journal) {
   models::Request req;
@@ -71,10 +96,8 @@ models::Request first_request(const project::Config& cfg, const AgentSpec& spec,
   for (const auto& t : tools) req.tools.push_back({t.name, t.description, t.schema_json, false});
   if (tier.by_schema() && tools.size() == 1) req.answer_schema_json = tools[0].narrow_json.empty() ? tools[0].schema_json : tools[0].narrow_json;
   req.system = {models::ContentBlock::make_text(spec.system_text, true)};
-  models::Message first{"user", {}};
-  if (!spec.context_text.empty()) first.content.push_back(models::ContentBlock::make_text(spec.context_text, true));
-  first.content.push_back(models::ContentBlock::make_text(spec.task_text.empty() ? "Begin." : spec.task_text));
-  req.messages.push_back(std::move(first));
+  req.messages = opening(spec);
+  req.converses = spec.converses;
   // Which run the turns belong to (the MCP bridge shows it to the client; APIs ignore it).
   // Subagent name is attached when the tier is a Claude model (or [agents] client = "claude"): only those
   // tiers have a generated karkas-<tier> subagent. An MCP tier names its client instead (ADR 0056).
@@ -158,6 +181,10 @@ class Turns {
       }
       auto uses = resp->tool_uses();
       if (uses.empty()) {
+        if (spec_.converses && !base::trim(text).empty()) {
+          res_.outcome = "answer";
+          break;
+        }
         if (auto say = nudge(*resp)) {
           req.messages.push_back({"user", {models::ContentBlock::make_text(*say, true)}});
           continue;
@@ -166,12 +193,17 @@ class Turns {
         break;
       }
       empty_answers_ = 0;
+      if (!base::trim(text).empty()) host_.said(text);
       models::Message results{"user", {}};
-      if (call_tools(uses, results)) {
+      const bool ended = call_tools(uses, results);
+      t0 += std::exchange(held_, {});  // nor is the work of others
+      if (ended) {
         res_.outcome = "terminal";
         break;
       }
-      if (spec_.max_tokens > 0 && used > spec_.max_tokens) {
+      // Who talks with a human owes them an answer: its budget used up, it gives one with what it knows (docs/adr/0098).
+      const bool spent = spec_.max_tokens > 0 && used > spec_.max_tokens;
+      if (spent && (!spec_.converses || std::exchange(wrapping_up_, true))) {
         res_.outcome = "budget";
         break;
       }
@@ -179,10 +211,11 @@ class Turns {
       if (!results.content.empty()) results.content.back().cache = true;
       // The next answer is the last one: said, so the agent decides on what it has read instead of reading on to the
       // limit and ending with no result (ADR 0083: an orchestrator read cards for all its 8 steps).
-      if (res_.steps + 1 == spec_.max_steps) {
+      if (spent || res_.steps + 1 == spec_.max_steps) {
         results.content.push_back(models::ContentBlock::make_text(
-            "This is your last step. End it with the tool that finishes your work (dispatch, report, answer or escalate, "
-            "the one your role has), deciding on what you have read: another read ends the run without a result.",
+            spec_.converses ? "This is your last step: answer the human now, in words, with what you know. Say what is done and what is left."
+                            : "This is your last step. End it with the tool that finishes your work (dispatch, report, answer or escalate, "
+                              "the one your role has), deciding on what you have read: another read ends the run without a result.",
             false));
       }
       req.messages.push_back(std::move(results));
@@ -224,16 +257,17 @@ class Turns {
         if (b.type == models::ContentBlock::Type::Other && !b.text.empty()) thought = b.text;
       }
       std::string tail = thought.size() > 2000 ? "..." + base::truncate_utf8(thought.substr(thought.size() - 2000), 2000) : thought;
-      std::string msg = "Your answer was cut at the output limit before any tool call.";
+      std::string msg = spec_.converses ? "Your answer was cut at the output limit before its first word." : "Your answer was cut at the output limit before any tool call.";
       if (!tail.empty()) msg += " Your last thoughts were:\n<<<\n" + tail + "\n>>>\nContinue from there:";
-      msg += " think briefly and decide now with one tool call; if you are unsure, take the most likely option.";
+      msg += spec_.converses ? " think briefly and answer the human now." : " think briefly and decide now with one tool call; if you are unsure, take the most likely option.";
       return msg;
     }
     // Answers without a tool call in a row, each followed by a reminder: one, for an MCP client four. Before a long edit
     // Gemini says what it is about to send and leaves the list of calls empty, more than once (docs/adr/0090).
-    const int reminders = tier_.is_mcp() ? 4 : 1;
+    const int reminders = tier_.is_mcp() && !spec_.converses ? 4 : 1;
     if (empty_answers_ < reminders && res_.steps < spec_.max_steps) {
       ++empty_answers_;
+      if (spec_.converses) return "Your answer was empty. Answer the human in words, or call one of your tools.";
       return tier_.is_mcp() ? "Nothing was done: the list `calls` was empty, the text of an answer changes nothing. Answer with exactly one "
                               "call in `calls` now: the first edit_file, small, or write_file with the whole file. The next edits go into "
                               "the next answers, one call each; the last one is your finishing tool (for example report)."
@@ -262,6 +296,7 @@ class Turns {
         res_.terminal_tool = u->name;
         res_.terminal_input = u->input_json;
       }
+      held_ += out.held;
       results.content.push_back(models::ContentBlock::make_tool_result(u->id, out.content, out.is_error));
       results.content.back().images = std::move(out.images);
     }
@@ -274,8 +309,10 @@ class Turns {
   models::RunJournal& journal_;
   AgentResult& res_;
   std::function<bool()> stop_now_;
+  bool wrapping_up_ = false;  // the budget is used up, the next answer is the last
   int empty_answers_ = 0;  // answers without a tool call in a row
   int cuts_ = 0;           // answers cut at the output limit, each followed by a "decide now" (at most 3)
+  std::chrono::milliseconds held_{0};  // what others worked in the calls of this step
 };
 
 }  // namespace
@@ -336,6 +373,7 @@ AgentResult AgentRunner::run(const AgentSpec& spec, IToolHost& host) {
                                     {"system_tokens_est", base::estimate_tokens(spec.system_text)},
                                     {"context_tokens_est", base::estimate_tokens(spec.context_text)},
                                     {"effort", req.effort},
+                                    {"history", spec.history.size()},
                                     {"task", clip(spec.task_text, 4000)},
                                     // What the model saw, so a run can be read back step by step.
                                     {"system", clip(spec.system_text, 65536)},

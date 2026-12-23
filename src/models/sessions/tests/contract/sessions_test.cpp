@@ -737,3 +737,84 @@ TEST_CASE("mcp mode: a picture of a tool result is a line that names its file (A
   auto text = models::McpTurns(d.path()).next("D.jsonl", 1, false);
   CHECK_MESSAGE(base::contains(text, "screenshot 1 (390x844)\n[image] " + shot), text);
 }
+
+TEST_CASE("mcp mode: a client that answers for the assistant is told how the human gets an answer (ADR 0098)") {
+  json req = {{"id", "R-001"},
+              {"system", "You talk with the human."},
+              {"tools", {{{"name", "look"}, {"description", "a look"}, {"input_schema", {{"type", "object"}}}}}},
+              {"messages", {{{"role", "user"}, {"content", {{{"type", "text"}, {"text", "hello"}}}}}}},
+              {"converses", true}};
+  auto t = waiting_turn(1);
+  t.role = "assistant";
+  for (const bool whole : {true, false}) {
+    CAPTURE(whole);
+    const auto text = models::format_turn(t, req.dump(), whole);
+    CHECK_MESSAGE(base::contains(text, "calls=[]"), text);
+    CHECK_FALSE(base::contains(text, "optional thoughts"));
+    CHECK_FALSE(base::contains(text, "The run ends with the tool"));
+  }
+  // The same after a run the client served already, whose rules and tools are not repeated.
+  const json seen = {{"run", "Q.jsonl"}, {"role", "assistant"}, {"block", ""},
+                     {"system", fmt::format("{:016x}", base::fnv1a64("You talk with the human."))},
+                     {"tools", fmt::format("{:016x}", base::fnv1a64("look()\na look\n"))}, {"sections", json::object()}};
+  const auto again = models::format_turn(t, req.dump(), true, seen.dump());
+  CHECK_MESSAGE(base::contains(again, "as in run Q.jsonl"), again);
+  CHECK(base::contains(again, "calls=[]"));
+  // Any other agent ends with its tool.
+  req.erase("converses");
+  const auto worker = models::format_turn(waiting_turn(1), req.dump(), true);
+  CHECK_FALSE(base::contains(worker, "calls=[]"));
+  CHECK(base::contains(worker, "The run ends with the tool"));
+}
+
+TEST_CASE("mcp mode: the client that answers for the assistant gets the runs of the agents it started (ADR 0098)") {
+  test::TempDir d;
+  std::filesystem::create_directories(d.path() / ".karkas" / "runs");
+  REQUIRE(base::write_file(d.path() / ".karkas" / "runs" / "A.jsonl",
+                           R"({"type":"run_start","ticket":"","role":"assistant","block":"root"})" "\n"));
+  const models::McpQueue q(d.path() / ".karkas" / "mcp");
+  models::McpTurn started;
+  started.id = "B-001";
+  started.run = "B.jsonl";
+  started.ticket = "T-0001";
+  started.role = "orchestrator";
+  started.tier = "strong";
+  started.seq = 1;
+  started.ts = base::unix_now();
+  REQUIRE(q.put(started, R"({"id":"B-001","system":"route it","tools":[],"messages":[]})"));
+  models::McpTurns turns(d.path());
+  const auto got = turns.next("A.jsonl", 1, false);
+  CHECK_MESSAGE(base::contains(got, "Your run A.jsonl waits for this one"), got);
+  CHECK(base::contains(got, "route it"));
+  // A run of no ticket that is not the assistant's waits for nobody.
+  std::filesystem::remove(d.path() / ".karkas" / "mcp" / "turns" / "B-001.taken");
+  REQUIRE(base::write_file(d.path() / ".karkas" / "runs" / "A.jsonl", R"({"type":"run_start","ticket":"","role":"architect","block":"root"})" "\n"));
+  CHECK(base::contains(turns.next("A.jsonl", 1, false), "No turn of run A.jsonl waits yet"));
+}
+
+TEST_CASE("mcp mode: a session for the assistant starts at once, nobody else would take its turn (ADR 0098)") {
+  const auto took = [](const char* role) {
+    test::TempDir d{"launch_talk"};
+    const models::McpQueue q(d.path() / ".karkas" / "mcp");
+    const auto fake = stand_in(d / "fake-talk", "echo '{}' > \"$KK_FAKE_OUT/.karkas/mcp/turns/R-001.resp.json\"\n",
+                               ">\"%KK_FAKE_OUT%\\.karkas\\mcp\\turns\\R-001.resp.json\" echo {}\nexit /b 0\n");
+    base::set_env("KK_FAKE_OUT", d.path().string());
+    project::Config cfg;
+    cfg.mcp_launch = "custom";
+    cfg.mcp_launch_template = "\"" + fake.string() + "\" {run}";
+    models::RunLauncher l(d.path(), cfg);
+    auto t = waiting_turn(1);
+    t.role = role;
+    t.ts = base::unix_now();
+    REQUIRE(q.put(t, "{}"));
+    const auto from = std::chrono::steady_clock::now();
+    l.start();
+    for (int i = 0; i < 150 && !q.response(t.id); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const auto after = std::chrono::steady_clock::now() - from;
+    CHECK(q.response(t.id));
+    l.stop();
+    return after;
+  };
+  CHECK(took("assistant") < std::chrono::milliseconds(1900));
+  CHECK(took("worker") > std::chrono::milliseconds(1900));  // the session of a parent run may take it first
+}

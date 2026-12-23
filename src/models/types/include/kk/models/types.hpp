@@ -61,6 +61,7 @@ struct Request {
   // Not "": the text of the answer is the input of the one tool, and the server is asked to hold it to this JSON schema instead of
   // being told of tools (openai_compat only, docs/adr/0097). The answer comes back as a call of that tool.
   std::string answer_schema_json;
+  bool converses = false;  // an answer without a call is for the human and ends the run: an MCP client is told so (docs/adr/0098)
   // The agent run this request belongs to, as JSON text ({"journal", "ticket", "role", "block",
   // "tier", "subagent"}): providers ignore it; the MCP bridge shows it to the client (ADR 0024).
   std::string meta_json;

@@ -7,5 +7,6 @@ fn      tools() -> vector<Tool>
 fn      call(c) -> ToolOutcome
 fn      reads() -> vector<string>
 fn      terminal() -> bool
+fn      said(text) -> void
 use     base.text
 use     models.types

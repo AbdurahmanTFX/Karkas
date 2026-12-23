@@ -13,6 +13,7 @@ std::string_view to_string(Role r) {
     case Role::Tester: return "tester";
     case Role::Designer: return "designer";
     case Role::Answerer: return "answerer";
+    case Role::Assistant: return "assistant";
   }
   return "?";
 }

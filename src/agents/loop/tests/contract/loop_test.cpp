@@ -1,5 +1,10 @@
 #include <doctest/doctest.h>
 
+#include <chrono>
+#include <string>
+#include <thread>
+#include <vector>
+
 #include "kk/agents/loop.hpp"
 #include "kk/agents/types.hpp"
 #include "kk/base/text.hpp"
@@ -267,4 +272,226 @@ TEST_CASE("loop: an agent with one tool answers by its schema when the tier says
   CHECK(asked(one, "formula") == one.narrow);
   Host two;
   CHECK(asked(two, "report").empty());
+}
+
+// --- a conversation (docs/adr/0098) -----------------------------------------------------------------------------------
+
+namespace {
+
+// Somebody who answers in words, or looks something up first.
+struct Talker final : agents::IToolHost {
+  std::vector<std::string> heard;
+  std::chrono::milliseconds works{0};
+  bool others = false;  // the time a call takes is the work of others
+  [[nodiscard]] std::vector<agents::Tool> tools() const override { return {{"look", "a look at the project", "{}"}}; }
+  agents::ToolOutcome call(const agents::ToolCall&) override {
+    std::this_thread::sleep_for(works);
+    agents::ToolOutcome out{.content = "seen"};
+    if (others) out.held = works;
+    return out;
+  }
+  void said(const std::string& text) override { heard.push_back(text); }
+};
+
+agents::AgentSpec talk() {
+  auto s = spec();
+  s.role = agents::Role::Assistant;
+  s.converses = true;
+  return s;
+}
+
+models::Response words_and_look(const std::string& words) {
+  auto r = test::tool_response("look", json::object());
+  r.content.insert(r.content.begin(), models::ContentBlock::make_text(words));
+  return r;
+}
+
+std::vector<std::string> texts(const models::Message& m) {
+  std::vector<std::string> out = {m.role};
+  for (const auto& b : m.content) out.push_back(b.text + (b.cache ? " [cache]" : ""));
+  return out;
+}
+
+using Strings = std::vector<std::string>;
+
+}  // namespace
+
+TEST_CASE("loop: in a conversation words without a call are the answer and end the run (ADR 0098)") {
+  test::TempDir d{"loop_talk"};
+  auto cfg = test::test_config();
+  cfg.models["mcp_agy"] = {"mcp", "Antigravity", "", "", "auto", "", "agy"};
+  for (const char* tier : {"cheap", "mcp_agy"}) {
+    CAPTURE(tier);
+    test::ScriptedModel m;
+    m.text("Hello! What are we building?");
+    Talker host;
+    auto s = talk();
+    s.tier = tier;
+    auto r = agents::AgentRunner(d.path(), cfg, m.factory(), nullptr).run(s, host);
+    CHECK(r.outcome == "answer");
+    CHECK(r.steps == 1);
+    CHECK(r.final_text == "Hello! What are we building?");
+    CHECK(host.heard.empty());  // the answer itself is the result
+    CHECK(m.calls[0].req.converses);
+    auto j = test::read(d / ".karkas/runs" / r.journal);
+    CHECK(base::contains(j, "\"outcome\":\"answer\""));
+    CHECK(base::contains(j, "\"role\":\"assistant\""));
+  }
+  test::ScriptedModel m;
+  m.tool("report", {{"status", "fixed"}});
+  Host host;
+  (void)agents::AgentRunner(d.path(), cfg, m.factory(), nullptr).run(spec(), host);
+  CHECK_FALSE(m.calls[0].req.converses);  // any other agent still ends with its tool
+}
+
+TEST_CASE("loop: a conversation goes on from what was said before (ADR 0098)") {
+  test::TempDir d{"loop_talk"};
+  auto cfg = test::test_config();
+  auto first = [&](std::vector<agents::Said> history, const std::string& context = "STABLE CONTEXT") {
+    test::ScriptedModel m;
+    m.text("ok");
+    Talker host;
+    auto s = talk();
+    s.context_text = context;
+    s.history = std::move(history);
+    CHECK(agents::AgentRunner(d.path(), cfg, m.factory(), nullptr).run(s, host).outcome == "answer");
+    return m.calls.at(0).req.messages;
+  };
+  {
+    const auto m = first({});
+    REQUIRE(m.size() == 1);
+    CHECK(texts(m[0]) == Strings{"user", "STABLE CONTEXT [cache]", "TASK"});
+  }
+  {  // neighbours of one side are one message, the roles take turns, the mark stands where the old words end
+    const auto m = first({{true, "a page about pigs?"}, {false, "Which pigs?"}, {true, "wild ones"}, {true, "and tame ones"}, {false, "Fine."}});
+    REQUIRE(m.size() == 5);
+    CHECK(texts(m[0]) == Strings{"user", "STABLE CONTEXT [cache]", "a page about pigs?"});
+    CHECK(texts(m[1]) == Strings{"assistant", "Which pigs?"});
+    CHECK(texts(m[2]) == Strings{"user", "wild ones", "and tame ones"});
+    CHECK(texts(m[3]) == Strings{"assistant", "Fine. [cache]"});
+    CHECK(texts(m[4]) == Strings{"user", "TASK"});
+  }
+  {  // a message that got no answer: the next one stands beside it
+    const auto m = first({{false, "Hello."}, {true, "wait"}, {true, " \n"}});
+    REQUIRE(m.size() == 3);
+    CHECK(texts(m[1]) == Strings{"assistant", "Hello."});
+    CHECK(texts(m[2]) == Strings{"user", "wait [cache]", "TASK"});
+  }
+  {  // an API wants the human to begin
+    const auto m = first({{false, "Hello."}}, "");
+    REQUIRE(m.size() == 3);
+    CHECK(m[0].role == "user");
+    CHECK_FALSE(base::trim(m[0].content.at(0).text).empty());
+  }
+}
+
+TEST_CASE("loop: words next to a call are said at once, and what others worked is no time of the run (ADR 0098)") {
+  test::TempDir d{"loop_talk"};
+  auto cfg = test::test_config();
+  for (const bool others : {true, false}) {
+    CAPTURE(others);
+    test::ScriptedModel m;
+    m.then([](const models::Request&) { return words_and_look("Let me look."); });
+    m.text("All is well.");
+    Talker host;
+    host.works = std::chrono::milliseconds(1050);
+    host.others = others;
+    auto s = talk();
+    s.timeout = std::chrono::seconds(1);
+    const auto r = agents::AgentRunner(d.path(), cfg, m.factory(), nullptr).run(s, host);
+    CHECK(host.heard == Strings{"Let me look."});
+    CHECK(r.outcome == (others ? "answer" : "timeout"));
+    CHECK(r.final_text == (others ? "All is well." : "Let me look."));
+  }
+}
+
+TEST_CASE("loop: an empty answer to the human is asked for once more, the last step asks for words (ADR 0098)") {
+  test::TempDir d{"loop_talk"};
+  auto cfg = test::test_config();
+  auto run = [&](test::ScriptedModel& m, int max_steps = 5) {
+    Talker host;
+    auto s = talk();
+    s.max_steps = max_steps;
+    return agents::AgentRunner(d.path(), cfg, m.factory(), nullptr).run(s, host);
+  };
+  {
+    test::ScriptedModel m;
+    m.text("");
+    m.text("Hello.");
+    const auto r = run(m);
+    CHECK(r.outcome == "answer");
+    CHECK(r.final_text == "Hello.");
+    CHECK(base::contains(m.calls[1].req.messages.back().content.back().text, "in words"));
+    CHECK_FALSE(base::contains(m.calls[1].req.messages.back().content.back().text, "prose"));
+  }
+  {
+    test::ScriptedModel m;
+    m.text("");
+    m.text(" \n");
+    const auto r = run(m);
+    CHECK(r.outcome == "end_turn");
+    CHECK(r.steps == 2);
+  }
+  {  // cut while it thought: it goes on and answers the human, it need not call a tool
+    test::ScriptedModel m;
+    m.then([](const models::Request&) {
+      models::Response r;
+      r.stop_reason = "max_tokens";
+      models::ContentBlock thought;
+      thought.type = models::ContentBlock::Type::Other;
+      thought.text = "pigs are";
+      r.content.push_back(thought);
+      return r;
+    });
+    m.text("Pigs are fine.");
+    CHECK(run(m).final_text == "Pigs are fine.");
+    const auto told = m.calls[1].req.messages.back().content.back().text;
+    CHECK(base::contains(told, "pigs are"));
+    CHECK_FALSE(base::contains(told, "one tool call"));
+  }
+  {  // cut in the middle of its words: they are the answer
+    test::ScriptedModel m;
+    m.then([](const models::Request&) {
+      models::Response r;
+      r.stop_reason = "max_tokens";
+      r.content.push_back(models::ContentBlock::make_text("A long story"));
+      return r;
+    });
+    const auto r = run(m);
+    CHECK(r.outcome == "answer");
+    CHECK(r.final_text == "A long story");
+  }
+  {
+    test::ScriptedModel m;
+    for (int i = 0; i < 3; ++i) m.tool("look", json::object());
+    CHECK(run(m, 2).outcome == "max_steps");
+    const auto last = m.calls[1].req.messages.back().content.back().text;
+    CHECK(base::contains(last, "last step"));
+    CHECK(base::contains(last, "the human"));
+    CHECK_FALSE(base::contains(last, "dispatch"));
+  }
+}
+
+TEST_CASE("loop: a conversation whose budget is used up is asked for its answer, not cut off (ADR 0098)") {
+  for (const bool listens : {true, false}) {
+    CAPTURE(listens);
+    test::TempDir d;
+    test::ScriptedModel m;
+    Talker host;
+    for (int i = 0; i < 3; ++i) m.then([](const models::Request&) { return words_and_look("Looking."); });
+    if (listens) {
+      m.text("This is what I know.");
+    } else {
+      m.then([](const models::Request&) { return words_and_look("One more."); });
+    }
+    auto s = talk();
+    s.max_tokens = 300;  // a step takes 120
+    const auto r = agents::AgentRunner(d.path(), test::test_config(), m.factory(), nullptr).run(s, host);
+    CHECK(r.steps == 4);
+    CHECK(r.outcome == (listens ? "answer" : "budget"));
+    CHECK(r.final_text == (listens ? "This is what I know." : "One more."));
+    REQUIRE(m.calls.size() == 4);
+    CHECK_FALSE(base::contains(m.calls[2].req.messages.back().content.back().text, "last step"));
+    CHECK(base::contains(m.calls[3].req.messages.back().content.back().text, "last step"));
+  }
 }

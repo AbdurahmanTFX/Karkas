@@ -117,24 +117,35 @@ std::string block_text(const json& b, const std::map<std::string, std::string>& 
   return {};
 }
 
+// The assistant of the chat: the work it hands out has tickets of its own, its run has none (docs/adr/0098).
+bool hands_out(const McpTurn& own) { return own.ticket.empty() && own.role == "assistant"; }
+
 // A run of the same ticket that waits while `run` has no turn waiting: an agent of `run` asked
 // another agent (the `ask` tool) and its run waits on that one. Served by the same client, or
-// both would wait for ever.
+// both would wait for ever. The assistant waits for whoever works.
 const McpTurn* nested_turn(const std::vector<McpTurn>& waiting, const McpTurn& own) {
-  if (own.ticket.empty()) return nullptr;
+  const bool any = hands_out(own);
+  if (own.ticket.empty() && !any) return nullptr;
   for (const auto& w : waiting) {
     if (w.run == own.run) return nullptr;  // the own run goes on
   }
   for (const auto& w : waiting) {
-    if (w.ticket == own.ticket && w.run != own.run && !w.taken) return &w;
+    if ((any || w.ticket == own.ticket) && w.run != own.run && !w.taken) return &w;
   }
   return nullptr;
 }
 
-std::string nested_note(const McpTurn& nested, const std::string& own_run, const std::string& own_turn) {
-  return fmt::format("Your run {} waits for this one: a run of the same ticket ({}). Serve it to its end with kk_agent_act; then "
+std::string nested_note(const McpTurn& nested, const McpTurn& own, const std::string& own_turn) {
+  return fmt::format("Your run {} waits for this one: a run of {} ({}). Serve it to its end with kk_agent_act; then "
                      "call kk_agent_next(run=\"{}\"{}) to go on with yours.\n\n",
-                     own_run, who(nested), own_run, own_turn.empty() ? "" : fmt::format(", after=\"{}\"", own_turn));
+                     own.run, hands_out(own) ? "the work it started" : "the same ticket", who(nested), own.run,
+                     own_turn.empty() ? "" : fmt::format(", after=\"{}\"", own_turn));
+}
+
+// The first line of a run's journal: its ticket, role, block, tier.
+json run_start(const fs::path& root, const std::string& run) {
+  const auto text = base::read_file(root / ".karkas" / "runs" / run);
+  return text ? json::parse(text->substr(0, text->find('\n')), nullptr, false) : json();
 }
 
 // The turn the client answered last comes right before `t` in the same run: the client has seen
@@ -181,6 +192,26 @@ std::string first_message_text(const json& req) {
 }
 
 std::string hex(std::uint64_t v) { return fmt::format("{:016x}", v); }
+
+std::string to_human(const McpTurn& t) { return fmt::format("kk_agent_act(turn=\"{}\", calls=[], text=\"<your words to the human>\")", t.id); }
+
+// How a client answers: as an agent with its tools until one of them ends the run, as the assistant in words for the human.
+std::string rules(const McpTurn& t, bool converses) {
+  if (converses) {
+    return fmt::format(
+        "\nYou are the model of this Karkas agent, who talks with the human in the chat. Answer the human with {}: that ends the run. "
+        "To look or to do something first: kk_agent_act(turn=\"{}\", calls=[{{\"name\": \"<tool>\", \"input\": {{...}}}}, ...], "
+        "text=\"<words the human sees at once, or nothing>\"), calling only the agent's tools below: Karkas runs them and shows the "
+        "results in the next turn. A tool that starts work comes back when the work is done, which can take long: ask again with "
+        "kk_agent_next as you are told.\n",
+        to_human(t), t.id);
+  }
+  return fmt::format(
+      "\nYou are the model of this Karkas agent. Answer only with kk_agent_act(turn=\"{}\", calls=[{{\"name\": \"<tool>\", "
+      "\"input\": {{...}}}}, ...], text=\"<optional thoughts>\"), calling only the agent's tools below: Karkas runs them in its "
+      "sandbox and shows the results in the next turn. The run ends with the tool its instructions name as the end.\n",
+      t.id);
+}
 
 std::string tools_text(const json& req) {
   std::string out;
@@ -284,6 +315,8 @@ std::string format_turn(const McpTurn& t, const std::string& request_json, bool 
     }
   }
   std::size_t from = 0;
+  // A conversation: the human reads an answer without calls, and it ends the run (docs/adr/0098).
+  const bool converses = req.value("converses", false);
   // A run of the same role the client served already (seen): what it has is not sent again.
   bool same_prefix = seen_run != nullptr && seen_run->is_object() &&
                      seen_run->value("system", "") == hex(base::fnv1a64(base::json_str(req, "system"))) &&
@@ -291,15 +324,11 @@ std::string format_turn(const McpTurn& t, const std::string& request_json, bool 
   std::string ref = same_prefix ? seen_run->value("run", "") : std::string();
   if (whole && same_prefix) {
     out += fmt::format("\nYou are the model of this agent, as in run {}: the same system prompt and tools (not repeated). Answer "
-                       "with kk_agent_act(turn=\"{}\", calls=[...]) using only its tools.\n",
-                       ref, t.id);
+                       "with {} using only its tools.\n",
+                       ref, converses ? to_human(t) + ", or first calls=[...]" : fmt::format("kk_agent_act(turn=\"{}\", calls=[...])", t.id));
     out += "\n=== MESSAGES (sections unchanged since that run are left out) ===\n";
   } else if (whole) {
-    out += fmt::format(
-        "\nYou are the model of this Karkas agent. Answer only with kk_agent_act(turn=\"{}\", calls=[{{\"name\": \"<tool>\", "
-        "\"input\": {{...}}}}, ...], text=\"<optional thoughts>\"), calling only the agent's tools below: Karkas runs them in its "
-        "sandbox and shows the results in the next turn. The run ends with the tool its instructions name as the end.\n",
-        t.id);
+    out += rules(t, converses);
     out += "\n=== SYSTEM ===\n" + base::json_str(req, "system") + "\n";
     out += "\n=== TOOLS (input fields, * = required) ===\n";
     for (const auto& tool : req.value("tools", json::array())) {
@@ -334,7 +363,8 @@ std::string format_turn(const McpTurn& t, const std::string& request_json, bool 
       if (!text.empty()) out += text + "\n";
     }
   }
-  out += fmt::format("\nAnswer with kk_agent_act(turn=\"{}\", calls=[...], text=\"...\").\n", t.id);
+  out += converses ? fmt::format("\nAnswer the human with {}, or call tools with calls=[...].\n", to_human(t))
+                   : fmt::format("\nAnswer with kk_agent_act(turn=\"{}\", calls=[...], text=\"...\").\n", t.id);
   return out;
 }
 
@@ -356,13 +386,7 @@ bool McpTurns::mine(const McpTurn& t) const {
   return client_.empty() || client_ == t.client;
 }
 
-std::string McpTurns::ticket_of_run(const std::string& run) const {
-  auto text = base::read_file(root_ / ".karkas" / "runs" / run);
-  if (!text) return {};
-  auto nl = text->find('\n');
-  auto j = json::parse(text->substr(0, nl), nullptr, false);
-  return base::json_str(j, "ticket");
-}
+std::string McpTurns::ticket_of_run(const std::string& run) const { return base::json_str(run_start(root_, run), "ticket"); }
 
 std::string McpTurns::run_end(const std::string& run) const {
   if (run.empty()) return {};
@@ -540,14 +564,16 @@ std::string McpTurns::next(const std::string& run, int wait_s, bool list, const 
         own.run = run;
         // A run Karkas serves with its own session leaves a nested run to a session of that run's tier: the
         // asks of a cheap leaf were served at the price of the Opus orchestrator (Endless Sky C3, ADR 0029).
-        if (auto ticket = ticket_of_run(run); !ticket.empty() && !fs::exists(RunLauncher::marker(root_, run))) {
-          own.ticket = ticket;
+        if (!fs::exists(RunLauncher::marker(root_, run))) {
+          const auto start = run_start(root_, run);
+          own.ticket = base::json_str(start, "ticket");
+          own.role = base::json_str(start, "role");
           std::vector<McpTurn> servable;
           std::copy_if(turns.begin(), turns.end(), std::back_inserter(servable), [&](const McpTurn& w) { return mine(w); });
           if (const auto* n = nested_turn(servable, own)) {
             queue_.take(n->id);
             auto req = queue_.request(n->id);
-            if (req) return nested_note(*n, run, after) + show(*n, *req, true, seen);
+            if (req) return nested_note(*n, own, after) + show(*n, *req, true, seen);
           }
         }
       }
@@ -620,7 +646,7 @@ Result<std::string> McpTurns::act(const std::string& turn, const std::string& te
     // the runs itself, which gives the nested run a session of its own tier (ADR 0029).
     if (const auto* n = fs::exists(RunLauncher::marker(root_, t->run)) ? nullptr : nested_turn(waiting, *t)) {
       queue_.take(n->id);
-      if (auto nreq = queue_.request(n->id)) return nested_note(*n, t->run, turn) + show(*n, *nreq, true, {});
+      if (auto nreq = queue_.request(n->id)) return nested_note(*n, *t, turn) + show(*n, *nreq, true, {});
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(80));
   }

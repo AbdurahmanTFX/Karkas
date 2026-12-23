@@ -424,6 +424,13 @@ TEST_CASE("mcp bridge: a picture of a tool result is named by its file, not carr
   CHECK_FALSE(c["images"][0].contains("data"));
 }
 
+TEST_CASE("mcp bridge: a turn of a conversation says that words alone are an answer (ADR 0098)") {
+  auto r = simple_request();
+  CHECK_FALSE(json::parse(models::turn_request_json(r, "t-1")).contains("converses"));
+  r.converses = true;
+  CHECK(json::parse(models::turn_request_json(r, "t-1"))["converses"] == true);
+}
+
 TEST_CASE("llm: an answer by a schema goes out as the format of the text and comes back as a call of the tool (ADR 0097)") {
   models::Request r;
   r.model = "cards";

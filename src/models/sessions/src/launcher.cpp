@@ -431,7 +431,7 @@ void RunLauncher::watch() {
       auto now = base::unix_now();
       const bool held = ask_ && queue_.client_allowed_at() < made_at_;
       for (const auto& t : held ? std::vector<McpTurn>{} : queue_.waiting()) {
-        if (t.taken || now - t.ts < kGraceS) continue;
+        if (t.taken || now - t.ts < (t.role == "assistant" ? 0 : kGraceS)) continue;
         // A run meant for a client that does not start here is left to it (ADR 0056, 0076), and that is said once.
         const auto client = client_for(t);
         if (const auto until = client.empty() ? 0 : queue_.paused_until(pause_of(client)); until > now) {

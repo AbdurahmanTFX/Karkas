@@ -59,6 +59,7 @@ std::string turn_request_json(const Request& req, const std::string& id) {
     messages.push_back({{"role", m.role}, {"content", std::move(content)}});
   }
   json j = {{"id", id}, {"model", req.model}, {"system", system}, {"tools", tools}, {"messages", messages}};
+  if (req.converses) j["converses"] = true;
   return base::dump_json(j);
 }
 
