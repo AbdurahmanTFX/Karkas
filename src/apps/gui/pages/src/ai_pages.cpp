@@ -63,6 +63,7 @@ struct RoleText {
 };
 
 constexpr RoleText kRoles[] = {
+    {"assistant", "Assistant", "answers you in the chat and hands the work to the agents"},
     {"orchestrator", "Orchestrator", "decides which block a task goes to"},
     {"architect", "Architect", "designs the schema"},
     {"navigator", "Navigator", "finds the block inside a group"},
@@ -468,14 +469,17 @@ void AiPages::levels(const Model* m) {
   };
   // Roles ([roles] or [mcp.roles]): what works where nothing closer is chosen.
   std::string pick;
+  auto unset = ai_.cfg();  // the assistant goes by the other choices until it has its own (docs/adr/0098)
+  unset.roles.erase("assistant");
+  const std::string chat_tier = unset.assistant_tier();
   ui::group_begin(tr("By role"));
   for (const auto& r : kRoles) {
     auto it = ai_.cfg().roles.find(r.id);
     const std::string cur = it == ai_.cfg().roles.end() || it->second == "auto" ? "" : it->second;
     const float w = ui::row({.name = tr(r.name), .note = tr(r.does), .control = combo_w});
     const bool as_worker = std::string_view(r.id) == "repair" || std::string_view(r.id) == "builder";  // without its own it is the worker's (docs/adr/0085, 0092)
-    const std::string own = fmt::format(fmt::runtime(tr("{} by default")), r.own);
-    if (combo(std::string("role_") + r.id, cur, *r.own != '\0' ? own.c_str() : as_worker ? tr("as the worker") : tr("by size of the task"), w, &pick)) ai_.set_pin("roles", r.id, pick.empty() ? "auto" : pick);
+    const std::string own = fmt::format(fmt::runtime(tr("{} by default")), std::string_view(r.id) == "assistant" ? chat_tier : std::string(r.own));
+    if (combo(std::string("role_") + r.id, cur, *r.own != '\0' || std::string_view(r.id) == "assistant" ? own.c_str() : as_worker ? tr("as the worker") : tr("by size of the task"), w, &pick)) ai_.set_pin("roles", r.id, pick.empty() ? "auto" : pick);
   }
   ui::group_end();
 

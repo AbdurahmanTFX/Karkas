@@ -111,6 +111,7 @@ AiHealth check_ai_health(const project::Config& cfg, const DiscoverOptions& opts
     if (!cfg.roles.contains(role)) by_role(role, "auto");
   }
   if (!cfg.roles.contains("worker")) by_role("worker", "auto");
+  if (const auto own = cfg.roles.find("assistant"); own == cfg.roles.end() || own->second == "auto") use(cfg.assistant_tier(), "the chat");
   for (const auto& [lv, tier] : cfg.levels) use(tier, fmt::format("level {}", lv));
   for (const auto& [block, tier] : cfg.block_tiers) use(tier, "block " + block);
   for (const auto& tier : cfg.escalate) use(tier, "escalation");

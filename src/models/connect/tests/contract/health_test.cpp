@@ -65,6 +65,30 @@ TEST_CASE("discover: check_ai_health reports NoModels, MissingKey, LocalUnreacha
   CHECK(h_mixed.summary == "API + MCP");
 }
 
+TEST_CASE("discover: check_ai_health looks at the AI of the chat too (ADR 0098)") {
+  models::DiscoverOptions opts;
+  opts.probe_local = false;
+  opts.get_env = [](std::string_view name) { return name == "MEDIUM_KEY" ? std::nullopt : std::optional<std::string>("set"); };
+  project::Config cfg;
+  for (const char* t : {"strong", "medium", "cheap"}) cfg.models[t] = {"openai_compat", t, "https://api.deepseek.com/v1", "", "auto", "OTHER_KEY"};
+  cfg.models["medium"].api_key_env = "MEDIUM_KEY";
+  // No agent goes to medium: only the assistant is left with it.
+  for (const char* role : {"worker", "navigator", "tester", "integration_tester", "composer", "designer"}) cfg.roles[role] = "cheap";
+  cfg.escalate.clear();
+  REQUIRE(cfg.assistant_tier() == "medium");
+  const auto h = models::check_ai_health(cfg, opts);
+  CHECK(h.state == models::AiHealth::State::MissingKey);
+  CHECK(h.missing_env == "MEDIUM_KEY");
+  cfg.roles["assistant"] = "strong";
+  CHECK(models::check_ai_health(cfg, opts).state == models::AiHealth::State::Ready);
+  // The model chosen for the whole project answers in the chat too: what lacks says so.
+  cfg.roles.erase("assistant");
+  cfg.levels[0] = "gone";
+  const auto pinned = models::check_ai_health(cfg, opts);
+  CHECK(pinned.state == models::AiHealth::State::UndefinedTier);
+  CHECK_MESSAGE(base::contains(pinned.detail, "the chat, level 0"), pinned.detail);
+}
+
 TEST_CASE("discover: check_ai_health names the tiers the agents use but karkas.toml lacks (ADR 0056)") {
   models::DiscoverOptions opts;
   opts.probe_local = false;
