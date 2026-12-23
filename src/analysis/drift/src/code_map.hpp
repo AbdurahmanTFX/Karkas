@@ -66,6 +66,7 @@ class CodeMap {
   std::map<std::string, const CodeFile*> by_path_;
   // "<block dir>/<api>" and "<block dir>/<impl>" of the blocks that hold files there.
   std::vector<std::pair<std::string, std::string>> api_roots_, impl_roots_;
+  std::unordered_map<std::string, std::vector<Target>> below_roots_;  // the files below these roots, by the path an include gives
   std::unordered_map<std::string, std::vector<const CodeFile*>> external_by_name_;  // files of imported blocks by file name
   std::unordered_map<std::string, std::vector<std::string>> fn_owners_;
   std::map<std::string, std::set<std::string>> scopes_;  // the classes and namespaces of a block's api

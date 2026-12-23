@@ -61,6 +61,14 @@ void CodeMap::read_roots() {
   }
   std::sort(api_roots_.begin(), api_roots_.end());
   std::sort(impl_roots_.begin(), impl_roots_.end());
+  for (const auto& [roots, role] : {std::pair(&api_roots_, "api"), std::pair(&impl_roots_, "impl")}) {
+    for (const auto& [blk, root] : *roots) {
+      for (auto it = known.lower_bound(root + "/"); it != known.end() && it->starts_with(root + "/"); ++it) {
+        auto& targets = below_roots_[it->substr(root.size() + 1)];
+        if (std::ranges::none_of(targets, [&](const Target& t) { return t.path == *it; })) targets.push_back(target_of(*it, blk, role));
+      }
+    }
+  }
 }
 
 void CodeMap::read_symbols() {
@@ -104,13 +112,16 @@ std::vector<CodeMap::Target> CodeMap::included(const CodeFile& from, const std::
   auto add = [&](Target t) {
     if (std::none_of(cands.begin(), cands.end(), [&](const Target& c) { return c.path == t.path; })) cands.push_back(std::move(t));
   };
-  for (const auto& [blk, root] : api_roots_) {
-    auto p = (fs::path(root) / inc).lexically_normal().generic_string();
-    if (known.contains(p)) add(target_of(p, blk, "api"));
-  }
-  for (const auto& [blk, root] : impl_roots_) {
-    auto p = (fs::path(root) / inc).lexically_normal().generic_string();
-    if (known.contains(p)) add(target_of(p, blk, "impl"));
+  const auto plain = fs::path(inc).lexically_normal().generic_string();
+  if (!plain.starts_with("..")) {
+    if (const auto it = below_roots_.find(plain); it != below_roots_.end()) cands = it->second;
+  } else {  // it leaves the root: into which folder depends on the root
+    for (const auto& [roots, role] : {std::pair(&api_roots_, "api"), std::pair(&impl_roots_, "impl")}) {
+      for (const auto& [blk, root] : *roots) {
+        auto p = (fs::path(root) / inc).lexically_normal().generic_string();
+        if (known.contains(p)) add(target_of(p, blk, role));
+      }
+    }
   }
   // A path that climbs out with "../" (BUG-01): the compiler finds it from some folder on its search
   // path, Karkas may not know which. Without the leading "../" segments it is a path suffix: a single
