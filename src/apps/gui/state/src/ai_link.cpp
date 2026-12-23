@@ -105,6 +105,17 @@ AiLink::Status AiLink::status() const {
   return s;
 }
 
+std::string AiLink::chat_ai() const {
+  auto tier = cfg_.assistant_tier();
+  if (s_.notes) {  // the notes have an assistant of their own (docs/adr/0039)
+    const auto own = cfg_.roles.find("notes");
+    const auto pin = cfg_.pin("", "notes");
+    tier = !pin.tier.empty() ? pin.tier : own != cfg_.roles.end() && own->second != "auto" ? own->second : "medium";
+  }
+  const auto* t = cfg_.tier(tier);
+  return cfg_.mcp() || t == nullptr || t->is_mcp() || t->model.empty() ? status().text : t->model;
+}
+
 void AiLink::open_pages() {
   s_.open_settings(true, SettingsPage::AiConnect);
   start_scan();

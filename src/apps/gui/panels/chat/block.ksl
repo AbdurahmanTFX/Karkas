@@ -22,6 +22,11 @@ call    apps.gui.work.model:stop_run via=queue
 call    apps.gui.work.sessions:busy
 call    apps.gui.work.sessions:send
 call    apps.gui.work.sessions:title
+call    apps.gui.state:chat_ai
+call    apps.gui.state:open_file
+call    apps.gui.work.model:open_link via=queue
+call    apps.gui.work.sessions:waiting
+call    apps.gui.work.sessions:take_back
 use     base.text
 use     project.config
 use     project.model
@@ -29,4 +34,5 @@ use     project.records
 use     project.schema
 use     apps.gui.look
 use     apps.gui.widgets
+use     base.markdown
 inv     a change is approved here by the same function as karkas approve

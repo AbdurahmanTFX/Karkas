@@ -8,13 +8,16 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 #include "kk/agents/notes_agent.hpp"
 #include "kk/analysis/snapshot.hpp"
+#include "kk/base/markdown.hpp"
 #include "kk/base/text.hpp"
 #include "kk/gui/ai_link.hpp"
 #include "kk/gui/anim.hpp"
@@ -25,6 +28,7 @@
 #include "kk/gui/design.hpp"
 #include "kk/gui/i18n.hpp"
 #include "kk/gui/icons.hpp"
+#include "kk/gui/markdown_text.hpp"
 #include "kk/gui/proposals.hpp"
 #include "kk/gui/selectable.hpp"
 #include "kk/gui/state.hpp"
@@ -86,6 +90,18 @@ bool fold(const char* id, const std::string& text, bool by_default = false) {
 
 constexpr std::size_t kLongOutput = 14;  // lines of a command's output shown before "Show all"
 
+const project::Change* change_of(const Model* m, const std::string& id) {
+  if (m == nullptr) return nullptr;
+  const auto it = std::ranges::find(m->changes, id, &project::Change::id);
+  return it == m->changes.end() ? nullptr : &*it;
+}
+
+const analysis::TicketRow* ticket_of(const Model* m, const std::string& id) {
+  if (m == nullptr || id.empty()) return nullptr;
+  const auto it = std::ranges::find(m->snap->tickets, id, &analysis::TicketRow::id);
+  return it == m->snap->tickets.end() ? nullptr : &*it;
+}
+
 }  // namespace
 
 // --- scope of a message (ADR 0034) -------------------------------------------------------------
@@ -123,31 +139,45 @@ void ChatPanel::follow_selection(const Model& m) {
 // --- the conversation ---------------------------------------------------------------------------
 
 void ChatPanel::sync() {
-  if (colors_ != theme::version()) {  // another palette: the colored outputs take its colors
-    colors_ = theme::version();
-    for (std::size_t i = 0; i < shown_.size() && i < cache_.size(); ++i) {
-      if (!shown_[i].spans.empty()) shown_[i].spans = ui::ksl_spans(cache_[i].text);
+  if (s_.chat.serial() != serial_) {
+    serial_ = s_.chat.serial();
+    auto now = s_.chat.entries();
+    shown_.resize(std::min(shown_.size(), static_cast<std::size_t>(std::ranges::mismatch(cache_, now).in1 - cache_.begin())));  // what was read stays
+    cache_ = std::move(now);
+    turns_ = chat_turns(cache_);
+    left_.clear();
+    for (const auto& t : turns_) {
+      const bool talk = t.user != ChatTurn::kNone && cache_[t.user].mode == "talk";
+      left_.push_back(talk ? left_by(cache_, t) : ChatLeft{});
     }
+    scroll_ = 4;
   }
-  if (s_.chat.serial() == serial_) return;
-  serial_ = s_.chat.serial();
-  cache_ = s_.chat.entries();
-  turns_ = chat_turns(cache_);
-  shown_.assign(cache_.size(), {});
-  std::string mode;
-  for (std::size_t i = 0; i < cache_.size(); ++i) {
-    const auto& e = cache_[i];
-    if (e.kind == ChatEntry::Kind::User) mode = e.mode;
-    if (e.kind != ChatEntry::Kind::Result) continue;
-    auto& s = shown_[i];
+  if (colors_ != theme::version()) {  // another palette: the texts take its colors
+    colors_ = theme::version();
+    shown_.clear();
+  }
+  while (shown_.size() < cache_.size()) shown_.push_back(read(shown_.size()));
+}
+
+ChatPanel::Shown ChatPanel::read(std::size_t i) const {
+  const auto& e = cache_[i];
+  Shown s;
+  if (e.kind == ChatEntry::Kind::Said) s.words = ui::md_pieces(e.text);
+  if (e.kind != ChatEntry::Kind::Result) return s;
+  std::string mode = e.mode;
+  for (std::size_t k = i; mode.empty() && k-- > 0;) {  // an answer of the notes assistant from before it had a mode
+    if (cache_[k].kind == ChatEntry::Kind::User) mode = cache_[k].mode.empty() ? "command" : cache_[k].mode;
+  }
+  if (mode == "talk" || mode == "notes") {
+    s.words = ui::md_pieces(e.text);
+  } else {
     s.answer = read_answer(e.text);
-    s.next = next_commands(e.text);
-    s.changes = changes_in(e.text);
-    s.proposals = agents::proposals_in(e.text);
-    s.prose = mode == "notes";
     if (e.text.starts_with('@')) s.spans = ui::ksl_spans(e.text);  // KSL; other output keeps one color
   }
-  scroll_ = 4;
+  s.next = next_commands(e.text);
+  s.changes = changes_in(e.text);
+  s.proposals = agents::proposals_in(e.text);
+  return s;
 }
 
 void ChatPanel::user_turn(const Model* m, const ChatEntry& e, float x, float col) {
@@ -156,6 +186,7 @@ void ChatPanel::user_turn(const Model* m, const ChatEntry& e, float x, float col
   // What it was about, over the message: only when it is not the whole project.
   std::string about;
   if (e.mode == "bug") about = with_icon(Icon::Warning, tr("Bug"));
+  if (e.mode == "task" && e.agent.empty()) about = with_icon(Icon::Ticket, tr("Task"));
   if (!e.agent.empty()) about += (about.empty() ? "" : "   ") + with_icon(Icon::Agent, agent_title(e.agent));
   if (e.scope.starts_with("block ")) {
     about += (about.empty() ? "" : "   ") + with_icon(s_.notes ? Icon::File : Icon::Cube, blocks_title(m, e.scope.substr(6), true));
@@ -182,7 +213,7 @@ void ChatPanel::user_turn(const Model* m, const ChatEntry& e, float x, float col
   const ImVec2 a(x + col - size.x, ImGui::GetCursorScreenPos().y);
   const ImVec2 b(a.x + size.x, a.y + size.y);
   dl->AddRectFilled(a, b, ImGui::GetColorU32(theme::col(command ? theme::mix(theme::kSideBg, theme::kCardBg, 0.6f) : theme::kCardHead)), fs * 0.9f, ImDrawFlags_RoundCornersAll);
-  if (ImGui::IsMouseHoveringRect(a, b) && ImGui::IsWindowHovered()) ImGui::SetItemTooltip("%s", when(e.ts).c_str());
+  if (e.ts > 0 && ImGui::IsMouseHoveringRect(a, b) && ImGui::IsWindowHovered()) ImGui::SetItemTooltip("%s", when(e.ts).c_str());
   ImGui::SetCursorScreenPos(ImVec2(a.x + pad.x, a.y + pad.y));
   ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + most + 1);
   sel_.set_leading(1.4f);
@@ -193,25 +224,95 @@ void ChatPanel::user_turn(const Model* m, const ChatEntry& e, float x, float col
   ImGui::Dummy(ImVec2(1, 0));
 }
 
-void ChatPanel::steps_of(const ChatTurn& t, float col, bool running) {
+void ChatPanel::waiting_turns(const Model* m, float x, float col) {
+  // Messages that go out when the present one is answered; until then each can be taken back into the box.
+  const auto waiting = s_.chat.waiting();
+  const float fs = ImGui::GetFontSize();
+  for (std::size_t i = 0; i < waiting.size(); ++i) {
+    ImGui::PushID("waiting");
+    ImGui::PushID(static_cast<int>(i));
+    ImGui::Dummy(ImVec2(1, fs * 0.8f));
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.55f);
+    user_turn(m, {.kind = ChatEntry::Kind::User, .text = waiting[i], .mode = waiting[i].starts_with('/') ? "command" : "talk"}, x, col);
+    ImGui::PopStyleVar();
+    const std::string say = with_icon(Icon::Clock, tr("Waits its turn"));
+    const float w = ImGui::CalcTextSize(say.c_str()).x + fs * 0.4f + ui::icon_button_width(Icon::Close, nullptr);
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    ImGui::SetCursorScreenPos(ImVec2(x + col - w, at.y));
+    ImGui::AlignTextToFramePadding();
+    ui::muted("%s", say.c_str());
+    ImGui::SameLine(0, fs * 0.4f);
+    if (ui::icon_button("back", Icon::Close, tr("Do not send it: back into the box"))) {
+      const auto text = s_.chat.take_back(i);
+      field_.set(base::trim(field_.text()).empty() ? text : field_.text() + "\n" + text);
+      s_.ask.chat_box = true;
+    }
+    ImGui::PopID();
+    ImGui::PopID();
+  }
+}
+
+void ChatPanel::parts_of(const ChatTurn& t, float col, bool running) {
+  // What the assistant said and did before its answer, in that order; of a command, its steps.
+  const float fs = ImGui::GetFontSize();
+  bool at_work = false;  // the line of steps that goes on is there
+  for (std::size_t k = 0; k < t.parts.size(); ++k) {
+    const auto& part = t.parts[k];
+    ImGui::PushID(static_cast<int>(k));
+    if (!part.steps.empty()) {
+      const std::size_t first = part.steps.front();
+      const std::size_t end = part.said != ChatTurn::kNone ? part.said : t.answers.empty() ? part.steps.back() : std::max(part.steps.back(), t.answers.back());
+      const std::int64_t from = cache_[first == 0 ? 0 : first - 1].ts;
+      at_work = running && k + 1 == t.parts.size() && part.said == ChatTurn::kNone;
+      ImGui::Dummy(ImVec2(1, fs * 0.2f));
+      steps_of(part.steps, from > 0 ? cache_[end].ts - from : 0, col, at_work);
+    }
+    if (part.said != ChatTurn::kNone) {
+      ImGui::Dummy(ImVec2(1, fs * 0.3f));
+      words_of(part.said, col);
+    }
+    ImGui::PopID();
+  }
+  if (running && !at_work) {
+    ImGui::PushID(static_cast<int>(t.parts.size()));
+    ImGui::Dummy(ImVec2(1, fs * 0.2f));
+    steps_of({}, 0, col, true);
+    ImGui::PopID();
+  }
+}
+
+void ChatPanel::words_of(std::size_t i, float col) {
+  // What an assistant wrote. A link leads to a file of the project in its tab, or out to the browser.
+  sel_.set_message(cache_[i].text);
+  const auto href = ui::markdown_text(sel_, "words", shown_[i].words, col);
+  sel_.set_message({});
+  if (href.empty()) return;
+  if (base::md::is_url(href)) {
+    s_.worker.open_link("", href);
+    return;
+  }
+  std::error_code ec;
+  if (const auto f = project_file(s_.root, href); f && std::filesystem::is_regular_file(s_.root / f->first, ec)) s_.open_file(f->first, f->second);
+}
+
+void ChatPanel::steps_of(const std::vector<std::size_t>& steps, std::int64_t seconds, float col, bool running) {
   const float fs = ImGui::GetFontSize();
   const ImVec2 p = ImGui::GetCursorScreenPos();
   bool* open = ImGui::GetStateStorage()->GetBoolRef(ImGui::GetID("steps"), false);
   const float h = std::round(fs * 1.9f);
-  if (ImGui::InvisibleButton("steps", ImVec2(col, h)) && !t.steps.empty()) *open = !*open;
-  if (!t.steps.empty()) ui::hand_on_hover();
-  const float hot = anim::on(ImGui::GetItemID(), ImGui::IsItemHovered() && !t.steps.empty(), 0.12f);
+  const bool more = steps.size() > 1 || (running && !steps.empty());  // the only step is the line itself
+  if (ImGui::InvisibleButton("steps", ImVec2(col, h)) && more) *open = !*open;
+  if (more) ui::hand_on_hover();
+  const float hot = anim::on(ImGui::GetItemID(), ImGui::IsItemHovered() && more, 0.12f);
   const float o = anim::on(ImHashStr("open", 0, ImGui::GetItemID()), *open, 0.16f);
   // While it runs: the step it is at. Then: how many there were, and how long it took.
   std::string text = tr("Thinking...");
-  for (std::size_t i : t.steps) {
+  for (std::size_t i : steps) {
     if (cache_[i].kind == ChatEntry::Kind::Progress) text = cache_[i].text;
   }
   if (!running) {
-    text = fmt::format(fmt::runtime(tr("Steps: {}")), t.steps.size());
-    const std::int64_t from = cache_[t.user == ChatTurn::kNone ? t.steps.front() : t.user].ts;
-    const std::int64_t to = cache_[t.answers.empty() ? t.steps.back() : std::max(t.steps.back(), t.answers.back())].ts;
-    if (from > 0 && to - from >= 2) text += ", " + duration_text(to - from);
+    text = steps.size() == 1 ? cache_[steps[0]].text : fmt::format(fmt::runtime(tr("Steps: {}")), steps.size());
+    if (seconds >= 2) text += (steps.size() == 1 ? " · " : ", ") + duration_text(seconds);
   }
   auto* dl = ImGui::GetWindowDrawList();
   const ImVec2 c(p.x + fs * 0.8f, p.y + h * 0.5f);
@@ -225,13 +326,13 @@ void ChatPanel::steps_of(const ChatTurn& t, float col, bool running) {
   const std::string line = ui::ellipsize(text, col - fs * 3.4f);
   const ImU32 tc = theme::mix(theme::kTextMuted, theme::kText, std::max(hot, running ? static_cast<float>(0.35 + 0.35 * std::sin(s_.pulse * 4.0)) : 0.0f));
   dl->AddText(ImVec2(tx, c.y - fs * 0.5f), ImGui::GetColorU32(theme::col(tc)), line.c_str());
-  if (!t.steps.empty()) {
+  if (more) {
     ui::chevron(dl, ImVec2(tx + ImGui::CalcTextSize(line.c_str()).x + fs * 0.9f, c.y + 1), fs * 0.8f, o, ImGui::GetColorU32(theme::col(tc)));
   }
-  if (!*open) return;
+  if (!*open || !more) return;
   const ImVec2 top = ImGui::GetCursorScreenPos();
   ImGui::Indent(fs * 2.0f);
-  for (std::size_t i : t.steps) {
+  for (std::size_t i : steps) {
     const auto& e = cache_[i];
     ImGui::PushID(static_cast<int>(i));
     if (e.kind == ChatEntry::Kind::Progress) {
@@ -266,12 +367,7 @@ void ChatPanel::output_text(const std::string& text, const std::vector<ui::TextS
 
 void ChatPanel::change_card(const Model* m, const std::string& id, float col) {
   // A change of the schema that waits for the human: what it is for, and what can be done with it.
-  const project::Change* change = nullptr;
-  if (m != nullptr) {
-    for (const auto& c : m->changes) {
-      if (c.id == id) change = &c;
-    }
-  }
+  const auto* change = change_of(m, id);
   if (change == nullptr) return;  // named, but gone
   const bool pending = change->status.value == "pending";
   const float fs = ImGui::GetFontSize();
@@ -318,63 +414,71 @@ void ChatPanel::change_card(const Model* m, const std::string& id, float col) {
   ImGui::PopID();
 }
 
-void ChatPanel::answer_turn(const Model* m, std::size_t i, float col, bool last) {
-  const ChatEntry& e = cache_[i];
+void ChatPanel::notice(const ChatEntry& e, float col, bool last) {
+  // An error or a word of the program: a tinted box.
   const float fs = ImGui::GetFontSize();
   auto* dl = ImGui::GetWindowDrawList();
-  if (e.kind != ChatEntry::Kind::Result) {  // an error or a notice: a tinted box
-    const bool error = e.kind == ChatEntry::Kind::Error;
-    const ImU32 c = error ? theme::kRed : theme::kOrange;
-    // Kept in English (chat.jsonl): translated here, a message with parts filled in too (ADR 0076).
-    std::string text = tr(e.text.c_str());
-    for (const char* f : kFilledMessages) {
-      if (auto t = tr_filled(e.text, f); !t.empty()) {
-        text = std::move(t);
-        break;
-      }
+  const bool error = e.kind == ChatEntry::Kind::Error;
+  const ImU32 c = error ? theme::kRed : theme::kOrange;
+  // Kept in English (chat.jsonl): translated here, a message with parts filled in too (ADR 0076).
+  std::string text = tr(e.text.c_str());
+  for (const char* f : kFilledMessages) {
+    if (auto t = tr_filled(e.text, f); !t.empty()) {
+      text = std::move(t);
+      break;
     }
-    const ImVec2 pad(std::round(fs * 0.8f), std::round(fs * 0.6f));
-    const ImVec2 a = ImGui::GetCursorScreenPos();
-    const float wrap = col - pad.x * 2 - fs * 1.6f;
-    const float lh = std::round(fs * 1.3f);
-    const float h = lh * static_cast<float>(std::max<std::size_t>(1, ui::wrap_lines(text, ImGui::GetFont(), fs, wrap).size())) + pad.y * 2;
-    dl->AddRectFilled(a, ImVec2(a.x + col, a.y + h), ImGui::GetColorU32(theme::col(c, 0.09f)), 8.0f);
-    dl->AddRect(a, ImVec2(a.x + col, a.y + h), ImGui::GetColorU32(theme::col(c, 0.30f)), 8.0f);
-    dl->AddText(ImVec2(a.x + pad.x, a.y + pad.y + (lh - fs) * 0.5f), ImGui::GetColorU32(theme::col(c)), icon(error ? Icon::Error : Icon::Info));
-    ImGui::SetCursorScreenPos(ImVec2(a.x + pad.x + fs * 1.6f, a.y + pad.y));
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
-    sel_.set_leading(1.3f);
-    sel_.text("err", text, theme::col(theme::kText));
-    sel_.set_leading(1.0f);
-    ImGui::PopTextWrapPos();
-    ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + h));
-    ImGui::Dummy(ImVec2(1, 1));
-    // A ticket the engine would not run again because nothing changed since (ADR 0020): the human may still want it.
-    if (error && last && !s_.chat.busy() && !e.ticket.empty() && base::contains(e.text, "nothing changed since")) {
-      ImGui::Dummy(ImVec2(1, fs * 0.2f));
-      if (ui::icon_button("force", Icon::Play, tr("Run the ticket again although nothing changed since its last run"), false, tr("Run anyway"))) {
-        (void)s_.chat.send(ChatMode::Task, "/ticket run " + e.ticket + " --force");
-      }
-    }
-    return;
   }
+  const ImVec2 pad(std::round(fs * 0.8f), std::round(fs * 0.6f));
+  const ImVec2 a = ImGui::GetCursorScreenPos();
+  const float wrap = col - pad.x * 2 - fs * 1.6f;
+  const float lh = std::round(fs * 1.3f);
+  const float h = lh * static_cast<float>(std::max<std::size_t>(1, ui::wrap_lines(text, ImGui::GetFont(), fs, wrap).size())) + pad.y * 2;
+  dl->AddRectFilled(a, ImVec2(a.x + col, a.y + h), ImGui::GetColorU32(theme::col(c, 0.09f)), 8.0f);
+  dl->AddRect(a, ImVec2(a.x + col, a.y + h), ImGui::GetColorU32(theme::col(c, 0.30f)), 8.0f);
+  dl->AddText(ImVec2(a.x + pad.x, a.y + pad.y + (lh - fs) * 0.5f), ImGui::GetColorU32(theme::col(c)), icon(error ? Icon::Error : Icon::Info));
+  ImGui::SetCursorScreenPos(ImVec2(a.x + pad.x + fs * 1.6f, a.y + pad.y));
+  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
+  sel_.set_leading(1.3f);
+  sel_.text("err", text, theme::col(theme::kText));
+  sel_.set_leading(1.0f);
+  ImGui::PopTextWrapPos();
+  ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + h));
+  ImGui::Dummy(ImVec2(1, 1));
+  // A ticket the engine would not run again because nothing changed since (ADR 0020): the human may still want it.
+  if (error && last && !s_.chat.busy() && !e.ticket.empty() && base::contains(e.text, "nothing changed since")) {
+    ImGui::Dummy(ImVec2(1, fs * 0.2f));
+    if (ui::icon_button("force", Icon::Play, tr("Run the ticket again although nothing changed since its last run"), false, tr("Run anyway"))) {
+      (void)s_.chat.send("/ticket run " + e.ticket + " --force");
+    }
+  }
+}
+
+void ChatPanel::ticket_chips(const Model* m, const std::string& id, std::string status) {
+  // Its state now (it may have gone on since), and the way to it.
+  if (const auto* t = ticket_of(m, id)) status = t->status;
+  ImGui::PushID(id.c_str());
+  ui::chip("status", tr_ticket_status(status), ImGui::ColorConvertFloat4ToU32(ticket_status_color(status)));
+  ImGui::SameLine(0, 6);
+  if (ui::chip("ticket", with_icon(Icon::Ticket, id), theme::kTextMuted, tr("Open the ticket"))) {
+    s_.req.ticket = id;
+    s_.ask.bottom_tab = "tickets";
+    s_.settings.show_bottom = true;
+  }
+  ImGui::PopID();
+}
+
+void ChatPanel::answer_turn(const Model* m, const ChatTurn& t, std::size_t i, const ChatLeft& left, float col, bool last) {
+  const ChatEntry& e = cache_[i];
+  const float fs = ImGui::GetFontSize();
   const auto& s = shown_[i];
+  const bool result = e.kind == ChatEntry::Kind::Result;
   const bool busy = s_.chat.busy();
-  if (!s.answer.ticket.empty()) {
-    // A ticket: its state now (it may have gone on since), then what was done, in words.
-    std::string status = s.answer.status;
-    if (m != nullptr) {
-      for (const auto& t : m->snap->tickets) {
-        if (t.id == s.answer.ticket) status = t.status;
-      }
-    }
-    ui::chip("status", tr_ticket_status(status), ImGui::ColorConvertFloat4ToU32(ticket_status_color(status)));
-    ImGui::SameLine(0, 6);
-    if (ui::chip("ticket", with_icon(Icon::Ticket, s.answer.ticket), theme::kTextMuted, tr("Open the ticket"))) {
-      s_.req.ticket = s.answer.ticket;
-      s_.ask.bottom_tab = "tickets";
-      s_.settings.show_bottom = true;
-    }
+  if (!result) {
+    notice(e, col, last);
+    if (left.tickets.empty() && left.changes.empty() && left.next.empty() && left.proposals.empty()) return;
+  } else if (!s.answer.ticket.empty()) {
+    // A ticket, then what was done, in words.
+    ticket_chips(m, s.answer.ticket, s.answer.status);
     if (!s.answer.cost.empty()) {
       ImGui::SameLine(0, 10);
       ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::round(fs * 0.3f));
@@ -384,17 +488,17 @@ void ChatPanel::answer_turn(const Model* m, std::size_t i, float col, bool last)
     float key_w = 0;
     for (const auto& [k, v] : s.answer.lines) key_w = std::max(key_w, ImGui::CalcTextSize(answer_label(k).c_str()).x);
     const bool narrow = col < fs * 24;
-    const float left = ImGui::GetCursorPosX();
+    const float from = ImGui::GetCursorPosX();
     int n = 0;
     for (const auto& [k, v] : s.answer.lines) {
       ImGui::PushID(n++);
       ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::round(fs * 0.2f));
       ui::muted("%s", answer_label(k).c_str());
       if (!narrow) {
-        ImGui::SameLine(left + key_w + fs);
+        ImGui::SameLine(from + key_w + fs);
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() - std::round(fs * 0.2f));
       }
-      ImGui::PushTextWrapPos(left + col);
+      ImGui::PushTextWrapPos(from + col);
       sel_.set_leading(1.4f);
       sel_.text("v", v, theme::col(theme::kText));
       sel_.set_leading(1.0f);
@@ -402,38 +506,50 @@ void ChatPanel::answer_turn(const Model* m, std::size_t i, float col, bool last)
       ImGui::PopID();
     }
     if (fold("raw", tr("Details"))) output_text(e.text, s.spans, col, true);
-  } else if (s.prose) {
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + col);
-    sel_.set_leading(1.45f);
-    sel_.text("prose", e.text, theme::col(theme::kText));
-    sel_.set_leading(1.0f);
-    ImGui::PopTextWrapPos();
+  } else if (!s.words.empty()) {
+    words_of(i, col);
   } else {
     output_text(e.text, s.spans, col, false);
   }
-  for (const auto& c : s.changes) change_card(m, c, col);
-  for (const auto& p : s.proposals) proposal_buttons(s_, m, p);  // the notes assistant (ADR 0039)
+  // The assistant's work: its tickets, and the changes that wait, whatever its words name; a change they name has its card while it waits.
+  for (const auto& id : left.tickets) {
+    if (ticket_of(m, id) == nullptr) continue;
+    ImGui::Dummy(ImVec2(1, fs * 0.2f));
+    ticket_chips(m, id, "");
+  }
+  std::vector<std::string> changes = left.changes;
+  for (const auto& id : s.changes) {
+    const auto* c = change_of(m, id);
+    const bool waits = c != nullptr && c->status.value == "pending";
+    if (std::ranges::find(changes, id) == changes.end() && (waits || s.words.empty())) changes.push_back(id);
+  }
+  std::vector<std::string> proposals = left.proposals;  // of the notes assistant (ADR 0039)
+  for (const auto& p : s.proposals) {
+    if (std::ranges::find(proposals, p) == proposals.end()) proposals.push_back(p);
+  }
+  if (!changes.empty() || !proposals.empty()) ImGui::Dummy(ImVec2(1, fs * 0.3f));
+  for (const auto& c : changes) change_card(m, c, col);
+  for (const auto& p : proposals) proposal_buttons(s_, m, p);
   // What can be done next, then the quiet tools of the answer.
-  const std::string& ticket = !s.answer.ticket.empty() ? s.answer.ticket : e.ticket;
+  const std::string& ticket = !s.answer.ticket.empty() ? s.answer.ticket : !left.tickets.empty() ? left.tickets.back() : e.ticket;
   bool any = false;
   auto place = [&](float w) {
     if (any) ui::same_line_if_fits(w, 6);
     any = true;
   };
   if (last && !busy) {
+    std::vector<std::string> next = left.next;
     for (const auto& cmd : s.next) {
+      if (std::ranges::find(next, cmd) == next.end()) next.push_back(cmd);
+    }
+    if (!next.empty()) ImGui::Dummy(ImVec2(1, fs * 0.6f));
+    for (const auto& cmd : next) {
       if (cmd == "/ticket run " + ticket) continue;
       const std::string label = next_label(cmd);
       place(ImGui::CalcTextSize(label.c_str()).x + 24);
-      if (ui::primary_button(label)) (void)s_.chat.send(ChatMode::Task, cmd);
+      if (ui::primary_button(label)) (void)s_.chat.send(cmd);
     }
-    std::string status;
-    if (m != nullptr && !ticket.empty()) {
-      for (const auto& t : m->snap->tickets) {
-        if (t.id == ticket) status = t.status;
-      }
-    }
-    if (!status.empty() && status != "closed") {
+    if (const auto* row = ticket_of(m, ticket); row != nullptr && !row->status.empty() && row->status != "closed") {
       // Its last agent ran on an AI the agents no longer go to (ADR 0081): said, and the button says what it does.
       const std::string was = last_ticket_model(e.text);
       const bool other_ai = ai_changed(was, ai_.cfg());
@@ -449,12 +565,20 @@ void ChatPanel::answer_turn(const Model* m, std::size_t i, float col, bool last)
       place(ui::icon_button_width(Icon::Play, label));
       if (ui::icon_button("cont", Icon::Play, other_ai ? tr("The agents take the ticket up again on the AI connected now") : nullptr, false,
                           label)) {
-        (void)s_.chat.send(ChatMode::Task, "/ticket run " + ticket);
+        (void)s_.chat.send("/ticket run " + ticket);
       }
     }
   }
+  if (!result) return;
   place(ui::icon_button_width(Icon::Copy, ""));
   ui::copy_button("rcopy", e.text);
+  if (left.spent.empty()) return;
+  // Which AI it was, what it cost and how long it took.
+  const std::int64_t took = t.user != ChatTurn::kNone && cache_[t.user].ts > 0 ? e.ts - cache_[t.user].ts : 0;
+  const std::string by = left.spent + (took >= 2 ? " · " + duration_text(took) : "");
+  ui::same_line_if_fits(ImGui::CalcTextSize(by.c_str()).x, 6);
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextColored(theme::col(theme::kTextFaint), "%s", by.c_str());
 }
 
 // --- the box a message is written in --------------------------------------------------------------
@@ -507,10 +631,6 @@ void ChatPanel::scope_menu(const Model* m) {
 
 void ChatPanel::options_menu(bool inside_editor) {
   if (!s_.notes) {
-    const bool fixed = s_.chat_scope.kind == ChatScope::Kind::Ticket;  // a message about a ticket keeps the ticket's kind
-    if (ImGui::MenuItem(with_icon(Icon::Plus, tr("Feature or change")).c_str(), nullptr, mode_ == 0, !fixed)) mode_ = 0;
-    if (ImGui::MenuItem(with_icon(Icon::Warning, tr("Bug")).c_str(), nullptr, mode_ == 1, !fixed)) mode_ = 1;
-    ImGui::Separator();
     if (ImGui::BeginMenu(with_icon(Icon::Agent, tr("Give it to")).c_str())) {
       const auto now = named_agent(field_.text());
       for (const char* a : {"worker", "tester", "architect"}) {
@@ -634,11 +754,10 @@ void ChatPanel::input_box(const Model* m, ImVec2 a, float w, float h, bool insid
     s_.ask.chat_box = false;
   }
   const bool ticket = s_.chat_scope.kind == ChatScope::Kind::Ticket;
-  const std::string hint = s_.notes   ? std::string(tr("Ask about your notes"))
+  const std::string hint = s_.notes ? std::string(tr("Ask about your notes"))
                            : idea   ? std::string(tr("Describe your idea"))
-                           : ticket ? fmt::format(fmt::runtime(tr("Add to {}")), s_.chat_scope.id)
-                           : mode_ == 1 ? std::string(tr("What is broken?"))
-                                             : std::string(tr("What should be done?"));
+                           : ticket ? fmt::format(fmt::runtime(tr("Write about {}")), s_.chat_scope.id)
+                                    : std::string(tr("Ask, discuss or say what to do"));
   ImGui::SetCursorScreenPos(ImVec2(a.x + edge, a.y + edge * 0.6f));
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(std::round(fs * 0.4f), std::round(fs * 0.5f)));
   const bool enter = field_.draw("##msg", w - edge * 2, 9, hint.c_str());
@@ -646,12 +765,17 @@ void ChatPanel::input_box(const Model* m, ImVec2 a, float w, float h, bool insid
   const bool chosen = !s_.notes && !idea && slash_menu(a, w, enter);
   const NamedAgent named = s_.notes || idea ? NamedAgent{} : named_agent(field_.text());
   const bool empty = base::trim(field_.text()).empty() || (!named.agent.empty() && named.text.empty());
+  // The yes to a client for the agents that wait goes out while a command runs: that command is what waits (ADR 0075).
+  const bool serve = is_serve_request(field_.text());
+  const bool can_stop = busy && !serve;
+  const bool can_send = !can_stop || !empty;  // while a command runs, a message waits its turn
 
   // Under the text: the settings in one menu, what the message is about, and Send.
   const float y = b.y - edge * 0.8f - row;
   const float mid = y + (row - ImGui::GetTextLineHeight() - 8) * 0.5f;
   ImGui::SetCursorScreenPos(ImVec2(a.x + edge, mid));
-  const float right = b.x - edge - row - fs * 0.6f;
+  const float step = row + std::round(fs * 0.4f);
+  const float right = b.x - edge - row - (can_stop && can_send ? step : 0) - fs * 0.6f;
   if (ui::icon_button("chat_more", Icon::Sliders, tr("Options"))) ImGui::OpenPopup("chat_options");
   const ImVec2 up(ImGui::GetItemRectMin().x, a.y - 6);
   ImGui::SetNextWindowPos(up, ImGuiCond_Appearing, ImVec2(0, 1));
@@ -675,13 +799,6 @@ void ChatPanel::input_box(const Model* m, ImVec2 a, float w, float h, bool insid
     }
   }
   // What is switched on shows as a chip; a click switches it off.
-  if (!s_.notes && !idea && mode_ == 1 && !ticket) {
-    const std::string t = with_icon(Icon::Warning, tr("Bug"));
-    if (left() > ui::chip_width(t)) {
-      ImGui::SameLine(0, 6);
-      if (ui::chip("bug_on", t, theme::kOrange, nullptr, ImGui::GetTextLineHeight() + 8)) mode_ = 0;
-    }
-  }
   if (!named.agent.empty()) {
     const std::string t = with_icon(Icon::Agent, agent_title(named.agent));
     if (left() > ui::chip_width(t)) {
@@ -715,7 +832,7 @@ void ChatPanel::input_box(const Model* m, ImVec2 a, float w, float h, bool insid
   }
   const AiLink::Status ai = ai_.status();
   if (!ai.text.empty()) {
-    const std::string t = ai.ready ? ui::ellipsize(ai.text, fs * 14) : with_icon(Icon::Warning, ai.text);
+    const std::string t = ai.ready ? ui::ellipsize(ai_.chat_ai(), fs * 14) : with_icon(Icon::Warning, ai.text);
     const float tw = ImGui::CalcTextSize(t.c_str()).x;
     if (left() > tw + fs * 1.5f) {
       const ImVec2 p(right - tw, y + (row - fs) * 0.5f);
@@ -727,12 +844,18 @@ void ChatPanel::input_box(const Model* m, ImVec2 a, float w, float h, bool insid
       dl->AddText(p, ImGui::GetColorU32(theme::col(ai.ready ? theme::mix(theme::kTextMuted, theme::kText, hot) : theme::kOrange)), t.c_str());
     }
   }
-  ImGui::SetCursorScreenPos(ImVec2(b.x - edge - row, y));
   bool send = false;
-  // The yes to a client for the agents that wait goes out while a command runs: that command is what waits (ADR 0075).
-  const bool serve = is_serve_request(field_.text());
-  if (busy && !serve) {
-    // Send is Stop while a command runs, and ends it at once when it does not listen.
+  float bx = b.x - edge - row;
+  if (can_send) {
+    ImGui::SetCursorScreenPos(ImVec2(bx, y));
+    ImGui::BeginDisabled(empty);
+    send = ui::round_button("send", Icon::ArrowUp, row, empty ? theme::kCardHead : theme::kAccent, empty ? theme::kTextFaint : IM_COL32_WHITE, tr("Send"));
+    ImGui::EndDisabled();
+    bx -= step;
+  }
+  if (can_stop) {
+    // Stop, which ends the command at once when it does not listen.
+    ImGui::SetCursorScreenPos(ImVec2(bx, y));
     const auto stopping = s_.chat.stopping_for();
     const bool kill = stopping && *stopping > kKillAfterS;
     if (ui::round_button("stop", kill ? Icon::Close : Icon::Stop, row, kill ? theme::kRed : theme::kCardHead,
@@ -744,18 +867,12 @@ void ChatPanel::input_box(const Model* m, ImVec2 a, float w, float h, bool insid
         s_.chat.stop();
       }
     }
-  } else {
-    ImGui::BeginDisabled(empty);
-    send = ui::round_button("send", Icon::ArrowUp, row, empty ? theme::kCardHead : theme::kAccent, empty ? theme::kTextFaint : IM_COL32_WHITE, tr("Send"));
-    ImGui::EndDisabled();
   }
-  if ((send || (enter && !chosen)) && (!busy || serve) && !empty) {
-    const ChatMode mode = idea ? ChatMode::Idea : mode_ == 1 ? ChatMode::Bug : ChatMode::Task;
-    if (s_.chat.send(mode, field_.text(), s_.chat_scope) || serve) field_.set("");
-    s_.ask.chat_box = true;
-  } else if (enter) {
-    s_.ask.chat_box = true;  // keep typing while the previous command runs
+  if ((send || (enter && !chosen)) && !empty) {
+    if (s_.chat.send(field_.text(), s_.chat_scope) || serve) field_.set("");
+    scroll_ = 4;
   }
+  if (send || enter) s_.ask.chat_box = true;  // the typing goes on
 }
 
 // --- the dialog -----------------------------------------------------------------------------------
@@ -814,7 +931,10 @@ void ChatPanel::start_screen(const Model* m, ImVec2 area, ImVec2 avail, float x,
                       }});
     starts.push_back({Icon::Sketch, tr("Draw a prototype"), "", [this] { design_.set(true); }});
   } else {
-    starts = {{Icon::Check, tr("Check the project"), "/check"}, {Icon::Flask, tr("Run the tests"), "/test"}, {Icon::Ticket, tr("Run the ready tickets"), "/ticket run-ready"}};
+    starts = {{Icon::Info, tr("How is this project built?"), ""},
+              {Icon::Ticket, tr("What is worth doing next?"), ""},
+              {Icon::Check, tr("Check the project"), "/check"},
+              {Icon::Flask, tr("Run the tests"), "/test"}};
   }
   float y = box_y + box_h + fs;
   ImGui::PushStyleVar(ImGuiStyleVar_Alpha, alpha);
@@ -845,7 +965,7 @@ void ChatPanel::start_screen(const Model* m, ImVec2 area, ImVec2 avail, float x,
           field_.set(s.text);
           s_.ask.chat_box = true;
         } else {
-          (void)s_.chat.send(ChatMode::Task, s.command);
+          (void)s_.chat.send(s.command);
         }
       }
       bx += width(s) + gap;
@@ -935,18 +1055,17 @@ void ChatPanel::conversation(const Model* m, bool inside_editor) {
       ImGui::PushID(static_cast<int>(t.user == ChatTurn::kNone ? 0 : t.user + 1));
       ImGui::Dummy(ImVec2(1, fs * (n == 0 ? 0.6f : 1.2f)));
       if (t.user != ChatTurn::kNone) user_turn(m, cache_[t.user], x, col);
-      if (!t.steps.empty() || running) {
-        ImGui::Dummy(ImVec2(1, fs * 0.2f));
-        steps_of(t, col, running);
-      }
+      parts_of(t, col, running);
       for (std::size_t i : t.answers) {
+        const bool end = i == t.answers.back();
         ImGui::PushID(static_cast<int>(i));
         ImGui::Dummy(ImVec2(1, fs * 0.3f));
-        answer_turn(m, i, col, last && i == t.answers.back());
+        answer_turn(m, t, i, end ? left_[n] : ChatLeft{}, col, last && end);
         ImGui::PopID();
       }
       ImGui::PopID();
     }
+    waiting_turns(m, x, col);
     if (m != nullptr && !m->active.empty()) {
       // Who works right now; a click opens every step.
       ImGui::Dummy(ImVec2(1, fs * 0.3f));
@@ -985,8 +1104,8 @@ void ChatPanel::conversation(const Model* m, bool inside_editor) {
 void ChatPanel::draw(const Model* m, bool inside_editor) {
   sync();
   if (s_.ask.chat_tab >= 0) tab_ = std::exchange(s_.ask.chat_tab, -1);
-  // Agents have run: their steps are one click away.
-  if (m != nullptr && (!m->runs.empty() || !m->active.empty())) {
+  // Agents have run (not only the assistant, whose steps are here): their steps are one click away.
+  if (m != nullptr && (!m->active.empty() || std::ranges::any_of(m->runs, [](const analysis::RunRow& r) { return r.role != "assistant"; }))) {
     ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + ImGui::GetFontSize() * 0.4f, ImGui::GetCursorPosY() + 2));
     const ImVec2 at = ImGui::GetCursorScreenPos();
     ui::text_tabs("chat_tabs", {{tr("Dialog"), 0}, {tr("Agents"), static_cast<int>(m->active.size())}}, &tab_);
@@ -1018,6 +1137,7 @@ void ChatPanel::draw(const Model* m, bool inside_editor) {
 }
 
 void ChatPanel::draw_window(const Model* m) {
+  s_.chat.tick();  // a message that waited goes out, also while the chat is not to be seen
   // A project without blocks has the chat in the middle of the window (draw_editor); with its first
   // blocks the schema takes that place and the conversation goes on in its own panel.
   const bool inside = s_.conversation(m);

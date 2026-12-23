@@ -670,9 +670,9 @@ void SketchLayer::send(const Model& m) {
       if (plan.args[i] == "--block") in.push_back(plan.args[i + 1]);
     }
     ChatScope where = in.empty() ? ChatScope{} : ChatScope{ChatScope::Kind::Block, base::join(in, ", ")};
-    sent = s_.chat.send(ChatMode::Task, plan.text, where);
+    sent = s_.chat.send("/task " + plan.text, where);
   } else {
-    sent = s_.chat.send(ChatMode::Task, "/" + base::join(plan.args, " "));  // design --sketch | expand <group> --sketch
+    sent = s_.chat.send("/" + base::join(plan.args, " "));  // design --sketch | expand <group> --sketch
   }
   if (!sent) {
     design_.msg = tr("It did not start, see the chat");

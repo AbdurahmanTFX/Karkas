@@ -233,7 +233,7 @@ void Ui::draw_status_bar(const Model* m) {
       if (s_.chat.busy()) {
         float a = static_cast<float>(0.6 + 0.4 * std::sin(s_.pulse * 5.0));
         std::string t = s_.chat.current_ticket();
-        std::string label = t.empty() ? std::string(tr("orchestrator: working")) : fmt::format(fmt::runtime(tr("orchestrator: {}")), t);
+        std::string label = t.empty() ? std::string(tr("chat: working")) : fmt::format(fmt::runtime(tr("chat: {}")), t);
         if (status_item("st_chat", with_icon(Icon::Chat, label), theme::col(theme::kYellow, a), nullptr)) s_.shown.chat = true;
       }
       if (!m->message.empty()) status_item("st_msg", m->message, muted);

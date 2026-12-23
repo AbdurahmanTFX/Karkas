@@ -19,12 +19,12 @@
 
 #include <fmt/format.h>
 
-#include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/models/clients.hpp"
 #include "kk/models/health.hpp"
 #include "kk/models/mcp_queue.hpp"
 #include "kk/project/config.hpp"
+#include "kk/project/conversation.hpp"
 #include "kk/project/project_files.hpp"
 
 #ifdef _WIN32
@@ -71,27 +71,9 @@ std::vector<std::string> words(std::string_view s) {
   return out;
 }
 
-const char* kind_name(ChatEntry::Kind k) {
-  switch (k) {
-    case ChatEntry::Kind::User: return "user";
-    case ChatEntry::Kind::Progress: return "progress";
-    case ChatEntry::Kind::Log: return "log";
-    case ChatEntry::Kind::Result: return "result";
-    case ChatEntry::Kind::Error: return "error";
-    case ChatEntry::Kind::Info: return "info";
-  }
-  return "info";
-}
-
-ChatEntry::Kind kind_from(const std::string& s) {
-  for (auto k : {ChatEntry::Kind::User, ChatEntry::Kind::Progress, ChatEntry::Kind::Log, ChatEntry::Kind::Result,
-                 ChatEntry::Kind::Error}) {
-    if (s == kind_name(k)) return k;
-  }
-  return ChatEntry::Kind::Info;
-}
-
 constexpr std::size_t kMaxEntries = 2000;
+// How the chat begins a line of what the assistant says before its answer, a JSON string (`karkas talk --recorded`).
+constexpr std::string_view kSaid = "» ";
 
 }  // namespace
 
@@ -122,6 +104,8 @@ std::vector<SlashItem> slash_items(const std::string& text, bool notes) {
       {"worker", "writes the code of a block", true},
       {"tester", "writes the tests of a block", true},
       {"architect", "designs the schema", true},
+      {"task", "gives a task to the agents at once", false},
+      {"debug", "gives a bug to the agents at once", false},
       {"ask", "asks the agent of a block", false},
       {"test", "builds and runs the tests", false},
       {"check", "checks the schema and the code", false},
@@ -140,35 +124,43 @@ std::vector<SlashItem> slash_items(const std::string& text, bool notes) {
   return out;
 }
 
-std::vector<std::string> chat_command(ChatMode mode, const std::string& text, std::string* error, const ChatScope& scope, bool notes) {
+std::vector<std::string> chat_command(const std::string& text, std::string* error, const ChatScope& scope, bool notes) {
   auto t = std::string(base::trim(text));
+  const bool blocks = scope.kind == ChatScope::Kind::Block && !scope.id.empty();
+  const bool ticket = scope.kind == ChatScope::Kind::Ticket && !scope.id.empty();
   auto fail = [&](const std::string& e) {
     if (error != nullptr) *error = e;
     return std::vector<std::string>{};
   };
   if (t.empty()) return fail("empty message");
-  if (t[0] != '/' && notes) {
-    if (scope.kind == ChatScope::Kind::Block && !scope.id.empty()) return {"notes", "--block", scope.id, t};
-    return {"notes", t};
-  }
-  if (t[0] != '/') {
-    if (mode == ChatMode::Idea) return {"design", t};
-    if (scope.kind == ChatScope::Kind::Ticket && !scope.id.empty()) return {"ticket", "run", scope.id, "--note", t};
-    if (scope.kind == ChatScope::Kind::Block && !scope.id.empty()) return {mode == ChatMode::Bug ? "debug" : "task", "--block", scope.id, t};
-    return {mode == ChatMode::Bug ? "debug" : "task", t};
+  const auto first = std::string_view(t).substr(0, t.find_first_of(" \t\n"));
+  if (t[0] != '/' || first.find('/', 1) != std::string_view::npos) {  // a path at the beginning is no command
+    std::vector<std::string> out = {"talk", "--recorded"};
+    if (blocks) out.insert(out.end(), {"--block", scope.id});
+    if (ticket) out.insert(out.end(), {"--ticket", scope.id});
+    out.insert(out.end(), {"--", t});  // the text may begin with a dash
+    return out;
   }
   if (const auto named = named_agent(t); !named.agent.empty()) {
     // The same request, for one agent: the orchestrator picks its block (docs/adr/0072).
     if (notes) return fail("notes have one assistant: write to it without a name");
-    if (mode == ChatMode::Idea) return fail("the project has no blocks yet: describe the idea first");
     if (named.text.empty()) return fail("say what the " + named.agent + " should do: /" + named.agent + " ...");
-    if (scope.kind == ChatScope::Kind::Ticket && !scope.id.empty()) {
-      return {"ticket", "run", scope.id, "--agent", named.agent, "--note", named.text};
-    }
-    std::vector<std::string> out = {mode == ChatMode::Bug ? "debug" : "task", "--agent", named.agent};
-    if (scope.kind == ChatScope::Kind::Block && !scope.id.empty()) out.insert(out.end(), {"--block", scope.id});
+    if (ticket) return {"ticket", "run", scope.id, "--agent", named.agent, "--note", named.text};
+    std::vector<std::string> out = {"task", "--agent", named.agent};
+    if (blocks) out.insert(out.end(), {"--block", scope.id});
     out.push_back(named.text);
     return out;
+  }
+  if (first == "/task" || first == "/debug") {
+    // The words as they are; with an option or in quotes it is the command line.
+    const std::string rest(base::trim(std::string_view(t).substr(first.size())));
+    if (rest.empty()) return fail("say what should be done: " + std::string(first) + " ...");
+    if (rest[0] != '"' && rest[0] != '\'' && !rest.starts_with("--")) {
+      std::vector<std::string> out = {std::string(first.substr(1))};
+      if (blocks) out.insert(out.end(), {"--block", scope.id});
+      out.insert(out.end(), {"--", rest});
+      return out;
+    }
   }
   auto w = words(std::string_view(t).substr(1));
   if (w.empty()) return fail("a command after '/', for example /ticket run T-0001");
@@ -243,23 +235,13 @@ fs::path find_karkas_cli() {
 // --- Chat -----------------------------------------------------------------------------------
 
 Chat::Chat(fs::path root, fs::path cli, std::function<void()> wake)
-    : root_(std::move(root)), cli_(std::move(cli)), file_(root_ / ".karkas" / "chat.jsonl"), wake_(std::move(wake)) {
-  auto text = base::read_file(file_);
-  if (!text) return;
-  for (const auto& line : base::split(*text, '\n')) {
-    try {
-      auto j = json::parse(line);
-      entries_.push_back({kind_from(j.value("kind", "")), j.value("text", ""), j.value("mode", ""), j.value("ticket", ""),
-                          j.value("ts", std::int64_t{0}), j.value("scope", ""), j.value("agent", "")});
-    } catch (const json::exception&) {
-    }
-  }
+    : root_(std::move(root)), cli_(std::move(cli)), wake_(std::move(wake)), entries_(project::load_conversation(root_)) {
   if (entries_.size() > kMaxEntries) entries_.erase(entries_.begin(), entries_.end() - static_cast<long>(kMaxEntries));
   serial_ = entries_.size();
 }
 
 Chat::~Chat() {
-  if (busy()) {
+  if (!wait(std::chrono::seconds(0))) {
     stop();
     if (!wait(std::chrono::seconds(5))) {
       kill();
@@ -275,12 +257,7 @@ Chat::~Chat() {
 
 void Chat::add_locked(ChatEntry e) {
   if (e.ts == 0) e.ts = base::unix_now();
-  json j = {{"kind", kind_name(e.kind)}, {"text", e.text}, {"ts", e.ts}};
-  if (!e.mode.empty()) j["mode"] = e.mode;
-  if (!e.ticket.empty()) j["ticket"] = e.ticket;
-  if (!e.scope.empty()) j["scope"] = e.scope;
-  if (!e.agent.empty()) j["agent"] = e.agent;
-  (void)base::append_file(file_, j.dump() + "\n");
+  (void)project::add_to_conversation(root_, e);
   entries_.push_back(std::move(e));
   if (entries_.size() > kMaxEntries) entries_.erase(entries_.begin());
   ++serial_;
@@ -323,8 +300,7 @@ std::vector<ChatEntry> Chat::entries() const {
 void Chat::clear() {
   std::lock_guard lk(mu_);
   entries_.clear();
-  std::error_code ec;
-  fs::remove(file_, ec);
+  project::clear_conversation(root_);
   ++serial_;
 }
 
@@ -353,7 +329,7 @@ bool Chat::serve_agents() {
     auto name = models::mcp_client_name(id);
     if (std::find(started.begin(), started.end(), name) == started.end()) started.push_back(std::move(name));
   }
-  ChatEntry e{ChatEntry::Kind::Info, "", "", current_ticket(), 0};
+  ChatEntry e{.kind = ChatEntry::Kind::Info, .ticket = current_ticket()};
   bool ok = false;
   if (turns.empty() && !busy()) {
     e.text = "no agent waits for an answer now";
@@ -374,29 +350,81 @@ bool Chat::serve_agents() {
   return ok;
 }
 
-bool Chat::send(ChatMode mode, const std::string& text, const ChatScope& scope) {
+bool Chat::send(const std::string& text, const ChatScope& scope) {
   if (is_serve_request(text)) return serve_agents();
-  std::string error;
-  auto args = chat_command(mode, text, &error, scope, notes_);
-  std::unique_lock lk(mu_);
-  if (busy_) {
-    lk.unlock();
-    add({ChatEntry::Kind::Error, "the previous command is still running", "", "", 0});
-    return false;
+  {
+    std::lock_guard lk(mu_);
+    if (runs_) {
+      if (base::trim(text).empty()) return false;
+      unsent_.push_back({std::string(base::trim(text)), scope});
+      return true;
+    }
   }
-  // A request for a named agent reads as a request with the agent's name over it, not as a command.
+  return start(text, scope);
+}
+
+std::vector<std::string> Chat::waiting() const {
+  std::lock_guard lk(mu_);
+  std::vector<std::string> out;
+  for (const auto& u : unsent_) out.push_back(u.text);
+  return out;
+}
+
+std::string Chat::take_back(std::size_t i) {
+  std::lock_guard lk(mu_);
+  if (i >= unsent_.size()) return {};
+  auto text = std::move(unsent_[i].text);
+  unsent_.erase(unsent_.begin() + static_cast<std::ptrdiff_t>(i));
+  return text;
+}
+
+void Chat::tick() {
+  Unsent next;
+  {
+    std::lock_guard lk(mu_);
+    if (runs_ || unsent_.empty()) return;
+    next = std::move(unsent_.front());
+    unsent_.erase(unsent_.begin());
+  }
+  (void)start(next.text, next.scope);
+}
+
+bool Chat::start(const std::string& text, const ChatScope& scope) {
+  std::string error;
+  auto args = chat_command(text, &error, scope, notes_);
+  std::unique_lock lk(mu_);
+  // "/tester ...", "/task ..." and "/debug ..." read as what was asked, with who got it over it, any other "/..." as the command it is.
   const auto named = args.empty() ? NamedAgent{} : named_agent(text);
-  bool command = named.agent.empty() && !base::trim(text).empty() && base::trim(text)[0] == '/';
-  add_locked({ChatEntry::Kind::User, named.agent.empty() ? std::string(base::trim(text)) : named.text, command ? "command" : notes_ ? "notes" : mode == ChatMode::Bug ? "bug" : mode == ChatMode::Idea ? "idea" : "task",
-              scope.kind == ChatScope::Kind::Ticket ? scope.id : "", 0, command ? "" : scope.str(), named.agent});
+  const bool talk = !args.empty() && args[0] == "talk";
+  const bool direct = args.size() > 2 && (args[0] == "task" || args[0] == "debug") && args[args.size() - 2] == "--";
+  const bool command = named.agent.empty() && !talk && !direct && base::trim(text).starts_with('/');
+  add_locked({.kind = ChatEntry::Kind::User,
+              .text = !named.agent.empty() ? named.text : direct ? args.back() : std::string(base::trim(text)),
+              .mode = command ? "command" : direct && args[0] == "debug" ? "bug" : direct || !named.agent.empty() ? "task" : "talk",
+              .ticket = scope.kind == ChatScope::Kind::Ticket ? scope.id : "",
+              .scope = command ? "" : scope.str(),
+              .agent = named.agent});
   if (args.empty()) {
-    add_locked({ChatEntry::Kind::Error, error, "", "", 0});
+    add_locked({.kind = ChatEntry::Kind::Error, .text = error});
     lk.unlock();
     if (wake_) wake_();
     return false;
   }
+  // A command on a known ticket (/ticket run T-0003) belongs to it from the start; what a message only mentions does not count.
+  auto begin = [&] {
+    busy_ = runs_ = true;
+    talks_ = talk;
+    stop_at_.reset();
+    ticket_ = talk && scope.kind == ChatScope::Kind::Ticket ? scope.id : "";
+    for (const auto& a : talk ? std::vector<std::string>{} : args) {
+      if (auto t = ticket_in(a); !t.empty()) {
+        ticket_ = t;
+        break;
+      }
+    }
+  };
   if (thread_.joinable()) {
-    // The previous command has ended (busy_ is false): its reader is finishing.
+    // The previous command has ended: its reader is finishing.
     lk.unlock();
     thread_.join();
     lk.lock();
@@ -408,22 +436,14 @@ bool Chat::send(ChatMode mode, const std::string& text, const ChatScope& scope) 
     sp.argv.insert(sp.argv.end(), args.begin(), args.end());
     auto child = base::win::Child::spawn(sp);  // a job of its own: Kill ends the command with its builds
     if (!child) {
-      add_locked({ChatEntry::Kind::Error, child.error().message, "", "", 0});
+      add_locked({.kind = ChatEntry::Kind::Error, .text = child.error().message});
       lk.unlock();
       if (wake_) wake_();
       return false;
     }
     pid_ = child->pid();
     child_ = std::make_shared<base::win::Child>(std::move(*child));
-    busy_ = true;
-    stop_at_.reset();
-    ticket_.clear();
-    for (const auto& a : args) {
-      if (auto t = ticket_in(a); !t.empty()) {
-        ticket_ = t;
-        break;
-      }
-    }
+    begin();
     thread_ = std::thread([this, pid = pid_] { reader(-1, -1, pid); });
     lk.unlock();
     if (wake_) wake_();
@@ -436,7 +456,7 @@ bool Chat::send(ChatMode mode, const std::string& text, const ChatScope& scope) 
     for (int fd : {out[0], out[1], err[0], err[1]}) {
       if (fd >= 0) ::close(fd);
     }
-    add_locked({ChatEntry::Kind::Error, "cannot create pipes", "", "", 0});
+    add_locked({.kind = ChatEntry::Kind::Error, .text = "cannot create pipes"});
     return false;
   }
   std::vector<std::string> argv_s = {cli_.string(), "--project", root_.string()};
@@ -473,22 +493,13 @@ bool Chat::send(ChatMode mode, const std::string& text, const ChatScope& scope) 
   if (rc != 0) {
     ::close(out[0]);
     ::close(err[0]);
-    add_locked({ChatEntry::Kind::Error, "cannot start " + cli_.string() + ": " + std::strerror(rc), "", "", 0});
+    add_locked({.kind = ChatEntry::Kind::Error, .text = "cannot start " + cli_.string() + ": " + std::strerror(rc)});
     lk.unlock();
     if (wake_) wake_();
     return false;
   }
   pid_ = pid;
-  busy_ = true;
-  stop_at_.reset();
-  ticket_.clear();
-  // A command on a known ticket (/ticket run T-0003) belongs to it from the start.
-  for (const auto& a : args) {
-    if (auto t = ticket_in(a); !t.empty()) {
-      ticket_ = t;
-      break;
-    }
-  }
+  begin();
   thread_ = std::thread([this, o = out[0], e = err[0], pid] { reader(o, e, pid); });
   lk.unlock();
   if (wake_) wake_();
@@ -499,7 +510,7 @@ bool Chat::send(ChatMode mode, const std::string& text, const ChatScope& scope) 
 void Chat::stop() {
   {
     std::lock_guard lk(mu_);
-    if (!busy_ || pid_ <= 0 || stop_at_) return;
+    if (!runs_ || pid_ <= 0 || stop_at_) return;
 #ifdef _WIN32
     // No Ctrl+C for a process without this one's console: the command ends with what it started.
     if (auto* c = static_cast<base::win::Child*>(child_.get())) c->kill_tree(130);
@@ -507,7 +518,9 @@ void Chat::stop() {
     ::kill(pid_, SIGINT);
 #endif
     stop_at_ = std::chrono::steady_clock::now();
-    add_locked({ChatEntry::Kind::Info, "stopping: the agents finish their journals, the ticket stays open", "", ticket_, 0});
+    if (busy_ && (!talks_ || !ticket_.empty())) {
+      add_locked({.kind = ChatEntry::Kind::Info, .text = "stopping: the agents finish their journals, the ticket stays open", .ticket = ticket_});
+    }
   }
   if (wake_) wake_();
 }
@@ -515,24 +528,27 @@ void Chat::stop() {
 void Chat::kill() {
   {
     std::lock_guard lk(mu_);
-    if (!busy_ || pid_ <= 0) return;
+    if (!runs_ || pid_ <= 0) return;
 #ifdef _WIN32
     if (auto* c = static_cast<base::win::Child*>(child_.get())) c->kill_tree(137);
 #else
     ::kill(-pid_, SIGKILL);
 #endif
-    add_locked({ChatEntry::Kind::Info, "killed", "", ticket_, 0});
+    add_locked({.kind = ChatEntry::Kind::Info, .text = "killed", .ticket = ticket_});
   }
   if (wake_) wake_();
 }
 
 bool Chat::wait(std::chrono::milliseconds timeout) {
   auto until = std::chrono::steady_clock::now() + timeout;
-  while (busy()) {
+  while (true) {
+    {
+      std::lock_guard lk(mu_);
+      if (!runs_) return true;
+    }
     if (std::chrono::steady_clock::now() >= until) return false;
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
-  return true;
 }
 
 void Chat::reader(int out_fd, int err_fd, pid_t pid) {
@@ -556,7 +572,12 @@ void Chat::reader(int out_fd, int err_fd, pid_t pid) {
     }
     error_open = false;
     ChatEntry e;
-    if (line.starts_with("· ")) {
+    if (line.starts_with(kSaid)) {
+      const auto words = json::parse(std::string_view(line).substr(kSaid.size()), nullptr, false);
+      e.kind = ChatEntry::Kind::Said;
+      e.mode = "talk";
+      e.text = words.is_string() ? words.get<std::string>() : line;
+    } else if (line.starts_with("· ")) {
       e.kind = ChatEntry::Kind::Progress;
       e.text = line.substr(std::string("· ").size());
     } else {
@@ -569,6 +590,28 @@ void Chat::reader(int out_fd, int err_fd, pid_t pid) {
     }
     e.ticket = ticket_;
     add_locked(std::move(e));
+  };
+  // What the command printed; the assistant's is its answer, whole as soon as nothing more can come (docs/adr/0098).
+  auto result = [&] {
+    if (base::trim(out).empty()) return false;
+    std::string ticket = ticket_;
+    if (auto t = talks_ ? std::string() : ticket_in(out); !t.empty()) ticket = t;
+    add_locked({.kind = ChatEntry::Kind::Result, .text = talks_ ? std::string(base::trim(out)) : out, .mode = talks_ ? "talk" : "", .ticket = ticket});
+    ticket_ = ticket;
+    out.clear();
+    return true;
+  };
+  bool answered = false;
+  // `rest` takes what the command said before that and is still in its pipe: it comes first in the conversation.
+  auto out_ended = [&](const std::function<void()>& rest) {
+    if (talks_) rest();
+    {
+      std::lock_guard lk(mu_);
+      if (!talks_ || stop_at_ || !result()) return;
+      answered = true;
+      busy_ = false;
+    }
+    if (wake_) wake_();
   };
   char buf[4096];
   bool reaped = false;
@@ -606,6 +649,9 @@ void Chat::reader(int out_fd, int err_fd, pid_t pid) {
         if (r < 0) {
           out_open = false;
           --open_fds;
+          out_ended([&] {
+            for (long n = err_open ? child->read_err(buf, sizeof buf) : 0; n > 0; n = child->read_err(buf, sizeof buf)) (void)err_chunk(buf, static_cast<std::size_t>(n));
+          });
         } else if (r > 0) {
           out.append(buf, static_cast<std::size_t>(r));
           got = true;
@@ -656,9 +702,20 @@ void Chat::reader(int out_fd, int err_fd, pid_t pid) {
       if (f.fd < 0 || (f.revents & (POLLIN | POLLHUP | POLLERR)) == 0) continue;
       auto r = ::read(f.fd, buf, sizeof buf);
       if (r <= 0) {
+        const bool answer = f.fd == out_fd;
         ::close(f.fd);
         f.fd = -1;
         --open_fds;
+        if (answer) {
+          out_ended([&] {
+            while (fds[1].fd >= 0 && ::poll(&fds[1], 1, 0) > 0) {
+              const auto got_now = ::read(err_fd, buf, sizeof buf);
+              if (got_now <= 0) break;
+              (void)err_chunk(buf, static_cast<std::size_t>(got_now));
+            }
+            fds[1].revents = 0;  // what the poll before saw is read
+          });
+        }
         continue;
       }
       got = true;
@@ -710,22 +767,19 @@ void Chat::reader(int out_fd, int err_fd, pid_t pid) {
     std::lock_guard lk(mu_);
     pid_ = 0;
     child_.reset();
-    std::string ticket = ticket_;
-    if (auto t = ticket_in(out); !t.empty()) ticket = t;
     bool stopped = stop_at_.has_value() || (reaped && signaled) || (reaped && exit_code == 130);
     bool ok = reaped && !signaled && exit_code == 0;
-    if (!base::trim(out).empty()) add_locked({ChatEntry::Kind::Result, out, "", ticket, 0});
+    const bool printed = result() || answered;
     std::string why = base::join(errors, "\n");
     if (stopped) {
-      add_locked({ChatEntry::Kind::Info, why.empty() ? "stopped" : why, "", ticket, 0});
+      if (!answered) add_locked({.kind = ChatEntry::Kind::Info, .text = why.empty() ? "stopped" : why, .ticket = ticket_});
     } else if (!ok) {
       if (why.empty()) why = reaped && !signaled && exit_code >= 0 ? "the command failed with exit code " + std::to_string(exit_code) : "the command failed";
-      add_locked({ChatEntry::Kind::Error, why, "", ticket, 0});
-    } else if (base::trim(out).empty()) {
-      add_locked({ChatEntry::Kind::Info, "done", "", ticket, 0});
+      add_locked({.kind = ChatEntry::Kind::Error, .text = why, .ticket = ticket_});
+    } else if (!printed) {
+      add_locked({.kind = ChatEntry::Kind::Info, .text = "done", .ticket = ticket_});
     }
-    ticket_ = ticket;
-    busy_ = false;
+    busy_ = runs_ = false;
     stop_at_.reset();
   }
   if (wake_) wake_();

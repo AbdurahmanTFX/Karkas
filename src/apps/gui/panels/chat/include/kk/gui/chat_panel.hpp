@@ -1,6 +1,6 @@
 #pragma once
-// The chat (ADR 0019, 0071): the karkas commands a user would type, as a conversation; in its tile, or in the middle of the
-// window while the project has no blocks.
+// The chat (ADR 0019, 0071, 0098): a conversation with the assistant, and the karkas commands a user would type; in its tile, or in
+// the middle of the window while the project has no blocks.
 #include <imgui.h>
 
 #include <cstddef>
@@ -11,6 +11,7 @@
 #include "kk/gui/chat.hpp"
 #include "kk/gui/chat_view.hpp"
 #include "kk/gui/live_feed.hpp"
+#include "kk/gui/markdown_text.hpp"
 #include "kk/gui/selectable.hpp"
 #include "kk/gui/worker.hpp"
 #include "kk/gui/wrap_input.hpp"
@@ -32,17 +33,23 @@ class ChatPanel {
   void follow_selection(const Model& m);  // what a message is about: the last block or ticket selected (ADR 0034)
 
  private:
-  struct Shown {  // what is read from a result, once
+  struct Shown {  // what is read from an entry, once
     ChatAnswer answer;
     std::vector<std::string> next, changes, proposals;
-    bool prose = false;  // an answer in words (the notes assistant), not the output of a command
+    std::vector<ui::MdPiece> words;  // of an assistant; a command has its output
     std::vector<ui::TextSpan> spans;
   };
-  void sync();  // cache_ and what is read from it, when the conversation changed
+  void sync();  // cache_ and what is read from it, when the conversation or the palette changed
+  [[nodiscard]] Shown read(std::size_t i) const;
   void conversation(const Model* m, bool inside_editor);
   void user_turn(const Model* m, const ChatEntry& e, float x, float col);
-  void steps_of(const ChatTurn& t, float col, bool running);
-  void answer_turn(const Model* m, std::size_t i, float col, bool last);
+  void waiting_turns(const Model* m, float x, float col);  // written, but not sent yet
+  void parts_of(const ChatTurn& t, float col, bool running);
+  void steps_of(const std::vector<std::size_t>& steps, std::int64_t seconds, float col, bool running);
+  void words_of(std::size_t i, float col);
+  void answer_turn(const Model* m, const ChatTurn& t, std::size_t i, const ChatLeft& left, float col, bool last);
+  void notice(const ChatEntry& e, float col, bool last);  // an error, or something the program says
+  void ticket_chips(const Model* m, const std::string& id, std::string status);
   void output_text(const std::string& text, const std::vector<ui::TextSpan>& spans, float col, bool whole);
   void change_card(const Model* m, const std::string& id, float col);  // what it is for; approve, reject, show, edit
   void input_box(const Model* m, ImVec2 at, float w, float h, bool inside_editor);
@@ -59,13 +66,13 @@ class ChatPanel {
   Design& design_;
   Tiles& tiles_;
   LiveFeed live_;
-  int mode_ = 0;  // 0 task, 1 bug
   std::string scope_seen_ticket_;
   ui::WrapInput field_;
   std::uint64_t serial_ = ~0ULL;
-  unsigned colors_ = 0;  // theme::version() the outputs were colored with
+  unsigned colors_ = 0;  // theme::version() the texts were colored with
   std::vector<ChatEntry> cache_;
   std::vector<ChatTurn> turns_;  // of cache_
+  std::vector<ChatLeft> left_;   // per turn, of the assistant's ones
   std::vector<Shown> shown_;     // per entry of cache_
   bool was_inside_ = false;      // the chat was in the middle of the window
   int scroll_ = 0;               // frames in which the end of the conversation comes into view

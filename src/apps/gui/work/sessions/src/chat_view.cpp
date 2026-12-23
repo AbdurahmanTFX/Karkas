@@ -1,13 +1,33 @@
 #include "kk/gui/chat_view.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <optional>
 #include <regex>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
+#include "kk/base/markdown.hpp"
 #include "kk/base/text.hpp"
 
 namespace kk::gui {
+
+namespace {
+
+// The last line of a run of the assistant (agents::talk): "deepseek-chat · 3 steps · $0.0021".
+std::optional<std::pair<std::string, std::string>> model_and_cost(const std::string& line) {
+  static const std::regex spent(R"(^(.+) · [0-9]+ steps? · \$([0-9.]+)$)");
+  std::smatch m;
+  if (!std::regex_match(line, m, spent)) return std::nullopt;
+  return std::pair{m[1].str(), m[2].str()};
+}
+
+}  // namespace
 
 std::vector<ChatTurn> chat_turns(const std::vector<ChatEntry>& entries) {
   std::vector<ChatTurn> out;
@@ -19,10 +39,70 @@ std::vector<ChatTurn> chat_turns(const std::vector<ChatEntry>& entries) {
       continue;
     }
     if (out.empty()) out.push_back({});
-    const bool step = kind == ChatEntry::Kind::Progress || kind == ChatEntry::Kind::Log;
-    (step ? out.back().steps : out.back().answers).push_back(i);
+    auto& turn = out.back();
+    const bool said = kind == ChatEntry::Kind::Said;
+    if (!said && kind != ChatEntry::Kind::Progress && kind != ChatEntry::Kind::Log) {
+      turn.answers.push_back(i);
+      continue;
+    }
+    if (kind == ChatEntry::Kind::Progress && model_and_cost(entries[i].text)) {
+      turn.spent = i;
+      continue;
+    }
+    if (turn.parts.empty() || turn.parts.back().said != ChatTurn::kNone) turn.parts.push_back({});
+    if (said) {
+      turn.parts.back().said = i;
+    } else {
+      turn.parts.back().steps.push_back(i);
+    }
   }
   return out;
+}
+
+ChatLeft left_by(const std::vector<ChatEntry>& entries, const ChatTurn& turn) {
+  static const std::regex about(R"(^(?:created )?(T-[0-9]{4,})(?::|$))");
+  static const std::regex proposal(R"(^proposal (N-[0-9]{4,}):)");
+  ChatLeft out;
+  const auto add = [](std::vector<std::string>& to, const std::string& what) {
+    if (!what.empty() && std::ranges::find(to, what) == to.end()) to.push_back(what);
+  };
+  for (const auto& part : turn.parts) {
+    for (const auto i : part.steps) {
+      const auto& e = entries[i];
+      if (e.kind != ChatEntry::Kind::Progress) continue;
+      if (std::smatch m; std::regex_search(e.text, m, about)) add(out.tickets, m[1].str());
+      if (std::smatch m; std::regex_search(e.text, m, proposal)) add(out.proposals, m[1].str());
+      if (base::contains(e.text, " needs human approval")) {
+        for (const auto& id : changes_in(e.text)) add(out.changes, id);
+      }
+      if (e.text.starts_with("next: ")) {
+        for (const auto& c : next_commands(e.text)) add(out.next, c);
+      }
+    }
+  }
+  if (turn.spent != ChatTurn::kNone) {
+    const auto by = model_and_cost(entries[turn.spent].text);
+    const bool priced = by->second.find_first_of("123456789") != std::string::npos;
+    out.spent = by->first + (priced ? " · $" + by->second : "");
+  }
+  return out;
+}
+
+std::optional<std::pair<std::string, int>> project_file(const std::filesystem::path& root, const std::string& href) {
+  namespace fs = std::filesystem;
+  static const std::regex line(R"(^(.*?)(?:#L([0-9]{1,7})(?:-.*)?|:([0-9]{1,7})(?::[0-9]+)?)$)");
+  if (base::md::is_url(href)) return std::nullopt;
+  std::string name = href;
+  int at = 0;
+  if (std::smatch m; std::regex_match(href, m, line)) {
+    name = m[1].str();
+    at = std::atoi((m[2].matched ? m[2] : m[3]).str().c_str());
+  }
+  name = base::md::percent_decode(name.substr(0, name.find('#')));
+  if (name.empty()) return std::nullopt;
+  const auto file = (root / name).lexically_normal().lexically_relative(root.lexically_normal());
+  if (file.empty() || *file.begin() == "..") return std::nullopt;
+  return std::pair{file.generic_string(), at};
 }
 
 ChatAnswer read_answer(const std::string& text) {

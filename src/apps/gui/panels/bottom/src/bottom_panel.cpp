@@ -397,11 +397,11 @@ void BottomPanel::tickets_tab(const Model& m) {
       ImGui::SameLine(0, 2);
       if (ui::icon_button("trun", Icon::Play, tr("Run again"))) {
         s_.shown.chat = true;
-        s_.chat.send(ChatMode::Task, "/ticket run " + cur->id);
+        s_.chat.send("/ticket run " + cur->id);
       }
       ImGui::SameLine(0, 2);
       if (ui::icon_button("tclose", Icon::Check, tr("Close ticket"))) {
-        s_.chat.send(ChatMode::Task, "/ticket close " + cur->id);
+        s_.chat.send("/ticket close " + cur->id);
       }
     }
     ImGui::PushFont(theme::heading_font());
@@ -421,7 +421,7 @@ void BottomPanel::tickets_tab(const Model& m) {
       ImGui::PopTextWrapPos();
       if (ui::primary_button(with_icon(Icon::Play, tr("Continue with the new AI")))) {
         s_.shown.chat = true;
-        s_.chat.send(ChatMode::Task, "/ticket run " + cur->id);
+        s_.chat.send("/ticket run " + cur->id);
       }
     }
     ImGui::Separator();

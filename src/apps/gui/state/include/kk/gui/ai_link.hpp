@@ -45,6 +45,7 @@ class AiLink {
   };
   void open_pages();
   [[nodiscard]] Status status() const;
+  [[nodiscard]] std::string chat_ai() const;  // who answers in the chat (ADR 0098): the model, or how a client gets its turns
   void start_scan();
   void poll_scan();
   void connect_api(const models::DiscoveredApi& api);

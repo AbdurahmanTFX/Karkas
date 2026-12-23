@@ -1094,6 +1094,7 @@ void Worker::loop() {
       }
     }
     m->active = models::active_runs(root_);
+    std::erase_if(m->active, [](const models::ActiveRun& r) { return r.role == "assistant"; });  // it talks in the chat, it is none of those at work
     if (pending_) {
       m->has_pending = true;
       m->pending_title = pending_->title;

@@ -1,11 +1,9 @@
 #pragma once
-// The orchestrator chat of karkas-gui (docs/adr/0019). A message is turned into the same
-// command a user would type — `karkas task "<text>"`, `karkas debug "<text>"`, or any
-// "/<agent command>" — and run as a child process of the GUI, so the protocol is exactly
-// the CLI's: a ticket, the descent by the orchestrator and navigators, workers, approvals.
-// Its progress lines stream into the chat; Stop sends SIGINT (agents end gracefully, the
-// ticket stays open), Kill ends the command's process group. The conversation is kept in
-// .karkas/chat.jsonl (not in git); tickets, journals and karkas.log are never touched.
+// The chat of karkas-gui (docs/adr/0019, 0098). What is written goes to the assistant: `karkas talk "<text>"`, the AI of the
+// settings, which answers in words or has the work done by the agents of Karkas. "/<command>" is that karkas command as a user would
+// type it, "/tester <text>" a request for one agent. Each runs as a child process of the GUI; its progress lines stream into the
+// chat; Stop sends SIGINT (agents end gracefully, a ticket stays open), Kill ends the command's process group. The conversation is
+// kept in .karkas/chat.jsonl (kk/project/conversation.hpp, not in git); tickets, journals and karkas.log are never touched.
 #include <sys/types.h>
 
 #include <array>
@@ -21,6 +19,8 @@
 #include <thread>
 #include <vector>
 
+#include "kk/project/conversation.hpp"
+
 namespace kk::project {
 struct Config;
 }  // namespace kk::project
@@ -30,9 +30,6 @@ struct DiscoverOptions;
 }  // namespace kk::models
 
 namespace kk::gui {
-
-// Idea: the first message of a project without blocks, for the architect (karkas design).
-enum class ChatMode { Task, Bug, Idea };
 
 // What a message is about (docs/adr/0034): the whole project (the orchestrator decides where), one block or
 // several (the request stays inside them, docs/adr/0072), or one ticket (the message is added to it).
@@ -44,16 +41,7 @@ struct ChatScope {
   bool operator==(const ChatScope&) const = default;
 };
 
-struct ChatEntry {
-  enum class Kind { User, Progress, Log, Result, Error, Info };
-  Kind kind = Kind::Info;
-  std::string text;
-  std::string mode;    // user messages: "task" | "bug" | "idea" | "notes" | "command"
-  std::string ticket;  // the ticket the command worked on (when known)
-  std::int64_t ts = 0;
-  std::string scope;   // user messages: ChatScope::str() of the message
-  std::string agent;   // user messages: the agent named with /worker, /tester, /architect ("" = none)
-};
+using ChatEntry = project::ConversationLine;
 
 // "/tester cover the overrun": the agent a message names and what it is asked (docs/adr/0072); `agent` is empty when
 // it names none. The words work in Russian too.
@@ -81,15 +69,11 @@ struct SlashItem {
 };
 std::vector<SlashItem> slash_items(const std::string& text, bool notes = false);
 
-// The karkas arguments of a message: Task → task "<text>", Bug → debug "<text>" (with
-// `--block <ids>` for a block scope); Idea → design "<text>"; a ticket scope → ticket run <id> --note "<text>";
-// "/tester <text>" → the same with `--agent tester`;
-// "/<command> args..." → that agent command whatever the scope (quotes keep spaces). Empty
-// with `error` set for an empty message or a command the chat does not run.
-// In a notes project (`notes`, docs/adr/0039) a message is a request to the notes assistant:
-// notes "<text>", with `--block <id>` for a note or topic.
-std::vector<std::string> chat_command(ChatMode mode, const std::string& text, std::string* error, const ChatScope& scope = {},
-                                      bool notes = false);
+// The karkas arguments of a message: talk "<text>" with what it is about (`--block <ids>` or `--ticket <id>`).
+// "/tester <text>" → task --agent tester "<text>" inside the blocks, or a message to the ticket; "/task <text>", "/debug <text>"
+// → a ticket at once; "/<command> args..." → that command whatever the scope (quotes keep spaces). Empty with `error` set for
+// an empty message or a command the chat does not run. notes: a notes project has one assistant and no agents to name.
+std::vector<std::string> chat_command(const std::string& text, std::string* error, const ChatScope& scope = {}, bool notes = false);
 // "T-0004" from "created T-0004" / "@ticket T-0004 ..."; "" when the line names none.
 std::string ticket_in(const std::string& line);
 // The model of the last agent that worked on a ticket (`model=` of its trail, as its text is shown); "" = none ran.
@@ -111,8 +95,13 @@ class Chat {
   Chat(const Chat&) = delete;
   Chat& operator=(const Chat&) = delete;
 
-  // Runs the command of a message; false (with an Error entry) when busy or it cannot start.
-  bool send(ChatMode mode, const std::string& text, const ChatScope& scope = {});
+  // Runs the command of a message, or keeps it until the one that runs has ended (waiting()). False (with an Error entry) when
+  // there is no such command or it cannot start.
+  bool send(const std::string& text, const ChatScope& scope = {});
+  // What was written while another message was worked on, in order; tick() (every frame) sends the next of it once nothing runs.
+  [[nodiscard]] std::vector<std::string> waiting() const;
+  void tick();
+  std::string take_back(std::size_t i);  // the text of waiting()[i], which goes out no more
   // The user's yes to a headless client answering the agents that wait for an MCP client, where none starts by itself
   // (docs/adr/0075, 0076): also while a command runs, since that command is what waits. False (with an Error or Info
   // entry) when there is nobody to start or nothing waits. send() does it for a message that is_serve_request().
@@ -124,7 +113,7 @@ class Chat {
   void set_discover(const models::DiscoverOptions& d);
   void stop();  // SIGINT: like Ctrl+C in a terminal
   void kill();  // SIGKILL to the whole process group of the command
-  [[nodiscard]] bool busy() const;
+  [[nodiscard]] bool busy() const;  // until the answer is there or the command has ended
   // Seconds since stop() while the command still runs; nullopt when not stopping.
   [[nodiscard]] std::optional<double> stopping_for() const;
   [[nodiscard]] std::string current_ticket() const;
@@ -135,17 +124,25 @@ class Chat {
   bool wait(std::chrono::milliseconds timeout);
 
  private:
+  struct Unsent {
+    std::string text;
+    ChatScope scope;
+  };
+  bool start(const std::string& text, const ChatScope& scope);
   void add(ChatEntry e);
   void add_locked(ChatEntry e);
   void reader(int out_fd, int err_fd, pid_t pid);
-  std::filesystem::path root_, cli_, file_;
+  std::filesystem::path root_, cli_;
   std::function<void()> wake_;
   mutable std::mutex mu_;
   std::vector<ChatEntry> entries_;
   std::uint64_t serial_ = 0;
   pid_t pid_ = 0;
   std::shared_ptr<void> child_;  // Windows: the base::win::Child of the command (docs/adr/0046)
+  std::vector<Unsent> unsent_;
   bool busy_ = false;
+  bool runs_ = false;  // the command, also after its answer: a client that gave it takes a moment to end (docs/adr/0098)
+  bool talks_ = false;  // it is the assistant
   std::optional<std::chrono::steady_clock::time_point> stop_at_;
   std::string ticket_;
   bool quit_ = false;  // the GUI is closing: the reader stops waiting

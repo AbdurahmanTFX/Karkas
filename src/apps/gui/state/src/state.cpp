@@ -139,7 +139,7 @@ void State::ask_about(ChatScope scope) {
 void State::run_command(const std::string& command) {
   shown.chat = true;
   ask.chat_window = true;
-  (void)chat.send(ChatMode::Task, command, ChatScope{});
+  (void)chat.send(command);
 }
 
 void State::open_live(const std::string& journal) {

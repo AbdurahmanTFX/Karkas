@@ -4,6 +4,14 @@
 
 #include <sys/stat.h>
 
+#include <chrono>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
 #include "kk/gui/chat.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
@@ -14,7 +22,7 @@
 
 using namespace kk;
 using gui::ChatEntry;
-using gui::ChatMode;
+using Args = std::vector<std::string>;
 
 namespace {
 
@@ -37,73 +45,70 @@ std::vector<ChatEntry> of_kind(const std::vector<ChatEntry>& all, ChatEntry::Kin
 
 }  // namespace
 
-TEST_CASE("chat: a message in block or ticket mode stays inside its block or goes to its ticket (ADR 0034)") {
+TEST_CASE("chat: what is written goes to the assistant, with the blocks or the ticket it is about (ADR 0098)") {
   std::string err;
-  gui::ChatScope block{gui::ChatScope::Kind::Block, "stream.ring"};
-  gui::ChatScope ticket{gui::ChatScope::Kind::Ticket, "T-0003"};
-  CHECK(gui::chat_command(ChatMode::Task, "add reset", &err, block) == std::vector<std::string>{"task", "--block", "stream.ring", "add reset"});
-  CHECK(gui::chat_command(ChatMode::Bug, "drops frames", &err, block) ==
-        std::vector<std::string>{"debug", "--block", "stream.ring", "drops frames"});
-  CHECK(gui::chat_command(ChatMode::Task, " also on seek ", &err, ticket) ==
-        std::vector<std::string>{"ticket", "run", "T-0003", "--note", "also on seek"});
-  CHECK(gui::chat_command(ChatMode::Bug, "also on seek", &err, ticket) ==
-        std::vector<std::string>{"ticket", "run", "T-0003", "--note", "also on seek"});
-  // A /command is that command in any mode.
-  CHECK(gui::chat_command(ChatMode::Task, "/approve C-0002", &err, block) == std::vector<std::string>{"approve", "C-0002"});
-  CHECK(block.str() == "block stream.ring");
+  const gui::ChatScope blocks{gui::ChatScope::Kind::Block, "stream.ring, dsp"};
+  const gui::ChatScope ticket{gui::ChatScope::Kind::Ticket, "T-0003"};
+  CHECK(gui::chat_command("  привет ", &err) == Args{"talk", "--recorded", "--", "привет"});
+  CHECK(gui::chat_command("add reset", &err, blocks) == Args{"talk", "--recorded", "--block", "stream.ring, dsp", "--", "add reset"});
+  CHECK(gui::chat_command("also on seek", &err, ticket) == Args{"talk", "--recorded", "--ticket", "T-0003", "--", "also on seek"});
+  CHECK(gui::chat_command("допиши план", &err, blocks, true) == Args{"talk", "--recorded", "--block", "stream.ring, dsp", "--", "допиши план"});
+  CHECK(gui::chat_command("/home/me/a.wav does not play", &err) == Args{"talk", "--recorded", "--", "/home/me/a.wav does not play"});
+  CHECK(gui::chat_command("--help me", &err) == Args{"talk", "--recorded", "--", "--help me"});
+  CHECK(gui::chat_command("   ", &err).empty());
+  CHECK(blocks.str() == "block stream.ring, dsp");
   CHECK(ticket.str() == "ticket T-0003");
   CHECK(gui::ChatScope{}.str().empty());
 }
 
 TEST_CASE("chat: several selected blocks and an agent called by name (ADR 0072)") {
   std::string err;
-  using Args = std::vector<std::string>;
   gui::ChatScope blocks{gui::ChatScope::Kind::Block, "stream.ring, dsp"};
   gui::ChatScope ticket{gui::ChatScope::Kind::Ticket, "T-0003"};
-  CHECK(gui::chat_command(ChatMode::Task, "add reset", &err, blocks) == Args{"task", "--block", "stream.ring, dsp", "add reset"});
-  CHECK(gui::chat_command(ChatMode::Task, "/tester cover the \"overrun\"", &err, blocks) ==
+  CHECK(gui::chat_command("/tester cover the \"overrun\"", &err, blocks) ==
         Args{"task", "--agent", "tester", "--block", "stream.ring, dsp", "cover the \"overrun\""});
-  CHECK(gui::chat_command(ChatMode::Bug, "/worker drops frames", &err) == Args{"debug", "--agent", "worker", "drops frames"});
-  CHECK(gui::chat_command(ChatMode::Task, "/архитектор раздели dsp", &err) == Args{"task", "--agent", "architect", "раздели dsp"});
-  CHECK(gui::chat_command(ChatMode::Task, "/tester also on seek", &err, ticket) ==
-        Args{"ticket", "run", "T-0003", "--agent", "tester", "--note", "also on seek"});
-  CHECK(gui::chat_command(ChatMode::Task, "/tester", &err).empty());
+  CHECK(gui::chat_command("/архитектор раздели dsp", &err) == Args{"task", "--agent", "architect", "раздели dsp"});
+  CHECK(gui::chat_command("/tester also on seek", &err, ticket) == Args{"ticket", "run", "T-0003", "--agent", "tester", "--note", "also on seek"});
+  CHECK(gui::chat_command("/tester", &err).empty());
   CHECK(base::contains(err, "say what the tester should do"));
-  CHECK(gui::chat_command(ChatMode::Task, "/tester x", &err, {}, true).empty());
+  CHECK(gui::chat_command("/tester x", &err, {}, true).empty());
   CHECK(gui::named_agent("/test").agent.empty());  // a command of its own
   CHECK(gui::named_agent("tester").agent.empty());
   // What "/" offers: the agents first, nothing once the word is written.
   REQUIRE(gui::slash_items("/").size() > 3);
   CHECK(gui::slash_items("/")[0].word == "worker");
-  REQUIRE(gui::slash_items("/te").size() == 2);
-  CHECK(gui::slash_items("/te")[0].agent);
+  REQUIRE(gui::slash_items("/tes").size() == 2);
+  CHECK(gui::slash_items("/tes")[0].agent);
   REQUIRE(gui::slash_items("/no").size() == 1);  // where the work stands (ADR 0087)
   CHECK(gui::slash_items("/no")[0].word == "now");
   REQUIRE(gui::slash_items("/sp").size() == 1);  // the formulas (ADR 0095)
   CHECK(gui::slash_items("/sp")[0].word == "spec");
-  CHECK(gui::chat_command(gui::ChatMode::Task, "/spec mark dsp.gain --dry-run", nullptr) == std::vector<std::string>{"spec", "mark", "dsp.gain", "--dry-run"});
-  CHECK(gui::chat_command(gui::ChatMode::Task, "/now --decided \"one file\"", &err) == std::vector<std::string>{"now", "--decided", "one file"});
+  CHECK(gui::chat_command("/spec mark dsp.gain --dry-run", nullptr) == Args{"spec", "mark", "dsp.gain", "--dry-run"});
+  CHECK(gui::chat_command("/now --decided \"one file\"", &err) == Args{"now", "--decided", "one file"});
   CHECK(gui::slash_items("/tester cover").empty());
   CHECK(gui::slash_items("text").empty());
 }
 
-TEST_CASE("chat: a message is the karkas command a user would type (ADR 0019)") {
+TEST_CASE("chat: a word after the slash is the karkas command a user would type (ADR 0019)") {
   std::string err;
-  CHECK(gui::chat_command(ChatMode::Task, "  add a volume knob ", &err) == std::vector<std::string>{"task", "add a volume knob"});
-  CHECK(gui::chat_command(ChatMode::Bug, "crackle after 10 s", &err) == std::vector<std::string>{"debug", "crackle after 10 s"});
-  CHECK(gui::chat_command(ChatMode::Task, "/ticket run T-0003", &err) == std::vector<std::string>{"ticket", "run", "T-0003"});
-  CHECK(gui::chat_command(ChatMode::Task, R"(/debug "no sound" --fact 'probe fill min=0')", &err) ==
-        std::vector<std::string>{"debug", "no sound", "--fact", "probe fill min=0"});
-  CHECK(gui::chat_command(ChatMode::Task, "/approve C-0002", &err) == std::vector<std::string>{"approve", "C-0002"});
-  CHECK(gui::chat_command(ChatMode::Task, "   ", &err).empty());
-  CHECK(gui::chat_command(ChatMode::Task, "/mcp", &err).empty());
+  const gui::ChatScope block{gui::ChatScope::Kind::Block, "stream.ring"};
+  CHECK(gui::chat_command("/ticket run T-0003", &err) == Args{"ticket", "run", "T-0003"});
+  CHECK(gui::chat_command("/approve C-0002", &err, block) == Args{"approve", "C-0002"});  // whatever the message is about
+  // A request for the agents at once, without the assistant: the words as they are, inside the selected blocks.
+  CHECK(gui::chat_command("/task add a \"volume\" knob", &err) == Args{"task", "--", "add a \"volume\" knob"});
+  CHECK(gui::chat_command("/debug it crackles after 10 s", &err, block) == Args{"debug", "--block", "stream.ring", "--", "it crackles after 10 s"});
+  CHECK(gui::chat_command(R"(/debug "no sound" --fact 'probe fill min=0')", &err) == Args{"debug", "no sound", "--fact", "probe fill min=0"});
+  CHECK(gui::chat_command("/task", &err).empty());
+  CHECK(base::contains(err, "say what should be done"));
+  REQUIRE(gui::slash_items("/ta").size() == 1);
+  CHECK(gui::slash_items("/ta")[0].word == "task");
+  CHECK(gui::chat_command("/mcp", &err).empty());
   CHECK(base::contains(err, "the chat runs these commands"));
-  CHECK(gui::chat_command(ChatMode::Task, "/", &err).empty());
+  CHECK(gui::chat_command("/", &err).empty());
   CHECK(gui::ticket_in("created T-0004") == "T-0004");
   CHECK(gui::ticket_in("@ticket T-0012 kind=bug") == "T-0012");
   CHECK(gui::ticket_in("orchestrator root -> stream") == "");
-  CHECK(gui::changes_in("C-0002 needs human approval (karkas approve C-0002); see C-0003") ==
-        std::vector<std::string>{"C-0002", "C-0003"});
+  CHECK(gui::changes_in("C-0002 needs human approval (karkas approve C-0002); see C-0003") == Args{"C-0002", "C-0003"});
 }
 
 TEST_CASE("chat: the words that let a client serve the agents (ADR 0075, 0076)") {
@@ -144,11 +149,10 @@ TEST_CASE("chat: the yes to a client goes out while the command that waits for i
   const models::McpQueue queue(root / ".karkas" / "mcp");
   gui::Chat chat(root, cli, {});
   chat.set_discover(where);
-  CHECK_FALSE(chat.send(ChatMode::Task, gui::kServeRequest));  // nothing waits: said so, and no task is made of it
+  CHECK_FALSE(chat.send(gui::kServeRequest));  // nothing waits: said so, and no task is made of it
   CHECK(of_kind(chat.entries(), ChatEntry::Kind::Info).size() == 1);
   CHECK(of_kind(chat.entries(), ChatEntry::Kind::User).empty());
-  REQUIRE(chat.send(ChatMode::Task, "add a volume knob"));
-  CHECK_FALSE(chat.send(ChatMode::Task, "another task"));  // one command at a time, as before
+  REQUIRE(chat.send("add a volume knob"));
   // A turn of an IDE without a headless CLI (Cursor) cannot be started from here.
   models::McpTurn t;
   t.id = "A-001";
@@ -157,17 +161,17 @@ TEST_CASE("chat: the yes to a client goes out while the command that waits for i
   t.client = "cursor";
   t.ts = base::unix_now();
   REQUIRE(queue.put(t, "{}"));
-  CHECK_FALSE(chat.send(ChatMode::Task, gui::kServeRequest));
+  CHECK_FALSE(chat.send(gui::kServeRequest));
   CHECK(base::contains(of_kind(chat.entries(), ChatEntry::Kind::Error).back().text, "Cursor"));
   // A turn of Antigravity while it is not installed: nobody to start, and the chat says whom it waits for.
   t.client = "agy";
   REQUIRE(queue.put(t, "{}"));
-  CHECK_FALSE(chat.send(ChatMode::Task, gui::kServeRequest));
+  CHECK_FALSE(chat.send(gui::kServeRequest));
   CHECK(base::contains(of_kind(chat.entries(), ChatEntry::Kind::Error).back().text, "Antigravity"));
   // Installed: the yes starts it.
   agy_installed = true;
   CHECK(chat.busy());
-  CHECK(chat.send(ChatMode::Task, gui::kServeRequest));
+  CHECK(chat.send(gui::kServeRequest));
   CHECK(of_kind(chat.entries(), ChatEntry::Kind::Info).back().text == "Antigravity starts and answers the waiting agents");
   REQUIRE(chat.wait(std::chrono::seconds(10)));
   auto results = of_kind(chat.entries(), ChatEntry::Kind::Result);
@@ -185,13 +189,14 @@ TEST_CASE("chat: progress streams in, the result ends the command, the conversat
                          "printf '@ticket T-0007 kind=feature\\nstatus  escalated\\nnote C-0001 needs human approval\\n'\n");
   {
     gui::Chat chat(root, cli, {});
-    REQUIRE(chat.send(ChatMode::Task, "add a volume knob"));
+    REQUIRE(chat.send("/task add a volume knob"));
     REQUIRE(chat.wait(std::chrono::seconds(10)));
-    CHECK(base::trim(test::read(d.path() / "args")) == "--project " + root.string() + " task add a volume knob");
+    CHECK(base::trim(test::read(d.path() / "args")) == "--project " + root.string() + " task -- add a volume knob");
     auto all = chat.entries();
     REQUIRE(all.size() == 4);
     CHECK(all[0].kind == ChatEntry::Kind::User);
-    CHECK(all[0].mode == "task");
+    CHECK(all[0].mode == "task");  // the words, and that they went to the agents
+    CHECK(all[0].text == "add a volume knob");
     auto progress = of_kind(all, ChatEntry::Kind::Progress);
     REQUIRE(progress.size() == 2);
     CHECK(progress[1].text == "orchestrator root -> stream");
@@ -202,7 +207,7 @@ TEST_CASE("chat: progress streams in, the result ends the command, the conversat
     CHECK(base::contains(result[0].text, "status  escalated"));
     CHECK(chat.current_ticket() == "T-0007");
     // A message that is not a command the chat runs starts nothing.
-    CHECK_FALSE(chat.send(ChatMode::Task, "/gui"));
+    CHECK_FALSE(chat.send("/gui"));
     CHECK(of_kind(chat.entries(), ChatEntry::Kind::Error).size() == 1);
   }
   gui::Chat again(root, cli, {});
@@ -225,7 +230,7 @@ TEST_CASE("chat: the lines of an error the command prints are the error, not log
                          "blocks/app/block.ksl:27:1: E E08 app: inv is not allowed in a entry block\\n' >&2\n"
                          "exit 1\n");
   gui::Chat chat(root, cli, {});
-  REQUIRE(chat.send(ChatMode::Task, "/ticket run T-0001"));
+  REQUIRE(chat.send("/ticket run T-0001"));
   REQUIRE(chat.wait(std::chrono::seconds(10)));
   auto errors = of_kind(chat.entries(), ChatEntry::Kind::Error);
   REQUIRE(errors.size() == 1);
@@ -247,7 +252,7 @@ TEST_CASE("chat: Stop is Ctrl+C for the command, Kill ends its process group") {
                            "echo '· created T-0002' >&2\n"
                            "sleep 30 &\nwait $!\n");
     gui::Chat chat(root, cli, {});
-    REQUIRE(chat.send(ChatMode::Bug, "crackle"));
+    REQUIRE(chat.send("/debug crackle"));
     for (int i = 0; i < 200 && chat.current_ticket().empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     CHECK(chat.busy());
     chat.stop();
@@ -261,7 +266,7 @@ TEST_CASE("chat: Stop is Ctrl+C for the command, Kill ends its process group") {
   {
     auto cli = fake_cli(d, "trap '' INT\nsleep 30 &\nwait $!\n");
     gui::Chat chat(root, cli, {});
-    REQUIRE(chat.send(ChatMode::Task, "x"));
+    REQUIRE(chat.send("/task x"));
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     chat.stop();
     CHECK_FALSE(chat.wait(std::chrono::milliseconds(500)));  // ignores SIGINT
@@ -271,14 +276,112 @@ TEST_CASE("chat: Stop is Ctrl+C for the command, Kill ends its process group") {
 }
 #endif
 
-TEST_CASE("chat: in a notes project a message is a request to the notes assistant (ADR 0039)") {
+#ifndef _WIN32
+TEST_CASE("chat: the assistant talks: its words come as they are said, its answer when it is whole (ADR 0098)") {
+  test::TempDir d{"chat"};
+  const auto root = d.path() / "proj";
+  std::filesystem::create_directories(root / ".karkas");
+  // The answer, then a session that takes its time to end.
+  auto cli = fake_cli(d, "echo '» \"I look.\\nOnce.\"' >&2\n"
+                         "echo '· created T-0007' >&2\n"
+                         "printf 'It is **done**, see T-0009.\n'\n"
+                         "exec 1>/dev/null\n"
+                         "while [ ! -f \"$(dirname \"$0\")/go\" ]; do sleep 0.05; done\n");
+  gui::Chat chat(root, cli, {});
+  REQUIRE(chat.send("could you? C-0001", {gui::ChatScope::Kind::Block, "stream"}));
+  CHECK(chat.busy());
+  for (int i = 0; i < 400 && chat.busy(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  CHECK_FALSE(chat.busy());  // answered, though the program still ends its session
+  CHECK_FALSE(chat.wait(std::chrono::milliseconds(100)));
+  auto all = chat.entries();
+  REQUIRE(all.size() == 4);
+  CHECK(all[0].mode == "talk");
+  CHECK(all[0].scope == "block stream");
+  CHECK(all[1].kind == ChatEntry::Kind::Said);
+  CHECK(all[1].text == "I look.\nOnce.");
+  CHECK(all[2].kind == ChatEntry::Kind::Progress);
+  CHECK(all[3].kind == ChatEntry::Kind::Result);
+  CHECK(all[3].mode == "talk");
+  CHECK(all[3].text == "It is **done**, see T-0009.");
+  CHECK(all[3].ticket == "T-0007");  // the one it had worked on, not one it mentions
+  // The next message waits for the end of that session, then it goes out by itself.
+  REQUIRE(chat.send("and now?"));
+  CHECK(chat.waiting() == Args{"and now?"});
+  chat.tick();
+  CHECK(chat.entries().size() == 4);
+  test::write(d / "go", "");
+  REQUIRE(chat.wait(std::chrono::seconds(10)));
+  CHECK(chat.entries().size() == 4);  // the end of an answered message says nothing more
+  chat.tick();
+  CHECK(chat.waiting().empty());
+  REQUIRE(chat.wait(std::chrono::seconds(10)));
+  CHECK(chat.entries().size() == 8);
+  gui::Chat again(root, cli, {});
+  CHECK(again.entries() == chat.entries());
+}
+
+TEST_CASE("chat: the steps before an answer stand before it, however many there are (ADR 0098)") {
+  test::TempDir d{"chat"};
+  const auto root = d.path() / "proj";
+  std::filesystem::create_directories(root / ".karkas");
+  auto cli = fake_cli(d, "i=0\nwhile [ $i -lt 900 ]; do echo \"· step $i of a long piece of work\"; i=$((i+1)); done >&2\necho \"The end.\"\n");
+  gui::Chat chat(root, cli, {});
+  REQUIRE(chat.send("do it all"));
+  REQUIRE(chat.wait(std::chrono::seconds(20)));
+  const auto all = chat.entries();
+  REQUIRE(all.size() == 902);
+  CHECK(all.back().kind == ChatEntry::Kind::Result);
+  CHECK(all.back().text == "The end.");
+}
+
+TEST_CASE("chat: what is written while the assistant works waits its turn and can be taken back (ADR 0098)") {
+  test::TempDir d{"chat"};
+  const auto root = d.path() / "proj";
+  std::filesystem::create_directories(root / ".karkas");
+  auto cli = fake_cli(d, "while [ ! -f \"$(dirname \"$0\")/go\" ]; do sleep 0.05; done\necho ok\n");
+  gui::Chat chat(root, cli, {});
+  REQUIRE(chat.send("first"));
+  REQUIRE(chat.send("second"));
+  REQUIRE(chat.send("a mistake"));
+  REQUIRE(chat.send("/check"));
+  CHECK_FALSE(chat.send("  "));
+  CHECK(chat.waiting() == Args{"second", "a mistake", "/check"});
+  CHECK(chat.take_back(1) == "a mistake");
+  CHECK(chat.take_back(7).empty());
+  chat.tick();  // the first still works
+  CHECK(chat.entries().size() == 1);
+  test::write(d / "go", "");
+  for (int i = 0; i < 2; ++i) {
+    REQUIRE(chat.wait(std::chrono::seconds(10)));
+    chat.tick();
+  }
+  REQUIRE(chat.wait(std::chrono::seconds(10)));
+  std::vector<std::string> said;
+  for (const auto& e : of_kind(chat.entries(), ChatEntry::Kind::User)) said.push_back(e.text + " " + e.mode);
+  CHECK(said == Args{"first talk", "second talk", "/check command"});
+}
+
+TEST_CASE("chat: a stopped answer says so once (ADR 0098)") {
+  test::TempDir d{"chat"};
+  const auto root = d.path() / "proj";
+  std::filesystem::create_directories(root / ".karkas");
+  auto cli = fake_cli(d, "trap 'echo \"karkas: stopped\" >&2; exit 130' INT\nsleep 30 &\nwait $!\n");
+  gui::Chat chat(root, cli, {});
+  REQUIRE(chat.send("tell me a long story"));
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  chat.stop();
+  REQUIRE(chat.wait(std::chrono::seconds(10)));
+  const auto all = chat.entries();
+  REQUIRE(all.size() == 2);
+  CHECK(all[1].kind == ChatEntry::Kind::Info);
+  CHECK(all[1].text == "stopped");
+}
+#endif
+
+TEST_CASE("chat: the commands of a notes project (ADR 0039)") {
   std::string err;
-  gui::ChatScope note{gui::ChatScope::Kind::Block, "plan.start"};
-  CHECK(gui::chat_command(ChatMode::Task, " допиши план ", &err, {}, true) == std::vector<std::string>{"notes", "допиши план"});
-  CHECK(gui::chat_command(ChatMode::Bug, "свяжи", &err, note, true) == std::vector<std::string>{"notes", "--block", "plan.start", "свяжи"});
-  CHECK(gui::chat_command(ChatMode::Task, "/proposal approve N-0001", &err, {}, true) ==
-        std::vector<std::string>{"proposal", "approve", "N-0001"});
-  CHECK(gui::chat_command(ChatMode::Task, "/notes \"что нового?\"", &err) == std::vector<std::string>{"notes", "что нового?"});
+  CHECK(gui::chat_command("/proposal approve N-0001", &err, {}, true) == Args{"proposal", "approve", "N-0001"});
+  CHECK(gui::chat_command("/notes \"что нового?\"", &err) == Args{"notes", "что нового?"});
 }
 
 TEST_CASE("chat: a ticket worked on by an AI the agents no longer go to (ADR 0081)") {

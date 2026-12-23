@@ -215,8 +215,8 @@ const std::unordered_map<std::string_view, const char*>& ru() {
       {"Kill", "Убить"},
       // orchestrator chat (ADR 0019)
       {"orchestrator", "оркестратор"},
-      {"orchestrator: working", "оркестратор: работает"},
-      {"orchestrator: {}", "оркестратор: {}"},
+      {"chat: working", "чат: работает"},
+      {"chat: {}", "чат: {}"},
       {"task", "задача"},
       {"bug", "баг"},
       {"command", "команда"},

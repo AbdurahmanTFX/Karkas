@@ -12,6 +12,7 @@ fn      go_to(m, id) -> void
 fn      open_file(file, line) -> void
 fn      run_command(command) -> void
 fn      settings_changed() -> void
+fn      chat_ai() -> string
 call    analysis.index:block
 call    edit.init:write_claude_agents
 call    edit.init:write_agent_guide
