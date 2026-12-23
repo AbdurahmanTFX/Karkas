@@ -112,12 +112,13 @@ std::map<std::string, std::string> parse_sketch_map(std::string_view text);
 
 // How a sketch goes to the agents — the same choice in karkas-gui and over MCP: the top level of
 // an empty project → `design --sketch`; an empty group → `expand <group> --sketch`; a level that
-// has blocks → a task for the orchestrator (limited to the group); a sketch sent before → a task
-// with only what the schema lacks of it.
+// has blocks → `task --sketch`, a task for the orchestrator (limited to the group); a sketch sent before →
+// a task with only what the schema lacks of it. The command reads the sketch and marks it as given (docs/adr/0099).
 struct PrototypeSend {
-  std::vector<std::string> args;  // karkas arguments ("design", "--sketch" / "expand", g, "--sketch" / "task", ["--block", g,] text)
+  std::vector<std::string> args;  // karkas arguments ("design", "--sketch" / "expand", g, "--sketch" / "task", "--sketch")
   std::string sent;               // "design" | "expand" | "task"
-  std::string text;               // the task text (sent as a task)
+  std::string text;               // the task: its text, and the blocks it is limited to ("dsp, app"; "" = the whole project)
+  std::string blocks;
   std::string error;              // why it cannot go now ("" when it can)
 };
 // idea_known: the project has an idea already (project.ksl).

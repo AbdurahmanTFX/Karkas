@@ -305,17 +305,16 @@ PrototypeSend plan_prototype_send(const Sketch& s, const SchemaShape& shape, boo
   PrototypeSend p;
   auto as_task = [&](const Sketch& what) {
     p.text = sketch_task(what);
-    p.args = {"task"};
+    p.args = {"task", "--sketch"};
     if (!s.scope.empty()) {
-      p.args.insert(p.args.end(), {"--block", s.scope});
+      p.blocks = s.scope;
       // A dependency drawn from a block outside the level changes that block's card too (docs/adr/0072).
       std::set<std::string> outside;
       for (const auto& l : what.links) {
         if (shape.blocks.contains(l.from) && !project::Schema::is_under(s.scope, l.from)) outside.insert(l.from);
       }
-      for (const auto& id : outside) p.args.insert(p.args.end(), {"--block", id});
+      for (const auto& id : outside) p.blocks += ", " + id;
     }
-    p.args.push_back(p.text);
     p.sent = "task";
   };
   if (!s.scope.empty() && !shape.groups.contains(s.scope)) {
@@ -355,7 +354,6 @@ PrototypeSend plan_prototype_send(const Sketch& s, const SchemaShape& shape, boo
     as_task(rest);
     if (!more.empty()) {
       p.text += " Give the blocks that are there the functions and ports drawn for them: " + base::join(more, "; ") + ".";
-      p.args.back() = p.text;
     }
     return p;
   }

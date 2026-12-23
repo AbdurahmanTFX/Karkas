@@ -167,18 +167,14 @@ TEST_CASE("prototype: where a sketch goes - design, expand, a task, or only what
   shape.blocks.insert("dsp.gain");
   shape.childless_groups.clear();
   p = agents::plan_prototype_send(g, shape, true);
-  REQUIRE(p.args.size() == 4);
-  CHECK(p.args[0] == "task");
-  CHECK(p.args[1] == "--block");
-  CHECK(p.args[2] == "dsp");
-  CHECK(base::contains(p.args[3], "dsp.echo"));
+  CHECK(p.args == std::vector<std::string>{"task", "--sketch"});
+  CHECK(base::contains(p.text, "dsp.echo"));
+  CHECK(p.blocks == "dsp");
   CHECK(p.sent == "task");
   // A dependency drawn from a block outside the group: that block's card may change too (ADR 0072).
   g.links = {{"app", "dsp.echo"}};
   p = agents::plan_prototype_send(g, shape, true);
-  REQUIRE(p.args.size() == 6);
-  CHECK(p.args[3] == "--block");
-  CHECK(p.args[4] == "app");
+  CHECK(p.blocks == "dsp, app");
   g.links.clear();
   // Not a group / gone.
   g.scope = "app";

@@ -654,40 +654,21 @@ void SketchLayer::send(const Model& m) {
     design_.msg = plan.error;
     return;
   }
-  // design --sketch | expand <group> --sketch | a task
-  const std::string message = plan.sent == "task" ? "/task " + plan.text : "/" + base::join(plan.args, " ");
+  // design --sketch | expand <group> --sketch | task --sketch: the command reads the sketch when its turn comes, and marks it as given
+  // (docs/adr/0099). One that waits, or is taken back, leaves it as it is.
+  const std::string message = "/" + base::join(plan.args, " ");
   if (s_.chat.has(message)) {
     design_.msg = tr("The chat has it already");
     return;
   }
   const bool waits = s_.chat.busy();
-  bool again = !design_.sketch.sent.empty();
   design_.save();
-  bool sent = false;
-  if (plan.sent == "task") {
-    // A level that has blocks (or what the schema lacks of a sketch sent before): the
-    // orchestrator adds it as a change, limited to the group and the blocks outside it that use the new ones
-    // (ADR 0034, 0072).
-    std::vector<std::string> in;
-    for (std::size_t i = 0; i + 1 < plan.args.size(); ++i) {
-      if (plan.args[i] == "--block") in.push_back(plan.args[i + 1]);
-    }
-    ChatScope where = in.empty() ? ChatScope{} : ChatScope{ChatScope::Kind::Block, base::join(in, ", ")};
-    sent = s_.chat.send(message, where);
-  } else {
-    sent = s_.chat.send(message);
-  }
-  if (!sent) {
+  if (!s_.chat.send(message)) {
     design_.msg = tr("It did not start, see the chat");
   } else {
-    // A design or expansion marks the sketch itself when it ends (with the architect's renames);
-    // a task is marked here (the orchestrator never reads the sketch).
-    if (!again && plan.sent == "task") design_.sketch.sent = plan.sent;
-    design_.sketch.sent_at = base::unix_now();
-    design_.save();
-    design_.msg = waits ? tr("It waits its turn in the chat")
-                  : again ? tr("Given to the orchestrator, see the chat")
-                          : tr("Given to the architect, see the chat");
+    design_.msg = waits                 ? tr("It waits its turn in the chat")
+                  : plan.sent == "task" ? tr("Given to the orchestrator, see the chat")
+                                        : tr("Given to the architect, see the chat");
   }
   s_.shown.chat = true;
   s_.ask.chat_window = true;

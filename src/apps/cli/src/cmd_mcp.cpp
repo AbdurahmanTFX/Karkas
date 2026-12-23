@@ -278,11 +278,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
         if (s->empty()) return kk::fail("mcp", "no prototype: write one with action=set or let the user draw it in karkas-gui");
         auto plan = agents::plan_prototype_send(*s, shape, !schema->project.idea.value.empty());
         if (!plan.error.empty()) return kk::fail("mcp", plan.error);
-        bool again = !s->sent.empty();
         if (auto r = launch("prototype", plan.args); !r) return std::unexpected(r.error());
-        if (!again && plan.sent == "task") s->sent = plan.sent;  // design / expand mark it themselves when they end
-        s->sent_at = base::unix_now();
-        (void)agents::save_sketch(root, *s);
         std::string what = plan.sent == "design"   ? "the architect designs the top level from the idea and the prototype (karkas design --sketch)"
                            : plan.sent == "expand" ? "the architect expands " + s->scope + " from the prototype (karkas expand --sketch)"
                                                    : "the orchestrator adds what the prototype shows as a change (a ticket" +

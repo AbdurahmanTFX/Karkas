@@ -34,8 +34,16 @@ void Design::reload() {
 }
 
 void Design::save() {
-  if (auto r = agents::save_sketch(s_.root, sketch); !r) msg = r.error().message;
   std::error_code ec;
+  if (const auto t = std::filesystem::last_write_time(agents::sketch_path(s_.root), ec); !ec && t != mtime_) {
+    // The command that builds from it has written the file since: that it was given, and the names the architect took, are its words.
+    if (const auto now = agents::load_sketch(s_.root)) {
+      sketch.sent = now->sent;
+      sketch.sent_at = now->sent_at;
+      sketch.map = now->map;
+    }
+  }
+  if (auto r = agents::save_sketch(s_.root, sketch); !r) msg = r.error().message;
   mtime_ = std::filesystem::last_write_time(agents::sketch_path(s_.root), ec);
 }
 

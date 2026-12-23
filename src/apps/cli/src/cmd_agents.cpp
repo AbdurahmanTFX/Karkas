@@ -57,6 +57,24 @@ void out(const Result<std::string>& r) {
 
 namespace {
 
+// The prototype as a task for the orchestrator: read when its turn has come, and given from then on.
+Result<std::string> sketched_task(App& app, const std::string& agent) {
+  const auto root = app.root();
+  auto sk = agents::load_sketch(root);
+  if (!sk) return std::unexpected(sk.error());
+  if (sk->empty()) die("no prototype: draw one in karkas-gui (Prototype mode) first");
+  const auto schema = project::load_schema(root);
+  if (!schema) return std::unexpected(schema.error());
+  const auto plan = agents::plan_prototype_send(*sk, agents::shape_of(*schema), !schema->project.idea.value.empty());
+  if (!plan.error.empty()) die(plan.error);
+  if (plan.sent != "task") die("the level of the prototype has no blocks yet: karkas " + base::join(plan.args, " "));
+  auto e = engine(app);
+  if (sk->sent.empty()) sk->sent = plan.sent;
+  sk->sent_at = base::unix_now();
+  if (auto saved = agents::save_sketch(root, *sk); !saved) return std::unexpected(saved.error());
+  return e->task(plan.text, plan.blocks, agent);
+}
+
 AutoRegister reg([](CLI::App& cli, App& app) {
   static std::string idea, block, what, text, origin = "human", id, at, question;
   static bool all = false, path = false;
@@ -116,7 +134,8 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   implement->callback([&app] { out(engine(app)->implement(block)); });
 
   auto* task = cli.add_subcommand("task", "a feature or change request through the orchestrator");
-  task->add_option("description", text, "what to do")->required();
+  task->add_option("description", text, "what to do");
+  task->add_flag("--sketch", sketch, "what the human drew in .karkas/prototype.json on a level that has blocks, as far as the schema lacks it");
   static std::vector<std::string> scopes;
   static std::string agent;
   auto limits = [](CLI::App* c) {
@@ -124,7 +143,12 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     c->add_option("--agent", agent, "the agent that takes the request at the block the orchestrator picks: worker | tester | architect");
   };
   limits(task);
-  task->callback([&app] { out(engine(app)->task(text, base::join(scopes, ", "), agent)); });
+  task->callback([&app] {
+    if (sketch && (!text.empty() || !scopes.empty())) die("with --sketch the task is what was drawn, limited to its level: no other words and no --block");
+    if (sketch) return out(sketched_task(app, agent));
+    if (text.empty()) die("say what should be done: karkas task \"...\"");
+    out(engine(app)->task(text, base::join(scopes, ", "), agent));
+  });
 
   auto* debug = cli.add_subcommand("debug", "debug by descending the schema: symptom + facts");
   debug->add_option("symptom", text, "symptom in the user's words")->required();
