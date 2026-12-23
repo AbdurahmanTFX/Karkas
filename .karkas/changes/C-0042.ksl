@@ -1,0 +1,59 @@
+@change C-0042
+from    mcp
+reason  Nodes are measured by their own tests (shop.proving) and made out of blocks (shop.packing); a small wrong change another test of the block notices is no gap (ADR 0096)
+status  approved
+--- diff
+~ @block build.evidence.mutants
+- fn check_guarantee(rig, assembly, ref, most, on_mutant) -> Result<GuaranteeCheck>
++ fn check_guarantee(rig, assembly, ref, options) -> Result<GuaranteeCheck>
+~ @block edit.gen
++ fn script_global(block) -> string
+~ @block shop.taking
+- call edit.gen:write_skel
++ call edit.gen:script_global
++ @block shop.proving
++ purpose measure a node of the shop by its own tests in an empty project
++ kind leaf
++ thread any
++ fn verify(catalogue, node, language, folder, options) -> Result<Verified>
++ fn keep(node, verified) -> VoidResult
++ fn to_text(verified) -> string
++ call shop.catalogue:check_node
++ call shop.taking:plan_take
++ call shop.taking:lay_code
++ call build.evidence.rig:make_rig
++ call build.evidence.rig:build
++ call build.evidence.rig:tests
++ call build.evidence.rig:run
++ call build.evidence.rig:why_failed
++ call build.evidence.mutants:check_guarantee
++ call edit.cards:parse_diff
++ call edit.cards:apply_diff
++ call edit.init:init_project
++ call analysis.drift:code_analyzer
++ call analysis.index:update
++ call analysis.index:issues
++ call guarantees.book:open
++ call guarantees.book:assembly
++ use base.os
++ use base.text
++ use project.config
++ use project.schema
++ inv only a node whose tests notice four small wrong changes of five has no problem
++ inv what was measured counts for the files it was measured on
++ @block shop.packing
++ purpose make a node of the shop out of a block of a project
++ kind leaf
++ thread any
++ fn pack(root, block, folder, catalogue, as) -> Result<Packed>
++ fn to_text(packed) -> string
++ call shop.catalogue:check_node
++ call shop.catalogue:add_folder
++ use base.os
++ use base.text
++ use project.model
++ use project.schema
++ use project.words
++ use analysis.facts
++ inv a node that is there already is never written over
++ inv what others need before they can believe the node is said, not made up

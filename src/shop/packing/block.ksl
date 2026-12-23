@@ -1,0 +1,16 @@
+@block shop.packing
+purpose make a node of the shop out of a block of a project
+kind    leaf
+thread  any
+fn      pack(root, block, folder, catalogue, as) -> Result<Packed>
+fn      to_text(packed) -> string
+call    shop.catalogue:check_node
+call    shop.catalogue:add_folder
+use     base.os
+use     base.text
+use     project.model
+use     project.schema
+use     project.words
+use     analysis.facts
+inv     a node that is there already is never written over
+inv     what others need before they can believe the node is said, not made up
