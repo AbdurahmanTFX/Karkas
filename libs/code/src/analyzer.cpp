@@ -534,6 +534,17 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
     if (f != nullptr && !f->block.empty()) return Target{f->block, f->role.empty() ? root_role : f->role, p};
     return Target{root_block, root_role, p};
   };
+  // The files below these roots by the path an include gives: it is looked up once and not tried against every root, which took most of
+  // the time of a check.
+  std::unordered_map<std::string, std::vector<Target>> below_roots;
+  for (const auto& [roots, role] : {std::pair(&live_api_roots, "api"), std::pair(&live_impl_roots, "impl")}) {
+    for (const auto& [blk, root] : *roots) {
+      for (auto it = known.lower_bound(root + "/"); it != known.end() && it->starts_with(root + "/"); ++it) {
+        auto& targets = below_roots[it->substr(root.size() + 1)];
+        if (std::ranges::none_of(targets, [&](const Target& t) { return t.path == *it; })) targets.push_back(target_of(*it, blk, role));
+      }
+    }
+  }
   auto resolve = [&](const index::CodeFile& from, const std::string& inc, bool system) -> std::vector<Target> {
     std::vector<Target> cands;
     auto rel = (fs::path(from.path).parent_path() / inc).lexically_normal().generic_string();
@@ -544,13 +555,16 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
     auto add = [&](Target t) {
       if (std::none_of(cands.begin(), cands.end(), [&](const Target& c) { return c.path == t.path; })) cands.push_back(std::move(t));
     };
-    for (const auto& [blk, root] : live_api_roots) {
-      auto p = (fs::path(root) / inc).lexically_normal().generic_string();
-      if (known.contains(p)) add(target_of(p, blk, "api"));
-    }
-    for (const auto& [blk, root] : live_impl_roots) {
-      auto p = (fs::path(root) / inc).lexically_normal().generic_string();
-      if (known.contains(p)) add(target_of(p, blk, "impl"));
+    const auto plain = fs::path(inc).lexically_normal().generic_string();
+    if (!plain.starts_with("..")) {
+      if (const auto it = below_roots.find(plain); it != below_roots.end()) cands = it->second;
+    } else {  // it leaves the root: into which folder depends on the root
+      for (const auto& [roots, role] : {std::pair(&live_api_roots, "api"), std::pair(&live_impl_roots, "impl")}) {
+        for (const auto& [blk, root] : *roots) {
+          auto p = (fs::path(root) / inc).lexically_normal().generic_string();
+          if (known.contains(p)) add(target_of(p, blk, role));
+        }
+      }
     }
     // A path that climbs out with "../" (BUG-01): the compiler finds it from some folder on its search
     // path, Karkas may not know which. Without the leading "../" segments it is a path suffix: a single
