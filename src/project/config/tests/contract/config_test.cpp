@@ -440,3 +440,28 @@ TEST_CASE("config: a model of one's own answers by the schema of its tool, only 
   REQUIRE_FALSE(other);
   CHECK(base::contains(other.error().message, "openai_compat"));
 }
+
+TEST_CASE("config: the assistant of the chat answers with the AI of the settings (ADR 0098)") {
+  const auto tier = [](const std::string& text) {
+    project::Config cfg;
+    const auto r = project::apply_config_text(cfg, text, "karkas.toml");
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+    return cfg.assistant_tier();
+  };
+  const std::string three =
+      "[models.strong]\nprovider = \"anthropic\"\nmodel = \"claude-opus-5-6\"\n[models.medium]\nprovider = \"anthropic\"\nmodel = "
+      "\"claude-sonnet-5-6\"\n[models.mine]\nprovider = \"openai_compat\"\nmodel = \"m\"\nbase_url = \"http://localhost:1/v1\"\n";
+  CHECK(tier(three) == "medium");                                            // the usual three: the middle one
+  CHECK(tier(three + "[roles]\norchestrator = \"mine\"\n") == "mine");       // the AI the human chose for the agents
+  CHECK(tier(three + "[levels]\n0 = \"strong\"\n") == "strong");             // and the one of the project
+  CHECK(tier(three + "[levels]\n0 = \"strong\"\n[roles]\nassistant = \"mine\"\n") == "mine");
+  CHECK(tier(three + "[roles]\nassistant = \"auto\"\n") == "medium");
+  CHECK(tier("[models.strong]\nprovider = \"anthropic\"\nmodel = \"claude-opus-5-6\"\n") == "strong");  // no middle one
+  CHECK(tier(three + "[roles]\norchestrator = \"auto\"\n") == "medium");
+  // Mode mcp has roles of its own: a client chosen for the agents is the one of the chat.
+  CHECK(tier(three + "[models.mcp_agy]\nprovider = \"mcp\"\nclient = \"agy\"\n[agents]\nmode = \"mcp\"\n[mcp.roles]\norchestrator = \"mcp_agy\"\n") == "mcp_agy");
+  project::Config cfg;
+  CHECK(cfg.max_steps_assistant == 40);
+  REQUIRE(project::apply_config_text(cfg, "[limits]\nmax_steps_assistant = 12\n", "karkas.toml"));
+  CHECK(cfg.max_steps_assistant == 12);
+}

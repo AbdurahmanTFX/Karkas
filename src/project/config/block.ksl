@@ -8,6 +8,7 @@ fn      pin(block, role) -> Pin
 fn      write_config_value(project_root, section, key, value) -> VoidResult
 fn      activate_mode(cfg) -> void
 fn      load_config(project_root) -> Result<Config>
+fn      assistant_tier() -> string
 use     base.os
 use     base.text
 inv     API keys are named by their environment variable, never stored

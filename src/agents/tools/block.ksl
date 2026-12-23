@@ -17,6 +17,7 @@ fn      report() -> optional<DesignReport>
 fn      taken() -> bool
 fn      problem() -> string
 fn      hide_code() -> void
+fn      reading_tools(schema) -> unique_ptr<IToolHost>
 call    analysis.drift:handed_key_issues
 call    analysis.index:block
 call    analysis.index:snapshot

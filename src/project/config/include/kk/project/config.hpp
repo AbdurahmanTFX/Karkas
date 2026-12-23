@@ -226,6 +226,9 @@ struct Config {
   // 0086): with client = "claude" it is [models.mcp_claude] (what `karkas ai connect claude` writes), without that entry
   // Claude Code's default model; with any client the name goes along as a hint. nullopt: mode api and not defined.
   [[nodiscard]] std::optional<ModelTier> role_tier(std::string_view name) const;
+  // The tier of the assistant of the chat (docs/adr/0098): the one [roles] names for it, the one pinned for the project (level 0), else
+  // that of the orchestrator, only where this is the strongest of the usual three the middle one: talk is no decision of the design.
+  [[nodiscard]] std::string assistant_tier() const;
   // True when mode is "mcp" or any configured [models.*] tier uses provider = "mcp" (ADR 0055).
   [[nodiscard]] bool has_mcp_tier() const;
   // The section a map of the active mode is written to: "levels" → "levels" or "mcp.levels"
@@ -239,6 +242,7 @@ struct Config {
   int max_steps_repair = 60;  // the agent that makes a broken project build: many blocks in one run (ADR 0085)
   int max_steps_tester = 25;
   int max_steps_designer = 12;  // the designer: a few screenshots, a few files, its report (docs/adr/0093)
+  int max_steps_assistant = 40;  // the assistant of the chat, for one message (docs/adr/0098); what it starts has steps of its own
   // The main chat (docs/adr/0088). 0 switches each off.
   long long chat_tokens = 100000;   // from this size on the hook of Claude Code says that a new chat is cheaper
   long long read_bytes = 24000;     // a whole code file over this is not read into the chat: in pieces (kk_code)

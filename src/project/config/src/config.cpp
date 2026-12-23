@@ -146,6 +146,18 @@ Pin Config::pin(std::string_view block, std::string_view role) const {
   return {};
 }
 
+std::string Config::assistant_tier() const {
+  const auto named = [this](const std::string& role) {
+    const auto it = roles.find(role);
+    return it == roles.end() || it->second == "auto" ? std::string() : it->second;
+  };
+  if (auto own = named("assistant"); !own.empty()) return own;
+  if (auto project = pin(""); !project.tier.empty()) return project.tier;
+  const auto agents = named("orchestrator");
+  if (!agents.empty() && agents != "strong") return agents;
+  return models.contains("medium") ? "medium" : "strong";
+}
+
 namespace {
 
 template <class T>
@@ -336,6 +348,7 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   get(t, "limits", "max_steps_architect", cfg.max_steps_architect);
   get(t, "limits", "max_steps_tester", cfg.max_steps_tester);
   get(t, "limits", "max_steps_designer", cfg.max_steps_designer);
+  get(t, "limits", "max_steps_assistant", cfg.max_steps_assistant);
   get(t, "limits", "max_tokens_per_run", cfg.max_tokens_per_run);
   get(t, "limits", "max_parallel_agents", cfg.max_parallel_agents);
   get(t, "limits", "chat_tokens", cfg.chat_tokens);
