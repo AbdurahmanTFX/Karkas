@@ -148,6 +148,19 @@ TEST_CASE("mutants: Python, Go and JavaScript") {
   CHECK_FALSE(has(js, "arguments: function f(b, a) {"));
 }
 
+TEST_CASE("mutants: where the order says nothing nobody can notice another one") {
+  auto swaps = [](const char* lang, const std::string& line) {
+    return std::ranges::count_if(changes(lang, line + "\n"), [](const std::string& x) { return x.starts_with("arguments: "); });
+  };
+  CHECK(swaps("python", "x = cut(size, limit)") == 1);
+  CHECK(swaps("python", "x = min(size, limit)") == 0);
+  CHECK(swaps("python", "x = math.gcd(size, limit)") == 0);
+  CHECK(swaps("javascript", "const x = Math.max(size, limit);") == 0);
+  CHECK(swaps("javascript", "const x = Math.pow(size, limit);") == 1);
+  CHECK(swaps("cpp", "const auto x = std::min(size, limit);") == 0);
+  CHECK(swaps("cpp", "const auto x = std::max<int>(size, limit);") == 0);
+}
+
 TEST_CASE("mutants: what is JavaScript stays JavaScript") {
   const auto fields = changes("javascript", "class A {\n  n = 0;\n  * each (f) {\n    f.x = a ? b\n      : c\n    f.y = 1;\n  }\n}\n");
   CAPTURE(base::join(fields, "\n"));
@@ -254,6 +267,7 @@ class Reading final : public IRig {
   explicit Reading(const test::CodeProject& p) : tree_(p.path()), right_(test::read(p.path() / kFile)) {}
   [[nodiscard]] fs::path tree() const override { return tree_; }
   Result<void> sync() override { return {}; }
+  [[nodiscard]] bool compiles() const override { return dear; }
   Result<BuildResult> build(const std::vector<std::string>& tests = {}) override {
     asked = tests;
     ++builds;
@@ -274,7 +288,7 @@ class Reading final : public IRig {
   static constexpr const char* kFile = "blocks/io/impl/io.cpp";
   std::vector<std::string> asked;
   int builds = 0;
-  bool broken = false, hangs = false;
+  bool broken = false, hangs = false, dear = true;
   std::string fails;  // this one, always
   std::vector<std::chrono::seconds> limits;  // of the runs with a change
 
@@ -284,11 +298,13 @@ class Reading final : public IRig {
 };
 
 struct Io {
+  explicit Io(std::string push = "  if (n > 3) return 0;\n  return n + 1;\n") : body(std::move(push)) {}
+  std::string body;  // of push(), two lines
   test::CodeProject project{{{"words.ksl", test::words_ksl("type table\n")},
                              {"io/block.ksl", "@block io\npurpose rings\nkind    leaf\nthread  any\nfn      push(n) -> int\npart    ring io.cpp io.hpp\ngive    ring.G1 builds(table) ev=push\nproof   ring.G1 \"strong\"\n"
                                               "give    ring.G2 decodes(table) ev=push\nproof   ring.G2 \"weak\"\ngive    ring.G3 stores(table) ev=other\n"},
                              {"io/api/io.hpp", "#pragma once\nint push(int n);\nint other(int n);\n"},
-                             {"io/impl/io.cpp", "#include \"io.hpp\"\nint push(int n) {\n  if (n > 3) return 0;\n  return n + 1;\n}\nint other(int n) {\n  return n - 5;\n}\n"}}};
+                             {"io/impl/io.cpp", "#include \"io.hpp\"\nint push(int n) {\n" + body + "}\nint other(int n) {\n  return n - 5;\n}\n"}}};
   project::Schema schema = project.schema();
   analysis::UnitGraph graph = project.units();
   guarantees::Assembly a = guarantees::assemble(schema, graph);
@@ -342,6 +358,58 @@ TEST_CASE("mutants: what the tests of a guarantee miss and another test notices 
   CHECK(alone->elsewhere == 0);
   CHECK(alone->noticed() == doctest::Approx(0));
   CHECK(alone->survivors.size() == 6);
+}
+
+TEST_CASE("mutants: what the tests said of a change is kept for the next guarantee of the same code") {
+  Io io;
+  Seen seen;
+  const std::vector<std::string> others = {"strong", "weak"};
+  const auto strong = check_guarantee(io.rig, io.a, "io:ring.G1", {.most = 20, .others = others, .seen = &seen});
+  REQUIRE_MESSAGE(strong, (strong ? "" : strong.error().str()));
+  CHECK(strong->killed == 6);
+  CHECK(strong->broken == 1);
+  const auto builds = io.rig.builds;
+  const auto runs = io.rig.limits.size();
+  CHECK(runs == 12);  // every test was asked of each change that builds
+  const auto weak = check_guarantee(io.rig, io.a, "io:ring.G2", {.most = 20, .others = others, .seen = &seen});
+  REQUIRE(weak);
+  CHECK(weak->killed == 0);
+  CHECK(weak->elsewhere == 6);
+  CHECK(weak->broken == 1);
+  CHECK(io.rig.builds == builds + 1);  // the one without a change
+  CHECK(io.rig.limits.size() == runs);
+  // A few of many: the same few for every guarantee of the block.
+  for (const int most : {2, 3, 4, 5}) {
+    CAPTURE(most);
+    Io few("  const int a = 10, b = 200, c = 3000, d = 40000;\n  return n * a + n * b + n * c + n * d;\n");
+    Seen of_few;
+    REQUIRE(check_guarantee(few.rig, few.a, "io:ring.G1", {.most = most, .others = others, .seen = &of_few}));
+    const auto once = few.rig.builds;
+    REQUIRE(check_guarantee(few.rig, few.a, "io:ring.G2", {.most = most, .others = others, .seen = &of_few}));
+    CHECK(few.rig.builds == once + 1);
+  }
+  // Where nothing is built nobody is asked before he is needed.
+  Io script;
+  script.rig.dear = false;
+  Seen of_script;
+  REQUIRE(check_guarantee(script.rig, script.a, "io:ring.G1", {.most = 20, .others = others, .seen = &of_script}));
+  CHECK(script.rig.limits.size() == 6);
+  const auto later = check_guarantee(script.rig, script.a, "io:ring.G2", {.most = 20, .others = others, .seen = &of_script});
+  REQUIRE(later);
+  CHECK(later->elsewhere == 6);
+  CHECK(script.rig.limits.size() == 12);
+  // After a test that ran without end the others are asked only when somebody needs them.
+  Io slow;
+  slow.rig.hangs = true;
+  Seen of_slow;
+  const auto first = check_guarantee(slow.rig, slow.a, "io:ring.G1", {.most = 20, .others = others, .seen = &of_slow});
+  REQUIRE(first);
+  CHECK(first->killed == 6);
+  CHECK(slow.rig.limits.size() == 6);
+  const auto second = check_guarantee(slow.rig, slow.a, "io:ring.G2", {.most = 20, .others = others, .seen = &of_slow});
+  REQUIRE(second);
+  CHECK(second->killed == 6);
+  CHECK(slow.rig.limits.size() == 12);
 }
 
 TEST_CASE("mutants: code that offers nothing to change says nothing of its tests") {

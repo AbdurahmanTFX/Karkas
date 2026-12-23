@@ -1,12 +1,15 @@
 #include <doctest/doctest.h>
 
 #include <chrono>
+#include <filesystem>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #include "kk/base/platform.hpp"
 #include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
+#include "kk/test/support.hpp"
 
 using namespace kk;
 using namespace std::chrono_literals;
@@ -16,11 +19,16 @@ const char* const kOutErr = "echo out& echo err 1>&2& exit 3";
 const char* const kEnv = "set";
 const char* const kSlow = "ping -n 30 127.0.0.1 >nul";
 const char* const kTwoPieces = "echo one& ping -n 2 127.0.0.1 >nul& echo two 1>&2";
+// A program that starts another one, which writes a line about once a second for half a minute.
+const char* const kNested = "cmd /c \"for /l %i in (1,1,30) do @(echo beat>>beats.txt& ping -n 2 127.0.0.1 >nul)\"";
+constexpr auto kBeat = 1500ms;
 #else
 const char* const kOutErr = "echo out; echo err 1>&2; exit 3";
 const char* const kEnv = "env";
 const char* const kSlow = "sleep 30";
 const char* const kTwoPieces = "echo one; sleep 0.2; echo two 1>&2";
+const char* const kNested = "(for i in $(seq 200); do echo beat >> beats.txt; sleep 0.1; done) & wait";
+constexpr auto kBeat = 150ms;
 #endif
 
 TEST_CASE("runner: runs a process and captures merged output") {
@@ -56,6 +64,33 @@ TEST_CASE("runner: a process past its timeout is killed") {
   CHECK(r->timed_out);
   CHECK_FALSE(r->ok());
   CHECK(std::chrono::steady_clock::now() - t0 < 10s);
+}
+
+TEST_CASE("runner: what a process past its timeout started ends with it") {
+  test::TempDir dir("runner");
+  const auto t0 = std::chrono::steady_clock::now();
+  const auto r = base::run({base::shell_argv(kNested), dir.path(), 4 * kBeat});
+  REQUIRE(r);
+  CHECK(r->timed_out);
+  CHECK(std::chrono::steady_clock::now() - t0 < 4 * kBeat + 3s);  // not only when the last of them has ended
+  const auto beats = std::filesystem::file_size(dir / "beats.txt");
+  CHECK(beats > 0);
+  std::this_thread::sleep_for(3 * kBeat);
+  CHECK(std::filesystem::file_size(dir / "beats.txt") == beats);
+}
+
+TEST_CASE("runner: what a process leaves behind when it ends by itself goes on") {
+  test::TempDir dir("runner");
+#ifdef _WIN32
+  const char* const leaves = "start /b cmd /c \"ping -n 2 127.0.0.1 >nul& echo done>later.txt\" >nul 2>nul";
+#else
+  const char* const leaves = "(sleep 0.3; echo done > later.txt) > /dev/null 2>&1 &";
+#endif
+  const auto r = base::run({base::shell_argv(leaves), dir.path(), 10s});
+  REQUIRE(r);
+  CHECK(r->ok());
+  for (int i = 0; i < 100 && !std::filesystem::exists(dir / "later.txt"); ++i) std::this_thread::sleep_for(50ms);
+  CHECK(std::filesystem::exists(dir / "later.txt"));
 }
 
 TEST_CASE("runner: an inherited environment can drop named variables") {

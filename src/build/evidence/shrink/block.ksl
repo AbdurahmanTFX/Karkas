@@ -24,7 +24,7 @@ part    change code=73a2bbb6cb57b6e3 change.cpp
 part    shrink code=1a1fa435a474021c shrink.cpp shrink.hpp
 give    change.G1 reads(code_change) ev=change_since at=43cb461b54f3ecb4
 give    change.G2 builds(code_text) ev=text_with at=244f3bc17dd7d828
-give    shrink.G1 computes(failing_change) ev=smallest_failing_change at=9182ad5861a2a873
+give    shrink.G1 computes(failing_change) ev=smallest_failing_change at=d6dcf225daf751c2
 give    shrink.G2 computes(broken_contract) ev=contracts_between at=6299d6a5504f0b4e
 give    shrink.G3 reports(failing_change, reader) ev=to_text at=4487804f1fdf8cb0
 give    shrink.G4 computes(smallest_set) kind=impl ev=shrink at=e42a016fec2af4c1

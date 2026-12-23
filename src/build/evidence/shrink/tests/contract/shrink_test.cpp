@@ -146,7 +146,10 @@ class Agree final : public IRig {
     b.ok = !contains(ring() + app(), "broken");
     return b;
   }
-  Result<std::vector<std::string>> tests() override { return std::vector<std::string>{"sum"}; }
+  Result<std::vector<std::string>> tests() override {
+    if (!unloaded.empty() && contains(app(), unloaded) && !contains(ring(), unloaded)) return fail("evidence", "app.cpp cannot be loaded");
+    return std::vector<std::string>{"sum"};
+  }
   Result<TestRan> run(const std::string&, bool, std::chrono::seconds) override {
     ++runs;
     if (!needs.empty() && !fs::exists(dir_ / needs)) ++without;
@@ -159,6 +162,7 @@ class Agree final : public IRig {
   int runs = 0, without = 0;
   bool unstable = false;
   std::string needs;  // a file that has to be there in every run
+  std::string unloaded;  // app names it, ring has to have it: without that there are no tests at all
 
  private:
   [[nodiscard]] std::string ring() const { return test::read(dir_ / "blocks/ring/impl/ring.cpp"); }
@@ -211,6 +215,26 @@ TEST_CASE("shrink: two blocks that break it only together, and the contract betw
   REQUIRE(contract.size() == 1);
   CHECK(contains(contract[0], "app:app relies on ring:ring.G1 builds(table)"));
   CHECK(contracts_between(now.a, {"ring:ring"}).empty());
+}
+
+TEST_CASE("shrink: half of a change that cannot be loaded says nothing, the search goes on") {
+  Repo r;
+  r.project.edit("ring/impl/ring.cpp", "return n + 1;", "return n + 2;");
+  r.project.edit("ring/impl/ring.cpp", "return n - 1;", "return n - 1;  // tail");
+  r.project.edit("app/impl/app.cpp", "== 2", "== 2 /* tail */");
+  const Now now(r);
+  Agree rig(r);
+  rig.unloaded = "tail";
+  const auto c = smallest_failing_change(rig, now.a, r.change(), "sum");
+  REQUIRE_MESSAGE(c, (c ? "" : c.error().str()));
+  REQUIRE(c->pieces.size() == 1);
+  CHECK(c->pieces[0].shown == "blocks/ring/impl/ring.cpp:3 -1 +1");
+  // With the whole change, or without any of it, it is the answer.
+  Agree never(r);
+  never.unloaded = "== 2";
+  const auto none = smallest_failing_change(never, now.a, r.change(), "sum");
+  REQUIRE_FALSE(none);
+  CHECK(contains(none.error().message, "cannot be loaded"));
 }
 
 TEST_CASE("shrink: a test that changes its mind stops it") {

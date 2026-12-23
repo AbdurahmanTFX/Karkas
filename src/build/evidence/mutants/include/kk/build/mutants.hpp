@@ -4,6 +4,8 @@
 // trusted by its tests and no longer only by whoever read the code.
 #include <cstddef>
 #include <functional>
+#include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -48,9 +50,18 @@ struct GuaranteeCheck {
  private:
   [[nodiscard]] double share(int of) const { return killed + alive == 0 ? 0 : static_cast<double>(of) / (killed + alive); }
 };
+// What the tests said of each change: the guarantees of one function are asked about the same ones.
+struct Seen {
+  struct Change {
+    std::optional<bool> builds;
+    std::map<std::string, bool> passed;  // by test
+  };
+  std::map<std::string, Change> changes;  // by its file, place and text
+};
 struct CheckOptions {
   int most = 20;                    // changes that build
   std::vector<std::string> others;  // tests of the other guarantees: asked about what its own tests did not notice
+  Seen* seen = nullptr;             // kept from one guarantee to the next: nothing is built or asked twice
   std::function<void(std::string_view)> on_mutant;
 };
 // Changes the lines its tests run in the functions that are its evidence, or in its part when none is named. An error when it has

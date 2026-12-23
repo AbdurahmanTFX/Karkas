@@ -211,6 +211,7 @@ Result<FailingChange> smallest_failing_change(IRig& rig, const guarantees::Assem
     if (!built) return std::unexpected(built.error());
     if (!built->ok) return known[pieces] = Trial::Unknown;
     const auto names = rig.tests();
+    if (!names && !pieces.empty() && pieces.size() < open.size()) return known[pieces] = Trial::Unknown;  // half a change: code that cannot be loaded
     if (!names) return std::unexpected(names.error());
     if (std::ranges::find(*names, test) == names->end()) return known[pieces] = Trial::Unknown;
     const auto first = rig.run(test), second = rig.run(test);

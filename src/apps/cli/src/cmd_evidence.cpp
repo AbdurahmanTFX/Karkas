@@ -144,8 +144,9 @@ void mutants_of(CLI::App& spec, App& app) {
     if (refs.empty()) die("no test is linked to a guarantee" + (what.empty() ? std::string() : " of " + what) + ": a line `proof <part>.G1 \"<test>\"` on the card links one");
     stop_gently();
     const auto rig = rig_of(root, cfg);
+    build::Seen seen;
     for (const auto& ref : refs) {
-      build::CheckOptions o{most > 0 ? most : cfg.evidence.mutants, {}, [](std::string_view m) { std::cerr << "· " << m << "\n"; }};
+      build::CheckOptions o{.most = most > 0 ? most : cfg.evidence.mutants, .seen = &seen, .on_mutant = [](std::string_view m) { std::cerr << "· " << m << "\n"; }};
       if (const auto* b = marks->schema().find(ref.substr(0, ref.find(':')))) {  // a change they notice breaks another promise of the block
         for (const auto& p : b->proofs) o.others.push_back(p.test);
       }

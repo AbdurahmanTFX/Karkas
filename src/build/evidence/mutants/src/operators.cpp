@@ -35,6 +35,13 @@ const std::set<std::string, std::less<>>& keywords() {
   return k;
 }
 
+// They answer the same whatever comes first.
+bool any_order(std::string_view function) {
+  static const std::set<std::string, std::less<>> k = {"min", "max", "Min", "Max", "fmin", "fmax", "gcd", "lcm", "hypot"};
+  const auto at = function.find_last_of(".:");
+  return k.contains(at == kNone ? function : function.substr(at + 1));
+}
+
 class Scan {
  public:
   Scan(const project::Language& lang, std::string_view text) : lang_(lang.id), text_(text), code_(analysis::mask_code(lang, text, true)) {
@@ -400,7 +407,8 @@ class Scan {
       const auto first = std::string(text_.substr(a, a_end - a)), second = std::string(text_.substr(b, b_end - b));
       auto name = i;
       while (name > from && (word(code_[name - 1]) || code_[name - 1] == ':' || code_[name - 1] == '.')) --name;
-      if (first == second || keywords().contains(std::string_view(code_).substr(name, i - name))) continue;
+      const auto called = std::string_view(code_).substr(name, i - name);
+      if (first == second || keywords().contains(called) || any_order(called)) continue;
       const auto before = word_before(name);  // "int f(a, b)" and "def f(a, b)" say what f is
       if (!before.empty() && !keywords().contains(before) && name > from && code_[name - 1] == ' ') continue;
       auto after = closing(i);

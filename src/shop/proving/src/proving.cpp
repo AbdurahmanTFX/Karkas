@@ -90,11 +90,12 @@ Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view lang
   }
   if (failed) return out;
 
+  build::Seen seen;
   for (const auto& g : block->gives) {
     const auto id = fmt::format("G{}", g.id);
     const auto ref = fmt::format("{}:{}.{}", n.id, g.part, id);
     if (o.on_step) o.on_step(ref);
-    auto check = build::check_guarantee(**rig, (*book)->assembly(), ref, {o.most, own, o.on_step});
+    auto check = build::check_guarantee(**rig, (*book)->assembly(), ref, {.most = o.most, .others = own, .seen = &seen, .on_mutant = o.on_step});
     if (!check) {
       out.problems.push_back(fmt::format("{}: {}", id, check.error().message));
       continue;

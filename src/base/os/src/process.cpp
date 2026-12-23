@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "family.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
@@ -113,6 +114,7 @@ Result<RunResult> run(const RunOptions& opts) {
   };
   ec = reproc::drain(proc, sink, reproc::sink::null);
   if (ec == std::errc::timed_out) r.timed_out = true;
+  if (r.timed_out) end_family(proc.pid().first);  // a test runner starts another one, a build its compilers
   // Its output has ended: it is ending too; its own exit code. (A terminate sent to a process that has already
   // exited reports no exit code on Windows, docs/adr/0046.)
   int status = -1;

@@ -34,14 +34,17 @@ class IRig {
   virtual Result<void> sync() = 0;
   // `tests`: only what these need; none = everything.
   virtual Result<BuildResult> build(const std::vector<std::string>& tests = {}) = 0;
-  // The tests that were built, in the order of the project.
+  // false: the code runs as it is, a change of it costs nothing before the tests.
+  [[nodiscard]] virtual bool compiles() const { return true; }
+  // The tests of the last build, in the order of the project.
   virtual Result<std::vector<std::string>> tests() = 0;
   // The files of the project its command or its name says, a script; none for a program of the build.
   [[nodiscard]] virtual std::vector<std::string> files_of(const std::string& test) {
     (void)test;
     return {};
   }
-  // `limit`: it is stopped then; 0 = as the options of the rig say.
+  // One that was there before the last build is run without asking which there are now. `limit`: it is stopped then, with all it
+  // started; 0 = as the options of the rig say.
   virtual Result<TestRan> run(const std::string& test, bool lines = false, std::chrono::seconds limit = {}) = 0;
 };
 

@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -62,6 +63,68 @@ class Restored {
   bool changed_ = false;
 };
 
+using Limits = std::map<std::string, std::chrono::seconds>;
+
+// One small wrong change in the copy, built when somebody has to know, and what the tests say of it.
+class Trial {
+ public:
+  Trial(IRig& rig, const Mutant& m, Seen::Change& known, const std::vector<std::string>& tests, const Limits& limits)
+      : rig_(rig), m_(m), known_(known), tests_(tests), limits_(limits) {}
+
+  Result<bool> builds() {
+    if (known_.builds && (kept_ || !*known_.builds)) return *known_.builds;
+    const auto file = rig_.tree() / m_.file;
+    auto text = base::read_file(file);
+    if (!text) return std::unexpected(text.error());
+    kept_.emplace(file, std::move(*text));
+    if (auto w = kept_->put(mutated(kept_->text(), m_.change)); !w) return std::unexpected(w.error());
+    const auto b = rig_.build(tests_);
+    if (!b) return std::unexpected(b.error());
+    known_.builds = b->ok;
+    return b->ok;
+  }
+
+  // Does one of these fail now?
+  Result<bool> noticed(const std::vector<std::string>& tests) {
+    if (std::ranges::any_of(tests, [&](const auto& t) { return known_.passed.contains(t) && !known_.passed.at(t); })) return true;
+    for (const auto& t : tests) {
+      const auto x = ask(t);
+      if (!x) return std::unexpected(x.error());
+      if (*x != Said::Passed) return true;
+    }
+    return false;
+  }
+
+  // All of them, for whoever asks next; not after one that ran without end: the others may do the same.
+  VoidResult ask_all(const std::vector<std::string>& tests) {
+    for (const auto& t : tests) {
+      const auto x = ask(t);
+      if (!x) return std::unexpected(x.error());
+      if (*x == Said::Nothing) break;
+    }
+    return {};
+  }
+
+ private:
+  enum class Said { Passed, Failed, Nothing };  // Nothing: it ran without end
+
+  Result<Said> ask(const std::string& t) {
+    if (const auto it = known_.passed.find(t); it != known_.passed.end()) return it->second ? Said::Passed : Said::Failed;
+    if (const auto b = builds(); !b) return std::unexpected(b.error());
+    const auto x = rig_.run(t, false, limits_.at(t));
+    if (!x) return std::unexpected(x.error());
+    known_.passed[t] = x->passed;
+    return x->passed ? Said::Passed : x->timed_out ? Said::Nothing : Said::Failed;
+  }
+
+  IRig& rig_;
+  const Mutant& m_;
+  Seen::Change& known_;
+  const std::vector<std::string>& tests_;
+  const Limits& limits_;
+  std::optional<Restored> kept_;
+};
+
 }  // namespace
 
 std::vector<Mutant> choose_mutants(std::vector<Mutant> all, int most, std::string_view seed) {
@@ -109,7 +172,7 @@ Result<GuaranteeCheck> check_guarantee(IRig& rig, const guarantees::Assembly& a,
   if (!built) return std::unexpected(built.error());
   if (!built->ok) return fail("evidence.build", "the project does not build\n" + built->summary);
   std::map<std::string, std::set<int>> ran;
-  std::map<std::string, std::chrono::seconds> limit;  // a change may make a test run without end
+  Limits limit;  // a change may make a test run without end
   std::vector<std::string> others;
   for (std::size_t i = 0; i < all_tests.size(); ++i) {
     const auto& t = all_tests[i];
@@ -125,14 +188,6 @@ Result<GuaranteeCheck> check_guarantee(IRig& rig, const guarantees::Assembly& a,
     if (!x->passed) return fail("evidence.test", fmt::format("the test '{}' of {} fails without any change of the code\n{}", t, ref, why_failed(*x, rig.tree())));
     for (const auto& [file, lines] : x->lines) ran[file].insert(lines.begin(), lines.end());
   }
-  const auto notices = [&](const std::vector<std::string>& tests) -> Result<bool> {
-    for (const auto& t : tests) {
-      const auto x = rig.run(t, false, limit[t]);
-      if (!x) return std::unexpected(x.error());
-      if (!x->passed) return true;
-    }
-    return false;
-  };
 
   auto units = guarantees::evidence_of(a, *part, *give).units;
   if (units.empty()) units = a.parts[*part].units;
@@ -155,29 +210,34 @@ Result<GuaranteeCheck> check_guarantee(IRig& rig, const guarantees::Assembly& a,
 
   const auto count = static_cast<int>(all.size());
   int tried = 0;
-  for (auto& m : choose_mutants(std::move(all), count, ref)) {
+  Seen here;
+  auto& seen = o.seen != nullptr ? *o.seen : here;
+  auto useful = out.tests;
+  useful.insert(useful.end(), others.begin(), others.end());
+  for (auto& m : choose_mutants(std::move(all), count, r->block)) {  // the same few for every guarantee of the block
     if (out.killed + out.alive >= o.most || tried++ >= 2 * o.most) break;
     if (base::cancel_requested()) return fail("cancelled", "stopped by the user");
     if (o.on_mutant) o.on_mutant(fmt::format("{}:{} {}", m.file, m.change.line, m.change.shown));
-    const auto file = rig.tree() / m.file;
-    auto text = base::read_file(file);
-    if (!text) return std::unexpected(text.error());
-    Restored kept(file, std::move(*text));
-    if (auto w = kept.put(mutated(kept.text(), m.change)); !w) return std::unexpected(w.error());
-    const auto b = rig.build(all_tests);
-    if (!b) return std::unexpected(b.error());
-    if (!b->ok) {
+    auto& known = seen.changes[fmt::format("{}|{}|{}|{}", m.file, m.change.from, m.change.to, m.change.text)];
+    Trial trial(rig, m, known, all_tests, limit);
+    if (!known.builds) {
+      if (const auto b = trial.builds(); !b) return std::unexpected(b.error());
+      if (o.seen != nullptr && *known.builds && rig.compiles()) {  // the build is dear, the tests are not
+        if (const auto asked = trial.ask_all(useful); !asked) return std::unexpected(asked.error());
+      }
+    }
+    if (!*known.builds) {
       ++out.broken;
       continue;
     }
-    const auto own = notices(out.tests);
+    const auto own = trial.noticed(out.tests);
     if (!own) return std::unexpected(own.error());
     if (*own) {
       ++out.killed;
       continue;
     }
     ++out.alive;
-    const auto other = notices(others);
+    const auto other = trial.noticed(others);
     if (!other) return std::unexpected(other.error());
     if (*other) ++out.elsewhere;
     else out.survivors.push_back(std::move(m));

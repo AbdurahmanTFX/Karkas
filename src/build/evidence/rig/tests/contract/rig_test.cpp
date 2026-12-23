@@ -156,12 +156,42 @@ TEST_CASE("rig: a project of another kind says how its tests are listed and run"
   cfg.evidence.list_command = "cat tests.txt";
   cfg.evidence.coverage_command = "sh run.sh {test} {out}";
   auto rig = open(dir.path(), cfg);
+  CHECK_FALSE(rig->compiles());
   built(*rig);  // there is nothing to build
   CHECK(*rig->tests() == std::vector<std::string>{"adds", "fails"});
   const auto adds = ran(*rig, "adds", true);
   CHECK(adds.passed);
   CHECK(lines_of(adds, "app.rb") == "1 3");
   CHECK_FALSE(ran(*rig, "fails", true).passed);
+}
+
+TEST_CASE("rig: a test that is known runs after a change of the code without the list, which the change may have broken") {
+  test::TempDir dir("rig"), out("listed");
+  const auto count = out / "count.txt";
+  auto lists = [&] { return base::split(fs::exists(count) ? test::read(count) : std::string(), '\n').size(); };
+  test::write(dir / "app.rb", "one\n");
+  test::write(dir / "list.sh", "echo x >> '" + count.generic_string() + "'\ngrep -q broken app.rb && exit 1\necho adds\necho fails\n");
+  project::Config cfg;
+  cfg.evidence.list_command = "sh list.sh";
+  cfg.evidence.coverage_command = "test {test} = adds";
+  auto rig = open(dir.path(), cfg);
+  built(*rig);
+  CHECK(rig->tests()->size() == 2);
+  CHECK(lists() == 1);
+  test::write(rig->tree() / "app.rb", "broken\n");
+  built(*rig, {"adds"});
+  CHECK(ran(*rig, "adds").passed);
+  CHECK_FALSE(ran(*rig, "fails").passed);
+  CHECK(lists() == 1);
+  // Who asks which tests there are gets those of the code as it is.
+  CHECK_FALSE(rig->tests());
+  CHECK(lists() == 2);
+  CHECK(ran(*rig, "adds").passed);
+  // Of a project that came over again nothing is known.
+  REQUIRE(rig->sync());
+  test::write(rig->tree() / "list.sh", "echo others\n");
+  CHECK_FALSE(rig->run("adds"));
+  CHECK(ran(*rig, "others").passed == false);
 }
 
 TEST_CASE("rig: a file of Python that changed is read again, however fast it changed") {

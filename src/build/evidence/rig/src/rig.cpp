@@ -174,6 +174,7 @@ class Rig final : public IRig {
 
   Result<void> sync() override {
     std::error_code ec;
+    listed_.clear();
     const auto now = project_files(root_, cfg_.build_dir);
     const auto listed = home_ / "files.txt";
     if (const auto before = base::read_file(listed)) {
@@ -191,9 +192,8 @@ class Rig final : public IRig {
 
   Result<BuildResult> build(const std::vector<std::string>& tests) override {
     auto targets = targets_of(tests);
-    listed_.clear();
-    const auto& own = cfg_.evidence.build_command.empty() && by_commands() ? cfg_.build_command : cfg_.evidence.build_command;
-    if (!own.empty()) return by_command(filled(own, "", {}));
+    stale_ = true;
+    if (const auto& own = own_build(); !own.empty()) return by_command(filled(own, "", {}));
     if (by_commands()) return BuildResult{true, false, "", "", "nothing to build", {}, {}, {}};
     if (generated_) {
       const auto schema = project::load_schema(tree());
@@ -216,6 +216,8 @@ class Rig final : public IRig {
     return kk::build::build(b);
   }
 
+  [[nodiscard]] bool compiles() const override { return !by_commands() || !own_build().empty(); }
+
   Result<std::vector<std::string>> tests() override {
     if (auto r = list(); !r) return std::unexpected(r.error());
     std::vector<std::string> out;
@@ -224,15 +226,13 @@ class Rig final : public IRig {
   }
 
   [[nodiscard]] std::vector<std::string> files_of(const std::string& test) override {
-    if (!list()) return {};
-    const auto t = std::ranges::find(listed_, test, &One::name);
-    return t == listed_.end() ? std::vector<std::string>{} : t->files;
+    const auto t = known(test);
+    return t ? t->files : std::vector<std::string>{};
   }
 
   Result<TestRan> run(const std::string& test, bool lines, std::chrono::seconds limit) override {
-    if (auto r = list(); !r) return std::unexpected(r.error());
-    const auto t = std::ranges::find(listed_, test, &One::name);
-    if (t == listed_.end()) return fail("evidence", "no test '" + test + "' was built");
+    const auto t = known(test);
+    if (!t) return std::unexpected(t.error());
     std::error_code ec;
     const auto counts = home_ / "runs" / std::to_string(++runs_);
     fs::create_directories(counts, ec);
@@ -288,6 +288,8 @@ class Rig final : public IRig {
   // The project says itself how its tests are listed and run.
   [[nodiscard]] bool by_commands() const { return !cfg_.evidence.list_command.empty() && !cfg_.evidence.coverage_command.empty(); }
 
+  [[nodiscard]] const std::string& own_build() const { return cfg_.evidence.build_command.empty() && by_commands() ? cfg_.build_command : cfg_.evidence.build_command; }
+
   [[nodiscard]] std::string filled(std::string command, const std::string& test, const fs::path& out) const {
     command = base::replace_all(command, "{build}", shell_quote(build_dir().generic_string()));
     // {out}.db: the quotes end where the name does
@@ -328,9 +330,28 @@ class Rig final : public IRig {
     return {out.begin(), out.end()};
   }
 
+  // One that was there before the last build runs as it did: a small wrong change of the code may break the list, and a runner
+  // that has to run the tests to list them would run without end.
+  Result<One> known(const std::string& test) {
+    for (const bool anew : {false, true}) {
+      if (auto r = anew ? list() : Result<void>(); !r) return std::unexpected(r.error());
+      const std::lock_guard hold(mu_);
+      if (const auto t = std::ranges::find(listed_, test, &One::name); t != listed_.end()) return *t;
+    }
+    return fail("evidence", "no test '" + test + "' was built");
+  }
+
   Result<void> list() {
     const std::lock_guard hold(mu_);
-    if (!listed_.empty()) return {};
+    if (!listed_.empty() && !stale_) return {};
+    auto before = std::exchange(listed_, {});
+    auto r = list_now();
+    if (r) stale_ = false;
+    else listed_ = std::move(before);
+    return r;
+  }
+
+  Result<void> list_now() {
     if (by_commands()) {
       auto o = here();
       o.argv = base::shell_argv(filled(cfg_.evidence.list_command, "", {}));
@@ -405,6 +426,7 @@ class Rig final : public IRig {
   std::unique_ptr<base::FileLock> lock_;
   std::mutex mu_;
   std::vector<One> listed_;
+  bool stale_ = false;  // something was built since
   std::atomic<int> runs_ = 0;
 };
 
