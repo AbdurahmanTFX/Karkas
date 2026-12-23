@@ -178,6 +178,11 @@ The graph of the functions against the calls the compiler itself sees (`gcc -O0 
 (`LIB_API library_code get()`) the type was taken for the class of the function, 114 names in zstd, and a comment inside the value of a macro hid the rest of the line and the
 declaration after it.
 
+The same in C++, on this repository, against the calls in the objects of its debug build (379 files): 12,496 of 13,000 are found, 96.1 %. What is missing are mostly methods with everyday
+names (`str`, `find`) of an object whose type is not named near the call, constructors and destructors. For the same reason 501 of the 7,882 calls the graph has into another file are none.
+This comparison was made when a guarantee was missing in the formula of a group: `Engine::mark` calls `agents::mark`, and the method was taken for the function it calls, so the facade of the
+engine seemed to use nothing. A namespace in front of a call now means no class around it.
+
 A search among 1,000 parts for ten needs takes about 40 ms with 4 guarantees a part, about 75 ms with 8 (built with `-O2`, on a machine with other work); the plan asks for 100 ms (S2.3).
 
 ## The measurement on real tasks: `karkas trial`

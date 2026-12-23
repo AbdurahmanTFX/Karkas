@@ -58,6 +58,7 @@ struct Builder {
   std::unordered_map<std::string, std::vector<std::size_t>> by_full;  // "block\x1fRing::pop" → units (two with a file before the name)
   std::unordered_map<std::string, std::set<std::string>> in_file;     // "block\x1fstem of a file" → its paths
   std::map<std::string, std::set<std::string>> spaces;                // block → the namespaces of what it shows
+  std::map<std::string, std::set<std::string>> within;                // block → the namespaces of all it has
   std::map<std::string, std::vector<std::string>> allowed;
 
   static std::string key(std::string_view block, std::string_view name) { return std::string(block) + '\x1f' + std::string(name); }
@@ -74,9 +75,10 @@ struct Builder {
       in_file[key(f.block, fs::path(f.path).stem().string())].insert(f.path);
       const bool header = f.role == "api" || project::is_interface_file(f.path);
       for (const auto& d : it->second.defs) blocks[f.block][d.name].push_back({&f, &d, header});
-      if (header) {
-        for (const auto& s : it->second.symbols) {
-          for (const auto& part : base::split(s.scope, ':')) spaces[f.block].insert(part);
+      for (const auto& s : it->second.symbols) {
+        for (const auto& part : base::split(s.scope, ':')) {
+          within[f.block].insert(part);
+          if (header) spaces[f.block].insert(part);
         }
       }
     }
@@ -248,17 +250,21 @@ struct Builder {
     return here.empty() ? open : here;
   }
 
-  // A plain name as a definition inside `owner` means it: in the class, in the block, in what linked blocks show.
+  // A plain name as a definition inside `owner` means it: in the class, in the block, in what linked blocks show. A namespace in front of
+  // it (Engine::mark calls agents::mark) means no class around it, and no namesake of this block when only others have that namespace.
   Found plain(const std::string& name, const Unit& from, const CodeFile& file, std::string_view qualifier = {}) const {
-    for (auto scope = std::string(from.plain()); !scope.empty();) {
+    const bool named = !qualifier.empty() && qualifier != "Self" && qualifier != "self" && qualifier != "static";  // these are the class itself
+    for (auto scope = std::string(named ? std::string_view() : from.plain()); !scope.empty();) {
       const auto outer = std::string(cut_last(scope).first);
       if (outer.empty()) break;
       const std::string_view between = base::contains(scope, "::") ? "::" : ".";
       if (auto f = full(file.block, outer + std::string(between) + name, &file); !f.empty()) return f;
       scope = outer;
     }
-    if (auto f = full(file.block, name, &file); !f.empty()) return f;
-    if (auto f = meaning(file.block, name, &file); !f.empty()) return f;
+    auto here = full(file.block, name, &file);
+    if (here.empty()) here = meaning(file.block, name, &file);
+    const auto mine = within.find(file.block);
+    if (!here.empty() && (!named || (mine != within.end() && mine->second.contains(std::string(qualifier))))) return here;
     Found out, best;
     if (const auto it = allowed.find(file.block); it != allowed.end()) {
       for (const auto& other : it->second) {
@@ -270,7 +276,8 @@ struct Builder {
         if (!qualifier.empty() && s != spaces.end() && s->second.contains(std::string(qualifier))) best.insert(best.end(), f.begin(), f.end());
       }
     }
-    return best.empty() ? out : best;
+    if (!best.empty()) return best;
+    return here.empty() ? out : here;
   }
 
   // Units a name stands for without being theirs: a value of an enum, the tag of a typedef.
@@ -367,7 +374,9 @@ struct Builder {
             for (const auto m : full(g.units[t].block, std::string(g.units[t].plain()) + "::" + name, d.file)) f.push_back(m);
             if (f.empty()) f.push_back(t);  // Ring::make is not cut out: the class then
           }
-          if (types.empty()) f = made(plain(name, unit, *d.file, scope));
+          if (types.empty()) f = full(unit.block, scope + "::" + name, d.file);  // of a class that was not cut out
+          if (f.empty() && !cpp) f = in_module(scope, name, *d.file);
+          if (f.empty()) f = made(plain(name, unit, *d.file, scope));
           link(u, f, true);
           continue;
         }
@@ -588,7 +597,7 @@ std::map<std::string, std::vector<std::size_t>> UnitGraph::shared() const {
 }
 
 UnitGraph build_units(const project::Schema& schema, const IndexFacts& facts) {
-  Builder b{schema, facts, {}, {}, {}, {}, {}, {}, {}};
+  Builder b{schema, facts, {}, {}, {}, {}, {}, {}, {}, {}};
   b.collect();
   b.index();
   b.resolve();

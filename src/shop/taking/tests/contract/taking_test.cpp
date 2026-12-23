@@ -461,6 +461,7 @@ TEST_CASE("lay: JavaScript as modules, for a page as a classic script") {
   const auto test = read(page.dir / "blocks/data/cache/tests/unit/cache.test.js");
   CHECK(has(test, "const test = require('node:test');\n"));
   CHECK(has(test, "const { Cache } = require('../../cache.js');\n"));
+  CHECK_FALSE(test.ends_with("\n\n"));
   CHECK_FALSE(has(test, "import "));
   CHECK(page.schema().find("data.cache")->gives.size() == 4);
   page.clean();
