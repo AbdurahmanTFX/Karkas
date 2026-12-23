@@ -6,6 +6,7 @@
 #include <cctype>
 #include <array>
 #include <optional>
+#include <utility>
 
 #include "kk/base/error.hpp"
 #include "kk/base/text.hpp"
@@ -183,6 +184,7 @@ Result<std::string> free_text(const Line& line, std::string_view file) {
 Result<std::vector<Record>> parse_records(std::string_view text, std::string_view file) {
   std::vector<Record> recs;
   std::vector<std::string> pending;
+  bool gap = false;  // an empty line, and nothing after it yet
   long cur_section = -1;
   int lineno = 0;
   std::size_t pos = 0;
@@ -226,8 +228,10 @@ Result<std::vector<Record>> parse_records(std::string_view text, std::string_vie
     const int col = static_cast<int>(ws) + 1;
     if (ct.empty()) {
       if (stripped.has_comment) pending.push_back(stripped.comment);
+      else if (pending.empty()) gap = true;
       continue;
     }
+    const bool apart = std::exchange(gap, false);
 
     if (ct[0] == '@') {
       std::size_t k = 1;
@@ -331,6 +335,7 @@ Result<std::vector<Record>> parse_records(std::string_view text, std::string_vie
     pending.clear();
     l.trivia.has_trailing = stripped.has_comment;
     l.trivia.trailing = stripped.comment;
+    l.trivia.gap = apart;
     if (sec != nullptr) {
       sec->lines.push_back(std::move(l));
     } else {

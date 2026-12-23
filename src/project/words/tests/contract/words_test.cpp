@@ -60,6 +60,9 @@ bool says(const std::vector<project::FormulaIssue>& issues, std::string_view cod
 
 TEST_CASE("words: a dictionary reads and writes back the same bytes") {
   CHECK(project::write_words(dictionary(kZstd)) == kZstd);
+  // Empty lines divide it into groups: a word that comes to them leaves them as they are.
+  const std::string groups = "@words shop\n\n# what is sold\ntype    item \"a thing\"\ntype    price of=item \"what it costs\"\n\n# who buys\ntype    buyer \"a person\"\n\ncond    empty \"nothing is there\"\n";
+  CHECK(project::write_words(dictionary(groups)) == groups);
 }
 
 TEST_CASE("words: a wrong line says what it should be") {

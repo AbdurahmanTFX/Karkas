@@ -21,7 +21,7 @@ give    words.G1 computes(word_kinship) ev=Words::excludes,Words::kinship,Words:
 give    words.G2 stores(dictionary) ev=Words::Words,Words::find,Words::predicate,Words::predicates at=b92492ff8ffc2cd2
 give    words.G3 computes(word) ev=Words::nearest at=53ffda8e47d9661e
 give    dictionary.G1 parses(dictionary, ksl_text) ev=parse_words at=21f10abd5dcf83fa
-give    dictionary.G2 writes(dictionary) ev=write_words at=c70071ec43cfb5e2
+give    dictionary.G2 writes(dictionary) ev=write_words at=1f96e0fbe5134191
 give    dictionary.G3 sets(word, dictionary) ev=merge_words at=3a15076013f0c68b
 give    check.G1 verifies(dictionary) ev=check_words at=06c045cf22df60e7
 give    check.G2 verifies(formula) ev=check_formula at=ba37030ab950b134

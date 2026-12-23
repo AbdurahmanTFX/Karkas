@@ -19,6 +19,7 @@ struct Trivia {
   std::vector<std::string> lead;  // text after '#', trimmed, one per comment line
   std::string trailing;           // text after '#', trimmed; empty = none
   bool has_trailing = false;
+  bool gap = false;               // an empty line stands before it and its comments; only words.ksl keeps it
   [[nodiscard]] bool empty() const { return lead.empty() && !has_trailing; }
 };
 

@@ -219,19 +219,23 @@ Result<Dictionary> parse_words(std::string_view text, std::string_view file) {
 
 std::string write_words(const Dictionary& d) {
   std::string out;
-  emit(out, d.header, "@words " + d.project);
+  auto line = [&](const Trivia& trivia, const std::string& text) {
+    if (trivia.gap) out += "\n";
+    emit(out, trivia, text);
+  };
+  line(d.header, "@words " + d.project);
   for (bool condition : {false, true}) {
     for (const auto& w : d.words) {
       if (w.condition != condition) continue;
-      emit(out, w.trivia, format_line(condition ? "cond" : "type", w.name + list("is", w.is) + list("of", w.of) + list("not", w.excludes) + " " + base::quote(w.desc)));
+      line(w.trivia, format_line(condition ? "cond" : "type", w.name + list("is", w.is) + list("of", w.of) + list("not", w.excludes) + " " + base::quote(w.desc)));
     }
   }
-  for (const auto& p : d.predicates) emit(out, p.trivia, format_line("pred", p.signature() + list("is", p.is) + " " + base::quote(p.desc)));
-  for (const auto& a : d.areas) emit(out, a.trivia, format_line("area", a.name + " " + base::quote(a.desc)));
+  for (const auto& p : d.predicates) line(p.trivia, format_line("pred", p.signature() + list("is", p.is) + " " + base::quote(p.desc)));
+  for (const auto& a : d.areas) line(a.trivia, format_line("area", a.name + " " + base::quote(a.desc)));
   for (const auto& r : d.rules) {
     std::string args = r.id + list("on", r.on) + " " + r.when.str() + " =>";
     for (const auto& c : r.expect) args += " " + c.str();
-    emit(out, r.trivia, format_line("rule", args + " " + base::quote(r.desc)));
+    line(r.trivia, format_line("rule", args + " " + base::quote(r.desc)));
   }
   for (const auto& c : d.tail) out += (c.empty() ? "#" : "# " + c) + "\n";
   return out;
