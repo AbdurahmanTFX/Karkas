@@ -5,6 +5,9 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#ifdef __linux__
+#include <sys/resource.h>
+#endif
 
 #include "kk/base/platform.hpp"
 #include "kk/base/process.hpp"
@@ -121,10 +124,12 @@ TEST_CASE("runner: a program that may well crash leaves no core, the next one ha
     const auto r = base::run(o);
     return r ? std::string(base::trim(r->output)) : r.error().message;
   };
-  const auto usual = limit(false);
+  rlimit own{};
+  REQUIRE(::getrlimit(RLIMIT_CORE, &own) == 0);
+  const auto usual = own.rlim_cur == RLIM_INFINITY ? std::string("unlimited") : std::to_string(own.rlim_cur);
+  CHECK(limit(false) == usual);
   CHECK(limit(true) == "1");  // one byte: Linux does not call the program that would collect the core
   CHECK(limit(false) == usual);
-  CHECK(usual != "1");
 }
 #endif
 

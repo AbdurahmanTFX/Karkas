@@ -1,0 +1,11 @@
+@ticket T-0014
+kind    bug
+origin  agent
+status  closed
+symptom analysis.views: the call targets of a card are cut from a text that is already gone (undefined behaviour), so the short form of the call lines may name wrong blocks
+fact    found at src/analysis/views/src/views.cpp:259 compact_card_calls
+fact    evidence base::trim(l.substr(5)) keeps a view of a temporary std::string; clang with [[clang::lifetimebound]] on base::trim: object backing the pointer will be destroyed at the end of the full-expression. The same line is in nightly (libs/index/src/views.cpp:246). A cut from std::string_view(l) cures it
+fact    block analysis.views
+--- result
+status  closed
+note    closed by a human
