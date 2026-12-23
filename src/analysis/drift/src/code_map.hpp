@@ -38,10 +38,12 @@ class CodeMap {
   [[nodiscard]] std::vector<Target> imported(const CodeFile& from, const std::string& target) const;
   // The blocks that export a function of this name, by block id.
   [[nodiscard]] const std::vector<std::string>& owners_of(const std::string& function) const;
-  // The call in a file of `from` can be one into the block. The scope before it fits: clock::now() is no call of now() of a block
-  // that has no `clock` (T-0007). A method of an object needs its class: rows.at() means no at() of a block whose class `from`
-  // never names, and this.check() means a member of its own (ADR 0096).
-  [[nodiscard]] bool may_mean(const RefFact& call, const std::string& from, const std::string& block);
+  // The scope before the call fits the block: clock::now() is no call of now() of a block that has no `clock` (T-0007).
+  [[nodiscard]] bool may_mean(const RefFact& call, const std::string& block) const;
+  // The call in a file of `from` is likely one into the block. Without a link a method needs its class or its file: rows.at() means no
+  // at() of a block `from` never reads and whose class it never names. this.check() is a member of its own, and in C++ o.run() is
+  // no call of a free function (ADR 0096).
+  [[nodiscard]] bool likely_means(const RefFact& call, const CodeFile& from, const std::string& block);
   // The data of `maker` reaches `b` through another block (project::handed_data).
   bool makes_data_for(const project::Block& b, const std::string& maker);
   [[nodiscard]] bool has_api(const std::string& block) const { return exported.contains(block); }
@@ -57,6 +59,7 @@ class CodeMap {
   // Every name the code of a block uses, its tests left out. Of the calls: f() is `bare`, this.f() is `own`, x.f() is of `others`.
   struct Names {
     std::set<std::string> all, bare, own, others;
+    std::set<std::string> blocks;  // whose files it includes or imports
   };
   const Names& names_in(const std::string& block);
 

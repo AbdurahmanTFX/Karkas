@@ -212,6 +212,40 @@ TEST_CASE("drift D09: a method is meant only where its class is known, x.at() of
   CHECK(says("export class List {\n  constructor(later) { this.later = later; }\n  last(rows) { return this.later(rows); }\n}\n").empty());
   // A name of the file is enough, wherever it stands.
   CHECK(base::contains(says("const timer = new Timer();\nexport function last(rows) { return timer.at(-1); }\n"), "at() of timer"));
+  // So is the file of the block: what a function of it returns has no name here.
+  CHECK(base::contains(says("import { make } from '../timer/timer.js';\nexport function last(rows) { return make().at(-1); }\n"), "at() of timer"));
+}
+
+TEST_CASE("drift D09: a method of a linked block is that one, also where nobody names its class (ADR 0096)") {
+  test::TempDir d("d09");
+  test::write(d / "project.ksl", "@project notes\nlang    python\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose starts\nkind    entry\nthread  main\n");
+  test::write(d / "blocks/model/block.ksl", "@block model\npurpose holds the blocks\nkind    leaf\nthread  main\nfn      blocks() -> list\ninv     holds\n");
+  test::write(d / "blocks/model/model.py", "class Block:\n    def has_code(self):\n        return True\n\n\ndef blocks():\n    return [Block()]\n");
+  test::write(d / "blocks/init/block.ksl", "@block init\npurpose starts a project\nkind    leaf\nthread  main\nfn      has_code(folder) -> bool\ninv     starts\n");
+  test::write(d / "blocks/init/init.py", "def has_code(folder):\n    return False\n");
+  test::write(d / "blocks/count/count.py", "def count(rows):\n    return sum(1 for b in rows if b.has_code())\n");
+  auto says = [&](const std::string& link) {
+    test::write(d / "blocks/count/block.ksl", "@block count\npurpose counts\nkind    leaf\nthread  main\nfn      count(rows) -> int\ninv     counts\n" + link);
+    const auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    std::string out;
+    for (const auto& i : analysis::check_drift(*s)) {
+      if (i.code == "D09") out += i.message + "\n";
+    }
+    return out;
+  };
+  CHECK(says("call    model:blocks\n").empty());
+  // Which of two it is nobody can tell without the types: nothing is said, as before.
+  CHECK(says("").empty());
+}
+
+TEST_CASE("drift D09: in C++ a call through an object is no call of a free function (ADR 0096)") {
+  Broken p;
+  p.edit("blocks/mix/impl/mix.cpp", "    out.assign(len, Frame{});", "    out.assign(len, Frame{});\n    options.make_lowpass();");
+  CHECK(p.with("D09").empty());
+  p.edit("blocks/mix/impl/mix.cpp", "    options.make_lowpass();", "    make_lowpass();");
+  CHECK(p.with("D09").size() == 1);
 }
 
 TEST_CASE("drift D10: a call link of the card that the code never makes (ADR 0085)") {

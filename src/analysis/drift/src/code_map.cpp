@@ -185,6 +185,8 @@ const CodeMap::Names& CodeMap::names_in(const std::string& block) {
     if (x == facts.facts.end()) continue;
     for (const auto& r : x->second.refs) {
       if (r.kind == "call") add(r.scope.empty() ? r.target : r.scope + ":" + r.target);
+      if (r.kind != "include" && r.kind != "import") continue;
+      for (const auto& t : r.kind == "include" ? included(f, r.target, r.system) : imported(f, r.target)) it->second.blocks.insert(t.block);
     }
     for (const auto& d : x->second.defs) {
       for (const auto* list : {&d.uses, &d.calls}) std::ranges::for_each(*list, add);
@@ -198,21 +200,25 @@ const CodeMap::Names& CodeMap::names_in(const std::string& block) {
   return it->second;
 }
 
-bool CodeMap::may_mean(const RefFact& call, const std::string& from, const std::string& block) {
-  if (call.scope.empty()) {
-    const auto it = exported.find(block);
-    if (it == exported.end()) return true;
-    const auto& names = names_in(from);
-    if (names.own.contains(call.target) && !names.bare.contains(call.target) && !names.others.contains(call.target)) return false;
-    std::set<std::string> classes;
-    for (const auto* s : it->second) {
-      if (s->name != call.target || (s->kind != "method" && s->kind != "function" && s->kind != "command")) continue;
-      const auto scope = base::split(s->scope, ':');
-      if (s->kind != "method" || scope.empty()) return true;
-      classes.insert(scope.back());
-    }
-    return classes.empty() || names.bare.contains(call.target) || std::ranges::any_of(classes, [&](const std::string& c) { return names.all.contains(c); });
-  }
+bool CodeMap::likely_means(const RefFact& call, const CodeFile& from, const std::string& block) {
+  if (!may_mean(call, block)) return false;
+  const auto it = exported.find(block);
+  if (!call.scope.empty() || it == exported.end() || allowed[from.block].contains(block)) return true;
+  const auto& names = names_in(from.block);
+  const bool bare = names.bare.contains(call.target);
+  if (names.own.contains(call.target) && !bare && !names.others.contains(call.target)) return false;
+  const auto* language = project::language_of(from.path);
+  const bool of_object = language != nullptr && language->id == "cpp" && !bare && names.others.contains(call.target);
+  return std::ranges::any_of(it->second, [&](const SymbolFact* s) {
+    if (s->name != call.target || (s->kind != "method" && s->kind != "function" && s->kind != "command")) return false;
+    const auto scope = base::split(s->scope, ':');
+    if (s->kind != "method" || scope.empty()) return !of_object;
+    return bare || names.blocks.contains(block) || names.all.contains(scope.back());
+  });
+}
+
+bool CodeMap::may_mean(const RefFact& call, const std::string& block) const {
+  if (call.scope.empty()) return true;
   if (call.scope == "::") {
     const auto it = exported.find(block);
     return it != exported.end() && std::any_of(it->second.begin(), it->second.end(), [&](const SymbolFact* s) {

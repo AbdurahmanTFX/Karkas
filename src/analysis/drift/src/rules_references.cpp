@@ -43,15 +43,17 @@ void references(CodeMap& m, CheckOutput& out) {
       } else if (r.kind == "call" && f.role == "impl") {
         if (common.contains(r.target) || m.own_names[f.block].contains(r.target)) continue;
         std::vector<std::string> owners;
+        int others = 0;  // that have the name too: which one it is nobody can tell without the types
         bool allowed_owner = false;
         for (const auto& blk : m.owners_of(r.target)) {
-          if (blk == f.block || !m.may_mean(r, f.block, blk)) continue;
+          if (blk == f.block || !m.may_mean(r, blk)) continue;
           const auto* ob = m.schema.find(blk);
           if (m.allowed[f.block].contains(blk) || (ob != nullptr && ob->kind == project::BlockKind::Shared)) allowed_owner = true;
-          owners.push_back(blk);
+          if (m.likely_means(r, f, blk)) owners.push_back(blk);
+          else ++others;
         }
         if (!owners.empty()) out.refs.push_back(ResolvedRef{f.block, f.path, r.line, owners.front(), "api", "call"});
-        if (!entry && !allowed_owner && owners.size() == 1) {
+        if (!entry && !allowed_owner && owners.size() == 1 && others == 0) {
           add(out, "D09", 'W', f.block, fmt::format("calls {}() of {} without a call link (heuristic)", r.target, owners[0]),
                 f.path, r.line);
         }
