@@ -1544,9 +1544,9 @@ TEST_CASE("mcp mode: a Claude session without a connection, and the first line o
 TEST_CASE("mcp mode: a client without a connection is tried again after a while, then the run says so (ADR 0084)") {
   // Antigravity when the network went away: the first session says it, the next one fails with other words at once.
   const std::string first = "error: There was a network issue connecting to the server, please try again.";
-  const std::string json = R"(AGY_ERROR: {"short_error":"Post \"https://x/v1\": dial tcp: lookup x: no such host","retryable":true})";
-  CHECK(agents::RunLauncher::network_lost(first + "\n" + json) == first);
-  CHECK(agents::RunLauncher::network_lost(json) == "Post \"https://x/v1\": dial tcp: lookup x: no such host");
+  const std::string line = R"(AGY_ERROR: {"short_error":"Post \"https://x/v1\": dial tcp: lookup x: no such host","retryable":true})";
+  CHECK(agents::RunLauncher::network_lost(first + "\n" + line) == first);
+  CHECK(agents::RunLauncher::network_lost(line) == "Post \"https://x/v1\": dial tcp: lookup x: no such host");
   CHECK(agents::RunLauncher::network_lost("Error: Model x is deprecated.").empty());
 
   test::TempDir d{"launch_net"};
