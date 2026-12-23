@@ -1,6 +1,7 @@
 #include "family.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <map>
 #include <optional>
@@ -13,7 +14,6 @@
 #include <signal.h>
 
 #include <charconv>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -130,7 +130,7 @@ void end(const std::vector<Relative>& some, std::chrono::milliseconds time, std:
 
 }  // namespace
 
-void end_family(int pid) {
+void end_family(int pid, [[maybe_unused]] std::chrono::milliseconds time) {
   const auto all = programs();
   const auto it = all.find(pid);
   if (it == all.end()) return;
@@ -145,7 +145,7 @@ void end_family(int pid) {
     if (i == 0) add_children(family);
   }
 #else
-  end({family[0]}, std::chrono::seconds(2), family);
+  end({family[0]}, time, family);
   end({family.begin() + 1, family.end()}, std::chrono::seconds(1), family);
 #endif
 }

@@ -8,6 +8,12 @@
 #ifdef __linux__
 #include <sys/resource.h>
 #endif
+#ifndef _WIN32
+#include <pthread.h>
+#include <signal.h>
+
+#include <csignal>
+#endif
 
 #include "kk/base/platform.hpp"
 #include "kk/base/process.hpp"
@@ -80,6 +86,80 @@ TEST_CASE("runner: what a process past its timeout started ends with it") {
   CHECK(beats > 0);
   std::this_thread::sleep_for(3 * kBeat);
   CHECK(std::filesystem::file_size(dir / "beats.txt") == beats);
+}
+
+TEST_CASE("runner: a program is asked to end when its caller stops, with all it started (ADR 0098)") {
+  test::TempDir dir("runner");
+#ifdef _WIN32
+  const std::string beats = kNested;
+#else
+  // It puts its things in order and leaves what it started to itself.
+  const std::string beats = "(for i in $(seq 200); do echo beat >> beats.txt; sleep 0.1; done) & trap 'echo tidy; exit 5' TERM; echo ready; while :; do sleep 0.05; done";
+#endif
+  base::RunOptions o{base::shell_argv(beats), dir.path(), 30s};
+  int asked = 0;
+  o.stop = [&] {
+    ++asked;
+    return std::filesystem::exists(dir / "beats.txt");
+  };
+  const auto t0 = std::chrono::steady_clock::now();
+  const auto r = base::run(o);
+  REQUIRE(r);
+  CHECK(r->stopped);
+  CHECK_FALSE(r->timed_out);
+  CHECK_FALSE(r->ok());
+  CHECK(asked > 0);
+  CHECK(std::chrono::steady_clock::now() - t0 < 10s);
+#ifndef _WIN32
+  CHECK(r->exit_code == 5);
+  CHECK_MESSAGE(base::contains(r->output, "tidy"), r->output);  // its last words are read as well
+#endif
+  const auto size = std::filesystem::file_size(dir / "beats.txt");
+  std::this_thread::sleep_for(3 * kBeat);
+  CHECK(std::filesystem::file_size(dir / "beats.txt") == size);
+}
+
+#ifndef _WIN32
+TEST_CASE("runner: a program that does not end when it is asked to is ended after its time (ADR 0098)") {
+  base::RunOptions o{base::shell_argv("trap '' TERM; echo ready; while :; do sleep 0.05; done"), {}, 30s};
+  o.stop = [] { return true; };
+  o.stop_time = 300ms;
+  const auto t0 = std::chrono::steady_clock::now();
+  const auto r = base::run(o);
+  REQUIRE(r);
+  CHECK(r->stopped);
+  CHECK_FALSE(r->ok());
+  CHECK(std::chrono::steady_clock::now() - t0 >= 300ms);
+  CHECK(std::chrono::steady_clock::now() - t0 < 5s);
+}
+#endif
+
+#ifndef _WIN32
+TEST_CASE("runner: a signal to the caller does not end what it runs, its own answer does (ADR 0098)") {
+  const auto before = std::signal(SIGUSR1, [](int) {});
+  base::RunOptions o{base::shell_argv("sleep 0.8; echo done; exit 3"), {}, 10s};
+  o.stop = [] { return false; };
+  const std::jthread calls([caller = ::pthread_self()] {
+    std::this_thread::sleep_for(200ms);
+    ::pthread_kill(caller, SIGUSR1);
+  });
+  const auto r = base::run(o);
+  std::signal(SIGUSR1, before);
+  REQUIRE(r);
+  CHECK(r->exit_code == 3);
+  CHECK(base::contains(r->output, "done"));
+}
+#endif
+
+TEST_CASE("runner: nobody stops it, so it ends by itself (ADR 0098)") {
+  base::RunOptions o{base::shell_argv(kOutErr), {}, 10s};
+  o.stop = [] { return false; };
+  const auto r = base::run(o);
+  REQUIRE(r);
+  CHECK_FALSE(r->stopped);
+  CHECK(r->exit_code == 3);
+  CHECK(base::contains(r->output, "out"));
+  CHECK(base::contains(r->output, "err"));
 }
 
 TEST_CASE("runner: what a process leaves behind when it ends by itself goes on") {

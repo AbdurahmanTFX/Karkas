@@ -33,6 +33,10 @@ struct RunOptions {
   // (ADR 0037).
   OutputSink on_output;
   bool no_core = false;  // it may well crash (a change that is tried): the system keeps no picture of it
+  // Asked a few times a second on the calling thread while the program runs; yes ends it with all it started (docs/adr/0098). It is asked
+  // to end first and has `stop_time` to put its things in order.
+  std::function<bool()> stop;
+  std::chrono::milliseconds stop_time{10'000};
 };
 
 struct RunResult {
@@ -40,7 +44,8 @@ struct RunResult {
   bool timed_out = false;
   std::string output;
   std::chrono::milliseconds duration{0};
-  [[nodiscard]] bool ok() const { return !timed_out && exit_code == 0; }
+  bool stopped = false;  // RunOptions::stop said yes
+  [[nodiscard]] bool ok() const { return !timed_out && !stopped && exit_code == 0; }
 };
 Result<RunResult> run(const RunOptions& opts);
 

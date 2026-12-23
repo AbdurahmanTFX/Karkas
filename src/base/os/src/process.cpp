@@ -1,17 +1,20 @@
 #include "kk/base/process.hpp"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <fmt/format.h>
 #include <map>
 #include <mutex>
-#include <reproc++/drain.hpp>
 #include <reproc++/reproc.hpp>
 #include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -64,6 +67,37 @@ class NoCore {
   bool set_ = false;
 #endif
 };
+
+// What a program writes, until its output ends, its time is over or its caller stops. A program that is asked to end may write a last
+// word: it is read while the program ends.
+void read_output(reproc::process& proc, const RunOptions& opts, RunResult& r) {
+  std::array<std::uint8_t, 4096> piece{};
+  std::atomic<bool> gone = false;  // it was stopped, and has ended with all it started
+  std::jthread ending;
+  for (;;) {
+    const auto [events, failed] = proc.poll(reproc::event::out, opts.stop ? reproc::milliseconds(200) : reproc::infinite);
+    if (failed && !(opts.stop && failed == std::errc::interrupted)) return;  // its output has ended; a signal ends the wait of who cannot be asked
+    if ((events & reproc::event::deadline) != 0) {
+      r.timed_out = true;
+      return;
+    }
+    if ((events & reproc::event::out) != 0) {
+      const auto [n, broken] = proc.read(reproc::stream::out, piece.data(), piece.size());
+      const std::string_view text(reinterpret_cast<const char*>(piece.data()), broken ? 0 : n);
+      if (r.output.size() < opts.max_output) r.output.append(text);
+      if (opts.on_output && !text.empty()) opts.on_output(text);
+    } else if (gone) {
+      return;  // who still holds its output is none of its family
+    }
+    if (opts.stop && !r.stopped && opts.stop()) {
+      r.stopped = true;
+      ending = std::jthread([&gone, pid = proc.pid().first, time = opts.stop_time] {
+        end_family(pid, time);
+        gone = true;
+      });
+    }
+  }
+}
 
 }  // namespace
 
@@ -150,13 +184,7 @@ Result<RunResult> run(const RunOptions& opts) {
   }
   if (ec) return kk::fail("run", fmt::format("cannot start {}: {}", opts.argv[0], ec.message()));
   RunResult r;
-  auto sink = [&](reproc::stream, const uint8_t* buf, size_t n) -> std::error_code {
-    if (r.output.size() < opts.max_output) r.output.append(reinterpret_cast<const char*>(buf), n);
-    if (opts.on_output) opts.on_output(std::string_view(reinterpret_cast<const char*>(buf), n));
-    return {};
-  };
-  ec = reproc::drain(proc, sink, reproc::sink::null);
-  if (ec == std::errc::timed_out) r.timed_out = true;
+  read_output(proc, opts, r);
   if (r.timed_out) end_family(proc.pid().first);  // a test runner starts another one, a build its compilers
   // Its output has ended: it is ending too; its own exit code. (A terminate sent to a process that has already
   // exited reports no exit code on Windows, docs/adr/0046.)
