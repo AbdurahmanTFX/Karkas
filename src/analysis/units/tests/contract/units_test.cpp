@@ -137,6 +137,45 @@ TEST_CASE("units: Python modules, classes and what files share without a call") 
   CHECK(unit(g, "app", "main").flows == List{"env:APP_MODE", "file:state/a.json"});
 }
 
+TEST_CASE("units: a call on an object nobody can tell goes to the block the card names for it") {
+  const auto graph = [](const std::string& link) {
+    CodeProject p({{"stock/block.ksl", card("stock", "fn count(name) -> int\n")},
+                   {"stock/stock.py", "class Stock:\n    def count(self, name):\n        return 1\n\n    def take(self, name):\n        return True\n"},
+                   {"crate/block.ksl", card("crate", "fn take(name) -> bool\n")},
+                   {"crate/crate.py", "class Crate:\n    def take(self, name):\n        return False\n"},
+                   {"report/block.ksl", card("report", link)},
+                   {"report/report.py", "def line(stock):\n    return stock.count(\"tea\")\n\ndef take(box):\n    return box.take(\"tea\")\n"}},
+                  "@project toy\nlang python\n");
+    return p.units();
+  };
+  // Every list has a count(), and two blocks have a take().
+  CHECK(calls(graph("use stock\nuse crate\n"), "report", "line").empty());
+  CHECK(calls(graph("use stock\nuse crate\n"), "report", "take").empty());
+  const auto told = graph("call stock:count\ncall crate:take\nuse stock\n");
+  CHECK(calls(told, "report", "line") == List{"stock:Stock.count"});
+  CHECK(calls(told, "report", "take") == List{"crate:Crate.take"});
+}
+
+TEST_CASE("units: a function is made with types and constants, and with what the value of a constant calls") {
+  const auto made = [](const UnitGraph& g, std::string_view block, std::string_view name) {
+    const auto u = g.find(block, name);
+    REQUIRE_MESSAGE(u, std::string(name));
+    List out;
+    for (const auto i : g.made_with(*u)) out.push_back(g.units[i].name);
+    return out;
+  };
+  CodeProject cpp({{"tax/block.ksl", card("tax")},
+                   {"tax/impl/tax.cpp", "constexpr int kRate = 20;\nconstexpr int half(int n) { return n / 2; }\nconstexpr int part(int n) { return half(n); }\nconstexpr int kAll = part(kRate) + 100;\n"
+                                        "struct Step {\n  int by = 2;\n};\nstruct Sum {\n  Step step;\n};\nint twice(int n) { return 2 * n; }\nint total(int n) { return twice(n) * kAll; }\nint count(const Sum& s) { return s.step.by; }\n"}});
+  const auto g = cpp.units();
+  CHECK(made(g, "tax", "total") == List{"half", "kAll", "kRate", "part"});  // twice() is called
+  CHECK(made(g, "tax", "count") == List{"Step", "Sum"});
+  CHECK(made(g, "tax", "twice").empty());
+  // Python keeps its constants in what is left of the file.
+  CodeProject py({{"tax/block.ksl", card("tax")}, {"tax/tax.py", "RATE = 20\n\ndef total(n):\n    return n * RATE\n"}, {"tax/other.py", "WORD = 1\n"}}, "@project toy\nlang python\n");
+  CHECK(made(py.units(), "tax", "total") == List{"tax.py"});
+}
+
 TEST_CASE("units: tests are no units, the same project gives the same graph") {
   auto p = two_blocks();
   p.set("io/tests/contract/io_test.cpp", "int helper() { return 1; }\n");

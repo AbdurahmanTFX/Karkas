@@ -479,6 +479,14 @@ struct Builder {
             for (const auto& [i, type] : all) f.push_back(i);
           }
         }
+        if (f.empty()) {  // the card names the block whose port it calls
+          for (const auto& c : schema.find(file->block)->calls) {
+            if (c.target.port != name) continue;
+            for (const auto& [i, type] : all) {
+              if (g.units[i].block == c.target.block) f.push_back(i);
+            }
+          }
+        }
         link(u, f, true);
       }
     }
@@ -541,6 +549,33 @@ std::vector<std::vector<std::size_t>> UnitGraph::callers() const {
   std::vector<std::vector<std::size_t>> in(units.size());
   for (const auto& e : edges) in[e.to].push_back(e.from);
   return in;
+}
+
+std::vector<std::size_t> UnitGraph::made_with(std::size_t unit) const {
+  std::set<std::size_t> found;
+  std::vector<std::size_t> open{unit};
+  auto take = [&](std::size_t u) {
+    if (u != unit && found.insert(u).second) open.push_back(u);
+  };
+  while (!open.empty()) {
+    const auto at = open.back();
+    open.pop_back();
+    const auto& u = units[at];
+    // A function comes in here only by the value of a constant: the compiler runs it, with what it calls.
+    const bool value = u.kind == "data" || (u.kind == "function" && at != unit);
+    for (const auto& e : out(at)) {
+      if (value || units[e.to].kind != "function") take(e.to);
+    }
+    for (const auto& span : u.at) {
+      const auto* lang = project::language_of(span.path);
+      if (u.kind == "file" || lang == nullptr || lang->split_interface) continue;
+      const auto [first, last] = of(u.block);
+      for (auto i = first; i < last; ++i) {
+        if (units[i].kind == "file" && units[i].at.front().path == span.path) take(i);
+      }
+    }
+  }
+  return {found.begin(), found.end()};
 }
 
 std::map<std::string, std::vector<std::size_t>> UnitGraph::shared() const {

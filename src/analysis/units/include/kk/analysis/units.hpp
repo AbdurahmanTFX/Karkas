@@ -54,6 +54,9 @@ struct UnitGraph {
   [[nodiscard]] std::pair<std::size_t, std::size_t> of(std::string_view block) const;
   [[nodiscard]] std::span<const UnitEdge> out(std::size_t unit) const;
   [[nodiscard]] std::vector<std::vector<std::size_t>> callers() const;  // for each unit, who has an edge to it
+  // What a unit is made with and does not call: types, constants and macros, through each other, with what the value of a
+  // constant calls; where a language keeps its constants in the file itself, the rest of that file. In the order of `units`.
+  [[nodiscard]] std::vector<std::size_t> made_with(std::size_t unit) const;
   // What several units share without a call → the units; only what two of them name.
   [[nodiscard]] std::map<std::string, std::vector<std::size_t>> shared() const;
 };
