@@ -1,0 +1,31 @@
+@node logger
+ru      журнал: одна запись — одна строка, секреты скрыты, последние строки под рукой после ошибки
+find    log logging trace debug journal levels secrets журнал лог логирование отладка уровни секреты
+group   work
+version 1
+G1      до получателя доходят только сообщения выбранного уровня и важнее
+G2      последние строки всех уровней под рукой для отчёта об ошибке, даже если запись не удалась
+G3      значение поля с секретным именем никогда не пишется
+G4      сообщение занимает одну строку, что бы в нём ни было: вторую не подделать
+
+@block logger
+purpose writes what happened as one line a message, without secrets; the last lines stay at hand
+kind    leaf
+thread  main
+est     S
+fn      log(level, message, fields) -> void
+fn      last() -> string[]
+inv     only messages of the chosen level and above reach the sink
+inv     the last lines of every level are kept for the report of an error, also when the sink fails
+inv     the value of a field with a secret name is never written
+inv     a message is one line whatever it holds, nobody forges a second one
+give    logger.G1 limits(log_level) ev=log
+give    logger.G2 keeps(log_line) ev=last,log
+give    logger.G3 drops(secret_value) ev=log
+give    logger.G4 encodes(log_line) ev=log
+proof   logger.G1 "only the chosen level and above are written"
+proof   logger.G2 "the last lines of every level are kept"
+proof   logger.G2 "a sink that fails disturbs nobody"
+proof   logger.G3 "the value of a secret field is not written"
+proof   logger.G4 "a line has its time, level, message and fields"
+proof   logger.G4 "a message is one line whatever it holds"

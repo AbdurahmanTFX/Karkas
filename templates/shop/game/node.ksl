@@ -1,0 +1,7 @@
+@node game
+purpose what a game needs around its own rules: even steps, ready objects, states, saved games, events
+ru      набор для игры: равные шаги, готовые объекты, состояния, сохранения, события, таймеры
+find    kit game arcade simulation набор игра аркада симуляция
+group   kit
+version 1
+take    fixed_step object_pool state_machine save_file event_bus scheduler

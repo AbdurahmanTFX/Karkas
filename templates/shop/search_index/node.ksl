@@ -1,0 +1,31 @@
+@node search_index
+ru      поиск по текстам: все слова запроса, последнее можно не дописывать, лучшие ответы первыми
+find    search full text index query find words prefix typeahead поиск полнотекстовый индекс слова запрос подсказка
+group   data
+version 1
+G1      в найденном есть каждое слово запроса, последнее хотя бы началом, большие и маленькие буквы не важны
+G2      первыми идут тексты, где слова встречаются чаще, среди равных добавленный раньше
+G3      убранный или заменённый текст по старым словам не находится
+
+@block search_index
+purpose finds the texts that hold every word of a query, the last word may be unfinished
+kind    leaf
+thread  main
+est     S
+fn      add(id, text) -> void
+fn      remove(id) -> bool
+fn      find(query) -> id[]
+inv     what is found holds every word of the query, the last one at least as a beginning, whatever the case
+inv     texts that hold the words more often come first, among equals the one added first
+inv     a text that was removed or replaced is not found by its old words
+give    search_index.G1 computes(matching_document) ev=find,add
+give    search_index.G2 orders(matching_document) ev=find
+give    search_index.G3 drops(document) ev=remove,add
+proof   search_index.G1 "every word of the query is in what is found"
+proof   search_index.G1 "the last word may be unfinished"
+proof   search_index.G1 "case and signs around the words do not count"
+proof   search_index.G1 "a query without words finds nothing"
+proof   search_index.G2 "the text that holds the words more often comes first"
+proof   search_index.G2 "among equals the one added first"
+proof   search_index.G3 "a text that was removed is not found"
+proof   search_index.G3 "a text that was replaced is found by its new words only"

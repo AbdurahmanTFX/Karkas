@@ -1,0 +1,7 @@
+@node worker
+purpose what a program that works in the background needs: jobs, timers, retries, reliable delivery, a log
+ru      набор для фоновой программы: очередь заданий, таймеры, повторы, надёжная доставка, журнал
+find    kit worker daemon background jobs pipeline набор фоновый демон обработчик конвейер
+group   kit
+version 1
+take    job_queue scheduler retry circuit_breaker outbox logger

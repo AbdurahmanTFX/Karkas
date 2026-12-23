@@ -1,0 +1,28 @@
+@node object_pool
+ru      держит готовые объекты для повторного использования: буферы, соединения, пули
+find    object pool reuse connection buffer bullets allocation пул объектов соединения буфер переиспользование пули
+group   game
+version 1
+G1      возвращённое берут снова раньше, чем делают новое, и приходит оно как новое
+G2      объектов никогда не больше предела
+G3      возвращённое дважды или чужое не принимается: один объект не достанется двоим
+
+@block object_pool
+purpose keeps things that are dear to make for their next use
+kind    leaf
+thread  main
+est     S
+fn      take() -> object
+fn      give(object) -> bool
+fn      size() -> int
+inv     what was given back is taken again before a new one is made, and comes as new
+inv     there are never more objects than the limit
+inv     an object given back twice or of somebody else is refused, so nobody shares one
+give    object_pool.G1 keeps(free_object) ev=take,give
+give    object_pool.G2 limits(object_count) ev=take,size
+give    object_pool.G3 rejects(object) @duplicate ev=give
+proof   object_pool.G1 "what was given back is taken again"
+proof   object_pool.G1 "an object comes as new"
+proof   object_pool.G2 "never more objects than the limit"
+proof   object_pool.G3 "an object given back twice is refused"
+proof   object_pool.G3 "an object of somebody else is refused"

@@ -1,0 +1,28 @@
+@node feature_flags
+ru      включает новое для доли пользователей: один и тот же пользователь всегда видит одно и то же
+find    feature flag toggle rollout experiment gradual release ab test флаг функция включить доля пользователей постепенно эксперимент
+group   web
+version 1
+G1      флаг включён примерно для указанной доли пользователей, при 0 ни для кого, при 1 для всех
+G2      пользователь всегда и в любом процессе получает один ответ и остаётся внутри, когда доля растёт
+G3      флаг, о котором никто не сказал, выключен
+
+@block feature_flags
+purpose switches a feature on for a share of the users, the same ones every time
+kind    leaf
+thread  main
+est     S
+fn      set(flag, share) -> void
+fn      enabled(flag, user) -> bool
+inv     a flag is on for about the share of the users it says, for none at 0 and for all at 1
+inv     a user gets the same answer every time and in every process, and stays in when the share grows
+inv     a flag nobody set is off
+give    feature_flags.G1 computes(flag_state) ev=enabled,set
+give    feature_flags.G2 keeps(flag_state) ev=enabled
+give    feature_flags.G3 rejects(flag) @unknown ev=enabled
+proof   feature_flags.G1 "nothing at 0 and all at 1"
+proof   feature_flags.G1 "a share of the users is about that share"
+proof   feature_flags.G1 "two flags choose different users"
+proof   feature_flags.G2 "a user gets the same answer in every process"
+proof   feature_flags.G2 "who is in stays in when the share grows"
+proof   feature_flags.G3 "a flag nobody set is off"

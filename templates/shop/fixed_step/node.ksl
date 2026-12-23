@@ -1,0 +1,27 @@
+@node fixed_step
+ru      делит время кадров на равные шаги: игра идёт одинаково на быстрой и медленной машине
+find    game loop fixed timestep tick frame delta physics simulation игра игровой цикл шаг кадр физика симуляция
+group   game
+version 1
+G1      шаги идут в ногу со временем, как бы его ни делили кадры: не вперёд и отставая меньше чем на шаг
+G2      после долгой остановки догоняется не больше предела, остальное отбрасывается
+G3      доля следующего шага, которая уже прошла, от 0 до 1
+
+@block fixed_step
+purpose turns the uneven time of frames into even steps of a simulation
+kind    leaf
+thread  main
+est     S
+fn      advance(elapsed) -> int
+fn      blend() -> float
+inv     the steps keep up with the time, however the frames divide it, never ahead and less than one step behind
+inv     after a long halt no more than the limit is caught up, the rest is dropped
+inv     the blend says how much of the next step has passed, from 0 to 1
+give    fixed_step.G1 computes(due_step) ev=advance
+give    fixed_step.G2 limits(due_step) @late ev=advance
+give    fixed_step.G3 computes(step_blend) ev=blend,advance
+proof   fixed_step.G1 "the steps keep up with the time"
+proof   fixed_step.G1 "short frames add up to a step"
+proof   fixed_step.G1 "a clock that goes back is no time"
+proof   fixed_step.G2 "after a long halt no more than the limit"
+proof   fixed_step.G3 "the blend says how much of the next step has passed"

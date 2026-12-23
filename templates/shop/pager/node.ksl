@@ -1,0 +1,26 @@
+@node pager
+ru      отдаёт длинный список страницами: новые и удалённые записи не сдвигают остальные
+find    pagination page cursor paging infinite scroll list страницы пагинация курсор список подгрузка
+group   data
+version 1
+G1      страница за страницей приходит каждая запись, один раз и по порядку, последняя говорит, что она последняя
+G2      запись, что появилась или исчезла раньше, не сдвигает следующие страницы
+G3      на странице не больше предела, сколько бы ни просили
+
+@block pager
+purpose gives a long sorted list out in pages that stay right while the list changes
+kind    leaf
+thread  any
+est     S
+fn      page(items, key, after, size) -> page
+inv     page after page brings every item once, in the order of the list, the last one says that it is the last
+inv     an item that comes or goes on an earlier page moves nothing on the next ones
+inv     a page never holds more than the limit, whatever size is asked for
+give    pager.G1 computes(page) ev=page
+give    pager.G2 keeps(page) @changing ev=page
+give    pager.G3 limits(page_size) ev=page
+proof   pager.G1 "page after page brings every item once"
+proof   pager.G1 "the last page says that it is the last"
+proof   pager.G2 "an item that comes or goes earlier moves nothing"
+proof   pager.G2 "the item a page ended with may be gone"
+proof   pager.G3 "a page never holds more than the limit"

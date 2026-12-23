@@ -1,0 +1,118 @@
+# What the nodes of the shop guarantee is said in these words (docs/adr/0096). A node that is taken brings the ones it uses into
+# words.ksl of the project. General words come first: two nodes that do the same with different things meet there.
+@words shop
+
+# things a block keeps for others
+type    kept_thing "what is put somewhere to be found again"
+type    cached_value is=kept_thing "what was computed before and is kept for a while"
+type    oldest_entry is=cached_value "the one nobody asked for the longest"
+type    request_answer is=kept_thing "what the first run of a request answered"
+type    session is=kept_thing "that somebody is signed in, on one device"
+type    idle_key is=kept_thing "what is remembered of a caller that has not come for a while"
+type    document is=kept_thing "a text with a name of its own"
+type    document_state is=kept_thing "the whole document at one moment"
+type    undone_step is=document_state "a state somebody went back from"
+type    free_object is=kept_thing "one that is ready to be used again"
+type    setting is=kept_thing "what the user or the program chose under a name"
+type    log_line is=kept_thing "one message with its time, level and fields"
+type    data_version is=kept_thing "stored data in the form of one version of the program"
+type    file_content is=kept_thing "what stands in a file"
+type    previous_file is=file_content "the file as it was before the save"
+type    settings_file is=file_content "the settings as text"
+
+# work that is done for others
+type    work "something that has to be done"
+type    job is=work "work somebody hands in and does not wait for"
+type    taken_job is=job "one a worker is busy with"
+type    dead_job is=job "one that failed as often as it may"
+type    message is=work "something that has to reach somebody"
+type    event is=work "that something happened"
+type    call is=work "what the program asks of another part or of another machine"
+type    failed_call is=call "one that ended with an error"
+type    remote_call is=call "one to something that may be down"
+type    trial_call is=remote_call "the one that finds out whether it is up again"
+type    timed_call is=call "one that is due at a time"
+type    request is=work "what a client asks for, once"
+type    request_run is=request "that the work of a request is done"
+type    migration is=work "the step from one version of stored data to the next"
+
+# who takes part
+type    party "who asks, hears or is told"
+type    caller is=party "the code that called the block"
+type    user is=party "the person in front of the program"
+type    listener is=party "who wants to hear of something"
+type    receiver is=party "who a message is for"
+
+# what goes wrong
+type    failure "that something did not work, with its reason"
+type    last_error is=failure "the one of the last attempt"
+type    final_error is=failure "one that no new attempt would change"
+type    listener_error is=failure "what went wrong in the code of a listener"
+type    field_error is=failure "what is wrong with one field of a record"
+type    settings_error is=failure "an entry of the settings file that could not be taken"
+type    sign_in_refusal is=failure "that name or password is wrong"
+
+# numbers
+type    amount "how many or how much"
+type    entry_count of=cached_value is=amount "entries at a time"
+type    object_count is=amount "objects at a time"
+type    step_count is=amount "steps back that are possible"
+type    page_size is=amount "items on a page"
+type    request_rate is=amount "requests in a time"
+type    due_step is=amount "steps of a simulation to make now"
+type    step_blend is=amount "how much of the next step has passed"
+type    wait_time is=amount "seconds until something is due or allowed"
+
+# who may do what
+type    password "what only its owner knows"
+type    password_hash is=kept_thing "the text a password is stored as"
+type    weak_hash is=password_hash "one made with less work than today"
+type    sign_in "the attempt to be somebody by name and password"
+type    sign_in_attempt is=request "one more of them for the same name"
+type    session_token of=session "what a client shows to be found again"
+type    secret_value "a password, a token, a key"
+type    permission "that a role may do something"
+type    user_action "what somebody wants to do, by name"
+type    role_circle "two roles that include each other"
+
+# requests of the web
+type    request_path "the path of an address"
+type    path_parameter of=request_path "a part of it that differs from request to request"
+type    route "what answers a method and a path"
+type    allowed_method "a method a path has"
+type    record "values under names, as a form or a client sends them"
+type    record_field of=record "one of them"
+type    page is=kept_thing "a piece of a long list"
+type    matching_document is=document "one that has what somebody looks for"
+
+# choices and states
+type    flag "a feature that can be on or off"
+type    flag_state of=flag "on or off for one user"
+type    setting_value of=setting "the value somebody wants to give it"
+type    default_value of=setting "its value while nobody chose one"
+type    next_state "the state an event leads to"
+type    state_change "from one state to another"
+type    log_level "how much a message matters"
+type    listener_list "who listens at the moment"
+type    object "a thing that is dear to make: a buffer, a connection"
+
+# texts for people
+type    message_text "a text of the program in one language, values in it"
+type    plural_form of=message_text "the form of a noun a number asks for"
+
+# situations
+cond    full "there is no room for another one"
+cond    expired "its time is over"
+cond    exhausted "nothing is left of what was allowed: attempts, requests"
+cond    failing "the other side answers with an error"
+cond    rested "it was left alone for a while after failing"
+cond    late "nobody looked for a long time"
+cond    duplicate "the same came before"
+cond    conflict not=duplicate "the same name came before with something else"
+cond    unknown "nobody has said anything about it"
+cond    invalid "it is not of the form that is asked for"
+cond    closed "somebody ended it"
+cond    changing "it is changed at the same time"
+cond    interrupted "the program stops in the middle"
+cond    damaged "what was stored is not whole any more"
+cond    after_crash "the program begins again after it stopped without warning"

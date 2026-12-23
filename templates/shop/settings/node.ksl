@@ -1,0 +1,42 @@
+@node settings
+ru      настройки с умолчаниями: чужое и неверное не принимается, испорченный файл не мешает запуску
+find    settings options preferences config defaults json настройки параметры конфигурация умолчания предпочтения
+group   app
+version 1
+G1      у настройки то значение, которое задали последним
+G2      неподходящее значение отвергается, настройка остаётся как была
+G3      имя, которого никто не завёл, отвергается
+G4      у незаданной или сброшенной настройки её умолчание
+G5      сохранённое загружается, сохраняется только отличие от умолчаний
+G6      файл с неверной записью даёт остальные, испорченный оставляет умолчания, оба говорят, что не так
+
+@block settings
+purpose holds the settings: only known names with values that fit, defaults for everything else
+kind    leaf
+thread  main
+est     S
+fn      get(name) -> value
+fn      set(name, value) -> bool
+fn      reset(name) -> void
+fn      load(text) -> string[]
+fn      save() -> string
+inv     a setting has the value that was set last
+inv     a value that does not fit is refused, the setting stays as it was
+inv     a name nobody defined is refused
+inv     a setting that was not set or was reset has its default
+inv     what was saved is loaded, only what differs from the defaults is saved
+inv     a file with a wrong entry brings the others, a damaged one leaves the defaults, both say what is wrong
+give    settings.G1 stores(setting) ev=get,set
+give    settings.G2 rejects(setting_value) @invalid ev=set
+give    settings.G3 rejects(setting) @unknown ev=set
+give    settings.G4 restores(default_value) ev=reset,get
+give    settings.G5 reads(settings_file) ev=load,save
+give    settings.G6 reports(settings_error, caller) ev=load
+proof   settings.G1 "a setting has the value that was set last"
+proof   settings.G2 "a value that does not fit is refused"
+proof   settings.G3 "a name nobody defined is refused"
+proof   settings.G4 "a setting that was reset has its default"
+proof   settings.G5 "what was saved is loaded"
+proof   settings.G5 "only what differs from the defaults is saved"
+proof   settings.G6 "a file with a wrong entry brings the others and says so"
+proof   settings.G6 "a damaged file leaves the defaults and is told"

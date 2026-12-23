@@ -1,0 +1,28 @@
+@node state_machine
+ru      состояния и переходы по таблице: неподходящее событие ничего не меняет, о смене узнаёт слушатель
+find    state machine fsm transition workflow status order states автомат состояния переход конечный автомат статус заказ
+group   app
+version 1
+G1      событие ведёт в то состояние, которое названо в таблице, и никуда больше
+G2      неподходящее событие ничего не меняет и говорит об этом
+G3      о каждой смене сообщается один раз и после неё: слушатель может подать следующее событие
+
+@block state_machine
+purpose moves from state to state by a table of what is allowed
+kind    leaf
+thread  main
+est     S
+fn      state() -> state
+fn      can(event) -> bool
+fn      fire(event) -> bool
+inv     an event leads to the state the table names, and nowhere else
+inv     an event that does not fit the state changes nothing and says so
+inv     each change is told once, after it happened, so that the listener may fire the next event
+give    state_machine.G1 computes(next_state) ev=fire,state
+give    state_machine.G2 rejects(state_change) @unknown ev=fire,can
+give    state_machine.G3 reports(state_change, listener) ev=fire
+proof   state_machine.G1 "an event leads to the state of the table"
+proof   state_machine.G2 "an event that does not fit changes nothing"
+proof   state_machine.G2 "what fits can be asked before"
+proof   state_machine.G3 "a change is told once and after it happened"
+proof   state_machine.G3 "the listener may fire the next event"

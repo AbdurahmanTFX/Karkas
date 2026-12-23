@@ -1,0 +1,29 @@
+@node rate_limiter
+ru      ограничивает число запросов за время по ключу и говорит, сколько ждать
+find    rate limit throttle bucket quota flood ограничение частоты лимит запросов троттлинг квота
+group   reliability
+version 1
+G1      ключ получает не больше своего запаса сразу и своей частоты со временем, ключи друг другу не мешают
+G2      отказанный запрос узнаёт, сколько ждать, ничего не тратит и после ожидания проходит
+G3      отдохнувший ключ забывается: чужие не заполнят память
+
+@block rate_limiter
+purpose lets so many requests a second pass for each key, says how long the others wait
+kind    leaf
+thread  main
+est     S
+fn      take(key) -> seconds
+fn      size() -> int
+inv     a key gets no more than its burst at once and its rate over time, keys do not touch each other
+inv     a refused request learns how long to wait, costs nothing, and passes after that wait
+inv     a key that has rested is forgotten, so strangers do not fill the memory
+give    rate_limiter.G1 limits(request_rate) ev=take
+give    rate_limiter.G2 computes(wait_time) @exhausted ev=take
+give    rate_limiter.G3 drops(idle_key) ev=take,size
+proof   rate_limiter.G1 "a burst passes and the next one is refused"
+proof   rate_limiter.G1 "over a long time no more than the rate"
+proof   rate_limiter.G1 "each key has its own share"
+proof   rate_limiter.G1 "a rest gives back no more than the burst"
+proof   rate_limiter.G2 "after the wait the next one passes"
+proof   rate_limiter.G2 "a refused request costs nothing"
+proof   rate_limiter.G3 "a key that has rested is forgotten"

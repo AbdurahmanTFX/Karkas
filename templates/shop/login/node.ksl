@@ -1,0 +1,28 @@
+@node login
+ru      вход по имени и паролю: не подсказывает чужому, есть ли такое имя, и ограничивает попытки
+find    login sign in signin authentication auth user password brute force вход логин авторизация аутентификация пользователь подбор пароля
+group   web
+version 1
+take    passwords sessions rate_limiter
+G1      сеанс открывают только верное имя с верным паролем
+G2      неизвестное имя получает тот же ответ, что неверный пароль, и за то же время
+G3      после многих попыток имя ждёт, даже с верным паролем, и работы это не стоит
+
+@block login
+purpose opens a session for the right name with the right password, tells a stranger nothing
+kind    leaf
+thread  main
+est     S
+fn      sign_in(name, password) -> answer
+inv     only the right name with the right password opens a session
+inv     an unknown name gets the same answer as a wrong password, after the same work
+inv     after too many attempts a name has to wait, with the right password too, and costs no work meanwhile
+give    login.G1 verifies(sign_in) ev=sign_in
+give    login.G2 reports(sign_in_refusal, user) ev=sign_in
+give    login.G3 limits(sign_in_attempt) ev=sign_in
+proof   login.G1 "the right name and password open a session"
+proof   login.G1 "a wrong password opens none"
+proof   login.G1 "a name is taken without regard to case and spaces around it"
+proof   login.G2 "an unknown name looks like a wrong password"
+proof   login.G3 "too many attempts have to wait, the right password too"
+proof   login.G3 "an attempt that has to wait does no work"

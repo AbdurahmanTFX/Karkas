@@ -1,0 +1,29 @@
+@node circuit_breaker
+ru      перестаёт звать сервис, который не отвечает, и пробует снова одним вызовом после паузы
+find    circuit breaker outage remote service timeout предохранитель размыкатель отказ сервис недоступен
+group   reliability
+version 1
+G1      после нескольких сбоев подряд вызовы не пускаются, пока не кончится пауза
+G2      после паузы пробует один вызов, остальные ждут
+G3      удачная проба снова пускает всех, неудачная начинает паузу заново
+
+@block circuit_breaker
+purpose stops calling a service that fails until one call after a pause shows that it works again
+kind    leaf
+thread  main
+est     S
+fn      allow() -> bool
+fn      success() -> void
+fn      failure() -> void
+inv     after so many failures in a row calls are refused until the pause is over
+inv     after the pause one call tries, the others go on waiting
+inv     a trial that works lets every call through again, one that fails begins the pause anew
+give    circuit_breaker.G1 rejects(remote_call) @failing ev=allow,failure,success
+give    circuit_breaker.G2 limits(trial_call) @rested ev=allow
+give    circuit_breaker.G3 restores(remote_call) @rested ev=success,failure
+proof   circuit_breaker.G1 "after enough failures in a row calls are refused"
+proof   circuit_breaker.G1 "a success in between begins the count anew"
+proof   circuit_breaker.G2 "after the pause one call tries"
+proof   circuit_breaker.G2 "a trial that never answered is followed by another one"
+proof   circuit_breaker.G3 "a trial that works lets every call through"
+proof   circuit_breaker.G3 "a trial that fails begins the pause anew"

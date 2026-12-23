@@ -1,0 +1,31 @@
+@node permissions
+ru      говорит, кому что можно: роли, включение одной роли в другую, целые области прав
+find    permission role access rbac authorization grant allow admin права доступ роль роли авторизация разрешение администратор
+group   web
+version 1
+G1      роль может ровно то, что разрешено ей или роли, которую она включает, пока это не отняли
+G2      что никто не назвал, запрещено: роль, действие, имя, которое лишь начинается так же
+G3      две роли не включают друг друга, даже через третью
+
+@block permissions
+purpose says who may do what: a role may do what was granted to it or to a role it includes
+kind    leaf
+thread  main
+est     S
+fn      grant(role, action) -> void
+fn      revoke(role, action) -> bool
+fn      include(role, other) -> bool
+fn      can(role, action) -> bool
+inv     a role may do exactly what was granted to it or to a role it includes, until that is taken back
+inv     whatever nobody named is refused: a role, an action, a name that only begins alike
+inv     two roles never include each other, not even through a third one
+give    permissions.G1 verifies(permission) ev=can,grant,revoke,include
+give    permissions.G2 rejects(user_action) @unknown ev=can
+give    permissions.G3 rejects(role_circle) ev=include
+proof   permissions.G1 "a role may do what was granted to it"
+proof   permissions.G1 "a role may do what the roles it includes may do"
+proof   permissions.G1 "a star stands for everything under a name"
+proof   permissions.G1 "what was taken back is not allowed any more"
+proof   permissions.G2 "what nobody named is refused"
+proof   permissions.G2 "a name that only begins alike is refused"
+proof   permissions.G3 "two roles do not include each other"
