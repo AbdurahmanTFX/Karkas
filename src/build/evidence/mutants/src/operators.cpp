@@ -44,7 +44,11 @@ bool any_order(std::string_view function) {
 
 class Scan {
  public:
-  Scan(const project::Language& lang, std::string_view text) : lang_(lang.id), text_(text), code_(analysis::mask_code(lang, text, true)) {
+  // `value`: the text stands in a string and holds no statement.
+  Scan(const project::Language& lang, std::string_view text, bool value = false) : language_(lang), lang_(lang.id), value_(value), text_(text) {
+    auto parts = analysis::code_parts(lang, text);
+    code_ = std::move(parts.code);
+    values_ = std::move(parts.values);
     starts_.push_back(0);
     for (std::size_t i = 0; i < code_.size(); ++i) {
       if (code_[i] == '\n') starts_.push_back(i + 1);
@@ -59,6 +63,7 @@ class Scan {
       const auto to = static_cast<std::size_t>(line) < starts_.size() ? starts_[static_cast<std::size_t>(line)] - 1 : code_.size();
       one_line(from, to);
     }
+    for (const auto& v : values_) in_value(v, lines);
     std::ranges::stable_sort(out_, [](const Mutation& a, const Mutation& b) { return std::tie(a.from, a.to, a.text) < std::tie(b.from, b.to, b.text); });
     const auto twice = std::ranges::unique(out_, [](const Mutation& a, const Mutation& b) { return std::tie(a.from, a.to, a.text) == std::tie(b.from, b.to, b.text); });
     out_.erase(twice.begin(), twice.end());
@@ -80,6 +85,23 @@ class Scan {
     out_.push_back({std::move(kind), line_, from, to, std::move(text), base::replace_all(std::move(shown), "\n", " ")});
   }
 
+  // `${n > 0 ? a : b}`: the same changes in what stands in a string as a value (docs/adr/0099).
+  void in_value(const Range& v, const std::vector<int>& lines) {
+    const auto line_of = [&](std::size_t at) { return static_cast<int>(std::ranges::upper_bound(starts_, at) - starts_.begin()); };
+    const int first = line_of(v.first), last = line_of(v.second);
+    std::vector<int> inside;
+    for (const int line : lines) {
+      if (line >= first && line <= last) inside.push_back(line - first + 1);
+    }
+    if (inside.empty()) return;
+    for (auto& m : Scan(language_, text_.substr(v.first, v.second - v.first), true).run(inside)) {
+      m.line += first - 1;
+      m.from += v.first;
+      m.to += v.first;
+      out_.push_back(std::move(m));
+    }
+  }
+
   void one_line(std::size_t from, std::size_t to) {
     const auto code = base::trim(std::string_view(code_).substr(from, to - from));
     if (code.empty() || (lang_ == "cpp" && code.front() == '#')) return;
@@ -91,7 +113,7 @@ class Scan {
     choices(from, to);
     answers(from, to);
     arguments(from, to);
-    statements(from, to);
+    if (!value_) statements(from, to);
   }
 
   [[nodiscard]] bool blank(std::size_t i) const { return i >= code_.size() || std::isspace(static_cast<unsigned char>(code_[i])) != 0; }
@@ -519,9 +541,12 @@ class Scan {
     if (const auto to = ended(last); to != kNone) leave_out("assignment", start, to);
   }
 
+  const project::Language& language_;
   std::string lang_;
+  bool value_;
   std::string_view text_;
   std::string code_;  // the text without its comments and what stands in strings
+  std::vector<Range> values_;  // what stands in its strings and is code
   std::vector<std::size_t> starts_;
   int line_ = 0;
   std::set<std::size_t> whole_;  // where conditions of one question begin

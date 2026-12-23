@@ -58,6 +58,27 @@ TEST_CASE("lexical: masking keeps lines, drops comments and string contents (ADR
   CHECK(l.find("function c") != std::string::npos);
 }
 
+TEST_CASE("lexical: a text without its strings, and the values that stand in them (ADR 0099)") {
+  const auto values = [](const std::string& text, const analysis::CodeParts& p) {
+    std::vector<std::string> out;
+    for (const auto& [from, to] : p.values) out.push_back(text.substr(from, to - from));
+    return out;
+  };
+  const std::string js = "s = `a ${b ? `c ${d}` : 'e'} f`; // `${g}`\nt = '${h}'\n";
+  const auto p = analysis::code_parts(*project::language_by_id("javascript"), js);
+  CHECK(p.code == "s = `" + std::string(25, ' ') + "`;" + std::string(10, ' ') + "\nt = '    '\n");
+  CHECK(values(js, p) == std::vector<std::string>{"b ? `c ${d}` : 'e'"});  // the one in it is named when this one is asked about
+  const std::string py = "x = f\"{n:>{w}} {{no}}\" + rb'{no}'\ny = f\"\"\"{a}\n {b!r}\"\"\"\n";
+  const auto q = analysis::code_parts(*project::language_by_id("python"), py);
+  CHECK(q.code == "x = f\"" + std::string(15, ' ') + "\" + rb'    '\ny = f\"\"\"   \n      \"\"\"\n");
+  CHECK(values(py, q) == std::vector<std::string>{"n", "a", "b"});
+  // A language that writes no values into its strings.
+  const std::string c = "auto s = \"${a}\";  // b\n";
+  const auto r = analysis::code_parts(*project::language_by_id("cpp"), c);
+  CHECK(r.code == analysis::mask_code(*project::language_by_id("cpp"), c, true));
+  CHECK(r.values.empty());
+}
+
 TEST_CASE("lexical: Python classes, methods, privacy, imports, entry") {
   auto f = facts("python", R"(import os, json
 from .ring import Ring

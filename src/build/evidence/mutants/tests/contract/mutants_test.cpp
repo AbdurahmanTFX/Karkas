@@ -237,6 +237,34 @@ TEST_CASE("mutants: choices and filters of Python inside of a line") {
   CHECK(long_ones == std::vector<std::string>{"def f():\n    pass\n    return \"\"\"three\n    \"\"\"\n", "def f():\n    x.doc = \\\n    \"\"\"one\n    two\"\"\"\n    return None\n"});
 }
 
+TEST_CASE("mutants: a value in a string is code, the words around it are not (ADR 0099)") {
+  const std::string text = "const s = `n < 1 ${n > 0 ? `left ${n + 1} < 7` : 'none'} not 5`;\n"
+                           "log(`${all.filter((x) => !x.done)\n"
+                           "  .length === 2 && ok}`);\n"
+                           "const plain = 'a ${n > 0}';\n";
+  const auto js = changes("javascript", text);
+  CAPTURE(base::join(js, "\n"));
+  CHECK(has(js, "compare: const s = `n < 1 ${n >= 0 ? `left ${n + 1} < 7` : 'none'} not 5`;"));
+  CHECK(has(js, "constant: const s = `n < 1 ${n > 1 ? `left ${n + 1} < 7` : 'none'} not 5`;"));
+  CHECK(has(js, "condition: const s = `n < 1 ${n > 0 ? 'none' : `left ${n + 1} < 7`} not 5`;"));
+  CHECK(has(js, "arithmetic: const s = `n < 1 ${n > 0 ? `left ${n - 1} < 7` : 'none'} not 5`;"));
+  CHECK(has(js, "constant: const s = `n < 1 ${n > 0 ? `left ${n + 0} < 7` : 'none'} not 5`;"));
+  CHECK(has(js, "logic: log(`${all.filter((x) => x.done)"));
+  CHECK(has(js, "compare: .length !== 2 && ok}`);"));
+  CHECK(has(js, "constant: .length === 3 && ok}`);"));
+  CHECK(has(js, "logic: .length === 2 || ok}`);"));
+  CHECK(has(js, "call: ;"));
+  CHECK(js.size() == 10);
+  CHECK(changes("javascript", text, {3}).size() == 3);  // only in the lines that are asked for
+
+  const auto py = changes("python", "size = f\"{a if c else b:>{width}} {total + 1!r} {{x > 1}}\"\nplain = \"{n + 1}\"\n");
+  CAPTURE(base::join(py, "\n"));
+  CHECK(has(py, "condition: size = f\"{a if not (c) else b:>{width}} {total + 1!r} {{x > 1}}\""));
+  CHECK(has(py, "arithmetic: size = f\"{a if c else b:>{width}} {total - 1!r} {{x > 1}}\""));
+  CHECK(has(py, "constant: size = f\"{a if c else b:>{width}} {total + 0!r} {{x > 1}}\""));
+  CHECK(py.size() == 3);
+}
+
 TEST_CASE("mutants: some of many, the same for the same seed, from every kind") {
   std::vector<Mutant> all;
   for (int i = 0; i < 100; ++i) {

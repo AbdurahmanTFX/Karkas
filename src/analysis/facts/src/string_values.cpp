@@ -65,6 +65,7 @@ class Strings {
   struct One {
     std::size_t from = 0;  // with the letters before its quote
     std::size_t end = 0;   // behind its last quote
+    Span inside;           // between its quotes
     std::vector<Span> values;
   };
   // The string whose quote stands at `quote`.
@@ -93,6 +94,7 @@ class Strings {
       i += escapes && text_[i] == '\\' ? 2 : 1;
     }
     out.end = std::min(starts(i, mark) ? i + mark.size() : i, text_.size());
+    out.inside = {std::min(quote + mark.size(), out.end), std::min(i, text_.size())};
     return out;
   }
 
@@ -172,6 +174,22 @@ std::string code_with_values(const project::Language& lang, std::string_view tex
     for (const auto& [from, to] : s.values) out.replace(from, to - from, code_with_values(lang, text.substr(from, to - from)));
     return s.end;
   });
+}
+
+CodeParts code_parts(const project::Language& lang, std::string_view text) {
+  const auto* syntax = syntax_of(lang);
+  if (syntax == nullptr) return {mask_code(lang, text, true), {}};
+  CodeParts out;
+  const Strings strings(lang, *syntax, text);
+  out.code = masked(lang, text, true, [&](std::size_t quote, std::string& code) {
+    const auto s = strings.at(quote);
+    for (auto i = s.inside.first; i < s.inside.second; ++i) {
+      if (code[i] != '\n') code[i] = ' ';
+    }
+    out.values.insert(out.values.end(), s.values.begin(), s.values.end());
+    return s.end;
+  });
+  return out;
 }
 
 }  // namespace kk::analysis

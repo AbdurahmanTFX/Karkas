@@ -20,7 +20,7 @@ use     project.model
 inv     a change that does not build is not counted
 inv     the copy is as it was when it ends
 inv     a change of Python or JavaScript is still code of that language
-part    operators code=0ba8a50509b681fb operators.cpp
+part    operators code=10ddf6397dc77484 operators.cpp
 part    mutants code=32f5b9440db9182e mutants.cpp mutants.hpp
 give    operators.G1 computes(mutant) ev=mutated,mutations_of at=ff9cfe1b2d4963a1
 give    mutants.G1 measures(kill_rate) ev=GuaranteeCheck::kill_rate,check_guarantee at=aa35984fd374322e

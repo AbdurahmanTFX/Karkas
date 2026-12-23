@@ -4,9 +4,11 @@
 // the declarations (with their scope, parameter count and whether other files see them), the imports
 // and the called names. The result has the shape of the tree-sitter facts of C/C++ (analysis::FileFacts),
 // so the index, the drift checks, import and kk_locate treat every language alike.
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "kk/analysis/analyzer.hpp"
@@ -25,6 +27,13 @@ FileFacts analyze_lexical(const project::Language& lang, std::string_view text, 
 // The text with comments (and with `strings`, the insides of string literals) replaced by spaces;
 // lines stay where they are.
 std::string mask_code(const project::Language& lang, std::string_view text, bool strings);
+
+// The values in strings are code too: `${x > 0 ? a : b}`, f"{f(x)}" (docs/adr/0099).
+struct CodeParts {
+  std::string code;  // the text without comments and without what stands in its strings, their quotes stay
+  std::vector<std::pair<std::size_t, std::size_t>> values;  // [from, to) in the text; what stands in the strings of a value is not named
+};
+CodeParts code_parts(const project::Language& lang, std::string_view text);
 
 // Project files by path, for resolving imports.
 class PathIndex {
