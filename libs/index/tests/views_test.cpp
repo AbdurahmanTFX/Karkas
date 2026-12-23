@@ -1,4 +1,5 @@
 #include <doctest/doctest.h>
+#include <fmt/format.h>
 
 #include <algorithm>
 
@@ -210,4 +211,17 @@ TEST_CASE("search and locate index note file contents in notes projects (BUG-04)
   CHECK(core::contains(s, "[Байеса]"));
   auto loc = (*idx)->locate("Байеса");
   CHECK(core::contains(loc, "probability_stats"));
+}
+
+TEST_CASE("views: many call lines of a card are told as one, with how many blocks they go to") {
+  ViewFixture f;
+  const auto card = f.p / "blocks/stream/ring/block.ksl";
+  auto text = test::read(card);
+  std::string calls;
+  for (int i = 0; i < 15; ++i) calls += fmt::format("call    stream.pump:function_{:02}\ncall    dsp.chain:function_{:02}\n", i, i);
+  text.insert(text.find("hist "), calls);
+  test::write(card, text);
+  const auto view = f.idx->view("stream.ring", 2);
+  REQUIRE(view);
+  CHECK_MESSAGE(core::contains(*view, "\ncall    (30 calls of 2 blocks;"), *view);
 }

@@ -243,7 +243,7 @@ std::string compact_card_calls(const std::string& text) {
   for (const auto& l : lines) {
     if (!l.starts_with("call ")) continue;
     ++calls;
-    auto target = core::trim(l.substr(5));
+    auto target = core::trim(std::string_view(l).substr(5));
     targets.insert(std::string(target.substr(0, target.find(':'))));
   }
   if (calls <= kCardCallLines) return text;

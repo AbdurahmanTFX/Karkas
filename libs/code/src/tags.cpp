@@ -206,8 +206,8 @@ std::optional<index::FileFacts> analyze_tags(const core::Language& lang, std::st
   if (lang.id == "typescript") {
     static const std::regex lists(R"((?:export\s*\{|module\.exports\s*=\s*\{)([^}]*)\})");
     for (std::cregex_iterator it(text.data(), text.data() + text.size(), lists), end; it != end; ++it) {
-      for (auto part : core::split((*it)[1].str(), ',')) {
-        auto name = core::trim(part.substr(0, part.find(" as ")));
+      for (const auto& part : core::split((*it)[1].str(), ',')) {
+        auto name = core::trim(std::string_view(part).substr(0, part.find(" as ")));
         if (auto colon = name.find(':'); colon != std::string::npos) name = core::trim(name.substr(0, colon));
         if (!name.empty()) listed.insert(std::string(name));
       }
