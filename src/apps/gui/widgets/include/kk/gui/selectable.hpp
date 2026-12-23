@@ -7,6 +7,7 @@
 #include <imgui.h>
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -46,6 +47,9 @@ class TextSelect {
   };
   // A wrapped text at the cursor: as wide as the text wrap position, else the rest of the line.
   Touch text(const char* id, std::string_view text, ImVec4 color, ImFont* font = nullptr, const std::vector<TextSpan>* spans = nullptr);
+  // The text drawn next is a cell of a table: of column `column`, with the room between `from` and `to`; a drag begins anywhere in it. What
+  // is selected has a tab between the cells of a row; a drag goes to the cell under the mouse, not to the end of the row.
+  void cell(std::size_t column, ImVec2 from, ImVec2 to) { cell_ = Cell{column, from, to}; }
   void end();
   void clear();
   // Height of a line in font sizes, for the texts drawn after it (1: set solid, as code; a running text reads
@@ -63,6 +67,10 @@ class TextSelect {
     ImGuiID piece = 0;
     std::size_t off = 0;
   };
+  struct Cell {
+    std::size_t column = 0;
+    ImVec2 from, to;
+  };
   struct Layout {
     std::size_t hash = 0;
     float width = 0, size = 0;
@@ -77,6 +85,7 @@ class TextSelect {
   bool dragging_ = false;
   float leading_ = 1.0f;
   std::string_view message_;
+  std::optional<Cell> cell_;  // what the text drawn next is
   // This frame.
   bool inside_ = false;  // between the two ends while the pieces are drawn
   int ends_seen_ = 0;

@@ -13,6 +13,7 @@ fn      copy_button(id, text) -> bool
 fn      ellipsize(s, width) -> string
 fn      md_pieces(markdown) -> vector<MdPiece>
 fn      markdown_text(sel, id, pieces, width) -> string
+fn      cell(column, from, to) -> void
 use     base.markdown
 use     base.text
 use     project.schema

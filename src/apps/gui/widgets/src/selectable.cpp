@@ -6,6 +6,8 @@
 #include <cctype>
 #include <cfloat>
 #include <functional>
+#include <optional>
+#include <utility>
 
 #include "kk/gui/i18n.hpp"
 #include "kk/gui/icons.hpp"
@@ -239,6 +241,7 @@ void TextSelect::clear() {
 
 TextSelect::Touch TextSelect::text(const char* id, std::string_view s, ImVec4 color, ImFont* font, const std::vector<TextSpan>* spans) {
   if (font != nullptr) ImGui::PushFont(font);
+  const auto cell = std::exchange(cell_, std::nullopt);
   ImGuiWindow* win = ImGui::GetCurrentWindow();
   ImGuiID pid = ImGui::GetID(id);
   ImFont* f = ImGui::GetFont();
@@ -255,7 +258,8 @@ TextSelect::Touch TextSelect::text(const char* id, std::string_view s, ImVec4 co
   // An item of its own: a press holds the mouse until it is released (the drag selects, the
   // window does not move), hovering respects windows and popups over it.
   ImVec2 size(std::max(1.0f, l.max_w), h);
-  ImRect bb(pos, ImVec2(pos.x + size.x, pos.y + size.y));
+  const ImRect words(pos, ImVec2(pos.x + size.x, pos.y + size.y));
+  const ImRect bb = cell ? ImRect(cell->from, cell->to) : words;
   ImGui::ItemSize(size);
   bool visible = ImGui::ItemAdd(bb, pid);
   bool hovered = false;
@@ -272,6 +276,7 @@ TextSelect::Touch TextSelect::text(const char* id, std::string_view s, ImVec4 co
   if (anchor_.piece != 0) {
     bool a = anchor_.piece == pid;
     bool z = focus_.piece == pid;
+    const bool empty_cell = cell && s.empty() && (a || z || inside_);  // it keeps its place in the row
     if (a && z) {
       sb = std::min(anchor_.off, focus_.off);
       se = std::max(anchor_.off, focus_.off);
@@ -293,8 +298,8 @@ TextSelect::Touch TextSelect::text(const char* id, std::string_view s, ImVec4 co
     }
     sb = char_start(s, sb);
     se = char_start(s, std::min(se, s.size()));
-    if (se > sb) {
-      if (parts_n_++ > 0) parts_ += '\n';
+    if (se > sb || empty_cell) {
+      if (parts_n_++ > 0) parts_ += cell && cell->column > 0 ? '\t' : '\n';
       parts_.append(s.substr(sb, se - sb));
     }
   }
@@ -307,7 +312,7 @@ TextSelect::Touch TextSelect::text(const char* id, std::string_view s, ImVec4 co
     return ruler.at(lb, le, m.x - pos.x);
   };
   Touch touch;
-  if (hovered && !l.lines.empty()) {
+  if (hovered && !l.lines.empty() && words.Contains(io.MousePos)) {
     const auto [lb, le] = line_at(io.MousePos);
     if (const auto c = ruler.at(lb, le, io.MousePos.x - pos.x, 1.0f); c < le) touch.at = c;
   }
@@ -338,10 +343,12 @@ TextSelect::Touch TextSelect::text(const char* id, std::string_view s, ImVec4 co
     menu_piece_.assign(message_.empty() ? s : message_);
     open_menu_ = true;
   }
-  // While dragging: the place under the mouse — in the last piece that starts above it.
-  if (dragging_) {
+  // While dragging: the place under the mouse — in the last piece that starts above it; of the cells of its row in the last one that
+  // starts left of it.
+  const bool beyond = cell && cell->column > 0 && io.MousePos.x < cell->from.x && io.MousePos.y < cell->to.y;
+  if (dragging_ && !beyond) {
     float my = io.MousePos.y;
-    if (my >= pos.y) {
+    if (my >= bb.Min.y) {
       have_target_ = true;
       target_ = my < pos.y + h ? Pos{pid, off_at(io.MousePos)} : Pos{pid, s.size()};
     } else if (!have_target_) {
