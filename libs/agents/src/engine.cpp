@@ -4509,13 +4509,13 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
   };
   // A ticket that asks for the build of a project that does not build, or whose code leaves out calls of its cards: no
   // orchestrator picks a block for it, one agent gets all of it (docs/adr/0085).
-  if (const auto asked = agent.empty() ? build_ask(request) : BuildAsk::No; asked != BuildAsk::No && before.known && !planned) {
+  if (const auto wanted_build = agent.empty() ? build_ask(request) : BuildAsk::No; wanted_build != BuildAsk::No && before.known && !planned) {
     auto v = m.judge(first, before, limit, {}, {}, true);
     if (!v.open.empty()) {
       m.note(id, "the ticket asks for the build: one agent repairs all blocks, no orchestrator");
       if (auto end = repair(v, true, "The ticket asks for a project that builds:")) return *end;
       const bool built = v.open.empty();
-      if (built && asked == BuildAsk::Also) {
+      if (built && wanted_build == BuildAsk::Also) {
         before = baseline_of(v.run);
         before.pages = m.page_faults();
         m.note(id, "the whole project builds now; the rest of the request goes to the orchestrator");
@@ -4593,9 +4593,9 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
       std::string verify, next;
       if (agent == "architect") {
         auto now = m.schema();
-        auto issues = now ? core::check_schema(*now) : std::vector<core::Issue>{};
-        good = good && now && !core::has_errors(issues);
-        verify = !now ? now.error().message : core::has_errors(issues) ? shorten(issues_text(issues), 300) : "the schema has no errors";
+        auto card_issues = now ? core::check_schema(*now) : std::vector<core::Issue>{};
+        good = good && now && !core::has_errors(card_issues);
+        verify = !now ? now.error().message : core::has_errors(card_issues) ? shorten(issues_text(card_issues), 300) : "the schema has no errors";
         next = good ? "review the cards and api/, then karkas approve api " + current : "correct the cards, then karkas approve api " + current;
       } else {
         auto tr = m.tests->build_and_test({current});
@@ -4955,9 +4955,9 @@ kk::Result<std::string> Engine::run_ticket(const std::string& id, bool force, co
         return close(std::move(lines), agent.empty() && build_ask(request) != BuildAsk::No);
       }
       if (orch && res.terminal_tool == "escalate") {
-        auto note = sget(in, "note");
-        m.trail(id, level_entry(0, role, {{"at", "root"}, {"outcome", "escalated"}, {"why", shorten(note, 160)}}));
-        return finish(core::TicketStatus::Escalated, {{"status", "escalated", {}, 0}, {"note", note, {}, 0}});
+        auto why = sget(in, "note");
+        m.trail(id, level_entry(0, role, {{"at", "root"}, {"outcome", "escalated"}, {"why", shorten(why, 160)}}));
+        return finish(core::TicketStatus::Escalated, {{"status", "escalated", {}, 0}, {"note", why, {}, 0}});
       }
       if (!orch && res.terminal_tool == "report") {
         m.trail(id, level_entry(level, role, {{"at", current}, {"outcome", "not_here"}, {"why", shorten(sget(in, "cause"), 160)}}));

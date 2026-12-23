@@ -898,7 +898,6 @@ std::string Index::locate(std::string_view text, int limit) {
   // Equal scores: the block more is depended upon first (rank over who depends on whom, ADR 0058).
   std::map<std::string, double> rank;
   {
-    auto snap = snapshot();
     std::map<std::string, int> at;
     for (const auto& b : snap.blocks) at.emplace(b.id, static_cast<int>(at.size()));
     std::vector<std::pair<int, int>> deps;  // i -> j: i depends on j

@@ -213,10 +213,10 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   auto* ready = ticket->add_subcommand("ready", "tickets ready to run (their needs closed), which can run together, who waits for whom");
   ready->callback([&app] {
     core::TicketStore store(app.root());
-    auto all = store.list();
-    if (!all) die(all.error().str());
+    auto tickets = store.list();
+    if (!tickets) die(tickets.error().str());
     auto schema = core::load_schema(app.root());
-    std::cout << core::ticket_graph_text(core::ticket_graph(*all, schema ? &*schema : nullptr));
+    std::cout << core::ticket_graph_text(core::ticket_graph(*tickets, schema ? &*schema : nullptr));
   });
   // Ready tickets side by side (docs/adr/0063): each in a karkas process of its own (an engine, an index
   // connection, a sandbox per ticket); a batch shares no block.
@@ -226,19 +226,19 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   run_ready->callback([&app] {
     auto schema = core::load_schema(app.root());
     std::mutex out_mu;
-    auto runs = core::run_ready_tickets(app.root(), schema ? &*schema : nullptr, parallel, [&](const std::string& id) {
+    auto runs = core::run_ready_tickets(app.root(), schema ? &*schema : nullptr, parallel, [&](const std::string& one) {
       {
         std::lock_guard lk(out_mu);
-        std::cout << id << ": started\n" << std::flush;
+        std::cout << one << ": started\n" << std::flush;
       }
       runner::RunOptions o;
-      o.argv = {core::self_executable().string(), "ticket", "run", id};
+      o.argv = {core::self_executable().string(), "ticket", "run", one};
       o.cwd = app.root();
       o.clean_env = false;  // the agents need the user's keys and settings, as in karkas ticket run
       o.timeout = std::chrono::hours(6);
       auto r = runner::run(o);
       std::lock_guard lk(out_mu);
-      for (const auto& line : core::split(r ? r->output : r.error().message, '\n')) std::cout << "  " << id << " | " << line << "\n";
+      for (const auto& line : core::split(r ? r->output : r.error().message, '\n')) std::cout << "  " << one << " | " << line << "\n";
     });
     if (runs.empty()) {
       std::cout << "no ready tickets (karkas ticket ready shows who waits for whom)\n";
