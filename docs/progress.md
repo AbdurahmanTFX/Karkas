@@ -1470,11 +1470,44 @@
 - The window: "Parts and formulas" in the inspector, a tick confirms a guarantee, the price before the writing.
 - `karkas trial`: the measurement on real tasks, announced and closed by sums before it runs, five sides, a hidden test for each task, thresholds of the gates (bench/README.md).
 - Measured without a model: tokens to read again after a commit, median: this repository 157,584, 42,799 and 24,401; zstd 30,356, 6,780 and 4,767 (whole blocks, parts, functions). The graph finds 95.1 % of the calls the
-  compiler sees in zstd; a search among 1,000 parts for ten needs takes about 40 ms.
+  compiler sees in zstd and 96.1 % of those in this repository; a search among 1,000 parts for ten needs takes about 40 ms.
 - Repaired on the way: the build Karkas made up for imported code with a Makefile (it compiled nothing and left files behind), the names of functions after an export macro and
   what stands behind a comment inside a macro (C headers), numbers written as text in calls of the MCP server.
-- Karkas on itself: the new layer has its formulas (56 parts, 169 guarantees, words.ksl), written by hand from the code; the older layers have none yet: that costs money.
-- Not done without the user: a trial with models (gates G1 and G2), and what comes after them (an own model, a shop of cards, a subscription).
-- Approved changes C-0014 to C-0034; the blocks of the old bench and the trial are in the group `agents.bench`.
-- Checked: 1247 of 1247 tests on Linux, `karkas check` 120 blocks, 0 errors, 26 warnings. No Windows build was made.
-- Open: T-0009 (`karkas edit --dry-run batch` writes the edits), T-0010 (every program started is slow where the limit of open files is high), T-0012 (export macros in the api of an imported C or C++ library).
+- Karkas on itself: the new layer has its formulas, the shop and ADR 0097 included (68 parts, 208 guarantees, words.ksl), written by hand from the code; the older layers have none yet: that costs money.
+- Checked again before the next stage, on projects in Python, JavaScript and C++ and on this repository. Repaired then: tests that were not asked again when only a constant had
+  changed, functions that counted as run because their file was loaded, a change of a Python file within the same second that was never run, a word of another language taken for a method (`done`,
+  `include`), calls of `.at()` and `.every()` taken for calls into a block, programs left running after a timeout, proofs that name a test that is gone.
+- Found when the whole branch was read again: a tracked folder is moved out of the project and a link takes its place, then the copy the tests run in could remove the files behind the link. What lies behind a
+  link is now neither copied nor changed nor removed. And a call with a namespace in front (`agents::mark` inside `Engine::mark`) was taken for the method it stands in, so the formula of the group above the
+  marker missed its main guarantee.
+- When tests vouch for a guarantee was decided wrong at first (half of the wrong changes have to be noticed by its own tests: a function that keeps two promises failed for the other one). Since C-0045: half
+  of them, or some while all tests of the block notice four of five.
+- Not done without the user: a trial with models (gates G1 and G2 of the plan). The next stage was begun on the checks above and the user's word, not on these gates.
+- Approved changes C-0014 to C-0038 and C-0045; the blocks of the old bench and the trial are in the group `agents.bench`.
+- Checked at that point: 1247 of 1247 tests on Linux, `karkas check` 120 blocks, 0 errors, 26 warnings. No Windows build was made.
+- Open: T-0009 (`karkas edit --dry-run batch` writes the edits), T-0010 (every program started is slow where the limit of open files is high), T-0012 (export macros in the api of an imported C or C++ library),
+  T-0013 (`agents.engine.designer` calls a function of `project.records` without a link on its card, and no check says so).
+
+## ADR 0096 — the shop of ready blocks (2026-12-23)
+
+- 27 nodes and 4 kits in `templates/shop`: cache, retry, rate_limiter, circuit_breaker, idempotency, event_bus, job_queue, scheduler, outbox, permissions, sessions, passwords, login, validator, logger, feature_flags, router,
+  messages, settings, migrations, search_index, pager, undo, save_file, fixed_step, object_pool, state_machine; `web_service`, `desktop_editor`, `game`, `worker`. Each a card with its formula, code in C++, Python and JavaScript
+  (passwords have none in C++: that would take a library) and its tests. All of it is new and only uses what the language brings.
+- A layer `shop` between `build` and `models`: the catalogue, the choice by guarantees (the smallest sets of nodes that give what is asked, what two nodes have in common), taking a node as a change C-NNNN, the check by
+  small wrong changes, a block of a project as a node of one's own folder.
+- Where one meets it: `karkas shop`, the tool `kk_shop`, the page "Ready blocks" of the window, the architect of a new project, who names a node on a card and leaves the rest to the program. Imported projects get none
+  from an agent: replacing code that works is a decision of a person (`--anyway`).
+- Every node was measured in every language it has: the share of the small wrong changes that its tests notice stands on its card and counts for these files only. A test of `shop.catalogue` holds every node to the rule of C-0045.
+- The tests of all nodes run in ctest too (`tests/nodes`); a test takes nodes into a Python, a JavaScript and a C++ project, approves them and runs their tests.
+- Approved changes C-0039 to C-0044.
+
+## ADR 0097 — a model of one's own for the formulas (2026-12-23)
+
+- `karkas spec lessons` writes the formulas that tests or a human vouch for as questions and answers, `[models.x] answers = "schema"` holds a model to the form of the answer, `karkas spec mark --afresh` and
+  `karkas spec accept` measure whether it may take the place of a stronger one. How to go through it: docs/own-model.md.
+- Checked without a model: every lesson is the question a marker gets, word for word, and a model that knows the lessons writes the same cards again; the acceptance on made-up answers (ADR 0097).
+- Not done: no model was trained and none was asked. That costs a machine or money.
+- Approved change C-0046.
+- Checked, ADR 0095 to 0097 together: 1620 of 1620 tests on Linux (54 of them the nodes of the shop), `karkas check` 128 blocks, 0 errors, 24 warnings (19 steps and panels whose tests are in `tests/integration`,
+  5 files without a block). All nodes of the shop in one project: 27 in Python, 27 in JavaScript, 26 in C++, no error, their tests pass. The parts for Windows were compiled, not run.
+- Not planned here: the subscription and the background agent of the plan are decisions about a product, as the plan says itself.
