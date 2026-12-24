@@ -24,3 +24,11 @@ computed in advance from the text width. Added on request:
 - Text follows the size: font scale = min(width / default width, height / default height),
   clamped to 0.55–2.5; line spacing scales with it; lines that do not fit end with "…";
   ports that do not fit fold into "+N" pins (links to hidden ports attach there).
+- The text of the schema has one size at zoom 1 (2026-12-24, T-0001): 15 px, whatever `ui_scale` and the scale of the
+  display ask for. It was the text of the window before: at 150 % the blocks grew and their saved places did not, so they
+  lay on each other. Places, sizes set by hand, bends and sketches are in units of that one text now. A larger text of the
+  window shows the schema at a larger zoom: "Fit to view" zooms in to 1.5 times the text size at most, and a new
+  `ui_scale` zooms the open schema around its middle. Menus and tips over the schema have the text of the window.
+  Not chosen: to convert the saved places by the text size when they are read and written; the files do not say at which
+  size they were saved. So a level arranged by hand at another text size or on a display of another scale lies farther
+  apart (below 100 %: closer) than it did, once. `block_scale` changes the sizes and not the places, as before.

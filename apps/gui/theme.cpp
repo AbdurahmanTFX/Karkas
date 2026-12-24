@@ -6,6 +6,7 @@
 #include <cmath>
 #include <filesystem>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "anim.hpp"
@@ -18,6 +19,10 @@ std::vector<std::span<const unsigned char>> ui_fonts();  // generated: assets/fo
 namespace kk::gui::theme {
 
 namespace {
+// Of the interface on a display of scale 1, and of the schema everywhere.
+constexpr float kTextPx = 15.0f;
+constexpr ImVec2 kItemSpacing(8, 6);
+
 ImFont* g_ui = nullptr;
 ImFont* g_heading = nullptr;
 ImFont* g_title = nullptr;
@@ -82,7 +87,7 @@ void apply(float scale) {
   s.WindowPadding = ImVec2(12, 10);
   s.FramePadding = ImVec2(10, 5);
   s.CellPadding = ImVec2(8, 5);
-  s.ItemSpacing = ImVec2(8, 6);
+  s.ItemSpacing = kItemSpacing;
   s.ItemInnerSpacing = ImVec2(6, 4);
   s.IndentSpacing = 16;
   s.ScrollbarSize = 10;
@@ -232,7 +237,7 @@ void begin_frame() {
 
 void load_fonts(float scale, const std::string& configured_ui_font) {
   ImGuiIO& io = ImGui::GetIO();
-  float size = 15.0f * scale;
+  float size = kTextPx * scale;
   // Inter and JetBrains Mono, embedded (ADR 0071): regular, medium, semibold, mono.
   const auto embedded = ui_fonts();
   auto ui = first_existing({configured_ui_font});
@@ -329,5 +334,45 @@ ImFont* md_heading_font(int level) {
   if (level >= 1 && level <= 3 && g_md_h[level - 1] != nullptr) return g_md_h[level - 1];
   return md_font(true, false);
 }
+
+namespace {
+
+float g_window_scale = 0;  // of the fonts for the text of the window, while that of the schema is in use, else 0
+ImVec2 g_window_spacing;
+
+float schema_scale() { return kTextPx / g_ui->FontSize; }
+
+void use_text(float scale, ImVec2 spacing) {
+  ImGui::GetIO().FontGlobalScale = scale;
+  ImGui::PushFont(ImGui::GetFont());  // takes the scale over
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, spacing);
+}
+
+void back_to(float scale) {
+  ImGui::PopStyleVar();
+  ImGui::GetIO().FontGlobalScale = scale;
+  ImGui::PopFont();
+}
+
+}  // namespace
+
+float text_scale() { return (g_window_scale > 0 ? g_window_scale : ImGui::GetIO().FontGlobalScale) / schema_scale(); }
+
+ImVec2 schema_letter() {
+  const SchemaText schema;
+  return ImVec2(ImGui::CalcTextSize("abcdefghijklmnopqrstuvwxyz").x / 26.0f, ImGui::GetTextLineHeightWithSpacing());
+}
+
+SchemaText::SchemaText() {
+  g_window_scale = ImGui::GetIO().FontGlobalScale;
+  g_window_spacing = ImGui::GetStyle().ItemSpacing;
+  use_text(schema_scale(), kItemSpacing);
+}
+
+SchemaText::~SchemaText() { back_to(std::exchange(g_window_scale, 0.0f)); }
+
+WindowText::WindowText() { use_text(g_window_scale, g_window_spacing); }
+
+WindowText::~WindowText() { back_to(schema_scale()); }
 
 }  // namespace kk::gui::theme

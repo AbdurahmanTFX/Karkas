@@ -532,8 +532,9 @@ int main(int argc, char** argv) {
         kk::gui::theme::begin_frame();
         kk::gui::viewports::keep_floating_inside();
         kk::gui::corners::begin_frame(!kk::gui::viewports::enabled() || kk::gui::viewports::virtual_positions());
-        ui.request().char_w = ImGui::CalcTextSize("abcdefghijklmnopqrstuvwxyz").x / 26.0f;
-        ui.request().line_h = ImGui::GetTextLineHeightWithSpacing();
+        const ImVec2 letter = kk::gui::theme::schema_letter();
+        ui.request().char_w = letter.x;
+        ui.request().line_h = letter.y;
         bool animate = ui.draw(model, first);
         draw_pointer();
         double draw_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();

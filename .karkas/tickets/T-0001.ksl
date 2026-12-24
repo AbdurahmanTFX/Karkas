@@ -1,6 +1,9 @@
 @ticket T-0001
 kind    bug
 origin  human
-status  open
+status  closed
 scope   apps.gui
 symptom With the interface text at 150% (Settings, ui_scale 1.5) the blocks of a level overlap: their sizes grow with the text, their saved positions do not. Seen on a 4-block level arranged at 100%.
+--- result
+status  closed
+note    the schema has a text of one size at zoom 1 and is shown at a larger zoom where the window's text is larger; tests: schema text: blocks are measured alike, canvas: a larger text of the window shows the schema larger

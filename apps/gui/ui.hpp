@@ -22,6 +22,7 @@
 #include "feed.hpp"
 #include "history.hpp"
 #include "images.hpp"
+#include "canvas_fit.hpp"
 #include "cleared.hpp"
 #include "kk/agents/prototype.hpp"
 #include "kk/core/config.hpp"
@@ -47,12 +48,6 @@ struct EditorContext;
 }  // namespace ax::NodeEditor
 
 namespace kk::gui {
-// Fits the blocks of `editor` into the screen part [free_min, free_max] of its canvas
-// [view_min, view_max] (panels cover the rest), zooming in at most to `max_zoom` (canvas_fit.cpp).
-void fit_canvas(ax::NodeEditor::EditorContext* editor, ImVec2 view_min, ImVec2 view_max, ImVec2 free_min, ImVec2 free_max, float max_zoom);
-// Locked: blocks of `editor` are not dragged and its points do not start new links; selecting and
-// moving the view stay (canvas_fit.cpp, ADR 0045).
-void lock_canvas(ax::NodeEditor::EditorContext* editor, bool locked);
 // Forgets what the schema canvas keeps between frames (another project is opened).
 void reset_canvas_caches();
 }  // namespace kk::gui
@@ -524,6 +519,7 @@ class Ui {
   BlockColors colors_;
   std::string applied_layout_;
   std::string navigated_view_;
+  TextZoom text_zoom_;
   std::map<std::string, std::pair<float, float>> placed_;  // node positions we set
   std::set<std::string> active_blocks_;
   double pulse_ = 0;

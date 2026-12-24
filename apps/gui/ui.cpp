@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <optional>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -507,6 +508,24 @@ struct GraphProfile {
   }
 };
 GraphProfile g_prof;
+
+// Within the schema: a menu, a window or a tip over it, out of its zoom and with the text of the window.
+class OverSchema {
+ public:
+  OverSchema() {
+    ed::Suspend();
+    text_.emplace();
+  }
+  ~OverSchema() {
+    text_.reset();
+    ed::Resume();
+  }
+  OverSchema(const OverSchema&) = delete;
+  OverSchema& operator=(const OverSchema&) = delete;
+
+ private:
+  std::optional<theme::WindowText> text_;
+};
 }  // namespace
 
 void Ui::draw_graph(const Model& m) {
@@ -527,6 +546,7 @@ void Ui::draw_graph(const Model& m) {
   const bool locked = settings_.schema_locked;
   lock_canvas(ed_, locked);
   ed::Begin("schema");
+  std::optional<theme::SchemaText> schema_text(std::in_place);  // up to its end
   // The editor starts on its underlay channel: over the grid, under lines and blocks. Lines the
   // user bent are drawn there, so they lie like the editor's own lines.
   const int underlay_channel = ImGui::GetWindowDrawList()->_Splitter._Current;
@@ -1451,7 +1471,7 @@ void Ui::draw_graph(const Model& m) {
       ImVec2 one = f->CalcTextSizeA(base, FLT_MAX, 0.0f, card.c_str());
       float k = std::min((inner_w + 2 * kPadX) * 0.86f / std::max(1.0f, one.x), (inner_h + 2 * kPadY) * 0.78f / std::max(1.0f, one.y));
       // ... but the names of one view about alike: no larger on screen than a title.
-      k = std::max(std::min(k, 1.35f * ImGui::GetFontSize() / (ImGui::GetCurrentWindow()->FontWindowScale * base * std::max(ed::GetCurrentZoom(), 0.05f))), 0.5f);
+      k = std::max(std::min(k, 1.35f * theme::text_scale() * ImGui::GetFontSize() / (ImGui::GetCurrentWindow()->FontWindowScale * base * std::max(ed::GetCurrentZoom(), 0.05f))), 0.5f);
       ImVec2 ts(one.x * k, one.y * k);
       ImVec2 c(o.x + inner_w * 0.5f, o.y + inner_h * 0.5f);
       ImVec4 col = is_ghost ? theme::col(theme::kGreen) : theme::col(theme::light() ? theme::kText : theme::kLift);
@@ -2204,9 +2224,10 @@ void Ui::draw_graph(const Model& m) {
       const auto* sb = snap.block(src);
       ok = ok && sb != nullptr && sb->kind != "group";
       if (!ok) {
-        ed::Suspend();
-        ImGui::SetTooltip("%s", tr("From a note to another note or a topic"));
-        ed::Resume();
+        {
+          const OverSchema over;
+          ImGui::SetTooltip("%s", tr("From a note to another note or a topic"));
+        }
         ed::RejectNewItem(theme::col(theme::kRed), 2.0f);
       } else if (ed::AcceptNewItem(theme::col(theme::kGreen), 3.0f)) {
         w_.link_notes(src, dst);
@@ -2224,10 +2245,9 @@ void Ui::draw_graph(const Model& m) {
       bool ok = (call || data) && pa[0] != pb[0];
       if (!ok) {
         bool block_to_block = pa.size() == 3 && pb.size() == 3 && pa[1].empty() && pb[1].empty();
-        ed::Suspend();
+        const OverSchema over;
         ImGui::SetTooltip("%s", block_to_block ? tr("Drop it on a function")
                                                : tr("These two points cannot be linked"));
-        ed::Resume();
       }
       if (ok && ed::AcceptNewItem(theme::col(theme::kGreen), 3.0f)) {
         std::string fa = pa[0], fp = pa[1], tb = pb[0], tp = pb[2] == "in" ? pb[1] : "";
@@ -2329,7 +2349,7 @@ void Ui::draw_graph(const Model& m) {
       canvas_selected_ = id;
     }
   }
-  ed::Suspend();
+  std::optional<OverSchema> over_schema(std::in_place);
   bool menu_open = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
   if (auto hl = ed::GetHoveredLink(); hl && !menu_open) {
     if (auto text = bundle_text(hl.Get()); !text.empty()) ImGui::SetTooltip("%s", text.c_str());
@@ -2599,7 +2619,8 @@ void Ui::draw_graph(const Model& m) {
     ImGui::EndPopup();
   }
   sketch_popups(m);
-  ed::Resume();
+  over_schema.reset();
+  text_zoom_.follow(ed_, theme::text_scale());
   // Fit the view when a level is opened (not after every move or resize).
   if (navigated_view_ != view) {
     navigated_view_ = view;
@@ -2634,6 +2655,7 @@ void Ui::draw_graph(const Model& m) {
   if (!header_hit.empty() && ImGui::IsMouseClicked(0) && !shift) collapse_now = header_hit;
   hover_frame_ = header_frame;
   g_prof.mark(6);
+  schema_text.reset();
   ed::End();
   g_prof.mark(7);
   if (locked && locked_press_ && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {  // a block or a point dragged in vain
@@ -2707,6 +2729,7 @@ void Ui::draw_graph(const Model& m) {
   if (arrange_request_) {
     arrange_request_ = false;
     if (!nested && !m.graph.nodes.empty()) {
+      const theme::SchemaText text;
       layout::Graph g = m.graph;
       const double title_line = kPadY + ImGui::GetTextLineHeight() * 0.5;  // block points sit on the title line
       for (auto& n : g.nodes) {  // the sizes the blocks have now
@@ -3110,9 +3133,10 @@ void Ui::sketch_new_link(std::uintptr_t a, std::uintptr_t b, const std::map<std:
   });
   bool ok = !from.empty() && !to.empty() && from != to && !dup;
   if (!ok) {
-    ed::Suspend();
-    ImGui::SetTooltip("%s", dup ? tr("This dependency is drawn already") : tr("These two points cannot be linked"));
-    ed::Resume();
+    {
+      const OverSchema over;
+      ImGui::SetTooltip("%s", dup ? tr("This dependency is drawn already") : tr("These two points cannot be linked"));
+    }
     ed::RejectNewItem(theme::col(theme::kRed), 2.0f);
     return;
   }
@@ -3130,7 +3154,8 @@ void reset_canvas_caches() {
 
 void Ui::fit_view() {
   // Into the part of the canvas below the toolbar that no panel covers.
-  fit_canvas(ed_, canvas_min_, canvas_max_, ImVec2(free_area_.min.x, free_area_.min.y + chrome_h_), free_area_.max, 1.5f);
+  fit_canvas(ed_, canvas_min_, canvas_max_, ImVec2(free_area_.min.x, free_area_.min.y + chrome_h_), free_area_.max, 1.5f * theme::text_scale());
+  text_zoom_.fitted(theme::text_scale());
 }
 
 void Ui::draw_empty(const Model& m) {

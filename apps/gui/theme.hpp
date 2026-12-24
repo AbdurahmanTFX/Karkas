@@ -48,4 +48,31 @@ ImFont* icon_font_huge();  // icons only, for cards (drawn smaller than it is ra
 ImFont* md_font(bool bold, bool italic);
 ImFont* md_heading_font(int level);
 
+// --- the text of the schema ---
+// It has one size at zoom 1, whatever the settings and the display ask for: the places and sizes a human gave the blocks are in the units
+// of this text, so they fit together at any size of the window's (T-0001). Where that is larger, the schema is shown at a larger zoom.
+
+// How large the text of the window is against that of the schema.
+[[nodiscard]] float text_scale();
+// Of the schema: how wide a letter is on average, and how high a line with the gap below it.
+[[nodiscard]] ImVec2 schema_letter();
+
+// All text to the end of its life is the schema's.
+class SchemaText {
+ public:
+  SchemaText();
+  ~SchemaText();
+  SchemaText(const SchemaText&) = delete;
+  SchemaText& operator=(const SchemaText&) = delete;
+};
+
+// Within it the text of the window again: for a menu or a tip over the schema.
+class WindowText {
+ public:
+  WindowText();
+  ~WindowText();
+  WindowText(const WindowText&) = delete;
+  WindowText& operator=(const WindowText&) = delete;
+};
+
 }  // namespace kk::gui::theme
