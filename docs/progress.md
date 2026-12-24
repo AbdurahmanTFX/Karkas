@@ -1461,4 +1461,12 @@
 - A folder that may not be read hides nothing behind it. What other programs write in hidden folders (`.venv`, `.obsidian`, a log in `.tool`) no longer makes the window
   read the whole project again. Two texts that were read after they were gone; the warnings of the compiler.
 - Cards: C-0009 (`preview_edit_script`, `generates_cmake`, three invariants).
-- Checked: 949 of 949 tests on Linux, `karkas check` 0 errors. No Windows build was made.
+- The tickets that were older than these: T-0001, blocks of a level lay on each other at an interface text of 150 % and on a display of another scale: the schema has a text of
+  one size at zoom 1 now, and a larger text of the window shows it larger (ADR 0008). T-0004, a command with quotes did not reach cmd.exe as it was written: the runner starts
+  its programs through `Child` on Windows, not through reproc, and what a program has started ends with it there too (ADR 0046). T-0005, `\x`, `C:x` and `\\server\x` counted as
+  paths inside the project. T-0006, `karkas check` was silent about a block with C or C++ code and no header: one D04 names its functions (ADR 0007). T-0002 was repaired on
+  2026-12-16 already (6597c56) and is closed now.
+- With T-0004: a variable given to a program wins over the inherited one of the same name (without a shell the program saw the old value); on Windows a quote in an argument
+  gives a pinned `.cmd` tool no second command.
+- Checked: 953 of 953 tests on Linux, `karkas check` 0 errors; the Windows cross build without the window under wine: 841 of 847 tests, real builds with the CMake, Ninja and
+  GCC of MSYS2 among them; of the other six four need git and one python3, which wine did not have, and one is about speed. Windows itself was not tried.
