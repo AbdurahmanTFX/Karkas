@@ -30,6 +30,7 @@
 #include "kk/base/text.hpp"
 #include "kk/build/repair.hpp"
 #include "kk/edit/gen.hpp"
+#include "kk/project/folders.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/page.hpp"
@@ -63,7 +64,7 @@ Result<std::string> implement(Desk& desk, const std::string& target) {
     if (!st || !st->frozen_api.contains(b.id)) not_frozen.push_back(b.id);
   }
   if (!not_frozen.empty()) {
-    return kk::fail("implement", "api/ is not frozen for: " + base::join(not_frozen, ", ") + " (karkas approve api)");
+    return kk::fail("implement", s->project.dirs.api + "/ is not frozen for: " + base::join(not_frozen, ", ") + " (karkas approve api)");
   }
   (void)edit::write_probe(*s);
   (void)edit::write_skel(*s, scope.empty() ? "all" : scope);
@@ -130,8 +131,9 @@ Result<std::string> implement(Desk& desk, const std::string& target) {
   if (base::cancel_requested()) return kk::fail("cancelled", "implement stopped by the user:\n" + out);
   parallel(todo, [&](const std::string& id) {
     auto r = run_worker(desk, {.block = id,
-                               .task = has_contract(id) ? "Implement the api/ contract of this leaf in impl/ so that every contract test passes."
-                                                        : "Implement the api/ contract of this leaf in impl/: every function and guarantee of its card."});
+                               .task = project::in_own_folders(has_contract(id) ? "Implement the api/ contract of this leaf in impl/ so that every contract test passes."
+                                                                                : "Implement the api/ contract of this leaf in impl/: every function and guarantee of its card.",
+                                                               s->project.dirs)});
     return fmt::format("worker {}: {} tier={} attempts={} ${:.4f}\n", id, r.status, r.tier, r.attempts, r.cost);
   });
   desk.reindex();

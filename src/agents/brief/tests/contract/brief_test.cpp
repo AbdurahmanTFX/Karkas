@@ -5,6 +5,7 @@
 #include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/schema.hpp"
+#include "kk/test/own_folders.hpp"
 #include "kk/test/support.hpp"
 #include "kk/test/scripted.hpp"
 
@@ -90,4 +91,31 @@ TEST_CASE("review: guarantees, changes inside and outside the block, the diff, i
   CHECK_FALSE(base::contains(*r, "+// stray"));  // the diff is the block's own
   CHECK(base::contains(*r, "Issues of the block"));
   CHECK(base::contains(*r, "Accept only if"));
+}
+
+TEST_CASE("brief: the folders of a block are named as the project calls them, with the files in them (T-0019, ADR 0100)") {
+  test::FixtureCopy p("wavkit");
+  test::give_own_folders(p.path());
+  const auto schema = project::load_schema(p.path());
+  REQUIRE(schema);
+  auto idx = analysis::Index::open(p.path());
+  REQUIRE(idx);
+  REQUIRE((*idx)->update());
+  const auto b = agents::make_brief(p.path(), *schema, test::test_config(), (*idx)->snapshot(), {}, "dsp.chain");
+  REQUIRE_MESSAGE(b, (b ? "" : b.error().str()));
+  CHECK_MESSAGE(base::contains(*b, "src/dsp/chain/code/chain.cpp"), *b);
+  CHECK_MESSAGE(base::contains(*b, "dsp.gain [src/dsp/gain/include/]: process(Frame[]) -> void"), *b);
+  const auto usual = test::usual_folders(*b);
+  CHECK_MESSAGE(usual.empty(), usual);
+
+  // What Karkas writes itself (the probe) is no stray change of the subagent there either.
+  git(p.path(), {"init", "-q"});
+  git(p.path(), {"add", "-A"});
+  git(p.path(), {"commit", "-q", "-m", "start"});
+  test::write(p / "src/shared/probe/include/probe.hpp", "// written anew by Karkas\n");
+  test::write(p / "src/mix/code/mix.cpp", "// stray\n");
+  const auto r = agents::make_review(p.path(), *schema, (*idx)->snapshot(), "dsp.chain");
+  REQUIRE(r);
+  CHECK_MESSAGE(base::contains(*r, "src/mix/code/mix.cpp"), *r);
+  CHECK_FALSE_MESSAGE(base::contains(*r, "shared/probe"), *r);
 }

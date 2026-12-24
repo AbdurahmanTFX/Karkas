@@ -203,11 +203,12 @@ Result<std::string> approve(Desk& desk, const std::string& what, const std::stri
       }
       return true;
     };
+    const std::string api = fresh_schema ? fresh_schema->project.dirs.api : "api";
     std::size_t imported = 0;
     for (const auto& id : fresh) {
       const auto* b = fresh_schema ? fresh_schema->find(id) : nullptr;
       if (needs_expand(id)) {
-        out += fmt::format("next: karkas expand {}  (architect writes the api/)\n", id);
+        out += fmt::format("next: karkas expand {}  (architect writes the {}/)\n", id, api);
       } else if (b == nullptr || !b->from_shop()) {
         ++imported;
       }
@@ -230,7 +231,7 @@ Result<std::string> approve(Desk& desk, const std::string& what, const std::stri
         const auto names = base::join(std::vector<std::string>(touched.begin(), touched.end()), ", ");
         out += fresh_schema && project::flat_blocks(fresh_schema->project)
                    ? fmt::format("next: karkas ticket run {}  (the workers bring {} in line with the cards)\n", tid, names)
-                   : fmt::format("next: karkas ticket run {}  (the workers update the api/ of {} to the cards)\n", tid, names);
+                   : fmt::format("next: karkas ticket run {}  (the workers update the {}/ of {} to the cards)\n", tid, api, names);
       }
       if (!fresh_schema || !project::flat_blocks(fresh_schema->project)) out += "then: karkas approve api (freezes the updated contracts)\n";
       desk.reindex();
@@ -241,7 +242,7 @@ Result<std::string> approve(Desk& desk, const std::string& what, const std::stri
       desk.reindex();
       return out;
     }
-    for (const auto& id : touched) out += fmt::format("next: karkas expand {}  (the architect updates the api/ to the new card)\n", id);
+    for (const auto& id : touched) out += fmt::format("next: karkas expand {}  (the architect updates the {}/ to the new card)\n", id, api);
     out += "then: karkas approve api, karkas implement <block>\n";
     desk.reindex();
     return out;

@@ -192,8 +192,8 @@ std::string check_constants(const project::Schema& schema, const std::vector<Con
   for (const auto& c : consts) {
     const auto* b = schema.find(c.block);
     if (b == nullptr) return fmt::format("const {}: no block {}", c.name, c.block);
-    if (!b->has_code() || b->external()) return fmt::format("const {}: {} has no api/ of its own to hold it", c.name, c.block);
-    if (!constants_header(schema, c.block)) return fmt::format("const {}: {} has no api/ header yet", c.name, c.block);
+    if (!b->has_code() || b->external()) return fmt::format("const {}: {} has no {}/ of its own to hold it", c.name, c.block, schema.project.dirs.api);
+    if (!constants_header(schema, c.block)) return fmt::format("const {}: {} has no {}/ header yet", c.name, c.block, schema.project.dirs.api);
   }
   return {};
 }
@@ -202,7 +202,7 @@ Result<std::vector<std::string>> write_constants(const project::Schema& schema, 
   std::vector<std::string> out;
   for (const auto& c : consts) {
     auto header = constants_header(schema, c.block);
-    if (!header) return kk::fail("const", fmt::format("{} has no api/ header for {}", c.block, c.name));
+    if (!header) return kk::fail("const", fmt::format("{} has no {}/ header for {}", c.block, schema.project.dirs.api, c.name));
     auto text = base::read_file(*header);
     if (!text) return std::unexpected(text.error());
     if (declares(*text, c.name)) continue;
@@ -233,7 +233,7 @@ Result<std::vector<std::string>> write_constants(const project::Schema& schema, 
     std::string line = fmt::format("{}{} {} {} = {};{}", indent, prefix, c.type, c.name, c.value, c.note.empty() ? "" : "  // " + c.note);
     lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at), line);
     if (auto w = base::write_file(*header, join_lines(lines)); !w) return std::unexpected(w.error());
-    out.push_back(fmt::format("{}: {} {} = {} written to api/{}", c.block, c.type, c.name, c.value, header->filename().string()));
+    out.push_back(fmt::format("{}: {} {} = {} written to {}/{}", c.block, c.type, c.name, c.value, schema.project.dirs.api, header->filename().string()));
   }
   return out;
 }
@@ -336,7 +336,7 @@ std::vector<std::string> write_declarations(const project::Schema& schema, const
     lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at), decl);
     add_includes(lines, includes);
     if (!base::write_file(*header, join_lines(lines))) continue;
-    out.push_back(fmt::format("{}: declared `{}` in api/{}", current, std::string(base::trim(decl)), header->filename().string()));
+    out.push_back(fmt::format("{}: declared `{}` in {}/{}", current, std::string(base::trim(decl)), schema.project.dirs.api, header->filename().string()));
   }
   return out;
 }

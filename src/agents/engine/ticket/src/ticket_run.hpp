@@ -22,6 +22,7 @@
 #include "kk/build/repair.hpp"
 #include "kk/build/testing.hpp"
 #include "kk/models/tokens.hpp"
+#include "kk/project/folders.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
 #include "repair_record.hpp"
@@ -193,6 +194,9 @@ class TicketRun {
   Ended check_whole(std::vector<project::ResultLine>& lines, std::vector<project::ResultLine>& checked, bool build_ticket);
   Ended by_one(const std::vector<std::string>& blocks, std::string tier, const std::string& plan_words);
   Step plan_by_one(const project::Schema& s);
+
+  // What is said to an agent or the human, with the folders of a block as this project calls them.
+  [[nodiscard]] std::string own(std::string_view said) const { return project::in_own_folders(said, cards_.project.dirs); }
 
   // --- cards that change on the way, and what blocks ask of each other (ticket_changes.cpp)
   std::string outside_limit(const std::string& diff) const;

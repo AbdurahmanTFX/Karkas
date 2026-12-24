@@ -230,7 +230,7 @@ std::string boundary_hash(const Schema& schema, const std::vector<std::string>& 
     }
     for (const auto& i : blk->invs) h += "inv " + i.text + "\n";
     if (!blk->dir.empty()) {
-      for (const auto& f : files_under(schema.root, fs::path(blk->dir) / "api")) {
+      for (const auto& f : files_under(schema.root, fs::path(blk->dir) / schema.project.dirs.api)) {
         h += "api " + f + "\n" + base::read_file(schema.root / f).value_or("") + "\n";
       }
     }
@@ -248,8 +248,8 @@ Projection projection_of(const Schema& schema, const Boundary& b) {
   for (const auto& id : b.exported) {
     const auto d = dir_of(id);
     if (d.empty()) continue;
-    p.frozen.push_back(d + "/api");
-    p.frozen.push_back(d + "/tests/contract");
+    p.frozen.push_back(d + "/" + schema.project.dirs.api);
+    p.frozen.push_back(d + "/" + schema.project.dirs.tests + "/contract");
   }
   std::error_code ec;
   auto add_file = [&](const std::string& rel) {
@@ -259,7 +259,7 @@ Projection projection_of(const Schema& schema, const Boundary& b) {
     const auto d = dir_of(id);
     if (d.empty()) continue;
     add_file(d + "/block.ksl");
-    for (const auto& f : files_under(schema.root, fs::path(d) / "api")) p.read.push_back(f);
+    for (const auto& f : files_under(schema.root, fs::path(d) / schema.project.dirs.api)) p.read.push_back(f);
   }
   for (const auto& id : b.context) {
     if (auto d = dir_of(id); !d.empty()) add_file(d + "/block.ksl");

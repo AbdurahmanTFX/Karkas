@@ -1,9 +1,12 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
+
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/team.hpp"
+#include "kk/test/own_folders.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -87,4 +90,20 @@ TEST_CASE("team: the workspace manifest round trip") {
   CHECK(back->member == "alice");
   CHECK(back->own == w.own);
   CHECK(back->boundary == w.boundary);
+}
+
+TEST_CASE("team: the boundary of a subtree knows the folders of a block as the project calls them (T-0019, ADR 0100)") {
+  kk::test::FixtureCopy p{"wavkit"};
+  kk::test::give_own_folders(p.path());
+  auto schema = project::load_schema(p.path());
+  REQUIRE(schema);
+  const auto dsp = project::boundary_of(*schema, "dsp");
+  const auto proj = project::projection_of(*schema, dsp);
+  CHECK(project::may_write(proj, "src/dsp/gain/code/gain.cpp"));
+  CHECK_FALSE(project::may_write(proj, "src/dsp/chain/include/chain.hpp"));  // frozen: others build on it
+  CHECK_FALSE(project::may_write(proj, "src/dsp/chain/checks/contract/x.cpp"));
+  CHECK(std::ranges::contains(proj.read, "src/stream/ring/include/ring.hpp"));  // what the subtree builds on
+  const auto header = p / "src/dsp/chain/include/chain.hpp";
+  kk::test::write(header, kk::test::read(header) + "// changed\n");
+  CHECK(project::boundary_of(*schema, "dsp").hash != dsp.hash);
 }

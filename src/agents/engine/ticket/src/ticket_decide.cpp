@@ -141,7 +141,7 @@ TicketRun::Step TicketRun::named_agent(const Visit& at) {
     good = good && now && !project::has_errors(issues);
     verify = !now ? now.error().message : project::has_errors(issues) ? shorten(issues_text(issues), 300)
                                                                    : "the schema has no errors";
-    next = good ? "review the cards and api/, then karkas approve api " + current_ : "correct the cards, then karkas approve api " + current_;
+    next = good ? own("review the cards and api/, then karkas approve api ") + current_ : "correct the cards, then karkas approve api " + current_;
   } else {
     auto tr = desk_.tests->all_tests({current_});
     verify = tr ? shorten(tr->text, 300) : tr.error().message;
@@ -291,10 +291,10 @@ std::string TicketRun::since_last_result(const project::Ticket& ticket) {
     words += "\nThe last result comes from an older run without a state fingerprint: check the current status of "
              "the blocks it names before you act on its advice.";
   } else if (last_state != desk_.state_hash()) {
-    words += "\nThe cards or api/ changed since the last result: its advice may be done or outdated; check the "
-             "current status of the blocks it names before you act on it.";
+    words += own("\nThe cards or api/ changed since the last result: its advice may be done or outdated; check the "
+                 "current status of the blocks it names before you act on it.");
   } else {
-    words += "\nNothing changed in the cards or api/ since the last result.";
+    words += own("\nNothing changed in the cards or api/ since the last result.");
   }
   if (force_) {
     words += "\nThe human ran this ticket again on purpose (--force): the last result's conclusion did not convince "
@@ -423,8 +423,8 @@ std::string TicketRun::named_agent_words() const {
                       : agent_ == "tester"
                           ? "\nThe human asked for the tester by name: dispatch the leaf whose tests the request is about (a group for the "
                             "integration tests of its blocks). Its tester takes the request and changes tests only."
-                          : "\nThe human asked for the architect by name: dispatch the group (or the leaf) whose design the request is about. "
-                            "Its architect changes the cards and the api/ inside it and writes no code.";
+                          : own("\nThe human asked for the architect by name: dispatch the group (or the leaf) whose design the request is about. "
+                                "Its architect changes the cards and the api/ inside it and writes no code.");
   words += fmt::format(" Put into why what the request means there{}. The ticket ends when the {} is done.",
                        bug_ ? "" : "; more blocks go into next", agent_);
   return words;

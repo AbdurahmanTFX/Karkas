@@ -221,3 +221,17 @@ TEST_CASE("repair: a page finds the file that lies elsewhere, when one file only
   CHECK(base::contains(now, "<p>theme.css</p>"));
   CHECK(build::fix_simple(*schema, {}).empty());
 }
+
+TEST_CASE("repair: a test is no file a page may mean, whatever the project calls the folder of its tests (T-0019, ADR 0100)") {
+  test::TempDir d{"fix_own"};
+  test::write(d / "project.ksl", "@project pigs\nidea    pigs\nlang    html css javascript\ndirs    blocks=src tests=checks mocks=fakes\n");
+  for (const std::string id : {"app", "gallery"}) test::write(d / ("src/" + id + "/block.ksl"), "@block " + id + "\npurpose p\nkind    leaf\nthread  any\n");
+  test::write(d / "src/gallery/show.js", "function show() {}\n");
+  test::write(d / "src/gallery/checks/unit/show.js", "show();\n");
+  test::write(d / "src/app/fakes/show.js", "function show() {}\n");
+  test::write(d / "src/app/index.html", "<html><head>\n<script src=\"show.js\"></script>\n</head></html>\n");
+  const auto schema = project::load_schema(d.path());
+  REQUIRE(schema);
+  CHECK(build::fix_simple(*schema, {}).size() == 1);
+  CHECK_MESSAGE(base::contains(test::read(d / "src/app/index.html"), "src=\"../gallery/show.js\""), test::read(d / "src/app/index.html"));
+}

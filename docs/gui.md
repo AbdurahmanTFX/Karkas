@@ -123,7 +123,13 @@ When the work of a ticket is done, the designer looks at the program in screensh
 other program by `[design] screenshot_command`) and sends back what is wrong with the picture, at most twice. The
 screenshots stay in `.karkas/design/`. The menu by the input → Agents switches the tester and the designer off and on
 (`[agents] tester`, `designer` in karkas.toml). One switched off shows as a chip by the input; a click switches it on.
-Without the tester no new tests are written, the existing ones still run.
+Without the tester no new tests are written, the existing ones still run, and nobody but its author tries the repair of a
+bug.
+
+Before the ticket of a bug closes, another agent (the tester) tries to break the repair. What it breaks goes back to the
+block in the same ticket, at most three times; after that the ticket is yours, as "fixed in part". Builds and tests run as
+long as they need: only what has printed nothing for ten minutes is ended (`[limits] silence_s`), and Stop ends them too.
+A run that was ended counts as "not finished": the ticket stays open.
 
 ## Tickets and agents
 

@@ -9,6 +9,7 @@
 #include "kk/project/lang.hpp"
 #include "kk/project/pins.hpp"
 #include "kk/project/schema.hpp"
+#include "kk/test/own_folders.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -325,4 +326,21 @@ TEST_CASE("init: the usual commands of a language, for the GUI's project page (A
   CHECK(cpp.run.empty());
   CHECK(cpp.test.empty());
   CHECK(edit::usual_commands("auto").test.empty());
+}
+
+TEST_CASE("init: the guide and the subagents name the folders of a block as the project calls them (T-0019, ADR 0100)") {
+  test::FixtureCopy p("wavkit");
+  test::give_own_folders(p.path());
+  REQUIRE(edit::write_agent_guide(p.path(), "GUIDE.md"));
+  const auto guide = test::read(p / "GUIDE.md");
+  CHECK_MESSAGE(base::contains(guide, "`src/<id>/`"), guide);
+  project::Config cfg;
+  cfg.models["cheap"].provider = "anthropic";
+  cfg.models["cheap"].model = "claude-haiku-5-5";
+  const auto agents = edit::write_claude_agents(p.path(), cfg);
+  REQUIRE_MESSAGE(agents, (agents ? "" : agents.error().str()));
+  const auto agent = test::read(p / ".claude/agents/karkas-cheap.md");
+  CHECK_MESSAGE(base::contains(agent, "include/, code/ and checks/contract/"), agent);
+  const auto usual = test::usual_folders(guide + agent);
+  CHECK_MESSAGE(usual.empty(), usual);
 }

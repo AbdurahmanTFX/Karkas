@@ -195,7 +195,7 @@ Result<EditOp> op_remove_block(const project::Schema& s, const std::string& id) 
   auto b = need(s, id);
   if (!b) return std::unexpected(b.error());
   if (!(*b)->children.empty()) return kk::fail("edit", fmt::format("{} has children; remove them first", id));
-  if (has_code_files(s, id)) return kk::fail("edit", fmt::format("{} has code in {}; move or delete it first", id, project::flat_blocks(s.project) ? s.find(id)->dir + "/" : std::string("api/ or impl/")));
+  if (has_code_files(s, id)) return kk::fail("edit", fmt::format("{} has code in {}; move or delete it first", id, project::flat_blocks(s.project) ? s.find(id)->dir + "/" : s.project.dirs.api + "/ or " + s.project.dirs.impl + "/"));
   EditOp op;
   op.title = "remove " + id;
   op.diff.push_back({'-', "@block " + id, 0});

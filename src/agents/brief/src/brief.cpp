@@ -7,6 +7,7 @@
 #include "kk/base/text.hpp"
 #include "kk/guarantees/change.hpp"
 #include "kk/project/config.hpp"
+#include "kk/project/folders.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/page.hpp"
@@ -40,7 +41,8 @@ std::vector<std::string> files_of(const fs::path& root, const project::Schema& s
     return out;
   }
   std::error_code ec;
-  for (const char* sub : {"api", "impl", "tests"}) {
+  const auto& dirs = schema.project.dirs;
+  for (const auto& sub : {dirs.api, dirs.impl, dirs.tests}) {
     auto d = root / b.dir / sub;
     if (!fs::is_directory(d, ec)) continue;
     for (auto it = fs::recursive_directory_iterator(d, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
@@ -60,7 +62,7 @@ std::string api_of(const fs::path& root, const project::Schema& schema, const pr
     }
     return files.empty() ? b.dir + "/" : base::join(files, " ");
   }
-  if (!b.external()) return b.dir + "/api/";
+  if (!b.external()) return b.dir + "/" + schema.project.dirs.api + "/";
   std::vector<std::string> h;
   for (const auto& f : b.file_list()) {
     if (is_header(f)) h.push_back(f);
@@ -109,8 +111,8 @@ Result<std::string> make_brief(const fs::path& root, const project::Schema& sche
                      b->est.value.empty() ? "" : ", est " + b->est.value, b->purpose.value);
   auto files = files_of(root, schema, *b);
   out += "Files you change:\n";
-  out += files.empty() ? (b->external() ? "  (listed in the card, not written yet)\n" : project::flat_blocks(schema.project) ? fmt::format("  {}/ (not written yet), its tests in {}/tests/unit/\n", b->dir, b->dir)
-                                                                                                       : fmt::format("  {}/api/ impl/ tests/contract/\n", b->dir))
+  out += files.empty() ? (b->external() ? "  (listed in the card, not written yet)\n" : project::flat_blocks(schema.project) ? fmt::format("  {}/ (not written yet), its tests in {}/{}/unit/\n", b->dir, b->dir, schema.project.dirs.tests)
+                                                                                                       : fmt::format("  {}/{}/ {}/ {}/contract/\n", b->dir, schema.project.dirs.api, schema.project.dirs.impl, schema.project.dirs.tests))
                        : list_lines(files, 12);
   std::vector<std::string> contract;
   for (const auto& p : b->ports) contract.push_back(project::format_port(p));
@@ -235,7 +237,7 @@ Result<std::string> make_review(const fs::path& root, const project::Schema& sch
           return t && t->starts_with("# karkas-hash: ");
         }
         if (path.starts_with(".claude/agents/karkas-") && path.ends_with(".md")) return true;
-        if (path.starts_with("blocks/shared/probe/")) return true;
+        if (path.starts_with(project::in_own_folders("blocks/shared/probe/", schema.project.dirs))) return true;
         return false;
       };
       if (is_karkas_gen()) continue;

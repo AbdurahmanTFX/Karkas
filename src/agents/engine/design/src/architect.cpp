@@ -17,6 +17,7 @@
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/edit/changes.hpp"
+#include "kk/project/folders.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/state.hpp"
@@ -47,12 +48,13 @@ LeafOutcome run_architect(Desk& desk, const std::string& block, const std::strin
     out.cause = s ? "unknown block " + block : s.error().message;
     return out;
   }
-  const std::string job =
+  const std::string job = project::in_own_folders(
       b->kind == project::BlockKind::Group
           ? fmt::format("change the design inside group {} as the ticket asks: its card, the cards of its children (ids {}.<child>) and "
                         "the api/ headers of its leaves; keep what the ticket does not touch as it is",
                         block, block)
-          : fmt::format("change the card and the api/ headers of {} as the ticket asks; keep every other declaration", block);
+          : fmt::format("change the card and the api/ headers of {} as the ticket asks; keep every other declaration", block),
+      s->project.dirs);
   AgentSpec spec;
   spec.role = Role::Architect;
   spec.role_name = "architect";
@@ -101,9 +103,9 @@ AgentSpec cards_spec(Desk& desk, const project::Schema& s, const std::string& re
   spec.context_text = context_for(desk, Role::Architect, "");
   spec.task_text = fmt::format(
       "Idea: {}\nThe project has its cards already. {}\nwrite_card replaces a whole card, inside groups too: view it first and send every "
-      "line that stays. Write only the cards this needs. A block that goes, and a port of a block whose api/ is frozen, change with "
+      "line that stays. Write only the cards this needs. A block that goes, and a port of a block whose {}/ is frozen, change with "
       "propose_change; it ends the run, so call it last.\n",
-      s.project.idea.value, request);
+      s.project.idea.value, request, s.project.dirs.api);
   std::string errors;
   std::set<std::string> ids;
   for (const auto& i : project::check_schema(s)) {

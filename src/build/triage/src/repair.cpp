@@ -412,12 +412,13 @@ std::vector<std::string> add_headers(const fs::path& file, const std::set<std::s
 // The files of the project's blocks by name, without tests and mocks.
 std::map<std::string, std::vector<std::string>> files_by_name(const project::Schema& schema) {
   std::map<std::string, std::vector<std::string>> out;
+  const auto& dirs = schema.project.dirs;
   std::error_code ec;
   for (auto it = fs::recursive_directory_iterator(schema.blocks_root(), fs::directory_options::skip_permission_denied, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
     if (ec) break;
     const auto name = it->path().filename().string();
     if (it->is_directory(ec)) {
-      if (name.starts_with(".") || name == "tests" || name == "mocks" || name == "node_modules" || project::is_build_dir(it->path())) it.disable_recursion_pending();
+      if (name.starts_with(".") || name == dirs.tests || name == dirs.mocks || name == "node_modules" || project::is_build_dir(it->path())) it.disable_recursion_pending();
       continue;
     }
     out[name].push_back(base::rel_str(schema.root, it->path()));

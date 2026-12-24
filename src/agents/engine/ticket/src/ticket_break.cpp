@@ -61,6 +61,9 @@ std::string stronger_of(const project::Config& cfg, const std::string& a, const 
   return a;
 }
 
+// Whether a session can be given this tier. In the mode mcp the client answers for every one, karkas.toml need not name a model for it.
+bool is_a_tier(const project::Config& cfg, const std::string& tier) { return !tier.empty() && cfg.role_tier(tier).has_value(); }
+
 // What a session says of itself.
 std::string words_of(const LeafOutcome& lo) { return lo.cause + (lo.cause.empty() || lo.fix.empty() ? "" : "; ") + lo.fix; }
 
@@ -230,7 +233,7 @@ TicketRun::Step TicketRun::try_to_break(std::vector<project::ResultLine>& lines)
     }
     if (again) return nobody(unsaid);
     record_.add_look(fmt::format("look {} ({}) says nothing yet, {}{}", look.no, lo.tier, unsaid, words_of(lo).empty() ? "" : "\n  It said: " + shorten(words_of(lo), 600)));
-    if (const auto up = next_tier(desk_.cfg, look.tier); !pinned && !up.empty() && desk_.cfg.tier(up) != nullptr) look.tier = up;
+    if (const auto up = next_tier(desk_.cfg, look.tier); !pinned && is_a_tier(desk_.cfg, up)) look.tier = up;
   }
 }
 
@@ -239,6 +242,7 @@ TicketRun::Step TicketRun::try_to_break(std::vector<project::ResultLine>& lines)
 RepairLook TicketRun::look_at(const project::Schema& s, const std::vector<RepairRecord::Change>& changes, const std::vector<project::ResultLine>& lines) const {
   RepairLook look;
   for (const auto& c : changes) {
+    look.changed.push_back(c.file);
     if (!std::ranges::contains(look.blocks, c.block)) look.blocks.push_back(c.block);
   }
   for (const auto* of : {&done_lines_, &lines}) {
@@ -257,7 +261,7 @@ RepairLook TicketRun::look_at(const project::Schema& s, const std::vector<Repair
   if (look.tier.empty()) {
     look.tier = desk_.tier_for("tester", "medium");
     for (const auto& least : {std::string("medium"), record_.author()}) {
-      if (cfg.tier(least) != nullptr) look.tier = stronger_of(cfg, look.tier, least);
+      if (is_a_tier(cfg, least)) look.tier = stronger_of(cfg, look.tier, least);
     }
   }
   return look;
@@ -431,7 +435,7 @@ std::set<fs::path> TicketRun::test_folders(const project::Schema& s, const std::
 std::string TicketRun::stronger_author(const std::string& block) const {
   if (record_.author().empty() || !desk_.cfg.pin(block, "worker").tier.empty()) return {};
   const auto up = next_tier(desk_.cfg, record_.author());
-  return !up.empty() && desk_.cfg.tier(up) != nullptr ? up : record_.author();
+  return is_a_tier(desk_.cfg, up) ? up : record_.author();
 }
 
 // The tests that show how the repair of this ticket breaks fail until it holds, and one that was being written when the last run ended may not

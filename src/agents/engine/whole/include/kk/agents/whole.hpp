@@ -59,6 +59,7 @@ LeafOutcome run_repair(Desk& desk, const std::string& tid, const Verdict& v, con
 // What the one who tries to break the repair of a bug is told (docs/adr/0100).
 struct RepairLook {
   std::vector<std::string> blocks;  // the ones the repair changed
+  std::vector<std::string> changed;  // the files it changed, from the project root
   std::string said;                 // the cause and the repair, in the words of its author
   std::string diff;                 // what the repair changed, line by line
   std::string earlier;              // what came of the looks before this one

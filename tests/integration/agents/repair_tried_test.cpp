@@ -1,6 +1,7 @@
 // A bug closes after somebody else than the author of its repair tried to break it (docs/adr/0100): the tester comes after the worker, with
 // tests, and what it finds goes back to the worker.
 #include <doctest/doctest.h>
+#include <fmt/format.h>
 
 #include <filesystem>
 #include <nlohmann/json.hpp>
@@ -410,6 +411,24 @@ TEST_CASE("tried: a bug the orchestrator places is tried too, by a tester no wea
   CHECK_MESSAGE(base::contains(g.ticket(), "status  closed"), g.ticket());
 }
 
+// karkas.toml of the mode mcp needs no [models.*]: its client answers for every tier.
+TEST_CASE("tried: without models in karkas.toml the mode mcp has the repair tried and made again at the same tiers (ADR 0024, 0100)") {
+  Ring g;
+  g.cfg.agents_mode = "mcp";
+  g.cfg.models.clear();
+  g.repairs("return (at + 1) % 8;", "one more place");
+  g.tries("failed", "a ring of nine leaves the last one out", "rings of 1 to 64");
+  g.repairs("return (at + 1) % ring::size();", "by the size");
+  g.tries("done", "", "300 rings");
+  const auto r = g.bug();
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  REQUIRE(g.model.calls.size() == 8);
+  CHECK(g.tier(0) == "cheap");
+  CHECK(g.tier(2) == "medium");  // who tries it: never below
+  CHECK(g.tier(4) == "medium");  // the next repair: one above its author
+  CHECK(g.tier(6) == "medium");
+}
+
 TEST_CASE("tried: a model pinned for the tester of the block stays, however strong the worker was (ADR 0011, 0100)") {
   Ring g;
   g.cfg.block_tiers["ring"] = "cheap";
@@ -420,6 +439,35 @@ TEST_CASE("tried: a model pinned for the tester of the block stays, however stro
   REQUIRE(g.model.calls.size() == 4);
   CHECK(g.tier(0) == "cheap");
   CHECK(g.tier(2) == "cheap");
+}
+
+// Karkas on its own source: the cards and the files of thirty blocks around the repair took the room of its code, for a client shows 50,000
+// characters of a turn and the middle goes.
+TEST_CASE("tried: in a large project the turn a client shows holds the code of the repair, the blocks around it are a line each (ADR 0085, 0100)") {
+  Ring g;
+  g.cfg.agents_mode = "mcp";
+  for (int i = 100; i < 160; ++i) {
+    const auto id = fmt::format("user{}", i);
+    g.card(id, "kind leaf\nthread any\nfn at() -> int\ncall ring:next\nnote " + std::string(400, 'n') + "\n");
+    for (int f = 0; f < 8; ++f) test::write(g.d / fmt::format("blocks/{}/impl/a_part_of_it_{}.cpp", id, f), "int x() { return 1; }\n");
+  }
+  std::string rest;
+  for (int i = 100; i < 600; ++i) rest += fmt::format("int place_{}() {{ return {}; }}\n", i, i);
+  test::write(g.d / "blocks/ring/api/places.hpp", "#pragma once\n" + rest);  // comes before the file that changed
+  const auto code = [&](const std::string& size) { return "#include \"ring.hpp\"\nint ring::next(int at) {\n  return (at + 1) % " + size + ";\n}\n" + rest; };
+  test::write(g.d / "blocks/ring/impl/ring.cpp", code("7"));
+  g.model.tool("write_file", {{"path", "impl/ring.cpp"}, {"content", code("ring::size()")}});
+  g.says({{"status", "fixed"}, {"cause", "one place too few"}, {"fix", "by the size"}, {"files", "impl/ring.cpp"}, {"api", "unchanged"}});
+  g.tries("done", "", "300 rings");
+  const auto r = g.bug();
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  REQUIRE(g.model.calls.size() == 4);
+  const auto asked = g.sent(2);
+  REQUIRE(tester_of_a_repair(asked));
+  CHECK_MESSAGE(asked.size() < 42'000, asked.size());  // the tools and the frame come to it
+  CHECK_MESSAGE(base::contains(asked, "=== blocks/ring/impl/ring.cpp\n#include"), asked);
+  CHECK_MESSAGE(base::contains(asked, "=== blocks/ring/api/places.hpp ("), asked);
+  for (int i = 100; i < 160; ++i) CHECK_MESSAGE(base::contains(asked, fmt::format("user{}", i)), i);
 }
 
 TEST_CASE("tried: a feature has its own testers, nobody tries to break it (ADR 0100)") {

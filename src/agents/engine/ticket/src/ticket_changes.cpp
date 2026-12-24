@@ -116,7 +116,8 @@ LeafToolHost::ApproveNow TicketRun::approve_now(const std::string& block) {
 // What the worker reads after its change was approved in its run: its card as it reads now and what is its part.
 std::string TicketRun::card_approved(const std::string& block, const std::string& change, const std::string& approval) {
   if (block == "root") {  // the repair agent works on every block (docs/adr/0085)
-    return fmt::format("{} approved automatically (Auto): the cards read as you asked and the api/ of their blocks is unfrozen. Go on.", change);
+    return fmt::format("{} approved automatically (Auto): the cards read as you asked and the {}/ of their blocks is unfrozen. Go on.", change,
+                       cards_.project.dirs.api);
   }
   std::string card;
   {
@@ -126,7 +127,7 @@ std::string TicketRun::card_approved(const std::string& block, const std::string
   }
   std::string written;
   for (const auto& line : base::split(approval, '\n')) {
-    if (base::contains(line, "written to api/") || base::contains(line, ": declared `")) written += line + "\n";
+    if (base::contains(line, own("written to api/")) || base::contains(line, ": declared `")) written += line + "\n";
   }
   // An imported block has headers, not api/, and a change of it may only give it files (ADR 0027).
   auto now = desk_.schema();
@@ -143,10 +144,10 @@ std::string TicketRun::card_approved(const std::string& block, const std::string
                        "done when the tests pass. Other blocks of the change are sent after yours.",
                        change, block, card);
   }
-  return fmt::format("{} approved automatically (Auto). The card of {} now reads:\n{}\n{}api/ is unfrozen for this change: "
+  return fmt::format("{} approved automatically (Auto). The card of {} now reads:\n{}\n{}{}/ is unfrozen for this change: "
                      "bring it in line with the card, then the impl, and report done with api=changed when the tests "
                      "pass. Other blocks of the change are sent after yours.",
-                     change, block, card, written.empty() ? "" : "Written by the program:\n" + written);
+                     change, block, card, written.empty() ? "" : "Written by the program:\n" + written, cards_.project.dirs.api);
 }
 
 void TicketRun::ask_block(const std::string& block, const std::string& what, const std::string& by) {

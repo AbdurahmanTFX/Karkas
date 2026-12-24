@@ -1,0 +1,8 @@
+@change C-0066
+from    mcp
+reason  The type of dirs() as the code writes it (C-0065)
+status  approved
+--- diff
+~ @block agents.tools
+- fn      dirs() -> Dirs
++ fn      dirs() -> project::Dirs

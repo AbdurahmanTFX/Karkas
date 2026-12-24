@@ -12,6 +12,7 @@
 #include "kk/project/schema.hpp"
 #include "kk/project/state.hpp"
 #include "kk/test/broken.hpp"
+#include "kk/test/own_folders.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -395,4 +396,32 @@ TEST_CASE("drift D11: only a project that is a page is asked for what its pages 
     REQUIRE_MESSAGE(d.size() == 1, lang);
     CHECK_MESSAGE(d[0].severity == 'W', lang);
   }
+}
+
+TEST_CASE("drift: the folders of a block are named as the project calls them (T-0019, ADR 0100)") {
+  test::FixtureCopy p("wavkit");
+  test::give_own_folders(p.path());
+  const auto edit = [&](const std::string& file, const std::string& from, const std::string& to) {
+    const auto text = test::read(p / file);
+    REQUIRE_MESSAGE(base::contains(text, from), file);
+    test::write(p / file, base::replace_all(text, from, to));
+  };
+  edit("src/stream/ring/block.ksl", "fn      fill() -> size_t", "fn      fill() -> size_t\nfn      reset() -> void");
+  edit("src/dsp/gain/block.ksl", "fn      set_gain(float) -> void", "fn      set_gain(float, float) -> void");
+  test::write(p / "src/stream/ring/code/ring_internal.hpp", "#pragma once\n");
+  edit("src/stream/pump/code/pump.cpp", "#include \"reader.hpp\"", "#include \"reader.hpp\"\n#include \"ring_internal.hpp\"");
+  test::write(p / "src/mix/other/mix.cpp", "int mix() { return 1; }\n");
+  std::filesystem::remove_all(p / "src/dsp/echo/checks/contract");
+  const auto s = project::load_schema(p.path());
+  REQUIRE(s);
+  std::string said;
+  for (const auto& i : analysis::check_drift(*s)) said += i.message + "\n";
+  for (const std::string part : {"fn reset() -> void of the card is not declared in include/", "in the card but 1 in include/",
+                                 "code/ of another block is never visible", "code file outside include/, code/, checks/, fakes/ of its block",
+                                 "leaf has no contract tests (checks/contract/)"}) {
+    CHECK_MESSAGE(base::contains(said, part), part << "\n" << said);
+  }
+  CHECK_MESSAGE(said.find("no contract tests") == said.rfind("no contract tests"), said);  // the other leaves have theirs in checks/contract/
+  const auto usual = test::usual_folders(said);
+  CHECK_MESSAGE(usual.empty(), usual);
 }

@@ -30,7 +30,7 @@ std::vector<Tool> AskToolHost::tools() const {
     for (const char* n : {"view", "neighbors", "status", "probes"}) out.push_back(tool_def(n));
   }
   out.push_back(tool_def("answer"));
-  return out;
+  return leaf_ ? in_own_folders(std::move(out), sb_->dirs()) : out;
 }
 
 ToolOutcome AskToolHost::call(const ToolCall& c) {

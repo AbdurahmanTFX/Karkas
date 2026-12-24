@@ -70,7 +70,8 @@ inv     a single track with gain 1.0 passes through unchanged
 - Tickets, schema change proposals (`C-NNNN`) that a human approves, cost accounting per role and ticket.
 - **A ticket finishes by itself**: the project is built before the first agent, so nobody answers for what was broken
   before; one repair agent takes a broken build across all blocks; work closes only after the whole project builds. A quota
-  that resets within six hours is waited for ([ADR 0085](docs/adr/0085-tickets-finish-by-themselves.md)).
+  that resets within six hours is waited for ([ADR 0085](docs/adr/0085-tickets-finish-by-themselves.md)). Tests run as long as they need, and the
+  ticket of a bug closes only after another agent has tried to break the repair ([ADR 0100](docs/adr/0100-checks-run-to-their-end-and-a-repair-is-tried-by-another.md)).
 - **MCP server** (`karkas mcp`): Claude Code on a subscription gets the schema, the method, the checks and the
   change proposals as tools. Connected clients can take the turns of Karkas's agents by themselves, and API and MCP AIs can be
   mixed per level or block.

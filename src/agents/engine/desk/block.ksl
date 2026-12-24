@@ -48,3 +48,4 @@ use     analysis.facts
 use     models.types
 use     agents.types
 inv     a stopped agent is never retried or escalated; its ticket stays open
+inv     an agent reads the folders of a block under the names this project gives them

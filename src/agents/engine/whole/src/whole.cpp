@@ -31,6 +31,7 @@
 #include "kk/build/repair.hpp"
 #include "kk/build/testing.hpp"
 #include "kk/edit/changes.hpp"
+#include "kk/project/folders.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/page.hpp"
@@ -169,8 +170,24 @@ LeafOutcome run_wide(Desk& desk, const AgentSpec& spec, LeafToolHost& host, cons
   return out;
 }
 
-// The blocks of `scope` and those around them: cards, then the text of their files, up to `max` bytes.
-std::string builder_context(Desk& desk, const project::Schema& s, const std::vector<std::string>& scope, std::size_t max) {
+// A file of a block as it is listed: its text where there is room for it, else its name.
+struct Listed {
+  std::string path;
+  std::uintmax_t size = 0;
+  bool test = false, code = false;
+  [[nodiscard]] std::string name() const { return test ? fmt::format("=== {} (a test, use read_file)\n", path) : fmt::format("=== {} ({} bytes, use read_file)\n", path, size); }
+};
+
+std::size_t names_size(const std::vector<Listed>& files) {
+  std::size_t n = 0;
+  for (const auto& f : files) n += f.name().size();
+  return n;
+}
+
+// The blocks of `scope` and those around them: cards, then the text of their files, `first` before the others. `max` bytes in all: an MCP
+// client shows no more of a turn, and what goes then is the middle, the code. So around the scope a block is a line where the cards or the
+// names of the files would take that room (docs/adr/0100).
+std::string builder_context(Desk& desk, const project::Schema& s, const std::vector<std::string>& scope, std::size_t max, const std::set<std::string>& first = {}) {
   std::vector<std::string> ids;
   for (const auto& b : s.blocks) {
     if (b.has_code() && !b.external()) ids.push_back(b.id);
@@ -186,40 +203,63 @@ std::string builder_context(Desk& desk, const project::Schema& s, const std::vec
     if (project::in_scope(scope, l.src_block)) shown.insert(l.dst_block);
     if (project::in_scope(scope, l.dst_block)) shown.insert(l.src_block);
   }
+  std::vector<Listed> own_files, files_around;
+  std::string blocks_around;  // a line for the files of each
+  std::size_t cards_around = 0;
+  const auto tests = analysis::collect_code_files(s);
+  for (const auto& id : ids) {
+    if (!shown.contains(id)) continue;
+    const auto& b = *s.find(id);
+    const bool own = project::in_scope(scope, id);
+    std::vector<Listed> files;
+    for (const auto& f : project::flat_block_files(s, b)) {
+      std::error_code ec;
+      files.push_back({base::rel_str(desk.root, f), fs::file_size(f, ec), false, project::is_code_file(f) || project::is_page_file(f)});
+    }
+    for (const auto& f : tests) {
+      if (f.block == id && f.role == "test") files.push_back({f.path, 0, true, false});
+    }
+    if (!own) {
+      cards_around += analysis::card_text_without_comments(b).size();
+      blocks_around += fmt::format("=== {}/ ({} files, use list_dir)\n", b.dir, files.size());
+    }
+    auto& all = own ? own_files : files_around;
+    all.insert(all.end(), files.begin(), files.end());
+  }
+  std::ranges::stable_partition(own_files, [&](const Listed& f) { return first.contains(f.path); });
   std::string out = "idea " + s.project.idea.value + "\n";
   if (auto pins = project::pinned_section("", project::pins_for(s, "")); !pins.empty()) out += pins;
   out += "--- cards (a block comes after the blocks it uses)\n";
   for (const auto& id : ids) {
     if (!shown.contains(id)) continue;
-    out += analysis::card_text_without_comments(*s.find(id));
-    if (!project::in_scope(scope, id)) out += "(not yours to change)\n";
-    if (auto pins = project::pinned_section(id, project::pins_for(s, id)); !pins.empty() && project::in_scope(scope, id)) out += pins;
+    const auto& b = *s.find(id);
+    const bool own = project::in_scope(scope, id);
+    if (!own && cards_around > max / 3) {
+      out += fmt::format("@block {}: {} (not yours to change, its card is {})\n", id, b.purpose.value, b.file);
+      continue;
+    }
+    out += analysis::card_text_without_comments(b);
+    if (!own) out += "(not yours to change)\n";
+    if (auto pins = project::pinned_section(id, project::pins_for(s, id)); !pins.empty() && own) out += pins;
     out += "\n";
   }
   out += "--- files\n";
-  std::size_t budget = max > out.size() ? max - out.size() : 0;
-  const auto files = analysis::collect_code_files(s);
-  for (const bool own : {true, false}) {
-    for (const auto& id : ids) {
-      if (!shown.contains(id) || project::in_scope(scope, id) != own) continue;
-      for (const auto& f : project::flat_block_files(s, *s.find(id))) {
-        const auto name = base::rel_str(desk.root, f);
-        std::error_code ec;
-        const auto size = fs::file_size(f, ec);
-        if ((!project::is_code_file(f) && !project::is_page_file(f)) || size + 200 > budget) {
-          out += fmt::format("=== {} ({} bytes, use read_file)\n", name, size);
-          continue;
-        }
-        auto text = base::read_file(f).value_or("");
-        budget -= std::min<std::size_t>(budget, text.size() + 200);
-        out += fmt::format("=== {}\n{}{}", name, text, text.ends_with("\n") ? "" : "\n");
+  if (names_size(files_around) > max / 6) files_around.clear();
+  else blocks_around.clear();
+  const auto said = out.size() + names_size(own_files) + names_size(files_around) + blocks_around.size();
+  std::size_t budget = max > said ? max - said : 0;
+  for (const auto* files : {&own_files, &files_around}) {
+    for (const auto& f : *files) {
+      if (!f.code || f.size + 200 > budget) {
+        out += f.name();
+        continue;
       }
-      for (const auto& f : files) {
-        if (f.block == id && f.role == "test") out += fmt::format("=== {} (a test, use read_file)\n", f.path);
-      }
+      auto text = base::read_file(desk.root / f.path).value_or("");
+      budget -= std::min<std::size_t>(budget, text.size() + 200);
+      out += fmt::format("=== {}\n{}{}", f.path, text, text.ends_with("\n") ? "" : "\n");
     }
   }
-  return out;
+  return out + blocks_around;
 }
 
 }  // namespace
@@ -388,14 +428,14 @@ LeafOutcome run_repair(Desk& desk, const std::string& tid, const Verdict& v, con
   spec.tier = tier;
   spec.attempt = attempt;
   const bool files_only = project::flat_blocks(s->project);
-  spec.system_text = desk.prompt("repair", {{"path_example", files_only ? "blocks/gallery/gallery.js" : "blocks/physics/impl/physics.cpp"},
-                                       {"layout_rule", files_only
+  spec.system_text = desk.prompt("repair", {{"path_example", project::in_own_folders(files_only ? "blocks/gallery/gallery.js" : "blocks/physics/impl/physics.cpp", dirs)},
+                                       {"layout_rule", project::in_own_folders(files_only
         ? "the files of a block lie\n  right in its folder, the fn lines of its card are their public functions, and every other block calls these and nothing\n"
           "  else of it. Where two blocks disagree, the card says who is right. A copy of another block's function goes away: call it."
         : "api/<name>.hpp declares the fn lines of its card,\n  impl/ defines them, every other block includes that header by its file name "
           "and calls the block through it. Where two\n  blocks disagree, the card says who is right. A declaration repeated by hand in "
-          "another block, a \"__has_include\" guess or a\n  copy of a type goes away: include the header."},
-                                       {"api_rule", files_only ? std::string() : "- api/ of a block: " + std::string(desk.cfg.auto_approve || frozen.empty()
+          "another block, a \"__has_include\" guess or a\n  copy of a type goes away: include the header.", dirs)},
+                                       {"api_rule", files_only ? std::string() : "- " + dirs.api + "/ of a block: " + std::string(desk.cfg.auto_approve || frozen.empty()
                                                         ? "it declares the fn lines of its card, in the types the code uses; bring it in line with the card."
                                                         : "a missing header is yours to create from the card; a frozen one (" +
                                                               base::join(std::vector<std::string>(frozen.begin(), frozen.end()), ", ") +
@@ -466,7 +506,7 @@ LeafOutcome run_repair_tester(Desk& desk, const std::string& tid, const RepairLo
     else spec.context_text += "=== " + id + ": " + base::join(s->find(id)->file_list(), " ") + " (use read_file)\n";
   }
   if (!imported.empty() && look.tests) spec.context_text += project_tests_note(desk);
-  if (!own.empty()) spec.context_text += builder_context(desk, *s, own, left());
+  if (!own.empty()) spec.context_text += builder_context(desk, *s, own, left(), {look.changed.begin(), look.changed.end()});
   spec.max_steps = std::max(desk.cfg.max_steps_tester, desk.cfg.max_steps_worker);
   spec.max_tokens = desk.cfg.max_tokens_per_run * 3;  // it reads what several blocks do
   spec.timeout = std::chrono::seconds(desk.cfg.run_timeout_s);

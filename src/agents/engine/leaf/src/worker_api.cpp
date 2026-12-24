@@ -11,6 +11,7 @@
 #include "kk/analysis/code_files.hpp"
 #include "kk/base/text.hpp"
 #include "kk/edit/changes.hpp"
+#include "kk/project/folders.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/state.hpp"
@@ -67,6 +68,8 @@ OwnApi imported_api(Desk& desk, const project::Block& card, const std::string& t
 
 OwnApi own_api(Desk& desk, const project::Schema& s, const project::Block& card, const std::string& ticket, bool writes_api) {
   if (card.external()) return imported_api(desk, card, ticket);
+  // Only the words written here: what the drift says of the code has the names of the project already.
+  const auto own = [&s](std::string_view said) { return project::in_own_folders(said, s.project.dirs); };
   OwnApi out;
   if (ticket.empty() || !writes_api) return out;
   auto st = project::StateStore(desk.root).load();
@@ -78,15 +81,15 @@ OwnApi own_api(Desk& desk, const project::Schema& s, const project::Block& card,
     // Nobody can keep a contract that is not written: without this the worker may not write the header its card
     // asks for, and every block that uses this one guesses the declarations (Test_game, docs/adr/0085).
     out.access = ApiAccess::Full;
-    out.note = fmt::format("--- api/ of this block\nthere is no header yet: create api/{}.hpp with the fn lines of the card (free functions "
-                           "in the namespace your code uses, or {}), include it in your impl. The other blocks include it by its "
-                           "file name. Report api=changed.\n",
-                           project::last_segment(card.id), project::target_name(card.id));
+    out.note = own(fmt::format("--- api/ of this block\nthere is no header yet: create api/{}.hpp with the fn lines of the card (free functions "
+                               "in the namespace your code uses, or {}), include it in your impl. The other blocks include it by its "
+                               "file name. Report api=changed.\n",
+                               project::last_segment(card.id), project::target_name(card.id)));
   } else if (frozen) {
     out.access = ApiAccess::ValuesOnly;
-    out.note = "--- api/ of this block\nfrozen: its declarations, types and signatures are the contract. Values of "
-               "constants in api/ may be changed and new constexpr constants added when the ticket asks for it "
-               "(that is not a contract change).\n";
+    out.note = own("--- api/ of this block\nfrozen: its declarations, types and signatures are the contract. Values of "
+                   "constants in api/ may be changed and new constexpr constants added when the ticket asks for it "
+                   "(that is not a contract change).\n");
   } else if (any_frozen && has_api) {
     out.access = ApiAccess::Full;
     bool behind = false;
@@ -104,23 +107,23 @@ OwnApi own_api(Desk& desk, const project::Schema& s, const project::Block& card,
     // side may be right. Already in line: an old unfreeze, not a request; telling it "the
     // card changed" made a worker look for work that was not there.
     if (behind) {
-      out.note = "--- api/ of this block\nunfrozen and behind its card: an approved @change added declarations to the "
-                 "card that api/ lacks (see the drift in the last build/test). Bring api/ in line with the card: add "
-                 "or change exactly those declarations, in the style and namespace of the existing header, keep "
-                 "every other declaration (new constexpr constants the ticket needs are allowed besides). Then the "
-                 "impl. Report api=changed.\n";
+      out.note = own("--- api/ of this block\nunfrozen and behind its card: an approved @change added declarations to the "
+                     "card that api/ lacks (see the drift in the last build/test). Bring api/ in line with the card: add "
+                     "or change exactly those declarations, in the style and namespace of the existing header, keep "
+                     "every other declaration (new constexpr constants the ticket needs are allowed besides). Then the "
+                     "impl. Report api=changed.\n");
     } else if (!differ.empty()) {
-      out.note = fmt::format("--- api/ of this block\nunfrozen; api/ and the card differ: {}. When the card is right, change "
-                             "api/ to match it (report api=changed); when api/ is right (say, a parameter with a default that "
-                             "keeps the old calls), keep it and report needs_contract_change with the card line in proposal.\n",
-                             base::join(differ, "; "));
+      out.note = own("--- api/ of this block\nunfrozen; api/ and the card differ: ") + base::join(differ, "; ") +
+                 own(". When the card is right, change api/ to match it (report api=changed); when api/ is right (say, a parameter "
+                     "with a default that keeps the old calls), keep it and report needs_contract_change with the card line in "
+                     "proposal.\n");
     } else {
       // Constants are never on a card: "only what the card names" made the worker of config
       // refuse new constants a frozen api/ would take (flappy T-0014).
-      out.note = "--- api/ of this block\nunfrozen but already in line with its card: as in a frozen api/, add new "
-                 "constexpr constants and change values of constants when the ticket needs them (a card never names "
-                 "constants); any other declaration changes only when the ticket needs one the card names and api/ "
-                 "lacks.\n";
+      out.note = own("--- api/ of this block\nunfrozen but already in line with its card: as in a frozen api/, add new "
+                     "constexpr constants and change values of constants when the ticket needs them (a card never names "
+                     "constants); any other declaration changes only when the ticket needs one the card names and api/ "
+                     "lacks.\n");
     }
   }
   return out;

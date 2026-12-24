@@ -151,7 +151,7 @@ std::vector<Tool> LeafToolHost::tools() const {
       if (auto it = attack.find(t.name); it != attack.end()) t.description = it->second;
     }
   }
-  return out;
+  return in_own_folders(std::move(out), sb_.dirs());
 }
 
 ToolOutcome LeafToolHost::call(const ToolCall& c) {
@@ -233,14 +233,14 @@ ToolOutcome LeafToolHost::build_or_test(bool only_build) {
   if (!r->build_ok) return ok(r->text + build_hint(sb_, r->build_summary));
   const auto whose = sb_.block().empty() ? base::join(labels_, ", ") : sb_.block();
   if (r->text.starts_with("tests none found") && sb_.flat()) {
-    return ok(r->text + warn + fmt::format("No test of {} exists yet: write it in tests/unit/ with the project's own test command in mind.\n", whose));
+    return ok(r->text + warn + fmt::format("No test of {} exists yet: write it in {}/unit/ with the project's own test command in mind.\n", whose, sb_.dirs().tests));
   }
   if (r->text.starts_with("tests none found\n")) {  // of a build Karkas wrote; one of its own says what its tests are
     return ok(r->text + warn +
-              fmt::format("No test of {} exists yet. Karkas compiles every tests/**/*.cpp of the block into one test "
+              fmt::format("No test of {} exists yet. Karkas compiles every {}/**/*.cpp of the block into one test "
                           "program (doctest: #include <doctest/doctest.h>, TEST_CASE, CHECK; no main(), no CMake "
                           "file) at the next build() or test(): write the test first.\n",
-                          whose));
+                          whose, sb_.dirs().tests));
   }
   std::string hint;
   if (!r->ok && role_ == Role::Worker && sb_.imported()) {

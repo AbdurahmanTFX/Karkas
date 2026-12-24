@@ -16,6 +16,7 @@
 #include "kk/mcp/server.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/tickets.hpp"
+#include "kk/test/own_folders.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -599,4 +600,33 @@ TEST_CASE("mcp: a turn that names a picture of the designer carries it as an ima
   CHECK(c[1]["type"] == "image");
   CHECK(c[1]["mimeType"] == "image/png");
   CHECK(c[1]["data"] == "iVBORw0KGgo=");
+}
+
+TEST_CASE("mcp: the guide and the reference of the cards name the folders as the project calls them (T-0019, ADR 0100)") {
+  test::FixtureCopy p("wavkit");
+  test::give_own_folders(p.path());
+  auto idx = analysis::Index::open(p.path());
+  REQUIRE(idx);
+  mcp::Server server(**idx, {});
+  std::string said;
+  for (const char* tool : {"kk_guide", "kk_ksl_reference"}) {
+    const json req = {{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"}, {"params", {{"name", tool}, {"arguments", json::object()}}}};
+    said += json::parse(*server.handle(req.dump()))["result"]["content"][0]["text"].get<std::string>() + "\n";
+  }
+  CHECK_MESSAGE(base::contains(said, "`include/` (contract headers), `code/`, `checks/contract/`"), said);
+  CHECK_MESSAGE(base::contains(said, "src/stream/ring -> stream.ring"), said);
+  const auto usual = test::usual_folders(said);
+  CHECK_MESSAGE(usual.empty(), usual);
+}
+
+TEST_CASE("mcp: a notes project gets its own guide, also before the index has read anything") {
+  test::TempDir d;
+  test::write(d / "project.ksl", "@project kb\nlang    notes\n");
+  test::write(d / "blocks/ideas/block.ksl", "@block ideas\npurpose what may be tried\n");
+  auto idx = analysis::Index::open(d.path());
+  REQUIRE(idx);
+  mcp::Server server(**idx, {});
+  const auto said = json::parse(*server.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kk_guide","arguments":{}}})"));
+  const auto text = said["result"]["content"][0]["text"].get<std::string>();
+  CHECK_MESSAGE(text.starts_with("# Karkas notes project"), text.substr(0, 200));
 }

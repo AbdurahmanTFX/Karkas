@@ -1,8 +1,11 @@
 @ticket T-0019
 kind    bug
 origin  agent
-status  open
+status  closed
 symptom The worker of a C++ block is shown its files as impl/... although the folders of the project name another one (src/ here), and its edits of impl/... are refused then: a turn is lost
 fact    found at src/agents/engine/desk/src/context.cpp:366
 fact    evidence a ticket on apps.gui.work.sessions on 2026-12-24: the context lists impl/chat.cpp, impl/terminal.cpp; edit_file impl/terminal.cpp answers "writing is allowed only in src/, tests/unit/". add_files gets dirs.impl for the path and the word impl/ for the name; templates/prompts/worker.txt says impl/ too
 fact    block agents.engine.desk
+--- result
+status  closed
+note    repaired: prompts, tools, context, refusals, checks, guides and generated comments name the folders of a block as the project calls them (project::in_own_folders); so do the boundary of a subtree, D08, the review of a brief and the pages of triage, which had the usual names in their logic (docs/adr/0100, C-0065, C-0066)

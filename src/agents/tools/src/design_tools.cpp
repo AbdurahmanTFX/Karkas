@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "kk/agents/tool_defs.hpp"
 #include "kk/agents/types.hpp"
 #include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
@@ -76,10 +77,11 @@ std::vector<Tool> DesignToolHost::tools() const {
                             {"shot", str_prop("the screenshot it is seen on")}}},
             {"required", {"block", "what"}}}}}}}},
       {"required", {"status", "summary"}}};
-  return {{"screenshot", "Take a screenshot of the program: the picture comes with the answer.", shot.dump()},
-          {"read_file", "Read a file of the project, to find which block draws what you see.", path.dump()},
-          {"list_dir", "List a folder of the project.", dir.dump()},
-          {"report", "Finish: what the picture lacks, block by block, or that it is in order.", report.dump()}};
+  return in_own_folders({{"screenshot", "Take a screenshot of the program: the picture comes with the answer.", shot.dump()},
+                         {"read_file", "Read a file of the project, to find which block draws what you see.", path.dump()},
+                         {"list_dir", "List a folder of the project.", dir.dump()},
+                         {"report", "Finish: what the picture lacks, block by block, or that it is in order.", report.dump()}},
+                        sb_.dirs());
 }
 
 ToolOutcome DesignToolHost::call(const ToolCall& c) {

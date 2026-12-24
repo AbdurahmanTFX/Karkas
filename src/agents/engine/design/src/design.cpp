@@ -24,6 +24,7 @@
 #include "kk/base/error.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
+#include "kk/project/folders.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
@@ -172,6 +173,7 @@ Result<std::string> expand(Desk& desk, const std::string& block, bool all, const
                                               "namespace and declarations, add or change only what the card requires",
                                               id)
                                 : fmt::format("write the api/ headers of leaf {} from its card", id);
+    job = project::in_own_folders(job, s->project.dirs);
     spec.system_text = desk.prompt("architect", {{"job", job}, {"target", id}});
     spec.context_text = context_for(desk, Role::Architect, id);
     spec.task_text = "Do it now: " + job + ". Keep links consistent with the neighbors shown above.";
@@ -227,7 +229,7 @@ Result<std::string> expand(Desk& desk, const std::string& block, bool all, const
     out += done.empty() ? "nothing to expand: no group is without children, and outside C/C++ the card of a leaf is its whole contract\n" : "";
     return out + "STOP: review the schema, then: karkas implement all\n";
   }
-  out += "STOP: review the schema and the api/ headers, then: karkas approve api\n";
+  out += fmt::format("STOP: review the schema and the {}/ headers, then: karkas approve api\n", fin ? fin->project.dirs.api : "api");
   return out;
 }
 

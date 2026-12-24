@@ -13,6 +13,7 @@
 #include "kk/analysis/lexical.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
+#include "kk/project/folders.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/page.hpp"
@@ -43,8 +44,6 @@ bool is_module(std::string_view masked) {
   return false;
 }
 
-bool is_contract_test(std::string_view path) { return base::contains(path, "/tests/contract/"); }
-
 }  // namespace
 
 void tests(CodeMap& m, CheckOutput& out) {
@@ -52,10 +51,13 @@ void tests(CodeMap& m, CheckOutput& out) {
     if (b.kind != project::BlockKind::Leaf || b.external()) continue;  // imported code has its own tests (or none)
     // Outside C/C++ the worker writes the tests with the code, in tests/unit/ (docs/adr/0086).
     const bool flat = project::flat_blocks(m.schema.project);
+    const auto contract = "/" + m.schema.project.dirs.tests + "/contract/";
     bool tested = std::any_of(m.facts.files.begin(), m.facts.files.end(), [&](const CodeFile& f) {
-      return f.block == b.id && (flat ? f.role == "test" : is_contract_test(f.path));
+      return f.block == b.id && (flat ? f.role == "test" : base::contains(f.path, contract));
     });
-    if (!tested) add(out, "D08", 'W', b.id, flat ? "leaf has no tests (tests/unit/)" : "leaf has no contract tests (tests/contract/)", b.dir, 0);
+    if (!tested) {
+      add(out, "D08", 'W', b.id, project::in_own_folders(flat ? "leaf has no tests (tests/unit/)" : "leaf has no contract tests (tests/contract/)", m.schema.project.dirs), b.dir, 0);
+    }
   }
 }
 
@@ -87,7 +89,7 @@ void pages(CodeMap& m, CheckOutput& out) {
 void orphans(CodeMap& m, CheckOutput& out) {
   for (const auto& f : m.facts.files) {
     if (f.role == "other" && !f.block.empty() && m.schema.find(f.block) != nullptr && m.schema.find(f.block)->has_code()) {
-      add(out, "D06", 'W', f.block, "code file outside api/, impl/, tests/, mocks/ of its block", f.path, 0);
+      add(out, "D06", 'W', f.block, project::in_own_folders("code file outside api/, impl/, tests/, mocks/ of its block", m.schema.project.dirs), f.path, 0);
     }
   }
   std::error_code ec;

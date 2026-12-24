@@ -23,6 +23,8 @@ fn      writes_tests_only() -> bool
 fn      keep(files) -> void
 fn      owns(block) -> bool
 fn      want_whole_repair() -> void
+fn      in_own_folders(tools, dirs) -> vector<Tool>
+fn      dirs() -> project::Dirs
 call    analysis.drift:handed_key_issues
 call    analysis.index:block
 call    analysis.index:snapshot

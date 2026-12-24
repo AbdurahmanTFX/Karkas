@@ -274,7 +274,8 @@ std::string LeafToolHost::contract_broken(const fs::path& file, const std::strin
   if (sb_.api_access_of(file) == ApiAccess::ValuesOnly) {
     auto before = base::read_file(file).value_or("");
     if (!edit::api_values_or_new_constants(before, content)) {
-      return "api/ is the frozen contract: only values of its constants may change and new constexpr constants be "
+      return sb_.dirs().api +
+             "/ is the frozen contract: only values of its constants may change and new constexpr constants be "
                  "added (a removed or changed declaration, a new type, field or function is a contract change: "
                  "report needs_contract_change with a KSL proposal)";
     }

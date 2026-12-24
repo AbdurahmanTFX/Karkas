@@ -16,6 +16,9 @@
 #include "kk/base/templates.hpp"
 #include "kk/base/text.hpp"
 #include "kk/edit/changes.hpp"
+#include "kk/project/folders.hpp"
+#include "kk/project/model.hpp"
+#include "kk/project/schema.hpp"
 #include "kk/project/tickets.hpp"
 #include "tool_answers.hpp"
 
@@ -43,7 +46,8 @@ std::vector<Tool> SchemaToolHost::tools() const {
   }
   std::vector<Tool> out;
   for (const auto& n : names) out.push_back(tool_def(n));
-  return out;
+  const auto* schema = idx_.schema();
+  return schema != nullptr ? in_own_folders(std::move(out), schema->project.dirs) : out;
 }
 
 namespace {
@@ -135,8 +139,10 @@ ToolOutcome SchemaToolHost::call(const ToolCall& c) {
     return from(analysis::Views(idx_).removal_impact(base::json_text(in, "target"), base::json_text(in, "kind"), cb_.analyzer));
   }
   if (c.name == "ksl_reference" && role_ == Role::Orchestrator) {
-    return ok(std::string(base::templates::get("prompts/ksl_reference.txt").value_or("")) + "\n" +
-              std::string(base::templates::get("prompts/ksl_change_example.txt").value_or("")));
+    const auto* schema = idx_.schema();
+    return ok(project::in_own_folders(std::string(base::templates::get("prompts/ksl_reference.txt").value_or("")) + "\n" +
+                                          std::string(base::templates::get("prompts/ksl_change_example.txt").value_or("")),
+                                      schema != nullptr ? schema->project.dirs : project::Dirs{}));
   }
   if (c.name == "dispatch") return dispatch(in);
   if (c.name == "ask" && cb_.ask) return waited([&] { return ok(cb_.ask(base::json_text(in, "block"), base::json_text(in, "question"))); });

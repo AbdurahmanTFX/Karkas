@@ -1594,3 +1594,23 @@
 - Checked: the window with the terminal and a long line in it, the chat and the shop pulled wide and narrow (8 ways; 0.4.0
   ends in 5 of them); some 36,000 random runs of a terminal with memory that may not be touched around libvterm's;
   1742 of 1743 tests with `-j4` on Linux, the one of `save_file` alone. Not checked: Windows, the release build.
+
+## After 0.4.0: six places where Karkas made a repair weaker (2026-12-24, 2026-12-25)
+
+- The error of the section above was repaired twice by the same model, with Karkas 0.4.0 and without it. The repair made with Karkas was the weaker one, and six places of
+  Karkas had a part in it. The user asked for all six to be repaired: ADR 0100, changes C-0061 to C-0066.
+- Builds and tests run to their end. What is ended is what has written nothing for ten minutes (`[limits] silence_s`), what the user stops, and what writes more than 256 MB. The old two limits have no effect.
+- A run that was ended says "not finished", and no ticket closes on it.
+- A step of an agent runs the tests of its block, all tests run before the work and once before the ticket closes. A command of one's own for one block: `[test] block_command`.
+- Before the ticket of a bug closes, another agent than the author tries to break the repair and writes tests; what it breaks goes back to the block in the same ticket. It costs a session more for each
+  bug; `[agents] tester = false` leaves it out, and the ticket says so.
+- What is left of a bug stays in its ticket: the same symptom, or the same cause by another way, is the same bug.
+- The client of the mode `mcp` may read, build and test for itself. The instructions of the MCP server are shorter than 2,048 characters now, for older versions of Claude Code cut the rest away.
+- Agents, messages and guides say the folders of a block as the project calls them (`src/`, not `impl/`). In a project with names of its own five rules did not work because of the usual ones: what a member of a
+  team may not change, D08, the files a page may mean, the files a brief names, the review of a subagent's work.
+- Found on the way and repaired with it: "Stop" of the window left the tests running; `karkas test` ended with 0 when the project's own tests had failed.
+- A whole bug ticket was run on a copy of Karkas' own source through the MCP server, its turns answered by hand. That showed two faults no test had: without a model in karkas.toml the one who tries the repair was of the
+  cheapest tier, and the turn it got had lost the code of the repair. Both are repaired.
+- Tickets: T-0018 and T-0019 closed. Open: T-0016, T-0017, T-0020, T-0021 (in the mode `mcp` without models in karkas.toml no run that failed goes to a stronger tier; seen in the same run, older than this work).
+- Checked: 1850 of 1850 tests on Linux, `karkas check` with 0 errors.
+- Not checked: a ticket with a real model, Windows. The installed 0.4.0 has none of this yet.

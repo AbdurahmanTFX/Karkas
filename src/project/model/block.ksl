@@ -14,7 +14,9 @@ fn      karkas_cli(self) -> fs::path
 fn      parse_claim(text) -> Result<Claim>
 fn      without_formula(b) -> Block
 fn      tests_vouch(own, all) -> bool
+fn      in_own_folders(text, dirs) -> string
 use     base.os
 use     base.text
 inv     rewriting an unchanged canonical card gives the same bytes
 inv     every KSL error carries file, line, column
+inv     a text written for every project names the folders of a block as this project calls them; in a project with the usual names it stays as it is

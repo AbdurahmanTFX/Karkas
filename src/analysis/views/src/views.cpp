@@ -987,6 +987,8 @@ Result<std::string> Views::history(std::string_view block, int n) {
 
 Result<std::string> Views::status(std::string_view block) {
   auto s = idx_.snapshot();
+  const auto* schema = idx_.schema();
+  const std::string api = (schema != nullptr ? schema->project.dirs.api : std::string("api")) + "/";
   std::string out;
   if (!block.empty() && block != "root") {
     auto bb = need_block(s, block);
@@ -1011,12 +1013,13 @@ Result<std::string> Views::status(std::string_view block) {
           else differ.push_back(d.message);
         }
         if (behind) {
-          out += "api unfrozen by an approved change and behind its card (the card names what api/ lacks): its worker brings api/ "
-                 "in line in a ticket\n";
+          out += fmt::format("api unfrozen by an approved change and behind its card (the card names what {0} lacks): its worker brings {0} "
+                             "in line in a ticket\n",
+                             api);
         } else if (!differ.empty()) {
-          out += fmt::format("api unfrozen by an approved change; api/ and its card differ ({}): api/ follows the card, or a change "
-                             "brings the card in line when api/ is right\n",
-                             base::join(differ, "; "));
+          out += fmt::format("api unfrozen by an approved change; {0} and its card differ ({1}): {0} follows the card, or a change "
+                             "brings the card in line when {0} is right\n",
+                             api, base::join(differ, "; "));
         } else {
           out += "api unfrozen by an approved change, already in line with its card (a human freezes it: karkas approve api)\n";
         }
@@ -1025,7 +1028,7 @@ Result<std::string> Views::status(std::string_view block) {
     for (const auto& t : s.tests) {
       if (!Snapshot::under(block, t.block)) continue;
       std::string line = fmt::format("tests {}", t.block);
-      if (!t.fresh) line += " stale (the code or a linked api/ changed since this run; run_tests gives fresh results):";
+      if (!t.fresh) line += " stale (the code or a linked " + api + " changed since this run; run_tests gives fresh results):";
       if (t.contract.total > 0) line += fmt::format(" contract {}/{}", t.contract.pass, t.contract.total);
       if (t.unit.total > 0) line += fmt::format(" unit {}/{}", t.unit.pass, t.unit.total);
       if (t.integration.total > 0) line += fmt::format(" integration {}/{}", t.integration.pass, t.integration.total);

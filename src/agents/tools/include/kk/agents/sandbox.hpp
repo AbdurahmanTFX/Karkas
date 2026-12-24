@@ -39,6 +39,7 @@ class Sandbox {
   static Sandbox project_wide(const project::Schema& schema, const std::vector<std::string>& scope, const std::vector<std::string>& extra,
                               const std::set<std::string>& frozen, bool free_api);
   [[nodiscard]] bool wide() const { return wide_; }
+  [[nodiscard]] const project::Dirs& dirs() const { return dirs_; }
   // The block is the agent's own: the one of a worker, or one of the scope of a session over several.
   [[nodiscard]] bool owns(const std::string& block) const;
   // Who tries to break the repair of a bug (docs/adr/0100): reads what the repair agent reads and writes nothing but tests, in tests/unit/ of
@@ -108,7 +109,7 @@ class Sandbox {
   std::vector<std::filesystem::path> write_roots_;
   std::vector<std::filesystem::path> deny_read_;  // impl/ for the tester
   std::vector<std::filesystem::path> deny_write_;  // the card and the tester's folders, where the whole folder is writable
-  std::string api_dir_, tests_dir_, mocks_dir_;
+  project::Dirs dirs_;  // the names of the folders of a block in this project
   ApiAccess api_access_ = ApiAccess::None;
   std::vector<std::string> users_;
   std::vector<std::string> sources_;

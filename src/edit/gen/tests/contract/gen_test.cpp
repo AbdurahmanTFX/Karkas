@@ -9,6 +9,7 @@
 #include "kk/base/text.hpp"
 #include "kk/edit/gen.hpp"
 #include "kk/project/schema.hpp"
+#include "kk/test/own_folders.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -83,4 +84,19 @@ TEST_CASE("gen: ci writes a GitHub workflow with the release checked by its hash
   REQUIRE(edit::write_ci(p.path(), "0.3.0", true));
   CHECK(base::contains(test::read(p / ".github/workflows/karkas.yml"), "0.3.0"));
   CHECK_FALSE(edit::write_ci(p.path(), "dev", true));
+}
+
+TEST_CASE("gen: mocks and skeletons name the folders of a block as the project calls them (T-0019, ADR 0100)") {
+  test::FixtureCopy p("wavkit");
+  test::give_own_folders(p.path());
+  std::filesystem::remove(p / "src/stream/pump/fakes/io_reader_mock.hpp");
+  REQUIRE(edit::write_mocks(schema_of(p.path()), "stream.pump"));
+  const auto mock = test::read(p / "src/stream/pump/fakes/io_reader_mock.hpp");
+  CHECK_MESSAGE(base::contains(mock, "mocks of the io.reader include/"), mock);
+  std::filesystem::remove_all(p / "src/dsp/gain/code");
+  REQUIRE(edit::write_skel(schema_of(p.path()), "dsp.gain"));
+  const auto skeleton = test::read(p / "src/dsp/gain/code/gain.cpp");
+  CHECK_MESSAGE(base::contains(skeleton, "the implementation of the include/ contract"), skeleton);
+  const auto usual = test::usual_folders(mock + skeleton);
+  CHECK_MESSAGE(usual.empty(), usual);
 }

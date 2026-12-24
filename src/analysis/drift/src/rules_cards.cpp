@@ -25,7 +25,7 @@ void frozen_api(const CodeMap& m, const project::Block& b, CheckOutput& out) {
   auto fz = m.facts.state->frozen_api.find(b.id);
   auto cur = m.facts.api_hash.find(b.id);
   if (fz != m.facts.state->frozen_api.end() && cur != m.facts.api_hash.end() && fz->second != cur->second) {
-    add(out, "D05", 'E', b.id, "api/ changed after it was frozen: contract change, needs approval", b.dir + "/" + m.schema.project.dirs.api, 0);
+    add(out, "D05", 'E', b.id, m.schema.project.dirs.api + "/ changed after it was frozen: contract change, needs approval", b.dir + "/" + m.schema.project.dirs.api, 0);
   }
 }
 
@@ -86,7 +86,7 @@ void port_types(const CodeMap& m, const project::Block& b, CheckOutput& out) {
       bool found = std::any_of(src.begin(), src.end(), [&](const std::string& s) { return m.declares_type(s, id); });
       if (!found) {
         // A language without declared types knows the types of a card only from comments: a hint, no error.
-        add(out, "D03", m.untyped(b.id) ? 'W' : 'E', b.id, fmt::format("type '{}' of {} not found in api/ of {}", id, what, base::join(src, ", ")),
+        add(out, "D03", m.untyped(b.id) ? 'W' : 'E', b.id, fmt::format("type '{}' of {} not found in {}/ of {}", id, what, m.schema.project.dirs.api, base::join(src, ", ")),
               b.file, line);
       }
     }
@@ -113,13 +113,13 @@ void functions(const CodeMap& m, const project::Block& b, CheckOutput& out) {
       }
     }
     if (overloads.empty()) {
-      add(out, "D04", 'E', b.id, fmt::format("fn {} of the card is not declared in api/", p.signature()), b.file, p.line);
+      add(out, "D04", 'E', b.id, fmt::format("fn {} of the card is not declared in {}/", p.signature(), m.schema.project.dirs.api), b.file, p.line);
     } else if (std::none_of(overloads.begin(), overloads.end(), [&](const SymbolFact* s) {
                  // -1: the language does not say (a shell function or subcommand takes "$@").
                  return s->params < 0 || s->params == static_cast<int>(p.params.size());
                })) {
       add(out, "D04", 'W', b.id,
-            fmt::format("fn {} takes {} parameter(s) in the card but {} in api/", p.name, p.params.size(), overloads[0]->params),
+            fmt::format("fn {} takes {} parameter(s) in the card but {} in {}/", p.name, p.params.size(), overloads[0]->params, m.schema.project.dirs.api),
             b.file, p.line);
     } else if (!p.ret.empty()) {
       // The return type, in the card's form: a card saying "-> int" over a function returning int64_t
@@ -152,7 +152,7 @@ bool needs_header(const CodeMap& m, const project::Block& b) {
 }
 
 // D04 of such a block without one: a line for all functions of its card, what is missing is the header (T-0006).
-void missing_header(const project::Block& b, CheckOutput& out) {
+void missing_header(const CodeMap& m, const project::Block& b, CheckOutput& out) {
   std::vector<std::string> names;
   int line = 0;
   for (const auto& p : b.ports) {
@@ -161,7 +161,7 @@ void missing_header(const project::Block& b, CheckOutput& out) {
     names.push_back(p.name + "()");
   }
   if (names.empty()) return;
-  add(out, "D04", 'E', b.id, fmt::format("the block has code, but no header in api/ declares {} of its card", base::join(names, ", ")), b.file, line);
+  add(out, "D04", 'E', b.id, fmt::format("the block has code, but no header in {}/ declares {} of its card", m.schema.project.dirs.api, base::join(names, ", ")), b.file, line);
 }
 
 }  // namespace
@@ -184,7 +184,7 @@ void cards(CodeMap& m, CheckOutput& out) {
       functions(m, b, out);
     } else if (needs_header(m, b)) {  // else its api is not written yet (design)
       port_types(m, b, out);
-      missing_header(b, out);
+      missing_header(m, b, out);
     }
   }
 }

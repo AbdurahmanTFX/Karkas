@@ -8,6 +8,8 @@
 #include <vector>
 
 #include "kk/agents/types.hpp"
+#include "kk/project/folders.hpp"
+#include "kk/project/model.hpp"
 
 namespace kk::agents {
 
@@ -182,6 +184,20 @@ Tool tool_def(std::string_view name) {
   if (it == defs().end()) return {key, "", "{}"};
   std::string public_name = key.starts_with("report_") ? "report" : key;
   return {public_name, it->second.first, it->second.second.dump()};
+}
+
+std::vector<Tool> in_own_folders(std::vector<Tool> tools, const project::Dirs& dirs) {
+  auto in_json = dirs;  // the names as a string of JSON has them ("src\\parts")
+  for (auto* name : {&in_json.blocks, &in_json.api, &in_json.impl, &in_json.tests, &in_json.mocks}) {
+    const auto quoted = json(*name).dump(-1, ' ', false, json::error_handler_t::replace);
+    *name = quoted.substr(1, quoted.size() - 2);
+  }
+  for (auto& t : tools) {
+    if (t.name == "run_tool") continue;
+    t.description = project::in_own_folders(t.description, dirs);
+    t.schema_json = project::in_own_folders(t.schema_json, in_json);
+  }
+  return tools;
 }
 
 }  // namespace kk::agents

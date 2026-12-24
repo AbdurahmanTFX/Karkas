@@ -42,9 +42,7 @@ std::vector<fs::path> not_the_workers(const fs::path& dir, const project::Dirs& 
 Sandbox::Sandbox(const project::Schema& schema, std::string block, Role role)
     : block_(std::move(block)), role_(role), project_(base::normalize(schema.root)) {
   const auto& dirs = schema.project.dirs;
-  api_dir_ = dirs.api;
-  tests_dir_ = dirs.tests;
-  mocks_dir_ = dirs.mocks;
+  dirs_ = dirs;
   const auto* b = schema.find(block_);
   bool group = b != nullptr && b->kind == project::BlockKind::Group;
   for (const auto& x : schema.blocks) known_.push_back(x.id);
@@ -155,7 +153,7 @@ Sandbox Sandbox::project_wide(const project::Schema& schema, const std::vector<s
   sb.frozen_ = frozen;
   sb.project_ = base::normalize(schema.root);
   sb.own_ = sb.project_;
-  sb.api_dir_ = dirs.api;
+  sb.dirs_ = dirs;
   sb.api_access_ = ApiAccess::Full;
   sb.read_roots_.push_back({"", "", sb.project_});
   sb.internal_dirs_ = {base::normalize(sb.project_ / ".karkas")};
@@ -244,11 +242,12 @@ Result<fs::path> Sandbox::resolve_wide(std::string p, bool write) const {
                                            p));
   }
   if (!deny_write_.empty()) {
-    return kk::fail("sandbox", fmt::format("'{}': you may write the files in the folders of {}, but no tests/contract/ and mocks/", p,
-                                           scope_.empty() ? std::string("the blocks") : base::join(scope_, ", ") + " (the human limited the ticket to it)"));
+    return kk::fail("sandbox", fmt::format("'{}': you may write the files in the folders of {}, but no {}/contract/ and {}/", p,
+                                           scope_.empty() ? std::string("the blocks") : base::join(scope_, ", ") + " (the human limited the ticket to it)",
+                                           dirs_.tests, dirs_.mocks));
   }
   const std::string where = scope_.empty() ? "of every block" : fmt::format("of {} (the human limited the ticket to it)", base::join(scope_, ", "));
-  return kk::fail("sandbox", fmt::format("'{}': you may write the {}/, impl/ and tests/unit/ {}{}", p, api_dir_, where,
+  return kk::fail("sandbox", fmt::format("'{}': you may write the {}/, {}/ and {}/unit/ {}{}", p, dirs_.api, dirs_.impl, dirs_.tests, where,
                                          scope_.empty() ? " and cmake/user.cmake" : ""));
 }
 
@@ -277,7 +276,7 @@ void Sandbox::hide_code() {
   for (auto it = fs::recursive_directory_iterator(own_, fs::directory_options::skip_permission_denied, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
     if (ec) break;
     const auto rel = it->path().lexically_relative(own_);
-    if (it->is_directory(ec) && it.depth() == 0 && (rel == tests_dir_ || rel == mocks_dir_)) it.disable_recursion_pending();
+    if (it->is_directory(ec) && it.depth() == 0 && (rel == dirs_.tests || rel == dirs_.mocks)) it.disable_recursion_pending();
     else if (it->is_regular_file(ec) && project::is_code_file(it->path()) && !declares_only(it->path())) deny_read_.push_back(base::normalize(it->path()));
   }
 }
@@ -384,7 +383,7 @@ Result<fs::path> Sandbox::resolve(std::string_view path, bool write) const {
       if (std::find(known_.begin(), known_.end(), label) == known_.end()) {
         what = fmt::format("there is no block {}", label);
       } else if (!under.empty()) {
-        what = fmt::format("{} is a group, which has no api/; its blocks readable here: {}", label, base::join(under, ", "));
+        what = fmt::format("{} is a group, which has no {}/; its blocks readable here: {}", label, dirs_.api, base::join(under, ", "));
       } else {
         what = fmt::format("block {} is not linked to {}", label, block_);
       }
@@ -395,11 +394,11 @@ Result<fs::path> Sandbox::resolve(std::string_view path, bool write) const {
       if (readable.size() > kMaxNames) names += fmt::format(" and {} more", readable.size() - kMaxNames);
       const bool whole = read_roots_.size() > 1 && read_roots_[1].sub.empty();
       return kk::fail("sandbox", fmt::format("'{}': {}; readable are your own folder and the {} of: {} (as '<block>:{}<file>')", p, what,
-                                             whole ? "files" : "api/", readable.empty() ? std::string("none") : names,
-                                             whole ? std::string() : api_dir_ + "/"));
+                                             whole ? std::string("files") : dirs_.api + "/", readable.empty() ? std::string("none") : names,
+                                             whole ? std::string() : dirs_.api + "/"));
     }
     if (!it->sub.empty() && rest != it->sub && !rest.starts_with(it->sub + "/")) {
-      return kk::fail("sandbox", fmt::format("'{}': only api/ of other blocks is readable", p));
+      return kk::fail("sandbox", fmt::format("'{}': only {}/ of other blocks is readable", p, dirs_.api));
     }
     root = &*it;
     p = it->sub.empty() ? (rest.empty() ? "." : rest) : rest == it->sub ? "." : rest.substr(it->sub.size() + 1);
@@ -413,19 +412,19 @@ Result<fs::path> Sandbox::resolve(std::string_view path, bool write) const {
   }
   if (write) {
     if (!root->label.empty()) return kk::fail("sandbox", fmt::format("'{}': other blocks are read-only", path));
-    auto api = base::normalize(own_ / api_dir_);
+    auto api = base::normalize(own_ / dirs_.api);
     bool api_ok = role_ == Role::Worker && api_access_ != ApiAccess::None && base::is_within(api, abs);
     if (std::any_of(deny_write_.begin(), deny_write_.end(), [&](const fs::path& d) { return base::is_within(d, abs); })) {
       return kk::fail("sandbox", fmt::format("'{}': the card, the pins, {}/contract/ and {}/ are not yours to write: a change of the card is "
                                              "status=needs_contract_change with a proposal, a wrong contract test status=needs_tester",
-                                             path, "tests", "mocks"));
+                                             path, dirs_.tests, dirs_.mocks));
     }
     bool ok = api_ok || std::any_of(write_roots_.begin(), write_roots_.end(), [&](const fs::path& w) { return base::is_within(w, abs); });
     if (!ok) {
       if (base::is_within(api, abs)) {
-        return kk::fail("sandbox", fmt::format("'{}': api/ is the frozen contract and cannot be written; if the fix needs a "
+        return kk::fail("sandbox", fmt::format("'{}': {}/ is the frozen contract and cannot be written; if the fix needs a "
                                                "contract change, report status=needs_contract_change with a KSL proposal",
-                                               path));
+                                               path, dirs_.api));
       }
       std::vector<std::string> allowed;
       for (const auto& w : write_roots_) allowed.push_back(base::rel_str(own_, w) + "/");
@@ -437,7 +436,7 @@ Result<fs::path> Sandbox::resolve(std::string_view path, bool write) const {
   } else {
     for (const auto& d : deny_read_) {
       if (base::is_within(d, abs)) {
-        return kk::fail("sandbox", fmt::format("'{}': the tester checks promises, not code: {} is not readable", path, hidden_ ? "the code of the block" : "impl/"));
+        return kk::fail("sandbox", fmt::format("'{}': the tester checks promises, not code: {} is not readable", path, hidden_ ? std::string("the code of the block") : dirs_.impl + "/"));
       }
     }
   }
@@ -456,7 +455,7 @@ bool Sandbox::is_own_api(const fs::path& abs) const {
   if (flat_) return false;  // the fn lines of the card are the contract, no folder is frozen
   if (wide_) return std::any_of(api_dirs_.begin(), api_dirs_.end(), [&](const auto& d) { return base::is_within(d.second, abs); });
   if (imported_) return own_listed_.contains(abs) && is_header(abs);
-  return base::is_within(base::normalize(own_ / api_dir_), abs);
+  return base::is_within(base::normalize(own_ / dirs_.api), abs);
 }
 
 Result<fs::path> Sandbox::resolve_read(std::string_view path) const { return resolve(path, false); }

@@ -6,14 +6,18 @@
 #include <thread>
 
 #include "kk/agents/architect_tools.hpp"
+#include "kk/agents/design_tools.hpp"
 #include "kk/agents/leaf_tools.hpp"
 #include "kk/agents/sandbox.hpp"
+#include "kk/agents/tool_defs.hpp"
 #include "kk/agents/types.hpp"
 #include "kk/analysis/index.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/testing.hpp"
 #include "kk/edit/header_contract.hpp"
+#include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
+#include "kk/test/own_folders.hpp"
 #include "kk/test/support.hpp"
 #include "kk/test/scripted.hpp"
 
@@ -659,4 +663,64 @@ TEST_CASE("tools: what is left of a bug in the agent's own block is its to repai
 
   agents::LeafToolHost feature(agents::Sandbox(wav(p), "stream.ring", agents::Role::Worker), agents::Role::Worker, tests, {"stream.ring"});
   CHECK_FALSE(feature.call({"6", "report", leaves("stream.ring")}).is_error);
+}
+
+TEST_CASE("sandbox: its answers and the tools of an agent name the folders as the project calls them (T-0019, ADR 0100)") {
+  test::FixtureCopy p("wavkit");
+  test::give_own_folders(p.path());
+  const auto s = wav(p);
+  test::FakeTests tests;
+  std::string said;
+  const auto told = [&](const agents::IToolHost& host) {
+    for (const auto& t : host.tools()) said += t.description + " " + t.schema_json + "\n";
+  };
+  const auto refused = [&](agents::LeafToolHost& host, const std::string& tool, const std::string& path) {
+    const auto r = host.call({"1", tool, nlohmann::json{{"path", path}, {"content", "x"}, {"old", "x"}, {"new", "y"}}.dump()});
+    CHECK_MESSAGE(r.is_error, path);
+    said += base::replace_all(r.content, "'" + path + "'", "that file") + "\n";  // the path that was asked for is said as it was
+  };
+  agents::LeafToolHost worker(agents::Sandbox(s, "stream.ring", agents::Role::Worker), agents::Role::Worker, tests, {"stream.ring"});
+  told(worker);
+  CHECK_MESSAGE(base::contains(said, "code/ring.cpp"), said);
+  refused(worker, "edit_file", "impl/ring.cpp");
+  CHECK_MESSAGE(base::contains(said, "writing is allowed only in code/, checks/unit/"), said);
+  refused(worker, "write_file", "include/ring.hpp");
+  CHECK_MESSAGE(base::contains(said, "include/ is the frozen contract"), said);
+  refused(worker, "read_file", "stream.pump:code/pump.cpp");
+  refused(worker, "read_file", "dsp:include/x.hpp");
+  agents::LeafToolHost tester(agents::Sandbox(s, "stream.ring", agents::Role::Tester), agents::Role::Tester, tests, {"stream.ring"});
+  told(tester);
+  refused(tester, "read_file", "code/ring.cpp");
+  CHECK_MESSAGE(base::contains(said, "code/ is not readable"), said);
+  agents::LeafToolHost wide(agents::Sandbox::project_wide(s, {}, {}, {"stream.ring"}, false), agents::Role::Worker, tests, {});
+  told(wide);
+  refused(wide, "write_file", "src/stream/ring/notes.txt");
+  CHECK_MESSAGE(base::contains(said, "you may write the include/, code/ and checks/unit/ of every block"), said);
+  refused(wide, "write_file", "src/stream/ring/include/ring.hpp");
+  told(agents::DesignToolHost(s, {}, p / ".karkas/design", "1-"));
+
+  tests.fn = [](const std::vector<std::string>&) { return build::TestRun{true, false, "", {}, "tests none found\n"}; };
+  said += worker.call({"1", "test", "{}"}).content;
+  CHECK_MESSAGE(base::contains(said, "every checks/**/*.cpp of the block"), said);
+  test::write(p / "page/project.ksl", "@project page\nlang    javascript\ndirs    blocks=src tests=checks\n");
+  test::write(p / "page/src/list/block.ksl", "@block list\npurpose sorts\nkind leaf\nthread any\nfn sort(rows) -> rows\n");
+  const auto page = project::load_schema(p / "page");
+  REQUIRE(page);
+  agents::LeafToolHost script(agents::Sandbox(*page, "list", agents::Role::Worker), agents::Role::Worker, tests, {"list"});
+  told(script);
+  said += script.call({"1", "test", "{}"}).content;
+  CHECK_MESSAGE(base::contains(said, "write it in checks/unit/"), said);
+  const auto usual = test::usual_folders(said);
+  CHECK_MESSAGE(usual.empty(), usual);
+}
+
+TEST_CASE("tools: a folder name with a backslash or a quote leaves the schemas of the tools readable (T-0019, ADR 0100)") {
+  project::Dirs dirs;
+  dirs.blocks = "src\\parts";
+  dirs.impl = "the \"code\"";
+  const auto tools = agents::in_own_folders({agents::tool_def("read_file"), agents::tool_def("write_file")}, dirs);
+  REQUIRE(tools.size() == 2);
+  for (const auto& t : tools) CHECK_MESSAGE(nlohmann::json::accept(t.schema_json), t.schema_json);
+  const auto schema = nlohmann::json::parse(tools[1].schema_json, nullptr, false);
+  CHECK_MESSAGE(base::contains(schema.dump(), R"(the \"code\"/ring.cpp)"), schema.dump());
 }

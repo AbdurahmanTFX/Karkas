@@ -28,6 +28,7 @@
 #include "kk/build/repair.hpp"
 #include "kk/build/testing.hpp"
 #include "kk/edit/changes.hpp"
+#include "kk/project/folders.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/pins.hpp"
@@ -130,7 +131,7 @@ class WorkerRun {
       const char* how = files_only_ ? "their files are readable as <block>:<file>"
                         : imported_ ? "their headers are readable under their paths"
                                     : "their api/ is readable as <block>:api/<file>";
-      users_note_ = fmt::format("--- blocks that use this block ({})\n{}\n", how, base::join(users, ", "));
+      users_note_ = fmt::format("--- blocks that use this block ({})\n{}\n", project::in_own_folders(how, s_.project.dirs), base::join(users, ", "));
     }
   }
 
@@ -187,7 +188,7 @@ class WorkerRun {
     if (host.approved_in_run()) {
       // A later attempt starts from the card and the access the approval gave.
       context_ = context_for(desk_, Role::Worker, job_.block, job_.task);
-      api_ = {ApiAccess::Full, approved_api_note(card_, files_only_)};
+      api_ = {ApiAccess::Full, project::in_own_folders(approved_api_note(card_, files_only_), s_.project.dirs)};
     }
     if (host.api_written()) out_.api_note = settle_own_api(desk_, card_, api_.access);
     out_.tokens += res.tokens;

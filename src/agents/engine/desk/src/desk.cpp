@@ -34,6 +34,7 @@
 #include "kk/models/mcp_bridge.hpp"
 #include "kk/models/types.hpp"
 #include "kk/project/config.hpp"
+#include "kk/project/folders.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
@@ -153,22 +154,25 @@ std::string Desk::prompt(const std::string& name, std::vector<std::pair<std::str
   } else {
     text = std::string(base::templates::get("prompts/" + name + ".txt").value_or(""));
   }
-  vars.emplace_back("ksl_reference", std::string(base::templates::get("prompts/ksl_reference.txt").value_or("")));
-  // Language-aware test instructions for worker and tester (MLANG-04).
+  // The prompts say the usual names of the folders; the agent gets the ones of this project (docs/adr/0100).
   auto s = schema();
+  const auto own = [dirs = s ? s->project.dirs : project::Dirs{}](std::string_view said) { return project::in_own_folders(said, dirs); };
+  text = own(text);
+  vars.emplace_back("ksl_reference", own(base::templates::get("prompts/ksl_reference.txt").value_or("")));
+  // Language-aware test instructions for worker and tester (MLANG-04).
   const bool is_cpp = !s || project::project_has_cpp(s->project) || project::is_auto_lang(s->project);
   if (is_cpp) {
     vars.emplace_back("worker_test_hint",
-                      "doctest: #include <doctest/doctest.h>, TEST_CASE, CHECK; no main(): Karkas builds every "
-                      "tests/**/*.cpp of the block into one test program with doctest's main, so a new file runs at "
-                      "the next test(); never write CMake files");
+                      own("doctest: #include <doctest/doctest.h>, TEST_CASE, CHECK; no main(): Karkas builds every "
+                          "tests/**/*.cpp of the block into one test program with doctest's main, so a new file runs at "
+                          "the next test(); never write CMake files"));
     vars.emplace_back("tester_test_hint", "doctest: #include <doctest/doctest.h>");
     // The include path of the generated CMake (ADR 0083): the platformer's agents guessed paths no build finds.
     vars.emplace_back("worker_code_hint",
-                      "C++: the build puts the api/ folder of this block and of every block it uses on the include "
-                      "path: include a header by its file name (#include \"types.hpp\"), never by a path "
-                      "(\"../../shared/types/api/types.hpp\", \"input/api/input.hpp\"). The fn lines of the card "
-                      "are declared in api/<name>.hpp and defined in impl/.\n");
+                      own("C++: the build puts the api/ folder of this block and of every block it uses on the include "
+                          "path: include a header by its file name (#include \"types.hpp\"), never by a path "
+                          "(\"../../shared/types/api/types.hpp\", \"input/api/input.hpp\"). The fn lines of the card "
+                          "are declared in api/<name>.hpp and defined in impl/.\n"));
   } else {
     vars.emplace_back("worker_code_hint", project::is_page_project(s->project) ? std::string(kPageHint) : std::string());
     const std::string lang_str = s->project.lang.value.empty() ? "the project's language" : s->project.lang.value;
@@ -178,7 +182,7 @@ std::string Desk::prompt(const std::string& name, std::vector<std::pair<std::str
     vars.emplace_back("tester_test_hint", hint);
   }
   if (name == "architect") {
-    auto part = [](const char* file) { return std::string(base::templates::get(file).value_or("")); };
+    auto part = [&own](const char* file) { return own(base::templates::get(file).value_or("")); };
     const bool files_only = s && project::flat_blocks(s->project);
     const bool undecided = s && project::is_auto_lang(s->project);
     std::string rules = files_only ? std::string() : part("prompts/architect_api_cpp.txt");
@@ -262,9 +266,11 @@ std::string Desk::blocked_reason(const project::Ticket& t) {
     if (base::contains(note, w)) return "";
   }
   if (state != state_hash()) return "";
-  return fmt::format("{} ended with {} and nothing changed since (cards, api/, approvals, the AI): running it again would "
+  const auto now = schema();
+  return fmt::format("{} ended with {} and nothing changed since (cards, {}/, approvals, the AI): running it again would "
                      "only repeat that run.\n{}{}Act on it first, or run again with --force.",
-                     t.id, status, cause.empty() ? "" : "cause: " + cause + "\n", note.empty() ? "" : "note: " + note + "\n");
+                     t.id, status, now ? now->project.dirs.api : project::Dirs{}.api, cause.empty() ? "" : "cause: " + cause + "\n",
+                     note.empty() ? "" : "note: " + note + "\n");
 }
 
 std::string Desk::tier_for(const std::string& role, const std::string& fallback) {

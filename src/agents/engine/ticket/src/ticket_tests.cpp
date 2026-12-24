@@ -19,6 +19,7 @@
 #include "kk/build/repair.hpp"
 #include "kk/build/testing.hpp"
 #include "kk/edit/changes.hpp"
+#include "kk/project/folders.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/tickets.hpp"
@@ -198,10 +199,10 @@ TicketRun::Step TicketRun::test_new_invariants(Work& w) {
   }
   std::string tt = "The card of this leaf gained these invariants in this ticket (approved changes):\n- " +
                    base::join(invs, "\n- ") +
-                   "\nThe worker has implemented them. Add a contract TEST_CASE for each one to tests/contract/, "
-                   "through the api/ only; keep the existing tests (change one only when a changed or removed inv "
-                   "of the card makes it wrong). Run test() and report done when the tests of the block pass; if "
-                   "a new test fails because the code breaks the invariant, report done with that in cause.";
+                   own("\nThe worker has implemented them. Add a contract TEST_CASE for each one to tests/contract/, "
+                       "through the api/ only; keep the existing tests (change one only when a changed or removed inv "
+                       "of the card makes it wrong). Run test() and report done when the tests of the block pass; if "
+                       "a new test fails because the code breaks the invariant, report done with that in cause.");
   auto tf = run_tester(desk_, current_, id_, false, tt);
   spend(tf.tokens, tf.cost);
   if (tf.status == "cancelled") return stopped("tester", current_);
@@ -223,8 +224,8 @@ TicketRun::Step TicketRun::test_new_invariants(Work& w) {
     // The new tests fail against the code: once more to the worker, with the failures.
     answer_fact(current_, "tester", "contract tests for the new invariants added; they fail: " + w.verify);
     retask_[current_] = "The tester added contract tests for the new invariants of this block and they fail:\n" + w.verify +
-                      "\nMake them pass without touching tests/contract; if a test checks what the card does not "
-                      "say, report needs_tester with the flaw.";
+                      own("\nMake them pass without touching tests/contract; if a test checks what the card does not "
+                          "say, report needs_tester with the flaw.");
     return Step::visit();
   }
   return Step::next();
@@ -353,7 +354,7 @@ TicketRun::Step TicketRun::correct_contract_test(const Work& w) {
   const auto& lo = w.lo;
   const auto* b = w.at.b;
   answer_fact(current_, lo.status, lo.cause);
-  std::string fix_task = "The worker of this block found the cause of the ticket in a contract test (tests/contract): " +
+  std::string fix_task = own("The worker of this block found the cause of the ticket in a contract test (tests/contract): ") +
                          lo.cause + (lo.fix.empty() ? "" : "\nSuggested fix: " + lo.fix) +
                          "\nCorrect the contract test so that it checks its invariant without this flaw. Never weaken or "
                          "drop an invariant. Run test() and report done when the tests of the block pass, failed otherwise.";
@@ -363,8 +364,8 @@ TicketRun::Step TicketRun::correct_contract_test(const Work& w) {
     invs = ticket_invariants(desk_.changes, id_, current_);
     if (!invs.empty()) {
       inv_tested_.insert(current_);
-      fix_task += "\nThe card of this leaf also gained these invariants in this ticket: add a contract TEST_CASE for each one, "
-                  "through the api/ only:\n- " +
+      fix_task += own("\nThe card of this leaf also gained these invariants in this ticket: add a contract TEST_CASE for each one, "
+                      "through the api/ only:\n- ") +
                   base::join(invs, "\n- ");
     }
   }
@@ -381,7 +382,7 @@ TicketRun::Step TicketRun::correct_contract_test(const Work& w) {
   // What both changed: the worker's files and api/ (it may have done its part before it found
   // the flawed test), then the tester's.
   std::string files = lo.files;
-  std::string tester_files = tf.files.empty() ? "tests/contract (tester)" : tf.files;
+  std::string tester_files = tf.files.empty() ? own("tests/contract (tester)") : tf.files;
   files += (files.empty() ? "" : ", ") + tester_files;
   if (!bug_ && green) {
     // A feature goes on (flappy T-0014 closed here with its HUD part undone): this leaf is done,

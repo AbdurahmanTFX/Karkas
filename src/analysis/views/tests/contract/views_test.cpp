@@ -11,6 +11,7 @@
 #include "kk/project/pins.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/state.hpp"
+#include "kk/test/own_folders.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -244,4 +245,27 @@ TEST_CASE("views: the lines of a formula are counted, not shown (ADR 0095)") {
   auto without = *after;
   without.erase(without.find("formula "), std::string("formula 2 parts, 2 guarantees, 1 need\n").size());
   CHECK(without == *before);
+}
+
+TEST_CASE("views: the status of a block names the folder of the interfaces as the project calls it (T-0019, ADR 0100)") {
+  ViewFixture f;
+  test::give_own_folders(f.p.path());
+  const auto header = f.p / "src/stream/pump/include/pump.hpp";
+  test::write(header, test::read(header) + "\n// changed after the test run\n");
+  REQUIRE(project::StateStore(f.p.path()).freeze_api("stream.pump", "x"));
+  struct Behind final : analysis::ICodeAnalyzer {
+    analysis::FileFacts analyze(const analysis::CodeFile&, std::string_view) override { return {}; }
+    analysis::CheckOutput check(const project::Schema&, const analysis::IndexFacts&) override {
+      analysis::CheckOutput o;
+      o.issues.push_back(project::Issue{"D04", 'E', "stream.ring", "fn reset() of the card is not declared in include/", {}});
+      return o;
+    }
+  } behind;
+  REQUIRE(f.idx->update({true, &behind}));
+  const auto st = analysis::Views(*f.idx).status("stream.ring");
+  REQUIRE(st);
+  CHECK_MESSAGE(base::contains(*st, "a linked include/ changed since this run"), *st);
+  CHECK_MESSAGE(base::contains(*st, "the card names what include/ lacks): its worker brings include/ in line"), *st);
+  const auto usual = test::usual_folders(*st);
+  CHECK_MESSAGE(usual.empty(), usual);
 }

@@ -167,12 +167,13 @@ void add_flat_context(std::string& out, const project::Schema& s, const project:
   }
   if (b.kind == project::BlockKind::Entry) add_links(out, s);
   else if (role == Role::Worker && !style) add_handed(out, s, b);
-  const auto tests = s.block_dir(b.id) / s.project.dirs.tests;
-  out += "--- tests/unit\n";
-  list_tests(out, tests / "unit", "tests/unit/");
+  const auto& label = s.project.dirs.tests;
+  const auto tests = s.block_dir(b.id) / label;
+  out += "--- " + label + "/unit\n";
+  list_tests(out, tests / "unit", label + "/unit/");
   if (std::error_code ec; role == Role::Tester || fs::is_directory(tests / "contract", ec)) {
-    out += "--- tests/contract (written by the tester)\n";
-    add_files(out, tests / "contract", "tests/contract/", role == Role::Tester ? 4096 : 0, budget, role != Role::Tester);
+    out += "--- " + label + "/contract (written by the tester)\n";
+    add_files(out, tests / "contract", label + "/contract/", role == Role::Tester ? 4096 : 0, budget, role != Role::Tester);
   }
 }
 
@@ -259,9 +260,9 @@ std::string context_body(Desk& desk, Role role, const std::string& block, const 
             auto own = s->block_dir(block) / dirs.api;
             std::error_code ec;
             if (b->has_code() && fs::is_directory(own, ec) && !fs::is_empty(own, ec)) {
-              out += "--- current api/ of " + block + " (update it in place: keep its style, namespace and every "
+              out += "--- current " + dirs.api + "/ of " + block + " (update it in place: keep its style, namespace and every "
                      "declaration the card still lists)\n";
-              add_files(out, own, "api/", 16384, budget);
+              add_files(out, own, dirs.api + "/", 16384, budget);
             } else if (b->kind != project::BlockKind::Group) {
               std::string own_parent = project::parent_id(block);
               const project::Block* sample = nullptr;
@@ -273,8 +274,8 @@ std::string context_body(Desk& desk, Role role, const std::string& block, const 
                 if (project::parent_id(x.id) == own_parent) break;
               }
               if (sample != nullptr) {
-                out += "--- api/ of " + sample->id + " (the style of this project's headers: follow it)\n";
-                add_files(out, s->block_dir(sample->id) / dirs.api, sample->id + ":api/", 4096, budget);
+                out += "--- " + dirs.api + "/ of " + sample->id + " (the style of this project's headers: follow it)\n";
+                add_files(out, s->block_dir(sample->id) / dirs.api, sample->id + ":" + dirs.api + "/", 4096, budget);
               }
             }
           }
@@ -294,7 +295,7 @@ std::string context_body(Desk& desk, Role role, const std::string& block, const 
           if (project::flat_blocks(s->project)) {
             add_flat_files(out, *s, l->id, l->id + ":", 16384, budget);
           } else {
-            add_files(out, s->block_dir(l->id) / dirs.api, l->id + ":api/", 16384, budget);
+            add_files(out, s->block_dir(l->id) / dirs.api, l->id + ":" + dirs.api + "/", 16384, budget);
           }
         }
         return out;
@@ -327,7 +328,7 @@ std::string context_body(Desk& desk, Role role, const std::string& block, const 
           const auto* nb = s->find(n);
           if (nb == nullptr || n == "shared.probe") continue;
           if (!nb->external()) {
-            add_neighbor_api(out, s->block_dir(n) / dirs.api, n + ":api/", used, neighbor_budget);
+            add_neighbor_api(out, s->block_dir(n) / dirs.api, n + ":" + dirs.api + "/", used, neighbor_budget);
             continue;
           }
           for (const auto& f : nb->file_list()) {
@@ -352,27 +353,27 @@ std::string context_body(Desk& desk, Role role, const std::string& block, const 
         return out;
       }
       out += "--- api (frozen contract)\n";
-      add_files(out, s->block_dir(block) / dirs.api, "api/", 16384, budget);
+      add_files(out, s->block_dir(block) / dirs.api, dirs.api + "/", 16384, budget);
       Sandbox sb(*s, block, role);
       out += "--- neighbor api\n";
       auto used = used_identifiers(*s, block, role, v ? *v : std::string());
       for (const auto& n : sb.neighbor_blocks()) {
         if (n == "shared.probe") continue;
-        add_neighbor_api(out, s->block_dir(n) / dirs.api, n + ":api/", used, budget);
+        add_neighbor_api(out, s->block_dir(n) / dirs.api, n + ":" + dirs.api + "/", used, budget);
       }
       if (b->kind == project::BlockKind::Entry) add_links(out, *s);
       if (role == Role::Worker) {
-        out += "--- impl\n";
-        add_files(out, s->block_dir(block) / dirs.impl, "impl/", 8192, budget);
-        out += "--- tests/unit\n";
-        list_tests(out, s->block_dir(block) / dirs.tests / "unit", "tests/unit/");
-        out += "--- tests/contract (written by the tester)\n";
-        add_files(out, s->block_dir(block) / dirs.tests / "contract", "tests/contract/", 0, budget, true);
+        out += "--- " + dirs.impl + "\n";
+        add_files(out, s->block_dir(block) / dirs.impl, dirs.impl + "/", 8192, budget);
+        out += "--- " + dirs.tests + "/unit\n";
+        list_tests(out, s->block_dir(block) / dirs.tests / "unit", dirs.tests + "/unit/");
+        out += "--- " + dirs.tests + "/contract (written by the tester)\n";
+        add_files(out, s->block_dir(block) / dirs.tests / "contract", dirs.tests + "/contract/", 0, budget, true);
       } else {
-        out += "--- mocks\n";
-        add_files(out, s->block_dir(block) / dirs.mocks, "mocks/", 12000, budget);
-        out += "--- tests/contract (existing)\n";
-        add_files(out, s->block_dir(block) / dirs.tests / "contract", "tests/contract/", 4096, budget);
+        out += "--- " + dirs.mocks + "\n";
+        add_files(out, s->block_dir(block) / dirs.mocks, dirs.mocks + "/", 12000, budget);
+        out += "--- " + dirs.tests + "/contract (existing)\n";
+        add_files(out, s->block_dir(block) / dirs.tests / "contract", dirs.tests + "/contract/", 4096, budget);
       }
       return out;
     }

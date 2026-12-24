@@ -73,7 +73,7 @@ std::vector<Tool> ArchitectToolHost::tools() const {
     out.push_back(tool_def(n));
   }
   if (sketch_) out.insert(out.end() - 1, tool_def("propose_alternative"));
-  return out;
+  return schema ? in_own_folders(std::move(out), schema->project.dirs) : out;
 }
 
 namespace {
@@ -134,10 +134,10 @@ Result<fs::path> inside_api(const fs::path& root, const fs::path& api, const std
     }
     return false;
   };
-  if (has_symlink_on_path(root_norm, lex_path)) return kk::fail("write_api", "refusing to write api/ through a symlink");
+  if (has_symlink_on_path(root_norm, lex_path)) return kk::fail("write_api", fmt::format("refusing to write {}/ through a symlink", api.filename().string()));
   const fs::path path = base::normalize(lex_path);
   if (!base::is_within(root_norm, api_dir) || !base::is_within(api_dir, path) || path == api_dir) {
-    return kk::fail("write_api", "file resolves outside the block's api/ folder");
+    return kk::fail("write_api", fmt::format("file resolves outside the block's {}/ folder", api.filename().string()));
   }
   return path;
 }
@@ -169,9 +169,9 @@ ToolOutcome ArchitectToolHost::write_card(const project::Schema& schema, const n
       return out;
     };
     if (ports(*old) != ports(*b)) {
-      return err(fmt::format("the api/ of {} is frozen: keep its fn, in and out lines, or change them with propose_change "
+      return err(fmt::format("the {}/ of {} is frozen: keep its fn, in and out lines, or change them with propose_change "
                              "('~ @block {}', then '+ fn ...' / '- fn ...')",
-                             id, id));
+                             schema.project.dirs.api, id, id));
     }
   }
   auto path = schema.block_dir(id) / "block.ksl";
@@ -185,9 +185,9 @@ ToolOutcome ArchitectToolHost::write_api(const project::Schema& schema, const nl
   std::string id = base::json_text(in, "block");
   const auto* b = schema.find(id);
   if (b == nullptr) return err(fmt::format("write the card of {} first", id));
-  if (!b->has_code()) return err(fmt::format("{} is a group: api/ belongs to leaves", id));
+  if (!b->has_code()) return err(fmt::format("{} is a group: {}/ belongs to leaves", id, schema.project.dirs.api));
   if (!may_write(id)) return err(fmt::format("{} is outside your scope", id));
-  if (frozen_.contains(id)) return err(fmt::format("api/ of {} is frozen; propose a change instead", id));
+  if (frozen_.contains(id)) return err(fmt::format("{}/ of {} is frozen; propose a change instead", schema.project.dirs.api, id));
   const auto api_dir = schema.block_dir(id) / schema.project.dirs.api;
   const auto path = inside_api(root_, api_dir, base::json_text(in, "file"));
   if (!path) return err(path.error().message);

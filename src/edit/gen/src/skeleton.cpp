@@ -289,7 +289,7 @@ Result<GenResult> write_skel(const project::Schema& s, std::string_view block) {
     }
     for (const auto& h : hs) includes += fmt::format("#include \"{}\"\n", h);
     if (!project::has_cpp(root / dirs.impl)) {
-      auto t = base::target_template("skel_impl.cpp", {{"block", b.id}, {"includes", includes}});
+      auto t = base::target_template("skel_impl.cpp", {{"block", b.id}, {"api", dirs.api}, {"includes", includes}});
       if (!t) return std::unexpected(t.error());
       auto p = root / dirs.impl / (project::last_segment(b.id) + ".cpp");
       if (auto r = base::write_file(p, *t); !r) return std::unexpected(r.error());

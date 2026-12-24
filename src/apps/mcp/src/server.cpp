@@ -20,6 +20,7 @@
 #include "kk/base/paths.hpp"
 #include "kk/base/templates.hpp"
 #include "kk/base/text.hpp"
+#include "kk/project/folders.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/notes.hpp"
 #include "kk/project/now.hpp"
@@ -504,16 +505,15 @@ struct Call {
 };
 
 // The texts of the method: the guide (the one of a notes project there) and the reference of the cards.
-std::optional<std::string> text_tool(const Call& c, analysis::Index& idx, const ServerOptions& o) {
+// Both say the folders of a block as this project calls them (docs/adr/0100). They need no index, so they do not wait for it.
+std::optional<std::string> text_tool(const Call& c, const std::filesystem::path& root, const ServerOptions& o) {
+  if (c.name != "kk_guide" && c.name != "kk_ksl_reference") return std::nullopt;
+  const auto s = project::load_schema(root);
+  const auto own = [&](std::string_view path) { return project::in_own_folders(template_text(path), s ? s->project.dirs : project::Dirs{}); };
   if (c.name == "kk_guide") {
-    const auto* s = idx.schema();
-    std::string_view tpl = (s != nullptr && project::is_notes_project(s->project)) ? "target/karkas_notes_guide.md" : "target/karkas_guide_full.md";
-    return c.text(template_text(tpl));
+    return c.text(own(s && project::is_notes_project(s->project) ? "target/karkas_notes_guide.md" : "target/karkas_guide_full.md"));
   }
-  if (c.name == "kk_ksl_reference") {
-    return c.text(template_text("prompts/ksl_reference.txt") + "\n" + template_text("prompts/ksl_change_example.txt") + (o.spec_mark ? "\n" + template_text("prompts/ksl_formula.txt") : std::string()));
-  }
-  return std::nullopt;
+  return c.text(own("prompts/ksl_reference.txt") + "\n" + own("prompts/ksl_change_example.txt") + (o.spec_mark ? "\n" + own("prompts/ksl_formula.txt") : std::string()));
 }
 
 // The program's agents (ADR 0024) need no index; their turns may be answered on other threads, so they never touch it.
@@ -784,7 +784,7 @@ std::optional<std::string> Server::handle(std::string_view line) {
         if (std::none_of(tools.begin(), tools.end(), [&](const Tool& t) { return t.name == name; })) {
           return error(id, kInvalidParams, "unknown tool: " + name);
         }
-        if (auto r = text_tool(call, idx_, opts_)) return *r;
+        if (auto r = text_tool(call, idx_.root(), opts_)) return *r;
         if (auto r = agents_tool(call, opts_, idx_.root())) return *r;
         std::lock_guard idx_lock(idx_mu_);
         if (auto st = idx_.update({false, opts_.analyzer}); !st) return call.text("index update failed: " + st.error().str(), true);

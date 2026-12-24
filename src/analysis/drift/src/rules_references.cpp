@@ -37,7 +37,7 @@ void references(CodeMap& m, CheckOutput& out) {
         if (t.block == f.block) continue;
         if (t.role == "impl") {
           add(out, "D01", 'E', f.block,
-                fmt::format("{} {} impl/ ({}): impl/ of another block is never visible", inc ? "includes" : "imports", t.block, r.target),
+                fmt::format("{0} {1} {3}/ ({2}): {3}/ of another block is never visible", inc ? "includes" : "imports", t.block, r.target, m.schema.project.dirs.impl),
                 f.path, r.line);
         } else if (t.role == "api" && f.role == "test" && owner != nullptr && m.makes_data_for(*owner, t.block)) {
           // Real data in a test, not made up: what is wanted of it (docs/adr/0091).
