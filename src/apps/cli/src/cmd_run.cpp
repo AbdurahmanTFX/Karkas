@@ -63,9 +63,6 @@ std::vector<std::string> program_environment(const fs::path& root, bool enable_p
   // (docs/adr/0046).
   base::win::SpawnSpec sp;
   sp.argv = t.argv;
-  if (t.argv.size() >= 4 && t.argv[1] == "/d" && t.argv[2] == "/s" && t.argv[3] == "/c") {
-    sp.command_line = "cmd.exe /d /s /c \"" + (t.argv.size() > 4 ? t.argv[4] : std::string()) + "\"";
-  }
   sp.cwd = root;
   sp.env = program_environment(root, enable_probes);
   sp.in = sp.out = sp.err = base::win::SpawnSpec::Io::Inherit;

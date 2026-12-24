@@ -1,4 +1,5 @@
 #include <doctest/doctest.h>
+#include <fmt/format.h>
 
 #include <algorithm>
 #include <chrono>
@@ -16,6 +17,7 @@
 #include <csignal>
 #endif
 
+#include "kk/base/paths.hpp"
 #include "kk/base/platform.hpp"
 #include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
@@ -49,6 +51,25 @@ TEST_CASE("runner: runs a process and captures merged output") {
   CHECK(base::contains(r->output, "out"));
   CHECK(base::contains(r->output, "err"));
 }
+
+#ifdef _WIN32
+TEST_CASE("runner: the quotes of a command reach cmd.exe as they are written, those of an argument the program (T-0004)") {
+  test::TempDir dir("two words");
+  REQUIRE(base::write_file(dir / "say.cmd", "@echo said %1\r\n"));
+  const auto say = (dir / "say.cmd").string();
+  const auto said = [](const base::RunOptions& o) {
+    const auto r = base::run(o);
+    return r ? fmt::format("{} {}", r->exit_code, base::trim(r->output)) : r.error().message;
+  };
+  CHECK(said({base::shell_argv("\"" + say + "\" \"a b\""), {}, 10s}) == "0 said \"a b\"");
+  CHECK(said({base::shell_argv("\"" + say + "\" one && \"" + say + "\" \"two & three\""), {}, 10s}) == "0 said one\r\nsaid \"two & three\"");
+  CHECK(said({base::shell_argv("echo \"two words\""), {}, 10s}) == "0 \"two words\"");
+  CHECK(said({{say, "a b"}, {}, 10s}) == "0 said \"a b\"");
+  // What follows a quote inside an argument is no command.
+  const auto sly = said({{say, "x\" & echo sly"}, {}, 10s});
+  CHECK_MESSAGE(sly.find("\nsly") == std::string::npos, sly);
+}
+#endif
 
 TEST_CASE("runner: secrets never reach child processes (9.5)") {
   base::set_env("ANTHROPIC_API_KEY", "sk-should-not-leak");
@@ -192,6 +213,15 @@ TEST_CASE("runner: an inherited environment can drop named variables") {
   CHECK(base::contains(r->output, "KK_TEST_KEEP=override"));
   CHECK_FALSE(base::contains(r->output, "keep-me"));
   CHECK(base::contains(base::to_lower(r->output), "path="));
+#ifndef _WIN32
+  // Without a shell between them: the program finds one value, the given one.
+  const base::RunOptions plain{{"env"}, {}, 10s, {{"KK_TEST_KEEP", "override"}}, false};
+  r = base::run(plain);
+  REQUIRE(r);
+  CHECK(base::contains(r->output, "KK_TEST_DROP=drop-me"));
+  CHECK(base::contains(r->output, "KK_TEST_KEEP=override"));
+  CHECK_FALSE(base::contains(r->output, "keep-me"));
+#endif
   base::unset_env("KK_TEST_DROP");
   base::unset_env("KK_TEST_KEEP");
 }

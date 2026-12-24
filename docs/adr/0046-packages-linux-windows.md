@@ -53,7 +53,10 @@ variables; long paths). karkas-gui is a GUI program (no console window).
   skipped), completions on one port. A single recursive watch would do on Windows, but wine reports no
   changes inside subfolders that way.
 - runner: the exit code is waited for before the stop actions (a terminate sent to a process that has
-  already exited gives no exit code on Windows).
+  already exited gives no exit code on Windows). Since 2026-12-24 it starts its programs through `Child` too, not
+  through reproc (T-0004): reproc quotes the command of cmd.exe like the argument of a program (`\"`, which cmd.exe
+  does not know), starts a .cmd without a care for what cmd.exe reads in its arguments, and what a program has started
+  outlives its timeout. What follows `/c` of cmd.exe goes as it is written, whoever starts it.
 
 ## Consequences
 

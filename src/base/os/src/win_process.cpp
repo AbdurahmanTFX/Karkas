@@ -137,15 +137,18 @@ Result<Child> Child::spawn(const SpawnSpec& spec) {
   std::wstring cmdline;
   auto ext = to_lower(std::filesystem::path(widen(program)).extension().string());
   const bool batch = ext == ".cmd" || ext == ".bat";
+  const bool shell = to_lower(std::filesystem::path(widen(program)).filename().string()) == "cmd.exe";
   for (std::size_t i = 0; i < spec.argv.size(); ++i) {
     if (i > 0) cmdline += L' ';
     cmdline += quote_arg(widen(i == 0 ? program : spec.argv[i]));
+    if (shell && i > 0 && to_lower(spec.argv[i]) == "/c") {
+      // /s takes off the first and the last quote and nothing else; cmd.exe knows no \".
+      cmdline += L" \"" + widen(join(std::vector<std::string>(spec.argv.begin() + static_cast<std::ptrdiff_t>(i) + 1, spec.argv.end()), " ")) + L"\"";
+      break;
+    }
   }
   std::wstring app;
-  if (!spec.command_line.empty()) {
-    app = widen(program);
-    cmdline = widen(spec.command_line);
-  } else if (batch) {
+  if (batch) {
     if (cmdline.find_first_of(L"\r\n") != std::wstring::npos) {
       return kk::fail("spawn", "refusing newline in batch command arguments");
     }
