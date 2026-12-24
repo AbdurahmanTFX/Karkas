@@ -223,6 +223,14 @@ TEST_CASE("drift D09: a qualified call of another class or of the standard libra
   CHECK(p.with("D09").size() == 1);
 }
 
+TEST_CASE("drift D09: a call with :: in front means what is in no namespace, a call of the system among others") {
+  Broken p;
+  p.edit("blocks/mix/impl/mix.cpp", "    out.assign(len, Frame{});", "    out.assign(len, Frame{});\n    ::set_cutoff(1.0f, 2.0f);");
+  CHECK(p.with("D09").empty());
+  p.edit("blocks/dsp/lowpass/api/lowpass.hpp", "namespace wk {", "void set_cutoff(float hz, float q);\n\nnamespace wk {");
+  CHECK(p.with("D09").size() == 1);
+}
+
 TEST_CASE("drift D09: a method is meant only where its class is known, x.at() of an array is not that of a scheduler (ADR 0096)") {
   test::TempDir d("d09");
   test::write(d / "project.ksl", "@project notes\nlang    javascript\n");

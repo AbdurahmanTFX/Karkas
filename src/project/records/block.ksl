@@ -21,3 +21,4 @@ use     project.model
 use     project.schema
 inv     a record is written whole or not at all
 inv     the records in the project folder are the truth, the index only copies them
+inv     an approved change stays approved: its cards are written

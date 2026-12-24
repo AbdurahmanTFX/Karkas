@@ -1,0 +1,10 @@
+@change C-0060
+from    mcp
+reason  two rules nightly had written on its cards with C-0009 of the old layout; the code here keeps them (ADR 0099, T-0015)
+status  approved
+--- diff
+~ @block base.os
+- inv     a process past its timeout is killed
++ inv     a process past its timeout is killed with all it started
+~ @block project.records
++ inv     an approved change stays approved: its cards are written

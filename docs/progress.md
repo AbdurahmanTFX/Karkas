@@ -1559,9 +1559,10 @@
 - `architecture` came into `nightly`: the tree of blocks, the formulas of parts, the shop, a model of one's own, the chat as an assistant and the repairs (ADR 0094 to 0099) are in the one branch the work goes on in.
   Until then `nightly` had kept the old layout (`libs/`, `apps/`), and each repair of 2026-12-24 was written twice.
 - The 23 commits `nightly` got since ADR 0093 repair in the old layout what is repaired in `src/` too. Compared before the merge: of its 953 tests 928 have the same name here and 25 another one or another block, each looked
-  up; no command, option, tool of the MCP server or setting is missing, and no line of the program without its counterpart. So the merged tree is that of `architecture`.
+  up; no command, option, tool of the MCP server or setting is missing, and no line of the program without its counterpart. So the merged tree is that of `architecture`. Three things came
+  over by a commit after the merge: numbers in a test the compiler warned of, the test of a call with `::` in front (D09), and two rules `nightly` had on its cards (C-0060).
 - Numbers of changes: in the messages of those 23 commits C-0009 is the change of the repairs. Here C-0009 is the tree of blocks, and the repairs are C-0053 to C-0059.
 - The programs of a build are `build/dev/src/apps/cli/karkas` and `build/dev/src/apps/gui/karkas-gui` now. An old build folder can go on being used, but its old programs stay beside them (`build/dev/apps/...`).
 - A Karkas from before this branch (0.3.3 and older) does not read cards with formulas (`part`, `give`): in this repository it loses 38 of the 129 blocks and reports 191 errors. Whoever works here needs the new program,
   also where an AI client starts it as its MCP server.
-- Checked on the merged tree: 1739 of 1739 tests on Linux, `karkas check` 129 blocks, 0 errors, 24 warnings (the same as before). The build for Windows was made of the same code before the merge.
+- Checked on the merged tree: 1740 of 1740 tests on Linux, `karkas check` 129 blocks, 0 errors, 24 warnings (the same as before). The build for Windows was made of the same code before the merge.
