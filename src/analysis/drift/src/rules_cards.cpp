@@ -142,6 +142,28 @@ void functions(const CodeMap& m, const project::Block& b, CheckOutput& out) {
   }
 }
 
+// Written in C/C++, where other blocks include its header: without one they do not build. Nobody includes an entry block, and
+// imported code has a layout of its own.
+bool needs_header(const CodeMap& m, const project::Block& b) {
+  return b.kind != project::BlockKind::Entry && !b.external() && std::ranges::any_of(m.facts.files, [&](const CodeFile& f) {
+    const auto* lang = f.block == b.id && f.role == "impl" && !f.skeleton ? project::language_of(f.path) : nullptr;
+    return lang != nullptr && lang->id == "cpp";
+  });
+}
+
+// D04 of such a block without one: a line for all functions of its card, what is missing is the header (T-0006).
+void missing_header(const project::Block& b, CheckOutput& out) {
+  std::vector<std::string> names;
+  int line = 0;
+  for (const auto& p : b.ports) {
+    if (p.dir != project::PortDir::Fn) continue;
+    if (names.empty()) line = p.line;
+    names.push_back(p.name + "()");
+  }
+  if (names.empty()) return;
+  add(out, "D04", 'E', b.id, fmt::format("the block has code, but no header in api/ declares {} of its card", base::join(names, ", ")), b.file, line);
+}
+
 }  // namespace
 
 void cards(CodeMap& m, CheckOutput& out) {
@@ -157,9 +179,13 @@ void cards(CodeMap& m, CheckOutput& out) {
       script_functions(m, b, out);
       continue;
     }
-    if (!m.has_api(b.id)) continue;  // api not written yet (design)
-    port_types(m, b, out);
-    functions(m, b, out);
+    if (m.has_api(b.id)) {
+      port_types(m, b, out);
+      functions(m, b, out);
+    } else if (needs_header(m, b)) {  // else its api is not written yet (design)
+      port_types(m, b, out);
+      missing_header(b, out);
+    }
   }
 }
 
