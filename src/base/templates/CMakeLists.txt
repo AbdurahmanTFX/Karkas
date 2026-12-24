@@ -1,4 +1,4 @@
-kk_block()
+kk_block(LIBS fmt::fmt)
 
 # The texts of templates/ are embedded into the library (9.7, 8.3).
 set(_root "${PROJECT_SOURCE_DIR}/templates")
