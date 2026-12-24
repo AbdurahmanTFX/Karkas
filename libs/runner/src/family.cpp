@@ -1,28 +1,24 @@
+// Not on Windows: a program runs in a job there, which ends with all it started (docs/adr/0046).
+#ifndef _WIN32
 #include "family.hpp"
 
-#include <algorithm>
-#include <cstddef>
-#include <map>
-#include <optional>
-#include <vector>
-
-#ifdef _WIN32
-#include <windows.h>
-#include <tlhelp32.h>
-#else
 #include <signal.h>
 
+#include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <thread>
+#include <vector>
 
 #include "kk/core/text.hpp"
-#endif
 
 namespace kk::runner {
 
@@ -37,32 +33,6 @@ struct Relative {
   int pid = 0;
   unsigned long long born = 0;
 };
-
-#ifdef _WIN32
-
-std::optional<unsigned long long> born(HANDLE h) {
-  FILETIME made{}, ended{}, kernel{}, user{};
-  if (!::GetProcessTimes(h, &made, &ended, &kernel, &user)) return std::nullopt;
-  return (static_cast<unsigned long long>(made.dwHighDateTime) << 32) | made.dwLowDateTime;
-}
-
-std::map<int, Program> programs() {
-  std::map<int, Program> out;
-  HANDLE all = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-  if (all == INVALID_HANDLE_VALUE) return out;
-  PROCESSENTRY32W e{};
-  e.dwSize = sizeof e;
-  for (BOOL more = ::Process32FirstW(all, &e); more; more = ::Process32NextW(all, &e)) {
-    HANDLE h = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, e.th32ProcessID);
-    if (h == nullptr) continue;  // of another user
-    if (const auto at = born(h)) out[static_cast<int>(e.th32ProcessID)] = {static_cast<int>(e.th32ParentProcessID), *at};
-    ::CloseHandle(h);
-  }
-  ::CloseHandle(all);
-  return out;
-}
-
-#else
 
 // By /proc; a system without it says nothing.
 std::optional<Program> program(int pid) {
@@ -95,21 +65,17 @@ bool runs(const Relative& r) {
   return p && p->born == r.born;
 }
 
-#endif
-
 // What they started joins them.
 void add_children(std::vector<Relative>& family) {
   const auto all = programs();
   for (std::size_t i = 0; i < family.size(); ++i) {
     const auto parent = family[i];
     for (const auto& [pid, p] : all) {
-      // Windows keeps the number of a parent that has ended, and gives it to another program.
+      // The number of a parent that has ended may be another program's by now.
       if (p.parent == parent.pid && p.born >= parent.born && std::ranges::find(family, pid, &Relative::pid) == family.end()) family.push_back({pid, p.born});
     }
   }
 }
-
-#ifndef _WIN32
 
 // They are asked to end; who does not within the time is made to. What they start meanwhile joins the family.
 void end(const std::vector<Relative>& some, std::chrono::milliseconds time, std::vector<Relative>& family) {
@@ -126,8 +92,6 @@ void end(const std::vector<Relative>& some, std::chrono::milliseconds time, std:
   }
 }
 
-#endif
-
 }  // namespace
 
 void end_family(int pid) {
@@ -136,18 +100,9 @@ void end_family(int pid) {
   if (it == all.end()) return;
   std::vector<Relative> family = {{pid, it->second.born}};
   add_children(family);
-#ifdef _WIN32
-  for (std::size_t i = 0; i < family.size(); ++i) {
-    HANDLE h = ::OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(family[i].pid));
-    if (h == nullptr) continue;
-    if (born(h) == family[i].born) ::TerminateProcess(h, 137);
-    ::CloseHandle(h);
-    if (i == 0) add_children(family);
-  }
-#else
   end({family[0]}, std::chrono::seconds(2), family);
   end({family.begin() + 1, family.end()}, std::chrono::seconds(1), family);
-#endif
 }
 
 }  // namespace kk::runner
+#endif

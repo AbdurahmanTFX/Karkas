@@ -7,19 +7,27 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdlib>
 #include <map>
 #include <mutex>
 #include <regex>
-#include <reproc++/drain.hpp>
-#include <reproc++/reproc.hpp>
 #include <set>
+#include <thread>
 #include <tuple>
 
-#include "family.hpp"
 #include "kk/core/platform.hpp"
 #include "kk/core/text.hpp"
+
+#ifdef _WIN32
+#include "kk/core/win_process.hpp"
+#else
+#include <reproc++/drain.hpp>
+#include <reproc++/reproc.hpp>
+
+#include "family.hpp"
+#endif
 
 namespace kk::runner {
 
@@ -68,7 +76,60 @@ std::map<std::string, std::string> clean_environment(const std::map<std::string,
 
 namespace {
 
-std::string find_program(const std::string& name) { return core::find_in_path(name); }
+// All variables a program gets.
+std::map<std::string, std::string> whole_environment(const RunOptions& opts) {
+  if (opts.clean_env) return clean_environment(opts.env);
+  auto env = opts.env;  // they win over those of this process
+  for (const auto& kv : core::environment()) {
+    const auto eq = kv.find('=');
+    if (eq == std::string::npos) continue;
+    const auto name = kv.substr(0, eq);
+    if (std::ranges::find(opts.unset_env, name) == opts.unset_env.end()) env.emplace(name, kv.substr(eq + 1));
+  }
+  return env;
+}
+
+void take(const RunOptions& opts, RunResult& r, std::string_view text) {
+  if (r.output.size() < opts.max_output) r.output.append(text);
+  if (opts.on_output && !text.empty()) opts.on_output(text);
+}
+
+#ifdef _WIN32
+
+// Not by reproc: it quotes the command of cmd.exe like the argument of a program, and what a program has started outlives its end
+// (docs/adr/0046).
+kk::VoidResult run_to_end(const RunOptions& opts, RunResult& r) {
+  core::win::SpawnSpec sp;
+  sp.argv = opts.argv;
+  sp.cwd = opts.cwd;
+  sp.env.emplace();
+  for (const auto& [name, value] : whole_environment(opts)) sp.env->push_back(name + "=" + value);
+  sp.err = core::win::SpawnSpec::Io::ToStdout;
+  auto child = core::win::Child::spawn(sp);
+  if (!child) return kk::fail("run", child.error().message);
+  const auto start = std::chrono::steady_clock::now();
+  std::array<char, 4096> piece{};
+  for (long n = 0; (n = child->read_out(piece.data(), piece.size())) >= 0;) {  // until nobody holds its output any more
+    take(opts, r, {piece.data(), static_cast<std::size_t>(n)});
+    if (opts.timeout.count() > 0 && std::chrono::steady_clock::now() - start >= opts.timeout) {
+      r.timed_out = true;
+      break;
+    }
+    if (n == 0) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  // Its output has ended: it is ending too.
+  auto status = r.timed_out ? std::nullopt : child->wait(2000);
+  if (status) {
+    child->detach();  // what it leaves behind goes on
+  } else {
+    child->kill_tree();
+    status = child->wait(2000);
+  }
+  r.exit_code = status.value_or(-1);
+  return {};
+}
+
+#else
 
 // reproc closes in the child every file number up to the limit of open files, one by one: 0.1 to 0.3 s for each program where that is
 // 524288, and above a million it starts none at all. A child takes over the limit of its parent, so it is low while one is started.
@@ -105,6 +166,44 @@ class LowFileLimit {
 #endif
 };
 
+kk::VoidResult run_to_end(const RunOptions& opts, RunResult& r) {
+  std::vector<std::string> argv = opts.argv;
+  argv[0] = core::find_in_path(argv[0]);
+  reproc::process proc;
+  reproc::options o;
+  o.env.behavior = reproc::env::empty;
+  o.env.extra = reproc::env(whole_environment(opts));
+  std::string cwd = opts.cwd.string();
+  if (!cwd.empty()) o.working_directory = cwd.c_str();
+  o.redirect.err.type = reproc::redirect::stdout_;
+  o.redirect.in.type = reproc::redirect::discard;
+  o.deadline = reproc::milliseconds(opts.timeout.count());
+  o.stop = {{reproc::stop::terminate, reproc::milliseconds(2000)}, {reproc::stop::kill, reproc::milliseconds(2000)}, {}};
+  std::error_code ec;
+  {
+    const LowFileLimit limit;
+    ec = proc.start(argv, o);
+    if (!ec) limit.started(proc.pid().first);
+  }
+  if (ec) return kk::fail("run", fmt::format("cannot start {}: {}", opts.argv[0], ec.message()));
+  auto sink = [&](reproc::stream, const uint8_t* buf, size_t n) -> std::error_code {
+    take(opts, r, {reinterpret_cast<const char*>(buf), n});
+    return {};
+  };
+  ec = reproc::drain(proc, sink, reproc::sink::null);
+  if (ec == std::errc::timed_out) r.timed_out = true;
+  if (r.timed_out) end_family(proc.pid().first);  // a test runner starts another one, a build its compilers
+  // Its output has ended: it is ending too; its own exit code.
+  int status = -1;
+  std::error_code wec = std::make_error_code(std::errc::timed_out);
+  if (!r.timed_out) std::tie(status, wec) = proc.wait(reproc::milliseconds(2000));
+  if (wec) std::tie(status, wec) = proc.stop(o.stop);
+  r.exit_code = status;
+  return {};
+}
+
+#endif
+
 // A line of a tool's output with the paths under `root` made relative to it. Compilers and CMake write C:/p/a.cpp on
 // Windows too, other programs C:\p\a.cpp (docs/adr/0084).
 std::string without_root(std::string line, const fs::path& root) {
@@ -120,62 +219,14 @@ std::string without_root(std::string line, const fs::path& root) {
 
 kk::Result<RunResult> run(const RunOptions& opts) {
   if (opts.argv.empty()) return kk::fail("run", "empty command");
-  auto t0 = std::chrono::steady_clock::now();
-  std::vector<std::string> argv = opts.argv;
-  argv[0] = find_program(argv[0]);
-  reproc::process proc;
-  reproc::options o;
-  std::vector<std::pair<std::string, std::string>> env;
-  if (opts.clean_env) {
-    o.env.behavior = reproc::env::empty;
-    for (const auto& [k, v] : clean_environment(opts.env)) env.emplace_back(k, v);
-  } else if (!opts.unset_env.empty()) {
-    // The inherited environment without the named variables.
-    o.env.behavior = reproc::env::empty;
-    std::set<std::string> drop(opts.unset_env.begin(), opts.unset_env.end());
-    for (const auto& kv : core::environment()) {
-      auto eq = kv.find('=');
-      if (eq == std::string::npos) continue;
-      std::string k = kv.substr(0, eq);
-      if (!drop.contains(k) && !opts.env.contains(k)) env.emplace_back(k, kv.substr(eq + 1));
-    }
-    for (const auto& [k, v] : opts.env) env.emplace_back(k, v);
-  } else {
-    o.env.behavior = reproc::env::extend;
-    for (const auto& [k, v] : opts.env) env.emplace_back(k, v);
-  }
-  o.env.extra = reproc::env(env);
-  std::string cwd = opts.cwd.string();
-  if (!cwd.empty()) o.working_directory = cwd.c_str();
-  o.redirect.err.type = reproc::redirect::stdout_;
-  o.redirect.in.type = reproc::redirect::discard;
-  o.deadline = reproc::milliseconds(opts.timeout.count());
-  o.stop = {{reproc::stop::terminate, reproc::milliseconds(2000)}, {reproc::stop::kill, reproc::milliseconds(2000)}, {}};
-  std::error_code ec;
-  {
-    const LowFileLimit limit;
-    ec = proc.start(argv, o);
-    if (!ec) limit.started(proc.pid().first);
-  }
-  if (ec) return kk::fail("run", fmt::format("cannot start {}: {}", opts.argv[0], ec.message()));
+  const auto t0 = std::chrono::steady_clock::now();
   RunResult r;
-  auto sink = [&](reproc::stream, const uint8_t* buf, size_t n) -> std::error_code {
-    if (r.output.size() < opts.max_output) r.output.append(reinterpret_cast<const char*>(buf), n);
-    if (opts.on_output) opts.on_output(std::string_view(reinterpret_cast<const char*>(buf), n));
-    return {};
-  };
-  ec = reproc::drain(proc, sink, reproc::sink::null);
-  if (ec == std::errc::timed_out) r.timed_out = true;
-  if (r.timed_out) end_family(proc.pid().first);  // a test runner starts another one, a build its compilers
-  // Its output has ended: it is ending too; its own exit code. (A terminate sent to a process that has already
-  // exited reports no exit code on Windows, docs/adr/0046.)
-  int status = -1;
-  std::error_code wec = std::make_error_code(std::errc::timed_out);
-  if (!r.timed_out) std::tie(status, wec) = proc.wait(reproc::milliseconds(2000));
-  if (wec) std::tie(status, wec) = proc.stop(o.stop);
-  r.exit_code = r.timed_out ? -1 : status;
+  if (auto ended = run_to_end(opts, r); !ended) return std::unexpected(ended.error());
   r.duration = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0);
-  if (r.timed_out) r.output += fmt::format("\n[karkas] killed after {} ms timeout\n", opts.timeout.count());
+  if (r.timed_out) {
+    r.exit_code = -1;
+    r.output += fmt::format("\n[karkas] killed after {} ms timeout\n", opts.timeout.count());
+  }
   return r;
 }
 

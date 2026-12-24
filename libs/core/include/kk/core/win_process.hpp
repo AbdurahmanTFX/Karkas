@@ -21,8 +21,9 @@ std::wstring quote_arg(const std::wstring& arg);
 
 struct SpawnSpec {
   enum class Io { Null, Pipe, Inherit, File, ToStdout };
-  std::vector<std::string> argv;  // argv[0]: a path or a name looked up in PATH with PATHEXT
-  std::string command_line;       // when set: the command line as it is (argv[0] is still the program), e.g. for cmd.exe
+  // argv[0]: a path or a name looked up in PATH with PATHEXT. What follows /c of cmd.exe is read by cmd.exe itself: it goes as it is
+  // written, not quoted like the arguments of a program ({"cmd.exe", "/d", "/s", "/c", command}).
+  std::vector<std::string> argv;
   std::filesystem::path cwd;      // empty: this process's
   std::optional<std::vector<std::string>> env;  // "NAME=value"; nullopt: this process's
   Io in = Io::Null;

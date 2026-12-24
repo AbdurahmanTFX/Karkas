@@ -109,8 +109,7 @@ TEST_CASE("win process: output and errors through pipes, the exit code, input, a
     return out;
   };
   core::win::SpawnSpec sp;
-  sp.argv = {"cmd.exe", "/d", "/c", "echo out-line& echo err-line 1>&2& exit 3"};
-  sp.command_line = "cmd.exe /d /c \"echo out-line& echo err-line 1>&2& exit 3\"";
+  sp.argv = {"cmd.exe", "/d", "/s", "/c", "echo out-line& echo err-line 1>&2& exit 3"};
   auto c = core::win::Child::spawn(sp);
   REQUIRE(c);
   CHECK(collect(*c, false).find("out-line") != std::string::npos);
@@ -118,8 +117,7 @@ TEST_CASE("win process: output and errors through pipes, the exit code, input, a
   CHECK(c->wait(10000) == 3);
 
   core::win::SpawnSpec waits;
-  waits.argv = {"cmd.exe", "/d", "/c", "set /p x= & echo got %x%"};
-  waits.command_line = "cmd.exe /d /v:on /c \"set /p x= & echo got !x!\"";
+  waits.argv = {"cmd.exe", "/d", "/v:on", "/s", "/c", "set /p x= & echo got !x!"};
   waits.in = core::win::SpawnSpec::Io::Pipe;
   auto w = core::win::Child::spawn(waits);
   REQUIRE(w);
