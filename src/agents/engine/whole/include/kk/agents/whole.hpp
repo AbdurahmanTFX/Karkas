@@ -22,6 +22,8 @@ struct Verdict {
   build::TestRun run;
   std::vector<std::string> open;    // what has to be fixed before the ticket closes
   std::vector<std::string> before;  // what is wrong but was so before the ticket, or lies outside its scope
+  // Why nobody knows whether the project is whole: its check did not end, and before the ticket it did not either (docs/adr/0100).
+  std::string unchecked;
   [[nodiscard]] std::vector<std::string> all() const {  // what a session can make better, line by line
     auto out = open;
     out.insert(out.end(), run.errors.begin(), run.errors.end());

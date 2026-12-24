@@ -41,12 +41,15 @@ struct FakeTests final : build::ITestService {
   std::function<build::TestRun(const std::vector<std::string>&)> fn;
   std::vector<std::vector<std::string>> calls;
   std::vector<std::vector<std::string>> compile_calls;  // files of each compile_check (ADR 0028)
+  std::vector<std::vector<std::string>> all_calls;      // blocks of each run of every test (ADR 0100); they are in `calls` too
   std::function<build::TestRun()> check_fn;  // the check of the whole project (ADR 0085); whole without it
+  std::function<build::TestRun()> build_fn;  // a build without tests; "build ok" without it
   int checks = 0;
   std::mutex mu;
   kk::Result<build::TestRun> check_project() override;
   kk::Result<build::TestRun> build_and_test(const std::vector<std::string>& blocks, bool build_only) override;
   kk::Result<build::TestRun> compile_check(const std::vector<std::string>& files) override;
+  kk::Result<build::TestRun> all_tests(const std::vector<std::string>& blocks) override;
 };
 
 project::Config test_config();

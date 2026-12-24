@@ -289,6 +289,7 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   get(t, "project", "compile_commands", cfg.compile_commands);
   get(t, "project", "run_command", cfg.run_command);
   get(t, "test", "command", cfg.test_command);
+  get(t, "test", "block_command", cfg.test_block_command);
   get(t, "test", "dir", cfg.test_dir);
   get(t, "test", "guide", cfg.test_guide);
 
@@ -356,8 +357,7 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   get(t, "limits", "ask_code_bytes", cfg.ask_code_bytes);
   get(t, "limits", "one_session_blocks", cfg.one_session_blocks);
   get(t, "limits", "max_parallel_builds", cfg.max_parallel_builds);
-  get(t, "limits", "build_timeout_s", cfg.build_timeout_s);
-  get(t, "limits", "test_timeout_s", cfg.test_timeout_s);
+  get(t, "limits", "silence_s", cfg.silence_s);
   get(t, "limits", "request_timeout_s", cfg.request_timeout_s);
   get(t, "limits", "run_timeout_s", cfg.run_timeout_s);
   get(t, "limits", "max_output_tokens", cfg.max_output_tokens);

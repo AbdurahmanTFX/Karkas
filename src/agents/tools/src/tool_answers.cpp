@@ -1,5 +1,7 @@
 #include "tool_answers.hpp"
 
+#include <chrono>
+#include <functional>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
@@ -22,6 +24,13 @@ ToolOutcome err(std::string s) { return {std::move(s), true, false}; }
 ToolOutcome done(std::string s) { return {std::move(s), false, true}; }
 
 ToolOutcome from(const Result<std::string>& r) { return r ? ok(*r) : err(r.error().message); }
+
+ToolOutcome waited(const std::function<ToolOutcome()>& work) {
+  const auto from = std::chrono::steady_clock::now();
+  auto out = work();
+  out.held = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - from);
+  return out;
+}
 
 json parse_input(const ToolCall& c, bool& bad) {
   auto j = json::parse(c.input_json.empty() ? "{}" : c.input_json, nullptr, false);

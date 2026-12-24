@@ -152,8 +152,8 @@ ToolOutcome LeafToolHost::call(const ToolCall& c) {
   if (c.name == "list_dir") return list_dir(in);
   if (c.name == "grep") return grep(in);
   if (c.name == "write_file" || c.name == "edit_file") return write_file(in, c.name == "edit_file");
-  if (c.name == "build" || c.name == "test") return build_or_test(c.name == "build");
-  if (c.name == "run_tool") return run_tool(in);
+  if (c.name == "build" || c.name == "test") return waited([&] { return build_or_test(c.name == "build"); });
+  if (c.name == "run_tool") return waited([&] { return run_tool(in); });
   if (c.name == "report") return report(in);
   return err("unknown tool " + c.name);
 }
@@ -186,6 +186,7 @@ ToolOutcome LeafToolHost::check_whole(bool only_build) {
   if (!r) return err(r.error().message);
   last_test_ = r->text;
   const auto now = project::load_schema(sb_.project());
+  if (!r->cut.empty()) return ok(r->text);
   if (r->build_ok) return ok((only_build ? std::string("build ok\n") : r->text) + own_warnings(sb_, r->build_warnings));
   return ok("build failed\n" + (now && !r->errors.empty() ? build::errors_by_block(*now, *r) : r->build_summary + "\n"));
 }
@@ -208,19 +209,22 @@ ToolOutcome LeafToolHost::build_or_test(bool only_build) {
       if (project::language_of(p) != nullptr && project::language_of(p)->id == "cpp" && !project::is_interface_file(p)) sources.push_back(f);
     }
   }
-  auto r = sources.empty() ? tests_.build_and_test(labels_, only_build) : tests_.compile_check(sources);
+  // The tester of an imported block writes into the folder of the project's tests, where no block has them (docs/adr/0100).
+  const bool every_test = !only_build && role_ == Role::Tester && sb_.imported();
+  auto r = every_test ? tests_.all_tests(labels_) : sources.empty() ? tests_.build_and_test(labels_, only_build) : tests_.compile_check(sources);
   if (!r) return err(r.error().message);
   auto warn = own_warnings(sb_, r->build_warnings);
+  if (!only_build) last_test_ = r->text;
+  if (!r->cut.empty()) return ok(r->text);  // ended before its end: no error of anybody
   if (only_build) {
     return ok(r->build_ok ? (sources.empty() ? std::string("build ok\n") : r->text) + warn
                           : "build failed\n" + r->build_summary + "\n" + build_hint(sb_, r->build_summary));
   }
-  last_test_ = r->text;
   if (!r->build_ok) return ok(r->text + build_hint(sb_, r->build_summary));
   if (r->text.starts_with("tests none found") && sb_.flat()) {
     return ok(r->text + warn + fmt::format("No test of {} exists yet: write it in tests/unit/ with the project's own test command in mind.\n", sb_.block()));
   }
-  if (r->text.starts_with("tests none found")) {
+  if (r->text.starts_with("tests none found\n")) {  // of a build Karkas wrote; one of its own says what its tests are
     return ok(r->text + warn +
               fmt::format("No test of {} exists yet. Karkas compiles every tests/**/*.cpp of the block into one test "
                           "program (doctest: #include <doctest/doctest.h>, TEST_CASE, CHECK; no main(), no CMake "

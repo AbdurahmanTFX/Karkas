@@ -233,7 +233,10 @@ Verdict judge(Desk& desk, const build::TestRun& run, const build::Baseline& befo
   }
   auto mine = [&](const std::string& block) { return block.empty() || project::in_scope(scope, block); };
   std::set<std::string> said;
-  if (!run.build_ok && run.broken.empty()) {
+  if (!run.cut.empty() && !before.cut.empty()) {
+    if (build_ticket) v.open.push_back(fmt::format("the {} not end: {}\n{}", run.build_ok ? "tests do" : "build does", run.cut, shorten(run.text, 600)));
+    else v.unchecked = fmt::format("the {} did not end ({}), before the ticket neither", run.build_ok ? "tests" : "build", run.cut);
+  } else if (run.cut.empty() && !run.build_ok && run.broken.empty()) {
     v.open.push_back("the project does not build: " + shorten(run.build_summary, 600));
     said.insert("");
   }
@@ -248,11 +251,11 @@ Verdict judge(Desk& desk, const build::TestRun& run, const build::Baseline& befo
   }
   for (const auto& t : run.blocks) {
     for (const auto& f : t.failures) {
-      const auto line = t.block + ": " + f + " fails";
+      const auto line = build::failure_line(t.block, f);
       if (!news.contains(line)) v.before.push_back(line + " (not whole before the ticket)");
     }
   }
-  if (run.build_ok && !run.ok && run.blocks.empty() && news.empty()) v.before.push_back("the project's tests fail, as before the ticket");
+  if (run.build_ok && !run.ok && run.cut.empty() && run.blocks.empty() && news.empty()) v.before.push_back("the project's tests fail, as before the ticket");
   std::lock_guard lk(desk.mu);
   for (const auto& d : desk.idx->snapshot().drift) {
     if (d.code == "D11" && d.severity == "E") {  // what a page loads in vain: new = this ticket's, wherever the page is (docs/adr/0086)

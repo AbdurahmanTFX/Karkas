@@ -22,7 +22,7 @@ using OutputSink = std::function<void(std::string_view)>;
 struct RunOptions {
   std::vector<std::string> argv;
   fs::path cwd;
-  std::chrono::milliseconds timeout{300'000};
+  std::chrono::milliseconds timeout{300'000};  // 0: as long as it needs
   std::map<std::string, std::string> env;  // added on top of the cleaned environment
   bool clean_env = true;
   // With clean_env = false: variables removed from the inherited environment (e.g. an API key
@@ -37,14 +37,20 @@ struct RunOptions {
   // to end first and has `stop_time` to put its things in order.
   std::function<bool()> stop;
   std::chrono::milliseconds stop_time{10'000};
+  // For a program nobody can tell the time of, like tests (docs/adr/0100): it works as long as it says something. One that has written
+  // nothing for so long, or more bytes than that, hangs and is ended with all it started; 0: it may.
+  std::chrono::milliseconds silence{0};
+  std::size_t flood = 0;
 };
 
 struct RunResult {
   int exit_code = -1;
-  bool timed_out = false;
+  bool timed_out = false;  // RunOptions::timeout, or it hung
   std::string output;
   std::chrono::milliseconds duration{0};
   bool stopped = false;  // RunOptions::stop said yes
+  bool hung = false;     // RunOptions::silence or flood
+  std::string cut;       // why it was ended before its own end, in words; "" when it ended by itself
   [[nodiscard]] bool ok() const { return !timed_out && !stopped && exit_code == 0; }
 };
 Result<RunResult> run(const RunOptions& opts);

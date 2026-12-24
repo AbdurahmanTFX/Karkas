@@ -5,9 +5,9 @@ thread  any
 fn      compress_build_log(log, root, max_lines) -> string
 fn      build_errors(log, root, max) -> vector<string>
 fn      build(opts) -> Result<BuildResult>
-fn      build_command(command, cwd, timeout, on_output) -> Result<BuildResult>
 fn      test(opts) -> Result<TestSummary>
-fn      parse_ctest_output(out, root) -> vector<BlockTests>
+fn      build_command(command, cwd, patience, on_output) -> Result<BuildResult>
+fn      parse_ctest_output(out, root, ended) -> vector<BlockTests>
 use     base.os
 use     base.text
-inv     no build waits longer than its timeout
+inv     a build or a test runs as long as it takes; only one that hangs or is stopped is ended, and its result says so

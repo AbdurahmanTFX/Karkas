@@ -2072,8 +2072,8 @@ templates/prompts/tester.txt
   max_tokens_per_run  = 150000
   max_parallel_agents = 2
   max_parallel_builds = 1
-  build_timeout_s     = 300
-  test_timeout_s      = 120
+  silence_s           = 600           # сборка и тесты идут сколько нужно; прерывается то, что
+                                      # столько секунд ничего не вывело (0 = никогда; docs/adr/0100)
   request_timeout_s   = 300
 
   [cache]

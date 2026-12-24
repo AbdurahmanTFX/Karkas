@@ -243,6 +243,26 @@ TEST_CASE("proving: a test of a guarantee that fails on the code as it is become
   CHECK_FALSE(std::filesystem::exists(g.d / ".karkas/tickets/T-0002.ksl"));
 }
 
+TEST_CASE("proving: tests that did not end are no bug of a guarantee (ADR 0100)") {
+  Proved g;
+  g.model.tool("write_file", {{"path", "tests/contract/fse_test.cpp"}, {"content", "TEST_CASE(\"fse.G1 the table is built\") { while (true) {} }\n"}});
+  g.model.tool("report", {{"status", "done"}});
+  g.tests.fn = [](const std::vector<std::string>&) {
+    build::TestRun r;
+    r.build_ok = true;
+    r.text = "build ok; tests (ctest): NOT FINISHED: it wrote nothing for 600 s\nfse.G1 starts\n";
+    r.cut = "it wrote nothing for 600 s";
+    return r;
+  };
+  const auto text = g.start().prove("fse");
+  REQUIRE_MESSAGE(text, (text ? "" : text.error().str()));
+  INFO(*text);
+  CHECK(contains(*text, "whether the new tests pass is not known"));
+  CHECK(contains(*text, "it wrote nothing for 600 s"));
+  CHECK_FALSE(contains(*text, "fails on the code as it is"));
+  CHECK_FALSE(std::filesystem::exists(g.d / ".karkas/tickets/T-0001.ksl"));
+}
+
 TEST_CASE("proving: the tester of an imported block sees what it shows, not its code") {
   Setup g;
   write(g.d / "project.ksl", "@project old\nlang cpp\n");

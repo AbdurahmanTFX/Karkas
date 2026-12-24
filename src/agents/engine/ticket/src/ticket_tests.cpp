@@ -12,6 +12,7 @@
 #include "kk/agents/step_text.hpp"
 #include "kk/agents/tester.hpp"
 #include "kk/analysis/views.hpp"
+#include "kk/base/cancel.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
@@ -95,7 +96,7 @@ TicketRun::Step TicketRun::stale_test_stops_worker(Work& w) {
   if (bt.status == "cancelled") return stopped("tester", current_);
   desk_.trail(id_, level_entry(project::trail_level(current_), "tester",
                              {{"at", current_}, {"model", bt.tier}, {"attempt", "1"}, {"outcome", bt.status}}));
-  auto tr_bt = desk_.tests->build_and_test({current_});
+  auto tr_bt = desk_.tests->all_tests({current_});
   stale_tests_seen_.insert(current_);
   if (tr_bt && tr_bt->ok) {
     desk_.note(id_, fmt::format("the tester updated the project's test(s) after {} reported needs_tester ({})", current_,
@@ -133,7 +134,7 @@ TicketRun::Step TicketRun::stale_test_stops_worker(Work& w) {
 TicketRun::Step TicketRun::stale_tests_fail(Work& w) {
   const auto& lo = w.lo;
   auto& tr = w.tr;
-  if (w.green || !tr || !tr->build_ok || !w.at.b->external() || behavior_.tested || desk_.cfg.test_dir.empty() || stale_tests_seen_.contains(current_)) {
+  if (w.green || !tr || !tr->build_ok || !tr->cut.empty() || !w.at.b->external() || behavior_.tested || desk_.cfg.test_dir.empty() || stale_tests_seen_.contains(current_)) {
     return Step::next();
   }
   auto stale = tests_of_no_block(*w.at.s, desk_.cfg.test_dir, tr->text);
@@ -155,7 +156,7 @@ TicketRun::Step TicketRun::stale_tests_fail(Work& w) {
   if (bt.status == "cancelled") return stopped("tester", current_);
   desk_.trail(id_, level_entry(project::trail_level(current_), "tester",
                              {{"at", current_}, {"model", bt.tier}, {"attempt", "1"}, {"outcome", bt.status}}));
-  tr = desk_.tests->build_and_test(w.regression.labels);
+  tr = desk_.tests->all_tests(w.regression.labels);
   w.verify = tr ? shorten(tr->text, 300) : tr.error().message;
   w.green = tr && tr->ok;
   if (w.green) {
@@ -257,28 +258,34 @@ TicketRun::Step TicketRun::test_behavior(Work& w) {
   }
   if (!files.empty()) (void)base::write_file(ticket_tests_, list_head + base::join(files, "\n") + "\n");
   auto tr3 = files.empty() ? Result<build::TestRun>(kk::fail("tester", "no test file in the test folder"))
-                           : desk_.tests->build_and_test({current_});
+                           : desk_.tests->all_tests({current_});
+  if (base::cancel_requested()) return stopped("tester", current_);
+  const bool ended = tr3 && !tr3->cut.empty();
   if (tr3 && tr3->ok) {
     w.inv_line = fmt::format("behaviour test {} passes: {}", base::join(files, " "), shorten(bt.fix, 200));
+  } else if (ended && !before_.cut.empty()) {
+    // The project's tests did not end before the ticket either: nobody knows whether they came to the new one (docs/adr/0100).
+    w.inv_line = fmt::format("behaviour test {} is written and not checked: the tests did not end ({})", base::join(files, " "), tr3->cut);
   } else if (tr3 && tr3->build_ok) {
     // The project builds, the feature does not do what the test checks.
-    behavior_.failure = fmt::format("The behaviour test {} written for this ticket fails after the last block:\n{}{}",
-                                   base::join(files, " "), shorten(tr3->text, 1500),
+    const std::string bad = ended ? "does not end" : "fails";
+    behavior_.failure = fmt::format("The behaviour test {} written for this ticket {} after the last block:\n{}{}",
+                                   base::join(files, " "), bad, shorten(tr3->text, 1500),
                                    bt.cause.empty() ? "" : "\nThe tester: " + shorten(bt.cause, 400));
     behavior_.fixes = 2;
-    behavior_.retask = fmt::format("The behaviour test {} of this ticket fails after the blocks were done:\n{}\nMake your block's part "
+    behavior_.retask = fmt::format("The behaviour test {} of this ticket {} after the blocks were done:\n{}\nMake your block's part "
                                   "do what the test checks; run test() (it runs the test too) and do not change the test. "
                                   "If the test itself is wrong (what it waits for cannot happen, or it checks what the "
                                   "request does not ask), report status=needs_tester with the flaw in cause.",
-                                  base::join(files, " "), shorten(tr3->text, 1500));
+                                  base::join(files, " "), bad, shorten(tr3->text, 1500));
     std::string done_what = lo.fix.empty() ? lo.cause : lo.fix;
     part_done(done_what, lo.files);
-    done_lines_.push_back({"tests", "behaviour test " + base::join(files, " ") + " fails", {}, 0});
+    done_lines_.push_back({"tests", fmt::format("behaviour test {} {}", base::join(files, " "), bad), {}, 0});
     done_blocks_.push_back(current_);
     // The failing test is news: every block done in this run may be sent once more to fix it (the no-circles
     // rule kept the orchestrator of Endless Sky's C3 from sending the block it had found the cause in).
     for (const auto& blk : done_blocks_) answered_.erase(blk);
-    desk_.note(id_, "the behaviour test " + base::join(files, " ") + " fails: back to the orchestrator");
+    desk_.note(id_, fmt::format("the behaviour test {} {}: back to the orchestrator", base::join(files, " "), bad));
     current_ = "root";
     return Step::visit();
   } else {
@@ -322,7 +329,7 @@ TicketRun::Step TicketRun::correct_behavior_test(const Work& w) {
     }
   }
   (void)base::write_file(ticket_tests_, list);
-  auto tr4 = desk_.tests->build_and_test({current_});
+  auto tr4 = desk_.tests->all_tests({current_});
   behavior_.fixes = 0;  // the test was in doubt: no more sends of code for it
   behavior_.retask.clear();
   if (tr4 && tr4->ok) {
@@ -367,7 +374,7 @@ TicketRun::Step TicketRun::correct_contract_test(const Work& w) {
   desk_.trail(id_, level_entry(project::trail_level(current_), "tester",
                              {{"at", current_}, {"model", tf.tier}, {"attempt", "1"}, {"outcome", tf.status}}));
   auto regression = build::regression_plan(*w.at.s, analysis::Views(*desk_.idx).dependent_blocks(current_), current_, false);
-  auto tr = desk_.tests->build_and_test(regression.labels);
+  auto tr = tests_of(regression.labels);
   std::string verify = tr ? shorten(tr->text, 300) : tr.error().message;
   const bool checked = tr && (tr->ok || (before_.known && build::block_ok(*tr, current_)));  // the rest is checked before closing (docs/adr/0085)
   bool green = tf.status == "done" && checked;
@@ -401,7 +408,7 @@ TicketRun::Step TicketRun::correct_contract_test(const Work& w) {
   if (!tf.fix.empty() || !lo.fix.empty()) lines.push_back({"fix", tf.fix.empty() ? lo.fix : tf.fix, {}, 0});
   lines.push_back({"files", files, {}, 0});
   lines.push_back({"api", lo.api_note.empty() ? "unchanged" : lo.api_note, {}, 0});
-  lines.push_back({"verify", (green ? "" : "REGRESSION ") + verify, {}, 0});
+  lines.push_back({"verify", (green ? "" : bad_run(tr)) + verify, {}, 0});
   if (!green) {
     lines.push_back({"note", "the tester could not make the contract tests pass; a human checks the test", {}, 0});
     return finish(project::TicketStatus::Escalated, lines);

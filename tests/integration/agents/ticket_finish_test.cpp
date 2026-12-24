@@ -62,6 +62,21 @@ build::TestRun failing(const std::string& block, const std::string& what) {
   return r;
 }
 
+// The project's own tests: Karkas knows no blocks in them.
+build::TestRun own_tests(const std::string& verdict) {
+  build::TestRun r;
+  r.build_ok = true;
+  r.text = "build ok; tests (ctest): " + verdict + "\n";
+  return r;
+}
+
+// They were ended before their end: nobody knows what they would have said.
+build::TestRun hanging() {
+  auto r = own_tests("NOT FINISHED: it wrote nothing for 600 s\nthe player waits for a wall");
+  r.cut = "it wrote nothing for 600 s";
+  return r;
+}
+
 }  // namespace
 
 TEST_CASE("finish: a ticket that asks for the build gets one agent for all broken blocks and no orchestrator") {
@@ -661,4 +676,126 @@ TEST_CASE("finish: an include the file has already, or an error of another kind,
   g.model.tool("report", report("fixed", "done"));
   REQUIRE(g.start().task("build the project"));
   CHECK(g.model.calls.size() == 1);
+}
+
+TEST_CASE("finish: tests that were ended before the ticket excuse nothing that fails after it (ADR 0100, T-0018)") {
+  Game g;
+  g.tests.check_fn = states({hanging(), own_tests("FAILED (exit 8)"), whole()});
+  g.model.tool("dispatch", dispatch("input"));
+  g.model.tool("report", report("done", "a key for the jump"));
+  g.model.tool("close", {{"verdict", "done"}, {"note", "in place"}});
+  g.model.tool("report", report("fixed", "the tests pass"));
+  auto r = g.start().task("a key for the jump");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  const auto t = g.ticket();
+  REQUIRE_MESSAGE(g.model.calls.size() == 4, t);
+  CHECK(base::contains(g.sent(3), "You are the REPAIR agent"));
+  CHECK_MESSAGE(base::contains(t, "before the work: the tests were not finished (it wrote nothing for 600 s)"), t);
+  CHECK_FALSE_MESSAGE(base::contains(t, "some tests fail"), t);
+  CHECK_FALSE_MESSAGE(base::contains(t, "as before the ticket"), t);
+  CHECK_MESSAGE(base::contains(t, "status  closed"), t);
+}
+
+TEST_CASE("finish: tests that hang after the work go to the repair agent, the ticket closes once they end (ADR 0100)") {
+  Game g;
+  g.tests.check_fn = states({whole(), hanging(), whole()});
+  g.model.tool("dispatch", dispatch("input"));
+  g.model.tool("report", report("done", "a key for the jump"));
+  g.model.tool("close", {{"verdict", "done"}, {"note", "in place"}});
+  g.model.tool("report", report("fixed", "nobody waits any more"));
+  auto r = g.start().task("a key for the jump");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  const auto t = g.ticket();
+  REQUIRE_MESSAGE(g.model.calls.size() == 4, t);
+  const auto asked = g.sent(3);
+  CHECK(base::contains(asked, "You are the REPAIR agent"));
+  CHECK_MESSAGE(base::contains(asked, "the tests do not end any more: it wrote nothing for 600 s"), asked);
+  CHECK_MESSAGE(base::contains(asked, "the player waits for a wall"), asked);
+  CHECK_MESSAGE(base::contains(t, "status  closed"), t);
+}
+
+TEST_CASE("finish: tests that hang before and after the work leave the ticket not checked, and nobody repairs them (ADR 0100)") {
+  Game g;
+  g.tests.check_fn = states({hanging()});
+  g.model.tool("dispatch", dispatch("input"));
+  g.model.tool("report", report("done", "a key for the jump"));
+  g.model.tool("close", {{"verdict", "done"}, {"note", "in place"}});
+  auto r = g.start().task("a key for the jump");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  const auto t = g.ticket();
+  CHECK_MESSAGE(g.model.calls.size() == 3, t);
+  CHECK_FALSE_MESSAGE(base::contains(t, "status  closed"), t);
+  CHECK_MESSAGE(base::contains(t, "status  escalated"), t);
+  CHECK_MESSAGE(base::contains(t, "not checked: the tests did not end (it wrote nothing for 600 s), before the ticket neither"), t);
+  CHECK_MESSAGE(base::contains(t, "fix     input: a key for the jump"), t);
+}
+
+TEST_CASE("finish: a ticket that asks for a whole project repairs tests that hang (ADR 0100)") {
+  Game g;
+  g.tests.check_fn = states({hanging(), whole()});
+  g.model.tool("report", report("fixed", "nobody waits any more"));
+  auto r = g.start().task("Fix the errors of the project until it builds and its tests pass");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  const auto t = g.ticket();
+  REQUIRE_MESSAGE(g.model.calls.size() == 1, t);
+  CHECK(base::contains(g.sent(0), "You are the REPAIR agent"));
+  CHECK_MESSAGE(base::contains(g.sent(0), "the tests do not end: it wrote nothing for 600 s"), g.sent(0));
+  CHECK_MESSAGE(base::contains(t, "status  closed"), t);
+}
+
+TEST_CASE("finish: a worker whose tests hang after its report hears it and tries again (ADR 0100)") {
+  Game g;
+  auto alone = hanging();
+  alone.alone = true;  // the tests of its block: they are its matter, whatever hung before
+  g.tests.check_fn = states({hanging(), whole()});
+  g.tests.fn = [n = 0, alone](const std::vector<std::string>&) mutable { return ++n == 1 ? alone : whole(); };
+  g.model.tool("dispatch", dispatch("input"));
+  g.model.tool("report", report("done", "a key for the jump"));
+  g.model.tool("report", report("done", "without a lock"));
+  g.model.tool("close", {{"verdict", "done"}, {"note", "in place"}});
+  auto r = g.start().task("a key for the jump");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  const auto t = g.ticket();
+  REQUIRE_MESSAGE(g.model.calls.size() == 4, t);
+  const auto again = g.sent(2);
+  CHECK(base::contains(again, "You are the WORKER"));
+  CHECK_MESSAGE(base::contains(again, "the tests did not end after the report: it wrote nothing for 600 s"), again);
+  CHECK_MESSAGE(base::contains(again, "the player waits for a wall"), again);
+  CHECK_FALSE_MESSAGE(base::contains(again, "tests fail after the report"), again);
+  CHECK_MESSAGE(base::contains(t, "status  closed"), t);
+}
+
+TEST_CASE("finish: a worker is not blamed for tests of the project that hung before it (ADR 0100)") {
+  Game g;
+  g.tests.check_fn = states({hanging(), whole()});
+  g.tests.fn = [](const std::vector<std::string>&) { return hanging(); };  // all of them run: the project has no way to run those of a block
+  g.model.tool("dispatch", dispatch("input"));
+  g.model.tool("report", report("done", "a key for the jump"));
+  g.model.tool("close", {{"verdict", "done"}, {"note", "in place"}});
+  auto r = g.start().task("a key for the jump");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  const auto t = g.ticket();
+  CHECK_MESSAGE(g.model.calls.size() == 3, t);
+  CHECK_MESSAGE(base::contains(t, "input: not checked by itself: the tests did not end (it wrote nothing for 600 s), before the ticket neither"), t);
+  CHECK_FALSE_MESSAGE(base::contains(t, "what still fails was broken before the ticket"), t);
+  CHECK_MESSAGE(base::contains(t, "status  closed"), t);  // the check before closing saw them end
+}
+
+TEST_CASE("finish: each step runs the tests of its block, all of them run once more before the ticket closes (ADR 0100)") {
+  Game g;
+  g.tests.check_fn = states({whole()});
+  g.model.tool("dispatch", dispatch("physics", {"player"}));
+  g.model.tool("report", report("done", "gravity"));
+  g.model.tool("report", report("done", "the player jumps"));
+  g.model.tool("close", {{"verdict", "done"}, {"note", "in place"}});
+  auto r = g.start().task("add a jump");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK_MESSAGE(base::contains(g.ticket(), "status  closed"), g.ticket());
+  CHECK(g.tests.checks == 2);  // before the work and before closing
+  CHECK(g.tests.all_calls.empty());
+  REQUIRE_FALSE(g.tests.calls.empty());
+  for (const auto& blocks : g.tests.calls) {
+    REQUIRE_FALSE(blocks.empty());
+    CHECK((base::contains(base::join(blocks, " "), "physics") || base::contains(base::join(blocks, " "), "player")));
+  }
 }

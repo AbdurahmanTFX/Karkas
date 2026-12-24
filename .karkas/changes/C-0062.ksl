@@ -1,0 +1,13 @@
+@change C-0062
+from    mcp
+reason  the tests of a project's own command are a part of their own: whose they are and how those of some blocks run alone (ADR 0100)
+status  approved
+--- diff
+~ @block build.testing
+- part    test_run code=904855964d0dedd5 FileLock ITestService RegressionPlan TestRun TestService g_build_mu kNoCommand regression_plan test_service
++ part    test_run code=904855964d0dedd5 FileLock ITestService RegressionPlan TestRun TestService g_build_mu kHangs kNoCommand regression_plan test_service
++ part    own own.cpp own.hpp
+- part    check code=9dcd1e4dc5c12595 TestService::check TestService::check_project compress_test_output failed_tests_by_block no_pytest ticket_tests without_pytest
++ part    check code=9dcd1e4dc5c12595 TestService::check TestService::check_project compress_test_output failed_tests_by_block no_pytest ticket_tests
+- part    usual code=2fd20baf7d78b7a8 usual.cpp usual.hpp
++ part    usual code=2fd20baf7d78b7a8 usual.cpp usual.hpp commands.hpp

@@ -34,13 +34,13 @@ TEST_CASE("build: the reference project builds with the generated CMake, tests p
   auto b = build::build(bo);
   REQUIRE(b);
   REQUIRE_MESSAGE(b->ok, b->summary << "\n" << b->log.substr(b->log.size() > 4000 ? b->log.size() - 4000 : 0));
-  auto t = build::test({p.path(), build_dir, {}, 120s, p / ".karkas/probes", "build-test"});
+  auto t = build::test({p.path(), build_dir, {}, {120s, {}}, p / ".karkas/probes", "build-test"});
   REQUIRE(t);
   CHECK_MESSAGE(t->ok, t->text);
   CHECK(base::contains(t->text, "tests stream.ring contract 3/3 unit 1/1"));
   CHECK(base::contains(t->text, "tests dsp integration 1/1"));
   // Only one subtree, by label (ctest -L stream).
-  auto sub = build::test({p.path(), build_dir, {"stream"}, 120s, {}, {}});
+  auto sub = build::test({p.path(), build_dir, {"stream"}, {120s, {}}, {}, {}});
   REQUIRE(sub);
   CHECK(sub->blocks.size() == 2);
 
@@ -96,7 +96,7 @@ TEST_CASE("build: the reference project builds with the generated CMake, tests p
   auto again = build::build(bo);
   REQUIRE(again);
   REQUIRE_MESSAGE(again->ok, again->summary);
-  auto app_tests = build::test({p.path(), build_dir, {"app"}, 120s, {}, {}});
+  auto app_tests = build::test({p.path(), build_dir, {"app"}, {120s, {}}, {}, {}});
   REQUIRE(app_tests);
   CHECK_MESSAGE(base::contains(app_tests->text, "tests app unit 2/2"), app_tests->text);
   // A tests/ folder with only .gitkeep is no test program at all.

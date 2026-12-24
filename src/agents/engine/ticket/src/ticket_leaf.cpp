@@ -10,6 +10,7 @@
 #include "kk/agents/step_text.hpp"
 #include "kk/agents/worker.hpp"
 #include "kk/analysis/views.hpp"
+#include "kk/base/cancel.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
@@ -175,6 +176,7 @@ TicketRun::Step TicketRun::check_work(Work& w) {
   desk_.set_status(id_, project::TicketStatus::Verifying);
   add_new_files(w);
   build_and_test(w);
+  if (base::cancel_requested()) return stopped("", current_);
   if (auto step = stale_tests_fail(w); !step.goes_on()) return step;
   // The full build of an imported project fails: the block whose file an error names gets the errors
   // as its task (twice at most) instead of the human at once (ADR 0028).
@@ -209,6 +211,13 @@ void TicketRun::add_new_files(Work& w) {
   }
 }
 
+// The tests of these blocks after a step of the ticket. All of them run once, before it closes: by the check of the whole project, or here
+// after the last step where there is none (docs/adr/0100).
+Result<build::TestRun> TicketRun::tests_of(const std::vector<std::string>& blocks) {
+  const bool more_comes = (whole_ && before_.known) || (!bug_ && plan_.going && !plan_.steps.empty());
+  return more_comes ? desk_.tests->build_and_test(blocks) : desk_.tests->all_tests(blocks);
+}
+
 void TicketRun::build_and_test(Work& w) {
   const auto& s = *w.at.s;
   const auto* b = w.at.b;
@@ -220,20 +229,22 @@ void TicketRun::build_and_test(Work& w) {
   // dependent (12.4): a tuned number is checked where it is used.
   w.regression = build::regression_plan(s, analysis::Views(*desk_.idx).dependent_blocks(current_), current_, !w.lo.api_note.empty());
   w.tr = defer_full ? Result<build::TestRun>(build::TestRun{true, true, "", {}, "compile check ok; the full build and tests run after the last block\n"})
-                    : desk_.tests->build_and_test(w.regression.labels);
+                    : tests_of(w.regression.labels);
   w.verify = w.tr ? shorten(w.tr->text, 300) : w.tr.error().message;
   w.green = w.tr && w.tr->ok;
   // Against the state before the ticket (docs/adr/0085): what was broken then is no failure of this block, and what
   // its work broke elsewhere does not end the plan — a later block of it may be the other half of the change, and
   // the check before closing sees the rest.
-  if (!w.green && w.tr && before_.known && build::block_ok(*w.tr, current_)) {
-    for (auto& r : build::regressions(s, before_, *w.tr)) w.broke.insert(std::move(r.text));
-    w.green = true;
-    w.verify = current_ + " builds and its tests pass; " +
-               (w.broke.empty() ? std::string("what still fails was broken before the ticket")
-                                : "to settle before closing: " + shorten(base::join(std::vector<std::string>(w.broke.begin(), w.broke.end()), "; "), 300));
-    if (!w.broke.empty()) desk_.note(id_, fmt::format("after {}: {}", current_, shorten(base::join(std::vector<std::string>(w.broke.begin(), w.broke.end()), "; "), 400)));
-  }
+  if (w.green || !w.tr || !before_.known) return;
+  const bool ended = !w.tr->cut.empty();  // neither good nor bad: the check before closing has the word (docs/adr/0100)
+  if (!ended && !build::block_ok(*w.tr, current_)) return;
+  for (auto& r : build::regressions(s, before_, *w.tr)) w.broke.insert(std::move(r.text));
+  w.green = true;
+  const auto broke = base::join(std::vector<std::string>(w.broke.begin(), w.broke.end()), "; ");
+  w.verify = ended ? fmt::format("not checked by itself: the {} did not end ({})", w.tr->build_ok ? "tests" : "build", w.tr->cut) : current_ + " builds and its tests pass";
+  if (!broke.empty()) w.verify += "; to settle before closing: " + shorten(broke, 300);
+  else w.verify += ended ? ", before the ticket neither" : "; what still fails was broken before the ticket";
+  if (!broke.empty()) desk_.note(id_, fmt::format("after {}: {}", current_, shorten(broke, 400)));
 }
 
 // The full build fails after the blocks' own checks: in another block's file (that block gets the errors), or in none (the orchestrator).
@@ -314,7 +325,7 @@ TicketRun::Step TicketRun::work_ends(const Work& w) {
   if (!lo.fix.empty()) lines.push_back({"fix", lo.fix, {}, 0});
   if (!lo.files.empty()) lines.push_back({"files", lo.files, {}, 0});
   lines.push_back({"api", lo.api_note.empty() ? "unchanged" : lo.api_note, {}, 0});
-  lines.push_back({"verify", (w.green ? "" : "REGRESSION ") + w.verify, {}, 0});
+  lines.push_back({"verify", (w.green ? "" : bad_run(w.tr)) + w.verify, {}, 0});
   if (!w.green) return finish(project::TicketStatus::Escalated, lines);
   done_blocks_.push_back(current_);
   ask_skeletons();

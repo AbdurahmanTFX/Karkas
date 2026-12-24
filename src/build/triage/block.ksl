@@ -12,6 +12,7 @@ fn      errors_by_block(schema, run, max_lines) -> string
 fn      build_ask(text) -> BuildAsk
 fn      fix_simple(schema, run) -> vector<string>
 fn      no_whole_test(schema) -> string
+fn      failure_line(block, failure) -> string
 call    build.testing:ok
 use     base.os
 use     base.text

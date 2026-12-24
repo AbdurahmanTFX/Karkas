@@ -97,6 +97,7 @@ Result<std::string> prove(Desk& desk, const std::string& block) {
   std::vector<Open> open;
   std::string what;
   fs::path tests;
+  bool imported = false;
   {
     const auto marks = open_marks(desk, edit::Marks::Disk::Hold);
     if (!marks) return std::unexpected(marks.error());
@@ -116,7 +117,8 @@ Result<std::string> prove(Desk& desk, const std::string& block) {
     if (all == 0) return fail("spec.none", fmt::format("{} says no guarantee yet: karkas spec mark {}", block, block));
     if (open.empty()) return fmt::format("each of the {} guarantees of {} has a test\n", all, block);
     if (b->external() && desk.cfg.test_dir.empty()) return fail("evidence", fmt::format("{} is imported code: name the folder of the project's tests in [test] dir of karkas.toml", block));
-    tests = b->external() ? desk.root / desk.cfg.test_dir : a.schema->block_dir(block) / a.schema->project.dirs.tests;
+    imported = b->external();
+    tests = imported ? desk.root / desk.cfg.test_dir : a.schema->block_dir(block) / a.schema->project.dirs.tests;
     what = task_text(a, block, open);
   }
   std::vector<std::string> names;
@@ -126,9 +128,11 @@ Result<std::string> prove(Desk& desk, const std::string& block) {
   if (done.status == "cancelled") return fail("cancelled", "stopped by the user");
   auto out = fmt::format("guarantees of {} without a test: {}\nthe tester: {}{}{}\n", block, base::join(names, ", "), done.status,
                          done.fix.empty() ? (done.cause.empty() ? std::string() : ", " + done.cause) : ", " + done.fix, done.cost > 0 ? fmt::format(" (${:.4f})", done.cost) : std::string());
-  const auto run = desk.tests->build_and_test({block});
+  // The tests of an imported block lie in the folder of the project's tests, where no block has them.
+  const auto run = imported ? desk.tests->all_tests({block}) : desk.tests->build_and_test({block});
   desk.reindex();
   if (!run) return std::unexpected(run.error());
+  if (!run->cut.empty()) return out + "whether the new tests pass is not known:\n" + run->text;
   if (!run->build_ok) return out + "the tests do not build:\n" + run->build_summary + "\n";
   const auto schema = desk.schema();
   if (!schema) return std::unexpected(schema.error());

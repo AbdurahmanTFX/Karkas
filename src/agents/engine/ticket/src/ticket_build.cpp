@@ -29,7 +29,7 @@ TicketRun::Ended TicketRun::check_before() {
   if (!whole_) return std::nullopt;
   desk_.say(id_ + ": the project is built and tested as it is, before any agent");
   auto run = desk_.tests->check_project();
-  if (run && !run->build_ok) {
+  if (run && !run->build_ok && run->cut.empty()) {
     if (auto api = edit::write_missing_api(cards_, limit_)) {
       for (const auto& f : api->written) desk_.note(id_, "Karkas wrote " + f + " from the card: its block had code and no header");
       missing_headers_ = api->left;
@@ -42,7 +42,9 @@ TicketRun::Ended TicketRun::check_before() {
     first_ = std::move(*run);
     desk_.reindex();
     before_.pages = page_faults(desk_);
-    if (!before_.ok) {
+    if (!before_.cut.empty()) {
+      desk_.note(id_, fmt::format("before the work: the {} not finished ({}): what fails after it counts as new", first_.build_ok ? "tests were" : "build was", before_.cut));
+    } else if (!before_.ok) {
       desk_.note(id_, before_.broken.empty() ? (before_.build_ok ? "before the work: the project builds, some tests fail" : "before the work: the project does not build")
                                           : fmt::format("before the work these blocks did not build: {}", base::join(first_.broken, ", ")));
     }
@@ -231,7 +233,7 @@ TicketRun::Ended TicketRun::check_whole(std::vector<project::ResultLine>& lines,
     if (auto end = repair(v, build_ticket, "The blocks of this ticket are done and the ticket waits for the whole project:")) return *end;
   }
   for (std::size_t i = 0; i < v.before.size() && i < 8; ++i) checked.push_back({"note", v.before[i], {}, 0});
-  if (v.open.empty()) {
+  if (v.open.empty() && v.unchecked.empty()) {
     checked.push_back({"verify", "the whole project: " + shorten(v.run.text, 300), {}, 0});
     return std::nullopt;
   }
@@ -239,7 +241,12 @@ TicketRun::Ended TicketRun::check_whole(std::vector<project::ResultLine>& lines,
   for (auto& l : lines) {
     if (l.key == "status") l.text = "escalated";
   }
-  lines.push_back({"cause", "not closed, this is left: " + shorten(base::join(v.open, "; "), 1200), {}, 0});
+  if (v.open.empty()) {
+    lines.push_back({"cause", "not checked: " + v.unchecked, {}, 0});
+    lines.push_back({"note", "the work is in place, and nobody knows whether something fails now: " + shorten(v.run.text, 600), {}, 0});
+  } else {
+    lines.push_back({"cause", "not closed, this is left: " + shorten(base::join(v.open, "; "), 1200), {}, 0});
+  }
   return finish(project::TicketStatus::Escalated, std::move(lines));
 }
 

@@ -139,8 +139,8 @@ ToolOutcome SchemaToolHost::call(const ToolCall& c) {
               std::string(base::templates::get("prompts/ksl_change_example.txt").value_or("")));
   }
   if (c.name == "dispatch") return dispatch(in);
-  if (c.name == "ask" && cb_.ask) return ok(cb_.ask(base::json_text(in, "block"), base::json_text(in, "question")));
-  if (c.name == "run_tests" && cb_.run_tests) return ok(cb_.run_tests(base::json_text(in, "block")));
+  if (c.name == "ask" && cb_.ask) return waited([&] { return ok(cb_.ask(base::json_text(in, "block"), base::json_text(in, "question"))); });
+  if (c.name == "run_tests" && cb_.run_tests) return waited([&] { return ok(cb_.run_tests(base::json_text(in, "block"))); });
   if (c.name == "propose_change" && role_ == Role::Orchestrator) return propose(in);
   if (c.name == "close" && role_ == Role::Orchestrator) return done("closed");
   if (c.name == "escalate" && role_ == Role::Orchestrator) {

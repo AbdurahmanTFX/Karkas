@@ -2,6 +2,10 @@
 
 #include <fmt/format.h>
 
+#include <chrono>
+#include <filesystem>
+
+#include "kk/base/cancel.hpp"
 #include "kk/base/platform.hpp"
 #include "kk/base/templates.hpp"
 #include "kk/base/text.hpp"
@@ -324,6 +328,69 @@ TEST_CASE("testing: build and run of a project without C++ and without a build c
   CHECK_FALSE(std::filesystem::exists(d / "CMakeLists.txt"));
 }
 
+TEST_CASE("testing: tests that go on writing run to their end, however long they take (ADR 0100)") {
+  test::TempDir d{"long"};
+  test::write(d / "project.ksl", "@project tool\nlang    python\n");
+  project::Config cfg;
+  cfg.silence_s = 2;
+  cfg.build_command = shell("for i in 1 2 3 4 5 6 7 8; do echo step $i; sleep 0.3; done", "for /l %i in (1,1,4) do @(echo step %i& ping -n 2 127.0.0.1 >nul)");
+  cfg.test_command = cfg.build_command;
+  build::TestService svc(d.path(), cfg);
+  const auto t0 = std::chrono::steady_clock::now();
+  const auto r = svc.build_and_test({});
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+  CHECK_MESSAGE(r->ok, r->text);
+  CHECK(r->cut.empty());
+  CHECK(std::chrono::steady_clock::now() - t0 > std::chrono::seconds(4));
+}
+
+TEST_CASE("testing: tests that were ended before their end are neither passed nor failed (ADR 0100)") {
+  test::TempDir d{"cut"};
+  test::write(d / "project.ksl", "@project tool\nlang    python\n");
+  const std::string hangs = shell("echo at test_seven > begun; echo at test_seven; sleep 12", "echo at test_seven> begun& echo at test_seven& ping -n 13 127.0.0.1 >nul");
+  project::Config cfg;
+  cfg.silence_s = 1;
+  cfg.test_command = hangs;
+  {  // they hang
+    build::TestService svc(d.path(), cfg);
+    const auto r = svc.build_and_test({});
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+    CHECK(r->build_ok);
+    CHECK_FALSE(r->ok);
+    CHECK(r->cut == "it wrote nothing for 1 s");
+    CHECK(r->blocks.empty());
+    CHECK_MESSAGE(base::contains(r->text, "NOT FINISHED: it wrote nothing for 1 s"), r->text);
+    CHECK_MESSAGE(base::contains(r->text, "at test_seven"), r->text);  // where they were
+    CHECK_MESSAGE(base::contains(r->text, "silence_s"), r->text);      // what to do when they only think for so long
+    CHECK_FALSE(base::contains(r->text, "FAILED"));
+  }
+  cfg.silence_s = 30;
+  {  // the user stops them
+    std::filesystem::remove(d / "begun");
+    const base::CancelScope stops([&] { return std::filesystem::exists(d / "begun"); });
+    build::TestService svc(d.path(), cfg);
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto r = svc.build_and_test({});
+    REQUIRE(r);
+    CHECK_FALSE(r->ok);
+    CHECK(r->cut == "it was stopped");
+    CHECK_MESSAGE(base::contains(r->text, "NOT FINISHED: it was stopped"), r->text);
+    CHECK_FALSE(base::contains(r->text, "silence_s"));
+    CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(10));
+  }
+  cfg.silence_s = 1;
+  cfg.build_command = hangs;
+  {  // a build that hangs is no broken one
+    build::TestService svc(d.path(), cfg);
+    const auto r = svc.build_and_test({});
+    REQUIRE(r);
+    CHECK_FALSE(r->build_ok);
+    CHECK(r->cut == "it wrote nothing for 1 s");
+    CHECK_MESSAGE(base::contains(r->text, "the build is not finished: it wrote nothing for 1 s"), r->text);
+    CHECK_FALSE(base::contains(r->text, "build failed"));
+  }
+}
+
 #ifndef _WIN32  // the Python of a project is a link here
 TEST_CASE("testing: the plain tests of Python run where pytest is not installed (ADR 0099)") {
   const auto python = base::find_in_path("python3");
@@ -357,6 +424,13 @@ TEST_CASE("testing: the plain tests of Python run where pytest is not installed 
   CHECK(r->blocks[1].block == "other");
   CHECK(base::contains(r->text, "test_other.py::test_file - needs pytest (tmp_path)"));
 
+  // One block alone, although pytest is missing (ADR 0100).
+  r = svc.build_and_test({"other"});
+  REQUIRE(r);
+  CHECK(r->alone);
+  CHECK_MESSAGE(base::contains(r->text, "test_other.py::test_file - needs pytest (tmp_path)"), r->text);
+  CHECK_FALSE(base::contains(r->text, "the sum"));
+
   // Only what is asked for, and it passes.
   test::write(d / "blocks/calc/calc.py", "def add(a, b):\n    return a + b\n");
   cfg.test_command = ".venv/bin/python -m pytest -q blocks/calc";
@@ -369,7 +443,232 @@ TEST_CASE("testing: the plain tests of Python run where pytest is not installed 
   CHECK_MESSAGE(r->ok, r->text);
   CHECK(base::contains(r->text, "4 passed"));
 }
+
+TEST_CASE("testing: pytest and unittest are asked for the test files of one block (ADR 0100)") {
+  const auto python = base::find_in_path("python3");
+  if (python == "python3") return;  // none here
+  test::TempDir d{"python_alone"};
+  test::write(d / "project.ksl", "@project tool\nlang    python\n");
+  test::write(d / "blocks/calc/block.ksl", "@block calc\npurpose counts\nkind leaf\nthread any\n");
+  test::write(d / "blocks/calc/calc.py", "x = 1\n");
+  test::write(d / "blocks/calc/tests/test_calc.py", "import unittest\n\nclass Calc(unittest.TestCase):\n    def test_one(self):\n        self.assertEqual(1, 1)\n");
+  test::write(d / "blocks/calc/tests/conftest.py", "\n");
+  test::write(d / "blocks/other/block.ksl", "@block other\npurpose reads\nkind leaf\nthread any\n");
+  test::write(d / "blocks/other/other.py", "x = 1\n");
+  test::write(d / "blocks/other/tests/other_test.py", "import unittest\n\nclass Other(unittest.TestCase):\n    def test_two(self):\n        self.fail('not yet')\n");
+  // pytest, or what is called so: it says its words.
+  test::write(d / "tools/pytest", "#!/bin/sh\nfor w in \"$@\"; do echo \"passed <$w>\"; done\n");
+  std::filesystem::permissions(d / "tools/pytest", std::filesystem::perms::owner_all);
+  project::Config cfg;
+  auto words = [&](const std::string& command, const std::vector<std::string>& blocks) {
+    cfg.test_command = command;
+    build::TestService svc(d.path(), cfg);
+    const auto r = svc.build_and_test(blocks);
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+    CHECK(r->ok);
+    std::string out;
+    for (const auto& l : base::split(r->text, '\n')) {
+      if (l.starts_with("passed <")) out += l.substr(7);
+    }
+    return out;
+  };
+  CHECK(words("tools/pytest -q", {"calc"}) == "<-q><blocks/calc/tests/test_calc.py>");
+  CHECK(words("tools/pytest -q", {"calc", "other"}) == "<-q><blocks/calc/tests/test_calc.py><blocks/other/tests/other_test.py>");
+  // The files and folders it names go, its options stay with their values.
+  CHECK(words("tools/pytest blocks -k 'not slow' -c tools/pytest blocks/other/tests/other_test.py::Other 'blocks/*/tests' -x", {"calc"}) ==
+        "<-k><not slow><-c><tools/pytest><-x><blocks/calc/tests/test_calc.py>");
+  CHECK(words("tools/pytest blocks", {}) == "<blocks>");
+  // unittest finds its tests by folder: the script of Karkas takes the files.
+  cfg.test_command = "python3 -m unittest discover -s blocks -p '*test*.py'";
+  build::TestService svc(d.path(), cfg);
+  auto r = svc.build_and_test({"calc"});
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+  CHECK_MESSAGE(r->ok, r->text);
+  CHECK(r->alone);
+  CHECK_MESSAGE(base::contains(r->text, "1 passed"), r->text);
+  r = svc.build_and_test({"other"});
+  REQUIRE(r);
+  CHECK_FALSE(r->ok);
+  CHECK_MESSAGE(base::contains(r->text, "not yet"), r->text);
+}
+
+TEST_CASE("testing: go is asked for the folders with the tests of one block (ADR 0100)") {
+  test::TempDir d{"go_alone"};
+  test::write(d / "project.ksl", "@project tool\nlang    go\n");
+  for (const std::string b : {"ring", "other", "bare"}) {
+    test::write(d / ("blocks/" + b + "/block.ksl"), "@block " + b + "\npurpose works\nkind leaf\nthread any\n");
+    test::write(d / ("blocks/" + b + "/" + b + ".go"), "package " + b + "\n");
+  }
+  test::write(d / "blocks/ring/ring_test.go", "package ring\n");  // beside the code, as Go has it
+  test::write(d / "blocks/ring/tests/unit/turns_test.go", "package unit\n");
+  test::write(d / "blocks/ring/tests/unit/ends_test.go", "package unit\n");
+  test::write(d / "blocks/other/other_test.go", "package other\n");
+  test::write(d / "tools/go", "#!/bin/sh\nfor w in \"$@\"; do echo \"passed <$w>\"; done\n");
+  std::filesystem::permissions(d / "tools/go", std::filesystem::perms::owner_all);
+  project::Config cfg;
+  cfg.test_command = "tools/go test -count 1 -v ./...";
+  build::TestService svc(d.path(), cfg);
+  auto words = [&](const std::string& block) {
+    const auto r = svc.build_and_test({block});
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+    CHECK(r->ok);
+    CHECK(r->alone);
+    std::string out;
+    for (const auto& l : base::split(r->text, '\n')) {
+      if (l.starts_with("passed <")) out += l.substr(7);
+    }
+    return out;
+  };
+  CHECK(words("ring") == "<test><-count><1><-v><./blocks/ring><./blocks/ring/tests/unit>");
+  CHECK(words("other") == "<test><-count><1><-v><./blocks/other>");
+  CHECK(words("bare").empty());
+}
 #endif
+
+TEST_CASE("testing: the tests of one block run alone where ctest knows whose they are (ADR 0100)") {
+  test::TempDir d{"labels"};
+  test::write(d / "project.ksl", "@project own\nlang cpp\nbuild cmake-ninja\nstd c++20\ntest doctest\n");
+  for (const std::string b : {"ring", "ring.fast", "player", "bare"}) {
+    test::write(d / ("blocks/" + base::replace_all(b, ".", "/") + "/block.ksl"), "@block " + b + "\npurpose works\nkind " + (b == "ring" ? "group" : "leaf\nthread any") + "\n");
+  }
+  test::write(d / "CMakeLists.txt",
+              "cmake_minimum_required(VERSION 3.20)\nproject(own NONE)\nenable_testing()\n"
+              "add_test(NAME \"ring.fast/ring: turns (round)\" COMMAND ${CMAKE_COMMAND} -E echo ring turns)\n"
+              "add_test(NAME \"player/player: plays\" COMMAND ${CMAKE_COMMAND} -E false)\n"
+              "add_test(NAME \"player/player: stops\" COMMAND ${CMAKE_COMMAND} -E false)\n"
+              "add_test(NAME smoke COMMAND ${CMAKE_COMMAND} -E false)\n"
+              "set_tests_properties(\"ring.fast/ring: turns (round)\" PROPERTIES LABELS \"ring.fast;slow\")\n"
+              "set_tests_properties(\"player/player: plays\" \"player/player: stops\" PROPERTIES LABELS player)\n");
+  project::Config cfg;
+  for (const std::string command : {"", "ctest --test-dir build --output-on-failure -j2"}) {
+    CAPTURE(command);
+    cfg.test_command = command;
+    build::TestService svc(d.path(), cfg);
+    auto r = svc.build_and_test({"ring.fast", "ring"});
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+    CHECK_MESSAGE(r->ok, r->text);  // the others fail and did not run
+    CHECK(r->alone);
+    CHECK_FALSE(base::contains(r->text, "run as a whole"));
+    r = svc.build_and_test({"player"});
+    REQUIRE(r);
+    CHECK_FALSE(r->ok);
+    CHECK(r->alone);
+    REQUIRE_MESSAGE(r->blocks.size() == 1, r->text);
+    CHECK(r->blocks[0].block == "player");
+    CHECK(r->blocks[0].failures == std::vector<std::string>{"unit: player: plays", "unit: player: stops"});
+    // A block without a test: nothing runs instead, and the answer says so.
+    r = svc.build_and_test({"bare"});
+    REQUIRE(r);
+    CHECK(r->ok);
+    CHECK(r->alone);
+    CHECK_MESSAGE(r->text.starts_with("tests none found of bare"), r->text);
+    // All of them: before the work and before the ticket closes. Whose tests fail is known by the labels, "" is nobody's.
+    for (auto all : {svc.build_and_test({}), svc.check_project(), svc.all_tests({"ring.fast"})}) {
+      REQUIRE(all);
+      CHECK_FALSE(all->ok);
+      CHECK_FALSE(all->alone);
+      REQUIRE_MESSAGE(all->blocks.size() == 2, all->text);
+      CHECK(all->blocks[0].block.empty());
+      CHECK(all->blocks[0].failures == std::vector<std::string>{"unit: smoke"});
+      CHECK(all->blocks[1].block == "player");
+    }
+  }
+  // The labels are no names of blocks: the tests run as a whole, and what would run fewer is said.
+  test::write(d / "CMakeLists.txt",
+              "cmake_minimum_required(VERSION 3.20)\nproject(own NONE)\nenable_testing()\n"
+              "add_test(NAME one COMMAND ${CMAKE_COMMAND} -E echo one)\nadd_test(NAME two COMMAND ${CMAKE_COMMAND} -E echo two)\n"
+              "set_tests_properties(one PROPERTIES LABELS slow)\n");
+  build::TestService svc(d.path(), cfg);
+  const auto r = svc.build_and_test({"ring.fast"});
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+  CHECK_MESSAGE(r->ok, r->text);
+  CHECK_FALSE(r->alone);
+  CHECK(base::contains(r->text, "out of 2"));
+  CHECK(base::contains(r->text, "run as a whole"));
+  CHECK(base::contains(r->text, "[test] block_command"));
+}
+
+TEST_CASE("testing: the tests of one block run alone with the test runner of node (ADR 0100)") {
+  if (base::find_in_path("node") == "node") return;  // none here
+  test::TempDir d{"node_alone"};
+  test::write(d / "project.ksl", "@project site\nlang    javascript\n");
+  test::write(d / "blocks/hud/block.ksl", "@block hud\npurpose shows\nkind leaf\nthread ui\n");
+  test::write(d / "blocks/hud/hud.js", "exports.hud = 1;\n");
+  test::write(d / "blocks/hud/tests/unit/hud.test.js", "require('node:test').test('shows', () => { require('node:assert').equal(require('../../hud.js').hud, 1); });\n");
+  test::write(d / "blocks/hud/tests/unit/screen.js", "throw new Error('a helper is no test');\n");
+  test::write(d / "blocks/game/block.ksl", "@block game\npurpose runs\nkind leaf\nthread ui\n");
+  test::write(d / "blocks/game/game.js", "exports.game = 1;\n");
+  test::write(d / "blocks/game/tests/unit/game.test.js", "require('node:test').test('plays', () => { throw new Error('no game yet'); });\n");
+  test::write(d / "blocks/bare/block.ksl", "@block bare\npurpose waits\nkind leaf\nthread ui\n");
+  test::write(d / "blocks/bare/bare.js", "exports.bare = 1;\n");
+  test::write(d / "package.json", "{\"scripts\": {\"test\": \"node --test \\\"blocks/**/*.test.js\\\"\"}}\n");
+  project::Config cfg;
+  for (const std::string command : {"npm test", "node --test --test-timeout=60000 blocks/hud/tests/unit/hud.test.js blocks/game/tests/unit/game.test.js"}) {
+    CAPTURE(command);
+    cfg.test_command = command;
+    build::TestService svc(d.path(), cfg);
+    auto r = svc.build_and_test({"hud"});
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+    CHECK_MESSAGE(r->ok, r->text);
+    CHECK(r->alone);
+    CHECK_FALSE(base::contains(r->text, "others fail"));  // they did not run
+    CHECK_FALSE(base::contains(r->text, "run as a whole"));
+    CHECK(base::contains(r->text, "test files of hud: hud.test.js"));
+    r = svc.build_and_test({"game"});
+    REQUIRE(r);
+    CHECK_FALSE(r->ok);
+    CHECK_MESSAGE(base::contains(r->text, "no game yet"), r->text);
+    r = svc.build_and_test({"bare"});
+    REQUIRE(r);
+    CHECK(r->ok);
+    CHECK_MESSAGE(r->text.starts_with("tests none found of bare"), r->text);
+    r = svc.all_tests({"hud"});
+    REQUIRE(r);
+    CHECK_FALSE(r->alone);
+    CHECK_MESSAGE(base::contains(r->text, "the tests of hud pass, others fail"), r->text);
+  }
+}
+
+TEST_CASE("testing: a project says itself how the tests of one block run (ADR 0100)") {
+  test::TempDir d{"block_command"};
+  test::write(d / "project.ksl", "@project site\nlang    typescript\n");
+  test::write(d / "blocks/hud/block.ksl", "@block hud\npurpose shows\nkind leaf\nthread ui\n");
+  test::write(d / "blocks/hud/hud.ts", "export const hud = 1;\n");
+  test::write(d / "blocks/hud/tests/unit/hud.spec.ts", "\n");
+  test::write(d / "blocks/bare/block.ksl", "@block bare\npurpose waits\nkind leaf\nthread ui\n");
+  test::write(d / "blocks/bare/bare.ts", "export const bare = 1;\n");
+  test::write(d / "src/old/player.ts", "export const player = 1;\n");
+  test::write(d / "src/old/view.ts", "export const view = 1;\n");
+  test::write(d / "blocks/player/block.ksl", "@block player\npurpose plays\nkind leaf\nthread ui\nfiles src/old/player.ts src/old/view.ts\n");
+  project::Config cfg;
+  cfg.test_command = "echo every test";
+  cfg.test_block_command = "echo run {block} in {dir}: {files}";
+  build::TestService svc(d.path(), cfg);
+  auto r = svc.build_and_test({"hud"});
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+  CHECK(r->ok);
+  CHECK(r->alone);
+  CHECK_MESSAGE(base::contains(r->text, "run hud in blocks/hud: blocks/hud/tests/unit/hud.spec.ts"), r->text);
+  CHECK_FALSE(base::contains(r->text, "every test"));
+  r = svc.build_and_test({"bare"});  // it needs files and has none
+  REQUIRE(r);
+  CHECK_MESSAGE(r->text.starts_with("tests none found of bare"), r->text);
+  r = svc.build_and_test({"player"});  // imported: its tests may lie anywhere
+  REQUIRE(r);
+  CHECK_FALSE(r->alone);
+  CHECK_MESSAGE(base::contains(r->text, "every test"), r->text);
+  r = svc.build_and_test({});
+  REQUIRE(r);
+  CHECK_MESSAGE(base::contains(r->text, "every test"), r->text);
+  // Without files in it the command is asked for each block, one after another; what fails in one of them is no success of the other.
+  cfg.test_block_command = shell("echo run {block} in {dir}; test {block} != hud", "echo run {block} in {dir}& if {block}==hud exit 1");
+  r = svc.build_and_test({"hud", "player"});
+  REQUIRE(r);
+  CHECK_FALSE(r->ok);
+  CHECK(r->alone);
+  CHECK_MESSAGE(base::contains(r->text, "run player in src/old"), r->text);
+  CHECK_MESSAGE(base::contains(r->text, "FAILED (exit 1)"), r->text);
+}
 
 TEST_CASE("testing: the build of one block's check builds that block, not the errors of another block (ADR 0083)") {
   // The platformer (Test_game, T-0006): every worker's fix was refused because the whole project's build failed on

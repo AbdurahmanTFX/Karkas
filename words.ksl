@@ -173,6 +173,8 @@ type    failed_block "the block a failed test belongs to"
 type    plain_test is=project_tests "a test of Python that takes nothing of pytest"
 type    project_tests "the tests of a project, of some of its blocks or of all, after it was built"
 type    compile_command "how the own build of a project compiles a file (compile_commands.json)"
+type    block_tests is=project_tests "how the tests of some blocks run alone in a project that has a test command of its own"
+type    narrowed_command "the command of a project's tests changed so that it runs those of some files and no others"
 
 # situations
 cond    divided not=undivided "the card says the parts of the block"

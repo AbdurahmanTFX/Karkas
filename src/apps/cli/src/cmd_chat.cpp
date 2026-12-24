@@ -130,7 +130,7 @@ AutoRegister reg_fix([](CLI::App& cli, App& app) {
       for (const auto& f : fixed) std::cout << "fixed " << f << "\n";
       done += static_cast<int>(fixed.size());
       if (fixed.empty()) {
-        if (run && !run->build_ok) std::cout << "the build still fails: " << run->build_summary << "\n";
+        if (run && !run->build_ok) std::cout << (run->cut.empty() ? "the build still fails: " : "the build did not end, nobody knows whether it works: ") << run->build_summary << "\n";
         break;
       }
     }

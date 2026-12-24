@@ -21,6 +21,9 @@ struct Baseline {
   std::set<std::string> broken;   // blocks that did not build
   std::set<std::string> failing;  // "<block>: <kind>: <test case>" that failed
   std::set<std::string> pages;    // what the pages of the project loaded in vain (D11, docs/adr/0086)
+  // Why its check was ended before its end, "" when it was not (docs/adr/0100). What it did not say counts as whole: what fails later is
+  // looked at, not excused.
+  std::string cut;
 };
 Baseline baseline_of(const TestRun& run);
 
@@ -37,8 +40,10 @@ struct Regression {
   std::string text;   // "<block> does not build any more", "<block>: <test case> fails"
 };
 std::vector<Regression> regressions(const project::Schema& schema, const Baseline& before, const TestRun& now);
+// "ring: unit: turns fails"; the test of no block stands without one.
+std::string failure_line(const std::string& block, const std::string& failure);
 
-// The block itself builds and none of its tests fails in `run`.
+// The block itself builds and none of its tests fails in `run`, which was not ended before its end.
 bool block_ok(const TestRun& run, const std::string& block);
 
 // What an agent has left of the errors and failures `was` after its session: false = not one of them is gone (a moved

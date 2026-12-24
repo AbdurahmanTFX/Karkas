@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #ifdef __linux__
 #include <sys/resource.h>
 #endif
@@ -34,6 +35,10 @@ const char* const kTwoPieces = "echo one& ping -n 2 127.0.0.1 >nul& echo two 1>&
 // A program that starts another one, which writes a line about once a second for half a minute.
 const char* const kNested = "cmd /c \"for /l %i in (1,1,30) do @(echo beat>>beats.txt& ping -n 2 127.0.0.1 >nul)\"";
 constexpr auto kBeat = 1500ms;
+// Longer than kPause in all, and never silent for so long.
+const char* const kTalks = "for /l %i in (1,1,7) do @(echo step %i& ping -n 2 127.0.0.1 >nul)";
+constexpr auto kPause = 5000ms;
+const char* const kEndless = "for /l %i in (1,0,2) do @echo Enter a command:";
 #else
 const char* const kOutErr = "echo out; echo err 1>&2; exit 3";
 const char* const kEnv = "env";
@@ -41,6 +46,9 @@ const char* const kSlow = "sleep 30";
 const char* const kTwoPieces = "echo one; sleep 0.2; echo two 1>&2";
 const char* const kNested = "(for i in $(seq 200); do echo beat >> beats.txt; sleep 0.1; done) & wait";
 constexpr auto kBeat = 150ms;
+const char* const kTalks = "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do echo step $i; sleep 0.1; done";
+constexpr auto kPause = 1000ms;
+const char* const kEndless = "while :; do echo Enter a command:; done";
 #endif
 
 TEST_CASE("runner: runs a process and captures merged output") {
@@ -108,6 +116,107 @@ TEST_CASE("runner: what a process past its timeout started ends with it") {
   CHECK(beats > 0);
   std::this_thread::sleep_for(3 * kBeat);
   CHECK(std::filesystem::file_size(dir / "beats.txt") == beats);
+}
+
+TEST_CASE("runner: a program that goes on writing runs to its end, however long it takes (ADR 0100)") {
+  base::RunOptions o{base::shell_argv(kTalks), {}, 0ms};  // no limit in all
+  o.silence = kPause;
+  for (const bool asked : {false, true}) {
+    CAPTURE(asked);
+    if (asked) o.stop = [] { return false; };
+    const auto r = base::run(o);
+    REQUIRE(r);
+    CHECK_MESSAGE(r->ok(), r->output);
+    CHECK_FALSE(r->hung);
+    CHECK(r->cut.empty());
+    CHECK(r->duration > kPause);
+    CHECK_FALSE(base::contains(r->output, "[karkas]"));
+  }
+}
+
+TEST_CASE("runner: a program that writes nothing for the time it may be silent hangs and is ended with all it started (ADR 0100)") {
+  for (const bool asked : {false, true}) {
+    CAPTURE(asked);
+    test::TempDir dir("runner");
+#ifdef _WIN32
+    const std::string command = std::string("echo begin& ") + kNested;
+#else
+    const std::string command = std::string("echo begin; ") + kNested;
+#endif
+    base::RunOptions o{base::shell_argv(command), dir.path(), 0ms};
+    o.silence = 4 * kBeat;
+    if (asked) o.stop = [] { return false; };
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto r = base::run(o);
+    REQUIRE(r);
+    CHECK(r->hung);
+    CHECK(r->timed_out);
+    CHECK_FALSE(r->stopped);
+    CHECK_FALSE(r->ok());
+    CHECK(std::chrono::steady_clock::now() - t0 >= 4 * kBeat);
+    CHECK(std::chrono::steady_clock::now() - t0 < 4 * kBeat + 5s);
+    CHECK(base::contains(r->cut, "wrote nothing for"));
+    CHECK(base::contains(r->output, "begin"));
+    CHECK_MESSAGE(base::contains(r->output, r->cut), r->output);  // who reads only the output learns it too
+    const auto beats = std::filesystem::file_size(dir / "beats.txt");
+    CHECK(beats > 0);
+    std::this_thread::sleep_for(3 * kBeat);
+    CHECK(std::filesystem::file_size(dir / "beats.txt") == beats);
+  }
+}
+
+TEST_CASE("runner: time in which nobody listened is no silence of the program (ADR 0100)") {
+  // A laptop that sleeps or Ctrl+Z stops the caller too: here it is busy with something else for 2 of the 3 seconds.
+#ifdef _WIN32
+  const char* const late = "ping -n 4 127.0.0.1 >nul& echo done";
+#else
+  const char* const late = "sleep 3; echo done";
+#endif
+  base::RunOptions o{base::shell_argv(late), {}, 0ms};
+  o.silence = 2s;
+  bool busy = true;
+  o.stop = [&] {
+    if (std::exchange(busy, false)) std::this_thread::sleep_for(2s);
+    return false;
+  };
+  const auto r = base::run(o);
+  REQUIRE(r);
+  CHECK_MESSAGE(r->ok(), r->cut);
+  CHECK(base::contains(r->output, "done"));
+}
+
+TEST_CASE("runner: a program that writes without an end is ended once it has written more than it may (ADR 0100)") {
+  base::RunOptions o{base::shell_argv(kEndless), {}, 60s};
+  o.silence = 30s;
+  o.flood = 20'000;
+  o.max_output = 1000;
+  const auto t0 = std::chrono::steady_clock::now();
+  const auto r = base::run(o);
+  REQUIRE(r);
+  CHECK(r->hung);
+  CHECK_FALSE(r->ok());
+  CHECK(std::chrono::steady_clock::now() - t0 < 20s);
+  CHECK_MESSAGE(base::contains(r->cut, "without an end"), r->cut);
+  CHECK(base::contains(r->output, "Enter a command:"));
+  CHECK(r->output.size() < 10'000);  // what is kept has its own limit
+}
+
+TEST_CASE("runner: why a program was ended before its end is said in words (ADR 0100)") {
+  base::RunOptions o{base::shell_argv(kSlow), {}, 300ms};
+  auto r = base::run(o);
+  REQUIRE(r);
+  CHECK(r->cut == "it took longer than 300 ms");
+  CHECK_FALSE(r->hung);
+  o.timeout = 30s;
+  o.stop = [] { return true; };
+  o.stop_time = 300ms;
+  r = base::run(o);
+  REQUIRE(r);
+  CHECK(r->cut == "it was stopped");
+  CHECK_FALSE(r->hung);
+  r = base::run({base::shell_argv(kOutErr), {}, 10s});
+  REQUIRE(r);
+  CHECK(r->cut.empty());  // it ended by itself, badly
 }
 
 TEST_CASE("runner: a program is asked to end when its caller stops, with all it started (ADR 0098)") {

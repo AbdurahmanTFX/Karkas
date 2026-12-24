@@ -23,6 +23,7 @@ call    guarantees.change:evidence_of
 call    guarantees.slice:predicates_text
 call    guarantees.slice:signature_of
 call    guarantees.slice:words_of
+call    build.testing:all_tests
 use     agents.types
 use     analysis.facts
 use     analysis.units
@@ -44,7 +45,7 @@ part    proving code=4555e150264ea318 proving.cpp proving.hpp
 give    checks.G1 parses(test_link, model_answer) ev=links_of at=ddf504575bacb192
 give    linking.G1 computes(test_link) ev=link_tests at=f62d57cbdcbe089a
 give    linking.G2 computes(price_estimate) ev=link_estimate at=c7e7220082bf9f29
-give    proving.G1 builds(guarantee_test) ev=prove at=d95f442ba6517182
+give    proving.G1 builds(guarantee_test) ev=prove at=b2b07fa5997e5beb
 need    linking.A1 parses(test_link, model_answer)
 need    linking.A2 reads(model_answer)
 need    linking.A3 reads(test_code)

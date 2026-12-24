@@ -143,12 +143,12 @@ TicketRun::Step TicketRun::named_agent(const Visit& at) {
                                                                    : "the schema has no errors";
     next = good ? "review the cards and api/, then karkas approve api " + current_ : "correct the cards, then karkas approve api " + current_;
   } else {
-    auto tr = desk_.tests->build_and_test({current_});
+    auto tr = desk_.tests->all_tests({current_});
     verify = tr ? shorten(tr->text, 300) : tr.error().message;
     if (good && !(tr && tr->ok)) {
       good = false;
-      next = "the new tests fail: give the ticket to the worker when the code is wrong (karkas ticket run " + id_ +
-             " --agent worker --note \"...\"), or correct the test";
+      const std::string they = tr && !tr->cut.empty() ? fmt::format("the tests did not end ({}), nobody knows whether the new ones pass", tr->cut) : "the new tests fail";
+      next = they + ": give the ticket to the worker when the code is wrong (karkas ticket run " + id_ + " --agent worker --note \"...\"), or correct the test";
     }
   }
   if (good) {

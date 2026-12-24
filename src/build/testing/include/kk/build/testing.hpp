@@ -29,13 +29,19 @@ struct TestRun {
   // Empty `broken` with a failed build: it failed as a whole (CMake did not configure, a project with its own build).
   std::vector<std::string> errors;
   std::vector<std::string> broken;
+  // Why the build or the tests were ended before their end ("it wrote nothing for 600 s", "it was stopped"), "" when they were not
+  // (docs/adr/0100). Such a run has neither passed nor failed: nobody knows what it would have said.
+  std::string cut;
+  bool alone = false;  // no other tests than those of the blocks asked for ran (docs/adr/0100)
 };
 
 class ITestService {
  public:
   virtual ~ITestService() = default;
-  // Builds everything (configure + build); `blocks` are ctest labels, empty = all tests.
+  // Builds, then runs the tests of `blocks` alone where the project can run them so (docs/adr/0100), else all of them; empty = all.
   virtual Result<TestRun> build_and_test(const std::vector<std::string>& blocks, bool build_only = false) = 0;
+  // Every test, with an answer about `blocks`: the last check of work on them, and the way to a test that no block has as its own.
+  virtual Result<TestRun> all_tests(const std::vector<std::string>& blocks) { return build_and_test(blocks); }
   // The whole project as it is (docs/adr/0085): the build goes on after errors, so every broken block is known, and the
   // tests of what was built run. The default is the build and all tests.
   virtual Result<TestRun> check_project() { return build_and_test({}); }
@@ -58,6 +64,7 @@ class TestService final : public ITestService {
  public:
   TestService(std::filesystem::path root, const project::Config& cfg);
   Result<TestRun> build_and_test(const std::vector<std::string>& blocks, bool build_only = false) override;
+  Result<TestRun> all_tests(const std::vector<std::string>& blocks) override;
   Result<TestRun> check_project() override;
   // A project with its own build and a compile_commands.json: each file's compile command with
   // -fsyntax-only (no object, no link); otherwise the build.
@@ -80,12 +87,19 @@ class TestService final : public ITestService {
                                      const std::filesystem::path& fallback_dir = {});
 
  private:
-  // `whole`: the tests of what was built run although the build failed, and a first build has time to end.
-  Result<TestRun> check(const std::vector<std::string>& blocks, bool build_only, bool whole);
+  // What runs after the build (docs/adr/0100): nothing; the tests of the blocks asked for, alone where that can be done; every test, with an
+  // answer about these blocks; every test of what was built, although the build failed.
+  enum class Span { Build, Blocks, All, Project };
+  Result<TestRun> check(const std::vector<std::string>& blocks, Span span);
+  // The tests of a project that runs them with a command of its own; `built` is what its build said.
+  Result<TestRun> own_tests(TestRun built, const project::Schema& schema, const std::vector<analysis::CodeFile>& files,
+                            const std::vector<std::string>& blocks, Span span);
   // A project in lang auto settles on the languages of its code before it is built (ADR 0079); the commands
   // that this wrote to karkas.toml are used at once.
   void settle_lang();
   [[nodiscard]] const project::Config& cfg() const { return settled_ ? *settled_ : cfg_; }
+  // Builds and tests take as long as they need; what hangs is ended, and what the user stops (docs/adr/0100).
+  [[nodiscard]] Patience patience() const;
 
   std::filesystem::path root_;
   const project::Config& cfg_;

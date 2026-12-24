@@ -43,6 +43,7 @@ call    shop.taking:fill_card
 call    shop.taking:check_proposal
 call    shop.taking:propose_change
 call    shop.catalogue:open_shop
+call    build.testing:all_tests
 use     base.os
 use     base.templates
 use     base.text

@@ -139,6 +139,10 @@ struct Config {
   // runs its tests, from the project root after the build ("build/test/blobbytest").
   // "" = ctest in the build folder (ADR 0016).
   std::string test_command;
+  // [test] block_command: the tests of one block alone, what an agent runs while it works on it (docs/adr/0100): {block} its id, {dir} its
+  // folder, {files} its test files ("npx vitest run {dir}"). "" = Karkas finds the way itself for pytest, unittest, node --test, go test
+  // and the labels of ctest, and runs all tests elsewhere.
+  std::string test_block_command;
   // [test] dir and guide (an imported project, ADR 0029): where a tester writes a test of a finished
   // feature in the project's own framework, and the file that says how such a test is written. With both
   // and a test command, a feature ticket ends with that behaviour test, not only with a build. The test
@@ -253,8 +257,8 @@ struct Config {
   long long max_tokens_per_run = 0;  // token budget of one agent run; 0 = none (steps limit runs)
   int max_parallel_agents = 2;
   int max_parallel_builds = 1;
-  int build_timeout_s = 300;
-  int test_timeout_s = 120;
+  // Builds and tests take as long as they need; one that has printed nothing for so many seconds hangs and is ended (docs/adr/0100). 0 = never.
+  int silence_s = 600;
   int request_timeout_s = 300;
   int run_timeout_s = 1800;
   int max_output_tokens = 0;  // output limit of one answer; 0 = the provider's maximum

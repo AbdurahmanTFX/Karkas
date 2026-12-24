@@ -4,15 +4,20 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <vector>
 
+#include "commands.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/platform.hpp"
+#include "kk/base/templates.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/run.hpp"
 
@@ -21,14 +26,6 @@ namespace kk::build {
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 
-namespace {
-
-struct Word {
-  std::string text;  // without its quotes
-  std::size_t from, to;
-};
-
-// None: the command is more than one program with its words.
 std::optional<std::vector<Word>> words_of(std::string_view command) {
   std::vector<Word> out;
   char quote = 0;
@@ -51,12 +48,32 @@ std::optional<std::vector<Word>> words_of(std::string_view command) {
   return out;
 }
 
-// "/usr/bin/pytest", "Scripts\\pytest.exe" -> "pytest"
 std::string program_of(const std::string& word) {
   auto name = word.substr(word.find_last_of("/\\") + 1);
   if (name.ends_with(".exe")) name.resize(name.size() - 4);
   return name;
 }
+
+std::string quoted(const std::string& word) {
+#ifdef _WIN32
+  return shell_quote(word) == word ? word : "\"" + word + "\"";  // cmd.exe has no other quotes
+#else
+  return shell_quote(word);
+#endif
+}
+
+namespace {
+
+// The options whose value stands behind a blank: it is no file of tests.
+constexpr std::array kNodeValues{"--import", "--require", "-r", "--loader", "--experimental-loader", "--conditions", "-C", "--env-file", "--test-reporter",
+                                 "--test-reporter-destination", "--test-name-pattern", "--test-skip-pattern", "--test-timeout", "--test-concurrency",
+                                 "--test-shard", "--test-isolation"};
+constexpr std::array kPytestValues{"-c", "-k", "-m", "-n", "-o", "-p", "-r", "-W", "--rootdir", "--confcutdir", "--ignore", "--ignore-glob", "--deselect",
+                                   "--basetemp", "--junitxml", "--junit-xml", "--cov", "--cov-config", "--cov-report", "--log-file", "--import-mode", "--tb",
+                                   "--maxfail", "--durations", "--override-ini", "--dist"};
+
+constexpr std::array kGoValues{"-run", "-skip", "-list", "-bench", "-benchtime", "-count", "-timeout", "-parallel", "-cpu", "-shuffle", "-tags", "-p", "-mod", "-C",
+                               "-ldflags", "-gcflags", "-exec", "-vet", "-o", "-coverprofile", "-covermode", "-coverpkg", "-outputdir", "-fuzz", "-fuzztime"};
 
 // The Python a project brings, else the one of the machine.
 std::string own_python(const fs::path& root) {
@@ -110,8 +127,7 @@ std::optional<UsualTests> by_node(const std::string& command, const std::vector<
     // How it is told and what is counted is not the project's here.
     const bool ours = w->text == "--test" || w->text == "--watch" || w->text.starts_with("--test-reporter") || w->text.contains("coverage");
     if (!ours) out.program += " " + std::string(as_written);
-    static constexpr std::array kWithValue{"--import", "--require", "-r", "--loader", "--experimental-loader", "--conditions", "-C", "--test-reporter", "--test-reporter-destination"};
-    if (std::ranges::contains(kWithValue, w->text) && w + 1 != words.end()) {
+    if (std::ranges::contains(kNodeValues, w->text) && w + 1 != words.end()) {
       ++w;
       if (!ours) out.program += " " + command.substr(w->from, w->to - w->from);
     }
@@ -128,13 +144,76 @@ std::string test_script(const fs::path& root) {
   return s.contains("test") && s["test"].is_string() ? s["test"].get<std::string>() : std::string();
 }
 
+bool of_package(const std::string& said) {
+  static constexpr std::array kPackage{"npm test", "npm run test", "npm t", "yarn test", "pnpm test"};
+  return std::ranges::contains(kPackage, said);
+}
+
+// The words of `all` from `first` on, as they are written, without those that say which tests are meant.
+std::string options_of(const std::string& all, const std::vector<Word>& words, std::size_t first, std::span<const char* const> with_value,
+                       const std::function<bool(const std::string&)>& names_tests) {
+  std::string out;
+  for (auto i = first; i < words.size(); ++i) {
+    const bool value = i > first && std::ranges::contains(with_value, words[i - 1].text);
+    if (!value && !words[i].text.starts_with("-") && names_tests(words[i].text)) continue;
+    out += " " + all.substr(words[i].from, words[i].to - words[i].from);
+  }
+  return out;
+}
+
+// The script that runs plain tests of Python, written beside the project's other files of Karkas.
+std::string plain_python(const fs::path& root, const UsualTests& usual, const std::string& args) {
+  const auto script = base::templates::get("evidence/" + usual.script);
+  if (!script) return {};
+  const auto at = (fs::path(".karkas") / "cache" / usual.script).generic_string();
+  if (const auto have = base::read_file(root / at); !have || *have != *script) {
+    if (!base::write_file(root / at, std::string(*script))) return {};
+  }
+  return usual.program + " " + at + " all" + (args.empty() ? "" : " " + args);
+}
+
 }  // namespace
 
+std::string without_pytest(const fs::path& root, const std::string& command) {
+  const auto usual = usual_tests(root, command, {});
+  return usual && usual->script == "python_tests.py" ? plain_python(root, *usual, usual->args) : std::string();
+}
+
+std::string tests_in(const fs::path& root, const std::string& command, const std::vector<std::string>& files) {
+  const auto said = std::string(base::trim(command));
+  const auto all = of_package(said) ? test_script(root) : said;
+  const auto words = words_of(all);
+  if (!words) return {};
+  if (words->size() > 1 && program_of(words->front().text) == "go" && (*words)[1].text == "test") {  // by packages, which are folders
+    std::set<std::string> folders;
+    for (const auto& f : files) folders.insert(quoted("./" + fs::path(f).parent_path().generic_string()));
+    return all.substr(0, (*words)[1].to) + options_of(all, *words, 2, kGoValues, [](const std::string&) { return true; }) + " " +
+           base::join(std::vector<std::string>(folders.begin(), folders.end()), " ");
+  }
+  const auto usual = usual_tests(root, all, {});
+  if (!usual) return {};
+  std::string named;
+  for (const auto& f : files) named += (named.empty() ? "" : " ") + quoted(f);
+  if (usual->script == "node_tests.mjs") {
+    const auto node = std::ranges::find_if(*words, [](const Word& w) { return program_of(w.text) == "node"; });
+    const auto first = static_cast<std::size_t>(node - words->begin()) + 1;
+    return all.substr(0, node->to) + options_of(all, *words, first, kNodeValues, [](const std::string&) { return true; }) + " " + named;
+  }
+  const auto pytest = std::ranges::find_if(*words, [](const Word& w) { return program_of(w.text) == "pytest" || program_of(w.text) == "py.test"; });
+  if (pytest == words->end()) return plain_python(root, *usual, named);
+  if (std::ranges::any_of(*words, [](const Word& w) { return w.text == "--pyargs"; })) return {};  // the tests of a package, wherever it lies
+  const auto first = static_cast<std::size_t>(pytest - words->begin()) + 1;
+  const auto names_tests = [&](const std::string& word) {
+    std::error_code ec;
+    return word.find_first_of("*?[") != std::string::npos || fs::exists(root / word.substr(0, word.find("::")), ec);
+  };
+  return all.substr(0, pytest->to) + options_of(all, *words, first, kPytestValues, names_tests) + " " + named;
+}
+
 std::optional<UsualTests> usual_tests(const fs::path& root, const std::string& command, const std::vector<std::string>& langs) {
-  static const std::vector<std::string> kPackage{"npm test", "npm run test", "npm t", "yarn test", "pnpm test"};
   const auto said = std::string(base::trim(command));
   const bool scripts = std::ranges::contains(langs, "javascript") || std::ranges::contains(langs, "typescript");
-  const auto all = said.empty() && !scripts ? std::string() : said.empty() || std::ranges::contains(kPackage, said) ? test_script(root) : said;
+  const auto all = said.empty() && !scripts ? std::string() : said.empty() || of_package(said) ? test_script(root) : said;
   if (!all.empty()) {
     const auto words = words_of(all);
     if (!words) return std::nullopt;

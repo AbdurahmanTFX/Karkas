@@ -6,6 +6,7 @@
 
 #include "app.hpp"
 #include "kk/analysis/views.hpp"
+#include "kk/base/cancel.hpp"
 #include "kk/build/runner.hpp"
 #include "kk/build/testing.hpp"
 #include "kk/project/config.hpp"
@@ -35,8 +36,7 @@ std::expected<build::TestRun, std::string> run_block_tests(const fs::path& root,
 
 std::string run_tests_text(const fs::path& root, const std::string& block) {
   auto r = run_block_tests(root, block, true);
-  if (!r) return r.error();
-  return r->build_ok ? r->text : "build failed\n" + r->build_summary + "\n";
+  return r ? r->text : r.error();
 }
 
 // kk_run_tests: the summary, then the failing blocks that already have an open bug ticket and those
@@ -44,7 +44,7 @@ std::string run_tests_text(const fs::path& root, const std::string& block) {
 std::string mcp_run_tests_text(const fs::path& root, const std::string& block) {
   auto r = run_block_tests(root, block);
   if (!r) return r.error();
-  if (!r->build_ok) return "build failed\n" + r->build_summary + "\n";
+  if (!r->build_ok || !r->cut.empty()) return r->text;
   std::vector<std::string> failing;
   for (const auto& b : r->blocks) {
     auto short_of = [](const build::Counts& c) { return c.pass < c.total; };
@@ -78,13 +78,14 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   cmd->callback([&app] {
     auto root = app.root();
     setup_logging(app, root, false);
+    stop_gently();  // the window stops this command alone: its tests have to end with it
     auto r = run_block_tests(root, block, !no_probes);
-    std::string text = !r ? r.error() : (r->build_ok ? r->text : "build failed\n" + r->build_summary + "\n");
-    std::cout << text;
+    std::cout << (r ? r->text : r.error());
+    if (base::cancel_requested()) std::exit(1);
     auto idx = open_index(root);
     auto st = analysis::Views(*idx).status(block);
     if (st) std::cout << *st;
-    if (text.starts_with("build failed") || text.find("\nfail ") != std::string::npos || text.starts_with("fail ")) std::exit(1);
+    if (!r || !r->ok) std::exit(1);
   });
 });
 

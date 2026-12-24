@@ -119,6 +119,7 @@ TEST_CASE("imported ticket: the orchestrator gets the likely blocks, one full bu
   // Each worker's files were compiled; the project's full build ran once, after the last block.
   CHECK(rig.tests.compile_calls == std::vector<std::vector<std::string>>{{"src/game/world.cpp"}, {"src/game/player.cpp"}});
   CHECK(rig.tests.calls.size() == 1);
+  CHECK(rig.tests.all_calls.size() == 1);  // and every test: nothing else checks this project before the ticket closes (ADR 0100)
   CHECK(base::contains(t, "compile check ok; the full build and tests run after the last block"));
 }
 

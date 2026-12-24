@@ -278,7 +278,8 @@ std::string customize_toml(std::string toml, const std::vector<std::string>& lan
     return set.empty() ? fmt::format("# {:<13} = \"{}\"\n", key, hint) : fmt::format("{:<13} = \"{}\"\n", key, set);
   };
   proj += line("build_command", c.build, c.build_hint) + line("run_command", c.run, c.run_hint);
-  const std::string test_block = c.test.empty() ? "# [test]\n# command = \"\"\n" : fmt::format("[test]\ncommand = \"{}\"\n", c.test);
+  const std::string test_block = (c.test.empty() ? "# [test]\n# command = \"\"\n" : fmt::format("[test]\ncommand = \"{}\"\n", c.test)) +
+                                 "# block_command = \"npx vitest run {dir}\"   # the tests of one block; pytest, unittest, node --test and go test need none\n";
   auto p0 = toml.find("[project]\n");
   auto p1 = toml.find("\n# --- Models");
   if (p1 == std::string::npos) p1 = toml.find("\n[models.strong]");

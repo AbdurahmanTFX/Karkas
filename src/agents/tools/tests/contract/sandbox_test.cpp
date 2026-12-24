@@ -2,6 +2,8 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <chrono>
+#include <thread>
 
 #include "kk/agents/architect_tools.hpp"
 #include "kk/agents/leaf_tools.hpp"
@@ -289,6 +291,62 @@ TEST_CASE("leaf tools: a build broken only in others' files says so, and no test
   auto none = host.call({"5", "test", "{}"});
   CHECK(base::contains(none.content, "No test of stream.ring exists yet"));
   CHECK(base::contains(none.content, "doctest"));
+}
+
+TEST_CASE("leaf tools: a build and the tests are no time of the agent that waits for them (ADR 0100)") {
+  test::FixtureCopy p("wavkit");
+  test::FakeTests tests;
+  const std::chrono::milliseconds works{30};
+  const auto slow = [&] {
+    std::this_thread::sleep_for(works);
+    return build::TestRun{true, true, "", {}, "tests ok\n"};
+  };
+  tests.fn = [&](const std::vector<std::string>&) { return slow(); };
+  tests.build_fn = tests.check_fn = slow;
+  agents::LeafToolHost host(agents::Sandbox(wav(p), "stream.ring", agents::Role::Worker), agents::Role::Worker, tests, {"stream.ring"});
+  CHECK(host.call({"1", "test", "{}"}).held >= works);
+  CHECK(host.call({"2", "build", "{}"}).held >= works);
+  CHECK(host.call({"3", "read_file", R"({"path":"impl/ring.cpp"})"}).held.count() == 0);
+  agents::LeafToolHost wide(agents::Sandbox::project_wide(wav(p), {}, {}, {}, false), agents::Role::Worker, tests, {});
+  CHECK(wide.call({"4", "test", "{}"}).held >= works);
+}
+
+TEST_CASE("leaf tools: a build that was ended is no failed one (ADR 0100)") {
+  test::FixtureCopy p("wavkit");
+  test::FakeTests tests;
+  const std::string words = "the build is not finished: it wrote nothing for 600 s\nit last wrote: [7/40] Linking gain\n";
+  tests.build_fn = tests.check_fn = [&] {
+    build::TestRun r{false, false, base::split(words, '\n').front(), {}, words};
+    r.cut = "it wrote nothing for 600 s";
+    return r;
+  };
+  tests.fn = [&](const std::vector<std::string>&) { return tests.build_fn(); };
+  agents::LeafToolHost host(agents::Sandbox(wav(p), "stream.ring", agents::Role::Worker), agents::Role::Worker, tests, {"stream.ring"});
+  agents::LeafToolHost wide(agents::Sandbox::project_wide(wav(p), {}, {}, {}, false), agents::Role::Worker, tests, {});
+  for (auto* h : {&host, &wide}) {
+    for (const char* tool : {"build", "test"}) {
+      CAPTURE(tool);
+      CHECK(h->call({"1", tool, "{}"}).content == words);
+    }
+  }
+}
+
+TEST_CASE("leaf tools: an agent runs the tests of its block, the tester of imported code every test of the project (ADR 0100)") {
+  test::TempDir d{"every_test"};
+  test::write(d / "project.ksl", "@project old\nlang cpp\nbuild cmake-ninja\nstd c++20\ntest doctest\n");
+  test::write(d / "src/player.cpp", "int player() { return 1; }\n");
+  test::write(d / "blocks/player/block.ksl", "@block player\npurpose plays\nkind leaf\nthread any\nfiles src/player.cpp\n");
+  const auto schema = project::load_schema(d.path());
+  REQUIRE(schema);
+  test::FakeTests tests;
+  agents::LeafToolHost worker(agents::Sandbox(*schema, "player", agents::Role::Worker), agents::Role::Worker, tests, {"player"});
+  CHECK_FALSE(worker.call({"1", "test", "{}"}).is_error);
+  CHECK(tests.calls == std::vector<std::vector<std::string>>{{"player"}});
+  CHECK(tests.all_calls.empty());
+  // Its test lies in the folder of the project's tests, where no block has it.
+  agents::LeafToolHost tester(agents::Sandbox(*schema, "player", agents::Role::Tester), agents::Role::Tester, tests, {"player"});
+  CHECK_FALSE(tester.call({"2", "test", "{}"}).is_error);
+  CHECK(tests.all_calls == std::vector<std::vector<std::string>>{{"player"}});
 }
 
 TEST_CASE("leaf tools: grep refuses ReDoS patterns and safely scans huge single-line files without stack overflow") {

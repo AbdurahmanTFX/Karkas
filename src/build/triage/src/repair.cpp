@@ -52,8 +52,9 @@ std::string block_of_line(const project::Schema& s, std::string_view line) {
 Baseline baseline_of(const TestRun& run) {
   Baseline b;
   b.known = true;
-  b.build_ok = run.build_ok;
-  b.ok = run.ok;
+  b.cut = run.cut;
+  b.build_ok = run.build_ok || !run.cut.empty();
+  b.ok = run.ok || !run.cut.empty();
   b.broken = {run.broken.begin(), run.broken.end()};
   for (const auto& t : run.blocks) {
     for (const auto& f : t.failures) b.failing.insert(case_key(t.block, f));
@@ -142,6 +143,8 @@ std::string no_whole_test(const project::Schema& schema) {
   return {};
 }
 
+std::string failure_line(const std::string& block, const std::string& failure) { return (block.empty() ? "" : block + ": ") + failure + " fails"; }
+
 std::vector<Regression> regressions(const project::Schema& schema, const Baseline& before, const TestRun& now) {
   std::vector<Regression> out;
   if (!before.known) return out;
@@ -157,20 +160,27 @@ std::vector<Regression> regressions(const project::Schema& schema, const Baselin
   for (const auto& t : now.blocks) {
     if (t.failures.empty() || std::find(now.broken.begin(), now.broken.end(), t.block) != now.broken.end() || !seen_whole(t.block)) continue;
     for (const auto& f : t.failures) {
-      if (!before.failing.contains(case_key(t.block, f))) out.push_back({t.block, t.block + ": " + f + " fails"});
+      if (!before.failing.contains(case_key(t.block, f))) out.push_back({t.block, failure_line(t.block, f)});
     }
   }
   if (!out.empty()) return out;
+  if (!now.cut.empty()) {
+    // It neither passed nor failed. What did not end before the work either is not its doing.
+    if (before.cut.empty()) out.push_back({"", fmt::format("the {} not end any more: {}\n{}", now.build_ok ? "tests do" : "build does", now.cut, now.text)});
+    return out;
+  }
   // Nothing named: a project that does not configure, or tests that run as a whole (no C++).
   if (!now.build_ok && now.broken.empty() && before.build_ok) {
     out.push_back({"", "the project does not build any more: " + (now.build_summary.empty() ? std::string("no error was printed") : now.build_summary)});
-  } else if (now.build_ok && !now.ok && now.blocks.empty() && before.ok) {
+  } else if (now.build_ok && !now.ok && now.blocks.empty() && (before.ok || now.alone)) {
+    // The tests of the block alone: what failed before was somewhere among all tests.
     out.push_back({"", "the tests fail: " + now.text});
   }
   return out;
 }
 
 bool block_ok(const TestRun& run, const std::string& block) {
+  if (!run.cut.empty()) return false;  // nobody knows
   if (std::find(run.broken.begin(), run.broken.end(), block) != run.broken.end()) return false;
   if (!run.build_ok && run.broken.empty()) return false;  // nothing was built
   return std::none_of(run.blocks.begin(), run.blocks.end(), [&](const BlockTests& t) { return t.block == block && !t.failures.empty(); });

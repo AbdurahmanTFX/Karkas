@@ -92,6 +92,43 @@ TEST_CASE("repair: a build that fails without naming a block is a regression onl
   CHECK(build::regressions(s, build::baseline_of(now), now).empty());
 }
 
+TEST_CASE("repair: a check that was ended before its end excuses nothing and says nothing (ADR 0100)") {
+  test::TempDir d{"cut"};
+  const auto s = platformer(d);
+  build::TestRun ended;
+  ended.build_ok = true;
+  ended.cut = "it wrote nothing for 600 s";
+  ended.text = "build ok; tests (ctest): NOT FINISHED: it wrote nothing for 600 s\nthe player waits for a wall\n";
+  build::TestRun fails;
+  fails.build_ok = true;
+  fails.text = "build ok; tests (ctest): FAILED (exit 8)\n";
+
+  // Before the ticket: nobody knows what failed then, so what fails now is looked at.
+  const auto before = build::baseline_of(ended);
+  CHECK(before.known);
+  CHECK(before.cut == "it wrote nothing for 600 s");
+  const auto r = build::regressions(s, before, fails);
+  REQUIRE(r.size() == 1);
+  CHECK(base::contains(r[0].text, "the tests fail: "));
+
+  // After it: they do not fail, they do not end; when they did not end before either, it is not the ticket's doing.
+  const auto after = build::regressions(s, build::baseline_of(broken({})), ended);
+  REQUIRE(after.size() == 1);
+  CHECK(after[0].block.empty());
+  CHECK_MESSAGE(after[0].text.starts_with("the tests do not end any more: it wrote nothing for 600 s"), after[0].text);
+  CHECK_MESSAGE(base::contains(after[0].text, "the player waits for a wall"), after[0].text);
+  CHECK(build::regressions(s, before, ended).empty());
+  ended.build_ok = false;
+  const auto build = build::regressions(s, build::baseline_of(broken({})), ended);
+  REQUIRE(build.size() == 1);
+  CHECK_MESSAGE(build[0].text.starts_with("the build does not end any more: "), build[0].text);
+
+  // No word about a block is no good word.
+  CHECK(build::block_ok(fails, "audio"));
+  ended.build_ok = true;
+  CHECK_FALSE(build::block_ok(ended, "audio"));
+}
+
 TEST_CASE("repair: a plan's blocks go after the blocks they use, the rest keeps its order (ADR 0085)") {
   test::TempDir d{"order"};
   const auto s = platformer(d);

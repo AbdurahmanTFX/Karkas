@@ -145,7 +145,7 @@ const std::map<std::string, std::pair<std::string, json>>& defs() {
                      obj({{"path", str("relative to block root, e.g. impl/ring.cpp")}, {"old", {{"type", "string"}}}, {"new", {{"type", "string"}}}},
                          {"path", "old", "new"})}},
       {"build", {"Configure and build the project; returns compressed compiler errors.", obj(json::object())}},
-      {"test", {"Build and run the tests of your block; returns pass counts and failing cases.",
+      {"test", {"Build, then run the tests of your block (all of the project where they cannot run alone); returns pass counts and failing cases.",
                 obj({{"filter", str("optional test case name filter")}})}},
       {"run_tool", {"Run a project command the people responsible for this block pinned for you (see the pinned section); "
                     "it runs in the project folder, without secrets in its environment, for at most 2 minutes.",

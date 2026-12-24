@@ -22,6 +22,7 @@
 #include "kk/agents/types.hpp"
 #include "kk/agents/worker_api.hpp"
 #include "kk/analysis/code_files.hpp"
+#include "kk/base/cancel.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/repair.hpp"
@@ -75,7 +76,7 @@ class WorkerRun {
         if (!check()) return stopped();
         if (!out_.tests_ok) {
           status = "failed";
-          out_.cause = "tests fail after the report: " + shorten(out_.test_text, 160);
+          out_.cause = ended_.empty() ? "tests fail after the report: " + shorten(out_.test_text, 160) : ended_;
         }
       }
       trail("worker", tier_, attempt, status);
@@ -143,7 +144,8 @@ class WorkerRun {
         feature_ticket = t->kind.value == "feature";
       }
     }
-    task_text += api_.note + users_note_ + "--- task\n" + job_.task + "\n--- last build/test\n" + desk_.last_tests(job_.block);
+    // A run that was ended before its end is not on record: what it said until then is here (docs/adr/0100).
+    task_text += api_.note + users_note_ + "--- task\n" + job_.task + "\n--- last build/test\n" + (ended_.empty() ? desk_.last_tests(job_.block) : out_.test_text);
     if (!history_.empty()) task_text += "--- previous attempts (do not repeat them)\n" + history_;
     AgentSpec spec;
     spec.role = Role::Worker;
@@ -226,13 +228,23 @@ class WorkerRun {
     auto tr = !sources.empty() ? desk_.tests->compile_check(sources) : desk_.tests->build_and_test({job_.block});
     out_.tests_ok = tr && tr->ok;
     out_.test_text = tr ? tr->text : tr.error().message;
+    ended_ = tr && !tr->cut.empty() ? fmt::format("the {} did not end after the report: {}", tr->build_ok ? "tests" : "build", tr->cut) : std::string();
     return tr;
   }
 
   // Builds and tests what was reported done. False: the user stopped it.
   bool check() {
     const auto tr = build_and_test();
-    if (out_.tests_ok || !tr) return true;
+    if (out_.tests_ok) return true;
+    if (base::cancel_requested()) return false;
+    if (!tr) return true;
+    if (!ended_.empty()) {
+      // All tests ran, not those of this block, and before the ticket they did not end either: its part is done, and nobody checked it.
+      if (job_.before.cut.empty() || tr->alone) return true;
+      out_.tests_ok = true;
+      out_.test_text = fmt::format("not checked by itself: the {} did not end ({}), before the ticket neither\n", tr->build_ok ? "tests" : "build", tr->cut);
+      return true;
+    }
     // The block is whole and only what was broken before the ticket fails: its part is done (docs/adr/0085).
     if (job_.before.known && build::block_ok(*tr, job_.block) && build::regressions(s_, job_.before, *tr).empty()) {
       out_.tests_ok = true;
@@ -316,6 +328,7 @@ class WorkerRun {
   std::string system_, context_, users_note_;
   OwnApi api_;
   std::string history_;            // the attempts that failed, for the next one
+  std::string ended_;              // the check of the last report did not end: why (docs/adr/0100)
   bool stale_test_asked_ = false;  // the tester looked at failing project tests of no block (bugs.txt 26)
   LeafOutcome out_;
 };

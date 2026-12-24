@@ -125,9 +125,10 @@ AutoRegister reg([](CLI::App& cli, App& app) {
                                  [] { progress("waiting: another build of this project is running"); });
       if (!b) die(b.error().message);
       if (!b->ok) {
-        progress("build failed");
+        const char* what = b->cut.empty() ? "build failed" : "build not finished";
+        progress(what);
         if (!b->summary.empty()) std::cerr << b->summary << "\n";
-        die(b->timed_out ? "build timed out" : "build failed");
+        die(what);
       }
       progress(fmt::format("built in {:.1f} s", static_cast<double>(b->duration.count()) / 1000.0));
       // The build may have settled a project in lang auto (ADR 0079): its card and commands are read again.

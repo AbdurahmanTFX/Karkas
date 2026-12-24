@@ -104,6 +104,8 @@ class TicketRun {
   void spend(const models::Tokens& tokens, double usd);
   std::set<std::string> changed_blocks() const { return {done_blocks_.begin(), done_blocks_.end()}; }
   [[nodiscard]] static std::string request_of(const project::Ticket& t) { return t.task.set ? t.task.value : t.symptom.value; }
+  // The word before the verdict of a run that is not good: one that did not end has neither passed nor failed (docs/adr/0100).
+  [[nodiscard]] static std::string bad_run(const Result<build::TestRun>& run) { return run && !run->cut.empty() ? "NOT CHECKED " : "REGRESSION "; }
 
   // --- who decides (ticket_decide.cpp)
   Step decide(const Visit& at);
@@ -129,6 +131,7 @@ class TicketRun {
   Step check_work(Work& w);
   void add_new_files(Work& w);
   void build_and_test(Work& w);
+  Result<build::TestRun> tests_of(const std::vector<std::string>& blocks);
   Step full_build_failed(const Work& w);
   void write_history(const Work& w);
   Step part_of_feature_done(const Work& w);

@@ -1,6 +1,10 @@
 // removal_impact (ADR 0053): what breaks when a block or a link is removed, as a dry run.
 #include <doctest/doctest.h>
 
+#include <chrono>
+#include <string>
+#include <thread>
+
 #include "kk/agents/schema_tools.hpp"
 #include "kk/agents/types.hpp"
 #include "kk/analysis/code_analyzer.hpp"
@@ -127,4 +131,19 @@ TEST_CASE("removal_impact: the orchestrator has the tool, a navigator does not")
   CHECK(base::contains(r.content, "blocks/dsp/chain/impl/chain.cpp: 4 include"));
   agents::SchemaToolHost nav(*p.idx, agents::Role::Navigator, "dsp", {});
   CHECK_FALSE(has(nav.tools()));
+}
+
+TEST_CASE("schema tools: tests and another agent are no time of the one that waits for them (ADR 0100)") {
+  Wavkit p;
+  const std::chrono::milliseconds works{30};
+  agents::SchemaCallbacks cb;
+  cb.run_tests = [&](const std::string&) {
+    std::this_thread::sleep_for(works);
+    return std::string("tests ok\n");
+  };
+  cb.ask = [&](const std::string& b, const std::string&) { return cb.run_tests(b); };
+  agents::SchemaToolHost orch(*p.idx, agents::Role::Orchestrator, "root", cb);
+  CHECK(orch.call({"1", "run_tests", R"({"block":"dsp.gain"})"}).held >= works);
+  CHECK(orch.call({"2", "ask", R"({"block":"dsp.gain","question":"?"})"}).held >= works);
+  CHECK(orch.call({"3", "view", R"({"block":"dsp.gain"})"}).held.count() == 0);
 }

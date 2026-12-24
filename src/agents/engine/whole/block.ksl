@@ -25,6 +25,7 @@ call    agents.tools:written
 call    agents.tools:set_approve_now
 call    agents.tools:api_written
 call    agents.engine.formulas.marking:take_formulas
+call    build.triage:failure_line
 use     base.os
 use     base.text
 use     project.config

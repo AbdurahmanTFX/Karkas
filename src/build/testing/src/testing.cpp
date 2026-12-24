@@ -12,9 +12,12 @@
 #include <set>
 #include <spdlog/spdlog.h>
 
+#include "commands.hpp"
+#include "own.hpp"
 #include "kk/analysis/analyzer.hpp"
 #include "kk/analysis/cmake.hpp"
 #include "kk/analysis/code_files.hpp"
+#include "kk/base/cancel.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/platform.hpp"
@@ -22,7 +25,6 @@
 #include "kk/base/templates.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/runner.hpp"
-#include "kk/build/usual.hpp"
 #include "kk/edit/gen.hpp"
 #include "kk/edit/init.hpp"
 #include "kk/project/config.hpp"
@@ -37,26 +39,14 @@ namespace {
 // Whether pytest is what the command starts and this machine has none. A shell says it with its exit code, Python in words;
 // cmd.exe says it in the language of the system.
 bool no_pytest(const std::string& command, const base::RunResult& r) {
-  if (r.ok() || r.timed_out || !base::contains(command, "pytest")) return false;
+  if (r.ok() || !r.cut.empty() || !base::contains(command, "pytest")) return false;
   if (r.exit_code == 127 || r.exit_code == 9009 || base::contains(r.output, "No module named pytest")) return true;
   return r.exit_code == 1 && base::trim(command).starts_with("pytest") && base::find_in_path("pytest") == "pytest";
 }
 
-// The command that runs the plain tests of Python without pytest (docs/adr/0099); "" when it cannot be made.
-std::string without_pytest(const std::filesystem::path& root, const std::string& command) {
-  const auto usual = usual_tests(root, command, {});
-  const auto script = usual ? base::templates::get("evidence/" + usual->script) : std::nullopt;
-  if (!script) return {};
-  const auto at = (std::filesystem::path(".karkas") / "cache" / usual->script).generic_string();
-  if (const auto have = base::read_file(root / at); !have || *have != *script) {
-    if (!base::write_file(root / at, std::string(*script))) return {};
-  }
-  return usual->program + " " + at + " all" + (usual->args.empty() ? "" : " " + usual->args);
-}
-
 // The behaviour tests a tester wrote in this ticket (ADR 0029), for the project's test command: it gets
 // them in KK_TEST_FILES and may run only those, not its whole suite.
-std::string ticket_tests(const std::filesystem::path& root, const std::string& test_dir) {
+std::vector<std::string> ticket_tests(const std::filesystem::path& root, const std::string& test_dir) {
   auto list = base::read_file(root / ".karkas" / "cache" / "ticket_tests.txt");
   if (!list) return {};
   std::vector<std::string> files;
@@ -82,7 +72,7 @@ std::string ticket_tests(const std::filesystem::path& root, const std::string& t
       }
     }
   }
-  return base::join(files, " ");
+  return files;
 }
 
 }  // namespace
@@ -93,6 +83,11 @@ namespace {
 
 constexpr const char* kNoCommand =
     "not compiled: the code is imported and Karkas writes no build for it. Set [project] build_command in karkas.toml to the command that builds it";
+
+// Behind the words about a run that hung: what whoever reads them can do (docs/adr/0100).
+constexpr const char* kHangs =
+    "Nobody knows what it would have said. Look at where it stopped for what waits there: for input, for a lock, for a loop to end. If it only "
+    "works for so long without a word, give it more: [limits] silence_s in karkas.toml, in seconds, 0 = no limit\n";
 
 // One build at a time per process (mutex) and per project (flock), 6.4.
 std::mutex g_build_mu;
@@ -108,6 +103,8 @@ TestService::TestService(fs::path root, const project::Config& cfg) : root_(std:
 std::unique_ptr<ITestService> test_service(fs::path root, const project::Config& cfg) {
   return std::make_unique<TestService>(std::move(root), cfg);
 }
+
+Patience TestService::patience() const { return {std::chrono::seconds(std::max(0, cfg().silence_s)), [] { return base::cancelled(); }}; }
 
 void TestService::settle_lang() {
   auto s = edit::settle_auto_lang(root_);
@@ -355,12 +352,14 @@ Result<TestRun> TestService::compile_check(const std::vector<std::string>& files
       missing.push_back(rel);
       continue;
     }
-    base::RunOptions ro;
-    ro.argv = syntax_only(it->second.argv);
-    ro.cwd = it->second.dir;
-    ro.timeout = std::chrono::seconds(cfg().build_timeout_s);
-    auto r = base::run(ro);
+    auto r = base::run(patient(syntax_only(it->second.argv), it->second.dir, patience()));
     if (!r) return std::unexpected(r.error());
+    if (!r->cut.empty()) {
+      out.cut = r->cut;
+      out.build_summary = fmt::format("the compile check of {} is not finished: {}", rel, r->cut);
+      out.text = out.build_summary + "\n" + (r->hung ? kHangs : "");
+      return out;
+    }
     log += r->output;
     if (!r->ok()) ok = false;
     checked.push_back(rel);
@@ -389,9 +388,7 @@ Result<BuildResult> TestService::build_program(const base::OutputSink& on_output
   }
   FileLock lock(root_ / ".karkas" / "build.lock", on_wait);
   settle_lang();
-  // A human waits for this build and can stop it: the agents' build timeout is no limit for it.
-  auto timeout = std::chrono::seconds(std::max(cfg().build_timeout_s, 3600));
-  if (!cfg().build_command.empty()) return build_command(cfg().build_command, root_, timeout, on_output);
+  if (!cfg().build_command.empty()) return build_command(cfg().build_command, root_, patience(), on_output);
   if (!analysis::has_own_cmake(root_)) {
     auto schema = project::load_schema(root_);
     if (!schema) return std::unexpected(schema.error());
@@ -404,7 +401,7 @@ Result<BuildResult> TestService::build_program(const base::OutputSink& on_output
   bo.source = root_;
   bo.build_dir = root_ / cfg().build_dir;
   bo.doctest_include = doctest_include(root_);
-  bo.timeout = timeout;
+  bo.patience = patience();
   for (const auto& a : base::split(cfg().cmake_args, ' ')) {
     if (!base::trim(a).empty()) bo.cmake_args.emplace_back(base::trim(a));
   }
@@ -413,12 +410,15 @@ Result<BuildResult> TestService::build_program(const base::OutputSink& on_output
 }
 
 Result<TestRun> TestService::build_and_test(const std::vector<std::string>& blocks, bool build_only) {
-  return check(blocks, build_only, false);
+  return check(blocks, build_only ? Span::Build : Span::Blocks);
 }
 
-Result<TestRun> TestService::check_project() { return check({}, false, true); }
+Result<TestRun> TestService::all_tests(const std::vector<std::string>& blocks) { return check(blocks, Span::All); }
 
-Result<TestRun> TestService::check(const std::vector<std::string>& blocks, bool build_only, bool whole) {
+Result<TestRun> TestService::check_project() { return check({}, Span::Project); }
+
+Result<TestRun> TestService::check(const std::vector<std::string>& blocks, Span span) {
+  const bool whole = span == Span::Project;
   std::lock_guard lk(g_build_mu);
   FileLock lock(root_ / ".karkas" / "build.lock");
   settle_lang();
@@ -448,7 +448,7 @@ Result<TestRun> TestService::check(const std::vector<std::string>& blocks, bool 
   bo.source = root_;
   bo.build_dir = build_dir;
   bo.doctest_include = doctest_include(root_);
-  bo.timeout = std::chrono::seconds(whole ? std::max(cfg().build_timeout_s, 1800) : cfg().build_timeout_s);
+  bo.patience = patience();
   bo.targets = targets;
   bo.keep_going = !own;
   for (const auto& a : base::split(cfg().cmake_args, ' ')) {
@@ -459,13 +459,18 @@ Result<TestRun> TestService::check(const std::vector<std::string>& blocks, bool 
   // there is one, checks the agents' work instead of the release build (ADR 0029).
   const std::string& own_command = cfg().verify_command.empty() ? cfg().build_command : cfg().verify_command;
   auto b = no_command ? Result<BuildResult>(BuildResult{!cpp, false, cpp ? kNoCommand : "", "", "", {}})
-           : own && !own_command.empty() ? build_command(own_command, root_, bo.timeout)
+           : own && !own_command.empty() ? build_command(own_command, root_, patience())
                                          : build(bo);
   if (!b) return std::unexpected(b.error());
   out.build_ok = b->ok;
   out.build_summary = b->summary;
   out.build_warnings = b->warnings;
   out.errors = b->errors;
+  if (!b->cut.empty()) {
+    out.cut = b->cut;
+    out.text = b->summary + "\n" + (b->timed_out ? kHangs : "");
+    return out;
+  }
   if (!own) {
     std::set<std::string> broken;
     for (const auto& f : b->failed) {
@@ -494,91 +499,23 @@ Result<TestRun> TestService::check(const std::vector<std::string>& blocks, bool 
     // The whole project goes on with the tests of what was built; without a block to name nothing was.
     if (!whole || out.broken.empty()) return out;
   }
-  if (build_only) {
+  if (span == Span::Build) {
     out.ok = true;
     out.text = "build ok\n";
     return out;
   }
-  if (own && !own_cmake && cfg().test_command.empty()) {
+  if (own && !own_cmake && cfg().test_command.empty() && (span != Span::Blocks || cfg().test_block_command.empty())) {
     out.ok = true;
     out.text = fmt::format("build ok; no tests: a project in {} runs its tests with [test] command in karkas.toml\n",
                            schema->project.lang.value);
     return out;
   }
-  if (own) {
-    // The project's own tests run as a whole: [test] command, or ctest.
-    base::RunOptions ro;
-    const std::string what = cfg().test_command.empty() ? "ctest" : cfg().test_command;
-    ro.argv = cfg().test_command.empty()
-                  ? std::vector<std::string>{"ctest", "--test-dir", build_dir.string(), "--output-on-failure"}
-                  : base::shell_argv(cfg().test_command);
-    // In the environment and not in the command: cmd.exe has no export (ADR 0074).
-    if (auto list = ticket_tests(root_, cfg().test_dir); !cfg().test_command.empty() && !list.empty()) ro.env["KK_TEST_FILES"] = list;
-    ro.cwd = root_;
-    ro.timeout = std::chrono::seconds(cfg().test_timeout_s);
-    if (probes_) {
-      std::error_code ec;
-      auto pdir = root_ / ".karkas" / "probes";
-      fs::create_directories(pdir, ec);
-      ro.env["KARKAS_PROBE_DIR"] = pdir.string();
-      ro.env["KARKAS_PROBE_RUN"] = fmt::format("test-{}", base::unix_now());
-    }
-    auto r = base::run(ro);
-    if (!r) return std::unexpected(r.error());
-    std::string instead;
-    if (no_pytest(cfg().test_command, *r)) {
-      if (const auto plain = without_pytest(root_, cfg().test_command); !plain.empty()) {
-        ro.argv = base::shell_argv(plain);
-        r = base::run(ro);
-        if (!r) return std::unexpected(r.error());
-        instead = "pytest is not installed: Karkas ran the plain tests itself; one that takes fixtures or parameters, or imports pytest, needs it: pip install pytest\n";
-      }
-    }
-    if (cfg().test_command.empty() && base::contains(r->output, "No tests were found")) {
-      out.ok = true;
-      out.text = "build ok; ctest found no tests: set [test] command in karkas.toml to the command that runs this "
-                 "project's tests\n";
-      return out;
-    }
-    out.ok = r->ok();
-    std::string verdict = out.ok ? "ok" : r->timed_out ? "timed out" : fmt::format("FAILED (exit {})", r->exit_code);
-    std::string elsewhere;
-    if (!out.ok && !r->timed_out && project::flat_blocks(schema->project)) {
-      out.blocks = failed_tests_by_block(r->output, files);
-      // Asked about some blocks, the answer is about them, as with the programs of C++ blocks (docs/adr/0092): a test of the whole program
-      // in the entry block fails until the last block of a change is done, and the block before it is not at fault.
-      const bool mine = out.blocks.empty() || std::any_of(out.blocks.begin(), out.blocks.end(), [&](const BlockTests& t) {
-        return std::find(blocks.begin(), blocks.end(), t.block) != blocks.end();
-      });
-      if (!blocks.empty() && !mine) {
-        std::vector<std::string> names;
-        for (const auto& t : out.blocks) names.push_back(t.block + " (" + base::join(t.failures, "; ") + ")");
-        out.ok = true;
-        verdict = fmt::format("the tests of {} pass, others fail", base::join(blocks, ", "));
-        elsewhere = "failed, of other blocks: " + base::join(names, ", ") +
-                    ". If your change broke what they check, correct yours; what waits for the other blocks of this work is not yours.\n";
-      }
-    }
-    out.text = fmt::format("build ok; tests ({}): {}\n", what, verdict) + instead + elsewhere + compress_test_output(r->output);
-    // Which tests those are: the command runs them all, and its output names none that passed.
-    std::map<std::string, std::vector<std::string>> of;
-    for (const auto& f : files) {
-      if (f.role == "test") of[f.block].push_back(fs::path(f.path).filename().string());
-    }
-    std::vector<std::string> parts;
-    for (const auto& [id, names] : of) {
-      if (blocks.empty()) parts.push_back(fmt::format("{} {}", id.empty() ? "the project" : id, names.size()));
-      else if (std::find(blocks.begin(), blocks.end(), id) != blocks.end()) parts.push_back(id + ": " + base::join(names, ", "));
-    }
-    if (!parts.empty()) out.text += (blocks.empty() ? "test files by block: " : "test files of ") + base::join(parts, blocks.empty() ? ", " : "; ") + "\n";
-    if (!blocks.empty()) out.text += "(the project's own tests run as a whole, not per block)\n";
-    return out;
-  }
+  if (own) return own_tests(std::move(out), *schema, files, blocks, span);
   TestOptions to;
   to.source = root_;
   to.build_dir = build_dir;
   to.blocks = blocks;
-  to.timeout = std::chrono::seconds(cfg().test_timeout_s);
+  to.patience = patience();
   if (probes_) {
     to.probe_dir = root_ / ".karkas" / "probes";
     to.probe_run = fmt::format("test-{}", base::unix_now());
@@ -586,10 +523,13 @@ Result<TestRun> TestService::check(const std::vector<std::string>& blocks, bool 
   auto t = test(to);
   if (!t) return std::unexpected(t.error());
   out.blocks = t->blocks;
+  out.cut = t->cut;
+  out.alone = !blocks.empty();
   // The program of a broken block is an old one or none: its results say nothing.
   std::erase_if(out.blocks, [&](const BlockTests& bt) { return std::find(out.broken.begin(), out.broken.end(), bt.block) != out.broken.end(); });
   out.ok = out.build_ok && t->ok;
   out.text = out.build_ok ? t->text : out.text + (out.blocks.empty() ? std::string() : summarize(out.blocks));
+  if (!out.cut.empty()) return out;  // not recorded: some tests of the last block may not have run
   std::vector<project::TestResult> rec;
   for (const auto& bt : out.blocks) {
     project::TestResult r;
@@ -605,6 +545,96 @@ Result<TestRun> TestService::check(const std::vector<std::string>& blocks, bool 
   }
   if (!rec.empty()) {
     if (auto w = store.record_tests(rec); !w) return std::unexpected(w.error());
+  }
+  return out;
+}
+
+Result<TestRun> TestService::own_tests(TestRun out, const project::Schema& schema, const std::vector<analysis::CodeFile>& files,
+                                       const std::vector<std::string>& blocks, Span span) {
+  OwnTests own(schema, cfg(), files, patience());
+  const auto ticket = ticket_tests(root_, cfg().test_dir);
+  const auto few = span == Span::Blocks && !blocks.empty() ? own.alone(blocks, ticket) : std::nullopt;
+  out.alone = few.has_value();
+  if (few && few->empty()) {
+    out.ok = true;
+    out.text = fmt::format("tests none found of {}: nothing ran\n", base::join(blocks, ", "));
+    return out;
+  }
+  std::map<std::string, std::string> env;
+  // In the environment and not in the command: cmd.exe has no export (ADR 0074).
+  if (!cfg().test_command.empty() && !ticket.empty()) env["KK_TEST_FILES"] = base::join(ticket, " ");
+  if (probes_) {
+    std::error_code ec;
+    auto pdir = root_ / ".karkas" / "probes";
+    fs::create_directories(pdir, ec);
+    env["KARKAS_PROBE_DIR"] = pdir.string();
+    env["KARKAS_PROBE_RUN"] = fmt::format("test-{}", base::unix_now());
+  }
+  std::string output, instead;
+  std::vector<std::string> ran;
+  std::optional<int> bad;  // the exit code of the first call that failed
+  bool hung = false;
+  for (const auto& call : few ? *few : std::vector{own.all()}) {
+    auto ro = patient(call.argv, root_, patience());
+    ro.env = env;
+    auto r = base::run(ro);
+    if (!r) return std::unexpected(r.error());
+    if (no_pytest(call.shown, *r)) {
+      if (const auto plain = without_pytest(root_, call.shown); !plain.empty()) {
+        ro.argv = base::shell_argv(plain);
+        r = base::run(ro);
+        if (!r) return std::unexpected(r.error());
+        instead = "pytest is not installed: Karkas ran the plain tests itself; one that takes fixtures or parameters, or imports pytest, needs it: pip install pytest\n";
+      }
+    }
+    ran.push_back(call.shown);
+    output += r->output;
+    if (!r->ok() && !bad) bad = r->exit_code;
+    hung = hung || r->hung;
+    if (out.cut = r->cut; !out.cut.empty()) break;
+  }
+  if (cfg().test_command.empty() && !few && base::contains(output, "No tests were found")) {
+    out.ok = true;
+    out.text = "build ok; ctest found no tests: set [test] command in karkas.toml to the command that runs this "
+               "project's tests\n";
+    return out;
+  }
+  out.ok = !bad;
+  std::string verdict = out.ok ? "ok" : !out.cut.empty() ? "NOT FINISHED: " + out.cut : fmt::format("FAILED (exit {})", *bad);
+  std::string elsewhere = hung ? kHangs : "";
+  const bool flat = project::flat_blocks(schema.project);
+  if (!out.ok && out.cut.empty()) out.blocks = flat ? failed_tests_by_block(output, files) : own.failed(output);
+  if (!out.blocks.empty() && flat && !blocks.empty()) {
+    // Asked about some blocks, the answer is about them, as with the programs of C++ blocks (docs/adr/0092): a test of the whole program
+    // in the entry block fails until the last block of a change is done, and the block before it is not at fault.
+    const bool mine = std::ranges::any_of(out.blocks, [&](const BlockTests& t) { return std::ranges::contains(blocks, t.block); });
+    if (!mine) {
+      std::vector<std::string> names;
+      for (const auto& t : out.blocks) names.push_back(t.block + " (" + base::join(t.failures, "; ") + ")");
+      out.ok = true;
+      verdict = fmt::format("the tests of {} pass, others fail", base::join(blocks, ", "));
+      elsewhere = "failed, of other blocks: " + base::join(names, ", ") +
+                  ". If your change broke what they check, correct yours; what waits for the other blocks of this work is not yours.\n";
+    }
+  }
+  out.text = fmt::format("build ok; tests ({}): {}\n", base::join(ran, "; "), verdict) + instead + elsewhere + compress_test_output(output);
+  // Which tests those are: the command runs them all, and its output names none that passed.
+  std::map<std::string, std::vector<std::string>> of;
+  for (const auto& f : files) {
+    if (f.role == "test") of[f.block].push_back(fs::path(f.path).filename().string());
+  }
+  std::vector<std::string> parts;
+  for (const auto& [id, names] : of) {
+    if (blocks.empty()) parts.push_back(fmt::format("{} {}", id.empty() ? "the project" : id, names.size()));
+    else if (std::find(blocks.begin(), blocks.end(), id) != blocks.end()) parts.push_back(id + ": " + base::join(names, ", "));
+  }
+  if (!parts.empty()) out.text += (blocks.empty() ? "test files by block: " : "test files of ") + base::join(parts, blocks.empty() ? ", " : "; ") + "\n";
+  if (few) {
+    out.text += fmt::format("(only the tests of {} ran)\n", base::join(blocks, ", "));
+  } else if (!blocks.empty()) {
+    out.text += "(the project's own tests run as a whole, not per block";
+    if (span == Span::Blocks && cfg().test_block_command.empty()) out.text += "; [test] block_command in karkas.toml can name the command for one block";
+    out.text += ")\n";
   }
   return out;
 }

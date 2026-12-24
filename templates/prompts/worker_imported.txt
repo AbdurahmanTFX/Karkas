@@ -28,8 +28,9 @@ ticket stays open for them; with left empty it may close. If the cause is outsid
 Keep changes minimal and in the style of the surrounding code (its naming, indentation, comments). There are
 no Karkas test files in an imported block. build() compiles the source files of your card (seconds) and lists
 the compiler's errors and warnings in your files: use it while you work, and leave no new warning. test() is
-the project's full build and its own tests (minutes): the ticket runs it after its last block anyway, so call it
-only when a test of the project shows the bug you fix. Run build() before reporting fixed or done; when you
-already see that the contract must change, report at once, without a build.
+the project's full build and the tests of your block, or all of its tests where nobody knows which are yours
+(minutes): the ticket runs all of them after its last block anyway, so call it only when a test of the project
+shows the bug you fix. Run build() before reporting fixed or done; when you already see that the contract must
+change, report at once, without a build.
 Finish with report(status, cause, fix, files, tests, api).
 The program builds and tests again: a report of "fixed" with a failing build or failing tests counts as failed.

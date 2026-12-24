@@ -19,6 +19,7 @@ build_dir = "out"
 cmake_args = "-DBUILD_TESTS=ON -DX=1"
 [test]
 command = "build/test/blobbytest"
+block_command = "build/test/blobbytest --run_test={block}"
 [models.strong]
 provider = "anthropic"
 model    = "claude-opus-5-5"
@@ -45,6 +46,7 @@ editor_command = "kitty -e nvim +{line} {file}"
   CHECK(cfg.build_dir == "out");
   CHECK(cfg.cmake_args == "-DBUILD_TESTS=ON -DX=1");
   CHECK(cfg.test_command == "build/test/blobbytest");
+  CHECK(cfg.test_block_command == "build/test/blobbytest --run_test={block}");
   CHECK(cfg.tier("strong")->model == "claude-opus-5-5");
   CHECK(cfg.tier("local")->provider == "openai_compat");
   CHECK(cfg.cheap_max == 2);
@@ -64,6 +66,16 @@ TEST_CASE("config: syntax errors carry file and line") {
   CHECK(r.error().loc.line == 2);
   auto bad = project::apply_config_text(cfg, "[cache]\nttl = \"2h\"\n", "k.toml");
   CHECK_FALSE(bad);
+}
+
+TEST_CASE("config: builds and tests have no time limit, only one for their silence (ADR 0100)") {
+  project::Config cfg;
+  CHECK(cfg.silence_s == 600);
+  // Each project got the two limits of before from its template, chosen by nobody: they are read no more.
+  REQUIRE(project::apply_config_text(cfg, "[limits]\nbuild_timeout_s = 300\ntest_timeout_s = 120\n", "karkas.toml"));
+  CHECK(cfg.silence_s == 600);
+  REQUIRE(project::apply_config_text(cfg, "[limits]\nsilence_s = 45\n", "karkas.toml"));
+  CHECK(cfg.silence_s == 45);
 }
 
 TEST_CASE("config: api_key_env takes a variable's name, never the key itself (ADR 0057)") {

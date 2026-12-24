@@ -16,13 +16,18 @@ build_dir = "build"
 
 # A project with its own CMakeLists.txt (imported code): the command that runs its tests after
 # the build, from the project root. Without it kk_run_tests / karkas test run ctest.
+# While an agent works on a block only the tests of that block run, and all of them once before the
+# ticket closes (ADR 0100). Karkas finds them itself for ctest (its labels are the ids of blocks), pytest,
+# unittest, node --test and go test; block_command says it for the rest: {block} is the id of the block,
+# {dir} its folder, {files} its test files. Where neither helps, every test runs each time.
 # With dir and guide a feature ticket ends with a behaviour test: a tester writes one test in the
 # project's own framework into dir, as the guide says, and the command runs it (it gets the ticket's
 # test files in KK_TEST_FILES); a failing test goes back to the orchestrator (ADR 0029).
 # [test]
-# command = "build/tests/run_all"
-# dir     = "tests/behaviour"
-# guide   = "tests/HOWTO.md"
+# command       = "build/tests/run_all"
+# block_command = "build/tests/run_all --run_test={block}"
+# dir           = "tests/behaviour"
+# guide         = "tests/HOWTO.md"
 
 # --- Models (run `karkas ai` or open Settings -> AI in karkas-gui to configure automatically) ---
 # Any Anthropic or OpenAI-compatible API works (DeepSeek, OpenAI, Gemini, OpenRouter, Ollama, LM Studio...).
@@ -106,8 +111,7 @@ read_bytes          = 24000    # Claude Code: a whole code file over this is rea
 ask_code_bytes      = 12288    # a block up to this size answers the orchestrator's ask with its code, without a model
 one_session_blocks  = 12       # outside C/C++: up to so many blocks (and 200 KB of code) one agent writes them all in one session (0 = never)
 max_parallel_builds = 1
-build_timeout_s     = 300
-test_timeout_s      = 120
+silence_s           = 600      # builds and tests take as long as they need; one that has printed nothing for so long hangs and is ended (0 = never)
 request_timeout_s   = 300
 
 # Formulas: what each part of a block guarantees, and the search by it (karkas spec). Nothing here is needed to begin.

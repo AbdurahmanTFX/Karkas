@@ -53,10 +53,51 @@ std::map<std::string, std::string> whole_environment(const RunOptions& opts) {
   return env;
 }
 
-void take(const RunOptions& opts, RunResult& r, std::string_view text) {
-  if (r.output.size() < opts.max_output) r.output.append(text);
-  if (opts.on_output && !text.empty()) opts.on_output(text);
+std::string span(std::chrono::milliseconds t) {
+  return t.count() % 1000 == 0 ? fmt::format("{} s", t.count() / 1000) : fmt::format("{} ms", t.count());
 }
+
+// What a program writes: kept, passed on, and the sign that it still works (RunOptions::silence and flood).
+class Listener {
+ public:
+  Listener(const RunOptions& opts, RunResult& r) : opts_(opts), r_(r) {}
+
+  void take(std::string_view text) {
+    if (text.empty()) return;
+    if (r_.output.size() < opts_.max_output) r_.output.append(text);
+    if (opts_.on_output) opts_.on_output(text);
+    written_ += text.size();
+    silent_ = {};
+  }
+
+  // Nothing came while somebody listened. Time in which nobody did (the laptop slept, Ctrl+Z) is no silence of the program.
+  void nothing(std::chrono::steady_clock::duration listened) { silent_ += listened; }
+
+  // How long to listen at most before looking again whether it hangs; none: as long as it takes.
+  [[nodiscard]] std::optional<std::chrono::milliseconds> patience() const {
+    if (opts_.silence.count() <= 0) return std::nullopt;
+    return std::clamp(std::chrono::ceil<std::chrono::milliseconds>(opts_.silence - silent_), std::chrono::milliseconds(1), std::chrono::milliseconds(60'000));
+  }
+
+  // The result says why.
+  bool hangs() {
+    if (opts_.flood > 0 && written_ > opts_.flood) {
+      r_.cut = fmt::format("it writes without an end, {} bytes so far", written_);
+    } else if (opts_.silence.count() > 0 && silent_ >= opts_.silence) {
+      r_.cut = fmt::format("it wrote nothing for {}", span(opts_.silence));
+    } else {
+      return false;
+    }
+    r_.hung = r_.timed_out = true;
+    return true;
+  }
+
+ private:
+  const RunOptions& opts_;
+  RunResult& r_;
+  std::size_t written_ = 0;
+  std::chrono::steady_clock::duration silent_{0};
+};
 
 #ifdef _WIN32
 
@@ -71,11 +112,13 @@ VoidResult run_to_end(const RunOptions& opts, RunResult& r) {
   sp.err = win::SpawnSpec::Io::ToStdout;
   auto child = win::Child::spawn(sp);
   if (!child) return kk::fail("run", child.error().message);
+  constexpr auto kNap = std::chrono::milliseconds(5);
   const auto start = std::chrono::steady_clock::now();
   auto ask_at = start + kAskEvery;
   std::array<char, 4096> piece{};
+  Listener listener(opts, r);
   for (long n = 0; (n = child->read_out(piece.data(), piece.size())) >= 0;) {  // until nobody holds its output any more
-    take(opts, r, {piece.data(), static_cast<std::size_t>(n)});
+    listener.take({piece.data(), static_cast<std::size_t>(n)});
     if (r.stopped) {
       if (n == 0) break;  // its last words are read
       continue;
@@ -85,6 +128,7 @@ VoidResult run_to_end(const RunOptions& opts, RunResult& r) {
       r.timed_out = true;
       break;
     }
+    if (listener.hangs()) break;
     if (opts.stop && now >= ask_at) {
       ask_at = now + kAskEvery;
       if (opts.stop()) {
@@ -93,7 +137,10 @@ VoidResult run_to_end(const RunOptions& opts, RunResult& r) {
         continue;
       }
     }
-    if (n == 0) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    if (n == 0) {
+      std::this_thread::sleep_for(kNap);
+      listener.nothing(std::min<std::chrono::steady_clock::duration>(std::chrono::steady_clock::now() - now, 10 * kNap));
+    }
   }
   // Its output has ended: it is ending too.
   auto status = r.timed_out ? std::nullopt : child->wait(2000);
@@ -155,14 +202,18 @@ class StartLimits {
   Limit files_{RLIMIT_NOFILE};
 };
 
-// What a program writes, until its output ends, its time is over or its caller stops. A program that is asked to end may write a last
-// word: it is read while the program ends.
+// What a program writes, until its output ends, its time is over, it hangs or its caller stops. A program that is asked to end may write a
+// last word: it is read while the program ends.
 void read_output(reproc::process& proc, const RunOptions& opts, RunResult& r) {
   std::array<std::uint8_t, 4096> piece{};
   std::atomic<bool> gone = false;  // it was stopped, and has ended with all it started
   std::jthread ending;
+  Listener listener(opts, r);
   for (;;) {
-    const auto [events, failed] = proc.poll(reproc::event::out, opts.stop ? reproc::milliseconds(kAskEvery) : reproc::infinite);
+    auto wait = listener.patience();
+    if (opts.stop) wait = std::min(wait.value_or(kAskEvery), kAskEvery);
+    const auto from = std::chrono::steady_clock::now();
+    const auto [events, failed] = proc.poll(reproc::event::out, wait ? reproc::milliseconds(*wait) : reproc::infinite);
     if (failed && !(opts.stop && failed == std::errc::interrupted)) return;  // its output has ended; a signal ends the wait of who cannot be asked
     if ((events & reproc::event::deadline) != 0) {
       r.timed_out = true;
@@ -170,10 +221,13 @@ void read_output(reproc::process& proc, const RunOptions& opts, RunResult& r) {
     }
     if ((events & reproc::event::out) != 0) {
       const auto [n, broken] = proc.read(reproc::stream::out, piece.data(), piece.size());
-      take(opts, r, {reinterpret_cast<const char*>(piece.data()), broken ? 0 : n});
+      listener.take({reinterpret_cast<const char*>(piece.data()), broken ? 0 : n});
     } else if (gone) {
       return;  // who still holds its output is none of its family
+    } else if (wait) {
+      listener.nothing(std::min<std::chrono::steady_clock::duration>(std::chrono::steady_clock::now() - from, *wait));
     }
+    if (!r.stopped && listener.hangs()) return;
     if (opts.stop && !r.stopped && opts.stop()) {
       r.stopped = true;
       ending = std::jthread([&gone, pid = proc.pid().first, time = opts.stop_time] {
@@ -268,10 +322,15 @@ Result<RunResult> run(const RunOptions& opts) {
   RunResult r;
   if (auto ended = run_to_end(opts, r); !ended) return std::unexpected(ended.error());
   r.duration = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0);
-  if (r.timed_out) {
-    r.exit_code = -1;
+  if (r.hung) {
+    r.output += fmt::format("\n[karkas] ended: {}\n", r.cut);
+  } else if (r.timed_out) {
+    r.cut = "it took longer than " + span(opts.timeout);
     r.output += fmt::format("\n[karkas] killed after {} ms timeout\n", opts.timeout.count());
+  } else if (r.stopped) {
+    r.cut = "it was stopped";
   }
+  if (r.timed_out) r.exit_code = -1;
   return r;
 }
 
