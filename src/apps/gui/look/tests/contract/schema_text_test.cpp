@@ -36,8 +36,8 @@ ImVec2 letter(float setting, float display) {
 
 TEST_CASE("schema text: blocks are measured alike at any size of the window's text and on any display (T-0001)") {
   const ImVec2 usual = letter(1.0f, 1.0f);
-  CHECK(usual.x > 6);
-  CHECK(usual.x < 10);
+  CHECK(usual.x > 6.0f);
+  CHECK(usual.x < 10.0f);
   CHECK(usual.y == Approx(21));
   for (const ImVec2 at : {ImVec2(1.5f, 1.0f), ImVec2(1.0f, 2.0f), ImVec2(0.8f, 1.25f)}) {
     const ImVec2 here = letter(at.x, at.y);

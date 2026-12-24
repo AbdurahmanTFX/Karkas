@@ -117,7 +117,7 @@ std::string to_text(const Choice& c) {
   if (c.cut) out += "there are more choices: ask for more, or for less at a time\n";
   for (const auto& need : c.open) {
     out += "no node gives " + need.str() + "\n";
-    for (const auto& x : c.near) {
+    for (const auto& x : c.closest) {
       if (x.need == need) out += fmt::format("  closest: {} {}\n", x.give, x.claim.str());
     }
   }

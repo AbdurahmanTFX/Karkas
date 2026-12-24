@@ -39,7 +39,7 @@ struct Option {
 struct Choice {
   std::vector<Option> options;       // the fewest blocks first, then the least that nobody asked for
   std::vector<project::Claim> open;  // needs no node gives
-  std::vector<Cover> near;           // what comes closest to them
+  std::vector<Cover> closest;        // to them (not "near": windows.h makes nothing of that word)
   bool cut = false;                  // there are more options
 };
 

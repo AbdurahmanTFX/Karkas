@@ -112,10 +112,10 @@ TEST_CASE("lattice: the conditions of a guarantee count") {
   CHECK(options(always) == "guard[guard]");
   REQUIRE(always.open.size() == 1);
   CHECK(always.open[0].str() == "drops(parcel)");
-  REQUIRE(always.near.size() == 2);
-  CHECK(always.near[0].give == "box.G2");
-  CHECK(always.near[0].fit == Fit::Near);
-  CHECK(always.near[1].give == "shelf.G2");
+  REQUIRE(always.closest.size() == 2);
+  CHECK(always.closest[0].give == "box.G2");
+  CHECK(always.closest[0].fit == Fit::Near);
+  CHECK(always.closest[1].give == "shelf.G2");
   REQUIRE(always.options[0].covers.size() == 1);
   CHECK(always.options[0].covers[0].need.str() == "rejects(stranger)");
 }
@@ -124,7 +124,7 @@ TEST_CASE("lattice: what nobody gives is said, and nothing is offered for it") {
   const auto c = shop::pick(toys(), claims({"computes(ticket)"}));
   CHECK(c.options.empty());
   CHECK(c.open.size() == 1);
-  CHECK(c.near.empty());
+  CHECK(c.closest.empty());
   CHECK(shop::pick(toys(), {}).options.empty());
 }
 

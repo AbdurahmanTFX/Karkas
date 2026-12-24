@@ -248,7 +248,7 @@ Choice pick(const Catalogue& c, const std::vector<Claim>& needs, std::size_t mos
     auto of = s.givers(need);
     if (of.empty()) {
       out.open.push_back(need);
-      for (auto& n : s.near(need)) out.near.push_back(std::move(n));
+      for (auto& n : s.near(need)) out.closest.push_back(std::move(n));
       continue;
     }
     std::vector<Blocks> next;

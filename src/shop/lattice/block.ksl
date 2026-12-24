@@ -14,9 +14,9 @@ use     project.words
 use     guarantees.entail
 inv     no smaller choice than an offered one gives every need
 inv     what nobody gives is said, never left out in silence
-part    lattice code=6aa75e61b274a498
+part    lattice code=8dcc6da742fc8c3e
 give    lattice.G1 parses(need, text_line) ev=need_of at=b9e1adc191d2273b
-give    lattice.G2 computes(node_choice) ev=pick at=361336f0e2925acc
+give    lattice.G2 computes(node_choice) ev=pick at=2caa449010e8199e
 give    lattice.G3 computes(shared_claim) ev=common,families at=ab5e08aefeb948bb
 need    lattice.A1 builds(catalogue)
 need    lattice.A2 computes(word_kinship)
