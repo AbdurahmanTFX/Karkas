@@ -1,5 +1,5 @@
 #pragma once
-// What the node editor has no function for (canvas_fit.cpp): fitting into a part of its canvas, and locking.
+// What the node editor has no function for (canvas_fit.cpp): fitting into a part of its canvas, following the size of the text, and locking.
 #include <imgui.h>
 
 namespace ax::NodeEditor {
@@ -14,5 +14,18 @@ void fit_canvas(ax::NodeEditor::EditorContext* editor, ImVec2 view_min, ImVec2 v
 // Locked: blocks of `editor` are not dragged and its points do not start new links; selecting and
 // moving the view stay (ADR 0045).
 void lock_canvas(ax::NodeEditor::EditorContext* editor, bool locked);
+
+// The schema grows and shrinks with the text of the window (theme::text_scale); what is in the middle of the canvas stays there.
+class TextZoom {
+ public:
+  void follow(ax::NodeEditor::EditorContext* editor, float text_scale);  // once in a frame of the schema
+  void fitted(float text_scale) { scale_ = text_scale; }                 // the view was fitted at this size of the text
+
+ private:
+  float scale_ = 0;     // the schema is shown for this one
+  float asked_ = 0;     // and what the last frame asked for
+  ImVec2 size_{0, 0};   // of the canvas in the last frame
+  int wait_ = 0;        // frames
+};
 
 }  // namespace kk::gui

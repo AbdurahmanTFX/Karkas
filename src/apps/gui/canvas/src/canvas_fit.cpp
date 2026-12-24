@@ -5,12 +5,40 @@
 
 #include <algorithm>
 
+#include "kk/gui/anim.hpp"
 #include "kk/gui/canvas_fit.hpp"
 
 namespace kk::gui {
 
+namespace {
+
+using Context = ax::NodeEditor::Detail::EditorContext;
+
+// The canvas shows `size` of the schema around `middle` from now on, all of its two sides.
+void show(Context& ctx, ImVec2 middle, ImVec2 size) {
+  // NavigateTo(..., zoomIn) grows the rectangle by 5% of its larger side on every side
+  // (c_NavigationZoomMargin 0.1 / 2): pass the one that grows into exactly the view.
+  constexpr float k = 0.05f;
+  float w = 0;
+  float h = 0;
+  if (size.x >= size.y) {
+    w = size.x / (1 + 2 * k);
+    h = size.y - 2 * k * w;
+  } else {
+    h = size.y / (1 + 2 * k);
+    w = size.x - 2 * k * h;
+  }
+  if (w <= 0 || h <= 0) {
+    ax::NodeEditor::NavigateToContent(0.0f);
+    return;
+  }
+  ctx.NavigateTo(ImRect(ImVec2(middle.x - w / 2, middle.y - h / 2), ImVec2(middle.x + w / 2, middle.y + h / 2)), true, 0.0f);
+}
+
+}  // namespace
+
 void fit_canvas(ax::NodeEditor::EditorContext* editor, ImVec2 view_min, ImVec2 view_max, ImVec2 free_min, ImVec2 free_max, float max_zoom) {
-  auto* ctx = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor);
+  auto* ctx = reinterpret_cast<Context*>(editor);
   if (ctx == nullptr) return;
   ImRect content = ctx->GetContentBounds();
   float vw = view_max.x - view_min.x;
@@ -29,33 +57,28 @@ void fit_canvas(ax::NodeEditor::EditorContext* editor, ImVec2 view_min, ImVec2 v
   constexpr float kMargin = 0.06f;  // of the content, on each side
   float zoom = std::min(fw / (content.GetWidth() * (1 + 2 * kMargin)), fh / (content.GetHeight() * (1 + 2 * kMargin)));
   zoom = std::clamp(zoom, 0.02f, max_zoom);
-  // The canvas rectangle the whole view shows: the content's center lands in the free part's.
-  float tw = vw / zoom;
-  float th = vh / zoom;
-  ImVec2 c = content.GetCenter();
-  ImVec2 tc(c.x + (r - l) / (2 * zoom), c.y + (b - t) / (2 * zoom));
-  // NavigateTo(..., zoomIn) grows the rectangle by 5% of its larger side on every side
-  // (c_NavigationZoomMargin 0.1 / 2): pass the one that grows into exactly the view.
-  constexpr float k = 0.05f;
-  float w0 = 0;
-  float h0 = 0;
-  if (tw >= th) {
-    w0 = tw / (1 + 2 * k);
-    h0 = th - 2 * k * w0;
-  } else {
-    h0 = th / (1 + 2 * k);
-    w0 = tw - 2 * k * h0;
-  }
-  if (w0 <= 0 || h0 <= 0) {
-    ax::NodeEditor::NavigateToContent(0.0f);
-    return;
-  }
-  ctx->NavigateTo(ImRect(ImVec2(tc.x - w0 / 2, tc.y - h0 / 2), ImVec2(tc.x + w0 / 2, tc.y + h0 / 2)), true, 0.0f);
+  // The content's center lands in the free part's.
+  const ImVec2 c = content.GetCenter();
+  show(*ctx, ImVec2(c.x + (r - l) / (2 * zoom), c.y + (b - t) / (2 * zoom)), ImVec2(vw / zoom, vh / zoom));
 }
 
-}  // namespace kk::gui
-
-namespace kk::gui {
+void TextZoom::follow(ax::NodeEditor::EditorContext* editor, float text_scale) {
+  auto* ctx = reinterpret_cast<Context*>(editor);
+  if (ctx == nullptr) return;
+  if (scale_ == 0) scale_ = text_scale;
+  // The slider and the panels around the canvas come to rest first: when the canvas has another size the editor goes back to what it has shown.
+  const ImVec2 size = ctx->GetRect().GetSize();
+  if (text_scale != asked_ || size.x != size_.x || size.y != size_.y) wait_ = 3;
+  asked_ = text_scale;
+  size_ = size;
+  if (text_scale == scale_) return;
+  anim::keep_moving();
+  if (--wait_ > 0) return;
+  const ImRect view = ctx->GetViewRect();
+  const float factor = text_scale / scale_;
+  scale_ = text_scale;
+  show(*ctx, view.GetCenter(), ImVec2(view.GetWidth() / factor, view.GetHeight() / factor));
+}
 
 // The node editor drags blocks (and draws new links from points) with its drag button and has no
 // other switch for it. Locked, the drag button is one the editor never presses its items with (it
@@ -63,7 +86,7 @@ namespace kk::gui {
 // selects it and nothing moves. A double click on a block is then seen by the caller (the editor
 // reports double clicks of the drag button).
 void lock_canvas(ax::NodeEditor::EditorContext* editor, bool locked) {
-  auto* ctx = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor);
+  auto* ctx = reinterpret_cast<Context*>(editor);
   if (ctx == nullptr) return;
   auto& cfg = const_cast<ax::NodeEditor::Detail::Config&>(ctx->GetConfig());  // the editor's own copy
   cfg.DragButtonIndex = locked ? ImGuiMouseButton_COUNT - 1 : ImGuiMouseButton_Left;

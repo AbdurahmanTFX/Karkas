@@ -36,6 +36,7 @@
 #include "kk/layout/layout.hpp"
 #include "kk/project/schema.hpp"
 #include "node_text.hpp"
+#include "schema_editor.hpp"
 
 namespace ed = ax::NodeEditor;
 
@@ -359,9 +360,10 @@ void SketchLayer::new_link(std::uintptr_t a, std::uintptr_t b, const std::map<st
   });
   bool ok = !from.empty() && !to.empty() && from != to && !dup;
   if (!ok) {
-    ed::Suspend();
-    ImGui::SetTooltip("%s", dup ? tr("This dependency is drawn already") : tr("These two points cannot be linked"));
-    ed::Resume();
+    {
+      const OverSchema over;
+      ImGui::SetTooltip("%s", dup ? tr("This dependency is drawn already") : tr("These two points cannot be linked"));
+    }
     ed::RejectNewItem(theme::col(theme::kRed), 2.0f);
     return;
   }

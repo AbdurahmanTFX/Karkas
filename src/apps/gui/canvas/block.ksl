@@ -35,3 +35,4 @@ use     apps.gui.look
 use     apps.gui.widgets
 inv     a locked schema is never changed by the mouse
 inv     a change of cards goes through the checked preview
+inv     places and sizes of blocks fit together at any size of the window's text

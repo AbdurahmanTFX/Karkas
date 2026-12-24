@@ -10,9 +10,12 @@ fn      load_settings() -> GuiSettings
 fn      save_settings(s) -> bool
 fn      col(c) -> ImVec4
 fn      mono_font() -> ImFont*
+fn      schema_letter() -> ImVec2
+fn      text_scale() -> float
 use     base.os
 use     base.text
 use     project.model
 use     project.schema
 inv     every interface text has a Russian translation
 inv     a palette keeps text readable on every surface, dark or light
+inv     the text of the schema has one size at zoom 1, whatever the settings and the display ask for

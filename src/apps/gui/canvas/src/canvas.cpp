@@ -119,6 +119,7 @@ class Canvas::Impl {
  private:
   // The steps of a frame. In the editor:
   void begin(Frame& f);
+  void draw_schema(Frame& f);  // all of them up to its end
   void measure(Frame& f);  // where the blocks lie, and the lines between them
   void draw_sketch(const Frame& f);
   void take_double_click(Frame& f);
@@ -154,6 +155,7 @@ class Canvas::Impl {
   ImVec2 min_{0, 0}, max_{0, 0};  // the canvas on the screen
   bool hovered_ = false;          // the mouse is over the schema (it sets its own cursor)
   std::string fitted_view_;       // the level the view was fitted to
+  TextZoom text_zoom_;
   std::string selected_;          // the selection the canvas shows (its own, or set from State::req.selected)
   std::string hover_unit_;        // block under the mouse on the schema (last frame)
   std::string hover_frame_;       // opened group whose path bar is under the mouse
@@ -167,34 +169,7 @@ void Canvas::Impl::draw(const Model& m) {
   Frame f(m, units_);
   begin(f);
   profile_.mark(P::kPrep);
-  layout_.place_blocks(m);
-  draw_dot_grid(min_, max_);
-  draw_group_frames(f, s_, hover_unit_);
-  profile_.mark(P::kFrames);
-  measure(f);
-  profile_.mark(P::kPlan);
-  cards_.draw(f);
-  s_.shown.layout = m.layout_key;
-  profile_.mark(P::kBlocks);
-  lines_.collect(f, plan_);
-  profile_.mark(P::kLines);
-  lines_.draw(f);
-  profile_.mark(P::kArrows);
-  draw_sketch(f);
-  edits_.draw_link(f);
-  edits_.take_deleted(f, lines_);
-  take_double_click(f);
-  follow_selection(f);
-  ed::Suspend();
-  show_tips(f);
-  menus_.open(f, lines_);
-  menus_.draw(f, lines_);
-  layer_.popups(m);
-  ed::Resume();
-  fit_if_asked(f);
-  hover_unit_ = unit_under_mouse(f);  // the hover focus of the next frame
-  hover_frame_ = f.header_frame;
-  set_cursor(f);
+  draw_schema(f);
   profile_.mark(P::kMenus);
   ed::End();
   profile_.mark(P::kEnd);
@@ -205,6 +180,40 @@ void Canvas::Impl::draw(const Model& m) {
   if (!f.go_into.empty()) s_.enter(f.go_into);
   profile_.mark(P::kAfter);
   profile_.frame_done();
+}
+
+void Canvas::Impl::draw_schema(Frame& f) {
+  using P = FrameProfile;
+  const theme::SchemaText text;
+  layout_.place_blocks(f.m);
+  draw_dot_grid(min_, max_);
+  draw_group_frames(f, s_, hover_unit_);
+  profile_.mark(P::kFrames);
+  measure(f);
+  profile_.mark(P::kPlan);
+  cards_.draw(f);
+  s_.shown.layout = f.m.layout_key;
+  profile_.mark(P::kBlocks);
+  lines_.collect(f, plan_);
+  profile_.mark(P::kLines);
+  lines_.draw(f);
+  profile_.mark(P::kArrows);
+  draw_sketch(f);
+  edits_.draw_link(f);
+  edits_.take_deleted(f, lines_);
+  take_double_click(f);
+  follow_selection(f);
+  {
+    const OverSchema over;
+    show_tips(f);
+    menus_.open(f, lines_);
+    menus_.draw(f, lines_);
+    layer_.popups(f.m);
+  }
+  fit_if_asked(f);
+  hover_unit_ = unit_under_mouse(f);  // the hover focus of the next frame
+  hover_frame_ = f.header_frame;
+  set_cursor(f);
 }
 
 void Canvas::Impl::begin(Frame& f) {
@@ -349,13 +358,16 @@ std::string Canvas::Impl::unit_under_mouse(const Frame& f) const {
 
 // When a level is opened, not after every move or resize; into the part of the canvas below the toolbar that no panel covers.
 void Canvas::Impl::fit_if_asked(const Frame& f) {
+  const float text = theme::text_scale();
+  text_zoom_.follow(editor_.get(), text);
   if (const auto view = view_name(f.m); fitted_view_ != view) {
     fitted_view_ = view;
     s_.ask.fit_frames = 3;
   }
   if (s_.ask.fit_frames <= 0 || --s_.ask.fit_frames > 0) return;
   const auto& free = s_.room.free;
-  fit_canvas(editor_.get(), min_, max_, ImVec2(free.min.x, free.min.y + s_.room.chrome_h), free.max, 1.5f);
+  fit_canvas(editor_.get(), min_, max_, ImVec2(free.min.x, free.min.y + s_.room.chrome_h), free.max, 1.5f * text);
+  text_zoom_.fitted(text);
 }
 
 // A hand over what can be clicked or dragged into a link, the move arrows while a block or the canvas is dragged.

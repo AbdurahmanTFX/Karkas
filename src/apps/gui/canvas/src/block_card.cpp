@@ -390,7 +390,7 @@ class BlockCard {
     const float zoom = ed::GetCurrentZoom();
     float k = std::min(size_.first * 0.86f / std::max(1.0f, one.x), size_.second * 0.78f / std::max(1.0f, one.y));
     // ... but the names of one view about alike: no larger on screen than a title.
-    k = std::max(std::min(k, 1.35f * ImGui::GetFontSize() / (ImGui::GetCurrentWindow()->FontWindowScale * base * std::max(zoom, 0.05f))), 0.5f);
+    k = std::max(std::min(k, 1.35f * theme::text_scale() * ImGui::GetFontSize() / (ImGui::GetCurrentWindow()->FontWindowScale * base * std::max(zoom, 0.05f))), 0.5f);
     // Shown larger than the small font was rasterized: the large one keeps it sharp.
     if (base * k * zoom > base * 1.3f) font = theme::display_font();
     const ImVec4 color = ghost_ != nullptr ? theme::col(theme::kGreen) : theme::col(theme::light() ? theme::kText : theme::kLift);

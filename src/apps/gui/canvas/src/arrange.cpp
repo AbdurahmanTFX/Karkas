@@ -7,6 +7,7 @@
 #include "kk/gui/i18n.hpp"
 #include "kk/gui/icons.hpp"
 #include "kk/gui/state.hpp"
+#include "kk/gui/theme.hpp"
 #include "kk/gui/widgets.hpp"
 #include "line_shapes.hpp"
 #include "manual_layout.hpp"
@@ -17,6 +18,7 @@ namespace {
 
 // The level as the layout sees it, with the sizes the blocks have now.
 layout::Graph graph_of(const Frame& f) {
+  const theme::SchemaText text;
   layout::Graph g = f.m.graph;
   const double title_line = kPadY + ImGui::GetTextLineHeight() * 0.5;  // block points sit on the title line
   for (auto& n : g.nodes) {

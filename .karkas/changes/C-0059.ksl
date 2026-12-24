@@ -1,0 +1,11 @@
+@change C-0059
+from    mcp
+reason  T-0001: the schema is measured and drawn with a text of one size; a larger text of the window is a larger zoom, so saved places fit the sizes of the blocks at any of them
+status  approved
+--- diff
+~ @block apps.gui.look
++ fn      schema_letter() -> ImVec2
++ fn      text_scale() -> float
++ inv     the text of the schema has one size at zoom 1, whatever the settings and the display ask for
+~ @block apps.gui.canvas
++ inv     places and sizes of blocks fit together at any size of the window's text

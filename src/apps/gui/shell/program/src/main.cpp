@@ -310,8 +310,9 @@ class Program {
       auto model = worker.model();
       auto t0 = std::chrono::steady_clock::now();
       begin_frame(check.scripting());
-      ui.request().char_w = ImGui::CalcTextSize("abcdefghijklmnopqrstuvwxyz").x / 26.0f;
-      ui.request().line_h = ImGui::GetTextLineHeightWithSpacing();
+      const ImVec2 letter = kk::gui::theme::schema_letter();
+      ui.request().char_w = letter.x;
+      ui.request().line_h = letter.y;
       bool animate = ui.draw(model);
       recorder_.draw_pointer(io_);
       double draw_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();

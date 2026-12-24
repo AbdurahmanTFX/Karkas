@@ -2,7 +2,6 @@
 
 #include <imgui_node_editor.h>
 
-#include "kk/gui/theme.hpp"
 #include "kk/gui/theme_colors.hpp"
 
 namespace ed = ax::NodeEditor;
@@ -40,6 +39,16 @@ void SchemaEditor::use_colors() {
   st.Colors[ed::StyleColor_SelLinkBorder] = theme::col(theme::kAccentSoft);
   st.Colors[ed::StyleColor_NodeSelRect] = theme::col(theme::kAccentSoft, 0.12f);
   st.Colors[ed::StyleColor_NodeSelRectBorder] = theme::col(theme::kAccentSoft, 0.5f);
+}
+
+OverSchema::OverSchema() {
+  ed::Suspend();
+  text_.emplace();
+}
+
+OverSchema::~OverSchema() {
+  text_.reset();
+  ed::Resume();
 }
 
 }  // namespace kk::gui

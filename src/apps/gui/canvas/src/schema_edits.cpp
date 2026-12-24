@@ -18,6 +18,7 @@
 #include "kk/gui/theme.hpp"
 #include "kk/gui/theme_colors.hpp"
 #include "kk/project/schema.hpp"
+#include "schema_editor.hpp"
 
 namespace ed = ax::NodeEditor;
 
@@ -40,9 +41,10 @@ Point point(const std::string& name) {
 }
 
 void refuse(const char* why) {
-  ed::Suspend();
-  ImGui::SetTooltip("%s", why);
-  ed::Resume();
+  {
+    const OverSchema over;
+    ImGui::SetTooltip("%s", why);
+  }
   ed::RejectNewItem(theme::col(theme::kRed), 2.0f);
 }
 
