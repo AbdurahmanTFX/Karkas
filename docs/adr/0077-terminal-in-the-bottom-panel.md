@@ -42,3 +42,13 @@ source of bugs. Karkas had no such library.
 - The ConPTY code is compiled by the Windows builds; it was not run on a real Windows when this was written.
 - Not done: several terminals at once, splitting, links in the output, search in the scrollback. The scrollback keeps
   the last 5000 lines.
+
+## Since then
+
+- 2026-12-24: libvterm 0.3.3 does not survive every new size of the screen. It calls `abort()` when the cursor stands in
+  the last row of a wrapped line that has more rows at the new size than the screen, reads memory that is not its own when
+  the start of a wrapped line has left the screen, and takes a cursor saved on a larger screen (`ESC 7`, `ESC 8`) where no
+  cell is. The library is the system's in most builds, so nothing in it is patched: `kk::gui::Terminal` keeps it away from
+  these three (`terminal.cpp`, `resize_outgrown`, `set_size`, `feed`), and its tests hold each of them.
+- Known and left as it is: a terminal made lower than the first row of a scroll region the program has set
+  (`CSI 8;20 r`, then fewer than 8 rows).

@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
+#include <string>
 #include <thread>
 
 #include "kk/gui/pty.hpp"
@@ -34,6 +36,97 @@ TEST_CASE("terminal: lines that leave the screen go to the scrollback, and back 
   t.feed("\x1b[3J");  // the program clears the scrollback
   t.clear_scrollback();
   CHECK(t.scrollback() == 0);
+}
+
+namespace {
+
+// Everything the terminal holds, the scrollback too, without the ends of lines: what a line broken anew must not lose.
+std::string all_text(const gui::Terminal& t) {
+  std::string out = t.text(-t.scrollback(), 0, t.rows() - 1, t.cols() - 1);
+  std::erase(out, '\n');
+  return out;
+}
+
+}  // namespace
+
+// The panel of the terminal gets narrow when the chat or the shop beside it is widened. libvterm 0.3.3 ended the program
+// (abort) when the cursor stood in the last row of a wrapped line that has more rows at the new size than the screen.
+TEST_CASE("terminal: a wrapped line that no longer fits the screen is no crash, and its text stays") {
+  const std::string typed = "$ 0123456789abcdefghijklmnopqrstuvwxyz";  // 38 characters
+  gui::Terminal t(4, 20);
+  SUBCASE("narrower step by step, as the edge of a panel is pulled") {
+    t.feed("before\r\n" + typed);
+    for (int cols = 19; cols >= 2; --cols) {
+      CAPTURE(cols);
+      t.set_size(4, cols);
+      std::string shown = t.text(0, 0, 3, cols - 1);
+      std::erase(shown, '\n');
+      CHECK(("before" + typed).ends_with(shown));
+      CHECK(shown.size() > std::min(typed.size() - 1, static_cast<std::size_t>(3 * cols)));  // the whole line, or all rows full of it
+      CHECK(t.text(t.cursor_row(), 0, t.cursor_row(), cols - 1).ends_with('z'));
+      CHECK(t.cursor_col() < cols);
+    }
+  }
+  SUBCASE("in one step, and wide again") {
+    t.feed("before\r\n" + typed);
+    t.set_size(4, 5);
+    CHECK(all_text(t) == "before" + typed);
+    CHECK(t.text(0, 0, 3, 4) == "ijklm\nnopqr\nstuvw\nxyz");
+    t.set_size(4, 20);
+    CHECK(t.text(3, 0, 3, 19) == "ijklmnopqrstuvwxyz");  // one line again
+    t.feed("!");
+    CHECK(t.text(3, 0, 3, 19) == "ijklmnopqrstuvwxyz!");
+  }
+  SUBCASE("lower only") {
+    t.feed(typed);
+    t.set_size(1, 20);
+    CHECK(t.text(0, 0, 0, 19) == typed.substr(20));
+    CHECK(t.text(-1, 0, -1, 19) == typed.substr(0, 20));
+    CHECK(t.cursor_row() == 0);
+    CHECK(t.cursor_col() == 18);
+  }
+  SUBCASE("in a full-screen program: the screen of the shell stays too") {
+    t.feed("shell\r\n\x1b[?1049h\x1b[H" + typed);
+    t.set_size(4, 5);
+    CHECK(t.alt_screen());
+    CHECK(t.text(3, 0, 3, 4) == "xyz");
+    t.feed("\x1b[?1049l");
+    CHECK(t.text(0, 0, 0, 4) == "shell");
+  }
+}
+
+// libvterm 0.3.3 looked for the start of such a line over the first row, in memory that is not the screen's.
+TEST_CASE("terminal: a wrapped line whose start has left the screen is broken anew from the first row on") {
+  gui::Terminal t(4, 10);
+  t.feed("0123456789abcdefghijklmnopqrstuvwxyz\r\n$ ");
+  REQUIRE(t.text(0, 0, 0, 9) == "abcdefghij");
+  SUBCASE("in the screen in use") {
+    t.set_size(4, 13);
+    CHECK(t.text(1, 0, 3, 12) == "abcdefghijklm\nnopqrstuvwxyz\n$");
+  }
+  SUBCASE("in the shell's screen under a full-screen program") {
+    t.feed("\x1b[?1049h");
+    t.set_size(4, 13);
+    t.feed("\x1b[?1049l");
+    CHECK(t.text(0, 0, 2, 12) == "abcdefghijklm\nnopqrstuvwxyz\n$");
+  }
+}
+
+// libvterm 0.3.3 put it outside the screen, and ended the program when the terminal was widened again.
+TEST_CASE("terminal: a cursor saved on a larger screen comes back inside this one") {
+  gui::Terminal t(6, 31);
+  t.feed("\x1b[3;31H\x1b""7");
+  t.set_size(6, 2);
+  SUBCASE("the sequence in one piece") { t.feed("abcde\x1b""8"); }
+  SUBCASE("the sequence in two pieces") {
+    t.feed("abcde\x1b");
+    t.feed("8");
+  }
+  CHECK(t.cursor_row() == 2);
+  CHECK(t.cursor_col() == 1);
+  t.set_size(6, 32);
+  CHECK(t.cursor_row() < 6);
+  CHECK(t.text(0, 0, 5, 31).find("abcde") != std::string::npos);
 }
 
 TEST_CASE("terminal: a full-screen program has its own screen and the scrollback stays") {

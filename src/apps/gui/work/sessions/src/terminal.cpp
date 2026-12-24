@@ -51,6 +51,8 @@ struct Terminal::Impl {
   int rows = 24, cols = 80;
   std::string out;
   std::deque<std::vector<TermCell>> back;  // the scrollback, the newest line last
+  bool keep_back = false;                  // a resize in two steps: the scrollback gives no line back
+  bool after_esc = false;                  // the last byte of the program was ESC
   VTermPos cursor{0, 0};
   bool cursor_on = true;
   bool alt = false;
@@ -122,7 +124,10 @@ struct Terminal::Impl {
     auto& d = of(user);
     switch (prop) {
       case VTERM_PROP_CURSORVISIBLE: d.cursor_on = val->boolean != 0; break;
-      case VTERM_PROP_ALTSCREEN: d.alt = val->boolean != 0; break;
+      case VTERM_PROP_ALTSCREEN:
+        d.mark(0, false);  // of the screen left now: it is resized too, and set_size reaches only the one in use
+        d.alt = val->boolean != 0;
+        break;
       case VTERM_PROP_MOUSE: d.mouse = val->number; break;
       case VTERM_PROP_TITLE:
         if (val->string.initial) d.title_part.clear();
@@ -145,7 +150,9 @@ struct Terminal::Impl {
   }
   static int on_popline(int n, VTermScreenCell* cells, void* user) {
     auto& d = of(user);
-    if (d.back.empty()) return 0;
+    // Under a full-screen program the shell's screen takes no line back: it has its cursor where it was, and libvterm
+    // would leave the mark of a wrapped line in its first row, where only the screen in use can be cleared (set_size).
+    if (d.back.empty() || d.keep_back || d.alt) return 0;
     d.restore(d.back.back(), n, cells);
     d.back.pop_back();
     return 1;
@@ -155,6 +162,91 @@ struct Terminal::Impl {
     return 1;
   }
   static void on_output(const char* s, std::size_t len, void* user) { of(user).out.append(s, len); }
+
+  // The row goes on the line above it: the text was wrapped there.
+  bool continues(int row) const { return row > 0 && row < rows && vterm_state_get_lineinfo(vterm_obtain_state(vt), row)->continuation != 0; }
+  void mark(int row, bool continuation) {  // libvterm has no call for it; the memory is its own, not constant
+    const_cast<VTermLineInfo*>(vterm_state_get_lineinfo(vterm_obtain_state(vt), row))->continuation = continuation ? 1 : 0;
+  }
+  // The cells of a row up to its last character.
+  int used(int row) const {
+    int n = cols;
+    VTermScreenCell c;
+    while (n > 0 && vterm_screen_get_cell(screen, VTermPos{row, n - 1}, &c) != 0 && c.chars[0] == 0) --n;
+    return n;
+  }
+  VTermPos cursor_at() const {
+    VTermPos at{0, 0};
+    vterm_state_get_cursorpos(vterm_obtain_state(vt), &at);
+    return at;
+  }
+
+  // The line of the cursor is wrapped and, broken anew for `new_cols`, has no room in `new_rows` rows with the lines
+  // under it.
+  bool outgrows(int new_rows, int new_cols) const {
+    const int at = cursor_at().row;
+    if (!continues(at) && !continues(at + 1)) return false;
+    int need = 0;
+    for (int last = rows - 1; last >= 0;) {
+      int first = last;
+      while (continues(first)) --first;
+      const int width = (last - first) * cols + used(last);
+      if (width > 0 || need > 0) need += std::max(1, (width + new_cols - 1) / new_cols);  // empty rows at the end take none
+      if (first <= at) break;
+      last = first - 1;
+    }
+    return need > new_rows;
+  }
+
+  void set_size(int new_rows, int new_cols) {
+    // The start of a wrapped line may have left the screen. libvterm (0.3.3) looks for it over the first row, in memory
+    // that is not the screen's.
+    mark(0, false);
+    vterm_set_size(vt, new_rows, new_cols);
+    rows = new_rows;
+    cols = new_cols;
+  }
+
+  void write(std::string_view bytes) { vterm_input_write(vt, bytes.data(), bytes.size()); }
+  // What a program wrote, up to each ESC 8. That brings back a cursor saved before, maybe on a larger screen: libvterm
+  // (0.3.3) puts it where no cell is, writes there and ends the program at the next resize.
+  void feed(std::string_view bytes) {
+    while (!bytes.empty()) {
+      std::size_t end = bytes.size();
+      if (after_esc && bytes.front() == '8') end = 1;  // its ESC came before
+      else if (const auto at = bytes.find("\x1b""8"); at != std::string_view::npos) end = at + 2;
+      const auto part = bytes.substr(0, end);
+      write(part);
+      after_esc = part.back() == '\x1b';
+      bytes.remove_prefix(end);
+      const VTermPos at = cursor_at();
+      if (at.row >= rows || at.col >= cols) {
+        write("\x1b[" + std::to_string(std::min(at.row, rows - 1) + 1) + ";" + std::to_string(std::min(at.col, cols - 1) + 1) + "H");
+      }
+    }
+  }
+
+  // libvterm (0.3.3) ends the program when the line of the cursor outgrows the screen and the cursor is in its last row:
+  // "screen_resize failed to update cursor position", abort(). So the lines are broken anew on a screen with room for all
+  // of them, and that one is cut to its height row by row, without reflow: what is too much goes to the scrollback.
+  void resize_outgrown(int new_rows, int new_cols) {
+    keep_back = true;
+    set_size(std::max(new_rows, rows * ((cols + new_cols - 1) / new_cols)), new_cols);
+    std::vector<bool> wrapped;
+    for (int r = 0; r < rows; ++r) wrapped.push_back(continues(r));
+    const int before = cursor_at().row;
+    vterm_screen_enable_reflow(screen, false);
+    set_size(new_rows, new_cols);
+    vterm_screen_enable_reflow(screen, true);
+    // Without reflow every row became a line of its own: the parts of a line are marked as such again, so that they join
+    // when there is room.
+    const int gone = before - cursor_at().row;
+    for (int r = 1; r < rows; ++r) {
+      const int was = r + gone;
+      mark(r, was > 0 && was < static_cast<int>(wrapped.size()) && wrapped[static_cast<std::size_t>(was)]);
+    }
+    keep_back = false;
+  }
 };
 
 namespace {
@@ -195,7 +287,7 @@ Terminal::~Terminal() {
 
 void Terminal::feed(std::string_view bytes) {
   if (bytes.empty()) return;
-  vterm_input_write(d_->vt, bytes.data(), bytes.size());
+  d_->feed(bytes);
   vterm_screen_flush_damage(d_->screen);
 }
 
@@ -265,9 +357,8 @@ void Terminal::set_size(int rows, int cols) {
   rows = std::max(1, rows);
   cols = std::max(1, cols);
   if (rows == d_->rows && cols == d_->cols) return;
-  d_->rows = rows;
-  d_->cols = cols;
-  vterm_set_size(d_->vt, rows, cols);
+  if (d_->outgrows(rows, cols)) d_->resize_outgrown(rows, cols);
+  else d_->set_size(rows, cols);
   vterm_screen_flush_damage(d_->screen);
 }
 

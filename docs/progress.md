@@ -1576,3 +1576,19 @@
   (check, build and tests), a new project with a node of the shop, this project, as an MCP server, and the assistant against a stand-in AI; the window by pictures. 14 older projects read as with 0.3.3: `karkas check` of
   both versions says the same, word for word. It was installed on the user's laptop. No Windows package was made.
 - Found by a picture: T-0016, a line of the inspector is cut in a narrow panel. Open.
+
+## After 0.4.0: the window ended while a panel was widened (2026-12-24)
+
+- Widening the chat or the shop makes the panels under the schema narrow, the terminal among them. When the line of its
+  cursor (a prompt, a typed command) was wrapped and needed more rows than the terminal had, libvterm 0.3.3 called
+  `abort()` and the window was gone. `kk::gui::Terminal` breaks such a line anew on a taller screen and cuts that to its
+  height; the text goes to the scrollback. Two more errors of libvterm at a new size are kept away too (ADR 0077).
+- Seen, not repaired, all of it in libvterm: a line of the scrollback longer than the narrow terminal comes back cut when
+  the terminal is widened; a terminal made lower than the first row of a scroll region ends the window (ADR 0077);
+  `CSI n b` with no character before it never ends; a window title that comes in pieces can, seldom, read past the memory
+  (in which order was not found out). The last two have nothing to do with the size.
+- The five tests `nodes/save_file` share one folder in /tmp: with `ctest -j` one of them fails now and then, one after the
+  other they pass.
+- Checked: the window with the terminal and a long line in it, the chat and the shop pulled wide and narrow (8 ways; 0.4.0
+  ends in 5 of them); some 36,000 random runs of a terminal with memory that may not be touched around libvterm's;
+  1742 of 1743 tests with `-j4` on Linux, the one of `save_file` alone. Not checked: Windows, the release build.
