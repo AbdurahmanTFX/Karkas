@@ -1545,7 +1545,11 @@
   two windows that write what waits in the same moment lose nothing; the project window no longer says that Karkas writes the CMake of imported code with a Makefile.
 - The chat: every block goes to the AI once, an old "yes" counts for nothing new, tables can be selected and keep their words whole, messages that wait outlive the window, a sketch waits its turn while the chat works.
 - The errors that are as old as the branch `nightly` were repaired there too, by commits of the same day.
-- Approved changes C-0053 to C-0058.
-- Checked: 1735 of 1735 tests on Linux, `karkas check` 129 blocks, 0 errors, 24 warnings (the same as before). Not checked: Windows, a real MCP client.
-- Older than all this and still open: T-0001 (blocks of a level overlap at a text size of 150 %), T-0002 (three tests fail under wine), T-0004 (quotes in commands for cmd.exe), T-0005 (paths of pins on Windows), T-0006 (`karkas check`
-  says nothing where a block never got its api/).
+- The tickets that were older than all this followed on the same day. T-0001: blocks of a level lay on each other at an interface text of 150 % and on a display of another scale; the schema has a text of one size at
+  zoom 1 now, and a larger text of the window shows it larger. T-0004: on Windows a command with quotes did not reach cmd.exe as it was written; `base::run` starts programs through `win::Child` there, not through reproc.
+  T-0005: `\x`, `C:x` and `\\server\x` counted as paths inside the project. T-0006: `karkas check` was silent about a block with C or C++ code and no header; one D04 names its functions. T-0002 was repaired on 2026-12-16
+  already (6597c56) and is closed now.
+- The program did not build for Windows since the blocks were divided: `base.templates` used a library it did not name, and the shop had a public field `near`, a word windows.h makes nothing of (`closest` now).
+- Approved changes C-0053 to C-0059.
+- Checked: 1739 of 1739 tests on Linux, `karkas check` 129 blocks, 0 errors, 24 warnings (the same as before); the program cross-built for Windows builds and tests the reference project under wine, and the tests of
+  `base.os`, `project.records`, `models.client` and `models.connect` pass there (106 of 106). Not checked: the other tests and the window there, Windows itself, a real MCP client.

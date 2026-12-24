@@ -1,12 +1,13 @@
 # 0099 — Repairs after the formulas, the shop and the chat
 
-Status: accepted, 2026-12-24 (amends ADR 0021, 0035, 0036, 0095, 0097, 0098)
+Status: accepted, 2026-12-24 (amends ADR 0007, 0008, 0021, 0035, 0036, 0046, 0095, 0097, 0098)
 
 ## Context
 
 While the formulas of parts, the shop, a model of one's own and the assistant of the chat were built, twenty errors were written down: tickets T-0009,
 T-0010, T-0012, T-0013, T-0015 and places named in the reports. The user asked for all of them to be repaired. Most were plain errors (the commits of
-2026-12-24 say what was wrong). This record holds the ones where a decision was taken.
+2026-12-24 say what was wrong). This record holds the ones where a decision was taken. The four older tickets that were still open (T-0001, T-0004,
+T-0005, T-0006) followed on the same day: points 18 to 21.
 
 ## Decision
 
@@ -50,6 +51,15 @@ T-0010, T-0012, T-0013, T-0015 and places named in the reports. The user asked f
     This one was found while the others were repaired.
 17. **The project window tells what is really built.** Of imported C and C++ code without a CMakeLists.txt (one with a Makefile) it said that Karkas writes the CMake. Karkas
     writes none beside code it did not make, so the window asks for the commands that build, run and test it.
+18. **The schema has a text of a size of its own** (T-0001, `theme::SchemaText`): 15 px at zoom 1, whatever the settings and the display ask for. Places, sizes set by
+    hand, bends and sketches are in units of it. A larger text of the window is a larger zoom of the schema; menus and tips over the schema keep the text of
+    the window. ADR 0008 has the details.
+19. **Programs start one way on Windows** (T-0004). `base::run` goes through `win::Child` there, as everything else did, and not through reproc. What follows `/c` of cmd.exe
+    goes as it is written; an argument with a quote gives a `.cmd` no second command; what a program has started ends with it when its time is over.
+    A variable given to a program wins over the inherited one of the same name, on every system.
+20. **A pinned tool has no root of its own** (T-0005): on Windows `\x`, `C:x` and `\\server\x` are no absolute paths and lead out of the project all the same.
+21. **Code asks for its header** (T-0006). A block with C or C++ code in `impl/` and nothing declared in `api/` is an error, one D04 that names the functions of its card.
+    Without code it is a design, as before (ADR 0007).
 
 ## Rejected
 
@@ -57,6 +67,7 @@ T-0010, T-0012, T-0013, T-0015 and places named in the reports. The user asked f
 - To read the errors of the parser and try again: it reports none for `LIB_API code f()`, it reads another function.
 - To install pytest for the user: Karkas installs nothing into a project.
 - Messages of a closed window that go out by themselves.
+- To convert the places of blocks by the size of the text when they are read and written: the files do not say at which size they were saved.
 
 ## Consequences
 
@@ -66,4 +77,6 @@ T-0010, T-0012, T-0013, T-0015 and places named in the reports. The user asked f
 - A card that lists a file of a hidden folder (`files .storybook/main.js`) is still read; a change of that file alone shows with the next other change.
 - A window of an older version and a newer `karkas` at work on one project read the index anew in turn, until the window is started again: each keeps the derived index
   in its own layout.
-- Tests: 48 more; those of points 2 to 7 and a part of those of points 8, 10, 14 and 15 were built together with the repair, the others were watched failing before it.
+- A level that was arranged by hand at a text size other than 100 %, or on a display of another scale, lies farther apart than it did (below 100 %: closer), once.
+- `karkas check` may give new D04 errors: C and C++ blocks whose header was never written. They did not build for anybody who includes them.
+- Tests: 48 more (points 1 to 17); those of points 2 to 7 and a part of those of points 8, 10, 14 and 15 were built together with the repair, the others were watched failing before it.
