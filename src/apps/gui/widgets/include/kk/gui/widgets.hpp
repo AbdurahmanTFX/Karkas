@@ -55,11 +55,12 @@ void progress(const char* id, float fraction, ImU32 color, float width = -1.0f);
 ImU32 filled(ImU32 color);
 // The main action of a place: white words on a filled button. `fill` 0 = the accent of the palette.
 bool primary_button(const std::string& label, ImVec2 size = ImVec2(0, 0), ImU32 fill = 0);
-// Words with a line under the chosen one that glides to it; a number after a word when it is not 0. True
-// when `*sel` changed.
+// Words with a line under the chosen one that glides to it. They stay inside the panel: in a narrow one nearer to each other,
+// then in more rows. True when `*sel` changed.
 struct TextTab {
   std::string text;
-  int count = 0;
+  int count = 0;     // after the word when it is not 0: that many wait for somebody
+  std::string note;  // after the word, quiet: "2/7"
 };
 bool text_tabs(const char* id, const std::vector<TextTab>& tabs, int* sel);
 // A panel with nothing to show: an icon, one line and, when there is something to do about it, a button.

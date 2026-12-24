@@ -770,6 +770,13 @@ bool ChatPanel::slash_menu(ImVec2 box, float w, bool enter) {
   return false;
 }
 
+std::string ChatPanel::hint(const Model* m) const {
+  if (s_.notes) return tr("Ask about your notes");
+  if (m != nullptr && m->snap->blocks.empty()) return tr("Describe your idea");
+  if (s_.chat_scope.kind == ChatScope::Kind::Ticket) return fmt::format(fmt::runtime(tr("Write about {}")), s_.chat_scope.id);
+  return tr("Ask, discuss or say what to do");
+}
+
 void ChatPanel::input_box(const Model* m, ImVec2 a, float w, float h, bool inside_editor) {
   const float fs = ImGui::GetFontSize();
   const float edge = std::round(fs * 0.6f);
@@ -792,13 +799,9 @@ void ChatPanel::input_box(const Model* m, ImVec2 a, float w, float h, bool insid
     s_.ask.chat_box = false;
   }
   const bool ticket = s_.chat_scope.kind == ChatScope::Kind::Ticket;
-  const std::string hint = s_.notes ? std::string(tr("Ask about your notes"))
-                           : idea   ? std::string(tr("Describe your idea"))
-                           : ticket ? fmt::format(fmt::runtime(tr("Write about {}")), s_.chat_scope.id)
-                                    : std::string(tr("Ask, discuss or say what to do"));
   ImGui::SetCursorScreenPos(ImVec2(a.x + edge, a.y + edge * 0.6f));
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(std::round(fs * 0.4f), std::round(fs * 0.5f)));
-  const bool enter = field_.draw("##msg", w - edge * 2, 9, hint.c_str());
+  const bool enter = field_.draw("##msg", w - edge * 2, 9, hint(m).c_str());
   ImGui::PopStyleVar();
   const bool chosen = !s_.notes && !idea && slash_menu(a, w, enter);
   const NamedAgent named = s_.notes || idea ? NamedAgent{} : named_agent(field_.text());
@@ -1071,7 +1074,7 @@ void ChatPanel::conversation(const Model* m, bool inside_editor) {
   // The box: in the middle until there is a conversation, then at the bottom.
   const float edge = std::round(fs * 0.6f);
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(std::round(fs * 0.4f), std::round(fs * 0.5f)));
-  const float box_h = field_.height(col - edge * 2, 9) + edge * 1.6f + std::round(fs * 2.1f);
+  const float box_h = field_.height(col - edge * 2, 9, hint(m).c_str()) + edge * 1.6f + std::round(fs * 2.1f);
   ImGui::PopStyleVar();
   const float wait_h = waiting_notice(0, 0, col, false);
   const float down = anim::ease_out(anim::on(ImGui::GetID("chat_down"), !blank, 0.32f));

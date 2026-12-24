@@ -253,36 +253,69 @@ bool text_tabs(const char* id, const std::vector<TextTab>& tabs, int* sel) {
   ImGui::PushID(id);
   const float fs = ImGui::GetFontSize();
   const float h = std::round(fs * 2.0f);
+  const float gap = fs * 0.45f;  // from a word to its number
+  const float room = ImGui::GetContentRegionAvail().x;
   const ImVec2 start = ImGui::GetCursorScreenPos();
   auto* dl = ImGui::GetWindowDrawList();
+  // Where there is little room the words stand nearer to each other, then in more rows, and at last a word is cut.
+  constexpr float kNear = 0.25f;
+  constexpr float kFar = 0.6f;
+  struct Words {
+    std::string text, count, note;
+    float text_w = 0, w = 0;
+  };
+  std::vector<Words> words;
+  float all = 0;
+  for (const auto& t : tabs) {
+    Words one{t.text, t.count > 0 ? std::to_string(t.count) : std::string(), t.note, 0, 0};
+    float after = 0;
+    for (const auto* s : {&one.note, &one.count}) after += s->empty() ? 0.0f : ImGui::CalcTextSize(s->c_str()).x + gap;
+    one.text = ellipsize(one.text, std::max(fs, room - after - fs * kNear * 2));
+    one.text_w = ImGui::CalcTextSize(one.text.c_str()).x;
+    one.w = one.text_w + after;
+    all += one.w;
+    words.push_back(std::move(one));
+  }
+  const float pad = words.empty() ? 0.0f : std::clamp((room - all) / (2.0f * static_cast<float>(words.size())), fs * kNear, fs * kFar);
   bool changed = false;
-  float x = start.x;
+  ImVec2 at = start;
+  float right = start.x;
   ImVec2 under(start.x, start.x);  // the chosen word, left and right
-  for (std::size_t i = 0; i < tabs.size(); ++i) {
-    const auto& t = tabs[i];
-    const std::string n = t.count > 0 ? std::to_string(t.count) : std::string();
-    const float tw = ImGui::CalcTextSize(t.text.c_str()).x;
-    const float w = tw + (n.empty() ? 0.0f : ImGui::CalcTextSize(n.c_str()).x + fs * 0.45f);
-    ImGui::SetCursorScreenPos(ImVec2(x, start.y));
+  float under_y = 0;
+  for (std::size_t i = 0; i < words.size(); ++i) {
+    const auto& t = words[i];
+    const float w = t.w + pad * 2;
+    if (at.x > start.x && at.x + w > start.x + room + 0.5f) at = ImVec2(start.x, at.y + h);
+    ImGui::SetCursorScreenPos(at);
     ImGui::PushID(static_cast<int>(i));
-    if (ImGui::InvisibleButton("tab", ImVec2(w + fs * 1.2f, h)) && *sel != static_cast<int>(i)) {
+    if (ImGui::InvisibleButton("tab", ImVec2(w, h)) && *sel != static_cast<int>(i)) {
       *sel = static_cast<int>(i);
       changed = true;
     }
     const bool on = *sel == static_cast<int>(i);
     const float hot = anim::on(ImGui::GetItemID(), ImGui::IsItemHovered() || on, 0.12f);
     ImGui::PopID();
-    const ImVec2 tp(x + fs * 0.6f, start.y + (h - fs) * 0.5f);
+    ImVec2 tp(at.x + pad, at.y + (h - fs) * 0.5f);
+    if (on) {
+      under = ImVec2(tp.x, tp.x + t.w);
+      under_y = at.y - start.y;
+    }
     dl->AddText(tp, ImGui::GetColorU32(theme::col(theme::mix(theme::kTextMuted, theme::kText, hot))), t.text.c_str());
-    if (!n.empty()) dl->AddText(ImVec2(tp.x + tw + fs * 0.45f, tp.y), ImGui::GetColorU32(theme::col(theme::kYellow)), n.c_str());
-    if (on) under = ImVec2(tp.x, tp.x + w);
-    x += w + fs * 1.2f;
+    tp.x += t.text_w + gap;
+    if (!t.note.empty()) {
+      dl->AddText(tp, ImGui::GetColorU32(theme::col(theme::kTextFaint)), t.note.c_str());
+      tp.x += ImGui::CalcTextSize(t.note.c_str()).x + gap;
+    }
+    if (!t.count.empty()) dl->AddText(tp, ImGui::GetColorU32(theme::col(theme::kYellow)), t.count.c_str());
+    at.x += w;
+    right = std::max(right, at.x);
   }
   const float l = anim::to(ImGui::GetID("l"), under.x - start.x, 0.18f);
   const float r = anim::to(ImGui::GetID("r"), under.y - start.x, 0.18f);
-  dl->AddRectFilled(ImVec2(start.x + l, start.y + h - 2), ImVec2(start.x + r, start.y + h), ImGui::GetColorU32(theme::col(theme::kAccentSoft)), 1.0f);
+  const float y = start.y + under_y + h;
+  dl->AddRectFilled(ImVec2(start.x + l, y - 2), ImVec2(start.x + r, y), ImGui::GetColorU32(theme::col(theme::kAccentSoft)), 1.0f);
   ImGui::SetCursorScreenPos(start);
-  ImGui::Dummy(ImVec2(x - start.x, h));
+  ImGui::Dummy(ImVec2(right - start.x, at.y + h - start.y));
   ImGui::PopID();
   return changed;
 }

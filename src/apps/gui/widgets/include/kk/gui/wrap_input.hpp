@@ -10,12 +10,13 @@
 
 namespace kk::gui::ui {
 
-// The field. Enter sends (true is returned), Shift+Enter and Ctrl+Enter start a new line.
+// The field. Enter sends (true is returned), Shift+Enter and Ctrl+Enter start a new line. `hint` stands in it while it is empty,
+// wrapped like the text.
 class WrapInput {
  public:
   bool draw(const char* id, float width, int max_lines, const char* hint);
-  // Its height when drawn `width` wide.
-  float height(float width, int max_lines);
+  // Its height when drawn `width` wide: that of the text, but not less than the hint takes, or it would jump at the first letter.
+  float height(float width, int max_lines, const char* hint);
   [[nodiscard]] const std::string& text() const { return t_.text(); }
   void set(std::string text);  // the cursor goes to its end when the field gets the focus again
   [[nodiscard]] bool active() const { return active_; }

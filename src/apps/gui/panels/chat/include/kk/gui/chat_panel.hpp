@@ -54,6 +54,7 @@ class ChatPanel {
   // What a change is for; approve, reject, show, edit. asked: the message to the assistant it came of.
   void change_card(const Model* m, const std::string& id, float col, const ChatEntry* asked);
   void yes(const std::string& what, const ChatEntry& asked);  // to the assistant, which goes on
+  [[nodiscard]] std::string hint(const Model* m) const;  // what the empty box says
   void input_box(const Model* m, ImVec2 at, float w, float h, bool inside_editor);
   void options_menu(bool inside_editor);
   void scope_menu(const Model* m);
