@@ -282,7 +282,8 @@ std::string pin_tool_problem(const std::filesystem::path& root, std::string_view
   namespace fs = std::filesystem;
   if (tool.empty()) return "no tool named";
   const fs::path rel(tool);
-  if (rel.is_absolute() || tool.find("..") != std::string_view::npos) return fmt::format("{} is not a path inside the project", tool);
+  // On Windows \x and C:x are no absolute paths and lead out of the project all the same.
+  if (rel.has_root_path() || tool.find("..") != std::string_view::npos) return fmt::format("{} is not a path inside the project", tool);
   std::error_code ec;
   const auto st = fs::status(root / rel, ec);
   if (ec || !fs::is_regular_file(st)) return fmt::format("{} does not exist", tool);

@@ -178,6 +178,10 @@ TEST_CASE("pins: a pinned tool is written back, named to the agents and checked 
   std::filesystem::permissions(p.path() / tool, std::filesystem::perms::owner_all);
 #endif
   CHECK_FALSE(has_w13());
-  CHECK_FALSE(project::pin_tool_problem(p.path(), "../outside.sh").empty());
-  CHECK_FALSE(project::pin_tool_problem(p.path(), "/bin/sh").empty());
+  const auto leaves = [&](const std::string& path) { return base::contains(project::pin_tool_problem(p.path(), path), "is not a path inside the project"); };
+  CHECK(leaves("../outside.sh"));
+  CHECK(leaves("/bin/sh"));
+#ifdef _WIN32
+  for (const std::string path : {"\\bin\\sh", "C:\\bin\\sh", "C:sh", "\\\\server\\share\\sh"}) CHECK_MESSAGE(leaves(path), path);  // T-0005
+#endif
 }
