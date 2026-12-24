@@ -111,6 +111,41 @@ TEST_CASE("drift D04: fn of the card not declared in api/ (and soft parameter ch
   CHECK(core::contains(d[1].message, "reset()"));
 }
 
+TEST_CASE("drift D03, D04: code without its header is an error, a design without both is none (T-0006)") {
+  // Test_game: input and six others had code and no api/, the check said 0 errors, the build "input/api/input.hpp: No such file or directory".
+  test::TempDir d{"no_header"};
+  test::write(d / "project.ksl", "@project game\nlang    cpp\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\n");
+  test::write(d / "blocks/input/block.ksl",
+              "@block input\npurpose p\nkind leaf\nthread main\nout     keys KeySet\nfn pressed(key: int) -> bool\nfn released(key: int) -> bool\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose p\nkind entry\nthread main\nfn run() -> int\ncall input:pressed\n");
+  test::write(d / "blocks/app/impl/main.cpp", "int main() { return input::pressed(1); }\n");  // nobody includes the entry: it needs no header
+  auto found = [&] {
+    auto s = core::load_schema(d.path());
+    REQUIRE(s);
+    std::vector<core::Issue> out;
+    for (auto& i : code::check_drift(*s)) {
+      if (i.code == "D03" || i.code == "D04") out.push_back(i);
+    }
+    return out;
+  };
+  CHECK(found().empty());  // designed
+  test::write(d / "blocks/input/impl/input.cpp", "// karkas:skeleton\n// block: input\n");
+  CHECK(found().empty());
+  const std::string code = "namespace input { bool pressed(int key) { return key > 0; }\nbool released(int key) { return key == 0; } }\n";
+  test::write(d / "blocks/input/impl/input.cpp", "#include \"input/api/input.hpp\"\n" + code);
+  const auto issues = found();
+  REQUIRE(issues.size() == 2);
+  CHECK_MESSAGE(core::contains(issues[0].message, "type 'KeySet' of out keys"), issues[0].message);
+  CHECK(issues[1].code == "D04");
+  CHECK(issues[1].severity == 'E');
+  CHECK(issues[1].block == "input");
+  CHECK(issues[1].loc.file == "blocks/input/block.ksl");
+  CHECK(issues[1].loc.line == 6);
+  CHECK(issues[1].message == "the block has code, but no header in api/ declares pressed(), released() of its card");
+  test::write(d / "blocks/input/api/input.hpp", "#pragma once\nnamespace input { struct KeySet {}; bool pressed(int key); bool released(int key); }\n");
+  CHECK(found().empty());
+}
+
 TEST_CASE("drift D04: a card's return type that is not the code's is a warning, std:: does not count (ADR 0029)") {
   Broken p;
   p.edit("blocks/stream/ring/block.ksl", "fn      fill() -> size_t", "fn      fill() -> int");

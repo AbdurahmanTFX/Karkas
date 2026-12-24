@@ -760,6 +760,14 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
     const auto* lang = it == facts.files.end() ? nullptr : core::language_of(it->path);
     return lang != nullptr && kUntyped.contains(lang->id);
   };
+  // Written in C/C++, where other blocks include its header: without one they do not build. Nobody includes an entry block, and
+  // imported code has a layout of its own.
+  auto needs_header = [&](const core::Block& b) {
+    return b.kind != core::BlockKind::Entry && !b.external() && std::ranges::any_of(facts.files, [&](const index::CodeFile& f) {
+      const auto* lang = f.block == b.id && f.role == "impl" && !f.skeleton ? core::language_of(f.path) : nullptr;
+      return lang != nullptr && lang->id == "cpp";
+    });
+  };
   for (const auto& b : schema.blocks) {
     if (!b.has_code()) continue;
     // D05: api changed after freeze.
@@ -790,7 +798,7 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
       }
       continue;
     }
-    if (!has_api(b.id)) continue;  // api not written yet (design)
+    if (!has_api(b.id) && !needs_header(b)) continue;  // api not written yet (design)
     // D03: port types.
     std::vector<std::string> sources = {b.id};
     for (const auto& u : b.uses) sources.push_back(u.target);
@@ -816,6 +824,19 @@ index::CheckOutput CppAnalyzer::check(const core::Schema& schema, const index::I
       check_type(p.type, extra, fmt::format("{} {}", core::to_string(p.dir), p.name), p.line);
     }
     // D04: fn in the card must exist in api/ (by name; parameter count is a soft check).
+    if (!has_api(b.id)) {  // one line for all of them: what is missing is the header (T-0006)
+      std::vector<std::string> names;
+      int line = 0;
+      for (const auto& p : b.ports) {
+        if (p.dir != core::PortDir::Fn) continue;
+        if (names.empty()) line = p.line;
+        names.push_back(p.name + "()");
+      }
+      if (!names.empty()) {
+        issue("D04", 'E', b.id, fmt::format("the block has code, but no header in api/ declares {} of its card", core::join(names, ", ")), b.file, line);
+      }
+      continue;
+    }
     for (const auto& p : b.ports) {
       if (p.dir != core::PortDir::Fn) continue;
       std::vector<const index::SymbolFact*> overloads;
