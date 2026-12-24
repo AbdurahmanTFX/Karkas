@@ -1,7 +1,8 @@
 #include "kk/analysis/signature.hpp"
 
+#include <cctype>
+#include <cstddef>
 #include <nlohmann/json.hpp>
-#include <regex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -25,19 +26,33 @@ Signature decode_signature(std::string_view json_text) {
   return s;
 }
 
+// One pass over the text: the drift check asks for every function of every card (docs/adr/0101).
 std::string card_type(std::string t) {
-  if (auto eq = t.find('='); eq != std::string::npos) t = t.substr(0, eq);
-  for (const char* w : {"const", "volatile", "static", "inline", "virtual", "explicit", "constexpr", "typename", "struct",
-                        "class", "enum", "extern", "mutable", "friend"}) {
-    t = std::regex_replace(t, std::regex(std::string("\\b") + w + "\\b"), "");
+  static const std::set<std::string_view> kLeftOut = {"const", "volatile", "static", "inline", "virtual", "explicit", "constexpr",
+                                                      "typename", "struct", "class", "enum", "extern", "mutable", "friend"};
+  const auto in_word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+  const std::string_view text = std::string_view(t).substr(0, t.find('='));
+  std::string out;
+  bool space = false;  // one waits to be written: not at the ends, not beside a pointer or a bracket
+  bool tight = true;
+  const auto put = [&](std::string_view what, bool beside) {
+    if (space && !tight && !beside) out += ' ';
+    out += what;
+    space = false;
+    tight = beside;
+  };
+  for (std::size_t i = 0; i < text.size();) {
+    const auto from = i;
+    while (i < text.size() && in_word(text[i])) ++i;
+    if (const auto word = text.substr(from, i - from); !word.empty()) {
+      if (!kLeftOut.contains(word)) put(word, false);
+      continue;
+    }
+    const char c = text[i++];
+    if (std::isspace(static_cast<unsigned char>(c)) != 0) space = true;
+    else if (c != '&' && c != '"' && c != '#') put(text.substr(from, 1), c == '*' || c == '<' || c == '>' || c == ',');
   }
-  t = base::replace_all(t, "&", "");
-  t = base::replace_all(t, "\"", "");
-  t = base::replace_all(t, "#", "");
-  t = std::regex_replace(t, std::regex("\\s+"), " ");
-  t = std::regex_replace(t, std::regex(" ?\\* ?"), "*");
-  t = std::regex_replace(t, std::regex(" ?([<>,]) ?"), "$1");
-  return std::string(base::trim(t));
+  return out;
 }
 
 const std::set<std::string>& common_call_names() {

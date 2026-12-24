@@ -59,9 +59,9 @@ class ManualLayout {
   ax::NodeEditor::EditorContext* editor_;
   std::map<std::string, Size> placed_;  // node positions we set
   std::map<std::string, Size> sizes_;   // saved, not in the model yet; {0,0} = auto
-  std::uint64_t sizes_serial_ = 0;
-  bool relayout_ = false;  // positions are applied again from the next model
-  std::uint64_t relayout_serial_ = 0;
+  std::uint64_t sizes_job_ = 0;         // that saves them (Model::jobs)
+  bool relayout_ = false;  // positions are applied again from the first model after the job that saves them
+  std::uint64_t relayout_job_ = 0;
   std::string resizing_;  // the block whose grip is held
   Size resize_start_{0, 0}, resize_mouse_{0, 0}, live_size_{0, 0};
   bool resized_ = false;  // the grip was let go in this frame

@@ -36,8 +36,6 @@
 #include "kk/gui/widgets.hpp"
 #include "kk/gui/worker.hpp"
 #include "kk/models/metrics.hpp"
-#include "kk/project/schema.hpp"
-#include "kk/project/tickets.hpp"
 
 namespace kk::gui {
 
@@ -194,22 +192,7 @@ void BottomPanel::draw(const Model& m) {
 
 // --- tickets ---------------------------------------------------------------------------------
 
-void BottomPanel::refresh_ticket_graph(const Model& m) {
-  if (graph_serial_ == m.serial) return;
-  graph_serial_ = m.serial;
-  ready_count_ = 0;
-  waits_for_.clear();
-  project::TicketStore store(s_.root);
-  auto all = store.list();
-  if (!all) return;
-  auto schema = project::load_schema(s_.root);
-  auto g = project::ticket_graph(*all, schema ? &*schema : nullptr);
-  ready_count_ = static_cast<int>(g.ready.size());
-  for (const auto& [id, needs] : g.waiting) waits_for_[id] = base::join(needs, ", ");
-}
-
 void BottomPanel::tickets_tab(const Model& m) {
-  refresh_ticket_graph(m);
   std::vector<const analysis::TicketRow*> rows;
   int hidden = 0;
   for (const auto& t : m.snap->tickets) {
@@ -231,8 +214,8 @@ void BottomPanel::tickets_tab(const Model& m) {
   }
   ImGui::AlignTextToFramePadding();
   ui::muted("%s", fmt::format(fmt::runtime(tr("Tickets: {}, ${:.4f}")), rows.size(), cost_total).c_str());
-  if (ready_count_ > 0) {
-    const std::string label = fmt::format(fmt::runtime(tr("Run ready ({})")), ready_count_);
+  if (const int ready = m.tickets->ready; ready > 0) {
+    const std::string label = fmt::format(fmt::runtime(tr("Run ready ({})")), ready);
     ui::same_line_if_fits(ui::icon_button_width(Icon::Play, nullptr));
     if (ui::icon_button("run_ready", Icon::Play, label.c_str())) {
       s_.run_command("/ticket run-ready");
@@ -327,7 +310,7 @@ void BottomPanel::tickets_tab(const Model& m) {
       ImGui::TableNextColumn();
       ui::status_pill(tr_ticket_status(t->status), ticket_status_color(t->status));
       ImGui::TableNextColumn();
-      if (auto w = waits_for_.find(t->id); w != waits_for_.end()) {  // needs not closed yet (docs/adr/0063)
+      if (auto w = m.tickets->waits_for.find(t->id); w != m.tickets->waits_for.end()) {  // needs not closed yet (docs/adr/0063)
         ImGui::TextColored(theme::col(theme::kOrange), "%s", fmt::format(fmt::runtime(tr("waits for {}")), w->second).c_str());
         ImGui::SameLine();
       }

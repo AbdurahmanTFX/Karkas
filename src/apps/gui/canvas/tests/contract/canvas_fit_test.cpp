@@ -4,6 +4,7 @@
 #include <imgui_node_editor.h>
 
 #include <cmath>
+#include <functional>
 
 #include "kk/gui/canvas_fit.hpp"
 #include "kk/gui/theme.hpp"
@@ -42,6 +43,7 @@ class Schema {
       ImGui::SetNextWindowSize(ImVec2(800, height));
       ImGui::Begin("all", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
       ed::SetCurrentEditor(editor_);
+      if (before) before(editor_);
       ed::Begin("schema");
       ed::BeginNode(1);
       ImGui::Dummy(ImVec2(300, 100));
@@ -60,6 +62,7 @@ class Schema {
   }
 
   bool fit = true;
+  std::function<void(ed::EditorContext*)> before;  // of a frame of the editor
   float height = 600;
   // How large the last frame showed the schema, and what of it in the middle.
   float zoom = 0;
@@ -84,4 +87,25 @@ TEST_CASE("canvas: a larger text of the window shows the schema larger, its midd
   for (float text = 1.45f; text > 1.0f; text -= 0.05f) s.draw(text, 1);  // the slider of the settings, dragged
   s.draw(1.0f);
   CHECK(s.zoom == Approx(1.0f).epsilon(0.01));
+}
+
+TEST_CASE("canvas: a level is fitted in the first frame that shows it") {
+  Schema s;
+  s.draw(1.0f);
+  // Another level: its block stands far from the one that was on the screen.
+  s.before = [](ed::EditorContext* editor) {
+    ed::SetNodePosition(1, ImVec2(5000, 3000));
+    gui::fit_canvas(editor, ImVec2(5000, 3000), ImVec2(5300, 3100), ImVec2(0, 0), ImVec2(800, 600), ImVec2(200, 0), ImVec2(800, 600), 1.0f);
+  };
+  s.draw(1.0f, 1);
+  CHECK(s.zoom == Approx(1.0f).epsilon(0.01));
+  CHECK(std::fabs(s.middle.x - 5050) < 2.0f);  // the middle of the block is in the middle of the free part, 100 to the right
+  CHECK(std::fabs(s.middle.y - 3050) < 2.0f);
+  // Fitted again to the block as it was drawn: nothing moves.
+  s.before = nullptr;
+  s.fit = true;
+  s.draw(1.0f, 4);
+  CHECK(s.zoom == Approx(1.0f).epsilon(0.01));
+  CHECK(std::fabs(s.middle.x - 5050) < 12.0f);
+  CHECK(std::fabs(s.middle.y - 3050) < 12.0f);
 }

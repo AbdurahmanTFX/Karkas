@@ -11,6 +11,8 @@ namespace kk::gui {
 // Fits the blocks of `editor` into the screen part [free_min, free_max] of its canvas
 // [view_min, view_max] (panels cover the rest), zooming in at most to `max_zoom`.
 void fit_canvas(ax::NodeEditor::EditorContext* editor, ImVec2 view_min, ImVec2 view_max, ImVec2 free_min, ImVec2 free_max, float max_zoom);
+// The same for the part [min, max] of the schema, before its blocks were drawn: the first frame shows them there.
+void fit_canvas(ax::NodeEditor::EditorContext* editor, ImVec2 min, ImVec2 max, ImVec2 view_min, ImVec2 view_max, ImVec2 free_min, ImVec2 free_max, float max_zoom);
 // Locked: blocks of `editor` are not dragged and its points do not start new links; selecting and
 // moving the view stay (ADR 0045).
 void lock_canvas(ax::NodeEditor::EditorContext* editor, bool locked);

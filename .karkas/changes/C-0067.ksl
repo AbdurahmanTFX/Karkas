@@ -1,0 +1,10 @@
+@change C-0067
+from    mcp
+reason  a level is shown at once, the project is read by a thread of its own (docs/adr/0101); the bottom panel reads no tickets and no cards from the disk any more
+status  approved
+--- diff
+~ @block apps.gui.work.model
++ inv     another level is shown at once with what is known, the project is read beside it
+~ @block apps.gui.panels.bottom
+- use     project.records
+- use     project.schema

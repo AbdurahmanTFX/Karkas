@@ -721,7 +721,8 @@ void Inspector::draw(const Model& m) {
       if (shown != f && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", f.c_str());
     }
   }
-  if (ui::section((std::string(tr("WHAT THE AGENTS SEE")) + "###view").c_str(), false)) {
+  s_.req.agent_view = ui::section((std::string(tr("WHAT THE AGENTS SEE")) + "###view").c_str(), false);
+  if (s_.req.agent_view) {
     ImGui::PushFont(theme::mono_font());
     ImGui::TextUnformatted(m.view_text.c_str());
     ImGui::PopFont();

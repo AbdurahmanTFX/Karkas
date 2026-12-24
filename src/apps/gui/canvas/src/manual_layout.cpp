@@ -24,7 +24,7 @@ constexpr float kGrip = 11.0f;  // on screen, at any zoom
 }  // namespace
 
 void ManualLayout::begin_frame(const Model& m) {
-  if (m.serial > sizes_serial_ && resizing_.empty()) sizes_.clear();  // the model has them now
+  if (m.jobs >= sizes_job_ && resizing_.empty()) sizes_.clear();  // the model has them now
   if (std::exchange(s_.ask.reset_sizes, false)) save(m, true);
 }
 
@@ -73,7 +73,7 @@ const std::vector<const analysis::PortRow*>& ManualLayout::ports_of(const Model&
 
 void ManualLayout::place_blocks(const Model& m) {
   bool apply = s_.shown.layout != m.layout_key;
-  if (relayout_ && m.serial > relayout_serial_) {
+  if (relayout_ && m.jobs >= relayout_job_) {
     apply = true;  // the model after "auto layout" has no manual positions
     relayout_ = false;
   }
@@ -163,20 +163,18 @@ void ManualLayout::save(const Model& m, bool reset_sizes, const std::string& res
     placed_[n.id] = {p.x, p.y};
   }
   ed::SetCurrentEditor(nullptr);
-  sizes_serial_ = m.serial;
-  s_.worker.save_positions(view_name(m), out);
+  sizes_job_ = s_.worker.save_positions(view_name(m), out);
 }
 
 void ManualLayout::replace(const Model& m, const std::map<std::string, layout::Pos>& places) {
-  s_.worker.save_positions(view_name(m), places);
+  relayout_job_ = s_.worker.save_positions(view_name(m), places);
   relayout_ = true;
-  relayout_serial_ = m.serial;
 }
 
 void ManualLayout::reset(const Model& m) {
   for (const auto& n : m.graph.nodes) sizes_[n.id] = {0, 0};
-  sizes_serial_ = m.serial;
   replace(m, {});
+  sizes_job_ = relayout_job_;
   s_.ask.fit_frames = 4;
 }
 

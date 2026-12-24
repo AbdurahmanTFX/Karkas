@@ -2,13 +2,10 @@
 
 #include "kk/agents/engine.hpp"
 #include "kk/agents/notes_agent.hpp"
-#include "kk/analysis/index.hpp"
 #include "kk/analysis/snapshot.hpp"
-#include "kk/analysis/views.hpp"
 #include "kk/analysis/watch.hpp"
 #include "kk/base/editor.hpp"
 #include "kk/base/error.hpp"
-#include "kk/base/markdown.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
@@ -18,7 +15,6 @@
 #include "kk/edit/marks.hpp"
 #include "kk/edit/notes.hpp"
 #include "kk/guarantees/book.hpp"
-#include "kk/guarantees/change.hpp"
 #include "kk/guarantees/sheet.hpp"
 #include "kk/layout/layout.hpp"
 #include "kk/models/metrics.hpp"
@@ -57,8 +53,9 @@
 #include "kk/gui/png.hpp"
 #endif
 #include "kk/gui/i18n.hpp"
-#include "kk/gui/metrics.hpp"
-#include "kk/gui/settings.hpp"
+#include "level.hpp"
+#include "reader.hpp"
+#include "work_profile.hpp"
 
 #ifndef _WIN32
 extern char** environ;
@@ -95,12 +92,15 @@ std::shared_ptr<const Model> Worker::model() const {
   return model_;
 }
 
-void Worker::post(std::function<void()> job) {
+std::uint64_t Worker::post(std::function<void()> job) {
+  std::uint64_t number = 0;
   {
     std::lock_guard lk(mu_);
     jobs_.push_back(std::move(job));
+    number = ++posted_;
   }
   cv_.notify_all();
+  return number;
 }
 
 void Worker::reindex() {
@@ -124,6 +124,7 @@ void Worker::propose(MakeEdit make) {
       return;
     }
     pending_ = std::move(*op);
+    preview_of_.reset();
   });
 }
 
@@ -185,36 +186,6 @@ void Worker::refresh_run() {
     }
     run_info_ = std::move(info);
   });
-}
-
-void Worker::load_notes() {
-  auto s = project::load_schema(root_);
-  notes_ = s && project::is_notes_project(s->project);
-  if (!notes_) {
-    note_texts_.reset();
-    return;
-  }
-  auto texts = std::make_shared<std::map<std::string, NoteText>>();
-  for (const auto& b : s->blocks) {
-    auto file = project::note_file(b);
-    if (file.empty()) continue;
-    NoteText n;
-    n.file = file;
-    n.text = base::read_file(root_ / file).value_or("");
-    n.markdown = base::md::is_markdown_file(file);
-    constexpr std::size_t kPreviewLines = 12;
-    if (n.markdown) {
-      n.preview = base::md::plain_lines(n.text, kPreviewLines);
-      n.doc = std::make_shared<const std::vector<base::md::Block>>(base::md::parse(n.text));
-    } else {
-      for (const auto& l : base::split(n.text, '\n')) {
-        if (n.preview.size() >= kPreviewLines) break;
-        if (!base::trim(l).empty()) n.preview.emplace_back(base::trim(l));
-      }
-    }
-    (*texts)[b.id] = std::move(n);
-  }
-  note_texts_ = std::move(texts);
 }
 
 void Worker::apply_now(MakeEdit make) {
@@ -312,45 +283,40 @@ void Worker::link_mention(const std::string& src, const std::string& dst) {
   });
 }
 
-void Worker::refresh_sheet(const std::string& scope) {
-  if (sheet_for_ == scope) return;
-  sheet_for_ = scope;
-  sheet_.reset();
-  if (notes_ || index_ == nullptr || index_->schema() == nullptr || index_->schema()->words.own().empty()) return;
-  if (const auto book = guarantees::Book::open(*index_, analyzer_)) sheet_ = std::make_shared<guarantees::Sheet>(guarantees::sheet_of(**book, scope));
-}
-
+// The reader has the promises as the code is; the word of the human is written there, what came of it is said here.
 void Worker::confirm_guarantees(const std::string& part, const std::vector<std::string>& ids) {
   post([this, part, ids] {
-    if (index_ == nullptr) return;
-    const auto book = guarantees::Book::open(*index_, analyzer_);
-    if (!book) {
-      message_ = book.error().message;
-      return;
-    }
-    const auto r = edit::Marks((*book)->schema(), (*book)->graph()).still_holds(part, ids, edit::Says::Human);
-    if (!r) message_ = r.error().message;
-    else if (!r->problems.empty()) message_ = base::join(r->problems, "; ");
-    else message_ = tr("confirmed: ") + base::join(ids.empty() ? std::vector{part} : std::vector{part, base::join(ids, " ")}, " ");
-    files_changed_ = true;
+    reader_->with_book([this, part, ids](const Result<std::shared_ptr<const guarantees::Book>>& book) {
+      std::string said;
+      if (!book) {
+        said = book.error().message;
+      } else if (const auto r = edit::Marks((*book)->schema(), (*book)->graph()).still_holds(part, ids, edit::Says::Human); !r) {
+        said = r.error().message;
+      } else {
+        said = !r->problems.empty() ? base::join(r->problems, "; ") : tr("confirmed: ") + (ids.empty() ? part : part + " " + base::join(ids, " "));
+      }
+      post([this, said] {
+        message_ = said;
+        files_changed_ = true;
+      });
+    });
   });
 }
 
 void Worker::take_nodes(const std::vector<std::string>& nodes, const shop::TakeOptions& how) {
   post([this, nodes, how] {
     const auto r = shop::take(root_, shop_.nodes ? *shop_.nodes : shop::open_shop(root_, cfg_), nodes, how, "human");
-    shop_.change = r ? r->change.id : std::string();
-    shop_.error = r ? std::string() : r.error().message;
-    ++shop_.takes;
-    message_ = r ? fmt::format(fmt::runtime(tr("{} waits for your approval")), shop_.change) : shop_.error;
+    took_.change = r ? r->change.id : std::string();
+    took_.error = r ? std::string() : r.error().message;
+    ++took_.count;
+    message_ = r ? fmt::format(fmt::runtime(tr("{} waits for your approval")), took_.change) : took_.error;
     files_changed_ = true;
   });
 }
 
 // What the page of the shop shows; the shop is read once, when somebody opens its page.
-void Worker::refresh_shop(bool open) {
+void Worker::refresh_shop(bool open, const project::Schema* s) {
   if (open && !shop_.nodes) shop_.nodes = std::make_shared<const shop::Catalogue>(shop::open_shop(root_, cfg_));
-  const auto* s = index_ != nullptr ? index_->schema() : nullptr;
   if (!shop_.nodes || s == nullptr) return;
   shop_.taken.clear();
   shop_.languages.clear();
@@ -441,8 +407,8 @@ void Worker::edit_change(const std::string& id, const std::string& diff_text) {
   });
 }
 
-void Worker::save_positions(const std::string& view, std::map<std::string, layout::Pos> pos) {
-  post([this, view, pos = std::move(pos)] {
+std::uint64_t Worker::save_positions(const std::string& view, std::map<std::string, layout::Pos> pos) {
+  return post([this, view, pos = std::move(pos)] {
     layout::LayoutStore store(root_);
     if (auto r = store.save_manual(view, pos); !r) message_ = r.error().message;
   });
@@ -915,198 +881,212 @@ void Worker::open_link(const std::string& from_file, const std::string& href) {
   });
 }
 
-void Worker::loop() {
-  const auto analyzer = guarantees::code_analyzer();
-  std::unique_ptr<analysis::Index> idx;
-  auto opened = analysis::Index::open(root_);
-  if (opened) {
-    idx = std::move(*opened);
-  } else {
-    message_ = opened.error().str();
+// What the jobs came to so far.
+Outcome Worker::outcome(std::uint64_t reading) {
+  Outcome o;
+  if (pending_) {
+    if (preview_of_ != reading) preview_ = edit::preview_edit(root_, *pending_);
+    preview_of_ = reading;
+    o.has_pending = true;
+    o.pending_title = pending_->title;
+    o.pending_preview = preview_;
   }
-  analysis::Watcher watcher;
-  (void)watcher.start(root_, [this] {
+  o.pending_error = pending_error_;
+  o.can_undo = !undo_.empty();
+  o.message = message_;
+  o.ticket_edit_error = ticket_edit_error_;
+  o.ticket_edit_saved = ticket_edit_saved_;
+  o.run = run_info_;
+  o.note_inserts = inserts_;
+  o.took = took_;
+  return o;
+}
+
+namespace {
+
+// What is known of the project, whatever level is shown.
+void show_project(Model& m, const Reading& r) {
+  m.snap = r.snap;
+  m.schema = r.schema;
+  m.tickets = r.tickets;
+  m.reading = r.asked;
+  m.runs = r.runs;
+  m.changes = r.changes;
+  m.notes = r.notes;
+  m.note_texts = r.note_texts;
+  m.proposals = r.proposals;
+  m.index_ms = r.index_ms;
+}
+
+// The code of a block, relative to the root: its folder, and what the card of an imported one names (its code lives elsewhere).
+std::vector<std::string> code_files(const fs::path& root, const std::string& dir, const std::string& card_text) {
+  std::vector<std::string> files;
+  std::error_code ec;
+  for (auto it = fs::recursive_directory_iterator(root / dir, fs::directory_options::skip_permission_denied, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+    if (ec) break;
+    if (it->is_regular_file(ec) && project::is_code_file(it->path())) files.push_back(base::rel_str(root, it->path()));
+  }
+  if (const auto card = project::parse_block_text(card_text, dir + "/block.ksl"); card && card->external()) {
+    for (const auto& f : card->file_list()) files.push_back(f);
+  }
+  std::ranges::sort(files);
+  return files;
+}
+
+// What is selected and open, as it is on the disk now.
+void show_files(Model& m, const fs::path& root) {
+  const auto& req = m.req;
+  if (const auto* b = m.snap ? m.snap->block(req.selected) : nullptr) {
+    m.card_text = base::read_file(root / b->dir / "block.ksl").value_or("");
+    if (b->kind != "group") m.files = code_files(root, b->dir, m.card_text);
+  }
+  if (!req.open_file.empty()) {
+    std::error_code ec;
+    const bool unwritten = m.notes && !fs::exists(root / req.open_file, ec);  // a note not written yet has no file: its text is empty (ADR 0038)
+    m.code_text = unwritten ? std::string() : base::read_file(root / req.open_file).value_or("(cannot read)");
+  }
+  if (!req.ticket.empty()) m.ticket_text = base::read_file(root / ".karkas" / "tickets" / (req.ticket + ".ksl")).value_or("");
+}
+
+bool same_runs(const std::vector<models::ActiveRun>& a, const std::vector<models::ActiveRun>& b) {
+  return std::ranges::equal(a, b, {}, &models::ActiveRun::journal, &models::ActiveRun::journal);
+}
+
+}  // namespace
+
+// The change that is chosen, worked out once for a reading: its cards before and after, and what it does to the schema.
+void Worker::show_change(Model& m, const std::shared_ptr<const Reading>& r) {
+  const auto& id = m.req.change;
+  if (id.empty()) return;
+  if (id.starts_with("N-")) {
+    for (const auto& p : m.proposals) {
+      if (p.id == id) m.proposal_preview = agents::notes_proposal_preview(root_, p);
+    }
+    return;
+  }
+  if (chosen_.of != r || chosen_.id != id) {
+    chosen_ = Chosen();
+    chosen_.of = r;
+    chosen_.id = id;
+    if (const auto c = std::ranges::find(m.changes, id, &project::Change::id); c != m.changes.end()) {
+      chosen_.cards = edit::preview_diff(root_, c->diff);
+      chosen_.preview = project::write_change(*c) + "\n" + chosen_.cards;
+      chosen_.ghost = change_ghost(root_, *c);
+    }
+  }
+  m.change_cards = chosen_.cards;
+  m.change_preview = chosen_.preview;
+  m.ghost = chosen_.ghost;
+}
+
+// Links to suggest for the selected note, worked out once for a reading.
+void Worker::show_mentions(Model& m, const std::shared_ptr<const Reading>& r) {
+  if (!m.notes || !r->schema) return;
+  if (mentions_of_ != r || mentions_for_ != m.req.selected) {
+    mentions_.clear();
+    mentions_of_ = r;
+    mentions_for_ = m.req.selected;
+    if (!mentions_for_.empty()) {
+      mentions_ = edit::unlinked_mentions(*r->schema, mentions_for_);
+      const auto of = edit::mentions_of(*r->schema, mentions_for_);
+      mentions_.insert(mentions_.end(), of.begin(), of.end());
+    }
+  }
+  m.mentions = mentions_;
+}
+
+// What the parts of the selected block promise, from the promises as they were read last.
+void Worker::show_formulas(Model& m, const std::shared_ptr<const guarantees::Book>& book, bool come) {
+  const auto scope = m.snap && m.snap->block(m.req.selected) != nullptr ? m.req.selected : std::string();
+  if (!book) sheet_.reset();
+  else if (!sheet_ || sheet_of_ != book || sheet_->scope != scope) sheet_ = std::make_shared<guarantees::Sheet>(guarantees::sheet_of(*book, scope));
+  sheet_of_ = book;
+  m.formulas = sheet_;
+  m.formulas_come = come;
+}
+
+// The project is read by a thread of its own (docs/adr/0101): a request is answered at once with what is known. What a job wrote is
+// shown together with what the job says about it, by the first reading after it.
+void Worker::loop() {
+  Reader reader(root_, [this] {
     {
       std::lock_guard lk(mu_);
-      files_changed_ = true;
+      news_ = true;
     }
     cv_.notify_all();
   });
-  index_ = idx.get();
-  analyzer_ = analyzer.get();
-  auto engine = layout::default_engine();
-  layout::LayoutStore store(root_);
+  reader_ = &reader;
+  analysis::Watcher watcher;
+  (void)watcher.start(root_, [this] { reindex(); });
+  const auto engine = layout::default_engine();
+  const layout::LayoutStore store(root_);
+  std::shared_ptr<const Reading> reading;  // the one that is shown
+  Outcome outcome;
+  std::uint64_t asked = 0;      // the last reading asked for
+  std::uint64_t jobs_need = 0;  // the first one that knows what the jobs did
+  std::uint64_t jobs_done = 0;
+  WorkProfile profile;
   while (true) {
     Request req;
-    bool reindex = false;
-    bool woke = false;
     std::deque<std::function<void()>> jobs;
+    bool woke = false;
+    bool show = false;
     {
       std::unique_lock lk(mu_);
-      woke = cv_.wait_for(lk, std::chrono::seconds(2), [&] { return stop_ || dirty_ || files_changed_ || !jobs_.empty(); });
+      woke = cv_.wait_for(lk, std::chrono::seconds(2), [&] { return stop_ || dirty_ || news_ || files_changed_ || !jobs_.empty(); });
       if (stop_) break;
+      show = dirty_ || news_ || !woke;
+      dirty_ = news_ = false;
       req = req_;
-      reindex = files_changed_;
-      files_changed_ = false;
-      dirty_ = false;
       jobs.swap(jobs_);
     }
-    if (!woke && model_) {
-      // Timer tick: only the "agent working" markers can change without a file event
-      // the watcher sees; rebuild (and wake the GUI) only when they did (14.8).
-      auto active = models::active_runs(root_);
-      bool same = active.size() == model_->active.size() &&
-                  std::equal(active.begin(), active.end(), model_->active.begin(),
-                             [](const models::ActiveRun& a, const models::ActiveRun& b) { return a.journal == b.journal; });
-      if (same) continue;
-    }
+    // Timer tick: only the "agent working" markers can change without a file event the watcher sees (14.8).
+    if (!woke && (!reading || same_runs(models::active_runs(root_), active_))) continue;
     for (auto& j : jobs) j();
+    jobs_done += jobs.size();
+    bool changed = false;
     {
       std::lock_guard lk(mu_);
-      if (files_changed_) {
-        reindex = true;
-        files_changed_ = false;
-      }
+      changed = std::exchange(files_changed_, false);
     }
-    if (reindex || !model_) load_notes();  // notes projects: the texts as they are now
+    if (changed) reader.read(++asked);
+    if (changed && !jobs.empty()) jobs_need = asked;
+    if (!show && (changed || jobs.empty())) continue;  // the reading says when there is something to show
+    profile.start();
+    const auto known = reader.latest();
+    if (known.reading && known.reading->asked >= jobs_need) {
+      if (reading != known.reading && !known.reading->error.empty()) message_ = known.reading->error;
+      reading = known.reading;
+      outcome = this->outcome(reading->asked);
+    }
+    if (!reading) continue;
     auto m = std::make_shared<Model>();
+    static_cast<Outcome&>(*m) = outcome;
     m->req = req;
     m->engine = engine->name();
-    m->notes = notes_;
-    m->note_texts = note_texts_;
-    m->note_inserts = inserts_;
-    if (notes_) {
-      // The assistant's proposals; the links to suggest for the selected note, worked out again when the
-      // files or the selection change.
-      if (auto list = agents::NotesProposalStore(root_).list()) m->proposals = std::move(*list);
-      if (req.change.starts_with("N-")) {
-        for (const auto& p : m->proposals) {
-          if (p.id == req.change) m->proposal_preview = agents::notes_proposal_preview(root_, p);
-        }
-      }
-      if (reindex || req.selected != mentions_for_) {
-        mentions_.clear();
-        mentions_for_ = req.selected;
-        if (!req.selected.empty()) {
-          if (auto s = project::load_schema(root_)) {
-            mentions_ = edit::unlinked_mentions(*s, req.selected);
-            auto of = edit::mentions_of(*s, req.selected);
-            mentions_.insert(mentions_.end(), of.begin(), of.end());
-          }
-        }
-      }
-      m->mentions = mentions_;
-    }
-    if (idx) {
-      auto t0 = std::chrono::steady_clock::now();
-      if (reindex || !model_) {
-        auto st = idx->update({false, analyzer.get()});
-        if (!st) message_ = st.error().str();
-        sheet_for_.reset();
-      }
-      m->index_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-      auto snap = std::make_shared<analysis::Snapshot>(idx->snapshot());
-      m->snap = snap;
-      float cw = req.char_w;
-      float lh = req.line_h;
-
-      // Default size of a block (scaled by the settings); the GUI computes the same base.
-      double scale = std::clamp(static_cast<double>(req.block_scale), static_cast<double>(kMinBlockScale),
-                                static_cast<double>(kMaxBlockScale));
-      layout::Measure measure = [&](const analysis::BlockRow& b) {
-        auto [left, right] = pin_rows(*snap, b);
-        auto [w, h] = base_block_size(b.id, b.kind, b.purpose, left, right, cw, lh);
-        return std::make_pair(std::max(w * scale, static_cast<double>(kMinBlockW)), std::max(h * scale, static_cast<double>(kMinBlockH)));
-      };
-      m->graph = layout::level_graph(*snap, req.scope, req.show_use, measure);
-      std::string view = req.scope.empty() ? "root" : req.scope;
-      // Sizes set by hand on the picture win over the default ones.
-      m->manual = store.manual(view);
-      for (auto& n : m->graph.nodes) {
-        auto it = m->manual.find(n.id);
-        if (it == m->manual.end() || it->second.w <= 0 || it->second.h <= 0) continue;
-        n.w = std::clamp(it->second.w, static_cast<double>(kMinBlockW), static_cast<double>(kMaxBlockW));
-        n.h = std::clamp(it->second.h, static_cast<double>(kMinBlockH), static_cast<double>(kMaxBlockH));
-      }
-      m->level = store.get(view, m->graph, *engine);
-      m->layout_key = view + "|" + layout::graph_hash(m->graph) + (req.show_use ? "|use" : "");
-      if (!req.expanded.empty() || req.all_levels) {
-        // Groups opened in place (Shift+double-click): a nested layout of this level; the
-        // visible blocks are its non-frame boxes. Not saved: a temporary view.
-        std::set<std::string> open(req.expanded.begin(), req.expanded.end());
-        bool all = req.all_levels;
-        m->nested = layout::layout_nested(*snap, req.scope, [&](const std::string& id) { return all || open.contains(id); },
-                                          req.show_use, measure, *engine);
-        m->graph.nodes.clear();
-        m->graph.edges.clear();
-        m->level.pos.clear();
-        for (const auto& b : m->nested) {
-          if (b.group) continue;
-          m->graph.nodes.push_back({b.id, b.w, b.h});
-          m->level.pos[b.id] = layout::Pos{b.x, b.y};
-        }
-        m->layout_key = view + (all ? "|all" : "|open:" + base::join(req.expanded, ",")) + "|" + layout::graph_hash(m->graph) +
-                        (req.show_use ? "|use" : "");
-      }
-      m->runs = idx->runs();
-      refresh_sheet(snap->block(req.selected) != nullptr ? req.selected : std::string());
-      m->formulas = sheet_;
-      refresh_shop(req.shop);
-      m->shop = shop_;
-      if (!req.selected.empty()) {
-        if (const auto* b = snap->block(req.selected)) {
-          m->card_text = base::read_file(root_ / b->dir / "block.ksl").value_or("");
-          auto v = analysis::Views(*idx).view(b->id, b->kind == "group" ? 1 : 2);
-          m->view_text = v ? *v : v.error().message;
-          std::error_code ec;
-          if (b->kind != "group") {
-            std::vector<std::string> files;
-            for (auto it = fs::recursive_directory_iterator(root_ / b->dir, fs::directory_options::skip_permission_denied, ec); it != fs::recursive_directory_iterator();
-                 it.increment(ec)) {
-              if (ec) break;
-              if (it->is_regular_file(ec) && project::is_code_file(it->path())) files.push_back(base::rel_str(root_, it->path()));
-            }
-            // Imported blocks: their code lives elsewhere ("files" of the card).
-            if (auto card = project::parse_block_text(m->card_text, b->dir + "/block.ksl"); card && card->external()) {
-              for (const auto& f : card->file_list()) files.push_back(f);
-            }
-            std::sort(files.begin(), files.end());
-            m->files = std::move(files);
-          }
-        }
-      }
-    }
-    if (!req.open_file.empty()) {
-      // A note not written yet has no file: its text is empty (ADR 0038).
-      std::error_code ec;
-      bool missing_note = notes_ && !fs::exists(root_ / req.open_file, ec);
-      m->code_text = missing_note ? std::string() : base::read_file(root_ / req.open_file).value_or("(cannot read)");
-    }
-    if (!req.ticket.empty()) m->ticket_text = base::read_file(root_ / ".karkas" / "tickets" / (req.ticket + ".ksl")).value_or("");
-    edit::ChangeStore changes(root_);
-    if (auto cl = changes.list()) m->changes = std::move(*cl);
-    if (!req.change.empty()) {
-      for (const auto& c : m->changes) {
-        if (c.id != req.change) continue;
-        m->change_cards = edit::preview_diff(root_, c.diff);
-        m->change_preview = project::write_change(c) + "\n" + m->change_cards;
-        m->ghost = change_ghost(root_, c);
-      }
-    }
-    m->active = models::active_runs(root_);
+    m->jobs = jobs_done;
+    m->settled = reading->asked == asked;
+    show_project(*m, *reading);
+    profile.mark("project");
+    if (m->snap) lay_out(*m, store, *engine);
+    profile.mark("level");
+    show_files(*m, root_);
+    profile.mark("files");
+    show_formulas(*m, known.book, known.book_comes);
+    profile.mark("promises");
+    refresh_shop(req.shop, reading->schema.get());
+    m->shop = shop_;
+    profile.mark("shop");
+    reader.describe(req.agent_view ? req.selected : std::string());
+    if (req.agent_view && known.seen_block == req.selected) m->view_text = known.seen_text;
+    show_mentions(*m, reading);
+    show_change(*m, reading);
+    profile.mark("change");
+    active_ = models::active_runs(root_);
+    m->active = active_;
     std::erase_if(m->active, [](const models::ActiveRun& r) { return r.role == "assistant"; });  // it talks in the chat, it is none of those at work
-    if (pending_) {
-      m->has_pending = true;
-      m->pending_title = pending_->title;
-      m->pending_preview = edit::preview_edit(root_, *pending_);
-    }
-    m->pending_error = pending_error_;
-    m->can_undo = !undo_.empty();
-    m->message = message_;
-    m->ticket_edit_error = ticket_edit_error_;
-    m->ticket_edit_saved = ticket_edit_saved_;
-    m->run = run_info_;
     m->serial = ++serial_;
+    profile.done("model of '" + req.scope + "' ('" + req.selected + "' selected)");
     {
       std::lock_guard lk(mu_);
       model_ = std::move(m);
@@ -1114,6 +1094,7 @@ void Worker::loop() {
     if (wake_) wake_();
   }
   watcher.stop();
+  reader_ = nullptr;
 }
 
 }  // namespace kk::gui

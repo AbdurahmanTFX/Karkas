@@ -60,6 +60,7 @@ struct Builder {
   std::vector<std::vector<Def>> defs;                                 // by unit
   std::unordered_map<std::string, std::vector<std::size_t>> by_name;  // "block\x1fname" → units; the last part of a name too, and what means a unit
   std::unordered_map<std::string, std::vector<std::size_t>> by_full;  // "block\x1fRing::pop" → units (two with a file before the name)
+  std::unordered_map<std::string, std::set<std::string>> owners;      // such a name, whole or its last part → the blocks that have it
   std::unordered_map<std::string, std::set<std::string>> in_file;     // "block\x1fstem of a file" → its paths
   std::map<std::string, std::set<std::string>> spaces;                // block → the namespaces of what it shows
   std::map<std::string, std::set<std::string>> within;                // block → the namespaces of all it has
@@ -228,12 +229,16 @@ struct Builder {
       if (u.kind == "file") continue;
       const std::string plain(u.plain());
       by_full[key(u.block, plain)].push_back(i);
+      owners[plain].insert(u.block);
       std::set<std::string> names{std::string(cut_last(plain).second)};
       for (const auto& d : defs[i]) {
         names.insert(d.fact->also.begin(), d.fact->also.end());
         if (d.fact->name != plain) names.insert(std::string(cut_last(d.fact->name).second));  // a method its class only declares
       }
-      for (const auto& n : names) by_name[key(u.block, n)].push_back(i);
+      for (const auto& n : names) {
+        by_name[key(u.block, n)].push_back(i);
+        owners[n].insert(u.block);
+      }
     }
   }
 
@@ -257,6 +262,9 @@ struct Builder {
   // A plain name as a definition inside `owner` means it: in the class, in the block, in what linked blocks show. A namespace in front of
   // it (Engine::mark calls agents::mark) means no class around it, and no namesake of this block when only others have that namespace.
   Found plain(const std::string& name, const Unit& from, const CodeFile& file, std::string_view qualifier = {}) const {
+    // Most names are nobody's here, of the language or of a library: they are not looked for in one linked block after the other.
+    if (!owners.contains(std::string(cut_last(name).second))) return {};
+    const auto had = owners.find(name);
     const bool named = !qualifier.empty() && qualifier != "Self" && qualifier != "self" && qualifier != "static";  // these are the class itself
     for (auto scope = std::string(named ? std::string_view() : from.plain()); !scope.empty();) {
       const auto outer = std::string(cut_last(scope).first);
@@ -270,8 +278,9 @@ struct Builder {
     const auto mine = within.find(file.block);
     if (!here.empty() && (!named || (mine != within.end() && mine->second.contains(std::string(qualifier))))) return here;
     Found out, best;
-    if (const auto it = allowed.find(file.block); it != allowed.end()) {
+    if (const auto it = allowed.find(file.block); it != allowed.end() && had != owners.end()) {
       for (const auto& other : it->second) {
+        if (!had->second.contains(other)) continue;
         auto f = full(other, name, nullptr);
         if (f.empty()) f = meaning(other, name, nullptr);
         std::erase_if(f, [&](std::size_t i) { return !g.units[i].exported; });
@@ -298,7 +307,10 @@ struct Builder {
   // Methods of this name in the block and in what linked blocks show, with the class of each.
   std::vector<std::pair<std::size_t, std::string>> methods(const std::string& name, const std::string& block) const {
     std::vector<std::pair<std::size_t, std::string>> out;
+    const auto had = owners.find(name);
+    if (had == owners.end()) return out;
     auto from = [&](const std::string& b, bool linked) {
+      if (!had->second.contains(b)) return;
       const auto it = by_name.find(key(b, name));
       if (it == by_name.end()) return;
       for (const auto i : it->second) {
@@ -601,7 +613,7 @@ std::map<std::string, std::vector<std::size_t>> UnitGraph::shared() const {
 }
 
 UnitGraph build_units(const project::Schema& schema, const IndexFacts& facts) {
-  Builder b{schema, facts, {}, {}, {}, {}, {}, {}, {}, {}};
+  Builder b{schema, facts, {}, {}, {}, {}, {}, {}, {}, {}, {}};
   b.collect();
   b.index();
   b.resolve();

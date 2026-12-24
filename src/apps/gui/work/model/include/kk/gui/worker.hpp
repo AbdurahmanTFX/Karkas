@@ -29,12 +29,14 @@
 #include "kk/shop/catalogue.hpp"
 #include "kk/shop/taking.hpp"
 
-namespace kk::analysis {
-class ICodeAnalyzer;
-class Index;
-}  // namespace kk::analysis
+namespace kk::guarantees {
+class Book;
+}  // namespace kk::guarantees
 
 namespace kk::gui {
+
+struct Reading;
+class Reader;
 
 namespace fs = std::filesystem;
 
@@ -97,9 +99,18 @@ struct ShopInfo {
   std::vector<std::string> languages;            // of the project, by id
   bool open = false;                             // the project chooses its language later (lang auto)
   bool imported = false;                         // it has code that was there before Karkas
-  // What the last `take_nodes` came to: the change it proposed, or why there is none.
+};
+
+// Which tickets wait for others (docs/adr/0063).
+struct TicketOrder {
+  int ready = 0;                                 // nothing holds them up
+  std::map<std::string, std::string> waits_for;  // ticket → "T-0001, T-0002"
+};
+
+// What the last Worker::take_nodes came to: the change it proposed, or why there is none.
+struct Taking {
   std::string change, error;
-  std::uint64_t takes = 0;  // how many there were
+  std::uint64_t count = 0;  // how many there were
 };
 
 struct Request {
@@ -111,6 +122,7 @@ struct Request {
   bool all_levels = false;
   bool show_use = false;
   bool shop = false;  // its page is open
+  bool agent_view = false;  // what agents see of the selected block is looked at
   float char_w = 7.0f;
   float line_h = 17.0f;
   float block_scale = 1.0f;  // default size of blocks (settings)
@@ -118,8 +130,24 @@ struct Request {
   bool operator==(const Request&) const = default;
 };
 
-struct Model {
+// What the changes a user makes came to. A model shows it together with the project as it is after them.
+struct Outcome {
+  std::string message;
+  std::string pending_title, pending_preview, pending_error;
+  bool has_pending = false;
+  bool can_undo = false;
+  // The last edit of a ticket by hand (ADR 0033): its error, and a counter of the saved ones.
+  std::string ticket_edit_error;
+  std::uint64_t ticket_edit_saved = 0;
+  RunInfo run;
+  std::vector<NoteInsert> note_inserts;  // the last links made for notes' editors, oldest first (ADR 0041)
+  Taking took;
+};
+
+struct Model : Outcome {
   std::shared_ptr<const analysis::Snapshot> snap;
+  std::shared_ptr<const project::Schema> schema;  // null: a card cannot be read
+  std::shared_ptr<const TicketOrder> tickets;     // never null
   Request req;
   layout::Graph graph;
   layout::Layout level;
@@ -129,21 +157,16 @@ struct Model {
   std::vector<analysis::RunRow> runs;
   std::vector<project::Change> changes;
   std::vector<models::ActiveRun> active;
-  std::string card_text, view_text, code_text, ticket_text, change_preview;
+  std::string card_text, code_text, ticket_text, change_preview;
+  std::string view_text;  // what agents see of the selected block, while Request::agent_view asks for it; empty until it is read
   // What the parts of the selected block or group guarantee, of the project when nothing is selected (docs/adr/0095); null:
   // the project has no dictionary of formulas.
   std::shared_ptr<const guarantees::Sheet> formulas;
+  bool formulas_come = false;  // they are being read for the first time
   ShopInfo shop;
   ChangeGhost ghost;         // of the selected change
   std::string change_cards;  // its cards before → after (unified diff)
   std::vector<std::string> files;  // code files of the selected block (relative to root)
-  std::string pending_title, pending_preview, pending_error;
-  bool has_pending = false;
-  bool can_undo = false;
-  // The last edit of a ticket by hand (ADR 0033): its error, and a counter of the saved ones.
-  std::string ticket_edit_error;
-  std::uint64_t ticket_edit_saved = 0;
-  RunInfo run;
   bool notes = false;                           // a notes project (project.ksl: lang notes)
   std::shared_ptr<const std::map<std::string, NoteText>> note_texts;  // notes projects: block id → its note
   // The notes assistant (ADR 0039): its proposals (newest first), the selected one's preview (req.change
@@ -151,10 +174,11 @@ struct Model {
   std::vector<agents::NotesProposal> proposals;
   std::string proposal_preview;
   std::vector<edit::Mention> mentions;
-  std::vector<NoteInsert> note_inserts;  // the last links made for notes' editors, oldest first (ADR 0041)
-  std::string message;
   std::string engine;
   double index_ms = 0;
+  bool settled = false;     // the project is known as it is: nothing changed on the disk that was not read yet
+  std::uint64_t jobs = 0;   // how many of the changes asked for (Worker::save_positions, ...) are in it
+  std::uint64_t reading = 0;  // of the project: the same for every level that is shown of it
   std::uint64_t serial = 0;
 };
 
@@ -181,7 +205,8 @@ class Worker {
   void edit_change(const std::string& id, const std::string& diff_text);
   // Writes a ticket edited by hand (parsed, refused while an agent holds it; ADR 0033).
   void save_ticket(const std::string& id, const std::string& text);
-  void save_positions(const std::string& view, std::map<std::string, layout::Pos> pos);
+  // A model has them once its `jobs` has come to the number returned.
+  std::uint64_t save_positions(const std::string& view, std::map<std::string, layout::Pos> pos);
   // Starts the text editor of this computer (ADR 0073), never the desktop's choice for the file.
   void open_in_editor(const std::string& rel_file, int line);
   // Opens a folder of the project in the system file manager (xdg-open): "" = the root.
@@ -226,8 +251,7 @@ class Worker {
 
  private:
   void loop();
-  void rebuild(bool reindex);
-  void post(std::function<void()> job);
+  std::uint64_t post(std::function<void()> job);  // its number
   fs::path root_;
   project::Config cfg_;
   std::function<void()> wake_;
@@ -236,35 +260,49 @@ class Worker {
   std::condition_variable cv_;
   bool stop_ = false;
   bool dirty_ = true;
+  bool news_ = false;  // the reader has some
   bool files_changed_ = true;
   Request req_;
   std::deque<std::function<void()>> jobs_;
+  std::uint64_t posted_ = 0;
   std::shared_ptr<const Model> model_;
+
   // worker-thread state
+  Reader* reader_ = nullptr;  // of loop()
   std::optional<edit::EditOp> pending_;
   std::string pending_error_;
+  std::string preview_;                      // of the pending edit
+  std::optional<std::uint64_t> preview_of_;  // the reading it was made after
   std::vector<edit::AppliedEdit> undo_;
   std::string message_;
   std::string ticket_edit_error_;
   std::uint64_t ticket_edit_saved_ = 0;
   RunInfo run_info_;
-  bool notes_ = false;
-  std::shared_ptr<const std::map<std::string, NoteText>> note_texts_;
-  void load_notes();  // notes_ and note_texts_ from the project as it is on disk
-  std::vector<edit::Mention> mentions_;
-  std::string mentions_for_;  // the note they are of
   std::vector<NoteInsert> inserts_;
   std::uint64_t insert_id_ = 0;
   void push_insert(const std::string& note_file, std::string text);
-  std::uint64_t serial_ = 0;
-  // The formulas (docs/adr/0095): the index and the analyzer of loop(), the last sheet and what it is of.
-  analysis::Index* index_ = nullptr;
-  analysis::ICodeAnalyzer* analyzer_ = nullptr;
+  Taking took_;
+  Outcome outcome(std::uint64_t reading);
+
+  // What is worked out once for a reading and a request.
   std::shared_ptr<const guarantees::Sheet> sheet_;
-  std::optional<std::string> sheet_for_;  // none: the code or a card changed since
-  void refresh_sheet(const std::string& scope);
+  std::shared_ptr<const guarantees::Book> sheet_of_;
+  void show_formulas(Model& m, const std::shared_ptr<const guarantees::Book>& book, bool come);
+  std::vector<edit::Mention> mentions_;
+  std::shared_ptr<const Reading> mentions_of_;
+  std::string mentions_for_;  // the note
+  void show_mentions(Model& m, const std::shared_ptr<const Reading>& r);
+  struct Chosen {
+    std::shared_ptr<const Reading> of;
+    std::string id, cards, preview;
+    ChangeGhost ghost;
+  };
+  Chosen chosen_;
+  void show_change(Model& m, const std::shared_ptr<const Reading>& r);
   ShopInfo shop_;
-  void refresh_shop(bool open);
+  void refresh_shop(bool open, const project::Schema* s);
+  std::vector<models::ActiveRun> active_;
+  std::uint64_t serial_ = 0;
 };
 
 }  // namespace kk::gui

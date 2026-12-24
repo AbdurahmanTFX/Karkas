@@ -40,7 +40,14 @@ void show(Context& ctx, ImVec2 middle, ImVec2 size) {
 void fit_canvas(ax::NodeEditor::EditorContext* editor, ImVec2 view_min, ImVec2 view_max, ImVec2 free_min, ImVec2 free_max, float max_zoom) {
   auto* ctx = reinterpret_cast<Context*>(editor);
   if (ctx == nullptr) return;
-  ImRect content = ctx->GetContentBounds();
+  const ImRect content = ctx->GetContentBounds();
+  fit_canvas(editor, content.Min, content.Max, view_min, view_max, free_min, free_max, max_zoom);
+}
+
+void fit_canvas(ax::NodeEditor::EditorContext* editor, ImVec2 min, ImVec2 max, ImVec2 view_min, ImVec2 view_max, ImVec2 free_min, ImVec2 free_max, float max_zoom) {
+  auto* ctx = reinterpret_cast<Context*>(editor);
+  if (ctx == nullptr) return;
+  const ImRect content(min, max);
   float vw = view_max.x - view_min.x;
   float vh = view_max.y - view_min.y;
   // Insets of the free part inside the canvas (screen pixels).

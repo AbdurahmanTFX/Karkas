@@ -66,3 +66,4 @@ use     project.schema
 use     apps.gui.look
 inv     the GUI thread never waits for disk or network
 inv     clearing a panel writes only .karkas/cleared.json: tickets, journals and logs stay
+inv     another level is shown at once with what is known, the project is read beside it

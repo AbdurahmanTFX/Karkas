@@ -22,8 +22,6 @@ call    apps.gui.work.sessions:send
 call    apps.gui.work.sessions:ai_changed
 use     base.os
 use     base.text
-use     project.records
-use     project.schema
 use     apps.gui.look
 use     apps.gui.widgets
 inv     an agent is stopped only by the user

@@ -125,12 +125,12 @@ void ShopPanel::read_anew(const Model& m) {
 }
 
 void ShopPanel::show_the_change(const Model& m) {
-  if (waiting_ == 0 || m.shop.takes < waiting_) return;
+  if (waiting_ == 0 || m.took.count < waiting_) return;
   waiting_ = 0;
-  if (m.shop.change.empty()) return;  // the error is shown where the button is
+  if (m.took.change.empty()) return;  // the error is shown where the button is
   needs_.clear();
   choice_ = {};
-  s_.req.change = m.shop.change;
+  s_.req.change = m.took.change;
   s_.shown.side = SideView::Changes;
 }
 
@@ -323,7 +323,7 @@ void ShopPanel::take_row(const Model& m, const shop::Catalogue& c, const shop::N
   if (ui::primary_button(with_icon(Icon::Plus, tr("Take into the project")))) take(m, {n.id});
   ImGui::EndDisabled();
   ui::hand_on_hover();
-  if (waiting_ == 0 && !m.shop.error.empty()) wrapped(m.shop.error, theme::col(theme::kRed));
+  if (waiting_ == 0 && !m.took.error.empty()) wrapped(m.took.error, theme::col(theme::kRed));
 }
 
 void ShopPanel::guarantees(const shop::Node& n) {
@@ -350,7 +350,7 @@ void ShopPanel::take(const Model& m, const std::vector<std::string>& nodes) {
   if (const auto* b = m.snap->block(s_.req.selected); call_ && b != nullptr && b->kind != "group") how.users = {b->id};
   how.anyway = how.anyway && m.shop.imported;
   s_.worker.take_nodes(nodes, how);
-  waiting_ = m.shop.takes + 1;
+  waiting_ = m.took.count + 1;
 }
 
 }  // namespace kk::gui

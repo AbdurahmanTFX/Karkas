@@ -38,10 +38,10 @@ TEST_CASE("window: the shop is read when its page is open, what is taken waits f
   shop::TakeOptions how;
   how.users = {"app"};
   w.take_nodes({"cache"}, how);
-  m = wait_for(w, [](const gui::Model& x) { return x.shop.takes == 1; });
+  m = wait_for(w, [](const gui::Model& x) { return x.took.count == 1; });
   REQUIRE(m);
-  CHECK(m->shop.error == "");
-  CHECK(m->shop.change == "C-0001");
+  CHECK(m->took.error == "");
+  CHECK(m->took.change == "C-0001");
   REQUIRE(m->changes.size() == 1);
   CHECK(m->changes[0].status.value == "pending");
   CHECK(m->shop.taken.empty());
@@ -54,10 +54,10 @@ TEST_CASE("window: the shop is read when its page is open, what is taken waits f
   CHECK(std::filesystem::exists(p / "blocks/cache/cache.py"));
   // What it is there for already is no change, and the reason is said.
   w.take_nodes({"cache"}, how);
-  m = wait_for(w, [](const gui::Model& x) { return x.shop.takes == 2; });
+  m = wait_for(w, [](const gui::Model& x) { return x.took.count == 2; });
   REQUIRE(m);
-  CHECK(m->shop.change == "");
-  CHECK(base::contains(m->shop.error, "the project has it already: cache"));
+  CHECK(m->took.change == "");
+  CHECK(base::contains(m->took.error, "the project has it already: cache"));
   CHECK(m->changes.size() == 1);
 }
 

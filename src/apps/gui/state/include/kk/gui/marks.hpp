@@ -2,11 +2,11 @@
 // The counts behind the marks of a block: its pins, open remarks, pending requests, and the member it is assigned to.
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
-#include <utility>
-#include <vector>
 
 #include "kk/gui/worker.hpp"
+#include "kk/project/team.hpp"
 
 namespace kk::gui {
 
@@ -22,21 +22,22 @@ class Marks {
   [[nodiscard]] int remarks(const std::string& block) const;
   // Team mode (docs/adr/0065): the member a block is assigned to ("" = the organizer's), from team.ksl.
   [[nodiscard]] std::string owner_of(const std::string& block) const;
+  [[nodiscard]] const Result<std::optional<project::Team>>& team() const { return team_; }  // none: nobody started one
   void pins_changed() { ++pins_version_; }
   void remarks_changed() { ++remarks_version_; }
   [[nodiscard]] int pins_version() const { return pins_version_; }
   [[nodiscard]] int remarks_version() const { return remarks_version_; }
-  [[nodiscard]] bool has_owners() const { return !owners_.empty(); }  // the project has a team
+  [[nodiscard]] bool has_owners() const { return team_ && team_->has_value() && !(*team_)->assignments.empty(); }
 
  private:
   State& s_;
   std::map<std::string, int> pin_counts_;
-  std::uint64_t pin_counts_serial_ = ~0ULL;
+  std::uint64_t pin_counts_of_ = ~0ULL;  // the reading of the project
   int pins_version_ = 0;  // bumped by every change of a pin made here
   int pin_counts_version_ = -1;
   std::map<std::string, int> remark_counts_;
-  std::vector<std::pair<std::string, std::string>> owners_;
-  std::uint64_t remark_counts_serial_ = ~0ULL;
+  Result<std::optional<project::Team>> team_;
+  std::uint64_t remark_counts_of_ = ~0ULL;
   int remarks_version_ = 0;  // bumped by every change made here
   int remark_counts_version_ = -1;
 };

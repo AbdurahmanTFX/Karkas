@@ -17,8 +17,8 @@ namespace fs = std::filesystem;
 namespace kk::gui {
 
 void Marks::refresh_pins(const Model& m) {
-  if (pin_counts_serial_ == m.serial && pin_counts_version_ == pins_version_) return;
-  pin_counts_serial_ = m.serial;
+  if (pin_counts_of_ == m.reading && pin_counts_version_ == pins_version_) return;
+  pin_counts_of_ = m.reading;
   pin_counts_version_ = pins_version_;
   pin_counts_.clear();
   auto count = [&](const std::string& id, const fs::path& file) {
@@ -39,8 +39,8 @@ int Marks::pins(const std::string& block) const {
 }
 
 void Marks::refresh_remarks(const Model& m) {
-  if (remark_counts_serial_ == m.serial && remark_counts_version_ == remarks_version_) return;
-  remark_counts_serial_ = m.serial;
+  if (remark_counts_of_ == m.reading && remark_counts_version_ == remarks_version_) return;
+  remark_counts_of_ = m.reading;
   remark_counts_version_ = remarks_version_;
   remark_counts_.clear();
   if (auto rs = project::load_remarks(s_.root)) {
@@ -49,15 +49,13 @@ void Marks::refresh_remarks(const Model& m) {
   if (auto qs = project::load_requests(s_.root)) {
     for (const auto& [b, n] : project::pending_requests_by_block(*qs)) remark_counts_[b] += n;
   }
-  owners_.clear();
-  if (auto team = project::load_team(s_.root); team && team->has_value()) {
-    for (const auto& a : (*team)->assignments) owners_.emplace_back(a.block, a.member);
-  }
+  team_ = project::load_team(s_.root);
 }
 
 std::string Marks::owner_of(const std::string& block) const {
-  for (const auto& [root, member] : owners_) {
-    if (block == root || project::Schema::is_under(root, block)) return member;
+  if (!has_owners()) return {};
+  for (const auto& a : (*team_)->assignments) {
+    if (block == a.block || project::Schema::is_under(a.block, block)) return a.member;
   }
   return {};
 }

@@ -126,7 +126,8 @@ class Canvas::Impl {
   void follow_selection(const Frame& f);
   void show_tips(const Frame& f);
   [[nodiscard]] std::string unit_under_mouse(const Frame& f) const;
-  void fit_if_asked(const Frame& f);
+  void fit_level(const Frame& f);
+  void fit_if_asked();
   void set_cursor(const Frame& f);
   // After it:
   void take_background_click(const Frame& f);
@@ -166,6 +167,7 @@ class Canvas::Impl {
 void Canvas::Impl::draw(const Model& m) {
   using P = FrameProfile;
   profile_.start();
+  if (s_.req.scope != m.req.scope) profile_.asked();
   Frame f(m, units_);
   begin(f);
   profile_.mark(P::kPrep);
@@ -178,6 +180,7 @@ void Canvas::Impl::draw(const Model& m) {
   take_clicks(f);
   change_layout(f);
   if (!f.go_into.empty()) s_.enter(f.go_into);
+  if (s_.req.scope != m.req.scope) profile_.asked();
   profile_.mark(P::kAfter);
   profile_.frame_done();
 }
@@ -210,7 +213,7 @@ void Canvas::Impl::draw_schema(Frame& f) {
     menus_.draw(f, lines_);
     layer_.popups(f.m);
   }
-  fit_if_asked(f);
+  fit_if_asked();
   hover_unit_ = unit_under_mouse(f);  // the hover focus of the next frame
   hover_frame_ = f.header_frame;
   set_cursor(f);
@@ -229,6 +232,7 @@ void Canvas::Impl::begin(Frame& f) {
   ed::SetCurrentEditor(editor_.get());
   editor_.use_colors();
   lock_canvas(editor_.get(), f.locked);
+  fit_level(f);
   ed::Begin("schema");
   // The editor starts on its underlay channel: over the grid, under lines and blocks.
   f.underlay = ImGui::GetWindowDrawList()->_Splitter._Current;
@@ -356,14 +360,36 @@ std::string Canvas::Impl::unit_under_mouse(const Frame& f) const {
   return {};
 }
 
+// A level that is opened, or opened in place, is fitted before it is drawn, from where the model puts its blocks and how big it says they are:
+// no frame shows it out of its place (docs/adr/0101). fit_if_asked looks again when they were drawn.
+void Canvas::Impl::fit_level(const Frame& f) {
+  const auto view = view_name(f.m);
+  const bool entered = fitted_view_ != view;
+  if (!entered && !(s_.ask.fit_next && s_.shown.layout != f.m.layout_key)) return;
+  fitted_view_ = view;
+  if (entered) s_.ask.fit_frames = 3;
+  ImVec2 a(FLT_MAX, FLT_MAX);
+  ImVec2 b(-FLT_MAX, -FLT_MAX);
+  for (const auto& n : f.m.graph.nodes) {
+    const auto at = f.m.level.pos.find(n.id);
+    if (at == f.m.level.pos.end()) continue;
+    const ImVec2 p(static_cast<float>(at->second.x), static_cast<float>(at->second.y));
+    const auto [w, h] = layout_.size(f.m, n.id);
+    a = ImVec2(std::min(a.x, p.x), std::min(a.y, p.y));
+    b = ImVec2(std::max(b.x, p.x + w), std::max(b.y, p.y + h));
+  }
+  if (a.x >= b.x) return;
+  const auto& free = s_.room.free;
+  const float text = theme::text_scale();
+  fit_canvas(editor_.get(), a, b, min_, max_, ImVec2(free.min.x, free.min.y + s_.room.chrome_h), free.max, 1.5f * text);
+  text_zoom_.fitted(text);
+  if (f.scope == s_.req.scope) profile_.shown(view);
+}
+
 // When a level is opened, not after every move or resize; into the part of the canvas below the toolbar that no panel covers.
-void Canvas::Impl::fit_if_asked(const Frame& f) {
+void Canvas::Impl::fit_if_asked() {
   const float text = theme::text_scale();
   text_zoom_.follow(editor_.get(), text);
-  if (const auto view = view_name(f.m); fitted_view_ != view) {
-    fitted_view_ = view;
-    s_.ask.fit_frames = 3;
-  }
   if (s_.ask.fit_frames <= 0 || --s_.ask.fit_frames > 0) return;
   const auto& free = s_.room.free;
   fit_canvas(editor_.get(), min_, max_, ImVec2(free.min.x, free.min.y + s_.room.chrome_h), free.max, 1.5f * text);

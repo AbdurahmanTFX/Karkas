@@ -83,8 +83,8 @@ bool Ui::draw(const std::shared_ptr<const Model>& model) {
   loading_since_ = -1;
   show_chosen_change(*m);
   // The selected block is gone (removed, renamed): the block of the level shown is selected, at the
-  // top the project. Only on a model made for this selection, never on one that lags behind it.
-  if (!s_.req.selected.empty() && m->req.selected == s_.req.selected && m->snap->block(s_.req.selected) == nullptr) {
+  // top the project. Only on a model made for this selection and for the project as it is, never on one that lags behind them.
+  if (!s_.req.selected.empty() && m->settled && m->req.selected == s_.req.selected && m->snap->block(s_.req.selected) == nullptr) {
     s_.select(m->snap->block(s_.req.scope) != nullptr ? s_.req.scope : "");
   }
   chat_.follow_selection(*m);
