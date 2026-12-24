@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
@@ -50,6 +51,40 @@ const theme::Ink kNoteColor{theme::kAccentSoft};
 
 const theme::Ink kTopicColor{theme::kTextMuted};
 
+// The tabs of a page and a line under them over the whole panel; the first word stands over the text of the page.
+bool tab_row(const char* id, const std::vector<ui::TextTab>& tabs, int* sel) {
+  ImGui::SetCursorPosX(std::max(0.0f, ImGui::GetCursorPosX() - std::round(ImGui::GetFontSize() * 0.6f)));
+  const bool changed = ui::text_tabs(id, tabs, sel);
+  const ImVec2 p = ImGui::GetWindowPos();
+  const float y = ImGui::GetItemRectMax().y;
+  ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x, y), ImVec2(p.x + ImGui::GetWindowWidth(), y), ImGui::GetColorU32(theme::col(theme::kBorder)));
+  ImGui::Spacing();
+  return changed;
+}
+
+void count_kinds(const analysis::Snapshot& snap, bool notes) {
+  std::map<std::string, int> kinds;
+  for (const auto& x : snap.blocks) ++kinds[x.kind];
+  for (const auto& [k, n] : kinds) {
+    const ImVec4 color = k == "group" ? kFolderColor : k == "entry" ? kEntryColor : k == "shared" ? kSharedColor : theme::col(theme::kAccentSoft);
+    ImGui::TextColored(color, "%s", icon(notes && k == "leaf" ? Icon::File : kind_icon(k)));
+    ImGui::SameLine();
+    ui::name_value(tr_kind(k), std::to_string(n));
+  }
+}
+
+void count_statuses(const analysis::Snapshot& snap) {
+  std::map<std::string, int> statuses;
+  for (const auto& x : snap.blocks) {
+    if (x.kind != "group") ++statuses[x.status];
+  }
+  for (const auto& [st, n] : statuses) {
+    ImGui::TextColored(status_color(st), "%s", icon(Icon::Dot));
+    ImGui::SameLine(0, 2);
+    ui::name_value(tr_status(st), std::to_string(n));
+  }
+}
+
 }  // namespace
 
 // --- editing in place (ADR 0033) -------------------------------------------------------------
@@ -79,15 +114,14 @@ void Inspector::card_editor(const Model& m, const analysis::BlockRow& b) {
     ImGui::SameLine(0, 4);
     if (ui::icon_button("in_card2", Icon::Card, tr("Open card in editor"))) s_.open_file(b.dir + "/block.ksl");
     ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::col(theme::kEditorBg));
-    ImGui::BeginChild("cardtext", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
+    ImGui::BeginChild("cardtext", ImVec2(0, 0), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);  // the rest of the tab
     ui::ksl_text(m.card_text);
     ImGui::EndChild();
     ImGui::PopStyleColor();
     return;
   }
-  int lines = 1;
-  for (char c : card_edit_buf_) lines += c == '\n' ? 1 : 0;
-  float h = std::clamp(static_cast<float>(lines + 2), 6.0f, 30.0f) * ImGui::GetTextLineHeight() + ImGui::GetStyle().FramePadding.y * 2;
+  // The rest of the tab but the buttons.
+  const float h = std::max(ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing(), 6 * ImGui::GetTextLineHeight());
   ImGui::PushFont(theme::mono_font());
   ImGui::PushStyleColor(ImGuiCol_FrameBg, theme::col(theme::kEditorBg));
   // Typing again after a cancelled preview: the next change on disk is not this edit.
@@ -165,7 +199,7 @@ void Inspector::guarantees(const Model& m, const analysis::BlockRow& b) {
 
 void Inspector::pins_of(const std::string& block, const std::string& dir, bool group) {
   const fs::path file = block.empty() ? s_.root / "pins.ksl" : s_.root / dir / "pins.ksl";
-  const std::string key = block + "|" + std::to_string(marks_.pins_version());
+  const std::string key = fmt::format("{}|{}|{}", block, marks_.pins_version(), reading_);
   if (pins_key_ != key) {
     pins_key_ = key;
     pins_shown_.clear();
@@ -268,7 +302,7 @@ void Inspector::pins_of(const std::string& block, const std::string& dir, bool g
 }
 
 void Inspector::remarks_of(const std::string& block) {
-  const std::string key = block + "|" + std::to_string(marks_.remarks_version());
+  const std::string key = fmt::format("{}|{}|{}", block, marks_.remarks_version(), reading_);
   if (remarks_key_ != key) {
     remarks_key_ = key;
     remarks_shown_.clear();
@@ -409,17 +443,16 @@ void Inspector::remarks_of(const std::string& block) {
   ImGui::PopTextWrapPos();
 }
 
-void Inspector::team_project() {
+void Inspector::team_project(const Model& m) {
   ImGui::PushTextWrapPos(0);
-  auto team = project::load_team(s_.root);
+  const auto& team = marks_.team();
   if (!team) {
     ImGui::TextColored(theme::col(theme::kRed), "%s", team.error().message.c_str());
   } else if (!team->has_value()) {
     ui::muted("%s", tr("One person"));
     if (ImGui::Button(with_icon(Icon::Agent, tr("Start a team (team.ksl)")).c_str())) {
       project::Team t;
-      auto schema = project::load_schema(s_.root);
-      t.project = schema && !schema->project.name.empty() ? schema->project.name : s_.root.filename().string();
+      t.project = m.schema && !m.schema->project.name.empty() ? m.schema->project.name : s_.root.filename().string();
       auto r = project::save_team(s_.root, t);
       team_msg_ = r ? std::string() : r.error().message;
       marks_.remarks_changed();
@@ -427,12 +460,12 @@ void Inspector::team_project() {
   } else {
     const auto& t = **team;
     ui::muted("%s", fmt::format(fmt::runtime(tr("organizer {}")), t.organizer).c_str());
-    for (const auto& m : t.members) {
+    for (const auto& who : t.members) {
       std::string blocks;
       for (const auto& a : t.assignments) {
-        if (a.member == m.name) blocks += (blocks.empty() ? "" : ", ") + a.block;
+        if (a.member == who.name) blocks += (blocks.empty() ? "" : ", ") + a.block;
       }
-      ImGui::TextUnformatted(fmt::format("{} {}{}", icon(Icon::Agent), m.name, m.role == "owner" ? "" : std::string(" · ") + tr("observer")).c_str());
+      ImGui::TextUnformatted(fmt::format("{} {}{}", icon(Icon::Agent), who.name, who.role == "owner" ? "" : std::string(" · ") + tr("observer")).c_str());
       if (!blocks.empty()) {
         ImGui::SameLine();
         ui::muted("%s", blocks.c_str());
@@ -461,13 +494,9 @@ void Inspector::team_project() {
   ImGui::PopTextWrapPos();
 }
 
-void Inspector::team_block(const std::string& block) {
-  if (!marks_.has_owners() && !project::load_team(s_.root).value_or(std::nullopt)) return;  // no team: nothing to show
-  auto team = project::load_team(s_.root);
-  if (!team || !team->has_value()) return;
-  auto t = **team;
-  auto schema = project::load_schema(s_.root);
-  if (!schema) return;
+void Inspector::team_block(const Model& m, const std::string& block) {
+  if (!marks_.team() || !marks_.team()->has_value() || !m.schema) return;  // no team: nothing to show
+  auto t = **marks_.team();
   ImGui::PushID("team_block");
   ImGui::PushTextWrapPos(0);
   if (const auto* a = t.assignment_of(block)) {
@@ -482,8 +511,8 @@ void Inspector::team_block(const std::string& block) {
       }
       // What the member gets: their workspace, as karkas team export makes it.
       if (ImGui::TreeNode(fmt::format(fmt::runtime(tr("What {} gets")), a->member).c_str())) {
-        auto bnd = project::boundary_of(*schema, block);
-        auto p = project::projection_of(*schema, bnd);
+        auto bnd = project::boundary_of(*m.schema, block);
+        auto p = project::projection_of(*m.schema, bnd);
         ui::muted("%s", fmt::format(fmt::runtime(tr("boundary {}: exported {}; relies on {}")), bnd.hash,
                                     bnd.exported.empty() ? "-" : base::join(bnd.exported, ", "), bnd.foreign.empty() ? "-" : base::join(bnd.foreign, ", "))
                             .c_str());
@@ -495,8 +524,8 @@ void Inspector::team_block(const std::string& block) {
     }
   } else {
     std::vector<std::string> owners;
-    for (const auto& m : t.members) {
-      if (m.role == "owner") owners.push_back(m.name);
+    for (const auto& who : t.members) {
+      if (who.role == "owner") owners.push_back(who.name);
     }
     if (!owners.empty()) {
       team_pick_ = std::clamp(team_pick_, 0, static_cast<int>(owners.size()) - 1);
@@ -513,7 +542,7 @@ void Inspector::team_block(const std::string& block) {
         if (auto why = project::nested_assign_problem(s_.root, block); !why.empty()) {
           r = std::unexpected(kk::Error{"E13", why, {}});
         } else {
-          r = project::assign_block(t, *schema, block, owners[static_cast<std::size_t>(team_pick_)]);
+          r = project::assign_block(t, *m.schema, block, owners[static_cast<std::size_t>(team_pick_)]);
         }
         if (r) r = project::save_team(s_.root, t);
         team_msg_ = r ? std::string() : r.error().message;
@@ -541,6 +570,8 @@ void Inspector::draw_empty() {
 }
 
 void Inspector::draw(const Model& m) {
+  s_.req.agent_view = false;  // until its section is seen open
+  reading_ = m.reading;
   bool open = true;
   bool visible = tiles_.begin(Tile::Inspector, tr("Inspector"), &open, theme::kSideBg, ImVec2(12, 8));
   if (visible && tiles_.alone()) {
@@ -557,50 +588,7 @@ void Inspector::draw(const Model& m) {
   }
   const auto* b = s_.req.selected.empty() ? nullptr : m.snap->block(s_.req.selected);
   if (b == nullptr) {
-    // Overview of the project until a block is selected.
-    const auto& snap = *m.snap;
-    ImFont* big = theme::icon_font_big();
-    ImVec2 p0 = ImGui::GetCursorScreenPos();
-    ImGui::GetWindowDrawList()->AddText(big, big->FontSize, p0, ImGui::GetColorU32(kFolderColor), icon(Icon::Home));
-    ImGui::SetCursorScreenPos(ImVec2(p0.x + big->FontSize + 10, p0.y - 2));
-    ImGui::BeginGroup();
-    ImGui::TextUnformatted(snap.project.c_str());
-    ui::muted("%s", ui::ellipsize_path(s_.root.string(), ImGui::GetContentRegionAvail().x).c_str());
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", s_.root.string().c_str());
-    ImGui::EndGroup();
-    ImGui::Spacing();
-    std::map<std::string, int> kinds, statuses;
-    for (const auto& x : snap.blocks) {
-      kinds[x.kind]++;
-      if (x.kind != "group") statuses[x.status]++;
-    }
-    if (ui::section((std::string(tr("PROJECT")) + "###proj_over").c_str())) {
-      for (const auto& [k, n] : kinds) {
-        ImVec4 ic = k == "group" ? kFolderColor : k == "entry" ? kEntryColor : k == "shared" ? kSharedColor : theme::col(theme::kAccentSoft);
-        ImGui::TextColored(ic, "%s", icon(s_.notes && k == "leaf" ? Icon::File : kind_icon(k)));
-        ImGui::SameLine();
-        ui::name_value(tr_kind(k), std::to_string(n));
-      }
-      ImGui::Spacing();
-    }
-    if (m.formulas && m.formulas->scope.empty() && m.formulas->marked > 0) {
-      const auto title = fmt::format("{} ({}/{})###proj_formulas", tr("PARTS AND FORMULAS"), m.formulas->marked, m.formulas->all);
-      if (ui::section(title.c_str())) formulas(m, "");
-    }
-    if (!s_.notes) {
-      marks_.refresh_pins(m);
-      const int pins = marks_.pins("");
-      if (ui::section(ui::counted(tr("PINNED FOR THE PROJECT"), pins, "###proj_pins").c_str(), pins > 0)) pins_of("", "", true);
-      marks_.refresh_remarks(m);
-      if (ui::section((std::string(tr("TEAM")) + "###proj_team").c_str(), marks_.has_owners())) team_project();
-    }
-    if (!s_.notes && !statuses.empty() && ui::section((std::string(tr("STATUSES")) + "###proj_st").c_str())) {
-      for (const auto& [st, n] : statuses) {
-        ImGui::TextColored(status_color(st), "%s", icon(Icon::Dot));
-        ImGui::SameLine(0, 2);
-        ui::name_value(tr_status(st), std::to_string(n));
-      }
-    }
+    overview(m);
     ImGui::End();
     return;
   }
@@ -609,126 +597,112 @@ void Inspector::draw(const Model& m) {
     ImGui::End();
     return;
   }
-  // Header: big kind icon in the block's color, name, id.
+  marks_.refresh_pins(m);
+  marks_.refresh_remarks(m);
+  header(m, *b);
+  const bool group = b->kind == "group";
+  const std::size_t files = group || m.req.selected != b->id ? 0 : m.files.size();
+  int tab = s_.settings.inspector_tab;
+  if (tab_row("tabs", {{.text = tr("Files"), .note = files > 0 ? std::to_string(files) : std::string()},
+                       {.text = tr("Block")},
+                       {.text = tr("Conditions"), .count = marks_.remarks(b->id)},
+                       {.text = tr("Code")}},
+              &tab)) {
+    s_.settings.inspector_tab = tab;
+    s_.settings_changed();
+  }
+  // Each tab keeps its place.
+  ImGui::BeginChild(("tab" + std::to_string(tab)).c_str(), ImVec2(0, 0), ImGuiChildFlags_None);
+  if (tab == 0) files_tab(m, *b);
+  if (tab == 1) block_tab(m, *b);
+  if (tab == 2) conditions_tab(m, *b);
+  if (tab == 3) card_editor(m, *b);
+  ImGui::EndChild();
+  ImGui::End();
+}
+
+// Until a block is selected.
+void Inspector::overview(const Model& m) {
+  const auto& snap = *m.snap;
+  ImFont* big = theme::icon_font_big();
+  ImVec2 p0 = ImGui::GetCursorScreenPos();
+  ImGui::GetWindowDrawList()->AddText(big, big->FontSize, p0, ImGui::GetColorU32(kFolderColor), icon(Icon::Home));
+  ImGui::SetCursorScreenPos(ImVec2(p0.x + big->FontSize + 10, p0.y - 2));
+  ImGui::BeginGroup();
+  ImGui::TextUnformatted(snap.project.c_str());
+  ui::muted("%s", ui::ellipsize_path(s_.root.string(), ImGui::GetContentRegionAvail().x).c_str());
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", s_.root.string().c_str());
+  ImGui::EndGroup();
+  ImGui::Spacing();
+  if (s_.notes) {
+    count_kinds(snap, true);
+    return;
+  }
+  marks_.refresh_pins(m);
+  marks_.refresh_remarks(m);
+  (void)tab_row("project_tabs", {{.text = tr("Project")}, {.text = tr("Conditions")}}, &project_tab_);
+  ImGui::BeginChild(project_tab_ == 0 ? "project" : "for_all", ImVec2(0, 0), ImGuiChildFlags_None);
+  if (project_tab_ == 0) {
+    count_kinds(snap, false);
+    ImGui::Spacing();
+    if (ui::section((std::string(tr("STATUSES")) + "###proj_st").c_str())) count_statuses(snap);
+    if (m.formulas && m.formulas->scope.empty() && m.formulas->marked > 0) {
+      const auto title = fmt::format("{} ({}/{})###proj_formulas", tr("FORMAL PROMISES"), m.formulas->marked, m.formulas->all);
+      if (ui::section(title.c_str())) formulas(m, "");
+    }
+  } else {
+    if (ui::section(ui::counted(tr("PINNED FOR THE PROJECT"), marks_.pins(""), "###proj_pins").c_str())) pins_of("", "", true);
+    if (ui::section((std::string(tr("TEAM")) + "###proj_team").c_str())) team_project(m);
+  }
+  ImGui::EndChild();
+}
+
+// Big kind icon in the block's color, name, id, what it is for, what to do with it.
+void Inspector::header(const Model& m, const analysis::BlockRow& b) {
   auto* dl = ImGui::GetWindowDrawList();
   ImVec2 p = ImGui::GetCursorScreenPos();
   ImFont* big = theme::icon_font_big();
-  ImVec4 ic = b->kind == "group" ? kFolderColor : b->kind == "entry" ? kEntryColor : b->kind == "shared" ? kSharedColor : s_.color_of(m, b->id);
-  dl->AddText(big, big->FontSize, p, ImGui::GetColorU32(ic), icon(kind_icon(b->kind)));
+  ImVec4 ic = b.kind == "group" ? kFolderColor : b.kind == "entry" ? kEntryColor : b.kind == "shared" ? kSharedColor : s_.color_of(m, b.id);
+  dl->AddText(big, big->FontSize, p, ImGui::GetColorU32(ic), icon(kind_icon(b.kind)));
   ImGui::SetCursorScreenPos(ImVec2(p.x + big->FontSize + 10, p.y - 2));
   ImGui::BeginGroup();
   ImGui::PushFont(theme::title_font());
-  ImGui::TextUnformatted(ui::ellipsize(project::last_segment(b->id), ImGui::GetContentRegionAvail().x).c_str());
+  ImGui::TextUnformatted(ui::ellipsize(project::last_segment(b.id), ImGui::GetContentRegionAvail().x).c_str());
   ImGui::PopFont();
-  if (const std::string in = project::parent_id(b->id); !in.empty()) {
+  if (const std::string in = project::parent_id(b.id); !in.empty()) {
     ui::muted("%s", ui::ellipsize(in, ImGui::GetContentRegionAvail().x).c_str());
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", b->id.c_str());
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", b.id.c_str());
   }
   ImGui::EndGroup();
   ImGui::Spacing();
-  ui::badge(tr_kind(b->kind), with_alpha(ic, 0.25f), ic);
-  ui::same_line_if_fits(ui::pill_width(tr_status(b->status)), 6);
-  ui::status_pill(tr_status(b->status), s_.lit.active.contains(b->id) ? theme::col(theme::kYellow) : status_color(b->status));
-  if (!b->thread.empty()) {
-    const std::string thread = std::string(tr("thread")) + " " + b->thread;
+  ui::badge(tr_kind(b.kind), with_alpha(ic, 0.25f), ic);
+  ui::same_line_if_fits(ui::pill_width(tr_status(b.status)), 6);
+  ui::status_pill(tr_status(b.status), s_.lit.active.contains(b.id) ? theme::col(theme::kYellow) : status_color(b.status));
+  if (!b.thread.empty()) {
+    const std::string thread = std::string(tr("thread")) + " " + b.thread;
     ui::same_line_if_fits(ImGui::CalcTextSize(thread.c_str()).x, 10);
     ui::muted("%s", ui::ellipsize(thread, ImGui::GetContentRegionAvail().x).c_str());
   }
   ImGui::Spacing();
   ImGui::PushTextWrapPos(0);
-  if (!b->review.empty()) ImGui::TextColored(theme::col(theme::kOrange), "%s", b->review.c_str());
-  ImGui::TextUnformatted(b->purpose.c_str());
+  if (!b.review.empty()) ImGui::TextColored(theme::col(theme::kOrange), "%s", b.review.c_str());
+  ImGui::TextUnformatted(b.purpose.c_str());
   ImGui::PopTextWrapPos();
   ImGui::Spacing();
   if (ui::icon_button("in_chat", Icon::Chat, tr("Chat about this block"))) {  // the changes stay inside this block
-    s_.ask_about({ChatScope::Kind::Block, b->id});
+    s_.ask_about({ChatScope::Kind::Block, b.id});
   }
-  if (b->kind == "group") {
+  if (b.kind == "group") {
     ImGui::SameLine(0, 2);
-    if (ui::icon_button("in_enter", Icon::Layers, tr("Enter"))) s_.enter(b->id);
+    if (ui::icon_button("in_enter", Icon::Layers, tr("Enter"))) s_.enter(b.id);
   }
   ImGui::SameLine(0, 2);
-  if (ui::icon_button("in_schema", Icon::Schema, tr("Show on the schema"))) s_.go_to(m, b->id);
+  if (ui::icon_button("in_schema", Icon::Schema, tr("Show on the schema"))) s_.go_to(m, b.id);
   ImGui::SameLine(0, 2);
-  if (ui::icon_button("in_card", Icon::Card, tr("Open card in editor"))) s_.open_file(b->dir + "/block.ksl");
+  if (ui::icon_button("in_card", Icon::Card, tr("Open card in editor"))) s_.open_file(b.dir + "/block.ksl");
   ImGui::SameLine(0, 2);
-  if (ui::icon_button("in_folder", Icon::Folder, tr("Open folder"))) s_.worker.open_block_folder(b->id);
+  if (ui::icon_button("in_folder", Icon::Folder, tr("Open folder"))) s_.worker.open_block_folder(b.id);
   ImGui::Spacing();
-  ImGui::BeginChild("insp", ImVec2(0, 0), ImGuiChildFlags_None);
-  if (ui::section((std::string(tr("CARD")) + "###card").c_str())) card_editor(m, *b);
-  auto ports = m.snap->ports_of(b->id);
-  if (!ports.empty() && ui::section(ui::counted(tr("PORTS"), ports.size(), "###ports").c_str())) {
-    // Names whole, up to half of the width; what is cut is in the tooltip.
-    const float half = ImGui::GetContentRegionAvail().x * 0.5f - ImGui::GetFontSize() * 1.6f;
-    auto cut = [](const std::string& text, float width, ImU32 color) {
-      const std::string shown = ui::ellipsize(text, width);
-      ImGui::TextColored(theme::col(color), "%s", shown.c_str());
-      return shown != text && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort);
-    };
-    if (ImGui::BeginTable("ports", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_NoSavedSettings)) {
-      ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed);
-      ImGui::TableSetupColumn("signature", ImGuiTableColumnFlags_WidthStretch);
-      for (const auto* pr : ports) {
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImVec4 dc = pr->dir == "in" ? theme::col(theme::kTeal) : pr->dir == "out" ? theme::col(theme::kTextMuted) : theme::col(theme::kPurple);
-        ImGui::TextColored(dc, "%s", icon(pr->dir == "fn" ? Icon::Play : Icon::Dot));
-        ImGui::SameLine(0, 4);
-        if (cut(pr->name, half, theme::kText)) ImGui::SetTooltip("%s", pr->name.c_str());
-        ImGui::TableNextColumn();
-        ImGui::PushFont(theme::mono_font());
-        const bool tip = cut(pr->signature, ImGui::GetContentRegionAvail().x, theme::kTextMuted);
-        ImGui::PopFont();
-        if (tip) ImGui::SetTooltip("%s", pr->signature.c_str());
-      }
-      ImGui::EndTable();
-    }
-  }
-  {
-    auto it = m.snap->invariants.find(b->id);
-    std::size_t n = it != m.snap->invariants.end() ? it->second.size() : 0;
-    // Guarantees belong to leaves and shared blocks (3.8): shown (and editable) for them even when none is written yet.
-    bool can_have = b->kind == "leaf" || b->kind == "shared";
-    if ((n > 0 || can_have) && ui::section(ui::counted(tr("INVARIANTS"), n, "###inv").c_str())) guarantees(m, *b);
-  }
-  {
-    const auto* f = m.formulas && m.formulas->scope == b->id ? m.formulas.get() : nullptr;
-    const std::string title = f != nullptr && f->all > 0 ? fmt::format("{} ({}/{})", tr("PARTS AND FORMULAS"), f->marked, f->all) : std::string(tr("PARTS AND FORMULAS"));
-    if (ui::section((title + "###formulas").c_str(), f != nullptr && f->marked > 0)) formulas(m, b->id);
-  }
-  if (!s_.notes) {
-    marks_.refresh_pins(m);
-    const int pins = marks_.pins(b->id);
-    if (ui::section(ui::counted(tr("PINNED"), pins, "###pins").c_str(), pins > 0)) pins_of(b->id, b->dir, b->kind == "group");
-    marks_.refresh_remarks(m);
-    team_block(b->id);
-    const int notes = marks_.remarks(b->id);
-    if (ui::section(ui::counted(tr("REMARKS AND REQUESTS"), notes, "###remarks").c_str(), notes > 0)) remarks_of(b->id);
-  }
-  if (auto it = m.snap->history.find(b->id);
-      it != m.snap->history.end() && ui::section(ui::counted(tr("HISTORY"), it->second.size(), "###hist").c_str(), false)) {
-    for (const auto& [t, text] : it->second) {
-      ImGui::TextColored(theme::col(theme::kAccentSoft), "%s", t.c_str());
-      ImGui::SameLine();
-      ImGui::TextWrapped("%s", text.c_str());
-    }
-  }
-  if (!m.files.empty() && ui::section(ui::counted(tr("FILES"), m.files.size(), "###files").c_str())) {
-    for (const auto& f : m.files) {
-      const std::string shown = ui::ellipsize_path(f, ImGui::GetContentRegionAvail().x - ImGui::GetFontSize() * 2.0f);
-      std::string label = with_icon(f.ends_with(".ksl") ? Icon::Card : Icon::Code, shown);
-      if (ImGui::Selectable((label + "##" + f).c_str(), s_.req.open_file == f)) s_.open_file(f);
-      if (shown != f && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", f.c_str());
-    }
-  }
-  s_.req.agent_view = ui::section((std::string(tr("WHAT THE AGENTS SEE")) + "###view").c_str(), false);
-  if (s_.req.agent_view) {
-    ImGui::PushFont(theme::mono_font());
-    ImGui::TextUnformatted(m.view_text.c_str());
-    ImGui::PopFont();
-  }
-  ImGui::EndChild();
-  ImGui::End();
 }
 
 // --- inspector ----------------------------------------------------------------------------------------

@@ -20,6 +20,7 @@ TEST_CASE("settings are saved and loaded, sizes clamped") {
   s.schema_locked = true;
   s.palette = "nord";
   s.light = true;
+  s.inspector_tab = 3;
   REQUIRE(save_settings(s));
   CHECK(settings_path() == dir.path() / "karkas" / "gui.json");
   auto l = load_settings();
@@ -28,11 +29,13 @@ TEST_CASE("settings are saved and loaded, sizes clamped") {
   CHECK(l.schema_locked);
   CHECK(l.palette == "nord");
   CHECK(l.light);
-  REQUIRE(kk::base::write_file(settings_path(), R"({"language":"en","block_scale":0.01})"));
+  CHECK(l.inspector_tab == 3);
+  REQUIRE(kk::base::write_file(settings_path(), R"({"language":"en","block_scale":0.01,"inspector_tab":9})"));
   l = load_settings();
   CHECK(l.lang == Lang::En);
   CHECK(l.palette.empty());  // the first one
   CHECK_FALSE(l.light);
+  CHECK(l.inspector_tab == 3);  // there are four
   CHECK_FALSE(l.schema_locked);  // free unless locked on purpose
   CHECK(l.block_scale == doctest::Approx(kMinBlockScale));  // never shrinks to a dot
   unsetenv("XDG_CONFIG_HOME");

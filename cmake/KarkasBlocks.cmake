@@ -4,7 +4,7 @@
 #   kk_block([LIBS <libraries of others>...] [PUBLIC_LIBS <the same, seen through the leaf's headers>...]
 #            [TEST_LIBS <...>...] [SLOW "<test case>"...] [SERIAL "<test case>"...])
 #
-# tests/contract holds what a block promises through its api, tests/unit what it keeps inside.
+# tests/contract holds what a block promises through its api, tests/unit what it keeps inside: only these see the headers of src/.
 #
 # src/base/text/{block.ksl,include,src,tests} -> the library kk_base_text, the program kk_base_text_tests, the CTest
 # names "base.text/<test case>" and the label "base.text" (`ctest -L base` runs a whole layer). SLOW test cases (real
@@ -46,7 +46,12 @@ function(kk_block)
   target_link_libraries(${target} PUBLIC ${links} ${ARG_PUBLIC_LIBS} PRIVATE ${ARG_LIBS})
   kk_set_warnings(${target})
   set_property(GLOBAL APPEND PROPERTY KK_BLOCKS ${target})
-  file(GLOB tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/contract/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/*.cpp")
+  file(GLOB tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/contract/*.cpp")
+  file(GLOB unit_tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/*.cpp")
+  if(unit_tests)
+    set_source_files_properties(${unit_tests} PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    list(APPEND tests ${unit_tests})
+  endif()
   if(KARKAS_TESTS AND tests)
     kk_tests(${id} SOURCES ${tests} LIBS ${target} ${ARG_LIBS} ${ARG_TEST_LIBS} SLOW ${ARG_SLOW} SERIAL ${ARG_SERIAL})
   endif()

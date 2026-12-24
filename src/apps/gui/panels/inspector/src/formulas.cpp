@@ -1,11 +1,12 @@
-// What the parts of a block guarantee, in the inspector (docs/adr/0095): each guarantee with what stands behind it; a click opens
-// the code that shows it, the tick confirms it. A model writes the formulas on request, the price is told first.
+// The formal promises of a block, in the inspector: the formulas of its parts (docs/adr/0095), each guarantee with what stands
+// behind it; a click opens the code that shows it, the tick confirms it. A model writes them on request, the price is told first.
 #include <fmt/format.h>
 #include <imgui.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -70,6 +71,27 @@ void tip(const std::string& text) {
   ImGui::EndTooltip();
 }
 
+// Where a need is met, in words (guarantees::Met).
+std::string met_by(const guarantees::Sheet::Need& n) {
+  constexpr std::string_view kTrusted = "trusted ";
+  if (n.open) return tr("needed, nobody gives it");
+  if (n.by == "unknown") return tr("who gives it is not known: a block it uses has no promises yet");
+  if (n.by == "outside") return tr("given by the surroundings: a person, the system, another program");
+  if (n.by.starts_with(kTrusted)) return fmt::format(fmt::runtime(tr("expected of {}, on its word")), n.by.substr(kTrusted.size()));
+  return std::string(tr("needed from")) + " " + n.by;
+}
+
+// The needs of several parts that say the same, once.
+std::vector<std::vector<const guarantees::Sheet::Need*>> alike(const std::vector<guarantees::Sheet::Need>& needs) {
+  std::vector<std::vector<const guarantees::Sheet::Need*>> out;
+  for (const auto& n : needs) {
+    const auto it = std::ranges::find_if(out, [&](const auto& same) { return same.front()->claim == n.claim && same.front()->by == n.by && same.front()->open == n.open; });
+    if (it == out.end()) out.push_back({&n});
+    else it->push_back(&n);
+  }
+  return out;
+}
+
 void more_rows(std::size_t all) {
   if (all > kMostRows) ui::muted("%s", fmt::format(fmt::runtime(tr("and {} more")), all - kMostRows).c_str());
 }
@@ -104,15 +126,18 @@ void Inspector::guarantee_row(const guarantees::Sheet::Give& g, const std::strin
   ImGui::PopID();
 }
 
-void Inspector::need_row(const guarantees::Sheet::Need& n) {
+void Inspector::need_row(const std::vector<const guarantees::Sheet::Need*>& same) {
+  const auto& n = *same.front();
   ImGui::PushID(n.ref.c_str());
   ImGui::AlignTextToFramePadding();
   ImGui::TextColored(theme::col(n.open ? theme::kRed : theme::kTextMuted), "%s", icon(n.open ? Icon::Error : Icon::Link));
   ImGui::SameLine(0, 6);
-  (void)claim_text("need", n.claim, theme::col(theme::kTextMuted));
-  tip(n.ref + "\n" + std::string(base::trim(n.means)));
+  (void)claim_text("need", n.claim + (same.size() > 1 ? fmt::format("  ×{}", same.size()) : ""), theme::col(theme::kTextMuted));
+  std::string more;
+  for (std::size_t i = 0; i < same.size() && i < 12; ++i) more += same[i]->ref + "\n";
+  tip(more + std::string(base::trim(n.means)));
   ImGui::Indent(ImGui::GetFontSize() * 1.4f);
-  note(n.open ? std::string(tr("needed, nobody gives it")) : std::string(tr("needed from")) + " " + (n.by == "outside" ? tr("the outside") : n.by), theme::col(theme::kTextMuted));
+  note(met_by(n), theme::col(theme::kTextMuted));
   ImGui::Unindent(ImGui::GetFontSize() * 1.4f);
   ImGui::PopID();
 }
@@ -126,16 +151,19 @@ void Inspector::outside_rows(const Model& m, const guarantees::Sheet& f) {
     ImGui::PopID();
   }
   more_rows(f.stale.size());
-  if (!f.gives.empty() || !f.needs.empty()) ui::muted("%s", tr("What the outside may rely on"));
+  if (!f.gives.empty()) note(tr("Others may rely on"), theme::col(theme::kTextMuted));
   for (std::size_t i = 0; i < f.gives.size() && i < kMostRows; ++i) guarantee_row(f.gives[i], "");
   more_rows(f.gives.size());
-  for (std::size_t i = 0; i < f.needs.size() && i < kMostRows; ++i) need_row(f.needs[i]);
-  more_rows(f.needs.size());
+  const auto needs = alike(f.needs);
+  if (!needs.empty()) note(tr("Expected from outside"), theme::col(theme::kTextMuted));
+  for (std::size_t i = 0; i < needs.size() && i < kMostRows; ++i) need_row(needs[i]);
+  more_rows(needs.size());
 }
 
 void Inspector::formulas(const Model& m, const std::string& scope) {
   const auto* f = m.formulas && m.formulas->scope == scope ? m.formulas.get() : nullptr;
-  if (f == nullptr || f->marked == 0) ui::muted("%s", tr("None yet"));
+  if (m.formulas_come) ui::muted("%s", tr("being read…"));
+  else if (f == nullptr || f->marked == 0) ui::muted("%s", tr("None yet"));
   if (f != nullptr && !f->leaf && f->marked > 0) outside_rows(m, *f);
   if (f != nullptr && f->leaf) {
     for (const auto& p : f->parts) {
@@ -143,17 +171,17 @@ void Inspector::formulas(const Model& m, const std::string& scope) {
       const bool open = ImGui::TreeNodeEx(head.c_str(), f->parts.size() <= 6 && !p.gives.empty() ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None);
       tip(base::join(p.functions, ", "));
       if (!open) continue;
-      if (p.gives.empty()) ui::muted("%s", tr("no formula yet"));
+      if (p.gives.empty()) ui::muted("%s", tr("no promises yet"));
       if (p.behind) {
         ImGui::PushID("whole");
         ImGui::AlignTextToFramePadding();
         note(tr("there is new or changed code nobody looked at"), theme::col(theme::kOrange));
-        if (ui::icon_button("confirm", Icon::Check, tr("Confirm the whole part: I looked at its code, the formula says what it does"))) s_.worker.confirm_guarantees(p.id, {});
+        if (ui::icon_button("confirm", Icon::Check, tr("Confirm the whole part: I looked at its code, the promises say what it does"))) s_.worker.confirm_guarantees(p.id, {});
         ImGui::PopID();
       }
       for (std::size_t i = 0; i < p.gives.size() && i < kMostRows; ++i) guarantee_row(p.gives[i], p.id);
       more_rows(p.gives.size());
-      for (std::size_t i = 0; i < p.needs.size() && i < kMostRows; ++i) need_row(p.needs[i]);
+      for (std::size_t i = 0; i < p.needs.size() && i < kMostRows; ++i) need_row({&p.needs[i]});
       more_rows(p.needs.size());
       ImGui::TreePop();
     }
@@ -161,10 +189,10 @@ void Inspector::formulas(const Model& m, const std::string& scope) {
   if (scope.empty()) return;  // the whole project is marked from the command line, after its price
   ImGui::Spacing();
   const bool again = f != nullptr && f->marked > 0;
-  if (ui::icon_button("write_formulas", Icon::Agent, tr("A model reads the code part by part and writes what each part guarantees"), false, again ? tr("Bring up to date") : tr("Write the formulas"))) ImGui::OpenPopup("formulas_ask");
+  if (ui::icon_button("write_formulas", Icon::Agent, tr("A model reads the code part by part and writes what each part guarantees"), false, again ? tr("Bring up to date") : tr("Write the promises"))) ImGui::OpenPopup("formulas_ask");
   if (ImGui::BeginPopup("formulas_ask")) {
     ImGui::PushTextWrapPos(ImGui::GetFontSize() * 22);
-    ImGui::TextUnformatted(tr("A model reads the code of the parts without a formula or behind their code. [spec] budget_usd of karkas.toml stops it."));
+    ImGui::TextUnformatted(tr("A model reads the code of the parts without promises or behind their code. [spec] budget_usd of karkas.toml stops it."));
     ImGui::PopTextWrapPos();
     if (ImGui::Button(tr("Only the price"))) {
       s_.run_command("/spec mark " + scope + " --dry-run");

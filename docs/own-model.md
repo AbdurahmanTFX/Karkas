@@ -15,7 +15,7 @@ karkas spec link              # which test checks which guarantee
 karkas spec mutants           # do these tests notice small wrong changes?
 ```
 
-A guarantee whose tests notice them is trusted by its tests. You can confirm others yourself: a tick at the guarantee in the window (inspector, "Parts and formulas") or
+A guarantee whose tests notice them is trusted by its tests. You can confirm others yourself: a tick at the guarantee in the window (inspector, tab "Block", "Formal promises") or
 `karkas spec holds <block:part> --human`. Correct what is wrong before you confirm it: your corrections are the best lessons.
 
 ## 2. The lessons

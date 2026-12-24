@@ -28,6 +28,7 @@ struct GuiSettings {
   float changes_list_h = 0.0f;  // height of the change list in the side bar (0 = a third)
   bool show_side = true;        // side bar (explorer, search, changes)
   bool show_inspector = true;
+  int inspector_tab = 1;  // of a block (docs/adr/0102): 0 its files, 1 the block, 2 the conditions, 3 its card
   bool show_bottom = true;      // bottom panel
   std::vector<std::string> hidden_tabs;  // bottom panel tabs hidden: tickets, agents, build, costs, drift
   bool chat_steps = true;       // the chat shows every step of the agents

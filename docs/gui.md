@@ -221,15 +221,28 @@ which opens its form again as you filled it.
 Themes: Settings → Appearance. Seven palettes, the first grey one among them, each dark or light (the moon
 and the sun); a click changes the window at once.
 
+## The inspector
+
+On the right stands the selected block. Its name, state, purpose and buttons stay on top, the rest is in four tabs:
+
+| Tab | What is in it |
+|---|---|
+| Files | the card and the code, folder by folder; a click opens a file. A group lists the blocks inside |
+| Block | what it guarantees, in words and as formal promises; its ports; the tickets that changed it |
+| Conditions | remarks and requests, what the agents see of the block, what is pinned; in a team, whose block it is |
+| Code | the card as text; the pencil edits it |
+
+A yellow number at "Conditions" counts the remarks and requests nobody has answered. The window remembers the tab. Without a selected block the inspector shows the project, in two tabs.
+
 ## Pins, guarantees, comments
 
 - **Pin**: an instruction every agent working in the block reads, for example "models only through the MeshForge API".
 - **Guarantee** (`inv`): what the block always keeps true; its contract tests check it.
 - **Comment**: between people, the AI never sees it. Turn it into a pin or a ticket when it should act.
 
-## Formulas
+## Formal promises
 
-The inspector of a block has a section "Parts and formulas". A block is divided into small parts, and each part says what it guarantees, in claims
+In the inspector, tab "Block", the guarantees have two pages: "In words" and "Formal promises". A block is divided into small parts, and each part says what it guarantees, in claims
 like `decodes(zstd_block) @multithread`. The program compares these claims: by them a ticket finds its place without reading code, and
 after a change only the part that changed has to be read again.
 
@@ -237,11 +250,11 @@ after a change only the part that changed has to be read again.
   notice, or only a model that read the code. The functions it speaks of open their place in the code.
 - **Orange**: the code changed since, nobody looked at it. The tick on the right means "I looked at it and it holds"; the tick of a part
   confirms all of it.
-- "Write the formulas" (later "Bring up to date") lets a model write them for this block or group. "Only the price" says first how many tokens and how
+- "Write the promises" (later "Bring up to date") lets a model write them for this block or group. "Only the price" says first how many tokens and how
   much money that is. `[spec] budget_usd` in karkas.toml stops it at a sum of yours.
 - A group and the project show what the outside may rely on and what nobody gives. The program puts this together from the parts, no
   model is asked.
-- In the chat `/spec` runs the commands of formulas, for example `/spec find "the counter jumps after a pause"` or `/spec review`.
+- In the chat `/spec` runs the commands for them, for example `/spec find "the counter jumps after a pause"` or `/spec review`.
 
 ## Ready blocks
 

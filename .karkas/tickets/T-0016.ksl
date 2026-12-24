@@ -1,8 +1,11 @@
 @ticket T-0016
 kind    bug
 origin  agent
-status  open
+status  closed
 symptom the inspector: in a narrow panel the Russian line "На что может опираться внешний код" of the section Parts and formulas is cut at the edge instead of going on in a second line
 fact    found at src/apps/gui/panels/inspector/src/formulas.cpp:129
 fact    evidence ui::muted draws one line without a wrap, note() of the same file wraps with PushTextWrapPos(0); seen in a picture of a window 1600 wide whose inspector takes 0.187 of it, whole at the usual width
 fact    block apps.gui.panels.inspector
+--- result
+status  closed
+note    Every line below a claim is wrapped now, the head of the list too; the section is the page Formal promises of the guarantees (ADR 0102). Seen in pictures of the inspector 210 pixels wide.

@@ -94,6 +94,7 @@ bool Ui::draw(const std::shared_ptr<const Model>& model) {
   const bool talk = s_.conversation(m) && s_.shown.files.empty();
   if (!talk || s_.shown.side != SideView::Explorer) side_.draw(m);
   if (!talk && s_.settings.show_inspector) inspector_.draw(*m);
+  else s_.req.agent_view = false;  // nobody looks at it: not made for each block
   terminal_.pump();
   if (!talk) bottom_.draw(*m);
   settings_window_.draw(m);

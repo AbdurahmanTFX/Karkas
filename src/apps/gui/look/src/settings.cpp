@@ -72,6 +72,7 @@ GuiSettings load_settings() {
     s.changes_list_h = j.value("changes_list_h", 0.0f);
     s.show_side = j.value("show_side", true);
     s.show_inspector = j.value("show_inspector", true);
+    s.inspector_tab = std::clamp(j.value("inspector_tab", 1), 0, 3);
     s.show_bottom = j.value("show_bottom", true);
     s.chat_steps = j.value("chat_steps", true);
     s.note_view = std::clamp(j.value("note_view", 0), 0, 2);
@@ -161,6 +162,7 @@ bool save_settings(const GuiSettings& s) {
             {"changes_list_h", s.changes_list_h},
             {"show_side", s.show_side},
             {"show_inspector", s.show_inspector},
+            {"inspector_tab", s.inspector_tab},
             {"show_bottom", s.show_bottom},
             {"hidden_tabs", s.hidden_tabs},
             {"chat_steps", s.chat_steps},
