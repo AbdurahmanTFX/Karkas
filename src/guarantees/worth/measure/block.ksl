@@ -1,0 +1,43 @@
+@block guarantees.worth.measure
+purpose how well the search finds places that are known
+kind    leaf
+thread  any
+fn      questions_from_json(j) -> Result<vector<Question>>
+fn      questions_to_json(questions) -> nlohmann::json
+fn      variant_of(text) -> Result<Variant>
+fn      navigate(words, subjects, lines, questions, variant) -> Navigation
+fn      compared(first, second) -> string
+fn      to_text(navigation) -> string
+fn      to_json(navigation) -> nlohmann::json
+fn      same_chance(only_first, only_second) -> double
+fn      wilson(hit, of) -> Share
+fn      navigation_from_json(j) -> Result<Navigation>
+fn      paired(both, only_first, only_second, neither) -> Difference
+fn      accept(first, second, options) -> Result<Verdict>
+call    guarantees.search:search
+call    guarantees.search:parse_task
+call    guarantees.search:check_task
+call    guarantees.search:task_line
+call    guarantees.search:task_from_json
+call    guarantees.search:task_to_json
+call    guarantees.search:to_text
+use     base.text
+use     guarantees.entail
+use     project.words
+inv     a tie counts at its last place
+inv     a question that could not be asked is a miss
+inv     a cheaper model is taken only when it is shown to be as good
+part    measure code=034485571818c2f8
+give    measure.G1 parses(known_question, json_text) ev=questions_from_json at=86400c787a9dc309
+give    measure.G2 encodes(known_question) ev=questions_to_json at=54466bb91b675d01
+give    measure.G3 parses(search_profile, text_line) ev=variant_of at=439caba522d9406d
+give    measure.G4 measures(navigation_score) ev=navigate at=210a2a599a3ff25c
+give    measure.G5 computes(share_interval) ev=wilson at=f23874ecf6f1f833
+give    measure.G6 computes(chance) ev=same_chance at=bf0df5da36bf0c0d
+give    measure.G7 reports(navigation_score, reader) ev=compared,to_text at=7a15cffa213f6e3d
+give    measure.G8 parses(navigation_score, json_text) ev=navigation_from_json at=a4bd62bc8e461e1c
+give    measure.G9 computes(share_difference) ev=paired at=1e5f18d7abb3455d
+give    measure.G10 verifies(model_replacement) ev=accept at=8932c3bcbf15d204
+need    measure.A1 builds(search_answer)
+need    measure.A2 stores(search_profile)
+need    measure.A3 parses(task_formula, json_text)

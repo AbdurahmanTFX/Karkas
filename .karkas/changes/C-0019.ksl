@@ -1,0 +1,54 @@
+@change C-0019
+from    mcp
+reason  ADR 0095: questions about the formulas as text, for karkas spec, the MCP server and the agents
+status  approved
+--- diff
++ @block guarantees.book
++ purpose answer questions about the formulas of a project in short text
++ kind    leaf
++ thread  any
++ fn      open(index, analyzer) -> Result<unique_ptr<Book>>
++ fn      part_named(assembly, id) -> Result<size_t>
++ fn      overview_text(book) -> string
++ fn      card_text(book, what) -> Result<string>
++ fn      find_text(book, task, options) -> Result<string>
++ fn      slice_text(book, part, budget) -> Result<string>
++ fn      words_text(words, about) -> string
++ use     analysis.facts
++ call    analysis.index:cached_facts
++ call    analysis.index:schema
++ use     analysis.units
++ use     base.text
++ use     guarantees.assembly
++ call    guarantees.change:behind
++ use     guarantees.entail
++ call    guarantees.search:check_task
++ call    guarantees.search:parse_task
++ call    guarantees.search:search
++ call    guarantees.search:subjects_of
++ call    guarantees.search:task_from_json
++ call    guarantees.search:to_json
++ call    guarantees.search:to_text
++ call    guarantees.slice:slice_of
++ use     project.model
++ use     project.schema
++ use     project.words
++ inv     no file is analyzed that the index knows
+~ @block analysis.index
++ fn      schema() -> const project::Schema*
++ fn      cached_facts(files, analyzer) -> IndexFacts
+~ @block apps.cli
++ call    guarantees.book:open
++ call    guarantees.book:overview_text
++ call    guarantees.book:card_text
++ call    guarantees.book:find_text
++ call    guarantees.book:slice_text
++ call    guarantees.book:words_text
++ call    edit.marks:draft_from_json
++ call    edit.marks:divide
++ call    edit.marks:write_formula
++ call    edit.marks:still_holds
++ call    edit.marks:carry_renames
++ call    edit.marks:cards_to_json
++ call    edit.marks:import_cards
++ call    edit.marks:to_text

@@ -1,0 +1,56 @@
+@change C-0025
+from    mcp
+reason  Mutants for the tests of a guarantee, the smallest part of a change that makes a test fail (ADR 0095)
+status  approved
+--- diff
++ @block build.evidence.mutants
++ purpose do the tests of a guarantee notice small wrong changes of its code
++ kind leaf
++ thread any
++ fn check_guarantee(rig, assembly, ref, most, on_mutant) -> Result<GuaranteeCheck>
++ fn mutations_of(lang, text, lines) -> vector<Mutation>
++ fn mutated(text, mutation) -> string
++ fn choose(all, most, seed) -> vector<Mutant>
++ fn to_text(check) -> string
++ call build.evidence.rig:build
++ call build.evidence.rig:run
++ call guarantees.change:evidence_of
++ use analysis.facts
++ use analysis.units
++ use base.os
++ use base.text
++ use guarantees.assembly
++ use project.model
++ inv a change that does not build is not counted
++ inv the copy is as it was when it ends
++ @block build.evidence.shrink
++ purpose the smallest part of a change that makes a test fail
++ kind leaf
++ thread any
++ fn shrink(count, test) -> Result<Shrunk>
++ fn change_since(root, rev) -> Result<Change>
++ fn text_with(change, file, pieces) -> optional<string>
++ fn smallest_failing_change(rig, now, change, test, on_try) -> Result<FailingChange>
++ fn contracts_between(assembly, parts) -> vector<string>
++ fn to_text(cause) -> string
++ call build.evidence.rig:build
++ call build.evidence.rig:tests
++ call build.evidence.rig:run
++ use analysis.units
++ use base.os
++ use base.text
++ use guarantees.assembly
++ use project.model
++ use project.schema
++ inv no set of pieces is built twice
++ inv the copy holds the whole change when it ends
+~ @block build.evidence.coverage
+- fn tests_file(root) -> path
++ fn tests_file(root) -> std::filesystem::path
+~ @block apps.cli
++ call build.evidence.mutants:check_guarantee
++ call build.evidence.mutants:to_text
++ call build.evidence.shrink:change_since
++ call build.evidence.shrink:smallest_failing_change
++ call build.evidence.shrink:to_text
++ call edit.marks:set_kill

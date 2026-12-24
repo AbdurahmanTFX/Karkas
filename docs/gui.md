@@ -12,8 +12,8 @@ into the program: Start page → Reference, or Settings → Reference.
 | Open folder | a project opens at once; any other folder becomes a project |
 | New notes | a folder of Markdown notes linked by `[[name]]` |
 
-An empty project opens with the chat. Describe the program in your own words: the architect answers with blocks,
-you approve them, and only then is anything written.
+An empty project opens with the chat. Describe the program in your own words and talk it over with the AI. When you say
+that it shall be built, the architect answers with blocks, you approve them, and only then is anything written.
 
 ## Schema
 
@@ -67,9 +67,37 @@ as lines `+` and `-`, and approve or reject it. You can edit the text of a chang
 
 ## Chat
 
-Write in plain words. Under the text stands what the message is about: the whole project, a block, the selected
-blocks or a ticket. Agents may change only that. When something outside has to change, they leave it and say what
-and where.
+The chat is a talk with the AI you connected, and this AI can use Karkas. Write as to a colleague; it sees by itself
+whether you talk or want something done.
+
+| You write | What happens |
+|---|---|
+| "hello", "how is the sound mixed?" | an answer; it looks into the schema and the code when it has to. Nothing is changed, built or tested |
+| "what if every user had a profile?" | you talk it over: it knows the project and what was said before, and starts nothing yet |
+| "good, do it", "add a reverb", "the volume is not saved" | it gives the agents a ticket with all you agreed on, waits for them and tells what came of it |
+
+What it does before its answer stands in one line over it, a click opens the steps. Under the answer stand the tickets
+it made and the changes that wait for you, with Approve and Reject. It approves nothing without your words: say it in
+the chat or press the button, then it goes on with what the change was for. With "Approve changes by itself" in the menu
+of the chat nothing waits. A link in an answer opens the file in a tab, a web address in the browser.
+
+While an answer is being written or agents work, you can write on: the message waits its turn, the cross under it
+takes it back. A sketch you approve meanwhile waits in the same way: until its turn comes it is a draft, and what you
+still draw goes along. If you close the window before that, the next window shows the message as "Not sent": the arrow
+under it sends it, the cross puts it back into the box. The square stops what runs. "Clear the conversation" begins a
+new one: the AI knows what stands in the chat, of a long one its last part.
+
+You can select and copy text of an answer, tables too: between the cells of a row stands a tab, so a table goes into a
+spreadsheet as it is.
+
+Every message is one request to the AI, a greeting too. Which model answers: Project → Who works where, the first row of
+"By role" (`[roles] assistant`). By default it is the model chosen for the whole project, otherwise the medium one. An MCP
+client is started anew for every message, so it takes longer to answer than a model by key or on your own server.
+
+Under the text stands what the message is about: the whole project, a block, the selected blocks or a ticket. Agents
+may change only that. When something outside has to change, they leave it and say what and where.
+
+A text that begins with `/` goes past the assistant: the command starts at once. The list opens with the first `/`.
 
 | For | What happens |
 |---|---|
@@ -77,14 +105,13 @@ and where.
 | `/tester <text>` | the tester writes or corrects tests, never the code |
 | `/architect <text>` | the architect changes cards and api, writes no code |
 
-The orchestrator gets the request first and picks the block; there the named agent takes it. The list opens when
-the text starts with `/`.
+The orchestrator gets such a request first and picks the block; there the named agent takes it.
 
 | Command | What it does |
 |---|---|
+| `/task <text>`, `/debug <text>` | a ticket for a piece of work, or for a bug, without a talk |
 | `/design <idea>` | the architect makes the first level |
 | `/expand <block>` | develops a block into smaller ones |
-| `/task <text>`, `/debug <text>` | a ticket for a piece of work, or for a bug |
 | `/ticket run <id>` | gives a ticket to the agents |
 | `/approve <id>`, `/change reject <id>` | decides a change |
 | `/ask <block> <question>` | a question to the agent of a block, changes nothing |
@@ -193,6 +220,38 @@ and the sun); a click changes the window at once.
 - **Pin**: an instruction every agent working in the block reads, for example "models only through the MeshForge API".
 - **Guarantee** (`inv`): what the block always keeps true; its contract tests check it.
 - **Comment**: between people, the AI never sees it. Turn it into a pin or a ticket when it should act.
+
+## Formulas
+
+The inspector of a block has a section "Parts and formulas". A block is divided into small parts, and each part says what it guarantees, in claims
+like `decodes(zstd_block) @multithread`. The program compares these claims: by them a ticket finds its place without reading code, and
+after a change only the part that changed has to be read again.
+
+- Under each guarantee stands what is behind it: a person who confirmed it, a document, its tests and how many small wrong changes they
+  notice, or only a model that read the code. The functions it speaks of open their place in the code.
+- **Orange**: the code changed since, nobody looked at it. The tick on the right means "I looked at it and it holds"; the tick of a part
+  confirms all of it.
+- "Write the formulas" (later "Bring up to date") lets a model write them for this block or group. "Only the price" says first how many tokens and how
+  much money that is. `[spec] budget_usd` in karkas.toml stops it at a sum of yours.
+- A group and the project show what the outside may rely on and what nobody gives. The program puts this together from the parts, no
+  model is asked.
+- In the chat `/spec` runs the commands of formulas, for example `/spec find "the counter jumps after a pause"` or `/spec review`.
+
+## Ready blocks
+
+The button "Ready blocks" on the left opens the shop: blocks that are built again and again, such as sign-in, sessions, a cache, a queue of jobs,
+settings, search or undo. Each comes with its card and guarantees, with code and tests in C++, Python and JavaScript, and with a measure: how
+many small wrong changes of its code its tests notice.
+
+- The field on top finds them by words ("cache, sign in, retry"). A click on a row shows what the block does, what it guarantees and
+  which other blocks it works with.
+- Tick the guarantees you need, of several blocks if you like: the page names the smallest choices of blocks that give all of them.
+- "Take into the project" puts the block into the group on the screen, or where you say. It is a change of the schema like any other: a
+  ghost on the canvas, and after your yes the card, the code and the tests are there. No model is asked.
+- If the project has imported code, the page says it first: a ready block in the place of code that works changes what the program
+  does, and that is your decision.
+- Kits (a web service, a desktop editor, a game, a worker) take several blocks at once. Blocks of your own: `karkas shop pack` puts a block of a
+  project into a folder, `[shop] folders` in karkas.toml names such folders.
 
 ## Notes
 

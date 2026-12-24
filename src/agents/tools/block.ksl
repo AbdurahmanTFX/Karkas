@@ -1,0 +1,56 @@
+@block agents.tools
+purpose the tools of each role, limited to what it may read or write
+kind    leaf
+thread  any
+est     L
+fn      written() -> vector<string>
+fn      allow_cards(blocks) -> void
+fn      deviations() -> string
+fn      api_written() -> bool
+fn      set_approve_now(fn) -> void
+fn      want_whole_test() -> void
+fn      neighbor_blocks() -> vector<string>
+fn      own_files() -> vector<string>
+fn      schema_tools(idx, role, scope, cb) -> unique_ptr<IToolHost>
+fn      shots() -> vector<fs::path>
+fn      report() -> optional<DesignReport>
+fn      taken() -> bool
+fn      problem() -> string
+fn      hide_code() -> void
+fn      reading_tools(schema) -> unique_ptr<IToolHost>
+call    analysis.drift:handed_key_issues
+call    analysis.index:block
+call    analysis.index:snapshot
+call    analysis.index:update
+call    analysis.views:view
+call    analysis.views:overview
+call    analysis.views:status
+call    edit.api:api_values_or_new_constants
+call    edit.api:contract_kept
+call    edit.cards:parse_diff
+call    build.testing:ok
+call    build.testing:build_and_test
+call    build.testing:check_project
+call    build.triage:errors_by_block
+call    build.triage:no_whole_test
+call    agents.sketch:check_sketch
+call    agents.sketch:shape_of
+call    agents.sketch:parse_sketch_map
+call    build.screenshot:clamp_shot
+call    build.screenshot:take_screenshot
+call    build.screenshot:image_type
+call    shop.taking:fill_card
+call    shop.taking:check_proposal
+call    shop.taking:propose_change
+call    shop.catalogue:open_shop
+use     base.os
+use     base.templates
+use     base.text
+use     project.model
+use     project.records
+use     project.schema
+use     analysis.facts
+use     agents.types
+inv     a worker writes only impl/ and tests/unit/ of its own leaf, outside C/C++ its folder without the card and tests/contract/, or the listed files of its imported block; only the repair agent and the builder of a small project work on all blocks at once, within the scope of its ticket
+inv     the orchestrator receives source code only as the answer to its ask about a block of at most 12 KB
+inv     the designer writes no file of the project: it takes screenshots, reads the code and reports what the picture lacks

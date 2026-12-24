@@ -1,0 +1,33 @@
+@block build.evidence.shrink
+purpose the smallest part of a change that makes a test fail
+kind    leaf
+thread  any
+fn      shrink(count, test) -> Result<Shrunk>
+fn      change_since(root, rev) -> Result<Change>
+fn      text_with(change, file, pieces) -> optional<string>
+fn      smallest_failing_change(rig, now, change, test, on_try) -> Result<FailingChange>
+fn      contracts_between(assembly, parts) -> vector<string>
+fn      to_text(cause) -> string
+call    build.evidence.rig:build
+call    build.evidence.rig:tests
+call    build.evidence.rig:run
+call    build.evidence.rig:why_failed
+use     analysis.units
+use     base.os
+use     base.text
+use     guarantees.assembly
+use     project.model
+use     project.schema
+inv     no set of pieces is built twice
+inv     the copy holds the whole change when it ends
+part    change code=73a2bbb6cb57b6e3 change.cpp
+part    shrink code=0c0a435a92039a16 shrink.cpp shrink.hpp
+give    change.G1 reads(code_change) ev=change_since at=29109ec850d515a8
+give    change.G2 builds(code_text) ev=text_with at=244f3bc17dd7d828
+give    shrink.G1 computes(failing_change) ev=smallest_failing_change at=d6dcf225daf751c2
+give    shrink.G2 computes(broken_contract) ev=contracts_between at=6299d6a5504f0b4e
+give    shrink.G3 reports(failing_change, reader) ev=to_text at=4487804f1fdf8cb0
+give    shrink.G4 computes(smallest_set) kind=impl ev=shrink at=e42a016fec2af4c1
+need    shrink.A1 measures(test_run)
+need    shrink.A2 builds(test_program)
+need    shrink.A3 builds(code_text)

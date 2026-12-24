@@ -79,6 +79,17 @@ inv     a single track with gain 1.0 passes through unchanged
 - **A small project is one session's work**: outside C/C++, up to 12 blocks and 200 KB of code one agent writes and changes all of it, and is
   asked for a test that runs the real blocks together; beyond that every block has its own
   ([ADR 0092](docs/adr/0092-a-small-project-is-one-session.md)).
+- **Formulas of the parts** (`karkas spec`): a block is divided into small parts, and each says what it guarantees in claims a program
+  can compare. A task finds its place by them before any code is read; after a change only the part that changed is read again, and the
+  block puts its own formula together from its parts without a model. Tests that notice small wrong changes stand behind a guarantee, and
+  `karkas spec review` tells a change by what it guarantees differently ([ADR 0095](docs/adr/0095-formulas-of-parts.md)).
+- **A small model of your own** may write these formulas: Karkas makes the lessons for it out of the ones that were checked, holds its answers to a
+  schema, and takes it only when a measurement shows that the search finds as much for a third of the price
+  ([docs/own-model.md](docs/own-model.md)).
+- **Ready blocks** (`karkas shop`): a cache, a login, sessions, a job queue, undo and others, each with its guarantees, code in C++, Python and
+  JavaScript and tests that were measured by small wrong changes. They are chosen by words or by what has to be guaranteed, without a model, and come
+  into a new project as a change you approve; nobody is paid to write them again. Your own blocks make a shop of your own
+  ([ADR 0096](docs/adr/0096-the-shop-of-nodes.md)).
 - **Pins**: standing instructions on a block or the project for every agent that works there.
 - **Team mode through git**: blocks assigned to people, remarks and requests between them.
 - Import of existing code in any of 28 languages (C/C++, Python, JS/TS, Go, Rust, Java, Kotlin, C#, shell, Lua,
@@ -106,7 +117,9 @@ inv     a single track with gain 1.0 passes through unchanged
 - **Schema changes on the schema**: what an AI proposes is drawn over the blocks, and nothing is written until
   you approve it.
 - **Design mode**: draw the blocks and links you want, and the architect builds the level from the sketch.
-- **Chat about what you selected**: select one or several blocks, and the request stays inside them.
+- **The chat is your AI, and it has Karkas**: ask how the project works, talk an idea over, then say "do it", and it gives the
+  agents the work and tells what came of it. A greeting or a question starts nothing. Select one or several blocks, and
+  the work stays inside them ([ADR 0098](docs/adr/0098-the-chat-is-an-assistant.md)).
 - A terminal in the bottom panel; files and cards open in tabs; a panel can be sent out as a window of its own.
 - The menu Project: what the project is, its build, run and test commands, its AI.
 - One search for blocks, functions, notes and commands; a start page with your projects and notes.
@@ -203,6 +216,9 @@ answer that the chat has passed `[limits] chat_tokens` (100K) and a new one is c
 pieces (`karkas code <block> <function>`, tool `kk_code`). `karkas chat` shows what the chats of this project cost, and
 `--chat-model sonnet` sets the model they start with. `karkas fix` repairs simple errors without a model.
 
+`karkas talk "how does a frame get to the mixer?"` is the chat of the window in a terminal: the AI answers, and gives the
+agents what you ask it to have done. It goes on from what was said before, there or here.
+
 Everyday commands: `karkas task "add a reverb effect"`, `karkas debug "the sound crackles"`,
 `karkas ticket list`, `karkas change list`, `karkas check`, `karkas query path io.reader mix`,
 `karkas cost --by role`. A notes project is created in the window: the start page → Notes → New notes.
@@ -215,14 +231,14 @@ toml++, nlohmann/json, doctest…) come from the system or are fetched at pinned
 
 ```sh
 cmake --preset dev && cmake --build --preset dev     # debug build with tests
-ctest --preset dev                                   # 953 tests
+ctest --preset dev                                   # 1739 tests
 cmake --workflow --preset package-linux              # packages in build/package-linux/packages
 cmake --workflow --preset package-windows            # Windows packages, cross-compiled with MinGW-w64
 ```
 
 Arch Linux: `sudo pacman -S cmake ninja gcc sqlite curl glfw` (and `mingw-w64-gcc wine` for the Windows
 build). The Windows build can be tested on Linux: `cmake --preset windows && cmake --build --preset windows`,
-then `wine build/windows/libs/core/kk_core_tests.exe`.
+then `wine build/windows/src/project/schema/kk_project_schema_tests.exe`.
 
 On Windows itself: Git for Windows and [MSYS2](https://www.msys2.org) with
 `pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,python}`. Then in a command prompt:
@@ -239,19 +255,18 @@ MSVC is not supported. See [ADR 0074](docs/adr/0074-building-on-windows.md).
 ## Repository
 
 ```text
-apps/cli        karkas — the command line
-apps/gui        karkas-gui — the window
-libs/core       KSL, the model, config, tickets, the platform layer
-libs/index      SQLite index, queries, file watcher
-libs/code       tree-sitter analysis, generation, import, drift
-libs/runner     processes, builds, tests
-libs/llm        model APIs, the MCP bridge
-libs/agents     roles, the engine, routing, tickets, the notes assistant
-libs/mcp        the MCP server
-libs/layout     layered layout and line routing
-libs/metrics    run journals, token costs, what a chat costs
-libs/hsgm       experimental measurements of a project's graph
-templates/      prompts and target-project templates (embedded into the binary)
+src/base        text, errors, files, processes, graphs, Markdown, embedded texts
+src/project     a project as data: KSL, the schema, karkas.toml, tickets and the other records
+src/analysis    what the code and the cards say: tree-sitter facts, SQLite index, views, drift, layout
+src/guarantees  what each part of a block guarantees: comparing, searching, assembling formulas (ADR 0095)
+src/edit        changes made without a model: cards, api headers, generation, import, notes, team
+src/build       the target project built and tested, its failures read
+src/shop        ready blocks: the catalogue, choosing by guarantees, taking one into a project, checking it (ADR 0096)
+src/models      the AIs: APIs, command-line clients, cost, connection, Karkas Hub
+src/agents      roles, tools, the engine from an idea to a closed ticket
+src/apps        karkas (the command line), the MCP server, karkas-gui (the window)
+tests/          integration tests by group, test helpers, fixtures, golden files
+templates/      prompts, target-project templates and the nodes of the shop (embedded into the binary)
 packaging/      icon, .desktop entry, install scripts, Windows resources
 docs/           SPEC.txt (the specification, in Russian), adr/ (decision records), progress.md
 ```

@@ -1,0 +1,29 @@
+@block apps.gui.panels.console
+purpose the run of the program with its output; the terminal
+kind    leaf
+thread  main
+est     M
+fn      draw(m) -> void
+fn      draw_buttons(m, right, y) -> float
+fn      menu(m) -> void
+fn      follow() -> void
+fn      stop() -> void
+fn      status_item(m) -> void
+fn      start(build) -> void
+fn      pump() -> void
+fn      open() -> void
+call    apps.gui.panels.tiles:show_tab
+call    apps.gui.panels.tiles:tab_visible
+call    apps.gui.state:settings_changed
+call    apps.gui.state:cfg
+call    apps.gui.state:run_command
+call    apps.gui.work.model:reload_config via=queue
+call    apps.gui.work.model:refresh_run via=queue
+call    apps.gui.work.sessions:busy
+call    apps.gui.work.sessions:phase
+call    apps.gui.work.sessions:start
+use     base.text
+use     project.config
+use     apps.gui.look
+use     apps.gui.widgets
+inv     nothing runs in a project before the user starts it

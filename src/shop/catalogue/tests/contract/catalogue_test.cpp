@@ -1,0 +1,312 @@
+// The nodes of the shop as data (docs/adr/0096).
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "kk/base/paths.hpp"
+#include "kk/base/text.hpp"
+#include "kk/project/claim.hpp"
+#include "kk/shop/catalogue.hpp"
+#include "kk/test/support.hpp"
+
+namespace fs = std::filesystem;
+using namespace kk;
+
+namespace {
+
+std::string list(const std::vector<std::string>& v) { return base::join(v, "\n"); }
+
+std::vector<std::string> names(const std::vector<const shop::Node*>& nodes) {
+  std::vector<std::string> out;
+  for (const auto* n : nodes) out.push_back(n->id);
+  return out;
+}
+
+bool has(const std::vector<std::string>& v, std::string_view part) {
+  return std::ranges::any_of(v, [&](const std::string& s) { return base::contains(s, part); });
+}
+
+// A node of our own: one guarantee, in Python.
+constexpr const char* kCounter = R"(@node counter
+ru      считает
+find    count tally счётчик
+group   ours
+version 3
+G1      число растёт на один
+checked python code=0123456789abcdef all=0.95 G1=0.90
+
+@block counter
+purpose counts
+kind    leaf
+fn      next() -> int
+inv     every number is one more than the last
+give    counter.G1 computes(next_number) ev=next
+proof   counter.G1 "numbers grow by one"
+)";
+constexpr const char* kCounterTest = "def test_counter_G1_numbers_grow_by_one():\n    pass\n";
+
+struct Folder {
+  test::TempDir dir;
+  void file(const std::string& path, const std::string& text) const { REQUIRE(base::write_file(dir.path() / path, text)); }
+  void counter() const {
+    file("words.ksl", "@words ours\ntype    next_number \"the number after this one\"\n");
+    file("counter/node.ksl", kCounter);
+    file("counter/python/counter.py", "def next(): ...\n");
+    file("counter/python/tests/unit/test_counter.py", kCounterTest);
+  }
+};
+
+}  // namespace
+
+TEST_CASE("shop: every node of Karkas is whole") {
+  const auto c = shop::built_in();
+  CHECK_MESSAGE(c.problems.empty(), list(c.problems));
+  CHECK(std::ranges::count_if(c.nodes, [](const auto& n) { return n.block.has_value(); }) >= 27);
+  CHECK(std::ranges::count_if(c.nodes, [](const auto& n) { return !n.block; }) == 4);
+  for (const auto& n : c.nodes) {
+    CAPTURE(n.id);
+    const auto wrong = shop::check_node(c, n);
+    CHECK_MESSAGE(wrong.empty(), list(wrong));
+    CHECK_FALSE(n.ru.empty());
+    CHECK_FALSE(n.purpose.empty());
+    CHECK(n.folder.empty());
+    if (n.block) CHECK(n.gives_ru.size() == n.block->gives.size());
+  }
+}
+
+TEST_CASE("shop: every node of Karkas was measured as it is now, and its tests vouch for each of its guarantees") {
+  const auto c = shop::built_in();
+  for (const auto& n : c.nodes) {
+    for (const auto& language : n.languages()) {
+      INFO("when its code or its tests changed: karkas shop --folder templates/shop verify " << n.id << " --lang " << language << " --write");
+      const auto all = n.noticed(language);
+      CHECK(all >= project::kAllEnough);
+      for (const auto& g : n.block->gives) {
+        CAPTURE(g.id);
+        CHECK(project::tests_vouch(n.kill(language, g.id), all));
+      }
+    }
+  }
+}
+
+TEST_CASE("shop: a node as it is read") {
+  const auto c = shop::built_in();
+  const auto* cache = c.find("cache");
+  REQUIRE(cache != nullptr);
+  REQUIRE(cache->block);
+  CHECK(cache->block->id == "cache");
+  CHECK(cache->purpose == cache->block->purpose.value);
+  CHECK(cache->languages() == std::vector<std::string>{"cpp", "javascript", "python"});
+  const auto cpp = cache->files_of("cpp");
+  REQUIRE(cpp.contains("api/cache.hpp"));
+  CHECK(cpp.contains("impl/cache.cpp"));
+  CHECK(cpp.contains("tests/contract/cache_test.cpp"));
+  CHECK(cpp.at("api/cache.hpp").starts_with("#pragma once"));
+  CHECK(cache->files_of("rust").empty());
+  CHECK(cache->group == "data");
+  CHECK(cache->version >= 1);
+  const auto* kit = c.find("web_service");
+  REQUIRE(kit != nullptr);
+  CHECK_FALSE(kit->block);
+  CHECK(kit->languages().empty());
+  CHECK(c.find("nothing") == nullptr);
+}
+
+TEST_CASE("shop: a folder of our own nodes stands beside the others and may replace one") {
+  Folder f;
+  f.counter();
+  auto c = shop::built_in();
+  const auto before = c.nodes.size();
+  shop::add_folder(c, f.dir.path());
+  CHECK_MESSAGE(c.problems.empty(), list(c.problems));
+  CHECK(c.nodes.size() == before + 1);
+  const auto* n = c.find("counter");
+  REQUIRE(n != nullptr);
+  CHECK(n->version == 3);
+  CHECK(n->folder == f.dir.path().generic_string());
+  CHECK(n->find == std::vector<std::string>{"count", "tally", "счётчик"});
+  CHECK(n->gives_ru.at(1) == "число растёт на один");
+  CHECK(list(shop::check_node(c, *n)) == "");
+  CHECK(std::ranges::is_sorted(c.nodes, {}, &shop::Node::id));
+
+  f.file("cache/node.ksl", base::replace_all(kCounter, "counter", "cache"));
+  shop::add_folder(c, f.dir.path());
+  CHECK(c.nodes.size() == before + 1);
+  CHECK(c.find("cache")->purpose == "counts");
+}
+
+TEST_CASE("shop: what was measured counts for the files it was measured on") {
+  Folder f;
+  auto node = [&] {
+    shop::Catalogue c;
+    shop::add_folder(c, f.dir.path());
+    REQUIRE_MESSAGE(c.find("counter") != nullptr, list(c.problems));
+    return *c.find("counter");
+  };
+  auto kill = [&](std::string_view language = "python", int guarantee = 1) { return node().kill(language, guarantee); };
+  f.counter();
+  CHECK(kill() == -1);  // another hash than that of these files
+  CHECK(node().noticed("python") == -1);
+  const auto now = node().hash("python");
+  CHECK(now.size() == 16);
+  f.file("counter/node.ksl", base::replace_all(kCounter, "0123456789abcdef", now));
+  CHECK(kill() == doctest::Approx(0.9));
+  CHECK(kill("python", 2) == -1);
+  CHECK(kill("cpp", 1) == -1);
+  CHECK(node().noticed("python") == doctest::Approx(0.95));
+  CHECK(node().noticed("cpp") == -1);
+  f.file("counter/python/counter.py", "def next(): ...\r\n");  // the line ends of Windows
+  CHECK(kill() == doctest::Approx(0.9));
+  f.file("counter/python/counter.py", "def next(): return 1\n");
+  CHECK(kill() == -1);
+  f.file("counter/python/counter.py", "def next(): ...\n");
+  f.file("counter/python/tests/unit/test_counter.py", std::string(kCounterTest) + "\n");
+  CHECK(kill() == -1);
+}
+
+TEST_CASE("shop: the folders a project names in its settings") {
+  Folder f;
+  f.counter();
+  test::TempDir project;
+  CHECK(shop::open_shop(project.path()).find("counter") == nullptr);  // no settings, no folders
+  test::write(project / "karkas.toml", "[shop]\nfolders = [\"" + f.dir.path().generic_string() + "\"]\n");
+  const auto c = shop::open_shop(project.path());
+  CHECK_MESSAGE(c.problems.empty(), list(c.problems));
+  CHECK(c.find("counter") != nullptr);
+  CHECK(c.find("cache") != nullptr);
+  test::write(project / "karkas.toml", "[shop\n");
+  const auto broken = shop::open_shop(project.path());
+  CHECK(broken.find("cache") != nullptr);
+  CHECK(broken.problems.size() == 1);
+}
+
+TEST_CASE("shop: a node with the line ends of Windows") {
+  Folder f;
+  f.file("counter/node.ksl", base::replace_all(kCounter, "\n", "\r\n"));
+  shop::Catalogue c;
+  shop::add_folder(c, f.dir.path());
+  REQUIRE(c.find("counter") != nullptr);
+  CHECK(c.find("counter")->purpose == "counts");
+}
+
+TEST_CASE("shop: a broken node hides no other one") {
+  Folder f;
+  f.counter();
+  f.file("a/node.ksl", "@node a\nru \"open\n");
+  f.file("b/node.ksl", "@node other\nru x\n");
+  f.file("c/node.ksl", "@node c\nversion many\n\n@block c\nkind leaf\n");
+  f.file("d/node.ksl", "@node d\n\n@block e\nkind leaf\n");
+  f.file("e/node.ksl", "@node e\nru nothing in it\n");
+  f.file("f/node.ksl", "@ticket T-0001\n");
+  f.file("g/node.ksl", "@node g\ncolour red\n\n@block g\nkind leaf\n");
+  f.file("no_node/readme.txt", "x");
+  shop::Catalogue c;
+  shop::add_folder(c, f.dir.path());
+  CHECK(c.nodes.size() == 1);
+  CHECK(c.find("counter") != nullptr);
+  REQUIRE(c.problems.size() == 7);
+  CHECK(base::contains(c.problems[0], "a/node.ksl:2"));
+  CHECK(base::contains(c.problems[1], "b/node.ksl"));
+  CHECK(base::contains(c.problems[1], "'other'"));
+  CHECK(base::contains(c.problems[2], "version"));
+  CHECK(base::contains(c.problems[3], "'e'"));
+  CHECK(base::contains(c.problems[4], "neither a block nor a line take"));
+  CHECK(base::contains(c.problems[5], "@node"));
+  CHECK(base::contains(c.problems[6], "'colour'"));
+  c.problems.clear();
+  shop::add_folder(c, f.dir.path() / "nowhere");
+  REQUIRE(c.problems.size() == 1);
+  CHECK(base::contains(c.problems[0], "nowhere"));
+}
+
+TEST_CASE("shop: what is missing in a node is said") {
+  Folder f;
+  f.counter();
+  auto wrong = [&](std::string_view from, std::string_view to) {
+    auto text = base::replace_all(kCounter, from, to);
+    REQUIRE(text != kCounter);
+    f.file("counter/node.ksl", text);
+    shop::Catalogue c;
+    shop::add_folder(c, f.dir.path());
+    REQUIRE_MESSAGE(c.find("counter") != nullptr, list(c.problems));
+    return shop::check_node(c, *c.find("counter"));
+  };
+  CHECK(has(wrong("computes(next_number)", "computes(number)"), "number"));
+  CHECK(has(wrong("proof   counter.G1 \"numbers grow by one\"\n", ""), "counter.G1 has no case"));
+  CHECK(has(wrong("inv     every number is one more than the last\n", ""), "1 guarantee, 0 inv lines"));
+  CHECK(has(wrong("numbers grow by one", "numbers fall"), "python: no test \"test_counter_G1_numbers_fall\""));
+  CHECK(has(wrong("ev=next", "ev=previous"), "previous"));
+  CHECK(has(wrong("counter.G1", "counter.G2"), "counter.G2 stands where G1"));
+  CHECK(has(wrong("group   ours\n", "group   ours\ntake    sums\n"), "takes sums, which is no node"));
+  CHECK(has(wrong("group   ours\n", "group   ours\ntake    counter\n"), "takes itself"));
+  CHECK(has(wrong("fn      next() -> int\n", "fn      next() -> int\nuse     base\n"), "links"));
+  // What a card of the project would be warned of.
+  CHECK(has(wrong("purpose counts", "purpose counts and sums"), "W04"));
+  CHECK(has(wrong("fn      next() -> int\n", "fn      next() -> int\nfn      next(int)\n"), "E07"));
+
+  f.counter();
+  f.file("counter/python/api/counter.hpp", "x");
+  f.file("counter/klingon/counter.kl", "x");
+  shop::Catalogue c;
+  shop::add_folder(c, f.dir.path());
+  const auto all = shop::check_node(c, *c.find("counter"));
+  CHECK(has(all, "klingon"));
+}
+
+TEST_CASE("shop: a case has the name a test of its language has") {
+  project::Proof p;
+  p.part = "cache";
+  p.id = 1;
+  p.test = "a put begins the time anew, twice";
+  CHECK(shop::case_name("cpp", p) == "cache.G1 a put begins the time anew, twice");
+  CHECK(shop::case_name("javascript", p) == "cache.G1 a put begins the time anew, twice");
+  CHECK(shop::case_name("python", p) == "test_cache_G1_a_put_begins_the_time_anew_twice");
+}
+
+TEST_CASE("shop: what a node takes comes before it and once") {
+  const auto c = shop::built_in();
+  CHECK(names(shop::with_taken(c, *c.find("cache"))) == std::vector<std::string>{"cache"});
+  const auto login = names(shop::with_taken(c, *c.find("login")));
+  CHECK(login == std::vector<std::string>{"passwords", "sessions", "rate_limiter", "login"});
+  const auto kit = names(shop::with_taken(c, *c.find("web_service")));
+  CHECK(std::ranges::count(kit, "sessions") == 1);
+  CHECK(std::ranges::count(kit, "web_service") == 0);
+  CHECK(std::ranges::find(kit, "sessions") < std::ranges::find(kit, "login"));
+}
+
+TEST_CASE("shop: nodes are found by the words of people") {
+  const auto c = shop::built_in();
+  auto first = [&](std::string_view words) {
+    const auto found = shop::find_words(c, words);
+    return found.empty() ? std::string() : found[0]->id;
+  };
+  CHECK(first("cache") == "cache");
+  CHECK(first("LRU") == "cache");
+  CHECK(first("кэширование") == "cache");
+  CHECK(first("Очереди задач") == "job_queue");
+  CHECK(first("ограничить частоту запросов") == "rate_limiter");
+  CHECK(first("отмена и повтор действий") == "undo");
+  CHECK(first("sign in with a password") == "login");
+  CHECK(first("набор для игры") == "game");
+  // A word nearly every node has says little, and what hangs on it alone is left out.
+  auto all = [](const shop::Catalogue& in, std::string_view words) {
+    std::string out;
+    for (const auto* n : shop::find_words(in, words)) out += n->id + " ";
+    return out;
+  };
+  CHECK(all(c, "sign in").starts_with("login sessions "));
+  CHECK(shop::find_words(c, "sign in").size() < 6);
+  shop::Catalogue one;
+  one.nodes.push_back(*c.find("cache"));
+  CHECK(all(one, "a cache") == "cache ");
+  CHECK(first("a queue in the memory") == "job_queue");
+  // Small words alone name nothing, beside others they change nothing.
+  CHECK(all(c, "nothing like this at all, something for them").empty());
+  CHECK(all(c, "мне нужно что-нибудь для этого").empty());
+  CHECK(all(c, "I want to have a cache for this") == all(c, "cache"));
+  CHECK(shop::find_words(c, "quantum entanglement").empty());
+  CHECK(shop::find_words(c, "").empty());
+}

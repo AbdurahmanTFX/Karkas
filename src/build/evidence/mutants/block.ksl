@@ -1,0 +1,31 @@
+@block build.evidence.mutants
+purpose do the tests of a guarantee notice small wrong changes of its code
+kind    leaf
+thread  any
+fn      mutations_of(lang, text, lines) -> vector<Mutation>
+fn      mutated(text, mutation) -> string
+fn      to_text(check) -> string
+fn      choose_mutants(all, most, seed) -> vector<Mutant>
+fn      check_guarantee(rig, assembly, ref, options) -> Result<GuaranteeCheck>
+call    build.evidence.rig:build
+call    build.evidence.rig:run
+call    guarantees.change:evidence_of
+call    build.evidence.rig:why_failed
+use     analysis.facts
+use     analysis.units
+use     base.os
+use     base.text
+use     guarantees.assembly
+use     project.model
+inv     a change that does not build is not counted
+inv     the copy is as it was when it ends
+inv     a change of Python or JavaScript is still code of that language
+part    operators code=10ddf6397dc77484 operators.cpp
+part    mutants code=32f5b9440db9182e mutants.cpp mutants.hpp
+give    operators.G1 computes(mutant) ev=mutated,mutations_of at=ff9cfe1b2d4963a1
+give    mutants.G1 measures(kill_rate) ev=GuaranteeCheck::kill_rate,check_guarantee at=aa35984fd374322e
+give    mutants.G2 reports(kill_rate, reader) ev=to_text at=55825262884f235f
+give    mutants.G3 computes(mutant) kind=impl ev=choose_mutants at=5353f4bd552e7212
+need    mutants.A1 computes(mutant)
+need    mutants.A2 measures(test_run)
+need    mutants.A3 builds(test_program)

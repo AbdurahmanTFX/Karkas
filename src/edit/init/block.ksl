@@ -1,0 +1,24 @@
+@block edit.init
+purpose a new project, the guide for agents, client settings
+kind    leaf
+thread  any
+est     M
+fn      project_id_from(folder) -> string
+fn      has_code(dir) -> bool
+fn      write_agent_guide(root, filename) -> Result<string>
+fn      write_block_guides(schema) -> Result<GenResult>
+fn      write_claude_agents(root, cfg) -> Result<GenResult>
+fn      claude_agents_json(cfg) -> Result<string>
+fn      init_project(root, idea, kind, lang, opts) -> Result<InitResult>
+fn      usual_commands(lang) -> UsualCommands
+fn      settle_auto_lang(root) -> Result<SettledLang>
+call    edit.notes:has_notes
+call    edit.notes:import_notes
+use     base.os
+use     base.templates
+use     base.text
+use     project.config
+use     project.model
+use     project.records
+use     project.schema
+inv     init overwrites no file of the project

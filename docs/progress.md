@@ -1440,33 +1440,128 @@
   image content by `kk_agent_next`/`kk_agent_act`. A model that sees none says so; Karkas Hub's tier is skipped.
 - `[agents] tester = false` writes no new test (the existing ones still decide; `/tester` by name still runs); `[agents] designer = false` no look.
   The chat: menu → Agents with both switches, a chip by the input names what is off.
-- Cards: C-0008 (`take_screenshot`, the designer's and the tester switch's invariants, pictures only from .karkas/design/).
+- Cards: C-0008 (`take_screenshot`, the designer's and the tester switch's invariants, pictures only from .karkas/design/). In the tree of blocks
+  (ADR 0094): C-0012 (`build.screenshot`) and C-0013 (`agents.engine.designer`, its tools in `agents.tools`).
 - Checked: an MCP run on a page with an unreadable title: the designer found it, the builder corrected the stylesheet, the second look was in order.
 
-## Repairs (2026-12-24)
+## ADR 0094 — the tree of blocks is the build (2026-12-22)
 
-- Errors found while the blocks were divided further in the branch `architecture`, and present here too. Each has a commit that says what was wrong; the measurements are
-  from there.
-- Readers of code: macros in the declarations of C and C++ (`LIB_API int f(void)`, `class LIB_API Ring`) become blanks before the parser looks; 6000 headers of a Linux
-  system had 86,928 places it could not read, 16,869 now. A function may be named `operator_count`. `done()`, `include()`, `end()` are calls in JavaScript and Python. A
-  Python string over several lines ends no function.
-- Checks: D09 sees a call that names the namespace or the class of a shared block without a `use` line, and `::kill()` is no `kill()` of a class; an include is looked up once
-  and not tried against the folder of every block.
-- Programs: one starts in 5 ms where it took 352 (limit of 500,000 open files); one out of time leaves nothing running; a session Karkas started stops when the program it
-  serves was killed.
-- Imported C and C++ code without CMake gets no CMakeLists.txt of Karkas any more: `[project] build_command` builds it, and where there is none the answer says so. The project
-  window asks for these commands and no longer says that Karkas writes the CMake.
-- Tables of document pages keep their words whole in narrow columns, and each cell stands at the side its column names.
-- `karkas edit --dry-run batch` writes nothing and shows every edit. An approved change cannot be rejected: its cards are written.
-- A folder that may not be read hides nothing behind it. What other programs write in hidden folders (`.venv`, `.obsidian`, a log in `.tool`) no longer makes the window
-  read the whole project again. Two texts that were read after they were gone; the warnings of the compiler.
-- Cards: C-0009 (`preview_edit_script`, `generates_cmake`, three invariants).
-- The tickets that were older than these: T-0001, blocks of a level lay on each other at an interface text of 150 % and on a display of another scale: the schema has a text of
-  one size at zoom 1 now, and a larger text of the window shows it larger (ADR 0008). T-0004, a command with quotes did not reach cmd.exe as it was written: the runner starts
-  its programs through `Child` on Windows, not through reproc, and what a program has started ends with it there too (ADR 0046). T-0005, `\x`, `C:x` and `\\server\x` counted as
-  paths inside the project. T-0006, `karkas check` was silent about a block with C or C++ code and no header: one D04 names its functions (ADR 0007). T-0002 was repaired on
-  2026-12-16 already (6597c56) and is closed now.
-- With T-0004: a variable given to a program wins over the inherited one of the same name (without a shell the program saw the old value); on Windows a quote in an argument
-  gives a pinned `.cmd` tool no second command.
-- Checked: 953 of 953 tests on Linux, `karkas check` 0 errors; the Windows cross build without the window under wine: 841 of 847 tests, real builds with the CMake, Ninja and
-  GCC of MSYS2 among them; of the other six four need git and one python3, which wine did not have, and one is about speed. Windows itself was not tried.
+- `src/<layer>/<leaf>` in eight layers (base, project, analysis, edit, build, models, agents, apps): 81 blocks instead of 14, and the cards are the links of the
+  libraries (`cmake/KarkasBlocks.cmake`). The engine is steps over a desk; the window is 17 leaves (C-0011); approved changes C-0009, C-0010, C-0011.
+- Long functions that did several things in a row are objects of steps: the canvas, the layout, the lexical reader, an agent's run, the window's loop, the terminal, the
+  list of changes, the MCP server's door. Each checked by outputs before and after, the tests and 63 pictures of the window.
+- `karkas check` on its own tree: 0 errors, 182 warnings become 21 (D09 knows local names and `::f`; D04 finds a type under the name of the card; `tests/support` is no
+  orphan). The `_WIN32` parts compile again after the move (MinGW syntax check).
+- Checked: 903 of 903 tests on Linux, `karkas check` 0 errors and 21 warnings (ADR 0094: what is left). No Windows build was made.
+- Then the designer of `nightly` (ADR 0093) came into the tree: 83 blocks, 924 of 924 tests, 0 errors and 22 warnings (the new one: the step
+  `agents.engine.designer` has its tests in `tests/integration`, as the other steps of the engine).
+
+## ADR 0095 — formulas of parts, and the search by them (2026-12-23)
+
+- From the plan of the user ("search of blocks by guarantees") and the user's own addition: a block is divided into small narrow parts, each with a formula of its own, and the
+  general block puts its formula together from theirs. A change is compared with the formula of its part; nothing above it is read again while that formula stays the same.
+- The language: `part`, `give`, `need`, `proof`, `area` on the cards, `words.ksl` with the words, 17 predicates that come with Karkas; checks G01 to G34. A new layer
+  `guarantees` between `analysis` and `edit`: comparing claims, the division, the assembled formulas, the search, slices, what is behind its code, what a commit costs to read again.
+- Models are asked in five places, each on a tier of its own: `marker` and `critic` (`karkas spec mark`), `translator` and `localizer` (`karkas spec find`), `linker`
+  (`karkas spec link`); the tester writes tests from guarantees without seeing the code (`karkas spec prove`). `--dry-run` says the price first, `[spec] budget_usd` stops the rest.
+- What stands behind a guarantee is measured: each test alone in a copy of the project with the lines it runs (`spec tests`), small wrong changes (`spec mutants`), the smallest part of a
+  change that breaks a test (`spec shrink`). `karkas spec review` and `karkas check --base` tell first what a change guarantees differently.
+- The agents: a ticket starts with the search once half of the parts have a formula; a worker that changed code under a guarantee says whether it still holds.
+- The window: "Parts and formulas" in the inspector, a tick confirms a guarantee, the price before the writing.
+- `karkas trial`: the measurement on real tasks, announced and closed by sums before it runs, five sides, a hidden test for each task, thresholds of the gates (bench/README.md).
+- Measured without a model: tokens to read again after a commit, median: this repository 157,584, 42,799 and 24,401; zstd 30,356, 6,780 and 4,767 (whole blocks, parts, functions). The graph finds 95.1 % of the calls the
+  compiler sees in zstd and 96.1 % of those in this repository; a search among 1,000 parts for ten needs takes about 40 ms.
+- Repaired on the way: the build Karkas made up for imported code with a Makefile (it compiled nothing and left files behind), the names of functions after an export macro and
+  what stands behind a comment inside a macro (C headers), numbers written as text in calls of the MCP server.
+- Karkas on itself: the new layer has its formulas, the shop and ADR 0097 included (68 parts, 208 guarantees, words.ksl), written by hand from the code; the older layers have none yet: that costs money.
+- Checked again before the next stage, on projects in Python, JavaScript and C++ and on this repository. Repaired then: tests that were not asked again when only a constant had
+  changed, functions that counted as run because their file was loaded, a change of a Python file within the same second that was never run, a word of another language taken for a method (`done`,
+  `include`), calls of `.at()` and `.every()` taken for calls into a block, programs left running after a timeout, proofs that name a test that is gone.
+- Found when the whole branch was read again: a tracked folder is moved out of the project and a link takes its place, then the copy the tests run in could remove the files behind the link. What lies behind a
+  link is now neither copied nor changed nor removed. And a call with a namespace in front (`agents::mark` inside `Engine::mark`) was taken for the method it stands in, so the formula of the group above the
+  marker missed its main guarantee.
+- When tests vouch for a guarantee was decided wrong at first (half of the wrong changes have to be noticed by its own tests: a function that keeps two promises failed for the other one). Since C-0045: half
+  of them, or some while all tests of the block notice four of five.
+- Not done without the user: a trial with models (gates G1 and G2 of the plan). The next stage was begun on the checks above and the user's word, not on these gates.
+- Approved changes C-0014 to C-0038 and C-0045; the blocks of the old bench and the trial are in the group `agents.bench`.
+- Checked at that point: 1247 of 1247 tests on Linux, `karkas check` 120 blocks, 0 errors, 26 warnings. No Windows build was made.
+- Open at that point, repaired on 2026-12-24 (ADR 0099): T-0009 (`karkas edit --dry-run batch` writes the edits), T-0010 (every program started is slow where the limit of open files is high), T-0012 (export macros in
+  the api of an imported C or C++ library), T-0013 (`agents.engine.designer` calls a function of `project.records` without a link on its card, and no check says so).
+
+## ADR 0096 — the shop of ready blocks (2026-12-23)
+
+- 27 nodes and 4 kits in `templates/shop`: cache, retry, rate_limiter, circuit_breaker, idempotency, event_bus, job_queue, scheduler, outbox, permissions, sessions, passwords, login, validator, logger, feature_flags, router,
+  messages, settings, migrations, search_index, pager, undo, save_file, fixed_step, object_pool, state_machine; `web_service`, `desktop_editor`, `game`, `worker`. Each a card with its formula, code in C++, Python and JavaScript
+  (passwords have none in C++: that would take a library) and its tests. All of it is new and only uses what the language brings.
+- A layer `shop` between `build` and `models`: the catalogue, the choice by guarantees (the smallest sets of nodes that give what is asked, what two nodes have in common), taking a node as a change C-NNNN, the check by
+  small wrong changes, a block of a project as a node of one's own folder.
+- Where one meets it: `karkas shop`, the tool `kk_shop`, the page "Ready blocks" of the window, the architect of a new project, who names a node on a card and leaves the rest to the program. Imported projects get none
+  from an agent: replacing code that works is a decision of a person (`--anyway`).
+- Every node was measured in every language it has: the share of the small wrong changes that its tests notice stands on its card and counts for these files only. A test of `shop.catalogue` holds every node to the rule of C-0045.
+- The tests of all nodes run in ctest too (`tests/nodes`); a test takes nodes into a Python, a JavaScript and a C++ project, approves them and runs their tests.
+- Approved changes C-0039 to C-0044.
+
+## ADR 0097 — a model of one's own for the formulas (2026-12-23)
+
+- `karkas spec lessons` writes the formulas that tests or a human vouch for as questions and answers, `[models.x] answers = "schema"` holds a model to the form of the answer, `karkas spec mark --afresh` and
+  `karkas spec accept` measure whether it may take the place of a stronger one. How to go through it: docs/own-model.md.
+- Checked without a model: every lesson is the question a marker gets, word for word, and a model that knows the lessons writes the same cards again; the acceptance on made-up answers (ADR 0097).
+- Not done: no model was trained and none was asked. That costs a machine or money.
+- Approved change C-0046.
+- The tests without the window ran with address and undefined behaviour sanitizers (preset `asan`) for the first time since the tree was rebuilt. They found two texts read after they were gone, both older than this work: the
+  names a TypeScript file exports by a list, and the blocks behind many call lines of a card (a view said "127 calls of 72 blocks" where there are 47, T-0014). Repaired; no finding is left, the C++ nodes of the shop included.
+  The code that works side by side (models asked at the same time, tests run at the same time, the queue and the sessions of a client) ran with the thread sanitizer too: no race.
+- Checked, ADR 0095 to 0097 together: 1621 of 1621 tests on Linux (54 of them the nodes of the shop), `karkas check` 128 blocks, 0 errors, 24 warnings (19 steps and panels whose tests are in `tests/integration`,
+  5 files without a block). All nodes of the shop in one project: 27 in Python, 27 in JavaScript, 26 in C++, no error, their tests pass. The parts for Windows were compiled, not run.
+- Not planned here: the subscription and the background agent of the plan are decisions about a product, as the plan says itself.
+
+## ADR 0098 — the chat is an assistant that has Karkas (2026-12-23)
+
+- A plain message of the chat goes to the AI of the settings and no longer straight to the agents: it answers, looks something up first, or gives the agents the work and tells what came of it. "привет" costs one request and starts
+  nothing in the project; before, it made a ticket and a build.
+- `karkas talk "<message>"` is the same assistant in a terminal, with the same conversation (`.karkas/chat.jsonl`). New block `agents.engine.talk`, prompt `templates/prompts/assistant.txt`, `[roles] assistant`,
+  `[limits] max_steps_assistant`. API, local server and MCP client (started by itself) serve it through the same loop.
+- It can do what the chat can: tickets, design, expand, implement, approve, the other commands, the views of the MCP server, reading files. An approval needs the human's own words from the conversation, or the button; the
+  program checks the quote. After the button it goes on with what the change was for.
+- The window: no switch between task, bug and idea; answers as Markdown that can be selected and with links into the project; tickets, waiting changes and next steps as cards and buttons under the answer; messages written meanwhile
+  wait their turn. `/task`, `/debug` and the other commands are as before. The notes assistant talks in plain words too.
+- Checked with scripted models, with the program against an HTTP server of the test, by pictures of the window with a stand-in AI, by hand as the MCP client, and in the window in mode mcp with a stand-in client that Karkas
+  starts (a greeting; a task through a worker and the orchestrator back to the answer). Not checked: a real AI, a real client, Windows.
+- A message costs the program itself half a second in a project of 129 blocks, the rest is the time of the AI.
+- 1687 of 1687 tests on Linux, `karkas check` 129 blocks, 0 errors, 24 warnings (the same as before).
+- Not there: answers word by word, talking while a ticket started from the chat runs. T-0015 (`karkas change reject` also rejects a change that is written already) is repaired since (ADR 0099).
+- Approved changes C-0047 to C-0052.
+
+## ADR 0099 — repairs after the formulas, the shop and the chat (2026-12-24)
+
+- Twenty errors that were written down on the way are repaired: T-0009, T-0010, T-0012, T-0013, T-0015 and fifteen places of the reports. One more was found meanwhile: the window read all code again whenever some program
+  wrote into a hidden folder of the project.
+- Readers and checks: functions and classes behind macros like `LIB_API` are what they are (6000 headers of a Linux system: places the parser cannot read 86,928 before, 16,869 now), a function may be named `operator_count`,
+  D09 sees calls into shared blocks no card names, a folder that may not be read hides nothing behind it.
+- Speed: a program starts in 5 ms where it took 352 (limit of 500,000 open files), `karkas check` after one edit of this repository 12 s and not 38, `karkas spec review HEAD~1` 35 s and not 83 (debug builds).
+- Tools: `edit --dry-run batch` writes nothing and shows every edit, an approved change cannot be rejected, the plain tests of Python run without pytest, wrong changes are tried in the values of template strings, `trial known` pays
+  for no answer twice.
+- Four small ones that had only been written down are repaired too: tables of document pages keep their words whole; a sketch is marked as given when its turn comes, not when it is put into the queue (`karkas task --sketch`);
+  two windows that write what waits in the same moment lose nothing; the project window no longer says that Karkas writes the CMake of imported code with a Makefile.
+- The chat: every block goes to the AI once, an old "yes" counts for nothing new, tables can be selected and keep their words whole, messages that wait outlive the window, a sketch waits its turn while the chat works.
+- The errors that are as old as the branch `nightly` were repaired there too, by commits of the same day.
+- The tickets that were older than all this followed on the same day. T-0001: blocks of a level lay on each other at an interface text of 150 % and on a display of another scale; the schema has a text of one size at
+  zoom 1 now, and a larger text of the window shows it larger. T-0004: on Windows a command with quotes did not reach cmd.exe as it was written; `base::run` starts programs through `win::Child` there, not through reproc.
+  T-0005: `\x`, `C:x` and `\\server\x` counted as paths inside the project. T-0006: `karkas check` was silent about a block with C or C++ code and no header; one D04 names its functions. T-0002 was repaired on 2026-12-16
+  already (6597c56) and is closed now.
+- The program did not build for Windows since the blocks were divided: `base.templates` used a library it did not name, and the shop had a public field `near`, a word windows.h makes nothing of (`closest` now).
+- Approved changes C-0053 to C-0059.
+- Checked: 1739 of 1739 tests on Linux, `karkas check` 129 blocks, 0 errors, 24 warnings (the same as before); the program cross-built for Windows builds and tests the reference project under wine, and the tests of
+  `base.os`, `project.records`, `models.client` and `models.connect` pass there (106 of 106). Not checked: the other tests and the window there, Windows itself, a real MCP client.
+
+## One branch (2026-12-24)
+
+- `architecture` came into `nightly`: the tree of blocks, the formulas of parts, the shop, a model of one's own, the chat as an assistant and the repairs (ADR 0094 to 0099) are in the one branch the work goes on in.
+  Until then `nightly` had kept the old layout (`libs/`, `apps/`), and each repair of 2026-12-24 was written twice.
+- The 23 commits `nightly` got since ADR 0093 repair in the old layout what is repaired in `src/` too. Compared before the merge: of its 953 tests 928 have the same name here and 25 another one or another block, each looked
+  up; no command, option, tool of the MCP server or setting is missing, and no line of the program without its counterpart. So the merged tree is that of `architecture`.
+- Numbers of changes: in the messages of those 23 commits C-0009 is the change of the repairs. Here C-0009 is the tree of blocks, and the repairs are C-0053 to C-0059.
+- The programs of a build are `build/dev/src/apps/cli/karkas` and `build/dev/src/apps/gui/karkas-gui` now. An old build folder can go on being used, but its old programs stay beside them (`build/dev/apps/...`).
+- A Karkas from before this branch (0.3.3 and older) does not read cards with formulas (`part`, `give`): in this repository it loses 38 of the 129 blocks and reports 191 errors. Whoever works here needs the new program,
+  also where an AI client starts it as its MCP server.
+- Checked on the merged tree: 1739 of 1739 tests on Linux, `karkas check` 129 blocks, 0 errors, 24 warnings (the same as before). The build for Windows was made of the same code before the merge.

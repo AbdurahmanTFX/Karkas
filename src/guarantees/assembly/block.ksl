@@ -1,0 +1,31 @@
+@block guarantees.assembly
+purpose put the formulas of the parts together: who meets which need, what a block says to the outside
+kind    shared
+thread  any
+fn      assemble(schema, graph) -> Assembly
+fn      formula_of(assembly, scope) -> Formula
+fn      state_of(part) -> string
+fn      to_text(assembly, formula) -> string
+use     analysis.units
+use     base.graph
+use     base.text
+use     guarantees.entail
+use     guarantees.parts
+use     project.model
+use     project.schema
+use     project.words
+inv     a need is met only by a part that is really used, or by the one it names
+inv     without circles every guarantee follows from what the outside gives
+inv     the hash of a formula does not depend on how the block is divided
+part    assembly code=63a1d5bc7d8665a8
+give    assembly.G1 builds(assembly) ev=assemble at=e17a35cd20b304d8
+give    assembly.G2 computes(supplier) ev=Builder::named,Builder::of_need,Builder::support at=1a7bced828c85965
+give    assembly.G3 computes(claim_circle) ev=Builder::circles at=7d55e9af07020520
+give    assembly.G4 computes(outer_formula) ev=Assembly::visible,formula_of at=a2de676da37e533f
+give    assembly.G5 computes(lost_guarantee) ev=Assembly::lost at=8b67f4fc09091dd5
+give    assembly.G6 computes(part_state) ev=state_of at=21feb712a65dfdb7
+give    assembly.G7 reports(outer_formula, reader) ev=to_text at=aabe99af674ab85e
+need    assembly.A1 builds(unit_graph)
+need    assembly.A2 computes(part_membership)
+need    assembly.A3 computes(claim_entailment)
+need    assembly.A4 computes(rely_truth)

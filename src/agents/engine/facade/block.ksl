@@ -1,0 +1,48 @@
+@block agents.engine.facade
+purpose the one door to the engine for the applications
+kind    leaf
+thread  any
+est     S
+fn      create(root, cfg, opts) -> Result<unique_ptr<Engine>>
+fn      design(idea, sketch) -> Result<string>
+fn      expand(block, all, sketch) -> Result<string>
+fn      approve(what, block) -> Result<string>
+fn      implement(target) -> Result<string>
+fn      adapt(scope, direct, apply) -> Result<string>
+fn      adapt_estimate(scope, direct) -> Result<string>
+fn      task(description, scope, agent) -> Result<string>
+fn      debug(symptom, facts, origin, scope, agent) -> Result<string>
+fn      mark(options) -> Result<string>
+fn      mark_estimate(options) -> Result<string>
+fn      find(options) -> Result<string>
+fn      link(options) -> Result<string>
+fn      link_estimate(options) -> Result<string>
+fn      prove(block) -> Result<string>
+fn      look(options) -> Result<Found>
+fn      lessons(options) -> Result<string>
+fn      talk(options) -> Result<string>
+call    build.testing:build_and_test
+call    agents.engine.design:adapt
+call    agents.engine.design:adapt_estimate
+call    agents.engine.design:design
+call    agents.engine.desk:context_for
+call    agents.engine.desk:reindex
+call    agents.engine.desk:open
+call    agents.engine.leaf:ask
+call    agents.engine.leaf:run_tester
+call    agents.engine.leaf:run_worker
+call    agents.engine.ticket:approve
+call    agents.engine.ticket:debug
+call    agents.engine.ticket:implement
+call    agents.engine.formulas.marking:mark
+call    agents.engine.formulas.marking:mark_estimate
+call    agents.engine.formulas.finding:find
+call    agents.engine.formulas.proving:link_tests
+call    agents.engine.formulas.proving:link_estimate
+call    agents.engine.formulas.proving:prove
+call    agents.engine.formulas.marking:lessons
+call    agents.engine.talk:talk
+use     base.text
+use     project.config
+use     agents.types
+inv     an application needs no other block of the engine

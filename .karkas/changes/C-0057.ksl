@@ -1,0 +1,7 @@
+@change C-0057
+from    mcp
+reason  A sketch given to the architect while the chat works waits its turn like a message; pressed twice it goes out once: the chat says whether it has a message already (ADR 0099)
+status  approved
+--- diff
+~ @block apps.gui.work.sessions
++ fn      has(text) -> bool

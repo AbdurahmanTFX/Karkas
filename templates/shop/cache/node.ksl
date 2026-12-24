@@ -1,0 +1,40 @@
+@node cache
+ru      хранит посчитанное какое-то время: предел числа записей и срок жизни
+find    lru ttl memoize expire evict кэш кеш кэширование вытеснение устаревание
+group   data
+version 1
+G1      положенное значение возвращается, пока его не заменят или не уберут
+G2      когда места нет, уходит запись, которую дольше всех не спрашивали, а просроченная ещё раньше
+G3      запись исчезает ровно тогда, когда вышел её срок
+G4      записей никогда не больше предела
+checked cpp code=c99e0925d827d31c all=1.00 G1=0.75 G2=0.88 G3=0.65 G4=0.77
+checked javascript code=db0664a872aceeb3 all=1.00 G1=0.56 G2=0.82 G3=0.47 G4=0.75
+checked python code=8cb67eb12b5221e8 all=1.00 G1=0.59 G2=0.83 G3=0.53 G4=0.67
+
+@block cache
+purpose keeps what was computed for a while: a limit of entries, a time to live
+kind    leaf
+thread  main
+est     S
+fn      get(key) -> value
+fn      put(key, value) -> void
+fn      remove(key) -> bool
+fn      size() -> int
+inv     a value that was put comes back until it is replaced or removed
+inv     when there is no room the entry nobody asked for the longest goes, one whose time is over before it
+inv     an entry is gone as soon as its time is over, not a moment later
+inv     there are never more entries than the limit
+give    cache.G1 keeps(cached_value) ev=get,put,remove
+give    cache.G2 drops(oldest_entry) @full ev=put,get
+give    cache.G3 drops(cached_value) @expired ev=get,put
+give    cache.G4 limits(entry_count) ev=put,size
+proof   cache.G1 "a value that was put comes back"
+proof   cache.G1 "a second put replaces the first"
+proof   cache.G1 "what was removed is gone"
+proof   cache.G2 "the entry nobody asked for the longest goes"
+proof   cache.G2 "one whose time is over goes before one that lives"
+proof   cache.G3 "it is gone when its time is over"
+proof   cache.G3 "a put begins the time anew"
+proof   cache.G3 "without a time it stays"
+proof   cache.G4 "never more than the limit"
+proof   cache.G4 "a limit of nothing keeps nothing"

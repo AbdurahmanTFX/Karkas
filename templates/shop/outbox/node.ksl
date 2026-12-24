@@ -1,0 +1,32 @@
+@node outbox
+ru      доставляет сообщения по порядку и не теряет их при сбое получателя или перезапуске программы
+find    outbox delivery reliable messages mail webhook at least once sync исходящие доставка надёжная отправка письма вебхук синхронизация
+group   work
+version 1
+G1      сообщения приходят к получателю в порядке добавления, каждое до тех пор, пока не принято
+G2      непринятое сообщение остаётся первым и задерживает следующие
+G3      сообщение сохранено раньше, чем считается добавленным: перезапуск не теряет ничего
+checked cpp code=8888159b0b7018e4 all=1.00 G1=0.82 G2=0.83 G3=0.83
+checked javascript code=6b4140d6e8960985 all=1.00 G1=0.67 G2=1.00 G3=0.89
+checked python code=3537dadadf549fcc all=1.00 G1=0.82 G2=0.89 G3=0.76
+
+@block outbox
+purpose keeps messages until their receiver has taken them, in their order, over a restart too
+kind    leaf
+thread  main
+est     S
+fn      add(message) -> int
+fn      send(deliver) -> int
+fn      waiting() -> int
+inv     messages reach the receiver in the order they were added, each until it is taken
+inv     a message the receiver does not take stays first and holds up those behind it
+inv     a message is stored before it counts as added, so a restart loses none
+give    outbox.G1 delivers(message, receiver) ev=send,add
+give    outbox.G2 keeps(message) @failing ev=send
+give    outbox.G3 restores(message) @after_crash ev=add,send
+proof   outbox.G1 "messages arrive in the order they were added"
+proof   outbox.G1 "a message that was taken is not sent again"
+proof   outbox.G2 "a message that is not taken stays first and is tried again"
+proof   outbox.G2 "an error of the receiver loses nothing"
+proof   outbox.G3 "what was not delivered is there after a restart"
+proof   outbox.G3 "a message that could not be stored is not added"

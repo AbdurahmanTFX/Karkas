@@ -1,0 +1,25 @@
+@block apps.gui.panels.side
+purpose the activity bar with the side bar: explorer, search, changes
+kind    leaf
+thread  main
+est     M
+fn      draw_activity_bar(m) -> void
+fn      draw(m) -> void
+call    analysis.index:block
+call    agents.notes:summary
+call    apps.gui.panels.tiles:begin
+call    apps.gui.panels.tiles:alone
+call    apps.gui.panels.tiles:header
+call    apps.gui.state:settings_changed
+call    apps.gui.state:title
+call    apps.gui.state:open_file
+call    apps.gui.work.model:open_block_folder via=queue
+call    apps.gui.work.model:approve_change via=queue
+call    apps.gui.work.model:reject_change via=queue
+call    apps.gui.panels.shop:draw
+use     base.text
+use     project.model
+use     project.schema
+use     apps.gui.look
+use     apps.gui.widgets
+inv     a change is approved only by the user

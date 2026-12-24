@@ -1,0 +1,11 @@
+@change C-0055
+from    mcp
+reason  The values in the strings of a text for the small wrong changes of code; karkas test runs plain Python tests itself where pytest is not installed, so build.testing knows the usual test commands the rig knew
+status  approved
+--- diff
+~ @block analysis.facts
++ fn      code_parts(lang, text) -> CodeParts
+~ @block build.testing
++ fn      usual_tests(root, command, langs) -> optional<UsualTests>
+~ @block build.evidence.rig
++ call    build.testing:usual_tests

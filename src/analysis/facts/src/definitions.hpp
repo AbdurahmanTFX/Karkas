@@ -1,0 +1,85 @@
+#pragma once
+// A file cut into its definitions, each with its lines, its hash and the names it uses (docs/adr/0095). The three
+// extractors (tree-sitter for C++, tag queries, the lexical one) end with a call of one of these.
+#include <tree_sitter/api.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "kk/analysis/analyzer.hpp"
+#include "kk/project/lang.hpp"
+
+namespace kk::analysis {
+
+// "env:NAME" and "file:path/name.ext" in a piece of code: what blocks share without a call. Sorted.
+std::vector<std::string> shared_flows(std::string_view code);
+
+// mask_code with its strings in other hands: `inside` is given a quote that opens one, leaves in the text what it wants and
+// says where to go on.
+using InsideString = std::function<std::size_t(std::size_t quote, std::string& text)>;
+std::string masked(const project::Language& lang, std::string_view text, bool strings, const InsideString& inside);
+bool runs_on(const project::Language& lang, char quote);  // over the end of the line
+
+// The text without comments and strings, but with the values in the strings: they are code (`${f(x)}`, f"{f(x)}").
+std::string code_with_values(const project::Language& lang, std::string_view text);
+
+using ByteSpan = std::pair<std::uint32_t, std::uint32_t>;
+
+// A definition of a syntax tree while its file is being cut.
+struct TreeDef {
+  DefFact fact;
+  TSNode whole{};               // its extent, with what wraps it: template <...>, export
+  std::vector<TSNode> heads;    // what stands before it and belongs to it: the attributes of Rust
+  std::string own;              // the last part of its name
+  std::vector<ByteSpan> holes;  // definitions inside it that stand for themselves
+  std::vector<std::string> also_uses;  // names it uses by its place: the class of a method
+};
+
+// Hashes and names of the pieces of one syntax tree.
+class TreeText {
+ public:
+  TreeText(std::string_view src, std::string_view lang) : src_(src), lang_(lang) {}
+
+  [[nodiscard]] std::string text(TSNode n) const;
+  [[nodiscard]] static ByteSpan span(TSNode n) { return {ts_node_start_byte(n), ts_node_end_byte(n)}; }
+  // The fact with its lines, hash, calls, uses and flows.
+  [[nodiscard]] DefFact finish(TreeDef d) const;
+  // The hash of what is left of `nodes` outside `taken`; "" when nothing but punctuation is. A node inside the one before
+  // it is counted once; `taken` goes by its start.
+  [[nodiscard]] std::string rest(const std::vector<TSNode>& nodes, const std::vector<ByteSpan>& taken) const;
+
+ private:
+  // The tokens of a node without comments and holes; a string is one token.
+  void tokens(TSNode n, const std::vector<ByteSpan>& holes, std::string_view own, std::string& out, bool* names) const;
+  void names(TSNode n, const std::vector<ByteSpan>& holes, DefFact& out, std::string_view own) const;
+  void cpp_names(TSNode n, struct Names& into, std::vector<TSNode>& next) const;
+  void other_names(TSNode n, struct Names& into, std::vector<TSNode>& next) const;
+
+  std::string_view src_;
+  std::string_view lang_;
+};
+
+void cpp_definitions(TSNode root, std::string_view src, FileFacts& out);
+
+// The macros in the declarations of C and C++ become blanks: to the parser LIB_API of "LIB_API int f(void)" is the type and of "class LIB_API
+// Ring { ... }" the name (T-0012). Every place stays where it was.
+void blank_declaration_macros(std::string& code);
+
+// A definition a tag query found: its node (with an export around it), its name with its owner, its kind.
+struct TagDef {
+  TSNode node{};
+  std::string own;    // its name
+  std::string owner;  // the class, interface, impl or trait it stands in
+  std::string kind;   // as in SymbolFact
+};
+void tag_definitions(TSNode root, std::string_view src, std::string_view lang, std::vector<TagDef> found, FileFacts& out);
+
+// The symbols of `out` tell where the definitions start.
+void lexical_definitions(const project::Language& lang, std::string_view text, std::string_view file, FileFacts& out);
+
+}  // namespace kk::analysis

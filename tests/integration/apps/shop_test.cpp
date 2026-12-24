@@ -1,0 +1,174 @@
+// karkas shop from the question to tested code in a project (docs/adr/0096), over the program itself: found, taken, approved, its tests
+// pass there, and a block goes back into a folder of nodes as it came.
+#include <doctest/doctest.h>
+
+#include <chrono>
+#include <filesystem>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "kk/base/platform.hpp"
+#include "kk/base/process.hpp"
+#include "kk/base/text.hpp"
+#include "kk/shop/catalogue.hpp"
+#include "kk/test/support.hpp"
+
+using namespace kk;
+using base::contains;
+
+namespace {
+
+// A new project whose tests need nothing but the interpreter.
+struct Project {
+  explicit Project(const std::string& lang) {
+    test::write(d / "project.ksl", "@project prices\nlang    " + lang + "\n");
+    test::write(d / "blocks/app/block.ksl", "@block app\npurpose shows the prices\nkind    entry\nthread  main\n");
+    if (lang == "python") {
+      test::write(d / "blocks/app/main.py", "print('prices')\n");
+      test::write(d / "tests/run.py",
+                  "import pathlib, subprocess, sys\n"
+                  "cases = sorted(pathlib.Path('blocks').rglob('test_*.py'))\n"
+                  "for case in cases:\n"
+                  "    if subprocess.run([sys.executable, '-B', str(case)]).returncode:\n"
+                  "        sys.exit(f'{case} fails')\n"
+                  "print(f'{len(cases)} files pass')\n");
+      test::write(d / "karkas.toml", "[test]\ncommand = \"python3 tests/run.py\"\n");
+    }
+    if (lang == "javascript") {
+      test::write(d / "blocks/app/main.js", "console.log('prices');\n");
+      test::write(d / "karkas.toml", "[test]\ncommand = \"node --test\"\n");
+    }
+    if (lang == "cpp") test::write(d / "blocks/app/impl/main.cpp", "int main() { return 0; }\n");
+  }
+  std::string karkas(std::vector<std::string> args, int code = 0) const {
+    base::RunOptions o;
+    o.argv = {KK_KARKAS};
+    args.insert(args.end(), {"--project", d.path().string()});
+    o.argv.insert(o.argv.end(), args.begin(), args.end());
+    o.cwd = d.path();
+    o.timeout = std::chrono::seconds(300);
+    const auto x = base::run(o);
+    REQUIRE(x);
+    CAPTURE(base::join(args, " "));
+    REQUIRE_MESSAGE(x->exit_code == code, x->output);
+    return x->output;
+  }
+  [[nodiscard]] bool has(const std::string& file) const { return std::filesystem::exists(d / file); }
+  test::TempDir d{"shop"};
+};
+
+// A computer without this program says nothing of the case.
+bool missing(const std::string& program) {
+  if (!base::find_installed(program).empty()) return false;
+  MESSAGE("there is no ", program, " here");
+  return true;
+}
+
+const std::vector<std::pair<std::string, std::string>> kLight = {{"python", "python3"}, {"javascript", "node"}};  // no build
+
+}  // namespace
+
+TEST_CASE("shop: found, taken, approved, and its tests pass in the project (ADR 0096)") {
+  for (const auto& [lang, program] : kLight) {
+    if (missing(program)) continue;
+    CAPTURE(lang);
+    const Project p(lang);
+    const std::string end = lang == "python" ? ".py" : ".js";
+    CHECK(contains(p.karkas({"shop", "find", "sign", "in"}), "login"));
+    CHECK(contains(p.karkas({"shop", "find", "вход", "--ru"}), "login"));
+    CHECK(contains(p.karkas({"shop", "show", "login"}), "G1"));
+    const auto taken = p.karkas({"shop", "take", "login", "--for", "app"});
+    CHECK_MESSAGE(contains(taken, "karkas approve C-0001"), taken);
+    CHECK_FALSE(p.has("blocks/login/login" + end));  // nobody has approved it
+    p.karkas({"approve", "C-0001"});
+    for (const char* node : {"login", "passwords", "sessions", "rate_limiter"}) CHECK_MESSAGE(p.has(std::string("blocks/") + node + "/" + node + end), node);
+    CHECK(contains(test::read(p.d / "blocks/app/block.ksl"), "login:"));
+    const auto check = p.karkas({"check"});
+    CHECK_MESSAGE(contains(check, "0 errors"), check);
+    p.karkas({"test"});
+    const auto card = p.karkas({"spec", "card", "login"});
+    CHECK_MESSAGE(contains(card, "G1"), card);
+    // The same again would be a second block of that name.
+    CHECK(contains(p.karkas({"shop", "take", "login"}, 1), "login"));
+  }
+}
+
+TEST_CASE("shop: all nodes live beside each other in one project (ADR 0096)") {
+  const auto c = shop::built_in();
+  for (const auto& [lang, program] : kLight) {
+    if (missing(program)) continue;
+    CAPTURE(lang);
+    const Project p(lang);
+    std::vector<std::string> take = {"shop", "take"};
+    for (const auto& n : c.nodes) {
+      if (n.block && !n.files_of(lang).empty()) take.push_back(n.id);
+    }
+    REQUIRE(take.size() > 20);
+    p.karkas(take);
+    p.karkas({"approve", "C-0001"});
+    const auto check = p.karkas({"check"});
+    CHECK_MESSAGE(contains(check, "0 errors"), check);
+    p.karkas({"test"});
+  }
+}
+
+TEST_CASE("shop: a node in C++ is built with the project and its cases pass (ADR 0096)") {
+  const Project p("cpp");
+  p.karkas({"shop", "take", "cache", "--for", "app"});
+  p.karkas({"approve", "C-0001"});
+  CHECK(p.has("blocks/cache/api/cache.hpp"));
+  const auto check = p.karkas({"check"});
+  CHECK_MESSAGE(contains(check, "0 errors"), check);
+  p.karkas({"test"});
+}
+
+TEST_CASE("shop: a node that was taken goes back into a folder of nodes as it came (ADR 0096)") {
+  for (const std::string lang : {"python", "javascript", "cpp"}) {
+    CAPTURE(lang);
+    const Project p(lang);
+    p.karkas({"shop", "take", "cache"});
+    p.karkas({"approve", "C-0001"});
+    const test::TempDir folder("nodes");
+    const auto way = p.karkas({"shop", "pack", "cache", "--to", folder.path().string(), "--as", "../beside"}, 1);
+    CHECK_MESSAGE(contains(way, "is no name of a node"), way);
+    p.karkas({"shop", "pack", "cache", "--to", folder.path().string()});
+    CHECK_FALSE(std::filesystem::exists(folder / "words.ksl"));  // the shop has them
+    const auto shelf = shop::built_in();
+    auto c = shelf;
+    shop::add_folder(c, folder.path());
+    REQUIRE_MESSAGE(c.problems.empty(), base::join(c.problems, "\n"));
+    const auto &was = *shelf.find("cache"), &is = *c.find("cache");
+    CHECK(is.folder == folder.path().generic_string());
+    CHECK(is.files_of(lang) == was.files_of(lang));
+    CHECK(is.languages() == std::vector<std::string>{lang});
+    CHECK(base::join(shop::check_node(c, is), "\n") == "");
+    REQUIRE(is.block->gives.size() == was.block->gives.size());
+    for (std::size_t i = 0; i < was.block->gives.size(); ++i) {
+      CHECK(is.block->gives[i].claim == was.block->gives[i].claim);
+      CHECK(is.block->gives[i].evidence.size() == was.block->gives[i].evidence.size());
+      CHECK(is.block->invs[i].text == was.block->invs[i].text);
+    }
+    REQUIRE(is.block->proofs.size() == was.block->proofs.size());
+    for (const auto& proof : is.block->proofs) CHECK(contains(is.files_of(lang).rbegin()->second, shop::case_name(lang, proof)));
+  }
+}
+
+TEST_CASE("shop: into a project with imported code nothing goes unless a person says so (ADR 0096)") {
+  const Project p("python");
+  test::write(p.d / "blocks/old/block.ksl", "@block old\npurpose asks the server\nkind    leaf\nthread  any\nfiles   src/old.py\n");
+  test::write(p.d / "src/old.py", "def ask():\n    return 1\n");
+  const auto no = p.karkas({"shop", "take", "cache"}, 1);
+  CHECK_MESSAGE(contains(no, "--anyway"), no);
+  CHECK_FALSE(p.has(".karkas/changes/C-0001.ksl"));
+  p.karkas({"shop", "take", "cache", "--anyway"});
+  CHECK(p.has(".karkas/changes/C-0001.ksl"));
+}
+
+TEST_CASE("shop: what cannot be verified is said (ADR 0096)") {
+  const Project p("python");
+  const auto lacks = p.karkas({"shop", "verify", "passwords", "--lang", "cpp"}, 1);
+  CHECK_MESSAGE(contains(lacks, "passwords has no code in cpp"), lacks);
+  const auto kit = p.karkas({"shop", "verify", "game"}, 1);
+  CHECK_MESSAGE(contains(kit, "game is a kit"), kit);
+}

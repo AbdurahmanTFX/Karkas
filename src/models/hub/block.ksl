@@ -1,0 +1,21 @@
+@block models.hub
+purpose Karkas Hub: login by device code, account, schema requests
+kind    leaf
+thread  any
+est     M
+fn      credentials_path() -> filesystem::path
+fn      load_credentials(path) -> Result<HubCredentials>
+fn      save_credentials(c, path) -> VoidResult
+fn      delete_credentials(path) -> VoidResult
+fn      hub_token(path) -> string
+fn      start_device_login(http, hub, device_name) -> Result<DeviceCode>
+fn      poll_device_login(http, hub, device_code) -> Result<optional<HubCredentials>>
+fn      fetch_account(http, hub, token) -> Result<HubAccount>
+fn      karkas_ai(http, opts) -> unique_ptr<IProvider>
+call    models.client:get
+call    models.client:turn_request_json
+call    models.client:post
+use     base.os
+use     base.text
+use     models.types
+inv     the login token lies in credentials.json with owner-only permissions, never in a project

@@ -1,0 +1,54 @@
+@block guarantees.book
+purpose answer questions about the formulas of a project in short text
+kind    leaf
+thread  any
+fn      open(index, analyzer) -> Result<unique_ptr<Book>>
+fn      part_named(assembly, id) -> Result<size_t>
+fn      overview_text(book) -> string
+fn      card_text(book, what) -> Result<string>
+fn      find_text(book, task, options) -> Result<string>
+fn      slice_text(book, part, budget) -> Result<string>
+fn      words_text(words, about) -> string
+fn      sheet_of(book, scope) -> Sheet
+fn      assembly() -> Assembly
+fn      subjects() -> vector<Subject>
+call    analysis.index:cached_facts
+call    analysis.index:schema
+call    guarantees.change:behind
+call    guarantees.search:check_task
+call    guarantees.search:parse_task
+call    guarantees.search:search
+call    guarantees.search:subjects_of
+call    guarantees.search:task_from_json
+call    guarantees.search:to_json
+call    guarantees.search:to_text
+call    guarantees.slice:slice_of
+call    guarantees.slice:predicates_text
+call    guarantees.change:evidence_of
+call    guarantees.slice:words_of
+call    guarantees.search:why_text
+use     analysis.facts
+use     analysis.units
+use     base.text
+use     guarantees.assembly
+use     guarantees.entail
+use     project.model
+use     project.schema
+use     project.words
+inv     no file is analyzed that the index knows
+part    book code=6b3fa3783fe80362
+give    book.G1 stores(assembly) ev=Book::open at=8b9883b4146b66ff
+give    book.G2 reports(marking_state, reader) ev=overview_text at=ce935cf51124574b
+give    book.G3 reports(formula, reader) ev=card_text at=64f235f89a1a3886
+give    book.G4 reports(dependent, reader) ev=card_text at=64f235f89a1a3886
+give    book.G5 reports(search_answer, reader) ev=find_text at=f7f4ba85b493c0ba
+give    book.G6 reports(slice, reader) ev=slice_text at=e5615ae8c026d2fe
+give    book.G7 reports(dictionary, reader) ev=words_text at=a81fe894f8fb96f2
+give    book.G8 builds(formula_sheet) ev=sheet_of at=304fc8c52818bce1
+need    book.A1 builds(assembly)
+need    book.A2 builds(unit_graph)
+need    book.A3 computes(stale_formula)
+need    book.A4 builds(search_answer)
+need    book.A5 parses(task_formula, text_line)
+need    book.A6 builds(slice)
+need    book.A7 stores(project_index) by=analysis.index

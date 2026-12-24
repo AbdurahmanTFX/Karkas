@@ -1,0 +1,19 @@
+@block analysis.cmake
+purpose the CMake build a schema generates, as text
+kind    leaf
+thread  any
+est     M
+fn      gen_cmake(schema) -> string
+fn      cmake_hashes(text) -> CmakeHashes
+fn      has_own_cmake(root) -> bool
+fn      cmake_target(block_id) -> string
+fn      cmake_targets_of(schema, cmake_text, blocks) -> vector<string>
+fn      block_of_output(schema, output) -> string
+fn      generates_cmake(schema) -> bool
+use     base.os
+use     base.templates
+use     base.text
+use     project.model
+use     project.schema
+inv     the same schema gives the same text
+inv     imported code is never given a build of Karkas

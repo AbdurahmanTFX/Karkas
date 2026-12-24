@@ -23,6 +23,10 @@ not read or grep the whole code base.
   says, at the end of an answer, that a new chat is cheaper: after the task, not in the middle of it.
 - The model of the chat: a medium one (Sonnet) for most tasks, a strong one (Opus) for design and for a bug the
   medium one failed at. `karkas ai connect claude --chat-model sonnet` sets it for the project, /model for a chat.
+- Formulas (optional, `karkas spec`): what the small parts of the blocks guarantee, in claims a program compares. Where a
+  project has them, kk_spec_search finds the place of a task without reading code, kk_spec_slice gives one part whole with
+  what the parts around it guarantee, and whoever changed a part says with kk_spec_mark whether its formula still holds.
+  Before you change what a part guarantees, kk_spec_card <block>:<part>.G1 names everybody who relies on it.
 - `karkas fix` repairs what needs no model: a page that names a file which lies elsewhere, a forgotten include of
   the standard library. A ticket does it by itself before it starts the repair agent.
 - MCP server "karkas": kk_overview, then kk_view <block>, kk_neighbors, kk_dependents,
@@ -46,6 +50,13 @@ not read or grep the whole code base.
      ~400 lines and 6 ports, testable through its ports). Ids are short lowercase English words that
      say what the block is for (menu, game, render); purpose is one English sentence. Links
      (`call`, `use`, `in ... from=`) are written in the consumer's card.
+   - Common parts are there already: where kk_shop is offered (a project without imported code), ask it before you
+     design a cache, a login, sessions, a job queue, undo, retry, ... Its blocks have tested code in C++, Python and
+     JavaScript. kk_shop(words="sign in") finds them, kk_shop(needs=["keeps(session)"]) names the smallest choice that
+     guarantees something, kk_shop(take=["login"], users=["api"]) proposes the change. Or put a card with nothing but
+     purpose, `kind leaf` and `origin shop:login` into your own change: the program fills in the functions and the
+     guarantees, and lays the code when the user has approved it. What such a block guarantees is fixed; without the
+     line `origin` it is a block of your own.
 2. Write the cards as one change: kk_propose_change with "+ @block <id>" records. It is checked
    before it is stored. Then STOP: the user reviews and approves it (GUI tab Changes, or
    `karkas approve C-NNNN`). Approve yourself only when the user told you to.

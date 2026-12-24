@@ -1,0 +1,7 @@
+@node desktop_editor
+purpose what an editor of documents needs around its own work: undo, safe files, settings, search, languages
+ru      набор для редактора документов: отмена, надёжное сохранение, настройки, поиск, языки
+find    kit editor desktop app document notes набор редактор приложение документ заметки программа
+group   kit
+version 1
+take    undo save_file settings messages search_index event_bus

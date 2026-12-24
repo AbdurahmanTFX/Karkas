@@ -1,0 +1,18 @@
+@block models.catalog
+purpose known providers, models, command-line clients of this machine
+kind    leaf
+thread  any
+est     M
+fn      client_model(client, opts) -> string
+fn      mcp_client_kinds() -> vector<McpClientKind>
+fn      mcp_client_name(id) -> string
+fn      mcp_tier_model(tier) -> string
+fn      tier_display_model(tier) -> string
+fn      find_client_program(name, opts) -> string
+fn      provider_presets() -> vector<ProviderPreset>
+fn      find_provider_preset(id) -> ProviderPreset*
+fn      list_price(model) -> optional<project::Price>
+use     base.os
+use     base.text
+use     project.config
+inv     looking at this machine changes nothing on it

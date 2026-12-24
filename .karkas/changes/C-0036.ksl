@@ -1,0 +1,7 @@
+@change C-0036
+from    mcp
+reason  Nothing builds these languages before a test runs: a change that is no code any more would count as noticed
+status  approved
+--- diff
+~ @block build.evidence.mutants
++ inv a change of Python or JavaScript is still code of that language

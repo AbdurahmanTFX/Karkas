@@ -1,0 +1,13 @@
+@block base.markdown
+purpose Markdown as blocks, spans, links
+kind    shared
+thread  any
+fn      parse(text) -> vector<Block>
+fn      links(text) -> vector<Link>
+fn      images(text) -> vector<Image>
+fn      is_image_file(path) -> bool
+fn      plain_lines(text, max) -> vector<string>
+fn      is_markdown_file(path) -> bool
+fn      is_url(href) -> bool
+fn      percent_decode(s) -> string
+use     base.text

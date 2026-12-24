@@ -1,0 +1,7 @@
+@node web_service
+purpose what a web service needs around its own work: routes, checked input, sign-in, limits, a log
+ru      набор для веб-сервиса: маршруты, проверка данных, вход и права, ограничение частоты, журнал, настройки
+find    kit web server service api backend site rest набор веб сервис сервер сайт бэкенд
+group   kit
+version 1
+take    router validator passwords sessions rate_limiter login permissions idempotency logger settings

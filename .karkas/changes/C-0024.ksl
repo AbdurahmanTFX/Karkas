@@ -1,0 +1,69 @@
+@change C-0024
+from    mcp
+reason  The tests of the target project one at a time in a copy: which functions each runs, the block it belongs to, the tests a change asks for, the parts failing tests point at (ADR 0095)
+status  approved
+--- diff
++ @block build.evidence
++ purpose what the tests of the target project show about its code
++ kind group
++ @block build.evidence.rig
++ purpose the tests of a project one at a time, in a copy of it
++ kind leaf
++ thread any
++ fn make_rig(root, cfg, options) -> Result<unique_ptr<IRig>>
++ fn sync() -> Result<void>
++ fn build(tests) -> Result<BuildResult>
++ fn tests() -> Result<vector<string>>
++ fn run(test, lines) -> Result<TestRan>
++ fn read_gcov(report, tree) -> RanLines
++ fn read_lcov(report, tree) -> RanLines
++ call analysis.cmake:has_own_cmake
++ call build.testing:doctest_include
++ call build.testing:shell_quote
++ call edit.gen:write_cmake
++ use base.os
++ use base.text
++ use build.tools
++ use project.config
++ use project.model
++ use project.schema
++ inv nothing of the project outside .karkas/cache/evidence is written
++ inv each run of a test counts for itself
++ @block build.evidence.coverage
++ purpose which test runs which functions
++ kind leaf
++ thread any
++ fn measure_tests(rig, graph, options) -> Result<TestMap>
++ fn home_of(schema, test, lines) -> string
++ fn outdated(map, now, root) -> vector<string>
++ fn suspects(map, now) -> vector<Suspect>
++ fn load_tests(file) -> Result<TestMap>
++ fn save_tests(file, map) -> Result<void>
++ fn tests_file(root) -> path
++ fn to_text(map, now, home_lines) -> string
++ call build.evidence.rig:build
++ call build.evidence.rig:tests
++ call build.evidence.rig:run
++ use analysis.units
++ use base.os
++ use base.text
++ use guarantees.assembly
++ use project.model
++ use project.schema
++ inv a test is asked again when a function it ran is another one
+~ @block build.testing
++ fn shell_quote(word) -> string
+~ @block apps.cli
++ call build.evidence.rig:make_rig
++ call build.evidence.rig:tests
++ call build.evidence.coverage:measure_tests
++ call build.evidence.coverage:outdated
++ call build.evidence.coverage:suspects
++ call build.evidence.coverage:load_tests
++ call build.evidence.coverage:save_tests
++ call build.evidence.coverage:tests_file
++ call build.evidence.coverage:to_text
+~ @block agents.engine.finding
++ call build.evidence.coverage:load_tests
++ call build.evidence.coverage:tests_file
++ call build.evidence.coverage:suspects

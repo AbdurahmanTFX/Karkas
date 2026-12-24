@@ -1,0 +1,14 @@
+@block base.graph
+purpose algorithms on directed graphs: cycles, partition, clusters
+kind    shared
+thread  any
+fn      leiden(n, edges, resolution) -> vector<int>
+fn      make_digraph(n, edges) -> Digraph
+fn      strong_components(g) -> vector<vector<int>>
+fn      transitive_edges(g) -> vector<pair<int,int>>
+fn      immediate_dominators(g, root) -> vector<int>
+fn      cut_points(g) -> CutPoints
+fn      pagerank(g, damping, max_rounds, tolerance) -> vector<double>
+fn      min_cut(n, edges, s, t) -> Cut
+fn      global_min_cut(n, edges) -> Cut
+inv     the same graph gives the same answer

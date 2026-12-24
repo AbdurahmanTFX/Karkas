@@ -1,0 +1,34 @@
+@node idempotency
+ru      повтор того же запроса не выполняется второй раз, а получает первый ответ
+find    idempotent idempotency key duplicate request double click payment идемпотентность ключ повторный запрос дважды двойной платёж
+group   reliability
+version 1
+G1      повторный запрос с тем же ключом не выполняется, а получает первый ответ
+G2      неудачный запрос не запоминается, его можно повторить
+G3      тот же ключ с другим запросом отвергается
+G4      ответ забывается, когда вышел его срок
+checked cpp code=9657d0dee1e9ad4e all=1.00 G1=0.70 G2=0.50 G3=0.70 G4=0.80
+checked javascript code=fce2de9aa094394f all=1.00 G1=0.80 G2=0.38 G3=0.70 G4=1.00
+checked python code=bbe9c3b91d492f5f all=1.00 G1=0.88 G2=0.40 G3=0.75 G4=1.00
+
+@block idempotency
+purpose runs a request once for its key, whoever comes again with it gets the first answer
+kind    leaf
+thread  main
+est     S
+fn      run(key, request, call) -> answer
+fn      size() -> int
+inv     a request that comes again under its key is not run again, it gets the first answer
+inv     a request that failed is not remembered, it may come again
+inv     the same key with another request is refused
+inv     an answer is forgotten when its time is over
+give    idempotency.G1 keeps(request_answer) @duplicate ev=run
+give    idempotency.G2 repeats(request_run) @failing ev=run
+give    idempotency.G3 rejects(request) @conflict ev=run
+give    idempotency.G4 drops(request_answer) @expired ev=run,size
+proof   idempotency.G1 "a request that comes again gets the first answer"
+proof   idempotency.G1 "each key has an answer of its own"
+proof   idempotency.G2 "a request that failed may come again"
+proof   idempotency.G3 "the same key with another request is refused"
+proof   idempotency.G4 "an answer is forgotten when its time is over"
+proof   idempotency.G4 "what nobody asks for again does not stay"

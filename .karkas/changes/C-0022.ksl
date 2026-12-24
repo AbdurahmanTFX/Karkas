@@ -1,0 +1,8 @@
+@change C-0022
+from    mcp
+reason  The card of marking names the function of guarantees.book it calls
+status  approved
+--- diff
+~ @block agents.engine.marking
+- call    guarantees.book:card_text
++ call    guarantees.book:part_named

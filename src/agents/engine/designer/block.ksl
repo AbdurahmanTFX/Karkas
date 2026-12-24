@@ -1,0 +1,25 @@
+@block agents.engine.designer
+purpose looks at screenshots of the finished program, sends what is wrong back to the code
+kind    leaf
+thread  any
+est     M
+fn      design_rounds(desk, tid, request, limit, check, approve_now) -> DesignRounds
+fn      design_after_implement(desk, idea, check, broken) -> string
+call    build.screenshot:shot_target
+call    agents.engine.desk:schema
+call    agents.engine.desk:tier_for
+call    agents.engine.leaf:run_worker
+call    agents.engine.whole:one_session
+call    agents.engine.whole:run_builder
+call    agents.tools:shots
+call    agents.tools:report
+use     base.os
+use     base.text
+use     project.config
+use     project.model
+use     project.schema
+use     analysis.facts
+use     models.types
+use     agents.types
+use     project.records
+inv     at most two fixes of the picture, each followed by a check of the project

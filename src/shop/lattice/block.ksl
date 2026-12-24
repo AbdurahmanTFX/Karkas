@@ -1,0 +1,23 @@
+@block shop.lattice
+purpose choose nodes by what they guarantee, say what nodes have in common
+kind    leaf
+thread  any
+fn      pick(catalogue, needs, most) -> Choice
+fn      common(catalogue, nodes) -> Family
+fn      families(catalogue) -> vector<Family>
+fn      need_of(catalogue, text) -> Result<project::Claim>
+call    guarantees.search:check_task
+call    shop.catalogue:with_taken
+use     base.text
+use     project.model
+use     project.words
+use     guarantees.entail
+inv     no smaller choice than an offered one gives every need
+inv     what nobody gives is said, never left out in silence
+part    lattice code=8dcc6da742fc8c3e
+give    lattice.G1 parses(need, text_line) ev=need_of at=b9e1adc191d2273b
+give    lattice.G2 computes(node_choice) ev=pick at=2caa449010e8199e
+give    lattice.G3 computes(shared_claim) ev=common,families at=ab5e08aefeb948bb
+need    lattice.A1 builds(catalogue)
+need    lattice.A2 computes(word_kinship)
+need    lattice.A3 computes(companion)

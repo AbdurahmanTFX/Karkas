@@ -1,0 +1,22 @@
+@block edit.api
+purpose api headers kept as the cards say, what may change in them
+kind    leaf
+thread  any
+est     M
+fn      is_const_line(text) -> bool
+fn      change_constants(diff) -> Result<vector<ConstLine>>
+fn      check_constants(schema, consts) -> string
+fn      write_constants(schema, consts) -> Result<vector<string>>
+fn      write_declarations(schema, diff) -> vector<string>
+fn      write_missing_api(schema, scope) -> Result<ApiFromCard>
+fn      api_values_or_new_constants(before, after) -> bool
+fn      contract_kept(file, before, after, why) -> bool
+call    analysis.cmake:has_own_cmake
+call    analysis.drift:code_analyzer
+use     base.os
+use     base.text
+use     project.model
+use     project.records
+use     project.schema
+use     analysis.facts
+inv     a worker keeps the public declarations of an imported header unless its card changed

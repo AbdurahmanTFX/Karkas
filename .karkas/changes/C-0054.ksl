@@ -1,0 +1,9 @@
+@change C-0054
+from    mcp
+reason  An index takes the facts another one has: a commit checked out for karkas spec review and karkas check --base reads only the files that differ
+status  approved
+--- diff
+~ @block analysis.index
++ fn      take_facts(db_file) -> VoidResult
+~ @block apps.cli
++ call    analysis.index:take_facts

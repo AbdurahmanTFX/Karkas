@@ -1,0 +1,26 @@
+@change C-0039
+from    mcp
+reason  The shop of nodes: ready blocks chosen by what they guarantee; first the nodes as data (ADR 0096)
+status  approved
+--- diff
++ @block shop
++ purpose ready blocks for new projects, chosen by what they guarantee
++ kind group
++ @block shop.catalogue
++ purpose read the nodes of the shop and check that each of them is whole
++ kind leaf
++ thread any
++ fn built_in() -> Catalogue
++ fn add_folder(catalogue, folder) -> void
++ fn open_shop(root, config) -> Catalogue
++ fn check_node(catalogue, node) -> vector<string>
++ fn with_taken(catalogue, node) -> vector<const Node*>
++ fn find_words(catalogue, words) -> vector<const Node*>
++ use base.os
++ use base.templates
++ use base.text
++ use project.config
++ use project.model
++ use project.words
++ inv a broken node hides no other one, what is wrong with it is said
++ inv a node Karkas brings has every case it names in every language it has code for

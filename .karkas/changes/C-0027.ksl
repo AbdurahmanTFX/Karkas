@@ -1,0 +1,11 @@
+@change C-0027
+from    mcp
+reason  The time limit of one run on the card, choose_mutants instead of a name another block has
+status  approved
+--- diff
+~ @block build.evidence.rig
+- fn run(test, lines) -> Result<TestRan>
++ fn run(test, lines, limit) -> Result<TestRan>
+~ @block build.evidence.mutants
+- fn choose(all, most, seed) -> vector<Mutant>
++ fn choose_mutants(all, most, seed) -> vector<Mutant>

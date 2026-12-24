@@ -1,0 +1,9 @@
+@change C-0038
+from    mcp
+reason  A test that was renamed leaves a proof on the card that nothing stands behind
+status  approved
+--- diff
+~ @block build.evidence.coverage
++ fn lost_proofs(tests, now) -> vector<NamedProof>
+~ @block apps.cli
++ call build.evidence.coverage:lost_proofs

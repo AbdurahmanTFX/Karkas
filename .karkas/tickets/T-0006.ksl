@@ -3,9 +3,9 @@ kind    bug
 origin  agent
 status  closed
 symptom karkas check reports no error for a C++ leaf whose card has fn ports and whose impl/ holds code, when its api/ was never written: the build fails on the missing headers while check shows 0 errors
-fact    found at libs/code/src/analyzer.cpp:667
+fact    found at src/analysis/drift/src/rules_cards.cpp:160
 fact    evidence `if (!has_api(b.id)) continue;  // api not written yet (design)` skips D03/D04 for every block without api/, implemented or not; Test_game (lang auto settled to cpp, ADR 0079): input, level, physics, player, audio, window, app have impl/ and fn ports but no api/, check: 0 errors, build: "fatal error: input/api/input.hpp: No such file or directory"
-fact    block libs.code
+fact    block analysis.drift
 --- result
 status  closed
 note    a block whose impl/ holds C or C++ code and whose api/ declares nothing gets one D04 that names the functions of its card; test: drift D03, D04: code without its header is an error

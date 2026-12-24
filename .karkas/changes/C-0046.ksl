@@ -1,0 +1,26 @@
+@change C-0046
+from    mcp
+reason  A model of one's own for the formulas (ADR 0097): lessons out of the formulas that are vouched for, formulas dropped before another model writes them, the comparison that decides whether it may take the place of a stronger one
+status  approved
+--- diff
+~ @block agents.engine.formulas.marking
++ fn lessons(desk, options) -> Result<string>
++ call edit.marks:forget
++ call models.usage:short_count
++ call analysis.index:runs
++ call guarantees.change:evidence_of
++ use project.words
++ inv a lesson is the question a marker is asked, word for word
+~ @block agents.engine.facade
++ fn lessons(options) -> Result<string>
++ call agents.engine.formulas.marking:lessons
+~ @block edit.marks
++ fn forget(part) -> VoidResult
+~ @block guarantees.worth.measure
++ fn navigation_from_json(j) -> Result<Navigation>
++ fn paired(both, only_first, only_second, neither) -> Difference
++ fn accept(first, second, options) -> Result<Verdict>
++ inv a cheaper model is taken only when it is shown to be as good
+~ @block apps.cli
++ call guarantees.worth.measure:navigation_from_json
++ call guarantees.worth.measure:accept

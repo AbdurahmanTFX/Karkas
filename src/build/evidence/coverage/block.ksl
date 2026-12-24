@@ -1,0 +1,52 @@
+@block build.evidence.coverage
+purpose which test runs which functions
+kind    leaf
+thread  any
+fn      measure_tests(rig, graph, options) -> Result<TestMap>
+fn      home_of(schema, test, lines) -> string
+fn      outdated(map, now, root) -> vector<string>
+fn      suspects(map, now) -> vector<Suspect>
+fn      load_tests(file) -> Result<TestMap>
+fn      save_tests(file, map) -> Result<void>
+fn      to_text(map, now, home_lines) -> string
+fn      tests_file(root) -> std::filesystem::path
+fn      code_of(test, root) -> vector<TestCode>
+fn      proofs_by_name(map, now) -> vector<NamedProof>
+fn      vouched_for(map, now, root) -> vector<string>
+fn      is_current(test, now, root) -> bool
+fn      hidden_links(map, now, root, lines) -> vector<HiddenLink>
+fn      lost_proofs(tests, now) -> vector<NamedProof>
+call    build.evidence.rig:build
+call    build.evidence.rig:tests
+call    build.evidence.rig:run
+call    build.evidence.rig:files_of
+call    guarantees.change:evidence_of
+call    guarantees.change:behind
+use     analysis.units
+use     base.os
+use     base.text
+use     guarantees.assembly
+use     project.model
+use     project.schema
+inv     a link is called hidden only where neither the code, the formula, the test nor a whole program leads to it
+inv     a test is asked again when a function it ran is another one, or a type or constant this function is made with
+inv     a function that is only defined when its file is loaded did not run
+part    coverage code=13b3f45f11fcca85 coverage.cpp coverage.hpp
+part    proofs code=9ab3c1543470e6d2 proofs.cpp
+part    test_code code=ed829a2d9b846eb3 test_code.cpp
+give    coverage.G1 measures(test_map) ev=measure_tests at=248c16da253bae2b
+give    coverage.G2 stores(test_map) ev=load_tests,save_tests at=ed018e11fcdce138
+give    coverage.G3 computes(test_home) ev=home_of at=b4744567d73658cf
+give    coverage.G4 computes(stale_test) ev=is_current,outdated at=4ed7e586c7f973e8
+give    coverage.G5 computes(suspect) ev=suspects at=4d850ed959a68572
+give    coverage.G6 reports(test_map, reader) ev=to_text at=e5259cfc4f6fb65d
+give    proofs.G1 computes(proof) ev=proofs_by_name at=0ec1dbbd613d2f5e
+give    proofs.G2 verifies(guarantee) @behind ev=vouched_for at=a8685699cc0e188c
+give    proofs.G3 computes(hidden_link) ev=hidden_links at=7e7d16fcd012fa72
+give    test_code.G1 reads(test_code) ev=code_of at=28f081a50ed39dd6
+need    coverage.A1 measures(test_run)
+need    coverage.A2 builds(test_program)
+need    coverage.A3 builds(unit_graph)
+need    proofs.A1 computes(stale_formula)
+need    proofs.A2 computes(stale_test)
+need    proofs.A3 reads(test_code)

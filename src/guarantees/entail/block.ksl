@@ -1,0 +1,17 @@
+@block guarantees.entail
+purpose compare one claim with another by the words of the project
+kind    shared
+thread  any
+fn      claim_level(words, have, want, profile) -> optional<Level>
+fn      guard(words, when, situation, profile) -> optional<Guard>
+fn      meets(words, have, want) -> bool
+use     project.model
+use     project.words
+inv     meets is transitive: what meets a claim meets every claim that one meets
+inv     a word written more precisely never makes an answer worse than the general one
+part    entail code=8b163caa2a427844
+give    entail.G1 computes(match_level) ev=claim_level at=fd2530e0035c5852
+give    entail.G2 computes(condition_fit) ev=guard at=c4e82f576bfdea60
+give    entail.G3 computes(claim_entailment) ev=meets at=669e6d88228bf6bf
+give    entail.G4 stores(search_profile) ev=Profile::legacy,Profile::named,Profile::v11 at=9566370e01a6a9a7
+need    entail.A1 computes(word_kinship)

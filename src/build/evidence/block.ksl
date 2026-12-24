@@ -1,0 +1,3 @@
+@block build.evidence
+purpose what the tests of the target project show about its code
+kind    group

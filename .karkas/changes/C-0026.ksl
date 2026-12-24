@@ -1,0 +1,11 @@
+@change C-0026
+from    mcp
+reason  The lines of a test's output that say why it failed, for mutants and for the smallest failing change (ADR 0095)
+status  approved
+--- diff
+~ @block build.evidence.rig
++ fn why_failed(ran, tree) -> string
+~ @block build.evidence.mutants
++ call build.evidence.rig:why_failed
+~ @block build.evidence.shrink
++ call build.evidence.rig:why_failed

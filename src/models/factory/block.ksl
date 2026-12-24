@@ -1,0 +1,15 @@
+@block models.factory
+purpose the client of a level by its settings; recording, replay
+kind    leaf
+thread  any
+est     S
+fn      make_provider(tier, cfg, http) -> Result<unique_ptr<IProvider>>
+call    models.client:anthropic
+call    models.client:openai_compatible
+call    models.hub:credentials_path
+call    models.hub:hub_token
+call    models.hub:karkas_ai
+use     base.text
+use     project.config
+use     models.types
+inv     replay reaches no network

@@ -5,12 +5,12 @@ of the current stage. Current stage and status: docs/progress.md.
 
 Build:  cmake --preset dev && cmake --build --preset dev
 Test:   ctest --preset dev
-One lib: ctest --preset dev -L core
+One block or layer: ctest --preset dev -L "^project.schema$" (or -L project)
 
 Rules:
 - Work stage by stage. Small steps; after each step the build and
   tests are green and the change is committed.
-- C++23, namespace kk::<module>, no exceptions across module
+- C++23, namespace kk::<layer>, no exceptions across block
   boundaries (std::expected).
 - No new dependencies without docs/adr/NNNN-*.md.
 - Deterministic first: never call an LLM where an algorithm works.
@@ -22,9 +22,18 @@ Rules:
   deviation from the spec in docs/adr/.
 
 Layout notes:
-- libs/<lib>/{include/kk/<lib>, src, tests, block.ksl}; apps/cli, apps/gui.
-- templates/prompts and templates/target are embedded into the binary
-  (kk_templates); edit the files, the build re-embeds them.
+- src/<layer>/<leaf>/{block.ksl, CMakeLists.txt, include/kk/<layer>, src,
+  tests/contract, tests/unit}: one leaf is one library (docs/adr/0094). The
+  layers from the bottom: base, project, analysis, guarantees, edit, build,
+  shop, models, agents, apps; a block links only its own layer and those below.
+- The links of the libraries are read from the cards: a new include of
+  another block needs a `use` or `call` line in block.ksl (kk_propose_change).
+- A test of one leaf sees what the leaf links; a test of several blocks
+  belongs to tests/integration/<group>. Shared test helpers: tests/support.
+- templates/prompts, templates/target and templates/shop are embedded into the
+  binary (base.templates); edit the files, the build re-embeds them. A node of
+  the shop is a folder in templates/shop (docs/adr/0096); after a change of its
+  code or tests: karkas shop --folder templates/shop verify --write
 - Golden files: tests/golden; regenerate with KK_UPDATE_GOLDEN=1 and
   review the diff before committing.
 - Fixtures: tests/fixtures/wavkit is the reference target project.

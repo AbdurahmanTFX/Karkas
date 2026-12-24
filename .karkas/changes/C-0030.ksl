@@ -1,0 +1,17 @@
+@change C-0030
+from    mcp
+reason  The window shows what the parts of a block guarantee, what stands behind it, a human confirms it there (ADR 0095)
+status  approved
+--- diff
+~ @block guarantees.book
++ fn sheet_of(book, scope) -> Sheet
++ call guarantees.change:evidence_of
++ call guarantees.slice:words_of
+~ @block apps.gui.work.model
++ fn confirm_guarantees(part, ids) -> void
++ call edit.marks:still_holds
++ call guarantees.book:open
++ call guarantees.book:sheet_of
+~ @block apps.gui.panels.inspector
++ call apps.gui.state:run_command
++ call apps.gui.work.model:confirm_guarantees via=queue

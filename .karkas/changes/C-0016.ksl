@@ -1,0 +1,58 @@
+@change C-0016
+from    mcp
+reason  ADR 0095: the layer of guarantees, its comparison, search and division; the cheapest cuts of a graph
+status  approved
+--- diff
++ @block guarantees
++ purpose what each part of a block guarantees: comparing, searching, assembling formulas
++ kind    group
++ @block guarantees.entail
++ purpose compare one claim with another by the words of the project
++ kind    shared
++ thread  any
++ fn      claim_level(words, have, want, profile) -> optional<Level>
++ fn      guard(words, when, situation, profile) -> optional<Guard>
++ fn      meets(words, have, want) -> bool
++ use     project.model
++ use     project.words
++ inv     meets is transitive: what meets a claim meets every claim that one meets
++ inv     a word written more precisely never makes an answer worse than the general one
++ @block guarantees.search
++ purpose find the parts whose guarantees answer a task, without a model
++ kind    leaf
++ thread  any
++ fn      search(words, subjects, task, profile) -> SearchResult
++ fn      parse_task(line) -> Result<Task>
++ fn      task_from_json(j) -> Result<Task>
++ fn      task_to_json(t) -> json
++ fn      check_task(words, t) -> vector<string>
++ fn      to_text(result, subjects, options) -> string
++ fn      to_json(result, subjects, options) -> json
++ use     base.text
++ use     guarantees.entail
++ use     project.model
++ use     project.words
++ inv     the same cards and task give the same answer, byte for byte
++ inv     every smallest set of parts that covers the task is found, up to the limits of the profile
++ @block guarantees.parts
++ purpose divide a leaf into small narrow parts by its calls
++ kind    leaf
++ thread  any
++ fn      divide(graph, block, limits) -> Division
++ fn      keep(graph, block, split, limits) -> Division
++ fn      parts_of(graph, block) -> BlockParts
++ fn      units_hash(graph, units) -> string
++ fn      cut_circles(graph, parts) -> vector<vector<size_t>>
++ use     analysis.units
++ use     base.graph
++ use     base.text
++ use     project.model
++ use     project.schema
++ inv     functions that call each other in a circle stay in one part
++ inv     every unit of the block is in exactly one part
+~ @block base.graph
++ fn      min_cut(n, edges, s, t) -> Cut
++ fn      global_min_cut(n, edges) -> Cut
+~ @block analysis.units
+- kind    leaf
++ kind    shared

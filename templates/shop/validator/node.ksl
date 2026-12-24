@@ -1,0 +1,31 @@
+@node validator
+ru      проверяет запись по описанию полей и называет сразу всё, что не так
+find    validate validation form schema input check field required проверка валидация форма поля схема ввод обязательное
+group   web
+version 1
+G1      запись проходит, когда каждое поле такое, каким должно быть, включая границы
+G2      всё неверное названо сразу: поле и код, из которого можно сделать текст
+G3      поле, которого никто не описал, не принимается и не проскальзывает
+checked cpp code=acf9bd94f971519c all=1.00 G1=0.86 G2=0.88 G3=1.00
+checked javascript code=0df67fe7a034ccf8 all=1.00 G1=0.62 G2=1.00 G3=0.62
+checked python code=67fa79121ec99d40 all=1.00 G1=1.00 G2=1.00 G3=1.00
+
+@block validator
+purpose checks a record against what its fields must be, tells everything that is wrong at once
+kind    leaf
+thread  any
+est     S
+fn      check(record) -> problem[]
+inv     a record passes when every field is what it must be, limits included
+inv     everything that is wrong is told at once, by field and as a code a text can be made of
+inv     a field nobody described is refused, it does not slip through
+give    validator.G1 verifies(record) ev=check
+give    validator.G2 reports(field_error, caller) ev=check
+give    validator.G3 rejects(record_field) @unknown ev=check
+proof   validator.G1 "a right record passes"
+proof   validator.G1 "limits hold to the last value"
+proof   validator.G1 "a value of another kind is refused"
+proof   validator.G1 "a test of our own decides"
+proof   validator.G2 "everything that is wrong is told at once"
+proof   validator.G2 "a missing field is told when it is required"
+proof   validator.G3 "a field nobody described is refused"

@@ -1,0 +1,20 @@
+@block project.model
+purpose KSL: text to blocks, ports, links, the same way back; project languages
+kind    shared
+thread  any
+fn      parse_records(text, file) -> Result<vector<Record>>
+fn      languages() -> vector<Language>
+fn      project_languages(p) -> vector<Language*>
+fn      flat_blocks(p) -> bool
+fn      parse_block_text(text, file) -> Result<Block>
+fn      parse_project_text(text, file) -> Result<Project>
+fn      write_block(b) -> string
+fn      write_ticket(t) -> string
+fn      karkas_cli(self) -> fs::path
+fn      parse_claim(text) -> Result<Claim>
+fn      without_formula(b) -> Block
+fn      tests_vouch(own, all) -> bool
+use     base.os
+use     base.text
+inv     rewriting an unchanged canonical card gives the same bytes
+inv     every KSL error carries file, line, column

@@ -1,0 +1,11 @@
+@change C-0051
+from    mcp
+reason  A yes by a button under an answer goes to the assistant: the program approves, then the assistant goes on with what it was for (ADR 0098)
+status  approved
+--- diff
+~ @block agents.engine.talk
++ inv what a button approves is approved by the program before the AI is asked
+~ @block apps.gui.work.sessions
++ fn approve(what, words, scope) -> bool
+~ @block apps.gui.panels.chat
++ call apps.gui.work.sessions:approve

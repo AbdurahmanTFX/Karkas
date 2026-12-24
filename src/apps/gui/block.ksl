@@ -1,0 +1,3 @@
+@block apps.gui
+purpose karkas-gui window: schema, panels, chat, settings over the same blocks
+kind    group

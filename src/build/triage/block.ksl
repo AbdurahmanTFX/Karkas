@@ -1,0 +1,22 @@
+@block build.triage
+purpose a failed build or test: the blocks it points at
+kind    leaf
+thread  any
+est     M
+fn      add_sources_to_build(root, files) -> vector<string>
+fn      baseline_of(run) -> Baseline
+fn      regressions(schema, before, now) -> vector<Regression>
+fn      block_ok(run, block) -> bool
+fn      dependency_order(schema, blocks) -> vector<string>
+fn      errors_by_block(schema, run, max_lines) -> string
+fn      build_ask(text) -> BuildAsk
+fn      fix_simple(schema, run) -> vector<string>
+fn      no_whole_test(schema) -> string
+call    build.testing:ok
+use     base.os
+use     base.text
+use     project.model
+use     project.schema
+use     analysis.facts
+use     build.tools
+inv     triage reads logs and cards only, it runs nothing

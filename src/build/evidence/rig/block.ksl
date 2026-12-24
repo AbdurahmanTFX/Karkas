@@ -1,0 +1,41 @@
+@block build.evidence.rig
+purpose the tests of a project one at a time, in a copy of it
+kind    leaf
+thread  any
+fn      make_rig(root, cfg, options) -> Result<unique_ptr<IRig>>
+fn      sync() -> Result<void>
+fn      build(tests) -> Result<BuildResult>
+fn      tests() -> Result<vector<string>>
+fn      read_gcov(report, tree) -> RanLines
+fn      read_lcov(report, tree) -> RanLines
+fn      why_failed(ran, tree) -> string
+fn      run(test, lines, limit) -> Result<TestRan>
+fn      files_of(test) -> vector<string>
+call    analysis.cmake:has_own_cmake
+call    build.testing:doctest_include
+call    build.testing:shell_quote
+call    edit.gen:write_cmake
+call    analysis.cmake:generates_cmake
+call    build.testing:usual_tests
+use     base.os
+use     base.text
+use     build.tools
+use     project.config
+use     project.model
+use     project.schema
+use     base.templates
+inv     nothing of the project outside .karkas/cache/evidence is written
+inv     each run of a test counts for itself
+inv     a project of pytest, unittest or node --test needs no settings
+part    lines code=5d594443b829a05c lines.cpp lines.hpp
+part    rig code=14adff1c1b3c1ef2 rig.cpp rig.hpp
+give    lines.G1 parses(ran_lines, gcov_report) ev=read_gcov at=307d92187dfdb058
+give    lines.G2 parses(ran_lines, lcov_report) ev=read_lcov at=5912283de1ffba9d
+give    lines.G3 reads(ran_lines) ev=lines_of_run at=d095d163047d4971
+give    rig.G1 builds(project_copy) ev=Rig::sync at=19641ba3bf4e2619
+give    rig.G2 builds(test_program) ev=Rig::build at=2dc1a018a01db01d
+give    rig.G3 computes(test_list) ev=Rig::tests at=ff5f6b2b12280299
+give    rig.G4 measures(test_run) ev=Rig::run at=7536d9290c59baf7
+give    rig.G5 reports(test_failure, reader) ev=why_failed at=240354e12d7a9b9c
+need    rig.A1 reads(ran_lines)
+need    rig.A2 stores(project_config) by=project.config

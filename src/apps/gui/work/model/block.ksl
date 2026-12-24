@@ -1,0 +1,68 @@
+@block apps.gui.work.model
+purpose the thread that reads the project, writes the changes a user makes
+kind    leaf
+thread  worker
+est     L
+fn      hides(t) -> bool
+fn      clear_all_runs(now) -> void
+fn      load_cleared(project_root) -> Cleared
+fn      write_png(path, w, h, rgba_top_down) -> bool
+fn      set_request(r) -> void
+fn      model() -> shared_ptr<Model>
+fn      propose(make) -> void
+fn      undo() -> void
+fn      approve_change(id) -> void
+fn      reject_change(id) -> void
+fn      open_in_editor(rel_file, line) -> void
+fn      open_folder(rel_dir) -> void
+fn      open_block_folder(block) -> void
+fn      reload_config() -> void
+fn      refresh_run() -> void
+fn      save_note(rel_file, text) -> void
+fn      open_link(from_file, href) -> void
+fn      attach_files(note_file, paths) -> void
+fn      approve_proposal(id) -> void
+fn      reject_proposal(id) -> void
+fn      link_mention(src, dst) -> void
+fn      stop_run(journal) -> void
+fn      confirm_guarantees(part, ids) -> void
+fn      take_nodes(nodes, how) -> void
+call    analysis.cmake:has_own_cmake
+call    analysis.index:block
+call    analysis.index:open
+call    analysis.index:runs
+call    analysis.layout:graph_hash
+call    analysis.layout:default_engine
+call    analysis.layout:get
+call    analysis.views:view
+call    edit.cards:check_proposal
+call    edit.cards:list
+call    edit.cards:load
+call    edit.init:usual_commands
+call    edit.notes:add_note_link
+call    edit.notes:link_mention
+call    edit.notes:mentions_of
+call    build.testing:program_candidates
+call    build.testing:run_target
+call    models.usage:active_runs
+call    agents.engine.facade:approve
+call    agents.engine.facade:create
+call    agents.notes:approve_notes_proposal
+call    agents.notes:list
+call    agents.notes:notes_proposal_preview
+call    guarantees.change:code_analyzer
+call    edit.marks:still_holds
+call    guarantees.book:open
+call    guarantees.book:sheet_of
+call    shop.catalogue:open_shop
+call    shop.taking:take
+use     base.markdown
+use     base.os
+use     base.text
+use     project.config
+use     project.model
+use     project.records
+use     project.schema
+use     apps.gui.look
+inv     the GUI thread never waits for disk or network
+inv     clearing a panel writes only .karkas/cleared.json: tickets, journals and logs stay

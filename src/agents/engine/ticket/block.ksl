@@ -1,0 +1,73 @@
+@block agents.engine.ticket
+purpose a ticket from the plan to closing; implement, approve
+kind    leaf
+thread  any
+est     L
+fn      approve(desk, what, block) -> Result<string>
+fn      reject(desk, change_id) -> Result<string>
+fn      implement(desk, target) -> Result<string>
+fn      task(desk, description, scope, agent) -> Result<string>
+fn      debug(desk, symptom, facts, origin, scope, agent) -> Result<string>
+fn      run_ticket(desk, id, force, note, agent) -> Result<string>
+fn      notes(desk, request, scope, before) -> Result<string>
+call    analysis.cmake:has_own_cmake
+call    analysis.drift:handed_key_issues
+call    analysis.index:block
+call    analysis.index:snapshot
+call    analysis.views:view
+call    analysis.views:status
+call    analysis.views:locate
+call    edit.api:is_const_line
+call    edit.api:change_constants
+call    edit.api:write_constants
+call    edit.cards:list
+call    edit.cards:load
+call    edit.gen:write_mocks
+call    edit.gen:write_cmake
+call    edit.gen:write_skel
+call    build.testing:ok
+call    build.testing:build_and_test
+call    build.testing:check_project
+call    build.triage:regressions
+call    build.triage:block_ok
+call    build.triage:dependency_order
+call    models.sessions:settle
+call    agents.engine.design:correct_cards
+call    agents.engine.design:run_architect
+call    agents.engine.desk:schema
+call    agents.engine.desk:sget
+call    agents.engine.desk:tier_for
+call    agents.engine.leaf:run_tester
+call    agents.engine.leaf:run_worker
+call    agents.engine.leaf:ask
+call    agents.engine.whole:judge
+call    agents.engine.whole:one_session
+call    agents.engine.whole:page_faults
+call    agents.notes:summary
+call    agents.notes:approve_notes_proposal
+call    agents.notes:edits
+call    agents.routing:next_tier
+call    agents.tools:schema_tools
+call    agents.engine.designer:design_rounds
+call    agents.engine.designer:design_after_implement
+call    agents.engine.formulas.finding:find
+call    agents.engine.formulas.finding:finds_first
+call    agents.engine.desk:lay_nodes
+call    shop.taking:propose_change
+call    shop.taking:fill_cards
+call    shop.catalogue:open_shop
+call    agents.engine.desk:say_spent
+use     base.os
+use     base.templates
+use     base.text
+use     project.config
+use     project.model
+use     project.records
+use     project.schema
+use     analysis.facts
+use     models.types
+use     agents.types
+inv     a ticket of finished work closes only after the whole project was checked
+inv     a ticket corrects errors of the cards by itself only before L0 is approved or with auto_approve
+inv     an approved change is applied once
+inv     a tester switched off in karkas.toml writes no new test; the project's existing tests still decide whether a ticket closes

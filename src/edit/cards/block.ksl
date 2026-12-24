@@ -1,0 +1,29 @@
+@block edit.cards
+purpose card changes: diffs, schema edits, requests between blocks
+kind    leaf
+thread  any
+est     L
+fn      create(from, reason, diff) -> Result<project::Change>
+fn      load(id) -> Result<project::Change>
+fn      list() -> Result<vector<project::Change>>
+fn      parse_diff(text) -> Result<vector<project::DiffLine>>
+fn      normalize_block_proposal(prop, own_block) -> string
+fn      apply_diff(root, diff, tolerate) -> Result<ApplyResult>
+fn      check_proposal(root, diff_text) -> Result<void>
+fn      propose_change(root, from, reason, diff_text) -> Result<project::Change>
+fn      accept_request(root, id, who) -> Result<project::BlockRequest>
+fn      op_add_block(s, parent, name, kind, purpose, thread) -> Result<EditOp>
+fn      op_connect(s, from_block, from_port, to_block, to_port) -> Result<EditOp>
+fn      op_disconnect(s, kind, src_block, src_port, dst_block, dst_port) -> Result<EditOp>
+fn      op_remove_block(s, id) -> Result<EditOp>
+fn      op_rename(s, id, new_name) -> Result<EditOp>
+fn      preview_edit_script(root, script) -> EditScriptResult
+call    edit.api:change_constants
+call    edit.api:is_const_line
+call    edit.api:check_constants
+use     base.os
+use     base.text
+use     project.model
+use     project.records
+use     project.schema
+inv     a card is written only when the resulting schema has no errors

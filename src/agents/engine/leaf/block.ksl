@@ -1,0 +1,49 @@
+@block agents.engine.leaf
+purpose the work on one block: worker, contract tester, questions
+kind    leaf
+thread  any
+est     L
+fn      ask(desk, block, question, tid) -> string
+fn      callbacks(desk, tid, answered) -> SchemaCallbacks
+fn      tests_of_no_block(s, test_dir, text) -> vector<string>
+fn      run_behavior_tester(desk, block, tid, what) -> LeafOutcome
+fn      run_tester(desk, block, tid, integration, fix_task) -> LeafOutcome
+fn      run_worker(desk, job) -> LeafOutcome
+fn      clear_unfinished(desk, which) -> void
+fn      read_left(rep) -> vector<pair<string,string>>
+fn      run_guarantee_tester(desk, block, what) -> LeafOutcome
+call    analysis.index:block
+call    analysis.index:snapshot
+call    analysis.index:runs
+call    edit.cards:list
+call    edit.cards:parse_diff
+call    edit.gen:write_mocks
+call    build.testing:ok
+call    build.testing:build_and_test
+call    build.testing:compile_check
+call    build.triage:regressions
+call    build.triage:block_ok
+call    agents.engine.desk:sget
+call    agents.engine.desk:schema
+call    agents.engine.desk:context_for
+call    agents.routing:next_tier
+call    agents.routing:route_block
+call    agents.tools:api_written
+call    agents.tools:set_approve_now
+call    agents.tools:want_whole_test
+call    agents.engine.formulas.marking:take_formulas
+call    analysis.views:view
+call    guarantees.book:open
+call    guarantees.slice:slice_of
+call    shop.taking:check_proposal
+use     base.os
+use     base.text
+use     project.config
+use     project.model
+use     project.records
+use     project.schema
+use     analysis.facts
+use     models.types
+use     agents.types
+use     guarantees.assembly
+inv     what a worker reports as done is built and tested before the ticket believes it

@@ -1,0 +1,31 @@
+@node messages
+ru      тексты программы на нескольких языках: подстановка значений, формы множественного числа, запасной язык
+find    i18n l10n localization translation language plural text перевод локализация язык тексты сообщения множественное число
+group   app
+version 1
+G1      текст приходит со значениями на своих местах, значение не читается как текст с местами
+G2      чего нет в языке, приходит на запасном, а чего нет нигде, своим ключом
+G3      форма числа по правилам языка: 1 файл, 22 файла, 25 файлов
+checked cpp code=b8061712a22e0029 all=1.00 G1=0.80 G2=0.90 G3=0.80
+checked javascript code=fc693fb38f724c5a all=1.00 G1=0.83 G2=0.83 G3=0.83
+checked python code=1e3ca4b939684e89 all=1.00 G1=1.00 G2=0.83 G3=0.80
+
+@block messages
+purpose says the texts of the program in the language of the user, values in their places
+kind    leaf
+thread  any
+est     S
+fn      say(key, values) -> string
+inv     a text comes with its values in their places, a value is never read as a text with places
+inv     a text the language lacks comes in the fallback one, and as its key when nobody has it
+inv     the form of a number is the one of the language: 1 file, 21 файл, 22 файла, 25 файлов
+give    messages.G1 computes(message_text) ev=say
+give    messages.G2 computes(message_text) @unknown ev=say
+give    messages.G3 computes(plural_form) ev=say
+proof   messages.G1 "a text comes with its values"
+proof   messages.G1 "a value is not read as a text"
+proof   messages.G1 "a place without a value stays"
+proof   messages.G2 "a text the language lacks comes in the fallback one"
+proof   messages.G2 "a text nobody has comes as its key"
+proof   messages.G3 "the plural forms of English"
+proof   messages.G3 "the plural forms of Russian"

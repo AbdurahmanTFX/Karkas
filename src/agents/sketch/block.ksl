@@ -1,0 +1,16 @@
+@block agents.sketch
+purpose the prototype a human draws before the schema
+kind    leaf
+thread  any
+est     M
+fn      empty() -> bool
+fn      load_sketch(root) -> Result<Sketch>
+fn      save_sketch(root, s) -> VoidResult
+fn      shape_of(s) -> SchemaShape
+fn      check_sketch(s, shape) -> SketchCheck
+fn      parse_sketch_map(text) -> map<string,string>
+use     base.os
+use     base.text
+use     project.model
+use     project.schema
+inv     a sketch changes no card until the human gives it to an agent

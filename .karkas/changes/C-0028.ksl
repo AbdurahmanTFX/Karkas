@@ -1,0 +1,109 @@
+@change C-0028
+from    mcp
+reason  Tests as proofs of guarantees: a model links them, the program checks the lines, a tester who does not see the code writes the missing ones (ADR 0095)
+status  approved
+--- diff
++ @block agents.engine.formulas.asking
++ purpose what the steps over the formulas share: questions to models under a budget
++ kind leaf
++ thread any
++ fn ask(question, host) -> AgentResult
++ fn spent() -> string
++ fn bill() -> string
++ fn no_answer(run, host) -> string
++ fn tier_of(desk, question) -> string
++ fn side_by_side(desk, count, one) -> void
++ fn open_marks(desk, disk) -> Result<unique_ptr<edit::Marks>>
++ call agents.engine.desk:reindex
++ call agents.engine.desk:run
++ call agents.engine.desk:tier_for
++ call agents.tools:taken
++ call edit.marks:carry_renames
++ call guarantees.book:open
++ call models.usage:cost_usd
++ call models.usage:short_count
++ use agents.types
++ use base.os
++ use base.text
++ use models.types
++ use project.config
++ inv the runs of one step are counted together against its budget
++ @block agents.engine.formulas.proving
++ purpose tests as proofs of guarantees: which there are, new ones where there is none
++ kind leaf
++ thread any
++ fn link_tests(desk, options) -> Result<Linked>
++ fn link_estimate(desk, options) -> Result<string>
++ fn prove(desk, block) -> Result<string>
++ call agents.engine.desk:prompt
++ call agents.engine.desk:reindex
++ call agents.engine.formulas.asking:ask
++ call agents.engine.formulas.asking:open_marks
++ call agents.engine.formulas.asking:side_by_side
++ call agents.engine.leaf:run_guarantee_tester
++ call agents.tools:taken
++ call build.evidence.coverage:load_tests
++ call build.evidence.coverage:save_tests
++ call build.evidence.coverage:code_of
++ call build.evidence.coverage:home_of
++ call build.evidence.coverage:outdated
++ call build.testing:build_and_test
++ call edit.marks:add_proof
++ call guarantees.change:evidence_of
++ call guarantees.slice:predicates_text
++ call guarantees.slice:signature_of
++ use agents.types
++ use analysis.facts
++ use analysis.units
++ use base.os
++ use base.text
++ use guarantees.assembly
++ use models.types
++ use project.config
++ use project.model
++ use project.records
++ use project.schema
++ use project.words
++ inv a test is a proof only by lines that are there, ran, check something
++ inv who writes the test of a guarantee does not see the code
++ inv a test that fails on the code as it is changes neither the code nor the guarantee
+~ @block agents.engine.formulas.marking
+- call agents.engine.desk:tier_for
+- call edit.marks:carry_renames
+- call guarantees.book:open
+- call models.usage:cost_usd
+- call models.usage:short_count
++ call agents.engine.formulas.asking:ask
++ call agents.engine.formulas.asking:open_marks
++ call agents.engine.formulas.asking:side_by_side
+~ @block agents.engine.formulas.finding
+- call agents.engine.desk:tier_for
++ call agents.engine.formulas.asking:ask
+~ @block agents.engine.leaf
++ fn run_guarantee_tester(desk, block, what) -> LeafOutcome
++ call analysis.views:view
++ call guarantees.book:open
++ call guarantees.slice:slice_of
++ use guarantees.assembly
+~ @block agents.engine.facade
++ fn link(options) -> Result<string>
++ fn link_estimate(options) -> Result<string>
++ fn prove(block) -> Result<string>
++ call agents.engine.formulas.proving:link_tests
++ call agents.engine.formulas.proving:link_estimate
++ call agents.engine.formulas.proving:prove
+~ @block agents.tools
++ fn hide_code() -> void
+~ @block build.evidence.rig
++ fn files_of(test) -> vector<string>
+~ @block build.evidence.coverage
++ fn code_of(test, root) -> vector<TestCode>
++ fn proofs_by_name(map, now) -> vector<NamedProof>
++ fn vouched_for(map, now, root) -> vector<string>
++ call build.evidence.rig:files_of
++ call guarantees.change:evidence_of
++ call guarantees.change:behind
+~ @block apps.cli
++ call build.evidence.coverage:proofs_by_name
++ call build.evidence.coverage:vouched_for
++ call edit.marks:add_proof

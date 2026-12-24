@@ -1,0 +1,26 @@
+@block analysis.hsgm
+purpose experimental HSGM measurements of a code project (ADR 0049)
+kind    leaf
+thread  any
+est     M
+fn      propose_clusters(in, group) -> ClusterProposal
+fn      edit_script(p) -> string
+fn      consistency(in) -> Consistency
+fn      to_text(c) -> string
+fn      diag(in) -> Diag
+fn      gather(idx) -> Result<Input>
+fn      is_code_project(in) -> bool
+fn      propagation(in) -> Propagation
+fn      structure(in) -> Structure
+call    analysis.index:block
+call    analysis.index:snapshot
+call    analysis.index:runs
+use     base.graph
+use     base.os
+use     base.text
+use     project.model
+use     project.records
+use     project.schema
+use     analysis.facts
+inv     the same index gives the same text
+inv     a measurement never writes a project file

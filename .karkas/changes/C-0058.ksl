@@ -1,0 +1,8 @@
+@change C-0058
+from    mcp
+reason  The room of a cell instead of its left and lower edge: a drag may begin beside a short word, or in an empty cell (ADR 0099)
+status  approved
+--- diff
+~ @block apps.gui.widgets
+- fn      cell(column, left, bottom) -> void
++ fn      cell(column, from, to) -> void
