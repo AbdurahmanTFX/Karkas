@@ -1,0 +1,8 @@
+@ticket T-0016
+kind    bug
+origin  agent
+status  open
+symptom the inspector: in a narrow panel the Russian line "На что может опираться внешний код" of the section Parts and formulas is cut at the edge instead of going on in a second line
+fact    found at src/apps/gui/panels/inspector/src/formulas.cpp:129
+fact    evidence ui::muted draws one line without a wrap, note() of the same file wraps with PushTextWrapPos(0); seen in a picture of a window 1600 wide whose inspector takes 0.187 of it, whole at the usual width
+fact    block apps.gui.panels.inspector

@@ -1566,3 +1566,13 @@
 - A Karkas from before this branch (0.3.3 and older) does not read cards with formulas (`part`, `give`): in this repository it loses 38 of the 129 blocks and reports 191 errors. Whoever works here needs the new program,
   also where an AI client starts it as its MCP server.
 - Checked on the merged tree: 1740 of 1740 tests on Linux, `karkas check` 129 blocks, 0 errors, 24 warnings (the same as before). The build for Windows was made of the same code before the merge.
+
+## Version 0.4.0 (2026-12-24)
+
+- The number the user gave the merged branch: ADR 0094 to 0099 since 0.3.3 (the tree of blocks, the formulas of parts, the shop, a model of one's own, the chat as an assistant, the repairs), without a pre-release label.
+  Cards with formulas need this version; 0.3.3 and older do not read them.
+- Not published: the READMEs and the action's example name 0.3.2, the release on GitHub.
+- Checked: 1740 of 1740 tests on Linux, `karkas check` 0 errors. The Linux package needs the same libraries as that of 0.3.3 (glibc 2.38) and was built without a warning. Its programs were tried on the reference project
+  (check, build and tests), a new project with a node of the shop, this project, as an MCP server, and the assistant against a stand-in AI; the window by pictures. 14 older projects read as with 0.3.3: `karkas check` of
+  both versions says the same, word for word. It was installed on the user's laptop. No Windows package was made.
+- Found by a picture: T-0016, a line of the inspector is cut in a narrow panel. Open.
