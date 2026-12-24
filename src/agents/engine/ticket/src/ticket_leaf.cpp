@@ -80,18 +80,21 @@ std::map<std::string, std::string> block_files_state(const fs::path& root, const
 // A block with code: its worker, with routing and escalation, then the check of what it did (11.2).
 TicketRun::Step TicketRun::work(const Visit& at) {
   desk_.set_status(id_, project::TicketStatus::Fixing);
-  const auto [task, fix_tier] = worker_task();
+  const auto [task, fix_tier] = worker_task(at);
   Work w{.at = at, .lo = {}, .files_before = {}, .regression = {}, .tr = {}, .verify = {}, .broke = {}, .inv_line = {}};
   auto& lo = w.lo;
   if (desk_.cfg.done_needs_change) w.files_before = block_files_state(desk_.root, *at.s, *at.b);
+  if (bug_) record_.keep(*at.s, {current_});
   lo = run_worker(desk_, {.block = current_,
                          .ticket = id_,
                          .task = task,
                          .difficulty = difficulty_,
                          .tier = fix_tier,
                          .approve_now = approve_now(current_),
-                         .before = before_});
+                         .before = before_,
+                         .keep = record_.tests()});
   spend(lo.tokens, lo.cost);
+  written_by(lo.tier);
   if (lo.status == "cancelled") return stopped("worker", current_);
   if (lo.status == "done" || lo.status == "fixed" || lo.status == "needs_tester") {
     for (const auto& [blk, what] : lo.left) {
@@ -103,6 +106,7 @@ TicketRun::Step TicketRun::work(const Visit& at) {
     return Step::visit();
   }
   if (lo.status == "done" || lo.status == "fixed") asked_.erase(current_);  // its worker read what was asked of it
+  if (lo.status == "needs_tester" && !record_.how().empty()) return test_in_doubt("the worker of " + current_, lo);
   blames_behavior_test(lo);
   if (auto step = stale_test_stops_worker(w); !step.goes_on()) return step;
   if (lo.status == "fixed" || lo.status == "done") return check_work(w);
@@ -123,10 +127,16 @@ TicketRun::Step TicketRun::work(const Visit& at) {
 }
 
 // What the worker is asked: the ticket's part of its block, and what this run already knows about it.
-std::pair<std::string, std::string> TicketRun::worker_task() {
+std::pair<std::string, std::string> TicketRun::worker_task(const Visit& at) {
   std::string task = bug_ ? "Find and fix the cause of the bug in the ticket. Add a unit test that reproduces it first."
                          : "Implement the part of the ticket's change that belongs to this block. If other blocks must "
                            "change too, do not wait for them: finish this block and name them in left.";
+  std::string fix_tier;
+  if (!record_.how().empty()) {  // somebody broke the repair (docs/adr/0100)
+    task = record_.how();
+    if (const auto* b = at.b; !b->external()) task = base::replace_all(task, b->dir + "/", "");  // the paths as its tools take them
+    fix_tier = stronger_author(current_);
+  }
   if (auto rt = retask_.find(current_); rt != retask_.end()) {
     task = rt->second + "\n" + task;
     retask_.erase(rt);
@@ -143,7 +153,6 @@ std::pair<std::string, std::string> TicketRun::worker_task() {
   }
   // A send after a failing behaviour test: the test's output with the orchestrator's why, and a stronger model
   // (Endless Sky C3: two cheap fixes missed that Actor() is empty for kills the orchestrator had explained).
-  std::string fix_tier;
   behavior_.fix_now = behavior_.fixes > 0 && !behavior_.retask.empty();
   if (behavior_.fix_now) {
     task = behavior_.retask + "\n" + task;
@@ -177,6 +186,7 @@ TicketRun::Step TicketRun::check_work(Work& w) {
   add_new_files(w);
   build_and_test(w);
   if (base::cancel_requested()) return stopped("", current_);
+  if (auto step = still_broken(w); !step.goes_on()) return step;
   if (auto step = stale_tests_fail(w); !step.goes_on()) return step;
   // The full build of an imported project fails: the block whose file an error names gets the errors
   // as its task (twice at most) instead of the human at once (ADR 0028).

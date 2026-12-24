@@ -65,6 +65,9 @@ std::string seen_from_outside(Desk& desk, const project::Schema& s, const std::s
   return out;
 }
 
+// At most `most` bytes of a text, line by line as it is: shorten() makes one line of it.
+std::string with_its_lines(const std::string& text, std::size_t most) { return text.size() <= most ? text : base::truncate_utf8(text, most) + "\n(...)"; }
+
 // The behaviour test of a feature; `blind`: tests of guarantees, by who does not see the code.
 LeafOutcome test_imported(Desk& desk, const std::string& block, const std::string& tid, const std::string& what, bool blind) {
   LeafOutcome out;
@@ -77,26 +80,7 @@ LeafOutcome test_imported(Desk& desk, const std::string& block, const std::strin
   std::error_code ec;
   const fs::path dir = desk.root / desk.cfg.test_dir;
   fs::create_directories(dir, ec);
-  std::string ctx = blind ? seen_from_outside(desk, *s, block) : context_for(desk, Role::Tester, block);
-  ctx += fmt::format("--- the project's test folder: {} (write your test there, as a new file)\n", desk.cfg.test_dir);
-  std::vector<fs::path> existing;
-  for (const auto& e : fs::directory_iterator(dir, ec)) {
-    if (e.is_regular_file(ec)) existing.push_back(e.path());
-  }
-  std::sort(existing.begin(), existing.end());
-  for (const auto& f : existing) ctx += "  " + base::rel_str(desk.root, f) + "\n";
-  if (!existing.empty()) {
-    // The shortest existing test shows the format best.
-    auto shortest = *std::min_element(existing.begin(), existing.end(), [](const fs::path& a, const fs::path& b) {
-      std::error_code e1;
-      return fs::file_size(a, e1) < fs::file_size(b, e1);
-    });
-    ctx += "--- an existing test: " + base::rel_str(desk.root, shortest) + "\n" + shorten(base::read_file(shortest).value_or(""), 6000) + "\n";
-  }
-  if (!desk.cfg.test_guide.empty()) {
-    ctx += "--- how a test of this project is written (" + desk.cfg.test_guide + ")\n" +
-           shorten(base::read_file(desk.root / desk.cfg.test_guide).value_or("(the guide file is missing)"), 12000) + "\n";
-  }
+  const auto ctx = (blind ? seen_from_outside(desk, *s, block) : context_for(desk, Role::Tester, block)) + project_tests_note(desk);
   AgentSpec spec;
   spec.role = Role::Tester;
   spec.role_name = "tester";
@@ -135,6 +119,30 @@ LeafOutcome test_imported(Desk& desk, const std::string& block, const std::strin
 }
 
 }  // namespace
+
+std::string project_tests_note(const Desk& desk) {
+  auto out = fmt::format("--- the project's test folder: {} (write your test there, as a new file)\n", desk.cfg.test_dir);
+  std::vector<fs::path> existing;
+  std::error_code ec;
+  for (const auto& e : fs::directory_iterator(desk.root / desk.cfg.test_dir, ec)) {
+    if (e.is_regular_file(ec)) existing.push_back(e.path());
+  }
+  std::sort(existing.begin(), existing.end());
+  for (const auto& f : existing) out += "  " + base::rel_str(desk.root, f) + "\n";
+  if (!existing.empty()) {
+    // The shortest existing test shows the format best.
+    auto shortest = *std::min_element(existing.begin(), existing.end(), [](const fs::path& a, const fs::path& b) {
+      std::error_code e1;
+      return fs::file_size(a, e1) < fs::file_size(b, e1);
+    });
+    out += "--- an existing test: " + base::rel_str(desk.root, shortest) + "\n" + with_its_lines(base::read_file(shortest).value_or(""), 6000) + "\n";
+  }
+  if (!desk.cfg.test_guide.empty()) {
+    out += "--- how a test of this project is written (" + desk.cfg.test_guide + ")\n" +
+           with_its_lines(base::read_file(desk.root / desk.cfg.test_guide).value_or("(the guide file is missing)"), 12000) + "\n";
+  }
+  return out;
+}
 
 std::vector<std::string> tests_of_no_block(const project::Schema& s, const std::string& test_dir, const std::string& text) {
   std::vector<std::string> out;

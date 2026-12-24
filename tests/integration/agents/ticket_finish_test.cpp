@@ -585,6 +585,7 @@ TEST_CASE("finish: a plan that ends on a block which uses a skeleton is not done
 
 TEST_CASE("finish: a page that stopped loading its script after the ticket goes to the repair (ADR 0086)") {
   Site g;
+  g.cfg.tester_on = false;  // the look at a repair has its own tests (ADR 0100)
   g.tests.check_fn = states({whole()});
   g.model.tool("write_file", {{"path", "gallery.js"}, {"content", "export function render(root) { return root; }\n"}});
   g.model.tool("report", report("fixed", "as a module"));
@@ -602,6 +603,7 @@ TEST_CASE("finish: a page that stopped loading its script after the ticket goes 
 
 TEST_CASE("finish: a file the page of a changed block loads and nobody wrote keeps the ticket open, elsewhere it is only said (ADR 0086)") {
   Site g;
+  g.cfg.tester_on = false;  // the look at a repair has its own tests (ADR 0100)
   std::filesystem::remove(g.d / "blocks/theme/theme.css");
   g.tests.check_fn = states({whole()});
   g.model.tool("write_file", {{"path", "gallery.js"}, {"content", "var gallery = { render: function (root) { root.x = 1; } };\n"}});
@@ -613,6 +615,7 @@ TEST_CASE("finish: a file the page of a changed block loads and nobody wrote kee
   CHECK_MESSAGE(base::contains(g.ticket(), "which does not exist (as before the ticket)"), g.ticket());
 
   Site a;
+  a.cfg.tester_on = false;
   std::filesystem::remove(a.d / "blocks/theme/theme.css");
   a.tests.check_fn = states({whole()});
   a.model.tool("dispatch", dispatch("app"));
@@ -629,6 +632,7 @@ TEST_CASE("finish: a file the page of a changed block loads and nobody wrote kee
 
 TEST_CASE("finish: a group in what is left is refused with the blocks that have code in it (ADR 0086)") {
   Site g;
+  g.cfg.tester_on = false;  // the look at a repair has its own tests (ADR 0100)
   g.card("ui", "kind group\n");
   g.card("ui.menu", "kind leaf\nthread ui\nfn show() -> void\n");
   g.tests.check_fn = states({whole()});

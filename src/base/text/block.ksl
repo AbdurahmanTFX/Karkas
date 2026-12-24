@@ -10,4 +10,5 @@ fn      join(parts, sep) -> string
 fn      replace_all(s, from, to) -> string
 fn      render_template(tmpl, vars) -> string
 fn      xxh3_hex(data) -> string
+fn      line_diff(before, after, context) -> string
 inv     no error leaves a block as an exception: Result<T> carries it

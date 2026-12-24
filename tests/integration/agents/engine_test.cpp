@@ -463,10 +463,41 @@ TEST_CASE("engine: real build - the ring wraparound bug is found by descent and 
                                {"old", "buf_[(head + i) % (buf_.size() - 1)] = frames[i];"},
                                {"new", "buf_[(head + i) & mask_] = frames[i];"}});
   rig.model.tool("report", {{"status", "fixed"}, {"cause", "write index wrapped at capacity-1"}, {"fix", "mask the index with cap-1"}});
+  // Another agent tries to break the repair with a test of its own, which is built and run with the others (ADR 0100).
+  const std::string attack = "blocks/stream/ring/tests/unit/attack.cpp";
+  rig.model.tool("write_file", {{"path", attack},
+                                {"content", R"(#include <doctest/doctest.h>
+
+#include <random>
+#include <vector>
+
+#include "ring.hpp"
+
+TEST_CASE("random pushes and pops keep every frame in order") {
+  std::mt19937 rng(7);
+  for (std::size_t cap = 1; cap <= 512; cap *= 2) {
+    auto ring = wk::make_ring(cap);
+    int in = 0, out = 0;
+    for (int step = 0; step < 300; ++step) {
+      std::vector<wk::Frame> some(rng() % (cap + 1)), got(rng() % (cap + 1));
+      for (auto& f : some) f.left = static_cast<float>(in++);
+      if (!ring->push(some)) in -= static_cast<int>(some.size());
+      const auto n = ring->pop(got);
+      for (std::size_t i = 0; i < n; ++i) REQUIRE(got[i].left == static_cast<float>(out++));
+    }
+  }
+}
+)"}});
+  rig.model.tool("test", json::object());
+  rig.model.tool("report", {{"status", "done"}, {"fix", "300 random steps at every size from 1 to 512"}, {"files", {attack}}});
   auto r = rig.engine->debug("crackle in output", {"contract stream.ring FAIL"});
   REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
   auto t = rig.ticket_text("T-0001");
   CHECK_MESSAGE(base::contains(t, "status  closed"), t);
+  CHECK_MESSAGE(base::contains(t, "tried to break the repair and could not, with " + attack + ": 300 random steps"), t);
+  REQUIRE(rig.model.calls.size() == 8);
+  const auto tried = test::ScriptedModel::request_text(rig.model.calls[7].req);
+  CHECK_MESSAGE(base::contains(tried, "tests stream.ring contract 3/3 unit 2/2"), tried);
   // The worker saw the failing contract test before fixing it.
   auto after_test = test::ScriptedModel::request_text(rig.model.calls[3].req);
   CHECK(base::contains(after_test, "never loses or duplicates frames"));

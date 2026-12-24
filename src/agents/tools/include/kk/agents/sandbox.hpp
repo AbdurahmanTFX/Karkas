@@ -39,6 +39,13 @@ class Sandbox {
   static Sandbox project_wide(const project::Schema& schema, const std::vector<std::string>& scope, const std::vector<std::string>& extra,
                               const std::set<std::string>& frozen, bool free_api);
   [[nodiscard]] bool wide() const { return wide_; }
+  // Who tries to break the repair of a bug (docs/adr/0100): reads what the repair agent reads and writes nothing but tests, in tests/unit/ of
+  // `blocks`; of imported ones in `test_dir`, the folder of the project's own tests (from the project root).
+  static Sandbox tests_only(const project::Schema& schema, const std::vector<std::string>& blocks, const std::string& test_dir);
+  [[nodiscard]] bool writes_tests_only() const { return tests_only_; }
+  // These files (from the project root) stay as they are: the tests that show what is still broken are not its worker's to change, and the
+  // ones that were there not for who tries to break a repair.
+  void keep(const std::vector<std::string>& files);
   // The files of a block lie in its folder, without api/ and impl/ (project::flat_blocks).
   [[nodiscard]] bool flat() const { return flat_; }
   // The same sandbox over the schema as it is now (an approved change gave the block new files or links).
@@ -121,6 +128,9 @@ class Sandbox {
   bool flat_ = false;
   bool free_api_ = false;
   std::vector<std::string> scope_, extra_;
+  bool tests_only_ = false;  // tests_only(), made with scope_ and test_dir_
+  std::string test_dir_;
+  std::set<std::filesystem::path> kept_;  // keep()
   std::set<std::string> frozen_;
   std::map<std::string, std::filesystem::path> block_dirs_, api_dirs_;
 };

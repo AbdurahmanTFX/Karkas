@@ -12,6 +12,7 @@ fn      run_worker(desk, job) -> LeafOutcome
 fn      clear_unfinished(desk, which) -> void
 fn      read_left(rep) -> vector<pair<string,string>>
 fn      run_guarantee_tester(desk, block, what) -> LeafOutcome
+fn      project_tests_note(desk) -> string
 call    analysis.index:block
 call    analysis.index:snapshot
 call    analysis.index:runs

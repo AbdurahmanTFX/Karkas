@@ -15,12 +15,14 @@
 #include <vector>
 
 #include "kk/agents/architect.hpp"
+#include "kk/agents/context.hpp"
 #include "kk/agents/desk.hpp"
 #include "kk/agents/leaf_outcome.hpp"
 #include "kk/agents/leaf_tools.hpp"
 #include "kk/agents/marking.hpp"
 #include "kk/agents/sandbox.hpp"
 #include "kk/agents/step_text.hpp"
+#include "kk/agents/tester.hpp"
 #include "kk/agents/types.hpp"
 #include "kk/agents/worker.hpp"
 #include "kk/analysis/code_files.hpp"
@@ -116,7 +118,8 @@ LeafOutcome run_wide(Desk& desk, const AgentSpec& spec, LeafToolHost& host, cons
   out.status = "failed";
   out.tier = spec.tier;
   out.attempts = spec.attempt;
-  if (const auto s = desk.schema(); s && desk.cfg.spec.worker_says && std::ranges::any_of(s->blocks, [](const project::Block& b) { return !b.gives.empty(); })) {
+  if (const auto s = desk.schema(); s && spec.role == Role::Worker && desk.cfg.spec.worker_says &&
+                                    std::ranges::any_of(s->blocks, [](const project::Block& b) { return !b.gives.empty(); })) {
     host.set_formulas([&](const json& said) {  // of the blocks this run wrote to
       std::set<std::string> blocks;
       if (const auto now = desk.schema()) {
@@ -310,7 +313,7 @@ std::optional<std::string> one_session(Desk& desk, const project::Schema& s, con
 
 LeafOutcome run_builder(Desk& desk, const std::string& tid, const std::string& task, const std::vector<std::string>& scope,
                         const std::string& tier, int attempt, const std::string& history, bool new_program,
-                        const LeafToolHost::ApproveNow& approve_now) {
+                        const LeafToolHost::ApproveNow& approve_now, const std::vector<std::string>& keep) {
   auto s = desk.schema();
   if (!s) {
     LeafOutcome out;
@@ -340,7 +343,9 @@ LeafOutcome run_builder(Desk& desk, const std::string& tid, const std::string& t
   spec.max_tokens = desk.cfg.max_tokens_per_run * 6;  // all blocks in one run instead of a run per block
   spec.timeout = std::chrono::seconds(desk.cfg.run_timeout_s);
   const auto frozen = frozen_set(desk.root);
-  LeafToolHost host(Sandbox::project_wide(*s, scope, {}, frozen, desk.cfg.auto_approve), Role::Worker, *desk.tests, {});
+  auto sandbox = Sandbox::project_wide(*s, scope, {}, frozen, desk.cfg.auto_approve);
+  sandbox.keep(keep);
+  LeafToolHost host(std::move(sandbox), Role::Worker, *desk.tests, {});
   if (approve_now) host.set_approve_now(approve_now);
   if (new_program && !desk.cfg.test_command.empty()) host.want_whole_test();
   return run_wide(desk, spec, host, frozen);
@@ -349,7 +354,7 @@ LeafOutcome run_builder(Desk& desk, const std::string& tid, const std::string& t
 LeafOutcome run_repair(Desk& desk, const std::string& tid, const Verdict& v, const std::vector<std::string>& scope,
                        const std::string& tier, int attempt, const std::string& why,
                        const std::vector<std::string>& missing, const std::string& history,
-                       const LeafToolHost::ApproveNow& approve_now) {
+                       const LeafToolHost::ApproveNow& approve_now, const std::vector<std::string>& keep) {
   LeafOutcome out;
   out.status = "failed";
   out.tier = tier;
@@ -403,10 +408,68 @@ LeafOutcome run_repair(Desk& desk, const std::string& tid, const Verdict& v, con
   spec.max_steps = desk.cfg.max_steps_repair;
   spec.max_tokens = desk.cfg.max_tokens_per_run * 3;  // several blocks in one run instead of a run per block
   spec.timeout = std::chrono::seconds(desk.cfg.run_timeout_s);
-  LeafToolHost host(Sandbox::project_wide(*s, scope, {broken_tests.begin(), broken_tests.end()}, frozen, desk.cfg.auto_approve), Role::Worker, *desk.tests, {});
+  auto sandbox = Sandbox::project_wide(*s, scope, {broken_tests.begin(), broken_tests.end()}, frozen, desk.cfg.auto_approve);
+  auto kept = keep;
+  std::erase_if(kept, [&](const std::string& f) { return broken_tests.contains(f); });
+  sandbox.keep(kept);
+  LeafToolHost host(std::move(sandbox), Role::Worker, *desk.tests, {});
   if (approve_now) host.set_approve_now(approve_now);
   out = run_wide(desk, spec, host, frozen);
   if (out.status == "unfinished") out.status = "failed";
+  return out;
+}
+
+LeafOutcome run_repair_tester(Desk& desk, const std::string& tid, const RepairLook& look) {
+  auto s = desk.schema();
+  if (!s) {
+    LeafOutcome out;
+    out.status = "unavailable";
+    out.cause = s.error().str();
+    return out;
+  }
+  std::vector<std::string> own, imported, folders;
+  for (const auto& id : look.blocks) {
+    const auto* b = s->find(id);
+    if (b == nullptr) continue;
+    (b->external() ? imported : own).push_back(id);
+    if (!b->external()) folders.push_back(b->dir + "/" + s->project.dirs.tests + "/unit/");
+  }
+  std::string where = folders.empty() ? std::string() : "new files in " + base::join(folders, " or ") + " ({{worker_test_hint}})";
+  if (!imported.empty() && !desk.cfg.test_dir.empty()) {
+    std::error_code ec;
+    fs::create_directories(desk.root / desk.cfg.test_dir, ec);
+    where += std::string(where.empty() ? "" : "; for the others ") + "new files in " + desk.cfg.test_dir + "/, written as the tests there are";
+  }
+  if (!look.tests) where = "here none, for no command of this project runs tests. Follow each way in the code with your eyes instead, to its end";
+  AgentSpec spec;
+  spec.role = Role::Tester;
+  spec.role_name = "tester";
+  spec.block = look.blocks.size() == 1 ? look.blocks.front() : "root";
+  spec.ticket = tid;
+  spec.tier = look.tier;
+  spec.attempt = look.no;
+  spec.system_text = desk.prompt("tester_repair", {{"where_tests", where}});
+  if (auto t = desk.tickets.load(tid)) spec.task_text = project::path_view(*t, spec.block) + "\n";
+  spec.task_text += "--- the repair, in the words of its author\n" + look.said + "--- what it changed\n" + look.diff;
+  if (!look.earlier.empty()) spec.task_text += "--- looks at this repair before yours\n" + look.earlier;
+  spec.task_text += "--- last build/test\n" + desk.last_tests(spec.block == "root" ? "" : spec.block);
+  const auto said = spec.system_text.size() + spec.task_text.size();
+  const std::size_t room = desk.cfg.mcp() ? kTurn : 240 * 1024;
+  const auto left = [&] { return said + spec.context_text.size() + 8 * 1024 < room ? room - said - spec.context_text.size() : 8 * 1024; };
+  for (const auto& id : imported) {
+    if (id == imported.front() || spec.context_text.size() < left()) spec.context_text += context_for(desk, Role::Tester, id) + "\n";
+    else spec.context_text += "=== " + id + ": " + base::join(s->find(id)->file_list(), " ") + " (use read_file)\n";
+  }
+  if (!imported.empty() && look.tests) spec.context_text += project_tests_note(desk);
+  if (!own.empty()) spec.context_text += builder_context(desk, *s, own, left());
+  spec.max_steps = std::max(desk.cfg.max_steps_tester, desk.cfg.max_steps_worker);
+  spec.max_tokens = desk.cfg.max_tokens_per_run * 3;  // it reads what several blocks do
+  spec.timeout = std::chrono::seconds(desk.cfg.run_timeout_s);
+  auto sandbox = Sandbox::tests_only(*s, look.tests ? look.blocks : std::vector<std::string>{}, desk.cfg.test_dir);
+  sandbox.keep(look.keep);
+  LeafToolHost host(std::move(sandbox), Role::Tester, *desk.tests, look.blocks);
+  auto out = run_wide(desk, spec, host, {});
+  out.test_text = host.last_test_text();
   return out;
 }
 

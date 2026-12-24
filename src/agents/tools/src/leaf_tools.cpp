@@ -97,9 +97,8 @@ LeafToolHost::LeafToolHost(Sandbox sandbox, Role role, build::ITestService& test
 
 std::vector<Tool> LeafToolHost::tools() const {
   std::vector<Tool> out;
-  for (const char* n : {"read_file", "list_dir", "grep", "write_file", "edit_file", "build", "test", "report_leaf"}) {
-    out.push_back(tool_def(n));
-  }
+  for (const char* n : {"read_file", "list_dir", "grep", "write_file", "edit_file", "build", "test"}) out.push_back(tool_def(n));
+  out.push_back(tool_def(sb_.writes_tests_only() ? "report_repair_tester" : "report_leaf"));
   if (!pinned_tools_.empty()) {
     auto t = tool_def("run_tool");
     t.description += " Pinned here: " + base::join(pinned_tools_, ", ") + ".";
@@ -139,6 +138,17 @@ std::vector<Tool> LeafToolHost::tools() const {
       if (t.name == "read_file") t.description = "Read a file of the project (blocks/<block>/x.js, a card).";
       if (t.name == "write_file") t.description = "Create or replace a file in the folder of a block.";
       if (t.name == "edit_file") t.description = "Replace one exact, unique string in a file of a block.";
+    }
+  }
+  if (sb_.writes_tests_only()) {  // docs/adr/0100
+    const std::map<std::string, std::string> attack = {
+        {"write_file", "Create or replace a test, in the folders your task names."},
+        {"edit_file", "Replace one exact, unique string in a test, in the folders your task names."},
+        {"build", "Build the blocks of the repair and their tests; returns the errors."},
+        {"test", sb_.imported() ? "Build, then run every test of the project, yours too; returns pass counts and failing cases."
+                                : "Build, then run the tests of the blocks of the repair, yours too; returns pass counts and failing cases."}};
+    for (auto& t : out) {
+      if (auto it = attack.find(t.name); it != attack.end()) t.description = it->second;
     }
   }
   return out;
@@ -198,7 +208,7 @@ ToolOutcome LeafToolHost::build_or_test(bool only_build) {
               "Write your changes before running build() or test(), or report status=needs_contract_change "
               "at once if the contract must change.\n");
   }
-  if (sb_.wide()) return check_whole(only_build);
+  if (sb_.wide() && !sb_.writes_tests_only()) return check_whole(only_build);
   // build() of an imported block compiles the sources of its card (seconds); test() is the project's
   // full build and tests (minutes), which the ticket runs after its last block anyway (ADR 0028).
   std::vector<std::string> sources;
@@ -221,15 +231,16 @@ ToolOutcome LeafToolHost::build_or_test(bool only_build) {
                           : "build failed\n" + r->build_summary + "\n" + build_hint(sb_, r->build_summary));
   }
   if (!r->build_ok) return ok(r->text + build_hint(sb_, r->build_summary));
+  const auto whose = sb_.block().empty() ? base::join(labels_, ", ") : sb_.block();
   if (r->text.starts_with("tests none found") && sb_.flat()) {
-    return ok(r->text + warn + fmt::format("No test of {} exists yet: write it in tests/unit/ with the project's own test command in mind.\n", sb_.block()));
+    return ok(r->text + warn + fmt::format("No test of {} exists yet: write it in tests/unit/ with the project's own test command in mind.\n", whose));
   }
   if (r->text.starts_with("tests none found\n")) {  // of a build Karkas wrote; one of its own says what its tests are
     return ok(r->text + warn +
               fmt::format("No test of {} exists yet. Karkas compiles every tests/**/*.cpp of the block into one test "
                           "program (doctest: #include <doctest/doctest.h>, TEST_CASE, CHECK; no main(), no CMake "
                           "file) at the next build() or test(): write the test first.\n",
-                          sb_.block()));
+                          whose));
   }
   std::string hint;
   if (!r->ok && role_ == Role::Worker && sb_.imported()) {

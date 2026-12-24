@@ -38,6 +38,7 @@ TicketRun::Ended TicketRun::check_before() {
   }
   if (base::cancel_requested()) return stopped("", current_);
   if (run) {
+    leave_out_own_tests(*run);
     before_ = build::baseline_of(*run);
     first_ = std::move(*run);
     desk_.reindex();
@@ -137,10 +138,12 @@ TicketRun::Ended TicketRun::repair(Verdict& v, bool build_ticket, const std::str
   }
   for (int n = 0; n < 3 && repairs_ < kMaxRepairs && !v.open.empty(); ++n) {
     if (base::cancel_requested()) return stopped("repair", "root");
+    if (record_.began()) keep_as_they_are(limit_);  // what it changes now belongs to the repair of the bug
     ++repairs_;
     desk_.say(fmt::format("{}: repair {}: {} thing(s) to fix in {} block(s), tier {}", id_, repairs_, v.open.size(), v.run.broken.size(), tier));
-    auto lo = run_repair(desk_, id_, v, limit_, tier, repairs_, why, missing_headers_, history, approve_now("root"));
+    auto lo = run_repair(desk_, id_, v, limit_, tier, repairs_, why, missing_headers_, history, approve_now("root"), record_.tests());
     spend(lo.tokens, lo.cost);
+    if (record_.began()) written_by(tier);
     if (lo.status == "cancelled") return stopped("repair", "root");
     desk_.trail(id_, level_entry(0, "repair", {{"at", "root"}, {"model", tier}, {"attempt", std::to_string(repairs_)}, {"outcome", lo.status}}));
     const std::string said = lo.fix.empty() ? lo.cause : lo.fix;
@@ -184,17 +187,20 @@ TicketRun::Ended TicketRun::repair(Verdict& v, bool build_ticket, const std::str
   return std::nullopt;
 }
 
-// The end of a ticket whose work is done: closed only when the whole project builds, nothing that was whole before
-// fails, and the blocks it changed make the calls of their cards. What is left goes to the repair agent once.
+// The end of a ticket whose work is done. The repair of a bug is tried by another agent first (docs/adr/0100): when it breaks, the ticket
+// goes on. It closes only when the whole project builds, nothing that was whole before fails, and the blocks it changed make the calls of
+// their cards. What is left goes to the repair agent once.
 // Then the designer looks at the program (docs/adr/0093): a ticket that changed blocks, not given to another agent by the human.
 // What it finds is fixed, and the project is checked again before the ticket closes.
-Result<std::string> TicketRun::close(std::vector<project::ResultLine> lines, bool build_ticket) {
+TicketRun::Step TicketRun::close(std::vector<project::ResultLine> lines, bool build_ticket) {
   bool looked = !desk_.cfg.designer_on || !(agent_.empty() || agent_ == "worker") || done_blocks_.empty();
   std::vector<project::ResultLine> checked;  // what the last check of the whole project said
   for (;;) {
+    if (auto step = try_to_break(lines); !step.goes_on()) return step;
     checked.clear();
     if (whole_ && before_.known) {
       if (auto end = check_whole(lines, checked, build_ticket)) return *end;
+      if (const auto now = desk_.schema(); testers_ && now && !untried(*now).empty()) continue;  // the repair agent changed the repair
     }
     if (looked) break;
     looked = true;
@@ -210,6 +216,8 @@ Result<std::string> TicketRun::close(std::vector<project::ResultLine> lines, boo
     lines.insert(lines.end(), d.lines.begin(), d.lines.end());
     if (d.cancelled) return stopped("designer", "root");
     if (!d.fixed) break;
+    // It looked at what this changed itself, and the tests of who tried the repair run again in the check.
+    if (const auto now = desk_.schema(); now && record_.began()) record_.stands(record_.changes(*now));
   }
   lines.insert(lines.end(), checked.begin(), checked.end());
   return finish(project::TicketStatus::Closed, std::move(lines));
@@ -252,18 +260,27 @@ TicketRun::Ended TicketRun::check_whole(std::vector<project::ResultLine>& lines,
 
 // One agent does the ticket over all its blocks (docs/adr/0092): no orchestrator, no session per block. Returns the ticket when it
 // ends here; nothing when the agent could not do it, and the orchestrator takes over with what it said.
-TicketRun::Ended TicketRun::by_one(const std::vector<std::string>& blocks, const std::string& tier, const std::string& plan_words) {
+TicketRun::Ended TicketRun::by_one(const std::vector<std::string>& blocks, std::string tier, const std::string& plan_words) {
   one_tried_ = true;
   desk_.set_status(id_, project::TicketStatus::Fixing);
+  if (bug_) keep_as_they_are(blocks);
   std::string history;
   const std::string what = (bug_ ? "Find and fix the cause of the bug in the ticket. First add a test that reproduces it.\n" : "Do what the ticket asks for, in every block it touches.\n") +
                            request_ + (plan_words.empty() ? "" : "\nThe plan:\n" + plan_words);
-  std::vector<std::string> fixes;
-  for (int n = 1; n <= 4; ++n) {
+  // A repair that broke comes back here with what broke it (docs/adr/0100), a tier higher; so it does from the last run.
+  const auto goes_back = [&](Step step) -> Ended {
+    if (step.ends()) return step.text();
+    current_ = "root";
+    if (const auto up = stronger_author(done_blocks_.empty() ? "root" : done_blocks_.front()); !up.empty()) tier = up;
+    return std::nullopt;
+  };
+  for (int n = 1; n <= 4 + tries_.breaks; ++n) {
     if (base::cancel_requested()) return stopped("builder", "root");
     desk_.say(fmt::format("{}: one agent for {}, session {}, tier {}", id_, blocks.empty() ? std::string("the whole project") : base::join(blocks, ", "), n, tier));
-    auto lo = run_builder(desk_, id_, what, blocks, tier, n, history, false, approve_now("root"));
+    const auto found = record_.how();
+    auto lo = run_builder(desk_, id_, found.empty() ? what : found, blocks, tier, n, history, false, approve_now("root"), record_.tests());
     spend(lo.tokens, lo.cost);
+    written_by(lo.tier);
     if (lo.status == "cancelled") return stopped("builder", "root");
     desk_.trail(id_, level_entry(0, "builder", {{"at", "root"}, {"model", tier}, {"attempt", std::to_string(n)}, {"outcome", lo.status}}));
     desk_.reindex();
@@ -291,6 +308,10 @@ TicketRun::Ended TicketRun::by_one(const std::vector<std::string>& blocks, const
     if (lo.status == "unavailable") {
       return finish(project::TicketStatus::Escalated, {{"status", "escalated", {}, 0}, {"cause", "no agent answered: " + shorten(lo.cause, 400), {}, 0}});
     }
+    if (lo.status == "needs_tester" && !found.empty()) {
+      if (auto end = goes_back(test_in_doubt("the builder", lo))) return end;
+      continue;
+    }
     if (lo.status == "done" || lo.status == "fixed") {
       if (desk_.cfg.done_needs_change && done_blocks_.empty()) {
         desk_.note(id_, "one agent reported " + lo.status + " but changed no file: the orchestrator decides");
@@ -314,7 +335,9 @@ TicketRun::Ended TicketRun::by_one(const std::vector<std::string>& blocks, const
         desk_.note(id_, "its blocks are done, others are asked for something: the orchestrator goes on: " + shorten(asked_text("; "), 300));
         return std::nullopt;
       }
-      return close({{"status", bug_ ? "fixed" : "done", {}, 0}, {"note", "one agent did it: " + base::join(done_blocks_, ", "), {}, 0}});
+      tries_.unchecked = bug_;
+      if (auto end = goes_back(close({{"status", bug_ ? "fixed" : "done", {}, 0}, {"note", "one agent did it: " + base::join(done_blocks_, ", "), {}, 0}}))) return end;
+      continue;
     }
     if (lo.status != "unfinished") break;  // it says why it cannot
     history += fmt::format("session {} ({}): ended on a limit ({}); files: {}\n", n, tier, shorten(lo.cause, 200), lo.files.empty() ? "none" : lo.files);

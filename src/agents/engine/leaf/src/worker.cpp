@@ -165,6 +165,7 @@ class WorkerRun {
     const auto& now = fresh ? *fresh : s_;
     Sandbox sandbox(now, job_.block, Role::Worker);
     sandbox.set_api_access(api_.access);
+    sandbox.keep(job_.keep);
     LeafToolHost host(std::move(sandbox), Role::Worker, *desk_.tests, {job_.block});
     std::vector<std::string> tools;  // the project commands pinned for this block (docs/adr/0068)
     for (const auto& sp : project::pins_for(now, job_.block)) {

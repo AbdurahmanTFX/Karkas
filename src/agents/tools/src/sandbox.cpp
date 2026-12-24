@@ -180,8 +180,32 @@ Sandbox Sandbox::project_wide(const project::Schema& schema, const std::vector<s
   return sb;
 }
 
+Sandbox Sandbox::tests_only(const project::Schema& schema, const std::vector<std::string>& blocks, const std::string& test_dir) {
+  auto sb = project_wide(schema, blocks, {}, {}, false);
+  sb.tests_only_ = true;
+  sb.role_ = Role::Tester;
+  sb.test_dir_ = test_dir;
+  sb.api_access_ = ApiAccess::None;
+  sb.write_roots_.clear();
+  sb.deny_write_.clear();
+  for (const auto& id : blocks) {
+    const auto* b = schema.find(id);
+    if (b == nullptr || !b->has_code()) continue;
+    if (b->external()) sb.imported_ = true;
+    else sb.write_roots_.push_back(base::normalize(schema.block_dir(id) / schema.project.dirs.tests / "unit"));
+  }
+  if (sb.imported_ && !test_dir.empty()) sb.write_roots_.push_back(base::normalize(sb.project_ / test_dir));
+  return sb;
+}
+
 Sandbox Sandbox::renewed(const project::Schema& schema) const {
-  return wide_ ? project_wide(schema, scope_, extra_, frozen_, free_api_) : Sandbox(schema, block_, role_);
+  auto sb = tests_only_ ? tests_only(schema, scope_, test_dir_) : wide_ ? project_wide(schema, scope_, extra_, frozen_, free_api_) : Sandbox(schema, block_, role_);
+  sb.kept_ = kept_;
+  return sb;
+}
+
+void Sandbox::keep(const std::vector<std::string>& files) {
+  for (const auto& f : files) kept_.insert(base::normalize(project_ / f));
 }
 
 Result<fs::path> Sandbox::resolve_wide(std::string p, bool write) const {
@@ -206,6 +230,12 @@ Result<fs::path> Sandbox::resolve_wide(std::string p, bool write) const {
   if (std::find(extra_write_.begin(), extra_write_.end(), abs) != extra_write_.end()) return abs;
   const bool denied = std::any_of(deny_write_.begin(), deny_write_.end(), [&](const fs::path& d) { return base::is_within(d, abs); });
   if (!denied && std::any_of(write_roots_.begin(), write_roots_.end(), [&](const fs::path& w) { return abs != w && base::is_within(w, abs); })) return abs;
+  if (tests_only_) {
+    if (write_roots_.empty()) return kk::fail("sandbox", fmt::format("'{}': you write nothing here, for no command of this project runs tests", p));
+    std::vector<std::string> where;
+    for (const auto& w : write_roots_) where.push_back(base::rel_str(project_, w) + "/");
+    return kk::fail("sandbox", fmt::format("'{}': you write nothing but tests, as files in {}", p, base::join(where, ", ")));
+  }
   if (abs.filename() == "block.ksl") {
     return kk::fail("sandbox", fmt::format("'{}': the cards are the design and not yours to write; when one must change, report "
                                            "needs_contract_change with the card lines in proposal",
@@ -428,7 +458,16 @@ bool Sandbox::is_own_api(const fs::path& abs) const {
 }
 
 Result<fs::path> Sandbox::resolve_read(std::string_view path) const { return resolve(path, false); }
-Result<fs::path> Sandbox::resolve_write(std::string_view path) const { return resolve(path, true); }
+Result<fs::path> Sandbox::resolve_write(std::string_view path) const {
+  auto abs = resolve(path, true);
+  if (abs && kept_.contains(*abs)) {
+    if (tests_only_) return kk::fail("sandbox", fmt::format("'{}': this test was there before you and stays as it is; write yours beside it, in a file of its own", path));
+    return kk::fail("sandbox", fmt::format("'{}': this test shows what is still broken and stays as it is; when it asks for something wrong, report "
+                                           "status=needs_tester with the flaw in cause",
+                                           path));
+  }
+  return abs;
+}
 
 std::string Sandbox::display(const fs::path& abs) const {
   for (const auto& r : read_roots_) {

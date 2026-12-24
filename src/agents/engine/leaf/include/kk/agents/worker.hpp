@@ -24,6 +24,7 @@ struct WorkerJob {
   // Auto approves the worker's card diff in its run, which goes on (ADR 0026).
   LeafToolHost::ApproveNow approve_now = {};
   build::Baseline before = {};         // what was broken before the ticket
+  std::vector<std::string> keep = {};  // tests, from the project root, that show what is still broken: not its to change (docs/adr/0100)
 };
 
 LeafOutcome run_worker(Desk& desk, const WorkerJob& job);

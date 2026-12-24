@@ -1,6 +1,7 @@
 #pragma once
 // One agent over many blocks: the repair of a project that does not build (docs/adr/0085), the builder of a small one
-// (docs/adr/0092), and the judgement of the whole project that says whether a ticket may close.
+// (docs/adr/0092), who tries to break the repair of a bug (docs/adr/0100), and the judgement of the whole project that says
+// whether a ticket may close.
 #include <optional>
 #include <set>
 #include <string>
@@ -43,15 +44,31 @@ std::set<std::string> page_faults(Desk& desk);
 // go, outside C/C++, few blocks with not too much code, none with a tool or a person of its own, all with the same model.
 std::optional<std::string> one_session(Desk& desk, const project::Schema& s, const std::vector<std::string>& blocks);
 
-// One session of the agent that writes a small project, or a few blocks that change together, as a whole.
+// One session of the agent that writes a small project, or a few blocks that change together, as a whole. `keep`: tests that show what is
+// still broken; they stay as they are (docs/adr/0100).
 LeafOutcome run_builder(Desk& desk, const std::string& tid, const std::string& task, const std::vector<std::string>& scope,
                         const std::string& tier, int attempt, const std::string& history, bool new_program,
-                        const LeafToolHost::ApproveNow& approve_now);
+                        const LeafToolHost::ApproveNow& approve_now, const std::vector<std::string>& keep = {});
 
 // One session of the agent that works on every block at once. `missing`: headers the program could not write.
 LeafOutcome run_repair(Desk& desk, const std::string& tid, const Verdict& v, const std::vector<std::string>& scope,
                        const std::string& tier, int attempt, const std::string& why,
                        const std::vector<std::string>& missing, const std::string& history,
-                       const LeafToolHost::ApproveNow& approve_now);
+                       const LeafToolHost::ApproveNow& approve_now, const std::vector<std::string>& keep = {});
+
+// What the one who tries to break the repair of a bug is told (docs/adr/0100).
+struct RepairLook {
+  std::vector<std::string> blocks;  // the ones the repair changed
+  std::string said;                 // the cause and the repair, in the words of its author
+  std::string diff;                 // what the repair changed, line by line
+  std::string earlier;              // what came of the looks before this one
+  std::vector<std::string> keep;    // tests that were there: they stay as they are
+  bool tests = true;                // false: no command of the project runs a test of these blocks, the look is one with the eyes
+  std::string tier;
+  int no = 1;
+};
+
+// One session of the tester that tries to break a repair: it reads the whole project and writes nothing but tests of the changed blocks.
+LeafOutcome run_repair_tester(Desk& desk, const std::string& tid, const RepairLook& look);
 
 }  // namespace kk::agents

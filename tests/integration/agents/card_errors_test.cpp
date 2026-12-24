@@ -125,6 +125,7 @@ TEST_CASE("card errors: design without a text corrects the cards, and says it wh
 
 TEST_CASE("card errors: a ticket has them corrected while L0 is not approved, and goes on (ADR 0086)") {
   Site g;
+  g.cfg.tester_on = false;  // the look at a repair has its own tests (ADR 0100)
   g.card("app", kBrokenApp);
   g.card("empty", "kind group\n");
   g.tests.check_fn = states({whole()});
@@ -166,6 +167,7 @@ TEST_CASE("card errors: with L0 approved the cards are the human's, the message 
 
 TEST_CASE("card errors: with Auto a ticket corrects them after the approval, a frozen contract by a change (ADR 0086)") {
   Site g;
+  g.cfg.tester_on = false;  // the look at a repair has its own tests (ADR 0100)
   approve_l0(g.d.path());
   REQUIRE(project::StateStore(g.d.path()).freeze_api("gallery", "h"));
   g.card("app", kBrokenApp);

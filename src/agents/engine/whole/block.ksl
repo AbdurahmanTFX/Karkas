@@ -7,8 +7,9 @@ fn      all() -> vector<string>
 fn      judge(desk, run, before, scope, changed, api_changed, build_ticket) -> Verdict
 fn      page_faults(desk) -> set<string>
 fn      one_session(desk, s, blocks) -> optional<string>
-fn      run_builder(desk, tid, task, scope, tier, attempt, history, new_program, approve_now) -> LeafOutcome
-fn      run_repair(desk, tid, v, scope, tier, attempt, why, missing, history, approve_now) -> LeafOutcome
+fn      run_builder(desk, tid, task, scope, tier, attempt, history, new_program, approve_now, keep) -> LeafOutcome
+fn      run_repair(desk, tid, v, scope, tier, attempt, why, missing, history, approve_now, keep) -> LeafOutcome
+fn      run_repair_tester(desk, tid, look) -> LeafOutcome
 call    analysis.index:block
 call    analysis.index:snapshot
 call    edit.cards:normalize_block_proposal
@@ -26,6 +27,8 @@ call    agents.tools:set_approve_now
 call    agents.tools:api_written
 call    agents.engine.formulas.marking:take_formulas
 call    build.triage:failure_line
+call    agents.engine.desk:context_for
+call    agents.engine.leaf:project_tests_note
 use     base.os
 use     base.text
 use     project.config

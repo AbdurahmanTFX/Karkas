@@ -18,6 +18,9 @@ fn      taken() -> bool
 fn      problem() -> string
 fn      hide_code() -> void
 fn      reading_tools(schema) -> unique_ptr<IToolHost>
+fn      tests_only(schema, blocks, test_dir) -> Sandbox
+fn      writes_tests_only() -> bool
+fn      keep(files) -> void
 call    analysis.drift:handed_key_issues
 call    analysis.index:block
 call    analysis.index:snapshot
@@ -55,3 +58,4 @@ use     agents.types
 inv     a worker writes only impl/ and tests/unit/ of its own leaf, outside C/C++ its folder without the card and tests/contract/, or the listed files of its imported block; only the repair agent and the builder of a small project work on all blocks at once, within the scope of its ticket
 inv     the orchestrator receives source code only as the answer to its ask about a block of at most 12 KB
 inv     the designer writes no file of the project: it takes screenshots, reads the code and reports what the picture lacks
+inv     who tries to break a repair reads the whole project and writes nothing but tests of the changed blocks, in a native block never over one that was there; the tests that show how a repair breaks are not changed by who repairs it

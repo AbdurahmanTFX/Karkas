@@ -165,6 +165,20 @@ TEST_CASE("designer: a fixed picture closes the ticket after the check of the wh
   CHECK(base::contains(t, "status  closed"));
 }
 
+TEST_CASE("designer: what it has fixed after the repair of a bug was tried needs no second try (ADR 0093, 0100)") {
+  Page g;
+  g.builder_writes("three pigs");
+  g.model.tool("report", {{"status", "done"}, {"fix", "read every caller"}});  // the tester of the repair
+  g.finds("the pigs overlap");
+  g.builder_writes("three pigs, 16 px apart");
+  g.looks_fine();
+  auto r = g.start().debug("two pigs instead of three", {});
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(g.calls_of("You are the TESTER of a repair").size() == 1);
+  CHECK(g.calls_of("You are the DESIGNER").size() == 2);
+  CHECK_MESSAGE(base::contains(g.ticket(), "status  closed"), g.ticket());
+}
+
 TEST_CASE("designer: a fix that breaks the project ends the looks, the ticket closes only when it is whole again (ADR 0093)") {
   Page g;
   // Before the ticket, after the builder, after the fix (broken), the close check (broken), after the repair (whole).

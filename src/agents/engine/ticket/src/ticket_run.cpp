@@ -130,12 +130,17 @@ TicketRun::TicketRun(Desk& d, const project::Ticket& t, project::Schema with_car
       whole_(std::none_of(cards_.blocks.begin(), cards_.blocks.end(), [](const project::Block& b) { return b.external(); }) &&
             (agent_.empty() || agent_ == "worker")),
       ticket_tests_(d.root / ".karkas" / "cache" / "ticket_tests.txt"),
-      started_(base::unix_now()) {
+      started_(base::unix_now()),
+      record_(d.root, id_) {
   drop_list_of_another(ticket_tests_, id_);
 }
 
 Result<std::string> TicketRun::run() {
   if (auto end = check_before()) return *end;
+  if (bug_) {
+    if (auto end = go_on_at_the_try()) return *end;
+    current_ = "root";
+  }
   go_on_with_plan();
   // A scoped ticket's first run starts at its block: no orchestrator decision is needed to pick it
   // (deterministic first, 0.2); later runs and anything that comes back up go to the orchestrator,
@@ -153,6 +158,8 @@ Result<std::string> TicketRun::run() {
       if (auto end = by_one(limit_, *tier, "")) return *end;
     }
   }
+  // The repair of the last run broke: its worker goes on with what broke it, nobody looks for the block again (docs/adr/0100).
+  if (bug_ && !force_ && !one_tried_ && !record_.how().empty() && cards_.find(record_.at()) != nullptr) current_ = record_.at();
   for (int n = 0; n < kMaxVisits; ++n) {
     if (base::cancel_requested()) return stopped("", current_);
     auto s = desk_.schema();
@@ -208,6 +215,7 @@ std::string TicketRun::finish(project::TicketStatus st, std::vector<project::Res
   lines.push_back({"cost", cost_line(), {}, 0});
   // Pins kept only while this ticket ran come off now (docs/adr/0059).
   if (st == project::TicketStatus::Closed) {
+    record_.forget();
     if (auto s = desk_.schema()) {
       for (const auto& ref : project::release_pins(*s, id_)) lines.push_back({"note", "unpinned " + ref, {}, 0});
     }

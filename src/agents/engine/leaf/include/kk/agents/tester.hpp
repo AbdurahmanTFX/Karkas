@@ -13,6 +13,9 @@ namespace kk::agents {
 // change them, so a worker sent again for them only climbs the tiers (bugs.txt 26).
 std::vector<std::string> tests_of_no_block(const project::Schema& s, const std::string& test_dir, const std::string& text);
 
+// How the tests of an imported project are written: its test folder with what lies in it, its shortest test, its guide.
+std::string project_tests_note(const Desk& desk);
+
 // The behaviour test of a finished feature of an imported project (ADR 0029): a tester writes one test
 // in the project's own framework ([test] dir, as [test] guide says) and runs it with the project's test
 // command, which gets the ticket's test files in KK_TEST_FILES. `what`: the ticket and what was done.

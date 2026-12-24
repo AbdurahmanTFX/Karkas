@@ -58,6 +58,10 @@ call    shop.taking:fill_cards
 call    shop.catalogue:open_shop
 call    agents.engine.desk:say_spent
 call    build.testing:all_tests
+call    analysis.cmake:generates_cmake
+call    agents.engine.whole:run_builder
+call    agents.engine.whole:run_repair
+call    agents.engine.whole:run_repair_tester
 use     base.os
 use     base.templates
 use     base.text
@@ -74,3 +78,5 @@ inv     an approved change is applied once
 inv     a tester switched off in karkas.toml writes no new test; the project's existing tests still decide whether a ticket closes
 inv     a step of a ticket runs the tests of the blocks it touches; all tests run before the work and once before the ticket closes
 inv     a ticket whose last check did not end is not closed: it says that nobody knows whether it is whole
+inv     a bug ticket closes only after another agent than the author of its repair tried to break it; where nobody could, or the tester is switched off, the ticket says so
+inv     what breaks a repair goes back to its block in the same ticket with the test that shows it; after the fourth time the ticket goes to a human as fixed in part

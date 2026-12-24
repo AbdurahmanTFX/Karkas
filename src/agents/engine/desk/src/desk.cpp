@@ -255,9 +255,10 @@ std::string Desk::blocked_reason(const project::Ticket& t) {
   }
   static const std::set<std::string> blocking = {"needs_contract_change", "escalated", "needs_tester"};
   if (!blocking.contains(status) || state.empty()) return "";
-  // A model or network failure is not an answer: running again is the remedy for it.
+  // A model or network failure is not an answer: running again is the remedy for it. So it is for a repair that waits to be tried by
+  // another agent (docs/adr/0100).
   for (const char* w : {"failed: error", "failed: timeout", "failed: budget", "failed: max_steps", "failed: refusal",
-                        "failed: end_turn"}) {
+                        "failed: end_turn", "nobody but its author tried it"}) {
     if (base::contains(note, w)) return "";
   }
   if (state != state_hash()) return "";

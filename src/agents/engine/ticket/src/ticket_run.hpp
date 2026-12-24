@@ -1,8 +1,9 @@
 #pragma once
 // One run of a ticket down the schema (10, 11): the state of its descent and a method per step of it. run() is the whole
 // story; its chapters are in ticket_run.cpp (the loop, the end of a run), ticket_decide.cpp (orchestrator and navigator),
-// ticket_leaf.cpp (a block's worker and the check of its work), ticket_tests.cpp (the testers), ticket_build.cpp (the project
-// as a whole), ticket_changes.cpp (cards that change on the way), ticket_plan.cpp (several blocks) (docs/adr/0094).
+// ticket_leaf.cpp (a block's worker and the check of its work), ticket_tests.cpp (the testers), ticket_break.cpp (who tries to
+// break the repair of a bug), ticket_build.cpp (the project as a whole), ticket_changes.cpp (cards that change on the way),
+// ticket_plan.cpp (several blocks) (docs/adr/0094).
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -23,6 +24,7 @@
 #include "kk/models/tokens.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
+#include "repair_record.hpp"
 
 namespace kk::agents {
 
@@ -126,7 +128,7 @@ class TicketRun {
 
   // --- one block's work (ticket_leaf.cpp)
   Step work(const Visit& at);
-  std::pair<std::string, std::string> worker_task();  // the task and the tier it needs ("" = routing decides)
+  std::pair<std::string, std::string> worker_task(const Visit& at);  // the task and the tier it needs ("" = routing decides)
   bool changed_nothing(const Work& w);
   Step check_work(Work& w);
   void add_new_files(Work& w);
@@ -149,14 +151,43 @@ class TicketRun {
   void blames_behavior_test(LeafOutcome& lo);
   std::vector<std::string> in_test_dir(const std::string& files) const;
 
+  // --- who tries to break the repair of a bug (ticket_break.cpp, docs/adr/0100)
+  // What the tests say after a look at the repair.
+  struct After {
+    build::TestRun run;
+    std::string error;               // they could not run
+    std::vector<std::string> fails;  // and did not before the ticket
+    std::string block;               // whose they are
+    bool unbuilt = false;            // the new tests do not build
+  };
+  void keep_as_they_are(const std::vector<std::string>& blocks);
+  void written_by(const std::string& tier);
+  Ended go_on_at_the_try();
+  Step try_to_break(std::vector<project::ResultLine>& lines);
+  [[nodiscard]] std::vector<RepairRecord::Change> untried(const project::Schema& s) const;
+  [[nodiscard]] RepairLook look_at(const project::Schema& s, const std::vector<RepairRecord::Change>& changes, const std::vector<project::ResultLine>& lines) const;
+  LeafOutcome have_a_look(const RepairLook& look, const std::string& at);
+  After tests_after(const project::Schema& s, const std::vector<std::string>& blocks);
+  [[nodiscard]] std::string how_it_broke(const std::string& block, const LeafOutcome& lo, const std::vector<std::string>& fails) const;
+  Step broke(const std::string& block, const std::string& how, const RepairLook& look, const LeafOutcome& lo, const std::vector<project::ResultLine>& lines);
+  Step not_over(const std::string& block, const std::string& how, const std::string& what, const std::vector<project::ResultLine>& lines);
+  Step still_broken(const Work& w);
+  Step test_in_doubt(const std::string& who, const LeafOutcome& lo);
+  Step nobody_tried(std::vector<project::ResultLine> lines, const std::string& why);
+  void note_bug(const std::string& block, const std::string& what);
+  void list_tests(bool more_come) const;
+  [[nodiscard]] std::set<fs::path> test_folders(const project::Schema& s, const std::vector<std::string>& blocks) const;
+  [[nodiscard]] std::string stronger_author(const std::string& block) const;
+  void leave_out_own_tests(build::TestRun& run) const;
+
   // --- the project as a whole (ticket_build.cpp)
   Ended check_before();
   Ended build_asked();
   Ended build_in_the_way(const project::Schema& s);
   Ended repair(Verdict& v, bool build_ticket, const std::string& why);
-  Text close(std::vector<project::ResultLine> lines, bool build_ticket = false);
+  Step close(std::vector<project::ResultLine> lines, bool build_ticket = false);
   Ended check_whole(std::vector<project::ResultLine>& lines, std::vector<project::ResultLine>& checked, bool build_ticket);
-  Ended by_one(const std::vector<std::string>& blocks, const std::string& tier, const std::string& plan_words);
+  Ended by_one(const std::vector<std::string>& blocks, std::string tier, const std::string& plan_words);
   Step plan_by_one(const project::Schema& s);
 
   // --- cards that change on the way, and what blocks ask of each other (ticket_changes.cpp)
@@ -184,6 +215,7 @@ class TicketRun {
   static constexpr int kMaxLeavesDone = 10;  // leaves of one feature in one run (a plan has up to 9)
   static constexpr int kLikelyBlocks = 8;    // candidates the code index gives the orchestrator (ADR 0028)
   static constexpr int kMaxRepairs = 4;
+  static constexpr int kMaxBreaks = 3;       // a repair that was broken more often goes to a human (docs/adr/0100)
 
   // --- the ticket
   Desk& desk_;
@@ -246,6 +278,15 @@ class TicketRun {
     std::string failure;  // no error of it names a block's file: for the orchestrator (ADR 0030)
     std::string retask;   // and for the worker it sends next
   } full_build_;
+
+  // The repair of a bug and who tried to break it (docs/adr/0100).
+  RepairRecord record_;
+  struct {
+    int looks = 0;
+    int breaks = 0;
+    bool unchecked = false;  // nobody ran the tests since the repair was written
+    bool off_said = false;   // the ticket says that the tester is switched off
+  } tries_;
 
   struct {
     int visits = 0;

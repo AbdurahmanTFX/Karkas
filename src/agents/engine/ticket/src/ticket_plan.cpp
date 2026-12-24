@@ -154,7 +154,9 @@ TicketRun::Ended TicketRun::after_done() {
   }
   const std::string why = agent_.empty() ? std::string("the planned blocks are done") : "the " + agent_ + " did the request";
   desk_.trail(id_, level_entry(0, "orchestrator", {{"at", "root"}, {"outcome", "closed"}, {"why", why}}));
-  return close({{"status", "done", {}, 0}, {"note", why + ": " + base::join(done_blocks_, ", "), {}, 0}});
+  auto step = close({{"status", "done", {}, 0}, {"note", why + ": " + base::join(done_blocks_, ", "), {}, 0}});
+  if (step.ends()) return step.text();
+  return std::nullopt;
 }
 
 }  // namespace kk::agents

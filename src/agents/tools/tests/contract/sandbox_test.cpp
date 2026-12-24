@@ -558,3 +558,84 @@ TEST_CASE("tools: read_file gives one function by its name (ADR 0088)") {
   CHECK(r.is_error);
   CHECK_MESSAGE(base::contains(r.content, "no definition of c"), r.content);
 }
+
+TEST_CASE("sandbox: who tries to break a repair reads the whole project and writes nothing but tests (ADR 0100)") {
+  test::FixtureCopy p("wavkit");
+  test::write(p / ".karkas/secret.txt", "x\n");
+  const auto sb = agents::Sandbox::tests_only(wav(p), {"stream.ring"}, "");
+  for (const char* f : {"blocks/stream/ring/impl/ring.cpp", "blocks/mix/impl/mix.cpp", "blocks/stream/ring/tests/contract/ring_contract.cpp", "stream.ring:api/ring.hpp"}) {
+    CHECK_MESSAGE(sb.resolve_read(f), f);
+  }
+  CHECK_FALSE(sb.resolve_read(".karkas/secret.txt"));
+  CHECK(sb.resolve_write("blocks/stream/ring/tests/unit/wraps.cpp"));
+  for (const char* f : {"blocks/stream/ring/impl/ring.cpp", "blocks/stream/ring/api/ring.hpp", "blocks/stream/ring/tests/contract/ring_contract.cpp",
+                        "blocks/stream/ring/block.ksl", "blocks/mix/tests/unit/mix.cpp", "cmake/user.cmake"}) {
+    CAPTURE(f);
+    const auto no = sb.resolve_write(f);
+    REQUIRE_FALSE(no);
+    CHECK_MESSAGE(base::contains(no.error().message, "nothing but tests, as files in blocks/stream/ring/tests/unit/"), no.error().message);
+  }
+}
+
+TEST_CASE("sandbox: the tests that attack imported code lie in the folder of the project's tests (ADR 0100)") {
+  test::TempDir d{"attack_imported"};
+  test::write(d / "project.ksl", "@project old\nlang cpp\nbuild cmake-ninja\nstd c++20\ntest doctest\n");
+  test::write(d / "src/player.cpp", "int player() { return 1; }\n");
+  test::write(d / "blocks/player/block.ksl", "@block player\npurpose plays\nkind leaf\nthread any\nfiles src/player.cpp\n");
+  const auto schema = project::load_schema(d.path());
+  REQUIRE(schema);
+  const auto sb = agents::Sandbox::tests_only(*schema, {"player"}, "tests");
+  CHECK(sb.imported());
+  CHECK(sb.resolve_read("src/player.cpp"));
+  CHECK(sb.resolve_write("tests/player_twice.cpp"));
+  for (const char* f : {"src/player.cpp", "src/new.cpp", "blocks/player/tests/unit/x.cpp", "tests"}) CHECK_MESSAGE(!sb.resolve_write(f), f);
+}
+
+TEST_CASE("sandbox: who tries to break a repair writes beside the tests that are there, not over them (ADR 0100)") {
+  test::FixtureCopy p("wavkit");
+  auto sb = agents::Sandbox::tests_only(wav(p), {"stream.ring"}, "");
+  sb.keep({"blocks/stream/ring/tests/unit/ring_test.cpp"});
+  const auto no = sb.resolve_write("blocks/stream/ring/tests/unit/ring_test.cpp");
+  REQUIRE_FALSE(no);
+  CHECK_MESSAGE(base::contains(no.error().message, "in a file of its own"), no.error().message);
+  CHECK(sb.resolve_write("blocks/stream/ring/tests/unit/attack.cpp"));
+}
+
+TEST_CASE("sandbox: a test that shows what is still broken is not its worker's to change (ADR 0100)") {
+  test::FixtureCopy p("wavkit");
+  const std::string shows = "blocks/stream/ring/tests/unit/wraps.cpp";
+  test::write(p / shows, "int wraps;\n");
+  agents::Sandbox worker(wav(p), "stream.ring", agents::Role::Worker);
+  worker.keep({shows});
+  const auto no = worker.resolve_write("tests/unit/wraps.cpp");
+  REQUIRE_FALSE(no);
+  CHECK_MESSAGE(base::contains(no.error().message, "needs_tester"), no.error().message);
+  CHECK(worker.resolve_read("tests/unit/wraps.cpp"));
+  CHECK(worker.resolve_write("tests/unit/other.cpp"));
+  CHECK_FALSE(worker.renewed(wav(p)).resolve_write("tests/unit/wraps.cpp"));  // also after its card changed in the run
+  auto wide = agents::Sandbox::project_wide(wav(p), {}, {}, {}, false);
+  wide.keep({shows});
+  CHECK_FALSE(wide.resolve_write(shows));
+  CHECK(wide.resolve_write("blocks/stream/ring/tests/unit/other.cpp"));
+}
+
+TEST_CASE("tools: who tries to break a repair runs the tests of its blocks, writes tests and reports done or failed (ADR 0100)") {
+  test::FixtureCopy p("wavkit");
+  test::FakeTests tests;
+  agents::LeafToolHost host(agents::Sandbox::tests_only(wav(p), {"stream.ring", "mix"}, ""), agents::Role::Tester, tests, {"stream.ring", "mix"});
+  CHECK_FALSE(host.call({"1", "test", "{}"}).is_error);
+  CHECK(tests.calls == std::vector<std::vector<std::string>>{{"stream.ring", "mix"}});
+  CHECK(tests.checks == 0);  // not the whole project: that comes before the ticket closes
+  CHECK(host.call({"2", "write_file", R"({"path":"blocks/mix/impl/mix.cpp","content":"x"})"}).is_error);
+  CHECK_FALSE(host.call({"3", "write_file", R"({"path":"blocks/mix/tests/unit/attack.cpp","content":"x"})"}).is_error);
+  CHECK(host.written() == std::set<std::string>{"blocks/mix/tests/unit/attack.cpp"});
+  for (const auto& t : host.tools()) {
+    CAPTURE(t.name);
+    CHECK_FALSE(base::contains(t.description + t.schema_json, "impl/ or"));
+    if (t.name != "report") continue;
+    CHECK_MESSAGE(base::contains(t.description, "could not break"), t.description);
+    CHECK_FALSE_MESSAGE(base::contains(t.schema_json, "needs_contract_change"), t.schema_json);
+  }
+  CHECK(host.call({"4", "report", R"({"status":"fixed"})"}).is_error);
+  CHECK_FALSE(host.call({"5", "report", R"({"status":"failed","cause":"wraps at 3 channels"})"}).is_error);
+}

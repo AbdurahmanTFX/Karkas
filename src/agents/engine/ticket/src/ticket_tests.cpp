@@ -50,6 +50,17 @@ std::vector<std::string> ticket_invariants(const edit::ChangeStore& changes, con
 
 }  // namespace
 
+// Of the files a session wrote ("a, b") those that lie in the folder of the project's own tests.
+std::vector<std::string> TicketRun::in_test_dir(const std::string& files) const {
+  std::vector<std::string> out;
+  for (const auto& f : base::split(files, ',')) {
+    auto path = std::string(base::trim(f));
+    std::error_code ec;
+    if (!path.empty() && base::is_within(desk_.root / desk_.cfg.test_dir, desk_.root / path) && fs::is_regular_file(desk_.root / path, ec)) out.push_back(std::move(path));
+  }
+  return out;
+}
+
 // A fix worker that blames the behaviour test (it names the test's file) in a not_here found a flaw in the test,
 // not a block to go to: the behaviour tester corrects it (Endless Sky C3 run 5: the target of the test was
 // disabled from the start, the worker said so in a not_here, and the ticket went up to the orchestrator).
@@ -248,14 +259,7 @@ TicketRun::Step TicketRun::test_behavior(Work& w) {
   if (bt.status == "cancelled") return stopped("tester", current_);
   desk_.trail(id_, level_entry(project::trail_level(current_), "tester",
                              {{"at", current_}, {"model", bt.tier}, {"attempt", "1"}, {"outcome", bt.status}}));
-  std::vector<std::string> files;
-  for (const auto& f : base::split(bt.files, ',')) {
-    auto path = std::string(base::trim(f));
-    std::error_code ec;
-    if (!path.empty() && base::is_within(desk_.root / desk_.cfg.test_dir, desk_.root / path) && fs::is_regular_file(desk_.root / path, ec)) {
-      files.push_back(path);
-    }
-  }
+  const auto files = in_test_dir(bt.files);
   if (!files.empty()) (void)base::write_file(ticket_tests_, list_head + base::join(files, "\n") + "\n");
   auto tr3 = files.empty() ? Result<build::TestRun>(kk::fail("tester", "no test file in the test folder"))
                            : desk_.tests->all_tests({current_});
@@ -319,14 +323,10 @@ TicketRun::Step TicketRun::correct_behavior_test(const Work& w) {
   if (bt.status == "cancelled") return stopped("tester", current_);
   desk_.trail(id_, level_entry(project::trail_level(current_), "tester",
                              {{"at", current_}, {"model", bt.tier}, {"attempt", "2"}, {"outcome", bt.status}}));
-  for (const auto& f : base::split(bt.files, ',')) {
-    auto path = std::string(base::trim(f));
-    std::error_code ec;
-    if (!path.empty() && base::is_within(desk_.root / desk_.cfg.test_dir, desk_.root / path) && fs::is_regular_file(desk_.root / path, ec) &&
-        std::find(test_files.begin(), test_files.end(), path) == test_files.end()) {
-      test_files.push_back(path);
-      list += path + "\n";
-    }
+  for (const auto& path : in_test_dir(bt.files)) {
+    if (std::find(test_files.begin(), test_files.end(), path) != test_files.end()) continue;
+    test_files.push_back(path);
+    list += path + "\n";
   }
   (void)base::write_file(ticket_tests_, list);
   auto tr4 = desk_.tests->all_tests({current_});
