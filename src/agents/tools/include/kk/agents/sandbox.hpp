@@ -39,6 +39,8 @@ class Sandbox {
   static Sandbox project_wide(const project::Schema& schema, const std::vector<std::string>& scope, const std::vector<std::string>& extra,
                               const std::set<std::string>& frozen, bool free_api);
   [[nodiscard]] bool wide() const { return wide_; }
+  // The block is the agent's own: the one of a worker, or one of the scope of a session over several.
+  [[nodiscard]] bool owns(const std::string& block) const;
   // Who tries to break the repair of a bug (docs/adr/0100): reads what the repair agent reads and writes nothing but tests, in tests/unit/ of
   // `blocks`; of imported ones in `test_dir`, the folder of the project's own tests (from the project root).
   static Sandbox tests_only(const project::Schema& schema, const std::vector<std::string>& blocks, const std::string& test_dir);

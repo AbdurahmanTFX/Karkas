@@ -329,8 +329,12 @@ LeafOutcome run_builder(Desk& desk, const std::string& tid, const std::string& t
   spec.tier = tier;
   spec.attempt = attempt;
   spec.system_text = desk.prompt("builder", {});
+  bool bug = false;
   if (!tid.empty()) {
-    if (auto t = desk.tickets.load(tid)) spec.task_text += project::path_view(*t, "root") + "\n";
+    if (auto t = desk.tickets.load(tid)) {
+      spec.task_text += project::path_view(*t, "root") + "\n";
+      bug = t->kind.value == "bug";
+    }
   }
   spec.task_text += "--- task\n" + task + "\n";
   if (!scope.empty()) spec.task_text += fmt::format("Only files of these blocks may change: {}.\n", base::join(scope, ", "));
@@ -348,6 +352,7 @@ LeafOutcome run_builder(Desk& desk, const std::string& tid, const std::string& t
   LeafToolHost host(std::move(sandbox), Role::Worker, *desk.tests, {});
   if (approve_now) host.set_approve_now(approve_now);
   if (new_program && !desk.cfg.test_command.empty()) host.want_whole_test();
+  if (bug) host.want_whole_repair();
   return run_wide(desk, spec, host, frozen);
 }
 

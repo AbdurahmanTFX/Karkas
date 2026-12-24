@@ -106,7 +106,7 @@ TicketRun::Step TicketRun::work(const Visit& at) {
     return Step::visit();
   }
   if (lo.status == "done" || lo.status == "fixed") asked_.erase(current_);  // its worker read what was asked of it
-  if (lo.status == "needs_tester" && !record_.how().empty()) return test_in_doubt("the worker of " + current_, lo);
+  if (lo.status == "needs_tester" && !record_.how().empty() && !record_.looks().empty()) return test_in_doubt("the worker of " + current_, lo);
   blames_behavior_test(lo);
   if (auto step = stale_test_stops_worker(w); !step.goes_on()) return step;
   if (lo.status == "fixed" || lo.status == "done") return check_work(w);
@@ -338,6 +338,7 @@ TicketRun::Step TicketRun::work_ends(const Work& w) {
   lines.push_back({"verify", (w.green ? "" : bad_run(w.tr)) + w.verify, {}, 0});
   if (!w.green) return finish(project::TicketStatus::Escalated, lines);
   done_blocks_.push_back(current_);
+  if (const auto rest = left_in(lo, {current_}); !rest.empty()) return not_whole(current_, rest, lines);
   ask_skeletons();
   if (!asked_.empty()) {
     // The bug is fixed in this block and not gone: another one still has to change (docs/adr/0086).

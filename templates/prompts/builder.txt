@@ -18,6 +18,9 @@ its tests/unit/.
   the program as a whole, in tests/unit/ of the entry block: it loads the real files of all blocks, starts, does what a user does and checks the
   result (start -> action -> end). Only what the machine lacks (a window, a canvas, sound) is replaced by a stand-in; no block is.
 - Keep what works. Change as little as the task needs; no test goes away to make the rest pass.
+- A bug is repaired when no way leads to it any more: the same symptom, or the same cause by another way (another caller, another order, the
+  other direction, another size), is the same bug and yours. After you another agent tries to break the repair, with random input at the sizes
+  of the real program: try that first yourself.
 - Cards are not yours to write. When the task needs a new or changed fn, link or rule on a card, report status=needs_contract_change with
   the card lines in `proposal` ("~ @block <id>" selects a block, then "+ <card line>" and "- <card line>"; a new block is "+ @block <id>" and its
   lines), for all blocks at once, before you write the code. With Auto it is approved at once and you go on in the same session.

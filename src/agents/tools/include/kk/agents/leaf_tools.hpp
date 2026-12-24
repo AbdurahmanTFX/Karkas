@@ -42,6 +42,8 @@ class LeafToolHost final : public IToolHost {
   // The agent that puts a program together (docs/adr/0092): a report without a test that runs its real blocks together is
   // refused once.
   void want_whole_test() { whole_test_ = true; }
+  // The repair of a bug (docs/adr/0100): a report that leaves a part of it in the agent's own block is refused once.
+  void want_whole_repair() { whole_repair_ = true; }
   // The guarantees over the code this run changed (docs/adr/0095): `said` is the `formula` of the report, null when it has none.
   // The answer is what the agent still has to say of them, "" when nothing is open; it is asked two times at most.
   using Formulas = std::function<std::string(const nlohmann::json& said)>;
@@ -61,6 +63,8 @@ class LeafToolHost final : public IToolHost {
   [[nodiscard]] std::string contract_broken(const std::filesystem::path& file, const std::string& content) const;
   // Why the report cannot be taken for its `left` entries, "" when they are fine.
   [[nodiscard]] std::string left_problem(const nlohmann::json& in) const;
+  // The agent's own blocks its `left` names.
+  [[nodiscard]] std::string left_of_its_own(const nlohmann::json& in) const;
   // needs_contract_change: what the proposal comes to in this run; nullopt: the report ends the run as it is.
   std::optional<ToolOutcome> take_proposal(const nlohmann::json& in);
 
@@ -84,6 +88,7 @@ class LeafToolHost final : public IToolHost {
   std::optional<std::vector<std::string>> unmet_before_;  // before the first write
   bool names_told_ = false;
   bool whole_test_ = false;
+  bool whole_repair_ = false;
 };
 
 }  // namespace kk::agents

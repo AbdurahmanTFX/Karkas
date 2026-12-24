@@ -133,15 +133,16 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
        {{"type", "object"}, {"properties", {{"block", str_prop("block id; empty = project")}}}}},
       {"kk_note_bug",
        "Record a bug you noticed that is not your task — do not fix it. It becomes an open ticket for the user (karkas ticket "
-       "list); name it in your report and go on with your own task. If the block already has an open bug ticket, it answers "
-       "with that ticket instead of creating another.",
+       "list); name it in your report and go on with your own task. What is left of the bug you repair (the same symptom, or the "
+       "same cause by another way) is no other bug: repair it too, or give it back to its ticket. If the block already has an open "
+       "bug ticket, or the text names one, it answers with that ticket instead of creating another.",
        {{"type", "object"},
         {"properties",
          {{"summary", str_prop("one line: what is wrong, as a user would see it or as the code shows it")},
           {"where", str_prop("block, or file:line")},
           {"evidence", str_prop("why you think so: the line of code, a value, a test")},
           {"distinct", {{"type", "boolean"},
-                        {"description", "true: a second, different bug in a block that already has an open bug ticket"}}}}},
+                        {"description", "true: another bug than the one of the ticket it answered with (another symptom, another cause)"}}}}},
         {"required", {"summary"}}}},
       {"kk_ticket_view", "A ticket. With 'at' it returns the path view an agent at that block would get.",
        {{"type", "object"},
@@ -297,7 +298,8 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                   {"required", {"text"}}}});
     t.push_back({"kk_debug",
                  "Give a bug to Karkas's agents, exactly like `karkas debug`: a bug ticket goes down the schema to the block "
-                 "with the cause; its worker adds a test that reproduces it and fixes it. In mode mcp serve the turns.",
+                 "with the cause; its worker adds a test that reproduces it and fixes it, and another agent tries to break the repair "
+                 "before the ticket closes. In mode mcp serve the turns.",
                  {{"type", "object"},
                   {"properties",
                    {{"text", str_prop("the symptom")},
@@ -558,9 +560,20 @@ std::string now_tool(const Call& c, analysis::Index& idx, const ServerOptions& o
                 (used.empty() ? std::string() : " This chat so far: " + used + ".") + "\n");
 }
 
+// The ticket of a bug that a text names ("the crash of T-0017 is still possible"), if it is there.
+std::optional<project::Ticket> bug_named_in(std::string_view text, const project::TicketStore& store) {
+  constexpr std::string_view kDigits = "0123456789";
+  for (auto at = text.find("T-"); at != std::string_view::npos; at = text.find("T-", at + 2)) {
+    const auto end = std::min(text.find_first_not_of(kDigits, at + 2), text.size());
+    if (end == at + 2) continue;
+    if (auto t = store.load(std::string(text.substr(at, end - at))); t && t->kind.value == "bug") return *t;
+  }
+  return std::nullopt;
+}
+
 // kk_note_bug: a bug found on the way becomes a ticket for the user; a block that already has an open bug ticket gets no
-// second one (ADR 0050).
-std::string note_bug(const Call& c, analysis::Index& idx) {
+// second one (ADR 0050), and what is left of a bug goes back to its ticket (docs/adr/0100).
+std::string note_bug(const Call& c, analysis::Index& idx, bool agents) {
   auto summary = std::string(base::trim(c.arg("summary")));
   if (summary.empty()) return c.text("summary is required", true);
   std::vector<std::string> facts;
@@ -568,6 +581,15 @@ std::string note_bug(const Call& c, analysis::Index& idx) {
   if (!where.empty()) facts.push_back("found at " + where);
   if (auto e = std::string(base::trim(c.arg("evidence"))); !e.empty()) facts.push_back("evidence " + e);
   project::TicketStore store(idx.root());
+  if (const auto of = c.flag("distinct") ? std::nullopt : bug_named_in(summary + "\n" + c.arg("evidence"), store)) {
+    const auto way = agents ? fmt::format("give it back to its ticket with kk_ticket_run(id=\"{}\", note=\"what is left and how it shows\")", of->id)
+                            : fmt::format("when {} is your task, repair this too before you call it fixed; when it is not, add it there with "
+                                          "kk_ticket_append(id=\"{}\", line=\"fact ...\")",
+                                          of->id, of->id);
+    return c.text(fmt::format("not noted: it names {} ({}). The same symptom, or the same cause by another way, is what is left of that bug and no new one: {}. "
+                              "If it is another bug (another symptom, another cause), call again with distinct=true.\n",
+                              of->id, of->symptom.value, way));
+  }
   // The block it is about.
   std::string block;
   if (const auto* schema = idx.schema(); schema != nullptr) {
@@ -597,8 +619,8 @@ std::string note_bug(const Call& c, analysis::Index& idx) {
   if (!block.empty()) facts.push_back("block " + block);
   auto t = store.create(project::TicketKind::Bug, "agent", summary, facts);
   if (!t) return c.text(t.error().message, true);
-  return c.text(fmt::format("noted {} (open, for the user). Do not fix it now: name it in your "
-                            "report and go on with your task.\n",
+  return c.text(fmt::format("noted {} (open, for the user). Do not fix it now, unless it is what is left of the bug you repair: name it in "
+                            "your report and go on with your task.\n",
                             t->id));
 }
 
@@ -681,7 +703,7 @@ std::string index_tool(const Call& c, analysis::Index& idx, const ServerOptions&
   if (name == "kk_probes") return c.of(views.probes(c.arg("target")));
   if (name == "kk_code") return c.of(views.code_of(c.arg("block"), c.arg("name")));
   if (name == "kk_drift") return drift_tool(c, idx);
-  if (name == "kk_note_bug") return note_bug(c, idx);
+  if (name == "kk_note_bug") return note_bug(c, idx, static_cast<bool>(o.run_ticket));
   if (name == "kk_ticket_view" || name == "kk_ticket_append") return ticket_tool(c, idx);
   if (name == "kk_run_tests") return c.text(o.run_tests(c.arg("block")));
   if (name == "kk_spec_search") return c.of(o.spec_search(c.arg("task"), c.number("top", 12), c.arg("why")));

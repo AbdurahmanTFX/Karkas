@@ -275,6 +275,15 @@ std::string LeafToolHost::left_problem(const nlohmann::json& in) const {
   return {};
 }
 
+std::string LeafToolHost::left_of_its_own(const nlohmann::json& in) const {
+  if (!in.contains("left") || !in["left"].is_array()) return {};
+  std::vector<std::string> own;
+  for (const auto& l : in["left"]) {
+    if (auto b = base::json_text(l, "block"); sb_.owns(b) && std::ranges::find(own, b) == own.end()) own.push_back(std::move(b));
+  }
+  return base::join(own, ", ");
+}
+
 std::optional<ToolOutcome> LeafToolHost::take_proposal(const nlohmann::json& in) {
   // A proposal that cannot become a @change (a unified diff of api/, a '~ line' edit, a diff that
   // changes no card or breaks the schema) is refused here so the model fixes it in the same run.
@@ -325,6 +334,15 @@ ToolOutcome LeafToolHost::report(const nlohmann::json& in) {
       return err("not reported yet. Your code reads names its data does not have:\n- " + base::join(unmet, "\n- ") +
                  "\nRead the files of the block that makes the data and use its names, without spare ones; a name it must add goes into left. "
                  "Then report again (as it is, when these names are right after all).");
+    }
+  }
+  if ((st == "done" || st == "fixed") && whole_repair_) {
+    if (const auto own = left_of_its_own(in); !own.empty()) {
+      whole_repair_ = false;
+      return err(fmt::format("not reported yet: left names {}, which is yours. What is left of a bug there belongs to this ticket: the same symptom, or the same "
+                             "cause by another way, is the same bug. Repair it now, then report again. Another bug (another symptom, another cause) is said in "
+                             "cause and not in left. When you cannot repair it, report again as it is and say why in cause.",
+                             own));
     }
   }
   if ((st == "done" || st == "fixed") && std::exchange(whole_test_, false)) {

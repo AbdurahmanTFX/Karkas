@@ -639,3 +639,24 @@ TEST_CASE("tools: who tries to break a repair runs the tests of its blocks, writ
   CHECK(host.call({"4", "report", R"({"status":"fixed"})"}).is_error);
   CHECK_FALSE(host.call({"5", "report", R"({"status":"failed","cause":"wraps at 3 channels"})"}).is_error);
 }
+
+TEST_CASE("tools: what is left of a bug in the agent's own block is its to repair, said once (ADR 0100)") {
+  test::FixtureCopy p("wavkit");
+  test::FakeTests tests;
+  const auto leaves = [](const std::string& block) { return R"({"status":"fixed","cause":"c","fix":"f","left":[{"block":")" + block + R"(","what":"pop() has the same mistake"}]})"; };
+  agents::LeafToolHost worker(agents::Sandbox(wav(p), "stream.ring", agents::Role::Worker), agents::Role::Worker, tests, {"stream.ring"});
+  worker.want_whole_repair();
+  CHECK_FALSE(worker.call({"1", "report", leaves("stream.pump")}).is_error);  // another block's part is asked of that one
+  const auto own = worker.call({"2", "report", leaves("stream.ring")});
+  CHECK(own.is_error);
+  CHECK_MESSAGE(base::contains(own.content, "left names stream.ring, which is yours"), own.content);
+  CHECK_FALSE(worker.call({"3", "report", leaves("stream.ring")}).is_error);  // it cannot: the ticket hears it
+
+  agents::LeafToolHost wide(agents::Sandbox::project_wide(wav(p), {"stream"}, {}, {}, false), agents::Role::Worker, tests, {});
+  wide.want_whole_repair();
+  CHECK_FALSE(wide.call({"4", "report", leaves("dsp.echo")}).is_error);
+  CHECK(wide.call({"5", "report", leaves("stream.ring")}).is_error);
+
+  agents::LeafToolHost feature(agents::Sandbox(wav(p), "stream.ring", agents::Role::Worker), agents::Role::Worker, tests, {"stream.ring"});
+  CHECK_FALSE(feature.call({"6", "report", leaves("stream.ring")}).is_error);
+}

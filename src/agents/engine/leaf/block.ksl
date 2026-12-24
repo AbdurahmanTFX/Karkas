@@ -37,6 +37,7 @@ call    analysis.views:view
 call    guarantees.book:open
 call    guarantees.slice:slice_of
 call    shop.taking:check_proposal
+call    agents.tools:want_whole_repair
 use     base.os
 use     base.text
 use     project.config

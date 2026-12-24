@@ -185,7 +185,8 @@ Result<std::string> make_brief(const fs::path& root, const project::Schema& sche
   out += "Visual result (drawing, effects, fonts, layout): render a preview image (the project's code, or a faithful "
          "mock-up of the same drawing), look at it, improve it, and give its path in the report — the work is accepted by "
          "that image.\n";
-  out += "Only this task: another bug you notice is not fixed — record it with kk_note_bug and list it in the report.\n";
+  out += "Only this task: another bug (another symptom, another cause) you notice is not fixed — record it with kk_note_bug and list it in "
+         "the report. The same symptom, or the same cause by another way, belongs to the bug of this task.\n";
   out += "Report: files changed, test results, bugs noted, what you could not do, open questions — a few lines.\n";
   return out;
 }

@@ -47,6 +47,9 @@ std::string plan_text(const std::deque<TicketPlan::Step>& steps);
 // (docs/adr/0031, bugs.txt 14).
 std::map<std::string, std::string> block_files_state(const fs::path& root, const project::Schema& s, const project::Block& b);
 
+// What an agent leaves to do in these blocks (none = in any), a line for each.
+std::string left_in(const LeafOutcome& lo, const std::vector<std::string>& blocks);
+
 class TicketRun {
  public:
   // `cards`: the schema the run starts with, without errors; `force`: the human runs it again on purpose.
@@ -171,6 +174,7 @@ class TicketRun {
   [[nodiscard]] std::string how_it_broke(const std::string& block, const LeafOutcome& lo, const std::vector<std::string>& fails) const;
   Step broke(const std::string& block, const std::string& how, const RepairLook& look, const LeafOutcome& lo, const std::vector<project::ResultLine>& lines);
   Step not_over(const std::string& block, const std::string& how, const std::string& what, const std::vector<project::ResultLine>& lines);
+  Step not_whole(const std::string& block, const std::string& rest, const std::vector<project::ResultLine>& lines);
   Step still_broken(const Work& w);
   Step test_in_doubt(const std::string& who, const LeafOutcome& lo);
   Step nobody_tried(std::vector<project::ResultLine> lines, const std::string& why);

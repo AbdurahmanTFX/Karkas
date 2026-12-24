@@ -21,6 +21,8 @@ fn      reading_tools(schema) -> unique_ptr<IToolHost>
 fn      tests_only(schema, blocks, test_dir) -> Sandbox
 fn      writes_tests_only() -> bool
 fn      keep(files) -> void
+fn      owns(block) -> bool
+fn      want_whole_repair() -> void
 call    analysis.drift:handed_key_issues
 call    analysis.index:block
 call    analysis.index:snapshot
@@ -59,3 +61,4 @@ inv     a worker writes only impl/ and tests/unit/ of its own leaf, outside C/C+
 inv     the orchestrator receives source code only as the answer to its ask about a block of at most 12 KB
 inv     the designer writes no file of the project: it takes screenshots, reads the code and reports what the picture lacks
 inv     who tries to break a repair reads the whole project and writes nothing but tests of the changed blocks, in a native block never over one that was there; the tests that show how a repair breaks are not changed by who repairs it
+inv     a report of a repaired bug that leaves a part of it in the agent's own block is refused once

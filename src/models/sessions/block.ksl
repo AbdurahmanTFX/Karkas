@@ -25,3 +25,4 @@ use     project.model
 use     project.records
 use     models.types
 inv     only sessions Karkas started are ever stopped
+inv     where a client has subagents, who tests what a run wrote is not the session that wrote it

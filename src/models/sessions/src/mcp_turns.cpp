@@ -121,6 +121,9 @@ std::string block_text(const json& b, const std::map<std::string, std::string>& 
 // The assistant of the chat: the work it hands out has tickets of its own, its run has none (docs/adr/0098).
 bool hands_out(const McpTurn& own) { return own.ticket.empty() && own.role == "assistant"; }
 
+// The roles whose agent writes the code of a ticket.
+bool writes_code(std::string_view role) { return role == "worker" || role == "composer" || role == "builder" || role == "repair"; }
+
 // A run of the same ticket that waits while `run` has no turn waiting: an agent of `run` asked
 // another agent (the `ask` tool) and its run waits on that one. Served by the same client, or
 // both would wait for ever. The assistant waits for whoever works.
@@ -491,6 +494,12 @@ std::string McpTurns::after_run(const std::string& ticket, const std::string& ru
       if (t.subagent.empty()) {
         return fmt::format("Next of {}: {}. Serve it with kk_agent_next(run=\"{}\", seen=[the runs you served]).",
                            ticket, run_line(t), t.run);
+      }
+      // Who tests what a run wrote does it with eyes of its own (docs/adr/0100): not in the session that wrote it.
+      if (t.role == "tester" && writes_code(base::json_str(run_start(root_, run), "role"))) {
+        return fmt::format("Next of {}: {}. It tests what you wrote, so it goes to a new subagent of that name and not to you, also if you are {}: stop and "
+                           "name it in one line.",
+                           ticket, run_line(t), t.subagent);
       }
       return fmt::format("Next of {}: {}. Serve it only if you are {}: kk_agent_next(run=\"{}\", seen=[the runs you served]). "
                          "Otherwise stop and name it in one line.",

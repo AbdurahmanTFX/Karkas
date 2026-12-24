@@ -137,11 +137,12 @@ class WorkerRun {
   // One session of the agent over the block.
   AgentResult session(int attempt) {
     std::string task_text;
-    bool feature_ticket = false;
+    bool feature_ticket = false, bug_ticket = false;
     if (!job_.ticket.empty()) {
       if (auto t = desk_.tickets.load(job_.ticket)) {
         task_text += project::path_view(*t, job_.block) + "\n";
         feature_ticket = t->kind.value == "feature";
+        bug_ticket = t->kind.value == "bug";
       }
     }
     // A run that was ended before its end is not on record: what it said until then is here (docs/adr/0100).
@@ -173,6 +174,7 @@ class WorkerRun {
     }
     if (!tools.empty()) host.set_pinned_tools(now.root, std::move(tools));
     if (job_.prompt == "composer" && !desk_.cfg.test_command.empty()) host.want_whole_test();
+    if (bug_ticket) host.want_whole_repair();
     if (feature_ticket && attempt == 1 && !base::contains(job_.task, "fails after") && !base::contains(job_.task, "fail:")) {
       host.set_prewrite_green(true);
     }

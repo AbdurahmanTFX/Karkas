@@ -204,6 +204,8 @@ Sandbox Sandbox::renewed(const project::Schema& schema) const {
   return sb;
 }
 
+bool Sandbox::owns(const std::string& block) const { return wide_ ? project::in_scope(scope_, block) : block == block_; }
+
 void Sandbox::keep(const std::vector<std::string>& files) {
   for (const auto& f : files) kept_.insert(base::normalize(project_ / f));
 }

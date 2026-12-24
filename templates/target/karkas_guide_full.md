@@ -7,7 +7,8 @@ not read or grep the whole code base.
 ## Pick the path by the size of the task
 - Bug or small change (one place, a few lines): kk_locate "<words of the symptom>" names the
   blocks, files and functions to look at. Read those, fix, run kk_check and kk_run_tests. No
-  schema change and no approval, unless you add a block, link, port or function.
+  schema change and no approval, unless you add a block, link, port or function. A bug counts as
+  fixed when somebody else tried to break the repair (Bugs, below).
 - Feature or a change of the structure: the order of work below, schema first.
 
 ## Find your way
@@ -83,8 +84,10 @@ not read or grep the whole code base.
 workers, testers — exactly as with an API, and any connected MCP client (Antigravity, Cursor,
 VS Code, Codex CLI, Gemini CLI, Claude Code...) answers their turns. The MCP server's instructions
 say so when it starts.
-- A feature goes to kk_task, a bug to kk_debug (a ticket, as `karkas task` / `karkas debug`).
-  Do not change the project with your own tools: the agents do it in their sandboxes.
+- A feature goes to kk_task, a bug to kk_debug (a ticket, as `karkas task` / `karkas debug`), with the
+  facts you have: what you read, measured and tried. A bug or a change of a few lines you may make
+  yourself ("Pick the path"); what you have repaired already goes in that way, not through an agent
+  that writes it a second time. While a ticket runs, leave the blocks it works on alone.
 - A request the user limits to one block (or group) passes it as `block`: the descent starts there
   and the changes stay inside it. The user's message about an existing ticket goes to
   kk_ticket_run(id, note): it becomes a fact of the ticket and the ticket runs again.
@@ -100,7 +103,8 @@ say so when it starts.
 - A subagent answers every turn with kk_agent_act(turn, calls=[{name, input}], text): only the
   agent's tools; Karkas runs them and shows the results in the next turn. The run ends with the tool
   its instructions name; the answer then names the next run of the ticket and its subagent (served
-  by the same subagent only when it is named, one ticket per subagent), or that the ticket ended.
+  by the same subagent only when it is named, one ticket per subagent), or that the ticket ended. The
+  run of a tester goes to a new subagent, never to the one that wrote what it tests.
   kk_agent_next(list=true) shows every turn that waits: ticket, role, block, the tier of its model
   ([mcp.levels], [mcp.roles], [mcp.blocks]) and its subagent. Runs of different blocks can go in
   parallel.
@@ -108,8 +112,12 @@ say so when it starts.
   after another, and the ticket closes when the last is done. With Auto a worker's card change is
   approved in its own run. `karkas stats <ticket>` shows the runs and the traffic of the turns.
 - Go on until kk_agent_next says the ticket ended: that answer carries its result (what each block's
-  agent did, the checks); report from it. After the ticket run nothing else yourself: no approve, no
-  build. One feature, one session: a long session pays its whole context again on every call.
+  agent did, the checks, who tried to break a repair); report from it. The agents have built and
+  tested, so nothing of that has to be done twice; but you answer for what you report: read the change,
+  build and try it where a mistake would be costly or the result leaves a doubt. "fixed in part", "not
+  checked" and "nobody but its author tried it" are not done. What is still wrong of the same bug goes
+  back to its ticket with kk_ticket_run(id, note). `karkas approve` is the user's.
+- One feature, one session: a long session pays its whole context again on every call.
   Proposed schema changes wait for the user (kk_changes); after approval: kk_ticket_run, and
   kk_implement builds the code of an approved new schema.
 - `[agents] launch = "claude"`: Karkas serves the turns itself, one headless Claude Code per run
@@ -192,18 +200,34 @@ kk_model_for <block> explains it.
   read and that its maker does not give.
 
 ## Stay on your task
-Do only the task you were given. A bug you notice on the way that is not your task: do not fix
-it. Record it with kk_note_bug (what is wrong, where, the evidence), name it in your report, and
-go on. It becomes an open ticket; the user (or the session that gave you the task) decides when
-and by whom it is fixed. A subagent reports such finds to its main session the same way. When the
+Do only the task you were given. Another bug you notice on the way (another symptom, another cause):
+do not fix it. Record it with kk_note_bug (what is wrong, where, the evidence), name it in your
+report, and go on. It becomes an open ticket; the user (or the session that gave you the task) decides
+when and by whom it is fixed. A subagent reports such finds to its main session the same way. When the
 block already has an open bug ticket, kk_note_bug answers with it instead of a second one; and
 kk_run_tests lists the failures that have open tickets as known — investigate one only if it is
 your task.
+What is left of the bug you repair is no such find: the same symptom, or the same cause by another
+way, is your bug. Repair it too; when you cannot, report the bug as fixed in part and say what is
+left. After a ticket it goes back there with kk_ticket_run(id, note).
 
 ## Bugs
 Descend from the symptom: kk_overview, the suspect group (kk_view), its children, down to a
 leaf. Rule blocks out with facts (kk_status, kk_probes, tests); if there is a ticket, append
 the trail (kk_ticket_append). Fix inside one leaf; a contract change goes through a change.
+
+A repair is as good as the cases its author thought of, so somebody else tries to break it before the
+bug counts as fixed. In a ticket an agent does it before the ticket closes. After a repair of your own
+give a subagent the symptom, the change and its tests, and let it write tests and no code; without
+subagents do it yourself, as if somebody else had written the repair:
+- the bug as a user meets it, then the same cause by other ways: another caller, another order, the
+  other direction, the edges;
+- random input with a fixed seed, at the sizes of the real program, its operations mixed in long
+  sequences; state that is saved and restored, or made under one size and used under another;
+- what has to stay: after every step nothing is lost, doubled or out of order. That it did not crash
+  is not enough.
+A small generator finds small cases only: with it you shorten a case, and check the repair with the
+large one. What breaks the repair is the same bug: repair the cause, and try again.
 
 ## Commands
 karkas view [block] | check | test [block] | change list|show <id> | approve L0|api|C-NNNN

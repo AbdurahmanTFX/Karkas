@@ -698,3 +698,91 @@ TEST_CASE("tried: what is kept for the look goes with a ticket that was closed b
   REQUIRE(g.bug());  // another bug, nobody answers
   CHECK_FALSE(std::filesystem::exists(kept));
 }
+
+// --- what is left of a bug stays in its ticket -------------------------------------------------
+
+TEST_CASE("rest: what is left of a bug in the worker's own block is repaired in its session, before anybody tries it (ADR 0100)") {
+  Ring g;
+  const json leaves = {{"status", "fixed"}, {"cause", "one place too few"}, {"fix", "next() by the size"}, {"files", "impl/ring.cpp"},
+                       {"left", {{{"block", "ring"}, {"what", "prev() has the same mistake"}}}}};
+  g.model.tool("write_file", {{"path", "impl/ring.cpp"}, {"content", "int next(int at) { return (at + 1) % size(); }\n"}});
+  g.says(leaves);  // refused: it is its own
+  g.repairs("return (at + 1) % ring::size();", "next() and prev() by the size");
+  g.says({{"status", "done"}, {"fix", "both ways"}});
+  g.says({{"status", "done"}, {"fix", "both ways, by reading"}});
+  const auto r = g.bug();
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK_MESSAGE(base::contains(g.sent(2), "left names ring, which is yours"), g.sent(2));
+  REQUIRE(g.model.calls.size() == 6);
+  CHECK(tester_of_a_repair(g.sent(4)));
+  CHECK_MESSAGE(base::contains(g.ticket(), "status  closed"), g.ticket());
+}
+
+TEST_CASE("rest: a worker that cannot repair what is left hands it to a stronger one in the same ticket (ADR 0100)") {
+  Ring g;
+  const json leaves = {{"status", "fixed"}, {"cause", "one place too few"}, {"fix", "next() by the size"}, {"files", "impl/ring.cpp"},
+                       {"left", {{{"block", "ring"}, {"what", "prev() has the same mistake"}}}}};
+  g.model.tool("write_file", {{"path", "impl/ring.cpp"}, {"content", "int next(int at) { return (at + 1) % size(); }\n"}});
+  g.says(leaves);
+  g.says(leaves);  // it stays with it
+  g.repairs("return (at + 1) % ring::size();", "prev() by the size as well");
+  g.says({{"status", "done"}, {"fix", "both ways"}});
+  g.says({{"status", "done"}, {"fix", "both ways, by reading"}});
+  const auto r = g.bug();
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  REQUIRE(g.model.calls.size() == 7);
+  const auto again = g.sent(3);
+  CHECK_FALSE_MESSAGE(tester_of_a_repair(again), again);
+  CHECK_MESSAGE(base::contains(again, "prev() has the same mistake"), again);
+  CHECK_MESSAGE(base::contains(again, "is not whole"), again);
+  CHECK(g.tier(3) == agents::next_tier(g.tier(0)));
+  CHECK(tester_of_a_repair(g.sent(5)));  // one look at the whole of it
+  const auto t = g.ticket();
+  CHECK_MESSAGE(base::contains(t, "status  closed"), t);
+  CHECK_MESSAGE(base::contains(t, "next() by the size"), t);
+  CHECK_MESSAGE(base::contains(t, "prev() by the size as well"), t);
+}
+
+TEST_CASE("rest: a bug that nobody repairs whole ends as fixed in part, with what is left (ADR 0100)") {
+  Ring g;
+  for (int i = 0; i < 4; ++i) {
+    const json leaves = {{"status", "fixed"}, {"cause", "one place too few"}, {"fix", "a part"}, {"files", "impl/ring.cpp"},
+                         {"left", {{{"block", "ring"}, {"what", "prev() has the same mistake"}}}}};
+    g.model.tool("write_file", {{"path", "impl/ring.cpp"}, {"content", "int next(int at) { return (at + 1) % " + std::to_string(8 + i) + "; }\n"}});
+    g.says(leaves);
+    g.says(leaves);
+  }
+  const auto r = g.bug();
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(g.model.calls.size() == 12);
+  const auto t = g.ticket();
+  CHECK_MESSAGE(base::contains(t, "status  escalated"), t);
+  CHECK_MESSAGE(base::contains(t, "fixed in part"), t);
+  CHECK_MESSAGE(base::contains(t, "prev() has the same mistake"), t);
+  CHECK_FALSE_MESSAGE(base::contains(t, "status  fixed"), t);
+}
+
+TEST_CASE("rest: what one agent leaves of its bug goes to its next session, a tier higher (ADR 0092, 0100)") {
+  Site g;
+  g.cfg.one_session_blocks = 12;
+  g.cfg.test_command = "node --test";
+  g.tests.check_fn = states({whole()});
+  const std::string page = "blocks/gallery/gallery.js";
+  auto leaves = report("fixed", "shows the pigs");
+  leaves["left"] = json::array({{{"block", "gallery"}, {"what", "the pigs go when the window grows"}}});
+  g.model.tool("write_file", {{"path", page}, {"content", "var gallery = { render: function (root) { return root.pigs; } };\n"}});
+  g.model.tool("report", leaves);  // refused
+  g.model.tool("report", leaves);
+  g.model.tool("write_file", {{"path", page}, {"content", "var gallery = { render: function (root) { return root.all_pigs; } };\n"}});
+  g.model.tool("report", report("fixed", "at every size"));
+  g.model.tool("report", {{"status", "done"}, {"fix", "all sizes"}});
+  g.model.tool("report", {{"status", "done"}, {"fix", "all sizes, by reading"}});
+  const auto r = g.start().debug("the page shows no pig", {});
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  REQUIRE(g.model.calls.size() == 7);
+  CHECK_MESSAGE(base::contains(g.sent(2), "left names gallery, which is yours"), g.sent(2));
+  CHECK_MESSAGE(base::contains(g.sent(3), "You are the BUILDER"), g.sent(3));
+  CHECK_MESSAGE(base::contains(g.sent(3), "the pigs go when the window grows"), g.sent(3));
+  CHECK(g.model.calls[3].tier == agents::next_tier(g.model.calls[0].tier));
+  CHECK_MESSAGE(base::contains(g.ticket(), "status  closed"), g.ticket());
+}

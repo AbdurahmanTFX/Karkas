@@ -1,0 +1,19 @@
+@change C-0064
+from    mcp
+reason  What is left of a bug in its own block stays in its ticket, and the client of the mode mcp may look for itself (ADR 0100)
+status  approved
+--- diff
+~ @block agents.tools
++ fn      owns(block) -> bool
++ fn      want_whole_repair() -> void
++ inv     a report of a repaired bug that leaves a part of it in the agent's own block is refused once
+~ @block agents.engine.leaf
++ call    agents.tools:want_whole_repair
+~ @block agents.engine.whole
++ call    agents.tools:want_whole_repair
+~ @block agents.engine.ticket
++ inv     what an agent leaves of a bug in its own block stays in the ticket: the next session repairs it, a tier higher
+~ @block apps.mcp
++ inv     a note that names the ticket of a bug makes no new ticket: it goes back to that one, unless it is said to be another bug
+~ @block models.sessions
++ inv     where a client has subagents, who tests what a run wrote is not the session that wrote it

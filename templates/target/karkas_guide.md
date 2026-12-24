@@ -8,6 +8,9 @@ source of truth and the code follows them. MCP server "karkas" (without it: `kar
 - Bug or small change (one place, a few lines): kk_locate "<words of the symptom>" names the
   blocks, files and functions to look at. Read those, fix, run kk_check and kk_run_tests. This
   needs no schema change and no approval, unless you add a block, link, port or function.
+- A bug is fixed when somebody else than its author tried to break the repair and could not (kk_guide:
+  Bugs): the agents of a ticket do it by themselves; after your own repair a subagent does, without
+  one you do.
 - Feature or a change of the structure: Schema first. Read kk_guide once (the full method), then
   kk_overview and kk_view <block>, and propose the cards with kk_propose_change before the code.
 
@@ -26,9 +29,10 @@ source of truth and the code follows them. MCP server "karkas" (without it: `kar
 - A new block, link, port or function is a schema change: kk_propose_change, then the user
   approves it (`karkas approve C-NNNN`; approve yourself only when the user said so). Never edit
   block.ksl or a frozen api silently.
-- Do only the task you were given. Another bug you notice on the way is not yours to fix: record
-  it with kk_note_bug (what, where, evidence), name it in your report and go on (it answers with
-  the existing ticket when the block already has one).
+- Do only the task you were given. Another bug (another symptom, another cause) you notice on the way
+  is not yours to fix: record it with kk_note_bug (what, where, evidence), name it in your report and
+  go on (it answers with the existing ticket when the block already has one). The same symptom, or the
+  same cause by another way, is the bug you repair: repair it too, or report it as fixed in part.
 - Done means: kk_check shows 0 errors and kk_run_tests passes, except the failures it lists as
   known (they have open tickets; fix one only if it is your task).
 - kk_view ends with the model line of the block. On another model, hand larger work on that block
@@ -38,9 +42,10 @@ source of truth and the code follows them. MCP server "karkas" (without it: `kar
   lines you do yourself (kk_guide: Models and delegation).
 - Any language: `lang` of project.ksl names the project's languages (`lang python`, `lang javascript html css`, `lang cpp`, or `lang auto` — pick the best stack on L0 design). Outside C/C++ a file is its own api: put block files directly in `blocks/<id>/` (no `api/*.hpp` needed), and its public names (`export`, `pub`, ...) are the contract.
 - Build & tests: for C++ Karkas generates CMake/doctest; for other languages or own builds, `kk_run_tests` runs `[project] build_command` (if set) and `[test] command` of karkas.toml.
-- Mode mcp (`[agents] mode = "mcp"`): Karkas's own agents do the work, your MCP client answers their
-  turns — a task goes to kk_task, a bug to kk_debug, and each run that waits is served via
-  kk_agent_next / kk_agent_act (or handed to the named subagent karkas-<tier> in Claude Code);
-  then report the ticket's result and stop (kk_guide: Agents through MCP).
+- Mode mcp (`[agents] mode = "mcp"`): Karkas's own agents do the larger work, your MCP client answers
+  their turns — a task goes to kk_task, a bug to kk_debug, and each run that waits is served via
+  kk_agent_next / kk_agent_act (or handed to the named subagent karkas-<tier> in Claude Code). Small
+  repairs you make yourself, as above. You answer for what you report: read, build and test what you
+  need for it, before and after the agents (kk_guide: Agents through MCP).
 
 Answer the user in the language they write in.

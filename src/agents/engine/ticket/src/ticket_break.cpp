@@ -102,6 +102,14 @@ void put_back(const fs::path& root, const Files& were, const std::set<std::strin
 
 }  // namespace
 
+std::string left_in(const LeafOutcome& lo, const std::vector<std::string>& blocks) {
+  std::string out;
+  for (const auto& [block, what] : lo.left) {
+    if (project::in_scope(blocks, block)) out += "- " + block + ": " + shorten(what, 300) + "\n";
+  }
+  return out;
+}
+
 // What the repair of this bug changed, as long as nobody but its author has tried it as it is now.
 std::vector<RepairRecord::Change> TicketRun::untried(const project::Schema& s) const {
   if (!bug_ || !(agent_.empty() || agent_ == "worker")) return {};
@@ -326,17 +334,27 @@ TicketRun::Step TicketRun::not_over(const std::string& block, const std::string&
   for (const auto& l : lines) {  // what was done until now stays in the result
     if (l.key == "cause" || l.key == "fix" || l.key == "files") done_lines_.push_back({l.key, from + l.text, {}, 0});
   }
-  done_lines_.push_back({"tests", block + ": " + what, {}, 0});
-  desk_.note(id_, fmt::format("the repair of {} does not hold: {}", block, what));
+  done_lines_.push_back({"note", fmt::format("the bug was not gone from {}: {}", block, what), {}, 0});
+  desk_.note(id_, fmt::format("the bug is not gone from {}: {}", block, what));
   if (++tries_.breaks > kMaxBreaks) {
     std::vector<project::ResultLine> end = {{"status", "escalated", {}, 0},
-                                            {"cause", fmt::format("fixed in part: {} repairs did not hold, the last one: {}", tries_.breaks, what), {}, 0}};
+                                            {"cause", fmt::format("fixed in part: {} repairs were not enough; {}: {}", tries_.breaks, block, what), {}, 0}};
     if (!record_.tests().empty()) end.push_back({"note", "the tests that show it stay: " + base::join(record_.tests(), " "), {}, 0});
     return finish(project::TicketStatus::Escalated, std::move(end));
   }
   for (const auto& b : done_blocks_) answered_.erase(b);
   current_ = block;
   return Step::visit();
+}
+
+// Who repaired it says itself that something of the bug is left in its own block: no bug of its own and no work of another block, the ticket
+// goes on with it.
+TicketRun::Step TicketRun::not_whole(const std::string& block, const std::string& rest, const std::vector<project::ResultLine>& lines) {
+  return not_over(block,
+                  fmt::format("The repair of this ticket in {} is not whole. Its author leaves this of the bug:\n{}Repair it too, so that no way leads to the bug any "
+                              "more. What is repaired stays.",
+                              block, rest),
+                  "who repaired it leaves this: " + shorten(rest, 400), lines);
 }
 
 // The tests that show how the repair of an imported block breaks fail after the next one too: they run here first, with all tests of the

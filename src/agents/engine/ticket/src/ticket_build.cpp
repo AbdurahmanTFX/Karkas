@@ -308,7 +308,7 @@ TicketRun::Ended TicketRun::by_one(const std::vector<std::string>& blocks, std::
     if (lo.status == "unavailable") {
       return finish(project::TicketStatus::Escalated, {{"status", "escalated", {}, 0}, {"cause", "no agent answered: " + shorten(lo.cause, 400), {}, 0}});
     }
-    if (lo.status == "needs_tester" && !found.empty()) {
+    if (lo.status == "needs_tester" && !found.empty() && !record_.looks().empty()) {
       if (auto end = goes_back(test_in_doubt("the builder", lo))) return end;
       continue;
     }
@@ -327,6 +327,10 @@ TicketRun::Ended TicketRun::by_one(const std::vector<std::string>& blocks, std::
             (void)base::write_file(now->block_dir(b) / "block.ksl", project::write_block(*own));
           }
         }
+      }
+      if (const auto rest = left_in(lo, blocks); bug_ && !rest.empty()) {
+        if (auto end = goes_back(not_whole(done_blocks_.empty() ? "root" : done_blocks_.front(), rest, {}))) return end;
+        continue;
       }
       for (const auto& [blk, need] : lo.left) {
         if (!project::in_scope(blocks, blk)) ask_block(blk, need, "the builder");

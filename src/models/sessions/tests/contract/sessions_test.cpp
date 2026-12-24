@@ -170,7 +170,7 @@ TEST_CASE("mcp mode: the end of a run names the next run of its ticket and its s
   auto t = store.create(project::TicketKind::Feature, "human", "the script starts at 2", {}, "");
   REQUIRE(t);
   REQUIRE(base::write_file(d.path() / ".karkas" / "runs" / "A.jsonl",
-                           R"({"type":"run_start","ticket":"T-0001","role":"worker","block":"b"})" "\n"
+                           R"({"type":"run_start","ticket":"T-0001","role":"orchestrator","block":"b"})" "\n"
                            R"({"type":"run_end","outcome":"done"})" "\n"));
   models::McpQueue q(d.path() / ".karkas" / "mcp");
   models::McpTurn next;
@@ -206,6 +206,48 @@ TEST_CASE("mcp mode: the end of a run names the next run of its ticket and its s
   CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(3));
   CHECK_MESSAGE(base::contains(ended, "T-0001 has ended (closed): nothing is left to serve"), ended);
   CHECK_FALSE(base::contains(ended, "the whole result"));
+}
+
+TEST_CASE("mcp mode: who tests what a run wrote is another session than the one that wrote it (ADR 0100)") {
+  test::TempDir d;
+  std::filesystem::create_directories(d.path() / ".karkas" / "runs");
+  project::TicketStore store(d.path());
+  REQUIRE(store.create(project::TicketKind::Bug, "human", "the ring leaves a frame out", {}, ""));
+  const auto ran = [&](const std::string& run, const std::string& role) {
+    REQUIRE(base::write_file(d.path() / ".karkas" / "runs" / run, R"({"type":"run_start","ticket":"T-0001","role":")" + role + R"(","block":"b"})" "\n"
+                                                                  R"({"type":"run_end","outcome":"fixed"})" "\n"));
+  };
+  models::McpQueue q(d.path() / ".karkas" / "mcp");
+  models::McpTurn next;
+  next.id = "T-001";
+  next.run = "T.jsonl";
+  next.ticket = "T-0001";
+  next.role = "tester";
+  next.block = "b";
+  next.tier = "medium";
+  next.model = "m-medium";
+  next.subagent = "karkas-medium";
+  next.seq = 1;
+  next.ts = base::unix_now();
+  REQUIRE(q.put(next, R"({"id":"T-001","system":"break it","tools":[],"messages":[{"role":"user","content":"go"}]})"));
+  models::McpTurns turns(d.path());
+  for (const char* role : {"worker", "builder", "repair", "composer"}) {
+    ran("W.jsonl", role);
+    const auto text = turns.next("W.jsonl", 1, false);
+    CHECK_MESSAGE(base::contains(text, "Next of T-0001: run T.jsonl"), text);
+    CHECK_MESSAGE(base::contains(text, "goes to a new subagent of that name and not to you"), text);
+    CHECK_FALSE_MESSAGE(base::contains(text, "Serve it"), text);
+  }
+  ran("O.jsonl", "orchestrator");
+  CHECK(base::contains(turns.next("O.jsonl", 1, false), "Serve it only if you are karkas-medium"));
+  // A client without subagents has nobody else.
+  q.take("T-001");
+  next.id = "T-002";
+  next.run = "U.jsonl";
+  next.subagent = "";
+  REQUIRE(q.put(next, R"({"id":"T-002","system":"break it","tools":[],"messages":[{"role":"user","content":"go"}]})"));
+  ran("W.jsonl", "worker");
+  CHECK(base::contains(turns.next("W.jsonl", 1, false), "Serve it with kk_agent_next"));
 }
 
 TEST_CASE("mcp mode: a run Karkas serves itself leaves a nested run to a session of that run's tier (ADR 0029)") {

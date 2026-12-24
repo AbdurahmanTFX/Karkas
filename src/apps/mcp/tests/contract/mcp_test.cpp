@@ -10,6 +10,8 @@
 
 #include "kk/analysis/index.hpp"
 #include "kk/base/error.hpp"
+#include "kk/base/target_template.hpp"
+#include "kk/base/templates.hpp"
 #include "kk/base/text.hpp"
 #include "kk/mcp/server.hpp"
 #include "kk/project/model.hpp"
@@ -361,6 +363,66 @@ TEST_CASE("mcp: kk_note_bug answers with the open ticket of the block instead of
   CHECK(third["content"][0]["text"].get<std::string>().starts_with(
       "already noted in stream.ring: T-0001 (crackle after 10 s); T-0002 (fill() can exceed capacity)."));
   CHECK_FALSE(project::TicketStore(f.p.path()).load("T-0003"));
+}
+
+TEST_CASE("mcp: what is left of a bug is no bug of its own, it goes back to its ticket (ADR 0100)") {
+  McpFixture f;  // holds T-0001, a bug about stream.ring
+  mcp::ServerOptions o;
+  mcp::Server alone(*f.idx, o);
+  o.run_ticket = [](const std::string&, bool, const std::string&, const std::string&) -> kk::Result<std::string> { return std::string("runs again"); };
+  mcp::Server with_agents(*f.idx, o);
+  auto call = [&](mcp::Server& server, const json& args) {
+    json req = {{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"}, {"params", {{"name", "kk_note_bug"}, {"arguments", args}}}};
+    return json::parse(*server.handle(req.dump()))["result"]["content"][0]["text"].get<std::string>();
+  };
+  json rest = {{"summary", "the crackle of T-0001 is possible there still"}, {"where", "blocks/dsp/echo/impl/echo.cpp:24"}};
+  const auto back = call(with_agents, rest);
+  CHECK_MESSAGE(base::contains(back, "T-0001"), back);
+  CHECK_MESSAGE(base::contains(back, "kk_ticket_run"), back);
+  CHECK_FALSE(project::TicketStore(f.p.path()).load("T-0002"));
+  const auto here = call(alone, rest);
+  CHECK_MESSAGE(base::contains(here, "repair this too"), here);
+  CHECK_FALSE_MESSAGE(base::contains(here, "kk_ticket_run"), here);  // not offered there
+  // The evidence may name it as well.
+  CHECK_FALSE(call(alone, {{"summary", "the output clicks"}, {"where", "dsp.echo"}, {"evidence", "the same cause as T-0001"}}).starts_with("noted"));
+  rest["distinct"] = true;
+  CHECK(call(with_agents, rest).starts_with("noted T-0002"));
+  // A ticket that is not there, or is about no bug, says nothing.
+  CHECK(call(alone, {{"summary", "as in T-0400, the gain is ignored"}, {"where", "dsp.gain"}}).starts_with("noted T-0003"));
+  REQUIRE(project::TicketStore(f.p.path()).create(project::TicketKind::Feature, "human", "a gain knob", {}));
+  CHECK(call(alone, {{"summary", "found while T-0004 was built: the mix clips"}, {"where", "mix"}}).starts_with("noted T-0005"));
+}
+
+TEST_CASE("mcp: the instructions and the descriptions of the tools are as short as every client reads them (ADR 0100)") {
+  // Claude Code before 2.1.296 cut both at 2,048 characters, and nobody saw it.
+  constexpr std::size_t kRead = 2048;
+  for (const char* file : {"prompts/mcp_instructions.txt", "prompts/mcp_instructions_agents.txt"}) {
+    const auto text = base::templates::get(file);
+    REQUIRE_MESSAGE(text, file);
+    CHECK_MESSAGE(text->size() <= kRead, file);
+  }
+  McpFixture f;
+  mcp::ServerOptions o;
+  o.run_ticket = [](const std::string&, bool, const std::string&, const std::string&) -> kk::Result<std::string> { return std::string(); };
+  o.run_tests = [](const std::string&) { return std::string(); };
+  mcp::Server server(*f.idx, o);
+  const auto listed = json::parse(*server.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})"));
+  for (const auto& t : listed["result"]["tools"]) CHECK_MESSAGE(t["description"].get<std::string>().size() <= kRead, t["name"].get<std::string>());
+}
+
+TEST_CASE("mcp: in mode mcp the client may check what the agents did, and says what is not done (ADR 0100)") {
+  const std::string text(base::templates::get("prompts/mcp_instructions_agents.txt").value_or(""));
+  CHECK_FALSE_MESSAGE(base::contains(text, "Do not read the project's code"), text);
+  CHECK_FALSE_MESSAGE(base::contains(text, "build, test or edit after it"), text);
+  CHECK_MESSAGE(base::contains(text, "read, build, run and test what you need"), text);
+  CHECK_MESSAGE(base::contains(text, "kk_ticket_run(id, note)"), text);
+  for (const char* guide : {"karkas_guide.md", "karkas_guide_full.md"}) {
+    const auto g = base::target_template(guide);
+    REQUIRE(g);
+    CHECK_FALSE_MESSAGE(base::contains(*g, "Do not change the project with your own tools"), guide);
+    CHECK_MESSAGE(base::contains(base::to_lower(*g), "you answer for what you report"), guide);
+    CHECK_MESSAGE(base::contains(*g, "somebody else"), guide);  // than its author tries to break a repair
+  }
 }
 
 TEST_CASE("mcp: kk_note_bug without a known block still records the bug") {
