@@ -1589,6 +1589,8 @@
   (in which order was not found out). The last two have nothing to do with the size.
 - The five tests `nodes/save_file` share one folder in /tmp: with `ctest -j` one of them fails now and then, one after the
   other they pass.
+- Open tickets: T-0017 (what libvterm still does not survive), T-0018 (a run of tests cut by the time limit is taken for failing tests), T-0019 (the worker is shown `impl/` where the folder is
+  `src/`), T-0020 (the folder of the `save_file` tests).
 - Checked: the window with the terminal and a long line in it, the chat and the shop pulled wide and narrow (8 ways; 0.4.0
   ends in 5 of them); some 36,000 random runs of a terminal with memory that may not be touched around libvterm's;
   1742 of 1743 tests with `-j4` on Linux, the one of `save_file` alone. Not checked: Windows, the release build.

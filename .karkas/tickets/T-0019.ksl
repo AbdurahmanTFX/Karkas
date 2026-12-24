@@ -1,0 +1,8 @@
+@ticket T-0019
+kind    bug
+origin  agent
+status  open
+symptom The worker of a C++ block is shown its files as impl/... although the folders of the project name another one (src/ here), and its edits of impl/... are refused then: a turn is lost
+fact    found at src/agents/engine/desk/src/context.cpp:366
+fact    evidence a ticket on apps.gui.work.sessions on 2026-12-24: the context lists impl/chat.cpp, impl/terminal.cpp; edit_file impl/terminal.cpp answers "writing is allowed only in src/, tests/unit/". add_files gets dirs.impl for the path and the word impl/ for the name; templates/prompts/worker.txt says impl/ too
+fact    block agents.engine.desk

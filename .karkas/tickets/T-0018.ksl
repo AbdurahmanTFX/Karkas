@@ -1,0 +1,8 @@
+@ticket T-0018
+kind    bug
+origin  agent
+status  open
+symptom A run of the project's own tests that was cut by the time limit is taken for failing tests: the ticket says "some tests fail" before the work and "the project's tests fail, as before the ticket" after it, so nothing was compared and nobody is told that the limit is too short
+fact    found at src/agents/engine/whole/src/whole.cpp:255
+fact    evidence Karkas on its own source on 2026-12-24: ctest --preset dev -j4 needs about 190 s, limits.test_timeout_s is 120 when karkas.toml does not name it; every run was killed after 120000 ms, all tests had passed until then. The first note comes from src/agents/engine/ticket/src/ticket_build.cpp:46; ProjectRun knows the reason (timed_out in src/build/testing/src/testing.cpp:544) only as a word of its text
+fact    block agents.engine.whole

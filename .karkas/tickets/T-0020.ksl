@@ -1,0 +1,7 @@
+@ticket T-0020
+kind    bug
+origin  agent
+status  open
+symptom The C++ tests of the node save_file fail when they run at the same time: all five use the one folder save_file_test of the temporary folder
+fact    found at templates/shop/save_file/cpp/tests/contract/save_file_test.cpp:12
+fact    evidence ctest -R nodes/save_file -j5 on 0.4.0: two or three of the five fail in ten runs of ten; one after the other all pass; ctest --preset dev -j4 hits it now and then

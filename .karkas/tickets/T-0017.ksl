@@ -1,0 +1,8 @@
+@ticket T-0017
+kind    bug
+origin  agent
+status  open
+symptom The window ends or stops for good at rare output in the terminal, all of it in libvterm 0.3.3: a terminal made lower than the first row of a scroll region the program has set; a terminal reset inside a full-screen program and made narrow after that; CSI 5 b with no character before it
+fact    found at src/apps/gui/work/sessions/src/terminal.cpp:352
+fact    evidence tried on 2026-12-24 with the repair of the crash at a new size: Terminal(20,80), ESC[12;18r ESC[18;1H, set_size(6,80), five lines of text: scroll of libvterm writes over memory that is not its own (SIGSEGV there, or an abort of the allocator later). Terminal(6,60), ESC[?1049h, ESC c, 400 characters, set_size narrower step by step: abort in resize_buffer, because a reset leaves the screen of the full-screen program shown while the marks of wrapped lines are read from the other one. Terminal(10,40), ESC[5b: feed never returns
+fact    block apps.gui.work.sessions
