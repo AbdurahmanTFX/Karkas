@@ -17,7 +17,8 @@ std::string list_text(const Catalogue& c, bool russian = false, const Filter& on
 std::string list_text(const std::vector<const Node*>& nodes, bool russian = false);  // in this order
 // "Python", "Python on SQLite".
 std::string variant_text(const Node& n, std::string_view variant);
-// All of a node: what it is for, its functions, what it guarantees and by how many cases, the variants of its code, what its tests notice.
+// All of a node: what it is for, its functions and modes, what it guarantees and by how many cases, what it leaves to others, the variants of
+// its code, what its tests notice.
 std::string node_text(const Catalogue& c, const Node& n, bool russian = false);
 // The nodes a description found, under each what it has of every line of it.
 std::string to_text(const Catalogue& c, const std::vector<Hit>& hits, bool russian = false);
@@ -30,6 +31,7 @@ std::string offer_text(const std::vector<const Node*>& nodes, bool open = false)
 struct Ask {
   Wanted wanted;                   // the nodes that do what is described; only a filter: all it lets through
   std::string node;                // all of one node
+  std::string about;               // how this one is used: its description, with how.language the example in it too
   std::vector<std::string> needs;  // the smallest choices that guarantee this: "keeps(session)", "passwords.G1"
   std::vector<std::string> take;   // a change that brings these; it waits for its approval
   TakeOptions how;                 // of `take`

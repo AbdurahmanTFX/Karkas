@@ -90,6 +90,52 @@ TEST_CASE("telling: one node") {
         "take it: karkas shop take hall\n");
 }
 
+TEST_CASE("telling: the author of a node, its modes, its rights and what it leaves to others (ADR 0104)") {
+  test::TempDir dir;
+  test::write(dir / "words.ksl", "@words toys\ntype light \"l\"\n");
+  test::write(dir / "lamp/node.ksl",
+              "@node lamp\nby ivan\nru лампа\ngroup things\nmode dim a little light\nmode bright all of it\nmode_ru dim немного света\nright files it remembers how bright it was\n"
+              "not turns itself off\nnot has no colours\n\n@block lamp\npurpose gives light\nkind leaf\nfn on(mode)\ninv there is light\n"
+              "give lamp.G1 keeps(light) ev=on\nproof lamp.G1 \"light\"\n");
+  test::write(dir / "lamp/python/lamp.py", "x = 1\n");
+  test::write(dir / "lamp/python/example/main.py", "import lamp\n");
+  test::write(dir / "lamp/about.md", "# lamp\n\nTurn it on.\n");
+  test::write(dir / "lamp/about.ru.md", "# lamp\n\nВключите.\n");
+  shop::Catalogue c;
+  shop::add_folder(c, dir.path());
+  REQUIRE_MESSAGE(c.problems.empty(), base::join(c.problems, "\n"));
+  const auto text = shop::node_text(c, *c.find("lamp"));
+  CHECK_MESSAGE(text ==
+                    "lamp, version 1, by ivan: gives light\n"
+                    "functions: on(mode)\n"
+                    "modes:\n"
+                    "  dim     a little light\n"
+                    "  bright  all of it\n"
+                    "guarantees:\n"
+                    "  G1  there is light\n"
+                    "      keeps(light), 1 case\n"
+                    "limits: turns itself off; has no colours\n"
+                    "beside computing: files, it remembers how bright it was\n"
+                    "code: Python (not measured)\n"
+                    "how to use it: karkas shop about lamp\n"
+                    "take it: karkas shop take lamp, or a new card with the line `origin shop:lamp`\n",
+                text);
+  CHECK(base::contains(shop::node_text(c, *c.find("lamp"), true), "  dim     немного света\n  bright  all of it\n"));
+
+  const auto about = [&](const shop::Ask& ask) {
+    const auto r = shop::answer(dir.path(), c, ask, "test");
+    return r ? *r : r.error().message;
+  };
+  CHECK(about({.about = "lamp"}) == "# lamp\n\nTurn it on.\n\nan example: karkas shop about lamp --lang python\n");
+  CHECK(base::contains(about({.about = "lamp", .russian = true}), "Включите."));
+  CHECK(about({.about = "lamp", .how = {.language = "python"}}) == "# lamp\n\nTurn it on.\n\nmain.py, Python:\n\n```python\nimport lamp\n```\n");
+  CHECK(base::contains(about({.about = "lamp", .how = {.language = "cpp"}}), "lamp has no example in cpp"));
+  CHECK(base::contains(about({.about = "lamb"}), "there is no node 'lamb'"));
+  const auto none = shop::answer(dir.path(), toys(), {.about = "box"}, "test");
+  REQUIRE(none);
+  CHECK(*none == "box has no description yet: karkas shop show box\n");
+}
+
 TEST_CASE("telling: a choice") {
   const auto one = shop::pick(toys(), claims({"verifies(ticket)", "keeps(thing)"}));
   CHECK(shop::to_text(one) ==

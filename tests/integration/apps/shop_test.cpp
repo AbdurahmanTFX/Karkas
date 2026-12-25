@@ -265,6 +265,22 @@ TEST_CASE("shop: into a project with imported code nothing goes unless a person 
   CHECK(p.has(".karkas/changes/C-0001.ksl"));
 }
 
+TEST_CASE("shop: what a block lacks for the library of all is said, and how it is used (ADR 0104)") {
+  const Project p("python");
+  CHECK(p.karkas({"shop", "check", "camera_2d"}) == "camera_2d: nothing is lacking, a person may look at it\n");
+  const auto old = p.karkas({"shop", "check", "camera_2d", "cache"}, 1);
+  CHECK_MESSAGE(contains(old, "cache lacks:\n  no author"), old);
+  CHECK_MESSAGE(contains(old, "  cpp/api/cache.hpp:11: asks to change its code"), old);
+  const auto about = p.karkas({"shop", "about", "camera_2d", "--lang", "python"});
+  CHECK_MESSAGE(contains(about, "## What it does not do"), about);
+  CHECK_MESSAGE(contains(about, "from camera_2d import Camera2D"), about);
+  p.karkas({"shop", "take", "camera_2d"});
+  p.karkas({"approve", "C-0001"});
+  CHECK(p.has("blocks/camera_2d/camera_2d.py"));
+  CHECK_FALSE(p.has("blocks/camera_2d/example/main.py"));
+  CHECK_FALSE(p.has("blocks/camera_2d/about.md"));
+}
+
 TEST_CASE("shop: what cannot be verified is said (ADR 0096)") {
   const Project p("python");
   const auto lacks = p.karkas({"shop", "verify", "passwords", "--lang", "cpp"}, 1);

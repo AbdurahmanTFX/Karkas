@@ -22,9 +22,9 @@ use     base.text
 use     project.model
 inv     what the architect may take has room in a prompt, one line a node
 inv     nothing is taken at once: it is a change that waits for its approval
-part    telling code=709ca51ea26d9c3d
+part    telling code=8b5abfd2b045ea4d
 give    telling.G1 reports(catalogue, reader) ev=list_text at=56b641ef256c18c8
-give    telling.G2 reports(node, reader) ev=node_text at=f1dbd2251dddee04
+give    telling.G2 reports(node, reader) ev=node_text at=66030d4a41c81c41
 give    telling.G3 reports(node_choice, reader) ev=to_text at=15eb130a7db66d96
 give    telling.G4 reports(shared_claim, reader) ev=to_text at=15eb130a7db66d96
 give    telling.G5 reports(offer, agent) ev=offer_text at=c283fdb28717fdd7

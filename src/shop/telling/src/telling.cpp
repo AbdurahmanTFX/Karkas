@@ -133,10 +133,16 @@ std::string node_text(const Catalogue& c, const Node& n, bool russian) {
     if (x != &n) comes.push_back(x->id);
   }
   if (!n.block) return fmt::format("{}, a kit: {}\nbrings: {}\ntake it: karkas shop take {}\n", n.id, purpose_of(n, russian), base::join(comes, ", "), n.id);
-  auto out = fmt::format("{}, version {}: {}\n", n.id, n.version, purpose_of(n, russian));
+  auto out = fmt::format("{}, version {}{}: {}\n", n.id, n.version, n.author.empty() ? "" : ", by " + n.author, purpose_of(n, russian));
   std::vector<std::string> functions;
   for (const auto& p : n.block->ports) functions.push_back(p.signature());
-  out += "functions: " + base::join(functions, "; ") + "\nguarantees:\n";
+  out += "functions: " + base::join(functions, "; ") + "\n";
+  if (!n.modes.empty()) {
+    const auto width = std::ranges::max(n.modes, {}, [](const Mode& m) { return m.id.size(); }).id.size();
+    out += "modes:\n";
+    for (const auto& m : n.modes) out += fmt::format("  {:<{}}  {}\n", m.id, width, russian && !m.ru.empty() ? m.ru : m.text);
+  }
+  out += "guarantees:\n";
   for (std::size_t i = 0; i < n.block->gives.size(); ++i) {
     const auto& g = n.block->gives[i];
     const auto ru = n.gives_ru.find(g.id);
@@ -144,6 +150,10 @@ std::string node_text(const Catalogue& c, const Node& n, bool russian) {
     const auto text = russian && ru != n.gives_ru.end() ? ru->second : i < n.block->invs.size() ? n.block->invs[i].text : "";
     out += fmt::format("  G{}  {}\n      {}, {}\n", g.id, text, g.claim.str(), plural(static_cast<std::size_t>(cases), "case"));
   }
+  if (!n.leaves.empty()) out += "limits: " + base::join(n.leaves, "; ") + "\n";
+  std::vector<std::string> rights;
+  for (const auto& r : n.rights) rights.push_back(r.kind + ", " + r.why);
+  if (!rights.empty()) out += "beside computing: " + base::join(rights, "; ") + "\n";
   std::vector<std::string> code;
   for (const auto& v : n.variants()) {
     const double noticed = n.noticed(v);
@@ -154,9 +164,30 @@ std::string node_text(const Catalogue& c, const Node& n, bool russian) {
   out += "code: " + (code.empty() ? "none yet, the card says what it guarantees" : base::join(code, ", ")) + "\n";
   for (const auto& x : n.bases) out += fmt::format("on {}: {} (base={})\n", x.name, russian && !x.ru.empty() ? x.ru : x.text, x.id);
   if (!comes.empty()) out += fmt::format("works with: {} (come{} too)\n", base::join(comes, ", "), comes.size() == 1 ? "s" : "");
+  if (!n.about(russian).empty()) out += fmt::format("how to use it: karkas shop about {}\n", n.id);
   out += fmt::format("take it: karkas shop take {0}, or a new card with the line `origin shop:{0}`\n", n.id);
   return out;
 }
+
+namespace {
+
+Result<std::string> about_text(const Node& n, const std::string& language, bool russian) {
+  auto text = n.about(russian);
+  if (text.empty()) text = n.about(!russian);
+  if (text.empty()) return fmt::format("{0} has no description yet: karkas shop show {0}\n", n.id);
+  std::vector<std::string> have;
+  for (const auto& v : n.variants()) {
+    if (!n.example(v).empty()) have.push_back(v);
+  }
+  text = std::string(base::trim(text)) + "\n";
+  if (language.empty()) return have.empty() ? text : text + fmt::format("\nan example: karkas shop about {} --lang {}\n", n.id, base::join(have, " | "));
+  const auto files = n.example(language);
+  if (files.empty()) return fail("shop", fmt::format("{} has no example in {}{}", n.id, language, have.empty() ? "" : ", but in " + base::join(have, ", ")));
+  for (const auto& [name, code] : files) text += fmt::format("\n{}, {}:\n\n```{}\n{}\n```\n", name, language_name(language), language, base::trim(code));
+  return text;
+}
+
+}  // namespace
 
 std::string to_text(const Choice& c) {
   std::string out;
@@ -220,6 +251,11 @@ Result<std::string> answer(const std::filesystem::path& root, const Catalogue& c
       needs.push_back(std::move(*need));
     }
     return to_text(pick(c, needs));
+  }
+  if (!ask.about.empty()) {
+    const auto n = node_named(c, ask.about);
+    if (!n) return std::unexpected(n.error());
+    return about_text(**n, ask.how.language, ask.russian);
   }
   if (!ask.node.empty()) {
     const auto n = node_named(c, ask.node);

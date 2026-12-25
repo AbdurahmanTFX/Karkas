@@ -1,0 +1,24 @@
+@change C-0076
+from    mcp
+reason  the online library takes only blocks that keep its rules: a leaf that says what a block lacks (ADR 0104)
+status  approved
+--- diff
++ @block shop.rules
++ purpose what a node lacks before the online library can take it
++ kind    leaf
++ thread  any
++ fn      lacking(catalogue, node) -> vector<string>
++ fn      rights_used(node, variant) -> vector<Use>
++ call    analysis.facts:code_parts
++ call    shop.catalogue:check_node
++ call    shop.catalogue:language_of
++ call    shop.catalogue:base_of
++ use     base.text
++ use     project.config
++ use     project.model
++ inv     what its code does beside computing has a line right in the card, or it is said with file and line
++ inv     a node that asks to change its code before it works is not taken
+~ @block shop.catalogue
++ inv     the example and the description of a node never get into a project
+~ @block apps.cli
++ call    shop.rules:lacking

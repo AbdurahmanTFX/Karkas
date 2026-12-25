@@ -3,6 +3,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <functional>
 #include <set>
@@ -26,6 +27,8 @@ namespace {
 
 constexpr std::string_view kBuiltIn = "shop/";
 constexpr std::string_view kNodeFile = "node.ksl";
+constexpr std::string_view kExample = "example/";
+constexpr std::array<std::string_view, 4> kRights{"net", "files", "process", "env"};
 
 using Files = std::map<std::string, std::string>;  // path from the folder of a node -> text
 
@@ -75,6 +78,55 @@ VoidResult read_base(const project::Line& line, const std::string& file, Node& n
   return {};
 }
 
+// "smooth comes near without jerks": the name of a mode and what it does. The Russian line follows the English one.
+VoidResult read_mode(const project::Line& line, const std::string& file, Node& n) {
+  const SourceLoc at{file, line.line, line.text_col};
+  const auto text = project::free_text(line, file);
+  if (!text) return std::unexpected(text.error());
+  const auto end = text->find(' ');
+  const auto id = text->substr(0, end);
+  if (!base::is_ident(id) || end == std::string::npos) return fail("S04", fmt::format("expected: {} <name> <what the node does in it>", line.directive), at);
+  const auto it = std::ranges::find(n.modes, id, &Mode::id);
+  const auto what = std::string(base::trim(std::string_view(*text).substr(end)));
+  if (line.directive == "mode") {
+    if (it != n.modes.end()) return fail("S04", fmt::format("the mode {} is there twice", id), at);
+    n.modes.push_back({id, what, ""});
+  } else if (it == n.modes.end()) {
+    return fail("S04", fmt::format("mode_ru {}: no line mode {} before it", id, id), at);
+  } else {
+    it->ru = what;
+  }
+  return {};
+}
+
+VoidResult read_right(const project::Line& line, const std::string& file, Node& n) {
+  const SourceLoc at{file, line.line, line.text_col};
+  const auto text = project::free_text(line, file);
+  if (!text) return std::unexpected(text.error());
+  const auto end = text->find(' ');
+  const auto kind = text->substr(0, end);
+  if (std::ranges::find(kRights, kind) == kRights.end()) return fail("S04", fmt::format("a right is one of {}, not '{}'", base::join(std::vector<std::string>(kRights.begin(), kRights.end()), ", "), kind), at);
+  if (end == std::string::npos) return fail("S04", "expected: right <kind> <what the node needs it for>", at);
+  n.rights.push_back({kind, std::string(base::trim(std::string_view(*text).substr(end)))});
+  return {};
+}
+
+// "passwords sessions@2": the nodes it works with, and the oldest version of each it works with.
+VoidResult read_takes(const project::Line& line, const std::string& file, Node& n) {
+  for (const auto& w : base::split_ws(line.text)) {
+    const auto at = w.find('@');
+    const auto id = w.substr(0, at);
+    if (at != std::string::npos) {
+      int version = 0;
+      const auto [stop, error] = std::from_chars(w.data() + at + 1, w.data() + w.size(), version);
+      if (error != std::errc() || stop != w.data() + w.size() || version < 1) return fail("S04", fmt::format("expected: take <node>[@<version from 1 on>], not '{}'", w), SourceLoc{file, line.line, line.text_col});
+      n.takes_version[id] = version;
+    }
+    n.takes.push_back(id);
+  }
+  return {};
+}
+
 VoidResult read_lines(const project::Record& rec, Node& n) {
   for (const auto& line : rec.lines) {
     const SourceLoc at{rec.file, line.line, line.col};
@@ -85,7 +137,18 @@ VoidResult read_lines(const project::Record& rec, Node& n) {
     } else if (line.directive == "find") {
       for (auto& w : base::split_ws(line.text)) n.find.push_back(std::move(w));
     } else if (line.directive == "take") {
-      for (auto& w : base::split_ws(line.text)) n.takes.push_back(std::move(w));
+      if (auto r = read_takes(line, rec.file, n); !r) return r;
+    } else if (line.directive == "mode" || line.directive == "mode_ru") {
+      if (auto r = read_mode(line, rec.file, n); !r) return r;
+    } else if (line.directive == "right") {
+      if (auto r = read_right(line, rec.file, n); !r) return r;
+    } else if (line.directive == "not") {
+      auto text = project::free_text(line, rec.file);
+      if (!text) return std::unexpected(text.error());
+      n.leaves.push_back(std::move(*text));
+    } else if (line.directive == "by") {
+      if (!base::is_ident(line.text)) return fail("S04", fmt::format("expected: by <author>, letters, digits and _, not '{}'", line.text), at);
+      n.author = line.text;
     } else if (line.directive == "group") {
       n.group = line.text;
     } else if (line.directive == "version") {
@@ -194,6 +257,22 @@ std::vector<std::string> Node::languages() const {
   return out;
 }
 
+std::string Node::full_name() const { return author.empty() ? id : author + "/" + id; }
+
+std::string Node::about(bool russian) const {
+  const auto it = files.find(russian ? "about.ru.md" : "about.md");
+  return it == files.end() ? "" : it->second;
+}
+
+std::map<std::string, std::string> Node::example(std::string_view variant) const {
+  std::map<std::string, std::string> out;
+  const auto from = std::string(variant) + "/" + std::string(kExample);
+  for (const auto& [path, text] : files) {
+    if (path.starts_with(from)) out[path.substr(from.size())] = text;
+  }
+  return out;
+}
+
 const Base* Node::stands_on(std::string_view base) const {
   const auto it = std::ranges::find(bases, base, &Base::id);
   return it == bases.end() ? nullptr : &*it;
@@ -203,7 +282,7 @@ std::map<std::string, std::string> Node::files_of(std::string_view variant) cons
   std::map<std::string, std::string> out;
   const auto add = [&](const std::string& from, std::string_view only) {
     for (const auto& [path, text] : files) {
-      if (path.starts_with(from + std::string(only))) out[path.substr(from.size())] = text;
+      if (path.starts_with(from + std::string(only)) && !path.starts_with(from + std::string(kExample))) out[path.substr(from.size())] = text;
     }
   };
   const auto own = std::string(variant) + "/";
@@ -308,6 +387,7 @@ std::vector<std::string> check_node(const Catalogue& c, const Node& n) {
   for (const auto& other : n.takes) {
     if (other == n.id) out.push_back(fmt::format("{} takes itself", n.id));
     else if (const auto* t = c.find(other); t == nullptr) out.push_back(fmt::format("{} takes {}, which is no node", n.id, other));
+    else if (const auto v = n.takes_version.find(other); v != n.takes_version.end() && t->version < v->second) out.push_back(fmt::format("{} takes {}@{}, here is version {}", n.id, other, v->second, t->version));
     else if (std::ranges::any_of(with_taken(c, *t), [&](const Node* x) { return x->id == n.id; })) out.push_back(fmt::format("{} and {} take each other", n.id, other));
   }
   if (!n.block) {

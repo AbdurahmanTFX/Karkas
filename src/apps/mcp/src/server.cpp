@@ -276,6 +276,7 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                     {"gives", list("what it must guarantee, in plain words: \"a job is not lost by a restart\"")},
                     {"topic", str_prop("only of this topic: app | data | game | reliability | web | work | kit")},
                     {"node", str_prop("all of one: its functions, guarantees, variants of its code")},
+                    {"about", str_prop("how one is used: its description, modes, settings, what it does not do; with language the example in it")},
                     {"needs", list("guarantees you want, as claims: \"keeps(session)\", or \"passwords.G1\"; the smallest choices that give them")},
                     {"take", list("nodes to bring into the project; with language or base another variant of one that is there")},
                     {"into", str_prop("take: a group of the project; empty = the top level")},
@@ -674,6 +675,7 @@ std::string shop_tool(const Call& c, const std::filesystem::path& root) {
   const auto lines = [&](const char* key) { return c.args.contains(key) && c.args[key].is_string() ? std::vector{c.arg(key)} : c.strings(key); };
   ask.wanted = {.words = c.arg("words"), .functions = lines("functions"), .gives = lines("gives"), .filter = {.group = c.arg("topic")}};
   ask.node = c.arg("node");
+  ask.about = c.arg("about");
   ask.needs = lines("needs");
   ask.take = c.names("take");
   ask.how.into = c.arg("into");

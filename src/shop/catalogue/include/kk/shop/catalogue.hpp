@@ -35,8 +35,20 @@ struct Checked {
   std::map<std::string, double> kill;  // "G1" -> the share its own tests noticed
 };
 
+// One of several ways a node does its work, chosen while the program runs (docs/adr/0104): "smooth" of a camera.
+struct Mode {
+  std::string id;
+  std::string text, ru;  // what it does, in English and in Russian
+};
+
+// What a node does beside computing: "net", "files", "process" or "env", and why.
+struct Right {
+  std::string kind, why;
+};
+
 struct Node {
   std::string id;
+  std::string author;                 // "ivan"; "" = Karkas
   std::string folder;                 // the folder of nodes it lies in; "" = it came with Karkas
   int version = 1;
   std::string group;                  // "web", "data", "kit"
@@ -44,12 +56,20 @@ struct Node {
   std::map<int, std::string> gives_ru;  // 1 -> its first guarantee in Russian; the English text is the `inv` line of the block
   std::vector<std::string> find;      // words people look for it by
   std::vector<std::string> takes;     // nodes it works with
+  std::map<std::string, int> takes_version;  // "sessions" -> the oldest version it works with; not there: any
+  std::vector<Mode> modes;
+  std::vector<Right> rights;          // none: it only computes
+  std::vector<std::string> leaves;    // what it does not do, one line each
   std::vector<Base> bases;
   std::map<std::string, std::string> install;  // "python.argon2" -> "argon2-cffi", what has to be there for it
   std::optional<project::Block> block;  // nothing: a kit, it only takes others
   std::vector<Checked> checked;
   std::map<std::string, std::string> files;  // "python/cache.py" -> its text
 
+  [[nodiscard]] std::string full_name() const;  // "ivan/camera_2d"; "cache" of Karkas
+  [[nodiscard]] std::string about(bool russian) const;  // its description, about.md or about.ru.md; "" = there is none
+  // The program that shows how the node is used, from the folder <variant>/example: "main.py". It never gets into a project.
+  [[nodiscard]] std::map<std::string, std::string> example(std::string_view variant) const;
   [[nodiscard]] std::vector<std::string> languages() const;  // it has code in, by name
   [[nodiscard]] std::vector<std::string> variants() const;   // by language, its own code first
   [[nodiscard]] const Base* stands_on(std::string_view base) const;

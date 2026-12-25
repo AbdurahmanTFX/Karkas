@@ -23,6 +23,7 @@
 #include "kk/shop/lattice.hpp"
 #include "kk/shop/packing.hpp"
 #include "kk/shop/proving.hpp"
+#include "kk/shop/rules.hpp"
 #include "kk/shop/telling.hpp"
 
 namespace kk::cli {
@@ -114,6 +115,17 @@ int verify(const shop::Catalogue& c, const Verify& o) {
   return weak > 0 ? 1 : 0;
 }
 
+int check(const shop::Catalogue& c, const std::vector<std::string>& ids) {
+  bool whole = true;
+  for (const auto& id : ids) {
+    const auto lacks = shop::lacking(c, node_or_die(c, id));
+    whole &= lacks.empty();
+    std::cout << id << (lacks.empty() ? ": nothing is lacking, a person may look at it\n" : " lacks:\n");
+    for (const auto& l : lacks) std::cout << "  " << l << "\n";
+  }
+  return whole ? 0 : 1;
+}
+
 // The options that describe a block; the words are read into `words` first, they come one by one.
 void describes(CLI::App* cmd, shop::Wanted& w, std::vector<std::string>& words) {
   cmd->add_option("words", words, "what the block must do, in any words");
@@ -181,6 +193,20 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   auto* show = cmd->add_subcommand("show", "one node: its functions, guarantees, the variants of its code and what its tests notice");
   show->add_option("node", node)->required();
   show->callback([says] { says({.node = node, .russian = russian}); });
+
+  auto* about = cmd->add_subcommand("about", "how a node is used: what it is for, its modes and settings, what it does not do; with --lang an example too");
+  about->add_option("node", ask.about)->required();
+  about->add_option("--lang", ask.how.language, "the example in cpp | python | javascript");
+  about->callback([says] {
+    ask.russian = russian;
+    says(ask);
+  });
+
+  auto* lacks = cmd->add_subcommand("check", "what a node still lacks before the library of all may take it: its card, description, example, tests, what its code does beside computing");
+  lacks->add_option("nodes", nodes)->required();
+  lacks->callback([&app] {
+    if (const int code = check(catalogue(root_or_here(app), folders), nodes); code != 0) std::exit(code);
+  });
 
   auto* pick = cmd->add_subcommand("pick", "the smallest choices of nodes that guarantee all of this: \"keeps(session)\" passwords.G1");
   pick->add_option("needs", needs, "claims, or guarantees of nodes")->required();

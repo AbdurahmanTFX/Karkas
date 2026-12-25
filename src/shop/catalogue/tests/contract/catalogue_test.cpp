@@ -65,7 +65,7 @@ struct Folder {
 TEST_CASE("shop: every node of Karkas is whole") {
   const auto c = shop::built_in();
   CHECK_MESSAGE(c.problems.empty(), list(c.problems));
-  CHECK(std::ranges::count_if(c.nodes, [](const auto& n) { return n.block.has_value(); }) >= 27);
+  CHECK(std::ranges::count_if(c.nodes, [](const auto& n) { return n.block.has_value(); }) >= 28);
   CHECK(std::ranges::count_if(c.nodes, [](const auto& n) { return !n.block; }) == 4);
   for (const auto& n : c.nodes) {
     CAPTURE(n.id);
@@ -329,6 +329,92 @@ TEST_CASE("shop: what is missing in a node is said") {
   shop::add_folder(c, f.dir.path());
   const auto all = shop::check_node(c, *c.find("counter"));
   CHECK(has(all, "klingon"));
+}
+
+TEST_CASE("shop: a node says who made it, its modes, its rights and what it leaves to others") {
+  Folder f;
+  f.counter();
+  f.file("counter/node.ksl", base::replace_all(kCounter, "group   ours\n",
+                                               "group   ours\nby      ivan\nmode    slow one at a time\nmode    fast by tens\nmode_ru fast десятками\n"
+                                               "right   files it remembers the last number\nnot     prints nothing\nnot     is not for several threads\n"));
+  shop::Catalogue c;
+  shop::add_folder(c, f.dir.path());
+  REQUIRE_MESSAGE(c.find("counter") != nullptr, list(c.problems));
+  const auto& n = *c.find("counter");
+  CHECK(n.author == "ivan");
+  CHECK(n.full_name() == "ivan/counter");
+  REQUIRE(n.modes.size() == 2);
+  CHECK(n.modes[0].id == "slow");
+  CHECK(n.modes[0].text == "one at a time");
+  CHECK(n.modes[1].ru == "десятками");
+  REQUIRE(n.rights.size() == 1);
+  CHECK(n.rights[0].kind == "files");
+  CHECK(n.rights[0].why == "it remembers the last number");
+  CHECK(n.leaves == std::vector<std::string>{"prints nothing", "is not for several threads"});
+  CHECK(list(shop::check_node(c, n)) == "");
+  CHECK(shop::built_in().find("cache")->full_name() == "cache");
+}
+
+TEST_CASE("shop: a line of a node that makes no sense is an error with its place") {
+  const auto problem = [](const std::string& line) {
+    Folder f;
+    f.counter();
+    f.file("counter/node.ksl", base::replace_all(kCounter, "group   ours\n", "group   ours\n" + line + "\n"));
+    shop::Catalogue c;
+    shop::add_folder(c, f.dir.path());
+    CHECK(c.find("counter") == nullptr);
+    return list(c.problems);
+  };
+  CHECK(base::contains(problem("right   moon it flies there"), "net, files, process, env"));
+  CHECK(base::contains(problem("right   net"), "expected: right"));
+  CHECK(base::contains(problem("mode    slow"), "expected: mode"));
+  CHECK(base::contains(problem("mode_ru slow медленно"), "slow"));
+  CHECK(base::contains(problem("mode    slow one\nmode    slow two"), "twice"));
+  CHECK(base::contains(problem("by      Ivan/Petrov"), "expected: by"));
+  CHECK(base::contains(problem("take    sums@none"), "sums@none"));
+}
+
+TEST_CASE("shop: a node names the version of what it takes") {
+  Folder f;
+  f.counter();
+  for (const char* id : {"sums", "means"}) {
+    f.file(std::string(id) + "/node.ksl", base::replace_all(kCounter, "counter", id));
+    f.file(std::string(id) + "/python/x.py", "def next(): ...\n");
+    f.file(std::string(id) + "/python/tests/unit/test_x.py", base::replace_all(kCounterTest, "counter", id));
+  }
+  const auto taking = [&](const std::string& what) {
+    f.file("counter/node.ksl", base::replace_all(kCounter, "group   ours\n", "group   ours\ntake    " + what + "\n"));
+    shop::Catalogue c;
+    shop::add_folder(c, f.dir.path());
+    REQUIRE_MESSAGE(c.find("counter") != nullptr, list(c.problems));
+    CHECK(c.find("counter")->takes == std::vector<std::string>{"sums", "means"});
+    return list(shop::check_node(c, *c.find("counter")));
+  };
+  CHECK(taking("sums@3 means") == "");
+  CHECK(taking("sums@2 means@1") == "");
+  CHECK(base::contains(taking("sums@4 means"), "counter takes sums@4, here is version 3"));
+}
+
+TEST_CASE("shop: the example and the description of a node are no code a project gets") {
+  Folder f;
+  f.counter();
+  shop::Catalogue before;
+  shop::add_folder(before, f.dir.path());
+  f.file("counter/about.md", "# counter\n");
+  f.file("counter/about.ru.md", "# счётчик\n");
+  f.file("counter/python/example/main.py", "import counter\n");
+  shop::Catalogue c;
+  shop::add_folder(c, f.dir.path());
+  const auto& n = *c.find("counter");
+  CHECK(n.about(false) == "# counter\n");
+  CHECK(n.about(true) == "# счётчик\n");
+  CHECK(before.find("counter")->about(true).empty());
+  CHECK(n.example("python") == std::map<std::string, std::string>{{"main.py", "import counter\n"}});
+  CHECK(n.example("cpp").empty());
+  CHECK_FALSE(n.files_of("python").contains("example/main.py"));
+  CHECK(n.hash("python") == before.find("counter")->hash("python"));  // what was measured stays measured
+  CHECK(n.variants() == std::vector<std::string>{"python"});
+  CHECK(list(shop::check_node(c, n)) == "");
 }
 
 TEST_CASE("shop: a case has the name a test of its language has") {

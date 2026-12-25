@@ -490,7 +490,7 @@ TEST_CASE("offers: the nodes a project could take") {
     return out;
   };
   const Project python("python");
-  CHECK(names(python).size() == 27);  // no kit: a card takes one node
+  CHECK(names(python).size() == 28);  // no kit: a card takes one node
   python.apply(python.plan({"cache"}).diff);
   CHECK_FALSE(names(python).contains("cache"));
   const Project cpp("cpp");
@@ -499,7 +499,7 @@ TEST_CASE("offers: the nodes a project could take") {
   const Project page("html css javascript");
   CHECK_FALSE(names(page).contains("save_file"));
   CHECK(names(page).contains("undo"));
-  CHECK(names(Project("auto", "")).size() == 27);  // the architect chooses the language with them
+  CHECK(names(Project("auto", "")).size() == 28);  // the architect chooses the language with them
   CHECK(names(Project("rust")).empty());
   CHECK(names(Project("notes", "")).empty());
   const Project old("python");

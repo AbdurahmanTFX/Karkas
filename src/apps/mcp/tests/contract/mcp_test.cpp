@@ -167,6 +167,8 @@ TEST_CASE("mcp: the shop is offered where a node can be taken, and what it is as
   CHECK(base::contains(kept, "cache"));
   CHECK_FALSE(base::contains(kept, "login"));
   CHECK(base::contains(call({{"node", "cache"}}), "functions: get(key) -> value"));
+  CHECK(base::contains(call({{"about", "camera_2d"}}), "## What it does not do"));
+  CHECK(base::contains(call({{"about", "camera_2d"}, {"language", "python"}}), "from camera_2d import Camera2D"));
   CHECK(base::contains(call({{"needs", {"passwords.G1"}}}), "passwords: 1 block"));
   CHECK(base::contains(call({{"needs", "passwords.G1"}}), "passwords: 1 block"));  // one, not in a list
   CHECK(base::contains(call({{"take", {"cash"}}}), "there is no node 'cash'"));
