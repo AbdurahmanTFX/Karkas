@@ -314,6 +314,23 @@ TEST_CASE("shop: what a block lacks for the library of all is said, and how it i
   CHECK_FALSE(p.has("blocks/camera_2d/about.md"));
 }
 
+TEST_CASE("shop: a block becomes the one file the page of the library takes (ADR 0107)") {
+  const Project p("python");
+  const auto file = (p.d / "camera.json").string();
+  const auto said = p.karkas({"shop", "bundle", "camera_2d", "--to", file});
+  CHECK_MESSAGE(contains(said, "a moderator reads it"), said);
+  const auto text = test::read(file);
+  CHECK(contains(text, "\"name\": \"karkas/camera_2d\""));
+  // The very file the library offers when it is signed.
+  const auto key = (p.d / "keys/library.key").string();
+  p.karkas({"shop", "key", key});
+  p.karkas({"shop", "publish", "camera_2d", "--site", (p.d / "site").string(), "--key", key});
+  CHECK(test::read(p.d / "site/blocks/karkas/camera_2d/1.json") == text);
+  CHECK_MESSAGE(contains(p.karkas({"shop", "--folder", unfinished(p.d.path()), "bundle", "twice"}, 1), "lacks"), "not by the rules");
+  // A moderator's command that cannot reach the library signs nothing.
+  CHECK_MESSAGE(contains(p.karkas({"shop", "release", "--key", key, "--address", "http://127.0.0.1:1"}, 1), "nothing was signed"), "nobody is there");
+}
+
 TEST_CASE("shop: a block is published into a folder with a key of one's own (ADR 0105)") {
   const Project p("python");
   const auto key = (p.d / "keys/library.key").string(), site = (p.d / "site").string();

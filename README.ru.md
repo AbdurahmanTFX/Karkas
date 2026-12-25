@@ -99,7 +99,8 @@ inv     a single track with gain 1.0 passes through unchanged
   перезапуск, а пароли есть и на Argon2id.
 - **Новые блоки приходят из интернета**, когда вы об этом просите: `karkas library update` или кнопка во вкладке «Библиотека». Каталог
   подписан, каждый блок сверяется с ним. Блоки лежат на вашем компьютере, дальше сеть им не нужна
-  ([ADR 0105](docs/adr/0105-the-library-in-the-internet.md)).
+  ([ADR 0105](docs/adr/0105-the-library-in-the-internet.md)). Каждый блок сначала проходит модератора
+  ([ADR 0107](docs/adr/0107-a-moderator-stands-before-the-library.md)).
 - В проект блок приходит изменением, которое вы утверждаете, и писать его заново никому не платят. Из своих блоков собирается своя
   библиотека ([ADR 0096](docs/adr/0096-the-shop-of-nodes.md), [ADR 0103](docs/adr/0103-the-library-of-ready-blocks.md)).
 

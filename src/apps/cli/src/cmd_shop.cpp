@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -17,6 +18,7 @@
 #include "app.hpp"
 #include "kk/agents/advice.hpp"
 #include "kk/agents/engine.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/platform.hpp"
 #include "kk/base/seal.hpp"
@@ -162,25 +164,118 @@ struct Publish {
   std::string site, key, why;
 };
 
-int publish(const Publish& p, const std::vector<std::string>& folders) {
-  // Only what Karkas brings and what was named: words and nodes of the project around are nobody's business.
+// Only what Karkas brings and what was named: words and nodes of the project around are nobody's business.
+shop::Catalogue catalogue_of(const std::vector<std::string>& folders) {
   auto c = shop::built_in();
   for (const auto& f : folders) shop::add_folder(c, fs::absolute(f).lexically_normal());
   for (const auto& x : c.problems) std::cerr << "· " << x << "\n";
+  return c;
+}
+
+std::string today() {
   const auto now = base::utc_tm(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
-  shop::PublishOptions o{.site = p.site, .nodes = p.nodes, .withdraw = {}, .secret = secret_of(p.key), .date = fmt::format("{:04}-{:02}-{:02}", now.tm_year + 1900, now.tm_mon + 1, now.tm_mday)};
-  for (const auto& w : p.withdraw) {
+  return fmt::format("{:04}-{:02}-{:02}", now.tm_year + 1900, now.tm_mon + 1, now.tm_mday);
+}
+
+std::vector<shop::Withdrawn> versions_of(const std::vector<std::string>& names, const std::string& why) {
+  std::vector<shop::Withdrawn> out;
+  for (const auto& w : names) {
     const auto at = w.find('@');
     int version = 0;
     if (at != std::string::npos) std::from_chars(w.data() + at + 1, w.data() + w.size(), version);
     if (version == 0) die(fmt::format("--withdraw names a block and its version: {}@1", w.substr(0, at)));
-    o.withdraw.push_back({w.substr(0, at), version, p.why});
+    out.push_back({w.substr(0, at), version, why});
   }
+  return out;
+}
+
+int publish(const Publish& p, const std::vector<std::string>& folders) {
+  const auto c = catalogue_of(folders);
+  const shop::PublishOptions o{.site = p.site, .nodes = p.nodes, .withdraw = versions_of(p.withdraw, p.why), .secret = secret_of(p.key), .date = today()};
   const auto done = shop::publish(c, o);
   if (!done) die(done.error().message);
   for (const auto& b : done->blocks) std::cout << b << " published\n";
   for (const auto& w : o.withdraw) std::cout << w.id << " " << w.version << " withdrawn\n";
   std::cout << (done->changed ? fmt::format("catalogue {} in {}: put this folder behind the address\n", done->serial, p.site) : "nothing new\n");
+  return 0;
+}
+
+// A block of one's own as the file the page of the library takes.
+int bundle(const fs::path& root, const std::vector<std::string>& folders, const std::string& id, const std::string& to) {
+  const auto c = catalogue(root, folders);
+  auto library = shop::built_in();
+  shop::add_library(library, shop::library_store());
+  const auto text = shop::bundle(library, node_or_die(c, id));
+  if (!text) die(text.error().message);
+  const fs::path file = to.empty() ? id + ".json" : to;
+  if (const auto w = base::write_file(file, *text); !w) die(w.error().message);
+  std::cout << file.string() << ": hand it in on the page of the library, a moderator reads it before anybody else gets it\n";
+  return 0;
+}
+
+struct Release {
+  std::vector<std::string> nodes, withdraw;
+  std::string key, why, address;
+};
+
+// A text of somebody else for the terminal: nothing in it moves the cursor or hides a line.
+std::string harmless(std::string text) {
+  std::ranges::replace_if(text, [](unsigned char ch) { return ch < 0x20 || ch == 0x7f; }, ' ');
+  return text;
+}
+
+// What the moderator sees of a block before it is signed, and the answer.
+bool agree(const shop::Node& n, const shop::Node* before, const fs::path& code) {
+  std::cout << fmt::format("\n{} {}: {}\n", n.full_name(), n.version, harmless(n.purpose));
+  std::cout << (before == nullptr ? std::string("  a new block\n") : fmt::format("  after version {}\n", before->version));
+  for (const auto& r : n.rights) std::cout << fmt::format("  right: {} ({})\n", r.kind, harmless(r.why));
+  for (const auto& [path, text] : n.files) {
+    const auto lines = std::ranges::count(text, '\n');
+    const auto* what = "";
+    if (before != nullptr) {
+      const auto old = before->files.find(path);
+      what = old == before->files.end() ? ", new" : old->second != text ? ", changed" : ", as before";
+    }
+    std::cout << fmt::format("  {} ({} lines{})\n", path, lines, what);
+  }
+  if (before != nullptr) {
+    for (const auto& [path, text] : before->files) {
+      if (!n.files.contains(path)) std::cout << fmt::format("  {} (gone)\n", path);
+    }
+  }
+  std::cout << fmt::format("  the code: {}\nSign it? Everybody can take it then. [y/N] ", code.string()) << std::flush;
+  std::string said;
+  std::getline(std::cin, said);
+  return said == "y" || said == "yes" || said == "д" || said == "да";
+}
+
+int release(const fs::path& root, const Release& p, const std::vector<std::string>& folders) {
+  auto address = p.address;
+  if (address.empty()) {
+    const auto cfg = project::load_config(root);
+    if (!cfg) die(cfg.error().str());
+    address = cfg->shop.library;
+  }
+  const auto http = models::web_transport();
+  const auto post = [&](const std::string& url, const std::string& body) -> Result<std::string> {
+    models::HttpRequest req;
+    req.url = url;
+    req.headers = {{"content-type", "application/json"}};
+    req.body = body;
+    req.timeout_s = 60;
+    auto r = http->post(req);
+    if (!r) return std::unexpected(r.error());
+    if (r->status == 200) return std::move(r->body);
+    const auto why = base::json_str(nlohmann::json::parse(r->body, nullptr, false), "error");
+    return fail("http", fmt::format("it answers with {}{}", r->status, why.empty() ? "" : ": " + why));
+  };
+  const auto done = shop::release(catalogue_of(folders), [&](const std::string& url, std::size_t most) { return models::fetch_text(*http, url, most); }, post,
+                                  {.address = address, .secret = secret_of(p.key), .date = today(), .store = shop::library_store(), .nodes = p.nodes, .withdraw = versions_of(p.withdraw, p.why), .agree = agree});
+  if (!done) die(done.error().message);
+  std::cout << "\n";
+  for (const auto& b : done->blocks) std::cout << b << " signed\n";
+  for (const auto& l : done->left) std::cout << "not signed: " << l << "\n";
+  std::cout << (done->blocks.empty() && p.withdraw.empty() ? "nothing new in the library\n" : fmt::format("the library has catalogue {}, everybody gets it with `karkas library update`\n", done->serial));
   return 0;
 }
 
@@ -235,6 +330,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   static Verify checks;
   static shop::Ask ask;
   static Publish pub;
+  static Release rel;
 
   auto* cmd = cli.add_subcommand("shop", "ready blocks with tested code (cache, login, job queue, ...), the library: find one, take it into the project");
   cmd->alias("library");
@@ -331,6 +427,19 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   publishes->add_option("--withdraw", pub.withdraw, "a version nobody shall take any more: camera_2d@1")->allow_extra_args(false);
   publishes->add_option("--why", pub.why, "the reason, everybody who took it reads it");
   publishes->callback([] { publish(pub, folders); });
+
+  auto* bundles = cmd->add_subcommand("bundle", "a block of a folder of nodes as one file, to be handed in on the page of the library: a moderator reads it before others get it");
+  bundles->add_option("node", block, "it keeps the rules of the library (karkas shop check <node>) and names its author: by <name>")->required();
+  bundles->add_option("--to", to, "the file (default: <node>.json)");
+  bundles->callback([&app] { bundle(root_or_here(app), folders, block, to); });
+
+  auto* releases = cmd->add_subcommand("release", "for a moderator of the library: brings the blocks approved on its page, asks about each, signs them on this computer and hands the new catalogue in");
+  releases->add_option("nodes", rel.nodes, "nodes of one's own that go with them: those Karkas brings, or those of --folder");
+  releases->add_option("--key", rel.key, "the file with the key of the library; it is sent nowhere")->required();
+  releases->add_option("--withdraw", rel.withdraw, "a version nobody shall take any more: camera_2d@1")->allow_extra_args(false);
+  releases->add_option("--why", rel.why, "the reason, everybody who took it reads it");
+  releases->add_option("--address", rel.address, "of the library (default: [shop] library)");
+  releases->callback([&app] { release(root_or_here(app), rel, folders); });
 
   auto* keys = cmd->add_subcommand("key", "for who runs a library: makes the key that signs it, or shows the public half of the one that is there");
   keys->add_option("file", to, "outside of every project")->required();

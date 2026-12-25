@@ -33,6 +33,10 @@ struct Published {
 // Refused: a node that lacks something, one whose version was published with another text, one that takes what the library does not have.
 Result<Published> publish(const Catalogue& c, const PublishOptions& o);
 
+// A block as one file, to be handed in on the page of the library (docs/adr/0107). `library`: what Karkas brings and the internet has; a
+// node that lacks something beside it is refused, as `release` would.
+Result<std::string> bundle(const Catalogue& library, const Node& n);
+
 // Reads a file behind an address, not more than `most` bytes of it.
 using Get = std::function<Result<std::string>(const std::string& url, std::size_t most)>;
 struct UpdateOptions {
@@ -51,6 +55,27 @@ Result<Updated> update(const Get& get, const std::filesystem::path& store, const
 std::string to_text(const Updated& u);
 std::string to_json(const Updated& u);          // one line, for a program
 Updated updated_from(std::string_view json);
+
+// Sends JSON to an address; the answer, or an error with what the other side said.
+using Post = std::function<Result<std::string>(const std::string& url, const std::string& body)>;
+struct ReleaseOptions {
+  std::string address;
+  std::string secret;                   // the key of the library
+  std::string date;                     // "2026-12-25"
+  std::filesystem::path store;          // library_store(): it is brought up to date first, an older catalogue is refused
+  std::vector<std::string> nodes;       // of `c`, to publish with them
+  std::vector<Withdrawn> withdraw;
+  // The last word on a block a moderator approved on the page: `code` is the folder with its files, `before` the version the library has.
+  std::function<bool(const Node& n, const Node* before, const std::filesystem::path& code)> agree;
+};
+struct Released {
+  int serial = 0;
+  std::vector<std::string> blocks;      // "ann/steps 1"
+  std::vector<std::string> left;        // approved and not signed: "ann/steps 1: why"
+};
+// Signs what the moderator approved and hands the new catalogue to the address. The key and the signing stay on this computer: the server
+// has only what everybody may read (docs/adr/0107).
+Result<Released> release(Catalogue c, const Get& get, const Post& post, const ReleaseOptions& o);
 
 // What the library says of a block a project took: there is a newer version, or the one it has was withdrawn.
 struct News {

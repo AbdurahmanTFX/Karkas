@@ -1673,6 +1673,19 @@
 - **All 28 blocks and 4 kits lack nothing**: author, description in English and Russian, limits, examples. Twelve C++ blocks are templates now and take any type (their version is 2); before, one had to put a type into their code.
 - Found on the way: a kit could not fulfil the rules (they asked for a description, the check of a node forbade it every file); the example of `job_queue` used C++23, a project of Karkas builds C++20.
 - Not there yet: a newer version is told of, but taking it into a project that has the older one is work by hand; two authors cannot have a block of the same name; nobody but the owner of the key publishes.
-- Found by the suite: a C++ block that is a header alone counts as unwritten, a paid worker would be sent to it. The twelve have a source file, `check_node` asks for one; for blocks outside the library it is open (T-0025).
+- Found by the suite: a C++ block that is a header alone counts as unwritten, a paid worker would be sent to it. The twelve have a source file, `check_node` asks for one; for blocks outside the library it was open (T-0025, repaired below).
 - Checked: 2039 of 2039 tests, `karkas check` 0 errors and 23 warnings as before; the tests of the ten C++ blocks measured anew notice 97 to 100 % of the small wrong changes. Against the live address: all 37 files are the ones that were made,
   `shop update` brings 32 blocks into an empty folder and says "nothing new" the second time, the button of the window does the same; without a network it fails and the blocks stay. `cache` and `router` taken into a new C++ project build and pass (17 tests).
+
+## The library of all: a moderator before it, sign-in, and T-0025 (2026-12-25)
+
+- The user's word: repair the fault that was found, every block passes the user as the moderator, people register with GitHub or Google, the account says who is a moderator.
+- **T-0025 is repaired** (C-0084): a C++ block that is a header alone, with a body for everything it declares, counts as written. It gets no skeleton, and `karkas implement` builds and tests what is there first; a worker is sent only to a block
+  whose tests fail. In doubt (a declaration without a body, a function of the card that is in no header) it counts as unwritten as before.
+- **A moderator before the library** (ADR 0107, C-0085 to C-0088): `karkas shop bundle <block>` makes the file an author hands in on the page, `karkas shop release --key <file>` signs what was approved on the moderator's computer, after a question
+  for each block. The idea of offering unchecked blocks with a mark is given up.
+- The server has a program and a database now (the same free address): sign-in by GitHub and Google, sending a block, the queue with the code and its differences, approve, return or refuse with a remark, the rules. It is not in this repository.
+- Not there yet: the sign-in is switched off until its owner has made an app at GitHub and at Google; the tests of a block of somebody else run in no isolation, a moderator only reads the code (the next stage); Karkas 0.4.1 has none of these commands.
+- Checked: 2055 of 2055 tests, `karkas check` 0 errors and 23 warnings as before, 27 tests of the server. On this computer the whole way: handed in, approved, signed after a yes, brought by the program. At the live address: the catalogue and all
+  blocks are byte for byte those of before, `shop update` works, a request from another page, without a sign-in or with a wrong signature is refused; an author's way was walked with a trial account, which was removed again. Not checked: a real
+  sign-in with GitHub or Google, and a real release at the live address.

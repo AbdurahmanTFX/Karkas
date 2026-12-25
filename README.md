@@ -100,7 +100,8 @@ last two), and with tests that were measured: how many small wrong changes of th
   more survive a restart; passwords also come on Argon2id.
 - **New blocks come from the internet** when you ask for them: `karkas library update`, or the button in the Library tab. The catalogue is
   signed and every block is checked against it. The blocks lie on your computer and need no network after that
-  ([ADR 0105](docs/adr/0105-the-library-in-the-internet.md)).
+  ([ADR 0105](docs/adr/0105-the-library-in-the-internet.md)). Every block passes a moderator before anybody gets it
+  ([ADR 0107](docs/adr/0107-a-moderator-stands-before-the-library.md)).
 - A block comes into the project as a change you approve, and nobody is paid to write it again. Your own blocks make a library of
   your own ([ADR 0096](docs/adr/0096-the-shop-of-nodes.md), [ADR 0103](docs/adr/0103-the-library-of-ready-blocks.md)).
 
