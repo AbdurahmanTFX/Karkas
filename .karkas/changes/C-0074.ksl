@@ -1,0 +1,7 @@
+@change C-0074
+from    mcp
+reason  a few words name the base they need too: a cache that survives a restart is cache on SQLite (ADR 0103)
+status  approved
+--- diff
+~ @block shop.wanted
++ inv     what only the code on a base gives is found with that base, by a line or by a few words

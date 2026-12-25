@@ -43,6 +43,9 @@ struct Row {
 struct Hit {
   const Node* node = nullptr;
   double score = 0;            // 0 to 1, what the hits are ordered by
+  // The words ask for what only the code on a base gives ("survives a restart"): which base, and which block has it, the node itself or
+  // one that comes along with it.
+  std::string base, base_node;
   std::vector<Row> functions;  // one for each that was asked for, in their order
   std::vector<Row> gives;
   [[nodiscard]] std::size_t met() const;  // lines it has something for

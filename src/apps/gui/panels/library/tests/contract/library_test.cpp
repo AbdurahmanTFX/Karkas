@@ -170,6 +170,24 @@ std::filesystem::path fake_cli(const test::TempDir& p) {
   return cli;
 }
 
+TEST_CASE("library: a block found by what only its code on a base does is opened on that base") {
+  const test::TempDir p;
+  python_project(p);
+  Window w(p.path());
+  const auto opened = [&](const char* words) {
+    w.type(words, 1300);
+    w.press("library_list", {"cache", "node"}, 1300);
+    return w.words(1300);
+  };
+  const auto plain = opened("cache");
+  CAPTURE(plain);
+  REQUIRE(base::contains(plain, "SQLite"));  // it may be chosen
+  CHECK_FALSE(base::contains(plain, "survives a restart"));
+  const auto kept = opened(" that is kept on the disk");  // the words go on
+  CAPTURE(kept);
+  CHECK(base::contains(kept, "survives a restart"));
+}
+
 TEST_CASE("library: a model is asked by Enter, about what is described, and by nothing else") {
   const test::TempDir p;
   python_project(p);

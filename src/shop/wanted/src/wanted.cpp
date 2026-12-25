@@ -3,7 +3,9 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <bitset>
 #include <cctype>
+#include <iterator>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -45,6 +47,38 @@ constexpr std::string_view kSame[] = {
     "grant allow permit give разрешить выдать",
     "revoke deny forbid запретить отнять",
 };
+
+// What people want the code on a base for, a row each, however they say it: it is kept over a restart, several processes know it, it is a
+// database, OWASP says so. With a '*' the word goes on in any way; what is only like one of these means something else ("restore", "to process").
+constexpr std::string_view kOfBases[] = {
+    "restart* reboot* persistent persistence persisted durable disk disks "
+    "перезапуск перезапуска перезапуске перезапуску перезапуском перезапусков перезагрузк* персистентн* диск диска диске диску",
+    "processes multiprocess процесс процесса процессу процессом процессы процессов процессам процессами процессах",
+    "database databases db sql sqlite* postgres* mysql mariadb база базы базе базу базой бд",
+    "owasp",
+};
+using Kinds = std::bitset<std::size(kOfBases)>;
+
+// The rows of these somebody speaks of.
+Kinds kinds_in(const Speech& text) {
+  struct Word {
+    std::u32string begins;
+    bool goes_on = false;
+  };
+  static const auto rows = [] {
+    std::vector<std::vector<Word>> out;
+    for (const auto row : kOfBases) {
+      auto& words = out.emplace_back();
+      for (const auto& w : base::split_ws(row)) words.push_back({speech(w).front(), w.ends_with('*')});
+    }
+    return out;
+  }();
+  Kinds out;
+  for (std::size_t i = 0; i < rows.size(); ++i) {
+    out[i] = std::ranges::any_of(text, [&](const auto& w) { return std::ranges::any_of(rows[i], [&](const Word& x) { return x.goes_on ? w.starts_with(x.begins) : w == x.begins; }); });
+  }
+  return out;
+}
 
 // What else asks for the same as this word, in whatever form it stands here.
 Speech others_for(std::u32string_view word) {
@@ -141,6 +175,27 @@ bool has_code(const Node& n, const std::string& language, const std::string& bas
   return std::ranges::any_of(n.variants(), [&](const std::string& v) { return (language.empty() || language_of(v) == language) && (base.empty() || base_of(v) == base); });
 }
 
+bool may_stand_on(const Node& n, const Base& b, const Filter& only) { return (only.base.empty() || only.base == b.id) && has_code(n, only.language, b.id); }
+
+// All a node says of itself, without what its code gives on a base.
+std::string own_words(const Node& n) {
+  std::string out = n.id + " " + n.purpose + " " + n.ru + " " + base::join(n.find, " ");
+  for (const auto& [_, text] : n.gives_ru) out += " " + text;
+  if (!n.block) return out;
+  for (const auto& p : n.block->ports) out += " " + p.signature();
+  for (const auto& i : n.block->invs) out += " " + i.text;
+  return out;
+}
+
+// How much of what is asked for only the code on this base has: the kinds of it the node does not speak of itself, and one for its name.
+std::size_t only_on(const Node& n, const Base& b, const Speech& asked) {
+  const auto name = speech(b.id + " " + b.name);
+  const bool named = std::ranges::any_of(asked, [&](const auto& w) { return std::ranges::any_of(name, [&](const auto& x) { return same_word(w, x); }); });
+  auto kinds = kinds_in(asked);
+  if (kinds.any()) kinds &= kinds_in(speech(b.id + " " + b.name + " " + b.text + " " + b.ru)) & ~kinds_in(speech(own_words(n)));
+  return kinds.count() + (named ? 1 : 0);
+}
+
 Said said_in_either(const Speech& gist, const std::string& english, const std::string& russian) {
   const auto a = said_in(gist, speech(english)), b = said_in(gist, speech(russian));
   return b.share > a.share ? b : a;
@@ -171,10 +226,27 @@ Row give_row(const Catalogue& c, const std::string& asked, const std::optional<p
       answers(said_in_either(says, i < n->block->invs.size() ? n->block->invs[i].text : "", ru == n->gives_ru.end() ? "" : ru->second), {.asked = asked, .node = n->id, .at = i});
     }
     for (const auto& b : n->bases) {
-      if ((only.base.empty() || only.base == b.id) && has_code(*n, only.language, b.id)) answers(said_in_either(says, b.name + " " + b.text, b.ru), {.asked = asked, .node = n->id, .base = b.id});
+      if (!may_stand_on(*n, b, only)) continue;
+      auto said = said_in_either(says, b.name + " " + b.text, b.ru);
+      if (fits(said) == Match::No && only_on(*n, b, speech(asked)) > 0) said = {.share = kNear, .words = said.words, .found = 2};  // in other words
+      answers(said, {.asked = asked, .node = n->id, .base = b.id});
     }
   }
   return row;
+}
+
+// The base whose code alone has what `asked` is about, of the node itself or of what comes along.
+void ask_for_base(Hit& h, const Speech& asked, const std::vector<const Node*>& of, const Filter& only) {
+  std::size_t most = 0;
+  for (const auto* n : of) {
+    for (const auto& b : n->bases) {
+      const auto found = may_stand_on(*n, b, only) ? only_on(*n, b, asked) : 0;
+      if (found <= most) continue;
+      most = found;
+      h.base = b.id;
+      h.base_node = n->id;
+    }
+  }
 }
 
 double worth(const std::vector<Row>& rows, const Node& of) {
@@ -239,6 +311,7 @@ std::vector<Hit> match(const Catalogue& c, const Wanted& w) {
   std::vector<std::optional<project::Claim>> claims;
   for (const auto& g : gives) claims.push_back(claim_of(c, g));
   const auto named = score_words(c, w.words);
+  const auto asked = speech(w.words);
   const bool words = !base::trim(w.words).empty();
   const auto lines = static_cast<double>(functions.size() + gives.size());
   std::vector<Hit> out;
@@ -258,6 +331,7 @@ std::vector<Hit> match(const Catalogue& c, const Wanted& w) {
     if (by_words <= 0 && by_lines < kEnough) continue;
     // A line said exactly counts as much as all the words together, more lines count more than they do.
     h.score = ((words ? by_words : 0) + by_lines * lines) / ((words ? 1 : 0) + lines);
+    ask_for_base(h, asked, of, w.filter);
     out.push_back(std::move(h));
   }
   const auto size = [&](const Hit& h) { return with_taken(c, *h.node).size(); };

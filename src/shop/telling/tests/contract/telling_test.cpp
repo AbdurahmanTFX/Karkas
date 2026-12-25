@@ -151,6 +151,23 @@ TEST_CASE("telling: whatever is asked of the shop") {
   CHECK(ask({.needs = {"keeps parcels"}}).starts_with("refused: "));
 }
 
+TEST_CASE("telling: a few words that need the code on a base are answered with that base (ADR 0103)") {
+  const test::TempDir project;
+  const auto web = shop::built_in();
+  auto ask = [&](const std::string& words, bool russian = false) {
+    const auto r = shop::answer(project.path(), web, {.wanted = {.words = words}, .russian = russian}, "mcp");
+    return r ? *r : "refused: " + r.error().message;
+  };
+  const auto cache = ask("a cache that survives a restart");
+  CHECK_MESSAGE(cache.starts_with("  cache  keeps what was computed for a while: a limit of entries, a time to live  (C/C++, JavaScript, Python; on SQLite too)\n"
+                                  "         only on SQLite: in a file: what was put survives a restart, several processes share it\n"), cache);
+  CHECK(base::contains(ask("кэш, который переживает перезапуск", true), "\n         only on SQLite: в файле: записи переживают перезапуск, они общие для нескольких процессов\n"));
+  // Of what comes along: whose code it is.
+  const auto login = ask("login, nobody is signed out by a restart");
+  CHECK_MESSAGE(base::contains(login, "only sessions on SQLite: nobody is signed out by a restart, "), login);
+  CHECK_FALSE(base::contains(ask("keeps values for a minute"), "only on"));
+}
+
 TEST_CASE("telling: a described block is answered line by line (ADR 0103)") {
   const test::TempDir project;
   auto ask = [&](const shop::Wanted& w) {

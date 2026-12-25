@@ -27,11 +27,13 @@ exactly, and chooses in a block that fits how it is made: "in another language, 
    such code for, and its own code where it has none, and says which ones those are. A base nothing of the choice stands on is an error that names those there are. `karkas shop pack` keeps the base of a block.
    In a project of several languages what works together comes in one of them: the first all of it has code in, one with code on the wanted base before others. `login` in C++ cannot call `passwords` in Python.
    Who asks for `login` in C++ all the same gets a card of `passwords` that says `lang=cpp` and has no code yet: the agents write it, and nothing in Python is laid in its place.
-6. **A block is described, not only named** (`shop.wanted`, no model): roughly, in a few words, or exactly, by its functions and by what it guarantees. Every line gets its answer: a block has it, has something like it, or
-   has not. A function fits by its name, by another word for the same (`enqueue`, `add`, «добавить») and by the number of its arguments; a guarantee by the words it says, in English or Russian, or by the comparison of claims
-   of ADR 0096 where it is a claim (`keeps(session)`) or that of a block (`cache.G3`). What only the code on a base gives answers a line too, with its base: "survives a restart" is `job_queue` on SQLite. Topic, language and
-   base are a condition, words are a weight. What comes along with a block answers for it (`login` brings `passwords`), but such a line counts half, and of a kit that is every line: whoever describes a block wants one, not
-   ten. Where no block gives all the guarantees, the smallest choices do.
+6. **A block is described, not only named** (`shop.wanted`, no model): roughly, in a few words, or exactly, by its functions and by what it guarantees. Every line gets its answer: a block has it, has something like it,
+   or has not. A function fits by its name, by another word for the same (`enqueue`, `add`, «добавить») and by the number of its arguments; a guarantee by the words it says, in English or Russian, or by the comparison of
+   claims of ADR 0096 where it is a claim (`keeps(session)`) or that of a block (`cache.G3`). What only the code on a base gives answers a line too, with its base: "survives a restart" is `job_queue` on SQLite. A few
+   words do the same: "a persistent cache" and «кэш на диске» are `cache` on SQLite, and its page opens there. What asks for a base is a short table (kept over a restart, known to several processes, a database, what
+   OWASP wants) and the names of the bases; what is only like such a word ("restore", "a queue to process pictures") asks for none. Topic, language and base are a condition, words are a weight. What comes along with a
+   block answers for it (`login` brings `passwords`), but such a line counts half, and of a kit that is every line: whoever describes a block wants one, not ten. Where no block gives all the guarantees, the smallest
+   choices do.
 7. **A model reads the library when somebody asks it to** (`karkas shop ask`, "Find with AI"; role `librarian`, tier cheap). It gets the description and what each block is for, does and guarantees, no code, and names at most
    five blocks, why they fit and what they lack. The program takes only blocks and bases there are and asks again for the rest. "None of them" is an answer too and says what a new block would have to do.
 8. **The library is a tab of the editor, in the place of the schema**, and no view of the side bar any more: on the left the search, the filters and the list, on the right one page. The first row of the list is the block one

@@ -263,6 +263,7 @@ queue of jobs, settings, search or undo. Each comes with its card and guarantees
 measure: how many small wrong changes of its code its tests notice. The button once more closes the tab.
 
 - **Search**: say in a few words what the block must do. The list follows every letter, without AI. "Topic", "Language" and "Base" keep only what fits.
+  What needs a base opens on it: "a cache that survives a restart" or "on the disk" is the cache on SQLite.
 - **The block you need**, the first row of the list, is described exactly: line by line, its functions and guarantees, as on a card. At the end of each
   line stands the block that has it (✓) or something like it (≈), with its base when only the code there does: "job_queue on SQLite" survives a
   restart. When only several blocks together give all the guarantees, the page names the smallest choices.

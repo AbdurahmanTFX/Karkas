@@ -87,6 +87,40 @@ TEST_CASE("wanted: a few words find a block, in English and in Russian, a filter
   CHECK_FALSE(has(found({.words = "cache", .filter = {.group = "web"}}), "cache"));
 }
 
+TEST_CASE("wanted: a few words that ask for what only the code on a base gives name that base") {
+  const auto base = [](const std::string& words, std::string_view id, const shop::Filter& only = {}) { return hit(shop::match(all(), {.words = words, .filter = only}), id).base; };
+  // Kept over a restart, known to several processes, in a database: however people say it.
+  for (const std::string words : {"a cache that survives a restart", "кэш, который переживает перезапуск", "хранить посчитанное минуту, не теряется при перезапуске", "persistent cache", "кэш на диске",
+                                  "cache on SQLite", "a cache several processes share", "кэш, общий для процессов", "cache in a database", "кэш в базе данных"}) {
+    CAPTURE(words);
+    CHECK(base(words, "cache") == "sqlite");
+  }
+  CHECK(base("rate limiter that holds after a restart", "rate_limiter") == "sqlite");
+  CHECK(base("повтор платежа и после перезапуска не проходит дважды", "idempotency") == "sqlite");
+  CHECK(base("поиск, индекс на диске", "search_index") == "sqlite");
+  CHECK(base("хранить пароли, Argon2id", "passwords") == "argon2");
+  CHECK(base("пароли на argon2", "passwords") == "argon2");
+  CHECK(base("пароли, как советует OWASP", "passwords") == "argon2");
+  // What the block does in any case needs none, nor does a word that is only like one of these.
+  for (const std::string words : {"keeps values for a minute, not more than a thousand", "a cache for the contents of files", "кеш со сроком жизни", "кэш, запись можно перезаписать", "a cache that restores what was there",
+                                  "a cache for each person"}) {
+    CAPTURE(words);
+    CHECK(base(words, "cache").empty());
+  }
+  CHECK(base("jobs for several workers, the urgent first", "job_queue").empty());
+  CHECK(base("a queue to process pictures", "job_queue").empty());
+  CHECK(base("очередь заданий, которую разбирают несколько работников", "job_queue").empty());
+  // Only where there is such code, and on no other base than the one that is asked for.
+  CHECK(base("a cache that survives a restart", "cache", {.language = "cpp"}).empty());
+  CHECK(base("a cache that survives a restart", "cache", {.language = "python", .base = "sqlite"}) == "sqlite");
+  // What comes along may have it.
+  const auto hits = shop::match(all(), {.words = "вход по паролю, перезапуск никого не разлогинит"});
+  for (const char* id : {"login", "sessions"}) {
+    CHECK(hit(hits, id).base == "sqlite");
+    CHECK(hit(hits, id).base_node == "sessions");
+  }
+}
+
 TEST_CASE("wanted: functions are matched by their names, by other words for the same, by how many arguments they take") {
   auto hits = shop::match(all(), {.functions = {"get(key)", "put(key, value) -> void", "count()"}});
   REQUIRE_FALSE(hits.empty());
@@ -133,6 +167,13 @@ TEST_CASE("wanted: what the code gives on a base answers a line too, with the ba
     const auto& row = hit(shop::match(all(), {.gives = {line}}), "job_queue").gives.front();
     CHECK(row.match == Match::Yes);
     CHECK(row.node == "job_queue");
+    CHECK(row.base == "sqlite");
+  }
+  // Said in other words it is something like it.
+  for (const char* line : {"is kept on the disk", "хранится в базе данных", "persistent"}) {
+    CAPTURE(line);
+    const auto& row = hit(shop::match(all(), {.gives = {line}}), "job_queue").gives.front();
+    CHECK(row.match == Match::Near);
     CHECK(row.base == "sqlite");
   }
   // Only where there is such code, and only on the base that is asked for.

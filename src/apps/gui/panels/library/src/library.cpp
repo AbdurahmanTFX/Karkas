@@ -23,12 +23,12 @@ namespace {
 
 constexpr float kLeastList = 17, kLeastPage = 24;  // side by side, in letters
 
-// What the code of a found block has to stand on for the description: "" = nothing.
+// What the code of a found block has to stand on for the description, its lines before its words: "" = nothing.
 std::string base_for(const shop::Hit* hit, const agents::Advice* advice) {
   if (advice != nullptr) return advice->base;
   if (hit == nullptr) return {};
   const auto it = std::ranges::find_if(hit->gives, [](const shop::Row& r) { return !r.base.empty(); });
-  return it == hit->gives.end() ? std::string() : it->base;
+  return it == hit->gives.end() ? hit->base : it->base;
 }
 
 }  // namespace

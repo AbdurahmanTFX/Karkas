@@ -54,16 +54,21 @@ std::string_view how(Fit f) {
 
 constexpr std::size_t kMostHits = 8;  // told of a description line by line: the others have less of it
 
+// "on SQLite: jobs survive a restart, ..." of `n` itself, "job_queue on SQLite: ..." of what comes along with it. "": no code stands on that.
+std::string on_base(const Catalogue& c, const Node& n, const std::string& has, const std::string& base, bool russian) {
+  const auto* of = c.find(has);
+  const auto* on = of == nullptr ? nullptr : of->stands_on(base);
+  if (on == nullptr) return {};
+  return fmt::format("{}on {}: {}", has == n.id ? "" : has + " ", on->name, russian && !on->ru.empty() ? on->ru : on->text);
+}
+
 // "has get(key): get(key) -> value", "near count(): size() -> int", "lacks fly()", of a kit with who of it does so. What only the code on a
 // base gives is said with the base: "has survives a restart: on SQLite: ...".
 std::string row_text(const Catalogue& c, const Node& n, const Row& r, bool function, bool russian) {
   if (r.match == Match::No) return "lacks " + r.asked;
   const auto& has = *c.find(r.node);
-  const bool own = r.node == n.id;
-  std::string what;
-  if (const auto* on = has.stands_on(r.base); on != nullptr) what = fmt::format("{}on {}: {}", own ? "" : r.node + " ", on->name, russian && !on->ru.empty() ? on->ru : on->text);
-  else if (function) what = has.block->ports[r.at].signature() + (own ? "" : " of " + r.node);
-  else what = has.block->gives[r.at].ref();
+  auto what = on_base(c, n, r.node, r.base, russian);
+  if (what.empty()) what = function ? has.block->ports[r.at].signature() + (r.node == n.id ? "" : " of " + r.node) : has.block->gives[r.at].ref();
   return fmt::format("{} {}: {}", r.match == Match::Yes ? "has" : "near", r.asked, what);
 }
 
@@ -106,14 +111,17 @@ std::string list_text(const Catalogue& c, bool russian, const Filter& only) {
 std::string to_text(const Catalogue& c, const std::vector<Hit>& hits, bool russian) {
   std::vector<const Node*> nodes;
   for (const auto& h : hits) nodes.push_back(h.node);
-  if (hits.empty() || hits.front().functions.size() + hits.front().gives.size() == 0) return list_text(nodes, russian);
-  if (nodes.size() > kMostHits) nodes.resize(kMostHits);
+  if (!hits.empty() && hits.front().functions.size() + hits.front().gives.size() > 0 && nodes.size() > kMostHits) nodes.resize(kMostHits);
   std::string out;
   const auto width = width_of(nodes);
   for (std::size_t i = 0; i < nodes.size(); ++i) {
     out += line_of(*nodes[i], width, russian);
     for (const auto& r : hits[i].functions) out += std::string(width + 4, ' ') + row_text(c, *nodes[i], r, true, russian) + "\n";
     for (const auto& r : hits[i].gives) out += std::string(width + 4, ' ') + row_text(c, *nodes[i], r, false, russian) + "\n";
+    // What the words ask for and only the code on a base has, unless a line has just said so.
+    const auto same = [&](const Row& r) { return r.base == hits[i].base && r.node == hits[i].base_node; };
+    const auto only = std::ranges::any_of(hits[i].gives, same) ? "" : on_base(c, *nodes[i], hits[i].base_node, hits[i].base, russian);
+    if (!only.empty()) out += std::string(width + 4, ' ') + "only " + only + "\n";
   }
   if (hits.size() > nodes.size()) out += fmt::format("  and {} with less of it\n", hits.size() - nodes.size());
   return out;
