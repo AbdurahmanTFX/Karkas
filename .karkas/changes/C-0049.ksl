@@ -1,0 +1,8 @@
+@change C-0049
+from    mcp
+reason  The notes assistant answers in the chat too and knows the conversation before the request (ADR 0098)
+status  approved
+--- diff
+~ @block agents.engine.ticket
+- fn notes(desk, request, scope) -> Result<string>
++ fn notes(desk, request, scope, before) -> Result<string>

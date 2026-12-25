@@ -1,0 +1,12 @@
+@change C-0008
+from    mcp
+reason  ADR 0093: the designer looks at screenshots of the result; the chat switches the tester and the designer off
+status  approved
+--- diff
+~ @block libs.agents
++ fn take_screenshot(ShotTarget, ShotSize, out) -> Result<path>
++ call libs.runner:run
++ inv the designer writes no file of the project: it takes screenshots, reads the code and reports what the picture lacks
++ inv a tester switched off in karkas.toml writes no new test; the project's existing tests still decide whether a ticket closes
+~ @block libs.mcp
++ inv a turn carries pictures only from .karkas/design/ of its project

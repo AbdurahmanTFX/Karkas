@@ -1,0 +1,29 @@
+// Turns the uneven time of frames into even steps of a simulation: the same game on a fast and on a slow machine.
+//
+//   for (let n = steps.advance(secondsOfTheFrame); n > 0; n -= 1) world.step(dt);
+//   draw(between(world.before, world.now, steps.blend()));
+export class FixedStep {
+  // Seconds of a step; steps after one frame at most.
+  constructor(dt, most = 5) {
+    this.dt = dt;
+    this.most = most;
+    this.behind = 0; // seconds that are no step yet
+  }
+
+  // `elapsed`: seconds since the last frame. The steps to make now.
+  advance(elapsed) {
+    this.behind += Math.max(0, elapsed);
+    const steps = Math.floor(this.behind / this.dt);
+    if (steps > this.most) {
+      this.behind = 0;
+      return this.most;
+    }
+    this.behind = Math.max(0, this.behind - steps * this.dt);
+    return steps;
+  }
+
+  // 0 to 1.
+  blend() {
+    return this.behind / this.dt;
+  }
+}

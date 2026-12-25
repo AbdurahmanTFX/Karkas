@@ -1,0 +1,45 @@
+@node sessions
+ru      помнит, кто вошёл: случайный токен, срок без активности и предельный срок, выход со всех устройств
+find    session token login cookie logout remember signed in auth сессия сеанс токен вход выход авторизация куки
+group   web
+version 1
+G1      открытый сеанс находится по своему токену и ни по чему другому
+G2      сеанс кончается, когда им долго не пользовались, и после предельного срока в любом случае
+G3      токен состоит из 32 случайных байт и не повторяется
+G4      закрытый сеанс исчезает сразу, можно закрыть все сеансы пользователя
+base    sqlite SQLite: nobody is signed out by a restart, the file holds only hashes of the tokens
+base_ru sqlite SQLite: перезапуск никого не разлогинит, в файле лежат только хеши токенов
+install javascript.sqlite Node 22.13+
+checked cpp code=e736baf1b56ad092 all=1.00 G1=0.88 G2=1.00 G3=0.67 G4=1.00
+checked javascript code=ab2973b396361b11 all=1.00 G1=1.00 G2=1.00 G3=1.00 G4=1.00
+checked python code=eeff46e2d2aba817 all=1.00 G1=0.90 G2=1.00 G3=0.75 G4=1.00
+checked javascript.sqlite code=63d7417f7447cf98 all=1.00 G1=1.00 G2=1.00 G3=1.00 G4=1.00
+checked python.sqlite code=cd22bc304ba3f6be all=1.00 G1=1.00 G2=1.00 G3=1.00 G4=1.00
+
+@block sessions
+purpose remembers who is signed in by a random token, for a limited time
+kind    leaf
+thread  main
+est     S
+fn      open(user) -> token
+fn      find(token) -> user
+fn      close(token) -> bool
+fn      close_all(user) -> int
+fn      size() -> int
+inv     an open session is found by its token and by nothing else
+inv     a session ends when nobody used it for a while, and after its longest time in any case
+inv     a token is 32 random bytes and never given twice
+inv     a closed session is gone at once, also all of a user together
+give    sessions.G1 keeps(session) ev=find,open
+give    sessions.G2 drops(session) @expired ev=find,open
+give    sessions.G3 computes(session_token) ev=open
+give    sessions.G4 drops(session) @closed ev=close,close_all
+proof   sessions.G1 "an open session is found by its token"
+proof   sessions.G1 "a session that is used goes on"
+proof   sessions.G2 "a session nobody used ends"
+proof   sessions.G2 "a session ends after its longest time though it is used"
+proof   sessions.G2 "sessions that ended do not stay in memory"
+proof   sessions.G3 "a token is long and random"
+proof   sessions.G3 "a token that is taken is drawn again"
+proof   sessions.G4 "a closed session is gone"
+proof   sessions.G4 "every session of a user is closed at once"

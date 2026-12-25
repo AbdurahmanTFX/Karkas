@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.29)
-project(karkas VERSION 0.3.2 LANGUAGES C CXX)
+project(karkas VERSION 0.4.1 LANGUAGES C CXX)
 # The version shown by --version and in package names: PROJECT_VERSION plus a pre-release label
 # ("-beta.1"); the label is empty for a release.
 set(KARKAS_VERSION_LABEL "")
@@ -63,30 +63,20 @@ include(Warnings)
 include(Sanitizers)
 include(Dependencies)
 include(ThirdPartyTargets)
-include(KarkasHelpers)
+include(KarkasBlocks)
 
 if(KARKAS_TESTS)
   enable_testing()
 endif()
 
-# Embedded templates (prompts and target-project templates) ----------------
-add_subdirectory(templates)
-
+# The program: one library per block of src/, linked by the cards (docs/adr/0094).
 if(KARKAS_TESTS)
   add_subdirectory(tests/support)
 endif()
-
-# Libraries bottom-up (6.1): core → index → code/runner/llm/metrics → agents/mcp/layout.
-foreach(lib core index code runner llm metrics hsgm agents mcp layout)
-  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libs/${lib}/CMakeLists.txt")
-    add_subdirectory(libs/${lib})
-  endif()
-endforeach()
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/cli/CMakeLists.txt")
-  add_subdirectory(apps/cli)
-endif()
-if(KARKAS_GUI AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/gui/CMakeLists.txt")
-  add_subdirectory(apps/gui)
+add_subdirectory(src)
+if(KARKAS_TESTS)
+  add_subdirectory(tests/integration)
+  add_subdirectory(tests/nodes)
 endif()
 
 include(Packaging)

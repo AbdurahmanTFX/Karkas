@@ -1,0 +1,251 @@
+#include "pieces.hpp"
+
+#include <fmt/format.h>
+
+#include <algorithm>
+#include <filesystem>
+#include <regex>
+#include <system_error>
+
+#include "kk/analysis/analyzer.hpp"
+#include "kk/analysis/code_analyzer.hpp"
+#include "kk/analysis/signature.hpp"
+#include "kk/base/paths.hpp"
+#include "kk/base/text.hpp"
+#include "kk/edit/gen.hpp"
+#include "kk/project/lang.hpp"
+#include "kk/shop/taking.hpp"
+
+namespace kk::shop {
+
+namespace {
+
+// "a, b = f(1, 2), { c = 3 } = {}" in its three pieces; `text` begins after the bracket, the end is the one that closes it.
+std::vector<std::string> split_params(std::string_view text) {
+  std::vector<std::string> out(1);
+  int depth = 0;
+  char quote = 0;
+  for (const char c : text) {
+    if (quote != 0) {
+      if (c == quote) quote = 0;
+    } else if (c == '\'' || c == '"') {
+      quote = c;
+    } else if (c == '(' || c == '[' || c == '{') {
+      ++depth;
+    } else if (c == ')' || c == ']' || c == '}') {
+      if (depth-- == 0) break;
+    } else if (c == ',' && depth == 0) {
+      out.emplace_back();
+      continue;
+    }
+    out.back() += c;
+  }
+  std::vector<std::string> pieces;
+  for (const auto& piece : out) {
+    if (const auto p = base::trim(piece); !p.empty()) pieces.emplace_back(p);
+  }
+  return pieces;
+}
+
+// "ttl = 0" -> "ttl?", "**fields" -> "fields?", "{ level = 'info', now } = {}" -> "{level?, now}?".
+std::string short_param(const std::string& piece) {
+  if (piece.starts_with('{')) {
+    std::vector<std::string> names;
+    for (const auto& p : split_params(std::string_view(piece).substr(1))) names.push_back(short_param(p));
+    return "{" + base::join(names, ", ") + "}" + (piece.ends_with('}') && !piece.ends_with("= {}") ? "" : "?");
+  }
+  const auto name = std::string(base::trim(std::string_view(piece).substr(0, piece.find('='))));
+  const auto stars = name.find_first_not_of("*.");
+  return name.substr(stars == std::string::npos ? name.size() : stars) + (stars != 0 || name.size() < piece.size() ? "?" : "");
+}
+
+struct Definition {
+  std::string name;                 // "close_all", "constructor"
+  std::string owner;                // the class it stands in
+  std::vector<std::string> params;  // short ones
+};
+
+// The functions and methods a file of Python or JavaScript defines.
+std::vector<Definition> definitions_of(const std::string& text, const std::string& language) {
+  static const std::regex kPython("(^|\n)( *)(?:async )?(class|def) ([A-Za-z_][A-Za-z0-9_]*)(\\(?)");
+  static const std::regex kScript("(^|\n)( *)(?:export )?(?:async )?(class |function )?([A-Za-z_$][A-Za-z0-9_$]*)(\\(?)");
+  std::vector<Definition> out;
+  std::string owner;
+  for (std::sregex_iterator it(text.begin(), text.end(), language == "python" ? kPython : kScript), end; it != end; ++it) {
+    const auto& m = *it;
+    const auto word = std::string(base::trim(m[3].str()));
+    if (word == "class") {
+      owner = m[4];
+      continue;
+    }
+    if (m[5].length() == 0 || (word.empty() && m[2].length() != 2)) continue;
+    if (m[2].length() == 0) owner.clear();
+    Definition d{base::to_ident(m[4].str()), owner, {}};
+    for (const auto& piece : split_params(std::string_view(text).substr(static_cast<std::size_t>(m.position(0) + m.length(0))))) {
+      if (piece != "self" && piece != "*") d.params.push_back(short_param(piece));
+    }
+    out.push_back(std::move(d));
+  }
+  return out;
+}
+
+std::vector<Definition> code_of(const Node& n, const std::string& variant) {
+  std::vector<Definition> out;
+  for (const auto& [path, text] : n.files_of(variant)) {
+    if (path.starts_with("tests/")) continue;
+    for (auto& d : definitions_of(text, language_of(variant))) out.push_back(std::move(d));
+  }
+  return out;
+}
+
+std::string card_type(const std::string& type) { return base::replace_all(analysis::card_type(type), "std::", ""); }
+
+std::vector<project::Port> with_header_types(const Node& n, const std::string& variant) {
+  analysis::CodeAnalyzer analyzer;
+  std::vector<analysis::SymbolFact> symbols;
+  for (const auto& [path, text] : n.files_of(variant)) {
+    if (!path.starts_with("api/")) continue;
+    for (auto& x : analyzer.analyze({path, n.id, "api", "", 0, false}, text).symbols) {
+      if ((x.kind == "method" || x.kind == "function") && !x.signature.empty()) symbols.push_back(std::move(x));
+    }
+  }
+  auto ports = n.block->ports;
+  for (auto& p : ports) {
+    const analysis::SymbolFact* found = nullptr;
+    for (const auto& x : symbols) {
+      if (base::to_ident(x.name) == p.name && (found == nullptr || x.params == static_cast<int>(p.params.size()))) found = &x;
+    }
+    if (found == nullptr) continue;
+    const auto signature = analysis::decode_signature(found->signature);
+    p.ret = card_type(signature.ret);
+    if (signature.params.size() == p.params.size()) continue;
+    p.params.clear();
+    for (const auto& [type, name] : signature.params) p.params.push_back(name.empty() ? card_type(type) : name);
+  }
+  return ports;
+}
+
+// "api/cache.hpp" in the folders of this project.
+std::string place(const project::Dirs& dirs, const std::string& path) {
+  for (const auto& [usual, own] : {std::pair("api/", &dirs.api), std::pair("impl/", &dirs.impl), std::pair("tests/", &dirs.tests)}) {
+    if (path.starts_with(usual)) return *own + "/" + path.substr(std::string_view(usual).size());
+  }
+  return path;
+}
+
+}  // namespace
+
+std::map<std::string, std::string> files_in(const project::Schema& s, const std::string& block, const Node& n, const std::string& variant) {
+  const bool page = project::is_page_project(s.project);
+  const auto dir = base::rel_str(s.root, s.block_dir(block));
+  std::map<std::string, std::string> out;
+  for (const auto& [path, text] : n.files_of(variant)) {
+    const bool test = path.starts_with("tests/");
+    out[dir + "/" + place(s.project.dirs, path)] = !page ? text : test ? as_required_test(text) : as_classic_script(text, edit::script_global(block));
+  }
+  return out;
+}
+
+bool same_as_given(const project::Schema& s, const std::string& path, const std::string& text) {
+  const auto there = base::read_file(s.root / path);
+  return there && (*there == text || base::replace_all(*there, "\r\n", "\n") == text);
+}
+
+std::string untouched_variant(const project::Schema& s, const std::string& block, const Node& n) {
+  for (const auto& v : n.variants()) {
+    const auto files = files_in(s, block, n, v);
+    if (!files.empty() && std::ranges::all_of(files, [&](const auto& f) { return same_as_given(s, f.first, f.second); })) return v;
+  }
+  return "";
+}
+
+std::string in_the_way(const project::Schema& s, const std::string& block, const Node& n, const std::string& has, const std::string& variant) {
+  const auto there = files_in(s, block, n, has);
+  for (const auto& [path, text] : files_in(s, block, n, variant)) {
+    std::error_code ec;
+    if (there.contains(path) || !std::filesystem::exists(s.root / path, ec) || same_as_given(s, path, text)) continue;
+    return fmt::format("{}: {} is there already and is not of the library: move it away first", block, path);
+  }
+  return "";
+}
+
+std::vector<project::Port> functions_of(const Node& n, const std::string& variant) {
+  if (language_of(variant) == "cpp") return with_header_types(n, variant);
+  auto ports = n.block->ports;
+  const auto code = code_of(n, variant);
+  for (auto& p : ports) {
+    const auto it = std::ranges::find(code, p.name, &Definition::name);
+    if (it == code.end()) continue;
+    auto params = it->params;
+    for (std::size_t i = 0; i < params.size(); ++i) {
+      if (!params[i].starts_with('{')) continue;  // options by name: a word on the card
+      const std::string name = i < p.params.size() ? p.params[i] : "options";
+      params[i] = name + (params[i].ends_with('?') ? "?" : "");
+    }
+    p.params = std::move(params);
+  }
+  return ports;
+}
+
+std::string made_with(const Node& n, const std::string& variant) {
+  if (language_of(variant) == "cpp") return "";
+  const auto code = code_of(n, variant);
+  const auto maker = std::ranges::find_if(code, [](const Definition& d) { return d.name == "constructor" || d.name == "__init__" || d.name == "init"; });
+  return maker == code.end() || maker->owner.empty() ? "" : fmt::format("{}({})", maker->owner, base::join(maker->params, ", "));
+}
+
+std::string variant_for(const project::Project& p, const Node& n, std::string_view language, const std::vector<std::string>& bases) {
+  std::vector<std::string> languages;
+  if (!language.empty()) languages.emplace_back(language);
+  else for (const auto* l : project::project_languages(p)) languages.push_back(l->id);
+  const auto has = n.variants();
+  for (const auto& b : bases) {
+    for (const auto& l : languages) {
+      if (const auto on = fmt::format("{}.{}", l, b); std::ranges::contains(has, on)) return on;
+    }
+  }
+  for (const auto& l : languages) {
+    if (const auto first = std::ranges::find(has, l, language_of); first != has.end()) return *first;
+  }
+  return "";
+}
+
+std::string as_classic_script(std::string_view module, std::string_view global) {
+  static const std::regex kExport("^export (async function|function|class|const|let) ([A-Za-z_$][A-Za-z0-9_$]*)");
+  std::string head, body;
+  std::vector<std::string> names;
+  bool above = true;  // the comment a file begins with
+  for (const auto& line : base::split(module, '\n', false)) {
+    above = above && line.starts_with("//");
+    std::smatch m;
+    if (std::regex_search(line, m, kExport)) names.push_back(m[2]);
+    const auto text = m.empty() ? line : line.substr(std::string_view("export ").size());
+    if (above) head += text + "\n";
+    else if (text.empty()) body += "\n";
+    else body += "  " + text + "\n";
+  }
+  while (body.ends_with("\n\n")) body.pop_back();
+  std::string fields;
+  for (const auto& n : names) fields += (fields.empty() ? "" : ", ") + n + ": " + n;
+  return fmt::format("{}var {} = (function () {{\n{}\n  return {{ {} }};\n}})();\n\nif (typeof module !== \"undefined\") module.exports = {};\n", head, global,
+                     body.starts_with("\n") ? body.substr(1) : body, fields, global);
+}
+
+std::string as_required_test(std::string_view module) {
+  static const std::regex kImport(R"(^import (.+) from ('[^']+');$)");
+  std::string out;
+  for (const auto& line : base::split(module, '\n', false)) out += std::regex_replace(line, kImport, "const $1 = require($2);") + "\n";
+  out.pop_back();  // the text ends with one, the split gave an empty line for it
+  return out;
+}
+
+std::optional<std::string> needs_node(const Node& n, std::string_view variant) {
+  static const std::regex kNode("from '(node:[a-z_/]+)'");
+  for (const auto& [path, text] : n.files_of(variant)) {
+    std::smatch m;
+    if (!path.starts_with("tests/") && std::regex_search(text, m, kNode)) return m[1];
+  }
+  return std::nullopt;
+}
+
+}  // namespace kk::shop

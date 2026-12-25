@@ -1,0 +1,14 @@
+@block project.config
+purpose karkas.toml: models, levels, prices, limits, agents
+kind    shared
+thread  any
+fn      key_env_problem(s) -> string
+fn      tier(name) -> ModelTier*
+fn      pin(block, role) -> Pin
+fn      write_config_value(project_root, section, key, value) -> VoidResult
+fn      activate_mode(cfg) -> void
+fn      load_config(project_root) -> Result<Config>
+fn      assistant_tier() -> string
+use     base.os
+use     base.text
+inv     API keys are named by their environment variable, never stored

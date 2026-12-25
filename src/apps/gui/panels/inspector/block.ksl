@@ -1,0 +1,30 @@
+@block apps.gui.panels.inspector
+purpose the selected block or the project: card, guarantees, pins, remarks, team
+kind    leaf
+thread  main
+est     M
+fn      draw(m) -> void
+fn      draw_empty() -> void
+call    analysis.index:block
+call    analysis.index:children_of
+call    edit.cards:accept_request
+call    edit.init:write_block_guides
+call    apps.gui.panels.tiles:begin
+call    apps.gui.panels.tiles:alone
+call    apps.gui.panels.tiles:header
+call    apps.gui.state:settings_changed
+call    apps.gui.state:title
+call    apps.gui.state:open_file
+call    apps.gui.work.model:open_block_folder via=queue
+call    apps.gui.work.model:propose via=queue
+call    apps.gui.work.model:link_mention via=queue
+call    apps.gui.state:run_command
+call    apps.gui.work.model:confirm_guarantees via=queue
+use     base.os
+use     base.text
+use     project.model
+use     project.records
+use     project.schema
+use     apps.gui.look
+use     apps.gui.widgets
+inv     a card edited here goes through the checked preview

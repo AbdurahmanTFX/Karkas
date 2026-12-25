@@ -1,0 +1,48 @@
+@node job_queue
+ru      очередь заданий: срочные вперёд, упавшие повторяются, брошенные отдаются другому работнику
+find    job task queue worker priority dead letter visibility timeout очередь задач заданий фоновые работник приоритет
+group   work
+version 1
+G1      первым отдаётся самое срочное задание, среди равных то, что ждёт дольше
+G2      взятое задание не достаётся никому другому, пока идёт его время
+G3      если работник молчит, задание отдаётся снова, а опоздавший ответ не считается
+G4      упавшее задание возвращается за равными ему, столько раз, сколько попыток разрешено
+G5      задание, у которого кончились попытки, отложено, а не потеряно
+base    sqlite SQLite: jobs survive a restart, several processes work on one queue
+base_ru sqlite SQLite: задачи переживают перезапуск, одну очередь разбирают несколько процессов
+install javascript.sqlite Node 22.13+
+checked cpp code=57b50544653ef270 all=0.99 G1=0.62 G2=0.94 G3=0.81 G4=0.69 G5=0.60
+checked javascript code=48768c804b7b7b35 all=0.97 G1=0.29 G2=0.83 G3=0.92 G4=0.57 G5=0.60
+checked python code=7413e0a4fb876dea all=0.97 G1=0.29 G2=0.92 G3=0.92 G4=0.92 G5=0.75
+checked javascript.sqlite code=164f59a3eea4f6ec all=0.94 G1=0.67 G2=0.91 G3=0.82 G4=0.75 G5=0.67
+checked python.sqlite code=819fefff3da0fb49 all=0.94 G1=0.50 G2=0.92 G3=0.79 G4=1.00 G5=0.75
+
+@block job_queue
+purpose holds jobs for workers: the urgent first, a failed one again, a lost one to somebody else
+kind    leaf
+thread  main
+est     M
+fn      add(job, urgency) -> int
+fn      take() -> job
+fn      done(taken) -> bool
+fn      failed(taken) -> bool
+fn      dead() -> job[]
+fn      size() -> int
+inv     the most urgent job is given first, among equals the one that waits longest
+inv     a job that was taken is given to nobody else while its time lasts
+inv     a job whose worker does not answer in time is given again, the late answer counts for nothing
+inv     a failed job comes again behind its equals, as often as the attempts allow
+inv     a job whose attempts are used up is kept aside and not lost
+give    job_queue.G1 orders(job) ev=take,add
+give    job_queue.G2 keeps(taken_job) ev=take,done
+give    job_queue.G3 restores(job) @expired ev=take,done
+give    job_queue.G4 repeats(job) @failing ev=failed,take
+give    job_queue.G5 keeps(dead_job) @exhausted ev=dead,failed
+proof   job_queue.G1 "the urgent first, among equals the older one"
+proof   job_queue.G2 "a taken job is given to nobody else"
+proof   job_queue.G2 "a job that is done is gone"
+proof   job_queue.G3 "a job whose worker is silent is given again"
+proof   job_queue.G3 "the answer of a worker that came too late counts for nothing"
+proof   job_queue.G4 "a failed job comes again behind its equals"
+proof   job_queue.G5 "a job that always fails is kept aside"
+proof   job_queue.G5 "a job whose workers always vanish is kept aside too"

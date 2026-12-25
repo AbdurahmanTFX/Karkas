@@ -1,0 +1,57 @@
+@block apps.gui.shell.frame
+purpose the window put together: menus, search of everything, dialogs, status bar
+kind    leaf
+thread  main
+est     M
+fn      draw(m) -> void
+fn      request() -> Request
+fn      quit_requested() -> bool
+fn      take_open_request() -> optional<filesystem::path>
+fn      open_settings(project) -> void
+fn      open_prototype() -> void
+fn      open_chat() -> void
+fn      reset_layout() -> void
+call    analysis.index:block
+call    edit.cards:op_remove_block
+call    edit.cards:op_add_block
+call    edit.cards:op_rename
+call    edit.init:write_block_guides
+call    apps.gui.canvas:set_all_levels
+call    apps.gui.canvas:set_locked
+call    apps.gui.canvas:begin_frame
+call    apps.gui.pages:draw
+call    apps.gui.pages:fetching_models
+call    apps.gui.pages:poll
+call    apps.gui.panels.bottom:draw
+call    apps.gui.panels.chat:draw_window
+call    apps.gui.panels.chat:follow_selection
+call    apps.gui.panels.console:start
+call    apps.gui.panels.console:draw_buttons
+call    apps.gui.panels.console:follow
+call    apps.gui.panels.editor:save_notes
+call    apps.gui.panels.editor:begin_frame
+call    apps.gui.panels.editor:begin_window
+call    apps.gui.panels.inspector:draw
+call    apps.gui.panels.inspector:draw_empty
+call    apps.gui.panels.side:draw
+call    apps.gui.panels.side:draw_activity_bar
+call    apps.gui.panels.tiles:show_tab
+call    apps.gui.panels.tiles:tab_visible
+call    apps.gui.panels.tiles:menu_items
+call    apps.gui.state:settings_changed
+call    apps.gui.state:title
+call    apps.gui.state:open_file
+call    apps.gui.work.model:propose via=queue
+call    apps.gui.work.model:open_folder via=queue
+call    apps.gui.work.model:undo via=queue
+call    apps.gui.work.sessions:busy
+call    apps.gui.work.sessions:current_ticket
+call    apps.gui.panels.library:draw
+use     base.text
+use     project.config
+use     project.model
+use     project.records
+use     project.schema
+use     apps.gui.look
+use     apps.gui.widgets
+inv     Esc clears the selection only when no field, menu or dialog takes it

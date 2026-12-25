@@ -1,0 +1,25 @@
+@block apps.mcp
+purpose MCP server over stdio (JSON-RPC 2.0)
+kind    leaf
+thread  main
+est     L
+fn      serve(in, out) -> int
+fn      tools_json() -> string
+fn      handle(line) -> optional<string>
+call    analysis.index:block
+call    analysis.index:snapshot
+call    analysis.index:update
+call    analysis.views:view
+call    analysis.views:overview
+call    analysis.views:status
+call    shop.telling:answer
+call    shop.catalogue:open_shop
+use     base.templates
+use     base.text
+use     project.model
+use     project.records
+use     project.schema
+use     base.os
+inv     stdout carries only protocol messages
+inv     a turn carries pictures only from .karkas/design/ of its project
+inv     a note that names the ticket of a bug makes no new ticket: it goes back to that one, unless it is said to be another bug

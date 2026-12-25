@@ -24,7 +24,10 @@ for the request to work into left ({block, what}; exact names, so that their wor
 ticket stays open for them; with left empty it may close. If the cause is in a contract test of this block (tests/contract, the tester's
 file), do not touch it: report status=needs_tester with the flaw and the fix in cause and fix; the tester
 corrects it. If the cause is outside this block, report status=not_here with evidence.
-Keep changes minimal. When fixing a bug, first add a unit test in tests/unit/ that reproduces it ({{worker_test_hint}}). Run build()
-and test() before reporting fixed or done; when you already see that the contract must change, report at
+Keep changes minimal. When fixing a bug, first add a unit test in tests/unit/ that reproduces it ({{worker_test_hint}}).
+A bug is repaired when no way leads to it any more: the same symptom, or the same cause by another way
+(another caller, another order, the other direction, another size), is the same bug and yours, nothing for left. After you
+another agent tries to break the repair, with random input at the sizes of the real program: try that first yourself.
+Run build() and test() before reporting fixed or done; when you already see that the contract must change, report at
 once, without a build or tests. Finish with report(status, cause, fix, files, tests, api).
 The program re-runs the tests: a report of "fixed" with failing tests counts as failed.

@@ -1,0 +1,39 @@
+@block agents.engine.design
+purpose from the idea to cards with their api: architect, adapt
+kind    leaf
+thread  any
+est     L
+fn      adapt_estimate(desk, scope_in, direct) -> Result<string>
+fn      adapt(desk, scope_in, direct, apply) -> Result<string>
+fn      frozen_set(root) -> set<string>
+fn      run_architect(desk, block, tid) -> LeafOutcome
+fn      correct_cards(desk, s, tid, scope) -> Corrected
+fn      design(desk, idea_in, sketch) -> Result<string>
+fn      expand(desk, block, all, sketch) -> Result<string>
+call    analysis.views:view
+call    analysis.views:overview
+call    edit.cards:parse_diff
+call    edit.cards:propose_change
+call    edit.cards:create
+call    agents.engine.desk:schema
+call    agents.engine.desk:sget
+call    agents.engine.desk:prompt
+call    agents.sketch:check_sketch
+call    agents.sketch:empty
+call    agents.sketch:load_sketch
+call    agents.tools:written
+call    agents.tools:allow_cards
+call    agents.tools:deviations
+call    agents.engine.desk:lay_nodes
+call    shop.taking:fill_change
+call    shop.catalogue:open_shop
+use     base.os
+use     base.text
+use     project.config
+use     project.model
+use     project.records
+use     project.schema
+use     analysis.facts
+use     models.types
+use     agents.types
+inv     a card an agent proposes is checked before it is written

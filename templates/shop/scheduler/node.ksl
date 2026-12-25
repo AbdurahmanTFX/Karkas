@@ -1,0 +1,38 @@
+@node scheduler
+ru      вызывает дела в назначенное время и по расписанию, после долгого сна не догоняет пропущенное
+find    scheduler timer cron interval periodic delay timeout планировщик таймер расписание интервал периодически отложенный
+group   work
+version 1
+G1      вызывается всё, чей срок пришёл, раннее первым; добавленное тем временем и то, что шло за упавшим, ждёт следующего раза
+G2      после долгого сна повторяемый вызов случается один раз и держит свой ритм
+G3      отменённое больше не вызывается, даже в том же проходе
+G4      в ответ приходит, сколько времени дел не будет
+checked cpp code=a575cc8ad917e73a all=1.00 G1=0.85 G2=0.84 G3=0.40 G4=0.77
+checked javascript code=def6299292a131b3 all=1.00 G1=0.95 G2=0.79 G3=0.24 G4=0.47
+checked python code=aa60bd501aacd6a0 all=1.00 G1=0.90 G2=0.85 G3=0.60 G4=0.79
+
+@block scheduler
+purpose calls things at their time, once or every so often; the program says when it looks
+kind    leaf
+thread  main
+est     S
+fn      at(time, call) -> int
+fn      every(period, call) -> int
+fn      cancel(id) -> bool
+fn      run() -> float
+inv     whatever is due is called, the earliest first; what is added meanwhile, or comes after a call that failed, waits for the next look
+inv     after a long sleep a repeated call happens once and keeps its beat
+inv     what was cancelled is not called any more, not even by the look that is under way
+inv     the answer says how long nothing will be due
+give    scheduler.G1 runs(timed_call) ev=run,at,every
+give    scheduler.G2 limits(timed_call) @late ev=run
+give    scheduler.G3 drops(timed_call) ev=cancel,run
+give    scheduler.G4 computes(wait_time) ev=run
+proof   scheduler.G1 "what is due is called and the earliest first"
+proof   scheduler.G1 "a repeated call comes at every period"
+proof   scheduler.G1 "a call that is added by a call waits for the next look"
+proof   scheduler.G1 "a call that fails loses none of the others"
+proof   scheduler.G2 "after a long sleep a repeated call happens once and keeps its beat"
+proof   scheduler.G3 "what was cancelled is not called"
+proof   scheduler.G3 "a call cancels another one that is due as well"
+proof   scheduler.G4 "the wait until the next call"

@@ -16,13 +16,18 @@ build_dir = "build"
 
 # A project with its own CMakeLists.txt (imported code): the command that runs its tests after
 # the build, from the project root. Without it kk_run_tests / karkas test run ctest.
+# While an agent works on a block only the tests of that block run, and all of them once before the
+# ticket closes (ADR 0100). Karkas finds them itself for ctest (its labels are the ids of blocks), pytest,
+# unittest, node --test and go test; block_command says it for the rest: {block} is the id of the block,
+# {dir} its folder, {files} its test files. Where neither helps, every test runs each time.
 # With dir and guide a feature ticket ends with a behaviour test: a tester writes one test in the
 # project's own framework into dir, as the guide says, and the command runs it (it gets the ticket's
 # test files in KK_TEST_FILES); a failing test goes back to the orchestrator (ADR 0029).
 # [test]
-# command = "build/tests/run_all"
-# dir     = "tests/behaviour"
-# guide   = "tests/HOWTO.md"
+# command       = "build/tests/run_all"
+# block_command = "build/tests/run_all --run_test={block}"
+# dir           = "tests/behaviour"
+# guide         = "tests/HOWTO.md"
 
 # --- Models (run `karkas ai` or open Settings -> AI in karkas-gui to configure automatically) ---
 # Any Anthropic or OpenAI-compatible API works (DeepSeek, OpenAI, Gemini, OpenRouter, Ollama, LM Studio...).
@@ -53,6 +58,14 @@ build_dir = "build"
 # model    = "qwen3-coder"
 # base_url = "http://127.0.0.1:11434/v1"
 #
+# Example — a small model of your own that writes the formulas (docs/own-model.md): the server (vLLM, llama.cpp, Ollama, LM Studio)
+# holds its answers to the JSON schema of the question. In [roles]: marker = "own".
+# [models.own]
+# provider = "openai_compat"
+# model    = "cards"
+# base_url = "http://127.0.0.1:8000/v1"
+# answers  = "schema"
+#
 # Example — Anthropic (Claude):
 # [models.strong]
 # provider = "anthropic"
@@ -64,7 +77,14 @@ orchestrator = "strong"
 navigator    = "medium"
 worker       = "auto"
 tester       = "cheap"
+# assistant  = "medium"   # talks with you in the chat of karkas-gui (karkas talk); by default the model of level 0, else the medium one
 # repair     = "medium"   # makes a project build whose blocks are broken; by default the worker's model
+# builder    = "medium"   # writes a small project as a whole ([limits] one_session_blocks); by default the worker's model
+# marker     = "cheap"    # writes the formulas of the parts (karkas spec mark); critic looks at them when [spec] says so
+# translator = "cheap"    # says a request in the words of the project (karkas spec find)
+# localizer  = "medium"   # reads the parts found for a bug and names the lines
+# linker     = "cheap"    # says which guarantees a test checks (karkas spec link)
+# librarian  = "cheap"    # looks through the ready blocks for the one you describe (karkas shop ask, the tab "Library")
 
 # Models per part of the block tree (ADR 0011). A block's own choice beats its level, a level
 # beats [roles].
@@ -84,15 +104,42 @@ attempts_before_escalation = 2
 max_steps_worker    = 25
 max_steps_repair    = 60       # the agent that makes a broken project build works on all its blocks in one run
 max_steps_navigator = 6
+max_steps_assistant = 40       # the calls the assistant of the chat may make for one message
 max_tokens_per_run  = 150000
 max_parallel_agents = 2
 chat_tokens         = 100000   # Claude Code: from this size on a hook says that a new chat is cheaper (0 = never)
 read_bytes          = 24000    # Claude Code: a whole code file over this is read in pieces, kk_code (0 = no limit)
 ask_code_bytes      = 12288    # a block up to this size answers the orchestrator's ask with its code, without a model
+one_session_blocks  = 12       # outside C/C++: up to so many blocks (and 200 KB of code) one agent writes them all in one session (0 = never)
 max_parallel_builds = 1
-build_timeout_s     = 300
-test_timeout_s      = 120
+silence_s           = 600      # builds and tests take as long as they need; one that has printed nothing for so long hangs and is ended (0 = never)
 request_timeout_s   = 300
+
+# Formulas: what each part of a block guarantees, and the search by it (karkas spec). Nothing here is needed to begin.
+# [spec]
+# budget_usd    = 0       # what one run over many parts may cost (0 = no limit); it stops and says what is left
+# budget_tokens = 0       # the same in tokens
+# critic_rounds = 0       # a second model looks at each new formula, so many times (0 to 2); every round is paid
+# slice_tokens  = 40000   # what a model gets to read of one part
+# worker_says   = true    # a worker that changed code says whether the guarantees above it still hold
+# find          = true    # a ticket starts with the search by guarantees ...
+# find_from     = 0.5     # ... once this share of the parts has a formula
+# min_score     = 0.5     # a search that finds nothing better also looks at the words of parts without a formula ...
+# fog           = 3       # ... and has the formulas of so many of them written
+# localize      = false   # for a bug a model reads the parts found first and names the lines
+#
+# How the tests of the project are run one at a time, with the lines they run (karkas spec tests, mutants, shrink). A project built
+# with CMake needs none of the commands, nor do tests for pytest, unittest or `node --test`.
+# [evidence]
+# build_command    = "make tests-coverage"
+# list_command     = "build/tests --list"               # the names of the tests, one a line
+# coverage_command = "tools/cover.sh {test} {out}"      # runs one test, writes what it ran into {out} as lcov
+# home_lines       = 3    # a block a test runs fewer lines of does not count as its place
+# mutants          = 20   # small wrong changes tried on one guarantee
+
+# Ready blocks that are taken into a new project (`karkas shop`): those of Karkas and the ones in these folders.
+# [shop]
+# folders = ["../our-nodes"]
 
 [cache]
 ttl = "5m"

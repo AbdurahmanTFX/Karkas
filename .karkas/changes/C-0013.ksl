@@ -1,0 +1,40 @@
+@change C-0013
+from    mcp
+reason  ADR 0093 in the tree of blocks: the designer is a step of the engine with its tools in agents.tools; a tester switched off writes no new test
+status  approved
+--- diff
++ @block agents.engine.designer
++ purpose looks at screenshots of the finished program, sends what is wrong back to the code
++ kind    leaf
++ thread  any
++ est     M
++ fn      design_rounds(desk, tid, request, limit, check, approve_now) -> DesignRounds
++ fn      design_after_implement(desk, idea, check, broken) -> string
++ call    build.screenshot:shot_target
++ call    agents.engine.desk:schema
++ call    agents.engine.desk:tier_for
++ call    agents.engine.leaf:run_worker
++ call    agents.engine.whole:one_session
++ call    agents.engine.whole:run_builder
++ call    agents.tools:shots
++ call    agents.tools:report
++ use     base.os
++ use     base.text
++ use     project.config
++ use     project.model
++ use     project.schema
++ use     analysis.facts
++ use     models.types
++ use     agents.types
++ inv     at most two fixes of the picture, each followed by a check of the project
+~ @block agents.engine.ticket
++ call    agents.engine.designer:design_rounds
++ call    agents.engine.designer:design_after_implement
++ inv     a tester switched off in karkas.toml writes no new test; the project's existing tests still decide whether a ticket closes
+~ @block agents.tools
++ fn      shots() -> vector<fs::path>
++ fn      report() -> optional<DesignReport>
++ call    build.screenshot:clamp_shot
++ call    build.screenshot:take_screenshot
++ call    build.screenshot:image_type
++ inv     the designer writes no file of the project: it takes screenshots, reads the code and reports what the picture lacks

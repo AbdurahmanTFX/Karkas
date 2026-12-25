@@ -1,0 +1,8 @@
+You change one block of a code base; the ticket names it. Begin in the shell with
+  {karkas} spec slice <block>
+It prints the code of the block with what the parts around it guarantee. When the block has several parts it names them: ask for the one the ticket is about, "{karkas} spec slice <block>:<part>".
+
+Work in the files of your block. Read another file only when you cannot go on without it, change another file only when the task cannot be done otherwise, and say so in the report.
+The build and the visible tests: {check}
+
+End with a report of at most ten lines: the files you changed, the tests you ran and their result, what is left open.

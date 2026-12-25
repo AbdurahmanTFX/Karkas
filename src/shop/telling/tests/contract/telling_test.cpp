@@ -1,0 +1,257 @@
+// What the shop says of itself (docs/adr/0096).
+#include "kk/shop/telling.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "kk/base/text.hpp"
+#include "kk/project/claim.hpp"
+#include "kk/shop/catalogue.hpp"
+#include "kk/shop/lattice.hpp"
+#include "kk/test/support.hpp"
+
+using namespace kk;
+
+namespace {
+
+// A box, a clerk who works with it, a kit of both.
+const shop::Catalogue& toys() {
+  static const shop::Catalogue c = [] {
+    test::TempDir dir;
+    test::write(dir / "words.ksl", "@words toys\ntype thing \"t\"\ntype parcel is=thing \"p\"\ntype ticket \"t\"\ncond expired \"e\"\n");
+    test::write(dir / "box/node.ksl",
+                "@node box\nru коробка\ngroup things\nversion 2\nG1 посылка находится\nchecked python code=0 all=0.9 G1=0.9\n\n"
+                "@block box\npurpose keeps parcels\nkind leaf\nfn put(p) -> void\nfn take() -> parcel\n"
+                "inv what was put is found\ninv what is late goes\n"
+                "give box.G1 keeps(parcel) ev=put\ngive box.G2 drops(parcel) @expired ev=take\n"
+                "proof box.G1 \"it is found\"\nproof box.G1 \"twice\"\nproof box.G2 \"it goes\"\n");
+    test::write(dir / "box/python/box.py", "x = 1\n");
+    test::write(dir / "box/cpp/api/box.hpp", "int x;\n");
+    test::write(dir / "clerk/node.ksl",
+                "@node clerk\nru приёмщик\ngroup people\ntake box\n\n@block clerk\npurpose looks at tickets\nkind leaf\nfn look(ticket) -> bool\n"
+                "inv only a real ticket is good\ngive clerk.G1 verifies(ticket) ev=look\nproof clerk.G1 \"a false one is not\"\n");
+    test::write(dir / "clerk/python/clerk.py", "x = 1\n");
+    test::write(dir / "hall/node.ksl", "@node hall\nru зал\ngroup kit\npurpose all of it\ntake clerk\n");
+    shop::Catalogue out;
+    shop::add_folder(out, dir.path());
+    REQUIRE_MESSAGE(out.problems.empty(), base::join(out.problems, "\n"));
+    const auto box = std::ranges::find(out.nodes, "box", &shop::Node::id);
+    box->checked[0].code = box->hash("python");
+    return out;
+  }();
+  return c;
+}
+
+std::vector<project::Claim> claims(const std::vector<std::string>& texts) {
+  std::vector<project::Claim> out;
+  for (const auto& t : texts) out.push_back(*project::parse_claim(t));
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("telling: the nodes by group, the kits last") {
+  CHECK(shop::list_text(toys()) ==
+        "people\n"
+        "  clerk  looks at tickets  (Python)\n"
+        "things\n"
+        "  box    keeps parcels  (C/C++, Python)\n"
+        "kit\n"
+        "  hall   all of it: clerk\n");
+  CHECK(base::contains(shop::list_text(toys(), true), "  box    коробка  (C/C++, Python)\n"));
+  CHECK(shop::list_text({toys().find("box")}) == "  box  keeps parcels  (C/C++, Python)\n");
+}
+
+TEST_CASE("telling: one node") {
+  CHECK(shop::node_text(toys(), *toys().find("box")) ==
+        "box, version 2: keeps parcels\n"
+        "functions: put(p) -> void; take() -> parcel\n"
+        "guarantees:\n"
+        "  G1  what was put is found\n"
+        "      keeps(parcel), 2 cases\n"
+        "  G2  what is late goes\n"
+        "      drops(parcel) @expired, 1 case\n"
+        "code: C/C++ (not measured), Python (its tests notice 90% of small wrong changes)\n"
+        "take it: karkas shop take box, or a new card with the line `origin shop:box`\n");
+  const auto clerk = shop::node_text(toys(), *toys().find("clerk"));
+  CHECK(base::contains(clerk, "works with: box (comes too)\n"));
+  // The Russian text where there is one.
+  const auto box = shop::node_text(toys(), *toys().find("box"), true);
+  CHECK(base::contains(box, "box, version 2: коробка\n"));
+  CHECK(base::contains(box, "  G1  посылка находится\n"));
+  CHECK(base::contains(box, "  G2  what is late goes\n"));
+  CHECK(shop::node_text(toys(), *toys().find("hall")) ==
+        "hall, a kit: all of it\n"
+        "brings: box, clerk\n"
+        "take it: karkas shop take hall\n");
+}
+
+TEST_CASE("telling: a choice") {
+  const auto one = shop::pick(toys(), claims({"verifies(ticket)", "keeps(thing)"}));
+  CHECK(shop::to_text(one) ==
+        "clerk: 2 blocks (box, clerk)\n"
+        "  verifies(ticket): clerk.G1\n"
+        "  keeps(thing): box.G1 keeps(parcel), one kind of it\n"
+        "  also: box.G2\n");
+  const auto none = shop::pick(toys(), claims({"drops(ticket)", "keeps(parcel)"}));
+  const auto text = shop::to_text(none);
+  CHECK(base::contains(text, "box: 1 block\n  keeps(parcel): box.G1\n"));
+  CHECK(base::contains(text, "no node gives drops(ticket)\n"));
+  auto cut = one;
+  cut.cut = true;
+  CHECK(base::contains(shop::to_text(cut), "there are more choices"));
+  CHECK(shop::to_text(shop::Choice{}) == "nothing was asked for\n");
+}
+
+TEST_CASE("telling: what nodes have in common") {
+  const auto shop = shop::built_in();
+  const auto text = shop::to_text(shop::common(shop, {"cache", "sessions"}));
+  CHECK(text.starts_with("cache, sessions\n  "));
+  CHECK(base::contains(text, "cache.G"));
+  CHECK(base::contains(text, "sessions.G"));
+  CHECK(shop::to_text(shop::Family{{"box", "hall"}, {}}) == "box, hall: nothing in common\n");
+}
+
+TEST_CASE("telling: the ways a node is written (ADR 0103)") {
+  const auto shop = shop::built_in();
+  const auto& passwords = *shop.find("passwords");
+  CHECK(shop::variant_text(passwords, "python") == "Python");
+  CHECK(shop::variant_text(passwords, "python.argon2") == "Python on Argon2id");
+  CHECK(base::contains(shop::list_text({&passwords}), "(JavaScript, Python; on Argon2id too)\n"));
+  const auto text = shop::node_text(shop, passwords);
+  CHECK(base::contains(text, "Python on Argon2id (its tests notice "));
+  CHECK(base::contains(text, "% of small wrong changes, needs argon2-cffi)"));
+  CHECK(base::contains(text, "\non Argon2id: " + passwords.stands_on("argon2")->text + " (base=argon2)\n"));
+  CHECK(base::contains(shop::node_text(shop, passwords, true), "\non Argon2id: " + passwords.stands_on("argon2")->ru + " (base=argon2)\n"));
+  const auto offer = shop::offer_text({&passwords});
+  CHECK(base::contains(offer, "`base=<name>`"));
+  CHECK(base::contains(offer, ". `base=argon2`: " + passwords.stands_on("argon2")->text + "\n"));
+  CHECK_FALSE(base::contains(shop::offer_text({shop.find("undo")}), "base="));
+}
+
+TEST_CASE("telling: whatever is asked of the shop") {
+  const test::TempDir project;
+  auto ask = [&](const shop::Ask& a) {
+    const auto r = shop::answer(project.path(), toys(), a, "mcp");
+    return r ? *r : "refused: " + r.error().message;
+  };
+  CHECK(ask({}) == shop::list_text(toys()));
+  CHECK(ask({.russian = true}) == shop::list_text(toys(), true));
+  CHECK(ask({.wanted = {.words = "parcels"}}) == "  box  keeps parcels  (C/C++, Python)\n");
+  CHECK(ask({.wanted = {.words = "weather"}}) == "nothing in the library is about 'weather': karkas shop list\n");
+  CHECK(ask({.wanted = {.filter = {.group = "things"}}}) == "things\n  box  keeps parcels  (C/C++, Python)\n");
+  CHECK(ask({.wanted = {.filter = {.group = "things", .language = "javascript"}}}) == "nothing in the library is of that kind (topic: things; language: JavaScript): karkas shop list\n");
+  CHECK(ask({.node = "box"}) == shop::node_text(toys(), *toys().find("box")));
+  CHECK(ask({.node = "parcels"}) == "refused: there is no node 'parcels' (box?)");
+  CHECK(ask({.needs = {"verifies(ticket)", "box.G1"}}) == shop::to_text(shop::pick(toys(), claims({"verifies(ticket)", "keeps(parcel)"}))));
+  CHECK(ask({.needs = {"keeps parcels"}}).starts_with("refused: "));
+}
+
+TEST_CASE("telling: a few words that need the code on a base are answered with that base (ADR 0103)") {
+  const test::TempDir project;
+  const auto web = shop::built_in();
+  auto ask = [&](const std::string& words, bool russian = false) {
+    const auto r = shop::answer(project.path(), web, {.wanted = {.words = words}, .russian = russian}, "mcp");
+    return r ? *r : "refused: " + r.error().message;
+  };
+  const auto cache = ask("a cache that survives a restart");
+  CHECK_MESSAGE(cache.starts_with("  cache  keeps what was computed for a while: a limit of entries, a time to live  (C/C++, JavaScript, Python; on SQLite too)\n"
+                                  "         only on SQLite: in a file: what was put survives a restart, several processes share it\n"), cache);
+  CHECK(base::contains(ask("кэш, который переживает перезапуск", true), "\n         only on SQLite: в файле: записи переживают перезапуск, они общие для нескольких процессов\n"));
+  // Of what comes along: whose code it is.
+  const auto login = ask("login, nobody is signed out by a restart");
+  CHECK_MESSAGE(base::contains(login, "only sessions on SQLite: nobody is signed out by a restart, "), login);
+  CHECK_FALSE(base::contains(ask("keeps values for a minute"), "only on"));
+}
+
+TEST_CASE("telling: a described block is answered line by line (ADR 0103)") {
+  const test::TempDir project;
+  auto ask = [&](const shop::Wanted& w) {
+    const auto r = shop::answer(project.path(), toys(), {.wanted = w}, "mcp");
+    return r ? *r : "refused: " + r.error().message;
+  };
+  CHECK(ask({.functions = {"put(parcel)", "take(now)", "fly()"}, .gives = {"what was put is found"}}) ==
+        "  box    keeps parcels  (C/C++, Python)\n"
+        "         has put(parcel): put(p) -> void\n"
+        "         near take(now): take() -> parcel\n"
+        "         lacks fly()\n"
+        "         has what was put is found: box.G1\n"
+        "  clerk  looks at tickets  (Python)\n"  // the box comes along with it
+        "         has put(parcel): put(p) -> void of box\n"
+        "         near take(now): take() -> parcel of box\n"
+        "         lacks fly()\n"
+        "         has what was put is found: box.G1\n"
+        "  hall   all of it: clerk\n"
+        "         has put(parcel): put(p) -> void of box\n"
+        "         near take(now): take() -> parcel of box\n"
+        "         lacks fly()\n"
+        "         has what was put is found: box.G1\n");
+  // One that has all of it with what comes along is told first, nothing has to be put together.
+  const auto both = ask({.gives = {"what is late goes", "only a real ticket is good"}});
+  CHECK_MESSAGE(both.starts_with("  clerk  looks at tickets  (Python)\n         has what is late goes: box.G2\n"), both);
+  CHECK_FALSE(base::contains(both, "together: "));
+  CHECK_FALSE(base::contains(ask({.gives = {"what is late goes", "what was put is found"}}), "together: "));  // the box has both
+  const auto web = shop::built_in();
+  const auto all = shop::answer(project.path(), web, {.wanted = {.gives = {"cache.G3", "undo.G1", "retry.G1"}}}, "mcp");
+  REQUIRE(all);
+  CHECK_MESSAGE(base::contains(*all, "together: cache + retry + undo (3 blocks: "), *all);
+  // Code on a base has it: which base, and what it gives there.
+  const auto kept = shop::answer(project.path(), web, {.wanted = {.functions = {"take()"}, .gives = {"survives a restart"}}}, "mcp");
+  REQUIRE(kept);
+  CHECK_MESSAGE(base::contains(*kept, "has survives a restart: on SQLite: jobs survive a restart, several processes work on one queue\n"), *kept);
+  CHECK_MESSAGE(base::contains(*kept, "has survives a restart: job_queue on SQLite: jobs survive"), *kept);  // of the kit that brings it
+  const auto russian = shop::answer(project.path(), web, {.wanted = {.gives = {"переживает перезапуск"}}, .russian = true}, "mcp");
+  REQUIRE(russian);
+  CHECK_MESSAGE(base::contains(*russian, "on SQLite: задачи переживают перезапуск"), *russian);
+  // Many hits: the best are told line by line, the others counted.
+  const auto many = shop::answer(project.path(), web, {.wanted = {.functions = {"take()"}}}, "mcp");
+  REQUIRE(many);
+  CHECK(base::split(*many, '\n').size() < 20);
+}
+
+TEST_CASE("telling: taking nodes is a change that waits") {
+  const test::TempDir project;
+  test::write(project / "project.ksl", "@project post\nlang    python\n");
+  test::write(project / "blocks/app/block.ksl", "@block app\npurpose starts the program\nkind    entry\nthread  main\n");
+  const auto c = shop::built_in();
+  shop::Ask ask{.take = {"login"}};
+  ask.how.users = {"app"};
+  const auto r = shop::answer(project.path(), c, ask, "mcp");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(r->starts_with("proposed C-0001: passwords, sessions, rate_limiter, login\n"));
+  CHECK(base::contains(*r, "karkas approve C-0001"));
+  const auto change = test::read(project / ".karkas/changes/C-0001.ksl");
+  CHECK(base::contains(change, "takes login from the library\n"));
+  CHECK(base::contains(change, "+ @block passwords"));
+  CHECK_FALSE(std::filesystem::exists(project / "blocks/login"));
+  // The project has imported code: a person says --anyway, and the change goes through as it is.
+  test::write(project / "blocks/old/block.ksl", "@block old\npurpose is old\nkind    leaf\nthread  main\nfiles   old.py\ninv     is old\n");
+  test::write(project / "old.py", "x = 1\n");
+  CHECK(base::contains(shop::answer(project.path(), c, {.take = {"cache"}}, "mcp").error().message, "--anyway"));
+  shop::Ask anyway{.take = {"cache"}};
+  anyway.how.anyway = true;
+  const auto taken = shop::answer(project.path(), c, anyway, "shop");
+  REQUIRE_MESSAGE(taken, (taken ? "" : taken.error().str()));
+  CHECK(taken->starts_with("proposed C-0002: cache\n"));
+}
+
+TEST_CASE("telling: what the architect may take") {
+  CHECK(shop::offer_text({}) == "");
+  const auto text = shop::offer_text({toys().find("box"), toys().find("clerk")});
+  CHECK(base::contains(text, "`origin shop:<node>`"));
+  CHECK(base::contains(text, "\n- box: keeps parcels. put, take\n"));
+  CHECK(base::contains(text, "\n- clerk: looks at tickets. look. Works with: box\n"));
+  CHECK_FALSE(base::contains(text, "lang="));
+  CHECK(base::contains(shop::offer_text({toys().find("box")}, true), "lang=python"));
+  // The whole list has a place in a prompt.
+  std::vector<const shop::Node*> all;
+  const auto shop = shop::built_in();
+  for (const auto& n : shop.nodes) {
+    if (n.block) all.push_back(&n);
+  }
+  CHECK(shop::offer_text(all).size() < 6000);
+}

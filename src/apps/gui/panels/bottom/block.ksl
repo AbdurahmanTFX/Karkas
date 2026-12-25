@@ -1,0 +1,27 @@
+@block apps.gui.panels.bottom
+purpose the tabs below: tickets, agents, build, costs, drift
+kind    leaf
+thread  main
+est     M
+fn      draw(m) -> void
+call    analysis.index:block
+call    models.usage:short_count
+call    models.usage:unpriced
+call    apps.gui.panels.console:draw
+call    apps.gui.panels.tiles:begin
+call    apps.gui.panels.tiles:tab_visible
+call    apps.gui.panels.tiles:show_tab
+call    apps.gui.state:settings_changed
+call    apps.gui.state:cfg
+call    apps.gui.state:open_file
+call    apps.gui.work.model:stop_run via=queue
+call    apps.gui.work.model:hides via=queue
+call    apps.gui.work.model:clear_all_runs via=queue
+call    apps.gui.work.sessions:busy
+call    apps.gui.work.sessions:send
+call    apps.gui.work.sessions:ai_changed
+use     base.os
+use     base.text
+use     apps.gui.look
+use     apps.gui.widgets
+inv     an agent is stopped only by the user

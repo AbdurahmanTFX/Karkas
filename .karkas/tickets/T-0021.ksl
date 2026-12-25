@@ -1,0 +1,8 @@
+@ticket T-0021
+kind    bug
+origin  agent
+status  open
+symptom In the mode mcp without [models.*] in karkas.toml a run that failed is never given to a stronger tier: the worker, the tester and the orchestrator are tried again at the same one, although a client tells the tiers apart
+fact    found at src/agents/engine/leaf/src/worker.cpp:304
+fact    evidence a whole ticket run by hand on a copy of this project on 2026-12-25 (karkas.toml with mode = mcp, no models): the guard is cfg.tier(x) != nullptr, which looks for a model and finds none; the same guard stands in src/agents/engine/leaf/src/tester.cpp:310, src/agents/engine/ticket/src/ticket_decide.cpp:244, ticket_build.cpp:182 and ticket_leaf.cpp:160. ticket_break.cpp asks cfg.role_tier(x) since then and is right
+fact    block agents.engine.leaf

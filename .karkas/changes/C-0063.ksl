@@ -1,0 +1,29 @@
+@change C-0063
+from    mcp
+reason  ADR 0100: before a bug ticket closes another agent than the author of the repair tries to break it, and what it finds goes back to the block in the same ticket
+status  approved
+--- diff
+~ @block base.text
++ fn      line_diff(before, after, context) -> string
+~ @block agents.tools
++ fn      tests_only(schema, blocks, test_dir) -> Sandbox
++ fn      writes_tests_only() -> bool
++ fn      keep(files) -> void
++ inv     who tries to break a repair reads the whole project and writes nothing but tests of the changed blocks, in a native block never over one that was there; the tests that show how a repair breaks are not changed by who repairs it
+~ @block agents.engine.leaf
++ fn      project_tests_note(desk) -> string
+~ @block agents.engine.whole
+- fn      run_builder(desk, tid, task, scope, tier, attempt, history, new_program, approve_now) -> LeafOutcome
++ fn      run_builder(desk, tid, task, scope, tier, attempt, history, new_program, approve_now, keep) -> LeafOutcome
+- fn      run_repair(desk, tid, v, scope, tier, attempt, why, missing, history, approve_now) -> LeafOutcome
++ fn      run_repair(desk, tid, v, scope, tier, attempt, why, missing, history, approve_now, keep) -> LeafOutcome
++ fn      run_repair_tester(desk, tid, look) -> LeafOutcome
++ call    agents.engine.desk:context_for
++ call    agents.engine.leaf:project_tests_note
+~ @block agents.engine.ticket
++ call    analysis.cmake:generates_cmake
++ call    agents.engine.whole:run_builder
++ call    agents.engine.whole:run_repair
++ call    agents.engine.whole:run_repair_tester
++ inv     a bug ticket closes only after another agent than the author of its repair tried to break it; where nobody could, or the tester is switched off, the ticket says so
++ inv     what breaks a repair goes back to its block in the same ticket with the test that shows it; after the fourth time the ticket goes to a human as fixed in part

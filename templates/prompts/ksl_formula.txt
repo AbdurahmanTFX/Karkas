@@ -1,0 +1,10 @@
+Formulas (optional): what each part of a leaf guarantees, in claims a program compares. Written with kk_spec_mark or `karkas spec`, never by a change diff.
+  part <name> [code=<hash>] <function or file>...      60 to 400 lines about one thing; it names functions, a file stands for what is left of it
+  give <part>.G<n> <claim> [kind=impl] [src=requirement|test|human] ev=<functions> [rely="A1 & G2"] [doubt="..."]
+  need <part>.A<n> <claim> [by=<block>:<part>.G<n>|<block>|outside]      without by= the program finds who gives it among the parts this one uses
+  proof <part>.G<n> "<test>"                            area [defines=<area>] [implements=<area>]
+A claim is <predicate>(<word>, ...) [@<condition> ...]: decodes(zstd_block) @multi_block. words.ksl holds the words:
+  type <name> [is=<kind of>] [of=<part of>] "<what it means>"      cond <name> [not=<cannot hold with>] "<...>"
+  area <name> "<...>"      pred <name>(in, out, inv) [is=<predicate>] "<...>"      rule <id> on=add,change <claim> => <claim> ... "<why>"
+Roles: in = the block handles any X (a wider X says more), out = what it makes is an X (a narrower X says more), inv = exactly this word.
+A guarantee is what a caller relies on; kind=impl is how it works inside. If the code looks wrong against its own comments, write what is meant and doubt="...".

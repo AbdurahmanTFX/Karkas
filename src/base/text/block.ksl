@@ -1,0 +1,14 @@
+@block base.text
+purpose strings, errors as values, JSON text, hashes
+kind    shared
+thread  any
+fn      fail(code, message, loc) -> unexpected<Error>
+fn      json_text(j, key) -> string
+fn      trim(s) -> string_view
+fn      split(s, sep, skip_empty) -> vector<string>
+fn      join(parts, sep) -> string
+fn      replace_all(s, from, to) -> string
+fn      render_template(tmpl, vars) -> string
+fn      xxh3_hex(data) -> string
+fn      line_diff(before, after, context) -> string
+inv     no error leaves a block as an exception: Result<T> carries it

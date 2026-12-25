@@ -1,0 +1,38 @@
+@block apps.gui.canvas
+purpose the schema of a level drawn, edited with the mouse; its address, tools, sketch
+kind    leaf
+thread  main
+est     L
+fn      draw(m) -> void
+fn      begin_frame(m) -> void
+fn      draw_empty(m) -> void
+fn      set_all_levels(m, on) -> void
+fn      hovered() -> bool
+fn      set_locked(on) -> void
+fn      view_items() -> void
+call    analysis.index:block
+call    analysis.layout:layout
+call    analysis.layout:route_around
+call    edit.cards:op_remove_block
+call    edit.cards:op_connect
+call    edit.cards:op_disconnect
+call    agents.sketch:empty
+call    agents.sketch:check_sketch
+call    apps.gui.state:settings_changed
+call    apps.gui.state:cfg
+call    apps.gui.state:title
+call    apps.gui.work.model:open_block_folder via=queue
+call    apps.gui.work.model:propose via=queue
+call    apps.gui.work.model:open_folder via=queue
+call    apps.gui.work.sessions:busy
+call    apps.gui.work.sessions:send
+use     base.graph
+use     base.text
+use     project.config
+use     project.records
+use     project.schema
+use     apps.gui.look
+use     apps.gui.widgets
+inv     a locked schema is never changed by the mouse
+inv     a change of cards goes through the checked preview
+inv     places and sizes of blocks fit together at any size of the window's text

@@ -1,0 +1,19 @@
+@change C-0034
+from    mcp
+reason  Points of the plan that were open: S2.4 why a block is found or not, S2.8 hidden dependencies by what tests run, S2.5.6 kk_run_tests builds imported code (zstd with its Makefile) by a CMakeLists.txt it makes up
+status  approved
+--- diff
+~ @block analysis.cmake
++ fn generates_cmake(schema) -> bool
++ inv imported code is never given a build of Karkas
+~ @block build.testing
++ call analysis.cmake:generates_cmake
+~ @block build.evidence.rig
++ call analysis.cmake:generates_cmake
+~ @block guarantees.search
++ fn why_text(words, subjects, task, subject, profile) -> string
+~ @block guarantees.book
++ call guarantees.search:why_text
+~ @block build.evidence.coverage
++ fn hidden_links(map, now, root, lines) -> vector<HiddenLink>
++ inv a link is called hidden only where neither the code, the formula, the test nor a whole program leads to it

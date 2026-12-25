@@ -1,0 +1,52 @@
+@block agents.engine.formulas.proving
+purpose tests as proofs of guarantees: which there are, new ones where there is none
+kind    leaf
+thread  any
+fn      link_tests(desk, options) -> Result<Linked>
+fn      link_estimate(desk, options) -> Result<string>
+fn      prove(desk, block) -> Result<string>
+call    agents.engine.desk:prompt
+call    agents.engine.desk:reindex
+call    agents.engine.formulas.asking:ask
+call    agents.engine.formulas.asking:open_marks
+call    agents.engine.formulas.asking:side_by_side
+call    agents.engine.leaf:run_guarantee_tester
+call    agents.tools:taken
+call    build.evidence.coverage:load_tests
+call    build.evidence.coverage:save_tests
+call    build.evidence.coverage:code_of
+call    build.evidence.coverage:home_of
+call    build.evidence.coverage:outdated
+call    build.testing:build_and_test
+call    edit.marks:add_proof
+call    guarantees.change:evidence_of
+call    guarantees.slice:predicates_text
+call    guarantees.slice:signature_of
+call    guarantees.slice:words_of
+call    build.testing:all_tests
+use     agents.types
+use     analysis.facts
+use     analysis.units
+use     base.os
+use     base.text
+use     guarantees.assembly
+use     models.types
+use     project.config
+use     project.model
+use     project.records
+use     project.schema
+use     project.words
+inv     a test is a proof only by lines that are there, ran, check something
+inv     who writes the test of a guarantee does not see the code
+inv     a test that fails on the code as it is changes neither the code nor the guarantee
+part    checks code=0f3c9ee1bee90e8f checks.cpp checks.hpp
+part    linking code=71fef4febd43f861 linking.cpp
+part    proving code=4555e150264ea318 proving.cpp proving.hpp
+give    checks.G1 parses(test_link, model_answer) ev=links_of at=ddf504575bacb192
+give    linking.G1 computes(test_link) ev=link_tests at=f62d57cbdcbe089a
+give    linking.G2 computes(price_estimate) ev=link_estimate at=c7e7220082bf9f29
+give    proving.G1 builds(guarantee_test) ev=prove at=b2b07fa5997e5beb
+need    linking.A1 parses(test_link, model_answer)
+need    linking.A2 reads(model_answer)
+need    linking.A3 reads(test_code)
+need    linking.A4 sets(proof, guarantee)

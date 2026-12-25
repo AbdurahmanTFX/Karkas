@@ -1,0 +1,53 @@
+@change C-0018
+from    mcp
+reason  ADR 0095: the writer of formulas; types on the cards of the new layer as the code has them
+status  approved
+--- diff
++ @block edit.marks
++ purpose write the formulas of parts into the cards
++ kind    leaf
++ thread  any
++ fn      draft_from_json(j) -> Result<FormulaDraft>
++ fn      divide(block, split) -> Result<guarantees::Division>
++ fn      write_formula(part, draft) -> Result<MarkResult>
++ fn      still_holds(part, ids, says) -> Result<MarkResult>
++ fn      carry_renames() -> Result<vector<guarantees::Rename>>
++ fn      add_proof(ref, test) -> VoidResult
++ fn      set_kill(ref, kill) -> VoidResult
++ fn      cards_to_json(assembly) -> nlohmann::json
++ fn      import_cards(marks, j) -> ImportResult
++ fn      to_text(result) -> string
++ use     analysis.units
++ use     base.os
++ use     base.text
++ use     guarantees.assembly
++ use     guarantees.parts
++ call    guarantees.change:behind
++ call    guarantees.change:delta_of
++ call    guarantees.change:evidence_hash
++ call    guarantees.change:evidence_of
++ call    guarantees.change:renames
++ call    guarantees.change:rest_hash
++ call    guarantees.change:to_text
++ use     project.model
++ use     project.schema
++ use     project.words
++ inv     nothing is written when something is wrong with it
++ inv     an identifier stays with its claim
++ inv     what nobody touched keeps its trust
+~ @block guarantees.change
+- fn      check_formulas(assembly) -> vector<Issue>
+- fn      code_analyzer() -> unique_ptr<ICodeAnalyzer>
+- fn      check_code(schema) -> vector<Issue>
++ fn      check_formulas(assembly) -> vector<project::Issue>
++ fn      code_analyzer() -> unique_ptr<analysis::ICodeAnalyzer>
++ fn      check_code(schema) -> vector<project::Issue>
+~ @block guarantees.search
+- fn      task_to_json(t) -> json
+- fn      to_json(result, subjects, options) -> json
++ fn      task_to_json(t) -> nlohmann::json
++ fn      to_json(result, subjects, options) -> nlohmann::json
++ use     analysis.units
+~ @block analysis.units
+- purpose the functions, types and constants of every block and who uses whom, from the facts of the files
++ purpose the functions, types, constants of every block with who uses whom, from the facts of the files

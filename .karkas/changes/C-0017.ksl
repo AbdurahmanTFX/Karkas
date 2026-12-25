@@ -1,0 +1,88 @@
+@change C-0017
+from    mcp
+reason  ADR 0095: formulas put together, what a change did to them, the slice of a part; the index and karkas check look at the formulas too
+status  approved
+--- diff
++ @block guarantees.assembly
++ purpose put the formulas of the parts together: who meets which need, what a block says to the outside
++ kind    shared
++ thread  any
++ fn      assemble(schema, graph) -> Assembly
++ fn      formula_of(assembly, scope) -> Formula
++ fn      state_of(part) -> string
++ fn      to_text(assembly, formula) -> string
++ use     analysis.units
++ use     base.graph
++ use     base.text
++ use     guarantees.entail
++ use     guarantees.parts
++ use     project.model
++ use     project.schema
++ use     project.words
++ inv     a need is met only by a part that is really used, or by the one it names
++ inv     without circles every guarantee follows from what the outside gives
++ inv     the hash of a formula does not depend on how the block is divided
++ @block guarantees.change
++ purpose what a change of the code did to the formulas
++ kind    leaf
++ thread  any
++ fn      evidence_of(assembly, part, give) -> Evidence
++ fn      evidence_hash(assembly, part, give) -> string
++ fn      rest_hash(assembly, part) -> string
++ fn      behind(assembly) -> vector<Behind>
++ fn      renames(assembly) -> vector<Rename>
++ fn      check_formulas(assembly) -> vector<Issue>
++ fn      code_analyzer() -> unique_ptr<ICodeAnalyzer>
++ fn      check_code(schema) -> vector<Issue>
++ fn      delta_of(before, after) -> Delta
++ fn      to_text(delta) -> string
++ use     analysis.facts
++ use     analysis.units
++ call    analysis.drift:check_drift
++ call    analysis.drift:code_analyzer
++ use     base.text
++ use     guarantees.assembly
++ use     guarantees.parts
++ use     project.model
++ use     project.schema
++ inv     a guarantee whose evidence did not change is not behind
++ inv     nothing spreads from a part whose formula stayed the same
++ @block guarantees.slice
++ purpose the code of one part with what the parts around it guarantee
++ kind    leaf
++ thread  any
++ fn      slice_of(assembly, part, options) -> Slice
++ fn      code_of(assembly, units) -> string
++ fn      signature_of(assembly, unit) -> string
++ fn      comment_of(assembly, unit) -> string
++ use     analysis.units
++ use     base.os
++ use     base.text
++ use     guarantees.assembly
++ use     project.model
++ use     project.schema
++ inv     no line of a neighbour's body is ever in it
++ inv     the code of the part is never cut
+~ @block guarantees.search
++ fn      subjects_of(assembly) -> vector<Subject>
++ use     guarantees.assembly
+~ @block analysis.drift
+- fn      check_drift(schema) -> vector<project::Issue>
++ fn      check_drift(schema, analyzer) -> vector<project::Issue>
+~ @block apps.cli
+- call    analysis.drift:code_analyzer
+- call    analysis.drift:check_drift
++ call    guarantees.change:code_analyzer
++ call    guarantees.change:check_code
+~ @block agents.brief
+- call    analysis.drift:check_drift
++ call    guarantees.change:check_code
+~ @block agents.engine.desk
+- call    analysis.drift:code_analyzer
++ call    guarantees.change:code_analyzer
+~ @block apps.gui.work.model
+- call    analysis.drift:code_analyzer
++ call    guarantees.change:code_analyzer
+~ @block guarantees.parts
+- kind    leaf
++ kind    shared

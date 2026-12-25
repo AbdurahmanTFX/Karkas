@@ -1,0 +1,20 @@
+@block agents.loop
+purpose one agent: turns of a model, calls of its tools, limits
+kind    leaf
+thread  any
+est     M
+fn      run(spec, host) -> AgentResult
+call    models.catalog:mcp_tier_model
+call    models.catalog:tier_display_model
+call    models.catalog:client_model
+call    models.client:supports_default_fallback
+call    models.sessions:client_cost
+call    models.usage:check_price
+call    models.usage:cost_usd
+call    models.usage:finish
+use     base.os
+use     base.text
+use     project.config
+use     models.types
+use     agents.types
+inv     an agent past its limit of turns or money is stopped

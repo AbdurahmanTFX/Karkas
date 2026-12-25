@@ -1,0 +1,13 @@
+@change C-0065
+from    mcp
+reason  Folders are called what the project calls them (T-0019, ADR 0100): one function puts the names of the project into every text written for all projects
+status  approved
+--- diff
+~ @block project.model
++ fn      in_own_folders(text, dirs) -> string
++ inv     a text written for every project names the folders of a block as this project calls them; in a project with the usual names it stays as it is
+~ @block agents.tools
++ fn      in_own_folders(tools, dirs) -> vector<Tool>
++ fn      dirs() -> Dirs
+~ @block agents.engine.desk
++ inv     an agent reads the folders of a block under the names this project gives them

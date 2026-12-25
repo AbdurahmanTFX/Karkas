@@ -1,0 +1,21 @@
+@block models.usage
+purpose run journals, token costs, cost reports
+kind    leaf
+thread  any
+est     M
+fn      check_price(cfg, provider, model) -> VoidResult
+fn      cost_usd(cfg, provider, model, t) -> Result<double>
+fn      unpriced(r) -> bool
+fn      short_count(n) -> string
+fn      open(project_root, info) -> Result<RunJournal>
+fn      finish(t, cost, duration_ms, steps, outcome, idx) -> Result<analysis::RunRow>
+fn      active_runs(project_root) -> vector<ActiveRun>
+call    analysis.index:block
+call    analysis.index:insert_run
+use     base.os
+use     base.text
+use     project.config
+use     project.model
+use     project.schema
+use     models.types
+inv     a cloud model without a price is an error, never zero

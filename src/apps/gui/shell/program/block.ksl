@@ -1,0 +1,23 @@
+@block apps.gui.shell.program
+purpose karkas-gui: arguments, the window of the system, the loop of frames
+kind    leaf
+thread  main
+est     S
+call    apps.gui.pages:draw
+call    apps.gui.pages:busy
+call    apps.gui.shell.frame:request
+call    apps.gui.shell.frame:open_settings
+call    apps.gui.shell.frame:draw
+call    apps.gui.window:enabled
+call    apps.gui.window:virtual_positions
+call    apps.gui.window:before_new_frame
+call    apps.gui.work.model:model via=queue
+call    apps.gui.work.model:set_request via=queue
+call    apps.gui.work.model:write_png via=queue
+use     base.os
+use     base.text
+use     project.config
+use     project.model
+use     apps.gui.look
+use     apps.gui.widgets
+inv     nothing of the last project stays when the next one opens

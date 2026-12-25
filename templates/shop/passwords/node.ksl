@@ -1,0 +1,40 @@
+@node passwords
+ru      хранит пароли как положено: scrypt с солью, сравнение за одинаковое время, усиление при входе
+find    password hash scrypt salt login verify secret пароль пароли хеш соль проверка пароля вход
+group   web
+version 1
+G1      проходит верный пароль и никакой другой
+G2      сохранённый текст никогда не повторяется и не выдаёт пароль
+G3      испорченный текст никого не пускает и ничего не роняет
+G4      текст, сделанный слабее сегодняшнего, виден: при следующем входе его делают заново
+base    argon2 Argon2id: what OWASP names first for passwords, other programs read the stored text too
+base_ru argon2 Argon2id: OWASP советует его для паролей первым, сохранённый текст понимают и другие программы
+install python.argon2 argon2-cffi
+install javascript.argon2 Node 24.7+
+checked javascript code=7c6ebbcac5228f22 all=1.00 G1=1.00 G2=1.00 G3=1.00 G4=1.00
+checked python code=3ec5292a90be8f04 all=1.00 G1=1.00 G2=1.00 G3=0.75 G4=1.00
+checked javascript.argon2 code=432999d3f3762632 all=1.00 G1=1.00 G2=1.00 G3=1.00 G4=1.00
+checked python.argon2 code=02d8d3cbdacfcaee all=1.00 G1=1.00 G2=1.00 G3=0.75 G4=1.00
+
+@block passwords
+purpose makes the text a password is stored as, checks a password against it
+kind    leaf
+thread  any
+est     S
+fn      make(password) -> string
+fn      check(password, stored) -> bool
+fn      outdated(stored) -> bool
+inv     the right password passes and no other one
+inv     the stored text is never the same twice and does not show the password
+inv     a stored text that is damaged lets nobody in and breaks nothing
+inv     a text that was made with less work than today is told, so that the next sign-in makes it anew
+give    passwords.G1 verifies(password) ev=check,make
+give    passwords.G2 computes(password_hash) ev=make
+give    passwords.G3 rejects(password_hash) @damaged ev=check
+give    passwords.G4 reports(weak_hash, caller) ev=outdated
+proof   passwords.G1 "the right password passes and no other one"
+proof   passwords.G1 "the same letters typed in another way pass"
+proof   passwords.G2 "the stored text is never the same twice"
+proof   passwords.G2 "the stored text does not show the password"
+proof   passwords.G3 "a damaged text lets nobody in"
+proof   passwords.G4 "a text made with less work is told"

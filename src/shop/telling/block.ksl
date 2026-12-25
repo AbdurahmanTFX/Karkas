@@ -1,0 +1,34 @@
+@block shop.telling
+purpose say what the shop has, in few words: to people, agents, the architect
+kind    leaf
+thread  any
+fn      answer(root, catalogue, ask, from) -> Result<string>
+fn      node_text(catalogue, node, russian) -> string
+fn      to_text(choice) -> string
+fn      offer_text(nodes, open) -> string
+fn      variant_text(node, variant) -> string
+fn      list_text(catalogue, russian, only) -> string
+call    shop.catalogue:with_taken
+call    shop.catalogue:node_named
+call    shop.lattice:pick
+call    shop.lattice:need_of
+call    shop.taking:take
+call    shop.catalogue:language_of
+call    shop.catalogue:base_of
+call    shop.wanted:match
+call    shop.wanted:passes
+call    shop.wanted:together
+use     base.text
+use     project.model
+inv     what the architect may take has room in a prompt, one line a node
+inv     nothing is taken at once: it is a change that waits for its approval
+part    telling code=709ca51ea26d9c3d
+give    telling.G1 reports(catalogue, reader) ev=list_text at=56b641ef256c18c8
+give    telling.G2 reports(node, reader) ev=node_text at=f1dbd2251dddee04
+give    telling.G3 reports(node_choice, reader) ev=to_text at=15eb130a7db66d96
+give    telling.G4 reports(shared_claim, reader) ev=to_text at=15eb130a7db66d96
+give    telling.G5 reports(offer, agent) ev=offer_text at=c283fdb28717fdd7
+need    telling.A1 builds(catalogue)
+need    telling.A2 computes(node_choice)
+need    telling.A3 orders(node)
+need    telling.A4 builds(card_change)

@@ -1,0 +1,13 @@
+@block build.tools
+purpose cmake, ninja, ctest, doctest: run them, read what they say
+kind    shared
+thread  any
+fn      compress_build_log(log, root, max_lines) -> string
+fn      build_errors(log, root, max) -> vector<string>
+fn      build(opts) -> Result<BuildResult>
+fn      test(opts) -> Result<TestSummary>
+fn      build_command(command, cwd, patience, on_output) -> Result<BuildResult>
+fn      parse_ctest_output(out, root, ended) -> vector<BlockTests>
+use     base.os
+use     base.text
+inv     a build or a test runs as long as it takes; only one that hangs or is stopped is ended, and its result says so

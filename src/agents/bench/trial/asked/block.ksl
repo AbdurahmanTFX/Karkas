@@ -1,0 +1,21 @@
+@block agents.bench.trial.asked
+purpose what models are asked before the runs: what they know, the tasks in the words of the project
+kind    leaf
+thread  any
+fn      knows_code(code, repository, files, seed, ask) -> Result<Familiar>
+fn      knows_task(task, repository, ask) -> Result<bool>
+fn      ask_known(dir, code, ask, allowed_usd) -> Result<TrialAsking>
+fn      say_tasks(dir, find, allowed_usd) -> Result<TrialAsking>
+fn      name_causes(dir, find, allowed_usd) -> Result<TrialAsking>
+use     agents.bench.trial.plan
+use     agents.types
+use     analysis.units
+use     base.os
+use     base.text
+inv     an answer that was paid is written before the next question
+part    asked code=7162e5c46b5cce36
+give    asked.G1 measures(model_memory) ev=ask_known,knows_code,knows_task at=62911ec9ed9c55ba
+give    asked.G2 parses(task_formula, task_text) ev=say_tasks at=1442bea28f1a5f9b
+give    asked.G3 computes(cause) ev=name_causes at=61590f46b8d4d142
+need    asked.A1 reads(trial_task)
+need    asked.A2 writes(trial_task)

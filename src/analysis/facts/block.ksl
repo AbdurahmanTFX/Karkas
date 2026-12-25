@@ -1,0 +1,20 @@
+@block analysis.facts
+purpose facts of a source file: symbols, includes, calls, by tree-sitter
+kind    shared
+thread  any
+fn      analyze_cpp(content, api) -> FileFacts
+fn      analyze_lexical(lang, text, interface_file, file) -> FileFacts
+fn      resolve_import(lang, from, target, files) -> vector<string>
+fn      analyze_tags(lang, text, interface_file, file) -> optional<FileFacts>
+fn      analyze(file, content) -> FileFacts
+fn      check(schema, facts) -> CheckOutput
+fn      collect_code_files(schema) -> vector<CodeFile>
+fn      block_api_hash(files, block) -> string
+fn      code_parts(lang, text) -> CodeParts
+fn      without_headers(files, block) -> bool
+use     base.os
+use     base.text
+use     project.model
+use     project.records
+use     project.schema
+inv     a file gives the same facts whatever the others hold

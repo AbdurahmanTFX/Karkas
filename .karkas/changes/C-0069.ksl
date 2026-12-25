@@ -1,0 +1,65 @@
+@change C-0069
+from    mcp
+reason  A block somebody describes is looked for in the library: each line of the description is answered without a model (shop.wanted), and a model reads what the blocks do when it is asked to (librarian, karkas shop ask) (ADR 0103)
+status  approved
+--- diff
++ @block shop.wanted
++ purpose a block somebody describes, roughly or exactly, beside the ready ones
++ kind    leaf
++ thread  any
++ fn      match(catalogue, wanted) -> vector<Hit>
++ fn      passes(catalogue, node, filter) -> bool
++ fn      together(catalogue, wanted, most) -> Choice
++ fn      languages_of(catalogue, nodes) -> vector<string>
++ fn      to_text(wanted) -> string
++ call    shop.catalogue:score_words
++ call    shop.catalogue:said_in
++ call    shop.catalogue:with_taken
++ call    shop.lattice:need_of
++ call    shop.lattice:cover_of
++ call    shop.lattice:pick
++ use     base.text
++ use     project.model
++ inv     each line of a description is answered: a block has it, has something like it, or has not
++ inv     no model is asked, the same description finds the same blocks
++ @block agents.engine.formulas.librarian
++ purpose a model looks through the ready blocks for the one somebody describes
++ kind    leaf
++ thread  any
++ est     S
++ fn      advise(desk, catalogue, wanted, language) -> Result<Advised>
++ call    agents.engine.desk:prompt
++ call    agents.engine.formulas.asking:ask
++ call    agents.tools:taken
++ call    shop.catalogue:with_taken
++ call    shop.wanted:match
++ call    shop.wanted:passes
++ use     agents.types
++ use     base.text
++ use     project.model
++ inv     only blocks that are in the library are named, each with a reason
++ inv     what the filter leaves out no model reads about
+~ @block shop.catalogue
++ fn      score_words(catalogue, words) -> vector<Found>
++ fn      same_word(a, b) -> bool
++ fn      said_in(asked, text) -> Said
+~ @block shop.lattice
++ fn      cover_of(catalogue, node, need) -> optional<Cover>
+~ @block shop.telling
+- fn      list_text(catalogue, russian) -> string
++ fn      list_text(catalogue, russian, only) -> string
+- call    shop.catalogue:find_words
++ call    shop.wanted:match
++ call    shop.wanted:passes
++ call    shop.wanted:together
+~ @block agents.engine.facade
++ fn      advise(catalogue, wanted, language) -> Result<Advised>
++ call    agents.engine.formulas.librarian:advise
+~ @block apps.cli
++ call    agents.engine.facade:advise
+~ @block agents.types
++ fn      to_json(advised) -> string
++ fn      read_advised(line) -> optional<Advised>
+~ @block agents.engine.formulas
+- purpose models that write, search, prove formulas
++ purpose models that write, search, prove formulas, one that looks through the library

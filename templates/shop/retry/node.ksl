@@ -1,0 +1,33 @@
+@node retry
+ru      повторяет неудачный вызов: паузы растут, последняя ошибка доходит до вызвавшего
+find    retry again backoff jitter attempts network повтор повторить попытка попытки пауза сеть
+group   reliability
+version 1
+G1      неудачный вызов повторяется, пока не удастся, но не чаще, чем разрешено попыток
+G2      паузы удваиваются до самой длинной, случайная часть разводит вызывающих
+G3      когда не удалась ни одна попытка, вызвавший получает последнюю ошибку
+G4      ошибка, которую повтор не исправит, не повторяется
+checked cpp code=eafea4fb094b8b55 all=1.00 G1=0.47 G2=0.80 G3=0.40 G4=0.71
+checked javascript code=572ecd4335554511 all=1.00 G1=0.53 G2=0.94 G3=0.47 G4=0.30
+checked python code=f18fa63d907de36f all=1.00 G1=0.62 G2=0.94 G3=0.50 G4=0.57
+
+@block retry
+purpose makes a failed call again, with growing waits, until it works or no attempt is left
+kind    leaf
+thread  main
+est     S
+fn      retry(call, options) -> result
+inv     a failed call is made again until it works, never more often than the attempts allow
+inv     the waits double up to the longest one, a random part keeps callers apart
+inv     when every attempt failed the caller gets the last error
+inv     an error that is final is not tried again
+give    retry.G1 repeats(failed_call) ev=retry
+give    retry.G2 delays(failed_call) ev=retry
+give    retry.G3 reports(last_error, caller) @exhausted ev=retry
+give    retry.G4 reports(final_error, caller) ev=retry
+proof   retry.G1 "a call that fails is made again until it works"
+proof   retry.G1 "never more often than the attempts allow"
+proof   retry.G2 "the waits double up to the longest one"
+proof   retry.G2 "a random part keeps callers apart"
+proof   retry.G3 "the last error comes back when every attempt failed"
+proof   retry.G4 "a final error is not tried again"

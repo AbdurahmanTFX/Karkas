@@ -1,0 +1,8 @@
+@change C-0070
+from    mcp
+reason  The smallest choice of ready blocks keeps to a filter: it names only blocks of the topic, language and base that are asked for, what they take comes along (ADR 0103)
+status  approved
+--- diff
+~ @block shop.lattice
+- fn      pick(catalogue, needs, most) -> Choice
++ fn      pick(catalogue, needs, most, may) -> Choice

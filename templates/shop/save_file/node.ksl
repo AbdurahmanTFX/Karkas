@@ -1,0 +1,30 @@
+@node save_file
+ru      сохраняет файл так, что сбой посреди записи не портит прежний; испорченный читает из копии
+find    save file atomic write backup crash autosave document сохранить файл сохранение запись атомарно резервная копия автосохранение
+group   app
+version 1
+G1      сохранённое читается снова, байт в байт
+G2      неудачное сохранение оставляет файл как был и мусора рядом не бросает
+G3      испорченный или пропавший файл читается из копии прошлого сохранения
+checked cpp code=2c34dfb786376be6 all=0.92 G1=0.71 G2=0.82 G3=0.71
+checked javascript code=fde87fcf8e8d9e26 all=0.90 G1=0.82 G2=0.86 G3=0.82
+checked python code=e821e05a6ad40853 all=0.83 G1=0.77 G2=0.80 G3=0.85
+
+@block save_file
+purpose saves a text so that a failure in the middle never costs the file that was there
+kind    leaf
+thread  main
+est     S
+fn      save(path, text) -> void
+fn      load(path, good) -> string
+inv     what was saved is read again, byte for byte
+inv     a save that fails leaves the file as it was and no rubbish beside it
+inv     a file that is damaged or gone is read from the copy of the save before
+give    save_file.G1 writes(file_content) ev=save,load
+give    save_file.G2 keeps(previous_file) @interrupted ev=save
+give    save_file.G3 restores(file_content) @damaged ev=load,save
+proof   save_file.G1 "what was saved is read again"
+proof   save_file.G2 "a save that fails leaves the file as it was"
+proof   save_file.G2 "nothing is left beside the file"
+proof   save_file.G3 "a damaged file is read from its copy"
+proof   save_file.G3 "a file nobody saved is no text"

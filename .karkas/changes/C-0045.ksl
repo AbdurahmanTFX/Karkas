@@ -1,0 +1,14 @@
+@change C-0045
+from    mcp
+reason  One rule says when the tests vouch for a guarantee: half of the small wrong changes noticed by its own tests, or some of them and four of five together with the other tests of the block (ADR 0095, ADR 0096). A model of one's own answers by the schema of its one tool; the text that tells it so is shared by the client and by the lessons it is trained on (ADR 0097)
+status  approved
+--- diff
+~ @block project.model
++ fn tests_vouch(own, all) -> bool
+~ @block edit.marks
+- fn set_kill(ref, kill) -> VoidResult
++ fn set_kill(ref, kill, all) -> VoidResult
+~ @block shop.proving
++ use project.model
+~ @block models.types
++ fn answer_rule(tool) -> string

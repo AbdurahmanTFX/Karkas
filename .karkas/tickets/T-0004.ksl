@@ -1,8 +1,11 @@
 @ticket T-0004
 kind    bug
 origin  agent
-status  open
+status  closed
 symptom on Windows a shell command with quotes reaches cmd.exe with \" (build_command or [test] command that starts a program in C:\Program Files fails)
-fact    found at libs/runner/src/runner.cpp:191
+fact    found at src/base/os/src/process.cpp:152
 fact    evidence shell_argv gives {cmd.exe,/d,/s,/c,command}; spawn quotes the last argument by the rules of MSVC programs, cmd.exe has others; apps/cli/cmd_run.cpp passes command_line and is right
-fact    block libs.runner
+fact    block base.os
+--- result
+status  closed
+note    what follows /c of cmd.exe goes as it is written, whoever starts it (base::win::Child::spawn); base::run starts its programs that way on Windows, not through reproc; test: runner: the quotes of a command reach cmd.exe

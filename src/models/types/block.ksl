@@ -1,0 +1,12 @@
+@block models.types
+purpose requests, answers, tools, tokens: what every model client speaks
+kind    shared
+thread  any
+fn      make_text(t, cache) -> ContentBlock
+fn      make_tool_result(id, content, is_error) -> ContentBlock
+fn      text() -> string
+fn      tool_uses() -> vector<ContentBlock*>
+fn      send(req) -> Result<Response>
+fn      count_tokens(req) -> Result<int64_t>
+fn      answer_rule(tool) -> string
+use     base.text

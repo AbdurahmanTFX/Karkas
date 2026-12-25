@@ -1,9 +1,0 @@
-@block libs.layout
-purpose graph layout with Graphviz or a built-in Sugiyama engine
-kind    leaf
-thread  any
-est     M
-fn      layout(Graph) -> Result<Positions>
-call    libs.index:overview
-use     libs.core
-inv     the same graph always gets the same positions

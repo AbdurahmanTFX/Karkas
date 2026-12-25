@@ -1,0 +1,41 @@
+@change C-0071
+from    mcp
+reason  The library is a tab in the place of the schema: ready blocks by words, topic, language and base, the block somebody needs line by line, the variants of a block on its page (ADR 0103)
+status  approved
+--- diff
+- @block apps.gui.panels.shop
++ @block apps.gui.panels.library
++ purpose the library: ready blocks by words, topic, language and base, the block somebody needs line by line
++ kind    leaf
++ thread  main
++ est     L
++ fn      draw(m) -> void
++ call    analysis.index:block
++ call    shop.catalogue:with_taken
++ call    shop.taking:functions_of
++ call    shop.taking:made_with
++ call    shop.wanted:languages_of
++ call    shop.wanted:match
++ call    shop.wanted:together
++ call    apps.gui.state:go_to
++ call    apps.gui.state:settings_changed
++ call    apps.gui.work.model:approve_change via=queue
++ call    apps.gui.work.model:take_nodes via=queue
++ call    apps.gui.work.sessions:start
++ use     agents.types
++ use     base.text
++ use     project.model
++ use     apps.gui.look
++ use     apps.gui.widgets
++ inv     what is taken here is a change of the schema that waits for its approval
++ inv     no model is asked before somebody asks for it
+~ @block apps.gui.panels.side
+- call    apps.gui.panels.shop:draw
+~ @block apps.gui.panels.editor
++ call    apps.gui.panels.library:draw
+~ @block shop.taking
++ fn      functions_of(node, variant) -> vector<project::Port>
++ fn      made_with(node, variant) -> string
+~ @block apps.gui.work.sessions
+- purpose what the window runs: chat commands, the program, a shell, the feed of a run
++ purpose what the window runs: chat commands, a command one of its pages needs, the program, a shell, the feed of a run

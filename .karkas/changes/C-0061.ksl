@@ -1,0 +1,31 @@
+@change C-0061
+from    mcp
+reason  tests run to their end, a run that was ended is no answer, and each step runs the tests of its blocks (ADR 0100)
+status  approved
+--- diff
+~ @block base.os
+- inv     a process past its timeout is killed with all it started
++ inv     a process that takes longer than it may, says nothing for too long or writes without an end is ended with all it started, and the result says why
+~ @block build.tools
+- fn      build_command(command, cwd, timeout, on_output) -> Result<BuildResult>
++ fn      build_command(command, cwd, patience, on_output) -> Result<BuildResult>
+- fn      parse_ctest_output(out, root) -> vector<BlockTests>
++ fn      parse_ctest_output(out, root, ended) -> vector<BlockTests>
+- inv     no build waits longer than its timeout
++ inv     a build or a test runs as long as it takes; only one that hangs or is stopped is ended, and its result says so
+~ @block build.testing
++ fn      all_tests(blocks) -> Result<TestRun>
++ inv     a run that was ended before its end has neither passed nor failed, and it is not recorded
++ inv     asked for the tests of some blocks it runs these alone where the project can run them so, and says when it could not
+~ @block build.triage
++ fn      failure_line(block, failure) -> string
+~ @block agents.engine.ticket
++ call    build.testing:all_tests
++ inv     a step of a ticket runs the tests of the blocks it touches; all tests run before the work and once before the ticket closes
++ inv     a ticket whose last check did not end is not closed: it says that nobody knows whether it is whole
+~ @block agents.engine.whole
++ call    build.triage:failure_line
+~ @block agents.engine.formulas.proving
++ call    build.testing:all_tests
+~ @block agents.tools
++ call    build.testing:all_tests

@@ -1,0 +1,206 @@
+@change C-0031
+from    mcp
+reason  A trial of the method on real tasks out of the history of a repository: announced and closed by sums, sides K and K1, runs below an allowed sum, a report by thresholds (T22 of the plan of formulas, ADR 0095)
+status  approved
+--- diff
++ @block agents.trial
++ purpose measures on real tasks whether finding places by guarantees pays
++ kind group
++ @block agents.trial.plan
++ purpose what is announced of a trial: its sides, thresholds, tasks
++ kind shared
++ thread any
++ fn load_plan(dir) -> Result<TrialPlan>
++ fn save_plan(dir, plan) -> VoidResult
++ fn wrong_with(plan) -> vector<string>
++ fn load_tasks(dir) -> Result<vector<TrialTask>>
++ fn save_tasks(dir, tasks) -> VoidResult
++ use base.os
++ use base.text
++ @block agents.trial.freeze
++ purpose closes what was announced by sums, writes down what changed after that
++ kind leaf
++ thread any
++ fn trial_stages() -> vector<string>
++ fn freeze(dir, stage) -> VoidResult
++ fn is_frozen(dir, stage) -> bool
++ fn changed_since(dir) -> vector<string>
++ fn expect_frozen(dir, stage) -> VoidResult
++ fn deviate(dir, stage, why) -> VoidResult
++ fn deviations(dir) -> vector<string>
++ use base.os
++ use base.text
++ inv a closed stage is never opened again
++ @block agents.trial.copies
++ purpose working copies of a trial, the changes made in them, the hidden check
++ kind leaf
++ thread any
++ fn copy_at(repository, commit, to) -> VoidResult
++ fn lay_over(copy, cards) -> VoidResult
++ fn begin_work(copy) -> VoidResult
++ fn change_in(copy) -> Result<TrialChange>
++ fn hidden_check(plan, dir, task, patch, work) -> Result<TrialCheck>
++ fn wrong_with_check(plan, dir, task, work) -> Result<string>
++ fn take_cards(dir) -> VoidResult
++ call analysis.index:open
++ call analysis.index:update
++ call analysis.index:runs
++ use agents.trial.plan
++ use base.os
++ use base.text
++ inv a copy has nothing of what came after its commit
++ @block agents.trial.tasks
++ purpose tasks out of the history of a repository by an announced rule
++ kind leaf
++ thread any
++ fn choose_tasks(plan, base, analyzer) -> Result<TrialChoice>
++ fn to_markdown(plan, choice) -> string
++ call guarantees.worth.history:commits_of
++ call guarantees.worth.history:touched_by
++ use agents.trial.plan
++ use analysis.facts
++ use analysis.units
++ use base.os
++ use base.text
++ use guarantees.assembly
++ use project.model
++ inv every commit that is no task is named with its reason
++ @block agents.trial.asked
++ purpose what models are asked before the runs: what they know, the tasks in the words of the project
++ kind leaf
++ thread any
++ fn knows_code(code, repository, files, seed, ask) -> Result<Familiar>
++ fn knows_task(task, repository, ask) -> Result<bool>
++ fn ask_known(dir, code, ask, allowed_usd) -> Result<TrialAsking>
++ fn say_tasks(dir, find, allowed_usd) -> Result<TrialAsking>
++ fn name_causes(dir, find, allowed_usd) -> Result<TrialAsking>
++ use agents.trial.plan
++ use agents.types
++ use analysis.units
++ use base.os
++ use base.text
++ inv an answer that was paid is written before the next question
++ @block agents.trial.figures
++ purpose the numbers a trial is judged by: medians, intervals, signed ranks
++ kind leaf
++ thread any
++ fn median(values) -> double
++ fn mean_interval(values, level, seed) -> TrialInterval
++ fn ratio_interval(ratios, level, seed) -> TrialInterval
++ fn signed_ranks(differences) -> double
++ inv the same seed gives the same numbers
++ @block agents.trial.sides
++ purpose how each side of a trial is started, what its log says of how it worked
++ kind leaf
++ thread any
++ fn start_side(plan, side, task, start, cfg) -> Result<vector<string>>
++ fn start_options(plan, argv, dir) -> base::RunOptions
++ fn ask_argv(plan, model, prompt, cfg) -> vector<string>
++ fn ask_alone(plan, prompt, empty, cfg) -> Result<TrialAnswer>
++ fn conduct_of(log, side, copy, block_of) -> Conduct
++ call agents.bench:bench_claude_argv
++ call agents.bench:bench_karkas_files
++ call agents.bench:parse_claude_json
++ call edit.init:write_agent_guide
++ use agents.trial.plan
++ use base.os
++ use base.templates
++ use base.text
++ use project.config
++ inv an orchestrator that read code is told apart from one that did not
++ @block agents.trial.runs
++ purpose every task by every side, judged by the hidden check, below an allowed sum
++ kind leaf
++ thread any
++ fn load_runs(dir, rehearsal, invalid) -> Result<vector<TrialRun>>
++ fn bill_of(dir, options) -> Result<TrialBill>
++ fn to_text(bill) -> string
++ fn run_trial(dir, options, cfg) -> Result<TrialOutcome>
++ call agents.bench:parse_claude_json
++ call agents.trial.copies:begin_work
++ call agents.trial.copies:change_in
++ call agents.trial.copies:copy_at
++ call agents.trial.copies:hidden_check
++ call agents.trial.copies:lay_over
++ call agents.trial.figures:median
++ call agents.trial.freeze:expect_frozen
++ call agents.trial.sides:conduct_of
++ call agents.trial.sides:start_options
++ call agents.trial.sides:start_side
++ use agents.trial.plan
++ use analysis.facts
++ use base.os
++ use base.text
++ use project.config
++ use project.schema
++ inv nothing starts that could cost more than what is left of the allowed sum
++ @block agents.trial.report
++ purpose what a trial announces, what the search finds, what came out
++ kind leaf
++ thread any
++ fn announcement(plan, version) -> string
++ fn announce(dir, version) -> VoidResult
++ fn not_as_announced(dir, version) -> vector<string>
++ fn search_tasks(dir, base) -> VoidResult
++ fn report_of(dir) -> Result<TrialReport>
++ call agents.trial.figures:mean_interval
++ call agents.trial.figures:median
++ call agents.trial.figures:ratio_interval
++ call agents.trial.figures:signed_ranks
++ call agents.trial.freeze:changed_since
++ call agents.trial.freeze:deviations
++ call agents.trial.runs:load_runs
++ call guarantees.book:assembly
++ call guarantees.book:subjects
++ call guarantees.worth.measure:navigate
++ call guarantees.worth.measure:questions_from_json
++ call guarantees.worth.measure:same_chance
++ call guarantees.worth.measure:to_json
++ call guarantees.worth.measure:variant_of
++ call guarantees.worth.measure:wilson
++ use agents.trial.plan
++ use analysis.units
++ use base.os
++ use base.templates
++ use base.text
++ inv what was not measured never counts as reached
+~ @block agents.bench
++ fn bench_claude_argv(options, cfg, dir, prompt) -> vector<string>
++ fn bench_karkas_files(dir, karkas) -> VoidResult
++ fn parse_claude_json(text, result) -> void
+~ @block agents.engine.facade
++ fn look(options) -> Result<Found>
+~ @block agents.engine.formulas.asking
+- call agents.tools:taken
++ call agents.tools:problem
+~ @block guarantees.book
++ fn assembly() -> Assembly
++ fn subjects() -> vector<Subject>
+~ @block guarantees.worth.measure
++ fn same_chance(only_first, only_second) -> double
++ fn wilson(hit, of) -> Share
+~ @block apps.cli
++ call agents.engine.facade:look
++ call agents.trial.asked:ask_known
++ call agents.trial.asked:name_causes
++ call agents.trial.asked:say_tasks
++ call agents.trial.copies:copy_at
++ call agents.trial.copies:take_cards
++ call agents.trial.copies:wrong_with_check
++ call agents.trial.freeze:changed_since
++ call agents.trial.freeze:deviate
++ call agents.trial.freeze:expect_frozen
++ call agents.trial.freeze:freeze
++ call agents.trial.freeze:is_frozen
++ call agents.trial.freeze:trial_stages
++ call agents.trial.report:announce
++ call agents.trial.report:not_as_announced
++ call agents.trial.report:report_of
++ call agents.trial.report:search_tasks
++ call agents.trial.runs:bill_of
++ call agents.trial.runs:run_trial
++ call agents.trial.runs:to_text
++ call agents.trial.sides:ask_alone
++ call agents.trial.tasks:choose_tasks
++ call agents.trial.tasks:to_markdown
++ use agents.trial.plan

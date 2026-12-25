@@ -1,0 +1,42 @@
+@block shop.proving
+purpose measure a node of the shop by its own tests in an empty project
+kind    leaf
+thread  any
+fn      keep(node, verified) -> VoidResult
+fn      to_text(verified) -> string
+fn      verify(catalogue, node, variant, folder, options) -> Result<Verified>
+call    shop.catalogue:check_node
+call    shop.taking:plan_take
+call    shop.taking:lay_code
+call    build.evidence.rig:make_rig
+call    build.evidence.rig:build
+call    build.evidence.rig:tests
+call    build.evidence.rig:run
+call    build.evidence.rig:why_failed
+call    build.evidence.mutants:check_guarantee
+call    edit.cards:parse_diff
+call    edit.cards:apply_diff
+call    edit.init:init_project
+call    analysis.drift:code_analyzer
+call    analysis.index:update
+call    analysis.index:issues
+call    guarantees.book:open
+call    guarantees.book:assembly
+call    shop.catalogue:language_of
+call    shop.catalogue:base_of
+use     base.os
+use     base.text
+use     project.config
+use     project.schema
+use     project.model
+inv     only a node whose tests notice four small wrong changes of five has no problem
+inv     what was measured counts for the files it was measured on
+part    proving code=3250b1e16f400099
+give    proving.G1 measures(kill_rate) ev=Verified::noticed,verify at=0ce7ebb8f2831bbf
+give    proving.G2 writes(kill_rate) ev=keep at=d1da13e6e3af1637
+give    proving.G3 reports(kill_rate, reader) ev=to_text at=20fd43e3b0aeeb93
+need    proving.A1 verifies(node)
+need    proving.A2 writes(laid_code)
+need    proving.A3 measures(test_run)
+need    proving.A4 builds(test_program)
+need    proving.A5 computes(mutant)

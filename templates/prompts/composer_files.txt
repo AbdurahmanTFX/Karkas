@@ -4,5 +4,6 @@ Make the whole program work: start it here, create what the blocks need and call
 link list is below), with the data they expect. No business logic beyond wiring.
 {{worker_code_hint}}A file with the mark karkas:skeleton was generated from the cards and is yours to fill in (take the mark out); keep what it
 loads of the other blocks.
+The stylesheet is written after you, from the classes and ids you use: that it is still a skeleton is no fault to name.
 When something in another block is missing or wrong, do not work around it: do your part and name it in left ({block, what}).
 Run build() and test(), then report(status=done).

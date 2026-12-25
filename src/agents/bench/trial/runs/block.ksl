@@ -1,0 +1,38 @@
+@block agents.bench.trial.runs
+purpose every task by every side, judged by the hidden check, below an allowed sum
+kind    leaf
+thread  any
+fn      load_runs(dir, rehearsal, invalid) -> Result<vector<TrialRun>>
+fn      bill_of(dir, options) -> Result<TrialBill>
+fn      to_text(bill) -> string
+fn      run_trial(dir, options, cfg) -> Result<TrialOutcome>
+call    agents.bench.methods:parse_claude_json
+call    agents.bench.trial.copies:begin_work
+call    agents.bench.trial.copies:change_in
+call    agents.bench.trial.copies:copy_at
+call    agents.bench.trial.copies:hidden_check
+call    agents.bench.trial.copies:lay_over
+call    agents.bench.trial.figures:median
+call    agents.bench.trial.freeze:expect_frozen
+call    agents.bench.trial.sides:conduct_of
+call    agents.bench.trial.sides:start_options
+call    agents.bench.trial.sides:start_side
+call    agents.bench.trial.sides:foreign_programs
+use     agents.bench.trial.plan
+use     analysis.facts
+use     base.os
+use     base.text
+use     project.config
+use     project.schema
+inv     nothing starts that could cost more than what is left of the allowed sum
+part    runs code=11af6ded1665a54c
+give    runs.G1 measures(trial_run) ev=run_trial at=29220dff1bbff73e
+give    runs.G2 reads(trial_run) ev=load_runs at=20ff0cd1b6e94d70
+give    runs.G3 computes(trial_bill) ev=bill_of at=dcf5c94e71a20b75
+give    runs.G4 reports(trial_bill, user) ev=to_text at=00d5b3f83f017eea
+need    runs.A1 verifies(trial_stage)
+need    runs.A2 builds(work_copy)
+need    runs.A3 builds(side_start)
+need    runs.A4 computes(foreign_program)
+need    runs.A5 measures(agent_conduct)
+need    runs.A6 measures(hidden_check)

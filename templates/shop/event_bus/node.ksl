@@ -1,0 +1,32 @@
+@node event_bus
+ru      передаёт события подписчикам: один упавший или ушедший не мешает остальным
+find    event bus publish subscribe signal observer listener notify событие подписка подписчик сигнал наблюдатель уведомление
+group   work
+version 1
+G1      каждый подписчик темы получает её события, в порядке подписки
+G2      кто подписался или ушёл во время события, никому не мешает
+G3      упавший подписчик не останавливает других, его ошибка возвращается отправителю
+checked cpp code=c8957369b802cc24 all=1.00 G1=0.90 G2=0.70 G3=0.88
+checked javascript code=4023ffeb38d2002d all=0.96 G1=0.92 G2=0.86 G3=0.86
+checked python code=88394ff7873a21dd all=0.96 G1=0.92 G2=1.00 G3=0.83
+
+@block event_bus
+purpose hands events to those who listen to their topic, whatever a listener does meanwhile
+kind    leaf
+thread  main
+est     S
+fn      on(topic, listener) -> int
+fn      off(id) -> bool
+fn      emit(topic, event) -> string[]
+inv     every listener of a topic gets its events, in the order the listeners joined
+inv     a listener that leaves or joins while an event is delivered disturbs nobody
+inv     a listener that fails stops nobody, its error comes back to who sent the event
+give    event_bus.G1 delivers(event, listener) ev=emit,on,off
+give    event_bus.G2 keeps(listener_list) @changing ev=emit,off
+give    event_bus.G3 reports(listener_error, caller) @failing ev=emit
+proof   event_bus.G1 "a listener gets the events of its topic"
+proof   event_bus.G1 "listeners are told in the order they joined"
+proof   event_bus.G1 "one that left gets nothing more"
+proof   event_bus.G2 "one that leaves during an event is not told any more"
+proof   event_bus.G2 "one that joins during an event hears the next one"
+proof   event_bus.G3 "a listener that fails stops nobody"

@@ -1,0 +1,23 @@
+@block apps.gui.panels.tiles
+purpose tiles of the window: docked, floating, on the desktop; rows of proposals
+kind    leaf
+thread  main
+est     M
+fn      proposal_buttons(s, m, id) -> void
+fn      dock_space() -> void
+fn      begin(t, title, open, bg, padding, extra) -> bool
+fn      menu_items(t) -> void
+fn      alone() -> bool
+fn      header(t, title) -> bool
+fn      tab_visible(key) -> bool
+fn      show_tab(key, on) -> void
+fn      dock_new(t) -> void
+call    apps.gui.state:settings_changed
+call    apps.gui.window:enabled
+call    apps.gui.window:virtual_positions
+call    apps.gui.window:spot_for_new_window
+call    apps.gui.work.model:approve_proposal via=queue
+call    apps.gui.work.model:reject_proposal via=queue
+use     apps.gui.look
+use     apps.gui.widgets
+inv     a tile comes back to the place it had

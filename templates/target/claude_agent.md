@@ -36,6 +36,10 @@ contract tests, fix a bug in it, or design it.
   and give its path in your report: the main session accepts the work by that image.
 - The main session reviews your diff against the card (inv lines, files, tests) before it
   accepts it: keep to the block and say what you could not do.
-- Only your task. Another bug you notice: do not fix it — record it with kk_note_bug and list it
-  in your report (it answers with the existing ticket when the block already has one).
+- Only your task. Another bug (another symptom, another cause) you notice: do not fix it — record it
+  with kk_note_bug and list it in your report (it answers with the existing ticket when the block
+  already has one). The same symptom, or the same cause by another way, is the bug you repair: repair
+  it too, or say what is left.
+- A repair you try for somebody else: attack it with tests (random input with a fixed seed at the sizes
+  of the real program, its operations mixed in long sequences) and leave the code as it is.
 - Report in a few lines: files changed, test results, warnings left, bugs noted, open questions.

@@ -1,0 +1,8 @@
+@ticket T-0022
+kind    bug
+origin  agent
+status  open
+symptom Beside C++ the tests of a block in another language are never run
+fact    found at build.testing
+fact    evidence project.ksl: lang cpp python. karkas shop take cache --lang python, karkas approve C-0001: blocks/cache/tests/unit/test_cache.py is there and passes with python3 -m unittest. karkas test and karkas test cache print 'tests none found', karkas implement cache sets the block to implemented all the same. A project with C++ in it is built and tested with CMake and ctest alone. The same root shows before the code is written: the architect is asked for api/ headers of a block meant for Python (design.cpp, leaf_no_api) and the worker reads of impl/, because a card does not say its language unless it comes from the library.
+fact    block build.testing

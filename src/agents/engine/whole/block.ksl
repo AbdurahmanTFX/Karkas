@@ -1,0 +1,43 @@
+@block agents.engine.whole
+purpose a small project or several small blocks in one session
+kind    leaf
+thread  any
+est     M
+fn      all() -> vector<string>
+fn      judge(desk, run, before, scope, changed, api_changed, build_ticket) -> Verdict
+fn      page_faults(desk) -> set<string>
+fn      one_session(desk, s, blocks) -> optional<string>
+fn      run_builder(desk, tid, task, scope, tier, attempt, history, new_program, approve_now, keep) -> LeafOutcome
+fn      run_repair(desk, tid, v, scope, tier, attempt, why, missing, history, approve_now, keep) -> LeafOutcome
+fn      run_repair_tester(desk, tid, look) -> LeafOutcome
+call    analysis.index:block
+call    analysis.index:snapshot
+call    edit.cards:normalize_block_proposal
+call    build.testing:ok
+call    build.triage:regressions
+call    build.triage:dependency_order
+call    build.triage:errors_by_block
+call    agents.engine.design:frozen_set
+call    agents.engine.desk:schema
+call    agents.engine.desk:sget
+call    agents.engine.desk:prompt
+call    agents.engine.leaf:read_left
+call    agents.tools:written
+call    agents.tools:set_approve_now
+call    agents.tools:api_written
+call    agents.engine.formulas.marking:take_formulas
+call    build.triage:failure_line
+call    agents.engine.desk:context_for
+call    agents.engine.leaf:project_tests_note
+call    agents.tools:want_whole_repair
+use     base.os
+use     base.text
+use     project.config
+use     project.model
+use     project.records
+use     project.schema
+use     analysis.facts
+use     build.tools
+use     models.types
+use     agents.types
+inv     nothing outside the blocks of the session is written

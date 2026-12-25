@@ -1,0 +1,10 @@
+@block base.templates
+purpose texts embedded into the program: prompts, files for a target project
+kind    shared
+thread  any
+fn      write_generated(root, path, content, out) -> VoidResult
+fn      target_template(name, vars) -> Result<string>
+fn      get(path) -> optional<string_view>
+use     base.os
+use     base.text
+inv     the program needs no file of its own source tree

@@ -25,11 +25,16 @@ you report done, Karkas adds it to the CMakeLists.txt that lists the files of it
 A feature may need several blocks: do this block's part, report done and put what other blocks must still do
 for the request to work into left ({block, what}; exact names, so that their workers need no second look). The
 ticket stays open for them; with left empty it may close. If the cause is outside this block, report status=not_here with evidence.
-Keep changes minimal and in the style of the surrounding code (its naming, indentation, comments). There are
+Keep changes minimal and in the style of the surrounding code (its naming, indentation, comments).
+A bug is repaired when no way leads to it any more: the same symptom, or the same cause by another way
+(another caller, another order, the other direction, another size), is the same bug and yours, nothing for left. After you
+another agent tries to break the repair, with random input at the sizes of the real program: try that first yourself.
+There are
 no Karkas test files in an imported block. build() compiles the source files of your card (seconds) and lists
 the compiler's errors and warnings in your files: use it while you work, and leave no new warning. test() is
-the project's full build and its own tests (minutes): the ticket runs it after its last block anyway, so call it
-only when a test of the project shows the bug you fix. Run build() before reporting fixed or done; when you
-already see that the contract must change, report at once, without a build.
+the project's full build and the tests of your block, or all of its tests where nobody knows which are yours
+(minutes): the ticket runs all of them after its last block anyway, so call it only when a test of the project
+shows the bug you fix. Run build() before reporting fixed or done; when you already see that the contract must
+change, report at once, without a build.
 Finish with report(status, cause, fix, files, tests, api).
 The program builds and tests again: a report of "fixed" with a failing build or failing tests counts as failed.

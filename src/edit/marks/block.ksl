@@ -1,0 +1,58 @@
+@block edit.marks
+purpose write the formulas of parts into the cards
+kind    leaf
+thread  any
+fn      draft_from_json(j) -> Result<FormulaDraft>
+fn      divide(block, split) -> Result<guarantees::Division>
+fn      write_formula(part, draft) -> Result<MarkResult>
+fn      still_holds(part, ids, says) -> Result<MarkResult>
+fn      carry_renames() -> Result<vector<guarantees::Rename>>
+fn      add_proof(ref, test) -> VoidResult
+fn      cards_to_json(assembly) -> nlohmann::json
+fn      import_cards(marks, j) -> ImportResult
+fn      to_text(result) -> string
+fn      set_kill(ref, kill, all) -> VoidResult
+fn      forget(part) -> VoidResult
+call    guarantees.change:behind
+call    guarantees.change:delta_of
+call    guarantees.change:evidence_hash
+call    guarantees.change:evidence_of
+call    guarantees.change:renames
+call    guarantees.change:rest_hash
+call    guarantees.change:to_text
+use     analysis.units
+use     base.os
+use     base.text
+use     guarantees.assembly
+use     guarantees.parts
+use     project.model
+use     project.schema
+use     project.words
+inv     nothing is written when something is wrong with it
+inv     an identifier stays with its claim
+inv     what nobody touched keeps its trust
+area    defines=card_exchange
+part    draft code=9e0d526e4f0e41d8 draft.cpp
+part    writer code=0203f763fb3be40f Writer has hold in_order keep_place line_of same_part
+part    marks code=a6ca2e5517085768 FormulaDraft GiveDraft MarkResult Marks NeedDraft Says to_text
+part    exchange code=b6578c59fb54df79 exchange.cpp ImportResult
+give    draft.G1 parses(formula_draft, json_text) ev=draft_from_json at=8e329ade115a4411
+give    writer.G1 verifies(formula_draft) ev=Writer::check,Writer::check_code at=e6ce0ca914a76a34
+give    writer.G2 builds(card) ev=Writer::lines,Writer::rest,Writer::sign at=ccb698566e88bf1f
+give    writer.G3 sets(word, dictionary) ev=Writer::words at=ac0fd04dadfd8eb4
+give    marks.G1 writes(formula) ev=Marks::write_formula at=6276f5a05cea2492
+give    marks.G2 writes(division) ev=Marks::divide at=8a3b132cb0b1b1d9
+give    marks.G3 sets(trust, guarantee) ev=Marks::set_kill,Marks::still_holds at=a4e6b8bf4ed6bfb0
+give    marks.G4 sets(proof, guarantee) ev=Marks::add_proof at=d0a3b17b3d63cbfa
+give    marks.G5 sets(unit_rename, card) ev=Marks::carry_renames at=ae51278e031f1a81
+give    marks.G6 drops(formula) ev=Marks::forget at=50387c6068f003d9
+give    exchange.G1 encodes(formula_card) ev=cards_to_json at=27c064854f66ef22
+give    exchange.G2 parses(formula_card, json_text) ev=import_cards at=204e3b140e49fc77
+need    writer.A1 verifies(formula)
+need    writer.A2 computes(evidence_hash)
+need    marks.A1 builds(card)
+need    marks.A2 verifies(formula_draft)
+need    marks.A3 builds(division)
+need    marks.A4 computes(formula_delta)
+need    exchange.A1 writes(formula)
+need    exchange.A2 parses(formula_draft, json_text)

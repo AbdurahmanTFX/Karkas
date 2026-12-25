@@ -1,0 +1,16 @@
+@change C-0032
+from    mcp
+reason  Code nobody uses, tests or changed for a year is not worth a formula: the marking leaves it out and says so (the plan, 1.7 and S2.14)
+status  approved
+--- diff
+~ @block guarantees.fog
+- purpose parts without a formula that may hold what a request is about
++ purpose parts without a formula: which may hold what a request is about, which are not worth one
++ fn cold(assembly, days) -> vector<size_t>
++ use analysis.facts
++ use base.os
++ use project.schema
++ inv a part is called cold only where git knows a past, none of an entry
+~ @block agents.engine.formulas.marking
++ call guarantees.fog:cold
++ inv a cold part is left out until somebody names it, and is said

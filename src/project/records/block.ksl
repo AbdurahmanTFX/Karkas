@@ -1,0 +1,24 @@
+@block project.records
+purpose tickets, pins, remarks, requests, team, approvals as KSL files
+kind    shared
+thread  any
+fn      add_pin(schema, block, pin) -> Result<PinEntry>
+fn      add_remark(root, r) -> Result<Remark>
+fn      load_team(root) -> Result<optional<Team>>
+fn      assign_block(team, schema, block, member) -> VoidResult
+fn      create(kind, origin, text, facts, scope, agent) -> Result<Ticket>
+fn      load(id) -> Result<Ticket>
+fn      save(t) -> VoidResult
+fn      path_view(t, at, token_budget) -> string
+fn      ticket_graph(tickets, schema) -> TicketGraph
+fn      load_conversation(root) -> vector<ConversationLine>
+fn      add_to_conversation(root, line) -> VoidResult
+fn      clear_conversation(root) -> void
+use     base.graph
+use     base.os
+use     base.text
+use     project.model
+use     project.schema
+inv     a record is written whole or not at all
+inv     the records in the project folder are the truth, the index only copies them
+inv     an approved change stays approved: its cards are written

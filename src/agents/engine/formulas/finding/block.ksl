@@ -1,0 +1,46 @@
+@block agents.engine.formulas.finding
+purpose from the words of a request to the parts whose guarantees answer it
+kind    leaf
+thread  any
+fn      find(desk, options) -> Result<Found>
+fn      finds_first(desk) -> bool
+call    agents.engine.desk:prompt
+call    agents.engine.desk:reindex
+call    agents.engine.formulas.marking:mark
+call    agents.tools:taken
+call    guarantees.book:open
+call    guarantees.fog:guess
+call    guarantees.search:search
+call    guarantees.search:parse_task
+call    guarantees.search:check_task
+call    guarantees.search:task_line
+call    guarantees.search:task_from_json
+call    guarantees.search:to_text
+call    guarantees.slice:slice_of
+call    guarantees.slice:code_of
+call    guarantees.slice:predicates_text
+call    build.evidence.coverage:load_tests
+call    build.evidence.coverage:tests_file
+call    build.evidence.coverage:suspects
+call    agents.engine.formulas.asking:ask
+use     agents.types
+use     analysis.units
+use     base.text
+use     guarantees.assembly
+use     guarantees.entail
+use     models.types
+use     project.config
+use     project.model
+use     project.schema
+use     project.words
+inv     a model never says where a change belongs before the program has searched
+inv     what the search did not find is said, not guessed
+part    finding code=5afdc78638535874
+give    finding.G1 parses(task_formula, task_text) ev=Finding::translate at=943e45e89b19a038
+give    finding.G2 builds(search_answer) ev=Finding::search,find at=dbfe12ecfea6dc89
+give    finding.G3 computes(cause) ev=Finding::locate at=40034bc61880ca17
+give    finding.G4 writes(formula) @unmarked kind=impl ev=Finding::into_the_fog at=bd8ccbc88b180479
+need    finding.A1 reads(model_answer)
+need    finding.A2 builds(search_answer)
+need    finding.A3 computes(guess)
+need    finding.A4 reports(slice, reader)

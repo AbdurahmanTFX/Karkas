@@ -1,0 +1,3 @@
+@block agents.bench
+purpose agents with Karkas against agents without it, on the same tasks
+kind    group

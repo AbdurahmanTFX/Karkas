@@ -1,0 +1,29 @@
+@node migrations
+ru      приводит старые данные к новому виду по шагам, при сбое остаётся последняя целая версия
+find    migration migrate schema version upgrade database data format миграция миграции версия данных схема обновление базы
+group   data
+version 1
+G1      каждый шаг с версии данных выполняется один раз и по порядку, для сегодняшних данных ни одного
+G2      шаг, который упал, оставляет сохранёнными данные последней целой версии
+G3      данные более новой программы не принимаются и не меняются
+checked cpp code=ff055c4f0bca2411 all=1.00 G1=0.80 G2=0.80 G3=0.50
+checked javascript code=150d9803289b5bb0 all=1.00 G1=0.92 G2=0.85 G3=0.40
+checked python code=b6622448c3577a9e all=1.00 G1=1.00 G2=0.89 G3=0.25
+
+@block migrations
+purpose brings stored data of an older version to today's one, step by step
+kind    leaf
+thread  main
+est     S
+fn      run(version, data, save) -> data
+inv     every step from the version of the data on runs once, in order, and none for data of today
+inv     a step that fails leaves the data of the last good version, saved as such
+inv     data of a newer program is refused and not touched
+give    migrations.G1 runs(migration) ev=run
+give    migrations.G2 keeps(data_version) @failing ev=run
+give    migrations.G3 rejects(data_version) @unknown ev=run
+proof   migrations.G1 "every step from the version of the data on runs once"
+proof   migrations.G1 "data of today is left alone"
+proof   migrations.G1 "every version on the way is saved"
+proof   migrations.G2 "a step that fails leaves the last good version"
+proof   migrations.G3 "data of a newer program is refused"

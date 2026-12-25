@@ -1,0 +1,20 @@
+@block edit.team
+purpose team mode: member workspaces, the frozen boundary, merging
+kind    leaf
+thread  any
+est     M
+fn      export_workspace(root, member, dest) -> Result<ExportResult>
+fn      update_workspace(root, member, dest) -> Result<size_t>
+fn      submit_workspace(ws_root, file) -> Result<pair<filesystem::path,int>>
+fn      ok() -> bool
+fn      verify_bundle(root, bundle, scratch) -> Result<Verdict>
+fn      accept_bundle(root, v, scratch) -> Result<string>
+fn      verdict_text(v) -> string
+fn      verdict_json(v) -> string
+use     base.os
+use     base.text
+use     project.config
+use     project.model
+use     project.records
+use     project.schema
+inv     a workspace holds the code of the assigned blocks and no more than the api of the others

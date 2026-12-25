@@ -1,0 +1,114 @@
+#pragma once
+// The nodes of the shop (docs/adr/0096): ready blocks with their formulas, their code in several languages and its tests. A node is a
+// folder of text: node.ksl and a folder for each variant of its code that is laid out like the folder of a block of its language. A
+// variant (docs/adr/0103) is a language, "python", or a language and what the code stands on there, "python.sqlite".
+#include <cstddef>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "kk/base/error.hpp"
+#include "kk/project/config.hpp"
+#include "kk/project/model.hpp"
+#include "kk/project/words.hpp"
+
+namespace kk::shop {
+
+std::string language_of(std::string_view variant);  // "python"
+std::string base_of(std::string_view variant);      // "sqlite"; "" = its own code
+
+// What variants of a node stand on in the place of its own code.
+struct Base {
+  std::string id;        // "sqlite"
+  std::string name;      // "SQLite"
+  std::string text, ru;  // what that means for this node, in English and in Russian
+};
+
+// What a check with small wrong changes of the code found (`karkas shop verify`).
+struct Checked {
+  std::string variant;
+  std::string code;                   // Node::hash of the files it was measured on
+  double all = -1;                    // the share of the changes a test of the node noticed
+  std::map<std::string, double> kill;  // "G1" -> the share its own tests noticed
+};
+
+struct Node {
+  std::string id;
+  std::string folder;                 // the folder of nodes it lies in; "" = it came with Karkas
+  int version = 1;
+  std::string group;                  // "web", "data", "kit"
+  std::string purpose, ru;            // what it is for, in English and in Russian
+  std::map<int, std::string> gives_ru;  // 1 -> its first guarantee in Russian; the English text is the `inv` line of the block
+  std::vector<std::string> find;      // words people look for it by
+  std::vector<std::string> takes;     // nodes it works with
+  std::vector<Base> bases;
+  std::map<std::string, std::string> install;  // "python.argon2" -> "argon2-cffi", what has to be there for it
+  std::optional<project::Block> block;  // nothing: a kit, it only takes others
+  std::vector<Checked> checked;
+  std::map<std::string, std::string> files;  // "python/cache.py" -> its text
+
+  [[nodiscard]] std::vector<std::string> languages() const;  // it has code in, by name
+  [[nodiscard]] std::vector<std::string> variants() const;   // by language, its own code first
+  [[nodiscard]] const Base* stands_on(std::string_view base) const;
+  // The files of one variant, from the folder of the block: "api/cache.hpp". The tests of the language hold for each variant of it; one
+  // that needs another test of that name brings its own.
+  [[nodiscard]] std::map<std::string, std::string> files_of(std::string_view variant) const;
+  [[nodiscard]] std::string hash(std::string_view variant) const;  // of these files
+  // The small wrong changes the tests of a guarantee noticed, and those any test of the node did. -1: not measured, or the files are
+  // others now.
+  [[nodiscard]] double kill(std::string_view variant, int guarantee) const;
+  [[nodiscard]] double noticed(std::string_view variant) const;
+
+ private:
+  [[nodiscard]] const Checked* measured(std::string_view variant) const;
+};
+
+struct Catalogue {
+  std::vector<Node> nodes;  // by name
+  project::Words words;     // of their formulas
+  std::vector<std::string> problems;  // nodes that could not be read, folders that are not there
+  [[nodiscard]] const Node* find(std::string_view id) const;
+};
+
+Catalogue built_in();
+// Every folder in `folder` with a node.ksl is a node, words.ksl beside them has their words. A node with the name of an older one
+// takes its place.
+void add_folder(Catalogue& c, const std::filesystem::path& folder);
+// The nodes of Karkas and those of [shop] folders; without `cfg` it is read.
+Catalogue open_shop(const std::filesystem::path& root, const project::Config& cfg);
+Catalogue open_shop(const std::filesystem::path& root);
+
+// What is missing before a node can be believed: a word nobody explains, a guarantee without a case, a case a variant lacks.
+std::vector<std::string> check_node(const Catalogue& c, const Node& n);
+// "cache.G1 a value that was put comes back" as a test of this language is named; Python: "test_cache_G1_a_value_that_was_put_comes_back".
+std::string case_name(std::string_view language, const project::Proof& p);
+
+// The blocks that come with a node, itself last: what it takes and what that takes, each once. Kits are no blocks and left out.
+std::vector<const Node*> with_taken(const Catalogue& c, const Node& n);
+// The node of this name, or an error that says which one was likely meant.
+Result<const Node*> node_named(const Catalogue& c, const std::string& id);
+// By words of any language, the best first: names, synonyms, what the node is for and what it guarantees.
+std::vector<const Node*> find_words(const Catalogue& c, std::string_view words);
+struct Found {
+  const Node* node = nullptr;
+  double score = 0;  // beside that of another node for the same words
+};
+std::vector<Found> score_words(const Catalogue& c, std::string_view words);
+// A text cut into its words once, to be compared with many others: in small letters, without the marks between them.
+using Speech = std::vector<std::u32string>;
+Speech speech(std::string_view text);
+Speech gist(std::string_view text);  // without the words every sentence has: "a", "is", "не"
+// Two words of a speech; another form of a word is that word: "entry" and "entries", "срок" and "срока".
+bool same_word(std::u32string_view a, std::u32string_view b);
+// How much of what somebody asked for, its gist, a text says.
+struct Said {
+  double share = 0;       // of its words, 0 to 1
+  std::size_t words = 0;  // it has
+  std::size_t found = 0;  // of them
+};
+Said said_in(const Speech& gist, const Speech& text);
+
+}  // namespace kk::shop

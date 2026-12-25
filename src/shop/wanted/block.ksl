@@ -1,0 +1,22 @@
+@block shop.wanted
+purpose a block somebody describes, roughly or exactly, beside the ready ones
+kind    leaf
+thread  any
+fn      match(catalogue, wanted) -> vector<Hit>
+fn      passes(catalogue, node, filter) -> bool
+fn      together(catalogue, wanted, most) -> Choice
+fn      languages_of(catalogue, nodes) -> vector<string>
+fn      to_text(wanted) -> string
+call    shop.catalogue:score_words
+call    shop.catalogue:said_in
+call    shop.catalogue:with_taken
+call    shop.lattice:need_of
+call    shop.lattice:cover_of
+call    shop.lattice:pick
+call    shop.catalogue:speech
+call    shop.catalogue:gist
+use     base.text
+use     project.model
+inv     each line of a description is answered: a block has it, has something like it, or has not
+inv     no model is asked, the same description finds the same blocks
+inv     what only the code on a base gives is found with that base, by a line or by a few words

@@ -1,0 +1,40 @@
+@block guarantees.search
+purpose find the parts whose guarantees answer a task, without a model
+kind    leaf
+thread  any
+fn      search(words, subjects, task, profile) -> SearchResult
+fn      parse_task(line) -> Result<Task>
+fn      task_from_json(j) -> Result<Task>
+fn      check_task(words, t) -> vector<string>
+fn      to_text(result, subjects, options) -> string
+fn      subjects_of(assembly) -> vector<Subject>
+fn      task_to_json(t) -> nlohmann::json
+fn      to_json(result, subjects, options) -> nlohmann::json
+fn      task_line(task) -> string
+fn      why_text(words, subjects, task, subject, profile) -> string
+use     base.text
+use     guarantees.entail
+use     project.model
+use     project.words
+use     guarantees.assembly
+use     analysis.units
+inv     the same cards and task give the same answer, byte for byte
+inv     every smallest set of parts that covers the task is found, up to the limits of the profile
+area    defines=task_format
+part    task code=54fafb0829d77efa task.cpp task.hpp
+part    search code=6c65d40985475995 search.cpp search.hpp subjects.cpp subjects.hpp
+part    homes code=2eefbff2c80d654c homes.cpp homes.hpp
+part    show code=d3681a5231989da2 show.cpp
+give    task.G1 parses(task_formula, text_line) ev=parse_task at=4f5660693f56ba81
+give    task.G2 parses(task_formula, json_text) ev=task_from_json at=bce8c4c30fea6b16
+give    task.G3 encodes(task_formula) ev=task_line,task_to_json at=986126d62b58587f
+give    task.G4 verifies(task_formula) ev=check_task at=d0ec910df68d9748
+give    search.G1 builds(search_answer) ev=search at=b835d4545afb87ec
+give    search.G2 builds(search_subject) ev=subjects_of at=e21aeca57cd856d2
+give    homes.G1 builds(home_set) ev=Homes::find at=fdb7a1ee653fb372
+give    show.G1 reports(search_answer, reader) ev=to_text at=777ed8d2aab0836f
+give    show.G2 encodes(search_answer) ev=to_json at=811ba4a113f1702b
+give    show.G3 reports(match_reason, reader) ev=why_text at=8486209232a0139f
+need    search.A1 builds(home_set)
+need    search.A2 computes(match_level)
+need    search.A3 computes(condition_fit)

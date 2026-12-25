@@ -1,0 +1,22 @@
+@block analysis.units
+purpose the functions, types, constants of every block with who uses whom, from the facts of the files
+kind    shared
+thread  any
+fn      build_units(schema, facts) -> UnitGraph
+use     analysis.facts
+use     base.text
+use     project.model
+use     project.schema
+inv     the same project gives the same graph
+inv     a unit keeps its hash when its code only moves
+part    units code=35ec7b0dc42bdf69 Builder CodeSpan Def Unit
+part    links code=c8ab06dd61c40fd4 Builder::full Builder::in_module Builder::index Builder::link Builder::loose_calls Builder::made Builder::meaning Builder::methods
+part    links Builder::named_calls Builder::near Builder::plain Builder::resolve Builder::types_near UnitEdge UnitGraph build_units common_method cut_last
+give    units.G1 builds(code_unit) ev=Builder::add,Builder::add_named,Builder::add_rest,Builder::collect,Builder::finish at=451f2b8e82ea985a
+give    units.G2 computes(code_hash) ev=Builder::finish at=0214b530d4f360d2
+give    links.G1 builds(unit_graph) ev=Builder::link,Builder::loose_calls,Builder::made,Builder::named_calls,build_units at=a0b4f48adf56abd7
+give    links.G2 computes(unit_link) ev=UnitGraph::callers,UnitGraph::out at=47a822a28cae93af
+give    links.G3 computes(shared_name) ev=UnitGraph::shared at=3c6953a07d97a617
+give    links.G4 computes(call_target) kind=impl ev=Builder::in_module,Builder::methods,Builder::resolve,Builder::types_near at=e702afc430cdc8cd
+need    units.A1 computes(file_facts) by=analysis.facts
+need    links.A1 builds(code_unit)

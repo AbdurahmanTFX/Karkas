@@ -1,0 +1,28 @@
+@change C-0068
+from    mcp
+reason  a node of the shop has variants of its code: own, or on a base like SQLite, the same tests for each (docs/adr/0103)
+status  approved
+--- diff
+~ @block shop.catalogue
++ fn      language_of(variant) -> string
++ fn      base_of(variant) -> string
++ inv     every variant of a node passes the same tests: own code, or code that stands on something else
+~ @block shop.taking
++ call    shop.catalogue:language_of
++ call    shop.catalogue:base_of
++ inv     the card of a taken block says what its code stands on and what that needs
+~ @block shop.proving
+- fn      verify(catalogue, node, language, folder, options) -> Result<Verified>
++ fn      verify(catalogue, node, variant, folder, options) -> Result<Verified>
++ call    shop.catalogue:language_of
++ call    shop.catalogue:base_of
+~ @block shop.packing
++ call    shop.catalogue:language_of
++ call    shop.catalogue:base_of
+~ @block shop.telling
++ fn      variant_text(node, variant) -> string
++ call    shop.catalogue:language_of
++ call    shop.catalogue:base_of
+~ @block apps.cli
++ call    shop.catalogue:language_of
++ call    shop.catalogue:base_of
