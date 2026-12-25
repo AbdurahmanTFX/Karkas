@@ -61,6 +61,16 @@ std::string language_name(const std::string& id) {
 
 const std::string& purpose_of(const shop::Node& n) { return lang() == Lang::Ru && !n.ru.empty() ? n.ru : n.purpose; }
 
+const std::string& own_words(const std::string& text, const std::string& ru) { return lang() == Lang::Ru && !ru.empty() ? ru : text; }
+
+std::string right_name(const std::string& kind) {
+  if (kind == "net") return tr("the network");
+  if (kind == "files") return tr("files");
+  if (kind == "process") return tr("other programs");
+  if (kind == "env") return tr("the environment");
+  return kind;
+}
+
 std::string guarantee_of(const shop::Node& n, std::size_t i) {
   if (!n.block || i >= n.block->gives.size()) return {};
   if (lang() == Lang::Ru) {

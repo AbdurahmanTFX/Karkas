@@ -1,0 +1,8 @@
+@change C-0077
+from    mcp
+reason  karkas shop verify runs the example of a block as well (ADR 0104)
+status  approved
+--- diff
+~ @block shop.proving
++ call    analysis.cmake:cmake_target
++ inv     a node whose example fails or does not end is not believed

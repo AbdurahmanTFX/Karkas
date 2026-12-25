@@ -818,6 +818,52 @@ TEST_CASE("lay: C++ with its contract frozen") {
   p.clean();
 }
 
+TEST_CASE("lay: a library from outside is linked by the build itself (ADR 0104)") {
+  test::TempDir nodes("nodes");
+  write(nodes / "words.ksl", "@words ours\ntype    picture_part \"something that is drawn\"\n");
+  const auto node = [&](const std::string& id, const std::string& lines) {
+    write(nodes / (id + "/node.ksl"), "@node " + id + "\nru рисует\ngroup ours\n" + lines + "\n@block " + id + "\npurpose draws\nkind leaf\nfn draw()\ninv it is drawn\ngive " + id +
+                                          ".G1 computes(picture_part) ev=draw\nproof " + id + ".G1 \"it is drawn\"\n");
+    write(nodes / (id + "/cpp/api/" + id + ".hpp"), "#pragma once\nnamespace " + id + " {\nvoid draw();\n}\n");
+    write(nodes / (id + "/cpp/impl/" + id + ".cpp"), "#include \"" + id + ".hpp\"\nvoid " + id + "::draw() {}\n");
+    write(nodes / (id + "/cpp/tests/contract/" + id + "_test.cpp"), "#include <doctest/doctest.h>\nTEST_CASE(\"" + id + ".G1 it is drawn\") {}\n");
+  };
+  node("lines", "link cpp SDL3 SDL3::SDL3\nlink cpp glm glm::glm\ninstall cpp SDL 3 (libsdl3-dev)\n");
+  node("dots", "");
+  shop::Catalogue c;
+  shop::add_folder(c, nodes.path());
+  REQUIRE_MESSAGE(c.problems.empty(), all(c.problems));
+  const Project p("cpp");
+  const auto take = [&](const std::string& id) {
+    const auto plan = shop::plan_take(p.schema(), c, {id}, {});
+    REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
+    p.apply(plan->diff);
+    REQUIRE(shop::lay_code(p.dir.path(), c));
+  };
+  take("dots");
+  CHECK_FALSE(std::filesystem::exists(p.dir / "cmake/library.cmake"));
+  take("lines");
+  CHECK(read(p.dir / "cmake/library.cmake") ==
+        "# Written by karkas when a block of the library comes: what these blocks are linked with (docs/adr/0104). Do not edit.\n"
+        "if(TARGET lines)\n"
+        "  find_package(SDL3 QUIET)\n"
+        "  if(NOT SDL3_FOUND)\n"
+        "    message(FATAL_ERROR \"the block lines needs SDL3: SDL 3 (libsdl3-dev)\")\n"
+        "  endif()\n"
+        "  target_link_libraries(lines PUBLIC SDL3::SDL3)\n"
+        "  find_package(glm QUIET)\n"
+        "  if(NOT glm_FOUND)\n"
+        "    message(FATAL_ERROR \"the block lines needs glm: SDL 3 (libsdl3-dev)\")\n"
+        "  endif()\n"
+        "  target_link_libraries(lines PUBLIC glm::glm)\n"
+        "endif()\n");
+  // Nothing of it is left when the block is gone and another one comes.
+  std::filesystem::remove_all(p.dir / "blocks/lines");
+  std::filesystem::remove_all(p.dir / "blocks/dots");
+  take("dots");
+  CHECK_FALSE(std::filesystem::exists(p.dir / "cmake/library.cmake"));
+}
+
 TEST_CASE("lay: other folders of a project, and a node that is not in the shop any more") {
   const Project p("cpp");
   write(p.dir / "project.ksl", "@project notes_app\nlang    cpp\ndirs    api=include impl=src tests=checks\n");

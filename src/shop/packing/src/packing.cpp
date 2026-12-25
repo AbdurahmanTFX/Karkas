@@ -53,32 +53,42 @@ std::string usual_place(const project::Dirs& dirs, const std::string& path) {
   return path;
 }
 
-// What the code of the block stands on (docs/adr/0103), as the node it came from tells it. Nothing: its own code.
+// What the code of the block stands on (docs/adr/0103), as the node it came from tells it. No base: its own code.
 struct StandsOn {
   const Base* base = nullptr;
+  std::map<std::string, std::vector<Link>> links;
   std::map<std::string, std::string> install;  // "python" -> "argon2-cffi"
 };
 StandsOn stands_on(const Catalogue& c, const Block& b) {
   const auto from = b.from_shop();
   const auto* n = from ? c.find(from->node) : nullptr;
   StandsOn on;
-  if (n != nullptr) on.base = n->stands_on(from->base);
-  if (on.base == nullptr) return on;
+  if (n == nullptr) return on;
+  on.base = n->stands_on(from->base);
+  const std::string base = on.base == nullptr ? "" : on.base->id;
   for (const auto& [variant, what] : n->install) {
-    if (base_of(variant) == on.base->id) on.install[language_of(variant)] = what;
+    if (base_of(variant) == base) on.install[language_of(variant)] = what;
+  }
+  for (const auto& [variant, links] : n->links) {
+    if (base_of(variant) == base) on.links[language_of(variant)] = links;
   }
   return on;
 }
 
 // The lines of the node that tell it.
 std::string lines_of(const StandsOn& on, const std::set<std::string>& languages) {
-  if (on.base == nullptr) return {};
   const auto line = [&](const char* directive, const std::string& text) {
     return text.empty() ? std::string() : project::format_line(directive, fmt::format("{} {}: {}", on.base->id, on.base->name, text)) + "\n";
   };
-  auto out = line("base", on.base->text) + line("base_ru", on.base->ru);
+  std::string out;
+  if (on.base != nullptr) out = line("base", on.base->text) + line("base_ru", on.base->ru);
+  const std::string base = on.base == nullptr ? "" : "." + on.base->id;
   for (const auto& [language, what] : on.install) {
-    if (languages.contains(language)) out += project::format_line("install", fmt::format("{}.{} {}", language, on.base->id, what)) + "\n";
+    if (languages.contains(language)) out += project::format_line("install", language + base + " " + what) + "\n";
+  }
+  for (const auto& [language, links] : on.links) {
+    if (!languages.contains(language)) continue;
+    for (const auto& l : links) out += project::format_line("link", fmt::format("{}{} {} {}", language, base, l.package, base::join(l.targets, " "))) + "\n";
   }
   return out;
 }

@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "kk/analysis/analyzer.hpp"
+#include "kk/analysis/cmake.hpp"
 #include "kk/analysis/code_analyzer.hpp"
 #include "kk/analysis/code_files.hpp"
 #include "kk/analysis/units.hpp"
@@ -68,6 +69,16 @@ std::vector<project::Word> words_of(const project::Words& words, const Block& ca
     if (w == nullptr || !seen.insert(name).second) continue;
     out.push_back(*w);
     for (const auto* list : {&w->is, &w->of, &w->excludes}) open.insert(open.end(), list->begin(), list->end());
+  }
+  return out;
+}
+
+// A text of somebody between the quotes of CMake: it stays a text.
+std::string in_quotes(std::string_view text) {
+  std::string out;
+  for (const char ch : text) {
+    if (ch == '"' || ch == '\\' || ch == '$') out += '\\';
+    out += ch == '\n' ? ' ' : ch;
   }
   return out;
 }
@@ -192,6 +203,34 @@ struct Layer {
     }
   }
 
+  // cmake/library.cmake: what the blocks of the library are linked with, or no such file.
+  VoidResult link(const Schema& s) const {
+    std::string text;
+    for (const auto& b : s.blocks) {
+      const auto from = b.from_shop();
+      const auto* n = from ? c.find(from->node) : nullptr;
+      if (n == nullptr) continue;
+      const auto variant = variant_for(s.project, *n, from->lang, bases_named(*from));
+      const auto links = n->links.find(variant);
+      if (links == n->links.end()) continue;
+      const auto target = analysis::cmake_target(b.id);
+      const auto needs = n->install.find(variant);
+      text += fmt::format("if(TARGET {})\n", target);
+      for (const auto& l : links->second) {
+        text += fmt::format("  find_package({0} QUIET)\n  if(NOT {0}_FOUND)\n    message(FATAL_ERROR \"the block {1} needs {0}{2}\")\n  endif()\n  target_link_libraries({3} PUBLIC {4})\n", l.package, b.id,
+                            needs == n->install.end() ? "" : ": " + in_quotes(needs->second), target, base::join(l.targets, " "));
+      }
+      text += "endif()\n";
+    }
+    const auto at = root / "cmake" / "library.cmake";
+    if (text.empty()) {
+      std::error_code ec;
+      fs::remove(at, ec);
+      return {};
+    }
+    return base::write_file(at, "# Written by karkas when a block of the library comes: what these blocks are linked with (docs/adr/0104). Do not edit.\n" + text);
+  }
+
   Result<Laid> run() {
     if (const auto r = fill_cards(root, c); !r) out.notes.push_back(r.error().message);
     auto s = project::load_schema(root);
@@ -217,6 +256,7 @@ struct Layer {
 
     s = project::load_schema(root);
     if (!s) return std::unexpected(s.error());
+    if (auto w = link(*s); !w) return std::unexpected(w.error());
     analysis::CodeAnalyzer analyzer;
     analysis::IndexFacts facts;  // a node names nothing of others: its own files are enough
     facts.files = analysis::collect_code_files(*s);

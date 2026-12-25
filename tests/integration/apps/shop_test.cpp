@@ -138,6 +138,26 @@ TEST_CASE("shop: a node in C++ is built with the project and its cases pass (ADR
   p.karkas({"test"});
 }
 
+TEST_CASE("shop: a node in C++ with a library from outside is measured, and its example is built with it (ADR 0104)") {
+  const Project p("cpp");
+  test::write(p.d / "nodes/words.ksl", "@words ours\ntype    sum_of_two \"one number and another\"\n");
+  test::write(p.d / "nodes/adder/node.ksl",
+              "@node adder\nru складывает в другом потоке\ngroup ours\nlink cpp Threads Threads::Threads\n\n@block adder\npurpose adds in another thread\nkind leaf\nfn add(a, b) -> int\n"
+              "inv the sum is right\ngive adder.G1 computes(sum_of_two) ev=add\nproof adder.G1 \"the sum is right\"\n");
+  test::write(p.d / "nodes/adder/cpp/api/adder.hpp", "#pragma once\nnamespace adder {\nint add(int a, int b);\n}\n");
+  test::write(p.d / "nodes/adder/cpp/impl/adder.cpp",
+              "#include \"adder.hpp\"\n\n#include <thread>\n\nint adder::add(int a, int b) {\n  int sum = 0;\n  std::thread([&] { sum = a + b; }).join();\n  return sum;\n}\n");
+  test::write(p.d / "nodes/adder/cpp/tests/contract/adder_test.cpp",
+              "#include <doctest/doctest.h>\n\n#include \"adder.hpp\"\n\nTEST_CASE(\"adder.G1 the sum is right\") { CHECK(adder::add(2, 3) == 5); }\n");
+  // It links Threads::Threads only by the node: the target says so to whoever uses it.
+  test::write(p.d / "nodes/adder/cpp/example/main.cpp", "#include \"adder.hpp\"\n\nint main() { return adder::add(-1, 1); }\n");
+  const auto good = p.karkas({"shop", "--folder", (p.d / "nodes").string(), "verify", "adder", "--most", "1"});
+  CHECK_MESSAGE(contains(good, "adder (cpp): 1 test passes"), good);
+  test::write(p.d / "nodes/adder/cpp/example/main.cpp", "#include \"adder.hpp\"\n\nint main() { return adder::add(1, 1); }\n");
+  const auto bad = p.karkas({"shop", "--folder", (p.d / "nodes").string(), "verify", "adder", "--most", "1"}, 1);
+  CHECK_MESSAGE(contains(bad, "the example fails"), bad);
+}
+
 TEST_CASE("shop: a node that was taken goes back into a folder of nodes as it came (ADR 0096)") {
   for (const std::string lang : {"python", "javascript", "cpp"}) {
     CAPTURE(lang);

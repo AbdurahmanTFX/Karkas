@@ -106,8 +106,42 @@ VoidResult read_right(const project::Line& line, const std::string& file, Node& 
   const auto end = text->find(' ');
   const auto kind = text->substr(0, end);
   if (std::ranges::find(kRights, kind) == kRights.end()) return fail("S04", fmt::format("a right is one of {}, not '{}'", base::join(std::vector<std::string>(kRights.begin(), kRights.end()), ", "), kind), at);
-  if (end == std::string::npos) return fail("S04", "expected: right <kind> <what the node needs it for>", at);
-  n.rights.push_back({kind, std::string(base::trim(std::string_view(*text).substr(end)))});
+  if (end == std::string::npos) return fail("S04", fmt::format("expected: {} <kind> <what the node needs it for>", line.directive), at);
+  const auto why = std::string(base::trim(std::string_view(*text).substr(end)));
+  if (line.directive == "right") {
+    n.rights.push_back({kind, why, ""});
+    return {};
+  }
+  const auto it = std::ranges::find(n.rights, kind, &Right::kind);
+  if (it == n.rights.end()) return fail("S04", fmt::format("right_ru {}: no line right {} before it", kind, kind), at);
+  it->ru = why;
+  return {};
+}
+
+// The Russian line belongs to the English one above it.
+VoidResult read_limit(const project::Line& line, const std::string& file, Node& n) {
+  auto text = project::free_text(line, file);
+  if (!text) return std::unexpected(text.error());
+  if (line.directive == "not") {
+    n.limits.push_back({std::move(*text), ""});
+    return {};
+  }
+  if (n.limits.empty()) return fail("S04", "not_ru: no line not before it", SourceLoc{file, line.line, line.text_col});
+  n.limits.back().ru = std::move(*text);
+  return {};
+}
+
+// "cpp SDL3 SDL3::SDL3". It gets into the CMake of whoever takes the node: names, and nothing CMake could read as more than a name.
+VoidResult read_link(const project::Line& line, const std::string& file, Node& n) {
+  const SourceLoc at{file, line.line, line.text_col};
+  const auto words = base::split_ws(line.text);
+  const auto name = [](std::string_view w) {
+    return std::ranges::all_of(w, [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '+' || c == ':' || c == '.'; }) &&
+           !w.starts_with('-') && !w.starts_with('.');
+  };
+  if (words.size() < 3 || !std::ranges::all_of(words, name)) return fail("S04", "expected: link cpp <package of CMake> <target> [<target>]", at);
+  if (language_of(words[0]) != "cpp") return fail("S04", fmt::format("only C++ is linked: what {} needs is said by a line install", words[0]), at);
+  n.links[words[0]].push_back({words[1], {words.begin() + 2, words.end()}});
   return {};
 }
 
@@ -140,12 +174,12 @@ VoidResult read_lines(const project::Record& rec, Node& n) {
       if (auto r = read_takes(line, rec.file, n); !r) return r;
     } else if (line.directive == "mode" || line.directive == "mode_ru") {
       if (auto r = read_mode(line, rec.file, n); !r) return r;
-    } else if (line.directive == "right") {
+    } else if (line.directive == "link") {
+      if (auto r = read_link(line, rec.file, n); !r) return r;
+    } else if (line.directive == "right" || line.directive == "right_ru") {
       if (auto r = read_right(line, rec.file, n); !r) return r;
-    } else if (line.directive == "not") {
-      auto text = project::free_text(line, rec.file);
-      if (!text) return std::unexpected(text.error());
-      n.leaves.push_back(std::move(*text));
+    } else if (line.directive == "not" || line.directive == "not_ru") {
+      if (auto r = read_limit(line, rec.file, n); !r) return r;
     } else if (line.directive == "by") {
       if (!base::is_ident(line.text)) return fail("S04", fmt::format("expected: by <author>, letters, digits and _, not '{}'", line.text), at);
       n.author = line.text;

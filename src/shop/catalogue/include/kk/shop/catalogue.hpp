@@ -41,9 +41,22 @@ struct Mode {
   std::string text, ru;  // what it does, in English and in Russian
 };
 
+// A library from outside a variant in C++ is linked with, as CMake names it: find_package(SDL3), SDL3::SDL3.
+struct Link {
+  std::string package;
+  std::vector<std::string> targets;
+  bool operator==(const Link&) const = default;
+};
+
 // What a node does beside computing: "net", "files", "process" or "env", and why.
 struct Right {
-  std::string kind, why;
+  std::string kind;
+  std::string why, ru;
+};
+
+// What a node does not do: "draws nothing".
+struct Limit {
+  std::string text, ru;
 };
 
 struct Node {
@@ -57,9 +70,10 @@ struct Node {
   std::vector<std::string> find;      // words people look for it by
   std::vector<std::string> takes;     // nodes it works with
   std::map<std::string, int> takes_version;  // "sessions" -> the oldest version it works with; not there: any
+  std::map<std::string, std::vector<Link>> links;  // "cpp" -> what the build of a project links it with
   std::vector<Mode> modes;
   std::vector<Right> rights;          // none: it only computes
-  std::vector<std::string> leaves;    // what it does not do, one line each
+  std::vector<Limit> limits;
   std::vector<Base> bases;
   std::map<std::string, std::string> install;  // "python.argon2" -> "argon2-cffi", what has to be there for it
   std::optional<project::Block> block;  // nothing: a kit, it only takes others

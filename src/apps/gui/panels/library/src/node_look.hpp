@@ -29,6 +29,8 @@ ImVec4 topic_color(const std::string& group);
 Icon node_icon(const shop::Node& n);  // its own, or that of its topic
 std::string language_name(const std::string& id);
 const std::string& purpose_of(const shop::Node& n);
+const std::string& own_words(const std::string& text, const std::string& ru);  // in the language of the window, where there is such a text
+std::string right_name(const std::string& kind);  // "files" of shop::Right, in the language of the window
 std::string guarantee_of(const shop::Node& n, std::size_t i);  // block->gives[i] in words
 // "cache.G3" in words; "": it names no guarantee.
 std::string guarantee_of(const shop::Catalogue& c, const std::string& ref);

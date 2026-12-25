@@ -6,9 +6,11 @@
 #include <memory>
 #include <utility>
 
+#include "kk/analysis/cmake.hpp"
 #include "kk/analysis/code_analyzer.hpp"
 #include "kk/analysis/index.hpp"
 #include "kk/base/paths.hpp"
+#include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/rig.hpp"
 #include "kk/edit/changes.hpp"
@@ -48,6 +50,59 @@ VoidResult project_of(const Catalogue& c, const Node& n, std::string_view varian
   return {};
 }
 
+// The program that shows how the node is used.
+struct Example {
+  std::map<std::string, std::string> files;
+  std::string language;
+};
+
+Example example_of(const Node& n, std::string_view variant) {
+  Example e{n.example(variant), language_of(variant)};
+  if (e.files.empty()) e.files = n.example(e.language);  // code on a base is used as the language's own
+  return e;
+}
+
+constexpr std::string_view kProgram = "example-program";  // the folder it is built into, in the copy of the rig
+
+// In C++ it lies beside the blocks and is built with them; cmake/user.cmake is the place for what a person adds to the build.
+VoidResult lay_example(const Catalogue& c, const Node& n, const Example& e, const fs::path& root) {
+  std::vector<std::string> targets;
+  for (const auto* x : with_taken(c, n)) {
+    if (x->block) targets.push_back(analysis::cmake_target(x->id));
+  }
+  for (const auto& [name, text] : e.files) {
+    if (auto r = base::write_file(root / "example" / name, text); !r) return r;
+  }
+  return base::write_file(root / "cmake" / "user.cmake",
+                          fmt::format("file(GLOB_RECURSE kk_example example/*.cpp)\nadd_executable(kk_example ${{kk_example}})\ntarget_link_libraries(kk_example PRIVATE {})\n"
+                                      "set_target_properties(kk_example PROPERTIES RUNTIME_OUTPUT_DIRECTORY \"${{CMAKE_CURRENT_SOURCE_DIR}}/{}$<0:>\")\n",
+                                      base::join(targets, " "), kProgram));
+}
+
+// "" = it runs to its end and says that all is well.
+Result<std::string> run_example(const Example& e, const fs::path& tree, const fs::path& block, std::chrono::seconds limit) {
+  base::RunOptions o{.argv = {}, .cwd = tree, .timeout = limit};
+  const auto at = block / "example";
+  if (e.language == "cpp") {
+    const auto program = tree / kProgram / "kk_example";
+    o.argv = {fs::exists(program) ? program.string() : program.string() + ".exe"};
+  } else {
+    const std::string main = e.language == "python" ? "main.py" : "main.js";
+    if (!e.files.contains(main)) return fmt::format("the example has no {}", main);
+    for (const auto& [name, text] : e.files) {
+      if (auto r = base::write_file(at / name, text); !r) return std::unexpected(r.error());
+    }
+    o.argv = {e.language == "python" ? "python3" : "node", main};
+    o.cwd = at;
+  }
+  const auto r = base::run(o);
+  std::error_code ec;
+  fs::remove_all(at, ec);  // no part of the block: what is measured now does not have it
+  if (!r) return std::unexpected(r.error());
+  if (r->timed_out) return fmt::format("the example does not end in {} s: it shows the node and stops", limit.count());
+  return r->exit_code == 0 ? "" : "the example fails\n" + build::why_failed({.output = r->output, .lines = {}}, tree);
+}
+
 }  // namespace
 
 Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view variant, const fs::path& folder, const VerifyOptions& o) {
@@ -55,6 +110,10 @@ Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view vari
   if (n.files_of(variant).empty()) return fail("shop", fmt::format("{} has no code in {}", n.id, variant));
   Verified out{n.id, std::string(variant), n.hash(variant), 0, {}, check_node(c, n)};
   if (auto r = project_of(c, n, variant, folder, out.problems); !r) return std::unexpected(r.error());
+  const auto example = example_of(n, variant);
+  if (example.language == "cpp" && !example.files.empty()) {
+    if (auto r = lay_example(c, n, example, folder); !r) return std::unexpected(r.error());
+  }
 
   const auto cfg = project::load_config(folder);
   if (!cfg) return std::unexpected(cfg.error());
@@ -92,6 +151,14 @@ Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view vari
     failed |= !ran->passed;
   }
   if (failed) return out;
+  if (!example.files.empty()) {
+    const auto wrong = run_example(example, (*rig)->tree(), folder / block->dir, o.example_time);
+    if (!wrong) return std::unexpected(wrong.error());
+    if (!wrong->empty()) {
+      out.problems.push_back(*wrong);
+      return out;
+    }
+  }
 
   build::Seen seen;
   for (const auto& g : block->gives) {

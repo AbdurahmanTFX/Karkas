@@ -16,7 +16,7 @@ use     project.words
 use     analysis.facts
 inv     a node that is there already is never written over
 inv     what others need before they can believe the node is said, not made up
-part    packing code=413cbf378ebd186f
+part    packing code=93dd8b3e8adeb355
 give    packing.G1 builds(node) ev=pack at=d51df541e5b98aa9
 give    packing.G2 reports(node_issue, reader) ev=to_text at=07d0bedc339780d7
 need    packing.A1 verifies(node)

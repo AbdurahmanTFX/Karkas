@@ -51,7 +51,8 @@ constexpr auto kWords = std::to_array<Word>({
     {"python", "net", "socket"},
     {"python", "net", "http.client"},
     {"python", "net", "http.server"},
-    {"python", "net", "urllib"},
+    {"python", "net", "urllib.request"},
+    {"python", "net", "urllib3"},
     {"python", "net", "requests"},
     {"python", "net", "aiohttp"},
     {"python", "net", "httpx"},
@@ -152,7 +153,8 @@ std::string needs(const Use& u) {
   return u.right == "code" ? at + " runs code from a text, no node may do that" : fmt::format("{} needs a line `right {} <why>` in the card", at, u.right);
 }
 
-// What stands between quotes in a line and is one long word: only there a key is written down, a name in the code may look like one.
+// What stands between quotes in a line and is one long word of the letters keys are made of: only there a key is written down, a name in the
+// code may look like one.
 std::vector<std::string> long_words(std::string_view line) {
   constexpr std::size_t kShortestKey = 20;
   std::vector<std::string> out;
@@ -163,7 +165,8 @@ std::vector<std::string> long_words(std::string_view line) {
       if (c == '"' || c == '\'' || c == '`') quote = c;
       word.clear();
     } else if (c == quote) {
-      if (word.size() >= kShortestKey && !base::contains(word, " ")) out.push_back(word);
+      const bool of_a_key = std::ranges::all_of(word, [](char x) { return (in_name(x) && x != '$') || x == '-' || x == '+' || x == '/' || x == '='; });
+      if (word.size() >= kShortestKey && of_a_key) out.push_back(word);
       quote = 0;
     } else {
       word += c;
@@ -249,7 +252,7 @@ std::vector<std::string> lacking(const Catalogue& c, const Node& n) {
   if (const auto gives = n.block->gives.size(); gives < kLeastGuarantees || gives > kMostGuarantees) {
     out.push_back(fmt::format("{} guarantees, asked are {} to {}", gives, kLeastGuarantees, kMostGuarantees));
   }
-  if (n.leaves.empty()) out.push_back("a line `not` says what it does not do");
+  if (n.limits.empty()) out.push_back("a line `not` says what it does not do");
   for (const auto& m : n.modes) {
     if (std::ranges::none_of(n.block->invs, [&](const auto& inv) { return stands_in(inv.text, {"", "", m.id}); })) out.push_back(fmt::format("no guarantee says what the mode {} does", m.id));
   }

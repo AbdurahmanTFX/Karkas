@@ -3,6 +3,8 @@
 
 #include <doctest/doctest.h>
 
+#include <chrono>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -92,7 +94,7 @@ struct Shop {
   shop::Verified verify(int most = 20) const {
     const auto c = open();
     test::TempDir project("proving");
-    auto v = shop::verify(c, *c.find("counter"), "python", project / "p", {.most = most, .on_step = {}});
+    auto v = shop::verify(c, *c.find("counter"), "python", project / "p", {.most = most, .example_time = std::chrono::seconds(2), .on_step = {}});
     REQUIRE_MESSAGE(v, (v ? "" : v.error().str()));
     return std::move(*v);
   }
@@ -162,6 +164,28 @@ TEST_CASE("verify: a test that fails, a test that is not there, a file no guaran
   v = shop.verify(1);
   CHECK(v.gives.size() == 1);
   CHECK(has(v.problems, "python: no test \"test_counter_G2_it_stops_at_the_limit\""));
+}
+
+TEST_CASE("verify: the example of a node is run (ADR 0104)") {
+  if (without_python()) return;
+  const Shop shop;
+  const std::string example = "import sys\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).resolve().parents[1]))\nfrom counter import Counter\nc = Counter(2)\nc.add()\n";
+  write(shop.dir / "counter/python/example/main.py", example + "print(c.value())\n");
+  CHECK_MESSAGE(shop.verify(1).problems.empty(), base::join(shop.verify(1).problems, "\n"));
+
+  write(shop.dir / "counter/python/example/main.py", example + "print(c.values())\n");
+  auto v = shop.verify(1);
+  CHECK_MESSAGE(has(v.problems, "the example fails"), base::join(v.problems, "\n"));
+  CHECK(has(v.problems, "no attribute 'values'"));
+  CHECK(v.gives.empty());  // first it has to work
+
+  write(shop.dir / "counter/python/example/main.py", "import time\ntime.sleep(60)\n");
+  v = shop.verify(1);
+  CHECK_MESSAGE(has(v.problems, "the example does not end"), base::join(v.problems, "\n"));
+
+  std::filesystem::remove(shop.dir / "counter/python/example/main.py");
+  write(shop.dir / "counter/python/example/start.py", "print(1)\n");
+  CHECK(has(shop.verify(1).problems, "the example has no main.py"));
 }
 
 TEST_CASE("verify: what the check of a project says of the node is a problem of the node") {

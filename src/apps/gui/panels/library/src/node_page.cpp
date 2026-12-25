@@ -134,8 +134,9 @@ void Library::title(const Model&, const shop::Node& n) {
     page_open_ = false;
   }
   const std::string from = n.folder.empty() ? std::string(tr("comes with Karkas")) : say("from {}", n.folder);
-  const std::string version = say("version {}", n.version);
-  for (const auto& text : {version, from}) {
+  std::vector<std::string> facts{say("version {}", n.version), from};
+  if (!n.author.empty()) facts.insert(facts.begin() + 1, say("by {}", n.author));
+  for (const auto& text : facts) {
     ui::same_line_if_fits(ImGui::CalcTextSize(text.c_str()).x, fs);
     ImGui::AlignTextToFramePadding();
     ui::muted("%s", ui::ellipsize_path(text, ImGui::GetContentRegionAvail().x).c_str());
@@ -344,7 +345,19 @@ void Library::about(const Model& m, const shop::Node& n) {
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + fs * 1.2f);
     wrapped(f, theme::col(theme::kText));
   }
+  if (!n.modes.empty()) {
+    heading(tr("Modes"));
+    for (const auto& mode : n.modes) wrapped(mode.id + ": " + own_words(mode.text, mode.ru), theme::col(theme::kText));
+  }
   guarantees(n);
+  if (!n.limits.empty()) {
+    heading(tr("What it does not do"));
+    for (const auto& l : n.limits) wrapped(own_words(l.text, l.ru), theme::col(theme::kText));
+  }
+  if (!n.rights.empty()) {
+    heading(tr("What it does beside computing"));
+    for (const auto& r : n.rights) wrapped(right_name(r.kind) + ": " + own_words(r.why, r.ru), theme::col(theme::kText));
+  }
   std::vector<const shop::Node*> along;
   for (const auto* x : shop::with_taken(*seen_, n)) {
     if (x != &n) along.push_back(x);

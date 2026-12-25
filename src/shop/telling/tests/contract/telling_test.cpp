@@ -95,7 +95,7 @@ TEST_CASE("telling: the author of a node, its modes, its rights and what it leav
   test::write(dir / "words.ksl", "@words toys\ntype light \"l\"\n");
   test::write(dir / "lamp/node.ksl",
               "@node lamp\nby ivan\nru лампа\ngroup things\nmode dim a little light\nmode bright all of it\nmode_ru dim немного света\nright files it remembers how bright it was\n"
-              "not turns itself off\nnot has no colours\n\n@block lamp\npurpose gives light\nkind leaf\nfn on(mode)\ninv there is light\n"
+              "not turns itself off\nnot_ru сама не гаснет\nnot has no colours\n\n@block lamp\npurpose gives light\nkind leaf\nfn on(mode)\ninv there is light\n"
               "give lamp.G1 keeps(light) ev=on\nproof lamp.G1 \"light\"\n");
   test::write(dir / "lamp/python/lamp.py", "x = 1\n");
   test::write(dir / "lamp/python/example/main.py", "import lamp\n");
@@ -121,6 +121,7 @@ TEST_CASE("telling: the author of a node, its modes, its rights and what it leav
                     "take it: karkas shop take lamp, or a new card with the line `origin shop:lamp`\n",
                 text);
   CHECK(base::contains(shop::node_text(c, *c.find("lamp"), true), "  dim     немного света\n  bright  all of it\n"));
+  CHECK(base::contains(shop::node_text(c, *c.find("lamp"), true), "limits: сама не гаснет; has no colours\n"));
 
   const auto about = [&](const shop::Ask& ask) {
     const auto r = shop::answer(dir.path(), c, ask, "test");

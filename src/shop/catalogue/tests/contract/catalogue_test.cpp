@@ -336,7 +336,7 @@ TEST_CASE("shop: a node says who made it, its modes, its rights and what it leav
   f.counter();
   f.file("counter/node.ksl", base::replace_all(kCounter, "group   ours\n",
                                                "group   ours\nby      ivan\nmode    slow one at a time\nmode    fast by tens\nmode_ru fast десятками\n"
-                                               "right   files it remembers the last number\nnot     prints nothing\nnot     is not for several threads\n"));
+                                               "right   files it remembers the last number\nright_ru files помнит последнее число\nnot     prints nothing\nnot_ru  ничего не печатает\nnot     is not for several threads\n"));
   shop::Catalogue c;
   shop::add_folder(c, f.dir.path());
   REQUIRE_MESSAGE(c.find("counter") != nullptr, list(c.problems));
@@ -350,7 +350,12 @@ TEST_CASE("shop: a node says who made it, its modes, its rights and what it leav
   REQUIRE(n.rights.size() == 1);
   CHECK(n.rights[0].kind == "files");
   CHECK(n.rights[0].why == "it remembers the last number");
-  CHECK(n.leaves == std::vector<std::string>{"prints nothing", "is not for several threads"});
+  CHECK(n.rights[0].ru == "помнит последнее число");
+  REQUIRE(n.limits.size() == 2);
+  CHECK(n.limits[0].text == "prints nothing");
+  CHECK(n.limits[0].ru == "ничего не печатает");
+  CHECK(n.limits[1].text == "is not for several threads");
+  CHECK(n.limits[1].ru.empty());
   CHECK(list(shop::check_node(c, n)) == "");
   CHECK(shop::built_in().find("cache")->full_name() == "cache");
 }
@@ -370,8 +375,30 @@ TEST_CASE("shop: a line of a node that makes no sense is an error with its place
   CHECK(base::contains(problem("mode    slow"), "expected: mode"));
   CHECK(base::contains(problem("mode_ru slow медленно"), "slow"));
   CHECK(base::contains(problem("mode    slow one\nmode    slow two"), "twice"));
+  CHECK(base::contains(problem("not_ru  ничего"), "no line not before it"));
+  CHECK(base::contains(problem("right_ru files помнит"), "no line right files before it"));
   CHECK(base::contains(problem("by      Ivan/Petrov"), "expected: by"));
   CHECK(base::contains(problem("take    sums@none"), "sums@none"));
+  CHECK(base::contains(problem("link    python requests requests"), "install"));
+  CHECK(base::contains(problem("link    cpp SDL3"), "expected: link"));
+  // What stands there gets into the build of a project.
+  CHECK(base::contains(problem("link    cpp SDL3) SDL3::SDL3"), "expected: link"));
+  CHECK(base::contains(problem("link    cpp SDL3 ${x}"), "expected: link"));
+  CHECK(base::contains(problem("link    cpp SDL3 $<1:x>"), "expected: link"));
+  CHECK(base::contains(problem("link    cpp ../SDL3 SDL3::SDL3"), "expected: link"));
+}
+
+TEST_CASE("shop: a node in C++ names the libraries it is linked with") {
+  Folder f;
+  f.counter();
+  f.file("counter/node.ksl", base::replace_all(kCounter, "group   ours\n", "group   ours\nlink    cpp SDL3 SDL3::SDL3\nlink    cpp.glm glm glm::glm glm::glm-header-only\n"));
+  shop::Catalogue c;
+  shop::add_folder(c, f.dir.path());
+  REQUIRE_MESSAGE(c.find("counter") != nullptr, list(c.problems));
+  const auto& links = c.find("counter")->links;
+  REQUIRE(links.size() == 2);
+  CHECK(links.at("cpp") == std::vector<shop::Link>{{"SDL3", {"SDL3::SDL3"}}});
+  CHECK(links.at("cpp.glm") == std::vector<shop::Link>{{"glm", {"glm::glm", "glm::glm-header-only"}}});
 }
 
 TEST_CASE("shop: a node names the version of what it takes") {

@@ -1652,3 +1652,13 @@
 - The Windows packages need the same libraries of Windows as those of 0.3.2; unpacked and tried under wine: the command line on the reference project, the window with its schema and the library by pictures. Not checked: a real Windows, and a
   real model for "Find with AI" and for the new order of a repair.
 - Seen while the pictures were taken: T-0023, a block a change proposes inside a group is not shown where the levels are opened in place. Open, with T-0017, T-0020, T-0021, T-0022 and T-0024.
+
+## The library of all, stage 1: what a block says of itself (2026-12-25)
+
+- The user's word: the library goes online, with blocks of other people that are checked first, on Cloudflare. Seven stages; this is the first one, it needs no server (ADR 0104, C-0076 to C-0078; C-0075 was rejected for a link that was missing).
+- `node.ksl` knows the author, modes, rights, limits, the versions of what a node takes and the libraries it is linked with. `about.md` and an example for each language belong to a node.
+- `shop.rules`, a new leaf: what a node lacks before a library of all may take it. `karkas shop check <node>`, `karkas shop about <node> [--lang cpp]`, `kk_shop(about=...)`. The page of a block in the window shows its author, modes, limits and rights.
+- What a block in C++ needs from outside is linked by the build (`cmake/library.cmake`), `karkas shop verify` runs the example too.
+- `camera_2d` in C++, Python and JavaScript is the first block by these rules: nothing is lacking, its tests notice 99 to 100 % of the small wrong changes. Taken into an empty project in C++ and in Python, its tests pass there and the example runs.
+- The 27 blocks of before lack an author, a description, limits and examples; 12 of them ask to change their code in C++. That is the next stage.
+- Nothing of it is on a server, and nothing is released.

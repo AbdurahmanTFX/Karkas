@@ -150,9 +150,11 @@ std::string node_text(const Catalogue& c, const Node& n, bool russian) {
     const auto text = russian && ru != n.gives_ru.end() ? ru->second : i < n.block->invs.size() ? n.block->invs[i].text : "";
     out += fmt::format("  G{}  {}\n      {}, {}\n", g.id, text, g.claim.str(), plural(static_cast<std::size_t>(cases), "case"));
   }
-  if (!n.leaves.empty()) out += "limits: " + base::join(n.leaves, "; ") + "\n";
-  std::vector<std::string> rights;
-  for (const auto& r : n.rights) rights.push_back(r.kind + ", " + r.why);
+  const auto in = [&](const std::string& text, const std::string& ru) { return russian && !ru.empty() ? ru : text; };
+  std::vector<std::string> limits, rights;
+  for (const auto& l : n.limits) limits.push_back(in(l.text, l.ru));
+  if (!limits.empty()) out += "limits: " + base::join(limits, "; ") + "\n";
+  for (const auto& r : n.rights) rights.push_back(r.kind + ", " + in(r.why, r.ru));
   if (!rights.empty()) out += "beside computing: " + base::join(rights, "; ") + "\n";
   std::vector<std::string> code;
   for (const auto& v : n.variants()) {

@@ -169,6 +169,26 @@ TEST_CASE("pack: what the code stands on goes with it (ADR 0103)") {
   CHECK(base::join(shop::check_node(c, n), "\n") == "");
 }
 
+TEST_CASE("pack: what the code is linked with goes with it (ADR 0104)") {
+  const test::TempDir nodes("linked");
+  write(nodes / "lamp/node.ksl",
+        "@node lamp\nru лампа\ngroup ours\nlink cpp SDL3 SDL3::SDL3\ninstall cpp SDL 3\n\n@block lamp\npurpose gives light\nkind leaf\nfn on()\ninv there is light\ngive lamp.G1 keeps(session) ev=on\nproof lamp.G1 \"light\"\n");
+  write(nodes / "lamp/cpp/api/lamp.hpp", "#pragma once\nvoid on();\n");
+  auto c = shop::built_in();
+  shop::add_folder(c, nodes.path());
+  REQUIRE_MESSAGE(c.problems.empty(), base::join(c.problems, "\n"));
+  const Project p("cpp");
+  write(p.dir / "blocks/lamp/block.ksl", "@block lamp\npurpose gives light\nkind    leaf\nthread  main\norigin  shop:lamp@1\nfn      on()\ninv     there is light\n");
+  write(p.dir / "blocks/lamp/api/lamp.hpp", "#pragma once\nvoid on();\n");
+  const auto packed = shop::pack(p.dir.path(), "lamp", p.folder.path(), c, "light");
+  REQUIRE_MESSAGE(packed, (packed ? "" : packed.error().str()));
+  const auto all = p.open();
+  const auto& n = *all.find("light");
+  REQUIRE(n.links.contains("cpp"));
+  CHECK(n.links.at("cpp") == std::vector<shop::Link>{{"SDL3", {"SDL3::SDL3"}}});
+  CHECK(n.install.at("cpp") == "SDL 3");
+}
+
 TEST_CASE("pack: a base the shop does not know is code of its own (ADR 0103)") {
   const Project p;
   p.counter(base::replace_all(kCard, "est     S\n", "est     S\norigin  shop:passwords@1 lang=python base=punched_cards\n"));

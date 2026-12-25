@@ -150,6 +150,8 @@ TEST_CASE("rules: the rights code needs, by language") {
   CHECK(s.uses("python/steps.py", "import os, subprocess\nwith open('x') as f: pass\nprint(os.environ)\n") == "process:1 subprocess, files:2 open, env:3 os.environ");
   CHECK(s.uses("python/steps.py", "# import socket\nx = 'subprocess'\nwindow.open()\ndef open(name): ...\nreopen()\n") == "");
   CHECK(s.uses("python/steps.py", "eval('1')\n") == "code:1 eval");
+  CHECK(s.uses("python/steps.py", "from urllib.parse import unquote\n") == "");  // only takes an address apart
+  CHECK(s.uses("python/steps.py", "import urllib.request\n") == "net:1 urllib.request");
   CHECK(s.uses("cpp/impl/steps.cpp", "#include <fstream>\n#include \"curl/curl.h\"\nint f() { return std::system(\"ls\"); }\nauto p = std::getenv(\"HOME\");\n") ==
         "files:1 fstream, net:2 curl/curl.h, process:3 system, env:4 getenv");
   CHECK(s.uses("cpp/impl/steps.cpp", "int file_system(int);\n// std::system\nstruct System {};\n") == "");
@@ -177,6 +179,7 @@ TEST_CASE("rules: what no node may have") {
   CHECK(with("exec(text)\n") == "python/steps.py:3: exec runs code from a text, no node may do that");
   CHECK(base::contains(with("x = '" + std::string(600, 'a') + "'\n"), "python/steps.py:3: a line of 606 characters cannot be read"));
   CHECK(base::contains(with("KEY = 'sk-abcdefghijklmnopqrstuvwxyz123456'\n"), "python/steps.py:3: this looks like a key or a password"));
+  CHECK(with("X = 'caf\\u0301e.\\u0438$1:2,3{salt}'  # it's no key, isn't it: 1,2,3;4,5,6;7\n") == "");
   CHECK(with("def a_long_name_of_G1_with_2_numbers_in_it(): ...\nX = 'words of a sentence with G1 and 2 numbers'\n") == "");
   CHECK(base::contains(with(std::string("x = 1\0\n", 7)), "is no text"));
   CHECK(base::contains(with("Value = str  # put the type of your project here\n"), "python/steps.py:3: asks to change its code"));
