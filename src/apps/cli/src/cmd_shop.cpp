@@ -3,6 +3,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -17,10 +18,16 @@
 #include "kk/agents/advice.hpp"
 #include "kk/agents/engine.hpp"
 #include "kk/base/paths.hpp"
+#include "kk/base/platform.hpp"
+#include "kk/base/seal.hpp"
 #include "kk/base/text.hpp"
+#include "kk/models/http.hpp"
+#include "kk/project/config.hpp"
 #include "kk/project/project_files.hpp"
+#include "kk/project/schema.hpp"
 #include "kk/shop/catalogue.hpp"
 #include "kk/shop/lattice.hpp"
+#include "kk/shop/online.hpp"
 #include "kk/shop/packing.hpp"
 #include "kk/shop/proving.hpp"
 #include "kk/shop/rules.hpp"
@@ -126,6 +133,76 @@ int check(const shop::Catalogue& c, const std::vector<std::string>& ids) {
   return whole ? 0 : 1;
 }
 
+std::string secret_of(const fs::path& file) {
+  const auto text = base::read_file(file);
+  if (!text) die(text.error().message);
+  return std::string(base::trim(*text));
+}
+
+// The key of a library lies in a file only its owner reads; what is printed is the half everybody may know.
+int key(const fs::path& file) {
+  if (std::error_code none; !fs::exists(file, none)) {
+    fs::create_directories(file.parent_path(), none);
+    // Closed to others before the key is in it.
+    if (!base::create_exclusive(file)) die(fmt::format("{} cannot be written", file.string()));
+    std::error_code ec;
+    fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write, ec);
+    if (ec) die(fmt::format("{}: {}", file.string(), ec.message()));
+    if (const auto w = base::append_file(file, base::new_secret() + "\n"); !w) die(w.error().message);
+    std::cout << "a new key, keep a copy of it in another place: without it the library cannot be continued, whoever has it can sign\n";
+  }
+  const auto open = base::public_key(secret_of(file));
+  if (!open) die(open.error().message);
+  std::cout << "public key: " << *open << "\n";
+  return 0;
+}
+
+struct Publish {
+  std::vector<std::string> nodes, withdraw;
+  std::string site, key, why;
+};
+
+int publish(const Publish& p, const std::vector<std::string>& folders) {
+  // Only what Karkas brings and what was named: words and nodes of the project around are nobody's business.
+  auto c = shop::built_in();
+  for (const auto& f : folders) shop::add_folder(c, fs::absolute(f).lexically_normal());
+  for (const auto& x : c.problems) std::cerr << "· " << x << "\n";
+  const auto now = base::utc_tm(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
+  shop::PublishOptions o{.site = p.site, .nodes = p.nodes, .withdraw = {}, .secret = secret_of(p.key), .date = fmt::format("{:04}-{:02}-{:02}", now.tm_year + 1900, now.tm_mon + 1, now.tm_mday)};
+  for (const auto& w : p.withdraw) {
+    const auto at = w.find('@');
+    int version = 0;
+    if (at != std::string::npos) std::from_chars(w.data() + at + 1, w.data() + w.size(), version);
+    if (version == 0) die(fmt::format("--withdraw names a block and its version: {}@1", w.substr(0, at)));
+    o.withdraw.push_back({w.substr(0, at), version, p.why});
+  }
+  const auto done = shop::publish(c, o);
+  if (!done) die(done.error().message);
+  for (const auto& b : done->blocks) std::cout << b << " published\n";
+  for (const auto& w : o.withdraw) std::cout << w.id << " " << w.version << " withdrawn\n";
+  std::cout << (done->changed ? fmt::format("catalogue {} in {}: put this folder behind the address\n", done->serial, p.site) : "nothing new\n");
+  return 0;
+}
+
+int update(const fs::path& root, bool as_json) {
+  const auto cfg = project::load_config(root);
+  if (!cfg) die(cfg.error().str());
+  if (cfg->shop.library.empty()) die("the library in the internet is switched off: [shop] library of karkas.toml is empty");
+  const auto http = models::web_transport();
+  const auto done = shop::update([&](const std::string& url, std::size_t most) { return models::fetch_text(*http, url, most); }, shop::library_store(),
+                                 {.address = cfg->shop.library, .keys = shop::library_keys()});
+  if (!done) die(done.error().message);
+  if (as_json) {
+    std::cout << shop::to_json(*done) << "\n";
+    return 0;
+  }
+  std::cout << shop::to_text(*done);
+  if (const auto s = project::load_schema(root)) {
+    for (const auto& line : shop::news(s->blocks, shop::open_shop(root, *cfg))) std::cout << shop::to_text(line) << "\n";
+  }
+  return done->problems.empty() ? 0 : 1;
+}
+
 // The options that describe a block; the words are read into `words` first, they come one by one.
 void describes(CLI::App* cmd, shop::Wanted& w, std::vector<std::string>& words) {
   cmd->add_option("words", words, "what the block must do, in any words");
@@ -157,6 +234,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   static shop::Wanted wanted;
   static Verify checks;
   static shop::Ask ask;
+  static Publish pub;
 
   auto* cmd = cli.add_subcommand("shop", "ready blocks with tested code (cache, login, job queue, ...), the library: find one, take it into the project");
   cmd->alias("library");
@@ -239,6 +317,24 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     stop_gently();
     if (const int code = verify(catalogue(root_or_here(app), folders), checks); code != 0) std::exit(code);
   });
+
+  auto* updates = cmd->add_subcommand("update", "brings new blocks and newer versions of the library from the internet to this computer, and says what is new for the blocks of the project; its code is not touched");
+  updates->add_flag("--json", as_json, "the answer in one line of JSON, for a program");
+  updates->callback([&app] {
+    if (const int code = update(root_or_here(app), as_json); code != 0) std::exit(code);
+  });
+
+  auto* publishes = cmd->add_subcommand("publish", "for who runs a library: puts nodes that keep its rules into the folder behind its address and signs the catalogue anew");
+  publishes->add_option("nodes", pub.nodes, "nodes Karkas brings, or those of --folder");
+  publishes->add_option("--site", pub.site, "the folder")->required();
+  publishes->add_option("--key", pub.key, "the file with the key (karkas shop key <file>)")->required();
+  publishes->add_option("--withdraw", pub.withdraw, "a version nobody shall take any more: camera_2d@1")->allow_extra_args(false);
+  publishes->add_option("--why", pub.why, "the reason, everybody who took it reads it");
+  publishes->callback([] { publish(pub, folders); });
+
+  auto* keys = cmd->add_subcommand("key", "for who runs a library: makes the key that signs it, or shows the public half of the one that is there");
+  keys->add_option("file", to, "outside of every project")->required();
+  keys->callback([] { key(to); });
 
   auto* pack = cmd->add_subcommand("pack", "a block of the project as a node: its card, code, tests and words go into a folder of nodes");
   pack->add_option("block", block)->required();

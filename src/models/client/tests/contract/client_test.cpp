@@ -385,6 +385,18 @@ models::Request picture_request() {
 }
 }  // namespace
 
+TEST_CASE("http: a file behind an address is its text, anything else than 200 is an error that says so (ADR 0105)") {
+  test::FakeGetTransport http;
+  http.responses["https://l.example/a.json"] = {200, {}, "text"};
+  http.responses["https://l.example/none"] = {404, {}, "<html>"};
+  CHECK(models::fetch_text(http, "https://l.example/a.json", 100).value_or("") == "text");
+  const auto none = models::fetch_text(http, "https://l.example/none", 100);
+  REQUIRE_FALSE(none);
+  CHECK(none.error().message.find("404") != std::string::npos);
+  CHECK(none.error().message.find("https://l.example/none") != std::string::npos);
+  CHECK_FALSE(models::fetch_text(http, "https://nobody.example/", 100));
+}
+
 TEST_CASE("llm: a picture of a tool result goes to the Claude API as an image block (ADR 0093)") {
   auto body = json::parse(models::AnthropicProvider::request_json(picture_request()));
   const auto& c = body["messages"][2]["content"][0];

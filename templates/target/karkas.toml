@@ -138,8 +138,10 @@ request_timeout_s   = 300
 # mutants          = 20   # small wrong changes tried on one guarantee
 
 # Ready blocks that are taken into a new project (`karkas shop`): those of Karkas and the ones in these folders.
+# `karkas shop update` (or the button of the Library tab) brings new ones from the internet, signed; library = "" switches that off.
 # [shop]
 # folders = ["../our-nodes"]
+# library = ""
 
 [cache]
 ttl = "5m"

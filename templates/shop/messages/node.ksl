@@ -1,8 +1,15 @@
 @node messages
+by      karkas
 ru      тексты программы на нескольких языках: подстановка значений, формы множественного числа, запасной язык
 find    i18n l10n localization translation language plural text перевод локализация язык тексты сообщения множественное число
 group   app
 version 1
+not     it reads no files: read the texts from where you keep them and hand them over
+not_ru  не читает файлов: прочитайте тексты там, где храните, и передайте
+not     in C++ and Python it knows the number forms of English, Russian, Ukrainian and Belarusian; another language gets the English ones. JavaScript knows all
+not_ru  в C++ и Python знает формы числа английского, русского, украинского и белорусского; другой язык получает английские. JavaScript знает все
+not     it formats no dates and no numbers
+not_ru  не оформляет даты и числа
 G1      текст приходит со значениями на своих местах, значение не читается как текст с местами
 G2      чего нет в языке, приходит на запасном, а чего нет нигде, своим ключом
 G3      форма числа по правилам языка: 1 файл, 22 файла, 25 файлов

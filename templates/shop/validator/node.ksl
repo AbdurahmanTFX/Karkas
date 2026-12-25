@@ -1,8 +1,13 @@
 @node validator
+by      karkas
 ru      проверяет запись по описанию полей и называет сразу всё, что не так
 find    validate validation form schema input check field required проверка валидация форма поля схема ввод обязательное
 group   web
 version 1
+not     it changes nothing: it does not trim, convert or fill in defaults
+not_ru  ничего не меняет: не обрезает, не переводит и не подставляет умолчаний
+not     it looks at one level: a record inside a record gets a validator of its own
+not_ru  смотрит на один уровень: записи внутри записи нужна своя проверка
 G1      запись проходит, когда каждое поле такое, каким должно быть, включая границы
 G2      всё неверное названо сразу: поле и код, из которого можно сделать текст
 G3      поле, которого никто не описал, не принимается и не проскальзывает

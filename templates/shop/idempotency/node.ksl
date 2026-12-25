@@ -1,8 +1,17 @@
 @node idempotency
+by      karkas
 ru      повтор того же запроса не выполняется второй раз, а получает первый ответ
 find    idempotent idempotency key duplicate request double click payment идемпотентность ключ повторный запрос дважды двойной платёж
 group   reliability
-version 1
+version 2
+right   files on SQLite it keeps the answers in the file you name
+right_ru files на SQLite хранит ответы в файле, который вы назовёте
+not     it makes no keys: whoever asks makes one and keeps it for the repeat
+not_ru  не делает ключей: ключ делает тот, кто просит, и бережёт для повтора
+not     in memory a restart forgets the answers: take the code on SQLite where that matters
+not_ru  в памяти перезапуск забывает ответы: где это важно, берите код на SQLite
+not     it has no locks: with several threads the caller holds one
+not_ru  не имеет блокировок: при нескольких потоках её держит тот, кто зовёт
 G1      повторный запрос с тем же ключом не выполняется, а получает первый ответ
 G2      неудачный запрос не запоминается, его можно повторить
 G3      тот же ключ с другим запросом отвергается
@@ -10,7 +19,7 @@ G4      ответ забывается, когда вышел его срок
 base    sqlite SQLite: an answer is known after a restart and to every process, what still runs elsewhere is refused
 base_ru sqlite SQLite: ответ известен после перезапуска и всем процессам, то, что ещё выполняется рядом, отклоняется
 install javascript.sqlite Node 22.13+
-checked cpp code=9657d0dee1e9ad4e all=1.00 G1=0.70 G2=0.50 G3=0.70 G4=0.80
+checked cpp code=864abf25f3670be8 all=1.00 G1=0.75 G2=0.50 G3=0.75 G4=0.79
 checked javascript code=fce2de9aa094394f all=1.00 G1=0.80 G2=0.38 G3=0.70 G4=1.00
 checked python code=bbe9c3b91d492f5f all=1.00 G1=0.88 G2=0.40 G3=0.75 G4=1.00
 checked javascript.sqlite code=579f44a46bb5e0fd all=0.94 G1=0.95 G2=0.31 G3=0.65 G4=0.78

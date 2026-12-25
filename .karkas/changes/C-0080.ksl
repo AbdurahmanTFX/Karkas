@@ -1,0 +1,11 @@
+@change C-0080
+from    mcp
+reason  the command and the window read the files of the library the same way (ADR 0105)
+status  approved
+--- diff
+~ @block models.client
++ fn      fetch_text(transport, url, most) -> Result<string>
+~ @block apps.cli
++ call    models.client:fetch_text
+~ @block apps.gui.work.model
++ call    models.client:fetch_text

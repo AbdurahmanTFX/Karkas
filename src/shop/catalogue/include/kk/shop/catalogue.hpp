@@ -63,6 +63,8 @@ struct Node {
   std::string id;
   std::string author;                 // "ivan"; "" = Karkas
   std::string folder;                 // the folder of nodes it lies in; "" = it came with Karkas
+  bool online = false;                // the library in the internet brought it (docs/adr/0105)
+  std::string card;                   // the text of its node.ksl
   int version = 1;
   std::string group;                  // "web", "data", "kit"
   std::string purpose, ru;            // what it is for, in English and in Russian
@@ -100,10 +102,19 @@ struct Node {
   [[nodiscard]] const Checked* measured(std::string_view variant) const;
 };
 
+// A version of a block nobody shall take any more.
+struct Withdrawn {
+  std::string id;
+  int version = 0;
+  std::string why;
+  bool operator==(const Withdrawn&) const = default;
+};
+
 struct Catalogue {
   std::vector<Node> nodes;  // by name
   project::Words words;     // of their formulas
   std::vector<std::string> problems;  // nodes that could not be read, folders that are not there
+  std::vector<Withdrawn> withdrawn;
   [[nodiscard]] const Node* find(std::string_view id) const;
 };
 
@@ -111,7 +122,16 @@ Catalogue built_in();
 // Every folder in `folder` with a node.ksl is a node, words.ksl beside them has their words. A node with the name of an older one
 // takes its place.
 void add_folder(Catalogue& c, const std::filesystem::path& folder);
-// The nodes of Karkas and those of [shop] folders; without `cfg` it is read.
+// A node out of its files, node.ksl among them; `where` names them in an error.
+Result<Node> read_node(const std::string& id, std::map<std::string, std::string> files, const std::string& where);
+
+// Where the blocks from the internet lie on this computer (docs/adr/0105): the folder blocks with the nodes, library.json with what is known of
+// them. KARKAS_LIBRARY names another place; it need not be there.
+std::filesystem::path library_store();
+// The blocks that lie there. One takes the place of a node with the same name when its version is newer; withdrawn versions go.
+void add_library(Catalogue& c, const std::filesystem::path& store);
+
+// The nodes of Karkas, those from the internet and those of [shop] folders; without `cfg` it is read.
 Catalogue open_shop(const std::filesystem::path& root, const project::Config& cfg);
 Catalogue open_shop(const std::filesystem::path& root);
 

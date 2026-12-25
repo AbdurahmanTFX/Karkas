@@ -321,6 +321,7 @@ void Worker::refresh_shop(bool open, const project::Schema* s) {
   shop_.taken.clear();
   shop_.languages.clear();
   shop_.imported = false;
+  shop_.news = shop::news(s->blocks, *shop_.nodes);
   shop_.open = project::is_auto_lang(s->project);
   if (!shop_.open) {
     for (const auto* l : project::project_languages(s->project)) shop_.languages.push_back(l->id);

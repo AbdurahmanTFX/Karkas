@@ -1,13 +1,16 @@
 #include <doctest/doctest.h>
 
+#include <string>
+#include <vector>
+
 #include "search_index.hpp"
 
 namespace {
 
 using Ids = std::vector<std::string>;
 
-search_index::SearchIndex notes() {
-  search_index::SearchIndex s;
+search_index::SearchIndex<std::string> notes() {
+  search_index::SearchIndex<std::string> s;
   s.add("1", "Bread and butter");
   s.add("2", "Butter, bread, Butter!");
   s.add("3", "Ёжик нёс Яблоко (bread-crumbs)");
@@ -21,6 +24,10 @@ TEST_CASE("search_index.G1 every word of the query is in what is found") {
   CHECK(s.find("and bread") == Ids{"1"});
   CHECK(s.find("bread and jam").empty());
   CHECK(s.find("crumbs bread") == Ids{"3"});
+  search_index::SearchIndex<int> numbered;  // an id of any type
+  numbered.add(70, "tea");
+  numbered.add(20, "tea");
+  CHECK(numbered.find("tea") == std::vector{70, 20});
 }
 
 TEST_CASE("search_index.G1 the last word may be unfinished") {

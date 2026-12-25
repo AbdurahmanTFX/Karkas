@@ -258,6 +258,82 @@ TEST_CASE("shop: the folders a project names in its settings") {
   CHECK(broken.problems.size() == 1);
 }
 
+TEST_CASE("shop: a newer block from the internet takes the place of the one that was there, an older one does not") {
+  const Folder store, ours;
+  store.file("blocks/words.ksl", "@words ours\ntype    next_number \"the number after this one\"\n");
+  store.file("blocks/counter/node.ksl", kCounter);
+  store.file("blocks/counter/python/counter.py", "def next(): return 3\n");
+  shop::Catalogue c;
+  shop::add_library(c, store.dir.path());
+  REQUIRE_MESSAGE(c.find("counter") != nullptr, list(c.problems));
+  CHECK(c.find("counter")->online);
+  CHECK(c.find("counter")->card == kCounter);
+  CHECK(c.problems.empty());
+
+  const auto with = [&](const std::string& version) {
+    ours.counter();
+    ours.file("counter/node.ksl", base::replace_all(kCounter, "version 3", "version " + version));
+    shop::Catalogue x;
+    shop::add_folder(x, ours.dir.path());
+    shop::add_library(x, store.dir.path());
+    REQUIRE(x.nodes.size() == 1);
+    return std::pair(x.nodes.front().version, x.nodes.front().online);
+  };
+  CHECK(with("2") == std::pair(3, true));
+  CHECK(with("3") == std::pair(3, false));  // the same one: nothing to replace
+  CHECK(with("4") == std::pair(4, false));
+}
+
+TEST_CASE("shop: a withdrawn version is not offered, whoever brought it, and it is said why") {
+  const Folder store, ours;
+  ours.counter();
+  store.file("library.json", R"({"serial": 4, "withdrawn": [{"id": "counter", "version": 3, "why": "it loses a number"}]})");
+  shop::Catalogue c;
+  shop::add_folder(c, ours.dir.path());
+  shop::add_library(c, store.dir.path());
+  CHECK(c.find("counter") == nullptr);
+  CHECK(c.withdrawn == std::vector<shop::Withdrawn>{{"counter", 3, "it loses a number"}});
+  const auto named = shop::node_named(c, "counter");
+  REQUIRE_FALSE(named);
+  CHECK(base::contains(named.error().message, "it loses a number"));
+
+  ours.file("counter/node.ksl", base::replace_all(kCounter, "version 3", "version 4"));
+  shop::Catalogue next;
+  shop::add_folder(next, ours.dir.path());
+  shop::add_library(next, store.dir.path());
+  CHECK(next.find("counter") != nullptr);
+}
+
+TEST_CASE("shop: a computer nothing was brought to has the nodes of Karkas, and no word is lost of it") {
+  shop::Catalogue c;
+  shop::add_library(c, test::TempDir("none").path() / "nowhere");
+  CHECK(c.nodes.empty());
+  CHECK(c.problems.empty());
+  const Folder broken;
+  broken.file("library.json", "{ not json");
+  shop::add_library(c, broken.dir.path());
+  CHECK(has(c.problems, "library.json"));
+}
+
+TEST_CASE("shop: a project opens its shop with the blocks from the internet, its own folder has the last word") {
+  const Folder store, project;
+  store.file("blocks/words.ksl", "@words ours\ntype    next_number \"the number after this one\"\n");
+  store.file("blocks/counter/node.ksl", kCounter);
+  store.file("blocks/counter/python/counter.py", "def next(): return 3\n");
+  const test::Env there("KARKAS_LIBRARY", store.dir.path().string());
+  CHECK(shop::library_store() == store.dir.path());
+  const auto c = shop::open_shop(project.dir.path());
+  REQUIRE(c.find("counter") != nullptr);
+  CHECK(c.find("counter")->online);
+
+  project.file("karkas.toml", "[shop]\nfolders = [\"nodes\"]\n");
+  project.file("nodes/words.ksl", "@words ours\ntype    next_number \"the number after this one\"\n");
+  project.file("nodes/counter/node.ksl", base::replace_all(kCounter, "version 3", "version 1"));
+  const auto own = shop::open_shop(project.dir.path());
+  REQUIRE(own.find("counter") != nullptr);
+  CHECK(own.find("counter")->version == 1);
+}
+
 TEST_CASE("shop: a node with the line ends of Windows") {
   Folder f;
   f.file("counter/node.ksl", base::replace_all(kCounter, "\n", "\r\n"));
@@ -331,6 +407,22 @@ TEST_CASE("shop: what is missing in a node is said") {
   CHECK(has(all, "klingon"));
 }
 
+TEST_CASE("shop: a node in C++ has a source file, a block without one would wait for its worker (ADR 0106)") {
+  Folder f;
+  f.counter();
+  f.file("counter/cpp/api/counter.hpp", "#pragma once\ntemplate <class T>\nT next(T n) { return n + 1; }\n");
+  f.file("counter/cpp/tests/contract/counter_test.cpp", "TEST_CASE(\"counter.G1 numbers grow by one\") {}\n");
+  const auto lacks = [&f] {
+    shop::Catalogue c;
+    shop::add_folder(c, f.dir.path());
+    REQUIRE_MESSAGE(c.find("counter") != nullptr, list(c.problems));
+    return list(shop::check_node(c, *c.find("counter")));
+  };
+  CHECK(has({lacks()}, "cpp: no file in impl/"));
+  f.file("counter/cpp/impl/counter.cpp", "#include \"counter.hpp\"\n");
+  CHECK(lacks() == "");
+}
+
 TEST_CASE("shop: a node says who made it, its modes, its rights and what it leaves to others") {
   Folder f;
   f.counter();
@@ -357,7 +449,13 @@ TEST_CASE("shop: a node says who made it, its modes, its rights and what it leav
   CHECK(n.limits[1].text == "is not for several threads");
   CHECK(n.limits[1].ru.empty());
   CHECK(list(shop::check_node(c, n)) == "");
-  CHECK(shop::built_in().find("cache")->full_name() == "cache");
+  CHECK(shop::built_in().find("cache")->full_name() == "karkas/cache");
+  Folder own;
+  own.counter();  // nobody is named in a folder of one's own
+  shop::Catalogue mine;
+  shop::add_folder(mine, own.dir.path());
+  REQUIRE(mine.find("counter") != nullptr);
+  CHECK(mine.find("counter")->full_name() == "counter");
 }
 
 TEST_CASE("shop: a line of a node that makes no sense is an error with its place") {

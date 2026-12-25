@@ -2,33 +2,62 @@
 // Keeps messages until their receiver has taken them, in their order, over a restart too. No locks.
 //
 // A message may arrive twice: when the program stops after the receiver took it and before that was stored. Its number tells.
+#include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <optional>
-#include <string>
+#include <utility>
 #include <vector>
 
 namespace outbox {
 
+template <class Body>
 struct Message {
-  int id = 0;
-  std::string text;  // put the type of your project here
+  int id;
+  Body body;
   bool operator==(const Message&) const = default;
 };
-using Store = std::function<bool(const std::vector<Message>&)>;  // writes what waits; false: it could not
-using Deliver = std::function<bool(const Message&)>;             // true: the receiver has it
 
+// Body: any type that can be copied; how it is written into a file is a matter of `store`.
+template <class Body>
 class Outbox {
  public:
-  explicit Outbox(Store store, std::vector<Message> stored = {});  // `stored`: what the last run left
+  using Store = std::function<bool(const std::vector<Message<Body>>&)>;  // writes what waits; false: it could not
+  using Deliver = std::function<bool(const Message<Body>&)>;             // true: the receiver has it
 
-  std::optional<int> add(std::string text);  // its number; nothing when it could not be stored
-  int send(const Deliver& deliver);          // how many were delivered; stops at the first that was not
-  std::size_t waiting() const;
+  // `stored`: what the last run left.
+  explicit Outbox(Store store, std::vector<Message<Body>> stored = {}) : store_(std::move(store)), messages_(std::move(stored)) {
+    for (const auto& m : messages_) last_ = std::max(last_, m.id);
+  }
+
+  // Its number; nothing when it could not be stored.
+  std::optional<int> add(Body body) {
+    messages_.push_back({last_ + 1, std::move(body)});
+    if (!store_(messages_)) {
+      messages_.pop_back();
+      return std::nullopt;
+    }
+    return ++last_;
+  }
+
+  // How many were delivered; stops at the first that was not.
+  int send(const Deliver& deliver) {
+    int count = 0;
+    while (!messages_.empty()) {
+      const Message<Body> next = messages_.front();  // the receiver may add one
+      if (!deliver(next)) break;
+      messages_.erase(messages_.begin());
+      ++count;
+      store_(messages_);
+    }
+    return count;
+  }
+
+  std::size_t waiting() const { return messages_.size(); }
 
  private:
   Store store_;
-  std::vector<Message> messages_;
+  std::vector<Message<Body>> messages_;
   int last_ = 0;
 };
 

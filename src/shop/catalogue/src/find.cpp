@@ -98,6 +98,9 @@ Speech gist(std::string_view text) {
 
 Result<const Node*> node_named(const Catalogue& c, const std::string& id) {
   if (const auto* n = c.find(id)) return n;
+  if (const auto gone = std::ranges::find(c.withdrawn, id, &Withdrawn::id); gone != c.withdrawn.end()) {
+    return fail("shop", fmt::format("version {} of {} was withdrawn: {}", gone->version, id, gone->why));
+  }
   const auto like = find_words(c, id);
   return fail("shop", fmt::format("there is no node '{}'{}", id, like.empty() ? "" : fmt::format(" ({}?)", like.front()->id)));
 }

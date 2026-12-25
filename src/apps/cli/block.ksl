@@ -138,6 +138,14 @@ call    shop.catalogue:language_of
 call    shop.catalogue:base_of
 call    agents.engine.facade:advise
 call    shop.rules:lacking
+call    base.seal:new_secret
+call    base.seal:public_key
+call    shop.catalogue:built_in
+call    shop.catalogue:library_store
+call    shop.online:publish
+call    shop.online:update
+call    shop.online:news
+call    models.client:fetch_text
 use     base.os
 use     base.templates
 use     base.text

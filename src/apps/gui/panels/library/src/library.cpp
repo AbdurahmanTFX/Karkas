@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "kk/analysis/snapshot.hpp"
+#include "kk/base/text.hpp"
 #include "kk/gui/anim.hpp"
 #include "kk/gui/i18n.hpp"
 #include "kk/gui/library_panel.hpp"
@@ -39,7 +40,7 @@ LibraryPanel::~LibraryPanel() = default;
 void LibraryPanel::draw(const Model& m) { library_->draw(m); }
 
 Library::Library(State& s, std::function<std::string()> ai_lacks, std::filesystem::path cli)
-    : s_(s), ai_lacks_(std::move(ai_lacks)), errand_(s.root, std::move(cli), s.wake) {}
+    : s_(s), ai_lacks_(std::move(ai_lacks)), update_(s.root, cli, s.wake), errand_(s.root, std::move(cli), s.wake) {}
 
 void Library::look_up(const Model& m) {
   const bool other = seen_ != m.shop.nodes;
@@ -159,6 +160,7 @@ void Library::left(const Model& m) {
   search();
   ImGui::Dummy(ImVec2(0, 2));
   filters(m);
+  news(m);
   ImGui::Dummy(ImVec2(0, 2));
   ImGui::BeginChild("library_list", ImVec2(0, 0));
   list(m);
@@ -216,10 +218,47 @@ void Library::filters(const Model& m) {
   choice("language", tr("Language"), tr("Any language"), &f.language, Options(languages.begin(), languages.end()));
   if (f.language != language) language_.clear();
   if (!bases.empty()) choice("base", tr("Base"), tr("Any base"), &f.base, Options(bases.begin(), bases.end()));
+  const bool runs = update_.state().running;
+  const char* does = runs ? tr("Stop") : tr("Update");
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Refresh, does), 6);
+  if (ui::icon_button("update", runs ? Icon::Stop : Icon::Refresh, tr("Brings new blocks and newer versions from the internet; the code of the project stays as it is"), false, does)) {
+    if (runs) update_.stop();
+    else update_.start({"shop", "update", "--json"});
+  }
   if (m.shop.taken.empty()) only_taken_ = false;
   if (m.shop.taken.empty()) return;
   ui::same_line_if_fits(ui::icon_button_width(Icon::Check, tr("In the project")), 6);
   if (ui::icon_button("only_taken", Icon::Check, tr("Only the blocks the project has"), only_taken_, tr("In the project"))) only_taken_ = !only_taken_;
+}
+
+// What the last update came to, and what the library says of the blocks the project took (docs/adr/0105).
+void Library::news(const Model& m) {
+  if (const auto now = update_.state(); !now.running && now.count != updated_) {
+    updated_ = now.count;
+    brought_.reset();
+    not_updated_ = now.error;
+    if (!now.stopped && now.error.empty()) {
+      brought_ = shop::updated_from(now.answer);
+      s_.worker.reload_config();  // the blocks are read anew
+    }
+  }
+  const auto muted = theme::col(theme::kTextMuted), orange = theme::col(theme::kOrange);
+  if (update_.state().running) wrapped(tr("Reading the library in the internet…"), muted);
+  if (!not_updated_.empty()) wrapped(not_updated_, orange);
+  if (brought_) {
+    const auto line = [&](const char* what, const std::vector<std::string>& blocks) {
+      if (!blocks.empty()) wrapped(fmt::format(fmt::runtime(what), base::join(blocks, ", ")), muted);
+    };
+    line(tr("New blocks: {}"), brought_->added);
+    line(tr("Newer versions: {}"), brought_->renewed);
+    line(tr("Not in the library any more: {}"), brought_->removed);
+    if (brought_->added.empty() && brought_->renewed.empty() && brought_->removed.empty() && brought_->problems.empty()) wrapped(say("Nothing new, the library is of {}", brought_->date), muted);
+    for (const auto& p : brought_->problems) wrapped(say("Not brought: {}", p), orange);
+  }
+  for (const auto& n : m.shop.news) {
+    if (!n.withdrawn.empty()) wrapped(say("{}: version {} of {} was withdrawn: {}", n.block, n.version, n.node, n.withdrawn), orange);
+    if (n.newer != 0) wrapped(say("{}: the library has version {} of {}, the project has version {}", n.block, n.newer, n.node, n.version), orange);
+  }
 }
 
 void Library::list(const Model& m) {

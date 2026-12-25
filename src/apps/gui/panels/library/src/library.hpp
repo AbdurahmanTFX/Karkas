@@ -19,6 +19,7 @@
 #include "kk/gui/worker.hpp"
 #include "kk/gui/wrap_input.hpp"
 #include "kk/shop/catalogue.hpp"
+#include "kk/shop/online.hpp"
 #include "kk/shop/wanted.hpp"
 
 namespace kk::gui {
@@ -40,6 +41,7 @@ class Library {
   void left(const Model& m);
   void search();
   void filters(const Model& m);
+  void news(const Model& m);
   void list(const Model& m);
   void needed_row();
   void row(const Model& m, const shop::Node& n, const shop::Hit* hit, const agents::Advice* advice);
@@ -90,6 +92,11 @@ class Library {
   std::vector<shop::Hit> hits_;  // the best first
   shop::Choice together_;
   bool only_taken_ = false;     // only what the project has
+
+  Errand update_;               // brings what is new from the internet
+  std::uint64_t updated_ = 0;   // the update brought_ is of
+  std::optional<shop::Updated> brought_;
+  std::string not_updated_;     // why
 
   Errand errand_;
   std::uint64_t heard_ = 0;  // the errand answer_ is of

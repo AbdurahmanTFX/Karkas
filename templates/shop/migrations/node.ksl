@@ -1,12 +1,17 @@
 @node migrations
+by      karkas
 ru      приводит старые данные к новому виду по шагам, при сбое остаётся последняя целая версия
 find    migration migrate schema version upgrade database data format миграция миграции версия данных схема обновление базы
 group   data
-version 1
+version 2
+not     it does not go back to an older version
+not_ru  не возвращает к старой версии
+not     it does not find out the version: store the number beside the data
+not_ru  не узнаёт версию сама: храните число рядом с данными
 G1      каждый шаг с версии данных выполняется один раз и по порядку, для сегодняшних данных ни одного
 G2      шаг, который упал, оставляет сохранёнными данные последней целой версии
 G3      данные более новой программы не принимаются и не меняются
-checked cpp code=ff055c4f0bca2411 all=1.00 G1=0.80 G2=0.80 G3=0.50
+checked cpp code=552359dbd048d5f0 all=1.00 G1=0.83 G2=0.83 G3=0.50
 checked javascript code=150d9803289b5bb0 all=1.00 G1=0.92 G2=0.85 G3=0.40
 checked python code=b6622448c3577a9e all=1.00 G1=1.00 G2=0.89 G3=0.25
 

@@ -210,6 +210,7 @@ std::string to_text(const Verified& v) {
 
 VoidResult keep(const Node& n, const Verified& v) {
   if (n.folder.empty()) return fail("shop", fmt::format("{} came with Karkas, there is no file to write to: name its folder in [shop] folders", n.id));
+  if (n.online) return fail("shop", fmt::format("{} came from the library in the internet, its files are not changed here: name the folder you work in, --folder", n.id));
   const auto file = fs::path(n.folder) / n.id / "node.ksl";
   const auto text = base::read_file(file);
   if (!text) return std::unexpected(text.error());

@@ -438,6 +438,9 @@ TEST_CASE("config: the folders with nodes of our own (ADR 0096)") {
   CHECK(cfg.shop.folders == std::vector<std::string>{"shop", "../ours"});
   REQUIRE(project::apply_config_text(cfg, "[shop]\nfolders = \"one\"\n", "k.toml"));
   CHECK(cfg.shop.folders == std::vector<std::string>{"one"});
+  CHECK(cfg.shop.library.starts_with("https://"));
+  REQUIRE(project::apply_config_text(cfg, "[shop]\nlibrary = \"\"\n", "k.toml"));
+  CHECK(cfg.shop.library.empty());  // off
 }
 
 TEST_CASE("config: a model of one's own answers by the schema of its tool, only a server that can hold it to one (ADR 0097)") {

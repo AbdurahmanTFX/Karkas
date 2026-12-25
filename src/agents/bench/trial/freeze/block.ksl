@@ -9,10 +9,11 @@ fn      changed_since(dir) -> vector<string>
 fn      expect_frozen(dir, stage) -> VoidResult
 fn      deviate(dir, stage, why) -> VoidResult
 fn      deviations(dir) -> vector<string>
+call    base.seal:sha256_hex
 use     base.os
 use     base.text
 inv     a closed stage is never opened again
-part    freeze code=e396de7ef18e7f3f
+part    freeze code=030e3f59b1d094f3
 give    freeze.G1 verifies(trial_stage) ev=changed_since,expect_frozen at=b07d8f81f526964a
 give    freeze.G2 writes(trial_sums) ev=freeze at=dfd8a676fa4d792a
 give    freeze.G3 writes(deviation) ev=deviate at=f5da6a117887954e

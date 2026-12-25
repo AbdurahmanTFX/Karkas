@@ -420,6 +420,7 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   get(t, "evidence", "coverage_command", cfg.evidence.coverage_command);
   get(t, "evidence", "home_lines", cfg.evidence.home_lines);
   get(t, "evidence", "mutants", cfg.evidence.mutants);
+  get(t, "shop", "library", cfg.shop.library);
   if (const auto folders = t["shop"]["folders"]) {
     cfg.shop.folders.clear();
     if (auto one = folders.value<std::string>()) cfg.shop.folders.push_back(*one);

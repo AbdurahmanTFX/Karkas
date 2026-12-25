@@ -1,5 +1,8 @@
 #include <doctest/doctest.h>
 
+#include <optional>
+#include <string>
+
 #include "idempotency.hpp"
 
 using idempotency::How;
@@ -10,9 +13,9 @@ struct Bench {
   double now = 0;
   int runs = 0;
   bool works = true;
-  idempotency::Idempotency once{10, [this] { return now; }};
+  idempotency::Idempotency<std::string> once{10, [this] { return now; }};
 
-  idempotency::Result pay(const std::string& key, const std::string& request = "pay 5") {
+  idempotency::Result<std::string> pay(const std::string& key, const std::string& request = "pay 5") {
     return once.run(key, request, [&]() -> std::optional<std::string> {
       ++runs;
       return works ? std::optional("receipt " + std::to_string(runs)) : std::nullopt;
@@ -39,6 +42,14 @@ TEST_CASE("idempotency.G1 each key has an answer of its own") {
   CHECK(b.pay("k2").answer == "receipt 2");
   CHECK(b.pay("k1").answer == "receipt 1");
   CHECK(b.once.size() == 2);
+  struct Receipt {  // any type, one without an empty value too
+    explicit Receipt(int n) : number(n) {}
+    int number;
+  };
+  idempotency::Idempotency<Receipt> once(10);
+  const auto paid = once.run("k", "pay 5", [] { return std::optional(Receipt(7)); });
+  REQUIRE(paid.answer);
+  CHECK(paid.answer->number == 7);
 }
 
 TEST_CASE("idempotency.G2 a request that failed may come again") {
@@ -46,7 +57,7 @@ TEST_CASE("idempotency.G2 a request that failed may come again") {
   b.works = false;
   const auto lost = b.pay("k1");
   CHECK(lost.how == How::failed);
-  CHECK(lost.answer.empty());
+  CHECK_FALSE(lost.answer);
   b.works = true;
   CHECK(b.pay("k1").how == How::ran);
   CHECK(b.runs == 2);
@@ -57,7 +68,7 @@ TEST_CASE("idempotency.G3 the same key with another request is refused") {
   b.pay("k1");
   const auto other = b.pay("k1", "pay 500");
   CHECK(other.how == How::conflict);
-  CHECK(other.answer.empty());
+  CHECK_FALSE(other.answer);
   CHECK(b.runs == 1);
   CHECK(b.pay("k1").answer == "receipt 1");
 }

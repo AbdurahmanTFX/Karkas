@@ -289,6 +289,8 @@ std::map<std::string, std::string> clean_environment(const std::map<std::string,
                                              // a compiler cache for the builds of agents and tests (ADR 0029)
                                              "CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER", "CCACHE_BASEDIR",
                                              "CCACHE_NOHASHDIR", "CCACHE_SLOPPINESS", "CCACHE_DISABLE",
+                                             // where the blocks from the internet lie, for a Karkas started by a Karkas (ADR 0105)
+                                             "KARKAS_LIBRARY",
 #ifdef _WIN32
                                              // what programs on Windows need to start at all (docs/adr/0046)
                                              "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP",

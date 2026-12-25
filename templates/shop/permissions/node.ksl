@@ -1,8 +1,15 @@
 @node permissions
+by      karkas
 ru      говорит, кому что можно: роли, включение одной роли в другую, целые области прав
 find    permission role access rbac authorization grant allow admin права доступ роль роли авторизация разрешение администратор
 group   web
 version 1
+not     it stores nothing: grant the rights again at the start, from your own list
+not_ru  ничего не хранит: при запуске выдайте права заново из своего списка
+not     it has no "forbid": what is not granted is refused, and a grant of an included role cannot be taken away from one user
+not_ru  не умеет запрещать отдельно: чего не разрешили, то нельзя, а разрешённое включённой ролью у одного пользователя не отнять
+not     it does not know who somebody is: that is what a sign-in is for
+not_ru  не знает, кто перед ним: для этого есть вход
 G1      роль может ровно то, что разрешено ей или роли, которую она включает, пока это не отняли
 G2      что никто не назвал, запрещено: роль, действие, имя, которое лишь начинается так же
 G3      две роли не включают друг друга, даже через третью

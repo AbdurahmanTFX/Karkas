@@ -157,6 +157,14 @@ else()
   target_compile_definitions(kk_xxhash INTERFACE XXH_INLINE_ALL)
 endif()
 
+# Monocypher (Ed25519: the signature of the library of blocks, docs/adr/0105) -----
+# Taken from its source everywhere: two C files, and the same ones for whoever builds Karkas.
+FetchContent_Declare(monocypher
+  URL https://github.com/LoupVaillant/Monocypher/releases/download/4.0.2/monocypher-4.0.2.tar.gz
+  URL_HASH SHA256=38d07179738c0c90677dba3ceb7a7b8496bcfea758ba1a53e803fed30ae0879c
+  SOURCE_SUBDIR kk-populate-only)
+FetchContent_MakeAvailable(monocypher)
+
 # tree-sitter runtime -----------------------------------------------------------
 add_library(kk_tree_sitter INTERFACE)
 if(KARKAS_SYSTEM_DEPS)

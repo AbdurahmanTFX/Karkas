@@ -90,7 +90,7 @@ inv     a single track with gain 1.0 passes through unchanged
 
 ### A library of ready blocks
 
-Sign-in, sessions, permissions, a cache, a job queue, retries, search, undo, settings and others: 27 blocks and 4 kits (a web
+Sign-in, sessions, permissions, a cache, a job queue, retries, search, undo, settings and others: 28 blocks and 4 kits (a web
 service, a worker, a desktop editor, a game). Each comes with its guarantees, with code in C++, Python and JavaScript (passwords in the
 last two), and with tests that were measured: how many small wrong changes of the code do they notice?
 
@@ -98,6 +98,9 @@ last two), and with tests that were measured: how many small wrong changes of th
   and without a model. A model reads the library for you only when you ask it to.
 - **Choose the variant**: the language, and what the code stands on. On SQLite a cache, a job queue, sessions and three
   more survive a restart; passwords also come on Argon2id.
+- **New blocks come from the internet** when you ask for them: `karkas library update`, or the button in the Library tab. The catalogue is
+  signed and every block is checked against it. The blocks lie on your computer and need no network after that
+  ([ADR 0105](docs/adr/0105-the-library-in-the-internet.md)).
 - A block comes into the project as a change you approve, and nobody is paid to write it again. Your own blocks make a library of
   your own ([ADR 0096](docs/adr/0096-the-shop-of-nodes.md), [ADR 0103](docs/adr/0103-the-library-of-ready-blocks.md)).
 
@@ -206,6 +209,7 @@ karkas task "add a reverb effect"                   # work for the agents
 karkas debug "the sound crackles"                   # a bug: they find the block by the schema
 karkas library find "a cache that survives a restart"
 karkas library take cache --base sqlite             # a change to approve: karkas approve C-0007
+karkas library update                               # new blocks from the internet
 karkas check                                        # do the cards and the code agree?
 karkas now                                          # where the work stands
 karkas cost --by role

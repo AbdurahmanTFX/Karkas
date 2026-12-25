@@ -27,6 +27,7 @@
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/shop/catalogue.hpp"
+#include "kk/shop/online.hpp"
 #include "kk/shop/taking.hpp"
 
 namespace kk::guarantees {
@@ -104,6 +105,7 @@ struct ShopInfo {
   std::vector<std::string> languages;            // of the project, by id
   bool open = false;                             // the project chooses its language later (lang auto)
   bool imported = false;                         // it has code that was there before Karkas
+  std::vector<shop::News> news;                  // newer and withdrawn versions of what the project took
 };
 
 // Which tickets wait for others (docs/adr/0063).

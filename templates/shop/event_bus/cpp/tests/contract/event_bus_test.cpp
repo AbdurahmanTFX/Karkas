@@ -1,10 +1,12 @@
 #include <doctest/doctest.h>
 
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 #include "event_bus.hpp"
 
-using event_bus::EventBus;
+using EventBus = event_bus::EventBus<std::string>;
 using Heard = std::vector<std::string>;
 
 TEST_CASE("event_bus.G1 a listener gets the events of its topic") {
@@ -16,6 +18,14 @@ TEST_CASE("event_bus.G1 a listener gets the events of its topic") {
   bus.emit("saved", "b");
   bus.emit("nobody listens", "c");
   CHECK(heard == Heard{"a", "b"});
+  struct Moved {
+    int x, y;
+  };
+  event_bus::EventBus<Moved> mouse;  // any type
+  int sum = 0;
+  mouse.on("moved", [&sum](const Moved& m) { sum += m.x * m.y; });
+  mouse.emit("moved", {3, 5});
+  CHECK(sum == 15);
 }
 
 TEST_CASE("event_bus.G1 listeners are told in the order they joined") {

@@ -37,24 +37,15 @@ std::vector<std::string> words(const std::string& text) {
 
 }  // namespace
 
-void SearchIndex::add(const Id& id, const std::string& text) {
-  remove(id);
-  numbers_[id] = ++last_;
-  ids_[last_] = id;
-  for (const auto& word : words(text)) ++places_[word][last_];
+void Words::add(int number, const std::string& text) {
+  for (const auto& word : words(text)) ++places_[word][number];
 }
 
-bool SearchIndex::remove(const Id& id) {
-  const auto it = numbers_.find(id);
-  if (it == numbers_.end()) return false;
-  const int number = it->second;
+void Words::remove(int number) {
   std::erase_if(places_, [&](auto& entry) { return entry.second.erase(number) > 0 && entry.second.empty(); });
-  ids_.erase(number);
-  numbers_.erase(it);
-  return true;
 }
 
-std::vector<Id> SearchIndex::find(const std::string& query) const {
+std::vector<int> Words::find(const std::string& query) const {
   const auto asked = words(query);
   std::optional<std::map<int, int>> found;  // text -> how often it holds the words so far
   for (std::size_t i = 0; i < asked.size(); ++i) {
@@ -74,8 +65,8 @@ std::vector<Id> SearchIndex::find(const std::string& query) const {
   std::vector<std::pair<int, int>> order;
   for (const auto& [number, times] : *found) order.emplace_back(-times, number);
   std::sort(order.begin(), order.end());
-  std::vector<Id> out;
-  for (const auto& [times, number] : order) out.push_back(ids_.at(number));
+  std::vector<int> out;
+  for (const auto& [times, number] : order) out.push_back(number);
   return out;
 }
 

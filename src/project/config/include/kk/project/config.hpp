@@ -110,6 +110,8 @@ struct EvidenceConfig {
 // [shop] (docs/adr/0096): nodes of our own beside those of the program.
 struct ShopConfig {
   std::vector<std::string> folders;  // each holds nodes, one a folder; relative to the project
+  // Where `karkas shop update` reads the library from (docs/adr/0105); "" = never. What it gives is signed, whoever runs the address.
+  std::string library = "https://karkas-library.abdurahmanilahunov.workers.dev";
 };
 
 struct Config {

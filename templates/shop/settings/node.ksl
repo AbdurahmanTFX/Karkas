@@ -1,8 +1,15 @@
 @node settings
+by      karkas
 ru      настройки с умолчаниями: чужое и неверное не принимается, испорченный файл не мешает запуску
 find    settings options preferences config defaults json настройки параметры конфигурация умолчания предпочтения
 group   app
 version 1
+not     it touches no file: it gives and takes a text, saving it is yours (the block save_file does it safely)
+not_ru  не трогает файлов: отдаёт и берёт текст, сохраняете вы (надёжно это делает блок save_file)
+not     it draws no window for the settings
+not_ru  не рисует окна настроек
+not     it has no locks: with several threads the caller holds one
+not_ru  не имеет блокировок: при нескольких потоках её держит тот, кто зовёт
 G1      у настройки то значение, которое задали последним
 G2      неподходящее значение отвергается, настройка остаётся как была
 G3      имя, которого никто не завёл, отвергается

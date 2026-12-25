@@ -5,13 +5,17 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstdlib>
 #include <functional>
+#include <nlohmann/json.hpp>
 #include <set>
 #include <system_error>
 #include <utility>
 
 #include "kk/base/hash.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
+#include "kk/base/platform.hpp"
 #include "kk/base/templates.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/ksl.hpp"
@@ -22,6 +26,7 @@
 namespace kk::shop {
 
 namespace fs = std::filesystem;
+using nlohmann::json;
 
 namespace {
 
@@ -210,13 +215,15 @@ VoidResult read_lines(const project::Record& rec, Node& n) {
   return {};
 }
 
-// `where`: the folder of the node as a message names it.
+}  // namespace
+
 Result<Node> read_node(const std::string& id, Files files, const std::string& where) {
   const auto file = where + "/" + std::string(kNodeFile);
   auto records = project::parse_records(files[std::string(kNodeFile)], file);
   if (!records) return std::unexpected(records.error());
-  files.erase(std::string(kNodeFile));
   Node n;
+  n.card = std::move(files[std::string(kNodeFile)]);
+  files.erase(std::string(kNodeFile));
   n.id = id;
   n.files = std::move(files);
   if (records->empty() || (*records)[0].kind != "node") return fail("S01", "the first record of a node is @node", SourceLoc{file, 1, 1});
@@ -236,6 +243,8 @@ Result<Node> read_node(const std::string& id, Files files, const std::string& wh
   if (!n.block && n.takes.empty()) return fail("S01", "a node has neither a block nor a line take", SourceLoc{file, 1, 1});
   return n;
 }
+
+namespace {
 
 void put(Catalogue& c, Node n) {
   const auto at = std::ranges::lower_bound(c.nodes, n.id, {}, &Node::id);
@@ -366,7 +375,10 @@ Catalogue built_in() {
   return c;
 }
 
-void add_folder(Catalogue& c, const fs::path& folder) {
+namespace {
+
+// Every node of a folder, as `add` takes it.
+void nodes_of(Catalogue& c, const fs::path& folder, const std::function<void(const std::string& id, Files files, const std::string& where)>& add) {
   std::error_code ec;
   const auto name = folder.generic_string();
   std::vector<fs::path> found;
@@ -388,12 +400,55 @@ void add_folder(Catalogue& c, const fs::path& folder) {
       }
     }
     const auto id = dir.filename().generic_string();
-    put(c, id, std::move(files), name + "/" + id, name);
+    add(id, std::move(files), name + "/" + id);
   }
+}
+
+// What library.json says of versions nobody shall take: they go, whoever brought them.
+void take_back(Catalogue& c, const fs::path& file) {
+  std::error_code none;
+  if (!fs::is_regular_file(file, none)) return;
+  const auto text = base::read_file(file);
+  const auto j = json::parse(text.value_or(""), nullptr, false);
+  if (!j.is_object()) return c.problems.push_back(fmt::format("{} cannot be read: karkas shop update writes it anew", file.generic_string()));
+  for (const auto& w : j.value("withdrawn", json::array())) {
+    if (!w.is_object()) continue;
+    const auto version = w.find("version");
+    Withdrawn x{base::json_str(w, "id"), version != w.end() && version->is_number_integer() ? version->get<int>() : 0, base::json_str(w, "why")};
+    std::erase_if(c.nodes, [&](const Node& n) { return n.id == x.id && n.version == x.version; });
+    c.withdrawn.push_back(std::move(x));
+  }
+}
+
+}  // namespace
+
+void add_folder(Catalogue& c, const fs::path& folder) {
+  nodes_of(c, folder, [&](const std::string& id, Files files, const std::string& where) { put(c, id, std::move(files), where, folder.generic_string()); });
+}
+
+fs::path library_store() {
+  if (const char* own = std::getenv("KARKAS_LIBRARY"); own != nullptr && *own != '\0') return fs::path(own);
+  return base::data_home() / "karkas" / "library";
+}
+
+void add_library(Catalogue& c, const fs::path& store) {
+  const auto blocks = store / "blocks";
+  if (std::error_code none; fs::is_directory(blocks, none)) {
+    nodes_of(c, blocks, [&](const std::string& id, Files files, const std::string& where) {
+      auto n = read_node(id, std::move(files), where);
+      if (!n) return c.problems.push_back(n.error().str());
+      if (const auto* there = c.find(id); there != nullptr && there->version >= n->version) return;
+      n->folder = blocks.generic_string();
+      n->online = true;
+      put(c, std::move(*n));
+    });
+  }
+  take_back(c, store / "library.json");
 }
 
 Catalogue open_shop(const fs::path& root, const project::Config& cfg) {
   auto c = built_in();
+  add_library(c, library_store());
   for (const auto& folder : cfg.shop.folders) add_folder(c, (root / folder).lexically_normal());
   return c;
 }
@@ -425,7 +480,8 @@ std::vector<std::string> check_node(const Catalogue& c, const Node& n) {
     else if (std::ranges::any_of(with_taken(c, *t), [&](const Node* x) { return x->id == n.id; })) out.push_back(fmt::format("{} and {} take each other", n.id, other));
   }
   if (!n.block) {
-    if (!n.files.empty()) out.push_back(fmt::format("{} has files and no block", n.id));
+    const auto described = [](const auto& file) { return file.first == "about.md" || file.first == "about.ru.md"; };
+    if (!std::ranges::all_of(n.files, described)) out.push_back(fmt::format("{} has files and no block", n.id));
     return out;
   }
   const auto& b = *n.block;
@@ -461,7 +517,11 @@ std::vector<std::string> check_node(const Catalogue& c, const Node& n) {
       out.push_back(fmt::format("{}: no line base says what {} is", variant, on.empty() ? "nothing" : on));
     }
     std::string tests;
-    for (const auto& [path, text] : n.files_of(variant)) {
+    const auto own = n.files_of(variant);
+    if (language == "cpp" && std::ranges::none_of(own, [](const auto& f) { return f.first.starts_with("impl/"); })) {
+      out.push_back(fmt::format("{}: no file in impl/: a block without one counts as still to be written. A template has one that includes its header", variant));
+    }
+    for (const auto& [path, text] : own) {
       if (path.starts_with("tests/")) tests += text;
       else if (language == "cpp" && !path.starts_with("api/") && !path.starts_with("impl/")) out.push_back(fmt::format("{}: {} lies outside api/, impl/ and tests/", variant, path));
     }

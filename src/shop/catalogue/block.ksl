@@ -16,6 +16,9 @@ fn      same_word(a, b) -> bool
 fn      said_in(asked, text) -> Said
 fn      speech(text) -> Speech
 fn      gist(text) -> Speech
+fn      add_library(catalogue, store) -> void
+fn      read_node(id, files, where) -> Result<Node>
+fn      library_store() -> std::filesystem::path
 use     base.os
 use     base.templates
 use     base.text
@@ -27,11 +30,12 @@ inv     a broken node hides no other one, what is wrong with it is said
 inv     a node Karkas brings has every case it names in every language it has code for
 inv     every variant of a node passes the same tests: own code, or code that stands on something else
 inv     the example and the description of a node never get into a project
-part    nodes code=706e5fc77e5b1963 catalogue.cpp catalogue.hpp
-part    finding code=7cc865ea144c1966 find.cpp
-give    nodes.G1 parses(node, ksl_text) ev=parse_checked,read_lines,read_node at=bc6f0ee7d9c196f1
-give    nodes.G2 builds(catalogue) ev=add_folder,built_in,open_shop at=b2cbe8fabf0f576e
-give    nodes.G3 verifies(node) ev=check_node at=b65178efe8445113
+inv     a block of the library replaces the one Karkas brought only with a newer version, a withdrawn one is not offered
+part    nodes code=90a137ebc29bab31 catalogue.cpp catalogue.hpp
+part    finding code=06aa688ce74a9010 find.cpp
+give    nodes.G1 parses(node, ksl_text) ev=parse_checked,read_lines,read_node at=46e67add7a8ff3e3
+give    nodes.G2 builds(catalogue) ev=add_folder,built_in,open_shop at=d7ec9d2efc5c8028
+give    nodes.G3 verifies(node) ev=check_node at=1981e77b751a92a2
 give    nodes.G4 computes(companion) ev=with_taken at=fa1691ec6307a159
 give    finding.G1 orders(node) ev=find_words at=0c6afa4e45470447
 need    nodes.A1 parses(dictionary, ksl_text)

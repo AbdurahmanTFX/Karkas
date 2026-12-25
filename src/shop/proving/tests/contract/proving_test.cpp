@@ -259,3 +259,17 @@ TEST_CASE("verify: the line of a measure takes the place of the older one") {
   const auto c = shop::built_in();
   CHECK_FALSE(shop::keep(*c.find("cache"), v));
 }
+
+TEST_CASE("verify: a node from the internet stays as it came") {
+  const Shop shop;
+  const auto card = read(shop.dir / "counter/node.ksl");
+  test::TempDir store("library");
+  test::write(store.path() / "blocks/counter/node.ksl", card);
+  shop::Catalogue c;
+  shop::add_library(c, store.path());
+  REQUIRE(c.find("counter") != nullptr);
+  const auto kept = shop::keep(*c.find("counter"), {"counter", "python", "0123456789abcdef", 2, {}, {}});
+  REQUIRE_FALSE(kept);
+  CHECK(base::contains(kept.error().message, "came from the library in the internet"));
+  CHECK(read(store.path() / "blocks/counter/node.ksl") == card);
+}

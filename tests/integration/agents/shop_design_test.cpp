@@ -53,7 +53,7 @@ TEST_CASE("shop: a design takes a node, its code comes with the approval and onl
   CHECK_FALSE(contains(asked, "lang=python"));
   // The architect said which node and what for, the program the rest.
   CHECK_MESSAGE(contains(g.card_of("prices"), "fn      get(key) -> value\n"), g.card_of("prices"));
-  CHECK_MESSAGE(contains(g.card_of("prices"), "origin  shop:cache@1\n"), g.card_of("prices"));
+  CHECK_MESSAGE(contains(g.card_of("prices"), "origin  shop:cache@2\n"), g.card_of("prices"));
   CHECK_MESSAGE(contains(g.card_of("prices"), "purpose keeps the prices of the last hour\n"), g.card_of("prices"));
   CHECK_FALSE(g.has("blocks/prices/cache.py"));  // nobody has approved it yet
   g.no_errors();

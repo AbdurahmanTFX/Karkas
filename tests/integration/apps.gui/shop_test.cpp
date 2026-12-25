@@ -85,3 +85,27 @@ TEST_CASE("window: the shop beside imported code, and with the language still op
   CHECK(m->shop.open);
   CHECK(m->shop.languages.empty());
 }
+
+TEST_CASE("window: the page of the shop hears of a newer version of a block the project took, and reads what an update brought (ADR 0105)") {
+  const test::TempDir store, p;
+  const test::Env there("KARKAS_LIBRARY", store.path().string());
+  test::write(p / "project.ksl", "@project post\nlang    python\n");
+  test::write(p / "blocks/view/block.ksl", "@block view\npurpose where to look\nkind    leaf\norigin  shop:camera_2d@1\n");
+  gui::Worker w(p.path(), project::Config{}, [] {});
+  gui::Request r;
+  r.shop = true;
+  w.set_request(r);
+  auto m = wait_for(w, [](const gui::Model& x) { return x.shop.nodes != nullptr && x.snap != nullptr; });
+  REQUIRE(m);
+  const auto* camera = m->shop.nodes->find("camera_2d");
+  REQUIRE(camera != nullptr);
+  CHECK(m->shop.news.empty());
+
+  for (const auto& [path, text] : camera->files) test::write(store / ("blocks/camera_2d/" + path), text);
+  test::write(store / "blocks/camera_2d/node.ksl", base::replace_all(camera->card, "version 1\n", "version 9\n"));
+  w.reload_config();
+  m = wait_for(w, [](const gui::Model& x) { return !x.shop.news.empty(); });
+  REQUIRE(m);
+  CHECK(m->shop.nodes->find("camera_2d")->online);
+  CHECK(m->shop.news == std::vector<shop::News>{{.block = "view", .node = "camera_2d", .version = 1, .newer = 9, .withdrawn = ""}});
+}

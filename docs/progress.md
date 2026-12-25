@@ -1662,3 +1662,14 @@
 - `camera_2d` in C++, Python and JavaScript is the first block by these rules: nothing is lacking, its tests notice 99 to 100 % of the small wrong changes. Taken into an empty project in C++ and in Python, its tests pass there and the example runs.
 - The 27 blocks of before lack an author, a description, limits and examples; 12 of them ask to change their code in C++. That is the next stage.
 - Nothing of it is on a server, and nothing is released.
+
+## The library of all, stages 2 and 4: every ready block by the rules, and the library in the internet (2026-12-25)
+
+- The user's word: everything on the free address of Cloudflare. Stage 4 came first, stage 2 fills it (ADR 0105 and 0106, C-0079 to C-0083).
+- **`karkas shop update`** (also `karkas library update`, and the button of the Library tab) brings the blocks from https://karkas-library.abdurahmanilahunov.workers.dev into `~/.local/share/karkas/library`. Every project reads them from there, without
+  a network. `[shop] library` names another address, `""` switches it off. The program never goes there by itself.
+- The catalogue is signed (Ed25519), a block is checked by size and SHA-256, an older catalogue is refused, a withdrawn version is offered to nobody. New leaves: `base.seal` (sums and signatures, Monocypher 4.0.2) and `shop.online`.
+- `karkas shop publish <blocks> --site <folder> --key <file>`, `--withdraw id@N --why "…"`, `karkas shop key <file>`: how the library is made. The folder with the site and the key are not in this repository.
+- **All 28 blocks and 4 kits lack nothing**: author, description in English and Russian, limits, examples. Twelve C++ blocks are templates now and take any type (their version is 2); before, one had to put a type into their code.
+- Found on the way: a kit could not fulfil the rules (they asked for a description, the check of a node forbade it every file); the example of `job_queue` used C++23, a project of Karkas builds C++20.
+- Not there yet: a newer version is told of, but taking it into a project that has the older one is work by hand; two authors cannot have a block of the same name; nobody but the owner of the key publishes.

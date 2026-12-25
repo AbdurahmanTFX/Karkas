@@ -1,12 +1,15 @@
 #include <doctest/doctest.h>
 
+#include <string>
+#include <vector>
+
 #include "job_queue.hpp"
 
 namespace {
 
 struct Bench {
   double now = 0;
-  job_queue::JobQueue queue{2, 10, [this] { return now; }};
+  job_queue::JobQueue<std::string> queue{2, 10, [this] { return now; }};
 
   std::string next() {
     const auto t = queue.take();
@@ -24,6 +27,15 @@ TEST_CASE("job_queue.G1 the urgent first, among equals the older one") {
   b.queue.add("fire", 5);
   b.queue.add("some day", -1);
   CHECK(Jobs{b.next(), b.next(), b.next(), b.next(), b.next()} == Jobs{"fire", "a", "b", "some day", "nothing"});
+  struct Resize {
+    int width;
+  };
+  job_queue::JobQueue<Resize> pictures(1, 10);  // any type
+  pictures.add({640});
+  pictures.add({320}, 1);
+  const auto t = pictures.take();
+  REQUIRE(t);
+  CHECK(t->job.width == 320);
 }
 
 TEST_CASE("job_queue.G2 a taken job is given to nobody else") {

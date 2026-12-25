@@ -1,0 +1,382 @@
+#include "kk/shop/online.hpp"
+
+#include <fmt/format.h>
+
+#include <algorithm>
+#include <map>
+#include <nlohmann/json.hpp>
+#include <optional>
+#include <string_view>
+#include <system_error>
+#include <utility>
+
+#include "kk/base/json_text.hpp"
+#include "kk/base/paths.hpp"
+#include "kk/base/platform.hpp"
+#include "kk/base/seal.hpp"
+#include "kk/base/text.hpp"
+#include "kk/project/words.hpp"
+#include "kk/shop/rules.hpp"
+
+namespace kk::shop {
+
+namespace fs = std::filesystem;
+using nlohmann::json;
+
+namespace {
+
+constexpr int kFormat = 1;
+constexpr std::string_view kCatalogue = "catalogue.json";
+constexpr std::string_view kState = "library.json";
+constexpr std::string_view kCard = "node.ksl";
+constexpr std::size_t kMostCatalogue = 8ull * 1024 * 1024;
+constexpr std::size_t kMostBlock = 2ull * 1024 * 1024;
+constexpr std::size_t kMostFiles = 500;
+
+// One version of a block as the catalogue names it.
+struct Entry {
+  std::string id, name;  // "camera_2d", "karkas/camera_2d"
+  int version = 0;
+  std::string file, sha256;
+  std::size_t size = 0;
+  json all;              // with what only people and a site read
+};
+
+struct Contents {
+  int serial = 0;
+  std::string date, words;
+  std::vector<Entry> blocks;
+  std::vector<Withdrawn> withdrawn;
+  [[nodiscard]] bool gone(const std::string& id, int version) const {
+    return std::ranges::any_of(withdrawn, [&](const auto& w) { return w.id == id && w.version == version; });
+  }
+  // The version people take: the highest one that was not withdrawn.
+  [[nodiscard]] std::map<std::string, const Entry*> newest() const {
+    std::map<std::string, const Entry*> out;
+    for (const auto& b : blocks) {
+      if (gone(b.id, b.version)) continue;
+      auto& best = out[b.id];
+      if (best == nullptr || best->version < b.version) best = &b;
+    }
+    return out;
+  }
+};
+
+int number(const json& j, const char* key) {
+  const auto it = j.is_object() ? j.find(key) : j.end();
+  return it != j.end() && it->is_number_integer() ? it->get<int>() : 0;
+}
+
+json list_of(const json& j, const char* key) {
+  const auto it = j.is_object() ? j.find(key) : j.end();
+  return it != j.end() && it->is_array() ? *it : json::array();
+}
+
+bool plain(std::string_view s, std::string_view more) {
+  return !s.empty() && std::ranges::all_of(s, [&](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || more.contains(c); });
+}
+
+// "python/tests/unit/test_steps.py": names of files, one below the other, nothing hidden and no way up.
+bool inside(std::string_view path) {
+  if (path.empty() || path.size() > 200) return false;
+  return std::ranges::all_of(base::split(path, '/', false), [](std::string_view part) { return plain(part, "-.") && !part.starts_with(".") && !part.ends_with("."); });
+}
+
+Result<Contents> contents_of(std::string_view text) {
+  const auto j = json::parse(text, nullptr, false);
+  if (!j.is_object()) return fail("library", "the catalogue is no JSON");
+  if (const auto f = number(j, "format"); f != kFormat) return fail("library", fmt::format("the catalogue has the format {}, a newer Karkas reads it", f));
+  Contents out{.serial = number(j, "serial"), .date = base::json_str(j, "date"), .words = base::json_str(j, "words"), .blocks = {}, .withdrawn = {}};
+  for (const auto& b : list_of(j, "blocks")) {
+    out.blocks.push_back({.id = base::json_str(b, "id"),
+                          .name = base::json_str(b, "name"),
+                          .version = number(b, "version"),
+                          .file = base::json_str(b, "file"),
+                          .sha256 = base::json_str(b, "sha256"),
+                          .size = static_cast<std::size_t>(std::max(0, number(b, "size"))),
+                          .all = b});
+  }
+  for (const auto& w : list_of(j, "withdrawn")) out.withdrawn.push_back({base::json_str(w, "id"), number(w, "version"), base::json_str(w, "why")});
+  return out;
+}
+
+json as_json(const std::vector<Withdrawn>& all) {
+  auto out = json::array();
+  for (const auto& w : all) out.push_back({{"id", w.id}, {"version", w.version}, {"why", w.why}});
+  return out;
+}
+
+// The catalogue of an answer, when one of the keys signed it.
+Result<Contents> opened(std::string_view answer, const std::vector<std::string>& keys) {
+  const auto j = json::parse(answer, nullptr, false);
+  const auto text = base::json_str(j, "catalogue");
+  const auto signature = base::json_str(j, "signature");
+  if (std::ranges::none_of(keys, [&](const auto& k) { return base::signed_by(k, text, signature); })) {
+    return fail("library", "the catalogue is not signed with the key of the library, nothing was brought");
+  }
+  return contents_of(text);
+}
+
+std::string file_of(const Node& n) { return fmt::format("blocks/{}/{}.json", n.full_name(), n.version); }
+
+Result<std::string> packed(const Node& n) {
+  json files = json::object();
+  files[std::string(kCard)] = n.card;
+  for (const auto& [path, text] : n.files) {
+    if (!inside(path)) return fail("library", fmt::format("{}: the library has no file with the name '{}'", n.id, path));
+    files[path] = text;
+  }
+  const json all{{"format", kFormat}, {"name", n.full_name()}, {"version", n.version}, {"files", files}};
+  try {
+    auto text = all.dump(1);
+    if (text.size() > kMostBlock || n.files.size() >= kMostFiles) return fail("library", fmt::format("{} is larger than a block of the library", n.id));
+    return text;
+  } catch (const json::exception&) {
+    return fail("library", fmt::format("{} has a file that is no text in UTF-8", n.id));
+  }
+}
+
+// What a person or a site reads of a block before it is brought.
+json told(const Node& n) {
+  json out{{"purpose", n.purpose}, {"ru", n.ru}, {"group", n.group}, {"languages", n.languages()}, {"rights", json::array()}};
+  for (const auto& r : n.rights) out["rights"].push_back(r.kind);
+  return out;
+}
+
+// Adds a node to the catalogue; the text of its file, nothing when this version is there already.
+Result<std::optional<std::string>> add(Contents& all, const Catalogue& c, const Node& n) {
+  if (const auto lacks = lacking(c, n); !lacks.empty()) return fail("library", fmt::format("{} lacks: {}", n.id, base::join(lacks, "; ")));
+  auto text = packed(n);
+  if (!text) return std::unexpected(text.error());
+  if (all.gone(n.id, n.version)) return fail("library", fmt::format("version {} of {} was withdrawn: give it a higher version", n.version, n.id));
+  const auto sum = base::sha256_hex(*text);
+  for (const auto& b : all.blocks) {
+    if (b.id != n.id) continue;
+    if (b.name != n.full_name()) return fail("library", fmt::format("{} cannot be published as {}: the name is taken by {}", n.id, n.full_name(), b.name));
+    if (b.version == n.version && b.sha256 == sum) return std::nullopt;
+    if (b.version >= n.version) {
+      return fail("library", fmt::format("the library has version {} of {}, and what was published is never changed: give it a higher version", b.version, n.id));
+    }
+  }
+  Entry e{.id = n.id, .name = n.full_name(), .version = n.version, .file = file_of(n), .sha256 = sum, .size = text->size(), .all = told(n)};
+  e.all.update({{"id", e.id}, {"name", e.name}, {"version", e.version}, {"file", e.file}, {"sha256", e.sha256}, {"size", e.size}});
+  all.blocks.push_back(std::move(e));
+  return std::optional(std::move(*text));
+}
+
+Result<Contents> of_site(const fs::path& site, const std::string& key) {
+  std::error_code none;
+  if (!fs::exists(site / kCatalogue, none)) return Contents{};
+  const auto text = base::read_file(site / kCatalogue);
+  if (!text) return std::unexpected(text.error());
+  auto all = opened(*text, {key});
+  if (!all) return fail("library", fmt::format("{} was not signed with this key: the library goes on with the key it was begun with", (site / kCatalogue).generic_string()));
+  return all;
+}
+
+// The files of a block, checked: the text is the one the catalogue names, and the block is the one it speaks of.
+Result<std::map<std::string, std::string>> unpacked(const Entry& e, const std::string& text) {
+  if (text.size() != e.size || base::sha256_hex(text) != e.sha256) return fail("library", "its file is not the one that was signed");
+  const auto j = json::parse(text, nullptr, false);
+  const auto files = j.is_object() ? j.find("files") : j.end();
+  if (files == j.end() || !files->is_object() || files->size() > kMostFiles) return fail("library", "its file has no files of a block");
+  std::map<std::string, std::string> out;
+  for (const auto& [path, content] : files->items()) {
+    if (!inside(path) || !content.is_string()) return fail("library", fmt::format("no block has a file '{}'", path));
+    out[path] = content.get<std::string>();
+  }
+  auto n = read_node(e.id, out, e.name);
+  if (!n) return fail("library", n.error().str() + " (a newer Karkas may read it)");
+  if (n->version != e.version || n->full_name() != e.name) return fail("library", fmt::format("its card speaks of {} {}", n->full_name(), n->version));
+  return out;
+}
+
+// Puts a block where the old one was; until the last step the old one is whole.
+VoidResult lay(const fs::path& store, const std::string& id, const std::map<std::string, std::string>& files) {
+  const auto fresh = store / fmt::format("new-{}-{}", id, base::current_pid());
+  std::error_code ec;
+  fs::remove_all(fresh, ec);
+  for (const auto& [path, text] : files) {
+    if (auto w = base::write_file(fresh / fs::path(path), text); !w) {
+      fs::remove_all(fresh, ec);
+      return w;
+    }
+  }
+  const auto place = store / "blocks" / id;
+  fs::create_directories(place.parent_path(), ec);
+  fs::remove_all(place, ec);
+  fs::rename(fresh, place, ec);
+  if (!ec) return {};
+  const auto why = ec.message();
+  fs::remove_all(fresh, ec);
+  return fail("library", fmt::format("{} cannot be written: {}", place.generic_string(), why));
+}
+
+json state_of(const fs::path& store) {
+  const auto text = base::read_file(store / kState);
+  auto j = json::parse(text.value_or("{}"), nullptr, false);
+  return j.is_object() ? j : json::object();
+}
+
+bool safe_address(std::string_view address) {
+  return address.starts_with("https://") || address.starts_with("http://127.0.0.1:") || address.starts_with("http://localhost:");
+}
+
+}  // namespace
+
+const std::vector<std::string>& library_keys() {
+  static const std::vector<std::string> keys{"6b0e97cf9c04867f6709b1fbd9e86139e3c837460292fd2ae352ad6d8401148b"};
+  return keys;
+}
+
+Result<Published> publish(const Catalogue& c, const PublishOptions& o) {
+  const auto key = base::public_key(o.secret);
+  if (!key) return std::unexpected(key.error());
+  auto all = of_site(o.site, *key);
+  if (!all) return std::unexpected(all.error());
+
+  Published out{.serial = all->serial, .blocks = {}, .changed = false};
+  std::map<std::string, std::string> files;
+  std::vector<const Node*> nodes;
+  for (const auto& id : o.nodes) {
+    const auto n = node_named(c, id);
+    if (!n) return std::unexpected(n.error());
+    auto text = add(*all, c, **n);
+    if (!text) return std::unexpected(text.error());
+    nodes.push_back(*n);
+    if (!*text) continue;
+    files[file_of(**n)] = std::move(**text);
+    out.blocks.push_back(fmt::format("{} {}", (*n)->full_name(), (*n)->version));
+  }
+  for (const auto& w : o.withdraw) {
+    const bool there = std::ranges::any_of(all->blocks, [&](const auto& b) { return b.id == w.id && b.version == w.version; });
+    if (!there || all->gone(w.id, w.version)) return fail("library", fmt::format("the library has no version {} of {}", w.version, w.id));
+    if (base::trim(w.why).empty()) return fail("library", fmt::format("say why {} {} is withdrawn: whoever took it reads it", w.id, w.version));
+    all->withdrawn.push_back(w);
+  }
+  const auto offered = all->newest();
+  for (const auto* n : nodes) {
+    for (const auto& t : n->takes) {
+      if (!offered.contains(t)) return fail("library", fmt::format("{} takes {}, and the library does not have it: publish both", n->id, t));
+    }
+  }
+  if (files.empty() && o.withdraw.empty()) return out;
+
+  json inner{{"format", kFormat}, {"serial", ++out.serial}, {"date", o.date}, {"licence", "MIT"}, {"blocks", json::array()}, {"withdrawn", as_json(all->withdrawn)}};
+  inner["words"] = o.nodes.empty() ? all->words : project::write_words(c.words.own());
+  for (const auto& b : all->blocks) inner["blocks"].push_back(b.all);
+  const auto text = base::dump_json(inner);
+  const auto signature = base::sign(o.secret, text);
+  if (!signature) return std::unexpected(signature.error());
+  for (const auto& [file, content] : files) {
+    if (auto w = base::write_file(o.site / file, content); !w) return std::unexpected(w.error());
+  }
+  // The last one: until it is there nobody hears of the others.
+  if (auto w = base::write_file(o.site / kCatalogue, base::dump_json({{"signature", *signature}, {"catalogue", text}}) + "\n"); !w) return std::unexpected(w.error());
+  out.changed = true;
+  return out;
+}
+
+Result<Updated> update(const Get& get, const fs::path& store, const UpdateOptions& o) {
+  auto address = o.address;
+  while (address.ends_with("/")) address.pop_back();
+  if (!safe_address(address)) return fail("library", fmt::format("the address of the library begins with https://, this one is '{}': [shop] library of karkas.toml", o.address));
+  const auto answer = get(fmt::format("{}/{}", address, kCatalogue), kMostCatalogue);
+  if (!answer) return fail(answer.error().code, "the library cannot be read, the blocks on this computer stay: " + answer.error().message);
+  const auto all = opened(*answer, o.keys);
+  if (!all) return std::unexpected(all.error());
+  auto state = state_of(store);
+  if (all->serial < number(state, "serial")) {
+    return fail("library", fmt::format("the address gave an older catalogue ({}) than the last one ({}), nothing was changed", all->serial, number(state, "serial")));
+  }
+
+  Updated out{.serial = all->serial, .date = all->date, .added = {}, .renewed = {}, .removed = {}, .problems = {}};
+  const auto had = state.value("blocks", json::object());
+  json have = json::object();
+  const auto newest = all->newest();
+  std::error_code ec;
+  for (const auto& [id, e] : newest) {
+    const auto before = had.is_object() ? had.find(id) : had.end();
+    const bool there = before != had.end() && fs::is_directory(store / "blocks" / id, ec);
+    if (there) have[id] = *before;
+    if (there && base::json_str(*before, "sha256") == e->sha256) continue;
+    const auto bring = [&]() -> VoidResult {
+      if (!plain(id, "") || !inside(e->file)) return fail("library", "the catalogue names no block and no file with it");
+      if (e->size > kMostBlock) return fail("library", "it is larger than a block of the library");
+      const auto text = get(fmt::format("{}/{}", address, e->file), kMostBlock);
+      if (!text) return std::unexpected(text.error());
+      const auto files = unpacked(*e, *text);
+      if (!files) return std::unexpected(files.error());
+      return lay(store, id, *files);
+    };
+    if (const auto done = bring(); !done) {
+      out.problems.push_back(fmt::format("{} {}: {}", id, e->version, done.error().message));
+      continue;
+    }
+    have[id] = {{"name", e->name}, {"version", e->version}, {"sha256", e->sha256}};
+    (there ? out.renewed : out.added).push_back(fmt::format("{} {}", id, e->version));
+  }
+  for (const auto& [id, was] : had.items()) {
+    if (newest.contains(id) || !plain(id, "")) continue;
+    fs::remove_all(store / "blocks" / id, ec);
+    out.removed.push_back(fmt::format("{} {}", id, number(was, "version")));
+  }
+
+  if (!all->words.empty()) {
+    if (auto w = base::write_file(store / "blocks" / project::kWordsFile, all->words); !w) return std::unexpected(w.error());
+  }
+  const json now{{"serial", all->serial}, {"date", all->date}, {"blocks", have}, {"withdrawn", as_json(all->withdrawn)}};
+  if (auto w = base::write_file(store / kState, base::dump_json(now, 1) + "\n"); !w) return std::unexpected(w.error());
+  return out;
+}
+
+std::string to_text(const Updated& u) {
+  auto text = fmt::format("the library of {}", u.date);
+  std::string more;
+  const auto line = [&](const char* what, const std::vector<std::string>& items) {
+    if (!items.empty()) more += fmt::format("  {}: {}\n", what, base::join(items, ", "));
+  };
+  line("new", u.added);
+  line("newer version", u.renewed);
+  line("gone", u.removed);
+  for (const auto& p : u.problems) more += fmt::format("  not brought: {}\n", p);
+  return text + (more.empty() ? ": nothing new\n" : "\n" + more);
+}
+
+std::string to_json(const Updated& u) {
+  return base::dump_json({{"serial", u.serial}, {"date", u.date}, {"added", u.added}, {"renewed", u.renewed}, {"removed", u.removed}, {"problems", u.problems}});
+}
+
+Updated updated_from(std::string_view text) {
+  const auto j = json::parse(text, nullptr, false);
+  const auto lines = [&](const char* key) {
+    std::vector<std::string> out;
+    for (const auto& x : list_of(j, key)) out.push_back(x.is_string() ? x.get<std::string>() : "");
+    return out;
+  };
+  return {.serial = number(j, "serial"), .date = base::json_str(j, "date"), .added = lines("added"), .renewed = lines("renewed"), .removed = lines("removed"), .problems = lines("problems")};
+}
+
+std::vector<News> news(const std::vector<project::Block>& blocks, const Catalogue& c) {
+  std::vector<News> out;
+  for (const auto& b : blocks) {
+    const auto from = b.from_shop();
+    if (!from || from->version == 0) continue;
+    News x{.block = b.id, .node = from->node, .version = from->version, .newer = 0, .withdrawn = ""};
+    if (const auto* n = c.find(from->node); n != nullptr && n->version > from->version) x.newer = n->version;
+    for (const auto& w : c.withdrawn) {
+      if (w.id == from->node && w.version == from->version) x.withdrawn = w.why;
+    }
+    if (x.newer != 0 || !x.withdrawn.empty()) out.push_back(std::move(x));
+  }
+  return out;
+}
+
+std::string to_text(const News& n) {
+  auto text = n.block + ":";
+  if (!n.withdrawn.empty()) text += fmt::format(" version {} of {} was withdrawn: {}", n.version, n.node, n.withdrawn);
+  if (n.newer != 0) text += fmt::format("{} the library has version {} of {}, this is version {}", n.withdrawn.empty() ? "" : ".", n.newer, n.node, n.version);
+  return text;
+}
+
+}  // namespace kk::shop

@@ -1,12 +1,21 @@
 @node event_bus
+by      karkas
 ru      передаёт события подписчикам: один упавший или ушедший не мешает остальным
 find    event bus publish subscribe signal observer listener notify событие подписка подписчик сигнал наблюдатель уведомление
 group   work
-version 1
+version 2
+not     it has no queue: `emit` returns when every listener is done
+not_ru  не держит очереди: `emit` возвращается, когда все подписчики закончили
+not     it remembers nothing: who joins later does not hear what was
+not_ru  ничего не помнит: подписавшийся позже не узнает о прошлом
+not     it does not wait for a listener that is async in JavaScript
+not_ru  в JavaScript не ждёт подписчика, который async
+not     it has no locks: with several threads the caller holds one
+not_ru  не имеет блокировок: при нескольких потоках её держит тот, кто зовёт
 G1      каждый подписчик темы получает её события, в порядке подписки
 G2      кто подписался или ушёл во время события, никому не мешает
 G3      упавший подписчик не останавливает других, его ошибка возвращается отправителю
-checked cpp code=c8957369b802cc24 all=1.00 G1=0.90 G2=0.70 G3=0.88
+checked cpp code=b0b5c25e48eff5a0 all=1.00 G1=0.92 G2=0.70 G3=0.88
 checked javascript code=4023ffeb38d2002d all=0.96 G1=0.92 G2=0.86 G3=0.86
 checked python code=88394ff7873a21dd all=0.96 G1=0.92 G2=1.00 G3=0.83
 

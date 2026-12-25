@@ -1,24 +1,41 @@
 #pragma once
 // Goes back and forth through the states of a document. No locks.
-//
-// A state is kept whole. For a large document make it a std::shared_ptr<const Document>: what did not change is shared.
 #include <cstddef>
 #include <optional>
-#include <string>
+#include <utility>
 #include <vector>
 
 namespace undo {
 
-using State = std::string;  // put the type of your project here
-
+// State: any type that can be copied. It is kept whole: make a large document a std::shared_ptr<const Document>, what did not change is shared.
+template <class State>
 class History {
  public:
-  explicit History(State first, std::size_t limit = 100);  // steps back that are possible
+  // `limit`: steps back that are possible.
+  explicit History(State first, std::size_t limit = 100) : limit_(limit) { states_.push_back(std::move(first)); }
 
-  void push(State state);        // the document changed to this
-  std::optional<State> undo();   // the state before; nothing when there is none
-  std::optional<State> redo();   // the state that was undone last; nothing when there is none
-  const State& state() const;    // of now
+  // The document changed to this.
+  void push(State state) {
+    states_.erase(states_.begin() + static_cast<std::ptrdiff_t>(at_) + 1, states_.end());
+    states_.push_back(std::move(state));
+    if (states_.size() > limit_ + 1) states_.erase(states_.begin());
+    at_ = states_.size() - 1;
+  }
+
+  // The state before; nothing when there is none.
+  std::optional<State> undo() {
+    if (at_ == 0) return std::nullopt;
+    return states_[--at_];
+  }
+
+  // The state that was undone last; nothing when there is none.
+  std::optional<State> redo() {
+    if (at_ + 1 == states_.size()) return std::nullopt;
+    return states_[++at_];
+  }
+
+  // Of now.
+  const State& state() const { return states_[at_]; }
 
  private:
   std::size_t limit_;

@@ -1,15 +1,24 @@
 @node search_index
+by      karkas
 ru      поиск по текстам: все слова запроса, последнее можно не дописывать, лучшие ответы первыми
 find    search full text index query find words prefix typeahead поиск полнотекстовый индекс слова запрос подсказка
 group   data
-version 1
+version 2
+right   files on SQLite it keeps the index in the file you name
+right_ru files на SQLite хранит индекс в файле, который вы назовёте
+not     it knows no grammar: "mouse" does not find "mice"
+not_ru  не знает грамматики: «собака» не найдёт «собаки»
+not     it forgives no wrong letters
+not_ru  не прощает ошибок в буквах
+not     it gives ids, not the texts: those are yours
+not_ru  даёт id, а не тексты: тексты храните вы
 G1      в найденном есть каждое слово запроса, последнее хотя бы началом, большие и маленькие буквы не важны
 G2      первыми идут тексты, где слова встречаются чаще, среди равных добавленный раньше
 G3      убранный или заменённый текст по старым словам не находится
 base    sqlite SQLite: the index lies in a file (FTS5), a restart does not build it anew
 base_ru sqlite SQLite: индекс лежит в файле (FTS5), после перезапуска его не строят заново
 install javascript.sqlite Node 22.13+
-checked cpp code=12a747e8f596c1a3 all=0.91 G1=0.80 G2=0.90 G3=0.77
+checked cpp code=ae6e1fc824e56079 all=0.91 G1=0.80 G2=0.90 G3=0.80
 checked javascript code=1ffec71401d1607b all=0.95 G1=0.74 G2=0.85 G3=0.71
 checked python code=5fc8c7090d79ee81 all=1.00 G1=0.90 G2=0.86 G3=1.00
 checked javascript.sqlite code=a2362072661fcb92 all=0.87 G1=0.47 G2=0.67 G3=0.57

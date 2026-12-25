@@ -16,6 +16,8 @@ call    apps.gui.state:settings_changed
 call    apps.gui.work.model:approve_change via=queue
 call    apps.gui.work.model:take_nodes via=queue
 call    apps.gui.work.sessions:start
+call    shop.online:updated_from
+call    apps.gui.work.model:reload_config via=queue
 use     agents.types
 use     base.text
 use     project.model

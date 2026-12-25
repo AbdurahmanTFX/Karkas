@@ -130,6 +130,27 @@ TEST_CASE("rules: the description and the example") {
   CHECK(s.lacks() == "python: no example, the folder python/example shows how it is used");
 }
 
+TEST_CASE("rules: every node of Karkas is one the library would take (ADR 0106)") {
+  const auto c = shop::built_in();
+  for (const auto& n : c.nodes) CHECK_MESSAGE(list(shop::lacking(c, n)) == "", n.id);
+}
+
+TEST_CASE("rules: a kit has a description and no code") {
+  const Steps s;
+  s.file("pair/node.ksl", "@node pair\npurpose counts, and what goes with it\nru      набор\nfind    kit\ngroup   kit\nby      ivan\ntake    steps\n");
+  const auto lacks = [&s] {
+    const auto c = s.read();
+    REQUIRE(c.find("pair") != nullptr);
+    return list(shop::lacking(c, *c.find("pair")));
+  };
+  CHECK(lacks() == "no description about.md");
+  s.file("pair/about.md", kAbout);
+  s.file("pair/about.ru.md", "# набор\n");
+  CHECK(lacks() == "");
+  s.file("pair/python/pair.py", "import steps\n");
+  CHECK(lacks() == "pair has files and no block");
+}
+
 TEST_CASE("rules: a node is measured as it is now") {
   const Steps s;
   s.file("steps/python/steps.py", "def next(): return 1\ndef set_mode(mode): ...\n");

@@ -133,7 +133,7 @@ void Library::title(const Model&, const shop::Node& n) {
     needed_.filter.group = n.group;
     page_open_ = false;
   }
-  const std::string from = n.folder.empty() ? std::string(tr("comes with Karkas")) : say("from {}", n.folder);
+  const std::string from = n.online ? std::string(tr("from the internet")) : n.folder.empty() ? std::string(tr("comes with Karkas")) : say("from {}", n.folder);
   std::vector<std::string> facts{say("version {}", n.version), from};
   if (!n.author.empty()) facts.insert(facts.begin() + 1, say("by {}", n.author));
   for (const auto& text : facts) {

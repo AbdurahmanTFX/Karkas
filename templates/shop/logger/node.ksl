@@ -1,8 +1,15 @@
 @node logger
+by      karkas
 ru      журнал: одна запись — одна строка, секреты скрыты, последние строки под рукой после ошибки
 find    log logging trace debug journal levels secrets журнал лог логирование отладка уровни секреты
 group   work
 version 1
+not     it opens no file and turns none over: the sink does
+not_ru  не открывает и не меняет файлы: это делает получатель
+not     it hides fields by their names only: a password inside the message is written
+not_ru  прячет поля только по их именам: пароль внутри самого сообщения будет записан
+not     it has no locks: with several threads the caller holds one
+not_ru  не имеет блокировок: при нескольких потоках её держит тот, кто зовёт
 G1      до получателя доходят только сообщения выбранного уровня и важнее
 G2      последние строки всех уровней под рукой для отчёта об ошибке, даже если запись не удалась
 G3      значение поля с секретным именем никогда не пишется
