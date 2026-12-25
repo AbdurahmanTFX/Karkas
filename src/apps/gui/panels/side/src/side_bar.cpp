@@ -48,25 +48,14 @@ void SideBar::draw_activity_bar(const Model* m) {
                         ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoScrollWithMouse;
   if (ImGui::BeginViewportSideBar("##activity", vp, ImGuiDir_Left, w, fl)) {
     auto* dl = ImGui::GetWindowDrawList();
-    const bool talk = s_.conversation(m);  // the chat is the whole window: there is no block to explore
-    auto button = [&](SideView v, Icon ic, const char* tip, int badge) {
+    const bool talk = s_.conversation(m);  // the chat is the whole window
+    const bool bare = s_.bare(m);          // there is no block to explore
+    auto place = [&](Icon ic, const char* tip, int badge, bool on) {
       ImVec2 p = ImGui::GetCursorScreenPos();
       ImVec2 size(w, w * 0.92f);
       ImGui::InvisibleButton(tip, size);
       bool hot = ImGui::IsItemHovered();
-      bool on = s_.shown.side == v && s_.settings.show_side && !(talk && v == SideView::Explorer);
-      if (v == SideView::Settings) on = s_.shown.settings && !project_page(s_.shown.page);
-      if (v == SideView::Chat) on = s_.shown.chat || talk;
-      if (ImGui::IsItemClicked()) {
-        if (v == SideView::Settings) {
-          s_.toggle_settings();  // a separate window, not a side bar view
-        } else if (v == SideView::Chat) {
-          s_.shown.chat = !s_.shown.chat || talk;  // a separate window too
-          s_.ask.chat_box = s_.shown.chat;
-        } else {
-          s_.side_view(v);
-        }
-      }
+      const bool clicked = ImGui::IsItemClicked();
       if (hot) ImGui::SetTooltip("%s", tip);
       if (on) dl->AddRectFilled(p, ImVec2(p.x + 2, p.y + size.y), theme::kAccent);
       ImFont* f = theme::icon_font_big();
@@ -81,19 +70,28 @@ void SideBar::draw_activity_bar(const Model* m) {
         ImVec2 ts = ImGui::CalcTextSize(n.c_str());
         dl->AddText(ImGui::GetFont(), ImGui::GetFontSize() * 0.8f, ImVec2(c.x - ts.x * 0.4f, c.y - ts.y * 0.4f), IM_COL32_WHITE, n.c_str());
       }
+      return clicked;
+    };
+    const auto view = [&](SideView v, Icon ic, const char* tip, int badge) {
+      const bool on = s_.shown.side == v && s_.settings.show_side && !(bare && v == SideView::Explorer);
+      if (place(ic, tip, badge, on)) s_.side_view(v);
     };
     int pending = 0;
     if (m != nullptr) {
       for (const auto& c : m->changes) pending += c.status.value == "pending" ? 1 : 0;
       for (const auto& p : m->proposals) pending += p.status == "pending" ? 1 : 0;  // notes (ADR 0039)
     }
-    button(SideView::Explorer, Icon::Files, tr("Explorer"), 0);
-    button(SideView::Search, Icon::Search, tr("Search"), 0);
-    button(SideView::Changes, Icon::Changes, s_.notes ? tr("AI proposals") : tr("Schema changes"), pending);
-    if (!s_.notes) button(SideView::Shop, Icon::Library, tr("Ready blocks"), 0);
-    button(SideView::Chat, Icon::Chat, s_.notes ? tr("Notes assistant") : tr("Chat"), 0);
+    view(SideView::Explorer, Icon::Files, tr("Explorer"), 0);
+    view(SideView::Search, Icon::Search, tr("Search"), 0);
+    view(SideView::Changes, Icon::Changes, s_.notes ? tr("AI proposals") : tr("Schema changes"), pending);
+    // The others are no views of the side bar: a tab of the editor, a panel and a window of their own.
+    if (!s_.notes && place(Icon::Library, tr("Library"), 0, s_.shown.tab == kLibraryTab)) s_.toggle_library();
+    if (place(Icon::Chat, s_.notes ? tr("Notes assistant") : tr("Chat"), 0, s_.shown.chat || talk)) {
+      s_.shown.chat = !s_.shown.chat || talk;
+      s_.ask.chat_box = s_.shown.chat;
+    }
     ImGui::SetCursorPosY(ImGui::GetWindowHeight() - w - 4);
-    button(SideView::Settings, Icon::Gear, tr("Settings"), 0);
+    if (place(Icon::Gear, tr("Settings"), 0, s_.shown.settings && !project_page(s_.shown.page))) s_.toggle_settings();
   }
   ImGui::End();
   ImGui::PopStyleVar(3);
@@ -104,9 +102,8 @@ void SideBar::draw_activity_bar(const Model* m) {
 
 void SideBar::draw(const Model* m) {
   s_.lit.tree_hover.clear();
-  s_.req.shop = s_.settings.show_side && s_.shown.side == SideView::Shop;
   if (!s_.settings.show_side) return;
-  std::array<const char*, 5> titles = {"Explorer", "Search", "Schema changes", "Ready blocks", "Settings"};
+  std::array<const char*, 3> titles = {"Explorer", "Search", "Schema changes"};
   if (s_.notes) titles[2] = "AI proposals";  // the notes assistant's (ADR 0039)
   const auto view = static_cast<std::size_t>(s_.shown.side);
   bool open = true;
@@ -129,8 +126,6 @@ void SideBar::draw(const Model* m) {
     explorer(*m);
   } else if (s_.shown.side == SideView::Search) {
     search(*m);
-  } else if (s_.shown.side == SideView::Shop) {
-    shop_.draw(*m);
   } else if (s_.notes) {
     proposals(*m);
   } else {
@@ -145,7 +140,9 @@ void SideBar::explorer(const Model& m) {
   ui::search_box("##filter", &filter_, tr("Filter"), ImGui::GetContentRegionAvail().x, false, false);
   ImGui::Spacing();
   if (snap.blocks.empty()) {
+    ImGui::PushTextWrapPos(0);
     ui::muted("%s", s_.notes ? tr("No notes yet") : tr("No blocks yet"));
+    ImGui::PopTextWrapPos();
     return;
   }
   const std::string f = base::to_lower(filter_);
@@ -351,7 +348,9 @@ std::string diff_lines(const project::Change& c) {
 
 void SideBar::changes(const Model& m) {
   if (m.changes.empty()) {
+    ImGui::PushTextWrapPos(0);
     ui::muted("%s", tr("No changes yet"));
+    ImGui::PopTextWrapPos();
     return;
   }
   const auto rows = changes_head(m);

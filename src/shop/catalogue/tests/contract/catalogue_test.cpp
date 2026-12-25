@@ -397,30 +397,48 @@ TEST_CASE("shop: how much words say of a node, beside the others they found") {
   for (const auto& f : found) nodes.push_back(f.node);
   CHECK(nodes == shop::find_words(c, "a queue of jobs that wait"));
   CHECK(shop::score_words(c, "quantum entanglement").empty());
+  // Three blocks have this word among their synonyms, one of them is there for it.
+  const auto same = shop::score_words(c, "вход");
+  REQUIRE(same.size() > 2);
+  CHECK(same[0].node->id == "login");
+  CHECK(same[0].score > same[1].score);
+}
+
+TEST_CASE("shop: a text is cut into its words, its gist is what not every sentence says") {
+  CHECK(shop::speech("  Put(key, value): \"Ёлка\" — 2 раза!") == shop::Speech{U"put", U"key", U"value", U"елка", U"2", U"раза"});
+  CHECK(shop::speech(" -> ").empty());
+  CHECK(shop::gist("a job is not lost") == shop::Speech{U"job", U"lost"});
+  CHECK(shop::gist("не то и не это").empty());
 }
 
 TEST_CASE("shop: a word in another form is that word") {
+  const auto same = [](const std::string& x, const std::string& y) {
+    const auto a = shop::speech(x), b = shop::speech(y);
+    return a.size() == 1 && b.size() == 1 && shop::same_word(a.front(), b.front());
+  };
   using Pairs = std::vector<std::pair<std::string, std::string>>;
   for (const auto& [a, b] : Pairs{{"entry", "entries"}, {"Expired", "expires"}, {"срок", "срока"}, {"ЗАДАНИЕ", "задания"}, {"ёлка", "елка"}}) {
     CAPTURE(a);
-    CHECK(shop::same_word(a, b));
+    CHECK(same(a, b));
   }
-  for (const auto& [a, b] : Pairs{{"put", "pull"}, {"job", "log"}, {"session", "set"}, {"key", "a key"}, {"", ""}}) {
+  for (const auto& [a, b] : Pairs{{"put", "pull"}, {"job", "log"}, {"session", "set"}}) {
     CAPTURE(a);
-    CHECK_FALSE(shop::same_word(a, b));
+    CHECK_FALSE(same(a, b));
   }
+  CHECK_FALSE(shop::same_word(U"", U""));
 }
 
 TEST_CASE("shop: how much of a sentence another one says") {
-  auto said = shop::said_in("an entry is gone when its time is over", "The entries go when their time is over.");
+  const auto in = [](const std::string& asked, const std::string& text) { return shop::said_in(shop::gist(asked), shop::speech(text)); };
+  auto said = in("an entry is gone when its time is over", "The entries go when their time is over.");
   CHECK(said.words == 4);  // entry gone time over: the others are in every sentence
   CHECK(said.found == 3);
   CHECK(said.share > 0.7);
   CHECK(said.share < 0.75);  // another form of a word is a little less than the word
-  CHECK(shop::said_in("time over", "over time").share == 1);
-  CHECK(shop::said_in("срок записи вышел", "запись исчезает, когда вышел её срок").share > 0.9);
-  said = shop::said_in("that of the", "that of the");
+  CHECK(in("time over", "over time").share == 1);
+  CHECK(in("срок записи вышел", "запись исчезает, когда вышел её срок").share > 0.9);
+  said = in("that of the", "that of the");
   CHECK(said.words == 0);
   CHECK(said.share == 0);
-  CHECK(shop::said_in("zebra", "").share == 0);
+  CHECK(in("zebra", "").share == 0);
 }

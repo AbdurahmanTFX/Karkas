@@ -92,10 +92,15 @@ struct NoteInsert {
   std::string note_file, text;
 };
 
-// The ready blocks of the shop beside this project (docs/adr/0096).
+// A ready block as the project has it: under which name, and which variant of its code.
+struct TakenNode {
+  std::string block, language, base;
+  bool operator==(const TakenNode&) const = default;
+};
+// The library of ready blocks beside this project (docs/adr/0096, 0103).
 struct ShopInfo {
   std::shared_ptr<const shop::Catalogue> nodes;  // null until its page was open
-  std::map<std::string, std::string> taken;      // a node -> the block it is here
+  std::map<std::string, TakenNode> taken;        // by node
   std::vector<std::string> languages;            // of the project, by id
   bool open = false;                             // the project chooses its language later (lang auto)
   bool imported = false;                         // it has code that was there before Karkas

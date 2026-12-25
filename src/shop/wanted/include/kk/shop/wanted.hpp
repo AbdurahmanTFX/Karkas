@@ -14,8 +14,8 @@ namespace kk::shop {
 // The blocks that are looked at at all; "" = any.
 struct Filter {
   std::string group;     // what they are about: "data", "kit"
-  std::string language;  // they have code in it, of a kit all it brings
-  std::string base;      // they have code that stands on it, of a kit something it brings
+  std::string language;  // they have code in it, of a kit something it brings
+  std::string base;      // they have code that stands on it, or something that comes along has
   bool operator==(const Filter&) const = default;
 };
 bool passes(const Catalogue& c, const Node& n, const Filter& f);
@@ -35,7 +35,7 @@ enum class Match { No, Near, Yes };
 struct Row {
   std::string asked;
   Match match = Match::No;
-  std::string node;     // who has it: the node itself, of a kit one it brings
+  std::string node;     // who has it: the node itself, or one that comes along with it
   std::size_t at = 0;   // block->ports[at] or block->gives[at] there
   std::string base;     // no guarantee says it, its code on this base gives it: "sqlite"
 };

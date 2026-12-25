@@ -213,7 +213,7 @@ Result<std::string> expand(Desk& desk, const std::string& block, bool all, const
       if (!block.empty() && block != "all" && !project::Schema::is_under(block, b.id)) continue;
       bool group_empty = b.kind == project::BlockKind::Group && b.children.empty();
       bool leaf_no_api = !project::flat_blocks(cur->project) && (b.kind == project::BlockKind::Leaf || (b.kind == project::BlockKind::Shared && b.id != "shared.probe")) &&
-                         analysis::block_api_hash(files, b.id).empty();
+                         analysis::block_api_hash(files, b.id).empty() && !analysis::without_headers(files, b.id);
       if (group_empty || leaf_no_api) {
         next = b.id;
         break;

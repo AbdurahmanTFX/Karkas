@@ -17,6 +17,7 @@ call    apps.gui.window:take_dropped
 call    apps.gui.work.model:save_note via=queue
 call    apps.gui.work.model:attach_files via=queue
 call    apps.gui.work.model:open_in_editor via=queue
+call    apps.gui.panels.library:draw
 use     base.markdown
 use     base.os
 use     base.text

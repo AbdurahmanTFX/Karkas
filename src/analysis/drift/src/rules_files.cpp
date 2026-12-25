@@ -10,6 +10,7 @@
 
 #include "kk/analysis/analyzer.hpp"
 #include "kk/analysis/cmake.hpp"
+#include "kk/analysis/code_files.hpp"
 #include "kk/analysis/lexical.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
@@ -50,7 +51,7 @@ void tests(CodeMap& m, CheckOutput& out) {
   for (const auto& b : m.schema.blocks) {
     if (b.kind != project::BlockKind::Leaf || b.external()) continue;  // imported code has its own tests (or none)
     // Outside C/C++ the worker writes the tests with the code, in tests/unit/ (docs/adr/0086).
-    const bool flat = project::flat_blocks(m.schema.project);
+    const bool flat = project::flat_blocks(m.schema.project) || without_headers(m.facts.files, b.id);
     const auto contract = "/" + m.schema.project.dirs.tests + "/contract/";
     bool tested = std::any_of(m.facts.files.begin(), m.facts.files.end(), [&](const CodeFile& f) {
       return f.block == b.id && (flat ? f.role == "test" : base::contains(f.path, contract));

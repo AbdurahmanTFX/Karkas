@@ -30,6 +30,22 @@ TEST_CASE("drift D08: outside C/C++ any test of a block counts (ADR 0086)") {
   CHECK(std::any_of(d.begin(), d.end(), [](const project::Issue& i) { return i.block == "ui.gallery"; }));
 }
 
+TEST_CASE("drift D08: beside C++ a block written in another language is asked for its own tests, not for those of a contract (ADR 0103)") {
+  Web w("cpp javascript");
+  test::write(w.d / "blocks/content/content.js", "export function texts() { return []; }\n");
+  const auto message = [&] {
+    for (const auto& i : w.issues("D08")) {
+      if (i.block == "content") return i.message;
+    }
+    return std::string();
+  };
+  CHECK(message() == "leaf has no tests (tests/unit/)");
+  test::write(w.d / "blocks/content/tests/unit/content.test.js", "import '../../content.js';\n");
+  CHECK(message().empty());
+  test::write(w.d / "blocks/content/api/content.hpp", "#pragma once\nint texts();\n");
+  CHECK(message() == "leaf has no contract tests (tests/contract/)");
+}
+
 TEST_CASE("drift D04: a classic script is asked only whether the name of a card's function is in it at all (ADR 0086)") {
   Web w;
   test::write(w.d / "blocks/content/content.js",

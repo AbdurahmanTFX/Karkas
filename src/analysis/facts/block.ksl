@@ -11,6 +11,7 @@ fn      check(schema, facts) -> CheckOutput
 fn      collect_code_files(schema) -> vector<CodeFile>
 fn      block_api_hash(files, block) -> string
 fn      code_parts(lang, text) -> CodeParts
+fn      without_headers(files, block) -> bool
 use     base.os
 use     base.text
 use     project.model

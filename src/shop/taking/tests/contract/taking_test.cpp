@@ -203,6 +203,66 @@ TEST_CASE("take: the language of the code") {
   CHECK(laid.files.empty());
 }
 
+// The languages of what a diff takes from the shop.
+std::set<std::string> languages_in(const std::string& diff) {
+  std::set<std::string> out;
+  for (const auto& line : base::split(diff, '\n')) {
+    if (!has(line, "origin  shop:")) continue;
+    const auto at = line.find("lang=");
+    out.insert(at == std::string::npos ? "" : line.substr(at + 5, line.find(' ', at) - at - 5));
+  }
+  return out;
+}
+using Languages = std::set<std::string>;
+
+TEST_CASE("take: what works together comes in one language") {
+  // passwords has no code in C++: a login in C++ could not call it.
+  const Project two("cpp python");
+  CHECK(languages_in(two.plan({"cache"}).diff) == Languages{"cpp"});
+  CHECK(languages_in(two.plan({"login"}).diff) == Languages{"python"});
+  CHECK(languages_in(two.plan({"cache", "passwords"}).diff) == Languages{"python"});
+  const auto said = two.plan({"login"}, {.language = "cpp"});  // somebody said so: the passwords are a card without code, for C++ too
+  CHECK(languages_in(said.diff) == Languages{"cpp"});
+  CHECK(has(all(said.notes), "passwords has no code in cpp: its card says what it guarantees and by which cases, the agents write it"));
+  // A wanted base goes before the order of the project, one language before the base.
+  const Project all_three("cpp javascript python");
+  CHECK(languages_in(all_three.plan({"cache", "undo"}, {.bases = {"sqlite"}}).diff) == Languages{"javascript"});
+  CHECK(languages_in(two.plan({"login"}, {.bases = {"sqlite"}}).diff) == Languages{"python"});
+  // What the project has already decides too.
+  const Project has_it("cpp javascript python");
+  CHECK(languages_in(has_it.plan({"login"}).diff) == Languages{"javascript"});
+  (void)has_it.take({"passwords"}, {.language = "python"});
+  CHECK(languages_in(has_it.plan({"login"}).diff) == Languages{"python"});
+}
+
+TEST_CASE("fill: cards that work together get one language, the others the first of the project") {
+  const Project p("cpp python");
+  const auto card = [](const std::string& node) { return "+ @block " + node + "\n+ origin shop:" + node + "\n"; };
+  const auto full = [&](const std::string& diff) {
+    const auto r = shop::fill_change(p.schema(), catalogue(), diff);
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+    return *r;
+  };
+  CHECK(languages_in(full(card("login") + card("passwords") + card("sessions"))) == Languages{"python"});
+  CHECK(languages_in(full(card("sessions") + card("login"))) == Languages{"cpp"});  // the passwords are somebody else's
+  // One of them names its language, or what only one language has.
+  const Project q("cpp javascript python");
+  const auto filled = [&](const std::string& diff) {
+    const auto r = shop::fill_change(q.schema(), catalogue(), diff);
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+    return languages_in(*r);
+  };
+  CHECK(filled(card("login") + "+ @block passwords\n+ origin shop:passwords lang=python\n" + card("sessions")) == Languages{"python"});
+  CHECK(filled(card("login") + "+ @block sessions\n+ origin shop:sessions base=sqlite\n") == Languages{"javascript"});
+  const auto apart = full(card("cache") + card("passwords"));
+  CHECK(has(apart, "shop:cache@1 lang=cpp"));
+  CHECK(has(apart, "shop:passwords@1 lang=python"));
+  // The same for cards a person wrote.
+  for (const char* node : {"login", "passwords", "sessions"}) write(p.dir / "blocks" / node / "block.ksl", std::string("@block ") + node + "\norigin  shop:" + node + "\n");
+  REQUIRE(shop::fill_cards(p.dir.path(), catalogue()));
+  for (const char* node : {"login", "passwords", "sessions"}) CHECK(has(read(p.dir / "blocks" / node / "block.ksl"), std::string("shop:") + node + "@1 lang=python"));
+}
+
 TEST_CASE("take: a variant of the code that stands on something else (ADR 0103)") {
   auto on = [](std::vector<std::string> bases, const std::string& language = "") {
     shop::TakeOptions o;
@@ -277,7 +337,7 @@ TEST_CASE("take: as a change that waits, its reason tells what to know about the
   REQUIRE(taken->notes.size() == 2);
   CHECK(base::contains(taken->notes[0], "cache has no code in rust"));
   // Whoever approves it reads the notes there.
-  CHECK(taken->change.reason.value == "takes cache, retry from the shop; " + taken->notes[0] + "; " + taken->notes[1]);
+  CHECK(taken->change.reason.value == "takes cache, retry from the library; " + taken->notes[0] + "; " + taken->notes[1]);
   CHECK(base::contains(read(p.dir / ".karkas/changes/C-0001.ksl"), "retry has no code in rust"));
   // Why not, and nothing is written.
   const auto none = shop::take(p.dir.path(), catalogue(), {"cach"}, how, "human");
@@ -502,6 +562,213 @@ TEST_CASE("lay: the code of a variant beside the tests of its language (ADR 0103
   const auto gone = p.lay();
   CHECK(gone.blocks.empty());
   CHECK(all(gone.notes) == "other: the shop has no code of undo that stands on sqlite, its code has to be written");
+}
+
+TEST_CASE("take: another variant of a block that is there comes in its place, as long as nobody has changed the code (ADR 0103)") {
+  const Project p("python");
+  const auto& node = *catalogue().find("cache");
+  const auto file = p.dir / "blocks/cache/cache.py", more = p.dir / "blocks/cache/tests/unit/test_cache_sqlite.py";
+  const shop::TakeOptions sqlite{.bases = {"sqlite"}}, own{.language = "python"};
+  (void)p.take({"cache"});
+  p.block("app", "kind    entry\nthread  main\ncall    cache:get\n");
+  CHECK(p.refusal({"cache"}) == "the project has it already: cache");
+  CHECK(p.refusal({"cache"}, own) == "the project has it already: cache");
+
+  const auto plan = p.plan({"cache"}, sqlite);
+  CHECK(plan.diff ==
+        "~ @block cache\n"
+        "- origin  shop:cache@1\n"
+        "- note    made with Cache(limit, ttl?, clock?)\n"
+        "+ origin  shop:cache@1 base=sqlite\n"
+        "+ note    made with Cache(limit, ttl?, clock?, path?)\n"
+        "+ note    on SQLite: " + node.stands_on("sqlite")->text + "\n");
+  CHECK(plan.blocks == std::vector<std::string>{"cache"});
+  CHECK(all(plan.notes) == "cache: the code of python.sqlite in the place of python");
+  p.apply(plan.diff);
+  auto laid = p.lay();
+  CHECK(laid.blocks == std::vector<std::string>{"cache"});
+  CHECK(all(laid.notes) == "");
+  CHECK(read(file) == node.files.at("python.sqlite/cache.py"));
+  CHECK(std::filesystem::exists(more));
+  auto s = p.schema();
+  CHECK(s.find("cache")->gives.size() == 4);
+  CHECK(s.find("cache")->gives[0].kill == doctest::Approx(node.kill("python.sqlite", 1)));  // the formula of this code
+  p.clean("blocks/app");
+  CHECK(p.lay().blocks.empty());
+
+  // And back: the files only the other one had go with it.
+  p.apply(p.plan({"cache"}, own).diff);
+  (void)p.lay();
+  CHECK(read(file) == node.files.at("python/cache.py"));
+  CHECK_FALSE(std::filesystem::exists(more));
+  s = p.schema();
+  CHECK(s.find("cache")->origin.value == "shop:cache@1");
+  CHECK(s.find("cache")->notes.size() == 1);
+  p.clean("blocks/app");
+}
+
+TEST_CASE("take: code somebody has changed is not replaced by another variant") {
+  const Project p("python");
+  (void)p.take({"cache"});
+  const auto file = p.dir / "blocks/cache/cache.py";
+  const auto mine = read(file) + "\n# mine\n";
+  write(file, mine);
+  const std::string why = "cache: blocks/cache/cache.py was changed since it was taken. Its code belongs to the project now, nothing replaces it";
+  CHECK(p.refusal({"cache"}, {.bases = {"sqlite"}}) == why);
+  // Nor does a card that says so.
+  const auto card = p.dir / "blocks/cache/block.ksl";
+  write(card, base::replace_all(read(card), "origin  shop:cache@1", "origin  shop:cache@1 base=sqlite"));
+  CHECK(p.lay().blocks.empty());
+  CHECK(read(file) == mine);
+  std::filesystem::remove(file);
+  CHECK(has(p.refusal({"cache"}, {.language = "python"}), "cache: blocks/cache/cache.py is gone"));
+}
+
+TEST_CASE("take: another variant writes over no file of one's own") {
+  const Project p("python");
+  (void)p.take({"cache"});
+  const auto file = p.dir / "blocks/cache/cache.py", mine = p.dir / "blocks/cache/tests/unit/test_cache_sqlite.py";
+  const auto was = read(file);
+  write(mine, "# mine\n");
+  const std::string why = "cache: blocks/cache/tests/unit/test_cache_sqlite.py is there already and is not of the library: move it away first";
+  CHECK(p.refusal({"cache"}, {.bases = {"sqlite"}}) == why);
+  // Nor when the card says so.
+  const auto card = p.dir / "blocks/cache/block.ksl";
+  write(card, base::replace_all(read(card), "origin  shop:cache@1", "origin  shop:cache@1 base=sqlite"));
+  const auto laid = p.lay();
+  CHECK(laid.blocks.empty());
+  CHECK(all(laid.notes) == why);
+  CHECK(read(mine) == "# mine\n");
+  CHECK(read(file) == was);
+}
+
+TEST_CASE("take: another variant of all that works together") {
+  const Project p("javascript python");
+  (void)p.take({"login"});
+  const auto at_first = p.schema();
+  CHECK(at_first.find("sessions")->origin.value == "shop:sessions@1 lang=javascript");
+  const auto plan = p.plan({"login"}, {.language = "python", .bases = {"sqlite"}});
+  CHECK(plan.blocks == std::vector<std::string>{"passwords", "sessions", "rate_limiter", "login"});
+  p.apply(plan.diff);
+  CHECK(p.lay().blocks.size() == 4);
+  const auto s = p.schema();
+  CHECK(s.find("login")->origin.value == "shop:login@1 lang=python");
+  CHECK(s.find("sessions")->origin.value == "shop:sessions@1 lang=python base=sqlite");
+  CHECK_FALSE(std::filesystem::exists(p.dir / "blocks/login/login.js"));
+  p.clean("blocks/app");
+  // Only a base was named: who has no code on it keeps what it stands on, nobody asked to give that up.
+  const Project safe("python");
+  (void)safe.take({"login"}, {.bases = {"argon2"}});
+  const auto kept = safe.plan({"login"}, {.bases = {"sqlite"}});
+  CHECK(kept.blocks == std::vector<std::string>{"sessions", "rate_limiter"});
+  CHECK(has(all(kept.notes), "login stands on no sqlite: with its own code"));
+  CHECK(safe.plan({"login"}, {.language = "python", .bases = {"sqlite"}}).blocks == std::vector<std::string>{"passwords", "sessions", "rate_limiter"});
+  // Beside something new what is there stays as it is.
+  const auto beside = p.plan({"cache", "login"}, {.language = "javascript"});
+  CHECK(beside.blocks == std::vector<std::string>{"cache"});
+  CHECK(has(all(beside.notes), "login is there already"));
+}
+
+TEST_CASE("take: what another variant changes for the rest of the project is said") {
+  const Project p("javascript python");
+  (void)p.take({"cache"});
+  p.block("data", "kind    group\n");
+  p.block("web", "kind    leaf\nthread  main\ncall    cache:get\n");
+  const auto python = p.plan({"cache"}, {.into = "data", .language = "python"});
+  CHECK(all(python.notes) == "cache stays where it is\ncache: the code of python in the place of javascript, who calls it has to follow: web");
+  // The same language: nobody has to. A block that is to call it gets the link once, and no block is made to start the program.
+  std::filesystem::remove(p.dir / "blocks/app/block.ksl");
+  p.block("jobs", "kind    leaf\nthread  main\n");
+  const auto sqlite = p.plan({"cache"}, {.users = {"web", "jobs"}, .bases = {"sqlite"}});
+  CHECK(sqlite.blocks == std::vector<std::string>{"cache"});
+  CHECK(sqlite.notes.size() == 2);
+  CHECK(has(all(sqlite.notes), "cache needs Node"));
+  CHECK(has(all(sqlite.notes), "cache: the code of javascript.sqlite in the place of javascript"));
+  CHECK(sqlite.diff.ends_with("~ @block jobs\n+ call    cache:get\n"));
+  CHECK_FALSE(has(sqlite.diff, "@block web"));
+}
+
+TEST_CASE("take: another variant in another language leaves nothing of the first one") {
+  const Project p("cpp python");
+  (void)p.take({"cache"});
+  const auto folder = p.dir / "blocks/cache";
+  REQUIRE(std::filesystem::exists(folder / "api"));
+  REQUIRE(project::StateStore(p.dir.path()).load()->frozen_api.contains("cache"));
+  CHECK(p.refusal({"cache"}, {.bases = {"sqlite"}}) == "cache: no code that stands on sqlite, but in python: name the language");
+  p.apply(p.plan({"cache"}, {.language = "python", .bases = {"sqlite"}}).diff);
+  const auto laid = p.lay();
+  CHECK(has(all(laid.notes), "cache: gone with its code of cpp: blocks/cache/api/"));
+  for (const char* gone : {"api", "impl", "tests/contract"}) CHECK_FALSE_MESSAGE(std::filesystem::exists(folder / gone), gone);
+  CHECK(std::filesystem::exists(folder / "cache.py"));
+  CHECK_FALSE(project::StateStore(p.dir.path()).load()->frozen_api.contains("cache"));
+  p.clean();
+}
+
+TEST_CASE("take: a block nobody has written yet takes the language that has code for it") {
+  const Project p("cpp python");
+  CHECK(p.take({"passwords"}, {.language = "cpp"}).blocks.empty());  // C++ was asked for: no Python comes for it
+  CHECK(p.schema().find("passwords")->origin.value == "shop:passwords@1 lang=cpp");
+  REQUIRE(has(p.schema().find("passwords")->invs[0].text, "(cases: "));
+  CHECK(p.refusal({"passwords"}, {.bases = {"argon2"}}) == "passwords has no code in cpp");
+  const auto plan = p.plan({"passwords"}, {.language = "python"});
+  CHECK(all(plan.notes) == "passwords: the code of python, it had none");
+  p.apply(plan.diff);
+  CHECK(p.lay().blocks == std::vector<std::string>{"passwords"});
+  const auto s = p.schema();
+  const auto& b = *s.find("passwords");
+  CHECK(b.origin.value == "shop:passwords@1 lang=python");
+  CHECK_FALSE(has(b.invs[0].text, "(cases: "));
+  CHECK(b.invs.size() == catalogue().find("passwords")->block->invs.size());
+  CHECK(b.gives.size() == catalogue().find("passwords")->block->gives.size());
+  p.clean();
+
+  // Written here, it is the project's.
+  const Project own("cpp python");
+  (void)own.take({"passwords"}, {.language = "cpp"});
+  write(own.dir / "blocks/passwords/impl/passwords.cpp", "int passwords() { return 1; }\n");
+  CHECK(own.refusal({"passwords"}, {.language = "python"}) == "passwords: its code was written in this project, nothing replaces it");
+}
+
+TEST_CASE("take: ends of lines that git changed are no change of the code") {
+  const Project p("python");
+  (void)p.take({"cache"});
+  const auto file = p.dir / "blocks/cache/cache.py";
+  write(file, base::replace_all(read(file), "\n", "\r\n"));
+  CHECK(p.plan({"cache"}, {.bases = {"sqlite"}}).blocks.size() == 1);
+}
+
+TEST_CASE("lay: a project that gets another language keeps the code its blocks have") {
+  const Project p("python");
+  (void)p.take({"cache"});
+  write(p.dir / "project.ksl", "@project notes_app\nlang    javascript python\n");
+  CHECK(p.lay().blocks.empty());
+  CHECK(read(p.dir / "blocks/cache/cache.py") == catalogue().find("cache")->files.at("python/cache.py"));
+}
+
+TEST_CASE("lay: a block that was removed and is taken again finds the code of its other variant") {
+  const Project p("python");
+  (void)p.take({"cache"});
+  const auto card = p.dir / "blocks/cache/block.ksl", file = p.dir / "blocks/cache/cache.py";
+  std::filesystem::remove(card);
+  CHECK(p.take({"cache"}, {.bases = {"sqlite"}}).blocks == std::vector<std::string>{"cache"});
+  CHECK(read(file) == catalogue().find("cache")->files.at("python.sqlite/cache.py"));
+  p.clean();
+  // The same variant again: its code is there, its formula comes with it.
+  std::filesystem::remove(card);
+  CHECK(p.take({"cache"}, {.bases = {"sqlite"}}).blocks == std::vector<std::string>{"cache"});
+  CHECK(p.schema().find("cache")->gives.size() == 4);
+  // Code of somebody's own stays there: that is said before anything is proposed, of a card that names the node too.
+  std::filesystem::remove(card);
+  write(file, "class Cache:\n    pass\n");
+  const std::string why = "blocks/cache/cache.py is there already and is not of the library: move it away, or take cache into another group";
+  CHECK(p.refusal({"cache"}) == why);
+  project::Block named;
+  named.id = "cache";
+  named.origin.value = "shop:cache";
+  named.origin.set = true;
+  const auto filled = shop::fill_card(p.schema(), catalogue(), named);
+  REQUIRE_FALSE(filled);
+  CHECK(filled.error().message == why);
 }
 
 TEST_CASE("lay: under a group, in place of the skeleton") {

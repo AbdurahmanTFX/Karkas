@@ -91,12 +91,12 @@ bool Ui::draw(const std::shared_ptr<const Model>& model) {
   if (s_.notes) editor_.save_notes(false);
   editor_.draw(*m);
   // A project without blocks is a conversation (ADR 0071): the panels would have nothing to show yet.
-  const bool talk = s_.conversation(m) && s_.shown.files.empty();
-  if (!talk || s_.shown.side != SideView::Explorer) side_.draw(m);
-  if (!talk && s_.settings.show_inspector) inspector_.draw(*m);
+  const bool bare = s_.bare(m);
+  if (!bare || s_.shown.side != SideView::Explorer) side_.draw(m);
+  if (!bare && s_.settings.show_inspector) inspector_.draw(*m);
   else s_.req.agent_view = false;  // nobody looks at it: not made for each block
   terminal_.pump();
-  if (!talk) bottom_.draw(*m);
+  if (!bare) bottom_.draw(*m);
   settings_window_.draw(m);
   chat_.draw_window(m);
   // Esc clears the selection, from any panel; a text field, a menu or a dialog takes it first (docs/adr/0072).

@@ -277,7 +277,7 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                     {"topic", str_prop("only of this topic: app | data | game | reliability | web | work | kit")},
                     {"node", str_prop("all of one: its functions, guarantees, variants of its code")},
                     {"needs", list("guarantees you want, as claims: \"keeps(session)\", or \"passwords.G1\"; the smallest choices that give them")},
-                    {"take", list("nodes to bring into the project")},
+                    {"take", list("nodes to bring into the project; with language or base another variant of one that is there")},
                     {"into", str_prop("take: a group of the project; empty = the top level")},
                     {"users", list("take: the blocks that call them, they get the links")},
                     {"language", str_prop("cpp | python | javascript: only with code in it; take: which one, where the project has several or `lang auto`")},

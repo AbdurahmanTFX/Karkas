@@ -158,20 +158,25 @@ TEST_CASE("telling: a described block is answered line by line (ADR 0103)") {
     return r ? *r : "refused: " + r.error().message;
   };
   CHECK(ask({.functions = {"put(parcel)", "take(now)", "fly()"}, .gives = {"what was put is found"}}) ==
-        "  box   keeps parcels  (C/C++, Python)\n"
-        "        has put(parcel): put(p) -> void\n"
-        "        near take(now): take() -> parcel\n"
-        "        lacks fly()\n"
-        "        has what was put is found: box.G1\n"
-        "  hall  all of it: clerk\n"
-        "        has put(parcel): put(p) -> void of box\n"
-        "        near take(now): take() -> parcel of box\n"
-        "        lacks fly()\n"
-        "        has what was put is found: box.G1\n");
-  // What no single one gives, the smallest choice gives together: here one block, with what comes along with it. The kit is there too.
+        "  box    keeps parcels  (C/C++, Python)\n"
+        "         has put(parcel): put(p) -> void\n"
+        "         near take(now): take() -> parcel\n"
+        "         lacks fly()\n"
+        "         has what was put is found: box.G1\n"
+        "  clerk  looks at tickets  (Python)\n"  // the box comes along with it
+        "         has put(parcel): put(p) -> void of box\n"
+        "         near take(now): take() -> parcel of box\n"
+        "         lacks fly()\n"
+        "         has what was put is found: box.G1\n"
+        "  hall   all of it: clerk\n"
+        "         has put(parcel): put(p) -> void of box\n"
+        "         near take(now): take() -> parcel of box\n"
+        "         lacks fly()\n"
+        "         has what was put is found: box.G1\n");
+  // One that has all of it with what comes along is told first, nothing has to be put together.
   const auto both = ask({.gives = {"what is late goes", "only a real ticket is good"}});
-  CHECK(base::contains(both, "  hall   all of it: clerk\n"));
-  CHECK_MESSAGE(base::contains(both, "together: clerk (2 blocks: "), both);
+  CHECK_MESSAGE(both.starts_with("  clerk  looks at tickets  (Python)\n         has what is late goes: box.G2\n"), both);
+  CHECK_FALSE(base::contains(both, "together: "));
   CHECK_FALSE(base::contains(ask({.gives = {"what is late goes", "what was put is found"}}), "together: "));  // the box has both
   const auto web = shop::built_in();
   const auto all = shop::answer(project.path(), web, {.wanted = {.gives = {"cache.G3", "undo.G1", "retry.G1"}}}, "mcp");
@@ -203,7 +208,7 @@ TEST_CASE("telling: taking nodes is a change that waits") {
   CHECK(r->starts_with("proposed C-0001: passwords, sessions, rate_limiter, login\n"));
   CHECK(base::contains(*r, "karkas approve C-0001"));
   const auto change = test::read(project / ".karkas/changes/C-0001.ksl");
-  CHECK(base::contains(change, "takes login from the shop\n"));
+  CHECK(base::contains(change, "takes login from the library\n"));
   CHECK(base::contains(change, "+ @block passwords"));
   CHECK_FALSE(std::filesystem::exists(project / "blocks/login"));
   // The project has imported code: a person says --anyway, and the change goes through as it is.

@@ -71,7 +71,12 @@ TEST_CASE("wanted: nothing described is the whole library, a filter leaves what 
   CHECK_FALSE(has(on, "game"));
   // In a language it has no such code in there is none.
   CHECK(found({.filter = {.language = "cpp", .base = "sqlite"}}).empty());
-  CHECK(found({.filter = {.group = "web", .language = "python", .base = "argon2"}}) == std::vector<std::string>{"passwords"});
+  CHECK(found({.filter = {.group = "web", .language = "python", .base = "argon2"}}) == std::vector<std::string>{"login", "passwords"});  // the login takes them along
+  // The passwords have no code in C++: those who take them along are there all the same.
+  const auto cpp = found({.filter = {.language = "cpp"}});
+  CHECK_FALSE(has(cpp, "passwords"));
+  CHECK(has(cpp, "login"));
+  CHECK(has(cpp, "web_service"));
 }
 
 TEST_CASE("wanted: a few words find a block, in English and in Russian, a filter goes on holding") {
@@ -148,6 +153,20 @@ TEST_CASE("wanted: one block goes before a kit whose blocks have more of it betw
   REQUIRE_FALSE(hits.empty());
   CHECK(hits.front().node->id == "job_queue");
   CHECK(has(names(hits), "worker"));  // a kit is shown all the same
+}
+
+TEST_CASE("wanted: what a block takes along answers for it, whoever does it himself goes before it") {
+  auto hits = shop::match(all(), {.functions = {"sign_in(name, password)"}, .gives = {"the password is never stored as it is"}});
+  REQUIRE_FALSE(hits.empty());
+  CHECK(hits.front().node->id == "login");
+  CHECK(hits.front().met() == 2);
+  CHECK(hits.front().functions.front().node == "login");
+  CHECK(hits.front().gives.front().node == "passwords");
+  hits = shop::match(all(), {.gives = {"the password is never stored as it is"}});
+  REQUIRE(hits.size() > 1);
+  CHECK(hits[0].node->id == "passwords");
+  CHECK(hits[1].node->id == "login");
+  CHECK(hits[1].score < hits[0].score);
 }
 
 TEST_CASE("wanted: words, functions and guarantees count together, a kit has what it brings") {

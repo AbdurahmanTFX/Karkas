@@ -190,7 +190,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   common->add_option("nodes", nodes);
   common->callback([&app] { std::cout << common_text(catalogue(root_or_here(app), folders), nodes); });
 
-  auto* take = cmd->add_subcommand("take", "proposes the change (C-NNNN) that brings nodes into the project; karkas approve lays their code");
+  auto* take = cmd->add_subcommand("take", "proposes the change (C-NNNN) that brings nodes into the project; karkas approve lays their code. With --lang or --base of a block that is there: another variant in its place, while nobody has changed its code");
   take->add_option("nodes", ask.take, "nodes or a kit")->required();
   take->add_option("--into", ask.how.into, "a group of the project (default: the top level)");
   take->add_option("--lang", ask.how.language, "cpp | python | javascript, where the project has several or `lang auto`");

@@ -13,8 +13,8 @@ using namespace kk::gui;
 
 TEST_CASE("every tr()/title() text in the GUI sources has a Russian translation") {
   set_lang(Lang::Ru);
-  // tr("...") / title("...") with one or more adjacent literals ("a" "b" → "ab").
-  std::regex call(R"re(\b(?:tr|title)\(((?:\s*"(?:[^"\\]|\\.)*")+)\s*\))re");
+  // tr("...") / title("...") with one or more adjacent literals ("a" "b" → "ab"), say("... {}", what stands there).
+  std::regex call(R"re(\b(?:(?:tr|title)\(((?:\s*"(?:[^"\\]|\\.)*")+)\s*\)|say\(((?:\s*"(?:[^"\\]|\\.)*")+)\s*,))re");
   std::regex literal(R"re("((?:[^"\\]|\\.)*)")re");
   auto unescape = [](const std::string& s) {
     std::string out;
@@ -32,7 +32,7 @@ TEST_CASE("every tr()/title() text in the GUI sources has a Russian translation"
     auto text = kk::base::read_file(path);
     REQUIRE(text);
     for (std::sregex_iterator it(text->begin(), text->end(), call), end; it != end; ++it) {
-      std::string lits = (*it)[1].str();
+      std::string lits = (*it)[1].matched ? (*it)[1].str() : (*it)[2].str();
       std::string en;
       for (std::sregex_iterator l(lits.begin(), lits.end(), literal), le; l != le; ++l) en += unescape((*l)[1].str());
       INFO(path.filename().string() << ": " << en);

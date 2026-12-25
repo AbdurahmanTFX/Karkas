@@ -1,0 +1,23 @@
+@change C-0072
+from    mcp
+reason  the library page shows what of the shop, of the window and of the project it stands on; the words of a text are cut once (shop.catalogue); what is taken together comes in one language (ADR 0103)
+status  approved
+--- diff
+~ @block apps.gui.panels.library
+- purpose the library: ready blocks by words, topic, language and base, the block somebody needs line by line
++ purpose the library: ready blocks by words, topic, language or base, the block somebody needs line by line
++ use     base.os
++ use     project.config
+~ @block apps.gui.shell.frame
++ call    apps.gui.panels.library:draw
+~ @block apps.gui.work.sessions
+- purpose what the window runs: chat commands, a command one of its pages needs, the program, a shell, the feed of a run
++ purpose what the window runs: chat commands, the errand of a page, the program, a shell, the feed of a run
+~ @block shop.catalogue
++ fn      speech(text) -> Speech
++ fn      gist(text) -> Speech
+~ @block shop.wanted
++ call    shop.catalogue:speech
++ call    shop.catalogue:gist
+~ @block shop.taking
++ inv     what works together comes in one language of the project, as far as there is one with code for all of it

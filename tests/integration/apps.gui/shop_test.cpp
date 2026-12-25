@@ -37,6 +37,7 @@ TEST_CASE("window: the shop is read when its page is open, what is taken waits f
 
   shop::TakeOptions how;
   how.users = {"app"};
+  how.bases = {"sqlite"};
   w.take_nodes({"cache"}, how);
   m = wait_for(w, [](const gui::Model& x) { return x.took.count == 1; });
   REQUIRE(m);
@@ -50,7 +51,7 @@ TEST_CASE("window: the shop is read when its page is open, what is taken waits f
   w.approve_change("C-0001");
   m = wait_for(w, [](const gui::Model& x) { return x.shop.taken.contains("cache"); });
   REQUIRE(m);
-  CHECK(m->shop.taken.at("cache") == "cache");
+  CHECK(m->shop.taken.at("cache") == gui::TakenNode{.block = "cache", .language = "python", .base = "sqlite"});  // the only language of the project
   CHECK(std::filesystem::exists(p / "blocks/cache/cache.py"));
   // What it is there for already is no change, and the reason is said.
   w.take_nodes({"cache"}, how);

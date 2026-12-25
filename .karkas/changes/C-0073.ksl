@@ -1,0 +1,13 @@
+@change C-0073
+from    mcp
+reason  another variant of a ready block comes in the place of untouched code; beside C++ a block of another language is asked for no headers (ADR 0103)
+status  approved
+--- diff
+~ @block shop.taking
+- inv     code that is there is never replaced, only a skeleton
++ inv     code the project wrote or changed is never replaced, only a skeleton or untouched code of another variant
+~ @block analysis.facts
++ fn      without_headers(files, block) -> bool
+~ @block agents.engine.desk
+- fn      lay_nodes() -> string
++ fn      lay_nodes(blocks) -> string

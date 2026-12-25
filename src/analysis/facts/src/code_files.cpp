@@ -155,6 +155,18 @@ std::string block_api_hash(const std::vector<CodeFile>& files, std::string_view 
   return base::combine_hashes(std::move(items));
 }
 
+bool without_headers(const std::vector<CodeFile>& files, std::string_view block) {
+  bool written = false;
+  for (const auto& f : files) {
+    if (f.block != block || f.skeleton || f.role == "test" || f.role == "mock") continue;
+    const auto* l = project::language_of(f.path);
+    if (l == nullptr) continue;
+    if (l->id == "cpp" || l->id == "c") return false;
+    written = true;
+  }
+  return written;
+}
+
 std::string l0_hash(const project::Schema& schema) {
   std::vector<std::pair<std::string, std::string>> items;
   for (const auto* b : schema.top_level()) {

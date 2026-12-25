@@ -21,6 +21,12 @@ struct TakeOptions {
   std::vector<std::string> bases = {};  // what the code stands on, "sqlite": a node takes the first it has such a variant for, else its own code
 };
 
+// The functions of the node as this variant has them: the types of the C++ header, the parameters of the others ("ttl?" may be left
+// out).
+std::vector<project::Port> functions_of(const Node& n, const std::string& variant);
+// How one is made, "Cache(limit, ttl?, clock?)"; "" for a node of plain functions and in C++, where the header says it.
+std::string made_with(const Node& n, const std::string& variant);
+
 struct TakePlan {
   std::string diff;                 // for a proposal, C-NNNN
   std::vector<std::string> blocks;  // it brings, what a node works with before the node

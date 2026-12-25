@@ -61,7 +61,7 @@ Result<std::string> implement(Desk& desk, const std::string& target) {
                         }));
     if (!impl_needed) continue;
     leaves.push_back(b.id);
-    if (!st || !st->frozen_api.contains(b.id)) not_frozen.push_back(b.id);
+    if ((!st || !st->frozen_api.contains(b.id)) && !analysis::without_headers(files, b.id)) not_frozen.push_back(b.id);
   }
   if (!not_frozen.empty()) {
     return kk::fail("implement", s->project.dirs.api + "/ is not frozen for: " + base::join(not_frozen, ", ") + " (karkas approve api)");
@@ -88,6 +88,7 @@ Result<std::string> implement(Desk& desk, const std::string& target) {
     for (auto& f : futs) f.get();
   };
   auto has_contract = [&](const std::string& id) {
+    if (analysis::without_headers(files, id) && std::ranges::any_of(files, [&](const auto& f) { return f.block == id && f.role == "test"; })) return true;
     auto dir = s->block_dir(id) / s->project.dirs.tests / "contract";
     std::error_code ec;
     for (const auto& e : fs::directory_iterator(dir, ec)) {

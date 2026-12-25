@@ -46,6 +46,7 @@ call    apps.gui.work.model:open_folder via=queue
 call    apps.gui.work.model:undo via=queue
 call    apps.gui.work.sessions:busy
 call    apps.gui.work.sessions:current_ticket
+call    apps.gui.panels.library:draw
 use     base.text
 use     project.config
 use     project.model

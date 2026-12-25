@@ -97,14 +97,18 @@ struct Found {
   double score = 0;  // beside that of another node for the same words
 };
 std::vector<Found> score_words(const Catalogue& c, std::string_view words);
-// Another form of a word is that word: "entry" and "entries", "ÑÑÐ¾Ðº" and "ÑÑÐ¾ÐºÐ°".
-bool same_word(std::string_view a, std::string_view b);
-// How much of what `asked` says is said in `text`; words every sentence has are left out.
+// A text cut into its words once, to be compared with many others: in small letters, without the marks between them.
+using Speech = std::vector<std::u32string>;
+Speech speech(std::string_view text);
+Speech gist(std::string_view text);  // without the words every sentence has: "a", "is", "не"
+// Two words of a speech; another form of a word is that word: "entry" and "entries", "срок" and "срока".
+bool same_word(std::u32string_view a, std::u32string_view b);
+// How much of what somebody asked for, its gist, a text says.
 struct Said {
   double share = 0;       // of its words, 0 to 1
   std::size_t words = 0;  // it has
   std::size_t found = 0;  // of them
 };
-Said said_in(std::string_view asked, std::string_view text);
+Said said_in(const Speech& gist, const Speech& text);
 
 }  // namespace kk::shop

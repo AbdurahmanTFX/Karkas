@@ -256,17 +256,27 @@ after a change only the part that changed has to be read again.
   model is asked.
 - In the chat `/spec` runs the commands for them, for example `/spec find "the counter jumps after a pause"` or `/spec review`.
 
-## Ready blocks
+## The library
 
-The button "Ready blocks" on the left opens the shop: blocks that are built again and again, such as sign-in, sessions, a cache, a queue of jobs,
-settings, search or undo. Each comes with its card and guarantees, with code and tests in C++, Python and JavaScript, and with a measure: how
-many small wrong changes of its code its tests notice.
+The button "Library" on the left (Ctrl+Shift+X) opens a tab in the place of the schema: blocks that are built again and again, such as sign-in, sessions, a cache, a
+queue of jobs, settings, search or undo. Each comes with its card and guarantees, with code and tests in C++, Python and JavaScript, and with a
+measure: how many small wrong changes of its code its tests notice. The button once more closes the tab.
 
-- The field on top finds them by words ("cache, sign in, retry"). A click on a row shows what the block does, what it guarantees and
-  which other blocks it works with.
-- Tick the guarantees you need, of several blocks if you like: the page names the smallest choices of blocks that give all of them.
-- "Take into the project" puts the block into the group on the screen, or where you say. It is a change of the schema like any other: a
-  ghost on the canvas, and after your yes the card, the code and the tests are there. No model is asked.
+- **Search**: say in a few words what the block must do. The list follows every letter, without AI. "Topic", "Language" and "Base" keep only what fits.
+- **The block you need**, the first row of the list, is described exactly: line by line, its functions and guarantees, as on a card. At the end of each
+  line stands the block that has it (✓) or something like it (≈), with its base when only the code there does: "job_queue on SQLite" survives a
+  restart. When only several blocks together give all the guarantees, the page names the smallest choices.
+- **Find with AI**, the round button of the search or Enter: a model reads what each block does and names those that fit, why, and what they lack. It
+  sees no code. The role is `librarian`, a cheap model does. What the library does not have the chat can write: the description goes
+  into its box, and you send it.
+- **The page of a block** shows what it does, its functions, its guarantees and its code. On top you choose the **variant**: the language, and what the
+  code stands on. "Own code" needs nothing; on SQLite what the block keeps survives a restart and is shared by several processes; passwords
+  also come on Argon2id. The same tests hold for every variant.
+- A guarantee you tick there becomes a line of the block you need.
+- "Take into the project" puts the block into the group on the screen, or where you say. It is a change of the schema like any other: a ghost on the
+  canvas, and after your yes the card, the code and the tests are there. No model is asked.
+- A block the project has opens in the variant it has there. Choose another one and "Replace with this variant" brings that code in its place, as
+  a change you approve. Only code nobody has changed since it was taken is replaced: the rest belongs to your project.
 - If the project has imported code, the page says it first: a ready block in the place of code that works changes what the program
   does, and that is your decision.
 - Kits (a web service, a desktop editor, a game, a worker) take several blocks at once. Blocks of your own: `karkas shop pack` puts a block of a

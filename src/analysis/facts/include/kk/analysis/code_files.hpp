@@ -31,6 +31,10 @@ std::string block_test_hash(const std::vector<project::LinkInfo>& links, const s
 // Hash of the block's api/ files ("" when it has none); compared with the frozen hash (D05).
 std::string block_api_hash(const std::vector<CodeFile>& files, std::string_view block);
 
+// The code of this block is written, in a language without headers: its files are its interface. Beside C++ too nobody writes, freezes or
+// asks for an api/ of it (docs/adr/0086, 0103).
+bool without_headers(const std::vector<CodeFile>& files, std::string_view block);
+
 // Hash of the top-level structure (ids, kinds, purposes, lifted links) for "approve L0".
 std::string l0_hash(const project::Schema& schema);
 

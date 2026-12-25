@@ -89,6 +89,22 @@ void State::side_view(SideView v) {
   }
 }
 
+void State::toggle_library() {
+  if (notes) return;
+  if (shown.library && shown.tab == kLibraryTab) {
+    close_library();
+    return;
+  }
+  shown.library = true;
+  ask.editor_tab = kLibraryTab;
+  ask.library_box = true;
+}
+
+void State::close_library() {
+  shown.library = false;
+  if (shown.tab == kLibraryTab) ask.editor_tab = kSchemaTab;
+}
+
 void State::open_settings(bool project, std::optional<SettingsPage> page) {
   shown.settings = true;
   shown.page = page.value_or(project ? shown.project_page : shown.program_page);
@@ -148,6 +164,8 @@ void State::open_live(const std::string& journal) {
   ask.chat_window = true;
   live = {.journal = journal, .follow = journal.empty(), .seen = 0};
 }
+
+bool State::bare(const Model* m) const { return m != nullptr && m->snap->blocks.empty() && !design && shown.files.empty(); }
 
 bool State::conversation(const Model* m) const { return m != nullptr && m->snap->blocks.empty() && !design && shown.tab == kSchemaTab; }
 

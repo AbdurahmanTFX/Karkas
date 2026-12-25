@@ -18,7 +18,7 @@ namespace {
 
 constexpr double kYes = 0.75, kNear = 0.45;  // the share of the words of a wanted guarantee that a guarantee says
 constexpr double kNearCounts = 0.6;          // what a line counts that is only near
-constexpr double kOfKit = 0.5;               // what a line counts of a kit: whoever describes a block wants one, not ten
+constexpr double kBrought = 0.5;             // what a line counts that only something else has, which comes along: of a kit all of them
 constexpr double kEnough = 0.3;              // the share of its lines a node has to have when its words do not name it
 
 // Words that ask for the same, a row each: a function is known by the first word of its name.
@@ -46,13 +46,18 @@ constexpr std::string_view kSame[] = {
     "revoke deny forbid запретить отнять",
 };
 
-bool same_meaning(std::string_view a, std::string_view b) {
-  if (same_word(a, b)) return true;
-  return std::ranges::any_of(kSame, [&](std::string_view row) {
-    const auto words = base::split_ws(row);
-    const auto has = [&](std::string_view x) { return std::ranges::any_of(words, [&](const std::string& w) { return same_word(w, x); }); };
-    return has(a) && has(b);
-  });
+// What else asks for the same as this word, in whatever form it stands here.
+Speech others_for(std::u32string_view word) {
+  static const auto rows = [] {
+    std::vector<Speech> out;
+    for (const auto row : kSame) out.push_back(speech(row));
+    return out;
+  }();
+  Speech out;
+  for (const auto& row : rows) {
+    if (std::ranges::any_of(row, [&](const auto& w) { return same_word(w, word); })) out.insert(out.end(), row.begin(), row.end());
+  }
+  return out;
 }
 
 // "signIn", "sign_in", "sign in" -> {sign, in}
@@ -72,6 +77,8 @@ std::vector<std::string> words_of_name(std::string_view name) {
 
 struct Function {
   std::vector<std::string> name;
+  Speech means;                     // the first word of it, and what else asks for the same
+  Speech with;                      // its other words
   std::optional<std::size_t> args;  // nothing: they were not named
 };
 
@@ -80,6 +87,11 @@ Function function_of(std::string_view text) {
   text = base::trim(text);
   const auto open = text.find('(');
   f.name = words_of_name(base::trim(text.substr(0, std::min(open, text.find("->")))));
+  if (auto first = speech(f.name.empty() ? "" : f.name.front()); !first.empty()) {
+    f.means = others_for(first.front());
+    f.means.push_back(std::move(first.front()));
+    f.with = gist(base::join(std::vector(f.name.begin() + 1, f.name.end()), " "));
+  }
   if (open == std::string_view::npos) return f;
   const auto close = text.find(')', open);
   const auto inside = base::trim(text.substr(open + 1, close == std::string_view::npos ? std::string_view::npos : close - open - 1));
@@ -94,12 +106,11 @@ Match fits(const Function& asked, const Node& n, const project::Port& p) {
   if (p.dir != project::PortDir::Fn || asked.name.empty()) return Match::No;
   const auto name = words_of_name(p.name);
   if (asked.name == name) return !asked.args || *asked.args == p.params.size() ? Match::Yes : Match::Near;
-  if (!same_meaning(asked.name.front(), name.front())) return Match::No;
+  const auto words = speech(name.front());
+  if (words.empty() || std::ranges::none_of(asked.means, [&](const auto& w) { return same_word(w, words.front()); })) return Match::No;
   // "find_session" of sessions is its find: the other words have to be about what the block works with.
-  const std::vector<std::string> rest(asked.name.begin() + 1, asked.name.end());
-  if (rest.empty()) return Match::Near;
-  const auto said = said_in(base::join(rest, " "), about(n, p) + " " + base::join(name, " "));
-  return said.words == 0 || said.share >= kNear ? Match::Near : Match::No;
+  if (asked.with.empty()) return Match::Near;
+  return said_in(asked.with, speech(about(n, p) + " " + base::join(name, " "))).share >= kNear ? Match::Near : Match::No;
 }
 
 Match fits(const Said& s) {
@@ -130,14 +141,15 @@ bool has_code(const Node& n, const std::string& language, const std::string& bas
   return std::ranges::any_of(n.variants(), [&](const std::string& v) { return (language.empty() || language_of(v) == language) && (base.empty() || base_of(v) == base); });
 }
 
-Said said_in_either(std::string_view asked, const std::string& english, const std::string& russian) {
-  const auto a = said_in(asked, english), b = said_in(asked, russian);
+Said said_in_either(const Speech& gist, const std::string& english, const std::string& russian) {
+  const auto a = said_in(gist, speech(english)), b = said_in(gist, speech(russian));
   return b.share > a.share ? b : a;
 }
 
 // `only`: its language and base are those of the code that may answer.
 Row give_row(const Catalogue& c, const std::string& asked, const std::optional<project::Claim>& claim, const std::vector<const Node*>& of, const Filter& only) {
   Row row{.asked = asked};
+  const auto says = claim ? Speech{} : gist(asked);
   double best = 0;
   const auto answers = [&](const Said& said, Row with) {
     with.match = fits(said);
@@ -156,18 +168,25 @@ Row give_row(const Catalogue& c, const std::string& asked, const std::optional<p
     }
     for (std::size_t i = 0; i < n->block->gives.size(); ++i) {
       const auto ru = n->gives_ru.find(n->block->gives[i].id);
-      answers(said_in_either(asked, i < n->block->invs.size() ? n->block->invs[i].text : "", ru == n->gives_ru.end() ? "" : ru->second), {.asked = asked, .node = n->id, .at = i});
+      answers(said_in_either(says, i < n->block->invs.size() ? n->block->invs[i].text : "", ru == n->gives_ru.end() ? "" : ru->second), {.asked = asked, .node = n->id, .at = i});
     }
     for (const auto& b : n->bases) {
-      if ((only.base.empty() || only.base == b.id) && has_code(*n, only.language, b.id)) answers(said_in_either(asked, b.name + " " + b.text, b.ru), {.asked = asked, .node = n->id, .base = b.id});
+      if ((only.base.empty() || only.base == b.id) && has_code(*n, only.language, b.id)) answers(said_in_either(says, b.name + " " + b.text, b.ru), {.asked = asked, .node = n->id, .base = b.id});
     }
   }
   return row;
 }
 
-double worth(const std::vector<Row>& rows) {
+double worth(const std::vector<Row>& rows, const Node& of) {
   double out = 0;
-  for (const auto& r : rows) out += r.match == Match::Yes ? 1 : r.match == Match::Near ? kNearCounts : 0;
+  for (const auto& r : rows) out += (r.match == Match::Yes ? 1 : r.match == Match::Near ? kNearCounts : 0) * (r.node == of.id ? 1 : kBrought);
+  return out;
+}
+
+// What a node does itself is looked at first, then what comes along.
+std::vector<const Node*> own_first(const Catalogue& c, const Node& n) {
+  auto out = with_taken(c, n);
+  if (n.block) std::ranges::rotate(out, out.end() - 1);
   return out;
 }
 
@@ -209,8 +228,9 @@ std::vector<std::string> languages_of(const Catalogue& c, const std::vector<std:
 
 bool passes(const Catalogue& c, const Node& n, const Filter& f) {
   if (!f.group.empty() && n.group != f.group) return false;
-  const auto of = n.block ? std::vector<const Node*>{&n} : with_taken(c, n);
-  if (!f.language.empty() && !std::ranges::all_of(of, [&](const Node* x) { return has_code(*x, f.language, ""); })) return false;
+  const auto of = with_taken(c, n);
+  const auto in_language = [&](const Node* x) { return has_code(*x, f.language, ""); };
+  if (!f.language.empty() && !(n.block ? in_language(&n) : std::ranges::any_of(of, in_language))) return false;
   return f.base.empty() || std::ranges::any_of(of, [&](const Node* x) { return has_code(*x, f.language, f.base); });
 }
 
@@ -229,12 +249,12 @@ std::vector<Hit> match(const Catalogue& c, const Wanted& w) {
       out.push_back(std::move(h));
       continue;
     }
-    const auto of = n.block ? std::vector<const Node*>{&n} : with_taken(c, n);
+    const auto of = own_first(c, n);
     for (const auto& f : functions) h.functions.push_back(function_row(f, of));
     for (std::size_t i = 0; i < gives.size(); ++i) h.gives.push_back(give_row(c, gives[i], claims[i], of, w.filter));
     const auto it = std::ranges::find(named, &n, &Found::node);
     const double by_words = it == named.end() ? 0 : it->score / named.front().score;
-    const double by_lines = lines > 0 ? (worth(h.functions) + worth(h.gives)) / lines * (n.block ? 1 : kOfKit) : 0;
+    const double by_lines = lines > 0 ? (worth(h.functions, n) + worth(h.gives, n)) / lines : 0;
     if (by_words <= 0 && by_lines < kEnough) continue;
     // A line said exactly counts as much as all the words together, more lines count more than they do.
     h.score = ((words ? by_words : 0) + by_lines * lines) / ((words ? 1 : 0) + lines);

@@ -321,13 +321,17 @@ void Worker::refresh_shop(bool open, const project::Schema* s) {
   shop_.taken.clear();
   shop_.languages.clear();
   shop_.imported = false;
-  for (const auto& b : s->blocks) {
-    if (const auto from = b.from_shop()) shop_.taken.emplace(from->node, b.id);
-    shop_.imported = shop_.imported || b.external();
-  }
   shop_.open = project::is_auto_lang(s->project);
-  if (shop_.open) return;
-  for (const auto* l : project::project_languages(s->project)) shop_.languages.push_back(l->id);
+  if (!shop_.open) {
+    for (const auto* l : project::project_languages(s->project)) shop_.languages.push_back(l->id);
+  }
+  for (const auto& b : s->blocks) {
+    shop_.imported = shop_.imported || b.external();
+    const auto from = b.from_shop();
+    if (!from) continue;
+    const bool only = from->lang.empty() && shop_.languages.size() == 1;  // the card need not say it
+    shop_.taken.emplace(from->node, TakenNode{.block = b.id, .language = only ? shop_.languages.front() : from->lang, .base = from->base});
+  }
 }
 
 void Worker::stop_run(const fs::path& journal) {
@@ -351,7 +355,7 @@ void Worker::approve_change(const std::string& id) {
       return;
     }
     auto r = (*e)->approve(id);
-    message_ = r ? base::split(*r, '\n').front() : r.error().message;
+    message_ = r ? id + " " + tr("approved") : r.error().message;
     files_changed_ = true;
   });
 }

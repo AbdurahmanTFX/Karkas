@@ -25,8 +25,9 @@
 
 namespace kk::gui {
 
-// The tab of the editor that is the schema; the other tabs are files.
+// The tabs of the editor that are no files: the schema, and the library of ready blocks (docs/adr/0103).
 inline constexpr const char* kSchemaTab = "#schema";
+inline constexpr const char* kLibraryTab = "#library";
 
 // One window, two sets of pages (ADR 0082): the program's (Look .. Guide) and the project's (ProjectAbout .. AiMcp).
 enum class SettingsPage { Look, Schema, Keys, AiConnect, AiWho, AiMcp, Guide, ProjectAbout, ProjectBuild };
@@ -35,7 +36,7 @@ enum class SettingsPage { Look, Schema, Keys, AiConnect, AiWho, AiMcp, Guide, Pr
          p == SettingsPage::AiMcp;
 }
 
-enum class SideView { Explorer, Search, Changes, Shop, Settings, Chat };
+enum class SideView { Explorer, Search, Changes, Settings, Chat };
 
 struct Area {
   ImVec2 min{0, 0}, max{0, 0};
@@ -78,6 +79,7 @@ class State {
     SettingsPage page = SettingsPage::Look;
     SettingsPage program_page = SettingsPage::Look, project_page = SettingsPage::ProjectAbout;  // last shown of each
     std::vector<std::string> files;                                                             // the file tabs of the editor
+    bool library = false;                                                                       // the tab of the library is open
     std::string tab = kSchemaTab;
     std::string layout;        // the layout whose places the schema's blocks have; "": they are placed anew
     bool direct_only = false;  // links a longer path in the same view already shows are not drawn (ADR 0058)
@@ -95,7 +97,9 @@ class State {
     int chat_tab = -1;         // 0 dialog, 1 live feed
     bool chat_window = false;  // the chat's window to the front
     bool chat_box = false;     // ... its box takes the keyboard
+    std::string chat_text;     // into its box; whoever reads it there sends it
     bool search_box = false;
+    bool library_box = false;  // the search of the library takes the keyboard
     bool terminal = false;  // the terminal takes the keyboard
     std::string code_file;  // a file opened at a line: its tab goes there once the text is loaded
     int code_line = 0;
@@ -159,6 +163,8 @@ class State {
   void clear_picks() { lit.picked.clear(); }
   void open_file(const std::string& file, int line = 0);  // a tab of Karkas, at the line when there is one (ADR 0073)
   void side_view(SideView v);                             // shows it in the side bar; what is there already hides it
+  void toggle_library();                                  // its tab in front; closed when it is there already
+  void close_library();
   // The window with the program's pages or the project's, at the page last shown there; `page` instead of that one.
   void open_settings(bool project, std::optional<SettingsPage> page = std::nullopt);
   void toggle_settings();  // the key and the gear: the program's pages, shown or hidden
@@ -169,6 +175,8 @@ class State {
   // A command of the CLI through the chat (its output shows there), e.g. "/ticket run-ready".
   void run_command(const std::string& command);
   void open_live(const std::string& journal);  // the live feed of one run (journal file name; "" = follow the active run)
+  // Nothing drawn and no file open yet: the side panels would be empty.
+  [[nodiscard]] bool bare(const Model* m) const;
   // The project has no blocks yet: the window is a conversation (ADR 0071).
   [[nodiscard]] bool conversation(const Model* m) const;
 

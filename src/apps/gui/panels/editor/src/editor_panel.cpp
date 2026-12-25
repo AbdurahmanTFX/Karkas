@@ -25,6 +25,7 @@
 #include "kk/gui/i18n.hpp"
 #include "kk/gui/icons.hpp"
 #include "kk/gui/ksl_lang.hpp"
+#include "kk/gui/library_panel.hpp"
 #include "kk/gui/markdown_lang.hpp"
 #include "kk/gui/markdown_view.hpp"
 #include "kk/gui/note_book.hpp"
@@ -49,8 +50,8 @@ std::string editor_text(const TextEditor& ed) {
 
 }  // namespace
 
-EditorPanel::EditorPanel(State& s, NoteBook& book, Canvas& canvas, Toolbar& toolbar, ChatPanel& chat)
-    : s_(s), book_(book), canvas_(canvas), toolbar_(toolbar), chat_(chat) {}
+EditorPanel::EditorPanel(State& s, NoteBook& book, Canvas& canvas, Toolbar& toolbar, ChatPanel& chat, LibraryPanel& library)
+    : s_(s), book_(book), canvas_(canvas), toolbar_(toolbar), chat_(chat), library_(library) {}
 
 EditorPanel::~EditorPanel() {
   // Notes typed but not saved yet (the pause before the autosave had not passed): written now, here —
@@ -85,7 +86,9 @@ void EditorPanel::draw(const Model& m) {
     return;
   }
   if (!s_.ask.editor_tab.empty()) s_.shown.tab = s_.ask.editor_tab;
-  if (s_.shown.tab != kSchemaTab && std::find(s_.shown.files.begin(), s_.shown.files.end(), s_.shown.tab) == s_.shown.files.end()) s_.shown.tab = kSchemaTab;
+  const bool library = s_.shown.library && s_.shown.tab == kLibraryTab;
+  if (!library && std::find(s_.shown.files.begin(), s_.shown.files.end(), s_.shown.tab) == s_.shown.files.end()) s_.shown.tab = kSchemaTab;
+  s_.req.shop = library;
   // What the tab shows comes first, under the tab bar: the schema over the whole work area
   // (the panels lie on it), a file in the part no panel covers.
   ImVec2 body_min(s_.room.free.min.x, s_.room.free.min.y + s_.room.chrome_h);
@@ -108,11 +111,13 @@ void EditorPanel::draw(const Model& m) {
     }
   } else {
     ImGui::SetCursorScreenPos(body_min);
-    ImGui::BeginChild("##file", body_size, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    file_body(m, s_.shown.tab);
+    ImGui::BeginChild(library ? "##library" : "##file", body_size, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    if (library) library_.draw(m);
+    else file_body(m, s_.shown.tab);
     ImGui::EndChild();
   }
-  if (s_.conversation(&m) && s_.shown.files.empty()) {  // nothing to choose from and nothing to edit yet
+  const bool several = s_.shown.library || !s_.shown.files.empty();
+  if (s_.conversation(&m) && !several) {  // nothing to choose from and nothing to edit yet
     s_.room.chrome_h = 0;
     s_.ask.editor_tab.clear();
     ImGui::End();
@@ -131,7 +136,7 @@ void EditorPanel::draw(const Model& m) {
     ImGui::EndGroup();
     ImGui::Dummy(ImVec2(1, 2));
   };
-  if (s_.shown.files.empty()) toolbar();  // one thing to show: no tabs
+  if (!several) toolbar();  // one thing to show: no tabs
   // Tab bar and tab items must see the same frame padding (sizes are computed per item).
   auto begin_tab = [](const std::string& label, bool* open, ImGuiTabItemFlags flags) {
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12, 6));
@@ -140,14 +145,24 @@ void EditorPanel::draw(const Model& m) {
     return r;
   };
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12, 6));
-  bool tabs = !s_.shown.files.empty() && ImGui::BeginTabBar("##editor_tabs", ImGuiTabBarFlags_Reorderable | ImGuiTabBarFlags_FittingPolicyScroll);
+  bool tabs = several && ImGui::BeginTabBar("##editor_tabs", ImGuiTabBarFlags_Reorderable | ImGuiTabBarFlags_FittingPolicyScroll);
+  bool close = false;  // the library
   ImGui::PopStyleVar();
   if (tabs) {
     ImGuiTabItemFlags sf = s_.ask.editor_tab == kSchemaTab ? ImGuiTabItemFlags_SetSelected : 0;
-    if (begin_tab(with_icon(Icon::Schema, tr("Schema")) + "###tab_schema", nullptr, sf | ImGuiTabItemFlags_Leading)) {
+    const bool talk = m.snap->blocks.empty() && !s_.design;  // the chat is there, and nothing a tool could be used on
+    if (begin_tab((talk ? with_icon(Icon::Chat, tr("Chat")) : with_icon(Icon::Schema, tr("Schema"))) + "###tab_schema", nullptr, sf | ImGuiTabItemFlags_Leading)) {
       s_.shown.tab = kSchemaTab;
-      toolbar();
+      if (!talk) toolbar();
       ImGui::EndTabItem();
+    }
+    if (s_.shown.library) {
+      bool open = true;
+      if (begin_tab(with_icon(Icon::Library, tr("Library")) + "###tab_library", &open, s_.ask.editor_tab == kLibraryTab ? ImGuiTabItemFlags_SetSelected : 0)) {
+        s_.shown.tab = kLibraryTab;
+        ImGui::EndTabItem();
+      }
+      if (!open) close = true;
     }
     auto files = s_.shown.files;
     for (const auto& f : files) {
@@ -189,6 +204,7 @@ void EditorPanel::draw(const Model& m) {
   dl->AddRectFilledMultiColor(ImVec2(s_.room.free.min.x, y), ImVec2(s_.room.free.max.x, y + 6), theme::shade(70), theme::shade(70),
                               IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0));
   s_.ask.editor_tab.clear();
+  if (close) s_.close_library();
   ImGui::End();
 }
 

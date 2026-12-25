@@ -198,12 +198,13 @@ std::string Desk::prompt(const std::string& name, std::vector<std::pair<std::str
   return base::render_template(text, vars);
 }
 
-std::string Desk::lay_nodes() {
+std::string Desk::lay_nodes(std::vector<std::string>* blocks) {
   const auto s = schema();
   if (!s || std::ranges::none_of(s->blocks, [](const project::Block& b) { return b.from_shop().has_value(); })) return {};
   const auto laid = shop::lay_code(root, shop::open_shop(root, cfg));
   if (!laid) return "the code of the shop was not laid: " + laid.error().message + "\n";
   if (!laid->blocks.empty()) reindex();
+  if (blocks != nullptr) *blocks = laid->blocks;
   return shop::to_text(*laid);
 }
 

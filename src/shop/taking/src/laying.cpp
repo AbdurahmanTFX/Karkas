@@ -11,7 +11,6 @@
 #include "kk/analysis/units.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
-#include "kk/edit/gen.hpp"
 #include "kk/edit/marks.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/state.hpp"
@@ -33,25 +32,8 @@ struct Fresh {
   const Node* node = nullptr;
   std::string variant, language;  // "python.sqlite", "python"
   std::map<std::string, std::string> files;  // from the root of the project -> text
+  std::string instead;  // the variant of the library whose code stands there, untouched
 };
-
-// "api/cache.hpp" in the folders of this project.
-std::string place(const project::Dirs& dirs, const std::string& path) {
-  for (const auto& [usual, own] : {std::pair("api/", &dirs.api), std::pair("impl/", &dirs.impl), std::pair("tests/", &dirs.tests)}) {
-    if (path.starts_with(usual)) return *own + "/" + path.substr(std::string_view(usual).size());
-  }
-  return path;
-}
-
-std::map<std::string, std::string> files_for(const Schema& s, const Block& b, const Node& n, const std::string& variant) {
-  const bool page = project::is_page_project(s.project);
-  std::map<std::string, std::string> out;
-  for (const auto& [path, text] : n.files_of(variant)) {
-    const bool test = path.starts_with("tests/");
-    out[b.dir + "/" + place(s.project.dirs, path)] = !page ? text : test ? as_required_test(text) : as_classic_script(text, edit::script_global(b.id));
-  }
-  return out;
-}
 
 // The name of a test as the project lists it (docs/adr/0096, evidence): with its file, in Python with its class.
 std::string listed_name(const Fresh& f, const project::Dirs& dirs, const project::Proof& p) {
@@ -95,7 +77,7 @@ struct Layer {
   const Catalogue& c;
   Laid out;
 
-  // Blocks that come from the shop and have no code yet. A skeleton is none.
+  // Blocks that come from the shop and have no code yet, a skeleton is none, or untouched code of another variant than their card says.
   std::vector<Fresh> find(const Schema& s, std::vector<std::string>& skeletons) {
     std::set<std::string> written;
     std::map<std::string, std::vector<std::string>> stubs;
@@ -106,8 +88,10 @@ struct Layer {
     std::vector<Fresh> fresh;
     for (const auto& b : s.blocks) {
       const auto from = b.from_shop();
-      if (!from || b.ports.empty() || b.external() || written.contains(b.id)) continue;
+      if (!from || b.ports.empty() || b.external()) continue;
       const auto* n = c.find(from->node);
+      const auto there = n != nullptr && written.contains(b.id) ? untouched_variant(s, b.id, *n) : "";
+      if (written.contains(b.id) && (there.empty() || (from->version != 0 && from->version != n->version))) continue;
       if (n == nullptr || !n->block) {
         out.notes.push_back(fmt::format("{}: the shop has no node {}, its code has to be written", b.id, from->node));
         continue;
@@ -116,21 +100,43 @@ struct Layer {
         out.notes.push_back(fmt::format("{}: the shop has version {} of {}, the card names {}: take it again", b.id, n->version, n->id, from->version));
         continue;
       }
-      const auto variant = variant_for(s.project, *n, from->lang, bases_named(*from));
+      // A card that names no language is content with the one that is there.
+      const auto variant = variant_for(s.project, *n, from->lang.empty() ? std::string(language_of(there)) : from->lang, bases_named(*from));
+      if (variant == there && !b.parts.empty()) continue;
       if (base_of(variant) != from->base) {
         out.notes.push_back(fmt::format("{}: the shop has no code of {} that stands on {}, its code has to be written", b.id, n->id, from->base));
         continue;
       }
       if (variant.empty()) continue;  // the plan said so
-      fresh.push_back({b.id, n, variant, language_of(variant), files_for(s, b, *n, variant)});
+      if (const auto why = there.empty() ? "" : in_the_way(s, b.id, *n, there, variant); !why.empty()) {
+        out.notes.push_back(why);
+        continue;
+      }
+      fresh.push_back({b.id, n, variant, language_of(variant), files_in(s, b.id, *n, variant), there});
       for (const auto& f : stubs[b.id]) skeletons.push_back(f);
     }
     return fresh;
   }
 
+  // What the other variant had and this one has not.
+  void clear(const Schema& s, const Fresh& f) {
+    if (f.instead.empty()) return;
+    const auto folder = s.block_dir(f.block);
+    std::vector<std::string> gone;
+    for (const auto& [path, text] : files_in(s, f.block, *f.node, f.instead)) {
+      if (f.files.contains(path)) continue;
+      gone.push_back(path);
+      std::error_code ec;
+      auto at = root / path;
+      while (at != folder && fs::remove(at, ec)) at = at.parent_path();  // a folder only when nothing is left in it
+    }
+    if (!gone.empty()) out.notes.push_back(fmt::format("{}: gone with its code of {}: {}", f.block, f.instead, base::join(gone, ", ")));
+  }
+
   // Each block is one part, as the node was measured: its tests name it.
   VoidResult name_part(const Schema& s, const Fresh& f) const {
     Block b = *s.find(f.block);
+    if (!f.instead.empty()) b = project::without_formula(std::move(b));  // it was that of the other code
     const auto& name = f.node->block->parts.front().name;
     if (b.part(name) != nullptr) return {};
     project::PartDecl part;
@@ -203,6 +209,7 @@ struct Layer {
         if (auto w = base::write_file(root / path, text); !w) return std::unexpected(w.error());
         out.files.push_back(path);
       }
+      clear(*s, f);
       if (auto w = name_part(*s, f); !w) return std::unexpected(w.error());
       out.blocks.push_back(f.block);
       blocks.insert(f.block);
@@ -219,6 +226,7 @@ struct Layer {
     }
     project::StateStore state(root);
     for (const auto& f : fresh) {
+      if (f.language != "cpp" && !f.instead.empty()) (void)state.unfreeze_api(f.block);
       if (f.language != "cpp") continue;
       if (auto w = state.freeze_api(f.block, analysis::block_api_hash(facts.files, f.block)); !w) return std::unexpected(w.error());
     }
@@ -235,7 +243,7 @@ Result<Laid> lay_code(const fs::path& root, const Catalogue& c) { return Layer{r
 
 std::string to_text(const Laid& l) {
   std::string out;
-  if (!l.blocks.empty()) out = fmt::format("from the shop: {}\n  {}\n", base::join(l.blocks, ", "), base::join(l.files, "\n  "));
+  if (!l.blocks.empty()) out = fmt::format("from the library: {}\n  {}\n", base::join(l.blocks, ", "), base::join(l.files, "\n  "));
   for (const auto& n : l.notes) out += "note: " + n + "\n";
   return out;
 }

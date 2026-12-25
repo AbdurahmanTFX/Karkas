@@ -3,13 +3,18 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <regex>
+#include <system_error>
 
 #include "kk/analysis/analyzer.hpp"
 #include "kk/analysis/code_analyzer.hpp"
 #include "kk/analysis/signature.hpp"
+#include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
+#include "kk/edit/gen.hpp"
 #include "kk/project/lang.hpp"
+#include "kk/shop/taking.hpp"
 
 namespace kk::shop {
 
@@ -120,7 +125,49 @@ std::vector<project::Port> with_header_types(const Node& n, const std::string& v
   return ports;
 }
 
+// "api/cache.hpp" in the folders of this project.
+std::string place(const project::Dirs& dirs, const std::string& path) {
+  for (const auto& [usual, own] : {std::pair("api/", &dirs.api), std::pair("impl/", &dirs.impl), std::pair("tests/", &dirs.tests)}) {
+    if (path.starts_with(usual)) return *own + "/" + path.substr(std::string_view(usual).size());
+  }
+  return path;
+}
+
 }  // namespace
+
+std::map<std::string, std::string> files_in(const project::Schema& s, const std::string& block, const Node& n, const std::string& variant) {
+  const bool page = project::is_page_project(s.project);
+  const auto dir = base::rel_str(s.root, s.block_dir(block));
+  std::map<std::string, std::string> out;
+  for (const auto& [path, text] : n.files_of(variant)) {
+    const bool test = path.starts_with("tests/");
+    out[dir + "/" + place(s.project.dirs, path)] = !page ? text : test ? as_required_test(text) : as_classic_script(text, edit::script_global(block));
+  }
+  return out;
+}
+
+bool same_as_given(const project::Schema& s, const std::string& path, const std::string& text) {
+  const auto there = base::read_file(s.root / path);
+  return there && (*there == text || base::replace_all(*there, "\r\n", "\n") == text);
+}
+
+std::string untouched_variant(const project::Schema& s, const std::string& block, const Node& n) {
+  for (const auto& v : n.variants()) {
+    const auto files = files_in(s, block, n, v);
+    if (!files.empty() && std::ranges::all_of(files, [&](const auto& f) { return same_as_given(s, f.first, f.second); })) return v;
+  }
+  return "";
+}
+
+std::string in_the_way(const project::Schema& s, const std::string& block, const Node& n, const std::string& has, const std::string& variant) {
+  const auto there = files_in(s, block, n, has);
+  for (const auto& [path, text] : files_in(s, block, n, variant)) {
+    std::error_code ec;
+    if (there.contains(path) || !std::filesystem::exists(s.root / path, ec) || same_as_given(s, path, text)) continue;
+    return fmt::format("{}: {} is there already and is not of the library: move it away first", block, path);
+  }
+  return "";
+}
 
 std::vector<project::Port> functions_of(const Node& n, const std::string& variant) {
   if (language_of(variant) == "cpp") return with_header_types(n, variant);

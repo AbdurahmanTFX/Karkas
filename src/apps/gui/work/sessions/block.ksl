@@ -1,5 +1,5 @@
 @block apps.gui.work.sessions
-purpose what the window runs: chat commands, the program, a shell, the feed of a run
+purpose what the window runs: chat commands, the errand of a page, the program, a shell, the feed of a run
 kind    leaf
 thread  main
 est     L

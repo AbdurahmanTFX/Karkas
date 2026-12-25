@@ -13,6 +13,8 @@ call    shop.catalogue:with_taken
 call    shop.lattice:need_of
 call    shop.lattice:cover_of
 call    shop.lattice:pick
+call    shop.catalogue:speech
+call    shop.catalogue:gist
 use     base.text
 use     project.model
 inv     each line of a description is answered: a block has it, has something like it, or has not

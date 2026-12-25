@@ -165,9 +165,7 @@ void Header::act(const Model* m, keys::Action a) {
       s_.ask.search_box = true;
       break;
     case Action::Changes: s_.side_view(SideView::Changes); break;
-    case Action::Shop:
-      if (!s_.notes) s_.side_view(SideView::Shop);
-      break;
+    case Action::Library: s_.toggle_library(); break;
     case Action::Chat:
       s_.shown.chat = !s_.shown.chat;
       s_.ask.chat_box = s_.shown.chat;
@@ -307,7 +305,7 @@ void Header::draw(const Model* m) {
     const float y = o.y + std::round((size.y - ImGui::GetFrameHeight()) * 0.5f);
     float right = o.x + size.x - em * 0.5f;
     // A project without blocks: there is nothing to run beside the chat.
-    if (!s_.conversation(m) || !s_.shown.files.empty()) right = run_.draw_buttons(m, right, y) - 4;
+    if (!s_.bare(m)) right = run_.draw_buttons(m, right, y) - 4;
     right -= ui::icon_button_width(Icon::Search, nullptr);
     ImGui::SetCursorScreenPos(ImVec2(right, y));
     if (ui::icon_button("find", Icon::Search, tr("Search"))) open_palette();

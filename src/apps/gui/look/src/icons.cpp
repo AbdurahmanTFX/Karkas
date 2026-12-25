@@ -82,6 +82,15 @@ float sheet(V p) {  // a page with a folded corner
   return U(shape(p, {{14, 2.2f}, {5.4f, 2.2f}, {4.2f, 3.4f}, {4.2f, 20.6f}, {5.4f, 21.8f}, {18.6f, 21.8f}, {19.8f, 20.6f}, {19.8f, 8}}),
            line(p, {{14, 2.2f}, {14, 8}, {19.8f, 8}}));
 }
+// A part of an ellipse, `from` and `to` in turns, clockwise from the right.
+float oval(V p, float x, float y, float rx, float ry, float from = 0, float to = 1) {
+  Pts v;
+  for (int i = 0; i <= 24; ++i) {
+    const float a = (from + (to - from) * static_cast<float>(i) / 24.0f) * 6.28318531f;
+    v.push_back({x + rx * std::cos(a), y + ry * std::sin(a)});
+  }
+  return line(p, v);
+}
 float padlock(V p) { return U(rect(p, 3.5f, 11, 20.5f, 21.8f), spot(p, 12, 16.4f, 1.5f)); }
 
 const std::array<Sdf, static_cast<std::size_t>(Icon::Count)>& shapes() {
@@ -344,6 +353,37 @@ const std::array<Sdf, static_cast<std::size_t>(Icon::Count)>& shapes() {
       },
       // Import (into a tray)
       [](V p) { return U(U(line(p, {{12, 3}, {12, 14.6f}}), line(p, {{7, 9.8f}, {12, 14.8f}, {17, 9.8f}})), line(p, {{3, 14}, {3, 20.6f}, {21, 20.6f}, {21, 14}})); },
+      // ArrowLeft
+      [](V p) { return U(line(p, {{19.4f, 12}, {5, 12}}), line(p, {{12, 5}, {5, 12}, {12, 19}})); },
+      // Sparkle (AI): a star of four rays and a small one beside it
+      [](V p) {
+        return U(shape(p, {{9.6f, 4.4f}, {11.7f, 10.3f}, {17.6f, 12.4f}, {11.7f, 14.5f}, {9.6f, 20.4f}, {7.5f, 14.5f}, {1.6f, 12.4f}, {7.5f, 10.3f}}),
+                 U(line(p, {{19, 2.6f}, {19, 7.8f}}), line(p, {{16.4f, 5.2f}, {21.6f, 5.2f}})));
+      },
+      // Key
+      [](V p) { return U(round(p, 7.4f, 16.6f, 4.8f), U(line(p, {{10.9f, 13.1f}, {20.8f, 3.2f}}), line(p, {{15.4f, 8.6f}, {19, 12.2f}}))); },
+      // Shield
+      [](V p) { return shape(p, {{12, 2.4f}, {20.2f, 5.4f}, {20.2f, 11.6f}, {18, 17}, {12, 21.6f}, {6, 17}, {3.8f, 11.6f}, {3.8f, 5.4f}}); },
+      // Database (a drum)
+      [](V p) {
+        return U(U(oval(p, 12, 5.6f, 8.6f, 3.2f), U(line(p, {{3.4f, 5.6f}, {3.4f, 18.4f}}), line(p, {{20.6f, 5.6f}, {20.6f, 18.4f}}))),
+                 U(oval(p, 12, 12, 8.6f, 3.2f, 0, 0.5f), oval(p, 12, 18.4f, 8.6f, 3.2f, 0, 0.5f)));
+      },
+      // Flag
+      [](V p) { return U(line(p, {{5, 21.8f}, {5, 2.8f}}), line(p, {{5, 3.8f}, {19.8f, 3.8f}, {16.2f, 8.9f}, {19.8f, 14}, {5, 14}})); },
+      // Gauge (how much, how fast)
+      [](V p) { return U(oval(p, 12, 14.6f, 9.6f, 9.6f, 0.44f, 1.06f), U(line(p, {{12, 14.6f}, {16.6f, 9.2f}}), spot(p, 12, 14.6f, 1.8f))); },
+      // Gamepad
+      [](V p) {
+        return U(rect(p, 1.8f, 6, 22.2f, 18.6f, 5), U(U(line(p, {{5.8f, 12.3f}, {10.6f, 12.3f}}), line(p, {{8.2f, 9.9f}, {8.2f, 14.7f}})), U(spot(p, 15, 13.8f), spot(p, 18.2f, 10.8f))));
+      },
+      // Globe
+      [](V p) { return U(round(p, 12, 12, 9.6f), U(line(p, {{2.4f, 12}, {21.6f, 12}}), oval(p, 12, 12, 4.2f, 9.6f))); },
+      // Near (almost the same)
+      [](V p) {
+        const auto wave = [&](float y) { return line(p, {{3.4f, y + 1.6f}, {5.6f, y - 0.8f}, {8.6f, y - 1.2f}, {15.4f, y + 1.2f}, {18.4f, y + 0.8f}, {20.6f, y - 1.6f}}, false, 0.055f); };
+        return U(wave(8.6f), wave(15.4f));
+      },
   };
   return s;
 }

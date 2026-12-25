@@ -1064,6 +1064,9 @@ float ChatPanel::waiting_notice(float x, float y, float col, bool draw) {
 }
 
 void ChatPanel::conversation(const Model* m, bool inside_editor) {
+  if (const auto text = std::exchange(s_.ask.chat_text, {}); !text.empty()) {
+    field_.set(base::trim(field_.text()).empty() ? text : field_.text() + "\n" + text);
+  }
   const float fs = ImGui::GetFontSize();
   const ImVec2 area = ImGui::GetCursorScreenPos();
   const ImVec2 avail = ImGui::GetContentRegionAvail();

@@ -1,0 +1,27 @@
+@block apps.gui.panels.library
+purpose the library: ready blocks by words, topic, language or base, the block somebody needs line by line
+kind    leaf
+thread  main
+est     L
+fn      draw(m) -> void
+call    analysis.index:block
+call    shop.catalogue:with_taken
+call    shop.taking:functions_of
+call    shop.taking:made_with
+call    shop.wanted:languages_of
+call    shop.wanted:match
+call    shop.wanted:together
+call    apps.gui.state:go_to
+call    apps.gui.state:settings_changed
+call    apps.gui.work.model:approve_change via=queue
+call    apps.gui.work.model:take_nodes via=queue
+call    apps.gui.work.sessions:start
+use     agents.types
+use     base.text
+use     project.model
+use     apps.gui.look
+use     apps.gui.widgets
+use     base.os
+use     project.config
+inv     what is taken here is a change of the schema that waits for its approval
+inv     no model is asked before somebody asks for it

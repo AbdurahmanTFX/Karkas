@@ -185,12 +185,14 @@ Result<std::string> approve(Desk& desk, const std::string& what, const std::stri
                          (mech.empty() ? std::string() : "; written by the program: " + base::join(mech, "; ")));
       }
     }
-    out += desk.lay_nodes();
+    std::vector<std::string> laid;
+    out += desk.lay_nodes(&laid);
+    for (const auto& id : laid) touched.erase(id);  // another variant came with its code: nobody has to follow the card
     // New blocks need an api/ from the architect, except imported code (files), which already has it, and what came
     // from the shop with its code; groups made only of such blocks need nothing either.
     auto fresh_schema = project::load_schema(desk.root);
     const auto files_now = fresh_schema ? analysis::collect_code_files(*fresh_schema) : std::vector<analysis::CodeFile>{};
-    auto whole = [&](const project::Block& b) { return b.external() || (b.from_shop() && !analysis::block_api_hash(files_now, b.id).empty()); };
+    auto whole = [&](const project::Block& b) { return b.external() || (b.from_shop() && (!analysis::block_api_hash(files_now, b.id).empty() || analysis::without_headers(files_now, b.id))); };
     auto needs_expand = [&](const std::string& id) {
       if (!fresh_schema) return true;
       const auto* b = fresh_schema->find(id);

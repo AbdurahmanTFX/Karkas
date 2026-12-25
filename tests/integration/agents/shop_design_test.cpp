@@ -8,6 +8,8 @@
 #include "kk/project/schema.hpp"
 #include "kk/project/state.hpp"
 #include "kk/project/validate.hpp"
+#include "kk/shop/catalogue.hpp"
+#include "kk/shop/taking.hpp"
 #include "kk/test/project_setup.hpp"
 #include "kk/test/support.hpp"
 
@@ -58,7 +60,7 @@ TEST_CASE("shop: a design takes a node, its code comes with the approval and onl
 
   const auto a = g.engine->approve("L0");
   REQUIRE_MESSAGE(a, (a ? "" : a.error().str()));
-  CHECK_MESSAGE(contains(*a, "from the shop: prices\n"), *a);
+  CHECK_MESSAGE(contains(*a, "from the library: prices\n"), *a);
   CHECK(g.has("blocks/prices/cache.py"));
   CHECK(g.has("blocks/prices/tests/unit/test_cache.py"));
   CHECK_FALSE(g.has("blocks/prices/prices.py"));  // no starter file beside it
@@ -84,7 +86,7 @@ TEST_CASE("shop: in C++ no architect writes the api of a node and no worker its 
   REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
   const auto a = g.engine->approve("L0");
   REQUIRE_MESSAGE(a, (a ? "" : a.error().str()));
-  CHECK_MESSAGE(contains(*a, "from the shop: prices\n"), *a);
+  CHECK_MESSAGE(contains(*a, "from the library: prices\n"), *a);
   CHECK(g.has("blocks/prices/api/cache.hpp"));
   CHECK(g.has("blocks/prices/tests/contract/cache_test.cpp"));
 
@@ -97,7 +99,7 @@ TEST_CASE("shop: in C++ no architect writes the api of a node and no worker its 
   const auto x = g.engine->expand("all", true);
   REQUIRE_MESSAGE(x, (x ? "" : x.error().str()));
   CHECK_MESSAGE(g.model.calls.size() == before + 4, *x);
-  CHECK_MESSAGE(contains(*x, "from the shop: net.limits\n"), *x);
+  CHECK_MESSAGE(contains(*x, "from the library: net.limits\n"), *x);
   CHECK(g.has("blocks/net/limits/api/rate_limiter.hpp"));
   const auto f = g.engine->approve("api");
   REQUIRE_MESSAGE(f, (f ? "" : f.error().str()));
@@ -133,7 +135,7 @@ TEST_CASE("shop: a change of a ticket names a node and is stored whole, the appr
   CHECK_FALSE(g.has("blocks/prices/cache.py"));
   const auto a = g.engine->approve("C-0001");
   REQUIRE_MESSAGE(a, (a ? "" : a.error().str()));
-  CHECK_MESSAGE(contains(*a, "from the shop: prices\n"), *a);
+  CHECK_MESSAGE(contains(*a, "from the library: prices\n"), *a);
   CHECK(g.has("blocks/prices/cache.py"));
   CHECK_FALSE(g.has("blocks/prices/prices.py"));
   g.no_errors();
@@ -150,6 +152,43 @@ TEST_CASE("shop: a node approved in C++ needs no architect any more (ADR 0096)")
   CHECK_FALSE_MESSAGE(contains(*a, "karkas expand cache"), *a);
   CHECK_FALSE_MESSAGE(contains(*a, "existing code"), *a);
   CHECK(project::StateStore(g.d.path()).load()->frozen_api.contains("cache"));
+}
+
+TEST_CASE("shop: beside C++ a block of the library in another language is finished too, nobody is asked for its headers (ADR 0103)") {
+  Prices g("cpp python");
+  g.card("app", "kind entry\nthread main\n");
+  g.model.tool("propose_change", {{"reason", "often"}, {"diff", "+ @block cache\n+ kind leaf\n+ origin shop:cache lang=python\n"}});
+  REQUIRE(g.start().task("ask for the prices once an hour"));
+  const auto a = g.engine->approve("C-0001");
+  REQUIRE_MESSAGE(a, (a ? "" : a.error().str()));
+  CHECK(g.has("blocks/cache/cache.py"));
+  CHECK_FALSE_MESSAGE(contains(*a, "karkas expand cache"), *a);
+  const auto before = g.model.calls.size();
+  const auto x = g.engine->expand("all", true);
+  REQUIRE_MESSAGE(x, (x ? "" : x.error().str()));
+  CHECK_MESSAGE(g.model.calls.size() == before, *x);
+  REQUIRE(g.engine->approve("api"));
+  const auto i = g.engine->implement("cache");
+  REQUIRE_MESSAGE(i, (i ? "" : i.error().str()));
+  CHECK_MESSAGE(g.model.calls.size() == before, *i);
+}
+
+TEST_CASE("shop: another variant of a block comes with the approval, no architect is sent to its headers (ADR 0103)") {
+  Prices g("cpp python");
+  g.card("app", "kind entry\nthread main\n");
+  g.model.tool("propose_change", {{"reason", "often"}, {"diff", "+ @block cache\n+ kind leaf\n+ origin shop:cache lang=cpp\n"}});
+  REQUIRE(g.start().task("ask for the prices once an hour"));
+  REQUIRE(g.engine->approve("C-0001"));
+  REQUIRE(g.has("blocks/cache/api/cache.hpp"));
+  const auto other = shop::take(g.d.path(), shop::built_in(), {"cache"}, {.language = "python", .bases = {"sqlite"}}, "human");
+  REQUIRE_MESSAGE(other, (other ? "" : other.error().str()));
+  const auto a = g.engine->approve(other->change.id);
+  REQUIRE_MESSAGE(a, (a ? "" : a.error().str()));
+  CHECK_MESSAGE(contains(*a, "from the library: cache\n"), *a);
+  CHECK_FALSE_MESSAGE(contains(*a, "karkas expand cache"), *a);
+  CHECK(g.has("blocks/cache/cache.py"));
+  CHECK_FALSE(g.has("blocks/cache/api"));
+  CHECK_FALSE(project::StateStore(g.d.path()).load()->frozen_api.contains("cache"));
 }
 
 TEST_CASE("shop: a project with imported code is told of no node and gets none from a model (ADR 0096)") {
