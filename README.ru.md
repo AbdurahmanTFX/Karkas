@@ -190,7 +190,7 @@ karkas test
 ```sh
 karkas ai                      # что есть
 karkas ai use deepseek         # или openai, gemini, openrouter, ollama, lmstudio, anthropic
-karkas ai connect claude       # или cursor, vscode, codex, gemini, agy (Antigravity), generic (.mcp.json)
+karkas ai connect claude       # или cursor, vscode, codex, gemini, agy, generic (.mcp.json)
 karkas ai disconnect claude
 ```
 
@@ -204,7 +204,7 @@ karkas talk "как кадр попадает в микшер?"           # ча
 karkas task "добавить эффект reverb"                # работа для агентов
 karkas debug "звук трещит"                          # ошибка: блок они найдут по схеме
 karkas library find "кэш, который переживает перезапуск"
-karkas library take cache --base sqlite             # изменение на утверждение: karkas approve C-0007
+karkas library take cache --base sqlite             # ждёт утверждения: karkas approve C-0007
 karkas check                                        # совпадают ли карточки и код
 karkas now                                          # где остановилась работа
 karkas cost --by role
@@ -235,7 +235,7 @@ api_key_env = "OLLAMA_API_KEY"     # имя переменной, а не сам
 cmake --preset dev && cmake --build --preset dev     # отладочная сборка с тестами
 ctest --preset dev                                   # 1969 тестов
 cmake --workflow --preset package-linux              # пакеты: build/package-linux/packages
-cmake --workflow --preset package-windows            # то же для Windows, кросс-компилятор MinGW-w64
+cmake --workflow --preset package-windows            # то же для Windows (MinGW-w64)
 ```
 
 Arch Linux: `sudo pacman -S cmake ninja gcc sqlite curl glfw`, а для сборки под Windows ещё `mingw-w64-gcc wine`.
@@ -259,7 +259,7 @@ Karkas сам — проект Karkas: папки в `src` — его блоки
 ```text
 src/base        текст, ошибки, файлы, процессы, графы, Markdown, встроенные тексты
 src/project     проект как данные: KSL, схема, karkas.toml, тикеты и другие записи
-src/analysis    что говорят код и карточки: факты tree-sitter, индекс SQLite, виды, дрейф, раскладка
+src/analysis    что говорят код и карточки: факты, индекс, виды, дрейф, раскладка
 src/guarantees  что гарантирует каждая часть блока: сравнение, поиск, сборка формул
 src/edit        изменения без модели: карточки, интерфейсы, генерация, импорт, заметки, команда
 src/build       сборка и тесты целевого проекта, разбор сбоев

@@ -1645,4 +1645,10 @@
   folder it runs in, and packing stops when a program names that folder (`cmake/MakePackages.cmake`).
 - Checked: 1969 of 1969 tests on Linux, `karkas check` 131 blocks, 0 errors, 23 warnings. The Linux packages need what those of 0.3.2 needed (glibc 2.38, libcurl, SQLite 3; the window OpenGL too); unpacked, installed into an empty folder and
   removed again; the packaged programs tried on the reference project, the window by a picture.
-- Seen while the pictures were taken: T-0023, a block a change proposes inside a group is not shown where the levels are opened in place. Open, with T-0017, T-0020, T-0021 and T-0022.
+- The build for Windows with its tests stopped wherever Karkas brings its libraries itself (`KARKAS_SYSTEM_DEPS=OFF`, the presets `windows` and `windows-native`): `kk_test_agents` used fmt without linking it. The programs were not touched by it.
+- All 99 test programs of that build under wine: 1765 of 1802 cases. Of the other 37, 26 need git and 9 Python or a Unix shell, which that wine does not have; one is a limit of time; one is T-0024.
+- That run found a fault of the program: `karkas spec tests` on Windows said that no test runs a line of C or C++. gcov compares the folder of the sources letter by letter, and Karkas gave it with `\`, CMake with `/`; the reason of a failed
+  test kept the path of the copy for the same cause. Repaired in `build.evidence.rig`, the packages are built after it. T-0024 is what is left: the counters lie under the path of the project twice, above 260 characters none is found.
+- The Windows packages need the same libraries of Windows as those of 0.3.2; unpacked and tried under wine: the command line on the reference project, the window with its schema and the library by pictures. Not checked: a real Windows, and a
+  real model for "Find with AI" and for the new order of a repair.
+- Seen while the pictures were taken: T-0023, a block a change proposes inside a group is not shown where the levels are opened in place. Open, with T-0017, T-0020, T-0021, T-0022 and T-0024.

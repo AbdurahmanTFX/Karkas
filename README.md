@@ -192,7 +192,7 @@ karkas test
 ```sh
 karkas ai                      # what there is
 karkas ai use deepseek         # or openai, gemini, openrouter, ollama, lmstudio, anthropic
-karkas ai connect claude       # or cursor, vscode, codex, gemini, agy (Antigravity), generic (.mcp.json)
+karkas ai connect claude       # or cursor, vscode, codex, gemini, agy, generic (.mcp.json)
 karkas ai disconnect claude
 ```
 
@@ -236,7 +236,7 @@ libraries come from the system or are fetched at pinned versions.
 cmake --preset dev && cmake --build --preset dev     # debug build with tests
 ctest --preset dev                                   # 1969 tests
 cmake --workflow --preset package-linux              # packages in build/package-linux/packages
-cmake --workflow --preset package-windows            # the same for Windows, cross-compiled with MinGW-w64
+cmake --workflow --preset package-windows            # the same for Windows (MinGW-w64)
 ```
 
 Arch Linux: `sudo pacman -S cmake ninja gcc sqlite curl glfw`, and `mingw-w64-gcc wine` for the Windows build.
@@ -260,7 +260,7 @@ Karkas is itself a project of Karkas: the folders of `src` are its blocks, each 
 ```text
 src/base        text, errors, files, processes, graphs, Markdown, embedded texts
 src/project     a project as data: KSL, the schema, karkas.toml, tickets and the other records
-src/analysis    what the code and the cards say: tree-sitter facts, SQLite index, views, drift, layout
+src/analysis    what the code and the cards say: facts, the index, views, drift, layout
 src/guarantees  what each part of a block guarantees: comparing, searching, assembling formulas
 src/edit        changes made without a model: cards, interfaces, generation, import, notes, team
 src/build       the target project built and tested, its failures read
@@ -269,7 +269,7 @@ src/models      the AIs: APIs, command-line clients, cost, connection
 src/agents      roles, tools, the engine from an idea to a closed ticket
 src/apps        karkas (the command line), the MCP server, karkas-gui (the window)
 tests/          integration tests, helpers, fixtures, golden files
-templates/      prompts, templates of target projects, the ready blocks (embedded into the program)
+templates/      prompts, templates of target projects, the ready blocks (in the program)
 packaging/      icon, menu entry, install scripts, Windows resources
 docs/           SPEC.txt (the specification, in Russian), adr/ (decisions), progress.md
 ```
