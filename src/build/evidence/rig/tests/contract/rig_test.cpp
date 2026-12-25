@@ -430,7 +430,8 @@ TEST_CASE("rig: the scripts a test is made of") {
 }
 
 TEST_CASE("rig: why a test failed, in a few lines") {
-  const fs::path tree = "/tmp/copy/tree";
+  auto tree = fs::path("/tmp/copy/tree");
+  tree.make_preferred();  // Windows writes the folder of the copy with \, compilers name their files with / there too
   build::TestRan r;
   for (int i = 0; i < 20; ++i) r.output += "line " + std::to_string(i) + "\n";
   CHECK(contains(build::why_failed(r, tree), "line 19"));  // nothing in it looks like the reason: its end

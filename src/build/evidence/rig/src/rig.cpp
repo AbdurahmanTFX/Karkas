@@ -469,7 +469,7 @@ Result<std::unique_ptr<IRig>> make_rig(const fs::path& root, const project::Conf
 
 std::string why_failed(const TestRan& ran, const fs::path& tree) {
   constexpr std::ptrdiff_t kLines = 12;
-  const auto lines = base::split(base::replace_all(ran.output, tree.string() + "/", ""), '\n', false);
+  const auto lines = base::split(base::replace_all(ran.output, tree.generic_string() + "/", ""), '\n', false);
   auto first = std::ranges::find_if(lines, [](const std::string& line) {
     const auto s = base::to_lower(line);
     return std::ranges::any_of(std::array{"error", "fail", "assert", "exception", "panic"}, [&](const char* w) { return base::contains(s, w); });

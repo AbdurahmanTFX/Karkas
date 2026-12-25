@@ -11,4 +11,6 @@ target_compile_definitions(kk_test_support PUBLIC
 
 # The agents without a network: a model that answers from a script, a build that is faked.
 add_library(kk_test_agents STATIC scripted.cpp)
-target_link_libraries(kk_test_agents PUBLIC kk_test_support kk_agents_types kk_build_testing kk_project_config nlohmann_json::nlohmann_json)
+target_link_libraries(kk_test_agents
+  PUBLIC kk_test_support kk_agents_types kk_build_testing kk_project_config nlohmann_json::nlohmann_json
+  PRIVATE fmt::fmt)

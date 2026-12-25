@@ -31,11 +31,11 @@ part    lines code=5d594443b829a05c lines.cpp lines.hpp
 part    rig code=14adff1c1b3c1ef2 rig.cpp rig.hpp
 give    lines.G1 parses(ran_lines, gcov_report) ev=read_gcov at=307d92187dfdb058
 give    lines.G2 parses(ran_lines, lcov_report) ev=read_lcov at=5912283de1ffba9d
-give    lines.G3 reads(ran_lines) ev=lines_of_run at=d095d163047d4971
+give    lines.G3 reads(ran_lines) ev=lines_of_run at=e6467a9b48ab6b0d
 give    rig.G1 builds(project_copy) ev=Rig::sync at=19641ba3bf4e2619
 give    rig.G2 builds(test_program) ev=Rig::build at=2dc1a018a01db01d
 give    rig.G3 computes(test_list) ev=Rig::tests at=ff5f6b2b12280299
 give    rig.G4 measures(test_run) ev=Rig::run at=7536d9290c59baf7
-give    rig.G5 reports(test_failure, reader) ev=why_failed at=240354e12d7a9b9c
+give    rig.G5 reports(test_failure, reader) ev=why_failed at=954f9c8fd13beb64
 need    rig.A1 reads(ran_lines)
 need    rig.A2 stores(project_config) by=project.config

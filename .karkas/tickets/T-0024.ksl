@@ -1,0 +1,8 @@
+@ticket T-0024
+kind    bug
+origin  agent
+status  open
+symptom On Windows karkas spec tests finds no lines where the folder of the project has a long name
+fact    found at src/build/evidence/rig/src/rig.cpp:246
+fact    evidence The 0.4.1 program under wine with GCC of MSYS2, a C++ project of one block: in a folder of 60 characters its 3 tests belong to the block, in one of 76 characters to nothing. The counters of a run lie in .karkas/cache/evidence/tests/runs/N under the whole path of the object file, so that path stands twice in the name, and beyond 260 characters std::filesystem of MinGW lists no folder. The test of the rig about the cases of a program Karkas builds fails there for the same reason. GCOV_PREFIX_STRIP with the depth of the build folder would leave the second half away.
+fact    block build.evidence.rig

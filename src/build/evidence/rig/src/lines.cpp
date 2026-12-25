@@ -214,7 +214,7 @@ Result<RanLines> lines_of_run(const fs::path& counts, const fs::path& tree, cons
   for (std::size_t i = 0; i < files.size(); i += kAtOnce) {
     base::RunOptions o;
     o.argv = tool;
-    o.argv.insert(o.argv.end(), {"-t", "-r", "-s", tree.string()});
+    o.argv.insert(o.argv.end(), {"-t", "-r", "-s", tree.generic_string()});  // gcov compares letter by letter, and CMake writes / on Windows too
     o.argv.insert(o.argv.end(), files.begin() + static_cast<std::ptrdiff_t>(i), files.begin() + static_cast<std::ptrdiff_t>(std::min(i + kAtOnce, files.size())));
     o.cwd = counts;
     o.max_output = kMostReport;
