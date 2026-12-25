@@ -2,6 +2,7 @@
 // The nodes of the shop (docs/adr/0096): ready blocks with their formulas, their code in several languages and its tests. A node is a
 // folder of text: node.ksl and a folder for each variant of its code that is laid out like the folder of a block of its language. A
 // variant (docs/adr/0103) is a language, "python", or a language and what the code stands on there, "python.sqlite".
+#include <cstddef>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -91,5 +92,19 @@ std::vector<const Node*> with_taken(const Catalogue& c, const Node& n);
 Result<const Node*> node_named(const Catalogue& c, const std::string& id);
 // By words of any language, the best first: names, synonyms, what the node is for and what it guarantees.
 std::vector<const Node*> find_words(const Catalogue& c, std::string_view words);
+struct Found {
+  const Node* node = nullptr;
+  double score = 0;  // beside that of another node for the same words
+};
+std::vector<Found> score_words(const Catalogue& c, std::string_view words);
+// Another form of a word is that word: "entry" and "entries", "ÑÑÐ¾Ðº" and "ÑÑÐ¾ÐºÐ°".
+bool same_word(std::string_view a, std::string_view b);
+// How much of what `asked` says is said in `text`; words every sentence has are left out.
+struct Said {
+  double share = 0;       // of its words, 0 to 1
+  std::size_t words = 0;  // it has
+  std::size_t found = 0;  // of them
+};
+Said said_in(std::string_view asked, std::string_view text);
 
 }  // namespace kk::shop

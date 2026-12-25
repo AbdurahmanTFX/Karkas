@@ -3,6 +3,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -53,36 +54,38 @@ using Blocks = std::set<std::string>;
 // any other one grows by each node that does; a set that holds another one is dropped.
 struct Search {
   const Catalogue& c;
-  std::map<std::string, Blocks> brings;  // a node -> itself and what it takes
+  std::vector<const Node*> choices;      // the nodes to choose from
+  std::map<std::string, Blocks> brings;  // each of them -> itself and what it takes
 
-  explicit Search(const Catalogue& catalogue) : c(catalogue) {
+  Search(const Catalogue& catalogue, const std::function<bool(const Node&)>& may) : c(catalogue) {
     for (const auto& n : c.nodes) {
-      if (!n.block) continue;
+      if (!n.block || (may && !may(n))) continue;
+      choices.push_back(&n);
       for (const auto* t : with_taken(c, n)) brings[n.id].insert(t->id);
     }
   }
 
-  // The best guarantee of each node for a need: of the same kind as asked where somebody has that, else for one kind of it.
+  // The best guarantee of each node for a need: of the same kind as asked where somebody has that, else for one kind of it. What comes with
+  // a node and may not be chosen itself gives through it.
   [[nodiscard]] std::map<std::string, Cover> givers(const Claim& need) const {
     std::map<std::string, Cover> strict, kinds;
-    for (const auto& n : c.nodes) {
-      if (!n.block) continue;
+    for (const auto* n : choices) {
       std::optional<Cover> best;
-      for (const auto& g : n.block->gives) {
-        const auto f = fit(c.words, g.claim, need);
-        if (f && *f != Fit::Near && (!best || *f < best->fit)) best = Cover{need, n.id, g.ref(), g.claim, *f};
+      for (const auto& id : brings.at(n->id)) {
+        if (id != n->id && brings.contains(id)) continue;
+        const auto cover = cover_of(c, *c.find(id), need);
+        if (cover && (!best || cover->fit < best->fit)) best = cover;
       }
-      if (best) (best->fit == Fit::Kind ? kinds : strict).emplace(n.id, *best);
+      if (best && best->fit != Fit::Near) (best->fit == Fit::Kind ? kinds : strict).emplace(n->id, *best);
     }
     return strict.empty() ? kinds : strict;
   }
 
   [[nodiscard]] std::vector<Cover> near(const Claim& need) const {
     std::vector<std::pair<guarantees::Level, Cover>> found;
-    for (const auto& n : c.nodes) {
-      if (!n.block) continue;
-      for (const auto& g : n.block->gives) {
-        if (const auto level = guarantees::claim_level(c.words, g.claim, need)) found.emplace_back(*level, Cover{need, n.id, g.ref(), g.claim, Fit::Near});
+    for (const auto* n : choices) {
+      for (const auto& g : n->block->gives) {
+        if (const auto level = guarantees::claim_level(c.words, g.claim, need)) found.emplace_back(*level, Cover{need, n->id, g.ref(), g.claim, Fit::Near});
       }
     }
     std::ranges::stable_sort(found, {}, &std::pair<guarantees::Level, Cover>::first);
@@ -114,7 +117,8 @@ Option option_of(const Search& s, const Blocks& set, const std::vector<std::map<
     o.covers.push_back(*best);
   }
   for (const auto& id : set) {
-    const bool taken = std::ranges::any_of(set, [&](const std::string& other) { return other != id && s.brings.at(other).contains(id); });
+    // What comes along with another one may be no choice itself.
+    const bool taken = std::ranges::any_of(set, [&](const std::string& other) { return other != id && s.brings.contains(other) && s.brings.at(other).contains(id); });
     if (!taken) o.nodes.push_back(id);
   }
   for (const auto& id : o.nodes) {
@@ -221,6 +225,16 @@ std::string_view to_string(Fit f) {
   return "";
 }
 
+std::optional<Cover> cover_of(const Catalogue& c, const Node& n, const Claim& need) {
+  std::optional<Cover> best;
+  if (!n.block) return best;
+  for (const auto& g : n.block->gives) {
+    const auto f = fit(c.words, g.claim, need);
+    if (f && (!best || *f < best->fit)) best = Cover{need, n.id, g.ref(), g.claim, *f};
+  }
+  return best;
+}
+
 Result<Claim> need_of(const Catalogue& c, std::string_view text) {
   if (const auto ref = project::parse_claim_ref(base::trim(text)); ref && ref->letter == 'G') {
     const auto* n = c.find(ref->part);
@@ -239,8 +253,8 @@ Result<Claim> need_of(const Catalogue& c, std::string_view text) {
   return claim;
 }
 
-Choice pick(const Catalogue& c, const std::vector<Claim>& needs, std::size_t most) {
-  const Search s(c);
+Choice pick(const Catalogue& c, const std::vector<Claim>& needs, std::size_t most, const std::function<bool(const Node&)>& may) {
+  const Search s(c, may);
   Choice out;
   std::vector<std::map<std::string, Cover>> givers;
   std::vector<Blocks> sets{{}};

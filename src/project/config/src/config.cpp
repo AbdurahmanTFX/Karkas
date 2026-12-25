@@ -125,8 +125,9 @@ int block_level(std::string_view block) {
 }
 
 namespace {
+// The work on a leaf, and the look through the library, which is about no level at all.
 bool leaf_role(std::string_view role) {
-  static const std::set<std::string, std::less<>> kRoles = {"worker", "tester", "integration_tester", "composer", "marker", "critic", "linker"};
+  static const std::set<std::string, std::less<>> kRoles = {"worker", "tester", "integration_tester", "composer", "marker", "critic", "linker", "librarian"};
   return kRoles.contains(role);
 }
 }  // namespace

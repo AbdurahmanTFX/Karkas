@@ -8,5 +8,7 @@ fn      call(c) -> ToolOutcome
 fn      reads() -> vector<string>
 fn      terminal() -> bool
 fn      said(text) -> void
+fn      to_json(advised) -> string
+fn      read_advised(line) -> optional<Advised>
 use     base.text
 use     models.types

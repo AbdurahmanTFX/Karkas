@@ -14,6 +14,8 @@
 #include <vector>
 
 #include "app.hpp"
+#include "kk/agents/advice.hpp"
+#include "kk/agents/engine.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/project_files.hpp"
@@ -112,14 +114,40 @@ int verify(const shop::Catalogue& c, const Verify& o) {
   return weak > 0 ? 1 : 0;
 }
 
+// The options that describe a block; the words are read into `words` first, they come one by one.
+void describes(CLI::App* cmd, shop::Wanted& w, std::vector<std::string>& words) {
+  cmd->add_option("words", words, "what the block must do, in any words");
+  cmd->add_option("--function", w.functions, "a function it must have: \"put(key, value)\". Several: one --function each")->allow_extra_args(false);
+  cmd->add_option("--gives", w.gives, "what it must guarantee: in words, as a claim \"keeps(session)\", or as one of a node, cache.G3. Several: one --gives each")->allow_extra_args(false);
+  cmd->add_option("--topic", w.filter.group, "only of this topic: app | data | game | reliability | web | work | kit");
+  cmd->add_option("--lang", w.filter.language, "only with code in cpp | python | javascript");
+  cmd->add_option("--base", w.filter.base, "only with code that stands on this: sqlite | argon2");
+}
+
+std::string advised_text(const shop::Catalogue& c, const agents::Advised& a) {
+  std::string text;
+  for (const auto& x : a.blocks) {
+    const auto* on = c.find(x.node)->stands_on(x.base);
+    text += fmt::format("{}{}: {}\n", x.node, on == nullptr ? "" : " on " + on->name, x.why);
+    if (!x.lacks.empty()) text += "  lacks: " + x.lacks + "\n";
+    text += fmt::format("  karkas shop take {}{}\n", x.node, x.base.empty() ? "" : " --base " + x.base);
+  }
+  if (a.blocks.empty()) text += "the shop has no such block\n";
+  if (!a.missing.empty()) text += "missing: " + a.missing + "\n";
+  if (!a.model.empty()) text += a.model + (a.cost > 0 ? fmt::format(", ${:.4f}", a.cost) : "") + "\n";
+  return text;
+}
+
 AutoRegister reg([](CLI::App& cli, App& app) {
   static std::vector<std::string> folders, nodes, needs, words;
   static std::string node, block, to, as;
-  static bool russian = false;
+  static bool russian = false, as_json = false;
+  static shop::Wanted wanted;
   static Verify checks;
   static shop::Ask ask;
 
-  auto* cmd = cli.add_subcommand("shop", "ready blocks with tested code (cache, login, job queue, ...): find one, take it into the project");
+  auto* cmd = cli.add_subcommand("shop", "ready blocks with tested code (cache, login, job queue, ...), the library: find one, take it into the project");
+  cmd->alias("library");
   cmd->require_subcommand(1);
   cmd->fallthrough();
   cmd->add_option("--folder", folders, "one more folder of nodes, beside those of [shop] folders");
@@ -131,9 +159,24 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   };
   cmd->add_subcommand("list", "every node, by group")->callback([says] { says({.russian = russian}); });
 
-  auto* find = cmd->add_subcommand("find", "nodes by words, in any order: karkas shop find sign in");
-  find->add_option("words", words, "what you look for")->required();
-  find->callback([says] { says({.words = base::join(words, " "), .russian = russian}); });
+  auto* find = cmd->add_subcommand("find", "nodes that do what you describe, in a few words or line by line, without a model: karkas shop find sign in; karkas shop find --function \"take()\"");
+  describes(find, wanted, words);
+  find->callback([says] {
+    wanted.words = base::join(words, " ");
+    if (wanted == shop::Wanted{}) die("say what the block must do: karkas shop find sign in, --function \"put(key, value)\", --gives \"nothing is lost\"");
+    says({.wanted = wanted, .russian = russian});
+  });
+
+  auto* asked = cmd->add_subcommand("ask", "a model reads what every node does and names those that do what you describe, with its reasons");
+  describes(asked, wanted, words);
+  asked->add_flag("--json", as_json, "the answer in one line of JSON, for a program");
+  asked->callback([&app] {
+    wanted.words = base::join(words, " ");
+    const auto c = catalogue(app.root(), folders);
+    const auto r = engine(app)->advise(c, wanted, russian ? "Russian" : "");
+    if (!r) out(std::unexpected(r.error()));
+    std::cout << (as_json ? agents::to_json(*r) + "\n" : advised_text(c, *r));
+  });
 
   auto* show = cmd->add_subcommand("show", "one node: its functions, guarantees, the variants of its code and what its tests notice");
   show->add_option("node", node)->required();

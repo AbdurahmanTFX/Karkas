@@ -1,0 +1,17 @@
+@block agents.engine.formulas.librarian
+purpose a model looks through the ready blocks for the one somebody describes
+kind    leaf
+thread  any
+est     S
+fn      advise(desk, catalogue, wanted, language) -> Result<Advised>
+call    agents.engine.desk:prompt
+call    agents.engine.formulas.asking:ask
+call    agents.tools:taken
+call    shop.catalogue:with_taken
+call    shop.wanted:match
+call    shop.wanted:passes
+use     agents.types
+use     base.text
+use     project.model
+inv     only blocks that are in the library are named, each with a reason
+inv     what the filter leaves out no model reads about

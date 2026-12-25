@@ -11,6 +11,9 @@ fn      find_words(catalogue, words) -> vector<const Node*>
 fn      node_named(catalogue, id) -> Result<const Node*>
 fn      language_of(variant) -> string
 fn      base_of(variant) -> string
+fn      score_words(catalogue, words) -> vector<Found>
+fn      same_word(a, b) -> bool
+fn      said_in(asked, text) -> Said
 use     base.os
 use     base.templates
 use     base.text
@@ -21,13 +24,13 @@ use     project.schema
 inv     a broken node hides no other one, what is wrong with it is said
 inv     a node Karkas brings has every case it names in every language it has code for
 inv     every variant of a node passes the same tests: own code, or code that stands on something else
-part    nodes code=441cb589fdd25e56 catalogue.cpp catalogue.hpp
-part    finding code=f57abaebce3d758b find.cpp
+part    nodes code=b174dfd307425a42 catalogue.cpp catalogue.hpp
+part    finding code=2adfdb06133aa404 find.cpp
 give    nodes.G1 parses(node, ksl_text) ev=parse_checked,read_lines,read_node at=bee29227b7225a1a
 give    nodes.G2 builds(catalogue) ev=add_folder,built_in,open_shop at=b2cbe8fabf0f576e
 give    nodes.G3 verifies(node) ev=check_node at=322e2563f00d3d57
 give    nodes.G4 computes(companion) ev=with_taken at=fa1691ec6307a159
-give    finding.G1 orders(node) ev=find_words at=55136a43fac09e6f
+give    finding.G1 orders(node) ev=find_words at=0c6afa4e45470447
 need    nodes.A1 parses(dictionary, ksl_text)
 need    nodes.A2 stores(project_config) by=project.config
 need    finding.A1 builds(catalogue)

@@ -84,6 +84,7 @@ tester       = "cheap"
 # translator = "cheap"    # says a request in the words of the project (karkas spec find)
 # localizer  = "medium"   # reads the parts found for a bug and names the lines
 # linker     = "cheap"    # says which guarantees a test checks (karkas spec link)
+# librarian  = "cheap"    # looks through the ready blocks for the one you describe (karkas shop ask, the tab "Library")
 
 # Models per part of the block tree (ADR 0011). A block's own choice beats its level, a level
 # beats [roles].

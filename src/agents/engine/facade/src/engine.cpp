@@ -12,6 +12,7 @@
 #include "kk/agents/implement.hpp"
 #include "kk/agents/finding.hpp"
 #include "kk/agents/leaf_outcome.hpp"
+#include "kk/agents/librarian.hpp"
 #include "kk/agents/marking.hpp"
 #include "kk/agents/proving.hpp"
 #include "kk/agents/talk.hpp"
@@ -67,6 +68,7 @@ Result<std::string> Engine::link(const ProvingOptions& o) {
 }
 Result<std::string> Engine::link_estimate(const ProvingOptions& o) { return agents::link_estimate(*desk_, o); }
 Result<std::string> Engine::prove(const std::string& block) { return agents::prove(*desk_, block); }
+Result<Advised> Engine::advise(const shop::Catalogue& c, const shop::Wanted& wanted, const std::string& language) { return agents::advise(*desk_, c, wanted, language); }
 
 Result<std::string> Engine::task(const std::string& description, const std::string& scope, const std::string& agent) {
   return agents::task(*desk_, description, scope, agent);

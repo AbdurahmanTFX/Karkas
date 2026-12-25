@@ -4,14 +4,17 @@
 
 #include <chrono>
 #include <filesystem>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "kk/agents/advice.hpp"
 #include "kk/base/platform.hpp"
 #include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
 #include "kk/shop/catalogue.hpp"
+#include "kk/test/ai_server.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -47,6 +50,7 @@ struct Project {
     args.insert(args.end(), {"--project", d.path().string()});
     o.argv.insert(o.argv.end(), args.begin(), args.end());
     o.cwd = d.path();
+    o.env = {{"XDG_CONFIG_HOME", (d / "nobody").string()}};  // not the settings of whoever runs the tests: they may name a real AI
     o.timeout = std::chrono::seconds(300);
     const auto x = base::run(o);
     REQUIRE(x);
@@ -202,6 +206,46 @@ TEST_CASE("shop: nodes on SQLite in the place of their own code, and back into a
     CHECK(base::join(shop::check_node(c, is), "\n") == "");
   }
 }
+
+TEST_CASE("shop: a block described line by line, and what is only of a kind (ADR 0103)") {
+  const Project p("python");
+  const auto found = p.karkas({"shop", "find", "--function", "take()", "--function=add(job)", "--gives", "a job whose worker failed comes back", "--lang", "python", "--base", "sqlite"});
+  CHECK_MESSAGE(contains(found, "job_queue"), found);
+  CHECK_MESSAGE(contains(found, "has take(): take() -> job"), found);
+  CHECK_MESSAGE(contains(found, "near add(job): add(job, urgency) -> int"), found);
+  const auto work = p.karkas({"library", "find", "--topic", "work"});
+  CHECK_MESSAGE(contains(work, "scheduler"), work);
+  CHECK_FALSE(contains(work, "passwords"));
+  const auto nothing = p.karkas({"shop", "find"}, 1);
+  CHECK_MESSAGE(contains(nothing, "say what the block must do"), nothing);
+}
+
+#ifndef _WIN32  // docs/adr/0046
+TEST_CASE("shop: a model reads the library when it is asked to, its answer for a person and for a program (ADR 0103)") {
+  const Project p("python");
+  test::AiServer ai;
+  test::write(p.d / "karkas.toml", base::replace_all(ai.config(), "[models.medium]", "[models.cheap]"));
+  CHECK(contains(p.karkas({"shop", "ask"}, 1), "describe the block that is needed"));
+  CHECK(ai.requests().empty());
+
+  const nlohmann::json cache = {{"block", "cache"}, {"base", "sqlite"}, {"why", "keeps pages for a while"}, {"lacks", "no limit in bytes"}};
+  ai.calls("blocks", {{"blocks", nlohmann::json::array({cache})}});
+  const auto told = p.karkas({"shop", "ask", "remember", "pages", "--function", "get(url)"});
+  CHECK_MESSAGE(contains(told, "cache on SQLite: keeps pages for a while\n  lacks: no limit in bytes\n  karkas shop take cache --base sqlite\n"), told);
+  CHECK_MESSAGE(contains(told, "stand-in, $0.0001"), told);  // who answered and what it took
+  REQUIRE(ai.requests().size() == 1);
+  CHECK(contains(ai.requests()[0].dump(), "remember pages\\nfunctions: get(url)"));
+
+  ai.calls("blocks", {{"blocks", nlohmann::json::array()}, {"missing", "it would have to draw maps"}});
+  const auto lines = base::split(base::trim(p.karkas({"shop", "ask", "a map of the city", "--json", "--ru"})), '\n');
+  const auto answer = agents::read_advised(lines.back());
+  REQUIRE_MESSAGE(answer, base::join(lines, "\n"));
+  CHECK(answer->blocks.empty());
+  CHECK(answer->missing == "it would have to draw maps");
+  CHECK(answer->model == "stand-in");
+  CHECK(contains(ai.requests().back().dump(), "in Russian"));
+}
+#endif
 
 TEST_CASE("shop: a base no node of the choice stands on is said, with those there are (ADR 0103)") {
   const Project p("python");

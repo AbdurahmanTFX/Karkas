@@ -162,6 +162,10 @@ TEST_CASE("mcp: the shop is offered where a node can be taken, and what it is as
   };
   CHECK(base::contains(call(json::object()), "reliability\n"));
   CHECK(base::contains(call({{"words", "sign in"}}), "login"));
+  CHECK(base::contains(call({{"functions", {"put(key, value)", "get(key)"}}, {"gives", "there are never more entries than the limit"}}), "has there are never more entries than the limit: cache.G4"));
+  const auto kept = call({{"topic", "data"}, {"language", "python"}, {"base", "sqlite"}});
+  CHECK(base::contains(kept, "cache"));
+  CHECK_FALSE(base::contains(kept, "login"));
   CHECK(base::contains(call({{"node", "cache"}}), "functions: get(key) -> value"));
   CHECK(base::contains(call({{"needs", {"passwords.G1"}}}), "passwords: 1 block"));
   CHECK(base::contains(call({{"needs", "passwords.G1"}}), "passwords: 1 block"));  // one, not in a list

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "kk/base/text.hpp"
@@ -120,6 +121,21 @@ TEST_CASE("lattice: the conditions of a guarantee count") {
   CHECK(always.options[0].covers[0].need.str() == "rejects(stranger)");
 }
 
+TEST_CASE("lattice: the guarantee of one node that is the closest to a need") {
+  const auto cover = [](const std::string& node, const std::string& need) {
+    const auto c = shop::cover_of(toys(), *toys().find(node), *project::parse_claim(need));
+    REQUIRE((!c || c->node == node));
+    return c ? std::pair(c->give, c->fit) : std::pair(std::string("nothing"), Fit::Near);
+  };
+  CHECK(cover("box", "keeps(parcel)") == std::pair(std::string("box.G1"), Fit::Exact));
+  CHECK(cover("box", "keeps(heavy_parcel)") == std::pair(std::string("box.G1"), Fit::Stronger));
+  CHECK(cover("safe", "keeps(thing)") == std::pair(std::string("safe.G1"), Fit::Kind));
+  // Only while it is expired: no choice is offered for that, but it is the closest there is.
+  CHECK(cover("shelf", "drops(parcel)") == std::pair(std::string("shelf.G2"), Fit::Near));
+  CHECK(cover("guard", "keeps(parcel)").first == "nothing");
+  CHECK(cover("hall", "keeps(parcel)").first == "nothing");  // a kit gives nothing itself
+}
+
 TEST_CASE("lattice: what nobody gives is said, and nothing is offered for it") {
   const auto c = shop::pick(toys(), claims({"computes(ticket)"}));
   CHECK(c.options.empty());
@@ -132,6 +148,18 @@ TEST_CASE("lattice: no more options than asked for") {
   const auto c = shop::pick(toys(), claims({"keeps(thing)"}), 2);
   CHECK(options(c) == "safe[safe]; shelf[shelf]");
   CHECK(c.cut);
+}
+
+TEST_CASE("lattice: only of the nodes that may be named, what one of them takes comes along") {
+  const auto without = [](const std::string& out, const std::vector<std::string>& needs) {
+    return shop::pick(toys(), claims(needs), 5, [&](const shop::Node& n) { return n.id != out; });
+  };
+  CHECK(options(without("shelf", {"keeps(parcel)"})) == "box[box]");
+  CHECK(options(without("box", {"verifies(ticket)", "keeps(parcel)"})) == "clerk[box clerk]");
+  const auto nobody = without("guard", {"rejects(stranger)"});
+  CHECK(nobody.options.empty());
+  CHECK(nobody.open.size() == 1);
+  CHECK(nobody.closest.empty());
 }
 
 TEST_CASE("lattice: what a person writes as a need") {

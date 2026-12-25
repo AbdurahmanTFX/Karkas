@@ -136,6 +136,7 @@ call    apps.mcp:handle
 call    analysis.index:take_facts
 call    shop.catalogue:language_of
 call    shop.catalogue:base_of
+call    agents.engine.facade:advise
 use     base.os
 use     base.templates
 use     base.text

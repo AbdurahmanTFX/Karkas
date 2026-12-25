@@ -267,17 +267,21 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
     };
     t.push_back({"kk_shop",
                  "Ready blocks with tested code (cache, login, job queue, undo, ...): look here before you design a block of your own. Nothing: the "
-                 "list. take: proposes the change that brings them; their code comes when the user approves it.",
+                 "list. words, functions, gives: those that do this, each line answered. take: proposes the change that brings them; their code comes "
+                 "when the user approves it.",
                  {{"type", "object"},
                   {"properties",
-                   {{"words", str_prop("what you look for, in any words")},
+                   {{"words", str_prop("what the block must do, in any words")},
+                    {"functions", list("functions it must have: \"put(key, value)\"")},
+                    {"gives", list("what it must guarantee, in plain words: \"a job is not lost by a restart\"")},
+                    {"topic", str_prop("only of this topic: app | data | game | reliability | web | work | kit")},
                     {"node", str_prop("all of one: its functions, guarantees, variants of its code")},
                     {"needs", list("guarantees you want, as claims: \"keeps(session)\", or \"passwords.G1\"; the smallest choices that give them")},
                     {"take", list("nodes to bring into the project")},
                     {"into", str_prop("take: a group of the project; empty = the top level")},
                     {"users", list("take: the blocks that call them, they get the links")},
-                    {"language", str_prop("take: cpp | python | javascript, where the project has several or `lang auto`")},
-                    {"base", list("take: what the code stands on, where a node has such a variant (node=... names them): sqlite, argon2")}}}}});
+                    {"language", str_prop("cpp | python | javascript: only with code in it; take: which one, where the project has several or `lang auto`")},
+                    {"base", list("what the code stands on, sqlite or argon2: only with such code; take: that one, where a node has it (node=... says so)")}}}}});
   }
   if (o.run_tests) {
     t.push_back({"kk_run_tests", "Build and run the tests of a block subtree (no model involved); returns a compact summary; failures that "
@@ -667,14 +671,17 @@ std::string drift_tool(const Call& c, analysis::Index& idx) {
 // kk_shop: a person approves what is taken, and only a person brings a node into imported code (docs/adr/0096).
 std::string shop_tool(const Call& c, const std::filesystem::path& root) {
   shop::Ask ask;
-  ask.words = c.arg("words");
+  const auto lines = [&](const char* key) { return c.args.contains(key) && c.args[key].is_string() ? std::vector{c.arg(key)} : c.strings(key); };
+  ask.wanted = {.words = c.arg("words"), .functions = lines("functions"), .gives = lines("gives"), .filter = {.group = c.arg("topic")}};
   ask.node = c.arg("node");
-  ask.needs = c.args.contains("needs") && c.args["needs"].is_string() ? std::vector{c.arg("needs")} : c.strings("needs");
+  ask.needs = lines("needs");
   ask.take = c.names("take");
   ask.how.into = c.arg("into");
   ask.how.language = c.arg("language");
   ask.how.bases = c.names("base");
   ask.how.users = c.names("users");
+  ask.wanted.filter.language = ask.how.language;
+  if (!ask.how.bases.empty()) ask.wanted.filter.base = ask.how.bases.front();
   auto r = shop::answer(root, shop::open_shop(root), ask, "mcp");
   if (r && !ask.take.empty()) *r += "Stop here: ask the user to review and approve it (karkas-gui tab Changes, or the command above).\n";
   return c.of(r);

@@ -21,6 +21,7 @@ std::string tr_role(const std::string& role) {
   if (role == "architect") return tr("architect");
   if (role == "ask") return tr("question");
   if (role == "assistant") return tr("assistant");
+  if (role == "librarian") return tr("librarian");
   return role;
 }
 

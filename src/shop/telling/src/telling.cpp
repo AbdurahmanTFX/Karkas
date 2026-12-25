@@ -52,6 +52,21 @@ std::string_view how(Fit f) {
   return "";
 }
 
+constexpr std::size_t kMostHits = 8;  // told of a description line by line: the others have less of it
+
+// "has get(key): get(key) -> value", "near count(): size() -> int", "lacks fly()", of a kit with who of it does so. What only the code on a
+// base gives is said with the base: "has survives a restart: on SQLite: ...".
+std::string row_text(const Catalogue& c, const Node& n, const Row& r, bool function, bool russian) {
+  if (r.match == Match::No) return "lacks " + r.asked;
+  const auto& has = *c.find(r.node);
+  const bool own = r.node == n.id;
+  std::string what;
+  if (const auto* on = has.stands_on(r.base); on != nullptr) what = fmt::format("{}on {}: {}", own ? "" : r.node + " ", on->name, russian && !on->ru.empty() ? on->ru : on->text);
+  else if (function) what = has.block->ports[r.at].signature() + (own ? "" : " of " + r.node);
+  else what = has.block->gives[r.at].ref();
+  return fmt::format("{} {}: {}", r.match == Match::Yes ? "has" : "near", r.asked, what);
+}
+
 std::string cover_text(const Cover& c) { return c.give + (c.fit == Fit::Exact ? "" : " " + c.claim.str() + std::string(how(c.fit))); }
 
 }  // namespace
@@ -68,10 +83,11 @@ std::string list_text(const std::vector<const Node*>& nodes, bool russian) {
   return out;
 }
 
-std::string list_text(const Catalogue& c, bool russian) {
+std::string list_text(const Catalogue& c, bool russian, const Filter& only) {
   std::map<std::string, std::vector<const Node*>> groups;
   std::vector<const Node*> all;
   for (const auto& n : c.nodes) {
+    if (!passes(c, n, only)) continue;
     all.push_back(&n);
     groups[n.group].push_back(&n);
   }
@@ -84,6 +100,22 @@ std::string list_text(const Catalogue& c, bool russian) {
     if (group != kKit) add(group);
   }
   if (groups.contains(kKit)) add(kKit);
+  return out;
+}
+
+std::string to_text(const Catalogue& c, const std::vector<Hit>& hits, bool russian) {
+  std::vector<const Node*> nodes;
+  for (const auto& h : hits) nodes.push_back(h.node);
+  if (hits.empty() || hits.front().functions.size() + hits.front().gives.size() == 0) return list_text(nodes, russian);
+  if (nodes.size() > kMostHits) nodes.resize(kMostHits);
+  std::string out;
+  const auto width = width_of(nodes);
+  for (std::size_t i = 0; i < nodes.size(); ++i) {
+    out += line_of(*nodes[i], width, russian);
+    for (const auto& r : hits[i].functions) out += std::string(width + 4, ' ') + row_text(c, *nodes[i], r, true, russian) + "\n";
+    for (const auto& r : hits[i].gives) out += std::string(width + 4, ' ') + row_text(c, *nodes[i], r, false, russian) + "\n";
+  }
+  if (hits.size() > nodes.size()) out += fmt::format("  and {} with less of it\n", hits.size() - nodes.size());
   return out;
 }
 
@@ -186,9 +218,20 @@ Result<std::string> answer(const std::filesystem::path& root, const Catalogue& c
     if (!n) return std::unexpected(n.error());
     return node_text(c, **n, ask.russian);
   }
-  if (ask.words.empty()) return list_text(c, ask.russian);
-  const auto found = find_words(c, ask.words);
-  return found.empty() ? fmt::format("nothing in the shop is about '{}': karkas shop list\n", ask.words) : list_text(found, ask.russian);
+  const auto& w = ask.wanted;
+  const auto said = base::join(base::split(base::trim(to_text(w)), '\n'), "; ");
+  if (!w.described()) {
+    const auto list = list_text(c, ask.russian, w.filter);
+    return list.empty() ? fmt::format("nothing in the shop is of that kind ({}): karkas shop list\n", said) : list;
+  }
+  const auto found = match(c, w);
+  auto out = to_text(c, found, ask.russian);
+  // No single one gives all of it: the smallest choices that do.
+  const auto lacks = [](const Hit& h) { return std::ranges::any_of(h.gives, [](const Row& r) { return r.match == Match::No; }); };
+  if (w.gives.size() > 1 && (found.empty() || lacks(found.front()))) {
+    for (const auto& o : together(c, w).options) out += fmt::format("together: {} ({}: {})\n", base::join(o.nodes, " + "), plural(o.blocks.size(), "block"), base::join(o.blocks, ", "));
+  }
+  return out.empty() ? fmt::format("nothing in the shop is about '{}': karkas shop list\n", said) : out;
 }
 
 }  // namespace kk::shop

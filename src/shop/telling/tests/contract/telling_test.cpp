@@ -141,12 +141,54 @@ TEST_CASE("telling: whatever is asked of the shop") {
   };
   CHECK(ask({}) == shop::list_text(toys()));
   CHECK(ask({.russian = true}) == shop::list_text(toys(), true));
-  CHECK(ask({.words = "parcels"}) == "  box  keeps parcels  (C/C++, Python)\n");
-  CHECK(ask({.words = "weather"}) == "nothing in the shop is about 'weather': karkas shop list\n");
+  CHECK(ask({.wanted = {.words = "parcels"}}) == "  box  keeps parcels  (C/C++, Python)\n");
+  CHECK(ask({.wanted = {.words = "weather"}}) == "nothing in the shop is about 'weather': karkas shop list\n");
+  CHECK(ask({.wanted = {.filter = {.group = "things"}}}) == "things\n  box  keeps parcels  (C/C++, Python)\n");
+  CHECK(ask({.wanted = {.filter = {.group = "things", .language = "javascript"}}}) == "nothing in the shop is of that kind (topic: things; language: JavaScript): karkas shop list\n");
   CHECK(ask({.node = "box"}) == shop::node_text(toys(), *toys().find("box")));
   CHECK(ask({.node = "parcels"}) == "refused: there is no node 'parcels' (box?)");
   CHECK(ask({.needs = {"verifies(ticket)", "box.G1"}}) == shop::to_text(shop::pick(toys(), claims({"verifies(ticket)", "keeps(parcel)"}))));
   CHECK(ask({.needs = {"keeps parcels"}}).starts_with("refused: "));
+}
+
+TEST_CASE("telling: a described block is answered line by line (ADR 0103)") {
+  const test::TempDir project;
+  auto ask = [&](const shop::Wanted& w) {
+    const auto r = shop::answer(project.path(), toys(), {.wanted = w}, "mcp");
+    return r ? *r : "refused: " + r.error().message;
+  };
+  CHECK(ask({.functions = {"put(parcel)", "take(now)", "fly()"}, .gives = {"what was put is found"}}) ==
+        "  box   keeps parcels  (C/C++, Python)\n"
+        "        has put(parcel): put(p) -> void\n"
+        "        near take(now): take() -> parcel\n"
+        "        lacks fly()\n"
+        "        has what was put is found: box.G1\n"
+        "  hall  all of it: clerk\n"
+        "        has put(parcel): put(p) -> void of box\n"
+        "        near take(now): take() -> parcel of box\n"
+        "        lacks fly()\n"
+        "        has what was put is found: box.G1\n");
+  // What no single one gives, the smallest choice gives together: here one block, with what comes along with it. The kit is there too.
+  const auto both = ask({.gives = {"what is late goes", "only a real ticket is good"}});
+  CHECK(base::contains(both, "  hall   all of it: clerk\n"));
+  CHECK_MESSAGE(base::contains(both, "together: clerk (2 blocks: "), both);
+  CHECK_FALSE(base::contains(ask({.gives = {"what is late goes", "what was put is found"}}), "together: "));  // the box has both
+  const auto web = shop::built_in();
+  const auto all = shop::answer(project.path(), web, {.wanted = {.gives = {"cache.G3", "undo.G1", "retry.G1"}}}, "mcp");
+  REQUIRE(all);
+  CHECK_MESSAGE(base::contains(*all, "together: cache + retry + undo (3 blocks: "), *all);
+  // Code on a base has it: which base, and what it gives there.
+  const auto kept = shop::answer(project.path(), web, {.wanted = {.functions = {"take()"}, .gives = {"survives a restart"}}}, "mcp");
+  REQUIRE(kept);
+  CHECK_MESSAGE(base::contains(*kept, "has survives a restart: on SQLite: jobs survive a restart, several processes work on one queue\n"), *kept);
+  CHECK_MESSAGE(base::contains(*kept, "has survives a restart: job_queue on SQLite: jobs survive"), *kept);  // of the kit that brings it
+  const auto russian = shop::answer(project.path(), web, {.wanted = {.gives = {"переживает перезапуск"}}, .russian = true}, "mcp");
+  REQUIRE(russian);
+  CHECK_MESSAGE(base::contains(*russian, "on SQLite: задачи переживают перезапуск"), *russian);
+  // Many hits: the best are told line by line, the others counted.
+  const auto many = shop::answer(project.path(), web, {.wanted = {.functions = {"take()"}}}, "mcp");
+  REQUIRE(many);
+  CHECK(base::split(*many, '\n').size() < 20);
 }
 
 TEST_CASE("telling: taking nodes is a change that waits") {

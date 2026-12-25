@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "kk/agents/advice.hpp"
 #include "kk/agents/desk.hpp"
 #include "kk/agents/leaf_outcome.hpp"
 #include "kk/agents/finding_options.hpp"
@@ -16,6 +17,11 @@
 #include "kk/base/error.hpp"
 #include "kk/build/testing.hpp"
 #include "kk/project/config.hpp"
+
+namespace kk::shop {
+struct Catalogue;
+struct Wanted;
+}  // namespace kk::shop
 
 namespace kk::agents {
 
@@ -64,6 +70,9 @@ class Engine {
   Result<std::string> link(const ProvingOptions& o);
   Result<std::string> link_estimate(const ProvingOptions& o);
   Result<std::string> prove(const std::string& block);
+  // karkas shop ask (docs/adr/0103): a model names the ready blocks that do what is described. language: of its words, "Russian"; "" = that
+  // of the description.
+  Result<Advised> advise(const shop::Catalogue& c, const shop::Wanted& wanted, const std::string& language = {});
 
   // --- 13.2 / 13.3 tickets -------------------------------------------------------------------
   // scope: the block the human limited the request to, or several separated by commas (docs/adr/0034, 0072):

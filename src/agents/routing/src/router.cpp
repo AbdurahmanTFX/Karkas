@@ -111,7 +111,7 @@ Result<ModelChoice> model_for(const project::Config& cfg, const project::Schema&
       {"worker", "cheap"},     {"tester", "cheap"},   {"integration_tester", "medium"}, {"architect", "strong"},
       {"orchestrator", "strong"}, {"navigator", "medium"}, {"composer", "medium"},          {"ask", "cheap"},
       {"designer", "medium"},  {"marker", "cheap"},   {"critic", "cheap"},              {"translator", "cheap"},
-      {"localizer", "medium"}, {"linker", "cheap"}};
+      {"localizer", "medium"}, {"linker", "cheap"},   {"librarian", "cheap"}};
   ModelChoice c;
   c.block = block_in == "root" ? std::string() : std::string(block_in);
   const project::Block* b = c.block.empty() ? nullptr : schema.find(c.block);

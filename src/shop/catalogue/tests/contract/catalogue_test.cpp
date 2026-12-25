@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "kk/base/paths.hpp"
@@ -383,4 +384,43 @@ TEST_CASE("shop: nodes are found by the words of people") {
   CHECK(all(c, "I want to have a cache for this") == all(c, "cache"));
   CHECK(shop::find_words(c, "quantum entanglement").empty());
   CHECK(shop::find_words(c, "").empty());
+}
+
+TEST_CASE("shop: how much words say of a node, beside the others they found") {
+  const auto c = shop::built_in();
+  const auto found = shop::score_words(c, "a queue of jobs that wait");
+  REQUIRE(found.size() > 1);
+  CHECK(found.front().node->id == "job_queue");
+  CHECK(std::ranges::is_sorted(found, std::ranges::greater{}, &shop::Found::score));
+  CHECK(found.back().score > 0);
+  std::vector<const shop::Node*> nodes;
+  for (const auto& f : found) nodes.push_back(f.node);
+  CHECK(nodes == shop::find_words(c, "a queue of jobs that wait"));
+  CHECK(shop::score_words(c, "quantum entanglement").empty());
+}
+
+TEST_CASE("shop: a word in another form is that word") {
+  using Pairs = std::vector<std::pair<std::string, std::string>>;
+  for (const auto& [a, b] : Pairs{{"entry", "entries"}, {"Expired", "expires"}, {"срок", "срока"}, {"ЗАДАНИЕ", "задания"}, {"ёлка", "елка"}}) {
+    CAPTURE(a);
+    CHECK(shop::same_word(a, b));
+  }
+  for (const auto& [a, b] : Pairs{{"put", "pull"}, {"job", "log"}, {"session", "set"}, {"key", "a key"}, {"", ""}}) {
+    CAPTURE(a);
+    CHECK_FALSE(shop::same_word(a, b));
+  }
+}
+
+TEST_CASE("shop: how much of a sentence another one says") {
+  auto said = shop::said_in("an entry is gone when its time is over", "The entries go when their time is over.");
+  CHECK(said.words == 4);  // entry gone time over: the others are in every sentence
+  CHECK(said.found == 3);
+  CHECK(said.share > 0.7);
+  CHECK(said.share < 0.75);  // another form of a word is a little less than the word
+  CHECK(shop::said_in("time over", "over time").share == 1);
+  CHECK(shop::said_in("срок записи вышел", "запись исчезает, когда вышел её срок").share > 0.9);
+  said = shop::said_in("that of the", "that of the");
+  CHECK(said.words == 0);
+  CHECK(said.share == 0);
+  CHECK(shop::said_in("zebra", "").share == 0);
 }

@@ -21,6 +21,7 @@ fn      prove(block) -> Result<string>
 fn      look(options) -> Result<Found>
 fn      lessons(options) -> Result<string>
 fn      talk(options) -> Result<string>
+fn      advise(catalogue, wanted, language) -> Result<Advised>
 call    build.testing:build_and_test
 call    agents.engine.design:adapt
 call    agents.engine.design:adapt_estimate
@@ -42,6 +43,7 @@ call    agents.engine.formulas.proving:link_estimate
 call    agents.engine.formulas.proving:prove
 call    agents.engine.formulas.marking:lessons
 call    agents.engine.talk:talk
+call    agents.engine.formulas.librarian:advise
 use     base.text
 use     project.config
 use     agents.types

@@ -2,6 +2,8 @@
 // Nodes chosen by what they guarantee (docs/adr/0096). Nodes and guarantees make a lattice: the more is asked, the fewer nodes give all
 // of it, and the smallest choices that do are offered. What nodes have in common is said in the most special words that fit all of them.
 #include <cstddef>
+#include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -43,10 +45,14 @@ struct Choice {
   bool cut = false;                  // there are more options
 };
 
+// The guarantee of a node that is the closest to a need; nothing when it has none like it.
+std::optional<Cover> cover_of(const Catalogue& c, const Node& n, const project::Claim& need);
+
 // What a person writes: a claim, "drops(session) @expired", or a guarantee of a node, "sessions.G2".
 Result<project::Claim> need_of(const Catalogue& c, std::string_view text);
 
-Choice pick(const Catalogue& c, const std::vector<project::Claim>& needs, std::size_t most = 5);
+// `may`: the nodes a choice may name; what one of them takes comes along all the same.
+Choice pick(const Catalogue& c, const std::vector<project::Claim>& needs, std::size_t most = 5, const std::function<bool(const Node&)>& may = {});
 
 struct Shared {
   project::Claim claim;            // "drops(kept_thing) @expired"

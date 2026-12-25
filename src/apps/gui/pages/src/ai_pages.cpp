@@ -79,6 +79,7 @@ constexpr RoleText kRoles[] = {
     {"translator", "Translator", "says a request in the words of the project", "cheap"},
     {"localizer", "Localizer", "reads the code of the places found and names the cause of a bug", "medium"},
     {"linker", "Linker", "says which guarantee each test checks", "cheap"},
+    {"librarian", "Librarian", "looks through the library for the block you describe", "cheap"},
 };
 
 template <std::size_t N>

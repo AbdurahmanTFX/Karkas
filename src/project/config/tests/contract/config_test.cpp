@@ -159,6 +159,7 @@ api_key_env = "LOCAL_KEY"
     CHECK(cfg.pin("world.bird", role).tier.empty());
     CHECK(cfg.pin("game.flow.timer", role).tier == "medium");
   }
+  CHECK(cfg.pin("", "librarian").tier.empty());
   CHECK(cfg.pin("game.flow.timer", "tester").tier == "medium");
   project::Config all;
   REQUIRE(project::apply_config_text(all, "[levels]\n2 = \"cheap\"\n[routing]\nlevels_for = \"all\"\n", "k.toml"));

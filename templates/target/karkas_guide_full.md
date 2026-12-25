@@ -53,7 +53,8 @@ not read or grep the whole code base.
      (`call`, `use`, `in ... from=`) are written in the consumer's card.
    - Common parts are there already: where kk_shop is offered (a project without imported code), ask it before you
      design a cache, a login, sessions, a job queue, undo, retry, ... Its blocks have tested code in C++, Python and
-     JavaScript. kk_shop(words="sign in") finds them, kk_shop(needs=["keeps(session)"]) names the smallest choice that
+     JavaScript. kk_shop(words="sign in") finds them, kk_shop(functions=["take()"], gives=["a job is not lost by a
+     restart"]) answers a description line by line, kk_shop(needs=["keeps(session)"]) names the smallest choice that
      guarantees something, kk_shop(take=["login"], users=["api"]) proposes the change. Or put a card with nothing but
      purpose, `kind leaf` and `origin shop:login` into your own change: the program fills in the functions and the
      guarantees, and lays the code when the user has approved it. What such a block guarantees is fixed; without the
