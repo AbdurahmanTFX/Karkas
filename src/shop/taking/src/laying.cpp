@@ -31,7 +31,7 @@ namespace {
 struct Fresh {
   std::string block;
   const Node* node = nullptr;
-  std::string language;
+  std::string variant, language;  // "python.sqlite", "python"
   std::map<std::string, std::string> files;  // from the root of the project -> text
 };
 
@@ -43,10 +43,10 @@ std::string place(const project::Dirs& dirs, const std::string& path) {
   return path;
 }
 
-std::map<std::string, std::string> files_for(const Schema& s, const Block& b, const Node& n, const std::string& language) {
+std::map<std::string, std::string> files_for(const Schema& s, const Block& b, const Node& n, const std::string& variant) {
   const bool page = project::is_page_project(s.project);
   std::map<std::string, std::string> out;
-  for (const auto& [path, text] : n.files_of(language)) {
+  for (const auto& [path, text] : n.files_of(variant)) {
     const bool test = path.starts_with("tests/");
     out[b.dir + "/" + place(s.project.dirs, path)] = !page ? text : test ? as_required_test(text) : as_classic_script(text, edit::script_global(b.id));
   }
@@ -116,9 +116,13 @@ struct Layer {
         out.notes.push_back(fmt::format("{}: the shop has version {} of {}, the card names {}: take it again", b.id, n->version, n->id, from->version));
         continue;
       }
-      const auto language = language_for(s.project, *n, from->lang);
-      if (language.empty()) continue;  // the plan said so
-      fresh.push_back({b.id, n, language, files_for(s, b, *n, language)});
+      const auto variant = variant_for(s.project, *n, from->lang, bases_named(*from));
+      if (base_of(variant) != from->base) {
+        out.notes.push_back(fmt::format("{}: the shop has no code of {} that stands on {}, its code has to be written", b.id, n->id, from->base));
+        continue;
+      }
+      if (variant.empty()) continue;  // the plan said so
+      fresh.push_back({b.id, n, variant, language_of(variant), files_for(s, b, *n, variant)});
       for (const auto& f : stubs[b.id]) skeletons.push_back(f);
     }
     return fresh;
@@ -176,8 +180,8 @@ struct Layer {
       if (auto w = marks.add_proof(fmt::format("{}.G{}", id, p.id), listed_name(f, dirs, p)); !w) out.notes.push_back(w.error().message);
     }
     for (const auto& g : card.gives) {
-      if (const double kill = f.node->kill(f.language, g.id); kill >= 0) {
-        if (auto w = marks.set_kill(fmt::format("{}.G{}", id, g.id), kill, f.node->noticed(f.language)); !w) out.notes.push_back(w.error().message);
+      if (const double kill = f.node->kill(f.variant, g.id); kill >= 0) {
+        if (auto w = marks.set_kill(fmt::format("{}.G{}", id, g.id), kill, f.node->noticed(f.variant)); !w) out.notes.push_back(w.error().message);
       }
     }
   }

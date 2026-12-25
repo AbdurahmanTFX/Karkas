@@ -18,6 +18,7 @@ struct TakeOptions {
   std::string language;            // "" = the first one of the project the node has code in
   std::vector<std::string> users;  // blocks that call the nodes
   bool anyway = false;             // into a project with imported code too: only a person says so
+  std::vector<std::string> bases = {};  // what the code stands on, "sqlite": a node takes the first it has such a variant for, else its own code
 };
 
 struct TakePlan {

@@ -38,11 +38,11 @@ int guarantee_number(std::string_view s) {
 }
 
 Result<Checked> parse_checked(const project::Line& line, const std::string& file) {
-  const auto bad = [&] { return fail("S04", "expected: checked <language> code=<hash> all=<share from 0 to 1> G1=<share> ...", SourceLoc{file, line.line, line.text_col}); };
+  const auto bad = [&] { return fail("S04", "expected: checked <variant> code=<hash> all=<share from 0 to 1> G1=<share> ...", SourceLoc{file, line.line, line.text_col}); };
   const auto words = base::split_ws(line.text);
   if (words.size() < 2 || !words[1].starts_with("code=")) return bad();
   Checked out;
-  out.language = words[0];
+  out.variant = words[0];
   out.code = words[1].substr(5);
   for (std::size_t i = 2; i < words.size(); ++i) {
     const auto equals = words[i].find('=');
@@ -57,6 +57,22 @@ Result<Checked> parse_checked(const project::Line& line, const std::string& file
     else return bad();
   }
   return out;
+}
+
+// "sqlite SQLite: kept in one file": what a variant stands on, its name for people, what that means for the node.
+VoidResult read_base(const project::Line& line, const std::string& file, Node& n) {
+  const auto text = project::free_text(line, file);
+  if (!text) return std::unexpected(text.error());
+  const auto end = text->find(' ');
+  const auto colon = text->find(": ");
+  const auto id = text->substr(0, end);
+  if (!base::is_ident(id) || end == std::string::npos || colon == std::string::npos || colon <= end + 1) {
+    return fail("S04", fmt::format("expected: {} <name> <Name for people>: <what it means for the node>", line.directive), SourceLoc{file, line.line, line.text_col});
+  }
+  auto it = std::ranges::find(n.bases, id, &Base::id);
+  if (it == n.bases.end()) it = n.bases.insert(it, Base{id, text->substr(end + 1, colon - end - 1), "", ""});
+  (line.directive == "base" ? it->text : it->ru) = text->substr(colon + 2);
+  return {};
 }
 
 VoidResult read_lines(const project::Record& rec, Node& n) {
@@ -76,6 +92,12 @@ VoidResult read_lines(const project::Record& rec, Node& n) {
       const auto* end = line.text.data() + line.text.size();
       const auto [stop, error] = std::from_chars(line.text.data(), end, n.version);
       if (error != std::errc() || stop != end || n.version < 1) return fail("S04", fmt::format("version is a number from 1 on, not '{}'", line.text), at);
+    } else if (line.directive == "base" || line.directive == "base_ru") {
+      if (auto r = read_base(line, rec.file, n); !r) return r;
+    } else if (line.directive == "install") {
+      const auto words = base::split_ws(line.text);
+      if (words.size() < 2) return fail("S04", "expected: install <variant> <what has to be there for it>", at);
+      n.install[words[0]] = std::string(base::trim(std::string_view(line.text).substr(line.text.find(words[0]) + words[0].size())));
     } else if (line.directive == "checked") {
       auto c = parse_checked(line, rec.file);
       if (!c) return std::unexpected(c.error());
@@ -147,43 +169,69 @@ void put_words(Catalogue& c, std::string_view text, const std::string& file) {
 
 }  // namespace
 
-std::vector<std::string> Node::languages() const {
-  std::set<std::string> out;
-  for (const auto& [path, text] : files) {
-    if (const auto slash = path.find('/'); slash != std::string::npos) out.insert(path.substr(0, slash));
-  }
-  return {out.begin(), out.end()};
+std::string language_of(std::string_view variant) { return std::string(variant.substr(0, variant.find('.'))); }
+
+std::string base_of(std::string_view variant) {
+  const auto dot = variant.find('.');
+  return dot == std::string_view::npos ? "" : std::string(variant.substr(dot + 1));
 }
 
-std::map<std::string, std::string> Node::files_of(std::string_view language) const {
-  std::map<std::string, std::string> out;
-  const auto prefix = std::string(language) + "/";
+std::vector<std::string> Node::variants() const {
+  std::set<std::pair<std::string, std::string>> out;
   for (const auto& [path, text] : files) {
-    if (path.starts_with(prefix)) out[path.substr(prefix.size())] = text;
+    if (const auto slash = path.find('/'); slash != std::string::npos) out.emplace(language_of(path.substr(0, slash)), path.substr(0, slash));
+  }
+  std::vector<std::string> names;
+  for (const auto& [language, variant] : out) names.push_back(variant);
+  return names;
+}
+
+std::vector<std::string> Node::languages() const {
+  std::vector<std::string> out;
+  for (const auto& v : variants()) {
+    if (out.empty() || out.back() != language_of(v)) out.push_back(language_of(v));
   }
   return out;
 }
 
-std::string Node::hash(std::string_view language) const {
+const Base* Node::stands_on(std::string_view base) const {
+  const auto it = std::ranges::find(bases, base, &Base::id);
+  return it == bases.end() ? nullptr : &*it;
+}
+
+std::map<std::string, std::string> Node::files_of(std::string_view variant) const {
+  std::map<std::string, std::string> out;
+  const auto add = [&](const std::string& folder, std::string_view only) {
+    for (const auto& [path, text] : files) {
+      if (path.starts_with(folder + std::string(only))) out[path.substr(folder.size())] = text;
+    }
+  };
+  const auto own = std::string(variant) + "/";
+  if (!base_of(variant).empty() && std::ranges::any_of(files, [&](const auto& f) { return f.first.starts_with(own); })) add(language_of(variant) + "/", "tests/");
+  add(own, "");
+  return out;
+}
+
+std::string Node::hash(std::string_view variant) const {
   std::string all;
-  for (const auto& [path, text] : files_of(language)) all += path + "\n" + base::replace_all(text, "\r\n", "\n") + "\n";
+  for (const auto& [path, text] : files_of(variant)) all += path + "\n" + base::replace_all(text, "\r\n", "\n") + "\n";
   return base::xxh3_hex(all);
 }
 
-const Checked* Node::measured(std::string_view language) const {
-  const auto it = std::ranges::find(checked, language, &Checked::language);
-  return it == checked.end() || it->code != hash(language) ? nullptr : &*it;
+const Checked* Node::measured(std::string_view variant) const {
+  const auto it = std::ranges::find(checked, variant, &Checked::variant);
+  return it == checked.end() || it->code != hash(variant) ? nullptr : &*it;
 }
 
-double Node::kill(std::string_view language, int guarantee) const {
-  const auto* c = measured(language);
+double Node::kill(std::string_view variant, int guarantee) const {
+  const auto* c = measured(variant);
   if (c == nullptr) return -1;
   const auto share = c->kill.find(fmt::format("G{}", guarantee));
   return share == c->kill.end() ? -1 : share->second;
 }
 
-double Node::noticed(std::string_view language) const {
-  const auto* c = measured(language);
+double Node::noticed(std::string_view variant) const {
+  const auto* c = measured(variant);
   return c == nullptr ? -1 : c->all;
 }
 
@@ -288,19 +336,31 @@ std::vector<std::string> check_node(const Catalogue& c, const Node& n) {
       if (!functions.contains(f)) out.push_back(fmt::format("{} names the function {}, which has no fn line", g.ref(), f));
     }
   }
-  for (const auto& language : n.languages()) {
+  const auto variants = n.variants();
+  for (const auto& variant : variants) {
+    const auto language = language_of(variant);
     if (project::language_by_id(language) == nullptr) {
       out.push_back(fmt::format("{} is no language Karkas knows", language));
       continue;
     }
+    if (const auto on = base_of(variant); variant != language && n.stands_on(on) == nullptr) {
+      out.push_back(fmt::format("{}: no line base says what {} is", variant, on.empty() ? "nothing" : on));
+    }
     std::string tests;
-    for (const auto& [path, text] : n.files_of(language)) {
+    for (const auto& [path, text] : n.files_of(variant)) {
       if (path.starts_with("tests/")) tests += text;
-      else if (language == "cpp" && !path.starts_with("api/") && !path.starts_with("impl/")) out.push_back(fmt::format("cpp: {} lies outside api/, impl/ and tests/", path));
+      else if (language == "cpp" && !path.starts_with("api/") && !path.starts_with("impl/")) out.push_back(fmt::format("{}: {} lies outside api/, impl/ and tests/", variant, path));
     }
     for (const auto& p : b.proofs) {
-      if (const auto name = case_name(language, p); !base::contains(tests, name)) out.push_back(fmt::format("{}: no test \"{}\"", language, name));
+      if (const auto name = case_name(language, p); !base::contains(tests, name)) out.push_back(fmt::format("{}: no test \"{}\"", variant, name));
     }
+  }
+  for (const auto& x : n.bases) {
+    if (std::ranges::none_of(variants, [&](const std::string& v) { return base_of(v) == x.id; })) out.push_back(fmt::format("no code stands on {}", x.id));
+    if (x.text.empty()) out.push_back(fmt::format("what {} means for the node is not said in English (base)", x.id));
+  }
+  for (const auto& [variant, what] : n.install) {
+    if (std::ranges::find(variants, variant) == variants.end()) out.push_back(fmt::format("install names {}, which is no variant of it", variant));
   }
   return out;
 }

@@ -26,11 +26,13 @@ namespace fs = std::filesystem;
 namespace {
 
 // A project with this node and what it works with, nothing else. What was said on the way goes to `problems`.
-VoidResult project_of(const Catalogue& c, const Node& n, std::string_view language, const fs::path& root, std::vector<std::string>& problems) {
-  if (auto r = edit::init_project(root, "", edit::ProjectKind::Code, language, {.write_claude = false}); !r) return std::unexpected(r.error());
+VoidResult project_of(const Catalogue& c, const Node& n, std::string_view variant, const fs::path& root, std::vector<std::string>& problems) {
+  if (auto r = edit::init_project(root, "", edit::ProjectKind::Code, language_of(variant), {.write_claude = false}); !r) return std::unexpected(r.error());
   const auto schema = project::load_schema(root);
   if (!schema) return std::unexpected(schema.error());
-  const auto plan = plan_take(*schema, c, {n.id});
+  TakeOptions how;
+  if (const auto on = base_of(variant); !on.empty()) how.bases = {on};
+  const auto plan = plan_take(*schema, c, {n.id}, how);
   if (!plan) return std::unexpected(plan.error());
   const auto lines = edit::parse_diff(plan->diff);
   if (!lines) return std::unexpected(lines.error());
@@ -48,11 +50,11 @@ VoidResult project_of(const Catalogue& c, const Node& n, std::string_view langua
 
 }  // namespace
 
-Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view language, const fs::path& folder, const VerifyOptions& o) {
+Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view variant, const fs::path& folder, const VerifyOptions& o) {
   if (!n.block) return fail("shop", fmt::format("{} is a kit, it has no code of its own: verify its nodes", n.id));
-  if (n.files_of(language).empty()) return fail("shop", fmt::format("{} has no code in {}", n.id, language));
-  Verified out{n.id, std::string(language), n.hash(language), 0, {}, check_node(c, n)};
-  if (auto r = project_of(c, n, language, folder, out.problems); !r) return std::unexpected(r.error());
+  if (n.files_of(variant).empty()) return fail("shop", fmt::format("{} has no code in {}", n.id, variant));
+  Verified out{n.id, std::string(variant), n.hash(variant), 0, {}, check_node(c, n)};
+  if (auto r = project_of(c, n, variant, folder, out.problems); !r) return std::unexpected(r.error());
 
   const auto cfg = project::load_config(folder);
   if (!cfg) return std::unexpected(cfg.error());
@@ -124,7 +126,7 @@ double Verified::noticed() const {
 }
 
 std::string to_text(const Verified& v) {
-  auto out = fmt::format("{} ({}): {} test{}", v.node, v.language, v.tests, v.tests == 1 ? " passes" : "s pass");
+  auto out = fmt::format("{} ({}): {} test{}", v.node, v.variant, v.tests, v.tests == 1 ? " passes" : "s pass");
   if (const double all = v.noticed(); all >= 0) out += fmt::format(", they notice {:.0f}% of the small wrong changes in its code", 100 * all);
   out += "\n";
   for (const auto& g : v.gives) {
@@ -144,7 +146,7 @@ VoidResult keep(const Node& n, const Verified& v) {
   const auto file = fs::path(n.folder) / n.id / "node.ksl";
   const auto text = base::read_file(file);
   if (!text) return std::unexpected(text.error());
-  std::string line = fmt::format("checked {} code={}", v.language, v.code);
+  std::string line = fmt::format("checked {} code={}", v.variant, v.code);
   if (const double all = v.noticed(); all >= 0) line += fmt::format(" all={:.2f}", all);
   for (const auto& g : v.gives) {
     if (g.killed + g.alive > 0) line += fmt::format(" {}={:.2f}", g.ref.substr(g.ref.rfind('.') + 1), g.kill_rate());
@@ -152,7 +154,7 @@ VoidResult keep(const Node& n, const Verified& v) {
   auto lines = base::split(*text, '\n', false);
   const auto older = std::ranges::find_if(lines, [&](const std::string& l) {
     const auto words = base::split_ws(l);
-    return words.size() > 1 && words[0] == "checked" && words[1] == v.language;
+    return words.size() > 1 && words[0] == "checked" && words[1] == v.variant;
   });
   if (older != lines.end()) {
     *older = line;

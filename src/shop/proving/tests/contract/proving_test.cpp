@@ -110,7 +110,7 @@ TEST_CASE("verify: tests that notice every small wrong change make a node one to
   const auto v = shop.verify();
   CHECK_MESSAGE(v.problems.empty(), base::join(v.problems, "\n"));
   CHECK(v.node == "counter");
-  CHECK(v.language == "python");
+  CHECK(v.variant == "python");
   CHECK(v.tests == 2);
   REQUIRE(v.gives.size() == 2);
   CHECK(v.gives[0].ref == "counter:counter.G1");
@@ -224,9 +224,9 @@ TEST_CASE("verify: the line of a measure takes the place of the older one") {
   REQUIRE(shop::keep(*shop.open().find("counter"), v));
   const std::string line = "checked python code=0123456789abcdef all=0.95 G2=0.90\n";
   CHECK(read(file) == base::replace_all(kNode, "предела не считает\n", "предела не считает\n" + line));
-  v.language = "javascript";
+  v.variant = "javascript";
   REQUIRE(shop::keep(*shop.open().find("counter"), v));
-  v.language = "python";
+  v.variant = "python";
   v.gives[0].alive = 0;
   v.gives[0].elsewhere.clear();
   REQUIRE(shop::keep(*shop.open().find("counter"), v));

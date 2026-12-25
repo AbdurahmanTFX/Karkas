@@ -6,9 +6,14 @@ version 1
 G1      ключ получает не больше своего запаса сразу и своей частоты со временем, ключи друг другу не мешают
 G2      отказанный запрос узнаёт, сколько ждать, ничего не тратит и после ожидания проходит
 G3      отдохнувший ключ забывается: чужие не заполнят память
-checked cpp code=e509856740180555 all=0.80 G1=0.40 G2=0.50 G3=0.60
-checked javascript code=44aa6465353f10d8 all=0.80 G1=0.50 G2=0.55 G3=0.60
-checked python code=cded1130a928d97b all=0.85 G1=0.60 G2=0.60 G3=0.65
+base    sqlite SQLite: one limit for all processes of a server, it holds after a restart too
+base_ru sqlite SQLite: один предел на все процессы сервера, он держится и после перезапуска
+install javascript.sqlite Node 22.13+
+checked cpp code=fb1580d9894aad32 all=0.82 G1=0.45 G2=0.55 G3=0.70
+checked javascript code=0dc7822b68890acf all=0.85 G1=0.50 G2=0.55 G3=0.75
+checked python code=6e8d605f4f5d96ca all=0.85 G1=0.60 G2=0.60 G3=0.75
+checked javascript.sqlite code=52387e6663849bf7 all=0.95 G1=0.80 G2=0.85 G3=0.90
+checked python.sqlite code=0ca22c98c82a2130 all=0.90 G1=0.70 G2=0.80 G3=0.75
 
 @block rate_limiter
 purpose lets so many requests a second pass for each key, says how long the others wait

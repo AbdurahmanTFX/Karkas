@@ -6,9 +6,14 @@ version 1
 G1      в найденном есть каждое слово запроса, последнее хотя бы началом, большие и маленькие буквы не важны
 G2      первыми идут тексты, где слова встречаются чаще, среди равных добавленный раньше
 G3      убранный или заменённый текст по старым словам не находится
+base    sqlite SQLite: the index lies in a file (FTS5), a start does not build it anew
+base_ru sqlite SQLite: индекс лежит в файле (FTS5), при запуске его не строят заново
+install javascript.sqlite Node 22.13+
 checked cpp code=12a747e8f596c1a3 all=0.91 G1=0.80 G2=0.90 G3=0.77
 checked javascript code=1ffec71401d1607b all=0.95 G1=0.74 G2=0.85 G3=0.71
 checked python code=5fc8c7090d79ee81 all=1.00 G1=0.90 G2=0.86 G3=1.00
+checked javascript.sqlite code=a2362072661fcb92 all=0.87 G1=0.47 G2=0.67 G3=0.57
+checked python.sqlite code=39b6c319747e5b5b all=0.92 G1=0.78 G2=0.86 G3=1.00
 
 @block search_index
 purpose finds the texts that hold every word of a query, the last word may be unfinished

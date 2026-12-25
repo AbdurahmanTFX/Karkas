@@ -57,7 +57,8 @@ not read or grep the whole code base.
      guarantees something, kk_shop(take=["login"], users=["api"]) proposes the change. Or put a card with nothing but
      purpose, `kind leaf` and `origin shop:login` into your own change: the program fills in the functions and the
      guarantees, and lays the code when the user has approved it. What such a block guarantees is fixed; without the
-     line `origin` it is a block of your own.
+     line `origin` it is a block of your own. Where what is kept has to survive a restart, or several processes share it,
+     add `base=sqlite` to the line origin (kk_shop: base=["sqlite"]); kk_shop(node="cache") names what a block can stand on.
 2. Write the cards as one change: kk_propose_change with "+ @block <id>" records. It is checked
    before it is stored. Then STOP: the user reviews and approves it (GUI tab Changes, or
    `karkas approve C-NNNN`). Approve yourself only when the user told you to.

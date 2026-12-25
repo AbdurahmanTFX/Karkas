@@ -14,7 +14,7 @@
 namespace kk::shop {
 
 struct Verified {
-  std::string node, language;
+  std::string node, variant;                 // "cache", "python.sqlite"
   std::string code;                          // Node::hash of the files that were measured
   int tests = 0;                             // of the node, that passed
   std::vector<build::GuaranteeCheck> gives;  // those that could be measured, in their order
@@ -26,10 +26,10 @@ struct VerifyOptions {
   int most = 20;  // changes a guarantee
   std::function<void(std::string_view)> on_step;
 };
-// `folder` is empty or not there: the project is made in it, whoever asks removes it.
-Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view language, const std::filesystem::path& folder, const VerifyOptions& o = {});
+// One variant of the node. `folder` is empty or not there: the project is made in it, whoever asks removes it.
+Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view variant, const std::filesystem::path& folder, const VerifyOptions& o = {});
 std::string to_text(const Verified& v);
-// Writes what was found into the node.ksl of a node that lies in a folder, in the place of what stood there for this language:
+// Writes what was found into the node.ksl of a node that lies in a folder, in the place of what stood there for this variant:
 // "checked python code=0123456789abcdef all=0.97 G1=0.85".
 VoidResult keep(const Node& n, const Verified& v);
 

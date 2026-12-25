@@ -151,6 +151,30 @@ TEST_CASE("pack: a word the shop knows with another meaning is not written over"
   CHECK(base::contains(read(p.folder / "words.ksl"), "type    number \"how many\"\n") == false);  // nothing leads to it any more
 }
 
+TEST_CASE("pack: what the code stands on goes with it (ADR 0103)") {
+  const Project p;
+  p.counter(base::replace_all(kCard, "est     S\n", "est     S\norigin  shop:passwords@1 lang=python base=argon2\n"));
+  const auto packed = p.pack();
+  CHECK(base::join(packed.missing, "\n") == "");
+  CHECK(packed.files == std::vector<std::string>{"counter/node.ksl", "counter/python.argon2/counter.py", "counter/python.argon2/tests/unit/test_counter.py", "words.ksl"});
+  const auto c = p.open();
+  const auto& n = *c.find("counter");
+  const auto& from = *shelf().find("passwords");
+  CHECK(n.variants() == std::vector<std::string>{"python.argon2"});
+  REQUIRE(n.stands_on("argon2") != nullptr);
+  CHECK(n.stands_on("argon2")->name == from.stands_on("argon2")->name);
+  CHECK(n.stands_on("argon2")->text == from.stands_on("argon2")->text);
+  CHECK(n.stands_on("argon2")->ru == from.stands_on("argon2")->ru);
+  CHECK(n.install.at("python.argon2") == "argon2-cffi");
+  CHECK(base::join(shop::check_node(c, n), "\n") == "");
+}
+
+TEST_CASE("pack: a base the shop does not know is code of its own (ADR 0103)") {
+  const Project p;
+  p.counter(base::replace_all(kCard, "est     S\n", "est     S\norigin  shop:passwords@1 lang=python base=punched_cards\n"));
+  CHECK(p.pack().files.at(1) == "counter/python/counter.py");
+}
+
 TEST_CASE("pack: what cannot be a node is refused") {
   const Project p;
   CHECK(base::contains(p.refusal(), "no block 'data.counter'"));

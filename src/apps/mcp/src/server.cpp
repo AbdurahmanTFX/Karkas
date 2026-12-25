@@ -271,12 +271,13 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                  {{"type", "object"},
                   {"properties",
                    {{"words", str_prop("what you look for, in any words")},
-                    {"node", str_prop("all of one: its functions, guarantees, languages")},
+                    {"node", str_prop("all of one: its functions, guarantees, variants of its code")},
                     {"needs", list("guarantees you want, as claims: \"keeps(session)\", or \"passwords.G1\"; the smallest choices that give them")},
                     {"take", list("nodes to bring into the project")},
                     {"into", str_prop("take: a group of the project; empty = the top level")},
                     {"users", list("take: the blocks that call them, they get the links")},
-                    {"language", str_prop("take: cpp | python | javascript, where the project has several or `lang auto`")}}}}});
+                    {"language", str_prop("take: cpp | python | javascript, where the project has several or `lang auto`")},
+                    {"base", list("take: what the code stands on, where a node has such a variant (node=... names them): sqlite, argon2")}}}}});
   }
   if (o.run_tests) {
     t.push_back({"kk_run_tests", "Build and run the tests of a block subtree (no model involved); returns a compact summary; failures that "
@@ -672,6 +673,7 @@ std::string shop_tool(const Call& c, const std::filesystem::path& root) {
   ask.take = c.names("take");
   ask.how.into = c.arg("into");
   ask.how.language = c.arg("language");
+  ask.how.bases = c.names("base");
   ask.how.users = c.names("users");
   auto r = shop::answer(root, shop::open_shop(root), ask, "mcp");
   if (r && !ask.take.empty()) *r += "Stop here: ask the user to review and approve it (karkas-gui tab Changes, or the command above).\n";

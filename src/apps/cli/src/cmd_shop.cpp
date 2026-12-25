@@ -70,16 +70,17 @@ struct Workshop {
 };
 
 struct Verify {
-  std::vector<std::string> nodes, languages;
+  std::vector<std::string> nodes, languages, bases;
   int most = 20;
   bool write = false;
 };
 
 int verify(const shop::Catalogue& c, const Verify& o) {
   std::vector<std::pair<const shop::Node*, std::string>> todo;
+  const auto wanted = [](const std::vector<std::string>& of, const std::string& x) { return of.empty() || std::ranges::find(of, x) != of.end(); };
   const auto add = [&](const shop::Node& n, bool named) {
-    for (const auto& l : n.languages()) {
-      if ((o.languages.empty() || std::ranges::find(o.languages, l) != o.languages.end()) && (named || n.noticed(l) < 0)) todo.emplace_back(&n, l);
+    for (const auto& v : n.variants()) {
+      if (wanted(o.languages, shop::language_of(v)) && wanted(o.bases, shop::base_of(v)) && (named || n.noticed(v) < 0)) todo.emplace_back(&n, v);
     }
   };
   for (const auto& id : o.nodes) {
@@ -88,14 +89,14 @@ int verify(const shop::Catalogue& c, const Verify& o) {
     add(n, true);
     if (todo.size() > before) continue;
     if (!n.block) die(fmt::format("{} is a kit, it has no code of its own: verify {}", id, base::join(n.takes, ", ")));
-    die(fmt::format("{} has no code{}", id, o.languages.empty() ? "" : " in " + base::join(o.languages, ", ")));
+    die(fmt::format("{} has no code{}{}", id, o.languages.empty() ? "" : " in " + base::join(o.languages, ", "), o.bases.empty() ? "" : " on " + base::join(o.bases, ", ")));
   }
   if (o.nodes.empty()) std::ranges::for_each(c.nodes, [&](const auto& n) { add(n, false); });
   if (todo.empty()) std::cout << "every node was measured as it is now\n";
   int weak = 0;
-  for (const auto& [n, language] : todo) {
+  for (const auto& [n, variant] : todo) {
     const Workshop at;
-    const auto v = shop::verify(c, *n, language, at.dir, {.most = o.most, .on_step = [](std::string_view step) { std::cerr << "· " << step << "\n"; }});
+    const auto v = shop::verify(c, *n, variant, at.dir, {.most = o.most, .on_step = [](std::string_view step) { std::cerr << "· " << step << "\n"; }});
     if (!v) {
       std::cerr << "karkas: " << v.error().message << "\n";
       return v.error().code == "cancelled" ? 130 : 1;
@@ -134,7 +135,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   find->add_option("words", words, "what you look for")->required();
   find->callback([says] { says({.words = base::join(words, " "), .russian = russian}); });
 
-  auto* show = cmd->add_subcommand("show", "one node: its functions, guarantees, languages and what its tests notice");
+  auto* show = cmd->add_subcommand("show", "one node: its functions, guarantees, the variants of its code and what its tests notice");
   show->add_option("node", node)->required();
   show->callback([says] { says({.node = node, .russian = russian}); });
 
@@ -150,6 +151,8 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   take->add_option("nodes", ask.take, "nodes or a kit")->required();
   take->add_option("--into", ask.how.into, "a group of the project (default: the top level)");
   take->add_option("--lang", ask.how.language, "cpp | python | javascript, where the project has several or `lang auto`");
+  take->add_option("--base", ask.how.bases, "what the code stands on, where a node has such a variant: sqlite (karkas shop show <node>). Several: --base sqlite --base argon2")
+      ->allow_extra_args(false);
   take->add_option("--for", ask.how.users, "a block that calls them: it gets the link");
   take->add_flag("--anyway", ask.how.anyway, "into a project with imported code too: replacing code that works is your decision");
   take->callback([&app] {
@@ -160,6 +163,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   auto* prove = cmd->add_subcommand("verify", "lays a node into an empty project, runs its tests there and changes its code in small wrong ways: do they notice");
   prove->add_option("nodes", checks.nodes, "default: every node that was not measured as it is now");
   prove->add_option("--lang", checks.languages, "only these languages");
+  prove->add_option("--base", checks.bases, "only the variants that stand on this");
   prove->add_option("--most", checks.most, "changes a guarantee (default 20)");
   prove->add_flag("--write", checks.write, "keeps the result in the node.ksl of a node of a folder");
   prove->callback([&app] {

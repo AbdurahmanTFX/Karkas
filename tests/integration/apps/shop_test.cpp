@@ -65,6 +65,17 @@ bool missing(const std::string& program) {
   return true;
 }
 
+// SQLite comes with Python, and with Node from 22.13 on.
+bool without_sqlite(const std::string& lang) {
+  if (lang == "python") return false;
+  base::RunOptions o;
+  o.argv = {base::find_installed("node"), "-e", "require('node:sqlite')"};
+  const auto r = base::run(o);
+  if (r && r->exit_code == 0) return false;
+  MESSAGE("this Node has no node:sqlite");
+  return true;
+}
+
 const std::vector<std::pair<std::string, std::string>> kLight = {{"python", "python3"}, {"javascript", "node"}};  // no build
 
 }  // namespace
@@ -152,6 +163,51 @@ TEST_CASE("shop: a node that was taken goes back into a folder of nodes as it ca
     REQUIRE(is.block->proofs.size() == was.block->proofs.size());
     for (const auto& proof : is.block->proofs) CHECK(contains(is.files_of(lang).rbegin()->second, shop::case_name(lang, proof)));
   }
+}
+
+TEST_CASE("shop: nodes on SQLite in the place of their own code, and back into a folder (ADR 0103)") {
+  for (const auto& [lang, program] : kLight) {
+    if (missing(program) || without_sqlite(lang)) continue;
+    CAPTURE(lang);
+    const Project p(lang);
+    const std::string end = lang == "python" ? ".py" : ".js";
+    const auto shown = p.karkas({"shop", "show", "cache"});
+    CHECK_MESSAGE(contains(shown, "base=sqlite"), shown);
+    const auto taken = p.karkas({"shop", "take", "cache", "login", "--base", "sqlite", "--for", "app"});
+    CHECK_MESSAGE(contains(taken, "passwords, login stand on no sqlite: with their own code"), taken);
+    p.karkas({"approve", "C-0001"});
+    for (const char* node : {"cache", "sessions", "rate_limiter"}) {
+      CAPTURE(node);
+      const auto folder = p.d / ("blocks/" + std::string(node));
+      CHECK(contains(test::read(folder / "block.ksl"), "base=sqlite"));
+      CHECK(contains(test::read(folder / (node + end)), "sqlite"));
+    }
+    CHECK_FALSE(contains(test::read(p.d / "blocks/login/block.ksl"), "base="));
+    const auto check = p.karkas({"check"});
+    CHECK_MESSAGE(contains(check, "0 errors"), check);
+    p.karkas({"test"});
+
+    const test::TempDir folder("nodes");
+    p.karkas({"shop", "pack", "cache", "--to", folder.path().string()});
+    const auto shelf = shop::built_in();
+    auto c = shelf;
+    shop::add_folder(c, folder.path());
+    REQUIRE_MESSAGE(c.problems.empty(), base::join(c.problems, "\n"));
+    const auto variant = lang + ".sqlite";
+    const auto &was = *shelf.find("cache"), &is = *c.find("cache");
+    CHECK(is.variants() == std::vector<std::string>{variant});
+    CHECK(is.files_of(variant) == was.files_of(variant));
+    REQUIRE(is.stands_on("sqlite") != nullptr);
+    CHECK(is.stands_on("sqlite")->text == was.stands_on("sqlite")->text);
+    CHECK(base::join(shop::check_node(c, is), "\n") == "");
+  }
+}
+
+TEST_CASE("shop: a base no node of the choice stands on is said, with those there are (ADR 0103)") {
+  const Project p("python");
+  const auto no = p.karkas({"shop", "take", "passwords", "--base", "sqlite"}, 1);
+  CHECK_MESSAGE(contains(no, "argon2"), no);
+  CHECK_FALSE(p.has(".karkas/changes/C-0001.ksl"));
 }
 
 TEST_CASE("shop: into a project with imported code nothing goes unless a person says so (ADR 0096)") {

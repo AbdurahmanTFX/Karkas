@@ -116,6 +116,23 @@ TEST_CASE("telling: what nodes have in common") {
   CHECK(shop::to_text(shop::Family{{"box", "hall"}, {}}) == "box, hall: nothing in common\n");
 }
 
+TEST_CASE("telling: the ways a node is written (ADR 0103)") {
+  const auto shop = shop::built_in();
+  const auto& passwords = *shop.find("passwords");
+  CHECK(shop::variant_text(passwords, "python") == "Python");
+  CHECK(shop::variant_text(passwords, "python.argon2") == "Python on Argon2id");
+  CHECK(base::contains(shop::list_text({&passwords}), "(JavaScript, Python; on Argon2id too)\n"));
+  const auto text = shop::node_text(shop, passwords);
+  CHECK(base::contains(text, "Python on Argon2id (its tests notice "));
+  CHECK(base::contains(text, "% of small wrong changes, needs argon2-cffi)"));
+  CHECK(base::contains(text, "\non Argon2id: " + passwords.stands_on("argon2")->text + " (base=argon2)\n"));
+  CHECK(base::contains(shop::node_text(shop, passwords, true), "\non Argon2id: " + passwords.stands_on("argon2")->ru + " (base=argon2)\n"));
+  const auto offer = shop::offer_text({&passwords});
+  CHECK(base::contains(offer, "`base=<name>`"));
+  CHECK(base::contains(offer, ". `base=argon2`: " + passwords.stands_on("argon2")->text + "\n"));
+  CHECK_FALSE(base::contains(shop::offer_text({shop.find("undo")}), "base="));
+}
+
 TEST_CASE("telling: whatever is asked of the shop") {
   const test::TempDir project;
   auto ask = [&](const shop::Ask& a) {

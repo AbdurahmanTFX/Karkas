@@ -65,6 +65,10 @@ struct Field {
 std::vector<Field> fields_of(const Node& n) {
   std::string synonyms, texts;
   for (const auto& w : n.find) synonyms += w + " ";
+  for (const auto& x : n.bases) {
+    synonyms += x.name + " ";
+    texts += x.text + " " + x.ru + " ";
+  }
   for (const auto& [id, text] : n.gives_ru) texts += text + " ";
   if (n.block) {
     for (const auto& i : n.block->invs) texts += i.text + " ";

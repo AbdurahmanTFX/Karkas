@@ -14,7 +14,9 @@ namespace kk::shop {
 // One line a node, by group; the kits last.
 std::string list_text(const Catalogue& c, bool russian = false);
 std::string list_text(const std::vector<const Node*>& nodes, bool russian = false);  // in this order
-// All of a node: what it is for, its functions, what it guarantees and by how many cases, its languages and what its tests notice there.
+// "Python", "Python on SQLite".
+std::string variant_text(const Node& n, std::string_view variant);
+// All of a node: what it is for, its functions, what it guarantees and by how many cases, the variants of its code, what its tests notice.
 std::string node_text(const Catalogue& c, const Node& n, bool russian = false);
 std::string to_text(const Choice& c);
 std::string to_text(const Family& f);

@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "kk/analysis/drift.hpp"
@@ -202,6 +203,47 @@ TEST_CASE("take: the language of the code") {
   CHECK(laid.files.empty());
 }
 
+TEST_CASE("take: a variant of the code that stands on something else (ADR 0103)") {
+  auto on = [](std::vector<std::string> bases, const std::string& language = "") {
+    shop::TakeOptions o;
+    o.bases = std::move(bases);
+    o.language = language;
+    return o;
+  };
+  const Project p("python");
+  const auto plan = p.plan({"cache"}, on({"sqlite"}));
+  CHECK(has(plan.diff, "+ origin  shop:cache@1 base=sqlite\n"));
+  CHECK(has(plan.diff, "+ note    made with Cache(limit, ttl?, clock?, path?)\n"));
+  CHECK(has(plan.diff, "+ note    on SQLite: " + catalogue().find("cache")->stands_on({"sqlite"})->text + "\n"));
+  CHECK(all(plan.notes) == "");
+  p.apply(plan.diff);
+  p.clean_cards();
+  // Several languages: the first one with such code, and what it needs is said.
+  const Project both("cpp javascript python");
+  const auto script = both.plan({"cache"}, on({"sqlite"}));
+  CHECK(has(script.diff, "+ origin  shop:cache@1 lang=javascript base=sqlite\n"));
+  CHECK(has(script.diff, ". Needs Node 22.13+\n"));
+  CHECK(all(script.notes) == "cache needs Node 22.13+");
+  CHECK(has(both.plan({"cache"}, on({"sqlite"}, "python")).diff, "+ origin  shop:cache@1 lang=python base=sqlite\n"));
+  CHECK(has(both.plan({"cache"}).diff, "+ origin  shop:cache@1 lang=cpp\n"));
+  // What comes along and has no such code comes with its own.
+  const auto login = p.plan({"login"}, on({"sqlite"}));
+  CHECK(has(login.diff, "+ origin  shop:sessions@1 base=sqlite\n"));
+  CHECK(has(login.diff, "+ origin  shop:passwords@1\n"));
+  CHECK(all(login.notes) == "passwords, login stand on no sqlite: with their own code");
+  // Several bases: each takes the first it has such code for.
+  const auto each = p.plan({"login"}, on({"sqlite", "argon2"}));
+  CHECK(has(each.diff, "+ origin  shop:sessions@1 base=sqlite\n"));
+  CHECK(has(each.diff, "+ origin  shop:passwords@1 base=argon2\n"));
+  CHECK(all(each.notes) == "passwords needs argon2-cffi\nlogin stands on no sqlite or argon2: with its own code");
+  CHECK(both.refusal({"cache"}, on({"sqlite", "argon2"})) == "cache: no code that stands on argon2, there is some on sqlite");
+  CHECK(p.refusal({"undo"}, on({"sqlite"})) == "undo: no code that stands on sqlite");
+  CHECK(p.refusal({"rate_limiter"}, on({"redis"})) == "rate_limiter: no code that stands on redis, there is some on sqlite");
+  CHECK(has(both.refusal({"undo"}, on({"sqlite"}, "cpp")), "undo: no code that stands on sqlite"));
+  const Project page("html css javascript");
+  CHECK(has(page.refusal({"cache"}, on({"sqlite"})), "cache needs node:sqlite, a page has none"));
+}
+
 TEST_CASE("take: a C++ card says the types of the header") {
   const Project p("cpp");
   const auto plan = p.plan({"cache", "retry"});
@@ -282,6 +324,12 @@ TEST_CASE("fill: a card that only names a node gets the rest from the shop") {
   CHECK(has(refused("origin  shop:cache\ninv     it survives a restart\n"), "it survives a restart"));
   CHECK(has(refused("origin  shop:cache\ncall    app:run\n"), "links"));
   CHECK(has(refused("origin  shop:cache\nin      key Text\n"), "in key"));
+  // The code it stands on may be named (ADR 0103).
+  const auto kept = shop::fill_card(s, catalogue(), card("origin  shop:cache base=sqlite\n"));
+  REQUIRE_MESSAGE(kept, (kept ? "" : kept.error().str()));
+  CHECK(kept->origin.value == "shop:cache@1 base=sqlite");
+  CHECK(has(refused("origin  shop:cache base=redis\n"), "cache has no code that stands on redis: there is some on sqlite"));
+  CHECK(has(refused("origin  shop:undo base=sqlite\n"), "undo has no code that stands on sqlite: leave base= out"));
   // A card without an origin is not the shop's.
   CHECK(shop::fill_card(s, catalogue(), card("purpose keeps\nkind    leaf\n"))->ports.empty());
 }
@@ -432,6 +480,30 @@ TEST_CASE("lay: the code, the tests, the words and the formula of an approved ca
   CHECK(p.lay().files.empty());
 }
 
+TEST_CASE("lay: the code of a variant beside the tests of its language (ADR 0103)") {
+  const Project p("python");
+  shop::TakeOptions how;
+  how.bases = {"sqlite"};
+  const auto laid = p.take({"cache"}, how);
+  CHECK(laid.files == std::vector<std::string>{"blocks/cache/cache.py", "blocks/cache/tests/unit/test_cache.py", "blocks/cache/tests/unit/test_cache_sqlite.py"});
+  CHECK(all(laid.notes).empty());
+  const auto& node = *catalogue().find("cache");
+  CHECK(read(p.dir / "blocks/cache/cache.py") == node.files.at("python.sqlite/cache.py"));
+  CHECK(read(p.dir / "blocks/cache/tests/unit/test_cache.py") == node.files.at("python/tests/unit/test_cache.py"));
+  const auto s = p.schema();
+  const auto& b = *s.find("cache");
+  REQUIRE(b.gives.size() == 4);
+  CHECK(b.gives[1].evidence == std::vector<std::string>{"Cache.put", "Cache.get"});
+  CHECK(b.proofs[0].test == "blocks/cache/tests/unit/test_cache.py::CacheTest::test_cache_G1_a_value_that_was_put_comes_back");
+  CHECK(b.gives[0].kill == doctest::Approx(node.kill("python.sqlite", 1)));
+  p.clean();
+  // The shop has no such code any more: that is said, nothing else is laid in its place.
+  p.block("other", "kind    leaf\nthread  main\norigin  shop:undo@1 base=sqlite\nfn      go() -> void\ninv     it goes\n");
+  const auto gone = p.lay();
+  CHECK(gone.blocks.empty());
+  CHECK(all(gone.notes) == "other: the shop has no code of undo that stands on sqlite, its code has to be written");
+}
+
 TEST_CASE("lay: under a group, in place of the skeleton") {
   const Project p("python");
   p.block("data", "kind    group\n");
@@ -506,6 +578,37 @@ TEST_CASE("lay: a word the project uses for something else stays, and it is said
   CHECK(without.files.size() == 2);
   CHECK(has(all(without.notes), "its formula was not written"));
   CHECK(q.schema().find("cache")->gives.empty());
+}
+
+TEST_CASE("lay: every variant of every node, without a word from the check (ADR 0103)") {
+  std::set<std::string> variants;
+  for (const auto& n : catalogue().nodes) {
+    for (const auto& v : n.variants()) {
+      if (!shop::base_of(v).empty()) variants.insert(v);
+    }
+  }
+  CHECK(variants == std::set<std::string>{"javascript.argon2", "javascript.sqlite", "python.argon2", "python.sqlite"});
+  for (const auto& v : variants) {
+    INFO(v);
+    const Project p(shop::language_of(v));
+    shop::TakeOptions how;
+    how.bases = {shop::base_of(v)};
+    std::vector<std::string> nodes;
+    for (const auto& n : catalogue().nodes) {
+      if (std::ranges::contains(n.variants(), v)) nodes.push_back(n.id);
+    }
+    const auto laid = p.take(nodes, how);
+    CHECK(laid.blocks.size() == nodes.size());
+    CHECK(all(laid.notes) == "");
+    p.clean();
+    const auto s = p.schema();
+    for (const auto& id : nodes) {
+      INFO(id);
+      CHECK(s.find(id)->origin.value == "shop:" + id + "@1 base=" + shop::base_of(v));
+      CHECK(s.find(id)->gives.size() == catalogue().find(id)->block->gives.size());
+      CHECK(s.find(id)->proofs.size() == catalogue().find(id)->block->proofs.size());
+    }
+  }
 }
 
 TEST_CASE("lay: every node of the shop in every language it has, without a word from the check") {

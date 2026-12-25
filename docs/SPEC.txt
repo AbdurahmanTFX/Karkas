@@ -337,6 +337,11 @@
   остальное вписывает программа, а код она кладёт после утверждения, и
   писать его заново никого не просят. В проект с импортированным кодом
   узел ставит только человек: замена меняет то, что программа делает.
+  У узла бывают варианты: другой язык или код на готовой основе, если
+  она даёт то, чего свой код не даёт (SQLite: пережить перезапуск,
+  несколько процессов на одном файле; Argon2id для паролей). Тесты
+  языка одни для всех вариантов, выбор записан в карточке (ADR 0103):
+    origin shop:cache@1 lang=python base=sqlite
 
 3.12 Своя модель для формул (ADR 0097, необязательно)
   Формулы частей может писать небольшая модель на своей машине. Каркас
@@ -470,7 +475,8 @@
   gref      = ident ".G" number ;   aref = ident ".A" number ;
   rely      = all { "|" all } ;     all  = one { "&" one } ;
   one       = "(" rely ")" | ( "G" | "A" ) number | [ path ":" ] ( gref | aref ) ;
-  origin_l  = "origin" WS "shop:" ident [ "@" number ] [ WS "lang=" word ] ;
+  origin_l  = "origin" WS "shop:" ident [ "@" number ] [ WS "lang=" word ]
+              [ WS "base=" word ] ;
               (* узел магазина; версию дописывает программа *)
   Файл words.ksl в корне проекта, заголовок "@words" WS ident:
   word_l    = "type" WS ident [ WS "is=" idents ] [ WS "of=" idents ] WS quoted
@@ -2170,7 +2176,8 @@ templates/prompts/tester.txt
   karkas spec …                           словарь, части, тесты, мутанты, замеры: --help
   karkas shop find <слова>                готовые блоки по словам (ADR 0096); list, show
   karkas shop pick "keeps(session)"       наименьшие наборы узлов, которые дают эти гарантии
-  karkas shop take <узел> [--for <блок>]  изменение C-NNNN, которое приносит узел в проект
+  karkas shop take <узел> [--for <блок>]  изменение C-NNNN, которое приносит узел в проект;
+                                          --base sqlite: вариант на этой основе
   karkas shop verify | pack               проверить узел мелкими неверными правками; блок
                                           проекта как узел своей папки ([shop] folders)
   karkas trial …                          замер поиска по гарантиям на реальных задачах

@@ -84,21 +84,21 @@ std::vector<Definition> definitions_of(const std::string& text, const std::strin
   return out;
 }
 
-std::vector<Definition> code_of(const Node& n, const std::string& language) {
+std::vector<Definition> code_of(const Node& n, const std::string& variant) {
   std::vector<Definition> out;
-  for (const auto& [path, text] : n.files_of(language)) {
+  for (const auto& [path, text] : n.files_of(variant)) {
     if (path.starts_with("tests/")) continue;
-    for (auto& d : definitions_of(text, language)) out.push_back(std::move(d));
+    for (auto& d : definitions_of(text, language_of(variant))) out.push_back(std::move(d));
   }
   return out;
 }
 
 std::string card_type(const std::string& type) { return base::replace_all(analysis::card_type(type), "std::", ""); }
 
-std::vector<project::Port> with_header_types(const Node& n) {
+std::vector<project::Port> with_header_types(const Node& n, const std::string& variant) {
   analysis::CodeAnalyzer analyzer;
   std::vector<analysis::SymbolFact> symbols;
-  for (const auto& [path, text] : n.files_of("cpp")) {
+  for (const auto& [path, text] : n.files_of(variant)) {
     if (!path.starts_with("api/")) continue;
     for (auto& x : analyzer.analyze({path, n.id, "api", "", 0, false}, text).symbols) {
       if ((x.kind == "method" || x.kind == "function") && !x.signature.empty()) symbols.push_back(std::move(x));
@@ -122,10 +122,10 @@ std::vector<project::Port> with_header_types(const Node& n) {
 
 }  // namespace
 
-std::vector<project::Port> functions_of(const Node& n, const std::string& language) {
-  if (language == "cpp") return with_header_types(n);
+std::vector<project::Port> functions_of(const Node& n, const std::string& variant) {
+  if (language_of(variant) == "cpp") return with_header_types(n, variant);
   auto ports = n.block->ports;
-  const auto code = code_of(n, language);
+  const auto code = code_of(n, variant);
   for (auto& p : ports) {
     const auto it = std::ranges::find(code, p.name, &Definition::name);
     if (it == code.end()) continue;
@@ -140,18 +140,25 @@ std::vector<project::Port> functions_of(const Node& n, const std::string& langua
   return ports;
 }
 
-std::string made_with(const Node& n, const std::string& language) {
-  if (language == "cpp") return "";
-  const auto code = code_of(n, language);
+std::string made_with(const Node& n, const std::string& variant) {
+  if (language_of(variant) == "cpp") return "";
+  const auto code = code_of(n, variant);
   const auto maker = std::ranges::find_if(code, [](const Definition& d) { return d.name == "constructor" || d.name == "__init__" || d.name == "init"; });
   return maker == code.end() || maker->owner.empty() ? "" : fmt::format("{}({})", maker->owner, base::join(maker->params, ", "));
 }
 
-std::string language_for(const project::Project& p, const Node& n, std::string_view wanted) {
-  const auto has = n.languages();
-  if (!wanted.empty()) return std::ranges::contains(has, wanted) ? std::string(wanted) : "";
-  for (const auto* l : project::project_languages(p)) {
-    if (std::ranges::contains(has, l->id)) return l->id;
+std::string variant_for(const project::Project& p, const Node& n, std::string_view language, const std::vector<std::string>& bases) {
+  std::vector<std::string> languages;
+  if (!language.empty()) languages.emplace_back(language);
+  else for (const auto* l : project::project_languages(p)) languages.push_back(l->id);
+  const auto has = n.variants();
+  for (const auto& b : bases) {
+    for (const auto& l : languages) {
+      if (const auto on = fmt::format("{}.{}", l, b); std::ranges::contains(has, on)) return on;
+    }
+  }
+  for (const auto& l : languages) {
+    if (const auto first = std::ranges::find(has, l, language_of); first != has.end()) return *first;
   }
   return "";
 }
@@ -185,9 +192,9 @@ std::string as_required_test(std::string_view module) {
   return out;
 }
 
-std::optional<std::string> needs_node(const Node& n) {
+std::optional<std::string> needs_node(const Node& n, std::string_view variant) {
   static const std::regex kNode("from '(node:[a-z_/]+)'");
-  for (const auto& [path, text] : n.files_of("javascript")) {
+  for (const auto& [path, text] : n.files_of(variant)) {
     std::smatch m;
     if (!path.starts_with("tests/") && std::regex_search(text, m, kNode)) return m[1];
   }

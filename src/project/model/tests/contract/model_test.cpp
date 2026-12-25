@@ -129,7 +129,16 @@ TEST_CASE("model: a block taken from the shop says which node it was and of whic
   CHECK(block(script).from_shop()->version == 2);
   CHECK(project::write_block(block(script)) == script);
   CHECK(block("@block a\norigin   shop:cache   lang=js\n").origin.value == "shop:cache lang=javascript");
+  // What its code stands on (ADR 0103).
+  CHECK(block(script).from_shop()->base.empty());
+  const std::string kept = "@block cart\norigin  shop:cache@2 lang=python base=sqlite\n";
+  CHECK(block(kept).from_shop()->lang == "python");
+  CHECK(block(kept).from_shop()->base == "sqlite");
+  CHECK(project::write_block(block(kept)) == kept);
+  CHECK(block("@block a\norigin shop:cache base=sqlite\n").from_shop()->base == "sqlite");
+  CHECK(block("@block a\norigin shop:cache base=sqlite lang=py\n").origin.value == "shop:cache lang=python base=sqlite");
   for (const char* wrong : {"cache", "shop:", "shop:Cache@1", "shop:cache@", "shop:cache@0", "shop:cache@x", "shop:cache@1 more", "shop:cache lang=klingon", "shop:cache lang=", "shop:cache by=me",
+                            "shop:cache base=", "shop:cache base=SQLite", "shop:cache base=a base=b", "shop:cache lang=python lang=cpp",
                             "lang=python", "lang=python shop:cache", ""}) {
     CAPTURE(wrong);
     const auto e = block_error("@block a\norigin " + std::string(wrong) + "\n");

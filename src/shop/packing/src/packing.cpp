@@ -53,13 +53,43 @@ std::string usual_place(const project::Dirs& dirs, const std::string& path) {
   return path;
 }
 
-// The files of the block by the folder of the node they go to.
-std::map<std::string, std::string> files_of(const project::Schema& s, const Block& b, const fs::path& root) {
+// What the code of the block stands on (docs/adr/0103), as the node it came from tells it. Nothing: its own code.
+struct StandsOn {
+  const Base* base = nullptr;
+  std::map<std::string, std::string> install;  // "python" -> "argon2-cffi"
+};
+StandsOn stands_on(const Catalogue& c, const Block& b) {
+  const auto from = b.from_shop();
+  const auto* n = from ? c.find(from->node) : nullptr;
+  StandsOn on;
+  if (n != nullptr) on.base = n->stands_on(from->base);
+  if (on.base == nullptr) return on;
+  for (const auto& [variant, what] : n->install) {
+    if (base_of(variant) == on.base->id) on.install[language_of(variant)] = what;
+  }
+  return on;
+}
+
+// The lines of the node that tell it.
+std::string lines_of(const StandsOn& on, const std::set<std::string>& languages) {
+  if (on.base == nullptr) return {};
+  const auto line = [&](const char* directive, const std::string& text) {
+    return text.empty() ? std::string() : project::format_line(directive, fmt::format("{} {}: {}", on.base->id, on.base->name, text)) + "\n";
+  };
+  auto out = line("base", on.base->text) + line("base_ru", on.base->ru);
+  for (const auto& [language, what] : on.install) {
+    if (languages.contains(language)) out += project::format_line("install", fmt::format("{}.{} {}", language, on.base->id, what)) + "\n";
+  }
+  return out;
+}
+
+// The files of the block by the folder of the node they go to, "python" + `suffix`.
+std::map<std::string, std::string> files_of(const project::Schema& s, const Block& b, const fs::path& root, const std::string& suffix) {
   std::map<std::string, std::string> out;
   for (const auto& f : analysis::collect_code_files(s)) {
     const auto* lang = project::language_of(f.path);
     if (f.block != b.id || f.skeleton || f.role == "mock" || lang == nullptr || !f.path.starts_with(b.dir + "/")) continue;
-    if (auto text = base::read_file(root / f.path)) out[lang->id + "/" + usual_place(s.project.dirs, f.path.substr(b.dir.size() + 1))] = std::move(*text);
+    if (auto text = base::read_file(root / f.path)) out[fmt::format("{}{}/{}", lang->id, suffix, usual_place(s.project.dirs, f.path.substr(b.dir.size() + 1)))] = std::move(*text);
   }
   return out;
 }
@@ -177,7 +207,8 @@ Result<Packed> pack(const fs::path& root, std::string_view block, const fs::path
   if (!s) return std::unexpected(s.error());
   const auto* b = s->find(block);
   if (auto r = can_be_packed(*s, b, block); !r) return std::unexpected(r.error());
-  const auto files = files_of(*s, *b, root);
+  const auto on = stands_on(c, *b);
+  const auto files = files_of(*s, *b, root, on.base == nullptr ? "" : "." + on.base->id);
   if (std::ranges::all_of(files, [](const auto& f) { return base::contains(f.first, "/tests/"); })) return fail("shop", fmt::format("{} has no code yet", block));
   const auto name = as.empty() ? b->id.substr(b->id.rfind('.') + 1) : std::string(as);
   if (!base::is_ident(name)) return fail("shop", fmt::format("'{}' is no name of a node: small letters, digits and _, a letter first", name));
@@ -189,7 +220,9 @@ Result<Packed> pack(const fs::path& root, std::string_view block, const fs::path
   const auto card = card_of(*b, name, out.missing);
   std::string text = "@node " + name + "\n";
   if (in_russian(card.purpose.value)) text += project::format_line("ru", project::format_free_text(card.purpose.value)) + "\n";
-  text += project::format_line("group", "own") + "\n" + project::format_line("version", "1") + "\n\n" + project::write_block(card);
+  std::set<std::string> languages;
+  for (const auto& [path, _] : files) languages.insert(language_of(path.substr(0, path.find('/'))));
+  text += project::format_line("group", "own") + "\n" + project::format_line("version", "1") + "\n" + lines_of(on, languages) + "\n" + project::write_block(card);
   const auto put = [&](const std::string& path, const std::string& what) -> VoidResult {
     out.files.push_back(path);
     return base::write_file(folder / path, what);

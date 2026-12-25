@@ -3,6 +3,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <utility>
@@ -29,10 +30,11 @@ const Block* taken_already(const Schema& s, const std::string& node, const std::
 }
 
 // Files that cannot stand beside those of the node: C++ finds a header, Python a module by its name alone.
-std::optional<std::string> same_module(const Schema& s, const Node& n, const std::string& language) {
+std::optional<std::string> same_module(const Schema& s, const Node& n, const std::string& variant) {
+  const auto language = language_of(variant);
   if (language != "cpp" && language != "python") return std::nullopt;
   std::set<std::string> names;
-  for (const auto& [path, text] : n.files_of(language)) {
+  for (const auto& [path, text] : n.files_of(variant)) {
     if (path.starts_with("api/") || (language == "python" && !path.starts_with("tests/"))) names.insert(fs::path(path).filename().generic_string());
   }
   for (const auto& f : analysis::collect_code_files(s)) {
@@ -41,8 +43,8 @@ std::optional<std::string> same_module(const Schema& s, const Node& n, const std
   return std::nullopt;
 }
 
-// The language a node is taken in ("" = it has no code in any of them), or why it cannot be.
-Result<std::string> settled_language(const Schema& s, const Node& n, const std::string& wanted) {
+// The variant a node is taken in ("" = it has no code in any language of the project), or why it cannot be.
+Result<std::string> settled_variant(const Schema& s, const Node& n, const std::string& wanted, const std::vector<std::string>& bases) {
   const auto& lang = s.project.lang.value;
   if (base::to_lower(base::trim(lang)) == "notes") return fail("shop", "a project of notes has no code to take");
   const bool open = project::is_auto_lang(s.project);
@@ -50,15 +52,28 @@ Result<std::string> settled_language(const Schema& s, const Node& n, const std::
   if (!open && !wanted.empty() && std::ranges::none_of(project::project_languages(s.project), [&](const auto* l) { return l->id == wanted; })) {
     return fail("shop", fmt::format("the project has no {} (lang {})", wanted, lang));
   }
-  auto language = language_for(s.project, n, wanted);
-  if (language.empty()) return language;
+  auto variant = variant_for(s.project, n, wanted, bases);
+  if (variant.empty()) return variant;
   if (project::is_page_project(s.project)) {
-    if (const auto module = needs_node(n)) return fail("shop", fmt::format("{} needs {}, a page has none", n.id, *module));
+    if (const auto module = needs_node(n, variant)) return fail("shop", fmt::format("{} needs {}, a page has none", n.id, *module));
   }
-  if (const auto other = same_module(s, n, language)) {
-    return fail("shop", fmt::format("{} has the name of a file of {}: {} finds them by the name alone, rename yours first", *other, n.id, language == "cpp" ? "an #include" : "an import"));
+  if (const auto other = same_module(s, n, variant)) {
+    return fail("shop", fmt::format("{} has the name of a file of {}: {} finds them by the name alone, rename yours first", *other, n.id, language_of(variant) == "cpp" ? "an #include" : "an import"));
   }
-  return language;
+  return variant;
+}
+
+// "sqlite", or what the variants of these nodes stand on in the languages of the project, for a message.
+std::string bases_of(const Schema& s, const std::vector<const Node*>& nodes) {
+  const auto languages = project::project_languages(s.project);
+  std::set<std::string> out;
+  for (const auto* n : nodes) {
+    for (const auto& v : n->variants()) {
+      const bool ours = project::is_auto_lang(s.project) || std::ranges::any_of(languages, [&](const auto* l) { return l->id == language_of(v); });
+      if (ours && !base_of(v).empty()) out.insert(base_of(v));
+    }
+  }
+  return base::join(std::vector(out.begin(), out.end()), ", ");
 }
 
 bool has_imported_code(const Schema& s) { return std::ranges::any_of(s.blocks, [](const Block& b) { return b.external(); }); }
@@ -76,15 +91,26 @@ project::TextItem note(std::string text) {
   return item;
 }
 
-// The card of a node in this language, without its formula: that comes with the code it was written for.
-Block card_of(const Schema& s, const Node& n, const std::string& id, const std::string& language) {
+// "on SQLite: kept in one file; needs Node 22.13": what whoever works with the block has to know of its variant.
+std::string on_base(const Node& n, const std::string& variant) {
+  const auto* on = n.stands_on(base_of(variant));
+  const auto needs = n.install.find(variant);
+  std::string out = on != nullptr ? fmt::format("on {}: {}", on->name, on->text) : "";
+  if (needs != n.install.end()) out += (out.empty() ? "" : ". ") + fmt::format("Needs {}", needs->second);
+  return out;
+}
+
+// The card of a node in this variant, without its formula: that comes with the code it was written for.
+Block card_of(const Schema& s, const Node& n, const std::string& id, const std::string& variant) {
   Block b = project::without_formula(*n.block);
   b.id = id;
   const bool several = project::is_auto_lang(s.project) || project::project_languages(s.project).size() > 1;
-  b.origin = written(fmt::format("shop:{}@{}{}", n.id, n.version, several && !language.empty() ? " lang=" + language : ""));
-  if (!language.empty()) {
-    b.ports = functions_of(n, language);
-    if (const auto how = made_with(n, language); !how.empty()) b.notes.push_back(note("made with " + how));
+  b.origin = written(fmt::format("shop:{}@{}{}{}", n.id, n.version, several && !variant.empty() ? " lang=" + language_of(variant) : "",
+                                 base_of(variant).empty() ? "" : " base=" + base_of(variant)));
+  if (!variant.empty()) {
+    b.ports = functions_of(n, variant);
+    if (const auto how = made_with(n, variant); !how.empty()) b.notes.push_back(note("made with " + how));
+    if (const auto on = on_base(n, variant); !on.empty()) b.notes.push_back(note(on));
     return b;
   }
   for (std::size_t i = 0; i < b.invs.size(); ++i) {  // whoever writes it writes these tests first
@@ -124,6 +150,8 @@ struct Planner {
   TakePlan out;
   std::vector<std::pair<const Node*, Block>> cards;
   std::vector<std::pair<std::string, const Node*>> targets;  // what the users call
+  std::vector<std::string> own_code;                         // nodes that stand on nothing else
+  std::set<std::string> stood_on;                            // the bases of the others
 
   Result<void> check() const {
     if (!o.into.empty()) {
@@ -148,17 +176,40 @@ struct Planner {
     if (std::ranges::any_of(cards, [&](const auto& x) { return x.first == &n; })) return {};
     const auto id = o.into.empty() ? n.id : o.into + "." + n.id;
     if (s.find(id) != nullptr) return fail("shop", fmt::format("{} is a block of the project already: take the node into another group", id));
-    const auto language = settled_language(s, n, o.language);
-    if (!language) {
-      if (named || !needs_node(n) || !project::is_page_project(s.project)) return std::unexpected(language.error());
-      out.notes.push_back(fmt::format("{} is left out: {}", n.id, language.error().message));
+    const auto variant = settled_variant(s, n, o.language, o.bases);
+    if (!variant) {
+      if (named || !needs_node(n) || !project::is_page_project(s.project)) return std::unexpected(variant.error());
+      out.notes.push_back(fmt::format("{} is left out: {}", n.id, variant.error().message));
       return {};
     }
-    if (language->empty()) {
+    if (variant->empty()) {
       const auto wanted = o.language.empty() ? s.project.lang.value : o.language;
       out.notes.push_back(fmt::format("{} has no code in {}: its card says what it guarantees and by which cases, the agents write it", n.id, wanted));
     }
-    cards.emplace_back(&n, card_of(s, n, id, *language));
+    if (const auto needs = n.install.find(*variant); needs != n.install.end()) out.notes.push_back(fmt::format("{} needs {}", n.id, needs->second));
+    if (const auto on = base_of(*variant); !on.empty()) stood_on.insert(on);
+    else if (!variant->empty()) own_code.push_back(n.id);
+    cards.emplace_back(&n, card_of(s, n, id, *variant));
+    return {};
+  }
+
+  // Some stand on a wanted base, the others come with their own code: that is said. A base nothing stands on was a mistake.
+  Result<void> stand() {
+    std::vector<std::string> idle;
+    std::ranges::copy_if(o.bases, std::back_inserter(idle), [&](const auto& b) { return !stood_on.contains(b); });
+    if (!idle.empty() && !cards.empty()) {
+      std::vector<const Node*> nodes;
+      std::vector<std::string> ids;
+      for (const auto& [n, card] : cards) {
+        nodes.push_back(n);
+        ids.push_back(n->id);
+      }
+      const auto have = bases_of(s, nodes);
+      return fail("shop", fmt::format("{}: no code that stands on {}{}", base::join(ids, ", "), base::join(idle, ", "), have.empty() ? "" : ", there is some on " + have));
+    }
+    if (o.bases.empty() || own_code.empty()) return {};
+    const bool one = own_code.size() == 1;
+    out.notes.push_back(fmt::format("{} stand{} on no {}: with {} own code", base::join(own_code, ", "), one ? "s" : "", base::join(o.bases, " or "), one ? "its" : "their"));
     return {};
   }
 
@@ -199,6 +250,7 @@ struct Planner {
         if (auto r = add(*x, x == *n); !r) return std::unexpected(r.error());
       }
     }
+    if (auto r = stand(); !r) return std::unexpected(r.error());
     if (cards.empty()) {
       std::vector<std::string> there;
       for (const auto& id : wanted) {
@@ -229,7 +281,7 @@ std::string first_words(std::string_view line) { return std::string(base::trim(l
 
 }  // namespace
 
-Result<TakePlan> plan_take(const Schema& s, const Catalogue& c, const std::vector<std::string>& nodes, const TakeOptions& o) { return Planner{s, c, o, {}, {}, {}}.run(nodes); }
+Result<TakePlan> plan_take(const Schema& s, const Catalogue& c, const std::vector<std::string>& nodes, const TakeOptions& o) { return Planner{s, c, o, {}, {}, {}, {}, {}}.run(nodes); }
 
 Result<Taken> take(const fs::path& root, const Catalogue& c, const std::vector<std::string>& nodes, const TakeOptions& o, const std::string& from) {
   const auto s = project::load_schema(root);
@@ -250,7 +302,7 @@ std::vector<const Node*> offers(const Schema& s, const Catalogue& c) {
   for (const auto& n : c.nodes) {
     if (!n.block || taken_already(s, n.id) != nullptr) continue;
     const auto language = open && !n.languages().empty() ? n.languages().front() : std::string();
-    const auto settled = settled_language(s, n, language);
+    const auto settled = settled_variant(s, n, language, {});
     if (settled && !settled->empty()) out.push_back(&n);
   }
   return out;
@@ -269,9 +321,13 @@ Result<Block> fill_card(const Schema& s, const Catalogue& c, Block card) {
   if (from->version != 0 && from->version != n.version) return fail("shop", fmt::format("the shop has version {} of {}", n.version, n.id));
   if (const auto* there = taken_already(s, n.id, card.id)) return fail("shop", fmt::format("the project has {} already: {}, link to it", n.id, there->id));
   if (now == nullptr && has_imported_code(s)) return fail("shop", fmt::format("the project has code that was imported, a person takes nodes there: karkas shop take {} --anyway", n.id));
-  const auto language = settled_language(s, n, from->lang);
-  if (!language) return std::unexpected(language.error());
-  auto full = now != nullptr && !now->ports.empty() ? *now : card_of(s, n, card.id, *language);
+  const auto variant = settled_variant(s, n, from->lang, bases_named(*from));
+  if (!variant) return std::unexpected(variant.error());
+  if (!from->base.empty() && base_of(*variant) != from->base) {
+    const auto have = bases_of(s, {&n});
+    return fail("shop", fmt::format("{} has no code that stands on {}: {}", n.id, from->base, have.empty() ? "leave base= out" : "there is some on " + have));
+  }
+  auto full = now != nullptr && !now->ports.empty() ? *now : card_of(s, n, card.id, *variant);
 
   const auto only = [&](const std::string& what) { return fail("shop", fmt::format("{}. What {} does is fixed: without the line origin it is a block of your own", what, n.id)); };
   if (!card.uses.empty() || !card.calls.empty() || !card.states.empty()) return only("a node has no links, what it needs is handed to it");

@@ -61,16 +61,19 @@ class RateLimiterTest(unittest.TestCase):
         self.assertEqual(self.passed(limiter, 1), 1)
 
     def test_rate_limiter_G3_a_key_that_has_rested_is_forgotten(self):
-        limiter = self.limiter(1, 2)
+        limiter = self.limiter(2, 4)
         for i in range(50):
             limiter.take(f"stranger {i}")
-        self.now += 1.5
-        self.passed(limiter, 2, "busy")
+        self.now += 0.25
+        self.passed(limiter, 4, "busy")
         self.assertEqual(limiter.size(), 51)
-        self.now += 0.5  # the strangers have rested, the busy one has not
+        self.now += 1.75  # the strangers have rested, the busy one has not
         limiter.take("a")
         self.assertEqual(limiter.size(), 2)
-        self.assertEqual(self.passed(limiter, 5, "busy"), 0)
+        self.assertEqual(self.passed(limiter, 5, "busy"), 3)
+        self.now += 2  # both have
+        limiter.take("b")
+        self.assertEqual(limiter.size(), 1)
 
 
 if __name__ == "__main__":

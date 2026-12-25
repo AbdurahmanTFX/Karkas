@@ -1,6 +1,7 @@
 #pragma once
 // The nodes of the shop (docs/adr/0096): ready blocks with their formulas, their code in several languages and its tests. A node is a
-// folder of text: node.ksl and a folder for each language that is laid out like the folder of a block of that language.
+// folder of text: node.ksl and a folder for each variant of its code that is laid out like the folder of a block of its language. A
+// variant (docs/adr/0103) is a language, "python", or a language and what the code stands on there, "python.sqlite".
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -15,9 +16,19 @@
 
 namespace kk::shop {
 
+std::string language_of(std::string_view variant);  // "python"
+std::string base_of(std::string_view variant);      // "sqlite"; "" = its own code
+
+// What variants of a node stand on in the place of its own code.
+struct Base {
+  std::string id;        // "sqlite"
+  std::string name;      // "SQLite"
+  std::string text, ru;  // what that means for this node, in English and in Russian
+};
+
 // What a check with small wrong changes of the code found (`karkas shop verify`).
 struct Checked {
-  std::string language;
+  std::string variant;
   std::string code;                   // Node::hash of the files it was measured on
   double all = -1;                    // the share of the changes a test of the node noticed
   std::map<std::string, double> kill;  // "G1" -> the share its own tests noticed
@@ -32,21 +43,26 @@ struct Node {
   std::map<int, std::string> gives_ru;  // 1 -> its first guarantee in Russian; the English text is the `inv` line of the block
   std::vector<std::string> find;      // words people look for it by
   std::vector<std::string> takes;     // nodes it works with
+  std::vector<Base> bases;
+  std::map<std::string, std::string> install;  // "python.argon2" -> "argon2-cffi", what has to be there for it
   std::optional<project::Block> block;  // nothing: a kit, it only takes others
   std::vector<Checked> checked;
   std::map<std::string, std::string> files;  // "python/cache.py" -> its text
 
   [[nodiscard]] std::vector<std::string> languages() const;  // it has code in, by name
-  // The files of one language, from the folder of the block: "api/cache.hpp".
-  [[nodiscard]] std::map<std::string, std::string> files_of(std::string_view language) const;
-  [[nodiscard]] std::string hash(std::string_view language) const;  // of the files of this language
+  [[nodiscard]] std::vector<std::string> variants() const;   // by language, its own code first
+  [[nodiscard]] const Base* stands_on(std::string_view base) const;
+  // The files of one variant, from the folder of the block: "api/cache.hpp". The tests of the language hold for each variant of it; one
+  // that needs another test of that name brings its own.
+  [[nodiscard]] std::map<std::string, std::string> files_of(std::string_view variant) const;
+  [[nodiscard]] std::string hash(std::string_view variant) const;  // of these files
   // The small wrong changes the tests of a guarantee noticed, and those any test of the node did. -1: not measured, or the files are
   // others now.
-  [[nodiscard]] double kill(std::string_view language, int guarantee) const;
-  [[nodiscard]] double noticed(std::string_view language) const;
+  [[nodiscard]] double kill(std::string_view variant, int guarantee) const;
+  [[nodiscard]] double noticed(std::string_view variant) const;
 
  private:
-  [[nodiscard]] const Checked* measured(std::string_view language) const;
+  [[nodiscard]] const Checked* measured(std::string_view variant) const;
 };
 
 struct Catalogue {
@@ -64,7 +80,7 @@ void add_folder(Catalogue& c, const std::filesystem::path& folder);
 Catalogue open_shop(const std::filesystem::path& root, const project::Config& cfg);
 Catalogue open_shop(const std::filesystem::path& root);
 
-// What is missing before a node can be believed: a word nobody explains, a guarantee without a case, a case a language lacks.
+// What is missing before a node can be believed: a word nobody explains, a guarantee without a case, a case a variant lacks.
 std::vector<std::string> check_node(const Catalogue& c, const Node& n);
 // "cache.G1 a value that was put comes back" as a test of this language is named; Python: "test_cache_G1_a_value_that_was_put_comes_back".
 std::string case_name(std::string_view language, const project::Proof& p);

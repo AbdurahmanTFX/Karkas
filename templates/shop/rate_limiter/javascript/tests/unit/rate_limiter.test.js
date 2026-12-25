@@ -64,13 +64,16 @@ test('rate_limiter.G2 a refused request costs nothing', () => {
 });
 
 test('rate_limiter.G3 a key that has rested is forgotten', () => {
-  const b = bench(1, 2);
+  const b = bench(2, 4);
   for (let i = 0; i < 50; i += 1) b.limiter.take(`stranger ${i}`);
-  b.now += 1.5;
-  b.passed(2, 'busy');
+  b.now += 0.25;
+  b.passed(4, 'busy');
   assert.equal(b.limiter.size(), 51);
-  b.now += 0.5; // the strangers have rested, the busy one has not
+  b.now += 1.75; // the strangers have rested, the busy one has not
   b.limiter.take('a');
   assert.equal(b.limiter.size(), 2);
-  assert.equal(b.passed(5, 'busy'), 0);
+  assert.equal(b.passed(5, 'busy'), 3);
+  b.now += 2; // both have
+  b.limiter.take('b');
+  assert.equal(b.limiter.size(), 1);
 });

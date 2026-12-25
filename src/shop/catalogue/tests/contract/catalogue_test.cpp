@@ -80,13 +80,13 @@ TEST_CASE("shop: every node of Karkas is whole") {
 TEST_CASE("shop: every node of Karkas was measured as it is now, and its tests vouch for each of its guarantees") {
   const auto c = shop::built_in();
   for (const auto& n : c.nodes) {
-    for (const auto& language : n.languages()) {
-      INFO("when its code or its tests changed: karkas shop --folder templates/shop verify " << n.id << " --lang " << language << " --write");
-      const auto all = n.noticed(language);
+    for (const auto& variant : n.variants()) {
+      INFO("when its code or its tests changed: karkas shop --folder templates/shop verify " << n.id << " --write, here " << variant);
+      const auto all = n.noticed(variant);
       CHECK(all >= project::kAllEnough);
       for (const auto& g : n.block->gives) {
         CAPTURE(g.id);
-        CHECK(project::tests_vouch(n.kill(language, g.id), all));
+        CHECK(project::tests_vouch(n.kill(variant, g.id), all));
       }
     }
   }
@@ -165,6 +165,80 @@ TEST_CASE("shop: what was measured counts for the files it was measured on") {
   f.file("counter/python/counter.py", "def next(): ...\n");
   f.file("counter/python/tests/unit/test_counter.py", std::string(kCounterTest) + "\n");
   CHECK(kill() == -1);
+}
+
+TEST_CASE("shop: one node written in several ways, each held to the tests of its language (ADR 0103)") {
+  Folder f;
+  f.counter();
+  auto card = [&](const std::string& more) { f.file("counter/node.ksl", base::replace_all(kCounter, "version 3\n", "version 3\n" + more)); };
+  const std::string sqlite = "base    sqlite SQLite: kept in one file, for ever\nbase_ru sqlite SQLite: хранится в одном файле\ninstall python.sqlite Python 3.10, or newer\n";
+  card(sqlite);
+  f.file("counter/python.sqlite/counter.py", "import sqlite3\n\n\ndef next(): ...\n");
+  f.file("counter/python.sqlite/tests/unit/test_counter_kept.py", "def test_kept():\n    pass\n");
+  auto shelf = [&] {
+    shop::Catalogue c;
+    shop::add_folder(c, f.dir.path());
+    REQUIRE_MESSAGE(c.find("counter") != nullptr, list(c.problems));
+    return c;
+  };
+  auto wrong = [&] {
+    const auto c = shelf();
+    return list(shop::check_node(c, *c.find("counter")));
+  };
+  auto node = [&] { return *shelf().find("counter"); };
+  CHECK(shop::language_of("python.sqlite") == "python");
+  CHECK(shop::language_of("python") == "python");
+  CHECK(shop::base_of("python.sqlite") == "sqlite");
+  CHECK(shop::base_of("python") == "");
+  const auto n = node();
+  CHECK(wrong() == "");
+  CHECK(n.languages() == std::vector<std::string>{"python"});
+  CHECK(n.variants() == std::vector<std::string>{"python", "python.sqlite"});
+  REQUIRE(n.stands_on("sqlite") != nullptr);
+  CHECK(n.stands_on("sqlite")->name == "SQLite");
+  CHECK(n.stands_on("sqlite")->text == "kept in one file, for ever");
+  CHECK(n.stands_on("sqlite")->ru == "хранится в одном файле");
+  CHECK(n.stands_on("redis") == nullptr);
+  CHECK(n.install.at("python.sqlite") == "Python 3.10, or newer");
+  const auto files = n.files_of("python.sqlite");
+  CHECK(files.size() == 3);
+  CHECK(files.at("counter.py").starts_with("import sqlite3"));
+  CHECK(files.at("tests/unit/test_counter.py") == kCounterTest);
+  CHECK(files.contains("tests/unit/test_counter_kept.py"));
+  CHECK(n.files_of("python").size() == 2);
+  CHECK(n.files_of("python.redis").empty());
+  // Each is measured for itself, and a test they share counts for both.
+  card(sqlite + "checked python.sqlite code=" + n.hash("python.sqlite") + " all=0.85 G1=0.80\n");
+  CHECK(node().noticed("python.sqlite") == doctest::Approx(0.85));
+  CHECK(node().kill("python.sqlite", 1) == doctest::Approx(0.8));
+  CHECK(node().noticed("python") == -1);
+  f.file("counter/python/tests/unit/test_counter.py", std::string(kCounterTest) + "\n");
+  CHECK(node().noticed("python.sqlite") == -1);
+  // One that needs another test brings its own in the place of the shared one.
+  f.file("counter/python.sqlite/tests/unit/test_counter.py", "def test_other():\n    pass\n");
+  CHECK(wrong() == "python.sqlite: no test \"test_counter_G1_numbers_grow_by_one\"");
+  f.file("counter/python.sqlite/tests/unit/test_counter.py", kCounterTest);
+  CHECK(wrong() == "");
+  // It is found by what it stands on.
+  CHECK(names(shop::find_words(shelf(), "sqlite")) == std::vector<std::string>{"counter"});
+  CHECK(names(shop::find_words(shelf(), "хранить в файле")) == std::vector<std::string>{"counter"});
+
+  card(sqlite + "base    redis Redis: on a server\n");
+  CHECK(wrong() == "no code stands on redis");
+  card(sqlite + "install python.redis redis\n");
+  CHECK(wrong() == "install names python.redis, which is no variant of it");
+  card("base_ru sqlite SQLite: в файле\n");
+  CHECK(wrong() == "what sqlite means for the node is not said in English (base)");
+  card("");
+  CHECK(wrong() == "python.sqlite: no line base says what sqlite is");
+  for (const char* broken : {"base sqlite\n", "base sqlite SQLite\n", "base SQLite SQLite: x\n", "base sqlite : x\n", "install python.sqlite\n"}) {
+    CAPTURE(broken);
+    card(broken);
+    shop::Catalogue c;
+    shop::add_folder(c, f.dir.path());
+    REQUIRE(c.problems.size() == 1);
+    CHECK(base::contains(c.problems[0], "expected: "));
+  }
 }
 
 TEST_CASE("shop: the folders a project names in its settings") {

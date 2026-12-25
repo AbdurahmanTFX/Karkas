@@ -7,8 +7,14 @@ G1      проходит верный пароль и никакой друго�
 G2      сохранённый текст никогда не повторяется и не выдаёт пароль
 G3      испорченный текст никого не пускает и ничего не роняет
 G4      текст, сделанный слабее сегодняшнего, виден: при следующем входе его делают заново
+base    argon2 Argon2id: what OWASP names first for passwords, other programs read the stored text too
+base_ru argon2 Argon2id: OWASP советует его для паролей первым, сохранённый текст понимают и другие программы
+install python.argon2 argon2-cffi
+install javascript.argon2 Node 24.7+
 checked javascript code=7c6ebbcac5228f22 all=1.00 G1=1.00 G2=1.00 G3=1.00 G4=1.00
 checked python code=3ec5292a90be8f04 all=1.00 G1=1.00 G2=1.00 G3=0.75 G4=1.00
+checked javascript.argon2 code=432999d3f3762632 all=1.00 G1=1.00 G2=1.00 G3=1.00 G4=1.00
+checked python.argon2 code=02d8d3cbdacfcaee all=1.00 G1=1.00 G2=1.00 G3=0.75 G4=1.00
 
 @block passwords
 purpose makes the text a password is stored as, checks a password against it

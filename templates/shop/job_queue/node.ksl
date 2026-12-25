@@ -8,9 +8,14 @@ G2      взятое задание не достаётся никому дру�
 G3      если работник молчит, задание отдаётся снова, а опоздавший ответ не считается
 G4      упавшее задание возвращается за равными ему, столько раз, сколько попыток разрешено
 G5      задание, у которого кончились попытки, отложено, а не потеряно
+base    sqlite SQLite: jobs survive a restart, several processes work on one queue
+base_ru sqlite SQLite: задачи переживают перезапуск, одну очередь разбирают несколько процессов
+install javascript.sqlite Node 22.13+
 checked cpp code=57b50544653ef270 all=0.99 G1=0.62 G2=0.94 G3=0.81 G4=0.69 G5=0.60
 checked javascript code=48768c804b7b7b35 all=0.97 G1=0.29 G2=0.83 G3=0.92 G4=0.57 G5=0.60
 checked python code=7413e0a4fb876dea all=0.97 G1=0.29 G2=0.92 G3=0.92 G4=0.92 G5=0.75
+checked javascript.sqlite code=164f59a3eea4f6ec all=0.94 G1=0.67 G2=0.91 G3=0.82 G4=0.75 G5=0.67
+checked python.sqlite code=819fefff3da0fb49 all=0.94 G1=0.50 G2=0.92 G3=0.79 G4=1.00 G5=0.75
 
 @block job_queue
 purpose holds jobs for workers: the urgent first, a failed one again, a lost one to somebody else

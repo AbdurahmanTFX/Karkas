@@ -7,9 +7,14 @@ G1      положенное значение возвращается, пока
 G2      когда места нет, уходит запись, которую дольше всех не спрашивали, а просроченная ещё раньше
 G3      запись исчезает ровно тогда, когда вышел её срок
 G4      записей никогда не больше предела
+base    sqlite SQLite: in a file: what was put survives a restart, several processes share it
+base_ru sqlite SQLite: в файле: записи переживают перезапуск, они общие для нескольких процессов
+install javascript.sqlite Node 22.13+
 checked cpp code=c99e0925d827d31c all=1.00 G1=0.75 G2=0.88 G3=0.65 G4=0.77
 checked javascript code=db0664a872aceeb3 all=1.00 G1=0.56 G2=0.82 G3=0.47 G4=0.75
 checked python code=8cb67eb12b5221e8 all=1.00 G1=0.59 G2=0.83 G3=0.53 G4=0.67
+checked javascript.sqlite code=9604fa03d9601547 all=0.90 G1=0.55 G2=0.75 G3=0.50 G4=0.82
+checked python.sqlite code=f1fa3bd2c64c50af all=0.89 G1=0.55 G2=0.75 G3=0.47 G4=0.82
 
 @block cache
 purpose keeps what was computed for a while: a limit of entries, a time to live

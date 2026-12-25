@@ -71,13 +71,16 @@ TEST_CASE("rate_limiter.G2 a refused request costs nothing") {
 }
 
 TEST_CASE("rate_limiter.G3 a key that has rested is forgotten") {
-  Bench b(1, 2);
+  Bench b(2, 4);
   for (int i = 0; i < 50; ++i) b.passed(1, "stranger " + std::to_string(i));
-  b.now += 1.5;
-  b.passed(2, "busy");
+  b.now += 0.25;
+  b.passed(4, "busy");
   CHECK(b.limiter.size() == 51);
-  b.now += 0.5;  // the strangers have rested, the busy one has not
+  b.now += 1.75;  // the strangers have rested, the busy one has not
   b.passed(1, "a");
   CHECK(b.limiter.size() == 2);
-  CHECK(b.passed(5, "busy") == 0);
+  CHECK(b.passed(5, "busy") == 3);
+  b.now += 2;  // both have
+  b.passed(1, "b");
+  CHECK(b.limiter.size() == 1);
 }

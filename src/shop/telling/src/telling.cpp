@@ -23,10 +23,12 @@ std::string language_name(const std::string& id) {
   return l != nullptr ? l->name : id;
 }
 
+// "Python, JavaScript; on SQLite too"
 std::string languages_of(const Node& n) {
-  std::vector<std::string> names;
+  std::vector<std::string> names, bases;
   for (const auto& id : n.languages()) names.push_back(language_name(id));
-  return base::join(names, ", ");
+  for (const auto& x : n.bases) bases.push_back(x.name);
+  return base::join(names, ", ") + (bases.empty() ? "" : "; on " + base::join(bases, ", ") + " too");
 }
 
 std::string line_of(const Node& n, std::size_t width, bool russian) {
@@ -53,6 +55,12 @@ std::string_view how(Fit f) {
 std::string cover_text(const Cover& c) { return c.give + (c.fit == Fit::Exact ? "" : " " + c.claim.str() + std::string(how(c.fit))); }
 
 }  // namespace
+
+std::string variant_text(const Node& n, std::string_view variant) {
+  const auto base = base_of(variant);
+  const auto* on = n.stands_on(base);
+  return language_name(language_of(variant)) + (base.empty() ? "" : " on " + (on != nullptr ? on->name : base));
+}
 
 std::string list_text(const std::vector<const Node*>& nodes, bool russian) {
   std::string out;
@@ -97,11 +105,14 @@ std::string node_text(const Catalogue& c, const Node& n, bool russian) {
     out += fmt::format("  G{}  {}\n      {}, {}\n", g.id, text, g.claim.str(), plural(static_cast<std::size_t>(cases), "case"));
   }
   std::vector<std::string> code;
-  for (const auto& id : n.languages()) {
-    const double noticed = n.noticed(id);
-    code.push_back(fmt::format("{} ({})", language_name(id), noticed < 0 ? "not measured" : fmt::format("its tests notice {:.0f}% of small wrong changes", 100 * noticed)));
+  for (const auto& v : n.variants()) {
+    const double noticed = n.noticed(v);
+    const auto needs = n.install.find(v);
+    code.push_back(fmt::format("{} ({}{})", variant_text(n, v), noticed < 0 ? "not measured" : fmt::format("its tests notice {:.0f}% of small wrong changes", 100 * noticed),
+                               needs == n.install.end() ? "" : ", needs " + needs->second));
   }
   out += "code: " + (code.empty() ? "none yet, the card says what it guarantees" : base::join(code, ", ")) + "\n";
+  for (const auto& x : n.bases) out += fmt::format("on {}: {} (base={})\n", x.name, russian && !x.ru.empty() ? x.ru : x.text, x.id);
   if (!comes.empty()) out += fmt::format("works with: {} (come{} too)\n", base::join(comes, ", "), comes.size() == 1 ? "s" : "");
   out += fmt::format("take it: karkas shop take {0}, or a new card with the line `origin shop:{0}`\n", n.id);
   return out;
@@ -140,10 +151,15 @@ std::string offer_text(const std::vector<const Node*>& nodes, bool open) {
       std::string(open ? " with the language you chose, `origin shop:<node> lang=python` (cpp, javascript)" : "") +
       ", nothing else; the program fills in the functions and guarantees, and its code when the human has approved. Others link to it with `call <id>:<fn>`; it "
       "calls nobody. Never take one the idea does not need.\n";
+  if (std::ranges::any_of(nodes, [](const Node* n) { return !n->bases.empty(); })) {
+    out += "Some have other code beside their own: `base=<name>` at the end of the line origin takes it, where the idea needs what it says there.\n";
+  }
   for (const auto* n : nodes) {
     std::vector<std::string> functions;
     for (const auto& p : n->block->ports) functions.push_back(p.name);
-    out += fmt::format("- {}: {}. {}{}\n", n->id, n->purpose, base::join(functions, ", "), n->takes.empty() ? "" : ". Works with: " + base::join(n->takes, ", "));
+    out += fmt::format("- {}: {}. {}{}", n->id, n->purpose, base::join(functions, ", "), n->takes.empty() ? "" : ". Works with: " + base::join(n->takes, ", "));
+    for (const auto& x : n->bases) out += fmt::format(". `base={}`: {}", x.id, x.text);
+    out += "\n";
   }
   return out;
 }
