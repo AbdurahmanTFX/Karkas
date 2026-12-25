@@ -165,7 +165,7 @@ void Header::act(const Model* m, keys::Action a) {
       s_.ask.search_box = true;
       break;
     case Action::Changes: s_.side_view(SideView::Changes); break;
-    case Action::Library: s_.toggle_library(); break;
+    case Action::Library: s_.side_view(SideView::Library); break;
     case Action::Chat:
       s_.shown.chat = !s_.shown.chat;
       s_.ask.chat_box = s_.shown.chat;

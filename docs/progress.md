@@ -1689,3 +1689,14 @@
 - Checked: 2055 of 2055 tests, `karkas check` 0 errors and 23 warnings as before, 27 tests of the server. On this computer the whole way: handed in, approved, signed after a yes, brought by the program. At the live address: the catalogue and all
   blocks are byte for byte those of before, `shop update` works, a request from another page, without a sign-in or with a wrong signature is refused; an author's way was walked with a trial account, which was removed again. Not checked: a real
   sign-in with GitHub or Google, and a real release at the live address.
+
+## The library in the side bar, blocks dragged onto the schema (2026-12-26)
+
+- The user's word, while looking at the window (ADR 0108, C-0089, C-0091 and C-0094): the list of the library stands in the place of the explorer and the page of a block has the whole middle; the update is a small icon in the upper right corner and says one word.
+- **A block is dragged from the list onto the schema**: on a group it comes into that group, on a block that block calls it, on the empty place it stands where it was let go. "Approve" and "Reject" stand beside it. The two fields "into which
+  group" and "who calls it" are gone from the page. It works on an empty project too.
+- The page draws a block as a block, functions and guarantees in one picture. Its languages are a list that opens, with those the project has. The filters Topic, Language and Base have a field that looks them up.
+- T-0023 is repaired in part, as the drag needs it: with all levels open a new block inside a group is drawn. When the change was not dragged there, it still stands right of the other blocks, outside the frame of its group.
+- Not there yet: a block of the library opened as a project to look at (the user's idea, together with several projects as tabs); the pictures of the library in both READMEs show 0.4.1 and are to be taken anew with the next version.
+- Checked: 2070 of 2070 tests, `karkas check` 0 errors and 23 warnings as before. Looked at in pictures of the Russian window: the list at the width of the side bar, the page of a block, a drag over the empty place, a block, an open and a closed
+  group, a drop on each of them and into an empty project, the approval beside the new block, the search inside a filter. Not checked: the light theme, the English window, Windows, a drag over a locked schema.

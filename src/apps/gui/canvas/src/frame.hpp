@@ -37,6 +37,7 @@ struct Frame {
 
   std::string header_hit;    // group to close if the mouse is pressed now
   std::string header_frame;  // opened group whose path bar is under the mouse
+  Box frame_box;             // of frame_under
   std::string frame_under;   // the innermost opened group around the mouse (a click on the empty place selects it)
 
   std::string go_into;       // the level to open when the frame is drawn

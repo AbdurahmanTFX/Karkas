@@ -22,8 +22,6 @@ namespace kk::gui {
 
 namespace {
 
-constexpr float kLeastList = 17, kLeastPage = 24;  // side by side, in letters
-
 // What the code of a found block has to stand on for the description, its lines before its words: "" = nothing.
 std::string base_for(const shop::Hit* hit, const agents::Advice* advice) {
   if (advice != nullptr) return advice->base;
@@ -37,7 +35,10 @@ std::string base_for(const shop::Hit* hit, const agents::Advice* advice) {
 LibraryPanel::LibraryPanel(State& s, std::function<std::string()> ai_lacks, std::filesystem::path cli)
     : library_(std::make_unique<Library>(s, std::move(ai_lacks), std::move(cli))) {}
 LibraryPanel::~LibraryPanel() = default;
-void LibraryPanel::draw(const Model& m) { library_->draw(m); }
+void LibraryPanel::draw_list(const Model& m, bool update_here) { library_->draw_list(m, update_here); }
+void LibraryPanel::draw_page(const Model& m) { library_->draw_page(m); }
+void LibraryPanel::take_dropped(const Model& m) { library_->take_dropped(m); }
+void LibraryPanel::draw_update() { library_->draw_update(); }
 
 Library::Library(State& s, std::function<std::string()> ai_lacks, std::filesystem::path cli)
     : s_(s), ai_lacks_(std::move(ai_lacks)), update_(s.root, cli, s.wake), errand_(s.root, std::move(cli), s.wake) {}
@@ -83,7 +84,7 @@ void Library::hear() {
 
 void Library::open(const std::string& node, const std::string& base) {
   chosen_ = node;
-  page_open_ = true;
+  s_.open_library();
   there_of_ = {};
   wished_ = base;
   if (node.empty()) return;
@@ -93,39 +94,24 @@ void Library::open(const std::string& node, const std::string& base) {
   }
 }
 
-void Library::draw(const Model& m) {
+bool Library::ready(const Model& m) {
   if (!m.shop.nodes) {
-    ImGui::SetCursorPos(ImVec2(ImGui::GetFontSize(), ImGui::GetFontSize()));
-    ui::muted("%s", tr("Reading the library…"));
-    return;
+    wrapped(tr("Reading the library…"), theme::col(theme::kTextMuted));
+    return false;
   }
   look_up(m);
   hear();
-  const float em = ImGui::GetFontSize();
-  const ImVec2 room = ImGui::GetContentRegionAvail();
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(std::round(em * 0.8f), std::round(em * 0.8f)));
-  constexpr auto kPadded = ImGuiChildFlags_AlwaysUseWindowPadding;
-  if (room.x >= (kLeastList + kLeastPage) * em) {
-    float width = std::clamp(list_em_ * em, kLeastList * em, room.x - kLeastPage * em);
-    ImGui::BeginChild("library_left", ImVec2(width, room.y), kPadded);
-    left(m);
-    ImGui::EndChild();
-    ImGui::SameLine(0, 0);
-    if (ui::vsplitter("library_split", &width, kLeastList * em, kLeastPage * em, room.x, room.y)) list_em_ = width / em;
-    ImGui::SameLine(0, 0);
-    ImGui::BeginChild("library_right", ImVec2(0, room.y), ImGuiChildFlags_None);
-    page(m);
-    ImGui::EndChild();
-  } else if (page_open_) {
-    ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + em * 0.5f, ImGui::GetCursorPosY() + em * 0.4f));
-    if (ui::icon_button("back", Icon::ArrowLeft, nullptr, false, tr("All blocks"))) page_open_ = false;
-    page(m);
-  } else {
-    ImGui::BeginChild("library_left", ImVec2(0, room.y), kPadded);
-    left(m);
-    ImGui::EndChild();
-  }
+  return true;
+}
+
+void Library::draw_page(const Model& m) {
+  const float pad = std::round(ImGui::GetFontSize() * 0.8f);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
+  // Each page keeps its own place.
+  ImGui::BeginChild(("page_" + chosen_).c_str(), ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding);
   ImGui::PopStyleVar();
+  if (ready(m)) page(m);
+  ImGui::EndChild();
 }
 
 void Library::as_it_is_there(const Model& m) {
@@ -146,18 +132,15 @@ std::pair<std::string, std::vector<std::string>> Library::chosen(const Model& m)
 
 void Library::page(const Model& m) {
   as_it_is_there(m);
-  const auto* n = seen_->find(chosen_);
-  // Each page keeps its own place.
-  ImGui::BeginChild(("page_" + chosen_).c_str(), ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding);
-  if (n == nullptr) needed_page(m);
-  else node_page(m, *n);
-  ImGui::EndChild();
+  if (const auto* n = seen_->find(chosen_); n != nullptr) node_page(m, *n);
+  else needed_page(m);
 }
 
-// --- the left column --------------------------------------------------------------------------------
+// --- the list, in the side bar --------------------------------------------------------------------------------
 
-void Library::left(const Model& m) {
-  search();
+void Library::draw_list(const Model& m, bool update_here) {
+  if (!ready(m)) return;
+  search(update_here);
   ImGui::Dummy(ImVec2(0, 2));
   filters(m);
   news(m);
@@ -168,14 +151,14 @@ void Library::left(const Model& m) {
 }
 
 // What the block must do, in a few words; Enter gives it to the AI together with the rest of the description.
-void Library::search() {
+void Library::search(bool update_here) {
   const float fs = ImGui::GetFontSize();
-  const float w = ImGui::GetContentRegionAvail().x;
+  const float w = ImGui::GetContentRegionAvail().x - (update_here ? ui::icon_button_width(Icon::Refresh, nullptr) + std::round(fs * 0.3f) : 0);
   const ImVec2 a = ImGui::GetCursorScreenPos();
   const float edge = std::round(fs * 0.3f);
   const float d = std::round(fs * 1.8f);  // the round button
   const float before = std::round(fs * 1.9f);
-  const float field = w - before - d - edge * 2;
+  const float field = std::max(w - before - d - edge * 2, 1.0f);
   const char* hint = tr("What the block must do");
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(std::round(fs * 0.2f), std::round(fs * 0.65f)));
   const float h = std::max(words_.height(field, 4, hint), d + edge * 2);
@@ -199,8 +182,21 @@ void Library::search() {
   ImGui::EndDisabled();
   if (pressed && runs) errand_.stop();
   else if (pressed || enter) ask();
+  if (update_here) {
+    ImGui::SetCursorScreenPos(ImVec2(b.x + std::round(fs * 0.3f), a.y + std::round((d + edge * 2 - fs - 8.0f) / 2)));
+    draw_update();
+  }
   ImGui::SetCursorScreenPos(ImVec2(a.x, b.y));
   ImGui::Dummy(ImVec2(w, 0));
+}
+
+// What came of it says news().
+void Library::draw_update() {
+  const bool runs = update_.state().running;
+  const auto what = ui::tip(runs ? tr("Stop") : tr("Update"), tr("Brings new blocks and newer versions from the internet; the code of the project stays as it is"));
+  if (!ui::icon_button("update", runs ? Icon::Stop : Icon::Refresh, what.c_str())) return;
+  if (runs) update_.stop();
+  else update_.start({"shop", "update", "--json"});
 }
 
 void Library::filters(const Model& m) {
@@ -218,20 +214,13 @@ void Library::filters(const Model& m) {
   choice("language", tr("Language"), tr("Any language"), &f.language, Options(languages.begin(), languages.end()));
   if (f.language != language) language_.clear();
   if (!bases.empty()) choice("base", tr("Base"), tr("Any base"), &f.base, Options(bases.begin(), bases.end()));
-  const bool runs = update_.state().running;
-  const char* does = runs ? tr("Stop") : tr("Update");
-  ui::same_line_if_fits(ui::icon_button_width(Icon::Refresh, does), 6);
-  if (ui::icon_button("update", runs ? Icon::Stop : Icon::Refresh, tr("Brings new blocks and newer versions from the internet; the code of the project stays as it is"), false, does)) {
-    if (runs) update_.stop();
-    else update_.start({"shop", "update", "--json"});
-  }
   if (m.shop.taken.empty()) only_taken_ = false;
   if (m.shop.taken.empty()) return;
   ui::same_line_if_fits(ui::icon_button_width(Icon::Check, tr("In the project")), 6);
   if (ui::icon_button("only_taken", Icon::Check, tr("Only the blocks the project has"), only_taken_, tr("In the project"))) only_taken_ = !only_taken_;
 }
 
-// What the last update came to, and what the library says of the blocks the project took (docs/adr/0105).
+// Whether the last update is done, what it could not bring, and what the library says of the blocks the project took (docs/adr/0105).
 void Library::news(const Model& m) {
   if (const auto now = update_.state(); !now.running && now.count != updated_) {
     updated_ = now.count;
@@ -243,16 +232,10 @@ void Library::news(const Model& m) {
     }
   }
   const auto muted = theme::col(theme::kTextMuted), orange = theme::col(theme::kOrange);
-  if (update_.state().running) wrapped(tr("Reading the library in the internet…"), muted);
+  if (update_.state().running) wrapped(tr("Updating…"), muted);
   if (!not_updated_.empty()) wrapped(not_updated_, orange);
   if (brought_) {
-    const auto line = [&](const char* what, const std::vector<std::string>& blocks) {
-      if (!blocks.empty()) wrapped(fmt::format(fmt::runtime(what), base::join(blocks, ", ")), muted);
-    };
-    line(tr("New blocks: {}"), brought_->added);
-    line(tr("Newer versions: {}"), brought_->renewed);
-    line(tr("Not in the library any more: {}"), brought_->removed);
-    if (brought_->added.empty() && brought_->renewed.empty() && brought_->removed.empty() && brought_->problems.empty()) wrapped(say("Nothing new, the library is of {}", brought_->date), muted);
+    if (brought_->problems.empty() && !update_.state().running) wrapped(tr("Updated"), muted);
     for (const auto& p : brought_->problems) wrapped(say("Not brought: {}", p), orange);
   }
   for (const auto& n : m.shop.news) {
@@ -340,6 +323,7 @@ void Library::row(const Model& m, const shop::Node& n, const shop::Hit* hit, con
   const float w = ImGui::GetContentRegionAvail().x;
   ImGui::PushID(n.id.c_str());
   if (row_button("node", h, chosen_ == n.id)) open(n.id, base_for(hit, advice));
+  carry(m, n);
   tooltip(advice != nullptr ? advice->why : purpose_of(n));
   auto* dl = ImGui::GetWindowDrawList();
   tile(dl, ImVec2(a.x + pad, a.y + std::round((h - side) * 0.5f)), side, node_icon(n), topic_color(n.group));
@@ -369,7 +353,7 @@ void Library::row(const Model& m, const shop::Node& n, const shop::Hit* hit, con
   if (!n.block) {
     dl->AddText(ImVec2(at, y), ImGui::GetColorU32(theme::col(theme::kTextFaint)), say("blocks: {}", shop::with_taken(*seen_, n).size()).c_str());
   } else {
-    for (const auto& l : n.languages()) {
+    for (const auto& l : languages_to_offer(m.shop, n.languages(), needed_.filter.language)) {
       const auto name = language_name(l);
       if (at + ImGui::CalcTextSize(name.c_str()).x > right) break;
       dl->AddText(ImVec2(at, y), ImGui::GetColorU32(theme::col(theme::kTextFaint)), name.c_str());

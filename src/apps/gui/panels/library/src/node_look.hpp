@@ -17,6 +17,7 @@
 
 namespace kk::gui {
 
+inline constexpr float kWidestCard = 46;  // of a block that is drawn on a page, in letters
 inline constexpr const char* kKit = "kit";  // the topic of what only brings other blocks
 
 template <class... A>
@@ -42,8 +43,10 @@ Icon match_icon(shop::Match m);
 ImVec4 match_color(shop::Match m);
 
 using Options = std::vector<std::pair<std::string, std::string>>;  // what is chosen, how that is called
-// A button that says what is chosen, `name` while nothing is, and opens the others under it; `any` chooses nothing. In the row of what
-// stands before it where it fits there.
+// Those with these letters in their name or their id, in the order they have.
+Options matching(const Options& options, const std::string& typed);
+// A button that says what is chosen, `name` while nothing is, and opens the others under it. In the row of what stands before it where it
+// fits there. With `any`, which chooses nothing, there may be many of them: they are looked up by typing, Enter takes the first.
 void choice(const char* id, const std::string& name, const char* any, std::string* value, const Options& options);
 // A word over rows that belong together.
 void heading(const std::string& text);
@@ -53,6 +56,10 @@ float tag(ImDrawList* dl, ImVec2 at, const std::string& text, ImU32 color);
 // The picture of a block: its icon on a ground of the color of its topic.
 void tile(ImDrawList* dl, ImVec2 at, float size, Icon ic, ImVec4 color);
 void wrapped(std::string_view text, ImVec4 color);
+// The ground of a block as it stands on the schema: a tinted head with its name, a frame, a shadow.
+void block_ground(ImVec2 a, ImVec2 b, float head, const std::string& name, ImVec4 tint);
+// The square of a function on the left edge of a block, `middle` high in its row.
+void function_square(float edge, float middle, ImU32 color);
 // What is under the mouse in more words.
 void tooltip(const std::string& text);
 

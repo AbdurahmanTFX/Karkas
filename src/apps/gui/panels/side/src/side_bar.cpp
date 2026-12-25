@@ -22,6 +22,7 @@
 #include "kk/gui/block_look.hpp"
 #include "kk/gui/i18n.hpp"
 #include "kk/gui/icons.hpp"
+#include "kk/gui/library_panel.hpp"
 #include "kk/gui/note_book.hpp"
 #include "kk/gui/proposals.hpp"
 #include "kk/gui/state.hpp"
@@ -84,8 +85,8 @@ void SideBar::draw_activity_bar(const Model* m) {
     view(SideView::Explorer, Icon::Files, tr("Explorer"), 0);
     view(SideView::Search, Icon::Search, tr("Search"), 0);
     view(SideView::Changes, Icon::Changes, s_.notes ? tr("AI proposals") : tr("Schema changes"), pending);
-    // The others are no views of the side bar: a tab of the editor, a panel and a window of their own.
-    if (!s_.notes && place(Icon::Library, tr("Library"), 0, s_.shown.tab == kLibraryTab)) s_.toggle_library();
+    if (!s_.notes) view(SideView::Library, Icon::Library, tr("Library"), 0);
+    // The others are no views of the side bar: a panel and a window of their own.
     if (place(Icon::Chat, s_.notes ? tr("Notes assistant") : tr("Chat"), 0, s_.shown.chat || talk)) {
       s_.shown.chat = !s_.shown.chat || talk;
       s_.ask.chat_box = s_.shown.chat;
@@ -103,13 +104,15 @@ void SideBar::draw_activity_bar(const Model* m) {
 void SideBar::draw(const Model* m) {
   s_.lit.tree_hover.clear();
   if (!s_.settings.show_side) return;
-  std::array<const char*, 3> titles = {"Explorer", "Search", "Schema changes"};
+  std::array<const char*, 4> titles = {"Explorer", "Search", "Schema changes", "Library"};
   if (s_.notes) titles[2] = "AI proposals";  // the notes assistant's (ADR 0039)
   const auto view = static_cast<std::size_t>(s_.shown.side);
   bool open = true;
   const bool visible = tiles_.begin(Tile::Side, tr(titles[view]), &open, theme::kSideBg, ImVec2(10, 8));
-  if (visible && tiles_.alone()) {
-    if (tiles_.header(Tile::Side, tr(titles[view]))) open = false;
+  const bool library = s_.shown.side == SideView::Library;
+  const bool headed = visible && tiles_.alone();
+  if (headed) {
+    if (tiles_.header(Tile::Side, tr(titles[view]), library ? [this] { library_.draw_update(); } : std::function<void()>())) open = false;
     ImGui::Spacing();
   }
   if (!open) {
@@ -126,6 +129,8 @@ void SideBar::draw(const Model* m) {
     explorer(*m);
   } else if (s_.shown.side == SideView::Search) {
     search(*m);
+  } else if (library) {
+    library_.draw_list(*m, !headed);
   } else if (s_.notes) {
     proposals(*m);
   } else {

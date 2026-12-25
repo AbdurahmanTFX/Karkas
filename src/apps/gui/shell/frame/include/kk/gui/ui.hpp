@@ -76,8 +76,8 @@ class Ui {
   TerminalPanel terminal_{s_};
   BottomPanel bottom_{s_, ai_, tiles_, run_, terminal_};
   Inspector inspector_{s_, book_, marks_, tiles_};
-  SideBar side_{s_, book_, tiles_};
   LibraryPanel library_{s_, [this] { return ai_.status().ready ? std::string() : ai_.status().text; }, find_karkas_cli()};
+  SideBar side_{s_, book_, tiles_, library_};
   EditorPanel editor_{s_, book_, canvas_, toolbar_, chat_, library_};
   AiPages ai_pages_{s_, ai_};
   SettingsWindow settings_window_{s_, ai_, ai_pages_};

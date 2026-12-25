@@ -26,6 +26,8 @@ call    apps.gui.work.model:propose via=queue
 call    apps.gui.work.model:open_folder via=queue
 call    apps.gui.work.sessions:busy
 call    apps.gui.work.sessions:send
+call    apps.gui.work.model:approve_change via=queue
+call    apps.gui.work.model:reject_change via=queue
 use     base.graph
 use     base.text
 use     project.config

@@ -76,12 +76,18 @@ void State::open_file(const std::string& file, int line) {
 }
 
 void State::side_view(SideView v) {
-  if (v == SideView::Search && shown.side != v) ask.search_box = true;
+  if (v == SideView::Library && notes) return;  // nothing is built there
   if (shown.side == v && settings.show_side) {
     settings.show_side = false;  // a second time hides the side bar, like an IDE
     settings_changed();
     return;
   }
+  if (v == SideView::Search && shown.side != v) ask.search_box = true;
+  if (v == SideView::Library) ask.library_box = true;
+  show_side(v);
+}
+
+void State::show_side(SideView v) {
   shown.side = v;
   if (!settings.show_side) {
     settings.show_side = true;
@@ -89,16 +95,12 @@ void State::side_view(SideView v) {
   }
 }
 
-void State::toggle_library() {
-  if (notes) return;
-  if (shown.library && shown.tab == kLibraryTab) {
-    close_library();
-    return;
-  }
+void State::open_library() {
   shown.library = true;
   ask.editor_tab = kLibraryTab;
-  ask.library_box = true;
 }
+
+bool State::library_shown() const { return (settings.show_side && shown.side == SideView::Library) || (shown.library && shown.tab == kLibraryTab); }
 
 void State::close_library() {
   shown.library = false;

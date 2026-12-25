@@ -81,6 +81,7 @@ bool Ui::draw(const std::shared_ptr<const Model>& model) {
     return true;
   }
   loading_since_ = -1;
+  library_.take_dropped(*m);
   show_chosen_change(*m);
   // The selected block is gone (removed, renamed): the block of the level shown is selected, at the
   // top the project. Only on a model made for this selection and for the project as it is, never on one that lags behind them.

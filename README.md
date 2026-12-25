@@ -98,7 +98,7 @@ last two), and with tests that were measured: how many small wrong changes of th
   and without a model. A model reads the library for you only when you ask it to.
 - **Choose the variant**: the language, and what the code stands on. On SQLite a cache, a job queue, sessions and three
   more survive a restart; passwords also come on Argon2id.
-- **New blocks come from the internet** when you ask for them: `karkas library update`, or the button in the Library tab. The catalogue is
+- **New blocks come from the internet** when you ask for them: `karkas library update`, or the small arrows over the list of the library. The catalogue is
   signed and every block is checked against it. The blocks lie on your computer and need no network after that
   ([ADR 0105](docs/adr/0105-the-library-in-the-internet.md)). Every block passes a moderator before anybody gets it
   ([ADR 0107](docs/adr/0107-a-moderator-stands-before-the-library.md)).

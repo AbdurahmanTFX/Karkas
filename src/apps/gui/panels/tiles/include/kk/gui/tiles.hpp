@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 #include "kk/gui/i18n.hpp"
@@ -30,7 +31,7 @@ class Tiles {
   // Alone in its part of the layout a panel has no tab: its first row is the title, the handle to drag it by and
   // the cross (true when pressed). Beside others or floating the tab or the title bar does that.
   [[nodiscard]] bool alone() const;
-  bool header(Tile t, const char* title);
+  bool header(Tile t, const char* title, const std::function<void()>& own = {});  // `own`: an icon button of the panel, before the cross
   [[nodiscard]] bool tab_visible(const char* key) const;
   void show_tab(const char* key, bool on);
   void dock_new(Tile t);  // a tile the saved layout does not know yet takes its default edge

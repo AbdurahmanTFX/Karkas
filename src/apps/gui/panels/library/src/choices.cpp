@@ -27,6 +27,12 @@ std::string language_to_show(const ShopInfo& project, const Languages& have, con
   return any.empty() ? "" : std::ranges::contains(any, "python") ? "python" : any.front();
 }
 
+std::vector<std::string> languages_to_offer(const ShopInfo& project, std::vector<std::string> have, const std::string& shown) {
+  if (std::ranges::none_of(have, [&](const auto& l) { return takes_language(project, l); })) return have;
+  std::erase_if(have, [&](const auto& l) { return l != shown && !takes_language(project, l); });
+  return have;
+}
+
 std::string language_to_take(const ShopInfo& project, const std::string& shown) {
   if (shown.empty()) return project.open ? "python" : "";  // an open project has to be told one, also for a card without code
   return takes_language(project, shown) ? shown : "";

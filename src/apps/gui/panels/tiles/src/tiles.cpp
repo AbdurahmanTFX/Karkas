@@ -343,14 +343,15 @@ bool Tiles::alone() const {
   return w->DockIsActive && w->DockNode != nullptr && w->DockNode->IsNoTabBar();
 }
 
-bool Tiles::header(Tile t, const char* title) {
+bool Tiles::header(Tile t, const char* title, const std::function<void()>& own) {
   ImGuiWindow* w = ImGui::GetCurrentWindow();
   const float em = ImGui::GetFontSize();
   const float fh = ImGui::GetFrameHeight();
   const ImVec2 p = ImGui::GetCursorScreenPos();
   const float cross = ImGui::CalcTextSize(icon(Icon::Close)).x + ImGui::GetStyle().FramePadding.x * 2;
   const float right = w->Pos.x + w->Size.x - std::min(w->WindowPadding.x, em * 0.5f);
-  const float room = std::max(1.0f, right - cross - p.x);
+  const float more = own ? cross : 0;
+  const float room = std::max(1.0f, right - cross - more - p.x);
   // The name is the handle: a drag takes the panel elsewhere, a right click lists the places.
   ImGui::InvisibleButton("##title", ImVec2(room, fh));
   if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) ImGui::StartMouseMovingWindowOrNode(w, w->DockNode, true);
@@ -361,6 +362,10 @@ bool Tiles::header(Tile t, const char* title) {
   if (title[0] != '\0') {
     ImGui::GetWindowDrawList()->AddText(theme::title_font(), em, ImVec2(p.x, p.y + (fh - em) * 0.5f), ImGui::GetColorU32(theme::col(theme::kText)),
                                         ui::ellipsize(title, room).c_str());
+  }
+  if (own) {
+    ImGui::SetCursorScreenPos(ImVec2(right - cross - more, p.y));
+    own();
   }
   ImGui::SetCursorScreenPos(ImVec2(right - cross, p.y));
   return ui::icon_button("##close_tile", Icon::Close, tr("Hide"));

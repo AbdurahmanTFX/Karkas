@@ -1,5 +1,5 @@
 @block apps.gui.panels.side
-purpose the activity bar with the side bar: explorer, search, changes
+purpose the activity bar with the side bar: explorer, search, changes, library
 kind    leaf
 thread  main
 est     M
@@ -16,6 +16,8 @@ call    apps.gui.state:open_file
 call    apps.gui.work.model:open_block_folder via=queue
 call    apps.gui.work.model:approve_change via=queue
 call    apps.gui.work.model:reject_change via=queue
+call    apps.gui.panels.library:draw_list
+call    apps.gui.panels.library:draw_update
 use     base.text
 use     project.model
 use     project.schema

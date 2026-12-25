@@ -48,6 +48,18 @@ TEST_CASE("choices: a block is shown in the language somebody chose, else in one
   CHECK(language_to_show(project_of({}), {.own = {"cpp"}, .whole = {}}, {}) == "cpp");
 }
 
+TEST_CASE("choices: only the languages the project can take are offered, all of a block where it can take none") {
+  const Ids all = {"cpp", "javascript", "python"};
+  CHECK(languages_to_offer(project_of({"cpp"}), all, "") == Ids{"cpp"});
+  CHECK(languages_to_offer(project_of({"python", "javascript", "rust"}), all, "python") == Ids{"javascript", "python"});
+  CHECK(languages_to_offer(project_of({}), all, "cpp") == all);
+  CHECK(languages_to_offer(project_of({"rust"}), all, "python") == all);  // to look at: the page says that the project has none
+  CHECK(languages_to_offer(project_of({"cpp"}), {}, "").empty());
+  // Somebody looks at it in another one, by the filter of the list: that one stands there too, or the row would hide what is shown.
+  CHECK(languages_to_offer(project_of({"cpp"}), all, "python") == Ids{"cpp", "python"});
+  CHECK(languages_to_offer(project_of({"cpp"}), {"cpp"}, "python") == Ids{"cpp"});
+}
+
 TEST_CASE("choices: it is taken in the language that is shown, where the project has it") {
   const auto web = project_of({"javascript", "python"});
   CHECK(takes_language(web, "python"));

@@ -152,7 +152,10 @@ void draw_group_frames(Frame& f, const State& s, const std::string& hover_unit) 
     const ImRect& r = it->second;
     return mouse.x >= r.Min.x && mouse.x < r.Max.x && mouse.y >= r.Min.y && mouse.y < r.Max.y;
   });
-  if (under != groups.end()) f.frame_under = (*under)->id;
+  if (under != groups.end()) {
+    f.frame_under = (*under)->id;
+    f.frame_box = {rects.at(f.frame_under).Min, rects.at(f.frame_under).Max};
+  }
 
   for (auto g = groups.rbegin(); g != groups.rend(); ++g) {  // outer frames first
     auto it = rects.find((*g)->id);

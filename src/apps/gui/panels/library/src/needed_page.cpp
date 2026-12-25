@@ -22,8 +22,6 @@ namespace kk::gui {
 
 namespace {
 
-constexpr float kWidest = 46;  // of the page, in letters
-
 struct Example {
   const char* id;
   std::string title, words;
@@ -65,7 +63,7 @@ void turning(float size) {
 
 void Library::needed_page(const Model& m) {
   const float fs = ImGui::GetFontSize();
-  const float width = std::min(ImGui::GetContentRegionAvail().x, fs * kWidest);
+  const float width = std::min(ImGui::GetContentRegionAvail().x, fs * kWidestCard);
   card(width);
   ImGui::Dummy(ImVec2(0, fs * 0.3f));
   ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
@@ -106,12 +104,7 @@ void Library::card(float width) {
   const auto functions = needed_.functions.size(), gives = needed_.gives.size();
   const ImVec2 b(a.x + width, a.y + top + gap * 3 + row * static_cast<float>(functions + gives));
   auto* dl = ImGui::GetWindowDrawList();
-  const ImU32 tint = theme::kAccentSoft;
-  dl->AddRectFilled(ImVec2(a.x + 2, a.y + 4), ImVec2(b.x + 2, b.y + 4), theme::shade(60), 9.0f);
-  dl->AddRectFilled(a, b, ImGui::GetColorU32(theme::col(theme::kCardBg)), 9.0f);
-  dl->AddRectFilled(a, ImVec2(b.x, a.y + head), ImGui::GetColorU32(theme::col(theme::mix(theme::kCardBg, tint, 0.26f))), 9.0f, ImDrawFlags_RoundCornersTop);
-  dl->AddRect(a, b, ImGui::GetColorU32(theme::col(theme::mix(theme::kBorderStrong, tint, 0.5f))), 9.0f, 0, 1.5f);
-  dl->AddText(ImVec2(a.x + fs * 0.7f, a.y + (head - fs) * 0.5f), ImGui::GetColorU32(theme::col(theme::kText)), with_icon(Icon::Cube, tr("The block you need")).c_str());
+  block_ground(a, b, head, with_icon(Icon::Cube, tr("The block you need")), theme::col(theme::kAccentSoft));
   if (!purpose.empty()) dl->AddText(ImVec2(a.x + fs * 0.7f, a.y + head + gap), ImGui::GetColorU32(theme::col(theme::kTextMuted)), purpose.c_str());
   typing_ = false;
   float y = a.y + top + gap;
@@ -140,8 +133,7 @@ void Library::line(std::vector<std::string>& lines, std::size_t i, bool function
   auto* dl = ImGui::GetWindowDrawList();
   const bool empty = base::trim(lines[i]).empty();
   if (function) {
-    const float k = std::round(fs * 0.3f), y = std::round(a.y + h * 0.5f);
-    dl->AddRectFilled(ImVec2(a.x - k, y - k), ImVec2(a.x + k, y + k), ImGui::GetColorU32(theme::col(empty ? theme::kTextFaint : theme::kPurple)), 1.5f);
+    function_square(a.x, a.y + h * 0.5f, empty ? theme::kTextFaint : theme::kPurple);
   } else {
     dl->AddText(ImVec2(a.x + fs * 0.6f, a.y + (h - fs) * 0.5f), ImGui::GetColorU32(theme::col(empty ? theme::kTextFaint : theme::kTeal)), icon(Icon::Shield));
   }
@@ -242,7 +234,7 @@ void Library::answer(const Model& m) {
   for (const auto& x : answer_->given.blocks) {
     const auto& n = *seen_->find(x.node);
     const float side = std::round(fs * 2.4f), left = side + std::round(fs * 0.8f), pad = std::round(fs * 0.4f);
-    const float width = std::min(ImGui::GetContentRegionAvail().x, fs * kWidest), room = width - left - pad * 2;
+    const float width = std::min(ImGui::GetContentRegionAvail().x, fs * kWidestCard), room = width - left - pad * 2;
     const std::string lacks = x.lacks.empty() ? std::string() : say("Lacks: {}", x.lacks);
     const auto tall = [&](const std::string& text) { return text.empty() ? 0.0f : ImGui::CalcTextSize(text.c_str(), nullptr, false, room).y + 3; };
     const float h = std::max(side, fs + 5 + tall(x.why) + tall(lacks)) + pad * 2;

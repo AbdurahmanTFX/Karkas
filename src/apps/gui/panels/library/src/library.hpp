@@ -16,6 +16,7 @@
 #include "description.hpp"
 #include "kk/gui/errand.hpp"
 #include "kk/gui/icons.hpp"
+#include "kk/gui/state.hpp"
 #include "kk/gui/worker.hpp"
 #include "kk/gui/wrap_input.hpp"
 #include "kk/shop/catalogue.hpp"
@@ -24,22 +25,23 @@
 
 namespace kk::gui {
 
-class State;
-
 class Library {
  public:
   Library(State& s, std::function<std::string()> ai_lacks, std::filesystem::path cli);
-  void draw(const Model& m);
+  void draw_list(const Model& m, bool update_here);
+  void draw_page(const Model& m);
+  void draw_update();
+  void take_dropped(const Model& m);  // a row of the list let go over the schema (node_page.cpp)
 
  private:
   // --- what is looked for, and what was found (library.cpp) ---
+  bool ready(const Model& m);  // the library was read, and what is looked for is up to date
   void look_up(const Model& m);
   void hear();  // the answer of a model, once it is there
   void forget_unknown();
   void ask();
   void open(const std::string& node, const std::string& base = {});  // "": the block that is needed
-  void left(const Model& m);
-  void search();
+  void search(bool update_here);
   void filters(const Model& m);
   void news(const Model& m);
   void list(const Model& m);
@@ -66,10 +68,11 @@ class Library {
   void taking(const Model& m, const shop::Node& n);
   void in_project(const Model& m, const shop::Node& n);  // that it is there, in which variant, and where
   void waits(const Model& m, const shop::Node& n, const Waiting& w);
-  void where(const Model& m);  // into which group, called by whom
+  [[nodiscard]] std::string level(const Model& m) const;  // the group whose level the schema shows; "" = the top
+  void carry(const Model& m, const shop::Node& n);  // a row of the list dragged to the schema
   void took(const Model& m, const std::string& page);  // what the last take asked for on this page came to
   void about(const Model& m, const shop::Node& n);
-  void guarantees(const shop::Node& n);
+  void block(const shop::Node& n);  // drawn as a block of the schema
   void code(const Model& m, const shop::Node& n);
   void small_rows(const std::vector<const shop::Node*>& nodes);
 
@@ -105,8 +108,6 @@ class Library {
   std::string no_ai_;  // somebody asked, but this keeps the AI from answering
 
   std::string chosen_;       // "": the page of the block that is needed
-  bool page_open_ = false;   // where there is room for one of them: the page, not the list
-  float list_em_ = 23;       // the width of the list, in letters
   int tab_ = 0;              // of the page of a block
   std::string language_;     // chosen by hand since the filter was
   std::vector<std::string> bases_;
@@ -119,9 +120,9 @@ class Library {
   std::string made_with_;
   std::string file_, file_of_, file_text_;  // the code that is shown
 
-  std::optional<std::string> into_, caller_;  // chosen by hand; else the level and the selection of the schema
   bool anyway_ = false;                       // a person says so: into a project with imported code
   std::uint64_t waiting_ = 0;                 // for this many takes
+  std::optional<State::Ask::Drop> dropped_;   // the last take is of this one
   std::optional<std::string> took_on_;        // the page the last one was asked for on, until another variant is chosen there
 };
 

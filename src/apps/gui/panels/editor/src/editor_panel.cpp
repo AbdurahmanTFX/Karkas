@@ -88,17 +88,18 @@ void EditorPanel::draw(const Model& m) {
   if (!s_.ask.editor_tab.empty()) s_.shown.tab = s_.ask.editor_tab;
   const bool library = s_.shown.library && s_.shown.tab == kLibraryTab;
   if (!library && std::find(s_.shown.files.begin(), s_.shown.files.end(), s_.shown.tab) == s_.shown.files.end()) s_.shown.tab = kSchemaTab;
-  s_.req.shop = library;
+  s_.req.shop = s_.library_shown();
   // What the tab shows comes first, under the tab bar: the schema over the whole work area
   // (the panels lie on it), a file in the part no panel covers.
   ImVec2 body_min(s_.room.free.min.x, s_.room.free.min.y + s_.room.chrome_h);
   ImVec2 body_size(std::max(1.0f, s_.room.free.w()), std::max(1.0f, s_.room.free.h() - s_.room.chrome_h));
   if (s_.shown.tab == kSchemaTab) {
-    // An empty level explains itself, unless a prototype is drawn on it.
-    if (!s_.design && (m.snap->blocks.empty() || (m.graph.nodes.empty() && m.req.scope == s_.req.scope))) {
+    // An empty level explains itself, unless a prototype is drawn on it or a block was let go there.
+    if (!s_.design && s_.lit.dropped.change.empty() && (m.snap->blocks.empty() || (m.graph.nodes.empty() && m.req.scope == s_.req.scope))) {
       ImGui::SetCursorScreenPos(body_min);
       ImGui::BeginChild("##empty", body_size, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-      if (s_.conversation(&m)) {  // a project without blocks starts as a conversation (ADR 0071)
+      const auto* carried = ImGui::GetDragDropPayload();  // a block of the library needs a place to be let go at
+      if (s_.conversation(&m) && (carried == nullptr || !carried->IsDataType(kLibraryDrag))) {  // a project without blocks starts as a conversation (ADR 0071)
         if (!std::exchange(chat_greeted_, true)) s_.ask.chat_box = true;
         chat_.draw(&m, true);
       } else {
@@ -112,7 +113,7 @@ void EditorPanel::draw(const Model& m) {
   } else {
     ImGui::SetCursorScreenPos(body_min);
     ImGui::BeginChild(library ? "##library" : "##file", body_size, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    if (library) library_.draw(m);
+    if (library) library_.draw_page(m);
     else file_body(m, s_.shown.tab);
     ImGui::EndChild();
   }
