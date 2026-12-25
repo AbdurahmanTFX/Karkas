@@ -1,8 +1,11 @@
 @ticket T-0025
 kind    bug
 origin  agent
-status  open
+status  closed
 symptom A C++ block that is a header alone (a template in api/, no file in impl/) stays `tests_ready`, its worker would be sent to write code that is there
 fact    found at src/analysis/index/src/code_tables.cpp:46
 fact    evidence Repeated on 2026-12-25: a C++ project with the ready block cache, its impl/cache.cpp deleted (the template is whole in api/cache.hpp): `karkas view` says tests_ready instead of ok, the next step would be a paid worker. Only files with the role impl count as code. The blocks of the library avoid it with a source file that includes the header (ADR 0106, check_node asks for it); a block an agent or a person writes as a header alone still runs into it.
 fact    block analysis.index
+--- result
+status  closed
+note    Repaired: a header with a body for all it declares counts as written code, implement tests what is there before a worker is sent (C-0084)

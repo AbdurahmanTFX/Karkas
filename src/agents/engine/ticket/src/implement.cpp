@@ -5,10 +5,12 @@
 #include <fmt/format.h>
 #include <functional>
 #include <future>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <semaphore>
+#include <set>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -116,6 +118,28 @@ Result<std::string> implement(Desk& desk, const std::string& target) {
     (void)edit::write_cmake(*s2);
   }
   desk.reindex();
+  // Code that is there is tested before anybody is paid to write it (T-0025): those whose tests pass need no worker. A node of the shop
+  // came with its code and its tests, it is looked at with the whole project below (docs/adr/0096).
+  std::set<std::string> whole;
+  {
+    std::vector<std::string> there;
+    {
+      std::lock_guard lk(desk.mu);
+      const auto snap = desk.idx->snapshot();
+      for (const auto& id : leaves) {
+        const auto* row = snap.block(id);
+        if (row == nullptr || row->status != "implemented") continue;
+        if (s->find(id)->from_shop()) whole.insert(id);
+        else there.push_back(id);
+      }
+    }
+    if (!there.empty() && !base::cancel_requested()) {
+      if (const auto run = desk.tests->build_and_test(there)) {
+        std::ranges::copy_if(there, std::inserter(whole, whole.end()), [&](const std::string& id) { return build::block_ok(*run, id); });
+      }
+      desk.reindex();
+    }
+  }
   // Phase 2: workers, in parallel: interfaces are frozen, so every leaf only needs
   // the api/ of its neighbors (13.1 step 9).
   std::vector<std::string> todo;
@@ -124,9 +148,7 @@ Result<std::string> implement(Desk& desk, const std::string& target) {
     auto snap = desk.idx->snapshot();
     for (const auto& id : leaves) {
       const auto* row = snap.block(id);
-      // A node of the shop came with its code and its tests: it has a worker only when they fail here (docs/adr/0096).
-      if (row != nullptr && row->status == "implemented" && s->find(id)->from_shop()) continue;
-      if (row == nullptr || row->status != "passing") todo.push_back(id);
+      if (!whole.contains(id) && (row == nullptr || row->status != "passing")) todo.push_back(id);
     }
   }
   if (base::cancel_requested()) return kk::fail("cancelled", "implement stopped by the user:\n" + out);

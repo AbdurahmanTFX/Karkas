@@ -103,6 +103,21 @@ TEST_CASE("index: statuses from approvals, files and test results") {
   CHECK(status("dsp.chain") == "needs_review");
 }
 
+TEST_CASE("index: a leaf that is a header alone is implemented, one that is only declared waits (T-0025)") {
+  test::FixtureCopy p("wavkit");
+  test::write(p / "blocks/dsp/reverb/block.ksl",
+              "@block dsp.reverb\npurpose apply Schroeder reverb to frames\nkind    leaf\nthread  main\n"
+              "fn      process(Frame[]) -> void\nuse     shared.types\ninv     zero mix leaves samples unchanged\n");
+  test::write(p / "blocks/dsp/reverb/tests/contract/reverb_contract.cpp", "// tests\n");
+  test::write(p / "blocks/dsp/reverb/api/reverb.hpp", "#pragma once\ntemplate <class F>\nvoid process(F& frames);\n");
+  auto idx = open_index(p.path());
+  update(*idx);
+  CHECK(idx->snapshot().block("dsp.reverb")->status == "tests_ready");
+  test::write(p / "blocks/dsp/reverb/api/reverb.hpp", "#pragma once\ntemplate <class F>\nvoid process(F& frames) { for (auto& f : frames) f = f; }\n");
+  update(*idx);
+  CHECK(idx->snapshot().block("dsp.reverb")->status == "implemented");
+}
+
 TEST_CASE("watch: inotify reports card and ticket changes after a debounce (GUI live updates)") {
   test::FixtureCopy p("wavkit");
   std::mutex mu;

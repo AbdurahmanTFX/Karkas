@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "kk/analysis/code_files.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/generated.hpp"
 #include "kk/base/paths.hpp"
@@ -246,6 +247,7 @@ Result<GenResult> write_skel(const project::Schema& s, std::string_view block) {
   if (!project::project_has_cpp(s.project)) return write_flat_skel(s, block);
   base::GenResult g;
   const auto& dirs = s.project.dirs;
+  const auto files = analysis::collect_code_files(s);
   auto touch = [&](const fs::path& p) -> VoidResult {
     if (fs::exists(p)) return {};
     if (auto r = base::write_file(p, ""); !r) return r;
@@ -288,7 +290,7 @@ Result<GenResult> write_skel(const project::Schema& s, std::string_view block) {
       continue;
     }
     for (const auto& h : hs) includes += fmt::format("#include \"{}\"\n", h);
-    if (!project::has_cpp(root / dirs.impl)) {
+    if (!project::has_cpp(root / dirs.impl) && !analysis::whole_in_headers(s, files, b.id)) {
       auto t = base::target_template("skel_impl.cpp", {{"block", b.id}, {"api", dirs.api}, {"includes", includes}});
       if (!t) return std::unexpected(t.error());
       auto p = root / dirs.impl / (project::last_segment(b.id) + ".cpp");

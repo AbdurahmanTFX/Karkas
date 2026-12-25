@@ -12,8 +12,8 @@ person has to rewrite is neither general nor the one that was measured.
 1. **In C++ these twelve are templates**: `Cache<Key, Value>`, `EventBus<Event>`, `Idempotency<Answer>`, `JobQueue<Job>`, `Migrations<Data>`, `ObjectPool<Object>`, `Outbox<Body>`, `pager::page(items, key, after, size)`, `Router<Route>`,
    `SearchIndex<Id>`, `Sessions<User>`, `History<State>` of `undo`. A comment at the class says what is asked of the type.
 2. **Each has a source file all the same.** What does not depend on the type stays there: the paths of `router`, the words of `search_index`, the random token of `sessions`, the clocks. Where nothing is left the file includes the header and
-   nothing else. Karkas takes a block without a file in `impl/` for one that is still to be written: as a header alone, `cache` got a skeleton and a worker that would have cost money (found by the tests of the design). The check of a node asks
-   for the file now, so no block of another author runs into this.
+   nothing else. Karkas took a block without a file in `impl/` for one that is still to be written: as a header alone, `cache` got a skeleton and a worker that would have cost money (found by the tests of the design). The check of a node asks
+   for the file, so no block of another author runs into this. Repaired the same day (T-0025): a header that has a body for all it declares is written code; the file stays asked for, released versions of Karkas need it.
 3. **Where nothing comes back it is an empty `optional`**, not an empty text: `Result::answer` of `idempotency`. A type without an empty value fits too. `Outbox` calls the text of a message `body`, `page` takes the key as a function or a field
    (`&Note::number`), as its Python and JavaScript forms do.
 4. **Their version is 2.** Whoever took version 1 keeps it: the code belongs to the project. Python and JavaScript are the same as before and carry the same number.
