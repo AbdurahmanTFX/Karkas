@@ -1635,3 +1635,14 @@
 - Checked: 1969 of 1969 tests on Linux, `karkas check` with 0 errors. What changed compiles for Windows too. The window was looked at in some thirty pictures: dark and light, Russian and English, 1600 and 1000 pixels wide, text at 150 %, an empty project, one with
   imported code, one in C++. The librarian was tried with a stand-in for a model that answers over HTTP.
 - Not checked: the librarian with a real model, a computer with Windows. The installed 0.4.0 has none of this yet.
+
+## Release v0.4.1 (2026-12-25)
+
+- The user's word: version 0.4.1, `nightly` merged into `main`, the one release on GitHub, marked as the latest. It has all of ADR 0090 to 0103 since 0.3.2; 0.3.3 and 0.4.0 were never published. The release v0.3.2 was
+  removed, its tag stays; a workflow of an older `karkas gen ci` needs `karkas gen ci --force`.
+- Both READMEs are written anew for this version. The GIF and the video are gone from them and from the release at the user's wish; the pictures in `docs/media` are of the present window. The example of the GitHub Action names v0.4.1.
+- `karkas` of a package carried the path of the folder it was built in (0.3.2 and 0.4.0 too): `karkas bench` looks for the reference project there. The packages carry none now, bench takes `bench/wavkit` and `tests/fixtures/wavkit` of the
+  folder it runs in, and packing stops when a program names that folder (`cmake/MakePackages.cmake`).
+- Checked: 1969 of 1969 tests on Linux, `karkas check` 131 blocks, 0 errors, 23 warnings. The Linux packages need what those of 0.3.2 needed (glibc 2.38, libcurl, SQLite 3; the window OpenGL too); unpacked, installed into an empty folder and
+  removed again; the packaged programs tried on the reference project, the window by a picture.
+- Seen while the pictures were taken: T-0023, a block a change proposes inside a group is not shown where the levels are opened in place. Open, with T-0017, T-0020, T-0021 and T-0022.

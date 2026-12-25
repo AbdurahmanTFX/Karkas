@@ -1,0 +1,8 @@
+@ticket T-0023
+kind    bug
+origin  agent
+status  open
+symptom The block a change proposes inside a group is not shown where the levels are opened in place
+fact    found at src/apps/gui/canvas/src/canvas.cpp:69
+fact    evidence tests/fixtures/wavkit with a change that adds dsp.reverb, shown over the schema. All levels opened in place: dsp.chain gets its dashed frame, dsp.reverb is drawn nowhere, for place_ghosts looks for the parent in req.expanded, which is empty while req.all_levels is on. With only the group dsp opened in place the new block stands right of all other blocks of the level, outside the frame of dsp. On the level of dsp itself it is shown as it should be.
+fact    block apps.gui.canvas

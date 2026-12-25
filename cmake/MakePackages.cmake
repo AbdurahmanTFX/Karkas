@@ -1,7 +1,8 @@
 # Build-time script (target `packages`, docs/adr/0046): one archive per install component.
 #   cmake -DBUILD_DIR=<build> -DOUT_DIR=<dir> -DCOMPONENTS=gui,cli -DSUFFIX=<version-os-arch> -DFORMAT=tar.gz|zip
-#         -P MakePackages.cmake
-# karkas-<component>-<suffix>.<format>, unpacking into a folder of the same name.
+#         -DSOURCE_DIR=<the sources> -P MakePackages.cmake
+# karkas-<component>-<suffix>.<format>, unpacking into a folder of the same name. A program that names the folder of
+# the sources is not packed: that folder is the builder's own (a user name, a disk), and nobody else has it.
 string(REPLACE "," ";" COMPONENTS "${COMPONENTS}")
 set(stage "${OUT_DIR}/stage")
 file(REMOVE_RECURSE "${stage}")
@@ -13,6 +14,14 @@ foreach(c IN LISTS COMPONENTS)
   if(NOT rc EQUAL 0)
     message(FATAL_ERROR "install of the component ${c} failed")
   endif()
+  file(GLOB programs "${stage}/${name}/bin/*" "${stage}/${name}/*.exe")
+  string(REGEX REPLACE "([][+.*()^$?|])" "[\\1]" folder "${SOURCE_DIR}")
+  foreach(program IN LISTS programs)
+    file(STRINGS "${program}" named REGEX "${folder}" LIMIT_COUNT 1)
+    if(NOT named STREQUAL "")
+      message(FATAL_ERROR "${program} names the folder it was built in: ${named}")
+    endif()
+  endforeach()
   set(archive "${OUT_DIR}/${name}.${FORMAT}")
   file(REMOVE "${archive}")
   if(FORMAT STREQUAL "zip")

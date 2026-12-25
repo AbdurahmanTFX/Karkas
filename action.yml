@@ -1,6 +1,6 @@
 name: Karkas check
 description: >-
-  Checks a Karkas project's schema against its code (KSL checks and drift D01-D09, no model involved) and
+  Checks a Karkas project's schema against its code (KSL checks and drift D01-D12, no model involved) and
   comments on the pull request with what the change brought: new and fixed issues and the schema changes.
 author: Karkas
 branding:
@@ -23,11 +23,11 @@ inputs:
     description: On a pull request, post the report as a comment and update it on every run.
     default: "true"
   drift:
-    description: Run the drift checks D01-D09 (false = only the KSL checks of the cards).
+    description: Run the drift checks D01-D12 (false = only the KSL checks of the cards).
     default: "true"
   version:
     description: >-
-      The Karkas release whose command line is used: a tag such as v0.3.0, "latest", or "source" to build
+      The Karkas release whose command line is used: a tag such as v0.4.1, "latest", or "source" to build
       it from the action's own commit (several minutes). Default: the tag the action is used at, else latest.
     default: ""
   token:
