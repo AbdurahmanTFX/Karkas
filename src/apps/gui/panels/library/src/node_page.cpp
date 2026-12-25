@@ -158,7 +158,7 @@ void Library::variants(const Model& m, const shop::Node& n) {
     if (way(language_name(l) + "###" + l, l == language, takes_language(m.shop, l) ? "" : say("The project has no {}", language_name(l)))) {
       language_ = l;
       language_there_.clear();
-      took_on_.clear();  // what the last try said was of another variant
+      took_on_.reset();  // what the last try said was of another variant
     }
   }
   // What each base is to the blocks that come: whose code stands on it in this language, or only in another one.
@@ -182,12 +182,12 @@ void Library::variants(const Model& m, const shop::Node& n) {
     row_name(tr("Base"));
     if (way(tr("Own code"), bases_.empty())) {
       bases_.clear();
-      took_on_.clear();
+      took_on_.reset();
     }
     for (const auto& o : all) {
       const bool on = has(bases_, o.base->id);
       if (!way(o.base->name + "###" + o.base->id, on, o.nodes.empty() ? say("Not in {}", language_name(language)) : "") || o.nodes.empty()) continue;
-      took_on_.clear();
+      took_on_.reset();
       if (on) std::erase(bases_, o.base->id);
       else bases_ = with_base(n, std::move(bases_), o.base->id);
     }

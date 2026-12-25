@@ -20,7 +20,6 @@
 #include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
 #include "kk/gui/ai_link.hpp"
-#include "kk/gui/anim.hpp"
 #include "kk/gui/block_look.hpp"
 #include "kk/gui/chat.hpp"
 #include "kk/gui/i18n.hpp"
@@ -172,21 +171,8 @@ void BottomPanel::draw(const Model& m) {
   for (const auto& tab : tabs) {
     const ImGuiDockNode* node = row_of(tab);
     if (node == nullptr || node->TabBar == nullptr || node->HostWindow == nullptr || node->IsNoTabBar() || !rows.insert(node).second) continue;
-    const ImGuiTabBar* bar = node->TabBar;
-    for (const ImGuiTabItem& t : bar->Tabs) {
-      if (t.ID != bar->VisibleTabId || t.Width <= 0) continue;
-      const ImGuiID id = ImHashStr("underline", 0, node->ID);
-      const float l = anim::to(id, t.Offset - bar->ScrollingAnim, 0.18f);
-      const float r = anim::to(id + 1, t.Offset - bar->ScrollingAnim + t.Width, 0.18f);
-      auto* dl = node->HostWindow->DrawList;
-      dl->PushClipRect(bar->BarRect.Min, bar->BarRect.Max);
-      if (!names_fit(node, true) && !names_fit(node, false)) {  // icons alone: the chosen one also has a ground of its own
-        dl->AddRectFilled(ImVec2(bar->BarRect.Min.x + l, bar->BarRect.Min.y + 1), ImVec2(bar->BarRect.Min.x + r, bar->BarRect.Max.y - 1),
-                          theme::with_alpha(theme::kAccentSoft, 0.14f), ImGui::GetStyle().TabRounding, ImDrawFlags_RoundCornersTop);
-      }
-      dl->AddRectFilled(ImVec2(bar->BarRect.Min.x + l + 8, bar->BarRect.Max.y - 2), ImVec2(bar->BarRect.Min.x + r - 8, bar->BarRect.Max.y), theme::kAccentSoft, 1.0f);
-      dl->PopClipRect();
-    }
+    const bool icons_alone = !names_fit(node, true) && !names_fit(node, false);
+    ui::tab_line(node->HostWindow->DrawList, *node->TabBar, ImHashStr("underline", 0, node->ID), icons_alone);
   }
 }
 

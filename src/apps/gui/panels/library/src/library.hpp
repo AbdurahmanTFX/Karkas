@@ -115,7 +115,7 @@ class Library {
   std::optional<std::string> into_, caller_;  // chosen by hand; else the level and the selection of the schema
   bool anyway_ = false;                       // a person says so: into a project with imported code
   std::uint64_t waiting_ = 0;                 // for this many takes
-  std::string took_on_;                       // the page the last one was asked for on
+  std::optional<std::string> took_on_;        // the page the last one was asked for on, until another variant is chosen there
 };
 
 }  // namespace kk::gui

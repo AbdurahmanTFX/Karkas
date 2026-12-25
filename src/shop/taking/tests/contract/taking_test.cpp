@@ -561,7 +561,7 @@ TEST_CASE("lay: the code of a variant beside the tests of its language (ADR 0103
   p.block("other", "kind    leaf\nthread  main\norigin  shop:undo@1 base=sqlite\nfn      go() -> void\ninv     it goes\n");
   const auto gone = p.lay();
   CHECK(gone.blocks.empty());
-  CHECK(all(gone.notes) == "other: the shop has no code of undo that stands on sqlite, its code has to be written");
+  CHECK(all(gone.notes) == "other: the library has no code of undo that stands on sqlite, its code has to be written");
 }
 
 TEST_CASE("take: another variant of a block that is there comes in its place, as long as nobody has changed the code (ADR 0103)") {
@@ -826,8 +826,8 @@ TEST_CASE("lay: other folders of a project, and a node that is not in the shop a
   p.block("old", "kind    leaf\nthread  main\norigin  shop:undo@7\nfn      go() -> void\ninv     it goes\n");
   const auto laid = p.lay();
   CHECK(laid.blocks.empty());
-  CHECK(has(all(laid.notes), "gone: the shop has no node gone"));
-  CHECK(has(all(laid.notes), "old: the shop has version 1 of undo, the card names 7"));
+  CHECK(has(all(laid.notes), "gone: the library has no block gone"));
+  CHECK(has(all(laid.notes), "old: the library has version 1 of undo, the card names 7"));
 }
 
 TEST_CASE("lay: a word the project uses for something else stays, and it is said") {

@@ -178,7 +178,7 @@ std::string to_text(const Family& f) {
 std::string offer_text(const std::vector<const Node*>& nodes, bool open) {
   if (nodes.empty()) return {};
   std::string out =
-      "Ready blocks with tested code (the shop). Where the idea needs what one of them does, take it instead of designing your own: its card has `@block <id>`, "
+      "Ready blocks with tested code (the library). Where the idea needs what one of them does, take it instead of designing your own: its card has `@block <id>`, "
       "`purpose` (what it is for here), `kind leaf` and `origin shop:<node>`" +
       std::string(open ? " with the language you chose, `origin shop:<node> lang=python` (cpp, javascript)" : "") +
       ", nothing else; the program fills in the functions and guarantees, and its code when the human has approved. Others link to it with `call <id>:<fn>`; it "
@@ -222,7 +222,7 @@ Result<std::string> answer(const std::filesystem::path& root, const Catalogue& c
   const auto said = base::join(base::split(base::trim(to_text(w)), '\n'), "; ");
   if (!w.described()) {
     const auto list = list_text(c, ask.russian, w.filter);
-    return list.empty() ? fmt::format("nothing in the shop is of that kind ({}): karkas shop list\n", said) : list;
+    return list.empty() ? fmt::format("nothing in the library is of that kind ({}): karkas shop list\n", said) : list;
   }
   const auto found = match(c, w);
   auto out = to_text(c, found, ask.russian);
@@ -231,7 +231,7 @@ Result<std::string> answer(const std::filesystem::path& root, const Catalogue& c
   if (w.gives.size() > 1 && (found.empty() || lacks(found.front()))) {
     for (const auto& o : together(c, w).options) out += fmt::format("together: {} ({}: {})\n", base::join(o.nodes, " + "), plural(o.blocks.size(), "block"), base::join(o.blocks, ", "));
   }
-  return out.empty() ? fmt::format("nothing in the shop is about '{}': karkas shop list\n", said) : out;
+  return out.empty() ? fmt::format("nothing in the library is about '{}': karkas shop list\n", said) : out;
 }
 
 }  // namespace kk::shop

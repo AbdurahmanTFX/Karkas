@@ -201,9 +201,9 @@ const Base* Node::stands_on(std::string_view base) const {
 
 std::map<std::string, std::string> Node::files_of(std::string_view variant) const {
   std::map<std::string, std::string> out;
-  const auto add = [&](const std::string& folder, std::string_view only) {
+  const auto add = [&](const std::string& from, std::string_view only) {
     for (const auto& [path, text] : files) {
-      if (path.starts_with(folder + std::string(only))) out[path.substr(folder.size())] = text;
+      if (path.starts_with(from + std::string(only))) out[path.substr(from.size())] = text;
     }
   };
   const auto own = std::string(variant) + "/";

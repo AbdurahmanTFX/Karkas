@@ -1612,12 +1612,13 @@
 - A whole bug ticket was run on a copy of Karkas' own source through the MCP server, its turns answered by hand. That showed two faults no test had: without a model in karkas.toml the one who tries the repair was of the
   cheapest tier, and the turn it got had lost the code of the repair. Both are repaired.
 - Tickets: T-0018 and T-0019 closed. Open: T-0016, T-0017, T-0020, T-0021 (in the mode `mcp` without models in karkas.toml no run that failed goes to a stronger tier; seen in the same run, older than this work).
-- Checked: 1850 of 1850 tests on Linux, `karkas check` with 0 errors.
-- Not checked: a ticket with a real model, Windows. The installed 0.4.0 has none of this yet.
+- Checked: 1850 of 1850 tests on Linux, `karkas check` with 0 errors. Built for Windows and run under wine: the tests of `base.os` and `build.testing`, 55 of 55.
+- Not checked: a ticket with a real model, a computer with Windows. The installed 0.4.0 has none of this yet.
 
 ## After 0.4.0: the window and the library (2026-12-25)
 
 - The hint of the chat is wrapped and stays inside its field, however narrow the panel is.
+- The chosen one of the tabs over the schema has a line under it, like the tabs of the other panels.
 - Another level of blocks is shown at once: 24 ms from the double click instead of 7.0 s (Karkas' own source, debug build). ADR 0101, change C-0067.
 - The inspector has four tabs: Files, Block, Conditions, Code. "Parts and formulas" is called "Formal promises" and is a page of the guarantees. ADR 0102, ticket T-0016 closed.
 - The shop is the library now, a tab in the place of the schema (ADR 0103, changes C-0068 to C-0073):
@@ -1630,6 +1631,6 @@
   - Beside C++ a ready block of another language is whole: nobody is sent to write its `api/`, `approve api`, `implement` and D08 do not wait for one.
 - Tickets: T-0016 closed. Open: T-0017 (what libvterm still does not survive), T-0020 (the folder of the `save_file` tests), T-0021 (in the mode `mcp` without models no run that failed goes to a stronger tier), T-0022
   (beside C++ the tests of a block in another language are never run; found while the library was tried in such a project).
-- Checked: 1962 of 1962 tests on Linux, `karkas check` with 0 errors. The window was looked at in some thirty pictures: dark and light, Russian and English, 1600 and 1000 pixels wide, text at 150 %, an empty project, one with
+- Checked: 1965 of 1965 tests on Linux, `karkas check` with 0 errors. What changed compiles for Windows too. The window was looked at in some thirty pictures: dark and light, Russian and English, 1600 and 1000 pixels wide, text at 150 %, an empty project, one with
   imported code, one in C++. The librarian was tried with a stand-in for a model that answers over HTTP.
-- Not checked: the librarian with a real model, Windows. The installed 0.4.0 has none of this yet.
+- Not checked: the librarian with a real model, a computer with Windows. The installed 0.4.0 has none of this yet.

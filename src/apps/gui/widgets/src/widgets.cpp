@@ -320,6 +320,20 @@ bool text_tabs(const char* id, const std::vector<TextTab>& tabs, int* sel) {
   return changed;
 }
 
+void tab_line(ImDrawList* dl, const ImGuiTabBar& bar, ImGuiID id, bool ground) {
+  const auto t = std::ranges::find(bar.Tabs, bar.VisibleTabId, &ImGuiTabItem::ID);
+  if (t == bar.Tabs.end() || t->Width <= 0) return;
+  // The tabs between the leading and the trailing ones are scrolled.
+  const bool scrolled = (t->Flags & ImGuiTabItemFlags_SectionMask_) == 0;
+  const float at = t->Offset - (scrolled ? bar.ScrollingAnim : 0.0f);
+  const float l = bar.BarRect.Min.x + anim::to(id, at, 0.18f), r = bar.BarRect.Min.x + anim::to(id + 1, at + t->Width, 0.18f);
+  const float top = bar.BarRect.Min.y, bottom = bar.BarRect.Max.y;
+  dl->PushClipRect(ImVec2(scrolled ? bar.ScrollingRectMinX : bar.BarRect.Min.x, top), ImVec2(scrolled ? bar.ScrollingRectMaxX : bar.BarRect.Max.x, bottom));
+  if (ground) dl->AddRectFilled(ImVec2(l, top + 1), ImVec2(r, bottom - 1), theme::with_alpha(theme::kAccentSoft, 0.14f), ImGui::GetStyle().TabRounding, ImDrawFlags_RoundCornersTop);
+  dl->AddRectFilled(ImVec2(l + 8, bottom - 2), ImVec2(r - 8, bottom), theme::kAccentSoft, 1.0f);
+  dl->PopClipRect();
+}
+
 void menu_under(bool right) {
   const ImVec2 a = ImGui::GetItemRectMin();
   const ImVec2 b = ImGui::GetItemRectMax();

@@ -490,7 +490,7 @@ Result<Block> filled(const Schema& s, const Catalogue& c, Block card, const Give
   if (!found) return std::unexpected(found.error());
   const auto& n = **found;
   if (!n.block) return fail("shop", fmt::format("{} is a kit, a card takes one of its nodes: {}", n.id, base::join(n.takes, ", ")));
-  if (from->version != 0 && from->version != n.version) return fail("shop", fmt::format("the shop has version {} of {}", n.version, n.id));
+  if (from->version != 0 && from->version != n.version) return fail("shop", fmt::format("the library has version {} of {}", n.version, n.id));
   if (const auto* there = taken_already(s, n.id, card.id)) return fail("shop", fmt::format("the project has {} already: {}, link to it", n.id, there->id));
   if (now == nullptr && has_imported_code(s)) return fail("shop", fmt::format("the project has code that was imported, a person takes nodes there: karkas shop take {} --anyway", n.id));
   const auto language = from->lang.empty() ? language_beside(s, c, n, named) : from->lang;

@@ -142,9 +142,9 @@ TEST_CASE("telling: whatever is asked of the shop") {
   CHECK(ask({}) == shop::list_text(toys()));
   CHECK(ask({.russian = true}) == shop::list_text(toys(), true));
   CHECK(ask({.wanted = {.words = "parcels"}}) == "  box  keeps parcels  (C/C++, Python)\n");
-  CHECK(ask({.wanted = {.words = "weather"}}) == "nothing in the shop is about 'weather': karkas shop list\n");
+  CHECK(ask({.wanted = {.words = "weather"}}) == "nothing in the library is about 'weather': karkas shop list\n");
   CHECK(ask({.wanted = {.filter = {.group = "things"}}}) == "things\n  box  keeps parcels  (C/C++, Python)\n");
-  CHECK(ask({.wanted = {.filter = {.group = "things", .language = "javascript"}}}) == "nothing in the shop is of that kind (topic: things; language: JavaScript): karkas shop list\n");
+  CHECK(ask({.wanted = {.filter = {.group = "things", .language = "javascript"}}}) == "nothing in the library is of that kind (topic: things; language: JavaScript): karkas shop list\n");
   CHECK(ask({.node = "box"}) == shop::node_text(toys(), *toys().find("box")));
   CHECK(ask({.node = "parcels"}) == "refused: there is no node 'parcels' (box?)");
   CHECK(ask({.needs = {"verifies(ticket)", "box.G1"}}) == shop::to_text(shop::pick(toys(), claims({"verifies(ticket)", "keeps(parcel)"}))));

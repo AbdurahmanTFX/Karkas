@@ -8,6 +8,8 @@
 
 #include "kk/gui/icons.hpp"
 
+struct ImGuiTabBar;
+
 namespace kk::gui::ui {
 
 // Before a dialog (BeginPopupModal): in the middle of the main window, `want_em` font units large (a zero axis fits
@@ -63,6 +65,8 @@ struct TextTab {
   std::string note;  // after the word, quiet: "2/7"
 };
 bool text_tabs(const char* id, const std::vector<TextTab>& tabs, int* sel);
+// The same line for a tab bar of ImGui, whose tabs show nothing else of it; `id`: of this bar. `ground`: the chosen tab is tinted too.
+void tab_line(ImDrawList* dl, const ImGuiTabBar& bar, ImGuiID id, bool ground = false);
 // A panel with nothing to show: an icon, one line and, when there is something to do about it, a button.
 // True when it is pressed.
 bool empty_state(Icon icon, const char* text, const char* button = nullptr);

@@ -132,7 +132,7 @@ std::string advised_text(const shop::Catalogue& c, const agents::Advised& a) {
     if (!x.lacks.empty()) text += "  lacks: " + x.lacks + "\n";
     text += fmt::format("  karkas shop take {}{}\n", x.node, x.base.empty() ? "" : " --base " + x.base);
   }
-  if (a.blocks.empty()) text += "the shop has no such block\n";
+  if (a.blocks.empty()) text += "the library has no such block\n";
   if (!a.missing.empty()) text += "missing: " + a.missing + "\n";
   if (!a.model.empty()) text += a.model + (a.cost > 0 ? fmt::format(", ${:.4f}", a.cost) : "") + "\n";
   return text;
@@ -186,7 +186,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   pick->add_option("needs", needs, "claims, or guarantees of nodes")->required();
   pick->callback([says] { says({.needs = needs}); });
 
-  auto* common = cmd->add_subcommand("common", "what these nodes guarantee in common; without names: every family of the shop");
+  auto* common = cmd->add_subcommand("common", "what these blocks guarantee in common; without names: every family of the library");
   common->add_option("nodes", nodes);
   common->callback([&app] { std::cout << common_text(catalogue(root_or_here(app), folders), nodes); });
 

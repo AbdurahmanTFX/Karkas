@@ -194,7 +194,9 @@ void EditorPanel::draw(const Model& m) {
         if (s_.shown.tab == f) s_.shown.tab = kSchemaTab;
       }
     }
+    const auto* bar = ImGui::GetCurrentTabBar();
     ImGui::EndTabBar();
+    ui::tab_line(ImGui::GetWindowDrawList(), *bar, ImGui::GetID("chosen_tab"));
   }
   ImGui::EndChild();
   s_.room.chrome_h = ImGui::GetItemRectSize().y;

@@ -26,7 +26,7 @@ use     project.schema
 inv     a broken node hides no other one, what is wrong with it is said
 inv     a node Karkas brings has every case it names in every language it has code for
 inv     every variant of a node passes the same tests: own code, or code that stands on something else
-part    nodes code=a5c056b2e8a9b267 catalogue.cpp catalogue.hpp
+part    nodes code=3399e97ee2930492 catalogue.cpp catalogue.hpp
 part    finding code=7cc865ea144c1966 find.cpp
 give    nodes.G1 parses(node, ksl_text) ev=parse_checked,read_lines,read_node at=bee29227b7225a1a
 give    nodes.G2 builds(catalogue) ev=add_folder,built_in,open_shop at=b2cbe8fabf0f576e

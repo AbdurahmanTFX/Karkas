@@ -41,8 +41,8 @@ inv     the card of a taken block says what its code stands on and what that nee
 inv     what works together comes in one language of the project, as far as there is one with code for all of it
 inv     code the project wrote or changed is never replaced, only a skeleton or untouched code of another variant
 part    pieces code=34288c7976f9b433 pieces.cpp pieces.hpp
-part    taking code=9a30c8cc9117317a taking.cpp taking.hpp
-part    laying code=7cae8233a2c1bfc4 laying.cpp
+part    taking code=cfdb6c1a0d242f64 taking.cpp taking.hpp
+part    laying code=c5429b15ebc4f071 laying.cpp
 give    pieces.G1 reads(signature) ev=definitions_of,functions_of at=5c7199a94dfd513d
 give    pieces.G2 builds(code_text) ev=as_classic_script,as_required_test at=2791ceb4024e7a66
 give    taking.G1 builds(card_change) ev=plan_take,take at=7c09ca1ccf833a44

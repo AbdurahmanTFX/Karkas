@@ -63,6 +63,7 @@ void Library::forget_unknown() {
 void Library::ask() {
   if (!wanted_.described()) return;
   open("");
+  if (errand_.state().running && asked_ == wanted_) return;  // it is at it
   no_ai_ = ai_lacks_();
   if (!no_ai_.empty()) return;
   asked_ = wanted_;

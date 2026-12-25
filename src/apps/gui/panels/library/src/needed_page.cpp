@@ -82,6 +82,7 @@ void Library::needed_page(const Model& m) {
     if (ui::icon_button("clear", Icon::Trash, tr("Forget the description"))) {
       needed_.clear();
       words_.set("");
+      errand_.stop();
       answer_.reset();
       no_ai_.clear();
     }

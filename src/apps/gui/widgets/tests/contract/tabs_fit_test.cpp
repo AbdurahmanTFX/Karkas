@@ -1,10 +1,15 @@
 // The words one chooses between (text_tabs) in a panel of any width (docs/adr/0101).
 #include <doctest/doctest.h>
 #include <imgui.h>
+#include <imgui_internal.h>
 
+#include <array>
 #include <set>
+#include <string>
 #include <vector>
 
+#include "kk/gui/anim.hpp"
+#include "kk/gui/theme.hpp"
 #include "kk/gui/widgets.hpp"
 #include "kk/test/screen.hpp"
 
@@ -69,4 +74,44 @@ TEST_CASE("tabs: where there is room they stand in one row, as far apart as ever
   CHECK(t.height == one);
   (void)t.draw(110);
   CHECK(t.height > one * 1.5f);
+}
+
+TEST_CASE("tabs: in a tab bar of ImGui the chosen tab has a line under it, wherever it is scrolled to") {
+  const std::vector<std::string> names = {"Schema", "Library", "main.py", "a file with a long name.py"};
+  for (const float width : {600.0f, 210.0f}) {
+    test::Screen screen;
+    std::array<ImVec2, 4> at;  // from left to right
+    float bottom = 0;
+    const auto page = [&](std::size_t chosen) {
+      gui::anim::begin_frame(false);  // the line is where it goes to
+      REQUIRE(ImGui::BeginTabBar("bar", ImGuiTabBarFlags_FittingPolicyScroll));
+      for (std::size_t i = 0; i < names.size(); ++i) {
+        const auto lead = i == 0 ? ImGuiTabItemFlags_Leading : ImGuiTabItemFlags_None;
+        const bool on = ImGui::BeginTabItem(names[i].c_str(), nullptr, lead | (i == chosen ? ImGuiTabItemFlags_SetSelected : 0));
+        at[i] = ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().x);
+        bottom = ImGui::GetItemRectMax().y;
+        if (on) ImGui::EndTabItem();
+      }
+      const auto* bar = ImGui::GetCurrentTabBar();
+      ImGui::EndTabBar();
+      gui::ui::tab_line(ImGui::GetWindowDrawList(), *bar, ImGui::GetID("line"));
+    };
+    for (std::size_t chosen = 0; chosen < names.size(); ++chosen) {
+      CAPTURE(width);
+      CAPTURE(names[chosen]);
+      for (int i = 0; i < 60; ++i) (void)screen.frame(width, [&] { page(chosen); });
+      test::Drawn line;
+      for (const auto* list : ImGui::GetDrawData()->CmdLists) {
+        for (const auto& v : list->VtxBuffer) {
+          if ((v.col & ~IM_COL32_A_MASK) == (gui::theme::kAccentSoft & ~IM_COL32_A_MASK)) line.add(v.pos);
+        }
+      }
+      REQUIRE_FALSE(line.empty());
+      CHECK(line.min.x >= at[chosen].x);
+      CHECK(line.max.x <= at[chosen].y);
+      CHECK(line.max.x - line.min.x > (at[chosen].y - at[chosen].x) * 0.5f);
+      CHECK(line.max.y <= bottom + 1.5f);
+      CHECK(line.min.y >= bottom - 4);
+    }
+  }
 }

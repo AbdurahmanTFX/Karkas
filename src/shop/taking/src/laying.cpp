@@ -93,18 +93,18 @@ struct Layer {
       const auto there = n != nullptr && written.contains(b.id) ? untouched_variant(s, b.id, *n) : "";
       if (written.contains(b.id) && (there.empty() || (from->version != 0 && from->version != n->version))) continue;
       if (n == nullptr || !n->block) {
-        out.notes.push_back(fmt::format("{}: the shop has no node {}, its code has to be written", b.id, from->node));
+        out.notes.push_back(fmt::format("{}: the library has no block {}, its code has to be written", b.id, from->node));
         continue;
       }
       if (from->version != 0 && from->version != n->version) {
-        out.notes.push_back(fmt::format("{}: the shop has version {} of {}, the card names {}: take it again", b.id, n->version, n->id, from->version));
+        out.notes.push_back(fmt::format("{}: the library has version {} of {}, the card names {}: take it again", b.id, n->version, n->id, from->version));
         continue;
       }
       // A card that names no language is content with the one that is there.
       const auto variant = variant_for(s.project, *n, from->lang.empty() ? std::string(language_of(there)) : from->lang, bases_named(*from));
       if (variant == there && !b.parts.empty()) continue;
       if (base_of(variant) != from->base) {
-        out.notes.push_back(fmt::format("{}: the shop has no code of {} that stands on {}, its code has to be written", b.id, n->id, from->base));
+        out.notes.push_back(fmt::format("{}: the library has no code of {} that stands on {}, its code has to be written", b.id, n->id, from->base));
         continue;
       }
       if (variant.empty()) continue;  // the plan said so

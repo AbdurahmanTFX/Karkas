@@ -161,7 +161,7 @@ std::vector<project::Word> new_words(const project::Words& words, const Catalogu
     const auto* w = words.find(name);
     if (w == nullptr || !seen.insert(name).second) continue;
     if (c.words.find(name) != nullptr) {
-      for (const auto& x : project::merge_words(shop, {*w})) missing.push_back(fmt::format("the shop knows the word {} as \"{}\", the project as \"{}\"", x.name, x.have, x.got));
+      for (const auto& x : project::merge_words(shop, {*w})) missing.push_back(fmt::format("the library knows the word {} as \"{}\", the project as \"{}\"", x.name, x.have, x.got));
       continue;
     }
     wanted.insert(name);
