@@ -109,9 +109,10 @@ void SettingsWindow::draw(const Model* m) {
   };
   const bool project = project_page(s_.shown.page);
   (project ? s_.shown.project_page : s_.shown.program_page) = s_.shown.page;
-  const std::array<Page, 4> program_pages = {{{SettingsPage::Look, Icon::Eye, "Appearance", nullptr},
+  const std::array<Page, 5> program_pages = {{{SettingsPage::Look, Icon::Eye, "Appearance", nullptr},
                                               {SettingsPage::Schema, Icon::Schema, "Schema", nullptr},
                                               {SettingsPage::Keys, Icon::Keyboard, "Keys", nullptr},
+                                              {SettingsPage::Account, Icon::User, "Account", nullptr},
                                               {SettingsPage::Guide, Icon::Book, "Reference", "Help"}}};
   std::vector<Page> project_pages = {{SettingsPage::ProjectAbout, Icon::Info, "About the project", nullptr}};
   if (!s_.notes) project_pages.push_back({SettingsPage::ProjectBuild, Icon::Hammer, "Build, run and tests", nullptr});
@@ -210,6 +211,7 @@ void SettingsWindow::draw(const Model* m) {
       if (m != nullptr && m->snap && ui::icon_button("sizes", Icon::Undo, nullptr, false, tr("Reset block sizes in this view"))) s_.ask.reset_sizes = true;
       break;
     case SettingsPage::Keys: changed |= keys_page(s_.settings); break;
+    case SettingsPage::Account: account_page(); break;
     case SettingsPage::Guide: guide_page(0); break;
     case SettingsPage::ProjectAbout: about_page(m); break;
     case SettingsPage::ProjectBuild: build_page(); break;

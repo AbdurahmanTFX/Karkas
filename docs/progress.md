@@ -1700,3 +1700,22 @@
 - Not there yet: a block of the library opened as a project to look at (the user's idea, together with several projects as tabs); the pictures of the library in both READMEs show 0.4.1 and are to be taken anew with the next version.
 - Checked: 2070 of 2070 tests, `karkas check` 0 errors and 23 warnings as before. Looked at in pictures of the Russian window: the list at the width of the side bar, the page of a block, a drag over the empty place, a block, an open and a closed
   group, a drop on each of them and into an empty project, the approval beside the new block, the search inside a filter. Not checked: the light theme, the English window, Windows, a drag over a locked schema.
+
+## The rest of the notes: models by place, projects as tabs, an account, one's own blocks, a zip (2026-12-26)
+
+- The user's word: everything that was open in the two lists of notes, and what they asked for while looking at the window.
+- **How much a model thinks, and which model** (ADR 0109, C-0095): both are chosen for the task at hand, a block, a level or a role; `claude:sonnet` names a model of an AI without an entry of its own. A client that does not know a level is started without it.
+- **Projects as tabs** (ADR 0111, C-0097): under the menu, open again at the next start; a group opened as a project; a ready block opened to look at. Three bugs of the first form, found by the user, are repaired: the start page that stayed after a project was opened, the cross of a tab
+  that is not in front, the strip above the menu. The first menu is called Karkas.
+- **An account of the library** (ADR 0110, C-0096): sign in from the window or by `karkas shop login`, a page of the settings to leave or to delete the account. **Saved** blocks stand on a shelf of their own.
+- **Newer versions and one copy** (ADR 0112, C-0098): `karkas shop renew`, `shop tidy`, W15 for a block that stands twice.
+- **Blocks of one's own, handed in from the window** (ADR 0113, C-0099, C-0100): "Add to my blocks", what it lacks, "Hand it in to the moderator". Code of others is tried apart: `karkas shop try`, bubblewrap without network and home; `.github/workflows/library-check.yml` does it on GitHub.
+- **Common types** (ADR 0114, C-0100): eight types with a meaning, `karkas shop types`, `karkas shop join`, and two new blocks that turn one into another: `coordinates`, `colors`.
+- **The library opens after the sign-in, and no block is built into the program any more** (ADR 0110 point 4, ADR 0116, C-0103): the first look brings them from the internet. The words and the types stay in the program.
+- **A zip of the project or of a block** (ADR 0115, C-0101): "Export to zip" and "Send to the Karkas library" in the menu Project, `karkas export`.
+- The README is short; what it had stands in `docs/features.md` and `docs/building.md`. The action is ready for the Marketplace, publishing it is for the user.
+- Checked: 2143 of 2143 tests, `karkas check` 0 errors, 24 warnings (one new: `shop` has 10 children). In pictures of the Russian window: the tabs, a tab in the back closed, the start page, the pages of models, the export of a group, the account, the closed library, and
+  the first look that brought all 32 blocks from the live address. A bundle whose test looked for the home folder, the network and keys found none of them; the one file it saw is the program of Karkas itself. A sign-in from the window has been made at the
+  live address. An exported project unpacks to the same files. Not checked: a paid session with a chosen model or effort, the proof of stage 3 (an AI that builds from ready blocks alone), handing a block in from the window at the live address, the workflow on
+  GitHub, the light theme and Windows.
+- Found and left: T-0026, Karkas aborts when a program ends while its line in /proc is read.

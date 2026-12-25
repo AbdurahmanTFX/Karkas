@@ -131,7 +131,7 @@ TEST_CASE("rules: the description and the example") {
 }
 
 TEST_CASE("rules: every node of Karkas is one the library would take (ADR 0106)") {
-  const auto c = shop::built_in();
+  const auto c = shop::open_shop({}, {});
   for (const auto& n : c.nodes) CHECK_MESSAGE(list(shop::lacking(c, n)) == "", n.id);
 }
 

@@ -51,8 +51,34 @@ float status_item_width(const std::string& text) { return ImGui::CalcTextSize(te
 
 }  // namespace
 
-Ui::Ui(Worker& w, GuiSettings& settings, bool persist, std::filesystem::path root, std::function<void()> wake)
-    : s_(w, settings, persist, std::move(root), std::move(wake)) {}
+Ui::Ui(Worker& w, GuiSettings& settings, bool persist, std::filesystem::path root, std::function<void()> wake, Seen seen)
+    : s_(w, settings, persist, std::move(root), std::move(wake), std::move(seen)) {}
+
+void Ui::to_front() {
+  set_notes_kinds(s_.notes);  // the words of the interface follow the project in front (ADR 0038)
+  ImGui::ClearActiveID();     // a field of the last project had the keyboard
+  s_.chat.look_again();
+}
+
+void Ui::to_back() {
+  s_.set_schema_only(false);  // the panels are shared, their places too
+  if (s_.notes) editor_.save_notes(true);
+}
+
+void Ui::behind() {
+  s_.chat.tick();
+  terminal_.pump();
+}
+
+bool Ui::busy() const {
+  const auto m = s_.worker.model();
+  return (m && !m->active.empty()) || s_.chat.busy() || s_.run.busy() || header_.busy();
+}
+
+void Ui::take_from_library(const std::string& node, const std::string& variant) {
+  s_.ask.library_drop = State::Ask::Drop{.node = node, .into = s_.req.scope, .user = "", .variant = variant};
+  s_.ask.editor_tab = kSchemaTab;
+}
 
 void Ui::open_chat() {
   s_.shown.chat = true;
@@ -61,11 +87,12 @@ void Ui::open_chat() {
 
 // --- frame ---------------------------------------------------------------------------------
 
-bool Ui::draw(const std::shared_ptr<const Model>& model) {
+bool Ui::draw(const std::shared_ptr<const Model>& model, const std::function<void()>& under_menu) {
   const Model* m = model && model->snap ? model.get() : nullptr;
   s_.pulse = ImGui::GetTime();
   ai_.poll_scan();
   ai_pages_.poll();
+  if (s_.only_looks()) s_.shown.chat = false;  // nobody works here
   editor_.begin_frame(m);
   if (m != nullptr) {
     canvas_.begin_frame(*m);
@@ -73,6 +100,8 @@ bool Ui::draw(const std::shared_ptr<const Model>& model) {
     for (const auto& a : m->active) s_.lit.active.insert(a.block);
   }
   header_.draw(m);
+  if (under_menu) under_menu();
+  if (s_.only_looks()) draw_look_bar(m);
   if (s_.settings.show_status) draw_status_bar(m);
   if (s_.settings.show_activity) side_.draw_activity_bar(m);
   tiles_.dock_space();
@@ -109,7 +138,30 @@ bool Ui::draw(const std::shared_ptr<const Model>& model) {
   if (s_.notes) dialogs_.draw_notes(*m);
   order_windows();
   ui::update_cursor(canvas_.hovered());
-  return !m->active.empty() || s_.chat.busy() || ai_.scanning() || ai_pages_.fetching_models();
+  return !m->active.empty() || s_.chat.busy() || ai_.scanning() || ai_pages_.fetching_models() || header_.busy();
+}
+
+// Whose this is, under the menu, and the way to have it (docs/adr/0111).
+void Ui::draw_look_bar(const Model* m) {
+  const float fs = ImGui::GetFontSize();
+  ImGui::PushStyleColor(ImGuiCol_WindowBg, theme::col(theme::kCardBg));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(std::round(fs * 0.8f), std::round(fs * 0.35f)));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+  const float h = ImGui::GetFrameHeight() + std::round(fs * 0.35f) * 2;
+  if (ImGui::BeginViewportSideBar("##look", ImGui::GetMainViewport(), ImGuiDir_Up, h, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoScrollWithMouse)) {
+    const auto take = with_icon(Icon::Plus, tr("Take into the project"));
+    const float w = ui::button_width(take.c_str());
+    const std::string text = with_icon(Icon::Eye, fmt::format(fmt::runtime(tr("{} from the library, only to look at")), s_.seen.library + " (" + s_.seen.variant + ")"));
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(theme::col(theme::kTextMuted), "%s", ui::ellipsize(text, ImGui::GetContentRegionAvail().x - w - fs).c_str());
+    ImGui::SameLine(ImGui::GetWindowWidth() - w - std::round(fs * 0.8f));
+    ImGui::BeginDisabled(m == nullptr);
+    if (ui::primary_button(take)) s_.ask.take = true;
+    ImGui::EndDisabled();
+  }
+  ImGui::End();
+  ImGui::PopStyleVar(2);
+  ImGui::PopStyleColor();
 }
 
 void Ui::draw_without_model(const std::string& message) {
@@ -194,14 +246,16 @@ void Ui::draw_status_bar(const Model* m) {
     if (m != nullptr) {
       int errors = 0;
       int warnings = 0;
-      for (const auto& d : m->snap->drift) (d.severity == "E" ? errors : warnings)++;
+      for (const auto& d : m->snap->drift) {
+        if (s_.within(d.block)) (d.severity == "E" ? errors : warnings)++;
+      }
       std::string probs = std::string(icon(Icon::Error)) + " " + std::to_string(errors) + "   " + icon(Icon::Warning) + " " +
                           std::to_string(warnings);
       if (status_item("st_problems", probs, errors > 0 ? theme::col(theme::kRed) : text, tr("Problems"))) {
         s_.ask.bottom_tab = "drift";
       }
       // Read-only AI status indicator (all AI configuration lives inside Project -> AI, ADR 0055).
-      {
+      if (!s_.only_looks()) {
         const AiLink::Status ai = ai_.status();
         if (!ai.ready) {
           if (status_item("st_mode", with_icon(Icon::Warning, ai.text), theme::col(theme::kOrange), ai.detail.empty() ? nullptr : ai.detail.c_str())) {

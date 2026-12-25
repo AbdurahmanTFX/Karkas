@@ -3,6 +3,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <iterator>
 #include <memory>
 #include <utility>
 
@@ -13,8 +14,6 @@
 #include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/rig.hpp"
-#include "kk/edit/changes.hpp"
-#include "kk/edit/init.hpp"
 #include "kk/guarantees/book.hpp"
 #include "kk/project/claim.hpp"
 #include "kk/project/config.hpp"
@@ -26,29 +25,6 @@ namespace kk::shop {
 namespace fs = std::filesystem;
 
 namespace {
-
-// A project with this node and what it works with, nothing else. What was said on the way goes to `problems`.
-VoidResult project_of(const Catalogue& c, const Node& n, std::string_view variant, const fs::path& root, std::vector<std::string>& problems) {
-  if (auto r = edit::init_project(root, "", edit::ProjectKind::Code, language_of(variant), {.write_claude = false}); !r) return std::unexpected(r.error());
-  const auto schema = project::load_schema(root);
-  if (!schema) return std::unexpected(schema.error());
-  TakeOptions how;
-  if (const auto on = base_of(variant); !on.empty()) how.bases = {on};
-  const auto plan = plan_take(*schema, c, {n.id}, how);
-  if (!plan) return std::unexpected(plan.error());
-  const auto lines = edit::parse_diff(plan->diff);
-  if (!lines) return std::unexpected(lines.error());
-  const auto applied = edit::apply_diff(root, *lines);
-  if (!applied) return std::unexpected(applied.error());
-  for (const auto& i : applied->issues) problems.push_back(i.str());
-  if (!applied->issues.empty()) return {};
-  const auto laid = lay_code(root, c);
-  if (!laid) return std::unexpected(laid.error());
-  for (const auto& note : laid->notes) {
-    if (note.starts_with(n.id + ":")) problems.push_back(note);
-  }
-  return {};
-}
 
 // The program that shows how the node is used.
 struct Example {
@@ -109,7 +85,11 @@ Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view vari
   if (!n.block) return fail("shop", fmt::format("{} is a kit, it has no code of its own: verify its nodes", n.id));
   if (n.files_of(variant).empty()) return fail("shop", fmt::format("{} has no code in {}", n.id, variant));
   Verified out{n.id, std::string(variant), n.hash(variant), 0, {}, check_node(c, n)};
-  if (auto r = project_of(c, n, variant, folder, out.problems); !r) return std::unexpected(r.error());
+  TakeOptions how{.into = {}, .language = language_of(variant), .users = {}};
+  if (const auto on = base_of(variant); !on.empty()) how.bases = {on};
+  auto wrong = lay_alone(c, n, how, folder);
+  if (!wrong) return std::unexpected(wrong.error());
+  std::ranges::move(*wrong, std::back_inserter(out.problems));
   const auto example = example_of(n, variant);
   if (example.language == "cpp" && !example.files.empty()) {
     if (auto r = lay_example(c, n, example, folder); !r) return std::unexpected(r.error());
@@ -209,7 +189,6 @@ std::string to_text(const Verified& v) {
 }
 
 VoidResult keep(const Node& n, const Verified& v) {
-  if (n.folder.empty()) return fail("shop", fmt::format("{} came with Karkas, there is no file to write to: name its folder in [shop] folders", n.id));
   if (n.online) return fail("shop", fmt::format("{} came from the library in the internet, its files are not changed here: name the folder you work in, --folder", n.id));
   const auto file = fs::path(n.folder) / n.id / "node.ksl";
   const auto text = base::read_file(file);

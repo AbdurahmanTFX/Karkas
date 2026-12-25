@@ -133,7 +133,54 @@ std::string place(const project::Dirs& dirs, const std::string& path) {
   return path;
 }
 
+project::TextItem note(std::string text) {
+  project::TextItem item;
+  item.text = std::move(text);
+  return item;
+}
+
+// "on SQLite: kept in one file; needs Node 22.13": what whoever works with the block has to know of its variant.
+std::string on_base(const Node& n, const std::string& variant) {
+  const auto* on = n.stands_on(base_of(variant));
+  const auto needs = n.install.find(variant);
+  std::string out = on != nullptr ? fmt::format("on {}: {}", on->name, on->text) : "";
+  if (needs != n.install.end()) out += (out.empty() ? "" : ". ") + fmt::format("Needs {}", needs->second);
+  return out;
+}
+
 }  // namespace
+
+project::Scalar written(std::string value) {
+  project::Scalar s;
+  s.value = std::move(value);
+  s.set = true;
+  return s;
+}
+
+project::Block card_of(const project::Schema& s, const Node& n, const std::string& id, const std::string& variant, const std::string& asked) {
+  project::Block b = project::without_formula(*n.block);
+  b.id = id;
+  const bool several = project::is_auto_lang(s.project) || project::project_languages(s.project).size() > 1;
+  const auto language = variant.empty() ? asked : language_of(variant);
+  b.origin = written(fmt::format("shop:{}@{}{}{}", n.id, n.version, several && !language.empty() ? " lang=" + language : "",
+                                 base_of(variant).empty() ? "" : " base=" + base_of(variant)));
+  if (!variant.empty()) {
+    b.ports = functions_of(n, variant);
+    if (const auto how = made_with(n, variant); !how.empty()) b.notes.push_back(note("made with " + how));
+    if (const auto on = on_base(n, variant); !on.empty()) b.notes.push_back(note(on));
+    return b;
+  }
+  for (std::size_t i = 0; i < b.invs.size(); ++i) {  // whoever writes it writes these tests first
+    std::vector<std::string> cases;
+    for (const auto& p : n.block->proofs) {
+      if (p.ref() == n.block->gives[i].ref()) cases.push_back(p.test);
+    }
+    b.invs[i].text += fmt::format(" (cases: {})", base::join(cases, "; "));
+  }
+  return b;
+}
+
+std::string plain_card(const project::Block& b) { return std::string(base::trim(project::write_block(project::without_formula(b)))); }
 
 std::map<std::string, std::string> files_in(const project::Schema& s, const std::string& block, const Node& n, const std::string& variant) {
   const bool page = project::is_page_project(s.project);
@@ -159,11 +206,10 @@ std::string untouched_variant(const project::Schema& s, const std::string& block
   return "";
 }
 
-std::string in_the_way(const project::Schema& s, const std::string& block, const Node& n, const std::string& has, const std::string& variant) {
-  const auto there = files_in(s, block, n, has);
+std::string in_the_way(const project::Schema& s, const std::string& block, const Node& n, const std::set<std::string>& had, const std::string& variant) {
   for (const auto& [path, text] : files_in(s, block, n, variant)) {
     std::error_code ec;
-    if (there.contains(path) || !std::filesystem::exists(s.root / path, ec) || same_as_given(s, path, text)) continue;
+    if (had.contains(path) || !std::filesystem::exists(s.root / path, ec) || same_as_given(s, path, text)) continue;
     return fmt::format("{}: {} is there already and is not of the library: move it away first", block, path);
   }
   return "";

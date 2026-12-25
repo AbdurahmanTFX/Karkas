@@ -111,7 +111,7 @@ TEST_CASE("shop: found, taken, approved, and its tests pass in the project (ADR 
 }
 
 TEST_CASE("shop: all nodes live beside each other in one project (ADR 0096)") {
-  const auto c = shop::built_in();
+  const auto c = shop::open_shop({}, {});
   for (const auto& [lang, program] : kLight) {
     if (missing(program)) continue;
     CAPTURE(lang);
@@ -170,7 +170,7 @@ TEST_CASE("shop: a node that was taken goes back into a folder of nodes as it ca
     CHECK_MESSAGE(contains(way, "is no name of a node"), way);
     p.karkas({"shop", "pack", "cache", "--to", folder.path().string()});
     CHECK_FALSE(std::filesystem::exists(folder / "words.ksl"));  // the shop has them
-    const auto shelf = shop::built_in();
+    const auto shelf = shop::open_shop({}, {});
     auto c = shelf;
     shop::add_folder(c, folder.path());
     REQUIRE_MESSAGE(c.problems.empty(), base::join(c.problems, "\n"));
@@ -214,7 +214,7 @@ TEST_CASE("shop: nodes on SQLite in the place of their own code, and back into a
 
     const test::TempDir folder("nodes");
     p.karkas({"shop", "pack", "cache", "--to", folder.path().string()});
-    const auto shelf = shop::built_in();
+    const auto shelf = shop::open_shop({}, {});
     auto c = shelf;
     shop::add_folder(c, folder.path());
     REQUIRE_MESSAGE(c.problems.empty(), base::join(c.problems, "\n"));
@@ -314,6 +314,9 @@ TEST_CASE("shop: what a block lacks for the library of all is said, and how it i
   CHECK_FALSE(p.has("blocks/camera_2d/about.md"));
 }
 
+// Where the blocks of Karkas are written: the program has none to publish (docs/adr/0116).
+const std::string kNodes = KK_SOURCE_DIR "/templates/shop";
+
 TEST_CASE("shop: a block becomes the one file the page of the library takes (ADR 0107)") {
   const Project p("python");
   const auto file = (p.d / "camera.json").string();
@@ -324,8 +327,8 @@ TEST_CASE("shop: a block becomes the one file the page of the library takes (ADR
   // The very file the library offers when it is signed.
   const auto key = (p.d / "keys/library.key").string();
   p.karkas({"shop", "key", key});
-  p.karkas({"shop", "publish", "camera_2d", "--site", (p.d / "site").string(), "--key", key});
-  CHECK(test::read(p.d / "site/blocks/karkas/camera_2d/1.json") == text);
+  p.karkas({"shop", "--folder", kNodes, "publish", "camera_2d", "--site", (p.d / "site").string(), "--key", key});
+  CHECK(test::read(p.d / "site/blocks/karkas/camera_2d/2.json") == text);
   CHECK_MESSAGE(contains(p.karkas({"shop", "--folder", unfinished(p.d.path()), "bundle", "twice"}, 1), "lacks"), "not by the rules");
   // A moderator's command that cannot reach the library signs nothing.
   CHECK_MESSAGE(contains(p.karkas({"shop", "release", "--key", key, "--address", "http://127.0.0.1:1"}, 1), "nothing was signed"), "nobody is there");
@@ -346,15 +349,15 @@ TEST_CASE("shop: a block is published into a folder with a key of one's own (ADR
   p.karkas({"shop", "key", key});  // the public half again, the key is never written over
   CHECK(base::trim(test::read(key)) == secret);
 
-  const auto done = p.karkas({"shop", "publish", "camera_2d", "--site", site, "--key", key});
-  CHECK_MESSAGE(contains(done, "karkas/camera_2d 1"), done);
+  const auto done = p.karkas({"shop", "--folder", kNodes, "publish", "camera_2d", "--site", site, "--key", key});
+  CHECK_MESSAGE(contains(done, "karkas/camera_2d 2"), done);
   CHECK(p.has("site/catalogue.json"));
-  CHECK(p.has("site/blocks/karkas/camera_2d/1.json"));
+  CHECK(p.has("site/blocks/karkas/camera_2d/2.json"));
   CHECK_FALSE(contains(test::read(p.d / "site/catalogue.json"), secret));
-  CHECK_MESSAGE(contains(p.karkas({"shop", "publish", "camera_2d", "--site", site, "--key", key}), "nothing new"), "the same again");
+  CHECK_MESSAGE(contains(p.karkas({"shop", "--folder", kNodes, "publish", "camera_2d", "--site", site, "--key", key}), "nothing new"), "the same again");
   CHECK_MESSAGE(contains(p.karkas({"shop", "--folder", unfinished(p.d.path()), "publish", "twice", "--site", site, "--key", key}, 1), "lacks"), "not by the rules");
-  const auto gone = p.karkas({"shop", "publish", "--withdraw", "camera_2d@1", "--why", "it shakes", "--site", site, "--key", key});
-  CHECK_MESSAGE(contains(gone, "camera_2d 1 withdrawn"), gone);
+  const auto gone = p.karkas({"shop", "publish", "--withdraw", "camera_2d@2", "--why", "it shakes", "--site", site, "--key", key});
+  CHECK_MESSAGE(contains(gone, "camera_2d 2 withdrawn"), gone);
   p.karkas({"shop", "publish", "--withdraw", "camera_2d", "--why", "no version", "--site", site, "--key", key}, 1);
 }
 

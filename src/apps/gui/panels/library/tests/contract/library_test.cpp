@@ -13,10 +13,12 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/gui/icons.hpp"
+#include "kk/gui/library_account.hpp"
 #include "kk/gui/library_panel.hpp"
 #include "kk/gui/settings.hpp"
 #include "kk/gui/state.hpp"
@@ -45,10 +47,12 @@ struct Window {
   gui::GuiSettings settings;
   gui::Worker worker;
   gui::State s;
+  std::string address;  // of the library in the internet
+  gui::LibraryAccount account;
   gui::LibraryPanel panel;
 
   explicit Window(const std::filesystem::path& root, const std::string& ai_lacks = "AI: not configured", const std::filesystem::path& cli = "no_such_program")
-      : worker(root, project::Config{}, [] {}), s(worker, settings, false, root, [] {}), panel(s, [ai_lacks] { return ai_lacks; }, cli) {
+      : worker(root, project::Config{}, [] {}), s(worker, settings, false, root, [] {}), account(s, [this] { return address; }, cli, root / "account.json"), panel(s, account, [ai_lacks] { return ai_lacks; }, cli) {
     s.req.shop = true;
     REQUIRE(until([&] { return worker.model() != nullptr && worker.model()->shop.nodes != nullptr; }));
   }
@@ -97,6 +101,18 @@ struct Window {
   }
   std::string words(float width) {
     return screen.words(width, [this] { page(); });
+  }
+  // The small arrows in the upper right corner of the list.
+  void click_update(float width) {
+    (void)draw(width);
+    const auto& all = ImGui::GetCurrentContext()->Windows;
+    const auto found = std::ranges::find_if(all, [](const auto* x) { return x->Active && base::contains(x->Name, "library_left") && !base::contains(x->Name, "library_list"); });
+    REQUIRE(found != all.end());
+    const auto* list = *found;
+    float em = 0;
+    (void)screen.frame(width, [&] { em = ImGui::GetFontSize(), page(); });
+    CAPTURE(em);
+    click(list->Pos.x + list->Size.x - em * 0.8f, list->Pos.y + em * 1.2f, width);
   }
   void type(const char* text, float width) {
     s.ask.library_box = true;
@@ -268,6 +284,32 @@ TEST_CASE("library: a block let go over the schema becomes a change that is show
   CHECK(w.s.lit.dropped.change == id);
 }
 
+TEST_CASE("library: a block somebody saved stands on a shelf of its own, in every project, until it is removed there") {
+  test::TempDir p;
+  python_project(p);
+  Window w(p.path());
+  for (int i = 0; i < 2; ++i) (void)w.draw(1300);
+  const auto shelf = [&](int n) { w.press("library_left", {"shelves", n, "tab"}, 1300); };
+  shelf(1);
+  CHECK(base::contains(w.words(1300), "Nothing is saved yet"));
+  shelf(0);
+  // On the page of a block, or on its row under the mouse.
+  w.press("library_list", {"cache", "node"}, 1300);
+  w.press("page_cache", {std::string(gui::icon(gui::Icon::Bookmark)) + "  Save##save"}, 1300);
+  CHECK(w.settings.library_saved == std::vector<std::string>{"cache"});
+  w.press("library_list", {"router", "node"}, 1300);
+  w.press("page_router", {std::string(gui::icon(gui::Icon::Bookmark)) + "  Save##save"}, 1300);
+  CHECK(w.settings.library_saved == std::vector<std::string>{"router", "cache"});  // the last one first
+  w.settings.library_saved.emplace_back("was_there_once");
+  shelf(1);
+  w.press("library_list", {"pager", "node"}, 1300);  // it is not on this shelf
+  CHECK(base::contains(w.words(1300), "router"));    // the page that was open
+  w.press("library_list", {"cache", std::string(gui::icon(gui::Icon::Trash)) + "##mark"}, 1300);
+  CHECK(w.settings.library_saved == std::vector<std::string>{"router", "was_there_once"});
+  w.press("library_list", {"was_there_once", std::string(gui::icon(gui::Icon::Trash)) + "##mark"}, 1300);  // the library has it no more, it can still be removed
+  CHECK(w.settings.library_saved == std::vector<std::string>{"router"});
+}
+
 TEST_CASE("library: a topic is found by typing in its list, Enter takes it") {
   const test::TempDir p;
   python_project(p);
@@ -327,7 +369,8 @@ TEST_CASE("library: a project without blocks, and one with code of its own") {
     for (float y = 6; y < 700; y += 46) {
       for (float x = 40; x < 900; x += 123) w.click(x, y, 900);
     }
-    CHECK(w.draw(900).max.x <= 900.0F);
+    const auto d = w.draw(900);
+    CHECK(d.max.x <= 900.0F);
   }
 }
 
@@ -415,15 +458,7 @@ TEST_CASE("library: a small button in the upper right corner brings the library 
   Window w(p.path(), "", cli);
   const auto update = [&](float width) {
     std::filesystem::remove(p / "asked");
-    (void)w.draw(width);
-    const auto& all = ImGui::GetCurrentContext()->Windows;
-    const auto found = std::ranges::find_if(all, [](const auto* x) { return x->Active && base::contains(x->Name, "library_left") && !base::contains(x->Name, "library_list"); });
-    REQUIRE(found != all.end());
-    const auto* list = *found;
-    float em = 0;
-    (void)w.screen.frame(width, [&] { em = ImGui::GetFontSize(), w.page(); });
-    CAPTURE(em);
-    w.click(list->Pos.x + list->Size.x - em * 0.8f, list->Pos.y + em * 1.2f, width);
+    w.click_update(width);
     REQUIRE(w.until([&] { return std::filesystem::exists(p / "asked"); }));
   };
   for (const float width : {420.0f, 1300.0f}) {
@@ -480,3 +515,152 @@ TEST_CASE("library: nobody is asked while something keeps the AI from answering"
 }
 
 #endif
+
+TEST_CASE("library: it opens to whoever is signed in there, the others see the way in and no block") {
+  const test::TempDir p;
+  python_project(p);
+  Window w(p.path());
+  const auto shows = [&](const std::string& text) {
+    return w.until([&] { return base::contains(w.words(1300), text); });
+  };
+  CHECK(shows("Data ("));  // no library in the internet: nobody to sign in to
+  w.press("library_list", {"cache", "node"}, 1300);
+  REQUIRE(base::contains(w.words(1300), "Take into the project"));
+  w.address = "https://library.example";
+  REQUIRE(shows("Sign in to open the library"));
+  for (const auto part : {Window::Both, Window::List, Window::Page}) {
+    w.part = part;
+    const auto words = w.words(1300);
+    CAPTURE(words);
+    CHECK_FALSE(base::contains(words, "Data ("));
+    CHECK_FALSE(base::contains(words, "Take into the project"));
+    CHECK(base::contains(words, "Sign in"));
+  }
+  w.part = Window::Both;
+  test::write(p / "account.json", R"({"address": "https://library.example", "key": "the-key", "account": "github:7", "login": "ann7", "author": "ann"})");
+  CHECK(shows("Take into the project"));  // the page that was open, nothing was asked over the internet
+  CHECK_FALSE(base::contains(w.words(1300), "Sign in"));
+  std::filesystem::remove(p / "account.json");  // signed out
+  CHECK(shows("Sign in to open the library"));
+  CHECK_FALSE(base::contains(w.words(1300), "Take into the project"));
+}
+
+TEST_CASE("library: the first look after the sign-in brings the blocks, by itself and once (ADR 0116)") {
+  const test::TempDir p, home;
+  python_project(p);
+  const auto store = home / "library";
+  const test::Env there("KARKAS_LIBRARY", store.string());
+  const auto cli = p / "karkas";
+  // Fails as long as there is no file "net".
+  test::write(cli, "#!/bin/sh\ncd \"$(dirname \"$0\")\"\necho \"$@\" >> asked\nif [ ! -f net ]; then echo 'karkas: no internet' >&2; exit 1; fi\n"
+                   "mkdir -p '" + store.string() + "'\nln -s '" KK_SOURCE_DIR "/templates/shop' '" + store.string() + "/blocks'\necho '{\"serial\": 1, \"added\": [\"cache 1\"]}'\n");
+  ::chmod(cli.c_str(), 0755);
+  Window w(p.path(), "", cli);
+  const auto shows = [&](const std::string& text) {
+    return w.until([&] { return base::contains(w.words(1300), text); });
+  };
+  CHECK(shows("there are no blocks of your own yet"));  // switched off: nobody is asked
+  w.address = "https://library.example";
+  REQUIRE(shows("Sign in to open the library"));
+  CHECK_FALSE(std::filesystem::exists(p / "asked"));  // nor before the sign-in
+  test::write(p / "account.json", R"({"address": "https://library.example", "key": "the-key", "account": "github:7", "login": "ann7", "author": "ann"})");
+  CHECK(shows("no internet"));
+  CHECK(shows("No blocks lie on this computer yet"));
+  for (int i = 0; i < 20; ++i) (void)w.draw(1300);
+  const auto asked = test::read(p / "asked");
+  CHECK(base::contains(asked, "shop update --json"));
+  CHECK(std::ranges::count(asked, '\n') == 1);
+  test::write(p / "net", "");
+  w.click_update(1300);
+  CHECK(shows("Data ("));
+  CHECK_FALSE(base::contains(w.words(1300), "No blocks lie on this computer yet"));
+}
+
+TEST_CASE("library: while nobody is signed in there is a button for it, the code is shown to be compared, then the button is gone") {
+  const test::TempDir p;
+  python_project(p);
+  const auto cli = p / "karkas";
+  // Waits for the yes as long as there is no file "yes".
+  test::write(cli, "#!/bin/sh\ncd \"$(dirname \"$0\")\"\necho \"$@\" >> asked\necho '· BCDF-GHJK https://library.example/device?code=BCDF-GHJK'\n"
+                   "while [ ! -f yes ]; do sleep 0.05; done\ncp yes account.json\necho '{\"sent\": [{\"id\": 4, \"name\": \"ann/steps\", \"version\": 2, \"status\": \"waiting\"}]}'\n");
+  ::chmod(cli.c_str(), 0755);
+  Window w(p.path(), "", cli);
+  const auto in = gui::with_icon(gui::Icon::User, "Sign in");
+  const auto shows = [&](const std::string& text) {
+    return w.until([&] { return base::contains(w.words(1300), text); });
+  };
+  CHECK_FALSE(base::contains(w.words(1300), in));  // no library, nobody to sign in to
+  w.address = "https://library.example";
+  CHECK(shows(in));
+  w.press("library_left", {"account", in}, 1300);
+  CHECK(shows("BCDF-GHJK"));
+  CHECK(base::contains(test::read(p / "asked"), "shop login --json"));
+  CHECK_FALSE(w.account.who());
+  test::write(p / "yes", R"({"address": "https://library.example", "key": "the-key", "account": "github:7", "login": "ann7", "author": "ann"})");
+  REQUIRE(w.until([&] { return w.account.who().has_value(); }));
+  const auto words = w.words(1300);
+  CHECK_FALSE(base::contains(words, in));
+  CHECK_FALSE(base::contains(words, "BCDF-GHJK"));
+  CHECK_FALSE(base::contains(words, "the-key"));
+  CHECK(w.account.sent() == std::vector<shop::Sent>{{.id = 4, .name = "ann/steps", .version = 2, .status = "waiting", .remark = ""}});
+  // The key of another library is none here.
+  w.address = "https://other.example";
+  CHECK(w.until([&] { return (void)w.draw(1300), !w.account.who(); }));
+}
+
+TEST_CASE("library: a sign-in that is given up or goes wrong leaves the button there, and says why") {
+  const test::TempDir p;
+  python_project(p);
+  const auto cli = p / "karkas";
+  test::write(cli, "#!/bin/sh\ncd \"$(dirname \"$0\")\"\nif [ -f wrong ]; then echo 'karkas: the page said no' >&2; exit 1; fi\necho '· BCDF-GHJK https://library.example/device'\nexec sleep 30\n");
+  ::chmod(cli.c_str(), 0755);
+  Window w(p.path(), "", cli);
+  w.address = "https://library.example";
+  const auto in = gui::with_icon(gui::Icon::User, "Sign in");
+  const auto shows = [&](const std::string& text) {
+    return w.until([&] { return base::contains(w.words(1300), text); });
+  };
+  REQUIRE(shows(in));
+  w.press("library_left", {"account", in}, 1300);
+  REQUIRE(shows("BCDF-GHJK"));
+  w.press("library_left", {"account", "Cancel"}, 1300);
+  CHECK(shows(in));
+  test::write(p / "wrong", "");
+  w.press("library_left", {"account", in}, 1300);
+  CHECK(shows("the page said no"));
+  CHECK(base::contains(w.words(1300), in));
+}
+
+TEST_CASE("library: a block of the project becomes one of one's own, its page says what it lacks before a moderator gets it (ADR 0113)") {
+  const test::TempDir p, home;
+  const test::Env there("KARKAS_LIBRARY", (home / "library").string());
+  python_project(p);
+  test::write(p / "blocks/steps/block.ksl", "@block steps\npurpose counts\nkind    leaf\nthread  main\nfn      next() -> int\ninv     every number is one more than the last\n");
+  test::write(p / "blocks/steps/steps.py", "n = 0\n\n\ndef next():\n    global n\n    n += 1\n    return n\n");
+  const auto account = [&](const std::string& author) {
+    test::write(p / "account.json", R"({"address": "https://library.example", "key": "the-key", "account": "github:7", "login": "ann7", "author": ")" + author + "\"}");
+  };
+  account("");
+  const auto cli = p / "karkas";
+  test::write(cli, "#!/bin/sh\necho '{\"sent\": []}'\n");
+  ::chmod(cli.c_str(), 0755);
+  Window w(p.path(), "", cli);
+  const auto shows = [&](const std::string& text) {
+    return w.until([&] { return base::contains(w.words(1300), text); });
+  };
+  w.worker.pack_block("steps");
+  REQUIRE(w.until([&] { return w.worker.model()->packed.count == 1; }));
+  CHECK_MESSAGE(w.worker.model()->packed.error.empty(), w.worker.model()->packed.error);
+  CHECK(std::filesystem::exists(home / "my_blocks/steps/node.ksl"));
+  REQUIRE(w.until([&] { return w.worker.model()->shop.nodes->find("steps") != nullptr; }));
+  CHECK(shows("next() -> int"));  // its page is open
+  CHECK(shows("my_blocks"));
+  CHECK_FALSE(base::contains(w.words(1300), "For everybody"));  // there is no library of all here
+  w.address = "https://library.example";
+  CHECK(shows("Choose your name as an author first"));
+  account("ann");
+  CHECK(shows("has to say: by ann"));
+  const auto words = w.words(1300);
+  CHECK(base::contains(words, "It still lacks:"));
+  CHECK_FALSE(base::contains(words, "Hand it in to the moderator"));
+}

@@ -14,6 +14,9 @@ fn      propose_change(root, from, reason, diff) -> Result<project::Change>
 fn      take(root, catalogue, nodes, options, from) -> Result<Taken>
 fn      functions_of(node, variant) -> vector<project::Port>
 fn      made_with(node, variant) -> string
+fn      lay_alone(catalogue, node, how, folder) -> Result<vector<string>>
+fn      idle(schema, catalogue) -> vector<string>
+fn      tidy(root, catalogue, from) -> Result<Taken>
 call    shop.catalogue:with_taken
 call    edit.cards:parse_diff
 call    edit.marks:write_formula
@@ -28,6 +31,8 @@ call    edit.cards:propose_change
 call    shop.catalogue:language_of
 call    shop.catalogue:base_of
 call    analysis.cmake:cmake_target
+call    edit.init:init_project
+call    edit.cards:apply_diff
 use     base.os
 use     base.text
 use     project.model
@@ -42,18 +47,20 @@ inv     the card of a taken block says what its code stands on and what that nee
 inv     what works together comes in one language of the project, as far as there is one with code for all of it
 inv     code the project wrote or changed is never replaced, only a skeleton or untouched code of another variant
 inv     a library from outside a block in C++ is linked with stands in cmake/library.cmake, nobody writes it by hand
-part    pieces code=34288c7976f9b433 pieces.cpp pieces.hpp
-part    taking code=cfdb6c1a0d242f64 taking.cpp taking.hpp
-part    laying code=e7b5e8b842f85950 laying.cpp
+inv     a newer version of a block comes only when its code is as the library gave it, or a person says that it goes all the same
+inv     what came along with a block goes with it when nothing else needs it, what somebody asked for stays
+part    pieces code=eda1c1d9120110a9 pieces.cpp pieces.hpp
+part    taking code=8b953b762d313bb6 taking.cpp taking.hpp
+part    laying code=db8e21ef3d5e46f4 laying.cpp
 give    pieces.G1 reads(signature) ev=definitions_of,functions_of at=5c7199a94dfd513d
 give    pieces.G2 builds(code_text) ev=as_classic_script,as_required_test at=2791ceb4024e7a66
-give    taking.G1 builds(card_change) ev=plan_take,take at=7c09ca1ccf833a44
+give    taking.G1 builds(card_change) ev=plan_take,take at=ba68784f093dc45c
 give    taking.G2 builds(card) @from_shop ev=fill_card,fill_cards,fill_change at=b82c34c02958229a
 give    taking.G3 verifies(card_change) @from_shop ev=check_proposal,propose_change at=29f04edcd5dce86d
 give    taking.G4 computes(offer) ev=offers at=478c1f86e336f7bc
-give    laying.G1 writes(laid_code) ev=lay_code at=331fe2595f5e7a55
-give    laying.G2 writes(formula) @from_shop ev=lay_code at=331fe2595f5e7a55
-give    laying.G3 sets(word, dictionary) @from_shop ev=lay_code at=331fe2595f5e7a55
+give    laying.G1 writes(laid_code) ev=lay_code at=57d7332bc7c9587d
+give    laying.G2 writes(formula) @from_shop ev=lay_code at=57d7332bc7c9587d
+give    laying.G3 sets(word, dictionary) @from_shop ev=lay_code at=57d7332bc7c9587d
 give    laying.G4 reports(laid_code, reader) ev=to_text at=dfed9b6f4bf85a8c
 need    taking.A1 builds(catalogue)
 need    taking.A2 computes(companion)

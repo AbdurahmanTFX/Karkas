@@ -1,6 +1,7 @@
 #include "kk/models/discover.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <expected>
 #include <fmt/format.h>
@@ -15,6 +16,8 @@
 #include <vector>
 
 #include "kk/base/error.hpp"
+#include "kk/base/paths.hpp"
+#include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
 #include "kk/models/clients.hpp"
 #include "kk/models/connect_api.hpp"
@@ -86,6 +89,30 @@ bool is_local_url(std::string_view base_url) {
     host = host.substr(0, colon);
   }
   return host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "0.0.0.0" || host.ends_with(".local");
+}
+
+Result<std::vector<std::string>> client_models(std::string_view client, const DiscoverOptions& opts) {
+  if (client != "agy" && client != "opencode") return kk::fail("models", fmt::format("{} has no list of its models", mcp_client_name(client)));
+  const auto program = find_client_program(std::string(client), opts);
+  if (program.empty()) return kk::fail("models", fmt::format("{} is not installed", mcp_client_name(client)));
+  base::RunOptions run;
+  run.argv = {program, "models"};
+  run.timeout = std::chrono::seconds(20);
+  auto r = base::run(run);
+  if (!r) return std::unexpected(r.error());
+  std::vector<std::string> out, lines;
+  for (const auto& line : base::split(r->output, '\n')) {  // "<id>" or "<id><tab><name>", other lines are talk
+    const auto tab = line.find('\t');
+    const std::string id(base::trim(line.substr(0, tab))), name(tab == std::string::npos ? std::string_view() : base::trim(std::string_view(line).substr(tab)));
+    const auto word = [](char c) { return c > ' ' && c < 127; };
+    if (!id.empty() && std::ranges::all_of(id, word) && std::ranges::find(out, id) == out.end()) {
+      out.push_back(id);
+      lines.push_back(name.empty() ? id : id + "\t" + name);
+    }
+  }
+  if (!r->ok() || out.empty()) return kk::fail("models", fmt::format("{} did not name its models", mcp_client_name(client)));
+  (void)base::write_file(known_models_file(client, opts), base::join(lines, "\n") + "\n");  // for the choice in the window, and for who starts it
+  return out;
 }
 
 Result<std::vector<std::string>> fetch_models(std::string_view base_url, std::string_view api_key_env,

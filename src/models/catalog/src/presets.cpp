@@ -93,10 +93,11 @@ const std::vector<ProviderPreset>& provider_presets() {
           "",
           "",
           "",
-          {"gemini-2.5-pro", 1.25, 10.0, 0.31},
-          {"gemini-2.5-flash", 0.15, 0.60, 0.0375},
-          {"gemini-2.5-flash-lite", 0.075, 0.30, -1.0},
-          {"gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite"},
+          // The prices of kGemini below. 2.5 Pro and Flash are given up by Google (aistudio.google.com/docs/models, 2026-12-26).
+          {"gemini-4-carbon", 4.0, 20.0, 0.20},
+          {"gemini-4-neon", 3.0, 15.0, 0.15},
+          {"gemini-helium", 1.5, 7.5, 0.075},
+          {"gemini-4-carbon", "gemini-4-neon", "gemini-helium", "gemini-4-hydrogen"},
       },
       {
           "openrouter",

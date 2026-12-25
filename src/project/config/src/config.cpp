@@ -132,15 +132,36 @@ bool leaf_role(std::string_view role) {
 }
 }  // namespace
 
+namespace {
+
+// The longest path of `map` that is the block itself or one of its ancestors and says something; "" when there is none.
+std::string closest(const std::map<std::string, std::string>& map, std::string_view block) {
+  std::string best;
+  for (const auto& [path, value] : map) {
+    const bool covers = block == path || (block.starts_with(path) && block.size() > path.size() && block[path.size()] == '.');
+    if (covers && path.size() >= best.size() && !value.empty()) best = path;
+  }
+  return best;
+}
+
+}  // namespace
+
+std::string Config::effort(std::string_view block, std::string_view role, std::string_view tier_name) const {
+  if (block == "root") block = "";
+  if (!task_effort.empty()) return task_effort;
+  if (const auto best = closest(block_effort, block); !best.empty()) return block_effort.at(best);
+  if (!leaf_role(role) || levels_for_leaves) {
+    if (const auto it = level_effort.find(block_level(block)); it != level_effort.end() && !it->second.empty()) return it->second;
+  }
+  if (const auto it = role_effort.find(std::string(role)); it != role_effort.end() && !it->second.empty()) return it->second;
+  const auto* t = tier(tier_name);
+  return t == nullptr ? std::string() : t->effort;
+}
+
 Pin Config::pin(std::string_view block, std::string_view role) const {
   if (block == "root") block = "";
-  // The longest [blocks] path that is the block itself or one of its ancestors.
-  std::string best;
-  for (const auto& [path, t] : block_tiers) {
-    bool covers = block == path || (block.starts_with(path) && block.size() > path.size() && block[path.size()] == '.');
-    if (covers && path.size() >= best.size() && !t.empty()) best = path;
-  }
-  if (!best.empty()) return {block_tiers.at(best), "block " + best};
+  if (!task_tier.empty()) return {task_tier, "task"};
+  if (const auto best = closest(block_tiers, block); !best.empty()) return {block_tiers.at(best), "block " + best};
   if (leaf_role(role) && !levels_for_leaves) return {};
   int lv = block_level(block);
   if (auto it = levels.find(lv); it != levels.end() && !it->second.empty()) return {it->second, fmt::format("level {}", lv)};
@@ -152,6 +173,7 @@ std::string Config::assistant_tier() const {
     const auto it = roles.find(role);
     return it == roles.end() || it->second == "auto" ? std::string() : it->second;
   };
+  if (!task_tier.empty()) return task_tier;
   if (auto own = named("assistant"); !own.empty()) return own;
   if (auto project = pin(""); !project.tier.empty()) return project.tier;
   const auto agents = named("orchestrator");
@@ -176,14 +198,9 @@ void get(const toml::table& t, std::string_view section, std::string_view key, T
   }
 }
 
-// [roles] [levels] [blocks] and [routing] escalate of `t` into `out` (`prefix` names the
-// sections in messages: "" or "mcp.").
-VoidResult parse_maps(const toml::table& t, ModelMaps& out, std::string_view prefix, std::string_view file) {
-  if (const auto* roles = t.get_as<toml::table>("roles")) {
-    for (const auto& [name, node] : *roles) {
-      if (auto v = node.value<std::string>()) out.roles[std::string(name.str())] = *v;
-    }
-  }
+// [levels] and [blocks] of `t`, in [mcp] and [effort] too; "" takes a value of the user's file back.
+VoidResult parse_places(const toml::table& t, std::map<int, std::string>& levels, std::map<std::string, std::string>& blocks, std::string_view prefix,
+                        std::string_view file) {
   if (const auto* lv = t.get_as<toml::table>("levels")) {
     for (const auto& [name, node] : *lv) {
       std::string key(name.str());
@@ -193,8 +210,8 @@ VoidResult parse_maps(const toml::table& t, ModelMaps& out, std::string_view pre
         return fail("config", fmt::format("[{}levels] keys are tree levels 0..16, got \"{}\"", prefix, key), SourceLoc{std::string(file), 0, 0});
       }
       if (auto v = node.value<std::string>()) {
-        if (v->empty()) out.levels.erase(n);
-        else out.levels[n] = *v;
+        if (v->empty()) levels.erase(n);
+        else levels[n] = *v;
       }
     }
   }
@@ -205,12 +222,25 @@ VoidResult parse_maps(const toml::table& t, ModelMaps& out, std::string_view pre
         return fail("config", fmt::format("[{}blocks] keys are block paths, got \"{}\"", prefix, key), SourceLoc{std::string(file), 0, 0});
       }
       if (auto v = node.value<std::string>()) {
-        if (v->empty()) out.block_tiers.erase(key);
-        else out.block_tiers[key] = *v;
+        if (v->empty()) blocks.erase(key);
+        else blocks[key] = *v;
       }
     }
   }
+  return {};
+}
+
+// [roles] [levels] [blocks] and [routing] escalate of `t` into `out` (`prefix` names the
+// sections in messages: "" or "mcp.").
+VoidResult parse_maps(const toml::table& t, ModelMaps& out, std::string_view prefix, std::string_view file) {
+  if (const auto* roles = t.get_as<toml::table>("roles")) {
+    for (const auto& [name, node] : *roles) {
+      if (auto v = node.value<std::string>()) out.roles[std::string(name.str())] = *v;
+    }
+  }
+  if (auto r = parse_places(t, out.levels, out.block_tiers, prefix, file); !r) return r;
   if (const auto* rt = t.get_as<toml::table>("routing")) {
+    if (auto v = (*rt)["task"].value<std::string>()) out.task = *v;
     if (const auto* arr = rt->get_as<toml::array>("escalate")) {
       out.escalate.clear();
       for (const auto& n : *arr) {
@@ -223,12 +253,42 @@ VoidResult parse_maps(const toml::table& t, ModelMaps& out, std::string_view pre
 
 }  // namespace
 
+std::string with_model(std::string_view tier, std::string_view model) { return model.empty() ? std::string(tier) : fmt::format("{}:{}", tier, model); }
+
+namespace {
+
+// Every "claude:sonnet" that stands at a place becomes an AI: the one before the colon with the model behind it. One whose AI is not there
+// stays a name nobody has, as any other.
+void add_named_models(Config& cfg) {
+  std::erase_if(cfg.models, [](const auto& m) { return !m.second.of.empty(); });
+  const auto add = [&](const std::string& name) {
+    const auto colon = name.find(':');
+    if (colon == std::string::npos || colon + 1 == name.size() || cfg.models.contains(name)) return;
+    const auto base = cfg.models.find(name.substr(0, colon));
+    if (base == cfg.models.end()) return;
+    auto tier = base->second;
+    tier.model = name.substr(colon + 1);
+    tier.of = base->first;
+    cfg.models.emplace(name, std::move(tier));
+  };
+  for (const auto* maps : {&cfg.api_maps, &cfg.mcp_maps}) {
+    for (const auto& [_, t] : maps->roles) add(t);
+    for (const auto& [_, t] : maps->levels) add(t);
+    for (const auto& [_, t] : maps->block_tiers) add(t);
+    for (const auto& t : maps->escalate) add(t);
+    add(maps->task);
+  }
+}
+
+}  // namespace
+
 void activate_mode(Config& cfg) {
   const ModelMaps& m = cfg.mcp() ? cfg.mcp_maps : cfg.api_maps;
   cfg.roles = m.roles;
   cfg.levels = m.levels;
   cfg.block_tiers = m.block_tiers;
   cfg.escalate = m.escalate;
+  cfg.task_tier = m.task;
 }
 
 std::string Config::map_section(std::string_view map) const { return (mcp() ? "mcp." : "") + std::string(map); }
@@ -240,7 +300,7 @@ ModelMaps mcp_maps_from_api(const Config& cfg) {
     if (const auto* t = cfg.tier(n); t != nullptr && !t->claude_model().empty()) claude.emplace_back(n);
   }
   for (const auto& [name, t] : cfg.models) {
-    if (!t.claude_model().empty() && std::find(claude.begin(), claude.end(), name) == claude.end()) claude.push_back(name);
+    if (t.of.empty() && !t.claude_model().empty() && std::find(claude.begin(), claude.end(), name) == claude.end()) claude.push_back(name);
   }
   ModelMaps out;
   if (claude.empty()) {
@@ -339,8 +399,9 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   }
   if (const auto* ef = t.get_as<toml::table>("effort")) {
     for (const auto& [name, node] : *ef) {
-      if (auto v = node.value<std::string>()) cfg.role_effort[std::string(name.str())] = *v;
+      if (auto v = node.value<std::string>()) (name.str() == "task" ? cfg.task_effort : cfg.role_effort[std::string(name.str())]) = *v;
     }
+    if (auto r = parse_places(*ef, cfg.level_effort, cfg.block_effort, "effort.", file); !r) return r;
   }
 
   get(t, "limits", "max_steps_worker", cfg.max_steps_worker);
@@ -464,6 +525,7 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   get(t, "bench", "claude_command", cfg.claude_command);
   get(t, "bench", "max_budget_usd", cfg.bench_max_budget_usd);
   get(t, "bench", "max_turns", cfg.bench_max_turns);
+  add_named_models(cfg);
   activate_mode(cfg);
   return {};
 }

@@ -12,6 +12,7 @@
 
 #include "kk/gui/i18n.hpp"
 #include "kk/gui/icons.hpp"
+#include "kk/gui/widgets.hpp"
 #include "kk/shop/catalogue.hpp"
 #include "kk/shop/wanted.hpp"
 
@@ -48,6 +49,8 @@ Options matching(const Options& options, const std::string& typed);
 // A button that says what is chosen, `name` while nothing is, and opens the others under it. In the row of what stands before it where it
 // fits there. With `any`, which chooses nothing, there may be many of them: they are looked up by typing, Enter takes the first.
 void choice(const char* id, const std::string& name, const char* any, std::string* value, const Options& options);
+// A row of tabs; its first word stands over the text below it.
+void tabs_over_text(const char* id, const std::vector<ui::TextTab>& tabs, int* chosen);
 // A word over rows that belong together.
 void heading(const std::string& text);
 // A small word in a frame; where the next one begins.

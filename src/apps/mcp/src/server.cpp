@@ -279,6 +279,8 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                     {"about", str_prop("how one is used: its description, modes, settings, what it does not do; with language the example in it")},
                     {"needs", list("guarantees you want, as claims: \"keeps(session)\", or \"passwords.G1\"; the smallest choices that give them")},
                     {"take", list("nodes to bring into the project; with language or base another variant of one that is there")},
+                    {"renew", list("blocks of the project to bring to the newest version of the library, [\"all\"] for every one; code that was changed here stays")},
+                    {"join", list("two: what gives and what takes (\"camera_2d.update\", \"map.show.place\") or two common types: which ready block turns one into the other; [\"types\"]: the types with a written meaning")},
                     {"into", str_prop("take: a group of the project; empty = the top level")},
                     {"users", list("take: the blocks that call them, they get the links")},
                     {"language", str_prop("cpp | python | javascript: only with code in it; take: which one, where the project has several or `lang auto`")},
@@ -682,10 +684,15 @@ std::string shop_tool(const Call& c, const std::filesystem::path& root) {
   ask.how.language = c.arg("language");
   ask.how.bases = c.names("base");
   ask.how.users = c.names("users");
+  ask.join = c.names("join");
   ask.wanted.filter.language = ask.how.language;
   if (!ask.how.bases.empty()) ask.wanted.filter.base = ask.how.bases.front();
+  if (const auto newer = c.names("renew"); !newer.empty()) {
+    ask.how = {.renew = true};
+    ask.take = newer == std::vector<std::string>{"all"} ? std::vector<std::string>{} : newer;
+  }
   auto r = shop::answer(root, shop::open_shop(root), ask, "mcp");
-  if (r && !ask.take.empty()) *r += "Stop here: ask the user to review and approve it (karkas-gui tab Changes, or the command above).\n";
+  if (r && (!ask.take.empty() || ask.how.renew)) *r += "Stop here: ask the user to review and approve it (karkas-gui tab Changes, or the command above).\n";
   return c.of(r);
 }
 

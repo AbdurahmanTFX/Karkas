@@ -75,7 +75,7 @@ TEST_CASE("choices: it is taken in the language that is shown, where the project
 }
 
 TEST_CASE("choices: of the bases somebody chose the block stands on the one it has code for") {
-  const auto shop = shop::built_in();
+  const auto shop = shop::open_shop({}, {});
   const auto &passwords = *shop.find("passwords"), &login = *shop.find("login");
   CHECK(variant_to_show(passwords, "python", {"sqlite", "argon2"}) == "python.argon2");  // sqlite is for what comes along
   CHECK(variant_to_show(passwords, "python", {"sqlite"}) == "python");
@@ -86,7 +86,7 @@ TEST_CASE("choices: of the bases somebody chose the block stands on the one it h
 }
 
 TEST_CASE("choices: one block stands on one base, what comes along with it may stand on others") {
-  const auto shop = shop::built_in();
+  const auto shop = shop::open_shop({}, {});
   const auto &cache = *shop.find("cache"), &login = *shop.find("login"), &service = *shop.find("web_service");
   CHECK(with_base(cache, {}, "sqlite") == Ids{"sqlite"});
   CHECK(with_base(cache, {"argon2"}, "sqlite") == Ids{"sqlite"});
@@ -96,7 +96,7 @@ TEST_CASE("choices: one block stands on one base, what comes along with it may s
 }
 
 TEST_CASE("choices: a page begins with what the project has") {
-  const auto shop = shop::built_in();
+  const auto shop = shop::open_shop({}, {});
   const auto &cache = *shop.find("cache"), &login = *shop.find("login");
   auto web = project_of({"javascript", "python"});
   CHECK_FALSE(as_taken(web, cache, {&cache}));

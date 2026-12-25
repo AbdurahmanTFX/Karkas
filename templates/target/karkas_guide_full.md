@@ -59,7 +59,10 @@ not read or grep the whole code base.
      purpose, `kind leaf` and `origin shop:login` into your own change: the program fills in the functions and the
      guarantees, and lays the code when the user has approved it. What such a block guarantees is fixed; without the
      line `origin` it is a block of your own. Where what is kept has to survive a restart, or several processes share it,
-     add `base=sqlite` to the line origin (kk_shop: base=["sqlite"]); kk_shop(node="cache") names what a block can stand on.
+     add `base=sqlite` to the line origin (kk_shop: base=["sqlite"]); kk_shop(node="cache") names what a block can stand on. kk_shop(join=["a.get", "b.show.place"]) says
+     whether what one gives fits what the other takes (which way y goes, the unit) and which ready block turns it.
+     When it says that no ready blocks lie on this computer, `karkas shop update` brings them. kk_shop(renew=["all"]) proposes the newer
+     versions of those that were taken; code that was changed in the project stays. W15: one ready block stands in the project twice.
 2. Write the cards as one change: kk_propose_change with "+ @block <id>" records. It is checked
    before it is stored. Then STOP: the user reviews and approves it (GUI tab Changes, or
    `karkas approve C-NNNN`). Approve yourself only when the user told you to.

@@ -46,6 +46,7 @@ TEST_CASE("mcp bridge: a request waits in the queue until the client answers it"
   req.system = {models::ContentBlock::make_text("You are a worker.")};
   req.tools = {{"report", "ends the run", R"({"type":"object","properties":{"status":{"type":"string"}}})", false}};
   req.messages = {{"user", {models::ContentBlock::make_text("Fix the ring.")}}};
+  req.effort = "high";
   req.meta_json = R"({"journal": "20261112-1-worker-ring.jsonl", "ticket": "T-0001", "role": "worker", "block": "ring", "tier": "cheap", "subagent": "karkas-cheap"})";
   std::thread client([&] {
     models::McpQueue q(d.path() / "mcp");
@@ -55,6 +56,7 @@ TEST_CASE("mcp bridge: a request waits in the queue until the client answers it"
         CHECK(w[0].run == "20261112-1-worker-ring.jsonl");
         CHECK(w[0].ticket == "T-0001");
         CHECK(w[0].subagent == "karkas-cheap");
+        CHECK(w[0].effort == "high");  // for the session that serves it (ADR 0109)
         CHECK(w[0].id == "20261112-1-worker-ring-001");
         auto text = q.request(w[0].id);
         REQUIRE(text);

@@ -27,7 +27,7 @@ using kk::test::write;
 namespace {
 
 const shop::Catalogue& catalogue() {
-  static const auto c = shop::built_in();
+  static const auto c = shop::open_shop({}, {});
   return c;
 }
 
@@ -493,7 +493,7 @@ TEST_CASE("offers: the nodes a project could take") {
     return out;
   };
   const Project python("python");
-  CHECK(names(python).size() == 28);  // no kit: a card takes one node
+  CHECK(names(python).size() == 30);  // no kit: a card takes one node
   python.apply(python.plan({"cache"}).diff);
   CHECK_FALSE(names(python).contains("cache"));
   const Project cpp("cpp");
@@ -502,7 +502,7 @@ TEST_CASE("offers: the nodes a project could take") {
   const Project page("html css javascript");
   CHECK_FALSE(names(page).contains("save_file"));
   CHECK(names(page).contains("undo"));
-  CHECK(names(Project("auto", "")).size() == 28);  // the architect chooses the language with them
+  CHECK(names(Project("auto", "")).size() == 30);  // the architect chooses the language with them
   CHECK(names(Project("rust")).empty());
   CHECK(names(Project("notes", "")).empty());
   const Project old("python");
@@ -896,6 +896,227 @@ TEST_CASE("lay: a word the project uses for something else stays, and it is said
   CHECK(q.schema().find("cache")->gives.empty());
 }
 
+namespace {
+
+// A library of two blocks in Python, "steps" and "pace" that takes it, whose files a test may bring to a new version.
+struct Library {
+  Library() {
+    write(dir / "words.ksl", "@words ours\ntype    step_count \"how many steps were made\"\n");
+    steps(1);
+    pace("take steps\n");
+  }
+  void node(const std::string& id, int version, const std::string& lines, const std::string& more_card, const std::map<std::string, std::string>& files) const {
+    std::filesystem::remove_all(dir / id);
+    write(dir / (id + "/node.ksl"), "@node " + id + "\nru считает\ngroup ours\nversion " + std::to_string(version) + "\n" + lines + "\n@block " + id + "\npurpose counts\nkind leaf\nfn next(n) -> int\n" + more_card +
+                                        "inv it counts\ngive " + id + ".G1 computes(step_count) ev=next\nproof " + id + ".G1 \"it counts\"\n");
+    for (const auto& [path, text] : files) write(dir / id / path, text);
+    write(dir / (id + "/python/tests/unit/test_" + id + ".py"), "def test_" + id + "_G1_it_counts():\n    assert True\n");
+  }
+  void steps(int version, const std::string& code = "def next(n):\n    return n + 1\n") const {
+    const auto first = std::map<std::string, std::string>{{"python/steps.py", code}, {"python/old.py", "OLD = 1\n"}};
+    const auto second = std::map<std::string, std::string>{{"python/steps.py", "def next(n):\n    return n + 2\n\n\ndef back(n):\n    return n - 2\n"}, {"python/fresh.py", "FRESH = 1\n"}};
+    node("steps", version, "", version == 1 ? "" : "fn back(n) -> int\n", version == 1 ? first : second);
+  }
+  void pace(const std::string& lines) const { node("pace", 1, lines, "", {{"python/pace.py", "def next(n):\n    return n\n"}}); }
+  [[nodiscard]] shop::Catalogue open() const {
+    shop::Catalogue c;
+    shop::add_folder(c, dir.path());
+    REQUIRE_MESSAGE(c.problems.empty(), all(c.problems));
+    return c;
+  }
+  test::TempDir dir{"library"};
+};
+
+shop::TakePlan planned(const Project& p, const shop::Catalogue& c, const std::vector<std::string>& nodes, const shop::TakeOptions& o = {}) {
+  auto plan = shop::plan_take(p.schema(), c, nodes, o);
+  REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
+  return std::move(*plan);
+}
+shop::Laid laid_by(const Project& p, const shop::Catalogue& c) {
+  auto l = shop::lay_code(p.dir.path(), c);
+  REQUIRE_MESSAGE(l, (l ? "" : l.error().str()));
+  return std::move(*l);
+}
+shop::Laid took(const Project& p, const shop::Catalogue& c, const std::vector<std::string>& nodes, const shop::TakeOptions& o = {}) {
+  p.apply(planned(p, c, nodes, o).diff);
+  return laid_by(p, c);
+}
+std::string refused(const Project& p, const shop::Catalogue& c, const std::vector<std::string>& nodes, const shop::TakeOptions& o = {}) {
+  const auto plan = shop::plan_take(p.schema(), c, nodes, o);
+  REQUIRE_FALSE(plan);
+  return plan.error().message;
+}
+
+const shop::TakeOptions kRenew{.renew = true};
+
+}  // namespace
+
+TEST_CASE("renew: a newer version comes in the place of the one nobody has changed, with its card and its files (ADR 0112)") {
+  const Library library;
+  const Project p("python");
+  (void)took(p, library.open(), {"steps"});
+  p.block("app", "kind    entry\nthread  main\ncall    steps:next\n");
+  CHECK(refused(p, library.open(), {"steps"}, kRenew) == "steps is at the newest version of the library already");
+  CHECK(refused(p, library.open(), {}, kRenew) == "every block is at the newest version of the library already");
+  // A line the project wrote into the card stays, one the library gave goes with it.
+  const auto card = p.dir / "blocks/steps/block.ksl";
+  write(card, base::replace_all(read(card), "inv     it counts\n", "inv     it counts\ninv     ours\n"));
+
+  library.steps(2);
+  const auto c = library.open();
+  CHECK(refused(p, c, {"steps"}) == "the project has it already: steps");  // only when it is asked for
+  const auto plan = planned(p, c, {}, kRenew);
+  CHECK(plan.blocks == std::vector<std::string>{"steps"});
+  CHECK(all(plan.notes) == "steps: version 2 in the place of 1, run the tests of who calls it: app");
+  CHECK(plan.diff == "~ @block steps\n- origin  shop:steps@1\n+ origin  shop:steps@2\n+ fn      back(n) -> int\n");
+  p.apply(plan.diff);
+  const auto laid = laid_by(p, c);
+  CHECK(laid.blocks == std::vector<std::string>{"steps"});
+  CHECK(all(laid.notes) == "steps: gone with its version 1: blocks/steps/old.py");
+  CHECK(has(read(p.dir / "blocks/steps/steps.py"), "return n + 2"));
+  CHECK(std::filesystem::exists(p.dir / "blocks/steps/fresh.py"));
+  CHECK_FALSE(std::filesystem::exists(p.dir / "blocks/steps/old.py"));
+  CHECK(has(read(card), "inv     ours\n"));
+  CHECK(p.schema().find("steps")->gives.size() == 1);
+  CHECK(laid_by(p, c).blocks.empty());
+}
+
+TEST_CASE("renew: code the project has changed stays, and that is said before anything is proposed") {
+  const Library library;
+  const Project p("python");
+  (void)took(p, library.open(), {"steps", "pace"});
+  const auto file = p.dir / "blocks/steps/steps.py";
+  const auto mine = read(file) + "# mine\n";
+  write(file, mine);
+  library.steps(2);
+  const std::string why = "steps: blocks/steps/steps.py was changed since it was taken. Its code belongs to the project now, nothing replaces it";
+  CHECK(refused(p, library.open(), {"steps"}, kRenew) == why);
+  CHECK(refused(p, library.open(), {}, kRenew) == why);
+  // One of two: the other comes, this one is named.
+  library.node("pace", 2, "take steps\n", "", {{"python/pace.py", "def next(n):\n    return n + 0\n"}});
+  const auto plan = planned(p, library.open(), {}, kRenew);
+  CHECK(plan.blocks == std::vector<std::string>{"pace"});
+  CHECK(has(all(plan.notes), why));
+  p.apply(plan.diff);
+  (void)laid_by(p, library.open());
+  CHECK(read(file) == mine);
+  // A card somebody wrote the new version into by hand replaces nothing either.
+  const auto card = p.dir / "blocks/steps/block.ksl";
+  write(card, base::replace_all(read(card), "shop:steps@1", "shop:steps@2"));
+  CHECK(laid_by(p, library.open()).blocks.empty());
+  CHECK(read(file) == mine);
+}
+
+TEST_CASE("renew: ends of lines that git changed are no change, a project taken before there was a record has to be told") {
+  const Library library;
+  const Project p("python");
+  (void)took(p, library.open(), {"steps"});
+  const auto file = p.dir / "blocks/steps/steps.py";
+  write(file, base::replace_all(read(file), "\n", "\r\n"));
+  library.steps(2);
+  CHECK(planned(p, library.open(), {"steps"}, kRenew).blocks == std::vector<std::string>{"steps"});
+  std::filesystem::remove(p.dir / ".karkas/library.json");
+  CHECK(refused(p, library.open(), {"steps"}, kRenew) == "steps: nothing says how version 1 looked, so nobody can tell whether its code was changed here: karkas shop renew steps --anyway replaces it all the same");
+  write(file, "# mine\n");
+  const auto change = shop::take(p.dir.path(), library.open(), {"steps"}, {.anyway = true, .renew = true}, "human");
+  REQUIRE_MESSAGE(change, (change ? "" : change.error().str()));
+  CHECK(change->blocks == std::vector<std::string>{"steps"});
+  p.apply(planned(p, library.open(), {"steps"}, {.anyway = true, .renew = true}).diff);
+  CHECK(laid_by(p, library.open()).blocks == std::vector<std::string>{"steps"});
+  CHECK(has(read(file), "return n + 2"));
+}
+
+TEST_CASE("renew: a record is made for what was taken before, while the library still has that version") {
+  const Library library;
+  const Project p("python");
+  (void)took(p, library.open(), {"steps"});
+  std::filesystem::remove(p.dir / ".karkas/library.json");
+  (void)laid_by(p, library.open());
+  library.steps(2);
+  CHECK(planned(p, library.open(), {"steps"}, kRenew).blocks == std::vector<std::string>{"steps"});
+}
+
+TEST_CASE("take: a block that needs a newer version of one that is there brings it, or says why it cannot come") {
+  const Library library;
+  const Project p("python");
+  (void)took(p, library.open(), {"steps"});
+  library.steps(2);
+  library.pace("take steps@2\n");
+  const auto c = library.open();
+  const auto plan = planned(p, c, {"pace"});
+  CHECK(plan.blocks == std::vector<std::string>{"steps", "pace"});
+  CHECK(has(all(plan.notes), "steps: version 2 in the place of 1"));
+  CHECK_FALSE(has(all(plan.notes), "steps is there already"));
+  write(p.dir / "blocks/steps/steps.py", "def next(n):\n    return 7\n");
+  CHECK(refused(p, c, {"pace"}) == "pace needs version 2 of steps. steps: blocks/steps/steps.py was changed since it was taken. Its code belongs to the project now, nothing replaces it");
+}
+
+TEST_CASE("tidy: what came along with a block goes when nothing needs it any more, what somebody asked for stays") {
+  const Library library;
+  const auto c = library.open();
+  const Project p("python");
+  p.apply(planned(p, c, {"pace"}).diff);
+  const auto laid = laid_by(p, c);
+  CHECK(laid.blocks.size() == 2);
+  CHECK(has(read(p.dir / "blocks/steps/block.ksl"), "note    came with pace\n"));
+  CHECK_FALSE(has(read(p.dir / "blocks/pace/block.ksl"), "came with"));
+  CHECK(shop::idle(p.schema(), c).empty());
+  p.apply("- @block pace\n");
+  // Who took it is gone, but something of the project calls it.
+  p.block("app", "kind    entry\nthread  main\ncall    steps:next\n");
+  CHECK(shop::idle(p.schema(), c).empty());
+  p.block("app", "kind    entry\nthread  main\n");
+  CHECK(shop::idle(p.schema(), c) == std::vector<std::string>{"steps"});
+  const auto gone = shop::tidy(p.dir.path(), c, "karkas");
+  REQUIRE_MESSAGE(gone, (gone ? "" : gone.error().str()));
+  CHECK(gone->blocks == std::vector<std::string>{"steps"});
+  p.apply("- @block steps\n");
+  const auto after = laid_by(p, c);
+  CHECK(all(after.notes) == "steps: gone, nothing needed it: blocks/steps/old.py, blocks/steps/steps.py, blocks/steps/tests/unit/test_steps.py");
+  CHECK_FALSE(std::filesystem::exists(p.dir / "blocks/steps"));
+  // One a person asked for is never named.
+  const Project q("python");
+  (void)took(q, c, {"steps"});
+  CHECK(shop::idle(q.schema(), c).empty());
+  const auto nothing = shop::tidy(q.dir.path(), c, "karkas");
+  REQUIRE_FALSE(nothing);
+  CHECK(nothing.error().message == "nothing of the library is there without a use");
+}
+
+TEST_CASE("tidy: code somebody has changed is not taken away with the card") {
+  const Library library;
+  const auto c = library.open();
+  const Project p("python");
+  (void)took(p, c, {"pace"});
+  const auto file = p.dir / "blocks/steps/steps.py";
+  write(file, "def next(n):\n    return 7\n");
+  p.apply("- @block pace\n- @block steps\n");
+  (void)laid_by(p, c);
+  CHECK(std::filesystem::exists(file));
+}
+
+TEST_CASE("tidy: a record that came with a project from somebody else takes no file from outside the folder of its block") {
+  const Library library;
+  const auto c = library.open();
+  const Project p("python");
+  (void)took(p, c, {"pace"});
+  const auto outside = p.dir / "mine.py";
+  std::filesystem::copy_file(p.dir / "blocks/steps/steps.py", outside);
+  const auto record = p.dir / ".karkas/library.json";
+  write(record, base::replace_all(read(record), "\"blocks/steps/steps.py\"", "\"blocks/steps/../../mine.py\""));
+  p.apply("- @block pace\n- @block steps\n");
+  (void)laid_by(p, c);
+  CHECK(std::filesystem::exists(outside));
+}
+
+TEST_CASE("take: a block that guarantees what one of the project does already is named") {
+  const Library library;
+  const auto c = library.open();
+  const Project p("python");
+  (void)took(p, c, {"steps"});
+  CHECK(has(all(planned(p, c, {"pace"}).notes), "steps guarantees the same as pace already: computes(step_count)"));
+}
+
 TEST_CASE("lay: every variant of every node, without a word from the check (ADR 0103)") {
   std::set<std::string> variants;
   for (const auto& n : catalogue().nodes) {
@@ -951,4 +1172,16 @@ TEST_CASE("lay: every node of the shop in every language it has, without a word 
       CHECK(s.find(id)->proofs.size() == catalogue().find(id)->block->proofs.size());
     }
   }
+}
+
+TEST_CASE("alone: a node lies in a project of its own with what it works with, and nothing else (ADR 0111)") {
+  const test::TempDir at("alone");
+  const auto wrong = shop::lay_alone(catalogue(), *catalogue().find("login"), {.language = "python"}, at.path() / "look");
+  REQUIRE_MESSAGE(wrong, (wrong ? "" : wrong.error().str()));
+  CHECK(wrong->empty());
+  const auto s = project::load_schema(at.path() / "look");
+  REQUIRE(s);
+  for (const auto* id : {"login", "passwords", "sessions"}) CHECK_MESSAGE(s->find(id) != nullptr, id);
+  for (const auto& b : s->blocks) CHECK_MESSAGE((b.kind == project::BlockKind::Entry || b.origin.value.starts_with("shop:")), b.id);  // the start of a new project
+  CHECK_FALSE(std::filesystem::is_empty(at.path() / "look/blocks/login"));
 }

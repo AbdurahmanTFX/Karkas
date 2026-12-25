@@ -22,6 +22,8 @@ belongs. After an update the list began with the names of all 32 blocks that had
    and its claim are said when the mouse is there.
 7. **Its languages are a list that opens**, with those the project has. A block without code in any of them shows all of its own, to look at. The filter of the list still shows a block in any language.
 8. **The filters Topic, Language and Base are searched**: each opens with a field for a part of the name, in either alphabet and either case, and Enter takes the first match. With a library that grows, reading such a list costs more than typing.
+9. **A person keeps blocks for later** on a shelf of their own, "Saved", beside the whole list: a button on the page of a block puts it there, the row and the page take it away again. The shelf is kept in the settings of the window, not in a
+   project. A block that has left the library stays on it as a name with a way to remove it. (Added 2026-12-26 at the wish of the user.)
 
 ## Consequences
 

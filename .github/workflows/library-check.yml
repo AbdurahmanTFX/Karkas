@@ -1,0 +1,49 @@
+# The tests of a block somebody handed in to the library, on a machine that is thrown away afterwards (docs/adr/0113). A moderator starts it
+# by hand with the SHA-256 the page of moderation shows. The code of the block runs in a container without a network; this workflow has no
+# secret and may change nothing in this repository.
+name: Library check
+run-name: "Library check ${{ inputs.sha256 }}"
+on:
+  workflow_dispatch:
+    inputs:
+      sha256:
+        description: The SHA-256 of an approved block, as the page of moderation shows it
+        required: true
+      library:
+        description: The address of the library
+        default: https://karkas-library.abdurahmanilahunov.workers.dev
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Fetch Karkas and the block
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUM: ${{ inputs.sha256 }}
+          LIBRARY: ${{ inputs.library }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$SUM" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::this is no SHA-256"; exit 1; }
+          [[ "$LIBRARY" == https://* ]] || { echo "::error::the library has an https address"; exit 1; }
+          mkdir -p room/karkas
+          curl --fail --silent --show-error --max-filesize 2097152 --output room/block.json "$LIBRARY/api/approved/$SUM"
+          echo "$SUM  room/block.json" | sha256sum --check
+          gh release download --repo "$REPO" --pattern 'karkas-cli-*-linux-x86_64.tar.gz' --pattern SHA256SUMS.txt --dir room
+          (cd room && sha256sum --check --ignore-missing SHA256SUMS.txt)
+          tar -xzf room/karkas-cli-*-linux-x86_64.tar.gz -C room/karkas
+          cat > room/Dockerfile <<'END'
+          FROM ubuntu:24.04
+          RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ ninja-build libsqlite3-dev libcurl4t64 nodejs python3 python3-pytest python3-argon2
+          COPY karkas /opt/karkas
+          COPY block.json /opt/block.json
+          END
+          docker build --tag room room
+      - name: Run its tests without a network
+        run: |
+          docker run --rm --network none --memory 6g --cpus 4 --pids-limit 1024 --cap-drop ALL --security-opt no-new-privileges \
+            --user 65534:65534 --tmpfs /tmp:exec,size=4g --env HOME=/tmp --env TMPDIR=/tmp \
+            room sh -c 'exec "$(find /opt/karkas -type f -name karkas | head -n 1)" shop try /opt/block.json --here'

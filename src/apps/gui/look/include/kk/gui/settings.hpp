@@ -17,7 +17,10 @@ struct GuiSettings {
   float ui_scale = 1.0f;     // text size of the interface (io.FontGlobalScale)
   bool links_by_block = true;   // link color: of the block it starts at (else: by link kind, 14.5)
   bool blocks_by_block = true;  // block background: its own color (else: by status, 14.5)
+  std::vector<std::string> library_saved;  // blocks of the library somebody put aside, the last one first (docs/adr/0108)
   std::vector<std::string> recent;  // recently opened project roots, newest first (both kinds)
+  std::vector<std::string> open_projects;  // the tabs of the window, opened again in the next one (docs/adr/0111)
+  std::string open_project;                // the one that was in front, "" = the start page
   // The two workspaces (ADR 0038): the last project opened of each kind; the mode switch of the Karkas
   // menu opens it.
   std::string last_code, last_notes;

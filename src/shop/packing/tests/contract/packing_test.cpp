@@ -18,7 +18,7 @@ using kk::test::write;
 namespace {
 
 const shop::Catalogue& shelf() {
-  static const auto c = shop::built_in();
+  static const auto c = shop::open_shop({}, {});
   return c;
 }
 
@@ -63,7 +63,7 @@ struct Project {
   }
   // The shop with what lies in the folder.
   [[nodiscard]] shop::Catalogue open() const {
-    auto c = shop::built_in();
+    auto c = shop::open_shop({}, {});
     shop::add_folder(c, folder.path());
     REQUIRE_MESSAGE(c.problems.empty(), base::join(c.problems, "\n"));
     return c;
@@ -142,7 +142,7 @@ TEST_CASE("pack: a word the shop knows with another meaning is not written over"
   const Project p;
   p.counter();
   write(p.folder / "words.ksl", "@words ours\ntype    next_number \"a page\"\n");
-  auto c = shop::built_in();
+  auto c = shop::open_shop({}, {});
   shop::add_folder(c, p.folder.path());
   const auto packed = shop::pack(p.dir.path(), "data.counter", p.folder.path(), c);
   REQUIRE(packed);
@@ -174,7 +174,7 @@ TEST_CASE("pack: what the code is linked with goes with it (ADR 0104)") {
   write(nodes / "lamp/node.ksl",
         "@node lamp\nru лампа\ngroup ours\nlink cpp SDL3 SDL3::SDL3\ninstall cpp SDL 3\n\n@block lamp\npurpose gives light\nkind leaf\nfn on()\ninv there is light\ngive lamp.G1 keeps(session) ev=on\nproof lamp.G1 \"light\"\n");
   write(nodes / "lamp/cpp/api/lamp.hpp", "#pragma once\nvoid on();\n");
-  auto c = shop::built_in();
+  auto c = shop::open_shop({}, {});
   shop::add_folder(c, nodes.path());
   REQUIRE_MESSAGE(c.problems.empty(), base::join(c.problems, "\n"));
   const Project p("cpp");
@@ -204,7 +204,7 @@ TEST_CASE("pack: what cannot be a node is refused") {
   write(p.dir / "blocks/data/other/block.ksl", "@block data.other\npurpose does more\nkind    leaf\nfn      x() -> int\n");
   CHECK(base::contains(p.refusal(), "links"));
   p.counter(std::string(kCard) + "part    more code=0123456789abcdef more.py\n");
-  CHECK(base::contains(p.refusal(), "2 parts"));
+  CHECK(base::contains(p.refusal(), "several parts"));
   p.counter(base::replace_all(kCard, "fn      value() -> int\n", "out     numbers int\n"));
   CHECK(base::contains(p.refusal(), "ports"));
   p.counter(base::replace_all(kCard, "kind    leaf", "kind    tree"));

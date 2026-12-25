@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "kk/analysis/snapshot.hpp"
+#include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
 #include "kk/gui/state.hpp"
 #include "kk/gui/theme.hpp"
@@ -49,12 +50,6 @@ void row_name(const char* text) {
   ImGui::Dummy(ImVec2(0, ImGui::GetFrameHeight()));
 }
 
-// The first word of a row of tabs stands over the text below it.
-void tabs_over_text(const char* id, const std::vector<ui::TextTab>& tabs, int* chosen) {
-  ImGui::SetCursorPosX(std::max(0.0f, ImGui::GetCursorPosX() - std::round(ImGui::GetFontSize() * 0.6f)));
-  (void)ui::text_tabs(id, tabs, chosen);
-}
-
 }  // namespace
 
 Languages Library::languages_of(const std::vector<std::string>& nodes) const {
@@ -90,6 +85,26 @@ void Library::take(const std::vector<std::string>& nodes, const shop::TakeOption
   took_on_ = chosen_;
 }
 
+// Its blocks, cards and code as a project in a tab of its own, which nothing is changed in (docs/adr/0111). It is laid out anew each time in a
+// folder of this program, never in the project.
+void Library::look_button(const Model& m, const shop::Node& n) {
+  if (languages_of({n.id}).own.empty()) return;  // no code yet
+  const auto label = with_icon(Icon::Eye, tr("Look inside"));
+  ui::same_line_if_fits(ui::button_width(label.c_str()));
+  if (!ImGui::Button(label.c_str())) return;
+  shop::TakeOptions how{.into = {}, .language = language_of(m, {n.id}), .users = {}, .bases = bases_};
+  const std::string variant = how.language + (bases_.empty() ? "" : "." + bases_.front());
+  const auto folder = base::data_home() / "karkas" / "looks" / variant / n.id;
+  std::error_code ec;
+  std::filesystem::remove_all(folder, ec);
+  const auto laid = shop::lay_alone(*seen_, n, how, folder);
+  if (!laid || !laid->empty()) {
+    s_.worker.say(laid ? laid->front() : laid.error().message);
+    return;
+  }
+  s_.ask.tab = State::Ask::Another{.root = folder, .seen = {.block = "", .library = n.id, .variant = variant}};
+}
+
 // The schema says where it was let go (State::Ask::library_drop); what it becomes is a change like any other, shown on that place.
 void Library::take_dropped(const Model& m) {
   if (seen_ == nullptr) return;  // nobody has seen the list yet
@@ -111,9 +126,14 @@ void Library::take_dropped(const Model& m) {
   if (n == nullptr) return;
   if (!may_take(m)) return open(n->id);
   const auto have = languages_of({n->id});
-  const bool shown = n->id == chosen_;  // on its page a variant may be chosen
+  const bool shown = n->id == chosen_ && drop.variant.empty();  // on its page a variant may be chosen
   auto options = how(m, {n->id}, shown ? bases_ : needed_.filter.base.empty() ? std::vector<std::string>{} : std::vector{needed_.filter.base});
   if (!shown || options.language.empty()) options.language = language_to_take(m.shop, language_to_show(m.shop, have, {}));
+  if (!drop.variant.empty()) {  // it was looked at in this one
+    options.language = shop::language_of(drop.variant);
+    const auto on = shop::base_of(drop.variant);
+    options.bases = on.empty() ? std::vector<std::string>{} : std::vector{on};
+  }
   options.into = drop.into;
   if (!drop.user.empty()) options.users = {drop.user};
   take({n->id}, options, m);
@@ -146,6 +166,7 @@ void Library::node_page(const Model& m, const shop::Node& n) {
   variants(m, n);
   ImGui::Dummy(ImVec2(0, fs * 0.2f));
   taking(m, n);
+  if (!s_.only_looks()) publishing(n);
   ImGui::Dummy(ImVec2(0, fs * 0.4f));
   if (!n.block) {
     heading(tr("Blocks inside"));
@@ -175,9 +196,12 @@ void Library::title(const Model&, const shop::Node& n) {
     needed_.filter.group = n.group;
     s_.show_side(SideView::Library);
   }
-  const std::string from = n.online ? std::string(tr("from the internet")) : n.folder.empty() ? std::string(tr("comes with Karkas")) : say("from {}", n.folder);
+  const std::string from = n.online ? std::string(tr("from the internet")) : say("from {}", n.folder);
   std::vector<std::string> facts{say("version {}", n.version), from};
   if (!n.author.empty()) facts.insert(facts.begin() + 1, say("by {}", n.author));
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Bookmark, tr("In Saved")), 6);
+  const bool kept = saved(n.id);
+  if (ui::icon_button("save", Icon::Bookmark, kept ? tr("Remove from the saved ones") : tr("Put it aside: it is found under Saved, in every project"), kept, kept ? tr("In Saved") : tr("Save"))) save(n.id, !kept);
   for (const auto& text : facts) {
     ui::same_line_if_fits(ImGui::CalcTextSize(text.c_str()).x, fs);
     ImGui::AlignTextToFramePadding();
@@ -303,6 +327,7 @@ void Library::taking(const Model& m, const shop::Node& n) {
   }
   ImGui::EndDisabled();
   ui::hand_on_hover();
+  look_button(m, n);
   if (there) wrapped(tr("Only code that nobody has changed since it was taken is replaced"), theme::col(theme::kTextMuted));
   else wrapped((level(m).empty() ? std::string(tr("It comes to the top level.")) : say("It comes into the group {}.", level(m))) + " " + tr("Or drag it from the list to its place on the schema."), theme::col(theme::kTextMuted));
   if (none) wrapped(tr("No code in the language of the project: its card comes with the cases, the agents write it"), theme::col(theme::kTextMuted));

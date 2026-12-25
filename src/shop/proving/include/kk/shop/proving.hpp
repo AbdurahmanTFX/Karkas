@@ -5,6 +5,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,6 +33,10 @@ struct VerifyOptions {
 // One variant of the node. `folder` is empty or not there: the project is made in it, whoever asks removes it.
 Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view variant, const std::filesystem::path& folder, const VerifyOptions& o = {});
 std::string to_text(const Verified& v);
+// The command that runs `argv` apart from this computer, for the code of somebody nobody has read yet (docs/adr/0113): without a network and
+// without the folders of the person, `work` is all it can write, `read` what it sees beside the programs of the system. Nothing: this
+// computer has no bubblewrap (Linux only).
+std::optional<std::vector<std::string>> apart(const std::vector<std::string>& argv, const std::filesystem::path& work, const std::vector<std::filesystem::path>& read);
 // Writes what was found into the node.ksl of a node that lies in a folder, in the place of what stood there for this variant:
 // "checked python code=0123456789abcdef all=0.97 G1=0.85".
 VoidResult keep(const Node& n, const Verified& v);

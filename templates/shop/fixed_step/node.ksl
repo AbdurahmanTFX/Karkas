@@ -3,11 +3,12 @@ by      karkas
 ru      делит время кадров на равные шаги: игра идёт одинаково на быстрой и медленной машине
 find    game loop fixed timestep tick frame delta physics simulation игра игровой цикл шаг кадр физика симуляция
 group   game
-version 1
+version 2
 not     it measures no time and does not wait: the frame time comes from your window library
 not_ru  не измеряет время и не ждёт: время кадра даёт ваша библиотека окна
 not     it knows nothing of what a step does: moving things is your code
 not_ru  не знает, что делает шаг: двигает всё ваш код
+in      advance.elapsed seconds
 G1      шаги идут в ногу со временем, как бы его ни делили кадры: не вперёд и отставая меньше чем на шаг
 G2      после долгой остановки догоняется не больше предела, остальное отбрасывается
 G3      доля следующего шага, которая уже прошла, от 0 до 1

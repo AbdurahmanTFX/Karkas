@@ -1,12 +1,12 @@
 // karkas-gui (14): Dear ImGui (docking) + GLFW + OpenGL 3.3 + imgui-node-editor.
-//   karkas-gui [--project <dir>] [--scope <block>] [--select <block>] [--all-levels]
+//   karkas-gui [--project <dir>] [--beside <dir>]... [--scope <block>] [--select <block>] [--all-levels]
 //              [--lang en|ru] [--block-scale F] [--settings] [--project-settings] [--chat] [--script "..."] [--drag x1,y1,x2,y2]
 //              [--frames N --screenshot out.png] [--size WxH] [--scale F]   (headless checks; --scale: the display's
 //                scale, so the picture is the same on every screen)
 //              [--show] [--max-seconds S] [--record out.rgb|-]   (a demo: the window shown, the scripted
 //                pointer drawn; --record writes every frame of the script as raw RGB, the clock of the
 //                interface going 1/25 s per frame, for ffmpeg -f rawvideo -r 25)
-// Without a project (started outside one) the window opens with "Open project".
+// Without a project (started outside one) the window opens the tabs it had, and the start page when it had none (docs/adr/0111).
 #include <GLFW/glfw3.h>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
@@ -16,9 +16,11 @@
 #include <GL/gl.h>
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -32,9 +34,14 @@
 #include "kk/gui/corners.hpp"
 #include "kk/gui/drop.hpp"
 #include "kk/gui/image_decode.hpp"
+#include "kk/gui/i18n.hpp"
+#include "kk/gui/icons.hpp"
 #include "kk/gui/keys.hpp"
+#include "kk/gui/project_tabs.hpp"
 #include "kk/gui/script.hpp"
+#include "kk/gui/settings.hpp"
 #include "kk/gui/start_page.hpp"
+#include "kk/gui/state.hpp"
 #include "kk/gui/theme.hpp"
 #include "kk/gui/ui.hpp"
 #include "kk/gui/viewports.hpp"
@@ -202,39 +209,120 @@ class Program {
         clock_(window, io_, own_pace, o.frames > 0, !o.record.empty()),
         recorder_(o.record, o.show, o.frames) {}
 
-  // The exit code.
-  int run(std::optional<fs::path> root) {
+  // The exit code. `root`: the project the program was started for.
+  int run(const std::optional<fs::path>& root) {
     layout_.load();
     cursors_.load(io_);
-    bool first_project = true;  // command-line --scope/--select/... apply to the first project only
+    if (persist_) {
+      for (const auto& r : settings_.open_projects) {
+        if (kk::gui::is_project_dir(r)) add(r);
+      }
+    }
+    for (const auto& r : o_.beside) add(r);
+    shown_ = open_.size();
+    if (root) shown_ = add(*root);
+    else if (persist_ && !settings_.open_project.empty() && kk::gui::is_project_dir(settings_.open_project)) shown_ = add(settings_.open_project);
     while (!quit_ && glfwWindowShouldClose(window_) == 0) {
-      if (!root) {
-        root = start_page();
+      if (shown_ >= open_.size()) {
+        start_page();
         continue;
       }
-      auto cfg = kk::project::load_config(*root);
-      if (!cfg) {
-        std::cerr << "karkas-gui: " << cfg.error().str() << "\n";
+      if (!wake_up(open_[shown_])) {
         if (o_.frames > 0) return 1;
-        root.reset();
+        close(shown_);
+        shown_ = open_.size();
         continue;
       }
-      auto next_project = project(*root, *cfg, first_project);
-      first_project = false;
+      project(open_[shown_]);
       recorder_.close();
       if (!recorder_.on()) clock_.stop_recording();
-      if (next_project) {
-        root = *next_project;
-        if (root->empty()) root.reset();  // the start page
-      } else {
-        quit_ = true;
-      }
     }
     if (o_.frames == 0) layout_.save(io_, true);  // changes of the last seconds (ImGui saves a few seconds after a change)
     return 0;
   }
 
  private:
+  // A tab (docs/adr/0111). It sleeps until it is shown for the first time: then its project is read.
+  struct Opened {
+    fs::path root;
+    kk::gui::Seen seen;
+    std::string from;  // the tab it was opened in
+    std::unique_ptr<kk::gui::Worker> worker;
+    std::unique_ptr<kk::gui::Ui> ui;  // needs the worker
+
+    [[nodiscard]] std::string id() const { return root.string() + "#" + seen.block + "#" + seen.library; }
+  };
+
+  // The tab of a project: the one that is there already, or a new one at the end.
+  std::size_t add(const fs::path& root, const kk::gui::Seen& seen = {}, const std::string& from = {}) {
+    std::error_code ec;
+    auto real = fs::weakly_canonical(root, ec);
+    if (ec) real = root;
+    const auto it = std::ranges::find_if(open_, [&](const Opened& o) { return o.root == real && o.seen == seen; });
+    if (it != open_.end()) return static_cast<std::size_t>(it - open_.begin());
+    return kk::gui::put_tab(open_, Opened{.root = real, .seen = seen, .from = from, .worker = nullptr, .ui = nullptr}, from);
+  }
+
+  void close(std::size_t at) {
+    open_[at].ui.reset();  // it uses the worker, so it goes first
+    open_[at].worker.reset();
+    open_.erase(open_.begin() + static_cast<std::ptrdiff_t>(at));
+    // The one beside it comes to the front; the start page stays the start page.
+    if (shown_ > at || (shown_ == at && shown_ == open_.size() && shown_ > 0)) --shown_;
+    remember();
+  }
+
+  // For the next start of the program.
+  void remember() {
+    if (!persist_) return;
+    auto was = std::pair(settings_.open_projects, settings_.open_project);
+    settings_.open_projects.clear();
+    for (const auto& o : open_) {
+      if (o.seen.whole()) settings_.open_projects.push_back(o.root.string());
+    }
+    settings_.open_project = shown_ < open_.size() && open_[shown_].seen.whole() ? open_[shown_].root.string() : "";
+    if (was != std::pair(settings_.open_projects, settings_.open_project)) kk::gui::save_settings(settings_);
+  }
+
+  // The project of a tab is read and gets its window. False when it cannot be.
+  bool wake_up(Opened& o) {
+    if (o.ui) return true;
+    const auto cfg = kk::project::load_config(o.root);
+    if (!cfg) {
+      std::cerr << "karkas-gui: " << cfg.error().str() << "\n";
+      return false;
+    }
+    if (o.seen.whole()) kk::gui::add_recent(settings_, o.root);
+    if (persist_) kk::gui::save_settings(settings_);
+    o.worker = std::make_unique<kk::gui::Worker>(o.root, *cfg, kk::gui::wake);
+    o.ui = std::make_unique<kk::gui::Ui>(*o.worker, settings_, persist_, o.root, kk::gui::wake, o.seen);
+    if (std::exchange(settings_.layout, kk::gui::kLayoutVersion) < kk::gui::kLayoutVersion && o_.layout_file.empty()) {
+      settings_.side_frac = std::max(settings_.side_frac, 0.17f);
+      o.ui->reset_layout();
+      if (persist_) kk::gui::save_settings(settings_);
+    }
+    if (std::exchange(first_project_, false)) apply_command_line(*o.ui);
+    return true;
+  }
+
+  static std::string name_of(const Opened& o) { return !o.seen.library.empty() ? o.seen.library : !o.seen.block.empty() ? o.seen.block : o.root.filename().string(); }
+
+  // The strip of tabs and what was asked for there. True: another tab than the one that is drawn has to be shown.
+  bool tabs() {
+    std::vector<kk::gui::ProjectTab> all;
+    for (const auto& o : open_) {
+      const auto what = !o.seen.library.empty() ? kk::gui::Icon::Library : !o.seen.block.empty() ? kk::gui::Icon::Cube : kk::gui::Icon::Folder;
+      all.push_back({.id = o.id(), .name = name_of(o), .tip = o.root.string(), .icon = what, .busy = o.ui && o.ui->busy()});
+    }
+    const auto act = strip_.draw(all, shown_);
+    if (!act) return false;
+    const auto before = shown_;
+    if (act->kind == kk::gui::TabAct::Show) shown_ = act->at;
+    if (act->kind == kk::gui::TabAct::Another) shown_ = open_.size();
+    if (act->kind == kk::gui::TabAct::Close) to_close_ = act->at;  // after the frame that still draws it
+    return shown_ != before || to_close_.has_value();
+  }
+
   // The start of a frame: the backends, the script's input when it plays, the frame of ImGui and of the window's parts.
   void begin_frame(bool play_script) {
     ImGui_ImplOpenGL3_NewFrame();
@@ -258,9 +346,11 @@ class Program {
     cursors_.apply(window_, io_);
   }
 
-  // No project yet: the start page over the whole window (ADR 0071). The project chosen; none when the program ends.
-  std::optional<fs::path> start_page() {
+  // The start page over the whole window (ADR 0071), until a project is chosen or a tab.
+  void start_page() {
     glfwSetWindowTitle(window_, "Karkas");
+    remember();
+    kk::gui::set_notes_kinds(false);
     kk::gui::StartPage start(
         settings_,
         [&] {
@@ -269,16 +359,24 @@ class Program {
           if (persist_) kk::gui::save_settings(settings_);
         },
         kk::gui::wake);
-    std::optional<fs::path> root;
     int picker_frames = 0;
-    while (!root && glfwWindowShouldClose(window_) == 0) {
+    bool leave = false;
+    while (!leave && glfwWindowShouldClose(window_) == 0) {
       const bool playing = o_.frames > 0 && picker_frames >= o_.frames;
       begin_frame(playing);
-      if (auto chosen = start.draw()) root = *chosen;
+      leave = tabs();
+      for (auto& o : open_) {
+        if (o.ui) o.ui->behind();
+      }
+      if (auto chosen = start.draw(); chosen && !leave) {
+        shown_ = add(*chosen);
+        leave = true;
+      }
       recorder_.draw_pointer(io_);
       end_frame(playing);
+      close_asked();
       // Headless check of the welcome screen: capture once the script is done.
-      if (o_.frames > 0 && ++picker_frames >= o_.frames && script_.done() && !root) {
+      if (o_.frames > 0 && ++picker_frames >= o_.frames && script_.done() && !leave) {
         if (!o_.screenshot.empty()) kk::gui::screenshot_to(window_, o_.screenshot);
         quit_ = true;
         break;
@@ -286,24 +384,52 @@ class Program {
       clock_.show();
       clock_.wait(start.busy());
     }
-    return root;
   }
 
-  // The schema of a project and its tiles. The project to open next ("" for the start page), none when the program ends.
-  std::optional<fs::path> project(const fs::path& root, const kk::project::Config& cfg, bool first) {
-    kk::gui::add_recent(settings_, root);
-    if (persist_) kk::gui::save_settings(settings_);
-    glfwSetWindowTitle(window_, ("Karkas — " + root.filename().string()).c_str());
-    kk::gui::Worker worker(root, cfg, kk::gui::wake);
-    kk::gui::Ui ui(worker, settings_, persist_, root, kk::gui::wake);
-    if (std::exchange(settings_.layout, kk::gui::kLayoutVersion) < kk::gui::kLayoutVersion && o_.layout_file.empty()) {
-      settings_.side_frac = std::max(settings_.side_frac, 0.17f);
-      ui.reset_layout();
-      if (persist_) kk::gui::save_settings(settings_);
+  void close_asked() {
+    if (const auto at = std::exchange(to_close_, std::nullopt)) close(*at);
+  }
+
+  // What the project in front asked the window for. True when another tab is shown now.
+  bool asks(const Opened& o) {
+    const auto id = o.id(), from = o.from;  // the vector of the tabs may grow
+    const auto seen = o.seen;
+    kk::gui::Ui& ui = *o.ui;
+    const auto mine = shown_;
+    const std::size_t n = open_.size();
+    using Tab = kk::gui::State::Ask::Tab;
+    switch (ui.take_tab_request()) {
+      case Tab::Stay: break;
+      case Tab::Next: shown_ = (shown_ + 1) % n; break;
+      case Tab::Previous: shown_ = (shown_ + n - 1) % n; break;
+      case Tab::Close: strip_.close(id); break;
     }
-    if (first) apply_command_line(ui);
+    if (auto root = ui.take_open_request()) shown_ = root->empty() ? n : add(*root);
+    const bool take = ui.take_library_request();
+    if (const auto other = ui.take_seen_request()) {
+      shown_ = add(other->root, other->seen, id);
+    } else if (take) {  // into the project it was looked at from, or the first one that is open
+      auto to = std::ranges::find(open_, from, &Opened::id);
+      if (to == open_.end()) to = std::ranges::find_if(open_, [](const Opened& x) { return x.seen.library.empty() && x.ui; });
+      if (to != open_.end() && to->ui) {
+        to->ui->take_from_library(seen.library, seen.variant);
+        shown_ = static_cast<std::size_t>(to - open_.begin());
+      }
+    }
+    return shown_ != mine;
+  }
+
+  // The project of a tab, until another one is shown or the program ends.
+  void project(const Opened& tab) {
+    const auto id = tab.id();  // the vector of the tabs may grow
+    const auto me = [&]() -> Opened& { return *std::ranges::find(open_, id, &Opened::id); };
+    kk::gui::Worker& worker = *tab.worker;
+    kk::gui::Ui& ui = *tab.ui;
+    glfwSetWindowTitle(window_, ("Karkas — " + name_of(tab)).c_str());
+    remember();
+    ui.to_front();
     int frame = 0;
-    kk::gui::HeadlessCheck check(o_.frames, o_.max_seconds, !script_.empty());
+    kk::gui::HeadlessCheck check(o_.frames, o_.max_seconds, !script_.empty() && !script_.done());
     const bool profile = std::getenv("KARKAS_GUI_PROFILE") != nullptr;
     FrameProfile prof;
     while (glfwWindowShouldClose(window_) == 0) {
@@ -313,7 +439,11 @@ class Program {
       const ImVec2 letter = kk::gui::theme::schema_letter();
       ui.request().char_w = letter.x;
       ui.request().line_h = letter.y;
-      bool animate = ui.draw(model);
+      bool leave = false;
+      for (auto& o : open_) {
+        if (o.ui && o.ui.get() != &ui) o.ui->behind();
+      }
+      bool animate = ui.draw(model, [&] { leave = tabs(); });
       recorder_.draw_pointer(io_);
       double draw_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
       if (ui.quit_requested()) glfwSetWindowShouldClose(window_, GLFW_TRUE);
@@ -322,7 +452,17 @@ class Program {
       layout_.save(io_, false);
       if (profile) prof.add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), draw_ms);
       ++frame;
-      if (auto req = ui.take_open_request(); req && *req != root) return *req;
+      if (!to_close_) leave = asks(me()) || leave;
+      if (to_close_) {
+        const bool mine = open_[*to_close_].id() == id;
+        if (mine) ui.to_back();
+        close_asked();
+        if (mine) return;
+      }
+      if (leave && open_.size() > 0 && (shown_ >= open_.size() || open_[shown_].id() != id)) {
+        ui.to_back();
+        return;
+      }
       if (o_.frames > 0) {
         const bool have = model && model->snap && model->req.scope == ui.request().scope;
         const bool synced = model && model->req == ui.request();
@@ -331,13 +471,12 @@ class Program {
           layout_.save(io_, true);
           if (std::getenv("KARKAS_GUI_LIST_WINDOWS") != nullptr) kk::gui::list_windows(window_, o_.screenshot);
           quit_ = true;
-          return std::nullopt;
+          return;
         }
       }
       clock_.show();
       clock_.wait(animate);
     }
-    return std::nullopt;
   }
 
   // --settings, --chat, --scope, --select, ... for the first project.
@@ -363,6 +502,11 @@ class Program {
   kk::gui::FrameClock clock_;
   kk::gui::Recorder recorder_;
   bool quit_ = false;
+  bool first_project_ = true;  // the command line's --scope, --select, ... are for the first project only
+  std::vector<Opened> open_;
+  std::size_t shown_ = 0;  // open_.size() = the start page
+  std::optional<std::size_t> to_close_;
+  kk::gui::ProjectTabs strip_;
 };
 
 }  // namespace

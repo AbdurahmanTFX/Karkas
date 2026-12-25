@@ -180,7 +180,7 @@ TEST_CASE("shop: another variant of a block comes with the approval, no architec
   REQUIRE(g.start().task("ask for the prices once an hour"));
   REQUIRE(g.engine->approve("C-0001"));
   REQUIRE(g.has("blocks/cache/api/cache.hpp"));
-  const auto other = shop::take(g.d.path(), shop::built_in(), {"cache"}, {.language = "python", .bases = {"sqlite"}}, "human");
+  const auto other = shop::take(g.d.path(), shop::open_shop({}, {}), {"cache"}, {.language = "python", .bases = {"sqlite"}}, "human");
   REQUIRE_MESSAGE(other, (other ? "" : other.error().str()));
   const auto a = g.engine->approve(other->change.id);
   REQUIRE_MESSAGE(a, (a ? "" : a.error().str()));

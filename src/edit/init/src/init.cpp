@@ -203,7 +203,8 @@ Result<GenResult> write_claude_agents(const fs::path& root, const project::Confi
     // Mode mcp: Karkas's agents do the work and a subagent only serves their turns — the two turn tools and
     // a short prompt, so a run costs its turns and nothing of a whole Claude Code tool set (token-cost-notes 5).
     auto text = base::target_template(cfg.mcp() ? "claude_agent_mcp.md" : "claude_agent.md",
-                                {{"name", name}, {"tier", tier}, {"model", t.claude_model()}});
+                                {{"name", name}, {"tier", tier}, {"model", t.claude_model()},
+                                 {"effort", t.effort.empty() ? std::string() : "\neffort: " + t.effort}});
     if (!text) return std::unexpected(text.error());
     *text = project::in_own_folders(*text, dirs);
     wanted.insert(name + ".md");
@@ -242,7 +243,7 @@ Result<std::string> claude_agents_json(const project::Config& cfg) {
   for (const auto& [tier, t] : cfg.models) {
     if (t.claude_model().empty()) continue;
     auto name = project::subagent_name(tier);
-    auto text = base::target_template("claude_agent.md", {{"name", name}, {"tier", tier}, {"model", t.claude_model()}});
+    auto text = base::target_template("claude_agent.md", {{"name", name}, {"tier", tier}, {"model", t.claude_model()}, {"effort", ""}});
     if (!text) return std::unexpected(text.error());
     // Front matter between the first two "---" lines; the rest is the prompt.
     auto end = text->find("\n---\n", 4);

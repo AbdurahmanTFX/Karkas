@@ -8,6 +8,7 @@ namespace kk::gui {
 
 struct Options {
   std::string project, scope, select, lang, layout_file;
+  std::vector<std::string> beside;  // more projects, each in a tab of its own
   int win_w = 1600;
   int win_h = 950;
   float block_scale = 0;

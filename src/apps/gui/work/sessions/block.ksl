@@ -17,6 +17,7 @@ fn      approve(what, words, scope) -> bool
 fn      waiting() -> vector<Waiting>
 fn      let_go(i) -> void
 fn      has(text) -> bool
+fn      look_again() -> void
 call    models.catalog:mcp_client_name
 call    models.connect:launch_client_for
 call    models.connect:launch_clients

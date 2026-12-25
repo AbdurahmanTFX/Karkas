@@ -275,6 +275,7 @@ std::string Desk::blocked_reason(const project::Ticket& t) {
 }
 
 std::string Desk::tier_for(const std::string& role, const std::string& fallback) {
+  if (!cfg.task_tier.empty()) return cfg.task_tier;
   auto it = cfg.roles.find(role);
   std::string t = it == cfg.roles.end() ? fallback : it->second;
   return t == "auto" ? fallback : t;

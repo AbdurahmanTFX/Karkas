@@ -207,7 +207,7 @@ TEST_CASE("lattice: every family, the largest first") {
 }
 
 TEST_CASE("lattice: the nodes of Karkas") {
-  const auto c = shop::built_in();
+  const auto c = shop::open_shop({}, {});
   CHECK(options(shop::pick(c, claims({"drops(session) @expired"}))) == "sessions[sessions]");
   const auto login = shop::pick(c, {*shop::need_of(c, "login.G1"), *shop::need_of(c, "sessions.G1")});
   CHECK(options(login) == "login[passwords sessions rate_limiter login]");

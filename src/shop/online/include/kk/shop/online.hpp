@@ -33,9 +33,11 @@ struct Published {
 // Refused: a node that lacks something, one whose version was published with another text, one that takes what the library does not have.
 Result<Published> publish(const Catalogue& c, const PublishOptions& o);
 
-// A block as one file, to be handed in on the page of the library (docs/adr/0107). `library`: what Karkas brings and the internet has; a
+// A block as one file, to be handed in on the page of the library (docs/adr/0107). `library`: what the internet has, with the words of Karkas; a
 // node that lacks something beside it is refused, as `release` would.
 Result<std::string> bundle(const Catalogue& library, const Node& n);
+// Such a file of somebody as a node in this folder of nodes; its name. A path that leads out of its folder is refused.
+Result<std::string> unpack(const std::string& text, const std::filesystem::path& folder);
 
 // Reads a file behind an address, not more than `most` bytes of it.
 using Get = std::function<Result<std::string>(const std::string& url, std::size_t most)>;

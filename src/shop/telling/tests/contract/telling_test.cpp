@@ -155,7 +155,7 @@ TEST_CASE("telling: a choice") {
 }
 
 TEST_CASE("telling: what nodes have in common") {
-  const auto shop = shop::built_in();
+  const auto shop = shop::open_shop({}, {});
   const auto text = shop::to_text(shop::common(shop, {"cache", "sessions"}));
   CHECK(text.starts_with("cache, sessions\n  "));
   CHECK(base::contains(text, "cache.G"));
@@ -164,7 +164,7 @@ TEST_CASE("telling: what nodes have in common") {
 }
 
 TEST_CASE("telling: the ways a node is written (ADR 0103)") {
-  const auto shop = shop::built_in();
+  const auto shop = shop::open_shop({}, {});
   const auto& passwords = *shop.find("passwords");
   CHECK(shop::variant_text(passwords, "python") == "Python");
   CHECK(shop::variant_text(passwords, "python.argon2") == "Python on Argon2id");
@@ -198,9 +198,22 @@ TEST_CASE("telling: whatever is asked of the shop") {
   CHECK(ask({.needs = {"keeps parcels"}}).starts_with("refused: "));
 }
 
+TEST_CASE("telling: the common types with their meaning, and how one becomes another (ADR 0114)") {
+  const auto all = shop::open_shop({}, {});
+  const auto types = shop::types_text(all);
+  CHECK_MESSAGE(base::contains(types, "point_down: a point of a picture"), types);
+  CHECK_MESSAGE(base::contains(types, "  given by camera_2d.update\n  taken by camera_2d.update.player\n  becomes point_up (coordinates.flip_y), point_share (coordinates.to_share)\n"), types);
+  CHECK(base::contains(shop::types_text(all, true), "seconds: длина времени"));
+  CHECK(base::contains(shop::node_text(all, *all.find("camera_2d")), "common types: update.player is point_down; update.dt is seconds; update gives point_down"));
+  const auto loses = shop::to_text(all, *shop::way(all, "color", "color_text"));
+  CHECK_MESSAGE(base::contains(loses, "color -> color_bytes: colors.to_bytes(color) -> bytes, LOSES what lies between"), loses);
+  CHECK(base::contains(loses, "take it: karkas shop take colors\n"));
+  CHECK(base::contains(shop::to_text(all, *shop::way(all, "camera_2d.update", "camera_2d.update.player")), "both speak it"));
+}
+
 TEST_CASE("telling: a few words that need the code on a base are answered with that base (ADR 0103)") {
   const test::TempDir project;
-  const auto web = shop::built_in();
+  const auto web = shop::open_shop({}, {});
   auto ask = [&](const std::string& words, bool russian = false) {
     const auto r = shop::answer(project.path(), web, {.wanted = {.words = words}, .russian = russian}, "mcp");
     return r ? *r : "refused: " + r.error().message;
@@ -242,7 +255,7 @@ TEST_CASE("telling: a described block is answered line by line (ADR 0103)") {
   CHECK_MESSAGE(both.starts_with("  clerk  looks at tickets  (Python)\n         has what is late goes: box.G2\n"), both);
   CHECK_FALSE(base::contains(both, "together: "));
   CHECK_FALSE(base::contains(ask({.gives = {"what is late goes", "what was put is found"}}), "together: "));  // the box has both
-  const auto web = shop::built_in();
+  const auto web = shop::open_shop({}, {});
   const auto all = shop::answer(project.path(), web, {.wanted = {.gives = {"cache.G3", "undo.G1", "retry.G1"}}}, "mcp");
   REQUIRE(all);
   CHECK_MESSAGE(base::contains(*all, "together: cache + retry + undo (3 blocks: "), *all);
@@ -264,7 +277,7 @@ TEST_CASE("telling: taking nodes is a change that waits") {
   const test::TempDir project;
   test::write(project / "project.ksl", "@project post\nlang    python\n");
   test::write(project / "blocks/app/block.ksl", "@block app\npurpose starts the program\nkind    entry\nthread  main\n");
-  const auto c = shop::built_in();
+  const auto c = shop::open_shop({}, {});
   shop::Ask ask{.take = {"login"}};
   ask.how.users = {"app"};
   const auto r = shop::answer(project.path(), c, ask, "mcp");
@@ -296,7 +309,7 @@ TEST_CASE("telling: what the architect may take") {
   CHECK(base::contains(shop::offer_text({toys().find("box")}, true), "lang=python"));
   // The whole list has a place in a prompt.
   std::vector<const shop::Node*> all;
-  const auto shop = shop::built_in();
+  const auto shop = shop::open_shop({}, {});
   for (const auto& n : shop.nodes) {
     if (n.block) all.push_back(&n);
   }

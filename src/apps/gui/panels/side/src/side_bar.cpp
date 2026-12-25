@@ -84,10 +84,10 @@ void SideBar::draw_activity_bar(const Model* m) {
     }
     view(SideView::Explorer, Icon::Files, tr("Explorer"), 0);
     view(SideView::Search, Icon::Search, tr("Search"), 0);
-    view(SideView::Changes, Icon::Changes, s_.notes ? tr("AI proposals") : tr("Schema changes"), pending);
-    if (!s_.notes) view(SideView::Library, Icon::Library, tr("Library"), 0);
+    if (!s_.only_looks()) view(SideView::Changes, Icon::Changes, s_.notes ? tr("AI proposals") : tr("Schema changes"), pending);
+    if (!s_.notes && !s_.only_looks()) view(SideView::Library, Icon::Library, tr("Library"), 0);
     // The others are no views of the side bar: a panel and a window of their own.
-    if (place(Icon::Chat, s_.notes ? tr("Notes assistant") : tr("Chat"), 0, s_.shown.chat || talk)) {
+    if (!s_.only_looks() && place(Icon::Chat, s_.notes ? tr("Notes assistant") : tr("Chat"), 0, s_.shown.chat || talk)) {
       s_.shown.chat = !s_.shown.chat || talk;
       s_.ask.chat_box = s_.shown.chat;
     }
@@ -207,8 +207,10 @@ void SideBar::explorer(const Model& m) {
       if (ImGui::MenuItem(with_icon(Icon::Schema, tr("Show on the schema")).c_str())) s_.go_to(m, id);
       if (ImGui::MenuItem(with_icon(Icon::CheckCircle, tr("Add to the selection")).c_str(), nullptr, false, !s_.is_picked(id))) s_.pick(id);
       if (group && ImGui::MenuItem(with_icon(Icon::Layers, tr("Open")).c_str())) s_.enter(id);
+      if (group && !s_.notes && id != s_.seen.block && ImGui::MenuItem(with_icon(Icon::Windows, tr("Open as a project")).c_str())) s_.open_alone(id);
       if (ImGui::MenuItem(with_icon(Icon::Card, tr("Open card in editor")).c_str())) s_.open_file(b->dir + "/block.ksl");
       if (ImGui::MenuItem(with_icon(Icon::Folder, tr("Open folder")).c_str())) s_.worker.open_block_folder(id);
+      if (!s_.notes && !s_.only_looks() && ImGui::MenuItem(with_icon(Icon::Archive, tr("Export to zip...")).c_str())) s_.ask.zip = id;
       ImGui::EndPopup();
     }
     const bool open = group && (*kept || !f.empty());
@@ -243,7 +245,11 @@ void SideBar::explorer(const Model& m) {
       for (const auto& c : b->children) node(c, depth + 1);
     }
   };
-  for (const auto& id : snap.top_level) node(id, 0);
+  if (s_.seen.block.empty()) {
+    for (const auto& id : snap.top_level) node(id, 0);
+  } else {
+    node(s_.seen.block, 0);
+  }
   ImGui::PopStyleVar();
   ImGui::EndChild();
 }
@@ -308,11 +314,13 @@ void SideBar::search(const Model& m) {
   if (q.empty()) return;
   std::vector<const analysis::BlockRow*> blocks;
   for (const auto& b : snap.blocks) {
+    if (!s_.within(b.id)) continue;
     if (base::contains(base::to_lower(b.id), q) || base::contains(base::to_lower(b.purpose), q)) blocks.push_back(&b);
     if (blocks.size() >= 200) break;
   }
   std::vector<const analysis::PortRow*> ports;
   for (const auto& p : snap.ports) {
+    if (!s_.within(p.block)) continue;
     if (base::contains(base::to_lower(p.name), q) || base::contains(base::to_lower(p.signature), q)) ports.push_back(&p);
     if (ports.size() >= 200) break;
   }

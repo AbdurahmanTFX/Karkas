@@ -38,13 +38,13 @@ layout::Graph graph_of(const Frame& f) {
 void Arrange::buttons(const Model& m) {
   if (undo_ && undo_->view != view_name(m)) undo_.reset();  // another level: no way back
   const bool nested = !m.nested.empty() || !s_.req.expanded.empty() || s_.req.all_levels;
-  ImGui::BeginDisabled(nested || m.graph.nodes.empty() || s_.settings.schema_locked);
+  ImGui::BeginDisabled(nested || m.graph.nodes.empty() || s_.locked());
   const std::string label = nested ? ui::tip(tr("Arrange"), tr("Works on one level: close the opened groups first")) : std::string(tr("Arrange"));
   if (ui::icon_button("tb_arrange", Icon::Arrange, label.c_str())) s_.ask.arrange = true;
   ImGui::EndDisabled();
   if (!undo_) return;
   ImGui::SameLine(0, 2);
-  ImGui::BeginDisabled(s_.settings.schema_locked);
+  ImGui::BeginDisabled(s_.locked());
   if (ui::icon_button("tb_arrange_undo", Icon::Undo, tr("Back to how it was"))) undo(m);
   ImGui::EndDisabled();
 }

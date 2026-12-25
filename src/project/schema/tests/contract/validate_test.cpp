@@ -207,6 +207,14 @@ TEST_CASE("validate: W05 call cycle between leaves") {
   CHECK(w[0].message == "call cycle between a, b");
 }
 
+TEST_CASE("validate: W15 the same block of the library twice") {
+  const std::string cache = std::string(kLeaf) + "origin shop:cache@2\n";
+  Proj p({{"a", cache}, {"b", std::string(kLeaf) + "origin shop:cache@1 lang=cpp\n"}, {"c", std::string(kLeaf) + "origin shop:undo@1\n"}});
+  const auto w = with_code(p.issues(), "W15");
+  REQUIRE(w.size() == 1);
+  CHECK(w[0].str() == "blocks/b/block.ksl:1:1: W W15 b: a is the block cache of the library too: one is enough, whoever calls this one can call that");
+}
+
 TEST_CASE("validate: W06 leaf without inv") {
   Proj p({{"a", "purpose p\nkind leaf\nthread main\n"}});
   auto w = with_code(p.issues(), "W06");

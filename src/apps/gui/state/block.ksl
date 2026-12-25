@@ -13,6 +13,12 @@ fn      open_file(file, line) -> void
 fn      run_command(command) -> void
 fn      settings_changed() -> void
 fn      chat_ai() -> string
+fn      open_alone(block) -> void
+fn      within(id) -> bool
+fn      whole() -> bool
+fn      only_looks() -> bool
+fn      set_task_ai(tier) -> void
+fn      offers(tier) -> vector<models::ModelOffer>
 call    analysis.index:block
 call    edit.init:write_claude_agents
 call    edit.init:write_agent_guide
@@ -31,6 +37,10 @@ call    apps.gui.work.model:load_cleared via=queue
 call    apps.gui.work.sessions:send
 call    apps.gui.work.sessions:find_karkas_cli
 call    apps.gui.work.sessions:current_models
+call    models.catalog:effort_levels
+call    shop.account:load_account
+call    apps.gui.work.sessions:start
+call    models.catalog:model_offers
 use     base.markdown
 use     base.os
 use     base.text

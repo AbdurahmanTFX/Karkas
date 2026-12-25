@@ -156,6 +156,10 @@ std::string node_text(const Catalogue& c, const Node& n, bool russian) {
   if (!limits.empty()) out += "limits: " + base::join(limits, "; ") + "\n";
   for (const auto& r : n.rights) rights.push_back(r.kind + ", " + in(r.why, r.ru));
   if (!rights.empty()) out += "beside computing: " + base::join(rights, "; ") + "\n";
+  std::vector<std::string> spoken;
+  for (const auto& s : n.speaks) spoken.push_back(fmt::format("{}{} {} {}", s.function, s.parameter.empty() ? "" : "." + s.parameter, s.parameter.empty() ? "gives" : "is", s.type));
+  for (const auto& t : n.turns) spoken.push_back(fmt::format("{} turns {} into {}{}", t.function, t.from, t.to, t.loses.empty() ? "" : " and loses " + t.loses));
+  if (!spoken.empty()) out += "common types: " + base::join(spoken, "; ") + "\n";
   std::vector<std::string> code;
   for (const auto& v : n.variants()) {
     const double noticed = n.noticed(v);
@@ -216,6 +220,43 @@ std::string to_text(const Family& f) {
   return out;
 }
 
+std::string types_text(const Catalogue& c, bool russian) {
+  std::string out;
+  for (const auto& t : c.types) {
+    out += fmt::format("{}: {}\n", t.id, russian && !t.ru.empty() ? t.ru : t.means);
+    std::vector<std::string> gives, takes, turns;
+    for (const auto& n : c.nodes) {
+      for (const auto& s : n.speaks) {
+        if (s.type == t.id) (s.parameter.empty() ? gives : takes).push_back(n.id + "." + s.function + (s.parameter.empty() ? "" : "." + s.parameter));
+      }
+      for (const auto& x : n.turns) {
+        if (x.from == t.id) turns.push_back(fmt::format("{} ({}.{})", x.to, n.id, x.function));
+      }
+    }
+    if (!gives.empty()) out += "  given by " + base::join(gives, ", ") + "\n";
+    if (!takes.empty()) out += "  taken by " + base::join(takes, ", ") + "\n";
+    if (!turns.empty()) out += "  becomes " + base::join(turns, ", ") + "\n";
+  }
+  return out;
+}
+
+std::string to_text(const Catalogue& c, const Way& w, bool russian) {
+  const auto means = [&](const std::string& id) {
+    const auto* t = c.type(id);
+    return fmt::format("{}: {}\n", id, t == nullptr ? "" : russian && !t->ru.empty() ? t->ru : t->means);
+  };
+  if (w.steps.empty()) return means(w.from) + "both speak it: hand it on as it is, only its form may need another name\n";
+  auto out = means(w.from) + means(w.to);
+  std::vector<std::string> nodes;
+  for (const auto& s : w.steps) {
+    const auto port = std::ranges::find(s.node->block->ports, s.turn->function, &project::Port::name);
+    out += fmt::format("{} -> {}: {}.{}{}\n", s.turn->from, s.turn->to, s.node->id, port == s.node->block->ports.end() ? s.turn->function : port->signature(),
+                       s.turn->loses.empty() ? "" : ", LOSES " + s.turn->loses + ": ask the human first");
+    if (std::ranges::find(nodes, s.node->id) == nodes.end()) nodes.push_back(s.node->id);
+  }
+  return out + fmt::format("take it: karkas shop take {}\n", base::join(nodes, " "));
+}
+
 std::string offer_text(const std::vector<const Node*>& nodes, bool open) {
   if (nodes.empty()) return {};
   std::string out =
@@ -237,13 +278,25 @@ std::string offer_text(const std::vector<const Node*>& nodes, bool open) {
   return out;
 }
 
+std::string to_text(const Taken& t) {
+  auto out = fmt::format("proposed {}: {}\n", t.change.id, base::join(t.blocks, ", "));
+  for (const auto& n : t.notes) out += "note: " + n + "\n";
+  return out + fmt::format("the cards and the code come with its approval: karkas approve {}\n", t.change.id);
+}
+
 Result<std::string> answer(const std::filesystem::path& root, const Catalogue& c, const Ask& ask, const std::string& from) {
-  if (!ask.take.empty()) {
+  if (ask.join == std::vector<std::string>{"types"}) return types_text(c, ask.russian);
+  if (c.nodes.empty()) return fail("shop", "no ready blocks lie on this computer yet: karkas shop update brings the library");
+  if (!ask.join.empty()) {
+    if (ask.join.size() != 2) return fail("shop", "join takes two: what gives and what takes, `camera_2d.update` `other.show.place`, or two common types");
+    const auto w = way(c, ask.join[0], ask.join[1], ask.how.language);
+    if (!w) return std::unexpected(w.error());
+    return to_text(c, *w, ask.russian);
+  }
+  if (!ask.take.empty() || ask.how.renew) {
     const auto taken = take(root, c, ask.take, ask.how, from);
     if (!taken) return std::unexpected(taken.error());
-    auto out = fmt::format("proposed {}: {}\n", taken->change.id, base::join(taken->blocks, ", "));
-    for (const auto& n : taken->notes) out += "note: " + n + "\n";
-    return out + fmt::format("the cards and the code come with its approval: karkas approve {}\n", taken->change.id);
+    return to_text(*taken);
   }
   if (!ask.needs.empty()) {
     std::vector<project::Claim> needs;

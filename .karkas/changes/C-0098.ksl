@@ -1,0 +1,18 @@
+@change C-0098
+from    mcp
+reason  Blocks of the library come in newer versions while nobody changed their code, what came along goes when nothing needs it (ADR 0112); cards say the types of the code
+status  approved
+--- diff
+~ @block shop.taking
++ fn      idle(schema, catalogue) -> vector<string>
++ fn      tidy(root, catalogue, from) -> Result<Taken>
++ inv     a newer version of a block comes only when its code is as the library gave it, or a person says that it goes all the same
++ inv     what came along with a block goes with it when nothing else needs it, what somebody asked for stays
+~ @block apps.gui.pages
+- call    models.catalog:client_effort_levels
+~ @block apps.gui.shell.frame
+- fn      take_seen_request() -> optional<Another>
++ fn      take_seen_request() -> optional<State::Ask::Another>
+~ @block apps.gui.state
+- fn      offers(tier) -> vector<ModelOffer>
++ fn      offers(tier) -> vector<models::ModelOffer>

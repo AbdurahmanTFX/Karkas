@@ -26,6 +26,7 @@
 #include "kk/project/schema.hpp"
 #include "kk/project/tickets.hpp"
 #include "kk/shop/catalogue.hpp"
+#include "kk/shop/packing.hpp"
 #include "kk/shop/taking.hpp"
 
 #include <fmt/format.h>
@@ -103,6 +104,13 @@ std::uint64_t Worker::post(std::function<void()> job) {
   return number;
 }
 
+void Worker::change(std::function<void()> job) {
+  post([this, job = std::move(job)] {
+    if (!only_looked_at_) return job();
+    message_ = pending_error_ = tr("A ready block is only looked at here. Take it into your project to change it.");
+  });
+}
+
 void Worker::reindex() {
   std::lock_guard lk(mu_);
   files_changed_ = true;
@@ -110,7 +118,7 @@ void Worker::reindex() {
 }
 
 void Worker::propose(MakeEdit make) {
-  post([this, make = std::move(make)] {
+  change([this, make = std::move(make)] {
     pending_.reset();
     pending_error_.clear();
     auto s = project::load_schema(root_);
@@ -151,7 +159,7 @@ void Worker::cancel() {
 }
 
 void Worker::undo() {
-  post([this] {
+  change([this] {
     if (undo_.empty()) return;
     auto e = std::move(undo_.back());
     undo_.pop_back();
@@ -189,7 +197,7 @@ void Worker::refresh_run() {
 }
 
 void Worker::apply_now(MakeEdit make) {
-  post([this, make = std::move(make)] {
+  change([this, make = std::move(make)] {
     auto s = project::load_schema(root_);
     if (!s) {
       message_ = s.error().str();
@@ -285,7 +293,7 @@ void Worker::link_mention(const std::string& src, const std::string& dst) {
 
 // The reader has the promises as the code is; the word of the human is written there, what came of it is said here.
 void Worker::confirm_guarantees(const std::string& part, const std::vector<std::string>& ids) {
-  post([this, part, ids] {
+  change([this, part, ids] {
     reader_->with_book([this, part, ids](const Result<std::shared_ptr<const guarantees::Book>>& book) {
       std::string said;
       if (!book) {
@@ -304,8 +312,28 @@ void Worker::confirm_guarantees(const std::string& part, const std::vector<std::
 }
 
 void Worker::take_nodes(const std::vector<std::string>& nodes, const shop::TakeOptions& how) {
-  post([this, nodes, how] {
-    const auto r = shop::take(root_, shop_.nodes ? *shop_.nodes : shop::open_shop(root_, cfg_), nodes, how, "human");
+  from_library([nodes, how](const fs::path& root, const shop::Catalogue& c) { return shop::take(root, c, nodes, how, "human"); });
+}
+
+void Worker::tidy_library() {
+  from_library([](const fs::path& root, const shop::Catalogue& c) { return shop::tidy(root, c, "human"); });
+}
+
+void Worker::pack_block(const std::string& id) {
+  change([this, id] {
+    const auto r = shop::pack(root_, id, shop::own_blocks(), shop::open_shop(root_, cfg_));
+    packed_.node = r ? r->node : std::string();
+    packed_.error = r ? std::string() : r.error().message;
+    ++packed_.count;
+    message_ = r ? fmt::format(fmt::runtime(tr("{} is among your own blocks now")), r->node) : packed_.error;
+    if (r) shop_.nodes = std::make_shared<const shop::Catalogue>(shop::open_shop(root_, cfg_));
+    files_changed_ = true;
+  });
+}
+
+void Worker::from_library(std::function<Result<shop::Taken>(const fs::path&, const shop::Catalogue&)> asks) {
+  change([this, asks = std::move(asks)] {
+    const auto r = asks(root_, shop_.nodes ? *shop_.nodes : shop::open_shop(root_, cfg_));
     took_.change = r ? r->change.id : std::string();
     took_.error = r ? std::string() : r.error().message;
     ++took_.count;
@@ -322,6 +350,7 @@ void Worker::refresh_shop(bool open, const project::Schema* s) {
   shop_.languages.clear();
   shop_.imported = false;
   shop_.news = shop::news(s->blocks, *shop_.nodes);
+  shop_.idle = shop::idle(*s, *shop_.nodes);
   shop_.open = project::is_auto_lang(s->project);
   if (!shop_.open) {
     for (const auto* l : project::project_languages(s->project)) shop_.languages.push_back(l->id);
@@ -349,7 +378,7 @@ void Worker::save_cleared(Cleared c) {
 }
 
 void Worker::approve_change(const std::string& id) {
-  post([this, id] {
+  change([this, id] {
     auto e = agents::Engine::create(root_, cfg_);
     if (!e) {
       message_ = e.error().message;
@@ -362,7 +391,7 @@ void Worker::approve_change(const std::string& id) {
 }
 
 void Worker::reject_change(const std::string& id) {
-  post([this, id] {
+  change([this, id] {
     edit::ChangeStore store(root_);
     auto r = store.set_status(id, "rejected");
     message_ = r ? id + " " + tr("rejected") : r.error().message;
@@ -371,7 +400,7 @@ void Worker::reject_change(const std::string& id) {
 }
 
 void Worker::save_ticket(const std::string& id, const std::string& text) {
-  post([this, id, text] {
+  change([this, id, text] {
     auto r = project::TicketStore(root_).edit_by_human(id, text);
     if (r) {
       ticket_edit_error_.clear();
@@ -385,7 +414,7 @@ void Worker::save_ticket(const std::string& id, const std::string& text) {
 }
 
 void Worker::edit_change(const std::string& id, const std::string& diff_text) {
-  post([this, id, diff_text] {
+  change([this, id, diff_text] {
     edit::ChangeStore store(root_);
     auto c = store.load(id);
     if (!c) {
@@ -904,6 +933,7 @@ Outcome Worker::outcome(std::uint64_t reading) {
   o.run = run_info_;
   o.note_inserts = inserts_;
   o.took = took_;
+  o.packed = packed_;
   return o;
 }
 

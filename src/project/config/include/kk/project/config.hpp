@@ -24,6 +24,9 @@ struct ModelTier {
   // For provider = "mcp": optional target MCP client id ("agy", "cursor", "claude", "any"...).
   // model of an MCP tier is optional: the model that client should run (headless launch passes it).
   std::string mcp_client;
+  // The AI this one is, with another model (docs/adr/0109): a place that says "claude:sonnet" means the AI `claude` running sonnet. "" = it
+  // has a section of its own in the file.
+  std::string of;
   // Why api_key_env of the file was not taken ("" = it was fine): not a variable name, or the API key itself
   // pasted there. The value is dropped on load and never shown; runs of this tier fail with this text (ADR 0057).
   std::string key_env_error;
@@ -53,6 +56,8 @@ std::string key_env_problem(std::string_view s);
 // Name of the generated Claude Code subagent of a tier (.claude/agents/<name>.md):
 // "karkas-<tier>" in lowercase letters, digits and hyphens (ADR 0013).
 std::string subagent_name(std::string_view tier);
+// The name of an AI of the project with another model, as a place holds it: "claude:sonnet"; `model` "" = as it is.
+std::string with_model(std::string_view tier, std::string_view model);
 
 // A model pinned for a part of the block tree (ADR 0011).
 struct Pin {
@@ -82,6 +87,7 @@ struct ModelMaps {
   std::map<int, std::string> levels;               // [levels]
   std::map<std::string, std::string> block_tiers;  // [blocks]
   std::vector<std::string> escalate;               // [routing] escalate
+  std::string task;                                // [routing] task: the AI of every agent for now, before all of these; "" = none
 };
 
 // [spec] (docs/adr/0095): the formulas of the parts of the blocks and the models that write and use them.
@@ -178,8 +184,13 @@ struct Config {
   // Escalation chain of tiers (weakest first), e.g. ["deepseek_flash", "deepseek"]; empty:
   // local → cheap → medium → strong. A tier outside the chain does not escalate.
   std::vector<std::string> escalate;
-  // [effort]: reasoning effort per role (orchestrator = "low"); beats the tier's effort.
+  std::string task_tier;  // [routing] task: what the chat chose for the task at hand
+  // [effort]: how much a model thinks before it answers (docs/adr/0109). `task` = what the chat asks for the task at hand; a role by its
+  // name; [effort.levels] and [effort.blocks] as the maps of the AIs.
+  std::string task_effort;
   std::map<std::string, std::string> role_effort;
+  std::map<int, std::string> level_effort;
+  std::map<std::string, std::string> block_effort;
   // [agents] auto_approve: a schema change proposed in a ticket is approved at once and the
   // descent goes on, with no human in between ("Auto" in the GUI). Off by default.
   bool auto_approve = false;
@@ -292,9 +303,12 @@ struct Config {
   [[nodiscard]] const ModelTier* tier(std::string_view name) const;
   // The model pinned for agents working on `block` ("" or "root" = the whole project):
   // [blocks] (longest prefix) first, then [levels] by the depth of the block.
-  // The model pinned for a block: [blocks], then [levels] — the latter for a leaf role only with
+  // The model pinned for a block: that of the task, [blocks], then [levels] — the latter for a leaf role only with
   // [routing] levels_for = "all". role "" = a deciding role.
   [[nodiscard]] Pin pin(std::string_view block, std::string_view role = {}) const;
+  // How much an agent thinks ("" = as the model does by itself): what the task asks for, then the block, its level (as for pin()), the role,
+  // last what the AI `tier` itself has.
+  [[nodiscard]] std::string effort(std::string_view block, std::string_view role, std::string_view tier) const;
 };
 
 // Level of a block in the tree: number of path segments ("" / "root" = 0, "game.flow" = 2).

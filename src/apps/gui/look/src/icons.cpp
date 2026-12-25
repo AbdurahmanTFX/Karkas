@@ -384,6 +384,10 @@ const std::array<Sdf, static_cast<std::size_t>(Icon::Count)>& shapes() {
         const auto wave = [&](float y) { return line(p, {{3.4f, y + 1.6f}, {5.6f, y - 0.8f}, {8.6f, y - 1.2f}, {15.4f, y + 1.2f}, {18.4f, y + 0.8f}, {20.6f, y - 1.6f}}, false, 0.055f); };
         return U(wave(8.6f), wave(15.4f));
       },
+      // Bookmark (saved)
+      [](V p) { return line(p, {{6, 3}, {18, 3}, {18, 21.4f}, {12, 16.4f}, {6, 21.4f}}, true); },
+      // Archive (a box with a lid)
+      [](V p) { return U(rect(p, 2.6f, 3.6f, 21.4f, 8.6f, 1.2f), U(line(p, {{4.6f, 8.6f}, {4.6f, 20.4f}, {19.4f, 20.4f}, {19.4f, 8.6f}}), line(p, {{9.8f, 12.8f}, {14.2f, 12.8f}}))); },
   };
   return s;
 }

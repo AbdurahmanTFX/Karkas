@@ -1,0 +1,8 @@
+@block base.zip
+purpose writes a zip archive without a library for it
+kind    leaf
+thread  any
+fn      write_zip(file, entries, step) -> Result<Zipped>
+use     base.os
+use     base.text
+inv     an archive that was not finished is not left behind, a file that is there is not written over

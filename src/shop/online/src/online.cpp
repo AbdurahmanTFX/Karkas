@@ -365,6 +365,19 @@ Result<Updated> update(const Get& get, const fs::path& store, const UpdateOption
   return out;
 }
 
+Result<std::string> unpack(const std::string& text, const fs::path& folder) {
+  const auto j = json::parse(text, nullptr, false);
+  Entry e{.id = {}, .name = base::json_str(j, "name"), .version = number(j, "version"), .file = {}, .sha256 = base::sha256_hex(text), .size = text.size(), .all = {}};
+  e.id = e.name.substr(e.name.find('/') + 1);
+  if (e.size > kMostBlock || !plain(e.id, "")) return fail("library", "this is no file of a block: karkas shop bundle makes one");
+  const auto files = unpacked(e, text);
+  if (!files) return std::unexpected(files.error());
+  for (const auto& [path, content] : *files) {
+    if (auto w = base::write_file(folder / e.id / fs::path(path), content); !w) return std::unexpected(w.error());
+  }
+  return e.id;
+}
+
 Result<std::string> bundle(const Catalogue& library, const Node& n) {
   if (const auto lacks = lacking(library, n); !lacks.empty()) return fail("library", fmt::format("{} lacks: {}", n.id, base::join(lacks, "; ")));
   return packed(n);
@@ -490,7 +503,7 @@ std::vector<News> news(const std::vector<project::Block>& blocks, const Catalogu
 std::string to_text(const News& n) {
   auto text = n.block + ":";
   if (!n.withdrawn.empty()) text += fmt::format(" version {} of {} was withdrawn: {}", n.version, n.node, n.withdrawn);
-  if (n.newer != 0) text += fmt::format("{} the library has version {} of {}, this is version {}", n.withdrawn.empty() ? "" : ".", n.newer, n.node, n.version);
+  if (n.newer != 0) text += fmt::format("{0} the library has version {1} of {2}, this is version {3}: karkas shop renew {4}", n.withdrawn.empty() ? "" : ".", n.newer, n.node, n.version, n.block);
   return text;
 }
 

@@ -394,7 +394,8 @@ TEST_CASE("discover: disconnect_api takes out every tier of the AI and the pins 
   auto oll = models::api_from_preset("ollama");
   REQUIRE(oll);
   REQUIRE(models::add_api_tier(proj, "local", *oll));    // another AI stays
-  REQUIRE(project::write_config_value(proj, "roles", "architect", std::string("deepseek")));
+  REQUIRE(project::write_config_value(proj, "roles", "architect", std::string("deepseek:deepseek-reasoner")));  // with another of its models
+  REQUIRE(project::write_config_value(proj, "routing", "task", std::string("deepseek")));
   REQUIRE(project::write_config_value(proj, "levels", "2", std::string("strong")));
   REQUIRE(project::write_config_value(proj, "mcp.blocks", "game.flow", std::string("cheap")));
   REQUIRE(project::write_config_value(proj, "roles", "tester", std::string("local")));
@@ -402,14 +403,15 @@ TEST_CASE("discover: disconnect_api takes out every tier of the AI and the pins 
   auto r = models::disconnect_api(proj, *ds);
   REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
   CHECK(r->tiers == std::vector<std::string>{"cheap", "deepseek", "medium", "strong"});
-  CHECK(r->unpinned.size() == 3);
+  CHECK(r->unpinned.size() == 4);
   CHECK(base::contains(r->summary, "DeepSeek"));
   auto cfg = project::load_config(proj);
   REQUIRE(cfg);
   for (const char* t : {"strong", "medium", "cheap", "deepseek"}) CHECK_MESSAGE(cfg->tier(t) == nullptr, t);
   CHECK(cfg->tier("local") != nullptr);
   CHECK(cfg->api_maps.roles.at("tester") == "local");
-  CHECK(cfg->api_maps.roles.at("architect") != "deepseek");
+  CHECK_FALSE(cfg->api_maps.roles.at("architect").starts_with("deepseek"));
+  CHECK(cfg->task_tier.empty());
   CHECK_FALSE(cfg->api_maps.levels.contains(2));
   CHECK_FALSE(cfg->mcp_maps.block_tiers.contains("game.flow"));
   // Nothing of it is left: it says so.

@@ -129,6 +129,7 @@ class Chat {
   [[nodiscard]] std::string current_ticket() const;
   [[nodiscard]] std::uint64_t serial() const;  // changes with every new entry
   [[nodiscard]] std::vector<ChatEntry> entries() const;
+  void look_again();  // another window or tab of this project may have written into the conversation
   void clear();  // forgets the conversation (chat.jsonl) and what waits in it
   // Blocks until the command ends (tests); false on timeout.
   bool wait(std::chrono::milliseconds timeout);

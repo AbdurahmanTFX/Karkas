@@ -81,13 +81,8 @@ models::Request first_request(const project::Config& cfg, const AgentSpec& spec,
     req.max_tokens = req.max_tokens > 0 ? std::min(req.max_tokens, cfg.max_output_tokens_routing) : cfg.max_output_tokens_routing;
   }
   req.cache_ttl = cfg.cache_ttl;
-  // [effort] per role beats the tier's effort: a dispatch decision rarely needs deep reasoning.
   const std::string role_name = role_name_of(spec);
-  if (auto e = cfg.role_effort.find(role_name); e != cfg.role_effort.end()) {
-    req.effort = e->second;
-  } else {
-    req.effort = tier.effort;
-  }
+  req.effort = cfg.effort(spec.block, role_name, spec.tier);
   if (tier.provider == "anthropic" &&
       (tier.fallbacks == "default" || (tier.fallbacks == "auto" && models::supports_default_fallback(tier.model)))) {
     req.fallbacks = "default";

@@ -1,0 +1,37 @@
+@change C-0101
+from    mcp
+reason  A project and a block of it go into a zip, a group says which of its blocks the library takes (ADR 0115)
+status  approved
+--- diff
++ @block base.zip
++ purpose writes a zip archive without a library for it
++ kind    leaf
++ thread  any
++ fn      write_zip(file, entries, step) -> Result<Zipped>
++ use     base.os
++ use     base.text
++ inv     an archive that was not finished is not left behind, a file that is there is not written over
++ @block edit.export
++ purpose a project or one block of it as a zip, to keep or to send
++ kind    leaf
++ thread  any
++ fn      going_out(root, choice) -> Result<Outgoing>
++ fn      export_file(root, what) -> filesystem::path
++ fn      export_zip(root, what, file, step) -> Result<Zipped>
++ call    analysis.facts:collect_code_files
++ call    base.zip:write_zip
++ use     base.os
++ use     base.text
++ use     project.model
++ use     project.schema
++ inv     what git leaves out stays out, unless the whole folder was asked for
++ inv     a block brings the blocks it uses, what it lies in keeps its place
+~ @block apps.cli
++ call    edit.export:export_zip
+~ @block shop.packing
++ fn      refusal(schema, block) -> string
+~ @block apps.gui.shell.frame
++ call    edit.export:going_out
++ call    edit.export:export_zip
++ call    shop.packing:refusal
++ call    apps.gui.work.model:pack_block via=queue

@@ -16,7 +16,7 @@ using base::contains;
 namespace {
 
 struct Library : Setup {
-  shop::Catalogue shelves = shop::built_in();
+  shop::Catalogue shelves = shop::open_shop({}, {});
   Library() { write(d / "project.ksl", "@project pages\nlang    python\n"); }
   void names(const json& blocks, const std::string& missing = {}) {
     json answer = {{"blocks", blocks}};

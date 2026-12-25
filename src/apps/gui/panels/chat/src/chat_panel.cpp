@@ -35,6 +35,7 @@
 #include "kk/gui/state.hpp"
 #include "kk/gui/theme.hpp"
 #include "kk/gui/theme_colors.hpp"
+#include "kk/gui/tier_combo.hpp"
 #include "kk/gui/tiles.hpp"
 #include "kk/gui/time_text.hpp"
 #include "kk/gui/widgets.hpp"
@@ -126,7 +127,7 @@ void ChatPanel::follow_selection(const Model& m) {
     if (picks_changed && !s_.lit.picked.empty()) {
       s_.chat_scope = {ChatScope::Kind::Block, base::join(s_.lit.picked, ", ")};
     } else if (s_.lit.picked.empty()) {
-      s_.chat_scope = s_.req.selected.empty() ? ChatScope{} : ChatScope{ChatScope::Kind::Block, s_.req.selected};
+      s_.chat_scope = s_.req.selected.empty() || !s_.within(s_.req.selected) ? whole() : ChatScope{ChatScope::Kind::Block, s_.req.selected};
     }
   }
   if (s_.req.ticket != scope_seen_ticket_) {
@@ -141,8 +142,10 @@ void ChatPanel::follow_selection(const Model& m) {
   if (s_.chat_scope.kind == ChatScope::Kind::Ticket) {
     known = std::any_of(m.snap->tickets.begin(), m.snap->tickets.end(), [&](const analysis::TicketRow& t) { return t.id == s_.chat_scope.id; });
   }
-  if (!known) s_.chat_scope = {};
+  if (!known) s_.chat_scope = whole();
 }
+
+ChatScope ChatPanel::whole() const { return s_.seen.block.empty() ? ChatScope{} : ChatScope{ChatScope::Kind::Block, s_.seen.block}; }
 
 // --- the conversation ---------------------------------------------------------------------------
 
@@ -643,7 +646,8 @@ void ChatPanel::scope_menu(const Model* m) {
       s_.ask.chat_box = true;
     }
   };
-  item(Icon::Home, s_.notes ? tr("All notes") : tr("Whole project"), {});
+  if (s_.seen.block.empty()) item(Icon::Home, s_.notes ? tr("All notes") : tr("Whole project"), {});
+  else item(Icon::Home, s_.seen.block, whole());  // the tab is of this block
   // The blocks selected with Ctrl+Shift, the block selected on the schema (or the one the scope names), the ticket.
   if (!s_.lit.picked.empty()) {
     const auto ids = base::join(s_.lit.picked, ", ");
@@ -688,6 +692,42 @@ void ChatPanel::options_menu(bool inside_editor) {
       ImGui::EndMenu();
     }
     ImGui::Separator();
+  }
+  // Which model works at the task at hand, before what is chosen for the roles, levels and blocks (docs/adr/0109).
+  if (!ai_.cfg().models.empty() && ImGui::BeginMenu(with_icon(Icon::Chip, tr("Model")).c_str())) {
+    const std::string now = ai_.cfg().task_tier;
+    std::string pick = now;
+    if (ImGui::MenuItem(tr("as chosen for each place"), nullptr, now.empty())) pick.clear();
+    ImGui::Separator();
+    for (const auto& [name, t] : ai_.cfg().models) {
+      if (!t.of.empty()) continue;
+      const auto& offers = ai_.offers(name);
+      if (offers.empty()) {
+        if (ImGui::MenuItem(ai_.tier_label(name).c_str(), nullptr, now == name)) pick = name;
+        continue;
+      }
+      if (!ImGui::BeginMenu(ai_.tier_label(name).c_str())) continue;
+      if (ImGui::MenuItem(tr("as this AI has it"), nullptr, now == name)) pick = name;
+      ImGui::Separator();
+      const auto* with = ai_.cfg().tier(now);
+      const std::string running = with != nullptr && with->of == name ? ai_.model_name(now) : std::string();
+      for (const auto& o : offers) {
+        if (ImGui::MenuItem(fmt::format("{}##{}", o.name, o.model).c_str(), nullptr, o.name == running)) pick = project::with_model(name, o.model);
+      }
+      ImGui::EndMenu();
+    }
+    ImGui::EndMenu();
+    if (pick != now) ai_.set_task_ai(pick);
+  }
+  // How much the models think at the task at hand, before what the roles and blocks have (docs/adr/0109).
+  if (ImGui::BeginMenu(with_icon(Icon::Sliders, tr("How much they think")).c_str())) {
+    const std::string now = ai_.cfg().task_effort;
+    if (ImGui::MenuItem(tr("as each AI has it"), nullptr, now.empty())) ai_.set_effort("", "task", "");
+    ImGui::Separator();
+    for (const auto& level : models::client_effort_levels("")) {
+      if (ImGui::MenuItem(effort_name(level).c_str(), nullptr, now == level)) ai_.set_effort("", "task", level);
+    }
+    ImGui::EndMenu();
   }
   if (ImGui::MenuItem(with_icon(Icon::Bolt, tr("Approve changes by itself")).c_str(), nullptr, ai_.cfg().auto_approve)) ai_.set_auto(!ai_.cfg().auto_approve);
   if (ImGui::MenuItem(with_icon(Icon::Chip, tr("AI settings...")).c_str())) ai_.open_pages();
@@ -862,6 +902,21 @@ void ChatPanel::input_box(const Model* m, ImVec2 a, float w, float h, bool insid
         if (!ai_.cfg().tester_on) ai_.set_agent_on("tester", true);
         if (!ai_.cfg().designer_on) ai_.set_agent_on("designer", true);
       }
+    }
+  }
+  if (const std::string tier = ai_.cfg().task_tier; !tier.empty()) {
+    const auto name = ai_.model_name(tier);
+    const std::string t = with_icon(Icon::Chip, name.empty() ? tier : name);
+    if (left() > ui::chip_width(t)) {
+      ImGui::SameLine(0, 6);
+      if (ui::chip("model_on", t, theme::kAccentSoft, tr("For every agent until you switch it off; click to switch it off"), ImGui::GetTextLineHeight() + 8)) ai_.set_task_ai("");
+    }
+  }
+  if (!ai_.cfg().task_effort.empty()) {
+    const std::string t = with_icon(Icon::Sliders, fmt::format(fmt::runtime(tr("Thinking: {}")), effort_name(ai_.cfg().task_effort)));
+    if (left() > ui::chip_width(t)) {
+      ImGui::SameLine(0, 6);
+      if (ui::chip("effort_on", t, theme::kAccentSoft, tr("For every agent until you switch it off; click to switch it off"), ImGui::GetTextLineHeight() + 8)) ai_.set_effort("", "task", "");
     }
   }
   if (ai_.cfg().auto_approve) {

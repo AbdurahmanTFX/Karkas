@@ -80,20 +80,25 @@ VoidResult unpin_tiers(std::string& text, const project::Config& was, const std:
     unpinned.push_back(sec + "." + key);
     return {};
   };
+  // "claude:sonnet" is of the AI `claude` (docs/adr/0109).
+  const auto of_them = [&](const std::string& tier) { return tiers.contains(tier) || tiers.contains(tier.substr(0, tier.find(':'))); };
   for (const auto& [prefix, maps] : {std::pair<std::string, const project::ModelMaps*>{"", &was.api_maps}, {"mcp.", &was.mcp_maps}}) {
     for (const auto& [role, tier] : maps->roles) {
-      if (!tiers.contains(tier)) continue;
+      if (!of_them(tier)) continue;
       if (auto r = unpin(prefix + "roles", role); !r) return r;
     }
     for (const auto& [level, tier] : maps->levels) {
-      if (!tiers.contains(tier)) continue;
+      if (!of_them(tier)) continue;
       if (auto r = unpin(prefix + "levels", std::to_string(level)); !r) return r;
     }
     for (const auto& [block, tier] : maps->block_tiers) {
-      if (!tiers.contains(tier)) continue;
+      if (!of_them(tier)) continue;
       if (auto r = unpin(prefix + "blocks", block); !r) return r;
     }
-    if (std::any_of(maps->escalate.begin(), maps->escalate.end(), [&](const std::string& t) { return tiers.contains(t); })) {
+    if (of_them(maps->task)) {
+      if (auto r = unpin(prefix + "routing", "task"); !r) return r;
+    }
+    if (std::any_of(maps->escalate.begin(), maps->escalate.end(), of_them)) {
       escalations.push_back("[" + prefix + "routing] escalate");
     }
   }

@@ -20,6 +20,10 @@ call    apps.gui.work.model:take_nodes via=queue
 call    apps.gui.work.sessions:start
 call    shop.online:updated_from
 call    apps.gui.work.model:reload_config via=queue
+call    apps.gui.state:settings_changed
+call    shop.taking:lay_alone
+call    shop.rules:lacking
+call    apps.gui.work.model:tidy_library via=queue
 use     agents.types
 use     base.text
 use     project.model
@@ -29,3 +33,5 @@ use     base.os
 use     project.config
 inv     what is taken here is a change of the schema that waits for its approval
 inv     no model is asked before somebody asks for it
+inv     a block goes to the moderator only when nothing is lacking and the person says that the code may be given away
+inv     the library opens to whoever is signed in there

@@ -132,7 +132,7 @@ void Dropping::land(const DropSpot& spot, ImVec2 min, ImVec2 max, Box lit) {
   if (carried == nullptr) return ImGui::EndDragDropTarget();
   const std::string node = static_cast<const char*>(carried->Data);
   std::string where;
-  if (s_.settings.schema_locked) {
+  if (s_.locked()) {
     where = with_icon(Icon::Lock, tr("The schema is locked"));
     ImGui::SetMouseCursor(ImGuiMouseCursor_NotAllowed);
   } else {

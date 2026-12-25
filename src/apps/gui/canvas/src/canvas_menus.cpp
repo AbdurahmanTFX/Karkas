@@ -33,9 +33,9 @@ void danger(auto&& items) {
 
 void hint(Icon i, const char* text) { ImGui::TextDisabled("%s", with_icon(i, text).c_str()); }
 
-void locked_hint() {
+void locked_hint(const State& s) {
   ImGui::Separator();
-  hint(Icon::Lock, tr("The schema is locked"));
+  hint(Icon::Lock, s.only_looks() ? tr("Only to look at") : tr("The schema is locked"));
 }
 
 std::string link_label(const LinkDesc& l) {
@@ -111,7 +111,7 @@ void CanvasMenus::draw_line_menu(const Frame& f) {
   ImGui::Separator();
   if (f.locked) {  // what the line carries, nothing to change
     for (std::size_t i = 0; i < std::min(links_.size(), kShownLinks); ++i) ImGui::TextUnformatted(link_label(links_[i]).c_str());
-    locked_hint();
+    locked_hint(s_);
     return;
   }
   if (bends_.points.contains(line_key_) && item(Icon::Undo, tr("Straighten the line"))) {
@@ -149,6 +149,7 @@ void CanvasMenus::draw_block_menu(Frame& f) {
   const bool group = b != nullptr && b->kind == "group";
   auto open_item = [&] {
     if (group && item(Icon::Layers, tr("Open"))) f.go_into = id;
+    if (group && !s_.notes && item(Icon::Windows, tr("Open as a project"))) s_.open_alone(id);
   };
   if (!s_.notes) open_item();
   if (!s_.is_picked(id) && item(Icon::CheckCircle, tr("Add to the selection"))) s_.pick(id);
@@ -171,7 +172,7 @@ void CanvasMenus::note_items(Frame& f, const analysis::BlockRow* b) {
   }
   if (f.locked) {
     open_folder_item(b);
-    locked_hint();
+    locked_hint(s_);
     return;
   }
   if (b != nullptr && item(Icon::Card, tr("Rename..."))) {
@@ -195,8 +196,12 @@ void CanvasMenus::locked_items(Frame& f, const analysis::BlockRow* b) {
   (void)f;
   if (b != nullptr && item(Icon::Card, tr("Open card in editor"))) s_.open_file(b->dir + "/block.ksl");
   open_folder_item(b);
-  pin_item(b);  // not a schema change
-  locked_hint();
+  if (!s_.only_looks()) {  // no schema changes
+    pin_item(b);
+    own_item(b);
+    zip_item(b);
+  }
+  locked_hint(s_);
 }
 
 void CanvasMenus::block_items(Frame& f, const analysis::BlockRow* b) {
@@ -214,6 +219,8 @@ void CanvasMenus::block_items(Frame& f, const analysis::BlockRow* b) {
   open_folder_item(b);
   ImGui::Separator();
   pin_item(b);
+  own_item(b);
+  zip_item(b);
   ImGui::Separator();
   if (design) {
     hint(Icon::Sketch, tr("Design mode: only the sketch changes"));
@@ -229,6 +236,17 @@ void CanvasMenus::pin_item(const analysis::BlockRow* b) {
   if (b == nullptr || !item(Icon::Pin, tr("Pin an instruction..."))) return;
   s_.dialog.pin_group = b->kind == "group";
   s_.dialog.open = "pin";
+}
+
+// A copy of the block among the person's own blocks, from where any project takes it and the library of all gets it (docs/adr/0113).
+void CanvasMenus::own_item(const analysis::BlockRow* b) {
+  if (b == nullptr || b->kind != "leaf" || !item(Icon::Library, tr("Add to my blocks"))) return;
+  s_.worker.pack_block(b->id);
+  s_.open_library();
+}
+
+void CanvasMenus::zip_item(const analysis::BlockRow* b) {
+  if (b != nullptr && item(Icon::Archive, tr("Export to zip..."))) s_.ask.zip = b->id;
 }
 
 void CanvasMenus::open_folder_item(const analysis::BlockRow* b) {
@@ -248,7 +266,9 @@ void CanvasMenus::draw_empty_menu(Frame& f, Lines& lines) {
   }
   if (item(Icon::Folder, tr("Show project folder"))) s_.worker.open_folder("");
   ImGui::Separator();
-  if (f.locked) {
+  if (s_.only_looks()) {
+    hint(Icon::Lock, tr("Only to look at"));
+  } else if (f.locked) {
     if (item(Icon::Unlock, tr("Free the schema"))) canvas_.set_locked(false);
   } else if (item(Icon::Lock, tr("Lock the schema"))) {
     canvas_.set_locked(true);

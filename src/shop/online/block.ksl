@@ -10,6 +10,7 @@ fn      to_json(updated) -> string
 fn      updated_from(json) -> Updated
 fn      bundle(library, node) -> Result<string>
 fn      release(catalogue, get, post, options) -> Result<Released>
+fn      unpack(text, folder) -> Result<string>
 call    base.seal:sha256_hex
 call    base.seal:sign
 call    base.seal:signed_by

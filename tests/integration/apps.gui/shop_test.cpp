@@ -88,24 +88,40 @@ TEST_CASE("window: the shop beside imported code, and with the language still op
 
 TEST_CASE("window: the page of the shop hears of a newer version of a block the project took, and reads what an update brought (ADR 0105)") {
   const test::TempDir store, p;
+  const auto karkas = shop::open_shop({}, {});
+  const auto* camera = karkas.find("camera_2d");
+  REQUIRE(camera != nullptr);
+  for (const auto& [path, text] : camera->files) test::write(store / ("blocks/camera_2d/" + path), text);
   const test::Env there("KARKAS_LIBRARY", store.path().string());
   test::write(p / "project.ksl", "@project post\nlang    python\n");
-  test::write(p / "blocks/view/block.ksl", "@block view\npurpose where to look\nkind    leaf\norigin  shop:camera_2d@1\n");
+  test::write(p / "blocks/view/block.ksl", "@block view\npurpose where to look\nkind    leaf\norigin  shop:camera_2d@2\n");
   gui::Worker w(p.path(), project::Config{}, [] {});
   gui::Request r;
   r.shop = true;
   w.set_request(r);
   auto m = wait_for(w, [](const gui::Model& x) { return x.shop.nodes != nullptr && x.snap != nullptr; });
   REQUIRE(m);
-  const auto* camera = m->shop.nodes->find("camera_2d");
-  REQUIRE(camera != nullptr);
   CHECK(m->shop.news.empty());
 
-  for (const auto& [path, text] : camera->files) test::write(store / ("blocks/camera_2d/" + path), text);
-  test::write(store / "blocks/camera_2d/node.ksl", base::replace_all(camera->card, "version 1\n", "version 9\n"));
+  test::write(store / "blocks/camera_2d/node.ksl", base::replace_all(camera->card, "version 2\n", "version 9\n"));
   w.reload_config();
   m = wait_for(w, [](const gui::Model& x) { return !x.shop.news.empty(); });
   REQUIRE(m);
   CHECK(m->shop.nodes->find("camera_2d")->online);
-  CHECK(m->shop.news == std::vector<shop::News>{{.block = "view", .node = "camera_2d", .version = 1, .newer = 9, .withdrawn = ""}});
+  CHECK(m->shop.news == std::vector<shop::News>{{.block = "view", .node = "camera_2d", .version = 2, .newer = 9, .withdrawn = ""}});
+}
+
+TEST_CASE("window: in a tab that is only for looking nothing is written, it says why (ADR 0111)") {
+  const test::TempDir p;
+  test::write(p / "project.ksl", "@project post\nlang    python\n");
+  test::write(p / "blocks/view/block.ksl", "@block view\npurpose where to look\nkind    leaf\nthread  main\n");
+  gui::Worker w(p.path(), project::Config{}, [] {});
+  w.only_look();
+  w.set_request({});
+  REQUIRE(wait_for(w, [](const gui::Model& x) { return x.snap != nullptr; }));
+  w.take_nodes({"cache"}, {});
+  const auto m = wait_for(w, [](const gui::Model& x) { return base::contains(x.message, "only looked at"); });
+  REQUIRE(m);
+  CHECK(m->changes.empty());
+  CHECK(std::filesystem::exists(p / "blocks/view/block.ksl"));
 }

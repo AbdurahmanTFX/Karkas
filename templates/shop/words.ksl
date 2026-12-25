@@ -64,6 +64,10 @@ type    view_place "the place in the world a camera looks at"
 type    smooth_view is=view_place "one that comes near its aim without jerks"
 type    view_lag is=amount "how far a camera is behind whom it follows"
 type    wait_time is=amount "seconds until something is due or allowed"
+type    turned_place "a place of a picture with y going the other way"
+type    place_share "a place as parts of the width and height of its picture"
+type    color_value "a colour as numbers"
+type    color_word of=color_value "a colour as the web writes it"
 
 # who may do what
 type    password "what only its owner knows"

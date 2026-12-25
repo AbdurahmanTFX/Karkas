@@ -127,8 +127,10 @@ void Inspector::promises(const Model& m, const analysis::BlockRow& b) {
 }
 
 void Inspector::conditions_tab(const Model& m, const analysis::BlockRow& b) {
-  team_block(m, b.id);
-  if (ui::section(ui::counted(tr("REMARKS AND REQUESTS"), marks_.remarks(b.id), "###remarks").c_str())) remarks_of(b.id);
+  if (!s_.only_looks()) {
+    team_block(m, b.id);
+    if (ui::section(ui::counted(tr("REMARKS AND REQUESTS"), marks_.remarks(b.id), "###remarks").c_str())) remarks_of(b.id);
+  }
   s_.req.agent_view = ui::section((std::string(tr("WHAT THE AGENTS SEE")) + "###view").c_str(), false);
   if (s_.req.agent_view) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::col(theme::kEditorBg));
@@ -139,7 +141,7 @@ void Inspector::conditions_tab(const Model& m, const analysis::BlockRow& b) {
     ImGui::EndChild();
     ImGui::PopStyleColor();
   }
-  if (ui::section(ui::counted(tr("PINNED"), marks_.pins(b.id), "###pins").c_str())) pins_of(b.id, b.dir, b.kind == "group");
+  if (!s_.only_looks() && ui::section(ui::counted(tr("PINNED"), marks_.pins(b.id), "###pins").c_str())) pins_of(b.id, b.dir, b.kind == "group");
 }
 
 }  // namespace kk::gui

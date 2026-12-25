@@ -13,6 +13,7 @@ std::optional<Options> parse_options(const std::vector<std::string>& args) {
     const std::string& a = args[i];
     auto next = [&]() -> std::string { return i + 1 < args.size() ? args[++i] : ""; };
     if (a == "--project" || a == "-C") o.project = next();
+    else if (a == "--beside") o.beside.push_back(next());
     else if (a == "--scope") o.scope = next();
     else if (a == "--select") o.select = next();
     else if (a == "--all-levels") o.all_levels = true;
@@ -49,7 +50,7 @@ std::optional<Options> parse_options(const std::vector<std::string>& args) {
 }
 
 const char* usage_text() {
-  return "usage: karkas-gui [--project <dir>] [--scope <block>] [--select <block>] [--all-levels]\n"
+  return "usage: karkas-gui [--project <dir>] [--beside <dir>]... [--scope <block>] [--select <block>] [--all-levels]\n"
          "                  [--lang en|ru] [--block-scale F] [--settings] [--project-settings] [--chat] [--script \"...\"]\n"
          "                  [--drag x1,y1,x2,y2] [--layout file.ini] [--prototype]\n"
          "                  [--frames N] [--screenshot out.png] [--size WxH] [--show] [--max-seconds S]\n"

@@ -192,6 +192,7 @@ struct Checker {
     files();
     call_cycles();
     shapes();
+    doubles();
   }
 
   // W14: data one block makes and a third one gets, in a language without declared types: its keys stand on no card, and the two
@@ -208,6 +209,17 @@ struct Checker {
             fmt::format("{} gets its {} from {}(), and no note says what is in it: note {}: {{ key, key }}", b.id, h.param, h.source_fn, h.source_fn),
             port != nullptr ? port->line : source->line, 1);
       }
+    }
+  }
+
+  // W15: one block of the library stands in the project twice: two copies of the same code to look after (docs/adr/0112).
+  void doubles() {
+    std::map<std::string, const Block*> first;
+    for (const auto& b : s.blocks) {
+      const auto from = b.from_shop();
+      if (!from) continue;
+      const auto [it, fresh] = first.emplace(from->node, &b);
+      if (!fresh) add("W15", 'W', &b, fmt::format("{} is the block {} of the library too: one is enough, whoever calls this one can call that", it->second->id, from->node), b.line, 1);
     }
   }
 

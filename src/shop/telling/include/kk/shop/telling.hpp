@@ -23,7 +23,10 @@ std::string node_text(const Catalogue& c, const Node& n, bool russian = false);
 // The nodes a description found, under each what it has of every line of it.
 std::string to_text(const Catalogue& c, const std::vector<Hit>& hits, bool russian = false);
 std::string to_text(const Choice& c);
+std::string to_text(const Taken& t);  // the change that waits
 std::string to_text(const Family& f);
+std::string types_text(const Catalogue& c, bool russian = false);  // the common types, and who speaks them (docs/adr/0114)
+std::string to_text(const Catalogue& c, const Way& w, bool russian = false);
 // For whoever designs the project: how a card takes a node, and the nodes it may take. `open`: the language is not chosen yet.
 std::string offer_text(const std::vector<const Node*>& nodes, bool open = false);  // "" without nodes
 
@@ -35,6 +38,7 @@ struct Ask {
   std::vector<std::string> needs;  // the smallest choices that guarantee this: "keeps(session)", "passwords.G1"
   std::vector<std::string> take;   // a change that brings these; it waits for its approval
   TakeOptions how;                 // of `take`
+  std::vector<std::string> join;   // two places or common types: how what the first gives becomes what the second takes; "types": all of them
   bool russian = false;
 };
 // `from` is who proposes the change of `take`.

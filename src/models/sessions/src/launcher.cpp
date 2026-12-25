@@ -235,6 +235,9 @@ std::vector<std::string> RunLauncher::command_for(const McpTurn& t, const std::s
     return own ? cfg_.mcp_launch_command : std::string(id);
   };
   const bool own_model = !mdl.empty() && mdl != t.tier;
+  // How much the model thinks (ADR 0109). A level the client does not know is not passed: it would not start.
+  const auto levels = client_effort_levels(client);
+  const std::string effort = std::ranges::find(levels, t.effort) != levels.end() ? t.effort : std::string();
 
   if (client == "custom") {
     auto tokens = split_command_template(cfg_.mcp_launch_template);
@@ -243,6 +246,7 @@ std::vector<std::string> RunLauncher::command_for(const McpTurn& t, const std::s
       tok = base::replace_all(tok, "{model}", mdl);
       tok = base::replace_all(tok, "{tier}", t.tier);
       tok = base::replace_all(tok, "{run}", t.run);
+      tok = base::replace_all(tok, "{effort}", t.effort);
       tok = base::replace_all(tok, "{mcp_config}", mcp_cfg);
       tok = base::replace_all(tok, "{project}", root_.string());
     }
@@ -261,6 +265,10 @@ std::vector<std::string> RunLauncher::command_for(const McpTurn& t, const std::s
                                   "mcp_servers.karkas.command=" + json(cli_).dump(),
                                   "-c",
                                   "mcp_servers.karkas.args=" + server_args(root_, "codex").dump()};
+    if (!effort.empty()) {
+      a.emplace_back("-c");
+      a.push_back("model_reasoning_effort=" + json(effort).dump());
+    }
     if (own_model) {
       a.emplace_back("-m");
       a.push_back(mdl);
@@ -286,9 +294,15 @@ std::vector<std::string> RunLauncher::command_for(const McpTurn& t, const std::s
     // agy`), which the environment of the session sends to this project and limits to the two tools (ADR 0090).
     std::vector<std::string> a = {bin("agy"), "-p", prompt, "--dangerously-skip-permissions", "--disable-slash-commands",
                                   "--output-format", "json"};  // its result names the tokens (ADR 0090)
+    // Most of its models say in their name how much they think: that is the one asked for then, and nothing contradicts it.
+    const auto known = own_model ? known_client_models("agy") : std::vector<std::string>{};
+    if (!effort.empty() && !names_its_effort(mdl, known)) {
+      a.emplace_back("--effort");
+      a.push_back(effort);
+    }
     if (own_model) {
       a.emplace_back("--model");
-      a.push_back(mdl);
+      a.push_back(model_that_thinks(mdl, effort, known));
     }
     return a;
   }
@@ -328,6 +342,7 @@ std::vector<std::string> RunLauncher::command_for(const McpTurn& t, const std::s
       "--disable-slash-commands"};
   // An MCP tier without a model (its client's own choice, ADR 0056): the session runs Claude Code's default model.
   if (!mdl.empty()) a.insert(a.begin() + 3, {"--model", mdl});
+  if (!effort.empty()) a.insert(a.begin() + 3, {"--effort", effort});
   if (cfg_.mcp_launch_budget_usd > 0) {
     a.emplace_back("--max-budget-usd");
     a.push_back(fmt::format("{}", cfg_.mcp_launch_budget_usd));

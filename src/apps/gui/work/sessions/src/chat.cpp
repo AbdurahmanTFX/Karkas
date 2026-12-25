@@ -298,6 +298,16 @@ std::vector<ChatEntry> Chat::entries() const {
   return entries_;
 }
 
+void Chat::look_again() {
+  std::lock_guard lk(mu_);
+  if (busy_ || runs_) return;  // what is said now is written by this one
+  auto now = project::load_conversation(root_);
+  if (now.size() > kMaxEntries) now.erase(now.begin(), now.end() - static_cast<long>(kMaxEntries));
+  if (now.size() == entries_.size() && (now.empty() || now.back().text == entries_.back().text)) return;
+  entries_ = std::move(now);
+  ++serial_;
+}
+
 void Chat::clear() {
   std::lock_guard lk(mu_);
   entries_.clear();

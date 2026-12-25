@@ -1,0 +1,49 @@
+@node colors
+by      karkas
+ru      переводит цвет: доли от 0 до 1, байты от 0 до 255, текст #rrggbb
+find    color colour rgb rgba hex convert bytes float css sdl_color цвет цвета перевод байты текст палитра прозрачность
+group   app
+version 1
+not     it knows no other room of colours than sRGB and mixes none
+not_ru  не знает других цветовых пространств, кроме sRGB, и не смешивает цвета
+not     it knows no names of colours: red, orange
+not_ru  не знает названий цветов: red, orange
+turn    color color_bytes to_bytes loses what lies between the 256 steps of a part
+turn    color_bytes color from_bytes
+turn    color_bytes color_text to_text
+turn    color_text color_bytes from_text
+G1      часть цвета становится ближайшей из 256 ступеней, а то, что вне 0 и 1, ближайшим краем
+G2      байты, переведённые в доли и обратно, те же самые
+G3      текст и его байты говорят одно и то же в обе стороны, прозрачность пишется только там, где она есть
+G4      то, что не цвет, это ошибка: чужая буква, не та длина, часть, которая не байт
+checked cpp code=e53b79258319919d all=0.96 G1=1.00 G2=1.00 G3=0.83 G4=1.00
+checked javascript code=14061bad6d8c2d4c all=0.94 G1=0.90 G2=0.90 G3=0.85 G4=0.25
+checked python code=63b5beaad3ad3dcc all=0.97 G1=0.90 G2=0.86 G3=0.90 G4=0.32
+
+@block colors
+purpose turns a colour: numbers of 0 to 1, bytes, the text #rrggbb, each into the other
+kind    leaf
+thread  any
+est     S
+fn      to_bytes(color) -> bytes
+fn      from_bytes(bytes) -> color
+fn      to_text(bytes) -> text
+fn      from_text(text) -> bytes
+inv     a part of a colour becomes the nearest of 256 steps, what is outside of 0 to 1 the nearest end
+inv     bytes that are made numbers and bytes again are the same bytes
+inv     a text and its bytes say the same, both ways, the opacity is written only where there is some
+inv     what is no colour is an error: a strange letter, a wrong length, a part that is no byte
+note    from_bytes: { r, g, b, a } from 0 to 1, in Python (r, g, b, a)
+note    to_bytes: { r, g, b, a } from 0 to 255, in Python (r, g, b, a)
+note    from_text: { r, g, b, a } from 0 to 255, in Python (r, g, b, a)
+give    colors.G1 computes(color_value) ev=to_bytes
+give    colors.G2 restores(color_value) ev=from_bytes,to_bytes
+give    colors.G3 computes(color_word) ev=to_text,from_text
+give    colors.G4 rejects(color_word) @invalid ev=from_text,to_text
+proof   colors.G1 "a part becomes the nearest step"
+proof   colors.G1 "what is outside becomes the nearest end"
+proof   colors.G2 "every byte comes back"
+proof   colors.G3 "a colour is written as the web does"
+proof   colors.G3 "a text is read in its long and its short form"
+proof   colors.G4 "a text that is no colour is an error"
+proof   colors.G4 "a part that is no byte is an error"

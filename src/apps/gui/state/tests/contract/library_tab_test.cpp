@@ -74,3 +74,45 @@ TEST_CASE("state: a project of notes builds nothing, there is no library in it")
   CHECK(w.s.shown.side == before);
   CHECK_FALSE(w.s.library_shown());
 }
+
+TEST_CASE("state: a tab of one block shows it as a project of its own: nobody goes above it, a neighbour is only chosen (ADR 0111)") {
+  test::Screen screen;
+  test::TempDir p;
+  test::write(p / "project.ksl", "@project post\nlang    python\n");
+  gui::GuiSettings settings;
+  gui::Worker worker(p.path(), project::Config{}, [] {});
+  gui::State s(worker, settings, false, p.path(), [] {}, {.block = "kit", .library = "", .variant = ""});
+  CHECK(s.req.scope == "kit");
+  CHECK(s.at_top());
+  CHECK_FALSE(s.seen.whole());
+  CHECK_FALSE(s.only_looks());
+  CHECK(s.within("kit"));
+  CHECK(s.within("kit.one"));
+  CHECK_FALSE(s.within("kitchen"));
+  CHECK_FALSE(s.within("app"));
+  s.enter("kit.one");
+  CHECK(s.req.scope == "kit.one");
+  CHECK_FALSE(s.at_top());
+  s.enter("root");
+  CHECK(s.at_top());
+  s.enter("app");
+  CHECK(s.req.scope == "kit");
+
+  s.open_alone("kit.one");
+  REQUIRE(s.ask.tab);
+  CHECK(s.ask.tab->root == p.path());
+  CHECK(s.ask.tab->seen.block == "kit.one");
+}
+
+TEST_CASE("state: a ready block in a tab is only looked at: the blocks stay where they are and nothing is changed (ADR 0111)") {
+  test::Screen screen;
+  test::TempDir p;
+  test::write(p / "project.ksl", "@project look\nlang    python\n");
+  gui::GuiSettings settings;
+  gui::Worker worker(p.path(), project::Config{}, [] {});
+  gui::State s(worker, settings, false, p.path(), [] {}, {.block = "", .library = "cache", .variant = "python"});
+  CHECK(s.only_looks());
+  CHECK(s.locked());
+  CHECK_FALSE(settings.schema_locked);  // the other tabs keep their way
+  CHECK(s.req.selected == "cache");
+}

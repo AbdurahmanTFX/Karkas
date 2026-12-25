@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "kk/gui/export_dialog.hpp"
 #include "kk/gui/keys.hpp"
 #include "kk/gui/palette.hpp"
 #include "kk/gui/picker.hpp"
@@ -35,10 +36,12 @@ class Header {
         toolbar_(toolbar),
         run_(run),
         terminal_(terminal),
-        editor_(editor) {}
+        editor_(editor),
+        leaving_(s) {}
 
   void draw(const Model* m);
   [[nodiscard]] bool palette_open() const { return palette_open_; }
+  [[nodiscard]] bool busy() const { return leaving_.busy(); }  // an archive is being written
 
  private:
   void file_menu();
@@ -68,6 +71,7 @@ class Header {
   RunPanel& run_;
   TerminalPanel& terminal_;
   EditorPanel& editor_;
+  ExportDialog leaving_;  // a zip, a block for the library
   bool palette_open_ = false;
   std::string palette_text_;
   std::vector<PaletteItem> palette_items_;

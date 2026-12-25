@@ -1,0 +1,17 @@
+@change C-0100
+from    mcp
+reason  The code of a block somebody handed in runs apart from the computer of the moderator (ADR 0113); types with a written meaning and the way from one to another (ADR 0114)
+status  approved
+--- diff
+~ @block shop.catalogue
++ fn      way(catalogue, from, to, language) -> Result<Way>
++ inv     a way between two common types loses nothing where there is one that does not
+~ @block shop.telling
++ fn      types_text(catalogue, russian) -> string
+~ @block shop.proving
++ fn      apart(argv, work, read) -> optional<vector<string>>
+~ @block shop.online
++ fn      unpack(text, folder) -> Result<string>
+~ @block apps.cli
++ call    shop.proving:apart
++ call    shop.online:unpack

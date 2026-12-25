@@ -29,8 +29,8 @@ namespace kk::gui {
 inline constexpr const char* kSchemaTab = "#schema";
 inline constexpr const char* kLibraryTab = "#library";
 
-// One window, two sets of pages (ADR 0082): the program's (Look .. Guide) and the project's (ProjectAbout .. AiMcp).
-enum class SettingsPage { Look, Schema, Keys, AiConnect, AiWho, AiMcp, Guide, ProjectAbout, ProjectBuild };
+// One window, two sets of pages (ADR 0082): the program's (Look .. Account, Guide) and the project's (ProjectAbout .. AiMcp).
+enum class SettingsPage { Look, Schema, Keys, Account, AiConnect, AiWho, AiMcp, Guide, ProjectAbout, ProjectBuild };
 [[nodiscard]] constexpr bool project_page(SettingsPage p) {
   return p == SettingsPage::ProjectAbout || p == SettingsPage::ProjectBuild || p == SettingsPage::AiConnect || p == SettingsPage::AiWho ||
          p == SettingsPage::AiMcp;
@@ -47,10 +47,20 @@ struct Area {
   [[nodiscard]] float h() const { return max.y - min.y; }
 };
 
+// What a tab of the window shows of its project (docs/adr/0111): all of it, one of its blocks as if that were the project, or a ready block
+// of the library, which is only looked at.
+struct Seen {
+  std::string block;    // "" = the whole project
+  std::string library;  // "" = a project of the human's own
+  std::string variant;  // of the code of that one: "python.sqlite"
+  bool operator==(const Seen&) const = default;
+  [[nodiscard]] bool whole() const { return block.empty() && library.empty(); }
+};
+
 class State {
  public:
   // `persist`: save settings changes to ~/.config/karkas/gui.json; `wake` redraws the window from another thread.
-  State(Worker& worker, GuiSettings& settings, bool persist, std::filesystem::path root, std::function<void()> wake);
+  State(Worker& worker, GuiSettings& settings, bool persist, std::filesystem::path root, std::function<void()> wake, Seen seen = {});
   ~State();
   State(const State&) = delete;
   State& operator=(const State&) = delete;
@@ -60,6 +70,7 @@ class State {
   GuiSettings& settings;
   const std::filesystem::path root;
   const std::function<void()> wake;
+  const Seen seen;
   const bool notes;     // a notes project (ADR 0038): topics and notes, their texts edited here, [[links]] drawn as lines
   bool design = false;  // prototype mode (ADR 0035): what the human sketches is on the schema
   double pulse = 0;     // the time of this frame
@@ -105,6 +116,7 @@ class State {
     // x, y of the level that is shown, else inside a group.
     struct Drop {
       std::string node, into, user;
+      std::string variant = {};  // "" = as the filter of the library asks
       bool here = false;
       float x = 0, y = 0;
     };
@@ -126,6 +138,15 @@ class State {
     std::string edit_change;                       // a schema change to open in edit mode
     bool project_info = true;                      // read again what the project window shows
     std::optional<std::filesystem::path> project;  // open this one ("" = the start page)
+    struct Another {
+      std::filesystem::path root;
+      Seen seen;
+    };
+    std::optional<Another> tab;                    // open a tab of this: a block of this project, or one of the library
+    bool take = false;                             // from the tab of a ready block: take it into the project it was opened from
+    std::optional<std::string> zip;                // the dialog that makes one: of this block, "" = of the project (docs/adr/0115)
+    std::optional<std::string> send;               // the dialog with the blocks in this one that can go to the library, "" = of the project
+    enum class Tab { Stay, Next, Previous, Close } project_tab = Tab::Stay;
     bool quit = false;
   } ask;
 
@@ -171,9 +192,16 @@ class State {
     std::size_t seen = 0;  // steps shown last frame (scroll down on new ones)
   } live;
 
+  // --- what may be done here ---
+  [[nodiscard]] bool only_looks() const { return !seen.library.empty(); }                  // nothing is changed, built or run
+  [[nodiscard]] bool locked() const { return settings.schema_locked || only_looks(); }     // the blocks stay where they are
+  [[nodiscard]] bool within(const std::string& id) const;  // of what the tab shows of the project
+
   // --- going around ---
   void enter(const std::string& scope);
+  [[nodiscard]] bool at_top() const { return req.scope == seen.block; }
   void select(const std::string& id) { req.selected = id; }
+  void open_alone(const std::string& block);  // a tab of its own, as if it were a project (docs/adr/0111)
   void go_to(const Model& m, const std::string& id);  // open the level of a block and select it
   [[nodiscard]] bool is_picked(const std::string& id) const;
   void pick(const std::string& id);

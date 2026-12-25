@@ -1,0 +1,7 @@
+@change C-0102
+from    mcp
+reason  The export dialog looks where the home folder is
+status  approved
+--- diff
+~ @block apps.gui.shell.frame
++ use     base.os

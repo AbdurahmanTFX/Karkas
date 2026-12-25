@@ -72,4 +72,8 @@ Result<std::vector<std::string>> fetch_models(std::string_view base_url, std::st
                                                   IHttpTransport& http, int timeout_ms = 1500,
                                                   const std::function<std::optional<std::string>(std::string_view)>& get_env = {});
 
+// The models a command-line client says it can run (`agy models`, `opencode models`); an error for a client that has no such list, is not
+// installed or does not answer in time. It asks its own server, no model runs.
+Result<std::vector<std::string>> client_models(std::string_view client, const DiscoverOptions& opts = {});
+
 }  // namespace kk::models

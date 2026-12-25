@@ -314,7 +314,7 @@ TEST_CASE("online: a project hears of newer and of withdrawn versions of the blo
   REQUIRE(said.size() == 2);
   CHECK(said[0] == shop::News{.block = "a", .node = "steps", .version = 1, .newer = 2, .withdrawn = ""});
   CHECK(said[1] == shop::News{.block = "b", .node = "other", .version = 1, .newer = 0, .withdrawn = "it loses a number"});
-  CHECK(shop::to_text(said[0]) == "a: the library has version 2 of steps, this is version 1");
+  CHECK(shop::to_text(said[0]) == "a: the library has version 2 of steps, this is version 1: karkas shop renew a");
   CHECK(shop::to_text(said[1]) == "b: version 1 of other was withdrawn: it loses a number");
 }
 

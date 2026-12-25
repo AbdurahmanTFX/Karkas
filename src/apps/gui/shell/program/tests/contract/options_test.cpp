@@ -71,3 +71,10 @@ TEST_CASE("options: an unknown argument is no command line, --version ends the r
   CHECK(v->version);
   CHECK(std::string(kk::gui::usage_text()).starts_with("usage: karkas-gui"));
 }
+
+TEST_CASE("options: more projects open beside the first, each in a tab of its own (ADR 0111)") {
+  auto o = parse_options({"--project", "/a", "--beside", "/b", "--beside", "/c"});
+  REQUIRE(o);
+  CHECK(o->project == "/a");
+  CHECK(o->beside == std::vector<std::string>{"/b", "/c"});
+}

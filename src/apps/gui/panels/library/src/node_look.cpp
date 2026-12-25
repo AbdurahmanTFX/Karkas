@@ -52,7 +52,7 @@ std::string topic_title(const std::string& group) {
 ImVec4 topic_color(const std::string& group) { return palette_color(static_cast<std::size_t>(std::ranges::find(kTopics, group, &IconOf::first) - kTopics.begin())); }
 
 Icon node_icon(const shop::Node& n) {
-  if (const auto own = std::ranges::find(kIcons, n.id, &IconOf::first); own != kIcons.end() && n.folder.empty()) return own->second;
+  if (const auto own = std::ranges::find(kIcons, n.id, &IconOf::first); own != kIcons.end() && n.online) return own->second;
   const auto topic = std::ranges::find(kTopics, n.group, &IconOf::first);
   return topic != kTopics.end() ? topic->second : Icon::Cube;
 }
@@ -204,6 +204,11 @@ void choice(const char* id, const std::string& name, const char* any, std::strin
     }
   }
   ImGui::EndPopup();
+}
+
+void tabs_over_text(const char* id, const std::vector<ui::TextTab>& tabs, int* chosen) {
+  ImGui::SetCursorPosX(std::max(0.0f, ImGui::GetCursorPosX() - std::round(ImGui::GetFontSize() * 0.6f)));
+  (void)ui::text_tabs(id, tabs, chosen);
 }
 
 void heading(const std::string& text) {

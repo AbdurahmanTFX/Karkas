@@ -207,3 +207,23 @@ TEST_CASE("bundle: a block that lacks something, or that needs words the library
   REQUIRE_FALSE(bare);
   CHECK_MESSAGE(base::contains(bare.error().message, "about.md"), bare.error().message);
 }
+
+TEST_CASE("release: a file somebody handed in is a node in a folder, one that is no block or leads out of it is refused") {
+  Moderated m;
+  const auto text = m.hands_in("hops");
+  test::TempDir at("unpacked");
+  const auto id = shop::unpack(text, at.path());
+  REQUIRE_MESSAGE(id, (id ? "" : id.error().message));
+  CHECK(*id == "hops");
+  shop::Catalogue c;
+  shop::add_folder(c, at.path());
+  REQUIRE(c.find("hops") != nullptr);
+  CHECK(c.find("hops")->full_name() == "ann/hops");
+  CHECK_FALSE(shop::unpack("no JSON", at.path()));
+  auto bad = json::parse(text);
+  bad["files"]["../../out.py"] = "x = 1\n";
+  CHECK_FALSE(shop::unpack(bad.dump(), at.path()));
+  bad = json::parse(text);
+  bad["name"] = "ann/../out";
+  CHECK_FALSE(shop::unpack(bad.dump(), at.path()));
+}

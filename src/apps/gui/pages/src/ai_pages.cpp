@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <expected>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -141,8 +142,8 @@ void AiPages::poll() {
         fetch_msg_ = tr("Server responded, but returned no models.");
       } else {
         live_models_ = api_fetch_->models;
-        fetch_msg_ = fmt::format(fmt::runtime(tr("Loaded {} models from server")), live_models_.size());
-        if (model_[0] == '\0') copy_to(model_, sizeof model_, live_models_.front());
+        fetch_msg_ = fmt::format(fmt::runtime(provider_ == 2 ? tr("The client has {} models") : tr("Loaded {} models from server")), live_models_.size());
+        if (model_[0] == '\0' && provider_ != 2) copy_to(model_, sizeof model_, live_models_.front());
       }
       api_fetch_.reset();
     }
@@ -150,6 +151,10 @@ void AiPages::poll() {
 }
 
 void AiPages::fetch_models() {
+  if (provider_ == 2) {
+    ask([client = std::string(mcp_client_)] { return models::client_models(client); });
+    return;
+  }
   std::string url = url_;
   if (url.empty()) {
     fetch_msg_ = tr("Enter a server address first.");
@@ -162,15 +167,21 @@ void AiPages::fetch_models() {
   }
   std::string env = !typed.empty() ? typed : std::string(provider_ == 0 ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY");
   if (models::is_local_url(url)) env.clear();
+  ask([url, env] {
+    const auto http = models::web_transport();
+    return models::fetch_models(url, env, *http, 2000);
+  });
+}
+
+void AiPages::ask(std::function<Result<std::vector<std::string>>()> models_of) {
   auto st = std::make_shared<ModelFetch>();
   api_fetch_ = st;
   api_fetching_ = true;
-  fetch_msg_ = tr("Querying server...");
+  fetch_msg_ = provider_ == 2 ? tr("Asking the client...") : tr("Querying server...");
   auto alive = s_.alive;
   auto wake = s_.wake;
-  std::thread([st, url, env, alive, wake]() {
-    const auto http = models::web_transport();
-    auto r = models::fetch_models(url, env, *http, 2000);
+  std::thread([st, alive, wake, models_of = std::move(models_of)]() {
+    auto r = models_of();
     {
       std::lock_guard lk(st->mu);
       if (r) st->models = std::move(*r);
@@ -195,6 +206,7 @@ void AiPages::start_edit(const std::string& tier) {
   copy_to(url_, sizeof url_, t ? t->base_url : "");
   copy_to(env_, sizeof env_, t ? t->api_key_env : "");
   copy_to(mcp_client_, sizeof mcp_client_, t ? t->mcp_client : "");
+  effort_ = t ? t->effort : "";
   if (t == nullptr) {
     provider_ = 1;  // default new entry: OpenAI-compatible API
   } else if (t->is_mcp()) {
@@ -252,6 +264,7 @@ void AiPages::connections() {
   const float fs = ImGui::GetFontSize();
   ui::group_begin(tr("In this project"));
   for (const auto& [name, t] : ai_.cfg().models) {
+    if (!t.of.empty()) continue;  // one of these with another model, for a place
     ImGui::PushID(name.c_str());
     const std::string model = models::tier_display_model(t);
     std::string note = t.is_mcp() ? (t.bound_client().empty() ? std::string(tr("any MCP client")) : models::mcp_client_name(t.bound_client())) : model;
@@ -452,7 +465,7 @@ void AiPages::start_hub_login(const std::string& hub) {
 }
 
 void AiPages::levels(const Model* m) {
-  const float combo_w = ImGui::GetFontSize() * 18;
+  const float combo_w = ImGui::GetFontSize() * 25;
   if (ai_.cfg().models.empty()) {
     if (ui::empty_state(Icon::Chip, tr("No AI connected yet"), tr("Connections"))) s_.shown.page = SettingsPage::AiConnect;
     return;
@@ -464,9 +477,28 @@ void AiPages::levels(const Model* m) {
     ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(1, ImGui::GetFontSize() * 0.5f));
   }
-  auto combo = [&](const std::string& id, const std::string& cur, const char* none, float w, std::string* pick) {
-    ImGui::SetNextItemWidth(w);
-    return tier_combo(ai_, ("##" + id).c_str(), cur, none, pick);
+  // An AI, and beside it how much it thinks (docs/adr/0109): of `map` "" (a role), "levels" or "blocks".
+  auto combo = [&](const std::string& id, const std::string& cur, const char* none, float w, std::string* pick, const std::string& map, const std::string& key,
+                   const std::string& effort, const char* no_effort) {
+    const float ew = std::round(w * 0.36f);
+    ImGui::SetNextItemWidth(w - ew - 4);
+    const bool chosen = tier_combo(ai_, ("##" + id).c_str(), cur, none, pick);
+    ImGui::SameLine(0, 4);
+    ImGui::SetNextItemWidth(ew);
+    const auto known = ai_.efforts(cur);
+    std::string level;
+    ImGui::BeginDisabled(known.empty() && effort.empty());
+    const bool thinks = effort_combo(("##effort_" + id).c_str(), effort, no_effort, known, &level);
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ImGui::SetTooltip("%s", known.empty() ? tr("This client has no setting for how much its model thinks") : tr("How much the model thinks before it answers: more is slower and dearer"));
+    }
+    if (thinks) ai_.set_effort(map, key, level);
+    return chosen;
+  };
+  const auto said = [](const auto& map, const auto& key) {
+    const auto it = map.find(key);
+    return it == map.end() ? std::string() : it->second;
   };
   // Roles ([roles] or [mcp.roles]): what works where nothing closer is chosen.
   std::string pick;
@@ -480,7 +512,9 @@ void AiPages::levels(const Model* m) {
     const float w = ui::row({.name = tr(r.name), .note = tr(r.does), .control = combo_w});
     const bool as_worker = std::string_view(r.id) == "repair" || std::string_view(r.id) == "builder";  // without its own it is the worker's (docs/adr/0085, 0092)
     const std::string own = fmt::format(fmt::runtime(tr("{} by default")), std::string_view(r.id) == "assistant" ? chat_tier : std::string(r.own));
-    if (combo(std::string("role_") + r.id, cur, *r.own != '\0' || std::string_view(r.id) == "assistant" ? own.c_str() : as_worker ? tr("as the worker") : tr("by size of the task"), w, &pick)) ai_.set_pin("roles", r.id, pick.empty() ? "auto" : pick);
+    if (combo(std::string("role_") + r.id, cur, *r.own != '\0' || std::string_view(r.id) == "assistant" ? own.c_str() : as_worker ? tr("as the worker") : tr("by size of the task"), w, &pick, "", r.id,
+              said(ai_.cfg().role_effort, std::string(r.id)), tr("as the AI has it")))
+      ai_.set_pin("roles", r.id, pick.empty() ? "auto" : pick);
   }
   ui::group_end();
 
@@ -507,7 +541,8 @@ void AiPages::levels(const Model* m) {
     }
     auto it = ai_.cfg().levels.find(lv);
     const float w = ui::row({.name = fmt::format(fmt::runtime(tr("Level {}")), lv), .note = what, .control = combo_w});
-    if (combo("lv" + std::to_string(lv), it == ai_.cfg().levels.end() ? "" : it->second, tr("by role"), w, &pick)) ai_.set_pin("levels", std::to_string(lv), pick);
+    if (combo("lv" + std::to_string(lv), it == ai_.cfg().levels.end() ? "" : it->second, tr("by role"), w, &pick, "levels", std::to_string(lv), said(ai_.cfg().level_effort, lv), tr("by role")))
+      ai_.set_pin("levels", std::to_string(lv), pick);
   }
   if (max_level < 16 && ui::row_button("add_lvl", Icon::Plus, tr("One level deeper"))) ++extra_levels_;
   ui::group_end();
@@ -515,14 +550,18 @@ void AiPages::levels(const Model* m) {
   // Blocks ([blocks] or [mcp.blocks]).
   ui::group_begin(tr("By block with everything inside it, before all"));
   const float cross = ui::icon_button_width(Icon::Close, nullptr);
-  const auto pins = ai_.cfg().block_tiers;  // set_pin reloads cfg_
+  auto pins = ai_.cfg().block_tiers;  // set_pin reloads cfg_
+  for (const auto& [b, level] : ai_.cfg().block_effort) pins.try_emplace(b);
   for (const auto& [b, t] : pins) {
     ImGui::PushID(b.c_str());
     const bool known = m == nullptr || !m->snap || m->snap->block(b) != nullptr;
     const float w = ui::row({.name = b, .note = known ? std::string() : std::string(tr("no such block")), .control = combo_w + cross + 4, .icon = Icon::Cube, .note_color = theme::kOrange});
-    if (combo("bk", t, tr("by level"), w - cross - 4, &pick)) ai_.set_pin("blocks", b, pick);
+    if (combo("bk", t, tr("by level"), w - cross - 4, &pick, "blocks", b, said(ai_.cfg().block_effort, b), tr("by level"))) ai_.set_pin("blocks", b, pick);
     ImGui::SameLine(0, 4);
-    if (ui::icon_button("bk_x", Icon::Close, tr("Remove"))) ai_.set_pin("blocks", b, "");
+    if (ui::icon_button("bk_x", Icon::Close, tr("Remove"))) {
+      if (!t.empty()) ai_.set_pin("blocks", b, "");
+      if (ai_.cfg().block_effort.contains(b)) ai_.set_effort("blocks", b, "");
+    }
     ImGui::PopID();
   }
   if (m != nullptr && m->snap && !m->snap->blocks.empty()) {
@@ -530,7 +569,7 @@ void AiPages::levels(const Model* m) {
     ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 18, 0), ImVec2(ImGui::GetFontSize() * 30, ImGui::GetFontSize() * 24));
     if (ImGui::BeginPopup("pin_block_menu")) {
       for (const auto& b : m->snap->blocks) {
-        if (!ai_.cfg().block_tiers.contains(b.id) && ImGui::MenuItem(b.id.c_str())) ai_.set_pin("blocks", b.id, ai_.cfg().models.begin()->first);
+        if (!pins.contains(b.id) && ImGui::MenuItem(b.id.c_str())) ai_.set_pin("blocks", b.id, ai_.cfg().models.begin()->first);
       }
       ImGui::EndPopup();
     }
@@ -674,6 +713,8 @@ void AiPages::draw_form() {
         if (!ImGui::Selectable(label.c_str(), k.id == cur)) continue;
         copy_text(mcp_client_, k.id);
         if (is_new && (name_[0] == '\0' || std::string_view(name_).starts_with("mcp_"))) copy_text(name_, "mcp_" + k.id);
+        live_models_.clear();
+        fetch_msg_.clear();
       }
       ImGui::EndCombo();
     }
@@ -688,6 +729,19 @@ void AiPages::draw_form() {
   }
 
   std::vector<std::string> suggestions = live_models_;
+  std::vector<models::ModelOffer> offers;  // a client's models by the names people use, one line for all that differ in their thinking alone
+  if (provider_ == 2) {
+    if (offers_of_ != mcp_client_ || offers_at_ != live_models_.size()) {
+      project::ModelTier now;
+      now.provider = kProviders[2];
+      now.mcp_client = offers_of_ = mcp_client_;
+      offers_at_ = live_models_.size();
+      offers_ = models::model_offers(now);
+    }
+    offers = offers_;
+    suggestions.clear();
+    for (const auto& o : offers) suggestions.push_back(o.model);
+  }
   if (provider_ != 2 && suggestions.empty()) {
     if (preset_idx_ > 0) {
       const auto& p = presets[static_cast<std::size_t>(preset_idx_ - 1)];
@@ -698,7 +752,7 @@ void AiPages::draw_form() {
     }
   }
   field(provider_ == 2 ? tr("Model (optional)") : tr("Model"));
-  const bool can_ask = provider_ == 1;
+  const bool can_ask = provider_ == 1 || (provider_ == 2 && (std::string_view(mcp_client_) == "agy" || std::string_view(mcp_client_) == "opencode"));
   const float arrow = suggestions.empty() ? 0.0f : ImGui::GetFrameHeight() + 4;
   const float ask = can_ask ? ui::icon_button_width(Icon::Refresh, nullptr) + 4 : 0.0f;
   ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - arrow - ask);
@@ -706,19 +760,35 @@ void AiPages::draw_form() {
   if (!suggestions.empty()) {
     ImGui::SameLine(0, 4);
     if (ImGui::BeginCombo("##api_models", "", ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft)) {
-      for (const auto& mdl : suggestions) {
-        if (ImGui::Selectable(mdl.c_str(), mdl == model_)) copy_text(model_, mdl);
+      const auto chosen = models::offered_name(offers, model_);
+      for (std::size_t i = 0; i < suggestions.size(); ++i) {
+        const auto& mdl = suggestions[i];
+        if (offers.empty() ? ImGui::Selectable(mdl.c_str(), mdl == model_) : ImGui::Selectable(offers[i].name.c_str(), offers[i].name == chosen)) copy_text(model_, mdl);
       }
       ImGui::EndCombo();
     }
   }
   if (can_ask) {
     ImGui::SameLine(0, 4);
-    ImGui::BeginDisabled(api_fetching_ || url_[0] == '\0');
-    if (ui::icon_button("fetch", Icon::Refresh, tr("Ask the server for its models"))) fetch_models();
+    ImGui::BeginDisabled(api_fetching_ || (provider_ == 1 && url_[0] == '\0'));
+    if (ui::icon_button("fetch", Icon::Refresh, provider_ == 2 ? tr("Ask the client for its models") : tr("Ask the server for its models"))) fetch_models();
     ImGui::EndDisabled();
   }
   if (!fetch_msg_.empty()) said(fetch_msg_, theme::kTextMuted);
+  {
+    project::ModelTier now;
+    now.provider = kProviders[provider_];
+    now.mcp_client = mcp_client_;
+    auto known = models::effort_levels(now);
+    for (const auto& o : offers) {
+      if (!o.efforts.empty() && o.name == models::offered_name(offers, model_)) known = o.efforts;
+    }
+    if (!known.empty() || !effort_.empty()) {
+      field(tr("How much it thinks"));
+      std::string level;
+      if (effort_combo("##api_effort", effort_, tr("as the model does by itself"), known, &level)) effort_ = level;
+    }
+  }
 
   // The NAME of the variable that holds the key, never the key itself (ADR 0011, 0057): a pasted key is masked
   // at once, refused, and never written or shown.
@@ -746,15 +816,17 @@ void AiPages::draw_form() {
   // Levels, blocks and roles that use it: such an AI cannot be deleted.
   std::vector<std::string> users;
   if (!is_new) {
+    const auto by_it = [this](const std::string& t) { return t.substr(0, t.find(':')) == api_edit_; };  // with whatever model
     for (const auto& [lv, t] : ai_.cfg().levels) {
-      if (t == api_edit_) users.push_back(fmt::format(fmt::runtime(tr("level {}")), lv));
+      if (by_it(t)) users.push_back(fmt::format(fmt::runtime(tr("level {}")), lv));
     }
     for (const auto& [blk, t] : ai_.cfg().block_tiers) {
-      if (t == api_edit_) users.push_back(blk);
+      if (by_it(t)) users.push_back(blk);
     }
     for (const auto& [r, t] : ai_.cfg().roles) {
-      if (t == api_edit_) users.push_back(tr_role(r));
+      if (by_it(t)) users.push_back(tr_role(r));
     }
+    if (by_it(ai_.cfg().task_tier)) users.emplace_back(tr("the task at hand"));
   }
   ImGui::Dummy(ImVec2(1, em * 0.8f));
   ImGui::BeginDisabled(!ok);
@@ -783,7 +855,7 @@ void AiPages::draw_form() {
     };
     const bool mcp = provider_ == 2;
     const bool saved = put("provider", kProviders[provider_]) && put("model", model_) && put("client", mcp ? mcp_client_ : "") &&
-                       put("base_url", mcp ? "" : url_) && put("api_key_env", mcp ? std::string() : env_in);
+                       put("base_url", mcp ? "" : url_) && put("api_key_env", mcp ? std::string() : env_in) && put("effort", effort_);
     if (saved) ai_.say(fmt::format(fmt::runtime(tr("Saved: {}")), name));
     done = true;
   }

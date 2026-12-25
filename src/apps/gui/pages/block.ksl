@@ -30,6 +30,9 @@ call    apps.gui.state:open_file
 call    apps.gui.work.model:reload_config via=queue
 call    apps.gui.work.model:open_folder via=queue
 call    apps.gui.work.model:refresh_run via=queue
+call    models.catalog:effort_levels
+call    models.connect:client_models
+call    shop.account:called
 use     base.markdown
 use     base.os
 use     base.text

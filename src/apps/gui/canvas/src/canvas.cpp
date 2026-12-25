@@ -236,7 +236,7 @@ void Canvas::Impl::begin(Frame& f) {
   max_ = ImVec2(min_.x + avail.x, min_.y + avail.y);
   hovered_ = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(min_, max_);
   f.hovered = hovered_;
-  f.locked = s_.settings.schema_locked;
+  f.locked = s_.locked();
   f.nested = !f.m.nested.empty();
   ed::SetCurrentEditor(editor_.get());
   editor_.use_colors();

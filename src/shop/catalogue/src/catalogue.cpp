@@ -22,6 +22,7 @@
 #include "kk/project/lang.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/validate.hpp"
+#include "types.hpp"
 
 namespace kk::shop {
 
@@ -30,7 +31,6 @@ using nlohmann::json;
 
 namespace {
 
-constexpr std::string_view kBuiltIn = "shop/";
 constexpr std::string_view kNodeFile = "node.ksl";
 constexpr std::string_view kExample = "example/";
 constexpr std::array<std::string_view, 4> kRights{"net", "files", "process", "env"};
@@ -185,6 +185,8 @@ VoidResult read_lines(const project::Record& rec, Node& n) {
       if (auto r = read_right(line, rec.file, n); !r) return r;
     } else if (line.directive == "not" || line.directive == "not_ru") {
       if (auto r = read_limit(line, rec.file, n); !r) return r;
+    } else if (line.directive == "in" || line.directive == "out" || line.directive == "turn") {
+      if (auto r = read_spoken(line, rec.file, n); !r) return r;
     } else if (line.directive == "by") {
       if (!base::is_ident(line.text)) return fail("S04", fmt::format("expected: by <author>, letters, digits and _, not '{}'", line.text), at);
       n.author = line.text;
@@ -362,16 +364,11 @@ const Node* Catalogue::find(std::string_view id) const {
   return at != nodes.end() && at->id == id ? &*at : nullptr;
 }
 
-Catalogue built_in() {
+Catalogue dictionary() {
   Catalogue c;
-  std::map<std::string, Files> nodes;
-  for (const auto path : base::templates::list(kBuiltIn)) {
-    const auto rest = path.substr(kBuiltIn.size());
-    const auto text = std::string(base::templates::get(path).value_or(""));
-    if (const auto slash = rest.find('/'); slash != std::string_view::npos) nodes[std::string(rest.substr(0, slash))][std::string(rest.substr(slash + 1))] = text;
-    else if (rest == project::kWordsFile) put_words(c, text, "shop/" + std::string(rest));
-  }
-  for (auto& [id, files] : nodes) put(c, id, std::move(files), "shop/" + id, "");
+  const auto text = [](std::string_view name) { return base::templates::get(fmt::format("shop/{}", name)).value_or(""); };
+  put_words(c, text(project::kWordsFile), "shop/" + std::string(project::kWordsFile));
+  put_types(c, text(kTypesFile), "shop/" + std::string(kTypesFile));
   return c;
 }
 
@@ -388,6 +385,7 @@ void nodes_of(Catalogue& c, const fs::path& folder, const std::function<void(con
   if (ec) return c.problems.push_back(fmt::format("the folder {} of [shop] cannot be read: {}", name, ec.message()));
   std::ranges::sort(found);
   if (const auto words = base::read_file(folder / project::kWordsFile)) put_words(c, *words, name + "/" + std::string(project::kWordsFile));
+  if (const auto types = base::read_file(folder / kTypesFile)) put_types(c, *types, name + "/" + std::string(kTypesFile));
   for (const auto& dir : found) {
     Files files;
     std::error_code walk;
@@ -431,6 +429,8 @@ fs::path library_store() {
   return base::data_home() / "karkas" / "library";
 }
 
+fs::path own_blocks() { return library_store().parent_path() / "my_blocks"; }
+
 void add_library(Catalogue& c, const fs::path& store) {
   const auto blocks = store / "blocks";
   if (std::error_code none; fs::is_directory(blocks, none)) {
@@ -447,8 +447,9 @@ void add_library(Catalogue& c, const fs::path& store) {
 }
 
 Catalogue open_shop(const fs::path& root, const project::Config& cfg) {
-  auto c = built_in();
+  auto c = dictionary();
   add_library(c, library_store());
+  if (std::error_code ec; fs::is_directory(own_blocks(), ec)) add_folder(c, own_blocks());
   for (const auto& folder : cfg.shop.folders) add_folder(c, (root / folder).lexically_normal());
   return c;
 }
@@ -497,6 +498,7 @@ std::vector<std::string> check_node(const Catalogue& c, const Node& n) {
   }
   std::set<std::string> functions;
   for (const auto& p : b.ports) functions.insert(p.name);
+  check_spoken(c, n, out);
   int next = 0;
   for (const auto& g : b.gives) {
     if (g.id != ++next) out.push_back(fmt::format("{} stands where G{} is expected: they are numbered in their order", g.ref(), next));

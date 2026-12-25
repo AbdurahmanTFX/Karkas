@@ -12,12 +12,13 @@
 namespace kk::gui {
 
 class Library;
+class LibraryAccount;
 class State;
 
 class LibraryPanel {
  public:
   // `ai_lacks`: what keeps an AI from answering, "" when nothing does; `cli`: the karkas executable that asks it.
-  LibraryPanel(State& s, std::function<std::string()> ai_lacks, std::filesystem::path cli);
+  LibraryPanel(State& s, LibraryAccount& account, std::function<std::string()> ai_lacks, std::filesystem::path cli);
   ~LibraryPanel();
   LibraryPanel(const LibraryPanel&) = delete;
   LibraryPanel& operator=(const LibraryPanel&) = delete;

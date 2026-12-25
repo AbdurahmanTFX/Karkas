@@ -1,6 +1,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <iterator>
 #include <regex>
 #include <set>
 #include <utility>
@@ -12,6 +13,8 @@
 #include "kk/analysis/units.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
+#include "kk/edit/changes.hpp"
+#include "kk/edit/init.hpp"
 #include "kk/edit/marks.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/state.hpp"
@@ -33,7 +36,8 @@ struct Fresh {
   const Node* node = nullptr;
   std::string variant, language;  // "python.sqlite", "python"
   std::map<std::string, std::string> files;  // from the root of the project -> text
-  std::string instead;  // the variant of the library whose code stands there, untouched
+  std::string instead;         // what of the library stands there, untouched: "python", "version 1"
+  std::set<std::string> had;   // the files of that
 };
 
 // The name of a test as the project lists it (docs/adr/0096, evidence): with its file, in Python with its class.
@@ -87,6 +91,14 @@ struct Layer {
   const fs::path& root;
   const Catalogue& c;
   Laid out;
+  Record record = read_record(root);
+
+  // An approved newer version of a block whose code is still as the library gave it, or a person said that it goes all the same.
+  bool newer(const std::string& block, const project::ShopOrigin& from, const Node* n) const {
+    const auto it = record.find(block);
+    if (it == record.end() || n == nullptr || it->second.node != n->id || from.version != n->version || it->second.version == n->version) return false;
+    return it->second.forced == n->version || (it->second.version != 0 && changed_since(root, it->second).empty());
+  }
 
   // Blocks that come from the shop and have no code yet, a skeleton is none, or untouched code of another variant than their card says.
   std::vector<Fresh> find(const Schema& s, std::vector<std::string>& skeletons) {
@@ -101,8 +113,9 @@ struct Layer {
       const auto from = b.from_shop();
       if (!from || b.ports.empty() || b.external()) continue;
       const auto* n = c.find(from->node);
-      const auto there = n != nullptr && written.contains(b.id) ? untouched_variant(s, b.id, *n) : "";
-      if (written.contains(b.id) && (there.empty() || (from->version != 0 && from->version != n->version))) continue;
+      const bool renewed = written.contains(b.id) && newer(b.id, *from, n);
+      const auto there = n != nullptr && !renewed && written.contains(b.id) ? untouched_variant(s, b.id, *n) : "";
+      if (written.contains(b.id) && !renewed && (there.empty() || (from->version != 0 && from->version != n->version))) continue;
       if (n == nullptr || !n->block) {
         out.notes.push_back(fmt::format("{}: the library has no block {}, its code has to be written", b.id, from->node));
         continue;
@@ -113,35 +126,66 @@ struct Layer {
       }
       // A card that names no language is content with the one that is there.
       const auto variant = variant_for(s.project, *n, from->lang.empty() ? std::string(language_of(there)) : from->lang, bases_named(*from));
-      if (variant == there && !b.parts.empty()) continue;
+      if (variant == there && !b.parts.empty()) {
+        if (!record.contains(b.id)) record[b.id] = received(s, b, *n, variant);  // it was taken before there was a record
+        continue;
+      }
       if (base_of(variant) != from->base) {
         out.notes.push_back(fmt::format("{}: the library has no code of {} that stands on {}, its code has to be written", b.id, n->id, from->base));
         continue;
       }
       if (variant.empty()) continue;  // the plan said so
-      if (const auto why = there.empty() ? "" : in_the_way(s, b.id, *n, there, variant); !why.empty()) {
+      std::set<std::string> had;
+      if (renewed) had = record.at(b.id).paths();
+      else if (!there.empty()) {
+        for (const auto& [path, text] : files_in(s, b.id, *n, there)) had.insert(path);
+      }
+      const bool forced = renewed && record.at(b.id).forced == n->version;
+      if (const auto why = had.empty() || forced ? "" : in_the_way(s, b.id, *n, had, variant); !why.empty()) {
         out.notes.push_back(why);
         continue;
       }
-      fresh.push_back({b.id, n, variant, language_of(variant), files_in(s, b.id, *n, variant), there});
+      fresh.push_back({b.id, n, variant, language_of(variant), files_in(s, b.id, *n, variant), renewed ? fmt::format("version {}", record.at(b.id).version) : there, std::move(had)});
       for (const auto& f : stubs[b.id]) skeletons.push_back(f);
     }
     return fresh;
   }
 
-  // What the other variant had and this one has not.
-  void clear(const Schema& s, const Fresh& f) {
-    if (f.instead.empty()) return;
-    const auto folder = s.block_dir(f.block);
-    std::vector<std::string> gone;
-    for (const auto& [path, text] : files_in(s, f.block, *f.node, f.instead)) {
-      if (f.files.contains(path)) continue;
-      gone.push_back(path);
+  // Files of the folder `of` that go, with the folders nothing is left in, as far as `stop`. The record came with the project, from anybody:
+  // it names nothing outside that folder.
+  void remove(const std::vector<std::string>& files, const fs::path& of, const fs::path& stop) const {
+    for (const auto& path : files) {
       std::error_code ec;
       auto at = root / path;
-      while (at != folder && fs::remove(at, ec)) at = at.parent_path();  // a folder only when nothing is left in it
+      if (!base::is_within(root, of) || !base::is_within(of, at)) continue;
+      while (at != stop && fs::remove(at, ec)) at = at.parent_path();
     }
-    if (!gone.empty()) out.notes.push_back(fmt::format("{}: gone with its code of {}: {}", f.block, f.instead, base::join(gone, ", ")));
+  }
+
+  // What the other variant or version had and this one has not.
+  void clear(const Schema& s, const Fresh& f) {
+    std::vector<std::string> gone;
+    std::ranges::copy_if(f.had, std::back_inserter(gone), [&](const auto& path) { return !f.files.contains(path); });
+    if (gone.empty()) return;
+    remove(gone, s.block_dir(f.block), s.block_dir(f.block));
+    out.notes.push_back(fmt::format("{}: gone with its {}{}: {}", f.block, f.instead.starts_with("version ") ? "" : "code of ", f.instead, base::join(gone, ", ")));
+  }
+
+  // What came along with another block and left the schema: its code goes too, unless somebody has changed it.
+  void clear_idle(const Schema& s) {
+    for (auto it = record.begin(); it != record.end();) {
+      const auto& [block, r] = *it;
+      if (s.find(block) != nullptr) {
+        ++it;
+        continue;
+      }
+      if (r.along && !r.files.empty() && changed_since(root, r).empty()) {
+        const auto files = r.paths();
+        remove({files.begin(), files.end()}, s.block_dir(block), s.block_dir(block).parent_path());
+        out.notes.push_back(fmt::format("{}: gone, nothing needed it: {}", block, base::join(std::vector(files.begin(), files.end()), ", ")));
+      }
+      it = record.erase(it);
+    }
   }
 
   // Each block is one part, as the node was measured: its tests name it.
@@ -235,9 +279,14 @@ struct Layer {
     if (const auto r = fill_cards(root, c); !r) out.notes.push_back(r.error().message);
     auto s = project::load_schema(root);
     if (!s) return std::unexpected(s.error());
+    clear_idle(*s);
     std::vector<std::string> skeletons;
     const auto fresh = find(*s, skeletons);
-    if (fresh.empty()) return std::move(out);
+    for (const auto& f : fresh) record[f.block] = received(*s, *s->find(f.block), *f.node, f.variant);
+    if (fresh.empty()) {
+      if (auto w = write_record(root, record); !w) return std::unexpected(w.error());
+      return std::move(out);
+    }
     for (const auto& path : skeletons) {
       std::error_code ec;
       fs::remove(root / path, ec);
@@ -254,6 +303,7 @@ struct Layer {
       blocks.insert(f.block);
     }
 
+    if (auto w = write_record(root, record); !w) return std::unexpected(w.error());
     s = project::load_schema(root);
     if (!s) return std::unexpected(s.error());
     if (auto w = link(*s); !w) return std::unexpected(w.error());
@@ -279,7 +329,28 @@ struct Layer {
 
 }  // namespace
 
-Result<Laid> lay_code(const fs::path& root, const Catalogue& c) { return Layer{root, c, {}}.run(); }
+Result<Laid> lay_code(const fs::path& root, const Catalogue& c) { return Layer{root, c}.run(); }
+
+Result<std::vector<std::string>> lay_alone(const Catalogue& c, const Node& n, const TakeOptions& how, const fs::path& folder) {
+  if (auto r = edit::init_project(folder, "", edit::ProjectKind::Code, how.language, {.write_claude = false}); !r) return std::unexpected(r.error());
+  const auto schema = project::load_schema(folder);
+  if (!schema) return std::unexpected(schema.error());
+  const auto plan = plan_take(*schema, c, {n.id}, how);
+  if (!plan) return std::unexpected(plan.error());
+  const auto lines = edit::parse_diff(plan->diff);
+  if (!lines) return std::unexpected(lines.error());
+  const auto applied = edit::apply_diff(folder, *lines);
+  if (!applied) return std::unexpected(applied.error());
+  std::vector<std::string> wrong;
+  for (const auto& i : applied->issues) wrong.push_back(i.str());
+  if (!wrong.empty()) return wrong;
+  const auto laid = lay_code(folder, c);
+  if (!laid) return std::unexpected(laid.error());
+  for (const auto& note : laid->notes) {
+    if (note.starts_with(n.id + ":")) wrong.push_back(note);
+  }
+  return wrong;
+}
 
 std::string to_text(const Laid& l) {
   std::string out;

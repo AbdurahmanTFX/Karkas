@@ -1,0 +1,48 @@
+@node coordinates
+by      karkas
+ru      переводит точку картинки: y вверх или вниз, единицы картинки или доли от её размера
+find    point coordinates convert flip y up down pixel normalized share opengl screen mouse точка координаты перевод перевернуть ось вверх вниз пиксель доля экран мышь
+group   game
+version 1
+not     it knows no turning, zoom or depth: that is a matrix
+not_ru  не знает поворота, приближения и глубины: это матрица
+turn    point_up point_down flip_y
+turn    point_down point_up flip_y
+turn    point_down point_share to_share
+turn    point_share point_down from_share
+G1      flip_y: нижняя граница картинки становится верхней, x остаётся
+G2      дважды перевёрнутая точка стоит там же, где была
+G3      to_share: начальный угол картинки это 0 и 0, противоположный 1 и 1 при любом размере
+G4      from_share возвращает точку, а в картинке другого размера даёт точку в той же доле
+G5      картинка без ширины или высоты это ошибка, а не бесконечное число
+checked cpp code=f99420f3a60d85c6 all=0.88 G1=1.00 G2=0.67 G3=0.64 G4=0.60 G5=0.67
+checked javascript code=029eb2b71c7d8ed1 all=0.84 G1=1.00 G2=1.00 G3=0.56 G4=0.44 G5=0.67
+checked python code=a6c64db7c552ae78 all=0.85 G1=1.00 G2=1.00 G3=0.64 G4=0.55 G5=0.67
+
+@block coordinates
+purpose turns a point of a picture: y up or down, units of the picture or parts of its size
+kind    leaf
+thread  any
+est     S
+fn      flip_y(place, height) -> place
+fn      to_share(place, size) -> share
+fn      from_share(share, size) -> place
+inv     flip_y: the lower border of the picture becomes its upper one, x stays
+inv     a place that is flipped twice is where it was
+inv     to_share: the corner where a picture begins is 0 and 0, the opposite one 1 and 1, whatever its size
+inv     from_share brings the place back, in a picture of another size the one at the same part of it
+inv     a picture without width or height is an error, not an endless number
+note    flip_y: { x, y } in the units of the picture, in Python (x, y)
+note    to_share: { x, y } from 0 to 1, in Python (x, y)
+note    from_share: { x, y } in the units of the picture, in Python (x, y)
+give    coordinates.G1 computes(turned_place) ev=flip_y
+give    coordinates.G2 restores(turned_place) ev=flip_y
+give    coordinates.G3 computes(place_share) ev=to_share
+give    coordinates.G4 restores(place_share) ev=from_share,to_share
+give    coordinates.G5 rejects(place_share) @invalid ev=to_share,from_share
+proof   coordinates.G1 "the lower border becomes the upper one"
+proof   coordinates.G2 "flipped twice it is where it was"
+proof   coordinates.G3 "the corners are 0 and 1 in a picture of any size"
+proof   coordinates.G4 "the place comes back"
+proof   coordinates.G4 "the same part of another picture"
+proof   coordinates.G5 "a picture without a size is an error"
