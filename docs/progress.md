@@ -1631,6 +1631,6 @@
   - Beside C++ a ready block of another language is whole: nobody is sent to write its `api/`, `approve api`, `implement` and D08 do not wait for one.
 - Tickets: T-0016 closed. Open: T-0017 (what libvterm still does not survive), T-0020 (the folder of the `save_file` tests), T-0021 (in the mode `mcp` without models no run that failed goes to a stronger tier), T-0022
   (beside C++ the tests of a block in another language are never run; found while the library was tried in such a project).
-- Checked: 1965 of 1965 tests on Linux, `karkas check` with 0 errors. What changed compiles for Windows too. The window was looked at in some thirty pictures: dark and light, Russian and English, 1600 and 1000 pixels wide, text at 150 %, an empty project, one with
+- Checked: 1966 of 1966 tests on Linux, `karkas check` with 0 errors. What changed compiles for Windows too. The window was looked at in some thirty pictures: dark and light, Russian and English, 1600 and 1000 pixels wide, text at 150 %, an empty project, one with
   imported code, one in C++. The librarian was tried with a stand-in for a model that answers over HTTP.
 - Not checked: the librarian with a real model, a computer with Windows. The installed 0.4.0 has none of this yet.

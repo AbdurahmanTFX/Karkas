@@ -514,6 +514,7 @@
 {"who gives it is not known: a block it uses has no promises yet", "кто даёт, пока не видно: у соседнего блока ещё нет обещаний"},
 {"and {} more", "и ещё {}"},
 {"parts whose code changed since: {}", "частей с изменившимся кодом: {}"},
+{"in order: no code changed since", "всё в порядке: код с тех пор не менялся"},
 {"{} lines", "строк: {}"},
 {"no promises yet", "обещаний пока нет"},
 {"being read…", "читаю…"},

@@ -2,9 +2,11 @@
 // What the window would show, in numbers: ImGui draws into memory, no window is opened. For the blocks of the window,
 // which know ImGui and the look.
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cfloat>
+#include <string>
 #include <utility>
 
 #include "kk/gui/theme.hpp"
@@ -55,6 +57,19 @@ class Screen {
     for (const auto* list : data->CmdLists) {
       for (const auto& v : list->VtxBuffer) out.add(v.pos);
     }
+    return out;
+  }
+
+  // The words of a frame, what is scrolled away too.
+  template <class Page>
+  std::string words(float width, Page&& page) {
+    std::string out;
+    (void)frame(width, [&] {
+      ImGui::LogToBuffer();
+      std::forward<Page>(page)();
+      out = ImGui::GetCurrentContext()->LogBuffer.c_str();
+      ImGui::LogFinish();
+    });
     return out;
   }
 

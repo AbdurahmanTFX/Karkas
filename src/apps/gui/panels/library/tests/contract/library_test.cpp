@@ -77,16 +77,8 @@ struct Window {
     }
     for (int i = 0; i < 2; ++i) (void)draw(width);
   }
-  // The words ImGui writes, what is scrolled away too.
   std::string words(float width) {
-    std::string out;
-    (void)screen.frame(width, [&] {
-      ImGui::LogToBuffer();
-      page();
-      out = ImGui::GetCurrentContext()->LogBuffer.c_str();
-      ImGui::LogFinish();
-    });
-    return out;
+    return screen.words(width, [this] { page(); });
   }
   void type(const char* text, float width) {
     s.ask.library_box = true;

@@ -151,6 +151,7 @@ void Inspector::outside_rows(const Model& m, const guarantees::Sheet& f) {
     ImGui::PopID();
   }
   more_rows(f.stale.size());
+  if (f.stale.empty() && f.gives.empty() && f.needs.empty()) note(tr("in order: no code changed since"), theme::col(theme::kTextMuted));
   if (!f.gives.empty()) note(tr("Others may rely on"), theme::col(theme::kTextMuted));
   for (std::size_t i = 0; i < f.gives.size() && i < kMostRows; ++i) guarantee_row(f.gives[i], "");
   more_rows(f.gives.size());
