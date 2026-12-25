@@ -1719,3 +1719,14 @@
   live address. An exported project unpacks to the same files. Not checked: a paid session with a chosen model or effort, the proof of stage 3 (an AI that builds from ready blocks alone), handing a block in from the window at the live address, the workflow on
   GitHub, the light theme and Windows.
 - Found and left: T-0026, Karkas aborts when a program ends while its line in /proc is read.
+
+## A block is a zip, moderators, the owner signs in the window (2026-12-26)
+
+- The user's word: authors hand in a zip only, moderators download it, unpack it and say yes, the shop shows the card of a block with its description; the owner signs at the end. ADR 0117, C-0104 and C-0105.
+- `base.zip` reads archives (its own inflate, limits held while unpacking), `shop.online` publishes, signs and brings blocks as zip, the catalogue has format 2 with functions, guarantees and the date. `karkas shop bundle` makes `<block>-<version>.zip`,
+  `shop release` has `--look`, `--yes <sha256>` and `--json`, `shop publish` has `--after`.
+- The window: Settings, Account, "Signature of the library", for whoever has its key.
+- The site (its folder is not in this repository) is new: a shop of cards drawn as blocks on the canvas of Karkas, a page for each block, a page to hand a zip in, the way of each block, the page of a moderator with the download first, moderators named by
+  the owner.
+- Checked: the full suite (2157 tests). On this computer with a trial key and the real program: a block handed in, downloaded by a moderator (the same bytes), tried, approved, signed in the window, brought by `karkas shop update`; the site's 55 tests; the two readers of an archive against each
+  other on about 96,000 damaged ones. Not checked: the new site on Cloudflare, `library-check.yml` with a zip, Windows.

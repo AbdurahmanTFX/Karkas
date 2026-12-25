@@ -14,6 +14,7 @@ struct Moderated : Library {
   std::vector<std::string> shown;                         // blocks the moderator was asked about
   bool yes = true;
   std::string refusal;                                    // of the server
+  static inline std::map<std::string, std::string> handed;  // by sum
 
   Moderated() {
     block("steps", 1);
@@ -30,6 +31,7 @@ struct Moderated : Library {
   }
   void approve(const std::string& name, int version, const std::string& text) {
     const auto sum = base::sha256_hex(text);
+    handed[sum] = text;
     approved.push_back({{"name", name}, {"version", version}, {"sha256", sum}, {"size", text.size()}});
     instead["api/approved"] = approved.dump();
     instead["api/approved/" + sum] = text;
@@ -44,20 +46,29 @@ struct Moderated : Library {
                            return std::string("{}");
                          },
                          {.address = kAddress, .secret = secret, .date = "2026-12-26", .store = store, .nodes = std::move(nodes), .withdraw = std::move(withdraw),
-                          .agree = [this](const shop::Node& n, const shop::Node* before, const fs::path& code) {
-                            shown.push_back(n.full_name() + (before == nullptr ? " new" : " after " + std::to_string(before->version)));
-                            CHECK(test::read(code / "node.ksl") == n.card);
+                          .agree = [this](const shop::Asked& a) {
+                            shown.push_back(a.node.full_name() + (a.before == nullptr ? " new" : " after " + std::to_string(a.before->version)));
+                            CHECK(test::read(a.code / "node.ksl") == a.node.card);
+                            CHECK(handed.contains(a.sha256));
                             return yes;
                           }});
   }
   // What the server does with it: the signed catalogue and the new files.
   void laid() {
+    // As the server reads them: base64.
+    const auto bytes = [](const std::string& text) {
+      for (const auto& [_, archive] : handed) {
+        if (base::base64(archive) == text) return archive;
+      }
+      FAIL("a file nobody handed in");
+      return std::string();
+    };
     REQUIRE(sent.size() == 1);
     CHECK(sent[0].first == kAddress + "/api/release");
     const auto j = json::parse(sent[0].second);
     CHECK(base::signed_by(kKey, j["catalogue"].get<std::string>(), j["signature"].get<std::string>()));
     test::write(site / "catalogue.json", json{{"signature", j["signature"]}, {"catalogue", j["catalogue"]}}.dump());
-    for (const auto& [file, text] : j["files"].items()) test::write(site / file, text.get<std::string>());
+    for (const auto& [file, text] : j["files"].items()) test::write(site / file, bytes(text.get<std::string>()));
   }
 };
 
@@ -72,7 +83,7 @@ TEST_CASE("release: a block a moderator approved is signed after a yes and comes
   CHECK(r->blocks == std::vector<std::string>{"ann/hops 1"});
   CHECK(list(r->left) == "");
   CHECK(m.shown == std::vector<std::string>{"ann/hops new"});
-  CHECK(json::parse(m.sent.at(0).second)["files"] == json{{"blocks/ann/hops/1.json", text}});
+  CHECK(json::parse(m.sent.at(0).second)["files"] == json{{"blocks/ann/hops/1.zip", base::base64(text)}});
   CHECK_FALSE(base::contains(m.sent[0].second, kSecret));
   m.laid();
   const auto u = m.update();
@@ -125,14 +136,11 @@ TEST_CASE("release: what is not the approved text, not by the rules or not the a
   // A name of karkas under another author.
   m.hands_in("steps", 5);
   // A block that lacks its description, brought past the page.
-  auto bare = json::parse(m.hands_in("turns"));
-  bare["files"].erase("about.md");
+  const auto bare = packed_anew(m.hands_in("turns"), [](Files& f) { f.erase("about.md"); });
   m.approved.erase(m.approved.size() - 1);
-  m.approve("ann/turns", 1, bare.dump(1));
+  m.approve("ann/turns", 1, bare);
   // One with a way out of its folder.
-  auto out = json::parse(good);
-  out["files"]["../evil.py"] = "x";
-  m.approve("ann/hops", 1, out.dump(1));
+  m.approve("ann/hops", 1, packed_anew(good, [](Files& f) { f["../evil.py"] = "x"; }));
   const auto r = m.release();
   REQUIRE_MESSAGE(r, r.error().message);
   CHECK(r->blocks == std::vector<std::string>{"ann/hops 1"});
@@ -147,6 +155,9 @@ TEST_CASE("release: the moderator's own blocks and a withdrawal go the same way"
   const auto r = m.release({"strides"});
   REQUIRE_MESSAGE(r, r.error().message);
   CHECK(r->blocks == std::vector<std::string>{"karkas/strides 1"});
+  const auto own = shop::bundle(m.brought(), *m.read().find("strides"));
+  REQUIRE(own);
+  Moderated::handed["own"] = *own;
   CHECK(m.shown.empty());
   m.laid();
   const auto u = m.update();
@@ -219,11 +230,35 @@ TEST_CASE("release: a file somebody handed in is a node in a folder, one that is
   shop::add_folder(c, at.path());
   REQUIRE(c.find("hops") != nullptr);
   CHECK(c.find("hops")->full_name() == "ann/hops");
-  CHECK_FALSE(shop::unpack("no JSON", at.path()));
-  auto bad = json::parse(text);
-  bad["files"]["../../out.py"] = "x = 1\n";
-  CHECK_FALSE(shop::unpack(bad.dump(), at.path()));
-  bad = json::parse(text);
-  bad["name"] = "ann/../out";
-  CHECK_FALSE(shop::unpack(bad.dump(), at.path()));
+  CHECK_FALSE(shop::unpack("no zip", at.path()));
+  CHECK_FALSE(shop::unpack(packed_anew(text, [](Files& f) { f["../../out.py"] = "x = 1\n"; }), at.path()));
+  CHECK_FALSE(shop::unpack(packed_anew(text, [](Files& f) { f["node.ksl"] = base::replace_all(f["node.ksl"], "@node hops", "@node ../out"); }), at.path()));
+  CHECK_FALSE(shop::unpack(packed_anew(text, [](Files& f) { f["python/hops.py"] = "\xFF\xFE"; }), at.path()));
+}
+
+TEST_CASE("release: an archive another program packed is the one everybody gets, byte for byte") {
+  Moderated m;
+  const auto text = m.hands_in("hops");
+  auto other = text;
+  const auto list = other.find("PK\x01\x02");
+  other[list + 12] = other[10] = 1;  // another time of the first file, in the list and in front of it
+  REQUIRE(other != text);
+  m.approved = json::array();
+  m.approve("ann/hops", 1, other);
+  const auto r = m.release();
+  REQUIRE_MESSAGE(r, r.error().message);
+  CHECK(r->blocks == std::vector<std::string>{"ann/hops 1"});
+  m.laid();
+  CHECK(test::read(m.site / "blocks/ann/hops/1.zip") == other);
+  const auto u = m.update();
+  REQUIRE(u);
+  CHECK(u->added == std::vector<std::string>{"hops 1"});
+}
+
+TEST_CASE("release: what waits for a signature is told to the window and read there") {
+  const shop::Waiting w{.blocks = {{.name = "ann/steps", .version = 2, .before = 1, .sha256 = "ab", .purpose = "counts", .ru = "считает", .rights = {"files"}, .files = 5, .changed = 2, .tests = "hold"}}, .left = {"bob/hops 1: no"}, .done = {"cy/x 3"}};
+  const auto text = shop::waiting_json(w);
+  CHECK_FALSE(base::contains(text, "\n"));
+  CHECK(shop::waiting_from(text) == w);
+  CHECK(shop::waiting_from("nothing") == shop::Waiting{});
 }

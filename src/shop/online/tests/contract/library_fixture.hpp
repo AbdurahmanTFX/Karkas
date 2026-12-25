@@ -12,6 +12,7 @@
 
 #include "kk/base/seal.hpp"
 #include "kk/base/text.hpp"
+#include "kk/base/zip.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/shop/online.hpp"
 #include "kk/shop/rules.hpp"
@@ -64,6 +65,15 @@ proof   steps.G3 "it goes on"
   text = base::replace_all(text, "VERSION", std::to_string(version));
   text = base::replace_all(text, "MORE", more);
   return base::replace_all(text, "CHECKED", checked);
+}
+
+// The archive of a block with other files than it had.
+using Files = std::map<std::string, std::string>;
+inline std::string packed_anew(const std::string& archive, const std::function<void(Files&)>& change) {
+  auto files = base::read_zip(archive);
+  REQUIRE_MESSAGE(files, files.error().message);
+  change(*files);
+  return base::zip_text(*files);
 }
 
 // Who makes blocks, the folder behind the address, and somebody else's computer.

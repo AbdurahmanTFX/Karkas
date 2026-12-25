@@ -19,7 +19,7 @@ const char* sent_text(const std::string& status) {
 }
 
 LibraryAccount::LibraryAccount(State& s, std::function<std::string()> address, std::filesystem::path cli, std::filesystem::path file)
-    : s_(s), address_(std::move(address)), file_(std::move(file)), errand_(s.root, std::move(cli), s.wake) {}
+    : s_(s), address_(std::move(address)), file_(std::move(file)), errand_(s.root, cli, s.wake), signature_(s.root, std::move(cli), s.wake, file_.parent_path() / "library-signing.key") {}
 
 void LibraryAccount::look() {
   looked_ = ImGui::GetTime();

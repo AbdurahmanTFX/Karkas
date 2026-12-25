@@ -180,6 +180,24 @@ class Writer {
 
 }  // namespace
 
+std::string zip_text(const std::map<std::string, std::string>& files) {
+  std::string parts, list;
+  for (const auto& [name, text] : files) {
+    std::string packed;
+    Deflate d(packed);
+    d.add(text);
+    d.finish();
+    const bool smaller = packed.size() < text.size();
+    const std::string& data = smaller ? packed : text;
+    Record both;  // in front of the file and in the list; 1980-01-01, the first day there is
+    both.u16(kUtf8Names).u16(smaller ? 8 : 0).u16(0).u16(0x21).u32(crc32(0, text)).u32(data.size()).u32(text.size()).u16(name.size()).u16(0);
+    list += Record().u32(0x02014B50).u16(3 << 8 | 20).u16(20).text + both.text + Record().u16(0).u16(0).u16(0).u32(std::uint64_t{0100644} << 16).u32(parts.size()).text + name;
+    parts += Record().u32(0x04034B50).u16(20).text + both.text + name + data;
+  }
+  const auto end = Record().u32(0x06054B50).u16(0).u16(0).u16(files.size()).u16(files.size()).u32(list.size()).u32(parts.size()).u16(0).text;
+  return parts + list + end;
+}
+
 Result<Zipped> write_zip(const fs::path& file, const std::vector<ZipEntry>& entries, const ZipStep& step) {
   std::error_code ec;
   if (fs::exists(fs::symlink_status(file, ec))) return fail("zip", file.string() + " is there already");

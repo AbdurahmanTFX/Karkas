@@ -1,0 +1,10 @@
+@change C-0105
+from    mcp
+reason  The owner signs approved blocks in the window: what waits is told to it in one line of JSON (ADR 0117)
+status  approved
+--- diff
+~ @block shop.online
++ fn      waiting_json(waiting) -> string
++ fn      waiting_from(json) -> Waiting
+~ @block apps.gui.state
++ call    shop.online:waiting_from

@@ -1,4 +1,4 @@
-// The writer of zip archives (zip.hpp): what it wrote is read back here by a small reader of its own.
+// Zip archives (zip.hpp): what the writer wrote is read back here by a small reader of its own, the reader reads what others packed.
 #include <doctest/doctest.h>
 
 #include <cstdint>
@@ -191,3 +191,101 @@ TEST_CASE("zip: a program stays one that can be started, a link stays a link") {
   CHECK(back.at("link").text == "run.sh");
 }
 #endif
+
+namespace {
+
+// Made by another program (zlib, the codes of its own for the second file).
+constexpr std::string_view kByOthers =
+    "504b030414000000080000509a5d9d41eb020e0000000c000000080000006e6f64652e6b736c73c8cb4f4955282e492d28e60200504b030414000000080000509a5dc0e18400c900000010"
+    "0500000f000000707974686f6e2f73746570732e70797d94cb0ac2301045f7fd8a2c7d6c3293494cfc9922345d894a1f7ebf22485398b959160e1c6e4e3ad4d1cd4b7df5fef0beddd77abc"
+    "76ee7ba6baacd3c3fd3eb993f3eeec9ee338d7a5f75d37fc19420c6d0c350c234636861b2620a6e86e02dd922e1711c451b74b080a49d7bbc0198aae9711948cf10a823219370b7320ef75"
+    "41c24530e98a04a3201143127641c95891701a251992388eb68e9d24cc83a35122c140381743122612d85a12461292f5966125d256d24a32ac44c46892f1af238b21092b89bc5ff203504b"
+    "0102140314000000080000509a5d9d41eb020e0000000c000000080000000000000000000000a481000000006e6f64652e6b736c504b0102140314000000080000509a5dc0e18400c90000"
+    "00100500000f0000000000000000000000a48134000000707974686f6e2f73746570732e7079504b05060000000002000200730000002a0100000000";
+
+std::string bytes_of(std::string_view hex) {
+  std::string out;
+  for (std::size_t i = 0; i + 1 < hex.size(); i += 2) out.push_back(static_cast<char>(std::stoi(std::string(hex.substr(i, 2)), nullptr, 16)));
+  return out;
+}
+
+using Files = std::map<std::string, std::string>;
+const Files kFiles{{"about.md", "# steps\n\nsteps steps steps steps steps steps\n"}, {"node.ksl", "@node steps\n"}, {"python/steps.py", "x = 1\n"}};
+
+std::string changed(std::string archive, std::size_t at, std::string_view by) { return archive.replace(at, by.size(), by); }
+std::string why(const std::string& archive, const base::UnzipMost& most = {}) {
+  const auto r = base::read_zip(archive, most);
+  return r ? "" : r.error().message;
+}
+
+}  // namespace
+
+TEST_CASE("zip: the archive of another program is read, with codes of its own") {
+  const auto files = base::read_zip(bytes_of(kByOthers));
+  REQUIRE(files);
+  CHECK(files->at("node.ksl") == "@node steps\n");
+  std::string steps;
+  for (int i = 0; i < 24; ++i) steps += "def step_" + std::to_string(i) + "(value):\n    return value * " + std::to_string(i * i) + " + offset_" + std::to_string(i % 3) + "\n\n";
+  CHECK(files->at("python/steps.py") == steps);
+}
+
+TEST_CASE("zip: texts become an archive and come back, the same texts are the same bytes") {
+  auto files = kFiles;
+  files["empty.txt"] = "";
+  files["long.txt"] = std::string(300'000, 'a') + "b";
+  const auto archive = base::zip_text(files);
+  CHECK(archive == base::zip_text(files));
+  CHECK(archive.size() < 10'000);
+  const auto back = base::read_zip(archive);
+  REQUIRE(back);
+  CHECK(*back == files);
+  CHECK(base::read_zip(base::zip_text({}))->empty());
+}
+
+TEST_CASE("zip: an archive that could be read in two ways is refused whole") {
+  const auto good = base::zip_text(kFiles);
+  const auto list = good.find("PK\x01\x02");
+  REQUIRE(base::read_zip(good));
+  CHECK(why("") != "");
+  CHECK(why("hello") != "");
+  CHECK(why("#!/bin/sh\n" + good) != "");
+  CHECK(why(good + "x") != "");
+  CHECK(why(changed(good, good.find("about.md"), "abouT.md")) != "");               // another name at the file than in the list
+  CHECK(why(changed(good, list + 24, std::string_view("\5\0\0\0", 4))) != "");     // another size
+  // Three files, a list of two: the list begins with the second.
+  const auto second = good.find("PK\x01\x02", list + 1);
+  auto hidden = good.substr(0, list) + good.substr(second);
+  const auto end = hidden.size() - 22;
+  hidden[end + 8] = hidden[end + 10] = 2;
+  hidden = changed(hidden, end + 12, std::string{static_cast<char>((end - list) & 0xFF), static_cast<char>((end - list) >> 8)});
+  CHECK(why(hidden) == "the archive has something in it that its list does not name");
+}
+
+TEST_CASE("zip: no byte of an archive can be changed without that being seen") {
+  const auto good = bytes_of(kByOthers);
+  const auto files = base::read_zip(good);
+  REQUIRE(files);
+  for (std::size_t i = 0; i < good.size(); ++i) {
+    CHECK_FALSE(base::read_zip(good.substr(0, i)));
+    auto other = good;
+    other[i] = static_cast<char>(other[i] ^ 0x41);
+    if (const auto r = base::read_zip(other)) {  // a date, a version: nothing of the files
+      CHECK(*r == *files);
+    }
+  }
+}
+
+TEST_CASE("zip: a file outside its folder, one name twice, a link, a password or more than asked are refused") {
+  const auto one = [&](const std::string& name) { return why(base::zip_text({{name, "x"}})); };
+  for (const auto* name : {"../up", "/etc/passwd", "a/../../b", "a//b", "a/", "a\\b", "C:x", "./a"}) CHECK_MESSAGE(one(name) != "", name);
+  CHECK(one("a/b-c.d") == "");
+  CHECK(why(base::zip_text({{"a.py", "1"}, {"A.py", "2"}})) == "a.py is there twice");
+  const auto good = base::zip_text(kFiles);
+  const auto list = good.find("PK\x01\x02");
+  CHECK(why(changed(good, list + 40, std::string_view("\xFF\xA1", 2))) == "about.md is no file: a link or a folder");  // 0120777
+  CHECK(why(changed(changed(good, list + 40, std::string_view("\xFF\xA1", 2)), list + 5, "\x05")) == "about.md is no file: a link or a folder");  // of an Atari, unzip makes a link of it
+  CHECK(why(changed(changed(good, 6, "\x01"), list + 8, "\x01")) == "the archive has a password");
+  CHECK(why(good, {.files = 2}) == "3 files, 2 are the most");
+  CHECK(why(good, {.file = 20}) == "unpacked it is larger than it may be");
+  CHECK(why(good, {.all = 60}) == "unpacked it is larger than it may be");
+}

@@ -11,6 +11,8 @@ fn      updated_from(json) -> Updated
 fn      bundle(library, node) -> Result<string>
 fn      release(catalogue, get, post, options) -> Result<Released>
 fn      unpack(text, folder) -> Result<string>
+fn      waiting_json(waiting) -> string
+fn      waiting_from(json) -> Waiting
 call    base.seal:sha256_hex
 call    base.seal:sign
 call    base.seal:signed_by
@@ -19,6 +21,8 @@ call    shop.catalogue:node_named
 call    shop.rules:lacking
 call    shop.catalogue:add_folder
 call    shop.catalogue:add_library
+call    base.zip:read_zip
+call    base.zip:zip_text
 use     base.os
 use     base.text
 use     project.model
@@ -30,3 +34,4 @@ inv     what cannot be brought leaves the blocks on this computer as they were
 inv     a version that was published is never changed, it can only be withdrawn
 inv     no code of the project is changed, a new version is only told of
 inv     a block of somebody else is signed only after a person said yes to the very text that is signed
+inv     the file of a block is one zip archive from its author to everybody, nobody packs it anew

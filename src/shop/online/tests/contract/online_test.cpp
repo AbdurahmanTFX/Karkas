@@ -91,7 +91,7 @@ TEST_CASE("online: a block that is not the signed one, byte for byte, does not c
     }
     return std::string();
   }();
-  l.instead[entry] = base::replace_all(test::read(l.site / entry), "return 2", "return 3");
+  l.instead[entry] = packed_anew(test::read(l.site / entry), [](Files& f) { f["python/steps.py"] = "def next(): return 3\n"; });
   const auto u = l.update();
   REQUIRE(u);
   CHECK(u->added == std::vector<std::string>{"other 1"});  // the others are not held up by it
@@ -160,9 +160,7 @@ TEST_CASE("online: a file of a block never gets out of its folder, whoever signe
     l.block("steps", 1);
     l.published({"steps"});
     const auto file = l.file_of("steps");
-    auto pack = json::parse(test::read(l.site / file));
-    pack["files"][bad] = "evil";
-    const auto text = pack.dump();
+    const auto text = packed_anew(test::read(l.site / file), [&](Files& f) { f[bad] = "evil"; });
     test::write(l.site / file, text);
     l.sign_anew([&](json& c) {
       c["blocks"][0]["sha256"] = base::sha256_hex(text);
@@ -204,7 +202,7 @@ TEST_CASE("online: a catalogue of a later Karkas, and an address without encrypt
   REQUIRE_FALSE(plain);
   CHECK(base::contains(plain.error().message, "https"));
   CHECK(l.asked.empty());
-  l.sign_anew([](json& c) { c["format"] = 2; });
+  l.sign_anew([](json& c) { c["format"] = 3; });
   const auto u = l.update();
   REQUIRE_FALSE(u);
   CHECK(base::contains(u.error().message, "newer Karkas"));
@@ -216,7 +214,7 @@ TEST_CASE("online: a block this Karkas cannot read yet does not hold up the othe
   l.block("other", 1);
   l.published({"steps", "other"});
   const auto file = l.file_of("steps");
-  const auto text = base::replace_all(test::read(l.site / file), "group   ours", "tomorrow ours");
+  const auto text = packed_anew(test::read(l.site / file), [](Files& f) { f["node.ksl"] = base::replace_all(f["node.ksl"], "group   ours", "tomorrow ours"); });
   test::write(l.site / file, text);
   l.sign_anew([&](json& c) {
     for (auto& b : c["blocks"]) {
@@ -342,4 +340,35 @@ TEST_CASE("online: the program knows the key of the library, and it is a public 
   // Signed once with the secret half, which lies in no repository.
   const std::string signature = "acbc53f9c476ab0397ae806b62b38a14ad57b4b22b65fa9f5a2f3b73d548669a50207ba61d840995f2a716a6d3c41e49c604be9f8f4e4019cb3a3855aa0aec0e";
   CHECK(std::ranges::any_of(shop::library_keys(), [&](const auto& k) { return base::signed_by(k, "the library of Karkas", signature); }));
+}
+
+TEST_CASE("online: the catalogue says of a block what its card on the page shows") {
+  Library l;
+  l.block("steps", 1);
+  l.published({"steps"});
+  const auto whole = json::parse(test::read(l.site / "catalogue.json"));
+  const auto inner = json::parse(whole["catalogue"].get<std::string>());
+  const auto b = inner["blocks"][0];
+  CHECK(b["file"] == "blocks/karkas/steps/1.zip");
+  CHECK(b["functions"] == json{"next() -> int", "set_mode(mode)"});
+  CHECK(b["guarantees"] == 3);
+  CHECK(b["noticed"] == 0.95);  // the least of its variants
+  CHECK(b["date"] == "2026-12-25");
+  CHECK(b["takes"] == json::array());
+}
+
+TEST_CASE("online: a library that is begun anew goes on behind the last catalogue people have") {
+  Library l;
+  l.block("steps", 1);
+  l.published({"steps"});
+  l.published({}, {{"steps", 1, "begun anew"}});
+  REQUIRE(l.update());  // catalogue 2
+  fs::remove_all(l.site / "blocks");
+  fs::remove(l.site / "catalogue.json");
+  const auto p = shop::publish(l.read(), {.site = l.site.path(), .nodes = {"steps"}, .withdraw = {}, .secret = kSecret, .date = "2026-12-26", .after = 2});
+  REQUIRE(p);
+  CHECK(p->serial == 3);
+  const auto u = l.update();
+  REQUIRE_MESSAGE(u, u.error().message);
+  CHECK(u->added == std::vector<std::string>{"steps 1"});
 }

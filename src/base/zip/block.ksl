@@ -1,8 +1,11 @@
 @block base.zip
-purpose writes a zip archive without a library for it
+purpose writes and reads zip archives without a library for it
 kind    leaf
 thread  any
 fn      write_zip(file, entries, step) -> Result<Zipped>
+fn      read_zip(archive, most) -> Result<map<string, string>>
+fn      zip_text(files) -> string
 use     base.os
 use     base.text
 inv     an archive that was not finished is not left behind, a file that is there is not written over
+inv     an archive that could be read in two ways, or that has a file outside its folder, is refused whole

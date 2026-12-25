@@ -168,6 +168,7 @@ int key(const fs::path& file) {
 struct Publish {
   std::vector<std::string> nodes, withdraw;
   std::string site, key, why;
+  int after = 0;
 };
 
 // Only the words of Karkas and what was named: words and nodes of the project around are nobody's business.
@@ -197,7 +198,7 @@ std::vector<shop::Withdrawn> versions_of(const std::vector<std::string>& names, 
 
 int publish(const Publish& p, const std::vector<std::string>& folders) {
   const auto c = catalogue_of(folders);
-  const shop::PublishOptions o{.site = p.site, .nodes = p.nodes, .withdraw = versions_of(p.withdraw, p.why), .secret = secret_of(p.key), .date = today()};
+  const shop::PublishOptions o{.site = p.site, .nodes = p.nodes, .withdraw = versions_of(p.withdraw, p.why), .secret = secret_of(p.key), .date = today(), .after = p.after};
   const auto done = shop::publish(c, o);
   if (!done) die(done.error().message);
   for (const auto& b : done->blocks) std::cout << b << " published\n";
@@ -213,16 +214,21 @@ int bundle(const fs::path& root, const std::vector<std::string>& folders, const 
   shop::add_library(library, shop::library_store());
   const auto text = shop::bundle(library, node_or_die(c, id));
   if (!text) die(text.error().message);
-  const fs::path file = to.empty() ? id + ".json" : to;
+  const auto& n = node_or_die(c, id);
+  const fs::path file = to.empty() ? fmt::format("{}-{}.zip", id, n.version) : to;
   if (const auto w = base::write_file(file, *text); !w) die(w.error().message);
   std::cout << file.string() << ": hand it in on the page of the library, a moderator reads it before anybody else gets it\n";
   return 0;
 }
 
 struct Release {
-  std::vector<std::string> nodes, withdraw;
+  std::vector<std::string> nodes, withdraw, yes;
   std::string key, why, address;
+  bool look = false, json = false;
 };
+
+// Where the owner's key lies when nothing else is said; the window looks there too.
+fs::path own_key() { return base::config_home() / "karkas" / "library-signing.key"; }
 
 // A text of somebody else for the terminal: nothing in it moves the cursor or hides a line.
 std::string harmless(std::string text) {
@@ -232,17 +238,17 @@ std::string harmless(std::string text) {
 
 // Measures a node of `nodes`, a folder in `work`, with its code apart from this computer: no network, nothing of the person's folders. Its
 // exit code; nothing: there is no way to run it apart here.
-std::optional<int> tried_apart(const std::string& id, const fs::path& nodes, const fs::path& work, int most) {
+std::optional<int> tried_apart(const std::string& id, const fs::path& nodes, const fs::path& work, bool quiet = false) {
   const auto self = base::self_executable();
-  const auto argv = shop::apart({self.string(), "shop", "--folder", nodes.string(), "verify", id, "--most", std::to_string(most)}, work, {self, shop::library_store()});
+  const auto argv = shop::apart({self.string(), "shop", "--folder", nodes.string(), "verify", id}, work, {self, shop::library_store()});
   if (!argv) return std::nullopt;
-  const auto r = base::run({.argv = *argv, .cwd = work, .timeout = std::chrono::minutes(60), .clean_env = false, .on_output = [](std::string_view piece) {
+  const auto r = base::run({.argv = *argv, .cwd = work, .timeout = std::chrono::minutes(60), .clean_env = false, .on_output = [quiet](std::string_view piece) {
     for (const auto& line : base::split(piece, '\n', true)) {
-      if (!base::trim(line).empty()) std::cout << "  " << harmless(line) << "\n" << std::flush;
+      if (!base::trim(line).empty() && !quiet) std::cout << "  " << harmless(line) << "\n" << std::flush;
     }
   }});
   if (!r) die(r.error().message);
-  if (r->timed_out) std::cout << "  it did not end in an hour\n";
+  if (r->timed_out && !quiet) std::cout << "  it did not end in an hour\n";
   return r->exit_code;
 }
 constexpr std::string_view kNotApart = "this computer cannot run its tests apart (bubblewrap, `bwrap`, is not there; Linux only)";
@@ -263,13 +269,14 @@ int try_out(const fs::path& file, bool here) {
   std::cout << fmt::format("{} {}: {}\n", n.full_name(), n.version, harmless(n.purpose));
   const auto lacks = shop::lacking(c, n);
   for (const auto& l : lacks) std::cout << "  lacks: " << harmless(l) << "\n";
-  const auto code = here ? std::optional(verify(c, {.nodes = {*id}, .languages = {}, .bases = {}})) : tried_apart(*id, nodes, at.dir, Verify{}.most);
+  const auto code = here ? std::optional(verify(c, {.nodes = {*id}, .languages = {}, .bases = {}})) : tried_apart(*id, nodes, at.dir);
   if (!code) die(std::string(kNotApart));
   return lacks.empty() && *code == 0 ? 0 : 1;
 }
 
 // What the moderator sees of a block before it is signed, and the answer.
-bool agree(const shop::Node& n, const shop::Node* before, const fs::path& code) {
+bool agree(const shop::Asked& a) {
+  const auto& [n, before, code, _] = a;
   std::cout << fmt::format("\n{} {}: {}\n", n.full_name(), n.version, harmless(n.purpose));
   std::cout << (before == nullptr ? std::string("  a new block\n") : fmt::format("  after version {}\n", before->version));
   for (const auto& r : n.rights) std::cout << fmt::format("  right: {} ({})\n", r.kind, harmless(r.why));
@@ -288,12 +295,28 @@ bool agree(const shop::Node& n, const shop::Node* before, const fs::path& code) 
     }
   }
   std::cout << "  its tests, apart from this computer:\n";
-  const auto tried = n.block ? tried_apart(n.id, code.parent_path(), code.parent_path().parent_path(), 5) : std::optional(0);
+  const auto tried = n.block ? tried_apart(n.id, code.parent_path(), code.parent_path().parent_path()) : std::optional(0);
   std::cout << fmt::format("  {}\n", !tried ? kNotApart : *tried == 0 ? "they hold" : "THEY DO NOT HOLD, see above");
   std::cout << fmt::format("  the code: {}\nSign it? Everybody can take it then. [y/N] ", code.string()) << std::flush;
   std::string said;
   std::getline(std::cin, said);
   return said == "y" || said == "yes" || said == "д" || said == "да";
+}
+
+// The same for the window: tried, told, not signed.
+shop::Waiting::Block told(const shop::Asked& a) {
+  std::cerr << "· " << a.node.full_name() << "\n" << std::flush;
+  shop::Waiting::Block b{.name = a.node.full_name(), .version = a.node.version, .before = a.before == nullptr ? 0 : a.before->version, .sha256 = a.sha256, .purpose = a.node.purpose, .ru = a.node.ru, .rights = {},
+                         .files = static_cast<int>(a.node.files.size()), .changed = 0, .tests = "hold"};
+  for (const auto& r : a.node.rights) b.rights.push_back(r.kind);
+  if (a.before != nullptr) {
+    b.changed = static_cast<int>(std::ranges::count_if(a.node.files, [&](const auto& f) { const auto old = a.before->files.find(f.first); return old == a.before->files.end() || old->second != f.second; }) +
+                                 std::ranges::count_if(a.before->files, [&](const auto& f) { return !a.node.files.contains(f.first); }));
+  }
+  if (!a.node.block) return b;
+  const auto tried = tried_apart(a.node.id, a.code.parent_path(), a.code.parent_path().parent_path(), true);
+  b.tests = !tried ? "apart" : *tried == 0 ? "hold" : "fail";
+  return b;
 }
 
 int release(const fs::path& root, const Release& p, const std::vector<std::string>& folders) {
@@ -316,9 +339,34 @@ int release(const fs::path& root, const Release& p, const std::vector<std::strin
     const auto why = base::json_str(nlohmann::json::parse(r->body, nullptr, false), "error");
     return fail("http", fmt::format("it answers with {}{}", r->status, why.empty() ? "" : ": " + why));
   };
+  shop::Waiting waits;
+  const auto said = [&](const shop::Asked& a) {
+    if (p.look) {
+      waits.blocks.push_back(told(a));
+      return false;
+    }
+    if (!p.yes.empty()) return std::ranges::find(p.yes, a.sha256) != p.yes.end();
+    return !p.json && agree(a);
+  };
   const auto done = shop::release(catalogue_of(folders), [&](const std::string& url, std::size_t most) { return models::fetch_text(*http, url, most); }, post,
-                                  {.address = address, .secret = secret_of(p.key), .date = today(), .store = shop::library_store(), .nodes = p.nodes, .withdraw = versions_of(p.withdraw, p.why), .agree = agree});
+                                  {.address = address, .secret = secret_of(p.key.empty() ? own_key() : fs::path(p.key)), .date = today(), .store = shop::library_store(), .nodes = p.nodes, .withdraw = versions_of(p.withdraw, p.why), .agree = said});
   if (!done) die(done.error().message);
+  if (p.look) {
+    for (const auto& l : done->left) {
+      if (std::ranges::none_of(waits.blocks, [&](const auto& b) { return l.starts_with(fmt::format("{} {}: ", b.name, b.version)); })) waits.left.push_back(l);
+    }
+  }
+  if (p.json) {
+    if (!p.look) waits.left = done->left, waits.done = done->blocks;
+    std::cout << shop::waiting_json(waits) << "\n";
+    return 0;
+  }
+  if (p.look) {
+    for (const auto& b : waits.blocks) std::cout << fmt::format("{} {}: {}\n  its tests: {}\n  sign it: karkas shop release --yes {}\n", b.name, b.version, harmless(b.purpose), b.tests == "hold" ? "they hold" : b.tests == "fail" ? "THEY DO NOT HOLD" : kNotApart, b.sha256);
+    for (const auto& l : waits.left) std::cout << "cannot be signed: " << l << "\n";
+    if (waits.blocks.empty() && waits.left.empty()) std::cout << "nothing waits for a signature\n";
+    return 0;
+  }
   std::cout << "\n";
   for (const auto& b : done->blocks) std::cout << b << " signed\n";
   for (const auto& l : done->left) std::cout << "not signed: " << l << "\n";
@@ -359,7 +407,7 @@ Result<shop::Reply> call_library(const std::string& url, const std::string& body
   models::HttpRequest req;
   req.url = url;
   if (!key.empty()) req.headers.emplace_back("authorization", "Bearer " + key);
-  if (!body.empty()) req.headers.emplace_back("content-type", "application/json");
+  if (!body.empty()) req.headers.emplace_back("content-type", body.starts_with("PK\x03\x04") ? "application/zip" : "application/json");  // a block is a zip
   req.body = body;
   req.timeout_s = 60;
   const auto r = body.empty() ? http->get(req) : http->post(req);
@@ -645,17 +693,18 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   publishes->add_option("nodes", pub.nodes, "nodes of --folder");
   publishes->add_option("--site", pub.site, "the folder")->required();
   publishes->add_option("--key", pub.key, "the file with the key (karkas shop key <file>)")->required();
+  publishes->add_option("--after", pub.after, "the number of the last catalogue, when the library is begun anew in an empty folder");
   publishes->add_option("--withdraw", pub.withdraw, "a version nobody shall take any more: camera_2d@1")->allow_extra_args(false);
   publishes->add_option("--why", pub.why, "the reason, everybody who took it reads it");
   publishes->callback([] { publish(pub, folders); });
 
   auto* bundles = cmd->add_subcommand("bundle", "a block of a folder of nodes as one file, to be handed in on the page of the library: a moderator reads it before others get it");
   bundles->add_option("node", block, "it keeps the rules of the library (karkas shop check <node>) and names its author: by <name>")->required();
-  bundles->add_option("--to", to, "the file (default: <node>.json)");
+  bundles->add_option("--to", to, "the file (default: <node>-<version>.zip)");
   bundles->callback([&app] { bundle(root_or_here(app), folders, block, to); });
 
   auto* tries = cmd->add_subcommand("try", "for a moderator of the library: says what a block that was handed in lacks and runs its tests apart from this computer, without the network and your folders; the file is the one the page gives");
-  tries->add_option("file", to, "block.json")->required();
+  tries->add_option("file", to, "cache-1.zip")->required();
   tries->add_flag("--here", here, "without that: only on a machine that is thrown away afterwards");
   tries->callback([] {
     if (const int code = try_out(to, here); code != 0) std::exit(code);
@@ -663,7 +712,10 @@ AutoRegister reg([](CLI::App& cli, App& app) {
 
   auto* releases = cmd->add_subcommand("release", "for a moderator of the library: brings the blocks approved on its page, asks about each, signs them on this computer and hands the new catalogue in");
   releases->add_option("nodes", rel.nodes, "nodes of --folder that go with them");
-  releases->add_option("--key", rel.key, "the file with the key of the library; it is sent nowhere")->required();
+  releases->add_option("--key", rel.key, "the file with the key of the library, it is sent nowhere (default: library-signing.key beside the settings of karkas)");
+  releases->add_flag("--look", rel.look, "signs nothing: says what waits and whether its tests hold");
+  releases->add_option("--yes", rel.yes, "signs the approved block whose zip has this SHA-256 without a question, and no other. Several: one --yes each")->allow_extra_args(false);
+  releases->add_flag("--json", rel.json, "the answer in one line of JSON, for a program");
   releases->add_option("--withdraw", rel.withdraw, "a version nobody shall take any more: camera_2d@1")->allow_extra_args(false);
   releases->add_option("--why", rel.why, "the reason, everybody who took it reads it");
   releases->add_option("--address", rel.address, "of the library (default: [shop] library)");

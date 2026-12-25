@@ -15,6 +15,7 @@
 #include "kk/base/platform.hpp"
 #include "kk/base/seal.hpp"
 #include "kk/base/text.hpp"
+#include "kk/base/zip.hpp"
 #include "kk/project/words.hpp"
 #include "kk/shop/rules.hpp"
 
@@ -25,13 +26,13 @@ using nlohmann::json;
 
 namespace {
 
-constexpr int kFormat = 1;
+constexpr int kFormat = 2;  // 2: a block is a zip archive (docs/adr/0117)
 constexpr std::string_view kCatalogue = "catalogue.json";
 constexpr std::string_view kState = "library.json";
 constexpr std::string_view kCard = "node.ksl";
 constexpr std::size_t kMostCatalogue = 8ull * 1024 * 1024;
-constexpr std::size_t kMostBlock = 2ull * 1024 * 1024;
-constexpr std::size_t kMostFiles = 500;
+constexpr std::size_t kMostBlock = 512ull * 1024;            // its archive
+constexpr base::UnzipMost kMostInside;                       // and what comes out of it
 
 // One version of a block as the catalogue names it.
 struct Entry {
@@ -117,56 +118,81 @@ Result<Contents> opened(std::string_view answer, const std::vector<std::string>&
   return contents_of(text);
 }
 
-std::string file_of(const Node& n) { return fmt::format("blocks/{}/{}.json", n.full_name(), n.version); }
+std::string file_of(const Node& n) { return fmt::format("blocks/{}/{}.zip", n.full_name(), n.version); }
+
+bool is_text(const std::string& s) {
+  try {
+    (void)json(s).dump();
+    return true;
+  } catch (const json::exception&) {
+    return false;
+  }
+}
 
 Result<std::string> packed(const Node& n) {
-  json files = json::object();
-  files[std::string(kCard)] = n.card;
+  std::map<std::string, std::string> files{{std::string(kCard), n.card}};
   for (const auto& [path, text] : n.files) {
     if (!inside(path)) return fail("library", fmt::format("{}: the library has no file with the name '{}'", n.id, path));
     files[path] = text;
   }
-  const json all{{"format", kFormat}, {"name", n.full_name()}, {"version", n.version}, {"files", files}};
-  try {
-    auto text = all.dump(1);
-    if (text.size() > kMostBlock || n.files.size() >= kMostFiles) return fail("library", fmt::format("{} is larger than a block of the library", n.id));
-    return text;
-  } catch (const json::exception&) {
-    return fail("library", fmt::format("{} has a file that is no text in UTF-8", n.id));
+  for (const auto& [path, text] : files) {
+    if (!is_text(text)) return fail("library", fmt::format("{}: {} is no text in UTF-8", n.id, path));
   }
+  auto archive = base::zip_text(files);
+  if (archive.size() > kMostBlock) return fail("library", fmt::format("{} is larger than a block of the library", n.id));
+  if (const auto back = base::read_zip(archive, kMostInside); !back) return fail("library", fmt::format("{} cannot be handed in: {}", n.id, back.error().message));
+  return archive;
 }
 
-// What a person or a site reads of a block before it is brought.
-json told(const Node& n) {
+// What a person or a site reads of a block before it is brought: enough to draw its card.
+json told(const Node& n, const std::string& date) {
   json out{{"purpose", n.purpose}, {"ru", n.ru}, {"group", n.group}, {"languages", n.languages()}, {"rights", json::array()}};
   for (const auto& r : n.rights) out["rights"].push_back(r.kind);
+  out["date"] = date;
+  out["takes"] = n.takes;
+  if (!n.block) return out;
+  auto functions = json::array();
+  for (const auto& p : n.block->ports) functions.push_back(p.signature());
+  out["functions"] = std::move(functions);
+  out["guarantees"] = n.block->gives.size();
+  double noticed = 1;
+  for (const auto& v : n.variants()) noticed = std::min(noticed, n.noticed(v));
+  out["noticed"] = noticed;
   return out;
 }
 
-// Adds a node to the catalogue; the text of its file, nothing when this version is there already.
-Result<std::optional<std::string>> add(Contents& all, const Catalogue& c, const Node& n) {
+// Adds a node with its archive to the catalogue; false when this version is there already.
+Result<bool> add(Contents& all, const Catalogue& c, const Node& n, const std::string& archive, const std::string& date) {
   if (const auto lacks = lacking(c, n); !lacks.empty()) return fail("library", fmt::format("{} lacks: {}", n.id, base::join(lacks, "; ")));
-  auto text = packed(n);
-  if (!text) return std::unexpected(text.error());
   if (all.gone(n.id, n.version)) return fail("library", fmt::format("version {} of {} was withdrawn: give it a higher version", n.version, n.id));
-  const auto sum = base::sha256_hex(*text);
+  const auto sum = base::sha256_hex(archive);
   for (const auto& b : all.blocks) {
     if (b.id != n.id) continue;
     if (b.name != n.full_name()) return fail("library", fmt::format("{} cannot be published as {}: the name is taken by {}", n.id, n.full_name(), b.name));
-    if (b.version == n.version && b.sha256 == sum) return std::nullopt;
+    if (b.version == n.version && b.sha256 == sum) return false;
     if (b.version >= n.version) {
       return fail("library", fmt::format("the library has version {} of {}, and what was published is never changed: give it a higher version", b.version, n.id));
     }
   }
-  Entry e{.id = n.id, .name = n.full_name(), .version = n.version, .file = file_of(n), .sha256 = sum, .size = text->size(), .all = told(n)};
+  Entry e{.id = n.id, .name = n.full_name(), .version = n.version, .file = file_of(n), .sha256 = sum, .size = archive.size(), .all = told(n, date)};
   e.all.update({{"id", e.id}, {"name", e.name}, {"version", e.version}, {"file", e.file}, {"sha256", e.sha256}, {"size", e.size}});
   all.blocks.push_back(std::move(e));
-  return std::optional(std::move(*text));
+  return true;
 }
 
-Result<Contents> of_site(const fs::path& site, const std::string& key) {
+// A node of one's own, packed here; its archive, nothing when this version is there already.
+Result<std::optional<std::string>> add(Contents& all, const Catalogue& c, const Node& n, const std::string& date) {
+  auto archive = packed(n);
+  if (!archive) return std::unexpected(archive.error());
+  const auto added = add(all, c, n, *archive, date);
+  if (!added) return std::unexpected(added.error());
+  if (!*added) return std::nullopt;
+  return std::optional(std::move(*archive));
+}
+
+Result<Contents> of_site(const fs::path& site, const std::string& key, int after) {
   std::error_code none;
-  if (!fs::exists(site / kCatalogue, none)) return Contents{};
+  if (!fs::exists(site / kCatalogue, none)) return Contents{.serial = after};
   const auto text = base::read_file(site / kCatalogue);
   if (!text) return std::unexpected(text.error());
   auto all = opened(*text, {key});
@@ -174,18 +200,23 @@ Result<Contents> of_site(const fs::path& site, const std::string& key) {
   return all;
 }
 
-// The files of a block, checked: the text is the one the catalogue names, and the block is the one it speaks of.
-Result<std::map<std::string, std::string>> unpacked(const Entry& e, const std::string& text) {
-  if (text.size() != e.size || base::sha256_hex(text) != e.sha256) return fail("library", "its file is not the one that was signed");
-  const auto j = json::parse(text, nullptr, false);
-  const auto files = j.is_object() ? j.find("files") : j.end();
-  if (files == j.end() || !files->is_object() || files->size() > kMostFiles) return fail("library", "its file has no files of a block");
-  std::map<std::string, std::string> out;
-  for (const auto& [path, content] : files->items()) {
-    if (!inside(path) || !content.is_string()) return fail("library", fmt::format("no block has a file '{}'", path));
-    out[path] = content.get<std::string>();
+// The files of the archive of a block.
+Result<std::map<std::string, std::string>> files_of(const std::string& archive) {
+  auto files = base::read_zip(archive, kMostInside);
+  if (!files) return files;
+  for (const auto& [path, text] : *files) {
+    if (!inside(path) || !is_text(text)) return fail("library", fmt::format("no block has a file '{}'", path));
   }
-  auto n = read_node(e.id, out, e.name);
+  if (!files->contains(std::string(kCard))) return fail("library", fmt::format("the card is missing: {}", kCard));
+  return files;
+}
+
+// The same, checked: the archive is the one the catalogue names, and the block is the one it speaks of.
+Result<std::map<std::string, std::string>> unpacked(const Entry& e, const std::string& archive) {
+  if (archive.size() != e.size || base::sha256_hex(archive) != e.sha256) return fail("library", "its file is not the one that was signed");
+  auto out = files_of(archive);
+  if (!out) return out;
+  auto n = read_node(e.id, *out, e.name);
   if (!n) return fail("library", n.error().str() + " (a newer Karkas may read it)");
   if (n->version != e.version || n->full_name() != e.name) return fail("library", fmt::format("its card speaks of {} {}", n->full_name(), n->version));
   return out;
@@ -278,7 +309,7 @@ const std::vector<std::string>& library_keys() {
 Result<Published> publish(const Catalogue& c, const PublishOptions& o) {
   const auto key = base::public_key(o.secret);
   if (!key) return std::unexpected(key.error());
-  auto all = of_site(o.site, *key);
+  auto all = of_site(o.site, *key, o.after);
   if (!all) return std::unexpected(all.error());
 
   Published out{.serial = all->serial, .blocks = {}, .changed = false};
@@ -287,7 +318,7 @@ Result<Published> publish(const Catalogue& c, const PublishOptions& o) {
   for (const auto& id : o.nodes) {
     const auto n = node_named(c, id);
     if (!n) return std::unexpected(n.error());
-    auto text = add(*all, c, **n);
+    auto text = add(*all, c, **n, o.date);
     if (!text) return std::unexpected(text.error());
     nodes.push_back(*n);
     if (!*text) continue;
@@ -365,17 +396,21 @@ Result<Updated> update(const Get& get, const fs::path& store, const UpdateOption
   return out;
 }
 
-Result<std::string> unpack(const std::string& text, const fs::path& folder) {
-  const auto j = json::parse(text, nullptr, false);
-  Entry e{.id = {}, .name = base::json_str(j, "name"), .version = number(j, "version"), .file = {}, .sha256 = base::sha256_hex(text), .size = text.size(), .all = {}};
-  e.id = e.name.substr(e.name.find('/') + 1);
-  if (e.size > kMostBlock || !plain(e.id, "")) return fail("library", "this is no file of a block: karkas shop bundle makes one");
-  const auto files = unpacked(e, text);
+Result<std::string> unpack(const std::string& archive, const fs::path& folder) {
+  if (archive.size() > kMostBlock) return fail("library", "it is larger than a block of the library");
+  const auto files = files_of(archive);
   if (!files) return std::unexpected(files.error());
-  for (const auto& [path, content] : *files) {
-    if (auto w = base::write_file(folder / e.id / fs::path(path), content); !w) return std::unexpected(w.error());
+  std::string id;
+  for (const auto& line : base::split(files->at(std::string(kCard)), '\n', false)) {
+    if (line.starts_with("@node")) id = base::trim(std::string_view(line).substr(5));
+    if (!id.empty()) break;
   }
-  return e.id;
+  if (!plain(id, "")) return fail("library", "its card names no block: @node <name>");
+  if (const auto n = read_node(id, *files, id); !n) return std::unexpected(n.error());
+  for (const auto& [path, content] : *files) {
+    if (auto w = base::write_file(folder / id / fs::path(path), content); !w) return std::unexpected(w.error());
+  }
+  return id;
 }
 
 Result<std::string> bundle(const Catalogue& library, const Node& n) {
@@ -404,11 +439,11 @@ Result<Released> release(Catalogue c, const Get& get, const Post& post, const Re
   for (const auto& id : o.nodes) {
     const auto n = node_named(c, id);
     if (!n) return std::unexpected(n.error());
-    auto text = add(*all, c, **n);
+    auto text = add(*all, c, **n, o.date);
     if (!text) return std::unexpected(text.error());
     if (const auto t = has_what_it_takes(*all, **n); !t) return std::unexpected(t.error());
     if (!*text) continue;
-    files[file_of(**n)] = std::move(**text);
+    files[file_of(**n)] = base::base64(**text);
     out.blocks.push_back(fmt::format("{} {}", (*n)->full_name(), (*n)->version));
   }
   if (const auto w = withdraw(*all, o.withdraw); !w) return std::unexpected(w.error());
@@ -431,15 +466,14 @@ Result<Released> release(Catalogue c, const Get& get, const Post& post, const Re
       const auto n = read_node(e.id, *parts, e.name);
       if (!n) return std::unexpected(n.error());
       auto next = *all;
-      const auto added = add(next, c, *n);
+      const auto added = add(next, c, *n, *text, o.date);
       if (!added) return std::unexpected(added.error());
       if (!*added) return fail("library", "the library has it already");
-      if (**added != *text) return fail("library", "its file was not made by `karkas library bundle`");
       if (const auto t = has_what_it_takes(next, *n); !t) return t;
       if (const auto l = lay(work.dir, e.id, *parts); !l) return l;
-      if (!o.agree || !o.agree(*n, known.find(e.id), work.dir / "blocks" / e.id)) return fail("library", "it was not agreed to");
+      if (!o.agree || !o.agree({.node = *n, .before = known.find(e.id), .code = work.dir / "blocks" / e.id, .sha256 = e.sha256})) return fail("library", "it was not agreed to");
       all = std::move(next);
-      files[file_of(*n)] = *text;
+      files[file_of(*n)] = base::base64(*text);
       out.blocks.push_back(fmt::format("{} {}", e.name, e.version));
       add_folder(c, work.dir / "blocks");  // another one may take it
       return {};
@@ -483,6 +517,29 @@ Updated updated_from(std::string_view text) {
     return out;
   };
   return {.serial = number(j, "serial"), .date = base::json_str(j, "date"), .added = lines("added"), .renewed = lines("renewed"), .removed = lines("removed"), .problems = lines("problems")};
+}
+
+std::string waiting_json(const Waiting& w) {
+  auto blocks = json::array();
+  for (const auto& b : w.blocks) {
+    blocks.push_back({{"name", b.name}, {"version", b.version}, {"before", b.before}, {"sha256", b.sha256}, {"purpose", b.purpose}, {"ru", b.ru}, {"rights", b.rights}, {"files", b.files}, {"changed", b.changed}, {"tests", b.tests}});
+  }
+  return base::dump_json({{"blocks", blocks}, {"left", w.left}, {"done", w.done}});
+}
+
+Waiting waiting_from(std::string_view text) {
+  const auto j = json::parse(text, nullptr, false);
+  const auto lines = [](const json& in, const char* key) {
+    std::vector<std::string> out;
+    for (const auto& x : list_of(in, key)) out.push_back(x.is_string() ? x.get<std::string>() : "");
+    return out;
+  };
+  Waiting out{.blocks = {}, .left = lines(j, "left"), .done = lines(j, "done")};
+  for (const auto& b : list_of(j, "blocks")) {
+    out.blocks.push_back({.name = base::json_str(b, "name"), .version = number(b, "version"), .before = number(b, "before"), .sha256 = base::json_str(b, "sha256"), .purpose = base::json_str(b, "purpose"),
+                          .ru = base::json_str(b, "ru"), .rights = lines(b, "rights"), .files = number(b, "files"), .changed = number(b, "changed"), .tests = base::json_str(b, "tests")});
+  }
+  return out;
 }
 
 std::vector<News> news(const std::vector<project::Block>& blocks, const Catalogue& c) {

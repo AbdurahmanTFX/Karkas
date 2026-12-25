@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "kk/gui/errand.hpp"
+#include "kk/gui/library_signature.hpp"
 #include "kk/shop/account.hpp"
 
 namespace kk::gui {
@@ -43,6 +44,7 @@ class LibraryAccount {
     std::string error;  // of the last one, "" = it went well
   };
   const Now& now();
+  LibrarySignature& signature() { return signature_; }  // for the owner of the library; its key lies beside the account
 
  private:
   void start(std::vector<std::string> args);
@@ -53,6 +55,7 @@ class LibraryAccount {
   std::function<std::string()> address_;
   std::filesystem::path file_;
   Errand errand_;
+  LibrarySignature signature_;
   std::uint64_t heard_ = 0;
   std::optional<shop::Account> who_;
   std::vector<shop::Sent> sent_;

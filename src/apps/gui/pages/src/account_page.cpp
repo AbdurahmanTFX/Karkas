@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <string>
 
+#include "kk/base/text.hpp"
 #include "kk/gui/i18n.hpp"
 #include "kk/gui/icons.hpp"
 #include "kk/gui/library_account.hpp"
@@ -24,6 +25,9 @@ ImU32 status_color(const std::string& status) {
   return status == "returned" || status == "refused" ? theme::kOrange : 0;
 }
 
+template <class... A>
+std::string in_words(const char* text, const A&... of) { return fmt::format(fmt::runtime(tr(text)), of...); }
+
 void says(const std::string& text, ImU32 color) {
   if (text.empty()) return;
   ImGui::PushTextWrapPos(0);
@@ -41,6 +45,7 @@ void SettingsWindow::account_page() {
   sign_in_rows();
   says(account_.now().error, theme::kOrange);
   if (!account_.who()) return;
+  signature_rows();
   sent_rows();
   end_of_account();
 }
@@ -110,6 +115,47 @@ void SettingsWindow::sent_rows() {
   }
   ui::group_end();
   ImGui::EndDisabled();
+}
+
+// For the owner of the library: what moderators approved is tried here once more and signed with the key of this computer (docs/adr/0117).
+void SettingsWindow::signature_rows() {
+  auto& signature = account_.signature();
+  if (!signature.offered()) return;
+  const auto& now = signature.now();
+  const bool russian = lang() == Lang::Ru;
+  ui::group_begin(tr("Signature of the library"));
+  if (now.runs) {
+    const char* stop = tr("Cancel");
+    ui::row({.name = now.signs ? tr("Signing…") : tr("Trying the approved blocks…"), .note = now.signs || now.block.empty() ? now.block : in_words("{}, about a minute a block", now.block), .control = ui::button_width(stop), .icon = Icon::Key});
+    if (ImGui::Button(stop)) signature.stop();
+    ui::group_end();
+    return;
+  }
+  const char* look = now.looked ? tr("Look again") : tr("Look");
+  ui::row({.name = !now.looked ? tr("Approved blocks") : now.waits.blocks.empty() ? tr("Nothing waits for your signature") : tr("Tick what you sign"),
+           .note = tr("Nobody gets a block before you sign it. Its tests run here first."), .control = ui::button_width(look), .icon = Icon::Key});
+  if (ImGui::Button(look)) signature.look();
+  for (const auto& b : now.waits.blocks) {
+    const bool holds = b.tests == "hold";
+    std::string note = holds ? tr("its tests hold") : b.tests == "fail" ? tr("its tests DO NOT hold") : tr("its tests cannot run apart on this computer");
+    note += ", " + (b.before == 0 ? std::string(tr("a new block")) : in_words("after version {}: {} of {} files are others", b.before, b.changed, b.files));
+    if (!b.rights.empty()) note += ", " + in_words("it asks for: {}", base::join(b.rights, ", "));
+    note += ". " + (russian && !b.ru.empty() ? b.ru : b.purpose);  // the least needed last: what does not fit stands in the tooltip
+    ImGui::PushID(b.sha256.c_str());
+    ui::row({.name = fmt::format("{} {}", b.name, b.version), .note = note, .control = ImGui::GetFrameHeight(), .icon = Icon::Cube, .note_color = holds ? 0 : theme::kOrange});
+    bool on = signature.ticked.contains(b.sha256);
+    if (ImGui::Checkbox("##yes", &on)) on ? static_cast<void>(signature.ticked.insert(b.sha256)) : static_cast<void>(signature.ticked.erase(b.sha256));
+    ImGui::PopID();
+  }
+  if (const auto n = signature.ticked.size(); n > 0) {
+    const auto sign = n == 1 ? std::string(tr("Sign one block")) : in_words("Sign {} blocks", n);
+    ui::row({.name = tr("Everybody gets them after that"), .note = tr("A version that is signed cannot be changed, only withdrawn."), .control = ui::button_width(sign.c_str()), .icon = Icon::Check});
+    if (ImGui::Button(sign.c_str())) signature.sign();
+  }
+  ui::group_end();
+  if (!now.done.empty()) says(in_words("In the library now: {}", base::join(now.done, ", ")), theme::kGreen);
+  for (const auto& l : now.waits.left) says(in_words("Not signed: {}", l), theme::kOrange);
+  says(now.error, theme::kOrange);
 }
 
 // Everything of the person that is not published goes; confirmed by writing the name, not by one click.

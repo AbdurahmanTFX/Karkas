@@ -27,6 +27,7 @@ class SettingsWindow {
   void account_page();
   void sign_in_rows();
   void sent_rows();
+  void signature_rows();
   void end_of_account();
   void save_command(const std::string& section, const std::string& key, const std::string& value);
 

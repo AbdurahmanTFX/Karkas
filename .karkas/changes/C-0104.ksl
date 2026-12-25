@@ -1,0 +1,15 @@
+@change C-0104
+from    mcp
+reason  The file of a block of the library becomes one zip archive from its author over the moderator to everybody (ADR 0117)
+status  approved
+--- diff
+~ @block base.zip
+- purpose writes a zip archive without a library for it
++ purpose writes and reads zip archives without a library for it
++ fn      read_zip(archive, most) -> Result<map<string, string>>
++ fn      zip_text(files) -> string
++ inv     an archive that could be read in two ways, or that has a file outside its folder, is refused whole
+~ @block shop.online
++ call    base.zip:read_zip
++ call    base.zip:zip_text
++ inv     the file of a block is one zip archive from its author to everybody, nobody packs it anew

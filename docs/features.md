@@ -77,8 +77,9 @@ last two), and with tests that were measured: how many small wrong changes of th
 - **The blocks come from the internet**, none is built into the program. In the window the library opens after you sign in with GitHub or Google, and the first look brings the blocks;
   later the small arrows over the list bring what is new, in a terminal `karkas library update` does. The catalogue is
   signed and every block is checked against it. The blocks lie on your computer and need no network after that
-  ([ADR 0105](adr/0105-the-library-in-the-internet.md)). Every block passes a moderator before anybody gets it
-  ([ADR 0107](adr/0107-a-moderator-stands-before-the-library.md)).
+  ([ADR 0105](adr/0105-the-library-in-the-internet.md)). Every block is one zip. A moderator
+  downloads it and reads it, the owner of the library signs it, then everybody gets it
+  ([ADR 0107](adr/0107-a-moderator-stands-before-the-library.md), [ADR 0117](adr/0117-a-block-travels-as-a-zip.md)).
 - A block comes into the project as a change you approve, and nobody is paid to write it again. Your own blocks make a library of
   your own ([ADR 0096](adr/0096-the-shop-of-nodes.md), [ADR 0103](adr/0103-the-library-of-ready-blocks.md)).
 
