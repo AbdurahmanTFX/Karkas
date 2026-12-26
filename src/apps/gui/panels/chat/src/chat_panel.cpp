@@ -903,7 +903,8 @@ void ChatPanel::input_box(const Model* m, ImVec2 a, float w, float h, bool insid
     }
   }
   if (const std::string tier = ai_.cfg().task_tier; !tier.empty()) {
-    const std::string t = with_icon(Icon::Chip, ai_.tier_label(tier));
+    // Shortened rather than left out: somebody has to see that a choice for the task is on.
+    const std::string t = with_icon(Icon::Chip, ui::ellipsize(ai_.tier_label(tier), left() - ui::chip_width(with_icon(Icon::Chip, "")) - 2));
     if (left() > ui::chip_width(t)) {
       ImGui::SameLine(0, 6);
       if (ui::chip("model_on", t, theme::kAccentSoft, tr("For every agent until you switch it off; click to switch it off"), ImGui::GetTextLineHeight() + 8)) ai_.set_task_ai("");
