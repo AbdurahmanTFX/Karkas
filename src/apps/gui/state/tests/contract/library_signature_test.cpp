@@ -1,4 +1,5 @@
 // The owner signs approved blocks in the window (docs/adr/0117). A script stands in for karkas.
+#ifndef _WIN32  // the script is one of a shell (docs/adr/0046)
 #include <doctest/doctest.h>
 #include <sys/stat.h>
 
@@ -101,3 +102,4 @@ TEST_CASE("signature: nothing ticked asks nothing, a failure says why and keeps 
   CHECK(now.waits.blocks.size() == 1);
   CHECK(now.done.empty());
 }
+#endif

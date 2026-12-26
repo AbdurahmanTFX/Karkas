@@ -545,6 +545,7 @@ TEST_CASE("library: it opens to whoever is signed in there, the others see the w
   CHECK_FALSE(base::contains(w.words(1300), "Take into the project"));
 }
 
+#ifndef _WIN32  // the fake karkas is a shell script (docs/adr/0046)
 TEST_CASE("library: the first look after the sign-in brings the blocks, by itself and once (ADR 0116)") {
   const test::TempDir p, home;
   python_project(p);
@@ -686,3 +687,4 @@ TEST_CASE("library: a block of the project becomes one of one's own, its page sa
   CHECK(base::contains(words, "It still lacks:"));
   CHECK_FALSE(base::contains(words, "Hand it in to the moderator"));
 }
+#endif
