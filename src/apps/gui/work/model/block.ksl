@@ -27,6 +27,9 @@ fn      link_mention(src, dst) -> void
 fn      stop_run(journal) -> void
 fn      confirm_guarantees(part, ids) -> void
 fn      take_nodes(nodes, how) -> void
+fn      only_look() -> void
+fn      tidy_library() -> void
+fn      pack_block(id) -> void
 call    analysis.cmake:has_own_cmake
 call    analysis.index:block
 call    analysis.index:open
@@ -56,6 +59,8 @@ call    guarantees.book:open
 call    guarantees.book:sheet_of
 call    shop.catalogue:open_shop
 call    shop.taking:take
+call    shop.online:news
+call    shop.packing:pack
 use     base.markdown
 use     base.os
 use     base.text

@@ -18,13 +18,16 @@
 
 namespace kk::gui {
 
-State::State(Worker& w, GuiSettings& s, bool persist, std::filesystem::path project, std::function<void()> wake_window)
-    : worker(w), settings(s), root(std::move(project)), wake(std::move(wake_window)), notes(is_notes_project_dir(root)),
+State::State(Worker& w, GuiSettings& s, bool persist, std::filesystem::path project, std::function<void()> wake_window, Seen what)
+    : worker(w), settings(s), root(std::move(project)), wake(std::move(wake_window)), seen(std::move(what)), notes(is_notes_project_dir(root)),
       cleared(load_cleared(root)), chat(root, find_karkas_cli(), wake), run(root, find_karkas_cli(), wake), feed(root / ".karkas" / "runs"),
       persist_(persist) {
   set_notes_kinds(notes);  // the words of the interface follow the mode (ADR 0038)
   chat.set_notes(notes);  // a message is a request to the notes assistant (ADR 0039)
   req.block_scale = settings.block_scale;
+  req.scope = seen.block;
+  req.selected = only_looks() ? seen.library : seen.block;
+  if (only_looks()) worker.only_look();
 }
 
 State::~State() {
@@ -32,10 +35,15 @@ State::~State() {
   set_schema_only(false);  // the next project opens with the panels as they were
 }
 
+// --- what may be done here ---------------------------------------------------------------------
+
+bool State::within(const std::string& id) const { return seen.block.empty() || id == seen.block || id.starts_with(seen.block + "."); }
+
 // --- going around -------------------------------------------------------------------------------
 
-void State::enter(const std::string& scope) {
-  req.scope = scope == "root" ? "" : scope;
+void State::enter(const std::string& to) {
+  const std::string scope = to != "root" && within(to) ? to : seen.block;  // not above the block the tab is of
+  req.scope = scope;
   shown.layout.clear();
   lit.pinned.clear();
   req.expanded.clear();
@@ -45,9 +53,12 @@ void State::enter(const std::string& scope) {
   select(req.scope);
 }
 
+void State::open_alone(const std::string& block) { ask.tab = Ask::Another{.root = root, .seen = {.block = block, .library = "", .variant = ""}}; }
+
 void State::go_to(const Model& m, const std::string& id) {
   const auto* b = m.snap->block(id);
   if (b == nullptr) return;
+  if (!within(id)) return select(id);  // a neighbour of the block the tab is of: its card says what it is
   if (b->kind == "group") {
     enter(id);
   } else {
@@ -76,12 +87,18 @@ void State::open_file(const std::string& file, int line) {
 }
 
 void State::side_view(SideView v) {
-  if (v == SideView::Search && shown.side != v) ask.search_box = true;
+  if (v == SideView::Library && notes) return;  // nothing is built there
   if (shown.side == v && settings.show_side) {
     settings.show_side = false;  // a second time hides the side bar, like an IDE
     settings_changed();
     return;
   }
+  if (v == SideView::Search && shown.side != v) ask.search_box = true;
+  if (v == SideView::Library) ask.library_box = true;
+  show_side(v);
+}
+
+void State::show_side(SideView v) {
   shown.side = v;
   if (!settings.show_side) {
     settings.show_side = true;
@@ -89,16 +106,12 @@ void State::side_view(SideView v) {
   }
 }
 
-void State::toggle_library() {
-  if (notes) return;
-  if (shown.library && shown.tab == kLibraryTab) {
-    close_library();
-    return;
-  }
+void State::open_library() {
   shown.library = true;
   ask.editor_tab = kLibraryTab;
-  ask.library_box = true;
 }
+
+bool State::library_shown() const { return (settings.show_side && shown.side == SideView::Library) || (shown.library && shown.tab == kLibraryTab); }
 
 void State::close_library() {
   shown.library = false;

@@ -39,6 +39,22 @@ bool contains(const std::string& text, const std::string& what) { return base::c
 
 }  // namespace
 
+TEST_CASE("shop: the library is brought up to date before the architect is offered its blocks (ADR 0118)") {
+  Prices g("python");
+  const auto store = g.d / "library";
+  const test::Env there("KARKAS_LIBRARY", store.string());
+  int looks = 0;
+  g.library = [&] {
+    std::filesystem::create_directories(store / "blocks");
+    if (++looks == 1) std::filesystem::copy(KK_SOURCE_DIR "/templates/shop/cache", store / "blocks/cache", std::filesystem::copy_options::recursive);
+  };
+  g.writes_card("app", "purpose asks the prices\nkind    entry\nthread  main\n");
+  g.done();
+  REQUIRE(g.start().design("shows the price of fuel, asks for it seldom"));
+  CHECK(looks > 0);
+  CHECK_MESSAGE(contains(g.sent(0), "\n- cache: "), g.sent(0));
+}
+
 TEST_CASE("shop: a design takes a node, its code comes with the approval and only the rest is written (ADR 0096)") {
   Prices g("python");
   g.writes_card("app", "purpose asks the prices\nkind    entry\nthread  main\n");
@@ -53,7 +69,7 @@ TEST_CASE("shop: a design takes a node, its code comes with the approval and onl
   CHECK_FALSE(contains(asked, "lang=python"));
   // The architect said which node and what for, the program the rest.
   CHECK_MESSAGE(contains(g.card_of("prices"), "fn      get(key) -> value\n"), g.card_of("prices"));
-  CHECK_MESSAGE(contains(g.card_of("prices"), "origin  shop:cache@1\n"), g.card_of("prices"));
+  CHECK_MESSAGE(contains(g.card_of("prices"), "origin  shop:cache@2\n"), g.card_of("prices"));
   CHECK_MESSAGE(contains(g.card_of("prices"), "purpose keeps the prices of the last hour\n"), g.card_of("prices"));
   CHECK_FALSE(g.has("blocks/prices/cache.py"));  // nobody has approved it yet
   g.no_errors();
@@ -180,7 +196,7 @@ TEST_CASE("shop: another variant of a block comes with the approval, no architec
   REQUIRE(g.start().task("ask for the prices once an hour"));
   REQUIRE(g.engine->approve("C-0001"));
   REQUIRE(g.has("blocks/cache/api/cache.hpp"));
-  const auto other = shop::take(g.d.path(), shop::built_in(), {"cache"}, {.language = "python", .bases = {"sqlite"}}, "human");
+  const auto other = shop::take(g.d.path(), shop::open_shop({}, {}), {"cache"}, {.language = "python", .bases = {"sqlite"}}, "human");
   REQUIRE_MESSAGE(other, (other ? "" : other.error().str()));
   const auto a = g.engine->approve(other->change.id);
   REQUIRE_MESSAGE(a, (a ? "" : a.error().str()));

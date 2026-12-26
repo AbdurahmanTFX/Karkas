@@ -19,6 +19,7 @@
 #include "kk/gui/editor_panel.hpp"
 #include "kk/gui/header.hpp"
 #include "kk/gui/inspector.hpp"
+#include "kk/gui/library_account.hpp"
 #include "kk/gui/library_panel.hpp"
 #include "kk/gui/marks.hpp"
 #include "kk/gui/note_book.hpp"
@@ -38,15 +39,27 @@ namespace kk::gui {
 class Ui {
  public:
   // `persist`: save settings changes to ~/.config/karkas/gui.json; `wake` redraws the window from another thread.
-  Ui(Worker& w, GuiSettings& settings, bool persist, std::filesystem::path root, std::function<void()> wake = {});
+  Ui(Worker& w, GuiSettings& settings, bool persist, std::filesystem::path root, std::function<void()> wake = {}, Seen seen = {});
 
   // Draws one frame from the latest model; returns true while animations need frames.
-  bool draw(const std::shared_ptr<const Model>& model);
+  // `under_menu` draws a bar of the program there: the tabs of the projects.
+  bool draw(const std::shared_ptr<const Model>& model, const std::function<void()>& under_menu = {});
 
   Request& request() { return s_.req; }
   [[nodiscard]] bool quit_requested() const { return s_.ask.quit; }
-  // A project chosen in "Open project" (main switches to it); empty when none.
+  // A project chosen in "Open project" (it opens in a tab of its own); empty when none.
   std::optional<std::filesystem::path> take_open_request() { return std::exchange(s_.ask.project, std::nullopt); }
+  // The same for a block of this project or of the library, and for the tabs themselves (docs/adr/0111).
+  std::optional<State::Ask::Another> take_seen_request() { return std::exchange(s_.ask.tab, std::nullopt); }
+  State::Ask::Tab take_tab_request() { return std::exchange(s_.ask.project_tab, State::Ask::Tab::Stay); }
+  bool take_library_request() { return std::exchange(s_.ask.take, false); }
+  void take_from_library(const std::string& node, const std::string& variant);  // at the level that is shown
+
+  // One of several projects of the window. It comes to the front, goes back behind another one, and goes on with its work there.
+  void to_front();
+  void to_back();
+  void behind();  // instead of draw(), in every frame
+  [[nodiscard]] bool busy() const;  // an agent, a message of the chat or the program is at work
 
   // What the command line asks for (headless checks).
   void open_settings(bool project) { s_.open_settings(project); }
@@ -58,6 +71,7 @@ class Ui {
   void draw_without_model(const std::string& message);  // the project is being read, or could not be
   void show_chosen_change(const Model& m);
   void draw_status_bar(const Model* m);
+  void draw_look_bar(const Model* m);
   void draw_loading(const Area& area);
   void order_windows();  // the schema at the back, the dockspace over it, floating windows on top
 
@@ -76,11 +90,12 @@ class Ui {
   TerminalPanel terminal_{s_};
   BottomPanel bottom_{s_, ai_, tiles_, run_, terminal_};
   Inspector inspector_{s_, book_, marks_, tiles_};
-  SideBar side_{s_, book_, tiles_};
-  LibraryPanel library_{s_, [this] { return ai_.status().ready ? std::string() : ai_.status().text; }, find_karkas_cli()};
+  LibraryAccount account_{s_, [this] { return ai_.cfg().shop.library; }, find_karkas_cli()};
+  LibraryPanel library_{s_, account_, [this] { return ai_.status().ready ? std::string() : ai_.status().text; }, find_karkas_cli()};
+  SideBar side_{s_, book_, tiles_, library_};
   EditorPanel editor_{s_, book_, canvas_, toolbar_, chat_, library_};
   AiPages ai_pages_{s_, ai_};
-  SettingsWindow settings_window_{s_, ai_, ai_pages_};
+  SettingsWindow settings_window_{s_, ai_, ai_pages_, account_};
   Dialogs dialogs_{s_, book_, marks_};
   Header header_{s_, ai_, book_, design_, tiles_, canvas_, toolbar_, run_, terminal_, editor_};
 

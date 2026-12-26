@@ -1,6 +1,6 @@
 # 0103 — The library: ready blocks in variants, found by a description, in a tab of their own
 
-Status: accepted, 2026-12-25 (amends ADR 0096)
+Status: accepted, 2026-12-25 (amends ADR 0096; point 8 is changed by ADR 0108)
 
 ## Context
 

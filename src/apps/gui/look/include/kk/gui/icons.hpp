@@ -14,7 +14,7 @@ enum class Icon {
   Sliders, Files, Wave, Dot, Pin, Card, Stop, Trash, Send, Chat,
   Copy, Windows, Pencil, Bolt, ChevronRight, ChevronDown, Ghost, Float, PopOut, Dock, Sketch, Corner, Focus, Lock, Unlock,
   Terminal, Refresh, PanelLeft, PanelBottom, PanelRight, User, Minus, Flask, Chip, FilePlus, CheckCircle, Clock, Keyboard, Book, Arrange, Moon, Sun, Import,
-  ArrowLeft, Sparkle, Key, Shield, Database, Flag, Gauge, Gamepad, Globe, Near, Count
+  ArrowLeft, Sparkle, Key, Shield, Database, Flag, Gauge, Gamepad, Globe, Near, Bookmark, Archive, Count
 };
 
 // UTF-8 text of the icon glyph (U+E000 + index).

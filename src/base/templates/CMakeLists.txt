@@ -3,7 +3,9 @@ kk_block(LIBS fmt::fmt)
 # The texts of templates/ are embedded into the library (9.7, 8.3).
 set(_root "${PROJECT_SOURCE_DIR}/templates")
 file(GLOB_RECURSE KK_TEMPLATE_FILES CONFIGURE_DEPENDS RELATIVE "${_root}"
-     "${_root}/prompts/*" "${_root}/target/*" "${_root}/spec/*" "${_root}/evidence/*" "${_root}/shop/*")
+     "${_root}/prompts/*" "${_root}/target/*" "${_root}/spec/*" "${_root}/evidence/*")
+# Of the library only its words and types: the blocks come from the internet (docs/adr/0116).
+list(APPEND KK_TEMPLATE_FILES shop/types.ksl shop/words.ksl)
 list(FILTER KK_TEMPLATE_FILES EXCLUDE REGEX "__pycache__")
 list(SORT KK_TEMPLATE_FILES)
 set(_abs "")

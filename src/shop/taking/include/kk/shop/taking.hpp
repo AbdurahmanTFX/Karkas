@@ -17,8 +17,9 @@ struct TakeOptions {
   std::string into;                // a group of the project; "" = the top
   std::string language;            // "" = the first one of the project the node has code in
   std::vector<std::string> users;  // blocks that call the nodes
-  bool anyway = false;             // into a project with imported code too: only a person says so
+  bool anyway = false;             // into a project with imported code too, over code that was changed: only a person says so
   std::vector<std::string> bases = {};  // what the code stands on, "sqlite": a node takes the first it has such a variant for, else its own code
+  bool renew = false;              // the newest version of blocks that are there, without names of all; only of code nobody has changed (docs/adr/0112)
 };
 
 // The functions of the node as this variant has them: the types of the C++ header, the parameters of the others ("ttl?" may be left
@@ -41,6 +42,10 @@ struct Taken {
 };
 // The plan as a change of this project, in the name of `from`; it waits for its approval.
 Result<Taken> take(const std::filesystem::path& root, const Catalogue& c, const std::vector<std::string>& nodes, const TakeOptions& o, const std::string& from);
+// Blocks that came with others of the library and that nothing needs any more; one somebody asked for is never among them (docs/adr/0112).
+std::vector<std::string> idle(const project::Schema& s, const Catalogue& c);
+// The change that takes them out of the schema; their code goes with it when it is laid.
+Result<Taken> tidy(const std::filesystem::path& root, const Catalogue& c, const std::string& from);
 // The nodes with code in a language of the project that are not there yet: what its architect may choose from. None in a project with
 // imported code.
 std::vector<const Node*> offers(const project::Schema& s, const Catalogue& c);
@@ -63,6 +68,9 @@ struct Laid {
 };
 // The code, the tests, the words and the formula of every block that comes from the shop and has no code of its own yet.
 Result<Laid> lay_code(const std::filesystem::path& root, const Catalogue& c);
+// A project of its own in `folder` with this node and what it works with, nothing else: to measure it, or to look at it. What is wrong with
+// the node comes back in words; an error: there is no project.
+Result<std::vector<std::string>> lay_alone(const Catalogue& c, const Node& n, const TakeOptions& how, const std::filesystem::path& folder);
 std::string to_text(const Laid& l);  // "" = nothing was laid and there is nothing to say
 
 }  // namespace kk::shop

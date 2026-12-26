@@ -3,10 +3,13 @@
 
 #include <doctest/doctest.h>
 
+#include <chrono>
+#include <filesystem>
 #include <string>
 #include <vector>
 
 #include "kk/base/platform.hpp"
+#include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
 #include "kk/shop/catalogue.hpp"
 #include "kk/test/support.hpp"
@@ -92,7 +95,7 @@ struct Shop {
   shop::Verified verify(int most = 20) const {
     const auto c = open();
     test::TempDir project("proving");
-    auto v = shop::verify(c, *c.find("counter"), "python", project / "p", {.most = most, .on_step = {}});
+    auto v = shop::verify(c, *c.find("counter"), "python", project / "p", {.most = most, .example_time = std::chrono::seconds(2), .on_step = {}});
     REQUIRE_MESSAGE(v, (v ? "" : v.error().str()));
     return std::move(*v);
   }
@@ -164,6 +167,28 @@ TEST_CASE("verify: a test that fails, a test that is not there, a file no guaran
   CHECK(has(v.problems, "python: no test \"test_counter_G2_it_stops_at_the_limit\""));
 }
 
+TEST_CASE("verify: the example of a node is run (ADR 0104)") {
+  if (without_python()) return;
+  const Shop shop;
+  const std::string example = "import sys\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).resolve().parents[1]))\nfrom counter import Counter\nc = Counter(2)\nc.add()\n";
+  write(shop.dir / "counter/python/example/main.py", example + "print(c.value())\n");
+  CHECK_MESSAGE(shop.verify(1).problems.empty(), base::join(shop.verify(1).problems, "\n"));
+
+  write(shop.dir / "counter/python/example/main.py", example + "print(c.values())\n");
+  auto v = shop.verify(1);
+  CHECK_MESSAGE(has(v.problems, "the example fails"), base::join(v.problems, "\n"));
+  CHECK(has(v.problems, "no attribute 'values'"));
+  CHECK(v.gives.empty());  // first it has to work
+
+  write(shop.dir / "counter/python/example/main.py", "import time\ntime.sleep(60)\n");
+  v = shop.verify(1);
+  CHECK_MESSAGE(has(v.problems, "the example does not end"), base::join(v.problems, "\n"));
+
+  std::filesystem::remove(shop.dir / "counter/python/example/main.py");
+  write(shop.dir / "counter/python/example/start.py", "print(1)\n");
+  CHECK(has(shop.verify(1).problems, "the example has no main.py"));
+}
+
 TEST_CASE("verify: what the check of a project says of the node is a problem of the node") {
   if (without_python()) return;
   const Shop shop;
@@ -173,7 +198,7 @@ TEST_CASE("verify: what the check of a project says of the node is a problem of 
 }
 
 TEST_CASE("verify: only a node with code in the language is measured") {
-  const auto c = shop::built_in();
+  const auto c = shop::open_shop({}, {});
   test::TempDir dir("proving");
   auto refusal = [&](const char* node, const char* language) {
     const auto v = shop::verify(c, *c.find(node), language, dir / "p");
@@ -232,6 +257,50 @@ TEST_CASE("verify: the line of a measure takes the place of the older one") {
   REQUIRE(shop::keep(*shop.open().find("counter"), v));
   CHECK(read(file) == base::replace_all(kNode, "предела не считает\n", "предела не считает\nchecked python code=0123456789abcdef all=1.00 G2=1.00\nchecked javascript code=0123456789abcdef all=0.95 G2=0.90\n"));
   // A node that came with the program has no file to write to.
-  const auto c = shop::built_in();
+  const auto c = shop::open_shop({}, {});
   CHECK_FALSE(shop::keep(*c.find("cache"), v));
+}
+
+TEST_CASE("verify: a node from the internet stays as it came") {
+  const Shop shop;
+  const auto card = read(shop.dir / "counter/node.ksl");
+  test::TempDir store("library");
+  test::write(store.path() / "blocks/counter/node.ksl", card);
+  shop::Catalogue c;
+  shop::add_library(c, store.path());
+  REQUIRE(c.find("counter") != nullptr);
+  const auto kept = shop::keep(*c.find("counter"), {"counter", "python", "0123456789abcdef", 2, {}, {}});
+  REQUIRE_FALSE(kept);
+  CHECK(base::contains(kept.error().message, "came from the library in the internet"));
+  CHECK(read(store.path() / "blocks/counter/node.ksl") == card);
+}
+
+TEST_CASE("apart: a program sees no network, no folder of the person and writes only where it works (ADR 0113)") {
+  test::TempDir work("work"), home("home");
+  write(home / "secret.txt", "a key");
+  write(work / "try.py", R"(import os, socket, sys
+def fails(does):
+    try:
+        does()
+    except OSError:
+        return True
+    return False
+home = sys.argv[1]
+print("network", fails(lambda: socket.create_connection(("1.1.1.1", 53), 2)))
+print("read", fails(lambda: open(home + "/secret.txt")))
+print("write", fails(lambda: open(home + "/new.txt", "w")))
+print("system", fails(lambda: open("/usr/new.txt", "w")))
+print("env", "KK_SECRET" in os.environ)
+open("out.txt", "w").write("done")
+)");
+  const test::Env secret("KK_SECRET", "a key");
+  const auto python = base::find_in_path("python3");
+  const auto argv = shop::apart({python, "try.py", home.path().string()}, work.path(), {});
+  if (python.empty() || !argv) return;  // no bubblewrap here: nothing is run then
+  const auto r = base::run({.argv = *argv, .cwd = work.path(), .timeout = std::chrono::seconds(30), .clean_env = false});
+  REQUIRE(r);
+  if (base::contains(r->output, "bwrap:")) return;  // the system forbids it to make a room of its own
+  CHECK(r->output == "network True\nread True\nwrite True\nsystem True\nenv False\n");
+  CHECK(read(work / "out.txt") == "done");
+  CHECK_FALSE(std::filesystem::exists(home / "new.txt"));
 }

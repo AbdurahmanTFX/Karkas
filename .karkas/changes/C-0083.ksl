@@ -1,0 +1,8 @@
+@change C-0083
+from    mcp
+reason  the type of library_store is written as in the code
+status  approved
+--- diff
+~ @block shop.catalogue
+- fn      library_store() -> fs::path
++ fn      library_store() -> std::filesystem::path

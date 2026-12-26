@@ -1,5 +1,8 @@
 #include <doctest/doctest.h>
 
+#include <memory>
+#include <string>
+
 #include "object_pool.hpp"
 
 namespace {
@@ -7,7 +10,7 @@ namespace {
 struct Bench {
   int made = 0;
   bool broken = false;
-  object_pool::ObjectPool pool{2,
+  object_pool::ObjectPool<std::string> pool{2,
                                [this] {
                                  ++made;
                                  return broken ? nullptr : std::make_unique<std::string>("new");
@@ -24,6 +27,14 @@ TEST_CASE("object_pool.G1 what was given back is taken again") {
   CHECK(b.pool.give(first));
   CHECK(b.pool.take() == first);
   CHECK(b.made == 1);
+  struct Bullet {
+    double x;
+  };
+  object_pool::ObjectPool<Bullet> bullets(1, [] { return std::make_unique<Bullet>(Bullet{1}); }, [](Bullet& bullet) { bullet.x = 0; });  // any type
+  auto* bullet = bullets.take();
+  REQUIRE(bullet != nullptr);
+  bullets.give(bullet);
+  CHECK(bullets.take()->x == 0);
 }
 
 TEST_CASE("object_pool.G1 an object comes as new") {

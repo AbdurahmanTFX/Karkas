@@ -1,8 +1,17 @@
 @node job_queue
+by      karkas
 ru      очередь заданий: срочные вперёд, упавшие повторяются, брошенные отдаются другому работнику
 find    job task queue worker priority dead letter visibility timeout очередь задач заданий фоновые работник приоритет
 group   work
-version 1
+version 2
+right   files on SQLite it keeps the jobs in the file you name
+right_ru files на SQLite хранит задания в файле, который вы назовёте
+not     it starts no workers: your program takes the jobs and does them
+not_ru  не заводит работников: задания берёт и делает ваша программа
+not     a job may be done twice when a worker is slow: make it so that this does no harm
+not_ru  задание может быть сделано дважды, если работник медленный: сделайте так, чтобы это не вредило
+not     it has no locks: with several threads the caller holds one
+not_ru  не имеет блокировок: при нескольких потоках её держит тот, кто зовёт
 G1      первым отдаётся самое срочное задание, среди равных то, что ждёт дольше
 G2      взятое задание не достаётся никому другому, пока идёт его время
 G3      если работник молчит, задание отдаётся снова, а опоздавший ответ не считается
@@ -11,7 +20,7 @@ G5      задание, у которого кончились попытки, �
 base    sqlite SQLite: jobs survive a restart, several processes work on one queue
 base_ru sqlite SQLite: задачи переживают перезапуск, одну очередь разбирают несколько процессов
 install javascript.sqlite Node 22.13+
-checked cpp code=57b50544653ef270 all=0.99 G1=0.62 G2=0.94 G3=0.81 G4=0.69 G5=0.60
+checked cpp code=e4797abf0ef87292 all=0.97 G1=0.53 G2=0.94 G3=0.81 G4=0.69 G5=0.60
 checked javascript code=48768c804b7b7b35 all=0.97 G1=0.29 G2=0.83 G3=0.92 G4=0.57 G5=0.60
 checked python code=7413e0a4fb876dea all=0.97 G1=0.29 G2=0.92 G3=0.92 G4=0.92 G5=0.75
 checked javascript.sqlite code=164f59a3eea4f6ec all=0.94 G1=0.67 G2=0.91 G3=0.82 G4=0.75 G5=0.67

@@ -1,0 +1,8 @@
+@change C-0091
+from    mcp
+reason  a block of the library is dropped on the schema; its change is approved or rejected there (ADR 0108, asked by the user)
+status  approved
+--- diff
+~ @block apps.gui.canvas
++ call    apps.gui.work.model:approve_change via=queue
++ call    apps.gui.work.model:reject_change via=queue

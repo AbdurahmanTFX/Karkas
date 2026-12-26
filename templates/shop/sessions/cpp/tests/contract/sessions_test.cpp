@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <string>
 #include <vector>
 
 #include "sessions.hpp"
@@ -8,7 +9,7 @@ namespace {
 
 struct Bench {
   double now = 0;
-  sessions::Sessions all{10, 100, [this] { return now; }};
+  sessions::Sessions<std::string> all{10, 100, [this] { return now; }};
 };
 
 }  // namespace
@@ -21,6 +22,8 @@ TEST_CASE("sessions.G1 an open session is found by its token") {
   CHECK(b.all.find(bob) == "bob");
   CHECK_FALSE(b.all.find("ann"));
   CHECK_FALSE(b.all.find(""));
+  sessions::Sessions<int> numbered(10, 100);  // a user of any type
+  CHECK(numbered.find(numbered.open(42)) == 42);
 }
 
 TEST_CASE("sessions.G1 a session that is used goes on") {
@@ -69,7 +72,7 @@ TEST_CASE("sessions.G3 a token is long and random") {
 
 TEST_CASE("sessions.G3 a token that is taken is drawn again") {
   std::vector<std::string> drawn = {"c", "a", "a"};
-  sessions::Sessions all(10, 100, [] { return 0.0; }, [&] {
+  sessions::Sessions<std::string> all(10, 100, [] { return 0.0; }, [&] {
     const auto token = drawn.back();
     drawn.pop_back();
     return token;

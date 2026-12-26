@@ -484,6 +484,18 @@ TEST_CASE("chat: a stopped answer says so once (ADR 0098)") {
 }
 #endif
 
+TEST_CASE("chat: two tabs of one project have one conversation: a tab that comes to the front reads what the other one said (ADR 0111)") {
+  const test::TempDir d{"chat"};
+  gui::Chat one(d.path(), "karkas", {}), two(d.path(), "karkas", {});
+  REQUIRE(project::add_to_conversation(d.path(), {.kind = ChatEntry::Kind::User, .text = "how does it start"}));
+  one.look_again();
+  REQUIRE(one.entries().size() == 1);
+  CHECK(one.entries()[0].text == "how does it start");
+  CHECK(two.entries().empty());
+  two.look_again();
+  CHECK(two.entries().size() == 1);
+}
+
 TEST_CASE("chat: the commands of a notes project (ADR 0039)") {
   std::string err;
   CHECK(gui::chat_command("/proposal approve N-0001", &err, {}, true) == Args{"proposal", "approve", "N-0001"});

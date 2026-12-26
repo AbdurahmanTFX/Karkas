@@ -1,0 +1,18 @@
+@change C-0081
+from    mcp
+reason  the window lets the command do the update, as it does with the question to a model (ADR 0105)
+status  approved
+--- diff
+~ @block shop.online
+- fn      news(blocks, catalogue) -> vector<string>
++ fn      news(blocks, catalogue) -> vector<News>
++ fn      to_json(updated) -> string
++ fn      updated_from(json) -> Updated
+~ @block apps.gui.work.model
+- call    models.client:web_transport
+- call    models.client:fetch_text
+- call    shop.catalogue:library_store
+- call    shop.online:update
+~ @block apps.gui.panels.library
++ call    shop.online:updated_from
++ call    apps.gui.work.model:reload_config via=queue

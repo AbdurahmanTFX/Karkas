@@ -21,6 +21,9 @@ TEST_CASE("settings are saved and loaded, sizes clamped") {
   s.palette = "nord";
   s.light = true;
   s.inspector_tab = 3;
+  s.library_saved = {"cache", "router"};
+  s.open_projects = {"/one", "/two"};
+  s.open_project = "/two";
   REQUIRE(save_settings(s));
   CHECK(settings_path() == dir.path() / "karkas" / "gui.json");
   auto l = load_settings();
@@ -30,6 +33,9 @@ TEST_CASE("settings are saved and loaded, sizes clamped") {
   CHECK(l.palette == "nord");
   CHECK(l.light);
   CHECK(l.inspector_tab == 3);
+  CHECK(l.library_saved == std::vector<std::string>{"cache", "router"});
+  CHECK(l.open_projects == std::vector<std::string>{"/one", "/two"});
+  CHECK(l.open_project == "/two");
   REQUIRE(kk::base::write_file(settings_path(), R"({"language":"en","block_scale":0.01,"inspector_tab":9})"));
   l = load_settings();
   CHECK(l.lang == Lang::En);

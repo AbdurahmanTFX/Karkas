@@ -103,15 +103,33 @@ void Header::window_keys(const Model* m) {
   }
 }
 
+namespace {
+
+// Of a ready block nothing is changed, built or asked (docs/adr/0111).
+bool for_looking(keys::Action a) {
+  using keys::Action;
+  static constexpr std::array kThese = {Action::FindAnything,    Action::NewProject,   Action::OpenFolder, Action::StartPage, Action::NextProject,
+                                        Action::PreviousProject, Action::CloseProject, Action::Settings,   Action::Reference, Action::Levels,
+                                        Action::Fit,             Action::Up,           Action::SchemaOnly, Action::Explorer,  Action::Search,
+                                        Action::Inspector};
+  return std::ranges::find(kThese, a) != kThese.end();
+}
+
+}  // namespace
+
 void Header::act(const Model* m, keys::Action a) {
   using keys::Action;
-  const bool locked = s_.settings.schema_locked;  // as their buttons: nothing is changed on a locked schema (ADR 0045)
+  if (s_.only_looks() && !for_looking(a)) return;
+  const bool locked = s_.locked();  // as their buttons: nothing is changed on a locked schema (ADR 0045)
   const bool code = !s_.notes;
   switch (a) {
     case Action::FindAnything: open_palette(); break;
     case Action::NewProject: show_picker(true); break;
     case Action::OpenFolder: show_picker(); break;
     case Action::StartPage: s_.ask.project = fs::path(); break;
+    case Action::NextProject: s_.ask.project_tab = State::Ask::Tab::Next; break;
+    case Action::PreviousProject: s_.ask.project_tab = State::Ask::Tab::Previous; break;
+    case Action::CloseProject: s_.ask.project_tab = State::Ask::Tab::Close; break;
     case Action::Settings: s_.toggle_settings(); break;
     case Action::Reference: show_guide(); break;
     case Action::SaveNote:
@@ -154,7 +172,7 @@ void Header::act(const Model* m, keys::Action a) {
       s_.ask.fit_frames = 1;
       break;
     case Action::Up:
-      if (!s_.req.scope.empty()) s_.enter(project::parent_id(s_.req.scope));
+      if (!s_.at_top()) s_.enter(project::parent_id(s_.req.scope));
       break;
     case Action::SchemaOnly: s_.set_schema_only(!s_.shown.schema_only); break;  // ADR 0043
     case Action::Lock: canvas_.set_locked(!locked); break;
@@ -165,7 +183,7 @@ void Header::act(const Model* m, keys::Action a) {
       s_.ask.search_box = true;
       break;
     case Action::Changes: s_.side_view(SideView::Changes); break;
-    case Action::Library: s_.toggle_library(); break;
+    case Action::Library: s_.side_view(SideView::Library); break;
     case Action::Chat:
       s_.shown.chat = !s_.shown.chat;
       s_.ask.chat_box = s_.shown.chat;
@@ -210,7 +228,7 @@ void Header::act(const Model* m, keys::Action a) {
 // --- the menus and the header ------------------------------------------------------------------------
 
 void Header::file_menu() {
-  if (!ImGui::BeginMenu(tr("File"))) return;
+  if (!ImGui::BeginMenu("Karkas")) return;
   if (ImGui::MenuItem(with_icon(Icon::Plus, tr("New project")).c_str())) show_picker(true);
   if (ImGui::MenuItem(with_icon(Icon::FolderOpen, tr("Open folder")).c_str())) show_picker();
   if (ImGui::BeginMenu(with_icon(Icon::Clock, tr("Recent projects")).c_str(), s_.settings.recent.size() > 1)) {
@@ -223,6 +241,7 @@ void Header::file_menu() {
     ImGui::EndMenu();
   }
   if (ImGui::MenuItem(with_icon(Icon::Home, tr("Start page")).c_str())) s_.ask.project = fs::path();
+  if (ImGui::MenuItem(with_icon(Icon::Close, tr("Close the project")).c_str())) s_.ask.project_tab = State::Ask::Tab::Close;
   ImGui::Separator();
   mode_items();
   ImGui::Separator();
@@ -235,7 +254,7 @@ void Header::file_menu() {
 // The project: what it is, how it is built, run and tested, and its AI (ADR 0082). The pages of the project window.
 void Header::project_menu(const Model* m) {
   (void)m;
-  if (!ImGui::BeginMenu(tr("Project"), !s_.root.empty())) return;
+  if (s_.only_looks() || !ImGui::BeginMenu(tr("Project"), !s_.root.empty())) return;
   auto page = [&](Icon ic, const char* name, SettingsPage p) {
     if (ImGui::MenuItem(with_icon(ic, tr(name)).c_str(), nullptr, s_.shown.settings && s_.shown.page == p)) s_.open_settings(true, p);
   };
@@ -249,6 +268,10 @@ void Header::project_menu(const Model* m) {
   if (ImGui::MenuItem(with_icon(Icon::Card, tr("Open project.ksl")).c_str())) s_.open_file("project.ksl");
   if (ImGui::MenuItem(with_icon(Icon::Sliders, tr("Open karkas.toml")).c_str())) s_.open_file("karkas.toml");
   if (ImGui::MenuItem(with_icon(Icon::Folder, tr("Show project folder")).c_str())) s_.worker.open_folder("");
+  ImGui::Separator();
+  // Of the block when only that is open as a project (docs/adr/0111, 0115).
+  if (ImGui::MenuItem(with_icon(Icon::Archive, tr("Export to zip...")).c_str())) s_.ask.zip = s_.seen.block;
+  if (!s_.notes && ImGui::MenuItem(with_icon(Icon::Send, tr("Send to the Karkas library...")).c_str())) s_.ask.send = s_.seen.block;
   ImGui::EndMenu();
 }
 
@@ -259,13 +282,13 @@ void Header::view_menu(const Model* m) {
     s_.ask.fit_frames = 1;
     s_.ask.editor_tab = kSchemaTab;
   }
-  if (ImGui::MenuItem(with_icon(Icon::ArrowUp, tr("Up one level")).c_str(), nullptr, false, !s_.req.scope.empty())) s_.enter(project::parent_id(s_.req.scope));
-  if (ImGui::MenuItem(with_icon(Icon::Home, tr("Project root")).c_str(), nullptr, false, !s_.req.scope.empty())) s_.enter("");
+  if (ImGui::MenuItem(with_icon(Icon::ArrowUp, tr("Up one level")).c_str(), nullptr, false, !s_.at_top())) s_.enter(project::parent_id(s_.req.scope));
+  if (ImGui::MenuItem(with_icon(Icon::Home, tr("Project root")).c_str(), nullptr, false, !s_.at_top())) s_.enter("");
   ImGui::Separator();
   if (ImGui::MenuItem(with_icon(Icon::Layers, tr("All levels")).c_str(), nullptr, s_.req.all_levels, m != nullptr)) canvas_.set_all_levels(*m, !s_.req.all_levels);
   toolbar_.view_items();
   ImGui::Separator();
-  if (ImGui::MenuItem(with_icon(Icon::Lock, tr("Lock the schema")).c_str(), nullptr, s_.settings.schema_locked)) canvas_.set_locked(!s_.settings.schema_locked);
+  if (ImGui::MenuItem(with_icon(Icon::Lock, tr("Lock the schema")).c_str(), nullptr, s_.locked(), !s_.only_looks())) canvas_.set_locked(!s_.settings.schema_locked);
   ImGui::EndMenu();
 }
 
@@ -293,7 +316,7 @@ void Header::draw(const Model* m) {
       windows_menu();
       ImGui::EndMenu();
     }
-    run_.menu(m);
+    if (!s_.only_looks()) run_.menu(m);
     if (ImGui::BeginMenu(tr("Help"))) {
       if (ImGui::MenuItem(with_icon(Icon::Book, tr("Reference")).c_str())) show_guide();
       ImGui::EndMenu();
@@ -305,13 +328,16 @@ void Header::draw(const Model* m) {
     const float y = o.y + std::round((size.y - ImGui::GetFrameHeight()) * 0.5f);
     float right = o.x + size.x - em * 0.5f;
     // A project without blocks: there is nothing to run beside the chat.
-    if (!s_.bare(m)) right = run_.draw_buttons(m, right, y) - 4;
+    if (!s_.bare(m) && !s_.only_looks()) right = run_.draw_buttons(m, right, y) - 4;
     right -= ui::icon_button_width(Icon::Search, nullptr);
     ImGui::SetCursorScreenPos(ImVec2(right, y));
     if (ui::icon_button("find", Icon::Search, tr("Search"))) open_palette();
     ImGui::EndMainMenuBar();
   }
   draw_palette(m);
+  if (auto block = std::exchange(s_.ask.zip, std::nullopt)) leaving_.open_zip(std::move(*block));
+  if (const auto block = std::exchange(s_.ask.send, std::nullopt)) leaving_.open_sending(*block);
+  leaving_.draw();
 }
 
 void Header::show_guide() { s_.open_settings(false, SettingsPage::Guide); }
@@ -328,6 +354,7 @@ void Header::collect_palette(const Model* m) {
   using Kind = PaletteItem::Kind;
   palette_items_.clear();
   auto command = [&](keys::Action a, const char* text = nullptr) {
+    if (s_.only_looks() && !for_looking(a)) return;
     const auto& k = keys::info(a);
     palette_items_.push_back({Kind::Command, text != nullptr ? text : tr(k.name), "", static_cast<int>(k.icon), k.id});
   };
@@ -351,16 +378,17 @@ void Header::collect_palette(const Model* m) {
     command(Action::Terminal);
   }
   for (auto a : {Action::NewProject, Action::OpenFolder, Action::StartPage, Action::Settings}) command(a);
-  palette_items_.push_back({Kind::Command, tr("AI settings"), "", static_cast<int>(Icon::Chip), "ai"});
+  if (!s_.only_looks()) palette_items_.push_back({Kind::Command, tr("AI settings"), "", static_cast<int>(Icon::Chip), "ai"});
   command(Action::Reference);
   if (m != nullptr) {
     for (const auto& b : m->snap->blocks) {
+      if (!s_.within(b.id)) continue;
       const bool group = b.kind == "group";
       palette_items_.push_back({s_.notes && !group ? Kind::Note : Kind::Block, s_.notes ? book_.title(*m, b.id) : b.id, s_.notes ? std::string() : b.purpose,
                                 static_cast<int>(s_.notes && !group ? Icon::File : kind_icon(b.kind)), b.id});
     }
     for (const auto& p : m->snap->ports) {
-      if (p.dir == "fn") palette_items_.push_back({Kind::Function, p.name, p.block, static_cast<int>(Icon::Code), p.block});
+      if (p.dir == "fn" && s_.within(p.block)) palette_items_.push_back({Kind::Function, p.name, p.block, static_cast<int>(Icon::Code), p.block});
     }
   }
   for (const auto& r : s_.settings.recent) {

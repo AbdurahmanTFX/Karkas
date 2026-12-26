@@ -2,7 +2,6 @@
 purpose read the nodes of the shop, tell what is missing in each of them
 kind    leaf
 thread  any
-fn      built_in() -> Catalogue
 fn      add_folder(catalogue, folder) -> void
 fn      open_shop(root, config) -> Catalogue
 fn      check_node(catalogue, node) -> vector<string>
@@ -16,6 +15,12 @@ fn      same_word(a, b) -> bool
 fn      said_in(asked, text) -> Said
 fn      speech(text) -> Speech
 fn      gist(text) -> Speech
+fn      add_library(catalogue, store) -> void
+fn      read_node(id, files, where) -> Result<Node>
+fn      library_store() -> std::filesystem::path
+fn      own_blocks() -> std::filesystem::path
+fn      way(catalogue, from, to, language) -> Result<Way>
+fn      dictionary() -> Catalogue
 use     base.os
 use     base.templates
 use     base.text
@@ -24,13 +29,16 @@ use     project.model
 use     project.words
 use     project.schema
 inv     a broken node hides no other one, what is wrong with it is said
-inv     a node Karkas brings has every case it names in every language it has code for
 inv     every variant of a node passes the same tests: own code, or code that stands on something else
-part    nodes code=3399e97ee2930492 catalogue.cpp catalogue.hpp
-part    finding code=7cc865ea144c1966 find.cpp
-give    nodes.G1 parses(node, ksl_text) ev=parse_checked,read_lines,read_node at=bee29227b7225a1a
-give    nodes.G2 builds(catalogue) ev=add_folder,built_in,open_shop at=b2cbe8fabf0f576e
-give    nodes.G3 verifies(node) ev=check_node at=322e2563f00d3d57
+inv     the example and the description of a node never get into a project
+inv     a way between two common types loses nothing where there is one that does not
+inv     a node of the library of all has every case it names in every language it has code for
+inv     no block comes with the program: they lie on the computer, from the library or one's own, a withdrawn one is not offered
+part    nodes code=4d66205219424839 catalogue.cpp catalogue.hpp
+part    finding code=06aa688ce74a9010 find.cpp
+give    nodes.G1 parses(node, ksl_text) ev=parse_checked,read_lines,read_node at=7d96ecd02aa13998
+give    nodes.G2 builds(catalogue) ev=add_folder,add_library,dictionary,open_shop at=2cc487303132b155
+give    nodes.G3 verifies(node) ev=check_node at=6dc1cdf0a516b78a
 give    nodes.G4 computes(companion) ev=with_taken at=fa1691ec6307a159
 give    finding.G1 orders(node) ev=find_words at=0c6afa4e45470447
 need    nodes.A1 parses(dictionary, ksl_text)

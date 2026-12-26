@@ -1,13 +1,16 @@
 #include "node_look.hpp"
 
 #include <fmt/format.h>
+#include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
 #include <array>
 #include <cfloat>
 #include <cmath>
+#include <iterator>
 #include <utility>
 
+#include "kk/base/text.hpp"
 #include "kk/gui/anim.hpp"
 #include "kk/gui/block_look.hpp"
 #include "kk/gui/theme.hpp"
@@ -49,7 +52,7 @@ std::string topic_title(const std::string& group) {
 ImVec4 topic_color(const std::string& group) { return palette_color(static_cast<std::size_t>(std::ranges::find(kTopics, group, &IconOf::first) - kTopics.begin())); }
 
 Icon node_icon(const shop::Node& n) {
-  if (const auto own = std::ranges::find(kIcons, n.id, &IconOf::first); own != kIcons.end() && n.folder.empty()) return own->second;
+  if (const auto own = std::ranges::find(kIcons, n.id, &IconOf::first); own != kIcons.end() && n.online) return own->second;
   const auto topic = std::ranges::find(kTopics, n.group, &IconOf::first);
   return topic != kTopics.end() ? topic->second : Icon::Cube;
 }
@@ -60,6 +63,16 @@ std::string language_name(const std::string& id) {
 }
 
 const std::string& purpose_of(const shop::Node& n) { return lang() == Lang::Ru && !n.ru.empty() ? n.ru : n.purpose; }
+
+const std::string& own_words(const std::string& text, const std::string& ru) { return lang() == Lang::Ru && !ru.empty() ? ru : text; }
+
+std::string right_name(const std::string& kind) {
+  if (kind == "net") return tr("the network");
+  if (kind == "files") return tr("files");
+  if (kind == "process") return tr("other programs");
+  if (kind == "env") return tr("the environment");
+  return kind;
+}
 
 std::string guarantee_of(const shop::Node& n, std::size_t i) {
   if (!n.block || i >= n.block->gives.size()) return {};
@@ -97,6 +110,73 @@ ImVec4 match_color(shop::Match m) {
   return theme::col(m == shop::Match::Yes ? theme::kGreen : m == shop::Match::Near ? theme::kOrange : theme::kTextFaint);
 }
 
+namespace {
+
+// Latin and Cyrillic letters; the others stay.
+std::string lowered(std::string_view text) {
+  std::string out = base::to_lower(text);
+  for (std::size_t i = 0; i + 1 < out.size(); ++i) {
+    const auto lead = static_cast<unsigned char>(out[i]), next = static_cast<unsigned char>(out[i + 1]);
+    if (lead != 0xD0) continue;
+    if (next >= 0x90 && next <= 0x9F) {  // А to П
+      out[i + 1] = static_cast<char>(next + 0x20);
+    } else if (next >= 0xA0 && next <= 0xAF) {  // Р to Я
+      out[i] = static_cast<char>(0xD1);
+      out[i + 1] = static_cast<char>(next - 0x20);
+    } else if (next == 0x81) {  // Ё
+      out[i] = static_cast<char>(0xD1);
+      out[i + 1] = static_cast<char>(0x91);
+    }
+    ++i;
+  }
+  return out;
+}
+
+// What is chosen of many: a field that looks them up, under it those that fit. In the popup that is open; true when something was chosen.
+bool search_choice(const char* any, std::string* value, const Options& options) {
+  static std::string typed;  // only one such list is open at a time
+  const float fs = ImGui::GetFontSize(), line = ImGui::GetTextLineHeightWithSpacing();
+  float width = std::max(fs * 12, ImGui::CalcTextSize(any).x);
+  for (const auto& [_, title] : options) width = std::max(width, ImGui::CalcTextSize(title.c_str()).x);
+  width += fs * 3;  // the tick of the chosen one, the scroll bar
+  if (ImGui::IsWindowAppearing()) {
+    typed.clear();
+    ImGui::SetKeyboardFocusHere();
+  }
+  ImGui::SetNextItemWidth(width);
+  const bool enter = ImGui::InputTextWithHint("##find", with_icon(Icon::Search, tr("Search")).c_str(), &typed, ImGuiInputTextFlags_EnterReturnsTrue);
+  const auto found = matching(options, typed);
+  const bool all = base::trim(typed).empty();
+  bool chosen = false;
+  if (enter && !all && !found.empty()) {
+    *value = found.front().first;
+    chosen = true;
+  }
+  const auto rows = std::clamp<std::size_t>(found.size() + (all ? 1 : 0), 1, 12);
+  ImGui::BeginChild("##options", ImVec2(width, line * static_cast<float>(rows) + fs * 0.5f));
+  if (all && ImGui::MenuItem(any, nullptr, value->empty())) {
+    value->clear();
+    chosen = true;
+  }
+  for (const auto& [id, title] : found) {
+    if (!ImGui::MenuItem((title + "###" + id).c_str(), nullptr, *value == id)) continue;
+    *value = id;
+    chosen = true;
+  }
+  if (found.empty()) ui::muted("%s", tr("Nothing found"));
+  ImGui::EndChild();
+  return chosen;
+}
+
+}  // namespace
+
+Options matching(const Options& options, const std::string& typed) {
+  const auto wanted = lowered(base::trim(typed));
+  Options out;
+  std::ranges::copy_if(options, std::back_inserter(out), [&](const auto& o) { return base::contains(lowered(o.second), wanted) || base::contains(lowered(o.first), wanted); });
+  return out;
+}
+
 void choice(const char* id, const std::string& name, const char* any, std::string* value, const Options& options) {
   const auto it = std::ranges::find(options, *value, &std::pair<std::string, std::string>::first);
   const bool on = it != options.end();
@@ -116,12 +196,19 @@ void choice(const char* id, const std::string& name, const char* any, std::strin
   ui::chevron(dl, ImVec2(b.x - pad - mark * 0.25f, (a.y + b.y) * 0.5f), fs * 0.7f, 1.0f, color);
   ImGui::SetNextWindowPos(ImVec2(a.x, b.y + 4), ImGuiCond_Appearing);
   if (!ImGui::BeginPopup(id)) return;
-  if (ImGui::MenuItem(any, nullptr, !on)) value->clear();
-  ImGui::Separator();
-  for (const auto& [x, title] : options) {
-    if (ImGui::MenuItem((title + "###" + x).c_str(), nullptr, *value == x)) *value = x;
+  if (any != nullptr) {
+    if (search_choice(any, value, options)) ImGui::CloseCurrentPopup();
+  } else {
+    for (const auto& [x, title] : options) {
+      if (ImGui::MenuItem((title + "###" + x).c_str(), nullptr, *value == x)) *value = x;
+    }
   }
   ImGui::EndPopup();
+}
+
+void tabs_over_text(const char* id, const std::vector<ui::TextTab>& tabs, int* chosen) {
+  ImGui::SetCursorPosX(std::max(0.0f, ImGui::GetCursorPosX() - std::round(ImGui::GetFontSize() * 0.6f)));
+  (void)ui::text_tabs(id, tabs, chosen);
 }
 
 void heading(const std::string& text) {
@@ -154,6 +241,22 @@ void wrapped(std::string_view text, ImVec4 color) {
   ImGui::TextUnformatted(text.data(), text.data() + text.size());
   ImGui::PopStyleColor();
   ImGui::PopTextWrapPos();
+}
+
+void block_ground(ImVec2 a, ImVec2 b, float head, const std::string& name, ImVec4 tint) {
+  const float fs = ImGui::GetFontSize();
+  auto* dl = ImGui::GetWindowDrawList();
+  const ImU32 color = ImGui::ColorConvertFloat4ToU32(tint);
+  dl->AddRectFilled(ImVec2(a.x + 2, a.y + 4), ImVec2(b.x + 2, b.y + 4), theme::shade(60), 9.0f);
+  dl->AddRectFilled(a, b, ImGui::GetColorU32(theme::col(theme::kCardBg)), 9.0f);
+  dl->AddRectFilled(a, ImVec2(b.x, a.y + head), ImGui::GetColorU32(theme::col(theme::mix(theme::kCardBg, color, 0.26f))), 9.0f, ImDrawFlags_RoundCornersTop);
+  dl->AddRect(a, b, ImGui::GetColorU32(theme::col(theme::mix(theme::kBorderStrong, color, 0.5f))), 9.0f, 0, 1.5f);
+  dl->AddText(ImVec2(a.x + fs * 0.7f, a.y + (head - fs) * 0.5f), ImGui::GetColorU32(theme::col(theme::kText)), ui::ellipsize(name, b.x - a.x - fs * 1.4f).c_str());
+}
+
+void function_square(float edge, float middle, ImU32 color) {
+  const float k = std::round(ImGui::GetFontSize() * 0.3f), y = std::round(middle);
+  ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(edge - k, y - k), ImVec2(edge + k, y + k), ImGui::GetColorU32(theme::col(color)), 1.5f);
 }
 
 void tooltip(const std::string& text) {

@@ -15,7 +15,7 @@ namespace kk::gui::keys {
 
 enum class Action {
   // the program
-  FindAnything, NewProject, OpenFolder, StartPage, Settings, Reference, SaveNote,
+  FindAnything, NewProject, OpenFolder, StartPage, NextProject, PreviousProject, CloseProject, Settings, Reference, SaveNote,
   // the schema
   Add, Sketch, Arrange, Levels, Undo, Fit, Up, SchemaOnly, Lock,
   // the panels

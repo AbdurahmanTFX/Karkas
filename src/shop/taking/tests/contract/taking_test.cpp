@@ -27,9 +27,12 @@ using kk::test::write;
 namespace {
 
 const shop::Catalogue& catalogue() {
-  static const auto c = shop::built_in();
+  static const auto c = shop::open_shop({}, {});
   return c;
 }
+
+// "shop:cache@2", as the card of a taken block names its node.
+std::string named(const std::string& id) { return "shop:" + id + "@" + std::to_string(catalogue().find(id)->version); }
 
 struct Project {
   explicit Project(const std::string& lang, const std::string& entry = "thread  main\n") {
@@ -100,7 +103,7 @@ TEST_CASE("take: the card of a node as a change of the schema") {
         "+ kind    leaf\n"
         "+ thread  main\n"
         "+ est     S\n"
-        "+ origin  shop:cache@1\n"
+        "+ origin  shop:cache@2\n"
         "+ fn      get(key) -> value\n"
         "+ fn      put(key, value) -> void\n"
         "+ fn      remove(key) -> bool\n"
@@ -185,12 +188,12 @@ TEST_CASE("take: into imported code only when a person says so") {
 TEST_CASE("take: the language of the code") {
   // Several languages: the card says which one was taken.
   const Project both("python javascript");
-  CHECK(has(both.plan({"cache"}).diff, "+ origin  shop:cache@1 lang=python\n"));
-  CHECK(has(both.plan({"cache"}, {.into = "", .language = "javascript", .users = {}, .anyway = false}).diff, "+ origin  shop:cache@1 lang=javascript\n"));
+  CHECK(has(both.plan({"cache"}).diff, "+ origin  shop:cache@2 lang=python\n"));
+  CHECK(has(both.plan({"cache"}, {.into = "", .language = "javascript", .users = {}, .anyway = false}).diff, "+ origin  shop:cache@2 lang=javascript\n"));
   // Not settled: somebody has to say it.
   const Project open("auto");
   CHECK(has(open.refusal({"cache"}), "lang auto"));
-  CHECK(has(open.plan({"cache"}, {.into = "", .language = "python", .users = {}, .anyway = false}).diff, "+ origin  shop:cache@1 lang=python\n"));
+  CHECK(has(open.plan({"cache"}, {.into = "", .language = "python", .users = {}, .anyway = false}).diff, "+ origin  shop:cache@2 lang=python\n"));
   // Without code in it: the card and the cases it is checked by; the agents write the rest.
   const Project go("go");
   const auto plan = go.plan({"cache"});
@@ -255,12 +258,12 @@ TEST_CASE("fill: cards that work together get one language, the others the first
   CHECK(filled(card("login") + "+ @block passwords\n+ origin shop:passwords lang=python\n" + card("sessions")) == Languages{"python"});
   CHECK(filled(card("login") + "+ @block sessions\n+ origin shop:sessions base=sqlite\n") == Languages{"javascript"});
   const auto apart = full(card("cache") + card("passwords"));
-  CHECK(has(apart, "shop:cache@1 lang=cpp"));
+  CHECK(has(apart, "shop:cache@2 lang=cpp"));
   CHECK(has(apart, "shop:passwords@1 lang=python"));
   // The same for cards a person wrote.
   for (const char* node : {"login", "passwords", "sessions"}) write(p.dir / "blocks" / node / "block.ksl", std::string("@block ") + node + "\norigin  shop:" + node + "\n");
   REQUIRE(shop::fill_cards(p.dir.path(), catalogue()));
-  for (const char* node : {"login", "passwords", "sessions"}) CHECK(has(read(p.dir / "blocks" / node / "block.ksl"), std::string("shop:") + node + "@1 lang=python"));
+  for (const char* node : {"login", "passwords", "sessions"}) CHECK(has(read(p.dir / "blocks" / node / "block.ksl"), named(node) + " lang=python"));
 }
 
 TEST_CASE("take: a variant of the code that stands on something else (ADR 0103)") {
@@ -272,7 +275,7 @@ TEST_CASE("take: a variant of the code that stands on something else (ADR 0103)"
   };
   const Project p("python");
   const auto plan = p.plan({"cache"}, on({"sqlite"}));
-  CHECK(has(plan.diff, "+ origin  shop:cache@1 base=sqlite\n"));
+  CHECK(has(plan.diff, "+ origin  shop:cache@2 base=sqlite\n"));
   CHECK(has(plan.diff, "+ note    made with Cache(limit, ttl?, clock?, path?)\n"));
   CHECK(has(plan.diff, "+ note    on SQLite: " + catalogue().find("cache")->stands_on({"sqlite"})->text + "\n"));
   CHECK(all(plan.notes) == "");
@@ -281,19 +284,19 @@ TEST_CASE("take: a variant of the code that stands on something else (ADR 0103)"
   // Several languages: the first one with such code, and what it needs is said.
   const Project both("cpp javascript python");
   const auto script = both.plan({"cache"}, on({"sqlite"}));
-  CHECK(has(script.diff, "+ origin  shop:cache@1 lang=javascript base=sqlite\n"));
+  CHECK(has(script.diff, "+ origin  shop:cache@2 lang=javascript base=sqlite\n"));
   CHECK(has(script.diff, ". Needs Node 22.13+\n"));
   CHECK(all(script.notes) == "cache needs Node 22.13+");
-  CHECK(has(both.plan({"cache"}, on({"sqlite"}, "python")).diff, "+ origin  shop:cache@1 lang=python base=sqlite\n"));
-  CHECK(has(both.plan({"cache"}).diff, "+ origin  shop:cache@1 lang=cpp\n"));
+  CHECK(has(both.plan({"cache"}, on({"sqlite"}, "python")).diff, "+ origin  shop:cache@2 lang=python base=sqlite\n"));
+  CHECK(has(both.plan({"cache"}).diff, "+ origin  shop:cache@2 lang=cpp\n"));
   // What comes along and has no such code comes with its own.
   const auto login = p.plan({"login"}, on({"sqlite"}));
-  CHECK(has(login.diff, "+ origin  shop:sessions@1 base=sqlite\n"));
+  CHECK(has(login.diff, "+ origin  shop:sessions@2 base=sqlite\n"));
   CHECK(has(login.diff, "+ origin  shop:passwords@1\n"));
   CHECK(all(login.notes) == "passwords, login stand on no sqlite: with their own code");
   // Several bases: each takes the first it has such code for.
   const auto each = p.plan({"login"}, on({"sqlite", "argon2"}));
-  CHECK(has(each.diff, "+ origin  shop:sessions@1 base=sqlite\n"));
+  CHECK(has(each.diff, "+ origin  shop:sessions@2 base=sqlite\n"));
   CHECK(has(each.diff, "+ origin  shop:passwords@1 base=argon2\n"));
   CHECK(all(each.notes) == "passwords needs argon2-cffi\nlogin stands on no sqlite or argon2: with its own code");
   CHECK(both.refusal({"cache"}, on({"sqlite", "argon2"})) == "cache: no code that stands on argon2, there is some on sqlite");
@@ -358,7 +361,7 @@ TEST_CASE("fill: a card that only names a node gets the rest from the shop") {
   REQUIRE_MESSAGE(full, (full ? "" : full.error().str()));
   CHECK(full->id == "data.cache");
   CHECK(full->purpose.value == catalogue().find("cache")->purpose);
-  CHECK(full->origin.value == "shop:cache@1");
+  CHECK(full->origin.value == "shop:cache@2");
   CHECK(full->ports.size() == 4);
   CHECK(full->invs.size() == 4);
   REQUIRE(full->notes.size() == 2);
@@ -366,7 +369,7 @@ TEST_CASE("fill: a card that only names a node gets the rest from the shop") {
   CHECK(full->notes[1].text == "prices of the last hour");
   CHECK(full->gives.empty());  // with the code
   // What it is for in this project may be said, what it does may be repeated.
-  const auto own = shop::fill_card(s, catalogue(), card("purpose keeps the prices of the last hour\nkind    leaf\nthread  net\norigin  shop:cache@1\nfn      get(name) -> price\n"));
+  const auto own = shop::fill_card(s, catalogue(), card("purpose keeps the prices of the last hour\nkind    leaf\nthread  net\norigin  shop:cache@2\nfn      get(name) -> price\n"));
   REQUIRE_MESSAGE(own, (own ? "" : own.error().str()));
   CHECK(own->purpose.value == "keeps the prices of the last hour");
   CHECK(own->thread.value == "net");
@@ -379,7 +382,7 @@ TEST_CASE("fill: a card that only names a node gets the rest from the shop") {
   };
   CHECK(has(refused("origin  shop:cach\n"), "there is no node 'cach' (cache?)"));
   CHECK(has(refused("origin  shop:web_service\n"), "web_service is a kit"));
-  CHECK(has(refused("origin  shop:cache@7\n"), "version 1"));
+  CHECK(has(refused("origin  shop:cache@7\n"), "version 2"));
   CHECK(has(refused("origin  shop:cache\nfn      fetch(key) -> value\n"), "no function fetch: get, put, remove, size"));
   CHECK(has(refused("origin  shop:cache\ninv     it survives a restart\n"), "it survives a restart"));
   CHECK(has(refused("origin  shop:cache\ncall    app:run\n"), "links"));
@@ -387,7 +390,7 @@ TEST_CASE("fill: a card that only names a node gets the rest from the shop") {
   // The code it stands on may be named (ADR 0103).
   const auto kept = shop::fill_card(s, catalogue(), card("origin  shop:cache base=sqlite\n"));
   REQUIRE_MESSAGE(kept, (kept ? "" : kept.error().str()));
-  CHECK(kept->origin.value == "shop:cache@1 base=sqlite");
+  CHECK(kept->origin.value == "shop:cache@2 base=sqlite");
   CHECK(has(refused("origin  shop:cache base=redis\n"), "cache has no code that stands on redis: there is some on sqlite"));
   CHECK(has(refused("origin  shop:undo base=sqlite\n"), "undo has no code that stands on sqlite: leave base= out"));
   // A card without an origin is not the shop's.
@@ -490,7 +493,7 @@ TEST_CASE("offers: the nodes a project could take") {
     return out;
   };
   const Project python("python");
-  CHECK(names(python).size() == 27);  // no kit: a card takes one node
+  CHECK(names(python).size() == 30);  // no kit: a card takes one node
   python.apply(python.plan({"cache"}).diff);
   CHECK_FALSE(names(python).contains("cache"));
   const Project cpp("cpp");
@@ -499,7 +502,7 @@ TEST_CASE("offers: the nodes a project could take") {
   const Project page("html css javascript");
   CHECK_FALSE(names(page).contains("save_file"));
   CHECK(names(page).contains("undo"));
-  CHECK(names(Project("auto", "")).size() == 27);  // the architect chooses the language with them
+  CHECK(names(Project("auto", "")).size() == 30);  // the architect chooses the language with them
   CHECK(names(Project("rust")).empty());
   CHECK(names(Project("notes", "")).empty());
   const Project old("python");
@@ -558,7 +561,7 @@ TEST_CASE("lay: the code of a variant beside the tests of its language (ADR 0103
   CHECK(b.gives[0].kill == doctest::Approx(node.kill("python.sqlite", 1)));
   p.clean();
   // The shop has no such code any more: that is said, nothing else is laid in its place.
-  p.block("other", "kind    leaf\nthread  main\norigin  shop:undo@1 base=sqlite\nfn      go() -> void\ninv     it goes\n");
+  p.block("other", "kind    leaf\nthread  main\norigin  shop:undo@2 base=sqlite\nfn      go() -> void\ninv     it goes\n");
   const auto gone = p.lay();
   CHECK(gone.blocks.empty());
   CHECK(all(gone.notes) == "other: the library has no code of undo that stands on sqlite, its code has to be written");
@@ -577,9 +580,9 @@ TEST_CASE("take: another variant of a block that is there comes in its place, as
   const auto plan = p.plan({"cache"}, sqlite);
   CHECK(plan.diff ==
         "~ @block cache\n"
-        "- origin  shop:cache@1\n"
+        "- origin  shop:cache@2\n"
         "- note    made with Cache(limit, ttl?, clock?)\n"
-        "+ origin  shop:cache@1 base=sqlite\n"
+        "+ origin  shop:cache@2 base=sqlite\n"
         "+ note    made with Cache(limit, ttl?, clock?, path?)\n"
         "+ note    on SQLite: " + node.stands_on("sqlite")->text + "\n");
   CHECK(plan.blocks == std::vector<std::string>{"cache"});
@@ -602,7 +605,7 @@ TEST_CASE("take: another variant of a block that is there comes in its place, as
   CHECK(read(file) == node.files.at("python/cache.py"));
   CHECK_FALSE(std::filesystem::exists(more));
   s = p.schema();
-  CHECK(s.find("cache")->origin.value == "shop:cache@1");
+  CHECK(s.find("cache")->origin.value == "shop:cache@2");
   CHECK(s.find("cache")->notes.size() == 1);
   p.clean("blocks/app");
 }
@@ -617,7 +620,7 @@ TEST_CASE("take: code somebody has changed is not replaced by another variant") 
   CHECK(p.refusal({"cache"}, {.bases = {"sqlite"}}) == why);
   // Nor does a card that says so.
   const auto card = p.dir / "blocks/cache/block.ksl";
-  write(card, base::replace_all(read(card), "origin  shop:cache@1", "origin  shop:cache@1 base=sqlite"));
+  write(card, base::replace_all(read(card), "origin  shop:cache@2", "origin  shop:cache@2 base=sqlite"));
   CHECK(p.lay().blocks.empty());
   CHECK(read(file) == mine);
   std::filesystem::remove(file);
@@ -634,7 +637,7 @@ TEST_CASE("take: another variant writes over no file of one's own") {
   CHECK(p.refusal({"cache"}, {.bases = {"sqlite"}}) == why);
   // Nor when the card says so.
   const auto card = p.dir / "blocks/cache/block.ksl";
-  write(card, base::replace_all(read(card), "origin  shop:cache@1", "origin  shop:cache@1 base=sqlite"));
+  write(card, base::replace_all(read(card), "origin  shop:cache@2", "origin  shop:cache@2 base=sqlite"));
   const auto laid = p.lay();
   CHECK(laid.blocks.empty());
   CHECK(all(laid.notes) == why);
@@ -646,14 +649,14 @@ TEST_CASE("take: another variant of all that works together") {
   const Project p("javascript python");
   (void)p.take({"login"});
   const auto at_first = p.schema();
-  CHECK(at_first.find("sessions")->origin.value == "shop:sessions@1 lang=javascript");
+  CHECK(at_first.find("sessions")->origin.value == "shop:sessions@2 lang=javascript");
   const auto plan = p.plan({"login"}, {.language = "python", .bases = {"sqlite"}});
   CHECK(plan.blocks == std::vector<std::string>{"passwords", "sessions", "rate_limiter", "login"});
   p.apply(plan.diff);
   CHECK(p.lay().blocks.size() == 4);
   const auto s = p.schema();
   CHECK(s.find("login")->origin.value == "shop:login@1 lang=python");
-  CHECK(s.find("sessions")->origin.value == "shop:sessions@1 lang=python base=sqlite");
+  CHECK(s.find("sessions")->origin.value == "shop:sessions@2 lang=python base=sqlite");
   CHECK_FALSE(std::filesystem::exists(p.dir / "blocks/login/login.js"));
   p.clean("blocks/app");
   // Only a base was named: who has no code on it keeps what it stands on, nobody asked to give that up.
@@ -818,6 +821,52 @@ TEST_CASE("lay: C++ with its contract frozen") {
   p.clean();
 }
 
+TEST_CASE("lay: a library from outside is linked by the build itself (ADR 0104)") {
+  test::TempDir nodes("nodes");
+  write(nodes / "words.ksl", "@words ours\ntype    picture_part \"something that is drawn\"\n");
+  const auto node = [&](const std::string& id, const std::string& lines) {
+    write(nodes / (id + "/node.ksl"), "@node " + id + "\nru рисует\ngroup ours\n" + lines + "\n@block " + id + "\npurpose draws\nkind leaf\nfn draw()\ninv it is drawn\ngive " + id +
+                                          ".G1 computes(picture_part) ev=draw\nproof " + id + ".G1 \"it is drawn\"\n");
+    write(nodes / (id + "/cpp/api/" + id + ".hpp"), "#pragma once\nnamespace " + id + " {\nvoid draw();\n}\n");
+    write(nodes / (id + "/cpp/impl/" + id + ".cpp"), "#include \"" + id + ".hpp\"\nvoid " + id + "::draw() {}\n");
+    write(nodes / (id + "/cpp/tests/contract/" + id + "_test.cpp"), "#include <doctest/doctest.h>\nTEST_CASE(\"" + id + ".G1 it is drawn\") {}\n");
+  };
+  node("lines", "link cpp SDL3 SDL3::SDL3\nlink cpp glm glm::glm\ninstall cpp SDL 3 (libsdl3-dev)\n");
+  node("dots", "");
+  shop::Catalogue c;
+  shop::add_folder(c, nodes.path());
+  REQUIRE_MESSAGE(c.problems.empty(), all(c.problems));
+  const Project p("cpp");
+  const auto take = [&](const std::string& id) {
+    const auto plan = shop::plan_take(p.schema(), c, {id}, {});
+    REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
+    p.apply(plan->diff);
+    REQUIRE(shop::lay_code(p.dir.path(), c));
+  };
+  take("dots");
+  CHECK_FALSE(std::filesystem::exists(p.dir / "cmake/library.cmake"));
+  take("lines");
+  CHECK(read(p.dir / "cmake/library.cmake") ==
+        "# Written by karkas when a block of the library comes: what these blocks are linked with (docs/adr/0104). Do not edit.\n"
+        "if(TARGET lines)\n"
+        "  find_package(SDL3 QUIET)\n"
+        "  if(NOT SDL3_FOUND)\n"
+        "    message(FATAL_ERROR \"the block lines needs SDL3: SDL 3 (libsdl3-dev)\")\n"
+        "  endif()\n"
+        "  target_link_libraries(lines PUBLIC SDL3::SDL3)\n"
+        "  find_package(glm QUIET)\n"
+        "  if(NOT glm_FOUND)\n"
+        "    message(FATAL_ERROR \"the block lines needs glm: SDL 3 (libsdl3-dev)\")\n"
+        "  endif()\n"
+        "  target_link_libraries(lines PUBLIC glm::glm)\n"
+        "endif()\n");
+  // Nothing of it is left when the block is gone and another one comes.
+  std::filesystem::remove_all(p.dir / "blocks/lines");
+  std::filesystem::remove_all(p.dir / "blocks/dots");
+  take("dots");
+  CHECK_FALSE(std::filesystem::exists(p.dir / "cmake/library.cmake"));
+}
+
 TEST_CASE("lay: other folders of a project, and a node that is not in the shop any more") {
   const Project p("cpp");
   write(p.dir / "project.ksl", "@project notes_app\nlang    cpp\ndirs    api=include impl=src tests=checks\n");
@@ -827,7 +876,7 @@ TEST_CASE("lay: other folders of a project, and a node that is not in the shop a
   const auto laid = p.lay();
   CHECK(laid.blocks.empty());
   CHECK(has(all(laid.notes), "gone: the library has no block gone"));
-  CHECK(has(all(laid.notes), "old: the library has version 1 of undo, the card names 7"));
+  CHECK(has(all(laid.notes), "old: the library has version 2 of undo, the card names 7"));
 }
 
 TEST_CASE("lay: a word the project uses for something else stays, and it is said") {
@@ -845,6 +894,227 @@ TEST_CASE("lay: a word the project uses for something else stays, and it is said
   CHECK(without.files.size() == 2);
   CHECK(has(all(without.notes), "its formula was not written"));
   CHECK(q.schema().find("cache")->gives.empty());
+}
+
+namespace {
+
+// A library of two blocks in Python, "steps" and "pace" that takes it, whose files a test may bring to a new version.
+struct Library {
+  Library() {
+    write(dir / "words.ksl", "@words ours\ntype    step_count \"how many steps were made\"\n");
+    steps(1);
+    pace("take steps\n");
+  }
+  void node(const std::string& id, int version, const std::string& lines, const std::string& more_card, const std::map<std::string, std::string>& files) const {
+    std::filesystem::remove_all(dir / id);
+    write(dir / (id + "/node.ksl"), "@node " + id + "\nru считает\ngroup ours\nversion " + std::to_string(version) + "\n" + lines + "\n@block " + id + "\npurpose counts\nkind leaf\nfn next(n) -> int\n" + more_card +
+                                        "inv it counts\ngive " + id + ".G1 computes(step_count) ev=next\nproof " + id + ".G1 \"it counts\"\n");
+    for (const auto& [path, text] : files) write(dir / id / path, text);
+    write(dir / (id + "/python/tests/unit/test_" + id + ".py"), "def test_" + id + "_G1_it_counts():\n    assert True\n");
+  }
+  void steps(int version, const std::string& code = "def next(n):\n    return n + 1\n") const {
+    const auto first = std::map<std::string, std::string>{{"python/steps.py", code}, {"python/old.py", "OLD = 1\n"}};
+    const auto second = std::map<std::string, std::string>{{"python/steps.py", "def next(n):\n    return n + 2\n\n\ndef back(n):\n    return n - 2\n"}, {"python/fresh.py", "FRESH = 1\n"}};
+    node("steps", version, "", version == 1 ? "" : "fn back(n) -> int\n", version == 1 ? first : second);
+  }
+  void pace(const std::string& lines) const { node("pace", 1, lines, "", {{"python/pace.py", "def next(n):\n    return n\n"}}); }
+  [[nodiscard]] shop::Catalogue open() const {
+    shop::Catalogue c;
+    shop::add_folder(c, dir.path());
+    REQUIRE_MESSAGE(c.problems.empty(), all(c.problems));
+    return c;
+  }
+  test::TempDir dir{"library"};
+};
+
+shop::TakePlan planned(const Project& p, const shop::Catalogue& c, const std::vector<std::string>& nodes, const shop::TakeOptions& o = {}) {
+  auto plan = shop::plan_take(p.schema(), c, nodes, o);
+  REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
+  return std::move(*plan);
+}
+shop::Laid laid_by(const Project& p, const shop::Catalogue& c) {
+  auto l = shop::lay_code(p.dir.path(), c);
+  REQUIRE_MESSAGE(l, (l ? "" : l.error().str()));
+  return std::move(*l);
+}
+shop::Laid took(const Project& p, const shop::Catalogue& c, const std::vector<std::string>& nodes, const shop::TakeOptions& o = {}) {
+  p.apply(planned(p, c, nodes, o).diff);
+  return laid_by(p, c);
+}
+std::string refused(const Project& p, const shop::Catalogue& c, const std::vector<std::string>& nodes, const shop::TakeOptions& o = {}) {
+  const auto plan = shop::plan_take(p.schema(), c, nodes, o);
+  REQUIRE_FALSE(plan);
+  return plan.error().message;
+}
+
+const shop::TakeOptions kRenew{.renew = true};
+
+}  // namespace
+
+TEST_CASE("renew: a newer version comes in the place of the one nobody has changed, with its card and its files (ADR 0112)") {
+  const Library library;
+  const Project p("python");
+  (void)took(p, library.open(), {"steps"});
+  p.block("app", "kind    entry\nthread  main\ncall    steps:next\n");
+  CHECK(refused(p, library.open(), {"steps"}, kRenew) == "steps is at the newest version of the library already");
+  CHECK(refused(p, library.open(), {}, kRenew) == "every block is at the newest version of the library already");
+  // A line the project wrote into the card stays, one the library gave goes with it.
+  const auto card = p.dir / "blocks/steps/block.ksl";
+  write(card, base::replace_all(read(card), "inv     it counts\n", "inv     it counts\ninv     ours\n"));
+
+  library.steps(2);
+  const auto c = library.open();
+  CHECK(refused(p, c, {"steps"}) == "the project has it already: steps");  // only when it is asked for
+  const auto plan = planned(p, c, {}, kRenew);
+  CHECK(plan.blocks == std::vector<std::string>{"steps"});
+  CHECK(all(plan.notes) == "steps: version 2 in the place of 1, run the tests of who calls it: app");
+  CHECK(plan.diff == "~ @block steps\n- origin  shop:steps@1\n+ origin  shop:steps@2\n+ fn      back(n) -> int\n");
+  p.apply(plan.diff);
+  const auto laid = laid_by(p, c);
+  CHECK(laid.blocks == std::vector<std::string>{"steps"});
+  CHECK(all(laid.notes) == "steps: gone with its version 1: blocks/steps/old.py");
+  CHECK(has(read(p.dir / "blocks/steps/steps.py"), "return n + 2"));
+  CHECK(std::filesystem::exists(p.dir / "blocks/steps/fresh.py"));
+  CHECK_FALSE(std::filesystem::exists(p.dir / "blocks/steps/old.py"));
+  CHECK(has(read(card), "inv     ours\n"));
+  CHECK(p.schema().find("steps")->gives.size() == 1);
+  CHECK(laid_by(p, c).blocks.empty());
+}
+
+TEST_CASE("renew: code the project has changed stays, and that is said before anything is proposed") {
+  const Library library;
+  const Project p("python");
+  (void)took(p, library.open(), {"steps", "pace"});
+  const auto file = p.dir / "blocks/steps/steps.py";
+  const auto mine = read(file) + "# mine\n";
+  write(file, mine);
+  library.steps(2);
+  const std::string why = "steps: blocks/steps/steps.py was changed since it was taken. Its code belongs to the project now, nothing replaces it";
+  CHECK(refused(p, library.open(), {"steps"}, kRenew) == why);
+  CHECK(refused(p, library.open(), {}, kRenew) == why);
+  // One of two: the other comes, this one is named.
+  library.node("pace", 2, "take steps\n", "", {{"python/pace.py", "def next(n):\n    return n + 0\n"}});
+  const auto plan = planned(p, library.open(), {}, kRenew);
+  CHECK(plan.blocks == std::vector<std::string>{"pace"});
+  CHECK(has(all(plan.notes), why));
+  p.apply(plan.diff);
+  (void)laid_by(p, library.open());
+  CHECK(read(file) == mine);
+  // A card somebody wrote the new version into by hand replaces nothing either.
+  const auto card = p.dir / "blocks/steps/block.ksl";
+  write(card, base::replace_all(read(card), "shop:steps@1", "shop:steps@2"));
+  CHECK(laid_by(p, library.open()).blocks.empty());
+  CHECK(read(file) == mine);
+}
+
+TEST_CASE("renew: ends of lines that git changed are no change, a project taken before there was a record has to be told") {
+  const Library library;
+  const Project p("python");
+  (void)took(p, library.open(), {"steps"});
+  const auto file = p.dir / "blocks/steps/steps.py";
+  write(file, base::replace_all(read(file), "\n", "\r\n"));
+  library.steps(2);
+  CHECK(planned(p, library.open(), {"steps"}, kRenew).blocks == std::vector<std::string>{"steps"});
+  std::filesystem::remove(p.dir / ".karkas/library.json");
+  CHECK(refused(p, library.open(), {"steps"}, kRenew) == "steps: nothing says how version 1 looked, so nobody can tell whether its code was changed here: karkas shop renew steps --anyway replaces it all the same");
+  write(file, "# mine\n");
+  const auto change = shop::take(p.dir.path(), library.open(), {"steps"}, {.anyway = true, .renew = true}, "human");
+  REQUIRE_MESSAGE(change, (change ? "" : change.error().str()));
+  CHECK(change->blocks == std::vector<std::string>{"steps"});
+  p.apply(planned(p, library.open(), {"steps"}, {.anyway = true, .renew = true}).diff);
+  CHECK(laid_by(p, library.open()).blocks == std::vector<std::string>{"steps"});
+  CHECK(has(read(file), "return n + 2"));
+}
+
+TEST_CASE("renew: a record is made for what was taken before, while the library still has that version") {
+  const Library library;
+  const Project p("python");
+  (void)took(p, library.open(), {"steps"});
+  std::filesystem::remove(p.dir / ".karkas/library.json");
+  (void)laid_by(p, library.open());
+  library.steps(2);
+  CHECK(planned(p, library.open(), {"steps"}, kRenew).blocks == std::vector<std::string>{"steps"});
+}
+
+TEST_CASE("take: a block that needs a newer version of one that is there brings it, or says why it cannot come") {
+  const Library library;
+  const Project p("python");
+  (void)took(p, library.open(), {"steps"});
+  library.steps(2);
+  library.pace("take steps@2\n");
+  const auto c = library.open();
+  const auto plan = planned(p, c, {"pace"});
+  CHECK(plan.blocks == std::vector<std::string>{"steps", "pace"});
+  CHECK(has(all(plan.notes), "steps: version 2 in the place of 1"));
+  CHECK_FALSE(has(all(plan.notes), "steps is there already"));
+  write(p.dir / "blocks/steps/steps.py", "def next(n):\n    return 7\n");
+  CHECK(refused(p, c, {"pace"}) == "pace needs version 2 of steps. steps: blocks/steps/steps.py was changed since it was taken. Its code belongs to the project now, nothing replaces it");
+}
+
+TEST_CASE("tidy: what came along with a block goes when nothing needs it any more, what somebody asked for stays") {
+  const Library library;
+  const auto c = library.open();
+  const Project p("python");
+  p.apply(planned(p, c, {"pace"}).diff);
+  const auto laid = laid_by(p, c);
+  CHECK(laid.blocks.size() == 2);
+  CHECK(has(read(p.dir / "blocks/steps/block.ksl"), "note    came with pace\n"));
+  CHECK_FALSE(has(read(p.dir / "blocks/pace/block.ksl"), "came with"));
+  CHECK(shop::idle(p.schema(), c).empty());
+  p.apply("- @block pace\n");
+  // Who took it is gone, but something of the project calls it.
+  p.block("app", "kind    entry\nthread  main\ncall    steps:next\n");
+  CHECK(shop::idle(p.schema(), c).empty());
+  p.block("app", "kind    entry\nthread  main\n");
+  CHECK(shop::idle(p.schema(), c) == std::vector<std::string>{"steps"});
+  const auto gone = shop::tidy(p.dir.path(), c, "karkas");
+  REQUIRE_MESSAGE(gone, (gone ? "" : gone.error().str()));
+  CHECK(gone->blocks == std::vector<std::string>{"steps"});
+  p.apply("- @block steps\n");
+  const auto after = laid_by(p, c);
+  CHECK(all(after.notes) == "steps: gone, nothing needed it: blocks/steps/old.py, blocks/steps/steps.py, blocks/steps/tests/unit/test_steps.py");
+  CHECK_FALSE(std::filesystem::exists(p.dir / "blocks/steps"));
+  // One a person asked for is never named.
+  const Project q("python");
+  (void)took(q, c, {"steps"});
+  CHECK(shop::idle(q.schema(), c).empty());
+  const auto nothing = shop::tidy(q.dir.path(), c, "karkas");
+  REQUIRE_FALSE(nothing);
+  CHECK(nothing.error().message == "nothing of the library is there without a use");
+}
+
+TEST_CASE("tidy: code somebody has changed is not taken away with the card") {
+  const Library library;
+  const auto c = library.open();
+  const Project p("python");
+  (void)took(p, c, {"pace"});
+  const auto file = p.dir / "blocks/steps/steps.py";
+  write(file, "def next(n):\n    return 7\n");
+  p.apply("- @block pace\n- @block steps\n");
+  (void)laid_by(p, c);
+  CHECK(std::filesystem::exists(file));
+}
+
+TEST_CASE("tidy: a record that came with a project from somebody else takes no file from outside the folder of its block") {
+  const Library library;
+  const auto c = library.open();
+  const Project p("python");
+  (void)took(p, c, {"pace"});
+  const auto outside = p.dir / "mine.py";
+  std::filesystem::copy_file(p.dir / "blocks/steps/steps.py", outside);
+  const auto record = p.dir / ".karkas/library.json";
+  write(record, base::replace_all(read(record), "\"blocks/steps/steps.py\"", "\"blocks/steps/../../mine.py\""));
+  p.apply("- @block pace\n- @block steps\n");
+  (void)laid_by(p, c);
+  CHECK(std::filesystem::exists(outside));
+}
+
+TEST_CASE("take: a block that guarantees what one of the project does already is named") {
+  const Library library;
+  const auto c = library.open();
+  const Project p("python");
+  (void)took(p, c, {"steps"});
+  CHECK(has(all(planned(p, c, {"pace"}).notes), "steps guarantees the same as pace already: computes(step_count)"));
 }
 
 TEST_CASE("lay: every variant of every node, without a word from the check (ADR 0103)") {
@@ -871,7 +1141,7 @@ TEST_CASE("lay: every variant of every node, without a word from the check (ADR 
     const auto s = p.schema();
     for (const auto& id : nodes) {
       INFO(id);
-      CHECK(s.find(id)->origin.value == "shop:" + id + "@1 base=" + shop::base_of(v));
+      CHECK(s.find(id)->origin.value == named(id) + " base=" + shop::base_of(v));
       CHECK(s.find(id)->gives.size() == catalogue().find(id)->block->gives.size());
       CHECK(s.find(id)->proofs.size() == catalogue().find(id)->block->proofs.size());
     }
@@ -902,4 +1172,16 @@ TEST_CASE("lay: every node of the shop in every language it has, without a word 
       CHECK(s.find(id)->proofs.size() == catalogue().find(id)->block->proofs.size());
     }
   }
+}
+
+TEST_CASE("alone: a node lies in a project of its own with what it works with, and nothing else (ADR 0111)") {
+  const test::TempDir at("alone");
+  const auto wrong = shop::lay_alone(catalogue(), *catalogue().find("login"), {.language = "python"}, at.path() / "look");
+  REQUIRE_MESSAGE(wrong, (wrong ? "" : wrong.error().str()));
+  CHECK(wrong->empty());
+  const auto s = project::load_schema(at.path() / "look");
+  REQUIRE(s);
+  for (const auto* id : {"login", "passwords", "sessions"}) CHECK_MESSAGE(s->find(id) != nullptr, id);
+  for (const auto& b : s->blocks) CHECK_MESSAGE((b.kind == project::BlockKind::Entry || b.origin.value.starts_with("shop:")), b.id);  // the start of a new project
+  CHECK_FALSE(std::filesystem::is_empty(at.path() / "look/blocks/login"));
 }

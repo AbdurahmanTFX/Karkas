@@ -35,6 +35,10 @@ std::string block_api_hash(const std::vector<CodeFile>& files, std::string_view 
 // asks for an api/ of it (docs/adr/0086, 0103).
 bool without_headers(const std::vector<CodeFile>& files, std::string_view block);
 
+// The code of this C or C++ block is written in its headers alone (a template): each function of its card has its body there, and nothing
+// is declared that a source file would still have to define. In doubt false. It reads the headers of the block (T-0025).
+bool whole_in_headers(const project::Schema& schema, const std::vector<CodeFile>& files, std::string_view block);
+
 // Hash of the top-level structure (ids, kinds, purposes, lifted links) for "approve L0".
 std::string l0_hash(const project::Schema& schema);
 

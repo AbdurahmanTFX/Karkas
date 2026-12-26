@@ -70,6 +70,18 @@ TEST_CASE("gen skel and probe for a new leaf") {
   CHECK(pr->written.empty());  // probe header already up to date in the fixture
 }
 
+TEST_CASE("gen: a block that is a header alone gets no source file to fill in (T-0025)") {
+  test::FixtureCopy p("wavkit");
+  test::write(p / "blocks/dsp/reverb/block.ksl",
+              "@block dsp.reverb\npurpose apply Schroeder reverb to frames\nkind    leaf\nthread  main\n"
+              "fn      process(Frame[]) -> void\nuse     shared.types\ninv     zero mix leaves samples unchanged\n");
+  test::write(p / "blocks/dsp/reverb/api/reverb.hpp", "#pragma once\ntemplate <class F>\nvoid process(F& frames) { for (auto& f : frames) f = f; }\n");
+  const auto r = edit::write_skel(schema_of(p.path()), "dsp.reverb");
+  REQUIRE(r);
+  CHECK_FALSE(std::filesystem::exists(p / "blocks/dsp/reverb/impl"));
+  CHECK(std::filesystem::exists(p / "blocks/dsp/reverb/tests/contract/.gitkeep"));
+}
+
 TEST_CASE("gen: ci writes a GitHub workflow with the release checked by its hash, keeps an existing one (ADR 0070)") {
   test::FixtureCopy p{"wavkit"};
   auto r = edit::write_ci(p.path(), "0.2.1", false);

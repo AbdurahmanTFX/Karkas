@@ -1,8 +1,13 @@
 @node retry
+by      karkas
 ru      повторяет неудачный вызов: паузы растут, последняя ошибка доходит до вызвавшего
 find    retry again backoff jitter attempts network повтор повторить попытка попытки пауза сеть
 group   reliability
 version 1
+not     it does not know whether a call may be made twice: do not repeat a payment without a key that makes it safe
+not_ru  не знает, можно ли делать вызов дважды: не повторяйте оплату без ключа, который делает повтор безопасным
+not     it does not end a call that hangs: give the call a time limit of its own
+not_ru  не прерывает зависший вызов: дайте вызову свой предел времени
 G1      неудачный вызов повторяется, пока не удастся, но не чаще, чем разрешено попыток
 G2      паузы удваиваются до самой длинной, случайная часть разводит вызывающих
 G3      когда не удалась ни одна попытка, вызвавший получает последнюю ошибку

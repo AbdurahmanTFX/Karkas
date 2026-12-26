@@ -113,3 +113,27 @@ TEST_CASE("discover: MCP client ids from clientInfo, display names and the model
   CHECK(api.bound_client().empty());
   CHECK(models::mcp_tier_model(api) == "deepseek-chat");
 }
+
+#ifndef _WIN32
+TEST_CASE("discover: a client on the command line names the models it can run (ADR 0109)") {
+  test::TempDir tmp{"client_models"};
+  const auto program = tmp.path() / "agy";
+  models::DiscoverOptions opts;
+  opts.home = tmp / "home";
+  opts.find_exe = [&](const std::string& name) { return name == "agy" ? program.string() : std::string(); };
+  const auto says = [&](const std::string& script) {
+    test::write(program, "#!/bin/sh\n" + script);
+    std::filesystem::permissions(program, std::filesystem::perms::owner_all);
+    return models::client_models("agy", opts);
+  };
+  auto r = says("[ \"$1\" = models ] || exit 1\necho 'Fetching available models...'\nprintf 'claude-opus-5-5-low\\tClaude Opus (Low)\\ngemini-pro\\tGemini\\n\\ngemini-pro\\tagain\\n'\n");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(*r == std::vector<std::string>{"claude-opus-5-5-low", "gemini-pro"});
+  CHECK(models::known_client_models("agy", opts) == std::vector<std::string>{"claude-opus-5-5-low\tClaude Opus (Low)", "gemini-pro\tGemini"});
+  CHECK_FALSE(says("echo 'please log in first'\n"));
+  CHECK_FALSE(says("echo model\nexit 3\n"));
+  CHECK(models::known_client_models("agy", opts).size() == 2);  // what it said last stays
+  CHECK_FALSE(models::client_models("opencode", opts));  // not installed
+  CHECK_FALSE(models::client_models("cursor", opts));    // has no such list
+}
+#endif

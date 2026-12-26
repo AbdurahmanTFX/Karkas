@@ -1,0 +1,59 @@
+# The types blocks of different authors speak, with what they mean (docs/adr/0114). A block names one where its data have a unit or a direction:
+# `in update.player point_down`, `out update point_down`. A line `turn` of a block says that it makes one of another. The forms say how a
+# language writes it. A type says one thing for ever: another meaning is another type.
+
+@type point_down
+means  a point of a picture or a level: x goes to the right, y goes down, both in its own units
+ru     точка картинки или уровня: x вправо, y вниз, в её единицах
+form   python (x, y)
+form   javascript { x, y }
+form   cpp any type with x and y: SDL_FPoint, sf::Vector2f, glm::vec2
+
+@type point_up
+means  a point of a world where y goes up and x to the right, in its own units: OpenGL, Box2D, a drawing on paper
+ru     точка мира, где y вверх, а x вправо, в его единицах: OpenGL, Box2D, чертёж
+form   python (x, y)
+form   javascript { x, y }
+form   cpp any type with x and y
+
+@type point_share
+means  a point of a picture as parts of its width and height, from 0 to 1, y goes down: a click whatever the size of the window
+ru     точка картинки в долях её ширины и высоты, от 0 до 1, y вниз: щелчок при любом размере окна
+form   python (x, y)
+form   javascript { x, y }
+form   cpp any type with x and y
+
+@type rect_down
+means  a rectangle by its borders left, top, right, bottom, y goes down, so top is less than bottom
+ru     прямоугольник по границам: левая, верхняя, правая, нижняя; y вниз, верхняя меньше нижней
+form   python (left, top, right, bottom)
+form   javascript { left, top, right, bottom }
+form   cpp any type with left, top, right and bottom
+
+@type seconds
+means  a length of time in seconds, with a fraction
+ru     длина времени в секундах, с долями
+form   python a number
+form   javascript a number
+form   cpp double or float
+
+@type color
+means  a colour as red, green, blue and opacity from 0 to 1, as a screen shows them (sRGB), the opacity not multiplied in
+ru     цвет: красный, зелёный, синий и непрозрачность от 0 до 1, как их показывает экран (sRGB), без умножения на непрозрачность
+form   python (r, g, b, a)
+form   javascript { r, g, b, a }
+form   cpp any type with r, g, b and a of float
+
+@type color_bytes
+means  the same as color, each part a whole number from 0 to 255
+ru     то же, что color, каждая часть целое число от 0 до 255
+form   python (r, g, b, a)
+form   javascript { r, g, b, a }
+form   cpp any type with r, g, b and a of a whole number: SDL_Color
+
+@type color_text
+means  "a colour as the web writes it: #rrggbb, or #rrggbbaa when it is not opaque"
+ru     "цвет, как его пишут в вебе: #rrggbb, или #rrggbbaa, если он прозрачный"
+form   python "#ff8800"
+form   javascript "#ff8800"
+form   cpp std::string "#ff8800"

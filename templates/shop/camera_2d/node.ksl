@@ -1,0 +1,57 @@
+@node camera_2d
+by      karkas
+ru      решает, куда смотрит камера в 2D-игре: жёстко за игроком, с отставанием или плавно
+find    camera follow scroll viewport platformer smooth lag deadzone камера слежение прокрутка платформер плавно вид экран
+group   game
+version 2
+mode    rigid the player is always in the middle
+mode    lag stays behind the player and catches up at its own speed
+mode    smooth comes near the player without jerks
+mode_ru rigid игрок всегда в середине
+mode_ru lag отстаёт от игрока и догоняет его со своей скоростью
+mode_ru smooth подходит к игроку без рывков
+not     draws nothing: it says where to look, whoever draws moves the picture there
+not_ru  ничего не рисует: говорит, куда смотреть, а картинку сдвигает тот, кто рисует
+not     knows no depth, turning or zoom
+not_ru  не знает глубины, поворота и приближения
+in      update.player point_down
+in      update.dt seconds
+out     update point_down
+in      set_bounds.level rect_down
+G1      rigid: игрок в середине картинки, а первая картинка стоит на игроке в любом режиме
+G2      lag: камера отстаёт не больше предела и догоняет игрока, когда он стоит
+G3      smooth: камера с каждым шагом ближе, не проскакивает игрока и идёт одинаково при любой частоте кадров
+G4      смена режима двигает картинку без скачка
+G5      картинка не выходит за границы уровня, а уровень меньше картинки стоит в её середине
+checked cpp code=41c81830355a03a2 all=1.00 G1=0.50 G2=0.45 G3=0.40 G4=0.80 G5=0.60
+checked javascript code=34deceec5f5366aa all=1.00 G1=0.55 G2=0.50 G3=0.50 G4=0.95 G5=0.60
+checked python code=0c6d2a2aadbd6571 all=0.99 G1=0.60 G2=0.55 G3=0.55 G4=0.90 G5=0.70
+
+@block camera_2d
+purpose says where the camera of a 2D game looks while it follows the player
+kind    leaf
+thread  main
+est     S
+fn      set_mode(mode)
+fn      set_bounds(level)
+fn      update(player, dt) -> Vec2
+inv     rigid: the player is in the middle of the picture, and the first picture is on the player in any mode
+inv     lag: the camera is never further behind than the limit and catches up when the player stands
+inv     smooth: the camera comes nearer with each step, never passes the player, and goes the same way at any frame rate
+inv     a change of the mode moves the picture without a jump
+inv     the picture never leaves the level, a level smaller than the picture is in its middle
+give    camera_2d.G1 computes(view_place) ev=update
+give    camera_2d.G2 limits(view_lag) ev=update
+give    camera_2d.G3 computes(smooth_view) ev=update
+give    camera_2d.G4 keeps(view_place) @new_mode ev=set_mode,update
+give    camera_2d.G5 limits(view_place) ev=set_bounds,update
+proof   camera_2d.G1 "rigid keeps the player in the middle"
+proof   camera_2d.G1 "the first picture is on the player in any mode"
+proof   camera_2d.G2 "lag is never further behind than the limit"
+proof   camera_2d.G2 "lag catches up when the player stands"
+proof   camera_2d.G3 "smooth comes nearer and never passes the player"
+proof   camera_2d.G3 "smooth goes the same way at any frame rate"
+proof   camera_2d.G4 "a new mode moves the picture without a jump"
+proof   camera_2d.G4 "after the change the new mode is there"
+proof   camera_2d.G5 "the picture never leaves the level"
+proof   camera_2d.G5 "a small level is in the middle"

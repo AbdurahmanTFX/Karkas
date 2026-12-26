@@ -69,6 +69,7 @@ std::optional<McpTurn> McpQueue::turn(const std::string& id) const {
   t.model = base::json_str(j, "model");
   t.subagent = base::json_str(j, "subagent");
   t.client = base::json_str(j, "client");
+  t.effort = base::json_str(j, "effort");
   t.seq = j.value("seq", 0);
   t.ts = j.value("ts", static_cast<std::int64_t>(0));
   std::error_code ec;
@@ -144,6 +145,7 @@ VoidResult McpQueue::put(const McpTurn& meta, const std::string& request_json) c
             {"tier", meta.tier},   {"model", meta.model},   {"subagent", meta.subagent}, {"seq", meta.seq},
             {"ts", meta.ts}};
   if (!meta.client.empty()) m["client"] = meta.client;
+  if (!meta.effort.empty()) m["effort"] = meta.effort;
   if (auto r = write_atomic(turns_dir() / (meta.id + ".req.json"), request_json); !r) return r;
   return write_atomic(turns_dir() / (meta.id + ".meta.json"), base::dump_json(m));
 }

@@ -1,0 +1,21 @@
+@change C-0099
+from    mcp
+reason  Blocks of one's own for every project, handed in to the library from their page; renewing and tidying in the window and the terminal (ADR 0112, 0113)
+status  approved
+--- diff
+~ @block shop.catalogue
++ fn      own_blocks() -> std::filesystem::path
+~ @block apps.gui.work.model
++ fn      tidy_library() -> void
++ fn      pack_block(id) -> void
++ call    shop.packing:pack
+~ @block apps.gui.panels.library
++ call    shop.rules:lacking
++ call    apps.gui.work.model:tidy_library via=queue
++ inv     a block goes to the moderator only when nothing is lacking and the person says that the code may be given away
+~ @block apps.gui.canvas
++ call    apps.gui.work.model:pack_block via=queue
+~ @block apps.cli
++ call    shop.taking:take
++ call    shop.taking:tidy
++ call    shop.catalogue:own_blocks

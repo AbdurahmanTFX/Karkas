@@ -2,6 +2,7 @@
 // Helpers for Karkas tests: fixtures, golden files, temporary directories.
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -42,6 +43,22 @@ class TempDir {
 
  private:
   fs::path path_;
+};
+
+// A variable of the environment for as long as this lives, then what it was before.
+class Env {
+ public:
+  Env(const char* name, const std::string& value) : name_(name) {
+    if (const char* x = std::getenv(name)) before_ = x;
+    ::setenv(name, value.c_str(), 1);
+  }
+  ~Env() { before_ ? ::setenv(name_, before_->c_str(), 1) : ::unsetenv(name_); }
+  Env(const Env&) = delete;
+  Env& operator=(const Env&) = delete;
+
+ private:
+  const char* name_;
+  std::optional<std::string> before_;
 };
 
 // Copies a fixture into a fresh temp dir and returns it.

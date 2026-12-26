@@ -1,7 +1,14 @@
 @node web_service
+by      karkas
 purpose what a web service needs around its own work: routes, checked input, sign-in, limits, a log
 ru      набор для веб-сервиса: маршруты, проверка данных, вход и права, ограничение частоты, журнал, настройки
 find    kit web server service api backend site rest набор веб сервис сервер сайт бэкенд
 group   kit
 version 1
+not     it is no server: it opens no port, speaks no HTTP and has no HTTPS
+not_ru  это не сервер: не открывает порт, не говорит по HTTP и не даёт HTTPS
+not     it has no database
+not_ru  в нём нет базы данных
+not     it has no code of its own: each block of it can be taken alone as well
+not_ru  своего кода у него нет: каждый его блок можно взять и отдельно
 take    router validator passwords sessions rate_limiter login permissions idempotency logger settings

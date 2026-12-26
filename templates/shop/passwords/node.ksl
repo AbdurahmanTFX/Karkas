@@ -1,8 +1,15 @@
 @node passwords
+by      karkas
 ru      хранит пароли как положено: scrypt с солью, сравнение за одинаковое время, усиление при входе
 find    password hash scrypt salt login verify secret пароль пароли хеш соль проверка пароля вход
 group   web
 version 1
+not     it does not say whether a password is a good one
+not_ru  не говорит, хорош ли пароль
+not     it counts no attempts: a sign-in needs a limit besides (the block rate_limiter)
+not_ru  не считает попыток: входу нужен ещё и предел (блок rate_limiter)
+not     it stores nothing
+not_ru  ничего не хранит
 G1      проходит верный пароль и никакой другой
 G2      сохранённый текст никогда не повторяется и не выдаёт пароль
 G3      испорченный текст никого не пускает и ничего не роняет

@@ -1,0 +1,67 @@
+@change C-0097
+from    mcp
+reason  Another model for each place an AI is chosen for (ADR 0109); the account at the library (ADR 0110); a block and a ready block as projects of their own (ADR 0111)
+status  approved
+--- diff
+~ @block base.os
++ fn computer_name() -> string
+~ @block project.config
++ fn with_model(tier, model) -> string
+~ @block models.catalog
++ fn model_offers(tier, client, opts) -> vector<ModelOffer>
++ fn offered_name(offers, model) -> string
++ fn known_client_models(client, opts) -> vector<string>
++ fn known_models_file(client, opts) -> filesystem::path
++ fn model_that_thinks(model, effort, known) -> string
++ fn names_its_effort(model, known) -> bool
+~ @block shop.account
++ fn who_is(call, account) -> Result<Account>
++ fn called() -> string
++ fn to_json(account, sent) -> string
++ fn sent_from(json) -> vector<Sent>
++ fn account_file() -> filesystem::path
+~ @block shop.taking
++ fn lay_alone(catalogue, node, how, folder) -> Result<vector<string>>
++ call edit.init:init_project
++ call edit.cards:apply_diff
+~ @block shop.proving
++ call shop.taking:lay_alone
+- call shop.taking:plan_take
+- call shop.taking:lay_code
+- call edit.cards:parse_diff
+- call edit.cards:apply_diff
+- call edit.init:init_project
+~ @block apps.gui.work.model
++ fn only_look() -> void
+~ @block apps.gui.work.sessions
++ fn look_again() -> void
+~ @block apps.gui.state
++ fn open_alone(block) -> void
++ fn within(id) -> bool
++ fn whole() -> bool
++ fn only_looks() -> bool
++ fn set_task_ai(tier) -> void
++ fn offers(tier) -> vector<ModelOffer>
++ call models.catalog:model_offers
+~ @block apps.gui.pages
++ call shop.account:called
++ call models.catalog:client_effort_levels
+~ @block apps.gui.panels.chat
++ call models.catalog:client_effort_levels
+~ @block apps.gui.panels.library
++ call shop.taking:lay_alone
+~ @block apps.gui.shell.frame
++ fn to_front() -> void
++ fn to_back() -> void
++ fn behind() -> void
++ fn busy() -> bool
++ fn take_seen_request() -> optional<Another>
++ fn take_library_request() -> bool
++ fn take_from_library(node, variant) -> void
++ call apps.gui.work.model:only_look via=queue
++ call apps.gui.work.sessions:look_again
+~ @block apps.gui.shell.program
++ call apps.gui.shell.frame:take_seen_request
++ call apps.gui.shell.frame:take_from_library
++ call apps.gui.shell.frame:behind
++ call apps.gui.state:whole

@@ -1,7 +1,14 @@
 @node game
+by      karkas
 purpose what a game needs around its own rules: even steps, ready objects, states, saved games, events
 ru      набор для игры: равные шаги, готовые объекты, состояния, сохранения, события, таймеры
 find    kit game arcade simulation набор игра аркада симуляция
 group   kit
 version 1
+not     it draws nothing, plays no sound and reads no keys
+not_ru  не рисует, не играет звук и не читает клавиш
+not     it knows no physics; the camera of a 2D game is the block camera_2d
+not_ru  не знает физики; камера для 2D-игры: блок camera_2d
+not     it has no code of its own: each block of it can be taken alone as well
+not_ru  своего кода у него нет: каждый его блок можно взять и отдельно
 take    fixed_step object_pool state_machine save_file event_bus scheduler

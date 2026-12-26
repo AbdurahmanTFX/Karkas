@@ -1,8 +1,10 @@
 #include "kk/analysis/code_files.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
@@ -11,6 +13,7 @@
 #include <vector>
 
 #include "kk/analysis/analyzer.hpp"
+#include "kk/analysis/cpp_facts.hpp"
 #include "kk/base/hash.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
@@ -165,6 +168,70 @@ bool without_headers(const std::vector<CodeFile>& files, std::string_view block)
     written = true;
   }
   return written;
+}
+
+namespace {
+
+std::string last_name(const std::string& name) {
+  const auto at = name.rfind("::");
+  return at == std::string::npos ? name : name.substr(at + 2);
+}
+
+// What a declaration of `name` between these lines leaves to do: Body = a source file defines it, Child = `= 0`, whoever fulfils the
+// interface does, Nothing = `= default` and `= delete`.
+enum class Open { Nothing, Child, Body };
+Open open_part(const std::vector<std::string>& lines, const DefFact& d) {
+  std::string text;
+  for (int i = std::max(1, d.from); i <= d.to && i <= static_cast<int>(lines.size()); ++i) text += lines[static_cast<std::size_t>(i - 1)] + " ";
+  std::erase_if(text, [](unsigned char c) { return std::isspace(c) != 0; });
+  Open open = Open::Nothing;
+  bool seen = false;
+  for (const auto& one : base::split(text, ';')) {  // a line may hold several
+    if (!base::contains(one, last_name(d.name) + "(")) continue;
+    seen = true;
+    if (one.ends_with("=default") || one.ends_with("=delete")) continue;
+    open = std::max(open, one.ends_with("=0") ? Open::Child : Open::Body);
+  }
+  return seen ? open : Open::Body;
+}
+
+}  // namespace
+
+bool whole_in_headers(const project::Schema& schema, const std::vector<CodeFile>& files, std::string_view block) {
+  const auto* card = schema.find(std::string(block));
+  if (card == nullptr) return false;
+  std::map<std::string, int> left;       // function -> declarations without a body so far
+  std::set<std::string> written;         // last names of those with one
+  bool interface = false;
+  std::vector<std::string> bodies;
+  for (const auto& f : files) {
+    if (f.block != block || f.role != "api") continue;
+    const auto* l = project::language_of(f.path);
+    if (l == nullptr || (l->id != "cpp" && l->id != "c")) continue;
+    const auto text = base::read_file(schema.root / f.path);
+    if (f.skeleton || !text) return false;
+    const auto lines = base::split(*text, '\n');
+    for (const auto& d : analyze_cpp(*text, true).defs) {
+      if (d.kind == "function") {
+        bodies.push_back(d.name);
+        written.insert(last_name(d.name));
+      } else if (d.kind == "declaration") {
+        const auto open = open_part(lines, d);
+        if (open == Open::Body) ++left[d.name];
+        interface = interface || open == Open::Child;
+      }
+    }
+  }
+  if (bodies.empty()) return false;
+  for (const auto& name : bodies) --left[name];
+  if (std::ranges::any_of(left, [](const auto& l) { return l.second > 0; })) return false;
+  bool named = false;
+  for (const auto& p : card->ports) {
+    if (p.dir != project::PortDir::Fn) continue;
+    named = true;
+    if (!written.contains(last_name(p.name))) return false;
+  }
+  return named || !interface;  // without a function in the card nobody says whether the interface is all of it
 }
 
 std::string l0_hash(const project::Schema& schema) {

@@ -3,16 +3,17 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <iterator>
 #include <memory>
 #include <utility>
 
+#include "kk/analysis/cmake.hpp"
 #include "kk/analysis/code_analyzer.hpp"
 #include "kk/analysis/index.hpp"
 #include "kk/base/paths.hpp"
+#include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/rig.hpp"
-#include "kk/edit/changes.hpp"
-#include "kk/edit/init.hpp"
 #include "kk/guarantees/book.hpp"
 #include "kk/project/claim.hpp"
 #include "kk/project/config.hpp"
@@ -25,27 +26,57 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// A project with this node and what it works with, nothing else. What was said on the way goes to `problems`.
-VoidResult project_of(const Catalogue& c, const Node& n, std::string_view variant, const fs::path& root, std::vector<std::string>& problems) {
-  if (auto r = edit::init_project(root, "", edit::ProjectKind::Code, language_of(variant), {.write_claude = false}); !r) return std::unexpected(r.error());
-  const auto schema = project::load_schema(root);
-  if (!schema) return std::unexpected(schema.error());
-  TakeOptions how;
-  if (const auto on = base_of(variant); !on.empty()) how.bases = {on};
-  const auto plan = plan_take(*schema, c, {n.id}, how);
-  if (!plan) return std::unexpected(plan.error());
-  const auto lines = edit::parse_diff(plan->diff);
-  if (!lines) return std::unexpected(lines.error());
-  const auto applied = edit::apply_diff(root, *lines);
-  if (!applied) return std::unexpected(applied.error());
-  for (const auto& i : applied->issues) problems.push_back(i.str());
-  if (!applied->issues.empty()) return {};
-  const auto laid = lay_code(root, c);
-  if (!laid) return std::unexpected(laid.error());
-  for (const auto& note : laid->notes) {
-    if (note.starts_with(n.id + ":")) problems.push_back(note);
+// The program that shows how the node is used.
+struct Example {
+  std::map<std::string, std::string> files;
+  std::string language;
+};
+
+Example example_of(const Node& n, std::string_view variant) {
+  Example e{n.example(variant), language_of(variant)};
+  if (e.files.empty()) e.files = n.example(e.language);  // code on a base is used as the language's own
+  return e;
+}
+
+constexpr std::string_view kProgram = "example-program";  // the folder it is built into, in the copy of the rig
+
+// In C++ it lies beside the blocks and is built with them; cmake/user.cmake is the place for what a person adds to the build.
+VoidResult lay_example(const Catalogue& c, const Node& n, const Example& e, const fs::path& root) {
+  std::vector<std::string> targets;
+  for (const auto* x : with_taken(c, n)) {
+    if (x->block) targets.push_back(analysis::cmake_target(x->id));
   }
-  return {};
+  for (const auto& [name, text] : e.files) {
+    if (auto r = base::write_file(root / "example" / name, text); !r) return r;
+  }
+  return base::write_file(root / "cmake" / "user.cmake",
+                          fmt::format("file(GLOB_RECURSE kk_example example/*.cpp)\nadd_executable(kk_example ${{kk_example}})\ntarget_link_libraries(kk_example PRIVATE {})\n"
+                                      "set_target_properties(kk_example PROPERTIES RUNTIME_OUTPUT_DIRECTORY \"${{CMAKE_CURRENT_SOURCE_DIR}}/{}$<0:>\")\n",
+                                      base::join(targets, " "), kProgram));
+}
+
+// "" = it runs to its end and says that all is well.
+Result<std::string> run_example(const Example& e, const fs::path& tree, const fs::path& block, std::chrono::seconds limit) {
+  base::RunOptions o{.argv = {}, .cwd = tree, .timeout = limit};
+  const auto at = block / "example";
+  if (e.language == "cpp") {
+    const auto program = tree / kProgram / "kk_example";
+    o.argv = {fs::exists(program) ? program.string() : program.string() + ".exe"};
+  } else {
+    const std::string main = e.language == "python" ? "main.py" : "main.js";
+    if (!e.files.contains(main)) return fmt::format("the example has no {}", main);
+    for (const auto& [name, text] : e.files) {
+      if (auto r = base::write_file(at / name, text); !r) return std::unexpected(r.error());
+    }
+    o.argv = {e.language == "python" ? "python3" : "node", main};
+    o.cwd = at;
+  }
+  const auto r = base::run(o);
+  std::error_code ec;
+  fs::remove_all(at, ec);  // no part of the block: what is measured now does not have it
+  if (!r) return std::unexpected(r.error());
+  if (r->timed_out) return fmt::format("the example does not end in {} s: it shows the node and stops", limit.count());
+  return r->exit_code == 0 ? "" : "the example fails\n" + build::why_failed({.output = r->output, .lines = {}}, tree);
 }
 
 }  // namespace
@@ -54,7 +85,15 @@ Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view vari
   if (!n.block) return fail("shop", fmt::format("{} is a kit, it has no code of its own: verify its nodes", n.id));
   if (n.files_of(variant).empty()) return fail("shop", fmt::format("{} has no code in {}", n.id, variant));
   Verified out{n.id, std::string(variant), n.hash(variant), 0, {}, check_node(c, n)};
-  if (auto r = project_of(c, n, variant, folder, out.problems); !r) return std::unexpected(r.error());
+  TakeOptions how{.into = {}, .language = language_of(variant), .users = {}};
+  if (const auto on = base_of(variant); !on.empty()) how.bases = {on};
+  auto wrong = lay_alone(c, n, how, folder);
+  if (!wrong) return std::unexpected(wrong.error());
+  std::ranges::move(*wrong, std::back_inserter(out.problems));
+  const auto example = example_of(n, variant);
+  if (example.language == "cpp" && !example.files.empty()) {
+    if (auto r = lay_example(c, n, example, folder); !r) return std::unexpected(r.error());
+  }
 
   const auto cfg = project::load_config(folder);
   if (!cfg) return std::unexpected(cfg.error());
@@ -92,6 +131,14 @@ Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view vari
     failed |= !ran->passed;
   }
   if (failed) return out;
+  if (!example.files.empty()) {
+    const auto wrong = run_example(example, (*rig)->tree(), folder / block->dir, o.example_time);
+    if (!wrong) return std::unexpected(wrong.error());
+    if (!wrong->empty()) {
+      out.problems.push_back(*wrong);
+      return out;
+    }
+  }
 
   build::Seen seen;
   for (const auto& g : block->gives) {
@@ -142,7 +189,7 @@ std::string to_text(const Verified& v) {
 }
 
 VoidResult keep(const Node& n, const Verified& v) {
-  if (n.folder.empty()) return fail("shop", fmt::format("{} came with Karkas, there is no file to write to: name its folder in [shop] folders", n.id));
+  if (n.online) return fail("shop", fmt::format("{} came from the library in the internet, its files are not changed here: name the folder you work in, --folder", n.id));
   const auto file = fs::path(n.folder) / n.id / "node.ksl";
   const auto text = base::read_file(file);
   if (!text) return std::unexpected(text.error());

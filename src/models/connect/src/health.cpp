@@ -115,6 +115,7 @@ AiHealth check_ai_health(const project::Config& cfg, const DiscoverOptions& opts
   for (const auto& [lv, tier] : cfg.levels) use(tier, fmt::format("level {}", lv));
   for (const auto& [block, tier] : cfg.block_tiers) use(tier, "block " + block);
   for (const auto& tier : cfg.escalate) use(tier, "escalation");
+  use(cfg.task_tier, "the task");
 
   struct Issue {
     AiHealth::State state;
@@ -143,7 +144,7 @@ AiHealth check_ai_health(const project::Config& cfg, const DiscoverOptions& opts
 
   // An api_key_env that was not taken, used or not: a key pasted there sits in the file (ADR 0057).
   for (const auto& [name, t] : cfg.models) {
-    if (t.key_env_error.empty()) continue;
+    if (t.key_env_error.empty() || !t.of.empty()) continue;
     issues.push_back({AiHealth::State::BadKeyVariable, fmt::format("[models.{}] {}", name, t.key_env_error)});
     if (h.bad_key_tier.empty()) {
       h.bad_key_tier = name;

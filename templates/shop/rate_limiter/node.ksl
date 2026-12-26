@@ -1,8 +1,17 @@
 @node rate_limiter
+by      karkas
 ru      ограничивает число запросов за время по ключу и говорит, сколько ждать
 find    rate limit throttle bucket quota flood ограничение частоты лимит запросов троттлинг квота
 group   reliability
 version 1
+right   files on SQLite it keeps the counts in the file you name
+right_ru files на SQLite хранит счёт в файле, который вы назовёте
+not     it refuses nobody itself: what a refused request gets is your answer
+not_ru  сам никому не отказывает: что получит лишний запрос, решаете вы
+not     it does not wait and has no queue for those that came too early
+not_ru  не ждёт и не держит очереди из тех, кто пришёл рано
+not     it has no locks: with several threads the caller holds one
+not_ru  не имеет блокировок: при нескольких потоках её держит тот, кто зовёт
 G1      ключ получает не больше своего запаса сразу и своей частоты со временем, ключи друг другу не мешают
 G2      отказанный запрос узнаёт, сколько ждать, ничего не тратит и после ожидания проходит
 G3      отдохнувший ключ забывается: чужие не заполнят память

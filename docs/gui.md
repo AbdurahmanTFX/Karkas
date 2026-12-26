@@ -15,6 +15,15 @@ into the program: Start page → Reference, or Settings → Reference.
 An empty project opens with the chat. Describe the program in your own words and talk it over with the AI. When you say
 that it shall be built, the architect answers with blocks, you approve them, and only then is anything written.
 
+## Several projects
+
+A second project opens as a tab under the menu, and with one project there are no tabs. Agents, builds and programs of the others go on
+working, a yellow dot marks them. The plus opens another project, the cross or the middle button of the mouse closes one, and Karkas asks first
+when something works there. Ctrl+PageDown and Ctrl+PageUp go through the tabs, Ctrl+Shift+W closes one. The next start opens the same tabs.
+
+- **A group as a project**: right click → "Open as a project". The tab shows that group alone, its changes go into the same project.
+- **A ready block as a project**: "Look inside" on its page in the library. That tab is only for looking, "Take into the project" stands on top.
+
 ## Schema
 
 | Action | What it does |
@@ -186,6 +195,12 @@ what Karkas does without it. A project in Python, JavaScript, Rust or Go has "Fi
 C++ code without a CMakeLists.txt, with a Makefile for instance, needs its commands named here. The menu also opens
 project.ksl and karkas.toml in a tab. Settings keep what belongs to the program: appearance, schema, keys.
 
+**Export to zip**, in the same menu, puts the project into an archive: the files git keeps, or the whole folder with the history and the build
+when you tick it. Files that look like keys are named before anything is written. In the tab of a group, or from the menu of a block, only that
+block goes out, with the blocks it uses, and the archive opens in Karkas as a project. `karkas export` does the same.
+
+**Send to the Karkas library** lists the blocks that could become ready blocks, and says of the others why not.
+
 ## Connecting an AI
 
 Project → AI connections. One is enough; several can share the work.
@@ -203,6 +218,10 @@ Project → AI connections. One is enough; several can share the work.
 - **Karkas AI**: does the schema work on the Karkas Hub. Optional.
 
 Project → Who works where: a block beats its level, a level beats the role. The rest takes the default of its role.
+
+**The model**: each list of AIs shows the models of an AI under it, for instance Haiku, Sonnet and Opus of Claude Code, or Carbon, Neon and Helium
+of Antigravity. No new connection is needed for that. **How much it thinks** (effort) is the second choice beside it. For the task at hand both
+stand in the menu of the chat; a chip beside the message says so until you click it away. A client that has no such setting is not offered one.
 
 ## Panels
 
@@ -258,11 +277,16 @@ after a change only the part that changed has to be read again.
 
 ## The library
 
-The button "Library" on the left (Ctrl+Shift+X) opens a tab in the place of the schema: blocks that are built again and again, such as sign-in, sessions, a cache, a
+The button "Library" on the left (Ctrl+Shift+X) shows the list in the side bar, in the place of the explorer: blocks that are built again and again, such as sign-in, sessions, a cache, a
 queue of jobs, settings, search or undo. Each comes with its card and guarantees, with code and tests in C++, Python and JavaScript, and with a
-measure: how many small wrong changes of its code its tests notice. The button once more closes the tab.
+measure: how many small wrong changes of its code its tests notice. The button once more hides the list. A click on a block opens its page in the middle, as a
+tab beside the schema. The small arrows in the upper right corner of the list bring new blocks from the internet.
 
-- **Search**: say in a few words what the block must do. The list follows every letter, without AI. "Topic", "Language" and "Base" keep only what fits.
+- **Saved**: the bookmark on a block puts it on the shelf "Saved", the same one in every project; a second click takes it away.
+- **Sign in**: the library opens after that, and the first look brings the blocks, as none is built into the program. Then they need no internet. The page opens in the browser and shows the same code as the window. Settings →
+  Account signs you out, here or everywhere, lets you choose the name before your blocks, and deletes the account.
+
+- **Search**: say in a few words what the block must do. The list follows every letter, without AI. "Topic", "Language" and "Base" keep only what fits. Each of them opens with a field to look a name up.
   What needs a base opens on it: "a cache that survives a restart" or "on the disk" is the cache on SQLite.
 - **The block you need**, the first row of the list, is described exactly: line by line, its functions and guarantees, as on a card. At the end of each
   line stands the block that has it (✓) or something like it (≈), with its base when only the code there does: "job_queue on SQLite" survives a
@@ -270,18 +294,25 @@ measure: how many small wrong changes of its code its tests notice. The button o
 - **Find with AI**, the round button of the search or Enter: a model reads what each block does and names those that fit, why, and what they lack. It
   sees no code. The role is `librarian`, a cheap model does. What the library does not have the chat can write: the description goes
   into its box, and you send it.
-- **The page of a block** shows what it does, its functions, its guarantees and its code. On top you choose the **variant**: the language, and what the
-  code stands on. "Own code" needs nothing; on SQLite what the block keeps survives a restart and is shared by several processes; passwords
+- **An AI searches the library as it is in the internet**: while you are signed in, the chat, "Find with AI", the architect and an AI client of your own (kk_shop) first bring
+  what is new, at most every ten minutes, and say what they looked through. Without the internet or a sign-in they search the blocks on this computer.
+- **Drag a block from the list onto the schema**, to the place where it belongs: on a group it comes into that group, on a block that block calls it, on the empty
+  place it comes to the level you see. The place is outlined while you drag. Then "Approve" stands beside the new block.
+- **The page of a block** draws it as a block, with its functions and guarantees, and shows its code. On top you choose the **variant**: the language, of those
+  your project has, and what the code stands on. "Own code" needs nothing; on SQLite what the block keeps survives a restart and is shared by several processes; passwords
   also come on Argon2id. The same tests hold for every variant.
-- A guarantee you tick there becomes a line of the block you need.
-- "Take into the project" puts the block into the group on the screen, or where you say. It is a change of the schema like any other: a ghost on the
+- A guarantee you click there becomes a line of the block you need.
+- "Take into the project" puts the block into the group on the screen. It is a change of the schema like any other: a ghost on the
   canvas, and after your yes the card, the code and the tests are there. No model is asked.
 - A block the project has opens in the variant it has there. Choose another one and "Replace with this variant" brings that code in its place, as
   a change you approve. Only code nobody has changed since it was taken is replaced: the rest belongs to your project.
 - If the project has imported code, the page says it first: a ready block in the place of code that works changes what the program
   does, and that is your decision.
-- Kits (a web service, a desktop editor, a game, a worker) take several blocks at once. Blocks of your own: `karkas shop pack` puts a block of a
-  project into a folder, `[shop] folders` in karkas.toml names such folders.
+- **A newer version**: the page says when the library has one, "Renew in the project" proposes it as a change. Code you changed stays as it is.
+  Blocks that came along with another one and that nobody needs any more are named, "Take them out" removes them.
+- Kits (a web service, a desktop editor, a game, a worker) take several blocks at once.
+- **Blocks of your own**: right click on a block → "Add to my blocks". Every project on this computer can take it then. Its page says what it lacks for
+  the library of all, and "Hand it in to the moderator" sends it. `[shop] folders` in karkas.toml names further folders of blocks.
 
 ## Notes
 

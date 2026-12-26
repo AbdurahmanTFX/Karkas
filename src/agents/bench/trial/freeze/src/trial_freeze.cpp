@@ -16,8 +16,8 @@
 #include "kk/base/error.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/platform.hpp"
+#include "kk/base/seal.hpp"
 #include "kk/base/text.hpp"
-#include "sha256.hpp"
 
 namespace kk::agents {
 
@@ -41,7 +41,7 @@ Result<Sums> sums_now(const fs::path& dir, const std::string& stage) {
   auto add = [&](const fs::path& file) -> VoidResult {
     auto text = base::read_file(file);
     if (!text) return std::unexpected(text.error());
-    out[fs::relative(file, dir).generic_string()] = sha256_hex(*text);
+    out[fs::relative(file, dir).generic_string()] = base::sha256_hex(*text);
     return {};
   };
   for (const auto& name : kFiles.at(stage)) {

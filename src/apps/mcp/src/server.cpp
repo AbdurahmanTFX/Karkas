@@ -266,8 +266,8 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
       return j;
     };
     t.push_back({"kk_shop",
-                 "Ready blocks with tested code (cache, login, job queue, undo, ...): look here before you design a block of your own. Nothing: the "
-                 "list. words, functions, gives: those that do this, each line answered. take: proposes the change that brings them; their code comes "
+                 "Ready blocks with tested code (cache, login, job queue, undo, ...), the library of the internet where the user is signed in to it: "
+                 "look here before you design a block of your own. Nothing: the list. words, functions, gives: those that do this, each line answered. take: proposes the change that brings them; their code comes "
                  "when the user approves it.",
                  {{"type", "object"},
                   {"properties",
@@ -276,8 +276,11 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                     {"gives", list("what it must guarantee, in plain words: \"a job is not lost by a restart\"")},
                     {"topic", str_prop("only of this topic: app | data | game | reliability | web | work | kit")},
                     {"node", str_prop("all of one: its functions, guarantees, variants of its code")},
+                    {"about", str_prop("how one is used: its description, modes, settings, what it does not do; with language the example in it")},
                     {"needs", list("guarantees you want, as claims: \"keeps(session)\", or \"passwords.G1\"; the smallest choices that give them")},
                     {"take", list("nodes to bring into the project; with language or base another variant of one that is there")},
+                    {"renew", list("blocks of the project to bring to the newest version of the library, [\"all\"] for every one; code that was changed here stays")},
+                    {"join", list("two: what gives and what takes (\"camera_2d.update\", \"map.show.place\") or two common types: which ready block turns one into the other; [\"types\"]: the types with a written meaning")},
                     {"into", str_prop("take: a group of the project; empty = the top level")},
                     {"users", list("take: the blocks that call them, they get the links")},
                     {"language", str_prop("cpp | python | javascript: only with code in it; take: which one, where the project has several or `lang auto`")},
@@ -669,21 +672,29 @@ std::string drift_tool(const Call& c, analysis::Index& idx) {
 }
 
 // kk_shop: a person approves what is taken, and only a person brings a node into imported code (docs/adr/0096).
-std::string shop_tool(const Call& c, const std::filesystem::path& root) {
+std::string shop_tool(const Call& c, const std::filesystem::path& root, const ServerOptions& o) {
   shop::Ask ask;
   const auto lines = [&](const char* key) { return c.args.contains(key) && c.args[key].is_string() ? std::vector{c.arg(key)} : c.strings(key); };
   ask.wanted = {.words = c.arg("words"), .functions = lines("functions"), .gives = lines("gives"), .filter = {.group = c.arg("topic")}};
   ask.node = c.arg("node");
+  ask.about = c.arg("about");
   ask.needs = lines("needs");
   ask.take = c.names("take");
   ask.how.into = c.arg("into");
   ask.how.language = c.arg("language");
   ask.how.bases = c.names("base");
   ask.how.users = c.names("users");
+  ask.join = c.names("join");
   ask.wanted.filter.language = ask.how.language;
   if (!ask.how.bases.empty()) ask.wanted.filter.base = ask.how.bases.front();
+  if (const auto newer = c.names("renew"); !newer.empty()) {
+    ask.how = {.renew = true};
+    ask.take = newer == std::vector<std::string>{"all"} ? std::vector<std::string>{} : newer;
+  }
+  const auto stands = o.library ? o.library() : std::string();
   auto r = shop::answer(root, shop::open_shop(root), ask, "mcp");
-  if (r && !ask.take.empty()) *r += "Stop here: ask the user to review and approve it (karkas-gui tab Changes, or the command above).\n";
+  if (!stands.empty()) (r ? *r : r.error().message) += (r ? "" : "\n") + stands + "\n";
+  if (r && (!ask.take.empty() || ask.how.renew)) *r += "Stop here: ask the user to review and approve it (karkas-gui tab Changes, or the command above).\n";
   return c.of(r);
 }
 
@@ -722,7 +733,7 @@ std::string index_tool(const Call& c, analysis::Index& idx, const ServerOptions&
     const auto f = c.args.value("formula", json::object());
     return c.of(o.spec_mark(c.arg("part"), f.is_string() ? f.get<std::string>() : f.dump()));
   }
-  if (name == "kk_shop") return shop_tool(c, idx.root());
+  if (name == "kk_shop") return shop_tool(c, idx.root(), o);
   if (name == "kk_check") return c.text(o.check());
   if (name == "kk_propose_change") return c.of(o.propose_change(c.arg("reason"), c.arg("diff")));
   if (name == "kk_changes") return c.of(o.changes(c.arg("id")));

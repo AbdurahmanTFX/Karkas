@@ -1,0 +1,7 @@
+@change C-0084
+from    mcp
+reason  a C++ block that is a header alone counts as written (T-0025)
+status  approved
+--- diff
+~ @block analysis.facts
++ fn      whole_in_headers(schema, files, block) -> bool

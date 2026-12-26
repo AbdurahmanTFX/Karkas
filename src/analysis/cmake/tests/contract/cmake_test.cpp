@@ -63,6 +63,23 @@ TEST_CASE("gen cmake: deterministic, one target per block, links from the schema
   CHECK(base::contains(a, "include(\"${CMAKE_CURRENT_SOURCE_DIR}/cmake/user.cmake\" OPTIONAL)"));
 }
 
+TEST_CASE("gen cmake: a block of the library may need a library from outside, a project without one reads nothing (ADR 0104)") {
+  test::TempDir d("cmake");
+  test::write(d / "project.ksl", "@project prices\nlang    cpp\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose starts the program\nkind    entry\nthread  main\n");
+  const auto text = [&] {
+    const auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    return analysis::gen_cmake(*s);
+  };
+  CHECK_FALSE(base::contains(text(), "cmake/library.cmake"));
+  test::write(d / "blocks/cache/block.ksl", "@block cache\npurpose keeps values\nkind    leaf\nthread  any\norigin  shop:cache@1\n");
+  const auto with = text();
+  const auto library = with.find("include(\"${CMAKE_CURRENT_SOURCE_DIR}/cmake/library.cmake\" OPTIONAL)");
+  REQUIRE(library != std::string::npos);
+  CHECK(library < with.find("cmake/user.cmake\" OPTIONAL"));  // a person has the last word
+}
+
 TEST_CASE("gen cmake: a tests/ folder holding only .gitkeep gives no test program and no empty test") {
   test::FixtureCopy p("wavkit");
   // mix has tests/unit/.gitkeep and one contract test: a contract test, no unit test.

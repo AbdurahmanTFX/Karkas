@@ -1,8 +1,19 @@
 @node sessions
+by      karkas
 ru      помнит, кто вошёл: случайный токен, срок без активности и предельный срок, выход со всех устройств
 find    session token login cookie logout remember signed in auth сессия сеанс токен вход выход авторизация куки
 group   web
-version 1
+version 2
+right   files on SQLite it keeps the sessions in the file you name, of the tokens only hashes
+right_ru files на SQLite хранит сеансы в файле, который вы назовёте, от токенов только хеши
+not     it checks no password: that comes before (the blocks passwords and login)
+not_ru  не проверяет пароль: это до него (блоки passwords и login)
+not     it sets no cookie: send the token as HttpOnly, Secure and SameSite
+not_ru  не ставит cookie: отдавайте токен с HttpOnly, Secure и SameSite
+not     in memory a restart signs everybody out: take the code on SQLite where that matters
+not_ru  в памяти перезапуск разлогинит всех: где это важно, берите код на SQLite
+not     it has no locks: with several threads the caller holds one
+not_ru  не имеет блокировок: при нескольких потоках её держит тот, кто зовёт
 G1      открытый сеанс находится по своему токену и ни по чему другому
 G2      сеанс кончается, когда им долго не пользовались, и после предельного срока в любом случае
 G3      токен состоит из 32 случайных байт и не повторяется
@@ -10,7 +21,7 @@ G4      закрытый сеанс исчезает сразу, можно за
 base    sqlite SQLite: nobody is signed out by a restart, the file holds only hashes of the tokens
 base_ru sqlite SQLite: перезапуск никого не разлогинит, в файле лежат только хеши токенов
 install javascript.sqlite Node 22.13+
-checked cpp code=e736baf1b56ad092 all=1.00 G1=0.88 G2=1.00 G3=0.67 G4=1.00
+checked cpp code=4b5224528c0abbd3 all=1.00 G1=0.88 G2=1.00 G3=0.67 G4=1.00
 checked javascript code=ab2973b396361b11 all=1.00 G1=1.00 G2=1.00 G3=1.00 G4=1.00
 checked python code=eeff46e2d2aba817 all=1.00 G1=0.90 G2=1.00 G3=0.75 G4=1.00
 checked javascript.sqlite code=63d7417f7447cf98 all=1.00 G1=1.00 G2=1.00 G3=1.00 G4=1.00

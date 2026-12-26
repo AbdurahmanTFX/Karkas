@@ -1,0 +1,38 @@
+@block shop.online
+purpose the signed library in the internet: its catalogue, blocks a moderator approved, their way here
+kind    leaf
+thread  any
+fn      publish(catalogue, options) -> Result<Published>
+fn      update(get, store, options) -> Result<Updated>
+fn      to_text(updated) -> string
+fn      news(blocks, catalogue) -> vector<News>
+fn      to_json(updated) -> string
+fn      updated_from(json) -> Updated
+fn      bundle(library, node) -> Result<string>
+fn      release(catalogue, get, post, options) -> Result<Released>
+fn      unpack(text, folder) -> Result<string>
+fn      waiting_json(waiting) -> string
+fn      waiting_from(json) -> Waiting
+fn      freshen(get, store, options, every) -> Result<Updated>
+call    base.seal:sha256_hex
+call    base.seal:sign
+call    base.seal:signed_by
+call    shop.catalogue:read_node
+call    shop.catalogue:node_named
+call    shop.rules:lacking
+call    shop.catalogue:add_folder
+call    shop.catalogue:add_library
+call    base.zip:read_zip
+call    base.zip:zip_text
+use     base.os
+use     base.text
+use     project.model
+use     project.words
+use     project.schema
+inv     nothing is kept that the key of the library did not sign, byte for byte
+inv     an older catalogue than the one that was there is refused
+inv     what cannot be brought leaves the blocks on this computer as they were
+inv     a version that was published is never changed, it can only be withdrawn
+inv     no code of the project is changed, a new version is only told of
+inv     a block of somebody else is signed only after a person said yes to the very text that is signed
+inv     the file of a block is one zip archive from its author to everybody, nobody packs it anew

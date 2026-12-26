@@ -40,6 +40,7 @@ struct EngineOptions {
   // Where the MCP clients that start by themselves are looked for (docs/adr/0076); default: this machine. Tests give a
   // home of their own: a client of the machine never starts in a test.
   std::shared_ptr<const models::DiscoverOptions> discover;
+  std::function<void()> library;  // brings what is new in the library of the internet, before the architect is offered its blocks (docs/adr/0118)
 };
 
 struct Desk {

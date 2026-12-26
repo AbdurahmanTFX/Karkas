@@ -19,7 +19,7 @@ examples of the models.
   and tests, AI connections, Who works where, MCP; then Open project.ksl, Open karkas.toml, Show project folder
   (moved from File). Disabled on the start page; a notes project has no Build page.
 - **One window, two sets of pages.** The window of ADR 0071 shows the program's pages or the project's, by the page
-  shown; each set remembers its last page. File → Settings, the gear and Ctrl+, open the program's pages; the status
+  shown; each set remembers its last page. File (since ADR 0111: Karkas) → Settings, the gear and Ctrl+, open the program's pages; the status
   bar's AI and "Connections" open the project's. User-facing texts say "Project -> AI" where they said "Settings -> AI".
 - **About the project**: name and idea, folder, languages (or "chosen by the code at the first build" for `lang auto`,
   ADR 0079), blocks, links and open tickets, the rules of project.ksl, and how the agents work with their state. It

@@ -51,6 +51,11 @@ void stop_gently();
 std::unique_ptr<agents::Engine> engine(App& app, bool says_client = true);
 void out(const Result<std::string>& r);
 
+// Brings what is new in the library of the internet when somebody is signed in to it, at most every ten minutes, and says in one line what
+// was looked through: that library, or only the blocks on this computer and why (docs/adr/0118). The other one says it on stderr, once.
+std::string fresh_library(const fs::path& root);
+void say_fresh_library(const fs::path& root);
+
 // The code analyzer of the program.
 analysis::ICodeAnalyzer* analyzer();
 // Opens the project index and brings it up to date (incremental).

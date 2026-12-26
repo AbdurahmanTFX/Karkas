@@ -14,6 +14,10 @@ call    apps.gui.window:before_new_frame
 call    apps.gui.work.model:model via=queue
 call    apps.gui.work.model:set_request via=queue
 call    apps.gui.work.model:write_png via=queue
+call    apps.gui.shell.frame:take_seen_request
+call    apps.gui.shell.frame:take_from_library
+call    apps.gui.shell.frame:behind
+call    apps.gui.state:whole
 use     base.os
 use     base.text
 use     project.config

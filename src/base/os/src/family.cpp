@@ -10,7 +10,8 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
+#include <ios>
+#include <istream>
 #include <map>
 #include <optional>
 #include <string>
@@ -37,7 +38,7 @@ struct Relative {
 // By /proc; a system without it says nothing.
 std::optional<Program> program(int pid) {
   std::ifstream in("/proc/" + std::to_string(pid) + "/stat");
-  const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  const auto text = text_of_proc(in);
   const auto name_ends = text.rfind(')');  // the name may hold anything
   if (name_ends == std::string::npos) return std::nullopt;
   const auto words = split_ws(text.substr(name_ends + 1));  // from the third field on: state, parent, ... 22: when it was born
@@ -93,6 +94,13 @@ void end(const std::vector<Relative>& some, std::chrono::milliseconds time, std:
 }
 
 }  // namespace
+
+std::string text_of_proc(std::istream& in) {
+  std::string text(4096, '\0');
+  in.read(text.data(), static_cast<std::streamsize>(text.size()));  // says a failure by its state
+  text.resize(static_cast<std::size_t>(in.gcount()));
+  return text;
+}
 
 void end_family(int pid, std::chrono::milliseconds time) {
   const auto all = programs();

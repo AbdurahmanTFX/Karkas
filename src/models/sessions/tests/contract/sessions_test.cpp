@@ -19,6 +19,7 @@
 #include "kk/base/paths.hpp"
 #include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
+#include "kk/models/clients.hpp"
 #include "kk/models/launcher.hpp"
 #include "kk/models/mcp_queue.hpp"
 #include "kk/models/mcp_turns.hpp"
@@ -388,6 +389,46 @@ TEST_CASE("mcp mode: generalized RunLauncher supports custom template, codex and
   CHECK(gm[5] == "stream-json");  // its last line names the tokens (ADR 0091)
   CHECK(gm[6] == "-m");
   CHECK(gm[7] == "gemini-2.5-pro");
+}
+
+TEST_CASE("mcp mode: how much the model thinks goes to each client in its own words (ADR 0109)") {
+  test::TempDir d{"launch_effort"};
+  const auto command = [&](const std::string& client, const std::string& effort) {
+    project::Config cfg;
+    cfg.mcp_launch = client;
+    cfg.mcp_launch_template = "x {effort}";
+    models::McpTurn turn;
+    turn.run = "20261226-worker.jsonl";
+    turn.effort = effort;
+    return base::join(models::RunLauncher(d.path(), cfg).command_for(turn), " ");
+  };
+  CHECK(base::contains(command("claude", "xhigh"), " --effort xhigh "));
+  CHECK(base::contains(command("agy", "high"), " --effort high"));
+  CHECK(base::contains(command("codex", "minimal"), " -c model_reasoning_effort=\"minimal\" "));
+  CHECK(command("custom", "low") == "x low");
+  // A level the client does not know, and a client without such a flag: it starts as before.
+  for (const char* c : {"claude", "agy", "codex", "gemini", "qwen", "opencode"}) CHECK(command(c, "enormous") == command(c, ""));
+  CHECK(command("claude", "none") == command("claude", ""));
+  CHECK(command("codex", "max") == command("codex", ""));
+  CHECK(command("gemini", "high") == command("gemini", ""));
+}
+
+TEST_CASE("mcp mode: a model whose name says how much it thinks is asked for by that name (ADR 0109)") {
+  test::TempDir d{"launch_named_effort"};
+  const test::Env data("XDG_DATA_HOME", (d / "data").string());
+  test::write(models::known_models_file("agy"), "gemini-4-neon-medium\tGemini Neon (Medium)\ngemini-4-neon-high\tGemini Neon (High)\ngemini-pro\tGemini\n");
+  const auto command = [&](const std::string& model, const std::string& effort) {
+    project::Config cfg;
+    cfg.mcp_launch = "agy";
+    models::McpTurn turn;
+    turn.run = "20261226-worker.jsonl";
+    turn.model = model;
+    turn.effort = effort;
+    return base::join(models::RunLauncher(d.path(), cfg).command_for(turn), " ");
+  };
+  CHECK(command("gemini-4-neon-medium", "high").ends_with(" --output-format json --model gemini-4-neon-high"));
+  CHECK(command("gemini-4-neon-high", "").ends_with(" --output-format json --model gemini-4-neon-high"));
+  CHECK(command("gemini-pro", "high").ends_with(" --effort high --model gemini-pro"));
 }
 
 TEST_CASE("mcp mode: a launcher names its client, and runs an MCP tier without a model on the client's own (ADR 0056)") {

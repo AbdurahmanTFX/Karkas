@@ -1,6 +1,7 @@
 #pragma once
 // Background thread of karkas-gui (6.4, 14.8): owns the index, runs layouts, applies edits
 // and watches the project with inotify. The GUI thread only reads finished Models.
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <filesystem>
@@ -27,6 +28,7 @@
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/shop/catalogue.hpp"
+#include "kk/shop/online.hpp"
 #include "kk/shop/taking.hpp"
 
 namespace kk::guarantees {
@@ -104,12 +106,20 @@ struct ShopInfo {
   std::vector<std::string> languages;            // of the project, by id
   bool open = false;                             // the project chooses its language later (lang auto)
   bool imported = false;                         // it has code that was there before Karkas
+  std::vector<shop::News> news;                  // newer and withdrawn versions of what the project took
+  std::vector<std::string> idle;                 // blocks that came with others of the library, nothing needs them any more
 };
 
 // Which tickets wait for others (docs/adr/0063).
 struct TicketOrder {
   int ready = 0;                                 // nothing holds them up
   std::map<std::string, std::string> waits_for;  // ticket → "T-0001, T-0002"
+};
+
+// What the last Worker::pack_block came to: the node there is now, or why there is none.
+struct Packing {
+  std::string node, error;
+  std::uint64_t count = 0;  // how many there were
 };
 
 // What the last Worker::take_nodes came to: the change it proposed, or why there is none.
@@ -147,6 +157,7 @@ struct Outcome {
   RunInfo run;
   std::vector<NoteInsert> note_inserts;  // the last links made for notes' editors, oldest first (ADR 0041)
   Taking took;
+  Packing packed;
 };
 
 struct Model : Outcome {
@@ -196,6 +207,7 @@ class Worker {
   Worker(const Worker&) = delete;
   Worker& operator=(const Worker&) = delete;
 
+  void only_look() { only_looked_at_ = true; }  // before the first request: every edit is refused and says why (docs/adr/0111)
   void set_request(const Request& r);
   [[nodiscard]] std::shared_ptr<const Model> model() const;
 
@@ -248,6 +260,9 @@ class Worker {
   void confirm_guarantees(const std::string& part, const std::vector<std::string>& ids);
   // Proposes the change that brings these nodes of the shop; it waits for its approval like any other.
   void take_nodes(const std::vector<std::string>& nodes, const shop::TakeOptions& how);
+  void tidy_library();  // the same for the change that takes out ShopInfo::idle
+  // Puts a copy of this block of the project among the blocks of the person's own (docs/adr/0113), for every project of theirs.
+  void pack_block(const std::string& id);
   // Asks one agent run to stop (its stop file; ADR 0019).
   void stop_run(const fs::path& journal);
   // Saves the rows removed from the bottom panels (.karkas/cleared.json).
@@ -257,6 +272,8 @@ class Worker {
  private:
   void loop();
   std::uint64_t post(std::function<void()> job);  // its number
+  void from_library(std::function<Result<shop::Taken>(const fs::path&, const shop::Catalogue&)> asks);  // a change of the library, on the worker
+  void change(std::function<void()> job);         // the same for one that changes the project
   fs::path root_;
   project::Config cfg_;
   std::function<void()> wake_;
@@ -264,6 +281,7 @@ class Worker {
   mutable std::mutex mu_;
   std::condition_variable cv_;
   bool stop_ = false;
+  std::atomic<bool> only_looked_at_ = false;
   bool dirty_ = true;
   bool news_ = false;  // the reader has some
   bool files_changed_ = true;
@@ -287,6 +305,7 @@ class Worker {
   std::uint64_t insert_id_ = 0;
   void push_insert(const std::string& note_file, std::string text);
   Taking took_;
+  Packing packed_;
   Outcome outcome(std::uint64_t reading);
 
   // What is worked out once for a reading and a request.

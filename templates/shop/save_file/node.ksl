@@ -1,8 +1,17 @@
 @node save_file
+by      karkas
 ru      сохраняет файл так, что сбой посреди записи не портит прежний; испорченный читает из копии
 find    save file atomic write backup crash autosave document сохранить файл сохранение запись атомарно резервная копия автосохранение
 group   app
 version 1
+right   files it writes and reads the file you name, its copy .bak and .tmp beside it
+right_ru files пишет и читает файл, который вы назовёте, и рядом его копии .bak и .tmp
+not     it keeps one copy, no history
+not_ru  хранит одну копию, а не историю
+not     it does not keep two programs from saving at once: the last one counts
+not_ru  не мешает двум программам сохранять одновременно: останется последнее
+not     in C++ it cannot make the disk write at once: after a power cut the newest save may be lost, the one before is not
+not_ru  в C++ не может заставить диск записать сразу: при отключении питания можно потерять последнее сохранение, но не предыдущее
 G1      сохранённое читается снова, байт в байт
 G2      неудачное сохранение оставляет файл как был и мусора рядом не бросает
 G3      испорченный или пропавший файл читается из копии прошлого сохранения

@@ -1,0 +1,8 @@
+@change C-0107
+from    mcp
+reason  freshen says how the library stands on this computer (ADR 0118)
+status  approved
+--- diff
+~ @block shop.online
+- fn      freshen(get, store, options, every) -> Result<void>
++ fn      freshen(get, store, options, every) -> Result<Updated>

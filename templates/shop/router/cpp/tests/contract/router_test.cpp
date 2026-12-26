@@ -1,5 +1,10 @@
 #include <doctest/doctest.h>
 
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
 #include "router.hpp"
 
 namespace {
@@ -7,8 +12,8 @@ namespace {
 using Params = std::map<std::string, std::string>;
 using List = std::vector<std::string>;
 
-router::Router notes() {
-  router::Router r;
+router::Router<std::string> notes() {
+  router::Router<std::string> r;
   r.add("GET", "/notes/{id}", "read");
   r.add("GET", "/notes/new", "form");
   r.add("GET", "/notes", "list");
@@ -26,6 +31,10 @@ TEST_CASE("router.G1 a path finds its route") {
   CHECK(r.find("GET", "/notes/7").route == "read");
   CHECK(r.find("GET", "/notes/7").params == Params{{"id", "7"}});
   CHECK(r.find("GET", "/ann/notes/7").params == Params{{"user", "ann"}, {"id", "7"}});
+  router::Router<std::function<int(int)>> calls;  // any type, a function too
+  calls.add("GET", "/one", [](int n) { return n + 1; });
+  calls.add("GET", "/ten", [](int n) { return n + 10; });
+  CHECK((*calls.find("GET", "/ten").route)(5) == 15);
 }
 
 TEST_CASE("router.G1 a fixed part goes before a parameter") {

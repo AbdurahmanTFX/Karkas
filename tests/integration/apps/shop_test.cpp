@@ -12,7 +12,9 @@
 #include "kk/agents/advice.hpp"
 #include "kk/base/platform.hpp"
 #include "kk/base/process.hpp"
+#include "kk/base/seal.hpp"
 #include "kk/base/text.hpp"
+#include "kk/base/zip.hpp"
 #include "kk/shop/catalogue.hpp"
 #include "kk/test/ai_server.hpp"
 #include "kk/test/support.hpp"
@@ -110,7 +112,7 @@ TEST_CASE("shop: found, taken, approved, and its tests pass in the project (ADR 
 }
 
 TEST_CASE("shop: all nodes live beside each other in one project (ADR 0096)") {
-  const auto c = shop::built_in();
+  const auto c = shop::open_shop({}, {});
   for (const auto& [lang, program] : kLight) {
     if (missing(program)) continue;
     CAPTURE(lang);
@@ -138,6 +140,26 @@ TEST_CASE("shop: a node in C++ is built with the project and its cases pass (ADR
   p.karkas({"test"});
 }
 
+TEST_CASE("shop: a node in C++ with a library from outside is measured, and its example is built with it (ADR 0104)") {
+  const Project p("cpp");
+  test::write(p.d / "nodes/words.ksl", "@words ours\ntype    sum_of_two \"one number and another\"\n");
+  test::write(p.d / "nodes/adder/node.ksl",
+              "@node adder\nru складывает в другом потоке\ngroup ours\nlink cpp Threads Threads::Threads\n\n@block adder\npurpose adds in another thread\nkind leaf\nfn add(a, b) -> int\n"
+              "inv the sum is right\ngive adder.G1 computes(sum_of_two) ev=add\nproof adder.G1 \"the sum is right\"\n");
+  test::write(p.d / "nodes/adder/cpp/api/adder.hpp", "#pragma once\nnamespace adder {\nint add(int a, int b);\n}\n");
+  test::write(p.d / "nodes/adder/cpp/impl/adder.cpp",
+              "#include \"adder.hpp\"\n\n#include <thread>\n\nint adder::add(int a, int b) {\n  int sum = 0;\n  std::thread([&] { sum = a + b; }).join();\n  return sum;\n}\n");
+  test::write(p.d / "nodes/adder/cpp/tests/contract/adder_test.cpp",
+              "#include <doctest/doctest.h>\n\n#include \"adder.hpp\"\n\nTEST_CASE(\"adder.G1 the sum is right\") { CHECK(adder::add(2, 3) == 5); }\n");
+  // It links Threads::Threads only by the node: the target says so to whoever uses it.
+  test::write(p.d / "nodes/adder/cpp/example/main.cpp", "#include \"adder.hpp\"\n\nint main() { return adder::add(-1, 1); }\n");
+  const auto good = p.karkas({"shop", "--folder", (p.d / "nodes").string(), "verify", "adder", "--most", "1"});
+  CHECK_MESSAGE(contains(good, "adder (cpp): 1 test passes"), good);
+  test::write(p.d / "nodes/adder/cpp/example/main.cpp", "#include \"adder.hpp\"\n\nint main() { return adder::add(1, 1); }\n");
+  const auto bad = p.karkas({"shop", "--folder", (p.d / "nodes").string(), "verify", "adder", "--most", "1"}, 1);
+  CHECK_MESSAGE(contains(bad, "the example fails"), bad);
+}
+
 TEST_CASE("shop: a node that was taken goes back into a folder of nodes as it came (ADR 0096)") {
   for (const std::string lang : {"python", "javascript", "cpp"}) {
     CAPTURE(lang);
@@ -149,7 +171,7 @@ TEST_CASE("shop: a node that was taken goes back into a folder of nodes as it ca
     CHECK_MESSAGE(contains(way, "is no name of a node"), way);
     p.karkas({"shop", "pack", "cache", "--to", folder.path().string()});
     CHECK_FALSE(std::filesystem::exists(folder / "words.ksl"));  // the shop has them
-    const auto shelf = shop::built_in();
+    const auto shelf = shop::open_shop({}, {});
     auto c = shelf;
     shop::add_folder(c, folder.path());
     REQUIRE_MESSAGE(c.problems.empty(), base::join(c.problems, "\n"));
@@ -193,7 +215,7 @@ TEST_CASE("shop: nodes on SQLite in the place of their own code, and back into a
 
     const test::TempDir folder("nodes");
     p.karkas({"shop", "pack", "cache", "--to", folder.path().string()});
-    const auto shelf = shop::built_in();
+    const auto shelf = shop::open_shop({}, {});
     auto c = shelf;
     shop::add_folder(c, folder.path());
     REQUIRE_MESSAGE(c.problems.empty(), base::join(c.problems, "\n"));
@@ -263,6 +285,117 @@ TEST_CASE("shop: into a project with imported code nothing goes unless a person 
   CHECK_FALSE(p.has(".karkas/changes/C-0001.ksl"));
   p.karkas({"shop", "take", "cache", "--anyway"});
   CHECK(p.has(".karkas/changes/C-0001.ksl"));
+}
+
+// A folder with a node that is good enough for its author and not for the library.
+static std::string unfinished(const std::filesystem::path& d) {
+  test::write(d / "nodes/words.ksl", "@words ours\ntype    sum_of_two \"one number and another\"\n");
+  test::write(d / "nodes/twice/node.ksl",
+              "@node twice\nru      удваивает\nfind    double\ngroup   data\n\n@block twice\npurpose doubles a number\nkind    leaf\nthread  any\nfn      twice(n) -> int\ninv     the answer is two times the number\n"
+              "give    twice.G1 computes(sum_of_two) ev=twice\nproof   twice.G1 \"it is doubled\"\n");
+  test::write(d / "nodes/twice/python/twice.py", "# put the type of your project here\ndef twice(n):\n    return n + n\n");
+  test::write(d / "nodes/twice/python/tests/unit/test_twice.py", "from twice import twice\n\n\ndef test_twice_G1_it_is_doubled():\n    assert twice(2) == 4\n");
+  return (d / "nodes").string();
+}
+
+TEST_CASE("shop: what a block lacks for the library of all is said, and how it is used (ADR 0104)") {
+  const Project p("python");
+  CHECK(p.karkas({"shop", "check", "camera_2d"}) == "camera_2d: nothing is lacking, a person may look at it\n");
+  const auto folder = unfinished(p.d.path());
+  const auto old = p.karkas({"shop", "--folder", folder, "check", "camera_2d", "twice"}, 1);
+  CHECK_MESSAGE(contains(old, "twice lacks:\n  no author"), old);
+  CHECK_MESSAGE(contains(old, "  python/twice.py:1: asks to change its code"), old);
+  const auto about = p.karkas({"shop", "about", "camera_2d", "--lang", "python"});
+  CHECK_MESSAGE(contains(about, "## What it does not do"), about);
+  CHECK_MESSAGE(contains(about, "from camera_2d import Camera2D"), about);
+  p.karkas({"shop", "take", "camera_2d"});
+  p.karkas({"approve", "C-0001"});
+  CHECK(p.has("blocks/camera_2d/camera_2d.py"));
+  CHECK_FALSE(p.has("blocks/camera_2d/example/main.py"));
+  CHECK_FALSE(p.has("blocks/camera_2d/about.md"));
+}
+
+// Where the blocks of Karkas are written: the program has none to publish (docs/adr/0116).
+const std::string kNodes = KK_SOURCE_DIR "/templates/shop";
+
+TEST_CASE("shop: a block becomes the one file the page of the library takes (ADR 0107)") {
+  const Project p("python");
+  const auto file = (p.d / "camera.zip").string();
+  const auto said = p.karkas({"shop", "bundle", "camera_2d", "--to", file});
+  CHECK_MESSAGE(contains(said, "a moderator reads it"), said);
+  const auto archive = test::read(file);
+  const auto inside = base::read_zip(archive);
+  REQUIRE(inside);
+  CHECK_MESSAGE(contains(inside->at("node.ksl"), "by      karkas"), inside->at("node.ksl"));
+  CHECK(inside->contains("python/camera_2d.py"));
+  // The very file the library offers when it is signed.
+  const auto key = (p.d / "keys/library.key").string();
+  p.karkas({"shop", "key", key});
+  p.karkas({"shop", "--folder", kNodes, "publish", "camera_2d", "--site", (p.d / "site").string(), "--key", key});
+  CHECK(test::read(p.d / "site/blocks/karkas/camera_2d/2.zip") == archive);
+  CHECK_MESSAGE(contains(p.karkas({"shop", "--folder", unfinished(p.d.path()), "bundle", "twice"}, 1), "lacks"), "not by the rules");
+  // A moderator's command that cannot reach the library signs nothing.
+  CHECK_MESSAGE(contains(p.karkas({"shop", "release", "--key", key, "--address", "http://127.0.0.1:1"}, 1), "nothing was signed"), "nobody is there");
+}
+
+TEST_CASE("shop: a block is published into a folder with a key of one's own (ADR 0105)") {
+  const Project p("python");
+  const auto key = (p.d / "keys/library.key").string(), site = (p.d / "site").string();
+  const auto made = p.karkas({"shop", "key", key});
+  REQUIRE(p.has("keys/library.key"));
+  const auto secret = std::string(base::trim(test::read(key)));
+  CHECK(secret.size() == 64);
+  CHECK_FALSE(contains(made, secret));  // it is only in the file
+  CHECK_MESSAGE(contains(made, base::public_key(secret).value()), made);
+#ifndef _WIN32
+  CHECK(std::filesystem::status(key).permissions() == (std::filesystem::perms::owner_read | std::filesystem::perms::owner_write));
+#endif
+  p.karkas({"shop", "key", key});  // the public half again, the key is never written over
+  CHECK(base::trim(test::read(key)) == secret);
+
+  const auto done = p.karkas({"shop", "--folder", kNodes, "publish", "camera_2d", "--site", site, "--key", key});
+  CHECK_MESSAGE(contains(done, "karkas/camera_2d 2"), done);
+  CHECK(p.has("site/catalogue.json"));
+  CHECK(p.has("site/blocks/karkas/camera_2d/2.zip"));
+  CHECK_FALSE(contains(test::read(p.d / "site/catalogue.json"), secret));
+  CHECK_MESSAGE(contains(p.karkas({"shop", "--folder", kNodes, "publish", "camera_2d", "--site", site, "--key", key}), "nothing new"), "the same again");
+  CHECK_MESSAGE(contains(p.karkas({"shop", "--folder", unfinished(p.d.path()), "publish", "twice", "--site", site, "--key", key}, 1), "lacks"), "not by the rules");
+  const auto gone = p.karkas({"shop", "publish", "--withdraw", "camera_2d@2", "--why", "it shakes", "--site", site, "--key", key});
+  CHECK_MESSAGE(contains(gone, "camera_2d 2 withdrawn"), gone);
+  p.karkas({"shop", "publish", "--withdraw", "camera_2d", "--why", "no version", "--site", site, "--key", key}, 1);
+}
+
+TEST_CASE("shop: an update from an address that is not the library, or is not there, changes nothing (ADR 0105)") {
+  const Project p("python");
+  const test::Env own("KARKAS_LIBRARY", (p.d / "store").string());  // that of the tests is this repository, an update leaves it alone (docs/adr/0118)
+  const auto update = [&](const std::string& address) {
+    test::write(p.d / "karkas.toml", "[test]\ncommand = \"python -m unittest\"\n[shop]\nlibrary = \"" + address + "\"\n");
+    return p.karkas({"shop", "update"}, 1);
+  };
+  CHECK_MESSAGE(contains(update(""), "[shop] library"), "switched off");
+  CHECK_MESSAGE(contains(update("http://library.example"), "https"), "no encryption");
+  CHECK_MESSAGE(contains(update("http://127.0.0.1:9"), "blocks on this computer stay"), "nobody answers");
+}
+
+TEST_CASE("shop: who looks for a block hears whether the library of the internet was looked through too (ADR 0118)") {
+  const Project p("python");
+  const auto finds = [&](const std::string& address) {
+    test::write(p.d / "karkas.toml", "[test]\ncommand = \"python -m unittest\"\n[shop]\nlibrary = \"" + address + "\"\n");
+    const auto text = p.karkas({"shop", "find", "sign", "in"});
+    CHECK_MESSAGE(contains(text, "login"), text);  // those on this computer are there in any case
+    return text;
+  };
+  const std::string address = "http://127.0.0.1:9";
+  CHECK_MESSAGE(contains(finds(""), "switched off"), "no library");
+  CHECK_MESSAGE(contains(finds(address), "nobody is signed in"), "no account");
+  test::write(p.d / "nobody/karkas/library-account.json", R"({"address": "http://127.0.0.1:9", "key": "the-key", "account": "github:7"})");
+  CHECK_MESSAGE(contains(finds("http://127.0.0.1:8"), "nobody is signed in"), "an account of another library");
+  const auto own = finds(address);
+  CHECK_MESSAGE(contains(own, "were not brought from the library"), own);  // the folder of the tests is that of this repository
+  const test::Env there("KARKAS_LIBRARY", (p.d / "store").string());
+  const auto away = p.karkas({"shop", "find", "sign", "in"}, 1);
+  CHECK_MESSAGE(contains(away, "the library cannot be read"), away);
+  CHECK_MESSAGE(contains(away, "no ready blocks lie on this computer yet"), away);
 }
 
 TEST_CASE("shop: what cannot be verified is said (ADR 0096)") {

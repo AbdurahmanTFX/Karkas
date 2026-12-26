@@ -30,10 +30,11 @@ Layout notes:
   another block needs a `use` or `call` line in block.ksl (kk_propose_change).
 - A test of one leaf sees what the leaf links; a test of several blocks
   belongs to tests/integration/<group>. Shared test helpers: tests/support.
-- templates/prompts, templates/target and templates/shop are embedded into the
-  binary (base.templates); edit the files, the build re-embeds them. A node of
-  the shop is a folder in templates/shop (docs/adr/0096); after a change of its
-  code or tests: karkas shop --folder templates/shop verify --write
+- templates/prompts and templates/target are embedded into the binary
+  (base.templates); edit the files, the build re-embeds them. A node of the
+  shop is a folder in templates/shop (docs/adr/0096), published from there and
+  not embedded, only words.ksl and types.ksl are (docs/adr/0116); after a change
+  of its code or tests: karkas shop --folder templates/shop verify --write
 - Golden files: tests/golden; regenerate with KK_UPDATE_GOLDEN=1 and
   review the diff before committing.
 - Fixtures: tests/fixtures/wavkit is the reference target project.

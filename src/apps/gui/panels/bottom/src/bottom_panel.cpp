@@ -91,12 +91,14 @@ void BottomPanel::panel_actions(const char* key, int shown, int hidden, const st
 void BottomPanel::draw(const Model& m) {
   // Every tab of the bottom panel is a tile of its own (ADR 0032): docked together under the
   // schema by default, dragged by its tab anywhere, floating or a window of the desktop.
-  if (!s_.settings.show_bottom) return;
+  if (!s_.settings.show_bottom || s_.only_looks()) return;
   int errors = 0;
   int warnings = 0;
-  for (const auto& d : m.snap->drift) (d.severity == "E" ? errors : warnings)++;
+  for (const auto& d : m.snap->drift) {
+    if (s_.within(d.block)) (d.severity == "E" ? errors : warnings)++;
+  }
   std::size_t tickets = 0;
-  for (const auto& t : m.snap->tickets) tickets += s_.cleared.hides(t) ? 0 : 1;
+  for (const auto& t : m.snap->tickets) tickets += s_.cleared.hides(t) || !s_.within(t.current_block) ? 0 : 1;
   // Notes (ADR 0038): broken [[links]] are their problems; no tickets, builds or runs.
   std::string drift_label = tr("Problems");
   if (errors + warnings > 0) drift_label += fmt::format(" {}", errors + warnings);
@@ -182,6 +184,7 @@ void BottomPanel::tickets_tab(const Model& m) {
   std::vector<const analysis::TicketRow*> rows;
   int hidden = 0;
   for (const auto& t : m.snap->tickets) {
+    if (!s_.within(t.current_block)) continue;
     if (s_.cleared.hides(t)) {
       ++hidden;
     } else {
@@ -698,9 +701,10 @@ void BottomPanel::costs_tab(const Model& m) {
 void BottomPanel::drift_tab(const Model& m) {
   // Drift is the state of the code now (recomputed on every change): it cannot be cleared,
   // only fixed.
-  if (m.snap->drift.empty()) (void)ui::empty_state(Icon::CheckCircle, s_.notes ? tr("Every link leads somewhere") : tr("The schema and the code agree"));
+  if (std::ranges::none_of(m.snap->drift, [&](const auto& d) { return s_.within(d.block); })) (void)ui::empty_state(Icon::CheckCircle, s_.notes ? tr("Every link leads somewhere") : tr("The schema and the code agree"));
   for (std::size_t i = 0; i < m.snap->drift.size(); ++i) {
     const auto& d = m.snap->drift[i];
+    if (!s_.within(d.block)) continue;
     bool err = d.severity == "E";
     ImGui::PushID(static_cast<int>(i));
     ImGui::TextColored(err ? theme::col(theme::kRed) : theme::col(theme::kOrange), "%s", icon(err ? Icon::Error : Icon::Warning));

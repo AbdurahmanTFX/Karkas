@@ -1,5 +1,9 @@
 #include <doctest/doctest.h>
 
+#include <optional>
+#include <string>
+#include <vector>
+
 #include "migrations.hpp"
 
 namespace {
@@ -8,13 +12,13 @@ using List = std::vector<std::string>;
 struct Bench {
   List saved;
   bool broken = false;
-  migrations::Migrations all{{
+  migrations::Migrations<std::string> all{{
       [](const std::string& data) { return std::optional(data + "a"); },
       [this](const std::string& data) { return broken ? std::nullopt : std::optional(data + "b"); },
       [](const std::string& data) { return std::optional(data + "c"); },
   }};
 
-  migrations::Result run(int version, const std::string& data) {
+  migrations::Result<std::string> run(int version, const std::string& data) {
     return all.run(version, data, [this](int v, const std::string& d) {
       saved.push_back(std::to_string(v) + d);
       return true;
@@ -31,6 +35,9 @@ TEST_CASE("migrations.G1 every step from the version of the data on runs once") 
   CHECK(r.done);
   CHECK(r.version == 3);
   CHECK(r.data == "xbc");
+  using Numbers = std::vector<int>;  // any type
+  const migrations::Migrations<Numbers> grow({[](const Numbers& all) { return std::optional(Numbers(all.size() + 1, 4)); }});
+  CHECK(grow.run(0, {1, 2}, [](int, const Numbers&) { return true; }).data == Numbers{4, 4, 4});
 }
 
 TEST_CASE("migrations.G1 data of today is left alone") {

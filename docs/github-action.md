@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AbdurahmanTFX/Karkas@v0.4.1
+      - uses: AbdurahmanTFX/Karkas@v0.5.0
         # with:
         #   path: .          # the project's folder (with project.ksl)
         #   fail-on: new     # new | any | none
@@ -66,6 +66,12 @@ Outputs: `report` (the path of the Markdown report) and `exit-code`.
 
 The action runs on Linux x86_64 runners. A pull request from a fork gets a read-only token: the report is
 in the job summary, and the comment step only warns.
+
+## What leaves your repository
+
+Nothing goes to the author of Karkas. The check runs on the runner of your own job, asks no model and sends no statistics. The token does two
+things: it downloads the release of Karkas from GitHub and writes the comment on the pull request. It is your job's own `github.token`, which
+ends with the job; `permissions` above gives it no more than that.
 
 ## Locally
 

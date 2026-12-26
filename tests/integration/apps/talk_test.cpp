@@ -37,6 +37,7 @@ struct Chat {
     base::RunOptions o;
     o.argv = base::shell_argv(std::string("exec '") + KK_KARKAS + "' " + args + " 2> .karkas/err");
     o.cwd = p.path();
+    o.env = {{"XDG_CONFIG_HOME", (p / "nobody").string()}};  // whoever runs the tests may be signed in to the library
     o.timeout = std::chrono::seconds(100);
     o.stop = stop;
     std::filesystem::create_directories(p / ".karkas");
@@ -60,6 +61,18 @@ struct Chat {
 };
 
 }  // namespace
+
+TEST_CASE("talk: the assistant looks for a ready block in the library, and hears what was looked through (ADR 0118)") {
+  Chat c;
+  c.ai.calls("kk_shop", {{"words", "sign in"}});
+  c.ai.says("There is one: login.");
+  const auto r = c.karkas("talk 'is there a ready block to sign in?'");
+  REQUIRE_MESSAGE(r.code == 0, r.err);
+  CHECK(contains(c.ai.requests().at(0).at("tools").dump(), "\"kk_shop\""));
+  const auto found = c.request(1);
+  CHECK_MESSAGE(contains(found, "opens a session for the right name"), found);
+  CHECK_MESSAGE(contains(found, "nobody is signed in to the one in the internet"), found);
+}
 
 TEST_CASE("talk: karkas talk answers, looks things up and remembers, and starts nothing by itself (ADR 0098)") {
   Chat c;

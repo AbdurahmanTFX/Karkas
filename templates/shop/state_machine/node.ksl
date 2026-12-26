@@ -1,8 +1,15 @@
 @node state_machine
+by      karkas
 ru      состояния и переходы по таблице: неподходящее событие ничего не меняет, о смене узнаёт слушатель
 find    state machine fsm transition workflow status order states автомат состояния переход конечный автомат статус заказ
 group   app
 version 1
+not     it stores nothing: keep `state()` with your order and begin with it again
+not_ru  ничего не хранит: держите `state()` рядом с заказом и начинайте снова с него
+not     it knows no conditions beside the state: ask them before you fire
+not_ru  не знает условий, кроме состояния: проверьте их до события
+not     it has no locks: with several threads the caller holds one
+not_ru  не имеет блокировок: при нескольких потоках её держит тот, кто зовёт
 G1      событие ведёт в то состояние, которое названо в таблице, и никуда больше
 G2      неподходящее событие ничего не меняет и говорит об этом
 G3      о каждой смене сообщается один раз и после неё: слушатель может подать следующее событие

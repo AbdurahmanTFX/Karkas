@@ -12,6 +12,7 @@ fn      openai_compatible(http, opts) -> unique_ptr<IProvider>
 fn      supports_default_fallback(model) -> bool
 fn      turn_request_json(req, id) -> string
 fn      turn_response(answer_json, id, model) -> Result<Response>
+fn      fetch_text(transport, url, most, timeout_s) -> Result<string>
 use     base.os
 use     base.text
 use     models.types

@@ -12,6 +12,14 @@ fn      find_client_program(name, opts) -> string
 fn      provider_presets() -> vector<ProviderPreset>
 fn      find_provider_preset(id) -> ProviderPreset*
 fn      list_price(model) -> optional<project::Price>
+fn      effort_levels(tier) -> vector<string>
+fn      client_effort_levels(client) -> vector<string>
+fn      model_offers(tier, client, opts) -> vector<ModelOffer>
+fn      offered_name(offers, model) -> string
+fn      known_client_models(client, opts) -> vector<string>
+fn      known_models_file(client, opts) -> filesystem::path
+fn      model_that_thinks(model, effort, known) -> string
+fn      names_its_effort(model, known) -> bool
 use     base.os
 use     base.text
 use     project.config

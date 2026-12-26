@@ -1,0 +1,13 @@
+@change C-0082
+from    mcp
+reason  the cards say what the code is: the type of library_store, the schema the tests of shop.online read, one purpose for base.seal
+status  approved
+--- diff
+~ @block base.seal
+- purpose sums and signatures: is this text the one that was published
++ purpose tells whether a text is the one that was published, by its sum or its signature
+~ @block shop.catalogue
+- fn      library_store() -> path
++ fn      library_store() -> fs::path
+~ @block shop.online
++ use     project.schema

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <nlohmann/json.hpp>
 #include <set>
@@ -31,7 +32,7 @@ namespace {
 
 project::BlockStatus compute_status(const project::Block& b, const std::vector<const CodeFile*>& files,
                                  const project::ProjectState& st, bool drift_error, const std::string& api_hash,
-                                 const std::string& code_hash, bool listed_exist) {
+                                 const std::string& code_hash, bool listed_exist, const std::function<bool()>& header_alone) {
   using project::BlockStatus;
   if (drift_error) return project::BlockStatus::Drift;
   if (st.review.contains(b.id)) return project::BlockStatus::NeedsReview;
@@ -46,7 +47,7 @@ project::BlockStatus compute_status(const project::Block& b, const std::vector<c
     if (f->role == "impl" && !f->skeleton) impl = true;
     if (f->role == "test" && f->path.find("/" + std::string("contract") + "/") != std::string::npos) contract = true;
   }
-  if (impl) return project::BlockStatus::Implemented;
+  if (impl || header_alone()) return project::BlockStatus::Implemented;
   // Imported code (header-only modules included): it exists, so it is implemented.
   if (b.external() && std::any_of(files.begin(), files.end(), [](const CodeFile* f) { return f->role == "api" && !f->skeleton; })) {
     return project::BlockStatus::Implemented;
@@ -101,7 +102,8 @@ VoidResult write_blocks(Db& db, const Contents& c) {
         return fs::is_regular_file(c.schema.root / f, fec);
       });
     }
-    auto status = b.has_code() ? compute_status(b, by_block[b.id], c.state, drift_blocks.contains(b.id), api_h, code_h, listed_exist)
+    auto status = b.has_code() ? compute_status(b, by_block[b.id], c.state, drift_blocks.contains(b.id), api_h, code_h, listed_exist,
+                                                [&] { return !b.external() && whole_in_headers(c.schema, c.files, b.id); })
                                : (drift_blocks.contains(b.id) ? project::BlockStatus::Drift : project::BlockStatus::Design);
     ins_block.bind(1, b.id)
         .bind_opt(2, b.parent)

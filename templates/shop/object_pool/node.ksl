@@ -1,12 +1,19 @@
 @node object_pool
+by      karkas
 ru      держит готовые объекты для повторного использования: буферы, соединения, пули
 find    object pool reuse connection buffer bullets allocation пул объектов соединения буфер переиспользование пули
 group   game
-version 1
+version 2
+not     it does not take back by itself: what is not given back stays in use
+not_ru  сам не забирает: что не вернули, то занято
+not     it does not wait for a free one
+not_ru  не ждёт, пока освободится
+not     it has no locks: with several threads the caller holds one
+not_ru  не имеет блокировок: при нескольких потоках её держит тот, кто зовёт
 G1      возвращённое берут снова раньше, чем делают новое, и приходит оно как новое
 G2      объектов никогда не больше предела
 G3      возвращённое дважды или чужое не принимается: один объект не достанется двоим
-checked cpp code=cfbd9761b0c132a8 all=1.00 G1=0.70 G2=1.00 G3=0.71
+checked cpp code=9c3f980aca1b2084 all=1.00 G1=0.81 G2=1.00 G3=0.71
 checked javascript code=08a3829c278c5a76 all=1.00 G1=0.85 G2=1.00 G3=0.60
 checked python code=a6ee284d4a980368 all=1.00 G1=0.82 G2=1.00 G3=0.67
 

@@ -1,0 +1,17 @@
+@change C-0103
+from    mcp
+reason  No ready block is built into the program, the library opens after the sign-in (ADR 0116)
+status  approved
+--- diff
+~ @block shop.catalogue
+- fn      built_in() -> Catalogue
++ fn      dictionary() -> Catalogue
+- inv     a node Karkas brings has every case it names in every language it has code for
++ inv     a node of the library of all has every case it names in every language it has code for
+- inv     a block of the library replaces the one Karkas brought only with a newer version, a withdrawn one is not offered
++ inv     no block comes with the program: they lie on the computer, from the library or one's own, a withdrawn one is not offered
+~ @block apps.cli
+- call    shop.catalogue:built_in
++ call    shop.catalogue:dictionary
+~ @block apps.gui.panels.library
++ inv     the library opens to whoever is signed in there

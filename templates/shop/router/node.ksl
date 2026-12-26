@@ -1,12 +1,19 @@
 @node router
+by      karkas
 ru      по методу и пути запроса находит, чем на него ответить, и разбирает части пути
 find    router route url path rest endpoint http 404 405 маршрутизатор маршрут путь адрес запрос метод
 group   web
-version 1
+version 2
+not     it is no server: it opens no port and reads no request
+not_ru  это не сервер: не открывает порт и не читает запрос
+not     it does not look at what follows "?" in an address: cut it off before
+not_ru  не смотрит на то, что после «?» в адресе: отрежьте раньше
+not     it has no patterns over several parts of a path
+not_ru  не знает образцов на несколько частей пути
 G1      путь находит маршрут, к которому подходит; точная часть важнее параметра, что бы ни добавили раньше
 G2      параметры приходят раскодированными, закодированная косая черта не режет часть, битая кодировка ничего не роняет
 G3      путь, у которого есть только другие методы, говорит, какие
-checked cpp code=5d5bd123c9c9b859 all=0.93 G1=0.70 G2=0.60 G3=0.80
+checked cpp code=9e3553a42e684cc7 all=0.96 G1=0.80 G2=0.80 G3=0.86
 checked javascript code=36482e45ebea17f3 all=1.00 G1=1.00 G2=0.80 G3=1.00
 checked python code=a10fc42a9a58b850 all=1.00 G1=1.00 G2=1.00 G3=0.88
 

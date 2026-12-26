@@ -4,6 +4,7 @@
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <string>
@@ -68,7 +69,9 @@ void AddressBar::draw(const Model& m, float w) {
   float x = p.x + st.FramePadding.x;
   float ty = p.y + st.FramePadding.y;
   bool consumed = false;
-  for (std::size_t i = 0; i < parts.size(); ++i) {
+  // In the tab of one block the way begins there (docs/adr/0111).
+  const std::size_t first = std::min(parts.size() - 1, base::split(s_.seen.block, '.').size());
+  for (std::size_t i = first; i < parts.size(); ++i) {
     const auto& [label, target] = parts[i];
     ImVec2 ts = ImGui::CalcTextSize(label.c_str());
     ImVec2 a(x - 3, p.y + 2);

@@ -1,0 +1,10 @@
+@change C-0106
+from    mcp
+reason  An AI that looks for a block looks into the library of the internet, not only on this computer, when the person is signed in: it is brought up to date before (ADR 0118)
+status  approved
+--- diff
+~ @block shop.online
++ fn      freshen(get, store, options, every) -> Result<void>
+~ @block apps.cli
++ call    shop.online:freshen
++ call    shop.account:load_account

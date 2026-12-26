@@ -1,0 +1,13 @@
+@change C-0085
+from    mcp
+reason  the blocks of other authors come through a moderator who signs them on their own computer (ADR 0107)
+status  approved
+--- diff
+~ @block shop.online
+- purpose the library in the internet: make the signed catalogue, bring its blocks to this computer
++ purpose the library in the internet: make the signed catalogue, sign what a moderator approved, bring its blocks to this computer
++ fn      bundle(library, node) -> Result<string>
++ fn      release(catalogue, get, post, options) -> Result<Released>
++ call    shop.catalogue:add_folder
++ call    shop.catalogue:add_library
++ inv     a block of somebody else is signed only after a person said yes to the very text that is signed

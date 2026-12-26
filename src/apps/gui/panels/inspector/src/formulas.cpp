@@ -117,7 +117,7 @@ void Inspector::guarantee_row(const guarantees::Sheet::Give& g, const std::strin
   // Nothing to confirm where a human did and the code stayed.
   if (!part.empty() && (g.behind || g.trust != "human")) {
     ImGui::SameLine(0, 4);
-    if (ui::icon_button("confirm", Icon::Check, tr("Confirm: I looked at it and it holds for the code as it is"))) s_.worker.confirm_guarantees(part, {g.ref.substr(g.ref.rfind('.') + 1)});
+    if (!s_.only_looks() && ui::icon_button("confirm", Icon::Check, tr("Confirm: I looked at it and it holds for the code as it is"))) s_.worker.confirm_guarantees(part, {g.ref.substr(g.ref.rfind('.') + 1)});
   }
   ImGui::Indent(ImGui::GetFontSize() * 1.4f);
   if (g.behind) note(tr("its code changed, nobody looked at it since"), theme::col(theme::kOrange));
@@ -177,7 +177,7 @@ void Inspector::formulas(const Model& m, const std::string& scope) {
         ImGui::PushID("whole");
         ImGui::AlignTextToFramePadding();
         note(tr("there is new or changed code nobody looked at"), theme::col(theme::kOrange));
-        if (ui::icon_button("confirm", Icon::Check, tr("Confirm the whole part: I looked at its code, the promises say what it does"))) s_.worker.confirm_guarantees(p.id, {});
+        if (!s_.only_looks() && ui::icon_button("confirm", Icon::Check, tr("Confirm the whole part: I looked at its code, the promises say what it does"))) s_.worker.confirm_guarantees(p.id, {});
         ImGui::PopID();
       }
       for (std::size_t i = 0; i < p.gives.size() && i < kMostRows; ++i) guarantee_row(p.gives[i], p.id);
@@ -187,7 +187,7 @@ void Inspector::formulas(const Model& m, const std::string& scope) {
       ImGui::TreePop();
     }
   }
-  if (scope.empty()) return;  // the whole project is marked from the command line, after its price
+  if (scope.empty() || s_.only_looks()) return;  // the whole project is marked from the command line, after its price
   ImGui::Spacing();
   const bool again = f != nullptr && f->marked > 0;
   if (ui::icon_button("write_formulas", Icon::Agent, tr("A model reads the code part by part and writes what each part guarantees"), false, again ? tr("Bring up to date") : tr("Write the promises"))) ImGui::OpenPopup("formulas_ask");

@@ -1,12 +1,19 @@
 @node outbox
+by      karkas
 ru      доставляет сообщения по порядку и не теряет их при сбое получателя или перезапуске программы
 find    outbox delivery reliable messages mail webhook at least once sync исходящие доставка надёжная отправка письма вебхук синхронизация
 group   work
-version 1
+version 2
+not     it opens no connection and no file: `deliver` and `store` are yours
+not_ru  не открывает ни соединений, ни файлов: `deliver` и `store` ваши
+not     a message may arrive twice after a crash: the receiver tells by its number
+not_ru  после сбоя сообщение может прийти дважды: получатель узнаёт его по номеру
+not     it does not try again by itself: call `send` when the network is back
+not_ru  сам не повторяет: зовите `send`, когда сеть вернулась
 G1      сообщения приходят к получателю в порядке добавления, каждое до тех пор, пока не принято
 G2      непринятое сообщение остаётся первым и задерживает следующие
 G3      сообщение сохранено раньше, чем считается добавленным: перезапуск не теряет ничего
-checked cpp code=8888159b0b7018e4 all=1.00 G1=0.82 G2=0.83 G3=0.83
+checked cpp code=50729f3fd701b0e9 all=1.00 G1=0.82 G2=0.83 G3=0.83
 checked javascript code=6b4140d6e8960985 all=1.00 G1=0.67 G2=1.00 G3=0.89
 checked python code=3537dadadf549fcc all=1.00 G1=0.82 G2=0.89 G3=0.76
 

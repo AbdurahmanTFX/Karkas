@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "kk/analysis/snapshot.hpp"
+#include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
 #include "kk/gui/state.hpp"
 #include "kk/gui/theme.hpp"
@@ -49,12 +50,6 @@ void row_name(const char* text) {
   ImGui::Dummy(ImVec2(0, ImGui::GetFrameHeight()));
 }
 
-// The first word of a row of tabs stands over the text below it.
-void tabs_over_text(const char* id, const std::vector<ui::TextTab>& tabs, int* chosen) {
-  ImGui::SetCursorPosX(std::max(0.0f, ImGui::GetCursorPosX() - std::round(ImGui::GetFontSize() * 0.6f)));
-  (void)ui::text_tabs(id, tabs, chosen);
-}
-
 }  // namespace
 
 Languages Library::languages_of(const std::vector<std::string>& nodes) const {
@@ -77,11 +72,10 @@ std::string Library::language_of(const Model& m, const std::vector<std::string>&
 
 shop::TakeOptions Library::how(const Model& m, const std::vector<std::string>& nodes, const std::vector<std::string>& bases) const {
   shop::TakeOptions out;
-  out.into = into_.value_or(m.snap->block(s_.req.scope) != nullptr ? s_.req.scope : "");
+  out.into = level(m);
   out.language = language_to_take(m.shop, language_of(m, nodes));
   out.bases = bases;
   out.anyway = anyway_ && m.shop.imported;
-  if (const auto* b = m.snap->block(caller_.value_or(s_.req.selected)); b != nullptr && b->kind != "group") out.users = {b->id};
   return out;
 }
 
@@ -89,6 +83,74 @@ void Library::take(const std::vector<std::string>& nodes, const shop::TakeOption
   s_.worker.take_nodes(nodes, how);
   waiting_ = m.took.count + 1;
   took_on_ = chosen_;
+}
+
+// Its blocks, cards and code as a project in a tab of its own, which nothing is changed in (docs/adr/0111). It is laid out anew each time in a
+// folder of this program, never in the project.
+void Library::look_button(const Model& m, const shop::Node& n) {
+  if (languages_of({n.id}).own.empty()) return;  // no code yet
+  const auto label = with_icon(Icon::Eye, tr("Look inside"));
+  ui::same_line_if_fits(ui::button_width(label.c_str()));
+  if (!ImGui::Button(label.c_str())) return;
+  shop::TakeOptions how{.into = {}, .language = language_of(m, {n.id}), .users = {}, .bases = bases_};
+  const std::string variant = how.language + (bases_.empty() ? "" : "." + bases_.front());
+  const auto folder = base::data_home() / "karkas" / "looks" / variant / n.id;
+  std::error_code ec;
+  std::filesystem::remove_all(folder, ec);
+  const auto laid = shop::lay_alone(*seen_, n, how, folder);
+  if (!laid || !laid->empty()) {
+    s_.worker.say(laid ? laid->front() : laid.error().message);
+    return;
+  }
+  s_.ask.tab = State::Ask::Another{.root = folder, .seen = {.block = "", .library = n.id, .variant = variant}};
+}
+
+// The schema says where it was let go (State::Ask::library_drop); what it becomes is a change like any other, shown on that place.
+void Library::take_dropped(const Model& m) {
+  if (seen_ == nullptr) return;  // nobody has seen the list yet
+  if (dropped_ && !busy(m)) {
+    if (m.took.error.empty()) {
+      s_.req.change = m.took.change;
+      s_.lit.ghost = true;
+      s_.lit.ghost_shown = dropped_->here ? m.took.change : "";  // inside a closed group: that one is opened
+      s_.lit.dropped = {.change = m.took.change, .here = dropped_->here, .x = dropped_->x, .y = dropped_->y};
+    } else {
+      open(dropped_->node);  // its page says why not
+      took_on_ = chosen_;
+    }
+    dropped_.reset();
+  }
+  if (!s_.ask.library_drop || busy(m)) return;
+  const auto drop = *std::exchange(s_.ask.library_drop, std::nullopt);
+  const auto* n = seen_->find(drop.node);
+  if (n == nullptr) return;
+  if (!may_take(m)) return open(n->id);
+  const auto have = languages_of({n->id});
+  const bool shown = n->id == chosen_ && drop.variant.empty();  // on its page a variant may be chosen
+  auto options = how(m, {n->id}, shown ? bases_ : needed_.filter.base.empty() ? std::vector<std::string>{} : std::vector{needed_.filter.base});
+  if (!shown || options.language.empty()) options.language = language_to_take(m.shop, language_to_show(m.shop, have, {}));
+  if (!drop.variant.empty()) {  // it was looked at in this one
+    options.language = shop::language_of(drop.variant);
+    const auto on = shop::base_of(drop.variant);
+    options.bases = on.empty() ? std::vector<std::string>{} : std::vector{on};
+  }
+  options.into = drop.into;
+  if (!drop.user.empty()) options.users = {drop.user};
+  take({n->id}, options, m);
+  took_on_ = n->id;
+  dropped_ = drop;
+}
+
+void Library::carry(const Model& m, const shop::Node& n) {
+  if (!ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceNoHoldToOpenOthers)) return;
+  std::string why_not;
+  if (m.shop.taken.contains(n.id)) why_not = tr("In the project");
+  else if (const auto w = waiting_for(m.changes, n.id)) why_not = say("{} waits for your approval", w->change->id);
+  ImGui::SetDragDropPayload(why_not.empty() ? kLibraryDrag : "nothing to drop", n.id.c_str(), n.id.size() + 1);
+  ImGui::TextUnformatted(with_icon(node_icon(n), n.id).c_str());
+  if (!why_not.empty()) ImGui::TextColored(theme::col(theme::kOrange), "%s", why_not.c_str());
+  else if (s_.shown.tab != kSchemaTab) s_.ask.editor_tab = kSchemaTab;  // there it is let go
+  ImGui::EndDragDropSource();
 }
 
 void Library::node_page(const Model& m, const shop::Node& n) {
@@ -104,6 +166,7 @@ void Library::node_page(const Model& m, const shop::Node& n) {
   variants(m, n);
   ImGui::Dummy(ImVec2(0, fs * 0.2f));
   taking(m, n);
+  if (!s_.only_looks()) publishing(n);
   ImGui::Dummy(ImVec2(0, fs * 0.4f));
   if (!n.block) {
     heading(tr("Blocks inside"));
@@ -131,11 +194,15 @@ void Library::title(const Model&, const shop::Node& n) {
   ImGui::PopFont();
   if (ui::chip("topic", topic_title(n.group), ImGui::ColorConvertFloat4ToU32(topic_color(n.group)), tr("Show this topic"))) {
     needed_.filter.group = n.group;
-    page_open_ = false;
+    s_.show_side(SideView::Library);
   }
-  const std::string from = n.folder.empty() ? std::string(tr("comes with Karkas")) : say("from {}", n.folder);
-  const std::string version = say("version {}", n.version);
-  for (const auto& text : {version, from}) {
+  const std::string from = n.online ? std::string(tr("from the internet")) : say("from {}", n.folder);
+  std::vector<std::string> facts{say("version {}", n.version), from};
+  if (!n.author.empty()) facts.insert(facts.begin() + 1, say("by {}", n.author));
+  ui::same_line_if_fits(ui::icon_button_width(Icon::Bookmark, tr("In Saved")), 6);
+  const bool kept = saved(n.id);
+  if (ui::icon_button("save", Icon::Bookmark, kept ? tr("Remove from the saved ones") : tr("Put it aside: it is found under Saved, in every project"), kept, kept ? tr("In Saved") : tr("Save"))) save(n.id, !kept);
+  for (const auto& text : facts) {
     ui::same_line_if_fits(ImGui::CalcTextSize(text.c_str()).x, fs);
     ImGui::AlignTextToFramePadding();
     ui::muted("%s", ui::ellipsize_path(text, ImGui::GetContentRegionAvail().x).c_str());
@@ -154,12 +221,12 @@ void Library::variants(const Model& m, const shop::Node& n) {
   }
   const auto language = language_of(m, {n.id});
   row_name(tr("Language"));
-  for (const auto& l : languages) {
-    if (way(language_name(l) + "###" + l, l == language, takes_language(m.shop, l) ? "" : say("The project has no {}", language_name(l)))) {
-      language_ = l;
-      language_there_.clear();
-      took_on_.reset();  // what the last try said was of another variant
-    }
+  Options offered;
+  for (const auto& l : languages_to_offer(m.shop, languages, language)) offered.emplace_back(l, language_name(l));
+  if (auto chosen = language; choice("language", language_name(language), nullptr, &chosen, offered), chosen != language) {
+    language_ = chosen;
+    language_there_.clear();
+    took_on_.reset();  // what the last try said was of another variant
   }
   // What each base is to the blocks that come: whose code stands on it in this language, or only in another one.
   struct On {
@@ -228,8 +295,7 @@ void Library::waits(const Model&, const shop::Node& n, const Waiting& w) {
   ImGui::SameLine();
   if (ImGui::Button(tr("Look at the change"))) {
     s_.req.change = w.change->id;
-    s_.shown.side = SideView::Changes;
-    if (!std::exchange(s_.settings.show_side, true)) s_.settings_changed();
+    s_.show_side(SideView::Changes);
   }
 }
 
@@ -261,24 +327,15 @@ void Library::taking(const Model& m, const shop::Node& n) {
   }
   ImGui::EndDisabled();
   ui::hand_on_hover();
+  look_button(m, n);
   if (there) wrapped(tr("Only code that nobody has changed since it was taken is replaced"), theme::col(theme::kTextMuted));
-  else where(m);
+  else wrapped((level(m).empty() ? std::string(tr("It comes to the top level.")) : say("It comes into the group {}.", level(m))) + " " + tr("Or drag it from the list to its place on the schema."), theme::col(theme::kTextMuted));
   if (none) wrapped(tr("No code in the language of the project: its card comes with the cases, the agents write it"), theme::col(theme::kTextMuted));
   else if (!ours) wrapped(say("The project has no {}", language_name(language)), theme::col(theme::kOrange));
   took(m, n.id);
 }
 
-void Library::where(const Model& m) {
-  Options groups, blocks;
-  for (const auto& b : m.snap->blocks) (b.kind == "group" ? groups : blocks).emplace_back(b.id, b.kind == "group" ? say("In the group {}", b.id) : say("{} calls it", b.id));
-  auto into = into_.value_or(m.snap->block(s_.req.scope) != nullptr ? s_.req.scope : "");
-  auto caller = caller_.value_or(s_.req.selected);
-  const auto was = std::pair(into, caller);
-  if (!groups.empty()) choice("into", tr("At the top level"), tr("At the top level"), &into, groups);
-  if (!blocks.empty()) choice("caller", tr("Nobody calls it yet"), tr("Nobody calls it yet"), &caller, blocks);
-  if (into != was.first) into_ = into;
-  if (caller != was.second) caller_ = caller;
-}
+std::string Library::level(const Model& m) const { return m.snap->block(s_.req.scope) != nullptr ? s_.req.scope : std::string(); }
 
 void Library::took(const Model& m, const std::string& page) {
   if (took_on_ != page || waiting_ == 0) return;
@@ -334,17 +391,19 @@ void Library::about(const Model& m, const shop::Node& n) {
     made_with_ = shop::made_with(n, variant);
     for (const auto& p : variant.empty() ? n.block->ports : shop::functions_of(n, variant)) functions_.push_back(p.signature());
   }
-  heading(tr("Functions"));
-  if (!made_with_.empty()) wrapped(say("made with {}", made_with_), theme::col(theme::kTextMuted));
-  const float fs = ImGui::GetFontSize(), side = std::round(fs * 0.55f);
-  for (const auto& f : functions_) {  // a square before each, as at the edge of a block
-    const ImVec2 at = ImGui::GetCursorScreenPos();
-    const float y = std::round(at.y + (fs - side) * 0.5f);
-    ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(at.x, y), ImVec2(at.x + side, y + side), ImGui::GetColorU32(theme::col(theme::kPurple)), 1.5f);
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + fs * 1.2f);
-    wrapped(f, theme::col(theme::kText));
+  block(n);
+  if (!n.modes.empty()) {
+    heading(tr("Modes"));
+    for (const auto& mode : n.modes) wrapped(mode.id + ": " + own_words(mode.text, mode.ru), theme::col(theme::kText));
   }
-  guarantees(n);
+  if (!n.limits.empty()) {
+    heading(tr("What it does not do"));
+    for (const auto& l : n.limits) wrapped(own_words(l.text, l.ru), theme::col(theme::kText));
+  }
+  if (!n.rights.empty()) {
+    heading(tr("What it does beside computing"));
+    for (const auto& r : n.rights) wrapped(right_name(r.kind) + ": " + own_words(r.why, r.ru), theme::col(theme::kText));
+  }
   std::vector<const shop::Node*> along;
   for (const auto* x : shop::with_taken(*seen_, n)) {
     if (x != &n) along.push_back(x);
@@ -354,30 +413,66 @@ void Library::about(const Model& m, const shop::Node& n) {
   small_rows(along);
 }
 
-void Library::guarantees(const shop::Node& n) {
-  heading(tr("Guarantees"));
-  wrapped(tr("Tick what you need: it becomes a line of the block you need, and the library finds who has all of it."), theme::col(theme::kTextMuted));
-  ImGui::Spacing();
+// As it stands on the schema, and as the one somebody describes: its functions on the left edge, below them what it guarantees.
+void Library::block(const shop::Node& n) {
+  const float fs = ImGui::GetFontSize(), head = std::round(fs * 2.2f), gap = std::round(fs * 0.4f), edge = std::round(fs * 0.3f);
+  ImGui::Dummy(ImVec2(0, gap));
+  const ImVec2 at = ImGui::GetCursorScreenPos(), a(at.x + edge, at.y);  // the squares stand out
+  const float width = std::max(fs * 8, std::min(ImGui::GetContentRegionAvail().x - edge * 2, fs * kWidestCard));
+  const float left = std::round(fs * 0.9f), after_shield = std::round(fs * 2.1f), mark = std::round(fs * 2);
+  const auto tall = [&](const std::string& text, float room) { return ImGui::CalcTextSize(text.c_str(), nullptr, false, room).y + std::round(fs * 1.1f); };
+  const float room = width - left * 2, room_of_gives = width - after_shield - mark;
+  const std::string made = made_with_.empty() ? std::string() : say("made with {}", made_with_);
+  float height = head + gap * 3 + (made.empty() ? 0 : tall(made, room));
+  for (const auto& f : functions_) height += tall(f, room);
+  for (std::size_t i = 0; i < n.block->gives.size(); ++i) height += tall(guarantee_of(n, i), room_of_gives);
+  block_ground(a, ImVec2(a.x + width, a.y + height), head, with_icon(node_icon(n), n.id), topic_color(n.group));
+
+  auto* dl = ImGui::GetWindowDrawList();
+  float y = a.y + head + gap;
+  const auto put = [&](const std::string& text, float from, float wide, ImVec4 color) {
+    ImGui::SetCursorScreenPos(ImVec2(a.x + from, y + std::round(fs * 0.55f)));
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wide);
+    ImGui::PushStyleColor(ImGuiCol_Text, color);
+    ImGui::TextUnformatted(text.c_str());
+    ImGui::PopStyleColor();
+    ImGui::PopTextWrapPos();
+  };
+  if (!made.empty()) {
+    put(made, left, room, theme::col(theme::kTextMuted));
+    y += tall(made, room);
+  }
+  for (const auto& f : functions_) {
+    function_square(a.x, y + fs * 1.05f, theme::kPurple);
+    put(f, left, room, theme::col(theme::kText));
+    y += tall(f, room);
+  }
+  dl->AddLine(ImVec2(a.x + fs * 0.7f, y + gap * 0.5f), ImVec2(a.x + width - fs * 0.7f, y + gap * 0.5f), ImGui::GetColorU32(theme::col(theme::kBorder)));
+  y += gap;
+  // A click on a guarantee makes it a line of the block somebody needs.
+  ImGui::PushID("gives");
   for (std::size_t i = 0; i < n.block->gives.size(); ++i) {
     const auto& g = n.block->gives[i];
+    const auto text = guarantee_of(n, i);
+    const float h = tall(text, room_of_gives);
+    const bool on = needed_.needs(g.ref());
+    ImGui::SetCursorScreenPos(ImVec2(a.x + 2, y));
     ImGui::PushID(static_cast<int>(i));
-    bool on = needed_.needs(g.ref());
-    bool changed = ImGui::Checkbox("##need", &on);
-    ui::hand_on_hover();
-    ImGui::SameLine(0, 8);
-    ImGui::BeginGroup();
-    ImGui::AlignTextToFramePadding();
-    wrapped(guarantee_of(n, i), theme::col(theme::kText));
-    if (ImGui::IsItemClicked()) {
-      on = !on;
-      changed = true;
-    }
-    const auto cases = std::ranges::count_if(n.block->proofs, [&](const auto& p) { return p.ref() == g.ref(); });
-    wrapped(say("cases: {}", cases) + "    " + g.claim.str(), theme::col(theme::kTextFaint));
-    ImGui::EndGroup();
-    if (changed) needed_.need(g.ref(), on);
+    if (ImGui::InvisibleButton("need", ImVec2(width - 4, h), ImGuiButtonFlags_EnableNav)) needed_.need(g.ref(), !on);
     ImGui::PopID();
+    ui::hand_on_hover();
+    const bool hot = ImGui::IsItemHovered();
+    const auto cases = std::ranges::count_if(n.block->proofs, [&](const auto& p) { return p.ref() == g.ref(); });
+    tooltip(say("cases: {}", cases) + "    " + g.claim.str() + "\n" + tr("Tick what you need: it becomes a line of the block you need, and the library finds who has all of it."));
+    ui::row_highlight(dl, ImGui::GetItemID(), ImVec2(a.x + 2, y), ImVec2(a.x + width - 2, y + h), hot, on);
+    dl->AddText(ImVec2(a.x + fs * 0.6f, y + std::round(fs * 0.55f)), ImGui::GetColorU32(theme::col(theme::kTeal)), icon(Icon::Shield));
+    if (on || hot) dl->AddText(ImVec2(a.x + width - std::round(fs * 1.5f), y + std::round(fs * 0.55f)), ImGui::GetColorU32(theme::col(on ? theme::kGreen : theme::kTextMuted)), icon(on ? Icon::Check : Icon::Plus));
+    put(text, after_shield, room_of_gives, theme::col(theme::kText));
+    y += h;
   }
+  ImGui::PopID();
+  ImGui::SetCursorScreenPos(ImVec2(at.x, a.y + height));
+  ImGui::Dummy(ImVec2(width, gap));
 }
 
 // The files of the variant as they come into the project; they can be read and copied here.

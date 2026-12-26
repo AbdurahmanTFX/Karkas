@@ -1,0 +1,16 @@
+@change C-0094
+from    mcp
+reason  the cards say what the window does since the library is dragged onto the schema (ADR 0108)
+status  approved
+--- diff
+~ @block apps.gui.panels.library
+- fn      draw_list(m) -> void
++ fn      draw_list(m, update_here) -> void
++ fn      take_dropped(m) -> void
+- call    apps.gui.state:settings_changed
+~ @block apps.gui.panels.tiles
+- fn      header(t, title) -> bool
++ fn      header(t, title, own) -> bool
+~ @block apps.gui.shell.frame
+- call    apps.gui.panels.library:draw_page
++ call    apps.gui.panels.library:take_dropped

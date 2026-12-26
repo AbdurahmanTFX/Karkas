@@ -16,6 +16,8 @@ struct Languages {
 };
 // The one to show: what somebody wished, the first that is there, else one of the project, a whole one before others.
 std::string language_to_show(const ShopInfo& project, const Languages& have, const std::vector<std::string>& wished);
+// Those somebody can choose from: of the languages it has the ones the project takes, and the one that is shown. Where the project takes none: all.
+std::vector<std::string> languages_to_offer(const ShopInfo& project, std::vector<std::string> have, const std::string& shown);
 // ... and the one to take it in. "": the project has none of them, the cards come without code.
 std::string language_to_take(const ShopInfo& project, const std::string& shown);
 // The variant of a block in this language: of the bases somebody chose the first it has code for.

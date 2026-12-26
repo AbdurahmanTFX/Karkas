@@ -3,29 +3,37 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
+#include <cstdlib>
 #include <functional>
+#include <nlohmann/json.hpp>
 #include <set>
 #include <system_error>
 #include <utility>
 
 #include "kk/base/hash.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
+#include "kk/base/platform.hpp"
 #include "kk/base/templates.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/ksl.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/validate.hpp"
+#include "types.hpp"
 
 namespace kk::shop {
 
 namespace fs = std::filesystem;
+using nlohmann::json;
 
 namespace {
 
-constexpr std::string_view kBuiltIn = "shop/";
 constexpr std::string_view kNodeFile = "node.ksl";
+constexpr std::string_view kExample = "example/";
+constexpr std::array<std::string_view, 4> kRights{"net", "files", "process", "env"};
 
 using Files = std::map<std::string, std::string>;  // path from the folder of a node -> text
 
@@ -75,6 +83,89 @@ VoidResult read_base(const project::Line& line, const std::string& file, Node& n
   return {};
 }
 
+// "smooth comes near without jerks": the name of a mode and what it does. The Russian line follows the English one.
+VoidResult read_mode(const project::Line& line, const std::string& file, Node& n) {
+  const SourceLoc at{file, line.line, line.text_col};
+  const auto text = project::free_text(line, file);
+  if (!text) return std::unexpected(text.error());
+  const auto end = text->find(' ');
+  const auto id = text->substr(0, end);
+  if (!base::is_ident(id) || end == std::string::npos) return fail("S04", fmt::format("expected: {} <name> <what the node does in it>", line.directive), at);
+  const auto it = std::ranges::find(n.modes, id, &Mode::id);
+  const auto what = std::string(base::trim(std::string_view(*text).substr(end)));
+  if (line.directive == "mode") {
+    if (it != n.modes.end()) return fail("S04", fmt::format("the mode {} is there twice", id), at);
+    n.modes.push_back({id, what, ""});
+  } else if (it == n.modes.end()) {
+    return fail("S04", fmt::format("mode_ru {}: no line mode {} before it", id, id), at);
+  } else {
+    it->ru = what;
+  }
+  return {};
+}
+
+VoidResult read_right(const project::Line& line, const std::string& file, Node& n) {
+  const SourceLoc at{file, line.line, line.text_col};
+  const auto text = project::free_text(line, file);
+  if (!text) return std::unexpected(text.error());
+  const auto end = text->find(' ');
+  const auto kind = text->substr(0, end);
+  if (std::ranges::find(kRights, kind) == kRights.end()) return fail("S04", fmt::format("a right is one of {}, not '{}'", base::join(std::vector<std::string>(kRights.begin(), kRights.end()), ", "), kind), at);
+  if (end == std::string::npos) return fail("S04", fmt::format("expected: {} <kind> <what the node needs it for>", line.directive), at);
+  const auto why = std::string(base::trim(std::string_view(*text).substr(end)));
+  if (line.directive == "right") {
+    n.rights.push_back({kind, why, ""});
+    return {};
+  }
+  const auto it = std::ranges::find(n.rights, kind, &Right::kind);
+  if (it == n.rights.end()) return fail("S04", fmt::format("right_ru {}: no line right {} before it", kind, kind), at);
+  it->ru = why;
+  return {};
+}
+
+// The Russian line belongs to the English one above it.
+VoidResult read_limit(const project::Line& line, const std::string& file, Node& n) {
+  auto text = project::free_text(line, file);
+  if (!text) return std::unexpected(text.error());
+  if (line.directive == "not") {
+    n.limits.push_back({std::move(*text), ""});
+    return {};
+  }
+  if (n.limits.empty()) return fail("S04", "not_ru: no line not before it", SourceLoc{file, line.line, line.text_col});
+  n.limits.back().ru = std::move(*text);
+  return {};
+}
+
+// "cpp SDL3 SDL3::SDL3". It gets into the CMake of whoever takes the node: names, and nothing CMake could read as more than a name.
+VoidResult read_link(const project::Line& line, const std::string& file, Node& n) {
+  const SourceLoc at{file, line.line, line.text_col};
+  const auto words = base::split_ws(line.text);
+  const auto name = [](std::string_view w) {
+    return std::ranges::all_of(w, [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '+' || c == ':' || c == '.'; }) &&
+           !w.starts_with('-') && !w.starts_with('.');
+  };
+  if (words.size() < 3 || !std::ranges::all_of(words, name)) return fail("S04", "expected: link cpp <package of CMake> <target> [<target>]", at);
+  if (language_of(words[0]) != "cpp") return fail("S04", fmt::format("only C++ is linked: what {} needs is said by a line install", words[0]), at);
+  n.links[words[0]].push_back({words[1], {words.begin() + 2, words.end()}});
+  return {};
+}
+
+// "passwords sessions@2": the nodes it works with, and the oldest version of each it works with.
+VoidResult read_takes(const project::Line& line, const std::string& file, Node& n) {
+  for (const auto& w : base::split_ws(line.text)) {
+    const auto at = w.find('@');
+    const auto id = w.substr(0, at);
+    if (at != std::string::npos) {
+      int version = 0;
+      const auto [stop, error] = std::from_chars(w.data() + at + 1, w.data() + w.size(), version);
+      if (error != std::errc() || stop != w.data() + w.size() || version < 1) return fail("S04", fmt::format("expected: take <node>[@<version from 1 on>], not '{}'", w), SourceLoc{file, line.line, line.text_col});
+      n.takes_version[id] = version;
+    }
+    n.takes.push_back(id);
+  }
+  return {};
+}
+
 VoidResult read_lines(const project::Record& rec, Node& n) {
   for (const auto& line : rec.lines) {
     const SourceLoc at{rec.file, line.line, line.col};
@@ -85,7 +176,20 @@ VoidResult read_lines(const project::Record& rec, Node& n) {
     } else if (line.directive == "find") {
       for (auto& w : base::split_ws(line.text)) n.find.push_back(std::move(w));
     } else if (line.directive == "take") {
-      for (auto& w : base::split_ws(line.text)) n.takes.push_back(std::move(w));
+      if (auto r = read_takes(line, rec.file, n); !r) return r;
+    } else if (line.directive == "mode" || line.directive == "mode_ru") {
+      if (auto r = read_mode(line, rec.file, n); !r) return r;
+    } else if (line.directive == "link") {
+      if (auto r = read_link(line, rec.file, n); !r) return r;
+    } else if (line.directive == "right" || line.directive == "right_ru") {
+      if (auto r = read_right(line, rec.file, n); !r) return r;
+    } else if (line.directive == "not" || line.directive == "not_ru") {
+      if (auto r = read_limit(line, rec.file, n); !r) return r;
+    } else if (line.directive == "in" || line.directive == "out" || line.directive == "turn") {
+      if (auto r = read_spoken(line, rec.file, n); !r) return r;
+    } else if (line.directive == "by") {
+      if (!base::is_ident(line.text)) return fail("S04", fmt::format("expected: by <author>, letters, digits and _, not '{}'", line.text), at);
+      n.author = line.text;
     } else if (line.directive == "group") {
       n.group = line.text;
     } else if (line.directive == "version") {
@@ -113,13 +217,15 @@ VoidResult read_lines(const project::Record& rec, Node& n) {
   return {};
 }
 
-// `where`: the folder of the node as a message names it.
+}  // namespace
+
 Result<Node> read_node(const std::string& id, Files files, const std::string& where) {
   const auto file = where + "/" + std::string(kNodeFile);
   auto records = project::parse_records(files[std::string(kNodeFile)], file);
   if (!records) return std::unexpected(records.error());
-  files.erase(std::string(kNodeFile));
   Node n;
+  n.card = std::move(files[std::string(kNodeFile)]);
+  files.erase(std::string(kNodeFile));
   n.id = id;
   n.files = std::move(files);
   if (records->empty() || (*records)[0].kind != "node") return fail("S01", "the first record of a node is @node", SourceLoc{file, 1, 1});
@@ -139,6 +245,8 @@ Result<Node> read_node(const std::string& id, Files files, const std::string& wh
   if (!n.block && n.takes.empty()) return fail("S01", "a node has neither a block nor a line take", SourceLoc{file, 1, 1});
   return n;
 }
+
+namespace {
 
 void put(Catalogue& c, Node n) {
   const auto at = std::ranges::lower_bound(c.nodes, n.id, {}, &Node::id);
@@ -194,6 +302,22 @@ std::vector<std::string> Node::languages() const {
   return out;
 }
 
+std::string Node::full_name() const { return author.empty() ? id : author + "/" + id; }
+
+std::string Node::about(bool russian) const {
+  const auto it = files.find(russian ? "about.ru.md" : "about.md");
+  return it == files.end() ? "" : it->second;
+}
+
+std::map<std::string, std::string> Node::example(std::string_view variant) const {
+  std::map<std::string, std::string> out;
+  const auto from = std::string(variant) + "/" + std::string(kExample);
+  for (const auto& [path, text] : files) {
+    if (path.starts_with(from)) out[path.substr(from.size())] = text;
+  }
+  return out;
+}
+
 const Base* Node::stands_on(std::string_view base) const {
   const auto it = std::ranges::find(bases, base, &Base::id);
   return it == bases.end() ? nullptr : &*it;
@@ -203,7 +327,7 @@ std::map<std::string, std::string> Node::files_of(std::string_view variant) cons
   std::map<std::string, std::string> out;
   const auto add = [&](const std::string& from, std::string_view only) {
     for (const auto& [path, text] : files) {
-      if (path.starts_with(from + std::string(only))) out[path.substr(from.size())] = text;
+      if (path.starts_with(from + std::string(only)) && !path.starts_with(from + std::string(kExample))) out[path.substr(from.size())] = text;
     }
   };
   const auto own = std::string(variant) + "/";
@@ -240,20 +364,18 @@ const Node* Catalogue::find(std::string_view id) const {
   return at != nodes.end() && at->id == id ? &*at : nullptr;
 }
 
-Catalogue built_in() {
+Catalogue dictionary() {
   Catalogue c;
-  std::map<std::string, Files> nodes;
-  for (const auto path : base::templates::list(kBuiltIn)) {
-    const auto rest = path.substr(kBuiltIn.size());
-    const auto text = std::string(base::templates::get(path).value_or(""));
-    if (const auto slash = rest.find('/'); slash != std::string_view::npos) nodes[std::string(rest.substr(0, slash))][std::string(rest.substr(slash + 1))] = text;
-    else if (rest == project::kWordsFile) put_words(c, text, "shop/" + std::string(rest));
-  }
-  for (auto& [id, files] : nodes) put(c, id, std::move(files), "shop/" + id, "");
+  const auto text = [](std::string_view name) { return base::templates::get(fmt::format("shop/{}", name)).value_or(""); };
+  put_words(c, text(project::kWordsFile), "shop/" + std::string(project::kWordsFile));
+  put_types(c, text(kTypesFile), "shop/" + std::string(kTypesFile));
   return c;
 }
 
-void add_folder(Catalogue& c, const fs::path& folder) {
+namespace {
+
+// Every node of a folder, as `add` takes it.
+void nodes_of(Catalogue& c, const fs::path& folder, const std::function<void(const std::string& id, Files files, const std::string& where)>& add) {
   std::error_code ec;
   const auto name = folder.generic_string();
   std::vector<fs::path> found;
@@ -263,6 +385,7 @@ void add_folder(Catalogue& c, const fs::path& folder) {
   if (ec) return c.problems.push_back(fmt::format("the folder {} of [shop] cannot be read: {}", name, ec.message()));
   std::ranges::sort(found);
   if (const auto words = base::read_file(folder / project::kWordsFile)) put_words(c, *words, name + "/" + std::string(project::kWordsFile));
+  if (const auto types = base::read_file(folder / kTypesFile)) put_types(c, *types, name + "/" + std::string(kTypesFile));
   for (const auto& dir : found) {
     Files files;
     std::error_code walk;
@@ -275,12 +398,58 @@ void add_folder(Catalogue& c, const fs::path& folder) {
       }
     }
     const auto id = dir.filename().generic_string();
-    put(c, id, std::move(files), name + "/" + id, name);
+    add(id, std::move(files), name + "/" + id);
   }
 }
 
+// What library.json says of versions nobody shall take: they go, whoever brought them.
+void take_back(Catalogue& c, const fs::path& file) {
+  std::error_code none;
+  if (!fs::is_regular_file(file, none)) return;
+  const auto text = base::read_file(file);
+  const auto j = json::parse(text.value_or(""), nullptr, false);
+  if (!j.is_object()) return c.problems.push_back(fmt::format("{} cannot be read: karkas shop update writes it anew", file.generic_string()));
+  for (const auto& w : j.value("withdrawn", json::array())) {
+    if (!w.is_object()) continue;
+    const auto version = w.find("version");
+    Withdrawn x{base::json_str(w, "id"), version != w.end() && version->is_number_integer() ? version->get<int>() : 0, base::json_str(w, "why")};
+    std::erase_if(c.nodes, [&](const Node& n) { return n.id == x.id && n.version == x.version; });
+    c.withdrawn.push_back(std::move(x));
+  }
+}
+
+}  // namespace
+
+void add_folder(Catalogue& c, const fs::path& folder) {
+  nodes_of(c, folder, [&](const std::string& id, Files files, const std::string& where) { put(c, id, std::move(files), where, folder.generic_string()); });
+}
+
+fs::path library_store() {
+  if (const char* own = std::getenv("KARKAS_LIBRARY"); own != nullptr && *own != '\0') return fs::path(own);
+  return base::data_home() / "karkas" / "library";
+}
+
+fs::path own_blocks() { return library_store().parent_path() / "my_blocks"; }
+
+void add_library(Catalogue& c, const fs::path& store) {
+  const auto blocks = store / "blocks";
+  if (std::error_code none; fs::is_directory(blocks, none)) {
+    nodes_of(c, blocks, [&](const std::string& id, Files files, const std::string& where) {
+      auto n = read_node(id, std::move(files), where);
+      if (!n) return c.problems.push_back(n.error().str());
+      if (const auto* there = c.find(id); there != nullptr && there->version >= n->version) return;
+      n->folder = blocks.generic_string();
+      n->online = true;
+      put(c, std::move(*n));
+    });
+  }
+  take_back(c, store / "library.json");
+}
+
 Catalogue open_shop(const fs::path& root, const project::Config& cfg) {
-  auto c = built_in();
+  auto c = dictionary();
+  add_library(c, library_store());
+  if (std::error_code ec; fs::is_directory(own_blocks(), ec)) add_folder(c, own_blocks());
   for (const auto& folder : cfg.shop.folders) add_folder(c, (root / folder).lexically_normal());
   return c;
 }
@@ -308,10 +477,12 @@ std::vector<std::string> check_node(const Catalogue& c, const Node& n) {
   for (const auto& other : n.takes) {
     if (other == n.id) out.push_back(fmt::format("{} takes itself", n.id));
     else if (const auto* t = c.find(other); t == nullptr) out.push_back(fmt::format("{} takes {}, which is no node", n.id, other));
+    else if (const auto v = n.takes_version.find(other); v != n.takes_version.end() && t->version < v->second) out.push_back(fmt::format("{} takes {}@{}, here is version {}", n.id, other, v->second, t->version));
     else if (std::ranges::any_of(with_taken(c, *t), [&](const Node* x) { return x->id == n.id; })) out.push_back(fmt::format("{} and {} take each other", n.id, other));
   }
   if (!n.block) {
-    if (!n.files.empty()) out.push_back(fmt::format("{} has files and no block", n.id));
+    const auto described = [](const auto& file) { return file.first == "about.md" || file.first == "about.ru.md"; };
+    if (!std::ranges::all_of(n.files, described)) out.push_back(fmt::format("{} has files and no block", n.id));
     return out;
   }
   const auto& b = *n.block;
@@ -327,6 +498,7 @@ std::vector<std::string> check_node(const Catalogue& c, const Node& n) {
   }
   std::set<std::string> functions;
   for (const auto& p : b.ports) functions.insert(p.name);
+  check_spoken(c, n, out);
   int next = 0;
   for (const auto& g : b.gives) {
     if (g.id != ++next) out.push_back(fmt::format("{} stands where G{} is expected: they are numbered in their order", g.ref(), next));
@@ -347,7 +519,11 @@ std::vector<std::string> check_node(const Catalogue& c, const Node& n) {
       out.push_back(fmt::format("{}: no line base says what {} is", variant, on.empty() ? "nothing" : on));
     }
     std::string tests;
-    for (const auto& [path, text] : n.files_of(variant)) {
+    const auto own = n.files_of(variant);
+    if (language == "cpp" && std::ranges::none_of(own, [](const auto& f) { return f.first.starts_with("impl/"); })) {
+      out.push_back(fmt::format("{}: no file in impl/: a block without one counts as still to be written. A template has one that includes its header", variant));
+    }
+    for (const auto& [path, text] : own) {
       if (path.starts_with("tests/")) tests += text;
       else if (language == "cpp" && !path.starts_with("api/") && !path.starts_with("impl/")) out.push_back(fmt::format("{}: {} lies outside api/, impl/ and tests/", variant, path));
     }

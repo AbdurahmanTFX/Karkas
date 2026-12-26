@@ -227,7 +227,7 @@ Result<ApiDisconnectResult> disconnect_api(const fs::path& project_root, const D
   // Its tiers: the same provider at the same server (the same rule karkas-gui shows "connected" by).
   std::set<std::string> tiers;
   for (const auto& [name, t] : was.models) {
-    if (t.provider != api.provider) continue;
+    if (t.provider != api.provider || !t.of.empty()) continue;
     const bool same = api.provider == "anthropic" ? t.base_url.empty() : url_host(t.base_url) == url_host(api.base_url);
     if (same) tiers.insert(name);
   }

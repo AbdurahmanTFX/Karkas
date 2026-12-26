@@ -1,0 +1,8 @@
+@change C-0078
+from    mcp
+reason  the build links by itself what a block of the library needs from outside (ADR 0104)
+status  approved
+--- diff
+~ @block shop.taking
++ call    analysis.cmake:cmake_target
++ inv     a library from outside a block in C++ is linked with stands in cmake/library.cmake, nobody writes it by hand

@@ -1,0 +1,8 @@
+@change C-0087
+from    mcp
+reason  a purpose fits into 100 signs (W04)
+status  approved
+--- diff
+~ @block shop.online
+- purpose the library in the internet: signs its catalogue and what a moderator approved, brings its blocks here
++ purpose the library in the internet: signs its catalogue and what a moderator approved, brings blocks here

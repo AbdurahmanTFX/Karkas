@@ -5,29 +5,47 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 namespace idempotency {
 
 using Clock = std::function<double()>;  // seconds
-using Answer = std::string;             // put the type of your project here
 
 double steady_seconds();
 
 enum class How { ran, again, conflict, failed };
 
+template <class Answer>
 struct Result {
   How how;
-  Answer answer;  // of the call, or of the one before; empty for a conflict and a failure
+  std::optional<Answer> answer;  // of the call, or of the one before; nothing for a conflict and a failure
 };
 
+// Answer: any type that can be copied.
+template <class Answer>
 class Idempotency {
  public:
   // An answer is kept for `ttl` seconds.
-  explicit Idempotency(double ttl, Clock clock = steady_seconds);
+  explicit Idempotency(double ttl, Clock clock = steady_seconds) : ttl_(ttl), clock_(std::move(clock)) {}
 
   // `request` tells two requests apart (its text or a hash of it). call() answers nothing when it failed.
-  Result run(const std::string& key, const std::string& request, const std::function<std::optional<Answer>()>& call);
-  std::size_t size();  // answers that are kept
+  Result<Answer> run(const std::string& key, const std::string& request, const std::function<std::optional<Answer>()>& call) {
+    forget();
+    if (const auto it = kept_.find(key); it != kept_.end()) {
+      if (it->second.request != request) return {How::conflict, std::nullopt};
+      return {How::again, it->second.answer};
+    }
+    auto answer = call();
+    if (!answer) return {How::failed, std::nullopt};
+    kept_.insert_or_assign(key, Kept{request, *answer, clock_() + ttl_});
+    return {How::ran, std::move(answer)};
+  }
+
+  // Answers that are kept.
+  std::size_t size() {
+    forget();
+    return kept_.size();
+  }
 
  private:
   struct Kept {
@@ -35,7 +53,11 @@ class Idempotency {
     Answer answer;
     double until;
   };
-  void forget();
+
+  void forget() {
+    const double now = clock_();
+    std::erase_if(kept_, [&](const auto& k) { return now >= k.second.until; });
+  }
 
   double ttl_;
   Clock clock_;

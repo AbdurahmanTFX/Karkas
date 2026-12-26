@@ -44,6 +44,7 @@ std::unique_ptr<agents::Engine> engine(App& app, bool says_client) {
   agents::EngineOptions o;
   o.analyzer = analyzer();
   o.progress = [](const std::string& m) { std::cerr << "· " << m << "\n"; };
+  o.library = [root] { say_fresh_library(root); };
   auto e = agents::Engine::create(root, *cfg, o);
   if (!e) die(e.error().str());
   return std::move(*e);

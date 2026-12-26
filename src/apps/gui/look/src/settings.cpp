@@ -101,6 +101,11 @@ GuiSettings load_settings() {
     s.side_frac = frac("side_frac", 0.19f, 0.12f, 0.6f);
     s.inspector_frac = frac("inspector_frac", 0.26f, 0.12f, 0.6f);
     s.bottom_frac = frac("bottom_frac", 0.28f, 0.10f, 0.8f);
+    if (j.contains("library_saved") && j["library_saved"].is_array()) {
+      for (const auto& id : j["library_saved"]) {
+        if (id.is_string()) s.library_saved.push_back(id.get<std::string>());
+      }
+    }
     if (j.contains("hidden_tabs") && j["hidden_tabs"].is_array()) {
       for (const auto& t : j["hidden_tabs"]) {
         if (t.is_string()) s.hidden_tabs.push_back(t.get<std::string>());
@@ -117,6 +122,8 @@ GuiSettings load_settings() {
     s.layout = j.value("layout", 0);
     s.last_code = j.value("last_code", std::string());
     s.last_notes = j.value("last_notes", std::string());
+    words("open_projects", s.open_projects);
+    s.open_project = j.value("open_project", std::string());
     if (j.contains("recent") && j["recent"].is_array()) {
       for (const auto& r : j["recent"]) {
         if (r.is_string()) s.recent.push_back(r.get<std::string>());
@@ -156,6 +163,8 @@ bool save_settings(const GuiSettings& s) {
             {"link_colors", s.links_by_block ? "block" : "kind"},
             {"block_colors", s.blocks_by_block ? "block" : "status"},
             {"recent", s.recent},
+            {"open_projects", s.open_projects},
+            {"open_project", s.open_project},
             {"last_code", s.last_code},
             {"last_notes", s.last_notes},
             {"tickets_list_w", s.tickets_list_w},
@@ -165,6 +174,7 @@ bool save_settings(const GuiSettings& s) {
             {"inspector_tab", s.inspector_tab},
             {"show_bottom", s.show_bottom},
             {"hidden_tabs", s.hidden_tabs},
+            {"library_saved", s.library_saved},
             {"chat_steps", s.chat_steps},
             {"note_view", s.note_view},
             {"show_activity", s.show_activity},

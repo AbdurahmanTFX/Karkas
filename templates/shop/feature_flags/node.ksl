@@ -1,8 +1,13 @@
 @node feature_flags
+by      karkas
 ru      включает новое для доли пользователей: один и тот же пользователь всегда видит одно и то же
 find    feature flag toggle rollout experiment gradual release ab test флаг функция включить доля пользователей постепенно эксперимент
 group   web
 version 1
+not     it stores the shares only while the program runs: read them from your settings at the start
+not_ru  хранит доли, только пока программа работает: прочитайте их из своих настроек при запуске
+not     it counts nothing: how an experiment went is measured elsewhere
+not_ru  ничего не считает: чем кончился опыт, измеряют в другом месте
 G1      флаг включён примерно для указанной доли пользователей, при 0 ни для кого, при 1 для всех
 G2      пользователь всегда и в любом процессе получает один ответ и остаётся внутри, когда доля растёт
 G3      флаг, о котором никто не сказал, выключен

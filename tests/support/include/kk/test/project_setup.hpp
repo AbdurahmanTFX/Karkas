@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <deque>
+#include <functional>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
@@ -23,6 +24,7 @@ struct Setup {
   FakeTests tests;
   project::Config cfg = test_config();
   std::unique_ptr<agents::Engine> engine;
+  std::function<void()> library;  // before the architect is offered blocks
 
   void card(const std::string& id, const std::string& lines) {
     write(d / ("blocks/" + base::replace_all(id, ".", "/") + "/block.ksl"), "@block " + id + "\npurpose does " + id + "\n" + lines);
@@ -31,6 +33,7 @@ struct Setup {
     agents::EngineOptions o;
     o.providers = model.factory();
     if (fake) o.tests = &tests;
+    o.library = library;
     auto e = agents::Engine::create(d.path(), cfg, o);
     REQUIRE_MESSAGE(e, (e ? "" : e.error().str()));
     engine = std::move(*e);

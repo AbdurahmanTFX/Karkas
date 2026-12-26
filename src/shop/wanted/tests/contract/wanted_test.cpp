@@ -15,7 +15,7 @@ using shop::Match;
 namespace {
 
 const shop::Catalogue& all() {
-  static const auto c = shop::built_in();
+  static const auto c = shop::open_shop({}, {});
   return c;
 }
 

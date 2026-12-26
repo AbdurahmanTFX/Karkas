@@ -1,11 +1,15 @@
 #include <doctest/doctest.h>
 
+#include <memory>
+#include <string>
+#include <vector>
+
 #include "undo.hpp"
 
 namespace {
 
-undo::History typed(const std::string& letters, std::size_t limit = 100) {
-  undo::History h("", limit);
+undo::History<std::string> typed(const std::string& letters, std::size_t limit = 100) {
+  undo::History<std::string> h("", limit);
   for (std::size_t n = 1; n <= letters.size(); ++n) h.push(letters.substr(0, n));
   return h;
 }
@@ -18,6 +22,11 @@ TEST_CASE("undo.G1 undo brings back each state in turn") {
   CHECK(h.undo() == "ab");
   CHECK(h.undo() == "a");
   CHECK(h.state() == "a");
+  using Picture = std::shared_ptr<const std::vector<int>>;  // any type
+  const auto first = std::make_shared<const std::vector<int>>(3, 1);
+  undo::History<Picture> pictures(first);
+  pictures.push(std::make_shared<const std::vector<int>>(3, 2));
+  CHECK(pictures.undo().value() == first);
 }
 
 TEST_CASE("undo.G1 redo goes the way forth") {

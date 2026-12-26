@@ -1,0 +1,34 @@
+@change C-0096
+from    mcp
+reason  a person signs in to the library from Karkas, saves blocks and can delete the account (ADR 0110)
+status  approved
+--- diff
++ @block shop.account
++ purpose the account of a person at the library in the internet: sign in, hand blocks in, leave
++ kind    leaf
++ thread  any
++ fn      ask_to_sign_in(call, address, computer) -> Result<Question>
++ fn      sign_in(call, question, address, waits) -> Result<Account>
++ fn      sign_out(call, account, everywhere) -> VoidResult
++ fn      delete_account(call, account, name) -> VoidResult
++ fn      choose_author(call, account, name) -> VoidResult
++ fn      hand_in(call, account, text) -> Result<Sent>
++ fn      sent(call, account) -> Result<vector<Sent>>
++ fn      take_back(call, account, id) -> VoidResult
++ fn      load_account(file) -> optional<Account>
++ fn      save_account(account, file) -> VoidResult
++ fn      forget_account(file) -> VoidResult
++ use     base.os
++ use     base.text
++ inv     the key of the account goes to no other address than the one that gave it
++ inv     the key is in one file only its owner can read, never in a project, in a log or in a message
++ inv     nobody is signed in without a yes on the page of the library
+~ @block apps.cli
++ call    shop.account:sign_in
++ call    shop.account:hand_in
++ call    shop.account:sign_out
+~ @block apps.gui.state
++ call    shop.account:load_account
++ call    apps.gui.work.sessions:start
+~ @block apps.gui.panels.library
++ call    apps.gui.state:settings_changed

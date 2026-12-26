@@ -1,14 +1,21 @@
 #include <doctest/doctest.h>
 
+#include <memory>
+#include <string>
+
 #include "cache.hpp"
 
-using cache::Cache;
+using Cache = cache::Cache<std::string, std::string>;
 
 TEST_CASE("cache.G1 a value that was put comes back") {
   Cache c(2);
   c.put("a", "1");
   CHECK(c.get("a") == "1");
   CHECK_FALSE(c.get("b"));
+  cache::Cache<int, std::shared_ptr<const std::string>> pictures(2);  // any types: here a number and something large that is shared
+  const auto picture = std::make_shared<const std::string>("pixels");
+  pictures.put(7, picture);
+  CHECK(pictures.get(7).value() == picture);
 }
 
 TEST_CASE("cache.G1 a second put replaces the first") {

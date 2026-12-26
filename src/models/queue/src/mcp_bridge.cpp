@@ -103,6 +103,7 @@ Result<Response> McpBridgeProvider::send(const Request& req) {
   t.model = req.model;
   t.subagent = base::json_str(meta, "subagent");
   t.client = base::json_str(meta, "client");
+  t.effort = req.effort;
   t.seq = seq_;
   t.ts = base::unix_now();
   if (auto r = queue_.put(t, turn_request_json(req, t.id)); !r) return std::unexpected(r.error());

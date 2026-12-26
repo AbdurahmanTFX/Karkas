@@ -17,6 +17,7 @@
 #include "bends.hpp"
 #include "block_card.hpp"
 #include "canvas_menus.hpp"
+#include "dropping.hpp"
 #include "frame.hpp"
 #include "frame_profile.hpp"
 #include "group_frames.hpp"
@@ -65,8 +66,8 @@ void draw_dot_grid(ImVec2 screen_min, ImVec2 screen_max) {
   }
 }
 
-// The change shown over the schema: its new blocks stand in a column right of the others (not saved).
-void place_ghosts(Frame& f) {
+// The change shown over the schema: its new blocks stand in a column right of the others (not saved), or where they were dropped.
+void place_ghosts(Frame& f, Dropping& dropping) {
   f.ghost.on = true;
   for (const auto& p : f.m.ghost.ports) f.ghost.ports[p.block].push_back(&p);
   float right = -FLT_MAX;
@@ -81,10 +82,12 @@ void place_ghosts(Frame& f) {
     // Shown at this level when its parent is the level or a group opened in place.
     const std::string parent = project::parent_id(g.id);
     const auto& open = f.m.req.expanded;
-    if (parent != f.scope && std::find(open.begin(), open.end(), parent) == open.end()) continue;
+    if (parent != f.scope && !f.m.req.all_levels && std::find(open.begin(), open.end(), parent) == open.end()) continue;
     f.ghost.blocks.push_back(&g);
     const float h = 70.0f + 18.0f * static_cast<float>(g.ports.size());
-    f.places["ghost:" + g.id] = Box{ImVec2(right + 90, y), ImVec2(right + 90 + 220, y + h)};
+    Box box{ImVec2(right + 90, y), ImVec2(right + 90 + 220, y + h)};
+    dropping.place(f, g.id, &box);
+    f.places["ghost:" + g.id] = box;
     y += h + 30;
   }
 }
@@ -105,7 +108,8 @@ class Canvas::Impl {
         lines_(s, bends_),
         edits_(s, design, layer),
         menus_(canvas, s, book, design, layer, bends_, edits_),
-        arrange_(s, bends_, layout_) {}
+        arrange_(s, bends_, layout_),
+        dropping_(s, layout_) {}
 
   void begin_frame(const Model& m) { layout_.begin_frame(m); }
   void draw(const Model& m);
@@ -151,6 +155,7 @@ class Canvas::Impl {
   SchemaEdits edits_;
   CanvasMenus menus_;
   Arrange arrange_;
+  Dropping dropping_;
   FrameProfile profile_;
 
   ImVec2 min_{0, 0}, max_{0, 0};  // the canvas on the screen
@@ -178,6 +183,8 @@ void Canvas::Impl::draw(const Model& m) {
   take_background_click(f);
   ed::SetCurrentEditor(nullptr);
   take_clicks(f);
+  dropping_.take(min_, max_);
+  dropping_.ask(ImVec2(s_.room.free.min.x, s_.room.free.min.y + s_.room.chrome_h), s_.room.free.max);
   change_layout(f);
   if (!f.go_into.empty()) s_.enter(f.go_into);
   if (s_.req.scope != m.req.scope) profile_.asked();
@@ -189,6 +196,7 @@ void Canvas::Impl::draw_schema(Frame& f) {
   using P = FrameProfile;
   const theme::SchemaText text;
   layout_.place_blocks(f.m);
+  dropping_.settle(f);
   draw_dot_grid(min_, max_);
   draw_group_frames(f, s_, hover_unit_);
   profile_.mark(P::kFrames);
@@ -214,6 +222,7 @@ void Canvas::Impl::draw_schema(Frame& f) {
     layer_.popups(f.m);
   }
   fit_if_asked();
+  dropping_.aim(f);
   hover_unit_ = unit_under_mouse(f);  // the hover focus of the next frame
   hover_frame_ = f.header_frame;
   set_cursor(f);
@@ -227,7 +236,7 @@ void Canvas::Impl::begin(Frame& f) {
   max_ = ImVec2(min_.x + avail.x, min_.y + avail.y);
   hovered_ = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(min_, max_);
   f.hovered = hovered_;
-  f.locked = s_.settings.schema_locked;
+  f.locked = s_.locked();
   f.nested = !f.m.nested.empty();
   ed::SetCurrentEditor(editor_.get());
   editor_.use_colors();
@@ -256,7 +265,7 @@ void Canvas::Impl::measure(Frame& f) {
     }
     f.places[n.id] = Box{p, ImVec2(p.x + size.x, p.y + size.y)};
   }
-  if (s_.lit.ghost && !f.m.req.change.empty() && f.m.ghost.id == f.m.req.change && !f.m.ghost.empty()) place_ghosts(f);
+  if (s_.lit.ghost && !f.m.req.change.empty() && f.m.ghost.id == f.m.req.change && !f.m.ghost.empty()) place_ghosts(f, dropping_);
   plan_.refresh({f.m, units_, f.places, bends_, f.ghost, s_.req.show_use, s_.shown.direct_only, f.nested});
 }
 
@@ -479,6 +488,7 @@ void Canvas::Impl::close_in_place(const Frame& f, const std::string& group) {
 // Manual moves and sizes are saved and win over the automatic layout (14.2).
 void Canvas::Impl::change_layout(const Frame& f) {
   layout_.save_changes(f.m, f.pins.blocks, f.nested);
+  dropping_.save(f);
   if (f.reset_one) layout_.save(f.m, false, s_.dialog.target);
   if (std::exchange(s_.ask.arrange, false)) arrange_.run(f, plan_);
   if (f.auto_layout) layout_.reset(f.m);
@@ -489,6 +499,7 @@ void Canvas::Impl::draw_empty() {
   const ImVec2 avail = ImGui::GetContentRegionAvail();
   const ImVec2 p = ImGui::GetCursorScreenPos();
   const float fs = ImGui::GetFontSize();
+  dropping_.take_empty(p, ImVec2(p.x + avail.x, p.y + avail.y));
   const char* text = s_.notes ? tr("No notes in this topic yet.") : tr("No blocks on this level.");
   const std::string button = with_icon(Icon::Plus, s_.notes ? tr("New note") : tr("Add block"));
   const float y = p.y + avail.y * 0.36f;

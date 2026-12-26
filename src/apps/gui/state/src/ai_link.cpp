@@ -6,7 +6,9 @@
 #include <expected>
 #include <filesystem>
 #include <mutex>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -78,6 +80,43 @@ void AiLink::reload() {
   d.project_root = s_.root;
   launch_clients_ = models::launch_clients(cfg_, d);
   launch_now_ = cfg_.has_mcp_tier() ? models::resolve_launch(cfg_, d) : std::string();
+  read_offers();
+}
+
+void AiLink::read_offers() {
+  offers_.clear();
+  for (const auto& [name, t] : cfg_.models) {
+    if (!t.of.empty()) continue;
+    // Mode mcp: a client answers for an API tier too, and it runs the models of its own vendor alone.
+    if (cfg_.mcp() && !t.is_mcp() && t.claude_model().empty()) continue;
+    if (auto o = models::model_offers(t); !o.empty()) offers_[name] = std::move(o);
+  }
+}
+
+const std::vector<models::ModelOffer>& AiLink::offers(const std::string& tier) const {
+  static const std::vector<models::ModelOffer> none;
+  const auto* t = cfg_.tier(tier);
+  const auto it = offers_.find(t == nullptr || t->of.empty() ? tier : t->of);
+  return it == offers_.end() ? none : it->second;
+}
+
+std::vector<std::string> AiLink::efforts(const std::string& tier) const {
+  const auto* t = cfg_.tier(tier);
+  if (t == nullptr) return models::client_effort_levels("");
+  const auto model = models::mcp_tier_model(*t);
+  const auto name = model.empty() ? std::string() : models::offered_name(offers(tier), model);
+  for (const auto& o : offers(tier)) {
+    if (o.name == name && !o.efforts.empty()) return o.efforts;
+  }
+  return models::effort_levels(*t);
+}
+
+std::string AiLink::model_name(const std::string& tier) const {
+  const auto* t = cfg_.tier(tier);
+  if (t == nullptr) return {};
+  const auto model = models::mcp_tier_model(*t);
+  const auto name = model.empty() ? std::string() : models::offered_name(offers(tier), model);
+  return name.empty() ? model : name;
 }
 
 AiLink::Status AiLink::status() const {
@@ -113,7 +152,11 @@ std::string AiLink::chat_ai() const {
     tier = !pin.tier.empty() ? pin.tier : own != cfg_.roles.end() && own->second != "auto" ? own->second : "medium";
   }
   const auto* t = cfg_.tier(tier);
-  return cfg_.mcp() || t == nullptr || t->is_mcp() || t->model.empty() ? status().text : t->model;
+  const Status now = status();
+  if (t == nullptr || !now.ready) return now.text;
+  const auto name = model_name(tier);
+  // Mode mcp: the model of an API tier only names a strength (ADR 0024).
+  return name.empty() || (cfg_.mcp() && !t->is_mcp()) ? now.text : name;
 }
 
 void AiLink::open_pages() {
@@ -133,7 +176,12 @@ void AiLink::start_scan() {
   auto wake = s_.wake;
   auto root = s_.root;
   auto cfg = cfg_;
-  std::thread([state, alive, wake, root, cfg]() {
+  std::set<std::string> unknown;  // the clients of the project whose models were never asked for
+  for (const auto& [name, t] : cfg.models) {
+    const auto client = t.bound_client();
+    if ((client == "agy" || client == "opencode") && models::known_client_models(client).empty()) unknown.insert(client);
+  }
+  std::thread([unknown, state, alive, wake, root, cfg]() {
     models::DiscoverOptions opts;
     opts.project_root = root;
     opts.probe_local = true;
@@ -149,10 +197,17 @@ void AiLink::start_scan() {
       ++state->serial;
     }
     if (alive && alive->load() && wake) wake();
+    for (const auto& client : unknown) {  // last: a client may take its time to answer
+      if (!models::client_models(client)) continue;
+      std::lock_guard lk(state->mu);
+      state->new_models = true;
+    }
+    if (!unknown.empty() && alive && alive->load() && wake) wake();
   }).detach();
 }
 
 void AiLink::poll_scan() {
+  if (std::lock_guard lk(scan_->mu); std::exchange(scan_->new_models, false)) read_offers();
   std::lock_guard lk(scan_->mu);
   scanning_ = scan_->scanning;
   if (!scan_->has_result || scan_->serial == scan_seen_) return;
@@ -276,13 +331,13 @@ std::string AiLink::tier_label(const std::string& tier) const {
   if (t->is_mcp()) {
     // The client and whether it is connected (ADR 0056).
     const auto client = t->bound_client();
-    std::string s = tier + " (MCP)";
-    if (auto m = models::mcp_tier_model(*t); !m.empty()) s += "  " + m;
+    std::string s = (t->of.empty() ? tier : t->of) + " (MCP)";
+    if (auto m = model_name(tier); !m.empty()) s += "  " + m;
     if (const auto* c = client.empty() ? nullptr : found_.find_client(client); c != nullptr && (!c->connected || !c->dead_command.empty())) s += std::string(", ") + tr("not connected");
     return s;
   }
   // Mode mcp: an API tier only names a strength, the MCP client answers its turns (ADR 0024).
-  return tier + (cfg_.mcp() ? " (MCP)" : "") + (t->model.empty() || t->model == tier ? "" : "  " + t->model);
+  return (t->of.empty() ? tier : t->of) + (cfg_.mcp() ? " (MCP)" : "") + (t->model.empty() || t->model == tier ? "" : "  " + t->model);
 }
 
 std::string AiLink::effective_model(const Model& m, const std::string& block) const {
@@ -320,6 +375,37 @@ void AiLink::set_pin(const std::string& section, const std::string& key, const s
   report(r);
   s_.worker.reload_config();
   start_scan();
+}
+
+void AiLink::set_task_ai(const std::string& tier) {
+  const std::string section = cfg_.map_section("routing");
+  auto r = project::write_config_value(s_.root, section, "task", tier.empty() ? std::nullopt : std::optional<std::string>(tier));
+  reload();
+  if (r && tier.empty() && !cfg_.task_tier.empty()) {  // the user's own file may still name one, as for set_pin
+    r = project::write_config_value(s_.root, section, "task", std::string());
+    reload();
+  }
+  report(r);
+  s_.worker.reload_config();
+  start_scan();
+}
+
+void AiLink::set_effort(const std::string& map, const std::string& key, const std::string& level) {
+  const std::string section = map.empty() ? "effort" : "effort." + map;
+  auto r = project::write_config_value(s_.root, section, key, level.empty() ? std::nullopt : std::optional<std::string>(level));
+  reload();
+  if (r && level.empty()) {  // the user's own file may still say one, as for set_pin
+    const bool still = map == "levels"   ? cfg_.level_effort.contains(std::atoi(key.c_str()))
+                       : map == "blocks" ? cfg_.block_effort.contains(key)
+                       : key == "task"   ? !cfg_.task_effort.empty()
+                                         : cfg_.role_effort.contains(key) && !cfg_.role_effort.at(key).empty();
+    if (still) {
+      r = project::write_config_value(s_.root, section, key, std::string());
+      reload();
+    }
+  }
+  report(r);
+  s_.worker.reload_config();
 }
 
 // --- shared -----------------------------------------------------------------------------------

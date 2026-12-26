@@ -1,1 +1,1 @@
-kk_block(LIBS fmt::fmt)
+kk_block(LIBS fmt::fmt nlohmann_json::nlohmann_json)

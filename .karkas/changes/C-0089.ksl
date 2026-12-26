@@ -1,0 +1,21 @@
+@change C-0089
+from    mcp
+reason  the list of the library stands in the side bar, its page has the whole middle (ADR 0108, asked by the user)
+status  approved
+--- diff
+~ @block apps.gui.panels.library
+- fn      draw(m) -> void
++ fn      draw_list(m) -> void
++ fn      draw_page(m) -> void
++ fn      draw_update() -> void
+~ @block apps.gui.panels.side
+- purpose the activity bar with the side bar: explorer, search, changes
++ purpose the activity bar with the side bar: explorer, search, changes, library
++ call    apps.gui.panels.library:draw_list
++ call    apps.gui.panels.library:draw_update
+~ @block apps.gui.panels.editor
+- call    apps.gui.panels.library:draw
++ call    apps.gui.panels.library:draw_page
+~ @block apps.gui.shell.frame
+- call    apps.gui.panels.library:draw
++ call    apps.gui.panels.library:draw_page

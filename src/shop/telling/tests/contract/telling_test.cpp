@@ -90,6 +90,53 @@ TEST_CASE("telling: one node") {
         "take it: karkas shop take hall\n");
 }
 
+TEST_CASE("telling: the author of a node, its modes, its rights and what it leaves to others (ADR 0104)") {
+  test::TempDir dir;
+  test::write(dir / "words.ksl", "@words toys\ntype light \"l\"\n");
+  test::write(dir / "lamp/node.ksl",
+              "@node lamp\nby ivan\nru лампа\ngroup things\nmode dim a little light\nmode bright all of it\nmode_ru dim немного света\nright files it remembers how bright it was\n"
+              "not turns itself off\nnot_ru сама не гаснет\nnot has no colours\n\n@block lamp\npurpose gives light\nkind leaf\nfn on(mode)\ninv there is light\n"
+              "give lamp.G1 keeps(light) ev=on\nproof lamp.G1 \"light\"\n");
+  test::write(dir / "lamp/python/lamp.py", "x = 1\n");
+  test::write(dir / "lamp/python/example/main.py", "import lamp\n");
+  test::write(dir / "lamp/about.md", "# lamp\n\nTurn it on.\n");
+  test::write(dir / "lamp/about.ru.md", "# lamp\n\nВключите.\n");
+  shop::Catalogue c;
+  shop::add_folder(c, dir.path());
+  REQUIRE_MESSAGE(c.problems.empty(), base::join(c.problems, "\n"));
+  const auto text = shop::node_text(c, *c.find("lamp"));
+  CHECK_MESSAGE(text ==
+                    "lamp, version 1, by ivan: gives light\n"
+                    "functions: on(mode)\n"
+                    "modes:\n"
+                    "  dim     a little light\n"
+                    "  bright  all of it\n"
+                    "guarantees:\n"
+                    "  G1  there is light\n"
+                    "      keeps(light), 1 case\n"
+                    "limits: turns itself off; has no colours\n"
+                    "beside computing: files, it remembers how bright it was\n"
+                    "code: Python (not measured)\n"
+                    "how to use it: karkas shop about lamp\n"
+                    "take it: karkas shop take lamp, or a new card with the line `origin shop:lamp`\n",
+                text);
+  CHECK(base::contains(shop::node_text(c, *c.find("lamp"), true), "  dim     немного света\n  bright  all of it\n"));
+  CHECK(base::contains(shop::node_text(c, *c.find("lamp"), true), "limits: сама не гаснет; has no colours\n"));
+
+  const auto about = [&](const shop::Ask& ask) {
+    const auto r = shop::answer(dir.path(), c, ask, "test");
+    return r ? *r : r.error().message;
+  };
+  CHECK(about({.about = "lamp"}) == "# lamp\n\nTurn it on.\n\nan example: karkas shop about lamp --lang python\n");
+  CHECK(base::contains(about({.about = "lamp", .russian = true}), "Включите."));
+  CHECK(about({.about = "lamp", .how = {.language = "python"}}) == "# lamp\n\nTurn it on.\n\nmain.py, Python:\n\n```python\nimport lamp\n```\n");
+  CHECK(base::contains(about({.about = "lamp", .how = {.language = "cpp"}}), "lamp has no example in cpp"));
+  CHECK(base::contains(about({.about = "lamb"}), "there is no node 'lamb'"));
+  const auto none = shop::answer(dir.path(), toys(), {.about = "box"}, "test");
+  REQUIRE(none);
+  CHECK(*none == "box has no description yet: karkas shop show box\n");
+}
+
 TEST_CASE("telling: a choice") {
   const auto one = shop::pick(toys(), claims({"verifies(ticket)", "keeps(thing)"}));
   CHECK(shop::to_text(one) ==
@@ -108,7 +155,7 @@ TEST_CASE("telling: a choice") {
 }
 
 TEST_CASE("telling: what nodes have in common") {
-  const auto shop = shop::built_in();
+  const auto shop = shop::open_shop({}, {});
   const auto text = shop::to_text(shop::common(shop, {"cache", "sessions"}));
   CHECK(text.starts_with("cache, sessions\n  "));
   CHECK(base::contains(text, "cache.G"));
@@ -117,7 +164,7 @@ TEST_CASE("telling: what nodes have in common") {
 }
 
 TEST_CASE("telling: the ways a node is written (ADR 0103)") {
-  const auto shop = shop::built_in();
+  const auto shop = shop::open_shop({}, {});
   const auto& passwords = *shop.find("passwords");
   CHECK(shop::variant_text(passwords, "python") == "Python");
   CHECK(shop::variant_text(passwords, "python.argon2") == "Python on Argon2id");
@@ -151,9 +198,22 @@ TEST_CASE("telling: whatever is asked of the shop") {
   CHECK(ask({.needs = {"keeps parcels"}}).starts_with("refused: "));
 }
 
+TEST_CASE("telling: the common types with their meaning, and how one becomes another (ADR 0114)") {
+  const auto all = shop::open_shop({}, {});
+  const auto types = shop::types_text(all);
+  CHECK_MESSAGE(base::contains(types, "point_down: a point of a picture"), types);
+  CHECK_MESSAGE(base::contains(types, "  given by camera_2d.update\n  taken by camera_2d.update.player\n  becomes point_up (coordinates.flip_y), point_share (coordinates.to_share)\n"), types);
+  CHECK(base::contains(shop::types_text(all, true), "seconds: длина времени"));
+  CHECK(base::contains(shop::node_text(all, *all.find("camera_2d")), "common types: update.player is point_down; update.dt is seconds; update gives point_down"));
+  const auto loses = shop::to_text(all, *shop::way(all, "color", "color_text"));
+  CHECK_MESSAGE(base::contains(loses, "color -> color_bytes: colors.to_bytes(color) -> bytes, LOSES what lies between"), loses);
+  CHECK(base::contains(loses, "take it: karkas shop take colors\n"));
+  CHECK(base::contains(shop::to_text(all, *shop::way(all, "camera_2d.update", "camera_2d.update.player")), "both speak it"));
+}
+
 TEST_CASE("telling: a few words that need the code on a base are answered with that base (ADR 0103)") {
   const test::TempDir project;
-  const auto web = shop::built_in();
+  const auto web = shop::open_shop({}, {});
   auto ask = [&](const std::string& words, bool russian = false) {
     const auto r = shop::answer(project.path(), web, {.wanted = {.words = words}, .russian = russian}, "mcp");
     return r ? *r : "refused: " + r.error().message;
@@ -195,7 +255,7 @@ TEST_CASE("telling: a described block is answered line by line (ADR 0103)") {
   CHECK_MESSAGE(both.starts_with("  clerk  looks at tickets  (Python)\n         has what is late goes: box.G2\n"), both);
   CHECK_FALSE(base::contains(both, "together: "));
   CHECK_FALSE(base::contains(ask({.gives = {"what is late goes", "what was put is found"}}), "together: "));  // the box has both
-  const auto web = shop::built_in();
+  const auto web = shop::open_shop({}, {});
   const auto all = shop::answer(project.path(), web, {.wanted = {.gives = {"cache.G3", "undo.G1", "retry.G1"}}}, "mcp");
   REQUIRE(all);
   CHECK_MESSAGE(base::contains(*all, "together: cache + retry + undo (3 blocks: "), *all);
@@ -217,7 +277,7 @@ TEST_CASE("telling: taking nodes is a change that waits") {
   const test::TempDir project;
   test::write(project / "project.ksl", "@project post\nlang    python\n");
   test::write(project / "blocks/app/block.ksl", "@block app\npurpose starts the program\nkind    entry\nthread  main\n");
-  const auto c = shop::built_in();
+  const auto c = shop::open_shop({}, {});
   shop::Ask ask{.take = {"login"}};
   ask.how.users = {"app"};
   const auto r = shop::answer(project.path(), c, ask, "mcp");
@@ -249,7 +309,7 @@ TEST_CASE("telling: what the architect may take") {
   CHECK(base::contains(shop::offer_text({toys().find("box")}, true), "lang=python"));
   // The whole list has a place in a prompt.
   std::vector<const shop::Node*> all;
-  const auto shop = shop::built_in();
+  const auto shop = shop::open_shop({}, {});
   for (const auto& n : shop.nodes) {
     if (n.block) all.push_back(&n);
   }

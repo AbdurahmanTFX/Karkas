@@ -106,7 +106,7 @@ void Inspector::card_editor(const Model& m, const analysis::BlockRow& b) {
     }
   }
   if (card_edit_block_ != b.id) {
-    if (ui::icon_button("card_edit", Icon::Pencil, tr("Edit the card")) && current) {
+    if (!s_.only_looks() && ui::icon_button("card_edit", Icon::Pencil, tr("Edit the card")) && current) {
       card_edit_block_ = b.id;
       card_edit_buf_ = card_edit_base_ = m.card_text;
       card_saved_ = false;
@@ -162,7 +162,7 @@ void Inspector::guarantees(const Model& m, const analysis::BlockRow& b) {
       ImGui::TextUnformatted(i.c_str());
       ImGui::PopTextWrapPos();
     }
-    if (can_edit && ui::icon_button("inv_edit", Icon::Pencil, tr("Edit guarantees"))) {
+    if (can_edit && !s_.only_looks() && ui::icon_button("inv_edit", Icon::Pencil, tr("Edit guarantees"))) {
       inv_edit_block_ = b.id;
       inv_edit_ = inv_edit_base_ = now;
       if (inv_edit_.empty()) inv_edit_.emplace_back();
@@ -650,7 +650,7 @@ void Inspector::overview(const Model& m) {
       const auto title = fmt::format("{} ({}/{})###proj_formulas", tr("FORMAL PROMISES"), m.formulas->marked, m.formulas->all);
       if (ui::section(title.c_str())) formulas(m, "");
     }
-  } else {
+  } else if (!s_.only_looks()) {
     if (ui::section(ui::counted(tr("PINNED FOR THE PROJECT"), marks_.pins(""), "###proj_pins").c_str())) pins_of("", "", true);
     if (ui::section((std::string(tr("TEAM")) + "###proj_team").c_str())) team_project(m);
   }
@@ -689,7 +689,7 @@ void Inspector::header(const Model& m, const analysis::BlockRow& b) {
   ImGui::TextUnformatted(b.purpose.c_str());
   ImGui::PopTextWrapPos();
   ImGui::Spacing();
-  if (ui::icon_button("in_chat", Icon::Chat, tr("Chat about this block"))) {  // the changes stay inside this block
+  if (!s_.only_looks() && ui::icon_button("in_chat", Icon::Chat, tr("Chat about this block"))) {  // the changes stay inside this block
     s_.ask_about({ChatScope::Kind::Block, b.id});
   }
   if (b.kind == "group") {

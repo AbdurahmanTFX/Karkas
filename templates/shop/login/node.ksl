@@ -1,8 +1,15 @@
 @node login
+by      karkas
 ru      вход по имени и паролю: не подсказывает чужому, есть ли такое имя, и ограничивает попытки
 find    login sign in signin authentication auth user password brute force вход логин авторизация аутентификация пользователь подбор пароля
 group   web
 version 1
+not     it registers nobody and sends no letters for a forgotten password
+not_ru  не регистрирует и не шлёт писем о забытом пароле
+not     it has no second factor
+not_ru  не имеет второго фактора
+not     in C++ it makes only ASCII letters small: bring other names to one form before
+not_ru  в C++ делает маленькими только буквы ASCII: другие имена приведите к одному виду раньше
 take    passwords sessions rate_limiter
 G1      сеанс открывают только верное имя с верным паролем
 G2      неизвестное имя получает тот же ответ, что неверный пароль, и за то же время

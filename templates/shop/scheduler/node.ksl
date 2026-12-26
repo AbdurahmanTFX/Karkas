@@ -1,8 +1,15 @@
 @node scheduler
+by      karkas
 ru      вызывает дела в назначенное время и по расписанию, после долгого сна не догоняет пропущенное
 find    scheduler timer cron interval periodic delay timeout планировщик таймер расписание интервал периодически отложенный
 group   work
 version 1
+not     it starts no thread and does not wait: the program calls `run()`
+not_ru  не заводит потоков и не ждёт: `run()` зовёт программа
+not     it forgets everything when the program ends; work that must not be lost belongs into a queue
+not_ru  забывает всё, когда программа закрылась; работе, которую нельзя потерять, нужна очередь
+not     it knows no calendar: "every Monday at nine" is yours to compute
+not_ru  не знает календаря: «каждый понедельник в девять» считаете вы
 G1      вызывается всё, чей срок пришёл, раннее первым; добавленное тем временем и то, что шло за упавшим, ждёт следующего раза
 G2      после долгого сна повторяемый вызов случается один раз и держит свой ритм
 G3      отменённое больше не вызывается, даже в том же проходе

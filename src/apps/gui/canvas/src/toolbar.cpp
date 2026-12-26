@@ -43,7 +43,7 @@ void Toolbar::draw(const Model& m) {
 }
 
 void Toolbar::tools(const Model& m) {
-  const bool locked = s_.settings.schema_locked;
+  const bool locked = s_.locked();
   auto line = [] {
     ImGui::SameLine(0, 6);
     ui::tool_fit(8);
@@ -111,7 +111,8 @@ void Toolbar::view_button() {
 }
 
 void Toolbar::lock_button() {
-  bool locked = s_.settings.schema_locked;
+  if (s_.only_looks()) return;
+  bool locked = s_.locked();
   if (ui::icon_button("tb_lock", locked ? Icon::Lock : Icon::Unlock, locked ? tr("Unlock the schema") : tr("Lock the schema"), locked)) {
     locked = !locked;
     canvas_.set_locked(locked);
@@ -177,7 +178,7 @@ void Toolbar::model_chip(const Model& m) {
 // --- toolbar and dialogs ------------------------------------------------------------------------------
 
 void Toolbar::notes_tools(const Model& m) {
-  const bool locked = s_.settings.schema_locked;
+  const bool locked = s_.locked();
   auto line = [] {
     ImGui::SameLine(0, 6);
     ui::tool_fit(8);

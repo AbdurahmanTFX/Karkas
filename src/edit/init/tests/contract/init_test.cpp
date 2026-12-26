@@ -153,6 +153,9 @@ TEST_CASE("init: Claude Code subagents follow the model tiers (ADR 0013)") {
   CHECK(again->skipped == std::vector<std::string>{".claude/agents/karkas-strong.md"});
   CHECK(again->removed == std::vector<std::string>{".claude/agents/karkas-fast-one.md"});
   CHECK(base::contains(test::read(root / ".claude/agents/karkas-cheap.md"), "model: claude-sonnet-5-5"));
+  cfg.models["cheap"].effort = "low";  // Claude Code reads it there (ADR 0109)
+  REQUIRE(edit::write_claude_agents(root, cfg));
+  CHECK(base::contains(test::read(root / ".claude/agents/karkas-cheap.md"), "\nmodel: claude-sonnet-5-5\neffort: low\n---\n"));
   CHECK(test::read(root / ".claude/agents/karkas-strong.md").ends_with("mine\n"));
   CHECK(project::subagent_name("Fast_One") == "karkas-fast-one");
 }

@@ -1,7 +1,14 @@
 @node desktop_editor
+by      karkas
 purpose what an editor of documents needs around its own work: undo, safe files, settings, search, languages
 ru      набор для редактора документов: отмена, надёжное сохранение, настройки, поиск, языки
 find    kit editor desktop app document notes набор редактор приложение документ заметки программа
 group   kit
 version 1
+not     it draws no window
+not_ru  не рисует окна
+not     it does not know the format of your documents
+not_ru  не знает формата ваших документов
+not     it has no code of its own: each block of it can be taken alone as well
+not_ru  своего кода у него нет: каждый его блок можно взять и отдельно
 take    undo save_file settings messages search_index event_bus

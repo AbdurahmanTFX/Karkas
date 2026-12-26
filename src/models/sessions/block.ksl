@@ -18,6 +18,7 @@ call    models.queue:waiting
 call    models.queue:request
 call    models.queue:take
 call    models.usage:cost_usd
+call    models.catalog:client_effort_levels
 use     base.os
 use     base.text
 use     project.config

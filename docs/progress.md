@@ -1652,3 +1652,94 @@
 - The Windows packages need the same libraries of Windows as those of 0.3.2; unpacked and tried under wine: the command line on the reference project, the window with its schema and the library by pictures. Not checked: a real Windows, and a
   real model for "Find with AI" and for the new order of a repair.
 - Seen while the pictures were taken: T-0023, a block a change proposes inside a group is not shown where the levels are opened in place. Open, with T-0017, T-0020, T-0021, T-0022 and T-0024.
+
+## The library of all, stage 1: what a block says of itself (2026-12-25)
+
+- The user's word: the library goes online, with blocks of other people that are checked first, on Cloudflare. Seven stages; this is the first one, it needs no server (ADR 0104, C-0076 to C-0078; C-0075 was rejected for a link that was missing).
+- `node.ksl` knows the author, modes, rights, limits, the versions of what a node takes and the libraries it is linked with. `about.md` and an example for each language belong to a node.
+- `shop.rules`, a new leaf: what a node lacks before a library of all may take it. `karkas shop check <node>`, `karkas shop about <node> [--lang cpp]`, `kk_shop(about=...)`. The page of a block in the window shows its author, modes, limits and rights.
+- What a block in C++ needs from outside is linked by the build (`cmake/library.cmake`), `karkas shop verify` runs the example too.
+- `camera_2d` in C++, Python and JavaScript is the first block by these rules: nothing is lacking, its tests notice 99 to 100 % of the small wrong changes. Taken into an empty project in C++ and in Python, its tests pass there and the example runs.
+- The 27 blocks of before lack an author, a description, limits and examples; 12 of them ask to change their code in C++. That is the next stage.
+- Nothing of it is on a server, and nothing is released.
+
+## The library of all, stages 2 and 4: every ready block by the rules, and the library in the internet (2026-12-25)
+
+- The user's word: everything on the free address of Cloudflare. Stage 4 came first, stage 2 fills it (ADR 0105 and 0106, C-0079 to C-0083).
+- **`karkas shop update`** (also `karkas library update`, and the button of the Library tab) brings the blocks from https://karkas-library.abdurahmanilahunov.workers.dev into `~/.local/share/karkas/library`. Every project reads them from there, without
+  a network. `[shop] library` names another address, `""` switches it off. The program never goes there by itself.
+- The catalogue is signed (Ed25519), a block is checked by size and SHA-256, an older catalogue is refused, a withdrawn version is offered to nobody. New leaves: `base.seal` (sums and signatures, Monocypher 4.0.2) and `shop.online`.
+- `karkas shop publish <blocks> --site <folder> --key <file>`, `--withdraw id@N --why "…"`, `karkas shop key <file>`: how the library is made. The folder with the site and the key are not in this repository.
+- **All 28 blocks and 4 kits lack nothing**: author, description in English and Russian, limits, examples. Twelve C++ blocks are templates now and take any type (their version is 2); before, one had to put a type into their code.
+- Found on the way: a kit could not fulfil the rules (they asked for a description, the check of a node forbade it every file); the example of `job_queue` used C++23, a project of Karkas builds C++20.
+- Not there yet: a newer version is told of, but taking it into a project that has the older one is work by hand; two authors cannot have a block of the same name; nobody but the owner of the key publishes.
+- Found by the suite: a C++ block that is a header alone counts as unwritten, a paid worker would be sent to it. The twelve have a source file, `check_node` asks for one; for blocks outside the library it was open (T-0025, repaired below).
+- Checked: 2039 of 2039 tests, `karkas check` 0 errors and 23 warnings as before; the tests of the ten C++ blocks measured anew notice 97 to 100 % of the small wrong changes. Against the live address: all 37 files are the ones that were made,
+  `shop update` brings 32 blocks into an empty folder and says "nothing new" the second time, the button of the window does the same; without a network it fails and the blocks stay. `cache` and `router` taken into a new C++ project build and pass (17 tests).
+
+## The library of all: a moderator before it, sign-in, and T-0025 (2026-12-25)
+
+- The user's word: repair the fault that was found, every block passes the user as the moderator, people register with GitHub or Google, the account says who is a moderator.
+- **T-0025 is repaired** (C-0084): a C++ block that is a header alone, with a body for everything it declares, counts as written. It gets no skeleton, and `karkas implement` builds and tests what is there first; a worker is sent only to a block
+  whose tests fail. In doubt (a declaration without a body, a function of the card that is in no header) it counts as unwritten as before.
+- **A moderator before the library** (ADR 0107, C-0085 to C-0088): `karkas shop bundle <block>` makes the file an author hands in on the page, `karkas shop release --key <file>` signs what was approved on the moderator's computer, after a question
+  for each block. The idea of offering unchecked blocks with a mark is given up.
+- The server has a program and a database now (the same free address): sign-in by GitHub and Google, sending a block, the queue with the code and its differences, approve, return or refuse with a remark, the rules. It is not in this repository.
+- Not there yet: the sign-in is switched off until its owner has made an app at GitHub and at Google; the tests of a block of somebody else run in no isolation, a moderator only reads the code (the next stage); Karkas 0.4.1 has none of these commands.
+- Checked: 2055 of 2055 tests, `karkas check` 0 errors and 23 warnings as before, 27 tests of the server. On this computer the whole way: handed in, approved, signed after a yes, brought by the program. At the live address: the catalogue and all
+  blocks are byte for byte those of before, `shop update` works, a request from another page, without a sign-in or with a wrong signature is refused; an author's way was walked with a trial account, which was removed again. Not checked: a real
+  sign-in with GitHub or Google, and a real release at the live address.
+
+## The library in the side bar, blocks dragged onto the schema (2026-12-26)
+
+- The user's word, while looking at the window (ADR 0108, C-0089, C-0091 and C-0094): the list of the library stands in the place of the explorer and the page of a block has the whole middle; the update is a small icon in the upper right corner and says one word.
+- **A block is dragged from the list onto the schema**: on a group it comes into that group, on a block that block calls it, on the empty place it stands where it was let go. "Approve" and "Reject" stand beside it. The two fields "into which
+  group" and "who calls it" are gone from the page. It works on an empty project too.
+- The page draws a block as a block, functions and guarantees in one picture. Its languages are a list that opens, with those the project has. The filters Topic, Language and Base have a field that looks them up.
+- T-0023 is repaired in part, as the drag needs it: with all levels open a new block inside a group is drawn. When the change was not dragged there, it still stands right of the other blocks, outside the frame of its group.
+- Not there yet: a block of the library opened as a project to look at (the user's idea, together with several projects as tabs); the pictures of the library in both READMEs show 0.4.1 and are to be taken anew with the next version.
+- Checked: 2070 of 2070 tests, `karkas check` 0 errors and 23 warnings as before. Looked at in pictures of the Russian window: the list at the width of the side bar, the page of a block, a drag over the empty place, a block, an open and a closed
+  group, a drop on each of them and into an empty project, the approval beside the new block, the search inside a filter. Not checked: the light theme, the English window, Windows, a drag over a locked schema.
+
+## The rest of the notes: models by place, projects as tabs, an account, one's own blocks, a zip (2026-12-26)
+
+- The user's word: everything that was open in the two lists of notes, and what they asked for while looking at the window.
+- **How much a model thinks, and which model** (ADR 0109, C-0095): both are chosen for the task at hand, a block, a level or a role; `claude:sonnet` names a model of an AI without an entry of its own. A client that does not know a level is started without it.
+- **Projects as tabs** (ADR 0111, C-0097): under the menu, open again at the next start; a group opened as a project; a ready block opened to look at. Three bugs of the first form, found by the user, are repaired: the start page that stayed after a project was opened, the cross of a tab
+  that is not in front, the strip above the menu. The first menu is called Karkas.
+- **An account of the library** (ADR 0110, C-0096): sign in from the window or by `karkas shop login`, a page of the settings to leave or to delete the account. **Saved** blocks stand on a shelf of their own.
+- **Newer versions and one copy** (ADR 0112, C-0098): `karkas shop renew`, `shop tidy`, W15 for a block that stands twice.
+- **Blocks of one's own, handed in from the window** (ADR 0113, C-0099, C-0100): "Add to my blocks", what it lacks, "Hand it in to the moderator". Code of others is tried apart: `karkas shop try`, bubblewrap without network and home; `.github/workflows/library-check.yml` does it on GitHub.
+- **Common types** (ADR 0114, C-0100): eight types with a meaning, `karkas shop types`, `karkas shop join`, and two new blocks that turn one into another: `coordinates`, `colors`.
+- **The library opens after the sign-in, and no block is built into the program any more** (ADR 0110 point 4, ADR 0116, C-0103): the first look brings them from the internet. The words and the types stay in the program.
+- **A zip of the project or of a block** (ADR 0115, C-0101): "Export to zip" and "Send to the Karkas library" in the menu Project, `karkas export`.
+- The README is short; what it had stands in `docs/features.md` and `docs/building.md`. The action is ready for the Marketplace, publishing it is for the user.
+- Checked: 2143 of 2143 tests, `karkas check` 0 errors, 24 warnings (one new: `shop` has 10 children). In pictures of the Russian window: the tabs, a tab in the back closed, the start page, the pages of models, the export of a group, the account, the closed library, and
+  the first look that brought all 32 blocks from the live address. A bundle whose test looked for the home folder, the network and keys found none of them; the one file it saw is the program of Karkas itself. A sign-in from the window has been made at the
+  live address. An exported project unpacks to the same files. Not checked: a paid session with a chosen model or effort, the proof of stage 3 (an AI that builds from ready blocks alone), handing a block in from the window at the live address, the workflow on
+  GitHub, the light theme and Windows.
+- Found and left: T-0026, Karkas aborts when a program ends while its line in /proc is read.
+
+## A block is a zip, moderators, the owner signs in the window (2026-12-26)
+
+- The user's word: authors hand in a zip only, moderators download it, unpack it and say yes, the shop shows the card of a block with its description; the owner signs at the end. ADR 0117, C-0104 and C-0105.
+- `base.zip` reads archives (its own inflate, limits held while unpacking), `shop.online` publishes, signs and brings blocks as zip, the catalogue has format 2 with functions, guarantees and the date. `karkas shop bundle` makes `<block>-<version>.zip`,
+  `shop release` has `--look`, `--yes <sha256>` and `--json`, `shop publish` has `--after`.
+- The window: Settings, Account, "Signature of the library", for whoever has its key.
+- The site (its folder is not in this repository) is new: a shop of cards drawn as blocks on the canvas of Karkas, a page for each block, a page to hand a zip in, the way of each block, the page of a moderator with the download first, moderators named by
+  the owner.
+- Checked: the full suite (2157 tests). On this computer with a trial key and the real program: a block handed in, downloaded by a moderator (the same bytes), tried, approved, signed in the window, brought by `karkas shop update`; the site's 55 tests; the two readers of an archive against each
+  other on about 96,000 damaged ones. Not checked: the new site on Cloudflare, `library-check.yml` with a zip, Windows.
+
+## An AI searches the library of the internet; version 0.5.0 (2026-12-26)
+
+- The user's word: put the new site and the zip library online, make its search as good as the one in the window, and release 0.5.0 once an AI finds blocks in the library of the internet for whoever is signed in, not only on this computer.
+- **The site is live** with the 34 blocks as zip, signed anew (catalogue 7, format 2). Its search stands in a bar that stays: words in any form, slips, the wrong keyboard layout, Topic, Language, Base and Access as lists with a search of their own.
+- **An AI searches what is in the internet now** (ADR 0118, C-0106 to C-0108): `kk_shop` of the MCP server and of the chat, the architect, "Find with AI" and the commands `shop find`, `list`, `show`, `take`, `renew` bring what is new first, at most every ten minutes, and say in the last line what they
+  looked through. Without a sign-in or the internet they search the blocks on this computer and say that.
+- Two bugs found on the way. The chat (`karkas talk` and the window) had no `kk_shop` and no tools for guarantees at all, as it read an index without a schema. A library folder that a person had filled would have been written over by an update; it is refused now.
+- **T-0026 is repaired**: a program that ended while its line in /proc was read ended Karkas too, the window as well. It came up a second time in the suite.
+- The pictures of the READMEs show the present window; both READMEs, `docs/features` and the manual name the online library and who searches it.
+- Checked on the live site: all 69 files are the ones that were made; the program brings the 34 blocks into an empty folder; a trial account handed in a block with the program and an archive of 500 KB through the page's own way, read them back byte for byte, took one back, and was removed
+  with all it had sent. `kk_shop`, `karkas shop find`, `karkas design` and `karkas talk` found `login`, `passwords` and `sessions` with an empty folder on this computer, the agents with a stand-in for the model. Not checked: a paid model, a moderator's decision at the live address, the light theme.
+- 2168 of 2168 tests on Linux, `karkas check` 0 errors and 25 warnings. The Windows build with its tests, under wine: 1733 of 1788 cases; the other 55 need git, cmake, python3 or sh, which are not there, one is a speed limit and one reads the end of a line. It found a missing link to fmt in `models.catalog`.

@@ -53,32 +53,42 @@ std::string usual_place(const project::Dirs& dirs, const std::string& path) {
   return path;
 }
 
-// What the code of the block stands on (docs/adr/0103), as the node it came from tells it. Nothing: its own code.
+// What the code of the block stands on (docs/adr/0103), as the node it came from tells it. No base: its own code.
 struct StandsOn {
   const Base* base = nullptr;
+  std::map<std::string, std::vector<Link>> links;
   std::map<std::string, std::string> install;  // "python" -> "argon2-cffi"
 };
 StandsOn stands_on(const Catalogue& c, const Block& b) {
   const auto from = b.from_shop();
   const auto* n = from ? c.find(from->node) : nullptr;
   StandsOn on;
-  if (n != nullptr) on.base = n->stands_on(from->base);
-  if (on.base == nullptr) return on;
+  if (n == nullptr) return on;
+  on.base = n->stands_on(from->base);
+  const std::string base = on.base == nullptr ? "" : on.base->id;
   for (const auto& [variant, what] : n->install) {
-    if (base_of(variant) == on.base->id) on.install[language_of(variant)] = what;
+    if (base_of(variant) == base) on.install[language_of(variant)] = what;
+  }
+  for (const auto& [variant, links] : n->links) {
+    if (base_of(variant) == base) on.links[language_of(variant)] = links;
   }
   return on;
 }
 
 // The lines of the node that tell it.
 std::string lines_of(const StandsOn& on, const std::set<std::string>& languages) {
-  if (on.base == nullptr) return {};
   const auto line = [&](const char* directive, const std::string& text) {
     return text.empty() ? std::string() : project::format_line(directive, fmt::format("{} {}: {}", on.base->id, on.base->name, text)) + "\n";
   };
-  auto out = line("base", on.base->text) + line("base_ru", on.base->ru);
+  std::string out;
+  if (on.base != nullptr) out = line("base", on.base->text) + line("base_ru", on.base->ru);
+  const std::string base = on.base == nullptr ? "" : "." + on.base->id;
   for (const auto& [language, what] : on.install) {
-    if (languages.contains(language)) out += project::format_line("install", fmt::format("{}.{} {}", language, on.base->id, what)) + "\n";
+    if (languages.contains(language)) out += project::format_line("install", language + base + " " + what) + "\n";
+  }
+  for (const auto& [language, links] : on.links) {
+    if (!languages.contains(language)) continue;
+    for (const auto& l : links) out += project::format_line("link", fmt::format("{}{} {} {}", language, base, l.package, base::join(l.targets, " "))) + "\n";
   }
   return out;
 }
@@ -95,19 +105,12 @@ std::map<std::string, std::string> files_of(const project::Schema& s, const Bloc
 }
 
 Result<void> can_be_packed(const project::Schema& s, const Block* b, std::string_view id) {
-  const auto no = [&](std::string why) { return fail("shop", fmt::format("{}: {}", id, why)); };
   if (b == nullptr) {
     const auto file = "/" + base::replace_all(std::string(id), ".", "/") + "/";
     const auto broken = std::ranges::find_if(s.issues, [&](const project::Issue& i) { return base::contains(i.loc.file, file); });
     return fail("shop", fmt::format("there is no block '{}'{}", id, broken == s.issues.end() ? "" : ": " + broken->str()));
   }
-  if (b->kind == project::BlockKind::Group) return no("a group has no code, a node is one block");
-  if (b->kind == project::BlockKind::Entry) return no("the entry block belongs to its program");
-  if (project::is_page_project(s.project)) return no("the code of a page is a classic script, a node keeps modules");
-  if (b->external()) return no("its code was imported and lies outside of its folder");
-  if (!b->uses.empty() || !b->calls.empty() || !b->states.empty()) return no("it has links. A node is handed what it needs by whoever uses it: give the block a parameter for it first");
-  if (std::ranges::any_of(b->ports, [](const project::Port& p) { return p.dir != project::PortDir::Fn; })) return no("it has ports, a node has functions only");
-  if (b->parts.size() > 1) return no(fmt::format("it has {} parts, a node is one: make blocks of them first", b->parts.size()));
+  if (const auto why = refusal(s, id); !why.empty()) return fail("shop", fmt::format("{}: {}", id, why));
   return {};
 }
 
@@ -201,6 +204,19 @@ Result<void> add_words(const fs::path& file, std::vector<project::Word> words, s
 }
 
 }  // namespace
+
+std::string refusal(const project::Schema& s, std::string_view block) {
+  const auto* b = s.find(block);
+  if (b == nullptr) return "there is no such block";
+  if (b->kind == project::BlockKind::Group) return "a group has no code, a node is one block";
+  if (b->kind == project::BlockKind::Entry) return "the entry block belongs to its program";
+  if (project::is_page_project(s.project)) return "the code of a page is a classic script, a node keeps modules";
+  if (b->external()) return "its code was imported and lies outside of its folder";
+  if (!b->uses.empty() || !b->calls.empty() || !b->states.empty()) return "it has links. A node is handed what it needs by whoever uses it: give the block a parameter for it first";
+  if (std::ranges::any_of(b->ports, [](const project::Port& p) { return p.dir != project::PortDir::Fn; })) return "it has ports, a node has functions only";
+  if (b->parts.size() > 1) return "it has several parts, a node is one: make blocks of them first";
+  return {};
+}
 
 Result<Packed> pack(const fs::path& root, std::string_view block, const fs::path& folder, const Catalogue& c, std::string_view as) {
   const auto s = project::load_schema(root);

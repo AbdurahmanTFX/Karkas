@@ -1,0 +1,11 @@
+@block base.seal
+purpose tells whether a text is the one that was published, by its sum or its signature
+kind    shared
+thread  any
+fn      sha256_hex(text) -> string
+fn      new_secret() -> string
+fn      public_key(secret) -> Result<string>
+fn      sign(secret, text) -> Result<string>
+fn      signed_by(key, text, signature) -> bool
+use     base.text
+inv     a text with one byte changed is not signed by anybody

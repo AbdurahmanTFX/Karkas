@@ -167,6 +167,79 @@ api_key_env = "LOCAL_KEY"
   CHECK_FALSE(project::apply_config_text(bad, "[routing]\nlevels_for = \"leaves\"\n", "k.toml"));
 }
 
+TEST_CASE("config: how much a model thinks: the task, the block, its level, the role, the AI (ADR 0109)") {
+  project::Config cfg;
+  auto r = project::apply_config_text(cfg, R"([models.strong]
+effort = "medium"
+[effort]
+worker = "low"
+[effort.levels]
+0 = "xhigh"
+1 = "high"
+[effort.blocks]
+"game.flow" = "max"
+)", "karkas.toml");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(cfg.effort("game.flow.jump", "worker", "strong") == "max");  // the block, with everything inside it
+  CHECK(cfg.effort("game.flower", "worker", "strong") == "low");     // another block whose name only begins like it
+  CHECK(cfg.effort("game", "navigator", "strong") == "high");
+  CHECK(cfg.effort("root", "orchestrator", "strong") == "xhigh");
+  CHECK(cfg.effort("game", "worker", "strong") == "low");  // a level speaks for the roles that decide, as with the AIs
+  CHECK(cfg.effort("game.ring", "tester", "strong") == "medium");
+  CHECK(cfg.effort("game.ring", "tester", "cheap").empty());
+  CHECK_FALSE(cfg.role_effort.contains("levels"));
+  REQUIRE(project::apply_config_text(cfg, "[effort]\ntask = \"minimal\"\n", "k.toml"));
+  CHECK(cfg.effort("game.flow", "worker", "strong") == "minimal");
+  REQUIRE(project::apply_config_text(cfg, "[effort]\ntask = \"\"\n[effort.blocks]\n\"game.flow\" = \"\"\n", "k.toml"));
+  CHECK(cfg.effort("game.flow", "worker", "strong") == "low");
+  CHECK_FALSE(project::apply_config_text(cfg, "[effort.levels]\nfirst = \"low\"\n", "k.toml"));
+}
+
+TEST_CASE("config: a place names an AI with another of its models, and the task goes before every place (ADR 0109)") {
+  project::Config cfg;
+  auto r = project::apply_config_text(cfg, R"([agents]
+mode = "mcp"
+[models.claude]
+provider = "mcp"
+client = "claude"
+effort = "high"
+[models.local]
+provider = "openai_compat"
+model = "qwen3"
+base_url = "http://127.0.0.1:11434/v1"
+[mcp.roles]
+worker = "claude:sonnet"
+tester = "nobody:haiku"
+[mcp.blocks]
+"game.flow" = "local:qwen3-coder:30b"
+)", "karkas.toml");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  const auto* sonnet = cfg.tier("claude:sonnet");
+  REQUIRE(sonnet != nullptr);
+  CHECK(sonnet->model == "sonnet");
+  CHECK(sonnet->bound_client() == "claude");
+  CHECK(sonnet->effort == "high");
+  CHECK(sonnet->of == "claude");
+  CHECK(cfg.tier("claude")->model.empty());  // the AI itself stays as it is
+  CHECK(cfg.tier("claude")->of.empty());
+  REQUIRE(cfg.tier("local:qwen3-coder:30b") != nullptr);  // the name of a model may hold a colon
+  CHECK(cfg.tier("local:qwen3-coder:30b")->model == "qwen3-coder:30b");
+  CHECK(cfg.tier("nobody:haiku") == nullptr);
+  CHECK(cfg.pin("game.flow", "worker").tier == "local:qwen3-coder:30b");
+  CHECK(project::with_model("claude", "opus") == "claude:opus");
+  CHECK(project::with_model("claude", "") == "claude");
+
+  REQUIRE(project::apply_config_text(cfg, "[mcp.routing]\ntask = \"claude:opus\"\n[mcp.roles]\nworker = \"claude\"\n", "k.toml"));
+  CHECK(cfg.pin("game.flow", "worker").tier == "claude:opus");
+  CHECK(cfg.pin("", "assistant").tier == "claude:opus");
+  CHECK(cfg.assistant_tier() == "claude:opus");
+  REQUIRE(cfg.tier("claude:opus") != nullptr);
+  CHECK(cfg.tier("claude:sonnet") == nullptr);  // no place names it any more
+  REQUIRE(project::apply_config_text(cfg, "[mcp.routing]\ntask = \"\"\n", "k.toml"));
+  CHECK(cfg.pin("game.flow", "worker").tier == "local:qwen3-coder:30b");
+  CHECK(cfg.task_tier.empty());
+}
+
 TEST_CASE("config: escalation chain and reasoning effort per role (ADR 0020)") {
   project::Config cfg;
   CHECK(cfg.escalate.empty());
@@ -438,6 +511,9 @@ TEST_CASE("config: the folders with nodes of our own (ADR 0096)") {
   CHECK(cfg.shop.folders == std::vector<std::string>{"shop", "../ours"});
   REQUIRE(project::apply_config_text(cfg, "[shop]\nfolders = \"one\"\n", "k.toml"));
   CHECK(cfg.shop.folders == std::vector<std::string>{"one"});
+  CHECK(cfg.shop.library.starts_with("https://"));
+  REQUIRE(project::apply_config_text(cfg, "[shop]\nlibrary = \"\"\n", "k.toml"));
+  CHECK(cfg.shop.library.empty());  // off
 }
 
 TEST_CASE("config: a model of one's own answers by the schema of its tool, only a server that can hold it to one (ADR 0097)") {

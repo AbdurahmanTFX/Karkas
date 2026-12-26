@@ -126,7 +126,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       const std::string scope = !o.scope.empty() ? "block " + o.scope : !ticket.empty() ? "ticket " + ticket : "";
       (void)project::add_to_conversation(root, {.kind = Line::Kind::User, .text = message, .mode = "talk", .ticket = ticket, .scope = scope});
     }
-    const auto idx = open_index(root, false);  // the engine has brought it up to date
+    const auto idx = open_index(root);  // which tools there are depends on the schema, and an index has it only once it was updated
     auto options = project_tools(root, *idx, "assistant");
     options.only_tools = kLooking;
     mcp::Server server(*idx, options);

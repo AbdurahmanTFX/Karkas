@@ -1,7 +1,6 @@
 #include "router.hpp"
 
 #include <algorithm>
-#include <utility>
 
 namespace router {
 
@@ -52,13 +51,11 @@ bool closer(const std::vector<std::string>& a, const std::vector<std::string>& b
 
 }  // namespace
 
-void Router::add(const std::string& method, const std::string& pattern, Route route) {
-  entries_.push_back({method, split(pattern), std::move(route)});
-}
+void Paths::add(const std::string& method, const std::string& pattern) { entries_.push_back({method, split(pattern)}); }
 
-Found Router::find(const std::string& method, const std::string& path) const {
+Found<std::size_t> Paths::find(const std::string& method, const std::string& path) const {
   const auto parts = split(path);
-  Found found;
+  Found<std::size_t> found;
   const Entry* best = nullptr;
   for (const auto& e : entries_) {
     if (!fits(e.parts, parts)) continue;
@@ -66,7 +63,7 @@ Found Router::find(const std::string& method, const std::string& path) const {
     if (e.method == method && (best == nullptr || closer(e.parts, best->parts))) best = &e;
   }
   if (best == nullptr) return found;
-  found.route = best->route;
+  found.route = static_cast<std::size_t>(best - entries_.data());
   for (std::size_t i = 0; i < parts.size(); ++i) {
     const auto& name = best->parts[i];
     if (parameter(name)) found.params[name.substr(1, name.size() - 2)] = decoded(parts[i]);

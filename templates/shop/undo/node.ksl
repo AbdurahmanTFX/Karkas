@@ -1,12 +1,19 @@
 @node undo
+by      karkas
 ru      отмена и повтор: хранит состояния документа, предел числа шагов
 find    undo redo history editor document state отмена отменить повторить история редактор документ
 group   app
-version 1
+version 2
+not     it keeps whole states, no differences: for a large document share the parts that did not change
+not_ru  хранит состояния целиком, а не разницу: у большого документа делите неизменённые части
+not     it does not join small steps: push once a word, not once a letter
+not_ru  не склеивает мелкие шаги: кладите раз на слово, а не на букву
+not     it writes no file: the history ends with the program
+not_ru  не пишет в файл: история кончается вместе с программой
 G1      отмена возвращает состояния одно за другим, повтор ведёт обратно, на краях ничего не происходит
 G2      новое состояние после отмены стирает отменённое
 G3      шагов хранится не больше предела, уходит самый старый
-checked cpp code=47498bc887c4387d all=1.00 G1=0.80 G2=0.73 G3=0.91
+checked cpp code=d314047dcac6a35a all=1.00 G1=0.85 G2=0.75 G3=0.92
 checked javascript code=6af82f10a598419e all=1.00 G1=0.88 G2=0.78 G3=1.00
 checked python code=2a3e60e3c63bd620 all=1.00 G1=0.87 G2=0.75 G3=1.00
 

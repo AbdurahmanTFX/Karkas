@@ -22,6 +22,7 @@
 #include "kk/gui/block_look.hpp"
 #include "kk/gui/i18n.hpp"
 #include "kk/gui/icons.hpp"
+#include "kk/gui/library_panel.hpp"
 #include "kk/gui/note_book.hpp"
 #include "kk/gui/proposals.hpp"
 #include "kk/gui/state.hpp"
@@ -83,10 +84,10 @@ void SideBar::draw_activity_bar(const Model* m) {
     }
     view(SideView::Explorer, Icon::Files, tr("Explorer"), 0);
     view(SideView::Search, Icon::Search, tr("Search"), 0);
-    view(SideView::Changes, Icon::Changes, s_.notes ? tr("AI proposals") : tr("Schema changes"), pending);
-    // The others are no views of the side bar: a tab of the editor, a panel and a window of their own.
-    if (!s_.notes && place(Icon::Library, tr("Library"), 0, s_.shown.tab == kLibraryTab)) s_.toggle_library();
-    if (place(Icon::Chat, s_.notes ? tr("Notes assistant") : tr("Chat"), 0, s_.shown.chat || talk)) {
+    if (!s_.only_looks()) view(SideView::Changes, Icon::Changes, s_.notes ? tr("AI proposals") : tr("Schema changes"), pending);
+    if (!s_.notes && !s_.only_looks()) view(SideView::Library, Icon::Library, tr("Library"), 0);
+    // The others are no views of the side bar: a panel and a window of their own.
+    if (!s_.only_looks() && place(Icon::Chat, s_.notes ? tr("Notes assistant") : tr("Chat"), 0, s_.shown.chat || talk)) {
       s_.shown.chat = !s_.shown.chat || talk;
       s_.ask.chat_box = s_.shown.chat;
     }
@@ -103,13 +104,15 @@ void SideBar::draw_activity_bar(const Model* m) {
 void SideBar::draw(const Model* m) {
   s_.lit.tree_hover.clear();
   if (!s_.settings.show_side) return;
-  std::array<const char*, 3> titles = {"Explorer", "Search", "Schema changes"};
+  std::array<const char*, 4> titles = {"Explorer", "Search", "Schema changes", "Library"};
   if (s_.notes) titles[2] = "AI proposals";  // the notes assistant's (ADR 0039)
   const auto view = static_cast<std::size_t>(s_.shown.side);
   bool open = true;
   const bool visible = tiles_.begin(Tile::Side, tr(titles[view]), &open, theme::kSideBg, ImVec2(10, 8));
-  if (visible && tiles_.alone()) {
-    if (tiles_.header(Tile::Side, tr(titles[view]))) open = false;
+  const bool library = s_.shown.side == SideView::Library;
+  const bool headed = visible && tiles_.alone();
+  if (headed) {
+    if (tiles_.header(Tile::Side, tr(titles[view]), library ? [this] { library_.draw_update(); } : std::function<void()>())) open = false;
     ImGui::Spacing();
   }
   if (!open) {
@@ -126,6 +129,8 @@ void SideBar::draw(const Model* m) {
     explorer(*m);
   } else if (s_.shown.side == SideView::Search) {
     search(*m);
+  } else if (library) {
+    library_.draw_list(*m, !headed);
   } else if (s_.notes) {
     proposals(*m);
   } else {
@@ -202,8 +207,10 @@ void SideBar::explorer(const Model& m) {
       if (ImGui::MenuItem(with_icon(Icon::Schema, tr("Show on the schema")).c_str())) s_.go_to(m, id);
       if (ImGui::MenuItem(with_icon(Icon::CheckCircle, tr("Add to the selection")).c_str(), nullptr, false, !s_.is_picked(id))) s_.pick(id);
       if (group && ImGui::MenuItem(with_icon(Icon::Layers, tr("Open")).c_str())) s_.enter(id);
+      if (group && !s_.notes && id != s_.seen.block && ImGui::MenuItem(with_icon(Icon::Windows, tr("Open as a project")).c_str())) s_.open_alone(id);
       if (ImGui::MenuItem(with_icon(Icon::Card, tr("Open card in editor")).c_str())) s_.open_file(b->dir + "/block.ksl");
       if (ImGui::MenuItem(with_icon(Icon::Folder, tr("Open folder")).c_str())) s_.worker.open_block_folder(id);
+      if (!s_.notes && !s_.only_looks() && ImGui::MenuItem(with_icon(Icon::Archive, tr("Export to zip...")).c_str())) s_.ask.zip = id;
       ImGui::EndPopup();
     }
     const bool open = group && (*kept || !f.empty());
@@ -238,7 +245,11 @@ void SideBar::explorer(const Model& m) {
       for (const auto& c : b->children) node(c, depth + 1);
     }
   };
-  for (const auto& id : snap.top_level) node(id, 0);
+  if (s_.seen.block.empty()) {
+    for (const auto& id : snap.top_level) node(id, 0);
+  } else {
+    node(s_.seen.block, 0);
+  }
   ImGui::PopStyleVar();
   ImGui::EndChild();
 }
@@ -303,11 +314,13 @@ void SideBar::search(const Model& m) {
   if (q.empty()) return;
   std::vector<const analysis::BlockRow*> blocks;
   for (const auto& b : snap.blocks) {
+    if (!s_.within(b.id)) continue;
     if (base::contains(base::to_lower(b.id), q) || base::contains(base::to_lower(b.purpose), q)) blocks.push_back(&b);
     if (blocks.size() >= 200) break;
   }
   std::vector<const analysis::PortRow*> ports;
   for (const auto& p : snap.ports) {
+    if (!s_.within(p.block)) continue;
     if (base::contains(base::to_lower(p.name), q) || base::contains(base::to_lower(p.signature), q)) ports.push_back(&p);
     if (ports.size() >= 200) break;
   }

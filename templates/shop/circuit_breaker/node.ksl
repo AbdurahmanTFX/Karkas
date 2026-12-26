@@ -1,8 +1,13 @@
 @node circuit_breaker
+by      karkas
 ru      перестаёт звать сервис, который не отвечает, и пробует снова одним вызовом после паузы
 find    circuit breaker outage remote service timeout предохранитель размыкатель отказ сервис недоступен
 group   reliability
 version 1
+not     it makes no call itself and knows no network: it only says whether to call
+not_ru  сам ничего не вызывает и не знает сети: только говорит, звать ли
+not     it has no locks: with several threads the caller holds one
+not_ru  не имеет блокировок: при нескольких потоках её держит тот, кто зовёт
 G1      после нескольких сбоев подряд вызовы не пускаются, пока не кончится пауза
 G2      после паузы пробует один вызов, остальные ждут
 G3      удачная проба снова пускает всех, неудачная начинает паузу заново

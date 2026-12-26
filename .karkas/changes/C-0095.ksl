@@ -1,0 +1,19 @@
+@change C-0095
+from    mcp
+reason  how much a model thinks is chosen in the window and reaches every client (ADR 0109)
+status  approved
+--- diff
+~ @block project.config
++ fn      effort(block, role, tier) -> string
+~ @block models.catalog
++ fn      effort_levels(tier) -> vector<string>
++ fn      client_effort_levels(client) -> vector<string>
+~ @block models.connect
++ fn      client_models(client, opts) -> Result<vector<string>>
+~ @block models.sessions
++ call    models.catalog:client_effort_levels
+~ @block apps.gui.pages
++ call    models.catalog:effort_levels
++ call    models.connect:client_models
+~ @block apps.gui.state
++ call    models.catalog:effort_levels

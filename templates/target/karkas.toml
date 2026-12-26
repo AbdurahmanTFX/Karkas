@@ -137,9 +137,11 @@ request_timeout_s   = 300
 # home_lines       = 3    # a block a test runs fewer lines of does not count as its place
 # mutants          = 20   # small wrong changes tried on one guarantee
 
-# Ready blocks that are taken into a new project (`karkas shop`): those of Karkas and the ones in these folders.
+# Ready blocks that are taken into a new project (`karkas shop`): those from the internet and the ones in these folders.
+# `karkas shop update` (or the Library of the window, after the sign-in) brings them, signed; library = "" switches that off.
 # [shop]
 # folders = ["../our-nodes"]
+# library = ""
 
 [cache]
 ttl = "5m"

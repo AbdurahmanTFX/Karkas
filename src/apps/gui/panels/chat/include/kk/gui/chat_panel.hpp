@@ -39,6 +39,7 @@ class ChatPanel {
     std::vector<ui::MdPiece> words;  // of an assistant; a command has its output
     std::vector<ui::TextSpan> spans;
   };
+  [[nodiscard]] ChatScope whole() const;  // the project, or the block its tab is of
   void sync();  // cache_ and what is read from it, when the conversation or the palette changed
   [[nodiscard]] Shown read(std::size_t i) const;
   void conversation(const Model* m, bool inside_editor);

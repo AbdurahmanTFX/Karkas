@@ -1,11 +1,15 @@
 #pragma once
 // What a plan and the laying of its code have in common.
+#include <algorithm>
+#include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "kk/base/error.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/shop/catalogue.hpp"
@@ -21,8 +25,40 @@ std::map<std::string, std::string> files_in(const project::Schema& s, const std:
 // project's own now, nothing replaces them.
 std::string untouched_variant(const project::Schema& s, const std::string& block, const Node& n);
 bool same_as_given(const project::Schema& s, const std::string& path, const std::string& text);  // git may have changed the ends of lines
-// Why the code of `variant` cannot come in the place of that of `has`: a file somebody else wrote stands where one of it belongs. "": it can.
-std::string in_the_way(const project::Schema& s, const std::string& block, const Node& n, const std::string& has, const std::string& variant);
+// Why the code of `variant` cannot come in the place of the files the library laid there: one somebody else wrote stands where one of it
+// belongs. "": it can.
+std::string in_the_way(const project::Schema& s, const std::string& block, const Node& n, const std::set<std::string>& had, const std::string& variant);
+
+project::Scalar written(std::string value);
+// The card of a node in this variant, without its formula: that comes with the code it was written for. A card without code names the
+// language that was asked for, lest code in another one is laid for it.
+project::Block card_of(const project::Schema& s, const Node& n, const std::string& id, const std::string& variant, const std::string& asked = {});
+std::string plain_card(const project::Block& b);  // its lines without the formula
+
+// The note of a block nobody asked for: another one of the library works with it (docs/adr/0112).
+inline constexpr std::string_view kCameWith = "came with ";
+inline bool came_along(const project::Block& b) {
+  return std::ranges::any_of(b.notes, [](const project::TextItem& n) { return n.text.starts_with(kCameWith); });
+}
+
+// What the library laid into a project, by block: .karkas/library.json (docs/adr/0112). It tells later whether somebody has changed the code,
+// also when the library has another version by then.
+struct Received {
+  std::string node, variant;
+  int version = 0;
+  int forced = 0;      // a person said that this version comes in its place, whatever was changed
+  bool along = false;  // nobody asked for it
+  std::string card;    // as the library gave it
+  std::map<std::string, std::string> files;  // from the root of the project -> the sum of the text
+  bool operator==(const Received&) const = default;
+  [[nodiscard]] std::set<std::string> paths() const;
+};
+using Record = std::map<std::string, Received>;
+Record read_record(const std::filesystem::path& root);
+VoidResult write_record(const std::filesystem::path& root, const Record& r);
+Received received(const project::Schema& s, const project::Block& b, const Node& n, const std::string& variant);
+// "blocks/cache/cache.py was changed since it was taken"; "": all of it stands there as it was given.
+std::string changed_since(const std::filesystem::path& root, const Received& r);
 // The base the origin of a card names, or none.
 inline std::vector<std::string> bases_named(const project::ShopOrigin& from) { return from.base.empty() ? std::vector<std::string>{} : std::vector{from.base}; }
 

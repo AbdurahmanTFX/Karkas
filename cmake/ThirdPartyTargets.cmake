@@ -10,6 +10,13 @@ set_target_properties(kk_ts_cpp PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CO
 target_compile_options(kk_ts_cpp PRIVATE -w -O2)
 target_link_libraries(kk_ts_cpp PUBLIC kk_tree_sitter)
 
+add_library(kk_monocypher STATIC
+  "${monocypher_SOURCE_DIR}/src/monocypher.c"
+  "${monocypher_SOURCE_DIR}/src/optional/monocypher-ed25519.c")
+target_include_directories(kk_monocypher SYSTEM PUBLIC "${monocypher_SOURCE_DIR}/src" "${monocypher_SOURCE_DIR}/src/optional")
+set_target_properties(kk_monocypher PROPERTIES C_STANDARD 99 POSITION_INDEPENDENT_CODE ON)
+target_compile_options(kk_monocypher PRIVATE -w -O2)
+
 # The grammars of TypeScript, TSX, Rust and Java (docs/adr/0067), one library for the four.
 add_library(kk_ts_more STATIC
   "${tree_sitter_typescript_SOURCE_DIR}/typescript/src/parser.c"

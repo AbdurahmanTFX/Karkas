@@ -8,10 +8,10 @@ fn      dock_space() -> void
 fn      begin(t, title, open, bg, padding, extra) -> bool
 fn      menu_items(t) -> void
 fn      alone() -> bool
-fn      header(t, title) -> bool
 fn      tab_visible(key) -> bool
 fn      show_tab(key, on) -> void
 fn      dock_new(t) -> void
+fn      header(t, title, own) -> bool
 call    apps.gui.state:settings_changed
 call    apps.gui.window:enabled
 call    apps.gui.window:virtual_positions

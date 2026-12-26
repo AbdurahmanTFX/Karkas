@@ -1,6 +1,6 @@
 # 0096 — The shop of nodes: ready blocks chosen by what they guarantee
 
-Status: accepted
+Status: accepted; the blocks are not embedded any more (ADR 0116)
 
 ## Context
 

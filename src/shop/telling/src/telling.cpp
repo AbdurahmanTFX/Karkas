@@ -133,10 +133,16 @@ std::string node_text(const Catalogue& c, const Node& n, bool russian) {
     if (x != &n) comes.push_back(x->id);
   }
   if (!n.block) return fmt::format("{}, a kit: {}\nbrings: {}\ntake it: karkas shop take {}\n", n.id, purpose_of(n, russian), base::join(comes, ", "), n.id);
-  auto out = fmt::format("{}, version {}: {}\n", n.id, n.version, purpose_of(n, russian));
+  auto out = fmt::format("{}, version {}{}: {}\n", n.id, n.version, n.author.empty() ? "" : ", by " + n.author, purpose_of(n, russian));
   std::vector<std::string> functions;
   for (const auto& p : n.block->ports) functions.push_back(p.signature());
-  out += "functions: " + base::join(functions, "; ") + "\nguarantees:\n";
+  out += "functions: " + base::join(functions, "; ") + "\n";
+  if (!n.modes.empty()) {
+    const auto width = std::ranges::max(n.modes, {}, [](const Mode& m) { return m.id.size(); }).id.size();
+    out += "modes:\n";
+    for (const auto& m : n.modes) out += fmt::format("  {:<{}}  {}\n", m.id, width, russian && !m.ru.empty() ? m.ru : m.text);
+  }
+  out += "guarantees:\n";
   for (std::size_t i = 0; i < n.block->gives.size(); ++i) {
     const auto& g = n.block->gives[i];
     const auto ru = n.gives_ru.find(g.id);
@@ -144,6 +150,16 @@ std::string node_text(const Catalogue& c, const Node& n, bool russian) {
     const auto text = russian && ru != n.gives_ru.end() ? ru->second : i < n.block->invs.size() ? n.block->invs[i].text : "";
     out += fmt::format("  G{}  {}\n      {}, {}\n", g.id, text, g.claim.str(), plural(static_cast<std::size_t>(cases), "case"));
   }
+  const auto in = [&](const std::string& text, const std::string& ru) { return russian && !ru.empty() ? ru : text; };
+  std::vector<std::string> limits, rights;
+  for (const auto& l : n.limits) limits.push_back(in(l.text, l.ru));
+  if (!limits.empty()) out += "limits: " + base::join(limits, "; ") + "\n";
+  for (const auto& r : n.rights) rights.push_back(r.kind + ", " + in(r.why, r.ru));
+  if (!rights.empty()) out += "beside computing: " + base::join(rights, "; ") + "\n";
+  std::vector<std::string> spoken;
+  for (const auto& s : n.speaks) spoken.push_back(fmt::format("{}{} {} {}", s.function, s.parameter.empty() ? "" : "." + s.parameter, s.parameter.empty() ? "gives" : "is", s.type));
+  for (const auto& t : n.turns) spoken.push_back(fmt::format("{} turns {} into {}{}", t.function, t.from, t.to, t.loses.empty() ? "" : " and loses " + t.loses));
+  if (!spoken.empty()) out += "common types: " + base::join(spoken, "; ") + "\n";
   std::vector<std::string> code;
   for (const auto& v : n.variants()) {
     const double noticed = n.noticed(v);
@@ -154,9 +170,30 @@ std::string node_text(const Catalogue& c, const Node& n, bool russian) {
   out += "code: " + (code.empty() ? "none yet, the card says what it guarantees" : base::join(code, ", ")) + "\n";
   for (const auto& x : n.bases) out += fmt::format("on {}: {} (base={})\n", x.name, russian && !x.ru.empty() ? x.ru : x.text, x.id);
   if (!comes.empty()) out += fmt::format("works with: {} (come{} too)\n", base::join(comes, ", "), comes.size() == 1 ? "s" : "");
+  if (!n.about(russian).empty()) out += fmt::format("how to use it: karkas shop about {}\n", n.id);
   out += fmt::format("take it: karkas shop take {0}, or a new card with the line `origin shop:{0}`\n", n.id);
   return out;
 }
+
+namespace {
+
+Result<std::string> about_text(const Node& n, const std::string& language, bool russian) {
+  auto text = n.about(russian);
+  if (text.empty()) text = n.about(!russian);
+  if (text.empty()) return fmt::format("{0} has no description yet: karkas shop show {0}\n", n.id);
+  std::vector<std::string> have;
+  for (const auto& v : n.variants()) {
+    if (!n.example(v).empty()) have.push_back(v);
+  }
+  text = std::string(base::trim(text)) + "\n";
+  if (language.empty()) return have.empty() ? text : text + fmt::format("\nan example: karkas shop about {} --lang {}\n", n.id, base::join(have, " | "));
+  const auto files = n.example(language);
+  if (files.empty()) return fail("shop", fmt::format("{} has no example in {}{}", n.id, language, have.empty() ? "" : ", but in " + base::join(have, ", ")));
+  for (const auto& [name, code] : files) text += fmt::format("\n{}, {}:\n\n```{}\n{}\n```\n", name, language_name(language), language, base::trim(code));
+  return text;
+}
+
+}  // namespace
 
 std::string to_text(const Choice& c) {
   std::string out;
@@ -183,6 +220,43 @@ std::string to_text(const Family& f) {
   return out;
 }
 
+std::string types_text(const Catalogue& c, bool russian) {
+  std::string out;
+  for (const auto& t : c.types) {
+    out += fmt::format("{}: {}\n", t.id, russian && !t.ru.empty() ? t.ru : t.means);
+    std::vector<std::string> gives, takes, turns;
+    for (const auto& n : c.nodes) {
+      for (const auto& s : n.speaks) {
+        if (s.type == t.id) (s.parameter.empty() ? gives : takes).push_back(n.id + "." + s.function + (s.parameter.empty() ? "" : "." + s.parameter));
+      }
+      for (const auto& x : n.turns) {
+        if (x.from == t.id) turns.push_back(fmt::format("{} ({}.{})", x.to, n.id, x.function));
+      }
+    }
+    if (!gives.empty()) out += "  given by " + base::join(gives, ", ") + "\n";
+    if (!takes.empty()) out += "  taken by " + base::join(takes, ", ") + "\n";
+    if (!turns.empty()) out += "  becomes " + base::join(turns, ", ") + "\n";
+  }
+  return out;
+}
+
+std::string to_text(const Catalogue& c, const Way& w, bool russian) {
+  const auto means = [&](const std::string& id) {
+    const auto* t = c.type(id);
+    return fmt::format("{}: {}\n", id, t == nullptr ? "" : russian && !t->ru.empty() ? t->ru : t->means);
+  };
+  if (w.steps.empty()) return means(w.from) + "both speak it: hand it on as it is, only its form may need another name\n";
+  auto out = means(w.from) + means(w.to);
+  std::vector<std::string> nodes;
+  for (const auto& s : w.steps) {
+    const auto port = std::ranges::find(s.node->block->ports, s.turn->function, &project::Port::name);
+    out += fmt::format("{} -> {}: {}.{}{}\n", s.turn->from, s.turn->to, s.node->id, port == s.node->block->ports.end() ? s.turn->function : port->signature(),
+                       s.turn->loses.empty() ? "" : ", LOSES " + s.turn->loses + ": ask the human first");
+    if (std::ranges::find(nodes, s.node->id) == nodes.end()) nodes.push_back(s.node->id);
+  }
+  return out + fmt::format("take it: karkas shop take {}\n", base::join(nodes, " "));
+}
+
 std::string offer_text(const std::vector<const Node*>& nodes, bool open) {
   if (nodes.empty()) return {};
   std::string out =
@@ -204,13 +278,25 @@ std::string offer_text(const std::vector<const Node*>& nodes, bool open) {
   return out;
 }
 
+std::string to_text(const Taken& t) {
+  auto out = fmt::format("proposed {}: {}\n", t.change.id, base::join(t.blocks, ", "));
+  for (const auto& n : t.notes) out += "note: " + n + "\n";
+  return out + fmt::format("the cards and the code come with its approval: karkas approve {}\n", t.change.id);
+}
+
 Result<std::string> answer(const std::filesystem::path& root, const Catalogue& c, const Ask& ask, const std::string& from) {
-  if (!ask.take.empty()) {
+  if (ask.join == std::vector<std::string>{"types"}) return types_text(c, ask.russian);
+  if (c.nodes.empty()) return fail("shop", "no ready blocks lie on this computer yet: karkas shop update brings the library");
+  if (!ask.join.empty()) {
+    if (ask.join.size() != 2) return fail("shop", "join takes two: what gives and what takes, `camera_2d.update` `other.show.place`, or two common types");
+    const auto w = way(c, ask.join[0], ask.join[1], ask.how.language);
+    if (!w) return std::unexpected(w.error());
+    return to_text(c, *w, ask.russian);
+  }
+  if (!ask.take.empty() || ask.how.renew) {
     const auto taken = take(root, c, ask.take, ask.how, from);
     if (!taken) return std::unexpected(taken.error());
-    auto out = fmt::format("proposed {}: {}\n", taken->change.id, base::join(taken->blocks, ", "));
-    for (const auto& n : taken->notes) out += "note: " + n + "\n";
-    return out + fmt::format("the cards and the code come with its approval: karkas approve {}\n", taken->change.id);
+    return to_text(*taken);
   }
   if (!ask.needs.empty()) {
     std::vector<project::Claim> needs;
@@ -220,6 +306,11 @@ Result<std::string> answer(const std::filesystem::path& root, const Catalogue& c
       needs.push_back(std::move(*need));
     }
     return to_text(pick(c, needs));
+  }
+  if (!ask.about.empty()) {
+    const auto n = node_named(c, ask.about);
+    if (!n) return std::unexpected(n.error());
+    return about_text(**n, ask.how.language, ask.russian);
   }
   if (!ask.node.empty()) {
     const auto n = node_named(c, ask.node);
