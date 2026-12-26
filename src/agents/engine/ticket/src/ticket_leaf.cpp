@@ -1,5 +1,7 @@
 #include "ticket_run.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <fmt/format.h>
 #include <map>
 #include <string>
@@ -9,6 +11,7 @@
 
 #include "kk/agents/step_text.hpp"
 #include "kk/agents/worker.hpp"
+#include "kk/analysis/code_files.hpp"
 #include "kk/analysis/views.hpp"
 #include "kk/base/cancel.hpp"
 #include "kk/base/error.hpp"
@@ -20,6 +23,7 @@
 #include "kk/project/model.hpp"
 #include "kk/project/project_files.hpp"
 #include "kk/project/schema.hpp"
+#include "kk/project/tickets.hpp"
 #include "kk/shop/taking.hpp"
 
 namespace kk::agents {
@@ -34,6 +38,16 @@ namespace {
 std::string block_of_build_error(const project::Schema& s, const std::string& summary) {
   std::map<std::string, std::string> owner;
   std::map<std::string, std::string> by_stem;
+  const auto in_folder = [&](const std::string& file) {  // a block of Karkas' own beside imported ones
+    std::string best;
+    std::size_t longest = 0;
+    for (const auto& b : s.blocks) {
+      if (!b.has_code() || b.external() || b.dir.size() < longest || !file.starts_with(b.dir + "/")) continue;
+      best = b.id;
+      longest = b.dir.size();
+    }
+    return best;
+  };
   for (const auto& b : s.blocks) {
     for (const auto& f : b.file_list()) {
       owner[f] = b.id;
@@ -47,12 +61,18 @@ std::string block_of_build_error(const project::Schema& s, const std::string& su
     auto colon = line.find(':');
     if (colon != std::string::npos && colon != 0) {
       if (auto it = owner.find(line.substr(0, colon)); it != owner.end()) return it->second;
+      if (auto own = in_folder(line.substr(0, colon)); !own.empty()) return own;
     }
     for (const auto& name : build::link_error_names(line)) {
       if (auto it = by_stem.find(base::to_lower(name)); it != by_stem.end()) return it->second;
     }
   }
   return {};
+}
+
+// Imported code keeps its own build, which passes or fails as a whole, also for the blocks written beside it.
+bool beside_imported(const project::Schema& s) {
+  return std::ranges::any_of(s.blocks, [](const project::Block& b) { return b.external(); });
 }
 
 }  // namespace
@@ -190,7 +210,9 @@ TicketRun::Step TicketRun::check_work(Work& w) {
   if (auto step = stale_tests_fail(w); !step.goes_on()) return step;
   // The full build of an imported project fails: the block whose file an error names gets the errors
   // as its task (twice at most) instead of the human at once (ADR 0028).
-  if (!w.green && w.tr && !w.tr->build_ok && w.at.b->external() && full_build_.repairs < 2) return full_build_failed(w);
+  if (!w.green && w.tr && !w.tr->build_ok && w.tr->cut.empty() && beside_imported(*w.at.s)) {
+    if (auto step = full_build_failed(w); !step.goes_on()) return step;
+  }
   write_history(w);
   if (auto step = test_new_invariants(w); !step.goes_on()) return step;
   if (auto step = test_behavior(w); !step.goes_on()) return step;
@@ -207,13 +229,17 @@ TicketRun::Step TicketRun::check_work(Work& w) {
   return part_of_feature_done(w);
 }
 
-// A new source file of an imported block reaches the project's own build: Karkas adds it to the
+// A new source file of an imported block, or of one written beside such, reaches the project's own build: Karkas adds it to the
 // CMakeLists.txt that names the files of its folder (no worker may edit it; docs/adr/0030).
 void TicketRun::add_new_files(Work& w) {
-  if (!w.at.b->external()) return;
+  if (!beside_imported(*w.at.s)) return;
   auto& lo = w.lo;
   std::vector<std::string> files;
-  if (auto card = project::load_block_file(w.at.s->block_dir(current_) / "block.ksl", current_)) files = card->file_list();
+  if (!w.at.b->external()) {
+    for (const auto& f : analysis::collect_code_files(*w.at.s)) {
+      if (f.block == current_ && f.role == "impl" && !f.skeleton) files.push_back(f.path);
+    }
+  } else if (auto card = project::load_block_file(w.at.s->block_dir(current_) / "block.ksl", current_)) files = card->file_list();
   for (const auto& f : base::split(lo.files, ',')) files.emplace_back(base::trim(f));
   if (auto added = build::add_sources_to_build(desk_.root, files); !added.empty()) {
     desk_.note(id_, "Karkas added the new file(s) of " + current_ + " to the project's build: " + base::join(added, "; "));
@@ -245,7 +271,16 @@ void TicketRun::build_and_test(Work& w) {
   // Against the state before the ticket (docs/adr/0085): what was broken then is no failure of this block, and what
   // its work broke elsewhere does not end the plan — a later block of it may be the other half of the change, and
   // the check before closing sees the rest.
-  if (w.green || !w.tr || !before_.known) return;
+  if (w.green || !w.tr) return;
+  if (!before_.known) {
+    // Beside imported code there is no check from before the ticket. The part of this block is done when it compiles; whose errors stop the
+    // build comes later in the plan, or gets them after its last block (bugs.txt 34).
+    if (w.tr->build_ok || bug_ || !plan_.going || plan_.steps.empty() || !build::block_ok(*w.tr, current_)) return;
+    w.green = true;
+    w.verify = fmt::format("{} compiles; the project does not build yet for the errors of {}", current_, base::join(w.tr->broken, ", "));
+    desk_.note(id_, w.verify);
+    return;
+  }
   const bool ended = !w.tr->cut.empty();  // neither good nor bad: the check before closing has the word (docs/adr/0100)
   if (!ended && !build::block_ok(*w.tr, current_)) return;
   for (auto& r : build::regressions(s, before_, *w.tr)) w.broke.insert(std::move(r.text));
@@ -264,7 +299,9 @@ TicketRun::Step TicketRun::full_build_failed(const Work& w) {
   const auto& tr = w.tr;
   auto now = desk_.schema();  // the worker's card may have gained files in its run
   if (auto owner = block_of_build_error(now ? *now : s, tr->build_summary); !owner.empty()) {
-    ++full_build_.repairs;
+    // Its own second try is counted, not the first of another block. Outside of what the human limited the ticket to nobody is sent.
+    if (full_build_.sent[owner] >= 2 || !project::in_scope(limit_, owner)) return Step::next();
+    ++full_build_.sent[owner];
     if (owner != current_) {
       // This block's part is in place; the error is in another block's file.
       std::string what = lo.fix.empty() ? lo.cause : lo.fix;
@@ -280,7 +317,8 @@ TicketRun::Step TicketRun::full_build_failed(const Work& w) {
   }
   // No error names a block's file: the orchestrator gets the build's errors once, not the human at once
   // (Endless Sky's round 3 escalated on a linker error right after its last block; docs/adr/0030).
-  ++full_build_.repairs;
+  if (full_build_.asked >= 2) return Step::next();
+  ++full_build_.asked;
   std::string what = lo.fix.empty() ? lo.cause : lo.fix;
   part_done(what, lo.files);
   done_blocks_.push_back(current_);

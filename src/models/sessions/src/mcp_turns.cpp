@@ -484,6 +484,8 @@ std::string McpTurns::first_run(const std::string& ticket, int wait_s) const {
 std::string McpTurns::after_run(const std::string& ticket, const std::string& run, int wait_s) const {
   auto t0 = std::chrono::steady_clock::now();
   if (ticket.empty() || !project::TicketStore(root_).load(ticket)) wait_s = 0;  // no ticket to wait for
+  // A session Karkas started serves this run alone: it ends now, for the ticket waits for its cost (bugs.txt 31).
+  if (fs::exists(RunLauncher::marker(root_, run))) wait_s = 0;
   while (!ticket.empty()) {
     for (const auto& t : queue_.waiting()) {
       if (t.ticket != ticket || t.run == run || t.taken || fs::exists(RunLauncher::marker(root_, t.run))) continue;

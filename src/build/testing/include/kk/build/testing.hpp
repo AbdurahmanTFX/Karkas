@@ -26,7 +26,8 @@ struct TestRun {
   std::string text;            // compact summary for models
   std::string build_warnings;  // compressed compiler warnings of the files this build compiled
   // A failed build (docs/adr/0085): every error line, and the blocks with something that could not be built, sorted.
-  // Empty `broken` with a failed build: it failed as a whole (CMake did not configure, a project with its own build).
+  // Empty `broken` with a failed build: it failed as a whole (CMake did not configure, a build command of the project's own). With the
+  // project's own CMakeLists.txt it has the blocks the errors name and those asked for whose files do not compile (bugs.txt 34).
   std::vector<std::string> errors;
   std::vector<std::string> broken;
   // Why the build or the tests were ended before their end ("it wrote nothing for 600 s", "it was stopped"), "" when they were not

@@ -136,6 +136,7 @@ LeafOutcome run_wide(Desk& desk, const AgentSpec& spec, LeafToolHost& host, cons
   out.cost = res.cost;
   out.reads = res.reads;
   out.files = base::join(std::vector<std::string>(host.written().begin(), host.written().end()), ", ");
+  for (const auto& gone : host.removed()) desk.note(spec.ticket, gone);
   if (auto now = desk.schema(); now && host.api_written()) {
     // As after a worker (ADR 0020, 0029): constants of a frozen api/ keep it frozen; with auto_approve the program
     // freezes the api/ it let the agent change.

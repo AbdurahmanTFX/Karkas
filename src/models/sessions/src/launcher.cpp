@@ -394,9 +394,7 @@ bool RunLauncher::settle(int timeout_s) {
     {
       std::lock_guard lk(mu_);
       reap();
-      bool any = false;
-      for (const auto& [run, s] : sessions_) any = any || s.running;
-      if (!any) return true;
+      if (std::ranges::none_of(sessions_, [](const auto& of) { return of.second.running && !of.second.assistant; })) return true;
     }
     if (std::chrono::steady_clock::now() >= deadline) return false;
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -574,6 +572,7 @@ void RunLauncher::launch(const McpTurn& t) {
     s.log_from = size_ec ? 0 : log_size;
     s.err_from = err_ec ? 0 : err_size;
     s.client = client;
+    s.assistant = t.role == "assistant";
     s.turn = t.id;
     s.started = base::unix_now();
     s.told_slow = false;
@@ -623,6 +622,7 @@ void RunLauncher::launch(const McpTurn& t) {
   s.log_from = log_from;
   s.err_from = err_ec ? 0 : err_size;
   s.client = client;
+  s.assistant = t.role == "assistant";
   s.turn = t.id;
   s.started = base::unix_now();
   s.told_slow = false;

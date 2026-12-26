@@ -5,14 +5,16 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <iterator>
 #include <map>
-#include <nlohmann/json.hpp>
 #include <optional>
 #include <regex>
 #include <set>
 #include <spdlog/spdlog.h>
 
 #include "commands.hpp"
+#include "compile_commands.hpp"
+#include "own_build.hpp"
 #include "own.hpp"
 #include "kk/analysis/analyzer.hpp"
 #include "kk/analysis/cmake.hpp"
@@ -88,6 +90,45 @@ constexpr const char* kNoCommand =
 constexpr const char* kHangs =
     "Nobody knows what it would have said. Look at where it stopped for what waits there: for input, for a lock, for a loop to end. If it only "
     "works for so long without a word, give it more: [limits] silence_s in karkas.toml, in seconds, 0 = no limit\n";
+
+// A build that Karkas ran with the project's own CMakeLists.txt, block by block: `broken` where that can be known, and a build that passed
+// without a file of the blocks asked for has not shown that they compile. Returns what a reader has to know besides.
+Result<std::string> by_block(TestRun& out, const BuildResult& b, const OwnBuild& own, const fs::path& root, const std::vector<std::string>& blocks) {
+  if (!b.ok && b.failed.empty()) return std::string();  // CMake did not configure: nobody was compiled
+  const auto alone = own.compile(blocks, !b.ok);
+  if (!alone) return std::unexpected(alone.error());
+  if (!alone->cut.empty()) {
+    out.cut = alone->cut;
+    out.text = fmt::format("the compile check of {} is not finished: {}\n", base::join(blocks, ", "), alone->cut);
+    return std::string();
+  }
+  auto broken = b.ok ? std::set<std::string>{} : own.named(b);
+  // What a block outside of the build promises is missing for the CMakeLists.txt, not for the block.
+  for (const auto& id : alone->outside) broken.erase(id);
+  if (!alone->broken.empty()) {
+    broken.insert(alone->broken.begin(), alone->broken.end());
+    auto errors = build_errors(alone->log, root);
+    if (errors.empty()) errors.push_back(base::join({alone->broken.begin(), alone->broken.end()}, ", ") + ": error: the compiler ended without a word");
+    std::erase_if(errors, [&](const std::string& e) { return std::ranges::contains(out.errors, e); });
+    out.errors.insert(out.errors.begin(), errors.begin(), errors.end());  // of who is asked about, before those of others
+    if (errors.size() > 40) errors.resize(40);
+    out.build_summary = base::join(errors, "\n") + (b.ok || errors.empty() ? "" : "\n") + (b.ok ? "" : out.build_summary);
+    out.build_ok = false;
+  }
+  if (!out.build_ok) out.broken.assign(broken.begin(), broken.end());
+  std::string note;
+  if (!out.build_ok && !alone->ok.empty() && !broken.empty()) {
+    std::vector<std::string> fine;
+    std::ranges::set_difference(alone->ok, broken, std::back_inserter(fine));
+    if (!fine.empty()) note += fmt::format("{} compiles; what fails is in {}\n", base::join(fine, ", "), base::join(out.broken, ", "));
+  }
+  if (!alone->to_tell.empty()) {
+    note += fmt::format("NOT IN THE PROGRAM: no target of the project's CMakeLists.txt compiles {}. ", base::join({alone->to_tell.begin(), alone->to_tell.end()}, ", "));
+    note += alone->ok.empty() && alone->broken.empty() ? std::string() : std::string("Karkas compiled what was asked for by itself. ");
+    note += "The program is without this code until CMakeLists.txt names its files and the api/ folders they include\n";
+  }
+  return note;
+}
 
 // One build at a time per process (mutex) and per project (flock), 6.4.
 std::mutex g_build_mu;
@@ -228,120 +269,13 @@ std::vector<BlockTests> failed_tests_by_block(const std::string& output, const s
   return out;
 }
 
-namespace {
-
-// compile_commands.json of the project's own build: [project] compile_commands, the project root, the
-// build folder, or a folder right under it (a preset's binary dir, build/linux).
-std::optional<fs::path> find_compile_commands(const fs::path& root, const project::Config& cfg) {
-  std::vector<fs::path> cands;
-  if (!cfg.compile_commands.empty()) cands.push_back(root / cfg.compile_commands);
-  cands.push_back(root / "compile_commands.json");
-  cands.push_back(root / cfg.build_dir / "compile_commands.json");
-  std::error_code ec;
-  std::vector<fs::path> under;
-  if (fs::is_directory(root / cfg.build_dir, ec)) {
-    for (const auto& e : fs::directory_iterator(root / cfg.build_dir, ec)) {
-      if (e.is_directory(ec) && fs::is_regular_file(e.path() / "compile_commands.json", ec)) under.push_back(e.path() / "compile_commands.json");
-    }
-  }
-  std::sort(under.begin(), under.end());
-  cands.insert(cands.end(), under.begin(), under.end());
-  for (const auto& c : cands) {
-    if (fs::is_regular_file(c, ec)) return c;
-  }
-  return std::nullopt;
-}
-
-// A shell-like split of a "command" entry: blanks separate, quotes group, a backslash escapes (on Windows only a
-// quote: there it separates folders, C:\msys64\ucrt64\bin\g++.exe).
-std::vector<std::string> split_command(const std::string& cmd) {
-  std::vector<std::string> out;
-  std::string cur;
-  bool any = false;
-  char quote = 0;
-#ifdef _WIN32
-  const std::string_view escaped = "\"";
-#else
-  const std::string_view escaped;  // any
-#endif
-  for (std::size_t i = 0; i < cmd.size(); ++i) {
-    char c = cmd[i];
-    if (c == '\\' && i + 1 < cmd.size() && quote != '\'' && (escaped.empty() || escaped.find(cmd[i + 1]) != std::string_view::npos)) {
-      cur += cmd[++i];
-      any = true;
-    } else if (quote != 0) {
-      if (c == quote) quote = 0;
-      else cur += c;
-    } else if (c == '"' || c == '\'') {
-      quote = c;
-      any = true;
-    } else if (c == ' ' || c == '\t' || c == '\n') {
-      if (any) out.push_back(cur);
-      cur.clear();
-      any = false;
-    } else {
-      cur += c;
-      any = true;
-    }
-  }
-  if (any) out.push_back(cur);
-  return out;
-}
-
-// The compile command of a file without its outputs (object, dependency file): -fsyntax-only checks
-// the file, its warnings included, and writes nothing.
-std::vector<std::string> syntax_only(const std::vector<std::string>& argv) {
-  std::vector<std::string> out;
-  for (std::size_t i = 0; i < argv.size(); ++i) {
-    const auto& a = argv[i];
-    if (a == "-o" || a == "-MF" || a == "-MT" || a == "-MQ") {
-      ++i;
-      continue;
-    }
-    if (a == "-c" || a == "-MD" || a == "-MMD" || (a.starts_with("-o") && a.size() > 2)) continue;
-    out.push_back(a);
-  }
-  out.emplace_back("-fsyntax-only");
-  return out;
-}
-
-}  // namespace
-
 Result<TestRun> TestService::compile_check(const std::vector<std::string>& files) {
   if (!analysis::has_own_cmake(root_)) return build_and_test({}, true);
   auto cc = find_compile_commands(root_, cfg_);
   if (!cc) return build_and_test({}, true);
-  auto text = base::read_file(*cc);
-  if (!text) return build_and_test({}, true);
-  auto j = nlohmann::json::parse(*text, nullptr, false);
-  if (!j.is_array()) return build_and_test({}, true);
-  struct Entry {
-    fs::path dir;
-    std::vector<std::string> argv;
-  };
-  // One entry per file; a multi-config build lists one per configuration: the release one is preferred
-  // (the configuration a task usually asks to build without warnings).
-  std::map<fs::path, Entry> entries;
-  std::set<fs::path> release;
-  for (const auto& e : j) {
-    if (!e.is_object() || !e.contains("file") || !e.contains("directory")) continue;
-    fs::path dir = e["directory"].get<std::string>();
-    fs::path file = e["file"].get<std::string>();
-    if (file.is_relative()) file = dir / file;
-    Entry en{dir, {}};
-    if (e.contains("arguments") && e["arguments"].is_array()) {
-      for (const auto& a : e["arguments"]) en.argv.push_back(a.get<std::string>());
-    } else if (e.contains("command") && e["command"].is_string()) {
-      en.argv = split_command(e["command"].get<std::string>());
-    }
-    if (en.argv.empty()) continue;
-    auto key = base::normalize(file);
-    bool is_release = e.contains("output") && e["output"].is_string() && base::contains(e["output"].get<std::string>(), "Release");
-    if (!entries.contains(key) || (is_release && !release.contains(key))) {
-      entries.insert_or_assign(key, std::move(en));
-      if (is_release) release.insert(key);
-    }
-  }
+  const auto read = read_compile_commands(*cc);
+  if (!read) return build_and_test({}, true);
+  const auto& entries = *read;
   TestRun out;
   std::string log;
   std::vector<std::string> checked, missing;
@@ -450,14 +384,17 @@ Result<TestRun> TestService::check(const std::vector<std::string>& blocks, Span 
   bo.doctest_include = doctest_include(root_);
   bo.patience = patience();
   bo.targets = targets;
-  bo.keep_going = !own;
+  const std::string& own_command = cfg().verify_command.empty() ? cfg().build_command : cfg().verify_command;
+  // The project's own CMake, run by Karkas: it can be asked for more than whether it builds.
+  const bool own_run = own && own_cmake && own_command.empty();
+  bo.keep_going = !own || (own_run && whole);
+  if (own_run) bo.cmake_args.emplace_back("-DCMAKE_EXPORT_COMPILE_COMMANDS=ON");  // what it compiles, and how
   for (const auto& a : base::split(cfg().cmake_args, ' ')) {
     if (!base::trim(a).empty()) bo.cmake_args.emplace_back(base::trim(a));
   }
   // With its own build command the project builds itself (its presets, its build tree): a configure
   // by Karkas would start a second, full build next to it (ADR 0027). The quicker verify_command, when
   // there is one, checks the agents' work instead of the release build (ADR 0029).
-  const std::string& own_command = cfg().verify_command.empty() ? cfg().build_command : cfg().verify_command;
   auto b = no_command ? Result<BuildResult>(BuildResult{!cpp, false, cpp ? kNoCommand : "", "", "", {}})
            : own && !own_command.empty() ? build_command(own_command, root_, patience())
                                          : build(bo);
@@ -480,28 +417,36 @@ Result<TestRun> TestService::check(const std::vector<std::string>& blocks, Span 
   }
   project::StateStore store(root_);
   auto files = analysis::collect_code_files(*schema);
-  if (!b->ok) {
-    out.text = "build failed\n" + b->summary + "\n";
+  std::string note;  // what the build does not say of itself
+  if (own_run) {
+    const auto told = by_block(out, *b, OwnBuild(*schema, files, build_dir, patience()), root_, blocks);
+    if (!told) return std::unexpected(told.error());
+    note = *told;
+    if (!out.cut.empty()) return out;
+  }
+  if (!out.build_ok) {
+    out.text = "build failed\n" + out.build_summary + "\n" + note;
     std::vector<project::TestResult> rec;
     for (const auto& id : whole ? out.broken : blocks) {
       const auto* blk = schema->find(id);
       if (blk == nullptr || !blk->has_code()) continue;
+      if (own && !out.broken.empty() && !std::ranges::contains(out.broken, id)) continue;  // it compiles, others do not
       project::TestResult r;
       r.block = id;
       r.code_hash = analysis::block_test_hash(*schema, files, id);
       r.build_failed = true;
-      r.failures = base::split(b->summary, '\n');
+      r.failures = base::split(out.build_summary, '\n');
       if (r.failures.size() > 10) r.failures.resize(10);
       r.ts = base::unix_now();
       rec.push_back(std::move(r));
     }
     if (!rec.empty()) (void)store.record_tests(rec);
     // The whole project goes on with the tests of what was built; without a block to name nothing was.
-    if (!whole || out.broken.empty()) return out;
+    if (!whole || own || out.broken.empty()) return out;
   }
   if (span == Span::Build) {
     out.ok = true;
-    out.text = "build ok\n";
+    out.text = "build ok\n" + note;
     return out;
   }
   if (own && !own_cmake && cfg().test_command.empty() && (span != Span::Blocks || cfg().test_block_command.empty())) {
@@ -510,7 +455,11 @@ Result<TestRun> TestService::check(const std::vector<std::string>& blocks, Span 
                            schema->project.lang.value);
     return out;
   }
-  if (own) return own_tests(std::move(out), *schema, files, blocks, span);
+  if (own) {
+    auto run = own_tests(std::move(out), *schema, files, blocks, span);
+    if (run && !note.empty()) run->text.insert(std::min(run->text.size(), run->text.find('\n') + 1), note);  // behind the verdict, before a long output
+    return run;
+  }
   TestOptions to;
   to.source = root_;
   to.build_dir = build_dir;
@@ -593,10 +542,13 @@ Result<TestRun> TestService::own_tests(TestRun out, const project::Schema& schem
     hung = hung || r->hung;
     if (out.cut = r->cut; !out.cut.empty()) break;
   }
-  if (cfg().test_command.empty() && !few && base::contains(output, "No tests were found")) {
+  // ctest without a test ends well: "ok" was read as "tested" (bugs.txt 32).
+  if (!few && !bad && out.cut.empty() && base::contains(output, "No tests were found")) {
     out.ok = true;
-    out.text = "build ok; ctest found no tests: set [test] command in karkas.toml to the command that runs this "
-               "project's tests\n";
+    out.text = (cfg().test_command.empty() ? std::string("build ok; ctest found no tests: set [test] command in karkas.toml to the command that runs this "
+                                                         "project's tests\n")
+                                           : fmt::format("build ok; NOTHING WAS TESTED: {} found no tests\n", base::join(ran, "; "))) +
+               "Only the compiler has looked at this code: say so where you report, and name what it does not do yet\n";
     return out;
   }
   out.ok = !bad;

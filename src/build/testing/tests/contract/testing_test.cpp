@@ -2,8 +2,11 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <string>
+#include <vector>
 
 #include "kk/base/cancel.hpp"
 #include "kk/base/platform.hpp"
@@ -735,4 +738,181 @@ TEST_CASE("testing: the check of the whole project goes on after errors, names t
   CHECK_MESSAGE(r->ok, r->text);
   CHECK(r->broken.empty());
   CHECK(r->errors.empty());
+}
+
+namespace {
+
+// Imported code with a CMakeLists.txt of its own, and blocks of Karkas' own written beside it.
+void beside_project(const test::TempDir& d) {
+  own_project(d);
+  const auto block = [&](const std::string& name, const std::string& links, const std::string& api, const std::string& impl) {
+    test::write(d / ("blocks/" + name + "/block.ksl"), fmt::format("@block {0}\npurpose {0} of the game\nkind leaf\nthread any\nest S\n{1}", name, links));
+    test::write(d / ("blocks/" + name + "/api/" + name + ".hpp"), "#pragma once\n" + api);
+    test::write(d / ("blocks/" + name + "/impl/" + name + ".cpp"), impl);
+  };
+  block("quests", "fn next() -> int\n", "namespace quests {\nint next();\n}\n", "#include \"quests.hpp\"\nnamespace quests {\nint next() { return 1; }\n}\n");
+  block("house", "fn enter() -> int\ncall quests:next\n", "namespace house {\nint enter();\n}\n",
+        "#include \"house.hpp\"\n#include \"quests.hpp\"\nnamespace house {\nint enter() { return quests::next(); }\n}\n");
+}
+
+void game_of(const test::TempDir& d, const std::string& sources) {
+  test::write(d / "CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(own CXX)\nadd_executable(app src/main.cpp " + sources +
+                                        ")\ntarget_include_directories(app PRIVATE blocks/quests/api blocks/house/api)\n");
+}
+
+using Blocks = std::vector<std::string>;
+
+}  // namespace
+
+TEST_CASE("testing: a build that leaves a block out has not shown that it compiles (bugs.txt 32)") {
+  // Four new blocks of a game were reported done on the word of "build ok": the CMakeLists.txt named none of their files. They included
+  // headers that are nowhere, and the code they were to take over was deleted from its old place.
+  test::TempDir d{"leftout"};
+  beside_project(d);
+  const auto cmake = test::read(d / "CMakeLists.txt");
+  project::Config cfg;
+  build::TestService svc(d.path(), cfg);
+  for (const bool only_build : {true, false}) {
+    CAPTURE(only_build);
+    const auto r = svc.build_and_test({"house"}, only_build);
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+    CHECK_MESSAGE(r->ok, r->text);  // it compiles by itself, with the api/ of the block it uses
+    CHECK_MESSAGE(base::contains(r->text, "NOT IN THE PROGRAM: no target of the project's CMakeLists.txt compiles house."), r->text);
+    CHECK(base::contains(r->text, "Karkas compiled what was asked for by itself"));
+  }
+  test::write(d / "blocks/house/impl/house.cpp", "#include \"house.hpp\"\n#include \"quests.h\"\nnamespace house {\nint enter() { return quests::next(); }\n}\n");
+  const auto bad = svc.build_and_test({"house"}, true);
+  REQUIRE(bad);
+  CHECK_FALSE(bad->build_ok);
+  CHECK_FALSE(bad->ok);
+  CHECK(bad->broken == Blocks{"house"});
+  CHECK_MESSAGE(base::contains(bad->build_summary, "blocks/house/impl/house.cpp:2:10: fatal error: quests.h"), bad->build_summary);
+  CHECK(base::contains(bad->text, "NOT IN THE PROGRAM"));
+  // Another block is not at fault, and the project as its people build it is as it was.
+  const auto other = svc.build_and_test({"quests"}, true);
+  REQUIRE(other);
+  CHECK_MESSAGE(other->build_ok, other->text);
+  const auto all = svc.check_project();
+  REQUIRE(all);
+  CHECK(all->build_ok);
+  CHECK_MESSAGE(base::contains(all->text, "compiles house, quests."), all->text);
+  CHECK(test::read(d / "CMakeLists.txt") == cmake);
+  // Named by the build, nothing is said of it any more; nor of a file that another one includes.
+  test::write(d / "blocks/house/impl/house.cpp", "#include \"house.hpp\"\n#include \"../../quests/impl/quests.cpp\"\nnamespace house {\nint enter() { return quests::next(); }\n}\n");
+  game_of(d, "blocks/house/impl/house.cpp");
+  const auto in = svc.check_project();
+  REQUIRE(in);
+  CHECK_MESSAGE(in->build_ok, in->text);
+  CHECK_FALSE_MESSAGE(base::contains(in->text, "NOT IN THE PROGRAM"), in->text);
+}
+
+TEST_CASE("testing: a build of the project's own names the blocks that stop it (bugs.txt 34)") {
+  // Whoever repaired one of four broken blocks failed for the three others, and a stronger model after them.
+  test::TempDir d{"whose"};
+  beside_project(d);
+  game_of(d, "blocks/quests/impl/quests.cpp blocks/house/impl/house.cpp");
+  project::Config cfg;
+  build::TestService svc(d.path(), cfg);
+  const auto house = d / "blocks/house/impl/house.cpp";
+  const auto good = test::read(house);
+  SUBCASE("a file that does not compile") {
+    test::write(house, "#include \"house.hpp\"\nnamespace house {\nint enter() { return missing_name; }\n}\n");
+    const auto r = svc.build_and_test({"quests"}, true);
+    REQUIRE(r);
+    CHECK_FALSE(r->build_ok);
+    CHECK_FALSE(r->ok);
+    CHECK(r->broken == Blocks{"house"});
+    CHECK_MESSAGE(base::contains(r->text, "quests compiles; what fails is in house"), r->text);
+    const auto own = svc.build_and_test({"house"}, true);
+    REQUIRE(own);
+    CHECK(own->broken == Blocks{"house"});
+    CHECK_FALSE(base::contains(own->text, "house compiles"));
+  }
+  SUBCASE("every one of them, whichever the build came to first") {
+    test::write(house, "int enter() { return missing_name; }\n");
+    test::write(d / "blocks/quests/impl/quests.cpp", "int next() { return missing_too; }\n");
+    const auto all = svc.check_project();
+    REQUIRE(all);
+    CHECK(all->broken == Blocks{"house", "quests"});
+    CHECK_FALSE(all->ok);
+    for (const char* b : {"house", "quests"}) {
+      const auto r = svc.build_and_test({b}, true);
+      REQUIRE(r);
+      CHECK_MESSAGE(std::ranges::contains(r->broken, b), b);
+      CHECK_MESSAGE(base::contains(r->build_summary, std::string("blocks/") + b + "/impl/"), r->build_summary);
+    }
+  }
+  SUBCASE("a function that is nowhere: who calls it and who promises it") {
+    test::write(d / "blocks/quests/impl/quests.cpp", "#include \"quests.hpp\"\nnamespace quests {\nint other() { return 1; }\n}\n");
+    test::write(d / "src/main.cpp", "#include \"house.hpp\"\nint main() { return house::enter(); }\n");
+    const auto r = svc.build_and_test({"quests"}, true);
+    REQUIRE(r);
+    CHECK_FALSE(r->build_ok);
+    CHECK_MESSAGE((r->broken == Blocks{"house", "quests"}), r->text);
+    CHECK_FALSE(base::contains(r->text, "quests compiles"));
+  }
+  SUBCASE("a function that is missing because no target compiles its block is not the fault of that block") {
+    game_of(d, "blocks/house/impl/house.cpp");
+    test::write(d / "src/main.cpp", "#include \"house.hpp\"\nint main() { return house::enter(); }\n");
+    const auto r = svc.build_and_test({"quests"}, true);
+    REQUIRE(r);
+    CHECK_FALSE(r->build_ok);
+    CHECK_MESSAGE((r->broken == Blocks{"house"}), r->text);
+    CHECK_MESSAGE(base::contains(r->text, "quests compiles; what fails is in house"), r->text);
+    CHECK_MESSAGE(base::contains(r->text, "NOT IN THE PROGRAM: no target of the project's CMakeLists.txt compiles quests."), r->text);
+    const auto caller = svc.build_and_test({"house"}, true);  // nor when another one is asked about
+    REQUIRE(caller);
+    CHECK_MESSAGE((caller->broken == Blocks{"house"}), caller->text);
+    CHECK_FALSE(base::contains(caller->text, "NOT IN THE PROGRAM"));
+    test::write(d / "blocks/quests/impl/quests.cpp", "int next() { return missing_name; }\n");
+    const auto bad = svc.build_and_test({"quests"}, true);
+    REQUIRE(bad);
+    CHECK_MESSAGE((bad->broken == Blocks{"house", "quests"}), bad->text);
+  }
+  SUBCASE("a CMakeLists.txt that does not configure is nobody's") {
+    test::write(d / "CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(own CXX)\nadd_executable(app src/gone.cpp)\n");
+    const auto r = svc.build_and_test({"quests"}, true);
+    REQUIRE(r);
+    CHECK_FALSE(r->build_ok);
+    CHECK(r->broken.empty());
+  }
+}
+
+TEST_CASE("testing: a unity build compiles the files it takes together, and names decide by themselves (bugs.txt 32)") {
+  test::TempDir d{"unity"};
+  beside_project(d);
+  game_of(d, "blocks/house/impl/house.cpp blocks/quests/impl/quests.cpp");
+  project::Config cfg;
+  cfg.cmake_args = "-DCMAKE_UNITY_BUILD=ON";
+  build::TestService svc(d.path(), cfg);
+  const auto all = svc.check_project();
+  REQUIRE(all);
+  CHECK_MESSAGE(all->build_ok, all->text);
+  CHECK_FALSE_MESSAGE(base::contains(all->text, "NOT IN THE PROGRAM"), all->text);
+  test::write(d / "blocks/house/impl/house.cpp", "#include \"house.hpp\"\nnamespace house {\nint enter() { return missing_name; }\n}\n");
+  const auto r = svc.build_and_test({"quests"}, true);
+  REQUIRE(r);
+  CHECK_MESSAGE((r->broken == Blocks{"house"}), r->text);
+  CHECK(base::contains(r->text, "quests compiles; what fails is in house"));
+  // "warehouse.cpp" is not "house.cpp".
+  test::write(d / "blocks/house/impl/house.cpp", "#include \"house.hpp\"\nnamespace house {\nint enter() { return 1; }\n}\n");
+  test::write(d / "blocks/quests/impl/warehouse.cpp", "int goods() { return 1; }\n");
+  test::write(d / "blocks/quests/impl/quests.cpp", "#include \"warehouse.cpp\"\n#include \"quests.hpp\"\nnamespace quests {\nint next() { return goods(); }\n}\n");
+  game_of(d, "blocks/quests/impl/quests.cpp");
+  const auto left = svc.check_project();
+  REQUIRE(left);
+  CHECK_MESSAGE(base::contains(left->text, "compiles house."), left->text);
+}
+
+TEST_CASE("testing: ctest that finds no test has not said that they pass (bugs.txt 32)") {
+  test::TempDir d{"notests"};
+  own_project(d);
+  project::Config cfg;
+  cfg.test_command = "ctest --test-dir build --output-on-failure";
+  build::TestService svc(d.path(), cfg);
+  const auto r = svc.build_and_test({});
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+  CHECK(r->ok);  // a project may have none
+  CHECK_MESSAGE(base::contains(r->text, "NOTHING WAS TESTED: ctest --test-dir build --output-on-failure found no tests"), r->text);
+  CHECK_FALSE(base::contains(r->text, "): ok"));
 }

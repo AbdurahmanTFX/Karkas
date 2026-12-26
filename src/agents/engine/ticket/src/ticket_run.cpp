@@ -122,7 +122,8 @@ TicketRun::TicketRun(Desk& d, const project::Ticket& t, project::Schema with_car
       bug_(t.kind_enum() == project::TicketKind::Bug),
       request_(request_of(t)),
       fresh_(std::none_of(t.trail.begin(), t.trail.end(), [](const project::TrailEntry& e) { return e.type == project::TrailEntry::Type::Level; })),
-      limit_(t.scope.set ? project::scope_blocks(t.scope.value) : std::vector<std::string>{}),
+      begin_(t.scope.set ? project::scope_blocks(t.scope.value) : std::vector<std::string>{}),
+      limit_(t.origin.value == "assistant" ? std::vector<std::string>{} : begin_),
       limit_text_(base::join(limit_, ", ")),
       agent_(t.agent.set ? t.agent.value : std::string()),
       testers_(desk_.cfg.tester_on || agent_ == "tester"),
@@ -146,11 +147,13 @@ Result<std::string> TicketRun::run() {
   // (deterministic first, 0.2); later runs and anything that comes back up go to the orchestrator,
   // which may pick only inside the scope. Several blocks, or an agent the human named, are the orchestrator's
   // to place first (docs/adr/0072).
-  if (limit_.size() == 1 && agent_.empty() && !plan_.going &&
+  if (begin_.size() == 1 && agent_.empty() && !plan_.going &&
       fresh_) {
-    desk_.trail(id_, level_entry(0, "human", {{"at", "root"}, {"pick", limit_.front()}, {"why", "the human limited the request to this block"}}));
-    desk_.say(fmt::format("{}: scoped to {}", id_, limit_text_));
-    current_ = limit_.front();
+    const bool bound = !limit_.empty();
+    desk_.trail(id_, level_entry(0, bound ? "human" : "assistant",
+                                 {{"at", "root"}, {"pick", begin_.front()}, {"why", bound ? "the human limited the request to this block" : "the work begins here"}}));
+    desk_.say(fmt::format("{}: {} {}", id_, bound ? "scoped to" : "begins at", begin_.front()));
+    current_ = begin_.front();
   }
   if (auto end = build_asked()) return *end;
   if (whole_ && before_.known && agent_.empty() && !plan_.going && current_ == "root" && limit_.size() != 1) {

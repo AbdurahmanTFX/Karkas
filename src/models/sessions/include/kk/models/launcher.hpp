@@ -43,7 +43,8 @@ class RunLauncher {
   void start();  // the watcher thread
   void stop();   // stops watching, gives the sessions a moment to end with their runs, then ends them
   // Waits until no session it started is running (its result and cost are in costs.jsonl), at most `timeout_s`;
-  // true when none runs. The ticket's cost is read after it (docs/adr/0031).
+  // true when none runs. The ticket's cost is read after it (docs/adr/0031). The session of the assistant does not
+  // count: it waits itself for the ticket it started, each of the two would wait for the other (bugs.txt 31).
   bool settle(int timeout_s);
 
   // The command line of the session that serves the run of `t` (with `model` in place of the turn's); empty when no
@@ -99,6 +100,7 @@ class RunLauncher {
     std::string model_override;  // after a refusal: the stronger model the run goes on with
     int launches = 0;
     bool running = false;
+    bool assistant = false;      // it talks with the human and lasts as long as the work it started
     std::uintmax_t log_from = 0;  // where its stream starts in the run's log: the tries of a run share one file
     std::uintmax_t err_from = 0;  // the same in the run's .err
     std::shared_ptr<void> process;  // Windows: the base::win::Child of the session (docs/adr/0046)

@@ -964,3 +964,55 @@ TEST_CASE("mcp mode: a session for the assistant starts at once, nobody else wou
   CHECK(took("assistant") < std::chrono::milliseconds(1900));
   CHECK(took("worker") > std::chrono::milliseconds(1900));  // the session of a parent run may take it first
 }
+
+TEST_CASE("mcp mode: a ticket waits for the sessions of its agents, not for the assistant's, which waits for it (bugs.txt 31)") {
+  // The assistant has a ticket run and hears of its result as the answer to its call. The end of the ticket waited 30 s for that session.
+  const auto settles = [](const char* role) {
+    test::TempDir d{"launch_settle"};
+    const models::McpQueue q(d.path() / ".karkas" / "mcp");
+    test::write(d / "hold", "");
+    const auto fake = stand_in(d / "fake-hold", "while [ -e \"$KK_FAKE_OUT/hold\" ]; do sleep 0.05; done\n",
+                               ":wait\nif exist \"%KK_FAKE_OUT%\\hold\" (\nping -n 1 127.0.0.1 >nul\ngoto wait\n)\nexit /b 0\n");
+    base::set_env("KK_FAKE_OUT", d.path().string());
+    project::Config cfg;
+    cfg.mcp_launch = "custom";
+    cfg.mcp_launch_template = "\"" + fake.string() + "\" {run}";
+    models::RunLauncher l(d.path(), cfg);
+    auto t = waiting_turn(1);
+    t.role = role;
+    REQUIRE(q.put(t, "{}"));
+    l.start();
+    for (int i = 0; i < 200 && l.launched().empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    REQUIRE(l.launched().size() == 1);
+    const bool alone = l.settle(1);
+    std::filesystem::remove(d / "hold");
+    CHECK(l.settle(20));  // its session has ended
+    l.stop();
+    return alone;
+  };
+  CHECK(settles("assistant"));
+  CHECK_FALSE(settles("worker"));
+}
+
+TEST_CASE("mcp mode: a session Karkas started is let go when its run has ended, whatever the ticket does next (bugs.txt 31)") {
+  // Its cost is read when it has ended: held for the ticket's next run, which gets a session of its own, it held the ticket up.
+  test::TempDir d;
+  std::filesystem::create_directories(d.path() / ".karkas" / "runs");
+  project::TicketStore store(d.path());
+  REQUIRE(store.create(project::TicketKind::Feature, "human", "a limiter", {}, ""));
+  REQUIRE(base::write_file(d.path() / ".karkas" / "runs" / "W.jsonl", R"({"type":"run_start","ticket":"T-0001","role":"worker","block":"b"})" "\n"
+                                                                     R"({"type":"run_end","outcome":"terminal"})" "\n"));
+  models::McpTurns turns(d.path());
+  const auto waited = [&] {
+    const auto from = std::chrono::steady_clock::now();
+    const auto text = turns.next("W.jsonl", 2, false);
+    CHECK_MESSAGE(base::contains(text, "Run W.jsonl ended"), text);
+    CHECK_MESSAGE(base::contains(text, "Stop"), text);
+    return std::chrono::steady_clock::now() - from;
+  };
+  CHECK(waited() >= std::chrono::milliseconds(1900));  // who serves by hand goes on with the next one
+  const auto marker = models::RunLauncher::marker(d.path(), "W.jsonl");
+  std::filesystem::create_directories(marker.parent_path());
+  REQUIRE(base::write_file(marker, "\n"));
+  CHECK(waited() < std::chrono::milliseconds(1000));
+}

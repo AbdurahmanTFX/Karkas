@@ -593,3 +593,110 @@ TEST_CASE("imported ticket: an unowned test named only by filename or reported v
   CHECK_MESSAGE(base::contains(t, "status  closed"), t);
   CHECK(base::contains(t, "the tester updated the project's test(s) after game.scripts reported needs_tester"));
 }
+
+namespace {
+
+// Blocks of Karkas' own beside the imported ones, whose build stops for the errors of whoever has some (bugs.txt 34).
+struct BesideRig : LegacyRig {
+  BesideRig() {
+    for (const std::string b : {"quests", "house"}) {
+      p.card(b, "purpose the " + b + " of the game\nkind leaf\nthread main\nfn enter() -> int\n");
+      test::write(p / ("blocks/" + b + "/api/" + b + ".hpp"), "#pragma once\nnamespace " + b + " {\nint enter();\n}\n");
+      test::write(p / ("blocks/" + b + "/impl/" + b + ".cpp"), "#include \"" + b + ".hpp\"\nnamespace " + b + " {\nint enter() { return 1; }\n}\n");
+    }
+  }
+  static build::TestRun fails(const std::vector<std::string>& blocks) {
+    std::string summary;
+    for (const auto& b : blocks) summary += (summary.empty() ? "" : "\n") + ("blocks/" + b + "/impl/" + b + ".cpp:3:9: error: 'Cat' has no member named 'restart'");
+    build::TestRun r{false, false, summary, {}, "build failed\n" + summary + "\n"};
+    r.broken = blocks;
+    return r;
+  }
+  void plan(const std::string& first, const std::string& then) {
+    model.tool("dispatch", {{"block", first}, {"difficulty", "S"}, {"why", "its rooms"}, {"next", json::array({{{"block", then}, {"difficulty", "S"}, {"why", "its quests"}}})}});
+  }
+  [[nodiscard]] std::vector<std::string> tiers() const {
+    std::vector<std::string> out;
+    for (const auto& c : model.calls) out.push_back(c.tier);
+    return out;
+  }
+};
+
+const build::TestRun kGood{true, true, "", {}, "build ok; tests ok\n"};
+
+}  // namespace
+
+TEST_CASE("imported ticket: errors of another block are no failure of the worker, nor a reason for a stronger model (bugs.txt 34)") {
+  // T-0008 to T-0014 of a birthday game: four new blocks did not compile, and every worker of one failed for the three others.
+  BesideRig rig;
+  bool repaired = false;
+  rig.tests.fn = [&](const std::vector<std::string>&) { return repaired ? kGood : BesideRig::fails({"quests"}); };
+  rig.plan("house", "quests");
+  rig.worker_done("the house has rooms");
+  rig.model.then([&](const models::Request&) {
+    repaired = true;
+    return test::tool_response("report", {{"status", "done"}, {"fix", "the quests restart the cat"}, {"files", json::array()}, {"api", "unchanged"}});
+  });
+  const auto r = rig.engine->task("The player enters the house and gets quests");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  const auto t = rig.ticket();
+  CHECK_MESSAGE(base::contains(t, "status  closed"), t);
+  CHECK_MESSAGE(rig.model.calls.size() == 3, t);  // the orchestrator, and each worker once
+  CHECK(base::contains(t, "house compiles; the project does not build yet for the errors of quests"));
+}
+
+TEST_CASE("imported ticket: after the last block every block whose file has an error gets its errors, one after another (bugs.txt 34)") {
+  BesideRig rig;
+  std::vector<std::string> broken = {"house", "quests"};
+  rig.tests.fn = [&](const std::vector<std::string>&) { return broken.empty() ? kGood : BesideRig::fails(broken); };
+  const auto repairs = [&](const std::string& block) {
+    rig.model.then([&broken, block](const models::Request&) {
+      std::erase(broken, block);
+      return test::tool_response("report", {{"status", "done"}, {"fix", block + " calls the cat as it is"}, {"files", json::array()}, {"api", "unchanged"}});
+    });
+  };
+  rig.model.tool("dispatch", {{"block", "game.world"}, {"difficulty", "S"}, {"why", "a door on the island"}});
+  rig.worker_done("the island has a door");
+  repairs("house");
+  repairs("quests");
+  rig.model.tool("close", {{"verdict", "done"}});
+  const auto r = rig.engine->task("The island has a door to the house");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  const auto t = rig.ticket();
+  CHECK_MESSAGE(base::contains(t, "status  closed"), t);
+  CHECK(base::contains(t, "the full build fails in a file of house: its worker gets the errors"));
+  CHECK(base::contains(t, "the full build fails in a file of quests: its worker gets the errors"));
+}
+
+TEST_CASE("imported ticket: a block that cannot repair its errors gets them twice, and none outside of the human's limit gets any (bugs.txt 34)") {
+  BesideRig rig;
+  SUBCASE("twice at most") {
+    // Its files compile by themselves and the build stops in them all the same: only the ticket sees that.
+    rig.tests.fn = [&](const std::vector<std::string>&) {
+      const std::string summary = "src/game/world.cpp:9:3: error: 'mud_' was not declared in this scope";
+      build::TestRun r{false, false, summary, {}, "build failed\n" + summary + "\n"};
+      r.broken = {"game.world"};
+      return r;
+    };
+    rig.model.tool("dispatch", {{"block", "game.world"}, {"difficulty", "S"}, {"why", "a door on the island"}});
+    for (int i = 0; i < 8; ++i) rig.worker_done("done, as I see it");
+    const auto r = rig.engine->task("The island has a door to the house");
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+    const auto t = rig.ticket();
+    CHECK_FALSE_MESSAGE(base::contains(t, "status  closed"), t);
+    int sent = 0;
+    for (auto at = t.find("its worker gets the errors"); at != std::string::npos; at = t.find("its worker gets the errors", at + 1)) ++sent;
+    CHECK_MESSAGE(sent == 2, t);
+    CHECK_MESSAGE(base::contains(t, "status  escalated"), t);
+  }
+  SUBCASE("inside the limit only") {
+    rig.tests.fn = [&](const std::vector<std::string>&) { return BesideRig::fails({"quests"}); };
+    rig.worker_done("the house has rooms");
+    const auto r = rig.engine->task("The house has rooms", "house");
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+    const auto t = rig.ticket();
+    CHECK_FALSE_MESSAGE(base::contains(t, "its worker gets the errors"), t);
+    CHECK_MESSAGE(base::contains(t, "status  escalated"), t);
+    CHECK_MESSAGE(rig.model.calls.size() == 1, t);  // its worker did its part: nobody tried it again on a stronger model
+  }
+}

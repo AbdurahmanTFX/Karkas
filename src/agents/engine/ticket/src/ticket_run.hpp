@@ -233,6 +233,7 @@ class TicketRun {
   const bool bug_;
   const std::string request_;
   const bool fresh_;  // no agent has looked at it yet
+  const std::vector<std::string> begin_;  // the blocks of its scope: where the work begins
   const std::vector<std::string> limit_;  // the blocks the human limited it to (docs/adr/0034, 0072): the descent stays inside
   const std::string limit_text_;
   const std::string agent_;  // the one the human named (docs/adr/0072): the orchestrator picks the block, it takes the request there
@@ -282,7 +283,8 @@ class TicketRun {
 
   // Full builds of an imported project.
   struct {
-    int repairs = 0;      // sent back to a block (ADR 0028)
+    std::map<std::string, int> sent;  // how often a block got its errors as a task (ADR 0028)
+    int asked = 0;                    // and the orchestrator those that name no block
     std::string failure;  // no error of it names a block's file: for the orchestrator (ADR 0030)
     std::string retask;   // and for the worker it sends next
   } full_build_;

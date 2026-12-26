@@ -4,21 +4,27 @@
 #include <cstddef>
 #include <filesystem>
 #include <fmt/format.h>
+#include <iterator>
 #include <nlohmann/json.hpp>
 #include <regex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "kk/agents/sandbox.hpp"
 #include "kk/agents/types.hpp"
+#include "kk/analysis/code_files.hpp"
 #include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/edit/header_contract.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/piece.hpp"
+#include "kk/project/project_files.hpp"
+#include "kk/project/schema.hpp"
 #include "tool_answers.hpp"
 
 namespace kk::agents {
@@ -133,6 +139,38 @@ std::string unsafe_regex(std::string_view p) {
     }
   }
   return {};
+}
+
+constexpr std::size_t kMuchCode = 60;  // lines: less than this may go without a word
+
+// The lines of a code file that say something, trimmed: no brackets alone, no comments, no includes.
+std::vector<std::string> telling_lines(const std::string& text) {
+  std::vector<std::string> out;
+  for (const auto& line : base::split(text, '\n', false)) {
+    const auto t = base::trim(line);
+    if (t.size() < 8 || t.starts_with("//") || t.starts_with("*") || t.starts_with("/*") || t.starts_with("#")) continue;
+    out.emplace_back(t);
+  }
+  return out;
+}
+
+// The types and functions these lines define, the first ones: "PlayingScene, FishingScene, load_level and 12 more".
+std::string defined_in(const std::vector<std::string>& lines) {
+  static const std::regex type(R"(^(?:export\s+|pub\s+|final\s+|abstract\s+)*(?:class|struct|def|function|func|fn|trait|interface)\s+([A-Za-z_]\w*))");
+  static const std::regex method(R"(\b([A-Za-z_]\w*::~?[A-Za-z_]\w*)\s*\([^;]*$)");
+  std::vector<std::string> types, methods;
+  for (const auto& l : lines) {
+    if (l.size() > 400) continue;
+    std::smatch m;
+    auto& to = std::regex_search(l, m, type) ? types : methods;
+    if (m.empty() && !std::regex_search(l, m, method)) continue;
+    if (std::string name = m[1]; !l.ends_with(";") && std::ranges::find(to, name) == to.end()) to.push_back(std::move(name));
+  }
+  types.insert(types.end(), methods.begin(), methods.end());
+  constexpr std::size_t kNamed = 12;
+  const auto more = types.size() > kNamed ? types.size() - kNamed : 0;
+  if (more > 0) types.resize(kNamed);
+  return base::join(types, ", ") + (more > 0 ? fmt::format(" and {} more", more) : "");
 }
 
 }  // namespace
@@ -298,6 +336,56 @@ std::string LeafToolHost::contract_broken(const fs::path& file, const std::strin
   return {};
 }
 
+LeafToolHost::Loss LeafToolHost::lost_code(const fs::path& file, const std::string& before, const std::string& after) const {
+  const auto was = telling_lines(before);
+  const auto is = telling_lines(after);
+  if (was.size() < is.size() + kMuchCode) return {};  // written anew, not taken out
+  std::set<std::string> there(is.begin(), is.end());
+  std::vector<std::string> gone;
+  std::ranges::copy_if(was, std::back_inserter(gone), [&](const std::string& l) { return !there.contains(l); });
+  if (gone.size() < kMuchCode) return {};
+  // Moved code is no loss: its lines are in another file by now.
+  there.clear();
+  const auto take = [&](const fs::path& f) {
+    if (base::normalize(f) == base::normalize(file)) return;
+    if (const auto text = base::read_file(f)) {
+      auto lines = telling_lines(*text);
+      there.insert(std::make_move_iterator(lines.begin()), std::make_move_iterator(lines.end()));
+    }
+  };
+  if (const auto schema = project::load_schema(sb_.project())) {
+    for (const auto& f : analysis::collect_code_files(*schema)) take(schema->root / f.path);
+  }
+  for (const auto& w : written_) {  // a new file may be on no card yet
+    if (const auto p = sb_.resolve_read(w)) take(*p);
+  }
+  std::erase_if(gone, [&](const std::string& l) { return there.contains(l); });
+  if (gone.size() < kMuchCode) return {};
+  return {gone.size(), defined_in(gone)};
+}
+
+std::string LeafToolHost::keep_copy(const fs::path& file, const std::string& text) const {
+  const auto folder = sb_.project() / ".karkas" / "cache" / "removed";
+  const auto rel = base::rel_str(sb_.project(), file);
+  std::error_code ec;
+  for (int n = 1; n < 1000; ++n) {  // never over an older copy
+    const auto copy = folder / fmt::format("{:03}", n) / rel;
+    if (fs::exists(folder / fmt::format("{:03}", n), ec)) continue;
+    return base::write_file(copy, text) ? base::rel_str(sb_.project(), copy) : std::string();
+  }
+  return {};
+}
+
+std::vector<std::string> LeafToolHost::removed() const {
+  std::vector<std::string> out;
+  for (const auto& [file, f] : found_) {
+    if (f.loss.lines == 0) continue;
+    out.push_back(fmt::format("{} lines of code went from {} and are in no other file{}; {}", f.loss.lines, file, f.loss.names.empty() ? "" : ": " + f.loss.names,
+                              f.copy.empty() ? std::string("the file as it was could not be kept") : "the file as it was: " + f.copy));
+  }
+  return out;
+}
+
 ToolOutcome LeafToolHost::write_file(const nlohmann::json& in, bool edit) {
   auto p = sb_.resolve_write(base::json_text(in, "path"));
   if (!p) return err(p.error().message);
@@ -318,10 +406,33 @@ ToolOutcome LeafToolHost::write_file(const nlohmann::json& in, bool edit) {
     if (auto why = contract_broken(*p, content); !why.empty()) return err(why);
     api_written_ = true;
   }
+  // Code that goes and is nowhere else is lost for good where nobody keeps versions: said once before, and kept (bugs.txt 33: a worker
+  // told to remove the duplicates of a split cut 800 lines whose new blocks were still empty shells). Counted from the file as this run
+  // found it: many small edits come to the same.
+  Shrunk* mine = nullptr;
+  if (project::is_code_file(*p)) {
+    const auto before = base::read_file(*p);
+    mine = &found_.try_emplace(sb_.display(*p), Shrunk{before.value_or(""), false, {}, {}}).first->second;
+    const auto loss = lost_code(*p, mine->before, content);
+    if (loss.lines > 0 && !std::exchange(mine->asked, true)) {
+      return err(fmt::format(
+          "not written yet: {} lines of code would go from {} and are in no other file of the project{}. That a name is there too does not say that its code "
+          "is: read it. Code that belongs in another block stays here until it is there: leave it in, and name the block that has to take it in left (or "
+          "report needs_info). When your task wants it gone for good, send the same call again: the file as it was is kept.",
+          loss.lines, sb_.display(*p), loss.names.empty() ? "" : ": " + loss.names));
+    }
+    mine->loss = loss;
+    if (loss.lines > 0 && mine->copy.empty()) mine->copy = keep_copy(*p, mine->before);
+  }
   if (role_ == Role::Worker && sb_.flat() && !unmet_before_) unmet_before_ = unmet_names();
   if (auto r = base::write_file(*p, content); !r) return err(r.error().message);
   written_.insert(sb_.display(*p));
-  return ok(fmt::format("wrote {} ({} bytes)", sb_.display(*p), content.size()));
+  std::string kept;
+  if (mine != nullptr && mine->loss.lines > 0) {
+    kept = fmt::format("; {} lines of code are gone from the project with it, {}", mine->loss.lines,
+                       mine->copy.empty() ? std::string("and the file as it was could not be kept") : "the file as it was is kept as " + mine->copy);
+  }
+  return ok(fmt::format("wrote {} ({} bytes){}", sb_.display(*p), content.size(), kept));
 }
 
 }  // namespace kk::agents

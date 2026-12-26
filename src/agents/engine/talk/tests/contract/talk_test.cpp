@@ -170,6 +170,41 @@ TEST_CASE("talk: a bug goes to the agents with its facts, a ticket goes on with 
   CHECK(std::ranges::count(rig.progress, "T-0001: the work goes on") == 1);  // the window has its card by it
 }
 
+TEST_CASE("talk: the block the assistant names is where the work begins, no limit the human set (bugs.txt 35)") {
+  // T-0007 and T-0012 of a birthday game came back again and again: what they needed lay in the block beside the one the assistant had named.
+  Rig rig;
+  bool bug = false;
+  SUBCASE("a wish") {}
+  SUBCASE("a bug") { bug = true; }
+  rig.model.tool(bug ? "kk_debug" : "kk_task", {{bug ? "symptom" : "text", "the ring drops a frame when the mix is loud"}, {"block", "stream.ring"}});
+  rig.model.tool("report", {{"status", "not_here"}, {"cause", "the mix asks for more than it has"}});  // the worker
+  rig.model.tool("report", {{"status", "not_here"}, {"cause", "no block of the stream asks for frames"}});  // the navigator over it
+  rig.model.tool("dispatch", {{"block", "mix"}, {"difficulty", "S"}, {"why", "it asks for too much"}});
+  rig.model.tool("report", {{"status", "done"}, {"fix", "the mix asks for what there is"}});
+  rig.model.tool("close", {{"verdict", "done"}});
+  rig.model.text("Done.");
+  const auto r = rig.talk("a frame is lost when it is loud");
+  REQUIRE_MESSAGE(r, rig.asked());
+  const auto ticket = test::read(rig.p / ".karkas/tickets/T-0001.ksl");
+  CHECK_MESSAGE(base::contains(ticket, "pick=stream.ring why=\"the work begins here\""), ticket);
+  CHECK_FALSE(base::contains(ticket, "the human limited"));
+  CHECK_MESSAGE(base::contains(ticket, "pick=mix"), ticket);
+  for (std::size_t i = 1; i < rig.model.calls.size(); ++i) CHECK_FALSE_MESSAGE(base::contains(rig.request(i), "the human limited this ticket"), i);
+}
+
+TEST_CASE("talk: an agent the human named is not held in the block the assistant guessed either (bugs.txt 35)") {
+  Rig rig;
+  rig.model.tool("kk_task", {{"text", "the mix is louder"}, {"block", "stream.ring"}, {"agent", "worker"}});
+  rig.model.tool("dispatch", {{"block", "mix"}, {"difficulty", "S"}, {"why", "the volume is there"}});
+  rig.model.tool("report", {{"status", "done"}, {"fix", "louder"}});
+  rig.model.tool("close", {{"verdict", "done"}});
+  rig.model.text("Done.");
+  REQUIRE_MESSAGE(rig.talk("let the worker make it louder"), rig.asked());
+  const auto ticket = test::read(rig.p / ".karkas/tickets/T-0001.ksl");
+  CHECK_MESSAGE(base::contains(ticket, "agent   worker"), ticket);
+  CHECK_MESSAGE(base::contains(ticket, "pick=mix"), ticket);
+}
+
 TEST_CASE("talk: the conversation before the message goes along, by its sides (ADR 0098)") {
   Rig rig;
   rig.model.text("Then we do it with a counter.");

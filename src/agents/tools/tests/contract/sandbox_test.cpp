@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include <fmt/format.h>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -723,4 +724,78 @@ TEST_CASE("tools: a folder name with a backslash or a quote leaves the schemas o
   for (const auto& t : tools) CHECK_MESSAGE(nlohmann::json::accept(t.schema_json), t.schema_json);
   const auto schema = nlohmann::json::parse(tools[1].schema_json, nullptr, false);
   CHECK_MESSAGE(base::contains(schema.dump(), R"(the \"code\"/ring.cpp)"), schema.dump());
+}
+
+TEST_CASE("leaf tools: code that would be gone from the project is said once before it goes, and kept (bugs.txt 33)") {
+  // A worker was told to remove from a file of 1157 lines what a split had brought to new blocks. It cut 800 lines; the new blocks had the
+  // classes by name and hardly any of their code, no version control kept the old file, and the ticket ended as if the work were done.
+  test::FixtureCopy p("wavkit");
+  test::FakeTests tests;
+  const auto scene = [](const std::string& name, int from, int to) {
+    std::string out = "class " + name + " {\npublic:\n  void update(float dt) {\n";
+    for (int i = from; i < to; ++i) out += fmt::format("    position_{0} += speed_{0} * dt;\n", i);
+    return out + "  }\n};\n";
+  };
+  const auto menu = scene("MenuScene", 0, 20), playing = scene("PlayingScene", 100, 180), fishing = scene("FishingScene", 200, 280);
+  const auto file = p / "blocks/stream/ring/impl/scene.cpp";
+  test::write(file, menu + playing + fishing);
+  const auto host = [&] {
+    return agents::LeafToolHost(agents::Sandbox(wav(p), "stream.ring", agents::Role::Worker), agents::Role::Worker, tests, {"stream.ring"});
+  };
+  const auto write = [](agents::LeafToolHost& h, const std::string& path, const std::string& content) {
+    return h.call({"1", "write_file", nlohmann::json{{"path", path}, {"content", content}}.dump()});
+  };
+  SUBCASE("refused once with what goes, then done with a copy") {
+    auto h = host();
+    const auto first = write(h, "impl/scene.cpp", menu);
+    CHECK(first.is_error);
+    CHECK_MESSAGE(base::contains(first.content, "not written yet: 162 lines of code would go from impl/scene.cpp"), first.content);
+    CHECK(base::contains(first.content, "PlayingScene, FishingScene"));
+    CHECK_FALSE(base::contains(first.content, "MenuScene"));
+    CHECK(test::read(file) == menu + playing + fishing);
+    CHECK(h.removed().empty());
+    const auto second = write(h, "impl/scene.cpp", menu);
+    CHECK_FALSE_MESSAGE(second.is_error, second.content);
+    CHECK(test::read(file) == menu);
+    REQUIRE(h.removed().size() == 1);
+    CHECK(base::contains(h.removed().front(), "162 lines of code went from impl/scene.cpp"));
+    CHECK(test::read(p / ".karkas/cache/removed/001/blocks/stream/ring/impl/scene.cpp") == menu + playing + fishing);
+    CHECK(base::contains(second.content, ".karkas/cache/removed/001/blocks/stream/ring/impl/scene.cpp"));
+    // The next run that takes code out of the same file writes over no older copy.
+    test::write(file, menu + playing);
+    auto later = host();
+    CHECK(write(later, "impl/scene.cpp", menu).is_error);
+    CHECK_FALSE(write(later, "impl/scene.cpp", menu).is_error);
+    CHECK(test::read(p / ".karkas/cache/removed/001/blocks/stream/ring/impl/scene.cpp") == menu + playing + fishing);
+    CHECK(test::read(p / ".karkas/cache/removed/002/blocks/stream/ring/impl/scene.cpp") == menu + playing);
+  }
+  SUBCASE("the new place has the names and not the code") {
+    test::write(p / "blocks/stream/pump/impl/scenes.cpp", "class PlayingScene {\npublic:\n  void update(float) {}\n};\nclass FishingScene {\npublic:\n  void update(float) {}\n};\n");
+    auto h = host();
+    CHECK(write(h, "impl/scene.cpp", menu).is_error);
+  }
+  SUBCASE("code that was moved is no loss") {
+    test::write(p / "blocks/stream/pump/impl/playing.cpp", "#include \"pump.hpp\"\nnamespace playing {\n" + playing + "}\n");
+    auto h = host();
+    CHECK_FALSE(write(h, "impl/fishing.cpp", fishing).is_error);  // by this run, in a file of its own
+    const auto r = write(h, "impl/scene.cpp", menu);
+    CHECK_FALSE_MESSAGE(r.is_error, r.content);
+    CHECK(h.removed().empty());
+  }
+  SUBCASE("many small steps come to the same") {
+    auto h = host();
+    const auto cut = [&](int from, int to) {
+      return h.call({"1", "edit_file", nlohmann::json{{"path", "impl/scene.cpp"}, {"old", scene("", from, to).substr(43)}, {"new", "  }\n};\n"}}.dump()});
+    };
+    CHECK_FALSE_MESSAGE(cut(140, 180).is_error, "less than what is said");
+    const auto r = cut(240, 280);
+    CHECK_MESSAGE(r.is_error, r.content);
+    CHECK(base::contains(r.content, "80 lines of code would go"));
+  }
+  SUBCASE("a file that is written anew, and one of this run, go as they are") {
+    auto h = host();
+    CHECK_FALSE(write(h, "impl/scene.cpp", menu + scene("Playing", 300, 380) + scene("Fishing", 400, 480)).is_error);
+    CHECK_FALSE(write(h, "impl/draft.cpp", scene("Draft", 500, 600)).is_error);
+    CHECK_FALSE(write(h, "impl/draft.cpp", "int draft();\n").is_error);
+  }
 }

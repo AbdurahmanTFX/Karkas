@@ -1751,3 +1751,11 @@
 - One connection is one group and each model stands in it once, as "Opus 5.5", with what the project has it for at its right end. "Who works where", the toolbar of the schema and the chat's menu show the same list. The columns have names, Model and Thinks, and the
   list of the second begins with a sentence that says what it is. `karkas.toml` is written as before.
 - Checked: 2172 of 2172 tests, `karkas check` 0 errors and 25 warnings as before. In pictures of the Russian window: the page with one connection and with three, a choice made and written, the chat's two menus. Not checked: the light theme, the English window, Windows, a paid session.
+
+## A run of 135 minutes that came to nothing: five defects (2026-12-26, bugs.txt 31–35)
+
+- The user's word: why did Karkas take so long for the task, and why did it not finish it. The log of the run on an imported C++ game in mode mcp said it: new blocks reported as done that no target of its CMakeLists.txt compiled, workers that failed for the errors of other blocks and went up to the strong model,
+  30 s of waiting at the end of each ticket for the session that waited for the ticket, tickets held in a block the assistant had guessed, and 1157 lines of the game replaced by stubs without a word.
+- Repaired: what the build leaves out is compiled by itself and named; the errors of a build belong to the blocks whose files they are in; the wait is gone; the assistant's block is where the work begins; code that would be nowhere any more is said once before it goes, and kept.
+- Not covered: projects with a `[project] build_command` of their own, of which Karkas does not know what it compiles.
+- Checked: 2185 of 2185 tests on Linux, `karkas check` 0 errors and 25 warnings as before. On copies of that game in three states: a new block outside of the build is named and compiled by itself, the errors of `game.scenes.playing` are found and not charged to `game.scenes.house`. Not checked: a run with a paid model, Windows.

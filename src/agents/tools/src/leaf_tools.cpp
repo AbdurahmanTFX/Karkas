@@ -191,13 +191,20 @@ ToolOutcome LeafToolHost::run_tool(const nlohmann::json& in) const {
   return ok(fmt::format("exit {}{}\n{}", r->exit_code, r->timed_out ? " (stopped after 2 minutes)" : "", r->output));
 }
 
+namespace {
+
+// A build that passed: with its text where that says more, as that no target compiles a block (bugs.txt 32).
+std::string built(const build::TestRun& r) { return base::contains(r.text, "NOT IN THE PROGRAM") ? r.text : "build ok\n"; }
+
+}  // namespace
+
 ToolOutcome LeafToolHost::check_whole(bool only_build) {
   auto r = only_build ? tests_.build_and_test({}, true) : tests_.check_project();
   if (!r) return err(r.error().message);
   last_test_ = r->text;
   const auto now = project::load_schema(sb_.project());
   if (!r->cut.empty()) return ok(r->text);
-  if (r->build_ok) return ok((only_build ? std::string("build ok\n") : r->text) + own_warnings(sb_, r->build_warnings));
+  if (r->build_ok) return ok((only_build ? built(*r) : r->text) + own_warnings(sb_, r->build_warnings));
   return ok("build failed\n" + (now && !r->errors.empty() ? build::errors_by_block(*now, *r) : r->build_summary + "\n"));
 }
 
@@ -227,8 +234,9 @@ ToolOutcome LeafToolHost::build_or_test(bool only_build) {
   if (!only_build) last_test_ = r->text;
   if (!r->cut.empty()) return ok(r->text);  // ended before its end: no error of anybody
   if (only_build) {
-    return ok(r->build_ok ? (sources.empty() ? std::string("build ok\n") : r->text) + warn
-                          : "build failed\n" + r->build_summary + "\n" + build_hint(sb_, r->build_summary));
+    if (r->build_ok) return ok((sources.empty() ? built(*r) : r->text) + warn);
+    // The text has the errors, and who compiles in spite of them (bugs.txt 34).
+    return ok((r->text.starts_with("build failed\n") ? r->text : "build failed\n" + r->build_summary + "\n") + build_hint(sb_, r->build_summary));
   }
   if (!r->build_ok) return ok(r->text + build_hint(sb_, r->build_summary));
   const auto whose = sb_.block().empty() ? base::join(labels_, ", ") : sb_.block();

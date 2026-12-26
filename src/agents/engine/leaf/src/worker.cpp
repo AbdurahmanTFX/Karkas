@@ -191,6 +191,7 @@ class WorkerRun {
       api_ = {ApiAccess::Full, project::in_own_folders(approved_api_note(card_, files_only_), s_.project.dirs)};
     }
     if (host.api_written()) out_.api_note = settle_own_api(desk_, card_, api_.access);
+    for (const auto& gone : host.removed()) desk_.note(job_.ticket, job_.block + ": " + gone);
     out_.tokens += res.tokens;
     out_.cost += res.cost;
     out_.attempts = attempt;
@@ -254,6 +255,13 @@ class WorkerRun {
       out_.tests_ok = true;
       out_.test_text = job_.block + " builds and its tests pass; what still fails was broken before the ticket: " +
                        base::join(tr->broken.empty() ? std::vector<std::string>{"tests of other blocks"} : tr->broken, ", ") + "\n";
+      return true;
+    }
+    // Beside imported code nobody checks the project before a ticket, and its build stops for anybody's error. This block compiles, others do
+    // not: that is no failure of its worker, and no stronger model could do more about it (bugs.txt 34).
+    if (!job_.before.known && !tr->build_ok && beside_imported_ && build::block_ok(*tr, job_.block)) {
+      out_.tests_ok = true;
+      out_.test_text = fmt::format("{} compiles, and none of its tests ran: the project does not build for the errors of {}\n", job_.block, base::join(tr->broken, ", "));
       return true;
     }
     // A project test of no block fails: it may check the behaviour this ticket changes on purpose. No worker
@@ -327,6 +335,7 @@ class WorkerRun {
   // project's own build as the check (ADR 0027).
   const bool imported_ = card_.external();
   const bool files_only_ = !imported_ && project::flat_blocks(s_.project);
+  const bool beside_imported_ = std::ranges::any_of(s_.blocks, [](const project::Block& b) { return b.external(); });
   std::string tier_;
   int at_tier_ = 0;                // attempts on this tier
   std::string system_, context_, users_note_;
