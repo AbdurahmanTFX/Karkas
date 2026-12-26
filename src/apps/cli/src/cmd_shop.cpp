@@ -59,6 +59,12 @@ shop::Catalogue catalogue(const fs::path& root, const std::vector<std::string>& 
   return c;
 }
 
+// For whoever looks for a block or takes one: with what is new in the internet (docs/adr/0118).
+shop::Catalogue fresh_catalogue(const fs::path& root, const std::vector<std::string>& folders) {
+  say_fresh_library(root);
+  return catalogue(root, folders);
+}
+
 const shop::Node& node_or_die(const shop::Catalogue& c, const std::string& id) {
   const auto n = shop::node_named(c, id);
   if (!n) die(n.error().message);
@@ -380,7 +386,7 @@ int update(const fs::path& root, bool as_json) {
   if (cfg->shop.library.empty()) die("the library in the internet is switched off: [shop] library of karkas.toml is empty");
   const auto http = models::web_transport();
   const auto done = shop::update([&](const std::string& url, std::size_t most) { return models::fetch_text(*http, url, most); }, shop::library_store(),
-                                 {.address = cfg->shop.library, .keys = shop::library_keys()});
+                                 {.address = cfg->shop.library, .keys = shop::library_keys(), .at_once = 8});
   if (!done) die(done.error().message);
   if (as_json) {
     std::cout << shop::to_json(*done) << "\n";
@@ -534,7 +540,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
 
   const auto says = [&app](const shop::Ask& a) {
     const auto root = root_or_here(app);
-    out(shop::answer(root, catalogue(root, folders), a, "shop"));
+    out(shop::answer(root, fresh_catalogue(root, folders), a, "shop"));
   };
   cmd->add_subcommand("list", "every node, by group")->callback([says] { says({.russian = russian}); });
 
@@ -551,7 +557,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   asked->add_flag("--json", as_json, "the answer in one line of JSON, for a program");
   asked->callback([&app] {
     wanted.words = base::join(words, " ");
-    const auto c = catalogue(app.root(), folders);
+    const auto c = fresh_catalogue(app.root(), folders);
     const auto r = engine(app)->advise(c, wanted, russian ? "Russian" : "");
     if (!r) out(std::unexpected(r.error()));
     std::cout << (as_json ? agents::to_json(*r) + "\n" : advised_text(c, *r));
@@ -601,7 +607,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   take->add_flag("--anyway", ask.how.anyway, "into a project with imported code too: replacing code that works is your decision");
   take->callback([&app] {
     const auto root = app.root();
-    out(shop::answer(root, catalogue(root, folders), ask, "human"));
+    out(shop::answer(root, fresh_catalogue(root, folders), ask, "human"));
   });
 
   auto* renew = cmd->add_subcommand("renew", "proposes the change (C-NNNN) that brings the newest version of blocks the project took, of all of them without names; karkas approve lays their code. Code that was changed in the project stays");
@@ -611,7 +617,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     const auto root = app.root();
     if (ask.how.anyway && nodes.empty()) die("--anyway replaces code you changed: name the blocks");
     ask.how.renew = true;
-    const auto r = shop::take(root, catalogue(root, folders), nodes, ask.how, "human");
+    const auto r = shop::take(root, fresh_catalogue(root, folders), nodes, ask.how, "human");
     if (!r) die(r.error().message);
     std::cout << shop::to_text(*r);
   });

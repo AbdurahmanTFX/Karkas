@@ -1730,3 +1730,15 @@
   the owner.
 - Checked: the full suite (2157 tests). On this computer with a trial key and the real program: a block handed in, downloaded by a moderator (the same bytes), tried, approved, signed in the window, brought by `karkas shop update`; the site's 55 tests; the two readers of an archive against each
   other on about 96,000 damaged ones. Not checked: the new site on Cloudflare, `library-check.yml` with a zip, Windows.
+
+## An AI searches the library of the internet; version 0.5.0 (2026-12-26)
+
+- The user's word: put the new site and the zip library online, make its search as good as the one in the window, and release 0.5.0 once an AI finds blocks in the library of the internet for whoever is signed in, not only on this computer.
+- **The site is live** with the 34 blocks as zip, signed anew (catalogue 7, format 2). Its search stands in a bar that stays: words in any form, slips, the wrong keyboard layout, Topic, Language, Base and Access as lists with a search of their own.
+- **An AI searches what is in the internet now** (ADR 0118, C-0106 to C-0108): `kk_shop` of the MCP server and of the chat, the architect, "Find with AI" and the commands `shop find`, `list`, `show`, `take`, `renew` bring what is new first, at most every ten minutes, and say in the last line what they
+  looked through. Without a sign-in or the internet they search the blocks on this computer and say that.
+- Two bugs found on the way. The chat (`karkas talk` and the window) had no `kk_shop` and no tools for guarantees at all, as it read an index without a schema. A library folder that a person had filled would have been written over by an update; it is refused now.
+- **T-0026 is repaired**: a program that ended while its line in /proc was read ended Karkas too, the window as well. It came up a second time in the suite.
+- The pictures of the READMEs show the present window; both READMEs, `docs/features` and the manual name the online library and who searches it.
+- Checked on the live site: all 69 files are the ones that were made; the program brings the 34 blocks into an empty folder; a trial account handed in a block with the program and an archive of 500 KB through the page's own way, read them back byte for byte, took one back, and was removed
+  with all it had sent. `kk_shop`, `karkas shop find`, `karkas design` and `karkas talk` found `login`, `passwords` and `sessions` with an empty folder on this computer, the agents with a stand-in for the model. Not checked: a paid model, a moderator's decision at the live address, the light theme.

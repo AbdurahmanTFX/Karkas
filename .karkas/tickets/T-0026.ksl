@@ -1,8 +1,11 @@
 @ticket T-0026
 kind    bug
 origin  agent
-status  open
+status  closed
 symptom Karkas aborts when a program ends at the moment its family is looked up in /proc
 fact    found at src/base/os/src/family.cpp:39
 fact    evidence program(pid) reads /proc/<pid>/stat with istreambuf_iterator; when the process is gone between open and read, libstdc++ throws __ios_failure ("basic_filebuf::underflow error reading the file: No such process") and nothing catches it. Seen once in a run of the whole suite on 2026-12-26: base.os runner test "a program that does not end when it is asked to is ended after its time" was aborted; alone it passes.
 fact    block base.os
+--- result
+status  closed
+note    Repaired: a line of /proc is read so that a program that ends meanwhile leaves it empty, nothing is thrown

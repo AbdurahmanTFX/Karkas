@@ -1,0 +1,8 @@
+@change C-0108
+from    mcp
+reason  A file of the library may be waited for less long than any other (ADR 0118)
+status  approved
+--- diff
+~ @block models.client
+- fn      fetch_text(transport, url, most) -> Result<string>
++ fn      fetch_text(transport, url, most, timeout_s) -> Result<string>

@@ -66,19 +66,23 @@ inv     a single track with gain 1.0 passes through unchanged
 
 ## A library of ready blocks
 
-Sign-in, sessions, permissions, a cache, a job queue, retries, search, undo, settings and others: 28 blocks and 4 kits (a web
+Sign-in, sessions, permissions, a cache, a job queue, retries, search, undo, settings and others: 30 blocks and 4 kits (a web
 service, a worker, a desktop editor, a game). Each comes with its guarantees, with code in C++, Python and JavaScript (passwords in the
 last two), and with tests that were measured: how many small wrong changes of the code do they notice?
 
 - **Describe the block you need**, in a few words or line by line, by its functions and guarantees. Each line is answered at once
   and without a model. A model reads the library for you only when you ask it to.
+- **An AI finds them too**: the chat, the architect that designs your project, and an AI client of your own through MCP. While you are
+  signed in they search the library as it is in the internet now, not only what this computer has, and say which of the two it was
+  ([ADR 0118](adr/0118-an-ai-searches-the-library-of-the-internet.md)).
 - **Choose the variant**: the language, and what the code stands on. On SQLite a cache, a job queue, sessions and three
   more survive a restart; passwords also come on Argon2id.
 - **The blocks come from the internet**, none is built into the program. In the window the library opens after you sign in with GitHub or Google, and the first look brings the blocks;
   later the small arrows over the list bring what is new, in a terminal `karkas library update` does. The catalogue is
   signed and every block is checked against it. The blocks lie on your computer and need no network after that
   ([ADR 0105](adr/0105-the-library-in-the-internet.md)). Every block is one zip. A moderator
-  downloads it and reads it, the owner of the library signs it, then everybody gets it
+  downloads it and reads it, the owner of the library signs it, then everybody gets it. All of them can be searched and read on
+  [the site of the library](https://karkas-library.abdurahmanilahunov.workers.dev), and a block of your own is handed in there or from the window
   ([ADR 0107](adr/0107-a-moderator-stands-before-the-library.md), [ADR 0117](adr/0117-a-block-travels-as-a-zip.md)).
 - A block comes into the project as a change you approve, and nobody is paid to write it again. Your own blocks make a library of
   your own ([ADR 0096](adr/0096-the-shop-of-nodes.md), [ADR 0103](adr/0103-the-library-of-ready-blocks.md)).

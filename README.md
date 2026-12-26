@@ -41,12 +41,12 @@ A project you already have works too: Karkas cuts its code into blocks and leave
 
 ## Start
 
-**1. Download** the alpha version [v0.4.1](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.4.1):
+**1. Download** the alpha version [v0.5.0](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.5.0):
 
 | Package | Linux x86-64 | Windows x86-64 |
 |---|---|---|
-| **Karkas**, the application: the window and the command line it runs | [karkas-gui-0.4.1-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.4.1/karkas-gui-0.4.1-linux-x86_64.tar.gz) | [karkas-gui-0.4.1-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.4.1/karkas-gui-0.4.1-windows-x86_64.zip) |
-| **karkas**, the command line alone | [karkas-cli-0.4.1-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.4.1/karkas-cli-0.4.1-linux-x86_64.tar.gz) | [karkas-cli-0.4.1-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.4.1/karkas-cli-0.4.1-windows-x86_64.zip) |
+| **Karkas**, the application: the window and the command line it runs | [karkas-gui-0.5.0-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.0/karkas-gui-0.5.0-linux-x86_64.tar.gz) | [karkas-gui-0.5.0-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.0/karkas-gui-0.5.0-windows-x86_64.zip) |
+| **karkas**, the command line alone | [karkas-cli-0.5.0-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.0/karkas-cli-0.5.0-linux-x86_64.tar.gz) | [karkas-cli-0.5.0-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.0/karkas-cli-0.5.0-windows-x86_64.zip) |
 
 - **Linux**: unpack and run `./bin/karkas-gui`, or `./install.sh` for a menu entry. It needs glibc 2.38 or newer (Ubuntu 24.04, Fedora 39,
   Debian 13, Arch), libcurl, SQLite 3 and OpenGL 3.3.
@@ -72,9 +72,13 @@ karkas talk "plan it"   # the chat; karkas gui opens the window
 ## What else is there
 
 - **[Any language](docs/features.md#the-schema)**: C++, Python, JavaScript, Go, Rust, Java and others, 28 in all.
-- **[A library of ready blocks](docs/features.md#a-library-of-ready-blocks)**: sign-in, cache, job queue, search and more, with tested code.
-  Drag one onto the schema.
-- **[A model for each kind of work](docs/features.md#the-agents)**: a strong one designs, cheap ones write, and you see what each has cost.
+- **[A library of ready blocks](docs/features.md#a-library-of-ready-blocks)** in the internet: sign-in, cache, job queue, search and more, with
+  tested code. Sign in with GitHub or Google and drag one onto the schema. Your AI searches it too, and [the site](https://karkas-library.abdurahmanilahunov.workers.dev)
+  shows every block.
+- **Blocks of your own** can be handed in to that library: a moderator reads each one before others get it.
+- **[A model for each kind of work](docs/features.md#the-agents)**: a strong one designs, cheap ones write. You choose the model and its effort
+  for the whole project, a level or one block, and see what each has cost.
+- **Several projects at once**, as tabs over the schema.
 - **[Checks in pull requests](docs/github-action.md)**: what a change did to the schema and where the code left it.
 - **[Notes](docs/features.md#the-window)**: a folder of Markdown files as a graph of links.
 - **[Your own AI client](docs/features.md#the-agents)** can work with the schema through MCP.
@@ -83,7 +87,7 @@ Everything else is in [the full list](docs/features.md). To build Karkas yoursel
 
 ## Status
 
-Version 0.4.1 is an **alpha**: it works, but the formats and the window still change between versions. Linux is the main platform, the
+Version 0.5.0 is an **alpha**: it works, but the formats and the window still change between versions. Linux is the main platform, the
 Windows port is new. In a C++ project the tests of blocks in another language are not run yet. Parts of the documentation are in Russian,
 [the specification](docs/SPEC.txt) too.
 

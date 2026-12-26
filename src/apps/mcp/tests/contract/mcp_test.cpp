@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "kk/analysis/index.hpp"
@@ -178,6 +179,38 @@ TEST_CASE("mcp: the shop is offered where a node can be taken, and what it is as
   CHECK_MESSAGE(base::contains(taken, "ask the user"), taken);
   CHECK(base::contains(test::read(d / ".karkas/changes/C-0001.ksl"), "+ call    retry:"));
   CHECK_FALSE(std::filesystem::exists(d / "blocks/cache"));
+}
+
+TEST_CASE("mcp: the library is brought up to date before the shop answers, and the answer says how it stands (ADR 0118)") {
+  test::TempDir d{"shop"};
+  test::write(d / "project.ksl", "@project prices\nlang    python\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose starts the program\nkind    entry\nthread  main\n");
+  const auto store = d / "library";
+  const test::Env there("KARKAS_LIBRARY", store.string());
+  auto idx = analysis::Index::open(d.path());
+  REQUIRE(idx);
+  REQUIRE((*idx)->update());
+  mcp::ServerOptions o;
+  o.shop = true;
+  std::string said = "nobody is signed in to the library";
+  bool brings = false;
+  o.library = [&] {
+    std::filesystem::create_directories(store / "blocks");
+    if (brings) std::filesystem::copy(KK_SOURCE_DIR "/templates/shop/login", store / "blocks/login", std::filesystem::copy_options::recursive);
+    return std::exchange(said, "the library is up to date");
+  };
+  mcp::Server server(**idx, o);
+  const auto call = [&](const json& args) {
+    const auto r = json::parse(*server.handle(json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"}, {"params", {{"name", "kk_shop"}, {"arguments", args}}}}.dump()));
+    return r["result"]["content"][0]["text"].get<std::string>();
+  };
+  const auto none = call({{"words", "sign in"}});
+  CHECK_MESSAGE(base::contains(none, "no ready blocks lie on this computer"), none);
+  CHECK_MESSAGE(base::contains(none, "nobody is signed in to the library"), none);
+  brings = true;
+  const auto found = call({{"words", "sign in"}});
+  CHECK_MESSAGE(base::contains(found, "login"), found);
+  CHECK_MESSAGE(found.ends_with("the library is up to date\n"), found);
 }
 
 TEST_CASE("mcp: a number or a flag written as text is read, what is none is taken as not given") {

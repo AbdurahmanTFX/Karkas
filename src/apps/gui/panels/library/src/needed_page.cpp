@@ -229,9 +229,11 @@ void Library::answer(const Model& m) {
     wrapped(answer_->error, theme::col(theme::kRed));
     return;
   }
-  heading(answer_->given.blocks.empty() ? tr("The library has no such block") : tr("AI suggests"));
+  const auto blocks = advised();
+  heading(blocks.empty() ? tr("The library has no such block") : tr("AI suggests"));
   if (asked_ != wanted_) wrapped(tr("This is the answer to the description as it was before."), theme::col(theme::kTextFaint));
-  for (const auto& x : answer_->given.blocks) {
+  for (const auto* one : blocks) {
+    const auto& x = *one;
     const auto& n = *seen_->find(x.node);
     const float side = std::round(fs * 2.4f), left = side + std::round(fs * 0.8f), pad = std::round(fs * 0.4f);
     const float width = std::min(ImGui::GetContentRegionAvail().x, fs * kWidestCard), room = width - left - pad * 2;

@@ -3,11 +3,14 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cstdint>
 #include <map>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 #include "kk/base/json_text.hpp"
@@ -29,6 +32,8 @@ namespace {
 constexpr int kFormat = 2;  // 2: a block is a zip archive (docs/adr/0117)
 constexpr std::string_view kCatalogue = "catalogue.json";
 constexpr std::string_view kState = "library.json";
+constexpr std::string_view kLooked = "looked.json";          // when the address was asked last, and what came of it
+constexpr std::chrono::seconds kAfterFailure{60};
 constexpr std::string_view kCard = "node.ksl";
 constexpr std::size_t kMostCatalogue = 8ull * 1024 * 1024;
 constexpr std::size_t kMostBlock = 512ull * 1024;            // its archive
@@ -144,17 +149,24 @@ Result<std::string> packed(const Node& n) {
   return archive;
 }
 
-// What a person or a site reads of a block before it is brought: enough to draw its card.
+// What a person or a site reads of a block before it is brought: enough to draw its card and to find it.
 json told(const Node& n, const std::string& date) {
   json out{{"purpose", n.purpose}, {"ru", n.ru}, {"group", n.group}, {"languages", n.languages()}, {"rights", json::array()}};
   for (const auto& r : n.rights) out["rights"].push_back(r.kind);
   out["date"] = date;
   out["takes"] = n.takes;
+  out["find"] = n.find;
+  out["bases"] = json::array();
+  for (const auto& b : n.bases) out["bases"].push_back({{"id", b.id}, {"name", b.name}});
   if (!n.block) return out;
   auto functions = json::array();
   for (const auto& p : n.block->ports) functions.push_back(p.signature());
   out["functions"] = std::move(functions);
   out["guarantees"] = n.block->gives.size();
+  out["promises"] = json::array();
+  for (const auto& i : n.block->invs) out["promises"].push_back(i.text);
+  out["promises_ru"] = json::array();
+  for (const auto& [_, text] : n.gives_ru) out["promises_ru"].push_back(text);
   double noticed = 1;
   for (const auto& v : n.variants()) noticed = std::min(noticed, n.noticed(v));
   out["noticed"] = noticed;
@@ -344,7 +356,10 @@ Result<Published> publish(const Catalogue& c, const PublishOptions& o) {
   return out;
 }
 
-Result<Updated> update(const Get& get, const fs::path& store, const UpdateOptions& o) {
+namespace {
+
+// What update() does, by whoever holds the lock of the store.
+Result<Updated> brought(const Get& get, const fs::path& store, const UpdateOptions& o) {
   const auto address = address_of(o.address);
   if (!address) return std::unexpected(address.error());
   const auto answer = get(fmt::format("{}/{}", *address, kCatalogue), kMostCatalogue);
@@ -355,32 +370,53 @@ Result<Updated> update(const Get& get, const fs::path& store, const UpdateOption
   if (all->serial < number(state, "serial")) {
     return fail("library", fmt::format("the address gave an older catalogue ({}) than the last one ({}), nothing was changed", all->serial, number(state, "serial")));
   }
+  // From here on the store is seen to be a library, also when this ends before it is done.
+  std::error_code ec;
+  if (!fs::exists(store / kState, ec)) {
+    if (auto w = base::write_file(store / kState, "{}\n"); !w) return std::unexpected(w.error());
+  }
 
   Updated out{.serial = all->serial, .date = all->date, .added = {}, .renewed = {}, .removed = {}, .problems = {}};
   const auto had = state.value("blocks", json::object());
   json have = json::object();
   const auto newest = all->newest();
-  std::error_code ec;
+  struct Wanted {
+    const Entry* e;
+    bool there;
+    VoidResult done;
+  };
+  std::vector<Wanted> wanted;
   for (const auto& [id, e] : newest) {
     const auto before = had.is_object() ? had.find(id) : had.end();
     const bool there = before != had.end() && fs::is_directory(store / "blocks" / id, ec);
     if (there) have[id] = *before;
-    if (there && base::json_str(*before, "sha256") == e->sha256) continue;
-    const auto bring = [&]() -> VoidResult {
-      if (!plain(id, "") || !inside(e->file)) return fail("library", "the catalogue names no block and no file with it");
-      if (e->size > kMostBlock) return fail("library", "it is larger than a block of the library");
-      const auto text = get(fmt::format("{}/{}", *address, e->file), kMostBlock);
-      if (!text) return std::unexpected(text.error());
-      const auto files = unpacked(*e, *text);
-      if (!files) return std::unexpected(files.error());
-      return lay(store, id, *files);
-    };
-    if (const auto done = bring(); !done) {
-      out.problems.push_back(fmt::format("{} {}: {}", id, e->version, done.error().message));
+    if (!there || base::json_str(*before, "sha256") != e->sha256) wanted.push_back({e, there, {}});
+  }
+  const auto bring = [&](const Entry& e) -> VoidResult {
+    if (!plain(e.id, "") || !inside(e.file)) return fail("library", "the catalogue names no block and no file with it");
+    if (e.size > kMostBlock) return fail("library", "it is larger than a block of the library");
+    const auto text = get(fmt::format("{}/{}", *address, e.file), kMostBlock);
+    if (!text) return std::unexpected(text.error());
+    const auto files = unpacked(e, *text);
+    if (!files) return std::unexpected(files.error());
+    return lay(store, e.id, *files);
+  };
+  std::atomic<std::size_t> next{0};
+  const auto work = [&] {
+    for (auto i = next++; i < wanted.size(); i = next++) wanted[i].done = bring(*wanted[i].e);
+  };
+  {
+    std::vector<std::jthread> others;
+    for (std::size_t i = 1; i < std::min(wanted.size(), static_cast<std::size_t>(std::max(o.at_once, 1))); ++i) others.emplace_back(work);
+    work();
+  }
+  for (const auto& [e, there, done] : wanted) {
+    if (!done) {
+      out.problems.push_back(fmt::format("{} {}: {}", e->id, e->version, done.error().message));
       continue;
     }
-    have[id] = {{"name", e->name}, {"version", e->version}, {"sha256", e->sha256}};
-    (there ? out.renewed : out.added).push_back(fmt::format("{} {}", id, e->version));
+    have[e->id] = {{"name", e->name}, {"version", e->version}, {"sha256", e->sha256}};
+    (there ? out.renewed : out.added).push_back(fmt::format("{} {}", e->id, e->version));
   }
   for (const auto& [id, was] : had.items()) {
     if (newest.contains(id) || !plain(id, "")) continue;
@@ -394,6 +430,47 @@ Result<Updated> update(const Get& get, const fs::path& store, const UpdateOption
   const json now{{"serial", all->serial}, {"date", all->date}, {"blocks", have}, {"withdrawn", as_json(all->withdrawn)}};
   if (auto w = base::write_file(store / kState, base::dump_json(now, 1) + "\n"); !w) return std::unexpected(w.error());
   return out;
+}
+
+// Blocks a person or a repository put there would be written over.
+VoidResult may_fill(const fs::path& store) {
+  std::error_code ec;
+  if (fs::exists(store / kState, ec) || !fs::exists(store / "blocks", ec)) return {};
+  return fail("library", fmt::format("the blocks in {} were not brought from the library, they stay as they are", store.generic_string()));
+}
+
+Result<Updated> bring_and_note(const Get& get, const fs::path& store, const UpdateOptions& o, std::chrono::seconds every) {
+  auto out = brought(get, store, o);
+  const auto rest = out && out->problems.empty() ? every : std::min(every, kAfterFailure);
+  const json looked{{"address", o.address}, {"until", base::unix_now() + rest.count()}, {"error", out ? "" : out.error().message}};
+  (void)base::write_file(store / kLooked, base::dump_json(looked) + "\n");  // where it cannot be written it is asked again, no more
+  return out;
+}
+
+constexpr std::chrono::seconds kEvery = std::chrono::minutes(10);
+
+}  // namespace
+
+Result<Updated> update(const Get& get, const fs::path& store, const UpdateOptions& o) {
+  if (const auto may = may_fill(store); !may) return std::unexpected(may.error());
+  const base::FileLock lock(store / "lock");  // the window, the chat and an agent may all want the same at once
+  return bring_and_note(get, store, o, kEvery);
+}
+
+Result<Updated> freshen(const Get& get, const fs::path& store, const UpdateOptions& o, std::chrono::seconds every) {
+  if (const auto may = may_fill(store); !may) return std::unexpected(may.error());
+  const base::FileLock lock(store / "lock");
+  const auto looked = json::parse(base::read_file(store / kLooked).value_or(""), nullptr, false);
+  if (looked.is_object() && base::json_str(looked, "address") == o.address) {
+    const auto until = looked.value("until", json()).is_number_integer() ? looked["until"].get<std::int64_t>() : 0;
+    const auto now = base::unix_now();
+    if (now < until && until <= now + every.count()) {  // one that lies further ahead comes from a clock that was wrong
+      if (const auto why = base::json_str(looked, "error"); !why.empty()) return fail("library", why);
+      const auto state = state_of(store);
+      return Updated{.serial = number(state, "serial"), .date = base::json_str(state, "date"), .added = {}, .renewed = {}, .removed = {}, .problems = {}};
+    }
+  }
+  return bring_and_note(get, store, o, every);
 }
 
 Result<std::string> unpack(const std::string& archive, const fs::path& folder) {

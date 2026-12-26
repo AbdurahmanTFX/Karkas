@@ -2,6 +2,7 @@
 // The library in the internet (docs/adr/0105): a folder of plain files behind an address. One of them is the catalogue, signed with the key
 // of the library; it names every block with its sum. Whoever publishes makes that folder, every Karkas brings the blocks to its own computer
 // and works with them there, without the internet.
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <functional>
@@ -45,6 +46,7 @@ using Get = std::function<Result<std::string>(const std::string& url, std::size_
 struct UpdateOptions {
   std::string address;                  // "https://…"
   std::vector<std::string> keys;        // one of them signed the catalogue
+  int at_once = 1;                      // so many blocks are read beside each other; `get` is called by as many threads
 };
 struct Updated {
   int serial = 0;
@@ -53,8 +55,11 @@ struct Updated {
   std::vector<std::string> problems;    // blocks that could not be brought; the old ones stay
   bool operator==(const Updated&) const = default;
 };
-// `store`: library_store(). A failure leaves it as it was.
+// `store`: library_store(). A failure leaves it as it was, and so does a store whose blocks somebody else put there.
 Result<Updated> update(const Get& get, const std::filesystem::path& store, const UpdateOptions& o);
+// The same before somebody looks into the library (docs/adr/0118), at most once in `every`; after a failure it is tried again a minute later.
+// In between it says how the library stands here, or the failure again, and asks nobody.
+Result<Updated> freshen(const Get& get, const std::filesystem::path& store, const UpdateOptions& o, std::chrono::seconds every = std::chrono::minutes(10));
 std::string to_text(const Updated& u);
 std::string to_json(const Updated& u);          // one line, for a program
 Updated updated_from(std::string_view json);

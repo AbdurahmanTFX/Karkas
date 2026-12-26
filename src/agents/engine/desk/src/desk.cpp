@@ -192,7 +192,10 @@ std::string Desk::prompt(const std::string& name, std::vector<std::pair<std::str
     // Who only finishes one leaf chooses no blocks.
     const auto target = std::ranges::find(vars, "target", [](const auto& v) { return v.first; });
     const auto* one = s && target != vars.end() ? s->find(target->second) : nullptr;
-    if (s && (one == nullptr || one->kind == project::BlockKind::Group)) rules += shop::offer_text(shop::offers(*s, shop::open_shop(root, cfg)), undecided);
+    if (s && (one == nullptr || one->kind == project::BlockKind::Group)) {
+      if (opts.library) opts.library();
+      rules += shop::offer_text(shop::offers(*s, shop::open_shop(root, cfg)), undecided);
+    }
     vars.emplace_back("architect_api", rules);
   }
   return base::render_template(text, vars);

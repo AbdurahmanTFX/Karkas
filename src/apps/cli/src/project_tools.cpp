@@ -124,6 +124,7 @@ mcp::ServerOptions project_tools(const fs::path& root, analysis::Index& idx, con
   };
   // Ready blocks are for new projects: only a person brings one into imported code, karkas shop take --anyway (ADR 0096).
   if (const auto* s = idx.schema(); s != nullptr) {
+    o.library = [root] { return fresh_library(root); };
     o.shop = !project::is_notes_project(s->project) && std::ranges::none_of(s->blocks, [](const project::Block& b) { return b.external(); });
   }
   // The formulas of the parts (ADR 0095), once the project has any: a dictionary or a divided block.

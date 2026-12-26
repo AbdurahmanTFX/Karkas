@@ -576,6 +576,28 @@ TEST_CASE("library: the first look after the sign-in brings the blocks, by itsel
   CHECK_FALSE(base::contains(w.words(1300), "No blocks lie on this computer yet"));
 }
 
+TEST_CASE("library: a block that came from the internet while the AI looked stands in its answer (ADR 0118)") {
+  const test::TempDir p, home;
+  python_project(p);
+  const auto store = home / "library";
+  std::filesystem::create_directories(store / "blocks");
+  std::filesystem::copy(KK_SOURCE_DIR "/templates/shop/cache", store / "blocks/cache", std::filesystem::copy_options::recursive);
+  const test::Env there("KARKAS_LIBRARY", store.string());
+  const auto cli = p / "karkas";
+  test::write(cli, "#!/bin/sh\ncp -r '" KK_SOURCE_DIR "/templates/shop/login' '" + store.string() + "/blocks/'\n"
+                   "echo '· library: as it is in the internet, catalogue 7 of 2026-12-26, came just now: login 1'\n"
+                   "echo '{\"blocks\": [{\"block\": \"login\", \"why\": \"people sign in with it\"}, {\"block\": \"nobody_has_it\", \"why\": \"a slip\"}]}'\n");
+  ::chmod(cli.c_str(), 0755);
+  Window w(p.path(), "", cli);
+  const auto shows = [&](const std::string& text) {
+    return w.until([&] { return base::contains(w.words(1300), text); });
+  };
+  REQUIRE(shows("Data (1)"));
+  w.type("people sign in", 1300);
+  w.enter(1300);
+  CHECK(shows("AI suggests"));  // not that the library has no such block
+}
+
 TEST_CASE("library: while nobody is signed in there is a button for it, the code is shown to be compared, then the button is gone") {
   const test::TempDir p;
   python_project(p);

@@ -39,6 +39,22 @@ bool contains(const std::string& text, const std::string& what) { return base::c
 
 }  // namespace
 
+TEST_CASE("shop: the library is brought up to date before the architect is offered its blocks (ADR 0118)") {
+  Prices g("python");
+  const auto store = g.d / "library";
+  const test::Env there("KARKAS_LIBRARY", store.string());
+  int looks = 0;
+  g.library = [&] {
+    std::filesystem::create_directories(store / "blocks");
+    if (++looks == 1) std::filesystem::copy(KK_SOURCE_DIR "/templates/shop/cache", store / "blocks/cache", std::filesystem::copy_options::recursive);
+  };
+  g.writes_card("app", "purpose asks the prices\nkind    entry\nthread  main\n");
+  g.done();
+  REQUIRE(g.start().design("shows the price of fuel, asks for it seldom"));
+  CHECK(looks > 0);
+  CHECK_MESSAGE(contains(g.sent(0), "\n- cache: "), g.sent(0));
+}
+
 TEST_CASE("shop: a design takes a node, its code comes with the approval and only the rest is written (ADR 0096)") {
   Prices g("python");
   g.writes_card("app", "purpose asks the prices\nkind    entry\nthread  main\n");

@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -127,6 +128,10 @@ struct Library {
   Result<shop::Updated> update(const std::vector<std::string>& keys = {kKey}, const std::string& address = kAddress) {
     asked.clear();
     return shop::update(get(address), store, {.address = address, .keys = keys});
+  }
+  Result<shop::Updated> freshen(std::chrono::seconds every = std::chrono::minutes(10), const std::string& address = kAddress) {
+    asked.clear();
+    return shop::freshen(get(address), store, {.address = address, .keys = {kKey}}, every);
   }
   [[nodiscard]] shop::Catalogue brought() const {
     shop::Catalogue c;

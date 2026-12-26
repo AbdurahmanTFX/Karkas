@@ -1,5 +1,8 @@
 // The library in the internet (docs/adr/0105): a folder is published and brought to another computer. No network: the address is read from
 // the folder itself.
+#include <condition_variable>
+#include <mutex>
+
 #include "library_fixture.hpp"
 
 using namespace kk;
@@ -171,7 +174,8 @@ TEST_CASE("online: a file of a block never gets out of its folder, whoever signe
     CHECK(u->added.empty());
     CHECK(base::contains(list(u->problems), "steps"));
     CHECK(l.brought().nodes.empty());
-    for (const auto& e : fs::recursive_directory_iterator(l.box.path())) CHECK((e.is_directory() || e.path().filename() == "library.json" || e.path().filename() == "words.ksl"));
+    for (const auto& e : fs::recursive_directory_iterator(l.box.path())) CHECK((e.is_directory() || e.path().filename() == "library.json" || e.path().filename() == "words.ksl" ||
+                                                                               e.path().filename() == "looked.json" || e.path().filename() == "lock"));
   }
 }
 
@@ -355,6 +359,12 @@ TEST_CASE("online: the catalogue says of a block what its card on the page shows
   CHECK(b["noticed"] == 0.95);  // the least of its variants
   CHECK(b["date"] == "2026-12-25");
   CHECK(b["takes"] == json::array());
+  // And what somebody may look for it by, without a single archive opened.
+  CHECK(b["find"] == json{"count"});
+  CHECK(b["promises"].size() == 3);
+  CHECK(b["promises"][0] == "up: every number is one more than the last");
+  CHECK(b["promises_ru"] == json::array());
+  CHECK(b["bases"] == json::array());
 }
 
 TEST_CASE("online: a library that is begun anew goes on behind the last catalogue people have") {
@@ -371,4 +381,107 @@ TEST_CASE("online: a library that is begun anew goes on behind the last catalogu
   const auto u = l.update();
   REQUIRE_MESSAGE(u, u.error().message);
   CHECK(u->added == std::vector<std::string>{"steps 1"});
+}
+
+TEST_CASE("online: whoever looks into the library finds it up to date, and the address is asked only every so often (ADR 0118)") {
+  Library l;
+  l.block("steps", 1);
+  l.published({"steps"});
+  const auto first = l.freshen();
+  REQUIRE_MESSAGE(first, first.error().message);
+  CHECK(first->added == std::vector<std::string>{"steps 1"});
+  CHECK(l.brought().find("steps") != nullptr);
+
+  l.block("other", 1);
+  l.published({"other"});
+  const auto soon = l.freshen();
+  REQUIRE(soon);
+  CHECK(l.asked.empty());
+  CHECK(soon->serial == 1);
+  CHECK(soon->date == "2026-12-25");
+  CHECK(soon->added.empty());
+
+  const auto later = l.freshen(std::chrono::seconds(0));
+  REQUIRE(later);
+  CHECK(l.asked.size() == 2);
+  CHECK(later->added == std::vector<std::string>{"other 1"});
+  REQUIRE(l.update());  // by the person
+  REQUIRE(l.freshen());
+  CHECK(l.asked.empty());
+}
+
+TEST_CASE("online: without the internet the blocks on this computer stay, and the next look does not wait for it again at once (ADR 0118)") {
+  Library l;
+  l.block("steps", 1);
+  l.published({"steps"});
+  REQUIRE(l.update());
+  l.no_network = true;
+  fs::remove(l.store / "looked.json");  // the last look is long ago
+  const auto no = l.freshen();
+  REQUIRE_FALSE(no);
+  CHECK(base::contains(no.error().message, "no route to host"));
+  CHECK(l.brought().find("steps") != nullptr);
+
+  l.no_network = false;
+  const auto again = l.freshen();
+  REQUIRE_FALSE(again);
+  CHECK(l.asked.empty());
+  CHECK(again.error().message == no.error().message);
+  REQUIRE(l.freshen(std::chrono::minutes(10), "https://other.example"));  // that one did not fail
+  CHECK(l.asked == std::vector<std::string>{"catalogue.json"});
+}
+
+TEST_CASE("online: a time of the last look that lies ahead does not keep the library old (ADR 0118)") {
+  Library l;
+  l.block("steps", 1);
+  l.published({"steps"});
+  test::write(l.store / "looked.json", R"({"address": "https://library.example", "until": 99999999999, "error": ""})");
+  REQUIRE(l.freshen());
+  CHECK(l.brought().find("steps") != nullptr);
+}
+
+TEST_CASE("online: a folder of blocks that no library filled is left alone") {
+  Library l;
+  l.block("steps", 1);
+  l.published({"steps"});
+  test::write(l.store / "blocks/steps/node.ksl", "@node steps\n");
+  for (const auto& r : {l.update(), l.freshen()}) {
+    REQUIRE_FALSE(r);
+    CHECK(base::contains(r.error().message, "were not brought from the library"));
+  }
+  CHECK(l.asked.empty());
+  CHECK(test::read(l.store / "blocks/steps/node.ksl") == "@node steps\n");
+}
+
+TEST_CASE("online: several blocks come at once, told of in their order, and what was cut off goes on the next time") {
+  Library l;
+  std::vector<std::string> ids, told;
+  for (const char* id : {"a", "b", "c", "d"}) {
+    l.block(id, 1);
+    ids.emplace_back(id);
+    told.push_back(std::string(id) + " 1");
+  }
+  l.published(ids);
+  std::mutex mu;
+  std::condition_variable met;
+  int inside = 0, most = 0;
+  bool state_first = true;
+  const auto one = l.get();
+  const shop::Get get = [&](const std::string& url, std::size_t size) {
+    std::unique_lock lock(mu);
+    if (url.ends_with(".zip")) {
+      state_first = state_first && fs::exists(l.store / "library.json");
+      most = std::max(most, ++inside);
+      met.notify_all();
+      met.wait_for(lock, std::chrono::seconds(5), [&] { return most >= 3; });
+      --inside;
+    }
+    return one(url, size);
+  };
+  const auto u = shop::update(get, l.store, {.address = kAddress, .keys = {kKey}, .at_once = 3});
+  REQUIRE_MESSAGE(u, u.error().message);
+  CHECK(most == 3);
+  CHECK(state_first);
+  CHECK(u->added == told);
+  CHECK(l.brought().nodes.size() == 4);
 }

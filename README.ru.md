@@ -40,12 +40,12 @@
 
 ## Начало
 
-**1. Скачайте** альфа-версию [v0.4.1](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.4.1):
+**1. Скачайте** альфа-версию [v0.5.0](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.5.0):
 
 | Пакет | Linux x86-64 | Windows x86-64 |
 |---|---|---|
-| **Karkas**, приложение: окно и командная строка, которую оно запускает | [karkas-gui-0.4.1-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.4.1/karkas-gui-0.4.1-linux-x86_64.tar.gz) | [karkas-gui-0.4.1-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.4.1/karkas-gui-0.4.1-windows-x86_64.zip) |
-| **karkas**, только командная строка | [karkas-cli-0.4.1-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.4.1/karkas-cli-0.4.1-linux-x86_64.tar.gz) | [karkas-cli-0.4.1-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.4.1/karkas-cli-0.4.1-windows-x86_64.zip) |
+| **Karkas**, приложение: окно и командная строка, которую оно запускает | [karkas-gui-0.5.0-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.0/karkas-gui-0.5.0-linux-x86_64.tar.gz) | [karkas-gui-0.5.0-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.0/karkas-gui-0.5.0-windows-x86_64.zip) |
+| **karkas**, только командная строка | [karkas-cli-0.5.0-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.0/karkas-cli-0.5.0-linux-x86_64.tar.gz) | [karkas-cli-0.5.0-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.0/karkas-cli-0.5.0-windows-x86_64.zip) |
 
 - **Linux**: распакуйте и запустите `./bin/karkas-gui`, а для пункта в меню выполните `./install.sh`. Нужны glibc 2.38 и новее
   (Ubuntu 24.04, Fedora 39, Debian 13, Arch), libcurl, SQLite 3 и OpenGL 3.3.
@@ -71,9 +71,13 @@ karkas talk "составь план"       # чат; окно открывае�
 ## Что ещё есть
 
 - **[Любой язык](docs/features.ru.md#схема)**: C++, Python, JavaScript, Go, Rust, Java и другие, всего 28.
-- **[Библиотека готовых блоков](docs/features.ru.md#библиотека-готовых-блоков)**: вход, кэш, очередь заданий, поиск и другие, с проверенным
-  кодом. Блок перетаскивается прямо на схему.
-- **[Своя модель для каждой работы](docs/features.ru.md#агенты)**: сильная проектирует, дешёвые пишут, и видно, сколько стоила каждая.
+- **[Библиотека готовых блоков](docs/features.ru.md#библиотека-готовых-блоков)** в интернете: вход, кэш, очередь заданий, поиск и другие, с
+  проверенным кодом. Войдите через GitHub или Google и перетащите блок прямо на схему. Ваш ИИ тоже умеет в ней искать, а все блоки
+  видны на [сайте](https://karkas-library.abdurahmanilahunov.workers.dev).
+- **Свои блоки** можно отправить в эту библиотеку: прежде чем их получат другие, каждый читает модератор.
+- **[Своя модель для каждой работы](docs/features.ru.md#агенты)**: сильная проектирует, дешёвые пишут. Модель и её усердие выбираются для всего
+  проекта, уровня или одного блока, и видно, сколько стоила каждая.
+- **Несколько проектов сразу**, вкладками над схемой.
 - **[Проверка в pull request](docs/github-action.md)**: что изменение сделало со схемой и где код от неё отошёл.
 - **[Заметки](docs/features.ru.md#окно)**: папка Markdown-файлов как граф ссылок.
 - **[Ваш ИИ-клиент](docs/features.ru.md#агенты)** может работать со схемой через MCP.
@@ -82,7 +86,7 @@ karkas talk "составь план"       # чат; окно открывае�
 
 ## Состояние
 
-Версия 0.4.1 — это **альфа**: программа работает, но форматы и окно ещё меняются от версии к версии. Основная платформа — Linux, порт
+Версия 0.5.0 — это **альфа**: программа работает, но форматы и окно ещё меняются от версии к версии. Основная платформа — Linux, порт
 на Windows новый. В проекте на C++ тесты блоков на другом языке пока не запускаются. Подробнее всего программу описывает
 [спецификация](docs/SPEC.txt).
 

@@ -39,7 +39,7 @@ class Library {
   bool ready(const Model& m);  // the library was read, and what is looked for is up to date
   void look_up(const Model& m);
   void hear();  // the answer of a model, once it is there
-  void forget_unknown();
+  [[nodiscard]] std::vector<const agents::Advice*> advised() const;  // of that answer, the blocks the library here has
   void ask();
   void open(const std::string& node, const std::string& base = {});  // "": the block that is needed
   void search(bool update_here);

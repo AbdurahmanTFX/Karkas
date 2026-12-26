@@ -13,6 +13,7 @@ fn      release(catalogue, get, post, options) -> Result<Released>
 fn      unpack(text, folder) -> Result<string>
 fn      waiting_json(waiting) -> string
 fn      waiting_from(json) -> Waiting
+fn      freshen(get, store, options, every) -> Result<Updated>
 call    base.seal:sha256_hex
 call    base.seal:sign
 call    base.seal:signed_by

@@ -367,6 +367,7 @@ TEST_CASE("shop: a block is published into a folder with a key of one's own (ADR
 
 TEST_CASE("shop: an update from an address that is not the library, or is not there, changes nothing (ADR 0105)") {
   const Project p("python");
+  const test::Env own("KARKAS_LIBRARY", (p.d / "store").string());  // that of the tests is this repository, an update leaves it alone (docs/adr/0118)
   const auto update = [&](const std::string& address) {
     test::write(p.d / "karkas.toml", "[test]\ncommand = \"python -m unittest\"\n[shop]\nlibrary = \"" + address + "\"\n");
     return p.karkas({"shop", "update"}, 1);
@@ -374,6 +375,27 @@ TEST_CASE("shop: an update from an address that is not the library, or is not th
   CHECK_MESSAGE(contains(update(""), "[shop] library"), "switched off");
   CHECK_MESSAGE(contains(update("http://library.example"), "https"), "no encryption");
   CHECK_MESSAGE(contains(update("http://127.0.0.1:9"), "blocks on this computer stay"), "nobody answers");
+}
+
+TEST_CASE("shop: who looks for a block hears whether the library of the internet was looked through too (ADR 0118)") {
+  const Project p("python");
+  const auto finds = [&](const std::string& address) {
+    test::write(p.d / "karkas.toml", "[test]\ncommand = \"python -m unittest\"\n[shop]\nlibrary = \"" + address + "\"\n");
+    const auto text = p.karkas({"shop", "find", "sign", "in"});
+    CHECK_MESSAGE(contains(text, "login"), text);  // those on this computer are there in any case
+    return text;
+  };
+  const std::string address = "http://127.0.0.1:9";
+  CHECK_MESSAGE(contains(finds(""), "switched off"), "no library");
+  CHECK_MESSAGE(contains(finds(address), "nobody is signed in"), "no account");
+  test::write(p.d / "nobody/karkas/library-account.json", R"({"address": "http://127.0.0.1:9", "key": "the-key", "account": "github:7"})");
+  CHECK_MESSAGE(contains(finds("http://127.0.0.1:8"), "nobody is signed in"), "an account of another library");
+  const auto own = finds(address);
+  CHECK_MESSAGE(contains(own, "were not brought from the library"), own);  // the folder of the tests is that of this repository
+  const test::Env there("KARKAS_LIBRARY", (p.d / "store").string());
+  const auto away = p.karkas({"shop", "find", "sign", "in"}, 1);
+  CHECK_MESSAGE(contains(away, "the library cannot be read"), away);
+  CHECK_MESSAGE(contains(away, "no ready blocks lie on this computer yet"), away);
 }
 
 TEST_CASE("shop: what cannot be verified is said (ADR 0096)") {

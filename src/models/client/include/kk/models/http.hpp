@@ -108,6 +108,6 @@ std::unique_ptr<IHttpTransport> make_transport_from_env();
 std::unique_ptr<IHttpTransport> web_transport();
 
 // The text behind an address, not more than `most` bytes of it; another status than 200 is an error.
-Result<std::string> fetch_text(IHttpTransport& http, const std::string& url, std::size_t most);
+Result<std::string> fetch_text(IHttpTransport& http, const std::string& url, std::size_t most, int timeout_s = 30);
 
 }  // namespace kk::models

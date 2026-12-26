@@ -288,10 +288,10 @@ std::unique_ptr<IHttpTransport> make_transport_from_env() {
 
 std::unique_ptr<IHttpTransport> web_transport() { return std::make_unique<CurlTransport>(); }
 
-Result<std::string> fetch_text(IHttpTransport& http, const std::string& url, std::size_t most) {
+Result<std::string> fetch_text(IHttpTransport& http, const std::string& url, std::size_t most, int timeout_s) {
   HttpRequest req;
   req.url = url;
-  req.timeout_s = 30;
+  req.timeout_s = timeout_s;
   req.max_response_bytes = most;
   auto r = http.get(req);
   if (!r) return std::unexpected(r.error());

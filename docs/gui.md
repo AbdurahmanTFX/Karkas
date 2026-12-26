@@ -294,6 +294,8 @@ tab beside the schema. The small arrows in the upper right corner of the list br
 - **Find with AI**, the round button of the search or Enter: a model reads what each block does and names those that fit, why, and what they lack. It
   sees no code. The role is `librarian`, a cheap model does. What the library does not have the chat can write: the description goes
   into its box, and you send it.
+- **An AI searches the library as it is in the internet**: while you are signed in, the chat, "Find with AI", the architect and an AI client of your own (kk_shop) first bring
+  what is new, at most every ten minutes, and say what they looked through. Without the internet or a sign-in they search the blocks on this computer.
 - **Drag a block from the list onto the schema**, to the place where it belongs: on a group it comes into that group, on a block that block calls it, on the empty
   place it comes to the level you see. The place is outlined while you drag. Then "Approve" stands beside the new block.
 - **The page of a block** draws it as a block, with its functions and guarantees, and shows its code. On top you choose the **variant**: the language, of those

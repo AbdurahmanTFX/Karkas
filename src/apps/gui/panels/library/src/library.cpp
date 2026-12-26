@@ -58,12 +58,15 @@ void Library::look_up(const Model& m) {
   together_ = shop::together(*seen_, wanted_);
   if (!other) return;
   if (seen_->find(chosen_) == nullptr) chosen_.clear();
-  forget_unknown();
 }
 
-// The blocks of an answer that are in no folder of the library any more.
-void Library::forget_unknown() {
-  if (answer_) std::erase_if(answer_->given.blocks, [&](const auto& x) { return seen_->find(x.node) == nullptr; });
+std::vector<const agents::Advice*> Library::advised() const {
+  std::vector<const agents::Advice*> out;
+  if (!answer_) return out;
+  for (const auto& x : answer_->given.blocks) {
+    if (seen_->find(x.node) != nullptr) out.push_back(&x);
+  }
+  return out;
 }
 
 void Library::ask() {
@@ -83,7 +86,7 @@ void Library::hear() {
   heard_ = now.count;
   if (now.stopped) return;
   answer_ = now.error.empty() ? answer_from(now.answer) : Answer{.given = {}, .error = now.error};
-  forget_unknown();
+  if (advised().size() < answer_->given.blocks.size()) s_.worker.reload_config();  // one may have come from the internet meanwhile (docs/adr/0118)
 }
 
 void Library::open(const std::string& node, const std::string& base) {
@@ -331,19 +334,19 @@ void Library::list(const Model& m) {
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 2));
   if (!only_saved_) needed_row();
   const auto passes = [&](const shop::Node& n) { return (!only_taken_ || m.shop.taken.contains(n.id)) && (!only_saved_ || saved(n.id)); };
-  const bool advised = !only_saved_ && answer_ && asked_ == wanted_ && !answer_->given.blocks.empty();
-  if (advised) {
+  const auto named = !only_saved_ && asked_ == wanted_ ? advised() : std::vector<const agents::Advice*>();
+  if (!named.empty()) {
     heading(tr("AI suggests"));
-    for (const auto& x : answer_->given.blocks) {
-      const auto hit = std::ranges::find(hits_, x.node, [](const auto& h) -> const auto& { return h.node->id; });
-      row(m, *seen_->find(x.node), hit == hits_.end() ? nullptr : &*hit, &x);
+    for (const auto* x : named) {
+      const auto hit = std::ranges::find(hits_, x->node, [](const auto& h) -> const auto& { return h.node->id; });
+      row(m, *seen_->find(x->node), hit == hits_.end() ? nullptr : &*hit, x);
     }
   }
-  bool any = advised;
+  bool any = !named.empty();
   if (wanted_.described()) {
-    bool headed = !advised;
+    bool headed = named.empty();
     for (const auto& h : hits_) {
-      if (!passes(*h.node) || (advised && answer_->about(h.node->id) != nullptr)) continue;
+      if (!passes(*h.node) || (!named.empty() && answer_->about(h.node->id) != nullptr)) continue;
       if (!std::exchange(headed, true)) heading(tr("Found by the description"));
       row(m, *h.node, &h, nullptr);
       any = true;

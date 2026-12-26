@@ -22,7 +22,8 @@ the block with its description. The owner keeps the last word: a block is signed
 7. **The owner signs in the window**: Settings, Account, when the key lies beside the settings. The window starts `karkas shop release --look --json`, shows each block with what it asks for, what changed and whether its tests hold
    here, apart from everything else, and signs the ticked ones with `--yes <sha256>`: a yes belongs to one archive. The window never reads the key.
    They are measured here as fully as by the author, about a minute a block: the share the shop shows comes from the author's archive, and nobody else is bound to have looked at it.
-8. **The catalogue says more about a block**: its functions, how many guarantees, the share of mistakes its tests notice, the blocks of a kit, the date. The shop draws the card from it without opening an archive.
+8. **The catalogue says more about a block**: its functions, how many guarantees, the share of mistakes its tests notice, the blocks of a kit, the date; and what it is found by: the words of its
+   `find` line, its promises in both languages, what its code can stand on. The shop draws the card from it and searches without opening an archive.
 
 ## Consequences
 

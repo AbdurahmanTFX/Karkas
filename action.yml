@@ -25,7 +25,7 @@ inputs:
     default: "true"
   version:
     description: >-
-      The Karkas release whose command line is used: a tag such as v0.4.1, "latest", or "source" to build
+      The Karkas release whose command line is used: a tag such as v0.5.0, "latest", or "source" to build
       it from the action's own commit (several minutes). Default: the tag the action is used at, else latest.
     default: ""
   token:
