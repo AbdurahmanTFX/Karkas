@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AbdurahmanTFX/Karkas/releases/latest"><img src="https://img.shields.io/github/v/release/AbdurahmanTFX/Karkas?label=alpha" alt="Альфа-версия"></a>
+  <a href="https://github.com/AbdurahmanTFX/Karkas/releases/latest"><img src="https://img.shields.io/github/v/release/AbdurahmanTFX/Karkas?label=beta" alt="Бета-версия"></a>
   <img src="https://img.shields.io/badge/C%2B%2B-23-blue" alt="C++23">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-lightgrey" alt="Linux | Windows">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-green" alt="AGPL-3.0"></a>
@@ -40,7 +40,7 @@
 
 ## Начало
 
-**1. Скачайте** альфа-версию [v0.5.0](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.5.0):
+**1. Скачайте** бета-версию [v0.5.0](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.5.0):
 
 | Пакет | Linux x86-64 | Windows x86-64 |
 |---|---|---|
@@ -86,7 +86,7 @@ karkas talk "составь план"       # чат; окно открывае�
 
 ## Состояние
 
-Версия 0.5.0 — это **альфа**: программа работает, но форматы и окно ещё меняются от версии к версии. Основная платформа — Linux, порт
+Версия 0.5.0 — это **бета**: программа работает, но форматы и окно ещё меняются от версии к версии. Основная платформа — Linux, порт
 на Windows новый. В проекте на C++ тесты блоков на другом языке пока не запускаются. Подробнее всего программу описывает
 [спецификация](docs/SPEC.txt).
 

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AbdurahmanTFX/Karkas/releases/latest"><img src="https://img.shields.io/github/v/release/AbdurahmanTFX/Karkas?label=alpha" alt="Alpha version"></a>
+  <a href="https://github.com/AbdurahmanTFX/Karkas/releases/latest"><img src="https://img.shields.io/github/v/release/AbdurahmanTFX/Karkas?label=beta" alt="Beta version"></a>
   <img src="https://img.shields.io/badge/C%2B%2B-23-blue" alt="C++23">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-lightgrey" alt="Linux | Windows">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-green" alt="AGPL-3.0"></a>
@@ -41,7 +41,7 @@ A project you already have works too: Karkas cuts its code into blocks and leave
 
 ## Start
 
-**1. Download** the alpha version [v0.5.0](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.5.0):
+**1. Download** the beta version [v0.5.0](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.5.0):
 
 | Package | Linux x86-64 | Windows x86-64 |
 |---|---|---|
@@ -87,7 +87,7 @@ Everything else is in [the full list](docs/features.md). To build Karkas yoursel
 
 ## Status
 
-Version 0.5.0 is an **alpha**: it works, but the formats and the window still change between versions. Linux is the main platform, the
+Version 0.5.0 is a **beta**: it works, but the formats and the window still change between versions. Linux is the main platform, the
 Windows port is new. In a C++ project the tests of blocks in another language are not run yet. Parts of the documentation are in Russian,
 [the specification](docs/SPEC.txt) too.
 
