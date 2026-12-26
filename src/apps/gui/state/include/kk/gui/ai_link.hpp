@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "kk/base/error.hpp"
+#include "kk/gui/ai_choices.hpp"
 #include "kk/gui/worker.hpp"
 #include "kk/models/clients.hpp"
 #include "kk/models/discover.hpp"
@@ -71,6 +72,8 @@ class AiLink {
   [[nodiscard]] std::vector<std::string> efforts(const std::string& tier) const;
   [[nodiscard]] std::string model_name(const std::string& tier) const;  // "Sonnet"; "" = what its client runs by itself
   void set_task_ai(const std::string& tier);                            // who works for now, before every other choice; "" = the choices
+  // What a list of models shows (docs/adr/0119), and one of them in a few words: "Opus 5.5", "Cursor, not connected".
+  [[nodiscard]] std::vector<ModelGroup> choices() const;
   [[nodiscard]] std::string tier_label(const std::string& tier) const;
   [[nodiscard]] std::string effective_model(const Model& m, const std::string& block) const;
   void set_auto(bool on);  // [agents] auto_approve in karkas.toml

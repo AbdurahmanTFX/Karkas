@@ -1744,3 +1744,10 @@
   with all it had sent. `kk_shop`, `karkas shop find`, `karkas design` and `karkas talk` found `login`, `passwords` and `sessions` with an empty folder on this computer, the agents with a stand-in for the model. Not checked: a paid model, a moderator's decision at the live address, the light theme.
 - 2168 of 2168 tests on Linux, `karkas check` 0 errors and 25 warnings. The Windows build with its tests, under wine: 1733 of 1788 cases; the other 55 need git, cmake, python3 or sh, which are not there, one is a speed limit and one reads the end of a line. It found a missing link to fmt in `models.catalog`.
 - **0.5.0 is released** (PR #9, tag on the merge commit, four packages, Latest). The packaged programs bring the 34 blocks from the live library on Linux and under wine. `lto1` needs room for its files: with `/tmp` in memory the link of the Linux package ended with "Disk quota exceeded", `TMPDIR` on the disk helped.
+
+## A list of models shows each once (2026-12-26)
+
+- The user's word, with a picture of the list of AIs (the same four models of Claude under `strong`, `medium` and `cheap`) and of the field beside it: arrange it better, and what is that second one? ADR 0119, C-0109.
+- One connection is one group and each model stands in it once, as "Opus 5.5", with what the project has it for at its right end. "Who works where", the toolbar of the schema and the chat's menu show the same list. The columns have names, Model and Thinks, and the
+  list of the second begins with a sentence that says what it is. `karkas.toml` is written as before.
+- Checked: 2172 of 2172 tests, `karkas check` 0 errors and 25 warnings as before. In pictures of the Russian window: the page with one connection and with three, a choice made and written, the chat's two menus. Not checked: the light theme, the English window, Windows, a paid session.

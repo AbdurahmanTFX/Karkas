@@ -325,21 +325,6 @@ void AiLink::set_launch(bool on) {
   start_scan();
 }
 
-std::string AiLink::tier_label(const std::string& tier) const {
-  const auto* t = cfg_.tier(tier);
-  if (t == nullptr) return tier + ", " + tr("not connected");
-  if (t->is_mcp()) {
-    // The client and whether it is connected (ADR 0056).
-    const auto client = t->bound_client();
-    std::string s = (t->of.empty() ? tier : t->of) + " (MCP)";
-    if (auto m = model_name(tier); !m.empty()) s += "  " + m;
-    if (const auto* c = client.empty() ? nullptr : found_.find_client(client); c != nullptr && (!c->connected || !c->dead_command.empty())) s += std::string(", ") + tr("not connected");
-    return s;
-  }
-  // Mode mcp: an API tier only names a strength, the MCP client answers its turns (ADR 0024).
-  return (t->of.empty() ? tier : t->of) + (cfg_.mcp() ? " (MCP)" : "") + (t->model.empty() || t->model == tier ? "" : "  " + t->model);
-}
-
 std::string AiLink::effective_model(const Model& m, const std::string& block) const {
   auto fmt_tier = [&](const std::string& tier) {
     const auto* t = cfg_.tier(tier);

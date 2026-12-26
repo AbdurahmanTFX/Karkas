@@ -1,0 +1,9 @@
+@change C-0109
+from    mcp
+reason  Every list of models in the window shows each model of one connection once (ADR 0119)
+status  approved
+--- diff
+~ @block apps.gui.state
++ fn      choices() -> vector<ModelGroup>
++ call    models.catalog:provider_presets
++ call    models.catalog:offered_name

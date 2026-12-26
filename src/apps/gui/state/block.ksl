@@ -19,6 +19,7 @@ fn      whole() -> bool
 fn      only_looks() -> bool
 fn      set_task_ai(tier) -> void
 fn      offers(tier) -> vector<models::ModelOffer>
+fn      choices() -> vector<ModelGroup>
 call    analysis.index:block
 call    edit.init:write_claude_agents
 call    edit.init:write_agent_guide
@@ -42,6 +43,8 @@ call    shop.account:load_account
 call    apps.gui.work.sessions:start
 call    models.catalog:model_offers
 call    shop.online:waiting_from
+call    models.catalog:provider_presets
+call    models.catalog:offered_name
 use     base.markdown
 use     base.os
 use     base.text

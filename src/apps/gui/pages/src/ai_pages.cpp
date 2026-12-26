@@ -477,10 +477,22 @@ void AiPages::levels(const Model* m) {
     ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(1, ImGui::GetFontSize() * 0.5f));
   }
+  // The title of a group; over its first row the names of the two columns (docs/adr/0119).
+  std::optional<ImVec2> title_at;
+  const auto titled = [&](const char* title) {
+    title_at = ImGui::GetCursorScreenPos();
+    ui::group_begin(title);
+  };
   // An AI, and beside it how much it thinks (docs/adr/0109): of `map` "" (a role), "levels" or "blocks".
   auto combo = [&](const std::string& id, const std::string& cur, const char* none, float w, std::string* pick, const std::string& map, const std::string& key,
                    const std::string& effort, const char* no_effort) {
     const float ew = std::round(w * 0.36f);
+    const float x = ImGui::GetCursorScreenPos().x;
+    if (const auto at = std::exchange(title_at, std::nullopt); at && x > at->x + ImGui::GetFontSize() * 10) {  // not under the name, as in a narrow window
+      const ImU32 quiet = ImGui::GetColorU32(theme::col(theme::kTextMuted));
+      ImGui::GetWindowDrawList()->AddText(ImVec2(x, at->y), quiet, tr("Model"));
+      ImGui::GetWindowDrawList()->AddText(ImVec2(x + w - ew, at->y), quiet, tr("Thinks"));
+    }
     ImGui::SetNextItemWidth(w - ew - 4);
     const bool chosen = tier_combo(ai_, ("##" + id).c_str(), cur, none, pick);
     ImGui::SameLine(0, 4);
@@ -491,7 +503,7 @@ void AiPages::levels(const Model* m) {
     const bool thinks = effort_combo(("##effort_" + id).c_str(), effort, no_effort, known, &level);
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ImGui::SetTooltip("%s", known.empty() ? tr("This client has no setting for how much its model thinks") : tr("How much the model thinks before it answers: more is slower and dearer"));
+      ImGui::SetTooltip("%s", known.empty() ? tr("This client has no setting for how much its model thinks") : tr("How long the model thinks before it answers. More: a hard task comes out better, but it takes longer and costs more."));
     }
     if (thinks) ai_.set_effort(map, key, level);
     return chosen;
@@ -505,15 +517,18 @@ void AiPages::levels(const Model* m) {
   auto unset = ai_.cfg();  // the assistant goes by the other choices until it has its own (docs/adr/0098)
   unset.roles.erase("assistant");
   const std::string chat_tier = unset.assistant_tier();
-  ui::group_begin(tr("By role"));
+  titled(tr("By role"));
   for (const auto& r : kRoles) {
     auto it = ai_.cfg().roles.find(r.id);
     const std::string cur = it == ai_.cfg().roles.end() || it->second == "auto" ? "" : it->second;
     const float w = ui::row({.name = tr(r.name), .note = tr(r.does), .control = combo_w});
     const bool as_worker = std::string_view(r.id) == "repair" || std::string_view(r.id) == "builder";  // without its own it is the worker's (docs/adr/0085, 0092)
-    const std::string own = fmt::format(fmt::runtime(tr("{} by default")), std::string_view(r.id) == "assistant" ? chat_tier : std::string(r.own));
-    if (combo(std::string("role_") + r.id, cur, *r.own != '\0' || std::string_view(r.id) == "assistant" ? own.c_str() : as_worker ? tr("as the worker") : tr("by size of the task"), w, &pick, "", r.id,
-              said(ai_.cfg().role_effort, std::string(r.id)), tr("as the AI has it")))
+    const std::string by_default = std::string_view(r.id) == "assistant" ? chat_tier : std::string(r.own);
+    const std::string own = fmt::format(fmt::runtime(tr("{} by default")), ai_.cfg().tier(by_default) == nullptr ? by_default : ai_.tier_label(by_default));
+    const auto* works = ai_.cfg().tier(cur);  // what "as usual" is here, when the AI has a level of its own
+    const std::string usual = works == nullptr || works->effort.empty() ? std::string(tr("as usual")) : fmt::format(fmt::runtime(tr("as usual: {}")), effort_name(works->effort));
+    if (combo(std::string("role_") + r.id, cur, *r.own != '\0' || std::string_view(r.id) == "assistant" ? own.c_str() : as_worker ? tr("as the worker") : tr("auto, by size of the task"), w, &pick, "", r.id,
+              said(ai_.cfg().role_effort, std::string(r.id)), usual.c_str()))
       ai_.set_pin("roles", r.id, pick.empty() ? "auto" : pick);
   }
   ui::group_end();
@@ -530,7 +545,7 @@ void AiPages::levels(const Model* m) {
   }
   for (const auto& [lv, t] : ai_.cfg().levels) max_level = std::max(max_level, lv);
   max_level = std::min(16, max_level + extra_levels_);
-  ui::group_begin(tr("By level, before the role"));
+  titled(tr("By level, before the role"));
   for (int lv = 0; lv <= max_level; ++lv) {
     std::string what = lv == 0 ? std::string(tr("the whole project")) : std::string();
     if (lv > 0) {
@@ -548,7 +563,7 @@ void AiPages::levels(const Model* m) {
   ui::group_end();
 
   // Blocks ([blocks] or [mcp.blocks]).
-  ui::group_begin(tr("By block with everything inside it, before all"));
+  titled(tr("By block with everything inside it, before all"));
   const float cross = ui::icon_button_width(Icon::Close, nullptr);
   auto pins = ai_.cfg().block_tiers;  // set_pin reloads cfg_
   for (const auto& [b, level] : ai_.cfg().block_effort) pins.try_emplace(b);
@@ -786,7 +801,7 @@ void AiPages::draw_form() {
     if (!known.empty() || !effort_.empty()) {
       field(tr("How much it thinks"));
       std::string level;
-      if (effort_combo("##api_effort", effort_, tr("as the model does by itself"), known, &level)) effort_ = level;
+      if (effort_combo("##api_effort", effort_, tr("as usual"), known, &level)) effort_ = level;
     }
   }
 

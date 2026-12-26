@@ -699,22 +699,16 @@ void ChatPanel::options_menu(bool inside_editor) {
     std::string pick = now;
     if (ImGui::MenuItem(tr("as chosen for each place"), nullptr, now.empty())) pick.clear();
     ImGui::Separator();
-    for (const auto& [name, t] : ai_.cfg().models) {
-      if (!t.of.empty()) continue;
-      const auto& offers = ai_.offers(name);
-      if (offers.empty()) {
-        if (ImGui::MenuItem(ai_.tier_label(name).c_str(), nullptr, now == name)) pick = name;
-        continue;
+    const auto groups = ai_.choices();
+    for (const auto& g : groups) {
+      // One connection is the list itself; of more, each has its own, but for one with a single model.
+      const bool inside = groups.size() > 1 && g.models.size() > 1;
+      if (inside && !ImGui::BeginMenu((g.title + (g.lack.empty() ? "" : ", " + g.lack)).c_str())) continue;
+      for (const auto& c : g.models) {
+        const bool on = c.means(now);
+        if (ImGui::MenuItem(fmt::format("{}##{}", inside ? c.name : ai_.tier_label(c.tier), c.tier).c_str(), c.note.empty() ? nullptr : c.note.c_str(), on, c.usable) && !on) pick = c.tier;
       }
-      if (!ImGui::BeginMenu(ai_.tier_label(name).c_str())) continue;
-      if (ImGui::MenuItem(tr("as this AI has it"), nullptr, now == name)) pick = name;
-      ImGui::Separator();
-      const auto* with = ai_.cfg().tier(now);
-      const std::string running = with != nullptr && with->of == name ? ai_.model_name(now) : std::string();
-      for (const auto& o : offers) {
-        if (ImGui::MenuItem(fmt::format("{}##{}", o.name, o.model).c_str(), nullptr, o.name == running)) pick = project::with_model(name, o.model);
-      }
-      ImGui::EndMenu();
+      if (inside) ImGui::EndMenu();
     }
     ImGui::EndMenu();
     if (pick != now) ai_.set_task_ai(pick);
@@ -722,7 +716,11 @@ void ChatPanel::options_menu(bool inside_editor) {
   // How much the models think at the task at hand, before what the roles and blocks have (docs/adr/0109).
   if (ImGui::BeginMenu(with_icon(Icon::Sliders, tr("How much they think")).c_str())) {
     const std::string now = ai_.cfg().task_effort;
-    if (ImGui::MenuItem(tr("as each AI has it"), nullptr, now.empty())) ai_.set_effort("", "task", "");
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 19);
+    ui::muted("%s", tr("How long the model thinks before it answers. More: a hard task comes out better, but it takes longer and costs more."));
+    ImGui::PopTextWrapPos();
+    ImGui::Separator();
+    if (ImGui::MenuItem(tr("as usual"), nullptr, now.empty())) ai_.set_effort("", "task", "");
     ImGui::Separator();
     for (const auto& level : models::client_effort_levels("")) {
       if (ImGui::MenuItem(effort_name(level).c_str(), nullptr, now == level)) ai_.set_effort("", "task", level);
@@ -905,8 +903,7 @@ void ChatPanel::input_box(const Model* m, ImVec2 a, float w, float h, bool insid
     }
   }
   if (const std::string tier = ai_.cfg().task_tier; !tier.empty()) {
-    const auto name = ai_.model_name(tier);
-    const std::string t = with_icon(Icon::Chip, name.empty() ? tier : name);
+    const std::string t = with_icon(Icon::Chip, ai_.tier_label(tier));
     if (left() > ui::chip_width(t)) {
       ImGui::SameLine(0, 6);
       if (ui::chip("model_on", t, theme::kAccentSoft, tr("For every agent until you switch it off; click to switch it off"), ImGui::GetTextLineHeight() + 8)) ai_.set_task_ai("");

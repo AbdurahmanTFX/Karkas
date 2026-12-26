@@ -110,6 +110,24 @@ std::vector<ModelOffer> offers_of(const std::vector<std::string>& known) {
   return out;
 }
 
+// "claude-opus-5-5" -> "Opus 5.5", "claude-3-5-haiku-20241022" -> "3.5 Haiku"; an id of another form stays as it is.
+std::string claude_name(const std::string& id) {
+  constexpr std::string_view kVendor = "claude-";
+  if (!id.starts_with(kVendor)) return id;
+  std::string out;
+  bool number = false;  // the part before was one: "5-5" is 5.5
+  for (const auto& part : base::split(std::string_view(id).substr(kVendor.size()), '-')) {
+    const bool digits = !part.empty() && std::ranges::all_of(part, [](char c) { return c >= '0' && c <= '9'; });
+    if (!digits && (part.empty() || !std::ranges::all_of(part, [](char c) { return c >= 'a' && c <= 'z'; }))) return id;
+    if (digits && part.size() == 8) continue;  // the day it came out
+    if (!out.empty()) out += digits && number ? '.' : ' ';
+    out += part;
+    if (!digits) out[out.size() - part.size()] = static_cast<char>(part[0] - 'a' + 'A');
+    number = digits;
+  }
+  return out.empty() ? id : out;
+}
+
 }  // namespace
 
 std::filesystem::path known_models_file(std::string_view client, const DiscoverOptions& opts) {
@@ -141,7 +159,10 @@ std::vector<ModelOffer> model_offers(const project::ModelTier& tier, std::string
   std::vector<ModelOffer> out;
   for (const auto& p : provider_presets()) {
     if (p.local || p.provider != tier.provider || (tier.provider == "openai_compat" && p.base_url != tier.base_url)) continue;
-    for (const auto& m : p.suggested_models) out.push_back({.model = m, .name = m, .efforts = {}});
+    for (const auto& m : p.suggested_models) out.push_back({.model = m, .name = claude_name(m), .efforts = {}});
+    // An older model of the project has its name too.
+    if (tier.provider == "anthropic" && !tier.model.empty() && std::ranges::find(out, tier.model, &ModelOffer::model) == out.end())
+      out.push_back({.model = tier.model, .name = claude_name(tier.model), .efforts = {}});
     break;
   }
   return out;

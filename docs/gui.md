@@ -219,9 +219,12 @@ Project → AI connections. One is enough; several can share the work.
 
 Project → Who works where: a block beats its level, a level beats the role. The rest takes the default of its role.
 
-**The model**: each list of AIs shows the models of an AI under it, for instance Haiku, Sonnet and Opus of Claude Code, or Carbon, Neon and Helium
-of Antigravity. No new connection is needed for that. **How much it thinks** (effort) is the second choice beside it. For the task at hand both
-stand in the menu of the chat; a chip beside the message says so until you click it away. A client that has no such setting is not offered one.
+**Model**: every list shows the models you can use, each once, by its name: Haiku 5.5, Sonnet 5.5, Opus 5.5. With several connections (a key, Claude Code,
+Antigravity) each has its own group. The quiet words at the right say what the project has a model for; "auto, by size of the task" picks between those three by itself.
+
+**Thinks**: how long the model thinks before it answers. More of it makes a hard task come out better, but takes longer and costs more. "as usual" leaves it to the
+model. For the task at hand both stand in the menu of the chat; a chip beside the message says so until you click it away. A client that has no such setting is not
+offered one.
 
 ## Panels
 

@@ -3,64 +3,74 @@
 #include <fmt/format.h>
 #include <imgui.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
+#include "kk/gui/ai_choices.hpp"
 #include "kk/gui/ai_link.hpp"
 #include "kk/gui/i18n.hpp"
-#include "kk/project/config.hpp"
+#include "kk/gui/theme.hpp"
+#include "kk/gui/widgets.hpp"
 
 namespace kk::gui {
 
-bool tier_combo(const AiLink& ai, const char* id, const std::string& current, const char* none_label, std::string* out) {
-  bool changed = false;
-  std::string preview = current.empty() ? none_label : ai.tier_label(current);
-  if (ImGui::BeginCombo(id, preview.c_str(), ImGuiComboFlags_HeightLarge)) {
-    if (ImGui::Selectable(none_label, current.empty())) {
-      *out = "";
-      changed = !current.empty();
-    }
-    bool has_mcp = false;
-    bool has_api = false;
-    for (const auto& [_, t] : ai.cfg().models) {
-      if (t.is_mcp()) has_mcp = true;
-      else has_api = true;
-    }
-    auto draw_group = [&](bool want_mcp) {
-      for (const auto& [name, t] : ai.cfg().models) {
-        if (t.is_mcp() != want_mcp || !t.of.empty()) continue;
-        // Both MCP tiers and API tiers are selectable; only Claude Code subagent mode restricts to Claude models.
-        bool usable = !ai.cfg().mcp() || !ai.cfg().mcp_claude_only() || t.is_mcp() || !t.claude_model().empty();
-        std::string label =
-            ai.tier_label(name) + (usable ? "" : std::string(", ") + tr("not a Claude model"));
-        ImGui::BeginDisabled(!usable);
-        if (ImGui::Selectable(label.c_str(), current == name)) {
-          *out = name;
-          changed = current != name;
-        }
-        // Its other models, under it (docs/adr/0109).
-        for (const auto& o : ai.offers(name)) {
-          const std::string with = project::with_model(name, o.model);
-          const auto* now = ai.cfg().tier(current);
-          const bool on = current == with || (now != nullptr && now->of == name && ai.model_name(current) == o.name);
-          if (ImGui::Selectable(fmt::format("      {}##{}", o.name, with).c_str(), on) && !on) {
-            *out = with;
-            changed = true;
-          }
-        }
-        ImGui::EndDisabled();
-      }
-    };
-    if (has_mcp) {
-      ImGui::Separator();
-      draw_group(true);
-    }
-    if (has_api) {
-      ImGui::Separator();
-      draw_group(false);
-    }
-    ImGui::EndCombo();
+namespace {
+
+// A line of a list with a quiet word at its right end.
+bool line(const std::string& id, const std::string& name, const std::string& note, bool chosen, float indent) {
+  if (indent > 0) ImGui::Indent(indent);
+  const bool pressed = ImGui::Selectable(fmt::format("{}##{}", name, id).c_str(), chosen);
+  if (!note.empty()) {
+    const ImVec2 b = ImGui::GetItemRectMax();
+    const float w = ImGui::CalcTextSize(note.c_str()).x;
+    ImGui::GetWindowDrawList()->AddText(ImVec2(b.x - w - ImGui::GetStyle().ItemSpacing.x * 0.5f, ImGui::GetItemRectMin().y + ImGui::GetStyle().ItemSpacing.y * 0.5f),
+                                        ImGui::GetColorU32(theme::col(theme::kTextMuted)), note.c_str());
   }
+  if (indent > 0) ImGui::Unindent(indent);
+  return pressed;
+}
+
+}  // namespace
+
+bool tier_combo(const AiLink& ai, const char* id, const std::string& current, const char* none_label, std::string* out) {
+  const std::string preview = current.empty() ? none_label : ai.tier_label(current);
+  const float em = ImGui::GetFontSize();
+  ImGui::SetNextWindowSizeConstraints(ImVec2(em * 20, 0), ImVec2(em * 36, em * 32));
+  if (!ImGui::BeginCombo(id, preview.c_str(), ImGuiComboFlags_HeightLarge)) return false;
+  const auto groups = ai.choices();
+  // As wide as the widest line with its quiet word.
+  float widest = 0;
+  for (const auto& g : groups) {
+    for (const auto& m : g.models) {
+      const auto& note = m.note.empty() ? g.lack : m.note;
+      widest = std::max(widest, ImGui::CalcTextSize(m.name.c_str()).x + (note.empty() ? 0.0f : ImGui::CalcTextSize(note.c_str()).x + em * 1.5f) + em * 1.2f);
+    }
+  }
+  const float top = ImGui::GetCursorPosY();
+  ImGui::Dummy(ImVec2(widest, 0));
+  ImGui::SetCursorPosY(top);
+  bool changed = false;
+  if (line("none", none_label, "", current.empty(), 0) && !current.empty()) {
+    out->clear();
+    changed = true;
+  }
+  for (const auto& g : groups) {
+    // The name of a connection is said where there is more than one; a connection with one model of its name is that line.
+    const bool headed = (groups.size() > 1 || !g.lack.empty()) && !(g.models.size() == 1 && g.models.front().name == g.title);
+    ImGui::Separator();
+    if (headed) ui::muted("%s", (g.title + (g.lack.empty() ? "" : ", " + g.lack)).c_str());
+    for (const auto& m : g.models) {
+      const bool on = m.means(current);
+      ImGui::BeginDisabled(!m.usable);
+      if (line(m.tier, m.name, headed || g.lack.empty() ? m.note : g.lack, on, headed ? em * 0.8f : 0) && !on) {
+        *out = m.tier;
+        changed = true;
+      }
+      ImGui::EndDisabled();
+    }
+  }
+  ImGui::EndCombo();
   return changed;
 }
 
@@ -77,7 +87,14 @@ std::string effort_name(const std::string& level) {
 
 bool effort_combo(const char* id, const std::string& current, const char* none_label, const std::vector<std::string>& levels, std::string* out) {
   bool changed = false;
+  const float em = ImGui::GetFontSize();
+  ImGui::SetNextWindowSizeConstraints(ImVec2(em * 19, 0), ImVec2(em * 19, em * 32));
   if (!ImGui::BeginCombo(id, current.empty() ? none_label : effort_name(current).c_str(), ImGuiComboFlags_HeightLarge)) return false;
+  // What this is, said where it is chosen: the word on the field alone does not tell it.
+  ImGui::PushTextWrapPos(0);
+  ui::muted("%s", tr("How long the model thinks before it answers. More: a hard task comes out better, but it takes longer and costs more."));
+  ImGui::PopTextWrapPos();
+  ImGui::Separator();
   if (ImGui::Selectable(none_label, current.empty())) {
     *out = "";
     changed = !current.empty();
