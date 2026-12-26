@@ -478,7 +478,7 @@ Result<EditOp> op_merge(const project::Schema& s, const std::string& keep, const
   }
   for (const auto& l : card_lines(absorbed)) {
     if (l.starts_with("area ") && !(*k)->areas.empty()) continue;  // one line of areas a card: the kept block's
-    if (l.starts_with("purpose") || l.starts_with("kind") || l.starts_with("thread") || l.starts_with("est") || l.starts_with("origin ") ||
+    if (l.starts_with("purpose") || l.starts_with("kind") || l.starts_with("thread") || l.starts_with("est") || l.starts_with("lang ") || l.starts_with("origin ") ||
         l.starts_with("hist")) {
       continue;
     }
@@ -513,6 +513,7 @@ Result<EditOp> op_split(const project::Schema& s, const std::string& id, const s
   op.diff.push_back({'+', project::format_line("purpose", project::format_free_text("part of " + id + ": " + base::join(ports, ", "))), 0});
   op.diff.push_back({'+', project::format_line("kind", (*b)->kind_name()), 0});
   if ((*b)->thread.set) op.diff.push_back({'+', project::format_line("thread", (*b)->thread.value), 0});
+  if ((*b)->lang.set) op.diff.push_back({'+', project::format_line("lang", (*b)->lang.value), 0});
   std::vector<project::DiffLine> removals;
   for (const auto& name : ports) {
     const auto* p = (*b)->port(name);

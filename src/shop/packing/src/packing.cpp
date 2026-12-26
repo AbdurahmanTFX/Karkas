@@ -210,7 +210,7 @@ std::string refusal(const project::Schema& s, std::string_view block) {
   if (b == nullptr) return "there is no such block";
   if (b->kind == project::BlockKind::Group) return "a group has no code, a node is one block";
   if (b->kind == project::BlockKind::Entry) return "the entry block belongs to its program";
-  if (project::is_page_project(s.project)) return "the code of a page is a classic script, a node keeps modules";
+  if (project::is_page_project(s.project) && (b->language.empty() || b->language == "javascript")) return "the code of a page is a classic script, a node keeps modules";
   if (b->external()) return "its code was imported and lies outside of its folder";
   if (!b->uses.empty() || !b->calls.empty() || !b->states.empty()) return "it has links. A node is handed what it needs by whoever uses it: give the block a parameter for it first";
   if (std::ranges::any_of(b->ports, [](const project::Port& p) { return p.dir != project::PortDir::Fn; })) return "it has ports, a node has functions only";

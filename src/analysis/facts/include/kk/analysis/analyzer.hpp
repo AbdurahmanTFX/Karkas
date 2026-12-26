@@ -29,6 +29,8 @@ struct RefFact {
   std::string target;  // include path as written, or callee name
   bool system = false; // <...> include
   std::string scope{}; // call: what stands before the name, "std::chrono::system_clock" of system_clock::now()
+  // call outside C++: what it is made on, "os.path" of os.path.join(), "this" of self.draw(), "?" of what has no name: rows[0].at()
+  std::string on{};
 };
 
 // A definition with its extent (docs/adr/0095): what the parts of a block are made of.

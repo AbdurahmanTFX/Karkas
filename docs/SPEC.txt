@@ -434,13 +434,16 @@
     kind       все                 1          group|leaf|entry|shared
     thread     leaf/entry/shared   0..1       поток исполнения
     est        leaf/entry          0..1       S|M|L
+    lang       все                 0..1       язык кода, если языков в проекте
+                                              несколько; у группы — для всех
+                                              блоков внутри (ADR 0120)
     in, out    leaf/entry/shared   0..N       порты данных и событий
     fn         leaf/shared         0..N       предоставляемые функции
     call       leaf/entry          0..N       вызов fn другого листа
     use        leaf/entry          0..N       зависимость от shared
     state      leaf                0..N       общее состояние (риск)
     inv        leaf/shared         0..N       гарантии
-    note       все                 0..3       заметка человека
+    note       все                 0..6       заметка человека
     hist       leaf/entry          0..10      история (пишет программа)
     part, give, need, proof, area
                leaf/entry/shared   0..N       формулы частей (3.8, ADR 0095)
@@ -565,8 +568,8 @@
 
 4.8 Каноническое оформление
   Писатель KSL выравнивает директивы по ширине 8 символов и соблюдает
-  фиксированный порядок: purpose, kind, thread, est, in, out, fn, call,
-  use, state, inv, note, hist. Поэтому diff в git стабилен, а повторная
+  фиксированный порядок: purpose, kind, thread, est, lang, in, out, fn,
+  call, use, state, inv, note, hist. Поэтому diff в git стабилен, а повторная
   запись неизменённой карточки даёт тот же файл байт в байт.
 
 

@@ -1,6 +1,7 @@
 #include "code_map.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <set>
 #include <string>
@@ -79,7 +80,9 @@ void CodeMap::read_symbols() {
       own_names[f.block].insert(s.name);
       // api/ files and headers export everything they declare; a file of a language without headers
       // exports what the language makes public (ADR 0051).
-      if (f.role == "api" || s.exported) exported[f.block].push_back(&s);
+      if (f.role != "api" && !s.exported) continue;
+      exported[f.block].push_back(&s);
+      shown_in_[f.block].insert(f.path);
     }
   }
   // A call is looked up by its name, not against every exported symbol of the project (ADR 0028).
@@ -215,6 +218,7 @@ bool CodeMap::likely_means(const RefFact& call, const CodeFile& from, const std:
   if (!may_mean(call, block)) return false;
   const auto it = exported.find(block);
   if (!call.scope.empty() || it == exported.end() || allowed[from.block].contains(block)) return true;
+  if (!can_call(from, block) || is_local(call, from)) return false;
   const auto& names = names_in(from.block);
   const bool bare = names.bare.contains(call.target);
   if (names.own.contains(call.target) && !bare && !names.others.contains(call.target)) return false;
@@ -223,9 +227,70 @@ bool CodeMap::likely_means(const RefFact& call, const CodeFile& from, const std:
   return std::ranges::any_of(it->second, [&](const SymbolFact* s) {
     if (s->name != call.target || (s->kind != "method" && s->kind != "function" && s->kind != "command")) return false;
     const auto scope = base::split(s->scope, ':');
-    if (s->kind != "method" || scope.empty()) return !of_object;
+    if (s->kind != "method" || scope.empty()) return !of_object && (call.on.empty() || is_block(call.on, from, block));
     return bare || names.blocks.contains(block) || names.all.contains(scope.back());
   });
+}
+
+bool CodeMap::can_call(const CodeFile& from, const std::string& block) const {
+  static const std::map<std::string, std::string> kFamily = {{"typescript", "javascript"}, {"objc", "cpp"}, {"kotlin", "java"}, {"scala", "java"}};
+  const auto family = [](const std::string& path) {
+    const auto* l = project::language_of(path);
+    if (l == nullptr) return std::string();
+    const auto it = kFamily.find(l->id);
+    return it == kFamily.end() ? l->id : it->second;
+  };
+  const auto mine = family(from.path);
+  const auto it = shown_in_.find(block);
+  return mine.empty() || it == shown_in_.end() || std::ranges::any_of(it->second, [&](const std::string& p) {
+    const auto its = family(p);
+    return its.empty() || its == mine;
+  });
+}
+
+bool CodeMap::is_block(const std::string& on, const CodeFile& from, const std::string& block) const {
+  auto parts = base::split(on, '.');
+  while (parts.size() > 1 && (parts.front() == "window" || parts.front() == "globalThis" || parts.front() == "crate")) parts.erase(parts.begin());
+  const auto same = [](const std::string& code, std::string_view name) {  // viewScene and view_scene for view.scene; Math is no block math
+    if (code == name) return true;
+    if (code.empty() || std::isupper(static_cast<unsigned char>(code.front())) != 0) return false;
+    const auto bare = [](std::string_view s) {
+      auto low = base::to_lower(s);
+      std::erase_if(low, [](char c) { return c == '_' || c == '-' || c == '.'; });
+      return low;
+    };
+    return bare(code) == bare(name);
+  };
+  std::set<std::string> names;
+  for (auto& part : base::split(block, '.')) names.insert(std::move(part));
+  const auto last = std::string(project::last_segment(block));
+  bool its = same(parts.back(), last) || same(parts.back(), block);
+  if (const auto it = shown_in_.find(block); it != shown_in_.end()) {
+    for (const fs::path path : it->second) {
+      its = its || same(parts.back(), path.stem().string());
+      for (const auto& folder : path.parent_path()) names.insert(folder.string());
+    }
+  }
+  parts.pop_back();
+  if (!its || std::ranges::any_of(parts, [&](const std::string& p) { return !names.contains(p); })) return false;
+  // `import path from 'node:path'`: that one is somebody else's.
+  const auto f = facts.facts.find(from.path);
+  return f == facts.facts.end() || std::ranges::none_of(f->second.refs, [&](const RefFact& r) {
+    if (r.kind != "import") return false;
+    const auto name = r.target.substr(r.target.find_last_of("/:.") == std::string::npos ? 0 : r.target.find_last_of("/:.") + 1);
+    return same(on.substr(on.rfind('.') == std::string::npos ? 0 : on.rfind('.') + 1), name) && imported(from, r.target).empty();
+  });
+}
+
+bool CodeMap::is_local(const RefFact& call, const CodeFile& from) const {
+  const auto* language = project::language_of(from.path);
+  const auto f = facts.facts.find(from.path);
+  if (!call.on.empty() || language == nullptr || language->id == "cpp" || f == facts.facts.end()) return false;
+  const DefFact* around = nullptr;
+  for (const auto& d : f->second.defs) {
+    if (call.line >= d.from && call.line <= d.to && (around == nullptr || d.to - d.from <= around->to - around->from)) around = &d;
+  }
+  return around != nullptr && around->kind == "function" && !std::ranges::contains(around->calls, call.target);
 }
 
 bool CodeMap::may_mean(const RefFact& call, const std::string& block) const {

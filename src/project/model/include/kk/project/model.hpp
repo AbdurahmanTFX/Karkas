@@ -145,6 +145,7 @@ struct HistEntry {
 };
 
 inline constexpr std::size_t kMaxHistEntries = 10;
+inline constexpr std::size_t kMaxNotes = 6;  // of a block: one that gives several kinds of data says what is in each (bugs.txt 42)
 
 // Where a block was taken from (docs/adr/0096): "origin shop:cache@2 lang=python base=sqlite". Version 0: the newest there is when the
 // block gets its code. No language: the first one of the project the node has code in. No base: the code that stands on nothing else.
@@ -157,6 +158,7 @@ struct ShopOrigin {
 struct Block {
   std::string id;
   Scalar purpose, kind_text, thread, est;
+  Scalar lang;  // the language of its code in a project of several, of a group: of the blocks inside (docs/adr/0120)
   Scalar origin;
   std::optional<BlockKind> kind;
   std::vector<Port> ports;  // in, out and fn in source order
@@ -182,6 +184,7 @@ struct Block {
 
   // Filled by the schema loader.
   std::string dir;     // folder relative to the project root, e.g. "blocks/stream/ring"
+  std::string language;  // outside C/C++ the id of its language ("python"); "" when the project has several and nobody says which
   std::string parent;  // "" for top-level blocks
   std::vector<std::string> children;
   int depth = 0;          // top-level = 1
@@ -218,6 +221,7 @@ struct Project {
   Scalar idea, lang, build, std, test;
   Dirs dirs;
   std::vector<TextItem> rules, notes;
+  bool mixed_page = false;  // filled by the schema loader: a page with another language beside its scripts (docs/adr/0120)
   Trivia header;
   std::vector<std::string> tail;
   std::string file;

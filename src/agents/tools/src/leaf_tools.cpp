@@ -193,8 +193,10 @@ ToolOutcome LeafToolHost::run_tool(const nlohmann::json& in) const {
 
 namespace {
 
-// A build that passed: with its text where that says more, as that no target compiles a block (bugs.txt 32).
-std::string built(const build::TestRun& r) { return base::contains(r.text, "NOT IN THE PROGRAM") ? r.text : "build ok\n"; }
+// A build that passed: with its text where that says more, as that no target compiles a block (bugs.txt 32) or that nobody knows (44).
+std::string built(const build::TestRun& r) {
+  return base::contains(r.text, "NOT IN THE PROGRAM") || base::contains(r.text, "NOT KNOWN whether the program has") ? r.text : "build ok\n";
+}
 
 }  // namespace
 

@@ -103,6 +103,19 @@ class Reduced {
   char open_ = '\0';
 };
 
+}  // namespace
+
+bool defines_next(std::string_view before) {
+  static constexpr std::string_view kWords[] = {"def", "function", "func", "fun", "fn", "sub"};
+  auto end = before.size();
+  while (end > 0 && (blank(before[end - 1]) || before[end - 1] == '*')) --end;  // function* steps()
+  auto from = end;
+  while (from > 0 && word_char(before[from - 1])) --from;
+  return end < before.size() && (from == 0 || before[from - 1] != '.') && std::ranges::find(kWords, before.substr(from, end - from)) != std::end(kWords);
+}
+
+namespace {
+
 // Names in the code of a definition: calls, and what it uses beside them.
 void names_of(const Lines& l, const std::vector<int>& lines, std::string_view own, bool function, DefFact& out) {
   static const std::set<std::string, std::less<>> kWords = {
@@ -146,7 +159,12 @@ void names_of(const Lines& l, const std::vector<int>& lines, std::string_view ow
         while (k > 0 && word_char(s[k - 1])) --k;
         on = std::string(s.substr(k, stop - k));
       }
+      const bool inner = next == '(' && word != own && defines_next(s.substr(0, i));  // a function in this one
       i = end - 1;
+      if (inner) {
+        locals.insert(word);
+        continue;
+      }
       if (word == "for" || word == "let" || word == "var" || word == "const" || word == "local" || word == "my") {
         binding = true;
         continue;

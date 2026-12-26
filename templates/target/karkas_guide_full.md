@@ -75,7 +75,13 @@ not read or grep the whole code base.
      `karkas gen skel`) the blocks are implemented: `karkas implement all`, or by hand, the blocks
      others use first, then the entry block, the stylesheet of a page last.
    - A web page without a build step opens from its file: classic scripts (one global per block), no
-     `type="module"`. Drift D11 names what a page loads and nobody wrote.
+     `type="module"`, and so are its starter files, also where another language stands behind
+     JavaScript in `lang` (Python that makes its pictures). A page with a bundler may use modules: once the
+     entry block's script has import or export, the starter files are modules too. Drift D11 names what a
+     page loads and nobody wrote.
+   - Several languages in one project: a line `lang python` on a block, or on the group around it, says what
+     its code is written in. Without it the files and the calls between blocks tell; W16 names the blocks
+     nothing tells it of, and they get no starter file until their card does.
 4. Tests before code: contract tests of a leaf, one test case per `inv` (doctest in `tests/contract/`
    for C++; the project's `[test] command` suite such as `pytest`, `node --test`, `cargo test`,
    `go test` for other languages); they fail first.
@@ -171,10 +177,16 @@ kk_model_for <block> explains it.
 ## Imported projects (existing code and own build)
 - Blocks name their existing files (`files`). A new block may name files that do not exist
   yet (warning W07): propose the card first, then write the files.
-- Karkas never overwrites a project's own CMakeLists.txt or build files: add new source files to
-  them yourself.
+- Karkas never overwrites a project's own CMakeLists.txt; it adds what is new. A block written beside
+  the imported code gets its impl/ files and the api/ folders they need behind the target that compiles
+  its callers, at the end of its ticket and at kk_run_tests <block>; the answer names what was written.
+  NOT IN THE PROGRAM means that it could not tell the target, or that the program does not build with
+  the block: then the build file is yours. So is every other one, a Makefile for instance.
+- NOT KNOWN whether the program has a block: the `[project] build_command` does not show what it
+  compiles. CMake, Meson, ninja, make and a plain compiler call do; for another build name the
+  compile_commands.json it writes in `[project] compile_commands`.
 - Contract tests go into the project's own test suite. kk_run_tests builds with `[project]
-  build_command` (when set) and runs `[test] command` of karkas.toml.
+  build_command` (when set) and runs
   `[test] command` of karkas.toml (set it once, e.g. `command = "build/test/run_all"`;
   extra configure flags go to `[project] cmake_args`). A project with its own presets or build
   tree sets `[project] build_command` (e.g. `"cmake --build --preset linux-release"`): Karkas
@@ -195,7 +207,8 @@ kk_model_for <block> explains it.
   "~ @block <id>" and then "+ <line>" / "- <line>". Never edit block.ksl or a frozen api/
   silently.
 - Run kk_dependents <block> before touching an api/: a changed contract marks every dependent
-  block for review.
+  block for review. Its lines "handed" name the blocks that read data of this one without a link, because
+  another block passes it on: a changed shape or meaning of the data reaches them too.
 - Before removing a block or a link, kk_removal_impact <block> (or a->b): a dry run that lists
   the links cut, the code outside that still uses it and the new issues, and gives the change
   diff that removes it, to start your kk_propose_change with.

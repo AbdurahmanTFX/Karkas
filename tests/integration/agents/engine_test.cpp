@@ -445,7 +445,7 @@ TEST_CASE("engine: a card with a line its kind does not allow is refused at once
   CHECK_MESSAGE(base::contains(results.back().text, "'fn' is not allowed in a entry block"), results.back().text);
   CHECK(base::contains(results.back().text, "'inv' is not allowed in a entry block"));
   CHECK(base::contains(results.back().text, "nothing written"));
-  CHECK(base::contains(results.back().text, "An entry block takes only: purpose, kind, thread, est, files, in, out, call, use, note, hist."));
+  CHECK(base::contains(results.back().text, "An entry block takes only: purpose, kind, thread, est, lang, files, in, out, call, use, note, hist."));
   CHECK_FALSE(base::contains(*r, "E08"));
   CHECK(base::contains(test::read(d / "blocks/app/block.ksl"), "note    main returns 0 on success"));
 }

@@ -11,9 +11,12 @@
 #include "kk/base/error.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/handed.hpp"
+#include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/notes.hpp"
+#include "kk/project/page.hpp"
 #include "kk/project/schema.hpp"
+#include "languages.hpp"
 
 namespace kk::project {
 
@@ -193,6 +196,7 @@ struct Checker {
     call_cycles();
     shapes();
     doubles();
+    languages();
   }
 
   // W14: data one block makes and a third one gets, in a language without declared types: its keys stand on no card, and the two
@@ -209,6 +213,40 @@ struct Checker {
             fmt::format("{} gets its {} from {}(), and no note says what is in it: note {}: {{ key, key }}", b.id, h.param, h.source_fn, h.source_fn),
             port != nullptr ? port->line : source->line, 1);
       }
+    }
+  }
+
+  // W16: which of the languages of the project a block is in, no starter file can be written before that is known (docs/adr/0120).
+  void languages() {
+    if (is_auto_lang(s.project)) return;
+    const auto langs = project_languages(s.project);
+    const auto among = [&](const std::string& id) { return std::ranges::any_of(langs, [&](const Language* l) { return l->id == id; }); };
+    for (const auto& b : s.blocks) {
+      if (!b.lang.set) continue;
+      if (project_has_cpp(s.project) && b.lang.value != "cpp") {
+        add("W16", 'W', &b, fmt::format("lang {} changes nothing here: in a project with C/C++ every block has api/ and impl/ and is built as C++", b.lang.value), b.lang.line, b.lang.col);
+      } else if (!among(b.lang.value)) {
+        add("W16", 'W', &b, fmt::format("the project has no {}: add it to the line lang of project.ksl", b.lang.value), b.lang.line, b.lang.col);
+      }
+    }
+    if (langs.size() < 2 || !flat_blocks(s.project)) return;
+    const auto known = languages_of(s);
+    std::set<std::string> open;
+    for (const auto& b : s.blocks) {
+      if (b.has_code() && !b.external() && !known.contains(b.id) && !is_style_block(s.project, b, s.root)) open.insert(b.id);
+    }
+    std::vector<std::string> names;
+    for (const auto* l : langs) names.push_back(l->id);
+    std::set<std::string> said;
+    for (const auto& id : open) {
+      const auto* at = s.find(id);
+      for (const auto* up = s.find(at->parent); up != nullptr; up = s.find(up->parent)) {  // once for a group nothing is known of
+        if (std::ranges::any_of(s.blocks, [&](const Block& b) { return b.has_code() && Schema::is_under(up->id, b.id) && !open.contains(b.id); })) break;
+        at = up;
+      }
+      if (!said.insert(at->id).second) continue;
+      add("W16", 'W', at, fmt::format("{}? No link and no file tells the language of {}: a line lang on its card does", base::join(names, " or "),
+                                      at->kind == BlockKind::Group ? "the blocks inside" : "this block"), at->line, 1);
     }
   }
 

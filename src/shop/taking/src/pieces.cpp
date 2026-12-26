@@ -183,7 +183,7 @@ project::Block card_of(const project::Schema& s, const Node& n, const std::strin
 std::string plain_card(const project::Block& b) { return std::string(base::trim(project::write_block(project::without_formula(b)))); }
 
 std::map<std::string, std::string> files_in(const project::Schema& s, const std::string& block, const Node& n, const std::string& variant) {
-  const bool page = project::is_page_project(s.project);
+  const bool page = project::is_page_project(s.project) && (!s.project.mixed_page || language_of(variant) == "javascript");
   const auto dir = base::rel_str(s.root, s.block_dir(block));
   std::map<std::string, std::string> out;
   for (const auto& [path, text] : n.files_of(variant)) {

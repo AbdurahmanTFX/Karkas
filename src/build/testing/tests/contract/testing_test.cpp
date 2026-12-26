@@ -632,6 +632,58 @@ TEST_CASE("testing: the tests of one block run alone with the test runner of nod
   }
 }
 
+TEST_CASE("testing: the tests of a group are those of the blocks inside it (bugs.txt 38)") {
+  if (base::find_in_path("node") == "node") return;  // none here
+  test::TempDir d{"group_tests"};
+  test::write(d / "project.ksl", "@project site\nlang    javascript\n");
+  const auto block = [&](const std::string& id, const std::string& kind, const std::string& says) {
+    const auto dir = "blocks/" + base::replace_all(id, ".", "/");
+    test::write(d / (dir + "/block.ksl"), "@block " + id + "\npurpose p\nkind " + kind + "\n" + (kind == "group" ? "" : "thread ui\n"));
+    if (kind == "group") return;
+    const auto name = project::last_segment(id);
+    test::write(d / (dir + "/" + name + ".js"), "exports.x = 1;\n");
+    if (!says.empty()) test::write(d / (dir + "/tests/unit/" + name + ".test.js"), "require('node:test').test('" + name + " works', () => { " + says + " });\n");
+  };
+  block("rules", "group", "");
+  block("rules.shift", "leaf", "console.log('shift ran');");
+  block("rules.deep", "group", "");
+  block("rules.deep.tray", "leaf", "console.log('tray ran');");
+  block("ui", "group", "");
+  block("ui.hud", "leaf", "throw new Error('no screen');");
+  block("art", "group", "");
+  block("art.studio", "leaf", "");
+  test::write(d / "tests/integration/rules/evening.test.js", "require('node:test').test('evening', () => { console.log('evening ran'); });\n");
+  // One command understood word by word, one that hides what it runs, one of the project for a block.
+  for (const auto& [all, one] : std::vector<std::pair<std::string, std::string>>{
+           {"node --test", ""}, {"sh run_all.sh", ""}, {"node --test", "node --test {files}"}}) {
+    CAPTURE(all);
+    CAPTURE(one);
+    test::write(d / "run_all.sh", "exec node --test\n");
+    project::Config cfg;
+    cfg.test_command = all;
+    cfg.test_block_command = one;
+    const bool hidden = all.starts_with("sh ");
+    build::TestService svc(d.path(), cfg);
+    auto r = svc.build_and_test({"rules"});
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+    CHECK_MESSAGE(r->ok, r->text);
+    CHECK(r->alone != hidden);
+    CHECK_MESSAGE(!base::contains(r->text, "nothing ran"), r->text);
+    CHECK_MESSAGE(base::contains(r->text, "rules.shift: shift.test.js"), r->text);
+    CHECK_MESSAGE(base::contains(r->text, "rules.deep.tray: tray.test.js"), r->text);
+    CHECK_MESSAGE(base::contains(r->text, hidden ? "the tests of rules pass, others fail" : "(only the tests of rules ran)"), r->text);
+    // A test that fails inside is no test of others.
+    r = svc.build_and_test({"ui"});
+    REQUIRE(r);
+    CHECK_FALSE_MESSAGE(r->ok, r->text);
+    CHECK_MESSAGE(base::contains(r->text, "no screen"), r->text);
+    if (hidden) continue;
+    r = svc.build_and_test({"art"});
+    REQUIRE(r);
+    CHECK_MESSAGE(r->text.starts_with("tests none found of art: nothing ran"), r->text);
+  }
+}
+
 TEST_CASE("testing: a project says itself how the tests of one block run (ADR 0100)") {
   test::TempDir d{"block_command"};
   test::write(d / "project.ksl", "@project site\nlang    typescript\n");
@@ -915,4 +967,156 @@ TEST_CASE("testing: ctest that finds no test has not said that they pass (bugs.t
   CHECK(r->ok);  // a project may have none
   CHECK_MESSAGE(base::contains(r->text, "NOTHING WAS TESTED: ctest --test-dir build --output-on-failure found no tests"), r->text);
   CHECK_FALSE(base::contains(r->text, "): ok"));
+}
+
+namespace {
+
+bool here(const char* program) { return base::find_in_path(program) != program; }
+
+// What a project's own build command does to the blocks beside its code.
+struct ByCommand {
+  test::TempDir d{"bycmd"};
+  project::Config cfg;
+  ByCommand() { beside_project(d); }
+  build::TestRun run(const std::vector<std::string>& blocks) {
+    build::TestService svc(d.path(), cfg);
+    auto r = blocks.empty() ? svc.check_project() : svc.build_and_test(blocks, true);
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+    return *r;
+  }
+  void write(const std::string& block, const std::string& text) const { test::write(d / ("blocks/" + block + "/impl/" + block + ".cpp"), text); }
+  // quests is in the program, house is not; then house is too and does not compile.
+  void check(const std::string& who_compiles) {
+    const auto quests = run({"quests"});
+    CHECK_MESSAGE(quests.text == "build ok\n", quests.text);
+    const auto house = run({"house"});
+    CHECK_MESSAGE(house.build_ok, house.text);
+    CHECK_MESSAGE(base::contains(house.text, "NOT IN THE PROGRAM: " + who_compiles + " compiles house."), house.text);
+  }
+  void check_left_out(const std::string& block) {
+    const auto r = run({block});
+    CHECK_MESSAGE(base::contains(r.text, "NOT IN THE PROGRAM"), r.text);
+  }
+  void check_broken() {
+    write("house", "#include \"house.hpp\"\nnamespace house {\nint enter() { return missing_name; }\n}\n");
+    const auto quests = run({"quests"});
+    CHECK_FALSE(quests.build_ok);
+    CHECK_MESSAGE((quests.broken == Blocks{"house"}), quests.text);
+    CHECK_MESSAGE(base::contains(quests.text, "quests compiles; what fails is in house"), quests.text);
+  }
+};
+
+const std::string kFlags = "-Iblocks/quests/api -Iblocks/house/api";
+
+}  // namespace
+
+TEST_CASE("testing: the project's own command with CMake says which blocks it compiles (bugs.txt 44)") {
+  if (!here("cmake") || !here("ninja")) return;
+  ByCommand p;
+  SUBCASE("a tree the command makes") { p.cfg.build_command = "cmake -S . -B out/debug -G Ninja && cmake --build out/debug"; }
+  SUBCASE("a tree without compile_commands.json") {
+    p.cfg.build_command = "cmake -S . -B out/debug -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=OFF && cmake --build out/debug";
+  }
+  SUBCASE("a tree of make") {
+    if (!here("make")) return;
+    p.cfg.build_command = "cmake -S . -B out/debug -G 'Unix Makefiles' -DCMAKE_EXPORT_COMPILE_COMMANDS=OFF && cmake --build out/debug";
+  }
+  if (p.cfg.build_command.empty()) return;
+  game_of(p.d, "blocks/quests/impl/quests.cpp");
+  p.check("no target of the project's CMakeLists.txt");
+  game_of(p.d, "blocks/quests/impl/quests.cpp blocks/house/impl/house.cpp");
+  CHECK_MESSAGE(p.run({"house"}).text == "build ok\n", p.cfg.build_command);
+  if (base::contains(p.cfg.build_command, "Makefiles")) return;  // how it compiles a file is not asked
+  p.check_broken();
+}
+
+TEST_CASE("testing: make is asked which blocks it compiles, and nothing is done for it (bugs.txt 44)") {
+  if (!here("make")) return;
+  ByCommand p;
+  p.cfg.build_command = "make -j2";
+  const auto makefile = [&](const std::string& sources, const std::string& more = "") {
+    test::write(p.d / "Makefile", "SRC := src/main.cpp " + sources + "\nOBJ := $(SRC:.cpp=.o)\ngame: $(OBJ)\n\t@$(CXX) $^ -o $@\n%.o: %.cpp\n\t@$(CXX) " + kFlags +
+                                      " -c $< -o $@\n" + more);
+  };
+  SUBCASE("a makefile") {
+    makefile("blocks/quests/impl/quests.cpp");
+    p.check("nothing in the project's build (make -j2)");
+    makefile("blocks/quests/impl/quests.cpp blocks/house/impl/house.cpp");
+    CHECK(p.run({"house"}).text == "build ok\n");
+    p.check_broken();
+  }
+  SUBCASE("a project without CMake: it is not given one") {
+    std::filesystem::remove(p.d / "CMakeLists.txt");
+    makefile("blocks/quests/impl/quests.cpp");
+    p.check("nothing in the project's build (make -j2)");
+    CHECK_FALSE(std::filesystem::exists(p.d / "CMakeLists.txt"));
+    CHECK(std::filesystem::exists(p.d / "game"));
+    const auto tested = build::TestService(p.d.path(), p.cfg).build_and_test({"house"});  // without a test command as well
+    REQUIRE(tested);
+    CHECK_MESSAGE(base::contains(tested->text, "no tests"), tested->text);
+    CHECK_MESSAGE(base::contains(tested->text, "NOT IN THE PROGRAM"), tested->text);
+  }
+  SUBCASE("one that calls make again: what the other makes compile is known by its objects") {
+    test::write(p.d / "blocks/quests/impl/Makefile", "quests.o: quests.cpp\n\t@$(CXX) -I../api -c $< -o $@\n");
+    makefile("", "game: | quests\nquests:\n\t$(MAKE) -C blocks/quests/impl\n.PHONY: quests\n");
+    p.check("nothing in the project's build (make -j2)");
+  }
+  SUBCASE("one that would do more than answer is not asked") {
+    makefile("blocks/quests/impl/quests.cpp", "all:\n\techo x >> built.txt && $(MAKE) game\n");
+    p.cfg.build_command = "make all";
+    p.check("nothing in the project's build (make all)");  // by the objects
+    CHECK(test::read(p.d / "built.txt") == "x\nx\n");      // one for each build
+  }
+}
+
+TEST_CASE("testing: a compiler or a script as the build command names its files, and what nobody can know is said (bugs.txt 44)") {
+#ifndef _WIN32
+  if (!here("g++")) return;
+  ByCommand p;
+  SUBCASE("a compiler") {
+    p.cfg.build_command = "mkdir -p bin && g++ " + kFlags + " src/main.cpp blocks/quests/impl/*.cpp -o bin/game";
+    p.check("nothing in the project's build (" + p.cfg.build_command + ")");
+    p.cfg.build_command = "mkdir -p bin && g++ " + kFlags + " src/main.cpp blocks/quests/impl/*.cpp blocks/house/impl/house.cpp -o bin/game -lm > log.txt";
+    CHECK(p.run({"house"}).text == "build ok\n");
+    p.cfg.build_command = "g++ " + kFlags + " $(pkg-config --cflags --silence-errors no-such-library) src/main.cpp -o game";
+    p.check_left_out("quests");
+    p.cfg.build_command = "g++ " + kFlags + " src/main.cpp $(ls blocks/*/impl/*.cpp) -o game";
+    CHECK(base::contains(p.run({"house"}).text, "NOT KNOWN whether the program has house"));
+    p.cfg.build_command = "g++ " + kFlags + " src/main.cpp blocks/quests/impl/quests.cpp blocks/house/impl/house.cpp -o game";
+    CHECK(p.run({"house"}).text == "build ok\n");
+    p.write("house", "#include \"house.hpp\"\nnamespace house {\nint enter() { return missing_name; }\n}\n");
+    CHECK((p.run({"house"}).broken == Blocks{"house"}));
+    const auto quests = p.run({"quests"});
+    CHECK((quests.broken == Blocks{"house"}));
+  }
+  SUBCASE("a script") {
+    test::write(p.d / "build.sh", "#!/bin/sh\nset -e\n# the game\ng++ " + kFlags + " \\\n  src/main.cpp blocks/quests/impl/quests.cpp \\\n  -o game\n");
+    p.cfg.build_command = "sh build.sh";
+    p.check("nothing in the project's build (sh build.sh)");
+  }
+  SUBCASE("a script that says nothing of it") {
+    test::write(p.d / "build.sh", "for f in src/main.cpp blocks/quests/impl/quests.cpp; do g++ " + kFlags + " -c $f -o /dev/null; done\n");
+    p.cfg.build_command = "sh build.sh";
+    const auto r = p.run({"house"});
+    CHECK(r.build_ok);
+    CHECK_FALSE(base::contains(r.text, "NOT IN THE PROGRAM"));
+    CHECK_MESSAGE(base::contains(r.text, "NOT KNOWN whether the program has house: the build (sh build.sh) does not show"), r.text);
+    // A list of commands somebody else writes says it of the files it names.
+    test::write(p.d / "compile_commands.json", "[{\"directory\": \"" + p.d.path().string() + "\", \"file\": \"blocks/house/impl/house.cpp\", \"command\": \"g++ " + kFlags +
+                                                   " -c blocks/house/impl/house.cpp\"}]");
+    CHECK(p.run({"house"}).text == "build ok\n");
+  }
+#endif
+}
+
+TEST_CASE("testing: a build tree from before the last change of CMakeLists.txt is not believed (bugs.txt 44)") {
+  if (!here("cmake") || !here("ninja")) return;
+  ByCommand p;
+  game_of(p.d, "blocks/quests/impl/quests.cpp");
+  p.cfg.build_command = "cmake -S . -B build/new -G Ninja && cmake --build build/new";
+  CHECK(base::contains(p.run({"house"}).text, "NOT IN THE PROGRAM"));
+  std::filesystem::rename(p.d / "build/new", p.d / "build/old");  // a tree nobody builds any more
+  test::write(p.d / "blocks/house/impl/house.cpp", test::read(p.d / "blocks/house/impl/house.cpp") + "\n");
+  game_of(p.d, "blocks/quests/impl/quests.cpp blocks/house/impl/house.cpp");
+  CHECK(p.run({"house"}).text == "build ok\n");
 }

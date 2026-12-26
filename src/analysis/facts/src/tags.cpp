@@ -4,6 +4,7 @@
 #include <tree_sitter/api.h>
 
 #include <algorithm>
+#include <cctype>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -164,6 +165,29 @@ struct Reader {
     return text(field(o, "name"));
   }
 
+  // What a call is made on: "a.b" of a.b.f(), "this", "?" of what has no name, "" of a plain f().
+  [[nodiscard]] std::string made_on(TSNode call) const {
+    TSNode f = field(call, "function");
+    TSNode on = type(call) == "method_invocation" ? field(call, "object")
+                : type(f) == "member_expression"  ? field(f, "object")
+                : type(f) == "field_expression"   ? field(f, "value")
+                : type(f) == "scoped_identifier"  ? field(f, "path")
+                                                  : TSNode{};
+    if (ts_node_is_null(on)) return {};
+    std::string out;
+    for (const char c : text(on)) {
+      if (c == '?' || c == '!' || c == ' ' || c == '\n' || c == '\r' || c == '\t') continue;  // a?.b, a!.b, a chain over lines
+      if (c == ':') {
+        if (!out.ends_with('.')) out += '.';
+      } else if (std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '$' || c == '.') {
+        out += c;
+      } else {
+        return "?";
+      }
+    }
+    return out == "self" ? "this" : out;
+  }
+
   [[nodiscard]] int params(TSNode decl) const {
     TSNode list = field(decl, "parameters");
     if (ts_node_is_null(list)) {
@@ -283,6 +307,7 @@ std::optional<FileFacts> analyze_tags(const project::Language& lang, std::string
       r.kind = "call";
       r.target = rd.text(name);
       r.line = Reader::line(whole);
+      r.on = rd.made_on(whole);
       if (lang.id == "typescript" && r.target == "require") {  // require('x') is an import
         TSNode args = Reader::field(whole, "arguments");
         if (!ts_node_is_null(args) && ts_node_named_child_count(args) > 0) {
@@ -293,7 +318,7 @@ std::optional<FileFacts> analyze_tags(const project::Language& lang, std::string
           }
         }
       }
-      if (seen_calls.insert({r.line, r.target}).second) facts.refs.push_back(std::move(r));
+      if (seen_calls.insert({r.line, r.on + "." + r.target}).second) facts.refs.push_back(std::move(r));
     } else if (kind == "ref.import") {
       RefFact r;
       r.kind = "import";

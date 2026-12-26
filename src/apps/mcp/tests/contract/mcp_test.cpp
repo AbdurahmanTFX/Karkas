@@ -670,3 +670,29 @@ TEST_CASE("mcp: a notes project gets its own guide, also before the index has re
   const auto text = said["result"]["content"][0]["text"].get<std::string>();
   CHECK_MESSAGE(text.starts_with("# Karkas notes project"), text.substr(0, 200));
 }
+
+TEST_CASE("mcp: the answer to a proposal repeats no card, a stored change shows what changes (bugs.txt 41)") {
+  McpFixture f;
+  mcp::ServerOptions o;
+  const std::string cards =
+      "--- /dev/null\n+++ b/blocks/dsp/reverb/block.ksl\n+@block dsp.reverb\n+purpose adds a reverb\n+kind    leaf\n+files   src/reverb.cpp\n"
+      "--- a/blocks/dsp/chain/block.ksl\n+++ b/blocks/dsp/chain/block.ksl\n @block dsp.chain\n-purpose runs effects\n+purpose runs the effects\n kind    leaf\n"
+      " thread  main\n fn      process(Frame[]) -> void\n call    dsp.echo:process\n call    dsp.gain:process\n+call    dsp.reverb:process\n inv     keeps the length\n"
+      "--- a/blocks/mix/block.ksl\n+++ /dev/null\n-@block mix\n-purpose mixes\n";
+  o.propose_change = [&](const std::string&, const std::string&) -> kk::Result<std::string> { return "proposed C-0002. Cards it would write:\n" + cards; };
+  o.changes = [&](const std::string&) -> kk::Result<std::string> { return "@change C-0002\nstatus pending\n+ @block dsp.reverb\n\n" + cards; };
+  mcp::Server server(*f.idx, o);
+  const auto call = [&](const std::string& name, const json& args) {
+    const json req = {{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"}, {"params", {{"name", name}, {"arguments", args}}}};
+    return json::parse(*server.handle(req.dump()))["result"]["content"][0]["text"].get<std::string>();
+  };
+  const std::string diff = "+ @block dsp.reverb\n+ purpose \"adds a reverb\"\n+ kind leaf\n~ @block dsp.chain\n+ purpose runs the effects\n+ call dsp.reverb:process\n- @block mix";
+  CHECK(call("kk_propose_change", {{"reason", "reverb"}, {"diff", diff}}) ==
+        "proposed C-0002. Cards it would write:\n+ blocks/dsp/reverb/block.ksl  new, 4 lines\n~ blocks/dsp/chain/block.ksl  +2 -1\n- blocks/mix/block.ksl  removed\n"
+        "Beside the lines of your diff:\n  blocks/dsp/reverb/block.ksl: +files   src/reverb.cpp\n  blocks/dsp/chain/block.ksl: -purpose runs effects\n"
+        "(kk_changes with its id shows the change in its cards)\n");
+  CHECK(call("kk_changes", {{"id", "C-0002"}}) ==
+        "@change C-0002\nstatus pending\n+ @block dsp.reverb\n\n+ blocks/dsp/reverb/block.ksl  new, 4 lines\n~ blocks/dsp/chain/block.ksl  +2 -1\n"
+        " @block dsp.chain\n-purpose runs effects\n+purpose runs the effects\n kind    leaf\n thread  main\n ...\n call    dsp.echo:process\n call    dsp.gain:process\n"
+        "+call    dsp.reverb:process\n inv     keeps the length\n- blocks/mix/block.ksl  removed\n");
+}

@@ -42,7 +42,8 @@ class CodeMap {
   [[nodiscard]] bool may_mean(const RefFact& call, const std::string& block) const;
   // The call in a file of `from` is likely one into the block. Without a link a method needs its class or its file: rows.at() means no
   // at() of a block `from` never reads and whose class it never names. this.check() is a member of its own, and in C++ o.run() is
-  // no call of a free function (ADR 0096).
+  // no call of a free function (ADR 0096); elsewhere x.run() is one only where x can be the block: layout.project(), not Math.floor() or
+  // os.path.join() (bugs.txt 36).
   [[nodiscard]] bool likely_means(const RefFact& call, const CodeFile& from, const std::string& block);
   // The data of `maker` reaches `b` through another block (project::handed_data).
   bool makes_data_for(const project::Block& b, const std::string& maker);
@@ -52,6 +53,12 @@ class CodeMap {
   [[nodiscard]] bool untyped(const std::string& block) const;
 
  private:
+  // One of the two languages can call the other as its own: JavaScript no function of Python.
+  [[nodiscard]] bool can_call(const CodeFile& from, const std::string& block) const;
+  // `on` of on.f() can be the block itself: its name, the name of its file, its global in a page.
+  [[nodiscard]] bool is_block(const std::string& on, const CodeFile& from, const std::string& block) const;
+  // The name belongs to the function the call stands in: a parameter, a function defined there.
+  [[nodiscard]] bool is_local(const RefFact& call, const CodeFile& from) const;
   [[nodiscard]] const CodeFile* file(const std::string& path) const;
   [[nodiscard]] Target target_of(const std::string& path, const std::string& root_block, const std::string& root_role) const;
   void read_roots();
@@ -70,6 +77,7 @@ class CodeMap {
   std::unordered_map<std::string, std::vector<const CodeFile*>> external_by_name_;  // files of imported blocks by file name
   std::unordered_map<std::string, std::vector<std::string>> fn_owners_;
   std::map<std::string, std::set<std::string>> scopes_;  // the classes and namespaces of a block's api
+  std::map<std::string, std::set<std::string>> shown_in_;  // the files that show something of a block
   std::map<std::string, std::set<std::string>> makers_;  // the blocks whose data another block passes to this one
   std::map<std::string, Names> named_;
   PathIndex path_index_;

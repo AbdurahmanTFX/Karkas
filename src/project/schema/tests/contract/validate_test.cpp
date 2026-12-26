@@ -215,6 +215,31 @@ TEST_CASE("validate: W15 the same block of the library twice") {
   CHECK(w[0].str() == "blocks/b/block.ksl:1:1: W W15 b: a is the block cache of the library too: one is enough, whoever calls this one can call that");
 }
 
+TEST_CASE("validate: W16 a language the project does not have, or that nobody tells (ADR 0120)") {
+  const auto says = [](const std::string& langs, const std::string& lines) {
+    test::TempDir d("langs");
+    test::write(d / "project.ksl", "@project p\nlang    " + langs + "\n");
+    test::write(d / "blocks/app/block.ksl", "@block app\npurpose p\nkind    entry\nthread  main\ncall    near:f\n");
+    test::write(d / "blocks/near/block.ksl", "@block near\n" + std::string(kLeaf) + "fn f() -> void\n");
+    test::write(d / "blocks/far/block.ksl", "@block far\n" + std::string(kLeaf) + "fn g() -> void\n" + lines);
+    const auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    std::string out;
+    for (const auto& i : project::check_schema(*s)) {
+      if (i.code == "W16") out += i.block + ": " + i.message + "\n";
+    }
+    return out;
+  };
+  CHECK(says("javascript python", "") == "far: javascript or python? No link and no file tells the language of this block: a line lang on its card does\n");
+  CHECK(says("javascript python", "lang python\n").empty());
+  CHECK(says("javascript python", "call near:f\n").empty());  // it runs with the one it calls
+  CHECK(says("javascript python", "lang rust\n") == "far: the project has no rust: add it to the line lang of project.ksl\n");
+  CHECK(says("javascript", "").empty());
+  CHECK(says("javascript typescript", "").empty());  // either will do
+  CHECK(says("auto", "lang python\n").empty());
+  CHECK(base::contains(says("cpp python", "lang python\n"), "built as C++"));
+}
+
 TEST_CASE("validate: W06 leaf without inv") {
   Proj p({{"a", "purpose p\nkind leaf\nthread main\n"}});
   auto w = with_code(p.issues(), "W06");

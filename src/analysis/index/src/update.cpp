@@ -98,6 +98,7 @@ json facts_to_json(const FileFacts& f) {
   json refs = json::array();
   for (const auto& r : f.refs) {
     refs.push_back(json{{"l", r.line}, {"k", r.kind}, {"t", r.target}, {"y", r.system}, {"s", r.scope}});
+    if (!r.on.empty()) refs.back()["o"] = r.on;
   }
   json defs = json::array();
   for (const auto& d : f.defs) {
@@ -118,7 +119,7 @@ FileFacts facts_from_json(const json& j) {
                                    s.value("a", "")});
   }
   for (const auto& r : j.value("refs", json::array())) {
-    f.refs.push_back(RefFact{r.value("l", 0), r.value("k", ""), r.value("t", ""), r.value("y", false), r.value("s", "")});
+    f.refs.push_back(RefFact{r.value("l", 0), r.value("k", ""), r.value("t", ""), r.value("y", false), r.value("s", ""), r.value("o", "")});
   }
   using List = std::vector<std::string>;
   for (const auto& d : j.value("defs", json::array())) {

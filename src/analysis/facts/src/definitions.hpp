@@ -25,6 +25,9 @@ using InsideString = std::function<std::size_t(std::size_t quote, std::string& t
 std::string masked(const project::Language& lang, std::string_view text, bool strings, const InsideString& inside);
 bool runs_on(const project::Language& lang, char quote);  // over the end of the line
 
+// The code ends with the word that starts a definition: "  def ", "function* ". The name after it is no call.
+bool defines_next(std::string_view before);
+
 // The text without comments and strings, but with the values in the strings: they are code (`${f(x)}`, f"{f(x)}").
 std::string code_with_values(const project::Language& lang, std::string_view text);
 

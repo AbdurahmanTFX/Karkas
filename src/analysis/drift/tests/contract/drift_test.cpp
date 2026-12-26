@@ -292,6 +292,49 @@ TEST_CASE("drift D09: in C++ a call through an object is no call of a free funct
   CHECK(p.with("D09").size() == 1);
 }
 
+TEST_CASE("drift D09: a call on an object means a block only where the object can be that block (bugs.txt 36)") {
+  test::TempDir d("d09");
+  test::write(d / "project.ksl", "@project cafe\nlang    javascript html css python\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose starts\nkind    entry\nthread  main\n");
+  const auto leaf = [&](const std::string& id, const std::string& fns, const std::string& file, const std::string& code) {
+    const auto dir = "blocks/" + base::replace_all(id, ".", "/");
+    test::write(d / (dir + "/block.ksl"), "@block " + id + "\npurpose p\nkind    leaf\nthread  main\n" + fns + "inv     i\n");
+    if (!file.empty()) test::write(d / (dir + "/" + file), code);
+  };
+  test::write(d / "blocks/world/block.ksl", "@block world\npurpose the room\nkind    group\n");
+  leaf("world.grid", "fn      floor(x) -> int\nfn      join(a, b) -> text\n", "grid.js",
+       "export function floor(x) { return x; }\nexport function join(a, b) { return a + b; }\n");
+  leaf("draw", "fn      render(scene) -> void\n", "draw.js", "export function render(scene) { return scene; }\n");
+  leaf("dish", "fn      jar(o) -> void\n", "dish.py", "def jar(o):\n    return o\n");
+  const auto says = [&](const std::string& file, const std::string& code) {
+    std::error_code ec;
+    std::filesystem::remove(d / "blocks/other/other.js", ec);
+    std::filesystem::remove(d / "blocks/other/other.py", ec);
+    leaf("other", "", file, code);
+    const auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    std::string out;
+    for (const auto& i : analysis::check_drift(*s)) {
+      if (i.code == "D09") out += i.message + "\n";
+    }
+    return out;
+  };
+  // Of the language, of a library, of a text, of what a call returned.
+  CHECK(says("other.js", "export function size(x, parts) {\n  const n = Math.floor(x);\n  return parts.join(', ') + [n].join('') + rows().join() + path.join(n);\n}\n").empty());
+  CHECK(says("other.js", "import path from 'node:path';\nexport const at = path.join('a', 'b');\n").empty());
+  // A block of Python calls nothing of a script, whatever the names.
+  CHECK(says("other.py", "import os\nimport bpy\n\n\ndef shoot(scene):\n    bpy.ops.render.render(write_still=True)\n    return os.path.join('a', 'b') + render(scene)\n").empty());
+  // A function in a function, a parameter, a method that is written down.
+  CHECK(says("other.py", "def cook(o):\n    def jar(o):\n        return o\n    return jar(o)\n\n\ndef boil(jar):\n    return jar(1)\n").empty());
+  CHECK(says("other.js", "export function make(render) {\n  function floor(x) { return x; }\n  return { join(a, b) {\n    return floor(a) + render(b);\n  } };\n}\n").empty());
+  // By its name the object is the block, however it is reached, and a plain call is one as before.
+  for (const std::string on : {"grid.", "world.grid.", "window.world_grid.", "worldGrid.", ""}) {
+    CHECK_MESSAGE(base::contains(says("other.js", "export function size(x) {\n  return " + on + "floor(x);\n}\n"), "floor() of world.grid"), on);
+  }
+  CHECK(base::contains(says("other.py", "def shelf(o):\n    return jar(o)\n"), "jar() of dish"));
+  CHECK(base::contains(says("other.py", "import dish\n\n\ndef shelf(o):\n    return dish.jar(o)\n"), "jar() of dish"));
+}
+
 TEST_CASE("drift D09: a function of a shared block reached through the header of a neighbour needs the use line (T-0013)") {
   test::TempDir d{"shared_call"};
   test::write(d / "project.ksl", "@project site\nlang    cpp\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\n");

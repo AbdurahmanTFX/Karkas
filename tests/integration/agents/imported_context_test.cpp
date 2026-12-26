@@ -645,6 +645,21 @@ TEST_CASE("imported ticket: errors of another block are no failure of the worker
   CHECK(base::contains(t, "house compiles; the project does not build yet for the errors of quests"));
 }
 
+TEST_CASE("imported ticket: a block written beside the imported code gets into the program by Karkas (ADR 0121, bugs.txt 43)") {
+  BesideRig rig;
+  rig.p.card("quests", "purpose the quests of the game\nkind leaf\nthread main\nfn enter() -> int\ncall house:enter\n");
+  rig.tests.fn = [&](const std::vector<std::string>&) { return kGood; };
+  rig.model.tool("dispatch", {{"block", "quests"}, {"difficulty", "S"}, {"why", "its quests"}});
+  rig.worker_done("the quests begin in the house");
+  const auto r = rig.engine->task("The player gets quests in the house");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  const auto t = rig.ticket();
+  CHECK_MESSAGE(base::contains(t, "Karkas added the new file(s) of quests to the project's build: CMakeLists.txt: blocks/quests/impl/quests.cpp"), t);
+  const auto cmake = test::read(rig.p / "CMakeLists.txt");
+  CHECK_MESSAGE(base::contains(cmake, "target_sources(game PRIVATE\n    blocks/house/impl/house.cpp\n    blocks/quests/impl/quests.cpp\n)"), cmake);
+  CHECK_MESSAGE(base::contains(cmake, "target_include_directories(game PRIVATE\n    blocks/house/api\n    blocks/quests/api\n)"), cmake);
+}
+
 TEST_CASE("imported ticket: after the last block every block whose file has an error gets its errors, one after another (bugs.txt 34)") {
   BesideRig rig;
   std::vector<std::string> broken = {"house", "quests"};

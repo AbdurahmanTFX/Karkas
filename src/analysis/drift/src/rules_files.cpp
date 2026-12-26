@@ -64,7 +64,7 @@ void tests(CodeMap& m, CheckOutput& out) {
 
 void pages(CodeMap& m, CheckOutput& out) {
   // Elsewhere a server or a build decides where the files of a page are: a hint.
-  const char page_severity = project::is_page_project(m.schema.project) ? 'E' : 'W';
+  const char page_severity = project::is_page_project(m.schema.project) && !m.schema.project.mixed_page ? 'E' : 'W';
   for (const auto& f : m.facts.files) {
     if (!project::is_html_file(f.path) || f.block.empty()) continue;
     for (const auto& r : project::page_refs(base::read_file(m.schema.root / f.path).value_or(""))) {

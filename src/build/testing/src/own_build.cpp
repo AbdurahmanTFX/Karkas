@@ -82,7 +82,7 @@ std::map<fs::path, Built> built_files(const CompileCommands& commands, const fs:
   std::map<fs::path, Built> out;
   for (const auto& [file, command] : commands) {
     out.try_emplace(file, Built{&command, file});
-    if (base::rel_str(build_dir, file).starts_with("..")) continue;
+    if (build_dir.empty() || base::rel_str(build_dir, file).starts_with("..")) continue;
     for (const auto& inner : includes_of(base::read_file(file).value_or(""))) {
       if (fs::path(inner).is_absolute()) out.try_emplace(base::normalize(inner), Built{&command, file});
     }
@@ -92,10 +92,13 @@ std::map<fs::path, Built> built_files(const CompileCommands& commands, const fs:
 
 }  // namespace
 
-OwnBuild::OwnBuild(const project::Schema& schema, const std::vector<analysis::CodeFile>& files, fs::path build_dir, Patience patience)
-    : schema_(schema), files_(files), build_dir_(std::move(build_dir)), patience_(std::move(patience)) {}
+OwnBuild::OwnBuild(const project::Schema& schema, const std::vector<analysis::CodeFile>& files, Compiled compiled, Patience patience)
+    : schema_(schema), files_(files), compiled_(std::move(compiled)), patience_(std::move(patience)) {}
 
-std::string OwnBuild::owner(const std::string& file) const {
+std::string OwnBuild::owner(const std::string& named) const {
+  std::string_view inside = named;
+  while (inside.starts_with("../") || inside.starts_with("./")) inside.remove_prefix(inside.find('/') + 1);  // from a build tree
+  const std::string file(inside);
   if (file.empty()) return {};
   std::string by_name;
   int names = 0;
@@ -154,12 +157,13 @@ bool OwnBuild::included(const std::string& file) const {
 
 Result<OwnBuild::Alone> OwnBuild::compile(const std::vector<std::string>& blocks, bool after_failure) const {
   Alone out;
-  const auto commands = read_compile_commands(build_dir_ / "compile_commands.json");
-  if (!commands) return out;
   const auto root = base::normalize(schema_.root);
-  const auto compiled = built_files(*commands, base::normalize(build_dir_));
+  const auto compiled = built_files(compiled_.commands, compiled_.tree.empty() ? fs::path() : base::normalize(compiled_.tree));
+  const auto to_tell = [&](const std::string& id) {
+    return blocks.empty() || std::ranges::any_of(blocks, [&](const std::string& over) { return project::Schema::is_under(over, id); });
+  };
   // A build that names no file of the project says nothing about it.
-  if (std::ranges::none_of(compiled, [&](const auto& c) { return !base::rel_str(root, c.first).starts_with(".."); })) return out;
+  const bool says = !compiled_.objects.empty() || std::ranges::any_of(compiled, [&](const auto& c) { return !base::rel_str(root, c.first).starts_with(".."); });
   const auto run = [&](const std::string& id, std::vector<std::string> argv, const fs::path& dir) -> VoidResult {
     const auto r = base::run(patient(std::move(argv), dir, patience_));
     if (!r) return std::unexpected(r.error());
@@ -175,18 +179,21 @@ Result<OwnBuild::Alone> OwnBuild::compile(const std::vector<std::string>& blocks
     std::vector<std::string> left_out;
     for (const auto& f : sources_of(b.id)) {
       const auto it = compiled.find(root / f);
-      if (it != compiled.end()) built.emplace_back(f, &it->second);
+      if (it != compiled.end() || compiled_.objects.contains(f)) built.emplace_back(f, it != compiled.end() ? &it->second : nullptr);
       else if (!b.external() && !included(f)) left_out.push_back(f);  // a file of an imported block Karkas adds to the build itself (ADR 0030)
     }
     // A file beside others that are compiled may be for another system; a block of which nothing is compiled was forgotten.
-    const bool outside = built.empty() && !left_out.empty();
+    const bool nowhere = built.empty() && !left_out.empty();
+    const bool outside = nowhere && says && compiled_.all;
+    if (nowhere && !outside && to_tell(b.id)) out.unknown.insert(b.id);
     if (outside) {
       out.outside.insert(b.id);
-      if (blocks.empty() || std::ranges::any_of(blocks, [&](const std::string& over) { return project::Schema::is_under(over, b.id); })) out.to_tell.insert(b.id);
+      if (to_tell(b.id)) out.to_tell.insert(b.id);
     }
     if (!asked) continue;
     bool looked = false;
     for (const auto& [f, by] : after_failure ? built : decltype(built)()) {
+      if (by == nullptr || by->command->argv.empty()) continue;
       auto argv = by->file == root / f ? syntax_only(by->command->argv) : syntax_only_like(*by->command, by->file, root / f, {});
       if (auto r = run(b.id, std::move(argv), by->command->dir); !r) return std::unexpected(r.error());
       looked = true;
@@ -210,7 +217,7 @@ Result<OwnBuild::Alone> OwnBuild::compile(const std::vector<std::string>& blocks
         std::ptrdiff_t most = -1;
         for (const auto& [file, by] : compiled) {
           const auto rel = base::rel_str(root, file);
-          if (rel.starts_with("..") || is_c(file) != is_c(f)) continue;
+          if (rel.starts_with("..") || is_c(file) != is_c(f) || by.command->argv.empty()) continue;
           const auto same = std::distance(rel.begin(), std::ranges::mismatch(rel, f).in1);
           if (same > most) most = same, like = &by;
         }

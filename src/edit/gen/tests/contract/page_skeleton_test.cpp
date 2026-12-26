@@ -10,6 +10,7 @@
 
 #include "kk/base/text.hpp"
 #include "kk/edit/gen.hpp"
+#include "kk/project/validate.hpp"
 #include "kk/test/page.hpp"
 #include "kk/test/support.hpp"
 
@@ -101,4 +102,50 @@ TEST_CASE("web: a block or a parameter named like a word of the language gives a
   p.card("robot", "kind leaf\nthread any\nfn walk(from, to) -> void\n");
   REQUIRE(edit::write_skel(p.schema(), "robot"));
   at(p.file("blocks/robot/robot.py"), "def walk(from_, to):");
+}
+
+TEST_CASE("web: a page with another language behind it stays a page, and each block gets a file of its own language (bugs.txt 39, 40)") {
+  Web w("javascript html css python");
+  w.card("art", "kind group\n");
+  w.card("art.studio", "kind leaf\nthread any\nfn shoot(scene, path) -> None\n");
+  w.card("art.dishes", "kind leaf\nthread any\nfn jar(o) -> None\ncall art.studio:shoot\n");
+  const auto nobody_tells = [&] {
+    auto all = project::check_schema(w.schema());
+    std::erase_if(all, [](const project::Issue& i) { return i.code != "W16"; });
+    return all;
+  };
+  const auto open = nobody_tells();
+  REQUIRE(open.size() == 1);  // once for the group
+  CHECK(open[0].block == "art");
+  CHECK_MESSAGE(base::contains(open[0].message, "javascript or python?"), open[0].message);
+  auto g = edit::write_skel(w.schema(), "all");
+  REQUIRE(g);
+  // The page as if Python were not there; of the blocks nobody knows the language of nothing.
+  at(w.file("blocks/ui/gallery/gallery.js"), "var ui_gallery = {");
+  at(w.file("blocks/app/index.html"), "<script src=\"app.js\"></script>");
+  CHECK(std::ranges::none_of(g->written, [](const std::string& f) { return f.starts_with("blocks/art/"); }));
+  w.card("art", "kind group\nlang python\n");
+  CHECK(nobody_tells().empty());
+  g = edit::write_skel(w.schema(), "all");
+  REQUIRE(g);
+  CHECK((g->written == std::vector<std::string>{"blocks/art/dishes/dishes.py", "blocks/art/studio/studio.py"}));
+  at(w.file("blocks/art/studio/studio.py"), "def shoot(scene, path):");
+  at(w.file("blocks/art/studio/studio.py"), "# karkas:skeleton");
+  for (const auto& i : w.issues("")) CHECK_MESSAGE(i.severity != 'E', i.str());
+
+  // Whoever has modules already keeps them: something puts them together, or a server gives them out.
+  Web m("javascript html css python");
+  test::write(m.d / "blocks/app/index.html", "<script type=\"module\" src=\"index.js\"></script>\n");
+  test::write(m.d / "blocks/app/index.js", "// starts\nimport { render } from '../ui/gallery/gallery.js';\nrender();\n");
+  REQUIRE(edit::write_skel(m.schema(), "all"));
+  at(m.file("blocks/ui/gallery/gallery.js"), "export function render(root, items) {");
+
+  // One card is enough for those that call each other, and a server in Python stays one.
+  Web s("python javascript html css");
+  s.card("ui.gallery", "kind leaf\nthread any\nlang javascript\nfn render(root, items) -> void\n");
+  s.card("content", "kind leaf\nthread any\nfn texts() -> Texts\n");
+  s.card("ui.hint", "kind leaf\nthread any\nfn show(root) -> void\ncall ui.gallery:render\n");
+  REQUIRE(edit::write_skel(s.schema(), "ui"));
+  at(s.file("blocks/ui/gallery/gallery.js"), "export function render(root, items) {");
+  at(s.file("blocks/ui/hint/hint.js"), "export function show(root) {");
 }

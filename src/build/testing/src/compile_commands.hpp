@@ -14,7 +14,7 @@ namespace fs = std::filesystem;
 
 struct CompileCommand {
   fs::path dir;  // where it runs
-  std::vector<std::string> argv;
+  std::vector<std::string> argv;  // empty: not known
 };
 using CompileCommands = std::map<fs::path, CompileCommand>;  // by file, absolute
 
@@ -22,6 +22,9 @@ using CompileCommands = std::map<fs::path, CompileCommand>;  // by file, absolut
 // build folder, or a folder right under it (a preset's binary dir, build/linux).
 std::optional<fs::path> find_compile_commands(const fs::path& root, const project::Config& cfg);
 std::optional<CompileCommands> read_compile_commands(const fs::path& file);
+std::optional<CompileCommands> parse_compile_commands(const std::string& text);
+// The words of a command, as a shell splits them: blanks separate, quotes group, a backslash escapes.
+std::vector<std::string> split_words(const std::string& command);
 
 // The compile command of a file without its outputs (object, dependency file): -fsyntax-only checks
 // the file, its warnings included, and writes nothing.

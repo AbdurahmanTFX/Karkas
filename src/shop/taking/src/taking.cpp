@@ -95,7 +95,7 @@ Result<std::string> settled_variant(const Schema& s, const Node& n, const std::s
   }
   auto variant = variant_for(s.project, n, wanted, bases);
   if (variant.empty()) return variant;
-  if (project::is_page_project(s.project)) {
+  if (project::is_page_project(s.project) && (!s.project.mixed_page || language_of(variant) == "javascript")) {
     if (const auto module = needs_node(n, variant)) return fail("shop", fmt::format("{} needs {}, a page has none", n.id, *module));
   }
   if (const auto other = same_module(s, n, variant, own)) {
@@ -627,8 +627,8 @@ Result<Block> filled(const Schema& s, const Catalogue& c, Block card, const Give
     full.kind = card.kind;
     full.kind_text = card.kind_text;
   }
-  for (auto& x : card.notes) {  // a card has room for three
-    if (full.notes.size() < 3 && std::ranges::find(full.notes, x.text, &project::TextItem::text) == full.notes.end()) full.notes.push_back(std::move(x));
+  for (auto& x : card.notes) {
+    if (full.notes.size() < project::kMaxNotes && std::ranges::find(full.notes, x.text, &project::TextItem::text) == full.notes.end()) full.notes.push_back(std::move(x));
   }
   full.file = std::move(card.file);
   return full;

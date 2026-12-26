@@ -174,8 +174,15 @@ std::string Desk::prompt(const std::string& name, std::vector<std::pair<std::str
                           "(\"../../shared/types/api/types.hpp\", \"input/api/input.hpp\"). The fn lines of the card "
                           "are declared in api/<name>.hpp and defined in impl/.\n"));
   } else {
-    vars.emplace_back("worker_code_hint", project::is_page_project(s->project) ? std::string(kPageHint) : std::string());
-    const std::string lang_str = s->project.lang.value.empty() ? "the project's language" : s->project.lang.value;
+    // A block of a project in several languages is written in its own (docs/adr/0120).
+    const auto of = std::ranges::find(vars, "block", [](const auto& v) { return v.first; });
+    const auto* mine = of == vars.end() ? nullptr : s->find(of->second);
+    const auto* its = mine == nullptr || mine->language.empty() ? nullptr : project::language_by_id(mine->language);
+    const bool several = its != nullptr && project::project_languages(s->project).size() > 1;
+    std::string code = project::is_page_project(s->project) && (its == nullptr || its->id == "javascript") ? std::string(kPageHint) : std::string();
+    if (several) code = fmt::format("This block is written in {}, though the project has other languages too.\n", its->name) + code;
+    vars.emplace_back("worker_code_hint", code);
+    const std::string lang_str = several ? its->name : s->project.lang.value.empty() ? "the project's language" : s->project.lang.value;
     const std::string test_cmd = cfg.test_command.empty() ? "[test] command in karkas.toml" : cfg.test_command;
     const std::string hint = fmt::format("in {}, run via {}", lang_str, test_cmd);
     vars.emplace_back("worker_test_hint", hint);

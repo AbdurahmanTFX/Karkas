@@ -134,3 +134,47 @@ TEST_CASE("index: schema errors are stored in the drift table and mark blocks") 
   CHECK(snap.block("dsp")->status == "drift");
   CHECK(base::contains(analysis::Views(*idx).drift("dsp"), "drift E E03 dsp.chain blocks/dsp/chain/block.ksl:10 block 'dsp.echo' has no port 'missing'"));
 }
+
+TEST_CASE("views: who reads the data of a block without a link depends on it (bugs.txt 37)") {
+  test::TempDir d("handed");
+  test::write(d / "project.ksl", "@project cafe\nlang    javascript html css\n");
+  const auto card = [&](const std::string& id, const std::string& lines) {
+    test::write(d / ("blocks/" + base::replace_all(id, ".", "/") + "/block.ksl"), "@block " + id + "\npurpose p\n" + lines);
+  };
+  const std::string leaf = "kind    leaf\nthread  main\n";
+  card("app", "kind    entry\nthread  main\ncall    rules.shift:create\ncall    ui.hud:render\ncall    view.scene:draw\ncall    view.floor:draw\n");
+  card("rules", "kind    group\n");
+  card("ui", "kind    group\n");
+  card("view", "kind    group\n");
+  card("rules.shift", leaf + "fn      create(plan) -> Shift\nfn      name(shift) -> text\ninv     i\n");
+  card("rules.guide", leaf + "fn      advise(shift) -> text\ninv     i\n");
+  card("ui.hud", leaf + "fn      render(root, shift) -> void\ninv     i\n");
+  // A part of its parameter: the note says what is in it.
+  card("view.scene", leaf + "fn      draw(ctx, model) -> void\ninv     i\nnote    model: { owner, shift, cats: { shift } }, time: { hour }\n");
+  card("view.floor", leaf + "fn      draw(ctx, model) -> void\ninv     i\nnote    model: { owner, cats: { shift } }, shifted: { shift }\n");
+  auto idx = analysis::Index::open(d.path());
+  REQUIRE(idx);
+  REQUIRE((*idx)->update());
+  analysis::Views views(**idx);
+  const auto who = views.dependents("rules.shift");
+  REQUIRE(who);
+  CHECK_MESSAGE(base::contains(*who, "app          call    app -> rules.shift:create"), *who);
+  CHECK_MESSAGE(base::contains(*who, "ui.hud       handed  rules.shift:create -> ui.hud:render(shift)"), *who);
+  CHECK_MESSAGE(base::contains(*who, "view.scene   handed  rules.shift:create -> view.scene:draw(model.shift)"), *who);
+  CHECK_MESSAGE(base::contains(*who, "rules.guide  handed  rules.shift:create -> rules.guide:advise(shift)"), *who);
+  CHECK_MESSAGE(!base::contains(*who, "view.floor"), *who);  // what lies deeper is not its parameter
+  using Blocks = std::vector<std::string>;
+  CHECK((views.dependent_blocks("rules.shift") == Blocks{"app", "rules.guide", "ui.hud", "view.scene"}));
+  // Of the group only who stands outside.
+  CHECK((views.dependent_blocks("rules") == Blocks{"app", "ui.hud", "view.scene"}));
+  const auto of_group = views.dependents("rules");
+  REQUIRE(of_group);
+  CHECK_MESSAGE(!base::contains(*of_group, "rules.guide:advise"), *of_group);
+  // Seen from both ends, and one way when one is asked for.
+  CHECK(base::contains(views.view("ui.hud", 2).value_or(""), "rules.shift:create -> ui.hud:render(shift)"));
+  CHECK(base::contains(views.view("rules.shift", 2).value_or(""), "rules.shift:create -> view.scene:draw(model.shift)"));
+  CHECK(base::contains(views.neighbors("ui.hud", "", "in").value_or(""), "-handed->"));
+  CHECK_FALSE(base::contains(views.neighbors("ui.hud", "", "out").value_or(""), "-handed->"));
+  CHECK_FALSE(base::contains(views.neighbors("ui.hud", "call", "both").value_or(""), "-handed->"));
+  CHECK((views.dependent_blocks("ui.hud") == Blocks{"app"}));
+}

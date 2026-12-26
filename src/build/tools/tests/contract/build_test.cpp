@@ -54,6 +54,10 @@ TEST_CASE("runner: build log compression keeps errors only, deduplicated, at mos
   // A program that still runs cannot be linked again on Windows: the line of the linker that says so is kept (ADR 0084).
   CHECK(build::compress_build_log("ld.exe: cannot open output file game.exe: Permission denied\ncollect2.exe: error: ld returned 1 exit status\n", "/p") ==
         "ld.exe: cannot open output file game.exe: Permission denied\ncollect2.exe: error: ld returned 1 exit status");
+  // Of a function that is there twice the linker says which one; "ld returned 1" alone does not help.
+  CHECK(build::compress_build_log("/usr/bin/ld: b.o: in function `f()':\nb.cpp:(.text+0x0): multiple definition of `f()'; a.o:a.cpp:(.text+0x0): first defined here\n"
+                                  "collect2: error: ld returned 1 exit status\n", "/p") ==
+        "b.cpp:(.text+0x0): multiple definition of `f()'; a.o:a.cpp:(.text+0x0): first defined here\ncollect2: error: ld returned 1 exit status");
 }
 
 TEST_CASE("runner: warning compression keeps compiler warnings only, deduplicated, paths relative to the root") {

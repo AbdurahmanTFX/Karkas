@@ -95,10 +95,22 @@ TEST_CASE("model: repeated single directive is S05") {
   CHECK(e.str() == "blocks/x/block.ksl:3:1: error S05: 'purpose' may appear at most 1 time in @block");
 }
 
-TEST_CASE("model: more than three notes is S05") {
-  auto e = block_error("@block x\nnote a\nnote b\nnote c\nnote d\n");
+TEST_CASE("model: more than six notes is S05 (bugs.txt 42)") {
+  std::string card = "@block x\n";
+  for (int i = 1; i <= 6; ++i) card += "note    what number " + std::to_string(i) + " holds\n";
+  CHECK(block(card).notes.size() == 6);
+  CHECK(project::write_block(block(card)) == card);
+  auto e = block_error(card + "note g\n");
   CHECK(e.code == "S05");
-  CHECK(e.loc.line == 5);
+  CHECK(e.loc.line == 8);
+}
+
+TEST_CASE("model: a block says its language (ADR 0120)") {
+  const std::string card = "@block art\npurpose draws the pictures\nkind    group\nlang    python\n";
+  CHECK(block(card).lang.value == "python");
+  CHECK(project::write_block(block(card)) == card);
+  CHECK(block_error("@block art\nlang pyton\n").code == "S04");
+  CHECK(block_error("@block art\nlang python\nlang rust\n").code == "S05");
 }
 
 TEST_CASE("model: invalid kind value is S04 at the value column") {
@@ -318,6 +330,6 @@ TEST_CASE("model: directive table covers every card directive in canonical order
   for (const auto& d : project::directive_table()) {
     if (d.record == "block") names.emplace_back(d.name);
   }
-  CHECK(names == std::vector<std::string>{"purpose", "kind", "thread", "est", "origin", "files", "in", "out", "fn", "call", "use",
+  CHECK(names == std::vector<std::string>{"purpose", "kind", "thread", "est", "lang", "origin", "files", "in", "out", "fn", "call", "use",
                                           "state", "inv", "note", "area", "part", "give", "need", "proof", "hist"});
 }

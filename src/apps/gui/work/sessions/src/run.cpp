@@ -142,7 +142,8 @@ void RunSession::line_locked(std::string text) {
       if (l.text.starts_with("karkas: nothing to run")) end_.nothing_to_run = true;
     } else {
       auto low = base::to_lower(l.text);
-      if (base::contains(low, "error:") || base::contains(low, "undefined reference") || base::contains(low, "cmake error")) {
+      if (base::contains(low, "error:") || base::contains(low, "undefined reference") || base::contains(low, "multiple definition") ||
+          base::contains(low, "cmake error")) {
         l.kind = RunLine::Kind::Error;
       } else if (base::contains(low, "warning:")) {
         l.kind = RunLine::Kind::Warning;

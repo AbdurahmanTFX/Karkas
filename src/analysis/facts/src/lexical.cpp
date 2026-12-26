@@ -1045,6 +1045,39 @@ class LexicalScan {
     }
   }
 
+  // What the call of the name at `at` is made on, by the text before it: "Math" of Math.floor(), "?" of ' '.join().
+  [[nodiscard]] std::string made_on(const std::string& line, std::size_t at) const {
+    const bool joins = lang_.id == "php" || lang_.id == "perl";  // there a dot joins texts
+    const auto dot = [&](std::size_t end) -> std::size_t {  // the length of what binds a member and ends there
+      if (end >= 2 && (line.compare(end - 2, 2, "->") == 0 || line.compare(end - 2, 2, "::") == 0 || line.compare(end - 2, 2, "?.") == 0)) return 2;
+      if (end >= 1 && line[end - 1] == '.' && !joins && (end < 2 || line[end - 2] != '.')) return 1;  // not of ...rest and 0..n
+      return end >= 1 && line[end - 1] == ':' && (lang_.id == "lua" || lang_.id == "erlang") ? 1 : 0;
+    };
+    const auto named = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '$'; };
+    std::string out;
+    for (auto n = dot(at); n > 0; n = dot(at)) {
+      at -= n;
+      const auto end = at;
+      while (at > 0 && named(line[at - 1])) --at;
+      if (at == end) return "?";
+      out = line.substr(at, end - at) + (out.empty() ? "" : ".") + out;
+    }
+    return out == "self" || out == "$this" ? "this" : out;
+  }
+
+  // JavaScript: `draw(ctx) {` writes a method of an object down, a call has no body.
+  [[nodiscard]] bool writes_method(const std::string& line, std::size_t open) const {
+    if (lang_.id != "javascript") return false;
+    int depth = 0;
+    for (auto i = open; i < line.size(); ++i) {
+      if (line[i] == '(') ++depth;
+      if (line[i] != ')' || --depth > 0) continue;
+      const auto next = line.find_first_not_of(" \t", i + 1);
+      return next != npos && line[next] == '{';
+    }
+    return false;
+  }
+
   // Calls of the line; the name it declares is no call of itself.
   void calls(const Line& l, const std::string& decl_name) {
     static const std::regex kCall = rx("(" KK_ID ")\\s*\\(");
@@ -1064,7 +1097,10 @@ class LexicalScan {
           skipped_decl = true;
           continue;
         }
-        facts_.refs.push_back({l.no, "call", name, false});
+        const auto at = static_cast<std::size_t>(it->position(1));
+        // `def jar(o):` inside a function, a method of an object
+        if (defines_next(std::string_view(line).substr(0, at)) || writes_method(line, static_cast<std::size_t>(it->position(0) + it->length(0)) - 1)) continue;
+        facts_.refs.push_back({l.no, "call", name, false, "", made_on(line, at)});
       }
     } else if (rules_.calls == Calls::Lisp) {
       for (std::sregex_iterator it(line.begin(), line.end(), kLispCall), end; it != end; ++it) {

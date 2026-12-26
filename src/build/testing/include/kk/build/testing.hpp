@@ -92,9 +92,10 @@ class TestService final : public ITestService {
   // answer about these blocks; every test of what was built, although the build failed.
   enum class Span { Build, Blocks, All, Project };
   Result<TestRun> check(const std::vector<std::string>& blocks, Span span);
-  // The tests of a project that runs them with a command of its own; `built` is what its build said.
+  // The tests of a project that runs them with a command of its own; `built` is what its build said, `asked` how the blocks were called: a
+  // group stands for the blocks inside it.
   Result<TestRun> own_tests(TestRun built, const project::Schema& schema, const std::vector<analysis::CodeFile>& files,
-                            const std::vector<std::string>& blocks, Span span);
+                            const std::vector<std::string>& blocks, Span span, const std::string& asked);
   // A project in lang auto settles on the languages of its code before it is built (ADR 0079); the commands
   // that this wrote to karkas.toml are used at once.
   void settle_lang();

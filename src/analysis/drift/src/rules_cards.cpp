@@ -175,7 +175,7 @@ void cards(CodeMap& m, CheckOutput& out) {
     const auto shown = m.exported.find(b.id);
     const bool exports_code = shown != m.exported.end() &&
                               std::any_of(shown->second.begin(), shown->second.end(), [](const SymbolFact* s) { return s->kind != "alias"; });
-    if (!exports_code && project::is_page_project(m.schema.project) && m.untyped(b.id)) {
+    if (!exports_code && project::is_page_project(m.schema.project) && m.untyped(b.id) && (b.language.empty() || b.language == "javascript")) {
       script_functions(m, b, out);
       continue;
     }

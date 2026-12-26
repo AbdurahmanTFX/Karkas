@@ -125,6 +125,22 @@ if __name__ == "__main__":
   CHECK_FALSE(has_ref(f, "call", "if"));
 }
 
+TEST_CASE("lexical: a call keeps what it is made on, a function defined inside another one is no call (bugs.txt 36)") {
+  const auto calls = [](std::string_view lang, std::string_view code) {
+    std::string out;
+    for (const auto& r : analysis::analyze_lexical(*project::language_by_id(lang), code, false, "x").refs) {
+      if (r.kind == "call") out += (out.empty() ? "" : " ") + (r.on.empty() ? "" : r.on + ">") + r.target;
+    }
+    return out;
+  };
+  CHECK(calls("python", "def cook(o):\n    def jar(o):\n        return self.mix(o)\n    return os.path.join(jar(o), ' '.join(o), o[0].join())\n") ==
+        "this>mix os.path>join jar ?>join ?>join");
+  CHECK(calls("javascript", "const a = Math.floor(b?.c(1)) + f(...rest(2)) + make().at(3);\nconst o = {\n  draw(ctx) {\n    this.pen.line(ctx);\n  },\n};\n") ==
+        "Math>floor b>c f rest make ?>at this.pen>line");
+  CHECK(calls("php", "<?php\n$x = 'a'.trim($y).$this->z(1).Shop::open(2).$cart->add(3);\n") == "trim this>z Shop>open $cart>add");
+  CHECK(calls("lua", "local t = ring:push(1)\nring.pop(2)\n") == "ring>push ring>pop");
+}
+
 TEST_CASE("lexical: JSDoc typedefs are the types of a script (ADR 0086)") {
   auto js = facts("javascript", R"(/**
  * @typedef {Object} Picture a pig

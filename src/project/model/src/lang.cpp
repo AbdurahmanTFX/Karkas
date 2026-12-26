@@ -128,6 +128,7 @@ bool project_has_cpp(const Project& p) {
 }
 
 bool is_page_project(const Project& p) {
+  if (p.mixed_page) return true;
   const auto words = base::split_ws(base::to_lower(p.lang.value));
   if (std::find(words.begin(), words.end(), "html") == words.end()) return false;
   const auto langs = project_languages(p);

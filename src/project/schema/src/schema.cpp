@@ -16,6 +16,7 @@
 #include "kk/project/notes.hpp"
 #include "kk/project/page.hpp"
 #include "kk/project/project_files.hpp"
+#include "languages.hpp"
 
 namespace kk::project {
 
@@ -411,6 +412,8 @@ Result<Schema> load_schema(const std::filesystem::path& root_in) {
     if (b.parent.empty()) continue;
     if (Block* p = s.find_mut(b.parent)) p->children.push_back(b.id);
   }
+  s.project.mixed_page = is_mixed_page(s);
+  for (const auto& [id, lang] : languages_of(s)) s.find_mut(id)->language = lang;
   // Notes: the links of each note's text, resolved once every block is known (docs/adr/0038). A note's
   // own text is note.md; a note written before notes were Markdown keeps its note.txt (docs/adr/0040).
   if (is_notes_project(s.project)) {

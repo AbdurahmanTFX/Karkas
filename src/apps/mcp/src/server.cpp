@@ -28,6 +28,7 @@
 #include "kk/project/tickets.hpp"
 #include "kk/shop/catalogue.hpp"
 #include "kk/shop/telling.hpp"
+#include "short_change.hpp"
 
 namespace kk::mcp {
 
@@ -94,7 +95,7 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
           {"kind", {{"type", "string"}, {"enum", {"data", "event", "call", "state", "use"}}}},
           {"dir", {{"type", "string"}, {"enum", {"in", "out", "both"}}}}}},
         {"required", {"block"}}}},
-      {"kk_dependents", "Blocks that depend on the interface of a block (who breaks if it changes).",
+      {"kk_dependents", "Blocks that depend on the interface of a block (who breaks if it changes), also those that read its data without a link (handed).",
        {{"type", "object"}, {"properties", {{"block", block}}}, {"required", {"block"}}}},
       {"kk_path", "Chain of links from one block to another.",
        {{"type", "object"},
@@ -162,8 +163,8 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
   if (o.propose_change) {
     t.push_back({"kk_propose_change",
                  "Propose a schema change (new blocks, links, ports, functions, inv lines) as a KSL diff. It is checked first; "
-                 "if it passes it is stored as C-NNNN for the user to approve (never applied by itself). Returns the card diff, "
-                 "or the problems to fix.",
+                 "if it passes it is stored as C-NNNN for the user to approve (never applied by itself). Returns the cards it would write, "
+                 "each with its size, or the problems to fix.",
                  {{"type", "object"},
                   {"properties",
                    {{"reason", str_prop("one line: why the schema changes")},
@@ -288,7 +289,8 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
   }
   if (o.run_tests) {
     t.push_back({"kk_run_tests", "Build and run the tests of a block subtree (no model involved); returns a compact summary; failures that "
-                 "already have an open bug ticket are listed as known.",
+                 "already have an open bug ticket are listed as known. With a block that the project's own CMakeLists.txt does not compile yet: "
+                 "writes it into the target of its callers, and says so.",
                  {{"type", "object"}, {"properties", {{"block", str_prop("block id; empty = all")}}}}});
   }
   // The program's own agents (ADR 0024): the same protocol as `karkas task`; in mode "mcp" this
@@ -735,8 +737,10 @@ std::string index_tool(const Call& c, analysis::Index& idx, const ServerOptions&
   }
   if (name == "kk_shop") return shop_tool(c, idx.root(), o);
   if (name == "kk_check") return c.text(o.check());
-  if (name == "kk_propose_change") return c.of(o.propose_change(c.arg("reason"), c.arg("diff")));
-  if (name == "kk_changes") return c.of(o.changes(c.arg("id")));
+  if (name == "kk_propose_change") {
+    return c.of(o.propose_change(c.arg("reason"), c.arg("diff")).transform([&](const std::string& text) { return short_proposal(text, c.arg("diff")); }));
+  }
+  if (name == "kk_changes") return c.of(o.changes(c.arg("id")).transform([](const std::string& text) { return short_change(text); }));
   if (name == "kk_model_for") return c.of(o.model_for(c.arg("block"), c.arg("role")));
   if (name == "kk_brief") return c.of(o.brief(c.arg("block"), c.arg("task")));
   if (name == "kk_review") return c.of(o.review(c.arg("block")));

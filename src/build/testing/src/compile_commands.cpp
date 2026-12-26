@@ -73,10 +73,15 @@ std::optional<fs::path> find_compile_commands(const fs::path& root, const projec
   return std::nullopt;
 }
 
+std::vector<std::string> split_words(const std::string& command) { return split_command(command); }
+
 std::optional<CompileCommands> read_compile_commands(const fs::path& file) {
   const auto text = base::read_file(file);
-  if (!text) return std::nullopt;
-  const auto j = nlohmann::json::parse(*text, nullptr, false);
+  return text ? parse_compile_commands(*text) : std::nullopt;
+}
+
+std::optional<CompileCommands> parse_compile_commands(const std::string& text) {
+  const auto j = nlohmann::json::parse(text, nullptr, false);
   if (!j.is_array()) return std::nullopt;
   // One entry per file; a multi-config build lists one per configuration: the release one is preferred
   // (the configuration a task usually asks to build without warnings).
@@ -96,7 +101,9 @@ std::optional<CompileCommands> read_compile_commands(const fs::path& file) {
     if (en.argv.empty()) continue;
     auto key = base::normalize(of);
     const bool is_release = e.contains("output") && e["output"].is_string() && base::contains(e["output"].get<std::string>(), "Release");
-    if (!entries.contains(key) || (is_release && !release.contains(key))) {
+    // ninja names a file also for the search for modules before it is compiled.
+    const bool at_last = entries.contains(key) && std::ranges::contains(en.argv, "-c") && !std::ranges::contains(entries.at(key).argv, "-c");
+    if (!entries.contains(key) || at_last || (is_release && !release.contains(key))) {
       entries.insert_or_assign(key, std::move(en));
       if (is_release) release.insert(key);
     }

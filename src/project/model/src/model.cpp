@@ -253,6 +253,7 @@ const std::vector<DirectiveSpec>& directive_table() {
       {"block", "kind", 1, "group|leaf|entry|shared", ""},
       {"block", "thread", 1, "<ident>", "leaf,entry,shared"},
       {"block", "est", 1, "S|M|L", "leaf,entry"},
+      {"block", "lang", 1, "<language>", ""},  // docs/adr/0120
       {"block", "origin", 1, "shop:<node>[@<version>] [lang=<language>] [base=<what its code stands on>]", "leaf,shared"},  // docs/adr/0096
       {"block", "files", -1, "<path> [<path>...]", "leaf,entry,shared"},
       {"block", "in", -1, "<name> <Type> [from=<block>:<port>] [link=data|event] [via=] [sync=] [rate=]",
@@ -263,7 +264,7 @@ const std::vector<DirectiveSpec>& directive_table() {
       {"block", "use", -1, "<shared block>", "leaf,entry,shared"},
       {"block", "state", -1, "<name> <Type> with=<block> [via=] [sync=]", "leaf"},
       {"block", "inv", -1, "<text>", "leaf,shared"},
-      {"block", "note", 3, "<text>", ""},
+      {"block", "note", static_cast<int>(kMaxNotes), "<text>", ""},
       // The formula of the block's parts (docs/adr/0095), written by Karkas.
       {"block", "area", 1, "[defines=<area>[,<area>]] [implements=<area>[,<area>]]", "leaf,entry,shared"},
       {"block", "part", -1, "<name> [code=<hash>] [<function or file>...]", "leaf,entry,shared"},
@@ -369,7 +370,7 @@ Result<TextItem> text_item(const Record& rec, const Line& l) {
 
 // One bare word argument, optionally restricted to a set of values.
 Result<Scalar> scalar_word(const Record& rec, const Line& l,
-                           std::initializer_list<std::string_view> allowed = {},
+                           const std::vector<std::string_view>& allowed = {},
                            bool ident = false) {
   auto t = toks(rec, l);
   if (!t) return std::unexpected(t.error());
@@ -378,7 +379,7 @@ Result<Scalar> scalar_word(const Record& rec, const Line& l,
                 loc_of(rec, l, l.text_col));
   }
   const auto& w = (*t)[0].text;
-  if (allowed.size() > 0 && std::find(allowed.begin(), allowed.end(), w) == allowed.end()) {
+  if (!allowed.empty() && std::find(allowed.begin(), allowed.end(), w) == allowed.end()) {
     std::vector<std::string> names(allowed.begin(), allowed.end());
     return fail("S04", fmt::format("'{}' must be one of {}, got '{}'", l.directive, base::join(names, "|"), w),
                 loc_of(rec, l, (*t)[0].col));
@@ -754,6 +755,10 @@ Result<Block> parse_block(const Record& rec) {
       r = assign(scalar_word(rec, l, {}, true), b.thread);
     } else if (d == "est") {
       r = assign(scalar_word(rec, l, {"S", "M", "L"}), b.est);
+    } else if (d == "lang") {
+      std::vector<std::string_view> ids;
+      for (const auto& x : languages()) ids.push_back(x.id);
+      r = assign(scalar_word(rec, l, ids), b.lang);
     } else if (d == "origin") {
       r = assign(parse_origin(rec, l), b.origin);
     } else if (d == "in") {
@@ -1121,6 +1126,7 @@ std::string write_block(const Block& b) {
   emit_scalar(out, "kind", b.kind_text, false);
   emit_scalar(out, "thread", b.thread, false);
   emit_scalar(out, "est", b.est, false);
+  emit_scalar(out, "lang", b.lang, false);
   emit_scalar(out, "origin", b.origin, false);
   for (const auto& f : b.files) {
     std::vector<std::string> words;
