@@ -1,0 +1,7 @@
+@ticket T-0027
+kind    bug
+origin  agent
+status  open
+symptom the tests of the library block save_file (C++) fail now and then when they run at the same time
+fact    found at templates/shop/save_file/cpp/tests/contract/save_file_test.cpp:12
+fact    evidence every case uses the same folder <temp>/save_file_test and removes it at its end: ctest -j6 on 2026-12-31 aborted case "G3 a damaged file is read from its copy" once in seven runs
