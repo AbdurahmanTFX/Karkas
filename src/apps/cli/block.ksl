@@ -168,6 +168,7 @@ call    build.done:message_came
 call    build.done:turn_ends
 call    edit.cards:breaks_callers
 call    models.connect:keeps_by_hook
+call    edit.import:plan_cut
 use     base.os
 use     base.templates
 use     base.text

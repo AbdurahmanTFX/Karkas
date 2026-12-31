@@ -6,9 +6,12 @@ est     L
 fn      plan_import(root, opts) -> Result<ImportPlan>
 fn      describe_plan(plan) -> string
 fn      foreign_folders(root) -> vector<Foreign>
+fn      plan_cut(root, wish) -> Result<Cut>
+fn      to_text(c) -> string
 call    analysis.drift:code_analyzer
 call    analysis.drift:analyze
 call    project.schema:fill_boxes
+call    analysis.index:cached_facts
 use     base.graph
 use     base.os
 use     base.text
@@ -17,3 +20,5 @@ use     project.schema
 use     analysis.facts
 inv     importing writes cards only, the code stays as it is
 inv     in mode tool the code becomes one open box, the folders of others closed ones
+inv     a piece is cut without moving a file, and its card names what crosses its border
+inv     two sides that write the same variable are no two blocks: the cut is refused

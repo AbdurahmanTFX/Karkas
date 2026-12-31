@@ -280,6 +280,25 @@ TEST_CASE("mcp: kk_done is offered when wired and passes the summary and the que
   CHECK(call(server, R"({"summary":"broken"})")["result"]["isError"] == true);
 }
 
+TEST_CASE("mcp: kk_cut is offered when wired, files may come as a list or as one text (ADR 0124)") {
+  McpFixture f;
+  mcp::Server without(*f.idx, {});
+  CHECK_FALSE(base::contains(without.tools_json(), "kk_cut"));
+  mcp::ServerOptions o;
+  o.cut = [](const std::vector<std::string>& what, const std::string& id, const std::string& purpose) -> kk::Result<std::string> {
+    if (what.empty()) return kk::fail("cut", "name the files");
+    return base::join(what, "+") + "|" + id + "|" + purpose;
+  };
+  mcp::Server server(*f.idx, o);
+  CHECK(base::contains(server.tools_json(), "\"kk_cut\""));
+  const auto call = [&](const std::string& args) {
+    return json::parse(*server.handle(R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"kk_cut","arguments":)" + args + "}}"))["result"];
+  };
+  CHECK(call(R"({"what":["a b.c","f"],"id":"x","purpose":"y z"})")["content"][0]["text"] == "a b.c+f|x|y z");
+  CHECK(call(R"({"what":"a.c,b.c"})")["content"][0]["text"] == "a.c+b.c||");
+  CHECK(call("{}")["isError"] == true);
+}
+
 TEST_CASE("mcp: the guide, the KSL reference and the write side") {
   McpFixture f;
   mcp::ServerOptions o;

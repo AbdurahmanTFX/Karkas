@@ -22,6 +22,13 @@ made for nothing, and its errors are Karkas's errors, not those of the code.
    written a test. A border is asked for when a piece is cut out of a box, never of the box.
 6. A block over single files (`files a.c a.h`, ADR 0009) is what it was; `karkas import --whole` makes a map of them. Projects imported
    before are not changed.
+7. **`kk_cut` (`karkas cut`) takes out what a task needs**: files, folders or functions (a function stands for its file, a header brings its
+   source). No file moves; the new card names them, the functions others call (`fn`), those it calls (`call`, `use`) and, as a note, what
+   both sides have in their hands without a call: variables, the environment, files, functions handed over. Which definition a name means is
+   told by the includes and imports; where nobody can tell, nothing is said. What is written through a pointer that is handed on is not seen,
+   and only C, C++, Python and JavaScript say what a function writes.
+8. A variable written on both sides is no border a test could hold: the file that owns it is taken along, up to three times, then the cut is
+   refused with the names. The tests of the old code lie in no box; those that name a function of the piece are listed.
 
 ## Consequences
 

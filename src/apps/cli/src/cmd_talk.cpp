@@ -36,7 +36,7 @@ using Line = project::ConversationLine;
 
 // What the assistant looks things up with. Its own tools start the work, its context has the overview.
 const std::vector<std::string> kLooking = {"kk_view",         "kk_locate",       "kk_search",         "kk_code",       "kk_dependents", "kk_removal_impact", "kk_history",     "kk_status",
-                                           "kk_ticket_view",  "kk_changes",      "kk_ready",          "kk_now",        "kk_pins",       "kk_check",          "kk_run_tests",   "kk_propose_change",
+                                           "kk_ticket_view",  "kk_changes",      "kk_ready",          "kk_now",        "kk_pins",       "kk_check",          "kk_run_tests",   "kk_propose_change", "kk_cut",
                                            "kk_note_bug",     "kk_ksl_reference", "kk_shop",          "kk_spec_search", "kk_spec_card", "kk_spec_slice"};
 
 std::vector<agents::Tool> tools_of(const mcp::Server& server) {

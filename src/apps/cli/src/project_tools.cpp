@@ -14,6 +14,7 @@
 #include "kk/base/error.hpp"
 #include "kk/base/text.hpp"
 #include "kk/edit/changes.hpp"
+#include "kk/edit/cut.hpp"
 #include "kk/guarantees/book.hpp"
 #include "kk/models/chat.hpp"
 #include "kk/project/config.hpp"
@@ -50,6 +51,22 @@ Result<std::string> apply_at_once(const fs::path& root, const project::Config& c
 
 }  // namespace
 
+Result<std::string> cut_piece(const fs::path& root, const std::string& who, const std::vector<std::string>& what, const std::string& id, const std::string& purpose) {
+  const auto cfg = project::load_config(root);
+  if (!cfg) return std::unexpected(cfg.error());
+  const auto cut = edit::plan_cut(root, {what, id, purpose});
+  if (!cut) return std::unexpected(cut.error());
+  const auto change = edit::propose_change(root, who, "cut out of the uncut code: " + cut->card.id, cut->diff);
+  if (!change) return std::unexpected(change.error());
+  auto out = edit::to_text(*cut);
+  if (!cfg->tool() || !cfg->auto_approve) return out + fmt::format("proposed {}. Stop here: the user has to approve it (karkas-gui, tab Changes, or `karkas approve {}`)\n", change->id, change->id);
+  if (const auto done = apply_at_once(root, *cfg, change->id); !done) return std::unexpected(done.error());
+  return out + fmt::format("applied {}. Before you change its code write tests of what others rely on, as it is now, in tests/border/{}/, and say on its card how they run "
+                           "(kk_propose_change: ~ @block {}, - border wanted, + border \"<command>\"; {{out}} in it is an empty folder outside of the project). kk_done runs them against "
+                           "the code as it was before this task and against yours. Where no test can reach: border none \"<why>\"\n",
+                           change->id, cut->card.id, cut->card.id);
+}
+
 mcp::ServerOptions project_tools(const fs::path& root, analysis::Index& idx, const std::string& who) {
   mcp::ServerOptions o;
   o.version = KARKAS_VERSION;
@@ -81,6 +98,9 @@ mcp::ServerOptions project_tools(const fs::path& root, analysis::Index& idx, con
                        "`karkas approve {}`). Cards it would write:\n{}",
                        c->id, waits, c->id, edit::preview_diff(root, c->diff));
   };
+  if (const auto* s = idx.schema(); s != nullptr && std::ranges::any_of(s->blocks, [](const project::Block& b) { return b.box == project::Box::Open; })) {
+    o.cut = [root, who](const std::vector<std::string>& what, const std::string& id, const std::string& purpose) { return cut_piece(root, who, what, id, purpose); };
+  }
   o.changes = [root](const std::string& id) -> Result<std::string> {
     edit::ChangeStore store(root);
     if (id.empty()) {

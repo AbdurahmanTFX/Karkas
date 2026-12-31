@@ -183,6 +183,18 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                     {"lang", str_prop("only while project.ksl says `lang auto`: the languages of the project, 'python', 'javascript html css'")}}},
                   {"required", {"reason", "diff"}}}});
   }
+  if (o.cut) {
+    t.push_back({"kk_cut",
+                 "This project has code nobody has cut into blocks yet (box open). Before you change what a part of it does, or add to it, cut that part out: it becomes a "
+                 "block of its own, its files stay where they are. The answer names what crosses its border: who calls it, what it calls, what both sides share. "
+                 "A repair of a few lines that changes nothing for others needs no cut.",
+                 {{"type", "object"},
+                  {"properties",
+                   {{"what", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "files, folders or functions; a function stands for its file, a header comes with its source"}}},
+                    {"id", str_prop("name of the block; empty = by the first file")},
+                    {"purpose", str_prop("one line: what it is for; empty = its first comment")}}},
+                  {"required", {"what"}}}});
+  }
   if (o.changes) {
     t.push_back({"kk_changes", "Schema changes: all of them with status (no id), or one with the card diff it makes.",
                  {{"type", "object"}, {"properties", {{"id", str_prop("change id, e.g. C-0003; empty = list")}}}}});
@@ -764,6 +776,11 @@ std::string index_tool(const Call& c, analysis::Index& idx, const ServerOptions&
   if (name == "kk_done") return c.of(o.done(c.arg("summary"), c.arg("ask")));
   if (name == "kk_propose_change") {
     return c.of(o.propose_change(c.arg("reason"), c.arg("diff"), c.arg("lang")).transform([&](const std::string& text) { return short_proposal(text, c.arg("diff")); }));
+  }
+  if (name == "kk_cut") {
+    auto what = c.strings("what");
+    if (what.empty()) what = base::split(c.arg("what"), ',');
+    return c.of(o.cut(what, c.arg("id"), c.arg("purpose")));
   }
   if (name == "kk_changes") return c.of(o.changes(c.arg("id")).transform([](const std::string& text) { return short_change(text); }));
   if (name == "kk_model_for") return c.of(o.model_for(c.arg("block"), c.arg("role")));
