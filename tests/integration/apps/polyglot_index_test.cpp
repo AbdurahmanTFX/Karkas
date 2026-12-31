@@ -29,7 +29,7 @@ void write_cards(const std::filesystem::path& root, const edit::ImportPlan& plan
 
 TEST_CASE("polyglot: the imported schema checks clean, indexes as implemented and keeps imports as drift") {
   Polyglot p;
-  auto plan = edit::plan_import(p.path());
+  auto plan = edit::plan_import(p.path(), {.whole = true});
   REQUIRE(plan);
   write_cards(p.path(), *plan);
   auto s = project::load_schema(p.path());

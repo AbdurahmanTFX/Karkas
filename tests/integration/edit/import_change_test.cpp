@@ -12,7 +12,7 @@ using namespace kk;
 
 TEST_CASE("changes: karkas import goes through a change and applies cleanly") {
   test::FixtureCopy p("legacy");
-  auto plan = edit::plan_import(p.path());
+  auto plan = edit::plan_import(p.path(), {.whole = true});
   REQUIRE(plan);
   edit::ChangeStore store(p.path());
   auto c = store.create("import", "karkas import", plan->diff);

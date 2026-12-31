@@ -706,7 +706,8 @@ void Worker::open_block_folder(const std::string& block) {
     if (auto s = project::load_schema(root_)) {
       if (const auto* b = s->find(block)) {
         rel = b->dir;
-        if (b->external()) rel = fs::path(b->file_list().front()).parent_path().generic_string();
+        if (const auto folders = b->folders(); !folders.empty()) rel = folders.front();
+        else if (const auto files = b->file_list(); !files.empty()) rel = fs::path(files.front()).parent_path().generic_string();
       }
     }
     auto dir = root_ / rel;

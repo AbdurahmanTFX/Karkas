@@ -29,7 +29,7 @@ void write_cards(const std::filesystem::path& root, const edit::ImportPlan& plan
 
 TEST_CASE("import: the imported schema passes the checks and indexes as implemented") {
   test::FixtureCopy p("legacy");
-  auto plan = edit::plan_import(p.path());
+  auto plan = edit::plan_import(p.path(), {.whole = true});
   REQUIRE(plan);
   write_cards(p.path(), *plan);
   auto s = project::load_schema(p.path());
@@ -50,7 +50,7 @@ TEST_CASE("import: the imported schema passes the checks and indexes as implemen
   CHECK(snap.block("game")->status == "implemented");
 
   // Everything is claimed now: a second import finds nothing.
-  auto again = edit::plan_import(p.path());
+  auto again = edit::plan_import(p.path(), {.whole = true});
   REQUIRE(again);
   CHECK(again->blocks.empty());
 }

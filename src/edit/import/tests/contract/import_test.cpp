@@ -63,7 +63,7 @@ void write_big_folder(const std::filesystem::path& root) {
 
 TEST_CASE("import: folders become groups, file pairs become leaves") {
   test::FixtureCopy p("legacy");
-  auto plan = edit::plan_import(p.path());
+  auto plan = edit::plan_import(p.path(), {.whole = true});
   REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
   CHECK(plan->groups == 2);
   CHECK(plan->leaves == 6);
@@ -120,7 +120,7 @@ TEST_CASE("import: modules called builder or build_steps are cards like any othe
               "namespace lv {\nint Open() { return BuildTable(1) + Steps(); }\n}\n");
   test::write(d / "main.cc", "#include \"db/db_impl.h\"\nint main() { return lv::Open(); }\n");
   test::write(d / "build-release/CMakeFiles/gen.cc", "int generated() { return 0; }\n");
-  auto plan = edit::plan_import(d.path());
+  auto plan = edit::plan_import(d.path(), {.whole = true});
   REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
   REQUIRE(find(*plan, "db.builder") != nullptr);
   REQUIRE(find(*plan, "db.build_steps") != nullptr);
@@ -158,7 +158,7 @@ TEST_CASE("import: test programs next to the code stay in the project's suite an
   // A test helper with a header of its own is code with an api: it stays.
   test::write(d / "src/fixture_test.h", "#pragma once\nint fixture();\n");
   test::write(d / "src/fixture_test.cpp", "#include \"fixture_test.h\"\nint fixture() { return 1; }\n");
-  auto plan = edit::plan_import(d.path());
+  auto plan = edit::plan_import(d.path(), {.whole = true});
   REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
   CHECK(plan->tests == std::vector<std::string>{"src/calc_test.cpp"});
   CHECK(plan->skipped == std::vector<std::string>{"tests"});
@@ -187,7 +187,7 @@ TEST_CASE("import: a lone source joins the header that declares its names with t
               "#include \"db/skiplist.h\"\nnamespace lv {\ntemplate <typename K>\nvoid SkipList<K>::Insert(const K& k) {}\n}\n");
   test::write(d / "util/cache_bench.cc",
               "namespace lv {\nclass CacheBench {\n public:\n  void Insert(int k) {}\n};\nint Run() { CacheBench b; b.Insert(1); return 0; }\n}\n");
-  auto plan = edit::plan_import(d.path());
+  auto plan = edit::plan_import(d.path(), {.whole = true});
   REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
   const auto* skiplist = find(*plan, "db.skiplist");
   REQUIRE(skiplist != nullptr);
@@ -202,7 +202,7 @@ TEST_CASE("import: what stands behind an export macro is public, and a name may 
   test::write(d / "project.ksl", "@project lib\nlang cpp\n");
   test::write(d / "src/lib.hpp", "#pragma once\n#define LIB_API\nstruct lib_stream;\nLIB_API lib_stream* lib_open(int n);\nLIB_API int operator_count(int n);\nclass LIB_API Ring {\n public:\n  int pop();\n};\n");
   test::write(d / "src/lib.cpp", "#include \"lib.hpp\"\nlib_stream* lib_open(int n) { return nullptr; }\nint operator_count(int n) { return n; }\nint Ring::pop() { return 1; }\n");
-  auto plan = edit::plan_import(d.path());
+  auto plan = edit::plan_import(d.path(), {.whole = true});
   REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
   const auto* lib = find(*plan, "lib");
   REQUIRE_MESSAGE(lib != nullptr, diff_text(*plan));
@@ -218,6 +218,7 @@ TEST_CASE("import: a library without main() gets an empty entry, --exclude skips
   test::write(dir / "src/parser.cpp", "#include \"lib/parser.hpp\"\nint parse(const char* t) { return t ? 1 : 0; }\n");
   test::write(dir / "tools/gen.cpp", "int helper() { return 2; }\n");
   edit::ImportOptions opts;
+  opts.whole = true;
   opts.exclude = {"tools"};
   auto plan = edit::plan_import(dir.path(), opts);
   REQUIRE(plan);
@@ -236,7 +237,7 @@ TEST_CASE("import: a library without main() gets an empty entry, --exclude skips
 TEST_CASE("import: a big folder is cut into groups of modules that use each other (ADR 0060)") {
   test::FixtureCopy p("legacy");
   write_big_folder(p.path());
-  auto plan = edit::plan_import(p.path());
+  auto plan = edit::plan_import(p.path(), {.whole = true});
   REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
   INFO(edit::describe_plan(*plan));
   REQUIRE(plan->clustered.size() == 1);
@@ -264,6 +265,7 @@ TEST_CASE("import: a big folder is cut into groups of modules that use each othe
   test::FixtureCopy q("legacy");
   write_big_folder(q.path());
   edit::ImportOptions opts;
+  opts.whole = true;
   opts.cluster = false;
   auto whole = edit::plan_import(q.path(), opts);
   REQUIRE(whole);

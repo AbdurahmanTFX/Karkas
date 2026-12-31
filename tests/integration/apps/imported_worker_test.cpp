@@ -19,7 +19,7 @@ TEST_CASE("engine: approving an import writes the cards, and a worker works insi
   o.tests = &tests;
   auto e = agents::Engine::create(p.path(), test::test_config(), o);
   REQUIRE(e);
-  auto plan = edit::plan_import(p.path());
+  auto plan = edit::plan_import(p.path(), {.whole = true});
   REQUIRE(plan);
   auto c = edit::ChangeStore(p.path()).create("import", "karkas import", plan->diff);
   REQUIRE(c);

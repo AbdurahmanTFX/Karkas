@@ -94,12 +94,16 @@ void ProjectPicker::create(const fs::path& target, bool notes, bool import_code)
       }
     }
     if (r->existing_code && import_code) {
-      // Same as `karkas import`: a change to review, files stay in place.
-      auto plan = edit::plan_import(target, {});
+      // Same as `karkas import`: files stay in place, and the cards are written at once or wait for a review.
+      const auto cfg = project::load_config(target);
+      const bool tool = cfg && cfg->tool();
+      const auto plan = edit::plan_import(target, {.whole = !tool});
       if (plan && !plan->blocks.empty()) {
-        edit::ChangeStore store(target);
-        (void)store.create("import", fmt::format("karkas import: {} blocks over {} existing files", plan->blocks.size(), plan->files.size()),
-                           plan->diff);
+        const auto applied = tool && cfg->auto_approve ? edit::apply_diff(target, plan->diff) : Result<edit::ApplyResult>(kk::fail("import", "it waits for a review"));
+        if (!applied || !applied->issues.empty()) {
+          edit::ChangeStore store(target);
+          (void)store.create("import", fmt::format("karkas import: {} blocks over {} existing files", plan->blocks.size(), plan->files.size()), plan->diff);
+        }
       }
     }
     return target;

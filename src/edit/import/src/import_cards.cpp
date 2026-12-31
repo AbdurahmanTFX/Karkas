@@ -40,9 +40,9 @@ std::string cmake_std(const fs::path& root) {
   return {};
 }
 
-project::Scalar scalar(std::string v) { return project::Scalar{std::move(v), {}, 0, 0, true}; }
-
 }  // namespace
+
+project::Scalar scalar(std::string v) { return project::Scalar{std::move(v), {}, 0, 0, true}; }
 
 std::string Import::unique_id(const std::string& base) {
   std::string id = base;
@@ -229,6 +229,10 @@ void Import::finish_plan() {
         "no main() or other entry point found: added an empty entry block '{}' (the schema needs exactly one)", b.id));
     plan.blocks.push_back(std::move(b));
   }
+  write_diff();
+}
+
+void Import::write_diff() {
   std::stable_sort(plan.blocks.begin(), plan.blocks.end(), [](const project::Block& a, const project::Block& b) { return a.id < b.id; });
   for (const auto& b : plan.blocks) {
     auto text = project::write_block(b);

@@ -30,6 +30,7 @@ call    apps.gui.work.model:refresh_run via=queue
 call    models.catalog:effort_levels
 call    models.connect:client_models
 call    shop.account:called
+call    edit.cards:apply_diff
 use     base.markdown
 use     base.os
 use     base.text

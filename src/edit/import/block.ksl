@@ -5,8 +5,10 @@ thread  any
 est     L
 fn      plan_import(root, opts) -> Result<ImportPlan>
 fn      describe_plan(plan) -> string
+fn      foreign_folders(root) -> vector<Foreign>
 call    analysis.drift:code_analyzer
 call    analysis.drift:analyze
+call    project.schema:fill_boxes
 use     base.graph
 use     base.os
 use     base.text
@@ -14,3 +16,4 @@ use     project.model
 use     project.schema
 use     analysis.facts
 inv     importing writes cards only, the code stays as it is
+inv     in mode tool the code becomes one open box, the folders of others closed ones

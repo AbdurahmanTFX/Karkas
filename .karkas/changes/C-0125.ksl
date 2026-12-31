@@ -1,0 +1,8 @@
+@change C-0125
+from    mcp
+reason  The folders of others by the name of their type (ADR 0124)
+status  approved
+--- diff
+~ @block edit.import
+- fn      foreign_folders(root) -> vector<ForeignFolder>
++ fn      foreign_folders(root) -> vector<Foreign>

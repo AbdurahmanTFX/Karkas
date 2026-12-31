@@ -35,7 +35,7 @@ bool has_port(const project::Block& b, std::string_view sig) {
 
 TEST_CASE("polyglot: import cuts Python and shell code into blocks with ports and links (ADR 0051)") {
   Polyglot p;
-  auto plan = edit::plan_import(p.path());
+  auto plan = edit::plan_import(p.path(), {.whole = true});
   REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
   for (const auto& w : plan->warnings) MESSAGE(w);
   // tools/gen.ts is no project language; app/test_mixer.py is a test program.
@@ -64,7 +64,7 @@ TEST_CASE("polyglot: import cuts Python and shell code into blocks with ports an
 
 TEST_CASE("polyglot: the warning about an added entry names the block it added (BUG-06)") {
   Polyglot p;  // the group app/ takes the id 'app'
-  auto plan = edit::plan_import(p.path());
+  auto plan = edit::plan_import(p.path(), {.whole = true});
   REQUIRE(plan);
   const project::Block* entry = nullptr;
   for (const auto& b : plan->blocks) {
@@ -84,7 +84,7 @@ TEST_CASE("polyglot: import finds the entry of a language without main() (MLANG-
     test::write(d.path() / "project.ksl", "@project site\nlang    javascript\n");
     test::write(d.path() / "src" / "app.js", "import { add } from './math.js';\nconsole.log(add(1, 2));\n");
     test::write(d.path() / "src" / "math.js", "// Arithmetic helpers.\nexport function add(a, b) { return a + b; }\n");
-    auto plan = edit::plan_import(d.path());
+    auto plan = edit::plan_import(d.path(), {.whole = true});
     REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
     for (const auto& w : plan->warnings) MESSAGE(w);
     const auto* app = find(*plan, "app");
@@ -99,7 +99,7 @@ TEST_CASE("polyglot: import finds the entry of a language without main() (MLANG-
     test::write(d.path() / "project.ksl", "@project tool\nlang    python\n");
     test::write(d.path() / "pkg" / "index.py", "def lookup(k):\n    return k\n");
     test::write(d.path() / "pkg" / "cli.py", "from .index import lookup\n\nif __name__ == \"__main__\":\n    lookup(1)\n");
-    auto plan = edit::plan_import(d.path());
+    auto plan = edit::plan_import(d.path(), {.whole = true});
     REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
     const project::Block* entry = nullptr;
     for (const auto& b : plan->blocks) {
