@@ -321,3 +321,65 @@ TEST_CASE("index: corrupted index.db is recreated automatically and Db::q never 
   CHECK(st.changed);
   CHECK(st.blocks == 17);
 }
+
+TEST_CASE("index: a closed box is of others, its files are listed and have no facts (ADR 0124)") {
+  test::TempDir d{"idx_box"};
+  test::write(d / "project.ksl", "@project old\nlang    cpp\n");
+  test::write(d / "a.c", "int mine(void) { return 1; }\n");
+  test::write(d / "libs/win/win.c", "int window(void) { return 1; }\n");
+  test::write(d / "blocks/code/block.ksl", "@block code\npurpose old code\nkind leaf\nthread any\nfiles ./\nbox open\n");
+  test::write(d / "blocks/win/block.ksl", "@block win\npurpose windows\nkind leaf\nthread any\nfiles libs/win/\nbox closed\n");
+  struct Read : analysis::ICodeAnalyzer {
+    std::vector<std::string> files;
+    analysis::FileFacts analyze(const analysis::CodeFile& f, std::string_view) override {
+      files.push_back(f.path);
+      analysis::FileFacts out;
+      out.symbols.push_back({"one", "function", 1});
+      return out;
+    }
+    analysis::CheckOutput check(const project::Schema&, const analysis::IndexFacts&) override { return {}; }
+  } read;
+  auto idx = open_index(d.path());
+  REQUIRE(idx->update({false, &read}));
+  CHECK(read.files == std::vector<std::string>{"a.c"});
+  CHECK(idx->snapshot().block("code")->status == "implemented");
+  CHECK(idx->snapshot().block("win")->status == "foreign");
+  auto count = [&](const char* sql) {
+    auto s = idx->db().q(sql);
+    return s.step() ? s.i64(0) : -1;
+  };
+  CHECK(count("SELECT COUNT(*) FROM files WHERE block='win'") == 1);
+  CHECK(count("SELECT COUNT(*) FROM symbols WHERE block='win'") == 0);
+  CHECK(count("SELECT COUNT(*) FROM symbols WHERE block='code'") == 1);
+  CHECK(count("SELECT COUNT(*) FROM drift") == 0);
+}
+
+TEST_CASE("index: what a function writes and whether other files see it is kept with its facts (ADR 0124)") {
+  struct Once : analysis::ICodeAnalyzer {
+    int read = 0;
+    analysis::FileFacts analyze(const analysis::CodeFile&, std::string_view) override {
+      ++read;
+      analysis::DefFact d{.name = "up", .kind = "function", .from = 1, .to = 2, .hash = "h"};
+      d.writes = {"g_n"};
+      d.hidden = true;
+      analysis::FileFacts out;
+      out.defs = {d};
+      return out;
+    }
+    analysis::CheckOutput check(const project::Schema&, const analysis::IndexFacts&) override { return {}; }
+  };
+  test::TempDir d("index_writes");
+  test::write(d / "project.ksl", "@project x\nlang    cpp\n");
+  test::write(d / "a.c", "int x;\n");
+  test::write(d / "blocks/code/block.ksl", "@block code\npurpose all\nkind    leaf\nthread  any\nfiles   ./\nbox     open\n");
+  Once first, second;
+  REQUIRE(open_index(d.path())->update({false, &first}));
+  const auto s = project::load_schema(d.path());
+  REQUIRE(s);
+  const auto facts = open_index(d.path())->cached_facts(analysis::collect_code_files(*s), &second);
+  CHECK(first.read == 1);
+  CHECK(second.read == 0);  // from the file of the index
+  const auto& up = facts.facts.at("a.c").defs.at(0);
+  CHECK(up.writes == std::vector<std::string>{"g_n"});
+  CHECK(up.hidden);
+}

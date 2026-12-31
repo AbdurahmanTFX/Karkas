@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <fmt/format.h>
 #include <functional>
 #include <map>
 #include <set>
@@ -82,13 +83,22 @@ void add_files_under(const project::Schema& schema, const fs::path& dir, const s
 void add_listed_files(const project::Schema& schema, const project::Block& b, std::vector<CodeFile>& out) {
   for (const auto& rel : b.file_list()) {
     auto p = schema.root / rel;
-    if (!project::is_code_file(p)) continue;
-    auto text = base::read_file(p);
-    if (!text) continue;  // E09 reports it
+    if (!project::is_code_file(p) && (b.box == project::Box::None || !project::is_page_file(p))) continue;
     CodeFile f;
     f.path = rel;
     f.block = b.id;
     f.role = project::is_interface_file(p) ? "api" : "impl";
+    if (b.box == project::Box::Closed) {
+      std::error_code ec;
+      const auto size = fs::file_size(p, ec);
+      if (ec) continue;
+      f.hash = fmt::format("{}@{}", size, fs::last_write_time(p, ec).time_since_epoch().count());
+      f.foreign = true;
+      out.push_back(std::move(f));
+      continue;
+    }
+    auto text = base::read_file(p);
+    if (!text) continue;  // E09 reports it
     f.hash = base::xxh3_hex(*text);
     f.lines = static_cast<int>(std::count(text->begin(), text->end(), '\n'));
     f.skeleton = text->find(kSkeletonMarker) != std::string::npos;
@@ -250,7 +260,8 @@ std::string card_text_without_comments(project::Block b, bool formula) {
   if (!formula) b = project::without_formula(std::move(b));
   b.header = none;
   b.tail.clear();
-  for (auto* s : {&b.purpose, &b.kind_text, &b.thread, &b.est, &b.lang, &b.origin}) s->trivia = none;
+  for (auto* s : {&b.purpose, &b.kind_text, &b.thread, &b.est, &b.lang, &b.origin, &b.box_text}) s->trivia = none;
+  if (b.border) b.border->trivia = none;
   for (auto& p : b.ports) p.trivia = none;
   for (auto& c : b.calls) c.trivia = none;
   for (auto& u : b.uses) u.trivia = none;

@@ -191,6 +191,118 @@ void names_of(const Lines& l, const std::vector<int>& lines, std::string_view ow
   }
 }
 
+// What a function of Python or JavaScript assigns to that is not its own (docs/adr/0124): the first name of `x = `, `x.a[i] += ` and `x.push(`.
+// Other languages say nothing.
+std::vector<std::string> written(std::string_view lang, std::string_view code, std::string_view own) {
+  const bool python = lang == "python";
+  if (!python && lang != "javascript" && lang != "typescript") return {};
+  static const std::set<std::string, std::less<>> kChanges = {"append", "add", "update", "pop", "clear", "extend", "insert", "remove", "discard", "setdefault", "popitem", "appendleft", "popleft",
+                                                              "push", "shift", "unshift", "splice", "set", "delete", "sort", "reverse", "fill"};
+  static const std::set<std::string, std::less<>> kNoNames = {"if", "else", "elif", "return", "while", "for", "in", "of", "new", "await", "yield", "typeof", "case", "this", "self", "super", "not", "and", "or", "lambda", "async"};
+  const auto skip = [&](std::size_t i) {
+    while (i < code.size() && blank(code[i])) ++i;
+    return i;
+  };
+  const auto word_at = [&](std::size_t i) {
+    auto end = i;
+    while (end < code.size() && word_char(code[end])) ++end;
+    return code.substr(i, end - i);
+  };
+  const auto closed = [&](std::size_t i) {  // behind the bracket that opens at i
+    int depth = 0;
+    for (; i < code.size(); ++i) {
+      if (code[i] == '(' || code[i] == '[' || code[i] == '{') ++depth;
+      if ((code[i] == ')' || code[i] == ']' || code[i] == '}') && --depth == 0) return i + 1;
+    }
+    return code.size();
+  };
+  std::set<std::string, std::less<>> declared{std::string(own)}, global, out;
+  const auto all_words = [&](std::size_t i, std::size_t end) {
+    while (i < end) {
+      const auto w = word_at(i);
+      if (!w.empty()) declared.emplace(w);
+      i += std::max<std::size_t>(w.size(), 1);
+    }
+  };
+  if (const auto open = code.find('('); open != std::string_view::npos) all_words(open, closed(open));  // its parameters
+  int depth = 0;
+  for (std::size_t i = 0; i < code.size(); ++i) {
+    const char c = code[i];
+    if (c == '(' || c == '[' || c == '{') ++depth;
+    if (c == ')' || c == ']' || c == '}') --depth;
+    if (c == '=' && i + 1 < code.size() && code[i + 1] == '>' && !python) {  // (a, b) => and a =>
+      auto from = i;
+      while (from > 0 && blank(code[from - 1])) --from;
+      const bool list = from > 0 && code[from - 1] == ')';
+      const auto end = from;
+      if (list) from = code.rfind('(', from) == std::string_view::npos ? 0 : code.rfind('(', from);
+      else while (from > 0 && word_char(code[from - 1])) --from;
+      all_words(from, end);
+    }
+    if (!word_char(c) || (i > 0 && (word_char(code[i - 1]) || code[i - 1] == '.'))) continue;
+    const auto word = word_at(i);
+    auto at = i + word.size();
+    if (word == "let" || word == "const" || word == "var" || word == "catch" || (python && (word == "for" || word == "as" || word == "import"))) {
+      auto end = at;
+      while (end < code.size() && code[end] != '=' && code[end] != ';' && code[end] != '\n' && (code[end] != ')' || word == "catch") && !code.substr(end).starts_with(" of ") && !code.substr(end).starts_with(" in ") &&
+             !(word == "catch" && code[end] == '{')) {
+        ++end;
+      }
+      all_words(at, end);
+      i = at - 1;
+      continue;
+    }
+    if (word == "global" || word == "nonlocal") {
+      const auto end = std::min(code.find('\n', at), code.size());
+      while (at < end) {
+        const auto w = word_at(at);
+        if (!w.empty()) global.emplace(w);
+        at += std::max<std::size_t>(w.size(), 1);
+      }
+      i = end - 1;
+      continue;
+    }
+    if (word == "function" || word == "def" || word == "class") {
+      declared.emplace(word_at(skip(at)));
+      continue;
+    }
+    if (kNoNames.contains(word) || std::isdigit(static_cast<unsigned char>(c)) != 0) {
+      i = at - 1;
+      continue;
+    }
+    bool inside = false, changes = false;  // x.a, x[i]; x.push(
+    while (at < code.size() && (code[at] == '.' || code[at] == '[')) {
+      inside = true;
+      if (code[at] == '[') {
+        at = closed(at);
+        continue;
+      }
+      const auto member = word_at(at + 1);
+      if (member.empty()) break;
+      at += 1 + member.size();
+      changes = at < code.size() && code[at] == '(' && kChanges.contains(member);
+    }
+    at = skip(at);
+    const auto rest = code.substr(std::min(at, code.size()));
+    bool assigns = changes || rest.starts_with("++") || rest.starts_with("--") || (i >= 2 && (code.substr(i - 2, 2) == "++" || code.substr(i - 2, 2) == "--"));
+    if (!assigns) {
+      const auto op = rest.find_first_not_of("+-*/%&|^<>?");
+      assigns = op != std::string_view::npos && op <= 3 && rest[op] == '=' && !rest.substr(op + 1).starts_with("=") && !rest.substr(op + 1).starts_with(">") &&
+                (op == 0 || (rest[op - 1] != '<' && rest[op - 1] != '>') || op >= 2);  // `<=` compares, `<<=` assigns
+    }
+    if (assigns && !(python && depth > 0 && !inside)) {  // f(limit=3)
+      if (python && !inside) declared.emplace(word);
+      out.emplace(word);
+    }
+    i += word.size() - 1;
+  }
+  std::vector<std::string> names;
+  for (const auto& w : out) {
+    if (global.contains(w) || !declared.contains(w)) names.push_back(w);
+  }
+  return names;
+}
+
 bool is_import(std::string_view line) {
   for (std::string_view w : {"import ", "from ", "require ", "require_relative ", "use ", "using ", "open ", "package ", "source ", "library("}) {
     if (line.starts_with(w)) return true;
@@ -264,11 +376,12 @@ void lexical_definitions(const project::Language& lang, std::string_view text, s
   for (const auto i : kept) {
     auto& d = found[i];
     std::vector<int> lines;
-    std::string plain;
+    std::string plain, bare;
     for (int n = d.fact.from; n <= d.fact.to; ++n) {
       if (std::ranges::any_of(d.holes, [&](const auto& h) { return n >= h.first && n <= h.second; })) continue;
       lines.push_back(n);
       plain += std::string(l.text(l.plain, n)) + "\n";
+      bare += std::string(l.text(l.code, n)) + "\n";
     }
     Reduced code(l, lang.quotes, indent);
     for (const int n : lines) code.add(n, d.own);
@@ -277,6 +390,7 @@ void lexical_definitions(const project::Language& lang, std::string_view text, s
     std::ranges::sort(d.fact.uses);
     d.fact.uses.erase(std::unique(d.fact.uses.begin(), d.fact.uses.end()), d.fact.uses.end());
     d.fact.flows = shared_flows(plain);
+    if (d.function) d.fact.writes = written(lang.id, bare, d.own);
     out.defs.push_back(std::move(d.fact));
   }
   Reduced rest(l, lang.quotes, indent);

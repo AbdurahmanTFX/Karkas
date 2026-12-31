@@ -44,6 +44,10 @@ struct DefFact {
   std::vector<std::string> uses;   // the other names in it: types, constants, macros; its own locals are left out
   std::vector<std::string> also;   // names that mean it too: the values of a plain enum, the tag of a typedef
   std::vector<std::string> flows;  // what it shares without a call: "env:HOME", "file:conf/app.toml"
+  // What it assigns to that is not its own: count += 1, state->x = 0, table[i] = 1, seen.add(x) (docs/adr/0124). What is written through a
+  // pointer handed on is not seen.
+  std::vector<std::string> writes;
+  bool hidden = false;  // C and C++: static, or in a namespace without a name: no other file means it, unless it includes this one
 };
 
 struct FileFacts {
@@ -60,12 +64,14 @@ struct CodeFile {
   std::string hash;   // xxh3 of the content
   int lines = 0;
   bool skeleton = false;  // contains the "karkas:skeleton" marker (generated stub)
+  bool foreign = false;   // of a closed box (docs/adr/0124): nobody reads it, `hash` is its size and time, it has no facts
 };
 
 struct ResolvedRef {
   std::string from_block, from_file;
   int line = 0;
   std::string to_block, to_role, kind;
+  std::string to_file{};  // of an include and an import
 };
 
 struct IndexFacts {

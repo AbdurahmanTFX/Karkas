@@ -19,7 +19,8 @@ enum class LinkKind { Data, Event, Call, State, Use, Ref };  // Ref: a [[link]] 
 enum class PortDir { In, Out, Fn };
 // Stored only in the index (3.2).
 enum class BlockStatus {
-  Design, ApiFrozen, TestsReady, Implemented, Passing, Failing, Drift, NeedsReview
+  Design, ApiFrozen, TestsReady, Implemented, Passing, Failing, Drift, NeedsReview,
+  Foreign  // a closed box (docs/adr/0124)
 };
 enum class TicketKind { Bug, Feature, Change, Question };
 // Delegated: the descent reached a block a member owns (docs/adr/0065); the ticket waits for their work.
@@ -157,6 +158,20 @@ struct ShopOrigin {
   std::vector<std::string> takes = {};
 };
 
+// Existing code nobody has cut into blocks (docs/adr/0124). "files ./" and "box open": everything below the folder no other card has; nothing
+// is checked inside. "box closed": the code of others, which nobody cuts.
+enum class Box { None, Open, Closed };
+
+// How the behaviour of a piece cut out of a box is held: `border "<command>"` runs its tests against the code before a task and after it,
+// `border none "<why>"` says that no test can, `border wanted` that nobody wrote one yet.
+struct BorderDecl {
+  std::string command;   // "{out}" in it is an empty folder outside of the project
+  std::string why_none;
+  Trivia trivia;
+  int line = 0;
+  int col = 0;
+};
+
 struct Block {
   std::string id;
   Scalar purpose, kind_text, thread, est;
@@ -171,6 +186,9 @@ struct Block {
   std::vector<TextItem> notes;
   std::vector<HistEntry> hist;
   std::vector<FilesDecl> files;
+  Scalar box_text;
+  Box box = Box::None;
+  std::optional<BorderDecl> border;
   // The formula (docs/adr/0095): areas, parts, what each part guarantees and relies on, the tests that check it.
   std::vector<AreaDecl> areas;
   std::vector<PartDecl> parts;
@@ -189,6 +207,7 @@ struct Block {
   std::string language;  // outside C/C++ the id of its language ("python"); "" when the project has several and nobody says which
   std::string parent;  // "" for top-level blocks
   std::vector<std::string> children;
+  std::vector<std::string> inside;  // of a box: the code files in its folders that no other card has
   int depth = 0;          // top-level = 1
   bool note_txt = false;  // notes: its own text is note.txt, written before notes were Markdown (ADR 0040)
 
@@ -197,7 +216,8 @@ struct Block {
   [[nodiscard]] std::string_view kind_name() const;
   // Code in existing files ("files" directive) instead of the block's own folders.
   [[nodiscard]] bool external() const { return !files.empty(); }
-  [[nodiscard]] std::vector<std::string> file_list() const;
+  [[nodiscard]] std::vector<std::string> file_list() const;  // the named files, then those inside a box
+  [[nodiscard]] std::vector<std::string> folders() const;    // the folders of a box, each with "/" at its end; "" is the project
   [[nodiscard]] bool has_formula() const { return !areas.empty() || !parts.empty() || !gives.empty() || !needs.empty() || !proofs.empty(); }
   [[nodiscard]] const PartDecl* part(std::string_view name) const;
   [[nodiscard]] std::optional<ShopOrigin> from_shop() const;  // none: written here, or brought from another place

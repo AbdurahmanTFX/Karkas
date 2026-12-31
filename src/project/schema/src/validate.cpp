@@ -140,6 +140,8 @@ struct Checker {
       for (const auto& c : b.calls) e08(b, "call", c.line, c.col);
       for (const auto& u : b.uses) e08(b, "use", u.line, u.col);
       for (const auto& f : b.files) e08(b, "files", f.line, f.col);
+      if (b.box_text.set) e08(b, "box", b.box_text.line, b.box_text.col);
+      if (b.border) e08(b, "border", b.border->line, b.border->col);
       for (const auto& st : b.states) e08(b, "state", st.line, st.col);
       for (const auto& i : b.invs) e08(b, "inv", i.line, i.col);
       for (const auto& h : b.hist) e08(b, "hist", h.line, 1);
@@ -161,7 +163,8 @@ struct Checker {
         add("W02", 'W', &b, fmt::format("shared mutable state '{}' with {} (risk)", st.name, st.with), st.line, st.col);
       }
       // W03
-      if (b.kind == BlockKind::Group && b.children.size() > 9) {
+      const auto closed = [&](const std::string& id) { const auto* c = s.find(id); return c != nullptr && c->box == Box::Closed; };  // a list of libraries
+      if (b.kind == BlockKind::Group && b.children.size() > 9 && !std::ranges::all_of(b.children, closed)) {
         add("W03", 'W', &b, fmt::format("group has {} children (more than 9)", b.children.size()), b.line, 1);
       }
       if (b.depth > 5) add("W03", 'W', &b, fmt::format("depth {} is more than 5", b.depth), b.line, 1);
@@ -176,7 +179,8 @@ struct Checker {
       if (b.kind == BlockKind::Leaf && b.invs.empty() && !b.external()) add("W06", 'W', &b, "leaf has no inv", b.line, 1);
     }
     formulas();
-    if (!s.blocks.empty() && entries != 1) {
+    const bool uncut = std::ranges::any_of(s.blocks, [](const Block& b) { return b.box == Box::Open; });  // where the program starts lies in it
+    if (!s.blocks.empty() && entries != 1 && !(uncut && entries == 0)) {
       out.push_back(Issue{"E06", 'E', "", fmt::format("project must have exactly one entry block, found {}", entries),
                           SourceLoc{"project.ksl", s.project.line, 1}});
     }
@@ -190,6 +194,7 @@ struct Checker {
           l.line, 1);
     }
     files();
+    boxes();
     call_cycles();
     shapes();
     doubles();
@@ -283,6 +288,7 @@ struct Checker {
         continue;
       }
       const Port* tp = t->port(c.target.port);
+      if (tp == nullptr && t->box != Box::None) continue;  // its card names none of its functions (docs/adr/0124)
       if (tp == nullptr) {
         add("E03", 'E', &b, fmt::format("block '{}' has no port '{}'", t->id, c.target.port), c.line, c.col);
       } else if (tp->dir != PortDir::Fn) {
@@ -317,7 +323,12 @@ struct Checker {
       for (const auto& f : b.files) {
         for (const auto& p : f.paths) {
           std::error_code ec;
-          if (!s.root.empty() && !std::filesystem::is_regular_file(s.root / p, ec)) {
+          const bool folder = p.ends_with('/');
+          if (folder && b.box == Box::None) {
+            add("E09", 'E', &b, fmt::format("files: '{}' is a folder: name its files, or say 'box open' or 'box closed' for code nobody has cut yet", p), f.line, f.col);
+            continue;
+          }
+          if (!s.root.empty() && !(folder ? std::filesystem::is_directory(s.root / p, ec) : std::filesystem::is_regular_file(s.root / p, ec))) {
             add("W07", 'W', &b, fmt::format("files: '{}' does not exist yet", p), f.line, f.col);
           }
           if (auto [it, fresh] = owner.emplace(p, &b); !fresh) {
@@ -333,12 +344,25 @@ struct Checker {
     }
   }
 
+  // E09, W17: a box has a folder, and one open box holds all that is not cut yet (docs/adr/0124).
+  void boxes() {
+    const Block* open = nullptr;
+    for (const auto& b : s.blocks) {
+      if (b.box == Box::None) continue;
+      if (b.files.empty() && b.kind == BlockKind::Leaf) add("E09", 'E', &b, "a box needs the folder of its code: files ./ or files libs/x/", b.box_text.line, b.box_text.col);
+      if (b.box != Box::Open || b.files.empty()) continue;
+      if (open != nullptr) add("W17", 'W', &b, fmt::format("{} is an open box too: one is enough, files ./ takes all that no other card has", open->id), b.box_text.line, b.box_text.col);
+      else open = &b;
+    }
+  }
+
   // W05: cycles of call links (Tarjan SCC).
   void call_cycles() {
     std::map<std::string, std::vector<std::string>> g;
     std::map<std::string, int> line_of;
     for (const auto& l : s.links()) {
-      if (l.kind != LinkKind::Call || s.find(l.dst_block) == nullptr) continue;
+      const auto* to = s.find(l.dst_block);
+      if (l.kind != LinkKind::Call || to == nullptr || to->box != Box::None) continue;  // what was cut out of a box calls it nearly always, and is called by it
       g[l.src_block].push_back(l.dst_block);
       g[l.dst_block];
     }

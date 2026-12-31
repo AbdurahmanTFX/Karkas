@@ -418,3 +418,82 @@ TEST_CASE("definitions: a language without bodies Karkas can cut gives the file 
   const auto g = lexical("haskell", "module Ring where\n\npop :: Int -> Int\npop n = n - 2\n", "Ring.hs");
   CHECK(f.rest != g.rest);
 }
+
+TEST_CASE("definitions: what a function assigns to outside of it (ADR 0124)") {
+  using List = std::vector<std::string>;
+  const auto c = analysis::analyze_cpp(R"(static int g_count; int g_seen[4]; struct S { int n; } g_state; int g_read;
+int f(int a) {
+  int own = 0;
+  own += g_read;
+  g_count++;
+  g_seen[a] = 1;
+  g_state.n -= a;
+  Config::limit = 3;
+  *g_out = 4;
+  if (a == g_read) return own;
+  return h(&g_read);
+}
+)",
+                                       false);
+  CHECK(def(c, "f").writes == List{"g_count", "g_out", "g_seen", "g_state", "limit"});
+  const auto py = lexical("python", R"(cache = {}
+total = 0
+names = []
+def f(key, total=1):
+    own = {}
+    own[key] = 1
+    cache[key] = 2
+    names.append(key)
+    return g(key, limit=3) == cache
+def h():
+    global total
+    total += 1
+    local = total
+    config.debug = True
+)",
+                          "a.py");
+  CHECK(def(py, "f").writes == List{"cache", "names"});
+  CHECK(base::join(def(py, "h").writes, " ") == "config total");
+  const auto js = lexical("javascript", R"(let count = 0;
+const seen = new Map();
+export function f(x) {
+  const own = [];
+  own.push(x);
+  let k = 1;
+  k = 2;
+  count = count + 1;
+  seen.set(x, k);
+  if (count === 3 && k <= 4) state.level.n++;
+  return items.map((i) => i.n);
+}
+)",
+                          "a.js");
+  CHECK(def(js, "f").writes == List{"count", "seen", "state"});
+  const auto ts = tags("typescript", R"(let count = 0;
+export function f(x: number): void {
+  let own = 1;
+  own = x;
+  count += own;
+  table[x] = 1;
+}
+)",
+                       "a.ts");
+  CHECK(def(ts, "f").writes == List{"count", "table"});
+}
+
+TEST_CASE("definitions: what only its own file can call (ADR 0124)") {
+  const auto f = analysis::analyze_cpp(R"(static int a(void) { return 1; }
+int b(void) { return a(); }
+namespace {
+int c() { return 2; }
+}
+struct S {
+  static int d() { return 3; }
+};
+static int g_x = 1;
+static inline int e(void) { return 4; }
+)",
+                                       false);
+  for (const char* name : {"a", "c", "g_x", "e"}) CHECK_MESSAGE(def(f, name).hidden, name);
+  for (const char* name : {"b", "S", "S::d"}) CHECK_MESSAGE(!def(f, name).hidden, name);
+}

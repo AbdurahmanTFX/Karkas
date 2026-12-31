@@ -26,6 +26,7 @@ namespace {
 // The files of its code, its tests left out.
 std::vector<fs::path> code_of(const Schema& s, const Block& b) {
   if (!b.external()) return flat_block_files(s, b);
+  if (b.box != Box::None) return {};  // code of several languages, and nobody writes a starter file for it
   std::vector<fs::path> out;
   for (const auto& f : b.file_list()) out.push_back(s.root / f);
   return out;

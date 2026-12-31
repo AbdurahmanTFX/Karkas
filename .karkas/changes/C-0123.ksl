@@ -1,0 +1,7 @@
+@change C-0123
+from    mcp
+reason  Code nobody has cut is a box on the schema (ADR 0124)
+status  approved
+--- diff
+~ @block project.schema
++ fn fill_boxes(schema) -> void

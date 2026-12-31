@@ -55,7 +55,19 @@ struct Cutter {
   struct Place {
     std::string owner;
     std::vector<ByteSpan>* holes = nullptr;
+    bool hidden = false;  // in a namespace without a name
   };
+
+  // `static int f()`, outside of a class.
+  static bool is_static(TSNode whole) {
+    TSNode n = whole;
+    if (type_of(n) == "template_declaration" && ts_node_named_child_count(n) > 0) n = ts_node_named_child(n, ts_node_named_child_count(n) - 1);
+    for (std::uint32_t i = 0; i < ts_node_child_count(n); ++i) {
+      const TSNode c = ts_node_child(n, i);
+      if (type_of(c) == "storage_class_specifier" && ts_node_child_count(c) > 0 && type_of(ts_node_child(c, 0)) == "static") return true;
+    }
+    return false;
+  }
 
   void put(TSNode whole, std::string name, std::string kind, const Place& at, std::vector<std::string> also = {}, std::vector<ByteSpan> holes = {}) {
     if (name.empty()) return;
@@ -70,6 +82,7 @@ struct Cutter {
       if (const auto last = owner.rfind("::"); last != std::string::npos) owner = owner.substr(last + 2);
       if (kind == "function" || kind == "declaration") d.also_uses.push_back(owner);
     }
+    d.fact.hidden = at.hidden || (at.holes == nullptr && kind != "type" && kind != "macro" && is_static(whole));
     d.fact.kind = std::move(kind);
     d.fact.also = std::move(also);
     d.holes = std::move(holes);
@@ -183,7 +196,7 @@ struct Cutter {
       return;
     }
     std::vector<ByteSpan> holes;
-    const Place inside{at.owner.empty() ? name : at.owner + "::" + name, &holes};
+    const Place inside{at.owner.empty() ? name : at.owner + "::" + name, &holes, at.hidden};
     children(body, inside);
     put(whole, name, "type", at, std::move(also), std::move(holes));
   }
@@ -201,7 +214,11 @@ struct Cutter {
         t == "namespace_alias_definition") {
       return;
     }
-    if (t == "namespace_definition") return children(field(n, "body"), at);
+    if (t == "namespace_definition") {
+      Place in = at;
+      in.hidden = at.hidden || ts_node_is_null(field(n, "name"));
+      return children(field(n, "body"), in);
+    }
     if (t == "linkage_specification") {
       TSNode body = field(n, "body");
       if (type_of(body) == "declaration_list") children(body, at);

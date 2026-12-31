@@ -330,7 +330,7 @@ TEST_CASE("model: directive table covers every card directive in canonical order
   for (const auto& d : project::directive_table()) {
     if (d.record == "block") names.emplace_back(d.name);
   }
-  CHECK(names == std::vector<std::string>{"purpose", "kind", "thread", "est", "lang", "origin", "files", "in", "out", "fn", "call", "use",
+  CHECK(names == std::vector<std::string>{"purpose", "kind", "thread", "est", "lang", "origin", "files", "box", "border", "in", "out", "fn", "call", "use",
                                           "state", "inv", "note", "area", "part", "give", "need", "proof", "hist"});
 }
 
@@ -354,4 +354,40 @@ TEST_CASE("model: a change says the language it settles and the folders its bloc
   REQUIRE(c->folders.size() == 2);
   CHECK(c->folders[0].value == "/home/me/my blocks");
   CHECK(project::write_change(*c) == text);
+}
+
+TEST_CASE("model: a box, the card of code nobody has cut (ADR 0124)") {
+  const std::string text = "@block code\npurpose old code\nkind    leaf\nthread  any\nfiles   ./ libs/SDL/ src/a.c\nbox     open\n";
+  auto b = project::parse_block_text(text, "code");
+  REQUIRE_MESSAGE(b, (b ? "" : b.error().str()));
+  CHECK(b->box == project::Box::Open);
+  CHECK(project::write_block(*b) == text);
+  b->inside = {"src/b.c"};
+  CHECK(b->file_list() == std::vector<std::string>{"src/a.c", "src/b.c"});
+  CHECK(b->folders() == std::vector<std::string>{"", "libs/SDL/"});
+  CHECK(project::write_block(*b) == text);
+  CHECK(project::parse_block_text("@block c\npurpose p\nkind leaf\nfiles libs/\nbox closed\n", "c")->box == project::Box::Closed);
+  for (const char* wrong : {"box half", "box", "files ../x/", "files /x/", "files a//b/", "files .", "files x/./"}) {
+    CAPTURE(wrong);
+    CHECK_FALSE(project::parse_block_text(std::string("@block c\npurpose p\nkind leaf\n") + wrong + "\n", "c"));
+  }
+}
+
+TEST_CASE("model: how the border of a piece cut out of a box is tested (ADR 0124)") {
+  const auto card = [](const std::string& line) { return "@block hash\npurpose hashes\nkind    leaf\nfiles   hash.c\n" + line + "\n"; };
+  const auto read = [&](const std::string& line) {
+    auto b = project::parse_block_text(card(line), "hash");
+    REQUIRE_MESSAGE(b, (b ? "" : b.error().str()));
+    REQUIRE(b->border);
+    CHECK(project::write_block(*b) == card(line));
+    return *b->border;
+  };
+  CHECK(read(R"(border  "cc tests/border/hash/t.c hash.c -o {out}/t && {out}/t")").command == "cc tests/border/hash/t.c hash.c -o {out}/t && {out}/t");
+  CHECK(read(R"(border  none "it opens a window")").why_none == "it opens a window");
+  const auto wanted = read("border  wanted");
+  CHECK((wanted.command.empty() && wanted.why_none.empty()));
+  for (const char* wrong : {"border", "border none", "border \"\"", "border none \"\"", "border make", "border \"a\" \"b\"", "border none x"}) {
+    CAPTURE(wrong);
+    CHECK_FALSE(project::parse_block_text(card(wrong), "hash"));
+  }
 }

@@ -412,6 +412,7 @@ Result<Schema> load_schema(const std::filesystem::path& root_in) {
     if (b.parent.empty()) continue;
     if (Block* p = s.find_mut(b.parent)) p->children.push_back(b.id);
   }
+  fill_boxes(s);
   s.project.mixed_page = is_mixed_page(s);
   for (const auto& [id, lang] : languages_of(s)) s.find_mut(id)->language = lang;
   // Notes: the links of each note's text, resolved once every block is known (docs/adr/0038). A note's

@@ -168,7 +168,7 @@ void missing_header(const CodeMap& m, const project::Block& b, CheckOutput& out)
 
 void cards(CodeMap& m, CheckOutput& out) {
   for (const auto& b : m.schema.blocks) {
-    if (!b.has_code()) continue;
+    if (!b.has_code() || b.box != project::Box::None) continue;
     frozen_api(m, b, out);
     // A classic script shows nothing a module would export: its block is asked only whether a function of the card is
     // named in its code at all (docs/adr/0086).

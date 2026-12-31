@@ -34,6 +34,7 @@ project::BlockStatus compute_status(const project::Block& b, const std::vector<c
                                  const project::ProjectState& st, bool drift_error, const std::string& api_hash,
                                  const std::string& code_hash, bool listed_exist, const std::function<bool()>& header_alone) {
   using project::BlockStatus;
+  if (b.box == project::Box::Closed) return BlockStatus::Foreign;
   if (drift_error) return project::BlockStatus::Drift;
   if (st.review.contains(b.id)) return project::BlockStatus::NeedsReview;
   if (auto it = st.tests.find(b.id); it != st.tests.end() && it->second.code_hash == code_hash) {

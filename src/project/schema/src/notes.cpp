@@ -77,7 +77,7 @@ bool is_notes_project(const Project& p) { return p.lang.value == "notes"; }
 
 std::string note_file(const Block& b) {
   if (b.kind == BlockKind::Group) return {};
-  if (b.external()) return b.file_list().front();
+  if (const auto files = b.file_list(); !files.empty()) return files.front();
   std::string name(b.note_txt ? kOldNoteFileName : kNoteFileName);
   return b.dir.empty() ? name : b.dir + "/" + name;
 }

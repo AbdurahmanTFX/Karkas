@@ -15,7 +15,7 @@ namespace kk::analysis {
 
 // What a definition names, gathered while its nodes are walked.
 struct Names {
-  std::set<std::string> calls, uses, locals;
+  std::set<std::string> calls, uses, locals, writes;
 };
 
 namespace {
@@ -48,6 +48,25 @@ TSNode declared(TSNode d) {
     TSNode inner = field(d, "declarator");
     if (ts_node_is_null(inner) && ts_node_named_child_count(d) > 0) inner = ts_node_named_child(d, ts_node_named_child_count(d) - 1);
     d = inner;
+  }
+  return TSNode{};
+}
+
+// What an assignment changes: x of x = 1, x.a[2] += 1, *x = 1, x++; no node when `n` assigns nothing.
+TSNode assigned(TSNode n) {
+  const auto t = type_of(n);
+  const bool assigns = t == "assignment_expression" || t == "augmented_assignment_expression" || t == "compound_assignment_expr" || t == "update_expression";
+  if (!assigns) return TSNode{};
+  TSNode x = field(n, t == "update_expression" ? "argument" : "left");
+  if (ts_node_is_null(x) && ts_node_named_child_count(n) > 0) x = ts_node_named_child(n, 0);
+  for (int depth = 0; depth < 20 && !ts_node_is_null(x); ++depth) {
+    const auto k = type_of(x);
+    if (k == "identifier" || k == "qualified_identifier") return x;
+    TSNode inner{};
+    for (std::string_view f : {"argument", "object", "value", "array"}) {
+      if (ts_node_is_null(inner)) inner = field(x, f);
+    }
+    x = ts_node_is_null(inner) && ts_node_named_child_count(x) > 0 ? ts_node_named_child(x, 0) : inner;
   }
   return TSNode{};
 }
@@ -230,6 +249,10 @@ void TreeText::names(TSNode start, const std::vector<ByteSpan>& holes, DefFact& 
     const TSNode n = open.back();
     open.pop_back();
     if (is_comment(type_of(n)) || is_string(type_of(n)) || in_hole(n, holes)) continue;
+    if (TSNode x = assigned(n); !ts_node_is_null(x)) {
+      while (type_of(x) == "qualified_identifier") x = field(x, "name");
+      found.writes.insert(text(x));
+    }
     if (lang_ == "cpp") cpp_names(n, found, open);
     else other_names(n, found, open);
   }
@@ -241,6 +264,9 @@ void TreeText::names(TSNode start, const std::vector<ByteSpan>& holes, DefFact& 
   static const std::set<std::string, std::less<>> kNoise = {"", "std", "string", "string_view", "size_t", "self", "Self", "this", "auto"};
   for (const auto& u : found.uses) {
     if (!kNoise.contains(u) && !found.locals.contains(u)) out.uses.push_back(u);
+  }
+  for (const auto& w : found.writes) {
+    if (!kNoise.contains(w) && !found.locals.contains(w)) out.writes.push_back(w);
   }
 }
 

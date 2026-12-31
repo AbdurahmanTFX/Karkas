@@ -74,6 +74,10 @@ struct Schema {
 // syntax errors become issues and the broken card is skipped.
 Result<Schema> load_schema(const std::filesystem::path& root);
 
+// Block::inside of each box (docs/adr/0124): the code in its folders that no other card names; of two boxes the inner one has it. No link is
+// followed. load_schema() does it; whoever adds cards to a schema at hand does it again.
+void fill_boxes(Schema& s);
+
 // Parses one card file into a block (for tools that edit cards).
 Result<Block> load_block_file(const std::filesystem::path& file, std::string_view display);
 

@@ -43,6 +43,7 @@ void references(CodeMap& m, CheckOutput& out) {
     if (it == m.facts.facts.end() || f.block.empty()) continue;
     const auto* owner = m.schema.find(f.block);
     bool entry = owner != nullptr && owner->kind == project::BlockKind::Entry;
+    const bool boxed = owner != nullptr && owner->box != project::Box::None;  // nobody has cut it: what it uses is noted, not checked (docs/adr/0124)
     for (const auto& r : it->second.refs) {
       if (r.kind == "include" || r.kind == "import") {
         const bool inc = r.kind == "include";
@@ -54,8 +55,8 @@ void references(CodeMap& m, CheckOutput& out) {
           return rank(a) < rank(b);
         });
         const auto& t = cands.front();
-        out.refs.push_back(ResolvedRef{f.block, f.path, r.line, t.block, t.role, r.kind});
-        if (t.block == f.block) continue;
+        out.refs.push_back(ResolvedRef{f.block, f.path, r.line, t.block, t.role, r.kind, t.path});
+        if (t.block == f.block || boxed) continue;
         if (t.role == "impl") {
           add(out, "D01", 'E', f.block,
                 fmt::format("{0} {1} {3}/ ({2}): {3}/ of another block is never visible", inc ? "includes" : "imports", t.block, r.target, m.schema.project.dirs.impl),
@@ -80,7 +81,7 @@ void references(CodeMap& m, CheckOutput& out) {
           else ++others;
         }
         if (!owners.empty()) out.refs.push_back(ResolvedRef{f.block, f.path, r.line, owners.front(), "api", "call"});
-        if (!entry && !allowed_owner && owners.size() == 1 && others == 0) {
+        if (!entry && !boxed && !allowed_owner && owners.size() == 1 && others == 0) {
           add(out, "D09", 'W', f.block, fmt::format("calls {}() of {} without a {} (heuristic)", r.target, owners[0], shared(owners[0]) ? "use line" : "call link"),
                 f.path, r.line);
         }

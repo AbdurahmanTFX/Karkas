@@ -23,7 +23,8 @@ std::vector<std::string> card_lines(Block b) {
   b.header = none;
   b.tail.clear();
   b.hist.clear();
-  for (auto* s : {&b.purpose, &b.kind_text, &b.thread, &b.est, &b.lang, &b.origin}) s->trivia = none;
+  for (auto* s : {&b.purpose, &b.kind_text, &b.thread, &b.est, &b.lang, &b.origin, &b.box_text}) s->trivia = none;
+  if (b.border) b.border->trivia = none;
   for (auto& p : b.ports) p.trivia = none;
   for (auto& c : b.calls) c.trivia = none;
   for (auto& u : b.uses) u.trivia = none;

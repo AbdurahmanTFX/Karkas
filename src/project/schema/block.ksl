@@ -11,6 +11,7 @@ fn      links() -> vector<LinkInfo>
 fn      load_schema(root) -> Result<Schema>
 fn      allowed_api_blocks(schema, block) -> vector<string>
 fn      check_schema(schema) -> vector<Issue>
+fn      fill_boxes(schema) -> void
 use     base.markdown
 use     base.os
 use     base.text

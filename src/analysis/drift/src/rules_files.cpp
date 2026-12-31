@@ -67,6 +67,7 @@ void pages(CodeMap& m, CheckOutput& out) {
   const char page_severity = project::is_page_project(m.schema.project) && !m.schema.project.mixed_page ? 'E' : 'W';
   for (const auto& f : m.facts.files) {
     if (!project::is_html_file(f.path) || f.block.empty()) continue;
+    if (const auto* b = m.schema.find(f.block); b != nullptr && b->box != project::Box::None) continue;
     for (const auto& r : project::page_refs(base::read_file(m.schema.root / f.path).value_or(""))) {
       const auto to = project::page_ref_file(f.path, r.target);
       if (to.empty()) continue;
@@ -93,6 +94,7 @@ void orphans(CodeMap& m, CheckOutput& out) {
       add(out, "D06", 'W', f.block, project::in_own_folders("code file outside api/, impl/, tests/, mocks/ of its block", m.schema.project.dirs), f.path, 0);
     }
   }
+  if (std::ranges::any_of(m.schema.blocks, [](const project::Block& b) { return b.box == project::Box::Open; })) return;  // nobody has sorted this project's files yet
   std::error_code ec;
   auto root = m.schema.root;
   // An imported project: what import leaves out on purpose (test folders, test programs, vendored code)

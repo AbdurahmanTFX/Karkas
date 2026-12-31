@@ -44,7 +44,7 @@ std::string code_fingerprint(const fs::path& root, const project::Schema& schema
   for (const auto& i : schema.issues) fp.emplace_back("issue:" + i.str(), "");
   for (const auto& f : files) {
     fp.emplace_back("file:" + f.path, f.hash + f.role + f.block);
-    if (!project::is_html_file(f.path)) continue;  // D11 depends on what the page loads, also when that is no code
+    if (f.foreign || !project::is_html_file(f.path)) continue;  // D11 depends on what the page loads, also when that is no code
     for (const auto& r : project::page_refs(base::read_file(root / f.path).value_or(""))) {
       const auto to = project::page_ref_file(f.path, r.target);
       std::error_code ec;
@@ -103,9 +103,10 @@ json facts_to_json(const FileFacts& f) {
   json defs = json::array();
   for (const auto& d : f.defs) {
     json one{{"n", d.name}, {"k", d.kind}, {"f", d.from}, {"t", d.to}, {"h", d.hash}};
-    for (const auto& [key, list] : {std::pair("c", &d.calls), std::pair("u", &d.uses), std::pair("a", &d.also), std::pair("s", &d.flows)}) {
+    for (const auto& [key, list] : {std::pair("c", &d.calls), std::pair("u", &d.uses), std::pair("a", &d.also), std::pair("s", &d.flows), std::pair("w", &d.writes)}) {
       if (!list->empty()) one[key] = *list;
     }
+    if (d.hidden) one["x"] = true;
     defs.push_back(std::move(one));
   }
   return json{{"symbols", syms}, {"refs", refs}, {"defs", defs}, {"rest", f.rest}};
@@ -124,7 +125,7 @@ FileFacts facts_from_json(const json& j) {
   using List = std::vector<std::string>;
   for (const auto& d : j.value("defs", json::array())) {
     f.defs.push_back(DefFact{d.value("n", ""), d.value("k", ""), d.value("f", 0), d.value("t", 0), d.value("h", ""), d.value("c", List{}),
-                             d.value("u", List{}), d.value("a", List{}), d.value("s", List{})});
+                             d.value("u", List{}), d.value("a", List{}), d.value("s", List{}), d.value("w", List{}), d.value("x", false)});
   }
   f.rest = j.value("rest", "");
   return f;
@@ -197,6 +198,7 @@ Result<UpdateStats> Index::update(const UpdateOptions& opts) {
   std::vector<std::pair<std::string, FileFacts>> new_facts;
   if (opts.analyzer != nullptr) {
     for (const auto& f : files) {
+      if (f.foreign) continue;
       const std::string key = f.hash + "@" + analyzer_version;  // facts of another analyzer are not reused
       const FileFacts* known = opts.full ? nullptr : stored(key);
       if (known == nullptr) {
@@ -274,6 +276,7 @@ IndexFacts Index::cached_facts(const std::vector<CodeFile>& files, ICodeAnalyzer
   if (analyzer == nullptr) return facts;
   const std::string version = analyzer->version();
   for (const auto& f : files) {
+    if (f.foreign) continue;
     if (const auto* known = stored(f.hash + "@" + version); known != nullptr) {
       facts.facts[f.path] = *known;
     } else if (auto text = base::read_file(root_ / f.path)) {
