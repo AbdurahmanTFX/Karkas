@@ -205,3 +205,19 @@ TEST_CASE("rules: what no node may have") {
   CHECK(base::contains(with(std::string("x = 1\0\n", 7)), "is no text"));
   CHECK(base::contains(with("Value = str  # put the type of your project here\n"), "python/steps.py:3: asks to change its code"));
 }
+
+TEST_CASE("rules: the example of a node that takes others uses the real ones, not stand-ins (ADR 0125)") {
+  const Steps s;
+  const auto taken = [&](const std::string& id, const std::string& path) {
+    s.file(id + "/node.ksl", "@node " + id + "\ngroup   ours\n\n@block " + id + "\npurpose gives a number\nkind    leaf\nfn      value() -> int\n");
+    if (!path.empty()) s.file(id + "/" + path, "x = 1\n");
+  };
+  taken("one", "python/one.py");
+  taken("two", "python/two.py");
+  taken("three", "javascript/three.js");  // it has no code in Python: there is only a stand-in for it
+  s.measure(base::replace_all(kCard, "not     prints nothing\n", "not     prints nothing\ntake    one two three\n"));
+  s.file("steps/python/example/main.py", "# a stand-in for two\nimport steps\nimport one\n\n# two would do as well\n");
+  CHECK(s.lacks() == "python: the example does not use two: with a stand-in nobody sees whether they fit together");
+  s.file("steps/python/example/main.py", "import steps\nfrom one import value\nfrom two import value as other\n");
+  CHECK(s.lacks() == "");
+}

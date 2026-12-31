@@ -428,3 +428,74 @@ TEST_CASE("shop: what cannot be verified is said (ADR 0096)") {
   const auto kit = p.karkas({"shop", "verify", "game"}, 1);
   CHECK_MESSAGE(contains(kit, "game is a kit"), kit);
 }
+
+namespace {
+
+// A folder of nodes in which `above` works with `below`.
+struct Two : Project {
+  Two() : Project("python") {
+    test::write(d / "mine/words.ksl", "@words ours\ntype    a_number \"a number\"\n");
+    below(1, "1");
+    node("above", 1, "take    below\n", "class Above:\n    def __init__(self, below):\n        self.below = below\n\n    def more(self):\n        return self.below.value() + 1\n",
+         "import below\nimport above\n\nclass T(unittest.TestCase):\n    def test_above_G1_it_is_right(self):\n        self.assertEqual(above.Above(below).more(), 2)\n", "more");
+  }
+  void node(const std::string& id, int version, const std::string& more, const std::string& code, const std::string& tests, const std::string& function) const {
+    test::write(d / ("mine/" + id + "/node.ksl"), "@node " + id + "\nby      me\ngroup   ours\nversion " + std::to_string(version) + "\n" + more + "\n@block " + id + "\npurpose gives a number\nkind    leaf\nthread  any\nest     S\nfn      " + function +
+                                                      "() -> int\ninv     it is right\ngive    " + id + ".G1 computes(a_number) ev=" + function + "\nproof   " + id + ".G1 \"it is right\"\n");
+    test::write(d / ("mine/" + id + "/python/" + id + ".py"), code);
+    test::write(d / ("mine/" + id + "/python/tests/unit/test_" + id + ".py"),
+                "import sys\nimport unittest\nfrom pathlib import Path\n\nfor folder in (Path(__file__).resolve().parents[2], *Path(__file__).resolve().parents[3].iterdir()):\n    sys.path.insert(0, str(folder))\n" + tests +
+                    "\n\nif __name__ == '__main__':\n    unittest.main()\n");
+  }
+  void below(int version, const std::string& gives) const {
+    node("below", version, "", "def value():\n    return " + gives + "\n", "import below\n\nclass T(unittest.TestCase):\n    def test_below_G1_it_is_right(self):\n        self.assertTrue(below.value())\n", "value");
+  }
+};
+
+}  // namespace
+
+TEST_CASE("shop: a new version is measured beside the blocks that work with it (ADR 0125)") {
+  const Two p;
+  p.karkas({"shop", "--folder", "mine", "verify", "below", "--most", "1"});
+  p.below(2, "'1'");
+  const auto said = p.karkas({"shop", "--folder", "mine", "verify", "below", "--most", "1"}, 1);
+  CHECK_MESSAGE(contains(said, "below 2 breaks what works with it"), said);
+  CHECK_MESSAGE(contains(said, "above python: 1 test fails with below 2"), said);
+  p.karkas({"shop", "--folder", "mine", "verify", "below", "--most", "1", "--no-takers"});
+}
+
+TEST_CASE("shop: a project hears which blocks the new version of another one breaks (ADR 0125)") {
+  const Two p;
+  p.karkas({"shop", "--folder", "mine", "take", "above"});
+  p.karkas({"approve", "C-0001"});
+  p.karkas({"test"});
+  const auto renew = [&](const std::string& change) {
+    p.karkas({"shop", "--folder", "mine", "renew", "below"});
+    return p.karkas({"approve", change});
+  };
+  p.below(2, "0 + 1");
+  const auto good = renew("C-0002");
+  CHECK_MESSAGE(contains(good, "the tests of above pass with the new below"), good);
+  p.below(3, "'1'");
+  const auto bad = renew("C-0003");
+  CHECK_MESSAGE(contains(bad, "NOT EVERYTHING WORKS with the new below"), bad);
+  CHECK_MESSAGE(contains(bad, "test_above"), bad);
+  CHECK(contains(test::read(p.d / "blocks/below/below.py"), "'1'"));  // it is laid: the person said so
+}
+
+TEST_CASE("shop: the functions of a block nobody in the project calls are named, nothing is deleted (ADR 0125)") {
+  const Project p("python");
+  p.karkas({"shop", "take", "pager"});
+  p.karkas({"approve", "C-0001"});
+  test::write(p.d / "blocks/app/main.py", "import pager\n\nprint(pager.Pager)\n");
+  const auto code = test::read(p.d / "blocks/pager/pager.py");
+  const auto said = p.karkas({"shop", "unused"});
+  CHECK_MESSAGE(contains(said, "pager: not used here: page()"), said);
+  CHECK_MESSAGE(contains(said, "nothing is deleted"), said);
+  CHECK(test::read(p.d / "blocks/pager/pager.py") == code);
+  CHECK(contains(p.karkas({"view", "pager"}), "not used here: page()"));
+  CHECK(contains(p.karkas({"shop", "unused", "app"}, 1), "app is no block of the library in this project"));
+  test::write(p.d / "blocks/app/main.py", "import pager\n\nprint(pager.page([1, 2], 1))\n");
+  const auto all = p.karkas({"shop", "unused"});
+  CHECK_MESSAGE(contains(all, "every function of the blocks of the library is used"), all);
+}

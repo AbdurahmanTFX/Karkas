@@ -95,6 +95,8 @@ struct Desk {
   std::string lay_nodes(std::vector<std::string>* blocks = nullptr);
 
  private:
+  // What the blocks that work with these say of their new version: the names of the tests that fail; "" = nobody works with them.
+  std::string tried_beside(const std::vector<std::string>& renewed);
   Desk(fs::path r, project::Config c, EngineOptions o);
   // The models of the tiers: the API, or the queue of the MCP clients (ADR 0024, 0055).
   [[nodiscard]] Result<std::unique_ptr<models::IProvider>> provider_of(const std::string& tier);

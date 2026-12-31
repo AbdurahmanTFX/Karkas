@@ -67,6 +67,7 @@ struct Laid {
   std::vector<std::string> blocks;  // that got their code
   std::vector<std::string> files;   // from the root of the project
   std::vector<std::string> notes;
+  std::vector<std::string> renewed = {};  // of the blocks: another version or variant of the library stood there
 };
 // The code, the tests, the words and the formula of every block that comes from the shop and has no code of its own yet.
 Result<Laid> lay_code(const std::filesystem::path& root, const Catalogue& c);

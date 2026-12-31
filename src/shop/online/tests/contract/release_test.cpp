@@ -14,6 +14,8 @@ struct Moderated : Library {
   std::vector<std::string> shown;                         // blocks the moderator was asked about
   bool yes = true;
   std::string refusal;                                    // of the server
+  std::vector<std::string> beside;                        // "steps 2 strides": tried because strides works with it
+  std::string broken;
   static inline std::map<std::string, std::string> handed;  // by sum
 
   Moderated() {
@@ -51,6 +53,11 @@ struct Moderated : Library {
                             CHECK(test::read(a.code / "node.ksl") == a.node.card);
                             CHECK(handed.contains(a.sha256));
                             return yes;
+                          },
+                          .holds = [this](const shop::Catalogue& then, const shop::Node& n) -> VoidResult {
+                            for (const auto* taker : shop::takers(then, n.id)) beside.push_back(n.id + " " + std::to_string(n.version) + " " + taker->id);
+                            if (!broken.empty()) return fail("shop", broken);
+                            return {};
                           }});
   }
   // What the server does with it: the signed catalogue and the new files.
@@ -261,4 +268,20 @@ TEST_CASE("release: what waits for a signature is told to the window and read th
   CHECK_FALSE(base::contains(text, "\n"));
   CHECK(shop::waiting_from(text) == w);
   CHECK(shop::waiting_from("nothing") == shop::Waiting{});
+}
+
+TEST_CASE("release: a version of the moderator's own that breaks a block of the library is not signed (ADR 0125)") {
+  Moderated m;
+  m.block("strides", 1, "def next(): ...\n", "karkas", "take    steps\n");
+  m.published({"strides"});
+  m.block("steps", 2);
+  m.broken = "strides python: 1 test fails";
+  const auto no = m.release({"steps"});
+  REQUIRE_FALSE(no);
+  CHECK(no.error().message == m.broken);
+  CHECK(m.beside == std::vector<std::string>{"steps 2 strides"});
+  CHECK(m.sent.empty());
+  m.broken.clear();
+  REQUIRE(m.release({"steps"}));
+  CHECK(m.sent.size() == 1);
 }

@@ -6,6 +6,7 @@ fn      keep(node, verified) -> VoidResult
 fn      to_text(verified) -> string
 fn      verify(catalogue, node, variant, folder, options) -> Result<Verified>
 fn      apart(argv, work, read) -> optional<vector<string>>
+fn      verify_takers(catalogue, node, folder, languages) -> Result<vector<string>>
 call    shop.catalogue:check_node
 call    build.evidence.rig:make_rig
 call    build.evidence.rig:build
@@ -22,6 +23,7 @@ call    shop.catalogue:language_of
 call    shop.catalogue:base_of
 call    analysis.cmake:cmake_target
 call    shop.taking:lay_alone
+call    shop.catalogue:takers
 use     base.os
 use     base.text
 use     project.config
@@ -30,6 +32,7 @@ use     project.model
 inv     only a node whose tests notice four small wrong changes of five has no problem
 inv     what was measured counts for the files it was measured on
 inv     a node whose example fails or does not end is not believed
+inv     a new version is tried by the tests and the examples of every block that takes it, also through others
 part    proving code=df3c69beff22bf58
 give    proving.G1 measures(kill_rate) ev=Verified::noticed,verify at=a86123434f4d9598
 give    proving.G2 writes(kill_rate) ev=keep at=da2e80ac7cb25ebc

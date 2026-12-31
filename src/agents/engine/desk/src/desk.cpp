@@ -215,7 +215,32 @@ std::string Desk::lay_nodes(std::vector<std::string>* blocks) {
   if (!laid) return "the code of the library was not laid: " + laid.error().message + "\n";
   if (!laid->blocks.empty()) reindex();
   if (blocks != nullptr) *blocks = laid->blocks;
-  return shop::to_text(*laid);
+  return shop::to_text(*laid) + tried_beside(laid->renewed);
+}
+
+std::string Desk::tried_beside(const std::vector<std::string>& renewed) {
+  const auto s = schema();
+  if (!s || renewed.empty()) return {};
+  std::set<std::string> beside;
+  for (const auto& id : renewed) {
+    for (const auto& x : analysis::Views(*idx).dependent_blocks(id)) beside.insert(x);
+    for (const auto& b : s->blocks) {  // a block of the library is handed the others, no link says so
+      if (const auto from = b.from_shop(); from && std::ranges::contains(from->takes, id)) beside.insert(b.id);
+    }
+  }
+  std::erase_if(beside, [&](const std::string& id) {
+    const auto* b = s->find(id);
+    return b == nullptr || !b->has_code() || b->external() || std::ranges::contains(renewed, id);
+  });
+  if (beside.empty()) return {};
+  const std::vector<std::string> ids(beside.begin(), beside.end());
+  const auto names = base::join(ids, ", "), fresh = base::join(renewed, ", ");
+  say(fmt::format("the tests of what works with {}: {}", fresh, names));
+  const auto r = tests->build_and_test(ids);
+  if (!r) return fmt::format("the tests of {} were not run with the new {}: {}\n", names, fresh, r.error().message);
+  if (!r->cut.empty()) return fmt::format("nobody knows whether {} work with the new {}: {}\n", names, fresh, r->cut);
+  if (r->ok) return fmt::format("the tests of {} pass with the new {}\n", names, fresh);
+  return fmt::format("NOT EVERYTHING WORKS with the new {} (karkas undo takes it back):\n{}\n", fresh, r->build_ok ? r->text : r->build_summary);
 }
 
 AgentResult Desk::run(const AgentSpec& spec, IToolHost& host) { return AgentRunner(root, cfg, providers, nullptr).run(spec, host); }

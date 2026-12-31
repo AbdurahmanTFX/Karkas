@@ -35,7 +35,7 @@ None: it works in one way.
 
 ## Example
 
-Simple stand-ins for the other blocks: a right password, a wrong one, a name nobody has, too many attempts.
+With the blocks passwords, sessions and rate_limiter beside it: a right password, a wrong one, a name nobody has, too many attempts.
 
 ## What it does not do
 

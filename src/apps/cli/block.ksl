@@ -170,6 +170,10 @@ call    edit.cards:breaks_callers
 call    models.connect:keeps_by_hook
 call    edit.import:plan_cut
 call    build.border:accept_border
+call    shop.proving:verify_takers
+call    shop.catalogue:takers
+call    analysis.views:unused_functions
+call    analysis.views:unused_line
 use     base.os
 use     base.templates
 use     base.text

@@ -10,6 +10,7 @@
 #include <iostream>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -20,6 +21,7 @@
 #include "app.hpp"
 #include "kk/agents/advice.hpp"
 #include "kk/agents/engine.hpp"
+#include "kk/analysis/unused.hpp"
 #include "kk/base/cancel.hpp"
 #include "kk/base/computer.hpp"
 #include "kk/base/json_text.hpp"
@@ -97,7 +99,22 @@ struct Verify {
   std::vector<std::string> nodes, languages, bases;
   int most = 20;
   bool write = false;
+  bool takers = true;
 };
+
+// The blocks that work with a new version pass their tests beside it (docs/adr/0125).
+VoidResult holds(const shop::Catalogue& c, const shop::Node& n, const std::vector<std::string>& languages = {}) {
+  const auto takers = shop::takers(c, n.id);
+  if (takers.empty()) return {};
+  std::vector<std::string> names;
+  for (const auto* t : takers) names.push_back(t->id);
+  std::cerr << fmt::format("· the tests of what works with {}: {}\n", n.id, base::join(names, ", "));
+  const Workshop at;
+  const auto broken = shop::verify_takers(c, n, at.dir, languages);
+  if (!broken) return std::unexpected(broken.error());
+  if (broken->empty()) return {};
+  return fail("shop", fmt::format("{} {} breaks what works with it, repair it or give it another name:\n{}", n.id, n.version, base::join(*broken, "\n")));
+}
 
 int verify(const shop::Catalogue& c, const Verify& o) {
   std::vector<std::pair<const shop::Node*, std::string>> todo;
@@ -131,6 +148,15 @@ int verify(const shop::Catalogue& c, const Verify& o) {
     if (const auto kept = shop::keep(*n, *v); !kept) {
       std::cerr << "karkas: " << kept.error().message << "\n";
       return 1;
+    }
+  }
+  std::set<const shop::Node*> asked;
+  for (const auto& [n, _] : todo) {
+    if (!o.takers || !asked.insert(n).second) continue;
+    if (const auto h = holds(c, *n, o.languages); !h) {
+      if (h.error().code == "cancelled") return 130;
+      std::cout << h.error().message << "\n" << std::flush;
+      ++weak;
     }
   }
   return weak > 0 ? 1 : 0;
@@ -204,7 +230,8 @@ std::vector<shop::Withdrawn> versions_of(const std::vector<std::string>& names, 
 
 int publish(const Publish& p, const std::vector<std::string>& folders) {
   const auto c = catalogue_of(folders);
-  const shop::PublishOptions o{.site = p.site, .nodes = p.nodes, .withdraw = versions_of(p.withdraw, p.why), .secret = secret_of(p.key), .date = today(), .after = p.after};
+  const shop::PublishOptions o{.site = p.site, .nodes = p.nodes, .withdraw = versions_of(p.withdraw, p.why), .secret = secret_of(p.key), .date = today(), .after = p.after,
+                               .holds = [](const shop::Catalogue& library, const shop::Node& n) { return holds(library, n); }};
   const auto done = shop::publish(c, o);
   if (!done) die(done.error().message);
   for (const auto& b : done->blocks) std::cout << b << " published\n";
@@ -355,7 +382,8 @@ int release(const fs::path& root, const Release& p, const std::vector<std::strin
     return !p.json && agree(a);
   };
   const auto done = shop::release(catalogue_of(folders), [&](const std::string& url, std::size_t most) { return models::fetch_text(*http, url, most); }, post,
-                                  {.address = address, .secret = secret_of(p.key.empty() ? own_key() : fs::path(p.key)), .date = today(), .store = shop::library_store(), .nodes = p.nodes, .withdraw = versions_of(p.withdraw, p.why), .agree = said});
+                                  {.address = address, .secret = secret_of(p.key.empty() ? own_key() : fs::path(p.key)), .date = today(), .store = shop::library_store(), .nodes = p.nodes, .withdraw = versions_of(p.withdraw, p.why), .agree = said,
+                                   .holds = [](const shop::Catalogue& library, const shop::Node& n) { return holds(library, n); }});
   if (!done) die(done.error().message);
   if (p.look) {
     for (const auto& l : done->left) {
@@ -622,6 +650,25 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     std::cout << shop::to_text(*r);
   });
 
+  auto* unused = cmd->add_subcommand("unused", "the functions of blocks of the library that nothing in the project calls, tests and examples left out; nothing is deleted");
+  unused->add_option("blocks", nodes, "blocks of the project (default: all that came from the library)");
+  unused->callback([&app] {
+    const auto idx = open_index(app.root());
+    int said = 0;
+    for (const auto& id : nodes) {
+      if (const auto* b = idx->schema()->find(id); b == nullptr || !b->from_shop()) die(fmt::format("{} is no block of the library in this project", id));
+    }
+    for (const auto& b : idx->schema()->blocks) {
+      if (!b.from_shop() || (!nodes.empty() && std::ranges::find(nodes, b.id) == nodes.end())) continue;
+      if (const auto line = analysis::unused_line(analysis::unused_functions(*idx, b)); !line.empty()) {
+        std::cout << b.id << ": " << line << "\n";
+        ++said;
+      }
+    }
+    std::cout << (said == 0 ? "every function of the blocks of the library is used\n"
+                            : "nothing is deleted: a block with a function cut out is no more the one that was measured, and gets no newer version\n");
+  });
+
   auto* tidy = cmd->add_subcommand("tidy", "proposes the change (C-NNNN) that takes out what came along with blocks of the library and nothing needs any more; what you asked for stays");
   tidy->callback([&app] {
     const auto root = app.root();
@@ -636,6 +683,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   prove->add_option("--base", checks.bases, "only the variants that stand on this");
   prove->add_option("--most", checks.most, "changes a guarantee (default 20)");
   prove->add_flag("--write", checks.write, "keeps the result in the node.ksl of a node of a folder");
+  prove->add_flag("!--no-takers", checks.takers, "without the tests of the blocks that work with it");
   prove->callback([&app] {
     stop_gently();
     if (const int code = verify(catalogue(root_or_here(app), folders), checks); code != 0) std::exit(code);

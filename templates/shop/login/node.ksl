@@ -3,7 +3,7 @@ by      karkas
 ru      вход по имени и паролю: не подсказывает чужому, есть ли такое имя, и ограничивает попытки
 find    login sign in signin authentication auth user password brute force вход логин авторизация аутентификация пользователь подбор пароля
 group   web
-version 2
+version 3
 not     it registers nobody and sends no letters for a forgotten password
 not_ru  не регистрирует и не шлёт писем о забытом пароле
 not     it has no second factor

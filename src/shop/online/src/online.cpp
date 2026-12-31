@@ -286,6 +286,21 @@ VoidResult has_what_it_takes(const Contents& all, const Node& n) {
   return {};
 }
 
+// A node where the one of its name was; by name, as find() needs them.
+void put_in(Catalogue& c, Node n) {
+  std::erase_if(c.nodes, [&](const Node& x) { return x.id == n.id; });
+  c.nodes.insert(std::ranges::upper_bound(c.nodes, n.id, {}, &Node::id), std::move(n));
+}
+
+VoidResult all_hold(const Holds& holds, const Catalogue& then, const std::vector<std::string>& fresh) {
+  for (const auto& id : fresh) {
+    const auto* n = then.find(id);
+    if (n == nullptr || !holds) continue;
+    if (auto h = holds(then, *n); !h) return h;
+  }
+  return {};
+}
+
 struct Signed {
   std::string catalogue, signature;
 };
@@ -342,6 +357,22 @@ Result<Published> publish(const Catalogue& c, const PublishOptions& o) {
     if (const auto t = has_what_it_takes(*all, *n); !t) return std::unexpected(t.error());
   }
   if (files.empty() && o.withdraw.empty()) return out;
+  if (o.holds && !files.empty()) {
+    Catalogue then{.nodes = {}, .words = c.words, .problems = {}, .withdrawn = {}, .types = c.types};
+    std::vector<std::string> fresh;
+    for (const auto& [id, e] : all->newest()) {
+      const auto here = files.find(e->file);
+      if (here != files.end()) fresh.push_back(id);
+      const auto text = here != files.end() ? Result<std::string>(here->second) : base::read_file(o.site / e->file);
+      if (!text) return std::unexpected(text.error());
+      const auto parts = unpacked(*e, *text);
+      if (!parts) return std::unexpected(parts.error());
+      auto n = read_node(id, *parts, e->name);
+      if (!n) return std::unexpected(n.error());
+      put_in(then, std::move(*n));
+    }
+    if (const auto h = all_hold(o.holds, then, fresh); !h) return std::unexpected(h.error());
+  }
 
   all->serial = ++out.serial;
   if (!o.nodes.empty()) all->words = project::write_words(c.words.own());
@@ -513,6 +544,10 @@ Result<Released> release(Catalogue c, const Get& get, const Post& post, const Re
 
   Released out{.serial = all->serial, .blocks = {}, .left = {}};
   json files = json::object();
+  auto then = known;
+  then.words = c.words;
+  then.types = c.types;
+  std::vector<std::string> fresh;
   for (const auto& id : o.nodes) {
     const auto n = node_named(c, id);
     if (!n) return std::unexpected(n.error());
@@ -522,7 +557,10 @@ Result<Released> release(Catalogue c, const Get& get, const Post& post, const Re
     if (!*text) continue;
     files[file_of(**n)] = base::base64(**text);
     out.blocks.push_back(fmt::format("{} {}", (*n)->full_name(), (*n)->version));
+    put_in(then, **n);
+    fresh.push_back((*n)->id);
   }
+  if (const auto h = all_hold(o.holds, then, fresh); !h) return std::unexpected(h.error());
   if (const auto w = withdraw(*all, o.withdraw); !w) return std::unexpected(w.error());
 
   const auto list = get(fmt::format("{}/api/approved", *address), kMostCatalogue);

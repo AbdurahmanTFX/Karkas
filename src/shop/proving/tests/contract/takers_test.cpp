@@ -1,0 +1,85 @@
+// A new version beside the blocks that work with it (docs/adr/0125).
+#include <doctest/doctest.h>
+
+#include <string>
+#include <vector>
+
+#include "kk/base/text.hpp"
+#include "kk/shop/catalogue.hpp"
+#include "kk/shop/proving.hpp"
+#include "kk/test/support.hpp"
+
+using namespace kk;
+using kk::test::write;
+
+
+namespace {
+
+// `below` gives a number, `above` adds to it: it is handed the object of the other one.
+struct Two {
+  test::TempDir dir{"takers"};
+  void below(const std::string& code) const {
+    write(dir / "below/node.ksl", "@node below\ngroup   ours\nversion 3\n\n@block below\npurpose gives a number\nkind    leaf\nthread  any\nfn      value() -> int\ninv     it is one\n"
+                                  "give    below.G1 computes(next_number) ev=value\nproof   below.G1 \"it is one\"\n");
+    write(dir / "below/python/below.py", code);
+    write(dir / "below/python/tests/unit/test_below.py", base::replace_all(kHead, "MODULE", "below") + "    def test_below_G1_it_is_one(self):\n        self.assertEqual(below.value(), 1)\n");
+  }
+  Two() {
+    write(dir / "words.ksl", "@words ours\ntype    next_number \"the number after this one\"\n");
+    below("def value():\n    return 1\n");
+    write(dir / "above/node.ksl", "@node above\ngroup   ours\ntake    below\n\n@block above\npurpose adds one to it\nkind    leaf\nthread  any\nfn      more() -> int\ninv     it is two\n"
+                                  "give    above.G1 computes(next_number) ev=more\nproof   above.G1 \"it is two\"\n");
+    write(dir / "above/python/above.py", "def more(below):\n    return below.value() + 1\n");
+    write(dir / "above/python/tests/unit/test_above.py", base::replace_all(kHead, "MODULE", "above") + "    def test_above_G1_it_is_two(self):\n        import below\n        self.assertEqual(above.more(below), 2)\n");
+    write(dir / "alone/node.ksl", "@node alone\ngroup   ours\n\n@block alone\npurpose stands alone\nkind    leaf\nthread  any\nfn      nothing() -> int\n");
+    write(dir / "alone/python/alone.py", "def nothing():\n    return 0\n");
+    write(dir / "both/node.ksl", "@node both\nru      оба\ngroup   kit\ntake    above alone\n");
+  }
+  [[nodiscard]] shop::Catalogue open() const {
+    shop::Catalogue c;
+    shop::add_folder(c, dir.path());
+    REQUIRE_MESSAGE(c.problems.empty(), base::join(c.problems, "\n"));
+    return c;
+  }
+  static constexpr const char* kHead = "import sys\nimport unittest\nfrom pathlib import Path\n\nsys.path.insert(0, str(Path(__file__).resolve().parents[2]))\nsys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'below'))\n"
+                                       "import MODULE\n\n\nclass T(unittest.TestCase):\n";
+};
+
+}  // namespace
+
+TEST_CASE("takers: a new version that breaks a block that works with it is told, with the tests that fail (ADR 0125)") {
+  const Two t;
+  const auto run = [&](const char* id) {
+    const auto c = t.open();
+    const test::TempDir at("takers_run");
+    const auto r = shop::verify_takers(c, *c.find(id), at.path());
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+    return base::join(*r, "\n");
+  };
+  CHECK(run("below").empty());
+  CHECK(run("alone").empty());  // nobody takes it
+  t.below("def value():\n    return '1'\n");
+  const auto said = run("below");
+  CHECK_MESSAGE(said.starts_with("above python: 1 test fails with below 3"), said);
+  CHECK_MESSAGE(base::contains(said, "TypeError"), said);
+}
+
+TEST_CASE("takers: tests with stand-ins say nothing of a new version, the example with the real block does (ADR 0125)") {
+  const Two t;
+  write(t.dir / "above/python/tests/unit/test_above.py", base::replace_all(Two::kHead, "MODULE", "above") +
+                                                             "    def test_above_G1_it_is_two(self):\n        class One:\n            value = staticmethod(lambda: 1)\n        self.assertEqual(above.more(One), 2)\n");
+  write(t.dir / "above/python/example/main.py", "import sys\nfrom pathlib import Path\n\nfor name in ('above', 'below'):\n    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / name))\n"
+                                                "import above\nimport below\n\nif above.more(below) != 2:\n    sys.exit('they do not fit together')\n");
+  const auto run = [&] {
+    const auto c = t.open();
+    const test::TempDir at("takers_run");
+    const auto r = shop::verify_takers(c, *c.find("below"), at.path());
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+    return base::join(*r, "\n");
+  };
+  CHECK(run().empty());
+  t.below("def value():\n    return 2\n");
+  const auto said = run();
+  CHECK_MESSAGE(said.starts_with("above python: the example fails with below 3"), said);
+  CHECK_MESSAGE(base::contains(said, "they do not fit together"), said);
+}

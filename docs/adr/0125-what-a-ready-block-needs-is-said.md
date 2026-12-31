@@ -26,8 +26,20 @@ whoever took it. The site and the window showed "needs argon2-cffi" without a ve
    type needs a note by its name or by that of the function: `note answer: { token, wait }`. Without one `check_node` refuses. 13 blocks got
    their line, read from their code in three languages. `pack` takes such notes along; every other note of a card belongs to the project
    and stays there.
+6. **A new version is tried beside the blocks that take it** (`takers`, also through others; a kit counts by the blocks it brings). `shop verify`,
+   `publish` and `release` run their tests and their examples in every language both have, `publish` and `release` with the library as it
+   will be afterwards. One that breaks a neighbour is neither published nor signed. `--no-takers` only for `verify`.
+7. **The example of a block that takes others uses the real ones.** The tests of `login`, the only such block, work with stand-ins: a changed `sessions`
+   passed them all. Its example works with the real `passwords`, `sessions` and `rate_limiter` and ends with an error when they do not fit; `lacking`
+   asks this of every such block.
+8. **In a project** the tests of the blocks beside it run once a new version is approved and laid, and what fails is said. The version stays: the person
+   approved it, `karkas undo` or git brings the old one back.
+9. **Functions nobody uses are told, not cut out**: `karkas shop unused` and a line in the view of a taken block. A block with a function cut out
+   is no more the one that was measured and gets no newer version. A name that is called, handed on or stands outside of a function counts as used, so
+   an idle function with a common name is not found.
 
 ## Consequences
 
+- `shop verify` of a block others take is slower: for `sessions` 80 s in the place of 67 s, with one change a guarantee and a debug build.
 - `take` says what to install and installs nothing.
 - The lists of modules that come with a language are in `own_modules.cpp` and grow by hand: Python 3.14, Node 24, C++23.

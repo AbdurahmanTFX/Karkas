@@ -19,6 +19,9 @@ namespace kk::shop {
 // The keys this Karkas believes. Two of them while one takes the place of the other.
 const std::vector<std::string>& library_keys();
 
+// Whether a new version breaks nobody (docs/adr/0125): asked for every block that is new, with the library as it will be then; an error, and
+// nothing is published.
+using Holds = std::function<VoidResult(const Catalogue& library, const Node& n)>;
 struct PublishOptions {
   std::filesystem::path site;           // the folder behind the address; what was published before stays in it
   std::vector<std::string> nodes;       // to add, as they are in the catalogue
@@ -26,6 +29,7 @@ struct PublishOptions {
   std::string secret;                   // the key of the library
   std::string date;                     // "2026-12-25"
   int after = 0;                        // the last number of a library that is begun anew: nobody takes an older catalogue than the one there was
+  Holds holds = {};
 };
 struct Published {
   int serial = 0;                       // grows by one with every catalogue
@@ -81,6 +85,7 @@ struct ReleaseOptions {
   std::vector<std::string> nodes;       // of `c`, to publish with them
   std::vector<Withdrawn> withdraw;
   std::function<bool(const Asked&)> agree;  // the last word
+  Holds holds = {};                     // of `nodes`: what was approved is tried by who agrees
 };
 struct Released {
   int serial = 0;

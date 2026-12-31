@@ -14,6 +14,7 @@
 #include "kk/analysis/code_files.hpp"
 #include "kk/analysis/folders.hpp"
 #include "kk/analysis/snapshot.hpp"
+#include "kk/analysis/unused.hpp"
 #include "kk/analysis/views.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/graph.hpp"
@@ -375,6 +376,9 @@ Result<std::string> Views::view(std::string_view block, int level, const ViewOpt
       out += "--- neighbors\n" + table(rows) + rest;
     }
     if (card->box != project::Box::None) out += "--- folders\n" + folders_text(folders_of(idx_, b.id));
+    if (card->from_shop()) {
+      if (const auto line = unused_line(unused_functions(idx_, *card)); !line.empty()) out += line + "\n";
+    }
     return out;
   }
 

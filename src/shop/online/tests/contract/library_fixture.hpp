@@ -92,7 +92,8 @@ struct Library {
     test::write(dir / "node.ksl", card(id, version, by, more, ""));
     test::write(dir / "about.md", base::replace_all(kAbout, "steps", id));
     test::write(dir / ("python/" + id + ".py"), code + "def set_mode(mode): ...\n");
-    test::write(dir / "python/example/main.py", "import " + id + "\n");
+    const auto taken = more.starts_with("take    ") ? "import " + more.substr(8) : std::string();  // "take    steps\n"
+    test::write(dir / "python/example/main.py", "import " + id + "\n" + taken);
     test::write(dir / ("python/tests/unit/test_" + id + ".py"),
                 base::replace_all("def test_steps_G1_it_grows(): pass\ndef test_steps_G2_it_falls(): pass\ndef test_steps_G3_it_goes_on(): pass\n", "steps", id));
     const auto hash = read().find(id)->hash("python");

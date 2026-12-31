@@ -679,7 +679,7 @@ TEST_CASE("take: another variant of all that works together") {
   p.apply(plan.diff);
   CHECK(p.lay().blocks.size() == 4);
   const auto s = p.schema();
-  CHECK(s.find("login")->origin.value == "shop:login@2 lang=python takes=passwords,sessions,rate_limiter");
+  CHECK(s.find("login")->origin.value == "shop:login@3 lang=python takes=passwords,sessions,rate_limiter");
   CHECK(s.find("sessions")->origin.value == "shop:sessions@3 lang=python base=sqlite");
   CHECK_FALSE(std::filesystem::exists(p.dir / "blocks/login/login.js"));
   p.clean("blocks/app");

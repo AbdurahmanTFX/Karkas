@@ -300,6 +300,7 @@ struct Layer {
       clear(*s, f);
       if (auto w = name_part(*s, f); !w) return std::unexpected(w.error());
       out.blocks.push_back(f.block);
+      if (!f.instead.empty()) out.renewed.push_back(f.block);
       blocks.insert(f.block);
     }
 

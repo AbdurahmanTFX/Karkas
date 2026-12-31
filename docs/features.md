@@ -115,6 +115,10 @@ last two), and with tests that were measured: how many small wrong changes of th
   downloads it and reads it, the owner of the library signs it, then everybody gets it. All of them can be searched and read on
   [the site of the library](https://karkas-library.abdurahmanilahunov.workers.dev), and a block of your own is handed in there or from the window
   ([ADR 0107](adr/0107-a-moderator-stands-before-the-library.md), [ADR 0117](adr/0117-a-block-travels-as-a-zip.md)).
+- **What it needs is on its card**: each library from outside with one version and its licence, and what lies inside of an answer. Code whose
+  library asks something of your program is not offered. A new version comes out only when the blocks that take it still work with it, and
+  `karkas shop unused` names the functions your project never calls ([ADR 0125](adr/0125-what-a-ready-block-needs-is-said.md),
+  [how a block is made](library.md)).
 - A block comes into the project as a change you approve, and nobody is paid to write it again. Your own blocks make a library of
   your own ([ADR 0096](adr/0096-the-shop-of-nodes.md), [ADR 0103](adr/0103-the-library-of-ready-blocks.md)).
 

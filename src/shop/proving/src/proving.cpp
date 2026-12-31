@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <iterator>
 #include <memory>
+#include <set>
 #include <utility>
 
 #include "kk/analysis/cmake.hpp"
@@ -132,10 +133,10 @@ Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view vari
   }
   if (failed) return out;
   if (!example.files.empty()) {
-    const auto wrong = run_example(example, (*rig)->tree(), folder / block->dir, o.example_time);
-    if (!wrong) return std::unexpected(wrong.error());
-    if (!wrong->empty()) {
-      out.problems.push_back(*wrong);
+    const auto fault = run_example(example, (*rig)->tree(), folder / block->dir, o.example_time);
+    if (!fault) return std::unexpected(fault.error());
+    if (!fault->empty()) {
+      out.problems.push_back(*fault);
       return out;
     }
   }
@@ -159,6 +160,66 @@ Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view vari
   }
   if (const double all = out.noticed(); all >= 0 && all < project::kAllEnough) {
     out.problems.push_back(fmt::format("its tests notice {:.0f}% of the small wrong changes in its code, {:.0f}% are asked", 100 * all, 100 * project::kAllEnough));
+  }
+  return out;
+}
+
+namespace {
+
+// "" = the tests of this variant of `t` pass and its example, which works with the real blocks, runs.
+Result<std::string> fails(const Catalogue& c, const Node& t, const std::string& variant, const fs::path& folder) {
+  TakeOptions how{.into = {}, .language = language_of(variant), .users = {}};
+  if (const auto on = base_of(variant); !on.empty()) how.bases = {on};
+  const auto refused = lay_alone(c, t, how, folder);
+  if (!refused) return std::unexpected(refused.error());
+  if (!refused->empty()) return "it cannot be taken\n" + base::join(*refused, "\n");
+  const auto cfg = project::load_config(folder);
+  if (!cfg) return std::unexpected(cfg.error());
+  const auto schema = project::load_schema(folder);
+  if (!schema) return std::unexpected(schema.error());
+  const auto* block = schema->find(t.id);
+  if (block == nullptr) return std::string("it cannot be taken");
+  const auto example = example_of(t, variant);
+  if (example.language == "cpp" && !example.files.empty()) {
+    if (const auto r = lay_example(c, t, example, folder); !r) return std::unexpected(r.error());
+  }
+  auto rig = build::make_rig(folder, *cfg);
+  if (!rig) return std::unexpected(rig.error());
+  const auto built = (*rig)->build();
+  if (!built) return std::unexpected(built.error());
+  if (!built->ok) return "it does not build\n" + built->summary;
+  const auto tests = (*rig)->tests();
+  if (!tests) return std::unexpected(tests.error());
+  int failed = 0;
+  std::string why;
+  for (const auto& test : *tests) {
+    if (!test.starts_with(block->dir + "/") && !test.starts_with(t.id + "/")) continue;
+    const auto ran = (*rig)->run(test);
+    if (!ran) return std::unexpected(ran.error());
+    if (ran->passed) continue;
+    if (failed++ == 0) why = fmt::format("{}\n{}", test, build::why_failed(*ran, (*rig)->tree()));
+  }
+  if (failed > 0) return fmt::format("{} fail{}\n{}", failed == 1 ? "1 test" : fmt::format("{} tests", failed), failed == 1 ? "s" : "", why);
+  return example.files.empty() ? std::string() : run_example(example, (*rig)->tree(), folder / block->dir, VerifyOptions{}.example_time);
+}
+
+}  // namespace
+
+Result<std::vector<std::string>> verify_takers(const Catalogue& c, const Node& n, const fs::path& folder, const std::vector<std::string>& languages) {
+  std::vector<std::string> out;
+  std::set<std::string> both;
+  for (const auto& v : n.variants()) {
+    if (languages.empty() || std::ranges::contains(languages, language_of(v))) both.insert(language_of(v));
+  }
+  for (const auto* t : takers(c, n.id)) {
+    for (const auto& variant : t->variants()) {
+      if (!both.contains(language_of(variant))) continue;
+      const auto said = fails(c, *t, variant, folder / base::replace_all(t->id + "-" + variant, ".", "-"));
+      if (!said) return std::unexpected(said.error());
+      if (said->empty()) continue;
+      const auto end = std::min(said->find('\n'), said->size());
+      out.push_back(fmt::format("{} {}: {} with {} {}{}", t->id, variant, said->substr(0, end), n.id, n.version, said->substr(end)));
+    }
   }
   return out;
 }

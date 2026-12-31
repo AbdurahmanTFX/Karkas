@@ -1,0 +1,31 @@
+@change C-0134
+from    mcp
+reason  A new version is tried beside the blocks that take it, functions nobody uses are told (ADR 0125)
+status  approved
+--- diff
+~ @block shop.proving
++ fn      verify_takers(catalogue, node, folder, languages) -> Result<vector<string>>
++ call    shop.catalogue:takers
++ inv     a new version is tried by the tests and the examples of every block that takes it, also through others
+~ @block shop.catalogue
++ inv     a function that gives back more than a plain value says on the card what is inside
+~ @block shop.rules
++ inv     the example of a block that takes others works with the real ones
+~ @block shop.online
++ inv     a version that breaks a block of the library is neither published nor signed
+~ @block shop.packing
++ inv     the notes on functions go with a block, the other notes of its project stay there
+~ @block agents.engine.desk
++ call    analysis.views:dependent_blocks
++ call    build.testing:build_and_test
++ inv     after a new version of a block of the library the tests of the blocks that work with it run, and what fails is said
+~ @block analysis.views
++ fn      dependent_blocks(block) -> vector<string>
++ fn      unused_functions(idx, block) -> vector<string>
++ fn      unused_line(functions) -> string
++ inv     a function is told as not used only when its name stands nowhere outside of its block, tests and examples left out
+~ @block apps.cli
++ call    shop.proving:verify_takers
++ call    shop.catalogue:takers
++ call    analysis.views:unused_functions
++ call    analysis.views:unused_line

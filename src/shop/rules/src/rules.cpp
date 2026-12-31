@@ -209,6 +209,27 @@ void read_about(const Node& n, std::vector<std::string>& out) {
   }
 }
 
+// The blocks it takes that its example leaves out although they have code in that language.
+std::vector<std::string> not_shown(const Catalogue& c, const Node& n, const std::string& language) {
+  std::vector<std::string> out;
+  const auto* lang = project::language_by_id(language);
+  const auto files = n.example(language);
+  if (lang == nullptr || files.empty()) return out;
+  for (const auto& id : n.takes) {
+    const auto* t = c.find(id);
+    if (t == nullptr || !t->block || t->files_of(language).empty()) continue;
+    const bool named = std::ranges::any_of(files, [&](const auto& file) {
+      const auto raw = base::split(file.second, '\n', false), code = base::split(analysis::code_parts(*lang, file.second).code, '\n', false);
+      for (std::size_t i = 0; i < std::min(raw.size(), code.size()); ++i) {  // the name of a file stands in a text: a comment does not count
+        if (!base::trim(code[i]).empty() && stands_in(raw[i], {"", "", id})) return true;
+      }
+      return false;
+    });
+    if (!named) out.push_back(id);
+  }
+  return out;
+}
+
 }  // namespace
 
 std::vector<Use> rights_used(const Node& n, std::string_view variant) {
@@ -264,6 +285,7 @@ std::vector<std::string> lacking(const Catalogue& c, const Node& n) {
       if (std::ranges::find(n.rights, u.right, &Right::kind) == n.rights.end()) out.push_back(needs(u));
     }
     if (base_of(v).empty() && n.example(v).empty()) out.push_back(fmt::format("{0}: no example, the folder {0}/example shows how it is used", v));
+    if (const auto left = not_shown(c, n, v); !left.empty()) out.push_back(fmt::format("{}: the example does not use {}: with a stand-in nobody sees whether they fit together", v, base::join(left, ", ")));
     if (n.noticed(v) < 0) out.push_back(fmt::format("{}: not measured as it is now: karkas shop verify {} --write", v, n.id));
     else if (n.noticed(v) < project::kAllEnough) out.push_back(fmt::format("{}: its tests notice {:.0f}% of small wrong changes, {:.0f}% are asked", v, 100 * n.noticed(v), 100 * project::kAllEnough));
   }

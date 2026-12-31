@@ -1,0 +1,7 @@
+@ticket T-0028
+kind    bug
+origin  agent
+status  open
+symptom rights_used of shop.rules tells wrong lines and misses imports in a file with comments or empty lines
+fact    evidence src/shop/rules/src/rules.cpp:252 rights_used: base::split(..., true) drops empty lines from the text and, for its masked copy, the lines of comments too, so both lists are out of step. A file with a comment and three empty lines before def a(): open("f") is told as x.py:2 instead of x.py:6. An import after comment lines is looked for in the wrong line, so a use of the network may stay unsaid. Cure: split with false in both, a test with comments above the import.
+fact    block shop.rules

@@ -64,7 +64,7 @@ not read or grep the whole code base.
      whether what one gives fits what the other takes (which way y goes, the unit) and which ready block turns it.
      Its last line says what was looked through: the library as it is in the internet, where the user is signed in to it, or only the blocks
      on this computer and why; `karkas library login` is for the user. kk_shop(renew=["all"]) proposes the newer
-     versions of those that were taken; code that was changed in the project stays. W15: one ready block stands in the project twice.
+     versions of those that were taken; code that was changed in the project stays, and after the approval the tests of the blocks beside them run. "not used here: f()" in kk_view: nothing calls it, leave it. W15: one ready block stands in the project twice.
 2. Write the cards as one change: kk_propose_change with "+ @block <id>" records. It is checked
    before it is stored. "applied C-NNNN": it is on the cards, go on. "proposed C-NNNN": STOP, the
    user reviews and approves it (GUI tab Changes, or `karkas approve C-NNNN`). Approve yourself only
