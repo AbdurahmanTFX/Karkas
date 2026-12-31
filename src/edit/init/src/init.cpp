@@ -331,12 +331,72 @@ std::string lang_lines(const std::vector<std::string>& langs, const std::string&
   return out;
 }
 
+// Small letters, Latin and Russian ones.
+std::string lower_letters(std::string_view s) {
+  auto out = base::to_lower(s);
+  for (std::size_t i = 0; i + 1 < out.size(); ++i) {
+    const auto a = static_cast<unsigned char>(out[i]), b = static_cast<unsigned char>(out[i + 1]);
+    if (a != 0xD0) continue;
+    if (b >= 0x90 && b <= 0x9F) out[i + 1] = static_cast<char>(b + 0x20);
+    else if (b >= 0xA0 && b <= 0xAF) {
+      out[i] = static_cast<char>(0xD1);
+      out[i + 1] = static_cast<char>(b - 0x20);
+    }
+    ++i;
+  }
+  return out;
+}
+
 bool claude_cli_present() {
   auto p = base::find_in_path("claude");
   return p != "claude" && base::is_executable(p);
 }
 
 }  // namespace
+
+std::string lang_in_idea(std::string_view idea) {
+  static const std::map<std::string, std::string, std::less<>> kRussian = {
+      {"питон", "python"}, {"питоне", "python"}, {"пайтон", "python"}, {"пайтоне", "python"}, {"джаваскрипт", "javascript"}, {"джаваскрипте", "javascript"},
+      {"си++", "cpp"}, {"с++", "cpp"}, {"го", "go"}, {"раст", "rust"}, {"расте", "rust"}, {"руби", "ruby"}};
+  static const std::set<std::string, std::less<>> kAlsoWords = {"c", "go", "r", "rust", "swift", "ruby", "dart", "julia", "shell", "sh", "node", "scala", "nim", "elixir", "crystal", "zig",
+                                                                "m", "ml", "hs", "rs", "rb", "kt", "cs", "fs", "html", "css", "го", "раст", "расте", "руби"};
+  static const std::set<std::string, std::less<>> kIn = {"in", "on", "with", "using", "на"}, kOr = {"or", "and", "или", "и", "/", ","};
+  struct Word {
+    std::string text, lang;
+  };
+  std::vector<Word> words;
+  std::string word;
+  const auto end = [&] {
+    while (word.ends_with('.') || word.ends_with('-')) word.pop_back();
+    if (word.empty()) return;
+    const auto it = kRussian.find(word);
+    const auto* known = it == kRussian.end() ? project::language_by_id(word) : nullptr;
+    words.push_back({word, it != kRussian.end() ? it->second : known != nullptr ? known->id : ""});
+    word.clear();
+  };
+  for (const char c : lower_letters(idea)) {
+    const auto u = static_cast<unsigned char>(c);
+    if (u >= 0x80 || std::isalnum(u) != 0 || c == '+' || c == '#' || c == '.' || c == '-') {
+      word += c;
+      continue;
+    }
+    end();
+    if (c == '/' || c == ',') words.push_back({std::string(1, c), ""});
+  }
+  end();
+  // A word of two meanings is a language after "in", or when it stands beside one: "Rust or Python".
+  const auto means = [&](std::size_t i) {
+    if (i >= words.size() || words[i].lang.empty()) return false;
+    if (!kAlsoWords.contains(words[i].text) || (i > 0 && kIn.contains(words[i - 1].text))) return true;
+    const auto plain = [&](std::size_t k) { return k < words.size() && !words[k].lang.empty() && (!kAlsoWords.contains(words[k].text) || (k > 0 && kIn.contains(words[k - 1].text))); };
+    return (i > 1 && kOr.contains(words[i - 1].text) && plain(i - 2)) || (i + 2 < words.size() && kOr.contains(words[i + 1].text) && plain(i + 2));
+  };
+  std::set<std::string> found;
+  for (std::size_t i = 0; i < words.size(); ++i) {
+    if (means(i)) found.insert(words[i].lang);
+  }
+  return found.size() == 1 ? *found.begin() : std::string();
+}
 
 UsualCommands usual_commands(std::string_view lang) {
   std::string primary = base::to_lower(base::trim(lang));
@@ -365,7 +425,10 @@ Result<InitResult> init_project(const fs::path& root_in, std::string_view idea, 
   // An existing project: keep its C++ standard and do not invent rules for its code.
   const auto detected = code_languages(root);
   out.existing_code = !detected.empty();
-  const auto langs = !explicit_langs.empty() ? explicit_langs : detected;
+  auto langs = !explicit_langs.empty() ? explicit_langs : detected;
+  if (langs.empty()) {
+    if (auto said = lang_in_idea(idea); !said.empty()) langs.push_back(std::move(said));
+  }
   out.langs = langs;
   if (kind == ProjectKind::Notes || explicit_notes ||
       (kind == ProjectKind::Auto && explicit_langs.empty() && !out.existing_code && has_notes(root))) {
@@ -440,7 +503,7 @@ Result<InitResult> init_project(const fs::path& root_in, std::string_view idea, 
   return out;
 }
 
-Result<SettledLang> settle_auto_lang(const fs::path& root_in) {
+Result<SettledLang> settle_auto_lang(const fs::path& root_in, const std::vector<std::string>& named) {
   const fs::path root = base::normalize(root_in);
   SettledLang out;
   const auto card_path = root / "project.ksl";
@@ -465,7 +528,7 @@ Result<SettledLang> settle_auto_lang(const fs::path& root_in) {
   if (lang_begin == std::string::npos) return out;
   auto schema = project::load_schema(root);
   const std::string blocks = schema ? schema->project.dirs.blocks : std::string("blocks");
-  const auto langs = code_languages(root / blocks);
+  const auto langs = named.empty() ? code_languages(root / blocks) : named;
   if (langs.empty()) return out;  // no code yet: the architect has not chosen
 
   // The lines a new project of these languages gets; a key the card already has stays as it is.

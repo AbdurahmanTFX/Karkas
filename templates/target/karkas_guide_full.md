@@ -45,8 +45,8 @@ not read or grep the whole code base.
 1. Schema first (and language when `lang auto`), no code.
    - If `project.ksl` has `lang auto`, choose the most fitting language(s) for the idea (e.g.
      `html css javascript` for a web app/site, `python` for ML/data/scripts, `cpp` or `rust` for
-     a systems/high-performance engine, `go` for a CLI/network service) and set `lang`, rules, and
-     `karkas.toml` `[project]`/`[test]` commands accordingly.
+     a systems/high-performance engine, `go` for a CLI/network service) and say it with the first change: kk_propose_change(lang="python").
+     Its approval writes `lang` and the usual commands of `karkas.toml`; look whether they fit.
    - Top level: 3-9 blocks; each group: 2-9 children; down to leaves (one job, one thread, up to
      ~400 lines and 6 ports, testable through its ports). Ids are short lowercase English words that
      say what the block is for (menu, game, render); purpose is one English sentence. Links
@@ -58,7 +58,8 @@ not read or grep the whole code base.
      guarantees something, kk_shop(take=["login"], users=["api"]) proposes the change. Or put a card with nothing but
      purpose, `kind leaf` and `origin shop:login` into your own change: the program fills in the functions and the
      guarantees, and lays the code when the user has approved it. What such a block guarantees is fixed; without the
-     line `origin` it is a block of your own. Where what is kept has to survive a restart, or several processes share it,
+     line `origin` it is a block of your own. `takes=passwords,sessions` in that line says which blocks of this project
+     it is handed: it names nobody in its code, so nobody else does. Where what is kept has to survive a restart, or several processes share it,
      add `base=sqlite` to the line origin (kk_shop: base=["sqlite"]); kk_shop(node="cache") names what a block can stand on. kk_shop(join=["a.get", "b.show.place"]) says
      whether what one gives fits what the other takes (which way y goes, the unit) and which ready block turns it.
      Its last line says what was looked through: the library as it is in the internet, where the user is signed in to it, or only the blocks

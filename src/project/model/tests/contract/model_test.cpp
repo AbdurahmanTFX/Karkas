@@ -333,3 +333,25 @@ TEST_CASE("model: directive table covers every card directive in canonical order
   CHECK(names == std::vector<std::string>{"purpose", "kind", "thread", "est", "lang", "origin", "files", "in", "out", "fn", "call", "use",
                                           "state", "inv", "note", "area", "part", "give", "need", "proof", "hist"});
 }
+
+TEST_CASE("model: the line origin names the blocks a taken one works with (ADR 0123)") {
+  const std::string card = "@block web.login\norigin  shop:login@1 lang=python takes=web.passwords,sessions\n";
+  const auto b = block(card);
+  CHECK(b.from_shop()->takes == std::vector<std::string>{"web.passwords", "sessions"});
+  CHECK(project::write_block(b) == card);
+  CHECK(block("@block a\norigin shop:login takes=b base=sqlite\n").origin.value == "shop:login base=sqlite takes=b");
+  CHECK(block("@block a\norigin shop:cache@2\n").from_shop()->takes.empty());
+  for (const char* wrong : {"takes=", "takes=A", "takes=a,", "takes=a takes=b", "takes=a.b."}) {
+    CHECK_MESSAGE(block_error("@block a\norigin shop:cache " + std::string(wrong) + "\n").code == "S04", wrong);
+  }
+}
+
+TEST_CASE("model: a change says the language it settles and the folders its blocks come from (ADR 0123)") {
+  const std::string text = "@change C-0007\nfrom    human\nreason  takes login\nlang    python html\nfolder  /home/me/my blocks\nfolder  nodes\nstatus  pending\n--- diff\n+ @block a\n";
+  const auto c = project::parse_change_text(text, "C-0007.ksl");
+  REQUIRE_MESSAGE(c, (c ? "" : c.error().str()));
+  CHECK(c->lang.value == "python html");
+  REQUIRE(c->folders.size() == 2);
+  CHECK(c->folders[0].value == "/home/me/my blocks");
+  CHECK(project::write_change(*c) == text);
+}

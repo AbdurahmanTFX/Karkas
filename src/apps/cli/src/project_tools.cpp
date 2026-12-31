@@ -59,8 +59,14 @@ mcp::ServerOptions project_tools(const fs::path& root, analysis::Index& idx, con
   }
   o.check = [root] { return check_summary(root); };
   o.done = [root](const std::string& summary, const std::string& ask) { return done_text(root, summary, ask); };
-  o.propose_change = [root, who](const std::string& reason, const std::string& diff) -> Result<std::string> {
-    auto c = shop::propose_change(root, who, reason, diff);
+  if (const auto cfg = project::load_config(root); cfg && cfg->tool() && cfg->auto_approve) {
+    o.apply = [root](const std::string& id) -> Result<std::string> {
+      const auto now = project::load_config(root);
+      return now ? apply_at_once(root, *now, id) : std::unexpected(now.error());
+    };
+  }
+  o.propose_change = [root, who](const std::string& reason, const std::string& diff, const std::string& lang) -> Result<std::string> {
+    auto c = shop::propose_change(root, who, reason, diff, lang);
     if (!c) return std::unexpected(c.error());
     const auto cfg = project::load_config(root);
     std::string waits;

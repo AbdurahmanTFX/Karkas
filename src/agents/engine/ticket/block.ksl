@@ -62,6 +62,7 @@ call    analysis.cmake:generates_cmake
 call    agents.engine.whole:run_builder
 call    agents.engine.whole:run_repair
 call    agents.engine.whole:run_repair_tester
+call    edit.init:settle_auto_lang
 use     base.os
 use     base.templates
 use     base.text

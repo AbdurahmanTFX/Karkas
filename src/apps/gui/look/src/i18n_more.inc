@@ -513,6 +513,7 @@
 {"Choose the folder with the code", "Выберите папку с кодом"},
 {"No code in this folder", "В этой папке нет кода"},
 {"The schema is locked", "Схема заперта"},
+{"A block of the library works with it: its card says so, no link stands there to be removed", "С ним работает блок из библиотеки: так сказано в его карточке, связи, которую можно убрать, там нет"},
 {"{} selected", "Выделено: {}"},
 {"Click to clear", "Щёлкните, чтобы снять"},
 {"Look at the proposed schema", "Посмотреть предложенную схему"},

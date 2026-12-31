@@ -2,6 +2,7 @@
 // What a plan and the laying of its code have in common.
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -33,6 +34,8 @@ project::Scalar written(std::string value);
 // The card of a node in this variant, without its formula: that comes with the code it was written for. A card without code names the
 // language that was asked for, lest code in another one is laid for it.
 project::Block card_of(const project::Schema& s, const Node& n, const std::string& id, const std::string& variant, const std::string& asked = {});
+// The line origin says which blocks it is handed: `id_of` gives the one of this project for a node it works with, "" = there is none.
+void say_taken(project::Block& card, const Node& n, const std::function<std::string(const std::string&)>& id_of);
 std::string plain_card(const project::Block& b);  // its lines without the formula
 
 // The note of a block nobody asked for: another one of the library works with it (docs/adr/0112).

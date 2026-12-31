@@ -74,7 +74,7 @@ Result<std::string> claude_agents_json(const project::Config& cfg);
 // Creates the frame in `root` (the folder is created when missing). Fails when the folder
 // already holds a project.ksl or its name gives no project id.
 // `lang` (MLANG-01/02): explicit language(s), e.g. "cpp", "python", "javascript html css", "rust",
-// "go", or "auto". When omitted on an empty folder, `lang auto` is written so the architect/orchestrator
+// "go", or "auto". When omitted on an empty folder, the one the idea names, else `lang auto` is written so that whoever designs it
 // chooses the best stack for the idea; when omitted on a folder with existing code, the code's
 // languages are detected automatically.
 // A notes project gets project.ksl (lang notes), blocks/ and .karkas/, and cards for the notes already in
@@ -92,7 +92,11 @@ struct UsualCommands {
 };
 UsualCommands usual_commands(std::string_view lang);
 
-// A project in `lang auto` settles on the languages of the code its blocks hold (ADR 0079), most files first:
+// The language the idea of a project names, "habit tracker in python" -> "python" (docs/adr/0123); "": none, or more than one. A word that means
+// something else too ("go", "rust") counts after "in" or beside another language only.
+std::string lang_in_idea(std::string_view idea);
+
+// A project in `lang auto` settles on the languages of the code its blocks hold (ADR 0079), most files first, or on those that are `named`:
 // they become `lang` of project.ksl with what `karkas init --lang <them>` gives a new project (C++: build
 // cmake-ninja, std, test doctest; the rules when the card has none), and `[project] lang` of karkas.toml. Without
 // C++ the usual commands of the first language are written where karkas.toml sets none. Nothing is written when
@@ -103,6 +107,6 @@ struct SettledLang {
   std::string run_command;
   std::string test_command;
 };
-Result<SettledLang> settle_auto_lang(const std::filesystem::path& root);
+Result<SettledLang> settle_auto_lang(const std::filesystem::path& root, const std::vector<std::string>& named = {});
 
 }  // namespace kk::edit

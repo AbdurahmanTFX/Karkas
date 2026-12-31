@@ -36,6 +36,19 @@ What helped there was never the agents. It was the schema a person can read, the
 - A test file no build takes and a test without a single check are named (`TestRun::tests_left_out`, part `idle` of build.testing).
 - The look at a window needs stb_image, until now a dependency of the window alone (ADR 0021): it is in every build now. It is one header and brings no
   library.
+- The language an idea names ("habit tracker in python") is the language of the project, not `lang auto`; a word that means something else too
+  ("go", "rust") counts after "in", "на" or beside another language. A change may carry `lang <languages>` for a project in `lang auto` without
+  code: its approval writes them with the usual commands of that language. Before, the first change of every new project went without them.
+- A block of the library names nobody in its code, it is handed what it works with. So the schema showed `login` alone, and "who depends on
+  sessions" said nobody. The line `origin` of its card says it now: `origin shop:login@2 takes=passwords,sessions,rate_limiter`, by the names they
+  have in this project. The views show it as `handed`, the window as a thin line. It is no `call`, so nothing asks the code for one.
+- D02 for an entry block: what it uses and its card does not say is a warning, once for each block. An entry was free of it, and an AI that wired
+  a new block there left the schema behind. In C++, where the composition root makes every leaf (5.7), only a leaf without any link is named.
+- A change that came from `take --folder F` carries `folder <F>`: the approval finds the code there. Without it a skeleton was laid. A folder that is
+  gone refuses the approval before a card is written.
+- What waits already is not proposed a second time.
+- W04 of the specification warned of " and " in a purpose. "keeps the habits and the days" is one thing; people answered it by writing worse
+  sentences. Only the length counts now.
 - The program is looked at six times within `[done] wait_s`, on a screen of its own (Xvfb) where there is one. Without a screen, and for a
   program that needs one, this is a note and not a failure.
 

@@ -179,7 +179,8 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                   {"properties",
                    {{"reason", str_prop("one line: why the schema changes")},
                     {"diff", str_prop("lines: '+ @block <id>' starts a new card from the following '+' lines; '~ @block <id>' "
-                                      "selects a card, then '+ <ksl line>' adds and '- <ksl line>' removes a line")}}},
+                                      "selects a card, then '+ <ksl line>' adds and '- <ksl line>' removes a line")},
+                    {"lang", str_prop("only while project.ksl says `lang auto`: the languages of the project, 'python', 'javascript html css'")}}},
                   {"required", {"reason", "diff"}}}});
   }
   if (o.changes) {
@@ -706,8 +707,17 @@ std::string shop_tool(const Call& c, const std::filesystem::path& root, const Se
   }
   const auto stands = o.library ? o.library() : std::string();
   auto r = shop::answer(root, shop::open_shop(root), ask, "mcp");
+  const bool takes = !ask.take.empty() || ask.how.renew;
+  if (r && takes && o.apply) {
+    const auto id = r->substr(0, r->find(':')).substr(std::string_view("proposed ").size());
+    const auto notes = r->substr(std::min(r->find('\n') + 1, r->size()));
+    r = o.apply(id);
+    for (const auto& line : base::split(notes, '\n')) {
+      if (r && line.starts_with("note: ")) *r += line + "\n";
+    }
+  }
   if (!stands.empty()) (r ? *r : r.error().message) += (r ? "" : "\n") + stands + "\n";
-  if (r && (!ask.take.empty() || ask.how.renew)) *r += "Stop here: ask the user to review and approve it (karkas-gui tab Changes, or the command above).\n";
+  if (r && takes && !o.apply) *r += "Stop here: ask the user to review and approve it (karkas-gui tab Changes, or the command above).\n";
   return c.of(r);
 }
 
@@ -750,7 +760,7 @@ std::string index_tool(const Call& c, analysis::Index& idx, const ServerOptions&
   if (name == "kk_check") return c.text(o.check());
   if (name == "kk_done") return c.of(o.done(c.arg("summary"), c.arg("ask")));
   if (name == "kk_propose_change") {
-    return c.of(o.propose_change(c.arg("reason"), c.arg("diff")).transform([&](const std::string& text) { return short_proposal(text, c.arg("diff")); }));
+    return c.of(o.propose_change(c.arg("reason"), c.arg("diff"), c.arg("lang")).transform([&](const std::string& text) { return short_proposal(text, c.arg("diff")); }));
   }
   if (name == "kk_changes") return c.of(o.changes(c.arg("id")).transform([](const std::string& text) { return short_change(text); }));
   if (name == "kk_model_for") return c.of(o.model_for(c.arg("block"), c.arg("role")));

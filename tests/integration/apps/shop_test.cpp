@@ -130,6 +130,29 @@ TEST_CASE("shop: all nodes live beside each other in one project (ADR 0096)") {
   }
 }
 
+TEST_CASE("shop: a block of a folder is laid by the approval that did not name the folder (ADR 0123)") {
+  Project p("python");
+  const auto node = [&](const std::string& folder) {
+    test::write(p.d / (folder + "/doubler/node.ksl"),
+                "@node doubler\nby      me\nfind    double twice\ngroup   data\nversion 1\n\n@block doubler\npurpose doubles a number\nkind    leaf\nthread  any\nest     S\n"
+                "fn      double(n) -> int\ninv     the result is twice the number\ngive    doubler.G1 computes(double) ev=double\nproof   doubler.G1 \"twice\"\n");
+    test::write(p.d / (folder + "/doubler/python/doubler.py"), "def double(n):\n    return 2 * n\n");
+    test::write(p.d / (folder + "/doubler/python/tests/unit/test_doubler.py"), "from doubler import double\nassert double(2) == 4  # twice\n");
+  };
+  node("mine");
+  const auto said = p.karkas({"shop", "--folder", "mine", "take", "doubler"});
+  CHECK_MESSAGE(contains(said, "C-0001"), said);
+  CHECK_MESSAGE(contains(p.karkas({"shop", "--folder", "mine", "take", "doubler"}, 1), "C-0001 proposes this already"), "taken twice");
+  CHECK_FALSE(p.has(".karkas/changes/C-0002.ksl"));
+  std::filesystem::rename(p.d / "mine", p.d / "away");
+  CHECK_MESSAGE(contains(p.karkas({"approve", "C-0001"}, 1), "mine"), "the folder is gone");
+  CHECK_FALSE(p.has("blocks/doubler/block.ksl"));
+  std::filesystem::rename(p.d / "away", p.d / "mine");
+  const auto laid = p.karkas({"approve", "C-0001"});
+  CHECK_MESSAGE(contains(laid, "from the library: doubler"), laid);
+  CHECK(contains(test::read(p.d / "blocks/doubler/doubler.py"), "return 2 * n"));
+}
+
 TEST_CASE("shop: a node in C++ is built with the project and its cases pass (ADR 0096)") {
   const Project p("cpp");
   p.karkas({"shop", "take", "cache", "--for", "app"});

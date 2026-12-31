@@ -285,7 +285,7 @@ TEST_CASE("mcp: the guide, the KSL reference and the write side") {
   mcp::ServerOptions o;
   std::string got_reason, got_diff;
   o.check = [] { return std::string("check: 9 blocks, 0 errors, 0 warnings\n"); };
-  o.propose_change = [&](const std::string& reason, const std::string& diff) -> kk::Result<std::string> {
+  o.propose_change = [&](const std::string& reason, const std::string& diff, const std::string&) -> kk::Result<std::string> {
     got_reason = reason;
     got_diff = diff;
     if (diff.find("nowhere") != std::string::npos) return kk::fail("change", "the change breaks the schema checks");
@@ -699,7 +699,7 @@ TEST_CASE("mcp: the answer to a proposal repeats no card, a stored change shows 
       "--- a/blocks/dsp/chain/block.ksl\n+++ b/blocks/dsp/chain/block.ksl\n @block dsp.chain\n-purpose runs effects\n+purpose runs the effects\n kind    leaf\n"
       " thread  main\n fn      process(Frame[]) -> void\n call    dsp.echo:process\n call    dsp.gain:process\n+call    dsp.reverb:process\n inv     keeps the length\n"
       "--- a/blocks/mix/block.ksl\n+++ /dev/null\n-@block mix\n-purpose mixes\n";
-  o.propose_change = [&](const std::string&, const std::string&) -> kk::Result<std::string> { return "proposed C-0002. Cards it would write:\n" + cards; };
+  o.propose_change = [&](const std::string&, const std::string&, const std::string&) -> kk::Result<std::string> { return "proposed C-0002. Cards it would write:\n" + cards; };
   o.changes = [&](const std::string&) -> kk::Result<std::string> { return "@change C-0002\nstatus pending\n+ @block dsp.reverb\n\n" + cards; };
   mcp::Server server(*f.idx, o);
   const auto call = [&](const std::string& name, const json& args) {

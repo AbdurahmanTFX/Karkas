@@ -40,7 +40,8 @@ struct Taken {
   project::Change change;
   std::vector<std::string> blocks, notes;  // of the plan; the reason of the change tells the notes too
 };
-// The plan as a change of this project, in the name of `from`; it waits for its approval.
+// The plan as a change of this project, in the name of `from`; it waits for its approval. The change names the folders of nodes that are not the
+// project's own, so that its approval finds their code (docs/adr/0123).
 Result<Taken> take(const std::filesystem::path& root, const Catalogue& c, const std::vector<std::string>& nodes, const TakeOptions& o, const std::string& from);
 // Blocks that came with others of the library and that nothing needs any more; one somebody asked for is never among them (docs/adr/0112).
 std::vector<std::string> idle(const project::Schema& s, const Catalogue& c);
@@ -57,9 +58,10 @@ Result<project::Block> fill_card(const project::Schema& s, const Catalogue& c, p
 Result<std::vector<std::string>> fill_cards(const std::filesystem::path& root, const Catalogue& c);
 // The same for the new blocks of a diff. A diff without such blocks comes back as it is.
 Result<std::string> fill_change(const project::Schema& s, const Catalogue& c, std::string_view diff);
-// A change somebody proposes who may name nodes: the cards are filled in, then edit.cards checks and stores it.
+// A change somebody proposes who may name nodes: the cards are filled in, then edit.cards checks and stores it. `lang` ("python", "javascript
+// html css") is what a project in `lang auto` without code gets with its approval; one that has a language keeps it (docs/adr/0123).
 VoidResult check_proposal(const std::filesystem::path& root, std::string_view diff);
-Result<project::Change> propose_change(const std::filesystem::path& root, const std::string& from, const std::string& reason, std::string_view diff);
+Result<project::Change> propose_change(const std::filesystem::path& root, const std::string& from, const std::string& reason, std::string_view diff, std::string_view lang = {});
 
 struct Laid {
   std::vector<std::string> blocks;  // that got their code

@@ -25,7 +25,8 @@ namespace kk::gui {
 std::string pin_key(const std::string& block, const std::string& port, std::string_view side);
 std::string point_key(const std::string& unit, bool input, char side);
 
-// A line to draw: data/event port to port, call/use/state between block points (bundled).
+// A line to draw: data/event port to port, call/use/state between block points (bundled), "handed" from a block to the one of the library
+// that works with it (takes= of its line origin, docs/adr/0123).
 struct Planned {
   std::string kind, a, b;               // units (or "ghost:<id>")
   std::string src_port, dst_port;       // data/event: ports at the leaf ends
@@ -83,6 +84,7 @@ class LinePlan {
 
  private:
   void add_links(const View& v);
+  void add_handed(const View& v);
   void add_port_line(const View& v, const std::string& kind, const std::string& a, const std::string& b, const std::string& sp, const std::string& dp,
                      bool leaf_a, bool leaf_b, const analysis::LinkRow* row, const GhostLink* gl);
   void add_bundle(const View& v, const std::string& kind, const std::string& a, const std::string& b, const analysis::LinkRow* row);
@@ -90,6 +92,7 @@ class LinePlan {
 
   std::size_t sig_ = 0;
   std::vector<Planned> lines_;
+  std::vector<analysis::LinkRow> handed_;  // what the rows of the lines "handed" point to
   std::unordered_map<std::string, std::pair<int, int>> port_votes_;  // "block:port:dir" → (left, right)
   std::unordered_map<std::string, Sides> in_points_, out_points_;
   std::unordered_set<std::string> event_ports_;  // "block:port" with event lines (diamond sockets)

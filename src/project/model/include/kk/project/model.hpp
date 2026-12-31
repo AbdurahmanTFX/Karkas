@@ -149,10 +149,12 @@ inline constexpr std::size_t kMaxNotes = 6;  // of a block: one that gives sever
 
 // Where a block was taken from (docs/adr/0096): "origin shop:cache@2 lang=python base=sqlite". Version 0: the newest there is when the
 // block gets its code. No language: the first one of the project the node has code in. No base: the code that stands on nothing else.
+// "takes=passwords,sessions": the blocks of this project it is handed to work with; its code names none of them (docs/adr/0123).
 struct ShopOrigin {
   std::string node;
   int version = 0;
   std::string lang, base;
+  std::vector<std::string> takes = {};
 };
 
 struct Block {
@@ -297,6 +299,8 @@ struct DiffLine {
 struct Change {
   std::string id;  // C-NNNN
   Scalar from, reason, status;
+  Scalar lang;                  // the language it settles in a project in `lang auto` (docs/adr/0123)
+  std::vector<Scalar> folders;  // of nodes, that its blocks of the library come from beside those of the project
   std::vector<DiffLine> diff;
   Trivia header;
   std::vector<std::string> tail;

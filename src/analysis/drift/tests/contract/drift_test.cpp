@@ -76,6 +76,39 @@ TEST_CASE("drift D02: include of an api/ without a link") {
   CHECK(std::none_of(d.begin(), d.end(), [](const project::Issue& i) { return i.block == "app"; }));
 }
 
+TEST_CASE("drift D02: what the entry uses and its card does not say is a warning, once for each block (ADR 0123)") {
+  test::TempDir d{"entry"};
+  test::write(d / "project.ksl", "@project shop\nlang    python\n");
+  const auto card = [&](const std::string& id, const std::string& lines) { test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose does " + id + "\nthread main\n" + lines); };
+  card("app", "kind entry\ncall login:sign_in\n");
+  card("login", "kind leaf\norigin shop:login@1 takes=passwords\nfn sign_in(name) -> answer\n");
+  card("sessions", "kind leaf\nfn open(user) -> token\n");
+  card("passwords", "kind leaf\nfn check(password) -> bool\n");  // handed to login: the schema shows that
+  test::write(d / "blocks/passwords/passwords.py", "def check(password):\n    return True\n");
+  test::write(d / "blocks/login/login.py", "def sign_in(name):\n    return name\n");
+  test::write(d / "blocks/sessions/sessions.py", "def open(user):\n    return user\n");
+  test::write(d / "blocks/app/app.py", "import sessions\nfrom login import sign_in\nfrom sessions import open\nfrom passwords import check\nsign_in('me')\n");
+  const auto s = project::load_schema(d.path());
+  REQUIRE(s);
+  std::vector<std::string> found;
+  for (const auto& i : analysis::check_drift(*s)) {
+    if (i.code == "D02") found.push_back(i.str());
+  }
+  CHECK_MESSAGE((found == std::vector<std::string>{"blocks/app/app.py:1: W D02 app: uses sessions, the card has no link: the schema does not show it"}), base::join(found, "\n"));
+}
+
+TEST_CASE("drift D02: a composition root wires blocks that have their links among themselves, one without any is named (ADR 0123)") {
+  Broken p;  // its entry reads every api/ (5.7), and the schema shows them all: chain -> gain, pump -> ring
+  CHECK(p.with("D02").empty());
+  test::write(p / "blocks/dsp/wide/block.ksl", "@block dsp.wide\npurpose makes it wide\nkind leaf\nthread main\nfn widen(Frame[]) -> void\ninv i\n");
+  test::write(p / "blocks/dsp/wide/api/wide.hpp", "#pragma once\nnamespace wavkit::dsp { void widen(); }\n");
+  p.edit("blocks/app/impl/compose.cpp", "#include \"chain.hpp\"", "#include \"chain.hpp\"\n#include \"wide.hpp\"");
+  const auto d = p.with("D02");
+  REQUIRE(d.size() == 1);
+  CHECK(d[0].severity == 'W');
+  CHECK(d[0].message == "uses dsp.wide, the card has no link: the schema does not show it");
+}
+
 TEST_CASE("drift D02: a relative path into another block's api/ is no way around the link (BUG-01)") {
   for (const char* inc : {"../../../dsp/chain/api/chain.hpp", "../../dsp/chain/api/chain.hpp", "../../../../blocks/dsp/chain/api/chain.hpp"}) {
     CAPTURE(inc);

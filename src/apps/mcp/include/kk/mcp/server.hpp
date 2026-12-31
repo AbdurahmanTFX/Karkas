@@ -36,7 +36,9 @@ struct ServerOptions {
   // the work stops with, then nothing is checked.
   std::function<Result<std::string>(const std::string& summary, const std::string& ask)> done;
   // kk_propose_change: checks a KSL diff and stores it as C-NNNN for the user to approve.
-  std::function<Result<std::string>(const std::string& reason, const std::string& diff)> propose_change;
+  // `lang`: what a project in `lang auto` gets with it, "" = nothing is said of it.
+  std::function<Result<std::string>(const std::string& reason, const std::string& diff, const std::string& lang)> propose_change;
+  std::function<Result<std::string>(const std::string& id)> apply;  // where no change waits for a person: what kk_shop took is applied at once (docs/adr/0123)
   std::function<Result<std::string>(const std::string& id)> changes;  // kk_changes: "" = list
   // kk_model_for: the model Karkas assigns to work on a block (karkas.toml, ADR 0011/0013) and
   // the Claude Code subagent that runs it. role "" = by the kind of the block.

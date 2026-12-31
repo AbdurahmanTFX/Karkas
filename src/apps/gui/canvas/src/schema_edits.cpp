@@ -112,8 +112,8 @@ void SchemaEdits::take_deleted(const Frame& f, const Lines& lines) {
   ed::LinkId lid;
   while (ed::QueryDeletedLink(&lid)) {  // Delete, Alt+click on a line: every link it shows, after the KSL preview
     const auto* line = lines.find(lid.Get());
-    if (f.locked || design) {
-      keep(line != nullptr);
+    if (f.locked || design || (line != nullptr && !Lines::removable(*line))) {
+      keep(line != nullptr && Lines::removable(*line));
     } else if (ed::AcceptDeletedItem(false) && line != nullptr) {
       unlink(Lines::links_of(*line));
     }

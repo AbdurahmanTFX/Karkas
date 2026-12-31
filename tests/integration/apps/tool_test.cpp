@@ -106,6 +106,46 @@ TEST_CASE("tool: a change waits for the user when they want it, and when it brea
   CHECK_FALSE(base::contains(imported.served({{"kk_propose_change", {{"reason", "x"}, {"diff", "~ @block nobody\n+ inv x\n"}}}})[2], "applied"));
 }
 
+TEST_CASE("tool: the first change says the language of a project that has none yet") {
+  Game g("[agents]\nmode = \"tool\"\nauto_approve = true\n");
+  std::filesystem::remove_all(g.root / "blocks");
+  write(g.root / "project.ksl", "@project game\nlang    auto\n");
+  const std::string app = "+ @block app\n+ purpose runs the game\n+ kind entry\n+ thread main\n";
+  const auto propose = [&](const std::string& diff, const std::string& lang) { return g.served({{"kk_propose_change", {{"reason", "the schema"}, {"diff", diff}, {"lang", lang}}}})[2]; };
+  CHECK_MESSAGE(base::contains(propose(app, "pyton"), "no language 'pyton'"), "a word that is none");
+  CHECK(base::contains(read(g.root / "project.ksl"), "lang    auto"));
+  const auto said = propose(app, "python");
+  CHECK_MESSAGE(said.starts_with("applied C-0001"), said);
+  CHECK(base::contains(read(g.root / "project.ksl"), "lang    python\n"));
+  CHECK_MESSAGE(base::contains(read(g.root / "karkas.toml"), "pytest"), read(g.root / "karkas.toml"));
+  CHECK_MESSAGE(base::contains(propose("~ @block app\n- purpose runs the game\n+ purpose runs the whole game\n", "go"), "the project is in python already"), "it has one");
+  CHECK(propose("~ @block app\n- purpose runs the game\n+ purpose runs the whole game\n", "python").starts_with("applied C-0002"));  // the same one said again
+}
+
+TEST_CASE("tool: a ready block is there with its code as soon as it is taken") {
+  Game g("[agents]\nmode = \"tool\"\nauto_approve = true\n[shop]\nfolders = [\"nodes\"]\n");
+  write(g.root / "nodes/doubler/node.ksl",
+        "@node doubler\nby      me\nfind    double twice\ngroup   data\nversion 1\n\n@block doubler\npurpose doubles a number\nkind    leaf\nthread  any\nest     S\n"
+        "fn      double(n) -> int\ninv     the result is twice the number\ngive    doubler.G1 computes(double) ev=double\nproof   doubler.G1 \"twice\"\n");
+  write(g.root / "nodes/doubler/python/doubler.py", "def double(n):\n    return 2 * n\n");
+  const auto said = g.served({{"kk_shop", {{"take", {"doubler"}}, {"users", {"app"}}}}})[2];
+  CHECK_MESSAGE(said.starts_with("applied C-0001"), said);
+  CHECK_MESSAGE(base::contains(said, "from the library: doubler"), said);
+  CHECK_FALSE_MESSAGE(base::contains(said, "Stop here"), said);
+  CHECK(std::filesystem::exists(g.root / "blocks/doubler/doubler.py"));
+}
+
+TEST_CASE("tool: a change that waits keeps its language until it is approved") {
+  Game g("[agents]\nmode = \"tool\"\n");
+  std::filesystem::remove_all(g.root / "blocks");
+  write(g.root / "project.ksl", "@project game\nlang    auto\n");
+  const auto said = g.served({{"kk_propose_change", {{"reason", "the schema"}, {"diff", "+ @block app\n+ purpose runs the game\n+ kind entry\n+ thread main\n"}, {"lang", "javascript html css"}}}})[2];
+  CHECK(said.starts_with("proposed C-0001"));
+  CHECK(base::contains(read(g.root / "project.ksl"), "lang    auto"));
+  g.karkas("approve C-0001");
+  CHECK(base::contains(read(g.root / "project.ksl"), "lang    javascript html css\n"));
+}
+
 TEST_CASE("tool: the agents of Karkas are off, and it says what to do instead") {
   Game g;
   for (const char* args : {"task 'a bonus'", "debug 'no points'", "implement all", "design 'a game'", "expand --all", "ticket run T-0001", "talk 'hello'"}) {

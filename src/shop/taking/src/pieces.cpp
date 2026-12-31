@@ -180,6 +180,15 @@ project::Block card_of(const project::Schema& s, const Node& n, const std::strin
   return b;
 }
 
+void say_taken(project::Block& card, const Node& n, const std::function<std::string(const std::string&)>& id_of) {
+  std::vector<std::string> ids;
+  for (const auto& t : n.takes) {
+    if (auto id = id_of(t); !id.empty()) ids.push_back(std::move(id));
+  }
+  auto& line = card.origin.value;
+  line = line.substr(0, line.find(" takes=")) + (ids.empty() ? "" : " takes=" + base::join(ids, ","));
+}
+
 std::string plain_card(const project::Block& b) { return std::string(base::trim(project::write_block(project::without_formula(b)))); }
 
 std::map<std::string, std::string> files_in(const project::Schema& s, const std::string& block, const Node& n, const std::string& variant) {

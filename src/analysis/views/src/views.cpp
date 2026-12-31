@@ -602,7 +602,7 @@ Result<std::string> Views::dependents(std::string_view block) {
     }
   }
   if (rows.empty()) return std::string("(no dependents)\n");
-  return table(rows) + (handed ? "(handed: it reads this data without a link, another block passes it on; found by the names on the cards)\n" : "");
+  return table(rows) + (handed ? "(handed: it reads this data without a link, another block passes it on; found by the names on the cards, or by takes= of a block of the library)\n" : "");
 }
 
 Result<std::string> Views::path(std::string_view from, std::string_view to) {

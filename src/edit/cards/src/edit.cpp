@@ -65,6 +65,7 @@ std::string rewrite_refs(const std::string& line, const std::string& from, const
   out = std::regex_replace(out, std::regex("(from=|with=)" + esc(from) + tail + "(?=[:\\s]|$)"), "$1" + to + "$2");
   out = std::regex_replace(out, std::regex("^(call\\s+)" + esc(from) + tail + "(?=:)"), "$1" + to + "$2");
   out = std::regex_replace(out, std::regex("^(use\\s+)" + esc(from) + tail + "$"), "$1" + to + "$2");
+  if (out.starts_with("origin ")) out = std::regex_replace(out, std::regex("([=,])" + esc(from) + tail + "(?=,|\\s|$)"), "$1" + to + "$2");  // takes=a,b
   // A formula names the guarantees of others: by=<block>:<part>.G2, rely="A1 & <block>:<part>.G2" (docs/adr/0095).
   if (out.starts_with("need ")) {
     out = std::regex_replace(out, std::regex("(\\sby=)" + esc(from) + tail + "(?=:|\\s|$)"), "$1" + to + "$2");
@@ -113,6 +114,15 @@ void join_formulas(project::Block& a, project::Block& keep) {
     for (auto& g : b->gives) g.rely = refs(g.rely, b->id);
     for (auto& n : b->needs) n.by = n.by == a.id || n.by == keep.id ? std::string() : refs(n.by, b->id);
   }
+}
+
+// "origin shop:login@1 takes=a,b" when b is gone: takes=a; without the last one nothing is said.
+std::string without_taken(const std::string& line, const std::string& id) {
+  const auto at = line.find(" takes=");
+  if (at == std::string::npos) return line;
+  auto ids = base::split(line.substr(at + 7), ',');
+  std::erase(ids, id);
+  return line.substr(0, at) + (ids.empty() ? "" : " takes=" + base::join(ids, ","));
 }
 
 bool refers_to(const std::string& line, const std::string& id) { return rewrite_refs(line, id, "\x01", false) != line; }
@@ -202,6 +212,7 @@ Result<EditOp> op_remove_block(const project::Schema& s, const std::string& id) 
   add_ref_rewrites(s, op.diff, [&](const std::string& l) -> std::string {
     if (!refers_to(l, id)) return l;
     if (l.starts_with("in ")) return strip_from(l);
+    if (l.starts_with("origin ")) return without_taken(l, id);
     return "";  // call / use / state lines go away
   }, {id});
   return op;

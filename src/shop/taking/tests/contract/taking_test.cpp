@@ -132,6 +132,28 @@ TEST_CASE("take: what a node works with comes too, what is there is used") {
   CHECK(p.plan({"cache", "login", "passwords", "cache"}).blocks == std::vector<std::string>{"cache", "passwords", "rate_limiter", "login"});
 }
 
+TEST_CASE("take: a block says which others it works with, by the names they have here (ADR 0123)") {
+  const Project p("python");
+  const auto origin = [&](const project::Schema& s, const std::string& id) { return s.find(id)->from_shop()->takes; };
+  p.take({"login"});
+  using Ids = std::vector<std::string>;
+  CHECK((origin(p.schema(), "login") == Ids{"passwords", "sessions", "rate_limiter"}));
+  CHECK(origin(p.schema(), "sessions").empty());
+  CHECK(p.schema().find("login")->calls.empty());  // it is handed them, its code names nobody
+
+  const Project q("python");
+  q.take({"sessions"});
+  q.block("web", "kind    group\n");
+  q.take({"login"}, {.into = "web"});
+  CHECK((origin(q.schema(), "web.login") == Ids{"web.passwords", "sessions", "web.rate_limiter"}));
+
+  const Project a("python");  // the card of an architect that only names it
+  a.block("login", "kind    leaf\norigin  shop:login\n");
+  a.block("sessions", "kind    leaf\norigin  shop:sessions\n");
+  REQUIRE(shop::fill_cards(a.dir.path(), catalogue()));
+  CHECK((origin(a.schema(), "login") == Ids{"sessions"}));
+}
+
 TEST_CASE("take: into a group, with the links of the blocks that use it") {
   const Project p("python", "thread  ui\n");
   p.block("data", "kind    group\n");
@@ -655,7 +677,7 @@ TEST_CASE("take: another variant of all that works together") {
   p.apply(plan.diff);
   CHECK(p.lay().blocks.size() == 4);
   const auto s = p.schema();
-  CHECK(s.find("login")->origin.value == "shop:login@1 lang=python");
+  CHECK(s.find("login")->origin.value == "shop:login@2 lang=python takes=passwords,sessions,rate_limiter");
   CHECK(s.find("sessions")->origin.value == "shop:sessions@2 lang=python base=sqlite");
   CHECK_FALSE(std::filesystem::exists(p.dir / "blocks/login/login.js"));
   p.clean("blocks/app");

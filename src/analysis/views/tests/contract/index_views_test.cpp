@@ -178,3 +178,21 @@ TEST_CASE("views: who reads the data of a block without a link depends on it (bu
   CHECK_FALSE(base::contains(views.neighbors("ui.hud", "call", "both").value_or(""), "-handed->"));
   CHECK((views.dependent_blocks("ui.hud") == Blocks{"app"}));
 }
+
+TEST_CASE("views: a block of the library is handed what it works with, its line origin says so (ADR 0123)") {
+  test::TempDir d("takes");
+  test::write(d / "project.ksl", "@project cafe\nlang    cpp\n");
+  const auto card = [&](const std::string& id, const std::string& lines) { test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose p\nkind    leaf\nthread  main\n" + lines); };
+  card("sessions", "origin  shop:sessions@1\nfn      open(user) -> token\ninv     i\n");
+  card("login", "origin  shop:login@1 takes=sessions,gone\nfn      sign_in(name) -> answer\ninv     i\n");
+  auto idx = analysis::Index::open(d.path());
+  REQUIRE(idx);
+  REQUIRE((*idx)->update());
+  analysis::Views views(**idx);
+  const auto who = views.dependents("sessions");
+  REQUIRE(who);
+  CHECK_MESSAGE(base::contains(*who, "login  handed  sessions -> login"), *who);
+  CHECK((views.dependent_blocks("sessions") == std::vector<std::string>{"login"}));
+  CHECK(base::contains(views.view("login", 2).value_or(""), "handed  sessions -> login"));
+  CHECK_FALSE(base::contains(views.view("login", 2).value_or(""), "gone -> login"));
+}

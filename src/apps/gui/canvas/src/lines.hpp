@@ -44,6 +44,7 @@ class Lines {
   void straighten_all();
 
   [[nodiscard]] static std::vector<LinkDesc> links_of(const Planned& p);
+  [[nodiscard]] static bool removable(const Planned& p) { return p.kind != "handed"; }  // it stands on a card as a link
   [[nodiscard]] static std::string bundle_text(const Planned& p);  // what a line of several links shows; "" for one
 
  private:

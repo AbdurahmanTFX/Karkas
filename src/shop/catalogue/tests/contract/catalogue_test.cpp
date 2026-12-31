@@ -409,7 +409,7 @@ TEST_CASE("shop: what is missing in a node is said") {
   CHECK(has(wrong("group   ours\n", "group   ours\ntake    counter\n"), "takes itself"));
   CHECK(has(wrong("fn      next() -> int\n", "fn      next() -> int\nuse     base\n"), "links"));
   // What a card of the project would be warned of.
-  CHECK(has(wrong("purpose counts", "purpose counts and sums"), "W04"));
+  CHECK(has(wrong("purpose counts", "purpose counts " + std::string(100, 'x')), "W04"));
   CHECK(has(wrong("fn      next() -> int\n", "fn      next() -> int\nfn      next(int)\n"), "E07"));
 
   f.counter();

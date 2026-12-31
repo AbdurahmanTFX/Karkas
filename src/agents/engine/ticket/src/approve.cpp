@@ -3,10 +3,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <expected>
+#include <filesystem>
 #include <fmt/format.h>
 #include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 #include "kk/agents/desk.hpp"
@@ -19,6 +22,8 @@
 #include "kk/edit/api_edit.hpp"
 #include "kk/edit/changes.hpp"
 #include "kk/edit/gen.hpp"
+#include "kk/edit/init.hpp"
+#include "kk/project/config.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
@@ -39,6 +44,19 @@ std::string flat_skeletons(Desk& desk, const project::Schema& s) {
   return (g->written.empty() ? std::string() : "generated: " + base::join(g->written, ", ") + "\n") +
          (desk.cfg.mcp() ? "next: kk_implement (MCP; or `karkas implement all` in the background)\n" : "next: karkas implement all\n");
 }
+
+// Puts the folders of nodes back as karkas.toml has them.
+class FoldersOfChange {
+ public:
+  explicit FoldersOfChange(project::Config& cfg) : cfg_(cfg), had_(cfg.shop.folders) {}
+  ~FoldersOfChange() { cfg_.shop.folders = std::move(had_); }
+  FoldersOfChange(const FoldersOfChange&) = delete;
+  FoldersOfChange& operator=(const FoldersOfChange&) = delete;
+
+ private:
+  project::Config& cfg_;
+  std::vector<std::string> had_;
+};
 
 // Where the AI of the user does the work no agent of Karkas is the next step (docs/adr/0123).
 std::string without_agents(const std::string& said) {
@@ -135,6 +153,22 @@ Result<std::string> approved(Desk& desk, const std::string& what, const std::str
     auto c = desk.changes.load(what);
     if (!c) return std::unexpected(c.error());
     if (c->status.value != "pending") return kk::fail("approve", fmt::format("{} is {}", what, c->status.value));
+    const FoldersOfChange folders(desk.cfg);  // of nodes: their code is laid below, then the project knows as many as before
+    for (const auto& f : c->folders) {
+      if (std::error_code ec; !std::filesystem::is_directory(desk.root / f.value, ec)) {
+        return kk::fail("approve", fmt::format("{}: the folder {} is gone, the code of its blocks lies there. Bring it back, or reject the change and take them again", what, f.value));
+      }
+      desk.cfg.shop.folders.push_back(f.value);
+    }
+    if (c->lang.set && project::is_auto_lang(s->project)) {
+      if (auto checked = edit::check_diff(desk.root, c->diff); !checked) return std::unexpected(checked.error());
+      else if (!checked->issues.empty()) return kk::fail("approve", "the change breaks the schema:\n" + issues_text(checked->issues));
+      if (auto settled = edit::settle_auto_lang(desk.root, base::split_ws(c->lang.value)); !settled) return std::unexpected(settled.error());
+      if (auto cfg = project::load_config(desk.root)) {
+        cfg->shop.folders = desk.cfg.shop.folders;
+        desk.cfg = std::move(*cfg);
+      }
+    }
     auto r = edit::apply_diff(desk.root, c->diff);
     if (!r) return std::unexpected(r.error());
     if (!r->issues.empty()) return kk::fail("approve", "the change breaks the schema:\n" + issues_text(r->issues));

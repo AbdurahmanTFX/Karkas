@@ -254,7 +254,7 @@ const std::vector<DirectiveSpec>& directive_table() {
       {"block", "thread", 1, "<ident>", "leaf,entry,shared"},
       {"block", "est", 1, "S|M|L", "leaf,entry"},
       {"block", "lang", 1, "<language>", ""},  // docs/adr/0120
-      {"block", "origin", 1, "shop:<node>[@<version>] [lang=<language>] [base=<what its code stands on>]", "leaf,shared"},  // docs/adr/0096
+      {"block", "origin", 1, "shop:<node>[@<version>] [lang=<language>] [base=<what its code stands on>] [takes=<blocks it works with>]", "leaf,shared"},  // docs/adr/0096
       {"block", "files", -1, "<path> [<path>...]", "leaf,entry,shared"},
       {"block", "in", -1, "<name> <Type> [from=<block>:<port>] [link=data|event] [via=] [sync=] [rate=]",
        "leaf,entry,shared"},
@@ -303,6 +303,8 @@ const std::vector<DirectiveSpec>& directive_table() {
       // @change (10.7)
       {"change", "from", 1, "<text>", ""},
       {"change", "reason", 1, "<text>", ""},
+      {"change", "lang", 1, "<languages a project in lang auto gets>", ""},
+      {"change", "folder", 8, "<folder of nodes its blocks come from>", ""},
       {"change", "status", 1, "pending|approved|rejected", ""},
   };
   return table;
@@ -410,21 +412,30 @@ std::optional<OriginText> origin_text(std::string_view line) {
   return base::is_ident(o.place) && base::is_ident(o.name) ? std::optional(o) : std::nullopt;
 }
 
+// "web.passwords,sessions": the ids of blocks.
+bool block_ids(const std::string& list) {
+  const auto ids = base::split(list, ',');
+  return !list.empty() && list.back() != ',' && std::ranges::all_of(ids, [](const std::string& id) {
+    return !id.empty() && id.back() != '.' && std::ranges::all_of(base::split(id, '.'), [](const std::string& x) { return base::is_ident(x); });
+  });
+}
+
 Result<Scalar> parse_origin(const Record& rec, const Line& l) {
   auto t = toks(rec, l);
   if (!t) return std::unexpected(t.error());
   if (t->empty() || (*t)[0].kind != Token::Kind::Word || !origin_text((*t)[0].text)) {
     return fail("S04", fmt::format("'origin' names a node and its version (shop:cache@1), got '{}'", l.text), loc_of(rec, l, l.text_col));
   }
-  std::string lang, stands_on;
+  std::string lang, stands_on, takes;
   for (std::size_t i = 1; i < t->size(); ++i) {
     const auto& a = (*t)[i];
     const auto* known = a.kind == Token::Kind::Attr && a.key == "lang" ? language_by_id(a.value) : nullptr;
     if (known != nullptr && lang.empty()) lang = " lang=" + known->id;
     else if (a.kind == Token::Kind::Attr && a.key == "base" && base::is_ident(a.value) && stands_on.empty()) stands_on = " base=" + a.value;
-    else return fail("S04", fmt::format("after the node 'origin' takes lang=<language> and base=<name>, got '{}'", a.text), loc_of(rec, l, a.col));
+    else if (a.kind == Token::Kind::Attr && a.key == "takes" && block_ids(a.value) && takes.empty()) takes = " takes=" + a.value;
+    else return fail("S04", fmt::format("after the node 'origin' takes lang=<language>, base=<name> and takes=<block>,<block>, got '{}'", a.text), loc_of(rec, l, a.col));
   }
-  return Scalar{(*t)[0].text + lang + stands_on, l.trivia, l.line, l.col, true};
+  return Scalar{(*t)[0].text + lang + stands_on + takes, l.trivia, l.line, l.col, true};
 }
 
 Result<Scalar> scalar_words(const Record& rec, const Line& l) {
@@ -1028,6 +1039,8 @@ Result<Change> parse_change(const Record& rec) {
     VoidResult r;
     if (l.directive == "from") r = assign(scalar_text(rec, l), c.from);
     if (l.directive == "reason") r = assign(scalar_text(rec, l), c.reason);
+    if (l.directive == "lang") r = assign(scalar_words(rec, l), c.lang);
+    if (l.directive == "folder") r = assign(scalar_text(rec, l), c.folders.emplace_back());
     if (l.directive == "status") r = assign(scalar_word(rec, l, {"pending", "approved", "rejected"}), c.status);
     if (!r) return std::unexpected(r.error());
   }
@@ -1178,7 +1191,7 @@ std::optional<ShopOrigin> Block::from_shop() const {
     const auto from = at + key.size();
     return origin.value.substr(from, origin.value.find(' ', from) - from);
   };
-  return ShopOrigin{std::string(o->name), o->version.empty() ? 0 : std::stoi(std::string(o->version)), after(" lang="), after(" base=")};
+  return ShopOrigin{std::string(o->name), o->version.empty() ? 0 : std::stoi(std::string(o->version)), after(" lang="), after(" base="), base::split(after(" takes="), ',')};
 }
 
 Block without_formula(Block b) {
@@ -1292,6 +1305,8 @@ std::string write_change(const Change& c) {
   emit(out, c.header, "@change " + c.id);
   emit_scalar(out, "from", c.from, true);
   emit_scalar(out, "reason", c.reason, true);
+  emit_scalar(out, "lang", c.lang, false);
+  for (const auto& f : c.folders) emit_scalar(out, "folder", f, true);
   emit_scalar(out, "status", c.status, false);
   if (!c.diff.empty()) {
     out += "--- diff\n";

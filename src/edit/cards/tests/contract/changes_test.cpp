@@ -153,3 +153,17 @@ TEST_CASE("changes: a function that others call is not taken away or altered wit
   CHECK(broken("~ @block dsp.gain\n- fn      process(Frame[]) -> void\n~ @block dsp.chain\n- call    dsp.gain:process\n").empty());  // its caller goes along
   CHECK(broken("+ @block dsp.wide\n+ purpose p\n+ kind leaf\n+ fn go() -> void\n").empty());
 }
+
+TEST_CASE("changes: what waits already is not proposed a second time (ADR 0123)") {
+  test::FixtureCopy p("wavkit");
+  const std::string diff = "~ @block dsp.gain\n+ inv     silence stays silence\n";
+  const auto first = edit::propose_change(p.path(), "mcp", "a guarantee", diff);
+  REQUIRE_MESSAGE(first, (first ? "" : first.error().str()));
+  const auto second = edit::propose_change(p.path(), "human", "said in other words", diff);
+  REQUIRE_FALSE(second);
+  CHECK_MESSAGE(base::contains(second.error().message, first->id + " proposes this already"), second.error().message);
+  edit::ChangeStore store(p.path());
+  CHECK(store.list()->size() == 1);
+  REQUIRE(store.set_status(first->id, "rejected"));
+  CHECK(edit::propose_change(p.path(), "mcp", "after all", diff));  // that one does not wait any more
+}

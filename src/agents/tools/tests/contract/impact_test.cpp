@@ -75,7 +75,8 @@ TEST_CASE("removal_impact: a link shows the drift its removal makes") {
   CHECK(out.starts_with("@impact remove links dsp.chain -> dsp.gain (dry run: nothing is changed)\n"));
   CHECK(base::contains(out, "links removed 1:\n  call dsp.chain -> dsp.gain:process  declared blocks/dsp/chain/block.ksl:"));
   CHECK(base::contains(out, "blocks/dsp/chain/impl/chain.cpp:4: E D02 dsp.chain: includes dsp.gain api without link"));
-  CHECK(base::contains(out, "verdict: breaks: 2 new errors; the change edits the card of dsp.chain\n"));
+  CHECK(base::contains(out, "verdict: breaks: 2 new errors, 1 new warning; the change edits the card of dsp.chain\n"));
+  CHECK(base::contains(out, "W D02 app: uses dsp.gain, the card has no link"));  // no line leads to it any more, only the program makes it (ADR 0123)
   CHECK(edit::check_proposal(p.path(), diff_of(out)));
 
   // A data link keeps the consumer's in port, without its source.

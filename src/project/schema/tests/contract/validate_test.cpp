@@ -190,13 +190,12 @@ TEST_CASE("validate: W03 too many children and too deep") {
   CHECK(w[1].message == "group has 10 children (more than 9)");
 }
 
-TEST_CASE("validate: W04 long purpose or 'and'") {
-  Proj p({{"a", "purpose read and write files\nkind leaf\nthread main\ninv x\n"},
+TEST_CASE("validate: W04 a long purpose, the word 'and' is no fault (ADR 0123)") {
+  Proj p({{"a", "purpose keeps the habits and the days\nkind leaf\nthread main\ninv x\n"},
           {"b", "purpose " + std::string(101, 'x') + "\nkind leaf\nthread main\ninv x\n"}});
   auto w = with_code(p.issues(), "W04");
-  REQUIRE(w.size() == 2);
-  CHECK(w[0].block == "a");
-  CHECK(w[1].message == "purpose is 101 characters long (more than 100)");
+  REQUIRE(w.size() == 1);
+  CHECK(w[0].message == "purpose is 101 characters long (more than 100)");
 }
 
 TEST_CASE("validate: W05 call cycle between leaves") {

@@ -2,12 +2,16 @@
 
 #include <algorithm>
 #include <fmt/format.h>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "kk/analysis/analyzer.hpp"
 #include "kk/analysis/signature.hpp"
+#include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
+#include "kk/project/schema.hpp"
 
 namespace kk::analysis::rules {
 
@@ -16,6 +20,23 @@ void references(CodeMap& m, CheckOutput& out) {
   const auto shared = [&](const std::string& block) {
     const auto* b = m.schema.find(block);
     return b != nullptr && b->kind == project::BlockKind::Shared;
+  };
+  std::set<std::pair<std::string, std::string>> unsaid;  // what an entry uses and its card does not say, once each
+  std::set<std::pair<std::string, std::string>> linked;  // an entry may read every api/ (5.7), so what its card says is looked up here
+  std::set<std::string> shown;
+  for (const auto& l : m.links) {
+    linked.insert({{l.src_block, l.dst_block}, {l.dst_block, l.src_block}});
+    if (l.kind != project::LinkKind::Use) shown.insert({l.src_block, l.dst_block});
+  }
+  std::set<std::string> handed;  // what blocks of the library work with, their cards say it (docs/adr/0123)
+  for (const auto& b : m.schema.blocks) {
+    if (const auto from = b.from_shop()) handed.insert(from->takes.begin(), from->takes.end());
+  }
+  // Is it on the schema? A composition root in C++ makes every leaf and wires them as their cards say: a leaf with a line to another one is.
+  const auto said = [&](const CodeFile& f, const std::string& block) {
+    if (linked.contains({f.block, block}) || handed.contains(block)) return true;
+    const auto* l = project::language_of(f.path);
+    return l != nullptr && l->split_interface && (shown.contains(block) || shared(block));
   };
   for (const auto& f : m.facts.files) {
     auto it = m.facts.facts.find(f.path);
@@ -43,6 +64,8 @@ void references(CodeMap& m, CheckOutput& out) {
           // Real data in a test, not made up: what is wanted of it (docs/adr/0091).
         } else if (t.role == "api" && !entry && !m.allowed[f.block].contains(t.block)) {
           add(out, "D02", 'E', f.block, fmt::format("{} {} api without link", inc ? "includes" : "imports", t.block), f.path, r.line);
+        } else if (t.role == "api" && entry && f.role != "test" && !said(f, t.block) && unsaid.emplace(f.block, t.block).second) {
+          add(out, "D02", 'W', f.block, fmt::format("uses {}, the card has no link: the schema does not show it", t.block), f.path, r.line);
         }
       } else if (r.kind == "call" && f.role == "impl") {
         if (common.contains(r.target) || m.own_names[f.block].contains(r.target)) continue;

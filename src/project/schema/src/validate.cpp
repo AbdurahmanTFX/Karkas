@@ -170,9 +170,6 @@ struct Checker {
         if (b.purpose.value.size() > 100) {
           add("W04", 'W', &b, fmt::format("purpose is {} characters long (more than 100)", b.purpose.value.size()),
               b.purpose.line, b.purpose.col);
-        } else if (base::contains(b.purpose.value, " and ")) {
-          add("W04", 'W', &b, "purpose contains \" and \": a block should have one responsibility",
-              b.purpose.line, b.purpose.col);
         }
       }
       // W06 (imported code has no invariants written yet; they come later, from people)

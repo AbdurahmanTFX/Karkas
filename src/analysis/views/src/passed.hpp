@@ -13,7 +13,8 @@ struct Passed {
   std::string ends;      // "rules.shift:create -> ui.hud:render(shift)"
 };
 // In a language without declared types, by the blocks that get it. A part of a parameter whose keys a note names counts as well:
-// draw(model) with "model: { shift, owner }" gets what shift:create returns.
+// draw(model) with "model: { shift, owner }" gets what shift:create returns. In every language: what a block of the library works with
+// (takes= of its line origin).
 std::vector<Passed> passed_data(const project::Schema& schema);
 
 }  // namespace kk::analysis

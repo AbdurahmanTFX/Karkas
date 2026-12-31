@@ -79,6 +79,13 @@ project::Block of_parts(const project::Block& b) {
 
 std::vector<Passed> passed_data(const project::Schema& schema) {
   std::vector<Passed> out;
+  for (const auto& b : schema.blocks) {  // a block of the library says it itself (docs/adr/0123)
+    const auto from = b.from_shop();
+    if (!from) continue;
+    for (const auto& id : from->takes) {
+      if (schema.find(id) != nullptr) out.push_back({id, b.id, fmt::format("{} -> {}", id, b.id)});
+    }
+  }
   if (!project::shapes_on_cards(schema.project)) return out;
   const auto add = [&](const project::Block& b, const project::Handed& h, const std::string& param) {
     Passed p{h.source, b.id, fmt::format("{}:{} -> {}:{}({})", h.source, h.source_fn, b.id, h.fn, param)};

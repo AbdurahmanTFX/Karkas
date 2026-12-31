@@ -41,6 +41,7 @@ void locked_hint(const State& s) {
 std::string link_label(const LinkDesc& l) {
   if (l.kind == "data" || l.kind == "event") return fmt::format("{}:{} → {}:{}", l.src_block, l.src_port, l.dst_block, l.dst_port);
   if (l.kind == "call") return fmt::format("{}()", l.dst_port);
+  if (l.kind == "handed") return fmt::format("{} → {}", l.src_block, l.dst_block);
   return l.kind + " " + l.dst_block;
 }
 
@@ -119,7 +120,9 @@ void CanvasMenus::draw_line_menu(const Frame& f) {
     bends_.changed();
     bends_.save();
   }
-  if (s_.designing()) {
+  if (first.kind == "handed") {
+    hint(Icon::Library, tr("A block of the library works with it: its card says so, no link stands there to be removed"));
+  } else if (s_.designing()) {
     hint(Icon::Sketch, tr("Design mode: only the sketch changes"));
   } else {
     danger([&] { draw_remove_links(); });
