@@ -1,0 +1,10 @@
+@change C-0113
+from    mcp
+reason  Tests that check nothing are a part of their own
+status  approved
+--- diff
+~ @block build.testing
++ part    idle idle_tests.cpp idle_tests.hpp
+~ @block edit.copies.snapshot
+- purpose the project as it was before each task, and the way back to it
++ purpose the project as it was before each task; the way back to it

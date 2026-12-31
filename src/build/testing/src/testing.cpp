@@ -14,6 +14,7 @@
 
 #include "commands.hpp"
 #include "compile_commands.hpp"
+#include "idle_tests.hpp"
 #include "own_build.hpp"
 #include "own.hpp"
 #include "kk/analysis/analyzer.hpp"
@@ -458,17 +459,24 @@ Result<TestRun> TestService::check(const std::vector<std::string>& asked, Span s
       compiled = compiled_in(build_dir);
     } else {
       std::vector<std::string> sources;
+      bool tests = false;
       for (const auto& f : files) {
         const auto* lang = project::language_of(f.path);
-        if (f.role != "test" && f.role != "mock" && lang != nullptr && lang->id == "cpp" && !project::is_interface_file(f.path)) sources.push_back(f.path);
+        if (f.role == "mock" || lang == nullptr || lang->id != "cpp" || project::is_interface_file(f.path)) continue;
+        sources.push_back(f.path);
+        tests = tests || f.role == "test";
       }
       // Of a build that passed only blocks beside the imported code can be missing.
       const auto beside = [&](const analysis::CodeFile& f) {
         const auto* of = schema->find(f.block);
         return of != nullptr && !of->external() && f.role == "impl";
       };
-      if (!b->ok || std::ranges::any_of(files, beside)) compiled = compiled_by(root_, cfg(), own_command, *b, sources, patience());
+      const bool may_miss = !b->ok || std::ranges::any_of(files, beside);
+      if (may_miss || tests) compiled = compiled_by(root_, cfg(), own_command, *b, sources, patience());
+      out.tests_left_out = left_out(root_, cfg(), compiled, files);
+      if (!may_miss) compiled = {};
     }
+    if (own_run) out.tests_left_out = left_out(root_, cfg(), compiled, files);
     const auto told = by_block(out, *b, OwnBuild(*schema, files, std::move(compiled), patience()), root_, blocks, own_run ? std::string() : own_command);
     if (!told) return std::unexpected(told.error());
     note = *told;

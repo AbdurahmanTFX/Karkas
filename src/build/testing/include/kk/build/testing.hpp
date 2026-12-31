@@ -7,6 +7,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "kk/analysis/analyzer.hpp"
@@ -33,6 +34,9 @@ struct TestRun {
   // Why the build or the tests were ended before their end ("it wrote nothing for 600 s", "it was stopped"), "" when they were not
   // (docs/adr/0100). Such a run has neither passed nor failed: nobody knows what it would have said.
   std::string cut;
+  // The C and C++ test files of the blocks that no target compiles, from the project root, sorted: they pass because nobody runs them
+  // (docs/adr/0123). Empty when it is not known what the build and the test command compile.
+  std::vector<std::string> tests_left_out;
   bool alone = false;  // no other tests than those of the blocks asked for ran (docs/adr/0100)
 };
 
@@ -108,6 +112,10 @@ class TestService final : public ITestService {
   std::optional<project::Config> settled_;  // cfg_ with the commands settle_lang wrote
   bool probes_ = true;
 };
+
+// Whether a test file asks anything at all: a check, an assertion, an exit code of its own. What only stands in a comment or between
+// quotes does not count; in doubt it does.
+bool checks_something(std::string_view test_file);
 
 // What to re-test after a change (12.4), computed from the schema.
 struct RegressionPlan {
