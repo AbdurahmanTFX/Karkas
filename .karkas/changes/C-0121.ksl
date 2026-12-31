@@ -1,0 +1,10 @@
+@change C-0121
+from    mcp
+reason  The gate names a call that imported code lost to the work (ADR 0123)
+status  approved
+--- diff
+~ @block analysis.drift
++ fn      imported_calls_missing(schema, facts) -> vector<project::Issue>
+~ @block build.done
++ call    analysis.drift:imported_calls_missing
++ call    analysis.index:cached_facts

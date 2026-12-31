@@ -12,9 +12,11 @@ Karkas («каркас», *a frame, a skeleton*) keeps that understanding in the
 designed and kept as a schema:** a tree of blocks joined by typed links. Each block is a folder with a short card, its
 interface, its code and its tests.
 
-- A strong model, the orchestrator, sees **only the schema**, never the code.
-- Cheap models work **inside one block each** and see no more of its neighbours than their interfaces.
-- They talk in short **tickets** that are added to, never rewritten.
+- **Your AI does the work in its own chat** and reads the schema instead of the whole code: the card of a block, the interfaces of its
+  neighbours, one function at a time.
+- **Whether it is done a program says**, not the AI, and one step takes back what was done.
+- Or the **agents of Karkas** do it: a strong model sees only the schema, cheap ones work inside one block each, and they talk in short
+  tickets.
 - What an algorithm can do is done **without AI**: the index, the checks, the comparison of code and schema, the layout
   of the picture, builds and tests.
 
@@ -45,6 +47,23 @@ inv     a single track with gain 1.0 passes through unchanged
   change brought ([GitHub Action](github-action.md)).
 - **What if?** `karkas query removal_impact <block>` tries a removal without doing it: the links it cuts, the code that
   still uses the block, the change that would do it.
+
+## Your AI, and Karkas as its tool
+
+A new project works this way ([ADR 0123](adr/0123-karkas-is-a-tool-of-an-ai.md)): Claude Code, Codex, Cursor or another client with
+Karkas connected (`karkas ai connect claude`), no key, no models to choose.
+
+- **It gets the schema, the checks and the ready blocks as tools**, and a short text that says how to work with them.
+- **"Done" is looked at.** `karkas done`, for the AI `kk_done`, builds the project, runs the tests, starts the program for a few seconds and
+  looks at its window. It names what holds the work: an error, a failing test, a function that is declared and written nowhere, a call that was
+  there and is gone, an empty window. What was wrong before the task is not held against it.
+- **It is not let go before.** In Claude Code a chat that changed the program and wants to end is sent back with the list, twice at most; then
+  you are told what is missing. A question or an answer is never held up.
+- **The way back.** The project is kept before each message ([ADR 0122](adr/0122-snapshots-before-each-task.md)), the last 20 times, outside of
+  the project and without git. `karkas undo` brings it back, a second one goes one message further.
+- **You watch it**: blocks that change now have a yellow dot on the schema, those the check names a red edge.
+
+`karkas mode api` or `karkas mode mcp` gives the work to the agents of Karkas instead. A project made before this version keeps them.
 
 ## The agents
 
@@ -122,6 +141,15 @@ the tests behind a guarantee notice, and `karkas spec review` tells a change by 
 ## In a terminal
 
 **Every day:**
+
+```sh
+karkas ai connect claude                            # your AI gets Karkas as its tool
+karkas done                                         # is it done, and what is missing?
+karkas undo                                         # as it was before the last message to your AI
+karkas snapshot "before the big change"             # keep the project now
+```
+
+With the agents of Karkas:
 
 ```sh
 karkas talk "how does a frame get to the mixer?"    # the chat of the window in a terminal

@@ -177,6 +177,20 @@ TEST_CASE("tool: connecting a client says nothing of a model for Karkas's own ag
   CHECK_FALSE_MESSAGE(base::contains(said, "added [models."), said);
 }
 
+TEST_CASE("tool: imported code that loses a call to the work is a stub, what its card named wrong before is not") {
+  Game g;
+  write(g.root / "blocks/old/block.ksl", "@block old\npurpose shows the points\nkind leaf\nthread any\nfiles lib/old.py\nfn show(items) -> None\ncall score:total\n");
+  write(g.root / "lib/old.py", "from score import total\ndef show(items):\n    print(total(items))\n");
+  g.karkas("snapshot before");
+  CHECK(base::contains(g.karkas("done"), "DONE"));
+  write(g.root / "lib/old.py", "def show(items):\n    pass  # comes later\n");
+  const auto said = g.karkas("done", 1);
+  CHECK_MESSAGE(base::contains(said, "[stub] old: D10 the card calls score:total, the code never does"), said);
+  g.karkas("snapshot 'the stub is there before'");
+  write(g.root / "lib/old.py", "def show(items):\n    return None\n");
+  CHECK_FALSE(base::contains(g.karkas("done"), "[stub]"));
+}
+
 TEST_CASE("tool: a message, a stub, the gate, and the way back") {
   Game g;
   const auto chat = json{{"session_id", "c1"}, {"prompt", "make the points blue"}}.dump();

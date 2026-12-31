@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "kk/analysis/code_files.hpp"
+#include "kk/analysis/code_analyzer.hpp"
 #include "kk/analysis/drift.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/schema.hpp"
@@ -411,6 +412,30 @@ TEST_CASE("drift D10: a call named only in a comment is not made, whatever a com
   CHECK_FALSE(makes_it("def shown():\n    \"\"\"What total() gives, don't ask.\"\"\"\n    return 3\n"));
   CHECK(makes_it("from cart import total\nprint(total([1]))\n"));
   CHECK(makes_it("from cart import total\nshow('#fff', key=total)\n"));  // no comment begins in a string
+}
+
+TEST_CASE("drift D10: imported code is not held to it, whoever asks hears which call of its card is gone (ADR 0123)") {
+  test::TempDir d{"drift_imported_calls"};
+  test::write(d / "project.ksl", "@project old\nlang    python\n");
+  test::write(d / "blocks/score/block.ksl", "@block score\npurpose counts\nkind leaf\nthread any\nfn total(items) -> int\n");
+  test::write(d / "blocks/score/score.py", "def total(items):\n    return sum(items)\n");
+  test::write(d / "blocks/scene/block.ksl", "@block scene\npurpose shows\nkind leaf\nthread any\nfiles lib/scene.py\nfn show(items) -> None\ncall score:total\n");
+  const auto missing = [&](const std::string& code) {
+    test::write(d / "lib/scene.py", code);
+    auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    CHECK(std::ranges::none_of(analysis::check_drift(*s), [](const project::Issue& i) { return i.code == "D10"; }));
+    analysis::IndexFacts facts;
+    facts.files = analysis::collect_code_files(*s);
+    const auto analyzer = analysis::code_analyzer();
+    for (const auto& f : facts.files) facts.facts[f.path] = analyzer->analyze(f, test::read(d / f.path));
+    return analysis::imported_calls_missing(*s, facts);
+  };
+  CHECK(missing("from score import total\n\ndef show(items):\n    print(total(items))\n").empty());
+  const auto gone = missing("def show(items):\n    pass  # total() comes later\n");
+  REQUIRE(gone.size() == 1);
+  CHECK(gone[0].block == "scene");
+  CHECK(gone[0].message == "the card calls score:total, the code never does");
 }
 
 TEST_CASE("drift D10: a call link of the card that the code never makes (ADR 0085)") {

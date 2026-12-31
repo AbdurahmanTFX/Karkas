@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "kk/analysis/code_files.hpp"
+#include "kk/analysis/drift.hpp"
 #include "kk/analysis/index.hpp"
 #include "kk/base/hash.hpp"
 #include "kk/base/paths.hpp"
@@ -51,6 +52,9 @@ Result<Standing> standing(const fs::path& root, const fs::path& known) {
     if (!known.empty() && fs::exists(known, ec)) (void)(*idx)->take_facts(known);
     if ((*idx)->update({false, analyzer.get()})) {
       out.issues = (*idx)->issues();
+      if (std::ranges::any_of(out.schema.blocks, [](const project::Block& b) { return b.external(); })) {
+        out.imported_calls = analysis::imported_calls_missing(out.schema, (*idx)->cached_facts(out.files, analyzer.get()));
+      }
       return out;
     }
   }

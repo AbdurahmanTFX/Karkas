@@ -33,6 +33,10 @@ What helped there was never the agents. It was the schema a person can read, the
 
 - D13: a function that the api/ of a block declares and no file defines. The header was there, the body never came, and nothing said so.
 - D10 reads the comments of the file's own language: "total() comes later" is not a call.
+- Imported blocks are free of D10, their cards were read from the code. The gate compares them with the snapshot: a call that was made before the
+  task and is not any more is a stub like any other. In a copy of that game the emptied fishing scene is named by it, the emptied first
+  screen by the empty window.
+- A project with a build of its own names no program to start. When its build folder holds one, the gate starts that one.
 - A test file no build takes and a test without a single check are named (`TestRun::tests_left_out`, part `idle` of build.testing).
 - The look at a window needs stb_image, until now a dependency of the window alone (ADR 0021): it is in every build now. It is one header and brings no
   library.

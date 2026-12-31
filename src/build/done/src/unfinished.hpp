@@ -17,6 +17,7 @@ struct Standing {
   std::vector<analysis::CodeFile> files;
   std::vector<project::Issue> issues;
   std::set<std::string> written;  // blocks with code
+  std::vector<project::Issue> imported_calls;  // what cards of imported blocks call and their code does not
 };
 // `known`: the index of a project that has most of these files, "" = none.
 Result<Standing> standing(const std::filesystem::path& root, const std::filesystem::path& known = {});

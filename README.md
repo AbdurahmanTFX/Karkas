@@ -5,7 +5,7 @@
 <h1 align="center">Karkas</h1>
 
 <p align="center">
-  <b>An IDE where a project is a tree of blocks, and AI agents write the code inside them.</b>
+  <b>An IDE where a project is a tree of blocks: your AI writes the code, Karkas shows what it is made of and whether it works.</b>
 </p>
 
 <p align="center">
@@ -31,13 +31,15 @@ the code still does what the schema says.
 
 ## How it works
 
-1. **You say what you want**, in the chat.
-2. **An AI proposes the blocks.** You see them on the schema and move, change or drop what you do not like. Nothing is written until
-   you approve it.
-3. **Agents write the code and the tests**, each inside one block. Cheap models are enough for most of it.
-4. **Karkas checks the result without AI**: the project builds, its tests pass, the code keeps to the schema.
+1. **You tell your AI what you want**, in its own chat: Claude Code, Codex, Cursor or another one. Karkas is its tool.
+2. **It designs the blocks.** They appear on the schema, and you see what the program is made of before there is code.
+3. **It writes the code and the tests**, reading the card of a block instead of the whole project.
+4. **Karkas says whether it is done, not the AI**: it builds the project, runs the tests, starts the program and looks whether its window shows
+   something. A stub in place of code is named, and the AI goes on.
+5. **One step takes it back.** The project is kept before each message, without git.
 
-A project you already have works too: Karkas cuts its code into blocks and leaves the files where they are.
+A project you already have works too: Karkas cuts its code into blocks and leaves the files where they are. If you would rather give the
+work to several models, a strong one that designs and cheap ones that write, Karkas has [agents of its own](docs/features.md#the-agents).
 
 ## Start
 
@@ -53,20 +55,20 @@ A project you already have works too: Karkas cuts its code into blocks and leave
 - **Windows** 10/11: unpack and run `karkas-gui.exe`, with `karkas.exe` next to it. This port is new: an earlier version ran on a real
   Windows 11, this one was checked under wine only.
 
-**2. Connect an AI**: Project → AI connections. Karkas finds what your computer has: a key (Anthropic, OpenAI, Gemini, DeepSeek,
-OpenRouter), a local server (Ollama, LM Studio) or a program on your subscription (Claude Code, Cursor, Codex and others). Keys stay in the
-environment, never in a file of the project.
+**2. Make a project**: Start page → New project. For code you already have: New project → Import project.
 
-**3. Make a project**: Start page → New project, and tell the chat what the program shall do. For code you already have: New project →
-Import project.
+**3. Connect your AI** with the button Karkas shows, open it in the folder of the project and say what the program shall do. No key is needed.
+For the agents of Karkas: Project → MCP → Who does the work, then Project → AI connections for a key (Anthropic, OpenAI, Gemini, DeepSeek,
+OpenRouter), a local server (Ollama, LM Studio) or a program on your subscription. Keys stay in the environment, never in a file of the project.
 
 The same in a terminal:
 
 ```sh
 karkas init myproj --idea "a WAV mixer with effects"
 cd myproj
-karkas ai               # which AI there is, and how to connect one
-karkas talk "plan it"   # the chat; karkas gui opens the window
+karkas ai connect claude   # or cursor, codex, ...; then tell it in its own chat what you want
+karkas done                # is it done? what is missing?
+karkas undo                # the project as it was before the last message
 ```
 
 ## What else is there
@@ -81,7 +83,6 @@ karkas talk "plan it"   # the chat; karkas gui opens the window
 - **Several projects at once**, as tabs over the schema.
 - **[Checks in pull requests](docs/github-action.md)**: what a change did to the schema and where the code left it.
 - **[Notes](docs/features.md#the-window)**: a folder of Markdown files as a graph of links.
-- **[Your own AI client](docs/features.md#the-agents)** can work with the schema through MCP.
 
 Everything else is in [the full list](docs/features.md). To build Karkas yourself: [docs/building.md](docs/building.md).
 

@@ -28,6 +28,8 @@ call    edit.copies.snapshot:snapshots
 call    edit.copies.snapshot:write_out
 call    edit.copies.snapshot:take_snapshot
 call    edit.copies.snapshot:snapshot_folder
+call    analysis.drift:imported_calls_missing
+call    analysis.index:cached_facts
 use     analysis.facts
 use     base.os
 use     base.text

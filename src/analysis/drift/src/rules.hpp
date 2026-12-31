@@ -19,7 +19,8 @@ void cards(CodeMap& m, CheckOutput& out);
 // D08: a leaf without tests.
 void tests(CodeMap& m, CheckOutput& out);
 // D10: a call link the caller's code never makes (docs/adr/0085): the card promises a connection that is not there.
-void calls_made(CodeMap& m, CheckOutput& out);
+// Of the imported blocks when `imported`, else of the others.
+void calls_made(CodeMap& m, CheckOutput& out, bool imported = false);
 // D13: a function an api/ declares and no file of the project writes (docs/adr/0123): it builds until somebody calls it.
 void bodies(CodeMap& m, CheckOutput& out);
 // D11: a page that loads a file nobody wrote, or a module as a classic script (docs/adr/0086): the browser shows an

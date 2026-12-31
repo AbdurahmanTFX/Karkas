@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "kk/analysis/analyzer.hpp"
+#include "kk/analysis/drift.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/model.hpp"
@@ -14,11 +15,11 @@
 namespace kk::analysis::rules {
 
 // Only where both sides have code: a design has its links before its code.
-void calls_made(CodeMap& m, CheckOutput& out) {
+void calls_made(CodeMap& m, CheckOutput& out, bool imported) {
   std::map<std::string, std::set<std::string>> made;  // block -> the names its code calls
   std::map<std::string, std::vector<std::string>> code_of;
   for (const auto& f : m.facts.files) {
-    if (f.role != "impl" || f.skeleton || f.block.empty()) continue;
+    if ((f.role != "impl" && !(imported && f.role == "api")) || f.skeleton || f.block.empty()) continue;  // imported code calls from its headers too
     code_of[f.block].push_back(f.path);
     auto it = m.facts.facts.find(f.path);
     if (it == m.facts.facts.end()) continue;
@@ -31,7 +32,7 @@ void calls_made(CodeMap& m, CheckOutput& out) {
     // A link through a queue or an adapter (via=) is not made by name.
     if (l.kind != project::LinkKind::Call || l.dst_port.empty() || !l.via.empty()) continue;
     const auto* from = m.schema.find(l.src_block);
-    if (from == nullptr || from->external() || !code_of.contains(l.src_block)) continue;
+    if (from == nullptr || from->external() != imported || !code_of.contains(l.src_block)) continue;
     if (!m.has_api(l.dst_block) && !code_of.contains(l.dst_block)) continue;
     if (made[l.src_block].contains(l.dst_port)) continue;
     auto [it, fresh] = named.try_emplace(l.src_block);
@@ -49,3 +50,14 @@ void calls_made(CodeMap& m, CheckOutput& out) {
 }
 
 }  // namespace kk::analysis::rules
+
+namespace kk::analysis {
+
+std::vector<project::Issue> imported_calls_missing(const project::Schema& schema, const IndexFacts& facts) {
+  CodeMap code(schema, facts);
+  CheckOutput out;
+  rules::calls_made(code, out, true);
+  return std::move(out.issues);
+}
+
+}  // namespace kk::analysis

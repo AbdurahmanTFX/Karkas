@@ -1768,3 +1768,16 @@
 - Readers of data without a link count as dependents, the tests of a group run, D09 looks at what a call is made on, the answer to a proposal is short, six notes on a card.
 - Found on the way: the short form of a build log left out the linker's line about a function that is there twice, and a project without a test command lost the note on what its build leaves out. Both repaired.
 - Checked: 2202 of 2202 tests on Linux, `karkas check` 0 errors and 25 warnings as before. 20 unusual `CMakeLists.txt`: 18 programs build with the new block, two stay for people (a target made by a function, by a loop). 20 build commands: 16 are read, of the other four Karkas says that it does not know (a script with variables, Python, a shell substitution, a makefile that wipes its output). `pkg-config` in a compiler call is read, by a test. On a copy of the imported game `game.scenes.house` gets into the program and its own linker errors show. On the project of the report the false D09 are gone and `rules.shift` names its readers. Not checked: that project through the MCP server, a run with a paid model, Windows.
+
+## Karkas as a tool of the user's own AI (2026-12-31, ADR 0122 and 0123)
+
+- The user's word: `for-birthday` took hours, asked all the time and came out broken. Why not make Karkas a tool: it gives the schema and its logic, an ordinary chat does the work, and no "Karkas AI" is needed. Then: do all that is planned.
+- **Mode "tool"** (`[agents] mode`), the way of every new project: Claude Code, Codex, Cursor or another client works in its own chat with 31 tools of Karkas, the agents of Karkas are off. Projects made before keep them. A change of the schema that passes its check is applied at once; it waits for a person when the switch is off or imported code would lose a function others call.
+- **`karkas done` / `kk_done`**: the program says whether the work is done. Cards against code, build, tests, the started program and its window under Xvfb, all compared with the snapshot before the task. New for it: D13 (declared, written nowhere), test files that check nothing or that no build takes, calls that imported code lost.
+- **`karkas undo`**: the project is kept before each message, 20 times, outside of the project and without git.
+- **The hooks of Claude Code** take the snapshot and send a chat back that changed the program and was not checked, twice at most. A question or an answer is never held up.
+- **The first change says the language**, a taken block says whom it is handed (`takes=`), an entry block is reminded of what its card does not say. `login` of the library is version 2.
+- **The window**: the panel "Task" in the place of the chat, marks on the schema, "Go back" with the files that are lost by it. The group "Karkas AI" is gone from the settings.
+- Tried on a copy of that game with its sources put together again, by a client without a model: the emptied first screen is an empty window, the emptied fishing scene a stub by name, the hook holds twice and then tells the user, `karkas undo` brings every file back byte for byte. The whole check takes 9 to 13 seconds there.
+- Not done, since it spends the subscription of the user: a small game and a small delivery service by Claude Code in this mode, with and without Karkas. The agents stay in the program until that is measured.
+

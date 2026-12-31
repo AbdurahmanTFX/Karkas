@@ -113,6 +113,11 @@ Result<Done> check_done(const fs::path& root_in, const project::Config& cfg, con
       if (auto was = standing(old.dir, project::karkas_dir(root) / "index.db")) before = std::move(*was);
     }
     f.before = before.issues;
+    for (const auto& i : now->imported_calls) {  // what the work took away: a card read from code may name more than is found in it
+      const auto* was = before.schema.find(i.block);
+      const auto same = [&](const project::Issue& x) { return x.block == i.block && x.message == i.message; };
+      if (was != nullptr && was->external() && std::ranges::none_of(before.imported_calls, same)) f.now.push_back(i);
+    }
     const auto changed = edit::changed_since(root, from);
     if (!changed) return std::unexpected(changed.error());
     auto files = changed->added;
