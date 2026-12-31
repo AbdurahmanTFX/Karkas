@@ -153,10 +153,14 @@ call    shop.taking:tidy
 call    shop.catalogue:own_blocks
 call    shop.proving:apart
 call    shop.online:unpack
-call    edit.export:export_zip
 call    shop.catalogue:dictionary
 call    shop.online:freshen
 call    shop.account:load_account
+call    edit.copies.export:export_zip
+call    edit.copies.snapshot:take_snapshot
+call    edit.copies.snapshot:restore
+call    edit.copies.snapshot:snapshots
+call    edit.copies.snapshot:undo_target
 use     base.os
 use     base.templates
 use     base.text

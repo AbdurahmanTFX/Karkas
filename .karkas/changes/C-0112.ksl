@@ -1,0 +1,69 @@
+@change C-0112
+from    mcp
+reason  The group edit has nine children again: what takes the files of a project out of it is a group of its own
+status  approved
+--- diff
+- @block edit.export
+- @block edit.snapshot
++ @block edit.copies
++ purpose the files of a project taken out of it: to send, to come back to
++ kind    group
++ @block edit.copies.export
++ purpose a project or one block of it as a zip, to keep or to send
++ kind    leaf
++ thread  any
++ fn      going_out(root, choice) -> Result<Outgoing>
++ fn      export_file(root, what) -> filesystem::path
++ fn      export_zip(root, what, file, step) -> Result<Zipped>
++ call    analysis.facts:collect_code_files
++ call    base.zip:write_zip
++ use     base.os
++ use     base.text
++ use     project.model
++ use     project.schema
++ inv     what git leaves out stays out, unless the whole folder was asked for
++ inv     a block brings the blocks it uses, what it lies in keeps its place
++ @block edit.copies.snapshot
++ purpose the project as it was before each task, and the way back to it
++ kind    leaf
++ thread  any
++ est     M
++ fn      take_snapshot(root, label, chat) -> Result<Snapshot>
++ fn      snapshots(root) -> Result<vector<Snapshot>>
++ fn      changed_since(root, id) -> Result<Changed>
++ fn      undo_target(root) -> Result<string>
++ fn      restore(root, id) -> Result<Restored>
++ fn      write_out(root, id, to) -> VoidResult
++ fn      fingerprint(root) -> Result<string>
++ fn      snapshot_folder(root) -> fs::path
++ call    edit.copies.export:going_out
++ use     base.os
++ use     base.text
++ inv     before an undo the project is kept as it is; when that fails nothing is changed
++ inv     a file too big to keep and one git leaves out are neither changed nor deleted
++ inv     nothing is written outside of the project
+~ @block apps.gui.shell.frame
+- call    edit.export:going_out
++ call    edit.copies.export:going_out
+- call    edit.export:export_zip
++ call    edit.copies.export:export_zip
+~ @block apps.cli
+- call    edit.export:export_zip
++ call    edit.copies.export:export_zip
+- call    edit.snapshot:take_snapshot
++ call    edit.copies.snapshot:take_snapshot
+- call    edit.snapshot:restore
++ call    edit.copies.snapshot:restore
++ call    edit.copies.snapshot:snapshots
++ call    edit.copies.snapshot:undo_target
+~ @block build.done
+- call    edit.snapshot:changed_since
++ call    edit.copies.snapshot:changed_since
+- call    edit.snapshot:fingerprint
++ call    edit.copies.snapshot:fingerprint
+- call    edit.snapshot:snapshots
++ call    edit.copies.snapshot:snapshots
+- call    edit.snapshot:write_out
++ call    edit.copies.snapshot:write_out
+~ @block build.screenshot
++ fn      all_told(looks) -> optional<Seen>

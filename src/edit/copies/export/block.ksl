@@ -1,4 +1,4 @@
-@block edit.export
+@block edit.copies.export
 purpose a project or one block of it as a zip, to keep or to send
 kind    leaf
 thread  any
