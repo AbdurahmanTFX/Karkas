@@ -30,6 +30,7 @@ call    edit.copies.snapshot:take_snapshot
 call    edit.copies.snapshot:snapshot_folder
 call    analysis.drift:imported_calls_missing
 call    analysis.index:cached_facts
+call    build.border:check_borders
 use     analysis.facts
 use     base.os
 use     base.text

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "kk/base/error.hpp"
+#include "kk/build/border.hpp"
 #include "kk/build/look.hpp"
 #include "kk/build/testing.hpp"
 #include "kk/edit/snapshot.hpp"
@@ -19,7 +20,7 @@
 
 namespace kk::build {
 
-// What is still to do. kind: errors | build | tests | stub | no-body | unwritten | untested | start | empty-window.
+// What is still to do. kind: errors | build | tests | border | behaviour | stub | no-body | unwritten | untested | start | empty-window.
 struct Missing {
   std::string kind;
   std::string block;  // "" = the project
@@ -50,6 +51,8 @@ struct Found {
   std::vector<Test> idle_tests;             // test files that check nothing
   std::vector<Test> left_out;               // test files no target compiles
   std::vector<std::string> known;           // blocks with an open bug ticket
+  std::vector<BorderState> borders;         // of the pieces cut out of old code whose code changed (docs/adr/0124)
+  std::vector<std::string> in_box;          // changed files of code nobody has cut
   bool building = false;                    // the task wrote the first code of a block: what was designed is being built
   TestRun tests;
   Look look;

@@ -104,6 +104,7 @@ Result<Done> check_done(const fs::path& root_in, const project::Config& cfg, con
   f.now = now->issues;
   Standing before;
   std::set<std::string> known_before;
+  std::vector<std::string> recoded;  // the blocks with another code, not only another card
   if (!from.empty()) {
     const Old old;
     if (old.dir.empty()) return fail("done", "there is no folder for the project as it was: the folder for temporary files cannot be written");
@@ -127,6 +128,14 @@ Result<Done> check_done(const fs::path& root_in, const project::Config& cfg, con
     files.insert(files.end(), changed->edited.begin(), changed->edited.end());
     files.insert(files.end(), changed->removed.begin(), changed->removed.end());
     f.changed = blocks_of(files, *now, before);
+    for (const auto& path : files) {
+      const auto it = std::ranges::find(now->files, path, &analysis::CodeFile::path);
+      const auto* b = it == now->files.end() ? nullptr : now->schema.find(it->block);
+      if (b != nullptr && b->box == project::Box::Open) f.in_box.push_back(path);
+    }
+    std::ranges::sort(f.in_box);
+    std::erase_if(files, [](const std::string& path) { return path.ends_with("block.ksl"); });
+    recoded = blocks_of(files, *now, before);
   } else {
     for (const auto& b : now->schema.blocks) f.changed.push_back(b.id);
     std::ranges::sort(f.changed);
@@ -149,7 +158,12 @@ Result<Done> check_done(const fs::path& root_in, const project::Config& cfg, con
   if (!run) return std::unexpected(run.error());
   f.tests = std::move(*run);
   f.left_out = with_blocks(f.tests.tests_left_out, *now);
-  if (f.tests.build_ok && f.tests.cut.empty()) f.look = look_at(now->schema, cfg);
+  if (f.tests.build_ok && f.tests.cut.empty()) {
+    f.look = look_at(now->schema, cfg);
+    auto borders = check_borders(root, from, recoded);
+    if (!borders) return std::unexpected(borders.error());
+    f.borders = std::move(*borders);
+  }
   auto out = judge(f);
   if (sources_print(*now) != print) out.missing.insert(out.missing.begin(), {"build", "", "files changed during the check, run it again"});
   out.since = from;

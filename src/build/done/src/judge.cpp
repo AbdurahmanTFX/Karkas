@@ -122,9 +122,34 @@ void looked(const Found& f, Done& out) {
   }
 }
 
+// Pieces cut out of old code (docs/adr/0124): what others know of them holds, or a person says that it may be another one.
+void borders(const Found& f, Done& out) {
+  for (const auto& b : f.borders) {
+    const auto said = b.output.empty() ? std::string() : ": " + last_lines(b.output, 8);
+    switch (b.is) {
+      case AtBorder::Same: break;
+      case AtBorder::NotCovered: out.notes.push_back(fmt::format("the border of {} is not covered: {}", b.block, b.output)); break;
+      case AtBorder::NoTest:
+        out.missing.push_back({"border", b.block, fmt::format("its code changed and nothing holds what others rely on. Write tests of what it did before your change in tests/border/{}/, and "
+                                                              "say on its card how they run: border \"<command>\", or border none \"<why>\" where no test can reach", b.block)});
+        break;
+      case AtBorder::BadTest:
+        out.missing.push_back({"border", b.block, "the test of its border fails on the code as it was before this task, so it says nothing about your change. It has to say what the code did; "
+                                                  "a test of something new belongs elsewhere" + said});
+        break;
+      case AtBorder::Changed:
+        if (b.accepted) out.notes.push_back(fmt::format("{} behaves in another way than before, a person accepted it; the test of its border still tells the old one, change it with the next task", b.block));
+        else out.missing.push_back({"behaviour", b.block, fmt::format("the test of its border passed on the code before this task and fails on yours{}. Repair it; when the user wants it so, ask them "
+                                                                      "with kk_done(ask): they accept it with karkas accept {}", said, b.block)});
+        break;
+    }
+  }
+  if (!f.in_box.empty()) out.notes.push_back("changed inside the uncut code: " + several(f.in_box, 5));
+}
+
 // What keeps the program from running comes first.
 void in_order(std::vector<Missing>& missing) {
-  static constexpr std::array<std::string_view, 9> kOrder = {"build", "start", "empty-window", "errors", "tests", "stub", "no-body", "unwritten", "untested"};
+  static constexpr std::array<std::string_view, 11> kOrder = {"build", "start", "empty-window", "errors", "tests", "behaviour", "border", "stub", "no-body", "unwritten", "untested"};
   std::ranges::stable_sort(missing, {}, [](const Missing& m) { return std::ranges::find(kOrder, m.kind) - kOrder.begin(); });
 }
 
@@ -143,6 +168,7 @@ Done judge(const Found& f) {
   }
   if (build(f, out)) {
     tests(f, out);
+    borders(f, out);
     looked(f, out);
   }
   in_order(out.missing);

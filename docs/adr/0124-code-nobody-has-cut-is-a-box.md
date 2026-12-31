@@ -29,6 +29,14 @@ made for nothing, and its errors are Karkas's errors, not those of the code.
    and only C, C++, Python and JavaScript say what a function writes.
 8. A variable written on both sides is no border a test could hold: the file that owns it is taken along, up to three times, then the cut is
    refused with the names. The tests of the old code lie in no box; those that name a function of the piece are listed.
+9. **The test of a border runs on the old and the new code.** `karkas done` lays the code of the snapshot this task began with into
+   `<data folder>/karkas/old/<project>/`, puts the present `tests/border/<id>/` over it and runs the command of the card there and in the
+   project. It fails there: the test says nothing about the change (`border`). It passes there and fails here: the piece behaves in another
+   way (`behaviour`). No test yet: `border`. `border none "<why>"` is a note. Asked only of pieces whose code changed.
+10. Another behaviour passes when a person says so: `karkas accept <block>` or the button in the window, for exactly this code and these tests.
+    There is no tool of the MCP server for it and the instructions say who decides; an AI with a terminal could still call it, as it could
+    `karkas approve`.
+11. Changed code in the box itself holds nothing, the answer names the files.
 
 ## Consequences
 
