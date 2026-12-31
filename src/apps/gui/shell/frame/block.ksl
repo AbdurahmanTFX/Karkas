@@ -60,6 +60,8 @@ call    shop.packing:refusal
 call    apps.gui.work.model:pack_block via=queue
 call    edit.copies.export:going_out
 call    edit.copies.export:export_zip
+call    apps.gui.panels.task:draw_window
+call    apps.gui.work.model:check_done via=queue
 use     base.text
 use     project.config
 use     project.model

@@ -8,8 +8,11 @@
 #include "kk/base/error.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/platform.hpp"
+#include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
+#include "kk/build/done.hpp"
 #include "kk/build/run.hpp"
+#include "kk/edit/snapshot.hpp"
 #include "kk/edit/changes.hpp"
 #include "kk/edit/edit.hpp"
 #include "kk/edit/marks.hpp"
@@ -63,6 +66,30 @@ extern char** environ;
 #endif
 
 namespace kk::gui {
+
+// `karkas done` beside the window: it builds and tests, which may take minutes. Closing the window ends it.
+struct Worker::Check {
+  std::atomic<bool> stop = false;
+  std::thread thread;
+  ~Check() {
+    stop = true;
+    if (thread.joinable()) thread.join();
+  }
+};
+
+namespace {
+
+// What changes when a snapshot is taken or a check ends; neither is seen by the watcher of the project.
+std::pair<fs::file_time_type, fs::file_time_type> work_stamp(const fs::path& root) {
+  std::error_code ec;
+  const auto of = [&](const fs::path& p) {
+    const auto t = fs::last_write_time(p, ec);
+    return ec ? fs::file_time_type::min() : t;
+  };
+  return {of(build::done_file(root)), of(edit::snapshot_folder(root))};
+}
+
+}  // namespace
 
 Worker::Worker(fs::path root, project::Config cfg, std::function<void()> wake)
     : root_(std::move(root)), cfg_(std::move(cfg)), wake_(std::move(wake)) {
@@ -395,6 +422,59 @@ void Worker::reject_change(const std::string& id) {
     edit::ChangeStore store(root_);
     auto r = store.set_status(id, "rejected");
     message_ = r ? id + " " + tr("rejected") : r.error().message;
+    files_changed_ = true;
+  });
+}
+
+void Worker::check_done(const fs::path& karkas) {
+  change([this, karkas] {
+    if (check_) return;
+    check_error_.clear();
+    check_ = std::make_unique<Check>();
+    check_->thread = std::thread([this, karkas, c = check_.get()] {
+      base::RunOptions o;
+      o.argv = {karkas.string(), "-C", root_.string(), "done"};
+      o.cwd = root_;
+      o.timeout = std::chrono::milliseconds(0);
+      o.clean_env = false;  // as somebody would type it
+      o.stop = [c] { return c->stop.load(); };
+      const auto began = base::unix_now();
+      const auto r = base::run(o);
+      std::string error;
+      if (!r) error = r.error().message;
+      else if (const auto d = build::last_done(root_); !d || !d->checked || d->at < began) error = std::string(base::trim(r->output));  // it could not be made
+      post([this, error = std::move(error)] {
+        check_.reset();
+        check_error_ = error;
+        files_changed_ = true;
+      });
+    });
+  });
+}
+
+void Worker::look_back(const std::string& snapshot) {
+  post([this, snapshot] {
+    back_ = {.id = snapshot, .lost = {}, .error = {}};
+    if (auto c = edit::changed_since(root_, snapshot)) back_.lost = std::move(*c);
+    else back_.error = c.error().message;
+  });
+}
+
+void Worker::go_back(const std::string& snapshot) {
+  change([this, snapshot] {
+    back_ = {};
+    if (check_) {
+      message_ = tr("The project is being checked: go back when that has ended");
+      return;
+    }
+    const auto r = edit::restore(root_, snapshot);
+    if (r) {
+      undo_.clear();  // they were made in what is no longer there
+      pending_.reset();
+      message_ = fmt::format(fmt::runtime(tr("The project is as it was at {}. What was there is kept as {}")), r->from, r->before);
+    } else {
+      message_ = r.error().message;
+    }
     files_changed_ = true;
   });
 }
@@ -934,6 +1014,9 @@ Outcome Worker::outcome(std::uint64_t reading) {
   o.note_inserts = inserts_;
   o.took = took_;
   o.packed = packed_;
+  o.checking = check_ != nullptr;
+  o.check_error = check_error_;
+  o.back = back_;
   return o;
 }
 
@@ -947,6 +1030,7 @@ void show_project(Model& m, const Reading& r) {
   m.reading = r.asked;
   m.runs = r.runs;
   m.changes = r.changes;
+  m.work = r.work;
   m.notes = r.notes;
   m.note_texts = r.note_texts;
   m.proposals = r.proposals;
@@ -1061,6 +1145,7 @@ void Worker::loop() {
   std::uint64_t jobs_need = 0;  // the first one that knows what the jobs did
   std::uint64_t jobs_done = 0;
   WorkProfile profile;
+  auto stamp = work_stamp(root_);
   while (true) {
     Request req;
     std::deque<std::function<void()>> jobs;
@@ -1074,6 +1159,11 @@ void Worker::loop() {
       dirty_ = news_ = false;
       req = req_;
       jobs.swap(jobs_);
+    }
+    if (const auto now = work_stamp(root_); !woke && reading && reading->tool && now != stamp) {
+      stamp = now;
+      reader.read(++asked);
+      continue;
     }
     // Timer tick: only the "agent working" markers can change without a file event the watcher sees (14.8).
     if (!woke && (!reading || same_runs(models::active_runs(root_), active_))) continue;

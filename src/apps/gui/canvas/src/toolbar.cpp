@@ -78,6 +78,7 @@ void Toolbar::tools(const Model& m) {
   if (ui::icon_button("tb_fit", Icon::Fit, tr("Fit to view"))) s_.ask.fit_frames = 1;
   ImGui::SameLine(0, 4);
   lock_button();
+  if (s_.tool) return;  // the AI is the user's own, nothing to choose
   line();
   model_chip(m);
 }

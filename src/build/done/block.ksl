@@ -13,6 +13,8 @@ fn      to_json(done) -> string
 fn      hold(input) -> Hold
 fn      message_came(root, input) -> void
 fn      turn_ends(root, cfg, input) -> string
+fn      work_now(root, schema) -> Work
+fn      done_file(root) -> std::filesystem::path
 call    analysis.index:update
 call    analysis.index:take_facts
 call    build.screenshot:look_at

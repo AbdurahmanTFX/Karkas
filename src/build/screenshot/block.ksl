@@ -17,6 +17,7 @@ fn      look_at(schema, cfg) -> Look
 fn      crashed_with(exit_code) -> bool
 fn      all_told(looks) -> optional<Seen>
 call    build.testing:run_target
+call    build.testing:sole_program
 use     base.os
 use     base.text
 use     project.config

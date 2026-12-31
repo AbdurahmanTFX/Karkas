@@ -170,6 +170,13 @@ TEST_CASE("tool: a new project waits for the user's AI, a key that lies about ch
   CHECK(base::contains(read(g.t / "own/karkas.toml"), "\"api\""));
 }
 
+TEST_CASE("tool: connecting a client says nothing of a model for Karkas's own agents") {
+  Game g;
+  const auto said = g.karkas("ai connect claude");
+  CHECK(base::contains(read(g.root / ".mcp.json"), "karkas"));
+  CHECK_FALSE_MESSAGE(base::contains(said, "added [models."), said);
+}
+
 TEST_CASE("tool: a message, a stub, the gate, and the way back") {
   Game g;
   const auto chat = json{{"session_id", "c1"}, {"prompt", "make the points blue"}}.dump();

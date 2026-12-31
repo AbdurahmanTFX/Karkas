@@ -29,6 +29,7 @@
 #include "kk/gui/side_bar.hpp"
 #include "kk/gui/sketch_layer.hpp"
 #include "kk/gui/state.hpp"
+#include "kk/gui/task_panel.hpp"
 #include "kk/gui/terminal_panel.hpp"
 #include "kk/gui/tiles.hpp"
 #include "kk/gui/toolbar.hpp"
@@ -70,6 +71,7 @@ class Ui {
  private:
   void draw_without_model(const std::string& message);  // the project is being read, or could not be
   void show_chosen_change(const Model& m);
+  void show_work(const Model& m);
   void draw_status_bar(const Model* m);
   void draw_look_bar(const Model* m);
   void draw_loading(const Area& area);
@@ -86,6 +88,7 @@ class Ui {
   Canvas canvas_{s_, book_, marks_, design_, layer_};
   Toolbar toolbar_{s_, ai_, design_, layer_, canvas_};
   ChatPanel chat_{s_, ai_, design_, tiles_};
+  TaskPanel task_{s_, ai_, tiles_, find_karkas_cli()};
   RunPanel run_{s_, ai_, tiles_};
   TerminalPanel terminal_{s_};
   BottomPanel bottom_{s_, ai_, tiles_, run_, terminal_};
@@ -93,7 +96,7 @@ class Ui {
   LibraryAccount account_{s_, [this] { return ai_.cfg().shop.library; }, find_karkas_cli()};
   LibraryPanel library_{s_, account_, [this] { return ai_.status().ready ? std::string() : ai_.status().text; }, find_karkas_cli()};
   SideBar side_{s_, book_, tiles_, library_};
-  EditorPanel editor_{s_, book_, canvas_, toolbar_, chat_, library_};
+  EditorPanel editor_{s_, book_, canvas_, toolbar_, chat_, task_, library_};
   AiPages ai_pages_{s_, ai_};
   SettingsWindow settings_window_{s_, ai_, ai_pages_, account_};
   Dialogs dialogs_{s_, book_, marks_};

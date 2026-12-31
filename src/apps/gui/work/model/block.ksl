@@ -30,6 +30,9 @@ fn      take_nodes(nodes, how) -> void
 fn      only_look() -> void
 fn      tidy_library() -> void
 fn      pack_block(id) -> void
+fn      check_done(karkas) -> void
+fn      look_back(snapshot) -> void
+fn      go_back(snapshot) -> void
 call    analysis.cmake:has_own_cmake
 call    analysis.index:block
 call    analysis.index:open
@@ -61,6 +64,12 @@ call    shop.catalogue:open_shop
 call    shop.taking:take
 call    shop.online:news
 call    shop.packing:pack
+call    build.done:work_now
+call    build.done:last_done
+call    build.done:done_file
+call    edit.copies.snapshot:changed_since
+call    edit.copies.snapshot:restore
+call    edit.copies.snapshot:snapshot_folder
 use     base.markdown
 use     base.os
 use     base.text

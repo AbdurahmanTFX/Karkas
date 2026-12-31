@@ -17,6 +17,8 @@ the game had to be put together again from the records of the agents. A person w
 - `karkas undo` goes back to the newest snapshot the project differs from. What was there is kept first; when that cannot be done nothing is
   changed. A second `karkas undo` goes one further back and not into what the first one left behind.
 - What the window and the chats remember of themselves (places of blocks, the talk, `now`) is no part of it.
+- What connects an AI to the project (`.mcp.json`, `.claude/settings.json` and the like) and was made after a snapshot stays: an undo that took it
+  away would take the next snapshot away too, silently. What a snapshot holds of these files comes back like the rest.
 
 ## Consequences
 

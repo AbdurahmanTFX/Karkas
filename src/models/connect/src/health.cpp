@@ -82,8 +82,10 @@ namespace {
 AiHealth client_health(const DiscoverOptions& opts) {
   AiHealth h;
   std::vector<std::string> names;
+  std::string any;
   for (const auto& c : discover_clients(opts)) {
     if (!c.connected) continue;
+    if (c.id == "generic") any = c.name;
     if (c.dead_command.empty()) {
       names.push_back(c.name);
       continue;
@@ -94,6 +96,7 @@ AiHealth client_health(const DiscoverOptions& opts) {
   }
   if (!names.empty()) {
     h.state = AiHealth::State::Ready;
+    if (names.size() > 1) std::erase(names, any);  // the file of another one that is named already
     h.summary = base::join(names, ", ");
     return h;
   }

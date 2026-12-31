@@ -7,12 +7,13 @@ into the program: Start page → Reference, or Settings → Reference.
 
 | Button | What opens |
 |---|---|
-| New project | an empty folder becomes a project; the first message of its chat is your idea |
+| New project | an empty folder becomes a project; you tell your AI what to build |
 | New project → Import project | Karkas reads the code of a folder and proposes blocks over it; the files stay where they are |
 | Open folder | a project opens at once; any other folder becomes a project |
 | New notes | a folder of Markdown notes linked by `[[name]]` |
 
-An empty project opens with the chat. Describe the program in your own words and talk it over with the AI. When you say
+An empty project opens with the panel Task (see below): connect your AI there and tell it in its own chat what to build. The blocks
+it designs come here. Where the agents of Karkas work instead, it opens with their chat: talk the program over, and when you say
 that it shall be built, the architect answers with blocks, you approve them, and only then is anything written.
 
 ## Several projects
@@ -73,6 +74,25 @@ editor_command = "code -g {file}:{line}"
 Agents never edit the schema themselves. They propose a change (`C-0012`), you see it as ghosts on the schema and
 as lines `+` and `-`, and approve or reject it. You can edit the text of a change before that:
 `~ @block <id>` chooses a card, `+ line` adds, `- line` removes. Undo brings the previous state back.
+
+## Task
+
+In a new project your AI works in its own chat (Claude Code, Codex, Cursor and others) and Karkas is its tool. In the place of the chat
+stands the panel Task: what that AI is at.
+
+- **Your AI**: which one works here, or a button that connects it.
+- **Changes now**: the blocks that changed since your last message to it. On the schema they have a yellow dot.
+- **Is it done?** Karkas answers by looking: the cards against the code, the build, the tests, whether the program starts and shows
+  something in its window. "Check now" asks again. A block the answer names has a red edge on the schema. The AI gets the same answer. When
+  it wants to end without having asked, it is sent back, twice at most; then you are told what is missing.
+- **Changes of the schema**: approved by themselves while the switch is on, else with "Approve" and "Reject" here.
+- **The way back**: the project is kept before each message to your AI. "Go back" first names the files that are lost by it. What is there
+  now is kept as well, so this step can be taken back too.
+
+"Give to your AI" and "Copy it for your AI" put a request into the clipboard, for the chat of your AI.
+
+Project → MCP → "Who does the work" changes between your AI and the agents of Karkas. The sections Chat and Tickets are about these agents.
+A project made before keeps them until you change it.
 
 ## Chat
 
@@ -203,7 +223,8 @@ block goes out, with the blocks it uses, and the archive opens in Karkas as a pr
 
 ## Connecting an AI
 
-Project → AI connections. One is enough; several can share the work.
+Project → AI connections. Where your AI does the work (see Task), it only has to be connected: no key, no choice of models. The rest of
+this section is about the agents of Karkas. One AI is enough for them; several can share the work.
 
 - **API**: Anthropic or anything compatible with OpenAI. Karkas keeps the *name* of the environment variable with
   the key, never the key. `export DEEPSEEK_API_KEY=...` before starting Karkas.
@@ -215,7 +236,6 @@ Project → AI connections. One is enough; several can share the work.
   "On this computer" has Disconnect in place of its state: a client loses Karkas and its AI leaves the project; a key
   or a local server takes its AIs (`[models.*]` of that provider) out of the project. The roles, levels and blocks
   that used them go back to their defaults.
-- **Karkas AI**: does the schema work on the Karkas Hub. Optional.
 
 Project → Who works where: a block beats its level, a level beats the role. The rest takes the default of its role.
 

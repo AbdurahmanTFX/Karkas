@@ -1,0 +1,25 @@
+@block apps.gui.panels.task
+purpose what the AI of the user is at: its changes, the check, the way back
+kind    leaf
+thread  main
+est     M
+fn      draw_window(m) -> void
+fn      draw(m, inside_editor) -> void
+call    apps.gui.panels.tiles:begin
+call    apps.gui.panels.tiles:alone
+call    apps.gui.panels.tiles:header
+call    apps.gui.state:cfg
+call    apps.gui.work.model:approve_change via=queue
+call    apps.gui.work.model:reject_change via=queue
+call    apps.gui.work.model:check_done via=queue
+call    apps.gui.work.model:look_back via=queue
+call    apps.gui.work.model:go_back via=queue
+call    analysis.index:block
+use     base.text
+use     project.config
+use     project.model
+use     project.records
+use     project.schema
+use     apps.gui.look
+use     apps.gui.widgets
+inv     nothing of the project goes back before the files that are lost by it were named

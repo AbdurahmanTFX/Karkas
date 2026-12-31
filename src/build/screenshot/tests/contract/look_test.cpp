@@ -132,6 +132,23 @@ TEST_CASE("look: a program that ends, crashes or stays") {
   CHECK(*stays.window == Seen::Nothing);
 }
 
+TEST_CASE("look: the one program of a project's own build is started, and karkas.toml stays as it is") {
+  Program p("");
+  write(p.d / "CMakeLists.txt", "project(look CXX)\nadd_executable(game main.cpp)\n");
+  CHECK_FALSE(p.look().started);  // nothing is built yet
+  std::filesystem::create_directories(p.d / "build");
+  std::filesystem::copy_file("/bin/sleep", p.d / "build/game");
+  const auto one = p.look();
+  CHECK_MESSAGE(one.started, one.why);
+  CHECK(one.ended);  // sleep without a number of seconds
+  CHECK(one.exit_code == 1);
+  CHECK_FALSE(std::filesystem::exists(p.d / "karkas.toml"));
+  std::filesystem::copy_file("/bin/sleep", p.d / "build/editor");
+  const auto two = p.look();
+  CHECK_FALSE(two.started);
+  CHECK_MESSAGE(base::contains(two.why, "[project] run_command"), two.why);
+}
+
 TEST_CASE("look: a program that dies because there is no screen for it is not called broken") {
   TempDir bin{"look_bin"};
   std::filesystem::create_symlink("/bin/sh", bin / "sh");

@@ -23,9 +23,16 @@ namespace {
 
 // What the window and the chats remember of themselves: it is no work, and an undo leaves it alone.
 bool is_of_the_window(std::string_view path) {
-  static constexpr std::array<std::string_view, 7> kFiles = {".karkas/now.ksl", ".karkas/chat.jsonl", ".karkas/cleared.json",
+  static constexpr std::array<std::string_view, 8> kFiles = {".karkas/.gitignore", ".karkas/now.ksl", ".karkas/chat.jsonl", ".karkas/cleared.json",
                                                               ".karkas/bends.json", ".karkas/prototype.json", ".karkas/accepted.json", ".karkas/build.lock"};
   return std::ranges::contains(kFiles, path) || path.starts_with(".karkas/layout/") || path.starts_with(".karkas/cache/") || path.starts_with(".karkas/mcp/") || path.starts_with(".karkas/index.db");
+}
+
+// What gives an AI its Karkas: made after a snapshot it is no part of the work, and without it the next message would have no way back.
+bool connects_an_ai(std::string_view path) {
+  static constexpr std::array<std::string_view, 8> kFiles = {".mcp.json",        ".claude/settings.json", ".cursor/mcp.json",      ".qwen/settings.json",
+                                                              "opencode.json",    ".vscode/mcp.json",      ".gemini/settings.json", ".codex/config.toml"};
+  return std::ranges::contains(kFiles, path);
 }
 
 struct Scan {
@@ -90,8 +97,9 @@ Changed compare(const std::map<std::string, Kept>& was, const std::map<std::stri
   Changed out;
   for (const auto& [path, k] : is) {
     const auto it = was.find(path);
-    if (it == was.end()) out.added.push_back(path);
-    else if (!it->second.same(k)) out.edited.push_back(path);
+    if (it == was.end()) {
+      if (!connects_an_ai(path)) out.added.push_back(path);
+    } else if (!it->second.same(k)) out.edited.push_back(path);
   }
   for (const auto& [path, k] : was) {
     if (!is.contains(path) && !std::ranges::contains(big, path)) out.removed.push_back(path);

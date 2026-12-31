@@ -1,0 +1,9 @@
+@change C-0120
+from    mcp
+reason  The gate starts the one program of a project's own build (ADR 0123)
+status  approved
+--- diff
+~ @block build.testing
++ fn      sole_program(schema, cfg) -> string
+~ @block build.screenshot
++ call    build.testing:sole_program

@@ -11,6 +11,7 @@
 #include "kk/base/text.hpp"
 #include "kk/edit/changes.hpp"
 #include "kk/guarantees/change.hpp"
+#include "kk/project/config.hpp"
 #include "kk/project/notes.hpp"
 #include "kk/project/tickets.hpp"
 #include "work_profile.hpp"
@@ -190,6 +191,12 @@ void Reader::read_now(Own& own, std::uint64_t asked) {
     r->note_texts = read_notes(*r->schema);
     if (auto list = agents::NotesProposalStore(root_).list()) r->proposals = std::move(*list);
     own.profile.mark("notes");
+  }
+  if (r->schema && !r->notes) {
+    const auto cfg = project::load_config(root_);
+    r->tool = cfg && cfg->tool();
+    if (r->tool) r->work = std::make_shared<const build::Work>(build::work_now(root_, *r->schema));
+    own.profile.mark("the work");
   }
   if (auto list = edit::ChangeStore(root_).list()) r->changes = std::move(*list);
   r->tickets = order_of(root_, r->schema.get());

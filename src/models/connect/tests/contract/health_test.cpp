@@ -183,4 +183,6 @@ TEST_CASE("discover: where the AI of the user does the work a connected client i
   CHECK(one.state == models::AiHealth::State::Ready);
   CHECK(one.summary == "Cursor");
   CHECK(one.issues.empty());
+  REQUIRE(models::connect_mcp_client(proj, "claude", opts));  // it reads .mcp.json, which stands for any other client too
+  CHECK(models::check_ai_health(cfg, opts).summary == "Claude Code, Cursor");
 }

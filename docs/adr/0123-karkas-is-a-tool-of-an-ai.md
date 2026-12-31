@@ -52,6 +52,18 @@ What helped there was never the agents. It was the schema a person can read, the
 - The program is looked at six times within `[done] wait_s`, on a screen of its own (Xvfb) where there is one. Without a screen, and for a
   program that needs one, this is a note and not a failure.
 
+## The window
+
+- The panel "Task" stands where the chat was: which AI is connected or a button that connects one, the blocks changed since the last message
+  to it, the last answer to "is it done?" with a button that asks again, the changes of the schema, the way back. On the schema a changed block has a
+  yellow dot, one the answer names a red edge.
+- "Check now" runs `karkas done` as a program of its own: the window goes on, and there is one way in which the question is answered.
+- A request that went to the chat (a sketch, "what is missing here", a ticket, "talk about this block") goes into the clipboard, for the chat of
+  the user's AI. Nothing starts an AI from here.
+- Hidden: the tabs Agents and Costs, the buttons that run tickets, the choice of models, "Who works where".
+- The group "Karkas AI" is gone from the page of the connections in every mode. The sign-in stays, the library uses it.
+- Project → MCP → "Who does the work" goes from one way to the other: my AI, the agents with the chosen AIs, the agents through an MCP client.
+
 ## Consequences
 
 - Without a client that has hooks (Cursor, Codex) only the instructions ask for `kk_done`: nothing holds there.

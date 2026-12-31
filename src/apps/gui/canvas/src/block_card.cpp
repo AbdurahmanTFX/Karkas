@@ -118,6 +118,7 @@ class BlockCard {
     edge(theme::col(theme::mix(theme::kBorderStrong, tint, 0.35f)), 1.0f);
     if (status_ == "failing" || status_ == "drift") edge(status_color(status_), 2.5f);
     if (status_ == "needs_review") edge(theme::col(theme::kOrange), 3.0f);
+    if (row_ != nullptr && s_.lit.missing.contains(unit_)) edge(theme::col(theme::kRed), 2.5f);  // the last check names it (docs/adr/0123)
     if (active_) edge(theme::col(theme::kYellow, static_cast<float>(0.6 + 0.4 * std::sin(s_.pulse * 5.0))), 3.0f);
     if (row_ != nullptr && s_.is_picked(unit_)) {
       edge(theme::col(theme::kAccentSoft), 3.0f);
@@ -189,7 +190,8 @@ class BlockCard {
     mark(x, theme::col(theme::kLift), 0.9f, icon(kind));
     text_at(x + icon_w, y_, name_, inner_w_ - icon_w - dot_w - sock_r_ * 2.5f);
     if (s_.notes) return;  // notes have no status
-    mark(o_.x + inner_w_ - dot_w - sock_r_ * 0.8f, active_ ? theme::col(theme::kYellow) : status_color(status_), 1.0f, icon(Icon::Dot));
+    const bool touched = row_ != nullptr && s_.lit.touched.contains(unit_);
+    mark(o_.x + inner_w_ - dot_w - sock_r_ * 0.8f, active_ || touched ? theme::col(theme::kYellow) : status_color(status_), 1.0f, icon(Icon::Dot));
     float left = o_.x + inner_w_ - dot_w - sock_r_ * 1.2f;  // the marks go left of the dot
     if (c_.marks.pins(unit_) > 0) {                         // a pinned block (docs/adr/0059)
       left -= ImGui::CalcTextSize(icon(Icon::Pin)).x;
@@ -396,6 +398,10 @@ class BlockCard {
     const ImVec4 color = ghost_ != nullptr ? theme::col(theme::kGreen) : theme::col(theme::light() ? theme::kText : theme::kLift);
     ImGui::GetWindowDrawList()->AddText(font, base * k, ImVec2(o_.x + inner_w_ * 0.5f - one.x * k * 0.5f, o_.y + inner_h_ * 0.5f - one.y * k * 0.5f),
                                         ImGui::GetColorU32(with_alpha(color, faded(0.95f))), name_.c_str());
+    if (row_ != nullptr && s_.lit.touched.contains(unit_)) {
+      const float r = 3.5f * theme::text_scale() / std::max(zoom, 0.05f);
+      ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(o_.x + inner_w_ - r, o_.y + r), r, ImGui::GetColorU32(theme::col(theme::kYellow, faded(1.0f))));
+    }
   }
 
   void end() {

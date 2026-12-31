@@ -164,7 +164,12 @@ Look look_at(const project::Schema& schema, const project::Config& cfg) {
     out.why = "[done] start = false";
     return out;
   }
-  const auto target = run_target(schema, cfg);
+  auto target = run_target(schema, cfg);
+  if (!target.ok()) {  // its own build made it: started as it is, karkas.toml is nothing a check writes into
+    auto with = cfg;
+    with.run_command = sole_program(schema, cfg);
+    if (!with.run_command.empty()) target = run_target(schema, with);
+  }
   if (!target.ok()) {
     out.why = target.error;
     return out;

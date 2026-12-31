@@ -1,0 +1,51 @@
+@change C-0117
+from    mcp
+reason  The window in mode tool: what the user's AI is at, whether it is done, the way back (ADR 0123)
+status  approved
+--- diff
++ @block apps.gui.panels.task
++ purpose what the AI of the user is at: its changes, the check, the way back
++ kind    leaf
++ thread  main
++ est     M
++ fn      draw_window(m) -> void
++ fn      draw(m, inside_editor) -> void
++ call    apps.gui.panels.tiles:begin
++ call    apps.gui.panels.tiles:alone
++ call    apps.gui.panels.tiles:header
++ call    apps.gui.state:cfg
++ call    apps.gui.work.model:approve_change via=queue
++ call    apps.gui.work.model:reject_change via=queue
++ call    apps.gui.work.model:check_done via=queue
++ call    apps.gui.work.model:look_back via=queue
++ call    apps.gui.work.model:go_back via=queue
++ call    analysis.index:block
++ use     base.text
++ use     project.config
++ use     project.model
++ use     project.records
++ use     project.schema
++ use     apps.gui.look
++ use     apps.gui.widgets
++ inv     nothing of the project goes back before the files that are lost by it were named
+~ @block build.done
++ fn      work_now(root, schema) -> Work
++ fn      done_file(root) -> path
+~ @block apps.gui.work.model
++ fn      check_done(karkas) -> void
++ fn      look_back(snapshot) -> void
++ fn      go_back(snapshot) -> void
++ call    build.done:work_now
++ call    build.done:last_done
++ call    build.done:done_file
++ call    edit.copies.snapshot:changed_since
++ call    edit.copies.snapshot:restore
++ call    edit.copies.snapshot:snapshot_folder
+~ @block apps.gui.state
++ fn      hand_over(text) -> void
++ fn      talk_name() -> string
+~ @block apps.gui.panels.editor
++ call    apps.gui.panels.task:draw
+~ @block apps.gui.shell.frame
++ call    apps.gui.panels.task:draw_window
++ call    apps.gui.work.model:check_done via=queue

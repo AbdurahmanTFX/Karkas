@@ -20,6 +20,8 @@ fn      only_looks() -> bool
 fn      set_task_ai(tier) -> void
 fn      offers(tier) -> vector<models::ModelOffer>
 fn      choices() -> vector<ModelGroup>
+fn      hand_over(text) -> void
+fn      talk_name() -> char*
 call    analysis.index:block
 call    edit.init:write_claude_agents
 call    edit.init:write_agent_guide

@@ -41,7 +41,6 @@
 #include "kk/models/discover.hpp"
 #include "kk/models/health.hpp"
 #include "kk/models/http.hpp"
-#include "kk/models/hub.hpp"
 #include "kk/models/presets.hpp"
 #include "kk/project/config.hpp"
 #include "kk/project/schema.hpp"
@@ -261,6 +260,11 @@ void AiPages::draw(const Model* m) {
 
 void AiPages::connections() {
   // The AIs of this project ([models.*]).
+  if (!ai_.cfg().tool()) chosen_ais();
+  on_this_computer();
+}
+
+void AiPages::chosen_ais() {
   const float fs = ImGui::GetFontSize();
   ui::group_begin(tr("In this project"));
   for (const auto& [name, t] : ai_.cfg().models) {
@@ -306,7 +310,10 @@ void AiPages::connections() {
   if (ui::row_button("api_add", Icon::Plus, tr("Another AI"))) start_edit("+");
   ui::group_end();
 
-  // Keys, local servers and MCP clients of this computer, what is ready first.
+}
+
+// Keys, local servers and MCP clients of this computer, what is ready first. The AI of the user needs no key and no server.
+void AiPages::on_this_computer() {
   struct Found {
     std::string id, name, note;
     Icon icon = Icon::Chip;
@@ -315,7 +322,9 @@ void AiPages::connections() {
     const models::DiscoveredClient* client = nullptr;
   };
   std::vector<Found> found;
+  const bool tool = ai_.cfg().tool();
   for (const auto& a : ai_.found().apis) {
+    if (tool) break;
     const bool used = std::any_of(ai_.cfg().models.begin(), ai_.cfg().models.end(),
                                   [&](const auto& kv) { return kv.second.provider == a.provider && (a.provider == "anthropic" ? kv.second.base_url.empty() : host_of(kv.second.base_url) == host_of(a.base_url)); });
     found.push_back({"api_" + a.preset_id, a.name, api_note(a), Icon::Chip, a.ready || a.installed, used, a.ready, &a, nullptr});
@@ -336,7 +345,9 @@ void AiPages::connections() {
     const Icon mark = f.used ? Icon::Close : Icon::Plus;
     ui::row({.name = f.name, .note = f.note, .control = ui::icon_button_width(mark, label), .icon = f.icon, .on = f.shown});
     if (ui::icon_button("connect", mark, nullptr, false, label)) {
-      if (!f.used) {
+      if (!f.used && tool) {
+        ai_.connect_client(f.client->id, false);
+      } else if (!f.used) {
         ImGui::OpenPopup("connect_menu");
       } else if (f.api != nullptr) {
         ai_.disconnect_api(*f.api);
@@ -364,104 +375,6 @@ void AiPages::connections() {
     if (ui::row_button("show_all", show_all_ ? Icon::ChevronRight : Icon::ChevronDown, more.c_str())) show_all_ = !show_all_;
   }
   ui::group_end();
-  karkas_ai();
-}
-
-void AiPages::karkas_ai() {
-  auto creds = models::load_credentials();
-  const bool logged_in = creds && !creds->access_token.empty();
-  const std::string hub = ai_.cfg().hub_url.empty() && logged_in ? creds->hub : ai_.cfg().hub_url;
-  const auto* t = ai_.cfg().tier("karkas");
-  const bool on = t != nullptr && t->provider == "karkas_ai" && ai_.cfg().roles.contains("orchestrator") && ai_.cfg().roles.at("orchestrator") == "karkas";
-  ui::group_begin("Karkas AI");
-  if (hub.empty() && !on) {  // not open to everyone yet: the schema roles stay with the user's AI
-    ui::row({.name = tr("The schema by Karkas AI"), .note = tr("not open yet"), .icon = Icon::Lock, .on = false});
-    ui::group_end();
-    return;
-  }
-  bool waiting = false;
-  std::string note;
-  {
-    std::lock_guard lk(hub_login_->mu);
-    waiting = hub_login_->waiting;
-    note = waiting && !hub_login_->user_code.empty()
-               ? fmt::format(fmt::runtime(tr("Open {} and enter the code {}")), hub_login_->verify_url, hub_login_->user_code)
-               : hub_login_->message;
-  }
-  if (logged_in) {
-    ui::row({.name = creds->user.empty() ? std::string(tr("Logged in")) : creds->user, .note = host_of(creds->hub),
-             .control = ui::icon_button_width(Icon::User, tr("Log out")), .icon = Icon::User});
-    if (ui::icon_button("logout", Icon::User, nullptr, false, tr("Log out"))) {
-      (void)models::delete_credentials();
-      std::lock_guard lk(hub_login_->mu);
-      hub_login_->message = tr("Logged out.");
-    }
-  } else {
-    ui::row({.name = tr("Log in"), .note = note.empty() ? host_of(hub) : note, .control = ui::icon_button_width(Icon::User, tr("Log in")), .icon = Icon::User,
-             .note_color = waiting ? theme::kYellow : 0});
-    ImGui::BeginDisabled(waiting);
-    if (ui::icon_button("login", Icon::User, nullptr, false, tr("Log in"))) start_hub_login(hub);
-    ImGui::EndDisabled();
-  }
-  // Schema roles on Karkas AI: [models.karkas] and the roles that decide the schema.
-  bool want = on;
-  ui::row({.name = tr("The schema by Karkas AI"), .note = tr("the code stays with your AI"), .control = ui::switch_width(), .icon = Icon::Schema});
-  if (ui::switch_button("karkas_schema", &want)) {
-    if (want) {
-      (void)project::write_config_value(s_.root, "models.karkas", "provider", std::string("karkas_ai"));
-      (void)project::write_config_value(s_.root, "models.karkas", "model", std::string("schema"));
-      for (const char* role : {"architect", "orchestrator", "navigator", "adapt"}) ai_.set_pin("roles", role, "karkas");
-    } else {
-      ai_.set_pin("roles", "architect", "strong");
-      ai_.set_pin("roles", "orchestrator", "strong");
-      ai_.set_pin("roles", "navigator", "medium");
-      ai_.set_pin("roles", "adapt", "auto");
-    }
-    ai_.reload();
-    s_.worker.reload_config();
-    ai_.start_scan();
-  }
-  ui::group_end();
-}
-
-void AiPages::start_hub_login(const std::string& hub) {
-  auto st = hub_login_;
-  auto alive = s_.alive;
-  auto wake = s_.wake;
-  {
-    std::lock_guard lk(st->mu);
-    st->waiting = true;
-    st->message.clear();
-    st->user_code.clear();
-  }
-  std::thread([st, alive, wake, hub]() {
-    const auto http = models::web_transport();
-    auto finish = [&](std::string msg) {
-      std::lock_guard lk(st->mu);
-      st->waiting = false;
-      st->message = std::move(msg);
-    };
-    auto d = models::start_device_login(*http, hub, "karkas-gui");
-    if (!d) return finish(d.error().message);
-    {
-      std::lock_guard lk(st->mu);
-      st->user_code = d->user_code;
-      st->verify_url = d->verify_url;
-    }
-    if (alive && alive->load() && wake) wake();
-    const auto until = base::unix_now() + d->expires_s;
-    while (base::unix_now() < until && alive && alive->load()) {
-      std::this_thread::sleep_for(std::chrono::seconds(d->interval_s));
-      auto r = models::poll_device_login(*http, hub, d->device_code);
-      if (!r) return finish(r.error().message);
-      if (!*r) continue;
-      auto w = models::save_credentials(**r);
-      finish(w ? std::string(tr("Logged in.")) : w.error().message);
-      if (alive && alive->load() && wake) wake();
-      return;
-    }
-    finish(tr("The code expired: log in again."));
-  }).detach();
 }
 
 void AiPages::levels(const Model* m) {
@@ -593,11 +506,16 @@ void AiPages::levels(const Model* m) {
 }
 
 void AiPages::clients() {
-  const std::array<const char*, 2> who = {tr("The chosen AIs"), tr("MCP client")};
-  int at = ai_.cfg().mcp() ? 1 : 0;
+  // The AI of the user in its own chat, or the agents of Karkas and who answers them (docs/adr/0123).
+  const std::array<const char*, 3> who = {tr("My AI"), tr("Agents: the chosen AIs"), tr("Agents: an MCP client")};
+  int at = ai_.cfg().tool() ? 0 : ai_.cfg().mcp() ? 2 : 1;
   ui::group_begin("");
-  ui::row({.name = tr("Who answers the agents"), .control = ui::segmented_width(who)});
-  if (ui::segmented("mode", who, &at)) ai_.set_mode(at == 1 ? "mcp" : "api");
+  ui::row({.name = tr("Who does the work"), .control = ui::segmented_width(who)});
+  if (ui::segmented("mode", who, &at)) ai_.set_mode(at == 0 ? "tool" : at == 2 ? "mcp" : "api");
+  if (ai_.cfg().tool()) {
+    ui::group_end();
+    return snippet();
+  }
   const std::array<const char*, 2> client = {tr("Any"), "Claude Code"};
   at = ai_.cfg().mcp_claude_only() ? 1 : 0;
   ui::row({.name = tr("MCP client"), .control = ui::segmented_width(client)});
@@ -622,6 +540,10 @@ void AiPages::clients() {
   if (ui::switch_button("mcp_launch", &launch_on)) ai_.set_launch(launch_on);
   ui::group_end();
 
+  snippet();
+}
+
+void AiPages::snippet() {
   ui::group_begin(tr("For a client set up by hand"));
   const std::string snip = models::generic_mcp_snippet(s_.root);
   ui::row({.name = ".mcp.json", .control = ImGui::GetFrameHeight(), .icon = Icon::File});

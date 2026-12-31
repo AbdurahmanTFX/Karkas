@@ -1,0 +1,11 @@
+@change C-0119
+from    mcp
+reason  Two functions name their types as in the code (ADR 0123)
+status  approved
+--- diff
+~ @block apps.gui.state
+- fn      talk_name() -> string
++ fn      talk_name() -> char*
+~ @block build.done
+- fn      done_file(root) -> path
++ fn      done_file(root) -> std::filesystem::path

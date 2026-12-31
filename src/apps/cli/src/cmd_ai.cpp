@@ -248,8 +248,8 @@ AutoRegister reg_ai([](CLI::App& cli, App& app) {
   });
 
   // karkas ai connect <client>
-  auto* connect = cmd->add_subcommand("connect", "register `karkas mcp` in an AI client, add its MCP tier, and switch the project to MCP "
-                                                 "mode (--keep-mode: only add the tier)");
+  auto* connect = cmd->add_subcommand("connect", "register `karkas mcp` in an AI client. Where the agents of Karkas work, also add its MCP tier and switch the "
+                                                 "project to MCP mode (--keep-mode: only add the tier)");
   static std::string client_id;
   static bool connect_keep_mode = false;
   static std::string chat_model;
@@ -264,9 +264,11 @@ AutoRegister reg_ai([](CLI::App& cli, App& app) {
     auto r = models::connect_mcp_client(root, client_id, {}, !connect_keep_mode);
     if (!r) die(r.error().str());
     std::cout << r->summary << "\n";
-    std::cout << fmt::format("added [models.{}]: assign it to a level or block (karkas-gui Project -> AI, or [levels] 1 = \"{}\"); "
-                             "its turns go only to {}\n",
-                             r->tier_name, r->tier_name, models::mcp_client_name(client_id));
+    if (!r->tier_name.empty()) {  // none where the AI of the user does the work (docs/adr/0123)
+      std::cout << fmt::format("added [models.{}]: assign it to a level or block (karkas-gui Project -> AI, or [levels] 1 = \"{}\"); "
+                               "its turns go only to {}\n",
+                               r->tier_name, r->tier_name, models::mcp_client_name(client_id));
+    }
     (void)edit::write_agent_guide(root, "AGENTS.md");
     if (client_id == "claude") {
       (void)edit::write_agent_guide(root, "CLAUDE.md");

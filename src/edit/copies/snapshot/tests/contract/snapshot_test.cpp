@@ -204,6 +204,25 @@ TEST_CASE("snapshot: a file too big to keep and one git leaves out stay as they 
   CHECK(read(g.root / "src/a.py") == "a = 1\n");
 }
 
+TEST_CASE("snapshot: an undo does not take the AI away that was connected since") {
+  Game g;
+  const auto first = g.take();
+  write(g.root / ".mcp.json", "{}\n");
+  write(g.root / ".claude/settings.json", "{}\n");
+  write(g.root / "src/c.py", "c = 1\n");
+  CHECK((edit::changed_since(g.root, first)->added == List{"src/c.py"}));
+  g.back(first);
+  CHECK_FALSE(fs::exists(g.root / "src/c.py"));
+  CHECK(fs::exists(g.root / ".mcp.json"));
+  CHECK(fs::exists(g.root / ".claude/settings.json"));
+  // What a snapshot holds of them comes back like any other file.
+  write(g.root / "src/a.py", "a = 2\n");
+  const auto second = g.take();
+  write(g.root / ".mcp.json", "{\"other\": 1}\n");
+  g.back(second);
+  CHECK(read(g.root / ".mcp.json") == "{}\n");
+}
+
 TEST_CASE("snapshot: a damaged one is refused") {
   Game g;
   const auto s = g.take();

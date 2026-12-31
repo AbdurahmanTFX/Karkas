@@ -138,7 +138,8 @@ AiLink::Status AiLink::status() const {
     case Health::HubLogin: s.text = tr("Karkas AI: log in"); break;
     case Health::UndefinedTier: s.text = fmt::format(fmt::runtime(tr("AI: no [models.{}]")), h.undefined_tier); break;
     default:
-      s.text = h.unconnected_client.empty() ? std::string(tr("MCP: no client connected"))
+      s.text = cfg_.tool() ? std::string(tr("Your AI is not connected"))
+               : h.unconnected_client.empty() ? std::string(tr("MCP: no client connected"))
                                             : fmt::format(fmt::runtime(tr("MCP: {} not connected")), models::mcp_client_name(h.unconnected_client));
   }
   return s;

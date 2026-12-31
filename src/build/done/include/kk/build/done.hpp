@@ -2,6 +2,7 @@
 // Is the work done (docs/adr/0123)? Karkas answers it, not the AI that did the work, and asks no model: what the cards say against the code,
 // the build, the tests, whether the program starts and whether there is anything in its window. What was wrong before the task is told and
 // holds nobody.
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -12,6 +13,7 @@
 #include "kk/base/error.hpp"
 #include "kk/build/look.hpp"
 #include "kk/build/testing.hpp"
+#include "kk/edit/snapshot.hpp"
 #include "kk/project/config.hpp"
 #include "kk/project/schema.hpp"
 
@@ -62,6 +64,18 @@ std::string work_began(const std::filesystem::path& root);
 // The last answer, .karkas/cache/done.json (no part of the work: git leaves the folder out).
 VoidResult save_done(const std::filesystem::path& root, const Done& d);
 std::optional<Done> last_done(const std::filesystem::path& root);
+std::filesystem::path done_file(const std::filesystem::path& root);
+
+// What the AI of the user is at, for whoever watches it.
+struct Work {
+  std::vector<edit::Snapshot> snapshots;  // the newest first
+  std::string since;                      // the one the changes are counted from (work_began); "" = there is none
+  std::vector<std::string> touched;       // the blocks with a changed file or card, sorted
+  std::size_t files = 0, outside = 0;     // changed ones; of them those of no block
+  std::optional<Done> done;               // the last answer
+  bool done_is_old = false;               // the project is another one since
+};
+Work work_now(const std::filesystem::path& root, const project::Schema& schema);
 
 std::string to_text(const Done& d);  // "DONE" or "NOT DONE: 3 things", a line each, the notes last; at most 3 KB
 std::string to_json(const Done& d);

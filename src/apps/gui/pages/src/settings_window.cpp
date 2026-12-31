@@ -117,7 +117,8 @@ void SettingsWindow::draw(const Model* m) {
   std::vector<Page> project_pages = {{SettingsPage::ProjectAbout, Icon::Info, "About the project", nullptr}};
   if (!s_.notes) project_pages.push_back({SettingsPage::ProjectBuild, Icon::Hammer, "Build, run and tests", nullptr});
   project_pages.push_back({SettingsPage::AiConnect, Icon::Link, "Connections", "AI"});
-  project_pages.push_back({SettingsPage::AiWho, Icon::Layers, "Who works where", nullptr});
+  if (!s_.tool) project_pages.push_back({SettingsPage::AiWho, Icon::Layers, "Who works where", nullptr});
+  else if (s_.shown.page == SettingsPage::AiWho) s_.shown.page = SettingsPage::AiConnect;
   project_pages.push_back({SettingsPage::AiMcp, Icon::Agent, "MCP", nullptr});
   const std::span<const Page> pages = project ? std::span<const Page>(project_pages) : std::span<const Page>(program_pages);
   const char* window_name = project ? tr("Project") : tr("Settings");
@@ -297,11 +298,12 @@ void SettingsWindow::about_page(const Model* m) {
   ui::group_begin(tr("AI"));
   {
     const auto st = ai_.status();
-    const std::string how = ai_.cfg().mcp() ? fmt::format(fmt::runtime(tr("through an MCP client: {}")),
+    const std::string how = s_.tool ? std::string(tr("your AI in its own chat"))
+                          : ai_.cfg().mcp() ? fmt::format(fmt::runtime(tr("through an MCP client: {}")),
                                                      ai_.cfg().mcp_claude_only() ? std::string("Claude Code") : std::string(tr("any")))
                                        : std::string(tr("through the APIs connected here"));
     const char* set = tr("Connections");
-    ui::row({.name = tr("The agents work"), .note = how + " · " + st.text, .control = text_button_width(set), .icon = Icon::Chip,
+    ui::row({.name = s_.tool ? tr("Who does the work") : tr("The agents work"), .note = how + " · " + st.text, .control = text_button_width(set), .icon = Icon::Chip,
              .note_color = st.ready ? 0 : theme::kOrange});
     if (ImGui::Button(set)) {
       s_.shown.page = SettingsPage::AiConnect;

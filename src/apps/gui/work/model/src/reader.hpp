@@ -14,6 +14,7 @@
 
 #include "kk/agents/notes_agent.hpp"
 #include "kk/analysis/snapshot.hpp"
+#include "kk/build/done.hpp"
 #include "kk/gui/worker.hpp"
 #include "kk/guarantees/book.hpp"
 #include "kk/project/model.hpp"
@@ -32,6 +33,8 @@ struct Reading {
   bool notes = false;  // a notes project (ADR 0038): its texts, what its assistant proposes
   std::shared_ptr<const std::map<std::string, NoteText>> note_texts;
   std::vector<agents::NotesProposal> proposals;
+  bool tool = false;                               // the AI of the user works here (docs/adr/0123)
+  std::shared_ptr<const build::Work> work = std::make_shared<const build::Work>();  // what it is at
   std::string error;
   double index_ms = 0;
 };

@@ -1,5 +1,6 @@
 #include "kk/gui/state.hpp"
 
+#include <fmt/format.h>
 #include <imgui.h>
 
 #include <algorithm>
@@ -159,11 +160,23 @@ void State::set_schema_only(bool on) {
 // --- the chat -------------------------------------------------------------------------------------
 
 void State::ask_about(ChatScope scope) {
+  if (tool) {
+    auto text = std::exchange(ask.chat_text, {});
+    if (text.empty()) text = scope.kind == ChatScope::Kind::Block ? fmt::format(fmt::runtime(tr("In the block {}: ")), scope.id) : scope.id + ": ";
+    return hand_over(text);
+  }
   chat_scope = std::move(scope);
   shown.chat = true;
   ask.chat_box = true;
   ask.chat_window = true;
 }
+
+void State::hand_over(const std::string& text) {
+  ImGui::SetClipboardText(text.c_str());
+  worker.say(tr("Copied: paste it into the chat of your AI"));
+}
+
+const char* State::talk_name() const { return tool ? tr("Task") : notes ? tr("Notes assistant") : tr("Chat"); }
 
 void State::run_command(const std::string& command) {
   shown.chat = true;

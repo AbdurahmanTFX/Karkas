@@ -27,7 +27,6 @@ namespace {
 constexpr std::size_t kMostText = 3000;
 constexpr std::int64_t kAtWork = 2 * 60 * 60;  // seconds: a chat that asked for something so lately is still at work
 
-fs::path done_file(const fs::path& root) { return project::karkas_dir(root) / "cache" / "done.json"; }
 
 // The project as the snapshot has it, for as long as this lives.
 struct Old {
@@ -156,6 +155,8 @@ std::string to_json(const Done& d) {
 }
 
 VoidResult save_done(const fs::path& root, const Done& d) { return base::write_file(done_file(root), to_json(d) + "\n"); }
+
+fs::path done_file(const fs::path& root) { return project::karkas_dir(root) / "cache" / "done.json"; }
 
 std::optional<Done> last_done(const fs::path& root) {
   const auto text = base::read_file(done_file(root));

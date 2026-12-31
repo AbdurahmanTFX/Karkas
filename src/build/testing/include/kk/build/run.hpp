@@ -45,6 +45,9 @@ std::string entry_script(const std::vector<std::string>& files, std::string_view
 // libraries, CMake's own programs and the test programs Karkas generates. What run_command may name.
 std::vector<std::string> program_candidates(const std::filesystem::path& root, const project::Config& cfg, std::size_t max = 8);
 
+// The only program in the build folder, or the only one named like the project; "" when there is none or a human has to choose.
+std::string sole_program(const project::Schema& schema, const project::Config& cfg);
+
 // After a build (ADR 0079): when nothing names the program (no run_command and no program of Karkas's own build)
 // and the build folder holds exactly one program, or exactly one named like the project, that program becomes [project]
 // run_command of karkas.toml and of `cfg`. Returns it ("" when nothing was named: no program, or more than one for the

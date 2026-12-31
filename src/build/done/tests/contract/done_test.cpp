@@ -313,3 +313,46 @@ TEST_CASE("hold: what cannot be read stands in nobody's way") {
   w.cfg.agents_mode = "mcp";
   CHECK(w.ends("../../out").empty());
 }
+
+TEST_CASE("work: the blocks changed since the snapshot the work began with, and whether the last answer still counts (ADR 0123)") {
+  const TempDir dir;
+  const Env data("XDG_DATA_HOME", (dir / "kept").string());
+  const auto root = dir / "p";
+  const auto card = [&](const std::string& id) { write(root / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose does " + id + "\nkind    leaf\nthread  main\nfn      run() -> int\n"); };
+  write(root / "project.ksl", "@project p\nlang    python\n");
+  card("scene");
+  card("menu");
+  write(root / "blocks/scene/scene.py", "def run():\n    return 1\n");
+  write(root / "blocks/scene/art.txt", "x\n");
+  const auto now = [&] { return build::work_now(root, *project::load_schema(root)); };
+
+  auto w = now();
+  CHECK(w.snapshots.empty());
+  CHECK(w.since.empty());
+  CHECK(w.files == 0);
+  CHECK_FALSE(w.done);
+
+  const auto kept = edit::take_snapshot(root, "longer", "chat");
+  REQUIRE(kept);
+  Done d;
+  d.checked = true;
+  d.fingerprint = *edit::fingerprint(root);
+  REQUIRE(build::save_done(root, d));
+  w = now();
+  REQUIRE(w.snapshots.size() == 1);
+  CHECK(w.since == kept->id);
+  CHECK(w.touched.empty());
+  REQUIRE(w.done);
+  CHECK_FALSE(w.done_is_old);
+
+  write(root / "blocks/scene/scene.py", "def run():\n    return 2\n");
+  std::filesystem::remove(root / "blocks/scene/art.txt");  // gone: its folder says whose it was
+  write(root / "blocks/menu/menu.py", "def run():\n    return 1\n");
+  write(root / "readme.txt", "x\n");
+  write(root / ".karkas/tickets/T-0001.ksl", "@ticket T-0001\n");
+  w = now();
+  CHECK(w.touched == List{"menu", "scene"});
+  CHECK(w.files == 4);
+  CHECK(w.outside == 1);
+  CHECK(w.done_is_old);
+}
