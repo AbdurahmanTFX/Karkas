@@ -28,7 +28,8 @@ class Views {
   // reader who has overview() too, the goal and the blocks are left out.
   std::string now(bool beside_overview = false);
   // The definitions of `name` in the code of a block and the blocks inside it, with file and lines (ADR 0088); an empty name
-  // lists what the block defines, by file. An unknown name is an error that names what there is.
+  // lists what the block defines, by file; of a box of uncut code its folders, and with a folder as the name what the files in it
+  // define. An unknown name is an error that names what there is.
   Result<std::string> code_of(std::string_view block, std::string_view name);
   Result<std::string> view(std::string_view block, int level, const ViewOptions& o = {});
   Result<std::string> children(std::string_view block);

@@ -25,6 +25,7 @@
 #include "kk/base/text.hpp"
 #include "kk/gui/canvas_fit.hpp"
 #include "kk/gui/design.hpp"
+#include "kk/gui/folder_map.hpp"
 #include "kk/gui/i18n.hpp"
 #include "kk/gui/icons.hpp"
 #include "kk/gui/marks.hpp"
@@ -113,7 +114,7 @@ class Canvas::Impl {
 
   void begin_frame(const Model& m) { layout_.begin_frame(m); }
   void draw(const Model& m);
-  void draw_empty();
+  void draw_empty(const Model& m);
   void set_all_levels(bool on);
   void arrange_buttons(const Model& m) { arrange_.buttons(m); }
   [[nodiscard]] bool hovered() const { return hovered_; }
@@ -295,11 +296,13 @@ void Canvas::Impl::take_double_click(Frame& f) {
   auto drawn = f.pins.blocks.find(node.Get());
   if (drawn == f.pins.blocks.end() || ImGui::GetIO().KeyShift) return;
   const auto* b = f.snap.block(drawn->second);
-  if (b->kind == "group") {
+  const auto* box = f.m.box(b->id);
+  if (b->kind == "group" || (box != nullptr && !box->closed)) {
     f.go_into = b->id;
     return;
   }
   s_.select(b->id);
+  if (box != nullptr) return;  // the code of others
   if (s_.notes) {
     book_.open(f.m, b->id);  // a note opens its text (ADR 0038)
   } else {
@@ -494,11 +497,15 @@ void Canvas::Impl::change_layout(const Frame& f) {
   if (f.auto_layout) layout_.reset(f.m);
 }
 
-// An empty level: a button for its first block (or note).
-void Canvas::Impl::draw_empty() {
+// An empty level: a button for its first block (or note). A box of uncut code has no blocks inside but folders (docs/adr/0124).
+void Canvas::Impl::draw_empty(const Model& m) {
   const ImVec2 avail = ImGui::GetContentRegionAvail();
   const ImVec2 p = ImGui::GetCursorScreenPos();
   const float fs = ImGui::GetFontSize();
+  if (const auto* box = m.box(m.req.scope)) {
+    draw_folder_map(*box, {ImVec2(p.x + fs * 0.6f, p.y + fs * 0.6f), ImVec2(p.x + avail.x - fs * 0.6f, p.y + avail.y - fs * 0.6f)});
+    return;
+  }
   dropping_.take_empty(p, ImVec2(p.x + avail.x, p.y + avail.y));
   const char* text = s_.notes ? tr("No notes in this topic yet.") : tr("No blocks on this level.");
   const std::string button = with_icon(Icon::Plus, s_.notes ? tr("New note") : tr("Add block"));
@@ -554,10 +561,7 @@ Canvas::~Canvas() = default;
 
 void Canvas::begin_frame(const Model& m) { impl_->begin_frame(m); }
 void Canvas::draw(const Model& m) { impl_->draw(m); }
-void Canvas::draw_empty(const Model& m) {
-  (void)m;
-  impl_->draw_empty();
-}
+void Canvas::draw_empty(const Model& m) { impl_->draw_empty(m); }
 void Canvas::set_all_levels(const Model& m, bool on) {
   (void)m;
   impl_->set_all_levels(on);

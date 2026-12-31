@@ -50,7 +50,7 @@ void Toolbar::tools(const Model& m) {
     ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
     ImGui::SameLine(0, 6);
   };
-  ImGui::BeginDisabled(locked);
+  ImGui::BeginDisabled(locked || m.box(m.req.scope) != nullptr);  // in uncut code there is no place for a block
   if (ui::icon_button("tb_add", Icon::Plus, s_.designing() ? tr("Add a block to the sketch") : tr("Add a block"))) design_.add_block_here();
   ImGui::SameLine(0, 4);
   bool proto = s_.design;  // ghost blocks and dependencies for the architect (ADR 0035)

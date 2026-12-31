@@ -442,7 +442,14 @@ AutoRegister reg([](CLI::App& cli, App& app) {
         const auto schema = project::load_schema(root);
         return schema ? project::pinned_section(block, project::pins_for(*schema, block)) : std::string();
       };
-      o.instructions = [] { return std::string(base::trim(base::templates::get("prompts/mcp_instructions_tool.txt").value_or(""))); };
+      o.instructions = [root] {
+        std::string text(base::trim(base::templates::get("prompts/mcp_instructions_tool.txt").value_or("")));
+        const auto schema = project::load_schema(root);  // code nobody has cut has rules of its own (docs/adr/0124)
+        if (schema && std::ranges::any_of(schema->blocks, [](const project::Block& b) { return b.box == project::Box::Open; })) {
+          text += "\n" + std::string(base::trim(base::templates::get("prompts/mcp_instructions_box.txt").value_or("")));
+        }
+        return text;
+      };
     }
     if (only_agent) {
       o.only_agent_tools = true;

@@ -281,3 +281,16 @@ TEST_CASE("tool: a message, a stub, the gate, and the way back") {
   CHECK(g.karkas("snapshot --hook", 0, "").empty());
 }
 #endif
+
+TEST_CASE("tool: a project with uncut code tells the AI how to work in it, another one does not (ADR 0124)") {
+  Game g;
+  CHECK_FALSE(base::contains(g.served({})[0], "kk_cut"));
+  Game old;
+  write(old.root / "lib/old.py", "def old():\n    return 1\n");
+  write(old.root / "blocks/code/block.ksl", "@block code\npurpose the code as it was found\nkind leaf\nthread any\nfiles ./\nbox open\n");
+  const auto said = old.served({{"kk_code", {{"block", "code"}}}});
+  CHECK_MESSAGE(base::contains(said[0], "kk_cut the piece out first"), said[0]);
+  CHECK(said[0].size() <= 2048);
+  CHECK_MESSAGE(base::contains(said[1], "\"kk_cut\""), "the tool is offered");
+  CHECK_MESSAGE(base::contains(said[2], "lib/"), said[2]);
+}

@@ -89,6 +89,10 @@ class BlockCard {
     purpose_ = row_ != nullptr ? row_->purpose : ghost_->purpose;
     status_ = row_ != nullptr ? row_->status : "design";
     name_ = project::last_segment(row_ != nullptr ? row_->id : ghost_->id);
+    box_ = f_.m.box(unit_);
+    if (box_ != nullptr) {  // nobody has read the lines of others
+      purpose_ = box_->closed ? tr("of others") + std::string(", ") + fmt::format(fmt::runtime(tr("files: {}")), box_->files) : fmt::format(fmt::runtime(tr("files: {}, lines: {}")), box_->files, box_->lines);
+    }
     if (s_.notes && !purpose_.empty()) name_ = purpose_;  // a note or topic is called by its title (ADR 0038)
     if (ghost_ != nullptr) name_ = "+ " + name_;
     dim_ = f_.lit.dimming && !f_.lit.lit.contains(unit_) && ghost_ == nullptr;
@@ -113,8 +117,9 @@ class BlockCard {
   // The same card for every block; its own color only touches it (the icon, the points and the edge carry it).
   void choose_colors() {
     tint_ = ghost_ != nullptr ? theme::col(theme::kGreen) : s_.settings.blocks_by_block ? s_.color_of(f_.m, unit_) : status_color(status_);
+    if (box_ != nullptr) tint_ = theme::col(theme::kTextMuted);  // uncut code is grey, whatever is inside (docs/adr/0124)
     const ImU32 tint = ImGui::ColorConvertFloat4ToU32(with_alpha(tint_, 1.0f));
-    fill_ = theme::col(theme::mix(theme::kCardBg, tint, 0.05f), ghost_ != nullptr ? 0.55f : 1.0f);
+    fill_ = theme::col(theme::mix(theme::kCardBg, tint, box_ != nullptr ? 0.16f : 0.05f), ghost_ != nullptr ? 0.55f : 1.0f);
     edge(theme::col(theme::mix(theme::kBorderStrong, tint, 0.35f)), 1.0f);
     if (status_ == "failing" || status_ == "drift") edge(status_color(status_), 2.5f);
     if (status_ == "needs_review") edge(theme::col(theme::kOrange), 3.0f);
@@ -183,7 +188,7 @@ class BlockCard {
 
   // Line 1 (on a band of the block's color): kind icon, name, status dot on the right.
   void draw_title() {
-    const Icon kind = kind_ == "group" ? Icon::Folder : kind_ == "entry" ? Icon::Play : kind_ == "shared" ? Icon::Library : s_.notes ? Icon::File : Icon::Cube;
+    const Icon kind = box_ != nullptr ? (box_->closed ? Icon::Lock : Icon::Archive) : kind_ == "group" ? Icon::Folder : kind_ == "entry" ? Icon::Play : kind_ == "shared" ? Icon::Library : s_.notes ? Icon::File : Icon::Cube;
     const float dot_w = ImGui::CalcTextSize(icon(Icon::Dot)).x;
     const float icon_w = ImGui::CalcTextSize(icon(kind)).x + ImGui::GetStyle().ItemSpacing.x * 0.6f;
     const float x = o_.x + sock_r_ * 0.8f;
@@ -429,6 +434,7 @@ class BlockCard {
     const float bottom = overview_ ? b.y - 1 : a.y + kPadY + lh_ + kPadY * 0.5f;
     bg->AddRectFilled(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, bottom), ImGui::GetColorU32(with_alpha(tint_, dim_ ? 0.05f : overview_ ? 0.16f : 0.13f)), r,
                       overview_ ? ImDrawFlags_RoundCornersAll : ImDrawFlags_RoundCornersTop);
+    if (box_ != nullptr && box_->closed) draw_hatch(bg, a, b);
     if (chosen_ > 0.01f) ui::glow(bg, a, b, r, theme::kAccentSoft, faded(0.7f) * chosen_, 12.0f / std::max(0.2f, ed::GetCurrentZoom()));
     if (!dashed_) return;
     const ImU32 color = ImGui::GetColorU32(ghost_ != nullptr ? theme::col(theme::kGreen, 0.95f) : theme::col(theme::kAccentSoft));
@@ -438,6 +444,16 @@ class BlockCard {
     draw_dashes(bg, ImVec2(q.x, p.y), q, color);
     draw_dashes(bg, q, ImVec2(p.x, q.y), color);
     draw_dashes(bg, ImVec2(p.x, q.y), p, color);
+  }
+
+  // Slanted lines over the code of others: nobody opens it.
+  void draw_hatch(ImDrawList* dl, ImVec2 a, ImVec2 b) const {
+    const ImU32 color = ImGui::GetColorU32(theme::col(theme::kTextMuted, faded(0.16f)));
+    const float w = b.x - a.x;
+    const float h = b.y - a.y;
+    for (float s = 12.0f; s < w + h; s += 12.0f) {
+      dl->AddLine(ImVec2(a.x + std::min(s, w), a.y + std::max(0.0f, s - w)), ImVec2(a.x + std::max(0.0f, s - h), a.y + std::min(s, h)), color, 1.0f);
+    }
   }
 
   void draw_dashes(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 color) const {
@@ -463,6 +479,7 @@ class BlockCard {
   const std::uintptr_t nid_;
   const analysis::BlockRow* row_;
   const GhostBlock* ghost_;
+  const BoxView* box_ = nullptr;  // it is a box of uncut code
 
   std::string kind_, purpose_, status_, name_;
   bool dim_ = false, active_ = false, dashed_ = false;

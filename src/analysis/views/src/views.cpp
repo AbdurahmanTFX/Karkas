@@ -12,6 +12,7 @@
 #include <set>
 
 #include "kk/analysis/code_files.hpp"
+#include "kk/analysis/folders.hpp"
 #include "kk/analysis/snapshot.hpp"
 #include "kk/analysis/views.hpp"
 #include "kk/base/error.hpp"
@@ -223,6 +224,11 @@ std::string Views::overview(const ViewOptions& o) {
     for (const auto& x : lifted) lr.push_back(lifted_cells(x));
     out += table(lr);
   }
+  if (const auto* sch = idx_.schema()) {
+    for (const auto& b : sch->blocks) {
+      if (b.box == project::Box::Open) out += fmt::format("--- folders of {}\n", b.id) + folders_text(folders_of(idx_, b.id));
+    }
+  }
   return out;
 }
 
@@ -368,6 +374,7 @@ Result<std::string> Views::view(std::string_view block, int level, const ViewOpt
     if (!rows.empty()) {
       out += "--- neighbors\n" + table(rows) + rest;
     }
+    if (card->box != project::Box::None) out += "--- folders\n" + folders_text(folders_of(idx_, b.id));
     return out;
   }
 
@@ -859,6 +866,14 @@ std::string Views::locate(std::string_view text, int limit) {
     }
     forms.push_back(f);
   }
+  // The code nobody has cut is one block with every file in it (docs/adr/0124): each of its files, with its header, is asked for itself. What is
+  // inside the libraries of others is nobody's symptom.
+  std::map<std::string, project::Box> boxes;
+  if (const auto* sch = idx_.schema()) {
+    for (const auto& b : sch->blocks) {
+      if (b.box != project::Box::None) boxes[b.id] = b.box;
+    }
+  }
   struct Cand {
     std::string id, purpose;
     std::vector<int> field;  // per query word: best field weight (id 4, file 3, symbol 3, purpose 2)
@@ -881,6 +896,19 @@ std::string Views::locate(std::string_view text, int limit) {
     }
     return n;
   };
+  const auto of_file = [&](const std::string& block, const std::string& path) {
+    const auto box = boxes.find(block);
+    if (box == boxes.end()) return cands.find(block);
+    if (box->second == project::Box::Closed) return cands.end();
+    const std::filesystem::path p(path);
+    const auto [it, fresh] = cands.try_emplace(block + "\n" + (p.parent_path() / p.stem()).generic_string());
+    if (fresh) {
+      it->second.id = block;
+      it->second.purpose = "uncut code";
+      it->second.field.assign(query.size(), 0);
+    }
+    return it;
+  };
   auto snap = idx_.snapshot();
   for (const auto& b : snap.blocks) {
     if (b.kind == "group") continue;
@@ -895,9 +923,9 @@ std::string Views::locate(std::string_view text, int limit) {
   {
     auto q = idx_.db().q("SELECT path, block FROM files WHERE block IS NOT NULL ORDER BY path");
     while (q.step()) {
-      auto it = cands.find(q.text(1));
-      if (it == cands.end()) continue;
       std::string path = q.text(0);
+      auto it = of_file(q.text(1), path);
+      if (it == cands.end()) continue;
       it->second.files.push_back(path);
       for (const auto& w : words_of(std::filesystem::path(path).stem().string())) mark(it->second, w, 3);
     }
@@ -905,7 +933,7 @@ std::string Views::locate(std::string_view text, int limit) {
   {
     auto q = idx_.db().q("SELECT block, name, file, line FROM symbols WHERE block IS NOT NULL");
     while (q.step()) {
-      auto it = cands.find(q.text(0));
+      auto it = of_file(q.text(0), q.text(2));
       if (it == cands.end()) continue;
       int n = 0;
       for (const auto& w : words_of(q.text(1))) n += mark(it->second, w, 3);

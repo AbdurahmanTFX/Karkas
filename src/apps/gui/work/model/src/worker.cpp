@@ -10,6 +10,7 @@
 #include "kk/base/platform.hpp"
 #include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
+#include "kk/build/border.hpp"
 #include "kk/build/done.hpp"
 #include "kk/build/run.hpp"
 #include "kk/edit/snapshot.hpp"
@@ -449,6 +450,13 @@ void Worker::check_done(const fs::path& karkas) {
         files_changed_ = true;
       });
     });
+  });
+}
+
+void Worker::accept_border(const std::string& block) {
+  change([this, block] {
+    if (const auto ok = build::accept_border(root_, block); !ok) check_error_ = ok.error().message;
+    else check_error_.clear();
   });
 }
 
@@ -1027,6 +1035,7 @@ namespace {
 void show_project(Model& m, const Reading& r) {
   m.snap = r.snap;
   m.schema = r.schema;
+  m.boxes = r.boxes;
   m.tickets = r.tickets;
   m.reading = r.asked;
   m.runs = r.runs;

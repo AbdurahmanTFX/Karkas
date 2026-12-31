@@ -1,0 +1,9 @@
+@change C-0128
+from    mcp
+reason  The way in uncut code: its folders in the views (ADR 0124)
+status  approved
+--- diff
+~ @block analysis.views
++ fn      folders_of(idx, block, most) -> vector<FolderRow>
++ fn      folders_text(rows) -> string
++ inv     uncut code is shown by its folders, a symptom leads to its files, never to the libraries of others

@@ -16,6 +16,7 @@
 
 #include "kk/gui/cleared.hpp"
 #include "kk/agents/notes_agent.hpp"
+#include "kk/analysis/folders.hpp"
 #include "kk/analysis/snapshot.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/markdown.hpp"
@@ -171,6 +172,15 @@ struct Outcome {
   } back;
 };
 
+// Code nobody has cut into blocks (docs/adr/0124).
+struct BoxView {
+  bool closed = false;  // of others
+  std::size_t files = 0;
+  int lines = 0;
+  std::vector<analysis::FolderRow> folders;  // of an open one
+};
+using Boxes = std::map<std::string, BoxView>;  // by block
+
 struct Model : Outcome {
   std::shared_ptr<const analysis::Snapshot> snap;
   std::shared_ptr<const project::Schema> schema;  // null: a card cannot be read
@@ -182,6 +192,7 @@ struct Model : Outcome {
   std::map<std::string, layout::Pos> manual;  // saved positions and sizes of this view
   std::vector<layout::Box> nested;            // groups opened in place: frames and their contents
   std::string layout_key;  // changes when positions must be re-applied
+  std::shared_ptr<const Boxes> boxes = std::make_shared<const Boxes>();  // never null
   std::vector<analysis::RunRow> runs;
   std::vector<project::Change> changes;
   std::vector<models::ActiveRun> active;
@@ -208,6 +219,11 @@ struct Model : Outcome {
   std::uint64_t jobs = 0;   // how many of the changes asked for (Worker::save_positions, ...) are in it
   std::uint64_t reading = 0;  // of the project: the same for every level that is shown of it
   std::uint64_t serial = 0;
+
+  [[nodiscard]] const BoxView* box(const std::string& id) const {
+    const auto it = boxes->find(id);
+    return it == boxes->end() ? nullptr : &it->second;
+  }
 };
 
 using MakeEdit = std::function<Result<edit::EditOp>(const project::Schema&)>;
@@ -277,6 +293,7 @@ class Worker {
   void pack_block(const std::string& id);
   // Is the work done: runs `karkas done` of this program beside the window; Model::checking until it has answered.
   void check_done(const fs::path& karkas);
+  void accept_border(const std::string& block);  // a piece of old code may behave as it does now (docs/adr/0124); check_done says the rest
   void look_back(const std::string& snapshot);  // what going back to it would take away: Outcome::back
   void go_back(const std::string& snapshot);    // the project as it was then; what is there now is kept as a snapshot too
   // Asks one agent run to stop (its stop file; ADR 0019).

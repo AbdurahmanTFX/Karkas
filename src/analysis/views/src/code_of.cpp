@@ -5,6 +5,7 @@
 
 #include "kk/analysis/analyzer.hpp"
 #include "kk/analysis/code_files.hpp"
+#include "kk/analysis/folders.hpp"
 #include "kk/analysis/views.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/paths.hpp"
@@ -31,10 +32,24 @@ Result<std::string> Views::code_of(std::string_view block, std::string_view name
   }
   std::stable_sort(files.begin(), files.end(), [](const CodeFile& a, const CodeFile& b) { return rank(a) < rank(b); });
   std::string out;
-  if (base::trim(name).empty()) {
+  std::string folder(base::trim(name));
+  while (folder.ends_with('/')) folder.pop_back();
+  if (!folder.empty()) folder += "/";
+  const auto* b = whole ? nullptr : s->find(block);
+  const bool boxed = b != nullptr && b->box != project::Box::None;
+  if (boxed && folder.empty()) {
+    return folders_text(folders_of(idx_, b->id)) + fmt::format("kk_code({0}, <folder>) lists what is defined there, kk_code({0}, <function>) gives one\n", b->id);
+  }
+  const bool of_folder = boxed && std::ranges::any_of(files, [&](const CodeFile& f) { return f.path.starts_with(folder); });
+  if (of_folder || folder.empty()) {
     if (whole) return kk::fail("query", "name a block or a function");
+    std::size_t left_out = 0;
     for (const auto& f : files) {
-      if (rank(f) == 3) continue;
+      if (rank(f) == 3 || (of_folder && !f.path.starts_with(folder))) continue;
+      if (of_folder && out.size() > kMaxBytes) {
+        ++left_out;
+        continue;
+      }
       std::vector<std::string> names;
       if (const auto* facts = idx_.facts_of(f.hash)) {
         for (const auto& x : facts->symbols) {
@@ -48,10 +63,19 @@ Result<std::string> Views::code_of(std::string_view block, std::string_view name
       out += fmt::format("{} ({} lines){}{}{}\n", f.path, f.lines, names.empty() ? "" : ": ", base::join(names, ", "),
                          more ? fmt::format(" +{}", all - 60) : "");
     }
+    if (left_out > 0) out += fmt::format("({} more files: name a folder inside)\n", left_out);
     return out.empty() ? std::string("(no code)\n") : out;
   }
   std::vector<std::string> left;
+  const std::string last(folder.substr(0, folder.size() - 1).substr(std::string_view(folder).substr(0, folder.size() - 1).find_last_of(".:") + 1));
   for (const auto& f : files) {
+    if (f.foreign) continue;
+    // Of the hundreds of files of a box only those that define such a name are read again.
+    if (const auto* facts = boxed ? idx_.facts_of(f.hash) : nullptr; facts != nullptr) {
+      const bool there = std::ranges::any_of(facts->defs, [&](const DefFact& d) { return d.name.ends_with(last) || std::ranges::contains(d.also, last); }) ||
+                         std::ranges::any_of(facts->symbols, [&](const SymbolFact& x) { return x.name.ends_with(last); });
+      if (!there) continue;
+    }
     auto text = base::read_file(idx_.root() / f.path);
     if (!text) continue;
     for (const auto& p : project::pieces_of(*text, f.path, base::trim(name))) {

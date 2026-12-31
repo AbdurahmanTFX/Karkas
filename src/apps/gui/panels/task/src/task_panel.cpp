@@ -37,6 +37,7 @@ const char* missing_name(const std::string& kind) {
   static const std::map<std::string, const char*, std::less<>> names = {
       {"errors", "The code does not follow the schema"}, {"build", "It does not build"},        {"tests", "Tests fail"},
       {"stub", "A stub in place of code"},               {"no-body", "A function without code"}, {"unwritten", "Designed, not written"},
+      {"border", "Its border is not held by a test"},    {"behaviour", "It behaves in another way than before"},
       {"untested", "No tests"},                          {"start", "The program does not start"}, {"empty-window", "The window is empty"}};
   const auto it = names.find(kind);
   return it == names.end() ? kind.c_str() : tr(it->second);
@@ -223,10 +224,18 @@ void TaskPanel::verdict(const Model& m) {
     for (std::size_t i = 0; i < std::min(w.done->missing.size(), kMostMissing); ++i) {
       const auto& x = w.done->missing[i];
       const bool shown = !x.block.empty() && m.snap->block(x.block) != nullptr;
+      const bool other = x.kind == "behaviour" && !m.checking;
       ImGui::PushID(static_cast<int>(i));
       ui::row({.name = x.block.empty() ? std::string(missing_name(x.kind)) : x.block + ": " + missing_name(x.kind), .note = base::replace_all(x.text, "\n", " "),
-               .control = shown ? ui::icon_button_width(Icon::Schema, nullptr) : 0.0f});
+               .control = (shown ? ui::icon_button_width(Icon::Schema, nullptr) : 0.0f) + (other ? ui::icon_button_width(Icon::Check, tr("Accept")) + 2 : 0.0f)});
       if (shown && ui::icon_button("show", Icon::Schema, tr("Show on the schema"))) s_.go_to(m, x.block);
+      if (other) {
+        ImGui::SameLine(0, 2);
+        if (ui::icon_button("accept", Icon::Check, tr("It is meant to behave so: this code and these tests are right"), false, tr("Accept"))) {
+          s_.worker.accept_border(x.block);
+          s_.worker.check_done(karkas_);
+        }
+      }
       ImGui::PopID();
     }
     if (w.done->missing.size() > kMostMissing) quiet(fmt::format(fmt::runtime(tr("and {} more")), w.done->missing.size() - kMostMissing).c_str());

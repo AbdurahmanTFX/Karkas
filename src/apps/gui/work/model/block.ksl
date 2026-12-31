@@ -70,6 +70,8 @@ call    build.done:done_file
 call    edit.copies.snapshot:changed_since
 call    edit.copies.snapshot:restore
 call    edit.copies.snapshot:snapshot_folder
+call    analysis.views:folders_of
+call    build.border:accept_border
 use     base.markdown
 use     base.os
 use     base.text

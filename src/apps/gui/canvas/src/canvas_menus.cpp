@@ -150,8 +150,9 @@ void CanvasMenus::draw_block_menu(Frame& f) {
   ImGui::TextDisabled("%s", s_.notes ? book_.title(f.m, id).c_str() : id.c_str());
   ImGui::Separator();
   const bool group = b != nullptr && b->kind == "group";
+  const auto* box = f.m.box(id);
   auto open_item = [&] {
-    if (group && item(Icon::Layers, tr("Open"))) f.go_into = id;
+    if ((group || (box != nullptr && !box->closed)) && item(Icon::Layers, tr("Open"))) f.go_into = id;
     if (group && !s_.notes && item(Icon::Windows, tr("Open as a project"))) s_.open_alone(id);
   };
   if (!s_.notes) open_item();

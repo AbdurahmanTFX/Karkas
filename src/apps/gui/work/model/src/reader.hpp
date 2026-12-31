@@ -27,6 +27,7 @@ struct Reading {
   std::uint64_t asked = 0;                         // the last Reader::read it answers; 0: what was written down when the project was open last
   std::shared_ptr<const analysis::Snapshot> snap;  // null: there is no index that can be read
   std::shared_ptr<const project::Schema> schema;   // null: a card cannot be read
+  std::shared_ptr<const Boxes> boxes = std::make_shared<const Boxes>();
   std::vector<analysis::RunRow> runs;
   std::shared_ptr<const TicketOrder> tickets = std::make_shared<const TicketOrder>();
   std::vector<project::Change> changes;

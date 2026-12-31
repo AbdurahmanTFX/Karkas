@@ -4,6 +4,7 @@
 #include <optional>
 #include <utility>
 
+#include "kk/analysis/folders.hpp"
 #include "kk/analysis/index.hpp"
 #include "kk/analysis/views.hpp"
 #include "kk/base/markdown.hpp"
@@ -51,6 +52,23 @@ std::shared_ptr<const TicketOrder> order_of(const fs::path& root, const project:
     const auto g = project::ticket_graph(*all, s);
     out->ready = static_cast<int>(g.ready.size());
     for (const auto& [id, needs] : g.waiting) out->waits_for[id] = base::join(needs, ", ");
+  }
+  return out;
+}
+
+// How much code nobody has cut there is, and where it lies.
+std::shared_ptr<const Boxes> boxes_of(analysis::Index& index, const project::Schema& s) {
+  auto out = std::make_shared<Boxes>();
+  for (const auto& b : s.blocks) {
+    if (b.box == project::Box::None) continue;
+    auto& x = (*out)[b.id];
+    x.closed = b.box == project::Box::Closed;
+    x.folders = analysis::folders_of(index, b.id);
+    for (const auto& f : x.folders) {
+      x.files += f.files;
+      x.lines += f.lines;
+    }
+    if (x.closed) x.folders.clear();
   }
   return out;
 }
@@ -129,6 +147,7 @@ void Reader::loop() {
       if (auto s = project::load_schema(root_)) r->schema = std::make_shared<const project::Schema>(std::move(*s));
       if (r->schema && !project::is_notes_project(r->schema->project)) {
         r->snap = std::make_shared<const analysis::Snapshot>(std::move(stored));
+        r->boxes = boxes_of(*own.index, *r->schema);
         r->runs = own.index->runs();
         r->tickets = order_of(root_, r->schema.get());
         tell([&](Latest& l) { l.reading = std::move(r); });
@@ -181,6 +200,7 @@ void Reader::read_now(Own& own, std::uint64_t asked) {
     if ((!st || !code) && own.last && own.last->schema) r->schema = own.last->schema;
     else if (st) r->schema = std::make_shared<const project::Schema>(*own.index->schema());
     r->runs = same ? own.last->runs : own.index->runs();
+    if (r->schema) r->boxes = same ? own.last->boxes : boxes_of(*own.index, *r->schema);
     own.book_old = own.book_old || code;
     own.profile.mark("snapshot");
   } else {

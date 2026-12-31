@@ -226,6 +226,22 @@ kk_model_for <block> explains it.
   test that a tester writes in the project's own framework and the test command runs (it gets the
   ticket's test files in KK_TEST_FILES); a failing test goes back to the orchestrator.
 
+## Uncut code (a box)
+Old code nobody has cut into blocks lies in one block with `box open` and `files ./` (docs: `karkas import`). Its card says nothing of its
+functions and nothing is checked inside. The libraries of others are `box closed`: use them, never change or cut them.
+- Find the place: kk_locate "<words of the symptom>" names files and functions in the box, kk_code(box) its folders,
+  kk_code(box, "lib/common") what is defined there, kk_code(box, <function>) one function.
+- A small repair (a wrong condition, a missing check): change it in the box. kk_done names the files as a note.
+- Behaviour changes, or something is added: first kk_cut(what=[files, folders or functions], id, purpose). It makes a card of the piece with
+  what crosses its border: the functions others call, those it calls, variables, files and environment both sides touch. No file moves.
+- The border: before you change the code write tests in tests/border/<id>/ that say what the piece does now, and on the card
+  `border "<command that runs them>"` ({out} in it is an empty folder for what they build). kk_done runs them on the code as it was before the
+  task and on yours. [border]: they fail on the old code, so they are wrong, or there are none. [behaviour]: they passed before and fail now.
+- A test of the border calls the functions listed under `fn` with what the program really gives them, and compares results a person can check.
+  `border none "<why>"` only where no test can reach: a window, a device.
+- New code is a block of its own with its own tests, not one more function in the box.
+- The same test fails three times: kk_done(ask), say what you tried. A behaviour that is meant to change is the user's word: `karkas accept <id>`.
+
 ## Changing an existing schema
 - A new block, link, port or function is a schema change: kk_propose_change with
   "~ @block <id>" and then "+ <line>" / "- <line>". Never edit block.ksl or a frozen api/

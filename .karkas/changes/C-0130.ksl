@@ -1,0 +1,8 @@
+@change C-0130
+from    mcp
+reason  The window accepts another behaviour of a piece of old code and reads the folders of a box (ADR 0124)
+status  approved
+--- diff
+~ @block apps.gui.work.model
++ call    analysis.views:folders_of
++ call    build.border:accept_border
