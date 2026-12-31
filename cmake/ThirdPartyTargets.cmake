@@ -38,6 +38,11 @@ set_target_properties(kk_ts_more PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_C
 target_compile_options(kk_ts_more PRIVATE -w -O2)
 target_link_libraries(kk_ts_more PUBLIC kk_tree_sitter)
 
+# stb_image (docs/adr/0041): PNG, JPEG, GIF and BMP from memory.
+add_library(kk_stb_image STATIC "${CMAKE_SOURCE_DIR}/cmake/kk_stb_image.c")
+target_include_directories(kk_stb_image SYSTEM PUBLIC "${KK_STB_INCLUDE_DIR}")
+target_compile_options(kk_stb_image PRIVATE -w)
+
 if(KARKAS_GUI)
   set(_imgui "${imgui_SOURCE_DIR}")
   add_library(kk_imgui STATIC
@@ -62,9 +67,4 @@ if(KARKAS_GUI)
   target_include_directories(kk_imgui_text_edit SYSTEM PUBLIC "${_cte}")
   target_link_libraries(kk_imgui_text_edit PUBLIC kk_imgui)
   target_compile_options(kk_imgui_text_edit PRIVATE -w)
-
-  # stb_image (docs/adr/0041): PNG, JPEG, GIF and BMP from memory.
-  add_library(kk_stb_image STATIC "${CMAKE_SOURCE_DIR}/cmake/kk_stb_image.c")
-  target_include_directories(kk_stb_image SYSTEM PUBLIC "${KK_STB_INCLUDE_DIR}")
-  target_compile_options(kk_stb_image PRIVATE -w)
 endif()

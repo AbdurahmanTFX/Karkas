@@ -353,6 +353,10 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   get(t, "test", "block_command", cfg.test_block_command);
   get(t, "test", "dir", cfg.test_dir);
   get(t, "test", "guide", cfg.test_guide);
+  if (auto b = t["done"]["start"].value<bool>()) cfg.done_start = *b;
+  if (auto v = t["done"]["start"].value<std::string>()) cfg.done_start = *v == "true" || *v == "on" || *v == "1";  // the window writes strings
+  get(t, "done", "wait_s", cfg.done_wait_s);
+  cfg.done_wait_s = std::clamp(cfg.done_wait_s, 1, 60);
 
   if (const auto* models = t.get_as<toml::table>("models")) {
     for (const auto& [name, node] : *models) {
