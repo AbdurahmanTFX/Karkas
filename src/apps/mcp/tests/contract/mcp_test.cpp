@@ -260,6 +260,26 @@ TEST_CASE("mcp: kk_run_tests is offered only with a runner") {
   CHECK(r["result"]["isError"] == false);
 }
 
+TEST_CASE("mcp: kk_done is offered when wired and passes the summary and the question (ADR 0123)") {
+  McpFixture f;
+  const auto call = [](mcp::Server& server, const std::string& args) {
+    return json::parse(*server.handle(R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"kk_done","arguments":)" + args + "}}"));
+  };
+  mcp::Server without(*f.idx, {});
+  CHECK_FALSE(base::contains(without.tools_json(), "kk_done"));
+  CHECK(call(without, "{}").contains("error"));
+  mcp::ServerOptions o;
+  o.done = [](const std::string& summary, const std::string& ask) -> kk::Result<std::string> {
+    if (summary == "broken") return kk::fail("done", "no project");
+    return summary + "|" + ask;
+  };
+  mcp::Server server(*f.idx, o);
+  CHECK(base::contains(server.tools_json(), "\"kk_done\""));
+  CHECK(call(server, R"({"summary":"the shop"})")["result"]["content"][0]["text"] == "the shop|");
+  CHECK(call(server, R"({"ask":"blue or red?"})")["result"]["content"][0]["text"] == "|blue or red?");
+  CHECK(call(server, R"({"summary":"broken"})")["result"]["isError"] == true);
+}
+
 TEST_CASE("mcp: the guide, the KSL reference and the write side") {
   McpFixture f;
   mcp::ServerOptions o;

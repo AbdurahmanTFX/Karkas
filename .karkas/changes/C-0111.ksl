@@ -1,0 +1,43 @@
+@change C-0111
+from    mcp
+reason  Karkas as a tool: the gate that says whether the work is done
+status  approved
+--- diff
++ @block build.done
++ purpose is the work done? Answered by looking: cards, build, tests, the started program
++ kind    leaf
++ thread  any
++ est     M
++ fn      judge(found) -> Done
++ fn      check_done(root, cfg, since) -> Result<Done>
++ fn      work_began(root) -> string
++ fn      save_done(root, done) -> VoidResult
++ fn      last_done(root) -> optional<Done>
++ fn      to_text(done) -> string
++ fn      to_json(done) -> string
++ call    analysis.index:update
++ call    analysis.index:take_facts
++ call    build.screenshot:look_at
++ call    build.testing:check_project
++ call    build.testing:checks_something
++ call    edit.snapshot:changed_since
++ call    edit.snapshot:fingerprint
++ call    edit.snapshot:snapshots
++ call    edit.snapshot:write_out
++ call    guarantees.change:check_code
++ call    guarantees.change:code_analyzer
++ use     analysis.facts
++ use     base.os
++ use     base.text
++ use     build.tools
++ use     project.config
++ use     project.model
++ use     project.records
++ use     project.schema
++ inv     no model is asked
++ inv     what was wrong before the task is told and holds nobody
++ inv     a build that failed is one thing missing, nothing behind it is asked
+~ @block apps.cli
++ call    build.done:check_done
++ call    build.done:save_done
++ call    build.done:to_text

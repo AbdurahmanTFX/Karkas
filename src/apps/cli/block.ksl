@@ -156,6 +156,9 @@ call    shop.online:unpack
 call    shop.catalogue:dictionary
 call    shop.online:freshen
 call    shop.account:load_account
+call    build.done:check_done
+call    build.done:save_done
+call    build.done:to_text
 call    edit.copies.export:export_zip
 call    edit.copies.snapshot:take_snapshot
 call    edit.copies.snapshot:restore

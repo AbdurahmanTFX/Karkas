@@ -32,6 +32,9 @@ struct ServerOptions {
   // Write side, wired by `karkas mcp` (this library does not depend on kk_agents). A tool is
   // offered only when its function is set.
   std::function<std::string()> check;  // kk_check: KSL checks + drift, as `karkas check`
+  // kk_done (docs/adr/0123): is the work done? summary: what was done, kept for the next chat when it is; ask: the question to the user
+  // the work stops with, then nothing is checked.
+  std::function<Result<std::string>(const std::string& summary, const std::string& ask)> done;
   // kk_propose_change: checks a KSL diff and stores it as C-NNNN for the user to approve.
   std::function<Result<std::string>(const std::string& reason, const std::string& diff)> propose_change;
   std::function<Result<std::string>(const std::string& id)> changes;  // kk_changes: "" = list

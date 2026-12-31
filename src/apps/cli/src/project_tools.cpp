@@ -31,6 +31,8 @@ std::string mcp_run_tests_text(const fs::path& root, const std::string& block);
 bool have_test_pipeline();
 // Provided by cmd_check.cpp.
 std::string check_summary(const fs::path& root);
+// Provided by cmd_done.cpp.
+Result<std::string> done_text(const fs::path& root, const std::string& summary, const std::string& ask);
 
 mcp::ServerOptions project_tools(const fs::path& root, analysis::Index& idx, const std::string& who) {
   mcp::ServerOptions o;
@@ -40,6 +42,7 @@ mcp::ServerOptions project_tools(const fs::path& root, analysis::Index& idx, con
     o.run_tests = [root](const std::string& block) { return mcp_run_tests_text(root, block); };
   }
   o.check = [root] { return check_summary(root); };
+  o.done = [root](const std::string& summary, const std::string& ask) { return done_text(root, summary, ask); };
   o.propose_change = [root, who](const std::string& reason, const std::string& diff) -> Result<std::string> {
     auto c = shop::propose_change(root, who, reason, diff);
     if (!c) return std::unexpected(c.error());

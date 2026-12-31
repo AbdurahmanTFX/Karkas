@@ -160,6 +160,16 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
   if (o.check) {
     t.push_back({"kk_check", "Check the schema and the code against it now: KSL errors/warnings (E, W) and drift (D01-D13).", none});
   }
+  if (o.done) {
+    t.push_back({"kk_done",
+                 "Is the work done? Karkas looks for itself: the cards against the code, the build, the tests, whether the program starts and shows "
+                 "something. Call it before you tell the user that something is done; it names what is missing, and what was wrong before your task "
+                 "holds nobody. With ask it checks nothing: it notes that you stop with a question.",
+                 {{"type", "object"},
+                  {"properties",
+                   {{"summary", str_prop("one line: what was done; the next chat reads it")},
+                    {"ask", str_prop("the question that only the user can decide, or what you tried when the same thing failed three times")}}}}});
+  }
   if (o.propose_change) {
     t.push_back({"kk_propose_change",
                  "Propose a schema change (new blocks, links, ports, functions, inv lines) as a KSL diff. It is checked first; "
@@ -737,6 +747,7 @@ std::string index_tool(const Call& c, analysis::Index& idx, const ServerOptions&
   }
   if (name == "kk_shop") return shop_tool(c, idx.root(), o);
   if (name == "kk_check") return c.text(o.check());
+  if (name == "kk_done") return c.of(o.done(c.arg("summary"), c.arg("ask")));
   if (name == "kk_propose_change") {
     return c.of(o.propose_change(c.arg("reason"), c.arg("diff")).transform([&](const std::string& text) { return short_proposal(text, c.arg("diff")); }));
   }

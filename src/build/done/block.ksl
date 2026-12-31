@@ -1,0 +1,34 @@
+@block build.done
+purpose is the work done? Answered by looking: cards, build, tests, the started program
+kind    leaf
+thread  any
+est     M
+fn      judge(found) -> Done
+fn      check_done(root, cfg, since) -> Result<Done>
+fn      work_began(root) -> string
+fn      save_done(root, done) -> VoidResult
+fn      last_done(root) -> optional<Done>
+fn      to_text(done) -> string
+fn      to_json(done) -> string
+call    analysis.index:update
+call    analysis.index:take_facts
+call    build.screenshot:look_at
+call    build.testing:check_project
+call    build.testing:checks_something
+call    guarantees.change:check_code
+call    guarantees.change:code_analyzer
+call    edit.copies.snapshot:changed_since
+call    edit.copies.snapshot:fingerprint
+call    edit.copies.snapshot:snapshots
+call    edit.copies.snapshot:write_out
+use     analysis.facts
+use     base.os
+use     base.text
+use     build.tools
+use     project.config
+use     project.model
+use     project.records
+use     project.schema
+inv     no model is asked
+inv     what was wrong before the task is told and holds nobody
+inv     a build that failed is one thing missing, nothing behind it is asked

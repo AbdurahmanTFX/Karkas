@@ -1,0 +1,69 @@
+#pragma once
+// Is the work done (docs/adr/0123)? Karkas answers it, not the AI that did the work, and asks no model: what the cards say against the code,
+// the build, the tests, whether the program starts and whether there is anything in its window. What was wrong before the task is told and
+// holds nobody.
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "kk/base/error.hpp"
+#include "kk/build/look.hpp"
+#include "kk/build/testing.hpp"
+#include "kk/project/config.hpp"
+#include "kk/project/schema.hpp"
+
+namespace kk::build {
+
+// What is still to do. kind: errors | build | tests | stub | no-body | unwritten | untested | start | empty-window.
+struct Missing {
+  std::string kind;
+  std::string block;  // "" = the project
+  std::string text;   // what is wrong and what to do
+  bool operator==(const Missing&) const = default;
+};
+
+struct Done {
+  std::vector<Missing> missing;
+  std::vector<std::string> notes;  // what holds nobody and a person may want to know
+  std::string since;               // the snapshot it was measured from; "" = there is none, everything counts as new
+  std::string fingerprint;         // of the project that was looked at (edit::fingerprint)
+  std::string ask;                 // the AI stopped with this question to the user
+  std::int64_t at = 0;             // unix time
+  bool checked = false;            // it was looked at; false: only a question was noted
+  [[nodiscard]] bool ok() const { return checked && missing.empty(); }
+};
+
+// Everything the verdict stands on. The rest is a sum.
+struct Found {
+  struct Test {
+    std::string block, file;
+  };
+  std::vector<project::Issue> before, now;  // of the snapshot and of the project
+  std::vector<std::string> changed;         // the blocks with a changed file or card, sorted
+  std::vector<std::string> unwritten;       // designed, without code
+  std::vector<std::string> no_tests;        // leaves with functions and without a test
+  std::vector<Test> idle_tests;             // test files that check nothing
+  std::vector<Test> left_out;               // test files no target compiles
+  std::vector<std::string> known;           // blocks with an open bug ticket
+  bool building = false;                    // the task wrote the first code of a block: what was designed is being built
+  TestRun tests;
+  Look look;
+};
+Done judge(const Found& f);
+
+// Checks the project against the snapshot `since`; "" = the one the work of now began with (work_began).
+Result<Done> check_done(const std::filesystem::path& root, const project::Config& cfg, const std::string& since = {});
+// The newest snapshot; with several chats at work the oldest of their newest ones, so that nothing of either is left out.
+std::string work_began(const std::filesystem::path& root);
+
+// The last answer, .karkas/cache/done.json (no part of the work: git leaves the folder out).
+VoidResult save_done(const std::filesystem::path& root, const Done& d);
+std::optional<Done> last_done(const std::filesystem::path& root);
+
+std::string to_text(const Done& d);  // "DONE" or "NOT DONE: 3 things", a line each, the notes last; at most 3 KB
+std::string to_json(const Done& d);
+
+}  // namespace kk::build
