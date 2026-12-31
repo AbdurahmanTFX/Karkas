@@ -68,7 +68,7 @@ export function show(place, rows, columns, { key = (row) => row.id, size = 20, s
     const numeric = new Set(columns.filter(({ field }) => rows.some((row) => typeof row[field] === 'number')).map(({ field }) => field));
 
     const head = columns.map(({ field, title }) => {
-      const way = sorted?.field === field ? (sorted.down ? 'descending' : 'ascending') : 'none';
+      const way = sorted && sorted.field === field ? (sorted.down ? 'descending' : 'ascending') : 'none';
       const sort = button(title, () => {
         sorted = { field, down: way === 'ascending' };
         page = 0;
@@ -78,10 +78,10 @@ export function show(place, rows, columns, { key = (row) => row.id, size = 20, s
       return make('th', { scope: 'col', 'aria-sort': way, class: numeric.has(field) ? 'number' : undefined }, [sort]);
     });
     const body = shown.map((row, i) => {
-      const cells = columns.map(({ field, text = (value) => (missing(value) ? '' : String(value)) }) => (
-        make('td', { class: numeric.has(field) ? 'number' : undefined }, text(row[field], row))));
+      const cells = columns.map(({ field, text = (value) => (missing(value) ? '' : value) }) => (
+        make('td', { class: numeric.has(field) ? 'number' : undefined }, String(text(row[field], row) ?? ''))));
       const line = make('tr', {
-        'aria-selected': String(key(row) === chosen), 'aria-rowindex': String(page * size + i + 2), tabindex: i === at ? '0' : '-1',
+        'aria-selected': String(chosen !== undefined && key(row) === chosen), 'aria-rowindex': String(page * size + i + 2), tabindex: i === at ? '0' : '-1',
       }, cells);
       line.addEventListener('click', () => choose(row, i));
       line.addEventListener('keydown', (event) => press(event, row, i, shown.length));

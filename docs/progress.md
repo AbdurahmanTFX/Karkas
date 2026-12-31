@@ -1795,10 +1795,11 @@
 ## What a ready block needs is said (2026-12-31, ADR 0125)
 
 - The user's word: the notes of a friend on the library. A block that silently needs something, or changes under those who use it, costs more than it saves.
-- **The passport**: a card names each library from outside with one version and its licence. An import nobody named refuses the block; so does a licence nobody knows. Code whose library asks something of the whole program (GPL, AGPL) is not offered, unless the person says so.
+- **The passport**: a card names each library from outside with one version and its licence. An import nobody named refuses the block; so does a licence nobody knows. Code whose library asks something of the program or of changes in it (GPL, AGPL, LGPL, MPL) is not offered; asked for by its name it comes with a word about that.
 - **An answer says what is inside** (`note`), where a function gives back more than a plain value.
 - **A new version is tried beside the blocks that take it**, by their tests and their examples; one that breaks a neighbour does not go out. The tests of `login` worked with stand-ins and noticed nothing, so the example of such a block works with the real ones. In a project the tests of the blocks beside a new version run after the approval.
 - **`karkas shop unused`** and the view of a taken block name the functions nobody calls. Nothing is cut out.
 - **A new block, `data_table`**: a table on a page, sorted, in pages, with one chosen row, by mouse, keyboard and screen reader; plain JavaScript or React. [How a block is made](library.md) is written down.
 - Found on the way: helpers of JavaScript tests were laid into a page as modules their tests could not load, and counted as functions of the block. Both repaired.
-- Thirteen blocks have a version more for their notes and licences, `login` is version 3. They are not published, and the site with the new rules is not deployed: both wait for the user.
+- A fresh reviewer tried to break it, eleven faults were repaired: "the tests pass" was said where none had run; a React table was laid into a page of plain scripts; a library of the C++ build needed no licence; `(MIT OR Apache-2.0) AND GPL-3.0`, `MIT, GPL-3.0` and `BSL 1.1` counted as free; an import in a text of JavaScript counted; a C++ block with the name of its library hid it; the code on SQLite was not tried beside its neighbours.
+- Fifteen blocks have a version more for their notes and licences, among them `login` 3 and `passwords` 2. They are not published, and the site with the new rules is not deployed: both wait for the user.

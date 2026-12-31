@@ -90,23 +90,23 @@ export function DataTable({ rows, columns, keyOf = (row) => row.id, size = 20, s
     event.preventDefault();
   };
 
-  const head = columns.map(({ field, title }) => {
-    const way = sorted?.field === field ? (sorted.down ? 'descending' : 'ascending') : 'none';
+  const head = columns.map(({ field, title }, i) => {
+    const way = sorted && sorted.field === field ? (sorted.down ? 'descending' : 'ascending') : 'none';
     const sort = () => {
       setSorted({ field, down: way === 'ascending' });
       setPage(0);
       setOn(0);
     };
-    return h('th', { key: field, scope: 'col', 'aria-sort': way, className: numeric.has(field) ? 'number' : undefined }, h('button', { type: 'button', onClick: sort }, title));
+    return h('th', { key: i, scope: 'col', 'aria-sort': way, className: numeric.has(field) ? 'number' : undefined }, h('button', { type: 'button', onClick: sort }, title));
   });
   const lines = shown.map((row, i) => h(
     'tr',
     {
-      key: keyOf(row), 'aria-selected': keyOf(row) === chosen, 'aria-rowindex': page * size + i + 2, tabIndex: i === at ? 0 : -1,
+      key: keyOf(row) ?? i, 'aria-selected': chosen !== undefined && keyOf(row) === chosen, 'aria-rowindex': page * size + i + 2, tabIndex: i === at ? 0 : -1,
       onClick: () => choose(row, i), onKeyDown: (event) => press(event, row, i),
     },
-    columns.map(({ field, text = (value) => (missing(value) ? '' : String(value)) }) => (
-      h('td', { key: field, className: numeric.has(field) ? 'number' : undefined }, text(row[field], row)))),
+    columns.map(({ field, text = (value) => (missing(value) ? '' : value) }, column) => (
+      h('td', { key: column, className: numeric.has(field) ? 'number' : undefined }, String(text(row[field], row) ?? '')))),
   ));
   const none = h('tr', null, h('td', { colSpan: columns.length, className: 'empty' }, say.empty));
   return h(
@@ -126,7 +126,8 @@ export function DataTable({ rows, columns, keyOf = (row) => row.id, size = 20, s
 
 // The same table in an element of a page that is not made with React. `key` of the options is `keyOf` of the component.
 export function show(place, rows, columns, { key = (row) => row.id, onChoose = () => {}, ...options } = {}) {
-  const root = createRoot(place);
+  const own = place.appendChild(place.ownerDocument.createElement('div')); // what stands in the place stays
+  const root = createRoot(own);
   let now = rows;
   let chosen = options.chosen;
   const draw = () => flushSync(() => root.render(h(DataTable, {
@@ -148,6 +149,9 @@ export function show(place, rows, columns, { key = (row) => row.id, onChoose = (
       draw();
     },
     chosen: () => chosen, // the key, undefined when no row is
-    close: () => root.unmount(),
+    close: () => {
+      root.unmount();
+      own.remove();
+    },
   };
 }

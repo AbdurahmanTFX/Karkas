@@ -1027,8 +1027,10 @@ class LexicalScan {
       // Go: "import "x"" on its own line, the bare strings only inside "import ( ... )".
       if (lang_.id == "go" && (k == 1) != go_import_block_) continue;
       const auto& [re, g] = rules_.imports[k];
-      for (std::sregex_iterator it(raw.begin(), raw.end(), re), end; it != end; ++it) {
-        auto target = (*it)[g].str();
+      // A script: "import x from 'y'" in a text is none. There the words are blank, the name itself stands in the line with its strings.
+      const std::string& where = lang_.id == "javascript" || lang_.id == "typescript" ? l.code : raw;
+      for (std::sregex_iterator it(where.begin(), where.end(), re), end; it != end; ++it) {
+        auto target = raw.substr(static_cast<std::size_t>(it->position(g)), static_cast<std::size_t>(it->length(g)));
         if (!target.empty()) facts_.refs.push_back({l.no, "import", target, false});
       }
     }

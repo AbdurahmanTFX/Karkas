@@ -27,6 +27,7 @@ install <variant> <name> <version> <licence> [import=<module>] [from=<address>]
   is not offered to an AI and not found by a search without its name: such a library asks something of the whole program or of its changes. Whoever takes the
   block by its name is told what.
 - `import=` is needed when the code imports another word than the name of the package.
+- **What the build links is a library too**: a line `link cpp GSL GSL::gsl` needs its `install cpp GSL <version> <licence>`.
 - What only runs the code is a plain line: `install javascript.argon2 Node 24.7+`.
 
 `karkas shop check` reads the imports of the code, the tests and the example in Python, JavaScript, TypeScript and C++. One that the card does not
@@ -72,7 +73,7 @@ uses the real ones and ends with an error when they do not fit together; without
 beside it: `blocks/login/example/main.py` and `blocks/sessions/sessions.py`.
 
 Such a version is neither published nor signed. `--no-takers` leaves this out while you work on it. In a project `karkas shop renew` brings the new
-version, and after `karkas approve` the tests of the blocks beside it run.
+version, and after `karkas approve` the tests of the blocks beside it run. It names those that have none.
 
 ## Functions nobody uses
 

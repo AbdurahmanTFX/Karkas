@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { document, click, press } from './small_document.js';
+import {} from './small_document.js'; // document, click and press
 import { StrictMode, createElement as h } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';

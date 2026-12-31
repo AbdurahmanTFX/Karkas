@@ -28,12 +28,14 @@ whoever took it. The site and the window showed "needs argon2-cffi" without a ve
    and stays there.
 6. **A new version is tried beside the blocks that take it** (`takers`, also through others; a kit counts by the blocks it brings). `shop verify`,
    `publish` and `release` run their tests and their examples in every language both have, `publish` and `release` with the library as it
-   will be afterwards. One that breaks a neighbour is neither published nor signed. `--no-takers` only for `verify`.
+   will be afterwards. One that breaks a neighbour is neither published nor signed. Each code of the new version is tried, also the one on a base:
+   `login` works with `sessions` on SQLite too. A neighbour whose own library is not installed was not tried, and that is said and stops it as well. `--no-takers` only for `verify`.
 7. **The example of a block that takes others uses the real ones.** The tests of `login`, the only such block, work with stand-ins: a changed `sessions`
    passed them all. Its example works with the real `passwords`, `sessions` and `rate_limiter` and ends with an error when they do not fit; `lacking`
    asks this of every such block.
-8. **In a project** the tests of the blocks beside it run once a new version is approved and laid, and what fails is said. The version stays: the person
-   approved it, `karkas undo` or git brings the old one back.
+8. **In a project** the tests of the blocks beside it and its own run before a new version is laid and after it. What fails since then is said, what failed
+   before is not its fault. Blocks without tests are named: nobody knows whether they work with it. The version stays: the person approved it,
+   `karkas undo` or git brings the old one back.
 9. **Functions nobody uses are told, not cut out**: `karkas shop unused` and a line in the view of a taken block. A block with a function cut out
    is no more the one that was measured and gets no newer version. A name that is called, handed on or stands outside of a function counts as used, so
    an idle function with a common name is not found.

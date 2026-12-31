@@ -28,7 +28,9 @@ shop::Node node(const std::string& lines, Files files) {
 
 // "reader.py:1 yaml", a line each
 std::string hidden(const std::string& variant, const std::string& path, const std::string& code, const std::string& lines = {}) {
-  const auto n = node(lines, {{variant + "/" + path, code}});
+  Files files{{variant + "/" + path, code}};
+  if (variant == "cpp") files["cpp/api/reader.hpp"] = "#pragma once\n";
+  const auto n = node(lines, std::move(files));
   std::vector<std::string> out;
   for (const auto& i : shop::hidden_imports(n, variant)) out.push_back(i.file + ":" + std::to_string(i.line) + " " + i.module);
   return base::join(out, "\n");
@@ -69,6 +71,10 @@ TEST_CASE("needs: a library the card does not name is found in JavaScript (ADR 0
   CHECK(hidden("javascript", "reader.js", "export async function read(t) {\n  const y = await import('yaml');\n  return y.parse(t);\n}\n") == "reader.js:2 yaml");
   CHECK(hidden("javascript", "reader.js", "// import x from 'yaml';\nimport { a } from './words.js';\nimport 'fs/promises';\n") == "");
   CHECK(hidden("javascript", "reader.js", "import x from '@scope/pack/deep.js';\n", "install javascript @scope/pack 2.0.0 MIT\n") == "");
+  // A text that shows code imports nothing.
+  CHECK(hidden("javascript", "reader.js", "throw new Error(\"write: import { read } from 'reader'\");\n") == "");
+  CHECK(hidden("javascript", "tests/unit/reader.test.js", "read(\"const a = require('lodash');\");\n") == "");
+  CHECK(hidden("javascript", "reader.js", "const HELP = `\nimport x from 'yaml';\n  const y = require('lodash');\n`;\nimport z from \"zod\";\n") == "reader.js:5 zod");
 }
 
 TEST_CASE("needs: a library the card does not name is found in C++ (ADR 0125)") {
@@ -78,6 +84,18 @@ TEST_CASE("needs: a library the card does not name is found in C++ (ADR 0125)") 
   CHECK(hidden("cpp", "impl/reader.cpp", "#include <SDL3/SDL.h>\n", "link    cpp SDL3 SDL3::SDL3\n") == "");
   CHECK(hidden("cpp", "impl/reader.cpp", "#include <nlohmann/json.hpp>\n", "install cpp nlohmann-json 3.12.0 MIT import=nlohmann\n") == "");
   CHECK(hidden("cpp", "impl/reader.cpp", "#include \"pager.hpp\"\n", "take    pager\n") == "");
+  // A thin layer has the name of its library often enough: that hides it from nobody.
+  CHECK(hidden("cpp", "impl/reader.cpp", "#include <reader/reader.h>\n#include <reader.h>\n") == "impl/reader.cpp:1 reader/reader.h\nimpl/reader.cpp:2 reader.h");
+  CHECK(hidden("cpp", "impl/reader.cpp", "#include \"../api/reader.hpp\"\n#include \"pager/pager.h\"\n", "take    pager\n") == "impl/reader.cpp:2 pager/pager.h");
+}
+
+TEST_CASE("needs: what the build links is a library too, with version and licence (ADR 0125)") {
+  const Files code = {{"cpp/api/reader.hpp", "#pragma once\n"}, {"cpp/impl/reader.cpp", "#include <gsl/gsl_math.h>\n#include \"reader.hpp\"\n"}};
+  const auto bare = problems("link    cpp GSL GSL::gsl\n", code);
+  CHECK_MESSAGE(base::contains(bare, "link cpp GSL: the card does not say which version and licence it has: install cpp GSL <version> <licence>"), bare);
+  CHECK_FALSE(base::contains(problems("link    cpp GSL GSL::gsl\ninstall cpp gsl 2.8 GPL-3.0-or-later\n", code), "GSL"));
+  CHECK_FALSE(base::contains(problems("link    cpp GSL GSL::gsl\ninstall cpp libgsl-dev 2.8 GPL-3.0-or-later import=GSL\n", code), "GSL"));
+  CHECK_FALSE(base::contains(problems("link    cpp Threads Threads::Threads\n", {{"cpp/api/reader.hpp", "#pragma once\n"}}), "Threads"));  // it comes with the system
 }
 
 TEST_CASE("needs: a hidden library and one without its version or licence are refused with what is missing (ADR 0125)") {
@@ -107,10 +125,12 @@ TEST_CASE("needs: what a library is, as the card says it (ADR 0125)") {
 }
 
 TEST_CASE("needs: which licences ask that the program is given away too, however they are written (ADR 0125)") {
-  for (const char* l : {"GPL-3.0-only", "GPL-2.0-or-later", "GPLv3", "GNU GPL v2", "GNU General Public License v3.0", "AGPL-3.0", "Affero GPL", "EUPL-1.2", "MIT AND GPL-2.0-only"}) CHECK_MESSAGE(shop::sharing(l) == shop::Sharing::Whole, l);
+  for (const char* l : {"GPL-3.0-only", "GPL-2.0-or-later", "GPLv3", "GNU GPL v2", "GNU General Public License v3.0", "AGPL-3.0", "Affero GPL", "EUPL-1.2", "MIT AND GPL-2.0-only", "(MIT OR Apache-2.0) AND GPL-3.0-only",
+                        "GPL-3.0-only AND (MIT OR Apache-2.0)", "MIT, GPL-3.0", "MIT & GPL-3.0", "MIT + GPL-3.0", "MIT/GPL-2.0", "GPL-2.0+", "GPL-2.0-only WITH Classpath-exception-2.0"}) CHECK_MESSAGE(shop::sharing(l) == shop::Sharing::Whole, l);
   for (const char* l : {"LGPL-2.1-or-later", "GNU Lesser General Public License", "MPL-2.0", "Mozilla Public License 2.0", "LGPL-3.0-only OR GPL-3.0-only"}) CHECK_MESSAGE(shop::sharing(l) == shop::Sharing::Files, l);
-  for (const char* l : {"MIT", "MIT OR GPL-2.0-only", "GPL-2.0-only or MIT", "Apache-2.0", "Apache 2", "BSD-3-Clause", "3-Clause BSD", "ISC", "Zlib", "Unlicense", "0BSD", "BSL-1.0", "PSF-2.0", "CC0-1.0"}) CHECK_MESSAGE(shop::sharing(l) == shop::Sharing::Free, l);
-  for (const char* l : {"Commercial", "Proprietary", "BUSL-1.1", ""}) CHECK_MESSAGE(shop::sharing(l) == shop::Sharing::Unknown, l);
+  for (const char* l : {"MIT", "MIT OR GPL-2.0-only", "GPL-2.0-only or MIT", "Apache-2.0", "Apache 2", "BSD-3-Clause", "3-Clause BSD", "ISC", "Zlib", "Unlicense", "0BSD", "BSL-1.0", "PSF-2.0", "CC0-1.0", "The MIT License (MIT)", "Apache License, Version 2.0", "BSD (3-clause)",
+                        "Apache-2.0 WITH LLVM-exception", "MIT-0", "BSD-3-Clause-Clear", "zlib/libpng", "Boost Software License 1.0", "MIT/Apache-2.0", "New BSD License", "CC0 1.0 Universal", "(MIT OR GPL-3.0-only) AND ISC"}) CHECK_MESSAGE(shop::sharing(l) == shop::Sharing::Free, l);
+  for (const char* l : {"Commercial", "Proprietary", "BUSL-1.1", "", "BSL 1.1", "Apache-2.0 WITH Commons-Clause", "MIT with Commons Clause", "MIT, for research only", "(MIT"}) CHECK_MESSAGE(shop::sharing(l) == shop::Sharing::Unknown, l);
   CHECK(shop::copyleft("LGPL-3.0"));
   CHECK_FALSE(shop::copyleft("MIT OR GPL-2.0-only"));
 }

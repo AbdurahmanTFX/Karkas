@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <iterator>
 #include <memory>
+#include <regex>
 #include <set>
+#include <string>
 #include <utility>
 
 #include "kk/analysis/cmake.hpp"
@@ -166,10 +168,9 @@ Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view vari
 
 namespace {
 
-// "" = the tests of this variant of `t` pass and its example, which works with the real blocks, runs.
-Result<std::string> fails(const Catalogue& c, const Node& t, const std::string& variant, const fs::path& folder) {
-  TakeOptions how{.into = {}, .language = language_of(variant), .users = {}};
-  if (const auto on = base_of(variant); !on.empty()) how.bases = {on};
+// "" = the tests of this variant of `t` pass and its example, which works with the real blocks, runs. `bases`: what the blocks it takes stand on.
+Result<std::string> fails(const Catalogue& c, const Node& t, const std::string& variant, const std::vector<std::string>& bases, const fs::path& folder) {
+  const TakeOptions how{.into = {}, .language = language_of(variant), .users = {}, .anyway = false, .bases = bases};
   const auto refused = lay_alone(c, t, how, folder);
   if (!refused) return std::unexpected(refused.error());
   if (!refused->empty()) return "it cannot be taken\n" + base::join(*refused, "\n");
@@ -203,6 +204,24 @@ Result<std::string> fails(const Catalogue& c, const Node& t, const std::string& 
   return example.files.empty() ? std::string() : run_example(example, (*rig)->tree(), folder / block->dir, VerifyOptions{}.example_time);
 }
 
+// "argon2-cffi 25.1.0": a library the cards name and this computer has not, when that is why `said` was said.
+std::string not_here(const Catalogue& c, const Node& t, std::string_view language, const std::string& said) {
+  static const std::regex kModule("(?:No module named|Cannot find (?:package|module)) '([^']+)'");
+  static const std::regex kPackage("the block \\S+ needs ([A-Za-z0-9_.+-]+)");  // cmake/library.cmake
+  std::smatch m;
+  if (language == "cpp") return std::regex_search(said, m, kPackage) ? m[1].str() : "";
+  if (!std::regex_search(said, m, kModule)) return "";
+  const std::string module = m[1];
+  for (const auto* x : with_taken(c, t)) {
+    for (const auto& l : x->libs) {
+      const auto& name = l.import.empty() ? l.name : l.import;
+      const auto same = [&](const std::string& n) { return module == n || module.starts_with(n + ".") || module.starts_with(n + "/"); };
+      if (language_of(l.variant) == language && (same(name) || same(base::replace_all(name, "-", "_")))) return l.name + " " + l.version;
+    }
+  }
+  return "";
+}
+
 }  // namespace
 
 Result<std::vector<std::string>> verify_takers(const Catalogue& c, const Node& n, const fs::path& folder, const std::vector<std::string>& languages) {
@@ -213,12 +232,30 @@ Result<std::vector<std::string>> verify_takers(const Catalogue& c, const Node& n
   }
   for (const auto* t : takers(c, n.id)) {
     for (const auto& variant : t->variants()) {
-      if (!both.contains(language_of(variant))) continue;
-      const auto said = fails(c, *t, variant, folder / base::replace_all(t->id + "-" + variant, ".", "-"));
-      if (!said) return std::unexpected(said.error());
-      if (said->empty()) continue;
-      const auto end = std::min(said->find('\n'), said->size());
-      out.push_back(fmt::format("{} {}: {} with {} {}{}", t->id, variant, said->substr(0, end), n.id, n.version, said->substr(end)));
+      const auto language = language_of(variant);
+      if (!both.contains(language)) continue;
+      const std::string own = base_of(variant);
+      for (const auto& v : n.variants()) {  // each code of the new version, "python" and "python.sqlite"
+        const std::string on = base_of(v);
+        const auto have = [&](const Node& x, const std::string& base) { return std::ranges::contains(x.variants(), fmt::format("{}.{}", language, base)); };
+        if (language_of(v) != language || (on != own && have(on.empty() ? n : *t, on.empty() ? own : on))) continue;  // together they come only where both stand on it
+        std::vector<std::string> bases;
+        for (const auto& b : {on, own}) {
+          if (!b.empty() && !std::ranges::contains(bases, b)) bases.push_back(b);
+        }
+        const auto said = fails(c, *t, variant, bases, folder / base::replace_all(fmt::format("{}-{}-{}", t->id, variant, on), ".", "-"));
+        if (!said && said.error().code == "cancelled") return std::unexpected(said.error());
+        const auto text = said ? *said : said.error().message;
+        if (text.empty()) continue;
+        const auto beside = fmt::format("{} {}{}", n.id, n.version, on.empty() ? "" : " on " + on);
+        if (const auto lib = not_here(c, *t, language, text); !lib.empty()) {
+          out.push_back(fmt::format("{} {}: not tried with {}, {} is not installed here", t->id, variant, beside, lib));
+          continue;
+        }
+        if (!said) return std::unexpected(said.error());
+        const auto end = std::min(text.find('\n'), text.size());
+        out.push_back(fmt::format("{} {}: {} with {}{}", t->id, variant, text.substr(0, end), beside, text.substr(end)));
+      }
     }
   }
   return out;

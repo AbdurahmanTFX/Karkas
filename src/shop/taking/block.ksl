@@ -17,6 +17,7 @@ fn      lay_alone(catalogue, node, how, folder) -> Result<vector<string>>
 fn      idle(schema, catalogue) -> vector<string>
 fn      tidy(root, catalogue, from) -> Result<Taken>
 fn      propose_change(root, from, reason, diff, lang) -> Result<project::Change>
+fn      to_renew(root, catalogue) -> vector<string>
 call    shop.catalogue:with_taken
 call    edit.cards:parse_diff
 call    edit.marks:write_formula
@@ -49,9 +50,9 @@ inv     code the project wrote or changed is never replaced, only a skeleton or 
 inv     a library from outside a block in C++ is linked with stands in cmake/library.cmake, nobody writes it by hand
 inv     a newer version of a block comes only when its code is as the library gave it, or a person says that it goes all the same
 inv     what came along with a block goes with it when nothing else needs it, what somebody asked for stays
-part    pieces code=b3b47e80b7aaf0fe pieces.cpp pieces.hpp
+part    pieces code=81c16536d2aa1133 pieces.cpp pieces.hpp
 part    taking code=74f552c245ac688a taking.cpp taking.hpp
-part    laying code=feaeda2aca6382eb laying.cpp
+part    laying code=f8bc2116d13b6d50 laying.cpp
 give    pieces.G1 reads(signature) ev=definitions_of,functions_of at=5c7199a94dfd513d
 give    pieces.G2 builds(code_text) ev=as_classic_script,as_required_test at=99ad4b33a6045c0a
 give    taking.G1 builds(card_change) ev=plan_take,take at=e6779682f832c4bc

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
@@ -32,18 +33,99 @@ std::string plain(std::string_view text) {
   return out;
 }
 
-Sharing sharing_of_one(std::string_view licence) {
+// What says nothing of the licence itself: "The ... License, Version 2.0 or later".
+bool says_nothing(std::string l) {
+  constexpr std::array<std::string_view, 29> kFiller{"MODERNVARIANT", "ATTRIBUTION", "SIMPLIFIED", "FOUNDATION", "DEDICATION", "SHORTENED", "UNIVERSAL", "MODIFIED", "SOFTWARE", "REVISED",
+                                                     "LICENSE",       "LICENCE",     "VERSION",    "CLAUSE",     "PATENT",     "VIEWS",     "STYLE",     "CLEAR",    "LATER",    "LBNL",
+                                                     "ONLY",          "ZERO",        "THE",        "NEW",        "ANY",        "OLD",       "DFS",       "UC",       "V"};
+  for (const auto w : kFiller) l = base::replace_all(l, std::string(w), " ");
+  return std::ranges::all_of(l, [](char ch) { return ch == ' ' || (ch >= '0' && ch <= '9'); });
+}
+
+// Of one name; nothing: it is none.
+std::optional<Sharing> sharing_of_one(std::string_view licence) {
   const auto l = plain(licence);
+  if (says_nothing(l)) return std::nullopt;
   const auto has = [&](std::string_view w) { return base::contains(l, w); };
   if (has("AGPL") || has("AFFERO")) return Sharing::Whole;
   if (has("LGPL") || has("LESSERGENERAL") || has("LIBRARYGENERAL") || l.starts_with("MPL") || has("MOZILLAPUBLIC") || l.starts_with("EPL") || has("ECLIPSEPUBLIC") || l.starts_with("CDDL")) return Sharing::Files;
-  if (l.starts_with("GPL") || l.starts_with("GNUGPL") || has("GENERALPUBLIC") || l.starts_with("EUPL") || has("EUROPEANUNIONPUBLIC") || l.starts_with("OSL") || l.starts_with("SSPL") || has("SERVERSIDEPUBLIC")) return Sharing::Whole;
-  constexpr std::array<std::string_view, 27> kFree{"MIT",    "APACHE",  "BSD",  "0BSD", "ISC",    "ZLIB",         "UNLICENSE", "CC0",        "BSL1", "BOOST", "PSF",  "PYTHON", "LIBPNG", "CURL",
-                                                   "OPENSSL", "UNICODE", "HPND", "FTL",  "NCSA",   "POSTGRESQL",   "BLESSING",  "PUBLICDOMAIN", "X11",  "ICU",   "WTFPL", "EXPAT",  "TCL"};
-  const bool free = std::ranges::any_of(kFree, [&](std::string_view f) { return l.starts_with(f); }) || std::ranges::any_of(std::array<std::string_view, 3>{"THEMIT", "THEBSD", "THEUNLICENSE"}, [&](auto f) { return l.starts_with(f); });
-  const bool numbered_bsd = l.size() > 4 && l[0] >= '2' && l[0] <= '4' && has("CLAUSEBSD");
-  return free || numbered_bsd ? Sharing::Free : Sharing::Unknown;
+  if (has("GPL") || has("GENERALPUBLIC") || l.starts_with("EUPL") || has("EUROPEANUNIONPUBLIC") || l.starts_with("OSL") || l.starts_with("SSPL") || has("SERVERSIDEPUBLIC")) return Sharing::Whole;
+  if (l == "BSL10") return Sharing::Free;  // Boost; "BSL 1.1" is the Business Source License
+  constexpr std::array<std::string_view, 26> kFree{"MIT",     "APACHE",  "BSD",  "ISC", "ZLIB", "UNLICENSE",  "CC0",      "BOOST",        "PSFL", "PSF", "PYTHON", "LIBPNG", "CURL",
+                                                   "OPENSSL", "UNICODE", "HPND", "FTL", "NCSA", "POSTGRESQL", "BLESSING", "PUBLICDOMAIN", "X11",  "ICU", "WTFPL",  "EXPAT",  "TCL"};
+  // The whole name has to be understood: "MIT-NC" is not MIT.
+  const bool free = std::ranges::any_of(kFree, [&](std::string_view f) {
+    const auto at = l.find(f);
+    return at != std::string::npos && says_nothing(l.substr(0, at) + " " + l.substr(at + f.size()));
+  });
+  return free ? Sharing::Free : Sharing::Unknown;
 }
+
+// "(MIT OR Apache-2.0) AND GPL-3.0-only", and what people write in its place: "MIT/X11", "BSD (3-clause)", "Apache License, Version 2.0".
+class LicenceReader {
+ public:
+  explicit LicenceReader(std::string_view text) {
+    const auto word_at = [&](std::size_t i) { return i < text.size() && (std::isalnum(static_cast<unsigned char>(text[i])) != 0 || text[i] == '.' || text[i] == '-'); };
+    for (std::size_t i = 0; i < text.size();) {
+      if (word_at(i)) {
+        const auto from = i;
+        while (word_at(i)) ++i;
+        tokens_.push_back(base::to_lower(std::string(text.substr(from, i - from))));
+        continue;
+      }
+      const char ch = text[i];
+      if (ch == '(' || ch == ')') tokens_.emplace_back(1, ch);
+      // "GPL-2.0+" is a version and later ones, "MIT + GPL" two licences. Where nobody says "or", both hold.
+      else if (base::contains(",;&/", std::string(1, ch)) || (ch == '+' && (word_at(i + 1) || i == 0 || !word_at(i - 1)))) tokens_.emplace_back("and");
+      ++i;
+    }
+  }
+  Sharing read() {
+    const auto all = either();
+    return at_ == tokens_.size() && whole_ ? all.value_or(Sharing::Unknown) : Sharing::Unknown;
+  }
+
+ private:
+  // Whoever takes it chooses the free one.
+  std::optional<Sharing> either() {
+    auto best = both();
+    while (next("or")) {
+      if (const auto other = both()) best = best ? std::min(*best, *other) : *other;
+    }
+    return best;
+  }
+  std::optional<Sharing> both() {
+    std::optional<Sharing> worst;
+    while (at_ < tokens_.size() && tokens_[at_] != "or" && tokens_[at_] != ")") {
+      if (next("and")) continue;
+      if (const auto other = one()) worst = worst ? std::max(*worst, *other) : *other;
+    }
+    return worst;
+  }
+  std::optional<Sharing> one() {
+    if (next("(")) {
+      const auto inside = either();
+      whole_ = next(")") && whole_;
+      return inside;
+    }
+    if (next("with")) return base::contains(words(), "exception") ? std::nullopt : std::optional(Sharing::Unknown);  // one takes nothing away, "Commons Clause" does
+    return sharing_of_one(words());
+  }
+  std::string words() {
+    std::string out;
+    for (; at_ < tokens_.size() && !std::ranges::contains(std::array<std::string_view, 5>{"or", "and", "with", "(", ")"}, tokens_[at_]); ++at_) out += tokens_[at_] + " ";
+    return out;
+  }
+  bool next(std::string_view token) {
+    if (at_ == tokens_.size() || tokens_[at_] != token) return false;
+    ++at_;
+    return true;
+  }
+
+  std::vector<std::string> tokens_;
+  std::size_t at_ = 0;
+  bool whole_ = true;  // each bracket is closed
+};
 
 std::string stem_of(std::string_view path) { return fs::path(path).stem().generic_string(); }
 
@@ -51,7 +133,8 @@ std::string stem_of(std::string_view path) { return fs::path(path).stem().generi
 std::string_view inside(std::string_view path, std::string_view variant) { return path.substr(variant.size() + 1); }
 
 struct Known {
-  std::vector<std::string> own;     // modules the files of the variant are
+  std::vector<std::string> files;   // of the variant, "api/pager.hpp"
+  std::vector<std::string> own;     // modules these files are
   std::vector<std::string> taken;   // nodes it works with
   std::vector<std::string> libs;    // what the card names
 };
@@ -59,6 +142,7 @@ struct Known {
 Known known_of(const Node& n, std::string_view variant) {
   Known out;
   for (const auto& [path, text] : n.files_of(variant)) {
+    out.files.push_back(path);
     out.own.push_back(stem_of(path));
     for (const auto& part : fs::path(path).parent_path()) out.own.push_back(part.generic_string());
   }
@@ -94,7 +178,12 @@ std::optional<std::string> foreign(std::string_view language, const analysis::Re
     return named(known.libs, package) || named(known.libs, target) ? std::nullopt : std::optional(package);
   }
   const auto file = fs::path(target).filename().generic_string();
-  if (of_cpp(target) || named(known.own, stem_of(target)) || named(known.taken, stem_of(target))) return std::nullopt;
+  if (of_cpp(target)) return std::nullopt;
+  // A thin layer often has the name of its library: <curl/curl.h> is no header of the block curl.
+  auto path = target;
+  while (path.starts_with("../") || path.starts_with("./")) path.remove_prefix(path.find('/') + 1);
+  if (std::ranges::any_of(known.files, [&](const std::string& f) { return f == path || f.ends_with("/" + std::string(path)); })) return std::nullopt;
+  if (!base::contains(path, "/") && named(known.taken, stem_of(path))) return std::nullopt;
   const auto first = base::to_lower(std::string(target.substr(0, target.find('/'))));
   const bool said = std::ranges::any_of(known.libs, [&](const std::string& l) { return target == l || base::to_lower(l) == first || base::to_lower(l) == base::to_lower(stem_of(file)); });
   return said ? std::nullopt : std::optional(std::string(target));
@@ -103,27 +192,7 @@ std::optional<std::string> foreign(std::string_view language, const analysis::Re
 }  // namespace
 
 Sharing sharing(std::string_view licence) {
-  // "MIT OR GPL-2.0-only": whoever takes it chooses the free one. "MIT AND GPL-2.0-only": both hold.
-  const auto parts = [](std::string_view text, std::string_view by) {
-    std::vector<std::string> out;
-    const auto small = base::to_lower(std::string(text));
-    std::size_t from = 0;
-    for (auto at = small.find(by); at != std::string::npos; at = small.find(by, from)) {
-      out.emplace_back(text.substr(from, at - from));
-      from = at + by.size();
-    }
-    out.emplace_back(text.substr(from));
-    return out;
-  };
-  auto best = Sharing::Unknown;
-  bool first = true;
-  for (const auto& either : parts(licence, " or ")) {
-    auto worst = Sharing::Free;
-    for (const auto& one : parts(either, " and ")) worst = std::max(worst, sharing_of_one(one));
-    best = first ? worst : std::min(best, worst);
-    first = false;
-  }
-  return best;
+  return LicenceReader(licence).read();
 }
 
 bool copyleft(std::string_view licence) {

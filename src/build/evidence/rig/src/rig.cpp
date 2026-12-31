@@ -367,7 +367,11 @@ class Rig final : public IRig {
       o.argv = base::shell_argv(filled(cfg_.evidence.list_command, "", {}));
       const auto r = base::run(o);
       if (!r) return std::unexpected(r.error());
-      if (!r->ok()) return fail("evidence", "[evidence] list_command failed: " + base::truncate_utf8(base::trim(r->output), 300));
+      if (!r->ok()) {
+        const auto said = base::trim(r->output);  // the reason stands at its end: a trace of Python begins with the way there
+        const auto from = said.size() > 600 ? said.find('\n', said.size() - 600) + 1 : 0;
+        return fail("evidence", "[evidence] list_command failed: " + base::truncate_utf8(said.substr(from), 600));
+      }
       for (const auto& name : base::split(r->output, '\n')) {
         if (std::ranges::find(listed_, name, &One::name) != listed_.end()) continue;
         listed_.push_back({name, {}, {}, {}});

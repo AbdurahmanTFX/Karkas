@@ -71,6 +71,8 @@ struct Laid {
 };
 // The code, the tests, the words and the formula of every block that comes from the shop and has no code of its own yet.
 Result<Laid> lay_code(const std::filesystem::path& root, const Catalogue& c);
+// The blocks whose code lay_code would put another version or variant of the library in the place of. It writes nothing.
+std::vector<std::string> to_renew(const std::filesystem::path& root, const Catalogue& c);
 // A project of its own in `folder` with this node and what it works with, nothing else: to measure it, or to look at it. What is wrong with
 // the node comes back in words; an error: there is no project.
 Result<std::vector<std::string>> lay_alone(const Catalogue& c, const Node& n, const TakeOptions& how, const std::filesystem::path& folder);

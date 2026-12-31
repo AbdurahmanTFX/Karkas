@@ -7,7 +7,7 @@ A list on a page of the web that people look through: notes, orders, users. Pres
 ## How it works
 
 `show(place, rows, columns, options)` draws the table into the element `place`. `rows` are objects, a column names the field it shows and its
-title; `text(value, row)` makes another text of a value, a date for instance. After a change call `update(rows)` with all of them: the order,
+title; `text(value, row)` makes another text of a value, a date for instance, and is never read as HTML. After a change call `update(rows)` with all of them: the order,
 the page and the chosen row stay where they can. `onChoose(key, row)` tells the program which row was pressed.
 
 With the keyboard: the arrows go from row to row, Home and End to the first and last one of the page, PageUp and PageDown turn it, Enter or
@@ -21,7 +21,7 @@ None: it works in one way.
 
 | Name | Default | What it is |
 |---|---|---|
-| key | the field `id` | what tells one row from the others |
+| key | the field `id` | what tells one row from the others; a row without one cannot be chosen |
 | size | 20 | rows on a page; when all fit there are no buttons |
 | sorted | - | `{ field, down }`: the order to begin with, else as the rows come |
 | chosen | - | the key of the row that is chosen to begin with |

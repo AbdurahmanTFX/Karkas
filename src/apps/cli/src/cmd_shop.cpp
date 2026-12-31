@@ -113,7 +113,9 @@ VoidResult holds(const shop::Catalogue& c, const shop::Node& n, const std::vecto
   const auto broken = shop::verify_takers(c, n, at.dir, languages);
   if (!broken) return std::unexpected(broken.error());
   if (broken->empty()) return {};
-  return fail("shop", fmt::format("{} {} breaks what works with it, repair it or give it another name:\n{}", n.id, n.version, base::join(*broken, "\n")));
+  const bool tried = std::ranges::any_of(*broken, [](const std::string& b) { return !base::contains(b.substr(0, b.find('\n')), ": not tried with "); });
+  return fail("shop", fmt::format("{} {} {}:\n{}", n.id, n.version, tried ? "breaks what works with it, repair it or give it another name" : "was not tried beside all that works with it, install what is missing and do it again",
+                                  base::join(*broken, "\n")));
 }
 
 int verify(const shop::Catalogue& c, const Verify& o) {

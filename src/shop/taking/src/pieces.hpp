@@ -69,7 +69,7 @@ inline std::vector<std::string> bases_named(const project::ShopOrigin& from) { r
 // and what helps them too.
 std::string as_classic_script(std::string_view module, std::string_view global);
 std::string as_required_test(std::string_view module);
-// The first module of node a variant in JavaScript imports, "node:fs"; none: a browser runs it.
+// What a variant in JavaScript needs that a page has not: a module of node, "node:fs", or a package, "react"; none: a browser runs it as it is.
 std::optional<std::string> needs_node(const Node& n, std::string_view variant = "javascript");
 
 }  // namespace kk::shop

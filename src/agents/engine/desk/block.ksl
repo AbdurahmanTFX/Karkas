@@ -39,6 +39,7 @@ call    shop.telling:offer_text
 call    shop.catalogue:open_shop
 call    analysis.views:dependent_blocks
 call    build.testing:build_and_test
+call    shop.taking:to_renew
 use     base.os
 use     base.templates
 use     base.text

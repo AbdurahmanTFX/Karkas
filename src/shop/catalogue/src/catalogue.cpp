@@ -595,6 +595,14 @@ std::vector<std::string> check_node(const Catalogue& c, const Node& n) {
     if (std::ranges::find(variants, variant) == variants.end()) out.push_back(fmt::format("install names {}, which is no variant of it", variant));
   }
   for (const auto& l : n.libs) check_lib(l, out);
+  for (const auto& [variant, links] : n.links) {
+    for (const auto& l : links) {
+      const auto same = [&](const std::string& name) { return base::to_lower(name) == base::to_lower(l.package); };
+      const bool said = std::ranges::any_of(n.libs, [&](const Lib& x) { return x.variant == variant && (same(x.name) || same(x.import)); });
+      if (said || l.package == "Threads") continue;  // that one comes with the system
+      out.push_back(fmt::format("link {0} {1}: the card does not say which version and licence it has: install {0} {1} <version> <licence>", variant, l.package));
+    }
+  }
   return out;
 }
 

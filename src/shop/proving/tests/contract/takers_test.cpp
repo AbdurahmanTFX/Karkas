@@ -83,3 +83,34 @@ TEST_CASE("takers: tests with stand-ins say nothing of a new version, the exampl
   CHECK_MESSAGE(said.starts_with("above python: the example fails with below 3"), said);
   CHECK_MESSAGE(base::contains(said, "they do not fit together"), said);
 }
+
+TEST_CASE("takers: a new version is tried with each code of it, also with the one on a base (ADR 0125)") {
+  const Two t;
+  const auto store = [&](const std::string& code) {
+    write(t.dir / "below/node.ksl", base::replace_all(test::read(t.dir / "below/node.ksl"), "version 3\n\n", "version 3\nbase    store Store: it is kept\n\n"));
+    write(t.dir / "below/python.store/below.py", code);
+  };
+  const auto run = [&] {
+    const auto c = t.open();
+    const test::TempDir at("takers_run");
+    const auto r = shop::verify_takers(c, *c.find("below"), at.path());
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+    return base::join(*r, "\n");
+  };
+  store("def value():\n    return 1\n");
+  CHECK(run().empty());
+  store("def value():\n    return '1'\n");
+  const auto said = run();
+  CHECK_MESSAGE(said.starts_with("above python: 1 test fails with below 3 on store"), said);
+}
+
+TEST_CASE("takers: a block whose library is not here was not tried, and this is said without a trace (ADR 0125)") {
+  const Two t;
+  write(t.dir / "above/node.ksl", base::replace_all(test::read(t.dir / "above/node.ksl"), "take    below\n", "take    below\ninstall python nowhere-lib 1.0 MIT import=nowhere_lib\n"));
+  write(t.dir / "above/python/above.py", "import nowhere_lib\n\n\ndef more(below):\n    return nowhere_lib.add(below.value())\n");
+  const auto c = t.open();
+  const test::TempDir at("takers_run");
+  const auto r = shop::verify_takers(c, *c.find("below"), at.path());
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK_MESSAGE(base::join(*r, "\n") == "above python: not tried with below 3, nowhere-lib 1.0 is not installed here", base::join(*r, "\n"));
+}

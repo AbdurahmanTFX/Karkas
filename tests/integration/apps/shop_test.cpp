@@ -483,6 +483,41 @@ TEST_CASE("shop: a project hears which blocks the new version of another one bre
   CHECK(contains(test::read(p.d / "blocks/below/below.py"), "'1'"));  // it is laid: the person said so
 }
 
+TEST_CASE("shop: what was not tested beside a new version is said, and what failed before is not its fault (ADR 0125)") {
+  Two p;
+  p.karkas({"shop", "--folder", "mine", "take", "above"});
+  p.karkas({"approve", "C-0001"});
+  test::write(p.d / "blocks/list/block.ksl", "@block list\npurpose shows the number\nkind    leaf\nthread  any\nfn      show() -> text\ncall    below:value\n");
+  test::write(p.d / "blocks/list/list.py", "import below\n\n\ndef show():\n    return str(below.value())\n");
+  int change = 1;
+  const auto renew = [&](const std::string& gives) {
+    p.below(++change, gives);
+    p.karkas({"shop", "--folder", "mine", "renew", "below"});
+    return p.karkas({"approve", "C-000" + std::to_string(change)});
+  };
+  const auto one = renew("0 + 1");
+  CHECK_MESSAGE(contains(one, "the tests of above pass with the new below"), one);
+  CHECK_MESSAGE(contains(one, "list has no tests: nobody knows whether it works with the new below"), one);
+
+  // A test of the project's own that fails already.
+  const std::string own = "blocks/list/tests/unit/test_list.py";
+  const std::string head = "import sys\nimport unittest\nfrom pathlib import Path\n\nfor folder in Path(__file__).resolve().parents[3].iterdir():\n    sys.path.insert(0, str(folder))\nimport list as shown\n\n\nclass T(unittest.TestCase):\n";
+  const std::string foot = "\n\nif __name__ == '__main__':\n    unittest.main()\n";
+  test::write(p.d / own, head + "    def test_list(self):\n        self.assertEqual(shown.show(), 'three')\n" + foot);
+  const auto two = renew("1 + 0");
+  CHECK_MESSAGE(contains(two, "failed before the new below too"), two);
+  CHECK_FALSE_MESSAGE(contains(two, "NOT EVERYTHING WORKS"), two);
+  test::write(p.d / own, head + "    def test_list(self):\n        self.assertEqual(shown.show(), '1')\n" + foot);
+  const auto three = renew("2");
+  CHECK_MESSAGE(contains(three, "NOT EVERYTHING WORKS with the new below"), three);
+
+  // Without a command nothing runs, and nothing is said to pass.
+  test::write(p.d / "karkas.toml", "");
+  const auto four = renew("1");
+  CHECK_FALSE_MESSAGE(contains(four, "pass with"), four);
+  CHECK_MESSAGE(contains(four, "no tests ran beside the new below: nobody knows whether above, list work with it"), four);
+}
+
 TEST_CASE("shop: the functions of a block nobody in the project calls are named, nothing is deleted (ADR 0125)") {
   const Project p("python");
   p.karkas({"shop", "take", "pager"});

@@ -332,6 +332,17 @@ struct Layer {
 
 Result<Laid> lay_code(const fs::path& root, const Catalogue& c) { return Layer{root, c}.run(); }
 
+std::vector<std::string> to_renew(const fs::path& root, const Catalogue& c) {
+  std::vector<std::string> out, skeletons;
+  const auto s = project::load_schema(root);
+  if (!s) return out;
+  Layer layer{root, c, {}};
+  for (const auto& f : layer.find(*s, skeletons)) {
+    if (!f.instead.empty()) out.push_back(f.block);
+  }
+  return out;
+}
+
 Result<std::vector<std::string>> lay_alone(const Catalogue& c, const Node& n, const TakeOptions& how, const fs::path& folder) {
   if (auto r = edit::init_project(folder, "", edit::ProjectKind::Code, how.language, {.write_claude = false}); !r) return std::unexpected(r.error());
   const auto schema = project::load_schema(folder);

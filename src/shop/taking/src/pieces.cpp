@@ -315,6 +315,9 @@ std::optional<std::string> needs_node(const Node& n, std::string_view variant) {
     std::smatch m;
     if (!path.starts_with("tests/") && std::regex_search(text, m, kNode)) return m[1];
   }
+  for (const auto& l : n.libs) {  // a script of a page is handed nothing by a package either
+    if (l.variant == variant) return l.name;
+  }
   return std::nullopt;
 }
 

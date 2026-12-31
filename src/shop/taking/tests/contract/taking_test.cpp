@@ -282,7 +282,7 @@ TEST_CASE("fill: cards that work together get one language, the others the first
   CHECK(filled(card("login") + "+ @block sessions\n+ origin shop:sessions base=sqlite\n") == Languages{"javascript"});
   const auto apart = full(card("cache") + card("passwords"));
   CHECK(has(apart, "shop:cache@3 lang=cpp"));
-  CHECK(has(apart, "shop:passwords@1 lang=python"));
+  CHECK(has(apart, "shop:passwords@2 lang=python"));
   // The same for cards a person wrote.
   for (const char* node : {"login", "passwords", "sessions"}) write(p.dir / "blocks" / node / "block.ksl", std::string("@block ") + node + "\norigin  shop:" + node + "\n");
   REQUIRE(shop::fill_cards(p.dir.path(), catalogue()));
@@ -315,12 +315,12 @@ TEST_CASE("take: a variant of the code that stands on something else (ADR 0103)"
   // What comes along and has no such code comes with its own.
   const auto login = p.plan({"login"}, on({"sqlite"}));
   CHECK(has(login.diff, "+ origin  shop:sessions@3 base=sqlite\n"));
-  CHECK(has(login.diff, "+ origin  shop:passwords@1\n"));
+  CHECK(has(login.diff, "+ origin  shop:passwords@2\n"));
   CHECK(all(login.notes) == "passwords, login stand on no sqlite: with their own code");
   // Several bases: each takes the first it has such code for.
   const auto each = p.plan({"login"}, on({"sqlite", "argon2"}));
   CHECK(has(each.diff, "+ origin  shop:sessions@3 base=sqlite\n"));
-  CHECK(has(each.diff, "+ origin  shop:passwords@1 base=argon2\n"));
+  CHECK(has(each.diff, "+ origin  shop:passwords@2 base=argon2\n"));
   CHECK(all(each.notes) == "passwords needs argon2-cffi 25.1.0 (MIT)\nlogin stands on no sqlite or argon2: with its own code");
   CHECK(both.refusal({"cache"}, on({"sqlite", "argon2"})) == "cache: no code that stands on argon2, there is some on sqlite");
   CHECK(p.refusal({"undo"}, on({"sqlite"})) == "undo: no code that stands on sqlite");
@@ -735,7 +735,7 @@ TEST_CASE("take: another variant in another language leaves nothing of the first
 TEST_CASE("take: a block nobody has written yet takes the language that has code for it") {
   const Project p("cpp python");
   CHECK(p.take({"passwords"}, {.language = "cpp"}).blocks.empty());  // C++ was asked for: no Python comes for it
-  CHECK(p.schema().find("passwords")->origin.value == "shop:passwords@1 lang=cpp");
+  CHECK(p.schema().find("passwords")->origin.value == "shop:passwords@2 lang=cpp");
   REQUIRE(has(p.schema().find("passwords")->invs[0].text, "(cases: "));
   CHECK(p.refusal({"passwords"}, {.bases = {"argon2"}}) == "passwords has no code in cpp");
   const auto plan = p.plan({"passwords"}, {.language = "python"});
@@ -744,7 +744,7 @@ TEST_CASE("take: a block nobody has written yet takes the language that has code
   CHECK(p.lay().blocks == std::vector<std::string>{"passwords"});
   const auto s = p.schema();
   const auto& b = *s.find("passwords");
-  CHECK(b.origin.value == "shop:passwords@1 lang=python");
+  CHECK(b.origin.value == "shop:passwords@2 lang=python");
   CHECK_FALSE(has(b.invs[0].text, "(cases: "));
   CHECK(b.invs.size() == catalogue().find("passwords")->block->invs.size());
   CHECK(b.gives.size() == catalogue().find("passwords")->block->gives.size());
@@ -832,18 +832,34 @@ TEST_CASE("lay: JavaScript as modules, for a page as a classic script") {
   CHECK_FALSE(has(test, "import "));
   CHECK(page.schema().find("data.cache")->gives.size() == 4);
   page.clean();
-  // What helps the tests is loaded by them the same way.
   page.take({"data_table"});
-  const std::string units = "blocks/data_table/tests/unit/";
-  CHECK(has(read(page.dir / (units + "data_table.test.js")), "const { document, click, press } = require('./small_document.js');"));
-  const auto help = read(page.dir / (units + "small_document.js"));
-  CHECK_FALSE(has(help, "export "));
-  CHECK(has(help, "\nfunction smallDocument() {\n"));
-  CHECK(has(help, "\nconst document = smallDocument();\n"));
-  CHECK(help.ends_with("\nmodule.exports = { document: document, click: click, press: press };\n"));
+  CHECK(has(read(page.dir / "blocks/data_table/tests/unit/data_table.test.js"), "const {} = require('./small_document.js');\n"));
   page.clean();
+  CHECK(has(page.refusal({"data_table"}, {.into = "data", .language = {}, .users = {}, .anyway = false, .bases = {"react"}}), "data_table needs react, a page has none"));
   // A page has no files and no scrypt.
   CHECK(has(page.refusal({"save_file"}), "save_file needs node:fs, a page has none"));
+}
+
+TEST_CASE("lay: what helps the tests of a script is loaded by them the same way (ADR 0125)") {
+  const test::TempDir nodes("helped");
+  write(nodes / "words.ksl", "@words ours\ntype    picture_part \"a part of a picture\"\n");
+  write(nodes / "dot/node.ksl", "@node dot\nru рисует\ngroup ours\n\n@block dot\npurpose draws\nkind leaf\nfn draw() -> text\ninv it is drawn\ngive dot.G1 computes(picture_part) ev=draw\nproof dot.G1 \"it is drawn\"\n");
+  write(nodes / "dot/javascript/dot.js", "export function draw() {\n  return '.';\n}\n");
+  write(nodes / "dot/javascript/tests/unit/dot.test.js", "import test from 'node:test';\nimport { same, MORE } from './help.js';\nimport { draw } from '../../dot.js';\n\ntest('dot.G1 it is drawn', () => same(draw(), '.'));\n");
+  write(nodes / "dot/javascript/tests/unit/help.js", "export function same(a, b) {\n  if (a !== b) throw new Error('no');\n}\nexport const MORE = 1;\n");
+  shop::Catalogue c;
+  shop::add_folder(c, nodes.path());
+  REQUIRE_MESSAGE(c.problems.empty(), all(c.problems));
+  const Project page("html css javascript");
+  const auto plan = shop::plan_take(page.schema(), c, {"dot"}, {});
+  REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
+  page.apply(plan->diff);
+  REQUIRE(shop::lay_code(page.dir.path(), c));
+  CHECK(has(read(page.dir / "blocks/dot/tests/unit/dot.test.js"), "const { same, MORE } = require('./help.js');\n"));
+  const auto help = read(page.dir / "blocks/dot/tests/unit/help.js");
+  CHECK_FALSE(has(help, "export "));
+  CHECK(help.ends_with("\nmodule.exports = { same: same, MORE: MORE };\n"));
+  page.clean();
 }
 
 TEST_CASE("lay: C++ with its contract frozen") {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-// The document before the table: React looks for a page when it is loaded.
-import { document, click, press } from './small_document.js';
+// document, click and press; before the table, since React looks for a page when it is loaded.
+import {} from './small_document.js';
 import { show } from '../../data_table.js';
 
 const columns = [{ field: 'name', title: 'Name' }, { field: 'size', title: 'Size' }];
@@ -45,7 +45,7 @@ test('data_table.G1 numbers are sorted as numbers, rows that are equal keep thei
   const texts = table([{ id: 1, name: 'a10' }, { id: 2, name: 'a9' }], { sorted: { field: 'name' } });
   assert.equal(texts.names(), 'a9 a10');
   assert.equal(notes.map((n) => n.id).join(''), '1234'); // the rows that were handed in are not moved
-  assert.equal(t.place.childNodes[0].getAttribute('class'), 'data-table'); // the look: numbers stand to the right
+  assert.equal(t.all('table')[0].parentNode.getAttribute('class'), 'data-table'); // the look: numbers stand to the right
   for (const cells of [t.all('th'), t.lines()[0].childNodes]) assert.deepEqual(cells.map((cell) => cell.getAttribute('class') ?? ''), ['', 'number']);
 });
 
@@ -103,6 +103,13 @@ test('data_table.G3 one row is chosen at most and the program is told', async ()
   assert.deepEqual(told, [[1, 'pear'], [3, 'fig']]);
 });
 
+test('data_table.G3 rows without a key are never all chosen', async () => {
+  const t = table([{ name: 'a' }, { name: 'b' }]);
+  assert.deepEqual(t.chosen(), []);
+  await click(t.lines()[0]);
+  assert.deepEqual(t.chosen(), []);
+});
+
 test('data_table.G3 the choice follows its row and goes with it', async () => {
   const t = table(notes, { chosen: 2, size: 2 });
   assert.deepEqual(t.chosen(), ['Apple']);
@@ -126,6 +133,13 @@ test('data_table.G4 an empty table says so', () => {
   assert.equal(table([], { words: { empty: 'Заметок нет' } }).names(), 'Заметок нет');
   t.view.update(notes);
   assert.equal(t.lines().length, 4);
+});
+
+test('data_table.G4 what a column makes of a value is a text, whatever it is', () => {
+  const text = { whole: (v) => Math.round(v), none: () => null, no: () => false, many: () => [1, 2] };
+  const t = table([{ id: 1, size: 1.2 }], {}, Object.entries(text).map(([title, how]) => ({ field: 'size', title, text: how })));
+  assert.deepEqual(t.lines()[0].childNodes.map((cell) => cell.textContent), ['1', '', 'false', '1,2']);
+  assert.equal(table([{ id: 1 }], {}, [{ title: 'Number', text: () => 'x' }]).names(), 'x'); // a column of no field
 });
 
 test('data_table.G4 a value is shown as text and never read as HTML', () => {
@@ -219,7 +233,12 @@ test('data_table.G6 a screen reader hears what the table is, how it is sorted an
 });
 
 test('data_table.G6 the table leaves nothing behind when it is closed', () => {
-  const t = table();
-  t.view.close();
-  assert.equal(t.all('table').length, 0);
+  const place = document.body.appendChild(document.createElement('div'));
+  place.append('Notes of today');
+  const view = show(place, notes, columns);
+  assert.ok(place.textContent.startsWith('Notes of today')); // what stood there stays
+  assert.equal(place.querySelectorAll('table').length, 1);
+  view.close();
+  assert.equal(place.textContent, 'Notes of today');
+  assert.equal(place.childNodes.length, 1);
 });

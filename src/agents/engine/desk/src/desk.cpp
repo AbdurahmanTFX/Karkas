@@ -208,39 +208,82 @@ std::string Desk::prompt(const std::string& name, std::vector<std::pair<std::str
   return base::render_template(text, vars);
 }
 
+namespace {
+
+std::vector<std::string> joined(std::vector<std::string> a, const std::vector<std::string>& b) {
+  a.insert(a.end(), b.begin(), b.end());
+  return a;
+}
+
+}  // namespace
+
 std::string Desk::lay_nodes(std::vector<std::string>* blocks) {
   const auto s = schema();
   if (!s || std::ranges::none_of(s->blocks, [](const project::Block& b) { return b.from_shop().has_value(); })) return {};
-  const auto laid = shop::lay_code(root, shop::open_shop(root, cfg));
+  const auto library = shop::open_shop(root, cfg);
+  const auto renewed = shop::to_renew(root, library);
+  const auto ids = beside(renewed);
+  std::optional<build::TestRun> before;  // what fails already is not the fault of the new version
+  if (!ids.empty()) {
+    say(fmt::format("the tests of what works with {}, before it changes: {}", base::join(renewed, ", "), base::join(ids, ", ")));
+    if (auto r = tests->build_and_test(joined(ids, renewed))) before = std::move(*r);
+  }
+  const auto laid = shop::lay_code(root, library);
   if (!laid) return "the code of the library was not laid: " + laid.error().message + "\n";
   if (!laid->blocks.empty()) reindex();
   if (blocks != nullptr) *blocks = laid->blocks;
-  return shop::to_text(*laid) + tried_beside(laid->renewed);
+  return shop::to_text(*laid) + (laid->renewed.empty() || ids.empty() ? "" : tried_beside(laid->renewed, ids, before));
 }
 
-std::string Desk::tried_beside(const std::vector<std::string>& renewed) {
+std::vector<std::string> Desk::beside(const std::vector<std::string>& blocks) {
   const auto s = schema();
-  if (!s || renewed.empty()) return {};
-  std::set<std::string> beside;
-  for (const auto& id : renewed) {
-    for (const auto& x : analysis::Views(*idx).dependent_blocks(id)) beside.insert(x);
+  if (!s || blocks.empty()) return {};
+  std::set<std::string> out;
+  for (const auto& id : blocks) {
+    for (const auto& x : analysis::Views(*idx).dependent_blocks(id)) out.insert(x);
     for (const auto& b : s->blocks) {  // a block of the library is handed the others, no link says so
-      if (const auto from = b.from_shop(); from && std::ranges::contains(from->takes, id)) beside.insert(b.id);
+      if (const auto from = b.from_shop(); from && std::ranges::contains(from->takes, id)) out.insert(b.id);
     }
   }
-  std::erase_if(beside, [&](const std::string& id) {
+  std::erase_if(out, [&](const std::string& id) {
     const auto* b = s->find(id);
-    return b == nullptr || !b->has_code() || b->external() || std::ranges::contains(renewed, id);
+    return b == nullptr || !b->has_code() || b->external() || std::ranges::contains(blocks, id);
   });
-  if (beside.empty()) return {};
-  const std::vector<std::string> ids(beside.begin(), beside.end());
+  return {out.begin(), out.end()};
+}
+
+std::string Desk::tried_beside(const std::vector<std::string>& renewed, const std::vector<std::string>& ids, const std::optional<build::TestRun>& before) {
+  const auto s = schema();
+  if (!s) return {};
   const auto names = base::join(ids, ", "), fresh = base::join(renewed, ", ");
   say(fmt::format("the tests of what works with {}: {}", fresh, names));
-  const auto r = tests->build_and_test(ids);
+  const auto r = tests->build_and_test(joined(ids, renewed));  // its own too: those of the others may work with stand-ins
   if (!r) return fmt::format("the tests of {} were not run with the new {}: {}\n", names, fresh, r.error().message);
   if (!r->cut.empty()) return fmt::format("nobody knows whether {} work with the new {}: {}\n", names, fresh, r->cut);
-  if (r->ok) return fmt::format("the tests of {} pass with the new {}\n", names, fresh);
-  return fmt::format("NOT EVERYTHING WORKS with the new {} (karkas undo takes it back):\n{}\n", fresh, r->build_ok ? r->text : r->build_summary);
+  if (!r->ok) {
+    const auto faults = [](const build::TestRun& x) {
+      std::set<std::string> out(x.errors.begin(), x.errors.end());
+      for (const auto& b : x.blocks) {
+        for (const auto& f : b.failures) out.insert(b.block + ": " + f);
+      }
+      return out;
+    };
+    const auto text = r->build_ok ? r->text : r->build_summary;
+    if (before && !before->ok && before->cut.empty() && before->build_ok == r->build_ok && std::ranges::includes(faults(*before), faults(*r))) {
+      return fmt::format("the tests of {} failed before the new {} too: nobody knows whether they work with it\n{}\n", names, fresh, text);
+    }
+    return fmt::format("NOT EVERYTHING WORKS with the new {} (karkas undo takes it back):\n{}\n", fresh, text);
+  }
+  std::set<std::string> with_tests;
+  for (const auto& f : analysis::collect_code_files(*s)) {
+    if (f.role == "test" && !f.skeleton) with_tests.insert(f.block);
+  }
+  std::vector<std::string> tested, bare;
+  for (const auto& id : ids) (with_tests.contains(id) ? tested : bare).push_back(id);
+  if (r->untested || tested.empty()) return fmt::format("no tests ran beside the new {}: nobody knows whether {} work with it\n", fresh, names);
+  auto out = fmt::format("the tests of {} pass with the new {}\n", base::join(tested, ", "), fresh);
+  if (!bare.empty()) out += fmt::format("{} no tests: nobody knows whether {} with the new {}\n", base::join(bare, ", ") + (bare.size() == 1 ? " has" : " have"), bare.size() == 1 ? "it works" : "they work", fresh);
+  return out;
 }
 
 AgentResult Desk::run(const AgentSpec& spec, IToolHost& host) { return AgentRunner(root, cfg, providers, nullptr).run(spec, host); }

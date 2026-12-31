@@ -542,12 +542,12 @@ Result<TestRun> TestService::check(const std::vector<std::string>& asked, Span s
     if (!whole || own || out.broken.empty()) return out;
   }
   if (span == Span::Build) {
-    out.ok = true;
+    out.ok = out.untested = true;
     out.text = "build ok\n" + note;
     return out;
   }
   if (own && !own_cmake && cfg().test_command.empty() && (span != Span::Blocks || cfg().test_block_command.empty())) {
-    out.ok = true;
+    out.ok = out.untested = true;
     out.text = fmt::format("build ok; no tests: a project in {} runs its tests with [test] command in karkas.toml\n",
                            schema->project.lang.value) +
                note;
@@ -603,7 +603,7 @@ Result<TestRun> TestService::own_tests(TestRun out, const project::Schema& schem
   const auto few = span == Span::Blocks && !blocks.empty() ? own.alone(blocks, ticket) : std::nullopt;
   out.alone = few.has_value();
   if (few && few->empty()) {
-    out.ok = true;
+    out.ok = out.untested = true;
     out.text = fmt::format("tests none found of {}: nothing ran\n", asked);
     return out;
   }
@@ -642,7 +642,7 @@ Result<TestRun> TestService::own_tests(TestRun out, const project::Schema& schem
   }
   // ctest without a test ends well: "ok" was read as "tested" (bugs.txt 32).
   if (!few && !bad && out.cut.empty() && base::contains(output, "No tests were found")) {
-    out.ok = true;
+    out.ok = out.untested = true;
     out.text = (cfg().test_command.empty() ? std::string("build ok; ctest found no tests: set [test] command in karkas.toml to the command that runs this "
                                                          "project's tests\n")
                                            : fmt::format("build ok; NOTHING WAS TESTED: {} found no tests\n", base::join(ran, "; "))) +

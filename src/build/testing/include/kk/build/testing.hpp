@@ -37,6 +37,7 @@ struct TestRun {
   // The C and C++ test files of the blocks that no target compiles, from the project root, sorted: they pass because nobody runs them
   // (docs/adr/0123). Empty when it is not known what the build and the test command compile.
   std::vector<std::string> tests_left_out;
+  bool untested = false;  // `ok`, but no test ran: only the build has looked at the code
   bool alone = false;  // no other tests than those of the blocks asked for ran (docs/adr/0100)
 };
 

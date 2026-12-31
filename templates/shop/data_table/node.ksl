@@ -20,8 +20,8 @@ base    react React: the table as a component, for a page that is made with Reac
 base_ru react React: таблица компонентом, для страницы на React
 install javascript.react react 19.3.1 MIT
 install javascript.react react-dom 19.3.1 MIT
-checked javascript code=5628dd7742c0c578 all=0.99 G1=0.40 G2=0.70 G3=0.65 G4=0.40 G5=0.80 G6=0.80
-checked javascript.react code=43afa82c1f7dffed all=1.00 G1=0.20 G2=0.50 G3=0.91 G4=0.50 G5=0.45 G6=0.40
+checked javascript code=c443de1f31081895 all=1.00 G1=0.55 G2=0.70 G3=0.65 G4=0.40 G5=0.75 G6=0.75
+checked javascript.react code=250d0b10f9ca45e0 all=0.98 G1=0.20 G2=0.50 G3=0.91 G4=0.50 G5=0.45 G6=0.43
 
 @block data_table
 purpose shows rows as a table a person sorts, turns the pages of, chooses a row of
@@ -51,8 +51,10 @@ proof   data_table.G2 "a page holds no more rows than were asked for"
 proof   data_table.G2 "the ends of the pages cannot be passed"
 proof   data_table.G2 "a page that is gone gives way to the last one, another order begins at the first"
 proof   data_table.G3 "one row is chosen at most and the program is told"
+proof   data_table.G3 "rows without a key are never all chosen"
 proof   data_table.G3 "the choice follows its row and goes with it"
 proof   data_table.G4 "an empty table says so"
+proof   data_table.G4 "what a column makes of a value is a text, whatever it is"
 proof   data_table.G4 "a value is shown as text and never read as HTML"
 proof   data_table.G5 "the arrows go from row to row, Enter and Space choose"
 proof   data_table.G5 "other rows leave the keyboard a place in the table and take it from nobody"

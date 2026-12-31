@@ -37,7 +37,7 @@ inv     a run that was ended before its end has neither passed nor failed, and i
 inv     asked for the tests of some blocks it runs these alone where the project can run them so, and says when it could not
 part    run code=43f99482f851c958 run.cpp run.hpp
 part    build_and_test code=9fda2c56a635bf60 TestService::build_and_test TestService::compile_check find_compile_commands split_command syntax_only
-part    test_run code=befc9cf07c69d9e7 FileLock ITestService RegressionPlan TestRun TestService g_build_mu kHangs kNoCommand regression_plan test_service
+part    test_run code=0e648c33513553da FileLock ITestService RegressionPlan TestRun TestService g_build_mu kHangs kNoCommand regression_plan test_service
 part    own code=e0dea0acf165c71d own.cpp own.hpp
 part    check code=ed63c9f48bc8ee70 TestService::check TestService::check_project compress_test_output failed_tests_by_block no_pytest ticket_tests
 part    usual code=3f5510e0a241c9ff usual.cpp usual.hpp commands.hpp
@@ -53,8 +53,8 @@ give    test_run.G2 computes(regression_plan) ev=regression_plan at=ce71a92c9893
 give    test_run.G3 builds(built_program) ev=TestService::build_program at=22cf3b872dec5929
 give    own.G1 computes(block_tests) ev=OwnTests::alone,OwnTests::by_block_command,OwnTests::by_labels,OwnTests::by_files,OwnTests::labelled,OwnTests::tests_of at=b05599a67eaf249c
 give    own.G2 computes(failed_block) ev=OwnTests::failed at=505cd39facbdc816
-give    check.G1 runs(project_tests) ev=TestService::check,TestService::check_project at=b4f25fe07fd4b9f3
-give    check.G2 runs(plain_test) ev=no_pytest,TestService::check at=9afb2c3530439465
+give    check.G1 runs(project_tests) ev=TestService::check,TestService::check_project at=c14b1e9580ba5b8a
+give    check.G2 runs(plain_test) ev=no_pytest,TestService::check at=2c408b0d33a315aa
 give    check.G3 computes(failed_block) ev=failed_tests_by_block at=d0e2bfbd22d0f2b7
 give    check.G4 reports(test_failure, reader) ev=compress_test_output at=3cbdf26982d12e2a
 give    usual.G1 computes(usual_tests) ev=usual_tests,by_python,by_node at=5efe391ab9f4ec01

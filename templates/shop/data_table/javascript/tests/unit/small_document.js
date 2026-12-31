@@ -128,9 +128,6 @@ function smallDocument() {
   document.activeElement = document.body;
   return document;
 }
-export const document = smallDocument();
-globalThis.window ??= document.defaultView;
-globalThis.document ??= document;
 
 const settled = () => new Promise((resume) => { setImmediate(resume); });
 
@@ -145,5 +142,8 @@ async function send(element, type, more) {
   return event;
 }
 // What a person does. A disabled button is not pressed.
-export const click = (element) => (element.disabled ? settled() : send(element, 'click', { button: 0, detail: 1 }));
-export const press = (element, key) => send(element, 'keydown', { key });
+const click = (element) => (element.disabled ? settled() : send(element, 'click', { button: 0, detail: 1 }));
+const press = (element, key) => send(element, 'keydown', { key });
+
+const page = smallDocument();
+Object.assign(globalThis, { window: page.defaultView, document: page, click, press }); // exports nothing: it is loaded as a module and as a script
