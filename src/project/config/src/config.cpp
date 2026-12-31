@@ -439,8 +439,8 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   get(t, "agents", "launch_command", cfg.mcp_launch_command);
   get(t, "agents", "launch_template", cfg.mcp_launch_template);
   get(t, "agents", "launch_budget_usd", cfg.mcp_launch_budget_usd);
-  if (cfg.agents_mode != "api" && cfg.agents_mode != "mcp") {
-    return fail("config", fmt::format("[agents] mode must be \"api\" or \"mcp\", got \"{}\"", cfg.agents_mode),
+  if (cfg.agents_mode != "tool" && cfg.agents_mode != "api" && cfg.agents_mode != "mcp") {
+    return fail("config", fmt::format("[agents] mode must be \"tool\", \"api\" or \"mcp\", got \"{}\"", cfg.agents_mode),
                 SourceLoc{std::string(file), 0, 0});
   }
   if (cfg.mcp_client != "any" && cfg.mcp_client != "claude") {

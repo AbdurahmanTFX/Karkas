@@ -1,4 +1,5 @@
-// karkas mode [api|mcp] [--client any|claude] [--fit] — where the answers of the agents' model come from (ADR 0024, ADR 0055):
+// karkas mode [tool|api|mcp] [--client any|claude] [--fit] — who does the work: "tool", the AI of the user in its own chat (docs/adr/0123);
+// else the agents of Karkas, and where the answers of their model come from (ADR 0024, ADR 0055):
 // "api", Karkas calls the models of [models.*]; "mcp", any connected MCP client is their model
 // and serves their turns. The same engine and protocol in both; each mode has its own model maps.
 #include <fmt/format.h>
@@ -16,6 +17,12 @@ namespace kk::cli {
 namespace {
 
 void print_maps(const project::Config& cfg) {
+  if (cfg.tool()) {
+    std::cout << "mode tool — your AI does the work in its own chat, Karkas gives it the schema, the checks (kk_done) and the way back (karkas undo)\n"
+              << "changes of the schema: " << (cfg.auto_approve ? "applied at once ([agents] auto_approve)" : "wait for you (karkas approve C-NNNN)") << "\n"
+              << "connect an AI: karkas ai connect claude (or cursor, codex, ...)\n";
+    return;
+  }
   auto tier_text = [&](const std::string& tier) {
     if (tier == "auto") return std::string("auto (routing by the size of the task)");
     const auto* t = cfg.tier(tier);
@@ -58,12 +65,12 @@ void print_maps(const project::Config& cfg) {
 }
 
 AutoRegister reg([](CLI::App& cli, App& app) {
-  auto* cmd = cli.add_subcommand("mode", "where the agents' model answers come from: api (Karkas calls the models) | mcp (any connected MCP client "
-                                         "answers their turns)");
+  auto* cmd = cli.add_subcommand("mode", "who does the work: tool (your AI in its own chat, Karkas is its tool) | api, mcp (Karkas's own agents, their "
+                                         "models called by Karkas or answered by an MCP client)");
   static std::string mode;
   static std::string client;
   static bool fit = false;
-  cmd->add_option("mode", mode, "api | mcp (none: show the mode and its models)")->check(CLI::IsMember({"api", "mcp"}));
+  cmd->add_option("mode", mode, "tool | api | mcp (none: show the mode and its models)")->check(CLI::IsMember({"tool", "api", "mcp"}));
   cmd->add_option("--client", client, "MCP client policy: any (default, any MCP client) | claude (Claude Code subagents per tier)")
       ->check(CLI::IsMember({"any", "claude"}));
   cmd->add_flag("--fit", fit, "fit the models of mode mcp to those of mode api");

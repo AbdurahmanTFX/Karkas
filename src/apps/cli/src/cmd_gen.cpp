@@ -13,6 +13,7 @@
 #include "kk/base/text.hpp"
 #include "kk/edit/gen.hpp"
 #include "kk/edit/init.hpp"
+#include "kk/models/clients.hpp"
 #include "kk/models/connect_api.hpp"
 #include "kk/models/connect_client.hpp"
 #include "kk/models/discover.hpp"
@@ -105,10 +106,16 @@ AutoRegister reg_init([](CLI::App& cli, App& app) {
     for (const auto& f : r->written) std::cout << "wrote " << f << "\n";
     setup_logging(app, root, false);
 
-    // Auto-configure or apply explicit --ai selection (docs/adr/0055).
-    if (ai_opt != "none") {
+    // The user's own AI does the work (docs/adr/0123): it is connected, no key that lies about makes agents of Karkas.
+    const auto made = project::load_config(root);
+    const bool own_ai = made && made->tool();
+    std::string client = "claude";
+    if (own_ai && (ai_opt.empty() || ai_opt == "auto")) {
+      const auto found = models::discover_clients({.project_root = root, .probe_local = false});
+      if (const auto it = std::ranges::find_if(found, [](const auto& c) { return c.found && c.id != "generic"; }); it != found.end()) client = it->id;
+    } else if (ai_opt != "none") {  // auto-configure, or apply an explicit --ai (docs/adr/0055)
       if (ai_opt.starts_with("mcp:")) {
-        std::string client = ai_opt.substr(4);
+        client = ai_opt.substr(4);
         auto cr = models::connect_mcp_client(root, client);
         if (!cr) die(cr.error().str());
         std::cout << "AI (MCP): " << cr->summary << "\n";
@@ -165,6 +172,10 @@ AutoRegister reg_init([](CLI::App& cli, App& app) {
       if (std::find(r->langs.begin(), r->langs.end(), "cpp") == r->langs.end()) {
         std::cout << "then: set [project] build_command and [test] command in karkas.toml (Karkas generates builds for C++ only)\n";
       }
+    } else if (own_ai && !ai_opt.starts_with("mcp:") && project::load_config(root)->tool()) {
+      std::cout << fmt::format("next: karkas ai connect {}   then tell it in its own chat what you want\n", client);
+    } else if (own_ai && ai_opt.starts_with("mcp:")) {
+      std::cout << fmt::format("next: tell {} in its own chat what you want\n", models::mcp_client_name(client));
     } else {
       std::cout << "next: karkas design \"<idea>\"\n";
     }

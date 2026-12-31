@@ -110,6 +110,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   cmd->add_option("--approve", approve, "what you approve with the message: L0, api or a change C-NNNN; it is done before the assistant reads it");
   cmd->add_flag("--recorded", recorded, "for karkas-gui: it keeps the conversation (.karkas/chat.jsonl) and has written the message to it");
   cmd->callback([&app] {
+    needs_agents(app);
     const auto root = app.root();
     agents::TalkOptions o;
     o.message = message;

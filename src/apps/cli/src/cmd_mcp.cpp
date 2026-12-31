@@ -404,6 +404,22 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       }
       return text;
     };
+    // Where the AI of the user does the work there is nothing to start and nobody to serve (docs/adr/0123).
+    if (const auto cfg = project::load_config(root); cfg && cfg->tool() && !only_agent) {
+      o.start_ticket = nullptr;
+      o.run_ticket = nullptr;
+      o.implement = nullptr;
+      o.agent_next = nullptr;
+      o.agent_act = nullptr;
+      o.on_stop = nullptr;
+      o.sends_prototype = false;
+      o.model_for = nullptr;
+      o.model_hint = [root](const std::string& block) -> std::string {
+        const auto schema = project::load_schema(root);
+        return schema ? project::pinned_section(block, project::pins_for(*schema, block)) : std::string();
+      };
+      o.instructions = [] { return std::string(base::trim(base::templates::get("prompts/mcp_instructions_tool.txt").value_or(""))); };
+    }
     if (only_agent) {
       o.only_agent_tools = true;
       o.instructions = [] {

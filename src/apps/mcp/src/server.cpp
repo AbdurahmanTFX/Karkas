@@ -173,8 +173,8 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
   if (o.propose_change) {
     t.push_back({"kk_propose_change",
                  "Propose a schema change (new blocks, links, ports, functions, inv lines) as a KSL diff. It is checked first; "
-                 "if it passes it is stored as C-NNNN for the user to approve (never applied by itself). Returns the cards it would write, "
-                 "each with its size, or the problems to fix.",
+                 "if it passes it is applied at once ('applied C-NNNN': go on) or stored for the user to approve ('proposed C-NNNN': wait), "
+                 "as the project is set. Returns the cards with their size, or the problems to fix.",
                  {{"type", "object"},
                   {"properties",
                    {{"reason", str_prop("one line: why the schema changes")},
@@ -365,13 +365,13 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                   {"to_port", str_prop("optional: the function or port it reaches, 'fn update', 'in frames'")}}},
                 {"required", {"from", "to"}}};
     t.push_back({"kk_prototype",
-                 "The user's prototype: rough blocks and dependencies of a level that the architect builds the schema from, "
-                 "keeping its main logic (karkas-gui draws it as ghosts). view: the sketch and what the schema keeps of it. "
-                 "set: write a sketch from the user's description (replaces the one there; the user sees and edits it in "
-                 "karkas-gui). send: give it to the architect now — only when the user asked for it; in mode mcp serve the turns.",
+                 std::string("The user's prototype: rough blocks and dependencies of a level that ") + (o.sends_prototype ? "the architect builds" : "you build") +
+                     " the schema from, keeping its main logic (karkas-gui draws it as ghosts). view: the sketch and what the schema keeps of it. "
+                     "set: write a sketch from the user's description (replaces the one there; the user sees and edits it in "
+                     "karkas-gui)." + (o.sends_prototype ? " send: give it to the architect now — only when the user asked for it; in mode mcp serve the turns." : ""),
                  {{"type", "object"},
                   {"properties",
-                   {{"action", {{"type", "string"}, {"enum", {"view", "set", "send"}}}},
+                   {{"action", {{"type", "string"}, {"enum", o.sends_prototype ? json{"view", "set", "send"} : json{"view", "set"}}}},
                     {"level", str_prop("set: the group it is drawn in; empty = the top level")},
                     {"idea", str_prop("set: what the project (or the group) does, in the user's words")},
                     {"blocks", {{"type", "array"}, {"items", sketch_block}}},
@@ -545,6 +545,7 @@ std::optional<std::string> agents_tool(const Call& c, const ServerOptions& o, co
   if (c.name == "kk_prototype") {
     json sketch = c.args.is_object() ? c.args : json::object();
     sketch.erase("action");
+    if (!o.sends_prototype && c.arg("action") == "send") return c.text("action is view or set: build the schema from it yourself (kk_propose_change)", true);
     return c.of(o.prototype(c.arg("action"), sketch.dump()));
   }
   if (c.name == "kk_implement") {

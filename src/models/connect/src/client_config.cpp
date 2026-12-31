@@ -256,7 +256,7 @@ Result<bool> set_claude_hooks(const fs::path& root, const std::string& cli) {
   using ojson = nlohmann::ordered_json;
   return edit_claude_settings(root, [&](ojson& j) {
     if (j.contains("hooks") && !j["hooks"].is_object()) return false;
-    for (const auto& h : kClaudeHooks) {
+    for (const auto& h : kClaudeHooks) {  // the old ones go first: an event may have several of ours
       if (j.contains("hooks") && j["hooks"].contains(h.event)) {
         auto& list = j["hooks"][h.event];
         if (!list.is_array()) return false;
@@ -273,7 +273,9 @@ Result<bool> set_claude_hooks(const fs::path& root, const std::string& cli) {
         if (list.empty() && had) j["hooks"].erase(h.event);
         if (j["hooks"].empty()) j.erase("hooks");
       }
-      if (cli.empty()) continue;
+    }
+    if (cli.empty()) return true;
+    for (const auto& h : kClaudeHooks) {
       ojson entry = ojson::object();
       if (*h.matcher != '\0') entry["matcher"] = h.matcher;
       entry["hooks"] = ojson::array({ojson{{"type", "command"}, {"command", hook_command(cli, h)}, {"timeout", 20}}});

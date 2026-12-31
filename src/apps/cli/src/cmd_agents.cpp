@@ -24,6 +24,13 @@
 
 namespace kk::cli {
 
+void needs_agents(App& app) {
+  const auto cfg = project::load_config(app.root());
+  if (cfg && cfg->tool()) {
+    die("Karkas's own agents are off in this project: give the task to your AI (karkas ai connect claude), or turn them on with: karkas mode mcp");
+  }
+}
+
 std::unique_ptr<agents::Engine> engine(App& app, bool says_client) {
   stop_gently();
   auto root = app.root();
@@ -86,6 +93,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   static bool sketch = false;
   design->add_flag("--sketch", sketch, "from the human's prototype in .karkas/prototype.json (drawn in karkas-gui)");
   design->callback([&app] {
+    needs_agents(app);
     auto e = engine(app);
     if (!sketch) return out(e->design(idea));
     auto sk = agents::load_sketch(app.root());
@@ -103,6 +111,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   adapt->add_flag("--apply", adapt_apply, "apply each group's edit script at once (otherwise written to .karkas/adapt/ for karkas edit batch)");
   adapt->add_flag("--dry-run", adapt_dry, "only show which groups would be adapted and the estimated tokens");
   adapt->callback([&app] {
+    needs_agents(app);
     auto e = engine(app);
     auto est = e->adapt_estimate(adapt_scope, adapt_direct);
     if (!est) die(est.error().str());
@@ -116,6 +125,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   expand->add_flag("--all", all, "expand every group without children and every leaf without api/");
   expand->add_flag("--sketch", sketch, "from the human's prototype of this group in .karkas/prototype.json");
   expand->callback([&app] {
+    needs_agents(app);
     if (!all && block.empty()) die("expand <block> or expand --all");
     auto e = engine(app);
     if (!sketch) return out(e->expand(all ? (block.empty() ? "all" : block) : block, all));
@@ -132,7 +142,10 @@ AutoRegister reg([](CLI::App& cli, App& app) {
 
   auto* implement = cli.add_subcommand("implement", "testers and workers implement leaves, then the composition root");
   implement->add_option("target", block, "block id or all")->required();
-  implement->callback([&app] { out(engine(app)->implement(block)); });
+  implement->callback([&app] {
+    needs_agents(app);
+    out(engine(app)->implement(block));
+  });
 
   auto* task = cli.add_subcommand("task", "a feature or change request through the orchestrator");
   task->add_option("description", text, "what to do");
@@ -145,6 +158,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   };
   limits(task);
   task->callback([&app] {
+    needs_agents(app);
     if (sketch && (!text.empty() || !scopes.empty())) die("with --sketch the task is what was drawn, limited to its level: no other words and no --block");
     if (sketch) return out(sketched_task(app, agent));
     if (text.empty()) die("say what should be done: karkas task \"...\"");
@@ -156,13 +170,19 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   debug->add_option("--fact", facts, "observed fact (failing test, probe value); repeatable");
   debug->add_option("--origin", origin, "human | tester | orchestrator");
   limits(debug);
-  debug->callback([&app] { out(engine(app)->debug(text, facts, origin, base::join(scopes, ", "), agent)); });
+  debug->callback([&app] {
+    needs_agents(app);
+    out(engine(app)->debug(text, facts, origin, base::join(scopes, ", "), agent));
+  });
 
   auto* ask = cli.add_subcommand("ask", "ask one short question to the agent of a block");
   ask->add_option("block", block, "block id")->required();
   ask->add_option("question", question, "question")->required();
   ask->add_option("--ticket", id, "append the answer to this ticket");
-  ask->callback([&app] { out(engine(app)->ask(block, question, id)); });
+  ask->callback([&app] {
+    needs_agents(app);
+    out(engine(app)->ask(block, question, id));
+  });
 
   auto* ticket = cli.add_subcommand("ticket", "tickets: list | show <id> [--path [--at <block>]] | run <id> [--force] | close <id>");
   ticket->require_subcommand(1);
@@ -238,6 +258,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   static int parallel = 2;
   run_ready->add_option("--parallel", parallel, "tickets at the same time (default 2)")->check(CLI::Range(1, 16));
   run_ready->callback([&app] {
+    needs_agents(app);
     auto schema = project::load_schema(app.root());
     std::mutex out_mu;
     auto runs = project::run_ready_tickets(app.root(), schema ? &*schema : nullptr, parallel, [&](const std::string& one) {
@@ -299,7 +320,10 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   static std::string note;
   run->add_option("--note", note, "a message about the ticket: added as a fact \"human: ...\", then the ticket runs (forced)");
   run->add_option("--agent", agent, "the agent that takes it at the block the orchestrator picks: worker | tester | architect");
-  run->callback([&app] { out(engine(app)->run_ticket(id, force, note, agent)); });
+  run->callback([&app] {
+    needs_agents(app);
+    out(engine(app)->run_ticket(id, force, note, agent));
+  });
 
   auto* change = cli.add_subcommand("change", "schema changes: list | show <id> | reject <id>");
   change->require_subcommand(1);

@@ -497,4 +497,41 @@ std::string preview_diff(const fs::path& root, const std::vector<project::DiffLi
   return out;
 }
 
+std::string breaks_callers(const project::Schema& schema, const std::vector<project::DiffLine>& diff) {
+  auto changing = schema;
+  const auto cards = compute(schema.root, diff, changing);
+  if (!cards) return {};
+  // The functions of a card as they are written, by name.
+  const auto functions = [](const std::vector<std::string>& lines) {
+    std::map<std::string, std::string> out;
+    for (const auto& l : lines) {
+      const auto words = base::split_ws(l);
+      if (words.size() > 1 && words[0] == "fn") out[words[1].substr(0, words[1].find('('))] = l;
+    }
+    return out;
+  };
+  const auto links = schema.links();
+  std::vector<std::string> broken;
+  for (const auto& [id, text] : *cards) {
+    const auto* b = schema.find(id);
+    if (b == nullptr) continue;
+    const auto after = functions(base::split(text, '\n'));
+    for (const auto& [name, line] : functions(card_lines(*b))) {
+      if (const auto it = after.find(name); it != after.end() && it->second == line) continue;
+      std::set<std::string> callers;
+      for (const auto& l : links) {
+        if (l.kind != project::LinkKind::Call || l.dst_block != id || l.dst_port != name) continue;
+        const auto card = cards->find(l.declared_in);
+        const bool goes_along = card != cards->end() && std::ranges::none_of(base::split(card->second, '\n'), [&](const std::string& c) {
+          const auto words = base::split_ws(c);
+          return words.size() > 1 && words[0] == "call" && words[1] == id + ":" + name;
+        });
+        if (!goes_along) callers.insert(l.src_block);
+      }
+      if (!callers.empty()) broken.push_back(fmt::format("{}:{} is called by {}", id, name, base::join({callers.begin(), callers.end()}, ", ")));
+    }
+  }
+  return base::join(broken, "; ");
+}
+
 }  // namespace kk::edit

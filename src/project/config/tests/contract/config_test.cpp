@@ -554,3 +554,24 @@ TEST_CASE("config: the assistant of the chat answers with the AI of the settings
   REQUIRE(project::apply_config_text(cfg, "[limits]\nmax_steps_assistant = 12\n", "karkas.toml"));
   CHECK(cfg.max_steps_assistant == 12);
 }
+
+TEST_CASE("config: the mode says who does the work, a file without it keeps the one it had (ADR 0123)") {
+  const auto mode = [](const std::string& text) {
+    project::Config cfg;
+    const auto r = project::apply_config_text(cfg, text, "karkas.toml");
+    return r ? cfg.agents_mode + (cfg.tool() ? " t" : "") + (cfg.mcp() ? " m" : "") : r.error().message;
+  };
+  CHECK(mode("[agents]\nmode = \"tool\"\n") == "tool t");
+  CHECK(mode("[agents]\nmode = \"mcp\"\n") == "mcp m");
+  CHECK(mode("[project]\nlang = \"cpp\"\n") == "api");
+  CHECK(mode("[agents]\nmode = \"robot\"\n") == "[agents] mode must be \"tool\", \"api\" or \"mcp\", got \"robot\"");
+}
+
+TEST_CASE("config: how a program is looked at before its work is called done (ADR 0123)") {
+  project::Config cfg;
+  CHECK(cfg.done_start);
+  CHECK(cfg.done_wait_s == 6);
+  REQUIRE(project::apply_config_text(cfg, "[done]\nstart = false\nwait_s = 12\n", "karkas.toml"));
+  CHECK_FALSE(cfg.done_start);
+  CHECK(cfg.done_wait_s == 12);
+}

@@ -9,6 +9,7 @@
 
 #include "app.hpp"
 #include "kk/agents/brief.hpp"
+#include "kk/agents/engine.hpp"
 #include "kk/agents/router.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/text.hpp"
@@ -34,6 +35,21 @@ std::string check_summary(const fs::path& root);
 // Provided by cmd_done.cpp.
 Result<std::string> done_text(const fs::path& root, const std::string& summary, const std::string& ask);
 
+namespace {
+
+// [agents] auto_approve in mode tool (docs/adr/0123): the change was checked, and a snapshot is there to go back to.
+Result<std::string> apply_at_once(const fs::path& root, const project::Config& cfg, const std::string& id) {
+  agents::EngineOptions o;
+  o.analyzer = analyzer();
+  auto e = agents::Engine::create(root, cfg, o);
+  if (!e) return std::unexpected(e.error());
+  auto said = (*e)->approve(id);
+  if (!said) return kk::fail("propose", fmt::format("{} was proposed and could not be applied: {}", id, said.error().message));
+  return fmt::format("applied {}\n{}", id, *said);
+}
+
+}  // namespace
+
 mcp::ServerOptions project_tools(const fs::path& root, analysis::Index& idx, const std::string& who) {
   mcp::ServerOptions o;
   o.version = KARKAS_VERSION;
@@ -46,9 +62,19 @@ mcp::ServerOptions project_tools(const fs::path& root, analysis::Index& idx, con
   o.propose_change = [root, who](const std::string& reason, const std::string& diff) -> Result<std::string> {
     auto c = shop::propose_change(root, who, reason, diff);
     if (!c) return std::unexpected(c.error());
-    return fmt::format("proposed {}. Stop here: ask the user to review and approve it (karkas-gui tab Changes, or "
+    const auto cfg = project::load_config(root);
+    std::string waits;
+    if (cfg && cfg->tool() && cfg->auto_approve) {
+      const auto schema = project::load_schema(root);
+      // What others wrote is not altered behind their back: imported code has callers no card knows.
+      const bool imported = schema && std::ranges::any_of(schema->blocks, [](const project::Block& b) { return b.external(); });
+      if (imported) waits = edit::breaks_callers(*schema, c->diff);
+      if (waits.empty()) return apply_at_once(root, *cfg, c->id);
+      waits = "it is not applied at once, because " + waits + "; ";
+    }
+    return fmt::format("proposed {}. {}Stop here: ask the user to review and approve it (karkas-gui tab Changes, or "
                        "`karkas approve {}`). Cards it would write:\n{}",
-                       c->id, c->id, edit::preview_diff(root, c->diff));
+                       c->id, waits, c->id, edit::preview_diff(root, c->diff));
   };
   o.changes = [root](const std::string& id) -> Result<std::string> {
     edit::ChangeStore store(root);

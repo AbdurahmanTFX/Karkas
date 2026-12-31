@@ -42,6 +42,9 @@ void setup_logging(const App& app, const fs::path& project_root, bool mcp_mode);
 
 // The list prices of Claude's models that [prices] does not name, for the chats of the main client (docs/adr/0088).
 void add_list_prices(project::Config& cfg);
+std::string standard_input();  // all of it: what Claude Code says to its hooks
+// Ends the program where the AI of the user does the work (docs/adr/0123): no agent of Karkas starts there.
+void needs_agents(App& app);
 
 // The first Ctrl+C asks what runs to end (base::cancel_requested), a second one ends the program at once.
 void stop_gently();

@@ -8,8 +8,10 @@
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/done.hpp"
+#include "kk/build/hold.hpp"
 #include "kk/project/config.hpp"
 #include "kk/project/now.hpp"
+#include "kk/project/project_files.hpp"
 
 namespace kk::cli {
 
@@ -48,10 +50,18 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   auto* cmd = cli.add_subcommand("done", "is the work done? The cards against the code, the build, the tests, whether the program starts and shows something; what was wrong before the "
                                          "task holds nobody. Exit code 1: not done");
   static std::string since;
-  static bool as_json = false;
+  static bool as_json = false, hook = false;
   cmd->add_option("--since", since, "the snapshot the work began with (karkas undo --list); without it the newest one");
   cmd->add_flag("--json", as_json, "the answer for a program");
+  cmd->add_flag("--hook", hook, "the hook of Claude Code at the end of a turn (karkas ai connect claude): keeps it at work until what it changed was checked");
   cmd->callback([&app] {
+    if (hook) {
+      if (app.project_opt.empty() && !project::find_project_root(fs::current_path())) return;
+      if (const auto cfg = project::load_config(app.root())) {
+        if (const auto answer = build::turn_ends(app.root(), *cfg, standard_input()); !answer.empty()) std::cout << answer << "\n";
+      }
+      return;
+    }
     const auto root = app.root();
     setup_logging(app, root, false);
     const auto d = check_and_keep(root, since, {});

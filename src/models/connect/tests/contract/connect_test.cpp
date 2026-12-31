@@ -593,3 +593,32 @@ TEST_CASE("discover: OpenCode's own config in ~/.config, with comments and its s
   REQUIRE(models::disconnect_mcp_client(proj, "opencode", opts));
   CHECK_FALSE(opencode().connected);
 }
+
+TEST_CASE("discover: a client connected to a project whose AI does the work leaves the mode, and gets the snapshot and the gate (ADR 0123)") {
+  test::TempDir tmp{"connect_tool"};
+  const auto proj = tmp.path() / "proj";
+  test::write(proj / "karkas.toml", "[agents]\nmode = \"tool\"\n");
+  models::DiscoverOptions env;
+  env.home = tmp.path() / "home";
+  env.find_exe = [](const std::string& n) { return n == "karkas" ? "/usr/bin/karkas" : ""; };
+  REQUIRE(models::connect_mcp_client(proj, "claude", env));
+  CHECK(test::read(proj / "karkas.toml") == "[agents]\nmode = \"tool\"\n");  // no agents of Karkas, so no tier for them
+  const auto hooks = json::parse(test::read(proj / ".claude" / "settings.json"))["hooks"];
+  CHECK(hooks["UserPromptSubmit"][0]["hooks"][0]["command"] == "\"/usr/bin/karkas\" snapshot --hook");
+  REQUIRE(hooks["Stop"].size() == 2);
+  CHECK(hooks["Stop"][0]["hooks"][0]["command"] == "\"/usr/bin/karkas\" chat --stop-hook");
+  CHECK(hooks["Stop"][1]["hooks"][0]["command"] == "\"/usr/bin/karkas\" done --hook");
+  CHECK(hooks["SessionStart"].size() == 1);
+  CHECK(hooks["PreToolUse"].size() == 1);
+  // Connected again: each hook once.
+  REQUIRE(models::connect_mcp_client(proj, "claude", env));
+  CHECK(json::parse(test::read(proj / ".claude" / "settings.json"))["hooks"] == hooks);
+  REQUIRE(models::disconnect_mcp_client(proj, "claude", env));
+  CHECK_FALSE(std::filesystem::exists(proj / ".claude" / "settings.json"));
+  for (const auto& k : models::mcp_client_kinds()) {  // there are no turns to serve
+    const auto r = models::connect_mcp_client(proj, k.id, env);
+    REQUIRE_MESSAGE(r, k.id);
+    CHECK_FALSE_MESSAGE((base::contains(r->next_step, "turns") || base::contains(r->next_step, "kk_agent")), r->next_step);
+    CHECK_MESSAGE(r->next_step.ends_with(", then tell it in its own chat what you want done."), r->next_step);
+  }
+}

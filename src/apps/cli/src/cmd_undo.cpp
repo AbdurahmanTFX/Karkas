@@ -7,7 +7,9 @@
 
 #include "app.hpp"
 #include "kk/base/text.hpp"
+#include "kk/build/hold.hpp"
 #include "kk/edit/snapshot.hpp"
+#include "kk/project/project_files.hpp"
 
 namespace kk::cli {
 
@@ -42,8 +44,14 @@ void list(const fs::path& root) {
 AutoRegister reg_snapshot([](CLI::App& cli, App& app) {
   auto* cmd = cli.add_subcommand("snapshot", "keeps the project as it is now, outside of it; karkas undo brings it back");
   static std::string label;
+  static bool hook = false;
   cmd->add_option("label", label, "what you are about to do");
+  cmd->add_flag("--hook", hook, "the hook of Claude Code before each message (karkas ai connect claude): says nothing");
   cmd->callback([&app] {
+    if (hook) {
+      if (!app.project_opt.empty() || project::find_project_root(fs::current_path())) build::message_came(app.root(), standard_input());
+      return;
+    }
     const auto s = edit::take_snapshot(app.root(), label);
     if (!s) die(s.error().message);
     std::cout << fmt::format("{}: {} files\n", s->id, s->files);

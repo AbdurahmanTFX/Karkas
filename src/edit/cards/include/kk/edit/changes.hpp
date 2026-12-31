@@ -60,6 +60,10 @@ std::string name_new_block_files(const std::filesystem::path& root, std::string_
 Result<project::Change> propose_change(const std::filesystem::path& root, std::string from, std::string reason,
                                         std::string_view diff_text);
 
+// The functions a diff takes away or alters although other blocks call them: "cart:total is called by app, shop", "" = none. A change
+// that is applied without a person (docs/adr/0123) stops here in a project with imported code.
+std::string breaks_callers(const project::Schema& schema, const std::vector<project::DiffLine>& diff);
+
 // A unified-diff-like text of the card changes, for showing before confirmation (14.6).
 std::string preview_diff(const std::filesystem::path& root, const std::vector<project::DiffLine>& diff);
 

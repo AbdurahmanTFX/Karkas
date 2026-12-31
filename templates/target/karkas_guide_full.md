@@ -6,7 +6,7 @@ not read or grep the whole code base.
 
 ## Pick the path by the size of the task
 - Bug or small change (one place, a few lines): kk_locate "<words of the symptom>" names the
-  blocks, files and functions to look at. Read those, fix, run kk_check and kk_run_tests. No
+  blocks, files and functions to look at. Read those, fix, run kk_done. No
   schema change and no approval, unless you add a block, link, port or function. A bug counts as
   fixed when somebody else tried to break the repair (Bugs, below).
 - Feature or a change of the structure: the order of work below, schema first.
@@ -65,8 +65,9 @@ not read or grep the whole code base.
      on this computer and why; `karkas library login` is for the user. kk_shop(renew=["all"]) proposes the newer
      versions of those that were taken; code that was changed in the project stays. W15: one ready block stands in the project twice.
 2. Write the cards as one change: kk_propose_change with "+ @block <id>" records. It is checked
-   before it is stored. Then STOP: the user reviews and approves it (GUI tab Changes, or
-   `karkas approve C-NNNN`). Approve yourself only when the user told you to.
+   before it is stored. "applied C-NNNN": it is on the cards, go on. "proposed C-NNNN": STOP, the
+   user reviews and approves it (GUI tab Changes, or `karkas approve C-NNNN`). Approve yourself only
+   when the user told you to.
 3. Contracts: `inv` lines (one checkable guarantee each) and the public interfaces of the leaves.
    - C/C++: `api/` headers. The user freezes them with `karkas approve api`, which also generates
      CMake, skeletons, mocks and the probe.
@@ -89,6 +90,28 @@ not read or grep the whole code base.
    imports/includes only its own files and the public interface of the blocks its card links to.
    Make its contract tests pass (`kk_run_tests <block>`).
 6. After every step: `kk_check` shows 0 errors and the tests pass. Name the warnings you leave.
+7. At the end: kk_done (below).
+
+## Done
+kk_done(summary) (`karkas done`) says whether a task is finished; "it should work" does not. It builds, runs the
+tests, starts the program for some seconds on a screen of its own and looks at its window, and compares with the
+snapshot taken before the task (each message of the user takes one; `karkas snapshot` by hand):
+- [build], [start], [errors], [tests]: it does not build, it ended by itself, a card or the code is wrong, a test fails.
+- [empty-window]: the window came up and has one colour.
+- [stub]: a card names a call that the code made before and does not any more, or a new one it never makes.
+  [no-body]: a header declares it and no file writes it. Write it, or change the card when it is not wanted.
+- [unwritten], [untested]: a block of this task has no code, or its test checks nothing or is in no build.
+Repair these and call it again. The notes below were there before the task: name them, they are not yours. A program
+that has no window, or needs a server or a key: `[done] start = false` in karkas.toml.
+In Claude Code a hook sends you back when files were changed and kk_done did not pass, twice at most. To stop for a
+question only the user can answer, or when the same thing failed three times: kk_done(ask) with the question and what
+was tried, then ask. `karkas undo` puts the project back as it was before the task, `karkas undo --list` shows how far
+one can go; it is the user's word that asks for it.
+
+## Who does the work
+`[agents] mode` in karkas.toml. "tool" (a new project): you, in this chat; there are no agents of Karkas, and with
+`auto_approve = true` a change of the schema that passes its check is applied at once. In a project with imported code
+one that alters a function others call waits for the user all the same. "api", "mcp": the agents of Karkas, below.
 
 ## Agents through MCP (mode mcp)
 `[agents] mode = "mcp"` in karkas.toml (the switch in karkas-gui, `karkas mode mcp`, or
@@ -250,7 +273,7 @@ A small generator finds small cases only: with it you shorten a case, and check 
 large one. What breaks the repair is the same bug: repair the cause, and try again.
 
 ## Commands
-karkas view [block] | check | test [block] | change list|show <id> | approve L0|api|C-NNNN
+karkas view [block] | check | test [block] | done | snapshot | undo | change list|show <id> | approve L0|api|C-NNNN
 karkas gen cmake|skel|mocks|guide|agents | import | gui
 (karkas design / expand / implement / task / debug run Karkas's own agents; they need an
 API key or mode mcp. Without them you do the same work by hand, following this guide.

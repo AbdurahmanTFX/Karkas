@@ -161,3 +161,26 @@ TEST_CASE("discover: an MCP tier whose client has no karkas entry for the projec
   REQUIRE(models::connect_mcp_client(proj, "cursor", opts, false));
   CHECK(models::check_ai_health(mcp, opts).state == models::AiHealth::State::Ready);
 }
+
+TEST_CASE("discover: where the AI of the user does the work a connected client is all it needs, no key and no tier (ADR 0123)") {
+  test::TempDir tmp{"health_tool"};
+  const auto proj = tmp.path() / "proj";
+  test::write(proj / "karkas.toml", "[agents]\nmode = \"tool\"\n");
+  models::DiscoverOptions opts;
+  opts.project_root = proj;
+  opts.home = tmp.path() / "home";
+  opts.config_home = tmp.path() / "cfg";
+  opts.probe_local = false;
+  opts.find_exe = [](const std::string& n) { return n == "karkas" ? "/usr/local/bin/karkas" : ""; };
+  opts.get_env = [](std::string_view) -> std::optional<std::string> { return std::nullopt; };
+  project::Config cfg;
+  cfg.agents_mode = "tool";
+  const auto none = models::check_ai_health(cfg, opts);
+  CHECK(none.state == models::AiHealth::State::McpNoClient);
+  CHECK_MESSAGE(base::contains(none.detail, "karkas ai connect"), none.detail);
+  REQUIRE(models::connect_mcp_client(proj, "cursor", opts));
+  const auto one = models::check_ai_health(cfg, opts);
+  CHECK(one.state == models::AiHealth::State::Ready);
+  CHECK(one.summary == "Cursor");
+  CHECK(one.issues.empty());
+}

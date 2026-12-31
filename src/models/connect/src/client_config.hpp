@@ -14,7 +14,7 @@ namespace kk::models {
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 
-// The hooks of Claude Code (docs/adr/0087, 0088), in the project's .claude/settings.json: next to .mcp.json, and not in
+// The hooks of Claude Code (docs/adr/0087, 0088, 0123), in the project's .claude/settings.json: next to .mcp.json, and not in
 // settings.local.json, which the sessions Karkas starts for its agents read too.
 struct ClaudeHook {
   const char* event;
@@ -22,9 +22,11 @@ struct ClaudeHook {
   std::string_view command;  // after the program
 };
 
-constexpr std::array<ClaudeHook, 3> kClaudeHooks = {{
+constexpr std::array<ClaudeHook, 5> kClaudeHooks = {{
     {"SessionStart", "startup|clear|compact", " now --hook"},  // where the work stands; not on resume: that chat has it
     {"Stop", "", " chat --stop-hook"},                         // the chat has grown: time for a new one
+    {"Stop", "", " done --hook"},                              // files were changed and nobody looked whether it works
+    {"UserPromptSubmit", "", " snapshot --hook"},              // the project before each task, for karkas undo and kk_done
     {"PreToolUse", "Read", " chat --read-hook"},               // a whole big code file: in pieces
 }};
 

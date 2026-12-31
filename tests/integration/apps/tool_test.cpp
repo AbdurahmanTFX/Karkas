@@ -1,0 +1,158 @@
+// Karkas as a tool of the user's AI (docs/adr/0123), as the program does it: the server, the hooks, the commands.
+#include <doctest/doctest.h>
+
+#include <chrono>
+#include <filesystem>
+#include <nlohmann/json.hpp>
+#include <string>
+#include <vector>
+
+#include "kk/base/platform.hpp"
+#include "kk/base/process.hpp"
+#include "kk/base/text.hpp"
+#include "kk/test/support.hpp"
+
+using namespace kk;
+using namespace kk::test;
+using json = nlohmann::json;
+
+#ifndef _WIN32
+namespace {
+
+struct Game {
+  TempDir t{"tool"};
+  std::filesystem::path root = t / "game";
+  explicit Game(const std::string& settings = "[agents]\nmode = \"tool\"\nauto_approve = true\n[project]\nrun_command = \"echo 3\"\n[test]\ncommand = \"true\"\n[done]\nwait_s = 1\n") {
+    write(root / "project.ksl", "@project game\nlang    python\n");
+    write(root / "karkas.toml", settings);
+    write(root / "blocks/score/block.ksl", "@block score\npurpose counts points\nkind leaf\nthread any\nfn total(items) -> int\ninv the sum of all points\n");
+    write(root / "blocks/score/score.py", "def total(items):\n    return sum(items)\n");
+    write(root / "blocks/score/tests/contract/test_score.py", "from score import total\ndef test_total():\n    assert total([1, 2]) == 3\n");
+    write(root / "blocks/app/block.ksl", "@block app\npurpose runs the game\nkind entry\nthread main\ncall score:total\n");
+    write(root / "blocks/app/app.py", "from score import total\nprint(total([1, 2]))\n");
+  }
+  // What the program says for these words, with `input` on its standard input.
+  std::string karkas(const std::string& args, int code = 0, const std::string& input = "") const {
+    write(t / "input", input);
+    base::RunOptions o;
+    o.argv = base::shell_argv(std::string("exec '") + KK_KARKAS + "' " + args + " < '" + (t.path() / "input").string() + "' 2> '" + (t.path() / "err").string() + "'");
+    o.cwd = root;
+    o.env = {{"XDG_CONFIG_HOME", (t.path() / "nobody").string()}, {"XDG_DATA_HOME", (t.path() / "data").string()}, {"DEEPSEEK_API_KEY", "a key that lies about"}};
+    o.timeout = std::chrono::seconds(120);
+    const auto r = base::run(o);
+    REQUIRE(r);
+    CAPTURE(args);
+    REQUIRE_MESSAGE(r->exit_code == code, r->output, read(t / "err"));
+    return r->output;
+  }
+  // The answers of the MCP server to these calls, one text each; the first one is the list of tools.
+  std::vector<std::string> served(const std::vector<std::pair<std::string, json>>& calls) const {
+    std::string in = json{{"jsonrpc", "2.0"}, {"id", 0}, {"method", "initialize"}, {"params", {{"protocolVersion", "2025-06-18"}}}}.dump() + "\n" +
+                     json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}}.dump() + "\n";
+    for (std::size_t i = 0; i < calls.size(); ++i) {
+      in += json{{"jsonrpc", "2.0"}, {"id", i + 2}, {"method", "tools/call"}, {"params", {{"name", calls[i].first}, {"arguments", calls[i].second}}}}.dump() + "\n";
+    }
+    std::vector<std::string> out;
+    for (const auto& line : base::split(karkas("mcp", 0, in), '\n')) {
+      const auto j = json::parse(line);
+      if (j["id"] == 0) out.push_back(j["result"]["instructions"]);
+      else if (j["id"] == 1) out.push_back(j["result"]["tools"].dump());
+      else out.push_back(j.contains("result") ? j["result"]["content"][0]["text"].get<std::string>() : j.dump());
+    }
+    REQUIRE(out.size() == calls.size() + 2);
+    return out;
+  }
+};
+
+const std::string kBonus = "+ @block bonus\n+ purpose extra points for speed\n+ kind leaf\n+ thread any\n+ fn extra(seconds) -> int\n+ inv never below zero\n~ @block app\n+ call bonus:extra\n";
+
+}  // namespace
+
+TEST_CASE("tool: the server offers what an AI needs that does the work itself") {
+  Game g;
+  const auto said = g.served({{"kk_propose_change", {{"reason", "a bonus"}, {"diff", kBonus}}},
+                              {"kk_prototype", {{"action", "send"}}},
+                              {"kk_done", {{"ask", "how much is a second worth?"}}},
+                              {"kk_view", {{"block", "score"}}}});
+  CHECK_MESSAGE(base::contains(said[0], "kk_done(summary)"), said[0]);
+  CHECK(said[0].size() <= 2048);
+  for (const char* there : {"\"kk_done\"", "\"kk_propose_change\"", "\"kk_locate\"", "\"kk_prototype\"", "\"kk_run_tests\"", "\"kk_now\""}) CHECK_MESSAGE(base::contains(said[1], there), there);
+  for (const char* gone : {"\"kk_task\"", "\"kk_debug\"", "\"kk_ticket_run\"", "\"kk_implement\"", "\"kk_agent_next\"", "\"kk_agent_act\"", "\"kk_model_for\"", "\"send\""}) {
+    CHECK_FALSE_MESSAGE(base::contains(said[1], gone), gone);
+  }
+  CHECK_MESSAGE(said[2].starts_with("applied C-0001"), said[2]);
+  CHECK_FALSE_MESSAGE(base::contains(said[2], "karkas implement"), said[2]);
+  CHECK(std::filesystem::exists(g.root / "blocks/bonus/block.ksl"));
+  CHECK_MESSAGE(base::contains(said[3], "action is view or set"), said[3]);
+  CHECK(said[4] == "noted: ask the user now\n");
+  CHECK_FALSE_MESSAGE(base::contains(said[5], "karkas-"), said[5]);  // no subagent of a tier
+}
+
+TEST_CASE("tool: a change waits for the user when they want it, and when it breaks code others wrote") {
+  Game asks("[agents]\nmode = \"tool\"\n");
+  CHECK(asks.served({{"kk_propose_change", {{"reason", "a bonus"}, {"diff", kBonus}}}})[2].starts_with("proposed C-0001. Stop here"));
+  Game agents("[agents]\nmode = \"api\"\nauto_approve = true\n");
+  CHECK(agents.served({{"kk_propose_change", {{"reason", "a bonus"}, {"diff", kBonus}}}})[2].starts_with("proposed C-0001. Stop here"));
+  Game g;
+  const json other = {{"reason", "points of a team"}, {"diff", "~ @block score\n- fn total(items) -> int\n+ fn total(items, team) -> int\n"}};
+  CHECK(g.served({{"kk_propose_change", other}})[2].starts_with("applied C-0001"));  // its own code
+  Game imported;
+  write(imported.root / "lib/old.py", "def old():\n    return 1\n");
+  write(imported.root / "blocks/old/block.ksl", "@block old\npurpose was there before\nkind leaf\nthread any\nfiles lib/old.py\nfn old() -> int\n");
+  const auto said = imported.served({{"kk_propose_change", other}, {"kk_propose_change", {{"reason", "a bonus"}, {"diff", kBonus}}}});
+  CHECK_MESSAGE(said[2].starts_with("proposed C-0001. it is not applied at once, because score:total is called by app; Stop here"), said[2]);
+  CHECK_MESSAGE(said[3].starts_with("applied C-0002"), said[3]);
+  // One that is refused is not applied.
+  CHECK_FALSE(base::contains(imported.served({{"kk_propose_change", {{"reason", "x"}, {"diff", "~ @block nobody\n+ inv x\n"}}}})[2], "applied"));
+}
+
+TEST_CASE("tool: the agents of Karkas are off, and it says what to do instead") {
+  Game g;
+  for (const char* args : {"task 'a bonus'", "debug 'no points'", "implement all", "design 'a game'", "expand --all", "ticket run T-0001", "talk 'hello'"}) {
+    g.karkas(args, 1);
+    CHECK_MESSAGE(base::contains(read(g.t / "err"), "own agents are off in this project: give the task to your AI (karkas ai connect claude), or turn them on with: karkas mode mcp"),
+                  args);
+  }
+  CHECK(g.karkas("mode").starts_with("mode tool"));
+  CHECK_FALSE(g.karkas("mode api").starts_with("mode tool"));
+  CHECK(g.karkas("mode tool").starts_with("mode tool"));
+}
+
+TEST_CASE("tool: a new project waits for the user's AI, a key that lies about changes nothing") {
+  Game g;
+  const auto said = g.karkas("init ../fresh --lang python");
+  CHECK_MESSAGE(base::contains(said, "next: karkas ai connect "), said);
+  CHECK_FALSE_MESSAGE(base::contains(said, "karkas design"), said);
+  const auto settings = read(g.t / "fresh/karkas.toml");
+  CHECK_MESSAGE(base::contains(settings, "\nmode         = \"tool\""), settings);
+  CHECK_FALSE_MESSAGE(base::contains(settings, "\n[models."), settings);
+  g.karkas("init ../own --lang python --ai deepseek");  // whoever names one wants Karkas's agents
+  CHECK(base::contains(read(g.t / "own/karkas.toml"), "\"api\""));
+}
+
+TEST_CASE("tool: a message, a stub, the gate, and the way back") {
+  Game g;
+  const auto chat = json{{"session_id", "c1"}, {"prompt", "make the points blue"}}.dump();
+  CHECK(g.karkas("snapshot --hook", 0, chat).empty());  // what it says would go into the chat
+  CHECK(g.karkas("done --hook", 0, chat).empty());
+  const auto before = read(g.root / "blocks/app/app.py");
+  write(g.root / "blocks/app/app.py", "print(3)  # total() comes later\n");
+  CHECK(json::parse(g.karkas("done --hook", 0, chat))["decision"] == "block");
+  const auto said = g.served({{"kk_done", {{"summary", "blue points"}}}})[2];
+  CHECK_MESSAGE(said.starts_with("NOT DONE: 1 thing\n- [stub] app: "), said);
+  CHECK(base::contains(json::parse(g.karkas("done --hook", 0, chat))["reason"].get<std::string>(), "[stub] app"));
+  CHECK(base::contains(json::parse(g.karkas("done --hook", 0, chat))["systemMessage"].get<std::string>(), "[stub] app"));
+  CHECK(base::contains(g.karkas("done", 1), "NOT DONE: 1 thing"));
+  CHECK(json::parse(g.karkas("done --json", 1))["missing"][0]["kind"] == "stub");
+  CHECK(base::contains(g.karkas("undo --list"), "make the points blue"));
+  CHECK(base::contains(g.karkas("undo"), "back: blocks/app/app.py"));
+  CHECK(read(g.root / "blocks/app/app.py") == before);
+  const auto done = g.served({{"kk_done", {{"summary", "nothing after all"}}}, {"kk_now", json::object()}});
+  CHECK_MESSAGE(done[2].starts_with("DONE\n"), done[2]);
+  CHECK_MESSAGE(base::contains(done[3], "nothing after all"), done[3]);
+  CHECK(g.karkas("done --hook", 0, chat).empty());
+  // Outside of a project, and with nonsense: silence.
+  CHECK(g.karkas("done --hook", 0, "nonsense").empty());
+  CHECK(g.karkas("snapshot --hook", 0, "").empty());
+}
+#endif

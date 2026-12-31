@@ -10,6 +10,9 @@ fn      save_done(root, done) -> VoidResult
 fn      last_done(root) -> optional<Done>
 fn      to_text(done) -> string
 fn      to_json(done) -> string
+fn      hold(input) -> Hold
+fn      message_came(root, input) -> void
+fn      turn_ends(root, cfg, input) -> string
 call    analysis.index:update
 call    analysis.index:take_facts
 call    build.screenshot:look_at
@@ -21,6 +24,8 @@ call    edit.copies.snapshot:changed_since
 call    edit.copies.snapshot:fingerprint
 call    edit.copies.snapshot:snapshots
 call    edit.copies.snapshot:write_out
+call    edit.copies.snapshot:take_snapshot
+call    edit.copies.snapshot:snapshot_folder
 use     analysis.facts
 use     base.os
 use     base.text
@@ -32,3 +37,4 @@ use     project.schema
 inv     no model is asked
 inv     what was wrong before the task is told and holds nobody
 inv     a build that failed is one thing missing, nothing behind it is asked
+inv     a turn that changed the program and was not checked is kept two times, then the user is told

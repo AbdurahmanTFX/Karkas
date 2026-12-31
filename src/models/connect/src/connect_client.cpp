@@ -127,12 +127,19 @@ Result<McpConnectResult> connect_mcp_client(const fs::path& project_root, std::s
   if (id == "claude") {
     if (auto h = set_claude_hooks(root, kbin); h) {
       out.summary += "; hooks in .claude/settings.json: a new chat starts with where the work stands (`karkas now`), a long one is said, a big code "
-                     "file is read in pieces";
+                     "file is read in pieces, each message takes a snapshot (`karkas undo`)";
     } else {
       out.next_step += fmt::format("\nThe hook that tells a new chat where the work stands was not written ({}): add a SessionStart hook "
                                    "with the command {}",
                                    h.error().message, hook_command(kbin, kClaudeHooks[0]));
     }
+  }
+
+  // Where the AI of the user does the work Karkas has no agents of its own, so no tier for them (docs/adr/0123).
+  if (const auto cfg = project::load_config(root); cfg && cfg->tool()) {
+    for (const std::string_view then : {", then say:", ", then ask", "; then ask", " and ask it"}) out.next_step = out.next_step.substr(0, out.next_step.find(then));
+    out.next_step += ", then tell it in its own chat what you want done.";
+    return out;
   }
 
   // A selectable MCP tier [models.mcp_<client>] for any level, block or role (ADR 0055). Its model stays the user's:

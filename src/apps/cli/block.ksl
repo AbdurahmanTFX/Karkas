@@ -164,6 +164,9 @@ call    edit.copies.snapshot:take_snapshot
 call    edit.copies.snapshot:restore
 call    edit.copies.snapshot:snapshots
 call    edit.copies.snapshot:undo_target
+call    build.done:message_came
+call    build.done:turn_ends
+call    edit.cards:breaks_callers
 use     base.os
 use     base.templates
 use     base.text

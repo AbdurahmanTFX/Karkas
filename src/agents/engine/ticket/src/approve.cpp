@@ -40,9 +40,29 @@ std::string flat_skeletons(Desk& desk, const project::Schema& s) {
          (desk.cfg.mcp() ? "next: kk_implement (MCP; or `karkas implement all` in the background)\n" : "next: karkas implement all\n");
 }
 
+// Where the AI of the user does the work no agent of Karkas is the next step (docs/adr/0123).
+std::string without_agents(const std::string& said) {
+  std::string out;
+  bool more = false;
+  for (const auto& line : base::split(said, '\n')) {
+    if (line.starts_with("next: karkas ") || line.starts_with("then: karkas ")) more = true;
+    else out += line + "\n";
+  }
+  return more ? out + "next: write the code the cards describe\n" : out;
+}
+
+Result<std::string> approved(Desk& desk, const std::string& what, const std::string& block);
+
 }  // namespace
 
 Result<std::string> approve(Desk& desk, const std::string& what, const std::string& block) {
+  auto said = approved(desk, what, block);
+  return said && desk.cfg.tool() ? without_agents(*said) : said;
+}
+
+namespace {
+
+Result<std::string> approved(Desk& desk, const std::string& what, const std::string& block) {
   if (!what.starts_with("C-")) {  // a card that only names a node of the shop gets the rest first (docs/adr/0096)
     if (auto r = shop::fill_cards(desk.root, shop::open_shop(desk.root, desk.cfg)); !r) return kk::fail("approve", r.error().message);
   }
@@ -251,6 +271,8 @@ Result<std::string> approve(Desk& desk, const std::string& what, const std::stri
   }
   return kk::fail("approve", "approve L0 | api [block] | C-NNNN");
 }
+
+}  // namespace
 
 Result<std::string> reject(Desk& desk, const std::string& change_id) {
   if (auto r = desk.changes.set_status(change_id, "rejected"); !r) return std::unexpected(r.error());

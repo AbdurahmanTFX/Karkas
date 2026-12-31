@@ -72,6 +72,7 @@ struct ServerOptions {
   // kk_prototype (docs/adr/0035): action "view" | "set" | "send"; for "set" the sketch as JSON
   // {level, idea, blocks: [{name, purpose, kind}], dependencies: [{from, to, note}]}.
   std::function<Result<std::string>(const std::string& action, const std::string& sketch_json)> prototype;
+  bool sends_prototype = true;  // false: there is no architect to give it to, only view and set
   // kk_implement: `karkas implement <target>` in the background — its testers and workers wait for
   // the client in mode "mcp", so the client must not run it in its own foreground (it would wait
   // on itself).

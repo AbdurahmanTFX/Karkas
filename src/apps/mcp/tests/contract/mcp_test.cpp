@@ -457,7 +457,7 @@ TEST_CASE("mcp: what is left of a bug is no bug of its own, it goes back to its 
 TEST_CASE("mcp: the instructions and the descriptions of the tools are as short as every client reads them (ADR 0100)") {
   // Claude Code before 2.1.296 cut both at 2,048 characters, and nobody saw it.
   constexpr std::size_t kRead = 2048;
-  for (const char* file : {"prompts/mcp_instructions.txt", "prompts/mcp_instructions_agents.txt"}) {
+  for (const char* file : {"prompts/mcp_instructions.txt", "prompts/mcp_instructions_agents.txt", "prompts/mcp_instructions_tool.txt"}) {
     const auto text = base::templates::get(file);
     REQUIRE_MESSAGE(text, file);
     CHECK_MESSAGE(text->size() <= kRead, file);

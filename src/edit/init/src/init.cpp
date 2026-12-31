@@ -295,7 +295,7 @@ std::string customize_toml(std::string toml, const std::vector<std::string>& lan
   const std::string test_block = (c.test.empty() ? "# [test]\n# command = \"\"\n" : fmt::format("[test]\ncommand = \"{}\"\n", c.test)) +
                                  "# block_command = \"npx vitest run {dir}\"   # the tests of one block; pytest, unittest, node --test and go test need none\n";
   auto p0 = toml.find("[project]\n");
-  auto p1 = toml.find("\n# --- Models");
+  auto p1 = toml.find("\n# --- Who does the work");
   if (p1 == std::string::npos) p1 = toml.find("\n[models.strong]");
   if (p0 != std::string::npos && p1 != std::string::npos && p1 > p0) {
     toml = toml.substr(0, p0) + proj + "\n" + test_block + toml.substr(p1);

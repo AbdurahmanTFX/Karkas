@@ -2,11 +2,15 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <filesystem>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 
+#include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/done.hpp"
+#include "kk/build/hold.hpp"
 #include "kk/edit/snapshot.hpp"
 #include "kk/test/support.hpp"
 
@@ -201,4 +205,111 @@ TEST_CASE("done: the work of several chats is measured from where the first of t
   CHECK(build::work_began(root) == one);
   CHECK(take("one", "5") != two);
   CHECK(build::work_began(root) == two);
+}
+
+TEST_CASE("hold: a turn ends when nothing was changed, it was checked or the user is asked, two times it does not") {
+  using enum build::Hold;
+  CHECK(build::hold({.tool = true, .changed = false}) == Go);
+  CHECK(build::hold({.tool = true, .changed = true}) == Keep);
+  CHECK(build::hold({.tool = true, .changed = true, .held = 1}) == Keep);
+  CHECK(build::hold({.tool = true, .changed = true, .held = 2}) == Tell);
+  CHECK(build::hold({.tool = true, .changed = true, .passed = true, .held = 1}) == Go);
+  CHECK(build::hold({.tool = true, .changed = true, .asked = true}) == Go);
+  CHECK(build::hold({.tool = false, .changed = true}) == Go);
+}
+
+namespace {
+
+// A project at work in a chat, as the hooks of the client see it.
+struct AtWork {
+  TempDir t{"hooks"};
+  Env data{"XDG_DATA_HOME", (t.path() / "data").string()};
+  std::filesystem::path root = t / "game";
+  project::Config cfg;
+  AtWork() {
+    write(root / "project.ksl", "@project game\nlang    python\n");
+    write(root / "blocks/app/app.py", "print(1)\n");
+    cfg.agents_mode = "tool";
+  }
+  void says(const std::string& prompt, const std::string& chat = "c1") const {
+    build::message_came(root, nlohmann::json{{"session_id", chat}, {"prompt", prompt}, {"hook_event_name", "UserPromptSubmit"}}.dump());
+  }
+  [[nodiscard]] std::string ends(const std::string& chat = "c1") const { return build::turn_ends(root, cfg, nlohmann::json{{"session_id", chat}}.dump()); }
+  void checked(bool ok) const {
+    Done d;
+    d.checked = true;
+    if (!ok) d.missing = {{"stub", "app", "the card calls scene:draw, the code never does"}};
+    d.fingerprint = *edit::fingerprint(root);
+    d.at = 1;
+    REQUIRE(build::save_done(root, d));
+  }
+};
+
+}  // namespace
+
+TEST_CASE("hold: a message takes a snapshot, a turn that changed code waits for the check") {
+  AtWork w;
+  w.says("make the scene blue\nand the rest too");
+  const auto all = edit::snapshots(w.root);
+  REQUIRE(all->size() == 1);
+  CHECK(all->front().label == "make the scene blue");
+  CHECK(all->front().chat == "c1");
+  CHECK(w.ends().empty());  // a question of the user, answered
+  write(w.root / "notes.md", "what was said\n");
+  write(w.root / ".karkas/changes/C-0001.ksl", "@change C-0001\n");
+  CHECK(w.ends().empty());  // no code: a text, a proposal that waits
+  write(w.root / "blocks/app/app.py", "print(2)\n");
+  auto j = nlohmann::json::parse(w.ends());
+  CHECK(j["decision"] == "block");
+  CHECK_MESSAGE(base::contains(j["reason"].get<std::string>(), "kk_done(summary)"), j.dump());
+  w.checked(false);
+  j = nlohmann::json::parse(w.ends());
+  CHECK(j["decision"] == "block");
+  CHECK_MESSAGE(base::contains(j["reason"].get<std::string>(), "[stub] app: the card calls scene:draw"), j.dump());
+  j = nlohmann::json::parse(w.ends());  // the third time the user is told
+  CHECK_FALSE(j.contains("decision"));
+  CHECK_MESSAGE(base::contains(j["systemMessage"].get<std::string>(), "[stub] app"), j.dump());
+  // The next message counts anew, and only what comes after it.
+  w.says("thanks");
+  CHECK(w.ends().empty());
+  write(w.root / "blocks/app/app.py", "print(3)\n");
+  CHECK(nlohmann::json::parse(w.ends())["decision"] == "block");
+  w.checked(true);
+  CHECK(w.ends().empty());
+  write(w.root / "blocks/app/app.py", "print(4)\n");  // checked before this
+  CHECK_FALSE(w.ends().empty());
+}
+
+TEST_CASE("hold: the AI may stop with a question, and a chat is measured from its own message") {
+  AtWork w;
+  w.says("a shop", "c1");
+  write(w.root / "blocks/app/app.py", "print(2)\n");
+  w.says("what is this?", "c2");
+  CHECK(w.ends("c2").empty());  // it changed nothing, the other one did
+  CHECK_FALSE(w.ends("c1").empty());
+  Done d;
+  d.ask = "cards or cash?";
+  d.at = 1;  // of a turn long ago
+  REQUIRE(build::save_done(w.root, d));
+  CHECK_FALSE(w.ends("c1").empty());
+  w.says("go on", "c1");
+  write(w.root / "blocks/app/app.py", "print(3)\n");
+  d.at = base::unix_now();
+  REQUIRE(build::save_done(w.root, d));
+  CHECK(w.ends("c1").empty());
+}
+
+TEST_CASE("hold: what cannot be read stands in nobody's way") {
+  AtWork w;
+  build::message_came(w.root, "not json");
+  build::message_came(w.root, "[]");
+  CHECK(edit::snapshots(w.root)->empty());
+  write(w.root / "blocks/app/app.py", "print(2)\n");
+  CHECK(build::turn_ends(w.root, w.cfg, "").empty());
+  CHECK(w.ends("never seen").empty());
+  w.says("x", "../../out");  // the id of a chat is no path
+  write(w.root / "blocks/app/app.py", "print(5)\n");
+  CHECK_FALSE(w.ends("../../out").empty());
+  w.cfg.agents_mode = "mcp";
+  CHECK(w.ends("../../out").empty());
 }

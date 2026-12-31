@@ -347,3 +347,22 @@ TEST_CASE("init: the guide and the subagents name the folders of a block as the 
   const auto usual = test::usual_folders(guide + agent);
   CHECK_MESSAGE(usual.empty(), usual);
 }
+
+TEST_CASE("init: in a new project the AI of the user does the work, one with settings keeps them (ADR 0123)") {
+  test::TempDir tmp;
+  for (const std::string lang : {"cpp", "python", "auto"}) {
+    REQUIRE(edit::init_project(tmp / lang, "demo", edit::ProjectKind::Auto, lang, edit::InitOptions{.write_claude = false}));
+    const auto fresh = project::load_config(tmp / lang);
+    REQUIRE_MESSAGE(fresh, (fresh ? "" : fresh.error().str()));
+    CHECK_MESSAGE(fresh->tool(), lang);
+    CHECK_MESSAGE(fresh->auto_approve, lang);
+  }
+  test::write(tmp / "old/karkas.toml", "[project]\nlang = \"cpp\"\n");
+  REQUIRE(edit::init_project(tmp / "old", "demo", edit::ProjectKind::Auto, "cpp", edit::InitOptions{.write_claude = false}));
+  const auto old = project::load_config(tmp / "old");
+  REQUIRE(old);
+  CHECK(old->agents_mode == "api");
+  CHECK_FALSE(old->auto_approve);
+  REQUIRE(edit::init_project(tmp / "notes", "demo", edit::ProjectKind::Notes, "", edit::InitOptions{.write_claude = false}));
+  CHECK(project::load_config(tmp / "notes")->agents_mode == "api");
+}
