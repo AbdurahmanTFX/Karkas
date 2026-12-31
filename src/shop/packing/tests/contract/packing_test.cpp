@@ -151,6 +151,21 @@ TEST_CASE("pack: a word the shop knows with another meaning is not written over"
   CHECK(base::contains(read(p.folder / "words.ksl"), "type    number \"how many\"\n") == false);  // nothing leads to it any more
 }
 
+TEST_CASE("pack: what a function gives back goes with it, the notes of the project stay there (ADR 0125)") {
+  const Project p;
+  const auto with = [&](const std::string& notes) {
+    p.counter(base::replace_all(base::replace_all(kCard, "fn      value() -> int\n", "fn      value() -> Count\nfn      set(limit) -> void\n"), "note    of the visitors of today\n", notes));
+    std::filesystem::remove_all(p.folder.path());
+    return p.pack();
+  };
+  CHECK(has(with("note    of the visitors of today\n").missing, "value gives Count: nobody says what is inside (note Count: { … })"));
+  const auto packed = with("note    count: { number, since }: since is a time\nnote    limit: 0 = none\nnote    made with Counter(limit)\nnote    of the visitors of today\nnote    ask: the owner first\n");
+  CHECK(base::join(packed.missing, "\n") == "");
+  const auto card = read(p.folder / "counter/node.ksl");
+  CHECK_MESSAGE(base::contains(card, "note    count: { number, since }: since is a time\nnote    limit: 0 = none\n"), card);
+  for (const char* own : {"made with", "visitors", "the owner"}) CHECK_MESSAGE(!base::contains(card, own), own);
+}
+
 TEST_CASE("pack: what the code stands on goes with it (ADR 0103)") {
   const Project p;
   p.counter(base::replace_all(kCard, "est     S\n", "est     S\norigin  shop:passwords@1 lang=python base=argon2\n"));

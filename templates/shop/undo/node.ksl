@@ -3,7 +3,7 @@ by      karkas
 ru      отмена и повтор: хранит состояния документа, предел числа шагов
 find    undo redo history editor document state отмена отменить повторить история редактор документ
 group   app
-version 2
+version 3
 not     it keeps whole states, no differences: for a large document share the parts that did not change
 not_ru  хранит состояния целиком, а не разницу: у большого документа делите неизменённые части
 not     it does not join small steps: push once a word, not once a letter
@@ -26,6 +26,7 @@ fn      push(state) -> void
 fn      undo() -> state
 fn      redo() -> state
 fn      state() -> state
+note    state: what push() got, the same object; undo() and redo() give nothing when there is none (None, undefined, an empty optional)
 inv     undo brings back each state in turn and redo the way forth, at the end nothing happens
 inv     a new state after an undo drops what was undone
 inv     no more steps are kept than the limit, the oldest goes

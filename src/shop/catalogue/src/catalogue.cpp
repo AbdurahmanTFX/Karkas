@@ -551,6 +551,7 @@ std::vector<std::string> check_node(const Catalogue& c, const Node& n) {
   std::set<std::string> functions;
   for (const auto& p : b.ports) functions.insert(p.name);
   check_spoken(c, n, out);
+  check_answers(c, n, out);
   int next = 0;
   for (const auto& g : b.gives) {
     if (g.id != ++next) out.push_back(fmt::format("{} stands where G{} is expected: they are numbered in their order", g.ref(), next));

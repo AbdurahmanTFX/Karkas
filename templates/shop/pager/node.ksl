@@ -3,7 +3,7 @@ by      karkas
 ru      отдаёт длинный список страницами: новые и удалённые записи не сдвигают остальные
 find    pagination page cursor paging infinite scroll list страницы пагинация курсор список подгрузка
 group   data
-version 2
+version 3
 not     it does not sort the list and does not check that it is sorted
 not_ru  не сортирует список и не проверяет, что он отсортирован
 not     it cannot jump to page 17: it goes from page to page
@@ -23,6 +23,7 @@ kind    leaf
 thread  any
 est     S
 fn      page(items, key, after, size) -> page
+note    page: { items, next }: next is `after` of the next page, nothing on the last one (None, undefined, an empty optional)
 inv     page after page brings every item once, in the order of the list, the last one says that it is the last
 inv     an item that comes or goes on an earlier page moves nothing on the next ones
 inv     a page never holds more than the limit, whatever size is asked for

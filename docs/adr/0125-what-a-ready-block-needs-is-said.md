@@ -22,6 +22,10 @@ whoever took it. The site and the window showed "needs argon2-cffi" without a ve
    GPL-2.0-only` is free, `MIT AND GPL-2.0-only` is not. A licence nobody here knows is refused in the library and told in a block of one's own.
 4. **A finished project of the internet** comes the same way: `from=https://github.com/<owner>/<repo>` and a thin layer in the block. Its
    code is not copied into the library.
+5. **What a function gives back is said.** An answer that is no plain value (`text`, `bool`, `int`, `bytes`, `seconds` and lists of them) and no common
+   type needs a note by its name or by that of the function: `note answer: { token, wait }`. Without one `check_node` refuses. 13 blocks got
+   their line, read from their code in three languages. `pack` takes such notes along; every other note of a card belongs to the project
+   and stays there.
 
 ## Consequences
 

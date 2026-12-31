@@ -171,3 +171,34 @@ TEST_CASE("needs: who works with a block, also through others (ADR 0125)") {
   CHECK(names("above") == "top");
   CHECK(names("alone") == "");  // a kit is no code
 }
+
+TEST_CASE("needs: a function that gives back more than a plain value says what is inside (ADR 0125)") {
+  // What the check says of the answers of one function.
+  const auto said = [](const std::string& answer, const std::string& note = {}, const std::string& lines = {}) {
+    auto card = base::replace_all(node_card(lines), "-> text\n", "-> " + answer + "\n" + note);
+    auto n = shop::read_node("reader", {{"node.ksl", std::move(card)}}, "reader");
+    REQUIRE_MESSAGE(n, n.error().str());
+    std::vector<std::string> out;
+    for (const auto& l : shop::check_node(shop::dictionary(), *n)) {
+      if (base::contains(l, "what is inside")) out.push_back(l);
+    }
+    return base::join(out, "\n");
+  };
+  CHECK(said("answer") == "read gives answer: nobody says what is inside (note answer: { … })");
+  CHECK(said("answer[]") == "read gives answer: nobody says what is inside (note answer: { … })");
+  CHECK(said("Result<vector<Row>>") == "read gives Row: nobody says what is inside (note Row: { … })");
+  CHECK(said("dict") == "read gives dict: nobody says what is inside (note read: { … })");
+  // The name of the word or of the function, whatever the note is about else.
+  CHECK(said("answer", "note    answer: { token, wait }\n").empty());
+  CHECK(said("answer", "note    read: { token, wait }\n").empty());
+  // The card of a project in C++ has the types of the header.
+  CHECK(said("optional<Answer>", "note    answer: { token, wait }\n").empty());
+  CHECK(said("optional<Taken<Job>>", "note    job: { id, attempt, job }\n").empty());
+  CHECK_FALSE(said("answer", "note    the answer is short\n").empty());
+  CHECK_FALSE(said("answer", "note    answers: { token }\n").empty());
+  CHECK_FALSE(said("answer", "note    answer:\n").empty());
+  // Plain ones, and the types all blocks speak.
+  for (const char* plain : {"text", "bool", "int", "float", "void", "string", "bytes", "string[]", "seconds", "Result<optional<string>>", "vector<int>", "std::vector<std::string>"}) CHECK_MESSAGE(said(plain).empty(), plain);
+  CHECK(said("Vec2", "", "out     read point_down\n").empty());
+  CHECK(said("place", "", "turn    point_down point_share read\n").empty());
+}

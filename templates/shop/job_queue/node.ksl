@@ -3,7 +3,7 @@ by      karkas
 ru      очередь заданий: срочные вперёд, упавшие повторяются, брошенные отдаются другому работнику
 find    job task queue worker priority dead letter visibility timeout очередь задач заданий фоновые работник приоритет
 group   work
-version 2
+version 3
 right   files on SQLite it keeps the jobs in the file you name
 right_ru files на SQLite хранит задания в файле, который вы назовёте
 not     it starts no workers: your program takes the jobs and does them
@@ -37,6 +37,7 @@ fn      done(taken) -> bool
 fn      failed(taken) -> bool
 fn      dead() -> job[]
 fn      size() -> int
+note    job: { id, attempt, job } from take(), attempt 1 for the first; nothing when none waits (None, undefined, an empty optional). dead() gives the jobs alone, as add() got them
 inv     the most urgent job is given first, among equals the one that waits longest
 inv     a job that was taken is given to nobody else while its time lasts
 inv     a job whose worker does not answer in time is given again, the late answer counts for nothing

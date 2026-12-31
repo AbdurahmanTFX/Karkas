@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <map>
+#include <regex>
 #include <set>
 #include <system_error>
 #include <utility>
@@ -115,12 +116,26 @@ Result<void> can_be_packed(const project::Schema& s, const Block* b, std::string
   return {};
 }
 
+// "answer: { token, wait }" is about a function, one of its parameters or what it gives back; any other note is the project's own.
+bool of_function(const Block& b, const project::TextItem& note) {
+  const auto end = note.text.find(':');
+  const auto word = base::to_lower(note.text.substr(0, end));
+  if (end == std::string::npos || !base::is_ident(word)) return false;
+  return std::ranges::any_of(b.ports, [&](const project::Port& p) {
+    const auto names = [&](const std::string& text) {  // as a word of its own
+      const auto all = base::split_ws(base::to_lower(std::regex_replace(text, std::regex("[^A-Za-z0-9_]+"), " ")));
+      return std::ranges::contains(all, word);
+    };
+    return names(p.name) || names(p.ret) || std::ranges::any_of(p.params, names);
+  });
+}
+
 // The card as a node has it, without what is true of one project only.
 Block card_of(const Block& from, const std::string& name, std::vector<std::string>& missing) {
   Block b = from;
   b.id = name;
   b.origin = {};
-  b.notes.clear();
+  std::erase_if(b.notes, [&](const project::TextItem& n) { return !of_function(from, n); });
   b.areas.clear();
   for (auto& p : b.parts) {
     p.code.clear();

@@ -3,6 +3,8 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <cctype>
+#include <functional>
 #include <map>
 #include <set>
 #include <utility>
@@ -72,6 +74,48 @@ void check_spoken(const Catalogue& c, const Node& n, std::vector<std::string>& o
     known(t.from);
     known(t.to);
     (void)port(t.function);
+  }
+}
+
+namespace {
+
+// "Result<vector<Row>>" -> Row: the words of a type nobody knows without being told.
+std::vector<std::string> unsaid_words(std::string_view type) {
+  static const std::set<std::string, std::less<>> plain{
+      "void", "nothing", "none", "None", "null", "undefined", "bool", "boolean", "int", "integer", "float", "double", "number", "size_t", "unsigned", "signed", "long", "short", "char", "byte",
+      "text", "string", "str", "string_view", "bytes", "time", "seconds", "list", "vector", "array", "span", "set", "map", "pair", "tuple", "optional", "Result", "expected", "unique_ptr", "shared_ptr",
+      "Promise", "std", "const", "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t"};
+  std::vector<std::string> out;
+  std::string word;
+  for (const char c : std::string(type) + " ") {
+    if (std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || static_cast<unsigned char>(c) >= 0x80) {
+      word += c;
+      continue;
+    }
+    if (!word.empty() && std::isdigit(static_cast<unsigned char>(word[0])) == 0 && !plain.contains(word)) out.push_back(word);
+    word.clear();
+  }
+  return out;
+}
+
+}  // namespace
+
+void check_answers(const Catalogue& c, const Node& n, std::vector<std::string>& out) {
+  const auto noted = [&](const std::string& name) {  // "answer: ..." speaks of Answer too, the type of a header
+    return std::ranges::any_of(n.block->notes, [&](const project::TextItem& t) {
+      return base::to_lower(t.text).starts_with(base::to_lower(name) + ":") && !base::trim(std::string_view(t.text).substr(name.size() + 1)).empty();
+    });
+  };
+  for (const auto& p : n.block->ports) {
+    if (p.dir != project::PortDir::Fn || noted(p.name)) continue;
+    if (std::ranges::any_of(n.speaks, [&](const Spoken& s) { return s.function == p.name && s.parameter.empty(); }) || std::ranges::contains(n.turns, p.name, &Turn::function)) continue;
+    auto words = unsaid_words(p.ret);
+    std::erase_if(words, [&](const std::string& w) { return c.type(w) != nullptr; });
+    if (words.empty() || std::ranges::any_of(words, noted)) continue;
+    // A word every language has says nothing of its own: the note speaks of the function.
+    const auto& word = words.front();
+    const bool common = word == "dict" || word == "object" || word == "any" || word == "Any" || word == "auto" || word == "json";
+    out.push_back(fmt::format("{} gives {}: nobody says what is inside (note {}: {{ … }})", p.name, word, common ? p.name : word));
   }
 }
 

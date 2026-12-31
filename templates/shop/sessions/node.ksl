@@ -3,7 +3,7 @@ by      karkas
 ru      помнит, кто вошёл: случайный токен, срок без активности и предельный срок, выход со всех устройств
 find    session token login cookie logout remember signed in auth сессия сеанс токен вход выход авторизация куки
 group   web
-version 2
+version 3
 right   files on SQLite it keeps the sessions in the file you name, of the tokens only hashes
 right_ru files на SQLite хранит сеансы в файле, который вы назовёте, от токенов только хеши
 not     it checks no password: that comes before (the blocks passwords and login)
@@ -37,6 +37,8 @@ fn      find(token) -> user
 fn      close(token) -> bool
 fn      close_all(user) -> int
 fn      size() -> int
+note    token: a text nobody can guess, 64 letters and digits
+note    user: what open() got; nothing when no such session is open (None, undefined, an empty optional)
 inv     an open session is found by its token and by nothing else
 inv     a session ends when nobody used it for a while, and after its longest time in any case
 inv     a token is 32 random bytes and never given twice

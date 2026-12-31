@@ -3,7 +3,7 @@ by      karkas
 ru      приводит старые данные к новому виду по шагам, при сбое остаётся последняя целая версия
 find    migration migrate schema version upgrade database data format миграция миграции версия данных схема обновление базы
 group   data
-version 2
+version 3
 not     it does not go back to an older version
 not_ru  не возвращает к старой версии
 not     it does not find out the version: store the number beside the data
@@ -21,6 +21,7 @@ kind    leaf
 thread  main
 est     S
 fn      run(version, data, save) -> data
+note    data: the data of today's version, in the form the steps make; in C++ { done, version, data } of the last good step
 inv     every step from the version of the data on runs once, in order, and none for data of today
 inv     a step that fails leaves the data of the last good version, saved as such
 inv     data of a newer program is refused and not touched

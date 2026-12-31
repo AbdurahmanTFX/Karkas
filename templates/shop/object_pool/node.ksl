@@ -3,7 +3,7 @@ by      karkas
 ru      держит готовые объекты для повторного использования: буферы, соединения, пули
 find    object pool reuse connection buffer bullets allocation пул объектов соединения буфер переиспользование пули
 group   game
-version 2
+version 3
 not     it does not take back by itself: what is not given back stays in use
 not_ru  сам не забирает: что не вернули, то занято
 not     it does not wait for a free one
@@ -25,6 +25,7 @@ est     S
 fn      take() -> object
 fn      give(object) -> bool
 fn      size() -> int
+note    object: what make() made, clean()ed; nothing when all are in use (None, undefined, nullptr)
 inv     what was given back is taken again before a new one is made, and comes as new
 inv     there are never more objects than the limit
 inv     an object given back twice or of somebody else is refused, so nobody shares one

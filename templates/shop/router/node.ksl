@@ -3,7 +3,7 @@ by      karkas
 ru      по методу и пути запроса находит, чем на него ответить, и разбирает части пути
 find    router route url path rest endpoint http 404 405 маршрутизатор маршрут путь адрес запрос метод
 group   web
-version 2
+version 3
 not     it is no server: it opens no port and reads no request
 not_ru  это не сервер: не открывает порт и не читает запрос
 not     it does not look at what follows "?" in an address: cut it off before
@@ -24,6 +24,7 @@ thread  main
 est     S
 fn      add(method, pattern, route) -> void
 fn      find(method, path) -> found
+note    found: { route, params, allowed }: route is what add() got, nothing = 405 when allowed has methods, else 404; params are texts by name
 inv     a path finds the route whose pattern it fits, a fixed part goes before a parameter whatever was added first
 inv     parameters come decoded, an encoded slash does not cut a part, a broken encoding breaks nothing
 inv     a path that is there with other methods only says which ones

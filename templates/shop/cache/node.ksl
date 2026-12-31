@@ -3,7 +3,7 @@ by      karkas
 ru      хранит посчитанное какое-то время: предел числа записей и срок жизни
 find    lru ttl memoize expire evict кэш кеш кэширование вытеснение устаревание
 group   data
-version 2
+version 3
 right   files on SQLite it keeps the entries in the file you name
 right_ru files на SQLite хранит записи в файле, который вы назовёте
 not     it does not compute what is missing: ask, and put it there yourself
@@ -34,6 +34,7 @@ fn      get(key) -> value
 fn      put(key, value) -> void
 fn      remove(key) -> bool
 fn      size() -> int
+note    value: what put was given for the key; nothing when there is none or its time is over (None, undefined, an empty optional)
 inv     a value that was put comes back until it is replaced or removed
 inv     when there is no room the entry nobody asked for the longest goes, one whose time is over before it
 inv     an entry is gone as soon as its time is over, not a moment later
