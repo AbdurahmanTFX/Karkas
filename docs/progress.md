@@ -1802,7 +1802,7 @@
 - **A new block, `data_table`**: a table on a page, sorted, in pages, with one chosen row, by mouse, keyboard and screen reader; plain JavaScript or React. [How a block is made](library.md) is written down.
 - Found on the way: helpers of JavaScript tests were laid into a page as modules their tests could not load, and counted as functions of the block. Both repaired.
 - A fresh reviewer tried to break it, eleven faults were repaired: "the tests pass" was said where none had run; a React table was laid into a page of plain scripts; a library of the C++ build needed no licence; `(MIT OR Apache-2.0) AND GPL-3.0`, `MIT, GPL-3.0` and `BSL 1.1` counted as free; an import in a text of JavaScript counted; a C++ block with the name of its library hid it; the code on SQLite was not tried beside its neighbours.
-- Fifteen blocks have a version more for their notes and licences, among them `login` 3 and `passwords` 2. They are not published, and the site with the new rules is not deployed: both wait for the user.
+- Fifteen blocks have a version more for their notes and licences, among them `login` 3 and `passwords` 2. Published on 2027-01-01 with `data_table` and `save_file` 2: catalogue 8, 35 blocks. The pages of the site with the new rules are not deployed, that waits for the user.
 
 ## Four tickets repaired (2027-01-01, T-0027 to T-0030, C-0136, C-0137)
 
