@@ -4,6 +4,9 @@
 #include <string>
 #include <vector>
 
+#include "kk/base/process.hpp"
+#include "kk/base/text.hpp"
+#include "kk/project/box.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/validate.hpp"
@@ -116,4 +119,50 @@ TEST_CASE("box: a folder is no list of files, a group is no box, one open box is
   o.card("more", "files gone/\nbox closed\n");
   CHECK(o.said('E').empty());
   CHECK(o.said('W') == List{"W07 more"});
+}
+
+TEST_CASE("box: git knows what is made and what somebody wrote") {
+  Old o;
+  const auto git = [&](std::vector<std::string> argv) {
+    argv.insert(argv.begin(), "git");
+    const auto r = base::run({.argv = std::move(argv), .cwd = o.d.path()});
+    return r && r->ok();
+  };
+  if (!git({"init", "-q"})) return;  // no git here
+  for (const char* f : {"src/build/plan.c", "buildSrc/Deps.kt", "build/made.c", "dist/app.js", "coverage/x.js", "src/deep/dist/y.js", "src/deep/z.c", "config.h", "out/kept.c", "tests/x.c", "other/src/x.c"}) {
+    test::write(o.d / f, "int x;\n");
+  }
+  test::write(o.d / "other/project.ksl", "@project other\nlang cpp\n");
+  test::write(o.d / ".gitignore", "dist/\n/coverage\nconfig.h\n");
+  REQUIRE(git({"add", "src", "buildSrc", ".gitignore"}));
+  CHECK(o.inside("code") == List{"buildSrc/Deps.kt", "out/kept.c", "src/a.c", "src/b.c", "src/build/plan.c", "src/deep/z.c"});
+  const auto s = o.schema();
+  List why;
+  for (const auto& l : project::left_out_of_boxes(s)) why.push_back(l.path + ": " + l.why);
+  CAPTURE(base::join(why, "; "));
+  CHECK(why == List{"build/: the name of a build folder, and git has no file of it", "config.h: git leaves it out", "coverage/: git leaves it out", "dist/: git leaves it out",
+                    "other/: a project of its own", "src/deep/dist/: git leaves it out", "tests/: tests are in no block"});
+  CHECK(project::why_outside(s, "src/deep/dist/y.js") == "src/deep/dist/ is left out: git leaves it out");
+  CHECK(project::why_outside(s, "src/a.c").empty());
+  CHECK(project::why_outside(s, "nowhere.c").empty());
+}
+
+TEST_CASE("box: without git the names of the folders tell what is made") {
+  Old o;
+  for (const char* f : {"src/build/plan.c", "dist/app.js", "node_modules/x/x.js", "src/a_test.c", "build-x/README.txt"}) test::write(o.d / f, "int x;\n");
+  CHECK(o.inside("code") == List{"dist/app.js", "src/a.c", "src/b.c"});
+  const auto s = o.schema();
+  List why;
+  for (const auto& l : project::left_out_of_boxes(s)) why.push_back(l.path + ": " + l.why);
+  CAPTURE(base::join(why, "; "));
+  CHECK(why == List{"src/a_test.c: tests are in no block", "src/build/: the name of a build folder"});
+}
+
+TEST_CASE("box: pieces cut out of one code may call each other in a circle") {
+  Old o;
+  o.card("a", "files src/a.c\nborder wanted\nfn a() -> int\ncall b:b\n");
+  o.card("b", "files src/b.c\nborder none \"a window\"\nfn b() -> int\ncall a:a\n");
+  CHECK(o.said('W').empty());
+  o.card("b", "files src/b.c\nfn b() -> int\ncall a:a\n");
+  CHECK(o.said('W') == List{"W05 a"});
 }

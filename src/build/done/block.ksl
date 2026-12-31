@@ -45,3 +45,4 @@ inv     a build that failed is one thing missing, nothing behind it is asked
 inv     a turn that changed the program and was not checked is kept two times, then the user is told
 inv     what one message left undone is still the work at the next, until a check passed
 inv     a chat answers for what it did, not for another chat or the person
+inv     the test of a border is run whatever changed, a missing one is asked for where the piece changed

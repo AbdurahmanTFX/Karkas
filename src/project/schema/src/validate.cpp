@@ -393,7 +393,9 @@ struct Checker {
           comp.push_back(w);
         } while (w != v);
         bool self = std::find(g[v].begin(), g[v].end(), v) != g[v].end();
-        if (comp.size() > 1 || self) {
+        // Pieces of one old code call each other as it did (docs/adr/0124); a circle with a block that was designed is told.
+        const bool pieces = std::ranges::all_of(comp, [&](const std::string& id) { return s.find(id)->border.has_value(); });
+        if ((comp.size() > 1 || self) && !pieces) {
           std::sort(comp.begin(), comp.end());
           const Block* b = s.find(comp.front());
           add("W05", 'W', b, fmt::format("call cycle between {}", base::join(comp, ", ")), b != nullptr ? b->line : 0, 1);

@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "kk/base/error.hpp"
+#include "kk/project/box.hpp"
 #include "kk/project/model.hpp"
 
 namespace kk::edit {
@@ -48,6 +49,7 @@ struct ImportPlan {
   std::vector<std::string> warnings;
   std::vector<std::string> clustered;  // "engine: 40 modules -> 5 groups (+ 3 alone)"
   std::vector<Foreign> foreign;        // the folders that became closed boxes
+  std::vector<project::LeftOut> left_out;  // code the boxes pass over
   int groups = 0;
   int leaves = 0;  // leaf + entry + shared
   int links = 0;   // call + use lines

@@ -23,6 +23,8 @@ struct Standing {
 Result<Standing> standing(const std::filesystem::path& root, const std::filesystem::path& known = {});
 
 std::vector<std::string> unwritten(const Standing& s);
+// Every code file of the block was another block's before: it was cut out or moved, nobody wrote it.
+bool moved_from(const Standing& before, const Standing& now, const std::string& block);
 std::vector<std::string> without_tests(const Standing& s);
 std::vector<Found::Test> idle_tests(const Standing& s);
 // The blocks these files belong to, now or before.

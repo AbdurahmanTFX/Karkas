@@ -1,0 +1,21 @@
+@change C-0133
+from    mcp
+reason  Repairs after the review of the box: a test has to reach the old code, git says what is in the box
+status  approved
+--- diff
+~ @block build.border
++ call    edit.copies.snapshot:fingerprint
+- inv     a person accepts a behaviour for exactly this code and these tests
++ inv     a test that passes on the old code without the piece tests nothing of it
++ inv     only what passed on the old code is kept, a failure is asked again
++ inv     a person accepts a behaviour that was seen, for exactly this code
+~ @block project.schema
++ fn      left_out_of_boxes(schema) -> vector<LeftOut>
++ fn      why_outside(schema, path) -> string
++ inv     where there is git it says what is made and what somebody wrote
+~ @block edit.import
++ call    project.schema:left_out_of_boxes
++ call    project.schema:why_outside
++ inv     nobody is said to call a piece only when nobody brings it in
+~ @block build.done
++ inv     the test of a border is run whatever changed, a missing one is asked for where the piece changed

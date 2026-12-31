@@ -75,11 +75,52 @@ std::string module_variable(std::string_view line, bool python) {
   return line.starts_with('=') && !line.starts_with("==") ? std::string(name) : std::string();
 }
 
+// "exports.total = function (items) {", "module.exports.total = (a) => a": total. The facts have no definition of it.
+std::string given_function(std::string_view line) {
+  if (line.starts_with("module.")) line.remove_prefix(7);
+  if (!line.starts_with("exports.")) return {};
+  line.remove_prefix(8);
+  const auto eq = line.find('=');
+  if (eq == std::string_view::npos) return {};
+  const auto name = std::string(base::trim(line.substr(0, eq)));
+  auto value = base::trim(line.substr(eq + 1));
+  if (value.starts_with("async")) value = base::trim(value.substr(5));
+  const bool function = value.starts_with("function") || (value.find("=>") != std::string_view::npos && !value.starts_with("{") && !value.starts_with("["));
+  return function && name.find_first_of(".[") == std::string::npos ? name : std::string();
+}
+
+// Of a function without a definition in the facts: "exports.total = (a, b) => a".
+std::vector<std::string> given_params(std::string_view line) {
+  if (given_function(line).empty()) return {};
+  const auto open = line.find('(', line.find('='));
+  const auto close = line.find(')', open == std::string_view::npos ? 0 : open);
+  if (open == std::string_view::npos || close == std::string_view::npos) return {};
+  return std::vector<std::string>(base::split(line.substr(open + 1, close - open - 1), ',').size(), "any");
+}
+
+bool of_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '$'; }
+
+// Where `word` stands as a word of its own, from `from` on.
+std::size_t find_word(std::string_view code, std::string_view word, std::size_t from) {
+  for (auto at = code.find(word, from); at != std::string_view::npos; at = code.find(word, at + 1)) {
+    if ((at == 0 || !of_word(code[at - 1])) && (at + word.size() >= code.size() || !of_word(code[at + word.size()]))) return at;
+  }
+  return std::string_view::npos;
+}
+
 }  // namespace
 
-Names::Names(const analysis::IndexFacts& facts, const std::vector<analysis::ResolvedRef>& refs, const std::map<std::string, std::string>& text) : facts_(facts) {
+Names::Names(const analysis::IndexFacts& facts, const std::vector<analysis::ResolvedRef>& refs, const std::map<std::string, std::string>& text) : facts_(facts), text_(text), brought_(brought(text)) {
   for (const auto& r : refs) {
     if (!r.to_file.empty() && r.to_file != r.from_file) includes_[r.from_file].insert(r.to_file);
+  }
+  for (const auto& [file, b] : brought_) {
+    for (const auto* names : {&b.names, &b.exports}) {
+      for (const auto& [_, n] : *names) {
+        if (n.file != file) includes_[file].insert(n.file);
+      }
+    }
+    includes_[file].insert(b.all.begin(), b.all.end());
   }
   for (const auto& [file, f] : facts.facts) {
     for (const auto& d : f.defs) {
@@ -93,9 +134,11 @@ Names::Names(const analysis::IndexFacts& facts, const std::vector<analysis::Reso
     int n = 0;
     for (const auto& line : base::split(t->second, '\n', false)) {
       ++n;
-      const auto name = module_variable(line, lang == "python");
+      auto name = module_variable(line, lang == "python");
+      const bool variable = !name.empty();
+      if (!variable && lang == "javascript") name = given_function(line);
       if (name.empty() || std::ranges::any_of(f.defs, [&](const DefFact& d) { return n >= d.from && n <= d.to; }) || !had.insert(name).second) continue;
-      variables_.push_back(DefFact{.name = name, .kind = "data", .from = n, .to = n, .hash = {}});
+      variables_.push_back(DefFact{.name = name, .kind = variable ? "data" : "function", .from = n, .to = n, .hash = {}});
       by_name_[name].push_back({file, &variables_.back()});
     }
   }
@@ -105,6 +148,92 @@ const std::set<std::string>& Names::included(const std::string& file) const {
   static const std::set<std::string> kNone;
   const auto it = includes_.find(file);
   return it == includes_.end() ? kNone : it->second;
+}
+
+std::map<std::string, std::string> Names::modules(const std::string& file) const {
+  std::map<std::string, std::string> out;
+  if (const auto it = brought_.find(file); it != brought_.end()) {
+    for (const auto& [name, n] : it->second.names) {
+      if (n.name.empty()) out.emplace(name, n.file);
+    }
+  }
+  return out;
+}
+
+Names::Place Names::exported(const std::string& module, const std::string& name, int deep) const {
+  if (const auto it = by_name_.find(name); it != by_name_.end()) {
+    for (const auto& p : it->second) {
+      if (p.file == module && !is_member(*p.def)) return p;
+    }
+  }
+  const auto b = brought_.find(module);
+  if (b == brought_.end() || deep > 8) return {};  // two files may hand each other on
+  for (const auto* names : {&b->second.exports, &b->second.names}) {
+    const auto n = names->find(name);
+    if (n == names->end() || n->second.name.empty() || (n->second.file == module && n->second.name == name)) continue;
+    if (const auto p = exported(n->second.file, n->second.name, deep + 1)) return p;
+  }
+  for (const auto& from : b->second.all) {
+    if (const auto p = exported(from, name, deep + 1)) return p;
+  }
+  return {};
+}
+
+Names::Place Names::imported(const std::string& file, const std::string& name) const {
+  const auto b = brought_.find(file);
+  if (b == brought_.end()) return {};
+  const auto n = b->second.names.find(name);
+  if (n == b->second.names.end()) return {};
+  if (n->second.name.empty() && !n->second.called) return {};
+  return exported(n->second.file, n->second.name.empty() ? "default" : n->second.name);
+}
+
+// "back_" and "p" of back_.push(1), this->back_.push(2), p[i]->push(3): the facts of C++ keep only the method.
+const std::set<std::string>& Names::objects(const std::string& file, const std::string& method) const {
+  auto [it, fresh] = objects_.try_emplace(file + "\n" + method);
+  const auto t = text_.find(file);
+  if (!fresh || t == text_.end()) return it->second;
+  const std::string_view code = t->second;
+  for (auto at = find_word(code, method, 0); at != std::string_view::npos; at = find_word(code, method, at + 1)) {
+    if (at + method.size() >= code.size() || code[at + method.size()] != '(') continue;
+    auto end = at;
+    if (end > 0 && code[end - 1] == '.') end -= 1;
+    else if (end > 1 && code.substr(end - 2, 2) == "->") end -= 2;
+    else continue;
+    if (end > 0 && code[end - 1] == ']') {
+      const auto open = code.rfind('[', end - 1);
+      if (open == std::string_view::npos) continue;
+      end = open;
+    }
+    auto from = end;
+    while (from > 0 && of_word(code[from - 1])) --from;
+    if (from < end) it->second.emplace(code.substr(from, end - from));
+  }
+  return it->second;
+}
+
+// "Ring r", "std::unique_ptr<Ring> r", "auto r = std::make_unique<Ring>(3)" in the file or in one it includes.
+bool Names::declared(const std::string& file, const std::string& object, const std::string& type) const {
+  auto [it, fresh] = declared_.try_emplace(file + "\n" + object + "\n" + type, false);
+  if (!fresh) return it->second;
+  auto files = included(file);
+  files.insert(file);
+  for (const auto& f : files) {
+    const auto t = text_.find(f);
+    if (t == text_.end()) continue;
+    const std::string_view code = t->second;
+    for (auto at = find_word(code, type, 0); at != std::string_view::npos; at = find_word(code, type, at + 1)) {
+      const auto end = std::min(code.find('\n', at), code.size());
+      const auto begin = at == 0 ? 0 : code.rfind('\n', at) + 1;
+      const auto behind = code.substr(at + type.size(), end - at - type.size());
+      const auto name = find_word(behind, object, 0);
+      if (name != std::string_view::npos && behind.substr(0, name).find_first_of(",;(){}=") == std::string_view::npos) return it->second = true;
+      const auto before = code.substr(begin, at - begin);
+      const auto made = find_word(before, object, 0);
+      if (made != std::string_view::npos && base::trim(before.substr(made + object.size())).starts_with('=')) return it->second = true;
+    }
+  }
+  return false;
 }
 
 const std::map<std::string, int>& Names::reached(const std::string& file) const {
@@ -168,12 +297,28 @@ Names::Place Names::pick(const std::string& file, const std::string& name, const
 
 Names::Place Names::called(const std::string& file, const std::string& call) const {
   const auto name = last_part(call);
-  const auto it = by_name_.find(name);
-  if (it == by_name_.end()) return {};
   const bool dotted = call.find('.') != std::string::npos;
   const bool scoped = call.find("::") != std::string::npos;
-  if (dotted && !call.starts_with("this.") && analysis::common_call_names().contains(name)) return {};
   const auto before = scope_part(call);
+  if (dotted) {
+    const auto of = modules(file);
+    if (const auto module = of.find(before); module != of.end()) {
+      const auto p = exported(module->second, name);
+      return p && can_be_called(p) ? p : Place{};
+    }
+  } else if (const auto p = scoped ? Place{} : imported(file, name); p && can_be_called(p)) {
+    return p;
+  }
+  const auto it = by_name_.find(name);
+  if (it == by_name_.end()) return {};
+  if (dotted && before.empty() && language(file) == "cpp") {
+    std::vector<Place> its;
+    std::ranges::copy_if(it->second, std::back_inserter(its), [&](const Place& p) {
+      return p.def->kind == "function" && is_member(*p.def) && std::ranges::any_of(objects(file, name), [&](const std::string& o) { return declared(file, o, scope_part(p.def->name)); });
+    });
+    if (!its.empty()) return pick(file, name, its);
+  }
+  if (dotted && !call.starts_with("this.") && analysis::common_call_names().contains(name)) return {};
   std::vector<Place> of;
   for (const auto& p : it->second) {
     if (!can_be_called(p)) continue;
@@ -194,6 +339,7 @@ Names::Place Names::called(const std::string& file, const std::string& call) con
 }
 
 Names::Place Names::function(const std::string& file, const std::string& name) const {
+  if (const auto p = imported(file, name); p && p.def->kind == "function") return p;
   const auto it = by_name_.find(name);
   if (it == by_name_.end()) return {};
   std::vector<Place> of;
@@ -204,6 +350,7 @@ Names::Place Names::function(const std::string& file, const std::string& name) c
 }
 
 Names::Place Names::variable(const std::string& file, const std::string& name) const {
+  if (const auto p = imported(file, name); p && p.def->kind == "data") return p;
   const auto it = by_name_.find(name);
   if (it == by_name_.end()) return {};
   std::vector<Place> of;
@@ -321,6 +468,8 @@ struct Reader {
       c.signature = last_part(to.def->name);
       if (to.def->kind == "function") {
         auto port = port_of(names.facts(), to);
+        if (port.params.empty()) port.params = given_params(first_line(to));
+        c.port = port;
         port.name = c.signature;  // as the code has it, a card writes it small
         c.signature = port.signature();
       }
@@ -408,6 +557,73 @@ struct Reader {
         (mine ? s.inside : s.outside).insert(who);
       }
     }
+    if (!test) of_modules(file, lines);
+  }
+
+  // `state.level = 2`, `state.seen.add(x)`: the variables of a module, by the name of the module.
+  void of_modules(const std::string& file, const std::vector<std::string>& lines) {
+    static const std::set<std::string, std::less<>> kChange = {"append", "add", "clear", "delete", "extend", "insert", "pop", "push", "remove", "set", "shift", "splice", "unshift", "update"};
+    const bool mine = piece.contains(file);
+    const auto it = names.facts().facts.find(file);
+    for (const auto& [name, module] : names.modules(file)) {
+      for (std::size_t n = 0; n < lines.size(); ++n) {
+        const std::string_view line = lines[n];
+        for (auto at = find_word(line, name, 0); at != std::string_view::npos; at = find_word(line, name, at + 1)) {
+          auto rest = line.substr(at + name.size());
+          if (!rest.starts_with('.') || (at > 0 && line[at - 1] == '.')) continue;
+          std::size_t end = 1;
+          while (end < rest.size() && of_word(rest[end])) ++end;
+          const auto what = std::string(rest.substr(1, end - 1));
+          const auto v = names.exported(module, what);
+          if (!v || v.def->kind != "data") continue;
+          rest = base::trim(rest.substr(end));
+          while (rest.starts_with('[') && rest.find(']') != std::string_view::npos) rest = base::trim(rest.substr(rest.find(']') + 1));
+          const auto method = rest.starts_with('.') ? std::string(rest.substr(1, rest.find_first_of("( ") - 1)) : std::string();
+          const auto sign = rest.find_first_not_of("+-*/%|&^?<>");
+          const bool writes = kChange.contains(method) || rest.starts_with("++") || rest.starts_with("--") ||
+                              (sign < 4 && rest[sign] == '=' && !rest.substr(sign).starts_with("==") && !rest.substr(sign).starts_with("=>") && !(sign == 1 && (rest[0] == '<' || rest[0] == '>')));
+          auto who = fs::path(file).filename().string();
+          if (it != names.facts().facts.end()) {
+            for (const auto& d : it->second.defs) {
+              if (static_cast<int>(n) + 1 >= d.from && static_cast<int>(n) + 1 <= d.to) who = last_part(d.name);
+            }
+          }
+          auto& s = shared[{"variable", what + "\n" + v.file}];
+          (mine ? s.inside : s.outside).insert(who + (writes ? " writes" : ""));
+          (mine ? s.writes_in : s.writes_out) |= writes;
+          s.owner = v.file;
+        }
+      }
+    }
+  }
+
+  // Files that bring the piece in and of which nothing was found, with the types of the piece they name.
+  [[nodiscard]] std::vector<std::string> unclear() const {
+    std::set<std::string> told;
+    for (const auto& [_, c] : this->in) told.insert(c.from.begin(), c.from.end());
+    std::set<std::string> types;
+    for (const auto& f : piece) {
+      const auto it = names.facts().facts.find(f);
+      if (it == names.facts().facts.end()) continue;
+      for (const auto& d : it->second.defs) {
+        if (d.kind == "type" && !d.name.empty()) types.insert(last_part(d.name));
+      }
+    }
+    std::vector<std::string> found;
+    for (const auto& f : names.facts().files) {
+      const auto& path = f.path;
+      if (f.role == "test" || f.role == "mock" || piece.contains(path) || told.contains(path)) continue;
+      if (std::ranges::none_of(names.included(path), [&](const std::string& to) { return piece.contains(to); })) continue;
+      std::set<std::string> named;
+      const auto it = names.facts().facts.find(path);
+      if (it != names.facts().facts.end()) {
+        for (const auto& d : it->second.defs) {
+          std::ranges::copy_if(d.uses, std::inserter(named, named.end()), [&](const std::string& u) { return types.contains(u); });
+        }
+      }
+      found.push_back(path + (named.empty() ? "" : " (" + base::join({named.begin(), named.end()}, ", ") + ")"));
+    }
+    return found;
   }
 };
 
@@ -420,6 +636,7 @@ Border border_of(const Names& names, const std::set<std::string>& piece, const s
     r.read(f.path, f.role == "test" || f.role == "mock");
   }
   Border b;
+  b.unclear = r.unclear();
   for (auto [from, to] : {std::pair(&r.in, &b.in), std::pair(&r.out, &b.out)}) {
     for (auto& [_, c] : *from) {
       std::ranges::sort(c.from);

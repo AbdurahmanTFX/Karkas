@@ -14,6 +14,7 @@
 #include "import_steps.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
+#include "kk/project/box.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/project_files.hpp"
 #include "kk/project/schema.hpp"
@@ -164,6 +165,7 @@ ImportPlan Import::boxes() {
   auto with = schema;
   with.blocks.insert(with.blocks.end(), made.begin(), made.end());
   project::fill_boxes(with);
+  plan.left_out = project::left_out_of_boxes(with);
   bool any_closed = false;
   for (auto& b : with.blocks) {
     if (std::ranges::none_of(made, [&](const project::Block& m) { return m.id == b.id; }) || b.inside.empty()) continue;
@@ -199,6 +201,10 @@ std::string describe_boxes(const ImportPlan& plan) {
     closed += fmt::format("  {:<28} {:<28} {:>11}  {}\n", b.id, folder, files(b.inside.size()), why == plan.foreign.end() ? "" : why->why);
   }
   if (!closed.empty()) out += "\nclosed, the code of others (is it yours? take its card away, and the folder is in the box):\n" + closed;
+  if (!plan.left_out.empty()) out += "\nin no block:\n";
+  constexpr std::size_t kMost = 8;
+  for (std::size_t i = 0; i < plan.left_out.size() && i < kMost; ++i) out += fmt::format("  {}  {}\n", plan.left_out[i].path, plan.left_out[i].why);
+  if (plan.left_out.size() > kMost) out += fmt::format("  {} more\n", plan.left_out.size() - kMost);
   if (!plan.warnings.empty()) {
     out += "\nwarnings:\n";
     for (const auto& w : plan.warnings) out += "  " + w + "\n";

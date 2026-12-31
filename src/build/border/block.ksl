@@ -7,11 +7,14 @@ fn      check_borders(root, since, blocks, patience) -> Result<vector<BorderStat
 fn      accept_border(root, block) -> VoidResult
 call    edit.copies.snapshot:write_out
 call    edit.copies.snapshot:snapshot_folder
+call    edit.copies.snapshot:fingerprint
 use     base.os
 use     base.text
 use     project.model
 use     project.schema
 inv     a test that fails on the old code says nothing about the change
-inv     a person accepts a behaviour for exactly this code and these tests
 inv     the old code lies outside of the project, one snapshot at a time
 inv     a command that hangs is ended and counts as failed
+inv     a test that passes on the old code without the piece tests nothing of it
+inv     only what passed on the old code is kept, a failure is asked again
+inv     a person accepts a behaviour that was seen, for exactly this code

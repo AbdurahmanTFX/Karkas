@@ -236,11 +236,14 @@ functions and nothing is checked inside. The libraries of others are `box closed
   what crosses its border: the functions others call, those it calls, variables, files and environment both sides touch. No file moves.
 - The border: before you change the code write tests in tests/border/<id>/ that say what the piece does now, and on the card
   `border "<command that runs them>"` ({out} in it is an empty folder for what they build). kk_done runs them on the code as it was before the
-  task and on yours. [border]: they fail on the old code, so they are wrong, or there are none. [behaviour]: they passed before and fail now.
+  task and on yours. [behaviour]: they passed before and fail now. [border]: there are none, they fail on the old code, or they pass there
+  even with the files of the piece broken: then they test nothing of it, or an installed package leads them to the present code. Load the
+  piece from the folder the command runs in (PYTHONPATH=src, a relative import), and let the command make what git leaves out.
 - A test of the border calls the functions listed under `fn` with what the program really gives them, and compares results a person can check.
   `border none "<why>"` only where no test can reach: a window, a device.
 - New code is a block of its own with its own tests, not one more function in the box.
 - The same test fails three times: kk_done(ask), say what you tried. A behaviour that is meant to change is the user's word: `karkas accept <id>`.
+  After it change the tests of the border to the new behaviour.
 
 ## Changing an existing schema
 - A new block, link, port or function is a schema change: kk_propose_change with

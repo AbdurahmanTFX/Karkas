@@ -25,6 +25,7 @@
 #include "kk/base/error.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
+#include "kk/project/box.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/project_files.hpp"
@@ -167,6 +168,12 @@ struct Cutting {
       if (f.foreign) continue;
       text[f.path] = base::read_file(root / f.path).value_or("");
       if (!facts.facts.contains(f.path)) facts.facts[f.path] = analyzer->analyze(f, text[f.path]);
+      for (auto dir = fs::path(f.path).parent_path();; dir = dir.parent_path()) {  // the names of its packages
+        const auto package = (dir / "package.json").generic_string();
+        if (text.contains(package)) break;
+        if (const auto said = base::read_file(root / package)) text[package] = *said;
+        if (dir.empty()) break;
+      }
     }
     refs = analyzer->check(schema, facts).refs;
   }
@@ -213,6 +220,7 @@ struct Cutting {
       return put(mine);
     }
     if (mine.size() > 1) return fail("cut", fmt::format("{} is defined in {}: name the file", w, base::join(some(mine, 6), " and ")));
+    if (const auto why = project::why_outside(schema, w); !why.empty()) return fail("cut", fmt::format("{} is in no block: {}", w, why));
     if (!others.empty()) return fail("cut", fmt::format("{} is in {} already ({})", w, file(others.front())->block, others.front()));
     return fail("cut", fmt::format("{}: no file, folder or function of this name in {}. Near: {}", w, box->id, base::join(near(w), ", ")));
   }
@@ -357,12 +365,11 @@ struct Cutting {
     std::vector<std::string> left;
     for (const auto& c : cut.border.in) {
       const auto name = base::to_ident(last_part(c.name));
-      const auto at = facts.facts.find(c.file);
-      const auto def = std::ranges::find_if(at->second.defs, [&](const analysis::DefFact& d) { return d.from == c.line && d.name == c.name; });
-      if (def == at->second.defs.end() || def->kind != "function" || !had.insert(name).second) continue;
+      if (!c.port || !had.insert(name).second) continue;
       if ((any && !names.contains(name)) || cut.card.ports.size() >= kMaxFns) left.push_back(last_part(c.name));
-      else cut.card.ports.push_back(port_of(facts, {c.file, &*def}));
+      else cut.card.ports.push_back(*c.port);
     }
+    if (!cut.border.unclear.empty()) cut.card.notes.push_back(project::TextItem{"brought in without a call that could be told: " + base::join(some(cut.border.unclear, 6), ", "), {}, 0, 0});
     if (!left.empty()) cut.card.notes.push_back(project::TextItem{"others call these too: " + base::join(some(left, 8), ", "), {}, 0, 0});
   }
 
@@ -454,9 +461,11 @@ std::string to_text(const Cut& c) {
     for (std::size_t i = 0; i < c.added.size() && i < rows; ++i) out += "  taken along: " + c.added[i] + "\n";
     const auto rest = [&](std::size_t all) { return all > rows ? fmt::format("  {} more\n", all - rows) : std::string(); };
     const auto& b = c.border;
-    out += b.in.empty() ? "nobody outside calls it by name\n" : fmt::format("others call {}:\n", b.in.size());
+    if (b.in.empty() && b.unclear.empty()) out += "nobody outside brings it in or calls it by name\n";
+    if (!b.in.empty()) out += fmt::format("others call {}:\n", b.in.size());
     for (std::size_t i = 0; i < b.in.size() && i < rows; ++i) out += fmt::format("  {}  {}:{}  from {}\n", b.in[i].signature, b.in[i].file, b.in[i].line, list(b.in[i].from, wide));
     out += rest(b.in.size());
+    if (!b.unclear.empty()) out += fmt::format("others bring it in, and what they use of it could not be told: {}\n", list(b.unclear, rows));
     if (!b.out.empty()) out += fmt::format("it calls {}:\n", b.out.size());
     for (std::size_t i = 0; i < b.out.size() && i < rows; ++i) out += fmt::format("  {} of {}  {}:{}\n", b.out[i].signature, b.out[i].block, b.out[i].file, b.out[i].line);
     out += rest(b.out.size());

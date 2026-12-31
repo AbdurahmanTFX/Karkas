@@ -105,6 +105,8 @@ Result<Done> check_done(const fs::path& root_in, const project::Config& cfg, con
   Standing before;
   std::set<std::string> known_before;
   std::vector<std::string> recoded;  // the blocks with another code, not only another card
+  std::vector<std::string> tested;   // those whose tests of the border are others
+  bool other_program = false;        // more than cards and texts was changed
   if (!from.empty()) {
     const Old old;
     if (old.dir.empty()) return fail("done", "there is no folder for the project as it was: the folder for temporary files cannot be written");
@@ -136,11 +138,15 @@ Result<Done> check_done(const fs::path& root_in, const project::Config& cfg, con
     std::ranges::sort(f.in_box);
     std::erase_if(files, [](const std::string& path) { return path.ends_with("block.ksl"); });
     recoded = blocks_of(files, *now, before);
+    other_program = std::ranges::any_of(files, [](const std::string& path) { return edit::is_of_the_program(path); });
+    for (const auto& b : now->schema.blocks) {
+      if (std::ranges::any_of(files, [&](const std::string& path) { return path.starts_with("tests/border/" + b.id + "/"); })) tested.push_back(b.id);
+    }
   } else {
     for (const auto& b : now->schema.blocks) f.changed.push_back(b.id);
     std::ranges::sort(f.changed);
   }
-  f.building = std::ranges::any_of(now->written, [&](const std::string& id) { return !before.written.contains(id); });
+  f.building = std::ranges::any_of(now->written, [&](const std::string& id) { return !before.written.contains(id) && !moved_from(before, *now, id); });
   f.unwritten = unwritten(*now);
   f.no_tests = without_tests(*now);
   f.idle_tests = idle_tests(*now);
@@ -160,9 +166,18 @@ Result<Done> check_done(const fs::path& root_in, const project::Config& cfg, con
   f.left_out = with_blocks(f.tests.tests_left_out, *now);
   if (f.tests.build_ok && f.tests.cut.empty()) {
     f.look = look_at(now->schema, cfg);
-    auto borders = check_borders(root, from, recoded);
+    // A piece stands on other code: with its own untouched it may still behave in another way.
+    auto asked = recoded;
+    for (const auto& b : now->schema.blocks) {
+      if (other_program && b.border && !b.border->command.empty() && !std::ranges::contains(asked, b.id)) asked.push_back(b.id);
+    }
+    auto borders = check_borders(root, from, asked);
     if (!borders) return std::unexpected(borders.error());
-    f.borders = std::move(*borders);
+    for (auto& b : *borders) {
+      const bool mine = std::ranges::contains(f.changed, b.block) || std::ranges::contains(tested, b.block);
+      if (mine || b.is == AtBorder::Changed) f.borders.push_back(std::move(b));
+      else if (b.is != AtBorder::Same) f.mute_borders.push_back(b.block);
+    }
   }
   auto out = judge(f);
   if (sources_print(*now) != print) out.missing.insert(out.missing.begin(), {"build", "", "files changed during the check, run it again"});

@@ -1,6 +1,7 @@
 #pragma once
 // A piece cut out of the box of uncut code (docs/adr/0124): its files stay where they are, its card names them and what crosses its border.
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,7 @@ struct Crossing {
   std::string file, block;        // where it is defined, and whose that is
   int line = 0;
   std::vector<std::string> from;  // the files that call it
+  std::optional<project::Port> port;  // of a function, as a card writes it
 };
 
 // What both sides have in their hands without a call.
@@ -33,6 +35,7 @@ struct Shared {
 struct Border {
   std::vector<Crossing> in, out;  // others call the piece; the piece calls others
   std::vector<Shared> shared;
+  std::vector<std::string> unclear;  // files that bring the piece in without a call of it that could be told: "game.hpp (Ring)" names its types
 };
 
 struct Cut {

@@ -71,9 +71,18 @@ std::vector<std::string> unwritten(const Standing& s) {
   std::vector<std::string> out;
   if (project::is_notes_project(s.schema.project)) return out;
   for (const auto& b : s.schema.blocks) {
-    if (b.has_code() && !s.written.contains(b.id)) out.push_back(b.id);
+    if (b.has_code() && b.box == project::Box::None && !s.written.contains(b.id)) out.push_back(b.id);  // a box may be empty: all of it was cut
   }
   return out;
+}
+
+bool moved_from(const Standing& before, const Standing& now, const std::string& block) {
+  std::set<std::string> had;
+  for (const auto& f : before.files) {
+    if (!f.block.empty() && !f.skeleton) had.insert(f.path);
+  }
+  const auto of_code = [&](const analysis::CodeFile& f) { return f.block == block && (f.role == "impl" || f.role == "api"); };
+  return std::ranges::any_of(now.files, of_code) && std::ranges::none_of(now.files, [&](const analysis::CodeFile& f) { return of_code(f) && !had.contains(f.path); });
 }
 
 std::vector<std::string> without_tests(const Standing& s) {

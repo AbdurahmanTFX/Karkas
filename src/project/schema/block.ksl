@@ -12,9 +12,12 @@ fn      load_schema(root) -> Result<Schema>
 fn      allowed_api_blocks(schema, block) -> vector<string>
 fn      check_schema(schema) -> vector<Issue>
 fn      fill_boxes(schema) -> void
+fn      left_out_of_boxes(schema) -> vector<LeftOut>
+fn      why_outside(schema, path) -> string
 use     base.markdown
 use     base.os
 use     base.text
 use     project.model
 use     project.words
 inv     loading a schema never writes a file
+inv     where there is git it says what is made and what somebody wrote

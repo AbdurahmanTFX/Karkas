@@ -122,6 +122,10 @@ TEST_CASE("cut: what cannot be cut is refused with the reason (ADR 0124)") {
   CHECK(c.apply(c.cut({"level_of"})) == "");
   CHECK(c.refused({"src/level.c"}) == "src/level.c is a file of level already");
   CHECK(c.refused({"level_of"}) == "level_of is in level already (src/level.c)");
+  c.file("src/build/plan.c", "int plan(void) { return 0; }\n");
+  c.file("src/level_test.c", "int main(void) { return 0; }\n");
+  CHECK(c.refused({"src/build/plan.c"}) == "src/build/plan.c is in no block: src/build/ is left out: the name of a build folder");
+  CHECK(c.refused({"src/level_test.c"}) == "src/level_test.c is in no block: tests are in no block");
   const Code whole;
   whole.file("blocks/code/block.ksl", "@block code\npurpose x\nkind    leaf\nthread  any\nfiles   a.c\n");
   whole.file("a.c", "int a;\n");
@@ -261,4 +265,76 @@ TEST_CASE("cut: a variable of a module that Python hands on, the same name elsew
   const auto cut = c.cut({"a.py"});
   CHECK(base::join(cut.card.file_list(), " ") == "a.py state.py");
   CHECK(text(cut.border) == "");
+}
+
+TEST_CASE("cut: Python calls a piece by the name its import gives it (ADR 0124)") {
+  Code c("python");
+  c.file("shop/__init__.py", "from .price import total as whole\n");
+  c.file("shop/price.py", "level = 1\n\ndef total(items):\n    return sum(items) * level\n\ndef tax(x):\n    return x\n\ndef tip(x):\n    return x\n\ndef unused(x):\n    return x\n");
+  c.file("a.py", "from shop import price\n\ndef go():\n    return price.total([1])\n");
+  c.file("shop/b.py", "from . import price\n\ndef go_b():\n    price.level = 2\n");
+  c.file("c.py", "import shop.price as pr\n\ndef go_c():\n    return pr.tax(3)\n");
+  c.file("d.py", "from shop.price import (\n    tip as t,  # the tip\n    unused,\n)\n\ndef go_d():\n    return t(3)\n");
+  c.file("e.py", "from shop import whole\n\nprint(whole([2]))\n");
+  CHECK(text(c.cut({"shop/price.py"}).border) ==
+        "in price tax(any) shop/price.py:6 from c.py\n"
+        "in price tip(any) shop/price.py:9 from d.py\n"
+        "in price total(any) shop/price.py:3 from a.py e.py\n"
+        "variable level [total] [go_b writes]\n");
+}
+
+TEST_CASE("cut: JavaScript calls a piece by the name its import gives it (ADR 0124)") {
+  Code c("javascript");
+  c.file("src/price.js", "export function total(items) {\n  return items.length;\n}\nexport const tax = (x) => x * 2;\nexport default function round(x) {\n  return Math.round(x);\n}\n");
+  c.file("src/index.js", "export { total as whole } from './price.js';\nexport * from './price.js';\n");
+  c.file("src/a.js", "import * as P from './price.js';\n\nexport function a() {\n  return P.total([1]);\n}\n");
+  c.file("src/b.js", "import near, { total as t } from './price.js';\n\nexport function b() {\n  return near(t([1]));\n}\n");
+  c.file("src/c.js", "import { whole, tax } from './index.js';\n\nexport function c() {\n  return whole([tax(1)]);\n}\n");
+  CHECK(text(c.cut({"src/price.js"}).border) ==
+        "in price round(any) src/price.js:5 from src/b.js\n"
+        "in price tax(any) src/price.js:4 from src/c.js\n"
+        "in price total(any) src/price.js:1 from src/a.js src/b.js src/c.js\n");
+  Code old("javascript");
+  old.file("package.json", "{\"name\": \"root\", \"workspaces\": [\"packages/*\"]}\n");
+  old.file("packages/core/package.json", "{\"name\": \"@acme/core\", \"main\": \"lib/core.js\"}\n");
+  old.file("packages/core/lib/core.js", "exports.total = function (items) {\n  return items.length;\n};\nfunction tax(x) {\n  return x;\n}\nmodule.exports.tax = tax;\n");
+  old.file("packages/app/main.js", "const core = require('@acme/core');\nconst { tax: vat } = require('../core/lib/core');\n\nfunction go() {\n  return vat(core.total([1]));\n}\ngo();\n");
+  const auto cut = old.cut({"packages/core/lib/core.js"});
+  CHECK(text(cut.border) ==
+        "in core tax(any) packages/core/lib/core.js:4 from packages/app/main.js\n"
+        "in core total(any) packages/core/lib/core.js:1 from packages/app/main.js\n");
+  CHECK(old.apply(cut) == "");
+  CHECK_MESSAGE(base::contains(old.card("core"), "note    others call these too: total\n"), old.card("core"));  // the facts know no function of this form
+}
+
+TEST_CASE("cut: C++ calls the methods of an object by what it was declared as (ADR 0124)") {
+  Code c;
+  c.file("ring.hpp", "#pragma once\nclass Ring {\n public:\n  explicit Ring(int n);\n  void push(int x);\n  int pop();\n  bool operator==(const Ring& o) const;\n private:\n  int n_;\n};\n");
+  c.file("ring.cpp", "#include \"ring.hpp\"\nRing::Ring(int n) : n_(n) {}\nvoid Ring::push(int x) { n_ += x; }\nint Ring::pop() { return n_; }\nbool Ring::operator==(const Ring& o) const { return n_ == o.n_; }\n");
+  c.file("game.hpp", "#pragma once\n#include \"ring.hpp\"\nclass Game {\n  Ring back_{1};\n public:\n  int step();\n};\n");
+  c.file("game.cpp", "#include \"game.hpp\"\nint Game::step() { return back_.pop(); }\n");
+  c.file("main.cpp", "#include <vector>\n#include \"ring.hpp\"\nint main() {\n  Ring q(3);\n  std::vector<int> v;\n  v.push(1);\n  Ring* p = &q;\n  p->push(2);\n  return 0;\n}\n");
+  c.file("only.cpp", "#include <vector>\n#include \"ring.hpp\"\nint only(std::vector<int>& v) { return v.pop(); }\n");
+  const auto cut = c.cut({"ring.cpp"});
+  CHECK(text(cut.border) ==
+        "in ring pop() -> int ring.cpp:4 from game.cpp\n"
+        "in ring push(int) ring.cpp:3 from main.cpp\n");
+  // What brings the piece in and calls nothing that could be told is named, and nobody says that it is not used.
+  CHECK(cut.border.unclear == std::vector<std::string>{"game.hpp (Ring)", "only.cpp"});
+  const auto said = edit::to_text(cut);
+  CHECK_MESSAGE(base::contains(said, "others bring it in, and what they use of it could not be told: game.hpp (Ring), only.cpp\n"), said);
+  CHECK(c.apply(cut) == "");
+  CHECK_MESSAGE(base::contains(c.card("ring"), "note    brought in without a call that could be told: game.hpp (Ring), only.cpp\n"), c.card("ring"));
+}
+
+TEST_CASE("cut: it does not say that nobody calls a piece others bring in (ADR 0124)") {
+  Code c("python");
+  c.file("price.py", "def total(items):\n    return len(items)\n");
+  c.file("a.py", "import price\n\nHOW = getattr(price, 'to' + 'tal')\n");
+  auto said = edit::to_text(c.cut({"price.py"}));
+  CHECK_MESSAGE(base::contains(said, "others bring it in, and what they use of it could not be told: a.py\n"), said);
+  CHECK_FALSE(base::contains(said, "nobody"));
+  c.file("a.py", "print(1)\n");
+  said = edit::to_text(c.cut({"price.py"}));
+  CHECK_MESSAGE(base::contains(said, "nobody outside brings it in or calls it by name\n"), said);
 }

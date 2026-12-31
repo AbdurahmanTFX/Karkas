@@ -31,6 +31,15 @@ std::string last_lines(const std::string& text, std::size_t most) {
   return base::join(lines, " | ");
 }
 
+// The end of what a test wrote, where the verdict stands, in one line of at most so many bytes.
+std::string ending(const std::string& text, std::size_t most) {
+  auto line = last_lines(text, 8);
+  if (line.size() <= most) return line;
+  auto from = line.size() - most;
+  while (from < line.size() && (static_cast<unsigned char>(line[from]) & 0xC0U) == 0x80U) ++from;  // not in the middle of a letter
+  return "..." + line.substr(from);
+}
+
 // The kind an issue holds the work with; "" = it only warns.
 std::string kind_of(const project::Issue& i) {
   if (i.severity == 'E') return "errors";
@@ -124,26 +133,45 @@ void looked(const Found& f, Done& out) {
 
 // Pieces cut out of old code (docs/adr/0124): what others know of them holds, or a person says that it may be another one.
 void borders(const Found& f, Done& out) {
+  const auto hold = [&](const char* kind, const std::string& block, std::string what, const std::string& output) {
+    if (!output.empty()) what += ". It wrote: " + ending(output, 180);  // the shortest told() has no room for it, what to do stands before it
+    out.missing.push_back({kind, block, std::move(what)});
+  };
   for (const auto& b : f.borders) {
-    const auto said = b.output.empty() ? std::string() : ": " + last_lines(b.output, 8);
+    const auto tests = fmt::format("tests/border/{}/", b.block);
     switch (b.is) {
       case AtBorder::Same: break;
       case AtBorder::NotCovered: out.notes.push_back(fmt::format("the border of {} is not covered: {}", b.block, b.output)); break;
       case AtBorder::NoTest:
-        out.missing.push_back({"border", b.block, fmt::format("its code changed and nothing holds what others rely on. Write tests of what it did before your change in tests/border/{}/, and "
-                                                              "say on its card how they run: border \"<command>\", or border none \"<why>\" where no test can reach", b.block)});
+        hold("border", b.block, fmt::format("its code changed and nothing holds what others rely on. Write tests of what it did before your change in {}, and "
+                                            "say on its card how they run: border \"<command>\", or border none \"<why>\" where no test can reach", tests), "");
         break;
       case AtBorder::BadTest:
-        out.missing.push_back({"border", b.block, "the test of its border fails on the code as it was before this task, so it says nothing about your change. It has to say what the code did; "
-                                                  "a test of something new belongs elsewhere" + said});
+        if (b.accepted) {
+          out.notes.push_back(fmt::format("{} behaves in another way than before, a person accepted it, and {} say the new one now", b.block, tests));
+        } else {
+          hold("border", b.block, "its test fails on the code before this task and passes on yours: it has to say what the code did. "
+                                  "Is a file missing there that git leaves out, let the command make it", b.output);
+        }
+        break;
+      case AtBorder::NoRun:
+        hold("border", b.block, "its test fails on the code before this task and on yours, so it is wrong or something it needs is missing: run it by hand", b.output);
+        break;
+      case AtBorder::Blind:
+        hold("border", b.block, fmt::format("its test passes on the code before this task even when the files of {} are broken there: it tests nothing of them, or an installed package leads it to "
+                                            "the present code. Let it load them from the folder it runs in", b.block), "");
         break;
       case AtBorder::Changed:
-        if (b.accepted) out.notes.push_back(fmt::format("{} behaves in another way than before, a person accepted it; the test of its border still tells the old one, change it with the next task", b.block));
-        else out.missing.push_back({"behaviour", b.block, fmt::format("the test of its border passed on the code before this task and fails on yours{}. Repair it; when the user wants it so, ask them "
-                                                                      "with kk_done(ask): they accept it with karkas accept {}", said, b.block)});
+        if (b.accepted) {
+          out.notes.push_back(fmt::format("{} behaves in another way than before, a person accepted it. Its tests still say the old one, change them to the new one: {}", b.block, tests));
+        } else {
+          hold("behaviour", b.block, fmt::format("its test passed on the code before this task and fails on yours. Repair it, or ask the user with kk_done(ask) when it has to be so: "
+                                                 "karkas accept {}", b.block), b.output);
+        }
         break;
     }
   }
+  if (!f.mute_borders.empty()) out.notes.push_back("no answer from the tests of a border, and none before this task: " + several(f.mute_borders));
   if (!f.in_box.empty()) out.notes.push_back("changed inside the uncut code: " + several(f.in_box, 5));
 }
 

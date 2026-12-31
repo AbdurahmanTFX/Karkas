@@ -12,6 +12,8 @@ call    analysis.drift:code_analyzer
 call    analysis.drift:analyze
 call    project.schema:fill_boxes
 call    analysis.index:cached_facts
+call    project.schema:left_out_of_boxes
+call    project.schema:why_outside
 use     base.graph
 use     base.os
 use     base.text
@@ -22,3 +24,4 @@ inv     importing writes cards only, the code stays as it is
 inv     in mode tool the code becomes one open box, the folders of others closed ones
 inv     a piece is cut without moving a file, and its card names what crosses its border
 inv     two sides that write the same variable are no two blocks: the cut is refused
+inv     nobody is said to call a piece only when nobody brings it in

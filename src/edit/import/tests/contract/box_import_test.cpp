@@ -131,3 +131,15 @@ TEST_CASE("import: many libraries of others are no crowded group (ADR 0124)") {
   REQUIRE(s);
   CHECK(project::check_schema(*s).empty());
 }
+
+TEST_CASE("import: it names the code it leaves out, and why (ADR 0124)") {
+  Code c;
+  c.file("src/main.c", "int main(void) { return 0; }\n");
+  c.file("src/build/plan.c");
+  c.file("tests/main_test.c");
+  const auto said = edit::describe_plan(c.plan());
+  CHECK_MESSAGE(said.find("in no block:\n  src/build/  the name of a build folder\n  tests/  tests are in no block\n") != std::string::npos, said);
+  for (int i = 0; i < 20; ++i) c.file("src/m" + std::to_string(i) + "/build/x.c");
+  const auto many = edit::describe_plan(c.plan());
+  CHECK_MESSAGE(many.find("  14 more\n") != std::string::npos, many);
+}
