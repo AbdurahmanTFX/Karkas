@@ -198,6 +198,20 @@ kk_model_for <block> explains it.
 - You keep the design, the schema changes, the review and the integration.
 - Not a Claude model: do the work here and tell the user. Missing subagents: `karkas gen agents`.
 
+## Roles for your own subagents
+Karkas starts nobody in mode tool. When your client has subagents, you decide who works, on which model, and what comes first.
+- kk_brief(role, block, task) gives the whole order, also for a subagent that has no Karkas: the role, what Karkas knows about the
+  block, [fill] lines that are yours. Fill them with what you found and with numbers; an order with a [fill] left is not ready.
+- architect designs the cards. worker builds or repairs one block. tester writes tests from the card without copying the code. checker
+  tries to break what somebody else wrote. finder looks for the cause of a bug and repairs nothing. designer looks at the pictures.
+- A small task needs none of them. One is worth it for a block that can be built alone, for tests that must not know the code, and for a
+  second look: a bug is repaired when a checker tried to break the repair and could not.
+- Two at the same time only on blocks that do not call each other. After a worker kk_review(block), at the end kk_done.
+- A role of your own is a file .karkas/roles/<name>.md: `for:` when to take it, `base:` the role it stands on, `edits:` block, tests,
+  cards or none when it differs, then your rules. The name of a role that is there: with itself as `base:` your rules are added,
+  without one yours stand in its place.
+- In Claude Code they are subagents karkas-<role> in .claude/agents (`karkas ai connect claude`, `karkas gen agents`).
+
 ## Imported projects (existing code and own build)
 - Blocks name their existing files (`files`). A new block may name files that do not exist
   yet (warning W07): propose the card first, then write the files.

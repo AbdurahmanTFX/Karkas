@@ -1,0 +1,7 @@
+@change C-0141
+from    mcp
+reason  A role added to a project has its file for Claude Code (ADR 0126)
+status  approved
+--- diff
+~ @block apps.cli
++ call edit.init:renew_claude_agents

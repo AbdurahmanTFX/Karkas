@@ -58,6 +58,10 @@ Karkas connected (`karkas ai connect claude`), no key, no models to choose.
   there and is gone, an empty window. What was wrong before the task is not held against it.
 - **It is not let go before.** In Claude Code a chat that changed the program and wants to end is sent back with the list, twice at most; then
   you are told what is missing. A question or an answer is never held up.
+- **Roles for its subagents** ([ADR 0126](adr/0126-roles-for-subagents.md)). `kk_brief` gives a whole order: architect, worker, tester, checker who
+  tries to break the work, finder of a cause, designer, with all that Karkas knows about the block. A project adds its own in
+  `.karkas/roles/<name>.md`, on top of one of these. In Claude Code they are subagents by themselves. Your AI decides whom it starts, and on
+  which model.
 - **The way back.** The project is kept before each message ([ADR 0122](adr/0122-snapshots-before-each-task.md)), the last 20 times, outside of
   the project and without git. `karkas undo` brings it back, a second one goes one message further.
 - **You watch it**: blocks that change now have a yellow dot on the schema, those the check names a red edge.

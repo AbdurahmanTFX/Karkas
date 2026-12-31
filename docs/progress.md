@@ -1812,3 +1812,12 @@
 - **T-0030**: the window waits for its threads before the program ends (`Aside` in `apps.gui.work.model`): the look for AIs, the facts of the start page, the look into a folder, the question for the models of a client. The windows are hidden first; what still reads after two seconds is ended with the program.
 - A fresh agent tried to break the repairs. The first one of T-0029 broke a script with a quote in a regular expression (`/"/g`): the reader of JavaScript knows them now. Compared with a real parser (acorn) on 3992 files of npm packages: it differs in one minified file and in the first line `#!`.
 - Noted, not repaired: T-0031 (no formula for such a block, in 0.5.0 too) and T-0032 (a false alarm for a raw string in C++).
+
+## Roles for the subagents of a chat (2027-01-01, ADR 0126, C-0138 to C-0141)
+
+- The user's idea: the roles of Karkas's agents as wrappers an AI takes for its subagents, or builds its own on.
+- **`kk_brief(role, block, task)`** gives the whole order; `kk_brief` alone lists the roles, `karkas brief` is the same in a terminal. Six come with Karkas: architect, worker, tester, checker, finder, designer (`templates/roles`, new leaf `project.roles`).
+- **Roles of a project**: `.karkas/roles/<name>.md`, on top of another role or alone. A file that is no role is named with the reason and hides no other.
+- **Claude Code** has them as subagents `karkas-<role>` in mode tool, without a model; those that only read have no tools that write files.
+- Karkas starts nobody. Modes api and mcp are as before.
+- Not measured: whether a chat does better with the roles needs paid runs.

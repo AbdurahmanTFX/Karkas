@@ -1,0 +1,14 @@
+@change C-0139
+from    mcp
+reason  An order goes with a role (ADR 0126)
+status  approved
+--- diff
+~ @block project.roles
+- kind    leaf
++ kind    shared
+- est     S
+~ @block agents.brief
+- fn      make_brief(root, schema, cfg, snap, runs, block, task) -> Result<string>
++ fn      make_brief(root, schema, cfg, snap, runs, block, task, role) -> Result<string>
++ use     project.roles
++ inv     an order with a role holds all of that role and names no model

@@ -1,0 +1,12 @@
+@block project.roles
+purpose the roles a chat gives to its subagents: those that come with Karkas and those of the project
+kind    shared
+thread  any
+fn      roles_of(root) -> Roles
+fn      role_named(root, name) -> Result<Role>
+fn      role_text(role) -> string
+use     base.os
+use     base.templates
+use     base.text
+inv     a role of the project that cannot be read is named with the reason, the others stay
+inv     Karkas names no model for a role and starts nobody

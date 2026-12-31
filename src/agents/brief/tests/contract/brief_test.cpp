@@ -1,9 +1,11 @@
 #include <doctest/doctest.h>
+#include <fmt/format.h>
 
 #include "kk/agents/brief.hpp"
 #include "kk/analysis/index.hpp"
 #include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
+#include "kk/project/roles.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/test/own_folders.hpp"
 #include "kk/test/support.hpp"
@@ -118,4 +120,89 @@ TEST_CASE("brief: the folders of a block are named as the project calls them, wi
   REQUIRE(r);
   CHECK_MESSAGE(base::contains(*r, "src/mix/code/mix.cpp"), *r);
   CHECK_FALSE_MESSAGE(base::contains(*r, "shared/probe"), *r);
+}
+
+TEST_CASE("brief: a role goes with the order of a block, for a subagent that knows nothing else") {
+  BriefRig rig;
+  const auto order = [&](const char* role, const char* block = "dsp.chain", const char* task = "") {
+    const auto b = agents::make_brief(rig.p.path(), rig.schema, test::test_config(), rig.idx->snapshot(), {}, block, task, role);
+    return b ? *b : "error: " + b.error().message;
+  };
+  const auto t = order("tester", "dsp.chain", "cover the empty chain");
+  INFO(t);
+  CHECK(t.starts_with("# Brief for a subagent: tester — block dsp.chain\n"));
+  CHECK(base::contains(t, project::role_named(rig.p.path(), "tester")->text));
+  CHECK(base::contains(t, "You may change: the tests of the block, nothing else."));
+  CHECK(base::contains(t, "Task: cover the empty chain"));
+  CHECK(base::contains(t, "- an empty chain passes frames through unchanged"));
+  CHECK(base::contains(t, "Files of the block:\n"));
+  CHECK_FALSE(base::contains(t, "Files you change"));
+  CHECK_FALSE(base::contains(t, "karkas-cheap"));  // the chat names the model
+  CHECK_FALSE(base::contains(t, "\nReport:"));       // the role says what to give back
+  CHECK_FALSE(base::contains(t, "Visual result"));
+  CHECK(base::contains(order("worker"), "You may change: this block, its code and its tests."));
+  // A check, a cause or a test that fails is a result too: only who builds has to end with tests that pass.
+  CHECK(base::contains(t, "Done when: [fill: observable checks]\n"));
+  CHECK(base::contains(t, "\nFacts: [fill: "));
+  CHECK_FALSE(base::contains(t, "\nSpec: "));
+  CHECK(base::contains(t, "\nGuarantees:\n"));
+  CHECK(base::contains(order("worker"), "and every guarantee below holds, the tests pass"));
+  CHECK(base::contains(order("worker"), "\nSpec: [fill: "));
+  CHECK(base::contains(order("architect"), "\nSpec: [fill: "));
+  CHECK(base::contains(order("worker"), "Guarantees (one test each, written before the code):\n"));
+  CHECK(base::contains(order("worker"), "Files you change:\n"));
+  CHECK(base::contains(order("worker"), "Visual result"));
+  CHECK(base::contains(order("finder"), "You may change: nothing. A trial goes into a folder outside of the project."));
+  CHECK(base::contains(order("architect"), "You may change: the cards, over kk_propose_change. No code."));
+  CHECK(order("painter").starts_with("error: no role painter: architect, worker,"));
+  CHECK(order("tester", "nowhere") == "error: no block nowhere");
+  // A role of the project, with its own rules.
+  test::write(rig.p / ".karkas/roles/sound.md", "---\nfor: listens\nbase: checker\n---\nPlay every file once.\n");
+  CHECK(base::contains(order("sound"), "\nPlay every file once.\n"));
+}
+
+TEST_CASE("brief: where the user's AI does the work the order of a block is that of the worker") {
+  BriefRig rig;
+  auto cfg = test::test_config();
+  cfg.agents_mode = "tool";
+  const auto b = agents::make_brief(rig.p.path(), rig.schema, cfg, rig.idx->snapshot(), {}, "dsp.chain", "x");
+  REQUIRE(b);
+  CHECK(*b == *agents::make_brief(rig.p.path(), rig.schema, cfg, rig.idx->snapshot(), {}, "dsp.chain", "x", "worker"));
+}
+
+TEST_CASE("brief: a role works on a group and on the project where it needs no block") {
+  BriefRig rig;
+  const auto order = [&](const char* role, const char* block, const char* task = "") {
+    const auto b = agents::make_brief(rig.p.path(), rig.schema, test::test_config(), rig.idx->snapshot(), {}, block, task, role);
+    return b ? *b : "error: " + b.error().message;
+  };
+  const auto f = order("finder", "", "the sound stops after a minute");
+  INFO(f);
+  CHECK(f.starts_with("# Brief for a subagent: finder — the project wavkit\n"));
+  CHECK(base::contains(f, "Task: the sound stops after a minute"));
+  CHECK(base::contains(f, "\n  dsp — "));
+  CHECK_FALSE(base::contains(f, "\n  dsp.chain — "));  // one level: kk_view shows more
+  CHECK(base::contains(f, "Project rules:"));
+  const auto a = order("architect", "dsp");
+  INFO(a);
+  CHECK(a.starts_with("# Brief for a subagent: architect — group dsp\n"));
+  CHECK(base::contains(a, "\n  dsp.chain — "));
+  CHECK(base::contains(a, "\n  dsp.gain — "));
+  // Code and tests belong to one block.
+  CHECK(order("worker", "dsp").starts_with("error: dsp is a group: a worker works on one of its blocks (dsp."));
+  CHECK(order("tester", "").starts_with("error: a tester works on one block: name it"));
+}
+
+TEST_CASE("brief: without a block and a role the roles there are") {
+  BriefRig rig;
+  test::write(rig.p / ".karkas/roles/sound.md", "---\nfor: listens to the result\nbase: checker\n---\nPlay it.\n");
+  test::write(rig.p / ".karkas/roles/lost.md", "---\nbase: nobody\n---\nx\n");
+  const auto b = agents::make_brief(rig.p.path(), rig.schema, test::test_config(), rig.idx->snapshot(), {}, "");
+  REQUIRE(b);
+  INFO(*b);
+  for (const char* name : {"architect", "worker", "tester", "checker", "finder", "designer"}) CHECK_MESSAGE(base::contains(*b, fmt::format("\n  {} — ", name)), name);
+  CHECK(base::contains(*b, "\n  sound — listens to the result (of this project, stands on checker: .karkas/roles/sound.md)\n"));
+  CHECK(base::contains(*b, ".karkas/roles/lost.md: there is no role nobody to stand on"));
+  CHECK(base::contains(*b, "kk_brief(role, block, task)"));
+  CHECK(base::contains(*b, ".karkas/roles/<name>.md"));
 }

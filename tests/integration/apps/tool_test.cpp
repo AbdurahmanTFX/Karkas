@@ -1,5 +1,6 @@
 // Karkas as a tool of the user's AI (docs/adr/0123), as the program does it: the server, the hooks, the commands.
 #include <doctest/doctest.h>
+#include <fmt/format.h>
 
 #include <chrono>
 #include <filesystem>
@@ -86,6 +87,48 @@ TEST_CASE("tool: the server offers what an AI needs that does the work itself") 
   CHECK_MESSAGE(base::contains(said[3], "action is view or set"), said[3]);
   CHECK(said[4] == "noted: ask the user now\n");
   CHECK_FALSE_MESSAGE(base::contains(said[5], "karkas-"), said[5]);  // no subagent of a tier
+}
+
+TEST_CASE("tool: an AI takes a role with its order for a subagent, a project adds its own (ADR 0126)") {
+  Game g;
+  write(g.root / ".karkas/roles/money.md", "---\nfor: checks every sum\nbase: tester\n---\nWhole cents.\n");
+  const auto said = g.served({{"kk_brief", json::object()},
+                              {"kk_brief", {{"role", "checker"}, {"block", "score"}, {"task", "is the sum right for nothing?"}}},
+                              {"kk_brief", {{"role", "money"}, {"block", "score"}}},
+                              {"kk_brief", {{"role", "finder"}, {"task", "it prints 4"}}},
+                              {"kk_brief", {{"block", "score"}, {"task", "count faster"}}},
+                              {"kk_brief", {{"role", "painter"}, {"block", "score"}}}});
+  CHECK_MESSAGE(base::contains(said[0], "kk_brief(role, block, task)"), said[0]);
+  for (const char* role : {"architect", "worker", "tester", "checker", "finder", "designer"}) CHECK_MESSAGE(base::contains(said[2], fmt::format("\n  {} — ", role)), said[2]);
+  CHECK_MESSAGE(base::contains(said[2], "\n  money — checks every sum (of this project, stands on tester: .karkas/roles/money.md)"), said[2]);
+  CHECK_MESSAGE(said[3].starts_with("# Brief for a subagent: checker — block score\n"), said[3]);
+  CHECK(base::contains(said[3], "Task: is the sum right for nothing?"));
+  CHECK(base::contains(said[3], "- the sum of all points"));
+  CHECK(base::contains(said[4], "\nWhole cents.\n"));
+  CHECK_MESSAGE(said[5].starts_with("# Brief for a subagent: finder — the project game\n"), said[5]);
+  CHECK_MESSAGE(said[6].starts_with("# Brief for a subagent: worker — block score\n"), said[6]);  // no tiers here: the order is whole by itself
+  CHECK_MESSAGE(base::contains(said[7], "no role painter: architect, worker"), said[7]);
+  CHECK_FALSE(std::filesystem::exists(g.root / ".claude"));  // nobody asked for files of Claude Code
+  // The same in a terminal.
+  CHECK(g.karkas("brief score --role money") == said[4]);
+  CHECK(g.karkas("brief") == said[2]);
+  CHECK(g.karkas("brief --role finder --task 'it prints 4'") == said[5]);
+}
+
+TEST_CASE("tool: Claude Code gets the roles as subagents, one added later too (ADR 0126)") {
+  Game g;
+  const auto agent = [&](const char* role) { return g.root / ".claude/agents" / (std::string("karkas-") + role + ".md"); };
+  const auto out = g.karkas("ai connect claude");
+  CHECK_MESSAGE(base::contains(out, "karkas-checker.md"), out);
+  CHECK(base::contains(read(agent("checker")), "\nname: karkas-checker\n"));
+  write(g.root / ".karkas/roles/money.md", "---\nfor: checks every sum\nbase: tester\n---\nWhole cents.\n");
+  CHECK_FALSE(std::filesystem::exists(agent("money")));
+  g.served({{"kk_brief", json::object()}});
+  CHECK(base::contains(read(agent("money")), "\nWhole cents.\n"));
+  std::filesystem::remove(g.root / ".karkas/roles/money.md");
+  g.karkas("gen agents");
+  CHECK_FALSE(std::filesystem::exists(agent("money")));
+  CHECK(std::filesystem::exists(agent("worker")));
 }
 
 TEST_CASE("tool: a change waits for the user when they want it, and when it breaks code others wrote") {

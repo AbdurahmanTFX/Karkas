@@ -65,7 +65,11 @@ struct InitOptions {
 // `model:` from [models.<tier>], one per Anthropic tier, so that an external Claude Code
 // session can hand a block to the model kk_model_for names. Generated files (karkas:generated)
 // are rewritten and the stale ones removed; a file without the marker belongs to the user.
+// In mode tool there are no tiers: the subagents are the roles (docs/adr/0126), .claude/agents/karkas-<role>.md without a
+// model; a role that changes neither code nor tests has no tools that write files.
 Result<GenResult> write_claude_agents(const std::filesystem::path& root, const project::Config& cfg);
+// The same where a generated file lies already, so that a role added later has its file; elsewhere nothing.
+Result<GenResult> renew_claude_agents(const std::filesystem::path& root, const project::Config& cfg);
 
 // The same subagents as a JSON object for `claude --agents` ({"karkas-cheap": {"description",
 // "prompt", "model"}}), for sessions that do not read .claude/agents/ (claude --bare).

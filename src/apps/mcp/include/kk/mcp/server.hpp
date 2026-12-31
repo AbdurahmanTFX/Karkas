@@ -50,7 +50,7 @@ struct ServerOptions {
   std::function<Result<std::string>(const std::string& block, const std::string& role)> model_for;
   // kk_brief / kk_review: the brief for the subagent of a block, and what to check before
   // accepting its work (docs/adr/0018).
-  std::function<Result<std::string>(const std::string& block, const std::string& task)> brief;
+  std::function<Result<std::string>(const std::string& role, const std::string& block, const std::string& task)> brief;
   std::function<Result<std::string>(const std::string& block)> review;
   // One line appended to kk_view: the model of the block and its subagent ("" = nothing).
   std::function<std::string(const std::string& block)> model_hint;

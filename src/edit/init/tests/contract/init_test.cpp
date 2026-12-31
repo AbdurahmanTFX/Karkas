@@ -8,6 +8,7 @@
 #include "kk/project/config.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/pins.hpp"
+#include "kk/project/roles.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/test/own_folders.hpp"
 #include "kk/test/support.hpp"
@@ -185,6 +186,71 @@ TEST_CASE("init: in mode mcp a subagent only serves turns: the two turn tools an
   auto api = test::read(root / ".claude/agents/karkas-cheap.md");
   CHECK(base::contains(api, "A block and a task"));
   CHECK_FALSE(base::contains(api, "\ntools:"));
+}
+
+TEST_CASE("init: in mode tool the subagents of Claude Code are the roles") {
+  test::TempDir d;
+  const auto& root = d.path();
+  project::Config cfg;
+  project::ModelTier t;
+  t.provider = "anthropic";
+  t.model = "claude-haiku-5-5";
+  cfg.models["cheap"] = t;
+  REQUIRE(edit::write_claude_agents(root, cfg));  // the tier of the time before
+  const auto file = [&](const std::string& role) { return root / ".claude/agents" / ("karkas-" + role + ".md"); };
+  CHECK(fs::exists(file("cheap")));
+  cfg.agents_mode = "tool";
+  test::write(root / ".karkas/roles/money.md", "---\nfor: checks \"sums\": cents \\ euro\nbase: tester\n---\nWhole {{role}} cents.\n");
+  test::write(file("designer"), "---\nname: karkas-designer\n---\nmine\n");
+  const auto r = edit::write_claude_agents(root, cfg);
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(r->written.size() == 6);
+  CHECK(r->skipped == std::vector<std::string>{".claude/agents/karkas-designer.md"});
+  CHECK(r->removed == std::vector<std::string>{".claude/agents/karkas-cheap.md"});
+  const auto tester = test::read(file("tester"));
+  INFO(tester);
+  CHECK(tester.starts_with("---\nname: karkas-tester\ndescription: \"Writes the tests"));
+  CHECK(base::contains(tester, "karkas:generated"));
+  CHECK(base::contains(tester, project::role_text(*project::role_named(root, "tester"))));
+  CHECK(base::contains(tester, "kk_brief(role=\"tester\", "));
+  for (const char* role : {"architect", "worker", "tester", "checker", "finder", "money"}) {
+    const auto text = test::read(file(role));
+    CAPTURE(role);
+    const auto head = text.substr(0, text.find("\n---\n"));
+    CHECK_FALSE(base::contains(head, "\nmodel:"));  // the chat decides
+    const bool only_reads = std::string_view(role) == "architect" || std::string_view(role) == "finder";
+    CHECK(base::contains(head, "\ndisallowedTools: Edit, Write, NotebookEdit") == only_reads);
+    CHECK_FALSE(base::contains(head, "{{"));
+  }
+  // Words of a person: quotes, a colon and a backslash keep the head whole, braces stay as they are.
+  const auto money = test::read(file("money"));
+  const auto said = money.substr(money.find("description: ") + 13);
+  CHECK(nlohmann::json::parse(said.substr(0, said.find('\n'))).get<std::string>().starts_with("Checks \"sums\": cents \\ euro."));
+  CHECK(base::contains(money, "Whole {{role}} cents."));
+  CHECK(base::contains(money, "from .karkas/roles/money.md"));
+  // Again nothing changes, a role that is gone takes its file along, the person's file stays.
+  CHECK(edit::write_claude_agents(root, cfg)->unchanged.size() == 6);
+  fs::remove(root / ".karkas/roles/money.md");
+  CHECK(edit::write_claude_agents(root, cfg)->removed == std::vector<std::string>{".claude/agents/karkas-money.md"});
+  cfg.agents_mode = "mcp";
+  CHECK(edit::write_claude_agents(root, cfg)->removed.size() == 5);
+  CHECK(fs::exists(file("cheap")));
+  CHECK(test::read(file("designer")).ends_with("mine\n"));
+}
+
+TEST_CASE("init: a role added later has its file, only where Karkas wrote some before") {
+  test::TempDir d;
+  const auto& root = d.path();
+  project::Config cfg;
+  cfg.agents_mode = "tool";
+  CHECK(edit::renew_claude_agents(root, cfg)->written.empty());
+  test::write(root / ".claude/agents/mine.md", "mine\n");
+  test::write(root / ".claude/agents/karkas-tester.md", "mine\n");
+  CHECK(edit::renew_claude_agents(root, cfg)->written.empty());
+  CHECK_FALSE(fs::exists(root / ".claude/agents/karkas-worker.md"));
+  REQUIRE(edit::write_claude_agents(root, cfg));
+  test::write(root / ".karkas/roles/money.md", "Whole cents.\n");
+  CHECK(edit::renew_claude_agents(root, cfg)->written == std::vector<std::string>{".claude/agents/karkas-money.md"});
 }
 
 TEST_CASE("init: the subagents as JSON for claude --agents") {

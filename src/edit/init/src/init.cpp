@@ -13,6 +13,7 @@
 #include "kk/project/lang.hpp"
 #include "kk/project/pins.hpp"
 #include "kk/project/project_files.hpp"
+#include "kk/project/roles.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/state.hpp"
 
@@ -191,11 +192,28 @@ Result<GenResult> write_block_guides(const project::Schema& schema) {
   return out;
 }
 
-Result<GenResult> write_claude_agents(const fs::path& root, const project::Config& cfg) {
-  base::GenResult out;
-  const fs::path dir = root / ".claude" / "agents";
+namespace {
+
+struct AgentFile {
+  std::string name;  // karkas-cheap
+  std::string text;
+};
+
+// The files of .claude/agents that Karkas wrote and may write again or take away.
+std::vector<fs::path> generated_agents(const fs::path& dir) {
+  std::vector<fs::path> out;
   std::error_code ec;
-  std::set<std::string> wanted;
+  for (auto it = fs::directory_iterator(dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+    auto n = it->path().filename().string();
+    if (!n.starts_with("karkas-") || !n.ends_with(".md")) continue;
+    if (auto old = base::read_file(it->path()); old && base::contains(*old, base::kGeneratedMarker)) out.push_back(it->path());
+  }
+  return out;
+}
+
+// One subagent for each tier that is a Claude model.
+Result<std::vector<AgentFile>> tier_files(const fs::path& root, const project::Config& cfg) {
+  std::vector<AgentFile> out;
   const auto dirs = dirs_of(root);
   for (const auto& [tier, t] : cfg.models) {
     if (t.claude_model().empty()) continue;  // not a Claude model: Claude Code cannot run it
@@ -206,7 +224,40 @@ Result<GenResult> write_claude_agents(const fs::path& root, const project::Confi
                                 {{"name", name}, {"tier", tier}, {"model", t.claude_model()},
                                  {"effort", t.effort.empty() ? std::string() : "\neffort: " + t.effort}});
     if (!text) return std::unexpected(text.error());
-    *text = project::in_own_folders(*text, dirs);
+    out.push_back({std::move(name), project::in_own_folders(*text, dirs)});
+  }
+  return out;
+}
+
+// One for each role (docs/adr/0126): the chat chooses the model.
+Result<std::vector<AgentFile>> role_files(const fs::path& root) {
+  std::vector<AgentFile> out;
+  for (const auto& r : project::roles_of(root).all) {
+    const auto name = "karkas-" + r.name;
+    auto what = r.what;
+    if (!what.empty() && what.front() >= 'a' && what.front() <= 'z') what.front() = static_cast<char>(what.front() - 'a' + 'A');
+    what += fmt::format(". Hand it the text of kk_brief(role=\"{}\", block, task) for a piece of work it can do alone.", r.name);
+    const bool only_reads = r.edits == "none" || r.edits == "cards";
+    auto text = base::target_template("claude_role.md",
+                                {{"name", name}, {"role", r.name}, {"description", nlohmann::json(what).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace)},
+                                 {"limits", only_reads ? "\ndisallowedTools: Edit, Write, NotebookEdit" : ""},
+                                 {"source", r.file.empty() ? "the role " + r.name : r.file}, {"text", project::role_text(r)}});
+    if (!text) return std::unexpected(text.error());
+    out.push_back({name, std::move(*text)});
+  }
+  return out;
+}
+
+}  // namespace
+
+Result<GenResult> write_claude_agents(const fs::path& root, const project::Config& cfg) {
+  base::GenResult out;
+  const fs::path dir = root / ".claude" / "agents";
+  std::error_code ec;
+  std::set<std::string> wanted;
+  const auto files = cfg.tool() ? role_files(root) : tier_files(root, cfg);
+  if (!files) return std::unexpected(files.error());
+  for (const auto& [name, text] : *files) {
     wanted.insert(name + ".md");
     auto path = dir / (name + ".md");
     auto rel = base::rel_str(root, path);
@@ -217,25 +268,27 @@ Result<GenResult> write_claude_agents(const fs::path& root, const project::Confi
         out.skipped.push_back(rel);
         continue;
       }
-      if (*old == *text) {
+      if (*old == text) {
         out.unchanged.push_back(rel);
         continue;
       }
     }
-    if (auto r = base::write_file(path, *text); !r) return std::unexpected(r.error());
+    if (auto r = base::write_file(path, text); !r) return std::unexpected(r.error());
     out.written.push_back(rel);
   }
-  // Subagents of tiers that are gone (or no longer Claude models).
-  for (auto it = fs::directory_iterator(dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
-    auto n = it->path().filename().string();
-    if (!n.starts_with("karkas-") || !n.ends_with(".md") || wanted.contains(n)) continue;
-    auto old = base::read_file(it->path());
-    if (!old || !base::contains(*old, base::kGeneratedMarker)) continue;
-    fs::remove(it->path(), ec);
-    out.removed.push_back(base::rel_str(root, it->path()));
+  // Subagents of tiers and roles that are gone (or no longer Claude models).
+  for (const auto& path : generated_agents(dir)) {
+    if (wanted.contains(path.filename().string())) continue;
+    fs::remove(path, ec);
+    out.removed.push_back(base::rel_str(root, path));
   }
   std::ranges::sort(out.removed);
   return out;
+}
+
+Result<GenResult> renew_claude_agents(const fs::path& root, const project::Config& cfg) {
+  if (generated_agents(root / ".claude" / "agents").empty()) return GenResult{};
+  return write_claude_agents(root, cfg);
 }
 
 Result<std::string> claude_agents_json(const project::Config& cfg) {

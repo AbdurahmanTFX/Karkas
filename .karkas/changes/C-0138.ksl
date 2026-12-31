@@ -1,0 +1,17 @@
+@change C-0138
+from    mcp
+reason  Roles for subagents: a chat takes a role with its order, a project adds its own (ADR 0126)
+status  approved
+--- diff
++ @block project.roles
++ purpose the roles a chat gives to its subagents: those that come with Karkas and those of the project
++ kind    leaf
++ thread  any
++ est     S
++ fn      roles_of(root) -> Roles
++ fn      role_named(root, name) -> Result<Role>
++ use     base.os
++ use     base.templates
++ use     base.text
++ inv     a role of the project that cannot be read is named with the reason, the others stay
++ inv     Karkas names no model for a role and starts nobody

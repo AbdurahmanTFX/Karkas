@@ -3,8 +3,8 @@ purpose the order to a subagent, the check of its work
 kind    leaf
 thread  any
 est     M
-fn      make_brief(root, schema, cfg, snap, runs, block, task) -> Result<string>
 fn      make_review(root, schema, snap, block) -> Result<string>
+fn      make_brief(root, schema, cfg, snap, runs, block, task, role) -> Result<string>
 call    analysis.cmake:has_own_cmake
 call    analysis.index:block
 call    analysis.index:snapshot
@@ -16,4 +16,6 @@ use     project.config
 use     project.model
 use     project.records
 use     project.schema
+use     project.roles
 inv     brief and review are made without a model
+inv     an order with a role holds all of that role and names no model

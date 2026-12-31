@@ -213,12 +213,16 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
   }
   if (o.brief) {
     t.push_back({"kk_brief",
-                 "The brief for the subagent of a block: everything Karkas knows (card, files, guarantees, the api it may use, "
-                 "rules, how to test, what not to touch) and [fill] lines for the task, the spec with concrete numbers and the "
-                 "checks. Fill them, add what you found, then hand it over.",
+                 "The order for a subagent: who it is (role), everything Karkas knows about the block (card, files, guarantees, the api it "
+                 "may use, rules, how to test, what not to touch) and [fill] lines for the task, the spec with concrete numbers and the "
+                 "checks. Fill them, add what you found, then hand it to a subagent of yours. Without arguments: the roles there are, also "
+                 "those of this project, and how to write one of your own.",
                  {{"type", "object"},
-                  {"properties", {{"block", str_prop("leaf to hand over")}, {"task", str_prop("optional: the task, as a start")}}},
-                  {"required", {"block"}}}});
+                  {"properties",
+                   {{"role", str_prop("architect | worker | tester | checker (tries to break what others wrote) | finder (the cause of a bug) | designer | a role "
+                                      "of the project")},
+                    {"block", str_prop("the block it works on; architect, finder and designer: also a group, or empty for the whole project")},
+                    {"task", str_prop("the task, as a start")}}}}});
   }
   if (o.ready) {
     t.push_back({"kk_ready",
@@ -784,7 +788,7 @@ std::string index_tool(const Call& c, analysis::Index& idx, const ServerOptions&
   }
   if (name == "kk_changes") return c.of(o.changes(c.arg("id")).transform([](const std::string& text) { return short_change(text); }));
   if (name == "kk_model_for") return c.of(o.model_for(c.arg("block"), c.arg("role")));
-  if (name == "kk_brief") return c.of(o.brief(c.arg("block"), c.arg("task")));
+  if (name == "kk_brief") return c.of(o.brief(c.arg("role"), c.arg("block"), c.arg("task")));
   if (name == "kk_review") return c.of(o.review(c.arg("block")));
   return error(c.id, kMethodNotFound, "unknown tool: " + name);
 }

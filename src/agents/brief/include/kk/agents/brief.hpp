@@ -18,9 +18,12 @@ namespace kk::agents {
 // with concrete numbers, done-when), the card (purpose, files, contract, guarantees), the api of
 // the blocks it may use, what not to touch, project rules, how to build and test, the report.
 // `task` (optional) is put into the task line as a start.
+// With a role (docs/adr/0126, project/roles.hpp) the order is whole for a subagent that knows nothing else: who it is, what it may
+// change, what it gives back; no model is named. A role that changes neither code nor tests works on a group too, and on the project
+// (block ""). Neither a block nor a role: the roles there are.
 Result<std::string> make_brief(const std::filesystem::path& root, const project::Schema& schema, const project::Config& cfg,
                                    const analysis::Snapshot& snap, const std::vector<analysis::RunRow>& runs,
-                                   std::string_view block, std::string_view task = "");
+                                   std::string_view block, std::string_view task = "", std::string_view role = "");
 
 // What to check before accepting the work on `block`: its guarantees as a checklist, the changed
 // files (git; files outside the block flagged), the diff of the block's files (first lines), KSL

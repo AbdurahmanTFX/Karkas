@@ -15,6 +15,7 @@
 #include "kk/base/text.hpp"
 #include "kk/edit/changes.hpp"
 #include "kk/edit/cut.hpp"
+#include "kk/edit/init.hpp"
 #include "kk/guarantees/book.hpp"
 #include "kk/models/chat.hpp"
 #include "kk/project/config.hpp"
@@ -164,12 +165,13 @@ mcp::ServerOptions project_tools(const fs::path& root, analysis::Index& idx, con
     auto text = project::pinned_section(block, project::pins_for(*schema, block));
     return text.empty() ? std::string("(no pins for ") + (block.empty() || block == "root" ? std::string("the project") : block) + ")\n" : text;
   };
-  o.brief = [root, ix = &idx](const std::string& block, const std::string& task) -> Result<std::string> {
+  o.brief = [root, ix = &idx](const std::string& role, const std::string& block, const std::string& task) -> Result<std::string> {
     auto cfg = project::load_config(root);
     if (!cfg) return std::unexpected(cfg.error());
+    if (cfg->tool()) (void)edit::renew_claude_agents(root, *cfg);  // a role of the project written since (docs/adr/0126)
     auto schema = project::load_schema(root);
     if (!schema) return std::unexpected(schema.error());
-    return agents::make_brief(root, *schema, *cfg, ix->snapshot(), ix->runs(), block, task);
+    return agents::make_brief(root, *schema, *cfg, ix->snapshot(), ix->runs(), block, task, role);
   };
   o.review = [root, ix = &idx](const std::string& block) -> Result<std::string> {
     auto schema = project::load_schema(root);
