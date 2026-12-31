@@ -11,10 +11,10 @@ fn      last_done(root) -> optional<Done>
 fn      to_text(done) -> string
 fn      to_json(done) -> string
 fn      hold(input) -> Hold
-fn      message_came(root, input) -> void
 fn      turn_ends(root, cfg, input) -> string
 fn      work_now(root, schema) -> Work
 fn      done_file(root) -> std::filesystem::path
+fn      message_came(root, input) -> string
 call    analysis.index:update
 call    analysis.index:take_facts
 call    build.screenshot:look_at
@@ -42,3 +42,5 @@ inv     no model is asked
 inv     what was wrong before the task is told and holds nobody
 inv     a build that failed is one thing missing, nothing behind it is asked
 inv     a turn that changed the program and was not checked is kept two times, then the user is told
+inv     what one message left undone is still the work at the next, until a check passed
+inv     a chat answers for what it did, not for another chat or the person

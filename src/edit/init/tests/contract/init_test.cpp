@@ -30,6 +30,8 @@ TEST_CASE("init: a new folder gets the project frame (lang auto by default, --la
   CHECK(r->name == "my_game");
   CHECK_FALSE(r->existing_code);
   CHECK(r->written == std::vector<std::string>{"project.ksl", "karkas.toml", "cmake/user.cmake", ".gitignore", "AGENTS.md"});
+  const auto ignored = test::read(root / ".gitignore");
+  for (const char* made : {"/build/", "__pycache__/", "node_modules/", ".venv/", ".pytest_cache/"}) CHECK_MESSAGE(base::contains(ignored, std::string(made) + "\n"), made);
   CHECK(base::contains(test::read(root / "AGENTS.md"), "kk_propose_change"));
   // Without Claude Code, CLAUDE.md and .claude/agents/ are not created, and karkas.toml has no hardcoded Claude tiers.
   CHECK_FALSE(fs::exists(root / "CLAUDE.md"));

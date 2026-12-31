@@ -21,7 +21,8 @@ inline constexpr int kMostHeld = 2;
 Hold hold(const HoldInput& in);
 
 // `input` is what Claude Code gives its hooks on the standard input. What cannot be read stands in nobody's way.
-void message_came(const std::filesystem::path& root, std::string_view input);  // UserPromptSubmit: takes the snapshot
+// UserPromptSubmit: takes the snapshot. The JSON to answer with when that failed, "" = nothing to say.
+std::string message_came(const std::filesystem::path& root, std::string_view input);
 // Stop: the JSON to answer with, "" = the turn may end.
 std::string turn_ends(const std::filesystem::path& root, const project::Config& cfg, std::string_view input);
 

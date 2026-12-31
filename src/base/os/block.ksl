@@ -11,6 +11,8 @@ fn      find_installed(name) -> string
 fn      spawn_detached(argv) -> bool
 fn      run(opts) -> Result<RunResult>
 fn      computer_name() -> string
+fn      private_folder(what) -> fs::path
 use     base.text
 inv     API keys and other secrets never reach child processes
 inv     a process that takes longer than it may, says nothing for too long or writes without an end is ended with all it started, and the result says why
+inv     a file that did not fit on the disk leaves the old one as it was

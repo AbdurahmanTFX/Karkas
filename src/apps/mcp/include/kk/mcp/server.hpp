@@ -38,7 +38,12 @@ struct ServerOptions {
   // kk_propose_change: checks a KSL diff and stores it as C-NNNN for the user to approve.
   // `lang`: what a project in `lang auto` gets with it, "" = nothing is said of it.
   std::function<Result<std::string>(const std::string& reason, const std::string& diff, const std::string& lang)> propose_change;
-  std::function<Result<std::string>(const std::string& id)> apply;  // where no change waits for a person: what kk_shop took is applied at once (docs/adr/0123)
+  // Where no change waits for a person what kk_shop took is applied at once (docs/adr/0123): what was done, "" = this one waits.
+  std::function<Result<std::string>(const std::string& id)> apply;
+  // kk_cut (docs/adr/0124): takes files, folders or functions out of the box of uncut code as a block of their own, and says what crosses its
+  // border. Offered where there is such a box.
+  std::function<Result<std::string>(const std::vector<std::string>& what, const std::string& id, const std::string& purpose)> cut;
+  std::function<void()> before_call;  // before each call of a tool: a client without hooks has its project kept here (docs/adr/0122)
   std::function<Result<std::string>(const std::string& id)> changes;  // kk_changes: "" = list
   // kk_model_for: the model Karkas assigns to work on a block (karkas.toml, ADR 0011/0013) and
   // the Claude Code subagent that runs it. role "" = by the kind of the block.

@@ -34,6 +34,13 @@ bool fits(std::string_view pattern, std::string_view name) {
   return name.size() >= before.size() + after.size() && name.starts_with(before) && name.ends_with(after);
 }
 
+// A folder of things a language or a build makes for itself, whether git was told so or not.
+bool is_made(const fs::path& dir) {
+  static constexpr std::array<std::string_view, 12> kMade = {".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv", "_deps", ".cache", ".pytest_cache", ".mypy_cache", ".ruff_cache"};
+  std::error_code ec;
+  return std::ranges::contains(kMade, dir.filename().string()) || project::is_build_dir(dir) || fs::exists(dir / "CACHEDIR.TAG", ec);
+}
+
 // The files under `from` by walking. `everything`: with what is made from others and what only this computer needs.
 void walk(const fs::path& root, const fs::path& from, bool everything, Files& out) {
   std::vector<std::string> own;  // what Karkas keeps out of git
@@ -42,14 +49,13 @@ void walk(const fs::path& root, const fs::path& from, bool everything, Files& ou
       if (!line.starts_with('#')) own.emplace_back(base::trim(line));
     }
   }
-  static constexpr std::array<std::string_view, 9> kLeftOut = {".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv", "_deps", ".cache"};
   std::error_code next, ec;
   for (fs::recursive_directory_iterator it(from, fs::directory_options::skip_permission_denied, next), end; !next && it != end; it.increment(next)) {
     const auto name = it->path().filename().string();
     const auto kind = it->symlink_status(ec).type();
     const bool folder = kind == fs::file_type::directory;
     if (!everything) {
-      const bool made = folder && (std::ranges::find(kLeftOut, name) != kLeftOut.end() || project::is_build_dir(it->path()));
+      const bool made = name == ".git" || (folder && is_made(it->path()));  // the .git of a module is a file
       const bool kept_here = it->path().parent_path() == root / ".karkas" && std::ranges::any_of(own, [&](const auto& p) { return fits(p, name); });
       if (made || kept_here) {
         if (folder) it.disable_recursion_pending();
@@ -64,12 +70,25 @@ Files files_of_project(const fs::path& root, bool everything) {
   Files out;
   if (!everything) {
     base::RunOptions o;
-    o.argv = {"git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"};
+    o.argv = {"git", "ls-files", "-z", "-t", "--cached", "--others", "--exclude-standard"};  // "? path" is one nobody added
     o.cwd = root;
     o.max_output = std::size_t{64} << 20;
     if (const auto r = base::run(o); r && r->ok()) {
       std::error_code ec;
-      for (const auto& f : base::split(r->output, '\0')) {
+      std::map<std::string, bool, std::less<>> made;  // by folder
+      const auto in_made = [&](const std::string& f) {
+        for (auto slash = f.find('/'); slash != std::string::npos; slash = f.find('/', slash + 1)) {
+          const auto dir = f.substr(0, slash);
+          const auto [it, asked] = made.try_emplace(dir, false);
+          if (asked) it->second = is_made(root / dir);
+          if (it->second) return true;
+        }
+        return false;
+      };
+      for (const auto& line : base::split(r->output, '\0')) {
+        if (line.size() < 3) continue;
+        const auto f = line.substr(2);
+        if (line.starts_with("? ") && in_made(f)) continue;
         const auto kind = fs::symlink_status(root / f, ec).type();
         if (kind == fs::file_type::directory) walk(root, root / f, false, out);  // a module of git
         else if (kind == fs::file_type::regular || kind == fs::file_type::symlink) out.insert(f);

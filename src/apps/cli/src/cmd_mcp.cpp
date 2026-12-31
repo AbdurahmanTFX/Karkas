@@ -10,6 +10,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
@@ -30,10 +31,12 @@
 #include "kk/base/templates.hpp"
 #include "kk/base/text.hpp"
 #include "kk/edit/changes.hpp"
+#include "kk/edit/snapshot.hpp"
 #include "kk/guarantees/book.hpp"
 #include "kk/mcp/server.hpp"
 #include "kk/models/chat.hpp"
 #include "kk/models/clients.hpp"
+#include "kk/models/connect_client.hpp"
 #include "kk/models/mcp_turns.hpp"
 #include "kk/project/config.hpp"
 #include "kk/project/model.hpp"
@@ -167,12 +170,33 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     auto turns = std::make_shared<models::McpTurns>(root);
     // Which client this server serves (ADR 0056): named by its registration (--client), else by its initialize.
     if (!client_id.empty()) turns->set_client(client_id);
-    o.on_initialize = [turns](const std::string& client_name) {
+    auto who = std::make_shared<std::string>(client_id);  // the client, as Karkas calls it; "" = unknown
+    o.on_initialize = [turns, who](const std::string& client_name) {
       if (!client_id.empty()) return;
       auto id = models::mcp_client_from_info(client_name);
+      *who = id;
       turns->set_client(id);
       spdlog::info("mcp: client \"{}\" -> {}", client_name, id.empty() ? std::string("unknown (serves every turn)") : id);
     };
+    if (!only_agent && only_tools.empty()) {
+      // The way back for a client that has no hook before each message: the project is kept before the first call, and again before the
+      // first one after a check that passed, where the next task begins.
+      auto at_work = std::make_shared<std::atomic<bool>>(false);
+      o.before_call = [root, who, at_work] {
+        if (at_work->exchange(true)) return;
+        const auto cfg = project::load_config(root);
+        if (!cfg || !cfg->tool() || models::keeps_by_hook(root, *who)) return;
+        const auto name = who->empty() ? std::string("a client") : models::mcp_client_name(*who);
+        if (const auto kept = edit::take_snapshot(root, "a task of " + name, fmt::format("mcp-{}", base::current_pid())); !kept) {
+          spdlog::warn("mcp: the project could not be kept before the task: {}", kept.error().message);
+        }
+      };
+      o.done = [check = o.done, at_work](const std::string& summary, const std::string& ask) {
+        auto said = check(summary, ask);
+        if (said && said->starts_with("DONE")) *at_work = false;
+        return said;
+      };
+    }
     auto mode_of = [root] {
       auto cfg = project::load_config(root);
       return cfg && cfg->mcp() ? std::string("mcp") : std::string("api");

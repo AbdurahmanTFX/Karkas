@@ -6,6 +6,7 @@
 #include <iostream>
 
 #include "app.hpp"
+#include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/hold.hpp"
 #include "kk/edit/snapshot.hpp"
@@ -41,6 +42,17 @@ void list(const fs::path& root) {
   for (const auto& s : *all) std::cout << fmt::format("{}  {}  {} files  {}\n", s.id, when(s.at), s.files, s.label);
 }
 
+// The project somebody stands in. One that lost its project.ksl is known by its snapshots.
+fs::path kept_project(const App& app) {
+  if (!app.project_opt.empty()) return app.root();
+  std::error_code ec;
+  for (auto dir = base::normalize(fs::current_path()); !fs::exists(dir / "project.ksl", ec); dir = dir.parent_path()) {
+    if (const auto all = edit::snapshots(dir); all && !all->empty()) return dir;
+    if (dir == dir.parent_path()) break;
+  }
+  return app.root();
+}
+
 AutoRegister reg_snapshot([](CLI::App& cli, App& app) {
   auto* cmd = cli.add_subcommand("snapshot", "keeps the project as it is now, outside of it; karkas undo brings it back");
   static std::string label;
@@ -49,13 +61,15 @@ AutoRegister reg_snapshot([](CLI::App& cli, App& app) {
   cmd->add_flag("--hook", hook, "the hook of Claude Code before each message (karkas ai connect claude): says nothing");
   cmd->callback([&app] {
     if (hook) {
-      if (!app.project_opt.empty() || project::find_project_root(fs::current_path())) build::message_came(app.root(), standard_input());
+      if (!app.project_opt.empty() || project::find_project_root(fs::current_path())) {
+        if (const auto said = build::message_came(app.root(), standard_input()); !said.empty()) std::cout << said << "\n";
+      }
       return;
     }
     const auto s = edit::take_snapshot(app.root(), label);
     if (!s) die(s.error().message);
     std::cout << fmt::format("{}: {} files\n", s->id, s->files);
-    if (!s->left_out.empty()) std::cout << "over 50 MB, not in it: " << base::join(s->left_out, ", ") << "\n";
+    if (!s->left_out.empty()) std::cout << "not in it, over 50 MB or nobody may read them: " << base::join(s->left_out, ", ") << "\n";
   });
 });
 
@@ -66,7 +80,7 @@ AutoRegister reg_undo([](CLI::App& cli, App& app) {
   cmd->add_option("snapshot", id, "S-0003: go back to this one");
   cmd->add_flag("--list", only_list, "the snapshots there are, the newest first");
   cmd->callback([&app] {
-    const auto root = app.root();
+    const auto root = kept_project(app);
     if (only_list) return list(root);
     if (id.empty()) {
       const auto to = edit::undo_target(root);
@@ -81,7 +95,7 @@ AutoRegister reg_undo([](CLI::App& cli, App& app) {
     if (!r) die(r.error().message);
     std::cout << fmt::format("the project is what it was in {}: {} file{} changed\n", r->from, r->files.count(), r->files.count() == 1 ? "" : "s")
               << named(r->files.edited, "back:") << named(r->files.removed, "back, was deleted:") << named(r->files.added, "gone, was new:");
-    if (!r->untouched.empty()) std::cout << "over 50 MB, left as they are: " << base::join(r->untouched, ", ") << "\n";
+    if (!r->untouched.empty()) std::cout << "left as they are, over 50 MB or nobody may read them: " << base::join(r->untouched, ", ") << "\n";
     std::cout << "the way back: karkas undo " << r->before << "\n";
   });
 });

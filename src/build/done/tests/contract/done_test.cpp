@@ -2,7 +2,10 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cstdint>
+#include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
@@ -185,28 +188,6 @@ TEST_CASE("done: the answer is short however much is missing, and it is kept") {
   CHECK_FALSE(build::last_done(t.path()));
 }
 
-TEST_CASE("done: the work of several chats is measured from where the first of them began") {
-  TempDir t{"began"};
-  Env data{"XDG_DATA_HOME", (t.path() / "data").string()};
-  const auto root = t / "game";
-  write(root / "project.ksl", "@project game\nlang    python\n");
-  CHECK(build::work_began(root).empty());
-  const auto take = [&](const std::string& chat, const std::string& text) {
-    write(root / "a.py", text);
-    auto s = edit::take_snapshot(root, "", chat);
-    REQUIRE(s);
-    return s->id;
-  };
-  take("one", "1");
-  const auto one = take("one", "2");
-  CHECK(build::work_began(root) == one);
-  take("two", "3");
-  const auto two = take("two", "4");
-  CHECK(build::work_began(root) == one);
-  CHECK(take("one", "5") != two);
-  CHECK(build::work_began(root) == two);
-}
-
 TEST_CASE("hold: a turn ends when nothing was changed, it was checked or the user is asked, two times it does not") {
   using enum build::Hold;
   CHECK(build::hold({.tool = true, .changed = false}) == Go);
@@ -231,10 +212,22 @@ struct AtWork {
     write(root / "blocks/app/app.py", "print(1)\n");
     cfg.agents_mode = "tool";
   }
-  void says(const std::string& prompt, const std::string& chat = "c1") const {
-    build::message_came(root, nlohmann::json{{"session_id", chat}, {"prompt", prompt}, {"hook_event_name", "UserPromptSubmit"}}.dump());
+  // It is there once `uses` told something of the chat.
+  [[nodiscard]] std::filesystem::path transcript(const std::string& chat) const { return t.path() / (chat + ".jsonl"); }
+  [[nodiscard]] std::string input(const std::string& chat, const std::string& prompt = "") const {
+    return nlohmann::json{{"session_id", chat}, {"prompt", prompt}, {"transcript_path", transcript(chat).string()}}.dump();
   }
-  [[nodiscard]] std::string ends(const std::string& chat = "c1") const { return build::turn_ends(root, cfg, nlohmann::json{{"session_id", chat}}.dump()); }
+  std::string says(const std::string& prompt, const std::string& chat = "c1") const { return build::message_came(root, input(chat, prompt)); }
+  [[nodiscard]] std::string ends(const std::string& chat = "c1") const { return build::turn_ends(root, cfg, input(chat)); }
+  // A line of the transcript, as Claude Code writes them; `ago` seconds old.
+  void uses(const std::string& chat, const std::string& tool, const nlohmann::json& with, std::int64_t ago = 0) const {
+    const auto at = static_cast<std::time_t>(base::unix_now() - ago);
+    char time[32];
+    std::strftime(time, sizeof time, "%Y-%m-%dT%H:%M:%S.500Z", std::gmtime(&at));
+    const nlohmann::json line = {{"type", "assistant"}, {"timestamp", time}, {"message", {{"content", {{{"type", "tool_use"}, {"id", "x"}, {"name", tool}, {"input", with}}}}}}};
+    std::ofstream(transcript(chat), std::ios::app) << line.dump() << "\n";
+  }
+  [[nodiscard]] std::string file(const std::string& path) const { return (root / path).string(); }
   void checked(bool ok) const {
     Done d;
     d.checked = true;
@@ -297,6 +290,118 @@ TEST_CASE("hold: the AI may stop with a question, and a chat is measured from it
   d.at = base::unix_now();
   REQUIRE(build::save_done(w.root, d));
   CHECK(w.ends("c1").empty());
+}
+
+TEST_CASE("hold: what an earlier message left open is still the work, until a check passed") {
+  AtWork w;
+  CHECK(build::work_began(w.root).empty());
+  w.says("a shop");
+  write(w.root / "blocks/app/app.py", "print(2)\n");
+  w.says("go on");  // the turn was broken off: nobody asked anything at its end
+  CHECK(build::work_began(w.root) == "S-0001");
+  write(w.root / "blocks/app/app.py", "print(3)\n");
+  CHECK_FALSE(w.ends().empty());
+  CHECK_FALSE(w.ends().empty());
+  CHECK(nlohmann::json::parse(w.ends()).contains("systemMessage"));
+  w.says("leave it so, now the menu");
+  CHECK(w.ends().empty());  // this turn changed nothing
+  w.says("the menu");
+  CHECK(build::work_began(w.root) == "S-0001");
+  write(w.root / "blocks/app/app.py", "print(4)\n");
+  w.checked(true);
+  CHECK(w.ends().empty());
+  w.says("another colour");
+  CHECK(build::work_began(w.root) == edit::snapshots(w.root)->front().id);
+  CHECK(w.ends().empty());
+  write(w.root / "blocks/app/app.py", "print('mine')\n");  // the person
+  w.says("and a third");
+  CHECK(build::work_began(w.root) == edit::snapshots(w.root)->front().id);
+}
+
+TEST_CASE("hold: a chat that goes on after a turn that changed nothing is measured from its message") {
+  AtWork w;
+  w.says("a shop");
+  CHECK(w.ends().empty());
+  write(w.root / "blocks/app/app.py", "print(2)\n");  // it was woken, by a program it had started
+  CHECK_FALSE(w.ends().empty());
+  REQUIRE(edit::take_snapshot(w.root, "a task of another client", "mcp-1"));
+  CHECK(build::work_began(w.root) == "S-0001");
+}
+
+TEST_CASE("hold: the work of several chats is measured from where the first of them began") {
+  AtWork w;
+  w.says("a shop", "one");
+  write(w.root / "blocks/app/app.py", "print(2)\n");
+  w.says("a menu", "two");
+  write(w.root / "blocks/app/app.py", "print(3)\n");
+  w.says("and a list", "two");
+  CHECK(build::work_began(w.root) == "S-0001");
+  w.checked(true);
+  CHECK(w.ends("one").empty());
+  w.says("thanks", "one");
+  CHECK(build::work_began(w.root) == "S-0002");  // where the other one began
+}
+
+TEST_CASE("hold: a chat answers for what it did, not for another chat or the person") {
+  AtWork w;
+  w.says("a shop", "one");
+  w.says("what is this?", "two");
+  write(w.root / "blocks/app/app.py", "print(2)\n");
+  w.uses("one", "Edit", {{"file_path", w.file("blocks/app/app.py")}});
+  w.uses("two", "Read", {{"file_path", w.file("blocks/app/app.py")}});
+  w.uses("two", "Bash", {{"command", "cd /x && grep -rn 'print' blocks | head -3; git log --oneline 2>/dev/null"}});
+  w.uses("two", "mcp__karkas__kk_view", {{"block", "app"}});
+  CHECK(w.ends("two").empty());
+  CHECK_FALSE(w.ends("one").empty());
+  // What may have written, may have written what no other one names.
+  w.uses("two", "Bash", {{"command", "sed -i s/2/3/ blocks/app/app.py"}});
+  CHECK(w.ends("two").empty());
+  write(w.root / "blocks/app/menu.py", "x = 1\n");
+  CHECK_FALSE(w.ends("two").empty());
+  // What it wrote before the message is not of this turn.
+  w.says("and this?", "three");
+  w.uses("three", "Write", {{"file_path", w.file("blocks/app/more.py")}}, 3600);
+  write(w.root / "blocks/app/more.py", "x = 1\n");
+  CHECK(w.ends("three").empty());
+  w.uses("three", "Write", {{"file_path", w.file("blocks/app/more.py")}});
+  CHECK_FALSE(w.ends("three").empty());
+}
+
+TEST_CASE("hold: a question belongs to the chat that asks it") {
+  AtWork w;
+  w.says("a shop", "one");
+  w.says("a menu", "two");
+  write(w.root / "blocks/app/app.py", "print(2)\n");
+  write(w.root / "blocks/app/menu.py", "x = 1\n");
+  w.uses("one", "Write", {{"file_path", w.file("blocks/app/app.py")}});
+  w.uses("two", "Write", {{"file_path", w.file("blocks/app/menu.py")}});
+  w.uses("one", "mcp__karkas__kk_done", {{"ask", "cards or cash?"}});
+  Done d;
+  d.ask = "cards or cash?";
+  d.at = base::unix_now();
+  REQUIRE(build::save_done(w.root, d));
+  CHECK(w.ends("one").empty());
+  CHECK_FALSE(w.ends("two").empty());
+}
+
+TEST_CASE("hold: a message whose project could not be kept says so to the person") {
+  AtWork w;
+  CHECK(w.says("a shop").empty());
+  write(w.t.path() / "elsewhere/karkas/snapshots", "a file where the folder has to be\n");
+  const Env data{"XDG_DATA_HOME", (w.t.path() / "elsewhere").string()};
+  const auto said = nlohmann::json::parse(w.says("a menu"));
+  CHECK_MESSAGE(base::contains(said["systemMessage"].get<std::string>(), "karkas undo"), said.dump());
+}
+
+TEST_CASE("hold: a text written after the check does not ask for another one") {
+  AtWork w;
+  w.says("a shop");
+  write(w.root / "blocks/app/app.py", "print(2)\n");
+  w.checked(true);
+  write(w.root / "README.md", "# Shop\n");
+  CHECK(w.ends().empty());
+  write(w.root / "CMakeLists.txt", "project(shop)\n");  // no text about it
+  CHECK_FALSE(w.ends().empty());
 }
 
 TEST_CASE("hold: what cannot be read stands in nobody's way") {

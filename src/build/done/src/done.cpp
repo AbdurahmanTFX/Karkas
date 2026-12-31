@@ -3,13 +3,12 @@
 #include <fmt/format.h>
 
 #include <algorithm>
-#include <atomic>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <system_error>
 
+#include "chats.hpp"
 #include "kk/base/paths.hpp"
-#include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
 #include "kk/edit/snapshot.hpp"
 #include "kk/project/state.hpp"
@@ -27,15 +26,10 @@ namespace {
 constexpr std::size_t kMostText = 3000;
 constexpr std::int64_t kAtWork = 2 * 60 * 60;  // seconds: a chat that asked for something so lately is still at work
 
-
 // The project as the snapshot has it, for as long as this lives.
 struct Old {
-  fs::path dir;
-  explicit Old() {
-    static std::atomic<int> n{0};
-    std::error_code ec;
-    dir = fs::temp_directory_path(ec) / fmt::format("karkas-before-{}-{}", base::current_pid(), ++n);
-  }
+  fs::path dir = base::private_folder("karkas-before");  // it may hold keys
+  Old() = default;
   ~Old() {
     std::error_code ec;
     fs::remove_all(dir, ec);
@@ -78,16 +72,20 @@ std::string told(const Done& d, std::size_t most, std::size_t width) {
 }  // namespace
 
 std::string work_began(const fs::path& root) {
+  const auto chats = other_chats(root, {});
+  const auto last = std::ranges::max_element(chats, {}, [](const auto& c) { return c.second.at; });
+  const auto by_number = [](const std::string& id) { return std::pair(id.size(), id); };
+  std::string out;
+  for (auto it = chats.begin(); it != chats.end(); ++it) {
+    const auto& c = it->second;
+    if (c.began.empty() || (it != last && base::unix_now() - c.at > kAtWork)) continue;
+    if (out.empty() || by_number(c.began) < by_number(out)) out = c.began;
+  }
+  if (!out.empty()) return out;
   const auto all = edit::snapshots(root);
   if (!all) return {};
-  std::string out;
-  std::set<std::string> chats;
-  for (const auto& s : *all) {  // the newest first
-    if (!s.back_to.empty()) continue;
-    if (!out.empty() && base::unix_now() - s.at > kAtWork) break;
-    if (chats.insert(s.chat).second) out = s.id;
-  }
-  return out;
+  const auto newest = std::ranges::find_if(*all, [](const edit::Snapshot& s) { return s.back_to.empty(); });
+  return newest == all->end() ? std::string() : newest->id;
 }
 
 Result<Done> check_done(const fs::path& root_in, const project::Config& cfg, const std::string& since) {
@@ -105,14 +103,19 @@ Result<Done> check_done(const fs::path& root_in, const project::Config& cfg, con
   Found f;
   f.now = now->issues;
   Standing before;
+  std::set<std::string> known_before;
   if (!from.empty()) {
     const Old old;
+    if (old.dir.empty()) return fail("done", "there is no folder for the project as it was: the folder for temporary files cannot be written");
     if (auto out = edit::write_out(root, from, old.dir); !out) return std::unexpected(out.error());
     // A project that began with this task has no cards before it.
     if (std::error_code ec; fs::exists(old.dir / "project.ksl", ec)) {
       if (auto was = standing(old.dir, project::karkas_dir(root) / "index.db")) before = std::move(*was);
     }
     f.before = before.issues;
+    if (const auto bugs = project::open_bugs(project::TicketStore(old.dir), before.schema)) {
+      for (const auto& [block, list] : *bugs) known_before.insert(block);
+    }
     for (const auto& i : now->imported_calls) {  // what the work took away: a card read from code may name more than is found in it
       const auto* was = before.schema.find(i.block);
       const auto same = [&](const project::Issue& x) { return x.block == i.block && x.message == i.message; };
@@ -134,7 +137,11 @@ Result<Done> check_done(const fs::path& root_in, const project::Config& cfg, con
   f.idle_tests = idle_tests(*now);
   project::TicketStore tickets(root);
   if (const auto bugs = project::open_bugs(tickets, now->schema)) {
-    for (const auto& [block, list] : *bugs) f.known.push_back(block);
+    // A ticket written during the work excuses nothing the work touched.
+    const auto touched = [&](const std::string& block) { return std::ranges::any_of(f.changed, [&](const std::string& c) { return c == block || project::Schema::is_under(c, block); }); };
+    for (const auto& [block, list] : *bugs) {
+      if (from.empty() || known_before.contains(block) || !touched(block)) f.known.push_back(block);
+    }
   }
   const auto print = sources_print(*now);
   TestService tests(root, cfg);

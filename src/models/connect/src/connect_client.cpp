@@ -291,6 +291,11 @@ std::vector<McpRepair> repair_mcp_entries(const fs::path& project_root, const Di
   return out;
 }
 
+bool keeps_by_hook(const std::filesystem::path& project_root, std::string_view client_id) {
+  const auto text = client_id == "claude" ? base::read_file(claude_settings(project_root)) : Result<std::string>();
+  return text && base::contains(*text, kSnapshotHook);
+}
+
 VoidResult set_claude_chat_model(const std::filesystem::path& project_root, const std::string& model) {
   auto r = edit_claude_settings(base::normalize(project_root), [&](nlohmann::ordered_json& j) {
     if (model.empty()) {

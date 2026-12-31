@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "kk/base/paths.hpp"
+#include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
 #include "kk/edit/snapshot.hpp"
 #include "kk/test/support.hpp"
@@ -221,6 +222,142 @@ TEST_CASE("snapshot: an undo does not take the AI away that was connected since"
   write(g.root / ".mcp.json", "{\"other\": 1}\n");
   g.back(second);
   CHECK(read(g.root / ".mcp.json") == "{}\n");
+}
+
+TEST_CASE("snapshot: a file git leaves out since then is kept before it is overwritten, one it left out before stays") {
+  Game g;
+  base::RunOptions o;
+  o.argv = {"git", "init", "-q"};
+  o.cwd = g.root;
+  REQUIRE(base::run(o));
+  write(g.root / ".gitignore", "local.cfg\n");
+  write(g.root / "local.cfg", "of this computer\n");
+  write(g.root / "art.dat", "a sketch\n");
+  const auto s = g.take();
+  write(g.root / ".gitignore", "art.dat\n");
+  write(g.root / "art.dat", "hours of work\n");
+  CHECK((edit::changed_since(g.root, s)->removed.empty()));  // it is there
+  const auto r = g.back(s);
+  CHECK(read(g.root / "art.dat") == "a sketch\n");
+  CHECK(read(g.root / "local.cfg") == "of this computer\n");
+  CHECK_FALSE(std::ranges::contains(r.files.added, "local.cfg"));
+  g.back(r.before);
+  CHECK(read(g.root / "art.dat") == "hours of work\n");
+  CHECK(read(g.root / "local.cfg") == "of this computer\n");
+}
+
+TEST_CASE("snapshot: what cannot be kept is named and keeps nothing else out") {
+  Game g;
+  write(g.root / "module/.git", "gitdir: ../.git/modules/module\n");  // a module of git
+  write(g.root / "module/m.py", "m = 1\n");
+  auto want = List{};
+#ifndef _WIN32
+  write(g.root / "src/a\\b.py", "x\n");
+  write(g.root / "src/closed.py", "x\n");
+  fs::permissions(g.root / "src/closed.py", fs::perms::none);
+  want = {"src/a\\b.py"};
+  if (!std::ifstream(g.root / "src/closed.py").good()) want.emplace_back("src/closed.py");  // not for root
+#endif
+  const auto s = edit::take_snapshot(g.root, "", "");
+  REQUIRE_MESSAGE(s, s.error().message);
+  CHECK(s->left_out == want);
+  REQUIRE(edit::snapshots(g.root)->size() == 1);
+  write(g.root / "module/m.py", "m = 2\n");
+  CHECK(*edit::undo_target(g.root) == s->id);
+  g.back(s->id);
+  CHECK(read(g.root / "module/m.py") == "m = 1\n");
+  CHECK(fs::exists(g.root / "module/.git"));
+#ifndef _WIN32
+  CHECK(fs::exists(g.root / "src/a\\b.py"));
+  fs::permissions(g.root / "src/closed.py", fs::perms::owner_all);
+#endif
+}
+
+TEST_CASE("snapshot: a project of which nothing is left comes back") {
+  Game g;
+  const auto s = g.take();
+  for (const auto& e : fs::directory_iterator(g.root)) fs::remove_all(e.path());
+  const auto to = edit::undo_target(g.root);
+  REQUIRE_MESSAGE(to, to.error().message);
+  CHECK(*to == s);
+  g.back(s);
+  CHECK(read(g.root / "src/a.py") == "a = 1\n");
+  CHECK(fs::exists(g.root / "project.ksl"));
+}
+
+TEST_CASE("snapshot: questions do not push the work out, and one that went is measured from the next") {
+  Game g;
+  g.take("make the menu", "one");
+  write(g.root / "src/a.py", "a = 2\n");
+  std::string asked;
+  for (std::size_t i = 0; i < edit::kMostSnapshots + 6; ++i) {
+    const auto s = g.take("what is this?", i % 2 == 0 ? "one" : "two");
+    if (i == 0) asked = s;
+  }
+  const auto all = edit::snapshots(g.root);
+  REQUIRE(all);
+  CHECK(all->back().label == "make the menu");
+  CHECK(std::ranges::none_of(*all, [&](const auto& s) { return s.id == asked; }));
+  const auto none = edit::changed_since(g.root, asked);
+  REQUIRE_MESSAGE(none, none.error().message);
+  CHECK(none->empty());
+  write(g.root / "src/b.py", "b = 2\n");
+  CHECK(edit::changed_since(g.root, asked)->edited == List{"src/b.py"});
+  CHECK_FALSE(edit::changed_since(g.root, "S-0999"));
+}
+
+TEST_CASE("snapshot: what a full disk left of a file is no copy of it") {
+  Game g;
+  const auto s = g.take();
+  const auto objects = edit::snapshot_folder(g.root) / "objects";
+  const auto copy_of = [&](const std::string& text) -> fs::path {
+    for (const auto& e : fs::directory_iterator(objects)) {
+      if (read(e.path()) == text) return e.path();
+    }
+    return {};
+  };
+  const auto a = copy_of("a = 1\n");
+  REQUIRE(fs::exists(a));
+  fs::resize_file(a, 0);
+  write(g.root / "src/b.py", "b = 2\n");
+  const auto next = g.take();
+  CHECK(read(a) == "a = 1\n");
+  // The size is right and the text is not: nothing is touched.
+  write(a, "a = 9\n");
+  write(g.root / "src/a.py", "a = 2\n");
+  write(g.root / "src/b.py", "b = 3\n");
+  const auto r = edit::restore(g.root, next);
+  REQUIRE_FALSE(r);
+  CHECK_MESSAGE(base::contains(r.error().message, "damaged"), r.error().message);
+  CHECK(read(g.root / "src/a.py") == "a = 2\n");
+  CHECK(read(g.root / "src/b.py") == "b = 3\n");
+}
+
+#ifndef _WIN32
+TEST_CASE("snapshot: a secret comes back for its owner alone") {
+  Game g;
+  write(g.root / ".env", "KEY=1\n");
+  fs::permissions(g.root / ".env", fs::perms::owner_read | fs::perms::owner_write);
+  const auto s = g.take();
+  fs::remove(g.root / ".env");
+  g.back(s);
+  CHECK(fs::status(g.root / ".env").permissions() == (fs::perms::owner_read | fs::perms::owner_write));
+}
+#endif
+
+TEST_CASE("snapshot: a text about the program does not make it another one") {
+  Game g;
+  write(g.root / "CMakeLists.txt", "project(x)\n");
+  const auto print = *edit::fingerprint(g.root);
+  write(g.root / "README.md", "# Game\n");
+  write(g.root / "docs/how.rst", "how\n");
+  write(g.root / "TODO.txt", "sound\n");
+  CHECK(*edit::fingerprint(g.root) == print);
+  write(g.root / "CMakeLists.txt", "project(y)\n");
+  CHECK(*edit::fingerprint(g.root) != print);
+  CHECK(edit::is_of_the_program("requirements.txt"));
+  CHECK(edit::is_of_the_program("src/levels/one.txt"));
+  CHECK_FALSE(edit::is_of_the_program(".karkas/tickets/T-0001.ksl"));
 }
 
 TEST_CASE("snapshot: a damaged one is refused") {

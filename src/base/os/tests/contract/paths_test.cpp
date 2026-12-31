@@ -1,7 +1,13 @@
 #include <doctest/doctest.h>
 
+#include <csignal>
 #include <filesystem>
+#include <iterator>
 #include <thread>
+
+#ifndef _WIN32
+#include <sys/resource.h>
+#endif
 
 #include "kk/base/cancel.hpp"
 #include "kk/base/paths.hpp"
@@ -29,6 +35,23 @@ TEST_CASE("paths: a file is written with the folders it lies in") {
 }
 
 #ifndef _WIN32  // POSIX modes
+TEST_CASE("paths: a file that did not fit is no file, and the old one stays") {
+  kk::test::TempDir d{"full"};
+  REQUIRE(base::write_file(d / "a.txt", "old"));
+  rlimit was{};
+  REQUIRE(getrlimit(RLIMIT_FSIZE, &was) == 0);
+  auto* const before = std::signal(SIGXFSZ, SIG_IGN);
+  auto small = was;
+  small.rlim_cur = 100;
+  REQUIRE(setrlimit(RLIMIT_FSIZE, &small) == 0);
+  const auto r = base::write_file(d / "a.txt", std::string(1000, 'x'));  // less than a buffer: written at the end
+  setrlimit(RLIMIT_FSIZE, &was);
+  std::signal(SIGXFSZ, before);
+  CHECK_FALSE(r);
+  CHECK(kk::test::read(d / "a.txt") == "old");
+  CHECK(std::distance(std::filesystem::directory_iterator(d.path()), {}) == 1);  // nor what was begun
+}
+
 TEST_CASE("paths: write_file keeps the mode of the file it replaces, so a script stays executable (bugs.txt 23)") {
   namespace fs = std::filesystem;
   kk::test::TempDir d{"mode"};

@@ -60,6 +60,9 @@ VoidResult set_claude_chat_model(const std::filesystem::path& project_root, cons
 Result<McpDisconnectResult> disconnect_mcp_client(const std::filesystem::path& project_root, std::string_view client_id,
                                                       const DiscoverOptions& env = {});
 
+// Whether the client keeps the project before each message by itself (docs/adr/0122): Claude Code with the hook Karkas gave it.
+bool keeps_by_hook(const std::filesystem::path& project_root, std::string_view client_id);
+
 // Returns a ready-to-paste generic MCP JSON snippet for <project_root>.
 std::string generic_mcp_snippet(const std::filesystem::path& project_root,
                                 const std::function<std::string(const std::string&)>& find_exe = {});

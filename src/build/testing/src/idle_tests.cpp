@@ -42,7 +42,11 @@ std::string code_alone(std::string_view text) {
 }  // namespace
 
 bool checks_something(std::string_view test_file) {
-  static const std::regex asks(R"((check|require|expect|assert|should|verify|equal|matches|fatal|fail|abort|exit|error)\w*!?\s*\(|\bassert\s|\b(throw|raise|panic)\b|\breturn\s+(?!0\s*;)[^;\s])",
+  // A call of what asks, with or without its parentheses (Ruby), the short words of the runners of JavaScript, and an end by hand.
+  static const std::regex asks(R"((check|require|expect|assert|refute|should|verify|equal|matches|fatal|fail|abort|exit|error)\w*[!?]?\s*\()"
+                               R"(|\b(assert|refute|expect)\w*[!?]?\s+[^\s=:;]|\.should(_not)?\b|\bshould_panic\b|\b(ok|is|isnt)\s*\()"
+                               R"(|\bt\.(is|ok|not\w*|true|false|truthy|falsy|equals?|same|deep\w*|throws\w*|like|regex|snapshot|pass)\b)"
+                               R"(|\b(throw|raise|panic)\b|\breturn\s+(?!0\s*;)[^;\s])",
                                std::regex::icase | std::regex::optimize);
   return std::regex_search(code_alone(test_file), asks);
 }

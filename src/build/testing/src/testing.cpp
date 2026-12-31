@@ -234,6 +234,44 @@ std::string compress_test_output(const std::string& output) {
   return out;
 }
 
+namespace {
+
+// A runner that says the name of a failed test alone, and its file further down or by its short name (unittest, go, cargo). By block, as
+// failed_tests_by_block has them. One that belongs to no test file: nothing, the answer is about the whole project then.
+std::map<std::string, std::set<std::string>> by_section(const std::vector<std::string>& lines, const std::vector<analysis::CodeFile>& files) {
+  static const std::regex begins(R"(^(?:(?:FAIL|ERROR): (\S+) \((.*)\)|--- FAIL: (\S+).*|---- (\S+) stdout ----)$)");
+  const auto name_of = [](const analysis::CodeFile& f) { return fs::path(f.path).filename().string(); };
+  // The only one of the files that fits; nullptr = none, or nobody knows which.
+  const auto only = [&](const auto& fits) -> const analysis::CodeFile* {
+    const analysis::CodeFile* one = nullptr;
+    for (const auto& f : files) {
+      if (f.block.empty() || !fits(f)) continue;
+      if (one != nullptr) return nullptr;
+      one = &f;
+    }
+    return one;
+  };
+  std::map<std::string, std::set<std::string>> out;
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    std::smatch m;
+    if (!std::regex_match(lines[i], m, begins)) continue;
+    const bool cargo = m[4].matched;  // its tests stand in the code
+    std::string text;
+    for (auto k = i + 1; k < lines.size() && !lines[k].starts_with("=====") && !std::regex_match(lines[k], begins); ++k) text += lines[k] + "\n";
+    const auto* f = only([&](const analysis::CodeFile& x) { return (cargo || x.role == "test") && base::contains(text, x.path); });
+    if (f == nullptr) f = only([&](const analysis::CodeFile& x) { return x.role == "test" && base::contains(text, name_of(x) + ":"); });
+    if (f == nullptr && m[2].matched) {
+      const auto parts = base::split(m[2].str(), '.');
+      f = only([&](const analysis::CodeFile& x) { return x.role == "test" && std::ranges::contains(parts, fs::path(x.path).stem().string()); });
+    }
+    if (f == nullptr) return {};
+    out[f->block].insert("unit: " + name_of(*f) + ": " + (m[1].matched ? m[1] : m[3].matched ? m[3] : m[4]).str());
+  }
+  return out;
+}
+
+}  // namespace
+
 std::vector<BlockTests> failed_tests_by_block(const std::string& output, const std::vector<analysis::CodeFile>& files) {
   static const std::regex ansi("\x1b\\[[0-9;]*m");
   static const std::regex named(R"(^(FAILED|ERROR|FAIL)[ :])");
@@ -269,6 +307,7 @@ std::vector<BlockTests> failed_tests_by_block(const std::string& output, const s
       }
     }
   }
+  if (found.empty()) found = by_section(lines, files);
   std::vector<BlockTests> out;
   for (const auto& [block, failures] : found) {
     BlockTests t;

@@ -58,7 +58,8 @@ Done judge(const Found& f);
 
 // Checks the project against the snapshot `since`; "" = the one the work of now began with (work_began).
 Result<Done> check_done(const std::filesystem::path& root, const project::Config& cfg, const std::string& since = {});
-// The newest snapshot; with several chats at work the oldest of their newest ones, so that nothing of either is left out.
+// The snapshot of the first message since which work is open: what one message left undone is still the work at the next, until a check
+// passed. With several chats at work the oldest of theirs, so that nothing of either is left out; when nothing is open the newest one.
 std::string work_began(const std::filesystem::path& root);
 
 // The last answer, .karkas/cache/done.json (no part of the work: git leaves the folder out).

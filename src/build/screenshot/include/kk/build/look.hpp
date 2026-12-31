@@ -40,5 +40,7 @@ struct Look {
 Look look_at(const project::Schema& schema, const project::Config& cfg);
 // The exit code of a program the system ended: a wrong address, an abort, a division by zero. Not of one that was asked to end.
 bool crashed_with(int exit_code);
+// What it wrote ends in an error nobody caught, as Python, Go, Rust, Node, Java and Ruby say it; the exit code of those is an ordinary one.
+bool died_of_an_error(std::string_view output);
 
 }  // namespace kk::build

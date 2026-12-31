@@ -28,6 +28,11 @@ What helped there was never the agents. It was the schema a person can read, the
 - The hooks of the client (`karkas ai connect claude`) take the snapshot when a message comes, and at the end of a turn that changed the
   program and was not checked they send the AI back, twice at most. Then the user is told what is missing. It may stop with a question it
   has noted: `kk_done(ask)`. A turn that only answered is never held.
+- What one message left undone is still the work at the next, until a check passed: without that "go on" made every stub something that was there
+  before. It is measured from the first message since which work is open.
+- With two chats at work each answers for itself. What a chat did is read from the file its client writes it down in (`transcript_path`): the files
+  it wrote, and whether it ran a command that may have written others. Without such a file a chat answers for every change.
+- A ticket opened during the work excuses a failing test only of a block the work did not touch.
 
 ## What had to change for it
 
@@ -53,6 +58,9 @@ What helped there was never the agents. It was the schema a person can read, the
 - What waits already is not proposed a second time.
 - W04 of the specification warned of " and " in a purpose. "keeps the habits and the days" is one thing; people answered it by writing worse
   sentences. Only the length counts now.
+- Outside C and C++ a program that dies ends with an ordinary exit code. What it wrote tells: "Traceback", "panicked at", "panic:" and the like. One
+  that asks for something and finds nobody to answer is not called broken.
+- Which failed tests are known is asked by block, so a runner that names a test without the way to its file (unittest, go, cargo) is read too.
 - The program is looked at six times within `[done] wait_s`, on a screen of its own (Xvfb) where there is one. Without a screen, and for a
   program that needs one, this is a note and not a failure.
 

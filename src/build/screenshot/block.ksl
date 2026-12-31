@@ -16,6 +16,7 @@ fn      seen_on(p, ground) -> Seen
 fn      look_at(schema, cfg) -> Look
 fn      crashed_with(exit_code) -> bool
 fn      all_told(looks) -> optional<Seen>
+fn      died_of_an_error(output) -> bool
 call    build.testing:run_target
 call    build.testing:sole_program
 use     base.os

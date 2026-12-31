@@ -1,7 +1,9 @@
 #include "unfinished.hpp"
 
 #include <algorithm>
+#include <array>
 #include <map>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -12,6 +14,7 @@
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/guarantees/change.hpp"
+#include "kk/project/lang.hpp"
 #include "kk/project/notes.hpp"
 #include "kk/project/validate.hpp"
 
@@ -83,13 +86,17 @@ std::vector<std::string> without_tests(const Standing& s) {
   return out;
 }
 
+// Those whose tests ask in words checks_something knows; of a script nobody can say what it asks.
+constexpr std::array<std::string_view, 10> kReadable = {"cpp", "python", "javascript", "typescript", "go", "rust", "java", "kotlin", "csharp", "ruby"};
+
 std::vector<Found::Test> idle_tests(const Standing& s) {
   std::vector<Found::Test> out;
   for (const auto& f : s.files) {
     if (f.role != "test" || f.block.empty()) continue;
     const auto name = fs::path(f.path).stem().string();
     const bool is_test = base::contains(base::to_lower(name), "test") || base::contains(base::to_lower(name), "spec");  // no helper beside them
-    if (!is_test) continue;
+    const auto* lang = project::language_of(f.path);
+    if (!is_test || lang == nullptr || !std::ranges::contains(kReadable, std::string_view(lang->id))) continue;
     if (const auto text = base::read_file(s.schema.root / f.path); text && !checks_something(*text)) out.push_back({f.block, f.path});
   }
   return out;

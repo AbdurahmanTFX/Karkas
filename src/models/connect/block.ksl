@@ -13,6 +13,7 @@ fn      resolve_launch(cfg, opts) -> string
 fn      launch_clients(cfg, opts) -> vector<string>
 fn      launch_client_for(turn_client, ready) -> string
 fn      client_models(client, opts) -> Result<vector<string>>
+fn      keeps_by_hook(project_root, client_id) -> bool
 call    models.catalog:mcp_client_name
 call    models.catalog:find_provider_preset
 call    models.catalog:mcp_client_kinds

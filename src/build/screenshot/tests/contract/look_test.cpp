@@ -162,6 +162,24 @@ TEST_CASE("look: a program that dies because there is no screen for it is not ca
 }
 #endif
 
+TEST_CASE("look: a program of any language that dies of an error of its own at the start crashes") {
+#ifndef _WIN32
+  const auto said = [](const std::string& text, int code = 1) { return Program("cat <<'END'\n" + text + "\nEND\nexit " + std::to_string(code)).look(); };
+  CHECK(said("Traceback (most recent call last):\n  File \"app.py\", line 1, in <module>\nNameError: name 'draw' is not defined").crashed);
+  CHECK_FALSE(said("Traceback (most recent call last):\nValueError: x", 0).crashed);  // told, and it went on
+  CHECK_FALSE(said("usage: app.py FILE", 2).crashed);
+  const auto asks = said("Your name: Traceback (most recent call last):\n  File \"app.py\", line 1, in <module>\nEOFError: EOF when reading a line");
+  CHECK_FALSE(asks.crashed);  // nobody answers it here
+  CHECK_MESSAGE(base::contains(asks.why, "answer"), asks.why);
+#endif
+  for (const char* dead : {"thread 'main' panicked at src/main.rs:2:5:\nindex out of bounds", "panic: runtime error: index out of range [3]\n\ngoroutine 1 [running]:",
+                           "/x/app.js:1\ndraw();\n^\n\nReferenceError: draw is not defined\n    at Object.<anonymous> (/x/app.js:1:1)\n\nNode.js v22.1.0",
+                           "Exception in thread \"main\" java.lang.NullPointerException\n\tat App.main(App.java:3)", "app.rb:1:in '<main>': undefined local variable or method 'draw' (NameError)"}) {
+    CHECK_MESSAGE(build::died_of_an_error(dead), dead);
+  }
+  for (const char* fine : {"", "usage: app FILE", "error: no such file: level.txt", "do not panic", "Node.js v18 or newer is needed"}) CHECK_FALSE_MESSAGE(build::died_of_an_error(fine), fine);
+}
+
 TEST_CASE("look: a program nobody may start, and none to start") {
   Program p("exit 0");
   p.cfg.done_start = false;

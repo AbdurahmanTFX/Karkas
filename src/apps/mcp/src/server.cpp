@@ -708,16 +708,19 @@ std::string shop_tool(const Call& c, const std::filesystem::path& root, const Se
   const auto stands = o.library ? o.library() : std::string();
   auto r = shop::answer(root, shop::open_shop(root), ask, "mcp");
   const bool takes = !ask.take.empty() || ask.how.renew;
+  bool applied = false;
   if (r && takes && o.apply) {
     const auto id = r->substr(0, r->find(':')).substr(std::string_view("proposed ").size());
     const auto notes = r->substr(std::min(r->find('\n') + 1, r->size()));
-    r = o.apply(id);
-    for (const auto& line : base::split(notes, '\n')) {
+    auto said = o.apply(id);
+    applied = !said || !said->empty();
+    if (applied) r = std::move(said);
+    for (const auto& line : applied ? base::split(notes, '\n') : std::vector<std::string>{}) {
       if (r && line.starts_with("note: ")) *r += line + "\n";
     }
   }
   if (!stands.empty()) (r ? *r : r.error().message) += (r ? "" : "\n") + stands + "\n";
-  if (r && takes && !o.apply) *r += "Stop here: ask the user to review and approve it (karkas-gui tab Changes, or the command above).\n";
+  if (r && takes && !applied) *r += "Stop here: ask the user to review and approve it (karkas-gui tab Changes, or the command above).\n";
   return c.of(r);
 }
 
@@ -830,6 +833,7 @@ std::optional<std::string> Server::handle(std::string_view line) {
         if (std::none_of(tools.begin(), tools.end(), [&](const Tool& t) { return t.name == name; })) {
           return error(id, kInvalidParams, "unknown tool: " + name);
         }
+        if (opts_.before_call) opts_.before_call();
         if (auto r = text_tool(call, idx_.root(), opts_)) return *r;
         if (auto r = agents_tool(call, opts_, idx_.root())) return *r;
         std::lock_guard idx_lock(idx_mu_);

@@ -26,6 +26,8 @@ Result<std::string> read_file(const fs::path& p);
 // Atomic write: temp file in the same directory + rename. Creates parent dirs.
 VoidResult write_file(const fs::path& p, std::string_view content);
 VoidResult append_file(const fs::path& p, std::string_view content);
+// A new empty folder among the temporary files that only this user may open, under a name nobody can guess; "" when there is no place.
+fs::path private_folder(std::string_view what);
 
 // The running executable. After a rebuild replaced it, /proc/self/exe reads "<path> (deleted)":
 // the new file at <path> is taken then (bugs.txt 9). "" when it cannot be found.

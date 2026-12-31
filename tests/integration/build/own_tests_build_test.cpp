@@ -79,7 +79,9 @@ TEST_CASE("own tests: a test no target compiles is named, one that checks nothin
 TEST_CASE("own tests: a test file that checks nothing (ADR 0123)") {
   for (const char* text : {"TEST_CASE(\"a\") { CHECK(two() == 2); }", "TEST_CASE(\"a\") { REQUIRE(x); }", "TEST(A, b) { EXPECT_EQ(1, one()); }", "TEST(A, b) { ASSERT_TRUE(ok()); }",
                            "int main() { assert(two() == 2); }", "def test_a():\n    assert two() == 2\n", "test('a', () => { expect(two()).toBe(2); });",
-                           "int main() { return two() - 2; }", "func TestA(t *testing.T) { if two() != 2 { t.Fatal(\"no\") } }", "fn a() { assert_eq!(two(), 2); }"}) {
+                           "int main() { return two() - 2; }", "func TestA(t *testing.T) { if two() != 2 { t.Fatal(\"no\") } }", "fn a() { assert_eq!(two(), 2); }",
+                           "def test_a\n  assert_equal 2, two\nend", "def test_a\n  refute one\nend", "test('a', t => { t.is(two(), 2); });", "ok(two() === 2);", "it 'adds' do\n  two.should eq 2\nend",
+                           "test 'a', ->\n  t.deepEqual two(), 2"}) {
     CHECK_MESSAGE(build::checks_something(text), text);
   }
   for (const char* text : {"TEST_CASE(\"a\") { run(); }", "TEST_CASE(\"a\") {\n  run();  // CHECK(two() == 2) comes later\n}", "/* CHECK(1);\n REQUIRE(2); */\nTEST_CASE(\"check (it)\") { run(); }",

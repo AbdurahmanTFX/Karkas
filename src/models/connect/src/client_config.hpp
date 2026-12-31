@@ -22,11 +22,12 @@ struct ClaudeHook {
   std::string_view command;  // after the program
 };
 
+inline constexpr std::string_view kSnapshotHook = " snapshot --hook";
 constexpr std::array<ClaudeHook, 5> kClaudeHooks = {{
     {"SessionStart", "startup|clear|compact", " now --hook"},  // where the work stands; not on resume: that chat has it
     {"Stop", "", " chat --stop-hook"},                         // the chat has grown: time for a new one
     {"Stop", "", " done --hook"},                              // files were changed and nobody looked whether it works
-    {"UserPromptSubmit", "", " snapshot --hook"},              // the project before each task, for karkas undo and kk_done
+    {"UserPromptSubmit", "", kSnapshotHook},                   // the project before each task, for karkas undo and kk_done
     {"PreToolUse", "Read", " chat --read-hook"},               // a whole big code file: in pieces
 }};
 

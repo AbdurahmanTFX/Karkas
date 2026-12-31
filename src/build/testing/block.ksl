@@ -39,7 +39,7 @@ part    run code=43f99482f851c958 run.cpp run.hpp
 part    build_and_test code=9fda2c56a635bf60 TestService::build_and_test TestService::compile_check find_compile_commands split_command syntax_only
 part    test_run code=befc9cf07c69d9e7 FileLock ITestService RegressionPlan TestRun TestService g_build_mu kHangs kNoCommand regression_plan test_service
 part    own code=e0dea0acf165c71d own.cpp own.hpp
-part    check code=967fbf24f65cea22 TestService::check TestService::check_project compress_test_output failed_tests_by_block no_pytest ticket_tests
+part    check code=ed63c9f48bc8ee70 TestService::check TestService::check_project compress_test_output failed_tests_by_block no_pytest ticket_tests
 part    usual code=3f5510e0a241c9ff usual.cpp usual.hpp commands.hpp
 part    idle code=3a9e0efb9bcde009 idle_tests.cpp idle_tests.hpp
 give    run.G1 computes(run_target) ev=run_target,take_file,entry_script at=90612abe6d1db4cf
@@ -55,11 +55,11 @@ give    own.G1 computes(block_tests) ev=OwnTests::alone,OwnTests::by_block_comma
 give    own.G2 computes(failed_block) ev=OwnTests::failed at=505cd39facbdc816
 give    check.G1 runs(project_tests) ev=TestService::check,TestService::check_project at=b4f25fe07fd4b9f3
 give    check.G2 runs(plain_test) ev=no_pytest,TestService::check at=9afb2c3530439465
-give    check.G3 computes(failed_block) ev=failed_tests_by_block at=196655a126e703c3
+give    check.G3 computes(failed_block) ev=failed_tests_by_block at=d0e2bfbd22d0f2b7
 give    check.G4 reports(test_failure, reader) ev=compress_test_output at=3cbdf26982d12e2a
 give    usual.G1 computes(usual_tests) ev=usual_tests,by_python,by_node at=5efe391ab9f4ec01
 give    usual.G2 computes(narrowed_command) ev=tests_in,options_of at=160e91e45846053d
-give    idle.G1 computes(idle_test) ev=left_out,checks_something at=839399458af53d4a
+give    idle.G1 computes(idle_test) ev=left_out,checks_something at=e00c3ad130d54ac5
 need    run.A1 stores(project_config) by=project.config
 need    build_and_test.A1 runs(project_tests)
 need    build_and_test.A2 stores(project_config) by=project.config

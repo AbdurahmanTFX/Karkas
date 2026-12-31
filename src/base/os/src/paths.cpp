@@ -13,6 +13,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <sys/stat.h>
 #endif
 
 namespace kk::base {
@@ -95,7 +97,11 @@ VoidResult write_file(const fs::path& p, std::string_view content) {
     std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
     if (!out) return fail("io", fmt::format("cannot write {}", p.string()));
     out.write(content.data(), static_cast<std::streamsize>(content.size()));
-    if (!out) return fail("io", fmt::format("cannot write {}", p.string()));
+    out.close();  // the last of it goes out here: a full disk is known only now
+    if (!out) {
+      fs::remove(tmp, ec);
+      return fail("io", fmt::format("cannot write {}", p.string()));
+    }
   }
   // The new file replaces the old one by rename: it takes the old one's mode, or a script an agent
   // edited is no longer executable (bugs.txt 23). Best effort: a mode that cannot be read stays default.
@@ -111,12 +117,30 @@ VoidResult write_file(const fs::path& p, std::string_view content) {
   return {};
 }
 
+fs::path private_folder(std::string_view what) {
+  std::random_device rd;
+  std::error_code ec;
+  const auto among = fs::temp_directory_path(ec);
+  if (ec) return {};
+  for (int i = 0; i < 10; ++i) {
+    auto dir = among / fmt::format("{}-{:08x}{:08x}", what, rd(), rd());
+#ifdef _WIN32
+    if (fs::create_directory(dir, ec)) return dir;
+#else
+    if (::mkdir(dir.c_str(), 0700) == 0) return dir;
+#endif
+  }
+  return {};
+}
+
 VoidResult append_file(const fs::path& p, std::string_view content) {
   std::error_code ec;
   if (p.has_parent_path()) fs::create_directories(p.parent_path(), ec);
   std::ofstream out(p, std::ios::binary | std::ios::app);
   if (!out) return fail("io", fmt::format("cannot append to {}", p.string()));
   out.write(content.data(), static_cast<std::streamsize>(content.size()));
+  out.close();
+  if (!out) return fail("io", fmt::format("cannot append to {}", p.string()));
   return {};
 }
 

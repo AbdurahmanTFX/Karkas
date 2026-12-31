@@ -8,6 +8,7 @@
 #include "kk/base/text.hpp"
 #include "kk/build/done.hpp"
 #include "kk/edit/snapshot.hpp"
+#include "kk/project/tickets.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -88,6 +89,39 @@ TEST_CASE("done: a file that changes while it is looked at spoils the answer, on
   d = s.done();
   CHECK_FALSE(d.ok());
   CHECK_MESSAGE(base::contains(build::to_text(d), "files changed during the check, run it again"), build::to_text(d));
+}
+
+TEST_CASE("done: a bug somebody wrote down before excuses its test, one written down during the work only where the work was not") {
+  Shop s;
+  s.card("bank", "kind leaf\nthread any\nfn pay(sum) -> bool\ninv it pays once\n");
+  write(s.root / "blocks/bank/bank.py", "def pay(sum):\n    return True\n");
+  write(s.root / "blocks/bank/tests/contract/test_bank.py", "from bank import pay\ndef test_pay():\n    assert pay(1)\n");
+  s.cfg.test_command = "echo 'FAILED blocks/cart/tests/contract/test_cart.py::test_total - assert 4 == 3'; exit 1";
+  const auto bug = [&](const std::string& block) {
+    REQUIRE(project::TicketStore(s.root).create(project::TicketKind::Bug, "human", "the sum of " + block + " is wrong", {}, block));
+  };
+  REQUIRE(edit::take_snapshot(s.root, "the bank in two colours"));
+  write(s.root / "blocks/bank/bank.py", "def pay(sum):\n    return sum > 0\n");
+  auto d = s.done();
+  CHECK_MESSAGE((kinds(d) == List{"tests cart"}), build::to_text(d));
+  bug("cart");  // seen on the way
+  d = s.done();
+  CHECK_MESSAGE(d.ok(), build::to_text(d));
+  write(s.root / "blocks/cart/cart.py", "def total(items):\n    return 4\n");
+  d = s.done();
+  CHECK_MESSAGE((kinds(d) == List{"tests cart"}), build::to_text(d));  // its own fault, whatever it wrote down
+  REQUIRE(edit::take_snapshot(s.root, "the cart in two colours"));
+  write(s.root / "blocks/cart/cart.py", "def total(items):\n    return 2 + 2\n");
+  d = s.done();
+  CHECK_MESSAGE(d.ok(), build::to_text(d));
+}
+
+TEST_CASE("done: a test in a language whose tests Karkas does not read is not called idle") {
+  Shop s;
+  write(s.root / "blocks/cart/tests/contract/test_cart.py", "from cart import total\ndef test_total():\n    total([1, 2])\n");
+  write(s.root / "blocks/app/tests/contract/test_app.sh", "python3 ../app.py | cmp - expected.txt\n");
+  const auto d = s.done();
+  CHECK_MESSAGE((kinds(d) == List{"untested cart"}), build::to_text(d));
 }
 
 TEST_CASE("done: a project whose cards cannot be read is not done") {

@@ -46,8 +46,8 @@ struct Game {
     return r->output;
   }
   // The answers of the MCP server to these calls, one text each; the first one is the list of tools.
-  std::vector<std::string> served(const std::vector<std::pair<std::string, json>>& calls) const {
-    std::string in = json{{"jsonrpc", "2.0"}, {"id", 0}, {"method", "initialize"}, {"params", {{"protocolVersion", "2025-06-18"}}}}.dump() + "\n" +
+  std::vector<std::string> served(const std::vector<std::pair<std::string, json>>& calls, const std::string& client = "a client") const {
+    std::string in = json{{"jsonrpc", "2.0"}, {"id", 0}, {"method", "initialize"}, {"params", {{"protocolVersion", "2025-06-18"}, {"clientInfo", {{"name", client}}}}}}.dump() + "\n" +
                      json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}}.dump() + "\n";
     for (std::size_t i = 0; i < calls.size(); ++i) {
       in += json{{"jsonrpc", "2.0"}, {"id", i + 2}, {"method", "tools/call"}, {"params", {{"name", calls[i].first}, {"arguments", calls[i].second}}}}.dump() + "\n";
@@ -133,6 +133,70 @@ TEST_CASE("tool: a ready block is there with its code as soon as it is taken") {
   CHECK_MESSAGE(base::contains(said, "from the library: doubler"), said);
   CHECK_FALSE_MESSAGE(base::contains(said, "Stop here"), said);
   CHECK(std::filesystem::exists(g.root / "blocks/doubler/doubler.py"));
+}
+
+TEST_CASE("tool: that a change waits is asked at each call, also of a ready block") {
+  Game g("[agents]\nmode = \"tool\"\nauto_approve = true\n[shop]\nfolders = [\"nodes\"]\n");
+  write(g.root / "nodes/doubler/node.ksl",
+        "@node doubler\nby      me\nfind    double twice\ngroup   data\nversion 1\n\n@block doubler\npurpose doubles a number\nkind    leaf\nthread  any\nest     S\n"
+        "fn      double(n) -> int\ninv     the result is twice the number\ngive    doubler.G1 computes(double) ev=double\nproof   doubler.G1 \"twice\"\n");
+  write(g.root / "nodes/doubler/python/doubler.py", "def double(n):\n    return 2 * n\n");
+  write(g.t / "first", json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "ping"}}.dump() + "\n");
+  write(g.t / "then", json{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/call"}, {"params", {{"name", "kk_shop"}, {"arguments", {{"take", {"doubler"}}, {"users", {"app"}}}}}}}.dump() + "\n");
+  const auto at = [&](const char* name) { return "'" + (g.t.path() / name).string() + "'"; };
+  // The person turns it off while the server runs.
+  write(g.t / "talk.sh", "( cat " + at("first") + "; until [ -s " + at("said") + " ]; do sleep 0.05; done; sed -i 's/auto_approve = true/auto_approve = false/' karkas.toml; cat " + at("then") + " ) | '" +
+                             KK_KARKAS + "' mcp > " + at("said") + " 2>/dev/null\n");
+  base::RunOptions o;
+  o.argv = {"sh", (g.t / "talk.sh").string()};
+  o.cwd = g.root;
+  o.env = {{"XDG_CONFIG_HOME", (g.t.path() / "nobody").string()}, {"XDG_DATA_HOME", (g.t.path() / "data").string()}};
+  o.timeout = std::chrono::seconds(60);
+  REQUIRE(base::run(o));
+  const auto lines = base::split(read(g.t / "said"), '\n');
+  REQUIRE(lines.size() >= 2);
+  const auto said = json::parse(lines[1])["result"]["content"][0]["text"].get<std::string>();
+  CHECK_MESSAGE(said.starts_with("proposed C-0001"), said);
+  CHECK_MESSAGE(base::contains(said, "Stop here"), said);
+  CHECK_FALSE(std::filesystem::exists(g.root / "blocks/doubler/doubler.py"));
+}
+
+TEST_CASE("tool: a client without hooks gets its way back from the server, one with hooks has it") {
+  Game g;
+  const auto before = read(g.root / "blocks/app/block.ksl");
+  const json change = {{"reason", "a bonus"}, {"diff", kBonus}};
+  const auto said = g.served({{"kk_now", json::object()}, {"kk_propose_change", change}});
+  CHECK_MESSAGE(said[3].starts_with("applied C-0001"), said[3]);
+  CHECK(base::split(g.karkas("undo --list"), '\n').size() == 1);
+  g.karkas("undo");
+  CHECK_FALSE(std::filesystem::exists(g.root / "blocks/bonus"));
+  CHECK(read(g.root / "blocks/app/block.ksl") == before);
+  // What was done is the start of the next task of the same chat.
+  Game two;
+  const auto promise = [](const std::string& what) { return json{{"reason", what}, {"diff", "~ @block score\n+ inv " + what + "\n"}}; };
+  const auto twice = two.served({{"kk_propose_change", promise("nothing counts zero")}, {"kk_done", {{"summary", "a start"}}}, {"kk_propose_change", promise("no point is lost")}});
+  CHECK_MESSAGE(twice[3].starts_with("DONE"), twice[3]);
+  CHECK(base::split(two.karkas("undo --list"), '\n').size() == 2);
+  Game hooked;
+  hooked.karkas("snapshot --hook", 0, json{{"session_id", "c1"}, {"prompt", "a bonus"}}.dump());
+  write(hooked.root / ".claude/settings.json", json{{"hooks", {{"UserPromptSubmit", {{{"hooks", {{{"type", "command"}, {"command", "\"/x/karkas\" snapshot --hook"}}}}}}}}}}.dump());
+  hooked.served({{"kk_now", json::object()}, {"kk_propose_change", change}}, "claude-code");
+  const auto list = hooked.karkas("undo --list");
+  CHECK_MESSAGE(base::split(list, '\n').size() == 1, list);
+  CHECK(base::contains(list, "a bonus"));
+}
+
+TEST_CASE("tool: a project that lost its cards or everything comes back") {
+  Game g;
+  g.karkas("snapshot before");
+  std::filesystem::remove(g.root / "project.ksl");
+  CHECK(base::contains(g.karkas("undo"), "back, was deleted: project.ksl"));
+  for (const auto& e : std::filesystem::directory_iterator(g.root)) std::filesystem::remove_all(e.path());
+  g.karkas("undo");
+  CHECK(std::filesystem::exists(g.root / "blocks/score/score.py"));
+  std::filesystem::remove(g.root / "project.ksl");
+  g.karkas("snapshot --hook", 0, json{{"session_id", "c1"}, {"prompt", "x"}}.dump());  // no project: silence
+  g.karkas("undo --list");
 }
 
 TEST_CASE("tool: a change that waits keeps its language until it is approved") {

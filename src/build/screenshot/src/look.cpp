@@ -9,9 +9,12 @@
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
+#include <initializer_list>
 #include <memory>
 #include <mutex>
+#include <regex>
 #include <sstream>
+#include <string_view>
 #include <thread>
 
 #include "kk/base/paths.hpp"
@@ -31,18 +34,10 @@ constexpr std::uint32_t kGround = 0xffffff;  // of the screen nobody sees (Xvfb 
 constexpr std::size_t kLastLines = 20;
 constexpr int kLooks = 6;  // at one window
 
-fs::path own_folder() {
-  static std::atomic<int> n{0};
-  std::error_code ec;
-  auto dir = fs::temp_directory_path(ec) / fmt::format("karkas-look-{}-{}", base::current_pid(), ++n);
-  fs::create_directories(dir, ec);
-  return dir;
-}
-
 // A screen nobody sees, for as long as this lives.
 class Screen {
  public:
-  explicit Screen(const fs::path& program) : folder_(own_folder()) {
+  explicit Screen(const fs::path& program) : folder_(base::private_folder("karkas-look")) {
     base::RunOptions o;
     // White, so that a black window that nobody drew into stands out.
     o.argv = {program.string(), "-displayfd", "1", "-wr", "-noreset", "-screen", "0", "1280x800x24", "-nolisten", "tcp", "-fbdir", folder_.string()};
@@ -116,7 +111,7 @@ Look of_page(const project::Schema& schema, const project::Config& cfg) {
     out.why = target.why_none;
     return out;
   }
-  const auto folder = own_folder();
+  const auto folder = base::private_folder("karkas-look");
   const auto shot = take_screenshot(target, kDesktopShot, folder / "page.png");
   const auto bytes = shot ? base::read_file(*shot) : Result<std::string>(std::unexpected(shot.error()));
   std::error_code ec;
@@ -156,6 +151,11 @@ bool crashed_with(int exit_code) {
 #else
   return exit_code == 132 || exit_code == 134 || exit_code == 135 || exit_code == 136 || exit_code == 139;  // ILL, ABRT, BUS, FPE, SEGV
 #endif
+}
+
+bool died_of_an_error(std::string_view output) {
+  static const std::regex dead(R"(Traceback \(most recent call last\):|(^|\n)(thread '[^'\n]*'( \(\d+\))? panicked at |panic: |fatal error: |Node\.js v\d+\.\d+\.\d+\s*(\n|$)|Exception in thread "|[^\n]*:\d+:in [^\n]*\(\w*(Error|Exception)\)))");
+  return std::regex_search(output.begin(), output.end(), dead);
 }
 
 Look look_at(const project::Schema& schema, const project::Config& cfg) {
@@ -222,11 +222,18 @@ Look look_at(const project::Schema& schema, const project::Config& cfg) {
   out.started = true;
   out.ended = !r->stopped && !r->timed_out;
   out.exit_code = r->exit_code;
-  out.crashed = out.ended && crashed_with(r->exit_code);
+  out.crashed = out.ended && (crashed_with(r->exit_code) || (r->exit_code != 0 && died_of_an_error(r->output)));
   out.output = last_lines(r->output);
+  const auto said = [&](std::initializer_list<std::string_view> words) {
+    return std::ranges::any_of(words, [low = base::to_lower(r->output)](std::string_view w) { return base::contains(low, w); });
+  };
+  if (out.crashed && said({"eoferror", "eof when reading", "no line found"})) {
+    out.crashed = false;
+    out.why = "it asks for something, and nobody is here to answer";
+    return out;
+  }
   if (!screen) {
-    const auto said = base::to_lower(r->output);
-    if (out.crashed && (base::contains(said, "display") || base::contains(said, "x server"))) {
+    if (out.crashed && said({"display", "x server", "video device", "video driver"})) {
       out.crashed = false;
       out.why = "there is no screen for it, and it needs one";
     }

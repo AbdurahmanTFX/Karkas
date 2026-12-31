@@ -90,6 +90,35 @@ TEST_CASE("export: git says what belongs to the project, a key that goes along i
   CHECK(std::ranges::any_of(all->files, [](const auto& f) { return f.starts_with(".git/"); }));
 }
 
+TEST_CASE("export: what a language makes for itself stays out when git was not told, what somebody added to git goes along") {
+  const test::TempDir t;
+  const auto root = t / "game";
+  game(root);
+  const auto git = [&](std::vector<std::string> words) {
+    words.insert(words.begin(), "git");
+    base::RunOptions o;
+    o.argv = std::move(words);
+    o.cwd = root;
+    const auto r = base::run(o);
+    REQUIRE((r && r->ok()));
+  };
+  git({"init", "-q"});
+  test::write(root / "venv/lib/kept.py", "x\n");
+  git({"add", "-f", "venv/lib/kept.py"});
+  test::write(root / "venv/lib/other.py", "x\n");
+  test::write(root / "blocks/clock/__pycache__/main.pyc", "x");
+  test::write(root / "node_modules/a/i.js", "x");
+  test::write(root / "build/a.o", "x");
+  test::write(root / "sub/.git", "gitdir: ../.git/modules/sub\n");
+  const auto o = edit::going_out(root, {});
+  REQUIRE(o);
+  CHECK(has(*o, "venv/lib/kept.py"));
+  CHECK(has(*o, "blocks/clock/main.py"));
+  for (const char* f : {"venv/lib/other.py", "blocks/clock/__pycache__/main.pyc", "node_modules/a/i.js", "build/a.o", "sub/.git"}) CHECK_FALSE_MESSAGE(has(*o, f), f);
+  fs::remove_all(root / ".git");
+  CHECK_FALSE(has(*edit::going_out(root, {}), "sub/.git"));
+}
+
 TEST_CASE("export: a block brings what it uses, the groups they lie in are only there as cards") {
   const test::TempDir t;
   const auto root = t / "game";
