@@ -76,7 +76,7 @@ struct IndexFacts {
 };
 
 struct CheckOutput {
-  std::vector<project::Issue> issues;  // D01–D12
+  std::vector<project::Issue> issues;  // D01–D13
   std::vector<ResolvedRef> refs;
 };
 

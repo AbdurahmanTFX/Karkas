@@ -37,7 +37,7 @@ void calls_made(CodeMap& m, CheckOutput& out) {
     auto [it, fresh] = named.try_emplace(l.src_block);
     if (fresh) {  // a function passed as a pointer or a callback is named, not called
       for (const auto& path : code_of[l.src_block]) {
-        for (const auto& id : identifiers_outside_comments(base::read_file(m.schema.root / path).value_or(""))) it->second.insert(base::to_ident(id));
+        for (const auto& id : identifiers_outside_comments(base::read_file(m.schema.root / path).value_or(""), path)) it->second.insert(base::to_ident(id));
       }
     }
     if (!it->second.contains(l.dst_port)) {

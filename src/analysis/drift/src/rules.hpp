@@ -20,6 +20,8 @@ void cards(CodeMap& m, CheckOutput& out);
 void tests(CodeMap& m, CheckOutput& out);
 // D10: a call link the caller's code never makes (docs/adr/0085): the card promises a connection that is not there.
 void calls_made(CodeMap& m, CheckOutput& out);
+// D13: a function an api/ declares and no file of the project writes (docs/adr/0123): it builds until somebody calls it.
+void bodies(CodeMap& m, CheckOutput& out);
 // D11: a page that loads a file nobody wrote, or a module as a classic script (docs/adr/0086): the browser shows an
 // unstyled or dead page and no test sees it.
 void pages(CodeMap& m, CheckOutput& out);
@@ -29,8 +31,8 @@ void orphans(CodeMap& m, CheckOutput& out);
 void generated_build(CodeMap& m, CheckOutput& out);
 
 void add(CheckOutput& out, std::string code, char severity, std::string block, std::string message, std::string file, int line);
-// The identifiers of C++-like code that are in no comment.
-std::vector<std::string> identifiers_outside_comments(std::string_view text);
+// The identifiers of the code of `file` that are in no comment and in no text of three quotes: its name says the language.
+std::vector<std::string> identifiers_outside_comments(std::string_view text, const std::string& file);
 
 }  // namespace rules
 

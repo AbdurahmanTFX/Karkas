@@ -177,9 +177,8 @@ std::string last_name(const std::string& name) {
   return at == std::string::npos ? name : name.substr(at + 2);
 }
 
-// What a declaration of `name` between these lines leaves to do: Body = a source file defines it, Child = `= 0`, whoever fulfils the
-// interface does, Nothing = `= default` and `= delete`.
-enum class Open { Nothing, Child, Body };
+}  // namespace
+
 Open open_part(const std::vector<std::string>& lines, const DefFact& d) {
   std::string text;
   for (int i = std::max(1, d.from); i <= d.to && i <= static_cast<int>(lines.size()); ++i) text += lines[static_cast<std::size_t>(i - 1)] + " ";
@@ -195,8 +194,6 @@ Open open_part(const std::vector<std::string>& lines, const DefFact& d) {
   return seen ? open : Open::Body;
 }
 
-}  // namespace
-
 bool whole_in_headers(const project::Schema& schema, const std::vector<CodeFile>& files, std::string_view block) {
   const auto* card = schema.find(std::string(block));
   if (card == nullptr) return false;
@@ -210,7 +207,7 @@ bool whole_in_headers(const project::Schema& schema, const std::vector<CodeFile>
     if (l == nullptr || (l->id != "cpp" && l->id != "c")) continue;
     const auto text = base::read_file(schema.root / f.path);
     if (f.skeleton || !text) return false;
-    const auto lines = base::split(*text, '\n');
+    const auto lines = base::split(*text, '\n', false);
     for (const auto& d : analyze_cpp(*text, true).defs) {
       if (d.kind == "function") {
         bodies.push_back(d.name);

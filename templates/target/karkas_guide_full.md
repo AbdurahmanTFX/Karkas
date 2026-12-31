@@ -217,6 +217,7 @@ kk_model_for <block> explains it.
 - JavaScript, Python and other languages without declared types: say on the card of the block that makes data what is
   in it ("note texts: { title, hint }"). W14 names data another block gets and no note describes; D12 names a key that is
   read and that its maker does not give.
+- D13 names a function a header declares and no file writes: it builds as long as nobody calls it. Write it or take it out.
 
 ## Stay on your task
 Do only the task you were given. Another bug you notice on the way (another symptom, another cause):

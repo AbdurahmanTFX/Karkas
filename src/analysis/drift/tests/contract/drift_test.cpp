@@ -362,6 +362,24 @@ TEST_CASE("drift D09: a function of a shared block reached through the header of
   CHECK(says("", "in_scope(desk::seat())").empty());
 }
 
+TEST_CASE("drift D10: a call named only in a comment is not made, whatever a comment looks like in the language (ADR 0123)") {
+  test::TempDir d{"comment_call"};
+  test::write(d / "project.ksl", "@project shop\nlang    python\n");
+  test::write(d / "blocks/cart/block.ksl", "@block cart\npurpose p\nkind leaf\nthread any\nfn total(items) -> int\n");
+  test::write(d / "blocks/cart/cart.py", "def total(items):\n    return sum(items)\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose p\nkind entry\nthread main\ncall cart:total\n");
+  const auto makes_it = [&](const std::string& code) {
+    test::write(d / "blocks/app/app.py", code);
+    const auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    return std::ranges::none_of(analysis::check_drift(*s), [](const project::Issue& i) { return i.code == "D10"; });
+  };
+  CHECK_FALSE(makes_it("print(3)  # total() comes later\n"));
+  CHECK_FALSE(makes_it("def shown():\n    \"\"\"What total() gives, don't ask.\"\"\"\n    return 3\n"));
+  CHECK(makes_it("from cart import total\nprint(total([1]))\n"));
+  CHECK(makes_it("from cart import total\nshow('#fff', key=total)\n"));  // no comment begins in a string
+}
+
 TEST_CASE("drift D10: a call link of the card that the code never makes (ADR 0085)") {
   // Test_game: the card of app said call window:launch, its code opened no window and the ticket was closed as done.
   test::TempDir d{"dead_call"};
@@ -399,6 +417,47 @@ TEST_CASE("drift D10: a call link of the card that the code never makes (ADR 008
   CHECK(d10().empty());
   std::filesystem::remove_all(d / "blocks/app/impl");  // no code yet: nothing to compare the card with
   CHECK(d10().empty());
+}
+
+TEST_CASE("drift D13: a function of api/ nobody wrote (ADR 0123)") {
+  // for-birthday: make_ui() stood in a header, the program that called it was never built and the ticket was closed as done.
+  test::TempDir d{"no_body"};
+  test::write(d / "project.ksl", "@project game\nlang    cpp\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\n");
+  auto leaf = [&](const std::string& id, const std::string& api, const std::string& impl) {
+    test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose p\nkind leaf\nthread main\n");
+    if (!api.empty()) test::write(d / ("blocks/" + id + "/api/" + id + ".hpp"), "#pragma once\n" + api);
+    if (!impl.empty()) test::write(d / ("blocks/" + id + "/impl/" + id + ".cpp"), impl);
+  };
+  auto d13 = [&] {
+    auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    std::vector<project::Issue> out;
+    for (auto& i : analysis::check_drift(*s)) {
+      if (i.code == "D13") out.push_back(i);
+    }
+    return out;
+  };
+  const std::string api =
+      "#include <memory>\n\nstruct IUi {\n  virtual void draw() = 0;\n  ~IUi();\n};\nstruct Ask {\n  virtual ~Ask() = default;\n  Ask(const Ask&) = delete;\n};\nstd::unique_ptr<IUi> make_ui();\nvoid shown();\ninline int two() { return 2; }\n";
+  leaf("ui", api, "#include \"ui.hpp\"\nvoid shown() {}\nIUi::~IUi() = default;\n");
+  leaf("later", "void go();\n", "");  // designed, its code comes later
+  leaf("half", "void walk();\n", "// karkas:skeleton\n");
+  const auto found = d13();
+  REQUIRE(found.size() == 1);
+  CHECK(found[0].severity == 'W');
+  CHECK(found[0].block == "ui");
+  CHECK(found[0].loc.file == "blocks/ui/api/ui.hpp");
+  CHECK(found[0].loc.line == 12);
+  CHECK(found[0].message == "make_ui is declared in api/ and written nowhere");
+  test::write(d / "blocks/old/block.ksl", "@block old\npurpose p\nkind leaf\nthread main\nfiles src/old.hpp src/old.cpp\n");  // imported code
+  test::write(d / "src/old.hpp", "#pragma once\nvoid by_a_library();\n");
+  test::write(d / "src/old.cpp", "int old = 1;\n");
+  CHECK(d13().size() == 1);
+  test::write(d / "blocks/old/api/new.hpp", "#pragma once\nvoid promised();\n");  // what a block of Karkas adds to it is asked for
+  CHECK(d13().size() == 2);
+  std::filesystem::remove(d / "blocks/old/api/new.hpp");
+  leaf("other", "", "std::unique_ptr<IUi> make_ui() { return nullptr; }\n");  // another block may write it
+  CHECK(d13().empty());
 }
 
 TEST_CASE("drift D11: a page that loads a file nobody wrote (ADR 0086)") {

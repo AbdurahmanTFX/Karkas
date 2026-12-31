@@ -36,7 +36,7 @@ void script_functions(const CodeMap& m, const project::Block& b, CheckOutput& ou
   for (const auto& f : m.facts.files) {
     if (f.block != b.id || f.role == "test" || f.role == "mock") continue;
     written = written || !f.skeleton;
-    for (const auto& n : identifiers_outside_comments(base::read_file(m.schema.root / f.path).value_or(""))) names.insert(base::to_ident(n));
+    for (const auto& n : identifiers_outside_comments(base::read_file(m.schema.root / f.path).value_or(""), f.path)) names.insert(base::to_ident(n));
   }
   for (const auto& p : b.ports) {
     if (p.dir == project::PortDir::Fn && written && !names.contains(p.name)) {

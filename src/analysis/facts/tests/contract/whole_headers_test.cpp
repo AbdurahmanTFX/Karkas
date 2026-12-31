@@ -33,6 +33,7 @@ TEST_CASE("facts: a block whose header defines every function is whole without a
   CHECK(whole("bool push(int item);\n", "fn      push(item) -> bool\n", "inline bool push(int item) { return item > 0; }\n"));
   // Nobody writes a body for these.
   CHECK(whole("struct Ring {\n  Ring() = default;\n  Ring(const Ring&) = delete;\n  bool push(int) { return true; }\n};\n"));
+  CHECK(whole("\n\n// empty lines count\n\nstruct Ring {\n  Ring() = default;\n  bool push(int) { return true; }\n};\n"));
   CHECK(whole("struct Listener {\n  virtual ~Listener() = default;\n  virtual void on(int) = 0;\n};\nstruct Ring {\n  bool push(int) { return true; }\n};\n"));
 }
 

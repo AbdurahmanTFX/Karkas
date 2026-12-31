@@ -43,6 +43,7 @@ CheckOutput CodeAnalyzer::check(const project::Schema& schema, const IndexFacts&
   rules::pages(code, out);
   for (auto& i : handed_key_issues(schema, facts.files)) out.issues.push_back(std::move(i));  // D12 (docs/adr/0091)
   rules::calls_made(code, out);
+  rules::bodies(code, out);
   rules::orphans(code, out);
   rules::generated_build(code, out);
   std::stable_sort(out.issues.begin(), out.issues.end(), [](const project::Issue& a, const project::Issue& b) {
