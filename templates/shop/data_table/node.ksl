@@ -1,0 +1,62 @@
+@node data_table
+by      karkas
+ru      показывает строки таблицей: сортировка по столбцу, страницы, выбранная строка, пустое состояние, клавиатура и подписи для экранного диктора
+find    table grid list rows columns sort pagination select choose keyboard accessible aria react таблица список строки столбцы сортировка страницы выбор клавиатура доступность
+group   web
+version 1
+not     it loads nothing: the rows are handed to it, all of them
+not_ru  ничего не загружает: ей дают сразу все строки
+not     it changes no value: a form or a dialog does that
+not_ru  не правит значения: это дело формы или окна
+not     it searches nothing: hand it the rows that fit (the block search_index)
+not_ru  не ищет: дайте ей подходящие строки (блок search_index)
+G1      нажатие на заголовок сортирует по нему, следующее разворачивает порядок, пустые значения всегда в конце
+G2      на странице не больше заданного числа строк, исчезнувшая страница уступает место последней
+G3      выбрана самое большее одна строка: выбор следует за ней и пропадает вместе с ней
+G4      пустая таблица говорит, что пуста; значение показано текстом и никогда не читается как HTML
+G5      всё, что делает мышь, делает и клавиатура, и место в таблице не теряется
+G6      экранный диктор узнаёт, что это за таблица, как она отсортирована и где человек сейчас
+base    react React: the table as a component, for a page that is made with React
+base_ru react React: таблица компонентом, для страницы на React
+install javascript.react react 19.3.1 MIT
+install javascript.react react-dom 19.3.1 MIT
+checked javascript code=5628dd7742c0c578 all=0.99 G1=0.40 G2=0.70 G3=0.65 G4=0.40 G5=0.80 G6=0.80
+checked javascript.react code=43afa82c1f7dffed all=1.00 G1=0.20 G2=0.50 G3=0.91 G4=0.50 G5=0.45 G6=0.40
+
+@block data_table
+purpose shows rows as a table a person sorts, turns the pages of, chooses a row of
+kind    leaf
+thread  main
+est     M
+fn      show(place, rows, columns, options) -> view
+note    view: { update(rows), chosen(), close() }: chosen() gives the key of the chosen row, undefined when there is none
+note    columns: [{ field, title, text }]: text(value, row) makes what is shown, it may be left out
+note    options: { key, size, sorted, chosen, onChoose, label, words }, each may be left out; with React the component DataTable takes them too
+inv     a press on a title sorts by it, the next one turns the order around, what is missing stands at the end both ways
+inv     a page holds no more rows than were asked for, one that is gone gives way to the last one
+inv     one row is chosen at most, the choice follows its row and goes with it
+inv     an empty table says so, a value is shown as text and never read as HTML
+inv     what the mouse does the keyboard does too, and the place in the table is not lost
+inv     a screen reader hears what the table is, how it is sorted and where one is
+give    data_table.G1 orders(table_row) ev=show
+give    data_table.G2 limits(page_size) ev=show
+give    data_table.G3 keeps(chosen_row) ev=show
+give    data_table.G4 displays(table_row, table_view) ev=show
+give    data_table.G5 accepts(table_key) ev=show
+give    data_table.G6 reports(table_state, screen_reader) ev=show
+proof   data_table.G1 "a press on a title sorts by it, the next one turns the order around"
+proof   data_table.G1 "numbers are sorted as numbers, rows that are equal keep their order"
+proof   data_table.G1 "what is missing stands at the end both ways"
+proof   data_table.G2 "a page holds no more rows than were asked for"
+proof   data_table.G2 "the ends of the pages cannot be passed"
+proof   data_table.G2 "a page that is gone gives way to the last one, another order begins at the first"
+proof   data_table.G3 "one row is chosen at most and the program is told"
+proof   data_table.G3 "the choice follows its row and goes with it"
+proof   data_table.G4 "an empty table says so"
+proof   data_table.G4 "a value is shown as text and never read as HTML"
+proof   data_table.G5 "the arrows go from row to row, Enter and Space choose"
+proof   data_table.G5 "other rows leave the keyboard a place in the table and take it from nobody"
+proof   data_table.G5 "the pages turn from the keyboard, the way back into the table is one step"
+proof   data_table.G5 "who presses a button of the pages stays on it, at the end they go on in the table"
+proof   data_table.G6 "a screen reader hears what the table is, how it is sorted and where one is"
+proof   data_table.G6 "the table leaves nothing behind when it is closed"

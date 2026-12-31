@@ -65,7 +65,8 @@ std::string changed_since(const std::filesystem::path& root, const Received& r);
 // The base the origin of a card names, or none.
 inline std::vector<std::string> bases_named(const project::ShopOrigin& from) { return from.base.empty() ? std::vector<std::string>{} : std::vector{from.base}; }
 
-// A module as a classic script (docs/adr/0086): its exports are the fields of one global. The tests load it with require().
+// A module as a classic script (docs/adr/0086): its exports are the fields of one global. The tests load it with require(),
+// and what helps them too.
 std::string as_classic_script(std::string_view module, std::string_view global);
 std::string as_required_test(std::string_view module);
 // The first module of node a variant in JavaScript imports, "node:fs"; none: a browser runs it.

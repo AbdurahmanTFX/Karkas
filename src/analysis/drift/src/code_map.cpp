@@ -80,7 +80,7 @@ void CodeMap::read_symbols() {
       own_names[f.block].insert(s.name);
       // api/ files and headers export everything they declare; a file of a language without headers
       // exports what the language makes public (ADR 0051).
-      if (f.role != "api" && !s.exported) continue;
+      if (f.role == "test" || (f.role != "api" && !s.exported)) continue;  // what tests share is no part of the block
       exported[f.block].push_back(&s);
       shown_in_[f.block].insert(f.path);
     }

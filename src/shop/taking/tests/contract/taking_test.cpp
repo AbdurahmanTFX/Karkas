@@ -517,7 +517,7 @@ TEST_CASE("offers: the nodes a project could take") {
     return out;
   };
   const Project python("python");
-  CHECK(names(python).size() == 30);  // no kit: a card takes one node
+  CHECK(names(python).size() == 30);  // no kit, and data_table has no Python: a card takes one node
   python.apply(python.plan({"cache"}).diff);
   CHECK_FALSE(names(python).contains("cache"));
   const Project cpp("cpp");
@@ -526,7 +526,8 @@ TEST_CASE("offers: the nodes a project could take") {
   const Project page("html css javascript");
   CHECK_FALSE(names(page).contains("save_file"));
   CHECK(names(page).contains("undo"));
-  CHECK(names(Project("auto", "")).size() == 30);  // the architect chooses the language with them
+  CHECK(names(page).contains("data_table"));
+  CHECK(names(Project("auto", "")).size() == 31);  // the architect chooses the language with them
   CHECK(names(Project("rust")).empty());
   CHECK(names(Project("notes", "")).empty());
   const Project old("python");
@@ -830,6 +831,16 @@ TEST_CASE("lay: JavaScript as modules, for a page as a classic script") {
   CHECK_FALSE(test.ends_with("\n\n"));
   CHECK_FALSE(has(test, "import "));
   CHECK(page.schema().find("data.cache")->gives.size() == 4);
+  page.clean();
+  // What helps the tests is loaded by them the same way.
+  page.take({"data_table"});
+  const std::string units = "blocks/data_table/tests/unit/";
+  CHECK(has(read(page.dir / (units + "data_table.test.js")), "const { document, click, press } = require('./small_document.js');"));
+  const auto help = read(page.dir / (units + "small_document.js"));
+  CHECK_FALSE(has(help, "export "));
+  CHECK(has(help, "\nfunction smallDocument() {\n"));
+  CHECK(has(help, "\nconst document = smallDocument();\n"));
+  CHECK(help.ends_with("\nmodule.exports = { document: document, click: click, press: press };\n"));
   page.clean();
   // A page has no files and no scrypt.
   CHECK(has(page.refusal({"save_file"}), "save_file needs node:fs, a page has none"));
@@ -1148,7 +1159,7 @@ TEST_CASE("lay: every variant of every node, without a word from the check (ADR 
       if (!shop::base_of(v).empty()) variants.insert(v);
     }
   }
-  CHECK(variants == std::set<std::string>{"javascript.argon2", "javascript.sqlite", "python.argon2", "python.sqlite"});
+  CHECK(variants == std::set<std::string>{"javascript.argon2", "javascript.react", "javascript.sqlite", "python.argon2", "python.sqlite"});
   for (const auto& v : variants) {
     INFO(v);
     const Project p(shop::language_of(v));

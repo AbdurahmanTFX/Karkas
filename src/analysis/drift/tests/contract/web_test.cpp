@@ -51,6 +51,9 @@ TEST_CASE("drift D04: a classic script is asked only whether the name of a card'
   test::write(w.d / "blocks/content/content.js",
               "/** @typedef {{id: string}} Texts */\nvar content = (function () {\n  function texts() { return []; }\n  return { texts: texts };\n})();\n");
   CHECK(w.issues("D04").empty());
+  // What its tests share is shown to them, not to the program.
+  test::write(w.d / "blocks/content/tests/unit/help.js", "function click() {}\nmodule.exports = { click };\n");
+  CHECK(w.issues("D04").empty());
   test::write(w.d / "blocks/content/content.js", "/** @typedef {{id: string}} Texts */\nvar content = { all: [] };  // texts come later\n");
   const auto d = w.issues("D04");
   REQUIRE(d.size() == 1);

@@ -45,11 +45,11 @@ inv     no block comes with the program: they lie on the computer, from the libr
 inv     a library a node uses stands on its card with one version and its licence, or the node is refused
 inv     code whose library asks that the program is given away too is offered to nobody who has not named it
 inv     a function that gives back more than a plain value says on the card what is inside
-part    nodes code=4d66205219424839 catalogue.cpp catalogue.hpp
+part    nodes code=b087c0c5800ffcb7 catalogue.cpp catalogue.hpp
 part    finding code=06aa688ce74a9010 find.cpp
-give    nodes.G1 parses(node, ksl_text) ev=parse_checked,read_lines,read_node at=7d96ecd02aa13998
+give    nodes.G1 parses(node, ksl_text) ev=parse_checked,read_lines,read_node at=5edd0215a0fa16a0
 give    nodes.G2 builds(catalogue) ev=add_folder,add_library,dictionary,open_shop at=2cc487303132b155
-give    nodes.G3 verifies(node) ev=check_node at=6dc1cdf0a516b78a
+give    nodes.G3 verifies(node) ev=check_node at=762a8357b73002ff
 give    nodes.G4 computes(companion) ev=with_taken at=fa1691ec6307a159
 give    finding.G1 orders(node) ev=find_words at=0c6afa4e45470447
 need    nodes.A1 parses(dictionary, ksl_text)

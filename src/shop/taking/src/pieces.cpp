@@ -265,33 +265,48 @@ std::string variant_for(const project::Project& p, const Node& n, std::string_vi
   return "";
 }
 
-std::string as_classic_script(std::string_view module, std::string_view global) {
+namespace {
+
+// The line of a module without `export`; what it shows is added to the names.
+std::string not_exported(const std::string& line, std::vector<std::string>& names) {
   static const std::regex kExport("^export (async function|function|class|const|let) ([A-Za-z_$][A-Za-z0-9_$]*)");
+  std::smatch m;
+  if (!std::regex_search(line, m, kExport)) return line;
+  names.push_back(m[2]);
+  return line.substr(std::string_view("export ").size());
+}
+
+std::string fields_of(const std::vector<std::string>& names) {
+  std::string out;
+  for (const auto& n : names) out += (out.empty() ? "" : ", ") + n + ": " + n;
+  return "{ " + out + " }";
+}
+
+}  // namespace
+
+std::string as_classic_script(std::string_view module, std::string_view global) {
   std::string head, body;
   std::vector<std::string> names;
   bool above = true;  // the comment a file begins with
   for (const auto& line : base::split(module, '\n', false)) {
     above = above && line.starts_with("//");
-    std::smatch m;
-    if (std::regex_search(line, m, kExport)) names.push_back(m[2]);
-    const auto text = m.empty() ? line : line.substr(std::string_view("export ").size());
+    const auto text = not_exported(line, names);
     if (above) head += text + "\n";
     else if (text.empty()) body += "\n";
     else body += "  " + text + "\n";
   }
   while (body.ends_with("\n\n")) body.pop_back();
-  std::string fields;
-  for (const auto& n : names) fields += (fields.empty() ? "" : ", ") + n + ": " + n;
-  return fmt::format("{}var {} = (function () {{\n{}\n  return {{ {} }};\n}})();\n\nif (typeof module !== \"undefined\") module.exports = {};\n", head, global,
-                     body.starts_with("\n") ? body.substr(1) : body, fields, global);
+  return fmt::format("{}var {} = (function () {{\n{}\n  return {};\n}})();\n\nif (typeof module !== \"undefined\") module.exports = {};\n", head, global,
+                     body.starts_with("\n") ? body.substr(1) : body, fields_of(names), global);
 }
 
 std::string as_required_test(std::string_view module) {
   static const std::regex kImport(R"(^import (.+) from ('[^']+');$)");
   std::string out;
-  for (const auto& line : base::split(module, '\n', false)) out += std::regex_replace(line, kImport, "const $1 = require($2);") + "\n";
+  std::vector<std::string> names;
+  for (const auto& line : base::split(module, '\n', false)) out += std::regex_replace(not_exported(line, names), kImport, "const $1 = require($2);") + "\n";
   out.pop_back();  // the text ends with one, the split gave an empty line for it
-  return out;
+  return names.empty() ? out : out + "\nmodule.exports = " + fields_of(names) + ";\n";
 }
 
 std::optional<std::string> needs_node(const Node& n, std::string_view variant) {

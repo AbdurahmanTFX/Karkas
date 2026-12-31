@@ -97,9 +97,9 @@ A change in old code touches one place in most cases, so a map of all of it is m
 
 ## A library of ready blocks
 
-Sign-in, sessions, permissions, a cache, a job queue, retries, search, undo, settings and others: 30 blocks and 4 kits (a web
-service, a worker, a desktop editor, a game). Each comes with its guarantees, with code in C++, Python and JavaScript (passwords in the
-last two), and with tests that were measured: how many small wrong changes of the code do they notice?
+Sign-in, sessions, permissions, a cache, a job queue, retries, search, undo, settings, a table for a page and others: 31 blocks and 4 kits (a
+web service, a worker, a desktop editor, a game). Each comes with its guarantees, with code in C++, Python and JavaScript (passwords in
+the last two, the table in JavaScript, plain or with React), and with tests that were measured: how many small wrong changes of the code do they notice?
 
 - **Describe the block you need**, in a few words or line by line, by its functions and guarantees. Each line is answered at once
   and without a model. A model reads the library for you only when you ask it to.

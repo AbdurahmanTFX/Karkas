@@ -1791,3 +1791,14 @@
 - Tried by hand on copies, in a debug build: calc, a game, a game engine and zstd give 1 to 4 cards and 0 errors, 0.1 to 0.4 s. On zstd `xxhash` cut out: its 11 callers and 9 tests are those grep finds; a border test in C; a change of the text alone is DONE in 23 s with its build, a changed shift is named `behaviour` with both hashes, `karkas undo` brings the file back.
 - A fresh reviewer tried to break it, twelve faults were repaired: a border test counts only when it fails without the files of the piece, so one that reaches the new code from the old folder through a link, or tests nothing, is said; what fails on both codes is told and not kept; an acceptance holds for the behaviour that was seen and no later one; `kk_cut` reads the names imports give (`import * as P`, `from pkg import mod`) and says what it cannot tell; git decides what of a folder belongs to a box (C-0133).
 - Not done, since it spends the subscription of the user: one task in zstd by an AI, with the map of before and with the box.
+
+## What a ready block needs is said (2026-12-31, ADR 0125)
+
+- The user's word: the notes of a friend on the library. A block that silently needs something, or changes under those who use it, costs more than it saves.
+- **The passport**: a card names each library from outside with one version and its licence. An import nobody named refuses the block; so does a licence nobody knows. Code whose library asks something of the whole program (GPL, AGPL) is not offered, unless the person says so.
+- **An answer says what is inside** (`note`), where a function gives back more than a plain value.
+- **A new version is tried beside the blocks that take it**, by their tests and their examples; one that breaks a neighbour does not go out. The tests of `login` worked with stand-ins and noticed nothing, so the example of such a block works with the real ones. In a project the tests of the blocks beside a new version run after the approval.
+- **`karkas shop unused`** and the view of a taken block name the functions nobody calls. Nothing is cut out.
+- **A new block, `data_table`**: a table on a page, sorted, in pages, with one chosen row, by mouse, keyboard and screen reader; plain JavaScript or React. [How a block is made](library.md) is written down.
+- Found on the way: helpers of JavaScript tests were laid into a page as modules their tests could not load, and counted as functions of the block. Both repaired.
+- Thirteen blocks have a version more for their notes and licences, `login` is version 3. They are not published, and the site with the new rules is not deployed: both wait for the user.

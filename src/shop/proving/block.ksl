@@ -33,8 +33,8 @@ inv     only a node whose tests notice four small wrong changes of five has no p
 inv     what was measured counts for the files it was measured on
 inv     a node whose example fails or does not end is not believed
 inv     a new version is tried by the tests and the examples of every block that takes it, also through others
-part    proving code=df3c69beff22bf58
-give    proving.G1 measures(kill_rate) ev=Verified::noticed,verify at=a86123434f4d9598
+part    proving code=d514a137a40b4fe6
+give    proving.G1 measures(kill_rate) ev=Verified::noticed,verify at=1c3d71b6cdd9db06
 give    proving.G2 writes(kill_rate) ev=keep at=da2e80ac7cb25ebc
 give    proving.G3 reports(kill_rate, reader) ev=to_text at=20fd43e3b0aeeb93
 need    proving.A1 verifies(node)
