@@ -8,7 +8,7 @@ into the program: Start page → Reference, or Settings → Reference.
 | Button | What opens |
 |---|---|
 | New project | an empty folder becomes a project; you tell your AI what to build |
-| New project → Import project | Karkas reads the code of a folder and proposes blocks over it; the files stay where they are |
+| New project → Import project | the code of a folder becomes one box on the schema, the libraries of others closed ones; the files stay where they are |
 | Open folder | a project opens at once; any other folder becomes a project |
 | New notes | a folder of Markdown notes linked by `[[name]]` |
 

@@ -38,8 +38,8 @@ the code still does what the schema says.
    something. A stub in place of code is named, and the AI goes on.
 5. **One step takes it back.** The project is kept before each message, without git.
 
-A project you already have works too: Karkas cuts its code into blocks and leaves the files where they are. If you would rather give the
-work to several models, a strong one that designs and cheap ones that write, Karkas has [agents of its own](docs/features.md#the-agents).
+A project you already have works too: its code is [one closed box on the schema](docs/features.md#a-project-you-already-have), and only what a
+task needs is cut out of it. If you would rather give the work to several models, a strong one that designs and cheap ones that write, Karkas has [agents of its own](docs/features.md#the-agents).
 
 ## Start
 

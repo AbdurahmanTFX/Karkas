@@ -41,8 +41,7 @@ inv     a single track with gain 1.0 passes through unchanged
 - **You decide the structure.** What an AI wants to add, join or remove is a change (`C-0012`) drawn over the blocks.
   Nothing is written until you approve it.
 - **Design mode**: draw the blocks and links you want, and the architect builds the level from the sketch.
-- **Existing code** is cut into blocks where it lies: C/C++, Python, JavaScript/TypeScript, Go, Rust, Java, Kotlin, C#,
-  shell, Lua, Ruby, PHP and others, 28 languages in all. The files stay in their places, the cards point at them.
+- **Any language**: C/C++, Python, JavaScript/TypeScript, Go, Rust, Java, Kotlin, C#, shell, Lua, Ruby, PHP and others, 28 in all.
 - **Drift**: `karkas check` finds where the code no longer does what the cards say. On a pull request it says what the
   change brought ([GitHub Action](github-action.md)).
 - **What if?** `karkas query removal_impact <block>` tries a removal without doing it: the links it cuts, the code that
@@ -64,6 +63,19 @@ Karkas connected (`karkas ai connect claude`), no key, no models to choose.
 - **You watch it**: blocks that change now have a yellow dot on the schema, those the check names a red edge.
 
 `karkas mode api` or `karkas mode mcp` gives the work to the agents of Karkas instead. A project made before this version keeps them.
+
+## A project you already have
+
+A change in old code touches one place in most cases, so a map of all of it is made for nothing. Karkas takes it in as it is
+([ADR 0124](adr/0124-code-nobody-has-cut-is-a-box.md)):
+
+- **Your code is one box** on the schema, the libraries of others are closed ones. Nothing inside is judged, no file moves. zstd, 194 files, takes
+  less than a second. Opened, the box is a map of its folders; a symptom leads your AI to the file and the function in it.
+- **A piece is cut out when a task needs it** (`karkas cut`, for the AI `kk_cut`). Karkas names what crosses its border: who calls it, what it
+  calls, which variables, files and functions both sides share.
+- **The border gets a test first**, and it runs on the old and on the new code. When the piece behaves in another way than before, the work is
+  not done, unless you say that it is meant so (`karkas accept`, or the button in the window).
+- `karkas import --whole` cuts everything at once, as before. The agents of Karkas work that way.
 
 ## The agents
 

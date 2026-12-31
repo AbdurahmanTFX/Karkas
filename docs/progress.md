@@ -1781,3 +1781,12 @@
 - Tried on a copy of that game with its sources put together again, by a client without a model: the emptied first screen is an empty window, the emptied fishing scene a stub by name, the hook holds twice and then tells the user, `karkas undo` brings every file back byte for byte. The whole check takes 9 to 13 seconds there.
 - Not done, since it spends the subscription of the user: a small game and a small delivery service by Claude Code in this mode, with and without Karkas. The agents stay in the program until that is measured.
 
+## Code nobody has cut is a box (2026-12-31, ADR 0124)
+
+- The user's word: the notes of a friend on the import. A map of a whole old project is made for nothing and is full of errors that are none.
+- **`karkas import` in mode tool makes one card**: `files ./`, `box open`; the libraries of others are closed boxes that nobody reads or cuts. Projects with the agents of Karkas are cut as before (`--whole`, `--box` choose).
+- **`kk_cut` / `karkas cut`** takes files, folders or functions out into a block and names what crosses the border: calls both ways, variables, the environment, files, functions handed over. A variable written on both sides takes its owner along, or the cut is refused.
+- **The test of a border** runs on the code of the snapshot and on the present one. Passed there and failed here is `behaviour`; it holds the work until it is repaired or a person accepts it (`karkas accept`, the button in the panel Task).
+- **The way in it**: views show the folders of a box, `kk_locate` names its files and functions, `kk_code` gives one of them. In the window a grey tile, inside a map of the folders.
+- Tried by hand on copies, in a debug build: calc, a game, a game engine and zstd give 1 to 4 cards and 0 errors, 0.1 to 0.4 s. On zstd `xxhash` cut out: its 11 callers and 9 tests are those grep finds; a border test in C; a change of the text alone is DONE in 23 s with its build, a changed shift is named `behaviour` with both hashes, `karkas undo` brings the file back.
+- Not done, since it spends the subscription of the user: one task in zstd by an AI, with the map of before and with the box.
