@@ -79,6 +79,21 @@ TEST_CASE("lexical: a text without its strings, and the values that stand in the
   CHECK(r.values.empty());
 }
 
+TEST_CASE("lexical: every module of a Python line is an import, renamed ones and those after a semicolon too (ADR 0125)") {
+  const auto of = [](const std::string& text) {
+    std::string out;
+    for (const auto& r : facts("python", text).refs) {
+      if (r.kind == "import") out += std::to_string(r.line) + r.target + " ";
+    }
+    return out;
+  };
+  CHECK(of("import json as j, yaml as y, os.path\n") == "1json 1yaml 1os.path ");
+  CHECK(of("import os; import yaml; from toml import load\n") == "1os 1yaml 1toml ");
+  CHECK(of("try: import yaml\nexcept ImportError: yaml = None\n") == "1yaml ");
+  CHECK(of("text = 'a; import yaml'\nmap = {1: 'import x'}  # ; import toml\n") == "");
+  CHECK(of("\"\"\"How to use it:\nimport yaml\n\"\"\"\nimport os\n") == "4os ");
+}
+
 TEST_CASE("lexical: Python classes, methods, privacy, imports, entry") {
   auto f = facts("python", R"(import os, json
 from .ring import Ring

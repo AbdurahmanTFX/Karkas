@@ -48,6 +48,20 @@ struct Link {
   bool operator==(const Link&) const = default;
 };
 
+// The passport of a library from outside (docs/adr/0125): "install python.argon2 argon2-cffi 25.1.0 MIT import=argon2".
+struct Lib {
+  std::string variant, name, version, licence;
+  std::string import;  // the module the code names, when that is another word
+  std::string from;    // a finished project of the internet: "https://github.com/owner/repo"
+  bool operator==(const Lib&) const = default;
+};
+
+// What a licence asks of the program that uses the library: nothing but its name, that changes of the library are given away, that the whole
+// program is.
+enum class Sharing { Free, Files, Whole, Unknown };
+Sharing sharing(std::string_view licence);  // "Apache 2", "GPLv3", "MIT OR GPL-2.0-only" (Free: whoever takes it chooses)
+bool copyleft(std::string_view licence);    // Files or Whole
+
 // What a node does beside computing: "net", "files", "process" or "env", and why.
 struct Right {
   std::string kind;
@@ -99,7 +113,8 @@ struct Node {
   std::vector<Spoken> speaks;
   std::vector<Turn> turns;
   std::vector<Base> bases;
-  std::map<std::string, std::string> install;  // "python.argon2" -> "argon2-cffi", what has to be there for it
+  std::map<std::string, std::vector<std::string>> install;  // "python.argon2" -> what has to be there for it, a line each as the card has it
+  std::vector<Lib> libs;                                     // those of them that are libraries
   std::optional<project::Block> block;  // nothing: a kit, it only takes others
   std::vector<Checked> checked;
   std::map<std::string, std::string> files;  // "python/cache.py" -> its text
@@ -177,6 +192,19 @@ struct Way {
 // that loses nothing first, then the shortest. `language`: only nodes with code in it.
 Result<Way> way(const Catalogue& c, const std::string& from, const std::string& to, const std::string& language = {});
 
+// An import of the code, its tests and its example that nobody brings: not the language, not the node, nothing it takes, no line of its card.
+struct Import {
+  std::string file;  // "api/pager.py"
+  int line = 0;
+  std::string module;  // "yaml"
+};
+std::vector<Import> hidden_imports(const Node& n, std::string_view variant);  // Python, JavaScript, TypeScript and C++; none is known of others
+std::string needs_of(const Node& n, std::string_view variant);  // for people: "argon2-cffi 25.1.0 (MIT), Node 22.13+"; "" = nothing
+// What the licences of its libraries ask of whoever takes this code: "licence GPL-3.0 of qpdf: your program has to be given away under it too".
+std::string licence_note(const Node& n, std::string_view variant);  // "" = nothing but their names
+// It has code, as all it brings has, that asks nothing: only such is offered to somebody who has not named the node.
+bool offered(const Catalogue& c, const Node& n, std::string_view language = {}, std::string_view base = {});
+
 // What is missing before a node can be believed: a word nobody explains, a guarantee without a case, a case a variant lacks.
 std::vector<std::string> check_node(const Catalogue& c, const Node& n);
 // "cache.G1 a value that was put comes back" as a test of this language is named; Python: "test_cache_G1_a_value_that_was_put_comes_back".
@@ -184,6 +212,8 @@ std::string case_name(std::string_view language, const project::Proof& p);
 
 // The blocks that come with a node, itself last: what it takes and what that takes, each once. Kits are no blocks and left out.
 std::vector<const Node*> with_taken(const Catalogue& c, const Node& n);
+// The blocks that work with this one, those that do it through others too: a new version of it has to suit them.
+std::vector<const Node*> takers(const Catalogue& c, std::string_view id);
 // The node of this name, or an error that says which one was likely meant.
 Result<const Node*> node_named(const Catalogue& c, const std::string& id);
 // By words of any language, the best first: names, synonyms, what the node is for and what it guarantees.

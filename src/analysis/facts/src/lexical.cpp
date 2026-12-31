@@ -1019,7 +1019,9 @@ class LexicalScan {
 
   // Imports, on the line with its strings, and the entry point of a program.
   void imports(const Line& l) {
-    static const std::regex kPythonMore = rx("^\\s*import\\s+([\\w.]+(?:\\s*,\\s*[\\w.]+)+)");
+    if (in_string_.contains(l.ln)) return;  // a text that shows code
+    // "import a, b as c; import d; from e import f": the general rules have the first one of the line.
+    static const std::regex kPythonImports = rx("(^|[;:])\\s*(?:import\\s+([^;]+)|from\\s+([\\w.]+)\\s+import\\b)");
     const std::string& raw = l.raw;
     for (std::size_t k = 0; k < rules_.imports.size(); ++k) {
       // Go: "import "x"" on its own line, the bare strings only inside "import ( ... )".
@@ -1031,10 +1033,17 @@ class LexicalScan {
       }
     }
     if (lang_.id == "python") {
-      std::smatch m;
-      if (std::regex_search(raw, m, kPythonMore)) {
-        auto items = base::split(m[1].str(), ',');
-        for (std::size_t k = 1; k < items.size(); ++k) facts_.refs.push_back({l.no, "import", std::string(base::trim(items[k])), false});
+      const auto add = [&](std::string target) {
+        if (!target.empty()) facts_.refs.push_back({l.no, "import", std::move(target), false});
+      };
+      for (std::sregex_iterator it(l.code.begin(), l.code.end(), kPythonImports), end; it != end; ++it) {
+        const bool first = (*it)[1].length() == 0;
+        if ((*it)[3].matched && !first) add((*it)[3].str());
+        const auto items = base::split((*it)[2].str(), ',');
+        for (std::size_t k = first ? 1 : 0; k < items.size(); ++k) {
+          const auto words = base::split_ws(items[k]);
+          add(words.empty() ? std::string() : std::string(words.front()));
+        }
       }
     }
     for (const auto& e : rules_.entries) {

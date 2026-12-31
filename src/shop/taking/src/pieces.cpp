@@ -142,9 +142,9 @@ project::TextItem note(std::string text) {
 // "on SQLite: kept in one file; needs Node 22.13": what whoever works with the block has to know of its variant.
 std::string on_base(const Node& n, const std::string& variant) {
   const auto* on = n.stands_on(base_of(variant));
-  const auto needs = n.install.find(variant);
+  const auto needs = needs_of(n, variant);
   std::string out = on != nullptr ? fmt::format("on {}: {}", on->name, on->text) : "";
-  if (needs != n.install.end()) out += (out.empty() ? "" : ". ") + fmt::format("Needs {}", needs->second);
+  if (!needs.empty()) out += (out.empty() ? "" : ". ") + fmt::format("Needs {}", needs);
   return out;
 }
 

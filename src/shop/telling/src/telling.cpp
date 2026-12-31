@@ -52,6 +52,7 @@ std::string_view how(Fit f) {
   return "";
 }
 
+constexpr std::size_t kChoices = 5;   // of nodes that together give what was asked for
 constexpr std::size_t kMostHits = 8;  // told of a description line by line: the others have less of it
 
 // "on SQLite: jobs survive a restart, ..." of `n` itself, "job_queue on SQLite: ..." of what comes along with it. "": no code stands on that.
@@ -163,11 +164,14 @@ std::string node_text(const Catalogue& c, const Node& n, bool russian) {
   std::vector<std::string> code;
   for (const auto& v : n.variants()) {
     const double noticed = n.noticed(v);
-    const auto needs = n.install.find(v);
+    const auto needs = needs_of(n, v);
     code.push_back(fmt::format("{} ({}{})", variant_text(n, v), noticed < 0 ? "not measured" : fmt::format("its tests notice {:.0f}% of small wrong changes", 100 * noticed),
-                               needs == n.install.end() ? "" : ", needs " + needs->second));
+                               needs.empty() ? "" : ", needs " + needs));
   }
   out += "code: " + (code.empty() ? "none yet, the card says what it guarantees" : base::join(code, ", ")) + "\n";
+  for (const auto& v : n.variants()) {
+    if (const auto note = licence_note(n, v); !note.empty()) out += (base_of(v).empty() ? "" : variant_text(n, v) + ", ") + note + "\n";
+  }
   for (const auto& x : n.bases) out += fmt::format("on {}: {} (base={})\n", x.name, russian && !x.ru.empty() ? x.ru : x.text, x.id);
   if (!comes.empty()) out += fmt::format("works with: {} (come{} too)\n", base::join(comes, ", "), comes.size() == 1 ? "s" : "");
   if (!n.about(russian).empty()) out += fmt::format("how to use it: karkas shop about {}\n", n.id);
@@ -305,7 +309,7 @@ Result<std::string> answer(const std::filesystem::path& root, const Catalogue& c
       if (!need) return std::unexpected(need.error());
       needs.push_back(std::move(*need));
     }
-    return to_text(pick(c, needs));
+    return to_text(pick(c, needs, kChoices, [&](const Node& n) { return offered(c, n); }));
   }
   if (!ask.about.empty()) {
     const auto n = node_named(c, ask.about);

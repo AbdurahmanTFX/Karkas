@@ -175,7 +175,10 @@ bool has_code(const Node& n, const std::string& language, const std::string& bas
   return std::ranges::any_of(n.variants(), [&](const std::string& v) { return (language.empty() || language_of(v) == language) && (base.empty() || base_of(v) == base); });
 }
 
-bool may_stand_on(const Node& n, const Base& b, const Filter& only) { return (only.base.empty() || only.base == b.id) && has_code(n, only.language, b.id); }
+bool may_stand_on(const Node& n, const Base& b, const Filter& only) {
+  if (!only.base.empty() && only.base != b.id) return false;
+  return std::ranges::any_of(n.variants(), [&](const std::string& v) { return base_of(v) == b.id && (only.language.empty() || language_of(v) == only.language) && std::ranges::none_of(n.libs, [&](const Lib& l) { return l.variant == v && copyleft(l.licence); }); });
+}
 
 // All a node says of itself, without what its code gives on a base.
 std::string own_words(const Node& n) {
@@ -317,6 +320,8 @@ std::vector<Hit> match(const Catalogue& c, const Wanted& w) {
   std::vector<Hit> out;
   for (const auto& n : c.nodes) {
     if (!passes(c, n, w.filter)) continue;
+    // What asks something of the whole program is there for whoever names it (docs/adr/0125).
+    if (w.described() && base::trim(w.words) != n.id && !offered(c, n, w.filter.language, w.filter.base)) continue;
     Hit h{.node = &n};
     if (!w.described()) {
       out.push_back(std::move(h));
@@ -342,8 +347,9 @@ std::vector<Hit> match(const Catalogue& c, const Wanted& w) {
 Choice together(const Catalogue& c, const Wanted& w, std::size_t most) {
   std::vector<project::Claim> needs;
   std::vector<const Node*> blocks;
+  const auto may = [&](const Node& n) { return passes(c, n, w.filter) && offered(c, n, w.filter.language, w.filter.base); };
   for (const auto& n : c.nodes) {
-    if (n.block && passes(c, n, w.filter)) blocks.push_back(&n);
+    if (n.block && may(n)) blocks.push_back(&n);
   }
   for (const auto& line : said(w.gives)) {
     auto claim = claim_of(c, line);
@@ -354,7 +360,7 @@ Choice together(const Catalogue& c, const Wanted& w, std::size_t most) {
     }
     if (std::ranges::find(needs, *claim) == needs.end()) needs.push_back(std::move(*claim));
   }
-  return needs.empty() ? Choice{} : pick(c, needs, most, [&](const Node& n) { return passes(c, n, w.filter); });
+  return needs.empty() ? Choice{} : pick(c, needs, most, may);
 }
 
 std::string to_text(const Wanted& w) {

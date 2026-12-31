@@ -1,0 +1,12 @@
+@change C-0131
+from    mcp
+reason  What a block of the library needs from outside stands on its card (ADR 0125)
+status  approved
+--- diff
+~ @block shop.catalogue
++ fn      hidden_imports(node, variant) -> vector<Import>
++ fn      needs_of(node, variant) -> string
++ fn      sharing(licence) -> Sharing
++ fn      copyleft(licence) -> bool
++ call    analysis.drift:code_analyzer
++ inv     a library a node uses stands on its card with one version and its licence, or the node is refused

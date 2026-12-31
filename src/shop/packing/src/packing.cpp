@@ -57,7 +57,7 @@ std::string usual_place(const project::Dirs& dirs, const std::string& path) {
 struct StandsOn {
   const Base* base = nullptr;
   std::map<std::string, std::vector<Link>> links;
-  std::map<std::string, std::string> install;  // "python" -> "argon2-cffi"
+  std::map<std::string, std::vector<std::string>> install;  // "python" -> "argon2-cffi 25.1.0 MIT"
 };
 StandsOn stands_on(const Catalogue& c, const Block& b) {
   const auto from = b.from_shop();
@@ -83,8 +83,9 @@ std::string lines_of(const StandsOn& on, const std::set<std::string>& languages)
   std::string out;
   if (on.base != nullptr) out = line("base", on.base->text) + line("base_ru", on.base->ru);
   const std::string base = on.base == nullptr ? "" : "." + on.base->id;
-  for (const auto& [language, what] : on.install) {
-    if (languages.contains(language)) out += project::format_line("install", language + base + " " + what) + "\n";
+  for (const auto& [language, all] : on.install) {
+    if (!languages.contains(language)) continue;
+    for (const auto& what : all) out += project::format_line("install", language + base + " " + what) + "\n";
   }
   for (const auto& [language, links] : on.links) {
     if (!languages.contains(language)) continue;

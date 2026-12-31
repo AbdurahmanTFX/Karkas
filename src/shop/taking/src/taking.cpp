@@ -224,6 +224,11 @@ struct Planner {
     return {};
   }
 
+  void say_needs(const Node& n, const std::string& variant) {
+    if (const auto needs = needs_of(n, variant); !needs.empty()) out.notes.push_back(fmt::format("{} needs {}", n.id, needs));
+    if (const auto note = licence_note(n, variant); !note.empty()) out.notes.push_back(note);
+  }
+
   // The newest version of a block in the place of the one that is there, as long as nobody has changed its code.
   Result<void> renew(const Node& n, const Block& b) {
     if (std::ranges::contains(out.blocks, b.id)) return {};
@@ -253,7 +258,7 @@ struct Planner {
     }
     out.notes.push_back(fmt::format("{}: version {} in the place of {}{}", b.id, n.version, from.version,
                                     callers.empty() ? "" : ", run the tests of who calls it: " + base::join(std::vector(callers.begin(), callers.end()), ", ")));
-    if (const auto needs = n.install.find(variant); needs != n.install.end()) out.notes.push_back(fmt::format("{} needs {}", n.id, needs->second));
+    say_needs(n, variant);
     return {};
   }
 
@@ -349,7 +354,7 @@ struct Planner {
   }
 
   void stands(const Node& n, const std::string& variant) {
-    if (const auto needs = n.install.find(variant); needs != n.install.end()) out.notes.push_back(fmt::format("{} needs {}", n.id, needs->second));
+    say_needs(n, variant);
     if (const auto on = base_of(variant); !on.empty()) stood_on.insert(on);
     else if (!variant.empty()) own_code.push_back(n.id);
   }
@@ -608,7 +613,7 @@ std::vector<const Node*> offers(const Schema& s, const Catalogue& c) {
     if (!n.block || taken_already(s, n.id) != nullptr) continue;
     const auto language = open && !n.languages().empty() ? n.languages().front() : std::string();
     const auto settled = settled_variant(s, n, language, {});
-    if (settled && !settled->empty()) out.push_back(&n);
+    if (settled && !settled->empty() && offered(c, n, language_of(*settled), base_of(*settled))) out.push_back(&n);
   }
   return out;
 }

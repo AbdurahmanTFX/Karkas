@@ -214,7 +214,7 @@ TEST_CASE("shop: one node written in several ways, each held to the tests of its
   CHECK(n.stands_on("sqlite")->text == "kept in one file, for ever");
   CHECK(n.stands_on("sqlite")->ru == "хранится в одном файле");
   CHECK(n.stands_on("redis") == nullptr);
-  CHECK(n.install.at("python.sqlite") == "Python 3.10, or newer");
+  CHECK(n.install.at("python.sqlite") == std::vector<std::string>{"Python 3.10, or newer"});
   const auto files = n.files_of("python.sqlite");
   CHECK(files.size() == 3);
   CHECK(files.at("counter.py").starts_with("import sqlite3"));
@@ -240,7 +240,7 @@ TEST_CASE("shop: one node written in several ways, each held to the tests of its
 
   card(sqlite + "base    redis Redis: on a server\n");
   CHECK(wrong() == "no code stands on redis");
-  card(sqlite + "install python.redis redis\n");
+  card(sqlite + "install python.redis redis 7.0.1 MIT\n");
   CHECK(wrong() == "install names python.redis, which is no variant of it");
   card("base_ru sqlite SQLite: в файле\n");
   CHECK(wrong() == "what sqlite means for the node is not said in English (base)");

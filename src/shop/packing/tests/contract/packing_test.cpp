@@ -165,7 +165,7 @@ TEST_CASE("pack: what the code stands on goes with it (ADR 0103)") {
   CHECK(n.stands_on("argon2")->name == from.stands_on("argon2")->name);
   CHECK(n.stands_on("argon2")->text == from.stands_on("argon2")->text);
   CHECK(n.stands_on("argon2")->ru == from.stands_on("argon2")->ru);
-  CHECK(n.install.at("python.argon2") == "argon2-cffi");
+  CHECK(n.install.at("python.argon2") == std::vector<std::string>{"argon2-cffi 25.1.0 MIT import=argon2"});
   CHECK(base::join(shop::check_node(c, n), "\n") == "");
 }
 
@@ -186,7 +186,7 @@ TEST_CASE("pack: what the code is linked with goes with it (ADR 0104)") {
   const auto& n = *all.find("light");
   REQUIRE(n.links.contains("cpp"));
   CHECK(n.links.at("cpp") == std::vector<shop::Link>{{"SDL3", {"SDL3::SDL3"}}});
-  CHECK(n.install.at("cpp") == "SDL 3");
+  CHECK(n.install.at("cpp") == std::vector<std::string>{"SDL 3"});
 }
 
 TEST_CASE("pack: a base the shop does not know is code of its own (ADR 0103)") {

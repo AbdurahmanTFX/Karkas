@@ -258,11 +258,11 @@ struct Layer {
       const auto links = n->links.find(variant);
       if (links == n->links.end()) continue;
       const auto target = analysis::cmake_target(b.id);
-      const auto needs = n->install.find(variant);
+      const auto needs = needs_of(*n, variant);
       text += fmt::format("if(TARGET {})\n", target);
       for (const auto& l : links->second) {
         text += fmt::format("  find_package({0} QUIET)\n  if(NOT {0}_FOUND)\n    message(FATAL_ERROR \"the block {1} needs {0}{2}\")\n  endif()\n  target_link_libraries({3} PUBLIC {4})\n", l.package, b.id,
-                            needs == n->install.end() ? "" : ": " + in_quotes(needs->second), target, base::join(l.targets, " "));
+                            needs.empty() ? "" : ": " + in_quotes(needs), target, base::join(l.targets, " "));
       }
       text += "endif()\n";
     }

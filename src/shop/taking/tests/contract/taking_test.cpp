@@ -320,7 +320,7 @@ TEST_CASE("take: a variant of the code that stands on something else (ADR 0103)"
   const auto each = p.plan({"login"}, on({"sqlite", "argon2"}));
   CHECK(has(each.diff, "+ origin  shop:sessions@2 base=sqlite\n"));
   CHECK(has(each.diff, "+ origin  shop:passwords@1 base=argon2\n"));
-  CHECK(all(each.notes) == "passwords needs argon2-cffi\nlogin stands on no sqlite or argon2: with its own code");
+  CHECK(all(each.notes) == "passwords needs argon2-cffi 25.1.0 (MIT)\nlogin stands on no sqlite or argon2: with its own code");
   CHECK(both.refusal({"cache"}, on({"sqlite", "argon2"})) == "cache: no code that stands on argon2, there is some on sqlite");
   CHECK(p.refusal({"undo"}, on({"sqlite"})) == "undo: no code that stands on sqlite");
   CHECK(p.refusal({"rate_limiter"}, on({"redis"})) == "rate_limiter: no code that stands on redis, there is some on sqlite");

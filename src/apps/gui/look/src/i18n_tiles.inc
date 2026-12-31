@@ -308,3 +308,6 @@
 {"It behaves in another way than before", "Ведёт себя не так, как раньше"},
 {"It is meant to behave so: this code and these tests are right", "Так и задумано: этот код и эти тесты верны"},
 {"lines: {}", "строк: {}"},
+{"{} has the licence {}: your program has to be given away under it too", "У {} лицензия {}: вашу программу тоже придётся отдавать под ней"},
+{"{} has the licence {}: what you change in it has to be given away under it", "У {} лицензия {}: то, что вы измените в ней самой, придётся отдавать под ней"},
+{"{} has the licence {}: nobody here knows what it asks, read it first", "У {} лицензия {}: что она требует, здесь не знают, сначала прочтите её"},

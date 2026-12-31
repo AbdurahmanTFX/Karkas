@@ -171,7 +171,7 @@ TEST_CASE("telling: the ways a node is written (ADR 0103)") {
   CHECK(base::contains(shop::list_text({&passwords}), "(JavaScript, Python; on Argon2id too)\n"));
   const auto text = shop::node_text(shop, passwords);
   CHECK(base::contains(text, "Python on Argon2id (its tests notice "));
-  CHECK(base::contains(text, "% of small wrong changes, needs argon2-cffi)"));
+  CHECK(base::contains(text, "% of small wrong changes, needs argon2-cffi 25.1.0 (MIT))"));
   CHECK(base::contains(text, "\non Argon2id: " + passwords.stands_on("argon2")->text + " (base=argon2)\n"));
   CHECK(base::contains(shop::node_text(shop, passwords, true), "\non Argon2id: " + passwords.stands_on("argon2")->ru + " (base=argon2)\n"));
   const auto offer = shop::offer_text({&passwords});
@@ -314,4 +314,41 @@ TEST_CASE("telling: what the architect may take") {
     if (n.block) all.push_back(&n);
   }
   CHECK(shop::offer_text(all).size() < 6000);
+}
+
+TEST_CASE("telling: code whose library asks something of the program comes only by its name, and says it (ADR 0125)") {
+  const test::TempDir dir;
+  test::write(dir / "words.ksl", "@words toys\ntype sheet \"a page\"\n");
+  const auto node = [&](const std::string& id, const std::string& licence, const std::string& give) {
+    test::write(dir / (id + "/node.ksl"), "@node " + id + "\nru читает страницы\ngroup things\ninstall python lib_of_" + id + " 1.2 " + licence + "\n\n@block " + id +
+                                              "\npurpose reads printed pages\nkind leaf\nfn read() -> sheet\ninv a page is kept\ngive " + id + ".G1 " + give + " ev=read\nproof " + id + ".G1 \"it is\"\n");
+    test::write(dir / (id + "/python/" + id + ".py"), "x = 1\n");
+  };
+  node("free_pages", "MIT", "keeps(sheet)");
+  node("strict_pages", "GPL-3.0-only", "keeps(sheet)");
+  shop::Catalogue c;
+  shop::add_folder(c, dir.path());
+  REQUIRE_MESSAGE(c.problems.empty(), base::join(c.problems, "\n"));
+  const auto said = [&](const shop::Ask& ask) {
+    const auto r = shop::answer(dir.path(), c, ask, "test");
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+    return *r;
+  };
+  shop::Ask words, named, needs, show;
+  words.wanted.words = "printed pages";
+  named.wanted.words = "strict_pages";
+  needs.needs = {"keeps(sheet)"};
+  show.node = "strict_pages";
+  CHECK_MESSAGE(base::contains(said(words), "free_pages"), said(words));
+  CHECK_FALSE_MESSAGE(base::contains(said(words), "strict_pages"), said(words));
+  CHECK_MESSAGE(base::contains(said(needs), "free_pages"), said(needs));
+  CHECK_FALSE_MESSAGE(base::contains(said(needs), "strict_pages"), said(needs));
+  CHECK_MESSAGE(base::contains(said(named), "strict_pages"), said(named));
+  CHECK_MESSAGE(base::contains(said(show), "licence GPL-3.0-only of lib_of_strict_pages: your program has to be given away under it too\n"), said(show));
+  CHECK(base::contains(said({}), "strict_pages"));  // the list is all there is
+  // Taken by its name it comes, and whoever takes it is told.
+  test::write(dir / "project.ksl", "@project reader\nlang python\n");
+  shop::Ask take;
+  take.take = {"strict_pages"};
+  CHECK_MESSAGE(base::contains(said(take), "note: strict_pages needs lib_of_strict_pages 1.2 (GPL-3.0-only)\nnote: licence GPL-3.0-only of lib_of_strict_pages: your program"), said(take));
 }
