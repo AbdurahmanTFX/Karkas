@@ -3,7 +3,7 @@ by      karkas
 ru      сохраняет файл так, что сбой посреди записи не портит прежний; испорченный читает из копии
 find    save file atomic write backup crash autosave document сохранить файл сохранение запись атомарно резервная копия автосохранение
 group   app
-version 1
+version 2
 right   files it writes and reads the file you name, its copy .bak and .tmp beside it
 right_ru files пишет и читает файл, который вы назовёте, и рядом его копии .bak и .tmp
 not     it keeps one copy, no history
@@ -15,7 +15,7 @@ not_ru  в C++ не может заставить диск записать ср
 G1      сохранённое читается снова, байт в байт
 G2      неудачное сохранение оставляет файл как был и мусора рядом не бросает
 G3      испорченный или пропавший файл читается из копии прошлого сохранения
-checked cpp code=2c34dfb786376be6 all=0.92 G1=0.71 G2=0.82 G3=0.71
+checked cpp code=32249b512971052e all=0.92 G1=0.71 G2=0.82 G3=0.71
 checked javascript code=fde87fcf8e8d9e26 all=0.90 G1=0.82 G2=0.86 G3=0.82
 checked python code=e821e05a6ad40853 all=0.83 G1=0.77 G2=0.80 G3=0.85
 

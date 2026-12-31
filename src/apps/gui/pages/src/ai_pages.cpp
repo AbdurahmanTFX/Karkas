@@ -19,7 +19,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -151,7 +150,11 @@ void AiPages::poll() {
 
 void AiPages::fetch_models() {
   if (provider_ == 2) {
-    ask([client = std::string(mcp_client_)] { return models::client_models(client); });
+    ask([client = std::string(mcp_client_)](const Aside::Stopped& stopped) {
+      models::DiscoverOptions o;
+      o.stop = stopped;
+      return models::client_models(client, o);
+    });
     return;
   }
   std::string url = url_;
@@ -166,21 +169,21 @@ void AiPages::fetch_models() {
   }
   std::string env = !typed.empty() ? typed : std::string(provider_ == 0 ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY");
   if (models::is_local_url(url)) env.clear();
-  ask([url, env] {
+  ask([url, env](const Aside::Stopped&) {
     const auto http = models::web_transport();
     return models::fetch_models(url, env, *http, 2000);
   });
 }
 
-void AiPages::ask(std::function<Result<std::vector<std::string>>()> models_of) {
+void AiPages::ask(std::function<Result<std::vector<std::string>>(const Aside::Stopped&)> models_of) {
   auto st = std::make_shared<ModelFetch>();
   api_fetch_ = st;
   api_fetching_ = true;
   fetch_msg_ = provider_ == 2 ? tr("Asking the client...") : tr("Querying server...");
   auto alive = s_.alive;
   auto wake = s_.wake;
-  std::thread([st, alive, wake, models_of = std::move(models_of)]() {
-    auto r = models_of();
+  program_aside().start([st, alive, wake, models_of = std::move(models_of)](const Aside::Stopped& stopped) {
+    auto r = models_of(stopped);
     {
       std::lock_guard lk(st->mu);
       if (r) st->models = std::move(*r);
@@ -188,7 +191,7 @@ void AiPages::ask(std::function<Result<std::vector<std::string>>()> models_of) {
       st->done = true;
     }
     if (alive && alive->load() && wake) wake();
-  }).detach();
+  });
 }
 
 // --- one AI: what its dialog (ui_settings.cpp) starts with ----------------------------------------

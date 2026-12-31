@@ -241,7 +241,7 @@ AiHealth check_ai_health(const project::Config& cfg, const DiscoverOptions& opts
       continue;
     }
     if (t->provider == "openai_compat" && is_local_url(t->base_url)) {
-      if (!opts.probe_local || unreachable.contains(t->base_url)) continue;
+      if (!opts.probe_local || unreachable.contains(t->base_url) || (opts.stop && opts.stop())) continue;
       if (http == nullptr) {
         owned_http = std::make_unique<CurlTransport>();
         http = owned_http.get();

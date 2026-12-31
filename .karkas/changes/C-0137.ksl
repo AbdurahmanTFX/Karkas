@@ -1,0 +1,17 @@
+@change C-0137
+from    mcp
+reason  What ends the threads says how long it waits, and the links to it cross threads (T-0030)
+status  approved
+--- diff
+~ @block apps.gui.work.model
+- fn      finish() -> void
++ fn      finish(most) -> bool
+~ @block apps.gui.state
+- call    apps.gui.work.model:start
++ call    apps.gui.work.model:start via=queue
+~ @block apps.gui.pages
+- call    apps.gui.work.model:program_aside
++ call    apps.gui.work.model:program_aside via=queue
+~ @block apps.gui.shell.program
+- call    apps.gui.work.model:finish
++ call    apps.gui.work.model:finish via=queue

@@ -44,7 +44,7 @@ bool is_example(const std::string& path) {
 }
 
 void add_names(const FileFacts* facts, const std::string& text, std::set<std::string>& names) {
-  const auto lines = base::split(text, '\n');
+  const auto lines = base::split(text, '\n', false);  // the empty ones count: the facts name lines by their number
   std::vector<bool> inside(lines.size() + 1, false);  // of a function or a type, whose names are known
   if (facts != nullptr) {
     for (const auto& r : facts->refs) {

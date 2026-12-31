@@ -1,7 +1,10 @@
 @ticket T-0029
 kind    bug
 origin  agent
-status  open
+status  closed
 symptom a JavaScript block of the library taken into a page project loses the indentation of its code
 fact    evidence src/shop/taking/src/pieces.cpp as_classic_script and as_required_test: base::split(text, '\n', false) trims every line, so all code stands flat, two spaces deep, and a template string of several lines loses its spaces too. Seen with karkas shop take data_table in a project with lang html css javascript: the body of ordered() and of draw() is flat. It runs as before. Cure: cut the lines without trimming, a test with a nested function.
 fact    block project
+--- result
+status  closed
+note    Repaired: a script keeps the indentation of its code and no text of several lines is touched; the reader of JavaScript knows regular expressions, so a quote in one opens no text. Code laid by 0.5.0 still counts as the library's and gets newer versions

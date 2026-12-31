@@ -2,13 +2,14 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <string>
 
 #include "save_file.hpp"
 
 int main() {
   const auto whole = [](const std::string& text) { return text.ends_with("end\n"); };
-  const auto folder = std::filesystem::temp_directory_path() / "save_file_example";
+  const auto folder = std::filesystem::temp_directory_path() / ("save_file_example_" + std::to_string(std::random_device{}()));
   std::filesystem::create_directories(folder);
   const auto game = folder / "game.txt";
   std::printf("before the first save: %s\n", save_file::load(game) ? "a file" : "nothing");

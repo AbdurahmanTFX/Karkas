@@ -65,6 +65,13 @@ Received received(const project::Schema& s, const project::Block& b, const Node&
   return r;
 }
 
+Received as_it_stands(const fs::path& root, Received r) {
+  for (auto& [path, sum] : r.files) {
+    if (const auto there = base::read_file(root / path)) sum = sum_of(*there);
+  }
+  return r;
+}
+
 std::string changed_since(const fs::path& root, const Received& r) {
   for (const auto& [path, sum] : r.files) {
     const auto there = base::read_file(root / path);

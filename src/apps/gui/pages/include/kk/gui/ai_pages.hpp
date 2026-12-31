@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "kk/base/error.hpp"
+#include "kk/gui/aside.hpp"
 #include "kk/gui/worker.hpp"
 #include "kk/models/clients.hpp"
 
@@ -40,7 +41,7 @@ class AiPages {
   void levels(const Model* m);
   void clients();
   void fetch_models();
-  void ask(std::function<Result<std::vector<std::string>>()> models_of);  // on a thread of its own; poll() takes the answer
+  void ask(std::function<Result<std::vector<std::string>>(const Aside::Stopped&)> models_of);  // on a thread of its own; poll() takes the answer
   void start_edit(const std::string& tier);  // "+" = a new AI (API or MCP)
 
   State& s_;

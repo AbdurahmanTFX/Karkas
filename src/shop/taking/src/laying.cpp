@@ -127,7 +127,7 @@ struct Layer {
       // A card that names no language is content with the one that is there.
       const auto variant = variant_for(s.project, *n, from->lang.empty() ? std::string(language_of(there)) : from->lang, bases_named(*from));
       if (variant == there && !b.parts.empty()) {
-        if (!record.contains(b.id)) record[b.id] = received(s, b, *n, variant);  // it was taken before there was a record
+        if (!record.contains(b.id)) record[b.id] = as_it_stands(root, received(s, b, *n, variant));  // it was taken before there was a record
         continue;
       }
       if (base_of(variant) != from->base) {

@@ -1803,3 +1803,12 @@
 - Found on the way: helpers of JavaScript tests were laid into a page as modules their tests could not load, and counted as functions of the block. Both repaired.
 - A fresh reviewer tried to break it, eleven faults were repaired: "the tests pass" was said where none had run; a React table was laid into a page of plain scripts; a library of the C++ build needed no licence; `(MIT OR Apache-2.0) AND GPL-3.0`, `MIT, GPL-3.0` and `BSL 1.1` counted as free; an import in a text of JavaScript counted; a C++ block with the name of its library hid it; the code on SQLite was not tried beside its neighbours.
 - Fifteen blocks have a version more for their notes and licences, among them `login` 3 and `passwords` 2. They are not published, and the site with the new rules is not deployed: both wait for the user.
+
+## Four tickets repaired (2027-01-01, T-0027 to T-0030, C-0136, C-0137)
+
+- **T-0027**: each case of the tests of `save_file` in C++ has a folder of its own, so they may run at the same time; its example too. Six programs at a time: the old tests failed 186 of 900 times, the new ones 0 of 5400. The block is version 2.
+- **T-0028**: the check of what a block does beside computing counts comments and empty lines: it names the right line, and an import under a comment is seen. It sees an import however it is written: over several lines, several in one line, `from os import system`, and what stands as a value in a text. The look for keys and the one for unused functions left out empty lines too.
+- **T-0029**: a script laid into a page keeps the indentation of its code, and nothing is put into a text of several lines. Code laid flat by 0.5.0 still counts as the library's, and a newer version can come in its place.
+- **T-0030**: the window waits for its threads before the program ends (`Aside` in `apps.gui.work.model`): the look for AIs, the facts of the start page, the look into a folder, the question for the models of a client. The windows are hidden first; what still reads after two seconds is ended with the program.
+- A fresh agent tried to break the repairs. The first one of T-0029 broke a script with a quote in a regular expression (`/"/g`): the reader of JavaScript knows them now. Compared with a real parser (acorn) on 3992 files of npm packages: it differs in one minified file and in the first line `#!`.
+- Noted, not repaired: T-0031 (no formula for such a block, in 0.5.0 too) and T-0032 (a false alarm for a raw string in C++).

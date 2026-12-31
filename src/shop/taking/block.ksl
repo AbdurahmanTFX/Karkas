@@ -50,11 +50,11 @@ inv     code the project wrote or changed is never replaced, only a skeleton or 
 inv     a library from outside a block in C++ is linked with stands in cmake/library.cmake, nobody writes it by hand
 inv     a newer version of a block comes only when its code is as the library gave it, or a person says that it goes all the same
 inv     what came along with a block goes with it when nothing else needs it, what somebody asked for stays
-part    pieces code=81c16536d2aa1133 pieces.cpp pieces.hpp
+part    pieces code=3c1f7cbb195add12 pieces.cpp pieces.hpp
 part    taking code=74f552c245ac688a taking.cpp taking.hpp
-part    laying code=f8bc2116d13b6d50 laying.cpp
+part    laying code=652924036de2b00b laying.cpp
 give    pieces.G1 reads(signature) ev=definitions_of,functions_of at=5c7199a94dfd513d
-give    pieces.G2 builds(code_text) ev=as_classic_script,as_required_test at=99ad4b33a6045c0a
+give    pieces.G2 builds(code_text) ev=as_classic_script,as_required_test at=aace8f7c60b8dae6
 give    taking.G1 builds(card_change) ev=plan_take,take at=e6779682f832c4bc
 give    taking.G2 builds(card) @from_shop ev=fill_card,fill_cards,fill_change at=b82c34c02958229a
 give    taking.G3 verifies(card_change) @from_shop ev=check_proposal,propose_change at=2e6c37087dff4ad2

@@ -47,6 +47,7 @@ call    models.catalog:model_offers
 call    shop.online:waiting_from
 call    models.catalog:provider_presets
 call    models.catalog:offered_name
+call    apps.gui.work.model:start via=queue
 use     base.markdown
 use     base.os
 use     base.text

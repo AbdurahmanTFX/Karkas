@@ -6,9 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
-#include <thread>
 
 #include "kk/gui/anim.hpp"
+#include "kk/gui/aside.hpp"
 #include "kk/gui/brand.hpp"
 #include "kk/gui/i18n.hpp"
 #include "kk/gui/icons.hpp"
@@ -87,8 +87,9 @@ void StartPage::load() {
   shared_ = std::make_shared<Shared>();
   std::vector<std::string> roots;
   for (const auto& p : list_) roots.push_back(p.root);
-  std::thread([shared = shared_, roots, wake = wake_] {
+  program_aside().start([shared = shared_, roots, wake = wake_](const Aside::Stopped& stopped) {
     for (const auto& r : roots) {
+      if (stopped()) return;
       {
         std::lock_guard lk(shared->mu);
         if (shared->stop) return;
@@ -111,7 +112,7 @@ void StartPage::load() {
       }
       if (wake) wake();
     }
-  }).detach();
+  });
 }
 
 void StartPage::forget(const std::string& root) {

@@ -18,6 +18,7 @@ call    apps.gui.shell.frame:take_seen_request
 call    apps.gui.shell.frame:take_from_library
 call    apps.gui.shell.frame:behind
 call    apps.gui.state:whole
+call    apps.gui.work.model:finish via=queue
 use     base.os
 use     base.text
 use     project.config

@@ -79,6 +79,25 @@ TEST_CASE("lexical: a text without its strings, and the values that stand in the
   CHECK(r.values.empty());
 }
 
+TEST_CASE("lexical: a quote in a regular expression of JavaScript opens no string (T-0029)") {
+  const auto left = [](const std::string& text) { return analysis::code_parts(*project::language_by_id("javascript"), text).code; };
+  const std::string next = "\nexport const b = 'x';\n";
+  for (const std::string re : {R"(/`/g)", R"(/[&`]/g)", R"(/`([^`]+)`/g)", R"(/"/g)", R"(/[/"]/)", R"(/\/*$/)", R"(/\/\//)", R"(/'/)"}) {
+    const auto code = left("const a = s.replace(" + re + ", '~');" + next);
+    CHECK_MESSAGE(code == "const a = s.replace(/" + std::string(re.find_last_of('/') - 1, ' ') + re.substr(re.find_last_of('/')) + ", ' ');\nexport const b = ' ';\n", re);
+  }
+  CHECK(left("const t = `<p>${String(x).replace(/\"/g, '&quot;')}</p>`;" + next) == "const t = `" + std::string(43, ' ') + "`;\nexport const b = ' ';\n");
+  CHECK(left("const t = `${a /* it's ` */ + b // don't\n}`;" + next).ends_with("}`;\nexport const b = ' ';\n") == false);
+  CHECK(left("const t = `${a /* it's ` */ + b // don't\n}`;" + next).ends_with("`;\nexport const b = ' ';\n"));
+  // Divided by, and the tags of a page, are none.
+  CHECK(left("x = a / 2; y = 'p' / b;") == "x = a / 2; y = ' ' / b;");
+  CHECK(left("x = f(1) / 2 + g[0] / 'q';") == "x = f(1) / 2 + g[0] / ' ';");
+  CHECK(left("x = i++ / 2 + 'q/';") == "x = i++ / 2 + '  ';");
+  CHECK(left("return <a b='c' /> || <b>{x}</b>;\nconst s = 'q';") == "return <a b=' ' /> || <b>{x}</b>;\nconst s = ' ';");
+  CHECK(left("return /'/.test(x) ? 'a' : b;") == "return / /.test(x) ? ' ' : b;");
+  CHECK(left("x = a.of / 2 + 'q/';") == "x = a.of / 2 + '  ';");
+}
+
 TEST_CASE("lexical: every module of a Python line is an import, renamed ones and those after a semicolon too (ADR 0125)") {
   const auto of = [](const std::string& text) {
     std::string out;

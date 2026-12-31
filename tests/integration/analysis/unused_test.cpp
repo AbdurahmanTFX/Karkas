@@ -62,6 +62,13 @@ TEST_CASE("unused: a name outside of every function counts wherever it stands, a
   CHECK(s.said("pager").empty());
 }
 
+TEST_CASE("unused: empty lines shift no line of a function (T-0028)") {
+  const Shop s;
+  test::write(s.d / "blocks/app/app.py",
+              "\n\n\n\n\n\n\n\ndef show(items):\n    a = 1\n    b = 2\n    c = 3\n    d = 4\n    e = 5\n    f = 6\n    return items\n\nfrom pager import (\n    page,\n)\nHOOKS = [page]\n");
+  CHECK(s.said("pager") == "not used here: last(), pages()");
+}
+
 TEST_CASE("unused: an example and another block of that name do not speak for the project (ADR 0125)") {
   const Shop s;
   test::write(s.d / "blocks/app/example/main.py", "import pager\nprint(pager.pages([1]))\n");

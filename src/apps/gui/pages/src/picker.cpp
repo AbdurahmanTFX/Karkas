@@ -6,9 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
-#include <thread>
 
 #include "kk/gui/anim.hpp"
+#include "kk/gui/aside.hpp"
 #include "kk/gui/brand.hpp"
 #include "kk/gui/i18n.hpp"
 #include "kk/gui/icons.hpp"
@@ -70,14 +70,14 @@ void ProjectPicker::look_at(const fs::path& dir) {
   if (look_ && look_->dir == dir) return;
   look_ = std::make_shared<Look>();
   look_->dir = dir;
-  std::thread([look = look_] {
+  program_aside().start([look = look_](const Aside::Stopped&) {
     const bool c = edit::has_code(look->dir);
     const bool n = !c && edit::has_notes(look->dir);
     std::lock_guard lk(look->mu);
     look->code = c;
     look->notes = n;
     look->done = true;
-  }).detach();
+  });
 }
 
 void ProjectPicker::create(const fs::path& target, bool notes, bool import_code) {

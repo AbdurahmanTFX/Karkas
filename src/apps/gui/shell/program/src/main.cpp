@@ -31,6 +31,7 @@
 #include "headless.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/gui/anim.hpp"
+#include "kk/gui/aside.hpp"
 #include "kk/gui/corners.hpp"
 #include "kk/gui/drop.hpp"
 #include "kk/gui/image_decode.hpp"
@@ -194,6 +195,14 @@ class FrameProfile {
 };
 
 // The window's life: the start page until a project is chosen, the project, and the next one it opens.
+// The main window and the tiles that are windows of their own.
+void hide_windows(GLFWwindow* main) {
+  for (const auto* vp : ImGui::GetPlatformIO().Viewports) {
+    if (auto* w = static_cast<GLFWwindow*>(vp->PlatformHandle); w != nullptr && w != main) glfwHideWindow(w);
+  }
+  glfwHideWindow(main);
+}
+
 class Program {
  public:
   Program(const Options& o, kk::gui::InputScript& script, GLFWwindow* window, kk::gui::GuiSettings& settings, kk::gui::ThemeCursors& cursors,
@@ -555,7 +564,16 @@ int main(int argc, char** argv) {
   glfwSwapInterval(own_pace ? 0 : 1);
   auto settings = init_imgui(window, *opts, font_cfg);
   kk::gui::ThemeCursors cursors;
-  int code = Program(*opts, *script, window, settings, cursors, own_pace).run(root);
+  int code = 0;
+  {
+    Program program(*opts, *script, window, settings, cursors, own_pace);
+    code = program.run(root);
+    hide_windows(window);  // the tabs, and what still works beside them, need a moment to end
+  }
+  if (!kk::gui::program_aside().finish(std::chrono::seconds(2))) {  // it reads a large folder or one that does not answer: it only reads
+    std::cout.flush();
+    std::_Exit(code);  // nothing is taken away from under it, and the program does not stay
+  }
   kk::gui::anim::shutdown();
   ImGui_ImplOpenGL3_Shutdown();
   ImGui_ImplGlfw_Shutdown();

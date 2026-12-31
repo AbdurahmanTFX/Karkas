@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstddef>
-#include <optional>
+#include <functional>
+#include <map>
 
 #include "kk/analysis/lexical.hpp"
 #include "kk/base/text.hpp"
@@ -124,26 +126,102 @@ bool stands_in(std::string_view line, const Word& w) {
   return false;
 }
 
-// What an import of this line names: `#include "curl/curl.h"`, `from 'node:fs'`, `require("ws")`.
-std::optional<std::string> imported(std::string_view language, std::string_view line) {
-  const auto text = base::trim(line);
-  const auto between = [&](std::size_t from, std::string_view open, std::string_view close) -> std::optional<std::string> {
-    const auto a = text.find_first_of(open, from);
-    if (a == std::string_view::npos) return std::nullopt;
-    const auto b = text.find_first_of(close, a + 1);
-    return b == std::string_view::npos ? std::nullopt : std::optional(std::string(text.substr(a + 1, b - a - 1)));
-  };
-  if (language == "cpp") return text.starts_with('#') && base::contains(text, "include") ? between(0, "<\"", ">\"") : std::nullopt;
-  if (language != "javascript") return std::nullopt;
-  auto at = text.find("require(");
-  if (at == std::string_view::npos) at = text.find("import(");
-  if (at == std::string_view::npos && (text.starts_with("import") || text.starts_with("export") || text.starts_with('}'))) {
-    at = text.starts_with("import") && !base::contains(text, " from ") ? 0 : text.find(" from ");
+// A name in the code that is imported, and where it stands in it.
+struct Import {
+  std::size_t at = 0;
+  std::string name;
+};
+
+std::size_t behind_space(std::string_view code, std::size_t i) {
+  while (i < code.size() && std::isspace(static_cast<unsigned char>(code[i])) != 0) ++i;
+  return i;
+}
+
+// What `word` stands before as a name of its own, `of(position behind it)`.
+void each_word(std::string_view code, std::string_view word, const std::function<void(std::size_t)>& of) {
+  for (auto at = code.find(word); at != std::string_view::npos; at = code.find(word, at + 1)) {
+    const auto after = at + word.size();
+    if ((at == 0 || (!in_name(code[at - 1]) && code[at - 1] != '.')) && (after == code.size() || !in_name(code[after]))) of(after);
   }
-  if (at == std::string_view::npos) return std::nullopt;
-  auto name = between(at, "'\"", "'\"");
-  if (name && name->starts_with("node:")) name = name->substr(5);
-  return name;
+}
+
+// `code` is `text` without its comments and without what stands in its strings, letter for letter at the same place: an import is looked for in
+// the one, its name read in the other.
+void header_imports(std::string_view text, std::string_view code, std::vector<Import>& out) {  // #include "curl/curl.h"
+  for (std::size_t from = 0; from < code.size();) {
+    const auto end = std::min(code.find('\n', from), code.size());
+    auto i = behind_space(code, from);
+    if (i < end && code[i] == '#') i = behind_space(code, i + 1);
+    else i = end;
+    if (i < end && code.substr(i).starts_with("include")) {
+      const auto a = code.find_first_of("<\"", i);
+      const auto b = a < end ? code.find(code[a] == '<' ? '>' : '"', a + 1) : std::string_view::npos;
+      if (b < end) out.push_back({a, std::string(text.substr(a + 1, b - a - 1))});
+    }
+    from = end + 1;
+  }
+}
+
+void script_imports(std::string_view text, std::string_view code, std::vector<Import>& out) {  // from 'node:fs', import 'x', import('x'), require('x')
+  for (const std::string_view word : {"from", "import", "require"}) {
+    each_word(code, word, [&](std::size_t after) {
+      auto i = behind_space(code, after);
+      const bool called = i < code.size() && code[i] == '(';
+      if (called ? word == "from" : word == "require") return;
+      if (called) i = behind_space(code, i + 1);
+      if (i >= code.size() || (code[i] != '\'' && code[i] != '"' && (code[i] != '`' || !called))) return;
+      const auto b = code.find(code[i], i + 1);
+      if (b == std::string_view::npos) return;
+      auto name = std::string(text.substr(i + 1, b - i - 1));
+      if (name.starts_with("node:")) name.erase(0, 5);
+      out.push_back({i, std::move(name)});
+    });
+  }
+}
+
+// `from os import path, system as s`: os.path and os.system, each where it stands; all of them: "os.*".
+void python_imports(std::string_view code, std::vector<Import>& out) {
+  each_word(code, "from", [&](std::size_t after) {
+    const auto word = [&](std::size_t& i, std::string_view more) {
+      const auto a = i;
+      while (i < code.size() && (in_name(code[i]) || more.find(code[i]) != std::string_view::npos)) ++i;
+      return std::string(code.substr(a, i - a));
+    };
+    auto i = behind_space(code, after);
+    const auto module = word(i, ".");
+    i = behind_space(code, i);
+    if (module.empty() || module.starts_with('.') || word(i, "") != "import") return;
+    i = behind_space(code, i);
+    const bool several = i < code.size() && code[i] == '(';  // over the ends of lines
+    if (several) ++i;
+    bool named = false;  // the name stands there, what follows says how it is called here
+    for (; i < code.size() && code[i] != ')' && code[i] != ';'; ++i) {
+      if (code[i] == '\\') i = std::min(code.find('\n', i), code.size() - 1);
+      else if (code[i] == '\n' && !several) return;
+      else if (code[i] == ',') named = false;
+      else if ((in_name(code[i]) || code[i] == '*') && !named) {
+        const auto at = i;
+        out.push_back({at, module + "." + word(i, "*")});
+        named = true;
+        --i;
+      }
+    }
+  });
+}
+
+std::vector<Import> imports_of(std::string_view language, std::string_view text, std::string_view code) {
+  std::vector<Import> out;
+  if (language == "cpp") header_imports(text, code, out);
+  else if (language == "javascript") script_imports(text, code, out);
+  else if (language == "python") python_imports(code, out);
+  return out;
+}
+
+// The code without comments and without what stands in its strings, but with the values in them: `${await fetch(url)}`.
+std::string code_of(const project::Language& lang, std::string_view text) {
+  auto parts = analysis::code_parts(lang, text);
+  for (const auto& [from, to] : parts.values) parts.code.replace(from, to - from, code_of(lang, text.substr(from, to - from)));
+  return std::move(parts.code);
 }
 
 bool is_module(std::string_view name, std::string_view module) { return name == module || (name.starts_with(module) && name[module.size()] == '/'); }
@@ -178,7 +256,7 @@ std::vector<std::string> long_words(std::string_view line) {
 // The files of the node a person has to be able to read: lines nobody can, keys, work left to whoever takes it.
 void read_file(const std::string& path, const std::string& text, std::vector<std::string>& out) {
   if (base::contains(text, std::string_view("\0", 1))) return out.push_back(path + " is no text: a node has only files people can read");
-  const auto lines = base::split(text, '\n', true);
+  const auto lines = base::split(text, '\n', false);  // the empty ones count
   for (std::size_t i = 0; i < lines.size(); ++i) {
     const auto at = fmt::format("{}:{}: ", path, i + 1);
     if (lines[i].size() > kLongestLine) out.push_back(fmt::format("{}a line of {} characters cannot be read, {} are the most", at, lines[i].size(), kLongestLine));
@@ -240,25 +318,29 @@ std::vector<Use> rights_used(const Node& n, std::string_view variant) {
   for (const auto& [path, text] : n.files) {
     const auto own = std::string(variant) + "/";
     if (!path.starts_with(own) || path.starts_with(own + "tests/") || path.starts_with(own + "example/")) continue;
-    const auto raw = base::split(text, '\n', true);
-    const auto code = base::split(analysis::code_parts(*lang, text).code, '\n', true);  // no comments, nothing out of strings
-    for (std::size_t i = 0; i < code.size(); ++i) {
-      std::vector<Use> here;
-      const auto add = [&](std::string_view right, std::string word) {
-        if (std::ranges::find(here, right, &Use::right) == here.end()) here.push_back({std::string(right), path, static_cast<int>(i) + 1, std::move(word)});
-      };
+    const auto code = code_of(*lang, text);
+    std::map<int, std::vector<Use>> uses;  // by line, each right once
+    const auto add = [&](int line, std::string_view right, std::string word) {
+      auto& here = uses[line];
+      if (std::ranges::find(here, right, &Use::right) == here.end()) here.push_back({std::string(right), path, line, std::move(word)});
+    };
+    const auto lines = base::split(code, '\n', false);  // the empty ones count
+    for (std::size_t i = 0; i < lines.size(); ++i) {
       for (const auto& w : kWords) {
-        if (w.language == language && stands_in(code[i], w)) add(w.right, std::string(w.word));
+        if (w.language == language && stands_in(lines[i], w)) add(static_cast<int>(i) + 1, w.right, std::string(w.word));
       }
-      if (!base::trim(code[i]).empty() && i < raw.size()) {
-        if (const auto name = imported(language, raw[i])) {
-          for (const auto& m : kModules) {
-            if (m.language == language && is_module(*name, m.name)) add(m.right, *name);
-          }
-        }
-      }
-      out.insert(out.end(), here.begin(), here.end());
     }
+    for (const auto& [at, name] : imports_of(language, text, code)) {
+      const auto line = static_cast<int>(std::count(code.begin(), code.begin() + static_cast<std::ptrdiff_t>(at), '\n')) + 1;
+      for (const auto& m : kModules) {
+        if (m.language == language && is_module(name, m.name)) add(line, m.right, name);
+      }
+      for (const auto& w : kWords) {  // what python calls os.system is imported from os by its name
+        if (w.language != language || language != "python" || !base::contains(w.word, ".")) continue;
+        if (name == w.word || (name.ends_with(".*") && w.word.starts_with(name.substr(0, name.size() - 1)))) add(line, w.right, std::string(w.word));
+      }
+    }
+    for (auto& [line, here] : uses) out.insert(out.end(), here.begin(), here.end());
   }
   return out;
 }

@@ -2,9 +2,12 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
+#include <thread>
 
 #include "kk/gui/ai_link.hpp"
 #include "kk/gui/i18n.hpp"
@@ -114,3 +117,24 @@ TEST_CASE("choices: each connection has its own group, and what cannot work here
   CHECK_FALSE(of("mine").models[0].usable);  // the client is Claude Code alone
   CHECK(of("strong").models[0].usable);
 }
+
+#ifndef _WIN32
+TEST_CASE("ai: nothing the look for AIs started goes on when its window is gone (T-0030)") {
+  namespace fs = std::filesystem;
+  using Clock = std::chrono::steady_clock;
+  const test::TempDir d("look");
+  const auto file = [&](const char* name) { return (d / name).string(); };
+  test::write(d / "bin/agy", "#!/bin/sh\ntrap \"touch '" + file("stopped") + "'; exit 1\" TERM INT\ntouch '" + file("asked") + "'\ni=0\nwhile [ $i -lt 150 ]; do sleep 0.1; i=$((i+1)); done\n");
+  fs::permissions(d / "bin/agy", fs::perms::owner_all);
+  const test::Env path("PATH", file("bin") + ":" + std::getenv("PATH")), data("XDG_DATA_HOME", file("data"));
+  auto closed = Clock::now();
+  {
+    const Window w("[models.other]\nprovider = \"mcp\"\nclient = \"agy\"\n");
+    for (const auto until = Clock::now() + std::chrono::seconds(20); !fs::exists(d / "asked") && Clock::now() < until;) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    REQUIRE(fs::exists(d / "asked"));  // it names its models for 15 seconds
+    closed = Clock::now();
+  }
+  CHECK(fs::exists(d / "stopped"));
+  CHECK(Clock::now() - closed < std::chrono::seconds(5));
+}
+#endif

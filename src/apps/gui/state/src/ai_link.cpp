@@ -11,7 +11,6 @@
 #include <set>
 #include <string>
 #include <system_error>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -182,11 +181,12 @@ void AiLink::start_scan() {
     const auto client = t.bound_client();
     if ((client == "agy" || client == "opencode") && models::known_client_models(client).empty()) unknown.insert(client);
   }
-  std::thread([unknown, state, alive, wake, root, cfg]() {
+  aside_.start([unknown, state, alive, wake, root, cfg](const Aside::Stopped& stopped) {
     models::DiscoverOptions opts;
     opts.project_root = root;
     opts.probe_local = true;
     opts.probe_timeout_ms = 350;
+    opts.stop = stopped;
     auto res = models::discover(opts);
     auto health = root.empty() ? models::AiHealth{} : models::check_ai_health(cfg, opts);
     {
@@ -199,12 +199,12 @@ void AiLink::start_scan() {
     }
     if (alive && alive->load() && wake) wake();
     for (const auto& client : unknown) {  // last: a client may take its time to answer
-      if (!models::client_models(client)) continue;
+      if (stopped() || !models::client_models(client, opts)) continue;
       std::lock_guard lk(state->mu);
       state->new_models = true;
     }
     if (!unknown.empty() && alive && alive->load() && wake) wake();
-  }).detach();
+  });
 }
 
 void AiLink::poll_scan() {

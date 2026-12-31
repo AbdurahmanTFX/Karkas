@@ -33,6 +33,9 @@ fn      pack_block(id) -> void
 fn      check_done(karkas) -> void
 fn      look_back(snapshot) -> void
 fn      go_back(snapshot) -> void
+fn      start(work) -> void
+fn      program_aside() -> Aside&
+fn      finish(most) -> bool
 call    analysis.cmake:has_own_cmake
 call    analysis.index:block
 call    analysis.index:open

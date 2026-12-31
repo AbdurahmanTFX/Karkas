@@ -98,6 +98,8 @@ Result<std::vector<std::string>> client_models(std::string_view client, const Di
   base::RunOptions run;
   run.argv = {program, "models"};
   run.timeout = std::chrono::seconds(20);
+  run.stop = opts.stop;
+  run.stop_time = std::chrono::seconds(1);
   auto r = base::run(run);
   if (!r) return std::unexpected(r.error());
   std::vector<std::string> out, lines;
@@ -260,7 +262,7 @@ DiscoveryResult discover(const DiscoverOptions& opts) {
     if (p.id == "jan") dir_found = fs::is_directory(home / "jan", ec) || fs::is_directory(cfg_home / "Jan", ec);
     d.installed = bin_found || dir_found;
 
-    if (opts.probe_local && http != nullptr && !probe_url.empty()) {
+    if (opts.probe_local && http != nullptr && !probe_url.empty() && !(opts.stop && opts.stop())) {
       HttpRequest req;
       req.url = probe_url;
       req.timeout_ms = opts.probe_timeout_ms;

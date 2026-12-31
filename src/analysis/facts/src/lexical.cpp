@@ -36,6 +36,31 @@ std::string lua_long_close(std::string_view s, std::size_t i) {
 
 }  // namespace
 
+std::size_t regex_end(const project::Language& lang, std::string_view text, std::size_t i, std::string_view before) {
+  if ((lang.id != "javascript" && lang.id != "typescript") || i >= text.size() || text[i] != '/') return i;
+  const auto name_char = [](char c) { return word_char(c) || c == '$'; };
+  while (!before.empty() && std::isspace(static_cast<unsigned char>(before.back())) != 0) before.remove_suffix(1);
+  if (!before.empty()) {  // behind a value it divides
+    const char c = before.back();
+    if (name_char(c)) {
+      static const std::set<std::string_view> kNoValue = {"return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "instanceof", "do", "else", "yield", "await"};
+      auto b = before.size();
+      while (b > 0 && name_char(before[b - 1])) --b;
+      if (!kNoValue.contains(before.substr(b)) || (b > 0 && before[b - 1] == '.')) return i;
+    } else if (std::string_view(")]}'\"`<").find(c) != npos || before.ends_with("++") || before.ends_with("--") || (c == '>' && !before.ends_with("=>"))) {
+      return i;
+    }
+  }
+  bool in_class = false;  // in [...] a "/" closes nothing
+  for (auto j = i + 1; j < text.size() && text[j] != '\n'; ++j) {
+    if (text[j] == '\\') ++j;
+    else if (text[j] == '[') in_class = true;
+    else if (text[j] == ']') in_class = false;
+    else if (text[j] == '/' && !in_class) return j + 1;
+  }
+  return i;
+}
+
 std::string masked(const project::Language& lang, std::string_view text, bool strings, const InsideString& inside) {
   std::string out(text);
   const std::size_t n = text.size();
@@ -116,6 +141,13 @@ std::string masked(const project::Language& lang, std::string_view text, bool st
       break;
     }
     if (done) continue;
+    if (c == '/') {
+      if (const auto e = regex_end(lang, text, i, std::string_view(out).substr(0, i)); e > i) {
+        if (strings) blank(i + 1, e - 1);
+        i = e;
+        continue;
+      }
+    }
     if (lua && c == '[') {
       auto close = lua_long_close(text, i);
       if (!close.empty()) {

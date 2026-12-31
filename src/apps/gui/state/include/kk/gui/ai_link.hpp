@@ -11,6 +11,7 @@
 
 #include "kk/base/error.hpp"
 #include "kk/gui/ai_choices.hpp"
+#include "kk/gui/aside.hpp"
 #include "kk/gui/worker.hpp"
 #include "kk/models/clients.hpp"
 #include "kk/models/discover.hpp"
@@ -115,6 +116,7 @@ class AiLink {
   std::string launch_now_;                   // who starts by itself here ("" = none): models::resolve_launch, ADR 0075, 0076
   std::vector<std::string> launch_clients_;  // the headless MCP clients ready for this project: models::launch_clients
   Said said_;
+  Aside aside_;  // the looks; the last member, so it waits for them first
 };
 
 }  // namespace kk::gui

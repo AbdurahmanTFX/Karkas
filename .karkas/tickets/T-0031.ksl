@@ -1,0 +1,8 @@
+@ticket T-0031
+kind    bug
+origin  agent
+status  open
+symptom A block in JavaScript with a quote or a backtick in a regular expression gets no formula: "its formula was not written: G1 has no evidence"
+fact    found at src/project/schema/src/piece.cpp:82
+fact    evidence const ticks = (s) => s.replace(/`/g, 1); put above the code of templates/shop/pager/javascript/pager.js, then shop take pager and approve in a page project: the note comes, in 0.5.0 too. The reader of Cuts (Text) takes the backtick in /`/g for the begin of a string and blanks the rest, so no function has an end. analysis.facts knows regular expressions since T-0029 (regex_end), project.schema lies below it and has a reader of its own.
+fact    block project.schema

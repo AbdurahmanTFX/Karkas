@@ -1,0 +1,15 @@
+@change C-0136
+from    mcp
+reason  The program waits for its threads before it ends (T-0030)
+status  approved
+--- diff
+~ @block apps.gui.work.model
++ fn      start(work) -> void
++ fn      finish() -> void
++ fn      program_aside() -> Aside&
+~ @block apps.gui.state
++ call    apps.gui.work.model:start
+~ @block apps.gui.pages
++ call    apps.gui.work.model:program_aside
+~ @block apps.gui.shell.program
++ call    apps.gui.work.model:finish

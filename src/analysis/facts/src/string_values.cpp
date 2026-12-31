@@ -119,17 +119,32 @@ class Strings {
   [[nodiscard]] std::size_t closed(std::size_t from, bool lines, int depth) const {
     int open = 0;
     const auto most = std::min(text_.size(), from + kLongest);
+    auto code = from;  // the end of the last code, without the space and the comments behind it
     for (auto i = from; i < most;) {
       const char c = text_[i];
       if (c == syntax_.close && open == 0) return i;
       if (c == '\n' && !lines) return npos;
+      if (c == '/' && (lang_.id == "javascript" || lang_.id == "typescript")) {
+        const bool rest = starts(i, "//");
+        if (rest || starts(i, "/*")) {
+          const auto end = rest ? text_.find('\n', i) : text_.find("*/", i + 2);
+          if (end == npos) return npos;
+          i = rest ? end : end + 2;
+          continue;
+        }
+        if (const auto end = regex_end(lang_, text_, i, text_.substr(from, code - from)); end > i) {
+          i = code = end;
+          continue;
+        }
+      }
       if (opens_string(i)) {
-        i = at(i, depth).end;
+        i = code = at(i, depth).end;
         continue;
       }
       if (c == '(' || c == '[' || c == '{') ++open;
       if ((c == ')' || c == ']' || c == '}') && --open < 0) return npos;
       ++i;
+      if (std::isspace(static_cast<unsigned char>(c)) == 0) code = i;
     }
     return npos;
   }

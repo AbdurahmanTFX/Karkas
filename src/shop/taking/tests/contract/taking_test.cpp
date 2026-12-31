@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <ranges>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -862,6 +864,25 @@ TEST_CASE("lay: what helps the tests of a script is loaded by them the same way 
   page.clean();
 }
 
+TEST_CASE("lay: a script keeps the shape of its code, also in a text of several lines (T-0029)") {
+  const Project page("html css javascript");
+  page.take({"data_table"});
+  const auto script = read(page.dir / "blocks/data_table/data_table.js"), given = read(test::source_dir() / "templates/shop/data_table/javascript/data_table.js");
+  const auto style = given.substr(given.find("const STYLE = `"), given.find("`;", given.find("const STYLE = `")) - given.find("const STYLE = `"));
+  REQUIRE(base::contains(style, "\n"));
+  CHECK(has(script, style));  // nothing is put into a text
+  const auto body = given.substr(given.find("export function show("));
+  std::string inside;
+  for (const auto& part : std::views::split(std::string_view(body).substr(7), '\n')) {
+    const std::string line(std::string_view(part.begin(), part.end()));
+    inside += line.empty() ? "\n" : "  " + line + "\n";
+  }
+  CHECK_MESSAGE(has(script, std::string(base::trim(inside))), script);
+  const auto test = read(page.dir / "blocks/data_table/tests/unit/small_document.js");
+  CHECK(test == read(test::source_dir() / "templates/shop/data_table/javascript/tests/unit/small_document.js"));
+  page.clean();
+}
+
 TEST_CASE("lay: C++ with its contract frozen") {
   const Project p("cpp");
   CHECK(p.take({"cache"}).files == std::vector<std::string>{"blocks/cache/api/cache.hpp", "blocks/cache/impl/cache.cpp", "blocks/cache/tests/contract/cache_test.cpp"});
@@ -1235,4 +1256,94 @@ TEST_CASE("alone: a node lies in a project of its own with what it works with, a
   for (const auto* id : {"login", "passwords", "sessions"}) CHECK_MESSAGE(s->find(id) != nullptr, id);
   for (const auto& b : s->blocks) CHECK_MESSAGE((b.kind == project::BlockKind::Entry || b.origin.value.starts_with("shop:")), b.id);  // the start of a new project
   CHECK_FALSE(std::filesystem::is_empty(at.path() / "look/blocks/login"));
+}
+
+namespace {
+
+// What Karkas up to 0.5.0 made of a file it laid into a page: every line without its indentation, those of a script two spaces in, texts too.
+std::string flat(const std::string& laid) {
+  std::string out;
+  bool script = false;
+  for (const auto& part : std::views::split(std::string_view(laid), '\n')) {
+    const std::string line(base::trim(std::string_view(part.begin(), part.end())));
+    if (std::string_view(part.begin(), part.end()) == "})();") script = false;
+    out += (script && !line.empty() ? "  " : "") + line + "\n";
+    if (line.starts_with("var ") && line.ends_with(" = (function () {")) script = true;
+  }
+  out.pop_back();
+  return out;
+}
+
+// A block in JavaScript of its own, with one function `made`, in as many versions as wanted.
+struct Script {
+  explicit Script(const std::string& code, const std::string& test = "import test from 'node:test';\nimport { made } from '../../dot.js';\n\ntest('dot.G1 it is drawn', () => {\n  made();\n});\n") {
+    write(dir / "words.ksl", "@words ours\ntype    picture_part \"a part of a picture\"\n");
+    give(1, code, test);
+  }
+  void give(int version, const std::string& code, const std::string& test) const {
+    write(dir / "dot/node.ksl", "@node dot\nru рисует\ngroup ours\nversion " + std::to_string(version) +
+                                    "\n\n@block dot\npurpose draws\nkind leaf\nfn made() -> text\ninv it is drawn\ngive dot.G1 computes(picture_part) ev=made\nproof dot.G1 \"it is drawn\"\n");
+    write(dir / "dot/javascript/dot.js", code);
+    write(dir / "dot/javascript/tests/unit/dot.test.js", test);
+  }
+  [[nodiscard]] shop::Catalogue open() const {
+    shop::Catalogue c;
+    shop::add_folder(c, dir.path());
+    REQUIRE_MESSAGE(c.problems.empty(), all(c.problems));
+    return c;
+  }
+  test::TempDir dir{"script"};
+};
+
+}  // namespace
+
+TEST_CASE("lay: code that was laid flat by an older Karkas is still the library's (T-0029)") {
+  for (const std::string id : {"cache", "data_table"}) {  // the second one has a text of several lines
+    CAPTURE(id);
+    const Project page("html css javascript");
+    page.take({id});
+    const auto file = page.dir / ("blocks/" + id + "/" + id + ".js"), test = page.dir / ("blocks/" + id + "/tests/unit/" + id + ".test.js");
+    for (const auto& f : {file, test}) write(f, flat(read(f)));
+    if (id == "data_table") {
+      const auto help = page.dir / "blocks/data_table/tests/unit/small_document.js";
+      write(help, flat(read(help)));
+    }
+    const auto card = page.dir / ("blocks/" + id + "/block.ksl");
+    std::filesystem::remove(card);  // the card is gone, its code lies there
+    page.apply(page.plan({id}).diff);
+    CHECK(page.schema().find(id) != nullptr);
+    write(file, read(file) + "// mine\n");
+    std::filesystem::remove(card);
+    CHECK(has(page.refusal({id}), "is there already and is not of the library"));
+  }
+}
+
+TEST_CASE("lay: flat code nobody wrote down is recorded as it stands, so a newer version can come (T-0029)") {
+  const Script library("export function made() {\n  return 1;\n}\n");
+  const Project page("html css javascript");
+  (void)took(page, library.open(), {"dot"});
+  const auto file = page.dir / "blocks/dot/dot.js", test = page.dir / "blocks/dot/tests/unit/dot.test.js";
+  for (const auto& f : {file, test}) write(f, flat(read(f)));
+  REQUIRE(std::filesystem::remove(page.dir / ".karkas/library.json"));
+  (void)laid_by(page, library.open());
+  REQUIRE(std::filesystem::exists(page.dir / ".karkas/library.json"));
+  library.give(2, "export function made() {\n  return 2;\n}\n", "import test from 'node:test';\n\ntest('dot.G1 it is drawn', () => {});\n");
+  (void)took(page, library.open(), {"dot"}, kRenew);
+  CHECK(has(read(file), "\n    return 2;\n"));
+}
+
+TEST_CASE("lay: what a script shows is turned however it is written, a text is left alone (T-0029)") {
+  const std::string html = "const html = {\n  text(x) {\n    return `<p>${String(x).replace(/\"/g, '&quot;')}</p>`;\n  },\n};\n";
+  const std::string text = "const HOW = `\nexport function no() {}\n  import x from './x.js';\n`;\nconst LINE = 'one \\\n  two';\nconst plain = (s) => s.replace(/`/g, '~');\n";
+  const Script library(html + text + "  export const more = 1;\nexport function made() {\n  return html.text(HOW + LINE + plain('`'));\n}\n",
+                       "import test from 'node:test';\n  import { made } from '../../dot.js'; \nconst HOW = `\nimport x from './x.js';\nexport function no() {}\n`;\n\ntest('dot.G1 it is drawn', () => {\n  made(HOW);\n});\n");
+  const Project page("html css javascript");
+  (void)took(page, library.open(), {"dot"});
+  const auto script = read(page.dir / "blocks/dot/dot.js"), test = read(page.dir / "blocks/dot/tests/unit/dot.test.js");
+  CHECK_MESSAGE(has(script, "\n    const more = 1;\n  function made() {\n    return html.text("), script);
+  CHECK(has(script, "`\nexport function no() {}\n  import x from './x.js';\n`;"));
+  CHECK(has(script, "'one \\\n  two';"));
+  CHECK(has(script, "return { more: more, made: made };"));
+  CHECK_MESSAGE(has(test, "\n  const { made } = require('../../dot.js');\nconst HOW = `\nimport x from './x.js';\nexport function no() {}\n`;\n"), test);
+  CHECK_FALSE(has(test, "module.exports"));
 }
