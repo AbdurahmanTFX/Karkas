@@ -530,6 +530,21 @@ TEST_CASE("mcp mode: sessions start outside the project, where each client finds
   CHECK_MESSAGE(base::contains(cx[8], "\"--only-agent\",\"--client\",\"codex\""), cx[8]);
 }
 
+TEST_CASE("mcp mode: a byte that is no UTF-8 in the name of the project or in what a turn holds ends nothing (T-0035)") {
+  test::TempDir d{"launch_bytes"};
+  const auto proj = d.path() / "caf\xe9";
+  std::error_code ec;
+  if (std::filesystem::create_directories(proj, ec)) {
+    project::Config cfg;
+    cfg.mcp_launch = "auto";
+    const models::RunLauncher l(proj, cfg, false, std::vector<std::string>{"opencode", "codex"});
+    CHECK(json::parse(test::read(l.workdir() / "opencode.json")).is_object());
+    auto t = waiting_turn(1);
+    t.client = "codex";
+    CHECK(base::contains(base::join(l.command_for(t), " "), "mcp_servers.karkas.args="));
+  }
+}
+
 TEST_CASE("mcp mode: an API tier's model goes only to the client of its vendor, the others run their own (ADR 0076)") {
   test::TempDir d{"launch_model"};
   project::Config cfg;

@@ -49,7 +49,7 @@ void stop_hook(const project::Config& cfg) {
   if (log.empty()) return;
   auto u = models::chat_usage(log);
   if (!u) return;
-  if (auto hint = models::chat_hint(cfg, *u); !hint.empty()) std::cout << json{{"systemMessage", hint}}.dump() << "\n";
+  if (auto hint = models::chat_hint(cfg, *u); !hint.empty()) std::cout << base::dump_json({{"systemMessage", hint}}) << "\n";
 }
 
 void read_hook(const project::Config& cfg, const fs::path& root) {
@@ -60,10 +60,8 @@ void read_hook(const project::Config& cfg, const fs::path& root) {
   if (file.empty()) return;
   const auto hint = models::read_hint(cfg, root, file, t.contains("offset") || t.contains("limit"));
   if (hint.empty()) return;
-  std::cout << json{{"hookSpecificOutput",
-                     {{"hookEventName", "PreToolUse"}, {"permissionDecision", "deny"}, {"permissionDecisionReason", hint}}}}
-                   .dump()
-            << "\n";
+  const json out = {{"hookSpecificOutput", {{"hookEventName", "PreToolUse"}, {"permissionDecision", "deny"}, {"permissionDecisionReason", hint}}}};
+  std::cout << base::dump_json(out) << "\n";
 }
 
 AutoRegister reg_chat([](CLI::App& cli, App& app) {

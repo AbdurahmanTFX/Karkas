@@ -165,7 +165,7 @@ RunLauncher::RunLauncher(fs::path root, project::Config cfg, bool ask, std::opti
   // The session's server says which client it serves (ADR 0056): it takes only the runs meant for that client.
   const json own = {{"type", "stdio"}, {"command", cli_}, {"args", server_args(root_, launch_client(cfg_))}};
   const json servers = {{"mcpServers", {{"karkas", own}}}};
-  if (auto r = base::write_file(dir_ / "mcp.json", servers.dump(2) + "\n"); !r) spdlog::warn("launch: {}", r.error().message);
+  if (auto r = base::write_file(dir_ / "mcp.json", base::dump_json(servers, 2) + "\n"); !r) spdlog::warn("launch: {}", r.error().message);
   // Launch "auto" (ADR 0076): each turn gets the client it is meant for among those of the project that start here.
   if (cfg_.mcp_launch == "auto") {
     if (ready) {
@@ -196,7 +196,7 @@ RunLauncher::RunLauncher(fs::path root, project::Config cfg, bool ask, std::opti
       continue;
     }
     fs::create_directories(at.parent_path(), ec);
-    if (auto r = base::write_file(at, file.dump(2) + "\n"); !r) spdlog::warn("launch: {}", r.error().message);
+    if (auto r = base::write_file(at, base::dump_json(file, 2) + "\n"); !r) spdlog::warn("launch: {}", r.error().message);
   }
 }
 
@@ -262,12 +262,12 @@ std::vector<std::string> RunLauncher::command_for(const McpTurn& t, const std::s
                                   "--skip-git-repo-check",
                                   "--json",  // its events name the tokens (ADR 0091)
                                   "-c",
-                                  "mcp_servers.karkas.command=" + json(cli_).dump(),
+                                  "mcp_servers.karkas.command=" + base::dump_json(cli_),
                                   "-c",
-                                  "mcp_servers.karkas.args=" + server_args(root_, "codex").dump()};
+                                  "mcp_servers.karkas.args=" + base::dump_json(server_args(root_, "codex"))};
     if (!effort.empty()) {
       a.emplace_back("-c");
-      a.push_back("model_reasoning_effort=" + json(effort).dump());
+      a.push_back("model_reasoning_effort=" + base::dump_json(effort));
     }
     if (own_model) {
       a.emplace_back("-m");
@@ -825,7 +825,7 @@ void RunLauncher::record_cost(const std::string& run, const Session& s, const st
     const bool by_client = s.named_model.empty() && !cfg_.prices.contains(model) && cfg_.prices.contains(client);
     if (auto usd = client_cost(cfg_, by_client ? client : model, t)) row["cost_usd"] = *usd;
   }
-  (void)base::append_file(dir_ / "costs.jsonl", row.dump() + "\n");
+  (void)base::append_file(dir_ / "costs.jsonl", base::dump_json(row) + "\n");
 }
 
 }  // namespace kk::models

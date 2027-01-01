@@ -95,7 +95,7 @@ VoidResult save_account(const Account& a, const fs::path& file) {
   fs::permissions(fresh, fs::perms::owner_read | fs::perms::owner_write, ec);
   if (ec) return fail("account", fmt::format("{} cannot be closed to others: {}", fresh.string(), ec.message()));
   const json j = {{"address", a.address}, {"key", a.key}, {"account", a.account}, {"login", a.login}, {"author", a.author}, {"moderator", a.moderator}};
-  if (const auto w = base::append_file(fresh, j.dump(1) + "\n"); !w) return w;
+  if (const auto w = base::append_file(fresh, base::dump_json(j, 1) + "\n"); !w) return w;
   fs::rename(fresh, file, ec);
   if (ec) return fail("account", fmt::format("{}: {}", file.string(), ec.message()));
   return {};

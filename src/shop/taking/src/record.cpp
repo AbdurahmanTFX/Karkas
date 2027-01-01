@@ -56,7 +56,7 @@ VoidResult write_record(const fs::path& root, const Record& record) {
     if (r.along) j[block]["along"] = true;
     if (r.forced != 0) j[block]["forced"] = r.forced;
   }
-  return base::write_file(record_file(root), j.dump(1) + "\n");
+  return base::write_file(record_file(root), base::dump_json(j, 1) + "\n");
 }
 
 Received received(const project::Schema& s, const project::Block& b, const Node& n, const std::string& variant) {

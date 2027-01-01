@@ -1,5 +1,6 @@
 #include "kk/gui/settings.hpp"
 
+#include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
@@ -192,7 +193,7 @@ bool save_settings(const GuiSettings& s) {
             {"os_windows", s.os_windows},
             {"floating", s.floating},
             {"layout", s.layout}};
-  return base::write_file(settings_path(), j.dump(2) + "\n").has_value();
+  return base::write_file(settings_path(), base::dump_json(j, 2) + "\n").has_value();
 }
 
 }  // namespace kk::gui

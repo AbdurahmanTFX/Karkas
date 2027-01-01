@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "kk/base/error.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/models/clients.hpp"
@@ -32,7 +33,7 @@ using json = nlohmann::json;
 std::string generic_mcp_snippet(const fs::path& project_root, const std::function<std::string(const std::string&)>& find_exe) {
   std::string kbin = karkas_cli_path(find_exe);
   json j = {{"mcpServers", {{"karkas", {{"command", kbin}, {"args", {"--project", project_root.string(), "mcp"}}}}}}};
-  return j.dump(2) + "\n";
+  return base::dump_json(j, 2) + "\n";
 }
 
 Result<McpConnectResult> connect_mcp_client(const fs::path& project_root, std::string_view client_id, const DiscoverOptions& env,

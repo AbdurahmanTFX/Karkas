@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <ranges>
 #include <set>
 #include <string>
@@ -1355,4 +1356,28 @@ TEST_CASE("lay: a text over the ends of lines of Windows is left alone too (T-00
   const auto script = base::replace_all(read(page.dir / "blocks/dot/dot.js"), "\r", "");
   CHECK_MESSAGE(has(script, "'one \\\n  two';"), script);
   CHECK_MESSAGE(has(script, "`\n  three\n`;"), script);
+}
+
+TEST_CASE("lay: a file whose name is no UTF-8 in a block of one's own (T-0035)") {
+  const Project p("python");
+  const auto lib = p.dir / "lib";
+  std::error_code ec;
+  std::filesystem::create_directories(lib, ec);
+  std::filesystem::copy(test::source_dir() / "templates/shop/cache", lib / "cache", std::filesystem::copy_options::recursive);
+  {
+    std::ofstream f(lib / "cache/python/caf\xe9.py");
+    if (!f) return;  // this system takes no such name
+    f << "def more():\n    return 1\n";
+  }
+  auto c = shop::dictionary();
+  shop::add_folder(c, lib);
+  REQUIRE(c.find("cache") != nullptr);
+  const auto plan = shop::plan_take(p.schema(), c, {"cache"}, {});
+  REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
+  p.apply(plan->diff);
+  for (int i = 0; i < 2; ++i) {  // and once more, what was brought being there
+    const auto l = shop::lay_code(p.dir.path(), c);
+    REQUIRE_MESSAGE(l, (l ? "" : l.error().str()));
+  }
+  CHECK(has(read(p.dir / "blocks/cache/caf\xe9.py"), "def more"));
 }

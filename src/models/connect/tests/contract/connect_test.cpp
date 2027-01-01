@@ -148,6 +148,36 @@ TEST_CASE("discover: connect_mcp_client merges client configs safely and sets mo
   CHECK(ja["mcpServers"]["karkas"]["command"] == "/usr/local/bin/karkas");
 }
 
+// JSON and TOML hold UTF-8 only: a path with another byte would come back as the path of another folder (T-0035).
+TEST_CASE("discover: a project in a folder whose name is no UTF-8 is connected to nobody, and the files of the clients stay as they are") {
+  test::TempDir tmp{"connect_bytes"};
+  const auto proj = tmp.path() / "caf\xe9";
+  std::error_code ec;
+  if (!std::filesystem::create_directories(proj, ec)) return;  // this system takes no such name
+  models::DiscoverOptions env;
+  env.home = tmp.path() / "home";
+  env.project_root = proj;
+  env.find_exe = [](const std::string& n) { return n == "karkas" ? "/usr/local/bin/karkas" : ""; };
+  const std::string other = "[mcp_servers.other]\ncommand = \"foo\"\n";
+  test::write(proj / ".codex" / "config.toml", other);
+  for (const std::string client : {"claude", "cursor", "vscode", "opencode", "codex", "agy"}) {
+    CAPTURE(client);
+    const auto r = models::connect_mcp_client(proj, client, env);
+    REQUIRE_FALSE(r);
+    CHECK_MESSAGE(base::contains(r.error().message, "UTF-8"), r.error().message);
+  }
+  CHECK(test::read(proj / ".codex" / "config.toml") == other);
+  CHECK_FALSE(std::filesystem::exists(proj / ".mcp.json"));
+  CHECK_FALSE(std::filesystem::exists(proj / ".cursor" / "mcp.json"));
+  CHECK_FALSE(std::filesystem::exists(proj / ".claude" / "settings.json"));
+  // What is only shown has the sign for an unknown one in its place.
+  CHECK(base::contains(models::generic_mcp_snippet(proj, env.find_exe), "caf\xEF\xBF\xBD"));
+  const auto cfg = project::load_config(proj);
+  REQUIRE(cfg);
+  const auto health = models::check_ai_health(*cfg, env);
+  CHECK(json::parse(models::discovery_to_json(models::discover(env), proj, &*cfg, &health))["project"]["root"].get<std::string>().ends_with("caf\xEF\xBF\xBD"));
+}
+
 TEST_CASE("discover: connecting Claude Code puts the digest into each new chat, its settings stay the user's (ADR 0087)") {
   const test::OwnAgents on;
   test::TempDir tmp{"claude_hook"};

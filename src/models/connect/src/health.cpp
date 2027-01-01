@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "kk/base/json_text.hpp"
 #include "kk/base/text.hpp"
 #include "kk/models/clients.hpp"
 #include "kk/models/discover.hpp"
@@ -394,7 +395,7 @@ std::string discovery_to_json(const DiscoveryResult& res, const fs::path& projec
                     {"detail", health->detail},
                     {"issues", health->issues}};
   }
-  return j.dump(2) + "\n";
+  return base::dump_json(j, 2) + "\n";
 }
 
 }  // namespace kk::models

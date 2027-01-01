@@ -69,7 +69,7 @@ VoidResult save_credentials(const HubCredentials& c, const fs::path& path) {
   json j = {{"hub", c.hub}, {"access_token", c.access_token}, {"refresh_token", c.refresh_token}, {"expires_at", c.expires_at}, {"user", c.user}};
   std::error_code ec;
   fs::create_directories(path.parent_path(), ec);
-  if (auto r = base::write_file(path, j.dump(2) + "\n"); !r) return r;
+  if (auto r = base::write_file(path, base::dump_json(j, 2) + "\n"); !r) return r;
   fs::permissions(path, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace, ec);
   if (ec) return kk::fail("hub", fmt::format("cannot restrict {} to its owner: {}", path.string(), ec.message()));
   return {};

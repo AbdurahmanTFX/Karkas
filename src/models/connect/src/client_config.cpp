@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "kk/base/error.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
@@ -25,6 +26,24 @@ namespace kk::models {
 
 namespace fs = std::filesystem;
 using json = nlohmann::json;
+
+namespace {
+
+VoidResult no_text(const fs::path& file) {
+  return kk::fail("mcp", fmt::format("{} is not written: it holds UTF-8 only, and the name of a folder on the way to the project or to karkas is none; rename that folder", file.string()));
+}
+
+// A byte that is no UTF-8 would come back as another one: the path of another folder.
+template <class J>
+VoidResult write_json(const fs::path& file, const J& j) {
+  const auto text = j.dump(2, ' ', false, J::error_handler_t::replace);
+  if (J::parse(text, nullptr, false) != j) return no_text(file);
+  std::error_code ec;
+  fs::create_directories(file.parent_path(), ec);
+  return base::write_file(file, text + "\n");
+}
+
+}  // namespace
 
 bool can_run(const DiscoverOptions& opts, const std::string& command) {
   if (command.empty()) return false;
@@ -128,7 +147,6 @@ bool claude_json_has_karkas(const fs::path& file, const fs::path& proj) {
 
 VoidResult merge_json_mcp_entry(const fs::path& file, std::string_view top_key, const json& server_obj) {
   std::error_code ec;
-  fs::create_directories(file.parent_path(), ec);
   json root = json::object();
   if (fs::is_regular_file(file, ec)) {
     auto text = base::read_file(file);
@@ -147,7 +165,7 @@ VoidResult merge_json_mcp_entry(const fs::path& file, std::string_view top_key, 
   // One karkas per client: an entry one level down (what `opencode mcp add` writes) is replaced where it stands.
   const bool nested = !top.contains("karkas") && top.contains("servers") && top["servers"].is_object() && top["servers"].contains("karkas");
   (nested ? top["servers"] : top)["karkas"] = server_obj;
-  return base::write_file(file, root.dump(2) + "\n");
+  return write_json(file, root);
 }
 
 VoidResult replace_json_command(const fs::path& file, std::string_view top_key, const std::string& command) {
@@ -169,11 +187,13 @@ VoidResult replace_json_command(const fs::path& file, std::string_view top_key, 
   } else {
     was = command;
   }
-  return base::write_file(file, root.dump(2) + "\n");
+  return write_json(file, root);
 }
 
 VoidResult merge_codex_toml_mcp(const fs::path& file, const std::string& karkas_bin, const fs::path& project_root,
                                     const std::string& client_id) {
+  const json paths = {karkas_bin, project_root.string()};
+  if (json::parse(base::dump_json(paths), nullptr, false) != paths) return no_text(file);
   std::error_code ec;
   fs::create_directories(file.parent_path(), ec);
   std::string text;
@@ -210,7 +230,7 @@ Result<bool> remove_json_mcp_entry(const fs::path& file, std::string_view top_ke
   }
   if (j[key].empty()) j.erase(key);
   if (!j.empty() && !(j.size() == 1 && j.contains("$schema"))) {
-    if (auto r = base::write_file(file, j.dump(2) + "\n"); !r) return std::unexpected(r.error());
+    if (auto r = write_json(file, j); !r) return std::unexpected(r.error());
     return true;
   }
   std::error_code ec;
@@ -247,8 +267,7 @@ Result<bool> edit_claude_settings(const fs::path& root, const std::function<bool
     if (fs::is_empty(file.parent_path(), ec)) fs::remove(file.parent_path(), ec);
     return true;
   }
-  fs::create_directories(file.parent_path(), ec);
-  if (auto r = base::write_file(file, j.dump(2) + "\n"); !r) return std::unexpected(r.error());
+  if (auto r = write_json(file, j); !r) return std::unexpected(r.error());
   return true;
 }
 
