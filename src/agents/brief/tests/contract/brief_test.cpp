@@ -161,6 +161,53 @@ TEST_CASE("brief: a role goes with the order of a block, for a subagent that kno
   CHECK(base::contains(order("sound"), "\nPlay every file once.\n"));
 }
 
+TEST_CASE("brief: an order does not contradict its role, and says what to give back") {
+  BriefRig rig;
+  const auto order = [&](const char* role, const char* block = "dsp.chain") {
+    const auto b = agents::make_brief(rig.p.path(), rig.schema, test::test_config(), rig.idx->snapshot(), {}, block, "", role);
+    return b ? *b : "error: " + b.error().message;
+  };
+  // Who changes the cards is not told to leave them alone, and builds nothing.
+  CHECK_FALSE_MESSAGE(base::contains(order("architect"), "Do not touch"), order("architect"));
+  CHECK_FALSE(base::contains(order("architect"), "Build and test"));
+  for (const char* role : {"worker", "tester", "checker", "finder", "designer"}) CHECK_MESSAGE(base::contains(order(role), "Do not touch: files of other blocks, the cards (block.ksl)"), role);
+  // A role of the project that does not say what to give back.
+  test::write(rig.p / ".karkas/roles/notes.md", "Read the names aloud.\n");
+  test::write(rig.p / ".karkas/roles/more.md", "---\nbase: notes\nedits: none\n---\nTwice.\n");
+  test::write(rig.p / ".karkas/roles/told.md", "Read.\nGive back: one word.\n");
+  test::write(rig.p / ".karkas/roles/sound.md", "---\nbase: checker\n---\nPlay it.\n");
+  CHECK(base::contains(order("notes"), "\nReport: "));
+  CHECK(base::contains(order("more"), "\nReport: "));
+  CHECK(base::contains(order("more", "dsp"), "\nReport: "));
+  CHECK_FALSE(base::contains(order("told"), "\nReport: "));
+  CHECK_FALSE(base::contains(order("sound"), "\nReport: "));
+  // What it may change stands in its file: said where that is why it gets no order.
+  CHECK(base::contains(order("notes", ""), "error: a notes works on one block: name it"));
+  CHECK(base::contains(order("notes", ""), "\"edits: none\" or \"edits: cards\" in .karkas/roles/notes.md: it may have a group or the project"));
+  CHECK_FALSE(base::contains(order("worker", ""), "edits:"));
+}
+
+TEST_CASE("brief: a block that has no tests yet says where they go") {
+  const auto told = [](const std::string& lang, const std::string& file, const char* role) {
+    test::TempDir d;
+    test::write(d / "project.ksl", "@project p\nlang    " + lang + "\n");
+    test::write(d / "blocks/money/block.ksl", "@block money\npurpose sums\nkind    leaf\nfn      total(items) -> int\ninv     a sum has no rest\n");
+    test::write(d / file, "\n");
+    const auto schema = project::load_schema(d.path());
+    REQUIRE_MESSAGE(schema, (schema ? "" : schema.error().str()));
+    auto idx = analysis::Index::open(d.path());
+    REQUIRE(idx);
+    REQUIRE((*idx)->update());
+    const auto b = agents::make_brief(d.path(), *schema, test::test_config(), (*idx)->snapshot(), {}, "money", "", role);
+    REQUIRE_MESSAGE(b, (b ? "" : b.error().str()));
+    return *b;
+  };
+  CHECK_MESSAGE(base::contains(told("python", "blocks/money/money.py", "tester"), "\nIts tests go to blocks/money/tests/unit/\n"), told("python", "blocks/money/money.py", "tester"));
+  CHECK(base::contains(told("cpp", "blocks/money/api/money.hpp", "worker"), "\nIts tests go to blocks/money/tests/contract/\n"));
+  CHECK_FALSE(base::contains(told("python", "blocks/money/tests/unit/test_money.py", "tester"), "Its tests go to"));
+  CHECK_FALSE(base::contains(told("python", "blocks/money/money.py", "finder"), "Its tests go to"));
+}
+
 TEST_CASE("brief: where the user's AI does the work the order of a block is that of the worker") {
   BriefRig rig;
   auto cfg = test::test_config();

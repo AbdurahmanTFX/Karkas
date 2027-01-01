@@ -333,6 +333,8 @@ TEST_CASE("tool: a project with uncut code tells the AI how to work in it, anoth
   write(old.root / "blocks/code/block.ksl", "@block code\npurpose the code as it was found\nkind leaf\nthread any\nfiles ./\nbox open\n");
   const auto said = old.served({{"kk_code", {{"block", "code"}}}});
   CHECK_MESSAGE(base::contains(said[0], "kk_cut the piece out first"), said[0]);
+  CHECK(base::contains(said[0], "8. Subagents"));
+  CHECK(base::contains(said[0], "9. Code nobody has cut"));  // each point has a number of its own
   CHECK(said[0].size() <= 2048);
   CHECK_MESSAGE(base::contains(said[1], "\"kk_cut\""), "the tool is offered");
   CHECK_MESSAGE(base::contains(said[2], "lib/"), said[2]);

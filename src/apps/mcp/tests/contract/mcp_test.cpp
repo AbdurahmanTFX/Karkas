@@ -335,6 +335,23 @@ TEST_CASE("mcp: the guide, the KSL reference and the write side") {
   CHECK(call("kk_changes", {{"id", "C-0001"}})["content"][0]["text"] == "@change C-0001");
 }
 
+TEST_CASE("mcp: a text that is no UTF-8 is an answer with signs in the place of what nobody can read") {
+  McpFixture f;
+  mcp::ServerOptions o;
+  o.model_for = [](const std::string& block, const std::string&) -> kk::Result<std::string> {
+    if (block == "bad") return kk::fail("model", "no \xF3\xEC here");
+    return std::string("# \xF1\xF3\xEC\ndef total():\n");
+  };
+  mcp::Server server(*f.idx, o);
+  for (const char* block : {"good", "bad"}) {
+    const json req = {{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/call"}, {"params", {{"name", "kk_model_for"}, {"arguments", {{"block", block}}}}}};
+    const auto out = json::parse(*server.handle(req.dump()));
+    INFO(out.dump());
+    REQUIRE(out.contains("result"));
+    CHECK(base::contains(out["result"]["content"][0]["text"].get<std::string>(), std::string(block) == "bad" ? " here" : "\ndef total():\n"));
+  }
+}
+
 TEST_CASE("mcp: kk_model_for is offered when wired and passes block and role") {
   McpFixture f;
   mcp::ServerOptions o;

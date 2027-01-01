@@ -1,0 +1,9 @@
+@change C-0143
+from    mcp
+reason  What a person made of a role stays theirs (review of ADR 0126)
+status  approved
+--- diff
+~ @block project.roles
++ inv     a role of Karkas is not given while a file of the project with its name cannot be read
+~ @block edit.init
++ inv     a file for Claude Code that a person changed is neither written nor removed

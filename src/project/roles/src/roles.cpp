@@ -18,6 +18,7 @@ namespace {
 
 constexpr std::string_view kFolder = ".karkas/roles";
 constexpr std::string_view kComeWithKarkas[] = {"architect", "worker", "tester", "checker", "finder", "designer"};
+constexpr std::size_t kMost = 64 * 1024;  // of a file
 constexpr std::string_view kEdits[] = {"block", "tests", "cards", "none"};
 
 bool is_name(std::string_view s) {
@@ -26,8 +27,24 @@ bool is_name(std::string_view s) {
          std::ranges::all_of(s, [&](char c) { return small(c) || (c >= '0' && c <= '9') || c == '-' || c == '_'; });
 }
 
+// Other letters would be unreadable for everybody who gets the order.
+bool is_utf8(std::string_view s) {
+  for (std::size_t i = 0; i < s.size();) {
+    const auto c = static_cast<unsigned char>(s[i++]);
+    if (c == 0 || (c >= 0x80 && c < 0xC2) || c > 0xF4) return false;
+    for (int more = c < 0x80 ? 0 : c < 0xE0 ? 1 : c < 0xF0 ? 2 : 3; more > 0; --more, ++i) {
+      if (i >= s.size() || (static_cast<unsigned char>(s[i]) & 0xC0) != 0x80) return false;
+    }
+  }
+  return true;
+}
+
 // The head between two lines "---", then the rules. What the head leaves out stays empty.
 Result<Role> read_role(std::string_view name, std::string_view raw) {
+  if (raw.size() > kMost) {
+    return kk::fail("role", fmt::format("it has {} KB, a role has at most {}: a subagent reads all of it before it begins", (raw.size() + 1023) / 1024, kMost / 1024));
+  }
+  if (!is_utf8(raw)) return kk::fail("role", "it is no UTF-8 text, save it as UTF-8");
   Role r;
   r.name = name;
   auto text = base::replace_all(std::string(raw), "\r\n", "\n");
@@ -110,7 +127,7 @@ Result<Role> whole(const Files& files, const std::string& name, std::vector<std:
     if (const auto* r = in(those_of_karkas(), name)) return *r;
     if (it == files.end()) return kk::fail("role", fmt::format("there is no role {} to stand on", name));
   }
-  if (again) return kk::fail("role", "it stands on itself");
+  if (again) return kk::fail("role", name == under.front() ? std::string("it stands on itself") : fmt::format("{}, on which it stands, stands on itself", name));
   if (!it->second || it->second->base.empty()) return it->second;
   Role r = *it->second;
   under.push_back(name);
@@ -132,6 +149,8 @@ Roles roles_of(const fs::path& root) {
     auto r = file ? whole(files, name) : file;
     if (!r) {
       out.problems.push_back(fmt::format("{}/{}.md: {}", kFolder, name, r.error().message));
+      out.broken.push_back(name);
+      std::erase_if(out.all, [&name](const Role& role) { return role.name == name; });
       continue;
     }
     if (r->edits.empty()) r->edits = "block";
@@ -165,7 +184,8 @@ std::string role_text(const Role& r) {
                                                     : "nothing. A trial goes into a folder outside of the project.";
   return fmt::format(
       "You are a subagent with one task. The MCP server \"karkas\" is the map of this project: a tree of blocks, each with a card that says what it "
-      "guarantees. Without the server the same in a terminal: `karkas view <block>`, `karkas code <block> <name>`, `karkas query locate <words>`.\n\n"
+      "guarantees. Without the server the same in a terminal: `karkas view <block>`, `karkas code <block> <name>`, `karkas query locate <words>`, "
+      "`karkas test <block>`, `karkas check`. kk_done is for the chat that gave you the task.\n\n"
       "Your role: {}, {}.\n{}\nYou may change: {}\n",
       r.name, r.what, r.text, may);
 }

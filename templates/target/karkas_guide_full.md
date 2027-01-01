@@ -200,7 +200,7 @@ kk_model_for <block> explains it.
 
 ## Roles for your own subagents
 Karkas starts nobody in mode tool. When your client has subagents, you decide who works, on which model, and what comes first.
-- kk_brief(role, block, task) gives the whole order, also for a subagent that has no Karkas: the role, what Karkas knows about the
+- kk_brief(role, block, task) gives the whole order, also for a subagent that has only a terminal: the role, what Karkas knows about the
   block, [fill] lines that are yours. Fill them with what you found and with numbers; an order with a [fill] left is not ready.
 - architect designs the cards. worker builds or repairs one block. tester writes tests from the card without copying the code. checker
   tries to break what somebody else wrote. finder looks for the cause of a bug and repairs nothing. designer looks at the pictures.

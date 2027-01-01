@@ -30,6 +30,7 @@ struct Role {
 struct Roles {
   std::vector<Role> all;              // those of Karkas first, then the project's by name
   std::vector<std::string> problems;  // files that are no role, each with the reason
+  std::vector<std::string> broken;    // their names; a role of Karkas with such a name is not in `all`: the project's rules would be missing
 };
 
 Roles roles_of(const std::filesystem::path& root);

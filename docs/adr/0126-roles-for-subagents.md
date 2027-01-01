@@ -19,10 +19,13 @@ most of it.
 4. **A project adds roles** in `.karkas/roles/<name>.md`, in git with the project: a head with `for`, `base`, `edits`, then the rules. `base` puts the
    rules of another role before them. A file with the name of a role that comes with Karkas takes its place, or adds to it with itself as `base`.
    A file that cannot be read is named with the reason in the list and hides no other. An unknown line in the head is such a reason: a `model:` that
-   is quietly left out would be believed.
+   is quietly left out would be believed. When such a file has the name of a role that comes with Karkas, that role is not given either: it would
+   look like the one of the project without its rules. Files that are no UTF-8 or longer than 64 KB are named as well.
 5. **Claude Code gets the same roles as files** `.claude/agents/karkas-<role>.md`, in mode tool in the place of the files of the tiers. They name no
    model. Roles that change no files have `disallowedTools: Edit, Write, NotebookEdit`. A role added later gets its file with the next `kk_brief`,
-   where Karkas has written files before. A file without the line `karkas:generated` belongs to a person and is neither written nor removed.
+   where Karkas has written files before. A file belongs to a person and is neither written nor removed when it has no line `karkas:generated`, when
+   it was changed since Karkas wrote it (that line ends with a hash of the rest) or when it lies under another name than the one it was made for. A
+   role whose file cannot be read keeps the subagent it had.
 6. **Karkas starts nobody and chooses no model.** The instructions say that a small task needs no subagent.
 
 ## Consequences

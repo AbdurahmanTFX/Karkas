@@ -98,7 +98,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     // Claude Code subagents are synced only when client = "claude" or .claude/agents/ already exists.
     if (cfg->mcp_claude_only() || std::filesystem::exists(root / ".claude" / "agents")) {
       if (auto g = edit::write_claude_agents(root, *cfg); g && !g->written.empty()) {
-        std::cout << "wrote the Claude Code subagents of the tiers (.claude/agents/): " << base::join(g->written, ", ") << "\n";
+        std::cout << "wrote the Claude Code subagents (.claude/agents/): " << base::join(g->written, ", ") << "\n";
       }
     }
   });

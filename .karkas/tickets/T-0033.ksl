@@ -1,0 +1,8 @@
+@ticket T-0033
+kind    bug
+origin  agent
+status  open
+symptom kk_review shows the diff of a file flattened: the lines lose their indentation, empty lines are left out and the mark of an unchanged line is gone, so a reviewer cannot judge Python or a moved block
+fact    found at src/agents/brief/src/brief.cpp make_review: auto lines = base::split(diff, char(10))
+fact    evidence base::split trims each part and skips empty ones by default; found while project.roles lost the indentation of its rules in the same way
+fact    block agents.brief

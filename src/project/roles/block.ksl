@@ -10,3 +10,4 @@ use     base.templates
 use     base.text
 inv     a role of the project that cannot be read is named with the reason, the others stay
 inv     Karkas names no model for a role and starts nobody
+inv     a role of Karkas is not given while a file of the project with its name cannot be read

@@ -26,9 +26,10 @@ namespace {
 void report(const Result<base::GenResult>& r) {
   if (!r) die(r.error().str());
   for (const auto& f : r->written) std::cout << "wrote " << f << "\n";
-  for (const auto& f : r->skipped) std::cout << "kept  " << f << " (hand-written)\n";
+  for (const auto& f : r->skipped) std::cout << "kept  " << f << " (yours)\n";
   for (const auto& f : r->removed) std::cout << "removed " << f << "\n";
-  if (r->written.empty() && r->skipped.empty() && r->removed.empty()) std::cout << "up to date\n";
+  for (const auto& p : r->problems) std::cout << "not renewed: " << p << "\n";
+  if (r->problems.empty() && r->written.empty() && r->skipped.empty() && r->removed.empty()) std::cout << "up to date\n";
 }
 
 AutoRegister reg_gen([](CLI::App& cli, App& app) {
@@ -37,7 +38,7 @@ AutoRegister reg_gen([](CLI::App& cli, App& app) {
   static std::string block = "all";
   static std::string version;
   static bool force = false;
-  cmd->add_option("what", what, "cmake | mocks | probe | skel | all | guide (Karkas block of AGENTS.md / CLAUDE.md) | agents (Claude Code subagents of the model tiers) | ci (a GitHub workflow with karkas check)")
+  cmd->add_option("what", what, "cmake | mocks | probe | skel | all | guide (Karkas block of AGENTS.md / CLAUDE.md) | agents (Claude Code subagents: of the roles, in modes api and mcp of the model tiers) | ci (a GitHub workflow with karkas check)")
       ->required()
       ->check(CLI::IsMember({"cmake", "mocks", "probe", "skel", "all", "guide", "agents", "ci"}));
   cmd->add_option("block", block, "block for mocks/skel (default: all)");

@@ -26,3 +26,4 @@ use     project.schema
 use     project.roles
 inv     init overwrites no file of the project
 inv     a file for Claude Code without the mark of Karkas is not touched
+inv     a file for Claude Code that a person changed is neither written nor removed

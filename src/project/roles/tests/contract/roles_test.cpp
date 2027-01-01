@@ -116,6 +116,50 @@ TEST_CASE("roles: a file that is no role is named and disturbs no other") {
   CHECK(nobody.error().message == "no role testr: architect, worker, tester, checker, finder, designer, good");
 }
 
+TEST_CASE("roles: a broken file with the name of a role of Karkas takes that role away, else its rules would be missing without a word") {
+  test::TempDir d;
+  test::write(d / ".karkas/roles/tester.md", "---\nbase: tester\nmodel: opus\n---\nWhole cents.\n");
+  const auto r = project::roles_of(d.path());
+  CHECK(names(r) == std::vector<std::string>{"architect", "worker", "checker", "finder", "designer"});
+  CHECK(r.broken == std::vector<std::string>{"tester"});
+  const auto tester = project::role_named(d.path(), "tester");
+  REQUIRE_FALSE(tester);
+  CHECK(tester.error().message == ".karkas/roles/tester.md: a head has for, base and edits, not model");
+}
+
+TEST_CASE("roles: what is no text and what is too long is named") {
+  test::TempDir d;
+  const auto file = [&](const std::string& name, const std::string& text) { test::write(d / ".karkas/roles" / name, text); };
+  file("win.md", "\xD1\xF3\xEC\xEC\xE0\n");                              // cp1251
+  file("wide.md", std::string("\xFF\xFE#\0 \0", 6));                      // UTF-16 of the Windows editor
+  file("wide_plain.md", std::string("#\0 \0a\0", 6));                      // the same without its mark
+  file("cut.md", "\xD0");
+  file("good.md", "Сумма: 1 €, 𝄞\n");
+  file("long.md", "x\n" + std::string(70 * 1024, 'y') + "\n");
+  const auto r = project::roles_of(d.path());
+  CHECK(r.all.size() == kSix.size() + 1);
+  const auto said = base::join(r.problems, "\n");
+  INFO(said);
+  for (const char* p : {"win.md: it is no UTF-8 text, save it as UTF-8", "wide.md: it is no UTF-8 text, save it as UTF-8", "wide_plain.md: it is no UTF-8 text, save it as UTF-8",
+                        "cut.md: it is no UTF-8 text, save it as UTF-8", "long.md: it has 71 KB, a role has at most 64: a subagent reads all of it before it begins"}) {
+    CHECK_MESSAGE(base::contains(said, p), p);
+  }
+}
+
+TEST_CASE("roles: the file that stands on itself is the one that is named") {
+  test::TempDir d;
+  const auto file = [&](const std::string& name, const std::string& base) { test::write(d / ".karkas/roles" / (name + ".md"), "---\nbase: " + base + "\n---\nx\n"); };
+  file("one", "two");
+  file("two", "three");
+  file("three", "one");
+  file("outside", "one");
+  const auto said = base::join(project::roles_of(d.path()).problems, "\n");
+  INFO(said);
+  CHECK(base::contains(said, "roles/one.md: it stands on itself"));
+  CHECK(base::contains(said, "roles/three.md: it stands on itself"));
+  CHECK(base::contains(said, "roles/outside.md: one, on which it stands, stands on itself"));
+}
+
 TEST_CASE("roles: a file of any editor is read") {
   test::TempDir d;
   test::write(d / ".karkas/roles/win.md", "\xEF\xBB\xBF---\r\nFor : a \"name\": with signs\r\nbase:\r\n\r\n---\r\nOne.\r\n---\r\nTwo.\r\n");
@@ -136,5 +180,7 @@ TEST_CASE("roles: what a subagent reads about itself is whole") {
   const project::Role r{.name = "money", .what = "counts", .edits = "tests", .text = "Whole cents.\n"};
   const auto t = project::role_text(r);
   CHECK(base::contains(t, "MCP server \"karkas\""));
+  CHECK(base::contains(t, "`karkas test <block>`, `karkas check`"));
+  CHECK(base::contains(t, "kk_done is for the chat that gave you the task"));  // the guide of the project asks everybody for it
   CHECK(base::contains(t, "\nYour role: money, counts.\nWhole cents.\n\nYou may change: the tests of the block, nothing else.\n"));
 }

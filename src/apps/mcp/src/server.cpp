@@ -443,12 +443,13 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
   return t;
 }
 
-std::string response(const json& id, const json& result) {
-  return json{{"jsonrpc", "2.0"}, {"id", id}, {"result", result}}.dump();
-}
+// A file in other letters than UTF-8 may lie in any answer: what nobody can read is shown as such, the rest arrives.
+std::string sent(const json& message) { return message.dump(-1, ' ', false, json::error_handler_t::replace); }
+
+std::string response(const json& id, const json& result) { return sent(json{{"jsonrpc", "2.0"}, {"id", id}, {"result", result}}); }
 
 std::string error(const json& id, int code, const std::string& message) {
-  return json{{"jsonrpc", "2.0"}, {"id", id}, {"error", {{"code", code}, {"message", message}}}}.dump();
+  return sent(json{{"jsonrpc", "2.0"}, {"id", id}, {"error", {{"code", code}, {"message", message}}}});
 }
 
 json text_result(const std::string& text, bool is_error) {

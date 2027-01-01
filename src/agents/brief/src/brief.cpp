@@ -114,6 +114,11 @@ std::string order_head(const project::Role& who, const std::string& what) {
          project::role_text(who) + "\n";
 }
 
+constexpr std::string_view kReport = "Report: files changed, test results, bugs noted, what you could not do, open questions — a few lines.\n";
+
+// A role of the project may forget to say what its subagent gives back.
+bool says_what_to_give(const project::Role& who) { return who.file.empty() || base::contains(who.text, "Give back"); }
+
 std::string the_roles(const fs::path& root) {
   const auto roles = project::roles_of(root);
   std::string out = "Roles for subagents. kk_brief(role, block, task) gives the whole order: fill its [fill] lines and hand it to a subagent of yours, on the model "
@@ -140,8 +145,9 @@ Result<std::string> wide_order(const project::Schema& schema, const project::Rol
   if (who.edits == "block" || who.edits == "tests") {
     if (names.size() > 8) names.resize(8);
     const auto ones = names.empty() ? std::string() : " (" + base::join(names, ", ") + ")";
-    return g != nullptr ? kk::fail("brief", fmt::format("{} is a group: a {} works on one of its blocks{}", g->id, who.name, ones))
-                        : kk::fail("brief", fmt::format("a {} works on one block: name it{}", who.name, ones));
+    const auto own = who.file.empty() ? std::string() : fmt::format(". With \"edits: none\" or \"edits: cards\" in {}: it may have a group or the project", who.file);
+    return g != nullptr ? kk::fail("brief", fmt::format("{} is a group: a {} works on one of its blocks{}{}", g->id, who.name, ones, own))
+                        : kk::fail("brief", fmt::format("a {} works on one block: name it{}{}", who.name, ones, own));
   }
   std::string out = order_head(who, g != nullptr ? "group " + g->id : "the project " + schema.project.name) + task_lines(task, who.edits == "cards");
   out += "Done when: [fill: observable checks]\n\n";
@@ -150,6 +156,7 @@ Result<std::string> wide_order(const project::Schema& schema, const project::Rol
   out += parts.empty() ? std::string("It has no blocks yet.\n") : "Its blocks (kk_view shows one with what is in it):\n" + list_lines(parts, 40);
   out += rule_lines(schema);
   out += "Only this task: another bug you notice is not repaired. Record it with kk_note_bug and name it at the end.\n";
+  if (!says_what_to_give(who)) out += kReport;
   return out;
 }
 
@@ -191,6 +198,10 @@ Result<std::string> make_brief(const fs::path& root, const project::Schema& sche
   out += files.empty() ? (b->external() ? "  (listed in the card, not written yet)\n" : project::flat_blocks(schema.project) ? fmt::format("  {}/ (not written yet), its tests in {}/{}/unit/\n", b->dir, b->dir, schema.project.dirs.tests)
                                                                                                        : fmt::format("  {}/{}/ {}/ {}/contract/\n", b->dir, schema.project.dirs.api, schema.project.dirs.impl, schema.project.dirs.tests))
                        : list_lines(files, 12);
+  const auto tests_in = fmt::format("{}/{}/", b->dir, schema.project.dirs.tests);
+  if (who && (builds || who->edits == "tests") && !b->external() && !files.empty() && std::ranges::none_of(files, [&](const std::string& f) { return f.starts_with(tests_in); })) {
+    out += fmt::format("Its tests go to {}{}/\n", tests_in, project::flat_blocks(schema.project) ? "unit" : "contract");
+  }
   std::vector<std::string> contract;
   for (const auto& p : b->ports) contract.push_back(project::format_port(p));
   if (!contract.empty()) out += "Contract:\n" + list_lines(contract, 24);
@@ -248,21 +259,24 @@ Result<std::string> make_brief(const fs::path& root, const project::Schema& sche
 
   auto st = project::StateStore(root).load();
   bool frozen = st && st->frozen_api.contains(b->id) && (b->external() || !project::flat_blocks(schema.project));
-  out += "Do not touch: files of other blocks, the cards (block.ksl)";
-  out += frozen ? ", this block's frozen api" : "";
-  out += ". A new block, link, port or function is a schema change: stop and report it instead.\n";
+  const bool designs = who && who->edits == "cards";  // it changes the cards and builds nothing
+  if (!designs) {
+    out += "Do not touch: files of other blocks, the cards (block.ksl)";
+    out += frozen ? ", this block's frozen api" : "";
+    out += ". A new block, link, port or function is a schema change: stop and report it instead.\n";
+  }
   out += rule_lines(schema);
   std::string tests = analysis::has_own_cmake(root)
                           ? (cfg.test_command.empty() ? std::string("the project's own build and ctest")
                                                       : "the project's own build, then `" + cfg.test_command + "`")
                           : project::flat_blocks(schema.project) ? "the block's tests" : "the block's contract tests";
-  out += fmt::format("Build and test: kk_run_tests {} ({}); kk_check must show 0 errors.\n", b->id, tests);
+  if (!designs) out += fmt::format("Build and test: kk_run_tests {} ({}); kk_check must show 0 errors.\n", b->id, tests);
   if (builds) out += "Visual result (drawing, effects, fonts, layout): render a preview image (the project's code, or a faithful "
          "mock-up of the same drawing), look at it, improve it, and give its path in the report — the work is accepted by "
          "that image.\n";
   out += "Only this task: another bug (another symptom, another cause) you notice is not fixed — record it with kk_note_bug and list it in "
          "the report. The same symptom, or the same cause by another way, belongs to the bug of this task.\n";
-  if (!who) out += "Report: files changed, test results, bugs noted, what you could not do, open questions — a few lines.\n";
+  if (!who || !says_what_to_give(*who)) out += kReport;
   return out;
 }
 

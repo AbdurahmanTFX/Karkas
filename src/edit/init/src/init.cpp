@@ -2,6 +2,7 @@
 
 #include "kk/base/error.hpp"
 #include "kk/base/generated.hpp"
+#include "kk/base/hash.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/platform.hpp"
 #include "kk/base/target_template.hpp"
@@ -199,6 +200,26 @@ struct AgentFile {
   std::string text;
 };
 
+// The mark of a file for Claude Code ends with the hash of all the rest: one that a person changed is theirs.
+constexpr std::string_view kStamp = " stamp=";
+
+std::string stamped(std::string text) {
+  if (const auto end = text.find(" -->", text.find(base::kGeneratedMarker)); end != std::string::npos) text.insert(end, std::string(kStamp) + base::xxh3_hex(text));
+  return text;
+}
+
+// Karkas wrote it under this name and nobody changed it since. One without a stamp is from before there were any.
+bool is_own(const fs::path& path, std::string_view raw) {
+  auto text = base::replace_all(std::string(raw), "\r\n", "\n");  // git on Windows
+  const auto mark = text.find(base::kGeneratedMarker);
+  if (mark == std::string::npos || !base::contains(text, fmt::format("\nname: {}\n", path.stem().string()))) return false;
+  const auto at = text.substr(0, text.find('\n', mark)).find(kStamp, mark);
+  if (at == std::string::npos) return true;
+  const auto stamp = text.substr(at + kStamp.size(), 16);
+  text.erase(at, kStamp.size() + stamp.size());
+  return stamp == base::xxh3_hex(text);
+}
+
 // The files of .claude/agents that Karkas wrote and may write again or take away.
 std::vector<fs::path> generated_agents(const fs::path& dir) {
   std::vector<fs::path> out;
@@ -206,7 +227,7 @@ std::vector<fs::path> generated_agents(const fs::path& dir) {
   for (auto it = fs::directory_iterator(dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
     auto n = it->path().filename().string();
     if (!n.starts_with("karkas-") || !n.ends_with(".md")) continue;
-    if (auto old = base::read_file(it->path()); old && base::contains(*old, base::kGeneratedMarker)) out.push_back(it->path());
+    if (auto old = base::read_file(it->path()); old && is_own(it->path(), *old)) out.push_back(it->path());
   }
   return out;
 }
@@ -237,9 +258,12 @@ Result<std::vector<AgentFile>> role_files(const fs::path& root) {
     auto what = r.what;
     if (!what.empty() && what.front() >= 'a' && what.front() <= 'z') what.front() = static_cast<char>(what.front() - 'a' + 'A');
     what += fmt::format(". Hand it the text of kk_brief(role=\"{}\", block, task) for a piece of work it can do alone.", r.name);
+    // Two braces are a place to be filled for the template, and a sign without a shape ends the head.
+    auto said = nlohmann::json(base::replace_all(what, "\x7F", " ")).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    said = base::replace_all(said, "{{", "{\\u007b");
     const bool only_reads = r.edits == "none" || r.edits == "cards";
     auto text = base::target_template("claude_role.md",
-                                {{"name", name}, {"role", r.name}, {"description", nlohmann::json(what).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace)},
+                                {{"name", name}, {"role", r.name}, {"description", said},
                                  {"limits", only_reads ? "\ndisallowedTools: Edit, Write, NotebookEdit" : ""},
                                  {"source", r.file.empty() ? "the role " + r.name : r.file}, {"text", project::role_text(r)}});
     if (!text) return std::unexpected(text.error());
@@ -257,18 +281,24 @@ Result<GenResult> write_claude_agents(const fs::path& root, const project::Confi
   std::set<std::string> wanted;
   const auto files = cfg.tool() ? role_files(root) : tier_files(root, cfg);
   if (!files) return std::unexpected(files.error());
-  for (const auto& [name, text] : *files) {
+  if (cfg.tool()) {  // a role that cannot be read keeps the subagent it had
+    const auto roles = project::roles_of(root);
+    out.problems = roles.problems;
+    for (const auto& name : roles.broken) wanted.insert("karkas-" + name + ".md");
+  }
+  for (const auto& [name, made] : *files) {
+    const auto text = stamped(made);
     wanted.insert(name + ".md");
     auto path = dir / (name + ".md");
     auto rel = base::rel_str(root, path);
     if (fs::exists(path, ec)) {
       auto old = base::read_file(path);
       if (!old) return std::unexpected(old.error());
-      if (!base::contains(*old, base::kGeneratedMarker)) {
+      if (!is_own(path, *old)) {
         out.skipped.push_back(rel);
         continue;
       }
-      if (*old == text) {
+      if (base::replace_all(*old, "\r\n", "\n") == text) {
         out.unchanged.push_back(rel);
         continue;
       }
