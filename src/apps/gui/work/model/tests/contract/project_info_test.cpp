@@ -49,7 +49,7 @@ TEST_CASE("project info: the card of a Python project and its commands (ADR 0082
   CHECK(f[2].section == "test");
   CHECK(f[2].key == "command");
   CHECK(f[2].value == "pytest -q");
-  CHECK(f[2].usual == "pytest");
+  CHECK(f[2].example == "pytest");
   CHECK(f[2].when_empty == WhenEmpty::NoTests);
 }
 
@@ -65,7 +65,9 @@ TEST_CASE("project info: C++ that Karkas builds, and C++ with its own CMakeLists
   CHECK(f[0].when_empty == WhenEmpty::GeneratedBuild);
   CHECK(f[1].when_empty == WhenEmpty::EntryProgram);
   CHECK(f[2].when_empty == WhenEmpty::GeneratedTests);
-  CHECK(f[0].usual.empty());
+  CHECK(f[0].example.empty());
+  CHECK(p.build == "cmake");
+  CHECK(p.missing.empty());  // Karkas writes it
 
   write(tmp.path() / "CMakeLists.txt", "cmake_minimum_required(VERSION 3.25)\nproject(wav CXX)\n");
   p = read_project_info(tmp.path());
@@ -104,4 +106,29 @@ TEST_CASE("project info: lang auto is settled by the code at the first build, an
 
   kk::test::TempDir empty;
   CHECK_FALSE(read_project_info(empty.path()).error.empty());
+}
+
+TEST_CASE("project info: the kinds of build of the main language, and the one the project has (ADR 0129)") {
+  kk::test::TempDir tmp;
+  write(tmp.path() / "project.ksl", "@project shop\nlang    js html css\n");
+  auto p = read_project_info(tmp.path());
+  CHECK(p.langs == std::vector<std::string>{"javascript", "html", "css"});
+  CHECK(p.build.empty());
+  REQUIRE_FALSE(p.kinds.empty());
+  CHECK(p.kinds.front().id == "node");
+  write(tmp.path() / "karkas.toml", "[project]\nbuild_command = \"yarn run build\"\n[test]\ncommand = \"yarn test\"\n");
+  p = read_project_info(tmp.path());
+  CHECK(p.build == "yarn");
+  CHECK(p.missing == "package.json");
+  CHECK(command_fields(p, kk::project::Config{})[1].example == "yarn start");
+
+  // C++ that Meson builds: no word of CMake.
+  write(tmp.path() / "project.ksl", "@project wav\nlang    cpp\nbuild   meson\n");
+  write(tmp.path() / "CMakeLists.txt", "cmake_minimum_required(VERSION 3.25)\nproject(wav CXX)\n");
+  write(tmp.path() / "karkas.toml", "[project]\nbuild_command = \"meson setup build && meson compile -C build\"\n[test]\ncommand = \"meson test -C build\"\n");
+  p = read_project_info(tmp.path());
+  CHECK(p.build == "meson");
+  CHECK(p.missing == "meson.build");
+  CHECK_FALSE(p.own_cmake);
+  CHECK_FALSE(p.generated);
 }

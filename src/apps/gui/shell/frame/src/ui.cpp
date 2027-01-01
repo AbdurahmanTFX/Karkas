@@ -93,7 +93,7 @@ bool Ui::draw(const std::shared_ptr<const Model>& model, const std::function<voi
   ai_.poll_scan();
   ai_pages_.poll();
   if (s_.only_looks()) s_.shown.chat = false;  // nobody works here
-  s_.tool = ai_.cfg().tool() && !s_.notes;
+  s_.tool = ai_.cfg().tool();
   editor_.begin_frame(m);
   if (m != nullptr) {
     canvas_.begin_frame(*m);

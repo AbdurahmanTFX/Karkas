@@ -42,6 +42,7 @@
 #include "kk/models/http.hpp"
 #include "kk/models/presets.hpp"
 #include "kk/project/config.hpp"
+#include "kk/project/own_agents.hpp"
 #include "kk/project/schema.hpp"
 
 namespace kk::gui {
@@ -265,6 +266,7 @@ void AiPages::connections() {
   // The AIs of this project ([models.*]).
   if (!ai_.cfg().tool()) chosen_ais();
   on_this_computer();
+  if (!project::own_agents_on()) snippet();  // else on the page "MCP", with who does the work (docs/adr/0128)
 }
 
 void AiPages::chosen_ais() {
@@ -382,7 +384,7 @@ void AiPages::on_this_computer() {
 
 void AiPages::levels(const Model* m) {
   const float combo_w = ImGui::GetFontSize() * 25;
-  if (ai_.cfg().models.empty()) {
+  if (ai_.cfg().tool() ? ai_.choices().empty() : ai_.cfg().models.empty()) {
     if (ui::empty_state(Icon::Chip, tr("No AI connected yet"), tr("Connections"))) s_.shown.page = SettingsPage::AiConnect;
     return;
   }
@@ -428,58 +430,62 @@ void AiPages::levels(const Model* m) {
     const auto it = map.find(key);
     return it == map.end() ? std::string() : it->second;
   };
-  // Roles ([roles] or [mcp.roles]): what works where nothing closer is chosen.
   std::string pick;
-  auto unset = ai_.cfg();  // the assistant goes by the other choices until it has its own (docs/adr/0098)
-  unset.roles.erase("assistant");
-  const std::string chat_tier = unset.assistant_tier();
-  titled(tr("By role"));
-  for (const auto& r : kRoles) {
-    auto it = ai_.cfg().roles.find(r.id);
-    const std::string cur = it == ai_.cfg().roles.end() || it->second == "auto" ? "" : it->second;
-    const float w = ui::row({.name = tr(r.name), .note = tr(r.does), .control = combo_w});
-    const bool as_worker = std::string_view(r.id) == "repair" || std::string_view(r.id) == "builder";  // without its own it is the worker's (docs/adr/0085, 0092)
-    const std::string by_default = std::string_view(r.id) == "assistant" ? chat_tier : std::string(r.own);
-    const std::string own = fmt::format(fmt::runtime(tr("{} by default")), ai_.cfg().tier(by_default) == nullptr ? by_default : ai_.tier_label(by_default));
-    const auto* works = ai_.cfg().tier(cur);  // what "as usual" is here, when the AI has a level of its own
-    const std::string usual = works == nullptr || works->effort.empty() ? std::string(tr("as usual")) : fmt::format(fmt::runtime(tr("as usual: {}")), effort_name(works->effort));
-    if (combo(std::string("role_") + r.id, cur, *r.own != '\0' || std::string_view(r.id) == "assistant" ? own.c_str() : as_worker ? tr("as the worker") : tr("auto, by size of the task"), w, &pick, "", r.id,
-              said(ai_.cfg().role_effort, std::string(r.id)), usual.c_str()))
-      ai_.set_pin("roles", r.id, pick.empty() ? "auto" : pick);
-  }
-  ui::group_end();
+  const bool tool = ai_.cfg().tool();  // the AIs of the user: each may have blocks of its own, there are no roles and no levels (docs/adr/0131)
+  if (!tool) {
+    // Roles ([roles] or [mcp.roles]): what works where nothing closer is chosen.
+    auto unset = ai_.cfg();  // the assistant goes by the other choices until it has its own (docs/adr/0098)
+    unset.roles.erase("assistant");
+    const std::string chat_tier = unset.assistant_tier();
+    titled(tr("By role"));
+    for (const auto& r : kRoles) {
+      auto it = ai_.cfg().roles.find(r.id);
+      const std::string cur = it == ai_.cfg().roles.end() || it->second == "auto" ? "" : it->second;
+      const float w = ui::row({.name = tr(r.name), .note = tr(r.does), .control = combo_w});
+      const bool as_worker = std::string_view(r.id) == "repair" || std::string_view(r.id) == "builder";  // without its own it is the worker's (docs/adr/0085, 0092)
+      const std::string by_default = std::string_view(r.id) == "assistant" ? chat_tier : std::string(r.own);
+      const std::string own = fmt::format(fmt::runtime(tr("{} by default")), ai_.cfg().tier(by_default) == nullptr ? by_default : ai_.tier_label(by_default));
+      const auto* works = ai_.cfg().tier(cur);  // what "as usual" is here, when the AI has a level of its own
+      const std::string usual = works == nullptr || works->effort.empty() ? std::string(tr("as usual")) : fmt::format(fmt::runtime(tr("as usual: {}")), effort_name(works->effort));
+      if (combo(std::string("role_") + r.id, cur, *r.own != '\0' || std::string_view(r.id) == "assistant" ? own.c_str() : as_worker ? tr("as the worker") : tr("auto, by size of the task"), w, &pick, "", r.id,
+                said(ai_.cfg().role_effort, std::string(r.id)), usual.c_str()))
+        ai_.set_pin("roles", r.id, pick.empty() ? "auto" : pick);
+    }
+    ui::group_end();
 
-  // Levels ([levels] or [mcp.levels]).
-  int max_level = 1;
-  std::map<int, std::vector<std::string>> at_level;
-  if (m != nullptr && m->snap) {
-    for (const auto& b : m->snap->blocks) {
-      const int lv = project::block_level(b.id);
-      max_level = std::max(max_level, lv);
-      at_level[lv].push_back(std::string(project::last_segment(b.id)));
+    // Levels ([levels] or [mcp.levels]).
+    int max_level = 1;
+    std::map<int, std::vector<std::string>> at_level;
+    if (m != nullptr && m->snap) {
+      for (const auto& b : m->snap->blocks) {
+        const int lv = project::block_level(b.id);
+        max_level = std::max(max_level, lv);
+        at_level[lv].push_back(std::string(project::last_segment(b.id)));
+      }
     }
-  }
-  for (const auto& [lv, t] : ai_.cfg().levels) max_level = std::max(max_level, lv);
-  max_level = std::min(16, max_level + extra_levels_);
-  titled(tr("By level, before the role"));
-  for (int lv = 0; lv <= max_level; ++lv) {
-    std::string what = lv == 0 ? std::string(tr("the whole project")) : std::string();
-    if (lv > 0) {
-      auto& names = at_level[lv];
-      std::sort(names.begin(), names.end());
-      names.erase(std::unique(names.begin(), names.end()), names.end());
-      what = base::join(names, ", ");
+    for (const auto& [lv, t] : ai_.cfg().levels) max_level = std::max(max_level, lv);
+    max_level = std::min(16, max_level + extra_levels_);
+    titled(tr("By level, before the role"));
+    for (int lv = 0; lv <= max_level; ++lv) {
+      std::string what = lv == 0 ? std::string(tr("the whole project")) : std::string();
+      if (lv > 0) {
+        auto& names = at_level[lv];
+        std::sort(names.begin(), names.end());
+        names.erase(std::unique(names.begin(), names.end()), names.end());
+        what = base::join(names, ", ");
+      }
+      auto it = ai_.cfg().levels.find(lv);
+      const float w = ui::row({.name = fmt::format(fmt::runtime(tr("Level {}")), lv), .note = what, .control = combo_w});
+      if (combo("lv" + std::to_string(lv), it == ai_.cfg().levels.end() ? "" : it->second, tr("by role"), w, &pick, "levels", std::to_string(lv), said(ai_.cfg().level_effort, lv), tr("by role")))
+        ai_.set_pin("levels", std::to_string(lv), pick);
     }
-    auto it = ai_.cfg().levels.find(lv);
-    const float w = ui::row({.name = fmt::format(fmt::runtime(tr("Level {}")), lv), .note = what, .control = combo_w});
-    if (combo("lv" + std::to_string(lv), it == ai_.cfg().levels.end() ? "" : it->second, tr("by role"), w, &pick, "levels", std::to_string(lv), said(ai_.cfg().level_effort, lv), tr("by role")))
-      ai_.set_pin("levels", std::to_string(lv), pick);
+    if (max_level < 16 && ui::row_button("add_lvl", Icon::Plus, tr("One level deeper"))) ++extra_levels_;
+    ui::group_end();
   }
-  if (max_level < 16 && ui::row_button("add_lvl", Icon::Plus, tr("One level deeper"))) ++extra_levels_;
-  ui::group_end();
 
   // Blocks ([blocks] or [mcp.blocks]).
-  titled(tr("By block with everything inside it, before all"));
+  const char* otherwise = tool ? tr("the AI you talk to") : tr("by level");
+  titled(tool ? tr("By block, with everything inside it") : tr("By block with everything inside it, before all"));
   const float cross = ui::icon_button_width(Icon::Close, nullptr);
   auto pins = ai_.cfg().block_tiers;  // set_pin reloads cfg_
   for (const auto& [b, level] : ai_.cfg().block_effort) pins.try_emplace(b);
@@ -487,7 +493,7 @@ void AiPages::levels(const Model* m) {
     ImGui::PushID(b.c_str());
     const bool known = m == nullptr || !m->snap || m->snap->block(b) != nullptr;
     const float w = ui::row({.name = b, .note = known ? std::string() : std::string(tr("no such block")), .control = combo_w + cross + 4, .icon = Icon::Cube, .note_color = theme::kOrange});
-    if (combo("bk", t, tr("by level"), w - cross - 4, &pick, "blocks", b, said(ai_.cfg().block_effort, b), tr("by level"))) ai_.set_pin("blocks", b, pick);
+    if (combo("bk", t, otherwise, w - cross - 4, &pick, "blocks", b, said(ai_.cfg().block_effort, b), tool ? tr("as usual") : otherwise)) ai_.set_pin("blocks", b, pick);
     ImGui::SameLine(0, 4);
     if (ui::icon_button("bk_x", Icon::Close, tr("Remove"))) {
       if (!t.empty()) ai_.set_pin("blocks", b, "");
@@ -495,12 +501,13 @@ void AiPages::levels(const Model* m) {
     }
     ImGui::PopID();
   }
+  const auto offered = tool ? ai_.choices().front().models.front().tier : ai_.cfg().models.begin()->first;  // a block that is added begins with it
   if (m != nullptr && m->snap && !m->snap->blocks.empty()) {
     if (ui::row_button("pin_block", Icon::Plus, tr("Choose a block"))) ImGui::OpenPopup("pin_block_menu");
     ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 18, 0), ImVec2(ImGui::GetFontSize() * 30, ImGui::GetFontSize() * 24));
     if (ImGui::BeginPopup("pin_block_menu")) {
       for (const auto& b : m->snap->blocks) {
-        if (!pins.contains(b.id) && ImGui::MenuItem(b.id.c_str())) ai_.set_pin("blocks", b.id, ai_.cfg().models.begin()->first);
+        if (!pins.contains(b.id) && ImGui::MenuItem(b.id.c_str())) ai_.set_pin("blocks", b.id, offered);
       }
       ImGui::EndPopup();
     }

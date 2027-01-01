@@ -77,18 +77,12 @@ source of truth and the code follows them. MCP server "karkas" (without it: `kar
   same cause by another way, is the bug you repair: repair it too, or report it as fixed in part.
 - Done means: kk_check shows 0 errors and kk_run_tests passes, except the failures it lists as
   known (they have open tickets; fix one only if it is your task).
-- kk_view ends with the model line of the block. On another model, hand larger work on that block
-  (new functions, a whole leaf) to the named subagent: start the brief with kk_brief, fill every
-  [fill] line with concrete numbers and checks, and accept the work only after kk_review (visual
-  work: a visual spec in numbers, and you look at the preview image it delivers). Fixes of a few
-  lines you do yourself (kk_guide: Models and delegation).
+- You do the work yourself: Karkas starts nobody. For a subagent of your own kk_brief(role, block, task)
+  gives the whole order (fill every [fill] line with numbers and checks, accept the work after kk_review;
+  visual work: you look at the preview image it delivers); kk_brief alone lists the roles. A block may have
+  an AI of its own: kk_view says it (ITS AI) and how that one gets the work.
 - Any language: `lang` of project.ksl names the project's languages (`lang python`, `lang javascript html css`, `lang cpp`, or `lang auto` — pick the best stack on L0 design). Outside C/C++ a file is its own api: put block files directly in `src/<id>/` (no `include/*.hpp` needed), and its public names (`export`, `pub`, ...) are the contract.
 - Build & tests: for C++ Karkas generates CMake/doctest; for other languages or own builds, `kk_run_tests` runs `[project] build_command` (if set) and `[test] command` of karkas.toml.
-- Mode mcp (`[agents] mode = "mcp"`): Karkas's own agents do the larger work, your MCP client answers
-  their turns — a task goes to kk_task, a bug to kk_debug, and each run that waits is served via
-  kk_agent_next / kk_agent_act (or handed to the named subagent karkas-<tier> in Claude Code). Small
-  repairs you make yourself, as above. You answer for what you report: read, build and test what you
-  need for it, before and after the agents (kk_guide: Agents through MCP).
 
 Answer the user in the language they write in.
 <!-- karkas:end -->

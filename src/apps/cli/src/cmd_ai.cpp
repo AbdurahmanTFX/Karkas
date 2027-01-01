@@ -21,6 +21,7 @@
 #include "kk/models/hub.hpp"
 #include "kk/models/presets.hpp"
 #include "kk/project/config.hpp"
+#include "kk/project/own_agents.hpp"
 #include "kk/project/project_files.hpp"
 
 namespace kk::cli {
@@ -43,7 +44,8 @@ void print_scan_text(const models::DiscoveryResult& res, const fs::path& root, c
     std::cout << "\n";
   }
 
-  std::cout << "API providers:\n";
+  const bool apis = project::own_agents_on();  // docs/adr/0128
+  if (apis) std::cout << "API providers:\n";
   int shown_apis = 0;
   for (const auto& a : res.apis) {
     if (!show_all && !a.ready && !a.installed) continue;
@@ -55,12 +57,12 @@ void print_scan_text(const models::DiscoveryResult& res, const fs::path& root, c
                                a.default_cheap);
     }
   }
-  if (shown_apis == 0) {
+  if (apis && shown_apis == 0) {
     std::cout << "  (none detected — set an API key env var like DEEPSEEK_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY,\n"
                  "   or start Ollama / LM Studio; run `karkas ai --all` to list all supported providers)\n";
   }
 
-  std::cout << "\nMCP clients:\n";
+  std::cout << (apis ? "\n" : "") << "MCP clients:\n";
   int shown_clients = 0;
   for (const auto& c : res.clients) {
     if (!show_all && !c.found && !c.connected) continue;
@@ -73,7 +75,9 @@ void print_scan_text(const models::DiscoveryResult& res, const fs::path& root, c
   }
 
   std::cout << "\nConnect to this project:\n";
-  if (const auto* best = res.best_api()) {
+  if (!apis) {
+    // Only the clients are left.
+  } else if (const auto* best = res.best_api()) {
     std::cout << fmt::format("  API: karkas ai use {}\n", best->preset_id);
   } else {
     std::cout << "  API: karkas ai use <deepseek|openai|gemini|openrouter|anthropic|ollama|lmstudio>\n";
@@ -92,7 +96,7 @@ void print_scan_text(const models::DiscoveryResult& res, const fs::path& root, c
   } else {
     std::cout << "  MCP: every MCP client found here is connected\n";
   }
-  if (cfg != nullptr && !cfg->models.empty()) {
+  if (cfg != nullptr && !cfg->models.empty() && !(cfg->tool() && !apis)) {
     std::cout << "\nConnected AIs ([models.*], assign them per level or block: karkas-gui Project -> AI, or [levels] / [blocks]):\n";
     for (const auto& [name, t] : cfg->models) {
       std::string what = t.is_mcp() ? fmt::format("MCP  {}", t.bound_client().empty() ? std::string("any client")
@@ -175,11 +179,13 @@ AutoRegister reg_hub([](CLI::App& cli, App& /*app*/) {
 });
 
 AutoRegister reg_ai([](CLI::App& cli, App& app) {
-  auto* cmd = cli.add_subcommand("ai", "discover available AI providers (API keys, local servers, MCP clients) and connect them");
+  const bool apis = project::own_agents_on();  // docs/adr/0128
+  auto* cmd = cli.add_subcommand("ai", apis ? "discover available AI providers (API keys, local servers, MCP clients) and connect them"
+                                            : "find the AIs of this computer that can use Karkas (Claude Code, Cursor, Codex, ...) and connect them");
   static bool show_all = false;
   static bool as_json = false;
   static bool no_probe = false;
-  cmd->add_flag("--all", show_all, "list all supported providers and clients, not only detected ones");
+  cmd->add_flag("--all", show_all, "list all that are supported, not only detected ones");
   cmd->add_flag("--json", as_json, "output machine-readable JSON");
   cmd->add_flag("--no-probe", no_probe, "skip probing local HTTP servers (Ollama, LM Studio, ...)");
 
@@ -210,6 +216,7 @@ AutoRegister reg_ai([](CLI::App& cli, App& app) {
   static std::string preset_id;
   static std::string single_model, strong_model, medium_model, cheap_model;
   static bool use_no_probe = false;
+  if (!apis) use->group("");  // not shown; it says why
   use->add_option("provider", preset_id, "provider id (deepseek, openai, gemini, openrouter, anthropic, groq, mistral, xai, ollama, lmstudio, llamacpp, vllm, jan)")
       ->required();
   use->add_option("--model", single_model, "use this model for all three tiers (strong/medium/cheap)");
@@ -218,6 +225,7 @@ AutoRegister reg_ai([](CLI::App& cli, App& app) {
   use->add_option("--cheap", cheap_model, "model for the cheap tier");
   use->add_flag("--no-probe", use_no_probe, "do not probe local server for live model list");
   use->callback([&app] {
+    if (!project::own_agents_on()) die(project::kOwnAgentsOff);
     fs::path root = app.root();
     models::DiscoverOptions opts;
     opts.project_root = root;
@@ -248,14 +256,16 @@ AutoRegister reg_ai([](CLI::App& cli, App& app) {
   });
 
   // karkas ai connect <client>
-  auto* connect = cmd->add_subcommand("connect", "register `karkas mcp` in an AI client. Where the agents of Karkas work, also add its MCP tier and switch the "
-                                                 "project to MCP mode (--keep-mode: only add the tier)");
+  auto* connect = cmd->add_subcommand("connect", apis ? "register `karkas mcp` in an AI client. Where the agents of Karkas work, also add its MCP tier and switch the "
+                                                        "project to MCP mode (--keep-mode: only add the tier)"
+                                                      : "give Karkas to an AI of this computer: it gets the schema, the checks and the way back as its tools");
   static std::string client_id;
   static bool connect_keep_mode = false;
   static std::string chat_model;
   connect->add_option("client", client_id, "client id (" + client_ids() + ")")->required();
-  connect->add_flag("--keep-mode", connect_keep_mode,
-                    "only add the MCP tier [models.mcp_<client>] for chosen levels or blocks; keep [agents] mode (e.g. api)");
+  auto* keep = connect->add_flag("--keep-mode", connect_keep_mode,
+                                 "only add the MCP tier [models.mcp_<client>] for chosen levels or blocks; keep [agents] mode (e.g. api)");
+  if (!apis) keep->group("");  // there is no other mode (docs/adr/0128)
   connect->add_option("--chat-model", chat_model,
                       "Claude Code: the model its chats on this project start with (sonnet, opus, ...; default = your own); /model changes it in a chat");
   connect->callback([&app] {

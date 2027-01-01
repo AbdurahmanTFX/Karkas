@@ -201,6 +201,7 @@ void CanvasMenus::locked_items(Frame& f, const analysis::BlockRow* b) {
   if (b != nullptr && item(Icon::Card, tr("Open card in editor"))) s_.open_file(b->dir + "/block.ksl");
   open_folder_item(b);
   if (!s_.only_looks()) {  // no schema changes
+    ai_item(b);
     pin_item(b);
     own_item(b);
     zip_item(b);
@@ -222,6 +223,7 @@ void CanvasMenus::block_items(Frame& f, const analysis::BlockRow* b) {
   if (b != nullptr && item(Icon::Card, tr("Open card in editor"))) s_.open_file(b->dir + "/block.ksl");
   open_folder_item(b);
   ImGui::Separator();
+  ai_item(b);
   pin_item(b);
   own_item(b);
   zip_item(b);
@@ -233,6 +235,13 @@ void CanvasMenus::block_items(Frame& f, const analysis::BlockRow* b) {
   danger([&] {
     if (item(Icon::Close, tr("Remove"))) edits_.remove_block(s_.dialog.target);
   });
+}
+
+// Which AI works on the block (docs/adr/0131); the list stands at the top of the schema.
+void CanvasMenus::ai_item(const analysis::BlockRow* b) {
+  if (b == nullptr || !item(Icon::Agent, tr("AI of the block..."))) return;
+  s_.select(b->id);
+  s_.ask.block_ai = true;
 }
 
 // A standing instruction for the agents of the block (docs/adr/0059); the inspector's PINNED does the same.

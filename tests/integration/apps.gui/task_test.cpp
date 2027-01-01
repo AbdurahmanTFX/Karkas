@@ -10,6 +10,7 @@
 #include "kk/edit/snapshot.hpp"
 #include "kk/gui/worker.hpp"
 #include "kk/project/config.hpp"
+#include "kk/test/own_agents.hpp"
 #include "kk/test/support.hpp"
 #include "wait_for.hpp"
 
@@ -132,6 +133,7 @@ TEST_CASE("window: the check runs beside it, its answer comes into the window") 
 }
 
 TEST_CASE("window: a project the agents of Karkas work in has no such list") {
+  const test::OwnAgents on;
   Game g("api");
   REQUIRE(edit::take_snapshot(g.root, "a task", "chat"));
   gui::Worker w(g.root, project::Config{}, [] {});

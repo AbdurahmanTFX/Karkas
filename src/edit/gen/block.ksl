@@ -14,6 +14,7 @@ call    analysis.cmake:gen_cmake
 call    analysis.cmake:cmake_target
 call    analysis.drift:code_analyzer
 call    analysis.drift:analyze
+call    analysis.cmake:built_by_cmake
 use     base.os
 use     base.templates
 use     base.text

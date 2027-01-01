@@ -49,6 +49,9 @@ void needs_agents(App& app);
 // The first Ctrl+C asks what runs to end (base::cancel_requested), a second one ends the program at once.
 void stop_gently();
 
+// For the AI that reads a block: that the user gave it to another one of theirs, and how it gets the work (docs/adr/0131); "" = nobody did.
+std::string block_ai_text(const fs::path& root, const std::string& block);
+
 // The engine of the agents over the project, stopped by Ctrl+C; and what a step of it said, or the end with its error.
 // says_client: that in mode mcp a client starts by itself is said first, but not in a conversation (docs/adr/0098).
 std::unique_ptr<agents::Engine> engine(App& app, bool says_client = true);

@@ -1,0 +1,10 @@
+@change C-0144
+from    mcp
+reason  The agents of Karkas are switched off in both modes, their code stays (ADR 0128)
+status  approved
+--- diff
+~ @block project.config
++ fn      own_agents_on() -> bool
++ inv     while the agents of Karkas are switched off, every project is read as one of the user's AI whatever its file says
+~ @block models.factory
++ inv     no model is called for the agents of Karkas while they are switched off

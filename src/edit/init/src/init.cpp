@@ -1,3 +1,4 @@
+#include "kk/edit/builds.hpp"
 #include "kk/edit/init.hpp"
 
 #include "kk/base/error.hpp"
@@ -482,15 +483,16 @@ std::string lang_in_idea(std::string_view idea) {
 }
 
 UsualCommands usual_commands(std::string_view lang) {
-  std::string primary = base::to_lower(base::trim(lang));
-  if (const auto* l = project::language_by_id(primary)) primary = l->id;
-  if (primary == "python") return {.test = "pytest", .run_hint = "python3 main.py"};
-  if (primary == "javascript" || primary == "typescript" || primary == "html" || primary == "css") {
-    return {.test = "node --test", .build_hint = "npm run build", .run_hint = "node index.js"};
+  const auto kinds = build_kinds(lang);
+  if (kinds.empty()) return {};
+  const auto& k = kinds.front();
+  UsualCommands out{.build = k.build, .run = k.run, .test = k.test, .build_hint = {}, .run_hint = {}};
+  if (k.id == "pytest") out.run_hint = "python3 main.py";
+  if (k.id == "node") {
+    out.build_hint = "npm run build";
+    out.run_hint = "node index.js";
   }
-  if (primary == "rust") return {.build = "cargo build", .run = "cargo run", .test = "cargo test"};
-  if (primary == "go") return {.build = "go build ./...", .run = "go run .", .test = "go test ./..."};
-  return {};
+  return out;
 }
 
 Result<InitResult> init_project(const fs::path& root_in, std::string_view idea, ProjectKind kind, std::string_view lang_opt,
@@ -555,12 +557,18 @@ Result<InitResult> init_project(const fs::path& root_in, std::string_view idea, 
   auto toml_tpl = base::target_template("karkas.toml");
   if (!toml_tpl) return std::unexpected(toml_tpl.error());
   std::string toml = customize_toml(std::string(*toml_tpl), is_auto ? std::vector<std::string>{} : langs, cpp);
+  // A project that is built already goes on being built that way (docs/adr/0129); one with settings of its own says it itself.
+  const auto built = is_auto || fs::exists(root / "karkas.toml", ec) ? std::nullopt : found_build(root, langs.front());
+  const bool by_cmake = cpp && (!built || built->id == kCmakeKind);
   for (const auto& [path, text] : std::vector<std::pair<fs::path, std::string>>{
            {root / "project.ksl", project},
            {root / "karkas.toml", toml},
-           {cpp ? root / "cmake" / "user.cmake" : fs::path(), std::string(base::target_template("user.cmake").value_or(""))},
+           {by_cmake ? root / "cmake" / "user.cmake" : fs::path(), std::string(base::target_template("user.cmake").value_or(""))},
            {root / ".gitignore", std::string(base::target_template("gitignore").value_or(""))}}) {
     if (auto r = write(path, text); !r) return std::unexpected(r.error());
+  }
+  if (built && !by_cmake) {
+    if (auto r = choose_build(root, langs.front(), built->id); !r) return std::unexpected(r.error());
   }
   // Cross-client guide for coding agents (AGENTS.md: Codex, Cursor, Gemini CLI, Antigravity, etc.).
   auto g = write_agent_guide(root, "AGENTS.md");
@@ -636,7 +644,8 @@ Result<SettledLang> settle_auto_lang(const fs::path& root_in, const std::vector<
   // Another language: its usual commands where none is set.
   auto cfg = project::load_config(root);
   if (!cfg) return std::unexpected(cfg.error());
-  const auto c = usual_commands(langs.front());
+  auto c = usual_commands(langs.front());
+  if (const auto found = found_build(root, langs.front())) c = {.build = found->build, .run = found->run, .test = found->test, .build_hint = {}, .run_hint = {}};
   auto set_missing = [&](std::string_view section, std::string_view key, const std::string& value, const std::string& now,
                  std::string& written) -> VoidResult {
     if (value.empty() || !now.empty()) return {};

@@ -15,6 +15,7 @@
 #include "kk/gui/state.hpp"
 #include "kk/gui/worker.hpp"
 #include "kk/project/config.hpp"
+#include "kk/test/own_agents.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -22,6 +23,7 @@ using namespace kk;
 namespace {
 
 struct Window {
+  test::OwnAgents on;  // what the agents of Karkas are given; the AIs of the user have client_ai_test.cpp
   test::TempDir d{"choices"};
   gui::GuiSettings settings;
   std::unique_ptr<gui::Worker> worker;

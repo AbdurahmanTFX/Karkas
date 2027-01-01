@@ -75,6 +75,11 @@ call    edit.copies.snapshot:restore
 call    edit.copies.snapshot:snapshot_folder
 call    analysis.views:folders_of
 call    build.border:accept_border
+call    analysis.cmake:generates_cmake
+call    analysis.cmake:built_by_cmake
+call    edit.init:build_kinds
+call    edit.init:present_build
+call    edit.init:missing_file
 use     base.markdown
 use     base.os
 use     base.text

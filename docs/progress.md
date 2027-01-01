@@ -1848,3 +1848,14 @@
 - The check sees two of these faults by itself now: an answer that may be missing, a kit without an example.
 - New versions of 15 of the 18 and of `save_file` are published (2027-01-01, catalogue 9). Taken from the library into empty projects with 0.5.0 and with this program: no errors.
 - Noted: eight blocks published before have English words in their Russian tables (cache, idempotency, job_queue, retry, search_index, sessions, settings, validator): with their next version.
+
+## One mode, and what the window lacked in it (2027-01-01, ADR 0128 to 0131, C-0144 to C-0146)
+
+- The user: the agents on chosen AIs off, then both modes of agents; each block with an AI of its own; a button that starts the AI; lists for the language and the build instead of CMake alone; a dialog that opened too small.
+- **The agents of Karkas are switched off** (`own_agents_on`): every project works with the AI of the user, whatever mode its file names. The code stays, its tests have a door of their own. What they can do moved to [agents.md](agents.md).
+- **Language and build from lists** on the page "Build, run and tests": the usual builds of each language with their commands (`kk/edit/builds.hpp`), found by the files of the project. CMake is one of them: with another one no CMakeLists.txt is written and the check uses the commands.
+- **A click on an AI opens its chat** in the folder of the project, in a terminal or in its window. The grey notes of the panel "Task" are short or gone.
+- **A block has an AI of its own** (`[blocks]`, the button over the schema, the menu of a block, "Who works where"): the person opens it with the block as its task, or the AI they talk to hands it the work, `karkas hand`.
+- **Dialogs are as high as what stands in them**, up to the edge of the window. "Send to the Karkas library" had a list that scrolled in a dialog that scrolled.
+- Tried for real with a program of its own each: Meson, Make, Cargo, Go, Node.js, npm, unittest (`builds_test.cpp`). The other builds are not installed here.
+- Not done: a real run of `karkas hand`, since it spends the subscription of the user; the clients that are not installed here (Codex, Gemini, Qwen, Cursor, Windsurf) were tried with stand-ins only.

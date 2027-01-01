@@ -34,6 +34,7 @@
 #include "kk/gui/widgets.hpp"
 #include "kk/gui/worker.hpp"
 #include "kk/project/schema.hpp"
+#include "kk/project/own_agents.hpp"
 
 namespace fs = std::filesystem;
 
@@ -270,8 +271,8 @@ void Header::project_menu(const Model* m) {
   if (!s_.notes) page(Icon::Hammer, "Build, run and tests", SettingsPage::ProjectBuild);
   ImGui::Separator();
   page(Icon::Link, "AI connections", SettingsPage::AiConnect);
-  if (!s_.tool) page(Icon::Layers, "Who works where", SettingsPage::AiWho);
-  page(Icon::Agent, "MCP", SettingsPage::AiMcp);
+  if (!s_.notes || !s_.tool) page(Icon::Layers, "Who works where", SettingsPage::AiWho);
+  if (project::own_agents_on()) page(Icon::Agent, "MCP", SettingsPage::AiMcp);
   ImGui::Separator();
   if (ImGui::MenuItem(with_icon(Icon::Card, tr("Open project.ksl")).c_str())) s_.open_file("project.ksl");
   if (ImGui::MenuItem(with_icon(Icon::Sliders, tr("Open karkas.toml")).c_str())) s_.open_file("karkas.toml");

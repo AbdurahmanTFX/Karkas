@@ -22,6 +22,7 @@ fn      offers(tier) -> vector<models::ModelOffer>
 fn      choices() -> vector<ModelGroup>
 fn      hand_over(text) -> void
 fn      talk_name() -> char*
+fn      open_client(client_id, block) -> void
 call    analysis.index:block
 call    edit.init:write_claude_agents
 call    edit.init:write_agent_guide
@@ -48,6 +49,7 @@ call    shop.online:waiting_from
 call    models.catalog:provider_presets
 call    models.catalog:offered_name
 call    apps.gui.work.model:start via=queue
+call    models.connect:start_client
 use     base.markdown
 use     base.os
 use     base.text

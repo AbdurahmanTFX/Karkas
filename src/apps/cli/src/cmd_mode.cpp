@@ -12,6 +12,7 @@
 #include "kk/edit/init.hpp"
 #include "kk/models/clients.hpp"
 #include "kk/project/config.hpp"
+#include "kk/project/own_agents.hpp"
 
 namespace kk::cli {
 namespace {
@@ -21,6 +22,7 @@ void print_maps(const project::Config& cfg) {
     std::cout << "mode tool — your AI does the work in its own chat, Karkas gives it the schema, the checks (kk_done) and the way back (karkas undo)\n"
               << "changes of the schema: " << (cfg.auto_approve ? "applied at once ([agents] auto_approve)" : "wait for you (karkas approve C-NNNN)") << "\n"
               << "connect an AI: karkas ai connect claude (or cursor, codex, ...)\n";
+    for (const auto& [block, ai] : cfg.block_tiers) std::cout << fmt::format("{} belongs to {} (karkas hand {} \"<the task>\")\n", block, ai, block);
     return;
   }
   auto tier_text = [&](const std::string& tier) {
@@ -64,9 +66,20 @@ void print_maps(const project::Config& cfg) {
   std::cout << "escalation: " << (cfg.escalate.empty() ? std::string("local → cheap → medium → strong") : base::join(cfg.escalate, " → ")) << "\n";
 }
 
+// What the files of the settings say; load_config makes "tool" of it where the agents of Karkas are switched off.
+std::string said_mode(const project::Config& cfg) {
+  project::Config said;
+  said.agents_mode = "tool";
+  for (const auto& f : cfg.sources) {
+    if (const auto text = base::read_file(f)) (void)project::apply_config_text(said, *text, f);
+  }
+  return said.agents_mode;
+}
+
 AutoRegister reg([](CLI::App& cli, App& app) {
   auto* cmd = cli.add_subcommand("mode", "who does the work: tool (your AI in its own chat, Karkas is its tool) | api, mcp (Karkas's own agents, their "
                                          "models called by Karkas or answered by an MCP client)");
+  if (!project::own_agents_on()) cmd->group("");  // nothing to choose now: not shown, it says why (docs/adr/0128)
   static std::string mode;
   static std::string client;
   static bool fit = false;
@@ -76,6 +89,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   cmd->add_flag("--fit", fit, "fit the models of mode mcp to those of mode api");
   cmd->callback([&app] {
     auto root = app.root();
+    if (!project::own_agents_on() && (mode == "api" || mode == "mcp" || !client.empty() || fit)) die(project::kOwnAgentsOff);
     if (!mode.empty()) {
       if (auto r = project::write_config_value(root, "agents", "mode", mode); !r) die(r.error().str());
     }
@@ -94,6 +108,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     }
     auto cfg = project::load_config(root);
     if (!cfg) die(cfg.error().str());
+    if (const auto said = said_mode(*cfg); !project::own_agents_on() && said != "tool") std::cout << "the settings say mode = \"" << said << "\": " << project::kOwnAgentsOff << "\n";
     print_maps(*cfg);
     // Claude Code subagents are synced only when client = "claude" or .claude/agents/ already exists.
     if (cfg->mcp_claude_only() || std::filesystem::exists(root / ".claude" / "agents")) {

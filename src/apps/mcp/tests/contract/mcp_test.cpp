@@ -516,10 +516,22 @@ TEST_CASE("mcp: in mode mcp the client may check what the agents did, and says w
   for (const char* guide : {"karkas_guide.md", "karkas_guide_full.md"}) {
     const auto g = base::target_template(guide);
     REQUIRE(g);
-    CHECK_FALSE_MESSAGE(base::contains(*g, "Do not change the project with your own tools"), guide);
-    CHECK_MESSAGE(base::contains(base::to_lower(*g), "you answer for what you report"), guide);
     CHECK_MESSAGE(base::contains(*g, "somebody else"), guide);  // than its author tries to break a repair
   }
+  // What is said of the agents is added where there are some (docs/adr/0128).
+  const auto agents = base::target_template("karkas_guide_agents.md");
+  REQUIRE(agents);
+  CHECK_FALSE(base::contains(*agents, "Do not change the project with your own tools"));
+  CHECK(base::contains(*agents, "you answer for what you report"));
+  McpFixture f;
+  const auto guide = [&](mcp::ServerOptions o) {
+    mcp::Server server(*f.idx, std::move(o));
+    return json::parse(*server.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kk_guide","arguments":{}}})"))["result"]["content"][0]["text"].get<std::string>();
+  };
+  CHECK_FALSE(base::contains(guide({}), "you answer for what you report"));
+  mcp::ServerOptions with;
+  with.model_for = [](const std::string&, const std::string&) -> Result<std::string> { return std::string(); };
+  CHECK(base::contains(guide(std::move(with)), "you answer for what you report"));
 }
 
 TEST_CASE("mcp: kk_note_bug without a known block still records the bug") {

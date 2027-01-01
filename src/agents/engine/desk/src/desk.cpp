@@ -34,6 +34,7 @@
 #include "kk/models/mcp_bridge.hpp"
 #include "kk/models/types.hpp"
 #include "kk/project/config.hpp"
+#include "kk/project/own_agents.hpp"
 #include "kk/project/folders.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
@@ -93,6 +94,7 @@ Desk::Desk(fs::path r, project::Config c, EngineOptions o)
 Desk::~Desk() = default;
 
 Result<std::unique_ptr<models::IProvider>> Desk::provider_of(const std::string& tier) {
+  if (!project::own_agents_on()) return kk::fail("config", project::kOwnAgentsOff);
   const auto* t = cfg.tier(tier);
   // Mode "mcp" (ADR 0024) or a per-tier MCP entry (provider = "mcp", ADR 0055): every turn goes
   // to the MCP client, allowing API and MCP tiers to be mixed across levels/blocks/roles.

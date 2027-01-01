@@ -24,6 +24,7 @@
 #include "kk/models/http.hpp"
 #include "kk/models/machine.hpp"
 #include "kk/models/presets.hpp"
+#include "kk/project/own_agents.hpp"
 
 namespace kk::models {
 
@@ -196,9 +197,10 @@ bool DiscoveryResult::any_ready() const {
 
 DiscoveryResult discover(const DiscoverOptions& opts) {
   DiscoveryResult res;
+  const bool apis = project::own_agents_on();  // else nobody may use one (docs/adr/0128): none is looked for, no server is asked
   std::unique_ptr<CurlTransport> owned_http;
   IHttpTransport* http = opts.http;
-  if (opts.probe_local && http == nullptr) {
+  if (apis && opts.probe_local && http == nullptr) {
     owned_http = std::make_unique<CurlTransport>();
     http = owned_http.get();
   }
@@ -208,6 +210,7 @@ DiscoveryResult discover(const DiscoverOptions& opts) {
 
   // 1. API providers (cloud env vars + local servers).
   for (const auto& p : provider_presets()) {
+    if (!apis) break;
     DiscoveredApi d;
     d.preset_id = p.id;
     d.name = p.name;

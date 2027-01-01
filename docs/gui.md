@@ -13,12 +13,11 @@ into the program: Start page → Reference, or Settings → Reference.
 | New notes | a folder of Markdown notes linked by `[[name]]` |
 
 An empty project opens with the panel Task (see below): connect your AI there and tell it in its own chat what to build. The blocks
-it designs come here. Where the agents of Karkas work instead, it opens with their chat: talk the program over, and when you say
-that it shall be built, the architect answers with blocks, you approve them, and only then is anything written.
+it designs come here.
 
 ## Several projects
 
-A second project opens as a tab under the menu, and with one project there are no tabs. Agents, builds and programs of the others go on
+A second project opens as a tab under the menu, and with one project there are no tabs. Builds and programs of the others go on
 working, a yellow dot marks them. The plus opens another project, the cross or the middle button of the mouse closes one, and Karkas asks first
 when something works there. Ctrl+PageDown and Ctrl+PageUp go through the tabs, Ctrl+Shift+W closes one. The next start opens the same tabs.
 
@@ -42,16 +41,16 @@ when something works there. Ctrl+PageDown and Ctrl+PageUp go through the tabs, C
 
 **Arrange** lays the level out in ranks with few crossings; the arrow beside it takes that back.
 **Lock** leaves only looking: nothing is moved, linked or changed.
-**Design mode** (the pencil) lets you draw the blocks you want as ghosts. The architect builds the level from the
+**Design mode** (the pencil) lets you draw the blocks you want as ghosts. Your AI builds the level from the
 idea and the sketch, keeps what you drew, and offers better variants as changes. In the mode every tool draws on the
 sketch: "+" and Add block add a block of the sketch, a dragged link is a dependency of the sketch (also between real
 blocks), Delete removes what is the sketch's, Undo takes back its last change. The schema itself is not edited
 there: renaming, ports, merging and removing a real block wait until you leave the mode. A block of the sketch can
 have functions and ports, as a real block has: add them in its dialog (`update(dt: float) -> void`, `frames Frame[]`)
-or with "Add function or port..." of its menu; a link dragged to one of them names it, and the architect keeps them.
+or with "Add function or port..." of its menu; a link dragged to one of them names it, and your AI keeps them.
 
 **The selection** (Ctrl+Shift) lights only the chosen blocks and the links between them. It stays when you open
-another level or click elsewhere; only Esc clears it. While it is there, messages of the chat stay inside these blocks.
+another level or click elsewhere; only Esc clears it.
 
 The left point of a block shows who uses it, the right one what it uses. The shape of a point tells the kind of link:
 a circle is data, a diamond an event, an arrow a call, a square a function others call, an open diamond `use`.
@@ -59,7 +58,7 @@ a circle is data, a diamond an event, an arrow a call, a square a function other
 ## Files
 
 Code, `block.ksl` cards and the place of a problem open as a tab next to the schema. A tab only shows: a card is changed
-with the pencil in the inspector, code is written by the agents. The button on the right of the tab opens the file in
+with the pencil in the inspector, code is written by your AI. The button on the right of the tab opens the file in
 your editor at the same line. Karkas finds the editor by itself: `$VISUAL`, `$EDITOR`, then VS Code, Cursor, Zed, Kate,
 Notepad++, nvim and others. To choose your own, write it in the project's `karkas.toml`, or for every project in
 `~/.config/karkas/config.toml` (Windows: `%APPDATA%\karkas\config.toml`):
@@ -71,16 +70,15 @@ editor_command = "code -g {file}:{line}"
 
 ## Changes
 
-Agents never edit the schema themselves. They propose a change (`C-0012`), you see it as ghosts on the schema and
-as lines `+` and `-`, and approve or reject it. You can edit the text of a change before that:
+An AI never edits the schema itself. It proposes a change (`C-0012`), you see it as ghosts on the schema and
+as lines `+` and `-`, and approve or reject it, unless changes are approved by themselves (the switch in the panel Task). You can edit the text of a change before that:
 `~ @block <id>` chooses a card, `+ line` adds, `- line` removes. Undo brings the previous state back.
 
 ## Task
 
-In a new project your AI works in its own chat (Claude Code, Codex, Cursor and others) and Karkas is its tool. In the place of the chat
-stands the panel Task: what that AI is at.
+Your AI works in its own chat (Claude Code, Codex, Cursor and others) and Karkas is its tool. The panel Task shows what that AI is at.
 
-- **Your AI**: which one works here, or a button that connects it.
+- **Your AI**: a click on its name opens it in the folder of the project, in a terminal or in its own window. None yet: a button connects one.
 - **Changes now**: the blocks that changed since your last message to it. On the schema they have a yellow dot.
 - **Is it done?** Karkas answers by looking: the cards against the code, the build, the tests, whether the program starts and shows
   something in its window. "Check now" asks again. A block the answer names has a red edge on the schema. The AI gets the same answer. When
@@ -90,89 +88,6 @@ stands the panel Task: what that AI is at.
   now is kept as well, so this step can be taken back too.
 
 "Give to your AI" and "Copy it for your AI" put a request into the clipboard, for the chat of your AI.
-
-Project → MCP → "Who does the work" changes between your AI and the agents of Karkas. The sections Chat and Tickets are about these agents.
-A project made before keeps them until you change it.
-
-## Chat
-
-The chat is a talk with the AI you connected, and this AI can use Karkas. Write as to a colleague; it sees by itself
-whether you talk or want something done.
-
-| You write | What happens |
-|---|---|
-| "hello", "how is the sound mixed?" | an answer; it looks into the schema and the code when it has to. Nothing is changed, built or tested |
-| "what if every user had a profile?" | you talk it over: it knows the project and what was said before, and starts nothing yet |
-| "good, do it", "add a reverb", "the volume is not saved" | it gives the agents a ticket with all you agreed on, waits for them and tells what came of it |
-
-What it does before its answer stands in one line over it, a click opens the steps. Under the answer stand the tickets
-it made and the changes that wait for you, with Approve and Reject. It approves nothing without your words: say it in
-the chat or press the button, then it goes on with what the change was for. With "Approve changes by itself" in the menu
-of the chat nothing waits. A link in an answer opens the file in a tab, a web address in the browser.
-
-While an answer is being written or agents work, you can write on: the message waits its turn, the cross under it
-takes it back. A sketch you approve meanwhile waits in the same way: until its turn comes it is a draft, and what you
-still draw goes along. If you close the window before that, the next window shows the message as "Not sent": the arrow
-under it sends it, the cross puts it back into the box. The square stops what runs. "Clear the conversation" begins a
-new one: the AI knows what stands in the chat, of a long one its last part.
-
-You can select and copy text of an answer, tables too: between the cells of a row stands a tab, so a table goes into a
-spreadsheet as it is.
-
-Every message is one request to the AI, a greeting too. Which model answers: Project → Who works where, the first row of
-"By role" (`[roles] assistant`). By default it is the model chosen for the whole project, otherwise the medium one. An MCP
-client is started anew for every message, so it takes longer to answer than a model by key or on your own server.
-
-Under the text stands what the message is about: the whole project, a block, the selected blocks or a ticket. Agents
-may change only that. When something outside has to change, they leave it and say what and where.
-
-A text that begins with `/` goes past the assistant: the command starts at once. The list opens with the first `/`.
-
-| For | What happens |
-|---|---|
-| `/worker <text>` | the worker writes code |
-| `/tester <text>` | the tester writes or corrects tests, never the code |
-| `/architect <text>` | the architect changes cards and api, writes no code |
-
-The orchestrator gets such a request first and picks the block; there the named agent takes it.
-
-| Command | What it does |
-|---|---|
-| `/task <text>`, `/debug <text>` | a ticket for a piece of work, or for a bug, without a talk |
-| `/design <idea>` | the architect makes the first level |
-| `/expand <block>` | develops a block into smaller ones |
-| `/ticket run <id>` | gives a ticket to the agents |
-| `/approve <id>`, `/change reject <id>` | decides a change |
-| `/ask <block> <question>` | a question to the agent of a block, changes nothing |
-| `/check`, `/test` | compares the schema with the code, runs the tests |
-
-Enter sends, Shift+Enter starts a new line.
-
-When the work of a ticket is done, the designer looks at the program in screenshots (a page in a headless browser, any
-other program by `[design] screenshot_command`) and sends back what is wrong with the picture, at most twice. The
-screenshots stay in `.karkas/design/`. The menu by the input → Agents switches the tester and the designer off and on
-(`[agents] tester`, `designer` in karkas.toml). One switched off shows as a chip by the input; a click switches it on.
-Without the tester no new tests are written, the existing ones still run, and nobody but its author tries the repair of a
-bug.
-
-Before the ticket of a bug closes, another agent (the tester) tries to break the repair. What it breaks goes back to the
-block in the same ticket, at most three times; after that the ticket is yours, as "fixed in part". Builds and tests run as
-long as they need: only what has printed nothing for ten minutes is ended (`[limits] silence_s`), and Stop ends them too.
-A run that was ended counts as "not finished": the ticket stays open.
-
-## Tickets and agents
-
-A ticket is one piece of work: facts, status, what was done. Agents read it as it is written at their next run, so you
-may correct it by hand. A ticket an agent works on cannot be saved: stop the agent first.
-
-Tickets that share no block can run at the same time. Stop ends an agent after its current step and leaves
-the ticket open.
-
-A ticket that stopped on something only you resolve is not run again while nothing changed: its cards, api/,
-approvals and the AI the agents run on. When you connected another AI since, the ticket says so and has "Continue
-with the new AI". When nothing changed and you want another try anyway, the refusal in the chat has "Run anyway".
-
-Clearing a list changes only the view. Tickets, journals and test results stay on disk, Restore shows them again.
 
 ## Run
 
@@ -207,13 +122,14 @@ When the shell ends, Enter starts it again.
 
 ## The project
 
-The menu Project opens the window of the project: About the project (its name, idea, folder, languages, the rules
-of project.ksl and how its agents work), Build, run and tests, and its AI. Build, run and tests holds the commands of
-karkas.toml (`[project] build_command`, `run_command`, `[test] command`; where CMake builds also the build folder and
-CMake arguments): a field is saved when it loses the focus or on Enter, an empty one is removed, and its quiet line says
-what Karkas does without it. A project in Python, JavaScript, Rust or Go has "Fill in the usual commands". Imported C and
-C++ code without a CMakeLists.txt, with a Makefile for instance, needs its commands named here. The menu also opens
-project.ksl and karkas.toml in a tab. Settings keep what belongs to the program: appearance, schema, keys.
+The menu Project opens the window of the project: About the project (its name, idea, folder, languages, the rules of project.ksl), Build, run and
+tests, and its AI. The menu also opens project.ksl and karkas.toml in a tab. Settings keep what belongs to the program: appearance, schema, keys.
+
+**Build, run and tests** begins with two lists: the language of the project and how it is built. Karkas knows the usual builds of each language (CMake, Meson, xmake, Bazel,
+Make and others for C++, Gradle and Maven for Java, npm, pnpm, Yarn, Bun and Deno for JavaScript) and fills in their commands. "Own commands" leaves them to you. A file
+the build needs and the project does not have is named. Under the lists stand the commands of karkas.toml (`[project] build_command`, `run_command`, `[test] command`);
+a field is saved when it loses the focus or on Enter, an empty one is removed. The folder and the arguments of CMake stand there only where CMake builds.
+Another language does not rewrite the code: that is the work of your AI.
 
 **Export to zip**, in the same menu, puts the project into an archive: the files git keeps, or the whole folder with the history and the build
 when you tick it. Files that look like keys are named before anything is written. In the tab of a group, or from the menu of a block, only that
@@ -223,28 +139,15 @@ block goes out, with the blocks it uses, and the archive opens in Karkas as a pr
 
 ## Connecting an AI
 
-Project → AI connections. Where your AI does the work (see Task), it only has to be connected: no key, no choice of models. The rest of
-this section is about the agents of Karkas. One AI is enough for them; several can share the work.
+Project → AI connections. Connect registers Karkas in Claude Code, Codex, Cursor, Antigravity, OpenCode or another client on your subscription: no key,
+no choice of models. Several can be connected at once. Disconnect takes Karkas out of the client again.
 
-- **API**: Anthropic or anything compatible with OpenAI. Karkas keeps the *name* of the environment variable with
-  the key, never the key. `export DEEPSEEK_API_KEY=...` before starting Karkas.
-- **Local server**: Ollama or LM Studio, found when it runs.
-- **MCP client**: Antigravity, Claude Code, Cursor, Codex and others on your subscription. Connect registers Karkas in
-  the client; the client then takes the turns of the agents. Headless clients connected to the project start by
-  themselves when the switch in Project → MCP is on; when it is off, let the client answer the waiting agents once via
-  the button over the chat or the message `serve the karkas agents`, also while the task runs. A connected AI of
-  "On this computer" has Disconnect in place of its state: a client loses Karkas and its AI leaves the project; a key
-  or a local server takes its AIs (`[models.*]` of that provider) out of the project. The roles, levels and blocks
-  that used them go back to their defaults.
+**An AI for a block.** The button over the schema, "AI of the block..." in the menu of a block and Project → Who works where give a block and everything inside it
+to one of the connected AIs, with its model and how much it thinks. "Open" there starts that AI with the block as its task. The AI you talk to
+reads whose block it is, and lets the other one write the code there with `karkas hand <block> "<task>"`. In karkas.toml it is `[blocks]`:
+`shop = "claude:sonnet"`.
 
-Project → Who works where: a block beats its level, a level beats the role. The rest takes the default of its role.
-
-**Model**: every list shows the models you can use, each once, by its name: Haiku 5.5, Sonnet 5.5, Opus 5.5. With several connections (a key, Claude Code,
-Antigravity) each has its own group. The quiet words at the right say what the project has a model for; "auto, by size of the task" picks between those three by itself.
-
-**Thinks**: how long the model thinks before it answers. More of it makes a hard task come out better, but takes longer and costs more. "as usual" leaves it to the
-model. For the task at hand both stand in the menu of the chat; a chip beside the message says so until you click it away. A client that has no such setting is not
-offered one.
+The [agents of Karkas itself](agents.md), which worked with a key or a local server, are switched off for now.
 
 ## Panels
 
@@ -271,14 +174,14 @@ On the right stands the selected block. Its name, state, purpose and buttons sta
 |---|---|
 | Files | the card and the code, folder by folder; a click opens a file. A group lists the blocks inside |
 | Block | what it guarantees, in words and as formal promises; its ports; the tickets that changed it |
-| Conditions | remarks and requests, what the agents see of the block, what is pinned; in a team, whose block it is |
+| Conditions | remarks and requests, what an AI sees of the block, what is pinned; in a team, whose block it is |
 | Code | the card as text; the pencil edits it |
 
 A yellow number at "Conditions" counts the remarks and requests nobody has answered. The window remembers the tab. Without a selected block the inspector shows the project, in two tabs.
 
 ## Pins, guarantees, comments
 
-- **Pin**: an instruction every agent working in the block reads, for example "models only through the MeshForge API".
+- **Pin**: an instruction every AI working in the block reads, for example "models only through the MeshForge API".
 - **Guarantee** (`inv`): what the block always keeps true; its contract tests check it.
 - **Comment**: between people, the AI never sees it. Turn it into a pin or a ticket when it should act.
 
@@ -292,11 +195,10 @@ after a change only the part that changed has to be read again.
   notice, or only a model that read the code. The functions it speaks of open their place in the code.
 - **Orange**: the code changed since, nobody looked at it. The tick on the right means "I looked at it and it holds"; the tick of a part
   confirms all of it.
-- "Write the promises" (later "Bring up to date") lets a model write them for this block or group. "Only the price" says first how many tokens and how
-  much money that is. `[spec] budget_usd` in karkas.toml stops it at a sum of yours.
+- Your AI writes them (`kk_spec_slice`, `kk_spec_mark`): ask it in its chat for the promises of a block.
 - A group and the project show what the outside may rely on and what nobody gives. The program puts this together from the parts, no
   model is asked.
-- In the chat `/spec` runs the commands for them, for example `/spec find "the counter jumps after a pause"` or `/spec review`.
+- In a terminal `karkas spec` has the commands for them, for example `karkas spec review`.
 
 ## The library
 
@@ -314,11 +216,10 @@ tab beside the schema. The small arrows in the upper right corner of the list br
 - **The block you need**, the first row of the list, is described exactly: line by line, its functions and guarantees, as on a card. At the end of each
   line stands the block that has it (✓) or something like it (≈), with its base when only the code there does: "job_queue on SQLite" survives a
   restart. When only several blocks together give all the guarantees, the page names the smallest choices.
-- **Find with AI**, the round button of the search or Enter: a model reads what each block does and names those that fit, why, and what they lack. It
-  sees no code. The role is `librarian`, a cheap model does. What the library does not have the chat can write: the description goes
-  into its box, and you send it.
-- **An AI searches the library as it is in the internet**: while you are signed in, the chat, "Find with AI", the architect and an AI client of your own (kk_shop) first bring
-  what is new, at most every ten minutes, and say what they looked through. Without the internet or a sign-in they search the blocks on this computer.
+- **Find with AI**, the round button of the search or Enter: your description goes into the clipboard, for the chat of your AI. It searches the library with
+  `kk_shop` and says which blocks fit, why, and what they lack. What the library does not have it can write.
+- **An AI searches the library as it is in the internet**: while you are signed in, your AI (`kk_shop`) first brings
+  what is new, at most every ten minutes, and says what it looked through. Without the internet or a sign-in it searches the blocks on this computer.
 - **Drag a block from the list onto the schema**, to the place where it belongs: on a group it comes into that group, on a block that block calls it, on the empty
   place it comes to the level you see. The place is outlined while you drag. Then "Approve" stands beside the new block.
 - **The page of a block** draws it as a block, with its functions and guarantees, and shows its code. On top you choose the **variant**: the language, of those

@@ -4,6 +4,6 @@ Karkas keeps this project as a tree of blocks with explicit links; the cards (bl
 3. A feature or a new part: kk_overview, kk_view <block>, then the cards first with kk_propose_change (blocks, functions, links, what they guarantee) and at once the code. "applied C-NNNN": go on; "proposed C-NNNN": the user has to approve it. A new project: kk_guide and kk_ksl_reference once, then the whole schema, then block by block. Where kk_shop is offered, look there before you write a common part (login, cache, undo).
 4. Work to the end without asking for leave to go on. No stubs: a function that returns nothing, a call left out "for later" and a test that checks nothing are found.
 5. Before you say that something is done: kk_done(summary). It builds, runs the tests, starts the program and looks at its window. Repair what it names and call it again. What it lists as notes was there before.
-6. kk_done(ask) only for what the user alone can decide, or when the same thing failed three times: say what you tried. Then ask.
-7. Another bug on the way is kk_note_bug, not a repair. Each message of the user takes a snapshot; when they want it back: karkas undo.
-8. Subagents: kk_brief(role, block, task) gives the order for one, kk_brief alone lists the roles. A small task needs none.
+6. kk_done(ask) only for what the user alone can decide, or when the same thing failed three times: say what you tried.
+7. Another bug on the way is kk_note_bug, not a repair. Each message of the user takes a snapshot; back: karkas undo.
+8. Subagents: kk_brief(role, block, task) gives the order for one, kk_brief alone lists the roles. ITS AI in kk_view: the user gave the block to another AI, do as it says.

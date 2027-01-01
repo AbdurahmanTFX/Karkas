@@ -72,6 +72,7 @@ std::vector<const agents::Advice*> Library::advised() const {
 void Library::ask() {
   if (!wanted_.described()) return;
   open("");
+  if (s_.tool) return hand_over();  // no model of Karkas: the user's AI has the library as its tool (docs/adr/0128)
   if (errand_.state().running && asked_ == wanted_) return;  // it is at it
   no_ai_ = ai_lacks_();
   if (!no_ai_.empty()) return;

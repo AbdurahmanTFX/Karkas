@@ -10,12 +10,14 @@
 #include "kk/models/hub.hpp"
 #include "kk/models/provider.hpp"
 #include "kk/models/types.hpp"
+#include "kk/project/own_agents.hpp"
 #include "kk/project/config.hpp"
 
 namespace kk::models {
 
 Result<std::unique_ptr<IProvider>> make_provider(const project::ModelTier& tier, const project::Config& cfg,
                                                      IHttpTransport& http) {
+  if (!project::own_agents_on()) return kk::fail("config", project::kOwnAgentsOff);  // the one door to a chosen AI (docs/adr/0128)
   if (tier.model.empty()) return kk::fail("config", "model tier has no model name (set [models.<tier>] model)");
   // An api_key_env that was not taken (the key itself pasted there, ADR 0057): no silent fallback to another variable.
   if (!tier.key_env_error.empty()) return kk::fail("config", tier.key_env_error);

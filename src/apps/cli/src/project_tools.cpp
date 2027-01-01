@@ -171,7 +171,9 @@ mcp::ServerOptions project_tools(const fs::path& root, analysis::Index& idx, con
     if (cfg->tool()) (void)edit::renew_claude_agents(root, *cfg);  // a role of the project written since (docs/adr/0126)
     auto schema = project::load_schema(root);
     if (!schema) return std::unexpected(schema.error());
-    return agents::make_brief(root, *schema, *cfg, ix->snapshot(), ix->runs(), block, task, role);
+    auto order = agents::make_brief(root, *schema, *cfg, ix->snapshot(), ix->runs(), block, task, role);
+    if (order && !block.empty()) *order += block_ai_text(root, block);
+    return order;
   };
   o.review = [root, ix = &idx](const std::string& block) -> Result<std::string> {
     auto schema = project::load_schema(root);

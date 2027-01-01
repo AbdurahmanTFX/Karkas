@@ -11,6 +11,7 @@
 #include "kk/project/roles.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/test/own_folders.hpp"
+#include "kk/test/own_agents.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -487,6 +488,7 @@ TEST_CASE("init: in a new project the AI of the user does the work, one with set
   }
   test::write(tmp / "old/karkas.toml", "[project]\nlang = \"cpp\"\n");
   REQUIRE(edit::init_project(tmp / "old", "demo", edit::ProjectKind::Auto, "cpp", edit::InitOptions{.write_claude = false}));
+  const test::OwnAgents on;  // what the file says; while the agents are off all are read as "tool" (docs/adr/0128)
   const auto old = project::load_config(tmp / "old");
   REQUIRE(old);
   CHECK(old->agents_mode == "api");

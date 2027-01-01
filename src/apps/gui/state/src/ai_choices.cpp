@@ -59,7 +59,42 @@ std::string title_of(const project::ModelTier& t) {
 
 bool ModelChoice::means(const std::string& name_of_tier) const { return std::ranges::find(tiers, name_of_tier) != tiers.end(); }
 
+std::vector<ModelGroup> AiLink::client_choices() const {
+  std::vector<ModelGroup> out;
+  const auto chosen = [&](const std::string& client) {  // the names the blocks have for it
+    std::vector<std::string> names;
+    for (const auto& [_, name] : cfg_.block_tiers) {
+      const auto* t = cfg_.tier(name);
+      if (t != nullptr && t->bound_client() == client && std::ranges::find(names, name) == names.end()) names.push_back(name);
+    }
+    return names;
+  };
+  for (const auto& kind : models::mcp_client_kinds()) {
+    const auto* c = found_.find_client(kind.id);
+    const bool ready = c != nullptr && c->connected && c->dead_command.empty();
+    const auto names = chosen(kind.id);
+    if (kind.id == "generic" || (!ready && names.empty())) continue;
+    ModelGroup g{.title = kind.name, .lack = ready ? std::string() : std::string(tr("not connected")), .models = {}};
+    g.models.push_back({.tier = kind.id, .name = tr("the model its client has"), .note = {}, .tiers = {kind.id}, .usable = ready});
+    for (const auto& o : offers(kind.id)) {
+      const auto name = project::with_model(kind.id, o.model);
+      g.models.push_back({.tier = name, .name = o.name, .note = {}, .tiers = {name}, .usable = ready});
+    }
+    for (const auto& name : names) {
+      const auto model = model_name(name);
+      const auto line = model.empty() ? g.models.begin() : std::ranges::find(g.models, model, &ModelChoice::name);
+      if (line == g.models.end()) g.models.push_back({.tier = name, .name = model, .note = {}, .tiers = {name}, .usable = ready});
+      else if (!line->means(name)) line->tiers.push_back(name);
+    }
+    if (g.models.size() == 1) g.models.front().name = g.title;
+    out.push_back(std::move(g));
+  }
+  std::ranges::stable_partition(out, [](const ModelGroup& g) { return g.lack.empty(); });  // who can work stands first
+  return out;
+}
+
 std::vector<ModelGroup> AiLink::choices() const {
+  if (cfg_.tool()) return client_choices();
   struct Entry {
     const std::string* name;
     const project::ModelTier* tier;
@@ -138,6 +173,7 @@ std::string AiLink::tier_label(const std::string& tier) const {
     for (const auto& m : g.models) {
       if (!m.means(tier)) continue;
       const auto* t = cfg_.tier(tier);
+      if (cfg_.tool()) return (model_name(tier).empty() ? g.title : g.title + ", " + m.name) + lack(g.lack);  // whose chat to open comes first
       // Of a client that chooses by itself its name says more; a name two services have says whose it is.
       if (t != nullptr && t->is_mcp() && model_name(tier).empty()) return g.title + lack(g.lack);
       const bool twice = std::ranges::count_if(groups, [&](const auto& o) { return std::ranges::find(o.models, m.name, &ModelChoice::name) != o.models.end(); }) > 1;

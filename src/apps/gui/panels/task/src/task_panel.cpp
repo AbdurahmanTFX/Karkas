@@ -124,7 +124,7 @@ void TaskPanel::greeting(const Model& m, float width) {
   const float tw = big->CalcTextSizeA(size, FLT_MAX, 0, title).x;
   dl->AddText(big, size, ImVec2(at.x + (width - tw) * 0.5f, at.y + logo + fs), ImGui::GetColorU32(theme::col(theme::kText)), title);
   ImGui::Dummy(ImVec2(width, logo + fs + size + fs * 0.6f));
-  const std::string text = tr("Tell your AI in its own chat. The blocks it designs come here, and so does everything it changes.");
+  const std::string text = tr("Open your AI and tell it. Its blocks appear here.");
   const float w = std::min(width, fs * 34), left = ImGui::GetCursorPosX();
   for (const char *p = text.data(), *end = p + text.size(); p < end;) {  // each line in the middle
     const char* stop = std::max(p + 1, ImGui::GetFont()->CalcWordWrapPositionA(fs / ImGui::GetFont()->FontSize, p, end, w));
@@ -156,17 +156,19 @@ void TaskPanel::clients() {
     ++rows;
     ImGui::PushID(c.id.c_str());
     if (c.connected && c.dead_command.empty()) {
-      ui::row({.name = c.name, .note = tr("works here: write to it in its own chat"), .icon = Icon::Agent, .icon_color = theme::kGreen});
+      const ui::Row open{.name = c.name, .icon = Icon::Agent, .icon_color = theme::kGreen};
+      if (c.binary.empty()) ui::row(open);
+      else if (ui::row_press("open", open, Icon::Play, tr("Opens its chat in this project"))) ai_.open_client(c.id);
     } else {
       const char* label = c.connected ? tr("Connect again") : tr("Connect");
-      ui::row({.name = c.name, .note = c.connected ? tr("its entry starts a program that is gone") : tr("not connected"),
+      ui::row({.name = c.name, .note = c.connected ? tr("the connection is broken") : tr("not connected"),
                .control = ui::icon_button_width(Icon::Plus, label), .icon = Icon::Agent, .note_color = c.connected ? theme::kOrange : 0});
       if (ui::icon_button("connect", Icon::Plus, nullptr, false, label)) ai_.connect_client(c.id, false);
     }
     ImGui::PopID();
   }
   if (rows == 0) {
-    quiet(ai_.scanning() ? tr("Searching...") : tr("No AI with a chat of its own was found on this computer: Claude Code, Codex, Cursor and others can work here."));
+    quiet(ai_.scanning() ? tr("Searching...") : tr("No AI was found on this computer"));
   }
   if (ui::row_button("others", Icon::Gear, tr("AI settings..."))) s_.open_settings(true, SettingsPage::AiConnect);
   ui::group_end();
@@ -179,9 +181,9 @@ void TaskPanel::changed(const Model& m) {
   const auto& w = *m.work;
   ui::group_begin(tr("Changes now"));
   if (w.since.empty()) {
-    quiet(tr("Nothing was asked here yet: the project is kept before each message to your AI, what changes after it is shown here."));
+    quiet(tr("No messages to your AI yet"));
   } else if (w.files == 0) {
-    quiet(tr("Nothing changed since the last message to your AI."));
+    quiet(tr("Nothing since the last message"));
   }
   for (std::size_t i = 0; i < std::min(w.touched.size(), kMostBlocks); ++i) {
     if (ui::row_button(("b" + w.touched[i]).c_str(), Icon::Cube, w.touched[i].c_str())) s_.go_to(m, w.touched[i]);
@@ -196,7 +198,7 @@ void TaskPanel::verdict(const Model& m) {
   const auto& w = *m.work;
   ui::group_begin(tr("Is it done?"));
   const char* label = m.checking ? tr("Checking...") : tr("Check now");
-  ui::Row head{.name = tr("Not checked yet"), .note = tr("the schema, the build, the tests, the start of the program"), .control = ui::icon_button_width(Icon::Check, label), .icon = Icon::Info};
+  ui::Row head{.name = tr("Not checked yet"), .note = tr("schema, build, tests, start"), .control = ui::icon_button_width(Icon::Check, label), .icon = Icon::Info};
   if (w.done && w.done->checked) {
     const auto n = w.done->missing.size();
     head.name = w.done->ok() ? std::string(tr("Done")) : fmt::format(fmt::runtime(tr("Not done, still open: {}")), n);
@@ -246,7 +248,7 @@ void TaskPanel::verdict(const Model& m) {
 void TaskPanel::waiting(const Model& m) {
   ui::group_begin(tr("Changes of the schema"));
   bool by_itself = ai_.cfg().auto_approve;
-  ui::row({.name = tr("Approve changes by itself"), .note = tr("each one is checked before, and there is a way back"), .control = ui::switch_width(), .icon = Icon::Bolt});
+  ui::row({.name = tr("Approve changes by itself"), .control = ui::switch_width(), .icon = Icon::Bolt});
   if (ui::switch_button("auto", &by_itself)) ai_.set_auto(by_itself);
   for (const auto& c : m.changes) {
     if (c.status.value != "pending") continue;
@@ -322,7 +324,7 @@ void TaskPanel::ask_back(const Model& m) {
     files(tr("Files that lose what was written since:"), m.back.lost.edited);
     files(tr("Files that come back:"), m.back.lost.removed);
     ImGui::Spacing();
-    wrapped(tr("What is there now is kept too: it stands in the same list, and one more step brings it back."), theme::kTextMuted, width);
+    wrapped(tr("What is there now is kept in the same list."), theme::kTextMuted, width);
   }
   ImGui::Spacing();
   ImGui::BeginDisabled(!known || !m.back.error.empty() || m.back.lost.empty());

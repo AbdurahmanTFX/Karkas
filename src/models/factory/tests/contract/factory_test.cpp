@@ -5,7 +5,9 @@
 
 #include "kk/models/factory.hpp"
 #include "kk/models/provider.hpp"
+#include "kk/project/own_agents.hpp"
 #include "kk/project/config.hpp"
+#include "kk/test/own_agents.hpp"
 #include "kk/test/http.hpp"
 
 using namespace kk;
@@ -23,7 +25,18 @@ project::ModelTier tier(std::string provider, std::string model, std::string bas
 
 }  // namespace
 
+TEST_CASE("llm: no model is called for the agents of Karkas while they are switched off (ADR 0128)") {
+  const project::Config cfg;
+  Capture cap;
+  for (const char* provider : {"anthropic", "openai_compat", "karkas_ai"}) {
+    const auto p = models::make_provider(tier(provider, "m", "http://localhost:11434/v1"), cfg, cap);
+    REQUIRE_FALSE_MESSAGE(p, provider);
+    CHECK(p.error().message == project::kOwnAgentsOff);
+  }
+}
+
 TEST_CASE("llm: provider factory and fallback families") {
+  const OwnAgents on;
   project::Config cfg;
   Capture cap;
   auto bad = models::make_provider(tier("anthropic", "", ""), cfg, cap);

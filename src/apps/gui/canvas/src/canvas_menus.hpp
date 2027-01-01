@@ -40,6 +40,7 @@ class CanvasMenus {
   void new_note(const char* dialog, const std::string& topic);
   void square_lines_item();
   void pin_item(const analysis::BlockRow* b);
+  void ai_item(const analysis::BlockRow* b);
   void own_item(const analysis::BlockRow* b);
   void zip_item(const analysis::BlockRow* b);
   void open_folder_item(const analysis::BlockRow* b);

@@ -1,6 +1,6 @@
 # Karkas settings of a notes project (docs/adr/0039). API keys come only from environment variables
-# (never stored in files). The notes assistant runs on the tier of [roles] notes;
-# run `karkas ai` or open Settings -> AI in karkas-gui to configure models.
+# (never stored in files). Your AI reads and writes the notes in its own chat: karkas ai connect claude (or cursor, codex, ...).
+# The notes assistant of Karkas and its models below are switched off for now.
 
 # --- Models ---
 # [models.strong]

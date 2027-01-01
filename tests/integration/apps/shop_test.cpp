@@ -17,6 +17,7 @@
 #include "kk/base/zip.hpp"
 #include "kk/shop/catalogue.hpp"
 #include "kk/test/ai_server.hpp"
+#include "kk/test/own_agents.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -53,6 +54,7 @@ struct Project {
     o.argv.insert(o.argv.end(), args.begin(), args.end());
     o.cwd = d.path();
     o.env = {{"XDG_CONFIG_HOME", (d / "nobody").string()}};  // not the settings of whoever runs the tests: they may name a real AI
+    test::OwnAgents::hand_on(o.env);
     o.timeout = std::chrono::seconds(300);
     const auto x = base::run(o);
     REQUIRE(x);
@@ -267,6 +269,7 @@ TEST_CASE("shop: a block described line by line, and what is only of a kind (ADR
 
 #ifndef _WIN32  // docs/adr/0046
 TEST_CASE("shop: a model reads the library when it is asked to, its answer for a person and for a program (ADR 0103)") {
+  const test::OwnAgents on;  // the library is read by a model of Karkas itself (docs/adr/0128)
   const Project p("python");
   test::AiServer ai;
   test::write(p.d / "karkas.toml", base::replace_all(ai.config(), "[models.medium]", "[models.cheap]"));

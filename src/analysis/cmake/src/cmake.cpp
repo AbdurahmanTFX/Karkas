@@ -264,8 +264,10 @@ bool has_own_cmake(const fs::path& root) {
   return text && !cmake_hashes(*text).generated;
 }
 
+bool built_by_cmake(const project::Project& p) { return !p.build.set || p.build.value.starts_with("cmake"); }
+
 bool generates_cmake(const project::Schema& schema) {
-  if (!project::project_has_cpp(schema.project) || has_own_cmake(schema.root)) return false;
+  if (!project::project_has_cpp(schema.project) || !built_by_cmake(schema.project) || has_own_cmake(schema.root)) return false;
   bool imported = false, own = false;
   for (const auto& b : schema.blocks) {
     if (b.has_code()) (b.external() ? imported : own) = true;

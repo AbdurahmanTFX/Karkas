@@ -146,7 +146,7 @@ Result<std::string> write_ci(const std::filesystem::path& root, std::string_view
 }
 
 Result<GenResult> write_cmake(const project::Schema& s) {
-  if (!project::project_has_cpp(s.project)) return base::GenResult{};
+  if (!project::project_has_cpp(s.project) || !analysis::built_by_cmake(s.project)) return base::GenResult{};
   base::GenResult g;
   auto p = s.root / "CMakeLists.txt";
   if (fs::exists(p)) {

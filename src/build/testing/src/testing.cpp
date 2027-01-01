@@ -85,7 +85,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr const char* kNoCommand =
-    "not compiled: the code is imported and Karkas writes no build for it. Set [project] build_command in karkas.toml to the command that builds it";
+    "not compiled: Karkas writes no build for this code. Set [project] build_command in karkas.toml to the command that builds it";
 
 // Behind the words about a run that hung: what whoever reads them can do (docs/adr/0100).
 constexpr const char* kHangs =

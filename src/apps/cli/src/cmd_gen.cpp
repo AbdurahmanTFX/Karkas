@@ -18,6 +18,7 @@
 #include "kk/models/connect_client.hpp"
 #include "kk/models/discover.hpp"
 #include "kk/project/config.hpp"
+#include "kk/project/own_agents.hpp"
 #include "kk/project/schema.hpp"
 
 namespace kk::cli {
@@ -92,12 +93,15 @@ AutoRegister reg_init([](CLI::App& cli, App& app) {
   cmd->add_option("dir", dir, "project directory (its name becomes the project id)")->required();
   cmd->add_option("--idea", idea, "one-line idea (can be set later by karkas design)");
   cmd->add_option("--lang", lang, "language(s) of the project, e.g. cpp, python, \"javascript html css\", rust, go, or auto");
-  cmd->add_option("--ai", ai_opt, "AI setup: auto (default) | none | <provider> (deepseek, openai, gemini, ollama...) | mcp:<client>");
+  cmd->add_option("--ai", ai_opt, project::own_agents_on() ? "AI setup: auto (default) | none | <provider> (deepseek, openai, gemini, ollama...) | mcp:<client>"
+                                                         : "AI setup: auto (default) | none | mcp:<client> (claude, cursor, codex...)");
   static bool notes = false;
   static bool code_project = false;
   cmd->add_flag("--notes", notes, "a notes project: text notes linked by [[name]] (default: when the folder holds .txt notes and no code)");
   cmd->add_flag("--code", code_project, "a code project even when the folder holds only .txt notes");
   cmd->callback([&app] {
+    const bool names_api = !ai_opt.empty() && ai_opt != "auto" && ai_opt != "none" && !ai_opt.starts_with("mcp:");
+    if (names_api && !project::own_agents_on()) die(project::kOwnAgentsOff);  // before anything is made (docs/adr/0128)
     fs::path root = base::normalize(dir);
     auto kind = notes ? edit::ProjectKind::Notes : code_project ? edit::ProjectKind::Code : edit::ProjectKind::Auto;
     edit::InitOptions init_opts;

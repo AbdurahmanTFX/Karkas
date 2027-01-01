@@ -14,6 +14,12 @@ fn      usual_commands(lang) -> UsualCommands
 fn      lang_in_idea(idea) -> string
 fn      settle_auto_lang(root, named) -> Result<SettledLang>
 fn      renew_claude_agents(root, cfg) -> Result<GenResult>
+fn      build_kinds(lang) -> vector<BuildKind>
+fn      found_build(root, lang) -> optional<BuildKind>
+fn      missing_file(kind, root) -> string
+fn      present_build(project, cfg, root) -> string
+fn      choose_build(root, lang, kind) -> VoidResult
+fn      choose_languages(root, langs) -> VoidResult
 call    edit.notes:has_notes
 call    edit.notes:import_notes
 use     base.os
@@ -27,3 +33,5 @@ use     project.roles
 inv     init overwrites no file of the project
 inv     a file for Claude Code without the mark of Karkas is not touched
 inv     a file for Claude Code that a person changed is neither written nor removed
+inv     a command of a build is offered only when the project has what it starts
+inv     another language or build changes the card and karkas.toml, no file of the code, and keeps the commands a person wrote

@@ -13,12 +13,14 @@
 #include "kk/models/health.hpp"
 #include "kk/project/config.hpp"
 #include "kk/test/http.hpp"
+#include "kk/test/own_agents.hpp"
 
 using namespace kk;
 using namespace kk::test;
 using json = nlohmann::json;
 
 TEST_CASE("discover: a key pasted as api_key_env is reported and stops its tier, without being repeated (ADR 0057)") {
+  const test::OwnAgents on;  // else no model with a key is looked at (docs/adr/0128)
   project::Config cfg;
   auto r = project::apply_config_text(cfg,
                                    "[models.strong]\nprovider = \"openai_compat\"\nmodel = \"deepseek-chat\"\n"

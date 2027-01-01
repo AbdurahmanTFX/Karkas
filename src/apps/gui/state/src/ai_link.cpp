@@ -28,6 +28,8 @@
 #include "kk/models/discover.hpp"
 #include "kk/models/health.hpp"
 #include "kk/models/mcp_queue.hpp"
+#include "kk/models/start_client.hpp"
+#include "kk/project/block_ai.hpp"
 #include "kk/project/config.hpp"
 
 namespace kk::gui {
@@ -90,6 +92,14 @@ void AiLink::read_offers() {
     if (cfg_.mcp() && !t.is_mcp() && t.claude_model().empty()) continue;
     if (auto o = models::model_offers(t); !o.empty()) offers_[name] = std::move(o);
   }
+  if (!cfg_.tool()) return;
+  for (const auto& c : found_.clients) {
+    project::ModelTier t;
+    t.provider = "mcp";
+    t.mcp_client = c.id;
+    if (!c.connected || offers_.contains(c.id)) continue;
+    if (auto o = models::model_offers(t); !o.empty()) offers_[c.id] = std::move(o);
+  }
 }
 
 const std::vector<models::ModelOffer>& AiLink::offers(const std::string& tier) const {
@@ -125,7 +135,7 @@ AiLink::Status AiLink::status() const {
   if (!scanned_ || h.state == Health::Ready) {
     // What the agents use (the health check looks at the tiers in [roles] / [levels] / [blocks]), not every entry.
     s.ready = true;
-    s.text = scanned_ && !h.summary.empty() ? h.summary : cfg_.mcp() ? "MCP" : cfg_.has_mcp_tier() ? "API + MCP" : "API";
+    s.text = scanned_ && !h.summary.empty() ? h.summary : cfg_.tool() ? tr("My AI") : cfg_.mcp() ? "MCP" : cfg_.has_mcp_tier() ? "API + MCP" : "API";
     return s;
   }
   s.detail = h.detail;
@@ -189,6 +199,10 @@ void AiLink::start_scan() {
     opts.stop = stopped;
     auto res = models::discover(opts);
     auto health = root.empty() ? models::AiHealth{} : models::check_ai_health(cfg, opts);
+    auto names = unknown;
+    for (const auto& c : res.clients) {  // each of them may be chosen for a block
+      if (cfg.tool() && c.connected && !c.binary.empty() && (c.id == "agy" || c.id == "opencode") && models::known_client_models(c.id).empty()) names.insert(c.id);
+    }
     {
       std::lock_guard lk(state->mu);
       state->result = std::move(res);
@@ -198,12 +212,12 @@ void AiLink::start_scan() {
       ++state->serial;
     }
     if (alive && alive->load() && wake) wake();
-    for (const auto& client : unknown) {  // last: a client may take its time to answer
+    for (const auto& client : names) {  // last: a client may take its time to answer
       if (stopped() || !models::client_models(client, opts)) continue;
       std::lock_guard lk(state->mu);
       state->new_models = true;
     }
-    if (!unknown.empty() && alive && alive->load() && wake) wake();
+    if (!names.empty() && alive && alive->load() && wake) wake();
   });
 }
 
@@ -216,6 +230,7 @@ void AiLink::poll_scan() {
   found_ = scan_->result;
   health_ = scan_->health;
   scanned_ = true;
+  if (cfg_.tool()) read_offers();
 }
 
 void AiLink::connect_api(const models::DiscoveredApi& api) {
@@ -269,6 +284,28 @@ void AiLink::connect_client(const std::string& client_id, bool switch_mode) {
   if (auto p = r->summary.find(" (it replaced"); p != std::string::npos) next = r->summary.substr(p + 2) + "\n" + next;
   say(fmt::format(fmt::runtime(tr("Connected: {}")), r->tier_name), std::move(next));
   start_scan();
+}
+
+void AiLink::open_client(const std::string& client_id, const std::string& block) {
+  const auto* c = found_.find_client(client_id);
+  if (c == nullptr) return;
+  models::StartWish wish{.folder = s_.root, .model = {}, .effort = {}, .task = {}};
+  if (!block.empty()) {
+    wish.task = fmt::format(fmt::runtime(tr("The block {} of this Karkas project is yours. Look at it (kk_view {}), then ask me what to do there.")), block, block);
+    if (const auto own = project::block_ai(cfg_, block); own && own->client == client_id) {
+      wish.model = own->model;
+      wish.effort = own->effort;
+    }
+  }
+  const auto r = models::start_client(*c, wish);
+  if (!r) return report(std::unexpected(r.error()));
+  std::string next;
+  if (!wish.task.empty() && !r->takes_task) {
+    ImGui::SetClipboardText(wish.task.c_str());
+    next = tr("Its task is copied: paste it there.");
+  }
+  if (!wish.model.empty() && !r->takes_model) next += (next.empty() ? "" : " ") + fmt::format(fmt::runtime(tr("Choose the model there: {}")), wish.model);
+  say(fmt::format(fmt::runtime(tr("Opened: {}")), c->name), std::move(next));
 }
 
 void AiLink::disconnect_client(const std::string& client_id) {

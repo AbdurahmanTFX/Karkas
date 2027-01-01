@@ -32,6 +32,8 @@ call    models.connect:client_models
 call    shop.account:called
 call    edit.cards:apply_diff
 call    apps.gui.work.model:program_aside via=queue
+call    edit.init:choose_build
+call    edit.init:choose_languages
 use     base.markdown
 use     base.os
 use     base.text
@@ -39,4 +41,5 @@ use     project.config
 use     project.schema
 use     apps.gui.look
 use     apps.gui.widgets
+use     project.model
 inv     karkas.toml changes only by a control the user pressed

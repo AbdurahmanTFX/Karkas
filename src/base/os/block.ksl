@@ -12,6 +12,9 @@ fn      spawn_detached(argv) -> bool
 fn      run(opts) -> Result<RunResult>
 fn      computer_name() -> string
 fn      private_folder(what) -> fs::path
+fn      terminal_program(lookup) -> vector<string>
+fn      in_terminal(argv, folder, lookup) -> vector<string>
+fn      typed_command(argv, folder) -> string
 use     base.text
 inv     API keys and other secrets never reach child processes
 inv     a process that takes longer than it may, says nothing for too long or writes without an end is ended with all it started, and the result says why

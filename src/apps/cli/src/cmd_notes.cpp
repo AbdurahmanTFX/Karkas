@@ -31,6 +31,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   notes->add_option("request", request, "what to do or what to find out")->required();
   notes->add_option("--block", scope, "the note or topic the request is about");
   notes->callback([&app] {
+    needs_agents(app);
     std::signal(SIGINT, on_stop);
     std::signal(SIGTERM, on_stop);
     auto root = app.root();

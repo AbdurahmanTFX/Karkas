@@ -6,8 +6,11 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
+#include <map>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "kk/gui/theme.hpp"
 
@@ -73,6 +76,49 @@ class Screen {
     return out;
   }
 
+  // The text a person sees in a frame, read from the letters that were drawn: words() knows only what widgets of ImGui say, not what a panel
+  // writes onto its surface itself. Each piece of text is a line.
+  template <class Page>
+  std::string seen(float width, Page&& page) {
+    (void)frame(width, std::forward<Page>(page));
+    std::map<std::pair<float, float>, std::pair<ImFont*, const ImFontGlyph*>> letters;  // by their place in the picture of the fonts
+    for (auto* f : ImGui::GetIO().Fonts->Fonts) {
+      for (const auto& g : f->Glyphs) letters.try_emplace({g.U0, g.V0}, f, &g);
+    }
+    std::string out;
+    places_.clear();
+    float pen = -FLT_MAX, base = -FLT_MAX;
+    for (const auto* list : ImGui::GetDrawData()->CmdLists) {
+      const auto& v = list->VtxBuffer;
+      for (int i = 0; i + 3 < v.Size; ++i) {
+        const auto it = letters.find({v[i].uv.x, v[i].uv.y});
+        if (it == letters.end() || v[i + 2].uv.x != it->second.second->U1 || v[i + 2].uv.y != it->second.second->V1) continue;
+        const auto& [font, g] = it->second;
+        const float scale = (v[i + 2].pos.y - v[i].pos.y) / (g->Y1 - g->Y0), x = v[i].pos.x - g->X0 * scale, y = v[i].pos.y - g->Y0 * scale;
+        const float space = font->FindGlyph(' ')->AdvanceX * scale, gap = x - pen;
+        if (std::abs(y - base) > 1.5f || gap < -1.5f || gap > space * 2.5f) {
+          out += '\n';
+          places_.emplace_back(out.size(), ImVec2(x, (v[i].pos.y + v[i + 2].pos.y) * 0.5f));
+        }
+        else if (gap > space * 0.5f) out += ' ';
+        char letter[5];
+        out += ImTextCharToUtf8(letter, g->Codepoint);
+        pen = x + g->AdvanceX * scale;
+        base = y;
+        i += 3;
+      }
+    }
+    seen_ = out;
+    return out;
+  }
+  // Where the line that begins with `text` stood in the last seen(); outside of the screen when there was none.
+  [[nodiscard]] ImVec2 place(const std::string& text) const {
+    for (const auto& [from, at] : places_) {
+      if (seen_.compare(from, text.size(), text) == 0) return ImVec2(at.x + 4, at.y);
+    }
+    return ImVec2(-1000, -1000);
+  }
+
   // The left button pressed and let go at `at`, a frame for each step.
   template <class Page>
   void click(ImVec2 at, float width, Page&& page) {
@@ -83,6 +129,10 @@ class Screen {
       (void)frame(width, page);
     }
   }
+
+ private:
+  std::string seen_;
+  std::vector<std::pair<std::size_t, ImVec2>> places_;  // each line of it: where it begins in the text, and on the screen
 };
 
 }  // namespace kk::test

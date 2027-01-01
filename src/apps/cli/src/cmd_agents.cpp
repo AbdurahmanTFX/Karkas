@@ -17,6 +17,7 @@
 #include "kk/models/clients.hpp"
 #include "kk/models/health.hpp"
 #include "kk/project/config.hpp"
+#include "kk/project/own_agents.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/pins.hpp"
 #include "kk/project/schema.hpp"
@@ -25,6 +26,7 @@
 namespace kk::cli {
 
 void needs_agents(App& app) {
+  if (!project::own_agents_on()) die(project::kOwnAgentsOff);
   const auto cfg = project::load_config(app.root());
   if (cfg && cfg->tool()) {
     die("Karkas's own agents are off in this project: give the task to your AI (karkas ai connect claude), or turn them on with: karkas mode mcp");

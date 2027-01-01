@@ -1,5 +1,7 @@
 # A model of your own for the formulas
 
+> **Switched off for now** ([ADR 0128](adr/0128-the-agents-of-karkas-are-switched-off.md)): Karkas calls no model itself, so neither the strong nor the small one is asked.
+
 The formula of a part (what it guarantees, what it relies on) is written by a model, and a program checks every answer. The question is always the same one, so a small open
 model on your own machine can learn it from the formulas a better model wrote. Karkas prepares the lessons, holds the small model to the form of the answer, and measures
 whether it is good enough. The training itself is done with a trainer of your choice. Why it is built like this: [ADR 0097](adr/0097-a-model-of-ones-own.md).

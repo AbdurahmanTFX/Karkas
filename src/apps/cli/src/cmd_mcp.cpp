@@ -440,7 +440,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       o.model_for = nullptr;
       o.model_hint = [root](const std::string& block) -> std::string {
         const auto schema = project::load_schema(root);
-        return schema ? project::pinned_section(block, project::pins_for(*schema, block)) : std::string();
+        return (schema ? project::pinned_section(block, project::pins_for(*schema, block)) : std::string()) + block_ai_text(root, block);
       };
       o.instructions = [root] {
         std::string text(base::trim(base::templates::get("prompts/mcp_instructions_tool.txt").value_or("")));

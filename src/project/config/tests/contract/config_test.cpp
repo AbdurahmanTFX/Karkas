@@ -6,7 +6,10 @@
 #include <vector>
 
 #include "kk/base/text.hpp"
+#include "kk/project/block_ai.hpp"
+#include "kk/project/own_agents.hpp"
 #include "kk/project/config.hpp"
+#include "kk/test/own_agents.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -567,6 +570,38 @@ TEST_CASE("config: the mode says who does the work, a file without it keeps the 
   CHECK(mode("[agents]\nmode = \"robot\"\n") == "[agents] mode must be \"tool\", \"api\" or \"mcp\", got \"robot\"");
 }
 
+TEST_CASE("config: the agents of Karkas are switched off, every project belongs to the AI of the user (ADR 0128)") {
+  kk::test::TempDir d{"api_off"};
+  const kk::test::Env home("XDG_CONFIG_HOME", (d.path() / "home").string());
+  const auto mode = [&](const std::string& text) {
+    kk::test::write(d.path() / "karkas.toml", text);
+    const auto c = project::load_config(d.path());
+    return c ? c->agents_mode : c.error().message;
+  };
+  CHECK_FALSE(project::own_agents_on());
+  CHECK(mode("[agents]\nmode = \"api\"\n") == "tool");
+  CHECK(mode("[models.strong]\nprovider = \"anthropic\"\nmodel = \"m\"\n") == "tool");
+  CHECK(mode("[agents]\nmode = \"mcp\"\n") == "tool");
+  CHECK(mode("[agents]\nmode = \"tool\"\n") == "tool");
+  CHECK(mode("[agents]\nmode = \"robot\"\n") == "[agents] mode must be \"tool\", \"api\" or \"mcp\", got \"robot\"");
+  // The maps that count are those of this mode, not those the agents behind a client had.
+  kk::test::write(d.path() / "karkas.toml", "[agents]\nmode = \"mcp\"\n[blocks]\na = \"codex\"\n[mcp.blocks]\na = \"claude\"\n");
+  CHECK(project::load_config(d.path())->block_tiers.at("a") == "codex");
+  std::filesystem::remove(d.path() / "karkas.toml");
+  CHECK(project::load_config(d.path())->agents_mode == "tool");
+  kk::test::write(d.path() / "home/karkas/config.toml", "[agents]\nmode = \"mcp\"\n");  // the user's file, for all projects
+  CHECK(project::load_config(d.path())->agents_mode == "tool");
+  // What is written in the file stays as it was: the agents come back with the switch.
+  CHECK(mode("[agents]\nmode = \"api\"\n") == "tool");
+  CHECK(kk::test::read(d.path() / "karkas.toml") == "[agents]\nmode = \"api\"\n");
+
+  // The agents are kept with their tests, and those need the mode.
+  const kk::test::OwnAgents on;
+  CHECK(project::own_agents_on());
+  CHECK(mode("[agents]\nmode = \"api\"\n") == "api");
+  CHECK(mode("[agents]\nmode = \"mcp\"\n") == "mcp");
+}
+
 TEST_CASE("config: how a program is looked at before its work is called done (ADR 0123)") {
   project::Config cfg;
   CHECK(cfg.done_start);
@@ -574,4 +609,26 @@ TEST_CASE("config: how a program is looked at before its work is called done (AD
   REQUIRE(project::apply_config_text(cfg, "[done]\nstart = false\nwait_s = 12\n", "karkas.toml"));
   CHECK_FALSE(cfg.done_start);
   CHECK(cfg.done_wait_s == 12);
+}
+
+TEST_CASE("config: a block has an AI of the user as its own, with what is inside it (ADR 0131)") {
+  kk::test::TempDir d{"block_ai"};
+  const kk::test::Env home("XDG_CONFIG_HOME", (d.path() / "home").string());
+  const auto of = [&](const std::string& text, const std::string& block) {
+    kk::test::write(d.path() / "karkas.toml", text);
+    const auto cfg = project::load_config(d.path());
+    REQUIRE(cfg);
+    const auto a = project::block_ai(*cfg, block);
+    return a ? a->client + "|" + a->model + "|" + a->effort + "|" + a->block : std::string("the one they talk to");
+  };
+  const std::string chosen = "[blocks]\nshop = \"claude:sonnet\"\n\"shop.cart\" = \"codex\"\n[effort.blocks]\nshop = \"high\"\n";
+  CHECK(of(chosen, "shop") == "claude|sonnet|high|shop");
+  CHECK(of(chosen, "shop.pay") == "claude|sonnet|high|shop");
+  CHECK(of(chosen, "shop.cart.sum") == "codex||high|shop.cart");
+  CHECK(of(chosen, "shopping") == "the one they talk to");
+  CHECK(of("", "shop") == "the one they talk to");
+  // What older projects hold: an AI with a section of its own, and a model of an agent of Karkas.
+  CHECK(of("[models.mcp_agy]\nprovider = \"mcp\"\nclient = \"agy\"\nmodel = \"gemini-4-neon-low\"\n[blocks]\nshop = \"mcp_agy\"\n", "shop") == "agy|gemini-4-neon-low||shop");
+  CHECK(of("[models.strong]\nprovider = \"anthropic\"\nmodel = \"m\"\n[blocks]\nshop = \"strong\"\n", "shop") == "the one they talk to");
+  for (const char* strength : {"strong", "medium", "cheap", "local", "auto"}) CHECK(of(std::string("[blocks]\nshop = \"") + strength + "\"\n", "shop") == "the one they talk to");
 }

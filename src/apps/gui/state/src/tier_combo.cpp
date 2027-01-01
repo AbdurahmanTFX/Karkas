@@ -57,7 +57,7 @@ bool tier_combo(const AiLink& ai, const char* id, const std::string& current, co
   }
   for (const auto& g : groups) {
     // The name of a connection is said where there is more than one; a connection with one model of its name is that line.
-    const bool headed = (groups.size() > 1 || !g.lack.empty()) && !(g.models.size() == 1 && g.models.front().name == g.title);
+    const bool headed = (groups.size() > 1 || !g.lack.empty() || ai.cfg().tool()) && !(g.models.size() == 1 && g.models.front().name == g.title);
     ImGui::Separator();
     if (headed) ui::muted("%s", (g.title + (g.lack.empty() ? "" : ", " + g.lack)).c_str());
     for (const auto& m : g.models) {

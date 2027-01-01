@@ -39,7 +39,7 @@ the code still does what the schema says.
 5. **One step takes it back.** The project is kept before each message, without git.
 
 A project you already have works too: its code is [one box on the schema](docs/features.md#a-project-you-already-have), and only what a
-task needs is cut out of it. If you would rather give the work to several models, a strong one that designs and cheap ones that write, Karkas has [agents of its own](docs/features.md#the-agents).
+task needs is cut out of it.
 
 ## Start
 
@@ -58,8 +58,6 @@ task needs is cut out of it. If you would rather give the work to several models
 **2. Make a project**: Start page → New project. For code you already have: New project → Import project.
 
 **3. Connect your AI** with the button Karkas shows, open it in the folder of the project and say what the program shall do. No key is needed.
-For the agents of Karkas: Project → MCP → Who does the work, then Project → AI connections for a key (Anthropic, OpenAI, Gemini, DeepSeek,
-OpenRouter), a local server (Ollama, LM Studio) or a program on your subscription. Keys stay in the environment, never in a file of the project.
 
 The same in a terminal:
 
@@ -78,8 +76,8 @@ karkas undo                # the project as it was before the last message
   tested code. Sign in with GitHub or Google and drag one onto the schema. Your AI searches it too, and [the site](https://karkas-library.abdurahmanilahunov.workers.dev)
   shows every block.
 - **Blocks of your own** can be handed in to that library: a moderator reads each one before others get it.
-- **[A model for each kind of work](docs/features.md#the-agents)**: a strong one designs, cheap ones write. You choose the model and its effort
-  for the whole project, a level or one block, and see what each has cost.
+- **[An AI for each block](docs/features.md#your-ai-and-karkas-as-its-tool)**: give a block to one of the AIs you connected, with the model you choose for it.
+- **[Any build](docs/gui.md#the-project)**: CMake, Meson, Cargo, Gradle, npm and others from a list, or commands of your own.
 - **Several projects at once**, as tabs over the schema.
 - **[Checks in pull requests](docs/github-action.md)**: what a change did to the schema and where the code left it.
 - **[Notes](docs/features.md#the-window)**: a folder of Markdown files as a graph of links.

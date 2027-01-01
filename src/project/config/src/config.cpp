@@ -1,5 +1,7 @@
 #include "kk/project/config.hpp"
 
+#include "kk/project/block_ai.hpp"
+
 #include <fmt/format.h>
 
 #include <algorithm>
@@ -15,6 +17,7 @@
 #include "kk/base/paths.hpp"
 #include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
+#include "kk/project/own_agents.hpp"
 
 namespace kk::project {
 
@@ -156,6 +159,15 @@ std::string Config::effort(std::string_view block, std::string_view role, std::s
   if (const auto it = role_effort.find(std::string(role)); it != role_effort.end() && !it->second.empty()) return it->second;
   const auto* t = tier(tier_name);
   return t == nullptr ? std::string() : t->effort;
+}
+
+std::optional<BlockAi> block_ai(const Config& cfg, std::string_view block) {
+  if (block == "root") block = "";
+  const auto best = closest(cfg.block_tiers, block);
+  const auto* t = best.empty() ? nullptr : cfg.tier(cfg.block_tiers.at(best));
+  if (t == nullptr || t->bound_client().empty()) return std::nullopt;
+  const auto thinks = closest(cfg.block_effort, block);
+  return BlockAi{.client = t->bound_client(), .model = t->model, .effort = thinks.empty() ? t->effort : cfg.block_effort.at(thinks), .block = best};
 }
 
 Pin Config::pin(std::string_view block, std::string_view role) const {
@@ -534,6 +546,32 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   return {};
 }
 
+namespace {
+
+// A block can have an AI of the user as its own (docs/adr/0131), which needs no section in the file: a name nobody defined is that of a client.
+// What was chosen for an agent of Karkas, a model behind an API, is none of them.
+void clients_of_blocks(Config& cfg) {
+  for (auto it = cfg.block_tiers.begin(); it != cfg.block_tiers.end();) {
+    const auto base = it->second.substr(0, it->second.find(':'));
+    const auto known = cfg.models.find(base);
+    const bool strength = base.empty() || base == "strong" || base == "medium" || base == "cheap" || base == "local" || base == "auto";
+    if (known == cfg.models.end() && strength) {
+      it = cfg.block_tiers.erase(it);
+      continue;
+    }
+    if (known == cfg.models.end()) {
+      ModelTier t;
+      t.provider = "mcp";
+      t.mcp_client = base;
+      cfg.models.emplace(base, std::move(t));
+    }
+    it = known != cfg.models.end() && known->second.bound_client().empty() ? cfg.block_tiers.erase(it) : std::next(it);
+  }
+  add_named_models(cfg);
+}
+
+}  // namespace
+
 Result<Config> load_config(const std::filesystem::path& project_root) {
   Config cfg;
   cfg.mcp_launch = "auto";  // the client of the agents' turns starts by itself unless a file says otherwise (ADR 0075)
@@ -557,6 +595,11 @@ Result<Config> load_config(const std::filesystem::path& project_root) {
     if (!text) return std::unexpected(text.error());
     if (auto r = apply_config_text(cfg, *text, f.string()); !r) return std::unexpected(r.error());
     cfg.sources.push_back(f.string());
+  }
+  if (!own_agents_on()) {  // whatever a file says (docs/adr/0128)
+    cfg.agents_mode = "tool";
+    activate_mode(cfg);
+    clients_of_blocks(cfg);
   }
   return cfg;
 }

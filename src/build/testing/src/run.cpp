@@ -141,7 +141,7 @@ RunTarget run_target(const project::Schema& schema, const project::Config& cfg, 
     }
   }
   std::string why_not;
-  const bool own_build = analysis::has_own_cmake(root) || !cfg.build_command.empty();
+  const bool own_build = analysis::has_own_cmake(root) || !cfg.build_command.empty() || (project::project_has_cpp(schema.project) && !analysis::built_by_cmake(schema.project));
   if (own_build) {
     why_not = "the project has its own build, so Karkas does not know which program it makes";
   } else if (entry == nullptr) {

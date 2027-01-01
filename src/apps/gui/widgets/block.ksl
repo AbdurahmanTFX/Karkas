@@ -14,9 +14,15 @@ fn      ellipsize(s, width) -> string
 fn      md_pieces(markdown) -> vector<MdPiece>
 fn      markdown_text(sel, id, pieces, width) -> string
 fn      cell(column, from, to) -> void
+fn      choice(id, title, any, value, options) -> bool
+fn      choices(id, title, values, options) -> bool
+fn      row_press(id, row, at_end, tip) -> bool
+fn      dialog_size(want_em, least_em) -> void
+fn      dialog_keep_inside() -> void
 use     base.markdown
 use     base.text
 use     project.schema
 use     apps.gui.look
 inv     a broken image gives a reason instead of a crash
 inv     decoding images never stops a frame
+inv     a dialog is as high as what stands in it, up to the edge of the window, until a person gives it another height

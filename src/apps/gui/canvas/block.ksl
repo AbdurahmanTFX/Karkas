@@ -31,6 +31,8 @@ call    apps.gui.work.sessions:send
 call    apps.gui.work.model:approve_change via=queue
 call    apps.gui.work.model:reject_change via=queue
 call    apps.gui.work.model:pack_block via=queue
+call    apps.gui.state:open_client
+call    apps.gui.state:choices
 use     base.graph
 use     base.text
 use     project.config

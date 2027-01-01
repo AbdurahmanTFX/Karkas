@@ -11,6 +11,7 @@
 #include "kk/base/platform.hpp"
 #include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
+#include "kk/test/own_agents.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -39,6 +40,8 @@ struct Game {
     o.argv = base::shell_argv(std::string("exec '") + KK_KARKAS + "' " + args + " < '" + (t.path() / "input").string() + "' 2> '" + (t.path() / "err").string() + "'");
     o.cwd = root;
     o.env = {{"XDG_CONFIG_HOME", (t.path() / "nobody").string()}, {"XDG_DATA_HOME", (t.path() / "data").string()}, {"DEEPSEEK_API_KEY", "a key that lies about"}};
+    OwnAgents::hand_on(o.env);
+    if (const char* block = std::getenv("KARKAS_HANDED")) o.env["KARKAS_HANDED"] = block;
     o.timeout = std::chrono::seconds(120);
     const auto r = base::run(o);
     REQUIRE(r);
@@ -134,8 +137,11 @@ TEST_CASE("tool: Claude Code gets the roles as subagents, one added later too (A
 TEST_CASE("tool: a change waits for the user when they want it, and when it breaks code others wrote") {
   Game asks("[agents]\nmode = \"tool\"\n");
   CHECK(asks.served({{"kk_propose_change", {{"reason", "a bonus"}, {"diff", kBonus}}}})[2].starts_with("proposed C-0001. Stop here"));
-  Game agents("[agents]\nmode = \"api\"\nauto_approve = true\n");
-  CHECK(agents.served({{"kk_propose_change", {{"reason", "a bonus"}, {"diff", kBonus}}}})[2].starts_with("proposed C-0001. Stop here"));
+  {
+    const OwnAgents on;
+    Game agents("[agents]\nmode = \"api\"\nauto_approve = true\n");
+    CHECK(agents.served({{"kk_propose_change", {{"reason", "a bonus"}, {"diff", kBonus}}}})[2].starts_with("proposed C-0001. Stop here"));
+  }
   Game g;
   const json other = {{"reason", "points of a team"}, {"diff", "~ @block score\n- fn total(items) -> int\n+ fn total(items, team) -> int\n"}};
   CHECK(g.served({{"kk_propose_change", other}})[2].starts_with("applied C-0001"));  // its own code
@@ -257,12 +263,52 @@ TEST_CASE("tool: the agents of Karkas are off, and it says what to do instead") 
   Game g;
   for (const char* args : {"task 'a bonus'", "debug 'no points'", "implement all", "design 'a game'", "expand --all", "ticket run T-0001", "talk 'hello'"}) {
     g.karkas(args, 1);
-    CHECK_MESSAGE(base::contains(read(g.t / "err"), "own agents are off in this project: give the task to your AI (karkas ai connect claude), or turn them on with: karkas mode mcp"),
-                  args);
+    CHECK_MESSAGE(base::contains(read(g.t / "err"), "your own AI does the work in its chat. Connect it: karkas ai connect claude"), args);
   }
   CHECK(g.karkas("mode").starts_with("mode tool"));
-  CHECK_FALSE(g.karkas("mode api").starts_with("mode tool"));
   CHECK(g.karkas("mode tool").starts_with("mode tool"));
+}
+
+TEST_CASE("tool: the agents of Karkas are switched off in both modes, no command and no setting brings them (ADR 0128)") {
+  const std::string off = "the agents of Karkas are switched off for now";
+  const std::string models = "[models.cheap]\nprovider = \"openai_compat\"\nmodel = \"deepseek-chat\"\nbase_url = \"https://api.deepseek.com/v1\"\napi_key_env = \"DEEPSEEK_API_KEY\"\n";
+  const std::string before = "[agents]\nmode = \"api\"\nauto_approve = true\n" + models;
+  Game g(before);
+  for (const char* args : {"mode api", "mode mcp", "mode --client claude", "ai use deepseek", "llm ping", "llm tokens --text hi", "shop ask cache", "init ../own --lang python --ai deepseek"}) {
+    g.karkas(args, 1);
+    CHECK_MESSAGE(base::contains(read(g.t / "err"), off), args, ": ", read(g.t / "err"));
+  }
+  CHECK_FALSE(std::filesystem::exists(g.t / "own"));  // refused before anything is made
+  CHECK(read(g.root / "karkas.toml") == before);
+
+  // The project that has the mode is one of the user's AI, and it is told why.
+  const auto mode = g.karkas("mode");
+  CHECK_MESSAGE(base::contains(mode, "\nmode tool"), mode);
+  CHECK_MESSAGE(mode.starts_with("the settings say mode = \"api\": " + off), mode);
+  g.karkas("task 'a bonus'", 1);
+  CHECK_MESSAGE(base::contains(read(g.t / "err"), off), read(g.t / "err"));
+  const auto served = g.served({});
+  CHECK(base::contains(served[1], "\"kk_propose_change\""));
+  CHECK_FALSE(base::contains(served[1], "\"kk_task\""));
+  // Nothing that is said of the AIs offers one of them.
+  for (const char* args : {"ai --no-probe", "ai", "ai --all"}) {
+    const auto said = g.karkas(args);
+    CHECK_MESSAGE(!base::contains(said, "ai use"), said);
+    CHECK_MESSAGE(!base::contains(said, "API providers"), said);
+    CHECK_MESSAGE(!base::contains(said, "API key"), said);
+    CHECK_MESSAGE(base::contains(said, "karkas ai connect"), said);
+  }
+  CHECK_FALSE(base::contains(g.karkas("--help"), "who does the work"));
+  CHECK_FALSE(base::contains(g.karkas("ai connect --help"), "--keep-mode"));
+  // One that was served by a client has them no more either, and nothing is written in its file.
+  Game served_by_client("[agents]\nmode = \"mcp\"\n");
+  CHECK(served_by_client.karkas("mode").starts_with("the settings say mode = \"mcp\": " + off));
+  CHECK_FALSE(base::contains(served_by_client.served({})[1], "\"kk_agent_next\""));
+  CHECK(read(served_by_client.root / "karkas.toml") == "[agents]\nmode = \"mcp\"\n");
+  // The notes have an assistant that is one of these agents.
+  g.karkas("init ../notes --notes");
+  g.karkas("-C ../notes notes 'what is here'", 1);
+  CHECK(base::contains(read(g.t / "err"), off));
 }
 
 TEST_CASE("tool: a new project waits for the user's AI, a key that lies about changes nothing") {
@@ -273,6 +319,7 @@ TEST_CASE("tool: a new project waits for the user's AI, a key that lies about ch
   const auto settings = read(g.t / "fresh/karkas.toml");
   CHECK_MESSAGE(base::contains(settings, "\nmode         = \"tool\""), settings);
   CHECK_FALSE_MESSAGE(base::contains(settings, "\n[models."), settings);
+  const OwnAgents on;
   g.karkas("init ../own --lang python --ai deepseek");  // whoever names one wants Karkas's agents
   CHECK(base::contains(read(g.t / "own/karkas.toml"), "\"api\""));
 }
@@ -324,6 +371,45 @@ TEST_CASE("tool: a message, a stub, the gate, and the way back") {
   CHECK(g.karkas("snapshot --hook", 0, "").empty());
 }
 #endif
+
+TEST_CASE("tool: a block has an AI of its own: the others are told, and hand it the work (ADR 0131)") {
+  Game g;
+  const auto settings = read(g.root / "karkas.toml");
+  // Claude Code as far as this is concerned: it says what it was told, and writes.
+  write(g.t / "home/.local/bin/claude", "#!/bin/sh\necho \"$KARKAS_HANDED\" > who\nprintf '%s\\n' \"$@\" > told\necho '# faster' >> blocks/score/score.py\necho 'the sum is faster now'\n");
+  std::filesystem::permissions(g.t / "home/.local/bin/claude", std::filesystem::perms::owner_all);
+  const test::Env home{"HOME", (g.t / "home").string()}, path{"PATH", (g.t / "home/.local/bin").string() + ":" + std::string(std::getenv("PATH"))};
+  const auto view = [&] { return g.served({{"kk_view", {{"block", "score"}}}, {"kk_brief", {{"role", "worker"}, {"block", "score"}, {"task", "x"}}}}); };
+
+  const auto before = view();
+  for (const auto i : {2, 3}) CHECK_FALSE_MESSAGE(base::contains(before[i], "ITS AI"), before[i]);
+  g.karkas("hand score 'count faster'", 1);
+  CHECK(base::contains(read(g.t / "err"), "score has no AI of its own: do the work yourself"));
+
+  write(g.root / "karkas.toml", settings + "[blocks]\nscore = \"claude:sonnet\"\n");
+  const auto said = view();
+  for (const auto i : {2, 3}) CHECK_MESSAGE(base::contains(said[i], "ITS AI: the user gave this block to Claude Code, model sonnet."), said[i]);
+  CHECK(base::contains(said[2], "karkas hand score"));
+  g.karkas("hand score 'count faster'", 1);
+  CHECK(base::contains(read(g.t / "err"), "karkas ai connect claude"));
+  g.karkas("ai connect claude");
+  CHECK(base::contains(g.karkas("hand score 'count faster' --show"), "--model\nsonnet\n"));
+  CHECK_FALSE(std::filesystem::exists(g.root / "told"));
+
+  const auto done = g.karkas("hand score 'count faster'");
+  CHECK(base::contains(done, "the sum is faster now"));
+  CHECK(base::contains(done, "changed  blocks/score/score.py"));
+  CHECK_FALSE(base::contains(done, "blocks/app"));
+  const auto told = read(g.root / "told");
+  CHECK(told.starts_with("-p\ncount faster\n"));
+  CHECK(base::contains(told, "Change only the files of this block"));
+  CHECK(read(g.root / "who") == "score\n");
+  // It is its block: it is not sent around, and it sends nobody.
+  const test::Env inside{"KARKAS_HANDED", "score"};
+  g.karkas("hand score 'count faster'", 1);
+  g.karkas("undo " + done.substr(done.find("karkas undo ") + 12, 6));
+  CHECK_FALSE(base::contains(read(g.root / "blocks/score/score.py"), "# faster"));
+}
 
 TEST_CASE("tool: a project with uncut code tells the AI how to work in it, another one does not (ADR 0124)") {
   Game g;

@@ -124,6 +124,24 @@ bool row_button(const char* id, Icon ic, const char* text) {
   return pressed;
 }
 
+bool row_press(const char* id, Row r, Icon at_end, const char* tip) {
+  const float em = ImGui::GetFontSize();
+  const ImVec2 a(g_group.at.x, g_group.y);
+  const float h = std::round(r.note.empty() ? em * 3.0f : em * 3.7f);
+  ImGui::SetCursorScreenPos(a);
+  const bool pressed = ImGui::InvisibleButton(id, ImVec2(g_group.width, h), ImGuiButtonFlags_EnableNav);
+  hand_on_hover();
+  ImGui::SetItemTooltip("%s", tip);
+  const float hot = anim::on(ImGui::GetItemID(), ImGui::IsItemHovered() || ImGui::IsItemFocused(), 0.12f);
+  auto* dl = ImGui::GetWindowDrawList();
+  if (hot > 0.01f) dl->AddRectFilled(ImVec2(a.x + 1, a.y + 1), ImVec2(a.x + g_group.width - 1, a.y + h - 1), ImGui::GetColorU32(theme::col(theme::kHover, hot)), 7.0f);
+  r.control = std::min(em, g_group.width - em * 12);
+  row(r);
+  const ImU32 c = ImGui::GetColorU32(theme::col(theme::mix(theme::kTextMuted, theme::kAccentSoft, hot)));
+  dl->AddText(ImVec2(a.x + g_group.width - pad() - em, a.y + std::round((h - em) * 0.5f)), c, icon(at_end));
+  return pressed;
+}
+
 float row_free_begin() {
   line_before();
   const float p = pad();

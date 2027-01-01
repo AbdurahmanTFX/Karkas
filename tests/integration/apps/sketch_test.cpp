@@ -10,6 +10,7 @@
 #include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
 #include "kk/test/ai_server.hpp"
+#include "kk/test/own_agents.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -19,12 +20,14 @@ using base::contains;
 namespace {
 
 struct Project {
+  const test::OwnAgents on;  // a sketch goes out to them as a task (docs/adr/0128)
   Project() { test::write(p / "karkas.toml", ai.config()); }
   // karkas <args> in the project: all it says.
   [[nodiscard]] std::string karkas(const std::string& args) const {
     base::RunOptions o;
     o.argv = base::shell_argv(std::string("exec '") + KK_KARKAS + "' " + args + " 2>&1");
     o.cwd = p.path();
+    test::OwnAgents::hand_on(o.env);
     o.timeout = std::chrono::seconds(100);
     const auto r = base::run(o);
     REQUIRE(r);

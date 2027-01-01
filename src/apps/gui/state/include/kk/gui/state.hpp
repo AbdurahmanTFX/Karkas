@@ -135,6 +135,7 @@ class State {
     bool arrange = false;                          // "Arrange" the level (ADR 0042)
     bool reset_sizes = false;                      // the blocks of this view go back to the size of their text
     bool reset_layout = false;                     // the panels as at first
+    bool block_ai = false;                         // the list of AIs for the chosen block, over the schema (docs/adr/0131)
     bool sketch_block = false;                     // "+ block": the dialog of a new sketch block at the view's center
     std::string edit_change;                       // a schema change to open in edit mode
     bool project_info = true;                      // read again what the project window shows

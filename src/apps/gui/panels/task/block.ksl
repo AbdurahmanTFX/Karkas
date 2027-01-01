@@ -15,6 +15,7 @@ call    apps.gui.work.model:check_done via=queue
 call    apps.gui.work.model:look_back via=queue
 call    apps.gui.work.model:go_back via=queue
 call    analysis.index:block
+call    apps.gui.state:open_client
 use     base.text
 use     project.config
 use     project.model

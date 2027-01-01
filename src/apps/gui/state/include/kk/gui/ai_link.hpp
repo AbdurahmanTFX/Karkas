@@ -55,6 +55,9 @@ class AiLink {
   void connect_api(const models::DiscoveredApi& api);
   void add_api(const models::DiscoveredApi& api);
   void connect_client(const std::string& client_id, bool switch_mode);
+  // Opens the chat of an AI of this computer in the project (docs/adr/0130); with a block it is told whose work it is, and runs the model that
+  // was chosen for it.
+  void open_client(const std::string& client_id, const std::string& block = {});
   void disconnect_client(const std::string& client_id);
   void disconnect_api(const models::DiscoveredApi& api);
   void set_client(const std::string& client);
@@ -100,6 +103,7 @@ class AiLink {
   };
 
   void read_offers();
+  [[nodiscard]] std::vector<ModelGroup> client_choices() const;  // where the AIs of the user do the work (docs/adr/0131)
 
   State& s_;
   std::map<std::string, std::vector<models::ModelOffer>> offers_;  // by AI of the project

@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "kk/gui/choice.hpp"
 #include "kk/gui/i18n.hpp"
 #include "kk/gui/icons.hpp"
 #include "kk/gui/widgets.hpp"
@@ -43,12 +44,9 @@ std::string variant_name(const shop::Node& n, const std::string& language, const
 Icon match_icon(shop::Match m);
 ImVec4 match_color(shop::Match m);
 
-using Options = std::vector<std::pair<std::string, std::string>>;  // what is chosen, how that is called
-// Those with these letters in their name or their id, in the order they have.
-Options matching(const Options& options, const std::string& typed);
-// A button that says what is chosen, `name` while nothing is, and opens the others under it. In the row of what stands before it where it
-// fits there. With `any`, which chooses nothing, there may be many of them: they are looked up by typing, Enter takes the first.
-void choice(const char* id, const std::string& name, const char* any, std::string* value, const Options& options);
+using ui::choice;  // the drop-downs, kk/gui/choice.hpp
+using ui::matching;
+using ui::Options;
 // A row of tabs; its first word stands over the text below it.
 void tabs_over_text(const char* id, const std::vector<ui::TextTab>& tabs, int* chosen);
 // A word over rows that belong together.

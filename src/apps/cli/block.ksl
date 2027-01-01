@@ -175,6 +175,8 @@ call    shop.catalogue:takers
 call    analysis.views:unused_functions
 call    analysis.views:unused_line
 call    edit.init:renew_claude_agents
+call    models.connect:client_work
+call    edit.copies.snapshot:changed_since
 use     base.os
 use     base.templates
 use     base.text

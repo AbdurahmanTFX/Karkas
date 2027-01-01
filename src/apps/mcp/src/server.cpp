@@ -549,7 +549,9 @@ std::optional<std::string> text_tool(const Call& c, const std::filesystem::path&
   const auto s = project::load_schema(root);
   const auto own = [&](std::string_view path) { return project::in_own_folders(template_text(path), s ? s->project.dirs : project::Dirs{}); };
   if (c.name == "kk_guide") {
-    return c.text(own(s && project::is_notes_project(s->project) ? "target/karkas_notes_guide.md" : "target/karkas_guide_full.md"));
+    if (s && project::is_notes_project(s->project)) return c.text(own("target/karkas_notes_guide.md"));
+    // What is said of the agents of Karkas is for a server that has them (docs/adr/0128).
+    return c.text(own("target/karkas_guide_full.md") + (o.model_for ? "\n" + own("target/karkas_guide_agents.md") : std::string()));
   }
   return c.text(own("prompts/ksl_reference.txt") + "\n" + own("prompts/ksl_change_example.txt") + (o.spec_mark ? "\n" + own("prompts/ksl_formula.txt") : std::string()));
 }

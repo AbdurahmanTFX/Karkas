@@ -39,19 +39,9 @@ source of truth and the code follows them. MCP server "karkas" (without it: `kar
   go on is asked for on the way. kk_done(ask) with the question only for what the user alone can decide,
   or when the same thing failed three times.
 - The project is kept before each task: `karkas undo` brings it back when the user wants that.
-- kk_view ends with the model line of the block. On another model, hand larger work on that block
-  (new functions, a whole leaf) to the named subagent: start the brief with kk_brief, fill every
-  [fill] line with concrete numbers and checks, and accept the work only after kk_review (visual
-  work: a visual spec in numbers, and you look at the preview image it delivers). Fixes of a few
-  lines you do yourself (kk_guide: Models and delegation).
 - Any language: `lang` of project.ksl names the project's languages (`lang python`, `lang javascript html css`, `lang cpp`, or `lang auto` — pick the best stack on L0 design). Outside C/C++ a file is its own api: put block files directly in `blocks/<id>/` (no `api/*.hpp` needed), and its public names (`export`, `pub`, ...) are the contract.
 - Build & tests: for C++ Karkas generates CMake/doctest; for other languages or own builds, `kk_run_tests` runs `[project] build_command` (if set) and `[test] command` of karkas.toml.
-- Mode tool (`[agents] mode = "tool"`, a new project): you do the work yourself, no agents of Karkas are there. For a
-  subagent of your own kk_brief(role, block, task) gives the whole order; kk_brief alone lists the roles (kk_guide: Roles).
-- Mode mcp (`[agents] mode = "mcp"`): Karkas's own agents do the larger work, your MCP client answers
-  their turns — a task goes to kk_task, a bug to kk_debug, and each run that waits is served via
-  kk_agent_next / kk_agent_act (or handed to the named subagent karkas-<tier> in Claude Code). Small
-  repairs you make yourself, as above. You answer for what you report: read, build and test what you
-  need for it, before and after the agents (kk_guide: Agents through MCP).
+- You do the work yourself: Karkas starts nobody. For a subagent of your own kk_brief(role, block, task) gives the whole
+  order (fill every [fill] line with numbers and checks, accept the work after kk_review); kk_brief alone lists the roles.
 
 Answer the user in the language they write in.
