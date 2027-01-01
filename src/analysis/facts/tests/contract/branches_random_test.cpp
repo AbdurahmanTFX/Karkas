@@ -33,9 +33,20 @@ class Program {
   struct Asked {
     char name;
     bool is;
-    [[nodiscard]] std::string line() const { return std::string(is ? "#ifdef " : "#ifndef ") + name; }
+    char other = 0;  // a second name: one of them is enough, or both are asked for
+    bool other_is = false, any = false;
+    [[nodiscard]] std::string line() const {
+      if (other == 0) return std::string(is ? "#ifdef " : "#ifndef ") + name;
+      const auto said = [](char n, bool yes) { return std::string(yes ? "defined(" : "!defined(") + n + ")"; };
+      return "#if " + said(name, is) + (any ? " || " : " && ") + said(other, other_is);
+    }
+    [[nodiscard]] Asked no() const { return {name, !is, other, !other_is, !any}; }
   };
-  Asked ask() { return {static_cast<char>('A' + below(kNames)), below(2) == 0}; }
+  Asked ask() {
+    Asked a{static_cast<char>('A' + below(kNames)), below(2) == 0};
+    if (below(4) == 0) a.other = static_cast<char>('A' + below(kNames)), a.other_is = below(2) == 0, a.any = below(2) == 0;
+    return a;
+  }
   void begin(const Asked& a) { add(a.line()); }
 
   void steps(int depth) {
@@ -44,7 +55,7 @@ class Program {
 
   void step(int depth) {
     const auto a = ask();
-    switch (depth > 0 ? below(7) : 0) {
+    switch (depth > 0 ? below(8) : 0) {
       case 1:  // it opens in both
         begin(a), add("  if (" + call() + ") {"), add("#else"), add("  while (" + call() + ") {"), add("#endif");
         steps(depth - 1);
@@ -58,7 +69,7 @@ class Program {
         steps(depth - 1);
         begin(a), add("  }"), add("#endif");
         steps(depth - 1);
-        return begin({a.name, !a.is}), add("  }"), add("#endif");
+        return begin(a.no()), add("  }"), add("#endif");
       case 4:  // one of them goes on
         add("  if (" + call() + ") {");
         steps(depth - 1);
@@ -72,7 +83,51 @@ class Program {
         add("  for (;;) {");
         steps(depth - 1);
         return add("  }");
+      case 7:  // its end is in each branch of another #if
+        begin(a), add("  if (" + call() + ") {"), add("#endif"), begin(ask());
+        steps(depth - 1);
+        begin(a), add("  }"), add("#endif"), add("#else");
+        steps(depth - 1);
+        return begin(a), add("  }"), add("#endif"), add("#endif");
+      default: return statement();
+    }
+  }
+
+  void statement() {
+    switch (below(12)) {
+      case 0: return add("  out << " + call() + " << Hex{1};");
+      case 1: return add("  Values v(" + call() + ", 2), w{3};");
+      case 2: return add("  run(1, [&] {"), add("    " + call() + ";"), add("  });");
+      case 3: return add("  const int n[] = {" + call() + ","), add("    2};");
       default: return add("  " + call() + ";");
+    }
+  }
+
+  // One that has more than its body in braces, or its brace behind an #endif.
+  void other_function() {
+    const auto f = name("f"), s = name("S");
+    switch (below(6)) {
+      case 0: add(s + "::" + s + "(int n) : a{n} {"); break;
+      case 1: add(s + "::" + s + "(int n)"), add("    : a{n}"), add("    , b(" + call() + ")"), add("    , c{1} {"); break;
+      case 2: add("int " + f + "(Values v = Values{}"), add("    , int n = 2) {"); break;
+      case 3: begin(ask()), add("int " + f + "(int n)"), add("#else"), add("int " + f + "(long n)"), add("#endif"), add("{"); break;
+      case 4: add("int " + f + "(int n)"), begin(ask()), add("    noexcept"), add("#endif"), add("{"); break;
+      default:
+        add("int " + f + "(int n) try {");
+        steps(2);
+        add("}"), add("catch (...) {");
+    }
+    steps(2);
+    add("}");
+  }
+
+  void type() {
+    const auto t = name("T");
+    switch (below(4)) {
+      case 0: return add("typedef enum"), add("{"), add("  X" + t), add("}"), add(t + ";");
+      case 1: return add("template <class T> concept " + t + " = requires(T t) { t.a(); };");
+      case 2: return add("extern int " + name("g") + "(int n) LIB_PURE;");
+      default: add("class " + t + " : public Base<int> {"), function(), other_function(), add("};");
     }
   }
 
@@ -108,7 +163,7 @@ class Program {
           outside(depth - 1);
           add("#endif");
           break;
-        default: function();
+        default: below(3) > 0 ? function() : below(2) == 0 ? other_function() : type();
       }
     }
   }
@@ -116,6 +171,14 @@ class Program {
   std::mt19937 random_;
   int count_ = 0;
 };
+
+bool holds(const std::string& line, int setting) {
+  const auto is = [&](std::size_t at) { return ((setting >> (line[at] - 'A')) & 1) == 1; };
+  if (!line.starts_with("#if ")) return is(line.size() - 1) == line.starts_with("#ifdef");
+  const auto first = line.find('('), second = line.rfind('(');
+  const bool a = is(first + 1) != (line[4] == '!'), b = is(second + 1) != (line[second - 8] == '!');
+  return line.find("||") != std::string::npos ? a || b : a && b;
+}
 
 // Without the branches of other settings; every line stays where it was.
 std::string with(const std::vector<std::string>& lines, int setting) {
@@ -125,7 +188,7 @@ std::string with(const std::vector<std::string>& lines, int setting) {
   for (const auto& l : lines) {
     const bool code = !l.starts_with('#');
     if (l.starts_with("#if")) {
-      is.push_back(((setting >> (l.back() - 'A')) & 1) == (l.starts_with("#ifdef") ? 1 : 0));
+      is.push_back(holds(l, setting));
       kept.push_back(kept.back() && is.back());
     } else if (l == "#else") {
       kept.back() = kept[kept.size() - 2] && !is.back();

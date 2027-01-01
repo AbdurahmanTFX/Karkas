@@ -25,7 +25,7 @@ using Truth = std::vector<signed char>;
 [[nodiscard]] bool is_so(const Setting& s, const Truth& t);  // nothing more has to be said
 void set(const Setting& s, Truth& t);                        // and what was said before is forgotten
 
-// Both at once: each of `a` with each of `b` it does not contradict.
+// Both at once: each of `a` with each of `b` it does not contradict. The names of a setting stand in their order.
 [[nodiscard]] Settings both(const Settings& a, const Settings& b);
 
 // A line of the preprocessor without its comments.
@@ -39,7 +39,8 @@ class Conditions {
   [[nodiscard]] std::optional<int> known(std::string_view name) const;
 
  private:
-  Condition of(std::string_view text);  // has no blanks but behind the word "defined"
+  class Line;
+  Condition of(const Line& line, std::pair<std::size_t, std::size_t> part, std::size_t depth);
   Condition name(std::string_view text);
 
   std::map<std::string, int, std::less<>> names_;

@@ -453,6 +453,8 @@ class Reading {
   Reading(const Reading&) = delete;
   Reading& operator=(const Reading&) = delete;
 
+  [[nodiscard]] bool blank(const ByteSpan& code) const { return std::string_view(text_).substr(code.first, code.second - code.first).find_first_not_of(" \t\r\n") == std::string_view::npos; }
+
   Parsed whole() {
     ts_parser_set_included_ranges(parser_, nullptr, 0);
     return parse();
@@ -534,6 +536,7 @@ FileFacts analyze_cpp(std::string_view text, bool api) {
   for (std::size_t i = 0; i < ways.size(); ++i) {
     Reading one(std::move(ways[i].text), api);
     for (const auto& p : ways[i].pieces) {
+      if (one.blank(p.code)) continue;
       read.push_back(one.piece(p, ways[i].end));
       read.back().text = i;
     }

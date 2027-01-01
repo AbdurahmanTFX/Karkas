@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cctype>
 #include <iterator>
+#include <optional>
+#include <ranges>
 #include <set>
 #include <utility>
 
@@ -82,16 +84,65 @@ BranchCode::BranchCode(std::string_view text) : code(text) {
 }
 
 void BranchCode::read() {
+  struct Said {  // since the statement or the branch begins
+    bool step = false, type = false, call = false;  // if, for, ...; class, struct, ...; int f(
+    int inside = 0, words = 0;                      // "(", and words outside of them
+    char last = 0;
+  };
+  struct Ended {
+    std::size_t group;
+    bool behind = false;  // something stands between its #endif and here
+    bool goes_on = false;  // and that is no beginning: const, or : a(1)
+  };
+  struct Around {
+    std::size_t group;
+    Said said;
+    std::vector<Ended> ended;
+    Settings settings;  // that lead to it
+  };
   Tokens in(code);
-  std::vector<std::size_t> around;
+  std::vector<Around> around;
+  Said now;
+  std::vector<Ended> ended;  // the #ifs that are over and the statement is not
   for (Token t = in.next(true); t.kind != 0; t = in.next(true)) {
-    if ((t.kind == '{' || t.kind == '}') && !around.empty()) {
-      auto& steps = groups[around.back()].branches.back().steps;
-      if (steps.empty() || steps.back().group != npos) steps.emplace_back();
-      const int n = t.kind == '{' ? 1 : -1;
-      brace(steps.back(), n, n);
+    if (t.kind != '#') {
+      if (t.kind == '{' || t.kind == '}' || t.kind == ';') {
+        for (const auto& x : ended) {
+          auto& g = groups[x.group];
+          if (t.kind != '{' || now.inside > 0 || now.step || g.open) continue;
+          if (std::ranges::any_of(g.branches, [&](const Branch& b) { return x.behind ? b.heads && (x.goes_on || b.waits) : b.unfinished; })) {
+            g.open = true;
+            look_at(g);
+          }
+        }
+        ended.clear();
+        now = {.last = t.kind};
+        if (t.kind == ';' || around.empty()) continue;
+        auto& steps = groups[around.back().group].branches.back().steps;
+        if (steps.empty() || steps.back().group != npos) steps.emplace_back();
+        const int n = t.kind == '{' ? 1 : -1;
+        brace(steps.back(), n, n);
+        continue;
+      }
+      const auto word = code.substr(t.from, t.to - t.from);
+      for (auto i = ended.size(); i-- > 0 && !ended[i].behind;) {
+        static const std::set<std::string_view> kBehind = {":", "&", "const", "volatile", "noexcept", "override", "final", "throw", "requires"};
+        ended[i].behind = true;
+        ended[i].goes_on = kBehind.contains(word) || code.substr(t.from).starts_with("->");
+      }
+      now.last = t.kind;
+      if (t.kind == '(') {
+        now.call = now.call || (now.inside == 0 && now.words > 1);
+        ++now.inside;
+      } else if (t.kind == ')') {
+        --now.inside;
+      } else if (t.kind == 'w' && now.inside == 0) {
+        ++now.words;
+        now.step = now.step || kSteps.contains(word);
+        now.type = now.type || kTypes.contains(word);
+      }
+      continue;
     }
-    if (t.kind != '#') continue;
     const auto line = base::trim(code.substr(t.from + 1, t.to - t.from - 1));
     const auto word = line.substr(0, static_cast<std::size_t>(std::ranges::find_if_not(line, word_char) - line.begin()));
     const auto rest = line.substr(word.size());
@@ -99,30 +150,65 @@ void BranchCode::read() {
       auto& g = groups.emplace_back();
       const auto at = groups.size() - 1;
       if (!around.empty()) {
-        auto& outer = groups[around.back()];
-        g.around = around.back();
+        auto& outer = groups[around.back().group];
+        g.around = around.back().group;
         g.in = outer.branches.size() - 1;
         outer.branches.back().inner.push_back(at);
       }
-      around.push_back(at);
-      g.branches.push_back({.when = names.read(word, rest), .line = t.from, .from = t.to});
+      Settings settings{{}};
+      if (!around.empty()) {
+        constexpr std::size_t kLong = 64;  // names: of more only the last are looked at
+        const auto& outer = groups[around.back().group].branches.back();
+        settings = both(around.back().settings, outer.taken);
+        if (settings.empty() || settings.front().size() > kLong) settings = outer.taken.empty() ? Settings{{}} : outer.taken;
+      }
+      around.push_back({at, now, std::move(ended), std::move(settings)});
+      ended.clear();
+      begin(g, names.read(word, rest), t);
       lines_.push_back({t.from, at, 0, false});
     } else if (!around.empty() && (word.starts_with("el") || word == "endif")) {
-      auto& g = groups[around.back()];
-      g.branches.back().to = t.from;
+      auto& here = around.back();
+      auto& g = groups[here.group];
+      auto& b = g.branches.back();
+      b.to = t.from;
+      b.unfinished = now.last != 0 && std::string_view(";{}").find(now.last) == npos && !now.step && now.inside == 0 && here.said.inside == 0;
+      b.heads = b.unfinished && (now.type || now.call);
+      b.waits = now.last == ':' || now.last == ',';
+      std::ranges::copy(ended, std::back_inserter(here.ended));
+      ended.clear();
       if (word == "endif") {
-        lines_.push_back({t.from, around.back(), g.branches.size(), true});
-        end(g, t);
+        lines_.push_back({t.from, here.group, g.branches.size(), true});
+        end(g, t, here.settings);
+        ended = std::move(here.ended);
+        ended.push_back({here.group});
+        const auto last = now.last != 0 ? now.last : here.said.last;
+        now = here.said;
+        now.last = last;
+        const auto at = here.group;
         around.pop_back();
-        if (!around.empty() && g.open) groups[around.back()].branches.back().steps.push_back({.group = static_cast<std::size_t>(&g - groups.data())});
-      } else {
-        g.branches.push_back({.when = word == "else" ? Condition{{{}}, {}} : names.read(word, rest), .line = t.from, .from = t.to});
-        lines_.push_back({t.from, around.back(), g.branches.size() - 1, false});
+        if (!around.empty() && (g.open || g.uneven)) groups[around.back().group].branches.back().steps.push_back({.group = at});
+        continue;
       }
+      begin(g, word == "else" ? Condition{{{}}, {}} : names.read(word, rest), t);
+      lines_.push_back({t.from, here.group, g.branches.size() - 1, false});
+    } else {
+      continue;
     }
+    const auto& said = around.back().said;  // in a branch
+    now = {.step = said.step, .inside = said.inside};
   }
   if (!around.empty()) groups.clear();  // an #if without an end
   languages();
+}
+
+void BranchCode::begin(Group& g, Condition when, const Token& t) {
+  const auto before = g.branches.empty() ? Settings{{}} : g.branches.back().fails;
+  auto& b = g.branches.emplace_back();
+  b.taken = both(before, when.holds);
+  b.fails = both(before, when.fails);
+  b.when = std::move(when);
+  b.line = t.from;
+  b.from = t.to;
 }
 
 // The braces a branch leaves open, where the #ifs in it go together: by the first branches that do, or by those that leave none open.
@@ -135,6 +221,11 @@ Step BranchCode::weight(const Branch& b, Truth& truth, bool even) const {
     }
     const Branch* taken = nullptr;
     const Setting* with = nullptr;
+    if (left_ == 0) {  // as if it stood alone
+      brace(out, groups[s.group].branches.front().depth, groups[s.group].branches.front().low);
+      continue;
+    }
+    --left_;
     for (const auto& x : groups[s.group].branches) {
       const auto can = std::ranges::find_if(x.taken, [&](const Setting& how) { return fits(how, truth); });
       if (can == x.taken.end() || (taken != nullptr && (!even || taken->depth == 0 || x.depth != 0))) continue;
@@ -149,33 +240,73 @@ Step BranchCode::weight(const Branch& b, Truth& truth, bool even) const {
   return out;
 }
 
-void BranchCode::weigh(Branch& b) const {
-  for (const bool even : {false, true}) {
-    Truth truth(names.count(), -1);
-    if (!b.taken.empty()) set(b.taken.front(), truth);
-    const auto is = weight(b, truth, even);
-    if (even && (is.depth != 0 || is.low < 0)) return;
-    b.depth = is.depth;
-    b.low = is.low;
-    if (b.depth == 0 && b.low == 0) return;
+// It closes all it opens, but not with every branch of the #ifs in it.
+bool BranchCode::opens_with(const Branch& b, const Truth& here) const {
+  constexpr std::size_t kMost = 32;
+  std::vector<std::size_t> in;
+  const auto add = [&](const Branch& x) {
+    for (const auto& s : x.steps) {
+      if (s.group != npos && in.size() < kMost) in.push_back(s.group);
+    }
+  };
+  add(b);
+  for (std::size_t i = 0; i < in.size(); ++i) {
+    for (const auto& x : groups[in[i]].branches) {
+      add(x);
+      const auto can = std::ranges::find_if(x.taken, [&](const Setting& how) { return fits(how, here); });
+      if (can == x.taken.end()) continue;
+      auto truth = here;
+      set(*can, truth);
+      if (const auto is = weight(b, truth, false); is.depth != 0 || is.low < 0) return true;
+    }
   }
+  return false;
 }
 
-void BranchCode::end(Group& g, const Token& t) {
+void BranchCode::weigh(Branch& b, Group& g, const Settings& around) const {
+  constexpr std::size_t kTries = 6;
+  const auto closed = [](const Step& s) { return s.depth == 0 && s.low == 0; };
+  b.there = both(around, b.taken);
+  if (b.there.empty()) b.there = b.taken;
+  if (b.there.empty()) b.there.emplace_back();
+  std::optional<Step> open;
+  bool even = false;
+  for (const auto& way : b.there | std::views::take(b.inner.empty() ? 1 : kTries)) {
+    Truth here(names.count(), -1);
+    set(way, here);
+    const auto by = [&](bool all_closed) {
+      auto truth = here;
+      return weight(b, truth, all_closed);
+    };
+    const auto first = by(false);
+    if (!closed(first) && !open) open = first;
+    if (b.inner.empty()) break;
+    even = even || closed(first) || closed(by(true));
+    if (!open && opens_with(b, here)) open = Step{};
+  }
+  if (!open) return;
+  if (even) g.uneven = true;
+  else b.depth = open->depth, b.low = open->low;
+}
+
+void BranchCode::end(Group& g, const Token& t, const Settings& around) {
   g.end = t.to;
   const bool no_else = !g.branches.back().when.fails.empty() || g.branches.back().when.holds != Settings{{}} || g.branches.size() == 1;
-  if (no_else) g.branches.push_back({.when = {{{}}, {}}, .line = t.from, .from = t.from, .to = t.from});  // none of them
-  Settings before{{}};
-  for (auto& b : g.branches) {
-    b.taken = both(before, b.when.holds);
-    before = both(before, b.when.fails);
-    weigh(b);
+  if (no_else) {  // none of them
+    begin(g, {{{}}, {}}, t);
+    g.branches.back().from = g.branches.back().to = t.from;
   }
-  g.open = std::ranges::any_of(g.branches, [](const Branch& b) { return b.depth != 0 || b.low < 0; });
-  if (!g.open) return;
+  for (auto& b : g.branches) weigh(b, g, around);
+  if (std::ranges::any_of(g.branches, [](const Branch& b) { return b.depth != 0 || b.low < 0; })) g.open = true;
+  if (g.open || g.uneven) look_at(g);
+}
+
+void BranchCode::look_at(Group& g) const {
+  const bool no_else = g.branches.back().from == g.branches.back().line;
+  const bool heads = std::ranges::all_of(g.branches, [](const Branch& b) { return b.depth == 0 && b.low == 0; });  // the parser may follow only one of them
   for (auto& b : g.branches) {
-    const auto all = kinds(b);
-    b.empty = all.empty();
+    const auto all = braces(b);
+    b.empty = all.empty() && !heads && !says(b);
     b.closes_only = !b.empty && all.find_first_not_of('}') == std::string::npos;
     look_at_open(b);
   }
@@ -193,8 +324,8 @@ void BranchCode::languages() {
   for (const auto& g : groups) {
     if (!of_c(g)) continue;
     const auto& first = g.branches.front();
-    if (!g.border || (first.place && kinds(first) != "ws{")) return;  // a namespace
-    begun += first.place ? 1 : -static_cast<int>(kinds(first).size());
+    if (!g.border || (first.place && braces(first) != "ws{")) return;  // a namespace
+    begun += first.place ? 1 : -static_cast<int>(braces(first).size());
   }
   if (begun != 0) return;
   for (auto& g : groups) g.language = of_c(g);
@@ -216,12 +347,28 @@ void BranchCode::macro_places() {
   }
 }
 
-// The kinds of its words and signs.
-std::string BranchCode::kinds(const Branch& b) const {
+// It has a #define or an #include.
+bool BranchCode::says(const Branch& b) const {
+  Tokens in(code.substr(0, b.to));
+  in.go(b.from);
+  for (Token t = in.next(true); t.kind == '#'; t = in.next(true)) {
+    const auto word = base::trim(code.substr(t.from + 1, t.to - t.from - 1));
+    if (word.starts_with("define") || word.starts_with("include")) return true;
+  }
+  return false;
+}
+
+// The kinds of its words and signs: all of them where it has nothing but "}", else the first few.
+std::string BranchCode::braces(const Branch& b) const {
+  constexpr std::size_t kFew = 4;
   std::string out;
   Tokens in(code.substr(0, b.to));
   in.go(b.from);
-  for (Token t = in.next(); t.kind != 0; t = in.next()) out += t.kind;
+  bool only = true;
+  for (Token t = in.next(); t.kind != 0 && (only || out.size() < kFew); t = in.next()) {
+    out += t.kind;
+    only = only && t.kind == '}';
+  }
   return out;
 }
 
@@ -273,23 +420,59 @@ void BranchCode::look_at_open(Branch& b) const {
   b.place = b.low == 0 && b.depth > 0 && places.only_places();
   b.only_place = b.place && !more && words.empty() && static_cast<int>(heads.size()) == b.depth;
   if (!b.place && b.low == 0 && !heads.empty()) b.head = heads.front();
+  if (b.unfinished && heads.empty() && !name.empty()) b.head = name.substr(name.rfind(' ') + 1);
+}
+
+// What comes after the "}" `close`; `line`: the next of lines_. A branch ends with its #if.
+Event::Then BranchCode::behind(const Token& close, std::size_t line) const {
+  constexpr int kFar = 256;
+  Tokens in(code);
+  in.go(close.to);
+  auto t = in.next(true);
+  for (int lines = 0; t.kind == '#'; t = in.next(true)) {
+    if (++lines > kFar) return Event::Then::Other;
+    if (line == lines_.size() || lines_[line].from != t.from) continue;
+    const auto& l = lines_[line++];
+    const auto& g = groups[l.group];
+    if (!g.language && (l.end || l.branch == 0)) continue;
+    in.go(g.end);
+    while (line < lines_.size() && lines_[line].from < g.end) ++line;
+  }
+  switch (t.kind) {
+    case ';': return Event::Then::End;
+    case 0: case '}': case 'q': case '~': case '@': return Event::Then::Other;
+    case '[': return code.substr(t.to).starts_with('[') ? Event::Then::Other : Event::Then::Sign;
+    case 'w': break;
+    default: return Event::Then::Sign;
+  }
+  if (code.substr(t.from, t.to - t.from) == "catch") return Event::Then::Catch;
+  return code.substr(close.to, t.from - close.to).find('\n') == npos ? Event::Then::Word : Event::Then::Below;
 }
 
 void BranchCode::write_events() {
   last_use.assign(names.count(), 0);
   Tokens in(code);
   Statement now;
-  std::vector<Statement> before;  // at each of the #ifs around
+  struct Before {
+    Statement now;
+    int inside;
+    std::vector<int> open;
+  };
+  std::vector<Before> before;     // at each of the #ifs around
+  std::vector<int> open;          // of each "{": in so many "("
   int inside = 0;                 // "("
   int words = 0;                  // since the last of them
   Token last;
   bool linkage = false;  // the last word was extern
   bool generic = false;  // it begins with template
+  bool free = false;     // it may have a "," behind its brackets: -> std::pair<int, int>, or : a(1), b(2)
+  bool named = false;    // operator<<
+  bool tail = false;     // a word stands behind its last ")"
   auto line = lines_.begin();
   const auto fresh = [&] {
     now = {};
     inside = words = 0;
-    linkage = false;
+    linkage = free = named = tail = false;
   };
   const auto add = [&](Event::Kind kind, std::size_t group = 0, std::size_t branch = 0) -> Event& {
     auto& e = events.emplace_back();
@@ -305,6 +488,14 @@ void BranchCode::write_events() {
       }
     }
   };
+  const auto sign = [&](const Token& t) {  // outside of every bracket
+    const auto rest = code.substr(t.from);
+    if (t.kind == ':' || rest.starts_with("->")) free = true;
+    else if (t.kind == ',') now.sum = now.sum || (now.call && !free && !generic);
+    else if (t.kind == '.') now.sum = now.sum || !(rest.starts_with("..") || code.substr(0, t.from).ends_with("."));
+    else if (rest.starts_with("<<") && !named) now.sum = true;
+    else if (std::string_view("?+-/%|^!").find(t.kind) != npos) now.sum = now.sum || !(generic || named);
+  };
   for (Token t = in.next(true); t.kind != 0; t = in.next(true)) {
     if (t.kind == '#') {
       if (line == lines_.end() || line->from != t.from) continue;
@@ -319,19 +510,24 @@ void BranchCode::write_events() {
         if (branch > 0) add(Event::Kind::Leave, at, branch - 1);
         if (branch == 0) g.at = events.size();
         asks(g);
-        if (!end) add(Event::Kind::Enter, at, branch);
-        else g.after = events.size();
+        if (!end || branch < g.branches.size()) {
+          add(Event::Kind::Enter, at, branch);
+          g.branches[branch].entry = events.size();
+        }
+        if (end && branch < g.branches.size()) add(Event::Kind::Leave, at, branch);  // none of them
+        if (end) g.after = events.size();
       }
       if (!g.open) continue;
       if (branch == 0) {
         g.at = events.size();
         asks(g);
         add(Event::Kind::If, at);
-        before.push_back(now);
+        before.push_back({now, inside, open});
       } else {
         add(Event::Kind::Said).said = now;
         add(Event::Kind::Jump, at);
-        now = before.back();
+        now = before.back().now;
+        open = before.back().open;
         inside = words = 0;
       }
       if (branch < g.branches.size()) g.branches[branch].entry = events.size();
@@ -341,14 +537,12 @@ void BranchCode::write_events() {
         add(Event::Kind::Jump, at);
       }
       g.after = events.size();
+      open = std::move(before.back().open);
+      open.resize(static_cast<std::size_t>(std::max(0, static_cast<int>(open.size()) + g.branches.front().depth)));
       before.pop_back();
       fresh();
       now.joined = true;
       continue;
-    }
-    if (!events.empty() && events.back().kind == Event::Kind::Close && events.back().to == last.to && t.kind != '}' &&
-        code.substr(last.to, t.from - last.to).find('\n') == npos) {
-      events.back().goes_on = true;
     }
     const auto word = code.substr(t.from, t.to - t.from);
     if (now.from == npos) {
@@ -358,15 +552,20 @@ void BranchCode::write_events() {
     }
     generic = generic || (word == "template" && inside == 0);
     if (t.kind == 'w') {
-      if (last.kind == ')' && inside == 0 && now.call && !now.step && last.from > now.from) now.old_head = true;
       if (inside == 0) {
+        now.old_head = now.old_head || tail;
+        tail = tail || (last.kind == ')' && now.call && !now.step && last.from > now.from);
         ++words;
         if (kTypes.contains(word)) {
           now.type = true;
           now.value = false;  // template <class T = int> class Ring {
         }
+        named = named || word == "operator";
+        // Not of void f() requires (sizeof(T) > 1) {
+        now.needs = word == "requires" && last.kind != ')' && last.kind != '>' && (last.kind != 'w' || code.substr(last.from, last.to - last.from) == "requires");
       }
       now.step = now.step || kSteps.contains(word);
+      if (word == "extern" || (word == "namespace" && !now.named)) now.place = last.kind == 'w' && last.from >= now.from && code.substr(last.from, last.to - last.from) == "inline" ? last.from : t.from;
       now.named = now.named || word == "namespace";
       linkage = word == "extern";
       now.linked = false;
@@ -379,6 +578,7 @@ void BranchCode::write_events() {
         now.value = now.value && !generic;  // template <int N = 4> int f(
       }
       now.call = true;
+      tail = false;
     } else if (t.kind == ')') {
       --inside;
     } else if (t.kind == '=') {
@@ -397,9 +597,19 @@ void BranchCode::write_events() {
       if (inside > 0) now.lambda = true;  // a block in the brackets of a call
       e.in_call = t.kind == ';' && inside > 0;
       e.said = now;
-      const int still = e.in_call ? inside : 0;
+      int still = e.in_call ? inside : 0;
+      if (t.kind == '{') {
+        open.push_back(inside);
+      } else if (t.kind == '}') {
+        e.then = behind(t, static_cast<std::size_t>(line - lines_.begin()));
+        if (e.then == Event::Then::Sign && !open.empty()) still = open.back();
+        if (!open.empty()) open.pop_back();
+      }
       fresh();
       inside = still;
+      now.joined = e.then == Event::Then::Sign;
+    } else if (inside == 0) {
+      sign(t);
     }
     last = t;
   }

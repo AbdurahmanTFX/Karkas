@@ -22,6 +22,7 @@ namespace {
 
 constexpr std::size_t kMaxParts = 64;    // of one definition
 constexpr std::size_t kMaxSteps = 4096;  // choices of one search
+constexpr std::size_t kMaxOfAll = 65536;  // of all searches in one definition
 constexpr std::size_t kMaxStarts = 4;    // settings that lead to one branch
 
 using Span = std::pair<std::size_t, std::size_t>;
@@ -35,6 +36,7 @@ struct Opener {
   bool function = false;
   bool in_if = false;            // it began in an #if
   std::size_t scopes = 0;        // in so many of State::scopes
+  Statement said{};
 };
 
 // Where the search stands.
@@ -81,6 +83,8 @@ struct Chunk {
   Part first;  // as the first text has it
   bool spaces = false;  // it begins or ends a namespace, or may
   std::size_t within = npos;  // it stands in a branch on a page: up to this event its namespaces are right
+  std::set<int> names{};      // what its #ifs ask for
+  Settings around{{}};        // and what those around it do
 };
 
 class Ways {
@@ -94,8 +98,9 @@ class Ways {
       for (const auto& b : g.branches) seen.push_back(b.empty || b.taken.empty());
     }
     first_text();
-    if (std::ranges::all_of(chunks_, [&](const Chunk& c) { return only_borders(c); })) return as_written();
+    const bool spare = std::ranges::all_of(chunks_, [&](const Chunk& c) { return only_borders(c); });
     std::vector<Way> out{ground()};
+    out.front().spare = spare;
     for (std::size_t i = 0; i < chunks_.size(); ++i) others(i);
     for (const auto& p : pages_) out.push_back(page(p));
     return out;
@@ -104,7 +109,7 @@ class Ways {
   [[nodiscard]] std::vector<Conditional> conditionals() const {
     std::vector<Conditional> out;
     for (const auto& g : groups_) {
-      if (g.open) out.emplace_back(static_cast<std::uint32_t>(g.begin()), static_cast<std::uint32_t>(g.end));
+      if (choice(g)) out.emplace_back(static_cast<std::uint32_t>(g.begin()), static_cast<std::uint32_t>(g.end));
     }
     return out;
   }
@@ -146,7 +151,9 @@ class Ways {
     out.lambda = out.lambda || before.lambda;
     out.call = out.call || before.call;
     out.value = out.value || before.value;
+    out.place = now.place != npos ? now.place : before.place;
     out.old_head = out.old_head || before.old_head;
+    out.sum = out.sum || before.sum;
     return out;
   }
 
@@ -167,11 +174,17 @@ class Ways {
           --s.in_ifs;
           over = s.said.from == npos;
           break;
-        case Event::Kind::Enter: enter(s); continue;
+        case Event::Kind::Enter:
+          if (chooses(s)) return Ends::Choice;
+          enter(s);
+          continue;
         case Event::Kind::Leave:
+          if (chosen(s, e.group)) {
+            leave(s);
+            continue;
+          }
           if (std::ranges::any_of(s.open, [&](const Opener& o) { return o.scopes == s.scopes.size(); })) return Ends::Fault;
-          s.truth = std::move(s.scopes.back());
-          s.scopes.pop_back();
+          said_before(s);
           continue;
         case Event::Kind::Stop:
           s.end = e.to;
@@ -206,18 +219,52 @@ class Ways {
     return std::ranges::all_of(s.open, &Opener::space) ? Ends::Code : Ends::Fault;
   }
 
-  void enter(State& s) const {
+  // Here an #if begins that is a choice only in a definition.
+  [[nodiscard]] bool chooses(const State& s) const {
     const auto& e = events_[s.at];
-    const auto& taken = groups_[e.group].branches[e.branch].taken;
-    const auto can = std::ranges::find_if(taken, [&](const Setting& x) { return fits(x, s.truth); });
-    s.scopes.push_back(s.truth);
-    if (!taken.empty()) set(can == taken.end() ? taken.front() : *can, s.truth);
+    return e.kind == Event::Kind::Enter && e.branch == 0 && groups_[e.group].uneven && !std::ranges::all_of(s.open, &Opener::space);
+  }
+  [[nodiscard]] bool chosen(const State& s, std::size_t group) const {
+    return groups_[group].uneven && std::ranges::find(s.taken, group, &Path::value_type::first) != s.taken.end();
+  }
+  void leave(State& s) const {
+    const auto& g = groups_[events_[s.at].group];
+    s.at = g.after - 1;
+    s.end = g.end;
+    --s.in_ifs;
   }
 
-  static bool opens(State& s, const Event& e) {
+  // Was it one, or would it be: those around it are.
+  [[nodiscard]] bool choice(const Group& g) const {
+    if (g.open || !g.uneven) return g.open;
+    const auto at = static_cast<std::size_t>(&g - groups_.data());
+    return chosen_.empty() || chosen_[at] != npos || (g.around != npos && choice(groups_[g.around]));
+  }
+
+  // As far as namespaces hang on it.
+  [[nodiscard]] bool fits_outside(const Setting& x, const Truth& t) const {
+    return std::ranges::all_of(x, [&](const auto& n) { return !asked_outside_[static_cast<std::size_t>(n.first)] || t[static_cast<std::size_t>(n.first)] != (n.second ? 0 : 1); });
+  }
+
+  // A branch is over that is no choice.
+  static void said_before(State& s) {
+    s.truth = std::move(s.scopes.back());
+    s.scopes.pop_back();
+  }
+
+  void enter(State& s) const {
+    const auto& e = events_[s.at];
+    const auto& ways = groups_[e.group].branches[e.branch].there;
+    auto can = std::ranges::find_if(ways, [&](const Setting& x) { return fits(x, s.truth); });
+    if (can == ways.end()) can = std::ranges::find_if(ways, [&](const Setting& x) { return fits_outside(x, s.truth); });
+    s.scopes.push_back(s.truth);
+    set(can == ways.end() ? ways.front() : *can, s.truth);
+  }
+
+  [[nodiscard]] bool opens(State& s, const Event& e) const {
     const auto said = joined(s.said, e.said);
     s.said = {};
-    Opener o{.from = said.from, .to = e.to, .head = said.indent, .line = e.indent, .in_if = s.in_ifs > 0, .scopes = s.scopes.size()};
+    Opener o{.from = said.from, .to = e.to, .head = said.indent, .line = e.indent, .in_if = s.in_ifs > 0, .scopes = s.scopes.size(), .said = said};
     const bool old = s.old_head && said.from == e.from;  // the brace alone: of int f(a) int a;
     if (s.old_head) {
       s.old_head = false;
@@ -231,22 +278,37 @@ class Ways {
     s.end = e.to;
     const auto in = std::ranges::find_if_not(s.open, &Opener::space);
     o.space = in == s.open.end() && (said.named || said.linked);
+    if (o.space && said.place != npos) o.from = said.place;
     o.holder = said.holder();
     o.function = old || said.function();
-    // A function in a function: a brace before it is missing.
-    const bool inside = in != s.open.end() && !s.open.back().holder;
+    const bool missing = in != s.open.end() && !s.open.back().holder && said.function() && in_its_place(s, said);
     s.open.push_back(o);
-    return !(inside && said.function());
+    return !missing;
+  }
+
+  // A head of a function, in a function: a brace before it is missing if it stands as far left as that one, in another line.
+  [[nodiscard]] bool in_its_place(const State& s, const Statement& said) const {
+    const auto in = std::ranges::find_if(s.open, [](const Opener& o) { return !o.space && !o.holder; });
+    return said.indent <= in->head && code_.substr(in->to, std::max(said.from, in->to) - in->to).find('\n') != npos;
   }
 
   static bool closes(State& s, const Event& e, const Goal& goal) {
     s.said = {};
+    if (s.old_head) {  // it was none
+      s.old_head = false;
+      cut(s);
+    }
     s.end = e.to;
     if (s.open.empty() || s.open.back().scopes < s.scopes.size()) return false;
     const auto o = s.open.back();
     if (goal.indents && e.leads && e.indent != o.head && e.indent != o.line) return false;
     s.open.pop_back();
-    s.goes_on = !o.space && e.goes_on && !o.function && std::ranges::all_of(s.open, &Opener::space);
+    using Then = Event::Then;
+    const bool word = e.then == Then::Word || e.then == Then::Below;
+    if (e.then == Then::Sign) s.said = o.said;
+    s.goes_on = !o.space && std::ranges::all_of(s.open, &Opener::space) &&
+                (e.then == Then::Sign || e.then == Then::Catch || (word && (o.holder || o.said.needs)) ||
+                 ((e.then == Then::Word || e.then == Then::End) && !o.function));
     return true;
   }
 
@@ -320,7 +382,7 @@ class Ways {
     };
     std::vector<Choice> choices;
     std::set<std::vector<std::size_t>> had;
-    for (std::size_t steps = 0; steps < kMaxSteps; ++steps) {
+    for (std::size_t steps = 0; steps < kMaxSteps && left_ > 0; ++steps, --left_) {
       const auto ends = run(s, goal);
       if (ends == Ends::Goal || ends == Ends::Code) return s;
       if (ends == Ends::Choice && had.insert(key(s)).second) {
@@ -350,10 +412,10 @@ class Ways {
     const auto spaces = s.around;
     std::optional<std::int16_t> left;
     const auto begin = s.begin;
-    bool done = false;
+    bool done = false, ended = false;  // ended: in an #if that is not over
     for (; s.at < events_.size() && !done; ++s.at) {
       const auto& e = events_[s.at];
-      if (e.kind == Event::Kind::If) {
+      if (e.kind == Event::Kind::If || chooses(s)) {
         const auto may = options(s, goal);
         static const Setting nothing;
         take(s, may.empty() ? Option{groups_[e.group].branches.size() - 1, &nothing} : may.front());
@@ -362,29 +424,34 @@ class Ways {
         s.at = groups_[e.group].after - 1;
         s.end = groups_[e.group].end;
         --s.in_ifs;
+        done = ended && s.in_ifs == 0 && s.at + 1 >= goal.until;
       } else if (e.kind == Event::Kind::Said) {
         s.said = joined(s.said, e.said);
       } else if (e.kind == Event::Kind::Enter) {
-        s.scopes.push_back(s.truth);
+        enter(s);
       } else if (e.kind == Event::Kind::Leave) {
-        if (!s.scopes.empty()) s.scopes.pop_back();
+        if (chosen(s, e.group)) leave(s);
+        else if (!s.scopes.empty()) said_before(s);
       } else {
         const auto said = joined(s.said, e.said);
         const bool past = s.in_ifs == 0 && s.at >= goal.until;
-        if (e.kind == Event::Kind::Open && past && left && said.function() && said.indent <= *left) break;  // the next one
+        if (e.kind == Event::Kind::Open && past && left && (said.function() || said.named || said.linked || said.holder()) && said.indent <= *left) break;  // the next one
         s.said = {};
         s.end = e.to;
+        ended = false;
         if (e.kind == Event::Kind::Open) {
           braces.push_back({e.from, true, false, said.indent, e.indent});
           if (!left) left = said.indent;
         } else if (e.kind == Event::Kind::Close) {
           braces.push_back({e.from, false, e.leads, e.indent, e.indent});
-          done = past && e.leads && (!left || e.indent <= *left);
+          ended = e.leads && (!left || e.indent <= *left);
+          done = past && ended;
         } else {
           done = past && !left;
         }
       }
     }
+    if (done && s.at < events_.size() && events_[s.at].kind == Event::Kind::Stop && events_[s.at].said.from == events_[s.at].from) s.end = events_[s.at++].to;  // };
     Part out;
     std::vector<Brace> open;
     for (const auto& o : around) open.push_back({npos, true, false, o.head, o.line});
@@ -398,7 +465,8 @@ class Ways {
         const auto same = std::find_if(open.rbegin(), open.rend(), [&](const Brace& o) { return o.head == b.line || o.line == b.line; });
         if (same != open.rend()) own = std::prev(same.base());
       }
-      if (own == open.end() && !open.empty()) own = std::prev(open.end());
+      const bool deeper = b.leads && !open.empty() && std::max(open.back().head, open.back().line) < b.line;  // than all that is open
+      if (own == open.end() && !open.empty() && !deeper) own = std::prev(open.end());
       if (own == open.end()) {
         out.lost.push_back(b.at);
         continue;
@@ -436,32 +504,35 @@ class Ways {
     chosen_.assign(groups_.size(), npos);
     asked_outside_.assign(c_.names.count(), false);
     while (s.at < events_.size()) {
-      if (turn_ && s.at > turn_->leave) turn_back(s);
+      while (!turns_.empty() && s.at > turns_.back().leave) turn_back(s);
       State start = s;
       const auto ends = run(s, {.until = npos}, &start, &pieces());
       if (ends == Ends::Code) break;
       if (ends == Ends::Turn) {
-        turn_ ? turn_back(s) : turn(s);
+        comes_back(s) ? turn_back(s) : turn(s);
         continue;
       }
       Goal goal{.until = ends == Ends::Choice ? groups_[events_[s.at].group].after : s.at + 1};
       if (ends == Ends::Fault && s.open.empty() && start.open.empty() && events_[s.at].kind == Event::Kind::Close) {  // one too many
-        (turn_ ? turn_->part.lost : lost_).push_back(events_[s.at].from);
+        (turns_.empty() ? lost_ : turns_.back().part.lost).push_back(events_[s.at].from);
         ++s.at;
         cut(s);
         std::ranges::move(s.pieces, std::back_inserter(pieces()));
         border(s, s.end);
         continue;
       }
+      for (; start.at < s.at && events_[start.at].kind == Event::Kind::Leave; ++start.at) said_before(start);
       const auto next = ends == Ends::Choice || ends == Ends::Fault ? first_part(start, goal) : Part{};
       for (const auto& [g, b] : next.state.taken) chosen_[g] = b;
-      std::ranges::copy(next.lost, std::back_inserter(turn_ ? turn_->part.lost : lost_));
-      if (turn_) std::ranges::copy(next.state.taken, std::back_inserter(turn_->part.state.taken));
+      std::ranges::copy(next.lost, std::back_inserter(turns_.empty() ? lost_ : turns_.back().part.lost));
+      if (!turns_.empty()) std::ranges::copy(next.state.taken, std::back_inserter(turns_.back().part.state.taken));
       saw(next.state.taken);
       s = next.state;
       if (!next.state.taken.empty()) {
         Chunk c{.start = std::move(start), .first = next};
-        if (turn_) c.within = turn_->leave;
+        if (!turns_.empty()) c.within = turns_.back().leave;
+        c.names = names_of(c);
+        if (const auto& g = groups_[c.first.state.taken.front().first]; g.around != npos) c.around = path(g.around, g.in).second;
         c.spaces = !same(c.start.open, s.open) || (stands_alone(c) && std::ranges::any_of(groups_[s.taken.front().first].branches, [](const Branch& b) { return b.place || b.low < 0; }));
         if (c.spaces) asks_outside(c);
         chunks_.push_back(std::move(c));
@@ -469,24 +540,25 @@ class Ways {
       std::ranges::move(s.pieces, std::back_inserter(pieces()));
       border(s, s.end);
     }
-    if (turn_) turn_back(s);
+    while (!turns_.empty()) turn_back(s);
     s.end = code_.size();
     cut(s);
     std::ranges::move(s.pieces, std::back_inserter(pieces_));
   }
 
-  std::vector<Piece>& pieces() { return turn_ ? turn_->part.state.pieces : pieces_; }
+  std::vector<Piece>& pieces() { return turns_.empty() ? pieces_ : turns_.back().part.state.pieces; }
 
   // #ifdef A / namespace a { / #else / namespace b { / #endif: what stands in an #ifndef A behind that is in b, whatever the first text has.
   [[nodiscard]] bool turns(const State& s) const {
-    if (turn_) return s.at == turn_->leave;
+    if (comes_back(s)) return true;
     const auto& e = events_[s.at];
     if (e.kind != Event::Kind::Enter || s.at == no_turn_ || s.in_ifs > 0 || !outside(s)) return false;
-    const auto& taken = groups_[e.group].branches[e.branch].taken;
-    return !taken.empty() && std::ranges::none_of(taken, [&](const Setting& x) {
-      return std::ranges::all_of(x, [&](const auto& n) { return !asked_outside_[static_cast<std::size_t>(n.first)] || fits({n}, s.truth); });
-    });
+    const auto& branch = groups_[e.group].branches[e.branch];
+    if (branch.from == branch.to) return false;
+    return std::ranges::none_of(branch.there, [&](const Setting& x) { return fits_outside(x, s.truth); });
   }
+
+  [[nodiscard]] bool comes_back(const State& s) const { return !turns_.empty() && s.at == turns_.back().leave; }
 
   void turn(State& s) {
     const auto& e = events_[s.at];
@@ -494,48 +566,61 @@ class Ways {
     no_turn_ = s.at;
     const auto settings = path(e.group, e.branch).second;
     if (settings.empty()) return;
-    Setting said;
-    for (const auto& n : settings.front()) {
-      if (asked_outside_[static_cast<std::size_t>(n.first)]) said.push_back(n);
-    }
-    std::ranges::sort(said);
+    left_ = kMaxOfAll;
+    const auto& wanted = *std::ranges::min_element(settings, {}, [&](const Setting& x) { return std::ranges::count_if(x, [&](const auto& n) { return !fits({n}, s.truth); }); });
     std::optional<State> there;
-    auto& last = turned_[said];
-    std::vector<State> from;
-    if (last) from.push_back(*last);
-    else from = earlier(chunks_.size(), settings.front());
-    for (std::size_t i = 0; i < from.size() && !there; ++i) {
-      for (const bool indents : {true, false}) {
-        if (!there) there = search(from[i], {.until = s.at, .indents = indents, .there = true});
+    for (const bool all : {true, false}) {  // all else that was said of namespaces may stay so
+      auto with = s.truth;
+      for (std::size_t i = 0; i < with.size(); ++i) {
+        if (!all || !asked_outside_[i]) with[i] = -1;
       }
+      set(wanted, with);
+      Setting said, outside;
+      for (std::size_t i = 0; i < with.size(); ++i) {
+        if (with[i] < 0) continue;
+        said.emplace_back(static_cast<int>(i), with[i] == 1);
+        if (asked_outside_[i]) outside.push_back(said.back());
+      }
+      auto& last = turned_[outside];
+      const auto from = last ? std::vector{*last} : earlier(chunks_.size(), said);
+      for (std::size_t i = 0; i < from.size() && !there; ++i) {
+        for (const bool indents : {true, false}) {
+          if (!there) there = search(from[i], {.until = s.at, .indents = indents, .there = true});
+        }
+      }
+      if (!there) continue;
+      last = there;
+      border(*last, there->end);
+      break;
     }
     if (!there) return;
-    last = there;
-    border(*last, there->end);
-    if (same(there->open, s.open)) return;
+    const auto into = [&] {
+      s.scopes.push_back(std::exchange(s.truth, there->truth));
+      set(wanted, s.truth);
+      ++s.at;
+    };
+    if (same(there->open, s.open)) return into();
     s.end = branch.line;
     cut(s);
-    std::ranges::move(s.pieces, std::back_inserter(pieces_));
-    turn_ = Turn{.open = s.open};
-    for (turn_->leave = s.at; events_[turn_->leave].kind != Event::Kind::Leave || events_[turn_->leave].group != e.group; ++turn_->leave) {}
-    enter(s);
-    ++s.at;
+    std::ranges::move(s.pieces, std::back_inserter(pieces()));
+    auto& now = turns_.emplace_back(Turn{.leave = s.at, .open = s.open});
+    while (events_[now.leave].kind != Event::Kind::Leave || events_[now.leave].group != e.group) ++now.leave;
+    into();
     s.open = std::move(there->open);
     border(s, branch.from);
-    turn_->part.state.begin = branch.from;
-    turn_->part.state.open = turn_->part.state.around = s.open;
+    now.part.state.begin = branch.from;
+    now.part.state.open = now.part.state.around = s.open;
   }
 
   void turn_back(State& s) {
-    auto done = std::move(*turn_);
-    turn_.reset();
+    auto done = std::move(turns_.back());
+    turns_.pop_back();
     if (s.at == done.leave) {
       const auto& e = events_[s.at];
       s.end = groups_[e.group].branches[e.branch].to;
       cut(s);
       std::ranges::move(s.pieces, std::back_inserter(done.part.state.pieces));
-      s.truth = std::move(s.scopes.back());
-      s.scopes.pop_back();
+      said_before(s);
       ++s.at;
     }
     done.part.state.end = s.end;
@@ -546,6 +631,7 @@ class Ways {
 
   // With what was said so far, or with what was said of namespaces only; then the indents may be wrong.
   Part first_part(const State& start, Goal goal) const {
+    left_ = kMaxOfAll;
     auto free = start;
     for (std::size_t i = 0; i < free.truth.size(); ++i) {
       if (!asked_outside_[i]) free.truth[i] = -1;
@@ -563,7 +649,7 @@ class Ways {
 
   // The namespaces hang on these names.
   void asks_outside(const Chunk& c) {
-    for (const auto name : names_of(c)) {
+    for (const auto name : c.names) {
       asked_outside_[static_cast<std::size_t>(name)] = true;
       spaces_by_name_[name].push_back(chunks_.size());
     }
@@ -601,7 +687,7 @@ class Ways {
     const auto& g = groups_[group];
     if (g.language) return false;
     for (std::size_t b = 0; b < g.branches.size(); ++b) {
-      if (g.open ? unread(group, b) : std::ranges::any_of(g.branches[b].inner, [&](std::size_t i) { return unread_in(i); })) return true;
+      if (choice(g) ? unread(group, b) : std::ranges::any_of(g.branches[b].inner, [&](std::size_t i) { return unread_in(i); })) return true;
     }
     return false;
   }
@@ -616,7 +702,7 @@ class Ways {
     for (;;) {
       const auto& g = groups_[group];
       out.second = both(g.branches[branch].taken, out.second);
-      if (g.open) out.first.emplace_back(group, branch);
+      if (choice(g)) out.first.emplace_back(group, branch);
       if (g.around == npos) return out;
       branch = g.in;
       group = g.around;
@@ -625,13 +711,13 @@ class Ways {
 
   void others(std::size_t chunk) {
     const auto& c = chunks_[chunk];
+    left_ = c.first.lost.empty() ? kMaxOfAll : kMaxSteps;
     std::vector<std::size_t> here;  // the #ifs in it
     for (std::size_t i = 0; i < groups_.size(); ++i) {
-      if (groups_[i].open && !groups_[i].language && groups_[i].at >= c.start.at && groups_[i].after <= c.first.state.at) here.push_back(i);
+      if (choice(groups_[i]) && !groups_[i].language && groups_[i].at >= c.start.at && groups_[i].after <= c.first.state.at) here.push_back(i);
     }
     std::vector<Path> had{c.first.state.taken};
     const auto read = [&](const Path& with, const Settings& settings) {
-      if (had.size() > kMaxParts) return;
       const auto part = with_branches(chunk, with, settings);
       if (!part) return;
       saw(part->state.taken);
@@ -640,7 +726,7 @@ class Ways {
     };
     for (const auto g : here) {
       for (std::size_t b = 0; b < groups_[g].branches.size(); ++b) {
-        if (seen_[g][b]) continue;
+        if (seen_[g][b] || had.size() > kMaxParts) continue;
         const auto [with, settings] = path(g, b);
         read(with, settings);
         seen_[g][b] = true;
@@ -655,12 +741,12 @@ class Ways {
       for (const auto& b : groups_[g].branches) {
         if (!b.head.empty()) names.insert(b.head);
       }
-      for (std::size_t b = 0; names.size() > 1 && b < groups_[g].branches.size(); ++b) {
+      for (std::size_t b = 0; names.size() > 1 && b < groups_[g].branches.size() && had.size() <= kMaxParts; ++b) {
         if (groups_[g].branches[b].head.empty()) continue;
         const auto [head, of_head] = path(g, b);
         for (const auto h : here) {
           if (groups_[h].begin() < groups_[g].end) continue;
-          for (std::size_t k = 0; k < groups_[h].branches.size(); ++k) {
+          for (std::size_t k = 0; k < groups_[h].branches.size() && had.size() <= kMaxParts; ++k) {
             if (groups_[h].branches[k].empty) continue;
             auto [with, settings] = path(h, k);
             with.insert(with.end(), head.begin(), head.end());
@@ -721,8 +807,10 @@ class Ways {
         return !asked_outside_[i] || t[i] < 0 || t[i] == (x.second ? 1 : 0);
       });
     };
-    if (fits_here(c.start.truth)) out.push_back(start_at(c, with, true));
+    const bool fit = fits_here(c.start.truth);
+    if (fit) out.push_back(start_at(c, with, true));
     std::ranges::move(earlier(chunk, with), std::back_inserter(out));
+    if (!fit) out.push_back(start_at(c, with, true));
     out.push_back(start_at(c, with, false));
     return out;
   }
@@ -731,7 +819,7 @@ class Ways {
   std::vector<State> earlier(std::size_t chunk, const Setting& with) const {
     constexpr std::size_t kTries = 3, kNear = 8;
     const auto here = chunk < chunks_.size() ? chunks_[chunk].start.at : npos - 1;
-    const auto good = [&](std::size_t i) { return chunks_[i].within == npos || chunks_[i].within >= here; };
+    const auto good = [&](std::size_t i) { return (chunks_[i].within == npos || chunks_[i].within >= here) && !both(chunks_[i].around, {with}).empty(); };
     std::set<std::size_t> may;
     for (const auto& n : with) {
       const auto it = spaces_by_name_.find(n.first);
@@ -744,8 +832,7 @@ class Ways {
     }
     for (auto i = chunk > kNear ? chunk - kNear : 0; i < chunk; ++i) {
       if (!good(i)) continue;
-      const auto names = names_of(chunks_[i]);
-      if (std::ranges::any_of(with, [&](const auto& n) { return names.contains(n.first); })) may.insert(i);
+      if (std::ranges::any_of(with, [&](const auto& n) { return chunks_[i].names.contains(n.first); })) may.insert(i);
     }
     std::vector<State> out;
     for (const auto i : may) {
@@ -793,7 +880,7 @@ class Ways {
       if (g.end <= base || g.begin() >= end) continue;
       if (g.language) {
         blank(out, g.begin(), g.end, base);
-      } else if (g.open) {
+      } else if (choice(g)) {
         const auto& b = g.branches[of(i)];
         blank(out, g.begin(), b.from, base);
         blank(out, b.to, g.end, base);
@@ -840,7 +927,8 @@ class Ways {
     for (const auto& o : p.spaces) {
       std::string head(code_.substr(o.from, o.to - o.from));
       for (const auto& g : groups_) {
-        if (g.end <= o.from || g.begin() >= o.to) continue;
+        if (!head.contains('#') || g.begin() >= o.to) break;
+        if (g.end <= o.from) continue;
         for (const auto& b : g.branches) blank(head, b.line, b.from, o.from);
         blank(head, g.branches.back().to, g.end, o.from);
       }
@@ -870,8 +958,9 @@ class Ways {
   std::vector<Piece> pieces_;            // of the first text
   std::vector<bool> asked_outside_;      // of each name
   std::map<int, std::vector<std::size_t>> spaces_by_name_;  // the definitions or #ifs that begin or end a namespace and ask for it
-  std::optional<Turn> turn_;
+  std::vector<Turn> turns_;              // one in another
   std::size_t no_turn_ = npos;           // the event that was looked at last
+  mutable std::size_t left_ = kMaxOfAll;  // so many choices the searches of this definition still have
   std::map<Setting, std::optional<State>> turned_;  // where the way with these settings came to
   std::vector<Chunk> chunks_;
   std::vector<Page> pages_;

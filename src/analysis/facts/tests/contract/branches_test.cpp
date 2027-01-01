@@ -2,7 +2,9 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "kk/analysis/cpp_facts.hpp"
@@ -321,4 +323,112 @@ TEST_CASE("branches: a header of C for both languages gives all it declares, and
   const auto rest = [](const std::string& text) { return analysis::analyze_cpp(text, true).rest; };
   CHECK(rest(begin + body + end) != rest(body));
   CHECK(hash_of(begin + body + end, "first") == hash_of(body, "first"));
+}
+
+// What the reader found in the search that goes definition by definition. kInside behind each: a file without such an #if is read as it is written.
+TEST_CASE("branches: a brace that ends no definition cuts none in two") {
+  for (const auto& [code, want] : std::vector<std::pair<std::string, std::string>>{
+           {"S::S() : a{1} { a1(); }\n", "function S::S 1-1: a1\n"},
+           {"S::S(int n)\n    : Base{n}\n    , a(n)\n    , b{n}\n{\n  a1();\n}\n", "function S::S 1-7: a1\n"},
+           {"typedef enum\n  {\n    X = 1\n  }\nE_t;\n", "type E_t 1-5: \n"},
+           {"struct Ring\n{\n  int a;\n}\nfirst_ring, second_ring;\n", "data first_ring 1-5: \n"},
+           {"int f() try {\n  a1();\n}\ncatch (...) {\n  a2();\n}\n", "function f 1-6: a1 a2\n"},
+           {"void f(int a, V v = {}\n       , int b) {\n  a1();\n}\n", "function f 1-4: a1\n"},
+           {"auto f() -> enable_if_t<bool{true},\n  int> {\n  return a1();\n}\n", "function f 1-4: a1\n"},
+           {"Ring& Ring::operator=(const Ring& o) {\n  return a1(o);\n}\n", "function Ring::operator= 1-3: a1\n"},
+           {"class EXPORT(x) Ring : public Base<sizeof(int)> {\n  int size() { return a1(); }\n};\n", "function Ring::size 2-2: a1\n"},
+       }) {
+    CAPTURE(code);
+    const auto defs = definitions(code + kInside);
+    CHECK_MESSAGE(defs.find(want) != std::string::npos, defs);
+    CHECK_MESSAGE(defs.find(": a_ready b_ready\n") != std::string::npos, defs);
+    CHECK_MESSAGE(defs.find("catch") == std::string::npos, defs);
+  }
+}
+
+TEST_CASE("branches: a statement with brackets and braces is no function in a function") {
+  const auto scopes = [](const std::string& text) {
+    std::string out;
+    for (const auto& s : analysis::analyze_cpp(text, true).symbols) out += "[" + s.scope + "] " + s.name + " ";
+    return out;
+  };
+  for (const std::string line : {"std::cout << name(p) << Hex{1};", "Vec a(1, 2), b{3};", "p.ok(1) ? T{1} : T{2};", "LOG(INFO) << p.name(1) << T{2};", "std::lock_guard l(m), k{n};", "LOG_ALL\n  FOREACH(x) { a1(); }"}) {
+    CAPTURE(line);
+    CHECK(scopes("void show(const P& p) { " + line + " }\nnamespace n {\nint g(int a) { return b1(); }\n}\n" + kInside) == "[] show [n] g [] first [] second ");
+    const auto defs = definitions("class K {\n  void show() {\n#ifdef C\n    for (;;) {\n#endif\n#ifdef A\n      a1();\n#ifdef C\n    }\n#endif\n#else\n      a2();\n#ifdef C\n    }\n#endif\n#endif\n    " + line + "\n  }\n  int n() { return n1(); }\n};\n");
+    CHECK_MESSAGE(defs.starts_with("type K 1-"), defs);
+    CHECK_MESSAGE(defs.find("function K::n ") != std::string::npos, defs);
+    CHECK_MESSAGE(defs.find("a1 a2") != std::string::npos, defs);
+  }
+  // One that closes in no setting leaves the next one its namespace, wherever its last brace stands.
+  const std::string open = "void show(int p) {\n  BEGIN(p) {\n#ifdef A\n  if (a1()) {\n#else\n  if (a2()) {\n#endif\n  }\n";
+  for (const std::string end : {"}\n", "  a3(); }\n", "#ifdef B\n  b3();\n}\n#else\n}\n#endif\n"}) {
+    CAPTURE(end);
+    CHECK(scopes(open + end + "namespace n {\nint g(int a) { return b1(); }\n}\n" + kInside) == "[] show [n] g [] first [] second ");
+  }
+}
+
+TEST_CASE("branches: lines for C++ that ask for more than one name") {
+  const std::string body = "extern LIBAPI Type1 string_to_one(const char *option) LIB_PURE;\nextern LIBAPI Type2 string_to_two(const char *option) LIB_PURE;\n";
+  for (const auto& [when, begin] : {std::pair("#if defined(__cplusplus) || defined(c_plusplus)\n", "extern \"C\" {\n"), std::pair("#if defined(__cplusplus) && !defined(PLAIN)\n", "extern \"C\" {\n"), std::pair("#ifdef LIB_NS\n", "namespace lib {\n")}) {
+    CAPTURE(when);
+    CHECK(symbols(std::string(when) + begin + "#endif\n" + body + when + "}\n#endif\n") == "string_to_one:4 string_to_two:5 ");
+    CHECK(symbols(std::string(when) + begin + "#endif\n" + body) == "string_to_one:4 string_to_two:5 ");  // its end is in another file
+  }
+}
+
+TEST_CASE("branches: an #if that asks again what the one around it asked") {
+  CHECK(definitions("void f(int a) {\n#ifdef V\n  if (a1()) {\n#ifdef A\n    a2();\n#ifdef V\n  }\n#endif\n#else\n    a3();\n#ifdef V\n  }\n#endif\n#endif\n  b1();\n}\n#else\n  c1();\n}\n#endif\n") == "function f 1-19: a1 a2 a3 b1 c1\n");
+}
+
+TEST_CASE("branches: a head in each branch and one brace behind them") {
+  const std::string two = "#ifdef U\nint wmain(short* a)\n#else\nint main(char* a)\n#endif\n{\n  return run(a);\n}\n";
+  CHECK(definitions(two) == "function wmain 2-8: run\nfunction main 4-8: run\n");
+  CHECK(definitions(two + kInside) == "function wmain 2-8: run\nfunction main 4-8: run\nfunction first 9-18: a_ready b_ready\nfunction second 19-19: first\n");
+  CHECK(hash_of(base::replace_all(two, "run(a)", "run(b)"), "main") != hash_of(two, "main"));
+  CHECK(hash_of(base::replace_all(two, "char* a", "char* b"), "main") != hash_of(two, "main"));
+  CHECK(definitions("S::S(int n)\n#ifdef A\n  : a(a1(n))\n#else\n  : a(a2(n))\n#endif\n{\n  a3();\n}\n" + kInside).starts_with("function S::S 1-9: a1 a2 a3\n"));
+}
+
+TEST_CASE("branches: an #if in an #if stands in the namespaces of both") {
+  const auto scope = [](const std::string& text, const std::string& name) {
+    std::string out;
+    for (const auto& s : analysis::analyze_cpp(text, true).symbols) {
+      if (s.name == name) out += "[" + s.scope + "]";
+    }
+    return out;
+  };
+  const std::string one = "#ifdef A\nnamespace a1 {\n#else\nnamespace a2 {\n#endif\n}\n", two = "#if !defined(A) || !defined(C)\nnamespace b1 {\n#else\nnamespace b2 {\n#endif\n";
+  CHECK(scope(one + two + "#if defined(C) || !defined(A)\nint f();\n#ifndef A\nint g() { return 1; }\n#endif\n#endif\n}\n", "g") == "[b1]");
+  CHECK(scope(one + "#if !defined(A) && defined(B)\nnamespace b {\n#endif\n#ifndef A\n#ifndef B\nint g() { return 1; }\n#endif\n#endif\n#if !defined(A) && defined(B)\n}\n#endif\n", "g") == "[]");
+  // What a branch says that is never compiled ends with it.
+  CHECK(scope("#ifndef B\nnamespace b {\n#endif\n#ifndef B\n#ifdef B\nint f() { return 1; }\n#endif\n#endif\nclass T {\n#ifdef B\nint g(int n) {\n#else\nint h(long n) {\n#endif\n}\n};\n#ifndef B\n}\n#endif\n", "g") == "[T]");
+  // With some settings the #if in the middle closes what it opens, with others it does not.
+  CHECK(definitions("void f(int a) {\n#if !defined(A) || !defined(B)\n#ifdef A\n  if (a1()) {\n#endif\n#if !defined(C) && !defined(B)\n#ifdef A\n  }\n#endif\n#else\n#ifdef A\n  }\n#endif\n#endif\n#endif\n}\nvoid g() { b1(); }\n") == "function f 1-16: a1\nfunction g 17-17: b1\n");
+  CHECK(definitions("void f(int a) {\n#ifndef B\n  if (a1()) {\n#endif\n#if !defined(B) || defined(C)\n#ifndef B\n  }\n#endif\n#else\n  a2();\n#endif\n#ifdef B\n  if (a3()) {\n#endif\n#ifdef B\n  }\n#endif\n}\n") == "function f 1-18: a1 a2 a3\n");
+}
+
+TEST_CASE("branches: what was made to take long takes no longer than the code is long") {
+  const auto begin = std::chrono::steady_clock::now();
+  const auto line = [](const std::string& when) { return symbols("#if " + when + "\nint x(int a);\n#endif\n" + kInside); };
+  const auto many = [](const std::string& x, int n) { std::string out; while (n-- > 0) out += x; return out; };
+  CHECK(line(many("(", 40000) + "A" + many(")", 40000)) == "x:2 first:4 second:14 ");
+  CHECK(line(many("!", 40000) + "A") == "x:2 first:4 second:14 ");
+  CHECK(line(many("A||", 50000) + "A") == "x:2 first:4 second:14 ");
+  std::string names = "A", chain, nested, ends;
+  for (int i = 0; i < 3000; ++i) names += " || defined(X" + std::to_string(i) + ")";
+  CHECK(line(names) == "x:2 first:4 second:14 ");
+  for (int f = 0; f < 2; ++f) {
+    chain += "int f" + std::to_string(f) + "(int a) {\n";
+    for (int i = 0; i < 30; ++i) chain += "#ifdef N" + std::to_string(i % 15) + "\n  if (a()) {\n#else\n  while (b()) {\n#endif\n    c();\n  }\n";
+    for (int i = 0; i < 60; ++i) chain += (i == 0 ? "#if K" : "#elif K") + std::to_string(i) + "\n  if (k" + std::to_string(i) + "()) {\n";
+    chain += "#else\n  {\n#endif\n  }\n  BEGIN(x) {\n}\n";
+  }
+  CHECK(definitions(chain).find("function f1 ") != std::string::npos);
+  for (int i = 0; i < 300; ++i) {
+    nested += "#ifdef N" + std::to_string(i) + "\n  if (a()) {\n#else\n";
+    ends += "#endif\n";
+  }
+  CHECK(definitions("int f(int a) {\n" + nested + "  {\n" + ends + "  }\n}\n").starts_with("function f 1-"));
+  CHECK(std::chrono::steady_clock::now() - begin < std::chrono::seconds(60));  // 6 s where this was written, without optimization
 }
