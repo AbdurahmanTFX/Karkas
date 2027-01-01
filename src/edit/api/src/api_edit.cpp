@@ -3,6 +3,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <cctype>
 #include <map>
 #include <optional>
 #include <regex>
@@ -12,6 +13,7 @@
 #include "kk/analysis/cmake.hpp"
 #include "kk/analysis/code_analyzer.hpp"
 #include "kk/analysis/code_files.hpp"
+#include "kk/analysis/lexical.hpp"
 #include "kk/analysis/signature.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/paths.hpp"
@@ -144,6 +146,60 @@ void add_includes(std::vector<std::string>& lines, const std::set<std::string>& 
     }
     lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at), inc);
   }
+}
+
+struct PureFunction {
+  std::size_t from = 0;   // in the line that gives the indentation
+  std::size_t end = 0;    // behind its ";"
+  std::size_t scope = 0;  // the "{" of its class
+};
+
+// The pure virtual functions of a header. "= 0;" alone says nothing: a field, a constant and a counter begin with 0 too.
+std::vector<PureFunction> pure_functions(const std::string& text) {
+  const auto* cpp = project::language_by_id("cpp");
+  if (cpp == nullptr) return {};
+  auto code = analysis::mask_code(*cpp, text, true);
+  const auto word = [&](std::size_t from, std::size_t to, std::string_view w) {
+    const auto part = [&](std::size_t i) { return i < to && (std::isalnum(static_cast<unsigned char>(code[i])) != 0 || code[i] == '_'); };
+    for (auto at = code.find(w, from); at < to; at = code.find(w, at + 1)) {
+      if (!part(at + w.size()) && (at == from || !part(at - 1))) return at;
+    }
+    return std::string::npos;
+  };
+  std::vector<PureFunction> out;
+  std::vector<std::size_t> scopes;
+  std::size_t from = 0;  // of the statement
+  int inside = 0;        // of parentheses: a default argument may have braces
+  bool line_begins = true;
+  for (std::size_t i = 0; i < code.size(); ++i) {
+    const char c = code[i];
+    if (line_begins && c == '#') {  // a line of the preprocessor is no statement
+      for (bool more = false; i < code.size() && (code[i] != '\n' || more); ++i) {
+        more = code[i] == '\\';
+        if (code[i] != '\n') code[i] = ' ';
+      }
+      continue;
+    }
+    if (c == '\n') line_begins = true;
+    else if (c != ' ' && c != '\t') line_begins = false;
+    if (c == '(') ++inside;
+    if (c == ')') inside = std::max(inside - 1, 0);
+    if (inside > 0 || (c != ';' && c != '{' && c != '}')) continue;
+    if (c == '{') scopes.push_back(i);
+    if (c == '}' && !scopes.empty()) scopes.pop_back();
+    if (c == ';') {
+      auto said = base::trim(std::string_view(code).substr(from, i - from));
+      const bool zero = said.ends_with('0');
+      if (zero) said = base::trim(said.substr(0, said.size() - 1));
+      if (zero && said.ends_with('=') && said.find(')') != std::string_view::npos) {
+        auto at = word(from, i, "virtual");
+        if (at == std::string::npos && word(from, i, "override") != std::string::npos) at = code.find('(', from);
+        if (at != std::string::npos) out.push_back({at, i + 1, scopes.empty() ? 0 : scopes.back()});
+      }
+    }
+    from = i + 1;
+  }
+  return out;
 }
 
 }  // namespace
@@ -294,28 +350,29 @@ std::vector<std::string> write_declarations(const project::Schema& schema, const
         std::any_of(params.begin(), params.end(), [](const std::string& p) { return p.find('[') != std::string::npos; })) {
       continue;
     }
-    auto lines = raw_lines(*text);
+    std::vector<std::string> lines;
     std::string decl;
-    std::size_t at = lines.size();
-    static const std::regex pure(R"(=\s*0\s*;)");
-    static const std::regex virt(R"(^\s*(\[\[[^\]]*\]\]\s*)?virtual\s)");
-    int destructors = 0;
-    for (const auto& l : lines) destructors += l.find("virtual ~") != std::string::npos ? 1 : 0;
-    std::optional<std::size_t> last_pure;
-    for (std::size_t i = 0; i < lines.size(); ++i) {
-      if (std::regex_search(lines[i], pure)) last_pure = i;
-    }
-    std::string args = base::join(params, ", ");
-    if (last_pure) {
-      if (destructors > 1) continue;  // several interfaces: which one is not the program's guess
-      std::size_t start = *last_pure;
-      while (start > 0 && !std::regex_search(lines[start], virt)) --start;
-      std::string indent = lines[start].substr(0, lines[start].find_first_not_of(" \t"));
-      decl = fmt::format("{}virtual {} {}({}) = 0;", indent, ret, fn->name, args);
-      at = *last_pure + 1;
+    const auto args = base::join(params, ", ");
+    if (const auto pure = pure_functions(*text); !pure.empty()) {
+      int destructors = 0;
+      for (const auto& l : raw_lines(*text)) destructors += l.find("virtual ~") != std::string::npos ? 1 : 0;
+      const auto& last = pure.back();
+      const bool several = destructors > 1 || std::ranges::any_of(pure, [&](const PureFunction& p) { return p.scope != last.scope; });
+      if (several) continue;  // several interfaces: which one is not the program's guess
+      decl = fmt::format("virtual {} {}({}) = 0;", ret, fn->name, args);
+      const auto line = text->rfind('\n', last.from) + 1;
+      const auto line_end = std::min(text->find('\n', last.end), text->size());
+      const auto behind = base::trim(std::string_view(*text).substr(last.end, line_end - last.end));
+      if (behind.empty() || behind.starts_with("//") || (behind.starts_with("/*") && behind.ends_with("*/"))) {
+        text->insert(line_end, "\n" + text->substr(line, text->find_first_not_of(" \t", line) - line) + decl);
+      } else {
+        text->insert(last.end, " " + decl);  // struct IRing { virtual int size() = 0; };
+      }
+      lines = raw_lines(*text);
     } else {
       static const std::regex free_fn(
           R"(^(\s*)(?!return\b|using\b|typedef\b|friend\b|static_assert\b|delete\b)[A-Za-z_][A-Za-z0-9_:<>,\*& ]*[\s\*&]([A-Za-z_][A-Za-z0-9_]*)\s*\([^;{}]*\)\s*(const\s*)?;\s*(//.*)?$)");
+      lines = raw_lines(*text);
       std::optional<std::size_t> last;
       std::size_t min_indent = std::string::npos;
       for (std::size_t i = 0; i < lines.size(); ++i) {
@@ -331,9 +388,8 @@ std::vector<std::string> write_declarations(const project::Schema& schema, const
       }
       if (!last) continue;
       decl = fmt::format("{}{} {}({});", lines[*last].substr(0, min_indent), ret, fn->name, args);
-      at = *last + 1;
+      lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(*last + 1), decl);
     }
-    lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at), decl);
     add_includes(lines, includes);
     if (!base::write_file(*header, join_lines(lines))) continue;
     out.push_back(fmt::format("{}: declared `{}` in {}/{}", current, std::string(base::trim(decl)), schema.project.dirs.api, header->filename().string()));
