@@ -78,5 +78,5 @@ console.log(`${received.length} reports came, ${askedInVain} calls got no answer
 const expected = Array.from({ length: 11 }, (_, n) => `report ${n + 1} is made`);
 const lines = (word) => written.filter((text) => text.includes(word)).length;
 const right = received.join() === expected.join() && askedInVain === 3 && kept === 11 && fullest === 8 && jobs.size() + letters.waiting() + disk.length === 0
-  && log.last().join() === written.join() && lines(' info sent ') === 11 && lines('token=***') === 3 && lines('abc') === 0;
+  && log.last().join() === written.join() && lines(' info sent ') === 11 && lines('why="no answer" token=***') === 3 && lines('abc') === 0;
 if (!right) throw new Error('these blocks do not fit together');

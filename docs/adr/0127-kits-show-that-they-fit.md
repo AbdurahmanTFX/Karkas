@@ -21,7 +21,8 @@ no program that shows their blocks together, although the rules ask every block 
 5. **Nothing new on a card**: Karkas 0.5.0 takes these kits. The catalogue gives a kit no language of its own, as before: the site tells a kit by that.
 6. **Wrong settings are an error at once** in `rate_limiter` and `fixed_step`, as in `camera_2d` and `colors`. No function was changed or taken away.
 7. **An example has to notice a broken block**: it compares what every block of the kit did, and ends after a while when one does nothing. Each block of
-   the four kits was broken in one way or more, 33 in all; each time the program of the kit ended with an error.
+   the four kits was broken in one way or more, 39 in all, in Python; each time the program of the kit ended with an error. The programs in JavaScript
+   and in C++ compare the same, they were run with the whole blocks only.
 
 ## Consequences
 

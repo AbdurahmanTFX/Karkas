@@ -90,6 +90,6 @@ for _ in range(100):
 
 print(f"{len(received)} reports came, {asked_in_vain} calls got no answer, {jobs.size()} jobs and {letters.waiting()} letters are left")
 right = received == [f"report {n} is made" for n in range(1, 12)] and (asked_in_vain, kept, fullest) == (3, 11, 8) and jobs.size() + letters.waiting() + len(disk) == 0
-right = right and log.last() == written and sum(" info sent " in line for line in written) == 11 and sum("token=***" in line for line in written) == 3
+right = right and log.last() == written and sum(" info sent " in line for line in written) == 11 and sum('why="no answer" token=***' in line for line in written) == 3
 if not right or "abc" in "".join(written):
     sys.exit("these blocks do not fit together")

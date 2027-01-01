@@ -85,7 +85,7 @@ int main() {
 
   std::printf("%zu reports came, %d calls got no answer, %zu jobs and %zu letters are left\n", received.size(), asked_in_vain, jobs.size(), letters.waiting());
   const auto lines = [&written](const char* word) { return std::ranges::count_if(written, [word](const std::string& text) { return text.find(word) != std::string::npos; }); };
-  bool right = received.size() == 11 && asked_in_vain == 3 && kept == 11 && fullest == 8 && log.last() == written && lines(" info sent ") == 11 && lines("token=***") == 3 && lines("abc") == 0 && jobs.size() + letters.waiting() + disk.size() == 0;
+  bool right = received.size() == 11 && asked_in_vain == 3 && kept == 11 && fullest == 8 && log.last() == written && lines(" info sent ") == 11 && lines("why=\"no answer\" token=***") == 3 && lines("abc") == 0 && jobs.size() + letters.waiting() + disk.size() == 0;
   for (std::size_t n = 0; right && n < received.size(); ++n) right = received[n] == "report " + std::to_string(n + 1) + " is made";
   if (right) return 0;
   std::puts("these blocks do not fit together");
