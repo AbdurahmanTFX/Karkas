@@ -101,3 +101,22 @@ TEST_CASE("declared fn: a macro over several lines with the line ends of Windows
   CHECK(with_reset("#define F(x) \\\r\n  virtual void x() = 0;\r\nint size();\r\n") == "#define F(x) \\\r\n  virtual void x() = 0;\r\nint size();\r\nvoid reset();\n");
   CHECK(with_reset("int size();\n/* before 2.0:\nint old_size();\n*/\n") == "int size();\nvoid reset();\n/* before 2.0:\nint old_size();\n*/\n");
 }
+
+// What a second reader found in the repair of that.
+TEST_CASE("declared fn: a free function stands in no class and in no body where the header has another place") {
+  const std::string threads = "#ifdef RING_THREADS\nint size();\n#endif\n", ring = "struct Ring {\n  int count() const;\n};\n";
+  CHECK(with_reset(ring + threads) == ring + threads + "void reset();\n");
+  const std::string guarded = "inline int count() {\n  std::lock_guard<std::mutex> lock(guard());\n  return 1;\n}\n";
+  CHECK(with_reset(guarded + threads) == guarded + threads + "void reset();\n");
+  CHECK(with_reset("#ifndef RING_H\n#define RING_H\nnamespace ring {\n" + threads + "}\n#endif\n") == "#ifndef RING_H\n#define RING_H\nnamespace ring {\n" + threads + "void reset();\n}\n#endif\n");
+  CHECK(with_reset(guarded) == guarded);
+  const std::string generic = "template <class T>\nT count(T n) {\n  std::lock_guard<std::mutex> lock(n);\n  return n;\n}\n";
+  CHECK(with_reset(generic) == generic);
+}
+
+TEST_CASE("declared fn: an interface with a head in each branch, made by a macro, or with an attribute") {
+  const std::string body = "  virtual int size() = 0;\n", more = body + "  virtual void reset() = 0;\n";
+  for (const std::string head : {"#ifdef QT\nclass IRing : public QObject {\n#else\nclass IRing {\n#endif\n public:\n", "DECLARE_INTERFACE(IRing) {\n", "struct alignas(8) IRing final : Base {\n"}) {
+    CHECK(with_reset(head + body + "};\n") == head + more + "};\n");
+  }
+}
