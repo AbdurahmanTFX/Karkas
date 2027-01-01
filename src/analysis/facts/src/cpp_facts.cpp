@@ -434,10 +434,45 @@ void broken_lines(TSNode n, std::vector<std::pair<int, int>>& out) {
   for (std::uint32_t i = 0; i < ts_node_child_count(n); ++i) broken_lines(ts_node_child(n, i), out);
 }
 
-Parsed parsed(std::string content, bool api) {
+// What is not blank. The parser goes through blanks as slowly as through code, and a text with one function of a large file is all blanks.
+std::vector<TSRange> without_blanks(std::string_view text) {
+  constexpr std::size_t kLong = 256;
+  std::vector<TSRange> out;
+  TSPoint at{0, 0};
+  TSRange now{at, at, 0, 0};
+  for (std::size_t i = 0; i < text.size();) {
+    const auto next = std::min(text.find_first_not_of(" \t\r\n", i), text.size());
+    const bool cut = next - i > kLong && text.substr(i, next - i).find('\n') != std::string_view::npos;
+    const auto pass = [&](std::size_t to) {
+      for (; i < to; ++i) at = text[i] == '\n' ? TSPoint{at.row + 1, 0} : TSPoint{at.row, at.column + 1};
+    };
+    if (cut) {  // the end of its line stays: it ends a line of the preprocessor
+      pass(text.find('\n', i) + 1);
+      now.end_point = at;
+      now.end_byte = static_cast<std::uint32_t>(i);
+      out.push_back(now);
+      pass(next);
+      now.start_point = at;
+      now.start_byte = static_cast<std::uint32_t>(i);
+    } else {
+      pass(next);
+    }
+    pass(std::min(text.find_first_of(" \t\r\n", i), text.size()));
+  }
+  now.end_point = at;
+  now.end_byte = static_cast<std::uint32_t>(text.size());
+  out.push_back(now);
+  return out;
+}
+
+Parsed parsed(std::string content, bool api, bool mostly_blank = false) {
   blank_declaration_macros(content);
   TSParser* parser = ts_parser_new();
   ts_parser_set_language(parser, tree_sitter_cpp());
+  if (mostly_blank) {
+    const auto ranges = without_blanks(content);
+    ts_parser_set_included_ranges(parser, ranges.data(), static_cast<std::uint32_t>(ranges.size()));
+  }
   TSTree* tree = ts_parser_parse_string(parser, nullptr, content.data(), static_cast<uint32_t>(content.size()));
   Walker w;
   w.src = content;
@@ -447,7 +482,7 @@ Parsed parsed(std::string content, bool api) {
     const TSNode root = ts_tree_root_node(tree);
     broken_lines(root, out.broken);
     w.walk(root, false);
-    cpp_definitions(root, content, w.facts);
+    cpp_definitions(root, content, w.facts, out.bytes);
     ts_tree_delete(tree);
   }
   ts_parser_delete(parser);
@@ -463,8 +498,8 @@ FileFacts analyze_cpp(std::string_view text, bool api) {
   if (written.broken.empty()) return std::move(written.facts);
   std::vector<Conditional> open;
   std::vector<Parsed> ways;
-  for (auto& way : ways_through(content, open)) ways.push_back(parsed(std::move(way), api));
-  return ways.empty() ? std::move(written.facts) : joined(std::move(ways), open, std::move(written.facts), content);
+  for (auto& way : ways_through(content, open)) ways.push_back(parsed(std::move(way), api, !ways.empty()));
+  return ways.empty() ? std::move(written.facts) : joined(std::move(ways), open, std::move(written), content);
 }
 
 }  // namespace kk::analysis

@@ -311,9 +311,10 @@ struct Cutter {
 
 }  // namespace
 
-void cpp_definitions(TSNode root, std::string_view src, FileFacts& out) {
+void cpp_definitions(TSNode root, std::string_view src, FileFacts& out, std::vector<ByteSpan>& bytes) {
   Cutter c{TreeText(src, "cpp"), src, {}, {}, {}};
   c.walk(root, TSNode{}, {});
+  std::ranges::stable_sort(c.defs, {}, [](const TreeDef& d) { return ts_node_start_point(d.whole).row; });
   out.rest = c.tree.rest(c.loose, c.taken);
   for (auto& d : c.defs) {
     const bool macro = d.fact.kind == "macro";
@@ -351,8 +352,8 @@ void cpp_definitions(TSNode root, std::string_view src, FileFacts& out) {
       std::ranges::sort(f.uses);
     }
     out.defs.push_back(std::move(f));
+    bytes.push_back(TreeText::span(node));
   }
-  std::ranges::stable_sort(out.defs, {}, &DefFact::from);
 }
 
 }  // namespace kk::analysis

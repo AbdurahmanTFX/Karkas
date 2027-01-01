@@ -1,7 +1,9 @@
 // Branches of an #if that open a brace and leave its end to the code behind the #endif. To the parser that is a function without an end.
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <string>
+#include <vector>
 
 #include "kk/analysis/cpp_facts.hpp"
 #include "kk/base/text.hpp"
@@ -162,4 +164,62 @@ TEST_CASE("branches: an #if without an #else in one function, one that is always
 TEST_CASE("branches: a comment that goes on behind the line of an #if") {
   CHECK(definitions("int first(int n) {\n#ifdef OLD /* before {\n  2.0 { */\n  if (a_ready()) {\n#else\n  if (b_ready()) {\n#endif\n    n = 2;\n  }\n  return n;\n}\nint last(void) { return 2; }\n") ==
         "function first 1-11: a_ready b_ready\nfunction last 12-12: \n");
+}
+
+// What a second reader found in the repair of that.
+TEST_CASE("branches: a brace that closes in an #if is the end of a namespace only where one began in an #if") {
+  const std::string ends = "#ifdef A\n  }\n#endif\n#ifndef A\n  }\n#endif\n";
+  const std::string once = "int first(int n) {\n  if (a_ready()) {\n    b_ready();\n" + ends + "  return n;\n}\n";
+  CHECK(definitions("int first(int n) {\n  if (a_ready()) {\n    b_ready();\n" + ends + "  while (n) {\n    c_ready();\n" + ends + "}\nint last(void) { return 2; }\n") ==
+        "function first 1-18: a_ready b_ready c_ready\nfunction last 19-19: \n");
+  CHECK(hash_of(once + kInside, "first") == hash_of(once, "first"));
+  CHECK(hash_of("#ifdef N\nnamespace lib {\n#endif\n" + once + "#ifdef N\n}\n#endif\n", "first") == hash_of(once, "first"));
+}
+
+TEST_CASE("branches: the type before a definition keeps its semicolon") {
+  const std::string two = "#ifdef A\n  if (a()) {\n#else\n  if (b()) {\n#endif\n  }\n";
+  const std::string ring = "class Ring {\n  int size() {\n#ifdef A\n    if (c()) {\n#else\n    if (d()) {\n#endif\n    }\n  }\n};\n";
+  for (const std::string plain : {"struct Plain { int v; };", "struct Plain { int v; } plain;", "struct Plain { int v; } plain = { 1 };", "int plain[] = { 1, 2 };"}) {
+    CAPTURE(plain);
+    const auto defs = definitions("int first(int n) {\n" + two + "}\n" + plain + "\n" + ring);
+    CHECK_MESSAGE(defs.find("function first 1-8: a b\n") != std::string::npos, defs);
+    CHECK_MESSAGE(defs.find("function Ring::size 11-18: c d\n") != std::string::npos, defs);
+  }
+}
+
+TEST_CASE("branches: what stands beside a definition does not change its hash, and is not lost") {
+  const std::string beside = "#ifdef A\nint one(void) { return 1; }\nint two(void) {\n#else\nint two(int a) {\n#endif\n  return 2;\n}\n";
+  CHECK(hash_of(base::replace_all(beside, "return 1", "return 3"), "two") == hash_of(beside, "two"));
+  CHECK(hash_of(base::replace_all(beside, "return 1", "return 3"), "one") != hash_of(beside, "one"));
+  CHECK(hash_of(base::replace_all(beside, "int a", "int b"), "two") != hash_of(beside, "two"));
+  CHECK(hash_of(base::replace_all(beside, "#ifdef A", "#ifdef B"), "two") != hash_of(beside, "two"));
+  const std::string turned = "#ifdef A\nint two(void) {\n#else\nint one(void) { return 1; }\nint two(int a) {\n#endif\n  return 2;\n}\n";
+  CHECK(hash_of(base::replace_all(turned, "return 1", "return 3"), "two") == hash_of(turned, "two"));
+  const std::string line = "class Ring {\n  int size() { return n_; } int wide = 1;\n  int n_;\n#ifdef A\n  union {\n    int a;\n#else\n  union {\n#endif\n    int b;\n  } u;\n};\n";
+  CHECK(hash_of(base::replace_all(line, "wide = 1", "wide = 2"), "Ring") != hash_of(line, "Ring"));
+  CHECK(hash_of(base::replace_all(line, "return n_", "return 0"), "Ring") == hash_of(line, "Ring"));
+  const std::string loose = "#ifdef A\nREGISTER(ring, 1);\nint two(void) {\n#else\nint two(int a) {\n#endif\n  return 2;\n}\n";
+  const auto rest = [](const std::string& text) { return analysis::analyze_cpp(text, true).rest; };
+  CHECK(rest(base::replace_all(loose, "ring, 1", "ring, 2")) != rest(loose));
+  CHECK(hash_of(base::replace_all(loose, "ring, 1", "ring, 2"), "two") == hash_of(loose, "two"));
+}
+
+TEST_CASE("branches: two functions with one body have every call of it") {
+  CHECK(definitions("#if B\nint narrow(int n) {\n#else\nint wide(long n) {\n#endif\n  if (a_ready()) {\n    n = 1;\n#if !A\n  } else if (b_ready()) {\n#else\n  } else {\n    c_ready();\n#endif\n    n = 2;\n  }\n  return n;\n}\n") ==
+        "function narrow 2-17: a_ready b_ready c_ready\nfunction wide 4-17: a_ready b_ready c_ready\n");
+}
+
+TEST_CASE("branches: in a namespace only the function with the #if is read again, in its namespace") {
+  const std::string chain = "int first(int n) {\n#if A\n  if (a_ready()) {\n#elif B\n  if (b_ready()) {\n#else\n  if (c_ready()) {\n#endif\n    n = 2;\n  }\n  return n;\n}\n";
+  const auto facts = analysis::analyze_cpp("namespace lib {\nnamespace {\nint before() { return 1; }\n" + chain + "}\nclass Ring {\n  int size();\n};\n}\n", true);
+  std::string found;
+  for (const auto& s : facts.symbols) found += "[" + s.scope + "] " + s.name + ":" + std::to_string(s.line) + " ";
+  CHECK(found.find("first:4") != std::string::npos);
+  CHECK(found.find("first:4") == found.rfind("first:4"));
+  const auto first = std::ranges::find(facts.defs, "first", &analysis::DefFact::name);
+  REQUIRE(first != facts.defs.end());
+  CHECK(first->hidden);
+  CHECK(first->calls == std::vector<std::string>{"a_ready", "b_ready", "c_ready"});
+  CHECK(definitions("#ifdef A\nnamespace a {\nint one() { return a_ready(); }\n#else\nnamespace b {\nint two() { return b_ready(); }\n#endif\nint mid() { return 1; }\n}\nint last() { return 2; }\n") ==
+        "function one 3-3: a_ready\nfunction two 6-6: b_ready\nfunction mid 8-8: \nfunction last 10-10: \n");
 }

@@ -70,29 +70,29 @@ class TreeText {
   std::string_view lang_;
 };
 
-void cpp_definitions(TSNode root, std::string_view src, FileFacts& out);
+// `bytes`: the extent of each of out.defs.
+void cpp_definitions(TSNode root, std::string_view src, FileFacts& out, std::vector<ByteSpan>& bytes);
 
 // The macros in the declarations of C and C++ become blanks: to the parser LIB_API of "LIB_API int f(void)" is the type and of "class LIB_API
 // Ring { ... }" the name (T-0012). Every place stays where it was.
 void blank_declaration_macros(std::string& code);
 
-// The lines of an #if whose branches do not close the braces they open.
-struct Conditional {
-  int from = 0, to = 0;
-};
+// An #if whose branches do not close the braces they open, from its first line to its #endif.
+using Conditional = ByteSpan;
 // The code as the preprocessor hands it on, with one branch of each such #if: to the parser "#ifdef A\n if (a) {\n#else\n if (b) {\n#endif" opens
 // two braces, and the function around it has no end. Of two #ifs with the same condition the same branch is kept. The first text is the whole
 // code, the others have the branches it left out with the definitions around them, blanks elsewhere; every place stays where it was. Empty where
 // every branch closes what it opens, or the braces have no end all the same.
 std::vector<std::string> ways_through(std::string_view code, std::vector<Conditional>& open);
-// The facts of one text, and the lines the parser did not follow.
+// The facts of one text, the extent of each of its definitions, and the lines the parser did not follow.
 struct Parsed {
   FileFacts facts;
+  std::vector<ByteSpan> bytes;
   std::vector<std::pair<int, int>> broken;
 };
 // What the texts hold, each thing once. Of `before`, the facts of the code as it is written, comes what none of them has, unless it stands in a
 // definition one of them has whole. `code` is what was read.
-FileFacts joined(std::vector<Parsed> ways, const std::vector<Conditional>& open, FileFacts before, std::string_view code);
+FileFacts joined(std::vector<Parsed> ways, const std::vector<Conditional>& open, Parsed before, std::string_view code);
 
 // A definition a tag query found: its node (with an export around it), its name with its owner, its kind.
 struct TagDef {
