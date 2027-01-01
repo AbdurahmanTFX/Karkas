@@ -1846,5 +1846,5 @@
 - The tests of the published versions pass with the new code too: nobody who takes the newer one loses something.
 - **Kits**: each has a program where its blocks work together, eleven in all. `check` asks for it, `verify` runs it, a new version of a block is tried by it.
 - The check sees two of these faults by itself now: an answer that may be missing, a kit without an example.
-- New versions wait for the user's word: 15 of the 18 and `save_file`.
+- New versions of 15 of the 18 and of `save_file` are published (2027-01-01, catalogue 9). Taken from the library into empty projects with 0.5.0 and with this program: no errors.
 - Noted: eight blocks published before have English words in their Russian tables (cache, idempotency, job_queue, retry, search_index, sessions, settings, validator): with their next version.
