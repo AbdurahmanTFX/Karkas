@@ -223,3 +223,10 @@ TEST_CASE("branches: in a namespace only the function with the #if is read again
   CHECK(definitions("#ifdef A\nnamespace a {\nint one() { return a_ready(); }\n#else\nnamespace b {\nint two() { return b_ready(); }\n#endif\nint mid() { return 1; }\n}\nint last() { return 2; }\n") ==
         "function one 3-3: a_ready\nfunction two 6-6: b_ready\nfunction mid 8-8: \nfunction last 10-10: \n");
 }
+
+TEST_CASE("branches: two namespaces in one #if, and behind it a function with two names") {
+  const auto facts = analysis::analyze_cpp("#ifdef A\nnamespace a {\nint one() { return 1; }\n#else\nnamespace b {\nint two() { return 2; }\n#endif\n#ifdef A\nint three(int n) {\n#else\nint four(int n) {\n#endif\n  return n;\n}\n}\n", true);
+  std::string found;
+  for (const auto& s : facts.symbols) found += "[" + s.scope + "] " + s.name + " ";
+  CHECK(found == "[a] one [b] two [a] three [b] four ");
+}

@@ -137,7 +137,7 @@ class Ways {
     std::string blanks(code_);
     blank(blanks, 0, blanks.size());
     std::vector<std::string> out{std::move(ground)};
-    // The namespaces alone. One that begins or ends in `but` and not the other way round has no place beside it.
+    // The namespaces without what they hold. Left out is one that has only its beginning or only its end in `but`.
     const auto page = [&](const Frame& frame, const Span& but) {
       auto& next = out.emplace_back(blanks);
       for (const auto& s : frame.spaces) {
@@ -149,14 +149,15 @@ class Ways {
     for (std::size_t f = 0; f < frames_.size(); ++f) {
       for (std::size_t n = 0;; ++n) {
         bool begun = false;
+        std::size_t shared = 0;  // the text of all but those that begin or end a namespace
         for (std::size_t i = 0; i < places.size(); ++i) {
           auto at = parts[i].begin();
           for (std::size_t k = 0; at != parts[i].end() && (at->frame != f || k++ < n);) ++at;
           if (at == parts[i].end()) continue;
           const bool alone = std::ranges::any_of(frames_[f].spaces, [&](const Space& s) { return within(places[i], s.begin) != within(places[i], s.end); });
-          if (alone || !begun) page(frames_[f], alone ? places[i] : Span());
-          auto& into = out.back();
-          into.replace(places[i].first, at->text.size(), at->text);
+          if (alone || shared == 0) page(frames_[f], alone ? places[i] : Span());
+          if (!alone && shared == 0) shared = out.size() - 1;
+          out[alone ? out.size() - 1 : shared].replace(places[i].first, at->text.size(), at->text);
           begun = true;
         }
         if (!begun) break;
@@ -397,10 +398,12 @@ class Ways {
     for (const auto g : open_) {
       if (groups_[g].language || !first_unseen({g})) continue;
       const auto before = std::ranges::upper_bound(ends, groups_[g].begin(), {}, &End::at);
-      const auto after = std::ranges::lower_bound(ends, groups_[g].end, {}, &End::at);
+      auto after = std::ranges::lower_bound(ends, groups_[g].end, {}, &End::at);
+      // What the #if ends with may be an end already: what follows is no part of it.
+      if (after != ends.begin() && std::prev(after)->at > groups_[g].begin() && std::prev(after)->next >= groups_[g].end) --after;
       // A "}" in another such #if: that one belongs to what it ends, with those behind it that the first text has nothing of.
       const auto from = before == ends.begin() ? 0 : std::min(std::prev(before)->next, groups_[g].begin());
-      auto to = after == ends.end() ? code_.size() : after->space ? groups_[g].end : after->whole;
+      auto to = after == ends.end() ? code_.size() : after->space ? groups_[g].end : std::max(after->whole, groups_[g].end);
       if (after != ends.end() && !after->space && std::ranges::any_of(open_, [&](std::size_t h) { return groups_[h].border && groups_[h].begin() >= after->at && groups_[h].begin() < to; })) to = after->at;
       const auto last = std::ranges::upper_bound(ends, to, {}, &End::at);
       const auto goes_on = last == ends.begin() ? to : std::min(std::prev(last)->next, code_.size());
