@@ -65,3 +65,39 @@ TEST_CASE("declared fn: which of two interfaces takes it is not the program's gu
   const std::string two = "#pragma once\nstruct IRing {\n  virtual int size() = 0;\n};\nstruct ITap {\n  virtual void on(int n) = 0;\n};\n";
   CHECK(with_reset(two) == two);
 }
+
+// What a second reader found in this repair.
+TEST_CASE("declared fn: an interface whose function has a head in each branch, or braces in its types") {
+  CHECK(with_reset("struct IRing {\n#ifdef W\n  virtual int size(long a,\n#else\n  virtual int size(int a,\n#endif\n                   int b) = 0;\n};\n") ==
+        "struct IRing {\n#ifdef W\n  virtual int size(long a,\n#else\n  virtual int size(int a,\n#endif\n                   int b) = 0;\n  virtual void reset() = 0;\n};\n");
+  CHECK(with_reset("struct IRing {\n  virtual std::array<int, std::size_t{4}> all() const = 0;\n};\n") ==
+        "struct IRing {\n  virtual std::array<int, std::size_t{4}> all() const = 0;\n  virtual void reset() = 0;\n};\n");
+}
+
+TEST_CASE("declared fn: a comment behind an interface of one line") {
+  CHECK(with_reset("struct IRing { virtual int size() = 0; /* a */ }; /* b */\n") == "struct IRing { virtual int size() = 0; virtual void reset() = 0; /* a */ }; /* b */\n");
+}
+
+TEST_CASE("declared fn: what is compiled only sometimes takes no function that is there always") {
+  const std::string always = "struct IRing {\n  virtual int size() = 0;\n", with = always + "  virtual void reset() = 0;\n";
+  for (const std::string some : {"#if 0\n  virtual int old() = 0;\n#endif\n};\n", "#ifdef DEBUG\n  virtual void dump() = 0;\n#endif\n};\n", "#ifdef W\n  virtual void a() = 0;\n#else\n  virtual void b() = 0;\n#endif\n};\n"}) {
+    CHECK(with_reset(always + some) == with + some);
+  }
+  CHECK(with_reset("#ifndef RING_H\n#define RING_H\n" + always + "};\n#endif\n") == "#ifndef RING_H\n#define RING_H\n" + with + "};\n#endif\n");
+  const std::string only = "struct IRing {\n#ifdef DEBUG\n  virtual void dump() = 0;\n#endif\n};\n";
+  CHECK(with_reset(only) == only);  // where it goes is not the program's guess
+  CHECK(with_reset("#if 0\n" + always + "};\n#endif\nint size();\n") == "#if 0\n" + always + "};\n#endif\nint size();\nvoid reset();\n");
+  CHECK(with_reset("int size();\n#ifdef DEBUG\nvoid dump();\n#endif\n") == "int size();\nvoid reset();\n#ifdef DEBUG\nvoid dump();\n#endif\n");
+}
+
+TEST_CASE("declared fn: an interface inside a class is not the one of the block") {
+  const std::string nested = "class Ring {\n public:\n  int size();\n private:\n  struct Tap {\n    virtual void on(int n) = 0;\n  };\n};\n";
+  CHECK(with_reset(nested) == nested);
+  CHECK(with_reset("struct alignas(16) IRing {\n  virtual int size() = 0;\n};\n") == "struct alignas(16) IRing {\n  virtual int size() = 0;\n  virtual void reset() = 0;\n};\n");
+  CHECK(with_reset("namespace ring {\nstruct IRing {\n  virtual int size() = 0;\n};\n}\n") == "namespace ring {\nstruct IRing {\n  virtual int size() = 0;\n  virtual void reset() = 0;\n};\n}\n");
+}
+
+TEST_CASE("declared fn: a macro over several lines with the line ends of Windows, and a function in a comment") {
+  CHECK(with_reset("#define F(x) \\\r\n  virtual void x() = 0;\r\nint size();\r\n") == "#define F(x) \\\r\n  virtual void x() = 0;\r\nint size();\r\nvoid reset();\n");
+  CHECK(with_reset("int size();\n/* before 2.0:\nint old_size();\n*/\n") == "int size();\nvoid reset();\n/* before 2.0:\nint old_size();\n*/\n");
+}

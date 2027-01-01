@@ -8,6 +8,9 @@
 #include <optional>
 #include <regex>
 #include <set>
+#include <string_view>
+#include <tuple>
+#include <utility>
 
 #include "kk/analysis/analyzer.hpp"
 #include "kk/analysis/cmake.hpp"
@@ -148,58 +151,131 @@ void add_includes(std::vector<std::string>& lines, const std::set<std::string>& 
   }
 }
 
-struct PureFunction {
-  std::size_t from = 0;   // in the line that gives the indentation
-  std::size_t end = 0;    // behind its ";"
-  std::size_t scope = 0;  // the "{" of its class
+// A header without its comments, strings, lines of the preprocessor and what stands in an #if 0. Every place stays where it was.
+struct HeaderCode {
+  enum class Mark { None, If, Else, End };
+  std::string code;
+  std::vector<Mark> marks;  // what the preprocessor says in each line
+  std::vector<int> depths;  // of each line: in how many #ifs it stands
 };
 
-// The pure virtual functions of a header. "= 0;" alone says nothing: a field, a constant and a counter begin with 0 too.
-std::vector<PureFunction> pure_functions(const std::string& text) {
+HeaderCode header_code(const std::string& text) {
+  HeaderCode out;
   const auto* cpp = project::language_by_id("cpp");
-  if (cpp == nullptr) return {};
-  auto code = analysis::mask_code(*cpp, text, true);
-  const auto word = [&](std::size_t from, std::size_t to, std::string_view w) {
-    const auto part = [&](std::size_t i) { return i < to && (std::isalnum(static_cast<unsigned char>(code[i])) != 0 || code[i] == '_'); };
-    for (auto at = code.find(w, from); at < to; at = code.find(w, at + 1)) {
-      if (!part(at + w.size()) && (at == from || !part(at - 1))) return at;
-    }
-    return std::string::npos;
-  };
-  std::vector<PureFunction> out;
-  std::vector<std::size_t> scopes;
-  std::size_t from = 0;  // of the statement
-  int inside = 0;        // of parentheses: a default argument may have braces
-  bool line_begins = true;
-  for (std::size_t i = 0; i < code.size(); ++i) {
-    const char c = code[i];
-    if (line_begins && c == '#') {  // a line of the preprocessor is no statement
-      for (bool more = false; i < code.size() && (code[i] != '\n' || more); ++i) {
-        more = code[i] == '\\';
-        if (code[i] != '\n') code[i] = ' ';
+  out.code = cpp == nullptr ? text : analysis::mask_code(*cpp, text, true);
+  auto& code = out.code;
+  int depth = 0, dead = 0;  // dead: the depth of the #if 0 the line stands in
+  bool more = false;        // the line before ends with a backslash
+  for (std::size_t from = 0; from <= code.size();) {
+    const auto to = std::min(code.find('\n', from), code.size());
+    const auto line = base::trim(std::string_view(code).substr(from, to - from));
+    auto mark = HeaderCode::Mark::None;
+    const bool said = more || line.starts_with('#');
+    if (!more && said) {
+      const auto word = base::trim(line.substr(1));
+      if (word.starts_with("if")) {
+        mark = HeaderCode::Mark::If;
+        ++depth;
+        if (dead == 0 && word.starts_with("if") && base::trim(word.substr(2)) == "0") dead = depth;
+      } else if (word.starts_with("el")) {
+        mark = HeaderCode::Mark::Else;
+        if (dead == depth) dead = 0;
+      } else if (word.starts_with("endif")) {
+        mark = HeaderCode::Mark::End;
+        if (dead == depth) dead = 0;
+        depth = std::max(depth - 1, 0);
       }
-      continue;
     }
-    if (c == '\n') line_begins = true;
-    else if (c != ' ' && c != '\t') line_begins = false;
+    more = said && line.ends_with('\\');
+    if (said || dead != 0) std::fill(code.begin() + static_cast<std::ptrdiff_t>(from), code.begin() + static_cast<std::ptrdiff_t>(to), ' ');
+    out.marks.push_back(mark);
+    out.depths.push_back(depth);
+    from = to + 1;
+  }
+  return out;
+}
+
+struct PureFunction {
+  std::size_t from = 0;    // in the line that gives the indentation
+  std::size_t end = 0;     // behind its ";"
+  std::size_t scope = 0;   // the "{" of its class
+  bool nested = false;     // that class stands in another one
+  bool sometimes = false;  // it stands in an #if the class does not stand in
+};
+
+bool word_part(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+
+std::size_t find_word(std::string_view s, std::string_view w) {
+  for (auto at = s.find(w); at != std::string_view::npos; at = s.find(w, at + 1)) {
+    if ((at == 0 || !word_part(s[at - 1])) && (at + w.size() == s.size() || !word_part(s[at + w.size()]))) return at;
+  }
+  return std::string_view::npos;
+}
+
+// The pure virtual functions of a header. "= 0;" alone says nothing: a field, a constant and a counter begin with 0 too.
+std::vector<PureFunction> pure_functions(const HeaderCode& header) {
+  struct Scope {
+    std::size_t at = 0, statement = 0;  // its "{", and where the statement before it begins
+    bool type = false;                  // of a class
+    int depth = 0;
+  };
+  const std::string_view code = header.code;
+  std::vector<PureFunction> out;
+  std::vector<Scope> scopes;
+  std::vector<int> at_if;  // the parentheses open at each #if: every branch begins with them
+  std::size_t from = 0, line = 0;  // from: of the statement
+  int inside = 0;                  // of parentheses: a default argument may have braces
+  for (std::size_t i = 0; i < code.size(); ++i) {
+    if (i == 0 || code[i - 1] == '\n') {
+      line += i == 0 ? 0 : 1;
+      const auto mark = header.marks[line];
+      if (mark == HeaderCode::Mark::If) at_if.push_back(inside);
+      if (mark == HeaderCode::Mark::Else && !at_if.empty()) inside = at_if.back();
+      if (mark == HeaderCode::Mark::End && !at_if.empty()) at_if.pop_back();
+    }
+    const char c = code[i];
     if (c == '(') ++inside;
     if (c == ')') inside = std::max(inside - 1, 0);
     if (inside > 0 || (c != ';' && c != '{' && c != '}')) continue;
-    if (c == '{') scopes.push_back(i);
-    if (c == '}' && !scopes.empty()) scopes.pop_back();
-    if (c == ';') {
-      auto said = base::trim(std::string_view(code).substr(from, i - from));
-      const bool zero = said.ends_with('0');
-      if (zero) said = base::trim(said.substr(0, said.size() - 1));
-      if (zero && said.ends_with('=') && said.find(')') != std::string_view::npos) {
-        auto at = word(from, i, "virtual");
-        if (at == std::string::npos && word(from, i, "override") != std::string::npos) at = code.find('(', from);
-        if (at != std::string::npos) out.push_back({at, i + 1, scopes.empty() ? 0 : scopes.back()});
+    const auto said = code.substr(from, i - from);
+    if (c == '{') {
+      const bool type = find_word(said, "class") != std::string_view::npos || find_word(said, "struct") != std::string_view::npos;
+      scopes.push_back({i, from, type, header.depths[line]});
+    } else if (c == '}' && !scopes.empty()) {
+      const auto begun = scopes.back().statement;
+      scopes.pop_back();
+      const auto next = code.find_first_not_of(" \t\r\n", i + 1);
+      if (next != std::string_view::npos && (code[next] == '>' || code[next] == ',' || code[next] == ')')) {  // array<int, size_t{4}>
+        from = begun;
+        continue;
+      }
+    } else if (c == ';' && !scopes.empty() && scopes.back().type) {
+      auto head = base::trim(said);
+      const bool zero = head.ends_with('0');
+      if (zero) head = base::trim(head.substr(0, head.size() - 1));
+      auto at = find_word(said, "virtual");
+      if (at == std::string_view::npos && find_word(said, "override") != std::string_view::npos) at = said.find('(');
+      if (zero && head.ends_with('=') && head.find(')') != std::string_view::npos && at != std::string_view::npos) {
+        const bool nested = std::ranges::count(scopes, true, &Scope::type) > 1;
+        out.push_back({from + at, i + 1, scopes.back().at, nested, header.depths[line] > scopes.back().depth});
       }
     }
     from = i + 1;
   }
   return out;
+}
+
+// Nothing but comments, and the last of them ends here.
+bool only_comments(std::string_view code, std::string_view text) {
+  if (!base::trim(code).empty()) return false;
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    if (text.substr(i).starts_with("//")) return true;
+    if (!text.substr(i).starts_with("/*")) continue;
+    const auto end = text.find("*/", i + 2);
+    if (end == std::string_view::npos) return false;
+    i = end + 1;
+  }
+  return true;
 }
 
 }  // namespace
@@ -353,20 +429,22 @@ std::vector<std::string> write_declarations(const project::Schema& schema, const
     std::vector<std::string> lines;
     std::string decl;
     const auto args = base::join(params, ", ");
-    if (const auto pure = pure_functions(*text); !pure.empty()) {
+    const auto header_text = header_code(*text);
+    if (const auto pure = pure_functions(header_text); !pure.empty()) {
       int destructors = 0;
       for (const auto& l : raw_lines(*text)) destructors += l.find("virtual ~") != std::string::npos ? 1 : 0;
-      const auto& last = pure.back();
-      const bool several = destructors > 1 || std::ranges::any_of(pure, [&](const PureFunction& p) { return p.scope != last.scope; });
-      if (several) continue;  // several interfaces: which one is not the program's guess
+      const auto last = std::ranges::find_last(pure, false, &PureFunction::sometimes).begin();
+      // Of several interfaces, in a class or compiled only sometimes: where it goes is not the program's guess.
+      const bool unclear = destructors > 1 || last == pure.end() || last->nested || std::ranges::any_of(pure, [&](const PureFunction& p) { return p.scope != last->scope; });
+      if (unclear) continue;
       decl = fmt::format("virtual {} {}({}) = 0;", ret, fn->name, args);
-      const auto line = text->rfind('\n', last.from) + 1;
-      const auto line_end = std::min(text->find('\n', last.end), text->size());
-      const auto behind = base::trim(std::string_view(*text).substr(last.end, line_end - last.end));
-      if (behind.empty() || behind.starts_with("//") || (behind.starts_with("/*") && behind.ends_with("*/"))) {
+      const auto line = text->rfind('\n', last->from) + 1;
+      const auto line_end = std::min(text->find('\n', last->end), text->size());
+      const auto behind = [&](const std::string& s) { return std::string_view(s).substr(last->end, line_end - last->end); };
+      if (only_comments(behind(header_text.code), behind(*text))) {
         text->insert(line_end, "\n" + text->substr(line, text->find_first_not_of(" \t", line) - line) + decl);
       } else {
-        text->insert(last.end, " " + decl);  // struct IRing { virtual int size() = 0; };
+        text->insert(last->end, " " + decl);  // struct IRing { virtual int size() = 0; };
       }
       lines = raw_lines(*text);
     } else {
@@ -375,16 +453,15 @@ std::vector<std::string> write_declarations(const project::Schema& schema, const
       lines = raw_lines(*text);
       std::optional<std::size_t> last;
       std::size_t min_indent = std::string::npos;
-      for (std::size_t i = 0; i < lines.size(); ++i) {
+      int min_depth = 0;  // of #ifs
+      const auto code = raw_lines(header_text.code);
+      for (std::size_t i = 0; i < code.size() && i < lines.size(); ++i) {
         std::smatch m;
-        if (!std::regex_match(lines[i], m, free_fn)) continue;
-        auto ind = m[1].length();
-        if (static_cast<std::size_t>(ind) < min_indent) {
-          min_indent = static_cast<std::size_t>(ind);
-          last = i;
-        } else if (static_cast<std::size_t>(ind) == min_indent) {
-          last = i;
-        }
+        if (!std::regex_match(code[i], m, free_fn)) continue;
+        const auto place = std::pair(header_text.depths[i], static_cast<std::size_t>(m[1].length()));
+        if (last && place > std::pair(min_depth, min_indent)) continue;
+        std::tie(min_depth, min_indent) = place;
+        last = i;
       }
       if (!last) continue;
       decl = fmt::format("{}{} {}({});", lines[*last].substr(0, min_indent), ret, fn->name, args);
