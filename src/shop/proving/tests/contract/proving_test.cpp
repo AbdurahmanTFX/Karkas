@@ -205,7 +205,7 @@ TEST_CASE("verify: only a node with code in the language is measured") {
     REQUIRE_FALSE(v);
     return v.error().message;
   };
-  CHECK(base::contains(refusal("web_service", "python"), "kit"));
+  CHECK(base::contains(refusal("web_service", "cpp"), "kit"));
   CHECK(base::contains(refusal("passwords", "cpp"), "no code in cpp"));
   CHECK_FALSE(std::filesystem::exists(dir / "p"));
 }

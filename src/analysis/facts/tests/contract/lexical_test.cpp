@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <algorithm>
 #include <fmt/format.h>
 #include <nlohmann/json.hpp>
@@ -96,6 +97,31 @@ TEST_CASE("lexical: a quote in a regular expression of JavaScript opens no strin
   CHECK(left("return <a b='c' /> || <b>{x}</b>;\nconst s = 'q';") == "return <a b=' ' /> || <b>{x}</b>;\nconst s = ' ';");
   CHECK(left("return /'/.test(x) ? 'a' : b;") == "return / /.test(x) ? ' ' : b;");
   CHECK(left("x = a.of / 2 + 'q/';") == "x = a.of / 2 + '  ';");
+  // A name and the words of a page may be in any language.
+  CHECK(left("x = ш / f('q') + g('r') / 2;") == "x = ш / f(' ') + g(' ') / 2;");
+  CHECK(left("return <p>Вход / Выход {f('q')}</p>;") == "return <p>Вход / Выход {f(' ')}</p>;");
+  // In TypeScript "!" behind a value says that it is there.
+  const auto typed = [](const std::string& text) { return analysis::code_parts(*project::language_by_id("typescript"), text).code; };
+  CHECK(typed("x = a[0]! / f('q') + g('r') / 2;") == "x = a[0]! / f(' ') + g(' ') / 2;");
+  CHECK(typed("x = a! / f('q') + g('r') / 2;") == "x = a! / f(' ') + g(' ') / 2;");
+  CHECK(typed("if (!/'/.test(x) && !!/\"/.test(y)) f('q');") == "if (!/ /.test(x) && !!/ /.test(y)) f(' ');");
+  CHECK(typed("return!/'/.test(x);") == "return!/ /.test(x);");
+  CHECK(left("return!/'/.test(x);") == "return!/ /.test(x);");
+}
+
+TEST_CASE("lexical: a text that opens values and closes none is read in no time (T-0029)") {
+  const auto started = std::chrono::steady_clock::now();
+  for (const auto& [id, open] : {std::pair{"javascript", "`${"}, {"typescript", "`${"}, {"bash", "\"$("}, {"ruby", "\"#{"}}) {
+    std::string text;
+    for (int i = 0; i < 20000; ++i) text += open;
+    CHECK_MESSAGE(analysis::code_parts(*project::language_by_id(id), text).code.size() == text.size(), id);
+  }
+  CHECK(std::chrono::steady_clock::now() - started < std::chrono::seconds(20));  // it took hours
+  // What is closed is still a value, behind some that are not.
+  const std::string some = "a = `${`;\nb = `${f(`${g(1)}`)}`;\n";
+  const auto p = analysis::code_parts(*project::language_by_id("javascript"), some);
+  REQUIRE(p.values.size() == 1);
+  CHECK(some.substr(p.values[0].first, p.values[0].second - p.values[0].first) == "f(`${g(1)}`)");
 }
 
 TEST_CASE("lexical: every module of a Python line is an import, renamed ones and those after a semicolon too (ADR 0125)") {

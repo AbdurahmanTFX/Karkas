@@ -19,7 +19,7 @@ std::string utc_time();  // "2026-01-31T09:30:00Z"
 struct Options {
   Level level = Level::Info;                                             // the least that reaches the sink
   std::size_t keep = 100;                                                // lines of every level at hand
-  std::vector<std::string> secrets = {"password", "secret", "token", "key"};  // parts of the names of fields
+  std::vector<std::string> secrets = {"password", "secret", "token", "key"};  // parts of the names of fields, in big Latin letters or small ones
   Now now = utc_time;
 };
 

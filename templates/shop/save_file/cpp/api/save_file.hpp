@@ -12,7 +12,7 @@ namespace save_file {
 
 bool save(const std::filesystem::path& path, const std::string& text);  // false: it failed, the file is as it was
 
-// The text; of the copy when the file is gone or `good` says no to it; nothing when neither will do.
+// The text; of the copy when the file is gone or `good` says no to it (false or an error); nothing when neither will do.
 std::optional<std::string> load(const std::filesystem::path& path, const std::function<bool(const std::string&)>& good = {});
 
 }  // namespace save_file

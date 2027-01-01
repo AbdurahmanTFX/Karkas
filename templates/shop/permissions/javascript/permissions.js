@@ -26,6 +26,11 @@ export class Permissions {
     return true;
   }
 
+  // False: it was not included, at most a role that is included includes it.
+  exclude(role, other) {
+    return this.included.get(role)?.delete(other) ?? false;
+  }
+
   can(role, action) {
     const words = action.split('.');
     const names = [action, '*', ...words.slice(1).map((_, n) => `${words.slice(0, n + 1).join('.')}.*`)];

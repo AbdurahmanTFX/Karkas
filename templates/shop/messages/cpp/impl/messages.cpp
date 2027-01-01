@@ -43,8 +43,9 @@ const std::string* Messages::text(const std::string& language, const std::string
   const auto count = values.find("count");
   if (count == values.end()) return nullptr;
   long long n = 0;
-  std::from_chars(count->second.data(), count->second.data() + count->second.size(), n);
-  auto it = texts->second.find(key + "." + plural_form(language, n));
+  const auto* const end = count->second.data() + count->second.size();
+  const bool number = std::from_chars(count->second.data(), end, n).ptr == end;  // 1.5 is no whole one
+  auto it = texts->second.find(key + "." + (number ? plural_form(language, n) : "other"));
   if (it == texts->second.end()) it = texts->second.find(key + ".other");
   return it == texts->second.end() ? nullptr : &it->second;
 }

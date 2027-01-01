@@ -13,7 +13,7 @@ double steady_seconds();
 
 class RateLimiter {
  public:
-  // `rate` requests a second, `burst` at once after a rest.
+  // `rate` requests a second, `burst` at once after a rest. Throws std::invalid_argument when nobody would ever pass: rate 0, burst below 1.
   RateLimiter(double rate, double burst, Clock clock = steady_seconds);
 
   double take(const std::string& key);  // 0: go on; else the seconds to wait, and nothing was taken

@@ -13,13 +13,19 @@ export class Messages {
   say(key, values = {}) {
     const text = this.text(this.language, key, values) ?? this.text(this.fallback, key, values);
     if (text === undefined) return key;
-    return text.replace(/\{([^{}]*)\}/g, (place, name) => (Object.hasOwn(values, name) ? values[name] : place));
+    return text.replace(/\{([^{}]*)\}/g, (place, name) => (has(values, name) ? values[name] : place));
   }
 
   text(language, key, values) {
-    const text = this.texts[language]?.[key];
+    const texts = has(this.texts, language) ? this.texts[language] : {};
+    const text = has(texts, key) ? texts[key] : undefined;
     if (typeof text !== 'object') return text;
     if (values.count === undefined) return undefined;
     return text[new Intl.PluralRules(language).select(values.count)] ?? text.other;
   }
+}
+
+// Of its own or of its class. What every object has is no text: 'constructor'.
+function has(object, name) {
+  return Object.hasOwn(object, name) || (name in object && !(name in Object.prototype));
 }

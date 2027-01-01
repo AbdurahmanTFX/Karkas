@@ -55,6 +55,16 @@ note    answer: { token, wait }: token opens the session, none = refused; wait a
 
 Without it: `sign_in gives answer: nobody says what is inside (note answer: { … })`.
 
+A plain value that is not always there needs a note as well. Where the C++ gives `std::optional` and the card a plain `float`, the check says so:
+`run gives float, in C++ nothing as well: nobody says when (note run: … )`. What no check sees is for whoever writes the card: what a function that is
+handed over gets and has to answer, what the words of a setting mean, where the languages differ.
+
+## A kit
+
+A kit is a card without `@block`: it takes other blocks and has no code of its own. That they work together shows a program in
+`<language>/example/`, in each language all of its blocks have code in. It uses every block of the kit and ends with an error when they do not fit
+together. `karkas shop verify <kit>` runs it, and a new version of one of its blocks is tried by it.
+
 ## A new version
 
 What was published is never changed. A repair or a new function gets the next `version`. A changed function is another block: whoever took the old one

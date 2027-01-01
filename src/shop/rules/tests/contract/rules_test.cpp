@@ -143,12 +143,43 @@ TEST_CASE("rules: a kit has a description and no code") {
     REQUIRE(c.find("pair") != nullptr);
     return list(shop::lacking(c, *c.find("pair")));
   };
+  s.file("pair/python/example/main.py", "import steps\n");
   CHECK(lacks() == "no description about.md");
   s.file("pair/about.md", kAbout);
   s.file("pair/about.ru.md", "# набор\n");
   CHECK(lacks() == "");
   s.file("pair/python/pair.py", "import steps\n");
   CHECK(lacks() == "pair has files and no block");
+}
+
+TEST_CASE("rules: a kit shows in a program that its blocks work together (ADR 0127)") {
+  const Steps s;
+  const auto block = [&](const std::string& id, const std::string& more) {
+    s.file(id + "/node.ksl", "@node " + id + "\ngroup   ours\n" + more + "\n@block " + id + "\npurpose gives a number\nkind    leaf\nfn      value() -> int\n");
+    s.file(id + "/python/" + id + ".py", "x = 1\n");
+    s.file(id + "/javascript/" + id + ".js", "export const x = 1;\n");
+  };
+  block("low", "");
+  block("one", "take    low\n");
+  block("two", "");
+  s.file("low/cpp/api/low.hpp", "int x;\n");
+  s.file("one/cpp/api/one.hpp", "int x;\n");  // `two` has none: nobody can show the kit in C++
+  s.file("pair/node.ksl", "@node pair\npurpose counts, and what goes with it\nru      набор\nfind    kit\ngroup   kit\nby      ivan\ntake    one two\n");
+  s.file("pair/about.md", kAbout);
+  s.file("pair/about.ru.md", "# набор\n");
+  const auto lacks = [&s] {
+    const auto c = s.read();
+    REQUIRE(c.find("pair") != nullptr);
+    return list(shop::lacking(c, *c.find("pair")));
+  };
+  CHECK(lacks() == "python: no example, the folder python/example shows how its blocks work together\njavascript: no example, the folder javascript/example shows how its blocks work together");
+  s.file("pair/python/example/main.py", "import one\n\n# and two\n");
+  s.file("pair/javascript/example/main.js", "import { x } from '../../one/one.js';\nimport { x as y } from '../../two/two.js';\n");
+  CHECK(lacks() == "python: the example does not use two: with a stand-in nobody sees whether they fit together");
+  s.file("pair/python/example/main.py", "import one\nimport two\n");
+  CHECK(lacks() == "");
+  s.file("pair/python/example/main.py", "import one\nimport two\nKEY = 'sk-abcdefghijklmnopqrstuvwxyz123456'\n");
+  CHECK_MESSAGE(base::contains(lacks(), "python/example/main.py:3"), lacks());
 }
 
 TEST_CASE("rules: a node is measured as it is now") {
@@ -200,6 +231,8 @@ TEST_CASE("rules: an import is seen however it is written (T-0028)") {
   CHECK(js("import 'ws';\nexport * from 'undici';\nconst c = await import(\n  `node:child_process`\n);\n") == "net:1 ws, net:2 undici, process:4 child_process");
   CHECK(js("const s = `a ${await fetch(u)} b`;\n") == "net:1 fetch");
   CHECK(js("const cut = (s) => s.replace(/\\/*$/, '');\nfetch(u);\n") == "net:2 fetch");
+  CHECK(js("const fs = module.require('node:fs');\nconst c = globalThis.require('child_process');\nconst n = require?.('net');\n") == "files:1 fs, process:2 child_process, net:3 net");
+  CHECK(js("shelf.require('fs');\nmy.module.require('fs');\n") == "");
   CHECK(js("a();  // require('node:fs')\nconst s = \"import fs from 'node:fs'\";\nconst t = `import('node:fs')`;\nArray.from('fs');\n") == "");
   const auto py = [&](const std::string& code) { return s.uses("python/steps.py", code); };
   CHECK(py("from os import system\n") == "process:1 os.system");

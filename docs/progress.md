@@ -1821,3 +1821,30 @@
 - **Claude Code** has them as subagents `karkas-<role>` in mode tool, without a model; those that only read have no tools that write files.
 - Karkas starts nobody. Modes api and mcp are as before.
 - Not measured: whether a chat does better with the roles needs paid runs.
+
+## Small faults behind the four tickets (2027-01-01)
+
+- The second reader of the repairs of T-0027 to T-0030 found nothing that breaks them, and a few smaller faults. Repaired, each with a test that failed before:
+- The reader of JavaScript: a letter that is not ASCII is a name (`<p>Вход / Выход</p>`), in TypeScript `a[0]! / 2` divides, a text with many `${` that nothing closes takes no time (160 of them took more than half a minute).
+- A text over the ends of lines of Windows gets no spaces when a script is laid into a page. `module.require('fs')`, `globalThis.require('fs')` and `require?.('fs')` are seen.
+- The window waits three seconds for its threads, not two: a client that has to be made to end needs two.
+- Noted, not repaired: T-0033 (`kk_review` shows a diff without its indentation).
+
+## Roles, after a second reader (2027-01-01, C-0143)
+
+- A file for Claude Code that a person changed or copied stays: its mark ends with a hash. Before, a question for the list of roles wrote it anew or took it away.
+- A broken file with the name of a role of Karkas takes that role away instead of giving the plain one without a word. Files that are no UTF-8 or too long are named.
+- **MCP**: a file that is no UTF-8 no longer turns the answer of a tool into an internal error (`kk_code` had that fault too).
+- The order for an architect no longer forbids the cards; a role that does not say what to give back is asked for a report; a block without tests says where they go.
+
+## The blocks that had no newer version (2027-01-01, ADR 0127, C-0142)
+
+- The user: these blocks do not fit the rules of the library. The check found nothing in them, so they were read by hand; three of the 18 were right (camera_2d, colors, coordinates).
+- **Faults in the code**: the name of a field forged a second line of `logger`, and its C++ let U+0085, U+2028 and U+2029 through; `messages` in JavaScript ended in an error for a key like `constructor`; `rate_limiter` with a burst below 1 let nobody pass for ever; `fixed_step` with a step of 0 seconds had no answer. `permissions` could include a role and not take it out again: `exclude(role, other)`.
+- **Found by a second reader**, each repaired with a test that failed before: `outbox` in Python counted a message as sent when `deliver` was async and never ran; a secret word with a big letter in it hid nothing in `logger`; an error inside of `good` came out of `load` of `save_file` instead of the copy; `fixed_step` stood still for ever after one frame time that is no number; `rate_limiter` in JavaScript answered NaN for a rate without an end; `messages` in C++ said "1.5 file".
+- **Cards**: twelve blocks and `save_file` say what comes back when nothing does, and what is handed over. Their Russian settings have no English words.
+- The tests of the published versions pass with the new code too: nobody who takes the newer one loses something.
+- **Kits**: each has a program where its blocks work together, eleven in all. `check` asks for it, `verify` runs it, a new version of a block is tried by it.
+- The check sees two of these faults by itself now: an answer that may be missing, a kit without an example.
+- New versions wait for the user's word: 15 of the 18 and `save_file`.
+- Noted: eight blocks published before have English words in their Russian tables (cache, idempotency, job_queue, retry, search_index, sessions, settings, validator): with their next version.

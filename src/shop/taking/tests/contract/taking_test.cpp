@@ -1347,3 +1347,12 @@ TEST_CASE("lay: what a script shows is turned however it is written, a text is l
   CHECK_MESSAGE(has(test, "\n  const { made } = require('../../dot.js');\nconst HOW = `\nimport x from './x.js';\nexport function no() {}\n`;\n"), test);
   CHECK_FALSE(has(test, "module.exports"));
 }
+
+TEST_CASE("lay: a text over the ends of lines of Windows is left alone too (T-0029)") {
+  const Script library("const LINE = 'one \\\r\n  two';\r\nconst HOW = `\r\n  three\r\n`;\r\nexport function made() {\r\n  return LINE + HOW;\r\n}\r\n");
+  const Project page("html css javascript");
+  (void)took(page, library.open(), {"dot"});
+  const auto script = base::replace_all(read(page.dir / "blocks/dot/dot.js"), "\r", "");
+  CHECK_MESSAGE(has(script, "'one \\\n  two';"), script);
+  CHECK_MESSAGE(has(script, "`\n  three\n`;"), script);
+}

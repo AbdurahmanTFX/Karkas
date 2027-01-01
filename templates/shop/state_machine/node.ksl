@@ -3,7 +3,7 @@ by      karkas
 ru      состояния и переходы по таблице: неподходящее событие ничего не меняет, о смене узнаёт слушатель
 find    state machine fsm transition workflow status order states автомат состояния переход конечный автомат статус заказ
 group   app
-version 1
+version 2
 not     it stores nothing: keep `state()` with your order and begin with it again
 not_ru  ничего не хранит: держите `state()` рядом с заказом и начинайте снова с него
 not     it knows no conditions beside the state: ask them before you fire
@@ -28,6 +28,9 @@ fn      fire(event) -> bool
 inv     an event leads to the state the table names, and nowhere else
 inv     an event that does not fit the state changes nothing and says so
 inv     each change is told once, after it happened, so that the listener may fire the next event
+note    fire: true = it moved, false = the event does not fit and nothing changed
+note    table: which state an event leads to: {("new", "pay"): "paid"} in Python, { new: { pay: 'paid' } } in JavaScript, {{{"new", "pay"}, "paid"}} in C++
+note    listener: gets (from, event, to)
 give    state_machine.G1 computes(next_state) ev=fire,state
 give    state_machine.G2 rejects(state_change) @unknown ev=fire,can
 give    state_machine.G3 reports(state_change, listener) ev=fire

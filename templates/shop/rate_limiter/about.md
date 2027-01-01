@@ -23,6 +23,9 @@ None: it works in one way.
 | clock | the clock of the computer | a function that says the time in seconds |
 | path | in memory | only on SQLite: the file all processes of a server share |
 
+With a `rate` that is not more than 0 or a `burst` below 1 a key would soon pass never again. It is an error at once: `ValueError`, `RangeError`,
+`std::invalid_argument`. On SQLite `burst` has an end as well.
+
 ## Example
 
 Ann sends five requests at once, Bob one; two pass a second.

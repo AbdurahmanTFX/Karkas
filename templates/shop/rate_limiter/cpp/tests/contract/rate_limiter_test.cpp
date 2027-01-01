@@ -1,5 +1,9 @@
 #include <doctest/doctest.h>
 
+#include <limits>
+#include <stdexcept>
+#include <utility>
+
 #include "rate_limiter.hpp"
 
 namespace {
@@ -68,6 +72,24 @@ TEST_CASE("rate_limiter.G2 a refused request costs nothing") {
   CHECK(b.limiter.take("a") == doctest::Approx(1));
   b.now += 1;
   CHECK(b.passed(1) == 1);
+}
+
+TEST_CASE("rate_limiter.G2 settings that let nobody pass are refused") {
+  const double none = std::numeric_limits<double>::quiet_NaN();
+  for (const auto& [rate, burst] : {std::pair{0.0, 3.0}, {-1.0, 3.0}, {none, 3.0}, {2.0, 0.5}, {2.0, 0.0}, {2.0, none}}) {
+    CAPTURE(rate);
+    CAPTURE(burst);
+    CHECK_THROWS_AS((rate_limiter::RateLimiter{rate, burst}), std::invalid_argument);
+  }
+  Bench b(0.01, 1);
+  CHECK(b.passed(2) == 1);
+  Bench hair(1.0 / 49, 1.0 / 49 * 49);  // a hair below 1 is 1
+  CHECK(hair.passed(2) == 1);
+}
+
+TEST_CASE("rate_limiter.G1 a rate without an end lets everybody pass") {
+  Bench b(std::numeric_limits<double>::infinity(), 5);
+  CHECK(b.passed(20) == 20);
 }
 
 TEST_CASE("rate_limiter.G3 a key that has rested is forgotten") {

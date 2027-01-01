@@ -71,6 +71,13 @@ TEST_CASE("save_file.G3 a damaged file is read from its copy") {
   CHECK(save_file::load(b.path) == "One.");
 }
 
+TEST_CASE("save_file.G3 an error of good is a no") {
+  Bench b;
+  save_file::save(b.path, "1");
+  save_file::save(b.path, "one");
+  CHECK(save_file::load(b.path, [](const std::string& text) { return std::stoi(text) == 1; }) == "1");
+}
+
 TEST_CASE("save_file.G3 a file nobody saved is no text") {
   Bench b;
   CHECK_FALSE(save_file::load(b.path));

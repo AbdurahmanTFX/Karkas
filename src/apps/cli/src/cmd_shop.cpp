@@ -104,6 +104,15 @@ struct Verify {
 
 // The blocks that work with a new version pass their tests beside it (docs/adr/0125).
 VoidResult holds(const shop::Catalogue& c, const shop::Node& n, const std::vector<std::string>& languages = {}) {
+  if (!n.block) {  // nobody takes a kit, but what it shows has to run
+    for (const auto& language : n.examples()) {
+      const Workshop at;
+      const auto v = shop::verify(c, n, language, at.dir);
+      if (!v) return std::unexpected(v.error());
+      if (!v->problems.empty()) return fail("shop", shop::to_text(*v));
+    }
+    return {};
+  }
   const auto takers = shop::takers(c, n.id);
   if (takers.empty()) return {};
   std::vector<std::string> names;
@@ -122,7 +131,8 @@ int verify(const shop::Catalogue& c, const Verify& o) {
   std::vector<std::pair<const shop::Node*, std::string>> todo;
   const auto wanted = [](const std::vector<std::string>& of, const std::string& x) { return of.empty() || std::ranges::find(of, x) != of.end(); };
   const auto add = [&](const shop::Node& n, bool named) {
-    for (const auto& v : n.variants()) {
+    if (!n.block && !named) return;  // a kit has nothing to be measured, its example can be run
+    for (const auto& v : n.block ? n.variants() : n.examples()) {
       if (wanted(o.languages, shop::language_of(v)) && wanted(o.bases, shop::base_of(v)) && (named || n.noticed(v) < 0)) todo.emplace_back(&n, v);
     }
   };
@@ -131,7 +141,7 @@ int verify(const shop::Catalogue& c, const Verify& o) {
     const auto before = todo.size();
     add(n, true);
     if (todo.size() > before) continue;
-    if (!n.block) die(fmt::format("{} is a kit, it has no code of its own: verify {}", id, base::join(n.takes, ", ")));
+    if (!n.block) die(fmt::format("{} is a kit without an example{}, it has no code of its own: verify {}", id, o.languages.empty() ? "" : " in " + base::join(o.languages, ", "), base::join(n.takes, ", ")));
     die(fmt::format("{} has no code{}{}", id, o.languages.empty() ? "" : " in " + base::join(o.languages, ", "), o.bases.empty() ? "" : " on " + base::join(o.bases, ", ")));
   }
   if (o.nodes.empty()) std::ranges::for_each(c.nodes, [&](const auto& n) { add(n, false); });
@@ -146,7 +156,7 @@ int verify(const shop::Catalogue& c, const Verify& o) {
     }
     std::cout << shop::to_text(*v) << std::flush;
     if (!v->problems.empty()) ++weak;
-    if (!o.write) continue;
+    if (!o.write || !n->block) continue;
     if (const auto kept = shop::keep(*n, *v); !kept) {
       std::cerr << "karkas: " << kept.error().message << "\n";
       return 1;

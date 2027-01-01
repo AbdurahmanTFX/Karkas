@@ -3,7 +3,7 @@ by      karkas
 ru      тексты программы на нескольких языках: подстановка значений, формы множественного числа, запасной язык
 find    i18n l10n localization translation language plural text перевод локализация язык тексты сообщения множественное число
 group   app
-version 1
+version 2
 not     it reads no files: read the texts from where you keep them and hand them over
 not_ru  не читает файлов: прочитайте тексты там, где храните, и передайте
 not     in C++ and Python it knows the number forms of English, Russian, Ukrainian and Belarusian; another language gets the English ones. JavaScript knows all
@@ -13,8 +13,8 @@ not_ru  не оформляет даты и числа
 G1      текст приходит со значениями на своих местах, значение не читается как текст с местами
 G2      чего нет в языке, приходит на запасном, а чего нет нигде, своим ключом
 G3      форма числа по правилам языка: 1 файл, 22 файла, 25 файлов
-checked cpp code=b8061712a22e0029 all=1.00 G1=0.80 G2=0.90 G3=0.80
-checked javascript code=fc693fb38f724c5a all=1.00 G1=0.83 G2=0.83 G3=0.83
+checked cpp code=aee43ef66f8f6d7f all=1.00 G1=0.90 G2=0.60 G3=0.85
+checked javascript code=3bb967056fb3e04e all=1.00 G1=0.83 G2=1.00 G3=0.83
 checked python code=1e3ca4b939684e89 all=1.00 G1=1.00 G2=0.83 G3=0.80
 
 @block messages
@@ -26,6 +26,7 @@ fn      say(key, values) -> string
 inv     a text comes with its values in their places, a value is never read as a text with places
 inv     a text the language lacks comes in the fallback one, and as its key when nobody has it
 inv     the form of a number is the one of the language: 1 file, 21 файл, 22 файла, 25 файлов
+note    values: { name: value } for the places {name} of the text, count chooses the form of a number; in Python they are named arguments, none can be called self or key
 give    messages.G1 computes(message_text) ev=say
 give    messages.G2 computes(message_text) @unknown ev=say
 give    messages.G3 computes(plural_form) ev=say

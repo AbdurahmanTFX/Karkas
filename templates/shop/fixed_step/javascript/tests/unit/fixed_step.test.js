@@ -26,6 +26,20 @@ test('fixed_step.G1 a clock that goes back is no time', () => {
   assert.deepEqual([0.125, -100, 0.125].map((elapsed) => s.advance(elapsed)), [0, 0, 1]);
 });
 
+test('fixed_step.G1 a step that takes no time is refused', () => {
+  for (const dt of [0, -0.25, NaN, undefined]) assert.throws(() => new FixedStep(dt), RangeError, `${dt}`);
+});
+
+test('fixed_step.G2 a limit below one step is refused', () => {
+  for (const most of [0, -1, NaN]) assert.throws(() => new FixedStep(0.25, most), RangeError, `${most}`);
+});
+
+test('fixed_step.G2 a time without an end is a long halt and one that is none is no time', () => {
+  const s = new FixedStep(0.25);
+  assert.deepEqual([0.125, NaN, undefined, 0.125].map((elapsed) => s.advance(elapsed)), [0, 0, 0, 1]);
+  assert.deepEqual([s.advance(Infinity), s.blend(), s.advance(0.25)], [5, 0, 1]);
+});
+
 test('fixed_step.G2 after a long halt no more than the limit', () => {
   const s = new FixedStep(0.25);
   assert.deepEqual([s.advance(1.25), s.advance(60), s.blend()], [5, 5, 0]);

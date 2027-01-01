@@ -5,6 +5,7 @@ const ROUNDING = 1e-9;
 export class RateLimiter {
   // `rate` requests a second, `burst` at once after a rest.
   constructor(rate, burst, clock = steadySeconds) {
+    if (!(rate > 0 && burst >= 1 - ROUNDING)) throw new RangeError(`rate is more than 0 and burst at least 1, not ${rate} and ${burst}`); // nobody would ever pass
     this.rate = rate;
     this.burst = burst;
     this.clock = clock;
@@ -33,6 +34,7 @@ export class RateLimiter {
   }
 
   leftOf(bucket, now) {
-    return Math.min(this.burst, bucket.left + (now - bucket.at) * this.rate);
+    const left = bucket.left + (now - bucket.at) * this.rate;
+    return left < this.burst ? left : this.burst; // no time at a rate without an end is no number
   }
 }

@@ -258,7 +258,7 @@ bool offered(const Catalogue& c, const Node& n, std::string_view language, std::
 std::vector<const Node*> takers(const Catalogue& c, std::string_view id) {
   std::vector<const Node*> out;
   for (const auto& n : c.nodes) {
-    if (n.block && n.id != id && std::ranges::contains(with_taken(c, n), id, &Node::id)) out.push_back(&n);
+    if ((n.block || !n.examples().empty()) && n.id != id && std::ranges::contains(with_taken(c, n), id, &Node::id)) out.push_back(&n);
   }
   return out;
 }

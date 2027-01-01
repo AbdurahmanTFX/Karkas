@@ -8,7 +8,7 @@ Saves a text into a file so that a crash or a full disk in the middle never cost
 
 `save(path, text)` writes beside the file and puts it in place in one step; the one before stays as `<path>.bak`. A save that fails leaves
 the file as it was: an error in Python and JavaScript, `false` in C++. `load(path, good)` reads the file, and the copy when the file is gone
-or `good` says no to its text; when neither will do there is nothing (`None`, `undefined`, an empty `optional`).
+or `good` says no to its text (`false` or an error); when neither will do there is nothing (`None`, `undefined`, an empty `optional`).
 
 ## Modes
 

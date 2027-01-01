@@ -301,7 +301,8 @@ std::vector<bool> within_text(std::string_view module) {
   for (std::size_t i = 0; i < code.size(); ++i) {
     const char c = code[i];
     if (c == '\n') {
-      if (open != '`' && (i == 0 || module[i - 1] != '\\')) open = 0;
+      const auto end = i > 0 && module[i - 1] == '\r' ? i - 1 : i;
+      if (open != '`' && (end == 0 || module[end - 1] != '\\')) open = 0;
       out.push_back(open != 0);
     } else if (open == 0 && (c == '`' || c == '"' || (c == '\'' && (i == 0 || (std::isalnum(static_cast<unsigned char>(code[i - 1])) == 0 && code[i - 1] != '_'))))) {
       open = c;

@@ -133,7 +133,10 @@ std::string node_text(const Catalogue& c, const Node& n, bool russian) {
   for (const auto* x : with_taken(c, n)) {
     if (x != &n) comes.push_back(x->id);
   }
-  if (!n.block) return fmt::format("{}, a kit: {}\nbrings: {}\ntake it: karkas shop take {}\n", n.id, purpose_of(n, russian), base::join(comes, ", "), n.id);
+  if (!n.block) {
+    const auto shown = n.examples().empty() ? "" : fmt::format("its blocks at work together: karkas shop about {} --lang {}\n", n.id, base::join(n.examples(), " | "));
+    return fmt::format("{}, a kit: {}\nbrings: {}\n{}take it: karkas shop take {}\n", n.id, purpose_of(n, russian), base::join(comes, ", "), shown, n.id);
+  }
   auto out = fmt::format("{}, version {}{}: {}\n", n.id, n.version, n.author.empty() ? "" : ", by " + n.author, purpose_of(n, russian));
   std::vector<std::string> functions;
   for (const auto& p : n.block->ports) functions.push_back(p.signature());
@@ -185,10 +188,7 @@ Result<std::string> about_text(const Node& n, const std::string& language, bool 
   auto text = n.about(russian);
   if (text.empty()) text = n.about(!russian);
   if (text.empty()) return fmt::format("{0} has no description yet: karkas shop show {0}\n", n.id);
-  std::vector<std::string> have;
-  for (const auto& v : n.variants()) {
-    if (!n.example(v).empty()) have.push_back(v);
-  }
+  const auto have = n.examples();
   text = std::string(base::trim(text)) + "\n";
   if (language.empty()) return have.empty() ? text : text + fmt::format("\nan example: karkas shop about {} --lang {}\n", n.id, base::join(have, " | "));
   const auto files = n.example(language);

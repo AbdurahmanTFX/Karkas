@@ -7,6 +7,8 @@ _ROUNDING = 1e-9
 class RateLimiter:
     def __init__(self, rate, burst, clock=time.monotonic):
         """`rate` requests a second, `burst` at once after a rest."""
+        if not (rate > 0 and burst >= 1 - _ROUNDING):  # nobody would ever pass
+            raise ValueError(f"rate is more than 0 and burst at least 1, not {rate} and {burst}")
         self._rate = rate
         self._burst = burst
         self._clock = clock

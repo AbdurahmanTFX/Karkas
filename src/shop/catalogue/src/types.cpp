@@ -6,10 +6,13 @@
 #include <cctype>
 #include <functional>
 #include <map>
+#include <regex>
 #include <set>
 #include <utility>
 
+#include "kk/analysis/lexical.hpp"
 #include "kk/base/text.hpp"
+#include "kk/project/lang.hpp"
 
 namespace kk::shop {
 
@@ -100,6 +103,17 @@ std::vector<std::string> unsaid_words(std::string_view type) {
 
 }  // namespace
 
+namespace {
+
+// Its C++ gives std::optional: there are times when nothing comes back.
+bool may_give_nothing(const Node& n, const std::string& function) {
+  static const auto* cpp = project::language_by_id("cpp");
+  const std::regex given("\\boptional\\s*<[^;{}()]*>\\s+" + function + "\\s*\\(");
+  return std::ranges::any_of(n.files, [&](const auto& file) { return file.first.starts_with("cpp/api/") && std::regex_search(analysis::code_parts(*cpp, file.second).code, given); });
+}
+
+}  // namespace
+
 void check_answers(const Catalogue& c, const Node& n, std::vector<std::string>& out) {
   const auto noted = [&](const std::string& name) {  // "answer: ..." speaks of Answer too, the type of a header
     return std::ranges::any_of(n.block->notes, [&](const project::TextItem& t) {
@@ -111,7 +125,11 @@ void check_answers(const Catalogue& c, const Node& n, std::vector<std::string>& 
     if (std::ranges::any_of(n.speaks, [&](const Spoken& s) { return s.function == p.name && s.parameter.empty(); }) || std::ranges::contains(n.turns, p.name, &Turn::function)) continue;
     auto words = unsaid_words(p.ret);
     std::erase_if(words, [&](const std::string& w) { return c.type(w) != nullptr; });
-    if (words.empty() || std::ranges::any_of(words, noted)) continue;
+    if (std::ranges::any_of(words, noted)) continue;
+    if (words.empty()) {
+      if (!base::contains(p.ret, "optional") && may_give_nothing(n, p.name)) out.push_back(fmt::format("{0} gives {1}, in C++ nothing as well: nobody says when (note {0}: … )", p.name, p.ret));
+      continue;
+    }
     // A word every language has says nothing of its own: the note speaks of the function.
     const auto& word = words.front();
     const bool common = word == "dict" || word == "object" || word == "any" || word == "Any" || word == "auto" || word == "json";

@@ -63,6 +63,19 @@ test('rate_limiter.G2 a refused request costs nothing', () => {
   assert.equal(b.passed(1), 1);
 });
 
+test('rate_limiter.G2 settings that let nobody pass are refused', () => {
+  for (const [rate, burst] of [[0, 3], [-1, 3], [NaN, 3], [2, 0.5], [2, 0], [2, NaN], [2, undefined]]) {
+    assert.throws(() => bench(rate, burst), RangeError, `${rate}, ${burst}`);
+  }
+  assert.equal(bench(0.01, 1).passed(2), 1);
+  assert.equal(bench(1 / 49, (1 / 49) * 49).passed(2), 1); // a hair below 1 is 1
+});
+
+test('rate_limiter.G1 a rate without an end lets everybody pass', () => {
+  const b = bench(Infinity, 5);
+  assert.deepEqual([b.passed(20), b.limiter.take('a')], [20, 0]);
+});
+
 test('rate_limiter.G3 a key that has rested is forgotten', () => {
   const b = bench(2, 4);
   for (let i = 0; i < 50; i += 1) b.limiter.take(`stranger ${i}`);

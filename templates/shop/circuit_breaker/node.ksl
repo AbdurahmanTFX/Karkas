@@ -3,7 +3,7 @@ by      karkas
 ru      перестаёт звать сервис, который не отвечает, и пробует снова одним вызовом после паузы
 find    circuit breaker outage remote service timeout предохранитель размыкатель отказ сервис недоступен
 group   reliability
-version 1
+version 2
 not     it makes no call itself and knows no network: it only says whether to call
 not_ru  сам ничего не вызывает и не знает сети: только говорит, звать ли
 not     it has no locks: with several threads the caller holds one
@@ -26,6 +26,7 @@ fn      failure() -> void
 inv     after so many failures in a row calls are refused until the pause is over
 inv     after the pause one call tries, the others go on waiting
 inv     a trial that works lets every call through again, one that fails begins the pause anew
+note    allow: false = do not call now; after true say what came of the call, success() or failure()
 give    circuit_breaker.G1 rejects(remote_call) @failing ev=allow,failure,success
 give    circuit_breaker.G2 limits(trial_call) @rested ev=allow
 give    circuit_breaker.G3 restores(remote_call) @rested ev=success,failure

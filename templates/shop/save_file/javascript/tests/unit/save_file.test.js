@@ -54,6 +54,13 @@ test('save_file.G3 a damaged file is read from its copy', (t) => {
   assert.equal(load(path), 'One.');
 });
 
+test('save_file.G3 an error of good is a no', (t) => {
+  const { path } = bench(t);
+  save(path, '{"level": {"number": 1}}');
+  save(path, '{}');
+  assert.equal(load(path, (text) => JSON.parse(text).level.number === 1), '{"level": {"number": 1}}');
+});
+
 test('save_file.G3 a file nobody saved is no text', (t) => {
   const { path } = bench(t);
   assert.equal(load(path), undefined);

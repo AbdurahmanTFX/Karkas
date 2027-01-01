@@ -123,7 +123,8 @@ struct Node {
   [[nodiscard]] std::string about(bool russian) const;  // its description, about.md or about.ru.md; "" = there is none
   // The program that shows how the node is used, from the folder <variant>/example: "main.py". It never gets into a project.
   [[nodiscard]] std::map<std::string, std::string> example(std::string_view variant) const;
-  [[nodiscard]] std::vector<std::string> languages() const;  // it has code in, by name
+  [[nodiscard]] std::vector<std::string> examples() const;   // the variants it has one of, of a kit its languages
+  [[nodiscard]] std::vector<std::string> languages() const;  // it has code in, by name; a kit has none
   [[nodiscard]] std::vector<std::string> variants() const;   // by language, its own code first
   [[nodiscard]] const Base* stands_on(std::string_view base) const;
   // The files of one variant, from the folder of the block: "api/cache.hpp". The tests of the language hold for each variant of it; one
@@ -136,6 +137,7 @@ struct Node {
   [[nodiscard]] double noticed(std::string_view variant) const;
 
  private:
+  [[nodiscard]] std::vector<std::string> folders() const;  // of its code and its examples
   [[nodiscard]] const Checked* measured(std::string_view variant) const;
 };
 

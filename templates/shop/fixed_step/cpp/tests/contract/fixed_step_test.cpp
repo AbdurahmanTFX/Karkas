@@ -1,5 +1,8 @@
 #include <doctest/doctest.h>
 
+#include <limits>
+#include <stdexcept>
+
 #include "fixed_step.hpp"
 
 using fixed_step::FixedStep;
@@ -34,6 +37,28 @@ TEST_CASE("fixed_step.G1 a clock that goes back is no time") {
   s.advance(0.125);
   CHECK(s.advance(-100) == 0);
   CHECK(s.advance(0.125) == 1);
+}
+
+TEST_CASE("fixed_step.G1 a step that takes no time is refused") {
+  for (const double dt : {0.0, -0.25, std::numeric_limits<double>::quiet_NaN()}) {
+    CAPTURE(dt);
+    CHECK_THROWS_AS(FixedStep{dt}, std::invalid_argument);
+  }
+}
+
+TEST_CASE("fixed_step.G2 a limit below one step is refused") {
+  CHECK_THROWS_AS((FixedStep{0.25, 0}), std::invalid_argument);
+  CHECK_THROWS_AS((FixedStep{0.25, -1}), std::invalid_argument);
+}
+
+TEST_CASE("fixed_step.G2 a time without an end is a long halt and one that is none is no time") {
+  FixedStep s(0.25);
+  s.advance(0.125);
+  CHECK(s.advance(std::numeric_limits<double>::quiet_NaN()) == 0);
+  CHECK(s.advance(0.125) == 1);
+  CHECK(s.advance(std::numeric_limits<double>::infinity()) == 5);
+  CHECK(s.blend() == 0);
+  CHECK(s.advance(0.25) == 1);
 }
 
 TEST_CASE("fixed_step.G2 after a long halt no more than the limit") {

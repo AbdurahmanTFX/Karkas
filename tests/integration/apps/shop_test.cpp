@@ -425,8 +425,8 @@ TEST_CASE("shop: what cannot be verified is said (ADR 0096)") {
   const Project p("python");
   const auto lacks = p.karkas({"shop", "verify", "passwords", "--lang", "cpp"}, 1);
   CHECK_MESSAGE(contains(lacks, "passwords has no code in cpp"), lacks);
-  const auto kit = p.karkas({"shop", "verify", "game"}, 1);
-  CHECK_MESSAGE(contains(kit, "game is a kit"), kit);
+  const auto kit = p.karkas({"shop", "verify", "web_service", "--lang", "cpp"}, 1);  // passwords has no code in it, so there is no example either
+  CHECK_MESSAGE(contains(kit, "web_service is a kit without an example in cpp, it has no code of its own: verify "), kit);
 }
 
 namespace {

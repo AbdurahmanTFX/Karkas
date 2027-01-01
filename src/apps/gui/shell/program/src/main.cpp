@@ -570,7 +570,7 @@ int main(int argc, char** argv) {
     code = program.run(root);
     hide_windows(window);  // the tabs, and what still works beside them, need a moment to end
   }
-  if (!kk::gui::program_aside().finish(std::chrono::seconds(2))) {  // it reads a large folder or one that does not answer: it only reads
+  if (!kk::gui::program_aside().finish(std::chrono::seconds(3))) {  // it only reads; a client that was asked to end has two of them before it is made to
     std::cout.flush();
     std::_Exit(code);  // nothing is taken away from under it, and the program does not stay
   }

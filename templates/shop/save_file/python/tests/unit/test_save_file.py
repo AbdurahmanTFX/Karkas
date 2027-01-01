@@ -1,3 +1,4 @@
+import json
 import pathlib
 import sys
 import tempfile
@@ -53,6 +54,11 @@ class SaveFileTest(unittest.TestCase):
         self.assertEqual(load(self.path), "One.")
         self.path.unlink()
         self.assertEqual(load(self.path), "One.")
+
+    def test_save_file_G3_an_error_of_good_is_a_no(self):
+        save(self.path, '{"level": 1}')
+        save(self.path, "{}")
+        self.assertEqual(load(self.path, lambda text: json.loads(text)["level"] == 1), '{"level": 1}')
 
     def test_save_file_G3_a_file_nobody_saved_is_no_text(self):
         self.assertIsNone(load(self.path))

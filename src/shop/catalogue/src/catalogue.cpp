@@ -315,7 +315,9 @@ std::string base_of(std::string_view variant) {
   return dot == std::string_view::npos ? "" : std::string(variant.substr(dot + 1));
 }
 
-std::vector<std::string> Node::variants() const {
+std::vector<std::string> Node::variants() const { return block ? folders() : std::vector<std::string>(); }
+
+std::vector<std::string> Node::folders() const {
   std::set<std::pair<std::string, std::string>> out;
   for (const auto& [path, text] : files) {
     if (const auto slash = path.find('/'); slash != std::string::npos) out.emplace(language_of(path.substr(0, slash)), path.substr(0, slash));
@@ -345,6 +347,14 @@ std::map<std::string, std::string> Node::example(std::string_view variant) const
   const auto from = std::string(variant) + "/" + std::string(kExample);
   for (const auto& [path, text] : files) {
     if (path.starts_with(from)) out[path.substr(from.size())] = text;
+  }
+  return out;
+}
+
+std::vector<std::string> Node::examples() const {
+  std::vector<std::string> out;
+  for (const auto& v : folders()) {
+    if (!example(v).empty()) out.push_back(v);
   }
   return out;
 }
@@ -533,8 +543,12 @@ std::vector<std::string> check_node(const Catalogue& c, const Node& n) {
     else if (std::ranges::any_of(with_taken(c, *t), [&](const Node* x) { return x->id == n.id; })) out.push_back(fmt::format("{} and {} take each other", n.id, other));
   }
   if (!n.block) {
-    const auto described = [](const auto& file) { return file.first == "about.md" || file.first == "about.ru.md"; };
-    if (!std::ranges::all_of(n.files, described)) out.push_back(fmt::format("{} has files and no block", n.id));
+    const auto expected = [](const auto& file) {
+      const auto& path = file.first;
+      const auto slash = std::min(path.find('/'), path.size());
+      return path == "about.md" || path == "about.ru.md" || (path.substr(slash).starts_with("/" + std::string(kExample)) && project::language_by_id(path.substr(0, slash)) != nullptr);
+    };
+    if (!std::ranges::all_of(n.files, expected)) out.push_back(fmt::format("{} has files and no block", n.id));
     return out;
   }
   const auto& b = *n.block;

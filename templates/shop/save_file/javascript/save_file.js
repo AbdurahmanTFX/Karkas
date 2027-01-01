@@ -20,7 +20,7 @@ export function save(path, text) {
   }
 }
 
-// The text; of the copy when the file is gone, unreadable or `good` says no to it; undefined when neither will do.
+// The text; of the copy when the file is gone, unreadable or `good` says no to it (false or an error); undefined when neither will do.
 export function load(path, good = () => true) {
   for (const name of [path, `${path}.bak`]) {
     try {

@@ -114,3 +114,38 @@ TEST_CASE("takers: a block whose library is not here was not tried, and this is 
   REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
   CHECK_MESSAGE(base::join(*r, "\n") == "above python: not tried with below 3, nowhere-lib 1.0 is not installed here", base::join(*r, "\n"));
 }
+
+TEST_CASE("takers: the example of a kit runs with the real blocks, and a new version is tried by it (ADR 0127)") {
+  const Two t;
+  const std::string head = "import sys\nfrom pathlib import Path\n\nfor name in ('above', 'below', 'alone'):\n    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / name))\n"
+                           "import above\nimport alone\nimport below\n\n";
+  write(t.dir / "both/python/example/main.py", head + "if above.more(below) + alone.nothing() != 2:\n    sys.exit('they do not fit together')\n");
+  const auto problems = [&] {
+    const auto c = t.open();
+    const test::TempDir at("kit_run");
+    const auto v = shop::verify(c, *c.find("both"), "python", at.path());
+    REQUIRE_MESSAGE(v, (v ? "" : v.error().str()));
+    CHECK(v->gives.empty());  // it has no code to change
+    return base::join(v->problems, "\n");
+  };
+  CHECK(problems() == "");
+  {
+    const auto c = t.open();
+    const test::TempDir at("kit_text");
+    const auto v = shop::verify(c, *c.find("both"), "python", at.path());
+    REQUIRE(v);
+    CHECK(shop::to_text(*v) == "both (python): its example runs with the real blocks\n");
+    const auto none = shop::verify(c, *c.find("both"), "javascript", at.path() / "more");
+    REQUIRE_FALSE(none);
+    CHECK(none.error().message == "both is a kit without an example in javascript: verify its nodes");
+  }
+  // A new version that its own tests and those of `above` do not notice.
+  t.below("def value():\n    return 1.5\n");
+  const auto c = t.open();
+  const test::TempDir at("takers_run");
+  const auto r = shop::verify_takers(c, *c.find("below"), at.path());
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  const auto said = base::join(*r, "\n");
+  CHECK_MESSAGE(base::contains(said, "both python: the example fails with below 3"), said);
+  CHECK_MESSAGE(base::contains(problems(), "they do not fit together"), problems());
+}

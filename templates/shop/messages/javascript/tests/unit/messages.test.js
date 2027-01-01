@@ -34,9 +34,19 @@ test('messages.G2 a text the language lacks comes in the fallback one', () => {
   assert.equal(new Messages('de', texts, 'ru').say('saved'), '{name} сохранён в {folder}');
 });
 
+test('messages.G2 texts and values may come from a class', () => {
+  const austrian = Object.create(texts.en, { saved: { value: '{name}: gesichert' } });
+  class File { get name() { return 'a.txt'; } }
+  const m = new Messages('de-AT', { 'de-AT': austrian });
+  assert.deepEqual([m.say('saved', new File()), m.say('bye')], ['a.txt: gesichert', 'Goodbye']);
+  assert.equal(new Messages('en', { en: { odd: '{constructor} {toString}' } }).say('odd', new File()), '{constructor} {toString}');
+});
+
 test('messages.G2 a text nobody has comes as its key', () => {
   assert.equal(new Messages('ru', texts).say('missing'), 'missing');
   assert.equal(new Messages('ru', texts).say('files'), 'files'); // which form is meant?
+  for (const key of ['constructor', 'toString', '__proto__']) assert.equal(new Messages('ru', texts).say(key), key);
+  assert.equal(new Messages('constructor', texts).say('name'), 'name');
 });
 
 test('messages.G3 the plural forms of English', () => {

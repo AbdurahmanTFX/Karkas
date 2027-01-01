@@ -189,7 +189,38 @@ TEST_CASE("needs: who works with a block, also through others (ADR 0125)") {
   };
   CHECK(names("below") == "above top");
   CHECK(names("above") == "top");
-  CHECK(names("alone") == "");  // a kit is no code
+  CHECK(names("alone") == "");  // a kit without an example is no code
+  auto shown = shop::read_node("shown", {{"node.ksl", "@node shown\nru      оба\ngroup   kit\ntake    above alone\n"}, {"python/example/main.py", "import above, alone\n"}}, "shown");
+  REQUIRE_MESSAGE(shown, shown.error().str());
+  CHECK(shown->examples() == std::vector<std::string>{"python"});
+  CHECK(shown->variants().empty());  // it has no code of its own
+  CHECK(shown->languages().empty());
+  c.nodes.push_back(std::move(*shown));
+  CHECK(names("alone") == "shown");
+  CHECK(names("below") == "above top shown");
+}
+
+TEST_CASE("needs: a function whose C++ gives nothing at times says when (ADR 0127)") {
+  const auto said = [](const std::string& answer, const std::string& header, const std::string& note = {}) {
+    auto card = base::replace_all(node_card(""), "-> text\n", "-> " + answer + "\n" + note);
+    auto n = shop::read_node("reader", {{"node.ksl", std::move(card)}, {"cpp/api/reader.hpp", header}}, "reader");
+    REQUIRE_MESSAGE(n, n.error().str());
+    std::vector<std::string> out;
+    for (const auto& l : shop::check_node(shop::dictionary(), *n)) {
+      if (base::contains(l, "nobody says when")) out.push_back(l);
+    }
+    return base::join(out, "\n");
+  };
+  const std::string wanted = "read gives text, in C++ nothing as well: nobody says when (note read: … )";
+  CHECK(said("text", "std::optional<std::string> read(const std::string& text);\n") == wanted);
+  CHECK(said("text", "  [[nodiscard]] std::optional<std::vector<std::pair<int, int>>>\n  read(const std::string& text) const;\n") == wanted);
+  CHECK(said("text", "inline optional<Text> read(const std::string& text);\n") == wanted);
+  CHECK(said("text", "std::optional<std::string> read(const std::string& text);\n", "note    read: the text, nothing when there is none\n").empty());
+  CHECK(said("optional<text>", "std::optional<std::string> read(const std::string& text);\n").empty());
+  CHECK(said("text", "std::string read(const std::optional<int>& text);\n").empty());
+  CHECK(said("text", "std::optional<int> reads();\nstd::string read(int text);\n").empty());
+  CHECK(said("text", "// std::optional<std::string> read(int text) was the old one\nstd::string read(int text);\n").empty());
+  CHECK(said("text", "std::optional<std::string> last_;\nstd::string read(int text);\n").empty());
 }
 
 TEST_CASE("needs: a function that gives back more than a plain value says what is inside (ADR 0125)") {

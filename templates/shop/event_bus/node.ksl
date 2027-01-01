@@ -3,7 +3,7 @@ by      karkas
 ru      передаёт события подписчикам: один упавший или ушедший не мешает остальным
 find    event bus publish subscribe signal observer listener notify событие подписка подписчик сигнал наблюдатель уведомление
 group   work
-version 2
+version 3
 not     it has no queue: `emit` returns when every listener is done
 not_ru  не держит очереди: `emit` возвращается, когда все подписчики закончили
 not     it remembers nothing: who joins later does not hear what was
@@ -26,10 +26,12 @@ thread  main
 est     S
 fn      on(topic, listener) -> int
 fn      off(id) -> bool
-fn      emit(topic, event) -> string[]
+fn      emit(topic, event) -> error[]
 inv     every listener of a topic gets its events, in the order the listeners joined
 inv     a listener that leaves or joins while an event is delivered disturbs nobody
 inv     a listener that fails stops nobody, its error comes back to who sent the event
+note    emit: the errors of the listeners that failed, none = an empty list; Python and JavaScript give the errors themselves, C++ their texts
+note    listener: a function that takes the event. An async one: JavaScript starts it and does not wait, its errors are its own to catch and not in the answer; in Python it would never run
 give    event_bus.G1 delivers(event, listener) ev=emit,on,off
 give    event_bus.G2 keeps(listener_list) @changing ev=emit,off
 give    event_bus.G3 reports(listener_error, caller) @failing ev=emit

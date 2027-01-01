@@ -4,7 +4,7 @@ purpose what a web service needs around its own work: routes, checked input, sig
 ru      набор для веб-сервиса: маршруты, проверка данных, вход и права, ограничение частоты, журнал, настройки
 find    kit web server service api backend site rest набор веб сервис сервер сайт бэкенд
 group   kit
-version 1
+version 2
 not     it is no server: it opens no port, speaks no HTTP and has no HTTPS
 not_ru  это не сервер: не открывает порт, не говорит по HTTP и не даёт HTTPS
 not     it has no database

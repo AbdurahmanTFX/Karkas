@@ -38,8 +38,13 @@ std::string lua_long_close(std::string_view s, std::size_t i) {
 
 std::size_t regex_end(const project::Language& lang, std::string_view text, std::size_t i, std::string_view before) {
   if ((lang.id != "javascript" && lang.id != "typescript") || i >= text.size() || text[i] != '/') return i;
-  const auto name_char = [](char c) { return word_char(c) || c == '$'; };
+  const auto name_char = [](char c) { return word_char(c) || c == '$' || static_cast<unsigned char>(c) >= 0x80; };
   while (!before.empty() && std::isspace(static_cast<unsigned char>(before.back())) != 0) before.remove_suffix(1);
+  while (lang.id == "typescript" && before.size() > 1 && before.back() == '!') {  // a[0]! / 2: it is there; `!/x/` stands behind no value
+    const char c = before[before.size() - 2];
+    if (!name_char(c) && c != ')' && c != ']' && c != '!') break;
+    before.remove_suffix(1);
+  }
   if (!before.empty()) {  // behind a value it divides
     const char c = before.back();
     if (name_char(c)) {

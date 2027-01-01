@@ -10,7 +10,8 @@ Give it the texts of every language under the same keys. `say(key, values)` find
 `{name}` stands and returns it. A text with forms (one, few, many, other) is chosen by the value `count`. What a language lacks comes in the
 fallback one; a key nobody has comes back itself, so a hole is seen and breaks nothing. A value is never read as a text with places.
 
-In Python and JavaScript the forms are a dictionary under the key, in C++ an entry each: `files.one`, `files.other`.
+In Python and JavaScript the forms are a dictionary under the key, in C++ an entry each: `files.one`, `files.other`. In Python the values are
+named arguments, so none can be called `key`.
 
 ## Modes
 

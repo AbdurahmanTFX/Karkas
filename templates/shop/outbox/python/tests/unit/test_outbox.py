@@ -61,6 +61,18 @@ class OutboxTest(unittest.TestCase):
         self.assertEqual(box.send(self.take), 2)
         self.assertEqual(self.got, ["a", "b"])
 
+    def test_outbox_G2_an_async_receiver_is_an_error_it_would_never_run(self):
+        box = self.open()
+        box.add("a")
+
+        async def deliver(id, message):
+            return self.take(id, message)
+
+        with self.assertRaisesRegex(TypeError, "async"):
+            box.send(deliver)
+        self.assertEqual((box.waiting(), self.disk, self.got), (1, [(1, "a")], []))
+        self.assertEqual(box.send(self.take), 1)
+
     def test_outbox_G3_what_was_not_delivered_is_there_after_a_restart(self):
         box = self.open()
         box.add("a")

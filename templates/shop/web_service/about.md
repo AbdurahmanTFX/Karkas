@@ -29,6 +29,10 @@ None.
 
 A new note: `router.find("POST", "/notes")`, `sessions.find(token)`, `permissions.can(user, "notes.add")`, `validator.check(note)`; only then your code runs.
 
+The folder `example` of Python and of JavaScript has the whole of it: seventeen requests with their answers from 200 to 429, a session that ends and
+a crowd that has to wait.
+There is none in C++: the block passwords has no code in it.
+
 ## What it does not do
 
 - It is no server: it opens no port, speaks no HTTP and has no HTTPS.

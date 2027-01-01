@@ -421,6 +421,26 @@ TEST_CASE("shop: what is missing in a node is said") {
   CHECK(has(all, "klingon"));
 }
 
+TEST_CASE("shop: a kit has an example and no other code (ADR 0127)") {
+  Folder f;
+  f.counter();
+  f.file("pair/node.ksl", "@node pair\nru набор\ngroup kit\ntake counter\n");
+  const auto said = [&f] {
+    shop::Catalogue c;
+    shop::add_folder(c, f.dir.path());
+    return list(shop::check_node(c, *c.find("pair")));
+  };
+  f.file("pair/about.md", "# pair\n");
+  f.file("pair/python/example/main.py", "import counter\n");
+  f.file("pair/python/example/more/data.txt", "1\n");
+  CHECK(said() == "");
+  for (const char* path : {"pair/python/pair.py", "pair/python/tests/unit/test_pair.py", "pair/klingon/example/main.kl", "pair/python.sqlite/example/main.py", "pair/notes.txt"}) {
+    f.file(path, "x");
+    CHECK_MESSAGE(said() == "pair has files and no block", path);
+    REQUIRE(std::filesystem::remove(f.dir.path() / path));
+  }
+}
+
 TEST_CASE("shop: a node in C++ has a source file, a block without one would wait for its worker (ADR 0106)") {
   Folder f;
   f.counter();

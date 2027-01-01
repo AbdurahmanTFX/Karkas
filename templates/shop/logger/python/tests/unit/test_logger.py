@@ -47,6 +47,11 @@ class LoggerTest(unittest.TestCase):
         self.assertEqual(self.written, ["12:00 info in user=ann password=*** accessToken=*** API_KEY=***"])
         self.assertEqual(log.last(), self.written)
 
+    def test_logger_G3_the_words_of_secrets_are_the_same_in_big_letters(self):
+        written = []
+        Logger(written.append, secrets=("apiKey", "ПАРОЛЬ"), now=lambda: "12:00").log("info", "in", APIKEY=1, old_apikey=2, пароль=3, key=4)
+        self.assertEqual(written, ["12:00 info in APIKEY=*** old_apikey=*** пароль=*** key=4"])
+
     def test_logger_G4_a_line_has_its_time_level_message_and_fields(self):
         self.logger().log("warn", "disk almost full", free=12, path="/a b", note="", said='"a=b"')
         self.assertEqual(self.written, ['12:00 warn disk almost full free=12 path="/a b" note="" said="\\"a=b\\""'])
@@ -55,6 +60,8 @@ class LoggerTest(unittest.TestCase):
     def test_logger_G4_a_message_is_one_line_whatever_it_holds(self):
         self.logger().log("info", "a\n12:00 error forged\r\x1b[31m\u2028", x="b\nc")
         self.assertEqual(self.written, ["12:00 info a\\n12:00 error forged  [31m  x=b\\nc"])
+        self.logger().log("info", "form", **{"a\n12:00 error": "1", "b c=d": "2", "": "3", "id\x85": "4\u2029"})
+        self.assertEqual(self.written[1], '12:00 info form "a\\n12:00 error"=1 "b c=d"=2 ""=3 "id "="4 "')
 
 
 if __name__ == "__main__":

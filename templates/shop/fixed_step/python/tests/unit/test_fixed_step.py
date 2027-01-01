@@ -28,6 +28,22 @@ class FixedStepTest(unittest.TestCase):
         s.advance(0.125)
         self.assertEqual([s.advance(-100), s.advance(0.125)], [0, 1])
 
+    def test_fixed_step_G1_a_step_that_takes_no_time_is_refused(self):
+        for dt in (0, -0.25, float("nan")):
+            with self.assertRaises(ValueError, msg=f"{dt}"):
+                FixedStep(dt)
+
+    def test_fixed_step_G2_a_limit_below_one_step_is_refused(self):
+        for most in (0, -1, float("nan")):
+            with self.assertRaises(ValueError, msg=f"{most}"):
+                FixedStep(0.25, most)
+
+    def test_fixed_step_G2_a_time_without_an_end_is_a_long_halt_and_one_that_is_none_is_no_time(self):
+        s = FixedStep(0.25)
+        s.advance(0.125)
+        self.assertEqual([s.advance(float("nan")), s.advance(0.125)], [0, 1])
+        self.assertEqual([s.advance(float("inf")), s.blend(), s.advance(0.25)], [5, 0, 1])
+
     def test_fixed_step_G2_after_a_long_halt_no_more_than_the_limit(self):
         s = FixedStep(0.25)
         self.assertEqual([s.advance(1.25), s.advance(60), s.blend()], [5, 5, 0])

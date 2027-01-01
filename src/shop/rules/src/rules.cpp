@@ -163,11 +163,13 @@ void header_imports(std::string_view text, std::string_view code, std::vector<Im
 }
 
 void script_imports(std::string_view text, std::string_view code, std::vector<Import>& out) {  // from 'node:fs', import 'x', import('x'), require('x')
-  for (const std::string_view word : {"from", "import", "require"}) {
+  for (const std::string_view word : {"from", "import", "require", "module.require", "globalThis.require"}) {
     each_word(code, word, [&](std::size_t after) {
+      const bool asks = word.ends_with("require");
       auto i = behind_space(code, after);
+      if (asks && code.substr(i).starts_with("?.")) i = behind_space(code, i + 2);
       const bool called = i < code.size() && code[i] == '(';
-      if (called ? word == "from" : word == "require") return;
+      if (called ? word == "from" : asks) return;
       if (called) i = behind_space(code, i + 1);
       if (i >= code.size() || (code[i] != '\'' && code[i] != '"' && (code[i] != '`' || !called))) return;
       const auto b = code.find(code[i], i + 1);
@@ -308,6 +310,21 @@ std::vector<std::string> not_shown(const Catalogue& c, const Node& n, const std:
   return out;
 }
 
+std::string left_out(const std::string& variant, const std::vector<std::string>& nodes) {
+  return fmt::format("{}: the example does not use {}: with a stand-in nobody sees whether they fit together", variant, base::join(nodes, ", "));
+}
+
+// A kit has no code of its own: that its blocks work together shows a program, in each language all of them have code in (docs/adr/0127).
+void read_kit(const Catalogue& c, const Node& n, std::vector<std::string>& out) {
+  const auto parts = with_taken(c, n);
+  for (const auto& l : project::languages()) {
+    if (parts.empty() || !std::ranges::all_of(parts, [&](const Node* x) { return std::ranges::contains(x->languages(), l.id); })) continue;
+    if (n.example(l.id).empty()) out.push_back(fmt::format("{0}: no example, the folder {0}/example shows how its blocks work together", l.id));
+    else if (const auto left = not_shown(c, n, l.id); !left.empty()) out.push_back(left_out(l.id, left));
+  }
+  for (const auto& [path, text] : n.files) read_file(path, text, out);
+}
+
 }  // namespace
 
 std::vector<Use> rights_used(const Node& n, std::string_view variant) {
@@ -349,7 +366,10 @@ std::vector<std::string> lacking(const Catalogue& c, const Node& n) {
   auto out = check_node(c, n);
   if (n.author.empty()) out.push_back("no author: a line `by <name>`");
   read_about(n, out);
-  if (!n.block) return out;  // a kit brings others and nothing of its own
+  if (!n.block) {  // a kit brings others and nothing of its own
+    read_kit(c, n, out);
+    return out;
+  }
 
   if (const auto functions = n.block->ports.size(); functions > kMostFunctions) out.push_back(fmt::format("{} functions, {} are the most: divide the node, or do more by its settings", functions, kMostFunctions));
   if (const auto gives = n.block->gives.size(); gives < kLeastGuarantees || gives > kMostGuarantees) {
@@ -367,7 +387,7 @@ std::vector<std::string> lacking(const Catalogue& c, const Node& n) {
       if (std::ranges::find(n.rights, u.right, &Right::kind) == n.rights.end()) out.push_back(needs(u));
     }
     if (base_of(v).empty() && n.example(v).empty()) out.push_back(fmt::format("{0}: no example, the folder {0}/example shows how it is used", v));
-    if (const auto left = not_shown(c, n, v); !left.empty()) out.push_back(fmt::format("{}: the example does not use {}: with a stand-in nobody sees whether they fit together", v, base::join(left, ", ")));
+    if (const auto left = not_shown(c, n, v); !left.empty()) out.push_back(left_out(v, left));
     if (n.noticed(v) < 0) out.push_back(fmt::format("{}: not measured as it is now: karkas shop verify {} --write", v, n.id));
     else if (n.noticed(v) < project::kAllEnough) out.push_back(fmt::format("{}: its tests notice {:.0f}% of small wrong changes, {:.0f}% are asked", v, 100 * n.noticed(v), 100 * project::kAllEnough));
   }

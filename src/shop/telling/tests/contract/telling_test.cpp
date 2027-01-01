@@ -90,6 +90,24 @@ TEST_CASE("telling: one node") {
         "take it: karkas shop take hall\n");
 }
 
+TEST_CASE("telling: a kit shows its example too (ADR 0127)") {
+  auto c = toys();
+  auto& hall = *std::ranges::find(c.nodes, "hall", &shop::Node::id);
+  hall.files["about.md"] = "# hall\n";
+  hall.files["python/example/main.py"] = "import box\nimport clerk\n";
+  CHECK(shop::node_text(c, hall) ==
+        "hall, a kit: all of it\n"
+        "brings: box, clerk\n"
+        "its blocks at work together: karkas shop about hall --lang python\n"
+        "take it: karkas shop take hall\n");
+  const test::TempDir project;
+  const auto about = [&](const std::string& language) { return shop::answer(project.path(), c, {.about = "hall", .how = {.language = language}}, "mcp"); };
+  REQUIRE(about(""));
+  CHECK(*about("") == "# hall\n\nan example: karkas shop about hall --lang python\n");
+  REQUIRE(about("python"));
+  CHECK(base::contains(*about("python"), "```python\nimport box\nimport clerk\n```"));
+}
+
 TEST_CASE("telling: the author of a node, its modes, its rights and what it leaves to others (ADR 0104)") {
   test::TempDir dir;
   test::write(dir / "words.ksl", "@words toys\ntype light \"l\"\n");

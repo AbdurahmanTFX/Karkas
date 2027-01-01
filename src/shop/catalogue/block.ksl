@@ -29,6 +29,7 @@ fn      licence_note(node, variant) -> string
 fn      offered(catalogue, node, language, base) -> bool
 fn      takers(catalogue, id) -> vector<const Node*>
 call    analysis.drift:code_analyzer
+call    analysis.facts:code_parts
 use     base.os
 use     base.templates
 use     base.text

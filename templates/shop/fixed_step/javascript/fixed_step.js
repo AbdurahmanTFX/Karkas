@@ -5,6 +5,8 @@
 export class FixedStep {
   // Seconds of a step; steps after one frame at most.
   constructor(dt, most = 5) {
+    if (!(dt > 0)) throw new RangeError(`a step takes more than 0 seconds, not ${dt}`);
+    if (!(most >= 1)) throw new RangeError(`a frame has at least 1 step, not ${most}`);
     this.dt = dt;
     this.most = most;
     this.behind = 0; // seconds that are no step yet
@@ -12,7 +14,7 @@ export class FixedStep {
 
   // `elapsed`: seconds since the last frame. The steps to make now.
   advance(elapsed) {
-    this.behind += Math.max(0, elapsed);
+    this.behind += elapsed > 0 ? elapsed : 0; // no number is no time
     const steps = Math.floor(this.behind / this.dt);
     if (steps > this.most) {
       this.behind = 0;

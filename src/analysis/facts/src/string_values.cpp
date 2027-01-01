@@ -19,6 +19,7 @@ namespace {
 constexpr std::size_t npos = std::string_view::npos;
 constexpr std::size_t kLongest = 20000;  // characters of a value: a sign that is never closed is looked for no further
 constexpr int kDeepest = 6;              // strings in values of strings
+constexpr int kNeverClosed = 100;        // signs of a value in one text that nothing closes: after so many of them none is looked for
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
 
@@ -79,7 +80,7 @@ class Strings {
     const bool escapes = lang_.id != "bash" || c != '\'';
     auto i = quote + mark.size();
     while (i < text_.size() && !starts(i, mark) && (lines || text_[i] != '\n')) {
-      if (values && starts(i, syntax_.open)) {
+      if (values && never_closed_ < kNeverClosed && starts(i, syntax_.open)) {
         if (syntax_.format && starts(i, "{{")) {
           i += 2;
           continue;
@@ -90,6 +91,7 @@ class Strings {
           i = to + 1;
           continue;
         }
+        ++never_closed_;
       }
       i += escapes && text_[i] == '\\' ? 2 : 1;
     }
@@ -173,6 +175,7 @@ class Strings {
   const project::Language& lang_;
   const Syntax& syntax_;
   std::string_view text_;
+  mutable int never_closed_ = 0;  // each one is looked for to the end of the text, by every string around it again
 };
 
 }  // namespace

@@ -8,6 +8,7 @@ const ROUNDING = 1e-9;
 export class RateLimiter {
   // `rate` requests a second, `burst` at once after a rest. `path`: the file; without one the limiter is for this program alone.
   constructor(rate, burst, clock = wallSeconds, path = ':memory:') {
+    if (!(rate > 0 && burst >= 1 - ROUNDING && burst < Infinity)) throw new RangeError(`rate is more than 0 and burst at least 1, not ${rate} and ${burst}`); // nobody would ever pass
     this.rate = rate;
     this.burst = burst;
     this.clock = clock;
@@ -24,7 +25,8 @@ export class RateLimiter {
     return this.change(() => {
       this.db.prepare('DELETE FROM buckets WHERE full <= ?').run(now); // a key that has rested is like one that never came
       const before = this.db.prepare('SELECT left, at FROM buckets WHERE key = ?').get(key) ?? { left: this.burst, at: now };
-      const left = Math.min(this.burst, before.left + Math.max(0, now - before.at) * this.rate);
+      const more = before.left + Math.max(0, now - before.at) * this.rate;
+      const left = more < this.burst ? more : this.burst; // no time at a rate without an end is no number
       const passes = left >= 1 - ROUNDING;
       const after = passes ? left - 1 : left;
       this.db.prepare('INSERT OR REPLACE INTO buckets VALUES (?, ?, ?, ?)').run(key, after, now, now + (this.burst - after) / this.rate);
