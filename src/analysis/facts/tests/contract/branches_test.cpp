@@ -105,6 +105,12 @@ TEST_CASE("branches: a type goes on behind its brace, and the header for both la
   CHECK(symbols(head + ring + tail) == "Ring:4 ring:4 last:14 ");
 }
 
+TEST_CASE("branches: a way is found also where two conditions exclude each other without saying so") {
+  const std::string ends = "#if A\n  }\n#endif\n#if A == 0\n  }\n#endif\n";
+  CHECK(definitions("int first(int n) {\n  if (a_ready()) {\n    b_ready();\n" + ends + "  while (n) {\n    c_ready();\n" + ends + "}\nint last(void) { return 2; }\n") ==
+        "function first 1-18: a_ready b_ready c_ready\nfunction last 19-19: \n");
+}
+
 TEST_CASE("branches: where no way closes the braces the file is read as it is written") {
   const auto defs = definitions("int before(void) { return 1; }\nint first(int n) {\n#if A\n  if (n) {\n#else\n  while (n) {\n#endif\n  return 1;\n}\nint last(void) { return 2; }\n");
   CHECK_MESSAGE(defs.find("function before 1-1") != std::string::npos, defs);
@@ -229,4 +235,26 @@ TEST_CASE("branches: two namespaces in one #if, and behind it a function with tw
   std::string found;
   for (const auto& s : facts.symbols) found += "[" + s.scope + "] " + s.name + " ";
   CHECK(found == "[a] one [b] two [a] three [b] four ");
+}
+
+// What the reader found in the third round.
+TEST_CASE("branches: a function in the #if that begins its namespace, or behind one that ends a namespace and begins another") {
+  const std::string first = "int first(int n) {\n  if (n) {\n    go();\n#ifdef C\n  } else {\n    a_ready();\n  }\n#else\n  }\n  b_ready();\n#endif\n}\n";
+  for (const auto& [when, begin] : {std::pair("A", "namespace lib {\n"), std::pair("__cplusplus", "extern \"C\" {\n")}) {
+    const std::string open = std::string("#ifdef ") + when + "\n" + begin + first, close = std::string("#ifdef ") + when + "\n}\n#endif\n";
+    CHECK(definitions(open + "#endif\nint last() { return 1; }\n" + close) == "function first 3-14: a_ready b_ready go\nfunction last 16-16: \n");
+    CHECK(definitions(open + "#else\nint last() { return 1; }\n#endif\n" + close) == "function first 3-14: a_ready b_ready go\nfunction last 16-16: \n");
+  }
+  const auto scopes = [](const std::string& text) {
+    std::string out;
+    for (const auto& s : analysis::analyze_cpp(text, true).symbols) out += "[" + s.scope + "] " + s.name + ":" + std::to_string(s.line) + " ";
+    return out;
+  };
+  const std::string turn = "#ifdef C\n}\nnamespace b {\n#endif\n", heads = "#ifdef C\nint first(int n) {\n#else\nint first(long n) {\n  b_ready();\n#endif\n  return 1;\n}\n}\n";
+  const std::string nested = "#if !A\nextern \"C\" {\n#ifdef B\n#if C\nint one(int n) {\n#else\nint one(long n) {\n#endif\n  return n;\n}\nint two(int n) {\n#else\nint two(long n) {\n#endif\n  return n;\n}\n#endif\n"
+                             "#if !A\nint first(int n) {\n#else\nint first(long n) {\n#endif\n  return n;\n}\n#if !A\n}\n#endif\n";
+  CHECK(scopes(nested).ends_with("[] first:19 [] first:21 "));
+  CHECK(scopes("namespace a {\n" + turn + heads) == "[b] first:7 [a] first:9 ");
+  CHECK(scopes("namespace a {\nint v;\n" + turn + "int mid();\n" + heads).ends_with("[b] first:9 [a] first:11 "));
+  CHECK(definitions("namespace a {\n" + turn + "int first(int n) {\n#ifdef C\n  if (a_ready()) {\n#else\n  if (b_ready()) {\n#endif\n  }\n}\n}\n") == "function first 6-13: a_ready b_ready\n");
 }

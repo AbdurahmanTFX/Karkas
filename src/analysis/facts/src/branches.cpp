@@ -23,7 +23,8 @@ namespace kk::analysis {
 
 namespace {
 
-constexpr std::size_t kMaxWays = 64;  // of one place
+constexpr std::size_t kMaxWays = 64;    // of one place
+constexpr std::size_t kMaxGuessed = 5;  // conditions
 
 // Goes through the code with its tokens: which of the open braces are of a namespace or of extern "C".
 class Places {
@@ -129,6 +130,17 @@ class Ways {
       if (closed(ground)) break;
       ground.clear();
     }
+    std::vector<std::string> names;
+    for (const auto& g : groups_) {
+      for (const auto& b : g.branches) {
+        if (g.open && names.size() < kMaxGuessed && !b.when.name.empty() && std::ranges::find(names, b.when.name) == names.end()) names.push_back(b.when.name);
+      }
+    }
+    for (std::size_t all = 0; ground.empty() && all < (std::size_t{1} << names.size()); ++all) {  // every way the first conditions may be
+      for (std::size_t i = 0; i < names.size(); ++i) given_[names[i]] = (all >> i & 1) == 0;
+      ground = text(0, code_.size(), {}, false);
+      if (!closed(ground)) ground.clear();
+    }
     if (ground.empty()) return {};
     took();
     const auto places = places_of(ground);
@@ -152,7 +164,7 @@ class Ways {
         std::size_t shared = 0;  // the text of all but those that begin or end a namespace
         for (std::size_t i = 0; i < places.size(); ++i) {
           auto at = parts[i].begin();
-          for (std::size_t k = 0; at != parts[i].end() && (at->frame != f || k++ < n);) ++at;
+          for (std::size_t k = 0; at != parts[i].end() && (at->whole || at->frame != f || k++ < n);) ++at;
           if (at == parts[i].end()) continue;
           const bool alone = std::ranges::any_of(frames_[f].spaces, [&](const Space& s) { return within(places[i], s.begin) != within(places[i], s.end); });
           if (alone || shared == 0) page(frames_[f], alone ? places[i] : Span());
@@ -161,6 +173,11 @@ class Ways {
           begun = true;
         }
         if (!begun) break;
+      }
+    }
+    for (auto& of : parts) {
+      for (auto& part : of) {
+        if (part.whole) out.push_back(std::move(part.text));
       }
     }
     return out;
@@ -187,6 +204,7 @@ class Ways {
   struct Part {
     std::string text;
     std::size_t frame = 0;  // the namespaces around it
+    bool whole = false;     // it is the whole code
   };
 
   void read() {
@@ -262,7 +280,7 @@ class Ways {
           if (at == 0 && std::erase(asked, *next) != 0) {
             g.border = depth < 0 && began.size() >= static_cast<std::size_t>(-depth) && std::all_of(began.end() + depth, began.end(), [](bool x) { return x; });
           }
-          for (int i = 0; i < depth; ++i) began.push_back(g.branches[at].only_place);
+          for (int i = 0; i < depth; ++i) began.push_back(g.branches[at].place);
           for (int i = 0; i < -depth && !began.empty(); ++i) began.pop_back();
           in.go(g.end);
           ++next;
@@ -295,6 +313,15 @@ class Ways {
     return out;
   }
 
+  // Of the #ifs in it all but the first branch: its depth goes by that one.
+  void other_branches(const Branch& b, std::vector<Span>& out) const {
+    for (const auto i : b.inner) {
+      const auto& g = groups_[i];
+      other_branches(g.branches.front(), out);
+      if (g.branches.size() > 1) out.emplace_back(g.branches[1].line, g.end);
+    }
+  }
+
   // What the braces belong to that it leaves open.
   void look_at_open(Branch& b) const {
     static const std::set<std::string_view> steps = {"if", "else", "for", "while", "do", "switch", "case", "default", "try", "catch", "return"};
@@ -305,7 +332,15 @@ class Ways {
     int inside = 0;
     Tokens in(code_.substr(0, b.to));
     in.go(b.from);
+    std::vector<Span> others;
+    other_branches(b, others);
+    auto other = others.begin();
     for (Token t = in.next(); t.kind != 0; t = in.next()) {
+      while (other != others.end() && other->second <= t.from) ++other;
+      if (other != others.end() && other->first <= t.from) {
+        in.go(other->second);
+        continue;
+      }
       const auto word = code_.substr(t.from, t.to - t.from);
       places.take(t, word);
       if (t.kind == '(' && inside++ == 0 && name.empty()) name = words;
@@ -478,7 +513,7 @@ class Ways {
   void at_level(std::size_t group, bool outside) {
     if (!outside || groups_[group].language) return;
     auto& all = groups_[group].branches;
-    if (std::ranges::any_of(all, [](const Branch& b) { return b.place; })) outside_.push_back(group);
+    if (std::ranges::any_of(all, [](const Branch& b) { return b.place || (b.low < 0 && !b.closes_only); })) outside_.push_back(group);
     for (auto& b : all) b.seen = b.seen || b.only_place || b.closes_only;
   }
 
@@ -516,13 +551,17 @@ class Ways {
       if (!wanted) break;
       const auto last = wanted->back();
       wanted->insert(wanted->begin(), with.begin(), with.end());
-      for (const int how : {0, 1, 2}) {  // with other new branches, alone, and with its braces closed at the #endif
-        auto part = text(from, to, *wanted, how == 0);
+      // With other new branches, alone, in the whole code where the #ifs around it decide on a namespace, and with its braces closed at the #endif.
+      enum class How { News, Alone, WholeNews, Whole, Ended };
+      for (const auto how : {How::News, How::Alone, How::WholeNews, How::Whole, How::Ended}) {
+        const bool whole = how == How::WholeNews || how == How::Whole;
+        if (whole && outside_.empty()) continue;
+        auto part = text(whole ? 0 : from, whole ? code_.size() : to, *wanted, how == How::News || how == How::WholeNews);
         if (!with.empty() && !std::ranges::all_of(*wanted, [&](const auto& x) { return std::ranges::find(taken_, x) != taken_.end(); })) break;  // they never go together
-        if (how == 2) end_braces(part, from, last);
+        if (how == How::Ended) end_braces(part, from, last);
         if (!closed(part)) continue;
         took();
-        out.push_back({std::move(part), frame()});
+        out.push_back({std::move(part), whole ? 0 : frame(), whole});
         break;
       }
       groups_[last.first].branches[last.second].seen = true;  // or never: no text with it closes its braces
@@ -571,6 +610,7 @@ class Ways {
     truth_ = {{"0", false}, {"1", true}};
     taken_.clear();
     for (const auto& [g, b] : wanted) choose(groups_[g], b);
+    truth_.insert(given_.begin(), given_.end());
     for (const auto& g : groups_) {
       const auto place = std::ranges::find(g.branches, true, &Branch::place);
       if (places_kept_ && g.open && !g.language && place != g.branches.end()) choose(g, static_cast<std::size_t>(place - g.branches.begin()));
@@ -665,9 +705,10 @@ class Ways {
   std::vector<Group> groups_;      // by their #if
   std::vector<std::size_t> open_;  // that do not close their braces, in no other of this kind
   std::map<std::string, bool, std::less<>> truth_;
+  std::map<std::string, bool, std::less<>> given_;  // where the code closes its braces only so
   Path taken_;                // in the last text
   std::vector<Path> had_;     // in each text
-  std::vector<std::size_t> outside_;  // the #ifs outside of every definition that may begin a namespace
+  std::vector<std::size_t> outside_;  // the #ifs outside of every definition that may begin a namespace: "namespace b {", "} namespace b {"
   std::vector<Frame> frames_;         // the first is that of the first text
   std::map<std::vector<std::size_t>, std::size_t> known_;  // the frame of each of the choices made in them
   bool places_kept_ = true;  // the branch that begins a namespace is taken where nothing else is said,
