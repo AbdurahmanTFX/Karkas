@@ -26,11 +26,11 @@ std::string kept(const std::string& text, const Command& c, const std::string& v
 
 struct Back {
   std::string text;
-  bool any = false;       // somebody's own commands were there
+  bool any = false;       // own commands for this language were there
   bool by_cmake = false;  // and CMake built the program beside them
 };
-// The last ones the person had for this language, else for any, in the place of those that are there now; what has none goes. `stays`: what
-// stands there is the person's already.
+// The last ones the person had for this language, in the place of those that are there now; what has none goes. Without any: as it was.
+// `stays`: what stands there is the person's already.
 Back own_back(const std::string& text, std::string_view lang, const std::array<bool, 3>& stays);
 
 // What a command waits for that was chosen before its file was there; "" takes the note away.

@@ -379,7 +379,7 @@ TEST_CASE("builds: a project that is brought in gets the build its files show (A
   };
   for (const auto& c : {Case{"main.c", "Makefile", "all:\n\tcc main.c\ntest: all\n\t./a.out\n", "make", "make", "make test"},
                         Case{"src/Main.java", "pom.xml", "", "maven", "mvn -q compile", "mvn -q test"},
-                        Case{"app.py", "poetry.lock", "", "poetry", "poetry install", "poetry run pytest"}}) {
+                        Case{"app.py", "poetry.lock", "name = \"pytest\"\n", "poetry", "poetry install", "poetry run pytest"}}) {
     test::TempDir d{"brought"};
     const test::Env config{"XDG_CONFIG_HOME", (d / "config").string()};
     const auto root = d / "p";

@@ -111,7 +111,9 @@ void BuildPage::choose(ProjectInfo& p) {
     builds.emplace_back(edit::kOwnKind, tr("Own commands"));
     if (auto build = p.build; ui::choice("build", tr("Build"), nullptr, &build, builds)) {
       const auto r = edit::choose_build(s_.root, p.langs.front(), build);
-      const bool kept = build != edit::kOwnKind && base::contains(base::read_file(s_.root / "karkas.toml").value_or(""), "# own (");
+      const auto settings = base::read_file(s_.root / "karkas.toml").value_or("");
+      const auto of_ours = "# own (" + p.langs.front();
+      const bool kept = build != edit::kOwnKind && (base::contains(settings, of_ours + ")") || base::contains(settings, of_ours + ","));
       done(p, r, say("Saved in project.ksl: build {}", build) + (kept ? std::string(". ") + tr("Own commands bring yours back.") : std::string()));
     }
   }

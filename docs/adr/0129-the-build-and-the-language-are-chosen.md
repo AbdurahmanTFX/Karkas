@@ -17,8 +17,10 @@ know the commands by heart, and a C++ project with blocks of Karkas was checked 
    command is offered only for what is there: no `npm test` without that script, no `make test` without that target, `./gradlew` where it lies.
    **Make and just are guessed only where the code needs a build and the file clearly has one**: a Python project with a Makefile for its texts stays
    one of pytest. `make` alone runs the first rule, which may be `clean` or `deploy-site`: it is the command only where that rule is called all or build or is
-   seen to compile, else `make build` or `make all`, else there is none. The test that `npm init` writes, which only fails, counts as none.
-   A build nobody was asked about is taken only where its program is installed (`ready_build`): a `uv.lock` without uv leaves the project with pytest.
+   seen to compile, else `make build` or `make all`, else there is none. A rule that needs `upload` or calls `scp`, `git push` or `./deploy.sh` is never
+   guessed, whatever it is called: a check runs often, and nobody was asked. As far as the text of the Makefile says it; one that it calls is not read. The test that `npm init` writes, which only fails, counts as none.
+   A build nobody was asked about is taken only where its program and what it starts are installed (`ready_build`): a `uv.lock` without uv, or a
+   package.json whose packages are not there, leaves the project with the usual tests of its language.
    **A new project waits for its build**: Java without a pom.xml would fail each check. Its commands are named in comments, and set at the first check that
    finds the file (`fit_build`). Python, JavaScript, Rust and Go have theirs at once, as they always had.
 3. **The choice is written down**: `build <kind>` in project.ksl (it was always `cmake-ninja`), the commands in karkas.toml, where anybody may change them.
@@ -33,7 +35,8 @@ know the commands by heart, and a C++ project with blocks of Karkas was checked 
    they ever wrote, by the language it was for; "Own commands" brings the last ones of this language back and takes what came with the kind. Their `std` and
    `test` stay in project.ksl as `# of C++: ...` and return with C++. Every other line of both files stays as it stands. A choice is made whole or not at all:
    where karkas.toml names a command in a way that cannot be changed line by line, it is an error and both files are as before.
-6. **Another language** writes `lang`, brings its build, and takes the lines and commands that were of the one before; the person's own commands stay. No
+6. **Another language** writes `lang`, brings its build, and takes the lines and commands that were of the one before, edited ones too (`pytest -q -x`): they are
+   kept as comments and come back with the language and "Own commands". Commands of no language (`./tools/test.sh`) stay. No
    file of the code is touched: the AI rewrites it, or the code is new.
 
 ## Consequences

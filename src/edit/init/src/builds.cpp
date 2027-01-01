@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <nlohmann/json.hpp>
 #include <system_error>
@@ -161,8 +162,11 @@ void fit(BuildKind& k, const fs::path& root) {
     const auto text = base::read_file(file).value_or("");
     if (k.id == "make") k.build = make_builds(text);
     if (!has_target(text, "run")) k.run.clear();
-    if (!has_target(text, "test")) k.test = has_target(text, "check") ? k.id + " check" : "";
-    if (k.id == "just" && !has_target(text, "build")) k.build.clear();
+    k.test.clear();
+    for (const char* name : {"check", "test"}) {
+      if (stays_here(text, name)) k.test = k.id + " " + name;
+    }
+    if (k.id == "just" && !stays_here(text, "build")) k.build.clear();
   }
   if (k.id == "npm" || k.id == "pnpm" || k.id == "yarn" || k.id == "bun") {
     const auto text = base::read_file(root / "package.json");
@@ -293,18 +297,49 @@ bool has_its_file(const BuildKind& k, const fs::path& root) {
   return k.file != "package.json" && k.id != "npm" ? true : package && nlohmann::json::parse(*package, nullptr, false).is_object();
 }
 
+std::string program_of(const std::string& command) { return command.substr(0, command.find(' ')); }
+
+// An edited command of the language it has: "pytest -q -x" starts what a build of Python starts. "./tools/test.sh" is of none.
+bool of_language(const Now& now, const fs::path& root) {
+  auto kinds = build_kinds(first_language(now.project), root);
+  std::ranges::copy(build_kinds(first_language(now.project)), std::back_inserter(kinds));
+  return std::ranges::any_of(kinds, [&](const BuildKind& k) {
+    return std::ranges::any_of(commands(k), [&](const std::string& c) {
+      return !c.empty() && ((!now.cfg.build_command.empty() && program_of(c) == program_of(now.cfg.build_command)) || (!now.cfg.test_command.empty() && program_of(c) == program_of(now.cfg.test_command)));
+    });
+  });
+}
+
+// What comes with a build of the language: "cargo run", not "python3 game.py".
+bool starts_language(const Now& now) {
+  const auto kinds = build_kinds(first_language(now.project));
+  return std::ranges::any_of(kinds, [&](const BuildKind& k) { return k.run == now.cfg.run_command; });
+}
+
+// What the build starts is here, too: the packages of npm, pytest in the environment of uv.
+bool has_packages(const BuildKind& k, const fs::path& root) {
+  if (k.id == "uv" || k.id == "poetry") return base::contains(base::read_file(root / (k.id + ".lock")).value_or(""), "name = \"pytest\"");
+  if (k.file != "package.json" && k.id != "npm") return true;
+  const auto package = nlohmann::json::parse(base::read_file(root / "package.json").value_or(""), nullptr, false);
+  if (!package.is_object()) return false;
+  const auto wants = [&](const char* what) { return package.contains(what) && package[what].is_object() && !package[what].empty(); };
+  std::error_code ec;
+  return (!wants("dependencies") && !wants("devDependencies")) || fs::exists(root / "node_modules", ec) || fs::exists(root / ".pnp.cjs", ec);
+}
+
 // karkas.toml with the commands of `k` in the place of those of the kind before. Those of the person's own are kept as comments; what starts the
-// program belongs to no build and stays when it is theirs.
-Result<std::string> with_commands(const Now& now, const BuildKind& k, const std::string& waits_for) {
+// program belongs to no build and stays when it is theirs. Without `k` the language goes, and what starts its programs with it.
+Result<std::string> with_commands(const Now& now, const std::optional<BuildKind>& k, const std::string& waits_for) {
   auto text = with_awaits(now.settings, false);
   const Owner owner{first_language(now.project), now.kind == kCmakeKind};
-  const auto there = commands(now.cfg), then = commands(k);
+  const auto there = commands(now.cfg), then = commands(k.value_or(BuildKind{}));
   const auto own = now.own();
+  const bool start_goes = !k && starts_language(now);
   for (std::size_t i = 0; i < kCommands.size(); ++i) {
     const auto& c = kCommands[i];
     const bool starts = c.key == kRunCommand.key;
-    if (own[i] && (!starts || there[i] == then[i])) text = kept(text, c, there[i], owner);
-    if (own[i] && starts) continue;
+    if (own[i] && (!starts || start_goes || there[i] == then[i])) text = kept(text, c, there[i], owner);
+    if (own[i] && starts && !start_goes) continue;
     if (there[i] != then[i]) {
       auto set = project::set_config_value(text, c.section, c.key, then[i].empty() ? std::nullopt : std::optional(then[i]));
       if (!set) return fail("build", fmt::format("karkas.toml: [{}] {} stands there in a way Karkas cannot change. Write it as a line of its own under [{}]: {}", c.section, c.key, c.section, set.error().message));
@@ -383,7 +418,7 @@ std::string present_build(const project::Project& p, const project::Config& cfg,
 
 std::optional<BuildKind> ready_build(const fs::path& root, std::string_view lang) {
   auto found = found_build(root, lang);
-  if (!found) return std::nullopt;
+  if (!found || !has_packages(*found, root)) return std::nullopt;
   const auto words = base::split_ws(found->build.empty() ? found->test : found->build);
   // One of the project's own, like ./gradlew, is here; C++ is built by nobody else, and is told what is missing.
   if (words.empty() || words.front().starts_with(".") || id_of(lang) == "cpp" || !base::find_installed(words.front()).empty()) return found;
@@ -474,13 +509,17 @@ VoidResult choose_languages(const fs::path& root, const std::vector<std::string>
   } else {
     card = without_cpp(without_cpp(card, "std", "c++20"), "test", "doctest");
   }
-  const bool own = now->kind == kOwnKind, other_main = words.front() != first_language(now->project);
-  if (own && other_main && now->project.build.set) card = with_line(card, "build", std::string(kOwnKind));  // of none of the kinds of the new one
+  const bool other_main = words.front() != first_language(now->project);
+  const bool own = now->kind == kOwnKind && !(other_main && of_language(*now, root));
+  if (own && other_main) {  // of none of the kinds of the new one; without a command that builds it C++ is built by CMake
+    if (words.front() == "cpp" && now->cfg.build_command.empty()) card = with_line(card, "build", "cmake-ninja");
+    else if (now->project.build.set) card = with_line(card, "build", std::string(kOwnKind));
+  }
   return whole(root, [&]() -> VoidResult {
     if (auto w = write_card(root, now->card, card); !w) return w;
     // The main language has its build, whatever stands beside it. The commands of another one before it go, whatever comes.
     const bool stays = own || (!now->kind.empty() && !other_main && now->project.lang.set);
-    auto text = stays ? Result<std::string>(now->settings) : with_commands(*now, {}, {});
+    auto text = stays ? Result<std::string>(now->settings) : with_commands(*now, std::nullopt, {});
     if (!text) return std::unexpected(text.error());
     auto with_lang = project::set_config_value(*text, "project", "lang", base::join(words, " "));
     if (!with_lang) return fail("lang", "karkas.toml: [project] lang stands there in a way Karkas cannot change: " + with_lang.error().message);

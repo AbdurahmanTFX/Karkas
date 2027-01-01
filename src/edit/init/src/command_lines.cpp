@@ -71,21 +71,18 @@ std::string kept(const std::string& text, const Command& c, const std::string& v
 
 Back own_back(const std::string& text, std::string_view lang, const std::array<bool, 3>& stays) {
   auto lines = toml_lines(text);
-  bool any = false, of_lang = false;
-  for (const auto& c : kCommands) {
-    for (const auto& own : own_lines(lines, c)) {
-      any = true;
-      of_lang = of_lang || own.owner.lang == lang;
-    }
-  }
-  if (!any) return {text};
+  const auto of_lang = [&](const Command& c) {
+    auto own = own_lines(lines, c);
+    std::erase_if(own, [&](const OwnLine& o) { return o.owner.lang != lang; });
+    return own;
+  };
+  if (std::ranges::all_of(kCommands, [&](const Command& c) { return of_lang(c).empty(); })) return {text};
   Back out{{}, true};
   for (std::size_t k = 0; k < kCommands.size(); ++k) {
     const auto& c = kCommands[k];
     if (stays[k]) continue;
     if (const auto [now, n] = place(lines, c); n > 0) lines.erase(at(lines, now), at(lines, now + n));
-    auto own = own_lines(lines, c);
-    if (of_lang) std::erase_if(own, [&](const OwnLine& o) { return o.owner.lang != lang; });
+    const auto own = of_lang(c);
     if (own.empty()) continue;
     out.by_cmake = out.by_cmake || own.back().owner.by_cmake;
     auto& line = lines[own.back().at];

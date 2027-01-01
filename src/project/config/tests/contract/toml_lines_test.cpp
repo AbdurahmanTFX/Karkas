@@ -44,3 +44,12 @@ TEST_CASE("config: a setting is written into a file as its person wrote it (T-00
   CHECK(*beside == text);
   CHECK(project::remove_config_section(text, "test") == text);  // there is none, only a word in a text
 }
+
+TEST_CASE("config: a section goes alone, without the lists and the words behind it") {
+  const std::string before = "model = \"x\"\n\n", after = "[[skills.config]]\npath = \"a\"\n\n# my other servers, do not touch\n[mcp_servers.github]\nurl = \"b\"\n";
+  const std::string ours = "[mcp_servers.karkas]\ncommand = \"karkas\"\nargs = [\n  \"mcp\",\n]\n";
+  CHECK(project::remove_config_section(before + ours + "\n" + after, "mcp_servers.karkas") == before + after);
+  CHECK(project::remove_config_section(before + ours + "\n# mine\n" + after, "mcp_servers.karkas") == before + "# mine\n" + after);
+  CHECK(project::remove_config_section(before + ours, "mcp_servers.karkas") == before);
+  CHECK(project::remove_config_section(before + ours + "\n# the last word\n", "mcp_servers.karkas") == before + "# the last word\n");
+}

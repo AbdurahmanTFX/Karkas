@@ -699,11 +699,19 @@ Result<std::string> set_config_value(std::string_view text, std::string_view sec
 
 std::string remove_config_section(std::string_view text, std::string_view section) {
   auto lines = toml_lines(text);
-  bool skip = false;
-  std::erase_if(lines, [&](const TomlLine& l) {
-    if (l.header && !l.section.empty()) skip = l.section == section;
-    return skip;
-  });
+  for (std::size_t i = 0; i < lines.size();) {
+    if (!lines[i].header || lines[i].section.empty() || lines[i].section != section) {
+      ++i;
+      continue;
+    }
+    // Up to its last setting. The comments behind it may be about what comes next, and a list ([[x]]) is a section of its own.
+    std::size_t behind = i + 1;
+    for (std::size_t n = behind; n < lines.size() && !lines[n].header; ++n) {
+      if (!lines[n].key.empty() || lines[n].goes_on) behind = n + 1;
+    }
+    while (behind < lines.size() && base::trim(lines[behind].text).empty()) ++behind;
+    lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(i), lines.begin() + static_cast<std::ptrdiff_t>(behind));
+  }
   return toml_text(lines);
 }
 

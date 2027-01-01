@@ -104,6 +104,47 @@ TEST_CASE("own commands: those of each language come back with it") {
   CHECK(p.cfg().build_command.empty());
 }
 
+TEST_CASE("own commands: an edited command of the language before does not keep its build in the next one") {
+  Project py("@project demo\nlang    python\nbuild   pytest\n", "[test]\ncommand = \"pytest -q -x\"\n");
+  py.langs({"cpp"});
+  CHECK(py.word() == "cmake-ninja");  // Karkas builds it
+  CHECK(py.cfg().test_command.empty());
+  py.langs({"python"});
+  py.build("python", "own");
+  CHECK(py.cfg().test_command == "pytest -q -x");
+
+  Project js("@project demo\nlang    javascript\nbuild   npm\n", "[project]\nbuild_command = \"npm run build\"\nrun_command = \"npm start\"\n[test]\ncommand = \"npm test -- --coverage\"\n");
+  js.langs({"python"});
+  CHECK(js.now() == "pytest");
+  CHECK(js.cfg().build_command.empty());
+  CHECK(js.cfg().run_command.empty());
+  CHECK_MESSAGE(base::contains(js.toml(), "npm test -- --coverage"), js.toml());
+
+  Project rs("@project demo\nlang    rust\n", "[project]\nbuild_command = \"cargo build\"\nrun_command = \"cargo run\"\n[test]\ncommand = \"cargo test --all\"\n");  // a new one names no build
+  rs.langs({"python"});
+  CHECK(rs.now() == "pytest");
+  CHECK(rs.cfg().run_command.empty());
+  rs.langs({"rust"});
+  rs.build("rust", "own");
+  CHECK(rs.cfg().build_command == "cargo build");
+  CHECK(rs.cfg().run_command == "cargo run");
+  CHECK(rs.cfg().test_command == "cargo test --all");
+
+  // Scripts of their own belong to no language and stay, and C++ is built all the same.
+  Project sh("@project demo\nlang    python\n", "[test]\ncommand = \"./t.sh\"\n");
+  sh.langs({"cpp"});
+  CHECK(sh.cfg().test_command == "./t.sh");
+  CHECK(sh.word() == "cmake-ninja");
+  // What was for another language is no answer for this one.
+  Project other("@project demo\nlang    python\n", "[test]\ncommand = \"pytest -q -x\"\n");
+  other.build("python", "unittest");
+  other.langs({"cpp"});
+  other.build("cpp", "make");
+  other.build("cpp", "own");
+  CHECK(other.cfg().build_command == "make");
+  CHECK(other.cfg().test_command == "make test");
+}
+
 TEST_CASE("own commands: what came with a build goes when the own ones come back") {
   Project p(kCpp, "[project]\nbuild_command = \"./b.sh\"\n");
   p.build("cpp", "make");
@@ -266,6 +307,35 @@ TEST_CASE("own commands: whatever is chosen in whatever order, no command and no
   }
 }
 
+TEST_CASE("makefile: a build that sends something out or starts the program is nobody's guess") {
+  for (const std::string text : {"all: app upload\napp: a.cpp\n\tg++ a.cpp\nupload:\n\tscp app host:\n", "site: app upload\napp: a.cpp\n\tg++ a.cpp\nupload:\n\t@rsync -a app host:\n",
+                                 "live: main.cpp\n\tg++ main.cpp && FAST=1 scp a.out host:\n", "build: app\napp: a.cpp\n\tg++ a.cpp\n\t@if true; then ./tools/deploy.sh; fi\n", "all: app\n\tgit push origin\napp: a.cpp\n\tg++ a.cpp\n",
+                                 "all: app run\napp: a.cpp\n\tg++ a.cpp\nrun:\n\t./app\n", "all: a\na: b\n\tg++ b.cpp\nb:\n\tcurl -T x https://a.b\n", "all: app\n\t$(MAKE) upload\napp: a.cpp\n\tg++ a.cpp\n"}) {
+    test::TempDir d{"sends"};
+    test::write(d / "Makefile", text);
+    CHECK_FALSE_MESSAGE(edit::found_build(d.path(), "cpp"), text);
+  }
+  for (const std::string text : {"all: lib app test\napp: a.cpp\n\tg++ --release a.cpp\nlib:\n\tar rcs l.a a.o\ntest: app\n\t./t\nupload:\n\tscp app host:\n", "all: app\n\t@echo done, now make upload\napp: a.cpp\n\tcurl -LO https://a.b/c.h\n\tg++ a.cpp\n\tinstall -d out\n"}) {
+    test::TempDir d{"builds"};
+    test::write(d / "Makefile", text);
+    const auto k = edit::found_build(d.path(), "cpp");
+    REQUIRE_MESSAGE(k, text);
+    CHECK(k->build == "make");
+  }
+  // Many rules that need many: each is looked at once.
+  std::string wide = "all: a0\n";
+  for (int i = 0; i < 30; ++i) {
+    for (int k = 0; k < 20; ++k) wide += "a" + std::to_string(i) + (k == 0 ? "" : "x" + std::to_string(k)) + ": a" + std::to_string(i + 1) + " a" + std::to_string(i + 1) + "x3 a" + std::to_string(i + 1) + "x7\n";
+  }
+  test::TempDir w{"wide"};
+  test::write(w / "Makefile", wide + "a30:\n\tg++ a.cpp\n");
+  CHECK(edit::found_build(w.path(), "cpp")->build == "make");
+  // The same for its tests.
+  test::TempDir d{"tests"};
+  test::write(d / "Makefile", "all:\n\tg++ a.cpp\ntest: all\n\t./t\n\tscp log host:\n");
+  CHECK(edit::found_build(d.path(), "cpp")->test.empty());
+}
+
 TEST_CASE("makefile: its first rule is the build only where it is seen to build") {
   struct Case {
     std::string text, build;
@@ -292,8 +362,21 @@ TEST_CASE("new project: a build whose program is not here does not take the plac
     CHECK_MESSAGE(cfg.test_command == test, file);
     CHECK_MESSAGE(cfg.build_command.empty(), file);
   }
-  here.add("uv");
-  test::write(here.d / "f/uv.lock", "");
+  for (const char* p : {"uv", "poetry", "npm", "yarn"}) here.add(p);
+  // Its packages are not here: nothing it starts would be.
+  test::write(here.d / "g/uv.lock", "[[package]]\nname = \"requests\"\n");
+  CHECK(project::load_config(here.made("g", "python"))->test_command == "pytest");
+  test::write(here.d / "h/poetry.lock", "[[package]]\nname = \"requests\"\n");
+  CHECK(project::load_config(here.made("h", "python"))->test_command == "pytest");
+  const std::string package = "{\"scripts\": {\"build\": \"vite build\", \"test\": \"vitest\"}, \"devDependencies\": {\"vite\": \"1\"}}";
+  test::write(here.d / "i/package.json", package);
+  CHECK(project::load_config(here.made("i", "javascript"))->test_command == "node --test");
+  test::write(here.d / "j/package.json", package);
+  test::write(here.d / "j/node_modules/vite/package.json", "{}");
+  CHECK(project::load_config(here.made("j", "javascript"))->test_command == "npm test");
+  test::write(here.d / "k/package.json", "{\"scripts\": {\"test\": \"node t.js\"}}");
+  CHECK(project::load_config(here.made("k", "javascript"))->test_command == "npm test");
+  test::write(here.d / "f/uv.lock", "[[package]]\nname = \"pytest\"\n");
   CHECK(project::load_config(here.made("f", "python"))->test_command == "uv run pytest");
 }
 

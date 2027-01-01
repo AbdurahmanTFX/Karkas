@@ -1864,4 +1864,6 @@
 - The same reader tried to break these repairs and found eight more, repaired in the same way (C-0148): an own command lost when only one of two was edited, `karkas test`
   that changed commands somebody wrote, a fault hidden from `karkas done` by the hook of the AI that got a block, new projects of Java, Lua and others that failed
   before they had code, an unknown first rule of a Makefile that was run. T-0034 went with them: a setting is written without touching any other line.
+- Its last round found four: a Makefile whose `all` uploads something, a language changed after one command was edited, packages that are not installed, and, older than all
+  this, `karkas ai connect codex` and `disconnect` that took other lists and comments out of `.codex/config.toml`. Repaired; after that nobody but their author looked at them.
 - Not done: a real run of `karkas hand`, since it spends the subscription of the user; the clients that are not installed here (Codex, Gemini, Qwen, Cursor, Windsurf) were tried with stand-ins only.
