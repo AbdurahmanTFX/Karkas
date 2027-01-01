@@ -17,6 +17,7 @@
 #include "kk/analysis/code_files.hpp"
 #include "kk/analysis/db.hpp"
 #include "kk/base/error.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/model.hpp"
@@ -233,7 +234,7 @@ VoidResult write_meta(Db& db, const Contents& c, std::vector<std::pair<std::stri
   }
   values.emplace_back("project", c.schema.project.name);
   values.emplace_back("idea", c.schema.project.idea.value);
-  values.emplace_back("order", order.dump());
+  values.emplace_back("order", base::dump_json(order));
   values.emplace_back("updated_at", std::to_string(base::unix_now()));
   auto set = db.q("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)");
   for (const auto& [k, v] : values) {

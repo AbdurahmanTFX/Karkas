@@ -16,6 +16,7 @@
 #include "kk/agents/marking_options.hpp"
 #include "kk/agents/proving_options.hpp"
 #include "kk/base/error.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/edit/marks.hpp"
@@ -172,7 +173,7 @@ void writing(CLI::App& spec, App& app) {
   to->add_option("file", out, "a file (none: the standard output)");
   to->callback([&app] {
     auto idx = open_index(app.root());
-    const auto text = edit::cards_to_json(open_book(*idx)->assembly()).dump(2) + "\n";
+    const auto text = base::dump_json(edit::cards_to_json(open_book(*idx)->assembly()), 2) + "\n";
     if (out.empty()) std::cout << text;
     else if (auto r = base::write_file(out, text); !r) die(r.error().str());
   });

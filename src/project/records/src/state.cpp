@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 
 #include "kk/base/error.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 
@@ -99,7 +100,7 @@ VoidResult StateStore::save_approvals(const ProjectState& s) const {
   json review = json::object();
   for (const auto& [k, v] : s.review) review[k] = v;
   j["review"] = review;
-  return base::write_file(approvals_file(), j.dump(2) + "\n");
+  return base::write_file(approvals_file(), base::dump_json(j, 2) + "\n");
 }
 
 VoidResult StateStore::save_tests(const ProjectState& s) const {
@@ -110,7 +111,7 @@ VoidResult StateStore::save_tests(const ProjectState& s) const {
                 {"build_failed", r.build_failed}, {"failures", r.failures},
                 {"ts", r.ts}};
   }
-  return base::write_file(tests_file(), j.dump(2) + "\n");
+  return base::write_file(tests_file(), base::dump_json(j, 2) + "\n");
 }
 
 VoidResult StateStore::approve_l0(const std::string& hash) {

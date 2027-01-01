@@ -20,6 +20,7 @@
 #include "kk/analysis/db.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/hash.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/project/notes.hpp"
 #include "kk/project/page.hpp"
@@ -131,6 +132,9 @@ FileFacts facts_from_json(const json& j) {
   return f;
 }
 
+// The facts of a file as the index keeps them. Bytes that are no UTF-8 are replaced there, and nobody goes by other names than the next run.
+std::string facts_text(ICodeAnalyzer& analyzer, const CodeFile& f, const std::string& code) { return base::dump_json(facts_to_json(analyzer.analyze(f, code))); }
+
 // Drops the facts nobody will ask for: of old files and other analyzers, all but the newest, as many as there are files.
 VoidResult drop_old_facts(Db& db, const std::vector<CodeFile>& files, const std::string& analyzer_version) {
   for (const char* sql : {"CREATE TEMP TABLE IF NOT EXISTS present(hash TEXT PRIMARY KEY)", "DELETE FROM present"}) {
@@ -195,7 +199,7 @@ Result<UpdateStats> Index::update(const UpdateOptions& opts) {
   // Code facts, cached by content hash.
   IndexFacts facts;
   facts.state = &*state;
-  std::vector<std::pair<std::string, FileFacts>> new_facts;
+  std::vector<std::pair<std::string, std::string>> new_facts;  // as the file of the index has them
   if (opts.analyzer != nullptr) {
     for (const auto& f : files) {
       if (f.foreign) continue;
@@ -204,10 +208,9 @@ Result<UpdateStats> Index::update(const UpdateOptions& opts) {
       if (known == nullptr) {
         auto text = base::read_file(root_ / f.path);
         if (!text) continue;
-        auto ff = opts.analyzer->analyze(f, *text);
-        new_facts.emplace_back(key, ff);
+        const auto& [at, said] = new_facts.emplace_back(key, facts_text(*opts.analyzer, f, *text));
         ++stats.analyzed;
-        known = &(facts_cache_[key] = std::move(ff));
+        known = &(facts_cache_[at] = facts_from_json(json::parse(said)));
       }
       facts.facts[f.path] = *known;
     }
@@ -226,9 +229,9 @@ Result<UpdateStats> Index::update(const UpdateOptions& opts) {
   const Contents contents{*schema, *state, files, facts, issues, check_out.refs, schema->links()};
   auto written = in_transaction(db_, [&]() -> VoidResult {
     if (auto r = tables::clear(db_); !r) return r;
-    for (const auto& [h, ff] : new_facts) {
+    for (const auto& [h, said] : new_facts) {
       auto s = db_.q("INSERT OR REPLACE INTO facts(hash, json) VALUES(?, ?)");
-      s.bind(1, h).bind(2, facts_to_json(ff).dump());
+      s.bind(1, h).bind(2, said);
       if (auto r = s.run(); !r) return std::unexpected(r.error());
     }
     if (!new_facts.empty()) {
@@ -280,7 +283,7 @@ IndexFacts Index::cached_facts(const std::vector<CodeFile>& files, ICodeAnalyzer
     if (const auto* known = stored(f.hash + "@" + version); known != nullptr) {
       facts.facts[f.path] = *known;
     } else if (auto text = base::read_file(root_ / f.path)) {
-      facts.facts[f.path] = analyzer->analyze(f, *text);
+      facts.facts[f.path] = facts_from_json(json::parse(facts_text(*analyzer, f, *text)));
     }
   }
   return facts;

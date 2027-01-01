@@ -13,6 +13,7 @@
 
 #include "kk/base/cancel.hpp"
 #include "kk/base/error.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 
@@ -204,7 +205,7 @@ Result<HttpResponse> RecordingTransport::post(const HttpRequest& req) {
     entry["error"] = r.error().message;
   }
   std::lock_guard lk(mu_);
-  (void)base::append_file(cassette_, entry.dump() + "\n");
+  (void)base::append_file(cassette_, base::dump_json(entry) + "\n");
   return r;
 }
 

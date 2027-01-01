@@ -15,6 +15,7 @@
 
 #include "definitions.hpp"
 #include "kk/analysis/analyzer.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/text.hpp"
 
 extern "C" const TSLanguage* tree_sitter_cpp(void);
@@ -204,10 +205,10 @@ struct Walker {
     std::string kind = (in_class || !qual.empty()) ? "method" : "function";
     if (!qual.empty()) {
       ns.push_back(qual);
-      add(name, kind, line_of(decl), static_cast<int>(params.size()), pure, sig.dump());
+      add(name, kind, line_of(decl), static_cast<int>(params.size()), pure, base::dump_json(sig));
       ns.pop_back();
     } else {
-      add(name, kind, line_of(decl), static_cast<int>(params.size()), pure, sig.dump());
+      add(name, kind, line_of(decl), static_cast<int>(params.size()), pure, base::dump_json(sig));
     }
     (void)definition;
   }

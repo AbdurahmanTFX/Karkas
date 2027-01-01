@@ -96,10 +96,10 @@ Result<RunJournal> RunJournal::open(const fs::path& project_root, RunInfo info) 
   json start = {{"type", "run_start"}, {"ticket", j.info_.ticket}, {"role", j.info_.role},  {"block", j.info_.block},
                 {"provider", j.info_.provider}, {"model", j.info_.model}, {"tier", j.info_.tier},
                 {"attempt", j.info_.attempt}, {"ts", base::unix_now()}, {"pid", base::current_pid()}};
-  if (auto r = base::append_file(j.path_, start.dump() + "\n"); !r) return std::unexpected(r.error());
+  if (auto r = base::append_file(j.path_, base::dump_json(start) + "\n"); !r) return std::unexpected(r.error());
   json marker = start;
   marker["journal"] = j.path_.filename().string();
-  if (auto r = base::write_file(j.marker_, marker.dump()); !r) return std::unexpected(r.error());
+  if (auto r = base::write_file(j.marker_, base::dump_json(marker)); !r) return std::unexpected(r.error());
   return j;
 }
 
@@ -156,7 +156,7 @@ Result<analysis::RunRow> RunJournal::finish(const Tokens& t, double cost, std::i
               {"cache_read_tokens", r.cache_read_tokens}, {"cost_usd", r.cost_usd},
               {"duration_ms", r.duration_ms}, {"steps", r.steps},
               {"outcome", r.outcome},       {"ts", r.ts}};
-  if (auto w = base::append_file(path_, end.dump() + "\n"); !w) return std::unexpected(w.error());
+  if (auto w = base::append_file(path_, base::dump_json(end) + "\n"); !w) return std::unexpected(w.error());
   finished_ = true;
   std::error_code ec;
   fs::remove(marker_, ec);

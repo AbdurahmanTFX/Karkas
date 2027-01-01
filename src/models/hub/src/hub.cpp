@@ -42,7 +42,7 @@ HttpRequest request(std::string_view hub, std::string_view path, const json& bod
                {"x-karkas-protocol", std::to_string(kHubProtocol)},
                {"x-karkas-client", std::string("karkas ") + KARKAS_HUB_CLIENT_VERSION}};
   if (!token.empty()) r.headers.emplace_back("authorization", "Bearer " + std::string(token));
-  r.body = body.is_null() ? std::string() : body.dump();
+  r.body = body.is_null() ? std::string() : base::dump_json(body);
   r.timeout_s = 30;
   return r;
 }

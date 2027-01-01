@@ -14,6 +14,7 @@
 
 #include "kk/analysis/code_files.hpp"
 #include "kk/analysis/index.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/text.hpp"
 #include "kk/guarantees/slice.hpp"
 #include "kk/guarantees/subjects.hpp"
@@ -260,7 +261,7 @@ Result<std::string> find_text(const Book& b, std::string_view task, const FindOp
     return out;
   }
   const auto r = search(b.schema().words, b.subjects(), *t, *profile);
-  return o.json ? to_json(r, b.subjects(), {o.top}).dump(2) + "\n" : to_text(r, b.subjects(), {o.top});
+  return o.json ? base::dump_json(to_json(r, b.subjects(), {o.top}), 2) + "\n" : to_text(r, b.subjects(), {o.top});
 }
 
 Result<std::string> slice_text(const Book& b, std::string_view part, int budget) {

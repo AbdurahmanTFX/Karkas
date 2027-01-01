@@ -383,3 +383,29 @@ TEST_CASE("index: what a function writes and whether other files see it is kept 
   CHECK(up.writes == std::vector<std::string>{"g_n"});
   CHECK(up.hidden);
 }
+
+TEST_CASE("index: bytes that are no UTF-8 in the names of a file end nothing, and a later run reads what the first one used") {
+  struct Once : analysis::ICodeAnalyzer {
+    std::string checked;  // the name the checks were given
+    analysis::FileFacts analyze(const analysis::CodeFile&, std::string_view) override {
+      analysis::FileFacts out;
+      out.symbols.push_back({"caf\xe9", "var", 1});
+      out.refs.push_back({1, "include", "\xc3.h"});
+      out.defs.push_back({.name = "caf\xe9", .kind = "data", .from = 1, .to = 1, .hash = "h"});
+      return out;
+    }
+    analysis::CheckOutput check(const project::Schema&, const analysis::IndexFacts& f) override {
+      checked = f.facts.at("a.c").symbols.at(0).name;
+      return {};
+    }
+  } first, second;
+  test::TempDir d("index_bytes");
+  test::write(d / "project.ksl", "@project x\nlang    cpp\n");
+  test::write(d / "a.c", "int x;\n");
+  test::write(d / "blocks/code/block.ksl", "@block code\npurpose all\nkind    leaf\nthread  any\nfiles   ./\nbox     open\n");
+  REQUIRE(open_index(d.path())->update({false, &first}));
+  test::write(d / "blocks/code/block.ksl", "@block code\npurpose the whole code\nkind    leaf\nthread  any\nfiles   ./\nbox     open\n");
+  REQUIRE(open_index(d.path())->update({false, &second}));  // from the file of the index
+  CHECK(first.checked == "caf\xef\xbf\xbd");
+  CHECK(second.checked == first.checked);
+}
