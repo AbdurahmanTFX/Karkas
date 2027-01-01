@@ -76,6 +76,25 @@ void cpp_definitions(TSNode root, std::string_view src, FileFacts& out);
 // Ring { ... }" the name (T-0012). Every place stays where it was.
 void blank_declaration_macros(std::string& code);
 
+// An #if whose branches do not close the braces they open, with its lines and its conditions.
+struct Conditional {
+  int from = 0, to = 0;
+  std::string lines;
+};
+// The code as the preprocessor hands it on, with one branch of each such #if: to the parser "#ifdef A\n if (a) {\n#else\n if (b) {\n#endif" opens
+// two braces, and the function around it has no end. Of two #ifs with the same condition the same branch is kept. The first text is the whole
+// code, the others have the branches it left out with the definitions around them, blanks elsewhere; every place stays where it was. Empty where
+// every branch closes what it opens, or the braces have no end all the same.
+std::vector<std::string> ways_through(std::string_view code, std::vector<Conditional>& open);
+// The facts of one text, and the lines the parser did not follow.
+struct Parsed {
+  FileFacts facts;
+  std::vector<std::pair<int, int>> broken;
+};
+// What the texts hold, each thing once. Of `before`, the facts of the code as it is written, comes what none of them has, unless it stands in a
+// definition one of them has whole.
+FileFacts joined(std::vector<Parsed> ways, const std::vector<Conditional>& open, FileFacts before);
+
 // A definition a tag query found: its node (with an export around it), its name with its owner, its kind.
 struct TagDef {
   TSNode node{};

@@ -338,3 +338,17 @@ TEST_CASE("cut: it does not say that nobody calls a piece others bring in (ADR 0
   said = edit::to_text(c.cut({"price.py"}));
   CHECK_MESSAGE(base::contains(said, "nobody outside brings it in or calls it by name\n"), said);
 }
+
+TEST_CASE("cut: a C function whose brace opens in both branches of an #if is a function of the piece") {
+  const Code c;
+  c.file("src/level.h", "#pragma once\nint level_of(int n);\nint spare(void);\n");
+  c.file("src/level.c",
+         "#include \"level.h\"\n#include \"util.h\"\nint level_of(int n) {\n#ifdef OLD_LEVELS\n  if (log_old(n)) {\n#else\n  if (log_new(n)) {\n#endif\n    n = n + 1;\n  }\n  return n;\n}\n"
+         "int spare(void) { return 0; }\n");
+  c.file("src/util.h", "#pragma once\nint log_old(int n);\nint log_new(int n);\n");
+  c.file("src/util.c", "#include \"util.h\"\nint log_old(int n) { return n; }\nint log_new(int n) { return n; }\n");
+  c.file("src/main.c", "#include \"level.h\"\nint main(void) { return level_of(3); }\n");
+  const auto cut = c.cut({"level_of"});
+  CHECK_MESSAGE(text(cut.border) == "in level level_of(int) -> int src/level.c:3 from src/main.c\nout code log_new(int) -> int src/util.c:3 from src/level.c\nout code log_old(int) -> int src/util.c:2 from src/level.c\n",
+                text(cut.border));
+}

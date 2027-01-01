@@ -428,10 +428,13 @@ std::string plain_macros(std::string_view content) {
   return out;
 }
 
-}  // namespace
+void broken_lines(TSNode n, std::vector<std::pair<int, int>>& out) {
+  if (!ts_node_has_error(n)) return;
+  if (ts_node_is_missing(n) || type_of(n) == "ERROR") out.emplace_back(line_of(n), static_cast<int>(ts_node_end_point(n).row) + 1);
+  for (std::uint32_t i = 0; i < ts_node_child_count(n); ++i) broken_lines(ts_node_child(n, i), out);
+}
 
-FileFacts analyze_cpp(std::string_view text, bool api) {
-  auto content = plain_macros(text);
+Parsed parsed(std::string content, bool api) {
   blank_declaration_macros(content);
   TSParser* parser = ts_parser_new();
   ts_parser_set_language(parser, tree_sitter_cpp());
@@ -439,13 +442,29 @@ FileFacts analyze_cpp(std::string_view text, bool api) {
   Walker w;
   w.src = content;
   w.api = api;
+  Parsed out;
   if (tree != nullptr) {
-    w.walk(ts_tree_root_node(tree), false);
-    cpp_definitions(ts_tree_root_node(tree), content, w.facts);
+    const TSNode root = ts_tree_root_node(tree);
+    broken_lines(root, out.broken);
+    w.walk(root, false);
+    cpp_definitions(root, content, w.facts);
     ts_tree_delete(tree);
   }
   ts_parser_delete(parser);
-  return std::move(w.facts);
+  out.facts = std::move(w.facts);
+  return out;
+}
+
+}  // namespace
+
+FileFacts analyze_cpp(std::string_view text, bool api) {
+  const auto content = plain_macros(text);
+  auto written = parsed(content, api);
+  if (written.broken.empty()) return std::move(written.facts);
+  std::vector<Conditional> open;
+  std::vector<Parsed> ways;
+  for (auto& way : ways_through(content, open)) ways.push_back(parsed(std::move(way), api));
+  return ways.empty() ? std::move(written.facts) : joined(std::move(ways), open, std::move(written.facts));
 }
 
 }  // namespace kk::analysis
