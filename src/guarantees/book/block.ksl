@@ -41,7 +41,7 @@ give    book.G1 stores(assembly) ev=Book::open at=8b9883b4146b66ff
 give    book.G2 reports(marking_state, reader) ev=overview_text at=ce935cf51124574b
 give    book.G3 reports(formula, reader) ev=card_text at=64f235f89a1a3886
 give    book.G4 reports(dependent, reader) ev=card_text at=64f235f89a1a3886
-give    book.G5 reports(search_answer, reader) ev=find_text at=f7f4ba85b493c0ba
+give    book.G5 reports(search_answer, reader) ev=find_text at=3ea4e84e05681a3e
 give    book.G6 reports(slice, reader) ev=slice_text at=e5615ae8c026d2fe
 give    book.G7 reports(dictionary, reader) ev=words_text at=a81fe894f8fb96f2
 give    book.G8 builds(formula_sheet) ev=sheet_of at=304fc8c52818bce1
