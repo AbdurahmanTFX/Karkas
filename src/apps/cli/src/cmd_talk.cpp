@@ -41,7 +41,8 @@ const std::vector<std::string> kLooking = {"kk_view",         "kk_locate",      
 
 std::vector<agents::Tool> tools_of(const mcp::Server& server) {
   std::vector<agents::Tool> out;
-  for (const auto& t : json::parse(server.tools_json()).at("tools")) {
+  const auto listed = json::parse(server.tools_json());  // has a name: a part of a temporary is gone before the loop begins, up to GCC 14
+  for (const auto& t : listed.at("tools")) {
     out.push_back({t.at("name").get<std::string>(), t.value("description", ""), t.at("inputSchema").dump()});
   }
   return out;
