@@ -1867,3 +1867,18 @@
 - Its last round found four: a Makefile whose `all` uploads something, a language changed after one command was edited, packages that are not installed, and, older than all
   this, `karkas ai connect codex` and `disconnect` that took other lists and comments out of `.codex/config.toml`. Repaired; after that nobody but their author looked at them.
 - Not done: a real run of `karkas hand`, since it spends the subscription of the user; the clients that are not installed here (Codex, Gemini, Qwen, Cursor, Windsurf) were tried with stand-ins only.
+
+## Four repairs from a look at the whole (2027-01-01)
+
+- **A copy did not build where the system has no fmt**: the facts block had it in `TEST_LIBS` only. Tried with the headers of the system hidden; `own_schema_test.cpp` now holds every
+  block to the libraries its own code includes.
+- **With GCC 14 the places of the blocks were lost** and the assistant of `karkas talk` had no tools: two loops ran over a part of a temporary, which lives as long as the loop only from GCC 15
+  on. The preset `asan` compiles with `-fno-range-for-ext-temps`, so a newer GCC shows such a loop too.
+- **`karkas approve` wrote `virtual ... = 0;` behind any line with `= 0;`**: a field, a constant, a counter. Now the statement is read (`declared_fn_test.cpp`); where the place is unclear
+  nothing is written and the worker of the block adds it.
+- **`kk_cut` left out C functions whose brace opens in both branches of an `#if`**: they were missing from the facts, with the symbols behind them. Such a file is read with one branch of each
+  such `#if` at a time (`branches_test.cpp`), which takes up to twice as long, once. SQLite's amalgamation gives 400 functions more.
+- A second reader tried to break them in three rounds and found 27 things, most of them broken by the repairs themselves; repaired with a test each. What was repaired after the third round nobody
+  but its author looked at; the random programs of the reader were run on it.
+- Left: a file in which one function closes its braces in no reading (a macro holds them) is read as before; with several `#if`s that open and close namespaces over each other a call may still be
+  missing (4 of 140 random programs). Noted: T-0035, a byte that is no UTF-8 in a signature ends the program.
