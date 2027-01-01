@@ -108,3 +108,58 @@ TEST_CASE("branches: where no way closes the braces the file is read as it is wr
   CHECK_MESSAGE(defs.find("function before 1-1") != std::string::npos, defs);
   CHECK_MESSAGE(defs.find("function last 10-10") != std::string::npos, defs);
 }
+
+// What a second reader found in this repair.
+TEST_CASE("branches: a namespace or extern C that stands in an #if stays the place of what it holds") {
+  const auto scopes = [](const std::string& text) {
+    std::string out;
+    for (const auto& s : analysis::analyze_cpp(text, true).symbols) out += "[" + s.scope + "] " + s.name + " ";
+    return out;
+  };
+  const std::string body = "int mid();\nint end();\n";
+  const std::string other = "int first(int n) {\n#ifdef OLD\n  if (a_ready()) {\n#else\n  if (b_ready()) {\n#endif\n    n = 2;\n  }\n  return n;\n}\n";
+  for (const std::string when : {"__cplusplus", "USE_NS"}) {
+    const std::string begin = "#ifdef " + when + "\nnamespace lib {\n#endif\n", end = "#ifdef " + when + "\n}\n#endif\n";
+    CHECK(scopes(begin + body + end) == "[lib] mid [lib] end ");
+    CHECK(scopes(begin + body + other + end) == "[lib] mid [lib] end [lib] first ");
+    CHECK(scopes("#ifdef " + when + "\nnamespace lib {\nextern \"C\" {\n#endif\n" + body + other + "#ifdef " + when + "\n}\n}\n#endif\n") == "[lib] mid [lib] end [lib] first ");
+    CHECK(scopes(begin + "int one();\n" + other + end) == "[lib] one [lib] first ");
+  }
+  CHECK(scopes("#ifdef __cplusplus\nextern \"C\" {\n#endif\n" + body + other + "#ifdef __cplusplus\n}\n#endif\n") == "[] mid [] end [] first ");
+}
+
+TEST_CASE("branches: a change changes the hash also where no text had the branch") {
+  std::string many = "int first(int n) {\n";
+  for (int i = 0; i < 90; ++i) many += std::string(i == 0 ? "#if" : "#elif") + " A" + std::to_string(i) + "\n  if (f" + std::to_string(i) + "(1)) {\n";
+  many += "#endif\n    n = 2;\n  }\n  return n;\n}\n";
+  CHECK(definitions(many).starts_with("function first 1-186: f0 f1 f10 "));
+  CHECK(hash_of(base::replace_all(many, "f85(1)", "f85(2)"), "first") != hash_of(many, "first"));
+  const std::string unclosed = "int first(int n) {\n#if A\n  if (a_ready(1)) {\n#endif\n  return b_ready();\n}\n";
+  CHECK(definitions(unclosed) == "function first 1-6: a_ready b_ready\n");
+  CHECK(hash_of(base::replace_all(unclosed, "a_ready(1)", "a_ready(2)"), "first") != hash_of(unclosed, "first"));
+  const std::string loose = "#ifdef USE_NS\nnamespace lib {\nREGISTER(ring, 1);\n#endif\nint mid() { return 1; }\nint end() { return 2; }\n#ifdef USE_NS\n}\n#endif\n";
+  const auto rest = [](const std::string& text) { return analysis::analyze_cpp(text, true).rest; };
+  CHECK(rest(loose).size() == 16);
+  CHECK(rest(base::replace_all(loose, "ring, 1", "ring, 2")) != rest(loose));
+  CHECK(rest(kInside) == rest("int second(void) { return 1; }\n"));  // nothing stands outside of a definition
+}
+
+TEST_CASE("branches: the hash of a function does not hang on the functions above it") {
+  const std::string above = "int above(int n) {\n#ifdef OLD\n  if (c_ready()) {\n#else\n  while (c_ready()) {\n#endif\n    n = 2;\n  }\n  return n;\n}\n";
+  const auto alone = hash_of(kInside, "first");
+  CHECK(hash_of(above + kInside, "first") == alone);
+  CHECK(hash_of(base::replace_all(above, "#ifdef", "#ifndef") + kInside, "first") == alone);
+  CHECK(hash_of(base::replace_all(kInside, "first", "other"), "other") == alone);  // as of every definition: its own name is not in it
+  const std::string holder = "struct Ring {\n  int n;\n" + kInside + "};\n";
+  CHECK(hash_of(holder, "Ring") == hash_of(base::replace_all(holder, "a_ready", "x_ready"), "Ring"));  // a type is hashed without its methods
+}
+
+TEST_CASE("branches: an #if without an #else in one function, one that is always taken in another") {
+  CHECK(definitions("int one(int n) {\n#if A\n  if (a_ready()) {\n#elif B\n  if (b_ready()) {\n#endif\n    n = 2;\n  }\n  return n;\n}\nint two(int n) {\n#if C\n  if (c_ready()) {\n#endif\n    n = 2;\n"
+                    "#if C\n  }\n#endif\n  return n;\n}\n") == "function one 1-10: a_ready b_ready\nfunction two 11-20: c_ready\n");
+}
+
+TEST_CASE("branches: a comment that goes on behind the line of an #if") {
+  CHECK(definitions("int first(int n) {\n#ifdef OLD /* before {\n  2.0 { */\n  if (a_ready()) {\n#else\n  if (b_ready()) {\n#endif\n    n = 2;\n  }\n  return n;\n}\nint last(void) { return 2; }\n") ==
+        "function first 1-11: a_ready b_ready\nfunction last 12-12: \n");
+}

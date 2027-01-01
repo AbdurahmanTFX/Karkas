@@ -1,5 +1,6 @@
 // Branches of an #if that do not close the braces they open: "#ifdef A\n if (a) {\n#else\n if (b) {\n#endif ... }".
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <iterator>
 #include <map>
@@ -21,7 +22,7 @@ namespace kk::analysis {
 
 namespace {
 
-constexpr std::size_t kMaxWays = 16;  // of one place
+constexpr std::size_t kMaxWays = 64;  // of one place
 
 struct Condition {
   std::string name;  // "": always true, the #else
@@ -34,22 +35,43 @@ struct Branch {
   int depth = 0, low = 0;                  // the braces it leaves open; below 0: it closes those of others
   std::vector<std::size_t> inner;          // the #ifs in it
   bool seen = false;                       // one of the texts has it
+  bool place = false;                      // what it leaves open is a namespace or extern "C"
 };
 
 struct Group {
   std::vector<Branch> branches;
   std::size_t end = 0;    // behind the #endif
   bool open = false;      // a branch does not close what it opens, or closes what it did not open
+  bool one_of = false;    // #if, #elif and no #else, and each opens the same: one of them is always there
+  bool border = false;    // it only begins or ends a namespace or extern "C"
   bool language = false;  // #ifdef __cplusplus / extern "C" { / #endif, or its end: the code is the same without it
   [[nodiscard]] std::size_t begin() const { return branches.front().line; }
 };
 
+// A line of the preprocessor without its comments.
+std::string without_comments(std::string_view line) {
+  std::string out;
+  for (std::size_t i = 0; i < line.size(); ++i) {
+    const auto rest = line.substr(i);
+    if (rest.starts_with("//")) break;
+    if (rest.starts_with("/*")) {
+      const auto end = line.find("*/", i + 2);
+      if (end == npos) break;
+      i = end + 1;
+      out += ' ';
+    } else {
+      out += line[i];
+    }
+  }
+  return out;
+}
+
 // "defined(A)", "defined A" and "A" are one condition, and so are "!A" and its opposite.
 Condition condition(std::string_view word, std::string_view rest) {
   if (word == "else") return {};
-  static const std::regex comment(R"(/\*.*?\*/|//.*)"), defined(R"(\bdefined\s*(\(\s*(\w+)\s*\)|(\w+)))"), blank(R"([\s\\]+)");
-  auto s = std::regex_replace(std::string(rest), comment, " ");
-  s = std::regex_replace(std::regex_replace(s, defined, "$2$3"), blank, "");
+  static const std::regex defined(R"(\bdefined\s*(\(\s*(\w+)\s*\)|(\w+)))");
+  auto s = std::regex_replace(without_comments(rest), defined, "$2$3");
+  std::erase_if(s, [](char c) { return c == '\\' || std::isspace(static_cast<unsigned char>(c)) != 0; });
   Condition out{s, !word.ends_with("ndef")};
   const auto one = [](std::string_view x) { return !x.empty() && std::ranges::all_of(x, word_char); };
   for (;;) {
@@ -70,11 +92,18 @@ class Ways {
   explicit Ways(std::string_view code) : code_(code) { read(); }
 
   // The first text is the whole code with one branch of each such #if. The others have what it left out, each only the definitions around it: a
-  // large file is not read again for every branch.
+  // large file is not read again for every branch. Where such #ifs only begin and end a namespace the parser finds its way by itself.
   std::vector<std::string> texts() {
-    if (std::ranges::all_of(open_, [&](std::size_t g) { return groups_[g].language; })) return {};
-    auto ground = text(0, code_.size(), {}, false);
-    if (!closed(ground)) return {};
+    if (std::ranges::all_of(open_, [&](std::size_t g) { return groups_[g].border; })) return {};
+    std::string ground;
+    for (const auto& [places, even] : {std::pair(true, true), std::pair(true, false), std::pair(false, true), std::pair(false, false)}) {
+      places_kept_ = places;
+      even_first_ = even;
+      ground = text(0, code_.size(), {}, false);
+      if (closed(ground)) break;
+      ground.clear();
+    }
+    if (ground.empty()) return {};
     took();
     std::vector<std::vector<std::string>> parts;  // of each place
     const auto places = places_of(ground);
@@ -95,10 +124,7 @@ class Ways {
   [[nodiscard]] std::vector<Conditional> conditionals() const {
     std::vector<Conditional> out;
     for (const auto& g : groups_) {
-      if (!g.open || g.language) continue;
-      Conditional c{line_of(g.begin()), line_of(g.end), {}};
-      for (const auto& b : g.branches) c.lines += (b.when.holds ? " " : " !") + b.when.name;
-      out.push_back(std::move(c));
+      if (g.open && !g.language) out.push_back({line_of(g.begin()), line_of(g.end)});
     }
     return out;
   }
@@ -139,18 +165,55 @@ class Ways {
       open_.push_back(i);
       behind = groups_[i].end;
     }
+    const auto of_c = [&](const Group& g) { return g.branches.front().when.name == "__cplusplus" && g.branches.front().when.holds; };
+    const bool only_c = std::ranges::all_of(groups_, [&](const Group& g) { return !of_c(g) || !g.branches.front().place || kinds(g.branches.front()) == "ws{"; });
+    for (auto& g : groups_) g.language = only_c && g.border && of_c(g);
   }
 
   void end(Group& g, const Token& t) const {
     g.end = t.to;
     if (!g.branches.back().when.name.empty()) g.branches.push_back({{}, t.from, t.from, t.from});  // none of them
     g.open = std::ranges::any_of(g.branches, [](const Branch& b) { return b.depth != 0 || b.low < 0; });
-    if (!g.open || g.branches.size() != 2 || g.branches[0].when.name != "__cplusplus" || g.branches[1].from != g.branches[1].to) return;
-    Tokens in(code_.substr(0, g.branches[0].to));
-    in.go(g.branches[0].from);
-    std::string kinds;
-    for (Token x = in.next(); x.kind != 0; x = in.next()) kinds += x.kind;
-    g.language = kinds == "ws{" || kinds == "}";
+    if (!g.open) return;
+    for (auto& b : g.branches) {
+      b.seen = kinds(b).empty();  // there is nothing to read in it
+      b.place = b.low == 0 && b.depth > 0 && begins_places(b);
+    }
+    const auto& first = g.branches.front();
+    const bool no_else = g.branches.back().line == g.branches.back().to;
+    g.one_of = no_else && g.branches.size() > 2 && std::all_of(g.branches.begin(), std::prev(g.branches.end()), [&](const Branch& b) { return b.depth == first.depth && b.low == first.low; });
+    const auto all = kinds(first);
+    const bool ends = !all.empty() && all.find_first_not_of('}') == std::string::npos;
+    const bool begins = first.place && std::ranges::count(all, '{') == first.depth && all.ends_with('{') && all.find_first_of(";(=") == std::string::npos;
+    g.border = g.branches.size() == 2 && g.branches[1].seen && (begins || ends);
+  }
+
+  // The kinds of its words and signs.
+  [[nodiscard]] std::string kinds(const Branch& b) const {
+    std::string out;
+    Tokens in(code_.substr(0, b.to));
+    in.go(b.from);
+    for (Token t = in.next(); t.kind != 0; t = in.next()) out += t.kind;
+    return out;
+  }
+
+  // Every brace it leaves open is one of a namespace or of extern "C".
+  [[nodiscard]] bool begins_places(const Branch& b) const {
+    std::vector<bool> braces;
+    Tokens in(code_.substr(0, b.to));
+    in.go(b.from);
+    bool place = false;  // the statement says so
+    char last = 0;
+    for (Token t = in.next(); t.kind != 0; last = t.kind, t = in.next()) {
+      const auto word = code_.substr(t.from, t.to - t.from);
+      if (t.kind == 'w' && word == "namespace") place = true;
+      if (t.kind == 's' && last == 'w') place = true;
+      if (t.kind == '(' || t.kind == '=') place = false;
+      if (t.kind == '{') braces.push_back(place);
+      if (t.kind == '}' && !braces.empty()) braces.pop_back();
+      if (t.kind == '{' || t.kind == '}' || t.kind == ';') place = false;
+    }
+    return std::ranges::all_of(braces, [](bool x) { return x; });
   }
 
   static void brace(Branch& b, int n) {
@@ -205,8 +268,9 @@ class Ways {
     while (out.size() < kMaxWays) {
       const auto wanted = first_unseen(here);
       if (!wanted) break;
-      for (const bool others : {true, false}) {
-        auto part = text(from, to, *wanted, others);
+      for (const int how : {0, 1, 2}) {  // with other new branches, alone, and with its braces closed at the #endif
+        auto part = text(from, to, *wanted, how == 0);
+        if (how == 2) end_braces(part, from, wanted->back());
         if (!closed(part)) continue;
         took();
         out.push_back(std::move(part));
@@ -217,11 +281,24 @@ class Ways {
     return out;
   }
 
+  // What a branch opens and no other code closes ends with it: its calls are read all the same.
+  void end_braces(std::string& part, std::size_t base, const std::pair<std::size_t, std::size_t>& of) const {
+    const auto& g = groups_[of.first];
+    const auto& b = g.branches[of.second];
+    const auto many = static_cast<std::size_t>(std::max(b.depth, 0));
+    if (b.low < 0 || many > 6 || g.end < base + 6 || g.end - base > part.size()) return;  // "#endif" has six places
+    part.replace(part.find_last_not_of('\n', g.end - base - 1) + 1 - many, many, std::string(many, '}'));
+  }
+
   // The code from `from` to `to` with the branches `wanted` leads to; `news`: of the other #ifs too a branch that was not read yet.
   std::string text(std::size_t from, std::size_t to, const Path& wanted, bool news) {
     truth_ = {{"0", false}, {"1", true}};
     taken_.clear();
     for (const auto& [g, b] : wanted) choose(groups_[g], b);
+    for (const auto& g : groups_) {
+      const auto place = std::ranges::find(g.branches, true, &Branch::place);
+      if (places_kept_ && g.open && !g.language && place != g.branches.end()) choose(g, static_cast<std::size_t>(place - g.branches.begin()));
+    }
     std::string out(code_.substr(from, to - from));
     for (const auto& g : groups_) {  // the #endif of this one is elsewhere
       if (g.open || g.end <= from || g.begin() >= to || (g.begin() >= from && g.end <= to)) continue;
@@ -278,7 +355,7 @@ class Ways {
     }
     const auto first = [&](const auto& like) { return std::ranges::find_if(may, [&](std::size_t b) { return like(g.branches[b]); }); };
     auto at = news ? first([&](const Branch& b) { return !b.seen || first_unseen(b.inner); }) : may.end();
-    if (at == may.end()) at = first([](const Branch& b) { return b.depth == 0 && b.low == 0; });
+    if (at == may.end() && even_first_ && !g.one_of) at = first([](const Branch& b) { return b.depth == 0 && b.low == 0; });
     return at != may.end() ? *at : may.empty() ? g.branches.size() - 1 : may.front();
   }
 
@@ -311,7 +388,9 @@ class Ways {
   std::vector<Group> groups_;      // by their #if
   std::vector<std::size_t> open_;  // that do not close their braces, in no other of this kind
   std::map<std::string, bool, std::less<>> truth_;
-  Path taken_;  // in the last text
+  Path taken_;                // in the last text
+  bool places_kept_ = true;  // the branch that begins a namespace is taken where nothing else is said,
+  bool even_first_ = true;   // else one that leaves no brace open
 };
 
 void add(std::vector<std::string>& to, const std::vector<std::string>& more, bool sorted) {
@@ -321,16 +400,32 @@ void add(std::vector<std::string>& to, const std::vector<std::string>& more, boo
   if (sorted) std::ranges::sort(to);
 }
 
-// A definition and what its hash is made of.
 struct Joined {
   DefFact fact;
-  std::vector<std::string> hashes;
   int way = 0;        // the last text it was in
   bool whole = true;  // in one of them the parser followed all of it
 };
 
-std::string one_hash(const std::vector<std::string>& of) {
-  return of.empty() ? std::string() : of.size() == 1 ? of.front() : base::xxh3_hex(base::join(of, "\n"));
+// Its lines without those in `without`, no comments, `own` left out: the hash of code that no single text has as it is.
+std::string hash_of_lines(std::string_view code, int from, int to, const std::vector<std::pair<int, int>>& without, std::string_view own) {
+  std::string out;
+  Tokens in(code);
+  int line = 1;
+  std::size_t at = 0;
+  for (; line < from && at < code.size(); ++line) at = std::min(code.find('\n', at), code.size() - 1) + 1;
+  in.go(at);
+  for (Token t = in.next(true); t.kind != 0; t = in.next(true)) {
+    line += static_cast<int>(std::ranges::count(code.substr(at, t.from - at), '\n'));
+    at = t.from;
+    if (line > to) break;
+    if (std::ranges::any_of(without, [&](const std::pair<int, int>& x) { return x.first <= line && line <= x.second; })) continue;
+    const auto said = code.substr(t.from, t.to - t.from);
+    if (t.kind == '#') out += base::join(base::split_ws(without_comments(said)), " ");
+    else if (t.kind == 'w' && said == own) out += '\x02';
+    else out += said;
+    out += '\x1f';
+  }
+  return base::xxh3_hex(out);
 }
 
 bool meet(const DefFact& a, int from, int to) { return a.from <= to && from <= a.to; }
@@ -339,19 +434,18 @@ bool meet(const DefFact& a, int from, int to) { return a.from <= to && from <= a
 
 std::vector<std::string> ways_through(std::string_view code, std::vector<Conditional>& open) {
   Ways ways(code);
+  auto out = ways.texts();
   open = ways.conditionals();
-  return ways.texts();
+  return out;
 }
 
-FileFacts joined(std::vector<Parsed> ways, const std::vector<Conditional>& open, FileFacts before) {
+FileFacts joined(std::vector<Parsed> ways, const std::vector<Conditional>& open, FileFacts before, std::string_view code) {
   FileFacts out;
   std::vector<Joined> defs;
   std::map<std::string, std::vector<std::size_t>, std::less<>> by_name;
-  std::vector<std::string> rest;
   const auto put = [&](DefFact d, int way, bool whole) {
     by_name[d.kind + " " + d.name].push_back(defs.size());
-    auto hash = d.hash;
-    defs.push_back({std::move(d), {std::move(hash)}, way, whole});
+    defs.push_back({std::move(d), way, whole});
   };
   const auto same = [&](const DefFact& d, int way) -> Joined* {
     const auto it = by_name.find(d.kind + " " + d.name);
@@ -373,18 +467,17 @@ FileFacts joined(std::vector<Parsed> ways, const std::vector<Conditional>& open,
       if (whole || !j->whole) {  // where the parser lost its way the end of a function is a guess
         f.from = j->whole == whole ? std::min(f.from, d.from) : d.from;
         f.to = j->whole == whole ? std::max(f.to, d.to) : d.to;
+        if (whole && !j->whole) f.hash = d.hash;
       }
       j->way = way;
       j->whole = j->whole || whole;
       f.hidden = f.hidden && d.hidden;
-      add(j->hashes, {d.hash}, false);
       add(f.calls, d.calls, true);
       add(f.uses, d.uses, true);
       add(f.also, d.also, false);
       add(f.flows, d.flows, true);
       add(f.writes, d.writes, true);
     }
-    if (!w.rest.empty()) add(rest, {w.rest}, false);
   }
   std::map<int, int> whole;  // the lines of such definitions, by the first
   for (const auto& j : defs) {
@@ -412,26 +505,47 @@ FileFacts joined(std::vector<Parsed> ways, const std::vector<Conditional>& open,
     }
     put(std::move(d), 0, false);
   }
-  for (const auto& c : open) {
-    bool inside = false;
-    for (auto& j : defs) {
-      if (!meet(j.fact, c.from, c.to)) continue;
-      j.hashes.push_back(c.lines);
-      inside = true;
+  // A definition such an #if stands in, or that begins in one: no text has all of it. Its hash is that of its lines, with the lines of the #if.
+  const auto inside = [&](int from, int to, const Joined* but) {  // the definitions in these lines
+    std::vector<std::pair<int, int>> lines;
+    for (const auto& j : defs) {
+      if (&j != but && from <= j.fact.from && j.fact.to <= to && (but == nullptr || j.fact.from > but->fact.from || j.fact.to < but->fact.to)) lines.emplace_back(j.fact.from, j.fact.to);
     }
-    if (!inside) rest.push_back(c.lines);
+    return lines;
+  };
+  const auto parted = [](const DefFact& f, const Conditional& c) { return meet(f, c.from, c.to) && !(c.from < f.from && f.to < c.to); };
+  std::vector<std::string> hashes(defs.size());
+  for (std::size_t i = 0; i < defs.size(); ++i) {
+    const auto& f = defs[i].fact;
+    std::vector<std::pair<int, int>> without;
+    int from = f.from, to = f.to;
+    bool is = false;
+    for (const auto& c : open) {
+      if (!parted(f, c)) continue;
+      if (f.kind == "type" && without.empty()) without = inside(f.from, f.to, &defs[i]);
+      if (std::ranges::any_of(without, [&](const std::pair<int, int>& x) { return x.first <= c.from && c.to <= x.second; })) continue;  // of a method
+      is = true;
+      from = std::min(from, c.from);
+      to = std::max(to, c.to);
+    }
+    if (is) hashes[i] = hash_of_lines(code, from, to, without, std::string_view(f.name).substr(f.name.rfind(':') + 1));
   }
-  for (auto& j : defs) {
-    j.fact.hash = one_hash(j.hashes);
-    out.defs.push_back(std::move(j.fact));
+  std::vector<std::string> rest;
+  if (!ways.front().facts.rest.empty()) rest.push_back(ways.front().facts.rest);
+  for (const auto& c : open) {
+    if (std::ranges::none_of(defs, [&](const Joined& j) { return parted(j.fact, c); })) rest.push_back(hash_of_lines(code, c.from, c.to, inside(c.from, c.to, nullptr), {}));
   }
-  out.rest = one_hash(rest);
+  for (std::size_t i = 0; i < defs.size(); ++i) {
+    if (!hashes[i].empty()) defs[i].fact.hash = std::move(hashes[i]);
+    out.defs.push_back(std::move(defs[i].fact));
+  }
+  out.rest = rest.size() > 1 ? base::xxh3_hex(base::join(rest, "\n")) : rest.empty() ? std::string() : rest.front();
   // A symbol or a call several texts have is one; two in one text are two.
-  std::set<std::tuple<std::string, std::string, int, std::string, std::string>> had;
+  std::set<std::tuple<std::string, std::string, int, std::string, std::string>> had;  // a symbol without its scope: a namespace may be left out
   const auto take = [&](FileFacts& from, bool all) {
     auto now = had;
     for (auto& s : from.symbols) {
-      std::tuple key(s.kind, s.name, s.line, s.scope, s.signature);
+      std::tuple key(s.kind, s.name, s.line, std::string(), s.signature);
       if (had.contains(key) || (!all && known(s.line))) continue;
       now.insert(std::move(key));
       out.symbols.push_back(std::move(s));

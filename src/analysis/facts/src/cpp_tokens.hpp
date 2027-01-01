@@ -32,10 +32,10 @@ class Tokens {
       if (i_ >= s_.size()) return {s_.size(), s_.size(), 0};
       const auto line = i_;
       if (s_[i_] == '#' && first_of_line()) {
-        end_of_line();
+        end_of_line(true);
         if (lines) return {line, i_, '#'};
       } else if (s_.substr(i_).starts_with("//")) {
-        end_of_line();
+        end_of_line(false);
       } else if (s_.substr(i_).starts_with("/*")) {
         const auto end = s_.find("*/", i_ + 2);
         i_ = end == npos ? s_.size() : end + 2;
@@ -67,9 +67,20 @@ class Tokens {
     const auto line = i_ == 0 ? 0 : s_.rfind('\n', i_ - 1) + 1;
     return s_.substr(line, i_ - line).find_first_not_of(" \t") == npos;
   }
-  void end_of_line() {  // a line that ends with a backslash goes on
+  // A line that ends with a backslash goes on, and so does one of the preprocessor with a comment that does not end in it.
+  void end_of_line(bool comments) {
+    bool quoted = false;
     for (; i_ < s_.size() && s_[i_] != '\n'; ++i_) {
-      if (s_[i_] == '\\') i_ += s_.substr(i_ + 1).starts_with("\r\n") ? 2 : 1;
+      if (s_[i_] == '\\') {
+        i_ += s_.substr(i_ + 1).starts_with("\r\n") ? 2 : 1;
+      } else if (comments && s_[i_] == '"') {
+        quoted = !quoted;
+      } else if (comments && !quoted && s_.substr(i_).starts_with("//")) {
+        comments = false;
+      } else if (comments && !quoted && s_.substr(i_).starts_with("/*")) {
+        const auto end = s_.find("*/", i_ + 2);
+        i_ = end == npos ? s_.size() : end + 1;
+      }
     }
     i_ = std::min(i_, s_.size());
   }

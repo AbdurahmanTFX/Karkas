@@ -464,7 +464,7 @@ FileFacts analyze_cpp(std::string_view text, bool api) {
   std::vector<Conditional> open;
   std::vector<Parsed> ways;
   for (auto& way : ways_through(content, open)) ways.push_back(parsed(std::move(way), api));
-  return ways.empty() ? std::move(written.facts) : joined(std::move(ways), open, std::move(written.facts));
+  return ways.empty() ? std::move(written.facts) : joined(std::move(ways), open, std::move(written.facts), content);
 }
 
 }  // namespace kk::analysis
