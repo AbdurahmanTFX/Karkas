@@ -258,3 +258,67 @@ TEST_CASE("branches: a function in the #if that begins its namespace, or behind 
   CHECK(scopes("namespace a {\nint v;\n" + turn + "int mid();\n" + heads).ends_with("[b] first:9 [a] first:11 "));
   CHECK(definitions("namespace a {\n" + turn + "int first(int n) {\n#ifdef C\n  if (a_ready()) {\n#else\n  if (b_ready()) {\n#endif\n  }\n}\n}\n") == "function first 6-13: a_ready b_ready\n");
 }
+
+// The search that goes definition by definition.
+TEST_CASE("branches: a function that closes its braces with no setting costs the others nothing, and is read with both branches") {
+  std::string many, want;
+  for (const auto& [name, line] : {std::pair("one", 1), std::pair("two", 11), std::pair("three", 21)}) {
+    many += std::string("int ") + name + "(int n) {\n#ifdef A\n  if (a_" + name + "()) {\n#else\n  while (b_" + name + "()) {\n#endif\n  n = 2;\n  c_ready();\n  return n;\n}\n";
+    want += std::string("function ") + name + " " + std::to_string(line) + "-" + std::to_string(line + 9) + ": a_" + name + " b_" + name + " c_ready\n";
+  }
+  CHECK(definitions(many + kInside) == want + "function first 31-40: a_ready b_ready\nfunction second 41-41: first\n");
+  CHECK(definitions("class Ring {\n" + many + "};\nint last() { return 1; }\n").ends_with("function last 33-33: \n"));
+}
+
+TEST_CASE("branches: a function the parser cannot follow does not swallow those behind it") {
+  const std::string lost = "int odd(int n) {\n  switch (n) {\n    case 1: {\n      if (n) {\n        go();\n      } fall_through\n    }\n    case 2: {\n      LOOP(n) {\n      }\n    }\n  }\n}\n";
+  std::string behind, want;
+  for (int i = 0; i < 6; ++i) {
+    behind += "static int f" + std::to_string(i) + "(int n) {\n  return g" + std::to_string(i) + "(n);\n}\n";
+    want += "function f" + std::to_string(i) + " " + std::to_string(25 + 3 * i) + "-" + std::to_string(27 + 3 * i) + ": g" + std::to_string(i) + "\n";
+  }
+  const auto defs = definitions(kInside + lost + behind);
+  CHECK_MESSAGE(defs.ends_with(want), defs);
+}
+
+TEST_CASE("branches: an #if in an #if that closes the brace of a branch counts once") {
+  const std::string ends = "#ifdef A\n  }\n#else\n  }\n#endif\n";
+  CHECK(definitions("int first(int n) {\n#ifdef B\n  if (a_ready()) {\n    n = 1;\n#ifdef A\n  }\n#endif\n#ifndef A\n  }\n#endif\n  b_ready();\n#else\n  if (c_ready()) {\n" + ends + "#endif\n  return n;\n}\nint last() { return 2; }\n") ==
+        "function first 1-21: a_ready b_ready c_ready\nfunction last 22-22: \n");
+  CHECK(definitions("int first(int n) {\n#if defined(A) && (B || !C)\n  if (a_ready()) {\n#endif\n    n = 1;\n#if A && B\n  }\n#elif A && !C\n  }\n#endif\n  return n;\n}\nint last() { return 2; }\n") ==
+        "function first 1-12: a_ready\nfunction last 13-13: \n");
+}
+
+TEST_CASE("branches: what stands in the #if of one of two namespaces is in that one") {
+  const std::string two = "#if !defined(A)\nnamespace n1 {\n#else\nnamespace n2 {\n#endif\n";
+  const auto scopes = [](const std::string& text) {
+    std::string out;
+    for (const auto& s : analysis::analyze_cpp(text, true).symbols) out += "[" + s.scope + "] " + s.name + " ";
+    return out;
+  };
+  CHECK(scopes(two + "#ifdef A\nint one() { return 1; }\n#else\nint two() { return 1; }\n#endif\nint mid() { return 1; }\n#ifdef A\nint last() { return 1; }\n#endif\n}\nint end() { return 1; }\n") ==
+        "[n2] one [n1] two [n1] mid [n2] last [] end ");
+  CHECK(scopes(two + "#ifdef A\n" + kInside + "#endif\n}\n") == "[n2] first [n2] second ");
+  CHECK(scopes("#ifdef A\nnamespace std VISIBLE(default)\n{\n#else\nnamespace own VISIBLE(default)\n{\n#endif\n" + kInside + "}\n").starts_with("[std] first "));
+}
+
+TEST_CASE("branches: a class template with values for its types, and a try that is there in one branch") {
+  CHECK(definitions("template <class Key, class Less = less<Key>>\nclass Ring {\n  Ring(int n) : n_(n) {}\n  void set(int n) {\n#if EXCEPTIONS\n    try {\n#endif\n    a_ready();\n#if EXCEPTIONS\n    } catch (...) {\n      b_ready();\n    }\n#endif\n  }\n"
+                    "  template <int N = 4>\n  int size() {\n    return n_;\n  }\n};\n") == "type Ring 1-19: \nfunction Ring::Ring 3-3: \nfunction Ring::set 4-14: a_ready b_ready\nfunction Ring::size 15-18: \n");
+}
+
+TEST_CASE("branches: two functions in one line are two, and a call in each") {
+  const auto facts = analysis::analyze_cpp(kInside + "int over(int a) { return go(); } int over(long a) { return go(); }\n", true);
+  CHECK(std::ranges::count(facts.defs, "over", &analysis::DefFact::name) == 2);
+  CHECK(std::ranges::count(facts.refs, "go", &analysis::RefFact::target) == 2);
+  CHECK(facts.refs.size() == 5);
+}
+
+TEST_CASE("branches: a header of C for both languages gives all it declares, and the hash of its rest sees the lines for C++") {
+  const std::string begin = "#ifdef __cplusplus\nextern \"C\" {\n#endif\n", end = "#ifdef __cplusplus\n}\n#endif\n";
+  const std::string body = "typedef struct ring_st RING;\nRING *ring_new(int n);\nint ring_size(const RING *r);\n#ifdef RING_CODE\n" + kInside + "#endif\n";
+  CHECK(symbols(begin + body + end) == "RING:4 ring_new:5 ring_size:6 first:8 second:18 ");
+  const auto rest = [](const std::string& text) { return analysis::analyze_cpp(text, true).rest; };
+  CHECK(rest(begin + body + end) != rest(body));
+  CHECK(hash_of(begin + body + end, "first") == hash_of(body, "first"));
+}

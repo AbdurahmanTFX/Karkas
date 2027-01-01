@@ -79,20 +79,32 @@ void blank_declaration_macros(std::string& code);
 
 // An #if whose branches do not close the braces they open, from its first line to its #endif.
 using Conditional = ByteSpan;
+// A piece of a text: a definition, or whatever stands between two of them, with the beginnings of the namespaces around it.
+struct Piece {
+  std::vector<ByteSpan> spaces;
+  ByteSpan code;
+  std::size_t open = 0;  // so many of the namespaces are open behind it
+};
+struct Way {
+  std::string text;
+  std::size_t end = 0;  // of the code: behind it stand a line end and "}" enough for the namespaces of any piece
+  std::vector<Piece> pieces;
+  bool spare = false;  // the parser finds its way through the code as it is written, or nearly: this one is for where it does not
+};
 // The code as the preprocessor hands it on, with one branch of each such #if: to the parser "#ifdef A\n if (a) {\n#else\n if (b) {\n#endif" opens
 // two braces, and the function around it has no end. Of two #ifs with the same condition the same branch is kept. The first text is the whole
-// code, the others have the branches it left out with the definitions around them, blanks elsewhere; every place stays where it was. Empty where
-// every branch closes what it opens, or the braces have no end all the same.
-std::vector<std::string> ways_through(std::string_view code, std::vector<Conditional>& open);
+// code, the others have the branches it left out with the definitions around them, blanks elsewhere; every place stays where it was. Where no
+// setting closes the braces of a definition, those without another one are left out. Empty where every branch closes what it opens.
+std::vector<Way> ways_through(std::string_view code, std::vector<Conditional>& open);
 // The facts of one text, the extent of each of its definitions, and the lines the parser did not follow.
 struct Parsed {
   FileFacts facts;
   std::vector<ByteSpan> bytes;
   std::vector<std::pair<int, int>> broken;
+  std::size_t text = 0;  // it is this one of them, or a piece of it
 };
-// What the texts hold, each thing once. Of `before`, the facts of the code as it is written, comes what none of them has, unless it stands in a
-// definition one of them has whole. `code` is what was read.
-FileFacts joined(std::vector<Parsed> ways, const std::vector<Conditional>& open, Parsed before, std::string_view code);
+// What the texts hold, each thing once. `code` is what was read.
+FileFacts joined(std::vector<Parsed> ways, const std::vector<Conditional>& open, std::string_view code);
 
 // A definition a tag query found: its node (with an export around it), its name with its owner, its kind.
 struct TagDef {
