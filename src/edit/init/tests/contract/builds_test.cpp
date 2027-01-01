@@ -68,7 +68,7 @@ TEST_CASE("builds: the files of a project say which one it has") {
                         Case{"typescript", "pnpm-lock.yaml", "", "pnpm"}, Case{"javascript", "package.json", "{}", "npm"}, Case{"python", "uv.lock", "", "uv"},
                         Case{"dart", "pubspec.yaml", "name: a\n", "dart"}, Case{"dart", "pubspec.yaml", "dependencies:\n  flutter:\n    sdk: flutter\n", "flutter"},
                         Case{"ruby", "Gemfile", "", "bundler"}, Case{"haskell", "stack.yaml", "", "stack"}, Case{"go", "justfile", "test:\n  go test\n", "just"},
-                        Case{"python", "main.py", "", "none"}}) {
+                        Case{"python", "main.py", "", "none"}, Case{"lua", "spec/sum_spec.lua", "", "busted"}, Case{"lua", "main.lua", "", "none"}, Case{"bash", "tests/sum.bats", "", "bats"}}) {
     test::TempDir d{"found"};
     test::write(d / c.file, c.text);
     CHECK_MESSAGE(id(edit::found_build(d.path(), c.lang)) == c.id, c.lang, " ", c.file);
@@ -368,6 +368,7 @@ TEST_CASE("builds: a new project is not tested with a program that is not here")
   CHECK(test_of("b", "rust") == "cargo test");                            // as it always was
   test::write(d / "bin/bats", "#!/bin/sh\n");
   std::filesystem::permissions(d / "bin/bats", std::filesystem::perms::owner_all);
+  test::write(d / "c/tests/a.bats", "");
   CHECK(test_of("c", "bash") == "bats tests");
 }
 #endif
@@ -384,6 +385,12 @@ TEST_CASE("builds: a project that is brought in gets the build its files show (A
     const auto root = d / "p";
     test::write(root / c.code, "int main(void) { return 0; }\n");
     test::write(root / c.file, c.text);
+    const auto program = c.build.substr(0, c.build.find(' '));
+    for (const std::string end : {"", ".cmd"}) {
+      test::write(d / "bin" / (program + end), "");
+      std::filesystem::permissions(d / "bin" / (program + end), std::filesystem::perms::owner_all);
+    }
+    const test::Env here{"PATH", (d / "bin").string()};
     REQUIRE(edit::init_project(root, "", edit::ProjectKind::Auto, "", edit::InitOptions{.write_claude = false}));
     const auto cfg = project::load_config(root);
     REQUIRE(cfg);

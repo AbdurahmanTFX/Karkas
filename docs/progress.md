@@ -1860,5 +1860,8 @@
 - Tried for real with a program of its own each: Meson, Make, Cargo, Go, Node.js, npm, unittest (`builds_test.cpp`). The other builds are not installed here.
 - A second reader found twelve faults in this, all repaired with a test each (C-0147): new R and Julia projects with settings nobody could read, any Makefile
   taken for the build, C++ beside Python no longer built, own commands lost by a click, `karkas hand` that moved the beginning of the work, ran twice at once
-  or went on after its terminal was closed. Left: T-0034.
+  or went on after its terminal was closed.
+- The same reader tried to break these repairs and found eight more, repaired in the same way (C-0148): an own command lost when only one of two was edited, `karkas test`
+  that changed commands somebody wrote, a fault hidden from `karkas done` by the hook of the AI that got a block, new projects of Java, Lua and others that failed
+  before they had code, an unknown first rule of a Makefile that was run. T-0034 went with them: a setting is written without touching any other line.
 - Not done: a real run of `karkas hand`, since it spends the subscription of the user; the clients that are not installed here (Codex, Gemini, Qwen, Cursor, Windsurf) were tried with stand-ins only.

@@ -8,6 +8,7 @@
 #include <optional>
 #include <vector>
 
+#include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/edit/builds.hpp"
 #include "kk/gui/ai_link.hpp"
@@ -109,9 +110,9 @@ void BuildPage::choose(ProjectInfo& p) {
     for (const auto& k : p.kinds) builds.emplace_back(k.id, k.name);
     builds.emplace_back(edit::kOwnKind, tr("Own commands"));
     if (auto build = p.build; ui::choice("build", tr("Build"), nullptr, &build, builds)) {
-      const auto cfg = project::load_config(s_.root);
-      const bool kept = p.build == edit::kOwnKind && build != p.build && cfg && !(cfg->build_command.empty() && cfg->test_command.empty());
-      done(p, edit::choose_build(s_.root, p.langs.front(), build), say("Saved in project.ksl: build {}", build) + (kept ? std::string(". ") + tr("Own commands bring yours back.") : std::string()));
+      const auto r = edit::choose_build(s_.root, p.langs.front(), build);
+      const bool kept = build != edit::kOwnKind && base::contains(base::read_file(s_.root / "karkas.toml").value_or(""), "# own (");
+      done(p, r, say("Saved in project.ksl: build {}", build) + (kept ? std::string(". ") + tr("Own commands bring yours back.") : std::string()));
     }
   }
   if (p.auto_lang || p.langs.empty()) return;

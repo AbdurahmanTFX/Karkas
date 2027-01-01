@@ -1,4 +1,5 @@
 #include "kk/edit/builds.hpp"
+#include "command_lines.hpp"
 #include "kk/edit/init.hpp"
 
 #include "kk/base/error.hpp"
@@ -23,6 +24,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <regex>
 #include <set>
 #include <utility>
@@ -365,29 +367,33 @@ std::vector<std::string> parse_lang_arg(std::string_view lang) {
   return out;
 }
 
-// Is a new project built and tested with this command as soon as it is there? Of the languages that always had theirs, yes. A program of another
-// one that is not installed would fail each check: the command is named for who installs it.
-bool set_at_once(const std::string& lang, const std::string& command) {
+// Is a new project built and tested with the usual commands as soon as it is there? Of the languages that always had theirs, yes. Those of another
+// one would fail each check until its code has the file of a build: they are named, and set then (fit_build).
+bool set_at_once(const std::string& lang) {
   static const std::set<std::string> kAlways = {"python", "javascript", "typescript", "html", "css", "rust", "go"};
-  const auto words = base::split_ws(command);
-  return words.empty() || kAlways.contains(lang) || !base::find_installed(words.front()).empty();
+  return kAlways.contains(lang);
 }
 
 // Rewrites the [project] and [test] templates of karkas.toml for non-C++ stacks (MLANG-01/02).
-std::string customize_toml(std::string toml, const std::vector<std::string>& langs, bool cpp) {
+// `found`: the build its files show.
+std::string customize_toml(std::string toml, const std::vector<std::string>& langs, bool cpp, const std::optional<BuildKind>& found) {
   if (cpp) return toml;
   const std::string lang_str = langs.empty() ? "auto" : base::join(langs, " ");
   const std::string primary = langs.empty() ? "auto" : langs.front();
   std::string proj = fmt::format("[project]\nlang = \"{}\"\n", lang_str);
   if (primary == "auto") proj += "# Settled by the code the blocks hold at their first build (ADR 0079), or set here.\n";
   auto c = usual_commands(primary);
-  if (!set_at_once(primary, c.build)) c.build_hint = std::exchange(c.build, {});
-  if (!set_at_once(primary, c.run)) c.run_hint = std::exchange(c.run, {});
-  const auto test_hint = set_at_once(primary, c.test) ? std::string() : std::exchange(c.test, {});
+  std::string test_hint;
+  const bool waits = primary != "auto" && !set_at_once(primary);
+  if (waits) {
+    test_hint = found ? found->test : c.test;
+    c = {.build = {}, .run = {}, .test = {}, .build_hint = found ? found->build : c.build, .run_hint = found ? found->run : c.run};
+  }
   auto line = [](std::string_view key, const std::string& set, const std::string& hint) {
     return set.empty() ? fmt::format("# {:<13} = {}\n", key, base::quote(hint)) : fmt::format("{:<13} = {}\n", key, base::quote(set));
   };
   proj += line("build_command", c.build, c.build_hint) + line("run_command", c.run, c.run_hint);
+  if (waits) proj += std::string(kAwaitsBuild) + "\n";
   const std::string test_block = (c.test.empty() ? fmt::format("# [test]\n# command = {}\n", base::quote(test_hint)) : fmt::format("[test]\ncommand = {}\n", base::quote(c.test))) +
                                  "# block_command = \"npx vitest run {dir}\"   # the tests of one block; pytest, unittest, node --test and go test need none\n";
   auto p0 = toml.find("[project]\n");
@@ -568,10 +574,10 @@ Result<InitResult> init_project(const fs::path& root_in, std::string_view idea, 
   };
   auto toml_tpl = base::target_template("karkas.toml");
   if (!toml_tpl) return std::unexpected(toml_tpl.error());
-  std::string toml = customize_toml(std::string(*toml_tpl), is_auto ? std::vector<std::string>{} : langs, cpp);
   // A project that is built already goes on being built that way (docs/adr/0129); one with settings of its own says it itself.
   // C++ beside a main language of its own is built by CMake, whatever that one has.
-  const auto built = is_auto || fs::exists(root / "karkas.toml", ec) || (cpp && langs.front() != "cpp") ? std::nullopt : found_build(root, langs.front());
+  const auto built = is_auto || fs::exists(root / "karkas.toml", ec) || (cpp && langs.front() != "cpp") ? std::nullopt : ready_build(root, langs.front());
+  const std::string toml = customize_toml(std::string(*toml_tpl), is_auto ? std::vector<std::string>{} : langs, cpp, is_auto ? std::nullopt : found_build(root, langs.front()));
   const bool by_cmake = cpp && (!built || built->id == kCmakeKind);
   for (const auto& [path, text] : std::vector<std::pair<fs::path, std::string>>{
            {root / "project.ksl", project},
@@ -658,12 +664,12 @@ Result<SettledLang> settle_auto_lang(const fs::path& root_in, const std::vector<
   auto cfg = project::load_config(root);
   if (!cfg) return std::unexpected(cfg.error());
   auto c = usual_commands(langs.front());
-  if (const auto found = found_build(root, langs.front())) {
+  if (const auto found = ready_build(root, langs.front())) {
     c = {.build = found->build, .run = found->run, .test = found->test, .build_hint = {}, .run_hint = {}};
-  } else {
-    for (auto* command : {&c.build, &c.run, &c.test}) {
-      if (!set_at_once(langs.front(), *command)) command->clear();
-    }
+  } else if (!set_at_once(langs.front())) {
+    const auto settings = base::read_file(root / "karkas.toml").value_or("");
+    if (auto w = base::write_file(root / "karkas.toml", with_awaits(settings, true)); !w) return std::unexpected(w.error());
+    return out;
   }
   auto set_missing = [&](std::string_view section, std::string_view key, const std::string& value, const std::string& now,
                  std::string& written) -> VoidResult {

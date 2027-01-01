@@ -17,7 +17,8 @@ each block, and the remarks stay." With the agents switched off the choice had g
    `karkas hand <block> "<task>"` lets the other one do the work in a run of its own, with the right to change files and to use the tools of Karkas, and gives back its answer and
    the files that changed. Before it the project is kept, `karkas undo` brings it back.
 4. An AI that got a block hands nothing on. One works at a time: the way back is that of the whole project, and would take the work of a second one with it.
-5. Its run is a part of the work of who handed it on: it does not begin the work anew for `kk_done`. It ends with the terminal it was started in.
+5. Its run is a part of the work of who handed it on: neither `karkas hand` nor what the AI does in it (its hook, its server) begins the work anew for
+   `kk_done`. It ends with the terminal it was started in.
 
 ## Consequences
 

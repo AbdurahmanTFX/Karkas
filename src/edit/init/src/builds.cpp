@@ -1,20 +1,25 @@
 #include "kk/edit/builds.hpp"
 
+#include <fmt/format.h>
+
 #include <algorithm>
+#include <array>
+#include <functional>
 #include <map>
 #include <nlohmann/json.hpp>
-#include <set>
-#include <sstream>
 #include <system_error>
-#include <tuple>
 #include <utility>
 
+#include "card_lines.hpp"
+#include "command_lines.hpp"
 #include "kk/base/paths.hpp"
+#include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/config.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
+#include "makefile.hpp"
 
 namespace kk::edit {
 
@@ -82,14 +87,14 @@ const std::map<std::string, Kinds, std::less<>>& table() {
     t["swift"] = {{"swift", "SwiftPM", "swift build", "swift run", "swift test", {{"Package.swift", ""}}}};
     t["dart"] = {{"dart", "Dart", "dart pub get", "dart run", "dart test", {{"pubspec.yaml", ""}}},
                  {"flutter", "Flutter", "flutter pub get", "flutter run", "flutter test", {{"pubspec.yaml", "sdk: flutter"}}}};
-    t["php"] = {{"php", "PHP", "", "php index.php", "phpunit", {}}, {"composer", "Composer", "composer install", "", "vendor/bin/phpunit", {{"composer.json", ""}}}};
-    t["ruby"] = {{"ruby", "Ruby", "", "ruby main.rb", "rake test", {}},
+    t["php"] = {{"php", "PHP", "", "php index.php", "phpunit", {}, "", {{"phpunit.xml", ""}, {"phpunit.xml.dist", ""}}}, {"composer", "Composer", "composer install", "", "vendor/bin/phpunit", {{"composer.json", ""}}}};
+    t["ruby"] = {{"ruby", "Ruby", "", "ruby main.rb", "rake test", {}, "", {{"Rakefile", ""}}},
                  {"rspec", "Bundler + RSpec", "bundle install", "", "bundle exec rspec", {{".rspec", ""}}},
                  {"bundler", "Bundler", "bundle install", "", "bundle exec rake test", {{"Gemfile", ""}}}};
-    t["lua"] = {{"busted", "busted", "", "lua main.lua", "busted", {{".busted", ""}}}, {"luarocks", "LuaRocks", "luarocks make", "", "luarocks test", {{"*.rockspec", ""}}}};
-    t["bash"] = {{"bats", "Bats", "", "", "bats tests", {}}};
-    t["perl"] = {{"prove", "prove", "", "perl main.pl", "prove -lr t", {}}, {"makemaker", "MakeMaker", "perl Makefile.PL && make", "", "make test", {{"Makefile.PL", ""}}}};
-    t["r"] = {{"testthat", "testthat", "", "Rscript main.R", "Rscript -e \"testthat::test_dir('tests')\"", {}},
+    t["lua"] = {{"busted", "busted", "", "lua main.lua", "busted", {{".busted", ""}}, "", {{"spec/*.lua", ""}}}, {"luarocks", "LuaRocks", "luarocks make", "", "luarocks test", {{"*.rockspec", ""}}}};
+    t["bash"] = {{"bats", "Bats", "", "", "bats tests", {}, "", {{"tests/*.bats", ""}}}};
+    t["perl"] = {{"prove", "prove", "", "perl main.pl", "prove -lr t", {}, "", {{"t/*.t", ""}}}, {"makemaker", "MakeMaker", "perl Makefile.PL && make", "", "make test", {{"Makefile.PL", ""}}}};
+    t["r"] = {{"testthat", "testthat", "", "Rscript main.R", "Rscript -e \"testthat::test_dir('tests')\"", {}, "", {{"tests/test*.R", ""}}},
               {"rpackage", "R package", "R CMD build .", "", "R CMD check .", {{"DESCRIPTION", ""}}}};
     t["julia"] = {{"julia", "Julia Pkg", "julia --project=. -e \"using Pkg; Pkg.instantiate()\"", "julia --project=. main.jl", "julia --project=. -e \"using Pkg; Pkg.test()\"",
                    {{"Project.toml", ""}}}};
@@ -113,67 +118,15 @@ const Kinds& everywhere() {
   return kKinds;
 }
 
-// Each as it stands, with the space before it: a recipe of a Makefile, a list over several lines.
-std::vector<std::string> lines_of(const std::string& text) {
-  std::vector<std::string> out;
-  std::istringstream in(text);
-  for (std::string line; std::getline(in, line);) out.push_back(line);
-  return out;
-}
-
-// A rule of a Makefile or a recipe of a justfile: "test:", "test: all", "test *args:", not "test := x".
-bool has_target(const std::string& text, const std::string& name) {
-  for (const auto& line : lines_of(text)) {
-    if (!line.starts_with(name) && !line.starts_with("@" + name)) continue;
-    const auto colon = line.find(':', name.size());
-    if (colon == std::string::npos || line.substr(colon).starts_with(":=")) continue;
-    const auto words = base::split(std::string(base::trim(std::string_view(line).substr(0, colon))), ' ');
-    if (std::ranges::any_of(words, [&](const std::string& w) { return w == name || w == "@" + name; })) return true;
-  }
-  return false;
-}
-
-// What bare `make` makes: the first rule, or the one that is named as the goal. "" = no rule at all.
-std::string first_target(const std::string& text) {
-  for (const auto& line : lines_of(text)) {
-    if (line.starts_with(".DEFAULT_GOAL")) return std::string(base::trim(line.substr(line.find('=') + 1)));
-    if (line.empty() || std::string_view("\t #.").find(line.front()) != std::string_view::npos) continue;
-    const auto colon = line.find(':');
-    if (colon == std::string::npos || line.find('=') != std::string::npos) continue;  // a variable, one of the whole file or of a target
-    const auto names = base::split_ws(line.substr(0, colon));
-    if (names.empty() || names.front().find('%') != std::string::npos) continue;  // a pattern is never the goal
-    return names.front();
-  }
-  return {};
-}
-
-// How this Makefile builds: bare `make` may start the program, take its files away or send it out. "" = it has nothing that builds.
-std::string make_builds(const std::string& text) {
-  const auto first = first_target(text);
-  if (first == "all" || first == "build") return "make";
-  for (const char* name : {"build", "all"}) {
-    if (has_target(text, name)) return std::string("make ") + name;
-  }
-  static const std::set<std::string> kOther = {"", "run", "start", "serve", "dev", "watch", "clean", "distclean", "test", "tests", "check", "lint", "format", "fmt", "doc", "docs", "html", "help",
-                                               "install", "uninstall", "setup", "deps", "deploy", "publish", "release", "push", "upload"};
-  return kOther.contains(first) ? std::string() : std::string("make");
-}
-
-// A Makefile of a C++ project may be for its texts only.
-bool compiles(const std::string& text) {
-  for (const char* sign : {"$(CC)", "$(CXX)", "${CC}", "${CXX}", "gcc", "g++", "clang", "c++", ".cpp", ".cc", ".cxx", ".c", ".o", "cmake", "meson"}) {
-    if (base::contains(text, sign)) return true;
-  }
-  return false;
-}
-
 std::string first_file(const fs::path& root, const std::vector<BuildMark>& marks) {
   std::error_code ec;
   for (const auto& m : marks) {
     std::vector<fs::path> files;
-    if (m.file.starts_with("*")) {
-      for (const auto& e : fs::directory_iterator(root, ec)) {
-        if (e.is_regular_file(ec) && e.path().filename().string().ends_with(m.file.substr(1))) files.push_back(e.path());
+    if (const auto star = m.file.find('*'); star != std::string::npos) {
+      const auto begins = fs::path(m.file.substr(0, star)).filename().string(), ends = m.file.substr(star + 1);
+      for (const auto& e : fs::directory_iterator(root / fs::path(m.file).parent_path(), ec)) {
+        const auto name = e.path().filename().string();
+        if (name.size() >= begins.size() + ends.size() && name.starts_with(begins) && name.ends_with(ends) && e.is_regular_file(ec)) files.push_back(e.path());
       }
     } else if (fs::is_regular_file(root / m.file, ec)) {
       files.push_back(root / m.file);
@@ -195,6 +148,11 @@ void take_wrapper(BuildKind& k, const fs::path& root, const std::string& program
 }
 
 void fit(BuildKind& k, const fs::path& root) {
+  // "lua main.lua": without that file the program is the one of the entry block, which is found by itself (docs/adr/0079).
+  if (const auto words = base::split_ws(k.run); !words.empty()) {
+    std::error_code ec;
+    if (const fs::path file = words.back(); file.has_extension() && file.string().front() != '.' && !fs::exists(root / file, ec)) k.run.clear();
+  }
   if (k.id == "gradle") take_wrapper(k, root, "gradle", "gradlew");
   if (k.id == "maven") take_wrapper(k, root, "mvn", "mvnw");
   if (k.id == "make" || k.id == "just") {
@@ -256,71 +214,6 @@ std::vector<BuildKind> kinds_of(const project::Project& p, const fs::path& root)
   return out;
 }
 
-constexpr std::string_view kOfCpp = "# of C++: ";  // lines of the card the person wrote for C++, while the project has none
-
-std::string comment_of(std::string_view line) {
-  for (std::size_t i = 1; i < line.size(); ++i) {
-    if (line[i] == '#' && (line[i - 1] == ' ' || line[i - 1] == '\t')) return std::string(base::trim(line.substr(i)));
-  }
-  return {};
-}
-
-// The lines of `text` after a change; its last one ends as it did.
-std::string joined(const std::vector<std::string>& lines, const std::string& text) {
-  auto out = base::join(lines, "\n");
-  if (text.ends_with('\n') && !out.ends_with('\n')) out += '\n';
-  return out;
-}
-
-// project.ksl with `value` behind `key`: in the place of the line that is there, else behind `lang`; "" takes the line out. The comment on
-// the line stays, and the ends of the lines are as they were.
-std::string with_line(const std::string& text, const std::string& key, const std::string& value) {
-  const std::string end = base::contains(text, "\r\n") ? "\r" : "";
-  std::vector<std::string> out;
-  bool there = false;
-  for (const auto& line : lines_of(text)) {
-    const auto t = base::trim(line);
-    if (t.substr(0, t.find_first_of(" \t")) != key) {
-      out.push_back(line);
-      continue;
-    }
-    const auto comment = comment_of(t);
-    if (!value.empty() && !std::exchange(there, true)) out.push_back(project::format_line(key, value) + (comment.empty() ? "" : "  " + comment) + end);
-    else if (!comment.empty()) out.push_back(comment + end);
-  }
-  if (!there && !value.empty()) {
-    auto at = std::ranges::find_if(out, [](const std::string& l) { return base::trim(l).starts_with("lang"); });
-    if (at == out.end()) at = std::ranges::find_if(out, [](const std::string& l) { return base::trim(l).starts_with("@project"); });
-    if (at != out.end()) ++at;
-    out.insert(at, project::format_line(key, value) + end);
-  }
-  return joined(out, text);
-}
-
-// The card without the line of C++ behind `key`: one the person wrote stays as a comment, one that Karkas writes by itself goes.
-std::string without_cpp(const std::string& text, const std::string& key, const std::string& usual) {
-  auto lines = lines_of(text);
-  std::erase_if(lines, [&](const std::string& l) { return base::split_ws(l) == std::vector<std::string>{key, usual}; });
-  for (auto& l : lines) {
-    const auto t = base::trim(l);
-    if (t.substr(0, t.find_first_of(" \t")) == key) l = std::string(kOfCpp) + l;
-  }
-  return joined(lines, text);
-}
-
-// The other way: the lines the person had, else the usual ones.
-std::string with_cpp(const std::string& text, const std::string& key, const std::string& usual, bool set) {
-  auto lines = lines_of(text);
-  for (auto& l : lines) {
-    const auto t = base::trim(l);
-    if (set || !t.starts_with(kOfCpp) || !t.substr(kOfCpp.size()).starts_with(key + " ")) continue;
-    l = l.substr(l.find(kOfCpp) + kOfCpp.size());
-    set = true;
-  }
-  const auto out = joined(lines, text);
-  return set ? out : with_line(out, key, usual);
-}
-
 // Writes the card; one that cannot be read afterwards is put back.
 VoidResult write_card(const fs::path& root, const std::string& before, const std::string& after) {
   if (before == after) return {};
@@ -333,96 +226,45 @@ VoidResult write_card(const fs::path& root, const std::string& before, const std
   return {};
 }
 
-// In place of those of `was`. A command to start the program that is not from there is the person's and stays.
-VoidResult write_commands(const fs::path& root, const project::Config& cfg, const BuildKind& was, const BuildKind& k) {
-  const auto set = [&](std::string_view section, std::string_view key, const std::string& now, const std::string& then) -> VoidResult {
-    if (now == then) return {};
-    return project::write_config_value(root, section, key, then.empty() ? std::nullopt : std::optional<std::string>(then));
-  };
-  if (auto w = set("project", "build_command", cfg.build_command, k.build); !w) return w;
-  if (cfg.run_command.empty() || cfg.run_command == was.run) {
-    if (auto w = set("project", "run_command", cfg.run_command, k.run); !w) return w;
-  }
-  return set("test", "command", cfg.test_command, k.test);
+// Writes karkas.toml; one that cannot be read afterwards is an error.
+VoidResult write_settings(const fs::path& root, const std::string& before, const std::string& after) {
+  if (before == after) return {};
+  project::Config probe;
+  if (auto read = project::apply_config_text(probe, after, "karkas.toml"); !read) return read;
+  return base::write_file(root / "karkas.toml", after);
 }
 
-constexpr std::string_view kOwnWas = "# own: ";  // commands of the person's own in karkas.toml, while a kind of build stands in their place
-
-struct Setting {
-  std::string_view section, key;
-  std::string value;
-};
-std::vector<Setting> own_settings(const project::Config& cfg) { return {{"project", "build_command", cfg.build_command}, {"test", "command", cfg.test_command}}; }
-
-// Where `key` of `section` stands in the lines of karkas.toml, and how many lines it takes; {0, 0} = nowhere. `mark`: what stands before it.
-std::pair<std::size_t, std::size_t> setting_at(const std::vector<std::string>& lines, const Setting& s, std::string_view mark) {
-  std::string in;
-  for (std::size_t i = 0; i < lines.size(); ++i) {
-    auto t = base::trim(lines[i]);
-    if (t.starts_with("[")) in = std::string(base::trim(t.substr(1, t.find(']') - 1)));
-    if (in != s.section || !t.starts_with(mark)) continue;
-    t.remove_prefix(mark.size());
-    const auto eq = t.find('=');
-    if (eq == std::string_view::npos || base::trim(t.substr(0, eq)) != s.key) continue;
-    const auto value = base::trim(t.substr(eq + 1));
-    for (const char* quotes : {"\"\"\"", "\'\'\'"}) {
-      if (!value.starts_with(quotes) || value.find(quotes, 3) != std::string_view::npos) continue;
-      for (std::size_t n = i + 1; n < lines.size(); ++n) {
-        if (base::contains(lines[n], quotes)) return {i, n - i + 1};
-      }
-    }
-    return {i, 1};
-  }
-  return {0, 0};
+// All of a change or nothing: what was written before the step that failed is taken back.
+VoidResult whole(const fs::path& root, const std::function<VoidResult()>& change) {
+  const auto card = base::read_file(root / "project.ksl"), settings = base::read_file(root / "karkas.toml");
+  auto done = change();
+  if (done) return done;
+  if (card) (void)base::write_file(root / "project.ksl", *card);
+  std::error_code ec;
+  if (settings) (void)base::write_file(root / "karkas.toml", *settings);
+  else fs::remove(root / "karkas.toml", ec);
+  return done;
 }
 
-// karkas.toml with the commands of the person's own as comments, where they stood. They would be gone for good.
-std::string own_kept(const std::string& text, const project::Config& cfg) {
-  auto lines = lines_of(text);
-  for (const auto& s : own_settings(cfg)) {
-    if (const auto [at, n] = setting_at(lines, s, kOwnWas); n > 0) lines.erase(lines.begin() + static_cast<long>(at));
-    const auto [at, n] = setting_at(lines, s, {});
-    if (n == 0) continue;  // none, or one of the settings of the computer
-    const auto line = n == 1 ? std::string(base::trim(lines[at])) : std::string(s.key) + " = " + base::quote(s.value);
-    lines.erase(lines.begin() + static_cast<long>(at), lines.begin() + static_cast<long>(at + n));
-    lines.insert(lines.begin() + static_cast<long>(at), std::string(kOwnWas) + line);
-  }
-  return joined(lines, text);
-}
-
-// And back, in the place of the commands that are there now.
-std::string own_back(const std::string& text, const project::Config& cfg) {
-  auto lines = lines_of(text);
-  for (const auto& s : own_settings(cfg)) {
-    if (setting_at(lines, s, kOwnWas).second == 0) continue;
-    if (const auto [at, n] = setting_at(lines, s, {}); n > 0) lines.erase(lines.begin() + static_cast<long>(at), lines.begin() + static_cast<long>(at + n));
-    const auto at = setting_at(lines, s, kOwnWas).first;
-    lines[at] = std::string(base::trim(lines[at]).substr(kOwnWas.size()));
-  }
-  return joined(lines, text);
-}
-
-// Writes karkas.toml anew; one that cannot be read afterwards is put back.
-VoidResult rewrite_settings(const fs::path& root, std::string (*change)(const std::string&, const project::Config&), const project::Config& cfg) {
-  const auto file = root / "karkas.toml";
-  const auto before = base::read_file(file);
-  if (!before) return {};  // no settings of its own
-  const auto after = change(*before, cfg);
-  if (after == *before) return {};
-  if (auto w = base::write_file(file, after); !w) return w;
-  if (auto read = project::load_config(root); !read) {
-    (void)base::write_file(file, *before);
-    return std::unexpected(read.error());
-  }
-  return {};
-}
+std::array<std::string, 3> commands(const BuildKind& k) { return {k.build, k.run, k.test}; }
+std::array<std::string, 3> commands(const project::Config& cfg) { return {cfg.build_command, cfg.run_command, cfg.test_command}; }
 
 // The card and the settings as they are, and the kind of build they have.
 struct Now {
-  std::string card;
+  std::string card, settings;
   project::Project project;
   project::Config cfg;
-  BuildKind kind;
+  std::string kind;
+  std::optional<std::pair<BuildKind, BuildKind>> of;  // the kind the commands may be from: as the files want it, and without them
+
+  // A command Karkas wrote for that kind, now or before its file was as it is. Whatever else stands there is the person's.
+  [[nodiscard]] std::array<bool, 3> own() const {
+    std::array<bool, 3> out{};
+    const auto there = commands(cfg);
+    const auto fitted = of ? commands(of->first) : there, bare = of ? commands(of->second) : there;
+    for (std::size_t i = 0; i < out.size(); ++i) out[i] = !there[i].empty() && (!of || (there[i] != fitted[i] && there[i] != bare[i]));
+    return out;
+  }
 };
 
 Result<Now> read_now(const fs::path& root) {
@@ -432,16 +274,45 @@ Result<Now> read_now(const fs::path& root) {
   if (!p) return std::unexpected(p.error());
   auto cfg = project::load_config(root);
   if (!cfg) return std::unexpected(cfg.error());
-  Now out{std::move(*text), std::move(*p), std::move(*cfg), {}};
-  const auto id = present_build(out.project, out.cfg, root);
-  out.kind.id = id;
-  for (auto& k : kinds_of(out.project, root)) {
-    if (k.id == id) out.kind = std::move(k);
-  }
-  for (const auto& bare : build_kinds(first_language(out.project))) {  // chosen before its file was there
-    if (bare.id == id && out.cfg.run_command == bare.run) out.kind.run = bare.run;
+  Now out{std::move(*text), base::read_file(root / "karkas.toml").value_or(""), std::move(*p), std::move(*cfg), {}, {}};
+  out.kind = present_build(out.project, out.cfg, root);
+  // Of no kind, but by the word of the card one of them was the person's start.
+  const auto& word = out.project.build.value;
+  const std::string id = out.kind == kOwnKind || out.kind.empty() ? (word == "cmake-ninja" ? std::string(kCmakeKind) : word) : out.kind;
+  const auto fitted = kinds_of(out.project, root), bare = build_kinds(first_language(out.project));
+  for (std::size_t i = 0; i < fitted.size(); ++i) {
+    if (fitted[i].id == id) out.of = std::pair(fitted[i], bare[i]);
   }
   return out;
+}
+
+// Whether the file of the kind is there and can be read; before, nobody knows what it has.
+bool has_its_file(const BuildKind& k, const fs::path& root) {
+  if (!missing_file(k, root).empty()) return false;
+  const auto package = base::read_file(root / "package.json");
+  return k.file != "package.json" && k.id != "npm" ? true : package && nlohmann::json::parse(*package, nullptr, false).is_object();
+}
+
+// karkas.toml with the commands of `k` in the place of those of the kind before. Those of the person's own are kept as comments; what starts the
+// program belongs to no build and stays when it is theirs.
+Result<std::string> with_commands(const Now& now, const BuildKind& k, const std::string& waits_for) {
+  auto text = with_awaits(now.settings, false);
+  const Owner owner{first_language(now.project), now.kind == kCmakeKind};
+  const auto there = commands(now.cfg), then = commands(k);
+  const auto own = now.own();
+  for (std::size_t i = 0; i < kCommands.size(); ++i) {
+    const auto& c = kCommands[i];
+    const bool starts = c.key == kRunCommand.key;
+    if (own[i] && (!starts || there[i] == then[i])) text = kept(text, c, there[i], owner);
+    if (own[i] && starts) continue;
+    if (there[i] != then[i]) {
+      auto set = project::set_config_value(text, c.section, c.key, then[i].empty() ? std::nullopt : std::optional(then[i]));
+      if (!set) return fail("build", fmt::format("karkas.toml: [{}] {} stands there in a way Karkas cannot change. Write it as a line of its own under [{}]: {}", c.section, c.key, c.section, set.error().message));
+      text = std::move(*set);
+    }
+    if (!then[i].empty()) text = with_waits(text, c, waits_for);
+  }
+  return text;
 }
 
 }  // namespace
@@ -470,13 +341,16 @@ std::optional<BuildKind> found_build(const fs::path& root, std::string_view lang
   const auto guessed = [&](const BuildKind& k) {
     if (k.id != "make" && k.id != "just") return true;
     if (kinds.front().marks.empty() || (k.build.empty() && k.test.empty())) return false;
-    return id_of(lang) != "cpp" || compiles(base::read_file(first_file(root, k.marks)).value_or(""));
+    return id_of(lang) != "cpp" || (!k.build.empty() && compiles_cpp(base::read_file(first_file(root, k.marks)).value_or("")));
   };
   // What a file says is more than that it is there: a pubspec.yaml is one of Dart, with "sdk: flutter" one of Flutter.
   for (const bool says : {true, false}) {
     for (const auto& k : kinds) {
       if (std::ranges::any_of(k.marks, [](const BuildMark& m) { return !m.says.empty(); }) == says && !first_file(root, k.marks).empty() && guessed(k)) return k;
     }
+  }
+  for (const auto& k : kinds) {
+    if (!first_file(root, k.tests).empty()) return k;
   }
   return std::nullopt;
 }
@@ -502,51 +376,87 @@ std::string present_build(const project::Project& p, const project::Config& cfg,
   for (const auto& k : kinds) {
     if (same_commands(k, cfg)) return k.id;
   }
+  // With tests of the person's own it is still CMake that builds.
+  if (first_language(p) == "cpp" && cfg.build_command.empty() && (said.empty() || said.starts_with("cmake"))) return std::string(kCmakeKind);
   return std::string(kOwnKind);
 }
 
-VoidResult choose_build(const fs::path& root, std::string_view lang, std::string_view kind) {
+std::optional<BuildKind> ready_build(const fs::path& root, std::string_view lang) {
+  auto found = found_build(root, lang);
+  if (!found) return std::nullopt;
+  const auto words = base::split_ws(found->build.empty() ? found->test : found->build);
+  // One of the project's own, like ./gradlew, is here; C++ is built by nobody else, and is told what is missing.
+  if (words.empty() || words.front().starts_with(".") || id_of(lang) == "cpp" || !base::find_installed(words.front()).empty()) return found;
+  return std::nullopt;
+}
+
+namespace {
+
+VoidResult chosen(const fs::path& root, std::string_view lang, std::string_view kind) {
   const auto now = read_now(root);
   if (!now) return std::unexpected(now.error());
   const auto kinds = id_of(lang) == first_language(now->project) ? kinds_of(now->project, root) : build_kinds(lang, root);
   const auto it = std::ranges::find(kinds, kind, &BuildKind::id);
   if (kind != kOwnKind && it == kinds.end()) return fail("build", "no build \"" + std::string(kind) + "\" is known for " + std::string(lang));
   // The word of every project before ADR 0129 stays the one for CMake.
-  const std::string word = kind == kCmakeKind && id_of(lang) == "cpp" ? std::string("cmake-ninja") : std::string(kind);
-  if (auto w = write_card(root, now->card, with_line(now->card, "build", word)); !w) return w;
-  if (kind == kOwnKind) return now->kind.id == kOwnKind && !no_commands(now->cfg) ? VoidResult{} : rewrite_settings(root, own_back, now->cfg);
-  auto cfg = now->cfg;
-  if (now->kind.id == kOwnKind) {
-    if (auto w = rewrite_settings(root, own_kept, cfg); !w) return w;
-    auto rest = project::load_config(root);
-    if (!rest) return std::unexpected(rest.error());
-    cfg = std::move(*rest);
+  std::string word = kind == kCmakeKind && id_of(lang) == "cpp" ? std::string("cmake-ninja") : std::string(kind), text;
+  project::Config said;
+  if (kind == kOwnKind) {
+    const auto back = own_back(with_awaits(now->settings, false), first_language(now->project), now->own());
+    text = back.text;
+    if (auto read = project::apply_config_text(said, text, "karkas.toml"); !read) return read;
+    if (back.by_cmake && said.build_command.empty()) word = "cmake-ninja";
+  } else {
+    auto with = with_commands(*now, *it, has_its_file(*it, root) ? std::string() : missing_file(*it, root).empty() ? "package.json that can be read" : missing_file(*it, root));
+    if (!with) return std::unexpected(with.error());
+    text = std::move(*with);
+    if (auto read = project::apply_config_text(said, text, "karkas.toml"); !read) return read;
+    if (said.build_command != it->build || said.test_command != it->test) {
+      return fail("build", "karkas.toml names the commands in a way Karkas cannot change. Write them as lines of their own: build_command under [project], command under [test]");
+    }
   }
-  return write_commands(root, cfg, now->kind, *it);
+  if (auto w = write_settings(root, now->settings, text); !w) return w;
+  return write_card(root, now->card, with_line(now->card, "build", word));
+}
+
+}  // namespace
+
+VoidResult choose_build(const fs::path& root, std::string_view lang, std::string_view kind) {
+  return whole(root, [&] { return chosen(root, lang, kind); });
 }
 
 Result<bool> fit_build(const fs::path& root) {
+  const auto settings = base::read_file(root / "karkas.toml").value_or("");
+  const bool awaits = awaits_build(settings);
+  if (!awaits && std::ranges::none_of(kCommands, [&](const Command& c) { return waits(settings, c); })) return false;
   const auto now = read_now(root);
   if (!now) return std::unexpected(now.error());
-  const auto& said = now->project.build.value;
-  const auto kinds = kinds_of(now->project, root), bare = build_kinds(first_language(now->project));
-  const auto it = std::ranges::find(kinds, said, &BuildKind::id);
-  if (said.empty() || it == kinds.end() || now->kind.id != said) return false;
-  const auto& was = bare[static_cast<std::size_t>(it - kinds.begin())];
+  const auto there = commands(now->cfg);
+  if (awaits) {
+    if (!no_commands(now->cfg) || now->project.build.set) return false;
+    const auto found = ready_build(root, first_language(now->project));
+    if (!found) return false;
+    if (auto w = choose_build(root, first_language(now->project), found->id); !w) return std::unexpected(w.error());
+    return true;
+  }
+  if (!now->of || !has_its_file(now->of->first, root)) return false;
+  const auto fits = commands(now->of->first), bare = commands(now->of->second);
   bool changed = false;
-  for (const auto& [section, key, had, plain, fits] :
-       {std::tuple("project", "build_command", now->cfg.build_command, was.build, it->build), std::tuple("project", "run_command", now->cfg.run_command, was.run, it->run),
-        std::tuple("test", "command", now->cfg.test_command, was.test, it->test)}) {
-    if (had.empty() || had != plain || had == fits) continue;
-    if (auto w = project::write_config_value(root, section, key, fits.empty() ? std::nullopt : std::optional(fits)); !w) return std::unexpected(w.error());
+  auto text = settings;
+  for (std::size_t i = 0; i < kCommands.size(); ++i) {
+    if (!waits(text, kCommands[i])) continue;
+    text = with_waits(text, kCommands[i], "");
+    if (there[i] != bare[i] || there[i] == fits[i]) continue;  // written over by the person, or right as it is
+    auto set = project::set_config_value(text, kCommands[i].section, kCommands[i].key, fits[i].empty() ? std::nullopt : std::optional(fits[i]));
+    if (!set) return std::unexpected(set.error());
+    text = std::move(*set);
     changed = true;
   }
+  if (auto w = write_settings(root, settings, text); !w) return std::unexpected(w.error());
   return changed;
 }
 
 VoidResult choose_languages(const fs::path& root, const std::vector<std::string>& langs) {
-  const auto now = read_now(root);
-  if (!now) return std::unexpected(now.error());
   std::vector<std::string> words;
   for (const auto& l : langs) {
     const auto id = id_of(l);
@@ -556,24 +466,30 @@ VoidResult choose_languages(const fs::path& root, const std::vector<std::string>
   }
   if (words.empty()) return fail("lang", "name a language");
   if (words.size() > 1 && std::ranges::find(words, "auto") != words.end()) return fail("lang", "auto stands alone: the code says the languages then");
-  const bool cpp = std::ranges::find(words, "cpp") != words.end();
-  const bool own = now->kind.id == kOwnKind;
+  const auto now = read_now(root);
+  if (!now) return std::unexpected(now.error());
   auto card = with_line(now->card, "lang", base::join(words, " "));
-  if (cpp) {
+  if (std::ranges::find(words, "cpp") != words.end()) {
     card = with_cpp(with_cpp(card, "test", "doctest", now->project.test.set), "std", "c++20", now->project.std.set);
   } else {
     card = without_cpp(without_cpp(card, "std", "c++20"), "test", "doctest");
   }
-  const bool other_main = words.front() != first_language(now->project);
+  const bool own = now->kind == kOwnKind, other_main = words.front() != first_language(now->project);
   if (own && other_main && now->project.build.set) card = with_line(card, "build", std::string(kOwnKind));  // of none of the kinds of the new one
-  if (auto w = write_card(root, now->card, card); !w) return w;
-  if (auto w = project::write_config_value(root, "project", "lang", base::join(words, " ")); !w) return w;
-  // The main language has its build, whatever stands beside it. The commands of another one before it go, whatever comes.
-  if (own || (!now->kind.id.empty() && !other_main && now->project.lang.set)) return {};
-  if (auto w = write_commands(root, now->cfg, now->kind, {}); !w) return w;
-  if (words.front() == "auto") return write_card(root, card, with_line(card, "build", ""));
-  const auto found = found_build(root, words.front());
-  return choose_build(root, words.front(), found ? found->id : build_kinds(words.front()).front().id);
+  return whole(root, [&]() -> VoidResult {
+    if (auto w = write_card(root, now->card, card); !w) return w;
+    // The main language has its build, whatever stands beside it. The commands of another one before it go, whatever comes.
+    const bool stays = own || (!now->kind.empty() && !other_main && now->project.lang.set);
+    auto text = stays ? Result<std::string>(now->settings) : with_commands(*now, {}, {});
+    if (!text) return std::unexpected(text.error());
+    auto with_lang = project::set_config_value(*text, "project", "lang", base::join(words, " "));
+    if (!with_lang) return fail("lang", "karkas.toml: [project] lang stands there in a way Karkas cannot change: " + with_lang.error().message);
+    if (auto w = write_settings(root, now->settings, *with_lang); !w) return w;
+    if (stays) return {};
+    if (words.front() == "auto") return write_card(root, card, with_line(card, "build", ""));
+    const auto found = found_build(root, words.front());
+    return chosen(root, words.front(), found ? found->id : build_kinds(words.front()).front().id);
+  });
 }
 
 }  // namespace kk::edit

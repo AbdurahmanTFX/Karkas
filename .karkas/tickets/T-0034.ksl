@@ -1,8 +1,11 @@
 @ticket T-0034
 kind    bug
 origin  agent
-status  open
+status  closed
 symptom Writing one setting into karkas.toml strips the indentation of every other line and turns CRLF into LF: lists over several lines and texts in three quotes lose their leading spaces
 fact    found at src/project/config/src/config.cpp:618
 fact    evidence split_lines reads the file by base::split, which trims each line. karkas.toml with two spaces before a key under [effort.blocks]: after write_config_value of test.command the two spaces are gone. Seen on 2027-01-01.
 fact    block project.config
+--- result
+status  closed
+note    repaired with the second review of ADR 0129 (C-0148): settings are written line by line, no other line is touched; tests in toml_lines_test.cpp

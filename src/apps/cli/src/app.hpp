@@ -51,6 +51,10 @@ void stop_gently();
 
 // For the AI that reads a block: that the user gave it to another one of theirs, and how it gets the work (docs/adr/0131); "" = nobody did.
 std::string block_ai_text(const fs::path& root, const std::string& block);
+// This Karkas was started by an AI that got a block: what it does is a part of the work of who handed it on. With the root also where the AI
+// keeps its environment to itself.
+bool is_handed();
+bool is_handed(const fs::path& root);
 
 // The engine of the agents over the project, stopped by Ctrl+C; and what a step of it said, or the end with its error.
 // says_client: that in mode mcp a client starts by itself is said first, but not in a conversation (docs/adr/0098).

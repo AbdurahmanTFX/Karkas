@@ -21,6 +21,7 @@ fn      present_build(project, cfg, root) -> string
 fn      choose_build(root, lang, kind) -> VoidResult
 fn      choose_languages(root, langs) -> VoidResult
 fn      fit_build(root) -> Result<bool>
+fn      ready_build(root, lang) -> optional<BuildKind>
 call    edit.notes:has_notes
 call    edit.notes:import_notes
 use     base.os
@@ -37,3 +38,4 @@ inv     a file for Claude Code that a person changed is neither written nor remo
 inv     a command of a build is offered only when the project has what it starts
 inv     another language or build changes the card and karkas.toml, no file of the code, and keeps the commands a person wrote
 inv     a command the person wrote is never lost by a choice of language or build: it is kept beside the new one and can come back
+inv     a command a person wrote is never changed by itself, and a choice of build or language is made whole or not at all

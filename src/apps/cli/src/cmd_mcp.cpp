@@ -183,7 +183,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       // first one after a check that passed, where the next task begins.
       auto at_work = std::make_shared<std::atomic<bool>>(false);
       o.before_call = [root, who, at_work] {
-        if (at_work->exchange(true)) return;
+        if (at_work->exchange(true) || is_handed(root)) return;
         const auto cfg = project::load_config(root);
         if (!cfg || !cfg->tool() || models::keeps_by_hook(root, *who)) return;
         const auto name = who->empty() ? std::string("a client") : models::mcp_client_name(*who);

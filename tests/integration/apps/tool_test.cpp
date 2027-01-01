@@ -421,6 +421,29 @@ TEST_CASE("tool: a block has an AI of its own: the others are told, and hand it 
   CHECK_FALSE(base::contains(read(g.root / "blocks/score/score.py"), "# faster"));
 }
 
+TEST_CASE("tool: what an AI does that got a block is a part of the work of who handed it on (ADR 0131)") {
+  Game g;
+  write(g.root / "karkas.toml", read(g.root / "karkas.toml") + "[blocks]\nscore = \"claude\"\n");
+  // The real one calls its hook before the message and talks with the server; Codex gives a server nothing of its environment.
+  const auto claude = g.t / "home/.local/bin/claude";
+  const std::string karkas = std::string("'") + KK_KARKAS + "' ";
+  write(claude, "#!/bin/sh\necho '{\"session_id\": \"c9\", \"prompt\": \"count faster\"}' | " + karkas + "snapshot --hook\nunset KARKAS_HANDED\n" +
+                    R"(printf '%s\n' '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"codex"}}}' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kk_view","arguments":{"block":"score"}}}' | )" +
+                    karkas + "mcp > answers\necho '# faster' >> blocks/score/score.py\n");
+  std::filesystem::permissions(claude, std::filesystem::perms::owner_all);
+  const test::Env home{"HOME", (g.t / "home").string()}, path{"PATH", (g.t / "home/.local/bin").string() + ":" + std::string(std::getenv("PATH"))};
+  g.karkas("ai connect claude");
+  g.karkas("snapshot 'the task'");
+  write(g.root / "blocks/app/block.ksl", read(g.root / "blocks/app/block.ksl") + "call score:nothing\n");
+  const auto before = g.karkas("done", 1);
+  REQUIRE_MESSAGE(base::contains(before, "NOT DONE"), before);
+  g.karkas("hand score 'count faster'");
+  CHECK(base::contains(read(g.root / "answers"), "counts points"));
+  const auto after = g.karkas("done", 1);
+  CHECK_MESSAGE(base::contains(after, "nothing"), after);
+  CHECK(base::split(g.karkas("undo --list"), '\n').size() == 2);  // the task, and the one before the other AI
+}
+
 #ifndef _WIN32
 TEST_CASE("tool: an AI that got a block ends with the terminal it was started in, and one that is not here is said so (ADR 0131)") {
   Game g;

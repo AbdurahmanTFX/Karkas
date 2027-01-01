@@ -27,6 +27,8 @@ namespace {
 
 constexpr const char* kHanded = "KARKAS_HANDED";  // in the environment of an AI that got a block: it does the work itself
 
+fs::path hand_lock(const fs::path& root) { return root / ".karkas" / "hand.lock"; }
+
 std::string named(const project::BlockAi& ai) {
   const auto name = models::mcp_client_name(ai.client);
   return name + (ai.model.empty() || ai.model == name ? "" : ", model " + ai.model);
@@ -81,7 +83,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
       return;
     }
     // The way back is that of the whole project: two at once would take the work of each other with it.
-    const base::FileLock alone(root / ".karkas" / "hand.lock", [] { die("another AI works on a block right now: hand the work out one after the other, this one when that is done"); });
+    const base::FileLock alone(hand_lock(root), [] { die("another AI works on a block right now: hand the work out one after the other, this one when that is done"); });
     const auto before = edit::take_snapshot(root, fmt::format("before {} works on {}", c->name, block), "hand");
     if (!before) die("the project could not be kept before the work: " + before.error().message);
     std::cerr << named(*ai) << " works on " << block << "\n";
@@ -120,11 +122,16 @@ AutoRegister reg([](CLI::App& cli, App& app) {
 
 }  // namespace
 
+bool is_handed() { return std::getenv(kHanded) != nullptr; }
+
+// Codex gives the servers it starts nothing of its environment.
+bool is_handed(const fs::path& root) { return is_handed() || base::lock_held(hand_lock(root)); }
+
 std::string block_ai_text(const fs::path& root, const std::string& block) {
   const auto cfg = project::load_config(root);
   const auto ai = cfg && cfg->tool() ? project::block_ai(*cfg, block) : std::nullopt;
   if (!ai) return {};
-  if (std::getenv(kHanded) != nullptr) return {};  // it is the one
+  if (is_handed()) return {};  // it is the one
   return fmt::format(
       "\nITS AI: the user gave {} to {}. If that is you, work on it. The same AI with another model: give the work to a subagent with that model. Another AI: design here, and have it write "
       "the code: karkas hand {} \"<the task, with what it needs to know>\" (one at a time, it takes minutes; its answer and the changed files come back), then check what it did.\n",

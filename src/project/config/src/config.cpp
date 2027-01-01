@@ -18,6 +18,7 @@
 #include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/own_agents.hpp"
+#include "kk/project/toml_lines.hpp"
 
 namespace kk::project {
 
@@ -615,15 +616,6 @@ Result<Config> load_config(const std::filesystem::path& project_root) {
 
 namespace {
 
-std::vector<std::string> split_lines(std::string_view text) {
-  auto lines = base::split(text, '\n', false);
-  if (!lines.empty() && lines.back().empty()) lines.pop_back();
-  for (auto& l : lines) {
-    if (!l.empty() && l.back() == '\r') l.pop_back();
-  }
-  return lines;
-}
-
 bool bare_key(std::string_view k) {
   return !k.empty() && std::all_of(k.begin(), k.end(), [](char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
@@ -643,31 +635,6 @@ std::string toml_string(std::string_view v) {
   return out + "\"";
 }
 
-// "[name]" (comments and spaces allowed) → name; "" when the line is not a table header.
-std::string header_of(std::string_view line) {
-  auto t = base::trim(line);
-  if (t.starts_with("[[") || !t.starts_with("[")) return "";
-  auto close = t.find(']');
-  if (close == std::string_view::npos) return "";
-  std::string name;
-  for (char c : t.substr(1, close - 1)) {
-    if (c != ' ' && c != '\t') name += c;
-  }
-  return name;
-}
-
-// Key of a "key = value" line (bare or quoted); "" otherwise.
-std::string key_of(std::string_view line) {
-  auto t = base::trim(line);
-  if (t.empty() || t.starts_with("#")) return "";
-  if (t.starts_with("\"")) {
-    auto end = t.find('"', 1);
-    return end == std::string_view::npos ? "" : std::string(t.substr(1, end - 1));
-  }
-  auto eq = t.find('=');
-  return eq == std::string_view::npos ? "" : std::string(base::trim(t.substr(0, eq)));
-}
-
 }  // namespace
 
 Result<std::string> set_config_value(std::string_view text, std::string_view section, std::string_view key,
@@ -676,24 +643,21 @@ Result<std::string> set_config_value(std::string_view text, std::string_view sec
   if (key == "api_key_env" && value) {
     if (auto why = key_env_problem(*value); !why.empty()) return fail("config", why);
   }
-  auto lines = split_lines(text);
-  std::string line = value ? fmt::format("{} = {}", bare_key(key) ? std::string(key) : toml_string(key), toml_string(*value)) : "";
-  std::size_t start = lines.size();  // first line after the header
-  for (std::size_t i = 0; i < lines.size(); ++i) {
-    if (header_of(lines[i]) == section) {
-      start = i + 1;
-      break;
-    }
-  }
-  if (start == lines.size() && (lines.empty() || header_of(lines.back()) != section)) {
+  auto lines = toml_lines(text);
+  const std::string end_of_line = base::contains(text, "\r\n") ? "\r" : "";
+  const auto made = [&](std::string said) { return TomlLine{std::move(said) + end_of_line}; };
+  const TomlLine line = made(value ? fmt::format("{} = {}", bare_key(key) ? std::string(key) : toml_string(key), toml_string(*value)) : "");
+  const auto header = std::ranges::find_if(lines, [&](const TomlLine& l) { return l.header && l.section == section; });
+  if (header == lines.end()) {
     if (value) {
-      if (!lines.empty() && !base::trim(lines.back()).empty()) lines.emplace_back("");
-      lines.push_back(fmt::format("[{}]", section));
+      if (!lines.empty() && !base::trim(lines.back().text).empty()) lines.push_back(made(""));
+      lines.push_back(made(fmt::format("[{}]", section)));
       lines.push_back(line);
     }
   } else {
+    const auto start = static_cast<std::size_t>(header - lines.begin()) + 1;  // first line after the header
     std::size_t end = start;
-    while (end < lines.size() && header_of(lines[end]).empty()) ++end;
+    while (end < lines.size() && !lines[end].header) ++end;
     std::size_t found = end;
     // A new key goes under the line that has it commented out ("# command = ..."), else after the last
     // setting of the section (the closing line of a list too), else right under the header: never after the
@@ -704,43 +668,43 @@ Result<std::string> set_config_value(std::string_view text, std::string_view sec
     std::optional<std::size_t> commented;
     bool attached = true;
     for (std::size_t i = start; i < end; ++i) {
-      if (key_of(lines[i]) == key) found = i;
-      const auto t = base::trim(lines[i]);
-      if (t.empty()) {
+      if (lines[i].key == key) found = i;
+      const auto t = base::trim(lines[i].text);
+      if (t.empty() && !lines[i].goes_on) {
         attached = false;
         continue;
       }
-      if (t.starts_with("#")) {
-        if (attached && !commented && key_of(t.substr(1)) == key) commented = i + 1;
+      if (t.starts_with("#") && !lines[i].goes_on) {
+        if (const auto said = toml_lines(t.substr(1)); attached && !commented && !said.empty() && said.front().key == key) commented = i + 1;
         continue;
       }
       last = i + 1;
       attached = true;
     }
+    const auto at = [&](std::size_t i) { return lines.begin() + static_cast<std::ptrdiff_t>(i); };
     if (found < end) {
-      if (value) lines[found] = line;
-      else lines.erase(lines.begin() + static_cast<long>(found));
+      std::size_t behind = found + 1;
+      while (behind < end && lines[behind].goes_on) ++behind;
+      if (value) lines[found++] = line;
+      lines.erase(at(found), at(behind));
     } else if (value) {
-      lines.insert(lines.begin() + static_cast<long>(commented.value_or(last)), line);
+      lines.insert(at(commented.value_or(last)), line);
     }
   }
-  std::string out;
-  for (const auto& l : lines) out += l + "\n";
+  const std::string out = toml_text(lines);
   Config probe;
   if (auto r = apply_config_text(probe, out, "karkas.toml"); !r) return std::unexpected(r.error());
   return out;
 }
 
 std::string remove_config_section(std::string_view text, std::string_view section) {
-  auto lines = split_lines(text);
-  std::string out;
+  auto lines = toml_lines(text);
   bool skip = false;
-  for (const auto& l : lines) {
-    auto h = header_of(l);
-    if (!h.empty()) skip = h == section;
-    if (!skip) out += l + "\n";
-  }
-  return out;
+  std::erase_if(lines, [&](const TomlLine& l) {
+    if (l.header && !l.section.empty()) skip = l.section == section;
+    return skip;
+  });
+  return toml_text(lines);
 }
 
 namespace {

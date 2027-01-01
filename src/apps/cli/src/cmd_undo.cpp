@@ -61,12 +61,13 @@ AutoRegister reg_snapshot([](CLI::App& cli, App& app) {
   cmd->add_flag("--hook", hook, "the hook of Claude Code before each message (karkas ai connect claude): says nothing");
   cmd->callback([&app] {
     if (hook) {
+      if (is_handed()) return;  // the project was kept before the work was handed on
       if (!app.project_opt.empty() || project::find_project_root(fs::current_path())) {
         if (const auto said = build::message_came(app.root(), standard_input()); !said.empty()) std::cout << said << "\n";
       }
       return;
     }
-    const auto s = edit::take_snapshot(app.root(), label);
+    const auto s = edit::take_snapshot(app.root(), label, is_handed() ? "hand" : "");
     if (!s) die(s.error().message);
     std::cout << fmt::format("{}: {} files\n", s->id, s->files);
     if (!s->left_out.empty()) std::cout << "not in it, over 50 MB or nobody may read them: " << base::join(s->left_out, ", ") << "\n";
