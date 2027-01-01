@@ -120,3 +120,21 @@ TEST_CASE("declared fn: an interface with a head in each branch, made by a macro
     CHECK(with_reset(head + body + "};\n") == head + more + "};\n");
   }
 }
+
+// What the reader found in the third round.
+TEST_CASE("declared fn: it stays in the namespace and in the include guard of the function beside it") {
+  const std::string threads = "#ifdef RING_THREADS\n", reset = "void reset();\n";
+  CHECK(with_reset("struct Opt;\n" + threads + "namespace ring {\nint size();\n}\n#endif\n") == "struct Opt;\n" + threads + "namespace ring {\nint size();\n" + reset + "}\n#endif\n");
+  const std::string guard = "#ifndef RING_H\n#define RING_H\n", behind = "#endif  // RING_H\nint outside;\n";
+  CHECK(with_reset(guard + "namespace ring {\n" + threads + "int size();\n#endif\n}\n" + behind) == guard + "namespace ring {\n" + threads + "int size();\n#endif\n" + reset + "}\n" + behind);
+  CHECK(with_reset(guard + "int size();\n" + behind) == guard + "int size();\n" + reset + behind);
+  const std::string defined = "#if !defined(RING_H)\n#define RING_H 1\n";
+  CHECK(with_reset(defined + "int size();\n" + behind) == defined + "int size();\n" + reset + behind);
+  const std::string either = "#pragma once\n#ifdef _WIN32\nint size();\n#else\nlong size();\n#endif\n";
+  CHECK(with_reset(either) == either + reset);
+  const std::string both = "#ifdef __cplusplus\nextern \"C\" {\n#endif\n", end = "#ifdef __cplusplus\n}\n#endif\n";
+  CHECK(with_reset(both + threads + "int size();\n#endif\n" + end) == both + threads + "int size();\n#endif\n" + reset + end);
+  const std::string head = "#ifdef QT\nclass IRing : public QObject {\n#else\nclass IRing {\n#endif\n", debug = "#ifdef DEBUG\n  virtual void dump() = 0;\n#endif\n};\n";
+  CHECK(with_reset(head + "  virtual int size() = 0;\n" + debug) == head + "  virtual int size() = 0;\n  virtual void reset() = 0;\n" + debug);
+  CHECK(with_reset("RING_NS_BEGIN {\nint size();\n}\n") == "RING_NS_BEGIN {\nint size();\n" + reset + "}\n");
+}
