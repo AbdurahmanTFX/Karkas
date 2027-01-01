@@ -328,6 +328,17 @@ TEST_CASE("hold: a chat that goes on after a turn that changed nothing is measur
   CHECK(build::work_began(w.root) == "S-0001");
 }
 
+TEST_CASE("hold: work that was handed to another AI does not begin the work anew") {
+  AtWork w;
+  REQUIRE(edit::take_snapshot(w.root, "a task of another client", "mcp-1"));
+  write(w.root / "blocks/app/app.py", "print(2)\n");
+  REQUIRE(edit::take_snapshot(w.root, "before Claude Code works on app", "hand"));
+  CHECK(build::work_began(w.root) == "S-0001");
+  AtWork alone;  // started by the person, nothing was before
+  REQUIRE(edit::take_snapshot(alone.root, "before Claude Code works on app", "hand"));
+  CHECK(build::work_began(alone.root) == "S-0001");
+}
+
 TEST_CASE("hold: the work of several chats is measured from where the first of them began") {
   AtWork w;
   w.says("a shop", "one");

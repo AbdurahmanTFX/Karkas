@@ -630,5 +630,9 @@ TEST_CASE("config: a block has an AI of the user as its own, with what is inside
   // What older projects hold: an AI with a section of its own, and a model of an agent of Karkas.
   CHECK(of("[models.mcp_agy]\nprovider = \"mcp\"\nclient = \"agy\"\nmodel = \"gemini-4-neon-low\"\n[blocks]\nshop = \"mcp_agy\"\n", "shop") == "agy|gemini-4-neon-low||shop");
   CHECK(of("[models.strong]\nprovider = \"anthropic\"\nmodel = \"m\"\n[blocks]\nshop = \"strong\"\n", "shop") == "the one they talk to");
+  // A section of an older project that has the name of an AI: the block is given to that AI.
+  CHECK(of("[models.gemini]\nprovider = \"openai_compat\"\nmodel = \"g\"\n[blocks]\nshop = \"gemini\"\ncart = \"gemini:pro\"\n", "shop") == "gemini|||shop");
+  CHECK(of("[models.gemini]\nprovider = \"openai_compat\"\nmodel = \"g\"\n[blocks]\nshop = \"gemini\"\ncart = \"gemini:pro\"\n", "cart") == "gemini|pro||cart");
+  CHECK(of("[models.deepseek]\nprovider = \"openai_compat\"\nmodel = \"g\"\n[blocks]\nshop = \"deepseek\"\n", "shop") == "the one they talk to");
   for (const char* strength : {"strong", "medium", "cheap", "local", "auto"}) CHECK(of(std::string("[blocks]\nshop = \"") + strength + "\"\n", "shop") == "the one they talk to");
 }

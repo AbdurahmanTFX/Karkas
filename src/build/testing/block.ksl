@@ -24,6 +24,7 @@ call    edit.gen:write_cmake
 call    edit.init:settle_auto_lang
 call    analysis.cmake:generates_cmake
 call    analysis.cmake:built_by_cmake
+call    edit.init:fit_build
 use     base.os
 use     base.templates
 use     base.text
@@ -38,7 +39,7 @@ inv     a run that was ended before its end has neither passed nor failed, and i
 inv     asked for the tests of some blocks it runs these alone where the project can run them so, and says when it could not
 part    run code=43f99482f851c958 run.cpp run.hpp
 part    build_and_test code=9fda2c56a635bf60 TestService::build_and_test TestService::compile_check find_compile_commands split_command syntax_only
-part    test_run code=53c603b2114bd5c1 FileLock ITestService RegressionPlan TestRun TestService g_build_mu kHangs kNoCommand regression_plan test_service
+part    test_run code=fe73cb0d72c57401 FileLock ITestService RegressionPlan TestRun TestService g_build_mu kHangs kNoCommand regression_plan test_service
 part    own code=e0dea0acf165c71d own.cpp own.hpp
 part    check code=ed63c9f48bc8ee70 TestService::check TestService::check_project compress_test_output failed_tests_by_block no_pytest ticket_tests
 part    usual code=3f5510e0a241c9ff usual.cpp usual.hpp commands.hpp

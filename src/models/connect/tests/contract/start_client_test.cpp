@@ -1,6 +1,7 @@
 // An AI of this computer opened for a person (start_client.hpp, docs/adr/0130).
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <string>
@@ -55,6 +56,16 @@ TEST_CASE("start: an AI that works by itself may change files and is not asked f
   auto named = bare;
   named.model = "Claude Code";  // what older projects hold in the place of a model
   CHECK(work("claude", named) == work("claude", bare));
+}
+
+TEST_CASE("start: a task that begins with a dash is no option") {
+  const models::StartWish w{.folder = "/p", .model = {}, .effort = {}, .task = "- rename f\n- add g"};
+  for (const char* id : {"claude", "agy", "codex", "gemini", "qwen", "opencode"}) {
+    const auto c = client(id, "/bin/" + std::string(id));
+    for (const auto& words : {models::client_work(c, w), models::client_start(c, w).argv}) {
+      CHECK_MESSAGE(std::ranges::any_of(words, [](const std::string& a) { return !a.starts_with("-") && a.ends_with("- rename f\n- add g"); }), id);
+    }
+  }
 }
 
 TEST_CASE("start: an editor opens the folder in its own window, and the task is left to the person") {

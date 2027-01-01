@@ -45,7 +45,10 @@ std::string missing_file(const BuildKind& kind, const std::filesystem::path& roo
 std::string present_build(const project::Project& p, const project::Config& cfg, const std::filesystem::path& root);
 
 // Writes the kind into project.ksl and its commands into karkas.toml; kOwnKind leaves the commands that are there.
+// Commands of the person's own are kept beside them as comments ("# own: ..."), and kOwnKind brings them back.
 VoidResult choose_build(const std::filesystem::path& root, std::string_view lang, std::string_view kind);
+// A build chosen before its file was there: a command of it that the file has nothing for gives way to the one that fits. True when one did.
+Result<bool> fit_build(const std::filesystem::path& root);
 // Writes `lang` of project.ksl, the first one is the main one; "auto" leaves it to the code. Commands that came from a kind of the language before
 // give way to those of the new one, commands of the person's own stay. No file of the code is touched.
 VoidResult choose_languages(const std::filesystem::path& root, const std::vector<std::string>& langs);

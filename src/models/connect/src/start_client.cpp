@@ -15,6 +15,7 @@ StartWish fitting(const DiscoveredClient& client, StartWish wish) {
   if (wish.model == client.name || wish.model == mcp_client_name(client.id)) wish.model.clear();
   const auto levels = client_effort_levels(client.id);
   if (std::ranges::find(levels, wish.effort) == levels.end()) wish.effort.clear();
+  if (wish.task.starts_with("-")) wish.task = "The task:\n" + wish.task;  // a list, which the program would take for an option
   return wish;
 }
 

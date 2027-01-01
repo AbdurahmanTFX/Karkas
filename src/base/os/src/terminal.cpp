@@ -60,6 +60,13 @@ std::vector<std::string> terminal_program(const EditorLookup& l) {
   return {};
 }
 
+const std::vector<std::string>& ai_session_variables() {
+  static const std::vector<std::string> kNames = {"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SSE_PORT",
+                                                  "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_CODE_SESSION_ATTENDED",
+                                                  "CLAUDE_CODE_CHILD_NOTES_DIR"};
+  return kNames;
+}
+
 std::vector<std::string> in_terminal(const std::vector<std::string>& argv, const std::filesystem::path& folder, const EditorLookup& l) {
   if (argv.empty() || argv.front().empty()) return {};
   if (l.windows) {
@@ -69,11 +76,11 @@ std::vector<std::string> in_terminal(const std::vector<std::string>& argv, const
   }
   auto out = terminal_program(l);
   if (out.empty()) return {};
-  // A program of npm finds its node beside itself. What an AI tells its own children: one that finds it refuses to start, or takes the other's chat for its own. What the user set stays.
+  // A program of npm finds its node beside itself. What the user set stays.
+  std::string unset = "unset";
+  for (const auto& v : ai_session_variables()) unset += " " + v;
   out.insert(out.end(), {"/bin/sh", "-c",
-                         "unset CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SSE_PORT CLAUDE_CODE_MESSAGING_SOCKET "
-                         "CLAUDE_CODE_MESSAGING_TOKEN CLAUDE_CODE_BRIDGE_SESSION_ID CLAUDE_CODE_SESSION_ATTENDED CLAUDE_CODE_CHILD_NOTES_DIR; "
-                         "case \"$1\" in */*) PATH=\"${1%/*}:$PATH\";; esac; cd \"$0\" && \"$@\"; exec \"${SHELL:-/bin/sh}\"",
+                         unset + "; case \"$1\" in */*) PATH=\"${1%/*}:$PATH\";; esac; cd \"$0\" && \"$@\"; exec \"${SHELL:-/bin/sh}\"",
                          folder.string()});
   out.insert(out.end(), argv.begin(), argv.end());
   return out;

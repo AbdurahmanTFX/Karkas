@@ -29,6 +29,7 @@
 #include "kk/base/text.hpp"
 #include "kk/build/runner.hpp"
 #include "kk/edit/gen.hpp"
+#include "kk/edit/builds.hpp"
 #include "kk/edit/init.hpp"
 #include "kk/project/config.hpp"
 #include "kk/project/lang.hpp"
@@ -158,6 +159,17 @@ std::unique_ptr<ITestService> test_service(fs::path root, const project::Config&
 Patience TestService::patience() const { return {std::chrono::seconds(std::max(0, cfg().silence_s)), [] { return base::cancelled(); }}; }
 
 void TestService::settle_lang() {
+  // A build chosen before its file was there: npm without the script it was asked for.
+  if (const auto fitted = edit::fit_build(root_); !fitted) {
+    spdlog::warn("the build of the project: {}", fitted.error().str());
+  } else if (*fitted) {
+    if (auto now = project::load_config(root_)) {
+      settled_ = cfg();
+      settled_->build_command = now->build_command;
+      settled_->run_command = now->run_command;
+      settled_->test_command = now->test_command;
+    }
+  }
   auto s = edit::settle_auto_lang(root_);
   if (!s) {
     spdlog::warn("lang auto: {}", s.error().str());
@@ -166,7 +178,7 @@ void TestService::settle_lang() {
   if (s->langs.empty()) return;
   spdlog::info("lang auto settled on the code of the blocks: lang {}", base::join(s->langs, " "));
   if (s->build_command.empty() && s->run_command.empty() && s->test_command.empty()) return;
-  settled_ = cfg_;
+  settled_ = cfg();
   if (settled_->build_command.empty()) settled_->build_command = s->build_command;
   if (settled_->run_command.empty()) settled_->run_command = s->run_command;
   if (settled_->test_command.empty()) settled_->test_command = s->test_command;

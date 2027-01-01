@@ -1858,4 +1858,7 @@
 - **A block has an AI of its own** (`[blocks]`, the button over the schema, the menu of a block, "Who works where"): the person opens it with the block as its task, or the AI they talk to hands it the work, `karkas hand`.
 - **Dialogs are as high as what stands in them**, up to the edge of the window. "Send to the Karkas library" had a list that scrolled in a dialog that scrolled.
 - Tried for real with a program of its own each: Meson, Make, Cargo, Go, Node.js, npm, unittest (`builds_test.cpp`). The other builds are not installed here.
+- A second reader found twelve faults in this, all repaired with a test each (C-0147): new R and Julia projects with settings nobody could read, any Makefile
+  taken for the build, C++ beside Python no longer built, own commands lost by a click, `karkas hand` that moved the beginning of the work, ran twice at once
+  or went on after its terminal was closed. Left: T-0034.
 - Not done: a real run of `karkas hand`, since it spends the subscription of the user; the clients that are not installed here (Codex, Gemini, Qwen, Cursor, Windsurf) were tried with stand-ins only.

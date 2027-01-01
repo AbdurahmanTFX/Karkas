@@ -302,6 +302,7 @@
 {"Nothing builds this code yet: choose its build or name a command.", "Этот код пока нечем собирать: выберите сборку или задайте команду."},
 {"Karkas builds, runs and tests the project with these commands.", "Karkas собирает, запускает и проверяет проект этими командами."},
 {"Karkas builds and tests the project with {}.", "Karkas собирает и проверяет проект через {}."},
+{"Own commands bring yours back.", "«Свои команды» вернут ваши."},
 {"Karkas tests the project with {}.", "Karkas проверяет проект через {}."},
 {"There is no {} in the project yet.", "В проекте пока нет {}."},
 {"Saved in project.ksl: lang {}", "Сохранено в project.ksl: lang {}"},

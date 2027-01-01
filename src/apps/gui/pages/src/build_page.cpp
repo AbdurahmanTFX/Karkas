@@ -109,7 +109,9 @@ void BuildPage::choose(ProjectInfo& p) {
     for (const auto& k : p.kinds) builds.emplace_back(k.id, k.name);
     builds.emplace_back(edit::kOwnKind, tr("Own commands"));
     if (auto build = p.build; ui::choice("build", tr("Build"), nullptr, &build, builds)) {
-      done(p, edit::choose_build(s_.root, p.langs.front(), build), say("Saved in project.ksl: build {}", build));
+      const auto cfg = project::load_config(s_.root);
+      const bool kept = p.build == edit::kOwnKind && build != p.build && cfg && !(cfg->build_command.empty() && cfg->test_command.empty());
+      done(p, edit::choose_build(s_.root, p.langs.front(), build), say("Saved in project.ksl: build {}", build) + (kept ? std::string(". ") + tr("Own commands bring yours back.") : std::string()));
     }
   }
   if (p.auto_lang || p.langs.empty()) return;

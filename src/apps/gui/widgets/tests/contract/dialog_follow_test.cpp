@@ -75,6 +75,28 @@ TEST_CASE("dialog: more than the window can show is scrolled, the dialog stays o
   CHECK(d.window().Pos.y >= 0.0f);
 }
 
+TEST_CASE("dialog: one that the person only made wider still has the height of what is in it") {
+  Dialog d;
+  d.list(1);
+  d.frames(6);
+  auto& io = ImGui::GetIO();
+  const auto& w = d.window();
+  const float wide = w.Size.x;
+  const ImVec2 edge(w.Pos.x + w.Size.x, w.Pos.y + w.Size.y * 0.5f);
+  io.AddMousePosEvent(edge.x, edge.y);
+  d.frames(2);
+  io.AddMouseButtonEvent(0, true);
+  d.frames(2);
+  io.AddMousePosEvent(edge.x + 80, edge.y);
+  d.frames(2);
+  io.AddMouseButtonEvent(0, false);
+  d.frames(2);
+  REQUIRE(w.Size.x > wide + 40);
+  d.list(15);
+  d.frames(6);
+  CHECK(w.ScrollMax.y == 0.0f);
+}
+
 TEST_CASE("dialog: a height the person gave it stays") {
   Dialog d;
   d.list(12);

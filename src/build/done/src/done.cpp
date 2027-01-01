@@ -84,7 +84,9 @@ std::string work_began(const fs::path& root) {
   if (!out.empty()) return out;
   const auto all = edit::snapshots(root);
   if (!all) return {};
-  const auto newest = std::ranges::find_if(*all, [](const edit::Snapshot& s) { return s.back_to.empty(); });
+  // Work that was handed on belongs to the one who handed it (docs/adr/0131), unless nobody did.
+  auto newest = std::ranges::find_if(*all, [](const edit::Snapshot& s) { return s.back_to.empty() && s.chat != "hand"; });
+  if (newest == all->end()) newest = std::ranges::find_if(*all, [](const edit::Snapshot& s) { return s.back_to.empty(); });
   return newest == all->end() ? std::string() : newest->id;
 }
 

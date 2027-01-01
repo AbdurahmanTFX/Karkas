@@ -707,16 +707,19 @@ void dialog_keep_inside() {
   // ImGui fits a window to its content once, as it appears: a list that is measured a frame later, or text that comes when a file was read, was
   // cut off. The height follows until the person gives it one.
   if (std::exchange(g_follows_content, false) && (w->Flags & ImGuiWindowFlags_AlwaysAutoResize) == 0) {
-    const ImGuiID own = ImGui::GetID("##own_height");
+    const ImGuiID own = ImGui::GetID("##own_height"), last = ImGui::GetID("##last_height");
     auto* kept = ImGui::GetStateStorage();
     if (w->Appearing) kept->SetBool(own, false);
-    if (pulled(w)) kept->SetBool(own, true);
-    if (!w->Appearing && !kept->GetBool(own)) {
+    const bool pulls = pulled(w);
+    if (pulls && std::abs(w->SizeFull.y - kept->GetFloat(last, w->SizeFull.y)) >= 1.0f) kept->SetBool(own, true);  // not one who only made it wider
+    if (!pulls) kept->SetFloat(last, w->SizeFull.y);
+    if (!w->Appearing && !pulls && !kept->GetBool(own)) {
       const ImGuiViewport* vp = ImGui::GetMainViewport();
       const float h = std::floor(std::min(height_of_content(*w), vp->WorkSize.y * kDialogShare));
       if (std::abs(h - w->SizeFull.y) >= 1.0f) {
         ImGui::SetWindowPos(ImVec2(w->Pos.x, std::floor(w->Pos.y + (w->SizeFull.y - h) * 0.5f)));  // its middle stays where it is
         ImGui::SetWindowSize(ImVec2(w->SizeFull.x, h));
+        kept->SetFloat(last, h);
       }
     }
   }

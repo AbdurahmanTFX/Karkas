@@ -39,7 +39,7 @@ struct Game {
     base::RunOptions o;
     o.argv = base::shell_argv(std::string("exec '") + KK_KARKAS + "' " + args + " < '" + (t.path() / "input").string() + "' 2> '" + (t.path() / "err").string() + "'");
     o.cwd = root;
-    o.env = {{"XDG_CONFIG_HOME", (t.path() / "nobody").string()}, {"XDG_DATA_HOME", (t.path() / "data").string()}, {"DEEPSEEK_API_KEY", "a key that lies about"}};
+    o.env = {{"XDG_CONFIG_HOME", (t.path() / "nobody").string()}, {"XDG_DATA_HOME", (t.path() / "data").string()}, {"DEEPSEEK_API_KEY", "a key that lies about"}, {"CLAUDE_CODE_SESSION_ID", "the one that asks"}};
     OwnAgents::hand_on(o.env);
     if (const char* block = std::getenv("KARKAS_HANDED")) o.env["KARKAS_HANDED"] = block;
     o.timeout = std::chrono::seconds(120);
@@ -376,7 +376,7 @@ TEST_CASE("tool: a block has an AI of its own: the others are told, and hand it 
   Game g;
   const auto settings = read(g.root / "karkas.toml");
   // Claude Code as far as this is concerned: it says what it was told, and writes.
-  write(g.t / "home/.local/bin/claude", "#!/bin/sh\necho \"$KARKAS_HANDED\" > who\nprintf '%s\\n' \"$@\" > told\necho '# faster' >> blocks/score/score.py\necho 'the sum is faster now'\n");
+  write(g.t / "home/.local/bin/claude", "#!/bin/sh\necho \"$KARKAS_HANDED\" > who\necho \"SESSION=$CLAUDE_CODE_SESSION_ID$CLAUDE_CODE_MESSAGING_TOKEN\" > env\nprintf '%s\\n' \"$@\" > told\necho '# faster' >> blocks/score/score.py\necho 'the sum is faster now'\n");
   std::filesystem::permissions(g.t / "home/.local/bin/claude", std::filesystem::perms::owner_all);
   const test::Env home{"HOME", (g.t / "home").string()}, path{"PATH", (g.t / "home/.local/bin").string() + ":" + std::string(std::getenv("PATH"))};
   const auto view = [&] { return g.served({{"kk_view", {{"block", "score"}}}, {"kk_brief", {{"role", "worker"}, {"block", "score"}, {"task", "x"}}}}); };
@@ -401,15 +401,52 @@ TEST_CASE("tool: a block has an AI of its own: the others are told, and hand it 
   CHECK(base::contains(done, "changed  blocks/score/score.py"));
   CHECK_FALSE(base::contains(done, "blocks/app"));
   const auto told = read(g.root / "told");
-  CHECK(told.starts_with("-p\ncount faster\n"));
+  CHECK(told.starts_with("-p\nThis is work on the block score"));  // never with what somebody else wrote: it could look like an option
+  CHECK(base::contains(told, "\ncount faster\n"));
   CHECK(base::contains(told, "Change only the files of this block"));
   CHECK(read(g.root / "who") == "score\n");
+  CHECK(base::contains(read(g.root / "env"), "SESSION=\n"));
+  // One at a time: the way back of one would take the work of the other with it.
+  {
+    std::filesystem::create_directories(g.root / ".karkas");
+    const base::FileLock other(g.root / ".karkas/hand.lock");
+    REQUIRE(other.locked());
+    g.karkas("hand score 'count faster'", 1);
+    CHECK_MESSAGE(base::contains(read(g.t / "err"), "one after the other"), read(g.t / "err"));
+  }
   // It is its block: it is not sent around, and it sends nobody.
   const test::Env inside{"KARKAS_HANDED", "score"};
   g.karkas("hand score 'count faster'", 1);
   g.karkas("undo " + done.substr(done.find("karkas undo ") + 12, 6));
   CHECK_FALSE(base::contains(read(g.root / "blocks/score/score.py"), "# faster"));
 }
+
+#ifndef _WIN32
+TEST_CASE("tool: an AI that got a block ends with the terminal it was started in, and one that is not here is said so (ADR 0131)") {
+  Game g;
+  write(g.root / "karkas.toml", read(g.root / "karkas.toml") + "[blocks]\nscore = \"claude\"\n");
+  const auto claude = g.t / "home/.local/bin/claude";
+  write(claude, "#!/bin/sh\necho $$ > pid.tmp\nmv pid.tmp pid\nsleep 30\necho late > late\n");
+  std::filesystem::permissions(claude, std::filesystem::perms::owner_all);
+  const test::Env home{"HOME", (g.t / "home").string()}, path{"PATH", (g.t / "home/.local/bin").string() + ":" + std::string(std::getenv("PATH"))};
+  g.karkas("ai connect claude");
+  const auto gone = [&](const std::string& signal) {
+    std::filesystem::remove(g.root / "pid");
+    const auto said = g.karkas("hand score 'count faster' & k=$!; while [ ! -f pid ]; do sleep 0.05; done; kill -" + signal + " $k; wait $k; sleep 0.5; kill -0 $(cat pid) 2>/dev/null && echo alive || echo ended; true");
+    return said;
+  };
+  CHECK(base::contains(gone("HUP"), "ended"));
+  if (!base::find_in_path("setpriv").empty()) CHECK(base::contains(gone("KILL"), "ended"));
+  CHECK_FALSE(std::filesystem::exists(g.root / "late"));
+
+  std::filesystem::remove(claude);
+  const test::Env bare{"PATH", "/usr/bin:/bin"};
+  if (base::find_in_path("claude").empty()) {
+    g.karkas("hand score 'count faster'", 1);
+    CHECK_MESSAGE(base::contains(read(g.t / "err"), "was not found on this computer"), read(g.t / "err"));
+  }
+}
+#endif
 
 TEST_CASE("tool: a project with uncut code tells the AI how to work in it, another one does not (ADR 0124)") {
   Game g;

@@ -160,7 +160,7 @@ TEST_CASE("builds: another language brings its own build, and takes what was of 
   CHECK(p.cfg().test_command == "yarn test");
   CHECK(p.cfg().run_command.empty());
   REQUIRE(edit::choose_languages(p.root, {"cpp", "python"}));
-  CHECK(p.card().std.value == "c++20");
+  CHECK(p.card().std.value == "c++23");  // the one it had
   CHECK(p.card().test.value == "doctest");
   CHECK(p.now() == "cmake");
   CHECK(p.cfg().test_command.empty());
@@ -200,6 +200,177 @@ TEST_CASE("builds: a language beside the main one changes nothing of the build")
   CHECK(p.now() == "meson");
   CHECK(p.card().std.value == "c++23");
 }
+
+TEST_CASE("builds: a Makefile is the build only where it clearly builds the code") {
+  struct Case {
+    std::string lang, text, id;
+  };
+  for (const auto& c : {Case{"python", "test:\n\tpytest\nrun:\n\tpython3 main.py\n", "none"}, Case{"javascript", "all:\n\tnode x.js\n", "none"},
+                        Case{"cpp", "docs:\n\tdoxygen\nclean:\n\trm -rf html\n", "none"}, Case{"cpp", "pages:\n\tdoxygen\n", "none"},
+                        Case{"cpp", "CXX := g++\n$(APP): $(OBJ)\n\t$(CXX) -o $@ $^\n", "make"}, Case{"rust", "all:\n\trustc main.rs\n", "make"}}) {
+    test::TempDir d{"makefile"};
+    test::write(d / "Makefile", c.text);
+    CHECK_MESSAGE(id(edit::found_build(d.path(), c.lang)) == c.id, c.lang, " ", c.text);
+  }
+}
+
+TEST_CASE("builds: make builds, whatever target stands first") {
+  struct Case {
+    std::string text, build, test;
+  };
+  for (const auto& c : {Case{"clean:\n\trm -rf out\nbuild:\n\tcc a.c\n", "make build", ""}, Case{"run: all\n\t./a\nall:\n\tcc a.c\ncheck:\n\t./t\n", "make all", "make check"},
+                        Case{"clean:\n\trm -rf out\n", "", ""}, Case{"clean:\n\techo test: all\n\techo build: x\n", "", ""}, Case{"# words: here\n.PHONY: clean\nNAME = a:b\n%.o: %.c\n\tcc $<\na.out: a.o\n\tcc $<\nclean:\n\trm a.out\n", "make", ""},
+                        Case{"all:\n\tcc a.c\n", "make", ""}}) {
+    test::TempDir d{"targets"};
+    test::write(d / "Makefile", c.text);
+    for (const auto& k : edit::build_kinds("cpp", d.path())) {
+      if (k.id != "make") continue;
+      CHECK_MESSAGE(k.build == c.build, c.text);
+      CHECK_MESSAGE(k.test == c.test, c.text);
+    }
+    for (const auto& k : edit::build_kinds("python", d.path())) {  // pytest needs nothing of a Makefile
+      if (k.id == "make") CHECK_MESSAGE(k.test == (c.test.empty() ? "pytest" : c.test), c.text);
+    }
+  }
+}
+
+TEST_CASE("builds: the test that npm writes into every new package.json is none") {
+  test::TempDir d{"placeholder"};
+  test::write(d / "package.json", R"({"scripts": {"test": "echo \"Error: no test specified\" && exit 1"}})");
+  CHECK(edit::found_build(d.path(), "javascript")->test == "node --test");
+}
+
+TEST_CASE("builds: one chosen before its file was there is fitted to it, and is still that one") {
+  Project p("@project demo\nlang    javascript\n");
+  REQUIRE(edit::choose_build(p.root, "javascript", "npm"));
+  CHECK(p.cfg().build_command == "npm run build");
+  CHECK_FALSE(*edit::fit_build(p.root));  // no file yet, nothing to go by
+  test::write(p.root / "package.json", R"({"scripts": {"start": "node index.js", "test": "node --test"}})");
+  CHECK(p.now() == "npm");
+  CHECK(*edit::fit_build(p.root));
+  CHECK(p.cfg().build_command.empty());
+  CHECK(p.cfg().run_command == "npm start");
+  CHECK(p.cfg().test_command == "npm test");
+  CHECK(p.now() == "npm");
+  CHECK_FALSE(*edit::fit_build(p.root));
+  // A script that comes later, and a build step the person took out: the card still says whose commands these are.
+  test::write(p.root / "package.json", R"({"scripts": {"build": "tsc", "start": "node index.js", "test": "node --test"}})");
+  CHECK(p.now() == "npm");
+  CHECK_FALSE(*edit::fit_build(p.root));
+  REQUIRE(edit::choose_languages(p.root, {"rust"}));
+  CHECK(p.now() == "cargo");
+
+  Project own("@project demo\nlang    cpp\nbuild   make\nstd     c++20\ntest    doctest\n", "[project]\nbuild_command = \"make -j4 game\"\n[test]\ncommand = \"make test\"\n");
+  test::write(own.root / "Makefile", "all:\n\tc++ a.cpp\ntest:\n\t./t\n");
+  CHECK_FALSE(*edit::fit_build(own.root));
+  CHECK(own.cfg().build_command == "make -j4 game");
+}
+
+TEST_CASE("builds: a build of the language beside C++ leaves the C++ to CMake") {
+  Project p("@project demo\nlang    python\n");
+  test::write(p.root / "uv.lock", "");
+  REQUIRE(edit::choose_languages(p.root, {"python", "cpp"}));
+  CHECK(p.card().std.value == "c++20");
+  REQUIRE(edit::choose_build(p.root, "python", "uv"));
+  CHECK(p.cfg().build_command.empty());  // it would stand in the place of the build of the C++
+  CHECK(p.cfg().test_command == "uv run pytest");
+  CHECK(p.now() == "uv");
+  REQUIRE(edit::choose_build(p.root, "python", "make"));
+  CHECK(p.cfg().build_command == "make");  // it can build both
+
+  test::TempDir d{"both"};
+  const test::Env config{"XDG_CONFIG_HOME", (d / "config").string()};
+  test::write(d / "p/uv.lock", "");
+  REQUIRE(edit::init_project(d / "p", "x", edit::ProjectKind::Code, "python cpp", {.write_claude = false}));
+  CHECK(project::load_config(d / "p")->build_command.empty());
+  CHECK(project::load_schema(d / "p")->project.build.value == "cmake-ninja");
+}
+
+TEST_CASE("builds: what the person wrote beside the language is there again when C++ is") {
+  const std::string card = "@project demo\nlang    cpp  # fast\nbuild   cmake-ninja  # as at work\nstd     c++17  # the customer wants 17\ntest    gtest\nrule    a rule\n";
+  Project p(card);
+  REQUIRE(edit::choose_languages(p.root, {"python"}));
+  CHECK_FALSE(p.card().std.set);
+  CHECK_FALSE(p.card().test.set);
+  auto text = test::read(p.root / "project.ksl");
+  CHECK_MESSAGE(base::contains(text, "lang    python  # fast\n"), text);
+  REQUIRE(edit::choose_languages(p.root, {"go"}));
+  REQUIRE(edit::choose_languages(p.root, {"cpp"}));
+  CHECK(p.card().std.value == "c++17");
+  CHECK(p.card().test.value == "gtest");
+  text = test::read(p.root / "project.ksl");
+  CHECK_MESSAGE(base::contains(text, "c++17  # the customer wants 17\n"), text);
+  CHECK_MESSAGE(base::contains(text, "lang    cpp  # fast\n"), text);
+  CHECK_MESSAGE(base::contains(text, "# as at work"), text);
+  CHECK_FALSE_MESSAGE(base::contains(text, "# of C++"), text);
+
+  Project windows("@project demo\r\nlang    cpp\r\nbuild   cmake-ninja\r\nstd     c++20\r\ntest    doctest\r\n");
+  REQUIRE(edit::choose_build(windows.root, "cpp", "meson"));
+  REQUIRE(edit::choose_languages(windows.root, {"rust"}));
+  text = test::read(windows.root / "project.ksl");
+  CHECK_MESSAGE(base::replace_all(text, "\r\n", "").find('\n') == std::string::npos, text);
+  CHECK(windows.card().lang.value == "rust");
+  // What stands around the changed lines is as it was.
+  Project around("# mine\n\n@project demo\n   lang    python\nidea    a game\n");
+  REQUIRE(edit::choose_build(around.root, "python", "uv"));
+  CHECK(test::read(around.root / "project.ksl").starts_with("# mine\n\n@project demo\n   lang    python\n"));
+}
+
+TEST_CASE("builds: commands of the person's own are kept when a build is chosen, and come back") {
+  const std::string settings = "[project]\nlang = \"cpp\"\nbuild_command = \"./tools/build.sh --fast\"  # do not touch\n\n[test]\ncommand = './t.sh \"a b\"'\n";
+  Project p("@project demo\nlang    cpp\nbuild   own\nstd     c++20\ntest    doctest\n", settings);
+  REQUIRE(edit::choose_build(p.root, "cpp", "make"));
+  CHECK(p.now() == "make");
+  CHECK(p.cfg().build_command == "make");
+  REQUIRE(edit::choose_build(p.root, "cpp", "cmake"));  // another one between
+  CHECK(p.cfg().build_command.empty());
+  REQUIRE(edit::choose_build(p.root, "cpp", "own"));
+  CHECK(p.cfg().build_command == "./tools/build.sh --fast");
+  CHECK(p.cfg().test_command == "./t.sh \"a b\"");
+  const auto text = test::read(p.root / "karkas.toml");
+  CHECK_MESSAGE(base::contains(text, "# do not touch"), text);
+  CHECK_FALSE_MESSAGE(base::contains(text, "# own:"), text);
+  // Over several lines: as one.
+  Project long_one("@project demo\nlang    python\n", "[test]\ncommand = \"\"\"\npytest\n\"\"\"\n");
+  REQUIRE(edit::choose_build(long_one.root, "python", "uv"));
+  CHECK(long_one.cfg().test_command == "uv run pytest");
+  REQUIRE(edit::choose_build(long_one.root, "python", "own"));
+  CHECK(base::trim(long_one.cfg().test_command) == "pytest");
+}
+
+TEST_CASE("builds: with another main language the card does not name the build of the one before") {
+  Project p("@project demo\nlang    javascript\nbuild   npm\n", "[project]\nbuild_command = \"./b.sh\"\n[test]\ncommand = \"./t.sh\"\n");
+  REQUIRE(edit::choose_languages(p.root, {"rust"}));
+  CHECK(p.card().build.value == "own");
+  CHECK(p.cfg().build_command == "./b.sh");
+}
+
+TEST_CASE("builds: a new project of any language has settings that can be read") {
+  for (const auto& l : project::languages()) {
+    test::TempDir d{"new"};
+    const test::Env config{"XDG_CONFIG_HOME", (d / "config").string()};
+    REQUIRE_MESSAGE(edit::init_project(d / "p", "x", edit::ProjectKind::Code, l.id, {.write_claude = false}), l.id);
+    const auto cfg = project::load_config(d / "p");
+    CHECK_MESSAGE(cfg, l.id, ": ", (cfg ? std::string() : cfg.error().str()));
+  }
+}
+
+#ifndef _WIN32
+TEST_CASE("builds: a new project is not tested with a program that is not here") {
+  test::TempDir d{"absent"};
+  const test::Env config{"XDG_CONFIG_HOME", (d / "config").string()}, home{"HOME", (d / "home").string()}, path{"PATH", (d / "bin").string()};
+  const auto test_of = [&](const std::string& name, const std::string& lang) {
+    REQUIRE(edit::init_project(d / name, "x", edit::ProjectKind::Code, lang, {.write_claude = false}));
+    return project::load_config(d / name)->test_command;
+  };
+  CHECK(test_of("a", "bash").empty());
+  CHECK(base::contains(test::read(d / "a/karkas.toml"), "bats tests"));  // named all the same
+  CHECK(test_of("b", "rust") == "cargo test");                            // as it always was
+  test::write(d / "bin/bats", "#!/bin/sh\n");
+  std::filesystem::permissions(d / "bin/bats", std::filesystem::perms::owner_all);
+  CHECK(test_of("c", "bash") == "bats tests");
+}
+#endif
 
 TEST_CASE("builds: a project that is brought in gets the build its files show (ADR 0129)") {
   struct Case {

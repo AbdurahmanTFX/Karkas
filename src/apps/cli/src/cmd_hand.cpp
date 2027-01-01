@@ -11,6 +11,7 @@
 #include "kk/base/cancel.hpp"
 #include "kk/base/platform.hpp"
 #include "kk/base/process.hpp"
+#include "kk/base/terminal.hpp"
 #include "kk/base/text.hpp"
 #include "kk/edit/snapshot.hpp"
 #include "kk/models/clients.hpp"
@@ -33,7 +34,7 @@ std::string named(const project::BlockAi& ai) {
 
 std::string order(const std::string& block, const std::string& task) {
   return fmt::format(
-      "{0}\n\nThis is work on the block {1} of a Karkas project. kk_view {1} shows its card with what it may rely on, kk_code its functions, kk_pins what its people want. "
+      "This is work on the block {1} of a Karkas project. What has to be done:\n{0}\n\nkk_view {1} shows its card with what it may rely on, kk_code its functions, kk_pins what its people want. "
       "Change only the files of this block and of its tests. What needs another block or another card you do not change: say it at the end. Do it to the end without asking, "
       "nobody is there to answer. Then kk_check and kk_run_tests for {1}, and say in a few lines what you changed and what is left.",
       base::trim(task), block);
@@ -72,28 +73,40 @@ AutoRegister reg([](CLI::App& cli, App& app) {
     const auto c = std::ranges::find(clients, ai->client, &models::DiscoveredClient::id);
     if (c == clients.end()) die("no AI \"" + ai->client + "\" is known (karkas ai lists them)");
     if (!c->connected) die(fmt::format("{} is not connected to this project: karkas ai connect {}", c->name, ai->client));
-    const auto argv = models::client_work(*c, {.folder = root, .model = ai->model, .effort = ai->effort, .task = order(block, task)});
+    auto argv = models::client_work(*c, {.folder = root, .model = ai->model, .effort = ai->effort, .task = order(block, task)});
+    if (c->binary.empty()) die(fmt::format("{} is connected, but its program was not found on this computer. Tell the user: the block {} is its", c->name, block));
     if (argv.empty()) die(fmt::format("{} works only with somebody in front of it. Ask the user to open it: the block {} is its", c->name, block));
     if (show) {
       for (const auto& a : argv) std::cout << a << "\n";
       return;
     }
+    // The way back is that of the whole project: two at once would take the work of each other with it.
+    const base::FileLock alone(root / ".karkas" / "hand.lock", [] { die("another AI works on a block right now: hand the work out one after the other, this one when that is done"); });
     const auto before = edit::take_snapshot(root, fmt::format("before {} works on {}", c->name, block), "hand");
     if (!before) die("the project could not be kept before the work: " + before.error().message);
     std::cerr << named(*ai) << " works on " << block << "\n";
     stop_gently();
     base::RunOptions o;
+    const auto beside = fs::path(argv.front()).parent_path().string();
+#ifdef __linux__
+    // Whoever kills Karkas cannot be answered: the AI would go on unseen, on the account of the user.
+    if (const auto tie = base::find_in_path("setpriv"); !tie.empty()) {
+      base::RunOptions probe;
+      probe.argv = {tie, "--pdeathsig", "TERM", "--", "true"};
+      if (const auto r = base::run(probe); r && r->ok()) argv.insert(argv.begin(), {tie, "--pdeathsig", "TERM", "--"});
+    }
+#endif
     o.argv = argv;
     o.cwd = root;
     // Its own login pays, not a key of the environment; a program of npm finds its node beside itself; it is in this folder, whatever started Karkas
     // says; and the tests of a block may take their time (docs/adr/0076, 0084).
-    const auto beside = fs::path(argv.front()).parent_path().string();
     const char* path = std::getenv("PATH");
     o.env = {{kHanded, block}, {"PWD", root.string()}, {"MCP_TIMEOUT", "300000"}, {"MCP_TOOL_TIMEOUT", "900000"}};
     o.env["PATH"] = beside + (path == nullptr ? std::string() : std::string(1, base::path_list_separator()) + path);
     o.timeout = std::chrono::hours(3);
     o.clean_env = false;  // it is the user's own AI, signed in as they are
-    o.unset_env = {"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OLDPWD", "Path"};
+    o.unset_env = {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OLDPWD", "Path"};
+    o.unset_env.insert(o.unset_env.end(), base::ai_session_variables().begin(), base::ai_session_variables().end());
     o.stop = [] { return base::cancel_requested(); };
     o.on_output = [](std::string_view piece) { std::cout << piece << std::flush; };
     const auto r = base::run(o);
@@ -114,7 +127,7 @@ std::string block_ai_text(const fs::path& root, const std::string& block) {
   if (std::getenv(kHanded) != nullptr) return {};  // it is the one
   return fmt::format(
       "\nITS AI: the user gave {} to {}. If that is you, work on it. The same AI with another model: give the work to a subagent with that model. Another AI: design here, and have it write "
-      "the code: karkas hand {} \"<the task, with what it needs to know>\" (it takes minutes; its answer and the changed files come back), then check what it did.\n",
+      "the code: karkas hand {} \"<the task, with what it needs to know>\" (one at a time, it takes minutes; its answer and the changed files come back), then check what it did.\n",
       ai->block == block ? "this block" : "this block with all of " + ai->block, named(*ai), block);
 }
 

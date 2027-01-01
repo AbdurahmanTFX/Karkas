@@ -9,10 +9,12 @@
 #include <utility>
 #include <vector>
 
+#include "kk/analysis/cmake.hpp"
 #include "kk/base/platform.hpp"
 #include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
 #include "kk/edit/builds.hpp"
+#include "kk/project/model.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -111,6 +113,41 @@ void works(const std::string& lang, const std::string& kind) {
 }
 
 }  // namespace
+
+TEST_CASE("builds: what can build C++ beside a main language of its own is not built by CMake too, what cannot leaves it to CMake") {
+  const auto of = [](const std::string& lang, const std::string& build) {
+    project::Project p;
+    p.lang.value = lang;
+    p.build.value = build;
+    p.lang.set = p.build.set = true;
+    return analysis::built_by_cmake(p);
+  };
+  for (const auto& k : edit::build_kinds("cpp")) CHECK_MESSAGE(of("python cpp", k.id) == (k.id == edit::kCmakeKind), k.id);
+  for (const char* other : {"pytest", "uv", "own", "cmake-ninja"}) CHECK_MESSAGE(of("python cpp", other), other);
+  CHECK_FALSE(of("cpp python", "own"));
+  CHECK_FALSE(of("c++", "meson"));
+  CHECK(of("cpp", "cmake-ninja"));
+}
+
+TEST_CASE("builds: npm chosen before there is a package.json goes by it once it is there") {
+  if (base::find_in_path("node").empty() || base::find_in_path("npm").empty()) return;
+  test::TempDir d("later");
+  test::write(d / "project.ksl", "@project small\nlang    javascript\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose says what two and two are\nkind    entry\nthread  main\n");
+  REQUIRE(edit::choose_build(d.path(), "javascript", "npm"));
+  test::write(d / "blocks/app/main.js", "console.log('sum', 4);\n");
+  test::write(d / "blocks/app/app.test.js", "require('node:test')('sum', () => require('node:assert').equal(2 + 2, 4));\n");
+  test::write(d / "package.json", "{\"name\": \"small\", \"scripts\": {\"start\": \"node blocks/app/main.js\", \"test\": \"node --test\"}}\n");
+  base::RunOptions o;
+  o.argv = {KK_KARKAS, "test"};
+  o.cwd = d.path();
+  o.env = {{"HOME", d.path().string()}};
+  o.timeout = std::chrono::seconds(60);
+  const auto r = base::run(o);
+  REQUIRE(r);
+  CHECK_MESSAGE(r->exit_code == 0, r->output);
+  CHECK(test::read(d / "karkas.toml").find("npm run build") == std::string::npos);
+}
 
 // One case each: they run beside each other.
 TEST_CASE("builds: C++ with Meson is built, started and tested with what was chosen (ADR 0129)") { works("cpp", "meson"); }

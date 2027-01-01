@@ -548,6 +548,9 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
 
 namespace {
 
+// The AIs with a chat of their own, as [blocks] names them (kk::models::mcp_client_kinds has them with all their ways).
+constexpr std::array<std::string_view, 10> kClients = {"claude", "agy", "codex", "gemini", "qwen", "opencode", "goose", "cursor", "windsurf", "vscode"};
+
 // A block can have an AI of the user as its own (docs/adr/0131), which needs no section in the file: a name nobody defined is that of a client.
 // What was chosen for an agent of Karkas, a model behind an API, is none of them.
 void clients_of_blocks(Config& cfg) {
@@ -559,13 +562,17 @@ void clients_of_blocks(Config& cfg) {
       it = cfg.block_tiers.erase(it);
       continue;
     }
-    if (known == cfg.models.end()) {
+    // An older project may have the model of an agent of Karkas under the name of an AI: [models.gemini] of the API.
+    const bool is_client = std::ranges::find(kClients, base) != kClients.end() && (known == cfg.models.end() || known->second.bound_client().empty());
+    if (known == cfg.models.end() || is_client) {
       ModelTier t;
       t.provider = "mcp";
       t.mcp_client = base;
-      cfg.models.emplace(base, std::move(t));
+      cfg.models.insert_or_assign(base, std::move(t));
+      ++it;
+      continue;
     }
-    it = known != cfg.models.end() && known->second.bound_client().empty() ? cfg.block_tiers.erase(it) : std::next(it);
+    it = known->second.bound_client().empty() ? cfg.block_tiers.erase(it) : std::next(it);
   }
   add_named_models(cfg);
 }
