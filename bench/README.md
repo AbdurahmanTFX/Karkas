@@ -68,3 +68,14 @@ no code, with one worker a block; **K1** one agent that may search the guarantee
   server did not start, counts as no run and stops the trial.
 - The copies lie in the temporary folder of the system. Where that is in memory give `--work <folder>`, but not one
   inside of the trial: the tasks would lie beside the copy.
+
+## Comparing with clangd
+
+`clangd/compare.py` shows where the reader of C and C++ and clangd differ on the same files: functions, types and calls, with a count for each kind of difference. It is a tool for the work on
+the reader. It is no part of Karkas, and no build and no test calls it (docs/adr/0133).
+
+    python3 bench/clangd/compare.py --karkas build/dev/src/apps/cli/karkas <project>
+    python3 bench/clangd/compare.py --karkas build/dev/src/apps/cli/karkas --header /usr/include/boost/container/string.hpp
+
+A "lost" line is a fault of Karkas until somebody has looked at it: it becomes a ticket. "only here" is most often something clangd cannot show: a macro, a cast, a branch this configuration
+switches off, an object that is built.
