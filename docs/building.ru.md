@@ -7,7 +7,7 @@
 
 ```sh
 cmake --preset dev && cmake --build --preset dev     # отладочная сборка с тестами
-ctest --preset dev                                   # 1969 тестов
+ctest --preset dev                                   # 2713 тестов
 cmake --workflow --preset package-linux              # пакеты: build/package-linux/packages
 cmake --workflow --preset package-windows            # то же для Windows (MinGW-w64)
 ```

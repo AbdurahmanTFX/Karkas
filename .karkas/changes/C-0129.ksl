@@ -1,0 +1,9 @@
+@change C-0129
+from    mcp
+reason  Uncut code on the canvas: a grey tile, and inside a map of its folders (ADR 0124)
+status  approved
+--- diff
+~ @block apps.gui.canvas
++ fn      folder_tiles(sizes, area) -> vector<CanvasBox>
++ fn      draw_folder_map(box, area) -> void
++ inv     uncut code opens into a map of its folders, the code of others does not open

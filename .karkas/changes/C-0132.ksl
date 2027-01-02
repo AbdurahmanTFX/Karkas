@@ -1,0 +1,10 @@
+@change C-0132
+from    mcp
+reason  Licences of what a block brings, and who works with a block (ADR 0125)
+status  approved
+--- diff
+~ @block shop.catalogue
++ fn      licence_note(node, variant) -> string
++ fn      offered(catalogue, node, language, base) -> bool
++ fn      takers(catalogue, id) -> vector<const Node*>
++ inv     code whose library asks that the program is given away too is offered to nobody who has not named it

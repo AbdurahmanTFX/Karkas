@@ -3,7 +3,7 @@ by      karkas
 ru      проверяет запись по описанию полей и называет сразу всё, что не так
 find    validate validation form schema input check field required проверка валидация форма поля схема ввод обязательное
 group   web
-version 1
+version 2
 not     it changes nothing: it does not trim, convert or fill in defaults
 not_ru  ничего не меняет: не обрезает, не переводит и не подставляет умолчаний
 not     it looks at one level: a record inside a record gets a validator of its own
@@ -21,6 +21,7 @@ kind    leaf
 thread  any
 est     S
 fn      check(record) -> problem[]
+note    problem: { field, code }: code is missing, unknown, kind, small, large or form; in the order of the fields
 inv     a record passes when every field is what it must be, limits included
 inv     everything that is wrong is told at once, by field and as a code a text can be made of
 inv     a field nobody described is refused, it does not slip through

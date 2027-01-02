@@ -1,6 +1,8 @@
 #include "kk/project/lang.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <set>
 
 #include "kk/base/text.hpp"
 #include "kk/project/model.hpp"
@@ -128,6 +130,7 @@ bool project_has_cpp(const Project& p) {
 }
 
 bool is_page_project(const Project& p) {
+  if (p.mixed_page) return true;
   const auto words = base::split_ws(base::to_lower(p.lang.value));
   if (std::find(words.begin(), words.end(), "html") == words.end()) return false;
   const auto langs = project_languages(p);
@@ -139,11 +142,87 @@ bool flat_blocks(const Project& p) {
   return !project_languages(p).empty() || is_page_project(p);
 }
 
+bool flat_block(const Project& p, const Block& b) { return flat_blocks(p) || (project_has_cpp(p) && !b.language.empty() && b.language != "cpp"); }
+
 bool is_project_code(const Project& p, const std::filesystem::path& file) {
   const auto* l = language_of(file);
   if (l == nullptr) return false;
   auto langs = project_languages(p);
   return std::find(langs.begin(), langs.end(), l) != langs.end();
+}
+
+std::size_t regex_end(const Language& lang, std::string_view text, std::size_t i, std::string_view before) {
+  if ((lang.id != "javascript" && lang.id != "typescript") || i >= text.size() || text[i] != '/') return i;
+  const auto name_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '$' || static_cast<unsigned char>(c) >= 0x80; };
+  while (!before.empty() && std::isspace(static_cast<unsigned char>(before.back())) != 0) before.remove_suffix(1);
+  while (lang.id == "typescript" && before.size() > 1 && before.back() == '!') {  // a[0]! / 2: it is there; `!/x/` stands behind no value
+    const char c = before[before.size() - 2];
+    if (!name_char(c) && c != ')' && c != ']' && c != '!') break;
+    before.remove_suffix(1);
+  }
+  if (!before.empty()) {  // behind a value it divides
+    const char c = before.back();
+    if (name_char(c)) {
+      static const std::set<std::string_view> kNoValue = {"return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "instanceof", "do", "else", "yield", "await"};
+      auto b = before.size();
+      while (b > 0 && name_char(before[b - 1])) --b;
+      if (!kNoValue.contains(before.substr(b)) || (b > 0 && before[b - 1] == '.')) return i;
+    } else if (std::string_view(")]}'\"`<").find(c) != std::string_view::npos || before.ends_with("++") || before.ends_with("--") || (c == '>' && !before.ends_with("=>"))) {
+      return i;
+    }
+  }
+  bool in_class = false;  // in [...] a "/" closes nothing
+  for (auto j = i + 1; j < text.size() && text[j] != '\n'; ++j) {
+    if (text[j] == '\\') ++j;
+    else if (text[j] == '[') in_class = true;
+    else if (text[j] == ']') in_class = false;
+    else if (text[j] == '/' && !in_class) return j + 1;
+  }
+  return i;
+}
+
+std::pair<std::size_t, std::size_t> raw_string(const Language& lang, std::string_view text, std::size_t quote) {
+  const std::pair none(quote, quote);
+  if (quote >= text.size()) return none;
+  if (lang.id == "go" && text[quote] == '`') return {quote, std::min(text.find('`', quote + 1), text.size() - 1) + 1};
+  if (text[quote] != '"') return none;
+  auto from = quote;
+  const auto back = [&](std::string_view what) {
+    const bool there = text.substr(0, from).ends_with(what);
+    if (there) from -= what.size();
+    return there;
+  };
+  auto open = quote;  // what it says stands behind here
+  std::string close = "\"";
+  if (lang.id == "cpp") {  // u8R"x(...)x"
+    if (!back("R")) return none;
+    if (!back("u8") && !back("u") && !back("U")) back("L");
+    open = text.find('(', quote);
+    if (open == std::string_view::npos || open - quote > 17) return none;
+    const auto word = text.substr(quote + 1, open - quote - 1);
+    if (word.find_first_of(" \\)\"\t\r\n") != std::string_view::npos) return none;
+    close = ")" + std::string(word) + "\"";
+  } else if (lang.id == "rust" || lang.id == "swift") {  // br#"..."#, #"..."#
+    while (back("#")) close += '#';
+    if (lang.id == "swift" ? from == quote : !back("r")) return none;
+    if (lang.id == "swift" && text.substr(quote).starts_with("\"\"\"")) {
+      close.insert(0, "\"\"");
+      open += 2;
+    }
+    if (lang.id == "rust" && !back("b")) back("c");
+  } else if (lang.id == "csharp") {  // $@"...", where "" is a quote
+    const bool first = back("@");
+    back("$");
+    if (!first && !back("@")) return none;
+    auto i = quote + 1;
+    while (i < text.size() && (text[i] != '"' || text.substr(i + 1).starts_with('"'))) i += text[i] == '"' ? 2 : 1;
+    return {from, std::min(i + 1, text.size())};
+  } else {
+    return none;
+  }
+  if (from > 0 && (std::isalnum(static_cast<unsigned char>(text[from - 1])) != 0 || text[from - 1] == '_')) return none;  // the end of a name
+  const auto end = text.find(close, open + 1);
+  return {from, end == std::string_view::npos ? text.size() : end + close.size()};
 }
 
 }  // namespace kk::project

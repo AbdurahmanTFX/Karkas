@@ -13,3 +13,4 @@ use     base.text
 use     project.config
 use     models.types
 inv     replay reaches no network
+inv     no model is called for the agents of Karkas while they are switched off

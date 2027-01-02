@@ -261,14 +261,25 @@ void Library::variants(const Model& m, const shop::Node& n) {
   }
   for (const auto& o : all) {
     if (!has(bases_, o.base->id)) continue;
-    std::vector<std::string> ids, needs;
-    for (const auto* x : o.nodes) {
-      ids.push_back(x->id);
-      if (const auto it = x->install.find(language + "." + o.base->id); it != x->install.end() && !has(needs, it->second)) needs.push_back(it->second);
-    }
+    std::vector<std::string> ids;
+    for (const auto* x : o.nodes) ids.push_back(x->id);
     wrapped(has(ids, n.id) ? text_of(*o.base) : o.base->name + ": " + base::join(ids, ", "), theme::col(theme::kTextMuted));
-    if (!needs.empty()) wrapped(say("Needs {}", base::join(needs, ", ")), theme::col(theme::kOrange));
   }
+  // What has to be installed for the code that would come, of the block and of what it brings; and what the licences of it ask.
+  std::vector<std::string> needs, asks;
+  for (const auto* x : shop::with_taken(*seen_, n)) {
+    const auto variant = variant_to_show(*x, language, bases_);
+    if (auto it = shop::needs_of(*x, variant); !it.empty() && !has(needs, it)) needs.push_back(std::move(it));
+    for (const auto& l : x->libs) {
+      if (l.variant != variant || l.licence.empty()) continue;
+      const auto of = shop::sharing(l.licence);
+      if (of == shop::Sharing::Free) continue;
+      asks.push_back(say(of == shop::Sharing::Whole ? "{} has the licence {}: your program has to be given away under it too"
+                         : of == shop::Sharing::Files ? "{} has the licence {}: what you change in it has to be given away under it" : "{} has the licence {}: nobody here knows what it asks, read it first", l.name, l.licence));
+    }
+  }
+  if (!needs.empty()) wrapped(say("Needs {}", base::join(needs, ", ")), theme::col(theme::kOrange));
+  for (const auto& a : asks) wrapped(a, theme::col(theme::kOrange));
   if (!without.empty()) wrapped(say("Without code in {}: {}. The agents write it by the cases of the card", language_name(language), base::join(without, ", ")), theme::col(theme::kOrange));
   if (!n.block) return;
   if (const double noticed = n.noticed(variant_to_show(n, language, bases_)); noticed >= 0) wrapped(say("Its tests notice {:.0f} % of small wrong changes in this code", 100 * noticed), theme::col(theme::kTextMuted));

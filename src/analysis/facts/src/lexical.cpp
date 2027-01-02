@@ -116,6 +116,13 @@ std::string masked(const project::Language& lang, std::string_view text, bool st
       break;
     }
     if (done) continue;
+    if (c == '/') {
+      if (const auto e = project::regex_end(lang, text, i, std::string_view(out).substr(0, i)); e > i) {
+        if (strings) blank(i + 1, e - 1);
+        i = e;
+        continue;
+      }
+    }
     if (lua && c == '[') {
       auto close = lua_long_close(text, i);
       if (!close.empty()) {
@@ -134,6 +141,12 @@ std::string masked(const project::Language& lang, std::string_view text, bool st
       }
       if (inside) {
         i = inside(i, out);
+        continue;
+      }
+      if (const auto raw = project::raw_string(lang, text, i).second; raw > i) {
+        const auto last = text.rfind(c, raw - 1);
+        if (strings) blank(i + 1, last > i ? last : raw);
+        i = raw;
         continue;
       }
       if (lang.triple_quotes && (c == '"' || c == '\'') && at(text, i, std::string(3, c))) {
@@ -1019,22 +1032,33 @@ class LexicalScan {
 
   // Imports, on the line with its strings, and the entry point of a program.
   void imports(const Line& l) {
-    static const std::regex kPythonMore = rx("^\\s*import\\s+([\\w.]+(?:\\s*,\\s*[\\w.]+)+)");
+    if (in_string_.contains(l.ln)) return;  // a text that shows code
+    // "import a, b as c; import d; from e import f": the general rules have the first one of the line.
+    static const std::regex kPythonImports = rx("(^|[;:])\\s*(?:import\\s+([^;]+)|from\\s+([\\w.]+)\\s+import\\b)");
     const std::string& raw = l.raw;
     for (std::size_t k = 0; k < rules_.imports.size(); ++k) {
       // Go: "import "x"" on its own line, the bare strings only inside "import ( ... )".
       if (lang_.id == "go" && (k == 1) != go_import_block_) continue;
       const auto& [re, g] = rules_.imports[k];
-      for (std::sregex_iterator it(raw.begin(), raw.end(), re), end; it != end; ++it) {
-        auto target = (*it)[g].str();
+      // A script: "import x from 'y'" in a text is none. There the words are blank, the name itself stands in the line with its strings.
+      const std::string& where = lang_.id == "javascript" || lang_.id == "typescript" ? l.code : raw;
+      for (std::sregex_iterator it(where.begin(), where.end(), re), end; it != end; ++it) {
+        auto target = raw.substr(static_cast<std::size_t>(it->position(g)), static_cast<std::size_t>(it->length(g)));
         if (!target.empty()) facts_.refs.push_back({l.no, "import", target, false});
       }
     }
     if (lang_.id == "python") {
-      std::smatch m;
-      if (std::regex_search(raw, m, kPythonMore)) {
-        auto items = base::split(m[1].str(), ',');
-        for (std::size_t k = 1; k < items.size(); ++k) facts_.refs.push_back({l.no, "import", std::string(base::trim(items[k])), false});
+      const auto add = [&](std::string target) {
+        if (!target.empty()) facts_.refs.push_back({l.no, "import", std::move(target), false});
+      };
+      for (std::sregex_iterator it(l.code.begin(), l.code.end(), kPythonImports), end; it != end; ++it) {
+        const bool first = (*it)[1].length() == 0;
+        if ((*it)[3].matched && !first) add((*it)[3].str());
+        const auto items = base::split((*it)[2].str(), ',');
+        for (std::size_t k = first ? 1 : 0; k < items.size(); ++k) {
+          const auto words = base::split_ws(items[k]);
+          add(words.empty() ? std::string() : std::string(words.front()));
+        }
       }
     }
     for (const auto& e : rules_.entries) {
@@ -1043,6 +1067,39 @@ class LexicalScan {
         facts_.symbols.push_back({"main", "function", l.no, false, 0, "", false, "", ""});
       }
     }
+  }
+
+  // What the call of the name at `at` is made on, by the text before it: "Math" of Math.floor(), "?" of ' '.join().
+  [[nodiscard]] std::string made_on(const std::string& line, std::size_t at) const {
+    const bool joins = lang_.id == "php" || lang_.id == "perl";  // there a dot joins texts
+    const auto dot = [&](std::size_t end) -> std::size_t {  // the length of what binds a member and ends there
+      if (end >= 2 && (line.compare(end - 2, 2, "->") == 0 || line.compare(end - 2, 2, "::") == 0 || line.compare(end - 2, 2, "?.") == 0)) return 2;
+      if (end >= 1 && line[end - 1] == '.' && !joins && (end < 2 || line[end - 2] != '.')) return 1;  // not of ...rest and 0..n
+      return end >= 1 && line[end - 1] == ':' && (lang_.id == "lua" || lang_.id == "erlang") ? 1 : 0;
+    };
+    const auto named = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '$'; };
+    std::string out;
+    for (auto n = dot(at); n > 0; n = dot(at)) {
+      at -= n;
+      const auto end = at;
+      while (at > 0 && named(line[at - 1])) --at;
+      if (at == end) return "?";
+      out = line.substr(at, end - at) + (out.empty() ? "" : ".") + out;
+    }
+    return out == "self" || out == "$this" ? "this" : out;
+  }
+
+  // JavaScript: `draw(ctx) {` writes a method of an object down, a call has no body.
+  [[nodiscard]] bool writes_method(const std::string& line, std::size_t open) const {
+    if (lang_.id != "javascript") return false;
+    int depth = 0;
+    for (auto i = open; i < line.size(); ++i) {
+      if (line[i] == '(') ++depth;
+      if (line[i] != ')' || --depth > 0) continue;
+      const auto next = line.find_first_not_of(" \t", i + 1);
+      return next != npos && line[next] == '{';
+    }
+    return false;
   }
 
   // Calls of the line; the name it declares is no call of itself.
@@ -1064,7 +1121,10 @@ class LexicalScan {
           skipped_decl = true;
           continue;
         }
-        facts_.refs.push_back({l.no, "call", name, false});
+        const auto at = static_cast<std::size_t>(it->position(1));
+        // `def jar(o):` inside a function, a method of an object
+        if (defines_next(std::string_view(line).substr(0, at)) || writes_method(line, static_cast<std::size_t>(it->position(0) + it->length(0)) - 1)) continue;
+        facts_.refs.push_back({l.no, "call", name, false, "", made_on(line, at)});
       }
     } else if (rules_.calls == Calls::Lisp) {
       for (std::sregex_iterator it(line.begin(), line.end(), kLispCall), end; it != end; ++it) {

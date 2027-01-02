@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
 #include <fstream>
+#include <random>
+#include <string>
 
 #include "save_file.hpp"
 
@@ -8,13 +10,16 @@ namespace {
 
 namespace fs = std::filesystem;
 
+// A folder nobody else has: the cases may run at the same time, each in a program of its own.
+fs::path own_folder() {
+  auto dir = fs::temp_directory_path() / ("save_file_test_" + std::to_string(std::random_device{}()));
+  fs::create_directories(dir);
+  return dir;
+}
+
 struct Bench {
-  fs::path dir = fs::temp_directory_path() / "save_file_test";
+  fs::path dir = own_folder();
   fs::path path = dir / "notes.txt";
-  Bench() {
-    fs::remove_all(dir);
-    fs::create_directories(dir);
-  }
   ~Bench() { fs::remove_all(dir); }
 
   int files() const { return static_cast<int>(std::distance(fs::directory_iterator(dir), fs::directory_iterator())); }
@@ -64,6 +69,13 @@ TEST_CASE("save_file.G3 a damaged file is read from its copy") {
   CHECK(save_file::load(b.path) == "Tw");
   fs::remove(b.path);
   CHECK(save_file::load(b.path) == "One.");
+}
+
+TEST_CASE("save_file.G3 an error of good is a no") {
+  Bench b;
+  save_file::save(b.path, "1");
+  save_file::save(b.path, "one");
+  CHECK(save_file::load(b.path, [](const std::string& text) { return std::stoi(text) == 1; }) == "1");
 }
 
 TEST_CASE("save_file.G3 a file nobody saved is no text") {

@@ -3,10 +3,12 @@
 // regenerate CMake, configure, build, ctest by labels, record results for the index.
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "kk/analysis/analyzer.hpp"
@@ -26,12 +28,19 @@ struct TestRun {
   std::string text;            // compact summary for models
   std::string build_warnings;  // compressed compiler warnings of the files this build compiled
   // A failed build (docs/adr/0085): every error line, and the blocks with something that could not be built, sorted.
-  // Empty `broken` with a failed build: it failed as a whole (CMake did not configure, a project with its own build).
+  // Empty `broken` with a failed build: it failed as a whole (CMake did not configure, a build command of the project's own). With the
+  // project's own CMakeLists.txt it has the blocks the errors name and those asked for whose files do not compile (bugs.txt 34).
   std::vector<std::string> errors;
   std::vector<std::string> broken;
   // Why the build or the tests were ended before their end ("it wrote nothing for 600 s", "it was stopped"), "" when they were not
   // (docs/adr/0100). Such a run has neither passed nor failed: nobody knows what it would have said.
   std::string cut;
+  // The C and C++ test files of the blocks that no target compiles, from the project root, sorted: they pass because nobody runs them
+  // (docs/adr/0123). Empty when it is not known what the build and the test command compile.
+  std::vector<std::string> tests_left_out;
+  bool untested = false;  // `ok`, but no test ran: only the build has looked at the code
+  // The blocks with tests of which none ran, and why: "all its tests are skipped" (docs/adr/0132). `ok` says nothing of them.
+  std::map<std::string, std::string> not_tested;
   bool alone = false;  // no other tests than those of the blocks asked for ran (docs/adr/0100)
 };
 
@@ -91,9 +100,10 @@ class TestService final : public ITestService {
   // answer about these blocks; every test of what was built, although the build failed.
   enum class Span { Build, Blocks, All, Project };
   Result<TestRun> check(const std::vector<std::string>& blocks, Span span);
-  // The tests of a project that runs them with a command of its own; `built` is what its build said.
+  // The tests of a project that runs them with a command of its own; `built` is what its build said, `asked` how the blocks were called: a
+  // group stands for the blocks inside it.
   Result<TestRun> own_tests(TestRun built, const project::Schema& schema, const std::vector<analysis::CodeFile>& files,
-                            const std::vector<std::string>& blocks, Span span);
+                            const std::vector<std::string>& blocks, Span span, const std::string& asked);
   // A project in lang auto settles on the languages of its code before it is built (ADR 0079); the commands
   // that this wrote to karkas.toml are used at once.
   void settle_lang();
@@ -106,6 +116,10 @@ class TestService final : public ITestService {
   std::optional<project::Config> settled_;  // cfg_ with the commands settle_lang wrote
   bool probes_ = true;
 };
+
+// Whether a test file asks anything at all: a check, an assertion, an exit code of its own. What only stands in a comment or between
+// quotes does not count; in doubt it does.
+bool checks_something(std::string_view test_file);
 
 // What to re-test after a change (12.4), computed from the schema.
 struct RegressionPlan {

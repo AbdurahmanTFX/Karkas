@@ -119,7 +119,9 @@ Result<Team> parse_team(std::string_view text, std::string_view file) {
 }
 
 std::string write_team(const Team& t) {
-  std::string out = "@team " + (t.project.empty() ? std::string("project") : t.project) + "\n";
+  auto project = base::join(base::split_ws(t.project), "-");  // the name of a record is one word, that of a project or its folder need not be
+  std::erase_if(project, [](char c) { return c == '"' || c == '#'; });
+  std::string out = "@team " + (project.empty() ? std::string("project") : project) + "\n";
   out += format_line("organizer", t.organizer) + "\n";
   for (const auto& m : t.members) out += format_line("member", m.role == "owner" ? m.name : m.name + " " + m.role) + "\n";
   for (const auto& a : t.assignments) out += format_line("assign", a.since.empty() ? a.block + " " + a.member : a.block + " " + a.member + " " + a.since) + "\n";
@@ -136,7 +138,31 @@ Result<std::optional<Team>> load_team(const fs::path& root) {
   return std::optional<Team>(std::move(*t));
 }
 
-VoidResult save_team(const fs::path& root, const Team& t) { return base::write_file(team_file(root), write_team(t)); }
+namespace {
+
+// Does a line of team.ksl give this back as it was?
+bool one_word(std::string_view name) {
+  Team t;
+  t.organizer = "x";
+  t.members.push_back({std::string(name), "owner"});
+  const auto back = parse_team(write_team(t), "team.ksl");
+  return back && back->members.size() == 1 && back->members[0].name == name;
+}
+
+}  // namespace
+
+VoidResult save_team(const fs::path& root, const Team& t) {
+  std::vector<std::string_view> names{t.organizer};
+  for (const auto& m : t.members) names.push_back(m.name);
+  for (const auto& a : t.assignments) {
+    names.insert(names.end(), {a.block, a.member});
+    if (!a.since.empty()) names.push_back(a.since);
+  }
+  for (const auto name : names) {
+    if (!one_word(name)) return fail("E13", fmt::format("'{}' cannot stand in team.ksl: a name there is one word, without blanks and quotes (ann.b)", name));
+  }
+  return base::write_file(team_file(root), write_team(t));
+}
 
 namespace {
 

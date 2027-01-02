@@ -8,8 +8,11 @@ call    analysis.facts:code_parts
 call    shop.catalogue:check_node
 call    shop.catalogue:language_of
 call    shop.catalogue:base_of
+call    shop.catalogue:with_taken
 use     base.text
 use     project.config
 use     project.model
 inv     what its code does beside computing has a line right in the card, or it is said with file and line
 inv     a node that asks to change its code before it works is not taken
+inv     the example of a block that takes others works with the real ones
+inv     a kit shows in a program that its blocks work together, in each language all of them have code in

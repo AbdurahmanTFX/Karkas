@@ -22,7 +22,7 @@ namespace kk::gui {
 
 namespace {
 
-bool flows_from_a(const Planned& p) { return p.kind == "data" || p.kind == "event"; }
+bool flows_from_a(const Planned& p) { return p.kind == "data" || p.kind == "event" || p.kind == "handed"; }
 
 // The change removes one of the links the line shows.
 bool removed(const ChangeGhost& change, const Planned& p) {
@@ -75,13 +75,13 @@ void Lines::straighten_all() {
 }
 
 std::pair<ImVec4, float> Lines::style(const Frame& f, const Planned& p) const {
-  float thick = 2.0f;
+  float thick = p.kind == "handed" ? 1.0f : 2.0f;
   if (!flows_from_a(p)) {
     const float base = p.kind == "use" ? 1.0f : p.kind == "state" ? 3.0f : 2.0f;
     thick = base + std::min(3.0f, std::log2(static_cast<float>(p.rows.size())));
   }
   const std::string& start = flows_from_a(p) ? p.a : p.b;
-  ImVec4 c = s_.settings.links_by_block && !start.starts_with("ghost:") ? with_alpha(s_.color_of(f.m, start), p.kind == "use" ? 0.6f : 0.9f)
+  ImVec4 c = s_.settings.links_by_block && !start.starts_with("ghost:") ? with_alpha(s_.color_of(f.m, start), p.kind == "use" || p.kind == "handed" ? 0.6f : 0.9f)
                                                                         : link_color(p.kind);
   if (f.lit.dimming) {
     if (f.lit.pair(p.a, p.b)) {

@@ -3,12 +3,15 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
+#include <ranges>
 #include <regex>
 #include <system_error>
 
 #include "kk/analysis/analyzer.hpp"
 #include "kk/analysis/code_analyzer.hpp"
+#include "kk/analysis/lexical.hpp"
 #include "kk/analysis/signature.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
@@ -142,9 +145,9 @@ project::TextItem note(std::string text) {
 // "on SQLite: kept in one file; needs Node 22.13": what whoever works with the block has to know of its variant.
 std::string on_base(const Node& n, const std::string& variant) {
   const auto* on = n.stands_on(base_of(variant));
-  const auto needs = n.install.find(variant);
+  const auto needs = needs_of(n, variant);
   std::string out = on != nullptr ? fmt::format("on {}: {}", on->name, on->text) : "";
-  if (needs != n.install.end()) out += (out.empty() ? "" : ". ") + fmt::format("Needs {}", needs->second);
+  if (!needs.empty()) out += (out.empty() ? "" : ". ") + fmt::format("Needs {}", needs);
   return out;
 }
 
@@ -180,15 +183,24 @@ project::Block card_of(const project::Schema& s, const Node& n, const std::strin
   return b;
 }
 
+void say_taken(project::Block& card, const Node& n, const std::function<std::string(const std::string&)>& id_of) {
+  std::vector<std::string> ids;
+  for (const auto& t : n.takes) {
+    if (auto id = id_of(t); !id.empty()) ids.push_back(std::move(id));
+  }
+  auto& line = card.origin.value;
+  line = line.substr(0, line.find(" takes=")) + (ids.empty() ? "" : " takes=" + base::join(ids, ","));
+}
+
 std::string plain_card(const project::Block& b) { return std::string(base::trim(project::write_block(project::without_formula(b)))); }
 
-std::map<std::string, std::string> files_in(const project::Schema& s, const std::string& block, const Node& n, const std::string& variant) {
-  const bool page = project::is_page_project(s.project);
+std::map<std::string, std::string> files_in(const project::Schema& s, const std::string& block, const Node& n, const std::string& variant, bool flat) {
+  const bool page = project::is_page_project(s.project) && (!s.project.mixed_page || language_of(variant) == "javascript");
   const auto dir = base::rel_str(s.root, s.block_dir(block));
   std::map<std::string, std::string> out;
-  for (const auto& [path, text] : n.files_of(variant)) {
+  for (const auto& [path, given] : n.files_of(variant)) {
     const bool test = path.starts_with("tests/");
-    out[dir + "/" + place(s.project.dirs, path)] = !page ? text : test ? as_required_test(text) : as_classic_script(text, edit::script_global(block));
+    out[dir + "/" + place(s.project.dirs, path)] = !page ? given : test ? as_required_test(given, flat) : as_classic_script(given, edit::script_global(block), flat);
   }
   return out;
 }
@@ -200,8 +212,10 @@ bool same_as_given(const project::Schema& s, const std::string& path, const std:
 
 std::string untouched_variant(const project::Schema& s, const std::string& block, const Node& n) {
   for (const auto& v : n.variants()) {
-    const auto files = files_in(s, block, n, v);
-    if (!files.empty() && std::ranges::all_of(files, [&](const auto& f) { return same_as_given(s, f.first, f.second); })) return v;
+    for (const bool flat : {false, true}) {
+      const auto files = files_in(s, block, n, v, flat);
+      if (!files.empty() && std::ranges::all_of(files, [&](const auto& f) { return same_as_given(s, f.first, f.second); })) return v;
+    }
   }
   return "";
 }
@@ -256,33 +270,86 @@ std::string variant_for(const project::Project& p, const Node& n, std::string_vi
   return "";
 }
 
-std::string as_classic_script(std::string_view module, std::string_view global) {
-  static const std::regex kExport("^export (async function|function|class|const|let) ([A-Za-z_$][A-Za-z0-9_$]*)");
+namespace {
+
+// The line of a module without `export`; what it shows is added to the names.
+std::string not_exported(const std::string& line, std::vector<std::string>& names) {
+  static const std::regex kExport(R"(^(\s*)export (async function|function|class|const|let) ([A-Za-z_$][A-Za-z0-9_$]*))");
+  std::smatch m;
+  if (!std::regex_search(line, m, kExport)) return line;
+  names.push_back(m[3]);
+  return m[1].str() + line.substr(static_cast<std::size_t>(m.length(1)) + std::string_view("export ").size());
+}
+
+// The lines of a text as they stand, with their indentation; `flat`: without it.
+std::vector<std::string> lines_of(std::string_view text, bool flat) {
+  if (flat) return base::split(text, '\n', false);
+  std::vector<std::string> out;
+  for (const auto& part : std::views::split(text, '\n')) {
+    std::string line(part.begin(), part.end());
+    if (line.ends_with('\r')) line.pop_back();
+    out.push_back(std::move(line));
+  }
+  return out;
+}
+
+// Which lines begin within a text of several lines (`...`, or '...\ and on): what is put before them would be a part of it.
+std::vector<bool> within_text(std::string_view module) {
+  const auto code = analysis::code_parts(*project::language_by_id("javascript"), module).code;  // what stands in a text is blank there, its quotes stay
+  std::vector<bool> out{false};
+  char open = 0;
+  for (std::size_t i = 0; i < code.size(); ++i) {
+    const char c = code[i];
+    if (c == '\n') {
+      const auto end = i > 0 && module[i - 1] == '\r' ? i - 1 : i;
+      if (open != '`' && (end == 0 || module[end - 1] != '\\')) open = 0;
+      out.push_back(open != 0);
+    } else if (open == 0 && (c == '`' || c == '"' || (c == '\'' && (i == 0 || (std::isalnum(static_cast<unsigned char>(code[i - 1])) == 0 && code[i - 1] != '_'))))) {
+      open = c;
+    } else if (c == open) {
+      open = 0;
+    }
+  }
+  if (open != 0) out.assign(out.size(), false);  // a text nobody closes: the code was read wrongly, and a script that shows nothing is worse
+  return out;
+}
+
+std::string fields_of(const std::vector<std::string>& names) {
+  std::string out;
+  for (const auto& n : names) out += (out.empty() ? "" : ", ") + n + ": " + n;
+  return "{ " + out + " }";
+}
+
+}  // namespace
+
+std::string as_classic_script(std::string_view module, std::string_view global, bool flat) {
   std::string head, body;
   std::vector<std::string> names;
   bool above = true;  // the comment a file begins with
-  for (const auto& line : base::split(module, '\n', false)) {
-    above = above && line.starts_with("//");
-    std::smatch m;
-    if (std::regex_search(line, m, kExport)) names.push_back(m[2]);
-    const auto text = m.empty() ? line : line.substr(std::string_view("export ").size());
+  const auto lines = lines_of(module, flat);
+  const auto within = flat ? std::vector<bool>(lines.size(), false) : within_text(module);
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    above = above && lines[i].starts_with("//");
+    const auto text = within[i] ? lines[i] : not_exported(lines[i], names);
     if (above) head += text + "\n";
-    else if (text.empty()) body += "\n";
-    else body += "  " + text + "\n";
+    else body += (text.empty() || within[i] ? "" : "  ") + text + "\n";
   }
   while (body.ends_with("\n\n")) body.pop_back();
-  std::string fields;
-  for (const auto& n : names) fields += (fields.empty() ? "" : ", ") + n + ": " + n;
-  return fmt::format("{}var {} = (function () {{\n{}\n  return {{ {} }};\n}})();\n\nif (typeof module !== \"undefined\") module.exports = {};\n", head, global,
-                     body.starts_with("\n") ? body.substr(1) : body, fields, global);
+  return fmt::format("{}var {} = (function () {{\n{}\n  return {};\n}})();\n\nif (typeof module !== \"undefined\") module.exports = {};\n", head, global,
+                     body.starts_with("\n") ? body.substr(1) : body, fields_of(names), global);
 }
 
-std::string as_required_test(std::string_view module) {
-  static const std::regex kImport(R"(^import (.+) from ('[^']+');$)");
+std::string as_required_test(std::string_view module, bool flat) {
+  static const std::regex kImport(R"(^(\s*)import (.+) from ('[^']+');\s*$)");
   std::string out;
-  for (const auto& line : base::split(module, '\n', false)) out += std::regex_replace(line, kImport, "const $1 = require($2);") + "\n";
+  std::vector<std::string> names;
+  const auto lines = lines_of(module, flat);
+  const auto within = flat ? std::vector<bool>(lines.size(), false) : within_text(module);
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    out += (within[i] ? lines[i] : std::regex_replace(not_exported(lines[i], names), kImport, "$1const $2 = require($3);")) + "\n";
+  }
   out.pop_back();  // the text ends with one, the split gave an empty line for it
-  return out;
+  return names.empty() ? out : out + "\nmodule.exports = " + fields_of(names) + ";\n";
 }
 
 std::optional<std::string> needs_node(const Node& n, std::string_view variant) {
@@ -290,6 +357,9 @@ std::optional<std::string> needs_node(const Node& n, std::string_view variant) {
   for (const auto& [path, text] : n.files_of(variant)) {
     std::smatch m;
     if (!path.starts_with("tests/") && std::regex_search(text, m, kNode)) return m[1];
+  }
+  for (const auto& l : n.libs) {  // a script of a page is handed nothing by a package either
+    if (l.variant == variant) return l.name;
   }
   return std::nullopt;
 }

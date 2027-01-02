@@ -24,6 +24,7 @@
 #include "kk/models/http.hpp"
 #include "kk/models/machine.hpp"
 #include "kk/models/presets.hpp"
+#include "kk/project/own_agents.hpp"
 
 namespace kk::models {
 
@@ -98,6 +99,8 @@ Result<std::vector<std::string>> client_models(std::string_view client, const Di
   base::RunOptions run;
   run.argv = {program, "models"};
   run.timeout = std::chrono::seconds(20);
+  run.stop = opts.stop;
+  run.stop_time = std::chrono::seconds(1);
   auto r = base::run(run);
   if (!r) return std::unexpected(r.error());
   std::vector<std::string> out, lines;
@@ -194,9 +197,10 @@ bool DiscoveryResult::any_ready() const {
 
 DiscoveryResult discover(const DiscoverOptions& opts) {
   DiscoveryResult res;
+  const bool apis = project::own_agents_on();  // else nobody may use one (docs/adr/0128): none is looked for, no server is asked
   std::unique_ptr<CurlTransport> owned_http;
   IHttpTransport* http = opts.http;
-  if (opts.probe_local && http == nullptr) {
+  if (apis && opts.probe_local && http == nullptr) {
     owned_http = std::make_unique<CurlTransport>();
     http = owned_http.get();
   }
@@ -206,6 +210,7 @@ DiscoveryResult discover(const DiscoverOptions& opts) {
 
   // 1. API providers (cloud env vars + local servers).
   for (const auto& p : provider_presets()) {
+    if (!apis) break;
     DiscoveredApi d;
     d.preset_id = p.id;
     d.name = p.name;
@@ -260,7 +265,7 @@ DiscoveryResult discover(const DiscoverOptions& opts) {
     if (p.id == "jan") dir_found = fs::is_directory(home / "jan", ec) || fs::is_directory(cfg_home / "Jan", ec);
     d.installed = bin_found || dir_found;
 
-    if (opts.probe_local && http != nullptr && !probe_url.empty()) {
+    if (opts.probe_local && http != nullptr && !probe_url.empty() && !(opts.stop && opts.stop())) {
       HttpRequest req;
       req.url = probe_url;
       req.timeout_ms = opts.probe_timeout_ms;

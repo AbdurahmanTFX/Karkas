@@ -17,6 +17,7 @@
 #include "kk/analysis/code_files.hpp"
 #include "kk/analysis/db.hpp"
 #include "kk/base/error.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/model.hpp"
@@ -34,6 +35,7 @@ project::BlockStatus compute_status(const project::Block& b, const std::vector<c
                                  const project::ProjectState& st, bool drift_error, const std::string& api_hash,
                                  const std::string& code_hash, bool listed_exist, const std::function<bool()>& header_alone) {
   using project::BlockStatus;
+  if (b.box == project::Box::Closed) return BlockStatus::Foreign;
   if (drift_error) return project::BlockStatus::Drift;
   if (st.review.contains(b.id)) return project::BlockStatus::NeedsReview;
   if (auto it = st.tests.find(b.id); it != st.tests.end() && it->second.code_hash == code_hash) {
@@ -232,7 +234,7 @@ VoidResult write_meta(Db& db, const Contents& c, std::vector<std::pair<std::stri
   }
   values.emplace_back("project", c.schema.project.name);
   values.emplace_back("idea", c.schema.project.idea.value);
-  values.emplace_back("order", order.dump());
+  values.emplace_back("order", base::dump_json(order));
   values.emplace_back("updated_at", std::to_string(base::unix_now()));
   auto set = db.q("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)");
   for (const auto& [k, v] : values) {

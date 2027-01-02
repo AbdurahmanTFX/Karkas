@@ -8,8 +8,10 @@
 #include "kk/project/config.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/pins.hpp"
+#include "kk/project/roles.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/test/own_folders.hpp"
+#include "kk/test/own_agents.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -30,6 +32,8 @@ TEST_CASE("init: a new folder gets the project frame (lang auto by default, --la
   CHECK(r->name == "my_game");
   CHECK_FALSE(r->existing_code);
   CHECK(r->written == std::vector<std::string>{"project.ksl", "karkas.toml", "cmake/user.cmake", ".gitignore", "AGENTS.md"});
+  const auto ignored = test::read(root / ".gitignore");
+  for (const char* made : {"/build/", "__pycache__/", "node_modules/", ".venv/", ".pytest_cache/"}) CHECK_MESSAGE(base::contains(ignored, std::string(made) + "\n"), made);
   CHECK(base::contains(test::read(root / "AGENTS.md"), "kk_propose_change"));
   // Without Claude Code, CLAUDE.md and .claude/agents/ are not created, and karkas.toml has no hardcoded Claude tiers.
   CHECK_FALSE(fs::exists(root / "CLAUDE.md"));
@@ -183,6 +187,131 @@ TEST_CASE("init: in mode mcp a subagent only serves turns: the two turn tools an
   auto api = test::read(root / ".claude/agents/karkas-cheap.md");
   CHECK(base::contains(api, "A block and a task"));
   CHECK_FALSE(base::contains(api, "\ntools:"));
+}
+
+TEST_CASE("init: in mode tool the subagents of Claude Code are the roles") {
+  test::TempDir d;
+  const auto& root = d.path();
+  project::Config cfg;
+  project::ModelTier t;
+  t.provider = "anthropic";
+  t.model = "claude-haiku-5-5";
+  cfg.models["cheap"] = t;
+  REQUIRE(edit::write_claude_agents(root, cfg));  // the tier of the time before
+  const auto file = [&](const std::string& role) { return root / ".claude/agents" / ("karkas-" + role + ".md"); };
+  CHECK(fs::exists(file("cheap")));
+  cfg.agents_mode = "tool";
+  test::write(root / ".karkas/roles/money.md", "---\nfor: checks \"sums\": cents \\ euro {{text}} {{{role}}}\x7F\nbase: tester\n---\nWhole {{role}} cents.\n");
+  test::write(file("designer"), "---\nname: karkas-designer\n---\nmine\n");
+  const auto r = edit::write_claude_agents(root, cfg);
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  CHECK(r->written.size() == 6);
+  CHECK(r->skipped == std::vector<std::string>{".claude/agents/karkas-designer.md"});
+  CHECK(r->removed == std::vector<std::string>{".claude/agents/karkas-cheap.md"});
+  const auto tester = test::read(file("tester"));
+  INFO(tester);
+  CHECK(tester.starts_with("---\nname: karkas-tester\ndescription: \"Writes the tests"));
+  CHECK(base::contains(tester, "karkas:generated"));
+  CHECK(base::contains(tester, project::role_text(*project::role_named(root, "tester"))));
+  CHECK(base::contains(tester, "kk_brief(role=\"tester\", "));
+  for (const char* role : {"architect", "worker", "tester", "checker", "finder", "money"}) {
+    const auto text = test::read(file(role));
+    CAPTURE(role);
+    const auto head = text.substr(0, text.find("\n---\n"));
+    CHECK_FALSE(base::contains(head, "\nmodel:"));  // the chat decides
+    const bool only_reads = std::string_view(role) == "architect" || std::string_view(role) == "finder";
+    CHECK(base::contains(head, "\ndisallowedTools: Edit, Write, NotebookEdit") == only_reads);
+    CHECK_FALSE(base::contains(head, "{{"));
+  }
+  // Words of a person: quotes, a colon and a backslash keep the head whole, braces stay as they are.
+  const auto money = test::read(file("money"));
+  const auto said = money.substr(money.find("description: ") + 13);
+  CHECK(nlohmann::json::parse(said.substr(0, said.find('\n'))).get<std::string>().starts_with("Checks \"sums\": cents \\ euro {{text}} {{{role}}} ."));
+  CHECK_FALSE(base::contains(money.substr(0, money.find("\n---\n")), "\x7F"));
+  CHECK(base::contains(money, "Whole {{role}} cents."));
+  CHECK(base::contains(money, "from .karkas/roles/money.md"));
+  // Again nothing changes, a role that is gone takes its file along, the person's file stays.
+  CHECK(edit::write_claude_agents(root, cfg)->unchanged.size() == 6);
+  fs::remove(root / ".karkas/roles/money.md");
+  CHECK(edit::write_claude_agents(root, cfg)->removed == std::vector<std::string>{".claude/agents/karkas-money.md"});
+  cfg.agents_mode = "mcp";
+  CHECK(edit::write_claude_agents(root, cfg)->removed.size() == 5);
+  CHECK(fs::exists(file("cheap")));
+  CHECK(test::read(file("designer")).ends_with("mine\n"));
+}
+
+TEST_CASE("init: a role added later has its file, only where Karkas wrote some before") {
+  test::TempDir d;
+  const auto& root = d.path();
+  project::Config cfg;
+  cfg.agents_mode = "tool";
+  CHECK(edit::renew_claude_agents(root, cfg)->written.empty());
+  test::write(root / ".claude/agents/mine.md", "mine\n");
+  test::write(root / ".claude/agents/karkas-tester.md", "mine\n");
+  CHECK(edit::renew_claude_agents(root, cfg)->written.empty());
+  CHECK_FALSE(fs::exists(root / ".claude/agents/karkas-worker.md"));
+  REQUIRE(edit::write_claude_agents(root, cfg));
+  test::write(root / ".karkas/roles/money.md", "Whole cents.\n");
+  CHECK(edit::renew_claude_agents(root, cfg)->written == std::vector<std::string>{".claude/agents/karkas-money.md"});
+}
+
+TEST_CASE("init: what a person made of a file for Claude Code stays (ADR 0126)") {
+  test::TempDir d;
+  const auto& root = d.path();
+  project::Config cfg;
+  cfg.agents_mode = "tool";
+  const auto file = [&](const std::string& name) { return root / ".claude/agents" / (name + ".md"); };
+  const auto rel = [](const std::string& name) { return ".claude/agents/" + name + ".md"; };
+  test::write(root / ".karkas/roles/money.md", "---\nfor: counts\nbase: tester\n---\nWhole cents.\n");
+  REQUIRE(edit::write_claude_agents(root, cfg));
+  const auto worker = test::read(file("karkas-worker"));
+  test::write(file("karkas-checker"), test::read(file("karkas-checker")) + "Our own rule.\n");
+  test::write(file("karkas-gpu"), base::replace_all(worker, "karkas-worker", "karkas-gpu") + "Only shaders.\n");
+  test::write(file("karkas-copy"), worker);
+  test::write(file("karkas-money"), test::read(file("karkas-money")) + "Mine.\n");
+  test::write(file("karkas-finder"), base::replace_all(test::read(file("karkas-finder")), "\n", "\r\n"));  // as git writes it on Windows
+  auto r = edit::renew_claude_agents(root, cfg);
+  REQUIRE(r);
+  CHECK(r->written.empty());
+  CHECK(r->removed.empty());
+  CHECK(r->skipped == std::vector<std::string>{rel("karkas-checker"), rel("karkas-money")});
+  CHECK(r->unchanged.size() == 5);
+  // Its role is gone, or changes: what a person changed stays all the same, what nobody did follows.
+  fs::remove(root / ".karkas/roles/money.md");
+  test::write(root / ".karkas/roles/finder.md", "---\nbase: finder\n---\nLook at the log first.\n");
+  r = edit::renew_claude_agents(root, cfg);
+  REQUIRE(r);
+  CHECK(r->written == std::vector<std::string>{rel("karkas-finder")});
+  CHECK(r->removed.empty());
+  CHECK(test::read(file("karkas-checker")).ends_with("Our own rule.\n"));
+  CHECK(test::read(file("karkas-gpu")).ends_with("Only shaders.\n"));
+  CHECK(test::read(file("karkas-money")).ends_with("Mine.\n"));
+  CHECK(test::read(file("karkas-copy")) == worker);
+  // A file Karkas wrote before it marked them that way is still its own.
+  const auto mark = worker.find(" stamp=");
+  REQUIRE(mark != std::string::npos);
+  auto before = worker;
+  before.erase(mark, 23);
+  CHECK(base::contains(before, "yours and stays. -->"));
+  test::write(file("karkas-worker"), before);
+  CHECK(edit::renew_claude_agents(root, cfg)->written == std::vector<std::string>{rel("karkas-worker")});
+  CHECK(test::read(file("karkas-worker")) == worker);
+}
+
+TEST_CASE("init: a role whose file cannot be read keeps its last subagent, and says why") {
+  test::TempDir d;
+  const auto& root = d.path();
+  project::Config cfg;
+  cfg.agents_mode = "tool";
+  test::write(root / ".karkas/roles/tester.md", "---\nbase: tester\n---\nWhole cents.\n");
+  REQUIRE(edit::write_claude_agents(root, cfg)->problems.empty());
+  test::write(root / ".karkas/roles/tester.md", "---\nbase: tester\nmodel: opus\n---\nWhole cents.\n");
+  const auto r = edit::write_claude_agents(root, cfg);
+  REQUIRE(r);
+  CHECK(r->written.empty());
+  CHECK(r->removed.empty());
+  CHECK(r->problems == std::vector<std::string>{".karkas/roles/tester.md: a head has for, base and edits, not model"});
+  CHECK(base::contains(test::read(root / ".claude/agents/karkas-tester.md"), "\nWhole cents.\n"));
 }
 
 TEST_CASE("init: the subagents as JSON for claude --agents") {
@@ -346,4 +475,24 @@ TEST_CASE("init: the guide and the subagents name the folders of a block as the 
   CHECK_MESSAGE(base::contains(agent, "include/, code/ and checks/contract/"), agent);
   const auto usual = test::usual_folders(guide + agent);
   CHECK_MESSAGE(usual.empty(), usual);
+}
+
+TEST_CASE("init: in a new project the AI of the user does the work, one with settings keeps them (ADR 0123)") {
+  test::TempDir tmp;
+  for (const std::string lang : {"cpp", "python", "auto"}) {
+    REQUIRE(edit::init_project(tmp / lang, "demo", edit::ProjectKind::Auto, lang, edit::InitOptions{.write_claude = false}));
+    const auto fresh = project::load_config(tmp / lang);
+    REQUIRE_MESSAGE(fresh, (fresh ? "" : fresh.error().str()));
+    CHECK_MESSAGE(fresh->tool(), lang);
+    CHECK_MESSAGE(fresh->auto_approve, lang);
+  }
+  test::write(tmp / "old/karkas.toml", "[project]\nlang = \"cpp\"\n");
+  REQUIRE(edit::init_project(tmp / "old", "demo", edit::ProjectKind::Auto, "cpp", edit::InitOptions{.write_claude = false}));
+  const test::OwnAgents on;  // what the file says; while the agents are off all are read as "tool" (docs/adr/0128)
+  const auto old = project::load_config(tmp / "old");
+  REQUIRE(old);
+  CHECK(old->agents_mode == "api");
+  CHECK_FALSE(old->auto_approve);
+  REQUIRE(edit::init_project(tmp / "notes", "demo", edit::ProjectKind::Notes, "", edit::InitOptions{.write_claude = false}));
+  CHECK(project::load_config(tmp / "notes")->agents_mode == "api");
 }

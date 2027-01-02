@@ -9,10 +9,13 @@
 
 #include "app.hpp"
 #include "kk/agents/brief.hpp"
+#include "kk/agents/engine.hpp"
 #include "kk/agents/router.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/text.hpp"
 #include "kk/edit/changes.hpp"
+#include "kk/edit/cut.hpp"
+#include "kk/edit/init.hpp"
 #include "kk/guarantees/book.hpp"
 #include "kk/models/chat.hpp"
 #include "kk/project/config.hpp"
@@ -31,6 +34,39 @@ std::string mcp_run_tests_text(const fs::path& root, const std::string& block);
 bool have_test_pipeline();
 // Provided by cmd_check.cpp.
 std::string check_summary(const fs::path& root);
+// Provided by cmd_done.cpp.
+Result<std::string> done_text(const fs::path& root, const std::string& summary, const std::string& ask);
+
+namespace {
+
+// [agents] auto_approve in mode tool (docs/adr/0123): the change was checked, and a snapshot is there to go back to.
+Result<std::string> apply_at_once(const fs::path& root, const project::Config& cfg, const std::string& id) {
+  agents::EngineOptions o;
+  o.analyzer = analyzer();
+  auto e = agents::Engine::create(root, cfg, o);
+  if (!e) return std::unexpected(e.error());
+  auto said = (*e)->approve(id);
+  if (!said) return kk::fail("propose", fmt::format("{} was proposed and could not be applied: {}", id, said.error().message));
+  return fmt::format("applied {}\n{}", id, *said);
+}
+
+}  // namespace
+
+Result<std::string> cut_piece(const fs::path& root, const std::string& who, const std::vector<std::string>& what, const std::string& id, const std::string& purpose) {
+  const auto cfg = project::load_config(root);
+  if (!cfg) return std::unexpected(cfg.error());
+  const auto cut = edit::plan_cut(root, {what, id, purpose});
+  if (!cut) return std::unexpected(cut.error());
+  const auto change = edit::propose_change(root, who, "cut out of the uncut code: " + cut->card.id, cut->diff);
+  if (!change) return std::unexpected(change.error());
+  auto out = edit::to_text(*cut);
+  if (!cfg->tool() || !cfg->auto_approve) return out + fmt::format("proposed {}. Stop here: the user has to approve it (karkas-gui, tab Changes, or `karkas approve {}`)\n", change->id, change->id);
+  if (const auto done = apply_at_once(root, *cfg, change->id); !done) return std::unexpected(done.error());
+  return out + fmt::format("applied {}. Before you change its code write tests of what others rely on, as it is now, in tests/border/{}/, and say on its card how they run "
+                           "(kk_propose_change: ~ @block {}, - border wanted, + border \"<command>\"; {{out}} in it is an empty folder outside of the project). kk_done runs them against "
+                           "the code as it was before this task and against yours. Where no test can reach: border none \"<why>\"\n",
+                           change->id, cut->card.id, cut->card.id);
+}
 
 mcp::ServerOptions project_tools(const fs::path& root, analysis::Index& idx, const std::string& who) {
   mcp::ServerOptions o;
@@ -40,13 +76,32 @@ mcp::ServerOptions project_tools(const fs::path& root, analysis::Index& idx, con
     o.run_tests = [root](const std::string& block) { return mcp_run_tests_text(root, block); };
   }
   o.check = [root] { return check_summary(root); };
-  o.propose_change = [root, who](const std::string& reason, const std::string& diff) -> Result<std::string> {
-    auto c = shop::propose_change(root, who, reason, diff);
-    if (!c) return std::unexpected(c.error());
-    return fmt::format("proposed {}. Stop here: ask the user to review and approve it (karkas-gui tab Changes, or "
-                       "`karkas approve {}`). Cards it would write:\n{}",
-                       c->id, c->id, edit::preview_diff(root, c->diff));
+  o.done = [root](const std::string& summary, const std::string& ask) { return done_text(root, summary, ask); };
+  o.apply = [root](const std::string& id) -> Result<std::string> {
+    const auto cfg = project::load_config(root);  // the person may have changed it since the last call
+    if (!cfg) return std::unexpected(cfg.error());
+    return cfg->tool() && cfg->auto_approve ? apply_at_once(root, *cfg, id) : std::string();
   };
+  o.propose_change = [root, who](const std::string& reason, const std::string& diff, const std::string& lang) -> Result<std::string> {
+    auto c = shop::propose_change(root, who, reason, diff, lang);
+    if (!c) return std::unexpected(c.error());
+    const auto cfg = project::load_config(root);
+    std::string waits;
+    if (cfg && cfg->tool() && cfg->auto_approve) {
+      const auto schema = project::load_schema(root);
+      // What others wrote is not altered behind their back: imported code has callers no card knows.
+      const bool imported = schema && std::ranges::any_of(schema->blocks, [](const project::Block& b) { return b.external(); });
+      if (imported) waits = edit::breaks_callers(*schema, c->diff);
+      if (waits.empty()) return apply_at_once(root, *cfg, c->id);
+      waits = "it is not applied at once, because " + waits + "; ";
+    }
+    return fmt::format("proposed {}. {}Stop here: ask the user to review and approve it (karkas-gui tab Changes, or "
+                       "`karkas approve {}`). Cards it would write:\n{}",
+                       c->id, waits, c->id, edit::preview_diff(root, c->diff));
+  };
+  if (const auto* s = idx.schema(); s != nullptr && std::ranges::any_of(s->blocks, [](const project::Block& b) { return b.box == project::Box::Open; })) {
+    o.cut = [root, who](const std::vector<std::string>& what, const std::string& id, const std::string& purpose) { return cut_piece(root, who, what, id, purpose); };
+  }
   o.changes = [root](const std::string& id) -> Result<std::string> {
     edit::ChangeStore store(root);
     if (id.empty()) {
@@ -110,12 +165,15 @@ mcp::ServerOptions project_tools(const fs::path& root, analysis::Index& idx, con
     auto text = project::pinned_section(block, project::pins_for(*schema, block));
     return text.empty() ? std::string("(no pins for ") + (block.empty() || block == "root" ? std::string("the project") : block) + ")\n" : text;
   };
-  o.brief = [root, ix = &idx](const std::string& block, const std::string& task) -> Result<std::string> {
+  o.brief = [root, ix = &idx](const std::string& role, const std::string& block, const std::string& task) -> Result<std::string> {
     auto cfg = project::load_config(root);
     if (!cfg) return std::unexpected(cfg.error());
+    if (cfg->tool()) (void)edit::renew_claude_agents(root, *cfg);  // a role of the project written since (docs/adr/0126)
     auto schema = project::load_schema(root);
     if (!schema) return std::unexpected(schema.error());
-    return agents::make_brief(root, *schema, *cfg, ix->snapshot(), ix->runs(), block, task);
+    auto order = agents::make_brief(root, *schema, *cfg, ix->snapshot(), ix->runs(), block, task, role);
+    if (order && !block.empty()) *order += block_ai_text(root, block);
+    return order;
   };
   o.review = [root, ix = &idx](const std::string& block) -> Result<std::string> {
     auto schema = project::load_schema(root);

@@ -1,7 +1,9 @@
 #pragma once
 // The tools of a worker and a tester: the files of one block, its build and its tests.
+#include <cstddef>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <nlohmann/json_fwd.hpp>
 #include <optional>
 #include <set>
@@ -26,6 +28,8 @@ class LeafToolHost final : public IToolHost {
   [[nodiscard]] const std::set<std::string>& written() const { return written_; }
   [[nodiscard]] const std::string& last_test_text() const { return last_test_; }
   [[nodiscard]] bool api_written() const { return api_written_; }
+  // The code this run took out of the project, one line a file: how much, what it was, where the file is kept as it was (bugs.txt 33).
+  [[nodiscard]] std::vector<std::string> removed() const;
   // Auto (ADR 0026): a worker's card diff is approved at once and the worker goes on in the same run
   // with the new card; an error (no Auto, the limit of the run) ends the run with the report as before.
   using ApproveNow = std::function<Result<std::string>(const std::string& reason, const std::string& diff)>;
@@ -61,6 +65,14 @@ class LeafToolHost final : public IToolHost {
   ToolOutcome report(const nlohmann::json& in);
   // Why the write of `content` would break the api/ of the block, "" when it may be written.
   [[nodiscard]] std::string contract_broken(const std::filesystem::path& file, const std::string& content) const;
+  // Code that a write takes out of a file and that no other file of the project has.
+  struct Loss {
+    std::size_t lines = 0;
+    std::string names;  // the types and functions among them, the first ones
+  };
+  [[nodiscard]] Loss lost_code(const std::filesystem::path& file, const std::string& before, const std::string& after) const;
+  // Keeps the file as this run found it; the path of the copy from the project root, "" when it could not be written.
+  [[nodiscard]] std::string keep_copy(const std::filesystem::path& file, const std::string& text) const;
   // Why the report cannot be taken for its `left` entries, "" when they are fine.
   [[nodiscard]] std::string left_problem(const nlohmann::json& in) const;
   // The agent's own blocks its `left` names.
@@ -81,6 +93,13 @@ class LeafToolHost final : public IToolHost {
   std::vector<std::string> labels_;
   std::vector<std::string> reads_;
   std::set<std::string> written_;
+  struct Shrunk {
+    std::string before;   // the file as this run found it
+    bool asked = false;   // the agent was told once what would be lost
+    std::string copy;     // where it is kept
+    Loss loss;
+  };
+  std::map<std::string, Shrunk> found_;  // by display path: the code files this run wrote to
   std::string last_test_;
   bool api_written_ = false;
   // Outside C/C++: the names this block reads and their maker does not give (D12, docs/adr/0091), told once at the report.

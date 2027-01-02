@@ -65,6 +65,7 @@ std::set<std::string> quiet_files(const std::filesystem::path& root, int days) {
     o.argv.insert(o.argv.end(), args.begin(), args.end());
     o.cwd = root;
     o.max_output = std::size_t{512} << 20;
+    o.errors_apart = true;  // what git says to its user is no part of the answer
     const auto r = base::run(o);
     if (!r || !r->ok()) return std::nullopt;
     std::set<std::string> out;

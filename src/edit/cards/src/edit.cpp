@@ -65,6 +65,7 @@ std::string rewrite_refs(const std::string& line, const std::string& from, const
   out = std::regex_replace(out, std::regex("(from=|with=)" + esc(from) + tail + "(?=[:\\s]|$)"), "$1" + to + "$2");
   out = std::regex_replace(out, std::regex("^(call\\s+)" + esc(from) + tail + "(?=:)"), "$1" + to + "$2");
   out = std::regex_replace(out, std::regex("^(use\\s+)" + esc(from) + tail + "$"), "$1" + to + "$2");
+  if (out.starts_with("origin ")) out = std::regex_replace(out, std::regex("([=,])" + esc(from) + tail + "(?=,|\\s|$)"), "$1" + to + "$2");  // takes=a,b
   // A formula names the guarantees of others: by=<block>:<part>.G2, rely="A1 & <block>:<part>.G2" (docs/adr/0095).
   if (out.starts_with("need ")) {
     out = std::regex_replace(out, std::regex("(\\sby=)" + esc(from) + tail + "(?=:|\\s|$)"), "$1" + to + "$2");
@@ -115,6 +116,15 @@ void join_formulas(project::Block& a, project::Block& keep) {
   }
 }
 
+// "origin shop:login@1 takes=a,b" when b is gone: takes=a; without the last one nothing is said.
+std::string without_taken(const std::string& line, const std::string& id) {
+  const auto at = line.find(" takes=");
+  if (at == std::string::npos) return line;
+  auto ids = base::split(line.substr(at + 7), ',');
+  std::erase(ids, id);
+  return line.substr(0, at) + (ids.empty() ? "" : " takes=" + base::join(ids, ","));
+}
+
 bool refers_to(const std::string& line, const std::string& id) { return rewrite_refs(line, id, "\x01", false) != line; }
 
 // Diff sections that rewrite references in every card except `skip` (and its subtree).
@@ -137,7 +147,7 @@ void add_ref_rewrites(const project::Schema& s, std::vector<project::DiffLine>& 
 }
 
 bool has_code_files(const project::Schema& s, const std::string& id) {
-  if (const auto* b = s.find(id); b != nullptr && project::flat_blocks(s.project)) return !project::flat_block_files(s, *b).empty();
+  if (const auto* b = s.find(id); b != nullptr && project::flat_block(s.project, *b)) return !project::flat_block_files(s, *b).empty();
   std::error_code ec;
   auto dir = s.block_dir(id);
   for (const auto& sub : {s.project.dirs.api, s.project.dirs.impl}) {
@@ -195,13 +205,14 @@ Result<EditOp> op_remove_block(const project::Schema& s, const std::string& id) 
   auto b = need(s, id);
   if (!b) return std::unexpected(b.error());
   if (!(*b)->children.empty()) return kk::fail("edit", fmt::format("{} has children; remove them first", id));
-  if (has_code_files(s, id)) return kk::fail("edit", fmt::format("{} has code in {}; move or delete it first", id, project::flat_blocks(s.project) ? s.find(id)->dir + "/" : s.project.dirs.api + "/ or " + s.project.dirs.impl + "/"));
+  if (has_code_files(s, id)) return kk::fail("edit", fmt::format("{} has code in {}; move or delete it first", id, project::flat_block(s.project, **b) ? (*b)->dir + "/" : s.project.dirs.api + "/ or " + s.project.dirs.impl + "/"));
   EditOp op;
   op.title = "remove " + id;
   op.diff.push_back({'-', "@block " + id, 0});
   add_ref_rewrites(s, op.diff, [&](const std::string& l) -> std::string {
     if (!refers_to(l, id)) return l;
     if (l.starts_with("in ")) return strip_from(l);
+    if (l.starts_with("origin ")) return without_taken(l, id);
     return "";  // call / use / state lines go away
   }, {id});
   return op;
@@ -478,7 +489,7 @@ Result<EditOp> op_merge(const project::Schema& s, const std::string& keep, const
   }
   for (const auto& l : card_lines(absorbed)) {
     if (l.starts_with("area ") && !(*k)->areas.empty()) continue;  // one line of areas a card: the kept block's
-    if (l.starts_with("purpose") || l.starts_with("kind") || l.starts_with("thread") || l.starts_with("est") || l.starts_with("origin ") ||
+    if (l.starts_with("purpose") || l.starts_with("kind") || l.starts_with("thread") || l.starts_with("est") || l.starts_with("lang ") || l.starts_with("origin ") ||
         l.starts_with("hist")) {
       continue;
     }
@@ -513,6 +524,7 @@ Result<EditOp> op_split(const project::Schema& s, const std::string& id, const s
   op.diff.push_back({'+', project::format_line("purpose", project::format_free_text("part of " + id + ": " + base::join(ports, ", "))), 0});
   op.diff.push_back({'+', project::format_line("kind", (*b)->kind_name()), 0});
   if ((*b)->thread.set) op.diff.push_back({'+', project::format_line("thread", (*b)->thread.value), 0});
+  if ((*b)->lang.set) op.diff.push_back({'+', project::format_line("lang", (*b)->lang.value), 0});
   std::vector<project::DiffLine> removals;
   for (const auto& name : ports) {
     const auto* p = (*b)->port(name);

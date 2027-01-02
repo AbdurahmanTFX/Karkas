@@ -13,6 +13,7 @@
 #include "kk/models/tokens.hpp"
 #include "kk/models/types.hpp"
 #include "kk/project/config.hpp"
+#include "kk/project/own_agents.hpp"
 
 namespace kk::cli {
 namespace {
@@ -39,6 +40,7 @@ AutoRegister reg_cost([](CLI::App& cli, App& app) {
 
 AutoRegister reg_llm([](CLI::App& cli, App& app) {
   auto* cmd = cli.add_subcommand("llm", "talk to a configured model directly (smoke tests, token counts)");
+  if (!project::own_agents_on()) cmd->group("");  // not shown; it says why (docs/adr/0128)
   static std::string tier = "cheap";
   static std::string text = "Reply with the single word: pong";
   static std::string file;
@@ -51,6 +53,7 @@ AutoRegister reg_llm([](CLI::App& cli, App& app) {
   tokens->add_option("--file", file, "count the tokens of this file");
   cmd->require_subcommand(1);
   auto run = [&app](bool count) {
+    if (!project::own_agents_on()) die(project::kOwnAgentsOff);
     auto root = app.root();
     setup_logging(app, root, false);
     auto cfg = project::load_config(root);

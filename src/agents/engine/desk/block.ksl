@@ -37,6 +37,9 @@ call    shop.taking:lay_code
 call    shop.taking:offers
 call    shop.telling:offer_text
 call    shop.catalogue:open_shop
+call    analysis.views:dependent_blocks
+call    build.testing:build_and_test
+call    shop.taking:to_renew
 use     base.os
 use     base.templates
 use     base.text
@@ -49,3 +52,4 @@ use     models.types
 use     agents.types
 inv     a stopped agent is never retried or escalated; its ticket stays open
 inv     an agent reads the folders of a block under the names this project gives them
+inv     after a new version of a block of the library the tests of the blocks that work with it run, and what fails is said

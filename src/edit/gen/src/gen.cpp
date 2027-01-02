@@ -146,7 +146,7 @@ Result<std::string> write_ci(const std::filesystem::path& root, std::string_view
 }
 
 Result<GenResult> write_cmake(const project::Schema& s) {
-  if (!project::project_has_cpp(s.project)) return base::GenResult{};
+  if (!project::project_has_cpp(s.project) || !analysis::built_by_cmake(s.project)) return base::GenResult{};
   base::GenResult g;
   auto p = s.root / "CMakeLists.txt";
   if (fs::exists(p)) {
@@ -173,7 +173,7 @@ Result<GenResult> write_mocks(const project::Schema& s, std::string_view block) 
   for (const auto& b : s.blocks) {
     if (b.kind != project::BlockKind::Leaf) continue;
     if (!block.empty() && block != "all" && !project::Schema::is_under(block, b.id)) continue;
-    if (b.external()) continue;  // imported code: the project builds it itself (docs/adr/0009)
+    if (b.external() || project::flat_block(s.project, b)) continue;  // imported code: the project builds it itself (docs/adr/0009)
     for (const auto& n : project::allowed_api_blocks(s, b.id)) {
       const auto* nb = s.find(n);
       if (nb == nullptr || nb->kind == project::BlockKind::Shared || !nb->has_code()) continue;

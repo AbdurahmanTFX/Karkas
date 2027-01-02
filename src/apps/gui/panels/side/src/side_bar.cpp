@@ -87,7 +87,7 @@ void SideBar::draw_activity_bar(const Model* m) {
     if (!s_.only_looks()) view(SideView::Changes, Icon::Changes, s_.notes ? tr("AI proposals") : tr("Schema changes"), pending);
     if (!s_.notes && !s_.only_looks()) view(SideView::Library, Icon::Library, tr("Library"), 0);
     // The others are no views of the side bar: a panel and a window of their own.
-    if (!s_.only_looks() && place(Icon::Chat, s_.notes ? tr("Notes assistant") : tr("Chat"), 0, s_.shown.chat || talk)) {
+    if (!s_.only_looks() && place(Icon::Chat, s_.talk_name(), 0, s_.shown.chat || talk)) {
       s_.shown.chat = !s_.shown.chat || talk;
       s_.ask.chat_box = s_.shown.chat;
     }

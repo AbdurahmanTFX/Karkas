@@ -17,6 +17,7 @@
 #include "kk/base/zip.hpp"
 #include "kk/shop/catalogue.hpp"
 #include "kk/test/ai_server.hpp"
+#include "kk/test/own_agents.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -53,6 +54,7 @@ struct Project {
     o.argv.insert(o.argv.end(), args.begin(), args.end());
     o.cwd = d.path();
     o.env = {{"XDG_CONFIG_HOME", (d / "nobody").string()}};  // not the settings of whoever runs the tests: they may name a real AI
+    test::OwnAgents::hand_on(o.env);
     o.timeout = std::chrono::seconds(300);
     const auto x = base::run(o);
     REQUIRE(x);
@@ -128,6 +130,29 @@ TEST_CASE("shop: all nodes live beside each other in one project (ADR 0096)") {
     CHECK_MESSAGE(contains(check, "0 errors"), check);
     p.karkas({"test"});
   }
+}
+
+TEST_CASE("shop: a block of a folder is laid by the approval that did not name the folder (ADR 0123)") {
+  Project p("python");
+  const auto node = [&](const std::string& folder) {
+    test::write(p.d / (folder + "/doubler/node.ksl"),
+                "@node doubler\nby      me\nfind    double twice\ngroup   data\nversion 1\n\n@block doubler\npurpose doubles a number\nkind    leaf\nthread  any\nest     S\n"
+                "fn      double(n) -> int\ninv     the result is twice the number\ngive    doubler.G1 computes(double) ev=double\nproof   doubler.G1 \"twice\"\n");
+    test::write(p.d / (folder + "/doubler/python/doubler.py"), "def double(n):\n    return 2 * n\n");
+    test::write(p.d / (folder + "/doubler/python/tests/unit/test_doubler.py"), "from doubler import double\nassert double(2) == 4  # twice\n");
+  };
+  node("mine");
+  const auto said = p.karkas({"shop", "--folder", "mine", "take", "doubler"});
+  CHECK_MESSAGE(contains(said, "C-0001"), said);
+  CHECK_MESSAGE(contains(p.karkas({"shop", "--folder", "mine", "take", "doubler"}, 1), "C-0001 proposes this already"), "taken twice");
+  CHECK_FALSE(p.has(".karkas/changes/C-0002.ksl"));
+  std::filesystem::rename(p.d / "mine", p.d / "away");
+  CHECK_MESSAGE(contains(p.karkas({"approve", "C-0001"}, 1), "mine"), "the folder is gone");
+  CHECK_FALSE(p.has("blocks/doubler/block.ksl"));
+  std::filesystem::rename(p.d / "away", p.d / "mine");
+  const auto laid = p.karkas({"approve", "C-0001"});
+  CHECK_MESSAGE(contains(laid, "from the library: doubler"), laid);
+  CHECK(contains(test::read(p.d / "blocks/doubler/doubler.py"), "return 2 * n"));
 }
 
 TEST_CASE("shop: a node in C++ is built with the project and its cases pass (ADR 0096)") {
@@ -244,6 +269,7 @@ TEST_CASE("shop: a block described line by line, and what is only of a kind (ADR
 
 #ifndef _WIN32  // docs/adr/0046
 TEST_CASE("shop: a model reads the library when it is asked to, its answer for a person and for a program (ADR 0103)") {
+  const test::OwnAgents on;  // the library is read by a model of Karkas itself (docs/adr/0128)
   const Project p("python");
   test::AiServer ai;
   test::write(p.d / "karkas.toml", base::replace_all(ai.config(), "[models.medium]", "[models.cheap]"));
@@ -402,6 +428,112 @@ TEST_CASE("shop: what cannot be verified is said (ADR 0096)") {
   const Project p("python");
   const auto lacks = p.karkas({"shop", "verify", "passwords", "--lang", "cpp"}, 1);
   CHECK_MESSAGE(contains(lacks, "passwords has no code in cpp"), lacks);
-  const auto kit = p.karkas({"shop", "verify", "game"}, 1);
-  CHECK_MESSAGE(contains(kit, "game is a kit"), kit);
+  const auto kit = p.karkas({"shop", "verify", "web_service", "--lang", "cpp"}, 1);  // passwords has no code in it, so there is no example either
+  CHECK_MESSAGE(contains(kit, "web_service is a kit without an example in cpp, it has no code of its own: verify "), kit);
+}
+
+namespace {
+
+// A folder of nodes in which `above` works with `below`.
+struct Two : Project {
+  Two() : Project("python") {
+    test::write(d / "mine/words.ksl", "@words ours\ntype    a_number \"a number\"\n");
+    below(1, "1");
+    node("above", 1, "take    below\n", "class Above:\n    def __init__(self, below):\n        self.below = below\n\n    def more(self):\n        return self.below.value() + 1\n",
+         "import below\nimport above\n\nclass T(unittest.TestCase):\n    def test_above_G1_it_is_right(self):\n        self.assertEqual(above.Above(below).more(), 2)\n", "more");
+  }
+  void node(const std::string& id, int version, const std::string& more, const std::string& code, const std::string& tests, const std::string& function) const {
+    test::write(d / ("mine/" + id + "/node.ksl"), "@node " + id + "\nby      me\ngroup   ours\nversion " + std::to_string(version) + "\n" + more + "\n@block " + id + "\npurpose gives a number\nkind    leaf\nthread  any\nest     S\nfn      " + function +
+                                                      "() -> int\ninv     it is right\ngive    " + id + ".G1 computes(a_number) ev=" + function + "\nproof   " + id + ".G1 \"it is right\"\n");
+    test::write(d / ("mine/" + id + "/python/" + id + ".py"), code);
+    test::write(d / ("mine/" + id + "/python/tests/unit/test_" + id + ".py"),
+                "import sys\nimport unittest\nfrom pathlib import Path\n\nfor folder in (Path(__file__).resolve().parents[2], *Path(__file__).resolve().parents[3].iterdir()):\n    sys.path.insert(0, str(folder))\n" + tests +
+                    "\n\nif __name__ == '__main__':\n    unittest.main()\n");
+  }
+  void below(int version, const std::string& gives) const {
+    node("below", version, "", "def value():\n    return " + gives + "\n", "import below\n\nclass T(unittest.TestCase):\n    def test_below_G1_it_is_right(self):\n        self.assertTrue(below.value())\n", "value");
+  }
+};
+
+}  // namespace
+
+TEST_CASE("shop: a new version is measured beside the blocks that work with it (ADR 0125)") {
+  const Two p;
+  p.karkas({"shop", "--folder", "mine", "verify", "below", "--most", "1"});
+  p.below(2, "'1'");
+  const auto said = p.karkas({"shop", "--folder", "mine", "verify", "below", "--most", "1"}, 1);
+  CHECK_MESSAGE(contains(said, "below 2 breaks what works with it"), said);
+  CHECK_MESSAGE(contains(said, "above python: 1 test fails with below 2"), said);
+  p.karkas({"shop", "--folder", "mine", "verify", "below", "--most", "1", "--no-takers"});
+}
+
+TEST_CASE("shop: a project hears which blocks the new version of another one breaks (ADR 0125)") {
+  const Two p;
+  p.karkas({"shop", "--folder", "mine", "take", "above"});
+  p.karkas({"approve", "C-0001"});
+  p.karkas({"test"});
+  const auto renew = [&](const std::string& change) {
+    p.karkas({"shop", "--folder", "mine", "renew", "below"});
+    return p.karkas({"approve", change});
+  };
+  p.below(2, "0 + 1");
+  const auto good = renew("C-0002");
+  CHECK_MESSAGE(contains(good, "the tests of above pass with the new below"), good);
+  p.below(3, "'1'");
+  const auto bad = renew("C-0003");
+  CHECK_MESSAGE(contains(bad, "NOT EVERYTHING WORKS with the new below"), bad);
+  CHECK_MESSAGE(contains(bad, "test_above"), bad);
+  CHECK(contains(test::read(p.d / "blocks/below/below.py"), "'1'"));  // it is laid: the person said so
+}
+
+TEST_CASE("shop: what was not tested beside a new version is said, and what failed before is not its fault (ADR 0125)") {
+  Two p;
+  p.karkas({"shop", "--folder", "mine", "take", "above"});
+  p.karkas({"approve", "C-0001"});
+  test::write(p.d / "blocks/list/block.ksl", "@block list\npurpose shows the number\nkind    leaf\nthread  any\nfn      show() -> text\ncall    below:value\n");
+  test::write(p.d / "blocks/list/list.py", "import below\n\n\ndef show():\n    return str(below.value())\n");
+  int change = 1;
+  const auto renew = [&](const std::string& gives) {
+    p.below(++change, gives);
+    p.karkas({"shop", "--folder", "mine", "renew", "below"});
+    return p.karkas({"approve", "C-000" + std::to_string(change)});
+  };
+  const auto one = renew("0 + 1");
+  CHECK_MESSAGE(contains(one, "the tests of above pass with the new below"), one);
+  CHECK_MESSAGE(contains(one, "list has no tests: nobody knows whether it works with the new below"), one);
+
+  // A test of the project's own that fails already.
+  const std::string own = "blocks/list/tests/unit/test_list.py";
+  const std::string head = "import sys\nimport unittest\nfrom pathlib import Path\n\nfor folder in Path(__file__).resolve().parents[3].iterdir():\n    sys.path.insert(0, str(folder))\nimport list as shown\n\n\nclass T(unittest.TestCase):\n";
+  const std::string foot = "\n\nif __name__ == '__main__':\n    unittest.main()\n";
+  test::write(p.d / own, head + "    def test_list(self):\n        self.assertEqual(shown.show(), 'three')\n" + foot);
+  const auto two = renew("1 + 0");
+  CHECK_MESSAGE(contains(two, "failed before the new below too"), two);
+  CHECK_FALSE_MESSAGE(contains(two, "NOT EVERYTHING WORKS"), two);
+  test::write(p.d / own, head + "    def test_list(self):\n        self.assertEqual(shown.show(), '1')\n" + foot);
+  const auto three = renew("2");
+  CHECK_MESSAGE(contains(three, "NOT EVERYTHING WORKS with the new below"), three);
+
+  // Without a command nothing runs, and nothing is said to pass.
+  test::write(p.d / "karkas.toml", "");
+  const auto four = renew("1");
+  CHECK_FALSE_MESSAGE(contains(four, "pass with"), four);
+  CHECK_MESSAGE(contains(four, "no tests ran beside the new below: nobody knows whether above, list work with it"), four);
+}
+
+TEST_CASE("shop: the functions of a block nobody in the project calls are named, nothing is deleted (ADR 0125)") {
+  const Project p("python");
+  p.karkas({"shop", "take", "pager"});
+  p.karkas({"approve", "C-0001"});
+  test::write(p.d / "blocks/app/main.py", "import pager\n\nprint(pager.Pager)\n");
+  const auto code = test::read(p.d / "blocks/pager/pager.py");
+  const auto said = p.karkas({"shop", "unused"});
+  CHECK_MESSAGE(contains(said, "pager: not used here: page()"), said);
+  CHECK_MESSAGE(contains(said, "nothing is deleted"), said);
+  CHECK(test::read(p.d / "blocks/pager/pager.py") == code);
+  CHECK(contains(p.karkas({"view", "pager"}), "not used here: page()"));
+  CHECK(contains(p.karkas({"shop", "unused", "app"}, 1), "app is no block of the library in this project"));
+  test::write(p.d / "blocks/app/main.py", "import pager\n\nprint(pager.page([1, 2], 1))\n");
+  const auto all = p.karkas({"shop", "unused"});
+  CHECK_MESSAGE(contains(all, "every function of the blocks of the library is used"), all);
 }

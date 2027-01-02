@@ -13,10 +13,12 @@
 #include "kk/base/text.hpp"
 #include "kk/edit/gen.hpp"
 #include "kk/edit/init.hpp"
+#include "kk/models/clients.hpp"
 #include "kk/models/connect_api.hpp"
 #include "kk/models/connect_client.hpp"
 #include "kk/models/discover.hpp"
 #include "kk/project/config.hpp"
+#include "kk/project/own_agents.hpp"
 #include "kk/project/schema.hpp"
 
 namespace kk::cli {
@@ -25,9 +27,10 @@ namespace {
 void report(const Result<base::GenResult>& r) {
   if (!r) die(r.error().str());
   for (const auto& f : r->written) std::cout << "wrote " << f << "\n";
-  for (const auto& f : r->skipped) std::cout << "kept  " << f << " (hand-written)\n";
+  for (const auto& f : r->skipped) std::cout << "kept  " << f << " (yours)\n";
   for (const auto& f : r->removed) std::cout << "removed " << f << "\n";
-  if (r->written.empty() && r->skipped.empty() && r->removed.empty()) std::cout << "up to date\n";
+  for (const auto& p : r->problems) std::cout << "not renewed: " << p << "\n";
+  if (r->problems.empty() && r->written.empty() && r->skipped.empty() && r->removed.empty()) std::cout << "up to date\n";
 }
 
 AutoRegister reg_gen([](CLI::App& cli, App& app) {
@@ -36,7 +39,7 @@ AutoRegister reg_gen([](CLI::App& cli, App& app) {
   static std::string block = "all";
   static std::string version;
   static bool force = false;
-  cmd->add_option("what", what, "cmake | mocks | probe | skel | all | guide (Karkas block of AGENTS.md / CLAUDE.md) | agents (Claude Code subagents of the model tiers) | ci (a GitHub workflow with karkas check)")
+  cmd->add_option("what", what, "cmake | mocks | probe | skel | all | guide (Karkas block of AGENTS.md / CLAUDE.md) | agents (Claude Code subagents: of the roles, in modes api and mcp of the model tiers) | ci (a GitHub workflow with karkas check)")
       ->required()
       ->check(CLI::IsMember({"cmake", "mocks", "probe", "skel", "all", "guide", "agents", "ci"}));
   cmd->add_option("block", block, "block for mocks/skel (default: all)");
@@ -90,12 +93,15 @@ AutoRegister reg_init([](CLI::App& cli, App& app) {
   cmd->add_option("dir", dir, "project directory (its name becomes the project id)")->required();
   cmd->add_option("--idea", idea, "one-line idea (can be set later by karkas design)");
   cmd->add_option("--lang", lang, "language(s) of the project, e.g. cpp, python, \"javascript html css\", rust, go, or auto");
-  cmd->add_option("--ai", ai_opt, "AI setup: auto (default) | none | <provider> (deepseek, openai, gemini, ollama...) | mcp:<client>");
+  cmd->add_option("--ai", ai_opt, project::own_agents_on() ? "AI setup: auto (default) | none | <provider> (deepseek, openai, gemini, ollama...) | mcp:<client>"
+                                                         : "AI setup: auto (default) | none | mcp:<client> (claude, cursor, codex...)");
   static bool notes = false;
   static bool code_project = false;
   cmd->add_flag("--notes", notes, "a notes project: text notes linked by [[name]] (default: when the folder holds .txt notes and no code)");
   cmd->add_flag("--code", code_project, "a code project even when the folder holds only .txt notes");
   cmd->callback([&app] {
+    const bool names_api = !ai_opt.empty() && ai_opt != "auto" && ai_opt != "none" && !ai_opt.starts_with("mcp:");
+    if (names_api && !project::own_agents_on()) die(project::kOwnAgentsOff);  // before anything is made (docs/adr/0128)
     fs::path root = base::normalize(dir);
     auto kind = notes ? edit::ProjectKind::Notes : code_project ? edit::ProjectKind::Code : edit::ProjectKind::Auto;
     edit::InitOptions init_opts;
@@ -105,10 +111,16 @@ AutoRegister reg_init([](CLI::App& cli, App& app) {
     for (const auto& f : r->written) std::cout << "wrote " << f << "\n";
     setup_logging(app, root, false);
 
-    // Auto-configure or apply explicit --ai selection (docs/adr/0055).
-    if (ai_opt != "none") {
+    // The user's own AI does the work (docs/adr/0123): it is connected, no key that lies about makes agents of Karkas.
+    const auto made = project::load_config(root);
+    const bool own_ai = made && made->tool();
+    std::string client = "claude";
+    if (own_ai && (ai_opt.empty() || ai_opt == "auto")) {
+      const auto found = models::discover_clients({.project_root = root, .probe_local = false});
+      if (const auto it = std::ranges::find_if(found, [](const auto& c) { return c.found && c.id != "generic"; }); it != found.end()) client = it->id;
+    } else if (ai_opt != "none") {  // auto-configure, or apply an explicit --ai (docs/adr/0055)
       if (ai_opt.starts_with("mcp:")) {
-        std::string client = ai_opt.substr(4);
+        client = ai_opt.substr(4);
         auto cr = models::connect_mcp_client(root, client);
         if (!cr) die(cr.error().str());
         std::cout << "AI (MCP): " << cr->summary << "\n";
@@ -165,6 +177,10 @@ AutoRegister reg_init([](CLI::App& cli, App& app) {
       if (std::find(r->langs.begin(), r->langs.end(), "cpp") == r->langs.end()) {
         std::cout << "then: set [project] build_command and [test] command in karkas.toml (Karkas generates builds for C++ only)\n";
       }
+    } else if (own_ai && !ai_opt.starts_with("mcp:") && project::load_config(root)->tool()) {
+      std::cout << fmt::format("next: karkas ai connect {}   then tell it in its own chat what you want\n", client);
+    } else if (own_ai && ai_opt.starts_with("mcp:")) {
+      std::cout << fmt::format("next: tell {} in its own chat what you want\n", models::mcp_client_name(client));
     } else {
       std::cout << "next: karkas design \"<idea>\"\n";
     }

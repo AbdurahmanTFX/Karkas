@@ -262,6 +262,16 @@ FileLock::~FileLock() {
   ::CloseHandle(h);
 }
 
+bool lock_held(const fs::path& p) {
+  HANDLE h = ::CreateFileW(p.wstring().c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return false;
+  OVERLAPPED ov{};
+  const bool held = ::LockFileEx(h, LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov) == 0;
+  if (OVERLAPPED free{}; !held) ::UnlockFileEx(h, 0, 1, 0, &free);
+  ::CloseHandle(h);
+  return held;
+}
+
 bool spawn_detached(const std::vector<std::string>& argv) {
   if (argv.empty() || argv[0].empty()) return false;
   win::SpawnSpec sp;
@@ -393,6 +403,14 @@ FileLock::~FileLock() {
   if (handle_ < 0) return;
   if (locked_) ::flock(static_cast<int>(handle_), LOCK_UN);
   ::close(static_cast<int>(handle_));
+}
+
+bool lock_held(const fs::path& p) {
+  const int fd = ::open(p.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return false;
+  const bool held = ::flock(fd, LOCK_SH | LOCK_NB) != 0;
+  ::close(fd);  // gives back what it got
+  return held;
 }
 
 bool spawn_detached(const std::vector<std::string>& argv) {

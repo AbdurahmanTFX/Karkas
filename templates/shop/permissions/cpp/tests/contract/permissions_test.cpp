@@ -44,6 +44,23 @@ TEST_CASE("permissions.G1 what was taken back is not allowed any more") {
   CHECK_FALSE(p.can("editor", "notes.edit"));
 }
 
+TEST_CASE("permissions.G1 a role that was taken out counts no more") {
+  Permissions p;
+  p.grant("reader", "notes.read");
+  p.grant("editor", "notes.edit");
+  p.include("editor", "reader");
+  p.include("ann", "editor");
+  CHECK_FALSE(p.exclude("ann", "reader"));  // ann has it only through editor
+  CHECK(p.can("ann", "notes.read"));
+  CHECK(p.exclude("ann", "editor"));
+  CHECK_FALSE(p.exclude("ann", "editor"));
+  CHECK_FALSE(p.exclude("nobody", "editor"));
+  CHECK_FALSE(p.can("ann", "notes.edit"));
+  CHECK_FALSE(p.can("ann", "notes.read"));
+  CHECK(p.can("editor", "notes.read"));
+  CHECK(p.include("editor", "ann"));  // no circle any more
+}
+
 TEST_CASE("permissions.G2 what nobody named is refused") {
   Permissions p;
   CHECK_FALSE(p.can("editor", "notes.edit"));

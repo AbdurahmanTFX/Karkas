@@ -1,6 +1,6 @@
 #pragma once
 // The analysis of code (8.1: C and C++ by tree-sitter, other languages by their tags and words) and the deterministic drift
-// checks D01–D12 (8.2).
+// checks D01–D13 (8.2).
 #include <memory>
 #include <string>
 #include <string_view>
@@ -16,7 +16,7 @@ class CodeAnalyzer final : public ICodeAnalyzer {
   // aliases, functions, methods with parameter counts and signatures), function
   // definitions and called names in other files.
   FileFacts analyze(const CodeFile& file, std::string_view content) override;
-  // D01–D12 over the whole schema plus resolved include/call references.
+  // D01–D13 over the whole schema plus resolved include/call references.
   CheckOutput check(const project::Schema& schema, const IndexFacts& facts) override;
   // The hash of the sources of the analysis (ADR 0029, 0094): a change of analyze() or check() comes with another
   // one, so the index analyzes and checks again.

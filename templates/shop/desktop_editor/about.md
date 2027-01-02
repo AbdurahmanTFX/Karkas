@@ -27,6 +27,9 @@ None.
 
 The user types: `undo.push(new text)`. Ctrl+S: `save_file.save(path, text)`, then `event_bus.emit("saved", path)`; the index and the window listen.
 
+The folder `example` of each language has the whole of it: a note is written, a change is taken back, the note is saved, and a new start of the
+program finds its text, its language and its words.
+
 ## What it does not do
 
 - It draws no window.

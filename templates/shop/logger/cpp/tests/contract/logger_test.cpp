@@ -56,6 +56,15 @@ TEST_CASE("logger.G3 the value of a secret field is not written") {
   CHECK(b.log.last() == b.written);
 }
 
+TEST_CASE("logger.G3 the words of secrets are the same in big letters") {
+  auto how = options();
+  how.secrets = {"apiKey"};
+  Lines written;
+  logger::Logger log([&](const std::string& line) { written.push_back(line); }, how);
+  log.log(Level::Info, "in", {{"APIKEY", "1"}, {"old_apikey", "2"}, {"key", "3"}});
+  CHECK(written == Lines{"12:00 info in APIKEY=*** old_apikey=*** key=3"});
+}
+
 TEST_CASE("logger.G4 a line has its time, level, message and fields") {
   Bench b;
   b.log.log(Level::Warn, "disk almost full", {{"free", "12"}, {"path", "/a b"}, {"note", ""}, {"said", "\"a=b\""}});
@@ -68,7 +77,11 @@ TEST_CASE("logger.G4 a line has its time, level, message and fields") {
 
 TEST_CASE("logger.G4 a message is one line whatever it holds") {
   Bench b;
-  b.log.log(Level::Info, "a\n12:00 error forged\r\x1b[31m", {{"x", "b\nc"}});
-  REQUIRE(b.written.size() == 1);
-  CHECK(b.written[0] == "12:00 info a\\n12:00 error forged  [31m x=b\\nc");
+  b.log.log(Level::Info, "a\n12:00 error forged\r\x1b[31m\xE2\x80\xA8", {{"x", "b\nc"}});
+  b.log.log(Level::Info, "form", {{"a\n12:00 error", "1"}, {"b c=d", "2"}, {"", "3"}, {"id\xC2\x85", "4\xE2\x80\xA9"}});
+  b.log.log(Level::Info, "\xD0\x85 \xE2\x80\x94 \xE2\x80", {});  // letters with some of the same bytes, and a text that is cut
+  REQUIRE(b.written.size() == 3);
+  CHECK(b.written[0] == "12:00 info a\\n12:00 error forged  [31m  x=b\\nc");
+  CHECK(b.written[1] == "12:00 info form \"a\\n12:00 error\"=1 \"b c=d\"=2 \"\"=3 \"id \"=\"4 \"");
+  CHECK(b.written[2] == "12:00 info \xD0\x85 \xE2\x80\x94 \xE2\x80");
 }

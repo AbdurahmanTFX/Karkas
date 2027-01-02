@@ -220,6 +220,18 @@ else()
 endif()
 
 # --- GUI ------------------------------------------------------------------------
+# Pictures of Markdown notes (docs/adr/0041) and of a program that is looked at (docs/adr/0123): stb_image, one public-domain header. The system's
+# (Arch: stb) when it is there, else a pinned commit.
+find_path(KK_STB_INCLUDE_DIR stb_image.h PATH_SUFFIXES stb)
+if(NOT KK_STB_INCLUDE_DIR)
+  FetchContent_Declare(stb
+    URL https://github.com/nothings/stb/archive/1da9ade1e66195252114f5da497f244704a6c58d.tar.gz
+    URL_HASH SHA256=a7a4ea23658cf7ea7b2e7f7f499cb01bbd39d36b17eb4c08f988131405e5032a
+    SOURCE_SUBDIR kk-populate-only)
+  FetchContent_MakeAvailable(stb)
+  set(KK_STB_INCLUDE_DIR "${stb_SOURCE_DIR}" CACHE PATH "stb headers" FORCE)
+endif()
+
 if(KARKAS_GUI)
   find_package(OpenGL REQUIRED)
   FetchContent_Declare(glfw3
@@ -255,18 +267,6 @@ if(KARKAS_GUI)
   kk_patch_imgui_viewports("${imgui_SOURCE_DIR}")
   FetchContent_MakeAvailable(imgui_node_editor)
   FetchContent_MakeAvailable(imgui_color_text_edit)
-
-  # Images of Markdown notes (docs/adr/0041): stb_image, one public-domain header. The system's
-  # (Arch: stb) when it is there, else a pinned commit.
-  find_path(KK_STB_INCLUDE_DIR stb_image.h PATH_SUFFIXES stb)
-  if(NOT KK_STB_INCLUDE_DIR)
-    FetchContent_Declare(stb
-      URL https://github.com/nothings/stb/archive/1da9ade1e66195252114f5da497f244704a6c58d.tar.gz
-      URL_HASH SHA256=a7a4ea23658cf7ea7b2e7f7f499cb01bbd39d36b17eb4c08f988131405e5032a
-      SOURCE_SUBDIR kk-populate-only)
-    FetchContent_MakeAvailable(stb)
-    set(KK_STB_INCLUDE_DIR "${stb_SOURCE_DIR}" CACHE PATH "stb headers" FORCE)
-  endif()
 
   # The terminal of the bottom panel (docs/adr/0077): libvterm emulates the VT terminal. The system's when it is
   # there, else the pinned release built from its C files (the tarball has the generated encoding tables).

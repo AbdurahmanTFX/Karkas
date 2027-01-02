@@ -14,6 +14,7 @@
 
 #include "kk/agents/notes_agent.hpp"
 #include "kk/analysis/snapshot.hpp"
+#include "kk/build/done.hpp"
 #include "kk/gui/worker.hpp"
 #include "kk/guarantees/book.hpp"
 #include "kk/project/model.hpp"
@@ -26,12 +27,15 @@ struct Reading {
   std::uint64_t asked = 0;                         // the last Reader::read it answers; 0: what was written down when the project was open last
   std::shared_ptr<const analysis::Snapshot> snap;  // null: there is no index that can be read
   std::shared_ptr<const project::Schema> schema;   // null: a card cannot be read
+  std::shared_ptr<const Boxes> boxes = std::make_shared<const Boxes>();
   std::vector<analysis::RunRow> runs;
   std::shared_ptr<const TicketOrder> tickets = std::make_shared<const TicketOrder>();
   std::vector<project::Change> changes;
   bool notes = false;  // a notes project (ADR 0038): its texts, what its assistant proposes
   std::shared_ptr<const std::map<std::string, NoteText>> note_texts;
   std::vector<agents::NotesProposal> proposals;
+  bool tool = false;                               // the AI of the user works here (docs/adr/0123)
+  std::shared_ptr<const build::Work> work = std::make_shared<const build::Work>();  // what it is at
   std::string error;
   double index_ms = 0;
 };

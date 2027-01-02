@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <string_view>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include "kk/analysis/analyzer.hpp"
+#include "kk/analysis/commands.hpp"
 #include "kk/edit/import.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
@@ -25,6 +27,7 @@ struct SourceFile {
   bool split = true;    // its language keeps the interface in headers (C/C++); otherwise the file is its api
   std::string text;
   analysis::FileFacts facts;
+  std::shared_ptr<const analysis::FileBuild> build{};  // what the project's own build says of it
 };
 
 struct Module {
@@ -54,6 +57,7 @@ struct Import {
   Import(fs::path project_root, const ImportOptions& options, project::Schema with)
       : root(std::move(project_root)), opts(options), schema(std::move(with)) {}
   ImportPlan run();
+  ImportPlan boxes();  // import_box.cpp
 
   fs::path root;
   const ImportOptions& opts;
@@ -85,6 +89,7 @@ struct Import {
   void write_card(std::size_t m);
   void write_group_purposes();
   void finish_plan();
+  void write_diff();
 
   [[nodiscard]] bool has(const Module& m, bool header) const;
   [[nodiscard]] bool defines_main(const Module& m) const;
@@ -98,6 +103,8 @@ struct Import {
   void add_ports(std::size_t m, project::Block& b) const;
 };
 
+project::Scalar scalar(std::string v);  // a value of a card
+std::string describe_boxes(const ImportPlan& plan);
 // The first words of a file as a purpose, "" when they say nothing (import_purpose.cpp).
 std::string comment_purpose(const std::string& text);
 // The first comment of a file in another language than C/C++, as the C++ comment comment_purpose() reads.

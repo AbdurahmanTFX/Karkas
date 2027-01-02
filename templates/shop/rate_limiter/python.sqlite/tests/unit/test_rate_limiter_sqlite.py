@@ -40,6 +40,10 @@ class RateLimiterOnSqliteTest(unittest.TestCase):
         self.now = 500  # the clock of the computer may be set; the wait does not grow by that
         self.assertEqual([limiter.take("a") for _ in range(3)], [0, 0, 1])
 
+    def test_rate_limiter_sqlite_a_burst_without_an_end_cannot_be_written_down(self):
+        with self.assertRaises(ValueError):
+            RateLimiter(1, float("inf"), lambda: self.now, self.path)
+
 
 if __name__ == "__main__":
     unittest.main()

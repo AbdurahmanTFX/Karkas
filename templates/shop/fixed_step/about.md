@@ -20,6 +20,8 @@ None: it works in one way.
 | dt | - | seconds of one step: 1/60 |
 | most | 5 | steps after one frame at most; what a long halt left behind is dropped |
 
+A step that does not take more than 0 seconds and a `most` below 1 are an error at once: `ValueError`, `RangeError`, `std::invalid_argument`.
+
 ## Example
 
 A ball at 2 m/s in frames of uneven length, one of them a halt of three seconds.

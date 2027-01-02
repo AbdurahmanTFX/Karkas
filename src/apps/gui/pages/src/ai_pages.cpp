@@ -19,7 +19,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -41,9 +40,9 @@
 #include "kk/models/discover.hpp"
 #include "kk/models/health.hpp"
 #include "kk/models/http.hpp"
-#include "kk/models/hub.hpp"
 #include "kk/models/presets.hpp"
 #include "kk/project/config.hpp"
+#include "kk/project/own_agents.hpp"
 #include "kk/project/schema.hpp"
 
 namespace kk::gui {
@@ -152,7 +151,11 @@ void AiPages::poll() {
 
 void AiPages::fetch_models() {
   if (provider_ == 2) {
-    ask([client = std::string(mcp_client_)] { return models::client_models(client); });
+    ask([client = std::string(mcp_client_)](const Aside::Stopped& stopped) {
+      models::DiscoverOptions o;
+      o.stop = stopped;
+      return models::client_models(client, o);
+    });
     return;
   }
   std::string url = url_;
@@ -167,21 +170,21 @@ void AiPages::fetch_models() {
   }
   std::string env = !typed.empty() ? typed : std::string(provider_ == 0 ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY");
   if (models::is_local_url(url)) env.clear();
-  ask([url, env] {
+  ask([url, env](const Aside::Stopped&) {
     const auto http = models::web_transport();
     return models::fetch_models(url, env, *http, 2000);
   });
 }
 
-void AiPages::ask(std::function<Result<std::vector<std::string>>()> models_of) {
+void AiPages::ask(std::function<Result<std::vector<std::string>>(const Aside::Stopped&)> models_of) {
   auto st = std::make_shared<ModelFetch>();
   api_fetch_ = st;
   api_fetching_ = true;
   fetch_msg_ = provider_ == 2 ? tr("Asking the client...") : tr("Querying server...");
   auto alive = s_.alive;
   auto wake = s_.wake;
-  std::thread([st, alive, wake, models_of = std::move(models_of)]() {
-    auto r = models_of();
+  program_aside().start([st, alive, wake, models_of = std::move(models_of)](const Aside::Stopped& stopped) {
+    auto r = models_of(stopped);
     {
       std::lock_guard lk(st->mu);
       if (r) st->models = std::move(*r);
@@ -189,7 +192,7 @@ void AiPages::ask(std::function<Result<std::vector<std::string>>()> models_of) {
       st->done = true;
     }
     if (alive && alive->load() && wake) wake();
-  }).detach();
+  });
 }
 
 // --- one AI: what its dialog (ui_settings.cpp) starts with ----------------------------------------
@@ -261,6 +264,12 @@ void AiPages::draw(const Model* m) {
 
 void AiPages::connections() {
   // The AIs of this project ([models.*]).
+  if (!ai_.cfg().tool()) chosen_ais();
+  on_this_computer();
+  if (!project::own_agents_on()) snippet();  // else on the page "MCP", with who does the work (docs/adr/0128)
+}
+
+void AiPages::chosen_ais() {
   const float fs = ImGui::GetFontSize();
   ui::group_begin(tr("In this project"));
   for (const auto& [name, t] : ai_.cfg().models) {
@@ -306,7 +315,10 @@ void AiPages::connections() {
   if (ui::row_button("api_add", Icon::Plus, tr("Another AI"))) start_edit("+");
   ui::group_end();
 
-  // Keys, local servers and MCP clients of this computer, what is ready first.
+}
+
+// Keys, local servers and MCP clients of this computer, what is ready first. The AI of the user needs no key and no server.
+void AiPages::on_this_computer() {
   struct Found {
     std::string id, name, note;
     Icon icon = Icon::Chip;
@@ -315,7 +327,9 @@ void AiPages::connections() {
     const models::DiscoveredClient* client = nullptr;
   };
   std::vector<Found> found;
+  const bool tool = ai_.cfg().tool();
   for (const auto& a : ai_.found().apis) {
+    if (tool) break;
     const bool used = std::any_of(ai_.cfg().models.begin(), ai_.cfg().models.end(),
                                   [&](const auto& kv) { return kv.second.provider == a.provider && (a.provider == "anthropic" ? kv.second.base_url.empty() : host_of(kv.second.base_url) == host_of(a.base_url)); });
     found.push_back({"api_" + a.preset_id, a.name, api_note(a), Icon::Chip, a.ready || a.installed, used, a.ready, &a, nullptr});
@@ -336,7 +350,9 @@ void AiPages::connections() {
     const Icon mark = f.used ? Icon::Close : Icon::Plus;
     ui::row({.name = f.name, .note = f.note, .control = ui::icon_button_width(mark, label), .icon = f.icon, .on = f.shown});
     if (ui::icon_button("connect", mark, nullptr, false, label)) {
-      if (!f.used) {
+      if (!f.used && tool) {
+        ai_.connect_client(f.client->id, false);
+      } else if (!f.used) {
         ImGui::OpenPopup("connect_menu");
       } else if (f.api != nullptr) {
         ai_.disconnect_api(*f.api);
@@ -364,109 +380,11 @@ void AiPages::connections() {
     if (ui::row_button("show_all", show_all_ ? Icon::ChevronRight : Icon::ChevronDown, more.c_str())) show_all_ = !show_all_;
   }
   ui::group_end();
-  karkas_ai();
-}
-
-void AiPages::karkas_ai() {
-  auto creds = models::load_credentials();
-  const bool logged_in = creds && !creds->access_token.empty();
-  const std::string hub = ai_.cfg().hub_url.empty() && logged_in ? creds->hub : ai_.cfg().hub_url;
-  const auto* t = ai_.cfg().tier("karkas");
-  const bool on = t != nullptr && t->provider == "karkas_ai" && ai_.cfg().roles.contains("orchestrator") && ai_.cfg().roles.at("orchestrator") == "karkas";
-  ui::group_begin("Karkas AI");
-  if (hub.empty() && !on) {  // not open to everyone yet: the schema roles stay with the user's AI
-    ui::row({.name = tr("The schema by Karkas AI"), .note = tr("not open yet"), .icon = Icon::Lock, .on = false});
-    ui::group_end();
-    return;
-  }
-  bool waiting = false;
-  std::string note;
-  {
-    std::lock_guard lk(hub_login_->mu);
-    waiting = hub_login_->waiting;
-    note = waiting && !hub_login_->user_code.empty()
-               ? fmt::format(fmt::runtime(tr("Open {} and enter the code {}")), hub_login_->verify_url, hub_login_->user_code)
-               : hub_login_->message;
-  }
-  if (logged_in) {
-    ui::row({.name = creds->user.empty() ? std::string(tr("Logged in")) : creds->user, .note = host_of(creds->hub),
-             .control = ui::icon_button_width(Icon::User, tr("Log out")), .icon = Icon::User});
-    if (ui::icon_button("logout", Icon::User, nullptr, false, tr("Log out"))) {
-      (void)models::delete_credentials();
-      std::lock_guard lk(hub_login_->mu);
-      hub_login_->message = tr("Logged out.");
-    }
-  } else {
-    ui::row({.name = tr("Log in"), .note = note.empty() ? host_of(hub) : note, .control = ui::icon_button_width(Icon::User, tr("Log in")), .icon = Icon::User,
-             .note_color = waiting ? theme::kYellow : 0});
-    ImGui::BeginDisabled(waiting);
-    if (ui::icon_button("login", Icon::User, nullptr, false, tr("Log in"))) start_hub_login(hub);
-    ImGui::EndDisabled();
-  }
-  // Schema roles on Karkas AI: [models.karkas] and the roles that decide the schema.
-  bool want = on;
-  ui::row({.name = tr("The schema by Karkas AI"), .note = tr("the code stays with your AI"), .control = ui::switch_width(), .icon = Icon::Schema});
-  if (ui::switch_button("karkas_schema", &want)) {
-    if (want) {
-      (void)project::write_config_value(s_.root, "models.karkas", "provider", std::string("karkas_ai"));
-      (void)project::write_config_value(s_.root, "models.karkas", "model", std::string("schema"));
-      for (const char* role : {"architect", "orchestrator", "navigator", "adapt"}) ai_.set_pin("roles", role, "karkas");
-    } else {
-      ai_.set_pin("roles", "architect", "strong");
-      ai_.set_pin("roles", "orchestrator", "strong");
-      ai_.set_pin("roles", "navigator", "medium");
-      ai_.set_pin("roles", "adapt", "auto");
-    }
-    ai_.reload();
-    s_.worker.reload_config();
-    ai_.start_scan();
-  }
-  ui::group_end();
-}
-
-void AiPages::start_hub_login(const std::string& hub) {
-  auto st = hub_login_;
-  auto alive = s_.alive;
-  auto wake = s_.wake;
-  {
-    std::lock_guard lk(st->mu);
-    st->waiting = true;
-    st->message.clear();
-    st->user_code.clear();
-  }
-  std::thread([st, alive, wake, hub]() {
-    const auto http = models::web_transport();
-    auto finish = [&](std::string msg) {
-      std::lock_guard lk(st->mu);
-      st->waiting = false;
-      st->message = std::move(msg);
-    };
-    auto d = models::start_device_login(*http, hub, "karkas-gui");
-    if (!d) return finish(d.error().message);
-    {
-      std::lock_guard lk(st->mu);
-      st->user_code = d->user_code;
-      st->verify_url = d->verify_url;
-    }
-    if (alive && alive->load() && wake) wake();
-    const auto until = base::unix_now() + d->expires_s;
-    while (base::unix_now() < until && alive && alive->load()) {
-      std::this_thread::sleep_for(std::chrono::seconds(d->interval_s));
-      auto r = models::poll_device_login(*http, hub, d->device_code);
-      if (!r) return finish(r.error().message);
-      if (!*r) continue;
-      auto w = models::save_credentials(**r);
-      finish(w ? std::string(tr("Logged in.")) : w.error().message);
-      if (alive && alive->load() && wake) wake();
-      return;
-    }
-    finish(tr("The code expired: log in again."));
-  }).detach();
 }
 
 void AiPages::levels(const Model* m) {
   const float combo_w = ImGui::GetFontSize() * 25;
-  if (ai_.cfg().models.empty()) {
+  if (ai_.cfg().tool() ? ai_.choices().empty() : ai_.cfg().models.empty()) {
     if (ui::empty_state(Icon::Chip, tr("No AI connected yet"), tr("Connections"))) s_.shown.page = SettingsPage::AiConnect;
     return;
   }
@@ -477,10 +395,22 @@ void AiPages::levels(const Model* m) {
     ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(1, ImGui::GetFontSize() * 0.5f));
   }
+  // The title of a group; over its first row the names of the two columns (docs/adr/0119).
+  std::optional<ImVec2> title_at;
+  const auto titled = [&](const char* title) {
+    title_at = ImGui::GetCursorScreenPos();
+    ui::group_begin(title);
+  };
   // An AI, and beside it how much it thinks (docs/adr/0109): of `map` "" (a role), "levels" or "blocks".
   auto combo = [&](const std::string& id, const std::string& cur, const char* none, float w, std::string* pick, const std::string& map, const std::string& key,
                    const std::string& effort, const char* no_effort) {
     const float ew = std::round(w * 0.36f);
+    const float x = ImGui::GetCursorScreenPos().x;
+    if (const auto at = std::exchange(title_at, std::nullopt); at && x > at->x + ImGui::GetFontSize() * 10) {  // not under the name, as in a narrow window
+      const ImU32 quiet = ImGui::GetColorU32(theme::col(theme::kTextMuted));
+      ImGui::GetWindowDrawList()->AddText(ImVec2(x, at->y), quiet, tr("Model"));
+      ImGui::GetWindowDrawList()->AddText(ImVec2(x + w - ew, at->y), quiet, tr("Thinks"));
+    }
     ImGui::SetNextItemWidth(w - ew - 4);
     const bool chosen = tier_combo(ai_, ("##" + id).c_str(), cur, none, pick);
     ImGui::SameLine(0, 4);
@@ -491,7 +421,7 @@ void AiPages::levels(const Model* m) {
     const bool thinks = effort_combo(("##effort_" + id).c_str(), effort, no_effort, known, &level);
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ImGui::SetTooltip("%s", known.empty() ? tr("This client has no setting for how much its model thinks") : tr("How much the model thinks before it answers: more is slower and dearer"));
+      ImGui::SetTooltip("%s", known.empty() ? tr("This client has no setting for how much its model thinks") : tr("How long the model thinks before it answers. More: a hard task comes out better, but it takes longer and costs more."));
     }
     if (thinks) ai_.set_effort(map, key, level);
     return chosen;
@@ -500,55 +430,62 @@ void AiPages::levels(const Model* m) {
     const auto it = map.find(key);
     return it == map.end() ? std::string() : it->second;
   };
-  // Roles ([roles] or [mcp.roles]): what works where nothing closer is chosen.
   std::string pick;
-  auto unset = ai_.cfg();  // the assistant goes by the other choices until it has its own (docs/adr/0098)
-  unset.roles.erase("assistant");
-  const std::string chat_tier = unset.assistant_tier();
-  ui::group_begin(tr("By role"));
-  for (const auto& r : kRoles) {
-    auto it = ai_.cfg().roles.find(r.id);
-    const std::string cur = it == ai_.cfg().roles.end() || it->second == "auto" ? "" : it->second;
-    const float w = ui::row({.name = tr(r.name), .note = tr(r.does), .control = combo_w});
-    const bool as_worker = std::string_view(r.id) == "repair" || std::string_view(r.id) == "builder";  // without its own it is the worker's (docs/adr/0085, 0092)
-    const std::string own = fmt::format(fmt::runtime(tr("{} by default")), std::string_view(r.id) == "assistant" ? chat_tier : std::string(r.own));
-    if (combo(std::string("role_") + r.id, cur, *r.own != '\0' || std::string_view(r.id) == "assistant" ? own.c_str() : as_worker ? tr("as the worker") : tr("by size of the task"), w, &pick, "", r.id,
-              said(ai_.cfg().role_effort, std::string(r.id)), tr("as the AI has it")))
-      ai_.set_pin("roles", r.id, pick.empty() ? "auto" : pick);
-  }
-  ui::group_end();
+  const bool tool = ai_.cfg().tool();  // the AIs of the user: each may have blocks of its own, there are no roles and no levels (docs/adr/0131)
+  if (!tool) {
+    // Roles ([roles] or [mcp.roles]): what works where nothing closer is chosen.
+    auto unset = ai_.cfg();  // the assistant goes by the other choices until it has its own (docs/adr/0098)
+    unset.roles.erase("assistant");
+    const std::string chat_tier = unset.assistant_tier();
+    titled(tr("By role"));
+    for (const auto& r : kRoles) {
+      auto it = ai_.cfg().roles.find(r.id);
+      const std::string cur = it == ai_.cfg().roles.end() || it->second == "auto" ? "" : it->second;
+      const float w = ui::row({.name = tr(r.name), .note = tr(r.does), .control = combo_w});
+      const bool as_worker = std::string_view(r.id) == "repair" || std::string_view(r.id) == "builder";  // without its own it is the worker's (docs/adr/0085, 0092)
+      const std::string by_default = std::string_view(r.id) == "assistant" ? chat_tier : std::string(r.own);
+      const std::string own = fmt::format(fmt::runtime(tr("{} by default")), ai_.cfg().tier(by_default) == nullptr ? by_default : ai_.tier_label(by_default));
+      const auto* works = ai_.cfg().tier(cur);  // what "as usual" is here, when the AI has a level of its own
+      const std::string usual = works == nullptr || works->effort.empty() ? std::string(tr("as usual")) : fmt::format(fmt::runtime(tr("as usual: {}")), effort_name(works->effort));
+      if (combo(std::string("role_") + r.id, cur, *r.own != '\0' || std::string_view(r.id) == "assistant" ? own.c_str() : as_worker ? tr("as the worker") : tr("auto, by size of the task"), w, &pick, "", r.id,
+                said(ai_.cfg().role_effort, std::string(r.id)), usual.c_str()))
+        ai_.set_pin("roles", r.id, pick.empty() ? "auto" : pick);
+    }
+    ui::group_end();
 
-  // Levels ([levels] or [mcp.levels]).
-  int max_level = 1;
-  std::map<int, std::vector<std::string>> at_level;
-  if (m != nullptr && m->snap) {
-    for (const auto& b : m->snap->blocks) {
-      const int lv = project::block_level(b.id);
-      max_level = std::max(max_level, lv);
-      at_level[lv].push_back(std::string(project::last_segment(b.id)));
+    // Levels ([levels] or [mcp.levels]).
+    int max_level = 1;
+    std::map<int, std::vector<std::string>> at_level;
+    if (m != nullptr && m->snap) {
+      for (const auto& b : m->snap->blocks) {
+        const int lv = project::block_level(b.id);
+        max_level = std::max(max_level, lv);
+        at_level[lv].push_back(std::string(project::last_segment(b.id)));
+      }
     }
-  }
-  for (const auto& [lv, t] : ai_.cfg().levels) max_level = std::max(max_level, lv);
-  max_level = std::min(16, max_level + extra_levels_);
-  ui::group_begin(tr("By level, before the role"));
-  for (int lv = 0; lv <= max_level; ++lv) {
-    std::string what = lv == 0 ? std::string(tr("the whole project")) : std::string();
-    if (lv > 0) {
-      auto& names = at_level[lv];
-      std::sort(names.begin(), names.end());
-      names.erase(std::unique(names.begin(), names.end()), names.end());
-      what = base::join(names, ", ");
+    for (const auto& [lv, t] : ai_.cfg().levels) max_level = std::max(max_level, lv);
+    max_level = std::min(16, max_level + extra_levels_);
+    titled(tr("By level, before the role"));
+    for (int lv = 0; lv <= max_level; ++lv) {
+      std::string what = lv == 0 ? std::string(tr("the whole project")) : std::string();
+      if (lv > 0) {
+        auto& names = at_level[lv];
+        std::sort(names.begin(), names.end());
+        names.erase(std::unique(names.begin(), names.end()), names.end());
+        what = base::join(names, ", ");
+      }
+      auto it = ai_.cfg().levels.find(lv);
+      const float w = ui::row({.name = fmt::format(fmt::runtime(tr("Level {}")), lv), .note = what, .control = combo_w});
+      if (combo("lv" + std::to_string(lv), it == ai_.cfg().levels.end() ? "" : it->second, tr("by role"), w, &pick, "levels", std::to_string(lv), said(ai_.cfg().level_effort, lv), tr("by role")))
+        ai_.set_pin("levels", std::to_string(lv), pick);
     }
-    auto it = ai_.cfg().levels.find(lv);
-    const float w = ui::row({.name = fmt::format(fmt::runtime(tr("Level {}")), lv), .note = what, .control = combo_w});
-    if (combo("lv" + std::to_string(lv), it == ai_.cfg().levels.end() ? "" : it->second, tr("by role"), w, &pick, "levels", std::to_string(lv), said(ai_.cfg().level_effort, lv), tr("by role")))
-      ai_.set_pin("levels", std::to_string(lv), pick);
+    if (max_level < 16 && ui::row_button("add_lvl", Icon::Plus, tr("One level deeper"))) ++extra_levels_;
+    ui::group_end();
   }
-  if (max_level < 16 && ui::row_button("add_lvl", Icon::Plus, tr("One level deeper"))) ++extra_levels_;
-  ui::group_end();
 
   // Blocks ([blocks] or [mcp.blocks]).
-  ui::group_begin(tr("By block with everything inside it, before all"));
+  const char* otherwise = tool ? tr("the AI you talk to") : tr("by level");
+  titled(tool ? tr("By block, with everything inside it") : tr("By block with everything inside it, before all"));
   const float cross = ui::icon_button_width(Icon::Close, nullptr);
   auto pins = ai_.cfg().block_tiers;  // set_pin reloads cfg_
   for (const auto& [b, level] : ai_.cfg().block_effort) pins.try_emplace(b);
@@ -556,7 +493,7 @@ void AiPages::levels(const Model* m) {
     ImGui::PushID(b.c_str());
     const bool known = m == nullptr || !m->snap || m->snap->block(b) != nullptr;
     const float w = ui::row({.name = b, .note = known ? std::string() : std::string(tr("no such block")), .control = combo_w + cross + 4, .icon = Icon::Cube, .note_color = theme::kOrange});
-    if (combo("bk", t, tr("by level"), w - cross - 4, &pick, "blocks", b, said(ai_.cfg().block_effort, b), tr("by level"))) ai_.set_pin("blocks", b, pick);
+    if (combo("bk", t, otherwise, w - cross - 4, &pick, "blocks", b, said(ai_.cfg().block_effort, b), tool ? tr("as usual") : otherwise)) ai_.set_pin("blocks", b, pick);
     ImGui::SameLine(0, 4);
     if (ui::icon_button("bk_x", Icon::Close, tr("Remove"))) {
       if (!t.empty()) ai_.set_pin("blocks", b, "");
@@ -564,12 +501,13 @@ void AiPages::levels(const Model* m) {
     }
     ImGui::PopID();
   }
+  const auto offered = tool ? ai_.choices().front().models.front().tier : ai_.cfg().models.begin()->first;  // a block that is added begins with it
   if (m != nullptr && m->snap && !m->snap->blocks.empty()) {
     if (ui::row_button("pin_block", Icon::Plus, tr("Choose a block"))) ImGui::OpenPopup("pin_block_menu");
     ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 18, 0), ImVec2(ImGui::GetFontSize() * 30, ImGui::GetFontSize() * 24));
     if (ImGui::BeginPopup("pin_block_menu")) {
       for (const auto& b : m->snap->blocks) {
-        if (!pins.contains(b.id) && ImGui::MenuItem(b.id.c_str())) ai_.set_pin("blocks", b.id, ai_.cfg().models.begin()->first);
+        if (!pins.contains(b.id) && ImGui::MenuItem(b.id.c_str())) ai_.set_pin("blocks", b.id, offered);
       }
       ImGui::EndPopup();
     }
@@ -578,11 +516,16 @@ void AiPages::levels(const Model* m) {
 }
 
 void AiPages::clients() {
-  const std::array<const char*, 2> who = {tr("The chosen AIs"), tr("MCP client")};
-  int at = ai_.cfg().mcp() ? 1 : 0;
+  // The AI of the user in its own chat, or the agents of Karkas and who answers them (docs/adr/0123).
+  const std::array<const char*, 3> who = {tr("My AI"), tr("Agents: the chosen AIs"), tr("Agents: an MCP client")};
+  int at = ai_.cfg().tool() ? 0 : ai_.cfg().mcp() ? 2 : 1;
   ui::group_begin("");
-  ui::row({.name = tr("Who answers the agents"), .control = ui::segmented_width(who)});
-  if (ui::segmented("mode", who, &at)) ai_.set_mode(at == 1 ? "mcp" : "api");
+  ui::row({.name = tr("Who does the work"), .control = ui::segmented_width(who)});
+  if (ui::segmented("mode", who, &at)) ai_.set_mode(at == 0 ? "tool" : at == 2 ? "mcp" : "api");
+  if (ai_.cfg().tool()) {
+    ui::group_end();
+    return snippet();
+  }
   const std::array<const char*, 2> client = {tr("Any"), "Claude Code"};
   at = ai_.cfg().mcp_claude_only() ? 1 : 0;
   ui::row({.name = tr("MCP client"), .control = ui::segmented_width(client)});
@@ -607,6 +550,10 @@ void AiPages::clients() {
   if (ui::switch_button("mcp_launch", &launch_on)) ai_.set_launch(launch_on);
   ui::group_end();
 
+  snippet();
+}
+
+void AiPages::snippet() {
   ui::group_begin(tr("For a client set up by hand"));
   const std::string snip = models::generic_mcp_snippet(s_.root);
   ui::row({.name = ".mcp.json", .control = ImGui::GetFrameHeight(), .icon = Icon::File});
@@ -786,7 +733,7 @@ void AiPages::draw_form() {
     if (!known.empty() || !effort_.empty()) {
       field(tr("How much it thinks"));
       std::string level;
-      if (effort_combo("##api_effort", effort_, tr("as the model does by itself"), known, &level)) effort_ = level;
+      if (effort_combo("##api_effort", effort_, tr("as usual"), known, &level)) effort_ = level;
     }
   }
 

@@ -30,7 +30,10 @@ const Block* taken_already(const Schema& s, const std::string& node, const std::
   return it == s.blocks.end() ? nullptr : &*it;
 }
 
-using Given = std::map<std::string, project::ShopOrigin>;  // what cards say of the nodes they name
+struct Named : project::ShopOrigin {
+  std::string block;  // that names it
+};
+using Given = std::map<std::string, Named>;  // what cards say of the nodes they name
 
 // What works together is in one language: the first of the project that all of these have code in, or were taken in already; one with
 // code on a wanted base goes first. "": there is none, or nothing to choose.
@@ -44,7 +47,7 @@ std::string common_language(const Schema& s, const std::vector<const Node*>& nod
     return std::ranges::all_of(nodes, [&](const Node* n) {
       const auto it = given.find(n->id);
       const auto* there = taken_already(s, n->id);
-      const auto from = it != given.end() ? it->second : there != nullptr ? *there->from_shop() : project::ShopOrigin{};
+      const project::ShopOrigin from = it != given.end() ? static_cast<const project::ShopOrigin&>(it->second) : there != nullptr ? *there->from_shop() : project::ShopOrigin{};
       return from.lang.empty() ? has(*n, l, from.base) : from.lang == l->id;
     });
   };
@@ -95,7 +98,7 @@ Result<std::string> settled_variant(const Schema& s, const Node& n, const std::s
   }
   auto variant = variant_for(s.project, n, wanted, bases);
   if (variant.empty()) return variant;
-  if (project::is_page_project(s.project)) {
+  if (project::is_page_project(s.project) && (!s.project.mixed_page || language_of(variant) == "javascript")) {
     if (const auto module = needs_node(n, variant)) return fail("shop", fmt::format("{} needs {}, a page has none", n.id, *module));
   }
   if (const auto other = same_module(s, n, variant, own)) {
@@ -221,6 +224,11 @@ struct Planner {
     return {};
   }
 
+  void say_needs(const Node& n, const std::string& variant) {
+    if (const auto needs = needs_of(n, variant); !needs.empty()) out.notes.push_back(fmt::format("{} needs {}", n.id, needs));
+    if (const auto note = licence_note(n, variant); !note.empty()) out.notes.push_back(note);
+  }
+
   // The newest version of a block in the place of the one that is there, as long as nobody has changed its code.
   Result<void> renew(const Node& n, const Block& b) {
     if (std::ranges::contains(out.blocks, b.id)) return {};
@@ -240,8 +248,9 @@ struct Planner {
     const auto variant = std::ranges::contains(n.variants(), had.variant) ? had.variant : variant_for(s.project, n, from.lang, bases_named(from));
     if (variant.empty()) return fail("shop", fmt::format("{}: version {} has no code in a language of the project", b.id, n.version));
     if (const auto why = in_the_way(s, b.id, n, had.paths(), variant); !why.empty() && !o.anyway) return fail("shop", why);
-    const auto will = plain_card(card_of(s, n, b.id, variant));
-    out.diff += changed_card(b, had.card, will);
+    auto card = card_of(s, n, b.id, variant);
+    say_taken(card, n, [&](const std::string& t) { return id_here(t); });
+    out.diff += changed_card(b, had.card, plain_card(card));
     out.blocks.push_back(b.id);
     std::set<std::string> callers;
     for (const auto& l : s.links()) {
@@ -249,7 +258,7 @@ struct Planner {
     }
     out.notes.push_back(fmt::format("{}: version {} in the place of {}{}", b.id, n.version, from.version,
                                     callers.empty() ? "" : ", run the tests of who calls it: " + base::join(std::vector(callers.begin(), callers.end()), ", ")));
-    if (const auto needs = n.install.find(variant); needs != n.install.end()) out.notes.push_back(fmt::format("{} needs {}", n.id, needs->second));
+    say_needs(n, variant);
     return {};
   }
 
@@ -345,7 +354,7 @@ struct Planner {
   }
 
   void stands(const Node& n, const std::string& variant) {
-    if (const auto needs = n.install.find(variant); needs != n.install.end()) out.notes.push_back(fmt::format("{} needs {}", n.id, needs->second));
+    say_needs(n, variant);
     if (const auto on = base_of(variant); !on.empty()) stood_on.insert(on);
     else if (!variant.empty()) own_code.push_back(n.id);
   }
@@ -444,7 +453,9 @@ struct Planner {
       const bool ours = laid.empty() || (from.version != 0 && from.version != n->version);
       if (ours && written_code(s, b.id)) return fail("shop", not_replaced(s, b, *n, has));
       if (const auto why = in_the_way(s, b.id, *n, paths_of(files_in(s, b.id, *n, laid)), *variant); !why.empty()) return fail("shop", why);
-      out.diff += changed_card(b, plain_card(card_of(s, *n, b.id, has)), plain_card(card_of(s, *n, b.id, *variant)));
+      auto will = card_of(s, *n, b.id, *variant);
+      say_taken(will, *n, [&](const std::string& t) { return id_here(t); });
+      out.diff += changed_card(b, plain_card(card_of(s, *n, b.id, has)), plain_card(will));
       out.blocks.push_back(b.id);
       std::set<std::string> others;  // that call it in the language it had
       for (const auto& l : s.links()) {
@@ -458,6 +469,13 @@ struct Planner {
     aim(wanted);
     callers();
     return std::move(out);
+  }
+
+  // The block of a node, one that is there or one that comes now; "" = none.
+  std::string id_here(const std::string& node) const {
+    if (const auto* there = taken_already(s, node)) return there->id;
+    const auto it = std::ranges::find_if(cards, [&](const auto& x) { return x.first->id == node; });
+    return it == cards.end() ? "" : it->second.id;
   }
 
   // The node a block of the project came from.
@@ -497,7 +515,8 @@ struct Planner {
     }
     aim(wanted);
     threads();
-    for (const auto& [n, card] : cards) {
+    for (auto& [n, card] : cards) {
+      say_taken(card, *n, [&](const std::string& t) { return id_here(t); });
       out.diff += as_diff(card);
       out.blocks.push_back(card.id);
     }
@@ -506,6 +525,23 @@ struct Planner {
     return std::move(out);
   }
 };
+
+// The folders of the nodes of this diff that the approval would not look into by itself.
+std::vector<std::string> folders_beside(const fs::path& root, const Catalogue& c, std::string_view diff) {
+  std::vector<std::string> out;
+  const auto usual = open_shop(root);
+  for (const auto& line : base::split(diff, '\n')) {
+    const auto words = base::split_ws(line);
+    if (words.size() < 3 || words[0] != "+" || words[1] != "origin") continue;
+    const auto name = words[2].substr(words[2].find(':') + 1);
+    const auto* n = c.find(name.substr(0, name.find('@')));
+    if (n == nullptr) continue;
+    if (const auto* there = usual.find(n->id); there != nullptr && there->folder == n->folder) continue;
+    const auto folder = base::is_within(root, n->folder) ? base::rel_str(root, n->folder) : n->folder;
+    if (!std::ranges::contains(out, folder)) out.push_back(folder);
+  }
+  return out;
+}
 
 std::string first_words(std::string_view line) { return std::string(base::trim(line)); }
 
@@ -520,7 +556,7 @@ Result<Taken> take(const fs::path& root, const Catalogue& c, const std::vector<s
   if (!plan) return std::unexpected(plan.error());
   auto reason = plan->notes;
   reason.insert(reason.begin(), o.renew ? "brings the newest version of " + base::join(plan->blocks, ", ") : fmt::format("takes {} from the library", base::join(nodes, ", ")));
-  auto change = edit::propose_change(root, from, base::join(reason, "; "), plan->diff);
+  auto change = edit::propose_change(root, from, base::join(reason, "; "), plan->diff, {.lang = {}, .folders = folders_beside(root, c, plan->diff)});
   if (!change) return std::unexpected(change.error());
   if (o.renew && o.anyway) {  // the laying believes nobody else that changed code may go
     auto record = read_record(root);
@@ -577,7 +613,7 @@ std::vector<const Node*> offers(const Schema& s, const Catalogue& c) {
     if (!n.block || taken_already(s, n.id) != nullptr) continue;
     const auto language = open && !n.languages().empty() ? n.languages().front() : std::string();
     const auto settled = settled_variant(s, n, language, {});
-    if (settled && !settled->empty()) out.push_back(&n);
+    if (settled && !settled->empty() && offered(c, n, language_of(*settled), base_of(*settled))) out.push_back(&n);
   }
   return out;
 }
@@ -608,6 +644,11 @@ Result<Block> filled(const Schema& s, const Catalogue& c, Block card, const Give
     if (auto r = free_place(s, card.id, n, *variant); !r) return std::unexpected(r.error());
   }
   auto full = now != nullptr && !now->ports.empty() ? *now : card_of(s, n, card.id, *variant, language);
+  say_taken(full, n, [&](const std::string& t) {
+    if (const auto* there = taken_already(s, t, card.id)) return there->id;
+    const auto it = named.find(t);
+    return it == named.end() ? std::string() : it->second.block;
+  });
 
   const auto only = [&](const std::string& what) { return fail("shop", fmt::format("{}. What {} does is fixed: without the line origin it is a block of your own", what, n.id)); };
   if (!card.uses.empty() || !card.calls.empty() || !card.states.empty()) return only("a node has no links, what it needs is handed to it");
@@ -627,8 +668,8 @@ Result<Block> filled(const Schema& s, const Catalogue& c, Block card, const Give
     full.kind = card.kind;
     full.kind_text = card.kind_text;
   }
-  for (auto& x : card.notes) {  // a card has room for three
-    if (full.notes.size() < 3 && std::ranges::find(full.notes, x.text, &project::TextItem::text) == full.notes.end()) full.notes.push_back(std::move(x));
+  for (auto& x : card.notes) {
+    if (full.notes.size() < project::kMaxNotes && std::ranges::find(full.notes, x.text, &project::TextItem::text) == full.notes.end()) full.notes.push_back(std::move(x));
   }
   full.file = std::move(card.file);
   return full;
@@ -637,7 +678,7 @@ Result<Block> filled(const Schema& s, const Catalogue& c, Block card, const Give
 Given named_in(const std::vector<Block>& cards) {
   Given out;
   for (const auto& b : cards) {
-    if (const auto from = b.from_shop()) out.emplace(from->node, *from);
+    if (const auto from = b.from_shop()) out.emplace(from->node, Named{*from, b.id});
   }
   return out;
 }
@@ -707,10 +748,34 @@ Result<std::string> fill_change(const Schema& s, const Catalogue& c, std::string
 
 namespace {
 
-Result<std::string> filled_in(const fs::path& root, std::string_view diff) {
-  if (!base::contains(diff, "shop:")) return std::string(diff);
+// The languages somebody names for a project that has none yet; "": it has these already, or none are named.
+Result<std::string> new_language(const fs::path& root, std::string_view named) {
+  std::vector<std::string> ids;
+  for (const auto& w : base::split_ws(named)) {
+    const auto small = base::to_lower(w);
+    const auto* l = project::language_by_id(small);
+    if (l == nullptr && small != "html" && small != "css") return fail("lang", fmt::format("there is no language '{}'", w));
+    const auto& id = l != nullptr ? l->id : small;  // of a page: html and css are words of `lang`, no languages with functions
+    if (!std::ranges::contains(ids, id)) ids.push_back(id);
+  }
+  if (ids.empty()) return std::string();
   const auto s = project::load_schema(root);
   if (!s) return std::unexpected(s.error());
+  const auto open = project::is_auto_lang(s->project);
+  if (open && std::ranges::none_of(analysis::collect_code_files(*s), [](const auto& f) { return !f.skeleton; })) return base::join(ids, " ");
+  auto has = base::split_ws(base::to_lower(s->project.lang.value));  // html and css too
+  for (const auto* l : project::project_languages(s->project)) {
+    if (!std::ranges::contains(has, l->id)) has.push_back(l->id);
+  }
+  if (!open && std::ranges::all_of(ids, [&](const std::string& id) { return std::ranges::contains(has, id); })) return std::string();
+  return fail("lang", open ? "the project has code already: its languages are those of the code" : fmt::format("the project is in {} already", base::join(has, " ")));
+}
+
+Result<std::string> filled_in(const fs::path& root, std::string_view diff, const std::string& lang = {}) {
+  if (!base::contains(diff, "shop:")) return std::string(diff);
+  auto s = project::load_schema(root);
+  if (!s) return std::unexpected(s.error());
+  if (!lang.empty()) s->project.lang.value = lang;
   return fill_change(*s, open_shop(root), diff);
 }
 
@@ -722,10 +787,12 @@ VoidResult check_proposal(const fs::path& root, std::string_view diff) {
   return edit::check_proposal(root, *full);
 }
 
-Result<project::Change> propose_change(const fs::path& root, const std::string& from, const std::string& reason, std::string_view diff) {
-  const auto full = filled_in(root, diff);
+Result<project::Change> propose_change(const fs::path& root, const std::string& from, const std::string& reason, std::string_view diff, std::string_view lang) {
+  const auto gets = new_language(root, lang);
+  if (!gets) return std::unexpected(gets.error());
+  const auto full = filled_in(root, diff, *gets);
   if (!full) return std::unexpected(full.error());
-  return edit::propose_change(root, from, reason, *full);
+  return edit::propose_change(root, from, reason, *full, {.lang = *gets, .folders = {}});
 }
 
 }  // namespace kk::shop

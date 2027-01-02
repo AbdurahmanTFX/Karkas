@@ -19,6 +19,7 @@ namespace {
 constexpr std::size_t npos = std::string_view::npos;
 constexpr std::size_t kLongest = 20000;  // characters of a value: a sign that is never closed is looked for no further
 constexpr int kDeepest = 6;              // strings in values of strings
+constexpr int kNeverClosed = 100;        // signs of a value in one text that nothing closes: after so many of them none is looked for
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
 
@@ -74,24 +75,32 @@ class Strings {
     const char c = text_[quote];
     const std::string mark(lang_.triple_quotes && text_.substr(quote, 3) == std::string(3, c) ? 3 : 1, c);
     out.from = before(quote);
-    const bool values = depth < kDeepest && holds(out.from, quote);
-    const bool lines = mark.size() == 3 || runs_on(lang_, c);
-    const bool escapes = lang_.id != "bash" || c != '\'';
-    auto i = quote + mark.size();
-    while (i < text_.size() && !starts(i, mark) && (lines || text_[i] != '\n')) {
-      if (values && starts(i, syntax_.open)) {
+    const auto raw = project::raw_string(lang_, text_, quote).second;  // where it is none: `quote`
+    const auto stop = raw > quote ? std::max(text_.rfind(c, raw - 1), quote + 1) : text_.size();
+    const bool values = depth < kDeepest && holds(out.from, quote) && (raw == quote || lang_.id == "csharp");
+    const bool lines = raw > quote || mark.size() == 3 || runs_on(lang_, c);
+    const bool escapes = raw == quote && (lang_.id != "bash" || c != '\'');
+    auto i = quote + (raw > quote ? 1 : mark.size());
+    while (i < stop && (raw > quote || !starts(i, mark)) && (lines || text_[i] != '\n')) {
+      if (values && never_closed_ < kNeverClosed && starts(i, syntax_.open)) {
         if (syntax_.format && starts(i, "{{")) {
           i += 2;
           continue;
         }
         const auto from = i + syntax_.open.size() - syntax_.own;
-        if (const auto to = closed(from, lines, depth + 1); to != npos) {
+        if (const auto to = closed(from, lines, depth + 1); to < stop) {
           out.values.emplace_back(from, syntax_.format ? shown(from, to, depth + 1) : to);
           i = to + 1;
           continue;
         }
+        ++never_closed_;
       }
       i += escapes && text_[i] == '\\' ? 2 : 1;
+    }
+    if (raw > quote) {
+      out.end = raw;
+      out.inside = {quote + 1, stop};
+      return out;
     }
     out.end = std::min(starts(i, mark) ? i + mark.size() : i, text_.size());
     out.inside = {std::min(quote + mark.size(), out.end), std::min(i, text_.size())};
@@ -119,17 +128,32 @@ class Strings {
   [[nodiscard]] std::size_t closed(std::size_t from, bool lines, int depth) const {
     int open = 0;
     const auto most = std::min(text_.size(), from + kLongest);
+    auto code = from;  // the end of the last code, without the space and the comments behind it
     for (auto i = from; i < most;) {
       const char c = text_[i];
       if (c == syntax_.close && open == 0) return i;
       if (c == '\n' && !lines) return npos;
+      if (c == '/' && (lang_.id == "javascript" || lang_.id == "typescript")) {
+        const bool rest = starts(i, "//");
+        if (rest || starts(i, "/*")) {
+          const auto end = rest ? text_.find('\n', i) : text_.find("*/", i + 2);
+          if (end == npos) return npos;
+          i = rest ? end : end + 2;
+          continue;
+        }
+        if (const auto end = project::regex_end(lang_, text_, i, text_.substr(from, code - from)); end > i) {
+          i = code = end;
+          continue;
+        }
+      }
       if (opens_string(i)) {
-        i = at(i, depth).end;
+        i = code = at(i, depth).end;
         continue;
       }
       if (c == '(' || c == '[' || c == '{') ++open;
       if ((c == ')' || c == ']' || c == '}') && --open < 0) return npos;
       ++i;
+      if (std::isspace(static_cast<unsigned char>(c)) == 0) code = i;
     }
     return npos;
   }
@@ -158,6 +182,7 @@ class Strings {
   const project::Language& lang_;
   const Syntax& syntax_;
   std::string_view text_;
+  mutable int never_closed_ = 0;  // each one is looked for to the end of the text, by every string around it again
 };
 
 }  // namespace

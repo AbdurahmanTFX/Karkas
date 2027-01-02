@@ -169,29 +169,17 @@ std::string page_text(const project::Schema& s, const project::Block& entry, con
 Result<GenResult> write_flat_skel(const project::Schema& s, std::string_view block) {
   base::GenResult g;
   const bool page = project::is_page_project(s.project);
-  const auto langs = project::project_languages(s.project);
-  if (langs.empty() && !page) return g;
-  const auto* lang = langs.empty() ? project::language_by_id("javascript") : langs.front();
-  std::string ext;
-  for (const auto& e : lang->exts) {
-    if (std::find(lang->interface_exts.begin(), lang->interface_exts.end(), e) == lang->interface_exts.end()) {
-      ext = e;
-      break;
-    }
-  }
-  if (ext.empty()) return g;
+  if (project::project_languages(s.project).empty() && !page) return g;
   auto write = [&](const fs::path& path, const std::string& body) -> VoidResult {
     if (auto r = base::write_file(path, body); !r) return r;
     g.written.push_back(base::rel_str(s.root, path));
     return {};
   };
-  const std::string cmt = lang->line_comments.empty() ? "//" : lang->line_comments.front();
-  const bool script = lang->id == "javascript" || lang->id == "typescript";
   std::vector<const project::Block*> pages;
   for (const auto& b : s.blocks) {
     if (!b.has_code() || b.external()) continue;
     if (!block.empty() && block != "all" && !project::Schema::is_under(block, b.id)) continue;
-    if (!own_files_of(s, b).empty()) continue;
+    if (!project::flat_block(s.project, b) || !own_files_of(s, b).empty()) continue;
     const auto root = s.root / b.dir;
     const auto name = project::last_segment(b.id);
     if (project::is_style_block(s.project, b, s.root)) {
@@ -199,7 +187,21 @@ Result<GenResult> write_flat_skel(const project::Schema& s, std::string_view blo
       if (auto r = write(root / (name + ".css"), fmt::format("/* karkas:skeleton */\n/* block: {} */\n{}", b.id, purpose)); !r) return std::unexpected(r.error());
       continue;
     }
-    if (page) {
+    // Each block in its own language: a page whose pictures Python makes has both (docs/adr/0120). Where nobody says which it is (W16),
+    // a file of the wrong one would only be in the way.
+    const auto* lang = b.language.empty() ? nullptr : project::language_by_id(b.language);
+    if (lang == nullptr) continue;
+    std::string ext;
+    for (const auto& e : lang->exts) {
+      if (std::find(lang->interface_exts.begin(), lang->interface_exts.end(), e) == lang->interface_exts.end()) {
+        ext = e;
+        break;
+      }
+    }
+    if (ext.empty()) continue;
+    const std::string cmt = lang->line_comments.empty() ? "//" : lang->line_comments.front();
+    const bool script = lang->id == "javascript" || lang->id == "typescript";
+    if (page && lang->id == "javascript") {
       if (auto r = write(root / (name + ".js"), classic_script(b)); !r) return std::unexpected(r.error());
       if (b.kind == project::BlockKind::Entry) pages.push_back(&b);
       continue;
@@ -245,7 +247,9 @@ std::string script_global(std::string_view block) {
 
 Result<GenResult> write_skel(const project::Schema& s, std::string_view block) {
   if (!project::project_has_cpp(s.project)) return write_flat_skel(s, block);
-  base::GenResult g;
+  auto beside = write_flat_skel(s, block);  // the blocks in other languages
+  if (!beside) return beside;
+  base::GenResult g = std::move(*beside);
   const auto& dirs = s.project.dirs;
   const auto files = analysis::collect_code_files(s);
   auto touch = [&](const fs::path& p) -> VoidResult {
@@ -256,7 +260,7 @@ Result<GenResult> write_skel(const project::Schema& s, std::string_view block) {
   };
   for (const auto& b : s.blocks) {
     if (!b.has_code() || b.kind == project::BlockKind::Shared) continue;
-    if (b.external()) continue;  // imported code: the project builds it itself (docs/adr/0009)
+    if (b.external() || project::flat_block(s.project, b)) continue;  // imported code: the project builds it itself (docs/adr/0009)
     if (!block.empty() && block != "all" && !project::Schema::is_under(block, b.id)) continue;
     auto root = s.root / b.dir;
     std::string includes;

@@ -1744,3 +1744,211 @@
   with all it had sent. `kk_shop`, `karkas shop find`, `karkas design` and `karkas talk` found `login`, `passwords` and `sessions` with an empty folder on this computer, the agents with a stand-in for the model. Not checked: a paid model, a moderator's decision at the live address, the light theme.
 - 2168 of 2168 tests on Linux, `karkas check` 0 errors and 25 warnings. The Windows build with its tests, under wine: 1733 of 1788 cases; the other 55 need git, cmake, python3 or sh, which are not there, one is a speed limit and one reads the end of a line. It found a missing link to fmt in `models.catalog`.
 - **0.5.0 is released** (PR #9, tag on the merge commit, four packages, Latest). The packaged programs bring the 34 blocks from the live library on Linux and under wine. `lto1` needs room for its files: with `/tmp` in memory the link of the Linux package ended with "Disk quota exceeded", `TMPDIR` on the disk helped.
+
+## A list of models shows each once (2026-12-26)
+
+- The user's word, with a picture of the list of AIs (the same four models of Claude under `strong`, `medium` and `cheap`) and of the field beside it: arrange it better, and what is that second one? ADR 0119, C-0109.
+- One connection is one group and each model stands in it once, as "Opus 5.5", with what the project has it for at its right end. "Who works where", the toolbar of the schema and the chat's menu show the same list. The columns have names, Model and Thinks, and the
+  list of the second begins with a sentence that says what it is. `karkas.toml` is written as before.
+- Checked: 2172 of 2172 tests, `karkas check` 0 errors and 25 warnings as before. In pictures of the Russian window: the page with one connection and with three, a choice made and written, the chat's two menus. Not checked: the light theme, the English window, Windows, a paid session.
+
+## A run of 135 minutes that came to nothing: five defects (2026-12-26, bugs.txt 31–35)
+
+- The user's word: why did Karkas take so long for the task, and why did it not finish it. The log of the run on an imported C++ game in mode mcp said it: new blocks reported as done that no target of its CMakeLists.txt compiled, workers that failed for the errors of other blocks and went up to the strong model,
+  30 s of waiting at the end of each ticket for the session that waited for the ticket, tickets held in a block the assistant had guessed, and 1157 lines of the game replaced by stubs without a word.
+- Repaired: what the build leaves out is compiled by itself and named; the errors of a build belong to the blocks whose files they are in; the wait is gone; the assistant's block is where the work begins; code that would be nowhere any more is said once before it goes, and kept.
+- Not covered: projects with a `[project] build_command` of their own, of which Karkas does not know what it compiles (covered since, ADR 0121).
+- Checked: 2185 of 2185 tests on Linux, `karkas check` 0 errors and 25 warnings as before. On copies of that game in three states: a new block outside of the build is named and compiled by itself, the errors of `game.scenes.playing` are found and not charged to `game.scenes.house`. Not checked: a run with a paid model, Windows.
+
+## Karkas writes its blocks into the build, and seven remarks of a user (2026-12-26, bugs.txt 36–44)
+
+- The user's word: what was left open must be repaired too (a person writes new blocks into CMakeLists.txt; of a build command nobody knows what it compiles), and the seven remarks of `cat-karkas-verdict.md`, the report on a game in a page whose pictures Python draws.
+- **CMakeLists.txt** (ADR 0121): a block beside imported code goes to the target that compiles its users, with its headers and the blocks it uses, at the end of its ticket and at `karkas test <block>`. **A build command** is asked what it compiles: CMake, Meson, ninja, make, a compiler, a plain script.
+- **The language of a block** (ADR 0120): `lang` on a card or a group, else files and links tell; W16 where nobody does. A page with Python behind it stays a page: its starter files are classic scripts.
+- Readers of data without a link count as dependents, the tests of a group run, D09 looks at what a call is made on, the answer to a proposal is short, six notes on a card.
+- Found on the way: the short form of a build log left out the linker's line about a function that is there twice, and a project without a test command lost the note on what its build leaves out. Both repaired.
+- Checked: 2202 of 2202 tests on Linux, `karkas check` 0 errors and 25 warnings as before. 20 unusual `CMakeLists.txt`: 18 programs build with the new block, two stay for people (a target made by a function, by a loop). 20 build commands: 16 are read, of the other four Karkas says that it does not know (a script with variables, Python, a shell substitution, a makefile that wipes its output). `pkg-config` in a compiler call is read, by a test. On a copy of the imported game `game.scenes.house` gets into the program and its own linker errors show. On the project of the report the false D09 are gone and `rules.shift` names its readers. Not checked: that project through the MCP server, a run with a paid model, Windows.
+
+## Karkas as a tool of the user's own AI (2026-12-31, ADR 0122 and 0123)
+
+- The user's word: `for-birthday` took hours, asked all the time and came out broken. Why not make Karkas a tool: it gives the schema and its logic, an ordinary chat does the work, and no "Karkas AI" is needed. Then: do all that is planned.
+- **Mode "tool"** (`[agents] mode`), the way of every new project: Claude Code, Codex, Cursor or another client works in its own chat with 31 tools of Karkas, the agents of Karkas are off. Projects made before keep them. A change of the schema that passes its check is applied at once; it waits for a person when the switch is off or imported code would lose a function others call.
+- **`karkas done` / `kk_done`**: the program says whether the work is done. Cards against code, build, tests, the started program and its window under Xvfb, all compared with the snapshot before the task. New for it: D13 (declared, written nowhere), test files that check nothing or that no build takes, calls that imported code lost.
+- **`karkas undo`**: the project is kept before each message, 20 times, outside of the project and without git.
+- **The hooks of Claude Code** take the snapshot and send a chat back that changed the program and was not checked, twice at most. A question or an answer is never held up.
+- **The first change says the language**, a taken block says whom it is handed (`takes=`), an entry block is reminded of what its card does not say. `login` of the library is version 2.
+- **The window**: the panel "Task" in the place of the chat, marks on the schema, "Go back" with the files that are lost by it. The group "Karkas AI" is gone from the settings.
+- Tried on a copy of that game with its sources put together again, by a client without a model: the emptied first screen is an empty window, the emptied fishing scene a stub by name, the hook holds twice and then tells the user, `karkas undo` brings every file back byte for byte. The whole check takes 9 to 13 seconds there.
+- Not done, since it spends the subscription of the user: a small game and a small delivery service by Claude Code in this mode, with and without Karkas. The agents stay in the program until that is measured.
+
+## Code nobody has cut is a box (2026-12-31, ADR 0124)
+
+- The user's word: the notes of a friend on the import. A map of a whole old project is made for nothing and is full of errors that are none.
+- **`karkas import` in mode tool makes one card**: `files ./`, `box open`; the libraries of others are closed boxes that nobody reads or cuts. Projects with the agents of Karkas are cut as before (`--whole`, `--box` choose).
+- **`kk_cut` / `karkas cut`** takes files, folders or functions out into a block and names what crosses the border: calls both ways, variables, the environment, files, functions handed over. A variable written on both sides takes its owner along, or the cut is refused.
+- **The test of a border** runs on the code of the snapshot and on the present one. Passed there and failed here is `behaviour`; it holds the work until it is repaired or a person accepts it (`karkas accept`, the button in the panel Task).
+- **The way in it**: views show the folders of a box, `kk_locate` names its files and functions, `kk_code` gives one of them. In the window a grey tile, inside a map of the folders.
+- Tried by hand on copies, in a debug build: calc, a game, a game engine and zstd give 1 to 4 cards and 0 errors, 0.1 to 0.4 s. On zstd `xxhash` cut out: its 11 callers and 9 tests are those grep finds; a border test in C; a change of the text alone is DONE in 23 s with its build, a changed shift is named `behaviour` with both hashes, `karkas undo` brings the file back.
+- A fresh reviewer tried to break it, twelve faults were repaired: a border test counts only when it fails without the files of the piece, so one that reaches the new code from the old folder through a link, or tests nothing, is said; what fails on both codes is told and not kept; an acceptance holds for the behaviour that was seen and no later one; `kk_cut` reads the names imports give (`import * as P`, `from pkg import mod`) and says what it cannot tell; git decides what of a folder belongs to a box (C-0133).
+- Not done, since it spends the subscription of the user: one task in zstd by an AI, with the map of before and with the box.
+
+## What a ready block needs is said (2026-12-31, ADR 0125)
+
+- The user's word: the notes of a friend on the library. A block that silently needs something, or changes under those who use it, costs more than it saves.
+- **The passport**: a card names each library from outside with one version and its licence. An import nobody named refuses the block; so does a licence nobody knows. Code whose library asks something of the program or of changes in it (GPL, AGPL, LGPL, MPL) is not offered; asked for by its name it comes with a word about that.
+- **An answer says what is inside** (`note`), where a function gives back more than a plain value.
+- **A new version is tried beside the blocks that take it**, by their tests and their examples; one that breaks a neighbour does not go out. The tests of `login` worked with stand-ins and noticed nothing, so the example of such a block works with the real ones. In a project the tests of the blocks beside a new version run after the approval.
+- **`karkas shop unused`** and the view of a taken block name the functions nobody calls. Nothing is cut out.
+- **A new block, `data_table`**: a table on a page, sorted, in pages, with one chosen row, by mouse, keyboard and screen reader; plain JavaScript or React. [How a block is made](library.md) is written down.
+- Found on the way: helpers of JavaScript tests were laid into a page as modules their tests could not load, and counted as functions of the block. Both repaired.
+- A fresh reviewer tried to break it, eleven faults were repaired: "the tests pass" was said where none had run; a React table was laid into a page of plain scripts; a library of the C++ build needed no licence; `(MIT OR Apache-2.0) AND GPL-3.0`, `MIT, GPL-3.0` and `BSL 1.1` counted as free; an import in a text of JavaScript counted; a C++ block with the name of its library hid it; the code on SQLite was not tried beside its neighbours.
+- Fifteen blocks have a version more for their notes and licences, among them `login` 3 and `passwords` 2. Published on 2027-01-01 with `data_table` and `save_file` 2: catalogue 8, 35 blocks. The pages of the site with the new rules are live since the same day.
+
+## Four tickets repaired (2027-01-01, T-0027 to T-0030, C-0136, C-0137)
+
+- **T-0027**: each case of the tests of `save_file` in C++ has a folder of its own, so they may run at the same time; its example too. Six programs at a time: the old tests failed 186 of 900 times, the new ones 0 of 5400. The block is version 2.
+- **T-0028**: the check of what a block does beside computing counts comments and empty lines: it names the right line, and an import under a comment is seen. It sees an import however it is written: over several lines, several in one line, `from os import system`, and what stands as a value in a text. The look for keys and the one for unused functions left out empty lines too.
+- **T-0029**: a script laid into a page keeps the indentation of its code, and nothing is put into a text of several lines. Code laid flat by 0.5.0 still counts as the library's, and a newer version can come in its place.
+- **T-0030**: the window waits for its threads before the program ends (`Aside` in `apps.gui.work.model`): the look for AIs, the facts of the start page, the look into a folder, the question for the models of a client. The windows are hidden first; what still reads after two seconds is ended with the program.
+- A fresh agent tried to break the repairs. The first one of T-0029 broke a script with a quote in a regular expression (`/"/g`): the reader of JavaScript knows them now. Compared with a real parser (acorn) on 3992 files of npm packages: it differs in one minified file and in the first line `#!`.
+- Noted, not repaired: T-0031 (no formula for such a block, in 0.5.0 too) and T-0032 (a false alarm for a raw string in C++).
+
+## Roles for the subagents of a chat (2027-01-01, ADR 0126, C-0138 to C-0141)
+
+- The user's idea: the roles of Karkas's agents as wrappers an AI takes for its subagents, or builds its own on.
+- **`kk_brief(role, block, task)`** gives the whole order; `kk_brief` alone lists the roles, `karkas brief` is the same in a terminal. Six come with Karkas: architect, worker, tester, checker, finder, designer (`templates/roles`, new leaf `project.roles`).
+- **Roles of a project**: `.karkas/roles/<name>.md`, on top of another role or alone. A file that is no role is named with the reason and hides no other.
+- **Claude Code** has them as subagents `karkas-<role>` in mode tool, without a model; those that only read have no tools that write files.
+- Karkas starts nobody. Modes api and mcp are as before.
+- Not measured: whether a chat does better with the roles needs paid runs.
+
+## Small faults behind the four tickets (2027-01-01)
+
+- The second reader of the repairs of T-0027 to T-0030 found nothing that breaks them, and a few smaller faults. Repaired, each with a test that failed before:
+- The reader of JavaScript: a letter that is not ASCII is a name (`<p>Вход / Выход</p>`), in TypeScript `a[0]! / 2` divides, a text with many `${` that nothing closes takes no time (160 of them took more than half a minute).
+- A text over the ends of lines of Windows gets no spaces when a script is laid into a page. `module.require('fs')`, `globalThis.require('fs')` and `require?.('fs')` are seen.
+- The window waits three seconds for its threads, not two: a client that has to be made to end needs two.
+- Noted, not repaired: T-0033 (`kk_review` shows a diff without its indentation).
+
+## Roles, after a second reader (2027-01-01, C-0143)
+
+- A file for Claude Code that a person changed or copied stays: its mark ends with a hash. Before, a question for the list of roles wrote it anew or took it away.
+- A broken file with the name of a role of Karkas takes that role away instead of giving the plain one without a word. Files that are no UTF-8 or too long are named.
+- **MCP**: a file that is no UTF-8 no longer turns the answer of a tool into an internal error (`kk_code` had that fault too).
+- The order for an architect no longer forbids the cards; a role that does not say what to give back is asked for a report; a block without tests says where they go.
+
+## The blocks that had no newer version (2027-01-01, ADR 0127, C-0142)
+
+- The user: these blocks do not fit the rules of the library. The check found nothing in them, so they were read by hand; three of the 18 were right (camera_2d, colors, coordinates).
+- **Faults in the code**: the name of a field forged a second line of `logger`, and its C++ let U+0085, U+2028 and U+2029 through; `messages` in JavaScript ended in an error for a key like `constructor`; `rate_limiter` with a burst below 1 let nobody pass for ever; `fixed_step` with a step of 0 seconds had no answer. `permissions` could include a role and not take it out again: `exclude(role, other)`.
+- **Found by a second reader**, each repaired with a test that failed before: `outbox` in Python counted a message as sent when `deliver` was async and never ran; a secret word with a big letter in it hid nothing in `logger`; an error inside of `good` came out of `load` of `save_file` instead of the copy; `fixed_step` stood still for ever after one frame time that is no number; `rate_limiter` in JavaScript answered NaN for a rate without an end; `messages` in C++ said "1.5 file".
+- **Cards**: twelve blocks and `save_file` say what comes back when nothing does, and what is handed over. Their Russian settings have no English words.
+- The tests of the published versions pass with the new code too: nobody who takes the newer one loses something.
+- **Kits**: each has a program where its blocks work together, eleven in all. `check` asks for it, `verify` runs it, a new version of a block is tried by it.
+- The check sees two of these faults by itself now: an answer that may be missing, a kit without an example.
+- New versions of 15 of the 18 and of `save_file` are published (2027-01-01, catalogue 9). Taken from the library into empty projects with 0.5.0 and with this program: no errors.
+- Noted: eight blocks published before have English words in their Russian tables (cache, idempotency, job_queue, retry, search_index, sessions, settings, validator): with their next version.
+
+## One mode, and what the window lacked in it (2027-01-01, ADR 0128 to 0131, C-0144 to C-0146)
+
+- The user: the agents on chosen AIs off, then both modes of agents; each block with an AI of its own; a button that starts the AI; lists for the language and the build instead of CMake alone; a dialog that opened too small.
+- **The agents of Karkas are switched off** (`own_agents_on`): every project works with the AI of the user, whatever mode its file names. The code stays, its tests have a door of their own. What they can do moved to [agents.md](agents.md).
+- **Language and build from lists** on the page "Build, run and tests": the usual builds of each language with their commands (`kk/edit/builds.hpp`), found by the files of the project. CMake is one of them: with another one no CMakeLists.txt is written and the check uses the commands.
+- **A click on an AI opens its chat** in the folder of the project, in a terminal or in its window. The grey notes of the panel "Task" are short or gone.
+- **A block has an AI of its own** (`[blocks]`, the button over the schema, the menu of a block, "Who works where"): the person opens it with the block as its task, or the AI they talk to hands it the work, `karkas hand`.
+- **Dialogs are as high as what stands in them**, up to the edge of the window. "Send to the Karkas library" had a list that scrolled in a dialog that scrolled.
+- Tried for real with a program of its own each: Meson, Make, Cargo, Go, Node.js, npm, unittest (`builds_test.cpp`). The other builds are not installed here.
+- A second reader found twelve faults in this, all repaired with a test each (C-0147): new R and Julia projects with settings nobody could read, any Makefile
+  taken for the build, C++ beside Python no longer built, own commands lost by a click, `karkas hand` that moved the beginning of the work, ran twice at once
+  or went on after its terminal was closed.
+- The same reader tried to break these repairs and found eight more, repaired in the same way (C-0148): an own command lost when only one of two was edited, `karkas test`
+  that changed commands somebody wrote, a fault hidden from `karkas done` by the hook of the AI that got a block, new projects of Java, Lua and others that failed
+  before they had code, an unknown first rule of a Makefile that was run. T-0034 went with them: a setting is written without touching any other line.
+- Its last round found four: a Makefile whose `all` uploads something, a language changed after one command was edited, packages that are not installed, and, older than all
+  this, `karkas ai connect codex` and `disconnect` that took other lists and comments out of `.codex/config.toml`. Repaired; after that nobody but their author looked at them.
+- Not done: a real run of `karkas hand`, since it spends the subscription of the user; the clients that are not installed here (Codex, Gemini, Qwen, Cursor, Windsurf) were tried with stand-ins only.
+
+## Four repairs from a look at the whole (2027-01-01)
+
+- **A copy did not build where the system has no fmt**: the facts block had it in `TEST_LIBS` only. Tried with the headers of the system hidden; `own_schema_test.cpp` now holds every
+  block to the libraries its own code includes.
+- **With GCC 14 the places of the blocks were lost** and the assistant of `karkas talk` had no tools: two loops ran over a part of a temporary, which lives as long as the loop only from GCC 15
+  on. The preset `asan` compiles with `-fno-range-for-ext-temps`, so a newer GCC shows such a loop too.
+- **`karkas approve` wrote `virtual ... = 0;` behind any line with `= 0;`**: a field, a constant, a counter. Now the statement is read (`declared_fn_test.cpp`); where the place is unclear
+  nothing is written and the worker of the block adds it.
+- **`kk_cut` left out C functions whose brace opens in both branches of an `#if`**: they were missing from the facts, with the symbols behind them. Such a file is now read definition by
+  definition, each with one branch of its `#if`s at a time and in the namespaces that go with them (`branches_test.cpp`). SQLite's amalgamation gives 400 functions more.
+- A second reader tried to break them in three rounds and found 27 things, most of them broken by the repairs themselves; repaired with a test each.
+- **What was left of it, repaired on 2027-01-02.** A function whose braces close in no reading (a macro holds one) costs the others nothing: it ends where its indents say. `#if`s that open and close
+  namespaces over each other, or that ask for several names, go together as the preprocessor puts them together. An `#if` that cuts a statement in two (a condition, a list, parameters, a head, what
+  a constructor begins with) is read with each of its branches too, and two heads go with every branch of the body. `branches_random_test.cpp` writes random programs and compares what is read with
+  what all their settings give.
+- **A byte that is no UTF-8 ends the program no longer** (T-0035): in a file, in the name of a file or of a folder. It is replaced where text from outside is written as JSON; the record of the
+  library keeps such a name by its bytes. Only a client of MCP is not started in a project whose folder has such a name, and that is said: its settings could not name the folder.
+- **Macros the parser takes for code**, found while asking why `boost/container/string.hpp` gave fewer definitions than before: `LIB_TRY { } LIB_CATCH(...) { }` is read as `try` and `catch`, and
+  `LIB_END_THREADS` without a `;` no longer ends the function around it (`macros_test.cpp`). `basic_string` has 242 functions and types of its own now, 121 in 0.5.0. A `#define` without a value took
+  the next definition for its value where blanks or a comment stood behind the name; so it was in 0.5.0 too.
+- **What the repairs themselves had broken**, found by the second reader in three more rounds and by comparing with 0.5.0: definitions written twice, with their class and without it; a type with
+  the class that ended before it; a class whose bases are named with calls of macros. Repaired with a test each. What was repaired after the last round nobody but its author looked at; it changes
+  nothing in 7700 files, but for the 17 definitions more that the bases bring.
+- Against 0.5.0, in 1712 files with such `#if`s, in C and others: 1931 functions and types more, 69 of the old ones not found (25 of them in `boost/container/experimental/nest.hpp`, where the
+  parser had been lucky). Reading takes up to a tenth longer.
+- 3000 `#elif` of one `#if` took about 20 s, now a second.
+
+## Every ticket that was open (2027-01-02, T-0017 to T-0045, C-0149 to C-0152, ADR 0132)
+
+- **C and C++** (T-0036, T-0039 to T-0042): what gives a member, a base or a variable its first value is called. The name of a file says whether it is C, so words of C++ may be names there. Heads of
+  old C (`int f(a) int a; {`), names in brackets (`(lua_call) (...)`) and two macro blocks in a row are read. `lua.h` with `lauxlib.h`: 145 of 145 functions, before none. In 6871 files nothing was
+  lost and 53 definitions were won. 12000 prototypes take 0.7 s, before 17.5 s.
+- **Regular expressions and raw strings** (T-0031, T-0032): where they end is known in one place, `project.model`, and all readers ask there. A quote in `/"/g` opens no string.
+- **Git's remarks are no names** (T-0045): what a program writes to its errors is kept apart where its answer is read (`RunOptions::errors_apart`). **A folder nobody may read** (T-0043) is left out, or the
+  program says which one it is; it ended the program before. T-0044: `team.ksl` is written only with a name it can hold. T-0033: `karkas review` shows the diff as git gives it.
+- **The terminal** (T-0017) no longer trusts its library with sequences cut in two, characters repeated too often and a size that changes under margins: of 150 random inputs 44 broke it, of 9007 none
+  does now.
+- **T-0021**: in the mode mcp a tier without a model of its own is one. **T-0023**: a block a change proposes stands inside its group where the group is opened in place.
+- **T-0024**: the counters of a test are written under the way from the copy on, not under the whole way twice; on Windows that was longer than a path may be. A program built for Windows showed under wine that
+  a drive letter counts as a folder there.
+- **Beside C++ a block in another language is one of its own** (T-0022, ADR 0132): `lang python` on its card, its files in its folder, its tests with the others, and what cannot be tested is named.
+- T-0020 was repaired before (08fdc46): 40 programs of these tests at once, none failed.
+- **The index** kept what it read of a file by its text alone: `a.c` and `a.cpp` with one text got the same facts, though their names say C and C++. Now by name and text.
+- **What the second reader found in T-0022**, repaired with a test each (see ADR 0132): a block with a script and a test in C++ was no longer built and its failing test said "none found", in
+  projects with C++ alone too; a failing test in C++ was hidden by a passing one in Python of the same block; `print('40 passed')` in a test made its block pass; skipped tests and a test that ends
+  the program counted as passed; `ctest; echo done` as `[test] command` passed for every block; `karkas run` did not find an entry block in Python.
+- **And what it found in those repairs**, a test each: a passing Python test failed when a program it started left its last line open; one skipped `subTest` skipped the whole test; a header among
+  the test data tied a Python block to the C++ build; `ctest 2>&1 | tail -5` passed for every block; `karkas done` said DONE of a block nobody had tested; the runner of plain Python tests never
+  called `setUpClass` and let async tests pass unrun; an index written just before the repair of the index lost the names (its version is 5 now); `karkas code <block> <name>` did not find functions its
+  own list named (T-0044); `blocks/` closed to the reader was "0 blocks, 0 errors" (T-0043). Left open: T-0046, T-0047.
+- **A third reader** found more, a test each: `ctest -j$(nproc)` and `bash -lc "ctest"` still passed for every block; a Python project whose tests are all skipped was DONE; `setUpClass` ran once for each
+  test; `karkas code` left out an overload whose head is written oddly.
+
+## What the project's own build says (2027-01-02, ADR 0133, C-0154, C-0155)
+
+- New block `analysis.commands`: `compile_commands.json` is read once for the analysis, the import and the check of single files. From it come the language of a file, and of a header through the files
+  that include it, the file an `#include` means, and the macros that help where the parser loses its way. No branch of an `#if` is hidden by a `-D`. Without the file, or with a broken or an old
+  one, everything is as before; the entries of a broken file with a wrong type in them ended the program.
+- Measured on four projects, imported whole, without the list and with it: libgit2 (538 files) 2315 includes of project files found, with it 2473; curl (722) 2415 and 2640; leveldb and zstd no
+  difference. No include that was found is lost, no definition is lost, the findings of `karkas check` are the same. Held against `gcc -MM` in 379 commands, which reach files of these projects 17 478
+  times: missed was one header that an assembler file includes, and what a unity file brings, which is read since.
+- Reading the list and following the includes takes 70 to 90 ms for 1300 files and 1.3 MB of commands with optimisation, and 8 to 24 ms when asked again in the same program. When a list appears,
+  only headers whose language it tells, and files with macros that count, are read again.
+- A unity build and files a build makes (moc) bring the files of the project they include.
+- **What the third reader found here**, a test each (see ADR 0133): a correct list lost the link to a header the build passes on as a link, a copy or an include; a macro hid calls; a list with a macro
+  of its own for each file took more than 100 s at each check; a fifo in the list held the check for ever.
+
+## Karkas and clangd on the same files (2027-01-02)
+
+- `bench/clangd/compare.py`, a tool for the work on the reader and no part of the program: functions, types and calls of Karkas beside those of clangd, sorted by kind of difference.
+- Functions clangd knows and Karkas does not: leveldb and zstd 0 of 2954, curl 3 of 3013, libgit2 13 of 4547, 14 headers of Boost and fmt 126 of 2642. Not counted there: 162 functions of zstd and libgit2
+  whose names a macro puts together. Karkas in turn reads the branches of an `#if` that a configuration switches off, which clangd does not show.
+- The losses have nine causes, among them a member template with parameters written as macros, `friend` functions with their body in the class, `(std::max)(a, b)` and `std::string s(trim(x));`. None
+  is repaired yet.
+
+## Version 0.5.1 (2027-01-02)
+
+- The number is the user's word. New since 0.5.0: Karkas as the tool of an ordinary chat (ADR 0122, 0123, 0126, 0128 to 0131), a project you already have as one box (ADR 0124), the blocks of the library
+  say what they need (ADR 0125, 0127), blocks in other languages beside C++ (ADR 0132), what the project's own build says (ADR 0133), and the repairs T-0017 to T-0045.
+- The Windows build with its tests found what Linux hides: a file of tests that did not compile there; the first snapshots of two chats at once replaced one file and stopped each other, so the lock
+  is taken before anything is written; code nested 20000 deep ended the program, which has the stack of Linux now, 8 MB instead of 2; a build list written twice within a second was not read again,
+  since the time of a file is known to the second there.
+- A card of the shop may say who wrote a variant of its code, `variant python.redis by bob`, where that is not the author of the block. Nothing writes the line yet; this version reads it, so that it
+  takes the blocks others will add to (an older one refuses a card with a line it does not know).

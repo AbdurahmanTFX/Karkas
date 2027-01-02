@@ -67,6 +67,26 @@ TEST_CASE("piece: JavaScript functions, arrows and methods") {
   CHECK(project::pieces_of(src, "a.js", "Box.size").size() == 1);
 }
 
+TEST_CASE("piece: a quote in a regular expression, and a brace in a raw string, end nothing (T-0031)") {
+  const auto lines = [](const std::string& src, const char* file, const char* name) {
+    std::string out;
+    for (const auto& p : project::pieces_of(src, file, name)) out += std::to_string(p.from) + "-" + std::to_string(p.to) + " ";
+    return out;
+  };
+  for (const std::string rule : {"/`/g", "/'/", "/[\"/]/", "/{/", "/\\/`/"}) {
+    CAPTURE(rule);
+    for (const char* file : {"a.js", "a.ts", "a.mjs"}) {
+      const std::string src = "const ticks = (s) => s.replace(" + rule + ", 1);\nfunction pages(n) {\n  const half = n / 2, all = `a`.length / 2;\n  return half / all;\n}\nfunction last() {\n  return 1;\n}\n";
+      CHECK(lines(src, file, "ticks") == "1-1 ");
+      CHECK(lines(src, file, "pages") == "2-5 ");
+      CHECK(lines(src, file, "last") == "6-8 ");
+    }
+  }
+  CHECK(lines("fn a() {\n  let s = r#\"\n}\" {\n\"#;\n}\nfn b() {\n}\n", "a.rs", "a") == "1-5 ");
+  CHECK(lines("int a() {\n  auto s = R\"x(\n}\" {\n)x\";\n}\nint b() {\n}\n", "a.cpp", "a") == "1-5 ");
+  CHECK(lines("func a() {\n  s := `\n} \\`\n}\nfunc b() {\n}\n", "a.go", "a") == "1-4 ");
+}
+
 TEST_CASE("piece: Python by its indentation, Ruby by its end") {
   const std::string py =
       "@cached\n"

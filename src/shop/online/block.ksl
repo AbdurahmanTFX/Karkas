@@ -36,3 +36,4 @@ inv     a version that was published is never changed, it can only be withdrawn
 inv     no code of the project is changed, a new version is only told of
 inv     a block of somebody else is signed only after a person said yes to the very text that is signed
 inv     the file of a block is one zip archive from its author to everybody, nobody packs it anew
+inv     a version that breaks a block of the library is neither published nor signed

@@ -1,0 +1,6 @@
+@ticket T-0047
+kind    bug
+origin  agent
+status  open
+symptom Tests of Go, node and a silent pytest that did not run count as passed
+fact    evidence A second reader, 2027-01-02, on c76efd7 and the same before: a block in Go beside C++ whose tests all call t.Skip, or that has only help.go without a test ('[no test files]'), gives 1/1 passing; node with --test-reporter=dot or junit and every test skipped gives 1/1, and so does process.exit(0) on top of the test file; a pytest that ends with exit 0 and writes nothing (a stand-in, pytest is not installed here) gives 1/1. counted() in src/build/testing/src/beside.cpp knows no sum there and takes the exit code. Also: [test] command 'python3 -X utf8 -m pytest -q' is not known as pytest (by_python in src/build/testing/src/usual.cpp asks that the word before -m begins with py), so without pytest Karkas' own runner does not take over. Expected: NOT TESTED, or the numbers of the runner.

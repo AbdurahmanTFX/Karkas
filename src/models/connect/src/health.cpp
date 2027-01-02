@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "kk/base/json_text.hpp"
 #include "kk/base/text.hpp"
 #include "kk/models/clients.hpp"
 #include "kk/models/discover.hpp"
@@ -76,10 +77,44 @@ std::string resolve_launch(const project::Config& cfg, const DiscoverOptions& op
   return launch_clients(cfg, opts).empty() ? std::string() : std::string("auto");
 }
 
+namespace {
+
+// Where the AI of the user does the work it needs a client that has Karkas, and nothing else (docs/adr/0123).
+AiHealth client_health(const DiscoverOptions& opts) {
+  AiHealth h;
+  std::vector<std::string> names;
+  std::string any;
+  for (const auto& c : discover_clients(opts)) {
+    if (!c.connected) continue;
+    if (c.id == "generic") any = c.name;
+    if (c.dead_command.empty()) {
+      names.push_back(c.name);
+      continue;
+    }
+    h.issues.push_back(fmt::format("{} cannot start Karkas: {} names \"{}\", which is not there. Connect it again: `karkas ai connect {}`", c.name,
+                                   c.entry_path.string(), c.dead_command, c.id));
+    if (h.unconnected_client.empty()) h.unconnected_client = c.id;
+  }
+  if (!names.empty()) {
+    h.state = AiHealth::State::Ready;
+    if (names.size() > 1) std::erase(names, any);  // the file of another one that is named already
+    h.summary = base::join(names, ", ");
+    return h;
+  }
+  h.state = AiHealth::State::McpNoClient;
+  h.summary = "no AI connected";
+  if (h.issues.empty()) h.issues.emplace_back("No AI has Karkas in this project yet: connect the one you use, `karkas ai connect claude` (or cursor, codex, ...)");
+  h.detail = h.issues.front();
+  return h;
+}
+
+}  // namespace
+
 AiHealth check_ai_health(const project::Config& cfg, const DiscoverOptions& opts) {
   AiHealth h;
   // Mode mcp with client "any": any MCP client answers every turn, the tiers are only hints (ADR 0055).
   const bool tiers_are_hints = cfg.mcp() && !cfg.mcp_claude_only();
+  if (cfg.tool()) return client_health(opts);
   if (!cfg.mcp() && cfg.models.empty()) {
     h.state = AiHealth::State::NoModels;
     h.summary = "AI not configured";
@@ -207,7 +242,7 @@ AiHealth check_ai_health(const project::Config& cfg, const DiscoverOptions& opts
       continue;
     }
     if (t->provider == "openai_compat" && is_local_url(t->base_url)) {
-      if (!opts.probe_local || unreachable.contains(t->base_url)) continue;
+      if (!opts.probe_local || unreachable.contains(t->base_url) || (opts.stop && opts.stop())) continue;
       if (http == nullptr) {
         owned_http = std::make_unique<CurlTransport>();
         http = owned_http.get();
@@ -360,7 +395,7 @@ std::string discovery_to_json(const DiscoveryResult& res, const fs::path& projec
                     {"detail", health->detail},
                     {"issues", health->issues}};
   }
-  return j.dump(2) + "\n";
+  return base::dump_json(j, 2) + "\n";
 }
 
 }  // namespace kk::models

@@ -28,6 +28,7 @@
 #include "kk/project/tickets.hpp"
 #include "kk/shop/catalogue.hpp"
 #include "kk/shop/telling.hpp"
+#include "short_change.hpp"
 
 namespace kk::mcp {
 
@@ -94,7 +95,7 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
           {"kind", {{"type", "string"}, {"enum", {"data", "event", "call", "state", "use"}}}},
           {"dir", {{"type", "string"}, {"enum", {"in", "out", "both"}}}}}},
         {"required", {"block"}}}},
-      {"kk_dependents", "Blocks that depend on the interface of a block (who breaks if it changes).",
+      {"kk_dependents", "Blocks that depend on the interface of a block (who breaks if it changes), also those that read its data without a link (handed).",
        {{"type", "object"}, {"properties", {{"block", block}}}, {"required", {"block"}}}},
       {"kk_path", "Chain of links from one block to another.",
        {{"type", "object"},
@@ -130,7 +131,7 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
        {{"type", "object"}, {"properties", {{"block", str_prop("block id; empty = project")}}}}},
       {"kk_probes", "Probe summaries (numbers, not logs) for a block or a link 'a->b'.",
        {{"type", "object"}, {"properties", {{"target", str_prop("block id or link a->b; empty = all")}}}}},
-      {"kk_drift", "Schema/code drift report (KSL errors and D01-D12).",
+      {"kk_drift", "Schema/code drift report (KSL errors and D01-D13).",
        {{"type", "object"}, {"properties", {{"block", str_prop("block id; empty = project")}}}}},
       {"kk_note_bug",
        "Record a bug you noticed that is not your task — do not fix it. It becomes an open ticket for the user (karkas ticket "
@@ -157,19 +158,42 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
         {"required", {"id", "line"}}}},
   };
   if (o.check) {
-    t.push_back({"kk_check", "Check the schema and the code against it now: KSL errors/warnings (E, W) and drift (D01-D12).", none});
+    t.push_back({"kk_check", "Check the schema and the code against it now: KSL errors/warnings (E, W) and drift (D01-D13).", none});
+  }
+  if (o.done) {
+    t.push_back({"kk_done",
+                 "Is the work done? Karkas looks for itself: the cards against the code, the build, the tests, whether the program starts and shows "
+                 "something. Call it before you tell the user that something is done; it names what is missing, and what was wrong before your task "
+                 "holds nobody. With ask it checks nothing: it notes that you stop with a question.",
+                 {{"type", "object"},
+                  {"properties",
+                   {{"summary", str_prop("one line: what was done; the next chat reads it")},
+                    {"ask", str_prop("the question that only the user can decide, or what you tried when the same thing failed three times")}}}}});
   }
   if (o.propose_change) {
     t.push_back({"kk_propose_change",
                  "Propose a schema change (new blocks, links, ports, functions, inv lines) as a KSL diff. It is checked first; "
-                 "if it passes it is stored as C-NNNN for the user to approve (never applied by itself). Returns the card diff, "
-                 "or the problems to fix.",
+                 "if it passes it is applied at once ('applied C-NNNN': go on) or stored for the user to approve ('proposed C-NNNN': wait), "
+                 "as the project is set. Returns the cards with their size, or the problems to fix.",
                  {{"type", "object"},
                   {"properties",
                    {{"reason", str_prop("one line: why the schema changes")},
                     {"diff", str_prop("lines: '+ @block <id>' starts a new card from the following '+' lines; '~ @block <id>' "
-                                      "selects a card, then '+ <ksl line>' adds and '- <ksl line>' removes a line")}}},
+                                      "selects a card, then '+ <ksl line>' adds and '- <ksl line>' removes a line")},
+                    {"lang", str_prop("only while project.ksl says `lang auto`: the languages of the project, 'python', 'javascript html css'")}}},
                   {"required", {"reason", "diff"}}}});
+  }
+  if (o.cut) {
+    t.push_back({"kk_cut",
+                 "This project has code nobody has cut into blocks yet (box open). Before you change what a part of it does, or add to it, cut that part out: it becomes a "
+                 "block of its own, its files stay where they are. The answer names what crosses its border: who calls it, what it calls, what both sides share. "
+                 "A repair of a few lines that changes nothing for others needs no cut.",
+                 {{"type", "object"},
+                  {"properties",
+                   {{"what", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "files, folders or functions; a function stands for its file, a header comes with its source"}}},
+                    {"id", str_prop("name of the block; empty = by the first file")},
+                    {"purpose", str_prop("one line: what it is for; empty = its first comment")}}},
+                  {"required", {"what"}}}});
   }
   if (o.changes) {
     t.push_back({"kk_changes", "Schema changes: all of them with status (no id), or one with the card diff it makes.",
@@ -189,12 +213,16 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
   }
   if (o.brief) {
     t.push_back({"kk_brief",
-                 "The brief for the subagent of a block: everything Karkas knows (card, files, guarantees, the api it may use, "
-                 "rules, how to test, what not to touch) and [fill] lines for the task, the spec with concrete numbers and the "
-                 "checks. Fill them, add what you found, then hand it over.",
+                 "The order for a subagent: who it is (role), everything Karkas knows about the block (card, files, guarantees, the api it "
+                 "may use, rules, how to test, what not to touch) and [fill] lines for the task, the spec with concrete numbers and the "
+                 "checks. Fill them, add what you found, then hand it to a subagent of yours. Without arguments: the roles there are, also "
+                 "those of this project, and how to write one of your own.",
                  {{"type", "object"},
-                  {"properties", {{"block", str_prop("leaf to hand over")}, {"task", str_prop("optional: the task, as a start")}}},
-                  {"required", {"block"}}}});
+                  {"properties",
+                   {{"role", str_prop("architect | worker | tester | checker (tries to break what others wrote) | finder (the cause of a bug) | designer | a role "
+                                      "of the project")},
+                    {"block", str_prop("the block it works on; architect, finder and designer: also a group, or empty for the whole project")},
+                    {"task", str_prop("the task, as a start")}}}}});
   }
   if (o.ready) {
     t.push_back({"kk_ready",
@@ -288,7 +316,8 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
   }
   if (o.run_tests) {
     t.push_back({"kk_run_tests", "Build and run the tests of a block subtree (no model involved); returns a compact summary; failures that "
-                 "already have an open bug ticket are listed as known.",
+                 "already have an open bug ticket are listed as known. With a block that the project's own CMakeLists.txt does not compile yet: "
+                 "writes it into the target of its callers, and says so.",
                  {{"type", "object"}, {"properties", {{"block", str_prop("block id; empty = all")}}}}});
   }
   // The program's own agents (ADR 0024): the same protocol as `karkas task`; in mode "mcp" this
@@ -353,13 +382,13 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
                   {"to_port", str_prop("optional: the function or port it reaches, 'fn update', 'in frames'")}}},
                 {"required", {"from", "to"}}};
     t.push_back({"kk_prototype",
-                 "The user's prototype: rough blocks and dependencies of a level that the architect builds the schema from, "
-                 "keeping its main logic (karkas-gui draws it as ghosts). view: the sketch and what the schema keeps of it. "
-                 "set: write a sketch from the user's description (replaces the one there; the user sees and edits it in "
-                 "karkas-gui). send: give it to the architect now — only when the user asked for it; in mode mcp serve the turns.",
+                 std::string("The user's prototype: rough blocks and dependencies of a level that ") + (o.sends_prototype ? "the architect builds" : "you build") +
+                     " the schema from, keeping its main logic (karkas-gui draws it as ghosts). view: the sketch and what the schema keeps of it. "
+                     "set: write a sketch from the user's description (replaces the one there; the user sees and edits it in "
+                     "karkas-gui)." + (o.sends_prototype ? " send: give it to the architect now — only when the user asked for it; in mode mcp serve the turns." : ""),
                  {{"type", "object"},
                   {"properties",
-                   {{"action", {{"type", "string"}, {"enum", {"view", "set", "send"}}}},
+                   {{"action", {{"type", "string"}, {"enum", o.sends_prototype ? json{"view", "set", "send"} : json{"view", "set"}}}},
                     {"level", str_prop("set: the group it is drawn in; empty = the top level")},
                     {"idea", str_prop("set: what the project (or the group) does, in the user's words")},
                     {"blocks", {{"type", "array"}, {"items", sketch_block}}},
@@ -414,12 +443,13 @@ std::vector<Tool> make_tools(const ServerOptions& o) {
   return t;
 }
 
-std::string response(const json& id, const json& result) {
-  return json{{"jsonrpc", "2.0"}, {"id", id}, {"result", result}}.dump();
-}
+// A file in other letters than UTF-8 may lie in any answer: what nobody can read is shown as such, the rest arrives.
+std::string sent(const json& message) { return message.dump(-1, ' ', false, json::error_handler_t::replace); }
+
+std::string response(const json& id, const json& result) { return sent(json{{"jsonrpc", "2.0"}, {"id", id}, {"result", result}}); }
 
 std::string error(const json& id, int code, const std::string& message) {
-  return json{{"jsonrpc", "2.0"}, {"id", id}, {"error", {{"code", code}, {"message", message}}}}.dump();
+  return sent(json{{"jsonrpc", "2.0"}, {"id", id}, {"error", {{"code", code}, {"message", message}}}});
 }
 
 json text_result(const std::string& text, bool is_error) {
@@ -519,7 +549,9 @@ std::optional<std::string> text_tool(const Call& c, const std::filesystem::path&
   const auto s = project::load_schema(root);
   const auto own = [&](std::string_view path) { return project::in_own_folders(template_text(path), s ? s->project.dirs : project::Dirs{}); };
   if (c.name == "kk_guide") {
-    return c.text(own(s && project::is_notes_project(s->project) ? "target/karkas_notes_guide.md" : "target/karkas_guide_full.md"));
+    if (s && project::is_notes_project(s->project)) return c.text(own("target/karkas_notes_guide.md"));
+    // What is said of the agents of Karkas is for a server that has them (docs/adr/0128).
+    return c.text(own("target/karkas_guide_full.md") + (o.model_for ? "\n" + own("target/karkas_guide_agents.md") : std::string()));
   }
   return c.text(own("prompts/ksl_reference.txt") + "\n" + own("prompts/ksl_change_example.txt") + (o.spec_mark ? "\n" + own("prompts/ksl_formula.txt") : std::string()));
 }
@@ -533,6 +565,7 @@ std::optional<std::string> agents_tool(const Call& c, const ServerOptions& o, co
   if (c.name == "kk_prototype") {
     json sketch = c.args.is_object() ? c.args : json::object();
     sketch.erase("action");
+    if (!o.sends_prototype && c.arg("action") == "send") return c.text("action is view or set: build the schema from it yourself (kk_propose_change)", true);
     return c.of(o.prototype(c.arg("action"), sketch.dump()));
   }
   if (c.name == "kk_implement") {
@@ -693,8 +726,20 @@ std::string shop_tool(const Call& c, const std::filesystem::path& root, const Se
   }
   const auto stands = o.library ? o.library() : std::string();
   auto r = shop::answer(root, shop::open_shop(root), ask, "mcp");
+  const bool takes = !ask.take.empty() || ask.how.renew;
+  bool applied = false;
+  if (r && takes && o.apply) {
+    const auto id = r->substr(0, r->find(':')).substr(std::string_view("proposed ").size());
+    const auto notes = r->substr(std::min(r->find('\n') + 1, r->size()));
+    auto said = o.apply(id);
+    applied = !said || !said->empty();
+    if (applied) r = std::move(said);
+    for (const auto& line : applied ? base::split(notes, '\n') : std::vector<std::string>{}) {
+      if (r && line.starts_with("note: ")) *r += line + "\n";
+    }
+  }
   if (!stands.empty()) (r ? *r : r.error().message) += (r ? "" : "\n") + stands + "\n";
-  if (r && (!ask.take.empty() || ask.how.renew)) *r += "Stop here: ask the user to review and approve it (karkas-gui tab Changes, or the command above).\n";
+  if (r && takes && !applied) *r += "Stop here: ask the user to review and approve it (karkas-gui tab Changes, or the command above).\n";
   return c.of(r);
 }
 
@@ -735,10 +780,18 @@ std::string index_tool(const Call& c, analysis::Index& idx, const ServerOptions&
   }
   if (name == "kk_shop") return shop_tool(c, idx.root(), o);
   if (name == "kk_check") return c.text(o.check());
-  if (name == "kk_propose_change") return c.of(o.propose_change(c.arg("reason"), c.arg("diff")));
-  if (name == "kk_changes") return c.of(o.changes(c.arg("id")));
+  if (name == "kk_done") return c.of(o.done(c.arg("summary"), c.arg("ask")));
+  if (name == "kk_propose_change") {
+    return c.of(o.propose_change(c.arg("reason"), c.arg("diff"), c.arg("lang")).transform([&](const std::string& text) { return short_proposal(text, c.arg("diff")); }));
+  }
+  if (name == "kk_cut") {
+    auto what = c.strings("what");
+    if (what.empty()) what = base::split(c.arg("what"), ',');
+    return c.of(o.cut(what, c.arg("id"), c.arg("purpose")));
+  }
+  if (name == "kk_changes") return c.of(o.changes(c.arg("id")).transform([](const std::string& text) { return short_change(text); }));
   if (name == "kk_model_for") return c.of(o.model_for(c.arg("block"), c.arg("role")));
-  if (name == "kk_brief") return c.of(o.brief(c.arg("block"), c.arg("task")));
+  if (name == "kk_brief") return c.of(o.brief(c.arg("role"), c.arg("block"), c.arg("task")));
   if (name == "kk_review") return c.of(o.review(c.arg("block")));
   return error(c.id, kMethodNotFound, "unknown tool: " + name);
 }
@@ -804,6 +857,7 @@ std::optional<std::string> Server::handle(std::string_view line) {
         if (std::none_of(tools.begin(), tools.end(), [&](const Tool& t) { return t.name == name; })) {
           return error(id, kInvalidParams, "unknown tool: " + name);
         }
+        if (opts_.before_call) opts_.before_call();
         if (auto r = text_tool(call, idx_.root(), opts_)) return *r;
         if (auto r = agents_tool(call, opts_, idx_.root())) return *r;
         std::lock_guard idx_lock(idx_mu_);

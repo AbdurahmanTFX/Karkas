@@ -54,6 +54,10 @@ Source read_source(std::string_view text, const std::filesystem::path& file) {
       if (s.mask[i] != '\n') s.mask[i] = ' ';
     }
   };
+  std::size_t string_end = 0;  // of the last one; it is a value, and blank in the mask
+  const auto behind_string = [&](std::size_t i) {
+    return string_end > 0 && std::string_view(s.mask).substr(string_end, i - string_end).find_first_not_of(" \t\r\n") == std::string_view::npos;
+  };
   for (std::size_t i = 0; i < text.size();) {
     const char c = text[i];
     const auto rest = text.substr(i);
@@ -66,20 +70,18 @@ Source read_source(std::string_view text, const std::filesystem::path& file) {
       const auto to = end == std::string_view::npos ? text.size() : end + 2;
       blank(i, to);
       i = to;
-    } else if (s.lang == "cpp" && rest.starts_with("R\"") && (i == 0 || !word_char(text[i - 1]) || text[i - 1] == 'u' || text[i - 1] == 'L')) {
-      const auto open = text.find('(', i);
-      if (open == std::string_view::npos) break;
-      const auto close = ")" + std::string(text.substr(i + 2, open - i - 2)) + "\"";
-      const auto end = text.find(close, open);
-      const auto to = end == std::string_view::npos ? text.size() : end + close.size();
-      blank(i, to);
-      i = to;
     } else if (s.lang == "python" && (rest.starts_with("\"\"\"") || rest.starts_with("\'\'\'"))) {
       const auto end = text.find(rest.substr(0, 3), i + 3);
       const auto to = end == std::string_view::npos ? text.size() : end + 3;
       blank(i, to);
       s.strings.emplace_back(s.line_of(i), s.line_of(to - 1));
       i = to;
+    } else if (const auto rule = c == '/' && l != nullptr && !behind_string(i) ? regex_end(*l, text, i, std::string_view(s.mask).substr(0, i)) : i; rule > i) {
+      blank(i, rule);
+      i = rule;
+    } else if (const auto raw = l != nullptr ? raw_string(*l, text, i) : std::pair(i, i); raw.second > i) {
+      blank(raw.first, raw.second);
+      i = string_end = raw.second;
     } else if (c == '"' || c == '`' || c == '\'') {
       // ' is a digit separator (1'000) or the mark of a lifetime ('a) where it is no string.
       if (c == '\'' && !text_quote) {
@@ -97,7 +99,7 @@ Source read_source(std::string_view text, const std::filesystem::path& file) {
       while (j < text.size() && text[j] != c && (c == '`' || text[j] != '\n')) j += text[j] == '\\' ? 2 : 1;
       j = std::min(j, text.size());
       blank(i, j + 1);
-      i = j + 1;
+      i = string_end = j + 1;
     } else {
       ++i;
     }

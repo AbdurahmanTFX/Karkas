@@ -44,6 +44,12 @@ TEST_CASE("messages.G3 the plural forms of English") {
   for (const long long n : {0, 2, 11, 21, 101}) CHECK(files("en", n) == std::to_string(n) + " files");
 }
 
+TEST_CASE("messages.G3 a number that is not whole has the form of its language too") {
+  CHECK(messages::Messages("en", kTexts).say("files", {{"count", "1.5"}}) == "1.5 files");
+  const messages::Texts texts = {{"ru", {{"files.one", "{count} файл"}, {"files.other", "{count} файла"}}}};
+  CHECK(messages::Messages("ru", texts).say("files", {{"count", "1.5"}}) == "1.5 файла");
+}
+
 TEST_CASE("messages.G3 the plural forms of Russian") {
   for (const long long n : {1, 21, 101}) CHECK(files("ru", n) == std::to_string(n) + " файл");
   for (const long long n : {2, 4, 22, 104}) CHECK(files("ru", n) == std::to_string(n) + " файла");

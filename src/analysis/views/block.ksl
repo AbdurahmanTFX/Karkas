@@ -13,6 +13,11 @@ fn      history(block, n) -> Result<string>
 fn      status(block) -> Result<string>
 fn      probes(target) -> string
 fn      now(beside_overview) -> string
+fn      folders_of(idx, block, most) -> vector<FolderRow>
+fn      folders_text(rows) -> string
+fn      dependent_blocks(block) -> vector<string>
+fn      unused_functions(idx, block) -> vector<string>
+fn      unused_line(functions) -> string
 call    analysis.index:block
 call    analysis.index:snapshot
 call    analysis.index:under
@@ -25,3 +30,5 @@ use     project.schema
 use     analysis.facts
 inv     removal_impact changes no card, code file or table
 inv     now() is at most 3000 bytes and made without a model
+inv     uncut code is shown by its folders, a symptom leads to its files, never to the libraries of others
+inv     a function is told as not used only when its name stands nowhere outside of its block, tests and examples left out

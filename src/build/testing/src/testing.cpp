@@ -5,14 +5,18 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <iterator>
 #include <map>
-#include <nlohmann/json.hpp>
 #include <optional>
 #include <regex>
 #include <set>
 #include <spdlog/spdlog.h>
 
+#include "beside.hpp"
 #include "commands.hpp"
+#include "compile_commands.hpp"
+#include "idle_tests.hpp"
+#include "own_build.hpp"
 #include "own.hpp"
 #include "kk/analysis/analyzer.hpp"
 #include "kk/analysis/cmake.hpp"
@@ -26,6 +30,7 @@
 #include "kk/base/text.hpp"
 #include "kk/build/runner.hpp"
 #include "kk/edit/gen.hpp"
+#include "kk/edit/builds.hpp"
 #include "kk/edit/init.hpp"
 #include "kk/project/config.hpp"
 #include "kk/project/lang.hpp"
@@ -35,14 +40,6 @@
 namespace kk::build {
 
 namespace {
-
-// Whether pytest is what the command starts and this machine has none. A shell says it with its exit code, Python in words;
-// cmd.exe says it in the language of the system.
-bool no_pytest(const std::string& command, const base::RunResult& r) {
-  if (r.ok() || !r.cut.empty() || !base::contains(command, "pytest")) return false;
-  if (r.exit_code == 127 || r.exit_code == 9009 || base::contains(r.output, "No module named pytest")) return true;
-  return r.exit_code == 1 && base::trim(command).starts_with("pytest") && base::find_in_path("pytest") == "pytest";
-}
 
 // The behaviour tests a tester wrote in this ticket (ADR 0029), for the project's test command: it gets
 // them in KK_TEST_FILES and may run only those, not its whole suite.
@@ -82,12 +79,60 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr const char* kNoCommand =
-    "not compiled: the code is imported and Karkas writes no build for it. Set [project] build_command in karkas.toml to the command that builds it";
+    "not compiled: Karkas writes no build for this code. Set [project] build_command in karkas.toml to the command that builds it";
 
 // Behind the words about a run that hung: what whoever reads them can do (docs/adr/0100).
 constexpr const char* kHangs =
     "Nobody knows what it would have said. Look at where it stopped for what waits there: for input, for a lock, for a loop to end. If it only "
     "works for so long without a word, give it more: [limits] silence_s in karkas.toml, in seconds, 0 = no limit\n";
+
+// A build of the project's own, block by block: `broken` where that can be known, and a build that passed without a file of the blocks asked
+// for has not shown that they compile. `command` is the project's, "" when Karkas ran its CMake. Returns what a reader has to know besides.
+Result<std::string> by_block(TestRun& out, const BuildResult& b, const OwnBuild& own, const fs::path& root, const std::vector<std::string>& blocks,
+                             const std::string& command) {
+  if (command.empty() && !b.ok && b.failed.empty()) return std::string();  // CMake did not configure: nobody was compiled
+  const auto alone = own.compile(blocks, !b.ok);
+  if (!alone) return std::unexpected(alone.error());
+  if (!alone->cut.empty()) {
+    out.cut = alone->cut;
+    out.text = fmt::format("the compile check of {} is not finished: {}\n", base::join(blocks, ", "), alone->cut);
+    return std::string();
+  }
+  auto broken = b.ok ? std::set<std::string>{} : own.named(b);
+  // What a block outside of the build promises is missing for the CMakeLists.txt, not for the block.
+  for (const auto& id : alone->outside) broken.erase(id);
+  if (!alone->broken.empty()) {
+    broken.insert(alone->broken.begin(), alone->broken.end());
+    auto errors = build_errors(alone->log, root);
+    if (errors.empty()) errors.push_back(base::join({alone->broken.begin(), alone->broken.end()}, ", ") + ": error: the compiler ended without a word");
+    std::erase_if(errors, [&](const std::string& e) { return std::ranges::contains(out.errors, e); });
+    out.errors.insert(out.errors.begin(), errors.begin(), errors.end());  // of who is asked about, before those of others
+    if (errors.size() > 40) errors.resize(40);
+    out.build_summary = base::join(errors, "\n") + (b.ok || errors.empty() ? "" : "\n") + (b.ok ? "" : out.build_summary);
+    out.build_ok = false;
+  }
+  if (!out.build_ok) out.broken.assign(broken.begin(), broken.end());
+  std::string note;
+  if (!out.build_ok && !alone->ok.empty() && !broken.empty()) {
+    std::vector<std::string> fine;
+    std::ranges::set_difference(alone->ok, broken, std::back_inserter(fine));
+    if (!fine.empty()) note += fmt::format("{} compiles; what fails is in {}\n", base::join(fine, ", "), base::join(out.broken, ", "));
+  }
+  if (!alone->to_tell.empty()) {
+    const bool cmake = own.by_cmake();
+    note += fmt::format("NOT IN THE PROGRAM: {} compiles {}. ", cmake ? "no target of the project's CMakeLists.txt" : fmt::format("nothing in the project's build ({})", command),
+                        base::join({alone->to_tell.begin(), alone->to_tell.end()}, ", "));
+    note += alone->ok.empty() && alone->broken.empty() ? std::string() : std::string("Karkas compiled what was asked for by itself. ");
+    note += fmt::format("The program is without this code until {} names its files and the api/ folders they include{}\n", cmake ? "CMakeLists.txt" : "the build",
+                        cmake ? ": Karkas writes them in when the block's ticket is done and at karkas test <block> (kk_run_tests), where it can tell the target" : "");
+  }
+  if (!alone->unknown.empty() && b.ok) {
+    note += fmt::format("NOT KNOWN whether the program has {}: the build ({}) does not show which files it compiles. The compile_commands.json it can write tells: "
+                        "name it in karkas.toml, [project] compile_commands\n",
+                        base::join({alone->unknown.begin(), alone->unknown.end()}, ", "), command.empty() ? "CMake" : command);
+  }
+  return note;
+}
 
 // One build at a time per process (mutex) and per project (flock), 6.4.
 std::mutex g_build_mu;
@@ -107,6 +152,17 @@ std::unique_ptr<ITestService> test_service(fs::path root, const project::Config&
 Patience TestService::patience() const { return {std::chrono::seconds(std::max(0, cfg().silence_s)), [] { return base::cancelled(); }}; }
 
 void TestService::settle_lang() {
+  // A build chosen before its file was there: npm without the script it was asked for.
+  if (const auto fitted = edit::fit_build(root_); !fitted) {
+    spdlog::warn("the build of the project: {}", fitted.error().str());
+  } else if (*fitted) {
+    if (auto now = project::load_config(root_)) {
+      settled_ = cfg();
+      settled_->build_command = now->build_command;
+      settled_->run_command = now->run_command;
+      settled_->test_command = now->test_command;
+    }
+  }
   auto s = edit::settle_auto_lang(root_);
   if (!s) {
     spdlog::warn("lang auto: {}", s.error().str());
@@ -115,7 +171,7 @@ void TestService::settle_lang() {
   if (s->langs.empty()) return;
   spdlog::info("lang auto settled on the code of the blocks: lang {}", base::join(s->langs, " "));
   if (s->build_command.empty() && s->run_command.empty() && s->test_command.empty()) return;
-  settled_ = cfg_;
+  settled_ = cfg();
   if (settled_->build_command.empty()) settled_->build_command = s->build_command;
   if (settled_->run_command.empty()) settled_->run_command = s->run_command;
   if (settled_->test_command.empty()) settled_->test_command = s->test_command;
@@ -183,6 +239,44 @@ std::string compress_test_output(const std::string& output) {
   return out;
 }
 
+namespace {
+
+// A runner that says the name of a failed test alone, and its file further down or by its short name (unittest, go, cargo). By block, as
+// failed_tests_by_block has them. One that belongs to no test file: nothing, the answer is about the whole project then.
+std::map<std::string, std::set<std::string>> by_section(const std::vector<std::string>& lines, const std::vector<analysis::CodeFile>& files) {
+  static const std::regex begins(R"(^(?:(?:FAIL|ERROR): (\S+) \((.*)\)|--- FAIL: (\S+).*|---- (\S+) stdout ----)$)");
+  const auto name_of = [](const analysis::CodeFile& f) { return fs::path(f.path).filename().string(); };
+  // The only one of the files that fits; nullptr = none, or nobody knows which.
+  const auto only = [&](const auto& fits) -> const analysis::CodeFile* {
+    const analysis::CodeFile* one = nullptr;
+    for (const auto& f : files) {
+      if (f.block.empty() || !fits(f)) continue;
+      if (one != nullptr) return nullptr;
+      one = &f;
+    }
+    return one;
+  };
+  std::map<std::string, std::set<std::string>> out;
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    std::smatch m;
+    if (!std::regex_match(lines[i], m, begins)) continue;
+    const bool cargo = m[4].matched;  // its tests stand in the code
+    std::string text;
+    for (auto k = i + 1; k < lines.size() && !lines[k].starts_with("=====") && !std::regex_match(lines[k], begins); ++k) text += lines[k] + "\n";
+    const auto* f = only([&](const analysis::CodeFile& x) { return (cargo || x.role == "test") && base::contains(text, x.path); });
+    if (f == nullptr) f = only([&](const analysis::CodeFile& x) { return x.role == "test" && base::contains(text, name_of(x) + ":"); });
+    if (f == nullptr && m[2].matched) {
+      const auto parts = base::split(m[2].str(), '.');
+      f = only([&](const analysis::CodeFile& x) { return x.role == "test" && std::ranges::contains(parts, fs::path(x.path).stem().string()); });
+    }
+    if (f == nullptr) return {};
+    out[f->block].insert("unit: " + name_of(*f) + ": " + (m[1].matched ? m[1] : m[3].matched ? m[3] : m[4]).str());
+  }
+  return out;
+}
+
+}  // namespace
+
 std::vector<BlockTests> failed_tests_by_block(const std::string& output, const std::vector<analysis::CodeFile>& files) {
   static const std::regex ansi("\x1b\\[[0-9;]*m");
   static const std::regex named(R"(^(FAILED|ERROR|FAIL)[ :])");
@@ -218,6 +312,7 @@ std::vector<BlockTests> failed_tests_by_block(const std::string& output, const s
       }
     }
   }
+  if (found.empty()) found = by_section(lines, files);
   std::vector<BlockTests> out;
   for (const auto& [block, failures] : found) {
     BlockTests t;
@@ -228,120 +323,13 @@ std::vector<BlockTests> failed_tests_by_block(const std::string& output, const s
   return out;
 }
 
-namespace {
-
-// compile_commands.json of the project's own build: [project] compile_commands, the project root, the
-// build folder, or a folder right under it (a preset's binary dir, build/linux).
-std::optional<fs::path> find_compile_commands(const fs::path& root, const project::Config& cfg) {
-  std::vector<fs::path> cands;
-  if (!cfg.compile_commands.empty()) cands.push_back(root / cfg.compile_commands);
-  cands.push_back(root / "compile_commands.json");
-  cands.push_back(root / cfg.build_dir / "compile_commands.json");
-  std::error_code ec;
-  std::vector<fs::path> under;
-  if (fs::is_directory(root / cfg.build_dir, ec)) {
-    for (const auto& e : fs::directory_iterator(root / cfg.build_dir, ec)) {
-      if (e.is_directory(ec) && fs::is_regular_file(e.path() / "compile_commands.json", ec)) under.push_back(e.path() / "compile_commands.json");
-    }
-  }
-  std::sort(under.begin(), under.end());
-  cands.insert(cands.end(), under.begin(), under.end());
-  for (const auto& c : cands) {
-    if (fs::is_regular_file(c, ec)) return c;
-  }
-  return std::nullopt;
-}
-
-// A shell-like split of a "command" entry: blanks separate, quotes group, a backslash escapes (on Windows only a
-// quote: there it separates folders, C:\msys64\ucrt64\bin\g++.exe).
-std::vector<std::string> split_command(const std::string& cmd) {
-  std::vector<std::string> out;
-  std::string cur;
-  bool any = false;
-  char quote = 0;
-#ifdef _WIN32
-  const std::string_view escaped = "\"";
-#else
-  const std::string_view escaped;  // any
-#endif
-  for (std::size_t i = 0; i < cmd.size(); ++i) {
-    char c = cmd[i];
-    if (c == '\\' && i + 1 < cmd.size() && quote != '\'' && (escaped.empty() || escaped.find(cmd[i + 1]) != std::string_view::npos)) {
-      cur += cmd[++i];
-      any = true;
-    } else if (quote != 0) {
-      if (c == quote) quote = 0;
-      else cur += c;
-    } else if (c == '"' || c == '\'') {
-      quote = c;
-      any = true;
-    } else if (c == ' ' || c == '\t' || c == '\n') {
-      if (any) out.push_back(cur);
-      cur.clear();
-      any = false;
-    } else {
-      cur += c;
-      any = true;
-    }
-  }
-  if (any) out.push_back(cur);
-  return out;
-}
-
-// The compile command of a file without its outputs (object, dependency file): -fsyntax-only checks
-// the file, its warnings included, and writes nothing.
-std::vector<std::string> syntax_only(const std::vector<std::string>& argv) {
-  std::vector<std::string> out;
-  for (std::size_t i = 0; i < argv.size(); ++i) {
-    const auto& a = argv[i];
-    if (a == "-o" || a == "-MF" || a == "-MT" || a == "-MQ") {
-      ++i;
-      continue;
-    }
-    if (a == "-c" || a == "-MD" || a == "-MMD" || (a.starts_with("-o") && a.size() > 2)) continue;
-    out.push_back(a);
-  }
-  out.emplace_back("-fsyntax-only");
-  return out;
-}
-
-}  // namespace
-
 Result<TestRun> TestService::compile_check(const std::vector<std::string>& files) {
   if (!analysis::has_own_cmake(root_)) return build_and_test({}, true);
   auto cc = find_compile_commands(root_, cfg_);
   if (!cc) return build_and_test({}, true);
-  auto text = base::read_file(*cc);
-  if (!text) return build_and_test({}, true);
-  auto j = nlohmann::json::parse(*text, nullptr, false);
-  if (!j.is_array()) return build_and_test({}, true);
-  struct Entry {
-    fs::path dir;
-    std::vector<std::string> argv;
-  };
-  // One entry per file; a multi-config build lists one per configuration: the release one is preferred
-  // (the configuration a task usually asks to build without warnings).
-  std::map<fs::path, Entry> entries;
-  std::set<fs::path> release;
-  for (const auto& e : j) {
-    if (!e.is_object() || !e.contains("file") || !e.contains("directory")) continue;
-    fs::path dir = e["directory"].get<std::string>();
-    fs::path file = e["file"].get<std::string>();
-    if (file.is_relative()) file = dir / file;
-    Entry en{dir, {}};
-    if (e.contains("arguments") && e["arguments"].is_array()) {
-      for (const auto& a : e["arguments"]) en.argv.push_back(a.get<std::string>());
-    } else if (e.contains("command") && e["command"].is_string()) {
-      en.argv = split_command(e["command"].get<std::string>());
-    }
-    if (en.argv.empty()) continue;
-    auto key = base::normalize(file);
-    bool is_release = e.contains("output") && e["output"].is_string() && base::contains(e["output"].get<std::string>(), "Release");
-    if (!entries.contains(key) || (is_release && !release.contains(key))) {
-      entries.insert_or_assign(key, std::move(en));
-      if (is_release) release.insert(key);
-    }
-  }
+  const auto read = read_compile_commands(*cc);
+  if (!read) return build_and_test({}, true);
+  const auto& entries = *read;
   TestRun out;
   std::string log;
   std::vector<std::string> checked, missing;
@@ -409,6 +397,27 @@ Result<BuildResult> TestService::build_program(const base::OutputSink& on_output
   return build(bo);
 }
 
+namespace {
+
+// A group has no code and no tests of its own: asked about it, the answer is about the blocks inside (bugs.txt 38).
+std::vector<std::string> with_inner(const project::Schema& schema, const std::vector<std::string>& asked) {
+  std::vector<std::string> out;
+  const auto add = [&](const std::string& id) {
+    if (!std::ranges::contains(out, id)) out.push_back(id);
+  };
+  for (const auto& id : asked) {
+    add(id);
+    const auto* b = schema.find(id);
+    if (b == nullptr || b->has_code()) continue;
+    for (const auto& x : schema.blocks) {
+      if (x.id != id && project::Schema::is_under(id, x.id)) add(x.id);
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
 Result<TestRun> TestService::build_and_test(const std::vector<std::string>& blocks, bool build_only) {
   return check(blocks, build_only ? Span::Build : Span::Blocks);
 }
@@ -417,7 +426,7 @@ Result<TestRun> TestService::all_tests(const std::vector<std::string>& blocks) {
 
 Result<TestRun> TestService::check_project() { return check({}, Span::Project); }
 
-Result<TestRun> TestService::check(const std::vector<std::string>& blocks, Span span) {
+Result<TestRun> TestService::check(const std::vector<std::string>& asked, Span span) {
   const bool whole = span == Span::Project;
   std::lock_guard lk(g_build_mu);
   FileLock lock(root_ / ".karkas" / "build.lock");
@@ -429,10 +438,15 @@ Result<TestRun> TestService::check(const std::vector<std::string>& blocks, Span 
   // A project without C++ (ADR 0051) has nothing Karkas could generate: it builds with its own command.
   const auto langs = project::project_languages(schema->project);
   const bool cpp = std::any_of(langs.begin(), langs.end(), [](const project::Language* l) { return l->id == "cpp"; });
-  const bool own = !analysis::generates_cmake(*schema), own_cmake = analysis::has_own_cmake(root_);
+  // Imported code with a build command is built by it, also when blocks of Karkas stand beside it: a CMake made for these alone would not
+  // be the program (docs/adr/0121).
+  const std::string& own_command = cfg().verify_command.empty() ? cfg().build_command : cfg().verify_command;
+  const bool imported = std::ranges::any_of(schema->blocks, [](const project::Block& b) { return b.external(); });
+  const bool own = !analysis::generates_cmake(*schema) || (imported && !own_command.empty()), own_cmake = analysis::has_own_cmake(root_);
+  const auto blocks = own ? with_inner(*schema, asked) : asked;  // ctest of a generated build knows the groups by their labels
   // Without a build command such a project has no build step (a script language): its tests still run. Code that has to be compiled
   // is not called built.
-  const bool no_command = own && !own_cmake && cfg().build_command.empty() && cfg().verify_command.empty();
+  const bool no_command = own && !own_cmake && own_command.empty();
   if (!own) {
     if (auto g = edit::write_cmake(*schema); !g) return std::unexpected(g.error());
   }
@@ -450,15 +464,20 @@ Result<TestRun> TestService::check(const std::vector<std::string>& blocks, Span 
   bo.doctest_include = doctest_include(root_);
   bo.patience = patience();
   bo.targets = targets;
-  bo.keep_going = !own;
+  // The project's own CMake, run by Karkas: it can be asked for more than whether it builds.
+  const bool own_run = own && own_cmake && own_command.empty();
+  bo.keep_going = !own || (own_run && whole);
+  if (own_run) bo.cmake_args.emplace_back("-DCMAKE_EXPORT_COMPILE_COMMANDS=ON");  // what it compiles, and how
   for (const auto& a : base::split(cfg().cmake_args, ' ')) {
     if (!base::trim(a).empty()) bo.cmake_args.emplace_back(base::trim(a));
   }
   // With its own build command the project builds itself (its presets, its build tree): a configure
   // by Karkas would start a second, full build next to it (ADR 0027). The quicker verify_command, when
   // there is one, checks the agents' work instead of the release build (ADR 0029).
-  const std::string& own_command = cfg().verify_command.empty() ? cfg().build_command : cfg().verify_command;
-  auto b = no_command ? Result<BuildResult>(BuildResult{!cpp, false, cpp ? kNoCommand : "", "", "", {}})
+  auto files = analysis::collect_code_files(*schema);
+  const bool no_cpp = !own && all_beside(*schema, files, blocks);  // CMake would build everything: no target is theirs
+  auto b = no_cpp ? Result<BuildResult>(BuildResult{true, false, "", "", "nothing to build", {}})
+           : no_command ? Result<BuildResult>(BuildResult{!cpp, false, cpp ? kNoCommand : "", "", "", {}})
            : own && !own_command.empty() ? build_command(own_command, root_, patience())
                                          : build(bo);
   if (!b) return std::unexpected(b.error());
@@ -479,38 +498,74 @@ Result<TestRun> TestService::check(const std::vector<std::string>& blocks, Span 
     out.broken.assign(broken.begin(), broken.end());
   }
   project::StateStore store(root_);
-  auto files = analysis::collect_code_files(*schema);
-  if (!b->ok) {
-    out.text = "build failed\n" + b->summary + "\n";
+  std::string note;  // what the build does not say of itself
+  if (own_run || (own && cpp && !own_command.empty())) {
+    Compiled compiled;
+    if (own_run) {
+      compiled = compiled_in(build_dir);
+    } else {
+      std::vector<std::string> sources;
+      bool tests = false;
+      for (const auto& f : files) {
+        const auto* lang = project::language_of(f.path);
+        if (f.role == "mock" || lang == nullptr || lang->id != "cpp" || project::is_interface_file(f.path)) continue;
+        sources.push_back(f.path);
+        tests = tests || f.role == "test";
+      }
+      // Of a build that passed only blocks beside the imported code can be missing.
+      const auto beside = [&](const analysis::CodeFile& f) {
+        const auto* of = schema->find(f.block);
+        return of != nullptr && !of->external() && f.role == "impl";
+      };
+      const bool may_miss = !b->ok || std::ranges::any_of(files, beside);
+      if (may_miss || tests) compiled = compiled_by(root_, cfg(), own_command, *b, sources, patience());
+      out.tests_left_out = left_out(root_, cfg(), compiled, files);
+      if (!may_miss) compiled = {};
+    }
+    if (own_run) out.tests_left_out = left_out(root_, cfg(), compiled, files);
+    const auto told = by_block(out, *b, OwnBuild(*schema, files, std::move(compiled), patience()), root_, blocks, own_run ? std::string() : own_command);
+    if (!told) return std::unexpected(told.error());
+    note = *told;
+    if (!out.cut.empty()) return out;
+  }
+  if (!out.build_ok) {
+    out.text = "build failed\n" + out.build_summary + "\n" + note;
     std::vector<project::TestResult> rec;
     for (const auto& id : whole ? out.broken : blocks) {
       const auto* blk = schema->find(id);
       if (blk == nullptr || !blk->has_code()) continue;
+      if (own && !out.broken.empty() && !std::ranges::contains(out.broken, id)) continue;  // it compiles, others do not
+      if (!own && all_beside(*schema, files, {id})) continue;  // nothing of it was built
       project::TestResult r;
       r.block = id;
       r.code_hash = analysis::block_test_hash(*schema, files, id);
       r.build_failed = true;
-      r.failures = base::split(b->summary, '\n');
+      r.failures = base::split(out.build_summary, '\n');
       if (r.failures.size() > 10) r.failures.resize(10);
       r.ts = base::unix_now();
       rec.push_back(std::move(r));
     }
     if (!rec.empty()) (void)store.record_tests(rec);
     // The whole project goes on with the tests of what was built; without a block to name nothing was.
-    if (!whole || out.broken.empty()) return out;
+    if (!whole || own || out.broken.empty()) return out;
   }
   if (span == Span::Build) {
-    out.ok = true;
-    out.text = "build ok\n";
+    out.ok = out.untested = true;
+    out.text = "build ok\n" + note;
     return out;
   }
   if (own && !own_cmake && cfg().test_command.empty() && (span != Span::Blocks || cfg().test_block_command.empty())) {
-    out.ok = true;
+    out.ok = out.untested = true;
     out.text = fmt::format("build ok; no tests: a project in {} runs its tests with [test] command in karkas.toml\n",
-                           schema->project.lang.value);
+                           schema->project.lang.value) +
+               note;
     return out;
   }
-  if (own) return own_tests(std::move(out), *schema, files, blocks, span);
+  if (own) {
+    auto run = own_tests(std::move(out), *schema, files, blocks, span, base::join(asked, ", "));
+    if (run && !note.empty()) run->text.insert(std::min(run->text.size(), run->text.find('\n') + 1), note);  // behind the verdict, before a long output
+    return run;
+  }
   TestOptions to;
   to.source = root_;
   to.build_dir = build_dir;
@@ -520,9 +575,28 @@ Result<TestRun> TestService::check(const std::vector<std::string>& blocks, Span 
     to.probe_dir = root_ / ".karkas" / "probes";
     to.probe_run = fmt::format("test-{}", base::unix_now());
   }
-  auto t = test(to);
+  auto t = no_cpp ? Result<TestSummary>(TestSummary{.ok = true, .blocks = {}, .text = {}, .log = {}, .cut = {}}) : test(to);
   if (!t) return std::unexpected(t.error());
+  auto others = t->cut.empty() ? tests_beside(*schema, cfg(), files, blocks, patience()) : Result<BesideTests>(BesideTests{});
+  if (!others) return std::unexpected(others.error());
+  const bool left_out = !others->unknown.empty() || !others->skipped.empty();
+  join_tests(t->blocks, others->blocks);
+  for (const auto& id : others->unknown) out.not_tested[id] = "nobody knows how its tests run: [test] command in karkas.toml can say it";
+  for (const auto& id : others->skipped) out.not_tested[id] = "all its tests are skipped";
+  if (!others->blocks.empty() || left_out) {
+    if (t->blocks.empty()) t->text.clear();  // "none found" was said of C++ alone
+    else t->text = summarize(t->blocks) + others->log;
+    if (!others->unknown.empty()) {
+      t->text += fmt::format("NOT TESTED: {}. Nobody knows how their tests run: [test] command in karkas.toml can say it\n", base::join(others->unknown, ", "));
+    }
+    if (!others->skipped.empty()) t->text += fmt::format("NOT TESTED: {}. All their tests are skipped\n", base::join(others->skipped, ", "));
+  } else if (no_cpp) {
+    t->text = "tests none found\n";
+  }
+  t->ok = t->ok && others->ok();
+  if (t->cut.empty()) t->cut = others->cut;
   out.blocks = t->blocks;
+  out.untested = t->ok && t->blocks.empty() && (no_cpp || left_out);
   out.cut = t->cut;
   out.alone = !blocks.empty();
   // The program of a broken block is an old one or none: its results say nothing.
@@ -550,14 +624,14 @@ Result<TestRun> TestService::check(const std::vector<std::string>& blocks, Span 
 }
 
 Result<TestRun> TestService::own_tests(TestRun out, const project::Schema& schema, const std::vector<analysis::CodeFile>& files,
-                                       const std::vector<std::string>& blocks, Span span) {
+                                       const std::vector<std::string>& blocks, Span span, const std::string& asked) {
   OwnTests own(schema, cfg(), files, patience());
   const auto ticket = ticket_tests(root_, cfg().test_dir);
   const auto few = span == Span::Blocks && !blocks.empty() ? own.alone(blocks, ticket) : std::nullopt;
   out.alone = few.has_value();
   if (few && few->empty()) {
-    out.ok = true;
-    out.text = fmt::format("tests none found of {}: nothing ran\n", base::join(blocks, ", "));
+    out.ok = out.untested = true;
+    out.text = fmt::format("tests none found of {}: nothing ran\n", asked);
     return out;
   }
   std::map<std::string, std::string> env;
@@ -573,7 +647,7 @@ Result<TestRun> TestService::own_tests(TestRun out, const project::Schema& schem
   std::string output, instead;
   std::vector<std::string> ran;
   std::optional<int> bad;  // the exit code of the first call that failed
-  bool hung = false;
+  bool hung = false, left_out = true;  // left_out: each call says that it left every test out
   for (const auto& call : few ? *few : std::vector{own.all()}) {
     auto ro = patient(call.argv, root_, patience());
     ro.env = env;
@@ -584,19 +658,36 @@ Result<TestRun> TestService::own_tests(TestRun out, const project::Schema& schem
         ro.argv = base::shell_argv(plain);
         r = base::run(ro);
         if (!r) return std::unexpected(r.error());
+        if (ended_early(*r)) {
+          r->exit_code = 1;
+          r->output += fmt::format("\n{} ended before its tests were done: one of them ends the program\n", call.shown);
+        }
         instead = "pytest is not installed: Karkas ran the plain tests itself; one that takes fixtures or parameters, or imports pytest, needs it: pip install pytest\n";
       }
     }
     ran.push_back(call.shown);
     output += r->output;
+    left_out = left_out && all_skipped(root_, call.shown, *r);
     if (!r->ok() && !bad) bad = r->exit_code;
     hung = hung || r->hung;
     if (out.cut = r->cut; !out.cut.empty()) break;
   }
-  if (cfg().test_command.empty() && !few && base::contains(output, "No tests were found")) {
-    out.ok = true;
-    out.text = "build ok; ctest found no tests: set [test] command in karkas.toml to the command that runs this "
-               "project's tests\n";
+  // ctest without a test ends well: "ok" was read as "tested" (bugs.txt 32).
+  if (!few && !bad && out.cut.empty() && base::contains(output, "No tests were found")) {
+    out.ok = out.untested = true;
+    out.text = (cfg().test_command.empty() ? std::string("build ok; ctest found no tests: set [test] command in karkas.toml to the command that runs this "
+                                                         "project's tests\n")
+                                           : fmt::format("build ok; NOTHING WAS TESTED: {} found no tests\n", base::join(ran, "; "))) +
+               "Only the compiler has looked at this code: say so where you report, and name what it does not do yet\n";
+    return out;
+  }
+  if (left_out && !bad && out.cut.empty()) {
+    for (const auto& f : files) {
+      const bool asked_for = !few || std::ranges::any_of(blocks, [&](const std::string& b) { return project::Schema::is_under(b, f.block); });
+      if (f.role == "test" && asked_for && schema.find(f.block) != nullptr) out.not_tested[f.block] = "all its tests are skipped";
+    }
+    out.ok = out.untested = true;
+    out.text = fmt::format("build ok; NOTHING WAS TESTED: {} left every test out\n", base::join(ran, "; ")) + instead + compress_test_output(output);
     return out;
   }
   out.ok = !bad;
@@ -612,7 +703,7 @@ Result<TestRun> TestService::own_tests(TestRun out, const project::Schema& schem
       std::vector<std::string> names;
       for (const auto& t : out.blocks) names.push_back(t.block + " (" + base::join(t.failures, "; ") + ")");
       out.ok = true;
-      verdict = fmt::format("the tests of {} pass, others fail", base::join(blocks, ", "));
+      verdict = fmt::format("the tests of {} pass, others fail", asked);
       elsewhere = "failed, of other blocks: " + base::join(names, ", ") +
                   ". If your change broke what they check, correct yours; what waits for the other blocks of this work is not yours.\n";
     }
@@ -630,7 +721,7 @@ Result<TestRun> TestService::own_tests(TestRun out, const project::Schema& schem
   }
   if (!parts.empty()) out.text += (blocks.empty() ? "test files by block: " : "test files of ") + base::join(parts, blocks.empty() ? ", " : "; ") + "\n";
   if (few) {
-    out.text += fmt::format("(only the tests of {} ran)\n", base::join(blocks, ", "));
+    out.text += fmt::format("(only the tests of {} ran)\n", asked);
   } else if (!blocks.empty()) {
     out.text += "(the project's own tests run as a whole, not per block";
     if (span == Span::Blocks && cfg().test_block_command.empty()) out.text += "; [test] block_command in karkas.toml can name the command for one block";

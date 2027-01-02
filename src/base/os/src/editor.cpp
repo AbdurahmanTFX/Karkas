@@ -6,6 +6,7 @@
 #include <system_error>
 
 #include "kk/base/platform.hpp"
+#include "kk/base/terminal.hpp"
 #include "kk/base/text.hpp"
 
 namespace kk::base {
@@ -53,13 +54,6 @@ constexpr std::array kEditors = {
     Known{"notepad", "{file}"},
 };
 
-// A terminal and what stands between it and the program.
-constexpr std::array kTerminals = {
-    Known{"kitty", ""},           Known{"foot", ""},   Known{"alacritty", "-e"},       Known{"ghostty", "-e"},
-    Known{"wezterm", "start --"}, Known{"konsole", "-e"}, Known{"gnome-terminal", "--"}, Known{"kgx", "--"},
-    Known{"xfce4-terminal", "-x"}, Known{"xdg-terminal-exec", ""}, Known{"xterm", "-e"},
-};
-
 // Where Windows editors are installed: they are rarely in PATH, and `code` there is a .cmd with a console window.
 struct Installed {
   std::string_view variable, path, name;
@@ -100,17 +94,9 @@ std::string base_name(std::string_view program) {
 }
 
 std::string terminal(const EditorLookup& l) {
-  if (auto own = l.env("TERMINAL"); !own.empty() && !l.find(own).empty()) {
-    const auto name = base_name(own);
-    for (const auto& t : kTerminals) {
-      if (t.name == name) return join_words(own, t.args);
-    }
-    return own + " -e";
-  }
-  for (const auto& t : kTerminals) {
-    if (!l.find(std::string(t.name)).empty()) return join_words(t.name, t.args);
-  }
-  return {};
+  std::string out;
+  for (const auto& w : terminal_program(l)) out = join_words(out, w);
+  return out;
 }
 
 // `program` as it is written in the command, with the arguments of the editor it is; "" = it needs a terminal and

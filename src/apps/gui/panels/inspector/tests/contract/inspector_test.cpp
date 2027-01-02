@@ -25,7 +25,7 @@ using namespace kk;
 namespace {
 
 struct Window {
-  test::Screen screen{ImVec2(900, 700)};
+  test::Screen screen{ImVec2(900, 2000)};
   gui::GuiSettings settings;
   gui::Worker worker;
   gui::State s;
@@ -65,6 +65,26 @@ test::CodeProject toy() {
 }
 
 }  // namespace
+
+TEST_CASE("inspector: no model of Karkas is offered to write promises where the user's AI does the work (ADR 0128)") {
+  const auto p = toy();
+  Window w(p.path());
+  w.s.select("lib");
+  REQUIRE(w.until([](const gui::Model& m) { return m.formulas && m.formulas->scope == "lib"; }));
+  const auto seen = [&](bool tool) {
+    w.s.tool = tool;
+    (void)w.words();
+    for (auto* x : ImGui::GetCurrentContext()->Windows) {  // the tile as large as the screen: all of it is drawn
+      if (x->ParentWindow == nullptr && std::string(x->Name) != "panel") ImGui::SetWindowSize(x->Name, ImVec2(600, 1900));
+    }
+    return w.screen.seen(400, [&] { w.inspector.draw(*w.worker.model()); });
+  };
+  (void)seen(false);
+  w.screen.click(w.screen.place("Formal"), 400, [&] { w.inspector.draw(*w.worker.model()); });
+  const auto agents = seen(false);
+  CHECK_MESSAGE(base::contains(agents, "Bring up to date"), agents);
+  CHECK_FALSE(base::contains(seen(true), "Bring up to date"));
+}
 
 TEST_CASE("inspector: the promises of a project where all is in order are no empty section") {
   const auto p = toy();

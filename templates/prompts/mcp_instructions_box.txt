@@ -1,0 +1,1 @@
+9. Code nobody has cut lies in one block ("box open"): kk_locate and kk_code find the way in it. Repair a small thing inside it. Where behaviour changes or something is added, kk_cut the piece out first and write the tests of its border: they pass on the old code. Then change it.

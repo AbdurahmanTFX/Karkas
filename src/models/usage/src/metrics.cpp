@@ -5,6 +5,7 @@
 #include <csignal>
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <ctime>
 #include <map>
@@ -96,10 +97,10 @@ Result<RunJournal> RunJournal::open(const fs::path& project_root, RunInfo info) 
   json start = {{"type", "run_start"}, {"ticket", j.info_.ticket}, {"role", j.info_.role},  {"block", j.info_.block},
                 {"provider", j.info_.provider}, {"model", j.info_.model}, {"tier", j.info_.tier},
                 {"attempt", j.info_.attempt}, {"ts", base::unix_now()}, {"pid", base::current_pid()}};
-  if (auto r = base::append_file(j.path_, start.dump() + "\n"); !r) return std::unexpected(r.error());
+  if (auto r = base::append_file(j.path_, base::dump_json(start) + "\n"); !r) return std::unexpected(r.error());
   json marker = start;
   marker["journal"] = j.path_.filename().string();
-  if (auto r = base::write_file(j.marker_, marker.dump()); !r) return std::unexpected(r.error());
+  if (auto r = base::write_file(j.marker_, base::dump_json(marker)); !r) return std::unexpected(r.error());
   return j;
 }
 
@@ -156,7 +157,7 @@ Result<analysis::RunRow> RunJournal::finish(const Tokens& t, double cost, std::i
               {"cache_read_tokens", r.cache_read_tokens}, {"cost_usd", r.cost_usd},
               {"duration_ms", r.duration_ms}, {"steps", r.steps},
               {"outcome", r.outcome},       {"ts", r.ts}};
-  if (auto w = base::append_file(path_, end.dump() + "\n"); !w) return std::unexpected(w.error());
+  if (auto w = base::append_file(path_, base::dump_json(end) + "\n"); !w) return std::unexpected(w.error());
   finished_ = true;
   std::error_code ec;
   fs::remove(marker_, ec);
@@ -220,18 +221,21 @@ VoidResult request_stop(const fs::path& project_root, const fs::path& journal) {
 Result<std::int64_t> parse_since(std::string_view s) {
   s = base::trim(s);
   if (s.empty()) return 0;
-  if (s.size() == 10 && s[4] == '-' && s[7] == '-') {
+  const auto digits = [](std::string_view x) { return x.find_first_not_of("0123456789") == std::string_view::npos; };
+  if (s.size() == 10 && s[4] == '-' && s[7] == '-' && digits(s.substr(0, 4)) && digits(s.substr(5, 2)) && digits(s.substr(8))) {
     std::tm tm{};
     tm.tm_year = std::stoi(std::string(s.substr(0, 4))) - 1900;
     tm.tm_mon = std::stoi(std::string(s.substr(5, 2))) - 1;
     tm.tm_mday = std::stoi(std::string(s.substr(8, 2)));
-    return static_cast<std::int64_t>(base::utc_time(tm));
+    const auto at = base::utc_time(tm);
+    const auto day = base::utc_tm(at);  // of the 31st of April it makes the 1st of May
+    if (day.tm_year != tm.tm_year || day.tm_mon != tm.tm_mon || day.tm_mday != tm.tm_mday) return kk::fail("args", fmt::format("--since: there is no day {}", s));
+    return static_cast<std::int64_t>(at);
   }
-  try {
-    return std::stoll(std::string(s));
-  } catch (const std::exception&) {
-    return kk::fail("args", fmt::format("--since expects YYYY-MM-DD or a unix time, got '{}'", s));
-  }
+  std::int64_t at = 0;
+  const auto r = std::from_chars(s.data(), s.data() + s.size(), at);
+  if (r.ec != std::errc() || r.ptr != s.data() + s.size()) return kk::fail("args", fmt::format("--since expects YYYY-MM-DD or a unix time, got '{}'", s));
+  return at;
 }
 
 Result<std::string> cost_report(const project::Config& cfg, const std::vector<analysis::RunRow>& runs,

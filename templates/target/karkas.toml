@@ -29,8 +29,27 @@ build_dir = "build"
 # dir           = "tests/behaviour"
 # guide         = "tests/HOWTO.md"
 
-# --- Models (run `karkas ai` or open Settings -> AI in karkas-gui to configure automatically) ---
-# Any Anthropic or OpenAI-compatible API works (DeepSeek, OpenAI, Gemini, OpenRouter, Ollama, LM Studio...).
+# --- Who does the work ---
+# Your AI (Claude Code, Cursor, Codex ...) in its own chat; Karkas gives it the schema, the checks (karkas done) and the way back (karkas undo).
+# The agents of Karkas itself (mode "api", "mcp") are switched off for now, every project works as "tool".
+[agents]
+mode         = "tool"
+auto_approve = true    # a change of the schema that passes its check is applied at once; false: it waits for you
+
+# A block with an AI of its own, and everything inside it: claude, codex, cursor, opencode, agy, gemini, qwen ..., a model behind a colon.
+# The window sets it too. Your AI then has it write the code there: karkas hand <block> "<task>".
+# [blocks]
+# "world.pickups" = "claude:sonnet"
+#
+# [effort.blocks]
+# "world.pickups" = "high"
+
+# Before the work is called done the program is started for a moment and its window looked at.
+# [done]
+# start  = true
+# wait_s = 6
+
+# --- Models of the agents of Karkas: switched off for now, nothing from here to [limits] is used ---
 # API keys are read only from environment variables named by api_key_env (never stored in this file).
 #
 # Example — DeepSeek:
@@ -91,9 +110,6 @@ tester       = "cheap"
 # [levels]
 # 0 = "strong"   # the project: orchestrator, architect of the top level
 # 2 = "cheap"    # blocks two levels down
-#
-# [blocks]
-# "world.pickups" = "cheap"   # this block and everything inside it
 
 [routing]
 cheap_max                  = 3
@@ -154,10 +170,9 @@ cache_read     = 0.1
 [gui]
 # editor_command = "code -g {file}:{line}"   # the editor outside Karkas; without this line it is found by itself
 
-# Mode mcp (`karkas ai connect <client>` or `karkas mode mcp`): any MCP client (Antigravity, Cursor,
+# Mode mcp (switched off for now): any MCP client (Antigravity, Cursor,
 # VS Code, Codex CLI, Gemini CLI, Qwen Code, OpenCode, Claude Code...) answers the agents' turns instead of API keys.
-# [agents]
-# mode   = "mcp"
+# These lines belong into [agents] above, with mode = "mcp":
 # client = "any"       # "any" (any MCP client) | "claude" (Claude Code subagents per tier)
 # launch = "auto"      # who starts by itself for a waiting turn: "auto" (the headless clients connected to the
 #                      # project, else Claude Code when it is installed) | "off" | "claude" | "agy" | "codex" |

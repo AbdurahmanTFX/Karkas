@@ -17,10 +17,13 @@
 
 #include "kk/analysis/analyzer.hpp"
 #include "kk/analysis/code_files.hpp"
+#include "kk/analysis/commands.hpp"
 #include "kk/analysis/db.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/hash.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
+#include "kk/base/text.hpp"
 #include "kk/project/notes.hpp"
 #include "kk/project/page.hpp"
 #include "kk/project/schema.hpp"
@@ -37,6 +40,13 @@ namespace {
 // Fingerprints (ADR 0029). The code part — cards, code, approvals, tests, the analyzer's version —
 // decides whether the code is analyzed and checked again; the service part — tickets, changes,
 // probes, run journals, written by every agent run — only refreshes its own tables.
+std::string as_text(const FileBuild& b) {
+  std::string out = b.lang;
+  for (const auto& [name, value] : b.macros) out += fmt::format("\n{}={}", name, value);
+  for (const auto& [inc, files] : b.includes) out += "\n" + inc + " " + base::join(files, " ");
+  return out;
+}
+
 std::string code_fingerprint(const fs::path& root, const project::Schema& schema, const std::vector<CodeFile>& files, const std::string& analyzer_version) {
   std::vector<std::pair<std::string, std::string>> fp;
   fp.emplace_back("project.ksl", file_fingerprint(root / "project.ksl"));
@@ -44,7 +54,8 @@ std::string code_fingerprint(const fs::path& root, const project::Schema& schema
   for (const auto& i : schema.issues) fp.emplace_back("issue:" + i.str(), "");
   for (const auto& f : files) {
     fp.emplace_back("file:" + f.path, f.hash + f.role + f.block);
-    if (!project::is_html_file(f.path)) continue;  // D11 depends on what the page loads, also when that is no code
+    if (f.build) fp.emplace_back("build:" + f.path, as_text(*f.build));
+    if (f.foreign || !project::is_html_file(f.path)) continue;  // D11 depends on what the page loads, also when that is no code
     for (const auto& r : project::page_refs(base::read_file(root / f.path).value_or(""))) {
       const auto to = project::page_ref_file(f.path, r.target);
       std::error_code ec;
@@ -98,13 +109,15 @@ json facts_to_json(const FileFacts& f) {
   json refs = json::array();
   for (const auto& r : f.refs) {
     refs.push_back(json{{"l", r.line}, {"k", r.kind}, {"t", r.target}, {"y", r.system}, {"s", r.scope}});
+    if (!r.on.empty()) refs.back()["o"] = r.on;
   }
   json defs = json::array();
   for (const auto& d : f.defs) {
     json one{{"n", d.name}, {"k", d.kind}, {"f", d.from}, {"t", d.to}, {"h", d.hash}};
-    for (const auto& [key, list] : {std::pair("c", &d.calls), std::pair("u", &d.uses), std::pair("a", &d.also), std::pair("s", &d.flows)}) {
+    for (const auto& [key, list] : {std::pair("c", &d.calls), std::pair("u", &d.uses), std::pair("a", &d.also), std::pair("s", &d.flows), std::pair("w", &d.writes)}) {
       if (!list->empty()) one[key] = *list;
     }
+    if (d.hidden) one["x"] = true;
     defs.push_back(std::move(one));
   }
   return json{{"symbols", syms}, {"refs", refs}, {"defs", defs}, {"rest", f.rest}};
@@ -118,15 +131,32 @@ FileFacts facts_from_json(const json& j) {
                                    s.value("a", "")});
   }
   for (const auto& r : j.value("refs", json::array())) {
-    f.refs.push_back(RefFact{r.value("l", 0), r.value("k", ""), r.value("t", ""), r.value("y", false), r.value("s", "")});
+    f.refs.push_back(RefFact{r.value("l", 0), r.value("k", ""), r.value("t", ""), r.value("y", false), r.value("s", ""), r.value("o", "")});
   }
   using List = std::vector<std::string>;
   for (const auto& d : j.value("defs", json::array())) {
     f.defs.push_back(DefFact{d.value("n", ""), d.value("k", ""), d.value("f", 0), d.value("t", 0), d.value("h", ""), d.value("c", List{}),
-                             d.value("u", List{}), d.value("a", List{}), d.value("s", List{})});
+                             d.value("u", List{}), d.value("a", List{}), d.value("s", List{}), d.value("w", List{}), d.value("x", false)});
   }
   f.rest = j.value("rest", "");
   return f;
+}
+
+// The facts of a file as the index keeps them. Bytes that are no UTF-8 are replaced there, and nobody goes by other names than the next run.
+std::string facts_text(ICodeAnalyzer& analyzer, const CodeFile& f, const std::string& code) { return base::dump_json(facts_to_json(analyzer.analyze(f, code))); }
+
+// What the facts of a file are made from: its text, its name, which says the language, whether others see it, and what the build says of its
+// language and its macros (docs/adr/0133). The analyzer comes last.
+std::string facts_key(const CodeFile& f, std::string_view analyzer) {
+  std::string told;
+  // What the name says already is no news: with a new build only the headers are read again.
+  const auto lang = f.build && f.build->lang != language_by_name(f.path) ? f.build->lang : std::string();
+  if (f.build && (!lang.empty() || !f.build->macros.empty())) {
+    told = lang;
+    for (const auto& [name, value] : f.build->macros) told += fmt::format(" {}={}", name, value);
+    told = base::xxh3_hex(told) + ":";
+  }
+  return fmt::format("{}@{}{}{}@{}", f.hash, told, f.role == "api" ? "api:" : "", f.path, analyzer);
 }
 
 // Drops the facts nobody will ask for: of old files and other analyzers, all but the newest, as many as there are files.
@@ -136,7 +166,7 @@ VoidResult drop_old_facts(Db& db, const std::vector<CodeFile>& files, const std:
   }
   for (const auto& f : files) {
     auto s = db.q("INSERT OR IGNORE INTO present(hash) VALUES(?)");
-    s.bind(1, f.hash + "@" + analyzer_version);
+    s.bind(1, facts_key(f, analyzer_version));
     if (auto r = s.run(); !r) return std::unexpected(r.error());
   }
   auto s = db.q("DELETE FROM facts WHERE hash NOT IN (SELECT hash FROM present) AND rowid NOT IN "
@@ -193,18 +223,18 @@ Result<UpdateStats> Index::update(const UpdateOptions& opts) {
   // Code facts, cached by content hash.
   IndexFacts facts;
   facts.state = &*state;
-  std::vector<std::pair<std::string, FileFacts>> new_facts;
+  std::vector<std::pair<std::string, std::string>> new_facts;  // as the file of the index has them
   if (opts.analyzer != nullptr) {
     for (const auto& f : files) {
-      const std::string key = f.hash + "@" + analyzer_version;  // facts of another analyzer are not reused
+      if (f.foreign) continue;
+      const std::string key = facts_key(f, analyzer_version);  // facts of another analyzer are not reused
       const FileFacts* known = opts.full ? nullptr : stored(key);
       if (known == nullptr) {
         auto text = base::read_file(root_ / f.path);
         if (!text) continue;
-        auto ff = opts.analyzer->analyze(f, *text);
-        new_facts.emplace_back(key, ff);
+        const auto& [at, said] = new_facts.emplace_back(key, facts_text(*opts.analyzer, f, *text));
         ++stats.analyzed;
-        known = &(facts_cache_[key] = std::move(ff));
+        known = &(facts_cache_[at] = facts_from_json(json::parse(said)));
       }
       facts.facts[f.path] = *known;
     }
@@ -223,9 +253,9 @@ Result<UpdateStats> Index::update(const UpdateOptions& opts) {
   const Contents contents{*schema, *state, files, facts, issues, check_out.refs, schema->links()};
   auto written = in_transaction(db_, [&]() -> VoidResult {
     if (auto r = tables::clear(db_); !r) return r;
-    for (const auto& [h, ff] : new_facts) {
+    for (const auto& [h, said] : new_facts) {
       auto s = db_.q("INSERT OR REPLACE INTO facts(hash, json) VALUES(?, ?)");
-      s.bind(1, h).bind(2, facts_to_json(ff).dump());
+      s.bind(1, h).bind(2, said);
       if (auto r = s.run(); !r) return std::unexpected(r.error());
     }
     if (!new_facts.empty()) {
@@ -273,20 +303,21 @@ IndexFacts Index::cached_facts(const std::vector<CodeFile>& files, ICodeAnalyzer
   if (analyzer == nullptr) return facts;
   const std::string version = analyzer->version();
   for (const auto& f : files) {
-    if (const auto* known = stored(f.hash + "@" + version); known != nullptr) {
+    if (f.foreign) continue;
+    if (const auto* known = stored(facts_key(f, version)); known != nullptr) {
       facts.facts[f.path] = *known;
     } else if (auto text = base::read_file(root_ / f.path)) {
-      facts.facts[f.path] = analyzer->analyze(f, *text);
+      facts.facts[f.path] = facts_from_json(json::parse(facts_text(*analyzer, f, *text)));
     }
   }
   return facts;
 }
 
-const FileFacts* Index::facts_of(const std::string& content_hash) {
-  const auto any = content_hash + "@";
+const FileFacts* Index::facts_of(const CodeFile& f) {
+  const auto any = facts_key(f, "");
   if (const auto it = facts_cache_.lower_bound(any); it != facts_cache_.end() && it->first.starts_with(any)) return &it->second;
   auto s = db_.q("SELECT hash FROM facts WHERE hash >= ? AND hash < ? LIMIT 1");
-  s.bind(1, any).bind(2, content_hash + "A");  // the sign after "@"
+  s.bind(1, any).bind(2, any.substr(0, any.size() - 1) + "A");  // the sign after "@"
   return s.step() ? stored(s.text(0)) : nullptr;
 }
 

@@ -11,10 +11,16 @@
 
 namespace kk::edit {
 
+// What a change does besides the cards, once it is approved (docs/adr/0123).
+struct ChangeExtras {
+  std::string lang;                  // the language a project in `lang auto` gets
+  std::vector<std::string> folders;  // of nodes, where the code of its blocks lies
+};
+
 class ChangeStore {
  public:
   explicit ChangeStore(std::filesystem::path root) : root_(std::move(root)) {}
-  Result<project::Change> create(std::string from, std::string reason, std::vector<project::DiffLine> diff) const;
+  Result<project::Change> create(std::string from, std::string reason, std::vector<project::DiffLine> diff, const ChangeExtras& with = {}) const;
   Result<project::Change> load(std::string_view id) const;
   Result<std::vector<project::Change>> list() const;
   // Refused for an approved change: its cards are written.
@@ -56,9 +62,13 @@ Result<void> check_proposal(const std::filesystem::path& root, std::string_view 
 std::string name_new_block_files(const std::filesystem::path& root, std::string_view diff_text);
 
 // Parses an agent's diff, runs check_diff and stores it as a pending change C-NNNN. Refused
-// (error listing the problems) when it breaks the schema checks or changes nothing.
+// (error listing the problems) when it breaks the schema checks or changes nothing, and when one that waits proposes the same.
 Result<project::Change> propose_change(const std::filesystem::path& root, std::string from, std::string reason,
-                                        std::string_view diff_text);
+                                        std::string_view diff_text, const ChangeExtras& with = {});
+
+// The functions a diff takes away or alters although other blocks call them: "cart:total is called by app, shop", "" = none. A change
+// that is applied without a person (docs/adr/0123) stops here in a project with imported code.
+std::string breaks_callers(const project::Schema& schema, const std::vector<project::DiffLine>& diff);
 
 // A unified-diff-like text of the card changes, for showing before confirmation (14.6).
 std::string preview_diff(const std::filesystem::path& root, const std::vector<project::DiffLine>& diff);

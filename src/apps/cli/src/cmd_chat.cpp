@@ -20,6 +20,8 @@
 
 namespace kk::cli {
 
+std::string standard_input() { return {std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>()}; }
+
 void add_list_prices(project::Config& cfg) {
   const auto* p = models::find_provider_preset("anthropic");
   if (p == nullptr) return;
@@ -38,8 +40,7 @@ using json = nlohmann::json;
 
 // What Claude Code sends a hook on stdin. A hook never stands in the way: whatever it cannot read, it says nothing.
 json hook_input() {
-  const std::string text((std::istreambuf_iterator<char>(std::cin)), std::istreambuf_iterator<char>());
-  auto j = json::parse(text, nullptr, false);
+  auto j = json::parse(standard_input(), nullptr, false);
   return j.is_object() ? j : json::object();
 }
 
@@ -48,7 +49,7 @@ void stop_hook(const project::Config& cfg) {
   if (log.empty()) return;
   auto u = models::chat_usage(log);
   if (!u) return;
-  if (auto hint = models::chat_hint(cfg, *u); !hint.empty()) std::cout << json{{"systemMessage", hint}}.dump() << "\n";
+  if (auto hint = models::chat_hint(cfg, *u); !hint.empty()) std::cout << base::dump_json({{"systemMessage", hint}}) << "\n";
 }
 
 void read_hook(const project::Config& cfg, const fs::path& root) {
@@ -59,10 +60,8 @@ void read_hook(const project::Config& cfg, const fs::path& root) {
   if (file.empty()) return;
   const auto hint = models::read_hint(cfg, root, file, t.contains("offset") || t.contains("limit"));
   if (hint.empty()) return;
-  std::cout << json{{"hookSpecificOutput",
-                     {{"hookEventName", "PreToolUse"}, {"permissionDecision", "deny"}, {"permissionDecisionReason", hint}}}}
-                   .dump()
-            << "\n";
+  const json out = {{"hookSpecificOutput", {{"hookEventName", "PreToolUse"}, {"permissionDecision", "deny"}, {"permissionDecisionReason", hint}}}};
+  std::cout << base::dump_json(out) << "\n";
 }
 
 AutoRegister reg_chat([](CLI::App& cli, App& app) {

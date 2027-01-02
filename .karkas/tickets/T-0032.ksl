@@ -1,0 +1,11 @@
+@ticket T-0032
+kind    bug
+origin  agent
+status  closed
+symptom A raw string of several lines in C++ counts as code when the library looks at what a block does: a false alarm
+fact    found at src/analysis/facts/src/lexical.cpp:39
+fact    "evidence rights_used of a node with cpp/impl/x.cpp: auto s = R\"(\nsystem(1)\n)\"; says process:2 system. masked() ends the string at the end of the line, it does not know R\"(...)\". Found while T-0028 was checked; nothing is hidden by it, a block is refused that could be taken."
+fact    block analysis.facts
+--- result
+status  closed
+note    repaired in cc4a0be

@@ -67,6 +67,19 @@ Result<Checked> parse_checked(const project::Line& line, const std::string& file
   return out;
 }
 
+// The program that runs the code, or the language itself: the computer has it or not, it is no library.
+bool is_runtime(std::string_view name) {
+  constexpr std::array<std::string_view, 9> kMore{"node", "node.js", "deno", "bun", "jdk", ".net", "browser", "cmake", "posix"};
+  const auto small = base::to_lower(std::string(name));
+  return project::language_by_id(small) != nullptr || std::ranges::find(kMore, small) != kMore.end();
+}
+
+// "25.1.0", "v2", ">=6": something with a number in the place of a version.
+bool is_version(std::string_view w) {
+  const auto at = w.find_first_not_of("<>=~^!v");
+  return at != std::string_view::npos && w[at] >= '0' && w[at] <= '9';
+}
+
 // "sqlite SQLite: kept in one file": what a variant stands on, its name for people, what that means for the node.
 VoidResult read_base(const project::Line& line, const std::string& file, Node& n) {
   const auto text = project::free_text(line, file);
@@ -150,6 +163,23 @@ VoidResult read_link(const project::Line& line, const std::string& file, Node& n
   return {};
 }
 
+// "argon2-cffi 25.1.0 MIT import=argon2" is a library, "Node 22.13+" the program that runs the code. Of a library that is not said whole, what
+// can be read; check_node tells the rest.
+void read_lib(const std::string& variant, const std::string& text, Node& n) {
+  Lib l{.variant = variant, .name = {}, .version = {}, .licence = {}, .import = {}, .from = {}};
+  std::vector<std::string> licence;
+  for (const auto& w : base::split_ws(text)) {
+    if (l.name.empty()) l.name = w;
+    else if (w.starts_with("import=")) l.import = w.substr(7);
+    else if (w.starts_with("from=")) l.from = w.substr(5);
+    else if (l.version.empty() && licence.empty() && is_version(w)) l.version = w;
+    else licence.push_back(w);
+  }
+  if (is_runtime(l.name)) return;
+  l.licence = base::join(licence, " ");
+  n.libs.push_back(std::move(l));
+}
+
 // "passwords sessions@2": the nodes it works with, and the oldest version of each it works with.
 VoidResult read_takes(const project::Line& line, const std::string& file, Node& n) {
   for (const auto& w : base::split_ws(line.text)) {
@@ -198,10 +228,15 @@ VoidResult read_lines(const project::Record& rec, Node& n) {
       if (error != std::errc() || stop != end || n.version < 1) return fail("S04", fmt::format("version is a number from 1 on, not '{}'", line.text), at);
     } else if (line.directive == "base" || line.directive == "base_ru") {
       if (auto r = read_base(line, rec.file, n); !r) return r;
+    } else if (line.directive == "variant") {
+      const auto words = base::split_ws(line.text);
+      if (words.size() != 3 || words[1] != "by" || !base::is_ident(words[2])) return fail("S04", "expected: variant <variant> by <who wrote it>", at);
+      n.writers[words[0]] = words[2];
     } else if (line.directive == "install") {
       const auto words = base::split_ws(line.text);
       if (words.size() < 2) return fail("S04", "expected: install <variant> <what has to be there for it>", at);
-      n.install[words[0]] = std::string(base::trim(std::string_view(line.text).substr(line.text.find(words[0]) + words[0].size())));
+      n.install[words[0]].emplace_back(base::trim(std::string_view(line.text).substr(line.text.find(words[0]) + words[0].size())));
+      read_lib(words[0], n.install[words[0]].back(), n);
     } else if (line.directive == "checked") {
       auto c = parse_checked(line, rec.file);
       if (!c) return std::unexpected(c.error());
@@ -284,7 +319,9 @@ std::string base_of(std::string_view variant) {
   return dot == std::string_view::npos ? "" : std::string(variant.substr(dot + 1));
 }
 
-std::vector<std::string> Node::variants() const {
+std::vector<std::string> Node::variants() const { return block ? folders() : std::vector<std::string>(); }
+
+std::vector<std::string> Node::folders() const {
   std::set<std::pair<std::string, std::string>> out;
   for (const auto& [path, text] : files) {
     if (const auto slash = path.find('/'); slash != std::string::npos) out.emplace(language_of(path.substr(0, slash)), path.substr(0, slash));
@@ -314,6 +351,14 @@ std::map<std::string, std::string> Node::example(std::string_view variant) const
   const auto from = std::string(variant) + "/" + std::string(kExample);
   for (const auto& [path, text] : files) {
     if (path.starts_with(from)) out[path.substr(from.size())] = text;
+  }
+  return out;
+}
+
+std::vector<std::string> Node::examples() const {
+  std::vector<std::string> out;
+  for (const auto& v : folders()) {
+    if (!example(v).empty()) out.push_back(v);
   }
   return out;
 }
@@ -472,6 +517,27 @@ std::string case_name(std::string_view language, const project::Proof& p) {
   return out;
 }
 
+namespace {
+
+// A library is said whole: one version, so that everybody gets what was tested, and its licence, so that nobody is surprised by it.
+void check_lib(const Lib& l, std::vector<std::string>& out) {
+  std::vector<std::string> words{"install", l.variant, l.name};
+  for (const auto& w : {l.version, l.licence}) {
+    if (!w.empty()) words.push_back(w);
+  }
+  const auto line = base::join(words, " ");
+  if (l.version.empty() || l.licence.empty()) {
+    out.push_back(fmt::format("{}: it says {}", line, !l.version.empty() ? "no licence" : l.licence.empty() ? "no version and no licence" : "no version"));
+  } else if (l.version.find_first_of("<>=~^!*") != std::string::npos || l.version.ends_with('+')) {
+    out.push_back(line + ": the version is one, not a range: everybody gets what was tested");
+  } else if (sharing(l.licence) == Sharing::Unknown) {
+    out.push_back(fmt::format("{}: nobody knows the licence {}: write its name of spdx.org/licenses", line, l.licence));
+  }
+  if (!l.from.empty() && !l.from.starts_with("https://")) out.push_back(fmt::format("{}: from= is an address that begins with https://", line));
+}
+
+}  // namespace
+
 std::vector<std::string> check_node(const Catalogue& c, const Node& n) {
   std::vector<std::string> out;
   for (const auto& other : n.takes) {
@@ -481,8 +547,12 @@ std::vector<std::string> check_node(const Catalogue& c, const Node& n) {
     else if (std::ranges::any_of(with_taken(c, *t), [&](const Node* x) { return x->id == n.id; })) out.push_back(fmt::format("{} and {} take each other", n.id, other));
   }
   if (!n.block) {
-    const auto described = [](const auto& file) { return file.first == "about.md" || file.first == "about.ru.md"; };
-    if (!std::ranges::all_of(n.files, described)) out.push_back(fmt::format("{} has files and no block", n.id));
+    const auto expected = [](const auto& file) {
+      const auto& path = file.first;
+      const auto slash = std::min(path.find('/'), path.size());
+      return path == "about.md" || path == "about.ru.md" || (path.substr(slash).starts_with("/" + std::string(kExample)) && project::language_by_id(path.substr(0, slash)) != nullptr);
+    };
+    if (!std::ranges::all_of(n.files, expected)) out.push_back(fmt::format("{} has files and no block", n.id));
     return out;
   }
   const auto& b = *n.block;
@@ -499,6 +569,7 @@ std::vector<std::string> check_node(const Catalogue& c, const Node& n) {
   std::set<std::string> functions;
   for (const auto& p : b.ports) functions.insert(p.name);
   check_spoken(c, n, out);
+  check_answers(c, n, out);
   int next = 0;
   for (const auto& g : b.gives) {
     if (g.id != ++next) out.push_back(fmt::format("{} stands where G{} is expected: they are numbered in their order", g.ref(), next));
@@ -527,6 +598,9 @@ std::vector<std::string> check_node(const Catalogue& c, const Node& n) {
       if (path.starts_with("tests/")) tests += text;
       else if (language == "cpp" && !path.starts_with("api/") && !path.starts_with("impl/")) out.push_back(fmt::format("{}: {} lies outside api/, impl/ and tests/", variant, path));
     }
+    for (const auto& i : hidden_imports(n, variant)) {
+      out.push_back(fmt::format("{0}: {1}:{2} imports {3}, the card does not say so: install {0} <package> <version> <licence> import={3}", variant, i.file, i.line, i.module));
+    }
     for (const auto& p : b.proofs) {
       if (const auto name = case_name(language, p); !base::contains(tests, name)) out.push_back(fmt::format("{}: no test \"{}\"", variant, name));
     }
@@ -537,6 +611,18 @@ std::vector<std::string> check_node(const Catalogue& c, const Node& n) {
   }
   for (const auto& [variant, what] : n.install) {
     if (std::ranges::find(variants, variant) == variants.end()) out.push_back(fmt::format("install names {}, which is no variant of it", variant));
+  }
+  for (const auto& [variant, writer] : n.writers) {
+    if (!std::ranges::contains(variants, variant)) out.push_back(fmt::format("the card says {} wrote {}, which is no variant of it", writer, variant));
+  }
+  for (const auto& l : n.libs) check_lib(l, out);
+  for (const auto& [variant, links] : n.links) {
+    for (const auto& l : links) {
+      const auto same = [&](const std::string& name) { return base::to_lower(name) == base::to_lower(l.package); };
+      const bool said = std::ranges::any_of(n.libs, [&](const Lib& x) { return x.variant == variant && (same(x.name) || same(x.import)); });
+      if (said || l.package == "Threads") continue;  // that one comes with the system
+      out.push_back(fmt::format("link {0} {1}: the card does not say which version and licence it has: install {0} {1} <version> <licence>", variant, l.package));
+    }
   }
   return out;
 }

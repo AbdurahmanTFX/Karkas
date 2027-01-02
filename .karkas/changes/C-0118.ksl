@@ -1,0 +1,9 @@
+@change C-0118
+from    mcp
+reason  The group Karkas AI leaves the window: the AI is the user's own (ADR 0123)
+status  approved
+--- diff
+~ @block apps.gui.pages
+- call models.hub:delete_credentials
+- call models.hub:load_credentials
+- call models.hub:poll_device_login

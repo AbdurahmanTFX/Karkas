@@ -11,6 +11,12 @@ fn      load_config(project_root) -> Result<Config>
 fn      assistant_tier() -> string
 fn      effort(block, role, tier) -> string
 fn      with_model(tier, model) -> string
+fn      own_agents_on() -> bool
+fn      block_ai(cfg, block) -> optional<BlockAi>
+fn      toml_lines(text) -> vector<TomlLine>
+fn      toml_text(lines) -> string
 use     base.os
 use     base.text
 inv     API keys are named by their environment variable, never stored
+inv     while the agents of Karkas are switched off, every project is read as one of the user's AI whatever its file says
+inv     a changed setting leaves every other line of karkas.toml as its person wrote it

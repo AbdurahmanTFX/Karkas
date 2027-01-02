@@ -16,11 +16,14 @@
 
 #include "kk/gui/cleared.hpp"
 #include "kk/agents/notes_agent.hpp"
+#include "kk/analysis/folders.hpp"
 #include "kk/analysis/snapshot.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/markdown.hpp"
+#include "kk/build/done.hpp"
 #include "kk/edit/edit.hpp"
 #include "kk/edit/notes.hpp"
+#include "kk/edit/snapshot.hpp"
 #include "kk/guarantees/sheet.hpp"
 #include "kk/layout/layout.hpp"
 #include "kk/models/metrics.hpp"
@@ -134,6 +137,7 @@ struct Request {
   std::string open_file;  // relative to the project root
   std::string ticket;     // selected ticket
   std::string change;     // selected change
+  bool over = true;       // it is drawn over the schema
   bool all_levels = false;
   bool show_use = false;
   bool shop = false;  // its page is open
@@ -158,18 +162,38 @@ struct Outcome {
   std::vector<NoteInsert> note_inserts;  // the last links made for notes' editors, oldest first (ADR 0041)
   Taking took;
   Packing packed;
+  // The work of the user's AI (docs/adr/0123): whether it is done is being looked at, or why that could not be; the snapshot somebody
+  // thinks of going back to, with what would be lost.
+  bool checking = false;
+  std::string check_error;
+  struct Back {
+    std::string id;
+    edit::Changed lost;
+    std::string error;
+  } back;
 };
+
+// Code nobody has cut into blocks (docs/adr/0124).
+struct BoxView {
+  bool closed = false;  // of others
+  std::size_t files = 0;
+  int lines = 0;
+  std::vector<analysis::FolderRow> folders;  // of an open one
+};
+using Boxes = std::map<std::string, BoxView>;  // by block
 
 struct Model : Outcome {
   std::shared_ptr<const analysis::Snapshot> snap;
   std::shared_ptr<const project::Schema> schema;  // null: a card cannot be read
   std::shared_ptr<const TicketOrder> tickets;     // never null
+  std::shared_ptr<const build::Work> work = std::make_shared<const build::Work>();  // never null; empty unless the project is in mode tool
   Request req;
   layout::Graph graph;
   layout::Layout level;
   std::map<std::string, layout::Pos> manual;  // saved positions and sizes of this view
   std::vector<layout::Box> nested;            // groups opened in place: frames and their contents
   std::string layout_key;  // changes when positions must be re-applied
+  std::shared_ptr<const Boxes> boxes = std::make_shared<const Boxes>();  // never null
   std::vector<analysis::RunRow> runs;
   std::vector<project::Change> changes;
   std::vector<models::ActiveRun> active;
@@ -196,6 +220,11 @@ struct Model : Outcome {
   std::uint64_t jobs = 0;   // how many of the changes asked for (Worker::save_positions, ...) are in it
   std::uint64_t reading = 0;  // of the project: the same for every level that is shown of it
   std::uint64_t serial = 0;
+
+  [[nodiscard]] const BoxView* box(const std::string& id) const {
+    const auto it = boxes->find(id);
+    return it == boxes->end() ? nullptr : &it->second;
+  }
 };
 
 using MakeEdit = std::function<Result<edit::EditOp>(const project::Schema&)>;
@@ -263,6 +292,11 @@ class Worker {
   void tidy_library();  // the same for the change that takes out ShopInfo::idle
   // Puts a copy of this block of the project among the blocks of the person's own (docs/adr/0113), for every project of theirs.
   void pack_block(const std::string& id);
+  // Is the work done: runs `karkas done` of this program beside the window; Model::checking until it has answered.
+  void check_done(const fs::path& karkas);
+  void accept_border(const std::string& block);  // a piece of old code may behave as it does now (docs/adr/0124); check_done says the rest
+  void look_back(const std::string& snapshot);  // what going back to it would take away: Outcome::back
+  void go_back(const std::string& snapshot);    // the project as it was then; what is there now is kept as a snapshot too
   // Asks one agent run to stop (its stop file; ADR 0019).
   void stop_run(const fs::path& journal);
   // Saves the rows removed from the bottom panels (.karkas/cleared.json).
@@ -306,6 +340,10 @@ class Worker {
   void push_insert(const std::string& note_file, std::string text);
   Taking took_;
   Packing packed_;
+  std::string check_error_;
+  Outcome::Back back_;
+  struct Check;  // one that goes on; its end is a job. Destroyed before what a job needs
+  std::unique_ptr<Check> check_;
   Outcome outcome(std::uint64_t reading);
 
   // What is worked out once for a reading and a request.

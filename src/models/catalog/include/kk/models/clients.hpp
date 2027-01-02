@@ -17,6 +17,7 @@ struct DiscoverOptions {
   std::filesystem::path project_root;  // optional: check which MCP clients are already connected
   bool probe_local = true;             // probe local HTTP ports
   int probe_timeout_ms = 350;          // fast localhost probe timeout
+  std::function<bool()> stop;          // asked before each server and while a client answers: yes ends the look
   // Test hooks (nullptr / nullopt = use real OS & CurlTransport):
   IHttpTransport* http = nullptr;
   std::function<std::optional<std::string>(std::string_view)> get_env;

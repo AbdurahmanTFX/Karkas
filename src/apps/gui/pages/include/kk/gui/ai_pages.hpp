@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "kk/base/error.hpp"
+#include "kk/gui/aside.hpp"
 #include "kk/gui/worker.hpp"
 #include "kk/models/clients.hpp"
 
@@ -33,19 +34,14 @@ class AiPages {
     std::vector<std::string> models;
     std::string error;
   };
-  // Karkas Hub login by device code, run on a thread (docs/adr/0062).
-  struct HubLogin {
-    std::mutex mu;
-    bool waiting = false;
-    std::string user_code, verify_url, message;
-  };
   void connections();
-  void karkas_ai();  // login, account and "schema by Karkas AI" (docs/adr/0062)
-  void start_hub_login(const std::string& hub);
+  void chosen_ais();
+  void on_this_computer();
+  void snippet();  // what a client set up by hand needs
   void levels(const Model* m);
   void clients();
   void fetch_models();
-  void ask(std::function<Result<std::vector<std::string>>()> models_of);  // on a thread of its own; poll() takes the answer
+  void ask(std::function<Result<std::vector<std::string>>(const Aside::Stopped&)> models_of);  // on a thread of its own; poll() takes the answer
   void start_edit(const std::string& tier);  // "+" = a new AI (API or MCP)
 
   State& s_;
@@ -66,7 +62,6 @@ class AiPages {
   std::string fetch_msg_;
   bool api_fetching_ = false;
   std::shared_ptr<ModelFetch> api_fetch_;
-  std::shared_ptr<HubLogin> hub_login_ = std::make_shared<HubLogin>();
   bool show_all_ = false;
   int extra_levels_ = 0;
 };

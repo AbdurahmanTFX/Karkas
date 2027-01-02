@@ -129,6 +129,7 @@
 {"AI: no [models.{}]", "ИИ: нет [models.{}]"},
 {"MCP: {} not connected", "MCP: {} не подключён"},
 {"MCP: no client connected", "MCP: нет подключённого клиента"},
+{"Your AI is not connected", "Ваш ИИ не подключён"},
 {"Click to open Project -> AI.", "Нажмите, чтобы открыть Проект -> ИИ."},
 {"Tier {} is used but has no [models.{}].", "Уровень модели {} используется, но [models.{}] не задан."},
 {"{} is not connected to this project.", "{} не подключён к этому проекту."},
@@ -167,23 +168,6 @@
 {"AI: API key in karkas.toml!", "ИИ: API-ключ в karkas.toml!"},
 {"AI: bad key variable", "ИИ: неверная переменная ключа"},
 // Karkas AI (ADR 0062).
-{"Karkas AI is not logged in: log in below or run karkas login.", "Karkas AI: вход не выполнен — войдите ниже или выполните karkas login."},
 {"Karkas AI: log in", "Karkas AI: войдите"},
-{"Karkas AI does the schema work (architect, orchestrator, navigators, adapt) on the Karkas Hub, so your own AI "
- "and its limits go to the code only. Optional: everything works with your own AI too.",
- "Karkas AI ведёт работу со схемой (архитектор, оркестратор, навигаторы, adapt) на Karkas Hub, а ваш ИИ и его лимиты "
- "уходят только на код. Необязательно: всё работает и с вашим ИИ."},
 {"Open {} and enter the code {}", "Откройте {} и введите код {}"},
-{"Logged in{} at {}", "Вход выполнен{} на {}"},
-{"Log out", "Выйти"},
-{"Logged out.", "Вы вышли."},
 {"Log in to Karkas AI", "Войти в Karkas AI"},
-{"Logged in.", "Вход выполнен."},
-{"The code expired: log in again.", "Код истёк: войдите снова."},
-{"Schema by Karkas AI, code by my AI", "Схему ведёт Karkas AI, код — мой ИИ"},
-{"Not available yet", "Пока недоступен"},
-{"Until Karkas AI opens, your own AI does the schema work: choose it for the roles architect, orchestrator and "
- "navigator below. A test Hub: karkas login --hub <url>.",
- "Пока Karkas AI не открыт, схемой занимается ваш ИИ: выберите его для ролей architect, orchestrator и navigator "
- "ниже. Тестовый Hub: karkas login --hub <url>."},
-{"(test Hub {})", "(тестовый Hub {})"},

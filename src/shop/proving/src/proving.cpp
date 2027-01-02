@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <iterator>
 #include <memory>
+#include <regex>
+#include <set>
+#include <string>
 #include <utility>
 
 #include "kk/analysis/cmake.hpp"
@@ -79,10 +82,55 @@ Result<std::string> run_example(const Example& e, const fs::path& tree, const fs
   return r->exit_code == 0 ? "" : "the example fails\n" + build::why_failed({.output = r->output, .lines = {}}, tree);
 }
 
+// "" = the tests of this variant of `t` pass and its example, which works with the real blocks, runs; a kit has the example alone. `bases`: what
+// the blocks it takes stand on.
+Result<std::string> fails(const Catalogue& c, const Node& t, const std::string& variant, const std::vector<std::string>& bases, const fs::path& folder) {
+  const TakeOptions how{.into = {}, .language = language_of(variant), .users = {}, .anyway = false, .bases = bases};
+  const auto refused = lay_alone(c, t, how, folder);
+  if (!refused) return std::unexpected(refused.error());
+  if (!refused->empty()) return "it cannot be taken\n" + base::join(*refused, "\n");
+  const auto cfg = project::load_config(folder);
+  if (!cfg) return std::unexpected(cfg.error());
+  const auto schema = project::load_schema(folder);
+  if (!schema) return std::unexpected(schema.error());
+  const auto* block = schema->find(t.block ? t.id : with_taken(c, t).front()->id);
+  if (block == nullptr) return std::string("it cannot be taken");
+  const auto place = folder / (t.block ? fs::path(block->dir) : fs::path(block->dir).parent_path() / t.id);  // a kit's example lies beside its blocks
+  const auto example = example_of(t, variant);
+  if (example.language == "cpp" && !example.files.empty()) {
+    if (const auto r = lay_example(c, t, example, folder); !r) return std::unexpected(r.error());
+  }
+  auto rig = build::make_rig(folder, *cfg);
+  if (!rig) return std::unexpected(rig.error());
+  const auto built = (*rig)->build();
+  if (!built) return std::unexpected(built.error());
+  if (!built->ok) return "it does not build\n" + built->summary;
+  const auto tests = (*rig)->tests();
+  if (!tests) return std::unexpected(tests.error());
+  int failed = 0;
+  std::string why;
+  for (const auto& test : *tests) {
+    if (!t.block || (!test.starts_with(block->dir + "/") && !test.starts_with(t.id + "/"))) continue;
+    const auto ran = (*rig)->run(test);
+    if (!ran) return std::unexpected(ran.error());
+    if (ran->passed) continue;
+    if (failed++ == 0) why = fmt::format("{}\n{}", test, build::why_failed(*ran, (*rig)->tree()));
+  }
+  if (failed > 0) return fmt::format("{} fail{}\n{}", failed == 1 ? "1 test" : fmt::format("{} tests", failed), failed == 1 ? "s" : "", why);
+  return example.files.empty() ? std::string() : run_example(example, (*rig)->tree(), place, VerifyOptions{}.example_time);
+}
+
 }  // namespace
 
 Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view variant, const fs::path& folder, const VerifyOptions& o) {
-  if (!n.block) return fail("shop", fmt::format("{} is a kit, it has no code of its own: verify its nodes", n.id));
+  if (!n.block) {
+    if (n.example(variant).empty() || with_taken(c, n).empty()) return fail("shop", fmt::format("{} is a kit without an example in {}: verify its nodes", n.id, variant));
+    const auto said = fails(c, n, std::string(variant), {}, folder);
+    if (!said) return std::unexpected(said.error());
+    Verified out{n.id, std::string(variant), {}, 0, {}, check_node(c, n)};
+    if (!said->empty()) out.problems.push_back(*said);
+    return out;
+  }
   if (n.files_of(variant).empty()) return fail("shop", fmt::format("{} has no code in {}", n.id, variant));
   Verified out{n.id, std::string(variant), n.hash(variant), 0, {}, check_node(c, n)};
   TakeOptions how{.into = {}, .language = language_of(variant), .users = {}};
@@ -132,10 +180,10 @@ Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view vari
   }
   if (failed) return out;
   if (!example.files.empty()) {
-    const auto wrong = run_example(example, (*rig)->tree(), folder / block->dir, o.example_time);
-    if (!wrong) return std::unexpected(wrong.error());
-    if (!wrong->empty()) {
-      out.problems.push_back(*wrong);
+    const auto fault = run_example(example, (*rig)->tree(), folder / block->dir, o.example_time);
+    if (!fault) return std::unexpected(fault.error());
+    if (!fault->empty()) {
+      out.problems.push_back(*fault);
       return out;
     }
   }
@@ -163,6 +211,65 @@ Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view vari
   return out;
 }
 
+namespace {
+
+// "argon2-cffi 25.1.0": a library the cards name and this computer has not, when that is why `said` was said.
+std::string not_here(const Catalogue& c, const Node& t, std::string_view language, const std::string& said) {
+  static const std::regex kModule("(?:No module named|Cannot find (?:package|module)) '([^']+)'");
+  static const std::regex kPackage("the block \\S+ needs ([A-Za-z0-9_.+-]+)");  // cmake/library.cmake
+  std::smatch m;
+  if (language == "cpp") return std::regex_search(said, m, kPackage) ? m[1].str() : "";
+  if (!std::regex_search(said, m, kModule)) return "";
+  const std::string module = m[1];
+  for (const auto* x : with_taken(c, t)) {
+    for (const auto& l : x->libs) {
+      const auto& name = l.import.empty() ? l.name : l.import;
+      const auto same = [&](const std::string& n) { return module == n || module.starts_with(n + ".") || module.starts_with(n + "/"); };
+      if (language_of(l.variant) == language && (same(name) || same(base::replace_all(name, "-", "_")))) return l.name + " " + l.version;
+    }
+  }
+  return "";
+}
+
+}  // namespace
+
+Result<std::vector<std::string>> verify_takers(const Catalogue& c, const Node& n, const fs::path& folder, const std::vector<std::string>& languages) {
+  std::vector<std::string> out;
+  std::set<std::string> both;
+  for (const auto& v : n.variants()) {
+    if (languages.empty() || std::ranges::contains(languages, language_of(v))) both.insert(language_of(v));
+  }
+  for (const auto* t : takers(c, n.id)) {
+    for (const auto& variant : t->block ? t->variants() : t->examples()) {
+      const auto language = language_of(variant);
+      if (!both.contains(language)) continue;
+      const std::string own = base_of(variant);
+      for (const auto& v : n.variants()) {  // each code of the new version, "python" and "python.sqlite"
+        const std::string on = base_of(v);
+        const auto have = [&](const Node& x, const std::string& base) { return std::ranges::contains(x.variants(), fmt::format("{}.{}", language, base)); };
+        if (language_of(v) != language || (on != own && have(on.empty() ? n : *t, on.empty() ? own : on))) continue;  // together they come only where both stand on it
+        std::vector<std::string> bases;
+        for (const auto& b : {on, own}) {
+          if (!b.empty() && !std::ranges::contains(bases, b)) bases.push_back(b);
+        }
+        const auto said = fails(c, *t, variant, bases, folder / base::replace_all(fmt::format("{}-{}-{}", t->id, variant, on), ".", "-"));
+        if (!said && said.error().code == "cancelled") return std::unexpected(said.error());
+        const auto text = said ? *said : said.error().message;
+        if (text.empty()) continue;
+        const auto beside = fmt::format("{} {}{}", n.id, n.version, on.empty() ? "" : " on " + on);
+        if (const auto lib = not_here(c, *t, language, text); !lib.empty()) {
+          out.push_back(fmt::format("{} {}: not tried with {}, {} is not installed here", t->id, variant, beside, lib));
+          continue;
+        }
+        if (!said) return std::unexpected(said.error());
+        const auto end = std::min(text.find('\n'), text.size());
+        out.push_back(fmt::format("{} {}: {} with {}{}", t->id, variant, text.substr(0, end), beside, text.substr(end)));
+      }
+    }
+  }
+  return out;
+}
+
 double Verified::noticed() const {
   int seen = 0, all = 0;
   for (const auto& g : gives) {
@@ -173,6 +280,11 @@ double Verified::noticed() const {
 }
 
 std::string to_text(const Verified& v) {
+  if (v.code.empty()) {  // of a kit
+    std::string said = fmt::format("{} ({}): its example {}\n", v.node, v.variant, v.problems.empty() ? "runs with the real blocks" : "does not show that its blocks work together");
+    for (const auto& p : v.problems) said += "  not to be believed yet: " + p + "\n";
+    return said;
+  }
   auto out = fmt::format("{} ({}): {} test{}", v.node, v.variant, v.tests, v.tests == 1 ? " passes" : "s pass");
   if (const double all = v.noticed(); all >= 0) out += fmt::format(", they notice {:.0f}% of the small wrong changes in its code", 100 * all);
   out += "\n";

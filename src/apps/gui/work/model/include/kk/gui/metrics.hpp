@@ -32,4 +32,7 @@ inline std::pair<double, double> base_block_size(const std::string& id, const st
   return {w, h};
 }
 
+// Of a block a change adds, drawn over the schema.
+inline std::pair<double, double> ghost_size(std::size_t ports) { return {220, 70 + 18 * static_cast<double>(ports)}; }
+
 }  // namespace kk::gui

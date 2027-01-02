@@ -1,5 +1,7 @@
 #include "kk/gui/export_dialog.hpp"
 
+#include "kk/gui/dialog_fit.hpp"
+
 #include <fmt/format.h>
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -211,7 +213,9 @@ void ExportDialog::draw_sending() {
   const float fs = ImGui::GetFontSize();
   const auto fit = static_cast<std::size_t>(std::ranges::count_if(blocks_, [](const auto& b) { return b.second.empty(); }));
   if (fit == 0 && error_.empty()) wrapped(tr("None of these blocks can go as it is, the reasons stand below"), theme::col(theme::kOrange));
-  ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, fs * 22));
+  // All of them where the window has the room; else the list scrolls, and the button under it stays.
+  const float above = ImGui::GetCursorPosY(), below = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y * 3 + ImGui::GetStyle().WindowPadding.y * 2;
+  ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, std::max(fs * 6, ImGui::GetMainViewport()->WorkSize.y * kDialogShare - above - below)));
   if (ImGui::BeginChild("blocks", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY)) {
     for (std::size_t i = 0; i < blocks_.size(); ++i) {
       const auto& [id, why] = blocks_[i];

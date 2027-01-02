@@ -3,7 +3,7 @@ by      karkas
 ru      включает новое для доли пользователей: один и тот же пользователь всегда видит одно и то же
 find    feature flag toggle rollout experiment gradual release ab test флаг функция включить доля пользователей постепенно эксперимент
 group   web
-version 1
+version 2
 not     it stores the shares only while the program runs: read them from your settings at the start
 not_ru  хранит доли, только пока программа работает: прочитайте их из своих настроек при запуске
 not     it counts nothing: how an experiment went is measured elsewhere
@@ -25,6 +25,8 @@ fn      enabled(flag, user) -> bool
 inv     a flag is on for about the share of the users it says, for none at 0 and for all at 1
 inv     a user gets the same answer every time and in every process, and stays in when the share grows
 inv     a flag nobody set is off
+note    share: 0 = off, 1 = on for all, 0.1 = for a tenth of the users
+note    user: what names a user and never changes, an id
 give    feature_flags.G1 computes(flag_state) ev=enabled,set
 give    feature_flags.G2 keeps(flag_state) ev=enabled
 give    feature_flags.G3 rejects(flag) @unknown ev=enabled

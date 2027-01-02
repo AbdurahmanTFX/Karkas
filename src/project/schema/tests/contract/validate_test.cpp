@@ -4,6 +4,7 @@
 #include <map>
 
 #include "kk/base/text.hpp"
+#include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/validate.hpp"
@@ -78,6 +79,38 @@ TEST_CASE("validate: E01 folder with blocks but without block.ksl") {
   auto e = with_code(project::check_schema(*s), "E01");
   REQUIRE(e.size() == 1);
   CHECK(e[0].message == "folder 'blocks/dsp' holds blocks but has no block.ksl");
+}
+
+TEST_CASE("validate: a folder among the blocks that cannot be read is said, the others are there (T-0043)") {
+  kk::test::TempDir d{"closed"};
+  kk::test::write(d / "project.ksl", "@project t\n");
+  kk::test::write(d / "blocks/app/block.ksl", "@block app\npurpose p\nkind entry\n");
+  const kk::test::ClosedFolder closed(d / "blocks/dsp"), inner(d / "blocks/group/inner");
+  auto s = project::load_schema(d.path());
+  REQUIRE(s);
+  CHECK(s->find("app") != nullptr);
+  if (!closed.works()) return;
+  auto e = with_code(project::check_schema(*s), "io");
+  REQUIRE(e.size() == 2);
+  CHECK(e[0].severity == 'W');
+  CHECK(e[0].message.starts_with("folder 'blocks/dsp' cannot be read: "));
+  CHECK(e[1].message.starts_with("folder 'blocks/group/inner' cannot be read: "));
+}
+
+TEST_CASE("validate: the folder of all blocks that cannot be read is an error, not a project without blocks (T-0043)") {
+  kk::test::TempDir d{"closed_blocks"};
+  kk::test::write(d / "project.ksl", "@project t\n");
+  auto s = project::load_schema(d.path());
+  REQUIRE(s);
+  CHECK(with_code(project::check_schema(*s), "io").empty());  // there is none yet
+  const kk::test::ClosedFolder closed(d / "blocks");
+  if (!closed.works()) return;
+  s = project::load_schema(d.path());
+  REQUIRE(s);
+  auto e = with_code(project::check_schema(*s), "io");
+  REQUIRE(e.size() == 1);
+  CHECK(e[0].severity == 'E');
+  CHECK(e[0].message.starts_with("folder 'blocks' cannot be read: "));
 }
 
 TEST_CASE("validate: E02 missing purpose or kind") {
@@ -190,13 +223,12 @@ TEST_CASE("validate: W03 too many children and too deep") {
   CHECK(w[1].message == "group has 10 children (more than 9)");
 }
 
-TEST_CASE("validate: W04 long purpose or 'and'") {
-  Proj p({{"a", "purpose read and write files\nkind leaf\nthread main\ninv x\n"},
+TEST_CASE("validate: W04 a long purpose, the word 'and' is no fault (ADR 0123)") {
+  Proj p({{"a", "purpose keeps the habits and the days\nkind leaf\nthread main\ninv x\n"},
           {"b", "purpose " + std::string(101, 'x') + "\nkind leaf\nthread main\ninv x\n"}});
   auto w = with_code(p.issues(), "W04");
-  REQUIRE(w.size() == 2);
-  CHECK(w[0].block == "a");
-  CHECK(w[1].message == "purpose is 101 characters long (more than 100)");
+  REQUIRE(w.size() == 1);
+  CHECK(w[0].message == "purpose is 101 characters long (more than 100)");
 }
 
 TEST_CASE("validate: W05 call cycle between leaves") {
@@ -213,6 +245,55 @@ TEST_CASE("validate: W15 the same block of the library twice") {
   const auto w = with_code(p.issues(), "W15");
   REQUIRE(w.size() == 1);
   CHECK(w[0].str() == "blocks/b/block.ksl:1:1: W W15 b: a is the block cache of the library too: one is enough, whoever calls this one can call that");
+}
+
+TEST_CASE("validate: W16 a language the project does not have, or that nobody tells (ADR 0120)") {
+  const auto says = [](const std::string& langs, const std::string& lines) {
+    test::TempDir d("langs");
+    test::write(d / "project.ksl", "@project p\nlang    " + langs + "\n");
+    test::write(d / "blocks/app/block.ksl", "@block app\npurpose p\nkind    entry\nthread  main\ncall    near:f\n");
+    test::write(d / "blocks/near/block.ksl", "@block near\n" + std::string(kLeaf) + "fn f() -> void\n");
+    test::write(d / "blocks/far/block.ksl", "@block far\n" + std::string(kLeaf) + "fn g() -> void\n" + lines);
+    const auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    std::string out;
+    for (const auto& i : project::check_schema(*s)) {
+      if (i.code == "W16") out += i.block + ": " + i.message + "\n";
+    }
+    return out;
+  };
+  CHECK(says("javascript python", "") == "far: javascript or python? No link and no file tells the language of this block: a line lang on its card does\n");
+  CHECK(says("javascript python", "lang python\n").empty());
+  CHECK(says("javascript python", "call near:f\n").empty());  // it runs with the one it calls
+  CHECK(says("javascript python", "lang rust\n") == "far: the project has no rust: add it to the line lang of project.ksl\n");
+  CHECK(says("javascript", "").empty());
+  CHECK(says("javascript typescript", "").empty());  // either will do
+  CHECK(says("auto", "lang python\n").empty());
+  CHECK(says("cpp python", "lang python\n").empty());  // it lies and is tested as Python, beside the C++ that CMake builds (ADR 0132)
+  CHECK(says("cpp python", "lang rust\n") == "far: the project has no rust: add it to the line lang of project.ksl\n");
+}
+
+TEST_CASE("schema: beside C++ a block is in the language its card says, or it is C++ (T-0022)") {
+  const auto loaded = [](const std::string& langs) {
+    test::TempDir d("langs");
+    test::write(d / "project.ksl", "@project p\nlang    " + langs + "\n");
+    const auto card = [&](const std::string& id, const std::string& kind, const std::string& more) { test::write(d / ("blocks/" + base::replace_all(id, ".", "/") + "/block.ksl"), "@block " + id + "\npurpose p\nkind    " + kind + "\n" + more); };
+    card("app", "entry", "thread  main\ncall    near:f\n");
+    card("near", "leaf", "thread any\nfn f() -> void\n");
+    card("tools", "group", "lang python\n");
+    card("tools.draw", "leaf", "thread any\ncall near:f\n");
+    card("tools.fast", "leaf", "thread any\nlang cpp\n");
+    card("cache", "leaf", "thread any\norigin shop:cache@1 lang=python\n");
+    const auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    std::string out;
+    for (const auto& b : s->blocks) {
+      if (b.has_code()) out += b.id + (project::flat_block(s->project, b) ? ":flat:" : ":") + b.language + " ";
+    }
+    return out;
+  };
+  CHECK(loaded("cpp python") == "app: cache:flat:python near: tools.draw:flat:python tools.fast: ");
+  CHECK(loaded("python") == "app:flat:python cache:flat:python near:flat:python tools.draw:flat:python tools.fast:flat:cpp ");
 }
 
 TEST_CASE("validate: W06 leaf without inv") {

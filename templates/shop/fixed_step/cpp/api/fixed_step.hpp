@@ -8,9 +8,10 @@ namespace fixed_step {
 
 class FixedStep {
  public:
-  explicit FixedStep(double dt, int most = 5);  // seconds of a step; steps after one frame at most
-  int advance(double elapsed);                  // seconds since the last frame; the steps to make now
-  double blend() const;                         // 0 to 1
+  // Seconds of a step, std::invalid_argument when they are not more than 0; steps after one frame at most.
+  explicit FixedStep(double dt, int most = 5);
+  int advance(double elapsed);  // seconds since the last frame; the steps to make now
+  double blend() const;         // 0 to 1
 
  private:
   double dt_;

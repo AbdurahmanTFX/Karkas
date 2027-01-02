@@ -103,6 +103,11 @@ TEST_CASE("finish: a ticket that asks for the build gets one agent for all broke
 
 TEST_CASE("finish: the repair goes on while it makes progress, on a stronger model when it makes none, and then says what is left") {
   Game g;
+  SUBCASE("with the models of karkas.toml") {}
+  SUBCASE("in the mode mcp, where it names none (T-0021)") {
+    g.cfg.agents_mode = "mcp";
+    g.cfg.models.clear();
+  }
   // physics is fixed and uncovers player; then nothing moves any more.
   g.tests.check_fn = states({broken({"physics"}), broken({"player"}), broken({"player"})});
   for (int i = 0; i < 3; ++i) g.model.tool("report", report("failed", "try " + std::to_string(i)));

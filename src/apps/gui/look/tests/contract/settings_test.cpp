@@ -47,6 +47,20 @@ TEST_CASE("settings are saved and loaded, sizes clamped") {
   unsetenv("XDG_CONFIG_HOME");
 }
 
+TEST_CASE("the settings are saved also where a project lies in a folder whose name is no UTF-8 (T-0035)") {
+  kk::test::TempDir dir;
+  setenv("XDG_CONFIG_HOME", dir.path().string().c_str(), 1);
+  GuiSettings s;
+  s.recent = {"/caf\xe9", "/two"};
+  s.palette = "nord";
+  CHECK(save_settings(s));
+  const auto l = load_settings();
+  CHECK(l.palette == "nord");
+  REQUIRE(l.recent.size() == 2);
+  CHECK(l.recent[1] == "/two");
+  unsetenv("XDG_CONFIG_HOME");
+}
+
 TEST_CASE("the layout file loses values that are not numbers (a saved Weight=-nan aborted the next column resize)") {
   std::string ini =
       "[Window][###tile_agents]\nPos=60,60\nSize=400,300\n\n"

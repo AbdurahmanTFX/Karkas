@@ -4,6 +4,7 @@
 // link error ("undefined reference to PilotStatisticsPanel::PilotStatisticsPanel") after every block was done.
 // Deterministic first: Karkas itself adds a block's file that no CMakeLists.txt names yet, next to a file of
 // the same folder that one names, in the list's order and format (one file per line, or files on one line).
+// A block of Karkas beside such code has a folder no list names: it goes behind the target its callers are in (docs/adr/0121).
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -15,6 +16,8 @@ namespace kk::build {
 // list names headers of that folder too. Returns one line per changed build file:
 // "source/CMakeLists.txt: PilotStatisticsPanel.cpp, PilotStatisticsPanel.h". A project without such a list (a
 // glob, another build system) is left alone.
+// The files of a block beside the imported code go to the target that compiles whoever uses it, else to the only program, with those of the
+// blocks it uses and with their api/ folders ("blocks/house/api (headers)"); not where that is more than one thing.
 std::vector<std::string> add_sources_to_build(const std::filesystem::path& root, const std::vector<std::string>& files);
 
 // The names a linker error line points at, most specific first: "undefined reference to

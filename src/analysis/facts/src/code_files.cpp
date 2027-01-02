@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <fmt/format.h>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <string_view>
@@ -13,10 +15,12 @@
 #include <vector>
 
 #include "kk/analysis/analyzer.hpp"
+#include "kk/analysis/commands.hpp"
 #include "kk/analysis/cpp_facts.hpp"
 #include "kk/base/hash.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
+#include "kk/project/config.hpp"
 #include "kk/project/ksl.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
@@ -45,8 +49,18 @@ std::string role_of(const project::Dirs& dirs, const fs::path& rel_in_block) {
   return "other";
 }
 
+// The includes of the C and C++ files, for what the build says of them; `wanted` false: there is no build to ask.
+struct Includes {
+  bool wanted = false;
+  std::vector<Source> sources;
+  void take(const std::string& path, std::string text) {
+    const auto* lang = wanted ? project::language_of(path) : nullptr;
+    if (lang != nullptr && lang->id == "cpp") sources.push_back({path, std::move(text)});
+  }
+};
+
 void add_files_under(const project::Schema& schema, const fs::path& dir, const std::string& block,
-                     const std::function<std::string(const fs::path&)>& role, std::vector<CodeFile>& out) {
+                     const std::function<std::string(const fs::path&)>& role, std::vector<CodeFile>& out, Includes& includes) {
   std::error_code ec;
   if (!fs::is_directory(dir, ec)) return;
   std::vector<fs::path> paths;
@@ -71,6 +85,7 @@ void add_files_under(const project::Schema& schema, const fs::path& dir, const s
     f.hash = base::xxh3_hex(*text);
     f.lines = static_cast<int>(std::count(text->begin(), text->end(), '\n'));
     f.skeleton = text->find(kSkeletonMarker) != std::string::npos;
+    includes.take(f.path, std::move(*text));
     out.push_back(std::move(f));
   }
 }
@@ -79,19 +94,29 @@ void add_files_under(const project::Schema& schema, const fs::path& dir, const s
 // .pyi, .d.ts, .mli) are its api, the rest its impl; a file of a language without headers is impl
 // whose public names the analyzer marks exported (ADR 0051). Listed files that are not code (data,
 // configuration; ADR 0027) belong to the block but are no code facts.
-void add_listed_files(const project::Schema& schema, const project::Block& b, std::vector<CodeFile>& out) {
+void add_listed_files(const project::Schema& schema, const project::Block& b, std::vector<CodeFile>& out, Includes& includes) {
   for (const auto& rel : b.file_list()) {
     auto p = schema.root / rel;
-    if (!project::is_code_file(p)) continue;
-    auto text = base::read_file(p);
-    if (!text) continue;  // E09 reports it
+    if (!project::is_code_file(p) && (b.box == project::Box::None || !project::is_page_file(p))) continue;
     CodeFile f;
     f.path = rel;
     f.block = b.id;
     f.role = project::is_interface_file(p) ? "api" : "impl";
+    if (b.box == project::Box::Closed) {
+      std::error_code ec;
+      const auto size = fs::file_size(p, ec);
+      if (ec) continue;
+      f.hash = fmt::format("{}@{}", size, fs::last_write_time(p, ec).time_since_epoch().count());
+      f.foreign = true;
+      out.push_back(std::move(f));
+      continue;
+    }
+    auto text = base::read_file(p);
+    if (!text) continue;  // E09 reports it
     f.hash = base::xxh3_hex(*text);
     f.lines = static_cast<int>(std::count(text->begin(), text->end(), '\n'));
     f.skeleton = text->find(kSkeletonMarker) != std::string::npos;
+    includes.take(f.path, std::move(*text));
     out.push_back(std::move(f));
   }
 }
@@ -101,12 +126,14 @@ void add_listed_files(const project::Schema& schema, const project::Block& b, st
 std::vector<CodeFile> collect_code_files(const project::Schema& schema) {
   std::vector<CodeFile> out;
   const auto& dirs = schema.project.dirs;
+  const auto cfg = project::load_config(schema.root).value_or(project::Config{});
+  Includes includes{find_compile_commands(schema.root, cfg).has_value(), {}};
   for (const auto& b : schema.blocks) {
     if (!b.has_code()) continue;
     auto dir = schema.root / b.dir;
     add_files_under(schema, dir, b.id, [&](const fs::path& p) { return role_of(dirs, p.lexically_relative(dir)); },
-                    out);
-    if (b.external()) add_listed_files(schema, b, out);
+                    out, includes);
+    if (b.external()) add_listed_files(schema, b, out, includes);
   }
   // Integration tests of groups: tests/integration/<group id>/ (12.3).
   auto integ = schema.root / "tests" / "integration";
@@ -115,10 +142,14 @@ std::vector<CodeFile> collect_code_files(const project::Schema& schema) {
     for (const auto& e : fs::directory_iterator(integ, ec)) {
       if (!e.is_directory(ec)) continue;
       std::string id = e.path().filename().string();
-      add_files_under(schema, e.path(), id, [](const fs::path&) { return std::string("test"); }, out);
+      add_files_under(schema, e.path(), id, [](const fs::path&) { return std::string("test"); }, out, includes);
     }
   }
   std::sort(out.begin(), out.end(), [](const CodeFile& a, const CodeFile& b) { return a.path < b.path; });
+  auto built = files_as_built(schema.root, cfg, includes.sources);
+  for (auto& f : out) {
+    if (const auto it = built.find(f.path); it != built.end()) f.build = std::make_shared<const FileBuild>(std::move(it->second));
+  }
   return out;
 }
 
@@ -177,9 +208,8 @@ std::string last_name(const std::string& name) {
   return at == std::string::npos ? name : name.substr(at + 2);
 }
 
-// What a declaration of `name` between these lines leaves to do: Body = a source file defines it, Child = `= 0`, whoever fulfils the
-// interface does, Nothing = `= default` and `= delete`.
-enum class Open { Nothing, Child, Body };
+}  // namespace
+
 Open open_part(const std::vector<std::string>& lines, const DefFact& d) {
   std::string text;
   for (int i = std::max(1, d.from); i <= d.to && i <= static_cast<int>(lines.size()); ++i) text += lines[static_cast<std::size_t>(i - 1)] + " ";
@@ -195,8 +225,6 @@ Open open_part(const std::vector<std::string>& lines, const DefFact& d) {
   return seen ? open : Open::Body;
 }
 
-}  // namespace
-
 bool whole_in_headers(const project::Schema& schema, const std::vector<CodeFile>& files, std::string_view block) {
   const auto* card = schema.find(std::string(block));
   if (card == nullptr) return false;
@@ -210,8 +238,8 @@ bool whole_in_headers(const project::Schema& schema, const std::vector<CodeFile>
     if (l == nullptr || (l->id != "cpp" && l->id != "c")) continue;
     const auto text = base::read_file(schema.root / f.path);
     if (f.skeleton || !text) return false;
-    const auto lines = base::split(*text, '\n');
-    for (const auto& d : analyze_cpp(*text, true).defs) {
+    const auto lines = base::split(*text, '\n', false);
+    for (const auto& d : analyze_cpp(*text, true, f.path).defs) {
       if (d.kind == "function") {
         bodies.push_back(d.name);
         written.insert(last_name(d.name));
@@ -253,7 +281,8 @@ std::string card_text_without_comments(project::Block b, bool formula) {
   if (!formula) b = project::without_formula(std::move(b));
   b.header = none;
   b.tail.clear();
-  for (auto* s : {&b.purpose, &b.kind_text, &b.thread, &b.est, &b.origin}) s->trivia = none;
+  for (auto* s : {&b.purpose, &b.kind_text, &b.thread, &b.est, &b.lang, &b.origin, &b.box_text}) s->trivia = none;
+  if (b.border) b.border->trivia = none;
   for (auto& p : b.ports) p.trivia = none;
   for (auto& c : b.calls) c.trivia = none;
   for (auto& u : b.uses) u.trivia = none;

@@ -51,7 +51,7 @@ void tests(CodeMap& m, CheckOutput& out) {
   for (const auto& b : m.schema.blocks) {
     if (b.kind != project::BlockKind::Leaf || b.external()) continue;  // imported code has its own tests (or none)
     // Outside C/C++ the worker writes the tests with the code, in tests/unit/ (docs/adr/0086).
-    const bool flat = project::flat_blocks(m.schema.project) || without_headers(m.facts.files, b.id);
+    const bool flat = project::flat_block(m.schema.project, b) || without_headers(m.facts.files, b.id);
     const auto contract = "/" + m.schema.project.dirs.tests + "/contract/";
     bool tested = std::any_of(m.facts.files.begin(), m.facts.files.end(), [&](const CodeFile& f) {
       return f.block == b.id && (flat ? f.role == "test" : base::contains(f.path, contract));
@@ -64,9 +64,10 @@ void tests(CodeMap& m, CheckOutput& out) {
 
 void pages(CodeMap& m, CheckOutput& out) {
   // Elsewhere a server or a build decides where the files of a page are: a hint.
-  const char page_severity = project::is_page_project(m.schema.project) ? 'E' : 'W';
+  const char page_severity = project::is_page_project(m.schema.project) && !m.schema.project.mixed_page ? 'E' : 'W';
   for (const auto& f : m.facts.files) {
     if (!project::is_html_file(f.path) || f.block.empty()) continue;
+    if (const auto* b = m.schema.find(f.block); b != nullptr && b->box != project::Box::None) continue;
     for (const auto& r : project::page_refs(base::read_file(m.schema.root / f.path).value_or(""))) {
       const auto to = project::page_ref_file(f.path, r.target);
       if (to.empty()) continue;
@@ -93,7 +94,8 @@ void orphans(CodeMap& m, CheckOutput& out) {
       add(out, "D06", 'W', f.block, project::in_own_folders("code file outside api/, impl/, tests/, mocks/ of its block", m.schema.project.dirs), f.path, 0);
     }
   }
-  std::error_code ec;
+  if (std::ranges::any_of(m.schema.blocks, [](const project::Block& b) { return b.box == project::Box::Open; })) return;  // nobody has sorted this project's files yet
+  std::error_code ec, failed;  // failed: a folder nobody may look into, nothing is known of it
   auto root = m.schema.root;
   // An imported project: what import leaves out on purpose (test folders, test programs, vendored code)
   // is no orphan (docs/adr/0048).
@@ -106,7 +108,7 @@ void orphans(CodeMap& m, CheckOutput& out) {
     if (it->is_directory(ec)) {
       auto rel = base::rel_str(root, p);
       // A project of its own, or a node of the shop: code for other projects (docs/adr/0096).
-      bool other_project = p != root && (fs::exists(p / "project.ksl") || fs::exists(p / "node.ksl"));
+      bool other_project = p != root && (fs::exists(p / "project.ksl", failed) || fs::exists(p / "node.ksl", failed));
       // tests/integration holds the tests of groups, tests/support the helpers the tests of several blocks share.
       if (name.starts_with(".") || project::is_build_dir(p) || name == "_deps" || name == "third_party" ||
           name == "external" || name == "node_modules" || rel == "cmake" || rel == "tests/integration" ||
@@ -132,7 +134,7 @@ void orphans(CodeMap& m, CheckOutput& out) {
 
 void generated_build(CodeMap& m, CheckOutput& out) {
   auto cm = m.schema.root / "CMakeLists.txt";
-  if (fs::exists(cm)) {
+  if (std::error_code ec; fs::exists(cm, ec)) {
     auto text = base::read_file(cm);
     if (text) {
       auto h = cmake_hashes(*text);

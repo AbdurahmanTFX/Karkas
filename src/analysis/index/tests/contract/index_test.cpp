@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "kk/analysis/code_files.hpp"
+#include "kk/analysis/commands.hpp"
 #include "kk/analysis/watch.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/state.hpp"
@@ -305,6 +306,83 @@ TEST_CASE("index: the facts of another index are taken, only the files that diff
   CHECK_FALSE(fs::exists(a / "missing.db"));
 }
 
+// The name says which language the code is in, the folder what other blocks see of it (docs/adr/0051).
+TEST_CASE("index: two files with the same text and other names are read each by its name") {
+  struct Names : analysis::ICodeAnalyzer {
+    std::vector<std::string> read;
+    analysis::FileFacts analyze(const analysis::CodeFile& f, std::string_view) override {
+      read.push_back(f.path);
+      analysis::FileFacts out;
+      out.symbols.push_back({f.role + fs::path(f.path).extension().string(), "var", 1});
+      return out;
+    }
+    analysis::CheckOutput check(const project::Schema&, const analysis::IndexFacts&) override { return {}; }
+  };
+  test::FixtureCopy p("wavkit");
+  const std::string ring = "blocks/stream/ring/";
+  for (const char* f : {"impl/same.c", "impl/same.cpp", "api/same.h", "impl/again.c"}) test::write(p / (ring + f), "int f(int class);\n");
+  Names reader;
+  auto idx = open_index(p.path());
+  for (const bool again : {false, true}) {
+    REQUIRE(idx->update({again, &reader}));
+    std::string out;
+    auto s = idx->db().q("SELECT file, name FROM symbols WHERE file LIKE '%same.%' OR file LIKE '%again.%' ORDER BY 1");
+    while (s.step()) out += s.text(0).substr(ring.size()) + " " + s.text(1) + "\n";
+    CHECK(out == "api/same.h api.h\nimpl/again.c impl.c\nimpl/same.c impl.c\nimpl/same.cpp impl.cpp\n");
+  }
+  // A file that only got another name is read anew.
+  fs::rename(p / (ring + "impl/again.c"), p / (ring + "impl/again.cc"));
+  REQUIRE(idx->update({false, &reader}));
+  auto s = idx->db().q("SELECT name FROM symbols WHERE file LIKE '%again.cc'");
+  REQUIRE(s.step());
+  CHECK(s.text(0) == "impl.cc");
+  CHECK(idx->cached_facts(analysis::collect_code_files(*idx->schema()), &reader).facts.at(ring + "api/same.h").symbols.at(0).name == "api.h");
+}
+
+// Its language comes from the build, which may change while the file does not (docs/adr/0133).
+TEST_CASE("index: a file is read again when the build says something else of it, and only then") {
+  struct Langs : analysis::ICodeAnalyzer {
+    std::vector<std::string> read;
+    analysis::FileFacts analyze(const analysis::CodeFile& f, std::string_view) override {
+      read.push_back(f.path);
+      analysis::FileFacts out;
+      out.symbols.push_back({"lang_" + (f.build ? f.build->lang : ""), "var", 1});
+      return out;
+    }
+    analysis::CheckOutput check(const project::Schema&, const analysis::IndexFacts&) override { return {}; }
+  };
+  test::FixtureCopy p("wavkit");
+  const std::string ring = "blocks/stream/ring/";
+  test::write(p / (ring + "impl/low.c"), "#include \"low.h\"\n");
+  test::write(p / (ring + "impl/low.h"), "int low(int n);\n");
+  Langs reader;
+  auto idx = open_index(p.path());
+  const auto header = [&] {
+    auto s = idx->db().q("SELECT name FROM symbols WHERE file LIKE '%impl/low.h'");
+    return s.step() ? s.text(0) : std::string();
+  };
+  const auto compile = [&](const std::string& with) {
+    test::write(p / "build/compile_commands.json", "[{\"directory\": \"" + p.path().generic_string() + "\", \"file\": \"" + ring + "impl/low.c\", \"command\": \"" + with + " -c " + ring + "impl/low.c\"}]");
+  };
+  REQUIRE(idx->update({false, &reader}));
+  CHECK(header() == "lang_");
+  reader.read.clear();
+  compile("cc");
+  REQUIRE(idx->update({false, &reader}));
+  CHECK(header() == "lang_c");
+  CHECK(reader.read == std::vector<std::string>{ring + "impl/low.h"});  // the name of low.c says it already
+  reader.read.clear();
+  compile("cc -O2 -DLEVEL=3");  // nothing that changes how it is read
+  REQUIRE(idx->update({false, &reader}));
+  CHECK(reader.read.empty());
+  compile("c++");
+  REQUIRE(idx->update({false, &reader}));
+  CHECK(header() == "lang_cpp");
+  fs::remove(p / "build/compile_commands.json");
+  REQUIRE(idx->update({false, &reader}));
+  CHECK(header() == "lang_");
+}
+
 TEST_CASE("index: corrupted index.db is recreated automatically and Db::q never aborts on bad SQL") {
   test::FixtureCopy p("wavkit");
   {
@@ -320,4 +398,92 @@ TEST_CASE("index: corrupted index.db is recreated automatically and Db::q never 
   auto st = update(*reopened);
   CHECK(st.changed);
   CHECK(st.blocks == 17);
+}
+
+TEST_CASE("index: a closed box is of others, its files are listed and have no facts (ADR 0124)") {
+  test::TempDir d{"idx_box"};
+  test::write(d / "project.ksl", "@project old\nlang    cpp\n");
+  test::write(d / "a.c", "int mine(void) { return 1; }\n");
+  test::write(d / "libs/win/win.c", "int window(void) { return 1; }\n");
+  test::write(d / "blocks/code/block.ksl", "@block code\npurpose old code\nkind leaf\nthread any\nfiles ./\nbox open\n");
+  test::write(d / "blocks/win/block.ksl", "@block win\npurpose windows\nkind leaf\nthread any\nfiles libs/win/\nbox closed\n");
+  struct Read : analysis::ICodeAnalyzer {
+    std::vector<std::string> files;
+    analysis::FileFacts analyze(const analysis::CodeFile& f, std::string_view) override {
+      files.push_back(f.path);
+      analysis::FileFacts out;
+      out.symbols.push_back({"one", "function", 1});
+      return out;
+    }
+    analysis::CheckOutput check(const project::Schema&, const analysis::IndexFacts&) override { return {}; }
+  } read;
+  auto idx = open_index(d.path());
+  REQUIRE(idx->update({false, &read}));
+  CHECK(read.files == std::vector<std::string>{"a.c"});
+  CHECK(idx->snapshot().block("code")->status == "implemented");
+  CHECK(idx->snapshot().block("win")->status == "foreign");
+  auto count = [&](const char* sql) {
+    auto s = idx->db().q(sql);
+    return s.step() ? s.i64(0) : -1;
+  };
+  CHECK(count("SELECT COUNT(*) FROM files WHERE block='win'") == 1);
+  CHECK(count("SELECT COUNT(*) FROM symbols WHERE block='win'") == 0);
+  CHECK(count("SELECT COUNT(*) FROM symbols WHERE block='code'") == 1);
+  CHECK(count("SELECT COUNT(*) FROM drift") == 0);
+}
+
+TEST_CASE("index: what a function writes and whether other files see it is kept with its facts (ADR 0124)") {
+  struct Once : analysis::ICodeAnalyzer {
+    int read = 0;
+    analysis::FileFacts analyze(const analysis::CodeFile&, std::string_view) override {
+      ++read;
+      analysis::DefFact d{.name = "up", .kind = "function", .from = 1, .to = 2, .hash = "h"};
+      d.writes = {"g_n"};
+      d.hidden = true;
+      analysis::FileFacts out;
+      out.defs = {d};
+      return out;
+    }
+    analysis::CheckOutput check(const project::Schema&, const analysis::IndexFacts&) override { return {}; }
+  };
+  test::TempDir d("index_writes");
+  test::write(d / "project.ksl", "@project x\nlang    cpp\n");
+  test::write(d / "a.c", "int x;\n");
+  test::write(d / "blocks/code/block.ksl", "@block code\npurpose all\nkind    leaf\nthread  any\nfiles   ./\nbox     open\n");
+  Once first, second;
+  REQUIRE(open_index(d.path())->update({false, &first}));
+  const auto s = project::load_schema(d.path());
+  REQUIRE(s);
+  const auto facts = open_index(d.path())->cached_facts(analysis::collect_code_files(*s), &second);
+  CHECK(first.read == 1);
+  CHECK(second.read == 0);  // from the file of the index
+  const auto& up = facts.facts.at("a.c").defs.at(0);
+  CHECK(up.writes == std::vector<std::string>{"g_n"});
+  CHECK(up.hidden);
+}
+
+TEST_CASE("index: bytes that are no UTF-8 in the names of a file end nothing, and a later run reads what the first one used") {
+  struct Once : analysis::ICodeAnalyzer {
+    std::string checked;  // the name the checks were given
+    analysis::FileFacts analyze(const analysis::CodeFile&, std::string_view) override {
+      analysis::FileFacts out;
+      out.symbols.push_back({"caf\xe9", "var", 1});
+      out.refs.push_back({1, "include", "\xc3.h"});
+      out.defs.push_back({.name = "caf\xe9", .kind = "data", .from = 1, .to = 1, .hash = "h"});
+      return out;
+    }
+    analysis::CheckOutput check(const project::Schema&, const analysis::IndexFacts& f) override {
+      checked = f.facts.at("a.c").symbols.at(0).name;
+      return {};
+    }
+  } first, second;
+  test::TempDir d("index_bytes");
+  test::write(d / "project.ksl", "@project x\nlang    cpp\n");
+  test::write(d / "a.c", "int x;\n");
+  test::write(d / "blocks/code/block.ksl", "@block code\npurpose all\nkind    leaf\nthread  any\nfiles   ./\nbox     open\n");
+  REQUIRE(open_index(d.path())->update({false, &first}));
+  test::write(d / "blocks/code/block.ksl", "@block code\npurpose the whole code\nkind    leaf\nthread  any\nfiles   ./\nbox     open\n");
+  REQUIRE(open_index(d.path())->update({false, &second}));  // from the file of the index
+  CHECK(first.checked == "caf\xef\xbf\xbd");
+  CHECK(second.checked == first.checked);
 }

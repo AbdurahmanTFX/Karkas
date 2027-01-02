@@ -1,0 +1,12 @@
+@change C-0147
+from    mcp
+reason  What the review of ADR 0128 to 0131 found: a build fitted once its file is there, own commands kept, an AI started without the session of another
+status  approved
+--- diff
+~ @block edit.init
++ fn fit_build(root) -> Result<bool>
++ inv a command the person wrote is never lost by a choice of language or build: it is kept beside the new one and can come back
+~ @block build.testing
++ call edit.init:fit_build
+~ @block base.os
++ fn ai_session_variables() -> vector<string>

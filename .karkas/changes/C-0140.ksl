@@ -1,0 +1,11 @@
+@change C-0140
+from    mcp
+reason  Files for Claude Code from the roles (ADR 0126)
+status  approved
+--- diff
+~ @block project.roles
++ fn      role_text(role) -> string
+~ @block edit.init
++ fn      renew_claude_agents(root, cfg) -> Result<GenResult>
++ use     project.roles
++ inv     a file for Claude Code without the mark of Karkas is not touched

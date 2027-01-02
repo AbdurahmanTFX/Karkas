@@ -446,6 +446,21 @@ TEST_CASE("library: a model is asked by Enter, about what is described, and by n
   for (int i = 0; i < 3; ++i) (void)w.screen.frame(900, [&] { w.panel.draw_list(other, true), w.panel.draw_page(other); });
 }
 
+TEST_CASE("library: where the user's AI does the work the description goes to its chat, no model is asked (ADR 0128)") {
+  const test::TempDir p;
+  python_project(p);
+  Window w(p.path(), "", fake_cli(p));
+  w.s.tool = true;
+  ImGui::SetClipboardText("");
+  w.type("keeps pages", 900);
+  w.enter(900);
+  for (int i = 0; i < 20; ++i) (void)w.draw(900);
+  CHECK_FALSE(std::filesystem::exists(p / "asked"));
+  const std::string handed = ImGui::GetClipboardText();
+  CHECK_MESSAGE(base::contains(handed, "kk_shop"), handed);
+  CHECK_MESSAGE(base::contains(handed, "\nkeeps pages"), handed);
+}
+
 TEST_CASE("library: a small button in the upper right corner brings the library up to date, and one word says that it did") {
   const test::TempDir p;
   python_project(p);

@@ -4,6 +4,7 @@
 
 #include "kk/analysis/snapshot.hpp"
 #include "kk/base/error.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
 
 namespace kk::gui {
@@ -93,7 +94,7 @@ VoidResult save_cleared(const std::filesystem::path& project_root, const Cleared
   json j = {{"tickets", c.tickets}, {"tickets_before", c.tickets_before}, {"runs", c.runs},
             {"runs_before", c.runs_before}, {"tests", c.tests},           {"tests_before", c.tests_before},
             {"changes", c.changes}};
-  return base::write_file(cleared_path(project_root), j.dump(2) + "\n");
+  return base::write_file(cleared_path(project_root), base::dump_json(j, 2) + "\n");
 }
 
 }  // namespace kk::gui

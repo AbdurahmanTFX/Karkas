@@ -3,20 +3,20 @@ by      karkas
 ru      журнал: одна запись — одна строка, секреты скрыты, последние строки под рукой после ошибки
 find    log logging trace debug journal levels secrets журнал лог логирование отладка уровни секреты
 group   work
-version 1
+version 2
 not     it opens no file and turns none over: the sink does
 not_ru  не открывает и не меняет файлы: это делает получатель
-not     it hides fields by their names only: a password inside the message is written
-not_ru  прячет поля только по их именам: пароль внутри самого сообщения будет записан
+not     it hides fields by their names only: a password inside the message, or inside of an object given as a value, is written
+not_ru  прячет поля только по их именам: пароль внутри сообщения или внутри объекта, данного как значение, будет записан
 not     it has no locks: with several threads the caller holds one
 not_ru  не имеет блокировок: при нескольких потоках её держит тот, кто зовёт
 G1      до получателя доходят только сообщения выбранного уровня и важнее
 G2      последние строки всех уровней под рукой для отчёта об ошибке, даже если запись не удалась
 G3      значение поля с секретным именем никогда не пишется
 G4      сообщение занимает одну строку, что бы в нём ни было: вторую не подделать
-checked cpp code=15c54fefa7bcf2cb all=1.00 G1=0.43 G2=0.62 G3=0.71 G4=0.43
-checked javascript code=aaa758a8a263445c all=1.00 G1=0.50 G2=0.71 G3=0.75 G4=0.62
-checked python code=1e0dbd96c52177f3 all=1.00 G1=0.75 G2=0.60 G3=0.80 G4=0.60
+checked cpp code=75eea8bf0f052b0e all=1.00 G1=0.43 G2=0.62 G3=0.71 G4=0.43
+checked javascript code=80e2856cd30a1ff3 all=1.00 G1=0.40 G2=0.83 G3=0.88 G4=0.62
+checked python code=7911893b70d77786 all=1.00 G1=0.75 G2=0.60 G3=1.00 G4=0.67
 
 @block logger
 purpose writes what happened as one line a message, without secrets; the last lines stay at hand
@@ -29,6 +29,9 @@ inv     only messages of the chosen level and above reach the sink
 inv     the last lines of every level are kept for the report of an error, also when the sink fails
 inv     the value of a field with a secret name is never written
 inv     a message is one line whatever it holds, nobody forges a second one
+note    level: debug, info, warn or error; another word is an error (ValueError, RangeError)
+note    sink: gets a line; what goes wrong in it is not told. In Python it is no async function, it would never run
+note    fields: names and values: { name: value } in JavaScript, pairs of texts in C++, named arguments in Python, where none can be called self, level or message. A value is a text, a number or true and false
 give    logger.G1 limits(log_level) ev=log
 give    logger.G2 keeps(log_line) ev=last,log
 give    logger.G3 drops(secret_value) ev=log
@@ -37,5 +40,6 @@ proof   logger.G1 "only the chosen level and above are written"
 proof   logger.G2 "the last lines of every level are kept"
 proof   logger.G2 "a sink that fails disturbs nobody"
 proof   logger.G3 "the value of a secret field is not written"
+proof   logger.G3 "the words of secrets are the same in big letters"
 proof   logger.G4 "a line has its time, level, message and fields"
 proof   logger.G4 "a message is one line whatever it holds"

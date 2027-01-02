@@ -29,13 +29,13 @@ constexpr float kHead = static_cast<float>(layout::kFrameTitle) - kPad;
 using Rects = std::map<std::string, ImRect>;
 
 // Around the current rectangles of their blocks, so they follow when blocks are moved. `groups`: the deepest first.
-Rects frame_rects(const Model& m, const std::vector<const layout::Box*>& groups) {
+Rects frame_rects(const Frame& f, const std::vector<const layout::Box*>& groups) {
   Rects rects;
   for (const auto* g : groups) {
     const std::string inside = g->id + ".";
     ImRect r(ImVec2(FLT_MAX, FLT_MAX), ImVec2(-FLT_MAX, -FLT_MAX));
     bool any = false;
-    for (const auto& n : m.graph.nodes) {
+    for (const auto& n : f.m.graph.nodes) {
       if (!n.id.starts_with(inside)) continue;
       auto nid = hid("node:" + n.id);
       ImVec2 pos = ed::GetNodePosition(nid);
@@ -43,6 +43,12 @@ Rects frame_rects(const Model& m, const std::vector<const layout::Box*>& groups)
       if (size.x <= 0) size = ImVec2(static_cast<float>(n.w), static_cast<float>(n.h));
       r.Add(pos);
       r.Add(ImVec2(pos.x + size.x, pos.y + size.y));
+      any = true;
+    }
+    for (const auto* added : f.ghost.blocks) {  // by the change shown over the schema
+      if (!added->id.starts_with(inside)) continue;
+      const auto& b = f.places.at("ghost:" + added->id);
+      r.Add(ImRect(b.a, b.b));
       any = true;
     }
     for (const auto& [id, inner] : rects) {
@@ -143,12 +149,12 @@ void draw_group_frames(Frame& f, const State& s, const std::string& hover_unit) 
     if (b.group) groups.push_back(&b);
   }
   std::stable_sort(groups.begin(), groups.end(), [](const layout::Box* a, const layout::Box* b) { return a->depth > b->depth; });
-  const Rects rects = frame_rects(f.m, groups);
+  const Rects rects = frame_rects(f, groups);
 
   const ImVec2 mouse = ImGui::GetMousePos();
   auto under = std::find_if(groups.begin(), groups.end(), [&](const layout::Box* g) {
     auto it = rects.find(g->id);
-    if (it == rects.end()) return false;
+    if (it == rects.end() || f.snap.block(g->id) == nullptr) return false;  // a group a change adds is none yet: nothing to choose or to close
     const ImRect& r = it->second;
     return mouse.x >= r.Min.x && mouse.x < r.Max.x && mouse.y >= r.Min.y && mouse.y < r.Max.y;
   });
@@ -159,7 +165,7 @@ void draw_group_frames(Frame& f, const State& s, const std::string& hover_unit) 
 
   for (auto g = groups.rbegin(); g != groups.rend(); ++g) {  // outer frames first
     auto it = rects.find((*g)->id);
-    if (it != rects.end()) GroupFrame(f, s, it->first, it->second, hover_unit.empty()).draw();
+    if (it != rects.end()) GroupFrame(f, s, it->first, it->second, hover_unit.empty() && f.snap.block(it->first) != nullptr).draw();
   }
   if (!f.header_hit.empty()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 }

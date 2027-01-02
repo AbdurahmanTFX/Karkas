@@ -11,6 +11,7 @@
 #include "kk/models/clients.hpp"
 #include "kk/models/discover.hpp"
 #include "kk/project/config.hpp"
+#include "kk/test/own_agents.hpp"
 #include "kk/test/http.hpp"
 #include "kk/test/support.hpp"
 
@@ -19,6 +20,7 @@ using namespace kk::test;
 using json = nlohmann::json;
 
 TEST_CASE("discover: detects API keys, local servers and MCP clients without network") {
+  const test::OwnAgents on;
   test::TempDir tmp{"disc"};
   auto home = tmp.path() / "home";
   auto cfg_home = tmp.path() / "cfg";

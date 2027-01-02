@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "kk/base/error.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
 #include "kk/models/clients.hpp"
@@ -32,7 +33,7 @@ using json = nlohmann::json;
 std::string generic_mcp_snippet(const fs::path& project_root, const std::function<std::string(const std::string&)>& find_exe) {
   std::string kbin = karkas_cli_path(find_exe);
   json j = {{"mcpServers", {{"karkas", {{"command", kbin}, {"args", {"--project", project_root.string(), "mcp"}}}}}}};
-  return j.dump(2) + "\n";
+  return base::dump_json(j, 2) + "\n";
 }
 
 Result<McpConnectResult> connect_mcp_client(const fs::path& project_root, std::string_view client_id, const DiscoverOptions& env,
@@ -127,12 +128,19 @@ Result<McpConnectResult> connect_mcp_client(const fs::path& project_root, std::s
   if (id == "claude") {
     if (auto h = set_claude_hooks(root, kbin); h) {
       out.summary += "; hooks in .claude/settings.json: a new chat starts with where the work stands (`karkas now`), a long one is said, a big code "
-                     "file is read in pieces";
+                     "file is read in pieces, each message takes a snapshot (`karkas undo`)";
     } else {
       out.next_step += fmt::format("\nThe hook that tells a new chat where the work stands was not written ({}): add a SessionStart hook "
                                    "with the command {}",
                                    h.error().message, hook_command(kbin, kClaudeHooks[0]));
     }
+  }
+
+  // Where the AI of the user does the work Karkas has no agents of its own, so no tier for them (docs/adr/0123).
+  if (const auto cfg = project::load_config(root); cfg && cfg->tool()) {
+    for (const std::string_view then : {", then say:", ", then ask", "; then ask", " and ask it"}) out.next_step = out.next_step.substr(0, out.next_step.find(then));
+    out.next_step += ", then tell it in its own chat what you want done.";
+    return out;
   }
 
   // A selectable MCP tier [models.mcp_<client>] for any level, block or role (ADR 0055). Its model stays the user's:
@@ -282,6 +290,11 @@ std::vector<McpRepair> repair_mcp_entries(const fs::path& project_root, const Di
     out.push_back(std::move(r));
   }
   return out;
+}
+
+bool keeps_by_hook(const std::filesystem::path& project_root, std::string_view client_id) {
+  const auto text = client_id == "claude" ? base::read_file(claude_settings(project_root)) : Result<std::string>();
+  return text && base::contains(*text, kSnapshotHook);
 }
 
 VoidResult set_claude_chat_model(const std::filesystem::path& project_root, const std::string& model) {

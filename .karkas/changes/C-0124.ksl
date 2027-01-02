@@ -1,0 +1,11 @@
+@change C-0124
+from    mcp
+reason  Existing code becomes one box at the import (ADR 0124)
+status  approved
+--- diff
+~ @block edit.import
++ fn      foreign_folders(root) -> vector<ForeignFolder>
++ call    project.schema:fill_boxes
++ inv     in mode tool the code becomes one open box, the folders of others closed ones
+~ @block apps.gui.pages
++ call    edit.cards:apply_diff

@@ -6,6 +6,8 @@
 #include <cctype>
 #include <optional>
 
+#include "enter_blocks.hpp"
+
 namespace kk::build {
 
 namespace fs = std::filesystem;
@@ -170,6 +172,8 @@ std::vector<std::string> add_sources_to_build(const fs::path& root, const std::v
     if (!base::write_file(h.list, base::join(h.lines, "\n") + (h.newline_at_end ? "\n" : ""))) continue;
     added.emplace_back(h.list, entry);
   }
+  // A block beside the imported code has a folder of its own, which no list names yet (docs/adr/0121).
+  std::ranges::move(enter_blocks(root, files), std::back_inserter(added));
   // One line per build file, in the order of the additions.
   std::vector<fs::path> order;
   for (const auto& [list, entry] : added) {
@@ -178,7 +182,7 @@ std::vector<std::string> add_sources_to_build(const fs::path& root, const std::v
   for (const auto& list : order) {
     std::vector<std::string> entries;
     for (const auto& [l, e] : added) {
-      if (l == list) entries.push_back(e);
+      if (l == list && !std::ranges::contains(entries, e)) entries.push_back(e);  // two targets of it may have got the same
     }
     report.push_back(fs::relative(list, root).generic_string() + ": " + base::join(entries, ", "));
   }

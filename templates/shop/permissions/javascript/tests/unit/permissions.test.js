@@ -42,6 +42,23 @@ test('permissions.G1 what was taken back is not allowed any more', () => {
   assert.equal(p.can('editor', 'notes.edit'), false);
 });
 
+test('permissions.G1 a role that was taken out counts no more', () => {
+  const p = new Permissions();
+  p.grant('reader', 'notes.read');
+  p.grant('editor', 'notes.edit');
+  p.include('editor', 'reader');
+  p.include('ann', 'editor');
+  assert.equal(p.exclude('ann', 'reader'), false); // ann has it only through editor
+  assert.equal(p.can('ann', 'notes.read'), true);
+  assert.equal(p.exclude('ann', 'editor'), true);
+  assert.equal(p.exclude('ann', 'editor'), false);
+  assert.equal(p.exclude('nobody', 'editor'), false);
+  assert.equal(p.can('ann', 'notes.edit'), false);
+  assert.equal(p.can('ann', 'notes.read'), false);
+  assert.equal(p.can('editor', 'notes.read'), true);
+  assert.equal(p.include('editor', 'ann'), true); // no circle any more
+});
+
 test('permissions.G2 what nobody named is refused', () => {
   const p = new Permissions();
   assert.equal(p.can('editor', 'notes.edit'), false);

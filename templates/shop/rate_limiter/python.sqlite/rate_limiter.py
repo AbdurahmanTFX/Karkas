@@ -1,5 +1,6 @@
 """Lets so many requests a second pass for each key (a token bucket) and says how long the others wait. In a file of SQLite: several processes
 keep to one rate together, and a restart gives nobody a new share. No locks: one thread, or one RateLimiter a thread."""
+import math
 import sqlite3
 import time
 import weakref
@@ -10,6 +11,8 @@ _ROUNDING = 1e-9
 class RateLimiter:
     def __init__(self, rate, burst, clock=time.time, path=":memory:"):
         """`rate` requests a second, `burst` at once after a rest. `path`: the file; without one the limiter is for this program alone."""
+        if not (rate > 0 and burst >= 1 - _ROUNDING and burst < math.inf):  # nobody would ever pass
+            raise ValueError(f"rate is more than 0 and burst at least 1, not {rate} and {burst}")
         self._rate = rate
         self._burst = burst
         self._clock = clock

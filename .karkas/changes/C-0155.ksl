@@ -1,0 +1,19 @@
+@change C-0155
+from    mcp
+reason  The reader of includes in the drift and the index ask what the build says; the signatures follow the code
+status  approved
+--- diff
+~ @block analysis.commands
+- purpose what the project's own build says of each C and C++ file: its language, its folders for includes, its macros
++ purpose what the project's own build says of each C and C++ file: language, folders, macros
+- fn      find_compile_commands(root, cfg) -> optional<path>
++ fn      find_compile_commands(root, cfg) -> std::optional<std::filesystem::path>
++ fn      includes_in(text) -> vector<string>
++ fn      language_by_name(file) -> string
+~ @block analysis.drift
++ use     analysis.commands
+~ @block analysis.index
++ use     analysis.commands
+~ @block analysis.facts
+- fn      analyze_cpp(content, api, file) -> FileFacts
++ fn      analyze_cpp(content, api, file, build) -> FileFacts

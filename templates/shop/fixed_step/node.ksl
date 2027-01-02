@@ -3,7 +3,7 @@ by      karkas
 ru      делит время кадров на равные шаги: игра идёт одинаково на быстрой и медленной машине
 find    game loop fixed timestep tick frame delta physics simulation игра игровой цикл шаг кадр физика симуляция
 group   game
-version 2
+version 3
 not     it measures no time and does not wait: the frame time comes from your window library
 not_ru  не измеряет время и не ждёт: время кадра даёт ваша библиотека окна
 not     it knows nothing of what a step does: moving things is your code
@@ -12,9 +12,9 @@ in      advance.elapsed seconds
 G1      шаги идут в ногу со временем, как бы его ни делили кадры: не вперёд и отставая меньше чем на шаг
 G2      после долгой остановки догоняется не больше предела, остальное отбрасывается
 G3      доля следующего шага, которая уже прошла, от 0 до 1
-checked cpp code=de3316c6115810b1 all=0.90 G1=0.89 G2=0.70 G3=0.80
-checked javascript code=54847310ef7f4ac2 all=0.92 G1=0.91 G2=0.64 G3=0.85
-checked python code=181faf476d757936 all=0.91 G1=0.90 G2=0.67 G3=0.83
+checked cpp code=93c331d4e08ed4cb all=0.91 G1=0.89 G2=0.67 G3=0.82
+checked javascript code=5fe1929a2758b8fd all=0.87 G1=0.86 G2=0.71 G3=0.75
+checked python code=5f3f03e378e57bc5 all=0.93 G1=0.83 G2=0.64 G3=0.71
 
 @block fixed_step
 purpose turns the uneven time of frames into even steps of a simulation
@@ -26,11 +26,16 @@ fn      blend() -> float
 inv     the steps keep up with the time, however the frames divide it, never ahead and less than one step behind
 inv     after a long halt no more than the limit is caught up, the rest is dropped
 inv     the blend says how much of the next step has passed, from 0 to 1
+note    advance: how many steps to make now, 0 when it is not time for one
+note    blend: 0 to 1, the share of the next step that has passed
 give    fixed_step.G1 computes(due_step) ev=advance
 give    fixed_step.G2 limits(due_step) @late ev=advance
 give    fixed_step.G3 computes(step_blend) ev=blend,advance
 proof   fixed_step.G1 "the steps keep up with the time"
 proof   fixed_step.G1 "short frames add up to a step"
 proof   fixed_step.G1 "a clock that goes back is no time"
+proof   fixed_step.G1 "a step that takes no time is refused"
+proof   fixed_step.G2 "a limit below one step is refused"
+proof   fixed_step.G2 "a time without an end is a long halt and one that is none is no time"
 proof   fixed_step.G2 "after a long halt no more than the limit"
 proof   fixed_step.G3 "the blend says how much of the next step has passed"

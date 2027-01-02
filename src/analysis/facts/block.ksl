@@ -2,7 +2,6 @@
 purpose facts of a source file: symbols, includes, calls, by tree-sitter
 kind    shared
 thread  any
-fn      analyze_cpp(content, api) -> FileFacts
 fn      analyze_lexical(lang, text, interface_file, file) -> FileFacts
 fn      resolve_import(lang, from, target, files) -> vector<string>
 fn      analyze_tags(lang, text, interface_file, file) -> optional<FileFacts>
@@ -13,9 +12,12 @@ fn      block_api_hash(files, block) -> string
 fn      code_parts(lang, text) -> CodeParts
 fn      without_headers(files, block) -> bool
 fn      whole_in_headers(schema, files, block) -> bool
+fn      analyze_cpp(content, api, file, build) -> FileFacts
 use     base.os
 use     base.text
 use     project.model
 use     project.records
 use     project.schema
+use     analysis.commands
+use     project.config
 inv     a file gives the same facts whatever the others hold

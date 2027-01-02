@@ -26,9 +26,9 @@ def save(path, text):
 
 
 def load(path, good=lambda text: True):
-    """The text; of the copy when the file is gone, unreadable or `good` says no to it; None when neither will do."""
+    """The text; of the copy when the file is gone, unreadable or `good` says no to it (false or an error); None when neither will do."""
     for name in (os.fspath(path), os.fspath(path) + ".bak"):
-        with contextlib.suppress(OSError, ValueError):  # no UTF-8, or what a parser in `good` raises
+        with contextlib.suppress(Exception):  # unreadable, no UTF-8, or an error of `good`, which is a no
             with open(name, encoding="utf-8", newline="") as file:
                 text = file.read()
             if good(text):

@@ -1,5 +1,7 @@
 #include "kk/project/config.hpp"
 
+#include "kk/project/block_ai.hpp"
+
 #include <fmt/format.h>
 
 #include <algorithm>
@@ -15,6 +17,8 @@
 #include "kk/base/paths.hpp"
 #include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
+#include "kk/project/own_agents.hpp"
+#include "kk/project/toml_lines.hpp"
 
 namespace kk::project {
 
@@ -156,6 +160,15 @@ std::string Config::effort(std::string_view block, std::string_view role, std::s
   if (const auto it = role_effort.find(std::string(role)); it != role_effort.end() && !it->second.empty()) return it->second;
   const auto* t = tier(tier_name);
   return t == nullptr ? std::string() : t->effort;
+}
+
+std::optional<BlockAi> block_ai(const Config& cfg, std::string_view block) {
+  if (block == "root") block = "";
+  const auto best = closest(cfg.block_tiers, block);
+  const auto* t = best.empty() ? nullptr : cfg.tier(cfg.block_tiers.at(best));
+  if (t == nullptr || t->bound_client().empty()) return std::nullopt;
+  const auto thinks = closest(cfg.block_effort, block);
+  return BlockAi{.client = t->bound_client(), .model = t->model, .effort = thinks.empty() ? t->effort : cfg.block_effort.at(thinks), .block = best};
 }
 
 Pin Config::pin(std::string_view block, std::string_view role) const {
@@ -353,6 +366,10 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   get(t, "test", "block_command", cfg.test_block_command);
   get(t, "test", "dir", cfg.test_dir);
   get(t, "test", "guide", cfg.test_guide);
+  if (auto b = t["done"]["start"].value<bool>()) cfg.done_start = *b;
+  if (auto v = t["done"]["start"].value<std::string>()) cfg.done_start = *v == "true" || *v == "on" || *v == "1";  // the window writes strings
+  get(t, "done", "wait_s", cfg.done_wait_s);
+  cfg.done_wait_s = std::clamp(cfg.done_wait_s, 1, 60);
 
   if (const auto* models = t.get_as<toml::table>("models")) {
     for (const auto& [name, node] : *models) {
@@ -435,8 +452,8 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   get(t, "agents", "launch_command", cfg.mcp_launch_command);
   get(t, "agents", "launch_template", cfg.mcp_launch_template);
   get(t, "agents", "launch_budget_usd", cfg.mcp_launch_budget_usd);
-  if (cfg.agents_mode != "api" && cfg.agents_mode != "mcp") {
-    return fail("config", fmt::format("[agents] mode must be \"api\" or \"mcp\", got \"{}\"", cfg.agents_mode),
+  if (cfg.agents_mode != "tool" && cfg.agents_mode != "api" && cfg.agents_mode != "mcp") {
+    return fail("config", fmt::format("[agents] mode must be \"tool\", \"api\" or \"mcp\", got \"{}\"", cfg.agents_mode),
                 SourceLoc{std::string(file), 0, 0});
   }
   if (cfg.mcp_client != "any" && cfg.mcp_client != "claude") {
@@ -530,6 +547,39 @@ VoidResult apply_config_text(Config& cfg, std::string_view text, std::string_vie
   return {};
 }
 
+namespace {
+
+// The AIs with a chat of their own, as [blocks] names them (kk::models::mcp_client_kinds has them with all their ways).
+constexpr std::array<std::string_view, 10> kClients = {"claude", "agy", "codex", "gemini", "qwen", "opencode", "goose", "cursor", "windsurf", "vscode"};
+
+// A block can have an AI of the user as its own (docs/adr/0131), which needs no section in the file: a name nobody defined is that of a client.
+// What was chosen for an agent of Karkas, a model behind an API, is none of them.
+void clients_of_blocks(Config& cfg) {
+  for (auto it = cfg.block_tiers.begin(); it != cfg.block_tiers.end();) {
+    const auto base = it->second.substr(0, it->second.find(':'));
+    const auto known = cfg.models.find(base);
+    const bool strength = base.empty() || base == "strong" || base == "medium" || base == "cheap" || base == "local" || base == "auto";
+    if (known == cfg.models.end() && strength) {
+      it = cfg.block_tiers.erase(it);
+      continue;
+    }
+    // An older project may have the model of an agent of Karkas under the name of an AI: [models.gemini] of the API.
+    const bool is_client = std::ranges::find(kClients, base) != kClients.end() && (known == cfg.models.end() || known->second.bound_client().empty());
+    if (known == cfg.models.end() || is_client) {
+      ModelTier t;
+      t.provider = "mcp";
+      t.mcp_client = base;
+      cfg.models.insert_or_assign(base, std::move(t));
+      ++it;
+      continue;
+    }
+    it = known->second.bound_client().empty() ? cfg.block_tiers.erase(it) : std::next(it);
+  }
+  add_named_models(cfg);
+}
+
+}  // namespace
+
 Result<Config> load_config(const std::filesystem::path& project_root) {
   Config cfg;
   cfg.mcp_launch = "auto";  // the client of the agents' turns starts by itself unless a file says otherwise (ADR 0075)
@@ -554,21 +604,17 @@ Result<Config> load_config(const std::filesystem::path& project_root) {
     if (auto r = apply_config_text(cfg, *text, f.string()); !r) return std::unexpected(r.error());
     cfg.sources.push_back(f.string());
   }
+  if (!own_agents_on()) {  // whatever a file says (docs/adr/0128)
+    cfg.agents_mode = "tool";
+    activate_mode(cfg);
+    clients_of_blocks(cfg);
+  }
   return cfg;
 }
 
 // --- editing karkas.toml -----------------------------------------------------------------
 
 namespace {
-
-std::vector<std::string> split_lines(std::string_view text) {
-  auto lines = base::split(text, '\n', false);
-  if (!lines.empty() && lines.back().empty()) lines.pop_back();
-  for (auto& l : lines) {
-    if (!l.empty() && l.back() == '\r') l.pop_back();
-  }
-  return lines;
-}
 
 bool bare_key(std::string_view k) {
   return !k.empty() && std::all_of(k.begin(), k.end(), [](char c) {
@@ -589,31 +635,6 @@ std::string toml_string(std::string_view v) {
   return out + "\"";
 }
 
-// "[name]" (comments and spaces allowed) → name; "" when the line is not a table header.
-std::string header_of(std::string_view line) {
-  auto t = base::trim(line);
-  if (t.starts_with("[[") || !t.starts_with("[")) return "";
-  auto close = t.find(']');
-  if (close == std::string_view::npos) return "";
-  std::string name;
-  for (char c : t.substr(1, close - 1)) {
-    if (c != ' ' && c != '\t') name += c;
-  }
-  return name;
-}
-
-// Key of a "key = value" line (bare or quoted); "" otherwise.
-std::string key_of(std::string_view line) {
-  auto t = base::trim(line);
-  if (t.empty() || t.starts_with("#")) return "";
-  if (t.starts_with("\"")) {
-    auto end = t.find('"', 1);
-    return end == std::string_view::npos ? "" : std::string(t.substr(1, end - 1));
-  }
-  auto eq = t.find('=');
-  return eq == std::string_view::npos ? "" : std::string(base::trim(t.substr(0, eq)));
-}
-
 }  // namespace
 
 Result<std::string> set_config_value(std::string_view text, std::string_view section, std::string_view key,
@@ -622,24 +643,21 @@ Result<std::string> set_config_value(std::string_view text, std::string_view sec
   if (key == "api_key_env" && value) {
     if (auto why = key_env_problem(*value); !why.empty()) return fail("config", why);
   }
-  auto lines = split_lines(text);
-  std::string line = value ? fmt::format("{} = {}", bare_key(key) ? std::string(key) : toml_string(key), toml_string(*value)) : "";
-  std::size_t start = lines.size();  // first line after the header
-  for (std::size_t i = 0; i < lines.size(); ++i) {
-    if (header_of(lines[i]) == section) {
-      start = i + 1;
-      break;
-    }
-  }
-  if (start == lines.size() && (lines.empty() || header_of(lines.back()) != section)) {
+  auto lines = toml_lines(text);
+  const std::string end_of_line = base::contains(text, "\r\n") ? "\r" : "";
+  const auto made = [&](std::string said) { return TomlLine{std::move(said) + end_of_line}; };
+  const TomlLine line = made(value ? fmt::format("{} = {}", bare_key(key) ? std::string(key) : toml_string(key), toml_string(*value)) : "");
+  const auto header = std::ranges::find_if(lines, [&](const TomlLine& l) { return l.header && l.section == section; });
+  if (header == lines.end()) {
     if (value) {
-      if (!lines.empty() && !base::trim(lines.back()).empty()) lines.emplace_back("");
-      lines.push_back(fmt::format("[{}]", section));
+      if (!lines.empty() && !base::trim(lines.back().text).empty()) lines.push_back(made(""));
+      lines.push_back(made(fmt::format("[{}]", section)));
       lines.push_back(line);
     }
   } else {
+    const auto start = static_cast<std::size_t>(header - lines.begin()) + 1;  // first line after the header
     std::size_t end = start;
-    while (end < lines.size() && header_of(lines[end]).empty()) ++end;
+    while (end < lines.size() && !lines[end].header) ++end;
     std::size_t found = end;
     // A new key goes under the line that has it commented out ("# command = ..."), else after the last
     // setting of the section (the closing line of a list too), else right under the header: never after the
@@ -650,43 +668,51 @@ Result<std::string> set_config_value(std::string_view text, std::string_view sec
     std::optional<std::size_t> commented;
     bool attached = true;
     for (std::size_t i = start; i < end; ++i) {
-      if (key_of(lines[i]) == key) found = i;
-      const auto t = base::trim(lines[i]);
-      if (t.empty()) {
+      if (lines[i].key == key) found = i;
+      const auto t = base::trim(lines[i].text);
+      if (t.empty() && !lines[i].goes_on) {
         attached = false;
         continue;
       }
-      if (t.starts_with("#")) {
-        if (attached && !commented && key_of(t.substr(1)) == key) commented = i + 1;
+      if (t.starts_with("#") && !lines[i].goes_on) {
+        if (const auto said = toml_lines(t.substr(1)); attached && !commented && !said.empty() && said.front().key == key) commented = i + 1;
         continue;
       }
       last = i + 1;
       attached = true;
     }
+    const auto at = [&](std::size_t i) { return lines.begin() + static_cast<std::ptrdiff_t>(i); };
     if (found < end) {
-      if (value) lines[found] = line;
-      else lines.erase(lines.begin() + static_cast<long>(found));
+      std::size_t behind = found + 1;
+      while (behind < end && lines[behind].goes_on) ++behind;
+      if (value) lines[found++] = line;
+      lines.erase(at(found), at(behind));
     } else if (value) {
-      lines.insert(lines.begin() + static_cast<long>(commented.value_or(last)), line);
+      lines.insert(at(commented.value_or(last)), line);
     }
   }
-  std::string out;
-  for (const auto& l : lines) out += l + "\n";
+  const std::string out = toml_text(lines);
   Config probe;
   if (auto r = apply_config_text(probe, out, "karkas.toml"); !r) return std::unexpected(r.error());
   return out;
 }
 
 std::string remove_config_section(std::string_view text, std::string_view section) {
-  auto lines = split_lines(text);
-  std::string out;
-  bool skip = false;
-  for (const auto& l : lines) {
-    auto h = header_of(l);
-    if (!h.empty()) skip = h == section;
-    if (!skip) out += l + "\n";
+  auto lines = toml_lines(text);
+  for (std::size_t i = 0; i < lines.size();) {
+    if (!lines[i].header || lines[i].section.empty() || lines[i].section != section) {
+      ++i;
+      continue;
+    }
+    // Up to its last setting. The comments behind it may be about what comes next, and a list ([[x]]) is a section of its own.
+    std::size_t behind = i + 1;
+    for (std::size_t n = behind; n < lines.size() && !lines[n].header; ++n) {
+      if (!lines[n].key.empty() || lines[n].goes_on) behind = n + 1;
+    }
+    while (behind < lines.size() && base::trim(lines[behind].text).empty()) ++behind;
+    lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(i), lines.begin() + static_cast<std::ptrdiff_t>(behind));
   }
-  return out;
+  return toml_text(lines);
 }
 
 namespace {

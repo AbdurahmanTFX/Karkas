@@ -34,6 +34,7 @@
 #include "kk/models/mcp_bridge.hpp"
 #include "kk/models/types.hpp"
 #include "kk/project/config.hpp"
+#include "kk/project/own_agents.hpp"
 #include "kk/project/folders.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
@@ -93,6 +94,7 @@ Desk::Desk(fs::path r, project::Config c, EngineOptions o)
 Desk::~Desk() = default;
 
 Result<std::unique_ptr<models::IProvider>> Desk::provider_of(const std::string& tier) {
+  if (!project::own_agents_on()) return kk::fail("config", project::kOwnAgentsOff);
   const auto* t = cfg.tier(tier);
   // Mode "mcp" (ADR 0024) or a per-tier MCP entry (provider = "mcp", ADR 0055): every turn goes
   // to the MCP client, allowing API and MCP tiers to be mixed across levels/blocks/roles.
@@ -160,7 +162,9 @@ std::string Desk::prompt(const std::string& name, std::vector<std::pair<std::str
   text = own(text);
   vars.emplace_back("ksl_reference", own(base::templates::get("prompts/ksl_reference.txt").value_or("")));
   // Language-aware test instructions for worker and tester (MLANG-04).
-  const bool is_cpp = !s || project::project_has_cpp(s->project) || project::is_auto_lang(s->project);
+  const auto of = std::ranges::find(vars, "block", [](const auto& v) { return v.first; });
+  const auto* mine = !s || of == vars.end() ? nullptr : s->find(of->second);
+  const bool is_cpp = !s || (project::project_has_cpp(s->project) && (mine == nullptr || !project::flat_block(s->project, *mine))) || project::is_auto_lang(s->project);
   if (is_cpp) {
     vars.emplace_back("worker_test_hint",
                       own("doctest: #include <doctest/doctest.h>, TEST_CASE, CHECK; no main(): Karkas builds every "
@@ -174,8 +178,13 @@ std::string Desk::prompt(const std::string& name, std::vector<std::pair<std::str
                           "(\"../../shared/types/api/types.hpp\", \"input/api/input.hpp\"). The fn lines of the card "
                           "are declared in api/<name>.hpp and defined in impl/.\n"));
   } else {
-    vars.emplace_back("worker_code_hint", project::is_page_project(s->project) ? std::string(kPageHint) : std::string());
-    const std::string lang_str = s->project.lang.value.empty() ? "the project's language" : s->project.lang.value;
+    // A block of a project in several languages is written in its own (docs/adr/0120).
+    const auto* its = mine == nullptr || mine->language.empty() ? nullptr : project::language_by_id(mine->language);
+    const bool several = its != nullptr && project::project_languages(s->project).size() > 1;
+    std::string code = project::is_page_project(s->project) && (its == nullptr || its->id == "javascript") ? std::string(kPageHint) : std::string();
+    if (several) code = fmt::format("This block is written in {}, though the project has other languages too.\n", its->name) + code;
+    vars.emplace_back("worker_code_hint", code);
+    const std::string lang_str = several ? its->name : s->project.lang.value.empty() ? "the project's language" : s->project.lang.value;
     const std::string test_cmd = cfg.test_command.empty() ? "[test] command in karkas.toml" : cfg.test_command;
     const std::string hint = fmt::format("in {}, run via {}", lang_str, test_cmd);
     vars.emplace_back("worker_test_hint", hint);
@@ -201,14 +210,82 @@ std::string Desk::prompt(const std::string& name, std::vector<std::pair<std::str
   return base::render_template(text, vars);
 }
 
+namespace {
+
+std::vector<std::string> joined(std::vector<std::string> a, const std::vector<std::string>& b) {
+  a.insert(a.end(), b.begin(), b.end());
+  return a;
+}
+
+}  // namespace
+
 std::string Desk::lay_nodes(std::vector<std::string>* blocks) {
   const auto s = schema();
   if (!s || std::ranges::none_of(s->blocks, [](const project::Block& b) { return b.from_shop().has_value(); })) return {};
-  const auto laid = shop::lay_code(root, shop::open_shop(root, cfg));
+  const auto library = shop::open_shop(root, cfg);
+  const auto renewed = shop::to_renew(root, library);
+  const auto ids = beside(renewed);
+  std::optional<build::TestRun> before;  // what fails already is not the fault of the new version
+  if (!ids.empty()) {
+    say(fmt::format("the tests of what works with {}, before it changes: {}", base::join(renewed, ", "), base::join(ids, ", ")));
+    if (auto r = tests->build_and_test(joined(ids, renewed))) before = std::move(*r);
+  }
+  const auto laid = shop::lay_code(root, library);
   if (!laid) return "the code of the library was not laid: " + laid.error().message + "\n";
   if (!laid->blocks.empty()) reindex();
   if (blocks != nullptr) *blocks = laid->blocks;
-  return shop::to_text(*laid);
+  return shop::to_text(*laid) + (laid->renewed.empty() || ids.empty() ? "" : tried_beside(laid->renewed, ids, before));
+}
+
+std::vector<std::string> Desk::beside(const std::vector<std::string>& blocks) {
+  const auto s = schema();
+  if (!s || blocks.empty()) return {};
+  std::set<std::string> out;
+  for (const auto& id : blocks) {
+    for (const auto& x : analysis::Views(*idx).dependent_blocks(id)) out.insert(x);
+    for (const auto& b : s->blocks) {  // a block of the library is handed the others, no link says so
+      if (const auto from = b.from_shop(); from && std::ranges::contains(from->takes, id)) out.insert(b.id);
+    }
+  }
+  std::erase_if(out, [&](const std::string& id) {
+    const auto* b = s->find(id);
+    return b == nullptr || !b->has_code() || b->external() || std::ranges::contains(blocks, id);
+  });
+  return {out.begin(), out.end()};
+}
+
+std::string Desk::tried_beside(const std::vector<std::string>& renewed, const std::vector<std::string>& ids, const std::optional<build::TestRun>& before) {
+  const auto s = schema();
+  if (!s) return {};
+  const auto names = base::join(ids, ", "), fresh = base::join(renewed, ", ");
+  say(fmt::format("the tests of what works with {}: {}", fresh, names));
+  const auto r = tests->build_and_test(joined(ids, renewed));  // its own too: those of the others may work with stand-ins
+  if (!r) return fmt::format("the tests of {} were not run with the new {}: {}\n", names, fresh, r.error().message);
+  if (!r->cut.empty()) return fmt::format("nobody knows whether {} work with the new {}: {}\n", names, fresh, r->cut);
+  if (!r->ok) {
+    const auto faults = [](const build::TestRun& x) {
+      std::set<std::string> out(x.errors.begin(), x.errors.end());
+      for (const auto& b : x.blocks) {
+        for (const auto& f : b.failures) out.insert(b.block + ": " + f);
+      }
+      return out;
+    };
+    const auto text = r->build_ok ? r->text : r->build_summary;
+    if (before && !before->ok && before->cut.empty() && before->build_ok == r->build_ok && std::ranges::includes(faults(*before), faults(*r))) {
+      return fmt::format("the tests of {} failed before the new {} too: nobody knows whether they work with it\n{}\n", names, fresh, text);
+    }
+    return fmt::format("NOT EVERYTHING WORKS with the new {} (karkas undo takes it back):\n{}\n", fresh, text);
+  }
+  std::set<std::string> with_tests;
+  for (const auto& f : analysis::collect_code_files(*s)) {
+    if (f.role == "test" && !f.skeleton) with_tests.insert(f.block);
+  }
+  std::vector<std::string> tested, bare;
+  for (const auto& id : ids) (with_tests.contains(id) ? tested : bare).push_back(id);
+  if (r->untested || tested.empty()) return fmt::format("no tests ran beside the new {}: nobody knows whether {} work with it\n", fresh, names);
+  auto out = fmt::format("the tests of {} pass with the new {}\n", base::join(tested, ", "), fresh);
+  if (!bare.empty()) out += fmt::format("{} no tests: nobody knows whether {} with the new {}\n", base::join(bare, ", ") + (bare.size() == 1 ? " has" : " have"), bare.size() == 1 ? "it works" : "they work", fresh);
+  return out;
 }
 
 AgentResult Desk::run(const AgentSpec& spec, IToolHost& host) { return AgentRunner(root, cfg, providers, nullptr).run(spec, host); }

@@ -689,7 +689,7 @@ void Inspector::header(const Model& m, const analysis::BlockRow& b) {
   ImGui::TextUnformatted(b.purpose.c_str());
   ImGui::PopTextWrapPos();
   ImGui::Spacing();
-  if (!s_.only_looks() && ui::icon_button("in_chat", Icon::Chat, tr("Chat about this block"))) {  // the changes stay inside this block
+  if (!s_.only_looks() && ui::icon_button("in_chat", s_.tool ? Icon::Copy : Icon::Chat, s_.tool ? tr("Copy it for your AI") : tr("Chat about this block"))) {  // the changes stay inside this block
     s_.ask_about({ChatScope::Kind::Block, b.id});
   }
   if (b.kind == "group") {

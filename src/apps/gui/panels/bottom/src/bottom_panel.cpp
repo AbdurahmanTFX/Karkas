@@ -122,6 +122,7 @@ void BottomPanel::draw(const Model& m) {
       {Tile::Terminal, "terminal", Icon::Terminal, tr("Terminal"), [&] { terminal_.draw(m); }},
   }};
   if (!s_.ask.bottom_tab.empty() && !tiles_.tab_visible(s_.ask.bottom_tab.c_str())) tiles_.show_tab(s_.ask.bottom_tab.c_str(), true);
+  const auto offered = [&](const Tab& tab) { return tiles_.tab_visible(tab.key) && !(s_.tool && (tab.tile == Tile::Agents || tab.tile == Tile::Costs)); };
   bool keep_select = false;
   // Tabs that share a row: when their names do not fit, the icons go first, then the names of all of them: every
   // tab is its icon, as wide as the icon, the name is in the tooltip and the line shows the chosen one.
@@ -132,13 +133,13 @@ void BottomPanel::draw(const Model& m) {
   auto names_fit = [&](const ImGuiDockNode* node, bool icons) {
     float w = ImGui::GetStyle().WindowPadding.x * 2;
     for (const auto& tab : tabs) {
-      if (!tiles_.tab_visible(tab.key) || row_of(tab) != node) continue;
+      if (!offered(tab) || row_of(tab) != node) continue;
       w += ImGui::TabItemCalcSize((icons ? with_icon(tab.ic, tab.label) : tab.label).c_str(), true).x + ImGui::GetStyle().ItemInnerSpacing.x;
     }
     return w <= node->Size.x;
   };
   for (const auto& tab : tabs) {
-    if (!tiles_.tab_visible(tab.key)) continue;
+    if (!offered(tab)) continue;
     // Notes (ADR 0038, 0039): problems, and the assistant's runs and costs.
     if (s_.notes && tab.tile != Tile::Drift && tab.tile != Tile::Agents && tab.tile != Tile::Costs) continue;
     // Brings its tab forward; kept until its window exists (the first frames of a new layout).
@@ -198,12 +199,12 @@ void BottomPanel::tickets_tab(const Model& m) {
   }
   for (const auto* t : rows) cost_total += ticket_cost[t->id];
   if (rows.empty() && hidden == 0) {
-    if (ui::empty_state(Icon::Ticket, tr("No tickets yet"), tr("Give a task"))) s_.shown.chat = s_.ask.chat_box = s_.ask.chat_window = true;
+    if (ui::empty_state(Icon::Ticket, tr("No tickets yet"), s_.tool ? tr("Show the task") : tr("Give a task"))) s_.shown.chat = s_.ask.chat_box = s_.ask.chat_window = true;
     return;
   }
   ImGui::AlignTextToFramePadding();
   ui::muted("%s", fmt::format(fmt::runtime(tr("Tickets: {}, ${:.4f}")), rows.size(), cost_total).c_str());
-  if (const int ready = m.tickets->ready; ready > 0) {
+  if (const int ready = m.tickets->ready; ready > 0 && !s_.tool) {
     const std::string label = fmt::format(fmt::runtime(tr("Run ready ({})")), ready);
     ui::same_line_if_fits(ui::icon_button_width(Icon::Play, nullptr));
     if (ui::icon_button("run_ready", Icon::Play, label.c_str())) {
@@ -285,7 +286,7 @@ void BottomPanel::tickets_tab(const Model& m) {
       if (ImGui::BeginPopupContextItem("ctx")) {
         ImGui::TextDisabled("%s", t->id.c_str());
         ImGui::Separator();
-        if (ImGui::MenuItem(with_icon(Icon::Chat, tr("Write about this ticket in the chat")).c_str())) {
+        if (ImGui::MenuItem(with_icon(s_.tool ? Icon::Copy : Icon::Chat, s_.tool ? tr("Copy it for your AI") : tr("Write about this ticket in the chat")).c_str())) {
           s_.ask_about({ChatScope::Kind::Ticket, t->id});  // a message is added to the ticket, which runs again
         }
         if (ImGui::MenuItem(with_icon(Icon::Copy, tr("Copy")).c_str())) ImGui::SetClipboardText((t->id + " " + t->title).c_str());
@@ -367,11 +368,11 @@ void BottomPanel::tickets_tab(const Model& m) {
     }
     if (cur->status != "closed") {
       ImGui::SameLine(0, 2);
-      if (ui::icon_button("trun", Icon::Play, tr("Run again"))) {
+      if (!s_.tool && ui::icon_button("trun", Icon::Play, tr("Run again"))) {
         s_.shown.chat = true;
         s_.chat.send("/ticket run " + cur->id);
       }
-      ImGui::SameLine(0, 2);
+      if (!s_.tool) ImGui::SameLine(0, 2);
       if (ui::icon_button("tclose", Icon::Check, tr("Close ticket"))) {
         s_.chat.send("/ticket close " + cur->id);
       }
@@ -387,7 +388,7 @@ void BottomPanel::tickets_tab(const Model& m) {
     ImGui::TextUnformatted(cur->title.c_str());
     ImGui::PopTextWrapPos();
     // Its last agent ran on an AI the agents no longer go to (ADR 0081): said, with the way on.
-    if (const std::string was = last_ticket_model(m.ticket_text); cur->status != "closed" && !editing && ai_changed(was, ai_.cfg())) {
+    if (const std::string was = last_ticket_model(m.ticket_text); cur->status != "closed" && !editing && !s_.tool && ai_changed(was, ai_.cfg())) {
       ImGui::PushTextWrapPos(0.0f);
       ImGui::TextColored(theme::col(theme::kOrange), "%s %s", icon(Icon::Info), ai_.other_ai_text(was).c_str());
       ImGui::PopTextWrapPos();

@@ -41,6 +41,7 @@ void locked_hint(const State& s) {
 std::string link_label(const LinkDesc& l) {
   if (l.kind == "data" || l.kind == "event") return fmt::format("{}:{} → {}:{}", l.src_block, l.src_port, l.dst_block, l.dst_port);
   if (l.kind == "call") return fmt::format("{}()", l.dst_port);
+  if (l.kind == "handed") return fmt::format("{} → {}", l.src_block, l.dst_block);
   return l.kind + " " + l.dst_block;
 }
 
@@ -119,7 +120,9 @@ void CanvasMenus::draw_line_menu(const Frame& f) {
     bends_.changed();
     bends_.save();
   }
-  if (s_.designing()) {
+  if (first.kind == "handed") {
+    hint(Icon::Library, tr("A block of the library works with it: its card says so, no link stands there to be removed"));
+  } else if (s_.designing()) {
     hint(Icon::Sketch, tr("Design mode: only the sketch changes"));
   } else {
     danger([&] { draw_remove_links(); });
@@ -147,8 +150,9 @@ void CanvasMenus::draw_block_menu(Frame& f) {
   ImGui::TextDisabled("%s", s_.notes ? book_.title(f.m, id).c_str() : id.c_str());
   ImGui::Separator();
   const bool group = b != nullptr && b->kind == "group";
+  const auto* box = f.m.box(id);
   auto open_item = [&] {
-    if (group && item(Icon::Layers, tr("Open"))) f.go_into = id;
+    if ((group || (box != nullptr && !box->closed)) && item(Icon::Layers, tr("Open"))) f.go_into = id;
     if (group && !s_.notes && item(Icon::Windows, tr("Open as a project"))) s_.open_alone(id);
   };
   if (!s_.notes) open_item();
@@ -197,6 +201,7 @@ void CanvasMenus::locked_items(Frame& f, const analysis::BlockRow* b) {
   if (b != nullptr && item(Icon::Card, tr("Open card in editor"))) s_.open_file(b->dir + "/block.ksl");
   open_folder_item(b);
   if (!s_.only_looks()) {  // no schema changes
+    ai_item(b);
     pin_item(b);
     own_item(b);
     zip_item(b);
@@ -218,6 +223,7 @@ void CanvasMenus::block_items(Frame& f, const analysis::BlockRow* b) {
   if (b != nullptr && item(Icon::Card, tr("Open card in editor"))) s_.open_file(b->dir + "/block.ksl");
   open_folder_item(b);
   ImGui::Separator();
+  ai_item(b);
   pin_item(b);
   own_item(b);
   zip_item(b);
@@ -229,6 +235,13 @@ void CanvasMenus::block_items(Frame& f, const analysis::BlockRow* b) {
   danger([&] {
     if (item(Icon::Close, tr("Remove"))) edits_.remove_block(s_.dialog.target);
   });
+}
+
+// Which AI works on the block (docs/adr/0131); the list stands at the top of the schema.
+void CanvasMenus::ai_item(const analysis::BlockRow* b) {
+  if (b == nullptr || !item(Icon::Agent, tr("AI of the block..."))) return;
+  s_.select(b->id);
+  s_.ask.block_ai = true;
 }
 
 // A standing instruction for the agents of the block (docs/adr/0059); the inspector's PINNED does the same.

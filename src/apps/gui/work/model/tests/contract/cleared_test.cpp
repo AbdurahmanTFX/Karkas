@@ -70,3 +70,13 @@ TEST_CASE("cleared: saved per project, only .karkas/cleared.json is touched") {
   REQUIRE(base::write_file(gui::cleared_path(p.path()), "{not json"));
   CHECK(gui::load_cleared(p.path()).empty());
 }
+
+TEST_CASE("cleared: a test whose name is no UTF-8 is saved with the others (T-0035)") {
+  test::TempDir d{"cleared_bytes"};
+  Cleared c;
+  c.tests = {{"caf\xe9", 7}, {"second", 8}};
+  REQUIRE(gui::save_cleared(d.path(), c));
+  const auto l = gui::load_cleared(d.path());
+  CHECK(l.tests.size() == 2);
+  CHECK(l.tests.contains("second"));
+}

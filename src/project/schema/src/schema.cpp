@@ -16,6 +16,7 @@
 #include "kk/project/notes.hpp"
 #include "kk/project/page.hpp"
 #include "kk/project/project_files.hpp"
+#include "languages.hpp"
 
 namespace kk::project {
 
@@ -319,10 +320,10 @@ bool skip_dir(const std::string& name, const Dirs& dirs) {
          name == "node_modules";
 }
 
-std::vector<std::filesystem::path> sorted_subdirs(const std::filesystem::path& dir) {
+std::vector<std::filesystem::path> sorted_subdirs(const std::filesystem::path& dir, std::error_code& unread) {
   std::vector<std::filesystem::path> out;
   std::error_code ec;
-  for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
+  for (const auto& e : std::filesystem::directory_iterator(dir, unread)) {
     if (e.is_directory(ec)) out.push_back(e.path());
   }
   std::sort(out.begin(), out.end());
@@ -330,15 +331,31 @@ std::vector<std::filesystem::path> sorted_subdirs(const std::filesystem::path& d
 }
 
 void walk(Schema& s, const std::filesystem::path& dir, const std::string& prefix, int depth) {
-  for (const auto& sub : sorted_subdirs(dir)) {
+  std::error_code unread;
+  const auto subdirs = sorted_subdirs(dir, unread);
+  if (unread) {  // of the folder of all blocks it is an error: a project without a block has none
+    const auto where = base::rel_str(s.root, dir);
+    s.issues.push_back(Issue{"io", prefix.empty() ? 'E' : 'W', prefix, fmt::format("folder '{}' cannot be read: {}", where, unread.message()), SourceLoc{where, 0, 0}});
+  }
+  for (const auto& sub : subdirs) {
     std::string name = sub.filename().string();
     if (skip_dir(name, s.project.dirs) || is_build_dir(sub)) continue;
     auto card = sub / "block.ksl";
     std::string rel_dir = base::rel_str(s.root, sub);
-    if (!std::filesystem::exists(card)) {
-      if (std::filesystem::exists(sub / "project.ksl")) continue;  // another project (fixtures)
-      for (const auto& inner : sorted_subdirs(sub)) {
-        if (std::filesystem::exists(inner / "block.ksl")) {
+    std::error_code ec;
+    const auto closed = [&](const std::filesystem::path& folder) {
+      if (!ec) return false;
+      const auto where = base::rel_str(s.root, folder);
+      s.issues.push_back(Issue{"io", 'W', "", fmt::format("folder '{}' cannot be read: {}", where, ec.message()), SourceLoc{where, 0, 0}});
+      return true;
+    };
+    if (!std::filesystem::exists(card, ec)) {
+      if (closed(sub)) continue;
+      if (std::filesystem::exists(sub / "project.ksl", ec)) continue;  // another project (fixtures)
+      for (const auto& inner : sorted_subdirs(sub, unread)) {
+        const bool has_card = std::filesystem::exists(inner / "block.ksl", ec);
+        if (closed(inner)) continue;
+        if (has_card) {
           s.issues.push_back(Issue{"E01", 'E', "",
                                    fmt::format("folder '{}' holds blocks but has no block.ksl", rel_dir),
                                    SourceLoc{rel_dir, 0, 0}});
@@ -398,19 +415,23 @@ Result<Schema> load_schema(const std::filesystem::path& root_in) {
   auto project = parse_project_text(*text, "project.ksl");
   if (!project) return std::unexpected(project.error());
   s.project = std::move(*project);
-  if (const auto wfile = s.root / kWordsFile; std::filesystem::exists(wfile)) {
+  std::error_code ec;
+  if (const auto wfile = s.root / kWordsFile; std::filesystem::exists(wfile, ec)) {
     const auto words = base::read_file(wfile);
     auto d = words ? parse_words(*words, kWordsFile) : Result<Dictionary>(std::unexpected(words.error()));
     if (d) s.words = Words(std::move(*d));
     else s.issues.push_back(Issue{d.error().code, 'E', "", d.error().message, d.error().loc.file.empty() ? SourceLoc{std::string(kWordsFile), 1, 1} : d.error().loc});
   }
   auto broot = s.blocks_root();
-  if (std::filesystem::is_directory(broot)) walk(s, broot, "", 1);
+  if (std::filesystem::is_directory(broot, ec)) walk(s, broot, "", 1);
   std::sort(s.blocks.begin(), s.blocks.end(), [](const Block& a, const Block& b) { return a.id < b.id; });
   for (auto& b : s.blocks) {
     if (b.parent.empty()) continue;
     if (Block* p = s.find_mut(b.parent)) p->children.push_back(b.id);
   }
+  fill_boxes(s);
+  s.project.mixed_page = is_mixed_page(s);
+  for (const auto& [id, lang] : languages_of(s)) s.find_mut(id)->language = lang;
   // Notes: the links of each note's text, resolved once every block is known (docs/adr/0038). A note's
   // own text is note.md; a note written before notes were Markdown keeps its note.txt (docs/adr/0040).
   if (is_notes_project(s.project)) {
@@ -418,7 +439,6 @@ Result<Schema> load_schema(const std::filesystem::path& root_in) {
     MediaFinder media(s.root);
     for (auto& b : s.blocks) {
       if (b.kind == BlockKind::Leaf && !b.external()) {
-        std::error_code ec;
         b.note_txt = !std::filesystem::exists(s.root / b.dir / std::string(kNoteFileName), ec) &&
                      std::filesystem::exists(s.root / b.dir / std::string(kOldNoteFileName), ec);
       }

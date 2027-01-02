@@ -39,7 +39,8 @@ std::vector<std::string> error_lines(std::string_view log, const fs::path& root)
   for (std::size_t i = 0; i < all.size(); ++i) {
     auto line = all[i];
     auto l = base::to_lower(line);
-    bool is_err = base::contains(l, "error:") || base::contains(l, "undefined reference") || base::contains(l, "ld returned") ||
+    bool is_err = base::contains(l, "error:") || base::contains(l, "undefined reference") || base::contains(l, "multiple definition") ||
+                  base::contains(l, "ld returned") ||
                   base::contains(l, "fatal error") || base::contains(l, "cmake error") ||
                   base::contains(l, "no such file or directory") || base::contains(l, "killed after") ||
                   base::contains(l, "cannot open output file");  // Windows: the program still runs (docs/adr/0084)
@@ -144,6 +145,7 @@ Result<BuildResult> build_command(const std::string& command, const fs::path& cw
   BuildResult br;
   auto ro = patient(base::shell_argv(command), cwd, patience);
   ro.on_output = on_output;
+  ro.env["CMAKE_EXPORT_COMPILE_COMMANDS"] = "ON";  // a build tree CMake makes for it says what it compiles (docs/adr/0121)
   auto r = base::run(ro);
   if (!r) return std::unexpected(r.error());
   br.log = r->output;
@@ -152,7 +154,11 @@ Result<BuildResult> build_command(const std::string& command, const fs::path& cw
   br.cut = r->cut;
   br.duration = r->duration;
   br.warnings = compress_build_warnings(r->output, cwd);
-  if (!br.ok) br.summary = summary_of(*r, cwd, fmt::format("build command failed (exit {}): {}", r->exit_code, command));
+  if (!br.ok) {
+    br.summary = summary_of(*r, cwd, fmt::format("build command failed (exit {}): {}", r->exit_code, command));
+    br.errors = build_errors(r->output, cwd);
+    br.failed = failed_outputs(r->output);
+  }
   return br;
 }
 

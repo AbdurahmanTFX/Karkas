@@ -54,7 +54,7 @@ constexpr std::array<std::pair<PortDir, std::string_view>, 3> kPortDirs = {{
     {PortDir::Out, "out"},
     {PortDir::Fn, "fn"},
 }};
-constexpr std::array<std::pair<BlockStatus, std::string_view>, 8> kBlockStatuses = {{
+constexpr std::array<std::pair<BlockStatus, std::string_view>, 9> kBlockStatuses = {{
     {BlockStatus::Design, "design"},
     {BlockStatus::ApiFrozen, "api_frozen"},
     {BlockStatus::TestsReady, "tests_ready"},
@@ -63,6 +63,7 @@ constexpr std::array<std::pair<BlockStatus, std::string_view>, 8> kBlockStatuses
     {BlockStatus::Failing, "failing"},
     {BlockStatus::Drift, "drift"},
     {BlockStatus::NeedsReview, "needs_review"},
+    {BlockStatus::Foreign, "foreign"},
 }};
 constexpr std::array<std::pair<TicketKind, std::string_view>, 4> kTicketKinds = {{
     {TicketKind::Bug, "bug"},
@@ -111,6 +112,7 @@ std::optional<ReportStatus> parse_report_status(std::string_view s) {
 
 int badness(BlockStatus s) {
   switch (s) {
+    case BlockStatus::Foreign:
     case BlockStatus::Passing: return 0;
     case BlockStatus::Implemented: return 1;
     case BlockStatus::TestsReady: return 2;
@@ -163,7 +165,18 @@ std::string_view Block::kind_name() const { return kind ? to_string(*kind) : "?"
 
 std::vector<std::string> Block::file_list() const {
   std::vector<std::string> out;
-  for (const auto& f : files) out.insert(out.end(), f.paths.begin(), f.paths.end());
+  for (const auto& f : files) std::ranges::copy_if(f.paths, std::back_inserter(out), [](const std::string& p) { return !p.ends_with('/'); });
+  out.insert(out.end(), inside.begin(), inside.end());
+  return out;
+}
+
+std::vector<std::string> Block::folders() const {
+  std::vector<std::string> out;
+  for (const auto& f : files) {
+    for (const auto& p : f.paths) {
+      if (p.ends_with('/')) out.push_back(p == "./" ? "" : p);
+    }
+  }
   return out;
 }
 
@@ -253,8 +266,11 @@ const std::vector<DirectiveSpec>& directive_table() {
       {"block", "kind", 1, "group|leaf|entry|shared", ""},
       {"block", "thread", 1, "<ident>", "leaf,entry,shared"},
       {"block", "est", 1, "S|M|L", "leaf,entry"},
-      {"block", "origin", 1, "shop:<node>[@<version>] [lang=<language>] [base=<what its code stands on>]", "leaf,shared"},  // docs/adr/0096
+      {"block", "lang", 1, "<language>", ""},  // docs/adr/0120
+      {"block", "origin", 1, "shop:<node>[@<version>] [lang=<language>] [base=<what its code stands on>] [takes=<blocks it works with>]", "leaf,shared"},  // docs/adr/0096
       {"block", "files", -1, "<path> [<path>...]", "leaf,entry,shared"},
+      {"block", "box", 1, "open|closed", "leaf"},  // docs/adr/0124
+      {"block", "border", 1, "\"<command>\" | none \"<why>\" | wanted", "leaf"},  // docs/adr/0124
       {"block", "in", -1, "<name> <Type> [from=<block>:<port>] [link=data|event] [via=] [sync=] [rate=]",
        "leaf,entry,shared"},
       {"block", "out", -1, "<name> <Type> [via=] [sync=] [rate=]", "leaf,entry,shared"},
@@ -263,7 +279,7 @@ const std::vector<DirectiveSpec>& directive_table() {
       {"block", "use", -1, "<shared block>", "leaf,entry,shared"},
       {"block", "state", -1, "<name> <Type> with=<block> [via=] [sync=]", "leaf"},
       {"block", "inv", -1, "<text>", "leaf,shared"},
-      {"block", "note", 3, "<text>", ""},
+      {"block", "note", static_cast<int>(kMaxNotes), "<text>", ""},
       // The formula of the block's parts (docs/adr/0095), written by Karkas.
       {"block", "area", 1, "[defines=<area>[,<area>]] [implements=<area>[,<area>]]", "leaf,entry,shared"},
       {"block", "part", -1, "<name> [code=<hash>] [<function or file>...]", "leaf,entry,shared"},
@@ -302,6 +318,8 @@ const std::vector<DirectiveSpec>& directive_table() {
       // @change (10.7)
       {"change", "from", 1, "<text>", ""},
       {"change", "reason", 1, "<text>", ""},
+      {"change", "lang", 1, "<languages a project in lang auto gets>", ""},
+      {"change", "folder", 8, "<folder of nodes its blocks come from>", ""},
       {"change", "status", 1, "pending|approved|rejected", ""},
   };
   return table;
@@ -369,7 +387,7 @@ Result<TextItem> text_item(const Record& rec, const Line& l) {
 
 // One bare word argument, optionally restricted to a set of values.
 Result<Scalar> scalar_word(const Record& rec, const Line& l,
-                           std::initializer_list<std::string_view> allowed = {},
+                           const std::vector<std::string_view>& allowed = {},
                            bool ident = false) {
   auto t = toks(rec, l);
   if (!t) return std::unexpected(t.error());
@@ -378,7 +396,7 @@ Result<Scalar> scalar_word(const Record& rec, const Line& l,
                 loc_of(rec, l, l.text_col));
   }
   const auto& w = (*t)[0].text;
-  if (allowed.size() > 0 && std::find(allowed.begin(), allowed.end(), w) == allowed.end()) {
+  if (!allowed.empty() && std::find(allowed.begin(), allowed.end(), w) == allowed.end()) {
     std::vector<std::string> names(allowed.begin(), allowed.end());
     return fail("S04", fmt::format("'{}' must be one of {}, got '{}'", l.directive, base::join(names, "|"), w),
                 loc_of(rec, l, (*t)[0].col));
@@ -409,21 +427,30 @@ std::optional<OriginText> origin_text(std::string_view line) {
   return base::is_ident(o.place) && base::is_ident(o.name) ? std::optional(o) : std::nullopt;
 }
 
+// "web.passwords,sessions": the ids of blocks.
+bool block_ids(const std::string& list) {
+  const auto ids = base::split(list, ',');
+  return !list.empty() && list.back() != ',' && std::ranges::all_of(ids, [](const std::string& id) {
+    return !id.empty() && id.back() != '.' && std::ranges::all_of(base::split(id, '.'), [](const std::string& x) { return base::is_ident(x); });
+  });
+}
+
 Result<Scalar> parse_origin(const Record& rec, const Line& l) {
   auto t = toks(rec, l);
   if (!t) return std::unexpected(t.error());
   if (t->empty() || (*t)[0].kind != Token::Kind::Word || !origin_text((*t)[0].text)) {
     return fail("S04", fmt::format("'origin' names a node and its version (shop:cache@1), got '{}'", l.text), loc_of(rec, l, l.text_col));
   }
-  std::string lang, stands_on;
+  std::string lang, stands_on, takes;
   for (std::size_t i = 1; i < t->size(); ++i) {
     const auto& a = (*t)[i];
     const auto* known = a.kind == Token::Kind::Attr && a.key == "lang" ? language_by_id(a.value) : nullptr;
     if (known != nullptr && lang.empty()) lang = " lang=" + known->id;
     else if (a.kind == Token::Kind::Attr && a.key == "base" && base::is_ident(a.value) && stands_on.empty()) stands_on = " base=" + a.value;
-    else return fail("S04", fmt::format("after the node 'origin' takes lang=<language> and base=<name>, got '{}'", a.text), loc_of(rec, l, a.col));
+    else if (a.kind == Token::Kind::Attr && a.key == "takes" && block_ids(a.value) && takes.empty()) takes = " takes=" + a.value;
+    else return fail("S04", fmt::format("after the node 'origin' takes lang=<language>, base=<name> and takes=<block>,<block>, got '{}'", a.text), loc_of(rec, l, a.col));
   }
-  return Scalar{(*t)[0].text + lang + stands_on, l.trivia, l.line, l.col, true};
+  return Scalar{(*t)[0].text + lang + stands_on + takes, l.trivia, l.line, l.col, true};
 }
 
 Result<Scalar> scalar_words(const Record& rec, const Line& l) {
@@ -633,6 +660,9 @@ bool is_project_path(std::string_view p) {
   return true;
 }
 
+// "./" and "libs/SDL/": the folder of a box (docs/adr/0124).
+bool is_folder_path(std::string_view p) { return p.ends_with('/') && (p == "./" || is_project_path(p.substr(0, p.size() - 1))); }
+
 Result<FilesDecl> parse_files(const Record& rec, const Line& l) {
   auto t = toks(rec, l);
   if (!t) return std::unexpected(t.error());
@@ -642,7 +672,7 @@ Result<FilesDecl> parse_files(const Record& rec, const Line& l) {
   f.col = l.col;
   for (const auto& w : *t) {
     // A path with spaces is quoted (notes named in words, docs/adr/0038).
-    if ((w.kind != Token::Kind::Word && w.kind != Token::Kind::Quoted) || !is_project_path(w.text)) {
+    if ((w.kind != Token::Kind::Word && w.kind != Token::Kind::Quoted) || (!is_project_path(w.text) && !is_folder_path(w.text))) {
       return fail("S04", fmt::format("files expects project-relative paths, got '{}'", w.text), loc_of(rec, l, w.col));
     }
     f.paths.push_back(w.text);
@@ -686,6 +716,21 @@ Result<StateDecl> parse_state(const Record& rec, const Line& l) {
   }
   if (s.with.empty()) return fail("S04", "state needs with=<block>", loc_of(rec, l, l.text_col));
   return s;
+}
+
+Result<BorderDecl> parse_border(const Record& rec, const Line& l) {
+  auto t = toks(rec, l);
+  if (!t) return std::unexpected(t.error());
+  BorderDecl d;
+  d.trivia = l.trivia;
+  d.line = l.line;
+  d.col = l.col;
+  const auto quoted = [&](std::size_t i) { return t->size() == i + 1 && (*t)[i].kind == Token::Kind::Quoted && !base::trim((*t)[i].text).empty(); };
+  const auto word = [&](std::string_view w) { return !t->empty() && (*t)[0].kind == Token::Kind::Word && (*t)[0].text == w; };
+  if (quoted(0)) d.command = (*t)[0].text;
+  else if (word("none") && quoted(1)) d.why_none = (*t)[1].text;
+  else if (!word("wanted") || t->size() != 1) return fail("S04", "border expects \"<command of its tests>\", none \"<why no test can hold it>\", or wanted", loc_of(rec, l, l.text_col));
+  return d;
 }
 
 Result<HistEntry> parse_hist(const Record& rec, const Line& l) {
@@ -754,6 +799,10 @@ Result<Block> parse_block(const Record& rec) {
       r = assign(scalar_word(rec, l, {}, true), b.thread);
     } else if (d == "est") {
       r = assign(scalar_word(rec, l, {"S", "M", "L"}), b.est);
+    } else if (d == "lang") {
+      std::vector<std::string_view> ids;
+      for (const auto& x : languages()) ids.push_back(x.id);
+      r = assign(scalar_word(rec, l, ids), b.lang);
     } else if (d == "origin") {
       r = assign(parse_origin(rec, l), b.origin);
     } else if (d == "in") {
@@ -776,6 +825,13 @@ Result<Block> parse_block(const Record& rec) {
       r = push(parse_hist(rec, l), b.hist);
     } else if (d == "files") {
       r = push(parse_files(rec, l), b.files);
+    } else if (d == "box") {
+      r = assign(scalar_word(rec, l, {"open", "closed"}), b.box_text);
+      if (r) b.box = b.box_text.value == "open" ? Box::Open : Box::Closed;
+    } else if (d == "border") {
+      auto one = parse_border(rec, l);
+      if (one) b.border = std::move(*one);
+      else r = std::unexpected(one.error());
     } else if (d == "area") {
       r = push(parse_area(rec, l), b.areas);
     } else if (d == "part") {
@@ -1023,6 +1079,8 @@ Result<Change> parse_change(const Record& rec) {
     VoidResult r;
     if (l.directive == "from") r = assign(scalar_text(rec, l), c.from);
     if (l.directive == "reason") r = assign(scalar_text(rec, l), c.reason);
+    if (l.directive == "lang") r = assign(scalar_words(rec, l), c.lang);
+    if (l.directive == "folder") r = assign(scalar_text(rec, l), c.folders.emplace_back());
     if (l.directive == "status") r = assign(scalar_word(rec, l, {"pending", "approved", "rejected"}), c.status);
     if (!r) return std::unexpected(r.error());
   }
@@ -1121,6 +1179,7 @@ std::string write_block(const Block& b) {
   emit_scalar(out, "kind", b.kind_text, false);
   emit_scalar(out, "thread", b.thread, false);
   emit_scalar(out, "est", b.est, false);
+  emit_scalar(out, "lang", b.lang, false);
   emit_scalar(out, "origin", b.origin, false);
   for (const auto& f : b.files) {
     std::vector<std::string> words;
@@ -1129,6 +1188,11 @@ std::string write_block(const Block& b) {
       words.push_back(plain ? path : base::quote(path));
     }
     emit(out, f.trivia, format_line("files", base::join(words, " ")));
+  }
+  emit_scalar(out, "box", b.box_text, false);
+  if (b.border) {
+    const auto& d = *b.border;
+    emit(out, d.trivia, format_line("border", !d.command.empty() ? base::quote(d.command) : !d.why_none.empty() ? "none " + base::quote(d.why_none) : "wanted"));
   }
   for (auto dir : {PortDir::In, PortDir::Out, PortDir::Fn}) {
     for (const auto& p : b.ports) {
@@ -1172,7 +1236,7 @@ std::optional<ShopOrigin> Block::from_shop() const {
     const auto from = at + key.size();
     return origin.value.substr(from, origin.value.find(' ', from) - from);
   };
-  return ShopOrigin{std::string(o->name), o->version.empty() ? 0 : std::stoi(std::string(o->version)), after(" lang="), after(" base=")};
+  return ShopOrigin{std::string(o->name), o->version.empty() ? 0 : std::stoi(std::string(o->version)), after(" lang="), after(" base="), base::split(after(" takes="), ',')};
 }
 
 Block without_formula(Block b) {
@@ -1286,6 +1350,8 @@ std::string write_change(const Change& c) {
   emit(out, c.header, "@change " + c.id);
   emit_scalar(out, "from", c.from, true);
   emit_scalar(out, "reason", c.reason, true);
+  emit_scalar(out, "lang", c.lang, false);
+  for (const auto& f : c.folders) emit_scalar(out, "folder", f, true);
   emit_scalar(out, "status", c.status, false);
   if (!c.diff.empty()) {
     out += "--- diff\n";

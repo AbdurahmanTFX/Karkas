@@ -25,9 +25,11 @@
 #include "kk/base/text.hpp"
 #include "kk/gui/canvas_fit.hpp"
 #include "kk/gui/design.hpp"
+#include "kk/gui/folder_map.hpp"
 #include "kk/gui/i18n.hpp"
 #include "kk/gui/icons.hpp"
 #include "kk/gui/marks.hpp"
+#include "kk/gui/metrics.hpp"
 #include "kk/gui/note_book.hpp"
 #include "kk/gui/settings.hpp"
 #include "kk/gui/sketch_layer.hpp"
@@ -80,15 +82,22 @@ void place_ghosts(Frame& f, Dropping& dropping) {
   float y = top;
   for (const auto& g : f.m.ghost.blocks) {
     // Shown at this level when its parent is the level or a group opened in place.
+    if (const auto in = std::ranges::find(f.m.nested, g.id, &layout::Box::id); in != f.m.nested.end()) {  // its place is kept free
+      if (in->group) continue;  // a frame around its blocks
+      f.ghost.blocks.push_back(&g);
+      const ImVec2 at(static_cast<float>(in->x), static_cast<float>(in->y));
+      f.places["ghost:" + g.id] = {at, ImVec2(at.x + static_cast<float>(in->w), at.y + static_cast<float>(in->h))};
+      continue;
+    }
     const std::string parent = project::parent_id(g.id);
     const auto& open = f.m.req.expanded;
     if (parent != f.scope && !f.m.req.all_levels && std::find(open.begin(), open.end(), parent) == open.end()) continue;
     f.ghost.blocks.push_back(&g);
-    const float h = 70.0f + 18.0f * static_cast<float>(g.ports.size());
-    Box box{ImVec2(right + 90, y), ImVec2(right + 90 + 220, y + h)};
+    const auto [w, h] = ghost_size(g.ports.size());
+    Box box{ImVec2(right + 90, y), ImVec2(right + 90 + static_cast<float>(w), y + static_cast<float>(h))};
     dropping.place(f, g.id, &box);
     f.places["ghost:" + g.id] = box;
-    y += h + 30;
+    y += static_cast<float>(h) + 30;
   }
 }
 
@@ -113,7 +122,7 @@ class Canvas::Impl {
 
   void begin_frame(const Model& m) { layout_.begin_frame(m); }
   void draw(const Model& m);
-  void draw_empty();
+  void draw_empty(const Model& m);
   void set_all_levels(bool on);
   void arrange_buttons(const Model& m) { arrange_.buttons(m); }
   [[nodiscard]] bool hovered() const { return hovered_; }
@@ -198,10 +207,10 @@ void Canvas::Impl::draw_schema(Frame& f) {
   layout_.place_blocks(f.m);
   dropping_.settle(f);
   draw_dot_grid(min_, max_);
-  draw_group_frames(f, s_, hover_unit_);
-  profile_.mark(P::kFrames);
   measure(f);
   profile_.mark(P::kPlan);
+  draw_group_frames(f, s_, hover_unit_);
+  profile_.mark(P::kFrames);
   cards_.draw(f);
   s_.shown.layout = f.m.layout_key;
   profile_.mark(P::kBlocks);
@@ -295,11 +304,13 @@ void Canvas::Impl::take_double_click(Frame& f) {
   auto drawn = f.pins.blocks.find(node.Get());
   if (drawn == f.pins.blocks.end() || ImGui::GetIO().KeyShift) return;
   const auto* b = f.snap.block(drawn->second);
-  if (b->kind == "group") {
+  const auto* box = f.m.box(b->id);
+  if (b->kind == "group" || (box != nullptr && !box->closed)) {
     f.go_into = b->id;
     return;
   }
   s_.select(b->id);
+  if (box != nullptr) return;  // the code of others
   if (s_.notes) {
     book_.open(f.m, b->id);  // a note opens its text (ADR 0038)
   } else {
@@ -494,11 +505,15 @@ void Canvas::Impl::change_layout(const Frame& f) {
   if (f.auto_layout) layout_.reset(f.m);
 }
 
-// An empty level: a button for its first block (or note).
-void Canvas::Impl::draw_empty() {
+// An empty level: a button for its first block (or note). A box of uncut code has no blocks inside but folders (docs/adr/0124).
+void Canvas::Impl::draw_empty(const Model& m) {
   const ImVec2 avail = ImGui::GetContentRegionAvail();
   const ImVec2 p = ImGui::GetCursorScreenPos();
   const float fs = ImGui::GetFontSize();
+  if (const auto* box = m.box(m.req.scope)) {
+    draw_folder_map(*box, {ImVec2(p.x + fs * 0.6f, p.y + fs * 0.6f), ImVec2(p.x + avail.x - fs * 0.6f, p.y + avail.y - fs * 0.6f)});
+    return;
+  }
   dropping_.take_empty(p, ImVec2(p.x + avail.x, p.y + avail.y));
   const char* text = s_.notes ? tr("No notes in this topic yet.") : tr("No blocks on this level.");
   const std::string button = with_icon(Icon::Plus, s_.notes ? tr("New note") : tr("Add block"));
@@ -554,10 +569,7 @@ Canvas::~Canvas() = default;
 
 void Canvas::begin_frame(const Model& m) { impl_->begin_frame(m); }
 void Canvas::draw(const Model& m) { impl_->draw(m); }
-void Canvas::draw_empty(const Model& m) {
-  (void)m;
-  impl_->draw_empty();
-}
+void Canvas::draw_empty(const Model& m) { impl_->draw_empty(m); }
 void Canvas::set_all_levels(const Model& m, bool on) {
   (void)m;
   impl_->set_all_levels(on);

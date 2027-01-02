@@ -1,0 +1,25 @@
+@change C-0122
+from    mcp
+reason  Repairs after the review of Karkas as a tool: the way back loses nothing, the gate knows whose work it judges
+status  approved
+--- diff
+~ @block edit.copies.snapshot
++ fn is_of_the_program(path) -> bool
+- inv a file too big to keep and one git leaves out are neither changed nor deleted
++ inv a file no snapshot can hold is neither changed nor deleted, and it is named
++ inv what is there and git leaves out since is kept before an undo writes over it
++ inv a damaged copy is never laid out
+~ @block build.done
+- fn message_came(root, input) -> void
++ fn message_came(root, input) -> string
++ inv what one message left undone is still the work at the next, until a check passed
++ inv a chat answers for what it did, not for another chat or the person
+~ @block build.screenshot
++ fn died_of_an_error(output) -> bool
+~ @block base.os
++ fn private_folder(what) -> fs::path
++ inv a file that did not fit on the disk leaves the old one as it was
+~ @block models.connect
++ fn keeps_by_hook(project_root, client_id) -> bool
+~ @block apps.cli
++ call models.connect:keeps_by_hook

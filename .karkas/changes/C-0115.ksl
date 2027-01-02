@@ -1,0 +1,21 @@
+@change C-0115
+from    mcp
+reason  What an AI trips over first: the language an idea names, a language and folders that a change carries (ADR 0123)
+status  approved
+--- diff
+~ @block edit.init
++ fn lang_in_idea(idea) -> string
+- fn settle_auto_lang(root) -> Result<SettledLang>
++ fn settle_auto_lang(root, named) -> Result<SettledLang>
+~ @block edit.cards
+- fn create(from, reason, diff) -> Result<project::Change>
++ fn create(from, reason, diff, with) -> Result<project::Change>
+- fn propose_change(root, from, reason, diff_text) -> Result<project::Change>
++ fn propose_change(root, from, reason, diff_text, with) -> Result<project::Change>
++ inv what waits already is not proposed a second time
+~ @block shop.taking
+- fn propose_change(root, from, reason, diff) -> Result<project::Change>
++ fn propose_change(root, from, reason, diff, lang) -> Result<project::Change>
+~ @block agents.engine.ticket
++ call edit.init:settle_auto_lang
++ call edit.cards:check_proposal

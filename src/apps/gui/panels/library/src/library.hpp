@@ -41,6 +41,7 @@ class Library {
   void hear();  // the answer of a model, once it is there
   [[nodiscard]] std::vector<const agents::Advice*> advised() const;  // of that answer, the blocks the library here has
   void ask();
+  void hand_over();  // the description to the chat of the user's AI
   void open(const std::string& node, const std::string& base = {});  // "": the block that is needed
   void search(bool update_here);
   // The library opens to whoever is signed in there; without an address there is nobody to sign in to (docs/adr/0110).

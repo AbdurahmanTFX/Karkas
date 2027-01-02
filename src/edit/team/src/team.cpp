@@ -6,9 +6,13 @@
 #include <algorithm>
 #include <chrono>
 #include <map>
+#include <nlohmann/json.hpp>
 #include <set>
+#include <string>
+#include <string_view>
 
 #include "kk/base/error.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
@@ -35,13 +39,14 @@ Result<std::string> git(const fs::path& dir, std::vector<std::string> args, std:
   argv.insert(argv.end(), args.begin(), args.end());
   base::RunOptions o;
   o.argv = std::move(argv);
+  o.errors_apart = true;  // what git says to its user is no part of the answer
   o.cwd = dir;
   o.timeout = std::chrono::seconds(300);
   o.clean_env = false;
   o.env = std::move(env);
   auto r = base::run(o);
   if (!r) return std::unexpected(r.error());
-  if (!r->ok()) return kk::fail("git", std::string(base::trim(r->output)));
+  if (!r->ok()) return kk::fail("git", std::string(base::trim(r->complaint())));
   return std::string(base::trim(r->output));
 }
 
@@ -145,16 +150,6 @@ std::vector<std::string> messages_for(const fs::path& root, const project::Works
   return out;
 }
 
-std::string json_list(const std::vector<std::string>& v) {
-  std::string out = "[";
-  for (std::size_t i = 0; i < v.size(); ++i) {
-    std::string s;
-    for (char c : v[i]) s += (c == '"' || c == '\\') ? std::string("\\") + c : std::string(1, c);
-    out += (i ? ", \"" : "\"") + s + "\"";
-  }
-  return out + "]";
-}
-
 }  // namespace
 
 Result<ExportResult> export_workspace(const fs::path& root, const std::string& member, const fs::path& dest) {
@@ -227,15 +222,21 @@ Result<Verdict> verify_bundle(const fs::path& root, const fs::path& bundle, cons
   v.member = (*manifest)->member;
   v.base = (*manifest)->base;
   v.head = git(v.clone, {"rev-parse", "--short=12", "HEAD"}).value_or("");
-  auto diff = git(v.clone, {"diff", "--name-status", "--no-renames", "karkas-base", "HEAD"});
+  auto diff = git(v.clone, {"diff", "--name-status", "--no-renames", "-z", "karkas-base", "HEAD"});  // without -z some names stand in quotes
   if (!diff) return kk::fail("team", "the bundle has no karkas-base tag: " + diff.error().message);
-  for (const auto& line : base::split(*diff, '\n')) {
-    auto tab = line.find('\t');
-    if (tab == std::string::npos || line.empty()) continue;
+  for (std::string_view rest = *diff; !rest.empty();) {  // "M", zero, the name, zero
+    const auto next = [&] {
+      const auto word = rest.substr(0, rest.find('\0'));
+      rest.remove_prefix(std::min(word.size() + 1, rest.size()));
+      return word;
+    };
+    const auto op = next();
+    const std::string path(next());
+    if (op.empty() || path.empty()) continue;
     // The manifest is the organizer's to write; a member's own team.ksl (nested delegation, docs/adr/0069) is
     // their business and never changes the organizer's.
-    if (line.substr(tab + 1) == ".karkas/workspace.ksl" || line.substr(tab + 1) == "team.ksl") continue;
-    v.changed.emplace_back(line[0], line.substr(tab + 1));
+    if (path == ".karkas/workspace.ksl" || path == "team.ksl") continue;
+    v.changed.emplace_back(op[0], path);
   }
   // What the member may change, by the project as it is now.
   auto schema = project::load_schema(root);
@@ -345,7 +346,7 @@ Result<std::string> accept_bundle(const fs::path& root, const Verdict& v, const 
   }
   auto tree = git(root, {"write-tree"}, env);
   if (!tree) return std::unexpected(tree.error());
-  auto who = base::split(git(v.clone, {"log", "-1", "--format=%an%n%ae"}).value_or(""), '\n');
+  const auto who = base::split(git(v.clone, {"log", "-1", "--format=%an%n%ae"}).value_or(""), '\n');
   // The member is the author, the organizer (their git identity, or karkas without one) the committer.
   const std::map<std::string, std::string> ids{{"GIT_AUTHOR_NAME", who.empty() ? "karkas" : who[0]},
                                                {"GIT_AUTHOR_EMAIL", who.size() > 1 ? who[1] : "karkas@localhost"},
@@ -370,8 +371,15 @@ std::string verdict_text(const Verdict& v) {
 std::string verdict_json(const Verdict& v) {
   std::vector<std::string> changed;
   for (const auto& [op, path] : v.changed) changed.push_back(std::string(1, op) + " " + path);
-  return fmt::format("{{\"ok\": {}, \"member\": \"{}\", \"base\": \"{}\", \"head\": \"{}\", \"errors\": {}, \"changed\": {}, \"violations\": {}, \"warnings\": {}}}\n",
-                     v.ok() ? "true" : "false", v.member, v.base, v.head, v.errors, json_list(changed), json_list(v.violations), json_list(v.warnings));
+  return base::dump_json({{"ok", v.ok()},
+                          {"member", v.member},
+                          {"base", v.base},
+                          {"head", v.head},
+                          {"errors", v.errors},
+                          {"changed", changed},
+                          {"violations", v.violations},
+                          {"warnings", v.warnings}}) +
+         "\n";
 }
 
 }  // namespace kk::edit

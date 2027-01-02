@@ -1,0 +1,22 @@
+@block edit.copies.snapshot
+purpose the project as it was before each task; the way back to it
+kind    leaf
+thread  any
+est     M
+fn      take_snapshot(root, label, chat) -> Result<Snapshot>
+fn      snapshots(root) -> Result<vector<Snapshot>>
+fn      changed_since(root, id) -> Result<Changed>
+fn      undo_target(root) -> Result<string>
+fn      restore(root, id) -> Result<Restored>
+fn      write_out(root, id, to) -> VoidResult
+fn      fingerprint(root) -> Result<string>
+fn      snapshot_folder(root) -> fs::path
+fn      is_of_the_program(path) -> bool
+call    edit.copies.export:going_out
+use     base.os
+use     base.text
+inv     before an undo the project is kept as it is; when that fails nothing is changed
+inv     nothing is written outside of the project
+inv     a file no snapshot can hold is neither changed nor deleted, and it is named
+inv     what is there and git leaves out since is kept before an undo writes over it
+inv     a damaged copy is never laid out

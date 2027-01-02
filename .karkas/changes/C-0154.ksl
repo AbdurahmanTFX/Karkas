@@ -1,0 +1,28 @@
+@change C-0154
+from    mcp
+reason  What the build says of a file (compile_commands.json) is known where the code is read: language, folders, macros
+status  approved
+--- diff
++ @block analysis.commands
++ purpose what the project's own build says of each C and C++ file: its language, its folders for includes, its macros
++ kind    shared
++ thread  any
++ fn      find_compile_commands(root, cfg) -> optional<path>
++ fn      read_compile_commands(file) -> optional<CompileCommands>
++ fn      parse_compile_commands(text) -> optional<CompileCommands>
++ fn      split_words(command) -> vector<string>
++ fn      told_by(command, file) -> Told
++ fn      files_as_built(root, cfg, sources) -> map<string, FileBuild>
++ use     base.os
++ use     base.text
++ use     project.config
++ inv     without the file, or with a broken or an old one, nothing is said and nothing fails
++ inv     what several commands say differently of a file is not said
+~ @block analysis.facts
++ use     analysis.commands
++ use     project.config
+~ @block edit.import
++ call    analysis.commands:files_as_built
++ use     project.config
+~ @block build.testing
++ use     analysis.commands

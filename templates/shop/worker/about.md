@@ -27,6 +27,9 @@ None.
 
 In a loop: `scheduler.run()`, then `job_queue.take()`; do the job inside `retry`, put the result into `outbox`, say `job_queue.done(taken)`.
 
+The folder `example` of each language has the whole of it: reports are made and sent, the disk is busy at times, the receiver does not answer for
+a while, and every report arrives once and in its order.
+
 ## What it does not do
 
 - It starts no process and no thread.

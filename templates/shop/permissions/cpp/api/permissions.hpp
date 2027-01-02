@@ -13,6 +13,7 @@ class Permissions {
   void grant(const std::string& role, const std::string& action);  // "notes.edit", "notes.*" for all under notes, "*" for all
   bool revoke(const std::string& role, const std::string& action);
   bool include(const std::string& role, const std::string& other);  // false: `other` includes `role` already
+  bool exclude(const std::string& role, const std::string& other);  // false: it was not included, at most a role that is included includes it
   bool can(const std::string& role, const std::string& action) const;
 
  private:

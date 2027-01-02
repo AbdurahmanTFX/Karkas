@@ -1,0 +1,48 @@
+@block build.done
+purpose is the work done? Answered by looking: cards, build, tests, the started program
+kind    leaf
+thread  any
+est     M
+fn      judge(found) -> Done
+fn      check_done(root, cfg, since) -> Result<Done>
+fn      work_began(root) -> string
+fn      save_done(root, done) -> VoidResult
+fn      last_done(root) -> optional<Done>
+fn      to_text(done) -> string
+fn      to_json(done) -> string
+fn      hold(input) -> Hold
+fn      turn_ends(root, cfg, input) -> string
+fn      work_now(root, schema) -> Work
+fn      done_file(root) -> std::filesystem::path
+fn      message_came(root, input) -> string
+call    analysis.index:update
+call    analysis.index:take_facts
+call    build.screenshot:look_at
+call    build.testing:check_project
+call    build.testing:checks_something
+call    guarantees.change:check_code
+call    guarantees.change:code_analyzer
+call    edit.copies.snapshot:changed_since
+call    edit.copies.snapshot:fingerprint
+call    edit.copies.snapshot:snapshots
+call    edit.copies.snapshot:write_out
+call    edit.copies.snapshot:take_snapshot
+call    edit.copies.snapshot:snapshot_folder
+call    analysis.drift:imported_calls_missing
+call    analysis.index:cached_facts
+call    build.border:check_borders
+use     analysis.facts
+use     base.os
+use     base.text
+use     build.tools
+use     project.config
+use     project.model
+use     project.records
+use     project.schema
+inv     no model is asked
+inv     what was wrong before the task is told and holds nobody
+inv     a build that failed is one thing missing, nothing behind it is asked
+inv     a turn that changed the program and was not checked is kept two times, then the user is told
+inv     what one message left undone is still the work at the next, until a check passed
+inv     a chat answers for what it did, not for another chat or the person
+inv     the test of a border is run whatever changed, a missing one is asked for where the piece changed

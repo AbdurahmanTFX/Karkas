@@ -69,6 +69,8 @@ class FileLock {
   std::intptr_t handle_ = -1;
   bool locked_ = false;
 };
+// Whether a FileLock on this file is held right now. Nothing is created and nobody waits.
+bool lock_held(const fs::path& p);
 
 // Starts a background program detached from this process (never leaves a zombie on POSIX; never runs cmd.exe
 // unless argv[0] is a .cmd/.bat on Windows). False when it cannot start.

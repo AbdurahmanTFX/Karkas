@@ -1,0 +1,11 @@
+@ticket T-0041
+kind    bug
+origin  agent
+status  closed
+symptom Three functions at the end of wine/exception.h are found nowhere: __wine_push_frame, __wine_pop_frame, __wine_get_frame
+fact    found at src/analysis/facts/src/cpp_facts.cpp
+fact    "evidence /usr/include/wine/exception.h, lines 252 to 293, the same in 0.5.0. Lines 24 to the end alone give two of them; a function put in their place is missing too, so the cause stands before them, in the #ifdef __cplusplus, the #defines with open braces or the #else of USE_COMPILER_EXCEPTIONS. Each of these by itself does no harm."
+fact    block analysis.facts
+--- result
+status  closed
+note    repaired in 5fc49b4

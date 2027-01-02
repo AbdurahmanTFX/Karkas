@@ -461,3 +461,20 @@ TEST_CASE("tickets: a scope of several blocks and the named agent (ADR 0072)") {
   CHECK(g.batches[0] == std::vector<std::string>{t->id, b->id, c->id});
   CHECK(g.batches[1] == std::vector<std::string>{a->id});
 }
+
+TEST_CASE("tickets: only a scope the human set is a limit to the agents (bugs.txt 35)") {
+  kk::test::TempDir d{"tk"};
+  project::TicketStore store(d.path());
+  const auto view = [&](const char* origin) {
+    const auto t = store.create(project::TicketKind::Feature, origin, "the ring can be reset", {}, "stream.ring");
+    REQUIRE(t);
+    const auto again = store.load(t->id);  // who asked is in the file
+    REQUIRE(again);
+    return project::path_view(*again, "stream.ring");
+  };
+  CHECK(view("human").find("the human limited this ticket to the blocks of scope") != std::string::npos);
+  const auto begins = view("assistant");
+  CHECK(begins.find("scope   stream.ring") != std::string::npos);
+  CHECK(begins.find("the work begins at the blocks of scope") != std::string::npos);
+  CHECK(begins.find("limited") == std::string::npos);
+}

@@ -3,7 +3,7 @@ by      karkas
 ru      повторяет неудачный вызов: паузы растут, последняя ошибка доходит до вызвавшего
 find    retry again backoff jitter attempts network повтор повторить попытка попытки пауза сеть
 group   reliability
-version 1
+version 2
 not     it does not know whether a call may be made twice: do not repeat a payment without a key that makes it safe
 not_ru  не знает, можно ли делать вызов дважды: не повторяйте оплату без ключа, который делает повтор безопасным
 not     it does not end a call that hangs: give the call a time limit of its own
@@ -22,6 +22,7 @@ kind    leaf
 thread  main
 est     S
 fn      retry(call, options) -> result
+note    result: what call() gave; when no attempt is left the last error goes on, in C++ { ok, attempts, error }
 inv     a failed call is made again until it works, never more often than the attempts allow
 inv     the waits double up to the longest one, a random part keeps callers apart
 inv     when every attempt failed the caller gets the last error

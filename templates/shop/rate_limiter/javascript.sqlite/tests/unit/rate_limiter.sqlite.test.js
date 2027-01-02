@@ -46,3 +46,7 @@ test('rate_limiter sqlite a clock that was set back takes nothing away', (t) => 
   b.now = 500; // the clock of the computer may be set; the wait does not grow by that
   assert.deepEqual([1, 2, 3].map(() => limiter.take('a')), [0, 0, 1]);
 });
+
+test('rate_limiter sqlite a burst without an end cannot be written down', () => {
+  assert.throws(() => new RateLimiter(1, Infinity), RangeError);
+});

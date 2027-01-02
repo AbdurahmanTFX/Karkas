@@ -21,11 +21,12 @@ class ChatPanel;
 class LibraryPanel;
 class NoteBook;
 class State;
+class TaskPanel;
 class Toolbar;
 
 class EditorPanel {
  public:
-  EditorPanel(State& s, NoteBook& book, Canvas& canvas, Toolbar& toolbar, ChatPanel& chat, LibraryPanel& library);
+  EditorPanel(State& s, NoteBook& book, Canvas& canvas, Toolbar& toolbar, ChatPanel& chat, TaskPanel& task, LibraryPanel& library);
   ~EditorPanel();
   EditorPanel(const EditorPanel&) = delete;
   EditorPanel& operator=(const EditorPanel&) = delete;
@@ -57,6 +58,7 @@ class EditorPanel {
   Canvas& canvas_;
   Toolbar& toolbar_;
   ChatPanel& chat_;
+  TaskPanel& task_;
   LibraryPanel& library_;
   std::map<std::string, double> note_edited_at_;        // note file → time of its last edit not saved yet
   std::map<std::string, std::string> note_saved_text_;  // note file → text saved, until the model shows it

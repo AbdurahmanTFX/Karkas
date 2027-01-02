@@ -30,6 +30,7 @@
 #include "kk/gui/markdown_view.hpp"
 #include "kk/gui/note_book.hpp"
 #include "kk/gui/state.hpp"
+#include "kk/gui/task_panel.hpp"
 #include "kk/gui/theme.hpp"
 #include "kk/gui/theme_colors.hpp"
 #include "kk/gui/toolbar.hpp"
@@ -50,8 +51,8 @@ std::string editor_text(const TextEditor& ed) {
 
 }  // namespace
 
-EditorPanel::EditorPanel(State& s, NoteBook& book, Canvas& canvas, Toolbar& toolbar, ChatPanel& chat, LibraryPanel& library)
-    : s_(s), book_(book), canvas_(canvas), toolbar_(toolbar), chat_(chat), library_(library) {}
+EditorPanel::EditorPanel(State& s, NoteBook& book, Canvas& canvas, Toolbar& toolbar, ChatPanel& chat, TaskPanel& task, LibraryPanel& library)
+    : s_(s), book_(book), canvas_(canvas), toolbar_(toolbar), chat_(chat), task_(task), library_(library) {}
 
 EditorPanel::~EditorPanel() {
   // Notes typed but not saved yet (the pause before the autosave had not passed): written now, here —
@@ -101,7 +102,8 @@ void EditorPanel::draw(const Model& m) {
       const auto* carried = ImGui::GetDragDropPayload();  // a block of the library needs a place to be let go at
       if (s_.conversation(&m) && (carried == nullptr || !carried->IsDataType(kLibraryDrag))) {  // a project without blocks starts as a conversation (ADR 0071)
         if (!std::exchange(chat_greeted_, true)) s_.ask.chat_box = true;
-        chat_.draw(&m, true);
+        if (s_.tool) task_.draw(m, true);
+        else chat_.draw(&m, true);
       } else {
         canvas_.draw_empty(m);
       }

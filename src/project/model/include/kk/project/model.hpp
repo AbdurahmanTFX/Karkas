@@ -19,7 +19,8 @@ enum class LinkKind { Data, Event, Call, State, Use, Ref };  // Ref: a [[link]] 
 enum class PortDir { In, Out, Fn };
 // Stored only in the index (3.2).
 enum class BlockStatus {
-  Design, ApiFrozen, TestsReady, Implemented, Passing, Failing, Drift, NeedsReview
+  Design, ApiFrozen, TestsReady, Implemented, Passing, Failing, Drift, NeedsReview,
+  Foreign  // a closed box (docs/adr/0124)
 };
 enum class TicketKind { Bug, Feature, Change, Question };
 // Delegated: the descent reached a block a member owns (docs/adr/0065); the ticket waits for their work.
@@ -145,18 +146,36 @@ struct HistEntry {
 };
 
 inline constexpr std::size_t kMaxHistEntries = 10;
+inline constexpr std::size_t kMaxNotes = 6;  // of a block: one that gives several kinds of data says what is in each (bugs.txt 42)
 
 // Where a block was taken from (docs/adr/0096): "origin shop:cache@2 lang=python base=sqlite". Version 0: the newest there is when the
 // block gets its code. No language: the first one of the project the node has code in. No base: the code that stands on nothing else.
+// "takes=passwords,sessions": the blocks of this project it is handed to work with; its code names none of them (docs/adr/0123).
 struct ShopOrigin {
   std::string node;
   int version = 0;
   std::string lang, base;
+  std::vector<std::string> takes = {};
+};
+
+// Existing code nobody has cut into blocks (docs/adr/0124). "files ./" and "box open": everything below the folder no other card has; nothing
+// is checked inside. "box closed": the code of others, which nobody cuts.
+enum class Box { None, Open, Closed };
+
+// How the behaviour of a piece cut out of a box is held: `border "<command>"` runs its tests against the code before a task and after it,
+// `border none "<why>"` says that no test can, `border wanted` that nobody wrote one yet.
+struct BorderDecl {
+  std::string command;   // "{out}" in it is an empty folder outside of the project
+  std::string why_none;
+  Trivia trivia;
+  int line = 0;
+  int col = 0;
 };
 
 struct Block {
   std::string id;
   Scalar purpose, kind_text, thread, est;
+  Scalar lang;  // the language of its code in a project of several, of a group: of the blocks inside (docs/adr/0120)
   Scalar origin;
   std::optional<BlockKind> kind;
   std::vector<Port> ports;  // in, out and fn in source order
@@ -167,6 +186,9 @@ struct Block {
   std::vector<TextItem> notes;
   std::vector<HistEntry> hist;
   std::vector<FilesDecl> files;
+  Scalar box_text;
+  Box box = Box::None;
+  std::optional<BorderDecl> border;
   // The formula (docs/adr/0095): areas, parts, what each part guarantees and relies on, the tests that check it.
   std::vector<AreaDecl> areas;
   std::vector<PartDecl> parts;
@@ -182,8 +204,10 @@ struct Block {
 
   // Filled by the schema loader.
   std::string dir;     // folder relative to the project root, e.g. "blocks/stream/ring"
+  std::string language;  // outside C/C++ the id of its language ("python"); "" when the project has several and nobody says which. Beside C/C++: what the cards say
   std::string parent;  // "" for top-level blocks
   std::vector<std::string> children;
+  std::vector<std::string> inside;  // of a box: the code files in its folders that no other card has
   int depth = 0;          // top-level = 1
   bool note_txt = false;  // notes: its own text is note.txt, written before notes were Markdown (ADR 0040)
 
@@ -192,7 +216,8 @@ struct Block {
   [[nodiscard]] std::string_view kind_name() const;
   // Code in existing files ("files" directive) instead of the block's own folders.
   [[nodiscard]] bool external() const { return !files.empty(); }
-  [[nodiscard]] std::vector<std::string> file_list() const;
+  [[nodiscard]] std::vector<std::string> file_list() const;  // the named files, then those inside a box
+  [[nodiscard]] std::vector<std::string> folders() const;    // the folders of a box, each with "/" at its end; "" is the project
   [[nodiscard]] bool has_formula() const { return !areas.empty() || !parts.empty() || !gives.empty() || !needs.empty() || !proofs.empty(); }
   [[nodiscard]] const PartDecl* part(std::string_view name) const;
   [[nodiscard]] std::optional<ShopOrigin> from_shop() const;  // none: written here, or brought from another place
@@ -218,6 +243,7 @@ struct Project {
   Scalar idea, lang, build, std, test;
   Dirs dirs;
   std::vector<TextItem> rules, notes;
+  bool mixed_page = false;  // filled by the schema loader: a page with another language beside its scripts (docs/adr/0120)
   Trivia header;
   std::vector<std::string> tail;
   std::string file;
@@ -293,6 +319,8 @@ struct DiffLine {
 struct Change {
   std::string id;  // C-NNNN
   Scalar from, reason, status;
+  Scalar lang;                  // the language it settles in a project in `lang auto` (docs/adr/0123)
+  std::vector<Scalar> folders;  // of nodes, that its blocks of the library come from beside those of the project
   std::vector<DiffLine> diff;
   Trivia header;
   std::vector<std::string> tail;

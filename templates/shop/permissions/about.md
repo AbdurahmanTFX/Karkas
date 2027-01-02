@@ -8,6 +8,7 @@ Answers one question: may this one do that. For a site with editors and readers,
 
 An action is a name with points: `notes.edit`. `grant(role, action)` allows it, `notes.*` allows everything under notes, `*` everything.
 `revoke(role, action)` takes a grant back. `include(role, other)` gives a role all of another one; a user is a role too: `include("ann", "editor")`.
+`exclude(role, other)` takes that role out again; what the role was granted itself or has through another one stays.
 `can(role, action)` answers. Whatever nobody named is refused, and two roles never include each other.
 
 ## Modes

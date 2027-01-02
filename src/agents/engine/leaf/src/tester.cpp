@@ -259,7 +259,8 @@ LeafOutcome test_native(Desk& desk, const std::string& block, const std::string&
   spec.tier = tier;
   spec.system_text = desk.prompt(integration ? "integration_tester" : "tester", {{"block", block}});
   // Where a block has no api/ its files are its contract: a test of a guarantee is written without them.
-  const bool hidden = blind && project::flat_blocks(s->project);
+  const auto* tested = s->find(block);
+  const bool hidden = blind && (tested != nullptr ? project::flat_block(s->project, *tested) : project::flat_blocks(s->project));
   spec.context_text = hidden ? seen_from_outside(desk, *s, block) : context_for(desk, Role::Tester, block);
   spec.task_text = integration ? fmt::format("Write the integration tests of group {} now.", block)
                                : "Write the contract tests of this leaf now: one TEST_CASE per inv of the card.";
@@ -307,7 +308,7 @@ LeafOutcome test_native(Desk& desk, const std::string& block, const std::string&
     out.test_text = host.last_test_text();
     if (out.status != "failed" || !may_escalate) return out;
     auto nt = next_tier(desk.cfg, tier);
-    if (nt.empty() || desk.cfg.tier(nt) == nullptr) return out;
+    if (nt.empty() || !desk.cfg.role_tier(nt)) return out;
     history += fmt::format("attempt {} ({}): {} -> {}\n", attempt, tier, shorten(out.cause, 200), shorten(out.test_text, 200));
     desk.say(fmt::format("tester {}: escalating {} -> {}", block, tier, nt));
     desk.trail(tid, level_entry(project::trail_level(block), spec.role_name,

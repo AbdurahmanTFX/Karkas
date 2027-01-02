@@ -42,6 +42,21 @@ class PermissionsTest(unittest.TestCase):
         self.assertFalse(self.p.revoke("nobody", "notes.edit"))
         self.assertFalse(self.p.can("editor", "notes.edit"))
 
+    def test_permissions_G1_a_role_that_was_taken_out_counts_no_more(self):
+        self.p.grant("reader", "notes.read")
+        self.p.grant("editor", "notes.edit")
+        self.p.include("editor", "reader")
+        self.p.include("ann", "editor")
+        self.assertFalse(self.p.exclude("ann", "reader"))  # ann has it only through editor
+        self.assertTrue(self.p.can("ann", "notes.read"))
+        self.assertTrue(self.p.exclude("ann", "editor"))
+        self.assertFalse(self.p.exclude("ann", "editor"))
+        self.assertFalse(self.p.exclude("nobody", "editor"))
+        self.assertFalse(self.p.can("ann", "notes.edit"))
+        self.assertFalse(self.p.can("ann", "notes.read"))
+        self.assertTrue(self.p.can("editor", "notes.read"))
+        self.assertTrue(self.p.include("editor", "ann"))  # no circle any more
+
     def test_permissions_G2_what_nobody_named_is_refused(self):
         self.assertFalse(self.p.can("editor", "notes.edit"))
         self.p.grant("editor", "notes.edit")

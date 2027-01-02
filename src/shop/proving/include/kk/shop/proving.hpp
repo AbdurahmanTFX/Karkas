@@ -33,6 +33,9 @@ struct VerifyOptions {
 // One variant of the node. `folder` is empty or not there: the project is made in it, whoever asks removes it.
 Result<Verified> verify(const Catalogue& c, const Node& n, std::string_view variant, const std::filesystem::path& folder, const VerifyOptions& o = {});
 std::string to_text(const Verified& v);
+// What this node breaks in the blocks that work with it (takers), in every language both have code in (`languages`: only in these): their tests and
+// their example are run beside it as it is in `c`, nothing is changed in small wrong ways. "login python: 2 tests fail with sessions 3" and why, a text each; none: they all pass.
+Result<std::vector<std::string>> verify_takers(const Catalogue& c, const Node& n, const std::filesystem::path& folder, const std::vector<std::string>& languages = {});
 // The command that runs `argv` apart from this computer, for the code of somebody nobody has read yet (docs/adr/0113): without a network and
 // without the folders of the person, `work` is all it can write, `read` what it sees beside the programs of the system. Nothing: this
 // computer has no bubblewrap (Linux only).

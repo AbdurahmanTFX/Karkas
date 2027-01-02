@@ -15,7 +15,8 @@ namespace kk::gui::ui {
 // Before a dialog (BeginPopupModal): in the middle of the main window, `want_em` font units large (a zero axis fits
 // its content), never larger than the window, resizable down to `least_em`.
 void dialog_size(ImVec2 want_em, ImVec2 least_em = ImVec2(16, 0));
-// Right after a dialog began: back onto the main window when it is outside (the window got smaller).
+// Right after a dialog began: back onto the main window when it is outside (the window got smaller), and as high as its content needs when
+// dialog_size left the height to it, until the person gives it a height.
 void dialog_keep_inside();
 
 // Flat button with an icon; highlighted when `on`. What it does is in its tooltip (also while it is disabled).

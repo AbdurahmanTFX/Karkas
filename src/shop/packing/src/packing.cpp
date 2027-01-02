@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <map>
+#include <regex>
 #include <set>
 #include <system_error>
 #include <utility>
@@ -57,7 +58,7 @@ std::string usual_place(const project::Dirs& dirs, const std::string& path) {
 struct StandsOn {
   const Base* base = nullptr;
   std::map<std::string, std::vector<Link>> links;
-  std::map<std::string, std::string> install;  // "python" -> "argon2-cffi"
+  std::map<std::string, std::vector<std::string>> install;  // "python" -> "argon2-cffi 25.1.0 MIT"
 };
 StandsOn stands_on(const Catalogue& c, const Block& b) {
   const auto from = b.from_shop();
@@ -83,8 +84,9 @@ std::string lines_of(const StandsOn& on, const std::set<std::string>& languages)
   std::string out;
   if (on.base != nullptr) out = line("base", on.base->text) + line("base_ru", on.base->ru);
   const std::string base = on.base == nullptr ? "" : "." + on.base->id;
-  for (const auto& [language, what] : on.install) {
-    if (languages.contains(language)) out += project::format_line("install", language + base + " " + what) + "\n";
+  for (const auto& [language, all] : on.install) {
+    if (!languages.contains(language)) continue;
+    for (const auto& what : all) out += project::format_line("install", language + base + " " + what) + "\n";
   }
   for (const auto& [language, links] : on.links) {
     if (!languages.contains(language)) continue;
@@ -114,12 +116,26 @@ Result<void> can_be_packed(const project::Schema& s, const Block* b, std::string
   return {};
 }
 
+// "answer: { token, wait }" is about a function, one of its parameters or what it gives back; any other note is the project's own.
+bool of_function(const Block& b, const project::TextItem& note) {
+  const auto end = note.text.find(':');
+  const auto word = base::to_lower(note.text.substr(0, end));
+  if (end == std::string::npos || !base::is_ident(word)) return false;
+  return std::ranges::any_of(b.ports, [&](const project::Port& p) {
+    const auto names = [&](const std::string& text) {  // as a word of its own
+      const auto all = base::split_ws(base::to_lower(std::regex_replace(text, std::regex("[^A-Za-z0-9_]+"), " ")));
+      return std::ranges::contains(all, word);
+    };
+    return names(p.name) || names(p.ret) || std::ranges::any_of(p.params, names);
+  });
+}
+
 // The card as a node has it, without what is true of one project only.
 Block card_of(const Block& from, const std::string& name, std::vector<std::string>& missing) {
   Block b = from;
   b.id = name;
   b.origin = {};
-  b.notes.clear();
+  std::erase_if(b.notes, [&](const project::TextItem& n) { return !of_function(from, n); });
   b.areas.clear();
   for (auto& p : b.parts) {
     p.code.clear();
@@ -210,7 +226,7 @@ std::string refusal(const project::Schema& s, std::string_view block) {
   if (b == nullptr) return "there is no such block";
   if (b->kind == project::BlockKind::Group) return "a group has no code, a node is one block";
   if (b->kind == project::BlockKind::Entry) return "the entry block belongs to its program";
-  if (project::is_page_project(s.project)) return "the code of a page is a classic script, a node keeps modules";
+  if (project::is_page_project(s.project) && (b->language.empty() || b->language == "javascript")) return "the code of a page is a classic script, a node keeps modules";
   if (b->external()) return "its code was imported and lies outside of its folder";
   if (!b->uses.empty() || !b->calls.empty() || !b->states.empty()) return "it has links. A node is handed what it needs by whoever uses it: give the block a parameter for it first";
   if (std::ranges::any_of(b->ports, [](const project::Port& p) { return p.dir != project::PortDir::Fn; })) return "it has ports, a node has functions only";

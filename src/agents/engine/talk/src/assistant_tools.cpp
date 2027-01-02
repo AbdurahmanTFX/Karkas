@@ -27,6 +27,7 @@
 #include "kk/base/json_text.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/conversation.hpp"
+#include "kk/project/notes.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/tickets.hpp"
 
@@ -80,7 +81,8 @@ std::string about(const json& in) {
   return {};
 }
 
-const std::string kBlocks = "only these blocks may change: an id, or several separated by commas; leave it out when you are not sure where it belongs";
+const std::string kBlocks = "where the work begins: a block, or several separated by commas; the agents go on to others when it needs them. Leave it out when you are not "
+                            "sure where it belongs. That only certain blocks may change is the human's to say: then write it into the text";
 const std::string kAgent = "worker, tester or architect, only when the human named one of them";
 const std::string kWords = "the human's own words that say so, copied from this conversation";
 
@@ -123,7 +125,17 @@ AssistantTools::AssistantTools(Desk& desk, const TalkOptions& options, const pro
       {"text"}, [this](const json& in) -> Result<std::string> {
         const auto where = bounded(base::json_text(in, "block"));
         if (!where) return std::unexpected(where.error());
-        return task(desk_, base::json_text(in, "text"), *where, base::json_text(in, "agent"));
+        const auto what = base::json_text(in, "text"), agent = base::json_text(in, "agent");
+        const auto s = desk_.schema();
+        const bool unknown = !agent.empty() && !project::is_ticket_agent(agent);  // task() says so
+        if (!o_.scope.empty() || where->empty() || unknown || !s || project::is_notes_project(s->project)) return task(desk_, what, *where, agent);
+        // Its own guess of the place is no limit the human set: a ticket held in it came back again and again for the block beside it (bugs.txt 35).
+        const auto begin = project::checked_scope(*where, *s);
+        if (!begin) return std::unexpected(begin.error());
+        const auto t = desk_.tickets.create(project::TicketKind::Feature, "assistant", what, {}, *begin, agent);
+        if (!t) return std::unexpected(t.error());
+        desk_.say("created " + t->id);
+        return run_ticket(desk_, t->id);
       });
   add("kk_debug", "Have something that does not work found and repaired: a bug ticket for the agents. Returns with its result when it is done.",
       {{"symptom", text("what happens and what should happen, standing alone")},
@@ -137,7 +149,7 @@ AssistantTools::AssistantTools(Desk& desk, const TalkOptions& options, const pro
         if (in.contains("facts") && in["facts"].is_array()) {
           for (const auto& f : in["facts"]) facts.push_back(f.is_string() ? f.get<std::string>() : f.dump());
         }
-        return debug(desk_, base::json_text(in, "symptom"), facts, "human", *where, base::json_text(in, "agent"));
+        return debug(desk_, base::json_text(in, "symptom"), facts, o_.scope.empty() && !where->empty() ? "assistant" : "human", *where, base::json_text(in, "agent"));
       });
   add("kk_ticket_run", "Go on with a ticket there is, also a closed one when the human has something to add. Returns with its result when it is done.",
       {{"id", text("T-NNNN")},

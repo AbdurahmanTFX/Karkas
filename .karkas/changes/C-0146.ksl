@@ -1,0 +1,7 @@
+@change C-0146
+from    mcp
+reason  The page of the build names the languages (ADR 0129)
+status  approved
+--- diff
+~ @block apps.gui.pages
++ use project.model

@@ -73,6 +73,7 @@ class State {
   const Seen seen;
   const bool notes;     // a notes project (ADR 0038): topics and notes, their texts edited here, [[links]] drawn as lines
   bool design = false;  // prototype mode (ADR 0035): what the human sketches is on the schema
+  bool tool = false;    // the AI of the user works in its own chat (docs/adr/0123): no agents of Karkas here, their controls are not shown
   double pulse = 0;     // the time of this frame
   Request req;          // what the worker prepares: the level, the selection, the open file
   Cleared cleared;      // rows removed from the bottom panels (display only)
@@ -134,6 +135,7 @@ class State {
     bool arrange = false;                          // "Arrange" the level (ADR 0042)
     bool reset_sizes = false;                      // the blocks of this view go back to the size of their text
     bool reset_layout = false;                     // the panels as at first
+    bool block_ai = false;                         // the list of AIs for the chosen block, over the schema (docs/adr/0131)
     bool sketch_block = false;                     // "+ block": the dialog of a new sketch block at the view's center
     std::string edit_change;                       // a schema change to open in edit mode
     bool project_info = true;                      // read again what the project window shows
@@ -166,6 +168,8 @@ class State {
       float x = 0, y = 0;
     } dropped;
     std::string tree_hover;   // the block under the mouse in the tree (this frame)
+    std::set<std::string> touched;  // the AI of the user changed them since it was asked last (docs/adr/0123)
+    std::set<std::string> missing;  // the last check names them
   } lit;
 
   // --- the edit dialogs: any part opens one, the shell draws it ---
@@ -220,6 +224,9 @@ class State {
   // --- the chat, from anywhere ---
   void ask_about(ChatScope scope);  // the chat in front, about this block or ticket
   // A command of the CLI through the chat (its output shows there), e.g. "/ticket run-ready".
+  // In mode tool nobody answers here: the request goes into the clipboard, for the chat of the user's AI.
+  void hand_over(const std::string& text);
+  [[nodiscard]] const char* talk_name() const;  // of the panel where the work is talked about
   void run_command(const std::string& command);
   void open_live(const std::string& journal);  // the live feed of one run (journal file name; "" = follow the active run)
   // Nothing drawn and no file open yet: the side panels would be empty.

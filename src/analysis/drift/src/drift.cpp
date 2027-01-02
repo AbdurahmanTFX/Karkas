@@ -15,6 +15,7 @@ std::vector<project::Issue> check_drift(const project::Schema& schema, ICodeAnal
   IndexFacts facts;
   facts.files = collect_code_files(schema);
   for (const auto& f : facts.files) {
+    if (f.foreign) continue;
     auto text = base::read_file(schema.root / f.path);
     if (text) facts.facts[f.path] = an.analyze(f, *text);
   }

@@ -39,6 +39,11 @@ bool without_headers(const std::vector<CodeFile>& files, std::string_view block)
 // is declared that a source file would still have to define. In doubt false. It reads the headers of the block (T-0025).
 bool whole_in_headers(const project::Schema& schema, const std::vector<CodeFile>& files, std::string_view block);
 
+// What a declaration in a header leaves to do: Body = a source file defines it, Child = `= 0`, whoever fulfils the interface does,
+// Nothing = `= default` and `= delete`. `lines` is the text of its file.
+enum class Open { Nothing, Child, Body };
+Open open_part(const std::vector<std::string>& lines, const DefFact& d);
+
 // Hash of the top-level structure (ids, kinds, purposes, lifted links) for "approve L0".
 std::string l0_hash(const project::Schema& schema);
 

@@ -28,6 +28,8 @@ struct Row {
 float row(const Row& r);
 // A row that is one button ("+ Another AI"): true when pressed.
 bool row_button(const char* id, Icon icon, const char* text);
+// A row that is a button from edge to edge, with `at_end` at its right: true when pressed.
+bool row_press(const char* id, Row r, Icon at_end, const char* tip);
 // Room inside the group for anything else; returns its width, `row_free_end` closes it.
 float row_free_begin();
 void row_free_end();

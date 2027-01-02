@@ -165,3 +165,31 @@ TEST_CASE("window: what agents see of a block is read while somebody looks at it
   CHECK(m->view_text.find("kit.two") != std::string::npos);
   CHECK(m->view_text.find("kit.one") == std::string::npos);
 }
+
+TEST_CASE("window: a box of uncut code says how much is in it and where, the code of others only how much (ADR 0124)") {
+  const test::TempDir p;
+  test::write(p / "project.ksl", "@project old\nlang    python\n");
+  test::write(p / "blocks/code/block.ksl", "@block code\npurpose the code as it was found\nkind    leaf\nthread  any\nfiles   ./\nbox     open\n");
+  test::write(p / "blocks/theirs/block.ksl", "@block theirs\npurpose a library\nkind    leaf\nthread  any\nfiles   libs/theirs/\nbox     closed\n");
+  test::write(p / "main.py", "print('ready')\n");
+  test::write(p / "lib/a.py", "def a(n: int) -> int:\n    return n\n");
+  test::write(p / "libs/theirs/x.py", "X = 1\n");
+  gui::Worker w(p.path(), project::Config{}, [] {});
+  w.set_request(at("code"));
+  const auto m = wait_for(w, [](const gui::Model& x) { return x.snap && x.settled; });
+  REQUIRE(m);
+  const auto* box = m->box("code");
+  REQUIRE(box);
+  CHECK_FALSE(box->closed);
+  CHECK(box->files == 2);
+  CHECK(box->lines == 3);
+  REQUIRE(box->folders.size() == 2);
+  CHECK(box->folders[1].path == "lib/");
+  const auto* theirs = m->box("theirs");
+  REQUIRE(theirs);
+  CHECK(theirs->closed);
+  CHECK(theirs->files == 1);
+  CHECK(theirs->folders.empty());
+  CHECK(m->box("nobody") == nullptr);
+  CHECK(m->graph.nodes.empty());
+}

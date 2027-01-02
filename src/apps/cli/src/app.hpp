@@ -42,9 +42,19 @@ void setup_logging(const App& app, const fs::path& project_root, bool mcp_mode);
 
 // The list prices of Claude's models that [prices] does not name, for the chats of the main client (docs/adr/0088).
 void add_list_prices(project::Config& cfg);
+std::string standard_input();  // all of it: what Claude Code says to its hooks
+// Ends the program where the AI of the user does the work (docs/adr/0123): no agent of Karkas starts there.
+void needs_agents(App& app);
 
 // The first Ctrl+C asks what runs to end (base::cancel_requested), a second one ends the program at once.
 void stop_gently();
+
+// For the AI that reads a block: that the user gave it to another one of theirs, and how it gets the work (docs/adr/0131); "" = nobody did.
+std::string block_ai_text(const fs::path& root, const std::string& block);
+// This Karkas was started by an AI that got a block: what it does is a part of the work of who handed it on. With the root also where the AI
+// keeps its environment to itself.
+bool is_handed();
+bool is_handed(const fs::path& root);
 
 // The engine of the agents over the project, stopped by Ctrl+C; and what a step of it said, or the end with its error.
 // says_client: that in mode mcp a client starts by itself is said first, but not in a conversation (docs/adr/0098).

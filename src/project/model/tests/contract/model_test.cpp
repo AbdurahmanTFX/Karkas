@@ -95,10 +95,22 @@ TEST_CASE("model: repeated single directive is S05") {
   CHECK(e.str() == "blocks/x/block.ksl:3:1: error S05: 'purpose' may appear at most 1 time in @block");
 }
 
-TEST_CASE("model: more than three notes is S05") {
-  auto e = block_error("@block x\nnote a\nnote b\nnote c\nnote d\n");
+TEST_CASE("model: more than six notes is S05 (bugs.txt 42)") {
+  std::string card = "@block x\n";
+  for (int i = 1; i <= 6; ++i) card += "note    what number " + std::to_string(i) + " holds\n";
+  CHECK(block(card).notes.size() == 6);
+  CHECK(project::write_block(block(card)) == card);
+  auto e = block_error(card + "note g\n");
   CHECK(e.code == "S05");
-  CHECK(e.loc.line == 5);
+  CHECK(e.loc.line == 8);
+}
+
+TEST_CASE("model: a block says its language (ADR 0120)") {
+  const std::string card = "@block art\npurpose draws the pictures\nkind    group\nlang    python\n";
+  CHECK(block(card).lang.value == "python");
+  CHECK(project::write_block(block(card)) == card);
+  CHECK(block_error("@block art\nlang pyton\n").code == "S04");
+  CHECK(block_error("@block art\nlang python\nlang rust\n").code == "S05");
 }
 
 TEST_CASE("model: invalid kind value is S04 at the value column") {
@@ -318,6 +330,64 @@ TEST_CASE("model: directive table covers every card directive in canonical order
   for (const auto& d : project::directive_table()) {
     if (d.record == "block") names.emplace_back(d.name);
   }
-  CHECK(names == std::vector<std::string>{"purpose", "kind", "thread", "est", "origin", "files", "in", "out", "fn", "call", "use",
+  CHECK(names == std::vector<std::string>{"purpose", "kind", "thread", "est", "lang", "origin", "files", "box", "border", "in", "out", "fn", "call", "use",
                                           "state", "inv", "note", "area", "part", "give", "need", "proof", "hist"});
+}
+
+TEST_CASE("model: the line origin names the blocks a taken one works with (ADR 0123)") {
+  const std::string card = "@block web.login\norigin  shop:login@1 lang=python takes=web.passwords,sessions\n";
+  const auto b = block(card);
+  CHECK(b.from_shop()->takes == std::vector<std::string>{"web.passwords", "sessions"});
+  CHECK(project::write_block(b) == card);
+  CHECK(block("@block a\norigin shop:login takes=b base=sqlite\n").origin.value == "shop:login base=sqlite takes=b");
+  CHECK(block("@block a\norigin shop:cache@2\n").from_shop()->takes.empty());
+  for (const char* wrong : {"takes=", "takes=A", "takes=a,", "takes=a takes=b", "takes=a.b."}) {
+    CHECK_MESSAGE(block_error("@block a\norigin shop:cache " + std::string(wrong) + "\n").code == "S04", wrong);
+  }
+}
+
+TEST_CASE("model: a change says the language it settles and the folders its blocks come from (ADR 0123)") {
+  const std::string text = "@change C-0007\nfrom    human\nreason  takes login\nlang    python html\nfolder  /home/me/my blocks\nfolder  nodes\nstatus  pending\n--- diff\n+ @block a\n";
+  const auto c = project::parse_change_text(text, "C-0007.ksl");
+  REQUIRE_MESSAGE(c, (c ? "" : c.error().str()));
+  CHECK(c->lang.value == "python html");
+  REQUIRE(c->folders.size() == 2);
+  CHECK(c->folders[0].value == "/home/me/my blocks");
+  CHECK(project::write_change(*c) == text);
+}
+
+TEST_CASE("model: a box, the card of code nobody has cut (ADR 0124)") {
+  const std::string text = "@block code\npurpose old code\nkind    leaf\nthread  any\nfiles   ./ libs/SDL/ src/a.c\nbox     open\n";
+  auto b = project::parse_block_text(text, "code");
+  REQUIRE_MESSAGE(b, (b ? "" : b.error().str()));
+  CHECK(b->box == project::Box::Open);
+  CHECK(project::write_block(*b) == text);
+  b->inside = {"src/b.c"};
+  CHECK(b->file_list() == std::vector<std::string>{"src/a.c", "src/b.c"});
+  CHECK(b->folders() == std::vector<std::string>{"", "libs/SDL/"});
+  CHECK(project::write_block(*b) == text);
+  CHECK(project::parse_block_text("@block c\npurpose p\nkind leaf\nfiles libs/\nbox closed\n", "c")->box == project::Box::Closed);
+  for (const char* wrong : {"box half", "box", "files ../x/", "files /x/", "files a//b/", "files .", "files x/./"}) {
+    CAPTURE(wrong);
+    CHECK_FALSE(project::parse_block_text(std::string("@block c\npurpose p\nkind leaf\n") + wrong + "\n", "c"));
+  }
+}
+
+TEST_CASE("model: how the border of a piece cut out of a box is tested (ADR 0124)") {
+  const auto card = [](const std::string& line) { return "@block hash\npurpose hashes\nkind    leaf\nfiles   hash.c\n" + line + "\n"; };
+  const auto read = [&](const std::string& line) {
+    auto b = project::parse_block_text(card(line), "hash");
+    REQUIRE_MESSAGE(b, (b ? "" : b.error().str()));
+    REQUIRE(b->border);
+    CHECK(project::write_block(*b) == card(line));
+    return *b->border;
+  };
+  CHECK(read(R"(border  "cc tests/border/hash/t.c hash.c -o {out}/t && {out}/t")").command == "cc tests/border/hash/t.c hash.c -o {out}/t && {out}/t");
+  CHECK(read(R"(border  none "it opens a window")").why_none == "it opens a window");
+  const auto wanted = read("border  wanted");
+  CHECK((wanted.command.empty() && wanted.why_none.empty()));
+  for (const char* wrong : {"border", "border none", "border \"\"", "border none \"\"", "border make", "border \"a\" \"b\"", "border none x"}) {
+    CAPTURE(wrong);
+    CHECK_FALSE(project::parse_block_text(card(wrong), "hash"));
+  }
 }

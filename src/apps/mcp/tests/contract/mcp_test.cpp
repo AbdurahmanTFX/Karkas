@@ -260,12 +260,51 @@ TEST_CASE("mcp: kk_run_tests is offered only with a runner") {
   CHECK(r["result"]["isError"] == false);
 }
 
+TEST_CASE("mcp: kk_done is offered when wired and passes the summary and the question (ADR 0123)") {
+  McpFixture f;
+  const auto call = [](mcp::Server& server, const std::string& args) {
+    return json::parse(*server.handle(R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"kk_done","arguments":)" + args + "}}"));
+  };
+  mcp::Server without(*f.idx, {});
+  CHECK_FALSE(base::contains(without.tools_json(), "kk_done"));
+  CHECK(call(without, "{}").contains("error"));
+  mcp::ServerOptions o;
+  o.done = [](const std::string& summary, const std::string& ask) -> kk::Result<std::string> {
+    if (summary == "broken") return kk::fail("done", "no project");
+    return summary + "|" + ask;
+  };
+  mcp::Server server(*f.idx, o);
+  CHECK(base::contains(server.tools_json(), "\"kk_done\""));
+  CHECK(call(server, R"({"summary":"the shop"})")["result"]["content"][0]["text"] == "the shop|");
+  CHECK(call(server, R"({"ask":"blue or red?"})")["result"]["content"][0]["text"] == "|blue or red?");
+  CHECK(call(server, R"({"summary":"broken"})")["result"]["isError"] == true);
+}
+
+TEST_CASE("mcp: kk_cut is offered when wired, files may come as a list or as one text (ADR 0124)") {
+  McpFixture f;
+  mcp::Server without(*f.idx, {});
+  CHECK_FALSE(base::contains(without.tools_json(), "kk_cut"));
+  mcp::ServerOptions o;
+  o.cut = [](const std::vector<std::string>& what, const std::string& id, const std::string& purpose) -> kk::Result<std::string> {
+    if (what.empty()) return kk::fail("cut", "name the files");
+    return base::join(what, "+") + "|" + id + "|" + purpose;
+  };
+  mcp::Server server(*f.idx, o);
+  CHECK(base::contains(server.tools_json(), "\"kk_cut\""));
+  const auto call = [&](const std::string& args) {
+    return json::parse(*server.handle(R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"kk_cut","arguments":)" + args + "}}"))["result"];
+  };
+  CHECK(call(R"({"what":["a b.c","f"],"id":"x","purpose":"y z"})")["content"][0]["text"] == "a b.c+f|x|y z");
+  CHECK(call(R"({"what":"a.c,b.c"})")["content"][0]["text"] == "a.c+b.c||");
+  CHECK(call("{}")["isError"] == true);
+}
+
 TEST_CASE("mcp: the guide, the KSL reference and the write side") {
   McpFixture f;
   mcp::ServerOptions o;
   std::string got_reason, got_diff;
   o.check = [] { return std::string("check: 9 blocks, 0 errors, 0 warnings\n"); };
-  o.propose_change = [&](const std::string& reason, const std::string& diff) -> kk::Result<std::string> {
+  o.propose_change = [&](const std::string& reason, const std::string& diff, const std::string&) -> kk::Result<std::string> {
     got_reason = reason;
     got_diff = diff;
     if (diff.find("nowhere") != std::string::npos) return kk::fail("change", "the change breaks the schema checks");
@@ -294,6 +333,23 @@ TEST_CASE("mcp: the guide, the KSL reference and the write side") {
   CHECK(bad["isError"] == true);
   CHECK(call("kk_changes", json::object())["content"][0]["text"] == "C-0001  pending");
   CHECK(call("kk_changes", {{"id", "C-0001"}})["content"][0]["text"] == "@change C-0001");
+}
+
+TEST_CASE("mcp: a text that is no UTF-8 is an answer with signs in the place of what nobody can read") {
+  McpFixture f;
+  mcp::ServerOptions o;
+  o.model_for = [](const std::string& block, const std::string&) -> kk::Result<std::string> {
+    if (block == "bad") return kk::fail("model", "no \xF3\xEC here");
+    return std::string("# \xF1\xF3\xEC\ndef total():\n");
+  };
+  mcp::Server server(*f.idx, o);
+  for (const char* block : {"good", "bad"}) {
+    const json req = {{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/call"}, {"params", {{"name", "kk_model_for"}, {"arguments", {{"block", block}}}}}};
+    const auto out = json::parse(*server.handle(req.dump()));
+    INFO(out.dump());
+    REQUIRE(out.contains("result"));
+    CHECK(base::contains(out["result"]["content"][0]["text"].get<std::string>(), std::string(block) == "bad" ? " here" : "\ndef total():\n"));
+  }
 }
 
 TEST_CASE("mcp: kk_model_for is offered when wired and passes block and role") {
@@ -437,7 +493,7 @@ TEST_CASE("mcp: what is left of a bug is no bug of its own, it goes back to its 
 TEST_CASE("mcp: the instructions and the descriptions of the tools are as short as every client reads them (ADR 0100)") {
   // Claude Code before 2.1.296 cut both at 2,048 characters, and nobody saw it.
   constexpr std::size_t kRead = 2048;
-  for (const char* file : {"prompts/mcp_instructions.txt", "prompts/mcp_instructions_agents.txt"}) {
+  for (const char* file : {"prompts/mcp_instructions.txt", "prompts/mcp_instructions_agents.txt", "prompts/mcp_instructions_tool.txt"}) {
     const auto text = base::templates::get(file);
     REQUIRE_MESSAGE(text, file);
     CHECK_MESSAGE(text->size() <= kRead, file);
@@ -460,10 +516,22 @@ TEST_CASE("mcp: in mode mcp the client may check what the agents did, and says w
   for (const char* guide : {"karkas_guide.md", "karkas_guide_full.md"}) {
     const auto g = base::target_template(guide);
     REQUIRE(g);
-    CHECK_FALSE_MESSAGE(base::contains(*g, "Do not change the project with your own tools"), guide);
-    CHECK_MESSAGE(base::contains(base::to_lower(*g), "you answer for what you report"), guide);
     CHECK_MESSAGE(base::contains(*g, "somebody else"), guide);  // than its author tries to break a repair
   }
+  // What is said of the agents is added where there are some (docs/adr/0128).
+  const auto agents = base::target_template("karkas_guide_agents.md");
+  REQUIRE(agents);
+  CHECK_FALSE(base::contains(*agents, "Do not change the project with your own tools"));
+  CHECK(base::contains(*agents, "you answer for what you report"));
+  McpFixture f;
+  const auto guide = [&](mcp::ServerOptions o) {
+    mcp::Server server(*f.idx, std::move(o));
+    return json::parse(*server.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kk_guide","arguments":{}}})"))["result"]["content"][0]["text"].get<std::string>();
+  };
+  CHECK_FALSE(base::contains(guide({}), "you answer for what you report"));
+  mcp::ServerOptions with;
+  with.model_for = [](const std::string&, const std::string&) -> Result<std::string> { return std::string(); };
+  CHECK(base::contains(guide(std::move(with)), "you answer for what you report"));
 }
 
 TEST_CASE("mcp: kk_note_bug without a known block still records the bug") {
@@ -669,4 +737,30 @@ TEST_CASE("mcp: a notes project gets its own guide, also before the index has re
   const auto said = json::parse(*server.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kk_guide","arguments":{}}})"));
   const auto text = said["result"]["content"][0]["text"].get<std::string>();
   CHECK_MESSAGE(text.starts_with("# Karkas notes project"), text.substr(0, 200));
+}
+
+TEST_CASE("mcp: the answer to a proposal repeats no card, a stored change shows what changes (bugs.txt 41)") {
+  McpFixture f;
+  mcp::ServerOptions o;
+  const std::string cards =
+      "--- /dev/null\n+++ b/blocks/dsp/reverb/block.ksl\n+@block dsp.reverb\n+purpose adds a reverb\n+kind    leaf\n+files   src/reverb.cpp\n"
+      "--- a/blocks/dsp/chain/block.ksl\n+++ b/blocks/dsp/chain/block.ksl\n @block dsp.chain\n-purpose runs effects\n+purpose runs the effects\n kind    leaf\n"
+      " thread  main\n fn      process(Frame[]) -> void\n call    dsp.echo:process\n call    dsp.gain:process\n+call    dsp.reverb:process\n inv     keeps the length\n"
+      "--- a/blocks/mix/block.ksl\n+++ /dev/null\n-@block mix\n-purpose mixes\n";
+  o.propose_change = [&](const std::string&, const std::string&, const std::string&) -> kk::Result<std::string> { return "proposed C-0002. Cards it would write:\n" + cards; };
+  o.changes = [&](const std::string&) -> kk::Result<std::string> { return "@change C-0002\nstatus pending\n+ @block dsp.reverb\n\n" + cards; };
+  mcp::Server server(*f.idx, o);
+  const auto call = [&](const std::string& name, const json& args) {
+    const json req = {{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"}, {"params", {{"name", name}, {"arguments", args}}}};
+    return json::parse(*server.handle(req.dump()))["result"]["content"][0]["text"].get<std::string>();
+  };
+  const std::string diff = "+ @block dsp.reverb\n+ purpose \"adds a reverb\"\n+ kind leaf\n~ @block dsp.chain\n+ purpose runs the effects\n+ call dsp.reverb:process\n- @block mix";
+  CHECK(call("kk_propose_change", {{"reason", "reverb"}, {"diff", diff}}) ==
+        "proposed C-0002. Cards it would write:\n+ blocks/dsp/reverb/block.ksl  new, 4 lines\n~ blocks/dsp/chain/block.ksl  +2 -1\n- blocks/mix/block.ksl  removed\n"
+        "Beside the lines of your diff:\n  blocks/dsp/reverb/block.ksl: +files   src/reverb.cpp\n  blocks/dsp/chain/block.ksl: -purpose runs effects\n"
+        "(kk_changes with its id shows the change in its cards)\n");
+  CHECK(call("kk_changes", {{"id", "C-0002"}}) ==
+        "@change C-0002\nstatus pending\n+ @block dsp.reverb\n\n+ blocks/dsp/reverb/block.ksl  new, 4 lines\n~ blocks/dsp/chain/block.ksl  +2 -1\n"
+        " @block dsp.chain\n-purpose runs effects\n+purpose runs the effects\n kind    leaf\n thread  main\n ...\n call    dsp.echo:process\n call    dsp.gain:process\n"
+        "+call    dsp.reverb:process\n inv     keeps the length\n- blocks/mix/block.ksl  removed\n");
 }

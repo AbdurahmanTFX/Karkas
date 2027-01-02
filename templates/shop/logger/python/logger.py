@@ -13,18 +13,18 @@ def utc_time():
 class Logger:
     def __init__(self, sink, level="info", keep=100, secrets=("password", "secret", "token", "key"), now=utc_time):
         """`sink(line)` writes a line, `level` is the least that reaches it. `keep` lines of every level stay at hand. The value of a field
-        is hidden when its name contains one of `secrets`."""
+        is hidden when its name contains one of `secrets`, in big letters or small ones."""
         self._sink = sink
         self._level = LEVELS.index(level)
         self._last = collections.deque(maxlen=keep)
-        self._secrets = secrets
+        self._secrets = [word.lower() for word in secrets]
         self._now = now
 
     def log(self, level, message, **fields):
         line = f"{self._now()} {level} {_one_line(message)}"
         for name, value in fields.items():
             hidden = any(word in name.lower() for word in self._secrets)
-            line += f" {name}={'***' if hidden else _value(value)}"
+            line += f" {_value(name)}={'***' if hidden else _value(value)}"
         self._last.append(line)
         if LEVELS.index(level) < self._level:
             return
@@ -43,6 +43,6 @@ def _one_line(text):
 
 
 def _value(value):
-    """In quotes when its end could not be seen without them."""
+    """Of a field or its name: in quotes when its end could not be seen without them."""
     line = _one_line(value)
     return line if re.fullmatch(r'[^ "=]+', line) else '"' + line.replace('"', '\\"') + '"'

@@ -187,7 +187,7 @@ void Inspector::formulas(const Model& m, const std::string& scope) {
       ImGui::TreePop();
     }
   }
-  if (scope.empty() || s_.only_looks()) return;  // the whole project is marked from the command line, after its price
+  if (scope.empty() || s_.only_looks() || s_.tool) return;  // the whole project is marked from the command line, after its price
   ImGui::Spacing();
   const bool again = f != nullptr && f->marked > 0;
   if (ui::icon_button("write_formulas", Icon::Agent, tr("A model reads the code part by part and writes what each part guarantees"), false, again ? tr("Bring up to date") : tr("Write the promises"))) ImGui::OpenPopup("formulas_ask");

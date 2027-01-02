@@ -3,7 +3,7 @@ by      karkas
 ru      вызывает дела в назначенное время и по расписанию, после долгого сна не догоняет пропущенное
 find    scheduler timer cron interval periodic delay timeout планировщик таймер расписание интервал периодически отложенный
 group   work
-version 1
+version 2
 not     it starts no thread and does not wait: the program calls `run()`
 not_ru  не заводит потоков и не ждёт: `run()` зовёт программа
 not     it forgets everything when the program ends; work that must not be lost belongs into a queue
@@ -31,6 +31,9 @@ inv     whatever is due is called, the earliest first; what is added meanwhile, 
 inv     after a long sleep a repeated call happens once and keeps its beat
 inv     what was cancelled is not called any more, not even by the look that is under way
 inv     the answer says how long nothing will be due
+note    run: seconds until the next call, nothing when none is planned (None, undefined, an empty optional); the error of a call comes out of it
+note    time: seconds of the clock that was handed over, period: seconds, more than 0
+note    call: a function without parameters. An async one: JavaScript starts it and does not wait, its errors are its own to catch; in Python it would never run, hand over one that starts it (asyncio.create_task)
 give    scheduler.G1 runs(timed_call) ev=run,at,every
 give    scheduler.G2 limits(timed_call) @late ev=run
 give    scheduler.G3 drops(timed_call) ev=cancel,run

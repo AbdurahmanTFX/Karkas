@@ -33,9 +33,10 @@ Result<std::string> git(const fs::path& root, std::vector<std::string> args) {
   o.cwd = root;
   o.timeout = std::chrono::seconds(120);
   o.max_output = kMostText;
+  o.errors_apart = true;  // what git says to its user is no part of the answer
   auto r = base::run(o);
   if (!r) return std::unexpected(r.error());
-  if (!r->ok()) return fail("git", "git " + args[0] + ": " + base::truncate_utf8(base::trim(r->output), 300));
+  if (!r->ok()) return fail("git", "git " + args[0] + ": " + base::truncate_utf8(base::trim(r->complaint()), 300));
   return std::move(r->output);
 }
 

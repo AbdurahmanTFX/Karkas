@@ -13,6 +13,7 @@
 #include "kk/base/text.hpp"
 #include "kk/project/conversation.hpp"
 #include "kk/test/ai_server.hpp"
+#include "kk/test/own_agents.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -26,6 +27,7 @@ using Line = project::ConversationLine;
 using Kind = Line::Kind;
 
 struct Chat {
+  const test::OwnAgents on;  // the chat of the window is theirs (docs/adr/0128)
   Chat() { test::write(p / "karkas.toml", ai.config()); }
   struct Said {
     std::string out, err;
@@ -38,6 +40,7 @@ struct Chat {
     o.argv = base::shell_argv(std::string("exec '") + KK_KARKAS + "' " + args + " 2> .karkas/err");
     o.cwd = p.path();
     o.env = {{"XDG_CONFIG_HOME", (p / "nobody").string()}};  // whoever runs the tests may be signed in to the library
+    test::OwnAgents::hand_on(o.env);
     o.timeout = std::chrono::seconds(100);
     o.stop = stop;
     std::filesystem::create_directories(p / ".karkas");

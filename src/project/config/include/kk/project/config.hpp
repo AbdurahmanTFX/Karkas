@@ -212,6 +212,10 @@ struct Config {
   // that browser's program ("" = Chromium, Chrome, Edge, Brave or Firefox found on this computer).
   std::string design_command;
   std::string design_browser;
+  // [done] (docs/adr/0123): what `karkas done` looks at besides the checks and the tests: does the program start, is its window empty, after
+  // so many seconds. `start = false` for a program that must not be started by itself.
+  bool done_start = true;
+  int done_wait_s = 6;
   SpecConfig spec;
   EvidenceConfig evidence;
   ShopConfig shop;
@@ -219,6 +223,8 @@ struct Config {
   // calls the models of [models.*] itself. "mcp": an MCP client (Antigravity, Cursor, VS Code, Codex,
   // Gemini CLI, Claude Code...) answers every turn through kk_agent_next / kk_agent_act. The engine,
   // its prompts, tools, sandbox and the protocol of a ticket are the same in both.
+  // "tool" (docs/adr/0123): Karkas runs no agents of its own; an ordinary chat of an AI does the work and has the schema, the checks and
+  // the undo of Karkas as its tools. What `karkas init` writes for a new project of code.
   std::string agents_mode = "api";
   // [agents] client (mode mcp, ADR 0055): "any" (default) = any MCP client serves turns (any tier or
   // none works; tier names are hints). "claude" = Claude Code subagents karkas-<tier> (Anthropic tiers only).
@@ -238,6 +244,7 @@ struct Config {
   // block_tiers and escalate above are the maps of the active mode.
   ModelMaps api_maps, mcp_maps;
   [[nodiscard]] bool mcp() const { return agents_mode == "mcp"; }
+  [[nodiscard]] bool tool() const { return agents_mode == "tool"; }
   [[nodiscard]] bool mcp_claude_only() const { return mcp_client == "claude"; }
   // The model of a role's tier: [models.<name>]. In mode mcp a name nobody defined is the client's matter (docs/adr/0055,
   // 0086): with client = "claude" it is [models.mcp_claude] (what `karkas ai connect claude` writes), without that entry

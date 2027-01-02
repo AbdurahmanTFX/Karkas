@@ -218,7 +218,8 @@ std::map<std::string, Pos> LayoutStore::manual(const std::string& view) const {
   auto text = base::read_file(p);
   if (!text) return out;
   try {
-    for (const auto& [k, v] : json::parse(*text).items()) {
+    const auto placed = json::parse(*text);  // has a name: a part of a temporary is gone before the loop begins, up to GCC 14
+    for (const auto& [k, v] : placed.items()) {
       Pos pos{v.at(0).get<double>(), v.at(1).get<double>()};
       if (v.size() >= 4) {
         pos.w = v.at(2).get<double>();

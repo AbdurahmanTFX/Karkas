@@ -17,14 +17,56 @@
 #include "kk/models/connect_client.hpp"
 #include "kk/models/discover.hpp"
 #include "kk/models/health.hpp"
+#include "kk/project/own_agents.hpp"
 #include "kk/project/config.hpp"
+#include "kk/test/own_agents.hpp"
+#include "kk/test/http.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
 using namespace kk::test;
 using json = nlohmann::json;
 
+TEST_CASE("discover: no service with a key is looked for, offered or connected while the agents of Karkas are switched off (ADR 0128)") {
+  test::TempDir tmp{"api_off"};
+  const std::string before = "[agents]\nmode = \"mcp\"\n";
+  test::write(tmp.path() / "karkas.toml", before);
+  test::FakeGetTransport http;
+  models::DiscoverOptions env;
+  env.home = tmp.path() / "home";
+  env.project_root = tmp.path();
+  env.http = &http;
+  env.get_env = [](std::string_view k) { return k == "DEEPSEEK_API_KEY" ? std::optional<std::string>("sk-fake") : std::nullopt; };
+  env.find_exe = [](const std::string& n) { return n == "ollama" || n == "agy" ? "/usr/bin/" + n : std::string(); };
+  const auto found = models::discover(env);
+  CHECK(found.apis.empty());
+  CHECK(found.best_api() == nullptr);
+  CHECK(http.requested_urls.empty());  // no server of this computer is asked
+  REQUIRE(found.find_client("agy") != nullptr);
+  CHECK(found.find_client("agy")->found);  // the user's AI is found as ever
+  const auto connected = models::connect_mcp_client(tmp.path(), "agy", env);
+  REQUIRE(connected);
+  CHECK(connected->tier_name.empty());  // it serves no agents
+  CHECK(test::read(tmp.path() / "karkas.toml") == before);
+
+  const auto ds = models::api_from_preset("deepseek");
+  REQUIRE(ds);
+  const auto all = models::apply_api_preset(tmp.path(), *ds);
+  REQUIRE_FALSE(all);
+  CHECK(all.error().message == project::kOwnAgentsOff);
+  const auto one = models::add_api_tier(tmp.path(), "deepseek", *ds);
+  REQUIRE_FALSE(one);
+  CHECK(one.error().message == project::kOwnAgentsOff);
+  CHECK(test::read(tmp.path() / "karkas.toml") == before);
+
+  // One that is there from before can be taken out.
+  test::write(tmp.path() / "karkas.toml", before + "[models.deepseek]\nprovider = \"openai_compat\"\nmodel = \"deepseek-chat\"\nbase_url = \"https://api.deepseek.com/v1\"\n");
+  CHECK(models::disconnect_api(tmp.path(), *ds));
+  CHECK_FALSE(base::contains(test::read(tmp.path() / "karkas.toml"), "deepseek"));
+}
+
 TEST_CASE("discover: apply_api_preset writes tiers, prices, resets stale fields, and passes load_config") {
+  const test::OwnAgents on;
   test::TempDir tmp{"apply_preset"};
   test::write(tmp.path() / "karkas.toml", "[project]\nlang = \"cpp\"\n[agents]\nmode = \"mcp\"\n");
 
@@ -58,6 +100,7 @@ TEST_CASE("discover: apply_api_preset writes tiers, prices, resets stale fields,
 }
 
 TEST_CASE("discover: connect_mcp_client merges client configs safely and sets mode mcp") {
+  const test::OwnAgents on;
   test::TempDir tmp{"connect_mcp"};
   auto home = tmp.path() / "home";
   auto proj = tmp.path() / "proj";
@@ -105,7 +148,40 @@ TEST_CASE("discover: connect_mcp_client merges client configs safely and sets mo
   CHECK(ja["mcpServers"]["karkas"]["command"] == "/usr/local/bin/karkas");
 }
 
+// JSON and TOML hold UTF-8 only: a path with another byte would come back as the path of another folder (T-0035).
+#ifndef _WIN32  // a name is made of letters there, not of bytes
+TEST_CASE("discover: a project in a folder whose name is no UTF-8 is connected to nobody, and the files of the clients stay as they are") {
+  test::TempDir tmp{"connect_bytes"};
+  const auto proj = tmp.path() / "caf\xe9";
+  std::error_code ec;
+  if (!std::filesystem::create_directories(proj, ec)) return;  // this system takes no such name
+  models::DiscoverOptions env;
+  env.home = tmp.path() / "home";
+  env.project_root = proj;
+  env.find_exe = [](const std::string& n) { return n == "karkas" ? "/usr/local/bin/karkas" : ""; };
+  const std::string other = "[mcp_servers.other]\ncommand = \"foo\"\n";
+  test::write(proj / ".codex" / "config.toml", other);
+  for (const std::string client : {"claude", "cursor", "vscode", "opencode", "codex", "agy"}) {
+    CAPTURE(client);
+    const auto r = models::connect_mcp_client(proj, client, env);
+    REQUIRE_FALSE(r);
+    CHECK_MESSAGE(base::contains(r.error().message, "UTF-8"), r.error().message);
+  }
+  CHECK(test::read(proj / ".codex" / "config.toml") == other);
+  CHECK_FALSE(std::filesystem::exists(proj / ".mcp.json"));
+  CHECK_FALSE(std::filesystem::exists(proj / ".cursor" / "mcp.json"));
+  CHECK_FALSE(std::filesystem::exists(proj / ".claude" / "settings.json"));
+  // What is only shown has the sign for an unknown one in its place.
+  CHECK(base::contains(models::generic_mcp_snippet(proj, env.find_exe), "caf\xEF\xBF\xBD"));
+  const auto cfg = project::load_config(proj);
+  REQUIRE(cfg);
+  const auto health = models::check_ai_health(*cfg, env);
+  CHECK(json::parse(models::discovery_to_json(models::discover(env), proj, &*cfg, &health))["project"]["root"].get<std::string>().ends_with("caf\xEF\xBF\xBD"));
+}
+#endif
+
 TEST_CASE("discover: connecting Claude Code puts the digest into each new chat, its settings stay the user's (ADR 0087)") {
+  const test::OwnAgents on;
   test::TempDir tmp{"claude_hook"};
   auto proj = tmp.path() / "proj";
   test::write(proj / "karkas.toml", "[project]\nlang = \"cpp\"\n");
@@ -170,6 +246,7 @@ TEST_CASE("discover: connecting Claude Code puts the digest into each new chat, 
 }
 
 TEST_CASE("discover: which clients start by themselves - the AIs connected to the project, or Claude Code (ADR 0075, 0076)") {
+  const test::OwnAgents on;
   test::TempDir tmp{"launch"};
   auto proj = tmp.path() / "proj";
   std::filesystem::create_directories(proj);
@@ -265,6 +342,7 @@ TEST_CASE("discover: a registration by the client's own command counts as connec
 }
 
 TEST_CASE("discover: Goose is not written into .mcp.json, and its YAML tells whether it is connected") {
+  const test::OwnAgents on;
   test::TempDir tmp{"goose"};
   auto proj = tmp.path() / "proj";
   auto cfg_home = tmp.path() / "cfg";
@@ -298,6 +376,7 @@ TEST_CASE("discover: Goose is not written into .mcp.json, and its YAML tells whe
 }
 
 TEST_CASE("discover: add_api_tier and connect_mcp_client(switch_mode=false) allow mixing API and MCP per level") {
+  const test::OwnAgents on;
   test::TempDir tmp{"mix_levels"};
   auto home = tmp.path() / "home";
   auto proj = tmp.path() / "proj";
@@ -327,6 +406,7 @@ TEST_CASE("discover: add_api_tier and connect_mcp_client(switch_mode=false) allo
 }
 
 TEST_CASE("discover: disconnect_mcp_client undoes connect_mcp_client - the client's entry, its tier and the pins that named it") {
+  const test::OwnAgents on;
   test::TempDir tmp{"disconnect_mcp"};
   auto home = tmp.path() / "home";
   auto proj = tmp.path() / "proj";
@@ -384,6 +464,7 @@ TEST_CASE("discover: disconnect_mcp_client undoes connect_mcp_client - the clien
 }
 
 TEST_CASE("discover: disconnect_api takes out every tier of the AI and the pins that named them, and nothing else") {
+  const test::OwnAgents on;
   test::TempDir tmp{"disconnect_api"};
   auto proj = tmp.path();
   test::write(proj / "karkas.toml", "[project]\nlang = \"cpp\"\n");
@@ -419,6 +500,7 @@ TEST_CASE("discover: disconnect_api takes out every tier of the AI and the pins 
 }
 
 TEST_CASE("discover: disconnect_mcp_client leaves what serves another project, and names what the client registered itself") {
+  const test::OwnAgents on;
   test::TempDir tmp{"disconnect_other"};
   auto home = tmp.path() / "home";
   auto a = tmp.path() / "a";
@@ -592,4 +674,33 @@ TEST_CASE("discover: OpenCode's own config in ~/.config, with comments and its s
   CHECK_FALSE(j["mcp"].contains("karkas"));
   REQUIRE(models::disconnect_mcp_client(proj, "opencode", opts));
   CHECK_FALSE(opencode().connected);
+}
+
+TEST_CASE("discover: a client connected to a project whose AI does the work leaves the mode, and gets the snapshot and the gate (ADR 0123)") {
+  test::TempDir tmp{"connect_tool"};
+  const auto proj = tmp.path() / "proj";
+  test::write(proj / "karkas.toml", "[agents]\nmode = \"tool\"\n");
+  models::DiscoverOptions env;
+  env.home = tmp.path() / "home";
+  env.find_exe = [](const std::string& n) { return n == "karkas" ? "/usr/bin/karkas" : ""; };
+  REQUIRE(models::connect_mcp_client(proj, "claude", env));
+  CHECK(test::read(proj / "karkas.toml") == "[agents]\nmode = \"tool\"\n");  // no agents of Karkas, so no tier for them
+  const auto hooks = json::parse(test::read(proj / ".claude" / "settings.json"))["hooks"];
+  CHECK(hooks["UserPromptSubmit"][0]["hooks"][0]["command"] == "\"/usr/bin/karkas\" snapshot --hook");
+  REQUIRE(hooks["Stop"].size() == 2);
+  CHECK(hooks["Stop"][0]["hooks"][0]["command"] == "\"/usr/bin/karkas\" chat --stop-hook");
+  CHECK(hooks["Stop"][1]["hooks"][0]["command"] == "\"/usr/bin/karkas\" done --hook");
+  CHECK(hooks["SessionStart"].size() == 1);
+  CHECK(hooks["PreToolUse"].size() == 1);
+  // Connected again: each hook once.
+  REQUIRE(models::connect_mcp_client(proj, "claude", env));
+  CHECK(json::parse(test::read(proj / ".claude" / "settings.json"))["hooks"] == hooks);
+  REQUIRE(models::disconnect_mcp_client(proj, "claude", env));
+  CHECK_FALSE(std::filesystem::exists(proj / ".claude" / "settings.json"));
+  for (const auto& k : models::mcp_client_kinds()) {  // there are no turns to serve
+    const auto r = models::connect_mcp_client(proj, k.id, env);
+    REQUIRE_MESSAGE(r, k.id);
+    CHECK_FALSE_MESSAGE((base::contains(r->next_step, "turns") || base::contains(r->next_step, "kk_agent")), r->next_step);
+    CHECK_MESSAGE(r->next_step.ends_with(", then tell it in its own chat what you want done."), r->next_step);
+  }
 }

@@ -4,3 +4,5 @@ parameters in them (fn render(root, items) -> void) and say in notes what data l
 so that the block that makes the data and the one that shows it agree. When a block gets data that a third one made (the
 page passes the texts of `content` to `gallery`), name the source and every key it reads in its notes ("texts: what
 content:texts returns, {title, hint}"): its agent sees only its own card and the blocks it is linked to.
+When the project has several languages (`lang` of project.ksl), a line `lang <language>` on a block, or on the group
+around it, says which one its code is in; blocks linked by calls share one, the entry block has the first of the project.

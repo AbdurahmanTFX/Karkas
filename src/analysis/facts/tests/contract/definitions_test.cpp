@@ -153,6 +153,58 @@ extern int counter;
   CHECK(changed("extern int counter;", "extern int counter;\nstatic_assert(kLimit > 1);") == Names{"rest"});
 }
 
+// The parser takes a class it does not follow to its end for the type of the next function too: boost::container::dtl::flat_tree.
+TEST_CASE("definitions: a class that stands where a function says its type is a class with its methods") {
+  const auto f = analysis::analyze_cpp("struct Ring {\n  int size;\n  int pop() { return next(); }\n} ring(int n) {\n  return make(n);\n}\nint last() { return ring(1).pop(); }\n", true);
+  CHECK(def(f, "Ring").kind == "type");
+  CHECK(def(f, "Ring").to == 4);
+  CHECK(def(f, "Ring::pop").calls == std::vector<std::string>{"next"});
+  CHECK(def(f, "ring").calls == std::vector<std::string>{"make"});
+  CHECK(uses(def(f, "ring"), "Ring"));
+  std::string symbols;
+  for (const auto& s : f.symbols) symbols += s.kind + " " + s.name + ":" + std::to_string(s.line) + " ";
+  CHECK(symbols == "struct Ring:1 method pop:3 function ring:1 function last:7 ");
+  CHECK(std::ranges::count(f.refs, "next", &analysis::RefFact::target) == 1);
+}
+
+// A word of C++ as a name of C: nothing around it is a function to the parser, and everything behind it stands in what it did not follow.
+TEST_CASE("definitions: what stands behind code the parser did not follow has its symbols too") {
+  const auto f = analysis::analyze_cpp(R"(static int cast_map(Cursor* self)
+{
+    for (i = 0; i < count(self->st); i++) {
+        if (!converter && self->types & DECLTYPES) {
+            if (decltype) {
+                for (pos = decltype;;pos++) {
+                    if (*pos == ' ' || *pos == 'x' || *pos == 0) {
+                        converter = get(state, decltype, pos - decltype);
+                        if (!converter && failed()) {
+                            return -1;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        if (!converter) {
+            converter = None;
+        }
+        if (append(self->map, converter) != 0) {
+            clear(self->map);
+            return -1;
+        }
+    }
+    return 0;
+}
+int last(void)
+{
+  return make(1);
+}
+)", false);
+  CHECK(def(f, "last").calls == std::vector<std::string>{"make"});
+  CHECK(std::ranges::count_if(f.symbols, [](const auto& s) { return s.name == "last" && s.kind == "function" && s.line == 27; }) == 1);
+  CHECK(std::ranges::count(f.refs, "make", &analysis::RefFact::target) == 1);
+}
+
 TEST_CASE("definitions: the header of a C library with its export macro and comments inside of macros") {
   const std::string text = R"(#if defined (__cplusplus)
 extern "C" {
@@ -417,4 +469,83 @@ TEST_CASE("definitions: a language without bodies Karkas can cut gives the file 
   CHECK_FALSE(f.rest.empty());
   const auto g = lexical("haskell", "module Ring where\n\npop :: Int -> Int\npop n = n - 2\n", "Ring.hs");
   CHECK(f.rest != g.rest);
+}
+
+TEST_CASE("definitions: what a function assigns to outside of it (ADR 0124)") {
+  using List = std::vector<std::string>;
+  const auto c = analysis::analyze_cpp(R"(static int g_count; int g_seen[4]; struct S { int n; } g_state; int g_read;
+int f(int a) {
+  int own = 0;
+  own += g_read;
+  g_count++;
+  g_seen[a] = 1;
+  g_state.n -= a;
+  Config::limit = 3;
+  *g_out = 4;
+  if (a == g_read) return own;
+  return h(&g_read);
+}
+)",
+                                       false);
+  CHECK(def(c, "f").writes == List{"g_count", "g_out", "g_seen", "g_state", "limit"});
+  const auto py = lexical("python", R"(cache = {}
+total = 0
+names = []
+def f(key, total=1):
+    own = {}
+    own[key] = 1
+    cache[key] = 2
+    names.append(key)
+    return g(key, limit=3) == cache
+def h():
+    global total
+    total += 1
+    local = total
+    config.debug = True
+)",
+                          "a.py");
+  CHECK(def(py, "f").writes == List{"cache", "names"});
+  CHECK(base::join(def(py, "h").writes, " ") == "config total");
+  const auto js = lexical("javascript", R"(let count = 0;
+const seen = new Map();
+export function f(x) {
+  const own = [];
+  own.push(x);
+  let k = 1;
+  k = 2;
+  count = count + 1;
+  seen.set(x, k);
+  if (count === 3 && k <= 4) state.level.n++;
+  return items.map((i) => i.n);
+}
+)",
+                          "a.js");
+  CHECK(def(js, "f").writes == List{"count", "seen", "state"});
+  const auto ts = tags("typescript", R"(let count = 0;
+export function f(x: number): void {
+  let own = 1;
+  own = x;
+  count += own;
+  table[x] = 1;
+}
+)",
+                       "a.ts");
+  CHECK(def(ts, "f").writes == List{"count", "table"});
+}
+
+TEST_CASE("definitions: what only its own file can call (ADR 0124)") {
+  const auto f = analysis::analyze_cpp(R"(static int a(void) { return 1; }
+int b(void) { return a(); }
+namespace {
+int c() { return 2; }
+}
+struct S {
+  static int d() { return 3; }
+};
+static int g_x = 1;
+static inline int e(void) { return 4; }
+)",
+                                       false);
+  for (const char* name : {"a", "c", "g_x", "e"}) CHECK_MESSAGE(def(f, name).hidden, name);
+  for (const char* name : {"b", "S", "S::d"}) CHECK_MESSAGE(!def(f, name).hidden, name);
 }

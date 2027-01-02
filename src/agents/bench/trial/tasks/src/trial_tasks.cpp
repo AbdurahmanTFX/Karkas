@@ -60,11 +60,12 @@ Result<std::map<std::string, Message>> messages_of(const TrialPlan& plan, const 
   base::RunOptions o;
   o.argv = {"git", "-c", "core.quotePath=false", "log", "--no-merges", "--no-color", "--name-only", "--relative", "--format=%x1e%H%x1f%B%x1f", "-n", std::to_string(kMostCommits), range, "--"};
   o.cwd = plan.repository;
+  o.errors_apart = true;  // what git says to its user is no part of the answer
   o.max_output = std::size_t{64} << 20;
   o.timeout = std::chrono::minutes(5);
   const auto r = base::run(o);
   if (!r) return std::unexpected(r.error());
-  if (!r->ok()) return fail("git", "git log: " + base::truncate_utf8(base::trim(r->output), 400));
+  if (!r->ok()) return fail("git", "git log: " + base::truncate_utf8(base::trim(r->complaint()), 400));
   std::map<std::string, Message> out;
   for (std::string_view rest = r->output; !rest.empty();) {
     const auto start = rest.find(kCommit);

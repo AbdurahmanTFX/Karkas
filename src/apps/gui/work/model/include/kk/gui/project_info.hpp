@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "kk/edit/builds.hpp"
+
 namespace kk::project {
 struct Config;
 }
@@ -14,12 +16,16 @@ namespace kk::gui {
 struct ProjectInfo {
   std::string name, idea;
   std::string lang;                     // `lang` of project.ksl as written: "python", "javascript html css", "auto"
+  std::vector<std::string> langs;       // its words, each language by its id: "cpp", "html", "auto"; the first one is the main one
   std::vector<std::string> lang_names;  // "C/C++", "Python"; none for auto and notes
   std::vector<std::string> rules;
   bool cpp = false;        // C/C++ is one of its languages
   bool auto_lang = false;  // lang auto: the code of the blocks settles it at the first build (ADR 0079)
   bool notes = false;      // a notes project: nothing is built or run
-  bool own_cmake = false;  // a CMakeLists.txt Karkas did not generate (ADR 0016)
+  std::vector<edit::BuildKind> kinds;  // of the main language, as the files of the project want them
+  std::string build;       // edit::present_build: the id of one of them, "own", "" = nothing is chosen
+  std::string missing;     // a file this build needs and the project has not
+  bool own_cmake = false;  // built by a CMakeLists.txt Karkas did not generate (ADR 0016)
   bool generated = false;  // Karkas writes the CMake: C/C++ in blocks of its own
   std::string error;       // project.ksl could not be read: why
 };
@@ -43,8 +49,7 @@ struct CommandField {
   std::string section, key;  // in karkas.toml: [project] build_command
   std::string value;         // as karkas.toml sets it, "" = not set
   WhenEmpty when_empty = WhenEmpty::NothingToBuild;
-  std::string usual;    // the usual command of the project's language (edit::usual_commands), "" = none
-  std::string example;  // what the field shows while empty: the usual command, else init's hint
+  std::string example;  // what the field shows while empty: the command of the build, else what is usual for the language
 };
 // Build, run, tests: in that order.
 std::vector<CommandField> command_fields(const ProjectInfo& p, const project::Config& cfg);

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 
 #include "kk/gui/ai_link.hpp"
 #include "kk/gui/canvas.hpp"
@@ -17,6 +18,7 @@
 #include "kk/gui/tier_combo.hpp"
 #include "kk/gui/widgets.hpp"
 #include "kk/gui/worker.hpp"
+#include "kk/project/block_ai.hpp"
 #include "kk/project/config.hpp"
 
 namespace kk::gui {
@@ -50,7 +52,7 @@ void Toolbar::tools(const Model& m) {
     ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
     ImGui::SameLine(0, 6);
   };
-  ImGui::BeginDisabled(locked);
+  ImGui::BeginDisabled(locked || m.box(m.req.scope) != nullptr);  // in uncut code there is no place for a block
   if (ui::icon_button("tb_add", Icon::Plus, s_.designing() ? tr("Add a block to the sketch") : tr("Add a block"))) design_.add_block_here();
   ImGui::SameLine(0, 4);
   bool proto = s_.design;  // ghost blocks and dependencies for the architect (ADR 0035)
@@ -79,7 +81,8 @@ void Toolbar::tools(const Model& m) {
   ImGui::SameLine(0, 4);
   lock_button();
   line();
-  model_chip(m);
+  if (s_.tool) block_chip(m);
+  else model_chip(m);
 }
 
 void Toolbar::view_items() {
@@ -173,6 +176,74 @@ void Toolbar::model_chip(const Model& m) {
   if (ImGui::Selectable(with_icon(Icon::Gear, tr("AI settings...")).c_str())) ai_.open_pages();
   ImGui::PopItemWidth();
   ImGui::EndPopup();
+}
+
+// --- The AI of a block, of those the user has (docs/adr/0131) -----------------------------------------
+
+void Toolbar::block_chip(const Model& m) {
+  const auto& block = s_.req.selected;
+  const bool sel = !block.empty() && m.snap->block(block) != nullptr;
+  const auto own = sel ? project::block_ai(ai_.cfg(), block) : std::nullopt;
+  const std::string who = own ? ai_.tier_label(ai_.cfg().block_tiers.at(own->block)) : std::string(tr("the AI you talk to"));
+  const std::string tip = sel ? block + ": " + who : std::string(tr("An AI for a block"));
+  if (ui::icon_button("tb_model", Icon::Agent, tip.c_str(), own.has_value()) || std::exchange(s_.ask.block_ai, false)) ImGui::OpenPopup("block_ai");
+  ui::menu_under(true);
+  if (!ImGui::BeginPopup("block_ai")) return;
+  const float width = ImGui::GetFontSize() * 24;
+  ImGui::PushItemWidth(width);
+  ui::panel_title(tr("Who works on the block"));
+  ImGui::Spacing();
+  if (sel) {
+    ImGui::TextUnformatted(ui::ellipsize(block, width).c_str());
+    block_ai(block);
+  } else {
+    ui::muted("%s", tr("Choose a block on the schema"));
+  }
+  bool first = true;
+  for (const auto& [other, name] : ai_.cfg().block_tiers) {
+    if (other == block || name.empty() || m.snap->block(other) == nullptr) continue;
+    if (std::exchange(first, false)) {
+      ImGui::Spacing();
+      ImGui::Separator();
+    }
+    if (ImGui::Selectable(ui::ellipsize(fmt::format("{}: {}", other, ai_.tier_label(name)), width).c_str(), false, ImGuiSelectableFlags_NoAutoClosePopups)) s_.go_to(m, other);
+  }
+  ImGui::Spacing();
+  ImGui::Separator();
+  if (ImGui::Selectable(with_icon(Icon::Gear, tr("AI settings...")).c_str())) ai_.open_pages();
+  ImGui::PopItemWidth();
+  ImGui::EndPopup();
+}
+
+void Toolbar::block_ai(const std::string& block) {
+  const auto groups = ai_.choices();
+  if (groups.empty()) {
+    ui::muted("%s", tr("No AI connected yet"));
+    return;
+  }
+  const auto it = ai_.cfg().block_tiers.find(block);
+  const auto now = project::block_ai(ai_.cfg(), block);
+  const std::string mine = it == ai_.cfg().block_tiers.end() ? std::string() : it->second;
+  const std::string none = now && now->block != block ? fmt::format(fmt::runtime(tr("as {}: {}")), now->block, ai_.tier_label(ai_.cfg().block_tiers.at(now->block)))
+                                                      : std::string(tr("the AI you talk to"));
+  std::string pick;
+  if (tier_combo(ai_, "##ai", mine, none.c_str(), &pick)) return ai_.set_pin("blocks", block, pick);
+  if (now) {
+    const auto levels = ai_.efforts(ai_.cfg().block_tiers.at(now->block));
+    const auto level = ai_.cfg().block_effort.find(block);
+    if (!levels.empty() && effort_combo("##thinks", level == ai_.cfg().block_effort.end() ? "" : level->second, tr("thinks as usual"), levels, &pick)) return ai_.set_effort("blocks", block, pick);
+  }
+  ImGui::Spacing();
+  for (const auto& c : ai_.found().clients) {  // the one that was chosen, else whoever is here
+    if (!c.connected || c.binary.empty() || !c.dead_command.empty() || (now && c.id != now->client)) continue;
+    ImGui::PushID(c.id.c_str());
+    if (ui::icon_button("open", Icon::Play, tr("Opens its chat with this block"), false, fmt::format(fmt::runtime(tr("Open {}")), c.name).c_str())) {
+      ai_.open_client(c.id, block);
+      s_.shown.chat = true;  // what came of it is said there
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::PopID();
+  }
 }
 
 // --- toolbar and dialogs ------------------------------------------------------------------------------

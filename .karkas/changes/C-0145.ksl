@@ -1,0 +1,57 @@
+@change C-0145
+from    mcp
+reason  One mode (ADR 0128 to 0131): the language and the build from lists, an AI opened from the window, an AI of its own for a block
+status  approved
+--- diff
+~ @block edit.init
++ fn build_kinds(lang) -> vector<BuildKind>
++ fn found_build(root, lang) -> optional<BuildKind>
++ fn missing_file(kind, root) -> string
++ fn present_build(project, cfg, root) -> string
++ fn choose_build(root, lang, kind) -> VoidResult
++ fn choose_languages(root, langs) -> VoidResult
++ inv a command of a build is offered only when the project has what it starts
++ inv another language or build changes the card and karkas.toml, no file of the code, and keeps the commands a person wrote
+~ @block analysis.cmake
++ fn built_by_cmake(project) -> bool
+~ @block base.os
++ fn terminal_program(lookup) -> vector<string>
++ fn in_terminal(argv, folder, lookup) -> vector<string>
++ fn typed_command(argv, folder) -> string
+~ @block models.connect
++ fn client_start(client, wish) -> ClientStart
++ fn client_work(client, wish) -> vector<string>
++ fn start_client(client, wish, lookup) -> Result<Started>
+~ @block project.config
++ fn block_ai(cfg, block) -> optional<BlockAi>
+~ @block apps.gui.widgets
++ fn choice(id, title, any, value, options) -> bool
++ fn choices(id, title, values, options) -> bool
++ fn row_press(id, row, at_end, tip) -> bool
++ fn dialog_size(want_em, least_em) -> void
++ fn dialog_keep_inside() -> void
++ inv a dialog is as high as what stands in it, up to the edge of the window, until a person gives it another height
+~ @block apps.gui.state
++ fn open_client(client_id, block) -> void
++ call models.connect:start_client
+~ @block apps.gui.work.model
++ call analysis.cmake:generates_cmake
++ call analysis.cmake:built_by_cmake
++ call edit.init:build_kinds
++ call edit.init:present_build
++ call edit.init:missing_file
+~ @block apps.gui.pages
++ call edit.init:choose_build
++ call edit.init:choose_languages
+~ @block apps.gui.panels.task
++ call apps.gui.state:open_client
+~ @block apps.gui.canvas
++ call apps.gui.state:open_client
++ call apps.gui.state:choices
+~ @block build.testing
++ call analysis.cmake:built_by_cmake
+~ @block edit.gen
++ call analysis.cmake:built_by_cmake
+~ @block apps.cli
++ call models.connect:client_work
++ call edit.copies.snapshot:changed_since

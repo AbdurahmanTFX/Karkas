@@ -90,3 +90,18 @@ TEST_CASE("lang: where the files of a block lie (ADR 0086)") {
   CHECK_FALSE(project::is_page_project(project("python html css")));  // the pages of a server
   CHECK_FALSE(project::is_page_project(project("typescript html")));  // a build step makes the scripts
 }
+
+TEST_CASE("lang: where a regular expression of JavaScript and a raw string end") {
+  const auto& js = *project::language_by_id("javascript");
+  const std::string rule = "x = /[/`]/g;";
+  CHECK(project::regex_end(js, rule, 4, rule.substr(0, 4)) == 10);
+  CHECK(project::regex_end(js, "a / b / c", 2, "a ") == 2);  // it divides
+  CHECK(project::regex_end(*project::language_by_id("cpp"), rule, 4, rule.substr(0, 4)) == 4);
+  using Span = std::pair<std::size_t, std::size_t>;
+  const auto raw = [](const char* lang, const std::string& text) { return project::raw_string(*project::language_by_id(lang), text, text.find('"') == std::string::npos ? text.find('`') : text.find('"')); };
+  CHECK(raw("cpp", "a(u8R\"x()\")x\");") == Span(2, 13));
+  CHECK(raw("cpp", "a(\"(b)\");") == Span(2, 2));
+  CHECK(raw("rust", "br##\"a\"#\"##;") == Span(0, 11));
+  CHECK(raw("csharp", "$@\"a\"\"b\";") == Span(0, 8));
+  CHECK(raw("go", "x(`\\`)") == Span(2, 5));
+}

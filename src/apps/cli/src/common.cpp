@@ -35,6 +35,10 @@ void on_stop_signal(int sig) {
 void stop_gently() {
   std::signal(SIGINT, on_stop_signal);
   std::signal(SIGTERM, on_stop_signal);
+#ifdef SIGHUP
+  // Its terminal was closed. Who started it with nohup wants it to go on.
+  if (const auto was = std::signal(SIGHUP, on_stop_signal); was == SIG_IGN) std::signal(SIGHUP, SIG_IGN);
+#endif
 }
 
 analysis::ICodeAnalyzer* analyzer() {

@@ -1,6 +1,7 @@
 #include "kk/analysis/cmake.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <filesystem>
 #include <fmt/format.h>
@@ -264,8 +265,19 @@ bool has_own_cmake(const fs::path& root) {
   return text && !cmake_hashes(*text).generated;
 }
 
+bool built_by_cmake(const project::Project& p) {
+  const auto& build = p.build.value;
+  if (!p.build.set || build.starts_with("cmake")) return true;
+  const auto words = base::split_ws(p.lang.value);
+  const auto* main = words.empty() ? nullptr : project::language_by_id(base::to_lower(words.front()));
+  if (words.empty() || (main != nullptr && main->id == "cpp")) return false;
+  // The build of another main language says nothing of the C++ beside it, except where it is one that builds C++ too.
+  static constexpr std::array<std::string_view, 8> kBuildCpp = {"meson", "xmake", "bazel", "scons", "ninja", "autotools", "make", "just"};
+  return std::ranges::find(kBuildCpp, build) == kBuildCpp.end();
+}
+
 bool generates_cmake(const project::Schema& schema) {
-  if (!project::project_has_cpp(schema.project) || has_own_cmake(schema.root)) return false;
+  if (!project::project_has_cpp(schema.project) || !built_by_cmake(schema.project) || has_own_cmake(schema.root)) return false;
   bool imported = false, own = false;
   for (const auto& b : schema.blocks) {
     if (b.has_code()) (b.external() ? imported : own) = true;

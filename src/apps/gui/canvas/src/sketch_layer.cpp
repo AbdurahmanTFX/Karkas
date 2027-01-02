@@ -404,7 +404,7 @@ void SketchLayer::draw_bar(const Model& m) {
   ImGui::SetNextItemWidth(std::max(160.0f, ImGui::GetContentRegionAvail().x * 0.42f));
   if (ImGui::InputTextWithHint("##idea", tr("Idea"), &design_.sketch.idea)) design_.save();
   // A block is added with the schema's own "+" (the toolbar, the menu of the canvas): in design mode it is the sketch's.
-  const std::string send_label = with_icon(Icon::Check, design_.sketch.sent.empty() ? tr("Give to the architect") : tr("Send again"));
+  const std::string send_label = with_icon(Icon::Check, s_.tool ? tr("Give to your AI") : design_.sketch.sent.empty() ? tr("Give to the architect") : tr("Send again"));
   ui::same_line_if_fits(ui::button_width(send_label.c_str()), 4);
   if (ui::primary_button(send_label, ImVec2(0, 0), ui::filled(theme::kPurple))) send(m);
   ui::same_line_if_fits(ui::icon_button_width(Icon::Trash, nullptr) + ui::icon_button_width(Icon::Close, nullptr) + 4, 4);
@@ -650,6 +650,12 @@ void SketchLayer::popups(const Model& m) {
 }
 
 void SketchLayer::send(const Model& m) {
+  if (s_.tool) {  // it reads the sketch itself
+    design_.save();
+    s_.hand_over(tr("Take what I drew in Karkas (kk_prototype, action view) and propose the schema from it (kk_propose_change)."));
+    design_.msg = tr("Copied: paste it into the chat of your AI");
+    return;
+  }
   // The same choice as kk_prototype over MCP (agents::plan_prototype_send).
   auto plan = agents::plan_prototype_send(design_.sketch, snapshot_shape(*m.snap), !m.snap->idea.empty());
   if (!plan.error.empty()) {

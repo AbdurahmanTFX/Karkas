@@ -1,0 +1,13 @@
+@change C-0142
+from    mcp
+reason  A kit shows that its blocks work together, a C++ answer that may be missing is said (ADR 0127)
+status  approved
+--- diff
+~ @block shop.catalogue
++ call    analysis.facts:code_parts
+~ @block shop.rules
++ call    shop.catalogue:with_taken
++ inv     a kit shows in a program that its blocks work together, in each language all of them have code in
+~ @block shop.proving
++ call    shop.catalogue:with_taken
++ inv     the example of a kit runs with the real blocks, a new version of one of them is tried by it too

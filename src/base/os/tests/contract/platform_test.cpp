@@ -40,9 +40,13 @@ TEST_CASE("platform: UTC time both ways, this process alive, a file made once, a
   CHECK_FALSE(base::create_exclusive(f));
   CHECK(base::read_file(f).value_or("") == "1 me\n");
   {
+    CHECK_FALSE(base::lock_held(d.path() / "build.lock"));  // there is no such file, and none is made
+    CHECK_FALSE(std::filesystem::exists(d.path() / "build.lock"));
     base::FileLock lock(d.path() / "build.lock");
+    CHECK(base::lock_held(d.path() / "build.lock"));
     CHECK(lock.locked());
   }
+  CHECK_FALSE(base::lock_held(d.path() / "build.lock"));
   base::FileLock again(d.path() / "build.lock");
   CHECK(again.locked());
 }

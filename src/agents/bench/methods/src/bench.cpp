@@ -14,6 +14,7 @@
 #include "kk/agents/engine.hpp"
 #include "kk/analysis/index.hpp"
 #include "kk/base/error.hpp"
+#include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/platform.hpp"
 #include "kk/base/process.hpp"
@@ -165,7 +166,7 @@ VoidResult bench_karkas_files(const fs::path& dir, const fs::path& karkas) {
   if (!agents) return std::unexpected(agents.error());
   if (auto w = base::write_file(dir / ".bench-agents.json", *agents); !w) return w;
   json mcp = {{"mcpServers", {{"karkas", {{"command", karkas.string()}, {"args", {"mcp", "--project", dir.string()}}}}}}};
-  if (auto w = base::write_file(dir / ".bench-mcp.json", mcp.dump(2)); !w) return w;
+  if (auto w = base::write_file(dir / ".bench-mcp.json", base::dump_json(mcp, 2)); !w) return w;
   // The schema must be indexed before the agent asks for it.
   (void)base::run({{karkas.string(), "index", "--project", dir.string()}, dir, std::chrono::minutes(5), {}, false});
   return {};
@@ -202,7 +203,7 @@ std::string bench_result_json(const BenchResult& r) {
     tbm[m] = {{"input", t.input}, {"output", t.output}, {"cache_read", t.cache_read}, {"cache_write", t.cache_write}};
   }
   j["tokens_by_model"] = tbm;
-  return j.dump(2) + "\n";
+  return base::dump_json(j, 2) + "\n";
 }
 
 Result<BenchResult> parse_bench_result(std::string_view text) {

@@ -26,7 +26,7 @@ FileFacts CodeAnalyzer::analyze(const CodeFile& file, std::string_view content) 
     if (auto f = analyze_tags(*lang, content, interface, file.path)) return std::move(*f);
     return analyze_lexical(*lang, content, interface, file.path);
   }
-  return analyze_cpp(content, file.role == "api");
+  return analyze_cpp(content, file.role == "api", file.path, file.build.get());
 }
 
 std::unique_ptr<ICodeAnalyzer> code_analyzer() { return std::make_unique<CodeAnalyzer>(); }
@@ -43,6 +43,7 @@ CheckOutput CodeAnalyzer::check(const project::Schema& schema, const IndexFacts&
   rules::pages(code, out);
   for (auto& i : handed_key_issues(schema, facts.files)) out.issues.push_back(std::move(i));  // D12 (docs/adr/0091)
   rules::calls_made(code, out);
+  rules::bodies(code, out);
   rules::orphans(code, out);
   rules::generated_build(code, out);
   std::stable_sort(out.issues.begin(), out.issues.end(), [](const project::Issue& a, const project::Issue& b) {

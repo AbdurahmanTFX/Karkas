@@ -1,0 +1,9 @@
+@ticket T-0030
+kind    bug
+origin  agent
+status  closed
+symptom a program with a window's state may abort at its end while the look for AIs still runs
+fact    evidence src/apps/gui/state/src/ai_link.cpp AiLink::start_scan: a detached thread runs models::discover and reads data of the program after main has ended and destroyed it. Seen once in a whole run of the tests on 2027-01-01: 'choices: three AIs of one connection...' ended with SIGABRT, std::length_error or bad_alloc from copying a string in models::discover on that thread; six runs alone passed. The window itself may leave a dump the same way when it is closed in the first seconds. Cure: the thread is joined, or told to stop and waited for, when the state goes.
+--- result
+status  closed
+note    Repaired: no thread of the window is left alone. The windows are hidden first, all are told to stop, and after two seconds a thread that still reads a large folder is ended with the program

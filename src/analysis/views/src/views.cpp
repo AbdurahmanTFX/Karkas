@@ -12,7 +12,9 @@
 #include <set>
 
 #include "kk/analysis/code_files.hpp"
+#include "kk/analysis/folders.hpp"
 #include "kk/analysis/snapshot.hpp"
+#include "kk/analysis/unused.hpp"
 #include "kk/analysis/views.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/graph.hpp"
@@ -22,6 +24,7 @@
 #include "kk/project/model.hpp"
 #include "kk/project/pins.hpp"
 #include "kk/project/schema.hpp"
+#include "passed.hpp"
 
 namespace kk::analysis {
 
@@ -222,6 +225,11 @@ std::string Views::overview(const ViewOptions& o) {
     for (const auto& x : lifted) lr.push_back(lifted_cells(x));
     out += table(lr);
   }
+  if (const auto* sch = idx_.schema()) {
+    for (const auto& b : sch->blocks) {
+      if (b.box == project::Box::Open) out += fmt::format("--- folders of {}\n", b.id) + folders_text(folders_of(idx_, b.id));
+    }
+  }
   return out;
 }
 
@@ -322,6 +330,12 @@ Result<std::string> Views::view(std::string_view block, int level, const ViewOpt
         rows.push_back({other, "state", l.src_port, "", thread_of(other)});
       }
     }
+    // Data another block passes on (docs/adr/0091): what this one gets, and who reads what it makes.
+    if (const auto* schema = idx_.schema()) {
+      for (const auto& p : passed_data(*schema)) {
+        if (p.from == b.id || p.to == b.id) rows.push_back({p.from == b.id ? p.to : p.from, "handed", p.ends, "", thread_of(p.from == b.id ? p.to : p.from)});
+      }
+    }
     std::map<std::string, std::size_t> weight_of;  // "fn|id" / "call|id" -> links the row stands for
     for (const auto& id : callee_order) {
       const auto& sigs = callees[id];
@@ -334,7 +348,7 @@ Result<std::string> Views::view(std::string_view block, int level, const ViewOpt
     }
     // Suppliers first, then consumers, callees, callers, state partners.
     auto rank = [](const std::string& d) {
-      static const std::vector<std::string> order = {"out", "in", "fn", "call", "state"};
+      static const std::vector<std::string> order = {"out", "in", "fn", "call", "state", "handed"};
       return std::find(order.begin(), order.end(), d) - order.begin();
     };
     std::stable_sort(rows.begin(), rows.end(), [&](const auto& x, const auto& y) { return rank(x[1]) < rank(y[1]); });
@@ -360,6 +374,10 @@ Result<std::string> Views::view(std::string_view block, int level, const ViewOpt
     }
     if (!rows.empty()) {
       out += "--- neighbors\n" + table(rows) + rest;
+    }
+    if (card->box != project::Box::None) out += "--- folders\n" + folders_text(folders_of(idx_, b.id));
+    if (card->from_shop()) {
+      if (const auto line = unused_line(unused_functions(idx_, *card)); !line.empty()) out += line + "\n";
     }
     return out;
   }
@@ -528,6 +546,14 @@ Result<std::string> Views::neighbors(std::string_view block, std::string_view ki
     rows.push_back({d, end_ref(l.src_block, l.src_port), arrow(l.kind), end_ref(l.dst_block, l.dst_port),
                     link_attrs(l, true, true)});
   }
+  if (const auto* schema = idx_.schema(); schema != nullptr && (kind.empty() || kind == "handed")) {
+    for (const auto& p : passed_data(*schema)) {
+      const bool in = Snapshot::under(block, p.to);
+      if (in == Snapshot::under(block, p.from) || (dir != "both" && !dir.empty() && dir != (in ? "in" : "out"))) continue;
+      const auto at = p.ends.find(" -> ");
+      rows.push_back({in ? "in" : "out", p.ends.substr(0, at), arrow("handed"), p.ends.substr(at + 4), ""});
+    }
+  }
   if (rows.empty()) return std::string("(no neighbors)\n");
   return table(rows);
 }
@@ -549,6 +575,11 @@ std::vector<std::string> Views::dependent_blocks(std::string_view block) {
     if (l.kind == "state") {
       if (Snapshot::under(block, l.src_block) && !Snapshot::under(block, l.dst_block)) out.insert(l.dst_block);
       if (Snapshot::under(block, l.dst_block) && !Snapshot::under(block, l.src_block)) out.insert(l.src_block);
+    }
+  }
+  if (const auto* schema = idx_.schema()) {  // they read what it makes: another block passes it on (bugs.txt 37)
+    for (const auto& p : passed_data(*schema)) {
+      if (Snapshot::under(block, p.from) && !Snapshot::under(block, p.to)) out.insert(p.to);
     }
   }
   return {out.begin(), out.end()};
@@ -573,8 +604,16 @@ Result<std::string> Views::dependents(std::string_view block) {
     if (who.empty()) continue;
     rows.push_back({who, l.kind, end_ref(l.src_block, l.src_port) + " -> " + end_ref(l.dst_block, l.dst_port)});
   }
+  bool handed = false;
+  if (const auto* schema = idx_.schema()) {
+    for (const auto& p : passed_data(*schema)) {
+      if (!Snapshot::under(block, p.from) || Snapshot::under(block, p.to)) continue;
+      rows.push_back({p.to, "handed", p.ends});
+      handed = true;
+    }
+  }
   if (rows.empty()) return std::string("(no dependents)\n");
-  return table(rows);
+  return table(rows) + (handed ? "(handed: it reads this data without a link, another block passes it on; found by the names on the cards, or by takes= of a block of the library)\n" : "");
 }
 
 Result<std::string> Views::path(std::string_view from, std::string_view to) {
@@ -831,6 +870,14 @@ std::string Views::locate(std::string_view text, int limit) {
     }
     forms.push_back(f);
   }
+  // The code nobody has cut is one block with every file in it (docs/adr/0124): each of its files, with its header, is asked for itself. What is
+  // inside the libraries of others is nobody's symptom.
+  std::map<std::string, project::Box> boxes;
+  if (const auto* sch = idx_.schema()) {
+    for (const auto& b : sch->blocks) {
+      if (b.box != project::Box::None) boxes[b.id] = b.box;
+    }
+  }
   struct Cand {
     std::string id, purpose;
     std::vector<int> field;  // per query word: best field weight (id 4, file 3, symbol 3, purpose 2)
@@ -853,6 +900,19 @@ std::string Views::locate(std::string_view text, int limit) {
     }
     return n;
   };
+  const auto of_file = [&](const std::string& block, const std::string& path) {
+    const auto box = boxes.find(block);
+    if (box == boxes.end()) return cands.find(block);
+    if (box->second == project::Box::Closed) return cands.end();
+    const std::filesystem::path p(path);
+    const auto [it, fresh] = cands.try_emplace(block + "\n" + (p.parent_path() / p.stem()).generic_string());
+    if (fresh) {
+      it->second.id = block;
+      it->second.purpose = "uncut code";
+      it->second.field.assign(query.size(), 0);
+    }
+    return it;
+  };
   auto snap = idx_.snapshot();
   for (const auto& b : snap.blocks) {
     if (b.kind == "group") continue;
@@ -867,9 +927,9 @@ std::string Views::locate(std::string_view text, int limit) {
   {
     auto q = idx_.db().q("SELECT path, block FROM files WHERE block IS NOT NULL ORDER BY path");
     while (q.step()) {
-      auto it = cands.find(q.text(1));
-      if (it == cands.end()) continue;
       std::string path = q.text(0);
+      auto it = of_file(q.text(1), path);
+      if (it == cands.end()) continue;
       it->second.files.push_back(path);
       for (const auto& w : words_of(std::filesystem::path(path).stem().string())) mark(it->second, w, 3);
     }
@@ -877,7 +937,7 @@ std::string Views::locate(std::string_view text, int limit) {
   {
     auto q = idx_.db().q("SELECT block, name, file, line FROM symbols WHERE block IS NOT NULL");
     while (q.step()) {
-      auto it = cands.find(q.text(0));
+      auto it = of_file(q.text(0), q.text(2));
       if (it == cands.end()) continue;
       int n = 0;
       for (const auto& w : words_of(q.text(1))) n += mark(it->second, w, 3);

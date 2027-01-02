@@ -11,9 +11,17 @@ fn      browser_argv(browser, page, out, profile, size) -> vector<string>
 fn      shot_command(tmpl, out, size) -> string
 fn      image_type(bytes) -> string
 fn      take_screenshot(target, size, out) -> Result<fs::path>
+fn      read_xwd(bytes) -> Result<Picture>
+fn      seen_on(p, ground) -> Seen
+fn      look_at(schema, cfg) -> Look
+fn      crashed_with(exit_code) -> bool
+fn      all_told(looks) -> optional<Seen>
+fn      died_of_an_error(output) -> bool
 call    build.testing:run_target
+call    build.testing:sole_program
 use     base.os
 use     base.text
 use     project.config
 use     project.schema
 inv     a screenshot is a PNG or JPEG of at most 5 MB, taken within 60 s
+inv     a program that was started to be looked at is ended with all it started

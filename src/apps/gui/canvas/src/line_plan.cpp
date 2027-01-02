@@ -76,6 +76,7 @@ void LinePlan::refresh(const View& v) {
   columns_.clear();
   bundle_at_.clear();
   add_links(v);
+  add_handed(v);
   name_points();
 }
 
@@ -130,6 +131,29 @@ void LinePlan::add_links(const View& v) {
       Planned p{.kind = gl.kind, .a = a, .b = b, .side_a = sa, .side_b = sb, .ghost_link = &gl};
       lines_.push_back(std::move(p));
     }
+  }
+}
+
+void LinePlan::add_handed(const View& v) {
+  handed_.clear();
+  if (v.m.schema == nullptr) return;
+  for (const auto& b : v.m.schema->blocks) {
+    const auto from = b.from_shop();
+    if (!from) continue;
+    for (const auto& id : from->takes) {
+      if (v.m.snap->block(id) == nullptr) continue;
+      analysis::LinkRow row;
+      row.id = -1 - static_cast<std::int64_t>(handed_.size());  // no link of the index
+      row.kind = "handed";
+      row.src_block = id;
+      row.dst_block = b.id;
+      handed_.push_back(std::move(row));
+    }
+  }
+  for (const auto& row : handed_) {
+    const auto& a = v.units.of(row.src_block);
+    const auto& b = v.units.of(row.dst_block);
+    if (!a.empty() && !b.empty() && a != b) add_bundle(v, row.kind, a, b, &row);
   }
 }
 

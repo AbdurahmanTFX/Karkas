@@ -21,6 +21,9 @@ bool is_build_dir(const fs::path& dir);
 // A folder that holds no module of the program: other projects' code and tests (third_party, vendor, external, tests,
 // ...). Import leaves it out (docs/adr/0009, 0048) and the drift check of an imported project finds no orphans in it.
 bool is_foreign_dir(std::string_view name);
+// A folder in which nobody writes the program (docs/adr/0124): a build tree, what tools keep (".git", node_modules, _deps, __pycache__,
+// a virtual environment of Python), its tests, a project of its own (project.ksl).
+bool is_no_code_dir(const fs::path& dir);
 // A test program by its name: foo_test.cc, foo_unittest.cc, foo-test.cpp, foo.test.cpp, test_foo.cpp,
 // tst_foo.cpp, FooTest.cpp, test.cpp. Never a header.
 bool is_test_source(const std::filesystem::path& p);

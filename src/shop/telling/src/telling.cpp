@@ -52,6 +52,7 @@ std::string_view how(Fit f) {
   return "";
 }
 
+constexpr std::size_t kChoices = 5;   // of nodes that together give what was asked for
 constexpr std::size_t kMostHits = 8;  // told of a description line by line: the others have less of it
 
 // "on SQLite: jobs survive a restart, ..." of `n` itself, "job_queue on SQLite: ..." of what comes along with it. "": no code stands on that.
@@ -132,7 +133,10 @@ std::string node_text(const Catalogue& c, const Node& n, bool russian) {
   for (const auto* x : with_taken(c, n)) {
     if (x != &n) comes.push_back(x->id);
   }
-  if (!n.block) return fmt::format("{}, a kit: {}\nbrings: {}\ntake it: karkas shop take {}\n", n.id, purpose_of(n, russian), base::join(comes, ", "), n.id);
+  if (!n.block) {
+    const auto shown = n.examples().empty() ? "" : fmt::format("its blocks at work together: karkas shop about {} --lang {}\n", n.id, base::join(n.examples(), " | "));
+    return fmt::format("{}, a kit: {}\nbrings: {}\n{}take it: karkas shop take {}\n", n.id, purpose_of(n, russian), base::join(comes, ", "), shown, n.id);
+  }
   auto out = fmt::format("{}, version {}{}: {}\n", n.id, n.version, n.author.empty() ? "" : ", by " + n.author, purpose_of(n, russian));
   std::vector<std::string> functions;
   for (const auto& p : n.block->ports) functions.push_back(p.signature());
@@ -163,11 +167,14 @@ std::string node_text(const Catalogue& c, const Node& n, bool russian) {
   std::vector<std::string> code;
   for (const auto& v : n.variants()) {
     const double noticed = n.noticed(v);
-    const auto needs = n.install.find(v);
+    const auto needs = needs_of(n, v);
     code.push_back(fmt::format("{} ({}{})", variant_text(n, v), noticed < 0 ? "not measured" : fmt::format("its tests notice {:.0f}% of small wrong changes", 100 * noticed),
-                               needs == n.install.end() ? "" : ", needs " + needs->second));
+                               needs.empty() ? "" : ", needs " + needs));
   }
   out += "code: " + (code.empty() ? "none yet, the card says what it guarantees" : base::join(code, ", ")) + "\n";
+  for (const auto& v : n.variants()) {
+    if (const auto note = licence_note(n, v); !note.empty()) out += (base_of(v).empty() ? "" : variant_text(n, v) + ", ") + note + "\n";
+  }
   for (const auto& x : n.bases) out += fmt::format("on {}: {} (base={})\n", x.name, russian && !x.ru.empty() ? x.ru : x.text, x.id);
   if (!comes.empty()) out += fmt::format("works with: {} (come{} too)\n", base::join(comes, ", "), comes.size() == 1 ? "s" : "");
   if (!n.about(russian).empty()) out += fmt::format("how to use it: karkas shop about {}\n", n.id);
@@ -181,10 +188,7 @@ Result<std::string> about_text(const Node& n, const std::string& language, bool 
   auto text = n.about(russian);
   if (text.empty()) text = n.about(!russian);
   if (text.empty()) return fmt::format("{0} has no description yet: karkas shop show {0}\n", n.id);
-  std::vector<std::string> have;
-  for (const auto& v : n.variants()) {
-    if (!n.example(v).empty()) have.push_back(v);
-  }
+  const auto have = n.examples();
   text = std::string(base::trim(text)) + "\n";
   if (language.empty()) return have.empty() ? text : text + fmt::format("\nan example: karkas shop about {} --lang {}\n", n.id, base::join(have, " | "));
   const auto files = n.example(language);
@@ -305,7 +309,7 @@ Result<std::string> answer(const std::filesystem::path& root, const Catalogue& c
       if (!need) return std::unexpected(need.error());
       needs.push_back(std::move(*need));
     }
-    return to_text(pick(c, needs));
+    return to_text(pick(c, needs, kChoices, [&](const Node& n) { return offered(c, n); }));
   }
   if (!ask.about.empty()) {
     const auto n = node_named(c, ask.about);

@@ -41,10 +41,12 @@ Result<ImportPlan> plan_import(const fs::path& root_in, const ImportOptions& opt
   auto root = base::normalize(root_in);
   auto schema = project::load_schema(root);
   if (!schema) return std::unexpected(schema.error());
-  return Import(std::move(root), opts, std::move(*schema)).run();
+  Import import(std::move(root), opts, std::move(*schema));
+  return opts.whole ? import.run() : import.boxes();
 }
 
 std::string describe_plan(const ImportPlan& plan) {
+  if (std::ranges::any_of(plan.blocks, [](const project::Block& b) { return b.box != project::Box::None; })) return describe_boxes(plan);
   std::string out;
   int entries = 0;
   int shared = 0;

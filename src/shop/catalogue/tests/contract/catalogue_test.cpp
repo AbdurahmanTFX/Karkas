@@ -214,7 +214,7 @@ TEST_CASE("shop: one node written in several ways, each held to the tests of its
   CHECK(n.stands_on("sqlite")->text == "kept in one file, for ever");
   CHECK(n.stands_on("sqlite")->ru == "хранится в одном файле");
   CHECK(n.stands_on("redis") == nullptr);
-  CHECK(n.install.at("python.sqlite") == "Python 3.10, or newer");
+  CHECK(n.install.at("python.sqlite") == std::vector<std::string>{"Python 3.10, or newer"});
   const auto files = n.files_of("python.sqlite");
   CHECK(files.size() == 3);
   CHECK(files.at("counter.py").starts_with("import sqlite3"));
@@ -238,15 +238,21 @@ TEST_CASE("shop: one node written in several ways, each held to the tests of its
   CHECK(names(shop::find_words(shelf(), "sqlite")) == std::vector<std::string>{"counter"});
   CHECK(names(shop::find_words(shelf(), "хранить в файле")) == std::vector<std::string>{"counter"});
 
+  // Somebody else than the author of the node may have written it.
+  card(sqlite + "variant python.sqlite by ann\n");
+  CHECK(wrong() == "");
+  CHECK(node().writers == std::map<std::string, std::string>{{"python.sqlite", "ann"}});
+  card(sqlite + "variant rust by ann\n");
+  CHECK(wrong() == "the card says ann wrote rust, which is no variant of it");
   card(sqlite + "base    redis Redis: on a server\n");
   CHECK(wrong() == "no code stands on redis");
-  card(sqlite + "install python.redis redis\n");
+  card(sqlite + "install python.redis redis 7.0.1 MIT\n");
   CHECK(wrong() == "install names python.redis, which is no variant of it");
   card("base_ru sqlite SQLite: в файле\n");
   CHECK(wrong() == "what sqlite means for the node is not said in English (base)");
   card("");
   CHECK(wrong() == "python.sqlite: no line base says what sqlite is");
-  for (const char* broken : {"base sqlite\n", "base sqlite SQLite\n", "base SQLite SQLite: x\n", "base sqlite : x\n", "install python.sqlite\n"}) {
+  for (const char* broken : {"base sqlite\n", "base sqlite SQLite\n", "base SQLite SQLite: x\n", "base sqlite : x\n", "install python.sqlite\n", "variant python.sqlite\n", "variant python.sqlite by\n", "variant python.sqlite from ann\n"}) {
     CAPTURE(broken);
     card(broken);
     shop::Catalogue c;
@@ -409,7 +415,7 @@ TEST_CASE("shop: what is missing in a node is said") {
   CHECK(has(wrong("group   ours\n", "group   ours\ntake    counter\n"), "takes itself"));
   CHECK(has(wrong("fn      next() -> int\n", "fn      next() -> int\nuse     base\n"), "links"));
   // What a card of the project would be warned of.
-  CHECK(has(wrong("purpose counts", "purpose counts and sums"), "W04"));
+  CHECK(has(wrong("purpose counts", "purpose counts " + std::string(100, 'x')), "W04"));
   CHECK(has(wrong("fn      next() -> int\n", "fn      next() -> int\nfn      next(int)\n"), "E07"));
 
   f.counter();
@@ -419,6 +425,26 @@ TEST_CASE("shop: what is missing in a node is said") {
   shop::add_folder(c, f.dir.path());
   const auto all = shop::check_node(c, *c.find("counter"));
   CHECK(has(all, "klingon"));
+}
+
+TEST_CASE("shop: a kit has an example and no other code (ADR 0127)") {
+  Folder f;
+  f.counter();
+  f.file("pair/node.ksl", "@node pair\nru набор\ngroup kit\ntake counter\n");
+  const auto said = [&f] {
+    shop::Catalogue c;
+    shop::add_folder(c, f.dir.path());
+    return list(shop::check_node(c, *c.find("pair")));
+  };
+  f.file("pair/about.md", "# pair\n");
+  f.file("pair/python/example/main.py", "import counter\n");
+  f.file("pair/python/example/more/data.txt", "1\n");
+  CHECK(said() == "");
+  for (const char* path : {"pair/python/pair.py", "pair/python/tests/unit/test_pair.py", "pair/klingon/example/main.kl", "pair/python.sqlite/example/main.py", "pair/notes.txt"}) {
+    f.file(path, "x");
+    CHECK_MESSAGE(said() == "pair has files and no block", path);
+    REQUIRE(std::filesystem::remove(f.dir.path() / path));
+  }
 }
 
 TEST_CASE("shop: a node in C++ has a source file, a block without one would wait for its worker (ADR 0106)") {

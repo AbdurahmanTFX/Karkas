@@ -21,7 +21,7 @@ namespace {
 
 // D05: api changed after freeze.
 void frozen_api(const CodeMap& m, const project::Block& b, CheckOutput& out) {
-  if (m.facts.state == nullptr || (!b.external() && project::flat_blocks(m.schema.project))) return;
+  if (m.facts.state == nullptr || (!b.external() && project::flat_block(m.schema.project, b))) return;
   auto fz = m.facts.state->frozen_api.find(b.id);
   auto cur = m.facts.api_hash.find(b.id);
   if (fz != m.facts.state->frozen_api.end() && cur != m.facts.api_hash.end() && fz->second != cur->second) {
@@ -36,7 +36,7 @@ void script_functions(const CodeMap& m, const project::Block& b, CheckOutput& ou
   for (const auto& f : m.facts.files) {
     if (f.block != b.id || f.role == "test" || f.role == "mock") continue;
     written = written || !f.skeleton;
-    for (const auto& n : identifiers_outside_comments(base::read_file(m.schema.root / f.path).value_or(""))) names.insert(base::to_ident(n));
+    for (const auto& n : identifiers_outside_comments(base::read_file(m.schema.root / f.path).value_or(""), f.path)) names.insert(base::to_ident(n));
   }
   for (const auto& p : b.ports) {
     if (p.dir == project::PortDir::Fn && written && !names.contains(p.name)) {
@@ -168,14 +168,14 @@ void missing_header(const CodeMap& m, const project::Block& b, CheckOutput& out)
 
 void cards(CodeMap& m, CheckOutput& out) {
   for (const auto& b : m.schema.blocks) {
-    if (!b.has_code()) continue;
+    if (!b.has_code() || b.box != project::Box::None) continue;
     frozen_api(m, b, out);
     // A classic script shows nothing a module would export: its block is asked only whether a function of the card is
     // named in its code at all (docs/adr/0086).
     const auto shown = m.exported.find(b.id);
     const bool exports_code = shown != m.exported.end() &&
                               std::any_of(shown->second.begin(), shown->second.end(), [](const SymbolFact* s) { return s->kind != "alias"; });
-    if (!exports_code && project::is_page_project(m.schema.project) && m.untyped(b.id)) {
+    if (!exports_code && project::is_page_project(m.schema.project) && m.untyped(b.id) && (b.language.empty() || b.language == "javascript")) {
       script_functions(m, b, out);
       continue;
     }

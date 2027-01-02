@@ -23,7 +23,7 @@ namespace fs = std::filesystem;
 
 fs::path ChangeStore::file(std::string_view id) const { return root_ / ".karkas" / "changes" / (std::string(id) + ".ksl"); }
 
-Result<project::Change> ChangeStore::create(std::string from, std::string reason, std::vector<project::DiffLine> diff) const {
+Result<project::Change> ChangeStore::create(std::string from, std::string reason, std::vector<project::DiffLine> diff, const ChangeExtras& with) const {
   auto dir = root_ / ".karkas" / "changes";
   std::error_code ec;
   fs::create_directories(dir, ec);
@@ -40,6 +40,8 @@ Result<project::Change> ChangeStore::create(std::string from, std::string reason
   c.id = fmt::format("C-{:04d}", max + 1);
   c.from = {std::move(from), {}, 0, 0, true};
   c.reason = {std::move(reason), {}, 0, 0, true};
+  if (!with.lang.empty()) c.lang = {with.lang, {}, 0, 0, true};
+  for (const auto& f : with.folders) c.folders.push_back({f, {}, 0, 0, true});
   c.status = {"pending", {}, 0, 0, true};
   c.diff = std::move(diff);
   if (auto r = base::write_file(file(c.id), project::write_change(c)); !r) return std::unexpected(r.error());
@@ -441,7 +443,7 @@ std::string name_new_block_files(const fs::path& root, std::string_view diff_tex
 }
 
 Result<project::Change> propose_change(const fs::path& root, std::string from, std::string reason,
-                                        std::string_view diff_text_in) {
+                                        std::string_view diff_text_in, const ChangeExtras& with) {
   reason = std::string(base::trim(reason));
   if (reason.empty() || reason.find('\n') != std::string::npos) return kk::fail("change", "reason: one line saying why");
   const std::string named = name_new_block_files(root, diff_text_in);
@@ -449,7 +451,13 @@ Result<project::Change> propose_change(const fs::path& root, std::string from, s
   if (auto ok = check_proposal(root, diff_text); !ok) return std::unexpected(ok.error());
   auto lines = parse_diff(diff_text);
   if (!lines) return std::unexpected(lines.error());
-  return ChangeStore(root).create(std::move(from), std::move(reason), std::move(*lines));
+  const ChangeStore store(root);
+  if (const auto all = store.list()) {
+    const auto same = [&](const project::DiffLine& a, const project::DiffLine& b) { return a.op == b.op && base::split_ws(a.text) == base::split_ws(b.text); };
+    const auto it = std::ranges::find_if(*all, [&](const project::Change& c) { return c.status.value == "pending" && std::ranges::equal(c.diff, *lines, same); });
+    if (it != all->end()) return kk::fail("change", fmt::format("{0} proposes this already, it waits for its approval: karkas approve {0}", it->id));
+  }
+  return store.create(std::move(from), std::move(reason), std::move(*lines), with);
 }
 
 Result<std::map<std::string, std::string>> cards_after(const fs::path& root, const std::vector<project::DiffLine>& diff) {
@@ -495,6 +503,43 @@ std::string preview_diff(const fs::path& root, const std::vector<project::DiffLi
     }
   }
   return out;
+}
+
+std::string breaks_callers(const project::Schema& schema, const std::vector<project::DiffLine>& diff) {
+  auto changing = schema;
+  const auto cards = compute(schema.root, diff, changing);
+  if (!cards) return {};
+  // The functions of a card as they are written, by name.
+  const auto functions = [](const std::vector<std::string>& lines) {
+    std::map<std::string, std::string> out;
+    for (const auto& l : lines) {
+      const auto words = base::split_ws(l);
+      if (words.size() > 1 && words[0] == "fn") out[words[1].substr(0, words[1].find('('))] = l;
+    }
+    return out;
+  };
+  const auto links = schema.links();
+  std::vector<std::string> broken;
+  for (const auto& [id, text] : *cards) {
+    const auto* b = schema.find(id);
+    if (b == nullptr) continue;
+    const auto after = functions(base::split(text, '\n'));
+    for (const auto& [name, line] : functions(card_lines(*b))) {
+      if (const auto it = after.find(name); it != after.end() && it->second == line) continue;
+      std::set<std::string> callers;
+      for (const auto& l : links) {
+        if (l.kind != project::LinkKind::Call || l.dst_block != id || l.dst_port != name) continue;
+        const auto card = cards->find(l.declared_in);
+        const bool goes_along = card != cards->end() && std::ranges::none_of(base::split(card->second, '\n'), [&](const std::string& c) {
+          const auto words = base::split_ws(c);
+          return words.size() > 1 && words[0] == "call" && words[1] == id + ":" + name;
+        });
+        if (!goes_along) callers.insert(l.src_block);
+      }
+      if (!callers.empty()) broken.push_back(fmt::format("{}:{} is called by {}", id, name, base::join({callers.begin(), callers.end()}, ", ")));
+    }
+  }
+  return base::join(broken, "; ");
 }
 
 }  // namespace kk::edit

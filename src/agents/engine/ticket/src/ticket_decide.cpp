@@ -241,7 +241,7 @@ TicketRun::Step TicketRun::decide(const Visit& at) {
   // No decision: stronger model for this level, then the human (11.3).
   if (!orch) {
     auto nt = next_tier(desk_.cfg, tier);
-    if (!nt.empty() && desk_.cfg.tier(nt) != nullptr) {
+    if (!nt.empty() && desk_.cfg.role_tier(nt)) {
       desk_.navigator_tier[current_] = nt;
       return Step::visit();
     }

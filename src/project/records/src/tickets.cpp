@@ -508,8 +508,11 @@ std::string path_view(const Ticket& t, std::string_view at, std::size_t token_bu
     if (t.scope.set) {
       // Every agent of the ticket knows its bounds (docs/adr/0072).
       out += format_line("scope", t.scope.value) + "\n";
-      out += format_line("note", "the human limited this ticket to the blocks of scope and those inside them: no other block may change; "
-                                 "name in your report what the request needs outside them") + "\n";
+      // The assistant's scope is where it thinks the work begins, and no bound (bugs.txt 35).
+      out += format_line("note", t.origin.value == "assistant"
+                                     ? "the work begins at the blocks of scope; when the request needs others too, they may change as well"
+                                     : "the human limited this ticket to the blocks of scope and those inside them: no other block may change; "
+                                       "name in your report what the request needs outside them") + "\n";
     }
     if (!entries.empty() || folded > 0) {
       out += "--- trail\n";

@@ -336,3 +336,25 @@ TEST_CASE("edit: a rename follows the references of a formula, a merge keeps the
   CHECK(base::contains(gain, "give    main.G1 computes(gain)"));
   CHECK(base::contains(gain, "need    main.A2 computes(tone) by=tone_main.G1"));  // the kept block needed the merged one
 }
+
+TEST_CASE("edit: the line origin follows the blocks it works with (ADR 0123)") {
+  test::FixtureCopy p("wavkit");
+  const auto card = p.path() / "blocks/dsp/gain/block.ksl";
+  test::write(card, base::replace_all(test::read(card), "fn      process", "origin  shop:login@1 takes=dsp.echo,dsp.lowpass\nfn      process"));
+  const auto s = project::load_schema(p.path());
+  REQUIRE_MESSAGE(s, (s ? "" : s.error().str()));
+  const auto line = [&](const Result<edit::EditOp>& op) {
+    REQUIRE_MESSAGE(op, (op ? "" : op.error().str()));
+    for (const auto& d : op->diff) {
+      if (d.op == '+' && d.text.starts_with("origin")) return d.text;
+    }
+    return std::string();
+  };
+  CHECK(line(edit::op_rename(*s, "dsp.echo", "delay")) == "origin  shop:login@1 takes=dsp.delay,dsp.lowpass");
+  CHECK(line(edit::op_rename(*s, "dsp.lowpass", "low")) == "origin  shop:login@1 takes=dsp.echo,dsp.low");
+  for (const char* gone : {"dsp.echo", "dsp.lowpass"}) {
+    std::filesystem::remove_all(p.path() / "blocks" / base::replace_all(gone, ".", "/") / "api");
+    std::filesystem::remove_all(p.path() / "blocks" / base::replace_all(gone, ".", "/") / "impl");
+  }
+  CHECK(line(edit::op_remove_block(*s, "dsp.echo")) == "origin  shop:login@1 takes=dsp.lowpass");
+}

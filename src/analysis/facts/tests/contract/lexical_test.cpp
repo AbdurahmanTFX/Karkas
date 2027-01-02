@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <algorithm>
 #include <fmt/format.h>
 #include <nlohmann/json.hpp>
@@ -9,6 +10,7 @@
 
 #include "kk/analysis/analyzer.hpp"
 #include "kk/analysis/lexical.hpp"
+#include "kk/base/text.hpp"
 #include "kk/project/lang.hpp"
 
 using namespace kk;
@@ -79,6 +81,94 @@ TEST_CASE("lexical: a text without its strings, and the values that stand in the
   CHECK(r.values.empty());
 }
 
+TEST_CASE("lexical: a quote in a regular expression of JavaScript opens no string (T-0029)") {
+  const auto left = [](const std::string& text) { return analysis::code_parts(*project::language_by_id("javascript"), text).code; };
+  const std::string next = "\nexport const b = 'x';\n";
+  for (const std::string re : {R"(/`/g)", R"(/[&`]/g)", R"(/`([^`]+)`/g)", R"(/"/g)", R"(/[/"]/)", R"(/\/*$/)", R"(/\/\//)", R"(/'/)"}) {
+    const auto code = left("const a = s.replace(" + re + ", '~');" + next);
+    CHECK_MESSAGE(code == "const a = s.replace(/" + std::string(re.find_last_of('/') - 1, ' ') + re.substr(re.find_last_of('/')) + ", ' ');\nexport const b = ' ';\n", re);
+  }
+  CHECK(left("const t = `<p>${String(x).replace(/\"/g, '&quot;')}</p>`;" + next) == "const t = `" + std::string(43, ' ') + "`;\nexport const b = ' ';\n");
+  CHECK(left("const t = `${a /* it's ` */ + b // don't\n}`;" + next).ends_with("}`;\nexport const b = ' ';\n") == false);
+  CHECK(left("const t = `${a /* it's ` */ + b // don't\n}`;" + next).ends_with("`;\nexport const b = ' ';\n"));
+  // Divided by, and the tags of a page, are none.
+  CHECK(left("x = a / 2; y = 'p' / b;") == "x = a / 2; y = ' ' / b;");
+  CHECK(left("x = f(1) / 2 + g[0] / 'q';") == "x = f(1) / 2 + g[0] / ' ';");
+  CHECK(left("x = i++ / 2 + 'q/';") == "x = i++ / 2 + '  ';");
+  CHECK(left("return <a b='c' /> || <b>{x}</b>;\nconst s = 'q';") == "return <a b=' ' /> || <b>{x}</b>;\nconst s = ' ';");
+  CHECK(left("return /'/.test(x) ? 'a' : b;") == "return / /.test(x) ? ' ' : b;");
+  CHECK(left("x = a.of / 2 + 'q/';") == "x = a.of / 2 + '  ';");
+  // A name and the words of a page may be in any language.
+  CHECK(left("x = ш / f('q') + g('r') / 2;") == "x = ш / f(' ') + g(' ') / 2;");
+  CHECK(left("return <p>Вход / Выход {f('q')}</p>;") == "return <p>Вход / Выход {f(' ')}</p>;");
+  // In TypeScript "!" behind a value says that it is there.
+  const auto typed = [](const std::string& text) { return analysis::code_parts(*project::language_by_id("typescript"), text).code; };
+  CHECK(typed("x = a[0]! / f('q') + g('r') / 2;") == "x = a[0]! / f(' ') + g(' ') / 2;");
+  CHECK(typed("x = a! / f('q') + g('r') / 2;") == "x = a! / f(' ') + g(' ') / 2;");
+  CHECK(typed("if (!/'/.test(x) && !!/\"/.test(y)) f('q');") == "if (!/ /.test(x) && !!/ /.test(y)) f(' ');");
+  CHECK(typed("return!/'/.test(x);") == "return!/ /.test(x);");
+  CHECK(left("return!/'/.test(x);") == "return!/ /.test(x);");
+}
+
+// A string that says each character as it is: a quote, a backslash and the end of a line too.
+TEST_CASE("lexical: a raw string ends where it says so (T-0032)") {
+  const auto code = [](const char* lang, std::string text) {
+    const auto& l = *project::language_by_id(lang);
+    const auto plain = analysis::mask_code(l, text, true);
+    CHECK(plain.size() == text.size());
+    CHECK(std::ranges::count(plain, '\n') == std::ranges::count(text, '\n'));
+    CHECK(analysis::mask_code(l, text, false) == text);  // no comment stands in it
+    CHECK(analysis::code_parts(l, text).code == plain);
+    return base::join(base::split_ws(plain), " ");
+  };
+  CHECK(code("cpp", "auto s = R\"(\nsystem(1) // a \" b\n)\"; f();\n").ends_with("\"; f();"));
+  CHECK(code("cpp", "auto s = u8R\"x(\nsystem(1)\n)\"\n\\)x\"; f();\n").ends_with("\"; f();"));
+  CHECK(code("cpp", "auto s = LR\"(\nsystem(1))\", t = BAR\"x\"; f();\n").ends_with("f();"));
+  CHECK(code("rust", "let s = r#\"\nsystem(1) \" \\\n\"#; f();\n").ends_with("; f();"));
+  CHECK(code("rust", "let s = br\"system\\\"; f();\n").ends_with("\"; f();"));
+  CHECK(code("csharp", "var s = @\"\nsystem(1) \"\"a\"\" \\\"; F();\n").ends_with("\"; F();"));
+  CHECK(code("go", "s := `\nsystem(1) \\`; f()\n").ends_with("`; f()"));
+  CHECK(code("swift", "let s = #\"system \" \\ \"#; f()\n").ends_with("; f()"));
+  // Nothing of it where the letter belongs to a name, or the string is an ordinary one.
+  const auto& cpp = *project::language_by_id("cpp");
+  CHECK(base::contains(analysis::mask_code(cpp, "auto s = BAR\"(a\"; f(); // )\"\n", true), "; f();"));
+  CHECK(base::contains(analysis::mask_code(cpp, "auto s = R\"never closed;\nf();\n", true), "f();"));
+  const std::string sharp = "var s = $@\"a\n{F(1)} \"\"{G(2)}\"\" \\\"; H();\n";
+  std::string values;
+  for (const auto& [from, to] : analysis::code_parts(*project::language_by_id("csharp"), sharp).values) values += sharp.substr(from, to - from) + " ";
+  CHECK(values == "F(1) G(2) ");
+}
+
+TEST_CASE("lexical: a text that opens values and closes none is read in no time (T-0029)") {
+  const auto started = std::chrono::steady_clock::now();
+  for (const auto& [id, open] : {std::pair{"javascript", "`${"}, {"typescript", "`${"}, {"bash", "\"$("}, {"ruby", "\"#{"}}) {
+    std::string text;
+    for (int i = 0; i < 20000; ++i) text += open;
+    CHECK_MESSAGE(analysis::code_parts(*project::language_by_id(id), text).code.size() == text.size(), id);
+  }
+  CHECK(std::chrono::steady_clock::now() - started < std::chrono::seconds(20));  // it took hours
+  // What is closed is still a value, behind some that are not.
+  const std::string some = "a = `${`;\nb = `${f(`${g(1)}`)}`;\n";
+  const auto p = analysis::code_parts(*project::language_by_id("javascript"), some);
+  REQUIRE(p.values.size() == 1);
+  CHECK(some.substr(p.values[0].first, p.values[0].second - p.values[0].first) == "f(`${g(1)}`)");
+}
+
+TEST_CASE("lexical: every module of a Python line is an import, renamed ones and those after a semicolon too (ADR 0125)") {
+  const auto of = [](const std::string& text) {
+    std::string out;
+    for (const auto& r : facts("python", text).refs) {
+      if (r.kind == "import") out += std::to_string(r.line) + r.target + " ";
+    }
+    return out;
+  };
+  CHECK(of("import json as j, yaml as y, os.path\n") == "1json 1yaml 1os.path ");
+  CHECK(of("import os; import yaml; from toml import load\n") == "1os 1yaml 1toml ");
+  CHECK(of("try: import yaml\nexcept ImportError: yaml = None\n") == "1yaml ");
+  CHECK(of("text = 'a; import yaml'\nmap = {1: 'import x'}  # ; import toml\n") == "");
+  CHECK(of("\"\"\"How to use it:\nimport yaml\n\"\"\"\nimport os\n") == "4os ");
+}
+
 TEST_CASE("lexical: Python classes, methods, privacy, imports, entry") {
   auto f = facts("python", R"(import os, json
 from .ring import Ring
@@ -123,6 +213,22 @@ if __name__ == "__main__":
   CHECK(has_ref(f, "call", "set_gain"));
   CHECK(has_ref(f, "call", "Mixer"));
   CHECK_FALSE(has_ref(f, "call", "if"));
+}
+
+TEST_CASE("lexical: a call keeps what it is made on, a function defined inside another one is no call (bugs.txt 36)") {
+  const auto calls = [](std::string_view lang, std::string_view code) {
+    std::string out;
+    for (const auto& r : analysis::analyze_lexical(*project::language_by_id(lang), code, false, "x").refs) {
+      if (r.kind == "call") out += (out.empty() ? "" : " ") + (r.on.empty() ? "" : r.on + ">") + r.target;
+    }
+    return out;
+  };
+  CHECK(calls("python", "def cook(o):\n    def jar(o):\n        return self.mix(o)\n    return os.path.join(jar(o), ' '.join(o), o[0].join())\n") ==
+        "this>mix os.path>join jar ?>join ?>join");
+  CHECK(calls("javascript", "const a = Math.floor(b?.c(1)) + f(...rest(2)) + make().at(3);\nconst o = {\n  draw(ctx) {\n    this.pen.line(ctx);\n  },\n};\n") ==
+        "Math>floor b>c f rest make ?>at this.pen>line");
+  CHECK(calls("php", "<?php\n$x = 'a'.trim($y).$this->z(1).Shop::open(2).$cart->add(3);\n") == "trim this>z Shop>open $cart>add");
+  CHECK(calls("lua", "local t = ring:push(1)\nring.pop(2)\n") == "ring>push ring>pop");
 }
 
 TEST_CASE("lexical: JSDoc typedefs are the types of a script (ADR 0086)") {

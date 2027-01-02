@@ -1,0 +1,11 @@
+@ticket T-0043
+kind    bug
+origin  agent
+status  closed
+symptom karkas review ends with an uncaught filesystem_error when a folder of the project cannot be read
+fact    found at src/agents/brief/src/brief.cpp
+fact    evidence chmod 000 on any folder of the project, then karkas review <block>: terminate called after throwing an instance of std::filesystem::filesystem_error, no review at all. Expected: the review without that folder, or a message. The same before the repairs of T-0036 to T-0042.
+fact    block agents.brief
+--- result
+status  closed
+note    repaired in 976def3

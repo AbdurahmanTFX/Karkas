@@ -1,0 +1,18 @@
+@change C-0114
+from    mcp
+reason  Karkas as a tool: the hooks of the client, a change that is applied at once
+status  approved
+--- diff
+~ @block build.done
++ fn      hold(input) -> Hold
++ fn      message_came(root, input) -> void
++ fn      turn_ends(root, cfg, input) -> string
++ call    edit.copies.snapshot:take_snapshot
++ call    edit.copies.snapshot:snapshot_folder
++ inv     a turn that changed the program and was not checked is kept two times, then the user is told
+~ @block edit.cards
++ fn      breaks_callers(schema, diff) -> string
+~ @block apps.cli
++ call    build.done:message_came
++ call    build.done:turn_ends
++ call    edit.cards:breaks_callers

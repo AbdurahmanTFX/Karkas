@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <utility>
 
 namespace kk::gui::ui {
 
@@ -668,7 +669,29 @@ void same_line_if_fits(float width, float spacing) {
   if (ImGui::GetItemRectMax().x + gap + width <= ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x) ImGui::SameLine(0, gap);
 }
 
+namespace {
+
+bool g_follows_content = false;  // the dialog of the last dialog_size() has the height of what is in it
+
+// The height a window needs to show all that was in it the frame before.
+float height_of_content(const ImGuiWindow& w) {
+  return w.ContentSizeIdeal.y + w.WindowPadding.y * 2 + w.DecoOuterSizeY1 + w.DecoOuterSizeY2 + w.DecoInnerSizeY1;
+}
+
+// A person pulls an edge or a corner of it.
+bool pulled(ImGuiWindow* w) {
+  const ImGuiID id = ImGui::GetActiveID();
+  if (id == 0) return false;
+  for (int i = 0; i < 4; ++i) {
+    if (id == ImGui::GetWindowResizeCornerID(w, i) || id == ImGui::GetWindowResizeBorderID(w, static_cast<ImGuiDir>(i))) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
 void dialog_size(ImVec2 want_em, ImVec2 least_em) {
+  g_follows_content = want_em.y <= 0;
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const float fs = ImGui::GetFontSize();
   const ImVec2 most(vp->WorkSize.x * kDialogShare, vp->WorkSize.y * kDialogShare);
@@ -680,8 +703,27 @@ void dialog_size(ImVec2 want_em, ImVec2 least_em) {
 }
 
 void dialog_keep_inside() {
+  ImGuiWindow* w = ImGui::GetCurrentWindow();
+  // ImGui fits a window to its content once, as it appears: a list that is measured a frame later, or text that comes when a file was read, was
+  // cut off. The height follows until the person gives it one.
+  if (std::exchange(g_follows_content, false) && (w->Flags & ImGuiWindowFlags_AlwaysAutoResize) == 0) {
+    const ImGuiID own = ImGui::GetID("##own_height"), last = ImGui::GetID("##last_height");
+    auto* kept = ImGui::GetStateStorage();
+    if (w->Appearing) kept->SetBool(own, false);
+    const bool pulls = pulled(w);
+    if (pulls && std::abs(w->SizeFull.y - kept->GetFloat(last, w->SizeFull.y)) >= 1.0f) kept->SetBool(own, true);  // not one who only made it wider
+    if (!pulls) kept->SetFloat(last, w->SizeFull.y);
+    if (!w->Appearing && !pulls && !kept->GetBool(own)) {
+      const ImGuiViewport* vp = ImGui::GetMainViewport();
+      const float h = std::floor(std::min(height_of_content(*w), vp->WorkSize.y * kDialogShare));
+      if (std::abs(h - w->SizeFull.y) >= 1.0f) {
+        ImGui::SetWindowPos(ImVec2(w->Pos.x, std::floor(w->Pos.y + (w->SizeFull.y - h) * 0.5f)));  // its middle stays where it is
+        ImGui::SetWindowSize(ImVec2(w->SizeFull.x, h));
+        kept->SetFloat(last, h);
+      }
+    }
+  }
   // Not while it appears: its size is not known yet, and ImGui centers it once it is.
-  const ImGuiWindow* w = ImGui::GetCurrentWindow();
   if (w->Appearing || w->HiddenFramesCannotSkipItems > 0 || w->HiddenFramesCanSkipItems > 0 || ImGui::GetFrameCount() - w->LastFrameJustFocused < 3) return;
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const ImVec2 p = ImGui::GetWindowPos();

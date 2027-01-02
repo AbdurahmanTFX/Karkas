@@ -1,0 +1,13 @@
+@change C-0126
+from    mcp
+reason  kk_cut takes a piece out of the box of uncut code (ADR 0124)
+status  approved
+--- diff
+~ @block edit.import
++ fn      plan_cut(root, wish) -> Result<Cut>
++ fn      to_text(c) -> string
++ call    analysis.index:cached_facts
++ inv     a piece is cut without moving a file, and its card names what crosses its border
++ inv     two sides that write the same variable are no two blocks: the cut is refused
+~ @block apps.cli
++ call    edit.import:plan_cut

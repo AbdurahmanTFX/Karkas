@@ -34,6 +34,7 @@
 #include "kk/gui/widgets.hpp"
 #include "kk/gui/worker.hpp"
 #include "kk/project/schema.hpp"
+#include "kk/project/own_agents.hpp"
 
 namespace fs = std::filesystem;
 
@@ -51,6 +52,7 @@ void Header::windows_menu() {
                                          std::tuple{"build", "Build & tests", Icon::Hammer}, std::tuple{"costs", "Costs", Icon::Coins},
                                          std::tuple{"drift", "Drift", Icon::Wave}, std::tuple{"run", "Run", Icon::Play},
                                          std::tuple{"terminal", "Terminal", Icon::Terminal}}) {
+      if (s_.tool && (std::string_view(key) == "agents" || std::string_view(key) == "costs")) continue;  // there are none
       bool on = tiles_.tab_visible(key);
       if (ImGui::MenuItem(with_icon(ic, tr(label)).c_str(), nullptr, &on)) tiles_.show_tab(key, on);
     }
@@ -58,7 +60,7 @@ void Header::windows_menu() {
   }
   item(Icon::Changes, tr("Activity bar"), &s_.settings.show_activity);
   item(Icon::Dot, tr("Status bar"), &s_.settings.show_status);
-  if (ImGui::MenuItem(with_icon(Icon::Chat, tr("Chat")).c_str(), nullptr, s_.shown.chat)) {
+  if (ImGui::MenuItem(with_icon(Icon::Chat, s_.talk_name()).c_str(), nullptr, s_.shown.chat)) {
     s_.shown.chat = !s_.shown.chat;
     s_.ask.chat_box = s_.shown.chat;
   }
@@ -210,16 +212,23 @@ void Header::act(const Model* m, keys::Action a) {
       if (code) run_.stop();
       break;
     case Action::Tests:
-      if (code) s_.run_command("/test");
+      if (!code) break;
+      s_.run_command("/test");
+      if (s_.tool) s_.ask.bottom_tab = "build";  // what it says stands there
       break;
     case Action::Check:
-      if (code) s_.run_command("/check");
+      if (!code) break;
+      if (!s_.tool) s_.run_command("/check");
+      else {
+        s_.worker.check_done(find_karkas_cli());
+        s_.shown.chat = s_.ask.chat_window = true;
+      }
       break;
     case Action::Tickets:
-      if (code) s_.run_command("/ticket run-ready");
+      if (code && !s_.tool) s_.run_command("/ticket run-ready");
       break;
     case Action::Live:
-      if (code) s_.open_live("");
+      if (code && !s_.tool) s_.open_live("");
       break;
     case Action::Count: break;
   }
@@ -262,8 +271,8 @@ void Header::project_menu(const Model* m) {
   if (!s_.notes) page(Icon::Hammer, "Build, run and tests", SettingsPage::ProjectBuild);
   ImGui::Separator();
   page(Icon::Link, "AI connections", SettingsPage::AiConnect);
-  page(Icon::Layers, "Who works where", SettingsPage::AiWho);
-  page(Icon::Agent, "MCP", SettingsPage::AiMcp);
+  if (!s_.notes || !s_.tool) page(Icon::Layers, "Who works where", SettingsPage::AiWho);
+  if (project::own_agents_on()) page(Icon::Agent, "MCP", SettingsPage::AiMcp);
   ImGui::Separator();
   if (ImGui::MenuItem(with_icon(Icon::Card, tr("Open project.ksl")).c_str())) s_.open_file("project.ksl");
   if (ImGui::MenuItem(with_icon(Icon::Sliders, tr("Open karkas.toml")).c_str())) s_.open_file("karkas.toml");
@@ -368,13 +377,15 @@ void Header::collect_palette(const Model* m) {
   } else {
     command(Action::Add, tr("New note"));
   }
-  command(Action::Chat, tr("Write in the chat"));
+  command(Action::Chat, s_.tool ? tr("Show the task") : tr("Write in the chat"));
   if (s_.designing() ? design_.can_undo() : (m != nullptr && m->can_undo)) command(Action::Undo);
   for (auto a : {Action::Arrange, Action::Levels, Action::Fit, Action::SchemaOnly}) command(a);
   command(Action::Lock, s_.settings.schema_locked ? tr("Unlock the schema") : nullptr);
   if (!s_.notes) {
-    command(Action::Tickets);
-    command(Action::Live);
+    if (!s_.tool) {
+      command(Action::Tickets);
+      command(Action::Live);
+    }
     command(Action::Terminal);
   }
   for (auto a : {Action::NewProject, Action::OpenFolder, Action::StartPage, Action::Settings}) command(a);

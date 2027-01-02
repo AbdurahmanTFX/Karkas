@@ -21,6 +21,7 @@
 #include "kk/models/discover.hpp"
 #include "kk/models/presets.hpp"
 #include "kk/project/config.hpp"
+#include "kk/project/own_agents.hpp"
 
 namespace kk::models {
 
@@ -113,6 +114,7 @@ std::optional<DiscoveredApi> api_from_preset(std::string_view preset_id) {
 
 Result<std::string> apply_api_preset(const fs::path& project_root, const DiscoveredApi& api, const std::string& strong_model,
                                          const std::string& medium_model, const std::string& cheap_model) {
+  if (!project::own_agents_on()) return kk::fail("config", project::kOwnAgentsOff);
   std::string m_strong = !strong_model.empty() ? strong_model : api.default_strong;
   std::string m_medium = !medium_model.empty() ? medium_model : (!api.default_medium.empty() ? api.default_medium : m_strong);
   std::string m_cheap = !cheap_model.empty() ? cheap_model : (!api.default_cheap.empty() ? api.default_cheap : m_medium);
@@ -169,6 +171,7 @@ Result<std::string> apply_api_preset(const fs::path& project_root, const Discove
 
 Result<std::string> add_api_tier(const fs::path& project_root, const std::string& tier_name, const DiscoveredApi& api,
                                      const std::string& model) {
+  if (!project::own_agents_on()) return kk::fail("config", project::kOwnAgentsOff);
   if (tier_name.empty()) return kk::fail("config", "tier name is required");
   std::string mdl = !model.empty() ? model : api.default_strong;
   if (mdl.empty()) return kk::fail("config", fmt::format("preset '{}' has no model name; specify a model", api.preset_id));

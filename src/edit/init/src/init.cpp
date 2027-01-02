@@ -1,7 +1,10 @@
+#include "kk/edit/builds.hpp"
+#include "command_lines.hpp"
 #include "kk/edit/init.hpp"
 
 #include "kk/base/error.hpp"
 #include "kk/base/generated.hpp"
+#include "kk/base/hash.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/platform.hpp"
 #include "kk/base/target_template.hpp"
@@ -13,6 +16,7 @@
 #include "kk/project/lang.hpp"
 #include "kk/project/pins.hpp"
 #include "kk/project/project_files.hpp"
+#include "kk/project/roles.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/state.hpp"
 
@@ -20,8 +24,10 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <regex>
 #include <set>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
@@ -191,11 +197,48 @@ Result<GenResult> write_block_guides(const project::Schema& schema) {
   return out;
 }
 
-Result<GenResult> write_claude_agents(const fs::path& root, const project::Config& cfg) {
-  base::GenResult out;
-  const fs::path dir = root / ".claude" / "agents";
+namespace {
+
+struct AgentFile {
+  std::string name;  // karkas-cheap
+  std::string text;
+};
+
+// The mark of a file for Claude Code ends with the hash of all the rest: one that a person changed is theirs.
+constexpr std::string_view kStamp = " stamp=";
+
+std::string stamped(std::string text) {
+  if (const auto end = text.find(" -->", text.find(base::kGeneratedMarker)); end != std::string::npos) text.insert(end, std::string(kStamp) + base::xxh3_hex(text));
+  return text;
+}
+
+// Karkas wrote it under this name and nobody changed it since. One without a stamp is from before there were any.
+bool is_own(const fs::path& path, std::string_view raw) {
+  auto text = base::replace_all(std::string(raw), "\r\n", "\n");  // git on Windows
+  const auto mark = text.find(base::kGeneratedMarker);
+  if (mark == std::string::npos || !base::contains(text, fmt::format("\nname: {}\n", path.stem().string()))) return false;
+  const auto at = text.substr(0, text.find('\n', mark)).find(kStamp, mark);
+  if (at == std::string::npos) return true;
+  const auto stamp = text.substr(at + kStamp.size(), 16);
+  text.erase(at, kStamp.size() + stamp.size());
+  return stamp == base::xxh3_hex(text);
+}
+
+// The files of .claude/agents that Karkas wrote and may write again or take away.
+std::vector<fs::path> generated_agents(const fs::path& dir) {
+  std::vector<fs::path> out;
   std::error_code ec;
-  std::set<std::string> wanted;
+  for (auto it = fs::directory_iterator(dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+    auto n = it->path().filename().string();
+    if (!n.starts_with("karkas-") || !n.ends_with(".md")) continue;
+    if (auto old = base::read_file(it->path()); old && is_own(it->path(), *old)) out.push_back(it->path());
+  }
+  return out;
+}
+
+// One subagent for each tier that is a Claude model.
+Result<std::vector<AgentFile>> tier_files(const fs::path& root, const project::Config& cfg) {
+  std::vector<AgentFile> out;
   const auto dirs = dirs_of(root);
   for (const auto& [tier, t] : cfg.models) {
     if (t.claude_model().empty()) continue;  // not a Claude model: Claude Code cannot run it
@@ -206,36 +249,80 @@ Result<GenResult> write_claude_agents(const fs::path& root, const project::Confi
                                 {{"name", name}, {"tier", tier}, {"model", t.claude_model()},
                                  {"effort", t.effort.empty() ? std::string() : "\neffort: " + t.effort}});
     if (!text) return std::unexpected(text.error());
-    *text = project::in_own_folders(*text, dirs);
+    out.push_back({std::move(name), project::in_own_folders(*text, dirs)});
+  }
+  return out;
+}
+
+// One for each role (docs/adr/0126): the chat chooses the model.
+Result<std::vector<AgentFile>> role_files(const fs::path& root) {
+  std::vector<AgentFile> out;
+  for (const auto& r : project::roles_of(root).all) {
+    const auto name = "karkas-" + r.name;
+    auto what = r.what;
+    if (!what.empty() && what.front() >= 'a' && what.front() <= 'z') what.front() = static_cast<char>(what.front() - 'a' + 'A');
+    what += fmt::format(". Hand it the text of kk_brief(role=\"{}\", block, task) for a piece of work it can do alone.", r.name);
+    // Two braces are a place to be filled for the template, and a sign without a shape ends the head.
+    auto said = nlohmann::json(base::replace_all(what, "\x7F", " ")).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    said = base::replace_all(said, "{{", "{\\u007b");
+    const bool only_reads = r.edits == "none" || r.edits == "cards";
+    auto text = base::target_template("claude_role.md",
+                                {{"name", name}, {"role", r.name}, {"description", said},
+                                 {"limits", only_reads ? "\ndisallowedTools: Edit, Write, NotebookEdit" : ""},
+                                 {"source", r.file.empty() ? "the role " + r.name : r.file}, {"text", project::role_text(r)}});
+    if (!text) return std::unexpected(text.error());
+    out.push_back({name, std::move(*text)});
+  }
+  return out;
+}
+
+}  // namespace
+
+Result<GenResult> write_claude_agents(const fs::path& root, const project::Config& cfg) {
+  base::GenResult out;
+  const fs::path dir = root / ".claude" / "agents";
+  std::error_code ec;
+  std::set<std::string> wanted;
+  const auto files = cfg.tool() ? role_files(root) : tier_files(root, cfg);
+  if (!files) return std::unexpected(files.error());
+  if (cfg.tool()) {  // a role that cannot be read keeps the subagent it had
+    const auto roles = project::roles_of(root);
+    out.problems = roles.problems;
+    for (const auto& name : roles.broken) wanted.insert("karkas-" + name + ".md");
+  }
+  for (const auto& [name, made] : *files) {
+    const auto text = stamped(made);
     wanted.insert(name + ".md");
     auto path = dir / (name + ".md");
     auto rel = base::rel_str(root, path);
     if (fs::exists(path, ec)) {
       auto old = base::read_file(path);
       if (!old) return std::unexpected(old.error());
-      if (!base::contains(*old, base::kGeneratedMarker)) {
+      if (!is_own(path, *old)) {
         out.skipped.push_back(rel);
         continue;
       }
-      if (*old == *text) {
+      if (base::replace_all(*old, "\r\n", "\n") == text) {
         out.unchanged.push_back(rel);
         continue;
       }
     }
-    if (auto r = base::write_file(path, *text); !r) return std::unexpected(r.error());
+    if (auto r = base::write_file(path, text); !r) return std::unexpected(r.error());
     out.written.push_back(rel);
   }
-  // Subagents of tiers that are gone (or no longer Claude models).
-  for (auto it = fs::directory_iterator(dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
-    auto n = it->path().filename().string();
-    if (!n.starts_with("karkas-") || !n.ends_with(".md") || wanted.contains(n)) continue;
-    auto old = base::read_file(it->path());
-    if (!old || !base::contains(*old, base::kGeneratedMarker)) continue;
-    fs::remove(it->path(), ec);
-    out.removed.push_back(base::rel_str(root, it->path()));
+  // Subagents of tiers and roles that are gone (or no longer Claude models).
+  for (const auto& path : generated_agents(dir)) {
+    if (wanted.contains(path.filename().string())) continue;
+    fs::remove(path, ec);
+    out.removed.push_back(base::rel_str(root, path));
   }
   std::ranges::sort(out.removed);
   return out;
+}
+
+Result<GenResult> renew_claude_agents(const fs::path& root, const project::Config& cfg) {
+  if (generated_agents(root / ".claude" / "agents").empty()) return GenResult{};
+  return write_claude_agents(root, cfg);
 }
 
 Result<std::string> claude_agents_json(const project::Config& cfg) {
@@ -280,22 +367,37 @@ std::vector<std::string> parse_lang_arg(std::string_view lang) {
   return out;
 }
 
+// Is a new project built and tested with the usual commands as soon as it is there? Of the languages that always had theirs, yes. Those of another
+// one would fail each check until its code has the file of a build: they are named, and set then (fit_build).
+bool set_at_once(const std::string& lang) {
+  static const std::set<std::string> kAlways = {"python", "javascript", "typescript", "html", "css", "rust", "go"};
+  return kAlways.contains(lang);
+}
+
 // Rewrites the [project] and [test] templates of karkas.toml for non-C++ stacks (MLANG-01/02).
-std::string customize_toml(std::string toml, const std::vector<std::string>& langs, bool cpp) {
+// `found`: the build its files show.
+std::string customize_toml(std::string toml, const std::vector<std::string>& langs, bool cpp, const std::optional<BuildKind>& found) {
   if (cpp) return toml;
   const std::string lang_str = langs.empty() ? "auto" : base::join(langs, " ");
   const std::string primary = langs.empty() ? "auto" : langs.front();
   std::string proj = fmt::format("[project]\nlang = \"{}\"\n", lang_str);
   if (primary == "auto") proj += "# Settled by the code the blocks hold at their first build (ADR 0079), or set here.\n";
-  const auto c = usual_commands(primary);
+  auto c = usual_commands(primary);
+  std::string test_hint;
+  const bool waits = primary != "auto" && !set_at_once(primary);
+  if (waits) {
+    test_hint = found ? found->test : c.test;
+    c = {.build = {}, .run = {}, .test = {}, .build_hint = found ? found->build : c.build, .run_hint = found ? found->run : c.run};
+  }
   auto line = [](std::string_view key, const std::string& set, const std::string& hint) {
-    return set.empty() ? fmt::format("# {:<13} = \"{}\"\n", key, hint) : fmt::format("{:<13} = \"{}\"\n", key, set);
+    return set.empty() ? fmt::format("# {:<13} = {}\n", key, base::quote(hint)) : fmt::format("{:<13} = {}\n", key, base::quote(set));
   };
   proj += line("build_command", c.build, c.build_hint) + line("run_command", c.run, c.run_hint);
-  const std::string test_block = (c.test.empty() ? "# [test]\n# command = \"\"\n" : fmt::format("[test]\ncommand = \"{}\"\n", c.test)) +
+  if (waits) proj += std::string(kAwaitsBuild) + "\n";
+  const std::string test_block = (c.test.empty() ? fmt::format("# [test]\n# command = {}\n", base::quote(test_hint)) : fmt::format("[test]\ncommand = {}\n", base::quote(c.test))) +
                                  "# block_command = \"npx vitest run {dir}\"   # the tests of one block; pytest, unittest, node --test and go test need none\n";
   auto p0 = toml.find("[project]\n");
-  auto p1 = toml.find("\n# --- Models");
+  auto p1 = toml.find("\n# --- Who does the work");
   if (p1 == std::string::npos) p1 = toml.find("\n[models.strong]");
   if (p0 != std::string::npos && p1 != std::string::npos && p1 > p0) {
     toml = toml.substr(0, p0) + proj + "\n" + test_block + toml.substr(p1);
@@ -331,6 +433,22 @@ std::string lang_lines(const std::vector<std::string>& langs, const std::string&
   return out;
 }
 
+// Small letters, Latin and Russian ones.
+std::string lower_letters(std::string_view s) {
+  auto out = base::to_lower(s);
+  for (std::size_t i = 0; i + 1 < out.size(); ++i) {
+    const auto a = static_cast<unsigned char>(out[i]), b = static_cast<unsigned char>(out[i + 1]);
+    if (a != 0xD0) continue;
+    if (b >= 0x90 && b <= 0x9F) out[i + 1] = static_cast<char>(b + 0x20);
+    else if (b >= 0xA0 && b <= 0xAF) {
+      out[i] = static_cast<char>(0xD1);
+      out[i + 1] = static_cast<char>(b - 0x20);
+    }
+    ++i;
+  }
+  return out;
+}
+
 bool claude_cli_present() {
   auto p = base::find_in_path("claude");
   return p != "claude" && base::is_executable(p);
@@ -338,16 +456,61 @@ bool claude_cli_present() {
 
 }  // namespace
 
-UsualCommands usual_commands(std::string_view lang) {
-  std::string primary = base::to_lower(base::trim(lang));
-  if (const auto* l = project::language_by_id(primary)) primary = l->id;
-  if (primary == "python") return {.test = "pytest", .run_hint = "python3 main.py"};
-  if (primary == "javascript" || primary == "typescript" || primary == "html" || primary == "css") {
-    return {.test = "node --test", .build_hint = "npm run build", .run_hint = "node index.js"};
+std::string lang_in_idea(std::string_view idea) {
+  static const std::map<std::string, std::string, std::less<>> kRussian = {
+      {"питон", "python"}, {"питоне", "python"}, {"пайтон", "python"}, {"пайтоне", "python"}, {"джаваскрипт", "javascript"}, {"джаваскрипте", "javascript"},
+      {"си++", "cpp"}, {"с++", "cpp"}, {"го", "go"}, {"раст", "rust"}, {"расте", "rust"}, {"руби", "ruby"}};
+  static const std::set<std::string, std::less<>> kAlsoWords = {"c", "go", "r", "rust", "swift", "ruby", "dart", "julia", "shell", "sh", "node", "scala", "nim", "elixir", "crystal", "zig",
+                                                                "m", "ml", "hs", "rs", "rb", "kt", "cs", "fs", "html", "css", "го", "раст", "расте", "руби"};
+  static const std::set<std::string, std::less<>> kIn = {"in", "on", "with", "using", "на"}, kOr = {"or", "and", "или", "и", "/", ","};
+  struct Word {
+    std::string text, lang;
+  };
+  std::vector<Word> words;
+  std::string word;
+  const auto end = [&] {
+    while (word.ends_with('.') || word.ends_with('-')) word.pop_back();
+    if (word.empty()) return;
+    const auto it = kRussian.find(word);
+    const auto* known = it == kRussian.end() ? project::language_by_id(word) : nullptr;
+    words.push_back({word, it != kRussian.end() ? it->second : known != nullptr ? known->id : ""});
+    word.clear();
+  };
+  for (const char c : lower_letters(idea)) {
+    const auto u = static_cast<unsigned char>(c);
+    if (u >= 0x80 || std::isalnum(u) != 0 || c == '+' || c == '#' || c == '.' || c == '-') {
+      word += c;
+      continue;
+    }
+    end();
+    if (c == '/' || c == ',') words.push_back({std::string(1, c), ""});
   }
-  if (primary == "rust") return {.build = "cargo build", .run = "cargo run", .test = "cargo test"};
-  if (primary == "go") return {.build = "go build ./...", .run = "go run .", .test = "go test ./..."};
-  return {};
+  end();
+  // A word of two meanings is a language after "in", or when it stands beside one: "Rust or Python".
+  const auto means = [&](std::size_t i) {
+    if (i >= words.size() || words[i].lang.empty()) return false;
+    if (!kAlsoWords.contains(words[i].text) || (i > 0 && kIn.contains(words[i - 1].text))) return true;
+    const auto plain = [&](std::size_t k) { return k < words.size() && !words[k].lang.empty() && (!kAlsoWords.contains(words[k].text) || (k > 0 && kIn.contains(words[k - 1].text))); };
+    return (i > 1 && kOr.contains(words[i - 1].text) && plain(i - 2)) || (i + 2 < words.size() && kOr.contains(words[i + 1].text) && plain(i + 2));
+  };
+  std::set<std::string> found;
+  for (std::size_t i = 0; i < words.size(); ++i) {
+    if (means(i)) found.insert(words[i].lang);
+  }
+  return found.size() == 1 ? *found.begin() : std::string();
+}
+
+UsualCommands usual_commands(std::string_view lang) {
+  const auto kinds = build_kinds(lang);
+  if (kinds.empty()) return {};
+  const auto& k = kinds.front();
+  UsualCommands out{.build = k.build, .run = k.run, .test = k.test, .build_hint = {}, .run_hint = {}};
+  if (k.id == "pytest") out.run_hint = "python3 main.py";
+  if (k.id == "node") {
+    out.build_hint = "npm run build";
+    out.run_hint = "node index.js";
+  }
+  return out;
 }
 
 Result<InitResult> init_project(const fs::path& root_in, std::string_view idea, ProjectKind kind, std::string_view lang_opt,
@@ -365,7 +528,10 @@ Result<InitResult> init_project(const fs::path& root_in, std::string_view idea, 
   // An existing project: keep its C++ standard and do not invent rules for its code.
   const auto detected = code_languages(root);
   out.existing_code = !detected.empty();
-  const auto langs = !explicit_langs.empty() ? explicit_langs : detected;
+  auto langs = !explicit_langs.empty() ? explicit_langs : detected;
+  if (langs.empty()) {
+    if (auto said = lang_in_idea(idea); !said.empty()) langs.push_back(std::move(said));
+  }
   out.langs = langs;
   if (kind == ProjectKind::Notes || explicit_notes ||
       (kind == ProjectKind::Auto && explicit_langs.empty() && !out.existing_code && has_notes(root))) {
@@ -408,13 +574,20 @@ Result<InitResult> init_project(const fs::path& root_in, std::string_view idea, 
   };
   auto toml_tpl = base::target_template("karkas.toml");
   if (!toml_tpl) return std::unexpected(toml_tpl.error());
-  std::string toml = customize_toml(std::string(*toml_tpl), is_auto ? std::vector<std::string>{} : langs, cpp);
+  // A project that is built already goes on being built that way (docs/adr/0129); one with settings of its own says it itself.
+  // C++ beside a main language of its own is built by CMake, whatever that one has.
+  const auto built = is_auto || fs::exists(root / "karkas.toml", ec) || (cpp && langs.front() != "cpp") ? std::nullopt : ready_build(root, langs.front());
+  const std::string toml = customize_toml(std::string(*toml_tpl), is_auto ? std::vector<std::string>{} : langs, cpp, is_auto ? std::nullopt : found_build(root, langs.front()));
+  const bool by_cmake = cpp && (!built || built->id == kCmakeKind);
   for (const auto& [path, text] : std::vector<std::pair<fs::path, std::string>>{
            {root / "project.ksl", project},
            {root / "karkas.toml", toml},
-           {cpp ? root / "cmake" / "user.cmake" : fs::path(), std::string(base::target_template("user.cmake").value_or(""))},
+           {by_cmake ? root / "cmake" / "user.cmake" : fs::path(), std::string(base::target_template("user.cmake").value_or(""))},
            {root / ".gitignore", std::string(base::target_template("gitignore").value_or(""))}}) {
     if (auto r = write(path, text); !r) return std::unexpected(r.error());
+  }
+  if (built && !by_cmake) {
+    if (auto r = choose_build(root, langs.front(), built->id); !r) return std::unexpected(r.error());
   }
   // Cross-client guide for coding agents (AGENTS.md: Codex, Cursor, Gemini CLI, Antigravity, etc.).
   auto g = write_agent_guide(root, "AGENTS.md");
@@ -440,7 +613,7 @@ Result<InitResult> init_project(const fs::path& root_in, std::string_view idea, 
   return out;
 }
 
-Result<SettledLang> settle_auto_lang(const fs::path& root_in) {
+Result<SettledLang> settle_auto_lang(const fs::path& root_in, const std::vector<std::string>& named) {
   const fs::path root = base::normalize(root_in);
   SettledLang out;
   const auto card_path = root / "project.ksl";
@@ -465,7 +638,7 @@ Result<SettledLang> settle_auto_lang(const fs::path& root_in) {
   if (lang_begin == std::string::npos) return out;
   auto schema = project::load_schema(root);
   const std::string blocks = schema ? schema->project.dirs.blocks : std::string("blocks");
-  const auto langs = code_languages(root / blocks);
+  const auto langs = named.empty() ? code_languages(root / blocks) : named;
   if (langs.empty()) return out;  // no code yet: the architect has not chosen
 
   // The lines a new project of these languages gets; a key the card already has stays as it is.
@@ -490,7 +663,14 @@ Result<SettledLang> settle_auto_lang(const fs::path& root_in) {
   // Another language: its usual commands where none is set.
   auto cfg = project::load_config(root);
   if (!cfg) return std::unexpected(cfg.error());
-  const auto c = usual_commands(langs.front());
+  auto c = usual_commands(langs.front());
+  if (const auto found = ready_build(root, langs.front())) {
+    c = {.build = found->build, .run = found->run, .test = found->test, .build_hint = {}, .run_hint = {}};
+  } else if (!set_at_once(langs.front())) {
+    const auto settings = base::read_file(root / "karkas.toml").value_or("");
+    if (auto w = base::write_file(root / "karkas.toml", with_awaits(settings, true)); !w) return std::unexpected(w.error());
+    return out;
+  }
   auto set_missing = [&](std::string_view section, std::string_view key, const std::string& value, const std::string& now,
                  std::string& written) -> VoidResult {
     if (value.empty() || !now.empty()) return {};

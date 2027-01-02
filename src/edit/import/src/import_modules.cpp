@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fmt/format.h>
 #include <map>
+#include <memory>
 #include <regex>
 #include <set>
 #include <string>
@@ -18,6 +19,7 @@
 #include "kk/analysis/code_files.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
+#include "kk/project/config.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/project_files.hpp"
@@ -82,7 +84,7 @@ std::vector<fs::path> Import::code_files() {
   std::set<std::string> claimed;
   for (const auto& f : analysis::collect_code_files(schema)) claimed.insert(f.path);
   std::string blocks_rel = schema.blocks_root() == root ? "" : base::rel_str(root, schema.blocks_root());
-  std::error_code ec;
+  std::error_code ec, failed;
   std::vector<fs::path> paths;
   for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
        it != fs::recursive_directory_iterator(); it.increment(ec)) {
@@ -97,7 +99,7 @@ std::vector<fs::path> Import::code_files() {
         return rel == x || rel.starts_with(x + "/");
       });
       bool skip = name.starts_with(".") || project::is_build_dir(p) || rel == "cmake" || rel == blocks_rel ||
-                  fs::exists(p / "project.ksl") || user_excluded;
+                  fs::exists(p / "project.ksl", failed) || user_excluded;
       if (!skip && project::is_foreign_dir(name)) {
         skip = true;
         bool has_code = false;
@@ -134,18 +136,27 @@ std::vector<fs::path> Import::code_files() {
 
 void Import::read_files() {
   analysis::CodeAnalyzer analyzer;
+  std::vector<std::pair<fs::path, std::string>> texts;
+  std::vector<analysis::Source> sources;
   for (const auto& p : code_files()) {
     auto text = base::read_file(p);
     if (!text) continue;
+    if (const auto* lang = project::language_of(p); lang != nullptr && lang->id == "cpp") sources.push_back({base::rel_str(root, p), *text});
+    texts.emplace_back(p, std::move(*text));
+  }
+  auto built = analysis::files_as_built(root, project::load_config(root).value_or(project::Config{}), sources);
+  for (auto& [p, text] : texts) {
     SourceFile f;
     f.path = base::rel_str(root, p);
     f.header = project::is_interface_file(p);
     const auto* lang = project::language_of(p);
     f.split = lang == nullptr || lang->split_interface;
-    f.text = std::move(*text);
+    f.text = std::move(text);
+    if (const auto it = built.find(f.path); it != built.end()) f.build = std::make_shared<const analysis::FileBuild>(std::move(it->second));
     analysis::CodeFile cf;
     cf.path = f.path;
     cf.role = f.header ? "api" : "impl";
+    cf.build = f.build;
     f.facts = analyzer.analyze(cf, f.text);
     files.push_back(std::move(f));
   }

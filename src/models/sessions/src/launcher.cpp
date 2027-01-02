@@ -165,7 +165,14 @@ RunLauncher::RunLauncher(fs::path root, project::Config cfg, bool ask, std::opti
   // The session's server says which client it serves (ADR 0056): it takes only the runs meant for that client.
   const json own = {{"type", "stdio"}, {"command", cli_}, {"args", server_args(root_, launch_client(cfg_))}};
   const json servers = {{"mcpServers", {{"karkas", own}}}};
-  if (auto r = base::write_file(dir_ / "mcp.json", servers.dump(2) + "\n"); !r) spdlog::warn("launch: {}", r.error().message);
+  // What a client reads is JSON or TOML: of a folder whose name is no UTF-8 it could name only another one.
+  const auto path = json(root_.string());
+  nameable_ = json::parse(base::dump_json(path)) == path;
+  if (!nameable_) {
+    spdlog::warn("launch: no client is started for {}: its name is no UTF-8", base::dump_json(path));
+    return;
+  }
+  if (auto r = base::write_file(dir_ / "mcp.json", base::dump_json(servers, 2) + "\n"); !r) spdlog::warn("launch: {}", r.error().message);
   // Launch "auto" (ADR 0076): each turn gets the client it is meant for among those of the project that start here.
   if (cfg_.mcp_launch == "auto") {
     if (ready) {
@@ -196,7 +203,7 @@ RunLauncher::RunLauncher(fs::path root, project::Config cfg, bool ask, std::opti
       continue;
     }
     fs::create_directories(at.parent_path(), ec);
-    if (auto r = base::write_file(at, file.dump(2) + "\n"); !r) spdlog::warn("launch: {}", r.error().message);
+    if (auto r = base::write_file(at, base::dump_json(file, 2) + "\n"); !r) spdlog::warn("launch: {}", r.error().message);
   }
 }
 
@@ -212,7 +219,7 @@ std::string RunLauncher::client_for(const McpTurn& t) const {
 
 std::vector<std::string> RunLauncher::command_for(const McpTurn& t, const std::string& model) const {
   const std::string client = client_for(t);
-  if (client.empty()) return {};
+  if (client.empty() || !nameable_) return {};
   std::string prompt = fmt::format(
       "Serve Karkas run {} to its end: call kk_agent_next(run=\"{}\"), then answer each turn with kk_agent_act until an "
       "answer says the run ended; then stop.",
@@ -262,12 +269,12 @@ std::vector<std::string> RunLauncher::command_for(const McpTurn& t, const std::s
                                   "--skip-git-repo-check",
                                   "--json",  // its events name the tokens (ADR 0091)
                                   "-c",
-                                  "mcp_servers.karkas.command=" + json(cli_).dump(),
+                                  "mcp_servers.karkas.command=" + base::dump_json(cli_),
                                   "-c",
-                                  "mcp_servers.karkas.args=" + server_args(root_, "codex").dump()};
+                                  "mcp_servers.karkas.args=" + base::dump_json(server_args(root_, "codex"))};
     if (!effort.empty()) {
       a.emplace_back("-c");
-      a.push_back("model_reasoning_effort=" + json(effort).dump());
+      a.push_back("model_reasoning_effort=" + base::dump_json(effort));
     }
     if (own_model) {
       a.emplace_back("-m");
@@ -394,9 +401,7 @@ bool RunLauncher::settle(int timeout_s) {
     {
       std::lock_guard lk(mu_);
       reap();
-      bool any = false;
-      for (const auto& [run, s] : sessions_) any = any || s.running;
-      if (!any) return true;
+      if (std::ranges::none_of(sessions_, [](const auto& of) { return of.second.running && !of.second.assistant; })) return true;
     }
     if (std::chrono::steady_clock::now() >= deadline) return false;
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -526,11 +531,12 @@ void RunLauncher::launch(const McpTurn& t) {
   }();
   auto args = command_for(t, model);
   if (args.empty() || args[0].empty()) {
-    spdlog::warn("launch: empty command for run {} (check [agents] launch / launch_template)", t.run);
+    const auto why = nameable_ ? "its command is empty: check [agents] launch / launch_template" : "the name of the project's folder is no UTF-8: no client can be told it";
+    spdlog::warn("launch: run {} is not started: {}", t.run, why);
     auto& s = sessions_[t.run];
     ++s.launches;
     s.turn = t.id;
-    s.last_words = "its command is empty: check [agents] launch / launch_template";
+    s.last_words = why;
     s.running = false;
     return;
   }
@@ -574,6 +580,7 @@ void RunLauncher::launch(const McpTurn& t) {
     s.log_from = size_ec ? 0 : log_size;
     s.err_from = err_ec ? 0 : err_size;
     s.client = client;
+    s.assistant = t.role == "assistant";
     s.turn = t.id;
     s.started = base::unix_now();
     s.told_slow = false;
@@ -623,6 +630,7 @@ void RunLauncher::launch(const McpTurn& t) {
   s.log_from = log_from;
   s.err_from = err_ec ? 0 : err_size;
   s.client = client;
+  s.assistant = t.role == "assistant";
   s.turn = t.id;
   s.started = base::unix_now();
   s.told_slow = false;
@@ -825,7 +833,7 @@ void RunLauncher::record_cost(const std::string& run, const Session& s, const st
     const bool by_client = s.named_model.empty() && !cfg_.prices.contains(model) && cfg_.prices.contains(client);
     if (auto usd = client_cost(cfg_, by_client ? client : model, t)) row["cost_usd"] = *usd;
   }
-  (void)base::append_file(dir_ / "costs.jsonl", row.dump() + "\n");
+  (void)base::append_file(dir_ / "costs.jsonl", base::dump_json(row) + "\n");
 }
 
 }  // namespace kk::models

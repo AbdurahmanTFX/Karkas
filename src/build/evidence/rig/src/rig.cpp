@@ -71,6 +71,7 @@ std::set<std::string> project_files(const fs::path& root, const std::string& bui
   base::RunOptions o;
   o.argv = {"git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"};
   o.cwd = root;
+  o.errors_apart = true;  // what git says to its user is no part of the answer
   o.max_output = std::size_t{64} << 20;
   if (const auto r = base::run(o); r && r->ok()) {
     for (const auto& f : base::split(r->output, '\0')) {
@@ -255,7 +256,7 @@ class Rig final : public IRig {
     const auto most = limit.count() > 0 ? limit : o_.test_timeout;
     auto o = here();
     o.timeout = most;
-    o.env["GCOV_PREFIX"] = counts.string();  // each run counts for itself
+    count_into(o, counts);  // each run counts for itself
     const auto report = counts / "lcov.info";
     if (by_commands()) {
       o.argv = base::shell_argv(filled(cfg_.evidence.coverage_command, test, report));
@@ -278,7 +279,7 @@ class Rig final : public IRig {
       if (const auto text = base::read_file(report)) out.lines = read_lcov(*text, tree());
       return out;
     }
-    auto ran = lines_of_run(counts, tree(), build_dir());
+    auto ran = lines_of_run(counts, home_, tree(), build_dir());
     if (!ran) return std::unexpected(ran.error());
     out.lines = std::move(*ran);
     return out;
@@ -294,6 +295,19 @@ class Rig final : public IRig {
     o.no_core = true;  // many a small wrong change crashes
     o.env["PYTHONDONTWRITEBYTECODE"] = "1";  // Python knows a compiled file by the second and the size of its source: a small change is neither
     return o;
+  }
+  // The counters of a run lie in `counts` under the path of their object file from this copy on. Under its whole path the way to the project
+  // would stand in it twice, and on Windows a path ends after 260 characters.
+  void count_into(base::RunOptions& o, const fs::path& counts) const {
+    o.env["GCOV_PREFIX"] = counts.string();
+    std::error_code ec;
+    const auto own = fs::canonical(home_, ec);  // the compiler knows this name of it where the project was opened by a link
+    o.env["GCOV_PREFIX_STRIP"] = std::to_string(ec ? depth(home_) : std::min(depth(home_), depth(own)));
+  }
+  // As the compilers count what they leave out: a drive is a level, the "/" at the beginning is none.
+  static std::ptrdiff_t depth(const fs::path& folder) {
+    const auto p = folder.generic_string() + "/";
+    return std::count(p.begin() + 1, p.end(), '/');
   }
   // The project says itself how its tests are listed and run.
   [[nodiscard]] bool by_commands() const { return !cfg_.evidence.list_command.empty() && !cfg_.evidence.coverage_command.empty(); }
@@ -367,7 +381,11 @@ class Rig final : public IRig {
       o.argv = base::shell_argv(filled(cfg_.evidence.list_command, "", {}));
       const auto r = base::run(o);
       if (!r) return std::unexpected(r.error());
-      if (!r->ok()) return fail("evidence", "[evidence] list_command failed: " + base::truncate_utf8(base::trim(r->output), 300));
+      if (!r->ok()) {
+        const auto said = base::trim(r->output);  // the reason stands at its end: a trace of Python begins with the way there
+        const auto from = said.size() > 600 ? said.find('\n', said.size() - 600) + 1 : 0;
+        return fail("evidence", "[evidence] list_command failed: " + base::truncate_utf8(said.substr(from), 600));
+      }
       for (const auto& name : base::split(r->output, '\n')) {
         if (std::ranges::find(listed_, name, &One::name) != listed_.end()) continue;
         listed_.push_back({name, {}, {}, {}});
@@ -419,7 +437,7 @@ class Rig final : public IRig {
     o.argv.emplace_back("--list-test-cases");
     o.cwd = dir;
     o.timeout = o_.test_timeout;
-    o.env["GCOV_PREFIX"] = (home_ / "runs" / "list").string();
+    count_into(o, home_ / "runs" / "list");
     const auto r = base::run(o);
     for (const auto& c : r ? cases_of(r->output) : std::vector<std::string>()) {
       auto one = argv;

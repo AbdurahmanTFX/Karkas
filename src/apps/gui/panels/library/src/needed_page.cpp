@@ -36,8 +36,8 @@ std::vector<Example> examples_of_use() {
 }
 
 // The description as a request to the chat.
-std::string request_of(const shop::Wanted& w, const shop::Catalogue& c) {
-  std::string out = tr("Write a block that the library does not have.");
+std::string request_of(const char* what, const shop::Wanted& w, const shop::Catalogue& c) {
+  std::string out = what;
   if (!w.words.empty()) out += "\n" + w.words;
   for (const auto& f : w.functions) out += "\n- " + say("function: {}", f);
   for (const auto& g : w.gives) {
@@ -205,6 +205,10 @@ void Library::examples() {
   }
 }
 
+void Library::hand_over() {
+  s_.hand_over(request_of(tr("Find blocks of the library that fit this (kk_shop), and say what they lack:"), wanted_, *seen_));
+}
+
 void Library::answer(const Model& m) {
   const float fs = ImGui::GetFontSize();
   const auto now = errand_.state();
@@ -260,10 +264,10 @@ void Library::answer(const Model& m) {
   if (const auto& g = answer_->given; !g.model.empty()) ui::muted("%s", (g.model + (g.cost > 0 ? fmt::format(", ${:.4f}", g.cost) : "")).c_str());
   if (answer_->given.missing.empty()) return;
   wrapped(answer_->given.missing, theme::col(theme::kTextMuted));
-  if (ImGui::Button(with_icon(Icon::Chat, tr("Let the chat write it")).c_str())) {
-    s_.ask.chat_text = request_of(asked_, *seen_);
+  if (ImGui::Button(with_icon(Icon::Chat, s_.tool ? tr("Give to your AI") : tr("Let the chat write it")).c_str())) {
+    s_.ask.chat_text = request_of(tr("Write a block that the library does not have."), asked_, *seen_);
     s_.ask_about({});
-    if (m.snap->blocks.empty() && !s_.design) s_.ask.editor_tab = kSchemaTab;  // there the chat is the first tab
+    if (m.snap->blocks.empty() && !s_.design && !s_.tool) s_.ask.editor_tab = kSchemaTab;  // there the chat is the first tab
   }
 }
 

@@ -2,6 +2,7 @@
 #include <doctest/doctest.h>
 #include <imgui.h>
 
+#include <cfloat>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -11,6 +12,7 @@
 
 #include "kk/gui/markdown_text.hpp"
 #include "kk/gui/selectable.hpp"
+#include "kk/gui/theme.hpp"
 
 using namespace kk::gui;
 using Strings = std::vector<std::string>;
@@ -31,6 +33,8 @@ struct Screen {
     ImFontConfig b;
     b.SizePixels = 26;
     large = io.Fonts->AddFontDefault(&b);
+    theme::load_fonts(1.0F, "");  // bold words and code: those of an earlier test went with its context
+    io.FontDefault = small;
     unsigned char* px = nullptr;
     int w = 0, h = 0;
     io.Fonts->GetTexDataAsRGBA32(&px, &w, &h);
@@ -52,6 +56,12 @@ struct Screen {
     ImGui::Render();
   }
 };
+
+// How much wider a bold word of four letters is than a plain one.
+float bold_more(const char* word) {
+  ImFont* bold = theme::md_font(true, false);
+  return bold->CalcTextSizeA(bold->FontSize, FLT_MAX, 0.0F, word).x - 4 * 7;
+}
 
 Strings lines(std::string_view text, const std::vector<std::pair<std::size_t, std::size_t>>& at) {
   Strings out;
@@ -127,7 +137,7 @@ TEST_CASE("markdown text: a selection goes over the blocks, a link is clicked, n
     if (frame({x, 16}, false) == ImGuiMouseCursor_Hand) link = ImVec2(x + 2, 16);
   }
   REQUIRE(link);
-  CHECK(link->x > 16.0F * 7);
+  CHECK(link->x > 16.0F * 7 + bold_more("done"));
   CHECK(clicked.empty());
   frame(*link, true);
   frame(*link, false);
@@ -191,6 +201,7 @@ TEST_CASE("markdown text: a selection goes through a table cell by cell and keep
   frame({399, 399}, false);
   frame({399, 399}, false);
   const ImVec2 first(9, 16);
+  const float more = bold_more("Size");  // the numbers end below the end of their head
   const std::string upto = "Before.\nName\tSize\nthe ring";
   CHECK(drag(first, {299, bottom - 1}) == upto + "\t64\npool\t\nAfter.");
   // The rows by what a drag into their first cell takes.
@@ -205,12 +216,12 @@ TEST_CASE("markdown text: a selection goes through a table cell by cell and keep
   REQUIRE(pool > ring);
   // Beside each other: the cell under the mouse ends it, not the last one of the row.
   CHECK(upto.starts_with(drag(first, {36, ring})));
-  CHECK(drag(first, {84, ring}) == upto);  // before the number, which is on the right
-  CHECK(drag(first, {118, ring}) == upto + "\t64");
-  CHECK(drag({109, ring}, {118, ring}) == "4");
+  CHECK(drag(first, {84 + more, ring}) == upto);  // before the number, which is on the right
+  CHECK(drag(first, {118 + more, ring}) == upto + "\t64");
+  CHECK(drag({109 + more, ring}, {118 + more, ring}) == "4");
   // A drag begins anywhere in a cell; an empty one keeps its place.
-  CHECK(drag({96, ring}, {110, pool}) == "64\npool\t");
-  CHECK(drag({118, pool}, {45, ring}) == "ring\t64\npool\t");
+  CHECK(drag({96 + more, ring}, {110 + more, pool}) == "64\npool\t");
+  CHECK(drag({118 + more, pool}, {45, ring}) == "ring\t64\npool\t");
   CHECK(clicked.empty());
   // The links work as in a sentence: on the words, not beside them.
   frame({11, ring}, false);

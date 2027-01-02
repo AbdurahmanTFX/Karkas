@@ -127,7 +127,7 @@ struct Layer {
       // A card that names no language is content with the one that is there.
       const auto variant = variant_for(s.project, *n, from->lang.empty() ? std::string(language_of(there)) : from->lang, bases_named(*from));
       if (variant == there && !b.parts.empty()) {
-        if (!record.contains(b.id)) record[b.id] = received(s, b, *n, variant);  // it was taken before there was a record
+        if (!record.contains(b.id)) record[b.id] = as_it_stands(root, received(s, b, *n, variant));  // it was taken before there was a record
         continue;
       }
       if (base_of(variant) != from->base) {
@@ -258,11 +258,11 @@ struct Layer {
       const auto links = n->links.find(variant);
       if (links == n->links.end()) continue;
       const auto target = analysis::cmake_target(b.id);
-      const auto needs = n->install.find(variant);
+      const auto needs = needs_of(*n, variant);
       text += fmt::format("if(TARGET {})\n", target);
       for (const auto& l : links->second) {
         text += fmt::format("  find_package({0} QUIET)\n  if(NOT {0}_FOUND)\n    message(FATAL_ERROR \"the block {1} needs {0}{2}\")\n  endif()\n  target_link_libraries({3} PUBLIC {4})\n", l.package, b.id,
-                            needs == n->install.end() ? "" : ": " + in_quotes(needs->second), target, base::join(l.targets, " "));
+                            needs.empty() ? "" : ": " + in_quotes(needs), target, base::join(l.targets, " "));
       }
       text += "endif()\n";
     }
@@ -300,6 +300,7 @@ struct Layer {
       clear(*s, f);
       if (auto w = name_part(*s, f); !w) return std::unexpected(w.error());
       out.blocks.push_back(f.block);
+      if (!f.instead.empty()) out.renewed.push_back(f.block);
       blocks.insert(f.block);
     }
 
@@ -330,6 +331,17 @@ struct Layer {
 }  // namespace
 
 Result<Laid> lay_code(const fs::path& root, const Catalogue& c) { return Layer{root, c}.run(); }
+
+std::vector<std::string> to_renew(const fs::path& root, const Catalogue& c) {
+  std::vector<std::string> out, skeletons;
+  const auto s = project::load_schema(root);
+  if (!s) return out;
+  Layer layer{root, c, {}};
+  for (const auto& f : layer.find(*s, skeletons)) {
+    if (!f.instead.empty()) out.push_back(f.block);
+  }
+  return out;
+}
 
 Result<std::vector<std::string>> lay_alone(const Catalogue& c, const Node& n, const TakeOptions& how, const fs::path& folder) {
   if (auto r = edit::init_project(folder, "", edit::ProjectKind::Code, how.language, {.write_claude = false}); !r) return std::unexpected(r.error());

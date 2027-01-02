@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <nlohmann/json.hpp>
 #include <thread>
@@ -101,7 +102,16 @@ TEST_CASE("llm: the models of an AI by the names people use, one for all that di
 
   t.provider = "anthropic";
   t.mcp_client.clear();
-  CHECK_FALSE(models::model_offers(t, {}, opts).empty());
+  t.model = "claude-opus-4-8";  // an older one: it is still the project's own
+  const auto api = models::model_offers(t, {}, opts);
+  CHECK(models::offered_name(api, "claude-sonnet-5-5") == "Sonnet 5.5");
+  CHECK(models::offered_name(api, "claude-opus-4-8") == "Opus 4.8");
+  CHECK(std::ranges::count(api, "claude-sonnet-5-5", &models::ModelOffer::model) == 1);
+  t.model = "claude-3-5-haiku-20241022";
+  CHECK(models::offered_name(models::model_offers(t, {}, opts), t.model) == "3.5 Haiku");
+  t.model = "my-proxy/claude";  // no name of Anthropic: as it is
+  CHECK(models::offered_name(models::model_offers(t, {}, opts), t.model) == "my-proxy/claude");
+  t.model.clear();
   t.provider = "openai_compat";
   t.base_url = "https://generativelanguage.googleapis.com/v1beta/openai";
   for (const auto& o : models::model_offers(t, {}, opts)) CHECK_MESSAGE(models::list_price(o.model), o.model);

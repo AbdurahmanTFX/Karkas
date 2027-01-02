@@ -140,8 +140,9 @@ RunTarget run_target(const project::Schema& schema, const project::Config& cfg, 
       break;
     }
   }
+  const bool flat = entry != nullptr && project::flat_block(schema.project, *entry);
   std::string why_not;
-  const bool own_build = analysis::has_own_cmake(root) || !cfg.build_command.empty();
+  const bool own_build = analysis::has_own_cmake(root) || !cfg.build_command.empty() || (project::project_has_cpp(schema.project) && !analysis::built_by_cmake(schema.project));
   if (own_build) {
     why_not = "the project has its own build, so Karkas does not know which program it makes";
   } else if (entry == nullptr) {
@@ -163,7 +164,7 @@ RunTarget run_target(const project::Schema& schema, const project::Config& cfg, 
     } else {
       why_not = fmt::format("the project is a page and the entry block {} has none yet (karkas implement writes it)", entry->id);
     }
-  } else if (project::flat_blocks(schema.project)) {
+  } else if (flat) {
     std::vector<std::string> files;
     for (const auto& f : project::flat_block_files(schema, *entry)) files.push_back(base::rel_str(root, f));
     t.generated = entry_script(files, entry->id);
@@ -206,7 +207,7 @@ RunTarget run_target(const project::Schema& schema, const project::Config& cfg, 
     t.error = "nothing to run: " + why_not + "; name the program in karkas.toml as [project] run_command";
     return t;
   }
-  if (project::flat_blocks(schema.project) && take_file(t, root, t.generated, args)) return t;
+  if (flat && take_file(t, root, t.generated, args)) return t;
   t.argv = {(root / t.generated).string()};
   t.argv.insert(t.argv.end(), args.begin(), args.end());
   t.shown = t.generated;
@@ -248,15 +249,19 @@ std::vector<std::string> program_candidates(const fs::path& root, const project:
   return out;
 }
 
-Result<std::string> adopt_sole_program(const project::Schema& schema, project::Config& cfg) {
-  if (!cfg.run_command.empty() || run_target(schema, cfg).ok()) return std::string();
+std::string sole_program(const project::Schema& schema, const project::Config& cfg) {
   auto found = program_candidates(schema.root, cfg, 50);
   if (found.size() > 1) {  // the one named like the project
     std::erase_if(found, [&](const std::string& f) { return plain_name(fs::path(f).stem().string()) != plain_name(schema.project.name); });
   }
-  if (found.size() != 1) return std::string();
   // The path in the words of the system: cmd.exe takes "build/app.exe" for a switch (docs/adr/0046).
-  auto program = fs::path(found.front()).make_preferred().string();
+  return found.size() == 1 ? fs::path(found.front()).make_preferred().string() : std::string();
+}
+
+Result<std::string> adopt_sole_program(const project::Schema& schema, project::Config& cfg) {
+  if (!cfg.run_command.empty() || run_target(schema, cfg).ok()) return std::string();
+  const auto program = sole_program(schema, cfg);
+  if (program.empty()) return program;
   if (auto w = project::write_config_value(schema.root, "project", "run_command", program); !w) return std::unexpected(w.error());
   cfg.run_command = program;
   return program;

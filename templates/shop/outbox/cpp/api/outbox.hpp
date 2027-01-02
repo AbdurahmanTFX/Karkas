@@ -1,7 +1,8 @@
 #pragma once
 // Keeps messages until their receiver has taken them, in their order, over a restart too. No locks.
 //
-// A message may arrive twice: when the program stops after the receiver took it and before that was stored. Its number tells.
+// A message may arrive twice: when the program stops after the receiver took it and before that was stored. It has the same number then. The
+// numbers begin at 1 again after a restart with nothing left: for a receiver that remembers them for longer put a mark of your own into the message.
 #include <algorithm>
 #include <cstddef>
 #include <functional>

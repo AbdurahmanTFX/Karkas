@@ -36,12 +36,13 @@ using Line = project::ConversationLine;
 
 // What the assistant looks things up with. Its own tools start the work, its context has the overview.
 const std::vector<std::string> kLooking = {"kk_view",         "kk_locate",       "kk_search",         "kk_code",       "kk_dependents", "kk_removal_impact", "kk_history",     "kk_status",
-                                           "kk_ticket_view",  "kk_changes",      "kk_ready",          "kk_now",        "kk_pins",       "kk_check",          "kk_run_tests",   "kk_propose_change",
+                                           "kk_ticket_view",  "kk_changes",      "kk_ready",          "kk_now",        "kk_pins",       "kk_check",          "kk_run_tests",   "kk_propose_change", "kk_cut",
                                            "kk_note_bug",     "kk_ksl_reference", "kk_shop",          "kk_spec_search", "kk_spec_card", "kk_spec_slice"};
 
 std::vector<agents::Tool> tools_of(const mcp::Server& server) {
   std::vector<agents::Tool> out;
-  for (const auto& t : json::parse(server.tools_json()).at("tools")) {
+  const auto listed = json::parse(server.tools_json());  // has a name: a part of a temporary is gone before the loop begins, up to GCC 14
+  for (const auto& t : listed.at("tools")) {
     out.push_back({t.at("name").get<std::string>(), t.value("description", ""), t.at("inputSchema").dump()});
   }
   return out;
@@ -110,6 +111,7 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   cmd->add_option("--approve", approve, "what you approve with the message: L0, api or a change C-NNNN; it is done before the assistant reads it");
   cmd->add_flag("--recorded", recorded, "for karkas-gui: it keeps the conversation (.karkas/chat.jsonl) and has written the message to it");
   cmd->callback([&app] {
+    needs_agents(app);
     const auto root = app.root();
     agents::TalkOptions o;
     o.message = message;

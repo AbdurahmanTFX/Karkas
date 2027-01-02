@@ -1,0 +1,9 @@
+@change C-0135
+from    mcp
+reason  The tests beside a new version run before it is laid too, so that nobody is blamed for an old fault (review of ADR 0125)
+status  approved
+--- diff
+~ @block shop.taking
++ fn      to_renew(root, catalogue) -> vector<string>
+~ @block agents.engine.desk
++ call    shop.taking:to_renew

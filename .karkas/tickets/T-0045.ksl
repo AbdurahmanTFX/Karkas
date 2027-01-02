@@ -1,0 +1,11 @@
+@ticket T-0045
+kind    bug
+origin  agent
+status  closed
+symptom Lists of names from git take a message of git for a part of the first name, outside karkas review and karkas team
+fact    found at src/guarantees/fog/src/fog.cpp
+fact    evidence With git config core.fsmonitor /nonexistent/hook: git ls-files -z and git diff HEAD --name-only -z write 'fatal: cannot exec ...' to stderr, base::run puts it before the answer, and the first name of the list becomes 'fatal: ...\na'. Read so in src/guarantees/fog/src/fog.cpp:81, src/project/schema/src/box.cpp:61, src/build/evidence/rig/src/rig.cpp, src/build/evidence/shrink/src/change.cpp, src/edit/copies/export/src/export.cpp. In karkas review and karkas team it is repaired (T-0037). A way for all: an option of base::run that keeps stderr apart.
+fact    block guarantees.fog
+--- result
+status  closed
+note    repaired in b60ad51

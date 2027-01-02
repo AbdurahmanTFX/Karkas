@@ -41,13 +41,14 @@ Result<std::string> git(const fs::path& dir, std::vector<std::string> args, Env 
   argv.insert(argv.end(), std::make_move_iterator(args.begin()), std::make_move_iterator(args.end()));
   base::RunOptions o;
   o.argv = std::move(argv);
+  o.errors_apart = true;  // what git says to its user is no part of the answer
   o.cwd = dir;
   o.timeout = std::chrono::minutes(10);
   o.max_output = kMostPatch;
   o.env = std::move(env);
   auto r = base::run(o);
   if (!r) return std::unexpected(r.error());
-  if (!r->ok()) return fail("git", base::truncate_utf8(base::trim(r->output), 600));
+  if (!r->ok()) return fail("git", base::truncate_utf8(base::trim(r->complaint()), 600));
   return std::move(r->output);
 }
 
@@ -226,14 +227,14 @@ Result<TrialChange> change_in(const fs::path& copy) {
   if (auto r = with({"add", "-A"}); !r) return std::unexpected(r.error());
   auto patch = with({"diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv", "HEAD"});
   if (!patch) return std::unexpected(patch.error());
-  auto names = with({"diff", "--cached", "--name-status", "--no-renames", "HEAD"});
+  const auto names = with({"diff", "--cached", "--name-status", "--no-renames", "-z", "HEAD"});
   if (!names) return std::unexpected(names.error());
   TrialChange out;
   out.patch = std::move(*patch);
-  for (const auto& l : base::split(*names, '\n')) {
-    if (l.size() < 3) continue;
-    out.changed.push_back(l.substr(2));
-    if (l[0] == 'A') out.added.push_back(l.substr(2));
+  const auto said = names_of(*names);  // "A", then the name
+  for (std::size_t i = 0; i + 1 < said.size(); i += 2) {
+    out.changed.push_back(said[i + 1]);
+    if (said[i] == "A") out.added.push_back(said[i + 1]);
   }
   return out;
 }

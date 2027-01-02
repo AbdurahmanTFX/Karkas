@@ -46,6 +46,45 @@ TEST_CASE("team: team.ksl round trip and the rules of assignments (ADR 0065)") {
   CHECK(issues[0].code == "E13");
 }
 
+TEST_CASE("team: a name team.ksl cannot hold is refused when it is given (T-0044)") {
+  const kk::test::TempDir d{"team_names"};
+  project::Team good;
+  good.project = "toy";
+  good.organizer = "host";
+  good.members = {{"alice", "owner"}, {"Аня", "observer"}, {"ann-b.c_d@x", "owner"}};
+  REQUIRE(project::save_team(d.path(), good));
+  for (const std::string name : {"Ann B", " ann", "", "a\nmember eve", "\"ann\"", "#ann", "ann\t"}) {
+    CAPTURE(name);
+    auto member = good, organizer = good;
+    member.members.push_back({name, "owner"});
+    organizer.organizer = name;
+    for (const auto& t : {member, organizer}) {
+      const auto r = project::save_team(d.path(), t);
+      const auto back = project::load_team(d.path());
+      REQUIRE(back);
+      if (r) {  // then it is there as it was given
+        CHECK((*back)->organizer == t.organizer);
+        CHECK((*back)->members.size() == t.members.size());
+        CHECK((*back)->members.back().name == t.members.back().name);
+      } else {
+        CHECK(kk::base::contains(r.error().message, "one word"));
+        CHECK((*back)->members.size() == 3);
+      }
+      REQUIRE(project::save_team(d.path(), good));
+    }
+  }
+  auto blank = good;
+  blank.project = "my toy";  // the window takes the name of the project, or of its folder
+  REQUIRE(project::save_team(d.path(), blank));
+  const auto read = project::load_team(d.path());
+  REQUIRE(read);
+  CHECK((*read)->organizer == "host");
+  REQUIRE(project::save_team(d.path(), good));
+  auto two = good;
+  two.members.push_back({"Ann B", "owner"});
+  CHECK_FALSE(project::save_team(d.path(), two));
+}
+
 TEST_CASE("team: the boundary of a subtree, its hash and the files of a workspace") {
   kk::test::FixtureCopy p{"wavkit"};
   auto schema = project::load_schema(p.path());

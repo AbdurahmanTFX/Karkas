@@ -2,6 +2,7 @@
 // Programming languages Karkas knows (docs/adr/0051): which files are code, how their comments and
 // strings look, and which files are a contract other blocks read. Data only; the analysis of each
 // language lives in kk_code.
+#include <cstddef>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -10,6 +11,7 @@
 
 namespace kk::project {
 
+struct Block;
 struct Project;
 
 struct Language {
@@ -35,6 +37,12 @@ const std::vector<Language>& languages();
 const Language* language_by_id(std::string_view id);
 // By the file name (extension, ".d.ts" before ".ts"); nullptr when the file is no known code.
 const Language* language_of(const std::filesystem::path& p);
+// Where the regular expression of JavaScript or TypeScript that begins with the "/" at `at` ends, behind its last "/"; `at` where none begins.
+// `before`: what stands before it without comments; behind a value it divides.
+std::size_t regex_end(const Language& lang, std::string_view text, std::size_t at, std::string_view before);
+// A string that says each character as it is, R"x(...)x" of C++, r#"..."# of Rust, @"..." of C#, `...` of Go, #"..."# of Swift, by its first
+// quote: from its first letter to behind its end. Nothing, {quote, quote}, where it is no such one.
+std::pair<std::size_t, std::size_t> raw_string(const Language& lang, std::string_view text, std::size_t quote);
 // A file that only declares: a C/C++ header, a Python stub (.pyi), a TypeScript .d.ts, an OCaml .mli.
 bool is_interface_file(const std::filesystem::path& p);
 // A file other blocks may read as the contract of its block: an interface file, or a file of a
@@ -51,8 +59,11 @@ bool project_has_cpp(const Project& p);
 // The blocks of the project keep their files right in their folder, blocks/<id>/ (docs/adr/0086): every language but C/C++,
 // where a file is its own interface, and web pages. False for C/C++ (api/ and impl/), notes and an unsettled `lang auto`.
 bool flat_blocks(const Project& p);
+// This block does so: of a project like that, or beside C/C++ one whose card says another language (docs/adr/0132).
+bool flat_block(const Project& p, const Block& b);
 // `lang` names html and no language but JavaScript: the project is a page that loads the files of its blocks, without a
-// build step. With another language (a server, TypeScript) the pages are that program's matter.
+// build step. With another language (a server, TypeScript) the pages are that program's matter, except where JavaScript comes first and
+// the schema loader found a page that opens from its file (docs/adr/0120).
 bool is_page_project(const Project& p);
 // A code file of one of the project's languages (orphan check, import, init).
 bool is_project_code(const Project& p, const std::filesystem::path& file);

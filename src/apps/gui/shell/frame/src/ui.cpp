@@ -93,11 +93,13 @@ bool Ui::draw(const std::shared_ptr<const Model>& model, const std::function<voi
   ai_.poll_scan();
   ai_pages_.poll();
   if (s_.only_looks()) s_.shown.chat = false;  // nobody works here
+  s_.tool = ai_.cfg().tool();
   editor_.begin_frame(m);
   if (m != nullptr) {
     canvas_.begin_frame(*m);
     s_.lit.active.clear();
     for (const auto& a : m->active) s_.lit.active.insert(a.block);
+    show_work(*m);
   }
   header_.draw(m);
   if (under_menu) under_menu();
@@ -128,7 +130,8 @@ bool Ui::draw(const std::shared_ptr<const Model>& model, const std::function<voi
   terminal_.pump();
   if (!bare) bottom_.draw(*m);
   settings_window_.draw(m);
-  chat_.draw_window(m);
+  if (s_.tool) task_.draw_window(m);
+  else chat_.draw_window(m);
   // Esc clears the selection, from any panel; a text field, a menu or a dialog takes it first (docs/adr/0072).
   if (!s_.lit.picked.empty() && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::GetIO().WantTextInput && !header_.palette_open() &&
       !s_.shown.settings && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
@@ -139,6 +142,20 @@ bool Ui::draw(const std::shared_ptr<const Model>& model, const std::function<voi
   order_windows();
   ui::update_cursor(canvas_.hovered());
   return !m->active.empty() || s_.chat.busy() || ai_.scanning() || ai_pages_.fetching_models() || header_.busy();
+}
+
+// The blocks the AI of the user is at, on the schema. A group is what is in it.
+void Ui::show_work(const Model& m) {
+  auto& lit = s_.lit;
+  lit.touched.clear();
+  lit.missing.clear();
+  if (!s_.tool) return;
+  const auto mark = [](std::set<std::string>& into, std::string id) {
+    for (; !id.empty(); id = project::parent_id(id)) into.insert(id);
+  };
+  for (const auto& id : m.work->touched) mark(lit.touched, id);
+  if (!m.work->done || m.work->done_is_old) return;
+  for (const auto& x : m.work->done->missing) mark(lit.missing, x.block);
 }
 
 // Whose this is, under the menu, and the way to have it (docs/adr/0111).
@@ -177,7 +194,8 @@ void Ui::draw_without_model(const std::string& message) {
   side_.draw(nullptr);
   inspector_.draw_empty();
   settings_window_.draw(nullptr);
-  chat_.draw_window(nullptr);
+  if (s_.tool) task_.draw_window(nullptr);
+  else chat_.draw_window(nullptr);
   order_windows();
 }
 
@@ -185,6 +203,7 @@ void Ui::draw_without_model(const std::string& message) {
 // place, and select its first block; once per choice, so the user can look around after.
 void Ui::show_chosen_change(const Model& m) {
   const auto& chosen = s_.req.change;
+  s_.req.over = s_.lit.ghost;
   if (chosen.empty()) s_.lit.ghost_shown.clear();
   const auto& g = m.ghost;
   if (!s_.lit.ghost || chosen.empty() || g.id != chosen || s_.lit.ghost_shown == chosen || m.req.change != chosen) return;
@@ -280,7 +299,7 @@ void Ui::draw_status_bar(const Model* m) {
       {
         double total = 0;
         for (const auto& r : m->runs) total += r.cost_usd;
-        if (total > 0 && status_item("st_cost", with_icon(Icon::Coins, fmt::format("${:.2f}", total)), text, nullptr)) {
+        if (total > 0 && !s_.tool && status_item("st_cost", with_icon(Icon::Coins, fmt::format("${:.2f}", total)), text, nullptr)) {
           s_.ask.bottom_tab = "costs";
           s_.settings.show_bottom = true;
         }

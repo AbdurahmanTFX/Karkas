@@ -1,0 +1,14 @@
+@change C-0148
+from    mcp
+reason  The settings are changed line by line as their person wrote them; the build of a new project waits for its file; whether somebody holds a lock (second review of ADR 0129, 0131)
+status  approved
+--- diff
+~ @block project.config
++ fn toml_lines(text) -> vector<TomlLine>
++ fn toml_text(lines) -> string
++ inv a changed setting leaves every other line of karkas.toml as its person wrote it
+~ @block edit.init
++ fn ready_build(root, lang) -> optional<BuildKind>
++ inv a command a person wrote is never changed by itself, and a choice of build or language is made whole or not at all
+~ @block base.os
++ fn lock_held(path) -> bool

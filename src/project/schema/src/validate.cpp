@@ -11,9 +11,12 @@
 #include "kk/base/error.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/handed.hpp"
+#include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/notes.hpp"
+#include "kk/project/page.hpp"
 #include "kk/project/schema.hpp"
+#include "languages.hpp"
 
 namespace kk::project {
 
@@ -137,6 +140,8 @@ struct Checker {
       for (const auto& c : b.calls) e08(b, "call", c.line, c.col);
       for (const auto& u : b.uses) e08(b, "use", u.line, u.col);
       for (const auto& f : b.files) e08(b, "files", f.line, f.col);
+      if (b.box_text.set) e08(b, "box", b.box_text.line, b.box_text.col);
+      if (b.border) e08(b, "border", b.border->line, b.border->col);
       for (const auto& st : b.states) e08(b, "state", st.line, st.col);
       for (const auto& i : b.invs) e08(b, "inv", i.line, i.col);
       for (const auto& h : b.hist) e08(b, "hist", h.line, 1);
@@ -158,7 +163,8 @@ struct Checker {
         add("W02", 'W', &b, fmt::format("shared mutable state '{}' with {} (risk)", st.name, st.with), st.line, st.col);
       }
       // W03
-      if (b.kind == BlockKind::Group && b.children.size() > 9) {
+      const auto closed = [&](const std::string& id) { const auto* c = s.find(id); return c != nullptr && c->box == Box::Closed; };  // a list of libraries
+      if (b.kind == BlockKind::Group && b.children.size() > 9 && !std::ranges::all_of(b.children, closed)) {
         add("W03", 'W', &b, fmt::format("group has {} children (more than 9)", b.children.size()), b.line, 1);
       }
       if (b.depth > 5) add("W03", 'W', &b, fmt::format("depth {} is more than 5", b.depth), b.line, 1);
@@ -167,16 +173,14 @@ struct Checker {
         if (b.purpose.value.size() > 100) {
           add("W04", 'W', &b, fmt::format("purpose is {} characters long (more than 100)", b.purpose.value.size()),
               b.purpose.line, b.purpose.col);
-        } else if (base::contains(b.purpose.value, " and ")) {
-          add("W04", 'W', &b, "purpose contains \" and \": a block should have one responsibility",
-              b.purpose.line, b.purpose.col);
         }
       }
       // W06 (imported code has no invariants written yet; they come later, from people)
       if (b.kind == BlockKind::Leaf && b.invs.empty() && !b.external()) add("W06", 'W', &b, "leaf has no inv", b.line, 1);
     }
     formulas();
-    if (!s.blocks.empty() && entries != 1) {
+    const bool uncut = std::ranges::any_of(s.blocks, [](const Block& b) { return b.box == Box::Open; });  // where the program starts lies in it
+    if (!s.blocks.empty() && entries != 1 && !(uncut && entries == 0)) {
       out.push_back(Issue{"E06", 'E', "", fmt::format("project must have exactly one entry block, found {}", entries),
                           SourceLoc{"project.ksl", s.project.line, 1}});
     }
@@ -190,9 +194,11 @@ struct Checker {
           l.line, 1);
     }
     files();
+    boxes();
     call_cycles();
     shapes();
     doubles();
+    languages();
   }
 
   // W14: data one block makes and a third one gets, in a language without declared types: its keys stand on no card, and the two
@@ -209,6 +215,37 @@ struct Checker {
             fmt::format("{} gets its {} from {}(), and no note says what is in it: note {}: {{ key, key }}", b.id, h.param, h.source_fn, h.source_fn),
             port != nullptr ? port->line : source->line, 1);
       }
+    }
+  }
+
+  // W16: which of the languages of the project a block is in, no starter file can be written before that is known (docs/adr/0120).
+  void languages() {
+    if (is_auto_lang(s.project)) return;
+    const auto langs = project_languages(s.project);
+    const auto among = [&](const std::string& id) { return std::ranges::any_of(langs, [&](const Language* l) { return l->id == id; }); };
+    for (const auto& b : s.blocks) {
+      if (b.lang.set && !among(b.lang.value)) {
+        add("W16", 'W', &b, fmt::format("the project has no {}: add it to the line lang of project.ksl", b.lang.value), b.lang.line, b.lang.col);
+      }
+    }
+    if (langs.size() < 2 || !flat_blocks(s.project)) return;
+    const auto known = languages_of(s);
+    std::set<std::string> open;
+    for (const auto& b : s.blocks) {
+      if (b.has_code() && !b.external() && !known.contains(b.id) && !is_style_block(s.project, b, s.root)) open.insert(b.id);
+    }
+    std::vector<std::string> names;
+    for (const auto* l : langs) names.push_back(l->id);
+    std::set<std::string> said;
+    for (const auto& id : open) {
+      const auto* at = s.find(id);
+      for (const auto* up = s.find(at->parent); up != nullptr; up = s.find(up->parent)) {  // once for a group nothing is known of
+        if (std::ranges::any_of(s.blocks, [&](const Block& b) { return b.has_code() && Schema::is_under(up->id, b.id) && !open.contains(b.id); })) break;
+        at = up;
+      }
+      if (!said.insert(at->id).second) continue;
+      add("W16", 'W', at, fmt::format("{}? No link and no file tells the language of {}: a line lang on its card does", base::join(names, " or "),
+                                      at->kind == BlockKind::Group ? "the blocks inside" : "this block"), at->line, 1);
     }
   }
 
@@ -248,6 +285,7 @@ struct Checker {
         continue;
       }
       const Port* tp = t->port(c.target.port);
+      if (tp == nullptr && t->box != Box::None) continue;  // its card names none of its functions (docs/adr/0124)
       if (tp == nullptr) {
         add("E03", 'E', &b, fmt::format("block '{}' has no port '{}'", t->id, c.target.port), c.line, c.col);
       } else if (tp->dir != PortDir::Fn) {
@@ -282,7 +320,12 @@ struct Checker {
       for (const auto& f : b.files) {
         for (const auto& p : f.paths) {
           std::error_code ec;
-          if (!s.root.empty() && !std::filesystem::is_regular_file(s.root / p, ec)) {
+          const bool folder = p.ends_with('/');
+          if (folder && b.box == Box::None) {
+            add("E09", 'E', &b, fmt::format("files: '{}' is a folder: name its files, or say 'box open' or 'box closed' for code nobody has cut yet", p), f.line, f.col);
+            continue;
+          }
+          if (!s.root.empty() && !(folder ? std::filesystem::is_directory(s.root / p, ec) : std::filesystem::is_regular_file(s.root / p, ec))) {
             add("W07", 'W', &b, fmt::format("files: '{}' does not exist yet", p), f.line, f.col);
           }
           if (auto [it, fresh] = owner.emplace(p, &b); !fresh) {
@@ -298,12 +341,25 @@ struct Checker {
     }
   }
 
+  // E09, W17: a box has a folder, and one open box holds all that is not cut yet (docs/adr/0124).
+  void boxes() {
+    const Block* open = nullptr;
+    for (const auto& b : s.blocks) {
+      if (b.box == Box::None) continue;
+      if (b.files.empty() && b.kind == BlockKind::Leaf) add("E09", 'E', &b, "a box needs the folder of its code: files ./ or files libs/x/", b.box_text.line, b.box_text.col);
+      if (b.box != Box::Open || b.files.empty()) continue;
+      if (open != nullptr) add("W17", 'W', &b, fmt::format("{} is an open box too: one is enough, files ./ takes all that no other card has", open->id), b.box_text.line, b.box_text.col);
+      else open = &b;
+    }
+  }
+
   // W05: cycles of call links (Tarjan SCC).
   void call_cycles() {
     std::map<std::string, std::vector<std::string>> g;
     std::map<std::string, int> line_of;
     for (const auto& l : s.links()) {
-      if (l.kind != LinkKind::Call || s.find(l.dst_block) == nullptr) continue;
+      const auto* to = s.find(l.dst_block);
+      if (l.kind != LinkKind::Call || to == nullptr || to->box != Box::None) continue;  // what was cut out of a box calls it nearly always, and is called by it
       g[l.src_block].push_back(l.dst_block);
       g[l.dst_block];
     }
@@ -334,7 +390,9 @@ struct Checker {
           comp.push_back(w);
         } while (w != v);
         bool self = std::find(g[v].begin(), g[v].end(), v) != g[v].end();
-        if (comp.size() > 1 || self) {
+        // Pieces of one old code call each other as it did (docs/adr/0124); a circle with a block that was designed is told.
+        const bool pieces = std::ranges::all_of(comp, [&](const std::string& id) { return s.find(id)->border.has_value(); });
+        if ((comp.size() > 1 || self) && !pieces) {
           std::sort(comp.begin(), comp.end());
           const Block* b = s.find(comp.front());
           add("W05", 'W', b, fmt::format("call cycle between {}", base::join(comp, ", ")), b != nullptr ? b->line : 0, 1);

@@ -69,7 +69,21 @@ RanLines sorted(const std::map<std::string, std::set<int>>& ran) {
   return out;
 }
 
-void add_gcov(std::string_view report, const fs::path& tree, const fs::path& counts, std::map<std::string, std::set<int>>& ran) {
+// The folders of the object files by the names of their notes in the folder the counters were written to.
+using Beside = std::map<fs::path, fs::path>;
+
+// A file below `above` by a name that may have some folders too many in front.
+fs::path below(const fs::path& above, const fs::path& name) {
+  std::error_code ec;
+  for (auto from = name.begin(); from != name.end(); ++from) {
+    auto p = above;
+    for (auto part = from; part != name.end(); ++part) p /= *part;
+    if (fs::is_regular_file(p, ec)) return p;
+  }
+  return {};
+}
+
+void add_gcov(std::string_view report, const fs::path& tree, const fs::path& counts, const Beside& beside, std::map<std::string, std::set<int>>& ran) {
   std::string source, file;
   while (!report.empty()) {
     const auto line = next_line(report);
@@ -86,7 +100,7 @@ void add_gcov(std::string_view report, const fs::path& tree, const fs::path& cou
         file = in_tree(source, tree);
       } else if (rest.starts_with("Graph:") && !counts.empty() && !fs::path(source).is_absolute()) {
         const auto rel = (counts / fs::path(std::string(rest.substr(6)))).lexically_normal().lexically_relative(counts.lexically_normal());
-        file = in_tree(source, tree, (tree.root_path() / rel).parent_path());
+        if (const auto it = beside.find(rel); it != beside.end()) file = in_tree(source, tree, it->second);
       }
       continue;
     }
@@ -138,7 +152,7 @@ bool nothing_ran(std::string_view s) {
 
 RanLines read_gcov(std::string_view report, const fs::path& tree) {
   std::map<std::string, std::set<int>> ran;
-  add_gcov(report, tree, {}, ran);
+  add_gcov(report, tree, {}, {}, ran);
   return sorted(ran);
 }
 
@@ -191,9 +205,10 @@ RanLines read_lcov(std::string_view report, const fs::path& tree) {
   return sorted(ran);
 }
 
-Result<RanLines> lines_of_run(const fs::path& counts, const fs::path& tree, const fs::path& build) {
+Result<RanLines> lines_of_run(const fs::path& counts, const fs::path& above, const fs::path& tree, const fs::path& build) {
   std::error_code ec;
   std::vector<std::string> files;
+  Beside beside;
   for (fs::recursive_directory_iterator it(counts, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
     const auto& e = *it;
     if (e.path().extension() != ".gcda") continue;
@@ -202,8 +217,10 @@ Result<RanLines> lines_of_run(const fs::path& counts, const fs::path& tree, cons
     // The notes of the compiler lie beside the object file, the counters under the same path in `counts`.
     auto notes = e.path();
     notes.replace_extension(".gcno");
-    const auto original = build.root_path() / notes.lexically_relative(counts);
-    if (!fs::is_regular_file(original, ec)) continue;
+    const auto name = notes.lexically_relative(counts);
+    const auto original = below(above, name);
+    if (original.empty()) continue;
+    beside.emplace(name, original.parent_path());
     fs::create_symlink(original, notes, ec);
     if (ec) fs::copy_file(original, notes, fs::copy_options::overwrite_existing, ec);
     if (!ec) files.push_back(e.path().string());
@@ -221,7 +238,7 @@ Result<RanLines> lines_of_run(const fs::path& counts, const fs::path& tree, cons
     const auto r = base::run(o);
     if (!r) return std::unexpected(r.error());
     if (!r->ok()) return fail("evidence", tool[0] + ": " + base::truncate_utf8(base::trim(r->output), 300));
-    add_gcov(r->output, tree, counts, ran);
+    add_gcov(r->output, tree, counts, beside, ran);
   }
   return sorted(ran);
 }

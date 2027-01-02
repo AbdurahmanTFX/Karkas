@@ -151,6 +151,21 @@ TEST_CASE("pack: a word the shop knows with another meaning is not written over"
   CHECK(base::contains(read(p.folder / "words.ksl"), "type    number \"how many\"\n") == false);  // nothing leads to it any more
 }
 
+TEST_CASE("pack: what a function gives back goes with it, the notes of the project stay there (ADR 0125)") {
+  const Project p;
+  const auto with = [&](const std::string& notes) {
+    p.counter(base::replace_all(base::replace_all(kCard, "fn      value() -> int\n", "fn      value() -> Count\nfn      set(limit) -> void\n"), "note    of the visitors of today\n", notes));
+    std::filesystem::remove_all(p.folder.path());
+    return p.pack();
+  };
+  CHECK(has(with("note    of the visitors of today\n").missing, "value gives Count: nobody says what is inside (note Count: { … })"));
+  const auto packed = with("note    count: { number, since }: since is a time\nnote    limit: 0 = none\nnote    made with Counter(limit)\nnote    of the visitors of today\nnote    ask: the owner first\n");
+  CHECK(base::join(packed.missing, "\n") == "");
+  const auto card = read(p.folder / "counter/node.ksl");
+  CHECK_MESSAGE(base::contains(card, "note    count: { number, since }: since is a time\nnote    limit: 0 = none\n"), card);
+  for (const char* own : {"made with", "visitors", "the owner"}) CHECK_MESSAGE(!base::contains(card, own), own);
+}
+
 TEST_CASE("pack: what the code stands on goes with it (ADR 0103)") {
   const Project p;
   p.counter(base::replace_all(kCard, "est     S\n", "est     S\norigin  shop:passwords@1 lang=python base=argon2\n"));
@@ -165,7 +180,7 @@ TEST_CASE("pack: what the code stands on goes with it (ADR 0103)") {
   CHECK(n.stands_on("argon2")->name == from.stands_on("argon2")->name);
   CHECK(n.stands_on("argon2")->text == from.stands_on("argon2")->text);
   CHECK(n.stands_on("argon2")->ru == from.stands_on("argon2")->ru);
-  CHECK(n.install.at("python.argon2") == "argon2-cffi");
+  CHECK(n.install.at("python.argon2") == std::vector<std::string>{"argon2-cffi 25.1.0 MIT import=argon2"});
   CHECK(base::join(shop::check_node(c, n), "\n") == "");
 }
 
@@ -186,7 +201,7 @@ TEST_CASE("pack: what the code is linked with goes with it (ADR 0104)") {
   const auto& n = *all.find("light");
   REQUIRE(n.links.contains("cpp"));
   CHECK(n.links.at("cpp") == std::vector<shop::Link>{{"SDL3", {"SDL3::SDL3"}}});
-  CHECK(n.install.at("cpp") == "SDL 3");
+  CHECK(n.install.at("cpp") == std::vector<std::string>{"SDL 3"});
 }
 
 TEST_CASE("pack: a base the shop does not know is code of its own (ADR 0103)") {

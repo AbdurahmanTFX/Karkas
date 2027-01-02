@@ -27,6 +27,13 @@ class Permissions:
         self._included.setdefault(role, set()).add(other)
         return True
 
+    def exclude(self, role, other):
+        """False: it was not included, at most a role that is included includes it."""
+        roles = self._included.get(role, set())
+        known = other in roles
+        roles.discard(other)
+        return known
+
     def can(self, role, action):
         granted = self._granted.get(role, ())
         words = action.split(".")

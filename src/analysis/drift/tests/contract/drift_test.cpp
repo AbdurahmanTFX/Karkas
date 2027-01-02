@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "kk/analysis/code_files.hpp"
+#include "kk/analysis/code_analyzer.hpp"
 #include "kk/analysis/drift.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/schema.hpp"
@@ -74,6 +75,39 @@ TEST_CASE("drift D02: include of an api/ without a link") {
   CHECK(d[0].str() == "blocks/stream/pump/impl/pump.cpp:10: E D02 stream.pump: includes dsp.chain api without link");
   // The entry may include every leaf api (8.2): no D02 for compose.cpp.
   CHECK(std::none_of(d.begin(), d.end(), [](const project::Issue& i) { return i.block == "app"; }));
+}
+
+TEST_CASE("drift D02: what the entry uses and its card does not say is a warning, once for each block (ADR 0123)") {
+  test::TempDir d{"entry"};
+  test::write(d / "project.ksl", "@project shop\nlang    python\n");
+  const auto card = [&](const std::string& id, const std::string& lines) { test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose does " + id + "\nthread main\n" + lines); };
+  card("app", "kind entry\ncall login:sign_in\n");
+  card("login", "kind leaf\norigin shop:login@1 takes=passwords\nfn sign_in(name) -> answer\n");
+  card("sessions", "kind leaf\nfn open(user) -> token\n");
+  card("passwords", "kind leaf\nfn check(password) -> bool\n");  // handed to login: the schema shows that
+  test::write(d / "blocks/passwords/passwords.py", "def check(password):\n    return True\n");
+  test::write(d / "blocks/login/login.py", "def sign_in(name):\n    return name\n");
+  test::write(d / "blocks/sessions/sessions.py", "def open(user):\n    return user\n");
+  test::write(d / "blocks/app/app.py", "import sessions\nfrom login import sign_in\nfrom sessions import open\nfrom passwords import check\nsign_in('me')\n");
+  const auto s = project::load_schema(d.path());
+  REQUIRE(s);
+  std::vector<std::string> found;
+  for (const auto& i : analysis::check_drift(*s)) {
+    if (i.code == "D02") found.push_back(i.str());
+  }
+  CHECK_MESSAGE((found == std::vector<std::string>{"blocks/app/app.py:1: W D02 app: uses sessions, the card has no link: the schema does not show it"}), base::join(found, "\n"));
+}
+
+TEST_CASE("drift D02: a composition root wires blocks that have their links among themselves, one without any is named (ADR 0123)") {
+  Broken p;  // its entry reads every api/ (5.7), and the schema shows them all: chain -> gain, pump -> ring
+  CHECK(p.with("D02").empty());
+  test::write(p / "blocks/dsp/wide/block.ksl", "@block dsp.wide\npurpose makes it wide\nkind leaf\nthread main\nfn widen(Frame[]) -> void\ninv i\n");
+  test::write(p / "blocks/dsp/wide/api/wide.hpp", "#pragma once\nnamespace wavkit::dsp { void widen(); }\n");
+  p.edit("blocks/app/impl/compose.cpp", "#include \"chain.hpp\"", "#include \"chain.hpp\"\n#include \"wide.hpp\"");
+  const auto d = p.with("D02");
+  REQUIRE(d.size() == 1);
+  CHECK(d[0].severity == 'W');
+  CHECK(d[0].message == "uses dsp.wide, the card has no link: the schema does not show it");
 }
 
 TEST_CASE("drift D02: a relative path into another block's api/ is no way around the link (BUG-01)") {
@@ -192,6 +226,8 @@ TEST_CASE("drift D06: orphan code files") {
   REQUIRE(d.size() == 2);
   CHECK(d[0].loc.file == "blocks/stream/ring/scratch.cpp");
   CHECK(d[1].loc.file == "src/orphan.cpp");
+  const test::ClosedFolder closed(p / "data");  // it ended the program (T-0043)
+  CHECK(p.with("D06").size() == 2);
 }
 
 TEST_CASE("drift D08: leaf without contract tests") {
@@ -292,6 +328,49 @@ TEST_CASE("drift D09: in C++ a call through an object is no call of a free funct
   CHECK(p.with("D09").size() == 1);
 }
 
+TEST_CASE("drift D09: a call on an object means a block only where the object can be that block (bugs.txt 36)") {
+  test::TempDir d("d09");
+  test::write(d / "project.ksl", "@project cafe\nlang    javascript html css python\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose starts\nkind    entry\nthread  main\n");
+  const auto leaf = [&](const std::string& id, const std::string& fns, const std::string& file, const std::string& code) {
+    const auto dir = "blocks/" + base::replace_all(id, ".", "/");
+    test::write(d / (dir + "/block.ksl"), "@block " + id + "\npurpose p\nkind    leaf\nthread  main\n" + fns + "inv     i\n");
+    if (!file.empty()) test::write(d / (dir + "/" + file), code);
+  };
+  test::write(d / "blocks/world/block.ksl", "@block world\npurpose the room\nkind    group\n");
+  leaf("world.grid", "fn      floor(x) -> int\nfn      join(a, b) -> text\n", "grid.js",
+       "export function floor(x) { return x; }\nexport function join(a, b) { return a + b; }\n");
+  leaf("draw", "fn      render(scene) -> void\n", "draw.js", "export function render(scene) { return scene; }\n");
+  leaf("dish", "fn      jar(o) -> void\n", "dish.py", "def jar(o):\n    return o\n");
+  const auto says = [&](const std::string& file, const std::string& code) {
+    std::error_code ec;
+    std::filesystem::remove(d / "blocks/other/other.js", ec);
+    std::filesystem::remove(d / "blocks/other/other.py", ec);
+    leaf("other", "", file, code);
+    const auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    std::string out;
+    for (const auto& i : analysis::check_drift(*s)) {
+      if (i.code == "D09") out += i.message + "\n";
+    }
+    return out;
+  };
+  // Of the language, of a library, of a text, of what a call returned.
+  CHECK(says("other.js", "export function size(x, parts) {\n  const n = Math.floor(x);\n  return parts.join(', ') + [n].join('') + rows().join() + path.join(n);\n}\n").empty());
+  CHECK(says("other.js", "import path from 'node:path';\nexport const at = path.join('a', 'b');\n").empty());
+  // A block of Python calls nothing of a script, whatever the names.
+  CHECK(says("other.py", "import os\nimport bpy\n\n\ndef shoot(scene):\n    bpy.ops.render.render(write_still=True)\n    return os.path.join('a', 'b') + render(scene)\n").empty());
+  // A function in a function, a parameter, a method that is written down.
+  CHECK(says("other.py", "def cook(o):\n    def jar(o):\n        return o\n    return jar(o)\n\n\ndef boil(jar):\n    return jar(1)\n").empty());
+  CHECK(says("other.js", "export function make(render) {\n  function floor(x) { return x; }\n  return { join(a, b) {\n    return floor(a) + render(b);\n  } };\n}\n").empty());
+  // By its name the object is the block, however it is reached, and a plain call is one as before.
+  for (const std::string on : {"grid.", "world.grid.", "window.world_grid.", "worldGrid.", ""}) {
+    CHECK_MESSAGE(base::contains(says("other.js", "export function size(x) {\n  return " + on + "floor(x);\n}\n"), "floor() of world.grid"), on);
+  }
+  CHECK(base::contains(says("other.py", "def shelf(o):\n    return jar(o)\n"), "jar() of dish"));
+  CHECK(base::contains(says("other.py", "import dish\n\n\ndef shelf(o):\n    return dish.jar(o)\n"), "jar() of dish"));
+}
+
 TEST_CASE("drift D09: a function of a shared block reached through the header of a neighbour needs the use line (T-0013)") {
   test::TempDir d{"shared_call"};
   test::write(d / "project.ksl", "@project site\nlang    cpp\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\n");
@@ -317,6 +396,48 @@ TEST_CASE("drift D09: a function of a shared block reached through the header of
   CHECK(says("use records\n", "records::in_scope(desk::seat())").empty());
   // Without its namespace the name alone says too little of a block everybody may use.
   CHECK(says("", "in_scope(desk::seat())").empty());
+}
+
+TEST_CASE("drift D10: a call named only in a comment is not made, whatever a comment looks like in the language (ADR 0123)") {
+  test::TempDir d{"comment_call"};
+  test::write(d / "project.ksl", "@project shop\nlang    python\n");
+  test::write(d / "blocks/cart/block.ksl", "@block cart\npurpose p\nkind leaf\nthread any\nfn total(items) -> int\n");
+  test::write(d / "blocks/cart/cart.py", "def total(items):\n    return sum(items)\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose p\nkind entry\nthread main\ncall cart:total\n");
+  const auto makes_it = [&](const std::string& code) {
+    test::write(d / "blocks/app/app.py", code);
+    const auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    return std::ranges::none_of(analysis::check_drift(*s), [](const project::Issue& i) { return i.code == "D10"; });
+  };
+  CHECK_FALSE(makes_it("print(3)  # total() comes later\n"));
+  CHECK_FALSE(makes_it("def shown():\n    \"\"\"What total() gives, don't ask.\"\"\"\n    return 3\n"));
+  CHECK(makes_it("from cart import total\nprint(total([1]))\n"));
+  CHECK(makes_it("from cart import total\nshow('#fff', key=total)\n"));  // no comment begins in a string
+}
+
+TEST_CASE("drift D10: imported code is not held to it, whoever asks hears which call of its card is gone (ADR 0123)") {
+  test::TempDir d{"drift_imported_calls"};
+  test::write(d / "project.ksl", "@project old\nlang    python\n");
+  test::write(d / "blocks/score/block.ksl", "@block score\npurpose counts\nkind leaf\nthread any\nfn total(items) -> int\n");
+  test::write(d / "blocks/score/score.py", "def total(items):\n    return sum(items)\n");
+  test::write(d / "blocks/scene/block.ksl", "@block scene\npurpose shows\nkind leaf\nthread any\nfiles lib/scene.py\nfn show(items) -> None\ncall score:total\n");
+  const auto missing = [&](const std::string& code) {
+    test::write(d / "lib/scene.py", code);
+    auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    CHECK(std::ranges::none_of(analysis::check_drift(*s), [](const project::Issue& i) { return i.code == "D10"; }));
+    analysis::IndexFacts facts;
+    facts.files = analysis::collect_code_files(*s);
+    const auto analyzer = analysis::code_analyzer();
+    for (const auto& f : facts.files) facts.facts[f.path] = analyzer->analyze(f, test::read(d / f.path));
+    return analysis::imported_calls_missing(*s, facts);
+  };
+  CHECK(missing("from score import total\n\ndef show(items):\n    print(total(items))\n").empty());
+  const auto gone = missing("def show(items):\n    pass  # total() comes later\n");
+  REQUIRE(gone.size() == 1);
+  CHECK(gone[0].block == "scene");
+  CHECK(gone[0].message == "the card calls score:total, the code never does");
 }
 
 TEST_CASE("drift D10: a call link of the card that the code never makes (ADR 0085)") {
@@ -356,6 +477,47 @@ TEST_CASE("drift D10: a call link of the card that the code never makes (ADR 008
   CHECK(d10().empty());
   std::filesystem::remove_all(d / "blocks/app/impl");  // no code yet: nothing to compare the card with
   CHECK(d10().empty());
+}
+
+TEST_CASE("drift D13: a function of api/ nobody wrote (ADR 0123)") {
+  // for-birthday: make_ui() stood in a header, the program that called it was never built and the ticket was closed as done.
+  test::TempDir d{"no_body"};
+  test::write(d / "project.ksl", "@project game\nlang    cpp\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\n");
+  auto leaf = [&](const std::string& id, const std::string& api, const std::string& impl) {
+    test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose p\nkind leaf\nthread main\n");
+    if (!api.empty()) test::write(d / ("blocks/" + id + "/api/" + id + ".hpp"), "#pragma once\n" + api);
+    if (!impl.empty()) test::write(d / ("blocks/" + id + "/impl/" + id + ".cpp"), impl);
+  };
+  auto d13 = [&] {
+    auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    std::vector<project::Issue> out;
+    for (auto& i : analysis::check_drift(*s)) {
+      if (i.code == "D13") out.push_back(i);
+    }
+    return out;
+  };
+  const std::string api =
+      "#include <memory>\n\nstruct IUi {\n  virtual void draw() = 0;\n  ~IUi();\n};\nstruct Ask {\n  virtual ~Ask() = default;\n  Ask(const Ask&) = delete;\n};\nstd::unique_ptr<IUi> make_ui();\nvoid shown();\ninline int two() { return 2; }\n";
+  leaf("ui", api, "#include \"ui.hpp\"\nvoid shown() {}\nIUi::~IUi() = default;\n");
+  leaf("later", "void go();\n", "");  // designed, its code comes later
+  leaf("half", "void walk();\n", "// karkas:skeleton\n");
+  const auto found = d13();
+  REQUIRE(found.size() == 1);
+  CHECK(found[0].severity == 'W');
+  CHECK(found[0].block == "ui");
+  CHECK(found[0].loc.file == "blocks/ui/api/ui.hpp");
+  CHECK(found[0].loc.line == 12);
+  CHECK(found[0].message == "make_ui is declared in api/ and written nowhere");
+  test::write(d / "blocks/old/block.ksl", "@block old\npurpose p\nkind leaf\nthread main\nfiles src/old.hpp src/old.cpp\n");  // imported code
+  test::write(d / "src/old.hpp", "#pragma once\nvoid by_a_library();\n");
+  test::write(d / "src/old.cpp", "int old = 1;\n");
+  CHECK(d13().size() == 1);
+  test::write(d / "blocks/old/api/new.hpp", "#pragma once\nvoid promised();\n");  // what a block of Karkas adds to it is asked for
+  CHECK(d13().size() == 2);
+  std::filesystem::remove(d / "blocks/old/api/new.hpp");
+  leaf("other", "", "std::unique_ptr<IUi> make_ui() { return nullptr; }\n");  // another block may write it
+  CHECK(d13().empty());
 }
 
 TEST_CASE("drift D11: a page that loads a file nobody wrote (ADR 0086)") {
@@ -424,4 +586,41 @@ TEST_CASE("drift: the folders of a block are named as the project calls them (T-
   CHECK_MESSAGE(said.find("no contract tests") == said.rfind("no contract tests"), said);  // the other leaves have theirs in checks/contract/
   const auto usual = test::usual_folders(said);
   CHECK_MESSAGE(usual.empty(), usual);
+}
+
+// A project of three blocks: `pump` includes "conf.hpp", and two blocks have a file of that name (docs/adr/0133).
+TEST_CASE("drift: which file an include means is what the project's build finds") {
+  test::TempDir d{"built"};
+  test::write(d / "project.ksl", "@project built\nlang cpp\n");
+  for (const char* id : {"pump", "one", "two"}) test::write(d / ("blocks/" + std::string(id) + "/block.ksl"), "@block " + std::string(id) + "\nkind leaf\npurpose does " + id + "\n" + (std::string(id) == "pump" ? "use one\n" : ""));
+  test::write(d / "blocks/one/api/conf.hpp", "#pragma once\nint one();\n");
+  test::write(d / "blocks/two/api/conf.hpp", "#pragma once\nint two();\n");
+  test::write(d / "blocks/pump/impl/pump.cpp", "#include \"conf.hpp\"\nint pump() { return 1; }\n");
+  const auto d02 = [&] {
+    auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    std::string out;
+    for (const auto& i : analysis::check_drift(*s)) {
+      if (i.code == "D02") out += i.str() + "\n";
+    }
+    return out;
+  };
+  const auto built = [&](const std::string& folders) {
+    test::write(d / "build/compile_commands.json",
+                "[{\"directory\": \"" + d.path().generic_string() + "\", \"file\": \"blocks/pump/impl/pump.cpp\", \"command\": \"c++ " + folders + " -c blocks/pump/impl/pump.cpp\"}]");
+  };
+  CHECK(d02().empty());  // it may be the one that is linked
+  built("-Iblocks/two/api -Iblocks/one/api");
+  CHECK(d02() == "blocks/pump/impl/pump.cpp:1: E D02 pump: includes two api without link (by compile_commands.json: if it is an old one, configure the build again)\n");
+  built("-Iblocks/one/api -Iblocks/two/api");
+  CHECK(d02().empty());
+  // Neither of them: a file the build makes is found first.
+  test::write(d / "build/gen/conf.hpp", "#pragma once\n");
+  built("-Ibuild/gen -Iblocks/two/api");
+  CHECK(d02().empty());
+  // A list that is broken, or of another place, is none.
+  for (const char* text : {"[{", "{}", "[{\"directory\": 1, \"file\": 2, \"command\": 3}]", "[{\"directory\": \"/gone\", \"file\": \"/gone/a.cpp\", \"command\": \"c++ -c a.cpp\"}]"}) {
+    test::write(d / "build/compile_commands.json", text);
+    CHECK(d02().empty());
+  }
 }

@@ -3,13 +3,15 @@ by      karkas
 ru      вход по имени и паролю: не подсказывает чужому, есть ли такое имя, и ограничивает попытки
 find    login sign in signin authentication auth user password brute force вход логин авторизация аутентификация пользователь подбор пароля
 group   web
-version 1
+version 3
 not     it registers nobody and sends no letters for a forgotten password
 not_ru  не регистрирует и не шлёт писем о забытом пароле
 not     it has no second factor
 not_ru  не имеет второго фактора
 not     in C++ it makes only ASCII letters small: bring other names to one form before
 not_ru  в C++ делает маленькими только буквы ASCII: другие имена приведите к одному виду раньше
+not     attempts are counted by name alone: a stranger who knows a name can make its owner wait, a limit by address is yours to put before it
+not_ru  считает попытки только по имени: чужой, кто знает имя, может заставить ждать его владельца, ограничение по адресу поставьте перед входом сами
 take    passwords sessions rate_limiter
 G1      сеанс открывают только верное имя с верным паролем
 G2      неизвестное имя получает тот же ответ, что неверный пароль, и за то же время
@@ -24,6 +26,7 @@ kind    leaf
 thread  main
 est     S
 fn      sign_in(name, password) -> answer
+note    answer: { token, wait }: token opens the session, none = refused; wait above 0 = seconds until the next attempt, 0 = name or password is wrong
 inv     only the right name with the right password opens a session
 inv     an unknown name gets the same answer as a wrong password, after the same work
 inv     after too many attempts a name has to wait, with the right password too, and costs no work meanwhile

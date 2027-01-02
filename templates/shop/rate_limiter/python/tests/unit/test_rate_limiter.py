@@ -60,6 +60,16 @@ class RateLimiterTest(unittest.TestCase):
         self.now += 1
         self.assertEqual(self.passed(limiter, 1), 1)
 
+    def test_rate_limiter_G2_settings_that_let_nobody_pass_are_refused(self):
+        for rate, burst in ((0, 3), (-1, 3), (float("nan"), 3), (2, 0.5), (2, 0), (2, float("nan"))):
+            with self.assertRaises(ValueError, msg=f"{rate}, {burst}"):
+                self.limiter(rate, burst)
+        self.assertEqual(self.passed(self.limiter(0.01, 1), 2), 1)
+        self.assertEqual(self.passed(self.limiter(1 / 49, 1 / 49 * 49), 2), 1)  # a hair below 1 is 1
+
+    def test_rate_limiter_G1_a_rate_without_an_end_lets_everybody_pass(self):
+        self.assertEqual(self.passed(self.limiter(float("inf"), 5), 20), 20)
+
     def test_rate_limiter_G3_a_key_that_has_rested_is_forgotten(self):
         limiter = self.limiter(2, 4)
         for i in range(50):

@@ -135,3 +135,35 @@ TEST_CASE("changes: schema first in an imported project - a new block names file
   CHECK_FALSE(project::has_errors(issues));
   CHECK(std::any_of(issues.begin(), issues.end(), [](const project::Issue& i) { return i.code == "W07"; }));
 }
+
+TEST_CASE("changes: a function that others call is not taken away or altered without a word (ADR 0123)") {
+  test::FixtureCopy p("wavkit");
+  const auto broken = [&](const std::string& text) {
+    const auto diff = edit::parse_diff(text);
+    REQUIRE(diff);
+    const auto s = project::load_schema(p.path());
+    REQUIRE(s);
+    return edit::breaks_callers(*s, *diff);
+  };
+  const std::string told = "dsp.gain:process is called by dsp.chain";
+  CHECK(broken("~ @block dsp.gain\n- fn      process(Frame[]) -> void\n+ fn      process(Frame[], float) -> void\n") == told);
+  CHECK(broken("- @block dsp.gain\n") == told);
+  CHECK(broken("~ @block dsp.gain\n+ inv     zero in is zero out\n- fn      set_gain(float) -> void\n").empty());  // nobody calls that one
+  CHECK(broken("~ @block dsp.gain\n- fn      process(Frame[]) -> void\n+ fn process( Frame[] ) -> void\n").empty());  // the same function
+  CHECK(broken("~ @block dsp.gain\n- fn      process(Frame[]) -> void\n~ @block dsp.chain\n- call    dsp.gain:process\n").empty());  // its caller goes along
+  CHECK(broken("+ @block dsp.wide\n+ purpose p\n+ kind leaf\n+ fn go() -> void\n").empty());
+}
+
+TEST_CASE("changes: what waits already is not proposed a second time (ADR 0123)") {
+  test::FixtureCopy p("wavkit");
+  const std::string diff = "~ @block dsp.gain\n+ inv     silence stays silence\n";
+  const auto first = edit::propose_change(p.path(), "mcp", "a guarantee", diff);
+  REQUIRE_MESSAGE(first, (first ? "" : first.error().str()));
+  const auto second = edit::propose_change(p.path(), "human", "said in other words", diff);
+  REQUIRE_FALSE(second);
+  CHECK_MESSAGE(base::contains(second.error().message, first->id + " proposes this already"), second.error().message);
+  edit::ChangeStore store(p.path());
+  CHECK(store.list()->size() == 1);
+  REQUIRE(store.set_status(first->id, "rejected"));
+  CHECK(edit::propose_change(p.path(), "mcp", "after all", diff));  // that one does not wait any more
+}

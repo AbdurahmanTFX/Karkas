@@ -3,7 +3,7 @@ by      karkas
 ru      хранит пароли как положено: scrypt с солью, сравнение за одинаковое время, усиление при входе
 find    password hash scrypt salt login verify secret пароль пароли хеш соль проверка пароля вход
 group   web
-version 1
+version 2
 not     it does not say whether a password is a good one
 not_ru  не говорит, хорош ли пароль
 not     it counts no attempts: a sign-in needs a limit besides (the block rate_limiter)
@@ -16,7 +16,7 @@ G3      испорченный текст никого не пускает и н
 G4      текст, сделанный слабее сегодняшнего, виден: при следующем входе его делают заново
 base    argon2 Argon2id: what OWASP names first for passwords, other programs read the stored text too
 base_ru argon2 Argon2id: OWASP советует его для паролей первым, сохранённый текст понимают и другие программы
-install python.argon2 argon2-cffi
+install python.argon2 argon2-cffi 25.1.0 MIT import=argon2
 install javascript.argon2 Node 24.7+
 checked javascript code=7c6ebbcac5228f22 all=1.00 G1=1.00 G2=1.00 G3=1.00 G4=1.00
 checked python code=3ec5292a90be8f04 all=1.00 G1=1.00 G2=1.00 G3=0.75 G4=1.00

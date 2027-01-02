@@ -1,0 +1,7 @@
+@change C-0116
+from    mcp
+reason  The approval checks the diff itself, not the proposal
+status  approved
+--- diff
+~ @block agents.engine.ticket
+- call edit.cards:check_proposal

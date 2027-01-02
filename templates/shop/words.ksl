@@ -123,3 +123,11 @@ cond    interrupted "the program stops in the middle"
 cond    damaged "what was stored is not whole any more"
 cond    new_mode "it was told to work in another way a moment ago"
 cond    after_crash "the program begins again after it stopped without warning"
+
+# a table on a page
+type    table_row "one thing of a list, with its values under the titles of the columns"
+type    chosen_row is=table_row "the one a person has pressed"
+type    table_view "the place on the page the table is drawn in"
+type    table_key "a key pressed while the keyboard is in the table"
+type    table_state "what the table is, how it is sorted and which page is shown"
+type    screen_reader is=party "the program that reads a page aloud"

@@ -12,6 +12,7 @@
 #include "kk/base/platform.hpp"
 #include "kk/base/text.hpp"
 #include "kk/base/process.hpp"
+#include "screen.hpp"
 
 namespace kk::build {
 
@@ -70,7 +71,8 @@ std::vector<std::string> browser_candidates() {
 #endif
 }
 
-// What a program on the screen needs of this environment, which the runner leaves out with the secrets.
+}  // namespace
+
 std::map<std::string, std::string> display_environment() {
   std::map<std::string, std::string> env;
   for (const char* name : {"DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS"}) {
@@ -78,8 +80,6 @@ std::map<std::string, std::string> display_environment() {
   }
   return env;
 }
-
-}  // namespace
 
 ShotSize clamp_shot(ShotSize s) {
   s.width = std::clamp(s.width, 200, 2560);

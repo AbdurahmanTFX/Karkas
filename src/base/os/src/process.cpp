@@ -62,9 +62,10 @@ class Listener {
  public:
   Listener(const RunOptions& opts, RunResult& r) : opts_(opts), r_(r) {}
 
-  void take(std::string_view text) {
+  void take(std::string_view text, bool of_errors = false) {
     if (text.empty()) return;
-    if (r_.output.size() < opts_.max_output) r_.output.append(text);
+    auto& kept = of_errors ? r_.errors : r_.output;
+    if (kept.size() < opts_.max_output) kept.append(text);
     if (opts_.on_output) opts_.on_output(text);
     written_ += text.size();
     silent_ = {};
@@ -109,7 +110,7 @@ VoidResult run_to_end(const RunOptions& opts, RunResult& r) {
   sp.cwd = opts.cwd;
   sp.env.emplace();
   for (const auto& [name, value] : whole_environment(opts)) sp.env->push_back(name + "=" + value);
-  sp.err = win::SpawnSpec::Io::ToStdout;
+  sp.err = opts.errors_apart ? win::SpawnSpec::Io::Pipe : win::SpawnSpec::Io::ToStdout;
   auto child = win::Child::spawn(sp);
   if (!child) return kk::fail("run", child.error().message);
   constexpr auto kNap = std::chrono::milliseconds(5);
@@ -117,8 +118,15 @@ VoidResult run_to_end(const RunOptions& opts, RunResult& r) {
   auto ask_at = start + kAskEvery;
   std::array<char, 4096> piece{};
   Listener listener(opts, r);
-  for (long n = 0; (n = child->read_out(piece.data(), piece.size())) >= 0;) {  // until nobody holds its output any more
-    listener.take({piece.data(), static_cast<std::size_t>(n)});
+  const auto hear = [&]() -> long {  // how much; less than 0: nobody holds its output any more
+    const auto of_answer = child->read_out(piece.data(), piece.size());
+    if (of_answer > 0) listener.take({piece.data(), static_cast<std::size_t>(of_answer)});
+    if (!opts.errors_apart) return of_answer;
+    const auto of_errors = child->read_err(piece.data(), piece.size());
+    if (of_errors > 0) listener.take({piece.data(), static_cast<std::size_t>(of_errors)}, true);
+    return of_answer < 0 && of_errors < 0 ? -1 : std::max(0L, of_answer) + std::max(0L, of_errors);
+  };
+  for (long n = 0; (n = hear()) >= 0;) {
     if (r.stopped) {
       if (n == 0) break;  // its last words are read
       continue;
@@ -213,20 +221,21 @@ void read_output(reproc::process& proc, const RunOptions& opts, RunResult& r) {
     auto wait = listener.patience();
     if (opts.stop) wait = std::min(wait.value_or(kAskEvery), kAskEvery);
     const auto from = std::chrono::steady_clock::now();
-    const auto [events, failed] = proc.poll(reproc::event::out, wait ? reproc::milliseconds(*wait) : reproc::infinite);
+    const auto [events, failed] = proc.poll(reproc::event::out | reproc::event::err, wait ? reproc::milliseconds(*wait) : reproc::infinite);
     if (failed && !(opts.stop && failed == std::errc::interrupted)) return;  // its output has ended; a signal ends the wait of who cannot be asked
     if ((events & reproc::event::deadline) != 0) {
       r.timed_out = true;
       return;
     }
-    if ((events & reproc::event::out) != 0) {
-      const auto [n, broken] = proc.read(reproc::stream::out, piece.data(), piece.size());
-      listener.take({reinterpret_cast<const char*>(piece.data()), broken ? 0 : n});
-    } else if (gone) {
-      return;  // who still holds its output is none of its family
-    } else if (wait) {
-      listener.nothing(std::min<std::chrono::steady_clock::duration>(std::chrono::steady_clock::now() - from, *wait));
+    bool heard = false;
+    for (const auto& [stream, event] : {std::pair(reproc::stream::out, +reproc::event::out), std::pair(reproc::stream::err, +reproc::event::err)}) {
+      if ((events & event) == 0) continue;
+      const auto [n, broken] = proc.read(stream, piece.data(), piece.size());
+      listener.take({reinterpret_cast<const char*>(piece.data()), broken ? 0 : n}, stream == reproc::stream::err);
+      heard = true;
     }
+    if (!heard && gone) return;  // who still holds its output is none of its family
+    if (!heard && wait) listener.nothing(std::min<std::chrono::steady_clock::duration>(std::chrono::steady_clock::now() - from, *wait));
     if (!r.stopped && listener.hangs()) return;
     if (opts.stop && !r.stopped && opts.stop()) {
       r.stopped = true;
@@ -247,7 +256,7 @@ VoidResult run_to_end(const RunOptions& opts, RunResult& r) {
   o.env.extra = reproc::env(whole_environment(opts));
   std::string cwd = opts.cwd.string();
   if (!cwd.empty()) o.working_directory = cwd.c_str();
-  o.redirect.err.type = reproc::redirect::stdout_;
+  o.redirect.err.type = opts.errors_apart ? reproc::redirect::pipe : reproc::redirect::stdout_;
   o.redirect.in.type = reproc::redirect::discard;
   o.deadline = reproc::milliseconds(opts.timeout.count());
   o.stop = {{reproc::stop::terminate, reproc::milliseconds(2000)}, {reproc::stop::kill, reproc::milliseconds(2000)}, {}};

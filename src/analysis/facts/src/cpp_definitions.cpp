@@ -1,6 +1,7 @@
 // C and C++ cut into definitions.
 #include <algorithm>
 #include <cctype>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -50,12 +51,25 @@ struct Cutter {
   std::vector<TreeDef> defs;
   std::vector<ByteSpan> taken;   // the outermost definitions
   std::vector<TSNode> loose;     // what is no definition
+  int deep = 0;
 
   // Where the walk is: in a class, its name and the holes of its text.
   struct Place {
     std::string owner;
     std::vector<ByteSpan>* holes = nullptr;
+    bool hidden = false;  // in a namespace without a name
   };
+
+  // `static int f()`, outside of a class.
+  static bool is_static(TSNode whole) {
+    TSNode n = whole;
+    if (type_of(n) == "template_declaration" && ts_node_named_child_count(n) > 0) n = ts_node_named_child(n, ts_node_named_child_count(n) - 1);
+    for (std::uint32_t i = 0; i < ts_node_child_count(n); ++i) {
+      const TSNode c = ts_node_child(n, i);
+      if (type_of(c) == "storage_class_specifier" && ts_node_child_count(c) > 0 && type_of(ts_node_child(c, 0)) == "static") return true;
+    }
+    return false;
+  }
 
   void put(TSNode whole, std::string name, std::string kind, const Place& at, std::vector<std::string> also = {}, std::vector<ByteSpan> holes = {}) {
     if (name.empty()) return;
@@ -70,6 +84,7 @@ struct Cutter {
       if (const auto last = owner.rfind("::"); last != std::string::npos) owner = owner.substr(last + 2);
       if (kind == "function" || kind == "declaration") d.also_uses.push_back(owner);
     }
+    d.fact.hidden = at.hidden || (at.holes == nullptr && kind != "type" && kind != "macro" && is_static(whole));
     d.fact.kind = std::move(kind);
     d.fact.also = std::move(also);
     d.holes = std::move(holes);
@@ -86,7 +101,10 @@ struct Cutter {
       if (t == "function_declarator") {
         TSNode name = past_type(field(d, "declarator"));
         const auto nt = type_of(name);
-        if (nt == "parenthesized_declarator") return {};  // int (*callback)(int)
+        if (nt == "parenthesized_declarator") {  // int (*callback)(int) is none, int (*callback_of(int a))(int) is one
+          d = name;
+          continue;
+        }
         return nt == "qualified_identifier" || nt == "identifier" || nt == "field_identifier" || nt == "operator_name" || nt == "destructor_name" || nt == "template_function" || nt == "type_identifier"
                    ? spelled(name)
                    : std::string();
@@ -110,6 +128,7 @@ struct Cutter {
   // "Ring<T>::pop" → "Ring::pop", "operator <" → "operator<"; a comma of an operator would end a list of names on a card.
   std::string spelled(TSNode name) const {
     std::string scope;
+    if (const TSNode p = member_pointer(name); !ts_node_is_null(p)) return tree.text(p);
     while (type_of(name) == "qualified_identifier") {
       if (TSNode s = field(name, "scope"); !ts_node_is_null(s)) scope += without_arguments(tree.text(s)) + "::";
       name = field(name, "name");
@@ -183,7 +202,7 @@ struct Cutter {
       return;
     }
     std::vector<ByteSpan> holes;
-    const Place inside{at.owner.empty() ? name : at.owner + "::" + name, &holes};
+    const Place inside{at.owner.empty() ? name : at.owner + "::" + name, &holes, at.hidden};
     children(body, inside);
     put(whole, name, "type", at, std::move(also), std::move(holes));
   }
@@ -196,12 +215,18 @@ struct Cutter {
   // `whole`: what wraps the node and belongs to it (template <...>, typedef ... X).
   void walk(TSNode n, TSNode whole, const Place& at) {
     if (ts_node_is_null(whole)) whole = n;
+    if (deep == kDeepest) return loose.push_back(whole);
+    const Deeper deeper(deep);
     const auto t = type_of(n);
     if (t == "comment" || t == "preproc_include" || t == "using_declaration" || t == "preproc_call" || t == "access_specifier" || t == "empty_declaration" ||
         t == "namespace_alias_definition") {
       return;
     }
-    if (t == "namespace_definition") return children(field(n, "body"), at);
+    if (t == "namespace_definition") {
+      Place in = at;
+      in.hidden = at.hidden || ts_node_is_null(field(n, "name"));
+      return children(field(n, "body"), in);
+    }
     if (t == "linkage_specification") {
       TSNode body = field(n, "body");
       if (type_of(body) == "declaration_list") children(body, at);
@@ -233,7 +258,18 @@ struct Cutter {
     }
     if (t == "function_definition") {
       const auto name = function_name(field(n, "declarator"));
-      if (!name.empty()) return put(whole, name, ts_node_is_null(field(n, "body")) && !base::contains(tree.text(n), "try") ? "declaration" : "function", at);
+      if (!name.empty() && tree.block_macro(name) == nullptr) {
+        std::vector<ByteSpan> holes;
+        std::vector<std::string> made;
+        if (TSNode ty = field(n, "type"); has_body(ty)) {  // struct Ring { ... } ring() { ... }, or a class the parser did not follow to its end
+          type(ty, ty, at);
+          holes.push_back(TreeText::span(ty));
+          if (TSNode tag = field(ty, "name"); !ts_node_is_null(tag)) made.push_back(spelled(tag));
+        }
+        put(whole, name, ts_node_is_null(field(n, "body")) && !base::contains(tree.text(n), "try") ? "declaration" : "function", at, {}, std::move(holes));
+        std::ranges::move(made, std::back_inserter(defs.back().also_uses));
+        return;
+      }
       if (TSNode body = field(n, "body"); has_body(field(n, "type")) || !ts_node_is_null(body)) loose.push_back(whole);
       return;
     }
@@ -294,9 +330,10 @@ struct Cutter {
 
 }  // namespace
 
-void cpp_definitions(TSNode root, std::string_view src, FileFacts& out) {
-  Cutter c{TreeText(src, "cpp"), src, {}, {}, {}};
+void cpp_definitions(TSNode root, std::string_view src, const Instead& instead, FileFacts& out, std::vector<ByteSpan>& bytes) {
+  Cutter c{TreeText(src, "cpp", &instead), src, {}, {}, {}};
   c.walk(root, TSNode{}, {});
+  std::ranges::stable_sort(c.defs, {}, [](const TreeDef& d) { return ts_node_start_point(d.whole).row; });
   out.rest = c.tree.rest(c.loose, c.taken);
   for (auto& d : c.defs) {
     const bool macro = d.fact.kind == "macro";
@@ -334,8 +371,8 @@ void cpp_definitions(TSNode root, std::string_view src, FileFacts& out) {
       std::ranges::sort(f.uses);
     }
     out.defs.push_back(std::move(f));
+    bytes.push_back(TreeText::span(node));
   }
-  std::ranges::stable_sort(out.defs, {}, &DefFact::from);
 }
 
 }  // namespace kk::analysis

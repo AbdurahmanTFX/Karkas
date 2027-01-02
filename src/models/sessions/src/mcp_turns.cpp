@@ -230,7 +230,7 @@ void record_traffic(const fs::path& root, const McpTurn& t, const json& line) {
   auto dir = root / ".karkas" / "mcp" / "traffic";
   fs::create_directories(dir, ec);
   auto stem = t.run.ends_with(".jsonl") ? t.run.substr(0, t.run.size() - 6) : t.run;
-  (void)base::append_file(dir / (stem + ".jsonl"), line.dump() + "\n");
+  (void)base::append_file(dir / (stem + ".jsonl"), base::dump_json(line) + "\n");
 }
 
 // What a client was shown of a run (.karkas/mcp/shown/<run>.json): the role, block and the hashes of
@@ -442,7 +442,7 @@ std::string McpTurns::show(const McpTurn& t, const std::string& req_text, bool w
   if (whole && req.is_object()) {
     std::error_code ec;
     fs::create_directories(root_ / ".karkas" / "mcp" / "shown", ec);
-    (void)base::write_file(root_ / ".karkas" / "mcp" / "shown" / (t.run + ".json"), shown_record(t, req).dump() + "\n");
+    (void)base::write_file(root_ / ".karkas" / "mcp" / "shown" / (t.run + ".json"), base::dump_json(shown_record(t, req)) + "\n");
   }
   auto ref = whole ? seen_like(t, seen) : std::nullopt;
   auto text = fit_client(format_turn(t, req_text, whole, ref ? *ref : std::string()));
@@ -484,6 +484,8 @@ std::string McpTurns::first_run(const std::string& ticket, int wait_s) const {
 std::string McpTurns::after_run(const std::string& ticket, const std::string& run, int wait_s) const {
   auto t0 = std::chrono::steady_clock::now();
   if (ticket.empty() || !project::TicketStore(root_).load(ticket)) wait_s = 0;  // no ticket to wait for
+  // A session Karkas started serves this run alone: it ends now, for the ticket waits for its cost (bugs.txt 31).
+  if (fs::exists(RunLauncher::marker(root_, run))) wait_s = 0;
   while (!ticket.empty()) {
     for (const auto& t : queue_.waiting()) {
       if (t.ticket != ticket || t.run == run || t.taken || fs::exists(RunLauncher::marker(root_, t.run))) continue;

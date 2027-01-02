@@ -7,6 +7,7 @@ fn      analyze(file, content) -> FileFacts
 fn      code_analyzer() -> unique_ptr<ICodeAnalyzer>
 fn      handed_key_issues(schema, files, only) -> vector<project::Issue>
 fn      check_drift(schema, analyzer) -> vector<project::Issue>
+fn      imported_calls_missing(schema, facts) -> vector<project::Issue>
 call    analysis.cmake:cmake_hashes
 call    analysis.cmake:gen_cmake
 use     base.os
@@ -15,5 +16,6 @@ use     project.model
 use     project.records
 use     project.schema
 use     analysis.facts
+use     analysis.commands
 inv     a leaf without a link cannot include another leaf api
 inv     drift checks read the project, they never write it

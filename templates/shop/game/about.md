@@ -27,6 +27,9 @@ None.
 
 Each frame: `fixed_step` says how many steps to make; in a step call `scheduler.run()` with the clock of the game, move everything, and draw once after them.
 
+The folder `example` of each language has the whole of it: an arcade without a picture, where enemies come, shots fly, a pause stops the timers
+and the score is saved.
+
 ## What it does not do
 
 - It draws nothing, plays no sound and reads no keys.

@@ -34,6 +34,13 @@ bool is_foreign_dir(std::string_view name) {
   return names.contains(base::to_lower(name));
 }
 
+bool is_no_code_dir(const fs::path& dir) {
+  static const std::set<std::string> names = {"node_modules", "_deps", "__pycache__", "vcpkg_installed", "test", "tests", "testing"};
+  const auto name = dir.filename().string();
+  std::error_code ec;
+  return name.starts_with(".") || names.contains(base::to_lower(name)) || is_build_dir(dir) || fs::exists(dir / "pyvenv.cfg", ec) || fs::exists(dir / "project.ksl", ec);
+}
+
 bool is_test_source(const fs::path& p) {
   if (!is_code_file(p) || is_interface_file(p)) return false;
   const auto stem = p.stem().string();
@@ -60,7 +67,7 @@ bool is_test_source(const fs::path& p) {
 Result<fs::path> find_project_root(const fs::path& start) {
   auto p = base::normalize(start);
   while (true) {
-    if (fs::exists(p / "project.ksl")) return p;
+    if (std::error_code ec; fs::exists(p / "project.ksl", ec)) return p;
     if (!p.has_parent_path() || p.parent_path() == p) break;
     p = p.parent_path();
   }

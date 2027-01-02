@@ -10,6 +10,7 @@ fn      cmake_target(block_id) -> string
 fn      cmake_targets_of(schema, cmake_text, blocks) -> vector<string>
 fn      block_of_output(schema, output) -> string
 fn      generates_cmake(schema) -> bool
+fn      built_by_cmake(project) -> bool
 use     base.os
 use     base.templates
 use     base.text

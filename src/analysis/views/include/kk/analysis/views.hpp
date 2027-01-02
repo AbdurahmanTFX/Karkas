@@ -28,7 +28,8 @@ class Views {
   // reader who has overview() too, the goal and the blocks are left out.
   std::string now(bool beside_overview = false);
   // The definitions of `name` in the code of a block and the blocks inside it, with file and lines (ADR 0088); an empty name
-  // lists what the block defines, by file. An unknown name is an error that names what there is.
+  // lists what the block defines, by file; of a box of uncut code its folders, and with a folder as the name what the files in it
+  // define. An unknown name is an error that names what there is.
   Result<std::string> code_of(std::string_view block, std::string_view name);
   Result<std::string> view(std::string_view block, int level, const ViewOptions& o = {});
   Result<std::string> children(std::string_view block);
@@ -51,7 +52,7 @@ class Views {
   // What breaks when a block (with everything inside it) or the links between two blocks are removed
   // (ADR 0053): `target` is a block id, or "a->b" for the links from a's subtree to b's subtree, `kind`
   // limits those to one kind. A dry run: the schema of the update() before is checked as it would be
-  // after the change — the KSL checks and, with an analyzer, D01–D12 — and only the new issues are
+  // after the change — the KSL checks and, with an analyzer, D01–D13 — and only the new issues are
   // shown, with the links that are cut, the code outside that still uses a removed block and the
   // change diff that removes it. Nothing is written.
   Result<std::string> removal_impact(std::string_view target, std::string_view kind = "",

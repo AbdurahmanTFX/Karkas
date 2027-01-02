@@ -3,7 +3,7 @@ by      karkas
 ru      поиск по текстам: все слова запроса, последнее можно не дописывать, лучшие ответы первыми
 find    search full text index query find words prefix typeahead поиск полнотекстовый индекс слова запрос подсказка
 group   data
-version 2
+version 3
 right   files on SQLite it keeps the index in the file you name
 right_ru files на SQLite хранит индекс в файле, который вы назовёте
 not     it knows no grammar: "mouse" does not find "mice"
@@ -32,6 +32,7 @@ est     S
 fn      add(id, text) -> void
 fn      remove(id) -> bool
 fn      find(query) -> id[]
+note    id: what add() got, the best text first, an empty list when none fits
 inv     what is found holds every word of the query, the last one at least as a beginning, whatever the case
 inv     texts that hold the words more often come first, among equals the one added first
 inv     a text that was removed or replaced is not found by its old words

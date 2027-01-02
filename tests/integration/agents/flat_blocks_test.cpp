@@ -6,10 +6,12 @@
 #include "kk/agents/sandbox.hpp"
 #include "kk/agents/types.hpp"
 #include "kk/analysis/views.hpp"
+#include "kk/base/platform.hpp"
 #include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/run.hpp"
 #include "kk/edit/edit.hpp"
+#include "kk/edit/gen.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/test/indexed.hpp"
 #include "kk/test/support.hpp"
@@ -353,4 +355,38 @@ TEST_CASE("flat: a worker reads the files of the block whose data it is handed, 
   CHECK_FALSE(board.resolve_write("words:words.js"));
   CHECK(board.neighbor_blocks().empty());
   CHECK_FALSE(agents::Sandbox(*s, "board", agents::Role::Tester).resolve_read("words:words.js"));
+}
+
+TEST_CASE("flat: beside C++ a block in Python is written and tested as Python (T-0022)") {
+  if (base::find_in_path("python3") == "python3") return;
+  Site g(false);
+  test::write(g.d / "project.ksl", "@project two\nlang    cpp python\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\n");
+  for (const char* gone : {"app", "content", "gallery", "theme"}) std::filesystem::remove_all(g.d / "blocks" / gone);
+  g.card("draw", "kind leaf\nthread any\nlang python\nfn make() -> int\ninv make() is 1\n");
+  g.card("app", "kind entry\nthread main\n");
+  test::write(g.d / "blocks/app/impl/main.cpp", "int main() { return 0; }\n");
+  test::write(g.d / "blocks/app/impl/compose.cpp", "");
+  const auto s = project::load_schema(g.d.path());
+  REQUIRE(s);
+  const auto starter = edit::write_skel(*s, "draw");
+  REQUIRE(starter);
+  CHECK(starter->written == std::vector<std::string>{"blocks/draw/draw.py"});
+
+  g.model.tool("write_file", {{"path", "draw.py"}, {"content", "def make():\n    return 1\n"}});
+  g.model.tool("write_file", {{"path", "tests/unit/test_draw.py"}, {"content", "import unittest\nfrom blocks.draw.draw import make\n\nclass Draw(unittest.TestCase):\n    def test_make(self):\n        self.assertEqual(make(), 1)\n"}});
+  g.model.tool("test", nlohmann::json::object());
+  g.model.tool("report", report("done", "wrote draw.py"));
+  const auto r = g.start().implement("draw");
+  REQUIRE_MESSAGE(r, (r ? "" : r.error().str()));
+  const auto first = g.sent(0);
+  CHECK_MESSAGE(base::contains(first, "=== draw.py"), first);
+  for (const char* w : {"api/", "impl/", "doctest"}) CHECK_FALSE_MESSAGE(base::contains(first, w), w << "\n" << first);
+  CHECK(std::filesystem::exists(g.d / "blocks/draw/draw.py"));
+  CHECK_FALSE(std::filesystem::exists(g.d / "blocks/draw/api"));
+  // Its files are its code: no edit of the schema takes them for nothing.
+  const auto now = project::load_schema(g.d.path());
+  REQUIRE(now);
+  const auto gone = edit::op_remove_block(*now, "draw");
+  REQUIRE_FALSE(gone);
+  CHECK_MESSAGE(base::contains(gone.error().message, "has code in blocks/draw/"), gone.error().message);
 }

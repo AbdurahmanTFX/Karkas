@@ -26,6 +26,14 @@ std::optional<std::string> read(const fs::path& path) {
   return text;
 }
 
+bool whole(const std::string& text, const std::function<bool(const std::string&)>& good) {
+  try {
+    return !good || good(text);
+  } catch (...) {  // a parser says no that way
+    return false;
+  }
+}
+
 }  // namespace
 
 bool save(const fs::path& path, const std::string& text) {
@@ -51,7 +59,7 @@ bool save(const fs::path& path, const std::string& text) {
 
 std::optional<std::string> load(const fs::path& path, const std::function<bool(const std::string&)>& good) {
   for (const auto& from : {path, beside(path, ".bak")}) {
-    if (auto text = read(from); text && (!good || good(*text))) return text;
+    if (auto text = read(from); text && whole(*text, good)) return text;
   }
   return std::nullopt;
 }

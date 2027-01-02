@@ -485,3 +485,39 @@ TEST_CASE("online: several blocks come at once, told of in their order, and what
   CHECK(u->added == told);
   CHECK(l.brought().nodes.size() == 4);
 }
+
+TEST_CASE("online: a version that breaks a block of the library is not published, every new one is asked about with the library as it will be (ADR 0125)") {
+  const Library l;
+  l.block("steps", 1);
+  l.block("other", 1, "def next(): ...\n", "karkas", "take    steps\n");
+  l.block("alone", 1);
+  l.published({"other", "steps", "alone"});
+  l.block("steps", 2);
+  l.block("other", 2, "def next(): return 2\n", "karkas", "take    steps\n");  // in the folder, nobody publishes it
+  std::vector<std::string> asked;
+  std::string why;
+  const auto publish = [&](const std::vector<std::string>& nodes) {
+    return shop::publish(l.read(), {.site = l.site.path(), .nodes = nodes, .withdraw = {}, .secret = kSecret, .date = "2026-12-25", .after = 0, .holds = [&](const shop::Catalogue& then, const shop::Node& n) -> VoidResult {
+      std::string line = n.id + " " + std::to_string(n.version) + ":";
+      for (const auto* t : shop::takers(then, n.id)) line += " " + t->id + " " + std::to_string(t->version);
+      asked.push_back(line);
+      if (!why.empty()) return fail("shop", why);
+      return {};
+    }});
+  };
+  why = "other python: 1 test fails";
+  const auto before = test::read(l.site / "catalogue.json");
+  const auto no = publish({"steps", "alone"});
+  REQUIRE_FALSE(no);
+  CHECK(no.error().message == why);
+  CHECK(asked == std::vector<std::string>{"steps 2: other 1"});
+  CHECK(test::read(l.site / "catalogue.json") == before);
+  CHECK_FALSE(fs::exists(l.site / "blocks/karkas/steps/2.zip"));
+  why.clear();
+  asked.clear();
+  REQUIRE(publish({"steps", "other"}));
+  CHECK(asked == std::vector<std::string>{"other 2:", "steps 2: other 2"});
+  asked.clear();
+  REQUIRE(publish({"steps"}));  // it is there
+  CHECK(asked.empty());
+}
