@@ -101,6 +101,7 @@ class Ways {
     const bool spare = std::ranges::all_of(chunks_, [&](const Chunk& c) { return only_borders(c); });
     std::vector<Way> out{ground()};
     out.front().spare = spare;
+    out.front().even = std::ranges::all_of(groups_, [](const Group& g) { return !g.uneven && std::ranges::all_of(g.branches, [](const Branch& b) { return b.depth == 0 && b.low == 0; }); });
     for (std::size_t i = 0; i < chunks_.size(); ++i) others(i);
     for (const auto& p : pages_) out.push_back(page(p));
     return out;
@@ -150,7 +151,7 @@ class Ways {
     out.step = out.step || before.step;
     out.lambda = out.lambda || before.lambda;
     out.call = out.call || before.call;
-    out.value = out.value || before.value;
+    out.value = out.value || (before.value && !now.type);  // template <class T = int ... > class Ring {
     out.place = now.place != npos ? now.place : before.place;
     out.old_head = out.old_head || before.old_head;
     out.sum = out.sum || before.sum;
@@ -175,7 +176,7 @@ class Ways {
           over = s.said.from == npos;
           break;
         case Event::Kind::Enter:
-          if (chooses(s)) return Ends::Choice;
+          if (chooses(s, !std::ranges::all_of(s.open, &Opener::space))) return Ends::Choice;
           enter(s);
           continue;
         case Event::Kind::Leave:
@@ -220,9 +221,9 @@ class Ways {
   }
 
   // Here an #if begins that is a choice only in a definition.
-  [[nodiscard]] bool chooses(const State& s) const {
+  [[nodiscard]] bool chooses(const State& s, bool in_definition) const {
     const auto& e = events_[s.at];
-    return e.kind == Event::Kind::Enter && e.branch == 0 && groups_[e.group].uneven && !std::ranges::all_of(s.open, &Opener::space);
+    return e.kind == Event::Kind::Enter && e.branch == 0 && groups_[e.group].uneven && in_definition;
   }
   [[nodiscard]] bool chosen(const State& s, std::size_t group) const {
     return groups_[group].uneven && std::ranges::find(s.taken, group, &Path::value_type::first) != s.taken.end();
@@ -413,9 +414,10 @@ class Ways {
     std::optional<std::int16_t> left;
     const auto begin = s.begin;
     bool done = false, ended = false;  // ended: in an #if that is not over
+    auto depth = std::ranges::count_if(s.open, [](const Opener& o) { return !o.space; });
     for (; s.at < events_.size() && !done; ++s.at) {
       const auto& e = events_[s.at];
-      if (e.kind == Event::Kind::If || chooses(s)) {
+      if (e.kind == Event::Kind::If || chooses(s, depth > 0)) {
         const auto may = options(s, goal);
         static const Setting nothing;
         take(s, may.empty() ? Option{groups_[e.group].branches.size() - 1, &nothing} : may.front());
@@ -442,10 +444,12 @@ class Ways {
         if (e.kind == Event::Kind::Open) {
           braces.push_back({e.from, true, false, said.indent, e.indent});
           if (!left) left = said.indent;
+          ++depth;
         } else if (e.kind == Event::Kind::Close) {
           braces.push_back({e.from, false, e.leads, e.indent, e.indent});
           ended = e.leads && (!left || e.indent <= *left);
           done = past && ended;
+          --depth;
         } else {
           done = past && !left;
         }
@@ -709,6 +713,28 @@ class Ways {
     }
   }
 
+  // Of a function whose head stands in the #if: the event that ends its body.
+  std::size_t body_end(const Group& g) const {
+    int depth = g.branches.front().depth;
+    bool begun = depth > 0;
+    for (auto i = g.after; i < events_.size(); ++i) {
+      const auto& e = events_[i];
+      if (e.kind == Event::Kind::If) {
+        depth += groups_[e.group].branches.front().depth;
+        i = groups_[e.group].after - 1;
+      } else if (e.kind == Event::Kind::Open) {
+        ++depth;
+      } else if (e.kind == Event::Kind::Close) {
+        --depth;
+      } else {
+        continue;
+      }
+      begun = begun || depth > 0;
+      if (begun && depth <= 0) return i;
+    }
+    return events_.size();
+  }
+
   void others(std::size_t chunk) {
     const auto& c = chunks_[chunk];
     left_ = c.first.lost.empty() ? kMaxOfAll : kMaxSteps;
@@ -736,6 +762,7 @@ class Ways {
     const auto has = [](const Path& all, const Path& some) {
       return std::ranges::all_of(some, [&](const auto& x) { return std::ranges::find(all, x) != all.end(); });
     };
+    std::map<std::size_t, std::vector<bool>> seen;  // what it was before
     for (const auto g : here) {
       std::set<std::string_view> names;
       for (const auto& b : groups_[g].branches) {
@@ -744,17 +771,30 @@ class Ways {
       for (std::size_t b = 0; names.size() > 1 && b < groups_[g].branches.size() && had.size() <= kMaxParts; ++b) {
         if (groups_[g].branches[b].head.empty()) continue;
         const auto [head, of_head] = path(g, b);
+        const auto end = body_end(groups_[g]);
+        std::vector<std::size_t> in;  // the #ifs in its body, with what it has not been read with
         for (const auto h : here) {
-          if (groups_[h].begin() < groups_[g].end) continue;
+          if (groups_[h].begin() < groups_[g].end || groups_[h].at > end) continue;
+          in.push_back(h);
+          seen.try_emplace(h, seen_[h]);
+          for (std::size_t k = 0; k < groups_[h].branches.size(); ++k) seen_[h][k] = groups_[h].branches[k].empty;
+        }
+        if (in.empty()) continue;
+        for (const auto& w : had) {
+          if (has(w, head)) saw(w);
+        }
+        for (const auto h : in) {
           for (std::size_t k = 0; k < groups_[h].branches.size() && had.size() <= kMaxParts; ++k) {
-            if (groups_[h].branches[k].empty) continue;
+            if (seen_[h][k]) continue;
             auto [with, settings] = path(h, k);
             with.insert(with.end(), head.begin(), head.end());
-            if (std::ranges::none_of(had, [&](const Path& w) { return has(w, with); })) read(with, both(of_head, settings));
+            read(with, both(of_head, settings));
+            seen_[h][k] = true;
           }
         }
       }
     }
+    for (auto& [g, was] : seen) seen_[g] = std::move(was);
   }
 
   // The definition once more, with these branches.

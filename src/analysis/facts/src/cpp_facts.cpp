@@ -6,13 +6,16 @@
 #include <cctype>
 #include <cstddef>
 #include <cstring>
+#include <map>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
+#include "cpp_tokens.hpp"
 #include "definitions.hpp"
 #include "kk/analysis/analyzer.hpp"
 #include "kk/base/json_text.hpp"
@@ -466,7 +469,9 @@ class Reading {
     without_blanks(ranges, p.code);
     if (p.open > 0) add(ranges, end, end + 1 + p.open);
     ts_parser_set_included_ranges(parser_, ranges.data(), static_cast<std::uint32_t>(ranges.size()));
-    return parse();
+    auto out = parse();
+    out.lines = {static_cast<int>(point(p.code.first).row) + 1, static_cast<int>(point(p.code.second).row) + 1};
+    return out;
   }
 
  private:
@@ -521,6 +526,75 @@ class Reading {
   std::vector<std::size_t> lines_;  // where each begins
 };
 
+std::string_view own_name(std::string_view name) { return name.substr(name.rfind(':') + 1); }
+
+// Where the parser lost its way in a piece it may follow the code as it is written, by what stands around: what it has found there, and only there.
+void add_written(const Parsed& written, const std::vector<std::pair<int, int>>& lost, FileFacts& out) {
+  const auto within = [](int from, int to, const std::pair<int, int>& x) { return x.first <= from && to <= x.second; };
+  const auto bare = [](const DefFact& d) { return !d.name.contains(':'); };
+  std::vector<std::pair<int, int>> found;
+  std::set<std::pair<int, std::string>> in_class;  // the class around them was lost
+  for (const auto& d : written.facts.defs) {
+    if (std::ranges::none_of(lost, [&](const auto& x) { return within(d.from, d.to, x); })) continue;
+    if (std::ranges::any_of(written.broken, [&](const auto& x) { return within(x.first, x.second, {d.from, d.to}); })) continue;
+    const auto same = [&](const DefFact& o) { return o.kind == d.kind && o.from == d.from && own_name(o.name) == own_name(d.name); };
+    if (std::ranges::any_of(out.defs, same)) {
+      if (bare(d)) continue;
+      const bool had = std::ranges::any_of(out.defs, [&](const DefFact& o) { return same(o) && o.name == d.name; });
+      if (const auto o = std::ranges::find_if(out.defs, [&](const DefFact& x) { return same(x) && bare(x); }); !had && o != out.defs.end()) o->name = d.name;
+      if (std::erase_if(out.defs, [&](const DefFact& o) { return same(o) && bare(o); }) > 0 || !had) in_class.emplace(d.from, own_name(d.name));
+      continue;
+    }
+    // None begins in it and ends behind it, and it is none in a function.
+    const auto apart = [&](const DefFact& o) {
+      return o.to < d.from || d.to < o.from || within(o.from, o.to, {d.from, d.to}) || (within(d.from, d.to, {o.from, o.to}) && o.kind != "function");
+    };
+    if ((d.kind != "function" && d.kind != "type") || !std::ranges::all_of(out.defs, apart)) continue;
+    found.emplace_back(d.from, d.to);
+    out.defs.push_back(d);
+  }
+  const auto here = [&](int line) { return std::ranges::any_of(found, [&](const auto& x) { return within(line, line, x); }); };
+  std::map<std::pair<int, std::string>, std::size_t> symbols;
+  std::set<std::tuple<std::string, std::string, int>> refs;
+  for (std::size_t i = 0; i < out.symbols.size(); ++i) symbols.emplace(std::pair(out.symbols[i].line, out.symbols[i].name), i);
+  for (const auto& r : out.refs) refs.emplace(r.kind, r.target, r.line);
+  for (const auto& s : written.facts.symbols) {
+    const auto had = symbols.find({s.line, s.name});
+    if (had == symbols.end() && here(s.line)) out.symbols.push_back(s);
+    else if (had != symbols.end() && in_class.contains(had->first) && out.symbols[had->second].scope.empty()) out.symbols[had->second] = s;
+  }
+  for (const auto& r : written.facts.refs) {
+    if (here(r.line) && !refs.contains({r.kind, r.target, r.line})) out.refs.push_back(r);
+  }
+  std::ranges::stable_sort(out.defs, {}, &DefFact::from);
+  std::ranges::stable_sort(out.symbols, {}, &SymbolFact::line);
+  std::ranges::stable_sort(out.refs, {}, &RefFact::line);
+}
+
+// Behind a macro that stands alone, LIB_NAMESPACE_END, the parser may not see them.
+void add_includes(std::string_view code, std::vector<RefFact>& refs) {
+  std::set<int> had;
+  for (const auto& r : refs) {
+    if (r.kind == "include") had.insert(r.line);
+  }
+  const auto known = refs.size();
+  int line = 1;
+  std::size_t at = 0;
+  Tokens in(code);
+  for (Token t = in.next(true); t.kind != 0; t = in.next(true)) {
+    if (t.kind != '#') continue;
+    auto said = base::trim(code.substr(t.from + 1, t.to - t.from - 1));
+    if (!said.starts_with("include")) continue;
+    said = base::trim(said.substr(7));
+    const auto end = said.empty() ? npos : said.find(said[0] == '<' ? '>' : '"', 1);
+    if (end == npos || (said[0] != '<' && said[0] != '"')) continue;
+    line += static_cast<int>(std::ranges::count(code.substr(at, t.from - at), '\n'));
+    at = t.from;
+    if (!had.contains(line)) refs.push_back(RefFact{line, "include", std::string(said.substr(1, end - 1)), said[0] == '<'});
+  }
+  if (refs.size() > known) std::ranges::stable_sort(refs, {}, &RefFact::line);
+}
+
 }  // namespace
 
 FileFacts analyze_cpp(std::string_view text, bool api) {
@@ -532,6 +606,8 @@ FileFacts analyze_cpp(std::string_view text, bool api) {
     written = Reading(content, api).whole();
     if (ways.empty() || written.broken.empty()) return std::move(written.facts);
   }
+  const bool even = ways.front().even;
+  std::vector<std::pair<int, int>> lost;  // the lines of the pieces the parser did not follow
   std::vector<Parsed> read;
   for (std::size_t i = 0; i < ways.size(); ++i) {
     Reading one(std::move(ways[i].text), api);
@@ -539,9 +615,12 @@ FileFacts analyze_cpp(std::string_view text, bool api) {
       if (one.blank(p.code)) continue;
       read.push_back(one.piece(p, ways[i].end));
       read.back().text = i;
+      if (even && !read.back().broken.empty()) lost.push_back(read.back().lines);
     }
   }
   auto out = joined(std::move(read), open, content);
+  if (!lost.empty()) add_written(ways.front().spare ? written : Reading(content, api).whole(), lost, out);
+  add_includes(content, out.refs);
   const auto same = [](const DefFact& a, const DefFact& b) { return a.kind == b.kind && a.name == b.name && a.hash == b.hash; };
   if (!written.broken.empty() && std::ranges::equal(written.facts.defs, out.defs, same)) out.rest = std::move(written.facts.rest);  // as it was before
   return out;

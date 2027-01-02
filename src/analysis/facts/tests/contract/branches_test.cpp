@@ -408,6 +408,108 @@ TEST_CASE("branches: an #if in an #if stands in the namespaces of both") {
   CHECK(definitions("void f(int a) {\n#ifndef B\n  if (a1()) {\n#endif\n#if !defined(B) || defined(C)\n#ifndef B\n  }\n#endif\n#else\n  a2();\n#endif\n#ifdef B\n  if (a3()) {\n#endif\n#ifdef B\n  }\n#endif\n}\n") == "function f 1-18: a1 a2 a3\n");
 }
 
+// Its braces close in each branch, and the parser still loses its way: the rest of the function, or the one behind it.
+TEST_CASE("branches: an #if that cuts a statement in two costs no call and no function") {
+  for (const auto& [inner, calls] : std::vector<std::pair<std::string, std::string>>{
+           {"  if (a) {\n    a1();\n  }\n#ifdef X\n  else if (x1()) {\n    a2();\n  }\n#endif\n  else {\n    a3();\n  }\n", "a1 a2 a3 x1"},
+           {"  if (a) {\n    a1();\n  }\n#ifdef X\n  if (x1()) {\n    a2();\n  }\n#endif\n  else {\n    a3();\n  }\n", "a1 a2 a3 x1"},
+           {"  if (a\n#ifdef X\n      && x1()\n#endif\n  ) {\n    a1();\n  }\n", "a1 x1"},
+           {"  for (int i = 0;\n#ifdef X\n       i < x1();\n#else\n       i < y1();\n#endif\n       ++i) {\n    a1();\n  }\n", "a1 x1 y1"},
+           {"  run(a,\n#ifdef X\n      x1(),\n#else\n      y1(),\n#endif\n      a1());\n", "a1 run x1 y1"},
+           {"#ifdef X\n  while (x1())\n#endif\n  {\n    a1();\n  }\n", "a1 x1"},
+       }) {
+    CAPTURE(inner);
+    const auto code = "int f(int a) {\n" + inner + "  z1();\n}\n";
+    const auto n = std::to_string(std::ranges::count(code, '\n'));
+    CHECK(definitions(code + kInside).starts_with("function f 1-" + n + ": " + calls + " z1\n"));
+    std::string twice = base::replace_all(code, "int f(", "int f2(");
+    const auto defs = definitions(code + twice + "int g(int a) {\n  return b1(a);\n}\n");
+    CHECK_MESSAGE(defs.find("function f2 ") != std::string::npos, defs);
+    CHECK_MESSAGE(defs.find("function g ") != std::string::npos, defs);
+  }
+  CHECK(definitions("struct Ring {\n  int a(int n\n#ifdef X\n        , int m\n#endif\n  ) {\n    return a1();\n  }\n  int b(int n) { return b1(); }\n};\n") ==
+        "type Ring 1-10: \nfunction Ring::a 2-8: a1\nfunction Ring::b 9-9: b1\n");
+  // A list is none: {1}, #endif {2}.
+  CHECK(definitions("static struct Row rows[] = {\n  {1, a1},\n#ifdef X\n  {2, a2},\n#endif\n  {3, a3},\n};\nint g(int a) {\n  return b1(a);\n}\n").ends_with("function g 8-10: b1\n"));
+}
+
+TEST_CASE("branches: an #if that cuts the head of a definition") {
+  const std::string last = "int last(int a) { return z1(a); }\n";
+  const auto method = [](const std::string& name, const std::string& call) { return "#ifdef A\n  template <class T>\n#endif\n  int " + name + "(T a) { return " + call + "(); }\n"; };
+  CHECK(definitions("struct K {\n" + method("f", "b1") + method("g", "b2") + "};\n" + last) == "type K 1-10: \nfunction K::f 3-5: b1\nfunction K::g 7-9: b2\nfunction last 11-11: z1\n");
+  CHECK(symbols("struct K {\n" + method("f", "b1") + method("g", "b2") + "};\n" + last) == "K:1 f:5 g:9 last:11 ");
+  // A body in each branch.
+  const std::string bodies = "#ifdef A\n  { return b1(); }\n#else\n  { return b2(); }\n#endif\n";
+  CHECK(definitions("int f(int a)\n" + bodies + last) == "function f 1-5: b1 b2\nfunction last 7-7: z1\n");
+  CHECK(definitions("struct K {\n  int f(int a) const\n" + bodies + "  int g() { return b3(); }\n};\n" + last) ==
+        "type K 1-9: \nfunction K::f 2-6: b1 b2\nfunction K::g 8-8: b3\nfunction last 10-10: z1\n");
+  // What a constructor begins with.
+  CHECK(definitions("K::K(int p)\n    : a_(p),\n#ifdef A\n      b_(p),\n#endif\n      c_(p) {\n  b1();\n}\n" + last) == "function K::K 1-8: b1\nfunction last 9-9: z1\n");
+  for (const std::string heads : {"K::K(int a) : x{a}\n#else\nK::K() : x{0}\n", "K::K(int a) : x(a)\n#else\nK::K() : x(0)\n"}) {
+    CHECK(definitions("#ifdef A\n" + heads + "#endif\n{\n  b1();\n}\n" + last) == "function K::K 2-8: b1\nfunction last 9-9: z1\n");
+  }
+  CHECK(definitions("K::K(int p) :\n    a{ 1 },\n#ifdef A\n    c{ p }\n#else\n    c{ 2 }\n#endif\n{\n  b1();\n}\n" + last) == "function K::K 1-10: b1\nfunction last 11-11: z1\n");
+  // Parameters, one more with A.
+  CHECK(definitions("int f(int a,\n#ifdef A\n      int b)\n#else\n      long b, int c)\n#endif\n{\n  return b1();\n}\n" + last) == "function f 1-9: b1\nfunction last 10-10: z1\n");
+}
+
+TEST_CASE("branches: an #if that cuts a list of values") {
+  CHECK(definitions("int f(int a) {\n  S v{\n    1,\n#ifdef A\n    b1(),\n#else\n    {2, 3},\n#endif\n  };\n  return b2(v);\n}\nint last(int a) { return z1(a); }\n") ==
+        "function f 1-11: b1 b2\nfunction last 12-12: z1\n");
+}
+
+TEST_CASE("branches: behind an #if whose branches end with a type its statement goes on") {
+  CHECK(symbols("#if C\nint f(void)\n{\n  a1();\n}\nstruct E { int a; }\n#else\nint f(void)\n{\n#ifdef B\n  a2();\n}\n#else\n  a3();\n}\n#endif\nstruct E { int b; }\n#endif\n;\nint last(void) { return 1; }\n") ==
+        "f:2 E:6 f:8 E:17 last:20 ");
+}
+
+TEST_CASE("branches: an #if in the #if behind a namespace with two names stands in the one it is compiled with") {
+  const auto f = analysis::analyze_cpp("#ifdef A\nnamespace n1 {\n#else\nnamespace n2 {\n#endif\n#if !defined(A) || defined(C)\n#ifndef C\nint f(int n) { return n; }\n#endif\n#endif\n}\n", true);
+  REQUIRE(f.symbols.size() == 1);
+  CHECK(f.symbols[0].scope == "n2");
+}
+
+TEST_CASE("branches: two heads the parser reads in different ways go with every branch of the body") {
+  const std::string body = "{\n#ifdef C\n  if (d1()) {\n#else\n  while (d2()) {\n#endif\n    b1();\n  }\n}\n";
+  CHECK(definitions("#ifdef A\nint f(a) int a;\n#else\nint f(int a)\n#endif\n" + body).ends_with(": b1 d1 d2\n"));
+  CHECK(definitions("#ifdef A\nbool K::operator==(const K& o) const\n#else\nbool K::operator!=(const K& o) const\n#endif\n" + body) ==
+        "function K::operator== 2-14: b1 d1 d2\nfunction K::operator!= 4-14: b1 d1 d2\n");
+}
+
+TEST_CASE("branches: the calls of a branch with which no braces close are found too") {
+  CHECK(definitions("int f(int a)\n{\n#ifdef H\n  if (a & 1) {\n#  ifdef D\n    return b1();\n  }\n#  else\n    return b2();\n#  endif\n#endif\n  return b3();\n}\nint last(int a) { return z1(a); }\n")
+            .starts_with("function f 1-13: b1 b2 b3"));
+}
+
+// LIB_END alone is no statement somebody has cut: the guard of a header is no choice.
+TEST_CASE("branches: a macro at the end of an #if cuts nothing, and the #includes behind one are found") {
+  const auto includes = [](const std::string& text) {
+    std::string out;
+    for (const auto& r : analysis::analyze_cpp(text, true).refs) {
+      if (r.kind == "include") out += r.target + ":" + std::to_string(r.line) + (r.system ? "s " : " ");
+    }
+    return out;
+  };
+  const std::string head = "#ifndef LIB_H\n#define LIB_H\nLIB_BEGIN\nLIB_OLD(use_other) int f(int a);\n";
+  CHECK(symbols(head + "LIB_END\n#endif\n") == "f:4 ");
+  CHECK(symbols(head + "LIB_DECLARE(x)\n#endif\n") == "f:4 ");
+  CHECK(includes("#include <a.h>\n" + kInside + "LIB_END\n\n#ifdef B\n#pragma warning(pop)\n#endif\n\n#include \"b/c.h\"\n#  include <d.hpp>  // what for\n") == "a.h:1s b/c.h:19 d.hpp:20s ");
+  CHECK(includes(kInside + "static int t[] = {\n  1,\n#include \"b/c.h\"\n  2};\nvoid g(void) {\n  h(\n#include \"d.h\"\n  );\n}\n") == "b/c.h:14 d.h:18 ");
+}
+
+TEST_CASE("branches: a class whose name stands behind a macro with brackets, or behind a template with values, in an #if or around one") {
+  const std::string body = "  int set(int a) { return b1(a); }\n  int get() { return b2(); }\n};\nint last(int a) { return z1(a); }\n";
+  CHECK(definitions("class LIB_ONLY(LIB_API) K\n{\n  static constexpr bool always =\n#ifdef A\n      true\n#else\n      false\n#endif\n      ;\n" + body) ==
+        "type K 1-12: \nfunction K::set 10-10: b1\nfunction K::get 11-11: b2\nfunction last 13-13: z1\n");
+  CHECK(definitions("template <class T, class L =\n#ifndef A\n  typename either<is<T>::value, one<T>, void>::type,\n#else\n  void,\n#endif\n  class M = void>\nclass K : public B {\n" + body) ==
+        "type K 1-11: \nfunction K::set 9-9: b1\nfunction K::get 10-10: b2\nfunction last 12-12: z1\n");
+}
+
+TEST_CASE("branches: what the parser follows only as it is written is not lost") {
+  // A part of a class, where a list goes on in an #if.
+  CHECK(definitions("#ifndef A\n  , r_(r)\n  virtual ~K() {\n    b1();\n  }\n#endif\nprotected:\n#ifndef B\n  void first() {\n    b2();\n  }\n#endif\n") == "function ~K 3-5: b1\nfunction first 9-11: b2\n");
+}
+
 TEST_CASE("branches: what was made to take long takes no longer than the code is long") {
   const auto begin = std::chrono::steady_clock::now();
   const auto line = [](const std::string& when) { return symbols("#if " + when + "\nint x(int a);\n#endif\n" + kInside); };
@@ -430,5 +532,13 @@ TEST_CASE("branches: what was made to take long takes no longer than the code is
     ends += "#endif\n";
   }
   CHECK(definitions("int f(int a) {\n" + nested + "  {\n" + ends + "  }\n}\n").starts_with("function f 1-"));
+  std::string body, members;
+  for (int i = 0; i < 200; ++i) {
+    const auto n = std::to_string(i);
+    body += "#ifdef N" + n + "\n  if (a()) {\n#else\n  while (b()) {\n#endif\n    c" + n + "();\n  }\n";
+    members += "#ifdef N" + n + "\n  template <class T>\n#endif\n  int m" + n + "(T a) { return b" + n + "(); }\n";
+  }
+  CHECK(definitions("#ifdef A\nint f(a) int a;\n#else\nint f(int a)\n#endif\n{\n" + body + "}\n").find(" c199") != std::string::npos);
+  CHECK(definitions("struct K {\n" + members + "};\n").find("K::m199 799-801: b199\n") != std::string::npos);
   CHECK(std::chrono::steady_clock::now() - begin < std::chrono::seconds(60));  // 6 s where this was written, without optimization
 }

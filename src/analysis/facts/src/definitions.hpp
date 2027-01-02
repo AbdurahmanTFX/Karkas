@@ -90,6 +90,7 @@ struct Way {
   std::size_t end = 0;  // of the code: behind it stand a line end and "}" enough for the namespaces of any piece
   std::vector<Piece> pieces;
   bool spare = false;  // the parser finds its way through the code as it is written, or nearly: this one is for where it does not
+  bool even = false;   // every #if closes what it opens: as it is written the code has the same definitions, if the parser follows it
 };
 // The code as the preprocessor hands it on, with one branch of each such #if: to the parser "#ifdef A\n if (a) {\n#else\n if (b) {\n#endif" opens
 // two braces, and the function around it has no end. Of two #ifs with the same condition the same branch is kept. The first text is the whole
@@ -102,6 +103,7 @@ struct Parsed {
   std::vector<ByteSpan> bytes;
   std::vector<std::pair<int, int>> broken;
   std::size_t text = 0;  // it is this one of them, or a piece of it
+  std::pair<int, int> lines{};  // of a piece
 };
 // What the texts hold, each thing once. `code` is what was read.
 FileFacts joined(std::vector<Parsed> ways, const std::vector<Conditional>& open, std::string_view code);

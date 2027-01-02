@@ -78,7 +78,7 @@ FileFacts joined(std::vector<Parsed> ways, const std::vector<Conditional>& open,
     const auto at = std::ranges::find_if(it->second, [&](std::size_t i) { return defs[i].way != way && meet(defs[i].fact, d.from, d.to); });
     return at == it->second.end() ? nullptr : &defs[*at];
   };
-  for (auto& [w, bytes, broken, way] : ways) {
+  for (auto& [w, bytes, broken, way, lines] : ways) {
     for (std::size_t i = 0; i < w.defs.size(); ++i) {
       auto& d = w.defs[i];
       const bool whole = std::ranges::none_of(broken, [&](const std::pair<int, int>& x) { return d.from <= x.first && x.second <= d.to; });

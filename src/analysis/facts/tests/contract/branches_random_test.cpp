@@ -55,7 +55,7 @@ class Program {
 
   void step(int depth) {
     const auto a = ask();
-    switch (depth > 0 ? below(8) : 0) {
+    switch (depth > 0 ? below(10) : 0) {
       case 1:  // it opens in both
         begin(a), add("  if (" + call() + ") {"), add("#else"), add("  while (" + call() + ") {"), add("#endif");
         steps(depth - 1);
@@ -89,7 +89,24 @@ class Program {
         begin(a), add("  }"), add("#endif"), add("#else");
         steps(depth - 1);
         return begin(a), add("  }"), add("#endif"), add("#endif");
+      case 8: return cut(depth);
       default: return statement();
+    }
+  }
+
+  // The braces close in every branch, and the #if cuts a statement in two.
+  void cut(int depth) {
+    const auto body = [&] { steps(depth - 1), add("  }"); };
+    switch (below(6)) {
+      case 0:
+        add("  if (" + call() + ") {"), body();
+        begin(ask()), add("  else if (" + call() + ") {"), body(), add("#endif");
+        return add("  else {"), body();
+      case 1: return add("  if (" + call()), begin(ask()), add("      && " + call()), add("#endif"), add("  ) {"), body();
+      case 2: return add("  for (int i = 0;"), begin(ask()), add("       i < " + call() + ";"), add("#else"), add("       i > " + call() + ";"), add("#endif"), add("       ++i) {"), body();
+      case 3: return add("  Values v{"), add("      1,"), begin(ask()), add("      " + call() + ","), add("#else"), add("      {2, 3},"), add("#endif"), add("  };");
+      case 4: return begin(ask()), add("  if (" + call() + ")"), add("#else"), add("  while (" + call() + ")"), add("#endif"), add("  {"), body();
+      default: return add("  run(" + call() + ","), begin(ask()), add("      " + call() + ","), add("#endif"), add("      " + call() + ");");
     }
   }
 
@@ -106,12 +123,20 @@ class Program {
   // One that has more than its body in braces, or its brace behind an #endif.
   void other_function() {
     const auto f = name("f"), s = name("S");
-    switch (below(6)) {
+    switch (below(10)) {
       case 0: add(s + "::" + s + "(int n) : a{n} {"); break;
       case 1: add(s + "::" + s + "(int n)"), add("    : a{n}"), add("    , b(" + call() + ")"), add("    , c{1} {"); break;
       case 2: add("int " + f + "(Values v = Values{}"), add("    , int n = 2) {"); break;
       case 3: begin(ask()), add("int " + f + "(int n)"), add("#else"), add("int " + f + "(long n)"), add("#endif"), add("{"); break;
       case 4: add("int " + f + "(int n)"), begin(ask()), add("    noexcept"), add("#endif"), add("{"); break;
+      case 5: add("int " + f + "(int n"), begin(ask()), add("    , long m = " + call()), add("#endif"), add(") {"); break;
+      case 6: begin(ask()), add(s + "::" + s + "(int n) : a{n}"), add("#else"), add(s + "::" + s + "() : a{1}"), add("#endif"), add("{"); break;
+      case 7: add(s + "::" + s + "(int n)"), add("    : a(n),"), begin(ask()), add("      b(n),"), add("#endif"), add("      c{n} {"); break;
+      case 8: {  // a body in each branch
+        add("int " + f + "(int n) const"), begin(ask()), add("{"), steps(1), add("}"), add("#else"), add("{");
+        steps(1);
+        return add("}"), add("#endif");
+      }
       default:
         add("int " + f + "(int n) try {");
         steps(2);
@@ -123,10 +148,16 @@ class Program {
 
   void type() {
     const auto t = name("T");
-    switch (below(4)) {
+    switch (below(6)) {
       case 0: return add("typedef enum"), add("{"), add("  X" + t), add("}"), add(t + ";");
       case 1: return add("template <class T> concept " + t + " = requires(T t) { t.a(); };");
       case 2: return add("extern int " + name("g") + "(int n) LIB_PURE;");
+      case 4: {
+        add("struct " + t + " {");
+        for (int i = 0; i < 2; ++i) begin(ask()), add("  template <class T>"), add("#endif"), add("  int " + name("f") + "(T n) { return " + call() + "; }");
+        return add("};");
+      }
+      case 3: return add("class " + t), begin(ask()), add("    : public Base"), add("#endif"), add("{"), function(), add("};");
       default: add("class " + t + " : public Base<int> {"), function(), other_function(), add("};");
     }
   }
@@ -204,6 +235,7 @@ std::string with(const std::vector<std::string>& lines, int setting) {
 struct Seen {
   std::map<std::string, std::set<std::string>> functions;             // with their calls
   std::map<std::pair<std::string, int>, std::set<std::string>> symbols;  // with their scopes
+  std::set<std::pair<std::string, int>> calls;                        // with their lines
 };
 
 void look(const std::string& code, Seen& out) {
@@ -212,6 +244,9 @@ void look(const std::string& code, Seen& out) {
     if (d.kind == "function") out.functions[d.name].insert(d.calls.begin(), d.calls.end());
   }
   for (const auto& s : facts.symbols) out.symbols[{s.name, s.line}].insert(s.scope);
+  for (const auto& r : facts.refs) {
+    if (r.kind == "call") out.calls.insert({r.target, r.line});
+  }
 }
 
 // What no setting has may be there all the same: #ifdef A in an #ifndef A is read as any other code.
@@ -231,6 +266,9 @@ std::string differences(const Seen& is, const Seen& want) {
     const auto s = is.symbols.find(at);
     if (s == is.symbols.end()) out += at.first + ":" + std::to_string(at.second) + " is missing\n";
     else if (!scopes.contains(*s->second.begin())) out += at.first + ":" + std::to_string(at.second) + " is in [" + *s->second.begin() + "], not in [" + *scopes.begin() + "]\n";
+  }
+  for (const auto& c : want.calls) {
+    if (!is.calls.contains(c)) out += "no call of " + c.first + " in line " + std::to_string(c.second) + "\n";
   }
   return out;
 }
