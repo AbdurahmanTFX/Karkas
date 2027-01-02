@@ -385,9 +385,10 @@ bool in_number(std::string_view s, std::size_t p) {
 // A #define without a value, from behind the word to the end of its last line: the parser takes blanks at the end of the line
 // together with that end, and the next line of code for the value. So they go before the name, or into the comment behind it.
 void end_at_name(std::string& s, std::size_t from, std::size_t to) {
-  const auto name = std::min(s.find_first_not_of(" \t", from), to);
+  constexpr std::string_view kBlank = " \t\f\v";
+  const auto name = std::min(s.find_first_not_of(kBlank, from), to);
   auto end = name;
-  while (end < to && (std::isalnum(static_cast<unsigned char>(s[end])) != 0 || s[end] == '_')) ++end;
+  while (end < to && (std::isalnum(static_cast<unsigned char>(s[end])) != 0 || s[end] == '_' || s[end] == '$' || static_cast<unsigned char>(s[end]) >= 0x80)) ++end;
   if (end == name) return;
   if (end < to && s[end] == '(') end = std::min(s.find(')', end), to) + 1;
   std::vector<std::size_t> joints;    // each "\\" that goes on with the next line
@@ -398,7 +399,7 @@ void end_at_name(std::string& s, std::size_t from, std::size_t to) {
       if (past == std::string::npos || past + 2 > to) return;
       if (line == to) close = past;
       i = past + 2;
-    } else if (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\\' || s[i] == '\n') {
+    } else if (kBlank.contains(s[i]) || s[i] == '\r' || s[i] == '\\' || s[i] == '\n') {
       if (s[i] == '\\') joints.push_back(i);
       if (s[i] == '\n') line = std::min(line, i);
       ++i;
@@ -568,15 +569,26 @@ void add_written(const Parsed& written, const std::vector<std::pair<int, int>>& 
   const auto within = [](int from, int to, const std::pair<int, int>& x) { return x.first <= from && to <= x.second; };
   const auto bare = [](const DefFact& d) { return !d.name.contains(':'); };
   // The parser may not see where the class before it ends.
+  std::map<std::pair<int, std::string>, int> ends;  // of each class: its line, its name without what it is in, and its end
+  for (const auto& o : out.defs) {
+    if (o.kind != "type") continue;
+    auto& end = ends[{o.from, std::string(own_name(o.name))}];
+    end = std::max(end, o.to);
+  }
+  std::map<std::string, std::vector<std::pair<int, int>>, std::less<>> classes;
+  for (const auto& d : written.facts.defs) {
+    if (d.kind == "type") classes[d.name].emplace_back(d.from, d.to);
+  }
   const auto outside = [&](const DefFact& d) {
-    const auto of = std::string_view(d.name).substr(0, bare(d) ? 0 : d.name.rfind("::"));
-    bool known = false;
-    for (const auto& o : out.defs) {
-      if (o.kind != "type" || o.name != of) continue;
-      if (within(d.from, d.to, {o.from, o.to})) return false;
-      known = true;
-    }
-    return known;
+    if (bare(d)) return false;
+    const auto of = std::string_view(d.name).substr(0, d.name.rfind("::"));
+    const auto it = classes.find(of);
+    if (it == classes.end()) return false;
+    return std::ranges::any_of(it->second, [&](const auto& x) {
+      if (!within(d.from, d.to, x)) return false;
+      const auto end = ends.find({x.first, std::string(own_name(of))});
+      return end != ends.end() && end->second < d.to;
+    });
   };
   std::vector<std::pair<int, int>> found;
   std::set<std::pair<int, std::string>> in_class;  // the class around them was lost

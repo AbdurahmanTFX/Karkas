@@ -468,10 +468,13 @@ void plain_tries(std::string& code) {
     return t.kind == 'w' && in_capitals(w) && w.ends_with(what) && w.size() > what.size() && w[w.size() - what.size() - 1] == '_';
   };
   const auto write = [&](const Token& t, std::string_view what) { code.replace(t.from, t.to - t.from, std::string(what) + std::string(t.to - t.from - what.size(), ' ')); };
+  static const WordSet kNamed = {"class", "struct", "union", "enum", "namespace"};
   std::vector<Block> open;
   std::vector<std::pair<Token, std::string_view>> found;
   Tokens in(code);
+  bool named = false;  // by the word before it
   for (Token t = in.next(); t.kind != 0; t = in.next()) {
+    const bool is_name = std::exchange(named, t.kind == 'w' && kNamed.contains(std::string_view(code).substr(t.from, t.to - t.from)));
     if (t.kind == '{') {
       open.emplace_back();
     } else if (t.kind == '}' && !open.empty()) {
@@ -496,7 +499,7 @@ void plain_tries(std::string& code) {
       if (block.caught && ends_with(word, "CATCH_END")) found.push_back({word, ""});
       else if (block.caught && ends_with(word, "END_CATCH")) found.push_back({word, ""});
       in.go(behind);
-    } else if (ends_with(t, "TRY")) {
+    } else if (!is_name && ends_with(t, "TRY")) {
       const auto behind = in.at();
       if (in.next().kind == '{') open.push_back({.word = t.from});
       else in.go(behind);
@@ -526,26 +529,42 @@ void end_statements(std::string& code) {
     const auto line = code.rfind('\n', t.from);
     return line != npos && code.find_first_not_of(" \t", line + 1) == t.from;
   };
+  static const WordSet kTypes = {"class", "struct", "union", "enum"};
   std::vector<Token> found;
-  std::vector<bool> values;  // for each open brace: a list of values, where LIB_ROW is one of them
-  char before = ';';         // a macro counts as one
+  enum class Open { statements, members, values };  // in a class LIB_SETUP { ... } is a function, in a list of values LIB_ROW one of them
+  std::vector<Open> open;
+  bool type = false, array = false;  // class, struct, ... since the statement began; the last [ belongs to a name, and to no lambda
+  char before = ';';                 // a macro counts as one
   Tokens in(code);
   Token t = in.next();
   while (t.kind != 0) {
     const Token next = in.next();
-    if (t.kind == '{') values.push_back(before == '=' || before == ',' || before == '(' || (!values.empty() && values.back() && before != ')' && before != ']'));
-    if (t.kind == '}' && !values.empty()) values.pop_back();
+    const auto word = t.kind == 'w' ? view(t) : std::string_view();
+    if (t.kind == '{') {
+      const bool inner = !open.empty() && open.back() == Open::values && before != ')' && before != ']';
+      if (before == '=' || before == ',' || before == '(' || (before == ']' && array) || inner) open.push_back(Open::values);
+      else open.push_back(type && before != ')' ? Open::members : Open::statements);
+    }
+    if (t.kind == '}' && !open.empty()) open.pop_back();
+    if (t.kind == '{' || t.kind == '}' || t.kind == ';') type = false;
+    else type = type || (before != '<' && before != ',' && kTypes.contains(word));
+    if (t.kind == '[') array = before == 'w' || (before == ']' && array);
     const bool begins = before == ';' || before == '{' || before == '}';
     const bool goes_on = next.kind == '{' || (next.kind == '}' && before != '{') || (next.kind == 'w' && kNext.contains(view(next)));
-    const bool alone = !values.empty() && !values.back() && begins && goes_on && loud(t) && begins_line(t) && std::string_view(code).substr(t.to, next.from - t.to).contains('\n');
+    const bool alone = !open.empty() && open.back() == Open::statements && begins && goes_on && loud(t) && begins_line(t) && std::string_view(code).substr(t.to, next.from - t.to).contains('\n');
     if (alone) found.push_back(t);
-    before = alone ? ';' : t.kind;
+    before = alone ? ';' : word == "return" ? '=' : t.kind;
     t = next;
   }
-  for (const auto& m : found) {  // in a blank behind it, or in its own place: every place stays where it was
+  for (const auto& m : found) {  // in a blank behind it or before it, or in its own place: every place stays where it was
     const auto space = code.find_first_not_of("\r\n", m.to);
-    if (space != npos && (code[space] == ' ' || code[space] == '\t')) code[space] = ';';
-    else code.replace(m.from, m.to - m.from, ";" + std::string(m.to - m.from - 1, ' '));
+    if (space != npos && (code[space] == ' ' || code[space] == '\t')) {
+      code[space] = ';';
+    } else if (m.from > 0 && (code[m.from - 1] == ' ' || code[m.from - 1] == '\t')) {
+      code.replace(m.from - 1, m.to - m.from + 1, code.substr(m.from, m.to - m.from) + ";");
+    } else {
+      code.replace(m.from, m.to - m.from, ";" + std::string(m.to - m.from - 1, ' '));
+    }
   }
 }
 

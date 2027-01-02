@@ -33,6 +33,8 @@ struct Joined {
   ByteSpan bytes;
   std::size_t way = 0;  // the last text it was in
   bool whole = true;  // in one of them the parser followed all of it
+  std::pair<std::size_t, std::size_t> said;  // where its name comes from: which of the read, and which of its definitions
+  std::vector<std::size_t> texts;  // it was in
 };
 
 // What stands in `of` and in none of `holes`, without comments and with `own` left out: the hash of code that no single text has as it is.
@@ -95,52 +97,60 @@ bool leaves_out(std::string_view name, std::string_view full) {
 
 // In one of the texts the parser may lose the class around a definition, or not see where the class before it ends. So one definition has two
 // names, and right is the one whose class is around it.
-void name_once(std::vector<Joined>& defs) {
+void name_once(std::vector<Joined>& defs, const std::vector<Parsed>& ways) {
   std::vector<std::size_t> order(defs.size());
   std::iota(order.begin(), order.end(), std::size_t{0});
   std::ranges::stable_sort(order, [&](std::size_t a, std::size_t b) {  // a class before what is in it
     return std::pair(defs[a].bytes.first, defs[b].bytes.second) < std::pair(defs[b].bytes.first, defs[a].bytes.second);
   });
-  std::map<std::tuple<int, std::string, std::string>, std::vector<std::size_t>> at;
-  std::map<std::string, std::vector<std::size_t>, std::less<>> types;
-  std::set<std::string, std::less<>> wrong;  // names of classes
+  std::map<std::tuple<int, std::string, std::string>, std::vector<std::size_t>> at;  // by their line, their kind and their last name
   std::vector<bool> gone(defs.size());
-  const auto fits = [&](const std::string& name, const Joined& d) {
-    const auto cut = name.rfind("::");
-    if (cut == std::string::npos) return false;
-    const auto of = std::string_view(name).substr(0, cut);
-    bool known = wrong.contains(of);
-    if (const auto it = types.find(of); it != types.end()) {
-      for (const auto t : it->second) {
-        if (defs[t].fact.name != of) continue;
-        if (defs[t].fact.from <= d.fact.from && d.fact.to <= defs[t].fact.to) return true;
-        known = true;
-      }
+  // The name by what its class is called and where it ends now that all texts are read. None: it ends before.
+  const auto in_class = [&](const Joined& d) -> std::string {
+    const auto cut = d.fact.name.rfind("::");
+    if (cut == std::string::npos) return {};
+    const auto& there = ways[d.said.first].facts.defs;
+    const auto& as = there[d.said.second];
+    const auto of = std::string_view(d.fact.name).substr(0, cut);
+    const DefFact* around = nullptr;
+    for (const auto& t : there) {
+      if (t.kind == "type" && t.name == of && t.from <= as.from && as.to <= t.to && (around == nullptr || t.from > around->from)) around = &t;
     }
-    return !known;
+    if (around == nullptr) return d.fact.name;  // the parser lost it there too, but not its name
+    const auto now = at.find({around->from, "type", std::string(last_part(of))});
+    if (now == at.end()) return d.fact.name;
+    for (const auto i : now->second) {
+      const auto& t = defs[i].fact;
+      if (t.from <= d.fact.from && d.fact.to <= t.to) return t.name + d.fact.name.substr(cut);
+    }
+    return {};
+  };
+  const auto other_texts = [](const Joined& a, const Joined& b) {  // two of one text are two
+    return std::ranges::none_of(a.texts, [&](std::size_t t) { return std::ranges::binary_search(b.texts, t); });
   };
   for (const auto i : order) {
     auto& d = defs[i];
     auto& twins = at[{d.fact.from, d.fact.kind, std::string(last_part(d.fact.name))}];
     const auto twin = std::ranges::find_if(twins, [&](std::size_t o) {
-      return d.bytes.first < defs[o].bytes.second && defs[o].bytes.first < d.bytes.second && (leaves_out(d.fact.name, defs[o].fact.name) || leaves_out(defs[o].fact.name, d.fact.name));
+      return d.bytes.first < defs[o].bytes.second && defs[o].bytes.first < d.bytes.second && other_texts(d, defs[o]) &&
+             (leaves_out(d.fact.name, defs[o].fact.name) || leaves_out(defs[o].fact.name, d.fact.name));
     });
     if (twin == twins.end()) {
       twins.push_back(i);
-      if (d.fact.kind == "type") types[d.fact.name].push_back(i);
       continue;
     }
     auto& o = defs[*twin];
     const bool fuller = d.fact.name.size() > o.fact.name.size();
-    const auto& full = fuller ? d : o;
     const auto& part = fuller ? o : d;
-    const auto right = fits(full.fact.name, full.whole ? full : part) ? full.fact.name : part.fact.name;
-    if (d.fact.kind == "type") {
-      wrong.insert(right == full.fact.name ? part.fact.name : full.fact.name);
-      if (right != o.fact.name) types[right].push_back(*twin);
-    }
+    auto name = in_class(fuller ? d : o);
+    if (name.empty()) name = in_class(part);
+    if (name.empty()) name = part.fact.name;
+    if (fuller) o.said = d.said;
     merge(o, d.fact, d.bytes, d.whole);
-    o.fact.name = right;
+    std::vector<std::size_t> texts;
+    std::ranges::merge(o.texts, d.texts, std::back_inserter(texts));
+    o.texts = std::move(texts);
+    o.fact.name = std::move(name);
     gone[i] = true;
   }
   std::size_t i = 0;
@@ -164,9 +174,9 @@ FileFacts joined(std::vector<Parsed> ways, const std::vector<Conditional>& open,
   FileFacts out;
   std::vector<Joined> defs;
   std::map<std::string, std::vector<std::size_t>, std::less<>> by_name;
-  const auto put = [&](const DefFact& d, const ByteSpan& bytes, std::size_t way, bool whole) {
+  const auto put = [&](const DefFact& d, const ByteSpan& bytes, std::size_t way, bool whole, std::pair<std::size_t, std::size_t> said) {
     by_name[d.kind + " " + d.name].push_back(defs.size());
-    defs.push_back({d, bytes, way, whole});
+    defs.push_back({d, bytes, way, whole, said, {way}});
   };
   const auto same = [&](const DefFact& d, std::size_t way) -> Joined* {
     const auto it = by_name.find(d.kind + " " + d.name);
@@ -174,20 +184,22 @@ FileFacts joined(std::vector<Parsed> ways, const std::vector<Conditional>& open,
     const auto at = std::ranges::find_if(it->second, [&](std::size_t i) { return defs[i].way != way && meet(defs[i].fact, d.from, d.to); });
     return at == it->second.end() ? nullptr : &defs[*at];
   };
-  for (auto& [w, bytes, broken, way, lines] : ways) {
+  for (std::size_t n = 0; n < ways.size(); ++n) {
+    const auto& [w, bytes, broken, way, lines] = ways[n];
     for (std::size_t i = 0; i < w.defs.size(); ++i) {
-      auto& d = w.defs[i];
+      const auto& d = w.defs[i];
       const bool whole = std::ranges::none_of(broken, [&](const std::pair<int, int>& x) { return d.from <= x.first && x.second <= d.to; });
       auto* j = same(d, way);
       if (j == nullptr) {
-        put(d, bytes[i], way, whole);
+        put(d, bytes[i], way, whole, {n, i});
         continue;
       }
       merge(*j, d, bytes[i], whole);
       j->way = way;
+      if (j->texts.back() != way) j->texts.push_back(way);
     }
   }
-  name_once(defs);
+  name_once(defs, ways);
   // A definition such an #if stands in, or that begins in one: no text has all of it. Its hash is that of its code, with the lines of the #if and
   // without the other definitions in it. What stands in the #if and in no definition is hashed with the rest of the file.
   const auto in = [](const ByteSpan& a, const ByteSpan& b) { return b.first <= a.first && a.second <= b.second; };

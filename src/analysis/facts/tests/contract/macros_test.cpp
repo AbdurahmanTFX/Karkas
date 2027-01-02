@@ -5,6 +5,7 @@
 #include <string>
 
 #include "kk/analysis/cpp_facts.hpp"
+#include "kk/base/text.hpp"
 
 using namespace kk;
 
@@ -239,6 +240,27 @@ TEST_CASE("macros: one that is a statement of its own, without a semicolon, does
         "data t 1-7: LIB_CAST A B Fn LIB_ROW_ONE Row doc one two\nfunction f 8-8: b1\n");
 }
 
+TEST_CASE("macros: one that stands alone in a class before a block is a head, and none is lost to its semicolon") {
+  const auto found = [](const std::string& text) {
+    std::string out;
+    for (const auto& d : analysis::analyze_cpp(text, true).defs) out += d.kind + " " + d.name + " " + std::to_string(d.from) + "-" + std::to_string(d.to) + ": " + base::join(d.uses, " ") + "\n";
+    return out;
+  };
+  CHECK(found("class T {\n  SETUP\n  {\n    g1();\n  }\n  int f() { return g2(); }\n};\n") == "type T 1-7: SETUP\nfunction T::f 6-6: T\n");
+  CHECK(found("template <class T> void f(T a) noexcept {\n  LIB_LOCK\n  {\n    g1();\n  }\n  LIB_UNLOCK\n}\n") == "function f 1-7: LIB_LOCK LIB_UNLOCK\n");
+  // Nothing behind the macro is blank: it gives up a blank before it.
+  CHECK(found("int f(int a) {\n  g(a);\n  LIB_UNLOCK\n}\n") == "function f 1-4: LIB_UNLOCK\n");
+  CHECK(found("static const R u[] {\n  {1, 2},\n  {3, 4}\n  ROW_A\n};\nint f() { return 1; }\n") == "data u 1-5: R ROW_A\nfunction f 6-6: \n");
+}
+
+TEST_CASE("macros: a type named like a try, and a function named like a catch, keep their names") {
+  const auto f = analysis::analyze_cpp("enum LIB_TRY { A }\nLIB_CATCH(int a) { return g1(a); }\nint last() { return 1; }\n", true);
+  for (const auto& d : f.defs) {
+    CAPTURE(d.name);
+    CHECK((d.name != "try" && d.name != "catch"));
+  }
+}
+
 // The parser takes the blanks behind the name together with the end of the line, and the next line for the value.
 TEST_CASE("macros: a #define without a value does not take the next line, whatever blanks and comments end its own") {
   const std::string next = "int f(int a) { return b1(a); }\nint last() { return z1(); }\n";
@@ -248,7 +270,7 @@ TEST_CASE("macros: a #define without a value does not take the next line, whatev
     for (const auto& d : f.defs) out += d.kind + " " + d.name + " " + std::to_string(d.from) + "-" + std::to_string(d.to) + " ";
     return out + std::to_string(f.symbols.size());
   };
-  for (const std::string line : {"#define NO_TTY // Can't use stdout\n", "#define NO_TTY \n", "#define NO_TTY\t \r\n", "  #  define NO_TTY(a, b)  \n", "#define NO_TTY /* a */  \n", "#define NO_TTY  // a */\n"}) {
+  for (const std::string line : {"#define NO_TTY // Can't use stdout\n", "#define NO_TTY \n", "#define NO_TTY\t \r\n", "  #  define NO_TTY(a, b)  \n", "#define NO_TTY /* a */  \n", "#define NO_TTY  // a */\n", "#define NO_TTY \f\n", "#define NO_TTY\v \n", "#define NO$TTY \n", "#define NO_\xd0\x96 \n"}) {
     CAPTURE(line);
     CHECK(found(line) == "function f 2-2 function last 3-3 2");
   }

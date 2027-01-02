@@ -516,6 +516,10 @@ TEST_CASE("branches: a head in capitals with its body in the branches is a funct
   CHECK(definitions("VOID CALLBACK TIMERPROC(HWND W, UINT_PTR I)\n#if E\n;\n#else\n{\n  n(W);\n}\n#endif\n" + last) == "function TIMERPROC 1-7: n\nfunction g 9-9: h\n");
   CHECK(definitions("struct RGB\n{\n  RGB()\n#if E\n  { m(); }\n#else\n  { n(); }\n#endif\n  " + last + "};\n") == "type RGB 1-10: \nfunction RGB::RGB 3-7: m n\nfunction RGB::g 9-9: h\n");
   CHECK(definitions("struct K\n{\n  K()\n#if E\n  = default;\n#else\n  {}\n#endif\n  " + last + "};\n") == "type K 1-10: \nfunction K::K 3-7: \nfunction K::g 9-9: h\n");
+  // With a macro behind the parameters.
+  CHECK(definitions("struct RGB {\n  RGB() NOEX\n#if E\n  = default;\n#else\n  { m(); }\n#endif\n  " + last + "};\n") == "type RGB 1-9: \nfunction RGB::RGB 2-6: m\nfunction RGB::g 8-8: h\n");
+  CHECK(definitions("VOID ABC() NOEX\n" + bodies + last) == "function ABC 1-9: f k\nfunction g 11-11: h\n");
+  CHECK(definitions("struct K {\n  CX K() NOEX\n#if E\n  = default;\n#else\n  : a(f()) { m(); }\n#endif\n  " + last + "};\n") == "type K 1-9: \nfunction K::K 2-6: f m\nfunction K::g 8-8: h\n");
   // In a function a macro stands before a block in each branch.
   CHECK(definitions("int f(int a) {\n  LOCK(a)\n#if E\n  { m(); }\n#else\n  { n(); }\n#endif\n  return 1;\n}\n" + last) == "function f 1-9: LOCK m n\nfunction g 10-10: h\n");
 }
@@ -550,6 +554,50 @@ TEST_CASE("branches: a definition that lost its class in one of the texts is one
                "    lib_constexpr_exp span( pointer first, pointer last )\n    lib_constexpr14 span & operator=( span const & other ) lib_noexcept\n    return to< const typename std::remove_pointer<EP>::type >( cont );\n}\n");
   CHECK(span.contains("declaration span::operator= 12, "));
   CHECK(!span.contains("declaration operator= 12, "));
+  const std::string cut = "int z(int a) { return g(a,\n#if C\n 1\n#else\n 2\n#endif\n ); }\n";
+  CHECK(all_of("struct A { struct B { struct A { int x; }; }; };\n" + cut).starts_with("type A::B::A 1, type A::B 1, type A 1, function z 2, | "));
+  CHECK(definitions("struct list { struct node { struct list {\n  int x;\n};\n  int y;\n};\n};\n" + cut) == "type list::node::list 1-3: \ntype list::node 1-5: \ntype list 1-6: \nfunction z 7-13: g\n");
+  // Another class of that name stands elsewhere, a specialization. The parser lost this one, but not its name (unicode/utfiterator.h).
+  CHECK(all_of(R"cpp(namespace N {
+class UTFImpl<
+        E<sizeof(typename I<U>) == 1>> {
+    U_FORCE_INLINE static void inc(UnitIter &p, const LimitIter &limit) {
+    }
+    U_FORCE_INLINE static CodeUnits<A, UnitIter> readAndInc(
+            UnitIter &p0, UnitIter &p, const LimitIter &limit) {
+        if (p != limit &&
+                (c >= 0xe0 ?
+                    c >= 0xc2 && (c &= 0x1f, 1)) &&
+                (t = *p - 0x80) <= 0x3f) {
+            g();
+        }
+    }
+    U_FORCE_INLINE static CodeUnits<A, UnitIter> decAndRead(UnitIter start, UnitIter &p) {
+        if (p != start) {
+            {
+                g();
+            }
+        }
+    }
+};
+template<typename A, int b, typename UnitIter, typename LimitIter>
+class UTFImpl<
+        E<sizeof(typename I<U>) == 2>> {
+    U_FORCE_INLINE static CodeUnits<A, UnitIter> readAndInc(
+            UnitIter &p0, UnitIter &p, const LimitIter &limit) {
+    }
+};
+        std::enable_if_t<sizeof(typename prv::iter_value_t<UnitIter>) == 4>> {
+    U_FORCE_INLINE static int sub(int s) {
+    }
+};
+}
+#ifndef DOX
+template<typename A, int b, typename UnitIter>
+#endif
+class M {};
+)cpp")
+            .contains("function UTFImpl::inc 4, "));
   // Two of one line are two.
   CHECK(all_of("struct S { void f() { a(); } }; void f() { b(); }\nvoid g() {\n#if A\n  if (x) {\n#else\n  if (y) {\n#endif\n  }\n}\n") ==
         "function S::f 1, type S 1, function f 1, function g 2, | struct S:1 [], method f:1 [S], function f:1 [], function g:2 [], ");
