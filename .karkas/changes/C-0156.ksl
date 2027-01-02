@@ -1,0 +1,21 @@
+@change C-0156
+from    mcp
+reason  Somebody else than the author of a block of the library adds a variant of its code: another language or another base, and nothing else of the block is touched
+status  approved
+--- diff
++ @block shop.variants
++ purpose a variant of a block of the library written by somebody else than its author
++ kind    leaf
++ thread  any
++ fn      begin_variant(node, variant, writer, folder) -> Result<Begun>
++ fn      added(before, now, writer) -> Added
++ use     base.os
++ use     base.text
++ use     project.model
++ call    shop.catalogue:language_of
++ call    shop.catalogue:base_of
++ inv     a folder of a block that is there already is never written over
++ inv     everything that is more than a variant of that writer is named, a file or a line of the card
+~ @block apps.cli
++ call    shop.variants:begin_variant
++ call    shop.variants:added

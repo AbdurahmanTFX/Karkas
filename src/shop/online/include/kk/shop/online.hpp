@@ -105,6 +105,9 @@ struct Waiting {
     std::vector<std::string> rights;    // "files"
     int files = 0, changed = 0;         // its files, and how many are not as in the version before
     std::string tests;                  // hold, fail, or apart: there is no way to run them apart here
+    // Somebody else than its author worked on it (docs/adr/0135): who, the variants they add, and what they changed besides, which is nobody's.
+    std::string by;                     // "" = nobody else
+    std::vector<std::string> adds, touched;
     bool operator==(const Block&) const = default;
   };
   std::vector<Block> blocks;

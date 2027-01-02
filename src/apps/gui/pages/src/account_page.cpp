@@ -140,9 +140,10 @@ void SettingsWindow::signature_rows() {
     std::string note = holds ? tr("its tests hold") : b.tests == "fail" ? tr("its tests DO NOT hold") : tr("its tests cannot run apart on this computer");
     note += ", " + (b.before == 0 ? std::string(tr("a new block")) : in_words("after version {}: {} of {} files are others", b.before, b.changed, b.files));
     if (!b.rights.empty()) note += ", " + in_words("it asks for: {}", base::join(b.rights, ", "));
+    if (!b.by.empty()) note += ", " + (b.touched.empty() ? in_words("{} adds {}, nothing else is changed", b.by, base::join(b.adds, ", ")) : in_words("{} adds {} AND CHANGED BESIDES: {}", b.by, base::join(b.adds, ", "), base::join(b.touched, ", ")));
     note += ". " + (russian && !b.ru.empty() ? b.ru : b.purpose);  // the least needed last: what does not fit stands in the tooltip
     ImGui::PushID(b.sha256.c_str());
-    ui::row({.name = fmt::format("{} {}", b.name, b.version), .note = note, .control = ImGui::GetFrameHeight(), .icon = Icon::Cube, .note_color = holds ? 0 : theme::kOrange});
+    ui::row({.name = fmt::format("{} {}", b.name, b.version), .note = note, .control = ImGui::GetFrameHeight(), .icon = Icon::Cube, .note_color = holds && b.touched.empty() ? 0 : theme::kOrange});
     bool on = signature.ticked.contains(b.sha256);
     if (ImGui::Checkbox("##yes", &on)) on ? static_cast<void>(signature.ticked.insert(b.sha256)) : static_cast<void>(signature.ticked.erase(b.sha256));
     ImGui::PopID();

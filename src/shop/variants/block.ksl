@@ -1,0 +1,13 @@
+@block shop.variants
+purpose a variant of a block of the library written by somebody else than its author
+kind    leaf
+thread  any
+fn      begin_variant(node, variant, writer, folder) -> Result<Begun>
+fn      added(before, now, writer) -> Added
+call    shop.catalogue:language_of
+call    shop.catalogue:base_of
+use     base.os
+use     base.text
+use     project.model
+inv     a folder of a block that is there already is never written over
+inv     everything that is more than a variant of that writer is named, a file or a line of the card

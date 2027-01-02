@@ -42,6 +42,7 @@
 #include "kk/shop/proving.hpp"
 #include "kk/shop/rules.hpp"
 #include "kk/shop/telling.hpp"
+#include "kk/shop/variants.hpp"
 
 namespace kk::cli {
 
@@ -253,6 +254,36 @@ int publish(const Publish& p, const std::vector<std::string>& folders) {
 }
 
 // A block of one's own as the file the page of the library takes.
+// A block somebody else published goes back to the library with a variant of its code more, and with nothing else (docs/adr/0135).
+void only_adds(const shop::Catalogue& library, const shop::Node& n, const std::string& who) {
+  const auto* before = library.find(n.id);
+  if (before == nullptr || who.empty() || n.author == who || before->author != n.author) return;
+  const auto a = shop::added(*before, n, who);
+  if (!a.touched.empty()) die(fmt::format("{} is by {}: you may add a variant of its code to it, not change {}", n.id, n.author, base::join(a.touched, ", ")));
+  if (a.variants.empty()) die(fmt::format("{} is by {}, and nothing of yours is in it: karkas shop variant {} <language>[.<base>]", n.id, n.author, n.id));
+  if (n.version != before->version + 1) die(fmt::format("the library has version {} of {}, the next one is {}, not {}", before->version, n.id, before->version + 1, n.version));
+}
+
+int begin_variant(const fs::path& root, const std::string& id, const std::string& variant, std::string who, const std::string& to) {
+  if (who.empty()) {
+    if (const auto a = shop::load_account()) who = a->author;
+  }
+  if (who.empty()) die("who writes it? Choose your name as an author (karkas library login, karkas library author <name>), or say it: --by <name>");
+  auto library = shop::dictionary();
+  shop::add_library(library, shop::library_store());  // what everybody has, not a copy of one's own
+  const auto c = library.find(id) != nullptr ? library : catalogue(root, {});
+  const auto b = shop::begin_variant(node_or_die(c, id), variant, who, to.empty() ? shop::own_blocks() : fs::absolute(to).lexically_normal());
+  if (!b) die(b.error().message);
+  std::cout << fmt::format("{}: version {} of {} with the variant {}{}\n", b->folder.string(), b->version, id, variant, b->there ? ", what lay there is as it was" : "");
+  for (const auto& f : b->files) std::cout << "  " << f << "\n";
+  if (!b->write.empty()) std::cout << "left to you; the other files of the block and the other lines of its card stay as they are:\n";
+  for (const auto& w : b->write) std::cout << "  " << w << "\n";
+  const auto base = shop::base_of(variant);
+  const auto in = to.empty() ? std::string() : fmt::format(" --folder {}", to);
+  std::cout << fmt::format("then: karkas shop{} verify {} --lang {}{} --write\n      karkas shop{} send {} --mine\n", in, id, shop::language_of(variant), base.empty() ? "" : " --base " + base, in, id);
+  return 0;
+}
+
 int bundle(const fs::path& root, const std::vector<std::string>& folders, const std::string& id, const std::string& to) {
   const auto c = catalogue(root, folders);
   auto library = shop::dictionary();
@@ -260,6 +291,7 @@ int bundle(const fs::path& root, const std::vector<std::string>& folders, const 
   const auto text = shop::bundle(library, node_or_die(c, id));
   if (!text) die(text.error().message);
   const auto& n = node_or_die(c, id);
+  if (const auto a = shop::load_account()) only_adds(library, n, a->author);
   const fs::path file = to.empty() ? fmt::format("{}-{}.zip", id, n.version) : to;
   if (const auto w = base::write_file(file, *text); !w) die(w.error().message);
   std::cout << file.string() << ": hand it in on the page of the library, a moderator reads it before anybody else gets it\n";
@@ -320,10 +352,28 @@ int try_out(const fs::path& file, bool here) {
 }
 
 // What the moderator sees of a block before it is signed, and the answer.
+// Who else than its author worked on it, and on what: the writers its card names for what is not as it was.
+void by_others(const shop::Asked& a, shop::Waiting::Block& b) {
+  if (a.before == nullptr) return;
+  std::set<std::string> writers;
+  for (const auto& [_, writer] : a.node.writers) writers.insert(writer);
+  for (const auto& w : writers) {
+    auto one = shop::added(*a.before, a.node, w);
+    if (one.variants.empty() || w == a.node.author) continue;
+    b.by = w;
+    b.adds = std::move(one.variants);
+    b.touched = std::move(one.touched);
+    return;
+  }
+}
+
 bool agree(const shop::Asked& a) {
   const auto& [n, before, code, _] = a;
   std::cout << fmt::format("\n{} {}: {}\n", n.full_name(), n.version, harmless(n.purpose));
   std::cout << (before == nullptr ? std::string("  a new block\n") : fmt::format("  after version {}\n", before->version));
+  shop::Waiting::Block by;
+  by_others(a, by);
+  if (!by.by.empty()) std::cout << fmt::format("  {} adds {}, {}\n", by.by, harmless(base::join(by.adds, ", ")), by.touched.empty() ? "nothing else is changed" : "AND CHANGED BESIDES: " + harmless(base::join(by.touched, ", ")));
   for (const auto& r : n.rights) std::cout << fmt::format("  right: {} ({})\n", r.kind, harmless(r.why));
   for (const auto& [path, text] : n.files) {
     const auto lines = std::ranges::count(text, '\n');
@@ -352,8 +402,9 @@ bool agree(const shop::Asked& a) {
 shop::Waiting::Block told(const shop::Asked& a) {
   std::cerr << "· " << a.node.full_name() << "\n" << std::flush;
   shop::Waiting::Block b{.name = a.node.full_name(), .version = a.node.version, .before = a.before == nullptr ? 0 : a.before->version, .sha256 = a.sha256, .purpose = a.node.purpose, .ru = a.node.ru, .rights = {},
-                         .files = static_cast<int>(a.node.files.size()), .changed = 0, .tests = "hold"};
+                         .files = static_cast<int>(a.node.files.size()), .changed = 0, .tests = "hold", .by = {}, .adds = {}, .touched = {}};
   for (const auto& r : a.node.rights) b.rights.push_back(r.kind);
+  by_others(a, b);
   if (a.before != nullptr) {
     b.changed = static_cast<int>(std::ranges::count_if(a.node.files, [&](const auto& f) { const auto old = a.before->files.find(f.first); return old == a.before->files.end() || old->second != f.second; }) +
                                  std::ranges::count_if(a.before->files, [&](const auto& f) { return !a.node.files.contains(f.first); }));
@@ -528,6 +579,7 @@ int hand_in(const fs::path& root, const std::vector<std::string>& folders, const
   const auto c = catalogue(root, folders);
   auto library = shop::dictionary();
   shop::add_library(library, shop::library_store());
+  only_adds(library, node_or_die(c, id), a.author);
   const auto text = shop::bundle(library, node_or_die(c, id));
   if (!text) die(text.error().message);
   const auto s = shop::hand_in(call_library, a, *text);
@@ -562,7 +614,7 @@ std::string advised_text(const shop::Catalogue& c, const agents::Advised& a) {
 
 AutoRegister reg([](CLI::App& cli, App& app) {
   static std::vector<std::string> folders, nodes, needs, words;
-  static std::string node, block, to, as;
+  static std::string node, block, to, as, writer;
   static bool russian = false, as_json = false, here = false;
   static shop::Wanted wanted;
   static Verify checks;
@@ -763,6 +815,13 @@ AutoRegister reg([](CLI::App& cli, App& app) {
   publishes->add_option("--withdraw", pub.withdraw, "a version nobody shall take any more: camera_2d@1")->allow_extra_args(false);
   publishes->add_option("--why", pub.why, "the reason, everybody who took it reads it");
   publishes->callback([] { publish(pub, folders); });
+
+  auto* begins = cmd->add_subcommand("variant", "begins another variant of a block of the library: the same functions and guarantees in another language or on another base (python.redis). It lies among your own blocks, comes out as the next version with your name, and nothing else of the block is touched");
+  begins->add_option("node", block)->required();
+  begins->add_option("variant", as, "a language, or a language and its base: javascript, python.redis")->required();
+  begins->add_option("--by", writer, "who writes it (default: your name as an author in the library)");
+  begins->add_option("--to", to, "the folder of nodes (default: your own blocks, which every project of yours sees)");
+  begins->callback([&app] { begin_variant(root_or_here(app), block, as, writer, to); });
 
   auto* bundles = cmd->add_subcommand("bundle", "a block of a folder of nodes as one file, to be handed in on the page of the library: a moderator reads it before others get it");
   bundles->add_option("node", block, "it keeps the rules of the library (karkas shop check <node>) and names its author: by <name>")->required();

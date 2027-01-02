@@ -710,6 +710,8 @@
 {"Nobody gets a block before you sign it. Its tests run here first.", "До вашей подписи блок никто не получит. Сначала здесь пройдут тесты."},
 {"a new block", "новый блок"},
 {"after version {}: {} of {} files are others", "после версии {}: изменилось файлов {} из {}"},
+{"{} adds {}, nothing else is changed", "{} добавляет {}, остальное не изменено"},
+{"{} adds {} AND CHANGED BESIDES: {}", "{} добавляет {} И ИЗМЕНЯЕТ КРОМЕ ТОГО: {}"},
 {"its tests hold", "его тесты проходят"},
 {"its tests DO NOT hold", "его тесты НЕ проходят"},
 {"its tests cannot run apart on this computer", "на этом компьютере его тесты нельзя запустить отдельно"},

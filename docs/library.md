@@ -65,6 +65,26 @@ A kit is a card without `@block`: it takes other blocks and has no code of its o
 `<language>/example/`, in each language all of its blocks have code in. It uses every block of the kit and ends with an error when they do not fit
 together. `karkas shop verify <kit>` runs it, and a new version of one of its blocks is tried by it.
 
+## A variant of somebody else's block
+
+A block of the library may be there in Python and on SQLite, and you need it on Redis. You may add that, whoever wrote the block:
+
+```
+karkas shop variant cache python.redis
+karkas shop verify cache --base redis --write
+karkas shop send cache --mine
+```
+
+The first command lays the block among your own blocks, with its next version and the folder of the variant in it. On a base it begins with the code the
+language has already; it says what is left to write. The functions, the guarantees and the tests are those of the block: `python/tests` holds for
+`python.redis` too. Another language brings its own tests and its own example. The languages are C++, Python and JavaScript:
+only their tests can be measured.
+
+- **Nothing else is touched.** The other files and the other lines of the card stay as they are. Yours are `variant python.redis by <you>`, the lines
+  `base`, `install`, `link` and `checked` of your variant and a `right` the block did not ask for. Anything else is refused, with its name.
+- **The author of the block is not asked**, a moderator is. The variant comes out as the next version of the block; your name stands beside the variant.
+- **You may repair it later** in the same way. Nobody else may, but the author of the block. A new version of the author cannot leave it out.
+
 ## A new version
 
 What was published is never changed. A repair or a new function gets the next `version`. A changed function is another block: whoever took the old one

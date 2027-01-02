@@ -168,7 +168,8 @@ std::string node_text(const Catalogue& c, const Node& n, bool russian) {
   for (const auto& v : n.variants()) {
     const double noticed = n.noticed(v);
     const auto needs = needs_of(n, v);
-    code.push_back(fmt::format("{} ({}{})", variant_text(n, v), noticed < 0 ? "not measured" : fmt::format("its tests notice {:.0f}% of small wrong changes", 100 * noticed),
+    const auto by = n.writers.find(v);
+    code.push_back(fmt::format("{} ({}{}{})", variant_text(n, v), by == n.writers.end() ? "" : fmt::format("by {}, ", by->second), noticed < 0 ? "not measured" : fmt::format("its tests notice {:.0f}% of small wrong changes", 100 * noticed),
                                needs.empty() ? "" : ", needs " + needs));
   }
   out += "code: " + (code.empty() ? "none yet, the card says what it guarantees" : base::join(code, ", ")) + "\n";

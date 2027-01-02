@@ -42,17 +42,17 @@
 
 ## Начало
 
-**1. Скачайте** бета-версию [v0.5.1](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.5.1):
+**1. Скачайте** бета-версию [v0.5.2](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.5.2):
 
 | Пакет | Linux x86-64 | Windows x86-64 |
 |---|---|---|
-| **Karkas**, приложение: окно и командная строка, которую оно запускает | [karkas-gui-0.5.1-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.1/karkas-gui-0.5.1-linux-x86_64.tar.gz) | [karkas-gui-0.5.1-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.1/karkas-gui-0.5.1-windows-x86_64.zip) |
-| **karkas**, только командная строка | [karkas-cli-0.5.1-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.1/karkas-cli-0.5.1-linux-x86_64.tar.gz) | [karkas-cli-0.5.1-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.1/karkas-cli-0.5.1-windows-x86_64.zip) |
+| **Karkas**, приложение: окно и командная строка, которую оно запускает | [karkas-gui-0.5.2-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.2/karkas-gui-0.5.2-linux-x86_64.tar.gz) | [karkas-gui-0.5.2-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.2/karkas-gui-0.5.2-windows-x86_64.zip) |
+| **karkas**, только командная строка | [karkas-cli-0.5.2-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.2/karkas-cli-0.5.2-linux-x86_64.tar.gz) | [karkas-cli-0.5.2-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.2/karkas-cli-0.5.2-windows-x86_64.zip) |
 
 - **Linux**: распакуйте и запустите `./bin/karkas-gui`, а для пункта в меню выполните `./install.sh`. Нужны glibc 2.38 и новее
   (Ubuntu 24.04, Fedora 39, Debian 13, Arch), libcurl, SQLite 3 и OpenGL 3.3.
-- **Windows** 10/11: распакуйте и запустите `karkas-gui.exe`, рядом должен лежать `karkas.exe`. Порт новый: более ранняя версия запускалась
-  на настоящей Windows 11, эта проверена только под wine.
+- **Windows** 10/11: распакуйте и запустите `karkas-gui.exe`, рядом должен лежать `karkas.exe`. Порт новый: тесты этой версии прошли на
+  настоящей Windows Server 2025, окно на Windows руками ещё не проверяли.
 
 **2. Создайте проект**: стартовый экран → «Новый проект». Для кода, который уже есть: «Новый проект» → «Импорт проекта».
 
@@ -75,7 +75,8 @@ karkas undo                # проект, каким он был до посл�
 - **[Библиотека готовых блоков](docs/features.ru.md#библиотека-готовых-блоков)** в интернете: вход, кэш, очередь заданий, поиск и другие, с
   проверенным кодом. Войдите через GitHub или Google и перетащите блок прямо на схему. Ваш ИИ тоже умеет в ней искать, а все блоки
   видны на [сайте](https://karkas-library.abdurahmanilahunov.workers.dev).
-- **Свои блоки** можно отправить в эту библиотеку: прежде чем их получат другие, каждый читает модератор.
+- **Свои блоки** можно отправить в эту библиотеку: прежде чем их получат другие, каждый читает модератор. Блок, который там уже есть,
+  можно [дополнить](docs/library.ru.md#вариант-чужого-блока) тем же самым на другом языке или другой основе.
 - **[Свой ИИ для каждого блока](docs/features.ru.md#ваш-ии-и-karkas-как-его-инструмент)**: отдайте блок одному из подключённых ИИ и выберите для него модель.
 - **[Любая сборка](docs/gui.ru.md#проект)**: CMake, Meson, Cargo, Gradle, npm и другие из списка или свои команды.
 - **Несколько проектов сразу**, вкладками над схемой.
@@ -86,7 +87,7 @@ karkas undo                # проект, каким он был до посл�
 
 ## Состояние
 
-Версия 0.5.1 — это **бета**: программа работает, но форматы и окно ещё меняются от версии к версии. Основная платформа — Linux, порт
+Версия 0.5.2 — это **бета**: программа работает, но форматы и окно ещё меняются от версии к версии. Основная платформа — Linux, порт
 на Windows новый. Подробнее всего программу описывает [спецификация](docs/SPEC.txt).
 
 ## Как это сделано

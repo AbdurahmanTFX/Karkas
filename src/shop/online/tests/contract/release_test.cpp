@@ -263,7 +263,7 @@ TEST_CASE("release: an archive another program packed is the one everybody gets,
 }
 
 TEST_CASE("release: what waits for a signature is told to the window and read there") {
-  const shop::Waiting w{.blocks = {{.name = "ann/steps", .version = 2, .before = 1, .sha256 = "ab", .purpose = "counts", .ru = "считает", .rights = {"files"}, .files = 5, .changed = 2, .tests = "hold"}}, .left = {"bob/hops 1: no"}, .done = {"cy/x 3"}};
+  const shop::Waiting w{.blocks = {{.name = "ann/steps", .version = 2, .before = 1, .sha256 = "ab", .purpose = "counts", .ru = "считает", .rights = {"files"}, .files = 5, .changed = 2, .tests = "hold", .by = "bob", .adds = {"python.redis"}, .touched = {"about.md"}}}, .left = {"bob/hops 1: no"}, .done = {"cy/x 3"}};
   const auto text = shop::waiting_json(w);
   CHECK_FALSE(base::contains(text, "\n"));
   CHECK(shop::waiting_from(text) == w);

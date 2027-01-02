@@ -43,17 +43,17 @@ task needs is cut out of it.
 
 ## Start
 
-**1. Download** the beta version [v0.5.1](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.5.1):
+**1. Download** the beta version [v0.5.2](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.5.2):
 
 | Package | Linux x86-64 | Windows x86-64 |
 |---|---|---|
-| **Karkas**, the application: the window and the command line it runs | [karkas-gui-0.5.1-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.1/karkas-gui-0.5.1-linux-x86_64.tar.gz) | [karkas-gui-0.5.1-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.1/karkas-gui-0.5.1-windows-x86_64.zip) |
-| **karkas**, the command line alone | [karkas-cli-0.5.1-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.1/karkas-cli-0.5.1-linux-x86_64.tar.gz) | [karkas-cli-0.5.1-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.1/karkas-cli-0.5.1-windows-x86_64.zip) |
+| **Karkas**, the application: the window and the command line it runs | [karkas-gui-0.5.2-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.2/karkas-gui-0.5.2-linux-x86_64.tar.gz) | [karkas-gui-0.5.2-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.2/karkas-gui-0.5.2-windows-x86_64.zip) |
+| **karkas**, the command line alone | [karkas-cli-0.5.2-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.2/karkas-cli-0.5.2-linux-x86_64.tar.gz) | [karkas-cli-0.5.2-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.2/karkas-cli-0.5.2-windows-x86_64.zip) |
 
 - **Linux**: unpack and run `./bin/karkas-gui`, or `./install.sh` for a menu entry. It needs glibc 2.38 or newer (Ubuntu 24.04, Fedora 39,
   Debian 13, Arch), libcurl, SQLite 3 and OpenGL 3.3.
-- **Windows** 10/11: unpack and run `karkas-gui.exe`, with `karkas.exe` next to it. This port is new: an earlier version ran on a real
-  Windows 11, this one was checked under wine only.
+- **Windows** 10/11: unpack and run `karkas-gui.exe`, with `karkas.exe` next to it. This port is new: the tests of this version
+  passed on a real Windows Server 2025, nobody has used its window on Windows by hand yet.
 
 **2. Make a project**: Start page → New project. For code you already have: New project → Import project.
 
@@ -76,7 +76,8 @@ karkas undo                # the project as it was before the last message
 - **[A library of ready blocks](docs/features.md#a-library-of-ready-blocks)** in the internet: sign-in, cache, job queue, search and more, with
   tested code. Sign in with GitHub or Google and drag one onto the schema. Your AI searches it too, and [the site](https://karkas-library.abdurahmanilahunov.workers.dev)
   shows every block.
-- **Blocks of your own** can be handed in to that library: a moderator reads each one before others get it.
+- **Blocks of your own** can be handed in to that library: a moderator reads each one before others get it. A block that is there can be
+  [continued](docs/library.md#a-variant-of-somebody-elses-block): the same in another language or on another base.
 - **[An AI for each block](docs/features.md#your-ai-and-karkas-as-its-tool)**: give a block to one of the AIs you connected, with the model you choose for it.
 - **[Any build](docs/gui.md#the-project)**: CMake, Meson, Cargo, Gradle, npm and others from a list, or commands of your own.
 - **Several projects at once**, as tabs over the schema.
@@ -87,7 +88,7 @@ Everything else is in [the full list](docs/features.md). To build Karkas yoursel
 
 ## Status
 
-Version 0.5.1 is a **beta**: it works, but the formats and the window still change between versions. Linux is the main platform, the
+Version 0.5.2 is a **beta**: it works, but the formats and the window still change between versions. Linux is the main platform, the
 Windows port is new. Parts of the documentation are in Russian, [the specification](docs/SPEC.txt) too.
 
 ## How it was made

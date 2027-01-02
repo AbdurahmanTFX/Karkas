@@ -637,7 +637,7 @@ Updated updated_from(std::string_view text) {
 std::string waiting_json(const Waiting& w) {
   auto blocks = json::array();
   for (const auto& b : w.blocks) {
-    blocks.push_back({{"name", b.name}, {"version", b.version}, {"before", b.before}, {"sha256", b.sha256}, {"purpose", b.purpose}, {"ru", b.ru}, {"rights", b.rights}, {"files", b.files}, {"changed", b.changed}, {"tests", b.tests}});
+    blocks.push_back({{"name", b.name}, {"version", b.version}, {"before", b.before}, {"sha256", b.sha256}, {"purpose", b.purpose}, {"ru", b.ru}, {"rights", b.rights}, {"files", b.files}, {"changed", b.changed}, {"tests", b.tests}, {"by", b.by}, {"adds", b.adds}, {"touched", b.touched}});
   }
   return base::dump_json({{"blocks", blocks}, {"left", w.left}, {"done", w.done}});
 }
@@ -652,7 +652,8 @@ Waiting waiting_from(std::string_view text) {
   Waiting out{.blocks = {}, .left = lines(j, "left"), .done = lines(j, "done")};
   for (const auto& b : list_of(j, "blocks")) {
     out.blocks.push_back({.name = base::json_str(b, "name"), .version = number(b, "version"), .before = number(b, "before"), .sha256 = base::json_str(b, "sha256"), .purpose = base::json_str(b, "purpose"),
-                          .ru = base::json_str(b, "ru"), .rights = lines(b, "rights"), .files = number(b, "files"), .changed = number(b, "changed"), .tests = base::json_str(b, "tests")});
+                          .ru = base::json_str(b, "ru"), .rights = lines(b, "rights"), .files = number(b, "files"), .changed = number(b, "changed"), .tests = base::json_str(b, "tests"),
+                          .by = base::json_str(b, "by"), .adds = lines(b, "adds"), .touched = lines(b, "touched")});
   }
   return out;
 }

@@ -177,6 +177,8 @@ call    analysis.views:unused_line
 call    edit.init:renew_claude_agents
 call    models.connect:client_work
 call    edit.copies.snapshot:changed_since
+call    shop.variants:begin_variant
+call    shop.variants:added
 use     base.os
 use     base.templates
 use     base.text
