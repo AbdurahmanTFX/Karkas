@@ -251,7 +251,7 @@ struct Cutter {
     }
     if (t == "function_definition") {
       const auto name = function_name(field(n, "declarator"));
-      if (!name.empty()) {
+      if (!name.empty() && tree.block_macro(name) == nullptr) {
         std::vector<ByteSpan> holes;
         std::vector<std::string> made;
         if (TSNode ty = field(n, "type"); has_body(ty)) {  // struct Ring { ... } ring() { ... }, or a class the parser did not follow to its end
@@ -323,8 +323,8 @@ struct Cutter {
 
 }  // namespace
 
-void cpp_definitions(TSNode root, std::string_view src, FileFacts& out, std::vector<ByteSpan>& bytes) {
-  Cutter c{TreeText(src, "cpp"), src, {}, {}, {}};
+void cpp_definitions(TSNode root, std::string_view src, const BlockMacros& blocks, FileFacts& out, std::vector<ByteSpan>& bytes) {
+  Cutter c{TreeText(src, "cpp", &blocks), src, {}, {}, {}};
   c.walk(root, TSNode{}, {});
   std::ranges::stable_sort(c.defs, {}, [](const TreeDef& d) { return ts_node_start_point(d.whole).row; });
   out.rest = c.tree.rest(c.loose, c.taken);

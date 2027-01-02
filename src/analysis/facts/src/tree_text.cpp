@@ -79,6 +79,12 @@ std::string TreeText::text(TSNode n) const {
   return to > src_.size() || from > to ? std::string() : std::string(src_.substr(from, to - from));
 }
 
+const std::string* TreeText::block_macro(std::string_view name) const {
+  if (blocks_ == nullptr || !name.starts_with('$')) return nullptr;
+  const auto it = blocks_->find(name);
+  return it == blocks_->end() ? nullptr : &it->second;
+}
+
 void TreeText::tokens(TSNode start, const std::vector<ByteSpan>& holes, std::string_view own, std::string& out, bool* named) const {
   std::vector<TSNode> open{start};
   while (!open.empty()) {
@@ -92,8 +98,9 @@ void TreeText::tokens(TSNode start, const std::vector<ByteSpan>& holes, std::str
     }
     const auto [from, to] = span(n);
     if (to <= from || to > src_.size()) continue;
-    const auto s = base::trim(src_.substr(from, to - from));
+    auto s = base::trim(src_.substr(from, to - from));
     if (s.empty()) continue;
+    if (const auto* macro = block_macro(s); macro != nullptr) s = *macro;
     if (named != nullptr && (word_start(s[0]) || is_string(t) || (s[0] >= '0' && s[0] <= '9'))) *named = true;
     out += s == own && !own.empty() ? std::string_view("\x02") : s;
     out += '\x1f';
@@ -159,8 +166,11 @@ void TreeText::cpp_names(TSNode n, Names& into, std::vector<TSNode>& next) const
     template_args(template_args, n);
     return;
   }
-  if (t == "identifier" || t == "type_identifier" || t == "namespace_identifier") {
-    into.uses.insert(text(n));
+  if (t == "identifier" || t == "type_identifier" || t == "namespace_identifier" || t == "field_identifier") {
+    const auto name = text(n);
+    const auto* macro = block_macro(name);
+    if (macro != nullptr) into.uses.insert(*macro);
+    else if (t != "field_identifier") into.uses.insert(name);
     return;
   }
   if (t == "type_parameter_declaration" || t == "optional_type_parameter_declaration") {

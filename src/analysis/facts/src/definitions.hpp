@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,6 +37,9 @@ std::string code_with_values(const project::Language& lang, std::string_view tex
 
 using ByteSpan = std::pair<std::uint32_t, std::uint32_t>;
 
+// A class of C++ has no member "LIB_A { ... }": the parser is given a function "$0() { ... }" in its place, and this says that $0 is LIB_A.
+using BlockMacros = std::map<std::string, std::string, std::less<>>;
+
 // A definition of a syntax tree while its file is being cut.
 struct TreeDef {
   DefFact fact;
@@ -49,7 +53,7 @@ struct TreeDef {
 // Hashes and names of the pieces of one syntax tree.
 class TreeText {
  public:
-  TreeText(std::string_view src, std::string_view lang) : src_(src), lang_(lang) {}
+  TreeText(std::string_view src, std::string_view lang, const BlockMacros* blocks = nullptr) : src_(src), lang_(lang), blocks_(blocks) {}
 
   [[nodiscard]] std::string text(TSNode n) const;
   [[nodiscard]] static ByteSpan span(TSNode n) { return {ts_node_start_byte(n), ts_node_end_byte(n)}; }
@@ -58,6 +62,8 @@ class TreeText {
   // The hash of what is left of `nodes` outside `taken`; "" when nothing but punctuation is. A node inside the one before
   // it is counted once; `taken` goes by its start.
   [[nodiscard]] std::string rest(const std::vector<TSNode>& nodes, const std::vector<ByteSpan>& taken) const;
+  // What macro this name stands for, if it does for one.
+  [[nodiscard]] const std::string* block_macro(std::string_view name) const;
 
  private:
   // The tokens of a node without comments and holes; a string is one token.
@@ -68,14 +74,15 @@ class TreeText {
 
   std::string_view src_;
   std::string_view lang_;
+  const BlockMacros* blocks_;
 };
 
 // `bytes`: the extent of each of out.defs.
-void cpp_definitions(TSNode root, std::string_view src, FileFacts& out, std::vector<ByteSpan>& bytes);
+void cpp_definitions(TSNode root, std::string_view src, const BlockMacros& blocks, FileFacts& out, std::vector<ByteSpan>& bytes);
 
 // The macros in the declarations of C and C++ become blanks: to the parser LIB_API of "LIB_API int f(void)" is the type and of "class LIB_API
 // Ring { ... }" the name (T-0012). Every place stays where it was.
-void blank_declaration_macros(std::string& code);
+void blank_declaration_macros(std::string& code, BlockMacros& blocks);
 
 // An #if whose branches do not close the braces they open, from its first line to its #endif.
 using Conditional = ByteSpan;

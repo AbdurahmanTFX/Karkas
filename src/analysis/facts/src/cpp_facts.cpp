@@ -170,6 +170,7 @@ std::string local_var_name(TSNode d, std::string_view src) {
 struct Walker {
   std::string_view src;
   bool api = false;
+  const BlockMacros* blocks = nullptr;
   FileFacts facts;
   std::vector<std::string> ns;      // namespace / class scope stack
   std::vector<std::string> access;  // per scope: "" for namespaces, current access in classes
@@ -363,7 +364,7 @@ struct Walker {
       if (TSNode ty = field(n, "type"); !ts_node_is_null(ty) && type_of(ty).ends_with("_specifier") && !ts_node_is_null(field(ty, "body"))) walk(ty, in_class);  // struct Ring { ... } ring() { ... }
       TSNode fn = find_fn_declarator(field(n, "declarator"));
       std::set<std::string> locals;
-      if (!ts_node_is_null(fn)) {
+      if (!ts_node_is_null(fn) && !blocks->contains(declarator_name(field(fn, "declarator"), src))) {
         function_like(n, fn, in_class, true);
         TSNode plist = field(fn, "parameters");
         if (!ts_node_is_null(plist)) {
@@ -499,7 +500,7 @@ void broken_lines(TSNode n, std::vector<std::pair<int, int>>& out) {
 class Reading {
  public:
   Reading(std::string text, bool api) : text_(std::move(text)), api_(api), parser_(ts_parser_new()) {
-    blank_declaration_macros(text_);
+    blank_declaration_macros(text_, blocks_);
     ts_parser_set_language(parser_, tree_sitter_cpp());
   }
   ~Reading() { ts_parser_delete(parser_); }
@@ -532,10 +533,11 @@ class Reading {
     Walker w;
     w.src = text_;
     w.api = api_;
+    w.blocks = &blocks_;
     const TSNode root = ts_tree_root_node(tree);
     broken_lines(root, out.broken);
     w.walk(root, false);
-    cpp_definitions(root, text_, w.facts, out.bytes);
+    cpp_definitions(root, text_, blocks_, w.facts, out.bytes);
     out.facts = std::move(w.facts);
     ts_tree_delete(tree);
     return out;
@@ -571,6 +573,7 @@ class Reading {
   }
 
   std::string text_;
+  BlockMacros blocks_;
   bool api_;
   TSParser* parser_;
   std::vector<std::size_t> lines_;  // where each begins

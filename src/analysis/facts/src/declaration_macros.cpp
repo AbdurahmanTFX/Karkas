@@ -52,7 +52,7 @@ const WordSet kBehindParameters = {"const", "volatile", "noexcept", "throw", "ov
 // are more are macros. Bodies of functions are passed over.
 class Heads {
  public:
-  explicit Heads(std::string& code) : code_(code), in_(code) {}
+  Heads(std::string& code, BlockMacros& blocks) : code_(code), in_(code), blocks_(blocks) {}
 
   void read() {
     for (Token t = in_.next(true); t.kind != 0; t = in_.next(true)) {
@@ -60,14 +60,14 @@ class Heads {
       if (t.kind == '#') {
         branch(view(t.from + 1, t.to));
       } else if (t.kind == '{') {
-        const bool macro = !code && !over_ && key_ == npos && words_.size() == 1 && words_[0].capitals;
-        if (!code && !over_) end('{');
+        if (!code && !over_) {
+          if (key_ == npos && words_.size() == 1 && words_[0].capitals && !scopes_.empty() && scopes_.back().type) block(words_[0]);
+          end('{');
+        }
         scopes_.push_back(code ? Scope{} : body_);
-        scopes_.back().macro = macro;
         start();
       } else if (t.kind == '}') {
         if (!code && !over_) macros(words_);  // Q_OBJECT }
-        if (!scopes_.empty() && scopes_.back().macro && goes_on(t)) continue;
         if (!scopes_.empty()) scopes_.pop_back();
         start();
       } else if (!code && t.kind == ';') {
@@ -91,7 +91,7 @@ class Heads {
   struct Scope {
     std::string name;  // of the class
     bool code = true;  // the body of a function, a list of values
-    bool macro = false;  // LIB_SETUP { ... }
+    bool type = false;  // a class
   };
 
   [[nodiscard]] std::string_view view(std::size_t from, std::size_t to) const { return std::string_view(code_).substr(from, to - from); }
@@ -113,20 +113,19 @@ class Heads {
     }
   }
 
-  // LIB_A { ... } LIB_B { ... }: one such block the parser can follow in a class, two it takes for the end of the class. So they are one: LIB_A { ... ; LIB_B ; ... }
-  bool goes_on(const Token& close) {
-    Tokens ahead = in_;
-    const Token w = ahead.next(true);
-    if (w.kind != 'w' || !in_capitals(view(w))) return false;
-    const Token open = ahead.next(true);
-    if (open.kind != '{') return false;
-    code_[close.from] = code_[open.from] = ';';
-    in_ = ahead;
-    return true;
+  // LIB_A { ... } in a class. The parser can follow one of them at best, and a second one ends the class for it. So it becomes a function without a type.
+  void block(const Word& w) {
+    const auto name = text(w);
+    const auto known = std::ranges::find(blocks_, name, &BlockMacros::value_type::second);
+    auto as = known != blocks_.end() ? known->first : "$" + std::to_string(blocks_.size());
+    as.resize(name.size() - 2, '_');
+    if (known == blocks_.end() && !blocks_.emplace(as, name).second) return;
+    code_.replace(w.from, name.size(), as + "()");
   }
 
   void start() {
     words_.clear();
+    attributes_.clear();
     key_ = npos;
     enum_ = class_ = explicit_ = label_ = joined_ = over_ = false;
     body_ = {};
@@ -199,7 +198,21 @@ class Heads {
         return;
     }
     end(t.kind);
+    if (t.kind == ':' && key_ != npos && !enum_) bases();
     over_ = true;
+  }
+
+  // class K : public LIB_BASE(A), B {: to the parser only a class can be a base, and this one is the head of a function.
+  void bases() {
+    std::vector<std::pair<std::size_t, std::size_t>> lists;
+    Tokens ahead = in_;
+    for (Token last, t = ahead.next(); t.kind != '{'; last = t, t = ahead.next()) {
+      if (t.kind == 0 || t.kind == ';' || t.kind == '}' || (t.kind == '<' && !skip(ahead, '<', '>'))) return;
+      if (t.kind != '(') continue;
+      if (!skip(ahead, '(', ')')) return;
+      if (last.kind == 'w' && view(last) != "decltype" && view(t.from, ahead.at()).find('#') == npos) lists.emplace_back(t.from, ahead.at());
+    }
+    for (const auto& [from, to] : lists) blank(from, to);
   }
 
   void word(const Token& t) {
@@ -230,6 +243,7 @@ class Heads {
     } else if (kWithParentheses.contains(w)) {
       if (in_.next().kind != '(' || !skip(in_, '(', ')')) over_ = true;
       else if (w == "decltype") words_.push_back({t.from, in_.at(), false, false, false, true});
+      else if (w.starts_with("__attribute") && key_ != npos && words_.size() > key_) attributes_.emplace_back(t.from, in_.at());
     } else if (w == "operator") {
       words_.push_back({t.from, t.to});
       operator_name();
@@ -409,8 +423,9 @@ class Heads {
     else if (words_[0].capitals && !words_[0].pointer && stop == '(') groups_.push_back({words_, false});  // LIB_API Ring(int), or BOOL ready()
   }
 
-  // class LIB_API Ring LIB_FINAL {
+  // class LIB_API Ring LIB_FINAL {, struct ring __attribute__((packed)) {
   void class_head() {
+    for (const auto& [from, to] : attributes_) blank(from, to);
     if (words_.size() > key_) {
       auto name = std::prev(words_.end());
       for (auto w = words_.begin() + static_cast<std::ptrdiff_t>(key_); w != words_.end(); ++w) {
@@ -421,6 +436,7 @@ class Heads {
       words_.erase(name);
     }
     body_.code = enum_;
+    body_.type = !enum_;
     macros(words_);
   }
 
@@ -455,9 +471,11 @@ class Heads {
 
   std::string& code_;
   Tokens in_;
+  BlockMacros& blocks_;
   std::vector<Scope> scopes_;                 // from the outside to the inside
   std::vector<std::vector<Scope>> branches_;  // as they were at each #if
   std::vector<Word> words_;                   // the types and names of the declaration so far
+  std::vector<std::pair<std::size_t, std::size_t>> attributes_;  // those behind the name of a class
   std::size_t key_ = npos;                    // how many of them stand before "class", "struct", "union" or "enum"
   bool class_ = false, enum_ = false;         // which of these it was
   bool explicit_ = false;
@@ -640,10 +658,10 @@ void end_statements(std::string& code) {
 
 }  // namespace
 
-void blank_declaration_macros(std::string& code) {
+void blank_declaration_macros(std::string& code, BlockMacros& blocks) {
   plain_tries(code);
   end_statements(code);
-  Heads(code).read();
+  Heads(code, blocks).read();
 }
 
 }  // namespace kk::analysis

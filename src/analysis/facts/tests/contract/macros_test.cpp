@@ -266,6 +266,23 @@ TEST_CASE("macros: blocks that macros begin, one right behind the other, do not 
   CHECK(found("class T {\n" + a + b + c + f + "};\n" + last) == "type T 1-11: g1 g2 g3\nfunction T::f 10-10: g4\nfunction last 12-12: z1\ng1:3 g2:7 g3:9 g4:10 z1:12 ");
   CHECK(found("class T {\n" + f + a + b + "};\n" + last) == "type T 1-10: g1 g2\nfunction T::f 2-2: g4\nfunction last 11-11: z1\ng4:2 g1:4 g2:8 z1:11 ");
   CHECK(found("namespace n {\n" + a + b + f + "}\n" + last) == "function f 9-9: g4\nfunction last 11-11: z1\ng1:3 g2:7 g4:9 z1:11 ");
+  // Nor do they with a member between them that has no type: a constructor, a destructor, a macro.
+  for (const std::string member : {"T() { h1(); }", "T() : a(h1()) {}", "~T() { h1(); }", "LIB_D(x) { h1(); }", "LIB_D(h1());", "LIB_D;", "T();", "~T();", "template <class U> void k() { h1(); }"}) {
+    CAPTURE(member);
+    const auto f1 = found("class T {\n" + a + "  " + member + "\n" + b + f + c + "};\n" + last);
+    CHECK(f1.starts_with("type T 1-12: g1 g2 g3\n"));
+    CHECK(base::contains(f1, "function T::f 10-10: g4\nfunction last 13-13: z1\n"));
+    CHECK(base::contains(f1, "g1:3 "));
+    CHECK(base::contains(f1, "g2:8 g4:10 g3:11 z1:13 "));
+  }
+  CHECK(symbols("class T {\n" + a + "  ~T() {}\n" + b + f + "};\n") == "class T\nmethod T::f: int\n");
+  // The class uses the macro, and is another one with another macro.
+  const auto one = analysis::analyze_cpp("class T {\n" + a + b + "};\n", true).defs, other = analysis::analyze_cpp("class T {\n" + a + c + "};\n", true).defs;
+  const auto again = analysis::analyze_cpp("class T {\n" + a + "  LIB_X {\n    if (x) g2();\n  }\n};\n", true).defs;
+  CHECK(base::join(one.at(0).uses, " ") == "LIB_A LIB_B x");
+  CHECK(base::join(other.at(0).uses, " ") == "LIB_A LIB_C");
+  CHECK(one.at(0).hash != again.at(0).hash);
+  CHECK(found("struct T {\n  END { g1(); }\n  ~T() {}\n  NEW { g2(); }\n  int f() { return $0(); }\n};\n").starts_with("type T 1-6: "));
   // With an #if between them each is there once in a text, and a word behind the body of a method begins nothing.
   CHECK(found("class T {\n" + a + "#ifdef X\n" + b + "#endif\n" + f + "};\n" + last) == "type T 1-12: g1 g2\nfunction T::f 11-11: g4\nfunction last 13-13: z1\ng1:3 g2:8 g4:11 z1:13 ");
 }
@@ -301,11 +318,18 @@ TEST_CASE("macros: one that is a statement of its own is one in every function, 
   CHECK(calls("task f() {\n  co_return [&] {\n    LIB_LOCK\n    if (a) g1(a);\n    LIB_UNLOCK\n  };\n}\n") == "g1:4 ");
   CHECK(calls("int f(int a) {\n  const bool x = a and [] {\n    LIB_LOCK\n    if (a) g1(a);\n    return h1(a);\n  }();\n}\n") == "g1:4 h1:5 ");
   // And these are classes.
-  for (const std::string head : {"struct K __attribute__((packed))", "class K : LIB_BASE(A)", "class LIB_API(x) K", "struct alignas(8) K", "class K final : public B<struct R>"}) {
+  for (const std::string head : {"struct K __attribute__((packed))", "struct K __attribute__((aligned(8), packed)) : B", "class K : LIB_BASE(A)", "class K : public LIB_BASE(A), LIB_BASE2((A, B)), C<D(E)>", "class LIB_API(x) K",
+                                 "struct alignas(8) K", "class K final : public B<struct R>", "struct __attribute__((packed)) K", "struct K : decltype(h1())"}) {
     CAPTURE(head);
-    const auto f = analysis::analyze_cpp(head + " {\n  LIB_X\n  {\n    g1();\n  }\n  int f() { return g2(); }\n};\n", true);
-    CHECK(std::ranges::count_if(f.defs, [](const auto& d) { return d.kind == "function" && (d.name == "K::f" || d.name == "f") && d.from == 6 && d.to == 6; }) == 1);
+    const auto found = [&](const std::string& member) {
+      std::string out;
+      for (const auto& d : analysis::analyze_cpp(head + " {\n" + member + "  int f() { return g2(); }\n};\nint last() { return z1(); }\n", true).defs) out += d.kind + " " + d.name + " " + std::to_string(d.from) + "-" + std::to_string(d.to) + "|";
+      return out;
+    };
+    CHECK(found("  LIB_X\n  {\n    g1();\n  }\n") == "type K 1-7|function K::f 6-6|function last 8-8|");
+    CHECK(found("  int a;\n") == "type K 1-4|function K::f 3-3|function last 5-5|");
   }
+  CHECK(symbols("struct R __attribute__((cold)) *f(int a) { return 0; }\nstruct K __attribute__((aligned(8))) k = {1};\nint last();\n") == "function f: struct R __attribute__((cold)) *\nfunction last: int\n");
 }
 
 TEST_CASE("macros: a type named like a try, and a function named like a catch, keep their names") {
