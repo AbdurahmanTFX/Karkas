@@ -233,10 +233,11 @@ Result<std::vector<Commit>> commits_of(const fs::path& root, int most, const std
   o.argv.emplace_back("--");
   // Without paths the commits that change no code are there too: how many they are is a part of the answer.
   o.cwd = root;
+  o.errors_apart = true;  // what git says to its user is no part of the answer
   o.max_output = kMostText;
   auto r = base::run(o);
   if (!r) return std::unexpected(r.error());
-  if (!r->ok()) return fail("git", "git log: " + base::truncate_utf8(base::trim(r->output), 400));
+  if (!r->ok()) return fail("git", "git log: " + base::truncate_utf8(base::trim(r->complaint()), 400));
   auto out = read_patches(r->output);
   for (auto& c : out) {
     std::erase_if(c.files, [](const Commit::File& f) { return project::language_of(f.after.empty() ? f.before : f.after) == nullptr; });

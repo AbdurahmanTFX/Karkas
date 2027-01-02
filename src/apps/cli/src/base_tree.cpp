@@ -24,12 +24,13 @@ Result<std::string> git_out(const fs::path& dir, std::vector<std::string> args, 
   argv.insert(argv.end(), args.begin(), args.end());
   base::RunOptions o;
   o.argv = std::move(argv);
+  o.errors_apart = true;  // what git says to its user is no part of the answer
   o.cwd = dir;
   o.timeout = std::chrono::seconds(300);
   o.env = std::move(env);
   auto r = base::run(o);
   if (!r) return std::unexpected(r.error());
-  if (!r->ok()) return kk::fail("git", std::string(base::trim(r->output)));
+  if (!r->ok()) return kk::fail("git", std::string(base::trim(r->complaint())));
   return std::string(base::trim(r->output));
 }
 

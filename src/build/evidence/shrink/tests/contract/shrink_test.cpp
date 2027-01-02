@@ -129,6 +129,8 @@ TEST_CASE("shrink: the pieces of a change, and the files with some of them") {
   CHECK(text_with(c, "new.txt", {2}) == "three\n");
   CHECK_FALSE(text_with(c, "old.txt", {3}).has_value());
   CHECK(text_with(c, "old.txt", {}) == "one\ntwo\n");
+  r.git({"config", "core.fsmonitor", "/nonexistent/hook"});  // a word of git for its user, which is no name (T-0045)
+  CHECK(shown(r.change()) == shown(c));
   CHECK_FALSE(change_since(r.project.path(), "no-such-revision"));
   CHECK_FALSE(change_since(r.project.path(), "--output=x"));
 }

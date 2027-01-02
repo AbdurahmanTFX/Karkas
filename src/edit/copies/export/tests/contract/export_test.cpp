@@ -115,6 +115,10 @@ TEST_CASE("export: what a language makes for itself stays out when git was not t
   CHECK(has(*o, "venv/lib/kept.py"));
   CHECK(has(*o, "blocks/clock/main.py"));
   for (const char* f : {"venv/lib/other.py", "blocks/clock/__pycache__/main.pyc", "node_modules/a/i.js", "build/a.o", "sub/.git"}) CHECK_FALSE_MESSAGE(has(*o, f), f);
+  git({"config", "core.fsmonitor", "/nonexistent/hook"});  // a word of git for its user, which is no name (T-0045)
+  const auto told = edit::going_out(root, {});
+  REQUIRE(told);
+  CHECK(told->files.size() == o->files.size());
   fs::remove_all(root / ".git");
   CHECK_FALSE(has(*edit::going_out(root, {}), "sub/.git"));
 }

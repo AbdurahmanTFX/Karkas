@@ -41,6 +41,9 @@ struct RunOptions {
   // nothing for so long, or more bytes than that, hangs and is ended with all it started; 0: it may.
   std::chrono::milliseconds silence{0};
   std::size_t flood = 0;
+  // What it writes to stderr comes in RunResult::errors: for a program whose answer is read, like git, which has a word for its user too
+  // in the middle of a command that goes well.
+  bool errors_apart = false;
 };
 
 struct RunResult {
@@ -51,6 +54,9 @@ struct RunResult {
   bool stopped = false;  // RunOptions::stop said yes
   bool hung = false;     // RunOptions::silence or flood
   std::string cut;       // why it was ended before its own end, in words; "" when it ended by itself
+  std::string errors;    // RunOptions::errors_apart
+  // Why it failed, in its own words.
+  [[nodiscard]] const std::string& complaint() const { return errors.empty() ? output : errors; }
   [[nodiscard]] bool ok() const { return !timed_out && !stopped && exit_code == 0; }
 };
 Result<RunResult> run(const RunOptions& opts);

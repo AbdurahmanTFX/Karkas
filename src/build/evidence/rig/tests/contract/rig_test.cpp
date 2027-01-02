@@ -11,6 +11,7 @@
 #include "kk/base/text.hpp"
 #include "kk/build/rig.hpp"
 #include "kk/project/config.hpp"
+#include "kk/test/git_repo.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -195,6 +196,11 @@ TEST_CASE("rig: what git ignores is not copied") {
   CHECK(fs::exists(rig->tree() / "src/ring.cpp"));
   CHECK_FALSE(fs::exists(rig->tree() / "build"));  // the build folder of the project, also without git
   CHECK_FALSE(fs::exists(rig->tree() / ".karkas"));
+  test::write(dir / "a.txt", "the first name of all\n");
+  test::git(dir.path(), {"init", "-q"});
+  test::make_talkative(dir.path());
+  rig.reset();  // it holds the copy
+  CHECK(fs::exists(open(dir.path())->tree() / "a.txt"));  // what git says to its user is no name (T-0045)
 }
 
 TEST_CASE("rig: a project of another kind says how its tests are listed and run") {

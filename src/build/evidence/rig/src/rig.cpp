@@ -71,6 +71,7 @@ std::set<std::string> project_files(const fs::path& root, const std::string& bui
   base::RunOptions o;
   o.argv = {"git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"};
   o.cwd = root;
+  o.errors_apart = true;  // what git says to its user is no part of the answer
   o.max_output = std::size_t{64} << 20;
   if (const auto r = base::run(o); r && r->ok()) {
     for (const auto& f : base::split(r->output, '\0')) {

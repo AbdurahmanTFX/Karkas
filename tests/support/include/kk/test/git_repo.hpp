@@ -35,6 +35,8 @@ inline std::string commit(const fs::path& dir, const std::string& message, const
   git(dir, {"commit", "-q", "--allow-empty", "-m", message}, date);
   return git(dir, {"rev-parse", "HEAD"});
 }
+// From now on git has a word for its user before the answer of every command that reads the index, and succeeds.
+inline void make_talkative(const fs::path& dir) { git(dir, {"config", "core.fsmonitor", "/nonexistent/hook"}); }
 
 class GitRepo {
  public:

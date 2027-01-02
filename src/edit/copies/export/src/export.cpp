@@ -73,6 +73,7 @@ Files files_of_project(const fs::path& root, bool everything) {
     o.argv = {"git", "ls-files", "-z", "-t", "--cached", "--others", "--exclude-standard"};  // "? path" is one nobody added
     o.cwd = root;
     o.max_output = std::size_t{64} << 20;
+    o.errors_apart = true;  // what git says to its user is no part of the answer
     if (const auto r = base::run(o); r && r->ok()) {
       std::error_code ec;
       std::map<std::string, bool, std::less<>> made;  // by folder

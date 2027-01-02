@@ -108,6 +108,7 @@ TEST_CASE("fog: what nobody uses, no test names and nobody changed for a year is
   m.commit("2020-01-31T12:00:00");
   CHECK(m.dead() == "log:log paint:paint");
   CHECK(m.dead(20000).empty());
+  test::make_talkative(m.project.path());
   m.project.set("read/tests/contract/read_test.cpp", "// write_lines is another name\nint t() { return paint_table(1); }\n");
   CHECK(m.dead() == "log:log");
   m.project.edit("log/impl/log.cpp", "the offsets", "all offsets");

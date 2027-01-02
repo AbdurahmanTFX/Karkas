@@ -21,3 +21,4 @@ use     base.text
 inv     API keys and other secrets never reach child processes
 inv     a process that takes longer than it may, says nothing for too long or writes without an end is ended with all it started, and the result says why
 inv     a file that did not fit on the disk leaves the old one as it was
+inv     what a process writes to its errors is kept apart from its answer when its caller asks for it

@@ -400,3 +400,50 @@ TEST_CASE("runner: the output reaches on_output as it comes and is kept as well 
   CHECK(base::contains(streamed, "two"));
   CHECK(pieces >= 2);  // "one" came before "two" was written
 }
+
+TEST_CASE("runner: what a program writes to its errors can be kept apart from its answer (T-0045)") {
+  base::RunOptions ro{base::shell_argv(kOutErr), {}, 10s};
+  ro.errors_apart = true;
+  std::string streamed;
+  ro.on_output = [&](std::string_view s) { streamed += s; };
+  const auto r = base::run(ro);
+  REQUIRE(r);
+  CHECK(r->exit_code == 3);
+  CHECK(base::trim(r->output) == "out");
+  CHECK(base::trim(r->errors) == "err");
+  CHECK(r->complaint() == r->errors);
+  CHECK(streamed.size() == r->output.size() + r->errors.size());
+  // Merged as ever where nobody asks for it; a program that complains in its answer alone has said so there.
+  ro.errors_apart = false;
+  const auto merged = base::run(ro);
+  REQUIRE(merged);
+  CHECK(merged->errors.empty());
+  CHECK(base::contains(merged->output, "err"));
+  CHECK(merged->complaint() == merged->output);
+}
+
+#ifndef _WIN32
+TEST_CASE("runner: errors kept apart stop no program, whichever it writes to and whichever it closes first (T-0045)") {
+  base::RunOptions ro{{"sh", "-c", "i=0; while [ $i -lt 20000 ]; do echo of the errors 1>&2; echo of the answer; i=$((i+1)); done"}, {}, 30s};
+  ro.errors_apart = true;
+  const auto r = base::run(ro);
+  REQUIRE(r);
+  CHECK(r->ok());
+  CHECK(r->output.size() == 20000 * std::string_view("of the answer\n").size());
+  CHECK(r->errors.size() == 20000 * std::string_view("of the errors\n").size());
+  for (const char* command : {"exec 1>&-; sleep 0.1; echo late 1>&2", "echo late 1>&2; exec 2>&-; sleep 0.1; echo answer"}) {
+    CAPTURE(command);
+    ro.argv = {"sh", "-c", command};
+    const auto late = base::run(ro);
+    REQUIRE(late);
+    CHECK(late->ok());
+    CHECK(late->errors == "late\n");
+  }
+  ro.argv = {"sh", "-c", "echo of the errors 1>&2; sleep 30"};
+  ro.timeout = 300ms;
+  const auto slow = base::run(ro);
+  REQUIRE(slow);
+  CHECK(slow->timed_out);
+  CHECK(slow->errors == "of the errors\n");
+}
+#endif

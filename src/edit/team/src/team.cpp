@@ -39,21 +39,15 @@ Result<std::string> git(const fs::path& dir, std::vector<std::string> args, std:
   argv.insert(argv.end(), args.begin(), args.end());
   base::RunOptions o;
   o.argv = std::move(argv);
+  o.errors_apart = true;  // what git says to its user is no part of the answer
   o.cwd = dir;
   o.timeout = std::chrono::seconds(300);
   o.clean_env = false;
   o.env = std::move(env);
   auto r = base::run(o);
   if (!r) return std::unexpected(r.error());
-  if (!r->ok()) return kk::fail("git", std::string(base::trim(r->output)));
+  if (!r->ok()) return kk::fail("git", std::string(base::trim(r->complaint())));
   return std::string(base::trim(r->output));
-}
-
-// The same where the answer is one line: what git says to the person comes before it.
-Result<std::string> git_word(const fs::path& dir, std::vector<std::string> args, std::map<std::string, std::string> env = {}) {
-  auto r = git(dir, std::move(args), std::move(env));
-  if (r) r->erase(0, r->rfind('\n') + 1);
-  return r;
 }
 
 Result<project::Team> team_of(const fs::path& root) {
@@ -115,7 +109,7 @@ Result<Given> given_to(const fs::path& root, const std::string& member) {
   }
   if (g.parts.empty()) return kk::fail("team", fmt::format("{} has no blocks: karkas team assign <block> {}", member, member));
   g.manifest.foreign.assign(foreign.begin(), foreign.end());
-  auto head = git_word(root, {"rev-parse", "--short=12", "HEAD"});
+  auto head = git(root, {"rev-parse", "--short=12", "HEAD"});
   g.manifest.base = head ? *head : std::string();
   return g;
 }
@@ -208,7 +202,7 @@ Result<std::size_t> update_workspace(const fs::path& root, const std::string& me
 Result<std::pair<fs::path, int>> submit_workspace(const fs::path& ws_root, const fs::path& file) {
   auto ws = project::load_workspace(ws_root);
   if (!ws || !ws->has_value()) return kk::fail("team", "not a workspace: karkas team submit runs in a member's workspace");
-  auto ahead = git_word(ws_root, {"rev-list", "--count", "karkas-base..HEAD"});
+  auto ahead = git(ws_root, {"rev-list", "--count", "karkas-base..HEAD"});
   if (!ahead) return std::unexpected(ahead.error());
   const int commits = std::atoi(ahead->c_str());
   if (commits == 0) return kk::fail("team", "nothing to submit: commit your work first");
@@ -227,7 +221,7 @@ Result<Verdict> verify_bundle(const fs::path& root, const fs::path& bundle, cons
   if (!manifest || !manifest->has_value()) return kk::fail("team", "the bundle holds no workspace (.karkas/workspace.ksl)");
   v.member = (*manifest)->member;
   v.base = (*manifest)->base;
-  v.head = git_word(v.clone, {"rev-parse", "--short=12", "HEAD"}).value_or("");
+  v.head = git(v.clone, {"rev-parse", "--short=12", "HEAD"}).value_or("");
   auto diff = git(v.clone, {"diff", "--name-status", "--no-renames", "-z", "karkas-base", "HEAD"});  // without -z some names stand in quotes
   if (!diff) return kk::fail("team", "the bundle has no karkas-base tag: " + diff.error().message);
   for (std::string_view rest = *diff; !rest.empty();) {  // "M", zero, the name, zero
@@ -236,8 +230,7 @@ Result<Verdict> verify_bundle(const fs::path& root, const fs::path& bundle, cons
       rest.remove_prefix(std::min(word.size() + 1, rest.size()));
       return word;
     };
-    const auto said = next();
-    const auto op = said.substr(said.rfind('\n') + 1);  // what it says to the person comes before its answer
+    const auto op = next();
     const std::string path(next());
     if (op.empty() || path.empty()) continue;
     // The manifest is the organizer's to write; a member's own team.ksl (nested delegation, docs/adr/0069) is
@@ -298,7 +291,7 @@ Result<Verdict> verify_bundle(const fs::path& root, const fs::path& bundle, cons
   }
   v.warnings.assign(secrets.begin(), secrets.end());
   if (!v.base.empty()) {
-    auto now = git_word(root, {"rev-parse", "--short=12", "HEAD"});
+    auto now = git(root, {"rev-parse", "--short=12", "HEAD"});
     if (now && *now != v.base) v.warnings.push_back(fmt::format("the project moved on since the workspace was made ({} -> {}): karkas team update", v.base, *now));
   }
   // The project with the change: its checks and boundaries, in a worktree of its own.
@@ -332,8 +325,8 @@ Result<Verdict> verify_bundle(const fs::path& root, const fs::path& bundle, cons
 
 Result<std::string> accept_bundle(const fs::path& root, const Verdict& v, const fs::path& scratch) {
   if (!v.ok()) return kk::fail("team", "the bundle did not pass karkas team verify");
-  auto parent = git_word(root, {"rev-parse", "--verify", "-q", "refs/heads/integration"});
-  if (!parent) parent = git_word(root, {"rev-parse", "HEAD"});
+  auto parent = git(root, {"rev-parse", "--verify", "-q", "refs/heads/integration"});
+  if (!parent) parent = git(root, {"rev-parse", "HEAD"});
   if (!parent) return std::unexpected(parent.error());
   // An index of its own: the organizer's index and files stay as they are.
   const std::map<std::string, std::string> env{{"GIT_INDEX_FILE", (scratch / "integration.index").string()}};
@@ -343,7 +336,7 @@ Result<std::string> accept_bundle(const fs::path& root, const Verdict& v, const 
       if (auto r = git(root, {"update-index", "--force-remove", path}, env); !r) return std::unexpected(r.error());
       continue;
     }
-    auto sha = git_word(root, {"hash-object", "-w", (v.clone / path).string()});
+    auto sha = git(root, {"hash-object", "-w", (v.clone / path).string()});
     if (!sha) return std::unexpected(sha.error());
     std::error_code ec;
     const bool exec = (fs::status(v.clone / path, ec).permissions() & fs::perms::owner_exec) != fs::perms::none;
@@ -351,18 +344,15 @@ Result<std::string> accept_bundle(const fs::path& root, const Verdict& v, const 
       return std::unexpected(r.error());
     }
   }
-  auto tree = git_word(root, {"write-tree"}, env);
+  auto tree = git(root, {"write-tree"}, env);
   if (!tree) return std::unexpected(tree.error());
-  const auto who = [&](const char* format, const char* otherwise) {
-    const auto r = git_word(v.clone, {"log", "-1", format});
-    return r && !r->empty() ? *r : std::string(otherwise);
-  };
+  const auto who = base::split(git(v.clone, {"log", "-1", "--format=%an%n%ae"}).value_or(""), '\n');
   // The member is the author, the organizer (their git identity, or karkas without one) the committer.
-  const std::map<std::string, std::string> ids{{"GIT_AUTHOR_NAME", who("--format=%an", "karkas")},
-                                               {"GIT_AUTHOR_EMAIL", who("--format=%ae", "karkas@localhost")},
-                                               {"GIT_COMMITTER_NAME", git_word(root, {"config", "user.name"}).value_or("karkas")},
-                                               {"GIT_COMMITTER_EMAIL", git_word(root, {"config", "user.email"}).value_or("karkas@localhost")}};
-  auto commit = git_word(root, {"commit-tree", *tree, "-p", *parent, "-m", fmt::format("team: work of {} ({} files, karkas team accept)", v.member, v.changed.size())}, ids);
+  const std::map<std::string, std::string> ids{{"GIT_AUTHOR_NAME", who.empty() ? "karkas" : who[0]},
+                                               {"GIT_AUTHOR_EMAIL", who.size() > 1 ? who[1] : "karkas@localhost"},
+                                               {"GIT_COMMITTER_NAME", git(root, {"config", "user.name"}).value_or("karkas")},
+                                               {"GIT_COMMITTER_EMAIL", git(root, {"config", "user.email"}).value_or("karkas@localhost")}};
+  auto commit = git(root, {"commit-tree", *tree, "-p", *parent, "-m", fmt::format("team: work of {} ({} files, karkas team accept)", v.member, v.changed.size())}, ids);
   if (!commit) return std::unexpected(commit.error());
   if (auto r = git(root, {"update-ref", "refs/heads/integration", *commit}); !r) return std::unexpected(r.error());
   return *commit;

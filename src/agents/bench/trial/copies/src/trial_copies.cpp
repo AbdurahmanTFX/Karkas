@@ -41,13 +41,14 @@ Result<std::string> git(const fs::path& dir, std::vector<std::string> args, Env 
   argv.insert(argv.end(), std::make_move_iterator(args.begin()), std::make_move_iterator(args.end()));
   base::RunOptions o;
   o.argv = std::move(argv);
+  o.errors_apart = true;  // what git says to its user is no part of the answer
   o.cwd = dir;
   o.timeout = std::chrono::minutes(10);
   o.max_output = kMostPatch;
   o.env = std::move(env);
   auto r = base::run(o);
   if (!r) return std::unexpected(r.error());
-  if (!r->ok()) return fail("git", base::truncate_utf8(base::trim(r->output), 600));
+  if (!r->ok()) return fail("git", base::truncate_utf8(base::trim(r->complaint()), 600));
   return std::move(r->output);
 }
 

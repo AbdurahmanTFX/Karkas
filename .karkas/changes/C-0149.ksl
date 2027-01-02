@@ -1,0 +1,7 @@
+@change C-0149
+from    mcp
+reason  T-0045: git writes a word for its user to stderr while it answers on stdout; read together, the word becomes a part of the first name in the answer. base::run gets RunOptions::errors_apart, RunResult::errors and RunResult::complaint(); merged output stays the default.
+status  approved
+--- diff
+~ @block base.os
++ inv     what a process writes to its errors is kept apart from its answer when its caller asks for it

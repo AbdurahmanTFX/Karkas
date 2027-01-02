@@ -51,12 +51,13 @@ std::string git(const fs::path& dir, std::vector<std::string> args) {
   argv.insert(argv.end(), args.begin(), args.end());
   base::RunOptions o;
   o.argv = std::move(argv);
+  o.errors_apart = true;  // what git says to its user is no part of the answer
   o.cwd = dir;
   o.clean_env = false;
   o.timeout = std::chrono::minutes(30);
   auto r = base::run(o);
   if (!r) die(r.error().message);
-  if (!r->ok()) die("git: " + std::string(base::trim(r->output)));
+  if (!r->ok()) die("git: " + std::string(base::trim(r->complaint())));
   return std::string(base::trim(r->output));
 }
 

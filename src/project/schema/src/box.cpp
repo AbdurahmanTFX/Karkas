@@ -61,6 +61,7 @@ class Git {
     base::RunOptions o{.argv = {"git", "ls-files", "-z"}, .cwd = root_};
     o.argv.insert(o.argv.end(), what.begin(), what.end());
     o.max_output = std::size_t{64} << 20;
+    o.errors_apart = true;  // what git says to its user is no part of the answer
     const auto r = base::run(o);
     there_ = r && r->ok();
     return there_ ? base::split(r->output, '\0') : std::vector<std::string>();

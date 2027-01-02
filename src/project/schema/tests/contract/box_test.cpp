@@ -136,6 +136,7 @@ TEST_CASE("box: git knows what is made and what somebody wrote") {
   test::write(o.d / ".gitignore", "dist/\n/coverage\nconfig.h\n");
   REQUIRE(git({"add", "src", "buildSrc", ".gitignore"}));
   CHECK(o.inside("code") == List{"buildSrc/Deps.kt", "out/kept.c", "src/a.c", "src/b.c", "src/build/plan.c", "src/deep/z.c"});
+  REQUIRE(git({"config", "core.fsmonitor", "/nonexistent/hook"}));  // a word of git for its user, which is no name (T-0045)
   const auto s = o.schema();
   List why;
   for (const auto& l : project::left_out_of_boxes(s)) why.push_back(l.path + ": " + l.why);
