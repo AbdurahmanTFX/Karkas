@@ -8,4 +8,4 @@ fact    evidence tried on 2026-12-24 with the repair of the crash at a new size:
 fact    block apps.gui.work.sessions
 --- result
 status  closed
-note    closed by a human
+note    repaired in f1a5edb

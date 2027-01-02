@@ -1893,5 +1893,20 @@
   nothing in 7700 files, but for the 17 definitions more that the bases bring.
 - Against 0.5.0, in 1712 files with such `#if`s, in C and others: 1931 functions and types more, 69 of the old ones not found (25 of them in `boost/container/experimental/nest.hpp`, where the
   parser had been lucky). Reading takes up to a tenth longer.
-- Left: 3000 `#elif` of one `#if` take about 20 s. Noted: T-0036 (calls in the initializers of a constructor are no references), T-0037 (`karkas review` and names git puts in quotes), T-0038
-  (`karkas query history <block> abc`), T-0039 (words of C++ as names in C), T-0040 (`#include MACRO_H`), T-0041 (three functions of `wine/exception.h`), T-0042 (two macro blocks in a row in a class).
+- 3000 `#elif` of one `#if` took about 20 s, now a second.
+
+## Every ticket that was open (2027-01-02, T-0017 to T-0045, C-0149 to C-0152, ADR 0132)
+
+- **C and C++** (T-0036, T-0039 to T-0042): what gives a member, a base or a variable its first value is called. The name of a file says whether it is C, so words of C++ may be names there. Heads of
+  old C (`int f(a) int a; {`), names in brackets (`(lua_call) (...)`) and two macro blocks in a row are read. `lua.h` with `lauxlib.h`: 145 of 145 functions, before none. In 6871 files nothing was
+  lost and 53 definitions were won. 12000 prototypes take 0.7 s, before 17.5 s.
+- **Regular expressions and raw strings** (T-0031, T-0032): where they end is known in one place, `project.model`, and all readers ask there. A quote in `/"/g` opens no string.
+- **Git's remarks are no names** (T-0045): what a program writes to its errors is kept apart where its answer is read (`RunOptions::errors_apart`). **A folder nobody may read** (T-0043) is left out, or the
+  program says which one it is; it ended the program before. T-0044: `team.ksl` is written only with a name it can hold. T-0033: `karkas review` shows the diff as git gives it.
+- **The terminal** (T-0017) no longer trusts its library with sequences cut in two, characters repeated too often and a size that changes under margins: of 150 random inputs 44 broke it, of 9007 none
+  does now.
+- **T-0021**: in the mode mcp a tier without a model of its own is one. **T-0023**: a block a change proposes stands inside its group where the group is opened in place.
+- **T-0024**: the counters of a test are written under the way from the copy on, not under the whole way twice; on Windows that was longer than a path may be. A program built for Windows showed under wine that
+  a drive letter counts as a folder there.
+- **Beside C++ a block in another language is one of its own** (T-0022, ADR 0132): `lang python` on its card, its files in its folder, its tests with the others, and what cannot be tested is named.
+- T-0020 was repaired before (08fdc46): 40 programs of these tests at once, none failed.

@@ -8,4 +8,4 @@ fact    evidence tests/fixtures/wavkit with a change that adds dsp.reverb, shown
 fact    block apps.gui.canvas
 --- result
 status  closed
-note    closed by a human
+note    repaired in 706a922

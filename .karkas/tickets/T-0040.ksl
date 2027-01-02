@@ -1,8 +1,11 @@
 @ticket T-0040
 kind    bug
 origin  agent
-status  open
+status  closed
 symptom "#include MACRO_H gives an include of ACRO_: the first and the last letter are cut off as if they were quotes"
 fact    found at src/analysis/facts/src/cpp_facts.cpp
 fact    evidence the same in 0.5.0; a file named by a macro is either no include or the macro with all its letters
 fact    block analysis.facts
+--- result
+status  closed
+note    repaired in 5fc49b4

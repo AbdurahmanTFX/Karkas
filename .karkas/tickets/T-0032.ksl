@@ -8,4 +8,4 @@ fact    "evidence rights_used of a node with cpp/impl/x.cpp: auto s = R\"(\nsyst
 fact    block analysis.facts
 --- result
 status  closed
-note    closed by a human
+note    repaired in cc4a0be

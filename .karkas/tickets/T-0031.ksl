@@ -8,4 +8,4 @@ fact    evidence const ticks = (s) => s.replace(/`/g, 1); put above the code of 
 fact    block project.schema
 --- result
 status  closed
-note    closed by a human
+note    repaired in cc4a0be

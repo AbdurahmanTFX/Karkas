@@ -8,4 +8,4 @@ fact    evidence C is read with the grammar of C++. Modules/_sqlite/cursor.c of 
 fact    block analysis.facts
 --- result
 status  closed
-note    closed by a human
+note    repaired in a48427b

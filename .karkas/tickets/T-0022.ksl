@@ -8,4 +8,4 @@ fact    evidence project.ksl: lang cpp python. karkas shop take cache --lang pyt
 fact    block build.testing
 --- result
 status  closed
-note    closed by a human
+note    repaired in c53c3d8

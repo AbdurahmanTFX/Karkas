@@ -8,4 +8,4 @@ fact    evidence base::split trims each part and skips empty ones by default; fo
 fact    block agents.brief
 --- result
 status  closed
-note    closed by a human
+note    repaired in 0054761

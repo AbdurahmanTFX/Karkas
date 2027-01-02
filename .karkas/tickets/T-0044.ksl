@@ -8,4 +8,4 @@ fact    evidence karkas team member 'Ann B' is accepted and written; the next co
 fact    block apps.cli
 --- result
 status  closed
-note    closed by a human
+note    repaired in 5159d48

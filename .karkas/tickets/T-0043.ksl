@@ -8,4 +8,4 @@ fact    evidence chmod 000 on any folder of the project, then karkas review <blo
 fact    block agents.brief
 --- result
 status  closed
-note    closed by a human
+note    repaired in 976def3

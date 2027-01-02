@@ -8,4 +8,4 @@ fact    evidence With git config core.fsmonitor /nonexistent/hook: git ls-files 
 fact    block guarantees.fog
 --- result
 status  closed
-note    closed by a human
+note    repaired in b60ad51
