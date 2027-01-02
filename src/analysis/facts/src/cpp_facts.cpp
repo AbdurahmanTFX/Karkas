@@ -87,6 +87,7 @@ std::string declarator_name(TSNode d, std::string_view src, std::string* scope =
     if (scope != nullptr) {
       std::string outer =
           ts_node_is_null(sc) ? (text_of(d, src).starts_with("::") ? std::string("::") : std::string()) : text_of(sc, src);
+      if (loses_operator(d)) outer.clear();
       if (outer == "::") {
         *scope = inner.empty() ? "::" : "::" + inner;
       } else {

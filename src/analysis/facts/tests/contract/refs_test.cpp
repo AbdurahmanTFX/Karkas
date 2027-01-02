@@ -62,7 +62,11 @@ TEST_CASE("refs: a call is known by the name of its function, without template a
   const std::string text =
       "void f(X& x, Y* y) {\n  x.get<int>(1);\n  x.template put<int>();\n  this->template go<3>();\n  y->Base::out(2);\n  A::template mk<int>();\n  this->a::b::c();\n  get<T>(x);\n  x.~X();\n}\n";
   CHECK(calls(text) == "get:2 put:3 go:4 Base::out:5 A::mk:6 a::b::c:7 get:8 ~X:9");
-  CHECK(definitions(text) == "function f 1-10: .get .out .put .~X A::mk get this.c this.go\n");
+  CHECK(definitions(text) == "function f 1-10: .get .put .~X A::mk Base::out a::b::c get this.go\n");  // Base::out is none of Y
+  // The parser loses an operator that is called by its name behind a class; what it is given is no part of that class.
+  const std::string assigns = "K& K::operator=(K&& x) {\n  this->Base::operator=(lib::move(x));\n  return *this;\n}\n";
+  CHECK(calls(assigns) == "lib::move:2");
+  CHECK(definitions(assigns) == "function K::operator= 1-4: lib::move\n");
 }
 
 TEST_CASE("refs: a file named by a macro is no include, for nobody knows which it is (T-0040)") {

@@ -73,6 +73,15 @@ TSNode assigned(TSNode n) {
 
 }  // namespace
 
+bool loses_operator(TSNode name) {
+  if (!ts_node_has_error(name)) return false;
+  for (std::uint32_t i = 0; i < ts_node_child_count(name); ++i) {
+    const auto c = ts_node_child(name, i);
+    if (type_of(c) == "ERROR" && type_of(ts_node_named_child(c, 0)) == "operator_name") return true;
+  }
+  return false;
+}
+
 std::string TreeText::text(TSNode n) const {
   if (ts_node_is_null(n)) return {};
   const auto [from, to] = span(n);
@@ -115,6 +124,7 @@ void TreeText::cpp_names(TSNode n, Names& into, std::vector<TSNode>& next) const
     while (type_of(q) == "qualified_identifier") {
       const auto s = text(field(q, "scope"));
       if (!s.empty()) out += (out.empty() ? "" : "::") + s.substr(0, s.find('<'));
+      if (loses_operator(q)) out.clear();
       q = field(q, "name");
     }
     return std::pair(out, q);
@@ -138,10 +148,12 @@ void TreeText::cpp_names(TSNode n, Names& into, std::vector<TSNode>& next) const
     if (ft == "identifier") {
       into.calls.insert(text(f));
     } else if (ft == "field_expression") {
-      TSNode name = last_of(scope_of(field(f, "field")).second);
+      const auto [scope, last] = scope_of(field(f, "field"));
+      const auto name = text(last_of(last));
       template_args(template_args, field(f, "field"));
       TSNode object = field(f, "argument");
-      into.calls.insert((type_of(object) == "this" ? "this." : ".") + text(name));
+      if (scope.empty()) into.calls.insert((type_of(object) == "this" ? "this." : ".") + name);
+      else if (scope != "std" && !scope.starts_with("std::")) into.calls.insert(scope + "::" + name);  // this->Base::name(): of that class, not of its own
       next.push_back(object);
     } else if (ft == "qualified_identifier" || ft == "template_function") {
       const auto [scope, last] = scope_of(f);

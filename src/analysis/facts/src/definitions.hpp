@@ -77,6 +77,9 @@ class TreeText {
   const BlockMacros* blocks_;
 };
 
+// Base::operator=(lib::move(x)) behind an arrow: the parser loses the operator and takes the rest for a name in Base.
+bool loses_operator(TSNode name);
+
 // `bytes`: the extent of each of out.defs.
 void cpp_definitions(TSNode root, std::string_view src, const BlockMacros& blocks, FileFacts& out, std::vector<ByteSpan>& bytes);
 
