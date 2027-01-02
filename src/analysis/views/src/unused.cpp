@@ -71,7 +71,7 @@ std::vector<std::string> unused_functions(Index& idx, const project::Block& b) {
   std::set<std::string> names;
   for (const auto& f : collect_code_files(*schema)) {
     if (f.block == b.id || f.foreign || f.role == "test" || f.role == "mock" || is_example(f.path)) continue;
-    if (const auto text = base::read_file(idx.root() / f.path)) add_names(idx.facts_of(f.hash), *text, names);
+    if (const auto text = base::read_file(idx.root() / f.path)) add_names(idx.facts_of(f), *text, names);
   }
   for (const auto& p : b.ports) {
     if (p.dir == project::PortDir::Fn && !names.contains(last_part(p.name)) && !std::ranges::contains(out, p.name)) out.push_back(p.name);

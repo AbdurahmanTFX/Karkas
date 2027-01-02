@@ -51,7 +51,7 @@ Result<std::string> Views::code_of(std::string_view block, std::string_view name
         continue;
       }
       std::vector<std::string> names;
-      if (const auto* facts = idx_.facts_of(f.hash)) {
+      if (const auto* facts = idx_.facts_of(f)) {
         for (const auto& x : facts->symbols) {
           if (x.kind == "var" || x.kind == "alias" || std::find(names.begin(), names.end(), x.name) != names.end()) continue;
           names.push_back(x.name);
@@ -71,7 +71,7 @@ Result<std::string> Views::code_of(std::string_view block, std::string_view name
   for (const auto& f : files) {
     if (f.foreign) continue;
     // Of the hundreds of files of a box only those that define such a name are read again.
-    if (const auto* facts = boxed ? idx_.facts_of(f.hash) : nullptr; facts != nullptr) {
+    if (const auto* facts = boxed ? idx_.facts_of(f) : nullptr; facts != nullptr) {
       const bool there = std::ranges::any_of(facts->defs, [&](const DefFact& d) { return d.name.ends_with(last) || std::ranges::contains(d.also, last); }) ||
                          std::ranges::any_of(facts->symbols, [&](const SymbolFact& x) { return x.name.ends_with(last); });
       if (!there) continue;

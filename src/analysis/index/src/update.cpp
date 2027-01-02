@@ -135,6 +135,9 @@ FileFacts facts_from_json(const json& j) {
 // The facts of a file as the index keeps them. Bytes that are no UTF-8 are replaced there, and nobody goes by other names than the next run.
 std::string facts_text(ICodeAnalyzer& analyzer, const CodeFile& f, const std::string& code) { return base::dump_json(facts_to_json(analyzer.analyze(f, code))); }
 
+// What the facts of a file are made from: its text, its name, which says the language, and whether others see it. The analyzer comes last.
+std::string facts_key(const CodeFile& f, std::string_view analyzer) { return fmt::format("{}@{}{}@{}", f.hash, f.role == "api" ? "api:" : "", f.path, analyzer); }
+
 // Drops the facts nobody will ask for: of old files and other analyzers, all but the newest, as many as there are files.
 VoidResult drop_old_facts(Db& db, const std::vector<CodeFile>& files, const std::string& analyzer_version) {
   for (const char* sql : {"CREATE TEMP TABLE IF NOT EXISTS present(hash TEXT PRIMARY KEY)", "DELETE FROM present"}) {
@@ -142,7 +145,7 @@ VoidResult drop_old_facts(Db& db, const std::vector<CodeFile>& files, const std:
   }
   for (const auto& f : files) {
     auto s = db.q("INSERT OR IGNORE INTO present(hash) VALUES(?)");
-    s.bind(1, f.hash + "@" + analyzer_version);
+    s.bind(1, facts_key(f, analyzer_version));
     if (auto r = s.run(); !r) return std::unexpected(r.error());
   }
   auto s = db.q("DELETE FROM facts WHERE hash NOT IN (SELECT hash FROM present) AND rowid NOT IN "
@@ -203,7 +206,7 @@ Result<UpdateStats> Index::update(const UpdateOptions& opts) {
   if (opts.analyzer != nullptr) {
     for (const auto& f : files) {
       if (f.foreign) continue;
-      const std::string key = f.hash + "@" + analyzer_version;  // facts of another analyzer are not reused
+      const std::string key = facts_key(f, analyzer_version);  // facts of another analyzer are not reused
       const FileFacts* known = opts.full ? nullptr : stored(key);
       if (known == nullptr) {
         auto text = base::read_file(root_ / f.path);
@@ -280,7 +283,7 @@ IndexFacts Index::cached_facts(const std::vector<CodeFile>& files, ICodeAnalyzer
   const std::string version = analyzer->version();
   for (const auto& f : files) {
     if (f.foreign) continue;
-    if (const auto* known = stored(f.hash + "@" + version); known != nullptr) {
+    if (const auto* known = stored(facts_key(f, version)); known != nullptr) {
       facts.facts[f.path] = *known;
     } else if (auto text = base::read_file(root_ / f.path)) {
       facts.facts[f.path] = facts_from_json(json::parse(facts_text(*analyzer, f, *text)));
@@ -289,11 +292,11 @@ IndexFacts Index::cached_facts(const std::vector<CodeFile>& files, ICodeAnalyzer
   return facts;
 }
 
-const FileFacts* Index::facts_of(const std::string& content_hash) {
-  const auto any = content_hash + "@";
+const FileFacts* Index::facts_of(const CodeFile& f) {
+  const auto any = facts_key(f, "");
   if (const auto it = facts_cache_.lower_bound(any); it != facts_cache_.end() && it->first.starts_with(any)) return &it->second;
   auto s = db_.q("SELECT hash FROM facts WHERE hash >= ? AND hash < ? LIMIT 1");
-  s.bind(1, any).bind(2, content_hash + "A");  // the sign after "@"
+  s.bind(1, any).bind(2, any.substr(0, any.size() - 1) + "A");  // the sign after "@"
   return s.step() ? stored(s.text(0)) : nullptr;
 }
 

@@ -305,6 +305,39 @@ TEST_CASE("index: the facts of another index are taken, only the files that diff
   CHECK_FALSE(fs::exists(a / "missing.db"));
 }
 
+// The name says which language the code is in, the folder what other blocks see of it (docs/adr/0051).
+TEST_CASE("index: two files with the same text and other names are read each by its name") {
+  struct Names : analysis::ICodeAnalyzer {
+    std::vector<std::string> read;
+    analysis::FileFacts analyze(const analysis::CodeFile& f, std::string_view) override {
+      read.push_back(f.path);
+      analysis::FileFacts out;
+      out.symbols.push_back({f.role + fs::path(f.path).extension().string(), "var", 1});
+      return out;
+    }
+    analysis::CheckOutput check(const project::Schema&, const analysis::IndexFacts&) override { return {}; }
+  };
+  test::FixtureCopy p("wavkit");
+  const std::string ring = "blocks/stream/ring/";
+  for (const char* f : {"impl/same.c", "impl/same.cpp", "api/same.h", "impl/again.c"}) test::write(p / (ring + f), "int f(int class);\n");
+  Names reader;
+  auto idx = open_index(p.path());
+  for (const bool again : {false, true}) {
+    REQUIRE(idx->update({again, &reader}));
+    std::string out;
+    auto s = idx->db().q("SELECT file, name FROM symbols WHERE file LIKE '%same.%' OR file LIKE '%again.%' ORDER BY 1");
+    while (s.step()) out += s.text(0).substr(ring.size()) + " " + s.text(1) + "\n";
+    CHECK(out == "api/same.h api.h\nimpl/again.c impl.c\nimpl/same.c impl.c\nimpl/same.cpp impl.cpp\n");
+  }
+  // A file that only got another name is read anew.
+  fs::rename(p / (ring + "impl/again.c"), p / (ring + "impl/again.cc"));
+  REQUIRE(idx->update({false, &reader}));
+  auto s = idx->db().q("SELECT name FROM symbols WHERE file LIKE '%again.cc'");
+  REQUIRE(s.step());
+  CHECK(s.text(0) == "impl.cc");
+  CHECK(idx->cached_facts(analysis::collect_code_files(*idx->schema()), &reader).facts.at(ring + "api/same.h").symbols.at(0).name == "api.h");
+}
+
 TEST_CASE("index: corrupted index.db is recreated automatically and Db::q never aborts on bad SQL") {
   test::FixtureCopy p("wavkit");
   {
