@@ -121,6 +121,8 @@ TEST_CASE("metrics: --since parsing") {
   CHECK(models::parse_since("2026-11-07").value() == 1794009600);
   CHECK(models::parse_since("1730000000").value() == 1730000000);
   CHECK_FALSE(models::parse_since("yesterday"));
+  CHECK_FALSE(models::parse_since("abcd-ef-gh"));
+  CHECK_FALSE(models::parse_since("2026-1x-07"));
 }
 
 TEST_CASE("metrics: a stop request reaches its run only, and goes away with it (ADR 0019)") {

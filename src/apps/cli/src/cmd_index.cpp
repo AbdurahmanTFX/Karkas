@@ -1,10 +1,12 @@
 // karkas index | view | query (7.2, 7.3, 4.7).
 #include <fmt/format.h>
 
+#include <charconv>
 #include <condition_variable>
 #include <csignal>
 #include <iostream>
 #include <mutex>
+#include <system_error>
 
 #include "app.hpp"
 #include "kk/analysis/views.hpp"
@@ -133,7 +135,14 @@ AutoRegister reg_query([](CLI::App& cli, App& app) {
       std::cout << (name == "search" ? analysis::Views(*idx).search(q) : analysis::Views(*idx).locate(q));
       return;
     }
-    if (name == "history") return print(analysis::Views(*idx).history(arg(0), args.size() > 1 ? std::stoi(args[1]) : 10));
+    if (name == "history") {
+      int n = 10;
+      if (const auto said = opt(1); !said.empty()) {
+        const auto r = std::from_chars(said.data(), said.data() + said.size(), n);
+        if (r.ec != std::errc() || r.ptr != said.data() + said.size() || n < 0) die(fmt::format("query history: '{}' is no number of entries", said));
+      }
+      return print(analysis::Views(*idx).history(arg(0), n));
+    }
     if (name == "status") return print(analysis::Views(*idx).status(opt(0)));
     if (name == "probes") {
       std::cout << analysis::Views(*idx).probes(opt(0));

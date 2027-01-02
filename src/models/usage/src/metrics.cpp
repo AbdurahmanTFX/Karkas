@@ -5,6 +5,7 @@
 #include <csignal>
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <ctime>
 #include <map>
@@ -220,18 +221,18 @@ VoidResult request_stop(const fs::path& project_root, const fs::path& journal) {
 Result<std::int64_t> parse_since(std::string_view s) {
   s = base::trim(s);
   if (s.empty()) return 0;
-  if (s.size() == 10 && s[4] == '-' && s[7] == '-') {
+  const auto digits = [](std::string_view x) { return x.find_first_not_of("0123456789") == std::string_view::npos; };
+  if (s.size() == 10 && s[4] == '-' && s[7] == '-' && digits(s.substr(0, 4)) && digits(s.substr(5, 2)) && digits(s.substr(8))) {
     std::tm tm{};
     tm.tm_year = std::stoi(std::string(s.substr(0, 4))) - 1900;
     tm.tm_mon = std::stoi(std::string(s.substr(5, 2))) - 1;
     tm.tm_mday = std::stoi(std::string(s.substr(8, 2)));
     return static_cast<std::int64_t>(base::utc_time(tm));
   }
-  try {
-    return std::stoll(std::string(s));
-  } catch (const std::exception&) {
-    return kk::fail("args", fmt::format("--since expects YYYY-MM-DD or a unix time, got '{}'", s));
-  }
+  std::int64_t at = 0;
+  const auto r = std::from_chars(s.data(), s.data() + s.size(), at);
+  if (r.ec != std::errc() || r.ptr != s.data() + s.size()) return kk::fail("args", fmt::format("--since expects YYYY-MM-DD or a unix time, got '{}'", s));
+  return at;
 }
 
 Result<std::string> cost_report(const project::Config& cfg, const std::vector<analysis::RunRow>& runs,
