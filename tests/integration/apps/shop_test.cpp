@@ -60,7 +60,7 @@ struct Project {
     REQUIRE(x);
     CAPTURE(base::join(args, " "));
     REQUIRE_MESSAGE(x->exit_code == code, x->output);
-    return x->output;
+    return base::replace_all(x->output, "\r\n", "\n");  // Windows
   }
   [[nodiscard]] bool has(const std::string& file) const { return std::filesystem::exists(d / file); }
   test::TempDir d{"shop"};

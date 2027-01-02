@@ -164,7 +164,10 @@ void Watcher::loop() {
         auto* fi = reinterpret_cast<FILE_NOTIFY_INFORMATION*>(d->buf.data() + off);
         std::filesystem::path name(std::wstring(fi->FileName, fi->FileNameLength / sizeof(wchar_t)));
         auto n = name.string();
-        if (!(n.starts_with("index.db") || n == "karkas.log" || n.find(".tmp") != std::string::npos)) {
+        std::error_code gone;
+        // That a folder is written to says Windows of the folder itself as well, of one nobody watches too; what changed in it its own watch says.
+        const bool of_folder = fi->Action == FILE_ACTION_MODIFIED && std::filesystem::is_directory(d->dir / name, gone);
+        if (!(of_folder || n.starts_with("index.db") || n == "karkas.log" || n.find(".tmp") != std::string::npos)) {
           std::error_code ec;
           if ((fi->Action == FILE_ACTION_ADDED || fi->Action == FILE_ACTION_RENAMED_NEW_NAME) &&
               std::filesystem::is_directory(d->dir / name, ec) && !skip(d->dir / name)) {

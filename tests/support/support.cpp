@@ -59,6 +59,11 @@ TempDir::~TempDir() {
   const char* keep = std::getenv("KK_KEEP_TMP");
   if (keep != nullptr && std::string_view(keep) == "1") return;
   std::error_code ec;
+#ifdef _WIN32  // deletes no file that may only be read, and git keeps its objects so
+  for (fs::recursive_directory_iterator it(path_, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+    if (it->is_regular_file(ec) && !it->is_symlink(ec)) fs::permissions(it->path(), fs::perms::owner_write, fs::perm_options::add, ec);
+  }
+#endif
   fs::remove_all(path_, ec);
 }
 

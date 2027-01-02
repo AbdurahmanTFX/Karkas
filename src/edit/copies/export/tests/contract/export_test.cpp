@@ -119,7 +119,7 @@ TEST_CASE("export: what a language makes for itself stays out when git was not t
   const auto told = edit::going_out(root, {});
   REQUIRE(told);
   CHECK(told->files.size() == o->files.size());
-  fs::remove_all(root / ".git");
+  base::remove_tree(root / ".git");
   CHECK_FALSE(has(*edit::going_out(root, {}), "sub/.git"));
 }
 

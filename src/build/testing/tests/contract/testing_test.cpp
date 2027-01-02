@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <thread>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -1334,6 +1335,9 @@ struct ByCommand {
     CHECK_MESSAGE(base::contains(r.text, "NOT IN THE PROGRAM"), r.text);
   }
   void check_broken() {
+#ifdef _WIN32
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));  // make knows the time of a file to the second there
+#endif
     write("house", "#include \"house.hpp\"\nnamespace house {\nint enter() { return missing_name; }\n}\n");
     const auto quests = run({"quests"});
     CHECK_FALSE(quests.build_ok);
@@ -1355,7 +1359,7 @@ TEST_CASE("testing: the project's own command with CMake says which blocks it co
   }
   SUBCASE("a tree of make") {
     if (!here("make")) return;
-    p.cfg.build_command = "cmake -S . -B out/debug -G 'Unix Makefiles' -DCMAKE_EXPORT_COMPILE_COMMANDS=OFF && cmake --build out/debug";
+    p.cfg.build_command = "cmake -S . -B out/debug -G \"Unix Makefiles\" -DCMAKE_EXPORT_COMPILE_COMMANDS=OFF && cmake --build out/debug";
   }
   if (p.cfg.build_command.empty()) return;
   game_of(p.d, "blocks/quests/impl/quests.cpp");
@@ -1386,7 +1390,7 @@ TEST_CASE("testing: make is asked which blocks it compiles, and nothing is done 
     makefile("blocks/quests/impl/quests.cpp");
     p.check("nothing in the project's build (make -j2)");
     CHECK_FALSE(std::filesystem::exists(p.d / "CMakeLists.txt"));
-    CHECK(std::filesystem::exists(p.d / "game"));
+    CHECK((std::filesystem::exists(p.d / "game") || std::filesystem::exists(p.d / "game.exe")));
     const auto tested = build::TestService(p.d.path(), p.cfg).build_and_test({"house"});  // without a test command as well
     REQUIRE(tested);
     CHECK_MESSAGE(base::contains(tested->text, "no tests"), tested->text);

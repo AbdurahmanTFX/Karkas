@@ -1,0 +1,7 @@
+@change C-0157
+from    mcp
+reason  On Windows a folder with files that may only be read, as git keeps its objects, was not removed: the copies of karkas team, karkas check --base and the trials stayed on the disk
+status  approved
+--- diff
+~ @block base.os
++ fn      remove_tree(dir) -> void

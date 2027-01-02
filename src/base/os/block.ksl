@@ -17,6 +17,7 @@ fn      in_terminal(argv, folder, lookup) -> vector<string>
 fn      typed_command(argv, folder) -> string
 fn      ai_session_variables() -> vector<string>
 fn      lock_held(path) -> bool
+fn      remove_tree(dir) -> void
 use     base.text
 inv     API keys and other secrets never reach child processes
 inv     a process that takes longer than it may, says nothing for too long or writes without an end is ended with all it started, and the result says why

@@ -493,6 +493,9 @@ std::string why_failed(const TestRan& ran, const fs::path& tree) {
     return std::ranges::any_of(std::array{"error", "fail", "assert", "exception", "panic"}, [&](const char* w) { return base::contains(s, w); });
   });
   if (first == lines.end()) first = lines.end() - std::min(std::ssize(lines), kLines + 1);
+  // pytest shows the code of the test before the reason, which stands in the lines that begin with E, under the line that failed.
+  const auto reason = std::find_if(first, lines.end(), [](const std::string& line) { return line.starts_with("E   "); });
+  if (reason != lines.end() && reason - first > 2) first = reason - 2;
   const std::vector<std::string> some(first, first + std::min(kLines, lines.end() - first));
   return (ran.timed_out ? "it did not end in time\n" : "") + std::string(base::trim(base::join(some, "\n")));
 }

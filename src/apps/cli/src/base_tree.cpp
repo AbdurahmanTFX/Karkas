@@ -13,6 +13,7 @@
 #include "app.hpp"
 #include "kk/analysis/index.hpp"
 #include "kk/base/error.hpp"
+#include "kk/base/paths.hpp"
 #include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/state.hpp"
@@ -35,8 +36,7 @@ Result<std::string> git_out(const fs::path& dir, std::vector<std::string> args, 
 }
 
 BaseTree::~BaseTree() {
-  std::error_code ec;
-  if (!dir.empty()) fs::remove_all(dir, ec);
+  if (!dir.empty()) base::remove_tree(dir);
 }
 
 VoidResult checkout_base(const fs::path& root, const std::string& ref, BaseTree& out) {

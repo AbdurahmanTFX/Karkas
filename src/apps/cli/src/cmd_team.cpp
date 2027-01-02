@@ -11,6 +11,7 @@
 
 #include "app.hpp"
 #include "kk/base/error.hpp"
+#include "kk/base/paths.hpp"
 #include "kk/base/process.hpp"
 #include "kk/base/text.hpp"
 #include "kk/edit/team.hpp"
@@ -70,8 +71,7 @@ struct Scratch {
     fs::create_directories(dir);
   }
   ~Scratch() {
-    std::error_code ec;
-    fs::remove_all(dir, ec);
+    base::remove_tree(dir);
   }
   Scratch(const Scratch&) = delete;
   Scratch& operator=(const Scratch&) = delete;

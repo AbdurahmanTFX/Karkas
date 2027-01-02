@@ -457,12 +457,12 @@ TEST_CASE("tool: an AI that got a block ends with the terminal it was started in
     return said;
   };
   CHECK(base::contains(gone("HUP"), "ended"));
-  if (!base::find_in_path("setpriv").empty()) CHECK(base::contains(gone("KILL"), "ended"));
+  if (!base::find_installed("setpriv").empty()) CHECK(base::contains(gone("KILL"), "ended"));
   CHECK_FALSE(std::filesystem::exists(g.root / "late"));
 
   std::filesystem::remove(claude);
   const test::Env bare{"PATH", "/usr/bin:/bin"};
-  if (base::find_in_path("claude").empty()) {
+  if (base::find_installed("claude").empty()) {
     g.karkas("hand score 'count faster'", 1);
     CHECK_MESSAGE(base::contains(read(g.t / "err"), "was not found on this computer"), read(g.t / "err"));
   }

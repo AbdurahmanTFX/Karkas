@@ -1952,3 +1952,16 @@
   since the time of a file is known to the second there.
 - A card of the shop may say who wrote a variant of its code, `variant python.redis by bob`, where that is not the author of the block. Nothing writes the line yet; this version reads it, so that it
   takes the blocks others will add to (an older one refuses a card with a line it does not know).
+
+## Version 0.5.2 (2027-01-03)
+
+- **Releases are built on machines of GitHub** (ADR 0134): Linux and a real Windows at the same time, all tests on both, the packages into a draft.
+- **What the first run there found.** Linux: 2705 of 2711 passed, Windows 2511 of 2536. Most of the 31 were tests that took one shell, one pytest or one make for all; these were faults of the program:
+  - with pytest installed a test that imports from the root of the project failed, without pytest it passed: now it is found in both cases;
+  - of a test that failed under pytest its code was shown and not the reason, when the code was long;
+  - on Windows the tests of blocks in JavaScript could not be listed or measured (node takes an address there, no path), `karkas team` refused the work of a member whose git writes `\r\n`, a script named as
+    `run_command` was opened by the script host of Windows instead of node, each write into a folder nobody watches read the whole project again, and the copies of `karkas team`, `check --base` and the
+    trials stayed on the disk, since git keeps files there that may only be read (`base::remove_tree`, C-0157);
+  - without bubblewrap `karkas shop try` tried to start it instead of saying that there is none.
+- **A variant of somebody else's block** (ADR 0135, C-0156): `karkas shop variant <block> <variant>` begins it, `karkas shop send` refuses more than the variant, the signature says who adds what. The
+  site has taken such blocks since 2027-01-03.

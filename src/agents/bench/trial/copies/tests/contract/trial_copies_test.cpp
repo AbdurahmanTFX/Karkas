@@ -86,6 +86,12 @@ TEST_CASE("trial: a copy is the repository at a commit and knows nothing of what
   CHECK_FALSE(copy_at(x.r.path(), "--all", x.d / "other"));
 }
 
+#ifdef _WIN32
+const std::string kOdd = "src/новый звук.sh";  // Windows has no name with a quote in it
+#else
+const std::string kOdd = "src/новый \"звук\".sh";
+#endif
+
 TEST_CASE("trial: the change of a side is without the cards, the files of the stand and what the project ignores") {
   Repo x;
   const auto copy = x.d / "copy";
@@ -104,7 +110,7 @@ TEST_CASE("trial: the change of a side is without the cards, the files of the st
   CHECK(none->changed.empty());
   test::write(copy / "add.sh", "echo $(($1 + $2))\n");
   test::write(copy / "src/new.sh", "echo new\n");
-  test::write(copy / "src/новый \"звук\".sh", "echo a name git puts in quotes\n");
+  test::write(copy / kOdd, "echo a name git puts in quotes\n");
   test::write(copy / "run.log", "noise\n");
   test::write(copy / "lib/block.ksl", "@block lib\npurpose changed\n");
   test::write(copy / "lib/new.ksl", "@block new\n");
@@ -115,8 +121,8 @@ TEST_CASE("trial: the change of a side is without the cards, the files of the st
   fs::remove(copy / "tests/old.sh");
   const auto c = change_in(copy);
   REQUIRE_MESSAGE(c, (c ? "" : c.error().message));
-  CHECK(c->changed == std::vector<std::string>{"add.sh", "lib/new.sh", "src/new.sh", "src/новый \"звук\".sh", "tests/old.sh"});
-  CHECK(c->added == std::vector<std::string>{"lib/new.sh", "src/new.sh", "src/новый \"звук\".sh"});
+  CHECK(c->changed == std::vector<std::string>{"add.sh", "lib/new.sh", "src/new.sh", kOdd, "tests/old.sh"});
+  CHECK(c->added == std::vector<std::string>{"lib/new.sh", "src/new.sh", kOdd});
   CHECK(contains(c->patch, "+echo $(($1 + $2))"));
   CHECK_FALSE(contains(c->patch, "ksl"));
   CHECK_FALSE(contains(c->patch, "GUIDE"));
@@ -134,6 +140,7 @@ TEST_CASE("trial: the hidden check judges the change with the tests of the commi
   CHECK(fs::is_empty(x.d / "work"));  // its copies are gone
 }
 
+#ifndef _WIN32  // the checks are lines of a Unix shell
 TEST_CASE("trial: a check that proves nothing is found before the first run") {
   Repo x;
   CHECK(x.wrong().empty());
@@ -153,6 +160,7 @@ TEST_CASE("trial: a check that proves nothing is found before the first run") {
   x.task.check = "checks/t01.sh";
   CHECK(x.wrong().empty());
 }
+#endif
 
 TEST_CASE("trial: the cards come from the base with what they cost") {
   Repo x;

@@ -198,9 +198,8 @@ class Stand {
     std::vector<fs::path> all;
     bool keep = false;
     ~Folders() {
-      std::error_code ec;
       for (const auto& f : all) {
-        if (!keep) fs::remove_all(f, ec);
+        if (!keep) base::remove_tree(f);
       }
     }
   };

@@ -401,7 +401,9 @@ TEST_CASE("rig: the command that tests a project says what runs its tests one at
   };
   CHECK(asked("sh tools/run pytest -k 'not slow' tests/unit") == "list -k not slow tests/unit");
   CHECK(asked("sh tools/run python3 -m pytest -q") == "list -q");
+#ifndef _WIN32  // cmd.exe sets no variable so
   CHECK(asked("LEVEL=2 sh tools/run python -m unittest discover -s tests") == "list");  // every test there is
+#endif
   for (const char* other : {"cargo test", "tox", "pytest && ./lint", "node build.js", "npx jest"}) {
     CAPTURE(other);
     project::Config cfg;
@@ -487,6 +489,12 @@ TEST_CASE("rig: why a test failed, in a few lines") {
   CHECK_FALSE(contains(why, "line 59"));
   r.timed_out = true;
   CHECK(contains(build::why_failed(r, tree), "did not end"));
+  // pytest: the code of the test, however long it is, then the reason.
+  r = {};
+  r.output = "=================================== FAILURES ===================================\n";
+  for (int i = 0; i < 20; ++i) r.output += "    line_" + std::to_string(i) + "()\n";
+  r.output += ">       return below.value() + 1\nE       TypeError: can only concatenate str\n\nabove.py:2: TypeError\n";
+  CHECK(build::why_failed(r, tree) == "line_19()\n>       return below.value() + 1\nE       TypeError: can only concatenate str\n\nabove.py:2: TypeError");
 }
 
 TEST_CASE("rig: the cases of a test program that Karkas builds are tests of their own") {

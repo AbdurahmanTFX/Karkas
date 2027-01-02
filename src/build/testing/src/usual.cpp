@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <set>
@@ -382,6 +384,12 @@ bool no_pytest(const std::string& command, const base::RunResult& r) {
   if (r.ok() || !r.cut.empty() || !base::contains(command, "pytest")) return false;
   if (r.exit_code == 127 || r.exit_code == 9009 || base::contains(r.output, "No module named pytest")) return true;
   return r.exit_code == 1 && base::trim(command).starts_with("pytest") && base::find_in_path("pytest") == "pytest";
+}
+
+void modules_from_root(const fs::path& root, const std::string& command, std::map<std::string, std::string>& env) {
+  if (!base::trim(command).starts_with("pytest")) return;
+  const char* had = std::getenv("PYTHONPATH");
+  env["PYTHONPATH"] = root.string() + (had == nullptr || *had == '\0' ? "" : base::path_list_separator() + std::string(had));
 }
 
 std::string without_pytest(const fs::path& root, const std::string& command) {

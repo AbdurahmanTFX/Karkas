@@ -1,6 +1,7 @@
 #include "kk/base/platform.hpp"
 
 #include <cstdlib>
+#include <set>
 
 #include "kk/base/text.hpp"
 
@@ -168,8 +169,10 @@ bool create_exclusive(const fs::path& p, const std::string& content) {
 namespace {
 std::vector<std::string> path_exts() {
   std::vector<std::string> exts;
+  // Windows names its own scripts there too: it would open tool.js with its script host instead of node.
+  static const std::set<std::string> kPrograms = {".com", ".exe", ".bat", ".cmd"};
   for (auto& e : split(env_or("PATHEXT", ".COM;.EXE;.BAT;.CMD"), ';')) {
-    if (!e.empty()) exts.push_back(to_lower(e));
+    if (auto ext = to_lower(e); kPrograms.contains(ext)) exts.push_back(std::move(ext));
   }
   return exts;
 }

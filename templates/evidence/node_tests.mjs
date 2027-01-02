@@ -53,7 +53,7 @@ function run(test, out) {
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(HERE)) {
   const [what, ...args] = process.argv.slice(2);
   if (what === 'run') process.exit(run(args[0], args[1]));
-  const r = node(`--test-reporter=${HERE}`, '--test-reporter-destination=stdout', ...args);
+  const r = node(`--test-reporter=${import.meta.url}`, '--test-reporter-destination=stdout', ...args);
   process.stdout.write(r.stdout);
   if (!r.stdout) process.stderr.write(r.stderr);
   process.exit(r.stdout ? 0 : r.status);

@@ -117,6 +117,18 @@ VoidResult write_file(const fs::path& p, std::string_view content) {
   return {};
 }
 
+void remove_tree(const fs::path& dir) {
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+#ifdef _WIN32
+  if (!ec) return;
+  for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec)) {
+    if (it->is_regular_file(ec) && !it->is_symlink(ec)) fs::permissions(it->path(), fs::perms::owner_write, fs::perm_options::add, ec);
+  }
+  fs::remove_all(dir, ec);
+#endif
+}
+
 fs::path private_folder(std::string_view what) {
   std::random_device rd;
   std::error_code ec;

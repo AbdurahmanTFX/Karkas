@@ -289,7 +289,7 @@ TEST_CASE("chat: the assistant talks: its words come as they are said, its answe
   const auto root = d.path() / "proj";
   std::filesystem::create_directories(root / ".karkas");
   // The answer, then a session that takes its time to end.
-  auto cli = fake_cli(d, "echo '» \"I look.\\nOnce.\"' >&2\n"
+  auto cli = fake_cli(d, "printf '%s\\n' '» \"I look.\\nOnce.\"' >&2\n"  // echo of some shells makes a line of \\n
                          "echo '· created T-0007' >&2\n"
                          "printf 'It is **done**, see T-0009.\n'\n"
                          "exec 1>/dev/null\n"

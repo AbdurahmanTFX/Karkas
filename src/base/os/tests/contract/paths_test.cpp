@@ -35,6 +35,16 @@ TEST_CASE("paths: a file is written with the folders it lies in") {
 }
 
 #ifndef _WIN32  // POSIX modes
+TEST_CASE("paths: a folder goes with the files in it that may only be read") {
+  test::TempDir d("tree");
+  test::write(d / "copy/.git/objects/ab/cd", "an object of git\n");
+  std::filesystem::permissions(d / "copy/.git/objects/ab/cd", std::filesystem::perms::owner_read);
+  base::remove_tree(d / "copy");
+  CHECK_FALSE(std::filesystem::exists(d / "copy"));
+  base::remove_tree(d / "copy");  // nothing there: nothing happens
+  CHECK(std::filesystem::exists(d.path()));
+}
+
 TEST_CASE("paths: a file that did not fit is no file, and the old one stays") {
   kk::test::TempDir d{"full"};
   REQUIRE(base::write_file(d / "a.txt", "old"));

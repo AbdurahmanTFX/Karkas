@@ -651,6 +651,7 @@ Result<TestRun> TestService::own_tests(TestRun out, const project::Schema& schem
   for (const auto& call : few ? *few : std::vector{own.all()}) {
     auto ro = patient(call.argv, root_, patience());
     ro.env = env;
+    if (cfg().test_command.empty()) modules_from_root(root_, call.shown, ro.env);  // a command of the project means what it says
     auto r = base::run(ro);
     if (!r) return std::unexpected(r.error());
     if (no_pytest(call.shown, *r)) {

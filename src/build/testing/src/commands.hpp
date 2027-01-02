@@ -2,6 +2,7 @@
 // The command lines of tests, word by word (docs/adr/0099, 0100).
 #include <cstddef>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -39,5 +40,8 @@ bool names_test(const std::string& path);
 // Whether pytest is what the command starts and this machine has none. A shell says it with its exit code, Python in words;
 // cmd.exe says it in the language of the system.
 bool no_pytest(const std::string& command, const base::RunResult& r);
+// `pytest` alone finds only the modules beside the test. With this it finds those of the root as well, as `python -m pytest`, unittest and the
+// tests Karkas runs without pytest do: the same test passes on every computer.
+void modules_from_root(const std::filesystem::path& root, const std::string& command, std::map<std::string, std::string>& env);
 
 }  // namespace kk::build

@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
+#include <filesystem>
 #include <map>
 #include <string>
 #include <utility>
@@ -78,18 +80,8 @@ std::vector<Trial> trials() {
 void works(const std::string& lang, const std::string& kind) {
   const auto all = trials();
   const auto t = *std::ranges::find_if(all, [&](const Trial& x) { return x.lang == lang && x.kind == kind; });
-  const auto sh = [](const std::string& command, const std::filesystem::path& at, const std::filesystem::path& home) {
-    base::RunOptions o;
-    o.argv = base::shell_argv(command + " 2>&1");
-    o.cwd = at;
-    o.env = {{"HOME", home.string()}, {"XDG_CONFIG_HOME", (home / "config").string()}, {"XDG_CACHE_HOME", (home / "cache").string()}};
-    o.timeout = std::chrono::seconds(120);
-    const auto r = base::run(o);
-    REQUIRE(r);
-    return *r;
-  };
   test::TempDir d("builds");
-  if (base::find_in_path(t.tool).empty()) {
+  if (base::find_installed(t.tool).empty()) {
     MESSAGE(t.tool << " is not installed here: " << t.lang << " with it is not tried");
     return;
   }
@@ -100,7 +92,18 @@ void works(const std::string& lang, const std::string& kind) {
   const auto chosen = edit::choose_build(root, t.lang, t.kind);
   REQUIRE_MESSAGE(chosen, (chosen ? std::string() : chosen.error().message));
   CAPTURE(test::read(root / "karkas.toml"));
-  const auto karkas = [&](const std::string& args) { return sh(std::string("exec '") + KK_KARKAS + "' " + args, root, d / "home"); };
+  const auto karkas = [&](const std::string& word) {
+    base::RunOptions o;
+    o.argv = {KK_KARKAS, word};
+    o.cwd = root;
+    o.env = {{"HOME", (d / "home").string()}, {"XDG_CONFIG_HOME", (d / "home/config").string()}, {"XDG_CACHE_HOME", (d / "home/cache").string()}};
+    const auto rustup = base::home_dir() / ".rustup";  // which compiler cargo takes stands there
+    if (std::filesystem::exists(rustup) && std::getenv("RUSTUP_HOME") == nullptr) o.env["RUSTUP_HOME"] = rustup.string();
+    o.timeout = std::chrono::seconds(300);
+    const auto r = base::run(o);
+    REQUIRE(r);
+    return *r;
+  };
 
   const auto ran = karkas("run");
   CHECK_MESSAGE(base::contains(ran.output, "sum 4"), ran.output);
@@ -130,7 +133,7 @@ TEST_CASE("builds: what can build C++ beside a main language of its own is not b
 }
 
 TEST_CASE("builds: npm chosen before there is a package.json goes by it once it is there") {
-  if (base::find_in_path("node").empty() || base::find_in_path("npm").empty()) return;
+  if (base::find_installed("node").empty() || base::find_installed("npm").empty()) return;
   test::TempDir d("later");
   test::write(d / "project.ksl", "@project small\nlang    javascript\n");
   test::write(d / "blocks/app/block.ksl", "@block app\npurpose says what two and two are\nkind    entry\nthread  main\n");

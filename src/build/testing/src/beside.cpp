@@ -154,6 +154,7 @@ Result<BesideTests> tests_beside(const project::Schema& schema, const project::C
   const auto go_on = [&](const std::string& command, const std::string& block, const std::string& lang) -> Result<void> {
     bool plain_python = base::contains(command, "python_tests.py");
     auto o = patient(base::shell_argv(command), schema.root, patience);
+    modules_from_root(schema.root, command, o.env);
     o.max_output = std::size_t{64} << 20;  // the sum is the last it writes, behind all that the tests wrote
     auto r = base::run(o);
     if (!r) return std::unexpected(r.error());

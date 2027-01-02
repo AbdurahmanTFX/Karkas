@@ -25,6 +25,8 @@ std::vector<fs::path> design_images(std::string_view text, const fs::path& proje
 Result<std::string> read_file(const fs::path& p);
 // Atomic write: temp file in the same directory + rename. Creates parent dirs.
 VoidResult write_file(const fs::path& p, std::string_view content);
+// A folder with all that is in it, files that may only be read too: git keeps its objects so, and Windows deletes no such file.
+void remove_tree(const fs::path& dir);
 VoidResult append_file(const fs::path& p, std::string_view content);
 // A new empty folder among the temporary files that only this user may open, under a name nobody can guess; "" when there is no place.
 fs::path private_folder(std::string_view what);

@@ -102,7 +102,7 @@ struct Shop {
   test::TempDir dir{"shop"};
 };
 
-bool without_python() { return base::find_in_path("python3").empty(); }
+bool without_python() { return base::find_installed("python3").empty(); }
 bool has(const std::vector<std::string>& lines, std::string_view part) { return base::contains(base::join(lines, "\n"), part); }
 
 }  // namespace
@@ -294,7 +294,7 @@ print("env", "KK_SECRET" in os.environ)
 open("out.txt", "w").write("done")
 )");
   const test::Env secret("KK_SECRET", "a key");
-  const auto python = base::find_in_path("python3");
+  const auto python = base::find_installed("python3");
   const auto argv = shop::apart({python, "try.py", home.path().string()}, work.path(), {});
   if (python.empty() || !argv) return;  // no bubblewrap here: nothing is run then
   const auto r = base::run({.argv = *argv, .cwd = work.path(), .timeout = std::chrono::seconds(30), .clean_env = false});

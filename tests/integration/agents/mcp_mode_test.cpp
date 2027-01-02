@@ -511,7 +511,7 @@ i=0
 while [ ! -f "$turns/$stem-001.req.json" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
 printf '%s' '{"text":"","calls":[{"name":"escalate","input":{"note":"served by agy"}}]}' > "$turns/$stem-001.tmp"
 mv "$turns/$stem-001.tmp" "$turns/$stem-001.resp.json"
-echo '{"conversation_id":"c1","status":"SUCCESS","response":"Run ended.\n","duration_seconds":7.75,"num_turns":1,"usage":{"input_tokens":16746,"output_tokens":470,"thinking_tokens":202,"cache_read_tokens":24164,"total_tokens":17216}}'
+printf '%s\n' '{"conversation_id":"c1","status":"SUCCESS","response":"Run ended.\n","duration_seconds":7.75,"num_turns":1,"usage":{"input_tokens":16746,"output_tokens":470,"thinking_tokens":202,"cache_read_tokens":24164,"total_tokens":17216}}'
 )SH");
   std::filesystem::permissions(fake, std::filesystem::perms::owner_all);
   cfg.mcp_launch_command = fake.string();

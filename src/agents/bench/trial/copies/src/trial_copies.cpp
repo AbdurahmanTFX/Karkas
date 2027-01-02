@@ -106,8 +106,7 @@ fs::path fresh(const fs::path& work, const std::string& name) {
 struct Gone {
   fs::path dir;
   ~Gone() {
-    std::error_code ec;
-    fs::remove_all(dir, ec);
+    base::remove_tree(dir);
   }
 };
 

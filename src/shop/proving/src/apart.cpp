@@ -10,7 +10,7 @@ namespace kk::shop {
 namespace fs = std::filesystem;
 
 std::optional<std::vector<std::string>> apart(const std::vector<std::string>& argv, const fs::path& work, const std::vector<fs::path>& read) {
-  const auto wrap = base::find_in_path("bwrap");
+  const auto wrap = base::find_installed("bwrap");
   if (wrap.empty()) return std::nullopt;
   // A new root: what is not named here is not there.
   std::vector<std::string> out{wrap, "--unshare-all", "--die-with-parent", "--new-session", "--clearenv", "--ro-bind", "/usr", "/usr", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"};
@@ -25,7 +25,7 @@ std::optional<std::vector<std::string>> apart(const std::vector<std::string>& ar
   add({"--bind", work.string(), work.string(), "--chdir", work.string()});
   add({"--setenv", "PATH", "/usr/bin:/bin", "--setenv", "HOME", work.string(), "--setenv", "TMPDIR", work.string(), "--setenv", "LANG", "C.UTF-8", "--"});
   // A program that eats all memory or fills the disk ends before the computer does.
-  if (const auto limits = base::find_in_path("prlimit"); !limits.empty()) add({limits, "--data=6442450944", "--fsize=1073741824", "--cpu=1800", "--core=0", "--"});
+  if (const auto limits = base::find_installed("prlimit"); !limits.empty()) add({limits, "--data=6442450944", "--fsize=1073741824", "--cpu=1800", "--core=0", "--"});
   out.insert(out.end(), argv.begin(), argv.end());
   return out;
 }

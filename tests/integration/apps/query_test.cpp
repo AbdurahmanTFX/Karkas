@@ -23,7 +23,9 @@ TEST_CASE("karkas query history: a number of entries that is none is said, and n
     o.timeout = std::chrono::seconds(60);
     const auto r = base::run(o);
     REQUIRE(r);
-    return *r;
+    auto said = *r;
+    said.output = base::replace_all(said.output, "\r\n", "\n");  // Windows
+    return said;
   };
   for (const std::string wrong : {"abc", "2x", "99999999999999999999", "1.5"}) {
     const auto r = history(wrong);

@@ -257,7 +257,7 @@ std::string boundary_hash(const Schema& schema, const std::vector<std::string>& 
     for (const auto& i : blk->invs) h += "inv " + i.text + "\n";
     if (!blk->dir.empty()) {
       for (const auto& f : files_under(schema.root, fs::path(blk->dir) / schema.project.dirs.api)) {
-        h += "api " + f + "\n" + base::read_file(schema.root / f).value_or("") + "\n";
+        h += "api " + f + "\n" + base::replace_all(base::read_file(schema.root / f).value_or(""), "\r\n", "\n") + "\n";  // git may write the ends of lines its way (core.autocrlf)
       }
     }
   }
