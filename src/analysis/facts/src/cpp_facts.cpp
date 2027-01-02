@@ -346,6 +346,7 @@ struct Walker {
       return;
     }
     if (t == "function_definition") {
+      if (TSNode ty = field(n, "type"); !ts_node_is_null(ty) && type_of(ty).ends_with("_specifier") && !ts_node_is_null(field(ty, "body"))) walk(ty, in_class);  // struct Ring { ... } ring() { ... }
       TSNode fn = find_fn_declarator(field(n, "declarator"));
       std::set<std::string> locals;
       if (!ts_node_is_null(fn)) {

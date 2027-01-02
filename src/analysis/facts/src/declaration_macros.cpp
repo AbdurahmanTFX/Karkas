@@ -456,8 +456,68 @@ class Heads {
   std::vector<Group> groups_;  // to be decided when the file was read
 };
 
+// LIB_TRY { ... } LIB_CATCH(...) { ... LIB_RETHROW } LIB_CATCH_END: the parser takes LIB_CATCH for the head of a function, and the class around
+// it for lost. Every place stays where it was.
+void plain_tries(std::string& code) {
+  struct Block {
+    std::size_t word = npos;  // where its LIB_TRY stands
+    bool caught = false;      // it is of a LIB_CATCH
+  };
+  const auto ends_with = [&](const Token& t, std::string_view what) {
+    const auto w = std::string_view(code).substr(t.from, t.to - t.from);
+    return t.kind == 'w' && in_capitals(w) && w.ends_with(what) && w.size() > what.size() && w[w.size() - what.size() - 1] == '_';
+  };
+  const auto write = [&](const Token& t, std::string_view what) { code.replace(t.from, t.to - t.from, std::string(what) + std::string(t.to - t.from - what.size(), ' ')); };
+  std::vector<Block> open;
+  std::vector<std::pair<Token, std::string_view>> found;
+  Tokens in(code);
+  for (Token t = in.next(); t.kind != 0; t = in.next()) {
+    if (t.kind == '{') {
+      open.emplace_back();
+    } else if (t.kind == '}' && !open.empty()) {
+      const auto block = open.back();
+      open.pop_back();
+      if (block.word == npos && !block.caught) continue;
+      const auto behind = in.at();
+      const Token word = in.next();
+      bool caught = ends_with(word, "CATCH") && in.next().kind == '(';
+      for (int depth = 1; caught && depth > 0;) {
+        const auto kind = in.next().kind;
+        if (kind == '(') ++depth;
+        if (kind == ')') --depth;
+        caught = kind != 0 && kind != '{' && kind != '}' && kind != ';';
+      }
+      if (caught && in.next().kind == '{') {
+        if (!block.caught) found.push_back({{block.word, block.word, 'w'}, "try"});
+        found.push_back({word, "catch"});
+        open.push_back({.caught = true});
+        continue;
+      }
+      if (block.caught && ends_with(word, "CATCH_END")) found.push_back({word, ""});
+      else if (block.caught && ends_with(word, "END_CATCH")) found.push_back({word, ""});
+      in.go(behind);
+    } else if (ends_with(t, "TRY")) {
+      const auto behind = in.at();
+      if (in.next().kind == '{') open.push_back({.word = t.from});
+      else in.go(behind);
+    } else if (ends_with(t, "RETHROW") && std::ranges::any_of(open, &Block::caught)) {
+      const auto behind = in.at();
+      const auto next = in.next().kind;
+      if (next == '}' || next == ';') found.push_back({t, next == '}' ? "throw;" : "throw"});
+      in.go(behind);
+    }
+  }
+  for (auto& [t, as] : found) {
+    while (t.to < code.size() && word_char(code[t.to])) ++t.to;
+    write(t, as);
+  }
+}
+
 }  // namespace
 
-void blank_declaration_macros(std::string& code) { Heads(code).read(); }
+void blank_declaration_macros(std::string& code) {
+  plain_tries(code);
+  Heads(code).read();
+}
 
 }  // namespace kk::analysis

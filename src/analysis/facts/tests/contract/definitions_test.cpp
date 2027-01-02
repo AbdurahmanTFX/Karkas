@@ -153,6 +153,20 @@ extern int counter;
   CHECK(changed("extern int counter;", "extern int counter;\nstatic_assert(kLimit > 1);") == Names{"rest"});
 }
 
+// The parser takes a class it does not follow to its end for the type of the next function too: boost::container::dtl::flat_tree.
+TEST_CASE("definitions: a class that stands where a function says its type is a class with its methods") {
+  const auto f = analysis::analyze_cpp("struct Ring {\n  int size;\n  int pop() { return next(); }\n} ring(int n) {\n  return make(n);\n}\nint last() { return ring(1).pop(); }\n", true);
+  CHECK(def(f, "Ring").kind == "type");
+  CHECK(def(f, "Ring").to == 4);
+  CHECK(def(f, "Ring::pop").calls == std::vector<std::string>{"next"});
+  CHECK(def(f, "ring").calls == std::vector<std::string>{"make"});
+  CHECK(uses(def(f, "ring"), "Ring"));
+  std::string symbols;
+  for (const auto& s : f.symbols) symbols += s.kind + " " + s.name + ":" + std::to_string(s.line) + " ";
+  CHECK(symbols == "struct Ring:1 method pop:3 function ring:1 function last:7 ");
+  CHECK(std::ranges::count(f.refs, "next", &analysis::RefFact::target) == 1);
+}
+
 TEST_CASE("definitions: the header of a C library with its export macro and comments inside of macros") {
   const std::string text = R"(#if defined (__cplusplus)
 extern "C" {

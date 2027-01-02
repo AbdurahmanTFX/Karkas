@@ -186,3 +186,27 @@ TEST_CASE("macros: what stands in a comment, a string or a #define is no declara
   CHECK(symbols(text) == "function real: int\n");
   CHECK(definitions(text).find("macro LIB_FN\n") != std::string::npos);
 }
+
+TEST_CASE("macros: LIB_TRY { ... } LIB_CATCH(...) { ... } is a try: the class around it is read whole") {
+  const auto calls = [](const std::string& text) {
+    std::string out;
+    for (const auto& d : analysis::analyze_cpp(text, true).defs) {
+      out += d.kind + " " + d.name + " " + std::to_string(d.from) + "-" + std::to_string(d.to) + ":";
+      for (const auto& c : d.calls) out += " " + c;
+      out += "\n";
+    }
+    return out;
+  };
+  const std::string inside = "b1(a);\n    }\n    LIB_CATCH(const Fault& f) {\n      b2(f);\n      LIB_RETHROW\n    }\n    LIB_CATCH(...) {\n      b3();\n    }\n    LIB_CATCH_END\n    b4();\n  }\n";
+  const std::string body = "  int set(int a) {\n    LIB_TRY{\n      " + inside + "  template <class T>\n  LIB_INLINE T get() const LIB_NOTHROW { return b5<T>(); }\n};\nint last(int a) { return z1(a); }\n";
+  const std::string found = "function K::set 2-15: b1 b2 b3 b4\nfunction K::get 16-17: b5\nfunction last 19-19: z1\n";
+  CHECK(calls("class K : public B {\n" + body) == "type K 1-18:\n" + found);
+  // Read definition by definition too: an #if cuts its head.
+  CHECK(calls("#ifdef A\ntemplate <class T, class U = int>\n#else\ntemplate <class T, class U>\n#endif\nclass K : public B {\n" + body).starts_with("type K 2-23:\nfunction K::set 7-20: b1 b2 b3 b4\nfunction K::get 21-22: b5\n"));
+  // With a ";", in one line, and one in the other.
+  CHECK(calls("void f() {\n  LIB_TRY { LIB_TRY { b1(); } LIB_CATCH (...) { LIB_RETHROW; } LIB_CATCH_END } LIB_CATCH(...) { b2(); } LIB_CATCH_END;\n}\nint last() { return z1(); }\n") ==
+        "function f 1-3: b1 b2\nfunction last 4-4: z1\n");
+  // What only looks like it stays what it is.
+  CHECK(calls("void f() {\n  LIB_CATCH(x);\n  NEXT_TRY = 1;\n  LIB_RETHROW(x);\n}\nint last() { return z1(); }\n") == "function f 1-5: LIB_CATCH LIB_RETHROW\nfunction last 6-6: z1\n");
+  CHECK(calls("void LIB_TRY(int a) { b1(); }\nvoid LIB_CATCH(int a) { b2(); }\n") == "function LIB_TRY 1-1: b1\nfunction LIB_CATCH 2-2: b2\n");
+}

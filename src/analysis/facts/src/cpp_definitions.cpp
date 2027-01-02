@@ -1,6 +1,7 @@
 // C and C++ cut into definitions.
 #include <algorithm>
 #include <cctype>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -250,7 +251,18 @@ struct Cutter {
     }
     if (t == "function_definition") {
       const auto name = function_name(field(n, "declarator"));
-      if (!name.empty()) return put(whole, name, ts_node_is_null(field(n, "body")) && !base::contains(tree.text(n), "try") ? "declaration" : "function", at);
+      if (!name.empty()) {
+        std::vector<ByteSpan> holes;
+        std::vector<std::string> made;
+        if (TSNode ty = field(n, "type"); has_body(ty)) {  // struct Ring { ... } ring() { ... }, or a class the parser did not follow to its end
+          type(ty, ty, at);
+          holes.push_back(TreeText::span(ty));
+          if (TSNode tag = field(ty, "name"); !ts_node_is_null(tag)) made.push_back(spelled(tag));
+        }
+        put(whole, name, ts_node_is_null(field(n, "body")) && !base::contains(tree.text(n), "try") ? "declaration" : "function", at, {}, std::move(holes));
+        std::ranges::move(made, std::back_inserter(defs.back().also_uses));
+        return;
+      }
       if (TSNode body = field(n, "body"); has_body(field(n, "type")) || !ts_node_is_null(body)) loose.push_back(whole);
       return;
     }
