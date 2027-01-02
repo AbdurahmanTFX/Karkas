@@ -177,7 +177,7 @@ std::pair<std::string, std::string> TicketRun::worker_task(const Visit& at) {
   if (behavior_.fix_now) {
     task = behavior_.retask + "\n" + task;
     fix_tier = behavior_.fixes == 2 ? "medium" : "strong";
-    if (desk_.cfg.tier(fix_tier) == nullptr) fix_tier.clear();
+    if (!desk_.cfg.role_tier(fix_tier)) fix_tier.clear();
     --behavior_.fixes;
     if (behavior_.fixes == 0) behavior_.retask.clear();
   }

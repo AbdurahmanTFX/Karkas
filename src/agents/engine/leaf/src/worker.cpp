@@ -309,7 +309,7 @@ class WorkerRun {
     }
     if (at_tier_ < desk_.cfg.attempts_before_escalation && !exhausted) return true;
     const auto stronger = next_tier(desk_.cfg, tier_);
-    if (stronger.empty() || desk_.cfg.tier(stronger) == nullptr) return false;
+    if (stronger.empty() || !desk_.cfg.role_tier(stronger)) return false;
     desk_.say(fmt::format("worker {}: escalating {} -> {}", job_.block, tier_, stronger));
     tier_ = stronger;
     at_tier_ = 0;

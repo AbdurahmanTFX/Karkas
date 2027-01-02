@@ -179,7 +179,7 @@ TicketRun::Ended TicketRun::repair(Verdict& v, bool build_ticket, const std::str
     history += fmt::format("session {} ({}): {} - {}; files: {}\n", repairs_, tier, lo.status, shorten(said, 400), lo.files.empty() ? "none" : lo.files);
     if (progress) continue;
     auto up = next_tier(desk_.cfg, tier);
-    if (up.empty() || desk_.cfg.tier(up) == nullptr) break;
+    if (up.empty() || !desk_.cfg.role_tier(up)) break;
     desk_.say(fmt::format("{}: the repair made no progress, {} -> {}", id_, tier, up));
     tier = up;
   }

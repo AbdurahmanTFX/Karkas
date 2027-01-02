@@ -307,7 +307,7 @@ LeafOutcome test_native(Desk& desk, const std::string& block, const std::string&
     out.test_text = host.last_test_text();
     if (out.status != "failed" || !may_escalate) return out;
     auto nt = next_tier(desk.cfg, tier);
-    if (nt.empty() || desk.cfg.tier(nt) == nullptr) return out;
+    if (nt.empty() || !desk.cfg.role_tier(nt)) return out;
     history += fmt::format("attempt {} ({}): {} -> {}\n", attempt, tier, shorten(out.cause, 200), shorten(out.test_text, 200));
     desk.say(fmt::format("tester {}: escalating {} -> {}", block, tier, nt));
     desk.trail(tid, level_entry(project::trail_level(block), spec.role_name,

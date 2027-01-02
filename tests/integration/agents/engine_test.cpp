@@ -738,6 +738,36 @@ TEST_CASE("engine: [routing] escalate moves a failing worker along a chain of an
   CHECK(agents::next_tier(test::test_config(), "cheap") == "medium");
 }
 
+// A client answers for every tier there, and karkas.toml need not name a model (T-0021).
+TEST_CASE("engine: in the mode mcp without models an agent that failed goes a tier up too") {
+  auto cfg = test::test_config();
+  cfg.agents_mode = "mcp";
+  cfg.models.clear();
+  Rig rig(true, cfg);
+  std::vector<std::string> want;
+  SUBCASE("the worker") {
+    rig.tests.fn = [](const std::vector<std::string>&) { return failing(); };
+    rig.model.tool("dispatch", dispatch("stream.ring", "S", "ring drops"));
+    for (int i = 0; i < 6; ++i) rig.model.tool("report", {{"status", "fixed"}, {"cause", "maybe"}});
+    want = {"strong", "cheap", "cheap", "medium", "medium", "strong", "strong"};
+  }
+  SUBCASE("the navigator") {
+    rig.model.tool("dispatch", dispatch("stream", "S", "ring drops"));  // and then it says nothing
+    want = {"strong", "medium", "strong"};
+  }
+  SUBCASE("the tester of a test that is wrong") {
+    rig.model.tool("dispatch", dispatch("stream.ring", "S", "ring drops"));
+    rig.model.tool("report", {{"status", "needs_tester"}, {"cause", "the contract test samples fill too early"}});
+    for (int i = 0; i < 3; ++i) rig.model.tool("report", {{"status", "failed"}, {"cause", "no idea"}});
+    want = {"strong", "cheap", "cheap", "medium", "strong"};
+  }
+  const auto r = rig.engine->debug("crackle", {});
+  std::vector<std::string> tiers;
+  for (std::size_t i = 0; i < std::min(rig.model.calls.size(), want.size()); ++i) tiers.push_back(rig.model.calls[i].tier);
+  CHECK(tiers == want);
+  CHECK(base::contains(rig.ticket_text("T-0001"), "status  escalated"));
+}
+
 TEST_CASE("engine: in a ticket the worker brings an unfrozen api/ in line with the card") {
   Rig rig;
   project::StateStore st(rig.p.path());
