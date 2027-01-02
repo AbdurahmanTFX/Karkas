@@ -11,6 +11,7 @@ namespace kk::analysis {
 namespace {
 
 constexpr std::size_t kMost = 24;  // settings of one condition: those behind are not tried
+constexpr std::size_t kMostNames = 4096;  // in them all: of an #if with a thousand #elif each says what every one before it was not
 constexpr std::size_t kLongest = 4096, kParts = 64, kDeepest = 32;  // what is longer, or deeper in brackets, counts as one name
 
 // The line with one blank between two words and none elsewhere.
@@ -72,6 +73,7 @@ Settings both(const Settings& a, const Settings& b) {
   Settings out;
   for (const auto& x : a) {
     for (const auto& y : b) {
+      if (out.size() >= kMost || (!out.empty() && (out.size() + 1) * out.back().size() > kMostNames)) return out;
       Setting all;
       all.reserve(x.size() + y.size());
       std::ranges::set_union(x, y, std::back_inserter(all));

@@ -619,6 +619,14 @@ TEST_CASE("branches: a definition is not given a class that ends before it") {
         "type Q 2, function Q::impl 5, type C 13, function f 17, | class Q:2 [n], method impl:5 [n::Q], method impl:7 [n::Q], struct C:14 [n], function f:17 [n], ");
 }
 
+TEST_CASE("branches: thousands of #elif, each with names of its own, are read in no time") {
+  const auto begin = std::chrono::steady_clock::now();
+  std::string chain = "int f() {\n#if defined(V)\n  if (a()) {\n";
+  for (int i = 0; i < 1500; ++i) chain += "#elif defined(V" + std::to_string(i) + ") && defined(W" + std::to_string(i) + ")\n  while (b" + std::to_string(i % 3) + "()) {\n";
+  CHECK(definitions(chain + "#endif\n  c();\n  }\n}\nint last() { return d(); }\n") == "function f 1-3007: a b0 b1 b2 c\nfunction last 3008-3008: d\n");
+  CHECK(std::chrono::steady_clock::now() - begin < std::chrono::seconds(25));  // it took 40 s, and takes 6, without optimization
+}
+
 TEST_CASE("branches: what was made to take long takes no longer than the code is long") {
   const auto begin = std::chrono::steady_clock::now();
   const auto line = [](const std::string& when) { return symbols("#if " + when + "\nint x(int a);\n#endif\n" + kInside); };
