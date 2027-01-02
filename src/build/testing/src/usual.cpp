@@ -190,19 +190,78 @@ bool ends_in_ctest(const std::string& command) {
   return first != words->end() && program_of(first->text) == "ctest";
 }
 
+namespace {
+
+// The programs a shell starts for this text, each with its words. What is in quotes is one word; where the output goes and the words of the
+// shell itself ("if", "(", "!") are left out.
+std::vector<std::vector<std::string>> programs_in(std::string_view text) {
+  static constexpr std::array kShell{"if", "then", "else", "elif", "fi", "while", "until", "do", "done", "!", "{", "}", "time", "exec"};
+  std::vector<std::vector<std::string>> out(1);
+  std::string word;
+  bool open = false, target = false;  // target: the word is where the output goes
+  const auto end_word = [&] {
+    if (open && !target && !(out.back().empty() && std::ranges::contains(kShell, word))) out.back().push_back(word);
+    if (open) target = false;
+    word.clear();
+    open = false;
+  };
+  char quote = 0;
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    const char c = text[i];
+    if (quote != 0) {
+      if (c == quote) quote = 0;
+      else word += c;
+    } else if (c == '"' || c == '\'') {
+      quote = c;
+      open = true;
+#ifndef _WIN32
+    } else if (c == '\\' && i + 1 < text.size()) {
+      word += text[++i];
+      open = true;
+#endif
+    } else if (c == '>' || c == '<' || (c == '&' && text.substr(i).starts_with("&>"))) {  // 2>&1, &> log.txt
+      if (std::ranges::all_of(word, [](char d) { return d >= '0' && d <= '9'; })) word.clear(), open = false;
+      end_word();
+      while (i + 1 < text.size() && std::string_view("<>&").contains(text[i + 1])) ++i;
+      target = true;
+    } else if (std::string_view("&|;()`\n").contains(c)) {
+      end_word();
+      target = false;
+      out.emplace_back();
+    } else if (c == ' ' || c == '\t' || c == '\r') {
+      end_word();
+    } else {
+      word += c;
+      open = true;
+    }
+  }
+  end_word();
+  for (auto& words : out) words.erase(words.begin(), std::ranges::find_if(words, [](const std::string& w) { return !base::contains(w, "="); }));  // NAME=value goes before it
+  std::erase_if(out, [](const auto& words) { return words.empty(); });
+  return out;
+}
+
+}  // namespace
+
 bool only_ctest(const std::string& command) {
-  static constexpr std::array kRunNoTests{"cmake", "ninja", "make", "echo", "printf", "true", "false", "cat", "tee", "head", "tail", "grep", "cd", "exit", "export", "set", "sleep", "mkdir", "rm"};
+  static constexpr std::array kTakesAScript{"sh", "bash", "zsh", "dash", "python", "python3", "py", "node", "perl", "ruby"};
+  static constexpr std::array kRunNoTests{"cmake", "ninja", "make", "echo", "printf", "true", "false", "cat", "tee", "head", "tail", "grep", "cd", "exit", "export", "set", "sleep", "mkdir", "rm", ".", "source", "test", "[", "pushd", "popd"};
   bool any = false;
-  std::size_t from = 0;
-  for (std::size_t i = 0; i <= command.size(); ++i) {
-    if (i < command.size() && !std::string_view("&|;\n").contains(command[i])) continue;
-    const auto words = words_of(std::string_view(command).substr(from, i - from));
-    from = i + 1;
-    if (!words) return false;
-    const auto first = std::ranges::find_if(*words, [](const Word& w) { return !base::contains(w.text, "="); });
-    if (first == words->end()) continue;
-    if (std::any_of(first, words->end(), [](const Word& w) { return program_of(w.text) == "ctest"; })) any = true;  // timeout 50 ctest
-    else if (!std::ranges::contains(kRunNoTests, program_of(first->text))) return false;
+  for (const auto& words : programs_in(command)) {
+    const auto program = program_of(words.front());
+    const auto has = [&](std::string_view w) { return std::ranges::contains(words, w); };
+    if (const auto c = std::ranges::find(words, "-c"); (program == "sh" || program == "bash" || program == "zsh" || program == "dash") && c != words.end() && c + 1 != words.end()) {
+      if (!only_ctest(c[1])) return false;
+      any = true;
+    } else if (std::ranges::contains(kTakesAScript, program)) {  // sh tests.sh ctest: what that runs nobody knows
+      return false;
+    } else if (std::ranges::any_of(words, [](const std::string& w) { return program_of(w) == "ctest"; })) {  // timeout 50 ctest
+      any = true;
+    } else if (!std::ranges::contains(kRunNoTests, program) || (program == "make" && (has("test") || has("check")))) {
+      return false;
+    } else if ((program == "cmake" || program == "ninja") && (has("test") || has("RUN_TESTS"))) {  // the target of CMake that calls ctest
+      any = true;
+    }
   }
   return any;
 }

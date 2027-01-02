@@ -1914,3 +1914,7 @@
 - **What the second reader found in T-0022**, repaired with a test each (see ADR 0132): a block with a script and a test in C++ was no longer built and its failing test said "none found", in
   projects with C++ alone too; a failing test in C++ was hidden by a passing one in Python of the same block; `print('40 passed')` in a test made its block pass; skipped tests and a test that ends
   the program counted as passed; `ctest; echo done` as `[test] command` passed for every block; `karkas run` did not find an entry block in Python.
+- **And what it found in those repairs**, a test each: a passing Python test failed when a program it started left its last line open; one skipped `subTest` skipped the whole test; a header among
+  the test data tied a Python block to the C++ build; `ctest 2>&1 | tail -5` passed for every block; `karkas done` said DONE of a block nobody had tested; the runner of plain Python tests never
+  called `setUpClass` and let async tests pass unrun; an index written just before the repair of the index lost the names (its version is 5 now); `karkas code <block> <name>` did not find functions its
+  own list named (T-0044); `blocks/` closed to the reader was "0 blocks, 0 errors" (T-0043). Left open: T-0046, T-0047.

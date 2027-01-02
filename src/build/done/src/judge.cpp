@@ -101,6 +101,10 @@ void tests(const Found& f, Done& out) {
   };
   told(f.left_out, "is compiled by no target, so nobody runs it", "Put it into the build and into ctest");
   told(f.idle_tests, "checks nothing", "Ask what the block has to do, and compare the answer");
+  for (const auto& [id, why] : f.tests.not_tested) {
+    if (among(f.changed, id)) out.missing.push_back({"untested", id, "changed, and none of its tests ran: " + why});
+    else out.notes.push_back(fmt::format("none of the tests ran of {}: {}", id, why));
+  }
   std::vector<std::string> bare;
   for (const auto& id : f.no_tests) {
     if (among(f.changed, id)) out.missing.push_back({"untested", id, "changed, and it has no test. Write one of what its card promises"});

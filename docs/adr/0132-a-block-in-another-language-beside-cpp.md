@@ -38,3 +38,12 @@ what CMake built. `kk_run_tests` of a Python block said "ok" without having run 
 - `ctest` stays ctest in any dress (`ctest; echo done`, `timeout 50 ctest | cat`): these blocks are tested by the usual command of their language.
 - A group of such blocks is asked about like the blocks themselves: no C++ is built for it, and a fault elsewhere does not keep its tests from running.
 - The entry block may be one of them: `karkas run` starts its file.
+- **Once more, after the repairs above.** The sum of Karkas' own runner begins on a line of its own: a program started by a test that leaves its last line open had its block
+  called failing. One skipped `subTest` no longer makes the whole test a skipped one. A header among the data or the mocks of the tests is nothing CMake has a target for, so it does
+  not tie a Python block to the C++ build.
+- `only_ctest` reads the command as a shell does, with quotes, brackets, `if`, `sh -c "..."` and where the output goes: `ctest 2>&1 | tail -5` and `ctest -E 'a|b'` passed for every block.
+  `sh tests.sh ctest` is the project's own script.
+- **`karkas done` holds a changed block none of whose tests ran** (`TestRun::not_tested`), skipped or of a language nobody can test here. It had said DONE: the names stood in the text alone.
+- Karkas' own runner calls what pytest and unittest call around a test (`setUpClass`, `setup_module`, `setup_function`), finds test classes inside test classes, and says of an async
+  test that it was not run. Before, it passed without a line of it having run. In a project in Python alone a test that ends the program fails as well.
+- Left open (T-0047): `go test` with every test skipped, `node --test-reporter=dot` and a silent pytest still count as passed, and `python3 -X utf8 -m pytest` is not known as pytest.

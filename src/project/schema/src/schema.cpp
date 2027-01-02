@@ -320,10 +320,10 @@ bool skip_dir(const std::string& name, const Dirs& dirs) {
          name == "node_modules";
 }
 
-std::vector<std::filesystem::path> sorted_subdirs(const std::filesystem::path& dir) {
+std::vector<std::filesystem::path> sorted_subdirs(const std::filesystem::path& dir, std::error_code& unread) {
   std::vector<std::filesystem::path> out;
   std::error_code ec;
-  for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
+  for (const auto& e : std::filesystem::directory_iterator(dir, unread)) {
     if (e.is_directory(ec)) out.push_back(e.path());
   }
   std::sort(out.begin(), out.end());
@@ -331,7 +331,13 @@ std::vector<std::filesystem::path> sorted_subdirs(const std::filesystem::path& d
 }
 
 void walk(Schema& s, const std::filesystem::path& dir, const std::string& prefix, int depth) {
-  for (const auto& sub : sorted_subdirs(dir)) {
+  std::error_code unread;
+  const auto subdirs = sorted_subdirs(dir, unread);
+  if (unread) {  // of the folder of all blocks it is an error: a project without a block has none
+    const auto where = base::rel_str(s.root, dir);
+    s.issues.push_back(Issue{"io", prefix.empty() ? 'E' : 'W', prefix, fmt::format("folder '{}' cannot be read: {}", where, unread.message()), SourceLoc{where, 0, 0}});
+  }
+  for (const auto& sub : subdirs) {
     std::string name = sub.filename().string();
     if (skip_dir(name, s.project.dirs) || is_build_dir(sub)) continue;
     auto card = sub / "block.ksl";
@@ -346,7 +352,7 @@ void walk(Schema& s, const std::filesystem::path& dir, const std::string& prefix
     if (!std::filesystem::exists(card, ec)) {
       if (closed(sub)) continue;
       if (std::filesystem::exists(sub / "project.ksl", ec)) continue;  // another project (fixtures)
-      for (const auto& inner : sorted_subdirs(sub)) {
+      for (const auto& inner : sorted_subdirs(sub, unread)) {
         const bool has_card = std::filesystem::exists(inner / "block.ksl", ec);
         if (closed(inner)) continue;
         if (has_card) {

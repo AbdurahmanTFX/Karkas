@@ -124,6 +124,16 @@ TEST_CASE("done: a changed block without a real test is untested, another one is
   CHECK(noted(d, "blocks/old/tests/old_test.cpp"));
 }
 
+TEST_CASE("done: a changed block whose tests nobody ran is untested, whatever the others say (T-0022)") {
+  auto f = good();
+  f.tests.not_tested = {{"scene", "all its tests are skipped"}, {"old", "nobody knows how its tests run"}};
+  const auto d = build::judge(f);
+  CHECK(kinds(d) == List{"untested scene"});
+  REQUIRE(d.missing.size() == 1);
+  CHECK_MESSAGE(base::contains(d.missing[0].text, "all its tests are skipped"), d.missing[0].text);
+  CHECK(noted(d, "old: nobody knows how its tests run"));
+}
+
 TEST_CASE("done: a designed block without code holds who builds the design, not who repairs a line") {
   auto f = good();
   f.unwritten = {"music", "shop"};

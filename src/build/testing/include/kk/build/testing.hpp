@@ -3,6 +3,7 @@
 // regenerate CMake, configure, build, ctest by labels, record results for the index.
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -38,6 +39,8 @@ struct TestRun {
   // (docs/adr/0123). Empty when it is not known what the build and the test command compile.
   std::vector<std::string> tests_left_out;
   bool untested = false;  // `ok`, but no test ran: only the build has looked at the code
+  // The blocks with tests of which none ran, and why: "all its tests are skipped" (docs/adr/0132). `ok` says nothing of them.
+  std::map<std::string, std::string> not_tested;
   bool alone = false;  // no other tests than those of the blocks asked for ran (docs/adr/0100)
 };
 

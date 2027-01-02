@@ -54,6 +54,7 @@ std::optional<Counts> counted(const std::string& lang, const std::string& output
   std::map<std::string, int> last;
   for (const auto& raw : base::split(std::regex_replace(output, ansi, ""), '\n')) {
     const std::string line(base::trim(raw));
+    if (line.size() > 300) continue;  // no sum, and too much for an expression
     std::smatch m;
     if (lang != "python") {
       if (std::regex_match(line, m, node)) last[m[1].str()] = number(m[2].str());
@@ -74,7 +75,9 @@ std::optional<Counts> counted(const std::string& lang, const std::string& output
 bool has_cpp_files(const std::vector<analysis::CodeFile>& files, const std::string& block) {
   return std::ranges::any_of(files, [&](const analysis::CodeFile& f) {
     const auto* lang = f.block == block ? project::language_of(f.path) : nullptr;
-    return lang != nullptr && (lang->id == "cpp" || lang->id == "c");
+    if (lang == nullptr || (lang->id != "cpp" && lang->id != "c")) return false;
+    static const std::set<std::string> kCompiled = {".cpp", ".cc", ".cxx"};  // of a folder of tests CMake takes these, a header there may be their data
+    return (f.role != "test" && f.role != "mock") || kCompiled.contains(fs::path(f.path).extension().string());
   });
 }
 
@@ -83,6 +86,8 @@ bool has_cpp_files(const std::vector<analysis::CodeFile>& files, const std::stri
 bool BesideTests::ok() const {
   return cut.empty() && std::ranges::all_of(blocks, [](const BlockTests& b) { return b.failures.empty(); });
 }
+
+bool ended_early(const base::RunResult& r) { return r.ok() && !counted("python", r.output); }
 
 bool all_beside(const project::Schema& schema, const std::vector<analysis::CodeFile>& files, const std::vector<std::string>& blocks) {
   bool any = false;
@@ -142,6 +147,7 @@ Result<BesideTests> tests_beside(const project::Schema& schema, const project::C
   const auto go_on = [&](const std::string& command, const std::string& block, const std::string& lang) -> Result<void> {
     bool plain_python = base::contains(command, "python_tests.py");
     auto o = patient(base::shell_argv(command), schema.root, patience);
+    o.max_output = std::size_t{64} << 20;  // the sum is the last it writes, behind all that the tests wrote
     auto r = base::run(o);
     if (!r) return std::unexpected(r.error());
     if (no_pytest(command, *r)) {
@@ -170,8 +176,7 @@ Result<BesideTests> tests_beside(const project::Schema& schema, const project::C
       skipped.insert(block);
       return {};
     }
-    // Karkas' own script always says its sum: a test ended the program before.
-    const bool ended = r->ok() && !sum && plain_python;
+    const bool ended = plain_python && ended_early(*r);
     const bool ok = r->ok() && !ended;
     if (!sum || sum->total == 0) sum = Counts{ok ? 1 : 0, 1};
     if (ok) sum->pass = sum->total;

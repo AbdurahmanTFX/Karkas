@@ -97,6 +97,22 @@ TEST_CASE("validate: a folder among the blocks that cannot be read is said, the 
   CHECK(e[1].message.starts_with("folder 'blocks/group/inner' cannot be read: "));
 }
 
+TEST_CASE("validate: the folder of all blocks that cannot be read is an error, not a project without blocks (T-0043)") {
+  kk::test::TempDir d{"closed_blocks"};
+  kk::test::write(d / "project.ksl", "@project t\n");
+  auto s = project::load_schema(d.path());
+  REQUIRE(s);
+  CHECK(with_code(project::check_schema(*s), "io").empty());  // there is none yet
+  const kk::test::ClosedFolder closed(d / "blocks");
+  if (!closed.works()) return;
+  s = project::load_schema(d.path());
+  REQUIRE(s);
+  auto e = with_code(project::check_schema(*s), "io");
+  REQUIRE(e.size() == 1);
+  CHECK(e[0].severity == 'E');
+  CHECK(e[0].message.starts_with("folder 'blocks' cannot be read: "));
+}
+
 TEST_CASE("validate: E02 missing purpose or kind") {
   Proj p({{"a", "kind leaf\ninv x\n"}, {"b", "purpose p\n"}});
   auto e = with_code(p.issues(), "E02");

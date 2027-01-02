@@ -428,6 +428,21 @@ TEST_CASE("testing: the plain tests of Python run where pytest is not installed 
   CHECK(r->blocks[1].block == "other");
   CHECK(base::contains(r->text, "test_other.py::test_file - needs pytest (tmp_path)"));
 
+  // A test that ends the program has not passed, and neither have those behind it.
+  {
+    test::TempDir e{"ends"};
+    test::write(e / "project.ksl", "@project tool\nlang    python\n");
+    test::write(e / "blocks/calc/block.ksl", "@block calc\npurpose counts\nkind leaf\nthread any\n");
+    test::write(e / "blocks/calc/calc.py", "x = 1\n");
+    test::write(e / "blocks/calc/tests/test_calc.py", "import os\n\ndef test_a():\n    os._exit(0)\n\ndef test_b():\n    assert 1 == 2\n");
+    auto q = build::TestService(e.path(), {}).build_and_test({});
+    REQUIRE(q);
+    if (base::contains(q->text, "pytest is not installed")) {
+      CHECK_MESSAGE(!q->ok, q->text);
+      CHECK_MESSAGE(base::contains(q->text, "ended before its tests were done"), q->text);
+    }
+  }
+
   // One block alone, although pytest is missing (ADR 0100).
   r = svc.build_and_test({"other"});
   REQUIRE(r);
@@ -919,6 +934,20 @@ TEST_CASE("testing: a block whose tests are in C++ is built and tested with them
   REQUIRE(kept);
   CHECK(kept->tests.at("gen").build_failed);
   CHECK_FALSE(kept->tests.at("tools.make").build_failed);
+  // A header among the data of its tests is nothing CMake has a target for.
+  Beside q;
+  if (base::find_in_path("python3") != "python3") {
+    q.card("cache", "kind leaf\nlang python\n");
+    q.file("cache/cache.py", "x = 1\n");
+    q.file("cache/tests/unit/test_cache.py", kPyTest + "    def test_a(self):\n        pass\n");
+    q.file("cache/tests/unit/data/sample.h", "int sample;\n");
+    q.file("cache/tests/mocks/m.hpp", "int m;\n");
+    q.card("ring", "kind leaf\n");
+    q.file("ring/api/ring.hpp", "#pragma once\nint ring();\n");
+    q.file("ring/impl/ring.cpp", "this does not compile\n");
+    r = q.run({"cache"});
+    CHECK_MESSAGE(Beside::counts(r) == "cache unit 1/1\n", r.text);
+  }
 }
 
 TEST_CASE("testing: beside C++ the numbers are those of the runner, not what the tests print, and what did not run did not pass (T-0022)") {
@@ -933,7 +962,9 @@ TEST_CASE("testing: beside C++ the numbers are those of the runner, not what the
     CHECK_MESSAGE(!r.ok, r.text);
     CHECK(Beside::counts(r) == "cache unit 1/2 failing\n");
     // ctest in any dress knows nothing of these.
-    for (const char* c : {"ctest --test-dir build; echo done", "ctest --test-dir build | cat", "timeout 50 ctest --test-dir build", "cmake --build build && ctest || true"}) {
+    for (const char* c : {"ctest --test-dir build; echo done", "ctest --test-dir build | cat", "timeout 50 ctest --test-dir build", "cmake --build build && ctest || true",
+                          "ctest --test-dir build 2>&1 | tail -5", "ctest --test-dir build > /dev/null 2>&1", "ctest -E 'a|b'", "(cd build && ctest)", "if ctest; then echo ok; fi", "sh -c \"cd build && ctest\"",
+                          ". ./env.sh && ctest", "cmake --build build --target test", "ctest -E \"slow;x\" && echo", "ninja -C build test", "QUIET=1 ctest &> log.txt"}) {
       p.cfg.test_command = c;
       r = p.run({"cache"});
       CHECK_MESSAGE(Beside::counts(r) == "cache unit 1/2 failing\n", c << "\n" << r.text);
@@ -946,8 +977,42 @@ TEST_CASE("testing: beside C++ the numbers are those of the runner, not what the
     CHECK(Beside::counts(r).empty());
     CHECK_MESSAGE(base::contains(r.text, "NOT TESTED: cache"), r.text);
     CHECK_MESSAGE(base::contains(r.text, "skipped"), r.text);
+    REQUIRE(r.not_tested.contains("cache"));
+    CHECK(r.not_tested.at("cache") == "all its tests are skipped");
 
-    if (base::find_in_path("pytest") == "pytest") {  // Karkas' own runner always says its sum
+    if (base::find_in_path("pytest") == "pytest") {
+      // What a program the tests start leaves without an end of line is no part of the sum.
+      p.file(at, "import subprocess, sys\n" + kPyTest + "    def test_a(self):\n        subprocess.run([sys.executable, '-c', \"import sys; sys.stdout.write('progress 100')\"])\n");
+      r = p.run({"cache"});
+      CHECK_MESSAGE(Beside::counts(r) == "cache unit 1/1\n", r.text);
+      p.file(at, "import subprocess, sys\n" + kPyTest + "    def test_a(self):\n        subprocess.run([sys.executable, '-c', \"print('1' * 9000000)\"])\n");
+      r = p.run({"cache"});
+      CHECK_MESSAGE(Beside::counts(r) == "cache unit 1/1\n", base::truncate_utf8(r.text, 500));
+      // One part of a test that is left out leaves the others.
+      p.file(at, kPyTest + "    def test_a(self):\n        for i in range(3):\n            with self.subTest(i=i):\n                if i == 1:\n                    self.skipTest('not here')\n");
+      r = p.run({"cache"});
+      CHECK_MESSAGE(Beside::counts(r) == "cache unit 1/1\n", r.text);
+      // What goes before the tests of a class, a test nobody awaits and one in a class within a class.
+      p.file(at, kPyTest + "    @classmethod\n    def setUpClass(cls):\n        cls.n = 3\n\n    def test_a(self):\n        self.assertEqual(self.n, 3)\n\n\n"
+                     "class Broken(unittest.TestCase):\n    @classmethod\n    def setUpClass(cls):\n        raise RuntimeError('no server')\n\n    def test_b(self):\n        pass\n\n\n"
+                     "class Later(unittest.TestCase):\n    @classmethod\n    def setUpClass(cls):\n        raise unittest.SkipTest('later')\n\n    def test_c(self):\n        pass\n\n\n"
+                     "class TestOuter:\n    class TestInner:\n        def test_d(self):\n            assert 1 == 2\n");
+      r = p.run({"cache"});
+      CHECK_MESSAGE(Beside::counts(r) == "cache unit 1/3 failing\n", r.text);
+      CHECK_MESSAGE(base::contains(r.text, "no server"), r.text);
+      CHECK_MESSAGE(base::contains(r.text, "TestOuter::TestInner::test_d"), r.text);
+      p.file(at, "async def test_a():\n    assert False\n\n\ndef test_b():\n    yield 1\n    assert False\n\n\ndef test_c():\n    pass\n");
+      r = p.run({"cache"});
+      CHECK_MESSAGE(Beside::counts(r) == "cache unit 1/3 failing\n", r.text);
+      p.file(at, "def setup_module():\n    global n\n    n = 3\n\n\ndef setup_function(function):\n    global m\n    m = function.__name__\n\n\ndef test_a():\n    assert (n, m) == (3, 'test_a')\n\n\n"
+                     "class TestC:\n    def test_b(self):\n        assert n == 3\n");
+      r = p.run({"cache"});
+      CHECK_MESSAGE(Beside::counts(r) == "cache unit 2/2\n", r.text);
+      p.file(at, "import unittest\nraise unittest.SkipTest('not on this system')\n");
+      r = p.run({"cache"});
+      CHECK_MESSAGE(base::contains(r.text, "NOT TESTED: cache"), r.text);
+
+      // Karkas' own runner always says its sum.
       p.file(at, "import os\n" + kPyTest + "    def test_a(self):\n        os._exit(0)\n\n    def test_b(self):\n        self.assertEqual(1, 2)\n");
       r = p.run({"cache"});
       CHECK_MESSAGE(!r.ok, r.text);

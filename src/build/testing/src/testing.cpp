@@ -581,6 +581,8 @@ Result<TestRun> TestService::check(const std::vector<std::string>& asked, Span s
   if (!others) return std::unexpected(others.error());
   const bool left_out = !others->unknown.empty() || !others->skipped.empty();
   join_tests(t->blocks, others->blocks);
+  for (const auto& id : others->unknown) out.not_tested[id] = "nobody knows how its tests run: [test] command in karkas.toml can say it";
+  for (const auto& id : others->skipped) out.not_tested[id] = "all its tests are skipped";
   if (!others->blocks.empty() || left_out) {
     if (t->blocks.empty()) t->text.clear();  // "none found" was said of C++ alone
     else t->text = summarize(t->blocks) + others->log;
@@ -656,6 +658,10 @@ Result<TestRun> TestService::own_tests(TestRun out, const project::Schema& schem
         ro.argv = base::shell_argv(plain);
         r = base::run(ro);
         if (!r) return std::unexpected(r.error());
+        if (ended_early(*r)) {
+          r->exit_code = 1;
+          r->output += fmt::format("\n{} ended before its tests were done: one of them ends the program\n", call.shown);
+        }
         instead = "pytest is not installed: Karkas ran the plain tests itself; one that takes fixtures or parameters, or imports pytest, needs it: pip install pytest\n";
       }
     }
