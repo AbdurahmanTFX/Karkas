@@ -1,8 +1,11 @@
 @ticket T-0044
 kind    bug
 origin  agent
-status  open
+status  closed
 symptom karkas team member takes a name that team.ksl cannot hold
 fact    found at src/apps/cli/src/cmd_team.cpp
 fact    evidence karkas team member 'Ann B' is accepted and written; the next command cannot read team.ksl, because a name with a blank is two words there. Expected: the name is refused when it is given.
 fact    block apps.cli
+--- result
+status  closed
+note    closed by a human
