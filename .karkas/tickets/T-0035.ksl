@@ -1,8 +1,11 @@
 @ticket T-0035
 kind    bug
 origin  agent
-status  open
+status  closed
 symptom A C or C++ file with a byte that is no UTF-8 in the return type or a parameter of a function ends the program
 fact    found at src/analysis/facts/src/cpp_facts.cpp
 fact    evidence analyze_cpp of "i\\xffnt f0(int n) { return n; }" throws nlohmann type_error.316 (invalid UTF-8 byte): function_like writes the signature with sig.dump() (cpp_facts.cpp:207 and :210); base::dump_json does not throw
 fact    block analysis.facts
+--- result
+status  closed
+note    closed by a human

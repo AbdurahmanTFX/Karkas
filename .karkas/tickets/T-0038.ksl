@@ -1,0 +1,8 @@
+@ticket T-0038
+kind    bug
+origin  agent
+status  open
+symptom karkas query history <block> abc ends the program: the number of entries is read with std::stoi and nobody catches what it throws
+fact    found at src/apps/cli/src/cmd_index.cpp:136
+fact    evidence karkas query history io.reader abc: terminate called after throwing an instance of 'std::invalid_argument', what(): stoi, exit code 134
+fact    block apps.cli

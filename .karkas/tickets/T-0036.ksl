@@ -1,0 +1,8 @@
+@ticket T-0036
+kind    bug
+origin  agent
+status  open
+symptom A call in the initializers of a C++ constructor is missing from the references: S::S() : a{f1()}, b(f2()) { f3(); } gives a reference to f3 only
+fact    found at src/analysis/facts/src/cpp_facts.cpp
+fact    evidence analyze_cpp of that text: the definition S::S calls f1 f2 f3, refs holds only "call f3:2"; the same in 0.5.0. Who asks for the places that call f1 does not find the constructor.
+fact    block analysis.facts

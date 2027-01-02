@@ -1,0 +1,8 @@
+@ticket T-0042
+kind    bug
+origin  agent
+status  open
+symptom Two blocks that a macro begins, directly one behind the other in a class (LIB_A { ... } LIB_B { ... }), cost the class: it is not found, and its methods stand without it
+fact    found at src/analysis/facts/src/declaration_macros.cpp
+fact    evidence class T { LIB_A { g1(); } LIB_B { g2(); } int f() { return g3(); } }; each on lines of its own: no type T, and f without its class; the same in 0.5.0. With a member between the two all is right.
+fact    block analysis.facts

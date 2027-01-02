@@ -1876,9 +1876,22 @@
   on. The preset `asan` compiles with `-fno-range-for-ext-temps`, so a newer GCC shows such a loop too.
 - **`karkas approve` wrote `virtual ... = 0;` behind any line with `= 0;`**: a field, a constant, a counter. Now the statement is read (`declared_fn_test.cpp`); where the place is unclear
   nothing is written and the worker of the block adds it.
-- **`kk_cut` left out C functions whose brace opens in both branches of an `#if`**: they were missing from the facts, with the symbols behind them. Such a file is read with one branch of each
-  such `#if` at a time (`branches_test.cpp`), which takes up to twice as long, once. SQLite's amalgamation gives 400 functions more.
-- A second reader tried to break them in three rounds and found 27 things, most of them broken by the repairs themselves; repaired with a test each. What was repaired after the third round nobody
-  but its author looked at; the random programs of the reader were run on it.
-- Left: a file in which one function closes its braces in no reading (a macro holds them) is read as before; with several `#if`s that open and close namespaces over each other a call may still be
-  missing (4 of 140 random programs). Noted: T-0035, a byte that is no UTF-8 in a signature ends the program.
+- **`kk_cut` left out C functions whose brace opens in both branches of an `#if`**: they were missing from the facts, with the symbols behind them. Such a file is now read definition by
+  definition, each with one branch of its `#if`s at a time and in the namespaces that go with them (`branches_test.cpp`). SQLite's amalgamation gives 400 functions more.
+- A second reader tried to break them in three rounds and found 27 things, most of them broken by the repairs themselves; repaired with a test each.
+- **What was left of it, repaired on 2027-01-02.** A function whose braces close in no reading (a macro holds one) costs the others nothing: it ends where its indents say. `#if`s that open and close
+  namespaces over each other, or that ask for several names, go together as the preprocessor puts them together. An `#if` that cuts a statement in two (a condition, a list, parameters, a head, what
+  a constructor begins with) is read with each of its branches too, and two heads go with every branch of the body. `branches_random_test.cpp` writes random programs and compares what is read with
+  what all their settings give.
+- **A byte that is no UTF-8 ends the program no longer** (T-0035): in a file, in the name of a file or of a folder. It is replaced where text from outside is written as JSON; the record of the
+  library keeps such a name by its bytes. Only a client of MCP is not started in a project whose folder has such a name, and that is said: its settings could not name the folder.
+- **Macros the parser takes for code**, found while asking why `boost/container/string.hpp` gave fewer definitions than before: `LIB_TRY { } LIB_CATCH(...) { }` is read as `try` and `catch`, and
+  `LIB_END_THREADS` without a `;` no longer ends the function around it (`macros_test.cpp`). `basic_string` has 242 functions and types of its own now, 121 in 0.5.0. A `#define` without a value took
+  the next definition for its value where blanks or a comment stood behind the name; so it was in 0.5.0 too.
+- **What the repairs themselves had broken**, found by the second reader in three more rounds and by comparing with 0.5.0: definitions written twice, with their class and without it; a type with
+  the class that ended before it; a class whose bases are named with calls of macros. Repaired with a test each. What was repaired after the last round nobody but its author looked at; it changes
+  nothing in 7700 files, but for the 17 definitions more that the bases bring.
+- Against 0.5.0, in 1712 files with such `#if`s, in C and others: 1931 functions and types more, 69 of the old ones not found (25 of them in `boost/container/experimental/nest.hpp`, where the
+  parser had been lucky). Reading takes up to a tenth longer.
+- Left: 3000 `#elif` of one `#if` take about 20 s. Noted: T-0036 (calls in the initializers of a constructor are no references), T-0037 (`karkas review` and names git puts in quotes), T-0038
+  (`karkas query history <block> abc`), T-0039 (words of C++ as names in C), T-0040 (`#include MACRO_H`), T-0041 (three functions of `wine/exception.h`), T-0042 (two macro blocks in a row in a class).

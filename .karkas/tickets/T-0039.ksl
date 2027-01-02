@@ -1,0 +1,8 @@
+@ticket T-0039
+kind    bug
+origin  agent
+status  open
+symptom A word of C++ as the name of a variable in C (const char* decltype; class, new, template, typename) breaks the function around it: it is not found, or its calls are not
+fact    found at src/analysis/facts/src/cpp_facts.cpp
+fact    evidence C is read with the grammar of C++. Modules/_sqlite/cursor.c of Python 3.12, line 209: pysqlite_build_row_cast_map has the variable decltype and is in no list. int f(int a) { const char* class; if (a) { class = b1(a); } return b2(class); } has the call b2 only.
+fact    block analysis.facts
