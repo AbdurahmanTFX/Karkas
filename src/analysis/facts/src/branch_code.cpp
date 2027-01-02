@@ -96,11 +96,13 @@ void BranchCode::read() {
   struct Said {  // since the statement or the branch begins
     bool step = false, type = false, call = false;  // if, for, ...; class, struct, ...; int f(
     bool first = false;                             // : a(1), behind a call
+    bool head = false;                              // it ends in a call, or in a call and noexcept
     bool code = false;                              // more than macros: LIB_END, LIB_DECLARE(x)
     int inside = 0, words = 0;                      // "(", and words outside of them
     char last = 0;
     // It is not over. A macro alone may be all of it.
     [[nodiscard]] bool begun() const { return last != 0 && std::string_view(";{}:").find(last) == npos && (code || step || inside > 0); }
+    [[nodiscard]] bool code_behind() const { return step || last == ')' || head || (call && !type); }  // what the "{" that comes here opens
     // The "{" that comes here ends no statement: it is of a value, or of a type.
     [[nodiscard]] bool goes_on() const {
       if (inside > 0 || (type && !call && last != '=')) return true;
@@ -138,7 +140,9 @@ void BranchCode::read() {
         static const std::set<std::string_view> kGoOn = {"const", "volatile", "noexcept", "override", "final", "throw", "requires"};
         auto& here = around.back();
         const auto word = code.substr(t.from, t.to - t.from);
-        here.cuts = here.cuts || word == "else" || t.kind == ',' || (here.said.begun() && (std::string_view("{:=?.)]&|<").find(t.kind) != npos || kGoOn.contains(word)));
+        const bool head = here.said.last == ')' && here.said.inside == 0 && std::ranges::none_of(open, &Said::code_behind);  // BOOL CRC(BYTE B), RGB()
+        here.cuts = here.cuts || word == "else" || t.kind == ',' || (head && std::string_view("{:=").find(t.kind) != npos) ||
+                    (here.said.begun() && (std::string_view("{:=?.)]&|<").find(t.kind) != npos || kGoOn.contains(word)));
       }
       if (t.kind == '{' || t.kind == '}' || (t.kind == ';' && (now.inside == 0 || !now.step))) {  // for (;;)
         for (const auto& x : ended) {
@@ -170,7 +174,8 @@ void BranchCode::read() {
       }
       now.last = t.kind;
       now.code = now.code || (now.inside == 0 && t.kind != '(' && t.kind != ')' && !(t.kind == 'w' && macro(word)));
-      now.first = now.first || (t.kind == ':' && now.call && now.inside == 0);
+      now.first = now.first || (t.kind == ':' && (now.call || (now.head && !now.step)) && now.inside == 0);
+      now.head = now.inside == (t.kind == ')' ? 1 : 0) && (t.kind == ')' || (now.head && word == "noexcept"));
       if (t.kind == '(') {
         now.call = now.call || (now.inside == 0 && now.words > 1);
         ++now.inside;

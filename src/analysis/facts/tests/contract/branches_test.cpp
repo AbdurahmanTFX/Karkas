@@ -510,6 +510,23 @@ TEST_CASE("branches: what the parser follows only as it is written is not lost")
   CHECK(definitions("#ifndef A\n  , r_(r)\n  virtual ~K() {\n    b1();\n  }\n#endif\nprotected:\n#ifndef B\n  void first() {\n    b2();\n  }\n#endif\n") == "function ~K 3-5: b1\nfunction first 9-11: b2\n");
 }
 
+TEST_CASE("branches: a head in capitals with its body in the branches is a function") {
+  const std::string bodies = "#if E\n{\n  return k(B);\n}\n#else\n{\n  return f(B);\n}\n#endif\n", last = "int g() { return h(); }\n";
+  CHECK(definitions("BOOL CRC(BYTE B)\n" + bodies + last) == "function CRC 1-9: f k\nfunction g 11-11: h\n");
+  CHECK(definitions("VOID CALLBACK TIMERPROC(HWND W, UINT_PTR I)\n#if E\n;\n#else\n{\n  n(W);\n}\n#endif\n" + last) == "function TIMERPROC 1-7: n\nfunction g 9-9: h\n");
+  CHECK(definitions("struct RGB\n{\n  RGB()\n#if E\n  { m(); }\n#else\n  { n(); }\n#endif\n  " + last + "};\n") == "type RGB 1-10: \nfunction RGB::RGB 3-7: m n\nfunction RGB::g 9-9: h\n");
+  CHECK(definitions("struct K\n{\n  K()\n#if E\n  = default;\n#else\n  {}\n#endif\n  " + last + "};\n") == "type K 1-10: \nfunction K::K 3-7: \nfunction K::g 9-9: h\n");
+  // In a function a macro stands before a block in each branch.
+  CHECK(definitions("int f(int a) {\n  LOCK(a)\n#if E\n  { m(); }\n#else\n  { n(); }\n#endif\n  return 1;\n}\n" + last) == "function f 1-9: LOCK m n\nfunction g 10-10: h\n");
+}
+
+TEST_CASE("branches: a list of first values that ends in a brace belongs to the constructor") {
+  const std::string bodies = "#if E\n  { m(); }\n#else\n  { n(); }\n#endif\n  int a_;\n};\n";
+  CHECK(definitions("struct K\n{\n  K(int a) : a_{a}\n" + bodies) == "type K 1-10: \nfunction K::K 3-7: m n\n");
+  CHECK(definitions("struct K\n{\n  explicit K(int a) noexcept : b_(a), a_{a}\n" + bodies) == "type K 1-10: \nfunction K::K 3-7: m n\n");
+  CHECK(definitions("struct K\n{\n  Q_PROPERTY(x)\npublic:\n  int f() const {\n    return b1();\n  }\n  int g()\n" + bodies) == "type K 1-15: \nfunction K::f 5-7: b1\nfunction K::g 8-12: m n\n");
+}
+
 // "kind name from, ..." of every definition, then "kind name:line [scope], ..." of every symbol.
 std::string all_of(const std::string& text) {
   const auto f = analysis::analyze_cpp(text, true);
