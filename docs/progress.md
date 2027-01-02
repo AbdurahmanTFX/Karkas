@@ -1934,3 +1934,16 @@
 - A unity build and files a build makes (moc) bring the files of the project they include.
 - **What the third reader found here**, a test each (see ADR 0133): a correct list lost the link to a header the build passes on as a link, a copy or an include; a macro hid calls; a list with a macro
   of its own for each file took more than 100 s at each check; a fifo in the list held the check for ever.
+
+## Karkas and clangd on the same files (2027-01-02)
+
+- `bench/clangd/compare.py`, a tool for the work on the reader and no part of the program: functions, types and calls of Karkas beside those of clangd, sorted by kind of difference.
+- Functions clangd knows and Karkas does not: leveldb and zstd 0 of 2954, curl 3 of 3013, libgit2 13 of 4547, 14 headers of Boost and fmt 126 of 2642. Not counted there: 162 functions of zstd and libgit2
+  whose names a macro puts together. Karkas in turn reads the branches of an `#if` that a configuration switches off, which clangd does not show.
+- The losses have nine causes, among them a member template with parameters written as macros, `friend` functions with their body in the class, `(std::max)(a, b)` and `std::string s(trim(x));`. None
+  is repaired yet.
+
+## Version 0.5.1 (2027-01-02)
+
+- The number is the user's word. New since 0.5.0: Karkas as the tool of an ordinary chat (ADR 0122, 0123, 0126, 0128 to 0131), a project you already have as one box (ADR 0124), the blocks of the library
+  say what they need (ADR 0125, 0127), blocks in other languages beside C++ (ADR 0132), what the project's own build says (ADR 0133), and the repairs T-0017 to T-0045.

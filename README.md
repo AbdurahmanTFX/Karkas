@@ -43,12 +43,12 @@ task needs is cut out of it.
 
 ## Start
 
-**1. Download** the beta version [v0.5.0](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.5.0):
+**1. Download** the beta version [v0.5.1](https://github.com/AbdurahmanTFX/Karkas/releases/tag/v0.5.1):
 
 | Package | Linux x86-64 | Windows x86-64 |
 |---|---|---|
-| **Karkas**, the application: the window and the command line it runs | [karkas-gui-0.5.0-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.0/karkas-gui-0.5.0-linux-x86_64.tar.gz) | [karkas-gui-0.5.0-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.0/karkas-gui-0.5.0-windows-x86_64.zip) |
-| **karkas**, the command line alone | [karkas-cli-0.5.0-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.0/karkas-cli-0.5.0-linux-x86_64.tar.gz) | [karkas-cli-0.5.0-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.0/karkas-cli-0.5.0-windows-x86_64.zip) |
+| **Karkas**, the application: the window and the command line it runs | [karkas-gui-0.5.1-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.1/karkas-gui-0.5.1-linux-x86_64.tar.gz) | [karkas-gui-0.5.1-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.1/karkas-gui-0.5.1-windows-x86_64.zip) |
+| **karkas**, the command line alone | [karkas-cli-0.5.1-linux-x86_64.tar.gz](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.1/karkas-cli-0.5.1-linux-x86_64.tar.gz) | [karkas-cli-0.5.1-windows-x86_64.zip](https://github.com/AbdurahmanTFX/Karkas/releases/download/v0.5.1/karkas-cli-0.5.1-windows-x86_64.zip) |
 
 - **Linux**: unpack and run `./bin/karkas-gui`, or `./install.sh` for a menu entry. It needs glibc 2.38 or newer (Ubuntu 24.04, Fedora 39,
   Debian 13, Arch), libcurl, SQLite 3 and OpenGL 3.3.
@@ -71,7 +71,8 @@ karkas undo                # the project as it was before the last message
 
 ## What else is there
 
-- **[Any language](docs/features.md#the-schema)**: C++, Python, JavaScript, Go, Rust, Java and others, 28 in all.
+- **[Any language](docs/features.md#the-schema)**: C++, Python, JavaScript, Go, Rust, Java and others, 28 in all. In a C++ project the tests of a block in
+  another language run with the others.
 - **[A library of ready blocks](docs/features.md#a-library-of-ready-blocks)** in the internet: sign-in, cache, job queue, search and more, with
   tested code. Sign in with GitHub or Google and drag one onto the schema. Your AI searches it too, and [the site](https://karkas-library.abdurahmanilahunov.workers.dev)
   shows every block.
@@ -86,9 +87,8 @@ Everything else is in [the full list](docs/features.md). To build Karkas yoursel
 
 ## Status
 
-Version 0.5.0 is a **beta**: it works, but the formats and the window still change between versions. Linux is the main platform, the
-Windows port is new. In a C++ project the tests of blocks in another language are not run yet. Parts of the documentation are in Russian,
-[the specification](docs/SPEC.txt) too.
+Version 0.5.1 is a **beta**: it works, but the formats and the window still change between versions. Linux is the main platform, the
+Windows port is new. Parts of the documentation are in Russian, [the specification](docs/SPEC.txt) too.
 
 ## How it was made
 
