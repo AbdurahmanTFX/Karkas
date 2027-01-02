@@ -210,3 +210,31 @@ TEST_CASE("macros: LIB_TRY { ... } LIB_CATCH(...) { ... } is a try: the class ar
   CHECK(calls("void f() {\n  LIB_CATCH(x);\n  NEXT_TRY = 1;\n  LIB_RETHROW(x);\n}\nint last() { return z1(); }\n") == "function f 1-5: LIB_CATCH LIB_RETHROW\nfunction last 6-6: z1\n");
   CHECK(calls("void LIB_TRY(int a) { b1(); }\nvoid LIB_CATCH(int a) { b2(); }\n") == "function LIB_TRY 1-1: b1\nfunction LIB_CATCH 2-2: b2\n");
 }
+
+TEST_CASE("macros: one that is a statement of its own, without a semicolon, does not end the function") {
+  const auto found = [](const std::string& text) {
+    std::string out;
+    for (const auto& d : analysis::analyze_cpp(text, true).defs) {
+      out += d.kind + " " + d.name + " " + std::to_string(d.from) + "-" + std::to_string(d.to) + ":";
+      for (const auto& c : d.calls) out += " " + c;
+      for (const auto& u : d.uses) out += " " + u;
+      out += "\n";
+    }
+    return out;
+  };
+  const std::string last = "int last(int a) { return z1(a); }\n";
+  const auto f = [&](const std::string& open) {
+    return "static int f(int a)\n{\n  int r;\n  Lib_BEGIN_ALLOW_THREADS\n" + open + "  {\n    r = b2(a);\n  }\n  Lib_END_ALLOW_THREADS\n\n  if (r < 0)\n    return b3();\n  if (b4(r) < 0)\n    goto finally;\n"
+           "finally:\n  if (r == 0) {\n    b5();\n  }\n  return r;\n}\n" + last;
+  };
+  CHECK(found(f("")) == "function f 1-19: b2 b3 b4 b5 Lib_BEGIN_ALLOW_THREADS Lib_END_ALLOW_THREADS\nfunction last 20-20: z1\n");
+  // An #if that cuts a statement before it, as in socket.socketpair of Python.
+  CHECK(found(f("#ifdef A\n  if (a) {\n    r = b1(a);\n  }\n  else\n#endif\n")) == "function f 1-25: b1 b2 b3 b4 b5 Lib_BEGIN_ALLOW_THREADS Lib_END_ALLOW_THREADS\nfunction last 26-26: z1\n");
+  // At the end of a block, behind a comment, and where no blank is left for the semicolon.
+  CHECK(found("int f(int a) {\n  if (a) {\n    b1();\n    LIB_UNLOCK\n  }\n  LIB_LOCK  // why\n  while (b2()) {\n    b3();\n  }\nLIB_FALL\nreturn b4();\n}\n" + last) == "function f 1-12: b1 b2 b3 b4 LIB_LOCK LIB_UNLOCK\nfunction last 13-13: z1\n");
+  // These are values, and a word behind the parameters of a function.
+  CHECK(found("enum E {\n  ONLY_ONE\n};\nint t[] = {\n  LIB_ONE\n};\nint f(int a)\n  LIB_NOTHROW\n{\n  return b1();\n}\n") == "type E 1-3: ONLY_ONE\ndata t 4-6: LIB_ONE\nfunction f 7-11: b1\n");
+  // A row of a table made by a macro, comma and all: the methods of a module of Python.
+  CHECK(found("static Row t[] = {\n  LIB_ROW_ONE\n  {\"a\", LIB_CAST(one),\n        A | B, doc},\n  {\"b\", (Fn)two, A, doc},\n  {NULL, NULL}\n};\nint f() { return b1(); }\n") ==
+        "data t 1-7: LIB_CAST A B Fn LIB_ROW_ONE Row doc one two\nfunction f 8-8: b1\n");
+}

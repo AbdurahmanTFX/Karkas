@@ -513,10 +513,47 @@ void plain_tries(std::string& code) {
   }
 }
 
+// LIB_BEGIN_THREADS, a statement of its own without a ";": the parser takes it for the type of what follows, and the function ends there.
+void end_statements(std::string& code) {
+  static const WordSet kNext = {"if", "for", "while", "do", "switch", "return", "goto", "break", "continue", "try", "case", "default"};
+  const auto view = [&](const Token& t) { return std::string_view(code).substr(t.from, t.to - t.from); };
+  const auto loud = [&](const Token& t) {  // LIB_LOCK, Lib_LOCK
+    const auto w = view(t);
+    const auto cut = w.find('_');
+    return t.kind == 'w' && (in_capitals(w) || (cut != npos && cut > 0 && in_capitals(w.substr(cut + 1))));
+  };
+  const auto begins_line = [&](const Token& t) {
+    const auto line = code.rfind('\n', t.from);
+    return line != npos && code.find_first_not_of(" \t", line + 1) == t.from;
+  };
+  std::vector<Token> found;
+  std::vector<bool> values;  // for each open brace: a list of values, where LIB_ROW is one of them
+  char before = ';';         // a macro counts as one
+  Tokens in(code);
+  Token t = in.next();
+  while (t.kind != 0) {
+    const Token next = in.next();
+    if (t.kind == '{') values.push_back(before == '=' || before == ',' || before == '(' || (!values.empty() && values.back() && before != ')' && before != ']'));
+    if (t.kind == '}' && !values.empty()) values.pop_back();
+    const bool begins = before == ';' || before == '{' || before == '}';
+    const bool goes_on = next.kind == '{' || (next.kind == '}' && before != '{') || (next.kind == 'w' && kNext.contains(view(next)));
+    const bool alone = !values.empty() && !values.back() && begins && goes_on && loud(t) && begins_line(t) && std::string_view(code).substr(t.to, next.from - t.to).contains('\n');
+    if (alone) found.push_back(t);
+    before = alone ? ';' : t.kind;
+    t = next;
+  }
+  for (const auto& m : found) {  // in a blank behind it, or in its own place: every place stays where it was
+    const auto space = code.find_first_not_of("\r\n", m.to);
+    if (space != npos && (code[space] == ' ' || code[space] == '\t')) code[space] = ';';
+    else code.replace(m.from, m.to - m.from, ";" + std::string(m.to - m.from - 1, ' '));
+  }
+}
+
 }  // namespace
 
 void blank_declaration_macros(std::string& code) {
   plain_tries(code);
+  end_statements(code);
   Heads(code).read();
 }
 

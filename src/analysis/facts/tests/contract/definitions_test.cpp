@@ -167,6 +167,44 @@ TEST_CASE("definitions: a class that stands where a function says its type is a 
   CHECK(std::ranges::count(f.refs, "next", &analysis::RefFact::target) == 1);
 }
 
+// A word of C++ as a name of C: nothing around it is a function to the parser, and everything behind it stands in what it did not follow.
+TEST_CASE("definitions: what stands behind code the parser did not follow has its symbols too") {
+  const auto f = analysis::analyze_cpp(R"(static int cast_map(Cursor* self)
+{
+    for (i = 0; i < count(self->st); i++) {
+        if (!converter && self->types & DECLTYPES) {
+            if (decltype) {
+                for (pos = decltype;;pos++) {
+                    if (*pos == ' ' || *pos == 'x' || *pos == 0) {
+                        converter = get(state, decltype, pos - decltype);
+                        if (!converter && failed()) {
+                            return -1;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        if (!converter) {
+            converter = None;
+        }
+        if (append(self->map, converter) != 0) {
+            clear(self->map);
+            return -1;
+        }
+    }
+    return 0;
+}
+int last(void)
+{
+  return make(1);
+}
+)", false);
+  CHECK(def(f, "last").calls == std::vector<std::string>{"make"});
+  CHECK(std::ranges::count_if(f.symbols, [](const auto& s) { return s.name == "last" && s.kind == "function" && s.line == 27; }) == 1);
+  CHECK(std::ranges::count(f.refs, "make", &analysis::RefFact::target) == 1);
+}
+
 TEST_CASE("definitions: the header of a C library with its export macro and comments inside of macros") {
   const std::string text = R"(#if defined (__cplusplus)
 extern "C" {

@@ -364,7 +364,7 @@ struct Walker {
     }
     if (t == "template_declaration" || t == "linkage_specification" || t == "declaration_list" ||
         t == "preproc_ifdef" || t == "preproc_if" || t == "preproc_else" || t == "preproc_elif" ||
-        t == "translation_unit" || t == "field_declaration_list") {
+        t == "translation_unit" || t == "field_declaration_list" || t == "ERROR") {  // what the parser did not follow has definitions (cpp_definitions.cpp), and so symbols
       each_named(n, [&](TSNode c) { walk(c, in_class); });
       return;
     }
