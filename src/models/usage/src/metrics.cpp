@@ -227,7 +227,10 @@ Result<std::int64_t> parse_since(std::string_view s) {
     tm.tm_year = std::stoi(std::string(s.substr(0, 4))) - 1900;
     tm.tm_mon = std::stoi(std::string(s.substr(5, 2))) - 1;
     tm.tm_mday = std::stoi(std::string(s.substr(8, 2)));
-    return static_cast<std::int64_t>(base::utc_time(tm));
+    const auto at = base::utc_time(tm);
+    const auto day = base::utc_tm(at);  // of the 31st of April it makes the 1st of May
+    if (day.tm_year != tm.tm_year || day.tm_mon != tm.tm_mon || day.tm_mday != tm.tm_mday) return kk::fail("args", fmt::format("--since: there is no day {}", s));
+    return static_cast<std::int64_t>(at);
   }
   std::int64_t at = 0;
   const auto r = std::from_chars(s.data(), s.data() + s.size(), at);

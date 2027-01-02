@@ -118,6 +118,21 @@ TEST_CASE("review: a file of the block is its own whatever letters its name has 
   CHECK(base::contains(*r, "+++ b/blocks/dsp/chain/impl/мягкий звук.cpp"));
   const auto outside = r->substr(r->find("Outside this block"));
   CHECK_FALSE(base::contains(outside.substr(0, outside.find("Diff of")), "chain"));
+  // What git says to the person, in lines before its answer, is no change.
+  git(rig.p.path(), {"config", "core.fsmonitor", "/nonexistent/hook"});
+  const auto told = agents::make_review(rig.p.path(), rig.schema, rig.idx->snapshot(), "dsp.chain");
+  REQUIRE(told);
+  CHECK(base::contains(*told, "?? blocks/dsp/chain/impl/a new one.cpp\n"));
+  CHECK(base::contains(*told, "Outside this block — justify or undo:\n  blocks/mix/impl/чужой файл.cpp\n"));
+  CHECK_FALSE(base::contains(*told, "cannot exec"));
+  CHECK(base::contains(*told, "Diff of the block's files:\ndiff --git a/"));
+  // And where it gives no answer that is said.
+  git(rig.p.path(), {"config", "status.renames", "bogus"});
+  const auto none = agents::make_review(rig.p.path(), rig.schema, rig.idx->snapshot(), "dsp.chain");
+  REQUIRE(none);
+  CHECK(base::contains(*none, "Changes: git does not say them ("));
+  CHECK(base::contains(*none, "'bogus'"));
+  CHECK_FALSE(base::contains(*none, "Outside this block"));
 }
 
 TEST_CASE("brief: the folders of a block are named as the project calls them, with the files in them (T-0019, ADR 0100)") {

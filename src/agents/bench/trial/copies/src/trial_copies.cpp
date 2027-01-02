@@ -226,14 +226,14 @@ Result<TrialChange> change_in(const fs::path& copy) {
   if (auto r = with({"add", "-A"}); !r) return std::unexpected(r.error());
   auto patch = with({"diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv", "HEAD"});
   if (!patch) return std::unexpected(patch.error());
-  auto names = with({"diff", "--cached", "--name-status", "--no-renames", "HEAD"});
+  const auto names = with({"diff", "--cached", "--name-status", "--no-renames", "-z", "HEAD"});
   if (!names) return std::unexpected(names.error());
   TrialChange out;
   out.patch = std::move(*patch);
-  for (const auto& l : base::split(*names, '\n')) {
-    if (l.size() < 3) continue;
-    out.changed.push_back(l.substr(2));
-    if (l[0] == 'A') out.added.push_back(l.substr(2));
+  const auto said = names_of(*names);  // "A", then the name
+  for (std::size_t i = 0; i + 1 < said.size(); i += 2) {
+    out.changed.push_back(said[i + 1]);
+    if (said[i] == "A") out.added.push_back(said[i + 1]);
   }
   return out;
 }

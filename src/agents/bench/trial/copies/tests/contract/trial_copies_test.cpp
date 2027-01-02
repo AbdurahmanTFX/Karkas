@@ -104,6 +104,7 @@ TEST_CASE("trial: the change of a side is without the cards, the files of the st
   CHECK(none->changed.empty());
   test::write(copy / "add.sh", "echo $(($1 + $2))\n");
   test::write(copy / "src/new.sh", "echo new\n");
+  test::write(copy / "src/новый \"звук\".sh", "echo a name git puts in quotes\n");
   test::write(copy / "run.log", "noise\n");
   test::write(copy / "lib/block.ksl", "@block lib\npurpose changed\n");
   test::write(copy / "lib/new.ksl", "@block new\n");
@@ -114,8 +115,8 @@ TEST_CASE("trial: the change of a side is without the cards, the files of the st
   fs::remove(copy / "tests/old.sh");
   const auto c = change_in(copy);
   REQUIRE_MESSAGE(c, (c ? "" : c.error().message));
-  CHECK(c->changed == std::vector<std::string>{"add.sh", "lib/new.sh", "src/new.sh", "tests/old.sh"});
-  CHECK(c->added == std::vector<std::string>{"lib/new.sh", "src/new.sh"});
+  CHECK(c->changed == std::vector<std::string>{"add.sh", "lib/new.sh", "src/new.sh", "src/новый \"звук\".sh", "tests/old.sh"});
+  CHECK(c->added == std::vector<std::string>{"lib/new.sh", "src/new.sh", "src/новый \"звук\".sh"});
   CHECK(contains(c->patch, "+echo $(($1 + $2))"));
   CHECK_FALSE(contains(c->patch, "ksl"));
   CHECK_FALSE(contains(c->patch, "GUIDE"));

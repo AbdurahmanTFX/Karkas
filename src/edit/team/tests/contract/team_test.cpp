@@ -93,6 +93,7 @@ TEST_CASE("team: a workspace goes out, the member's work comes back to integrati
   CHECK(good->second == 1);
   {
     test::TempDir scratch{"team_verify"};
+    const test::Env trace("GIT_TRACE", "1");  // git may say more than it is asked for
     auto v = edit::verify_bundle(root, good->first, scratch.path());
     REQUIRE_MESSAGE(v, (v ? "" : v.error().str()));
     CHECK_MESSAGE(v->ok(), edit::verdict_text(*v));

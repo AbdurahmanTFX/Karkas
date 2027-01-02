@@ -94,12 +94,17 @@ std::string git(const fs::path& root, std::vector<std::string> args, bool* ok = 
 // What git status --porcelain -z says: "XY name" with a zero behind it, and behind a renamed file the name it had, which is left out.
 // Without -z a name with a blank or with letters that are not ASCII stands in quotes.
 std::vector<std::pair<std::string, std::string>> changes_of(std::string_view status) {
-  while (status.starts_with("warning: ")) status.remove_prefix(std::min(status.find('\n'), status.size() - 1) + 1);  // what it says to the person comes first
+  const auto is_change = [](std::string_view s) {
+    constexpr std::string_view kLetters = " MTADRCUm?!";
+    return s.size() > 3 && kLetters.contains(s[0]) && kLetters.contains(s[1]) && s[2] == ' ';
+  };
   std::vector<std::pair<std::string, std::string>> out;
   for (bool was = false; !status.empty();) {
-    const auto one = status.substr(0, status.find('\0'));
+    auto one = status.substr(0, status.find('\0'));
     status.remove_prefix(std::min(one.size() + 1, status.size()));
-    if (std::exchange(was, false) || one.size() < 4) continue;
+    if (std::exchange(was, false)) continue;
+    while (!is_change(one) && one.contains('\n')) one.remove_prefix(one.find('\n') + 1);  // what it says to the person comes before its answer, in lines
+    if (!is_change(one)) continue;
     out.emplace_back(base::trim(one.substr(0, 2)), one.substr(3));
     was = one.substr(0, 2).find_first_of("RC") != std::string_view::npos;
   }
@@ -318,14 +323,16 @@ Result<std::string> make_review(const fs::path& root, const project::Schema& sch
   std::set<std::string> mine(files.begin(), files.end());
   bool in_git = false;
   git(root, {"rev-parse", "--is-inside-work-tree"}, &in_git);
+  const auto status = in_git ? git(root, {"status", "--porcelain", "-z", "--untracked-files=all", "--", "."}, &in_git) : std::string();
   if (!in_git) {
-    out += "Changes: not a git repository — read the block's files yourself:\n" + list_lines(files, 12);
+    const auto why = status.empty() ? std::string("not a git repository") : fmt::format("git does not say them ({})", base::truncate_utf8(base::trim(status), 300));
+    out += fmt::format("Changes: {} — read the block's files yourself:\n", why) + list_lines(files, 12);
   } else {
     std::vector<std::string> changed;
     std::vector<std::string> outside;
     // The project may be a folder of a larger repository: paths come relative to its top.
     auto prefix = std::string(base::trim(git(root, {"rev-parse", "--show-prefix"})));
-    for (auto& [code, path] : changes_of(git(root, {"status", "--porcelain", "-z", "--untracked-files=all", "--", "."}))) {
+    for (auto& [code, path] : changes_of(status)) {
       if (!prefix.empty() && path.starts_with(prefix)) path = path.substr(prefix.size());
       auto slash = path.find('/');
       bool in_build = slash != std::string::npos && project::is_build_dir(root / path.substr(0, slash));
@@ -353,6 +360,7 @@ Result<std::string> make_review(const fs::path& root, const project::Schema& sch
     for (const auto& f : files) args.push_back(f);
     if (files.empty() && !b->external()) args.push_back(b->dir);
     auto diff = git(root, args);
+    if (const auto from = diff.find("\ndiff --"); !diff.starts_with("diff --") && from != std::string::npos) diff.erase(0, from + 1);
     auto lines = base::split(diff, '\n');
     if (!diff.empty()) {
       const std::size_t max = 200;

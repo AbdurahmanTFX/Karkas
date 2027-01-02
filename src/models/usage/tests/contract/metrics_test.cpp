@@ -123,6 +123,12 @@ TEST_CASE("metrics: --since parsing") {
   CHECK_FALSE(models::parse_since("yesterday"));
   CHECK_FALSE(models::parse_since("abcd-ef-gh"));
   CHECK_FALSE(models::parse_since("2026-1x-07"));
+  // A day no calendar has is no day near it.
+  CHECK(models::parse_since("2028-02-29").value() == 1835395200);
+  for (const char* none : {"2026-13-45", "2026-00-00", "0000-00-00", "9999-99-99", "2026-02-29", "2026-04-31", "2026-11-00"}) {
+    CAPTURE(none);
+    CHECK_FALSE(models::parse_since(none));
+  }
 }
 
 TEST_CASE("metrics: a stop request reaches its run only, and goes away with it (ADR 0019)") {
