@@ -370,7 +370,6 @@ TEST_CASE("tool: a message, a stub, the gate, and the way back") {
   CHECK(g.karkas("done --hook", 0, "nonsense").empty());
   CHECK(g.karkas("snapshot --hook", 0, "").empty());
 }
-#endif
 
 TEST_CASE("tool: a block has an AI of its own: the others are told, and hand it the work (ADR 0131)") {
   Game g;
@@ -444,7 +443,6 @@ TEST_CASE("tool: what an AI does that got a block is a part of the work of who h
   CHECK(base::split(g.karkas("undo --list"), '\n').size() == 2);  // the task, and the one before the other AI
 }
 
-#ifndef _WIN32
 TEST_CASE("tool: an AI that got a block ends with the terminal it was started in, and one that is not here is said so (ADR 0131)") {
   Game g;
   write(g.root / "karkas.toml", read(g.root / "karkas.toml") + "[blocks]\nscore = \"claude\"\n");
@@ -469,7 +467,6 @@ TEST_CASE("tool: an AI that got a block ends with the terminal it was started in
     CHECK_MESSAGE(base::contains(read(g.t / "err"), "was not found on this computer"), read(g.t / "err"));
   }
 }
-#endif
 
 TEST_CASE("tool: a project with uncut code tells the AI how to work in it, another one does not (ADR 0124)") {
   Game g;
@@ -496,3 +493,4 @@ TEST_CASE("the program says which folder it cannot read") {
   CHECK_MESSAGE(said.starts_with("karkas: "), said);
   CHECK_MESSAGE(base::contains(said, ".karkas"), said);
 }
+#endif
