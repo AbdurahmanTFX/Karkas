@@ -516,6 +516,68 @@ void plain_tries(std::string& code) {
   }
 }
 
+// What the open braces hold. In a class LIB_SETUP { ... } is a function, in a list of values LIB_ROW is one of them.
+class Braces {
+ public:
+  void take(const Token& t, std::string_view word) {
+    const bool outside = round_ == 0 && angle_ == 0;
+    if (t.kind == '{') {
+      const bool inner = values() && before_ != ')' && before_ != ']';
+      if (before_ == '=' || before_ == ',' || before_ == '(' || (before_ == ']' && array_) || inner) open_.push_back(Open::values);
+      else open_.push_back(type_ && !function_ && !(loud_call_ && before_ == ')') ? Open::members : Open::statements);
+    }
+    if (t.kind == '}' && !open_.empty()) open_.pop_back();
+    if (t.kind == '{' || t.kind == '}' || t.kind == ';') {
+      type_ = function_ = loud_call_ = base_ = arrow_ = false;
+      round_ = angle_ = words_ = 0;
+    } else if (t.kind == '(') {
+      if (type_ && outside && !base_ && words_ > 1 && before_ == 'w' && !kWithParentheses.contains(last_)) (in_capitals(last_) ? loud_call_ : function_) = true;  // struct R f(
+      ++round_;
+    } else if (t.kind == ')') {
+      round_ = std::max(round_ - 1, 0);
+    } else if (t.kind == '<' && round_ == 0 && last_ != "operator") {
+      ++angle_;
+    } else if (t.kind == '>' && round_ == 0) {
+      arrow_ = before_ == '-';
+      if (!arrow_) angle_ = std::max(angle_ - 1, 0);
+    } else if (t.kind == '[') {
+      array_ = (before_ == 'w' && words_ > 1 && !kNoName.contains(last_)) || (before_ == ']' && array_);
+    } else if (t.kind == '=' && outside) {
+      words_ = 0;
+    } else if (t.kind == ':' && outside) {
+      base_ = true;
+    } else if (t.kind == 'w' && outside) {
+      ++words_;
+      if (kTypes.contains(word) && !type_ && !arrow_ && last_ != "operator") {
+        type_ = true;
+        base_ = false;
+        words_ = 0;
+      }
+      function_ = function_ || (type_ && word == "operator");
+    }
+    if (t.kind == 'w') last_ = word;
+    else if (t.kind != '(') last_ = {};
+    before_ = word == "return" ? '=' : t.kind;
+  }
+  // The macro that was taken is a statement.
+  void end() { before_ = ';'; }
+  [[nodiscard]] bool statements() const { return !open_.empty() && open_.back() == Open::statements; }
+  [[nodiscard]] char before() const { return before_; }
+
+ private:
+  enum class Open { statements, members, values };
+  static inline const WordSet kTypes = {"class", "struct", "union", "enum"};
+  static inline const WordSet kNoName = {"return", "co_return", "co_yield", "co_await", "throw", "and", "or", "not", "else", "do", "case"};  // before a lambda
+  [[nodiscard]] bool values() const { return !open_.empty() && open_.back() == Open::values; }
+
+  std::vector<Open> open_;
+  // Since the statement began: class, struct, ...; struct R f(; struct R LIB_F(; class K :; f() ->; the last [ belongs to a name
+  bool type_ = false, function_ = false, loud_call_ = false, base_ = false, arrow_ = false, array_ = false;
+  int round_ = 0, angle_ = 0, words_ = 0;
+  std::string_view last_;  // word
+  char before_ = ';';      // the first ";" is the beginning of the file
+};
+
 // LIB_BEGIN_THREADS, a statement of its own without a ";": the parser takes it for the type of what follows, and the function ends there.
 void end_statements(std::string& code) {
   static const WordSet kNext = {"if", "for", "while", "do", "switch", "return", "goto", "break", "continue", "try", "case", "default"};
@@ -529,31 +591,21 @@ void end_statements(std::string& code) {
     const auto line = code.rfind('\n', t.from);
     return line != npos && code.find_first_not_of(" \t", line + 1) == t.from;
   };
-  static const WordSet kTypes = {"class", "struct", "union", "enum"};
   std::vector<Token> found;
-  enum class Open { statements, members, values };  // in a class LIB_SETUP { ... } is a function, in a list of values LIB_ROW one of them
-  std::vector<Open> open;
-  bool type = false, array = false;  // class, struct, ... since the statement began; the last [ belongs to a name, and to no lambda
-  char before = ';';                 // a macro counts as one
+  Braces braces;
   Tokens in(code);
   Token t = in.next();
   while (t.kind != 0) {
     const Token next = in.next();
-    const auto word = t.kind == 'w' ? view(t) : std::string_view();
-    if (t.kind == '{') {
-      const bool inner = !open.empty() && open.back() == Open::values && before != ')' && before != ']';
-      if (before == '=' || before == ',' || before == '(' || (before == ']' && array) || inner) open.push_back(Open::values);
-      else open.push_back(type && before != ')' ? Open::members : Open::statements);
-    }
-    if (t.kind == '}' && !open.empty()) open.pop_back();
-    if (t.kind == '{' || t.kind == '}' || t.kind == ';') type = false;
-    else type = type || (before != '<' && before != ',' && kTypes.contains(word));
-    if (t.kind == '[') array = before == 'w' || (before == ']' && array);
+    const char before = braces.before();
     const bool begins = before == ';' || before == '{' || before == '}';
     const bool goes_on = next.kind == '{' || (next.kind == '}' && before != '{') || (next.kind == 'w' && kNext.contains(view(next)));
-    const bool alone = !open.empty() && open.back() == Open::statements && begins && goes_on && loud(t) && begins_line(t) && std::string_view(code).substr(t.to, next.from - t.to).contains('\n');
-    if (alone) found.push_back(t);
-    before = alone ? ';' : word == "return" ? '=' : t.kind;
+    const bool alone = t.kind == 'w' && begins && goes_on && braces.statements() && loud(t) && begins_line(t) && std::string_view(code).substr(t.to, next.from - t.to).contains('\n');
+    braces.take(t, t.kind == 'w' ? view(t) : std::string_view());
+    if (alone) {
+      found.push_back(t);
+      braces.end();
+    }
     t = next;
   }
   for (const auto& m : found) {  // in a blank behind it or before it, or in its own place: every place stays where it was

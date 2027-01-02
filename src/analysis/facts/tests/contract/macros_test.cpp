@@ -1,6 +1,7 @@
 // Macros that stand in a declaration: LIB_API int f(void), class LIB_API Ring. To the parser they are types or names (T-0012).
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <nlohmann/json.hpp>
 #include <string>
 
@@ -251,6 +252,32 @@ TEST_CASE("macros: one that stands alone in a class before a block is a head, an
   // Nothing behind the macro is blank: it gives up a blank before it.
   CHECK(found("int f(int a) {\n  g(a);\n  LIB_UNLOCK\n}\n") == "function f 1-4: LIB_UNLOCK\n");
   CHECK(found("static const R u[] {\n  {1, 2},\n  {3, 4}\n  ROW_A\n};\nint f() { return 1; }\n") == "data u 1-5: R ROW_A\nfunction f 6-6: \n");
+}
+
+TEST_CASE("macros: one that is a statement of its own is one in every function, whatever its head says of classes") {
+  const std::string body = " {\n  LIB_LOCK\n  if (a) g1(a);\n  LIB_BEGIN\n  return h1(a);\n}\n";
+  const auto calls = [](const std::string& text) {
+    std::string out;
+    for (const auto& r : analysis::analyze_cpp(text, true).refs) out += r.target + ":" + std::to_string(r.line) + " ";
+    return out;
+  };
+  for (const std::string head : {"int f(const struct R *r) const", "struct R f(int a) const noexcept", "union U f(int a) &", "[[nodiscard]] struct R f(int a) const", "struct R K::operator()(int a) const", "struct R operator+(int a) const",
+                                 "int f(enum E e, class R &r) noexcept", "int f(struct R *r) LIB_NX", "auto f(struct R *r) -> int", "template <template <class> class U> int f(U<int> a) const",
+                                 "template <class T = struct Q> int f(T a) const", "K::operator struct R() const", "struct R f(int a)", "struct R LIB_NAME(int a)", "LIB_API(x) struct R f(int a) const"}) {
+    CAPTURE(head);
+    CHECK(calls(head + body) == "g1:3 h1:5 ");
+  }
+  CHECK(calls("struct K { struct R f(int a) const" + body + "};\n") == "g1:3 h1:5 ");
+  CHECK(calls("int f(int a) {\n  switch (a) {\n  case sizeof(struct R): {\n    LIB_LOCK\n    if (a) g1(a);\n  }\n  }\n}\n") == "g1:5 ");
+  // A lambda is no list of values, whatever stands before it.
+  CHECK(calls("task f() {\n  co_return [&] {\n    LIB_LOCK\n    if (a) g1(a);\n    LIB_UNLOCK\n  };\n}\n") == "g1:4 ");
+  CHECK(calls("int f(int a) {\n  const bool x = a and [] {\n    LIB_LOCK\n    if (a) g1(a);\n    return h1(a);\n  }();\n}\n") == "g1:4 h1:5 ");
+  // And these are classes.
+  for (const std::string head : {"struct K __attribute__((packed))", "class K : LIB_BASE(A)", "class LIB_API(x) K", "struct alignas(8) K", "class K final : public B<struct R>"}) {
+    CAPTURE(head);
+    const auto f = analysis::analyze_cpp(head + " {\n  LIB_X\n  {\n    g1();\n  }\n  int f() { return g2(); }\n};\n", true);
+    CHECK(std::ranges::count_if(f.defs, [](const auto& d) { return d.kind == "function" && (d.name == "K::f" || d.name == "f") && d.from == 6 && d.to == 6; }) == 1);
+  }
 }
 
 TEST_CASE("macros: a type named like a try, and a function named like a catch, keep their names") {
