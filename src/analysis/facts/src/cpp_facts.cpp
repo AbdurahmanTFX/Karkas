@@ -382,8 +382,41 @@ bool in_number(std::string_view s, std::size_t p) {
   return from < p && std::isdigit(static_cast<unsigned char>(s[from])) != 0;
 }
 
+// A #define without a value, from behind the word to the end of its last line: the parser takes blanks at the end of the line
+// together with that end, and the next line of code for the value. So they go before the name, or into the comment behind it.
+void end_at_name(std::string& s, std::size_t from, std::size_t to) {
+  const auto name = std::min(s.find_first_not_of(" \t", from), to);
+  auto end = name;
+  while (end < to && (std::isalnum(static_cast<unsigned char>(s[end])) != 0 || s[end] == '_')) ++end;
+  if (end == name) return;
+  if (end < to && s[end] == '(') end = std::min(s.find(')', end), to) + 1;
+  std::vector<std::size_t> joints;    // each "\\" that goes on with the next line
+  std::size_t line = to, close = 0;  // where the first line ends, and the "*/" before it
+  for (auto i = end; i < to;) {
+    if (s.compare(i, 2, "/*") == 0) {
+      const auto past = s.find("*/", i + 2);
+      if (past == std::string::npos || past + 2 > to) return;
+      if (line == to) close = past;
+      i = past + 2;
+    } else if (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\\' || s[i] == '\n') {
+      if (s[i] == '\\') joints.push_back(i);
+      if (s[i] == '\n') line = std::min(line, i);
+      ++i;
+    } else {
+      return;  // a value
+    }
+  }
+  if (end > to) return;
+  for (const auto i : joints) s[i] = ' ';
+  if (line > 0 && s[line - 1] == '\r') --line;
+  const auto at = [&](std::size_t i) { return s.begin() + static_cast<std::ptrdiff_t>(i); };
+  if (close != 0) std::rotate(at(close), at(close + 2), at(line));
+  else if (line > end) std::rotate(at(name), at(end), at(line));
+}
+
 // The comments of one #define, from `p` (after the word) to the end of its last line, which is returned.
 std::size_t plain_macro(std::string& s, std::size_t p) {
+  const auto from = p;
   using Span = std::pair<std::size_t, std::size_t>;
   auto blank = [&](const Span& c) {
     for (auto i = c.first; i < c.second; ++i) {
@@ -414,6 +447,7 @@ std::size_t plain_macro(std::string& s, std::size_t p) {
       if (c == '"' || (c == '\'' && !in_number(s, p))) quote = c;
     }
   }
+  end_at_name(s, from, std::min(p, s.size()));
   return p;
 }
 

@@ -238,3 +238,25 @@ TEST_CASE("macros: one that is a statement of its own, without a semicolon, does
   CHECK(found("static Row t[] = {\n  LIB_ROW_ONE\n  {\"a\", LIB_CAST(one),\n        A | B, doc},\n  {\"b\", (Fn)two, A, doc},\n  {NULL, NULL}\n};\nint f() { return b1(); }\n") ==
         "data t 1-7: LIB_CAST A B Fn LIB_ROW_ONE Row doc one two\nfunction f 8-8: b1\n");
 }
+
+// The parser takes the blanks behind the name together with the end of the line, and the next line for the value.
+TEST_CASE("macros: a #define without a value does not take the next line, whatever blanks and comments end its own") {
+  const std::string next = "int f(int a) { return b1(a); }\nint last() { return z1(); }\n";
+  const auto found = [&](const std::string& line) {
+    const auto f = analysis::analyze_cpp(line + next, true);
+    std::string out;
+    for (const auto& d : f.defs) out += d.kind + " " + d.name + " " + std::to_string(d.from) + "-" + std::to_string(d.to) + " ";
+    return out + std::to_string(f.symbols.size());
+  };
+  for (const std::string line : {"#define NO_TTY // Can't use stdout\n", "#define NO_TTY \n", "#define NO_TTY\t \r\n", "  #  define NO_TTY(a, b)  \n", "#define NO_TTY /* a */  \n", "#define NO_TTY  // a */\n"}) {
+    CAPTURE(line);
+    CHECK(found(line) == "function f 2-2 function last 3-3 2");
+  }
+  for (const std::string line : {"#define NO_TTY \\\n\n", "#define NO_TTY(a)  \\\r\n  \r\n", "#define NO_TTY /* a\n b */  \n", "#define NO_TTY  \n\n"}) {
+    CAPTURE(line);
+    CHECK(found(line) == "function f 3-3 function last 4-4 2");
+  }
+  CHECK(found("#define TTY 1 /* a */  \n") == "macro TTY 1-1 function f 2-2 function last 3-3 2");
+  CHECK(found("#define TTY \\\n  c2()  \n") == "macro TTY 1-2 function f 3-3 function last 4-4 2");
+  CHECK(analysis::analyze_cpp("#ifndef G\n#ifdef D\nint f1(int a);\n#else\n#define NO_TTY // Can't use stdout\n#endif\nint f2(int a);\nenum E {\n  A = 1,\n#ifdef O\n  B = A,\n#endif\n};\n#endif\n", true).symbols.size() == 3);
+}
