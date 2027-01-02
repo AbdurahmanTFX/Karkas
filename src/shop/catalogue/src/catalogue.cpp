@@ -228,6 +228,10 @@ VoidResult read_lines(const project::Record& rec, Node& n) {
       if (error != std::errc() || stop != end || n.version < 1) return fail("S04", fmt::format("version is a number from 1 on, not '{}'", line.text), at);
     } else if (line.directive == "base" || line.directive == "base_ru") {
       if (auto r = read_base(line, rec.file, n); !r) return r;
+    } else if (line.directive == "variant") {
+      const auto words = base::split_ws(line.text);
+      if (words.size() != 3 || words[1] != "by" || !base::is_ident(words[2])) return fail("S04", "expected: variant <variant> by <who wrote it>", at);
+      n.writers[words[0]] = words[2];
     } else if (line.directive == "install") {
       const auto words = base::split_ws(line.text);
       if (words.size() < 2) return fail("S04", "expected: install <variant> <what has to be there for it>", at);
@@ -607,6 +611,9 @@ std::vector<std::string> check_node(const Catalogue& c, const Node& n) {
   }
   for (const auto& [variant, what] : n.install) {
     if (std::ranges::find(variants, variant) == variants.end()) out.push_back(fmt::format("install names {}, which is no variant of it", variant));
+  }
+  for (const auto& [variant, writer] : n.writers) {
+    if (!std::ranges::contains(variants, variant)) out.push_back(fmt::format("the card says {} wrote {}, which is no variant of it", writer, variant));
   }
   for (const auto& l : n.libs) check_lib(l, out);
   for (const auto& [variant, links] : n.links) {

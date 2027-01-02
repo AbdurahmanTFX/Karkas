@@ -1950,3 +1950,5 @@
 - The Windows build with its tests found what Linux hides: a file of tests that did not compile there; the first snapshots of two chats at once replaced one file and stopped each other, so the lock
   is taken before anything is written; code nested 20000 deep ended the program, which has the stack of Linux now, 8 MB instead of 2; a build list written twice within a second was not read again,
   since the time of a file is known to the second there.
+- A card of the shop may say who wrote a variant of its code, `variant python.redis by bob`, where that is not the author of the block. Nothing writes the line yet; this version reads it, so that it
+  takes the blocks others will add to (an older one refuses a card with a line it does not know).

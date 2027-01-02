@@ -113,6 +113,7 @@ struct Node {
   std::vector<Spoken> speaks;
   std::vector<Turn> turns;
   std::vector<Base> bases;
+  std::map<std::string, std::string> writers;  // "python.redis" -> "ann", who wrote it: somebody else than the author of the node
   std::map<std::string, std::vector<std::string>> install;  // "python.argon2" -> what has to be there for it, a line each as the card has it
   std::vector<Lib> libs;                                     // those of them that are libraries
   std::optional<project::Block> block;  // nothing: a kit, it only takes others

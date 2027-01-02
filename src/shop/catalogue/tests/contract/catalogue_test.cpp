@@ -238,6 +238,12 @@ TEST_CASE("shop: one node written in several ways, each held to the tests of its
   CHECK(names(shop::find_words(shelf(), "sqlite")) == std::vector<std::string>{"counter"});
   CHECK(names(shop::find_words(shelf(), "хранить в файле")) == std::vector<std::string>{"counter"});
 
+  // Somebody else than the author of the node may have written it.
+  card(sqlite + "variant python.sqlite by ann\n");
+  CHECK(wrong() == "");
+  CHECK(node().writers == std::map<std::string, std::string>{{"python.sqlite", "ann"}});
+  card(sqlite + "variant rust by ann\n");
+  CHECK(wrong() == "the card says ann wrote rust, which is no variant of it");
   card(sqlite + "base    redis Redis: on a server\n");
   CHECK(wrong() == "no code stands on redis");
   card(sqlite + "install python.redis redis 7.0.1 MIT\n");
@@ -246,7 +252,7 @@ TEST_CASE("shop: one node written in several ways, each held to the tests of its
   CHECK(wrong() == "what sqlite means for the node is not said in English (base)");
   card("");
   CHECK(wrong() == "python.sqlite: no line base says what sqlite is");
-  for (const char* broken : {"base sqlite\n", "base sqlite SQLite\n", "base SQLite SQLite: x\n", "base sqlite : x\n", "install python.sqlite\n"}) {
+  for (const char* broken : {"base sqlite\n", "base sqlite SQLite\n", "base SQLite SQLite: x\n", "base sqlite : x\n", "install python.sqlite\n", "variant python.sqlite\n", "variant python.sqlite by\n", "variant python.sqlite from ann\n"}) {
     CAPTURE(broken);
     card(broken);
     shop::Catalogue c;
