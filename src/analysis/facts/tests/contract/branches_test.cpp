@@ -524,6 +524,16 @@ TEST_CASE("branches: a head in capitals with its body in the branches is a funct
   CHECK(definitions("int f(int a) {\n  LOCK(a)\n#if E\n  { m(); }\n#else\n  { n(); }\n#endif\n  return 1;\n}\n" + last) == "function f 1-9: LOCK m n\nfunction g 10-10: h\n");
 }
 
+TEST_CASE("branches: a class whose bases are named with calls of macros is read member by member") {
+  // boost/contract/detail/operation/public_function.hpp
+  const std::string members = "#if !defined(I) || !defined(P) || !defined(X) || !defined(E)\n  void init() {\n    if (!a1()) {\n#ifndef A\n      if (a2()) return;\n#endif\n      {\n#ifndef A\n        b0();\n#endif\n#ifndef P\n#ifndef Q\n        b1();\n      }\n#else\n      }\n      b2();\n#endif\n"
+                              "#else\n      }\n#endif\n    } else {\n#ifndef P\n      b4();\n#endif\n    }\n  }\n#endif\npublic:\n#if !defined(Y) || !defined(X) || !defined(E)\n  ~K() LIB_NOEXCEPT_IF(false) {\n    b5();\n  }\n#endif\n};\nint last() { return z1(); }\n";
+  CHECK(definitions("class K : public base<O, C LIB_ARGS(1, Args)> {\npublic:\n" + members) ==
+        "type K 1-37: LIB_ARGS\nfunction K::init 4-29: a1 a2 b0 b1 b2 b4\nfunction K::~K 33-35: b5\nfunction last 38-38: z1\n");
+  CHECK(definitions("class K : public base<O, C LIB_ARGS(1, Args)> {\npublic:\n  explicit K(int a) : base<O, C LIB_ARGS(1, Args)>(a LIB_ARGS(1, a)) {}\n" + members) ==
+        "type K 1-38: LIB_ARGS\nfunction K::K 3-3: LIB_ARGS\nfunction K::init 5-30: a1 a2 b0 b1 b2 b4\nfunction K::~K 34-36: b5\nfunction last 39-39: z1\n");
+}
+
 TEST_CASE("branches: a list of first values that ends in a brace belongs to the constructor") {
   const std::string bodies = "#if E\n  { m(); }\n#else\n  { n(); }\n#endif\n  int a_;\n};\n";
   CHECK(definitions("struct K\n{\n  K(int a) : a_{a}\n" + bodies) == "type K 1-10: \nfunction K::K 3-7: m n\n");

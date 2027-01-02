@@ -526,6 +526,7 @@ void BranchCode::write_events() {
   Token last;
   bool linkage = false;  // the last word was extern
   bool generic = false;  // it begins with template
+  bool based = false;    // class Ring : public LIB_BASE(1, 2)
   bool free = false;     // it may have a "," behind its brackets: -> std::pair<int, int>, or : a(1), b(2)
   bool named = false;    // operator<<
   bool tail = false;     // a word stands behind its last ")"
@@ -533,7 +534,7 @@ void BranchCode::write_events() {
   const auto fresh = [&] {
     now = {};
     inside = words = 0;
-    linkage = free = named = tail = false;
+    linkage = based = free = named = tail = false;
   };
   const auto add = [&](Event::Kind kind, std::size_t group = 0, std::size_t branch = 0) -> Event& {
     auto& e = events.emplace_back();
@@ -639,7 +640,7 @@ void BranchCode::write_events() {
     } else if (t.kind == '(') {
       static const std::set<std::string_view> kSaid = {"alignas", "__attribute__", "__declspec"};
       if (inside++ == 0) {
-        now.type = now.type && last.kind == 'w' && (words == typed + 1 || kSaid.contains(code.substr(last.from, last.to - last.from)));
+        now.type = now.type && (based || last.kind == 'w') && (based || words == typed + 1 || kSaid.contains(code.substr(last.from, last.to - last.from)));
         now.words = static_cast<std::uint8_t>(std::clamp<int>(words, now.words, 9));
         words = 0;
         now.value = now.value && !generic;  // template <int N = 4> int f(
@@ -676,6 +677,7 @@ void BranchCode::write_events() {
       inside = still;
       now.joined = e.then == Event::Then::Sign;
     } else if (inside == 0) {
+      based = based || (t.kind == ':' && now.type && last.kind != ')');
       sign(t);
     }
     last = t;
