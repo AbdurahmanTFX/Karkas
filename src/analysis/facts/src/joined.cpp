@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <iterator>
 #include <map>
+#include <numeric>
 #include <set>
 #include <string>
 #include <string_view>
@@ -62,15 +63,110 @@ void add_code(Hashed& out, std::string_view code, const ByteSpan& of, std::vecto
 
 bool meet(const DefFact& a, int from, int to) { return a.from <= to && from <= a.to; }
 
+std::string_view last_part(std::string_view name) { return name.substr(name.rfind(':') + 1); }
+
+// What another text says of the same definition.
+void merge(Joined& j, const DefFact& d, const ByteSpan& bytes, bool whole) {
+  auto& f = j.fact;
+  if (whole || !j.whole) {  // where the parser lost its way the end of a function is a guess
+    f.from = j.whole == whole ? std::min(f.from, d.from) : d.from;
+    f.to = j.whole == whole ? std::max(f.to, d.to) : d.to;
+    j.bytes = j.whole == whole ? ByteSpan(std::min(j.bytes.first, bytes.first), std::max(j.bytes.second, bytes.second)) : bytes;
+    if (whole && !j.whole) f.hash = d.hash;
+  }
+  j.whole = j.whole || whole;
+  f.hidden = f.hidden && d.hidden;
+  add(f.calls, d.calls, true);
+  add(f.uses, d.uses, true);
+  add(f.also, d.also, false);
+  add(f.flows, d.flows, true);
+  add(f.writes, d.writes, true);
+}
+
+// K::set and set, or A::B::set and A::set.
+bool leaves_out(std::string_view name, std::string_view full) {
+  const auto parts = base::split(name, ':');
+  auto at = parts.begin();
+  for (const auto& p : base::split(full, ':')) {
+    if (at != parts.end() && *at == p) ++at;
+  }
+  return at == parts.end();
+}
+
+// In one of the texts the parser may lose the class around a definition, or not see where the class before it ends. So one definition has two
+// names, and right is the one whose class is around it.
+void name_once(std::vector<Joined>& defs) {
+  std::vector<std::size_t> order(defs.size());
+  std::iota(order.begin(), order.end(), std::size_t{0});
+  std::ranges::stable_sort(order, [&](std::size_t a, std::size_t b) {  // a class before what is in it
+    return std::pair(defs[a].bytes.first, defs[b].bytes.second) < std::pair(defs[b].bytes.first, defs[a].bytes.second);
+  });
+  std::map<std::tuple<int, std::string, std::string>, std::vector<std::size_t>> at;
+  std::map<std::string, std::vector<std::size_t>, std::less<>> types;
+  std::set<std::string, std::less<>> wrong;  // names of classes
+  std::vector<bool> gone(defs.size());
+  const auto fits = [&](const std::string& name, const Joined& d) {
+    const auto cut = name.rfind("::");
+    if (cut == std::string::npos) return false;
+    const auto of = std::string_view(name).substr(0, cut);
+    bool known = wrong.contains(of);
+    if (const auto it = types.find(of); it != types.end()) {
+      for (const auto t : it->second) {
+        if (defs[t].fact.name != of) continue;
+        if (defs[t].fact.from <= d.fact.from && d.fact.to <= defs[t].fact.to) return true;
+        known = true;
+      }
+    }
+    return !known;
+  };
+  for (const auto i : order) {
+    auto& d = defs[i];
+    auto& twins = at[{d.fact.from, d.fact.kind, std::string(last_part(d.fact.name))}];
+    const auto twin = std::ranges::find_if(twins, [&](std::size_t o) {
+      return d.bytes.first < defs[o].bytes.second && defs[o].bytes.first < d.bytes.second && (leaves_out(d.fact.name, defs[o].fact.name) || leaves_out(defs[o].fact.name, d.fact.name));
+    });
+    if (twin == twins.end()) {
+      twins.push_back(i);
+      if (d.fact.kind == "type") types[d.fact.name].push_back(i);
+      continue;
+    }
+    auto& o = defs[*twin];
+    const bool fuller = d.fact.name.size() > o.fact.name.size();
+    const auto& full = fuller ? d : o;
+    const auto& part = fuller ? o : d;
+    const auto right = fits(full.fact.name, full.whole ? full : part) ? full.fact.name : part.fact.name;
+    if (d.fact.kind == "type") {
+      wrong.insert(right == full.fact.name ? part.fact.name : full.fact.name);
+      if (right != o.fact.name) types[right].push_back(*twin);
+    }
+    merge(o, d.fact, d.bytes, d.whole);
+    o.fact.name = right;
+    gone[i] = true;
+  }
+  std::size_t i = 0;
+  std::erase_if(defs, [&](const Joined&) { return gone[i++]; });
+}
+
+// The name of the definition a symbol stands for.
+std::string_view name_at(const std::vector<DefFact>& defs, const SymbolFact& s) {
+  const bool code = s.kind == "function" || s.kind == "method";
+  const DefFact* in = nullptr;
+  for (const auto& d : defs) {
+    if (s.line < d.from || d.to < s.line || last_part(d.name) != s.name || code != (d.kind == "function" || d.kind == "declaration")) continue;
+    if (in == nullptr || d.from >= in->from) in = &d;
+  }
+  return in == nullptr ? std::string_view() : std::string_view(in->name);
+}
+
 }  // namespace
 
 FileFacts joined(std::vector<Parsed> ways, const std::vector<Conditional>& open, std::string_view code) {
   FileFacts out;
   std::vector<Joined> defs;
   std::map<std::string, std::vector<std::size_t>, std::less<>> by_name;
-  const auto put = [&](DefFact d, const ByteSpan& bytes, std::size_t way, bool whole) {
+  const auto put = [&](const DefFact& d, const ByteSpan& bytes, std::size_t way, bool whole) {
     by_name[d.kind + " " + d.name].push_back(defs.size());
-    defs.push_back({std::move(d), bytes, way, whole});
+    defs.push_back({d, bytes, way, whole});
   };
   const auto same = [&](const DefFact& d, std::size_t way) -> Joined* {
     const auto it = by_name.find(d.kind + " " + d.name);
@@ -84,26 +180,14 @@ FileFacts joined(std::vector<Parsed> ways, const std::vector<Conditional>& open,
       const bool whole = std::ranges::none_of(broken, [&](const std::pair<int, int>& x) { return d.from <= x.first && x.second <= d.to; });
       auto* j = same(d, way);
       if (j == nullptr) {
-        put(std::move(d), bytes[i], way, whole);
+        put(d, bytes[i], way, whole);
         continue;
       }
-      auto& f = j->fact;
-      if (whole || !j->whole) {  // where the parser lost its way the end of a function is a guess
-        f.from = j->whole == whole ? std::min(f.from, d.from) : d.from;
-        f.to = j->whole == whole ? std::max(f.to, d.to) : d.to;
-        j->bytes = j->whole == whole ? ByteSpan(std::min(j->bytes.first, bytes[i].first), std::max(j->bytes.second, bytes[i].second)) : bytes[i];
-        if (whole && !j->whole) f.hash = d.hash;
-      }
+      merge(*j, d, bytes[i], whole);
       j->way = way;
-      j->whole = j->whole || whole;
-      f.hidden = f.hidden && d.hidden;
-      add(f.calls, d.calls, true);
-      add(f.uses, d.uses, true);
-      add(f.also, d.also, false);
-      add(f.flows, d.flows, true);
-      add(f.writes, d.writes, true);
     }
   }
+  name_once(defs);
   // A definition such an #if stands in, or that begins in one: no text has all of it. Its hash is that of its code, with the lines of the #if and
   // without the other definitions in it. What stands in the #if and in no definition is hashed with the rest of the file.
   const auto in = [](const ByteSpan& a, const ByteSpan& b) { return b.first <= a.first && a.second <= b.second; };
@@ -155,25 +239,37 @@ FileFacts joined(std::vector<Parsed> ways, const std::vector<Conditional>& open,
   }
   out.rest = rest.size() > 1 ? base::xxh3_hex(base::join(rest, "\n")) : rest.empty() ? std::string() : rest.front();
   // A symbol or a call several texts have is one; two in one text are two.
-  std::set<std::tuple<std::string, std::string, int, std::string, std::string>> had;  // a symbol without its scope: a namespace may be left out
-  std::vector<decltype(had)::value_type> now;
+  std::map<std::tuple<std::string, std::string, int, std::string>, std::pair<std::size_t, std::size_t>> symbols;  // which, and of which text. Without the scope: a namespace may be left out
+  std::set<std::tuple<std::string, std::string, int, std::string, std::string>> refs;
+  std::vector<decltype(symbols)::value_type> new_symbols;
+  std::vector<decltype(refs)::value_type> new_refs;
   const auto next = [&] {
-    had.insert(std::make_move_iterator(now.begin()), std::make_move_iterator(now.end()));
-    now.clear();
+    symbols.insert(std::make_move_iterator(new_symbols.begin()), std::make_move_iterator(new_symbols.end()));
+    refs.insert(std::make_move_iterator(new_refs.begin()), std::make_move_iterator(new_refs.end()));
+    new_symbols.clear();
+    new_refs.clear();
   };
-  for (std::size_t text = 0; auto& w : ways) {
-    if (w.text != text) next();
-    text = w.text;
+  for (std::size_t i = 0; i < ways.size(); ++i) {
+    auto& w = ways[i];
+    if (i > 0 && w.text != ways[i - 1].text) next();
     for (auto& s : w.facts.symbols) {
-      std::tuple key(s.kind, s.name, s.line, std::string(), s.signature);
-      if (had.contains(key)) continue;
-      now.push_back(std::move(key));
+      std::tuple key(s.kind == "method" ? "function" : s.kind, s.name, s.line, s.signature);
+      if (const auto had = symbols.find(key); had != symbols.end()) {
+        auto& o = out.symbols[had->second.first];
+        if (o.scope == s.scope && o.kind == s.kind) continue;
+        const auto right = name_at(out.defs, s);
+        if (right.empty() || name_at(ways[had->second.second].facts.defs, o) == right || name_at(w.facts.defs, s) != right) continue;
+        o = std::move(s);
+        had->second.second = i;
+        continue;
+      }
+      new_symbols.emplace_back(std::move(key), std::pair(out.symbols.size(), i));
       out.symbols.push_back(std::move(s));
     }
     for (auto& r : w.facts.refs) {
-      std::tuple key(r.kind + " of", r.target, r.line, r.scope, r.on);
-      if (had.contains(key)) continue;
-      now.push_back(std::move(key));
+      std::tuple key(r.kind, r.target, r.line, r.scope, r.on);
+      if (refs.contains(key)) continue;
+      new_refs.push_back(std::move(key));
       out.refs.push_back(std::move(r));
     }
   }

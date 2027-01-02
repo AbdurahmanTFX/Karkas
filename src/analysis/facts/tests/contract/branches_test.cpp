@@ -510,6 +510,40 @@ TEST_CASE("branches: what the parser follows only as it is written is not lost")
   CHECK(definitions("#ifndef A\n  , r_(r)\n  virtual ~K() {\n    b1();\n  }\n#endif\nprotected:\n#ifndef B\n  void first() {\n    b2();\n  }\n#endif\n") == "function ~K 3-5: b1\nfunction first 9-11: b2\n");
 }
 
+// "kind name from, ..." of every definition, then "kind name:line [scope], ..." of every symbol.
+std::string all_of(const std::string& text) {
+  const auto f = analysis::analyze_cpp(text, true);
+  std::string out;
+  for (const auto& d : f.defs) out += d.kind + " " + d.name + " " + std::to_string(d.from) + ", ";
+  out += "| ";
+  for (const auto& s : f.symbols) out += s.kind + " " + s.name + ":" + std::to_string(s.line) + " [" + s.scope + "], ";
+  return out;
+}
+
+TEST_CASE("branches: a definition that lost its class in one of the texts is one definition, with its class") {
+  const std::string note = "\"This is no longer supported, and has no effect at all. If the intention is to turn it off, use the other one instead.\"";
+  CHECK(all_of("#ifndef G\nclass API K\n{\npublic:\n    enum F {\n        A = 1,\n#if D\n        B DEP(\n            " + note +
+               "\n        ) = A\n#endif\n    };\n    FLAGS(Fs, F)\n    K();\n    K::Fs flags() const { return m; }\n    void set(Fs f, bool on = true);\n};\n#endif\n") ==
+        "type K 2, type K::F 5, declaration K::K 14, function K::flags 15, declaration K::set 16, | class K:2 [], enum F:5 [K], method flags:15 [K], method set:16 [K], ");
+  CHECK(all_of("#ifndef G\nclass API Dir\n{\n    enum Filter { Dirs        = 0x001,\n#if D\n                  Modified DEP(" + note +
+               ") = 0x080,\n#endif\n    };\n    enum SortFlag { Name        = 0x00,\n    };\n};\n#endif\n") ==
+        "type Dir 2, type Dir::Filter 4, type Dir::SortFlag 9, | class Dir:2 [], enum Filter:4 [Dir], enum SortFlag:9 [Dir], ");
+  // Of code that does not add up: to one text lib_constexpr is a macro before the name, to the other it is the type of what it returns.
+  const auto span = all_of("class span\n{\n#if HAVE( DEFAULT )\n        ( Extent == 0 ) ||\n#endif\n    lib_constexpr span() lib_noexcept\n        , size_( count )\n    {\n        );\n    }\n"
+               "    lib_constexpr_exp span( pointer first, pointer last )\n    lib_constexpr14 span & operator=( span const & other ) lib_noexcept\n    return to< const typename std::remove_pointer<EP>::type >( cont );\n}\n");
+  CHECK(span.contains("declaration span::operator= 12, "));
+  CHECK(!span.contains("declaration operator= 12, "));
+  // Two of one line are two.
+  CHECK(all_of("struct S { void f() { a(); } }; void f() { b(); }\nvoid g() {\n#if A\n  if (x) {\n#else\n  if (y) {\n#endif\n  }\n}\n") ==
+        "function S::f 1, type S 1, function f 1, function g 2, | struct S:1 [], method f:1 [S], function f:1 [], function g:2 [], ");
+}
+
+TEST_CASE("branches: a definition is not given a class that ends before it") {
+  CHECK(all_of("namespace n {\nclass Q\n{\n#if A\n    void impl(int a)\n#else\n    void impl(int a, int b)\n#endif\n    {\n        g1();\n    }\n};\ntemplate<typename P>\nstruct C<P, enable_if_t<\n"
+               "    is_same_v<decltype(m<P>(forward<F>(declval<F>()))), int *>>\n> : true_type {};\nint f() { return g2(); }\n}\n") ==
+        "type Q 2, function Q::impl 5, type C 13, function f 17, | class Q:2 [n], method impl:5 [n::Q], method impl:7 [n::Q], struct C:14 [n], function f:17 [n], ");
+}
+
 TEST_CASE("branches: what was made to take long takes no longer than the code is long") {
   const auto begin = std::chrono::steady_clock::now();
   const auto line = [](const std::string& when) { return symbols("#if " + when + "\nint x(int a);\n#endif\n" + kInside); };

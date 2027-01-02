@@ -567,11 +567,23 @@ std::string_view own_name(std::string_view name) { return name.substr(name.rfind
 void add_written(const Parsed& written, const std::vector<std::pair<int, int>>& lost, FileFacts& out) {
   const auto within = [](int from, int to, const std::pair<int, int>& x) { return x.first <= from && to <= x.second; };
   const auto bare = [](const DefFact& d) { return !d.name.contains(':'); };
+  // The parser may not see where the class before it ends.
+  const auto outside = [&](const DefFact& d) {
+    const auto of = std::string_view(d.name).substr(0, bare(d) ? 0 : d.name.rfind("::"));
+    bool known = false;
+    for (const auto& o : out.defs) {
+      if (o.kind != "type" || o.name != of) continue;
+      if (within(d.from, d.to, {o.from, o.to})) return false;
+      known = true;
+    }
+    return known;
+  };
   std::vector<std::pair<int, int>> found;
   std::set<std::pair<int, std::string>> in_class;  // the class around them was lost
   for (const auto& d : written.facts.defs) {
     if (std::ranges::none_of(lost, [&](const auto& x) { return within(d.from, d.to, x); })) continue;
     if (std::ranges::any_of(written.broken, [&](const auto& x) { return within(x.first, x.second, {d.from, d.to}); })) continue;
+    if (outside(d)) continue;
     const auto same = [&](const DefFact& o) { return o.kind == d.kind && o.from == d.from && own_name(o.name) == own_name(d.name); };
     if (std::ranges::any_of(out.defs, same)) {
       if (bare(d)) continue;
