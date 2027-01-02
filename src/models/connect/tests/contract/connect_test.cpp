@@ -149,6 +149,7 @@ TEST_CASE("discover: connect_mcp_client merges client configs safely and sets mo
 }
 
 // JSON and TOML hold UTF-8 only: a path with another byte would come back as the path of another folder (T-0035).
+#ifndef _WIN32  // a name is made of letters there, not of bytes
 TEST_CASE("discover: a project in a folder whose name is no UTF-8 is connected to nobody, and the files of the clients stay as they are") {
   test::TempDir tmp{"connect_bytes"};
   const auto proj = tmp.path() / "caf\xe9";
@@ -177,6 +178,7 @@ TEST_CASE("discover: a project in a folder whose name is no UTF-8 is connected t
   const auto health = models::check_ai_health(*cfg, env);
   CHECK(json::parse(models::discovery_to_json(models::discover(env), proj, &*cfg, &health))["project"]["root"].get<std::string>().ends_with("caf\xEF\xBF\xBD"));
 }
+#endif
 
 TEST_CASE("discover: connecting Claude Code puts the digest into each new chat, its settings stay the user's (ADR 0087)") {
   const test::OwnAgents on;

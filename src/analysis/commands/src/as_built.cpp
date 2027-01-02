@@ -1,6 +1,7 @@
 // What the commands of a build say of the files of a project, the headers among them (docs/adr/0133).
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -35,22 +36,25 @@ struct Command {
 using Commands = std::vector<Command>;
 
 // The file is read once as long as it stays the same: a build of thousands of files writes megabytes, and each look at the code asks.
+// One that was just written is read again the next time: on Windows its time is known to the second, and it may be written twice in one.
 std::shared_ptr<const Commands> commands_in(const fs::path& file) {
   struct Read {
     fs::path file;
     std::uintmax_t size = 0;
     fs::file_time_type time;
+    bool settled = false;
     std::shared_ptr<const Commands> commands;
   };
   static std::mutex mu;
   static std::vector<Read> known;
   constexpr std::size_t kMost = 4;
   std::error_code ec;
-  Read now{file, fs::file_size(file, ec), {}, nullptr};
+  Read now{file, fs::file_size(file, ec), {}, false, nullptr};
   if (!ec) now.time = fs::last_write_time(file, ec);
   if (ec) return nullptr;
+  now.settled = fs::file_time_type::clock::now() - now.time > std::chrono::seconds(2);
   const std::lock_guard lock(mu);
-  const auto it = std::ranges::find_if(known, [&](const Read& r) { return r.file == now.file && r.size == now.size && r.time == now.time; });
+  const auto it = std::ranges::find_if(known, [&](const Read& r) { return r.settled && r.file == now.file && r.size == now.size && r.time == now.time; });
   if (it != known.end()) return it->commands;
   const auto text = base::read_file(file);
   const auto entries = text ? entries_of(*text) : std::nullopt;

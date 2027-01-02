@@ -530,6 +530,7 @@ TEST_CASE("mcp mode: sessions start outside the project, where each client finds
   CHECK_MESSAGE(base::contains(cx[8], "\"--only-agent\",\"--client\",\"codex\""), cx[8]);
 }
 
+#ifndef _WIN32  // a name is made of letters there, not of bytes
 TEST_CASE("mcp mode: a byte that is no UTF-8 in the name of the project or in what a turn holds ends nothing (T-0035)") {
   test::TempDir d{"launch_bytes"};
   const auto proj = d.path() / "caf\xe9";
@@ -547,6 +548,7 @@ TEST_CASE("mcp mode: a byte that is no UTF-8 in the name of the project or in wh
     }
   }
 }
+#endif
 
 TEST_CASE("mcp mode: an API tier's model goes only to the client of its vendor, the others run their own (ADR 0076)") {
   test::TempDir d{"launch_model"};

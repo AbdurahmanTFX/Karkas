@@ -1358,6 +1358,7 @@ TEST_CASE("lay: a text over the ends of lines of Windows is left alone too (T-00
   CHECK_MESSAGE(has(script, "`\n  three\n`;"), script);
 }
 
+#ifndef _WIN32  // a name is made of letters there, not of bytes
 TEST_CASE("lay: a file whose name is no UTF-8 in a block of one's own (T-0035)") {
   const Project p("python");
   const auto lib = p.dir / "lib";
@@ -1381,7 +1382,9 @@ TEST_CASE("lay: a file whose name is no UTF-8 in a block of one's own (T-0035)")
   }
   CHECK(has(read(p.dir / "blocks/cache/caf\xe9.py"), "def more"));
 }
+#endif
 
+#ifndef _WIN32  // a name is made of letters there, not of bytes
 TEST_CASE("renew: files whose names are no UTF-8 are found again by the record (T-0035)") {
   const Library library;
   const auto write_all = [&](const std::string& code) {
@@ -1402,3 +1405,4 @@ TEST_CASE("renew: files whose names are no UTF-8 are found again by the record (
   CHECK(laid_by(p, c).blocks == std::vector<std::string>{"steps"});
   for (const auto* name : {"caf\xe9.py", "caf\xea.py", "100%e9.py"}) CHECK(has(read(p.dir / "blocks/steps" / name), "return 2"));
 }
+#endif

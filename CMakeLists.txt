@@ -49,6 +49,9 @@ set(CMAKE_JOB_POOL_LINK link)
 if(WIN32)
   # Windows 10 and newer; <windows.h> without min/max macros (docs/adr/0046).
   add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+  if(MINGW)
+    add_link_options(-Wl,--stack,8388608)  # as much as on Linux: with the usual 2 MB code nested 20000 deep ended the program
+  endif()
 endif()
 
 if(KARKAS_STATIC_RUNTIME)

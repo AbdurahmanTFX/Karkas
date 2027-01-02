@@ -21,9 +21,10 @@ namespace {
 
 analysis::Told told(const std::string& command, const std::string& file = "/p/src/a.c") { return analysis::told_by({"/p/build", analysis::split_words(command)}, file); }
 
+// Without the letter of a drive: on Windows a folder written as /p/include lies on one.
 std::vector<std::string> names(const std::vector<fs::path>& paths) {
   std::vector<std::string> out;
-  for (const auto& p : paths) out.push_back(p.generic_string());
+  for (const auto& p : paths) out.push_back("/" + p.relative_path().generic_string());
   return out;
 }
 

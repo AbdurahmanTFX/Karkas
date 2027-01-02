@@ -218,8 +218,7 @@ fs::path snapshot_folder(const fs::path& root) { return base::data_home() / "kar
 Result<Snapshot> take_snapshot(const fs::path& root_in, const std::string& label, const std::string& chat) {
   const auto root = base::normalize(root_in);
   const Store store(snapshot_folder(root));
-  if (auto ready = store.prepare(root); !ready) return std::unexpected(ready.error());
-  const base::FileLock lock(lock_of(store));
+  const base::FileLock lock(lock_of(store));  // before anything is written: on Windows two who replace one file at once stop each other
   return take(root, store, label, chat, nullptr);
 }
 
@@ -275,8 +274,8 @@ Result<std::string> undo_target(const fs::path& root_in) {
 Result<Restored> restore(const fs::path& root_in, const std::string& id) {
   const auto root = base::normalize(root_in);
   const Store store(snapshot_folder(root));
-  if (auto ready = store.prepare(root); !ready) return std::unexpected(ready.error());
   const base::FileLock lock(lock_of(store));
+  if (auto ready = store.prepare(root); !ready) return std::unexpected(ready.error());
   const auto m = store.load(id);
   if (!m) return std::unexpected(m.error());
   // Everything is looked at before anything is touched.

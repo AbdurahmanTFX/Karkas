@@ -1947,3 +1947,6 @@
 
 - The number is the user's word. New since 0.5.0: Karkas as the tool of an ordinary chat (ADR 0122, 0123, 0126, 0128 to 0131), a project you already have as one box (ADR 0124), the blocks of the library
   say what they need (ADR 0125, 0127), blocks in other languages beside C++ (ADR 0132), what the project's own build says (ADR 0133), and the repairs T-0017 to T-0045.
+- The Windows build with its tests found what Linux hides: a file of tests that did not compile there; the first snapshots of two chats at once replaced one file and stopped each other, so the lock
+  is taken before anything is written; code nested 20000 deep ended the program, which has the stack of Linux now, 8 MB instead of 2; a build list written twice within a second was not read again,
+  since the time of a file is known to the second there.

@@ -379,12 +379,13 @@ TEST_CASE("snapshot: two taken at once are two") {
     std::vector<std::jthread> all;
     for (std::size_t i = 0; i < ids.size(); ++i) {
       all.emplace_back([&, i] {
-        if (auto s = edit::take_snapshot(g.root, "", "chat" + std::to_string(i))) ids[i] = s->id;
+        const auto s = edit::take_snapshot(g.root, "", "chat" + std::to_string(i));
+        ids[i] = s ? s->id : s.error().message;
       });
     }
   }
   std::ranges::sort(ids);
-  CHECK(ids == List{"S-0001", "S-0002", "S-0003", "S-0004"});
+  CHECK_MESSAGE((ids == List{"S-0001", "S-0002", "S-0003", "S-0004"}), base::join(ids, " | "));
 }
 
 TEST_CASE("snapshot: it can be laid out elsewhere, and a print tells whether the project is another") {
